@@ -8,6 +8,7 @@
 import { triangleTone } from './lite-tone.js';
 import { absolute, addNote, format, parse, pasteNotes, quantizeNotes, removeNote, resizeNote, updateMany } from '../lib/notes-model.mjs';
 import { barBeats } from '../lib/meter.mjs';
+import { BarTicks } from '../lib/bar-ticks.mjs';
 import { composedNotes } from './lite-roll-source.mjs';
 
 const GUTTER = 56, EDGE = 8, HEAD = 34, LANE = 86, MIN_ROW = 12, MAX_ROW = 30;
@@ -25,7 +26,12 @@ export function createRoll({ read, write, tempo, goto, stopMain }) {
   let clips = [], clip = null, model = null, ppq = 1_000_000, bars = 4, low = 36, high = 96, pxBeat = 80, row = 20, snap = 0.25;
   let follow = true, cursor = 0, loop = null, rdrag = null, bus = null, readonly = false, selected = new Set(), drag = null, ghost = null, history = [], at = 0, audio = null, playing = null;
 
-  const barTicks = () => barBeats() * ppq;
+  // the bars of the clip in ticks (in a song with later meters they are not all of one length), and its clock in beats and seconds
+  let time = BarTicks.ofBeats(barBeats(), ppq);
+  const endBeat = () => time.start(bars + 1) / ppq;
+  const beatPx = (ticks) => GUTTER + (ticks / ppq) * pxBeat;
+  const secondsAt = (beat) => (clip.places ? clip.places.secondsAt(clip.places.barsOfQuarters(beat)) : (beat * 60) / Math.max(20, tempo()));
+  const beatAt = (seconds) => (clip.places ? clip.places.quartersAt(clip.places.barsAt(seconds)) : (seconds * Math.max(20, tempo())) / 60);
   const beatsOf = (ticks) => ticks / ppq;
   // the song of the page may be playing: then the button says Stop and stops that (the roll's own tone and the song never play together)
   const mainPlaying = () => { const a = document.getElementById('lite-output'); return !!a && !a.paused && !a.ended; };
@@ -45,16 +51,16 @@ export function createRoll({ read, write, tempo, goto, stopMain }) {
   function layout(refit = false) {
     const all = notesOf(model);
     const last = all.reduce((m, n) => Math.max(m, n.at + n.length), 0);
-    bars = Math.max(clip.bars || 0, Math.ceil(last / barTicks()), 1);
+    bars = Math.max(clip.bars || 0, time.count(last), 1);
     const pitches = all.map((n) => n.pitch);
     const lo = pitches.length ? Math.min(...pitches) : 60, hi = pitches.length ? Math.max(...pitches) : 60;
     low = Math.max(0, Math.min(lo - 12, 48));
     high = Math.min(127, Math.max(hi + 12, 84));
     if (refit) {
-      pxBeat = Math.max(30, Math.min(160, Math.floor((scroll.clientWidth - GUTTER - 16) / (bars * barBeats()))));
+      pxBeat = Math.max(30, Math.min(160, Math.floor((scroll.clientWidth - GUTTER - 16) / endBeat())));
       $('#lite-roll-zoom').value = String(pxBeat);
     }
-    canvas.width = GUTTER + Math.round(bars * barBeats() * pxBeat) + 24;
+    canvas.width = GUTTER + Math.round(endBeat() * pxBeat) + 24;
     canvas.height = HEAD + (high - low + 1) * row;
     lane.width = canvas.width;
     lane.height = LANE;
@@ -84,17 +90,26 @@ export function createRoll({ read, write, tempo, goto, stopMain }) {
       ctx.fillRect(GUTTER, y + row - 1, canvas.width - GUTTER, 1);
     }
     const stepBeats = Math.max(snap, 0.125);
-    for (let step = 0; step <= (bars * barBeats()) / stepBeats; step++) {
-      const beat = step * stepBeats, x = GUTTER + Math.round(beat * pxBeat), onBeat = Math.abs(beat - Math.round(beat)) < 1e-9, onBar = onBeat && Math.round(beat) % 4 === 0;
-      ctx.fillStyle = onBar ? 'rgba(255,255,255,0.5)' : onBeat ? 'rgba(255,255,255,0.2)' : 'rgba(255,255,255,0.07)';
-      ctx.fillRect(x, HEAD, 1, canvas.height - HEAD);
+    for (let bar = 1; bar <= bars; bar++) {
+      const start = time.start(bar) / ppq, length = time.length(bar) / ppq;
+      for (let beat = 0; beat < length - 1e-9; beat += stepBeats) {
+        const x = GUTTER + Math.round((start + beat) * pxBeat), onBeat = Math.abs(beat - Math.round(beat)) < 1e-9;
+        ctx.fillStyle = beat === 0 ? 'rgba(255,255,255,0.5)' : onBeat ? 'rgba(255,255,255,0.2)' : 'rgba(255,255,255,0.07)';
+        ctx.fillRect(x, HEAD, 1, canvas.height - HEAD);
+      }
     }
+    ctx.fillStyle = 'rgba(255,255,255,0.5)';
+    ctx.fillRect(GUTTER + Math.round(endBeat() * pxBeat), HEAD, 1, canvas.height - HEAD);
     // the ruler
     ctx.fillStyle = 'rgba(255,255,255,0.06)';
     ctx.fillRect(GUTTER, 0, canvas.width - GUTTER, HEAD);
     ctx.fillStyle = dim;
     ctx.font = '600 11px sans-serif';
-    for (let bar = 0; bar < bars; bar++) { ctx.fillText(String(bar + 1), GUTTER + bar * barBeats() * pxBeat + 5, 13); for (let beat = 1; beat < barBeats(); beat++) ctx.fillRect(GUTTER + (bar * 4 + beat) * pxBeat, HEAD - 7, 1, 7); }
+    for (let bar = 1; bar <= bars; bar++) {
+      const x = beatPx(time.start(bar));
+      ctx.fillText(String(bar), x + 5, 13);
+      for (let beat = 1; beat < time.length(bar) / ppq; beat++) ctx.fillRect(x + beat * pxBeat, HEAD - 7, 1, 7);
+    }
     if (loop) { const lx = GUTTER + loop.from * pxBeat, lw = (loop.to - loop.from) * pxBeat; ctx.fillStyle = 'rgba(120,200,255,0.10)'; ctx.fillRect(lx, HEAD, lw, canvas.height - HEAD); ctx.fillStyle = 'rgba(120,200,255,0.35)'; ctx.fillRect(lx, 16, lw, HEAD - 16); ctx.fillStyle = accent; ctx.fillRect(lx, 16, 2, canvas.height - 16); ctx.fillRect(lx + lw - 2, 16, 2, canvas.height - 16); }
     // the keys
     ctx.fillStyle = '#10151c';
@@ -137,7 +152,7 @@ export function createRoll({ read, write, tempo, goto, stopMain }) {
     lctx.fillStyle = dim; lctx.font = '600 10px sans-serif'; lctx.fillText('VELOCITY', 6, 14); lctx.fillText('127', 6, 28); lctx.fillText('0', 6, LANE - 6);
     lctx.fillStyle = 'rgba(255,255,255,0.05)'; lctx.fillRect(GUTTER, 0, lane.width - GUTTER, LANE);
     for (const f of [0.25, 0.5, 0.75]) { lctx.fillStyle = 'rgba(255,255,255,0.07)'; lctx.fillRect(GUTTER, Math.round(LANE * (1 - f)), lane.width - GUTTER, 1); }
-    for (let bar = 0; bar <= bars; bar++) { lctx.fillStyle = 'rgba(255,255,255,0.3)'; lctx.fillRect(GUTTER + bar * barBeats() * pxBeat, 0, 1, LANE); }
+    for (let bar = 1; bar <= bars + 1; bar++) { lctx.fillStyle = 'rgba(255,255,255,0.3)'; lctx.fillRect(beatPx(time.start(bar)), 0, 1, LANE); }
     for (const n of list) {
       const x = xOf(n.at), h = Math.round(((LANE - 8) * n.velocity) / 127), chosen = selected.has(n.index);
       lctx.fillStyle = chosen ? text : `hsl(${150 - n.velocity * 0.6}, 62%, 46%)`;
@@ -187,7 +202,7 @@ export function createRoll({ read, write, tempo, goto, stopMain }) {
     if (target < 0 || target >= history.length) return;
     at = target;
     publish(history[at]);
-    model = parse(history[at], ppq);
+    model = parse(history[at], ppq, time);
     selected = new Set();
     layout();
     draw();
@@ -200,8 +215,8 @@ export function createRoll({ read, write, tempo, goto, stopMain }) {
   function nudge(dAt, dPitch) {
     const list = notesOf(model), changes = new Map();
     for (const i of movable()) {
-      const n = list[i], when = Math.max(0, n.at + dAt), bar = Math.floor(when / barTicks()), start = when - bar * barTicks();
-      changes.set(i, { bar: bar + 1, start, length: Math.max(1, Math.min(n.length, barTicks() - start)), pitch: Math.max(0, Math.min(127, n.pitch + dPitch)) });
+      const n = list[i], { bar, start } = time.place(Math.max(0, n.at + dAt));
+      changes.set(i, { bar, start, length: Math.max(1, Math.min(n.length, time.length(bar) - start)), pitch: Math.max(0, Math.min(127, n.pitch + dPitch)) });
     }
     if (changes.size) commit(updateMany(model, changes), new Set(changes.keys()));
   }
@@ -219,7 +234,11 @@ export function createRoll({ read, write, tempo, goto, stopMain }) {
     const list = notesOf(model), picked = [...selected].map((i) => list[i]).filter(Boolean);
     if (!picked.length) return;
     const first = Math.min(...picked.map((n) => n.at)), end = Math.max(...picked.map((n) => n.at + n.length));
-    const shift = Math.max(barTicks(), Math.ceil((end - first) / barTicks()) * barTicks());
+    // whole bars from the first note on, at least one
+    const bar = time.bar(first);
+    let whole = 1;
+    while (time.start(bar + whole) - time.start(bar) < end - first) whole++;
+    const shift = time.start(bar + whole) - time.start(bar);
     try {
       const next = pasteNotes(model, picked, shift, 0);
       commit(next, new Set(next.notes.map((_, i) => i).slice(model.notes.length)));
@@ -228,7 +247,7 @@ export function createRoll({ read, write, tempo, goto, stopMain }) {
 
   function quantize() {
     const targets = (selected.size ? [...selected] : model.notes.map((_, i) => i)).filter((i) => model.notes[i]?.note.tie === undefined);
-    if (targets.length) commit(quantizeNotes(model, targets, snapTicks()), new Set(selected));
+    if (targets.length) commit(quantizeNotes(model, targets, Math.max(1, snap * ppq)), new Set(selected));
   }
 
   // ---- sound
@@ -259,14 +278,14 @@ export function createRoll({ read, write, tempo, goto, stopMain }) {
     cutBus();
     bus = audio.createGain();
     bus.connect(audio.destination);
-    const seconds = 60 / Math.max(20, tempo()), to = loop ? loop.to : bars * barBeats();
+    const to = loop ? loop.to : endBeat(), zero = secondsAt(from);
     notesOf(model).forEach((n) => {
       const a = beatsOf(n.at), b = a + beatsOf(n.length);
       if (b <= from || a >= to) return;
       const s = Math.max(a, from);
-      tone(n.pitch, (s - from) * seconds, (Math.min(b, to) - s) * seconds, n.velocity, bus);
+      tone(n.pitch, secondsAt(s) - zero, secondsAt(Math.min(b, to)) - secondsAt(s), n.velocity, bus);
     });
-    Object.assign(playing, { from, to, seconds, origin: performance.now() });
+    Object.assign(playing, { from, to, zero, origin: performance.now() });
   }
 
   function play() {
@@ -279,7 +298,7 @@ export function createRoll({ read, write, tempo, goto, stopMain }) {
     syncPlay();
     const step = () => {
       if (!playing) return;
-      let beat = playing.from + (performance.now() - playing.origin) / 1000 / playing.seconds;
+      let beat = beatAt(playing.zero + (performance.now() - playing.origin) / 1000);
       if (beat >= playing.to) { if (loop) { schedule(loop.from); beat = loop.from; } else { stop(); return; } }
       playing.beat = beat;
       const x = GUTTER + beat * pxBeat;
@@ -297,7 +316,7 @@ export function createRoll({ read, write, tempo, goto, stopMain }) {
   const point = (event, target = canvas) => { const box = target.getBoundingClientRect(); return { x: (event.clientX - box.left) * (target.width / box.width), y: (event.clientY - box.top) * (target.height / box.height) }; };
   const snapped = (ticks) => Math.round(ticks / snapTicks()) * snapTicks();
 
-  const rulerBeat = (x) => Math.max(0, Math.min(bars * barBeats(), Math.round((x - GUTTER) / pxBeat / snap) * snap));
+  const rulerBeat = (x) => Math.max(0, Math.min(endBeat(), Math.round((x - GUTTER) / pxBeat / snap) * snap));
   const playheadX = () => GUTTER + (playing ? playing.beat : cursor) * pxBeat;
   const moveHead = () => { if (playing) schedule(cursor); };
   function rulerDown(x) {
@@ -385,8 +404,8 @@ export function createRoll({ read, write, tempo, goto, stopMain }) {
         for (const i of [...selected]) {
           const n = drag.baseNotes[i];
           if (!n || n.tie !== undefined) continue;
-          const when = Math.max(0, n.at + dAt), bar = Math.floor(when / barTicks()), start = when - bar * barTicks();
-          changes.set(i, { bar: bar + 1, start, length: Math.max(1, Math.min(n.length, barTicks() - start)), pitch: Math.max(0, Math.min(127, n.pitch + dPitch)) });
+          const { bar, start } = time.place(Math.max(0, n.at + dAt));
+          changes.set(i, { bar, start, length: Math.max(1, Math.min(n.length, time.length(bar) - start)), pitch: Math.max(0, Math.min(127, n.pitch + dPitch)) });
         }
         drag.preview = updateMany(drag.base, changes);
       } else {
@@ -407,10 +426,10 @@ export function createRoll({ read, write, tempo, goto, stopMain }) {
       // a click on empty space adds a note of the snap length (with Shift: the selection is cleared)
       const { x, y } = point(event);
       if (done.shift) { selected = new Set(); draw(); refresh(); return; }
-      const tick = Math.max(0, Math.floor(((x - GUTTER) / pxBeat) * ppq / snapTicks()) * snapTicks()), bar = Math.floor(tick / barTicks()) + 1, start = tick % barTicks();
+      const tick = Math.max(0, Math.floor(((x - GUTTER) / pxBeat) * ppq / snapTicks()) * snapTicks()), { bar, start } = time.place(tick);
       const pitch = pitchAt(y);
       try {
-        const next = addNote(model, { bar, start, length: Math.min(snapTicks(), barTicks() - start), pitch, velocity: 100 });
+        const next = addNote(model, { bar, start, length: Math.min(snapTicks(), time.length(bar) - start), pitch, velocity: 100 });
         tone(pitch, 0, 0.3, 100);
         commit(next, new Set([next.notes.length - 1]));
       } catch (error) { info(error.message); }
@@ -484,7 +503,8 @@ export function createRoll({ read, write, tempo, goto, stopMain }) {
       const built = composedNotes(clips, clip);
       if (built) { text = built.text; readonly = [...new Set(built.names)].join(', '); }
     }
-    model = parse(text, ppq);
+    time = clip.clipBars ? new BarTicks(clip.clipBars, ppq) : BarTicks.ofBeats(barBeats(), ppq);
+    model = parse(text, ppq, time);
     history = [text];
     at = 0;
     selected = new Set();

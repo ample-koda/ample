@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { changedLines, decide, parseRecord, trimHistory, workRecord } from '../work-state.mjs';
+import { sameOpening, changedLines, decide, parseRecord, trimHistory, workRecord } from '../work-state.mjs';
 
 test('the history is trimmed to the newest entries that fit', () => {
   const entries = ['a', 'b', 'c', 'd', 'e'];
@@ -28,4 +28,12 @@ test('lines that changed are counted, and the choice depends on whether the text
   assert.equal(decide(record, 'work'), 'history');
   assert.equal(decide(record, 'saved'), 'ask');
   assert.equal(decide(record, 'saved', true), 'none');
+});
+
+test('in the same opening of the project the server lost nothing, so its text is the later one', () => {
+  const record = parseRecord(JSON.stringify(workRecord({ project: 'p', opening: 'one', path: 'song.amplet', text: 'work', undo: [], redo: [] })), 'song.amplet');
+  assert.equal(sameOpening(record, 'one'), true);
+  assert.equal(sameOpening(record, 'two'), false);   // the server was started again: it can have lost the text
+  assert.equal(sameOpening({ ...record, opening: undefined }, undefined), false);   // kept by an older page, or told by an older server
+  assert.equal(sameOpening(null, 'one'), false);
 });

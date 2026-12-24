@@ -44,7 +44,7 @@ public sealed class DiffView : DockPanel
         sideBySide.Click += (_, _) => Show(unifiedView: false);
         unified.Click += (_, _) => Show(unifiedView: true);
         int changed = diff.Count(d => d.Kind != DiffKind.Same);
-        StackPanel bar = new() { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 0, 6) };
+        WrapPanel bar = new() { Margin = new Thickness(0, 0, 0, 6) };
         bar.Children.Add(sideBySide);
         bar.Children.Add(unified);
         bar.Children.Add(Legend(DiffColours.OldMark, "only in " + LowerFirst(left.Caption)));
@@ -81,7 +81,7 @@ public sealed class DiffView : DockPanel
                 if (diff[i].Kind != DiffKind.Same) marks[i + 1] = diff[i].Kind;
             }
 
-            body.Child = Pane(left.Caption + " and " + LowerFirst(right.Caption), string.Join("\n", diff.Select(d => d.Text)), marks);
+            body.Child = Pane(left.Caption + " and " + LowerFirst(right.Caption), string.Join("\n", diff.Select(d => d.Text)), marks, marks.Keys.DefaultIfEmpty(1).Min());
             return;
         }
 
@@ -96,7 +96,8 @@ public sealed class DiffView : DockPanel
         grid.ColumnDefinitions.Add(new ColumnDefinition());
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(10) });
         grid.ColumnDefinitions.Add(new ColumnDefinition());
-        DockPanel oldPane = Pane(left.Caption, left.Text, oldMarks), newPane = Pane(right.Caption, right.Text, newMarks);
+        (int oldLine, int newLine) = FirstChange(diff);
+        DockPanel oldPane = Pane(left.Caption, left.Text, oldMarks, oldLine), newPane = Pane(right.Caption, right.Text, newMarks, newLine);
         SetColumn(oldPane, 0);
         SetColumn(newPane, 2);
         grid.Children.Add(oldPane);
@@ -109,7 +110,18 @@ public sealed class DiffView : DockPanel
 
     private static void SetColumn(UIElement element, int column) => Grid.SetColumn(element, column);
 
-    private static DockPanel Pane(string caption, string text, IReadOnlyDictionary<int, DiffKind> marks)
+    /// <summary>The line of each side where the first change is, so that both sides open at the same place, also the one that has no mark of its own.</summary>
+    /// <param name="diff">The lines of the comparison.</param>
+    /// <returns>The line numbers from 1; the first lines when nothing differs.</returns>
+    internal static (int Old, int New) FirstChange(IReadOnlyList<DiffLine> diff)
+    {
+        int same = 0;
+        while (same < diff.Count && diff[same].Kind == DiffKind.Same) same++;
+        return same == diff.Count ? (1, 1) : (same + 1, same + 1);   // up to there both sides have the same lines
+    }
+
+    // opens at a line, with a few lines of context above it
+    private static DockPanel Pane(string caption, string text, IReadOnlyDictionary<int, DiffKind> marks, int line)
     {
         DockPanel pane = new();
         TextBlock head = new() { Text = caption, FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 0, 0, 4) };
@@ -117,12 +129,7 @@ public sealed class DiffView : DockPanel
         pane.Children.Add(head);
         CodeEditor editor = new() { Text = text, IsReadOnly = true };
         editor.SetLineMarks(marks);
-        if (marks.Count > 0)
-        {
-            int first = marks.Keys.Min();   // open at the first change, with a few lines of context above it
-            editor.Loaded += (_, _) => editor.Editor.ScrollTo(Math.Max(1, first - 3), 0);
-        }
-
+        if (line > 1) editor.Loaded += (_, _) => editor.Editor.ScrollTo(Math.Clamp(line - 3, 1, editor.Editor.Document.LineCount), 0);
         System.Windows.Automation.AutomationProperties.SetName(editor, caption);
         pane.Children.Add(editor);
         return pane;

@@ -34,16 +34,19 @@ public sealed partial class BarLookTests
         ["IconWave"] = "M2 12h3l2-6 3 12 3-14 3 16 2-8h4",
     };
 
+    // icons the bar got after the mock
+    private static readonly Dictionary<string, string> Later = new() { ["IconMetronome"] = "M8 3h8l4 18H4zM6 15h12M12 15L18 6" };
+
     [Fact]
     public void The_icons_are_the_path_data_of_the_mock_and_every_bar_icon_uses_one()
     {
         string root = RepoRoot();
         string icons = File.ReadAllText(Path.Combine(root, "src", "Ample.Serendipity", "BarIcons.xaml"));
         Dictionary<string, string> found = Geometry().Matches(icons).ToDictionary(m => m.Groups[1].Value, m => m.Groups[2].Value);
-        Assert.Equal(Mock.OrderBy(p => p.Key), found.OrderBy(p => p.Key));
+        Assert.Equal(Mock.Concat(Later).OrderBy(p => p.Key), found.OrderBy(p => p.Key));
         WpfThread.Run(() =>
         {
-            foreach (string key in Mock.Keys) Assert.IsAssignableFrom<System.Windows.Media.Geometry>(Application.Current.FindResource(key));   // they parse
+            foreach (string key in Mock.Keys.Concat(Later.Keys)) Assert.IsAssignableFrom<System.Windows.Media.Geometry>(Application.Current.FindResource(key));   // they parse
         });
 
         // the bar draws no Segoe glyph any more: every icon of the transport, the toggles and the views is a BarGlyph of the dictionary
@@ -51,7 +54,7 @@ public sealed partial class BarLookTests
         int start = window.IndexOf("<local:BarFold x:Name=\"BarRow\"", StringComparison.Ordinal), end = window.IndexOf("</local:BarFold>", StringComparison.Ordinal);
         string bar = window[start..end];
         Assert.DoesNotContain("ToolIcon", bar, StringComparison.Ordinal);
-        foreach (string key in Mock.Keys.Where(k => k != "IconPause")) Assert.Contains("{StaticResource " + key + "}", bar, StringComparison.Ordinal);
+        foreach (string key in Mock.Keys.Concat(Later.Keys).Where(k => k != "IconPause")) Assert.Contains("{StaticResource " + key + "}", bar, StringComparison.Ordinal);
     }
 
     [Theory]

@@ -105,7 +105,7 @@ public sealed class SettingsCompletionTests
         Assert.Equal("`strict on`\n\nEvery warning counts as an error", CompositionHover("on  tempo"));
         Assert.StartsWith("`strict`\n\nstrict on: every warning counts as an error", CompositionHover("strict"), StringComparison.Ordinal);
         Assert.Contains("- `off`: Warnings stay warnings", CompositionHover("strict"), StringComparison.Ordinal);
-        Assert.Equal("`tempo`\n\nBeats per minute: tempo 120", CompositionHover("120"));   // a number: the setting's text
+        Assert.Equal("`tempo`\n\nBeats per minute: tempo 120. A later tempo names its bar: tempo 140 at 17", CompositionHover("120"));   // a number: the setting's text
         Assert.StartsWith("`ample`\n\nThe AMPLE version", CompositionHover("ample"), StringComparison.Ordinal);
     }
 

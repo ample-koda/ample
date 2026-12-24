@@ -10,10 +10,13 @@ import { api } from './api.js';
 import { numberField } from './numfield.js';
 import { rangeOf } from '../lib/numfield-model.js';
 import { layerHint, missingLine, regionRows } from '../lib/setinfo.js';
-import { barBeats, stepsPerBar } from '../lib/meter.mjs';
+import { stepsPerBar } from '../lib/meter.mjs';
+import { beatsOfBlock } from './song-time.js';
 import { effectivePattern, evaluateLines, linesOf } from '../lib/drum-helpers.mjs';
 import { blockVersion, songVersion } from '../lib/drum-grid.mjs';
-import { stepsOfBlock, stepsPerBeat, DRUM_CYCLE, VELOCITY_CYCLE, NAMED, STRUM_CYCLE, beatOf, cycleCell, formatChoke, formatDrums, formatStrum, missingVoices, nameOf, next, parseChoke, parseDrums, parseStrum, parseVoiceMap, toggleSolo, velocityOf, voiceSamplePath, withLength, withVelocity } from '../lib/stepseq-model.js';
+import { stepsOfBlock, stepsPerBeat, DRUM_CYCLE, VELOCITY_CYCLE, NAMED, STRUM_CYCLE, beatOf, cycleCell, formatChoke, formatDrums, formatStrum, gridWidth,
+  missingVoices } from '../lib/stepseq-model.js';
+import { nameOf, next, parseChoke, parseDrums, parseStrum, parseVoiceMap, toggleSolo, velocityOf, voiceSamplePath, withLength, withVelocity } from '../lib/stepseq-model.js';
 import { MAIN, addPattern, deletePattern, duplicatePattern, formatPatterns, formatSong, parsePatterns, parseSong, renamePattern, sectionNames, setGrid, uniqueName } from '../lib/pattern-model.mjs';
 import { sectionTimeline } from './section-timeline.js';
 import { ask } from './ui.js';
@@ -30,9 +33,20 @@ export async function loadSets() {
 export const forgetSets = () => { sets = null; };
 
 const selectedPattern = new Map();   // block id to the name of the pattern its grid shows
+/** The pattern the grid of a drums block shows. */
+export const shownPattern = (id) => selectedPattern.get(id) ?? MAIN;
+/** The same, or null when nobody chose one; and the choice, for the rack of the song. */
+export const chosenPattern = (id) => selectedPattern.get(id) ?? null;
+export const choosePattern = (id, name) => selectedPattern.set(id, name);
 
 /** Draws the grid again for a block (after another pattern was chosen): the panel is asked to render the block again. */
 function reselect() { notify(); }
+
+/** The head of a step: the number of its beat, on the first step of a beat. */
+function stepNumber(i, width, beats) {
+  const per = stepsPerBeat(width, beats), text = Number.isInteger(per) && i % per === 0 ? String(i / per + 1) : '';
+  return el('span', { className: `seqnum ${beatOf(i, width, beats)}`, textContent: text });
+}
 
 /** The pattern chooser, its buttons and the section strip of a drums block (the text it writes is the patterns and song parameters). */
 function patternBar(n, locked, { defined, song, current, writeSet, select, mainParam = 'pattern', mainFallback = 'beat-A', newGrid = 'kick:' + '.'.repeat(stepsPerBar()), builtIns = true }) {
@@ -123,7 +137,8 @@ const BUILTIN_KIT = { folder: '', builtin: true, files: ['kick', 'snare', 'hat',
 /** The drum grid of a block: with a sample kit its voices are the files of the folder, without one the voices of the built-in sound. */
 export async function renderDrumGrid(pad, n, locked) {
   const all = await loadSets();
-  const W = stepsOfBlock(n.params.steps);   // the steps of a bar of this block: its steps parameter, else four for every beat
+  const beats = beatsOfBlock(n);   // the beats of the bar where the block starts
+  const bar = stepsOfBlock(n.params.steps, beats);   // the steps of a bar of this block: its steps parameter, else four for every beat
   const box = el('div', { className: 'seqbox', id: 'seq-drums' });
   pad.append(el('h4', { textContent: 'Drum kit', style: 'padding-left:0' }), box);
   box.append(setChooser(n, 'kit', 'sample kit', all, locked));
@@ -137,6 +152,7 @@ export async function renderDrumGrid(pad, n, locked) {
   selectedPattern.set(n.id, current);
   const gridText = current === MAIN ? param(n, 'pattern', 'beat-A') : defined.find((x) => x.name === current).grid;
   const version = blockVersion(n, songVersion(S.doc?.project));   // the grids are read and written in the song's version
+  const W = gridWidth(gridText, bar, version);   // every bar of the pattern: a grid of one bar would lose the others when a step is written
   const parsed = parseDrums(gridText, W, version);
   if (parsed.error) {
     box.append(el('p', { className: 'seqerr', textContent: `The pattern cannot be shown as a grid: ${parsed.error}. Fix it in the field below or reset it.` }), el('button', { textContent: 'Reset to beat-A', disabled: locked, onclick: () => edit([{ type: 'setParameter', block: n.id, name: 'pattern', value: 'beat-A' }]) }));
@@ -148,13 +164,13 @@ export async function renderDrumGrid(pad, n, locked) {
   if (voiceLines.length) {
     const lineBox = el('div', { className: 'seqlines', 'aria-label': 'Programmed voices' });
     // the lines are evaluated together, as the build does: a line may follow another line's voice
-    const shown = evaluateLines(param(n, 'pattern', 'beat-A'), voiceLines, W, barBeats(), version);
+    const shown = evaluateLines(param(n, 'pattern', 'beat-A'), voiceLines, bar, beats, version);
     voiceLines.forEach((line, i) => {
       const made = shown[i];
       lineBox.append(el('p', { className: made.error ? 'seqerr' : 'seqline', textContent: `${line.voice} = ${line.expression}  →  ${made.error ?? made.grid} (generated)` }));
     });
     const bake = () => {
-      const result = effectivePattern(param(n, 'pattern', 'beat-A'), voiceLines, W, barBeats(), version);
+      const result = effectivePattern(param(n, 'pattern', 'beat-A'), voiceLines, bar, beats, version);
       if (result.errors.length) { toast(`Cannot bake: ${result.errors.map((e) => `${e.voice}: ${e.error}`).join('; ')}`); return; }
       const lineNames = Object.keys(n.params).filter((name) => voiceLines.some((l) => l.voice === name.toLowerCase()));
       edit([{ type: 'setParameter', block: n.id, name: 'pattern', value: result.pattern }, ...lineNames.map((name) => ({ type: 'removeParameter', block: n.id, name }))]);
@@ -178,8 +194,8 @@ export async function renderDrumGrid(pad, n, locked) {
     edit([setText('choke', formatChoke(next))]);
   };
   const head = el('div', { className: 'seqrow seqhead' }, [el('span', { className: 'seqname' })]);
-  for (let i = 0; i < W; i++) head.append(el('span', { className: `seqnum ${beatOf(i, W)}`, textContent: Number.isInteger(stepsPerBeat(W)) && i % stepsPerBeat(W) === 0 ? String(i / stepsPerBeat(W) + 1) : '' }));
-  box.append(patternBar(n, locked, { defined, song, current, writeSet, newGrid: 'kick:' + '.'.repeat(W), select: (name) => { selectedPattern.set(n.id, name); reselect(); } }));
+  for (let i = 0; i < W; i++) head.append(stepNumber(i % bar, bar, beats));
+  box.append(patternBar(n, locked, { defined, song, current, writeSet, newGrid: 'kick:' + '.'.repeat(bar), select: (name) => { selectedPattern.set(n.id, name); reselect(); } }));
   box.append(head);
   const missing = kit.builtin ? [] : missingVoices(parsed.voices, kit.files);
   parsed.voices.forEach((v, vi) => {
@@ -187,14 +203,21 @@ export async function renderDrumGrid(pad, n, locked) {
     row.dataset.voice = v.name;
     row.append(el('span', { className: `seqname${missing.includes(v.name) ? ' missing' : ''}`, textContent: v.name, title: missing.includes(v.name) ? `${kit.folder} has no ${v.name}.wav` : `${v.name}.wav` }));
     [...v.steps].forEach((c, i) => {
-      const b = cell(c, beatOf(i, W), i, (event) => { if (i >= (v.length ?? W)) return; const cycle = event.shiftKey ? VELOCITY_CYCLE : DRUM_CYCLE; const voices = parsed.voices.map((x, xi) => (xi === vi ? { ...x, steps: cycleCell(x.steps, i, cycle, W) } : x)); write(voices); }, locked);
+      const b = cell(c, beatOf(i % bar, bar, beats) + (i > 0 && i % bar === 0 ? ' newbar' : ''), i, (event) => {
+        if (i >= (v.length ?? W)) return;
+        const cycle = event.shiftKey ? VELOCITY_CYCLE : DRUM_CYCLE;
+        write(parsed.voices.map((x, xi) => (xi === vi ? { ...x, steps: cycleCell(x.steps, i, cycle, W) } : x)));
+      }, locked);
       b.title = i >= (v.length ?? W) ? `step ${i + 1}: beyond the length of this voice (the first ${v.length} steps repeat)` : `step ${i + 1}: click cycles rest, hit, accent, ghost; shift+click sets a velocity 3, 5, 7 or 9`;
       if (i >= (v.length ?? W)) b.classList.add('beyond');
+      b.dataset.focusName = `step ${v.name} ${i}`;
       row.append(b);
     });
     const change = (patch) => write(parsed.voices.map((x, xi) => (xi === vi ? { ...x, ...patch } : x)));
     const mute = el('button', { className: `seqm${v.mute ? ' on' : ''}`, textContent: 'M', title: `Mute ${v.name}`, disabled: locked, onclick: () => change({ mute: !v.mute }) });
     const solo = el('button', { className: 'seqs', textContent: 'S', title: `Solo ${v.name} (mutes the others in the text)`, disabled: locked, onclick: () => write(toggleSolo(parsed.voices, vi)) });
+    mute.dataset.focusName = `mute ${v.name}`;
+    solo.dataset.focusName = `solo ${v.name}`;
     const level = el('input', { type: 'number', className: 'seqn', value: v.level, min: -24, max: 12, title: `Level of ${v.name} in dB`, disabled: locked });
     level.onchange = () => change({ level: Math.max(-24, Math.min(12, Math.round(Number(level.value) || 0))) });
     const pan = el('input', { type: 'number', className: 'seqn', value: v.pan, min: -32, max: 32, title: `Pan of ${v.name} (-32 left, 32 right)${kit.builtin ? ', not used by the built-in sound' : ''}`, disabled: locked || kit.builtin });
@@ -259,7 +282,9 @@ export async function renderDrumGrid(pad, n, locked) {
   tools.append(loopButton);
   box.append(tools, el('div', { className: 'row note-row' }, [el('span', { className: 'note', textContent: 'Click a step to change it.' }), infoNote('Click a step: rest, hit (x), accent (X), ghost note (o). Shift+click gives an exact velocity (digits 3, 5, 7, 9). A bar has ' + W + ' steps (the steps field below changes that); a longer row goes on over the next bars.', 'Step keys and bar length')]));
   [['steps', 'Steps in a bar. A step lasts a bar divided by this: with 8 the pattern plays at half speed, with 32 at double speed, whatever the tempo of the song is.'], ['swing', 'How far the odd steps are pushed later (percent of a step).'], ['humanize', 'A little variation in volume and timing; the same song always sounds the same.']].forEach(([key, tip]) => {
-    box.append(el('div', { className: 'prop' }, [el('label', { textContent: key, title: tip }), numberField({ value: key === 'steps' ? String(W) : (param(n, key, '0') || '0'), range: rangeOf(key), disabled: locked, title: tip, onCommit: (text) => edit([{ type: 'setParameter', block: n.id, name: key, value: text }]) })]));
+    box.append(el('div', { className: 'prop' }, [el('label', { textContent: key, title: tip }),
+      numberField({ value: key === 'steps' ? String(bar) : (param(n, key, '0') || '0'), range: rangeOf(key), disabled: locked, title: tip,
+      onCommit: (text) => edit([{ type: 'setParameter', block: n.id, name: key, value: text }]) })]));
   });
 }
 
@@ -275,7 +300,8 @@ export async function renderStrum(pad, n, locked) {
   let current = selectedPattern.get(n.id) ?? MAIN;
   if (current !== MAIN && !defined.some((x) => x.name === current)) current = MAIN;
   selectedPattern.set(n.id, current);
-  const W = stepsOfBlock(n.params.steps);   // the steps of a bar: the steps parameter, else four for every beat
+  const beats = beatsOfBlock(n);   // the beats of the bar where the block starts
+  const W = stepsOfBlock(n.params.steps, beats);   // the steps of a bar: the steps parameter, else four for every beat
   const parsed = parseStrum(current === MAIN ? param(n, 'strum', 'D...D...D.u.D.u.') : defined.find((x) => x.name === current).grid, W);
   if (parsed.error) {
     box.append(el('p', { className: 'seqerr', textContent: `The strum cannot be shown: ${parsed.error}.` }), el('button', { textContent: 'Reset', disabled: locked, onclick: () => edit([{ type: 'setParameter', block: n.id, name: 'strum', value: 'D...D...D.u.D.u.' }]) }));
@@ -286,13 +312,13 @@ export async function renderStrum(pad, n, locked) {
   const writeSet = (nextPatterns, nextSong) => edit([setText('patterns', formatPatterns(nextPatterns)), setText('song', formatSong(nextSong))]);
   box.append(patternBar(n, locked, { defined, song, current, writeSet, select: (name) => { selectedPattern.set(n.id, name); reselect(); }, mainParam: 'strum', mainFallback: 'D...D...D.u.D.u.', newGrid: '.'.repeat(W), builtIns: false }));
   const head = el('div', { className: 'seqrow seqhead' }, [el('span', { className: 'seqname' })]);
-  for (let i = 0; i < W; i++) head.append(el('span', { className: `seqnum ${beatOf(i, W)}`, textContent: Number.isInteger(stepsPerBeat(W)) && i % stepsPerBeat(W) === 0 ? String(i / stepsPerBeat(W) + 1) : '' }));
+  for (let i = 0; i < W; i++) head.append(stepNumber(i, W, beats));
   box.append(head);
   parsed.bars.forEach((bar, bi) => {
     const row = el('div', { className: 'seqrow' });
     row.dataset.bar = String(bi);
     row.append(el('span', { className: 'seqname', textContent: parsed.bars.length > 1 ? `bar ${bi + 1}` : 'strum' }));
-    [...bar].forEach((c, i) => row.append(cell(c, beatOf(i, W), i, () => write(parsed.bars.map((b, k) => (k === bi ? cycleCell(b, i, STRUM_CYCLE, W) : b))), locked)));
+    [...bar].forEach((c, i) => row.append(cell(c, beatOf(i, W, beats), i, () => write(parsed.bars.map((b, k) => (k === bi ? cycleCell(b, i, STRUM_CYCLE, W) : b))), locked)));
     if (parsed.bars.length > 1) row.append(el('button', { className: 'seqx', textContent: '✕', 'aria-label': 'Remove this bar of the pattern', title: 'Remove this bar of the pattern', disabled: locked, onclick: () => write(parsed.bars.filter((_, k) => k !== bi)) }));
     box.append(row);
   });

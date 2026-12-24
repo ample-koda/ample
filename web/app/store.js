@@ -11,12 +11,14 @@ import { documentTarget, sameTarget, staleTargetMessage } from '../lib/edit-targ
 import { signatureOf, staleBlocks, staleByFiles } from '../lib/build-stale.mjs';
 import { buildSummary } from '../lib/transport-model.mjs';
 import { collectBuildErrors } from '../lib/build-errors.mjs';
-import { parseView, withoutViewText, writeView } from '../lib/view-lines.mjs';
+import { parseView, withoutViewText } from '../lib/view-lines.mjs';
 import { sizes } from './geometry.js';
 import { setBarBeats } from '../lib/meter.mjs';
-import { consumeRecoveryAcceptance, decide, listWorkRecords, parseRecord, removeWorkRecord, workRecord } from '../lib/work-state.mjs';
+import { ClipBars } from '../lib/clip-bars.mjs';
+import { consumeRecoveryAcceptance, decide, listWorkRecords, parseRecord, removeWorkRecord, sameOpening, workRecord } from '../lib/work-state.mjs';
 import { peekSongs } from '../lib/peek-songs.mjs';
 import { templateForVersion } from '../lib/component-versions.mjs';
+import { learnCurveTargets } from '../lib/automation-model.mjs';
 
 export const S = {
   project: null,
@@ -54,7 +56,7 @@ export const S = {
 
 const listeners = new Set();
 /** True while an edit that only moves blocks is applied: the canvas then keeps its blocks (and their waveforms) and only puts them in place. */
-export const quiet = { layout: false, edits: 0 };   // edits: how many of our own edits are on their way (their doc.changed events need no reload: the answer of the edit is the new song)
+export const quiet = { layout: false, edits: 0, missed: null };   // edits: how many of our own edits are on their way (their doc.changed events need no reload: the answer of the edit is the new song)
 let buildAbortController = null;
 let buildCounter = 0;
 const stoppedBuilds = new Set();   // the ids of builds this page stopped: the server may still send a few of their events, which belong to a song that is no longer the one on the screen
@@ -145,37 +147,83 @@ export const readOnly = () => graphBroken() || !!S.peek;
 
 const groupsKey = () => `ample.groups:${S.project ? S.project.id : ''}:${S.path}:${S.moduleStack.length ? S.modulePath : ''}`;
 const loadGroups = () => { try { return JSON.parse(localStorage.getItem(groupsKey()) || '{}'); } catch { return {}; } };
-let viewTimer = 0;
-let viewWrite = Promise.resolve();
-async function persistView() {
-  if (!S.doc || S.moduleStack.length || S.peek || readOnly()) return;
-  const kept = parseView(S.doc.text);
-  const wants = Object.keys(S.groups).length > 0 || S.pins.size > 0 || Object.values(sizes).some((scale) => scale && scale !== 1) || kept.sections.length > 0 || Object.keys(kept.lineNames).length > 0 || kept.order.length > 0 || kept.unread.length > 0;
-  if (!wants && !kept.found) return;
-  const next = writeView(S.doc.text, S.groups, sizes, [...S.pins], kept);
-  if (next !== S.doc.text) await applyText(next);
+const forgetGroups = () => { try { localStorage.removeItem(groupsKey()); } catch { /* storage may be blocked */ } };
+
+// what an older version kept in this browser for the open song: the groups with all their members, and the sizes the song took over with them. The page shows it
+// while the song has no view block, also again after an Undo that takes the view block away. A pin was never kept in the browser, so there are no older pins
+let older = { groups: {}, sizes: {} };
+
+/**
+ * What an older version kept goes into the song with the first edit of the view, and before a build: a song with a view of its own keeps that.
+ * The page shows a new size before the song has it, so a size that `ops` sets, or that still waits to be written, is not an older one.
+ */
+function adoptOps(ops = []) {
+  if (parseView(S.doc.text).found) return [];
+  const fresh = new Set([...waitingSizes.keys(), ...ops.filter((op) => op.type === 'view.size').map((op) => op.key)]);
+  const groups = Object.values(older.groups);
+  const kept = Object.entries(sizes).filter(([key, scale]) => scale && scale !== 1 && !fresh.has(key));
+  if (!groups.length && !kept.length) return [];
+  older = { ...older, sizes: Object.fromEntries(kept) };
+  return [{ type: 'view.adopt', groups, sizes: kept.map(([key, scale]) => ({ key, scale })), pins: [] }];
 }
-/** Writes the groups and the block sizes into the song file (a step that can be undone), a moment after the last change. */
-export function saveViewSoon() {
-  clearTimeout(viewTimer);
-  viewTimer = setTimeout(() => { viewTimer = 0; viewWrite = viewWrite.then(persistView); }, 150);
+
+/** The older groups go into the song with an edit that deletes or renames a block of one of them, in the same step of Undo, so the group follows it. */
+function adoptFor(ops) {
+  if (S.moduleStack.length) return [];
+  const members = new Set(Object.values(older.groups).flatMap((g) => g.members));
+  return ops.some((op) => (op.type === 'removeBlock' || op.type === 'rename') && members.has(op.block)) ? adoptOps() : [];
 }
-async function flushViewSave() { clearTimeout(viewTimer); viewTimer = 0; viewWrite = viewWrite.then(persistView); await viewWrite; }
+
+/** The view of a song can be written now: not inside a module (it has no view), not while a state is only being looked at, not while the text cannot be read. */
+export const viewWritable = () => !!S.doc && !S.moduleStack.length && !readOnly();
+
+/**
+ * Edits the view block of the song: groups, sizes, pins, sections, the names and the order of the lines (docs/song-edits.md). One undo step. Returns what songEdits gives.
+ * @param {{type: string}[]} ops the edits
+ * @param {{ madeFrom?: string }} options as songEdits takes them
+ */
+export async function viewEdits(ops, options) {
+  if (!viewWritable()) { toast('The song cannot be edited now.'); return null; }
+  const made = await songEdits([...adoptOps(ops), ...ops], options);
+  const now = made && parseView(made.doc.text);
+  if (made && !Object.keys(now.groups).length) {   // the last group was ungrouped, or the view is empty now: the older ones do not come back
+    older = now.found ? { ...older, groups: {} } : { groups: {}, sizes: {} };
+    forgetGroups();
+    readView(S.doc, null, true);
+    notify();
+  } else if (!made && viewWritable()) {   // refused: what the page showed already goes back to what the song says
+    for (const op of ops) if (op.type === 'view.size') delete sizes[op.key];
+    readView(S.doc);
+    notify();
+  }
+  return made;
+}
+
+// a size changes many times while it is dragged: the last one of each key is written, a moment after it
+const waitingSizes = new Map();
+let sizeTimer = 0;
+/** Writes the size of a block, or of a llama (`llama:block`), into the song a moment after its last change; the page shows it at once. */
+export function saveSizeSoon(key) {
+  waitingSizes.set(key, sizes[key] ?? null);
+  clearTimeout(sizeTimer);
+  sizeTimer = setTimeout(writeSizes, 150);
+}
+async function writeSizes() {
+  clearTimeout(sizeTimer);
+  const ops = [...waitingSizes].map(([key, scale]) => ({ type: 'view.size', key, scale }));
+  waitingSizes.clear();
+  if (ops.length && viewWritable()) await viewEdits(ops);
+}
+async function flushView() {
+  await writeSizes();
+  if (viewWritable()) { const ops = adoptOps(); if (ops.length) await songEdits(ops); }
+}
 
 /** The sections of the song, as the view block holds them. */
 export const sectionsOf = () => (S.doc ? parseView(S.doc.text).sections : []);
 
 /** What the view block holds besides the groups: { sections, lineNames, order }, read from the song text. */
 export const viewOf = () => (S.doc ? parseView(S.doc.text) : { sections: [], lineNames: {}, order: [], groups: {}, unread: [] });
-
-/** Writes new view data (any of sections, lineNames, order) into the view block as one undo step. Returns false when the song cannot be edited now. */
-export async function saveViewData(patch) {
-  if (!S.doc || S.moduleStack.length || S.peek || readOnly()) { toast('The song cannot be edited now.'); return false; }
-  const kept = parseView(S.doc.text);
-  const next = writeView(S.doc.text, S.groups, sizes, [...S.pins], { ...kept, ...patch });
-  return next === S.doc.text ? true : !!(await applyText(next));
-}
-export const saveSections = (sections) => saveViewData({ sections });
 
 /**
  * Applies a list of graph edits to the song, all of them or none (the server refuses the whole list when one edit is refused), as one undo step.
@@ -194,12 +242,15 @@ async function runAll(ops) {
   stopBuild();
   quiet.edits++;
   const prev = S.doc.text;
+  const adopt = adoptFor(ops);
   try {
+    if (adopt.length && !(await songEditsNow(adopt, documentTarget(S), false))) return false;
     const doc = await api.post('/api/doc/edits', { path: S.path, baseVersion: S.doc.version, ops });
     if (doc.text !== prev) { S.undo.push(prev); editCount++; S.redo.length = 0; }
     setDoc(doc);
     return true;
   } catch (e) {
+    keepUndo(prev);
     fail(e);
     return false;
   } finally {
@@ -207,16 +258,19 @@ async function runAll(ops) {
   }
 }
 
+// an edit was refused after the older groups went into the song: that change stays, as a step of Undo
+function keepUndo(prev) {
+  if (S.moduleStack.length || S.doc.text === prev) return;
+  S.undo.push(prev);
+  editCount++;
+  S.redo.length = 0;
+}
+
 /** Fixes the place of these blocks (or lets them move again). */
 export function setPinned(ids, on) {
   for (const id of ids) { if (on) S.pins.add(id); else S.pins.delete(id); }
-  saveViewSoon();
   notify();
-}
-
-export function saveGroups() {
-  try { localStorage.setItem(groupsKey(), JSON.stringify(S.groups)); } catch { /* storage may be blocked */ }
-  saveViewSoon();
+  return viewWritable() ? viewEdits([{ type: 'view.pin', blocks: ids, on }]) : Promise.resolve(null);
 }
 
 const moduleNavigationFile = () => `notes/${encodeURIComponent(S.path)}.module-navigation.json`;
@@ -344,23 +398,71 @@ function persistWork() {
   if (workHold || !S.doc || S.peek) return;
   const active = S.moduleStack.length && S.moduleDoc ? S.moduleDoc : S.doc;
   const path = active.path || (S.moduleStack.length ? S.modulePath : S.path);
-  if (!path || forgotten.has(path)) return;
-  const record = workRecord({ project: S.project ? S.project.id : '', path, text: active.text, undo: S.undo, redo: S.redo });
+  if (!path || thrown.has(path)) return;
+  const record = workRecord({ project: S.project ? S.project.id : '', opening: S.project?.opening, path, text: active.text, undo: S.undo, redo: S.redo });
   try { if (record) localStorage.setItem(workKey(path), JSON.stringify(record)); } catch { /* storage may be full or blocked */ }
 }
 const readWork = (path) => { try { return parseRecord(localStorage.getItem(workKey(path)) || '', path); } catch { return null; } };
 const dropWork = (path) => { try { localStorage.removeItem(workKey(path)); } catch { /* blocked */ } };
-const forgotten = new Set();   // songs whose unsaved changes were thrown away while they closed: nothing writes their copy again until the song is opened the next time
+// files whose unsaved changes are being thrown away, or were thrown away while they closed: until the file is there again as it is saved, nothing writes the copy of this browser
+// and no text that was typed goes to the server
+const thrown = new Set();
+const unsent = new Map();   // the reverts that wait for an edit that is on its way: sent at once when the page is left
+export const isThrownAway = (path) => thrown.has(path);
+/** A text file is opened again: what is typed in it counts from now on. */
+export const openedAgain = (path) => thrown.delete(path);
+
 /**
- * The person threw the unsaved changes of a song away (Revert, or Discard when a tab closes): the copy of this browser goes too, or the next open
- * brings the thrown-away text back ("Your unsaved changes from this
- * browser are back"). `block`: the song is closing, so its copy is not written again (the song in the editor still holds the text for a moment).
+ * The person throws the unsaved changes of a file away (Revert, or Discard when a tab closes). Everything that could bring the text back goes with it, from the moment of the choice:
+ * the copies of this browser, the text in the source editor, and an edit that is still on its way (the revert waits for it). When the server refuses, all of it is kept, and this throws.
+ * @param {string} path the file
+ * @param {{ song?: boolean, closing?: boolean }} options song: a song and not another text file; closing: the file is not read again now
  */
-export function forgetWork(path, { block = false } = {}) {
-  if (block) forgotten.add(path);
+export async function throwAway(path, { song = true, closing = false } = {}) {
+  const route = song ? '/api/doc/revert' : '/api/wc/revert';
+  const tell = (type) => document.dispatchEvent(new CustomEvent(type, { detail: { path } }));
+  thrown.add(path);
   dropWork(path);
+  tell('ample:throwing');
+  unsent.set(path, route);
+  const step = chain.then(() => {
+    otherEdits++;   // a text that was made before this one is not applied after it
+    unsent.delete(path);
+    return api.postLasting(route, { path });
+  });
+  chain = step.catch(() => {});
+  try { await step; } catch (error) {
+    // no answer at all: often because the page is being left at this moment, and then nothing is kept
+    if (!(error instanceof ApiError)) await new Promise((later) => setTimeout(later, 500));
+    thrown.delete(path);
+    persistWork();
+    tell('ample:kept');
+    throw error;
+  }
+  tell('ample:discarded');
+  if (closing) return;
+  try { if (song && path === S.path) await reloadDoc(); } finally { thrown.delete(path); }
+  if (song && path === S.path) persistWorkSoon();
 }
+addEventListener('pagehide', () => { for (const [path, route] of unsent) api.postLasting(route, { path }).catch(() => {}); });
 addEventListener('pagehide', () => persistWork());
+
+// the view of the song as the page draws it: a block that is not there (deleted in the text, or half typed) is not drawn in its group, and the song keeps its member line.
+// Only a deletion takes a block out of its group: that edit does it itself, in the same step of Undo (Edits.RemoveBlock)
+function readView(doc, previous = null, emptied = false) {
+  const view = parseView(doc.text);
+  S.pins = new Set(view.pins);
+  if (view.found || emptied || (previous && previous.path === doc.path && parseView(previous.text).found)) {
+    S.groups = view.groups;
+    for (const key of Object.keys(sizes)) delete sizes[key];
+    Object.assign(sizes, view.found ? view.sizes : older.sizes);
+    for (const [key, scale] of waitingSizes) { if (scale) sizes[key] = scale; else delete sizes[key]; }
+  }
+  if (!view.found) S.groups = older.groups;
+  // a group that is written without a title shows its id: the canvas draws a text, and without one it stopped drawing the song
+  const shown = Object.entries(pruneGroups(S.groups, rootFlat())).map(([id, g]) => [id, typeof g.title === 'string' ? g : { ...g, title: id }]);
+  S.groups = Object.fromEntries(shown);
+}
 
 export function setDoc(doc) {
   const previous = S.doc;
@@ -370,20 +472,11 @@ export function setDoc(doc) {
   S.componentLines = componentLines;
   if (previous?.path !== doc.path) S.projectLog = [];
   S.doc = doc;
-  setBarBeats(doc.project?.beatsPerBar);   // the roll and the grids draw bars of the song's meter
+  setBarBeats(doc.project?.beatsPerBar, ClipBars.of(doc.project).even);   // the roll and the grids draw bars of the song's meter
   S.songDiagnostics = doc.diagnostics || [];
   S.path = doc.path;
-  // the groups and block sizes live in the song file (comment lines at the end); a text without them after one with them (Ctrl+Z) has none either
-  const view = parseView(doc.text);
-  if (view.found || (previous && previous.path === doc.path && parseView(previous.text).found)) {
-    S.groups = view.groups;
-    S.pins = new Set(view.pins);
-    for (const key of Object.keys(sizes)) delete sizes[key];
-    Object.assign(sizes, view.sizes);
-  }
-  const before = JSON.stringify(S.groups);
-  S.groups = pruneGroups(S.groups, rootFlat());
-  if (JSON.stringify(S.groups) !== before) saveGroups();
+  // the groups and block sizes live in the song file; a text without them after one with them (Ctrl+Z) shows what an older version kept, or none
+  readView(doc, previous);
   if (S.stack.some((id) => id !== 'root' && !S.groups[id])) S.stack = ['root'];
   S.selSet = new Set([...S.selSet].filter((id) => current().nodes.some((n) => n.id === id) || S.groups[id]));
   if (S.sel && !S.selSet.has(S.sel)) S.sel = [...S.selSet].pop() || null;
@@ -472,6 +565,7 @@ export async function loadProject() {
   S.project = project;
   S.templates = tpl.templates;
   S.tpl = Object.fromEntries(tpl.templates.map((t) => [t.id, t]));
+  learnCurveTargets(tpl.templates);   // which parameters can follow a curve
   S.files = files;
   S.plugins = plugins.plugins || [];
   if (files.length) await openDoc(S.path && files.includes(S.path) ? S.path : project.lastSong && files.includes(project.lastSong) ? project.lastSong : files[0]);
@@ -492,7 +586,6 @@ export async function openDoc(path, stillWanted) {
   const loaded = await loadNotes(path).catch(() => ({ notes: {}, migrate: false }));
   if (!current()) return false;
   S.path = path;
-  S.groups = loadGroups();
   S.notes = loaded.notes;
   if (loaded.migrate) saveNotes();   // notes an older version kept in this browser move into the project once
   S.stack = ['root'];
@@ -500,6 +593,9 @@ export async function openDoc(path, stillWanted) {
   S.modulePath = null;
   S.moduleDoc = null;
   S.moduleFlat = null;
+  const saved = parseView(doc.text);
+  if (!doc.dirty && Object.keys(saved.groups).length) forgetGroups();   // the saved song holds its groups: the older ones are done with
+  older = { groups: saved.found ? {} : loadGroups(), sizes: {} };
   // the undo history of a song survives a switch to another tab and back, as long as the text is the one it was left with
   const leftHistory = leftPath && leftPath !== path ? documentHistory.get(`song:${leftPath}`) : null;
   if (leftHistory) leftHistory.text = leftText;
@@ -515,7 +611,7 @@ export async function openDoc(path, stillWanted) {
   // the bars chosen on the ruler belong to the song they were chosen in: another song starts with none
   // (else its previews, the play-range button and "Master slice = these bars" used the bars of the song before)
   if (path !== leftPath) S.range = null;
-  forgotten.delete(path);
+  thrown.delete(path);
   const stored = readWork(path);   // read before setDoc, which keeps the song as it is now
   workHold = true;
   setDoc(doc);
@@ -539,7 +635,7 @@ export async function openDoc(path, stillWanted) {
 /** The browser may hold more than the saved song has after a server restart: restore undo history for identical text, otherwise require a saved-versus-recovered review. */
 async function resumeWork(stored, doc) {
   const accepted = consumeRecoveryAcceptance(localStorage, S.project?.id || '', doc.path, 'work', stored?.updated, doc.text);
-  const what = decide(stored, doc.text, doc.dirty === true);
+  const what = decide(stored, doc.text, doc.dirty === true || sameOpening(stored, S.project?.opening));
   if (what === 'none') { if (stored) dropWork(doc.path); return true; }
   if (what === 'history') { S.undo.splice(0, S.undo.length, ...stored.undo); S.redo.splice(0, S.redo.length, ...stored.redo); return true; }
   if (accepted) {
@@ -560,7 +656,7 @@ async function resumeModuleWork() {
   if (!S.moduleDoc || !S.modulePath) return;
   const stored = readWork(S.modulePath);
   const accepted = consumeRecoveryAcceptance(localStorage, S.project?.id || '', S.modulePath, 'work', stored?.updated, S.moduleDoc?.text);
-  const what = decide(stored, S.moduleDoc.text, S.moduleDoc.dirty === true);
+  const what = decide(stored, S.moduleDoc.text, S.moduleDoc.dirty === true || sameOpening(stored, S.project?.opening));
   if (what === 'none') { if (stored) dropWork(S.modulePath); return; }
   if (what === 'history') { S.undo.splice(0, S.undo.length, ...stored.undo); S.redo.splice(0, S.redo.length, ...stored.redo); return; }
   if (accepted) {
@@ -595,6 +691,19 @@ function fail(e) {
   }
 }
 
+/** A change of the song that the server told while an edit of our own was on its way: the answer of that edit may be older than it, so it is looked at when the edit is done. */
+export function changeWhileEditing(path, version) {
+  if (path === S.path && !(quiet.missed?.path === path && quiet.missed.version > version)) quiet.missed = { path, version };
+}
+
+// one of our own edits is done: when another tab wrote after it, the page reads the song again, before the next edit in the queue starts from an older one
+async function editDone() {
+  if (--quiet.edits) return;
+  const missed = quiet.missed;
+  quiet.missed = null;
+  if (missed && missed.path === S.path && S.doc && !S.peek && !S.moduleStack.length && missed.version > S.doc.version) await reloadDoc().catch(() => {});
+}
+
 let chain = Promise.resolve();
 
 /** Applies edit operations one after another as one undo step (calls are queued). Returns true when all were applied. */
@@ -609,13 +718,21 @@ export function edit(ops) {
   return p;
 }
 
+/** Edits and then song edits that build on them (a clip and its sound), as one step of Undo. The first stay when the second are refused; the refusal is told. */
+export function editWithSound(ops, sounds) {
+  const target = documentTarget(S);
+  const p = chain.then(async () => (await run(ops, target)) && (sounds.length ? (await songEditsNow(sounds, target, false), true) : true));
+  chain = p.catch(() => {});
+  return p;
+}
+
 async function run(ops, target) {
   otherEdits++;
   if (target && !sameTarget(target, documentTarget(S))) { toast(staleTargetMessage(target)); return false; }
   if (!S.doc || readOnly()) { toast('The song has errors: it is read-only until they are fixed.'); return false; }
   if (ops.some((op) => op.type !== 'setLayout')) stopBuild();
   quiet.edits++;
-  try { return await runOps(ops, target); } finally { quiet.edits--; }
+  try { return await runOps(ops, target); } finally { await editDone(); }
 }
 
 async function runOps(ops, target = documentTarget(S)) {
@@ -624,6 +741,8 @@ async function runOps(ops, target = documentTarget(S)) {
   const editModulePath = target.path;
   const stillHere = () => sameTarget(target, documentTarget(S));
   const prev = inModule ? S.moduleDoc.text : S.doc.text;
+  const adopt = adoptFor(ops);
+  if (adopt.length && !(await songEditsNow(adopt, target, false))) return false;
   let doc = inModule ? S.moduleDoc : S.doc;
   let current = null;
   try {
@@ -640,6 +759,7 @@ async function runOps(ops, target = documentTarget(S)) {
     if (!stillHere()) { toast(staleTargetMessage(target)); return false; }
     if (inModule && doc !== S.moduleDoc) { S.undo.push(prev); editCount++; S.redo.length = 0; S.moduleDoc = doc; S.moduleFlat = flatGraph(doc, S.tpl); notify(); }
     else if (!inModule && doc !== S.doc) { S.undo.push(prev); editCount++; S.redo.length = 0; setDoc(doc); }
+    else keepUndo(prev);
     if (current?.type === 'setParameter' && /AMP2081/.test(String(e.message || ''))) {
       // the property is driven by an expression: no control may overwrite it silently, the person chooses
       const mode = await ask(`${current.block}.${current.name} comes from an expression`, String(e.message).replace(/^AMP2081:\s*/, '') + '\n\nOverride keeps the expression in the source and uses your value on purpose; bake freezes what the expression gives now; a literal drops the expression.', [
@@ -685,11 +805,12 @@ async function putText(text) {
  * now: when an edit that was on its way changed the song before its turn, writing it would silently take that edit back, so nothing is written then either.
  */
 export function applyText(text) {
+  if (thrown.has(S.path) && !S.moduleStack.length) return Promise.resolve(null);   // the text of before a revert that is under way
   const target = documentTarget(S);
   const madeFrom = otherEdits;
   const p = chain.then(() => {
     if (target && !sameTarget(target, documentTarget(S))) { toast(staleTargetMessage(target)); return null; }
-    if (otherEdits !== madeFrom && text !== activeText()) { toast('The song changed while this change was on its way, so it was not applied. Try again.'); return null; }
+    if (otherEdits !== madeFrom && text !== activeText()) { toast(changedOnTheWay); return null; }
     return applyTextNow(text);
   });
   chain = p.catch(() => {});
@@ -698,6 +819,7 @@ export function applyText(text) {
 
 // counts the edits that are not whole texts (knobs, graph edits, undo and redo): a text made before one of them must not take it back
 let otherEdits = 0;
+const changedOnTheWay = 'The song changed while this change was on its way, so it was not applied. Try again.';
 const activeText = () => (S.moduleStack.length > 0 && S.modulePath ? S.moduleDoc?.text : S.doc?.text);
 
 async function applyTextNow(text) {
@@ -717,15 +839,52 @@ async function applyTextNow(text) {
   } catch (e) { fail(e); return null; }
 }
 
-/** Grouping lives in the browser, not in the song text, but it is a step like any other: Ctrl+Z takes it back and Ctrl+Y does it again. */
-export function recordGroups() { /* the groups are in the song text now, so the text steps are the undo steps */ }
+/**
+ * Makes edits of the song text on the server (docs/song-edits.md: the rules live in src/Ample.Language/SongEdits, the page only says what the person did), all of them
+ * or none, as one undo step on the edit chain. Works on the song or on the open module. Returns { doc, selection, summary }, or null when nothing was made.
+ * @param {{type: string}[]} ops the edits, each with its type and fields
+ * @param {{ madeFrom?: string }} options madeFrom: the text the person looked at, when that is not the text of now (a menu or a question that was open for a while)
+ */
+export function songEdits(ops, { madeFrom = activeText() } = {}) {
+  // the edits belong to the document that is open now, not to the one that is open when their turn comes
+  const target = documentTarget(S);
+  const p = chain.then(() => {
+    // a place in a list (the second section, the third clip) means another thing once the song changed: a Delete that repeats would take the next one too
+    if (ops.some((op) => op.index !== undefined || op.part !== undefined) && activeText() !== madeFrom) { toast(changedOnTheWay); return null; }
+    return songEditsNow(ops, target);
+  });
+  chain = p.catch(() => {});
+  return p;
+}
 
-function swapGroups(entry, to) {
-  to.push({ groups: JSON.stringify(S.groups) });
-  S.groups = JSON.parse(entry.groups);
-  S.stack = ['root']; S.selSet = new Set();
-  saveGroups();
-  notify();
+// step false: the change belongs to the edit that follows it in the same turn, which keeps the text before both as one step of Undo
+async function songEditsNow(ops, target, step = true) {
+  otherEdits++;
+  if (target && !sameTarget(target, documentTarget(S))) { toast(staleTargetMessage(target)); return null; }
+  if (!S.doc || readOnly()) { toast('The song has errors: it is read-only until they are fixed.'); return null; }
+  const inModule = target.kind === 'module';
+  const active = inModule ? S.moduleDoc : S.doc;
+  // an edit that may delete or rename blocks (a line, a chain) takes the older groups along; a clip, a step or the view itself does not
+  const blocksChange = !inModule && Object.keys(older.groups).length > 0 && ops.some((op) => !/^(view|seq|lanes|kept|clip|timeline|song|auto)\./.test(op.type));
+  const all = blocksChange ? [...adoptOps(), ...ops] : ops;
+  quiet.edits++;
+  try {
+    const url = inModule ? '/api/module/doc/song-edits' : '/api/doc/song-edits';
+    const path = inModule ? target.path : target.songPath;
+    const made = await api.post(url, { path, baseVersion: active.version, ops: all });
+    if (!sameTarget(target, documentTarget(S))) { toast(staleTargetMessage(target)); return null; }
+    // a change of only the view block (groups, names, pins) changes no sound, so a running build goes on
+    if (withoutViewText(made.doc.text) !== withoutViewText(active.text)) stopBuild();
+    if (step && made.doc.text !== active.text) { S.undo.push(active.text); editCount++; S.redo.length = 0; }
+    if (inModule) { S.moduleDoc = made.doc; S.moduleFlat = flatGraph(made.doc, S.tpl); notify(); persistWorkSoon(); }
+    else setDoc(made.doc);
+    return made;
+  } catch (e) {
+    if (e.code === 'AMP5286') toast(e.message); else fail(e);   // a refusal is a sentence for the person
+    return null;
+  } finally {
+    await editDone();
+  }
 }
 
 // things that are not text edits but can still be undone (closing a tab): each hook gets 'undo' or 'redo' and returns true when it handled it
@@ -750,12 +909,30 @@ export async function redo() {
  * so a step taken before that would take the step before it (and lose the edit); a quick Ctrl+Z right after a knob move did that (#745).
  * The hooks above run first and outside the chain, because a hook may make an edit of its own.
  */
+/**
+ * A change of a file that the song reads (a sequence) as a step of the same Undo as the song: { file, before, after }. The person sees one row of steps, whatever file a step was written in.
+ */
+export function pushFileStep(file, before, after) { S.undo.push({ file, before, after }); editCount++; S.redo.length = 0; notify(); }
+
+/** Takes a step of a file back, or makes it again. A file that was changed since is left as it is: the step goes, and the person is told. */
+async function stepFile(step, from, to) {
+  const back = from === S.undo, [now, next] = back ? [step.after, step.before] : [step.before, step.after];
+  const read = await api.get(`/api/file?path=${encodeURIComponent(step.file)}`);
+  if (read.text !== now) { toast(`${step.file} was changed in another place since then, so that step is left out.`); return; }
+  const written = await api.put('/api/file', { path: step.file, text: next, baseVersion: read.version });
+  to.push(step);
+  document.dispatchEvent(new CustomEvent('ample:sequence-file', { detail: { path: step.file, text: next, version: written.version } }));
+  toast(`${back ? 'Took back' : 'Made again'} the change of ${step.file}.`);
+  notify();
+}
+
 function queueStep(from, to, nothing) {
   const step = chain.then(async () => {
     otherEdits++;
+    while (from.length && typeof from.at(-1) !== 'string' && !from.at(-1)?.file) from.pop();   // a step of the groups alone, kept by an older version: they are in the text now
     if (!from.length) { toast(nothing); return; }
     const text = from.pop();
-    if (text && typeof text === 'object') { swapGroups(text, to); return; }
+    if (text.file) { try { await stepFile(text, from, to); } catch (e) { from.push(text); fail(e); } return; }
     to.push(S.moduleStack.length && S.moduleDoc ? S.moduleDoc.text : S.doc.text);
     try { await putText(text); } catch (e) { fail(e); }
   });
@@ -765,9 +942,11 @@ function queueStep(from, to, nothing) {
 
 export function editHistory() {
   const text = S.peek ? S.moduleStack.length ? S.peek.returnState?.moduleDoc?.text : S.peek.returnState?.doc?.text : S.moduleStack.length && S.moduleDoc ? S.moduleDoc.text : S.doc?.text;
-  const states = S.undo.map((entry, index) => ({ text: typeof entry === 'string' ? entry : text, kind: typeof entry === 'string' ? 'edit' : 'layout', label: typeof entry === 'string' ? `Undo step ${S.undo.length - index}` : `Undo layout ${S.undo.length - index}` }));
+  const states = S.undo.map((entry, index) => ({ text: typeof entry === 'string' ? entry : text, kind: typeof entry === 'string' ? 'edit' : 'layout',
+    label: typeof entry === 'string' ? `Undo step ${S.undo.length - index}` : entry.file ? `Undo in ${entry.file}` : `Undo layout ${S.undo.length - index}` }));
   states.push({ text, kind: 'current', label: 'Current work' });
-  [...S.redo].reverse().forEach((entry, index) => states.push({ text: typeof entry === 'string' ? entry : text, kind: typeof entry === 'string' ? 'edit' : 'layout', label: typeof entry === 'string' ? `Redo step ${index + 1}` : `Redo layout ${index + 1}` }));
+  [...S.redo].reverse().forEach((entry, index) => states.push({ text: typeof entry === 'string' ? entry : text, kind: typeof entry === 'string' ? 'edit' : 'layout',
+    label: typeof entry === 'string' ? `Redo step ${index + 1}` : entry.file ? `Redo in ${entry.file}` : `Redo layout ${index + 1}` }));
   return { states, current: S.undo.length };
 }
 
@@ -783,7 +962,7 @@ export async function enterEditPeek(text, label) {
   S.editPeek = { text, label };
   S.peek = { ref: label, edit: true, returnState };
   if (S.moduleStack.length) { S.moduleDoc = doc; S.moduleFlat = flatGraph(doc, S.tpl); }
-  else { S.doc = doc; setBarBeats(doc.project?.beatsPerBar); }
+  else { S.doc = doc; setBarBeats(doc.project?.beatsPerBar, ClipBars.of(doc.project).even); }
   S.selSet.clear(); S.sel = null;
   notify();
   return true;
@@ -910,7 +1089,7 @@ export async function saveForCheckpoint() {
 /** options.separate: a Live Preview build: its takes stay in its report (reportTakes); the takes, status, master, clock and red marks of the normal build are not touched (plan/live-preview 6.1). */
 export async function build(only, range, intent, forceRender, options = {}) {
   if (S.build.running) return null;
-  await flushViewSave();
+  await flushView();
   if (S.build.running) return null;
   if (S.peek?.ai && document.body.classList.contains('ai-busy')) { toast('A new build of the proposal is in progress: wait until it is ready.'); return null; }
   if (S.peek?.ai) { import('./ai.js').then((m) => m.buildAndListen(S.peek.ai, only || undefined)); return null; }   // the proposal is built in its own temporary project, never in this one
@@ -1085,7 +1264,7 @@ export async function enterPeek(ref) {
   const doc = await api.post('/api/doc/parse', { text, path, ref });   // the server reads the files of that state for the song, not the ones of today (issue 150)
   S.peek = { ref, returnState: S.peek?.returnState || peekReturnState() };
   S.doc = doc;
-  setBarBeats(doc.project?.beatsPerBar);
+  setBarBeats(doc.project?.beatsPerBar, ClipBars.of(doc.project).even);
   S.selSet.clear();
   S.sel = null;
   notify();

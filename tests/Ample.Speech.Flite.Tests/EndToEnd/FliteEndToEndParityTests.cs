@@ -36,6 +36,7 @@ public class FliteEndToEndParityTests
     }
 
     [Fact]
+    [Trait("Speed", "Slow")]
     public void Every_text_of_the_corpus_gives_the_samples_of_the_c_program()
     {
         List<byte[]> texts = Texts.Value;

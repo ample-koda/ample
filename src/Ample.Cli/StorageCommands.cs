@@ -2,6 +2,7 @@ using System.CommandLine;
 using System.Globalization;
 using Ample.Audio.IO;
 using Ample.Core.Abstractions;
+using Ample.Storage.Disks;
 using Ample.Storage.Projects;
 using Ample.Storage.Takes;
 
@@ -95,16 +96,24 @@ internal static class StorageCommands
         set.SetAction(async (parse, token) =>
         {
             string root = Path.GetFullPath(parse.GetValue(projectSet) ?? Directory.GetCurrentDirectory());
-            StorageSettings s = StorageSettings.Load(root);
+            StorageSettings s = StorageSettings.LoadProject(root);
             double? newLimit = parse.GetValue(limit);
             int? newKeep = parse.GetValue(keep);
             string? newArchive = parse.GetValue(archive);
             string? newAuto = parse.GetValue(auto);
             if (newLimit is not null || newKeep is not null || newArchive is not null || newAuto is not null)
             {
-                s = s with { SoftLimitGb = newLimit ?? s.SoftLimitGb, KeepSuperseded = newKeep ?? s.KeepSuperseded, ArchivePath = newArchive is null ? s.ArchivePath : newArchive.Length == 0 ? null : newArchive };
-                s = s with { AutoClean = newAuto is null ? s.AutoClean : newAuto == "on" };
+                s = StorageSettings.LoadForChange(root);
+                string? archiveFolder = string.IsNullOrEmpty(newArchive) ? null : Path.GetFullPath(newArchive);
+                s = s with
+                {
+                    SoftLimitGb = newLimit ?? s.SoftLimitGb,
+                    KeepSuperseded = newKeep ?? s.KeepSuperseded,
+                    ArchivePath = newArchive is null ? s.ArchivePath : archiveFolder,
+                    AutoClean = newAuto is null ? s.AutoClean : newAuto == "on",
+                };
                 s.Save(root);
+                if (newArchive is not null) StorageFolders.AcceptNamed(root, s.ArchivePath);
             }
 
             string keeps = $"keepSuperseded {s.KeepSuperseded.ToString(CultureInfo.InvariantCulture)}, keepMinutes {s.KeepMinutes.ToString(CultureInfo.InvariantCulture)}";
@@ -156,12 +165,177 @@ internal static class StorageCommands
             return 0;
         }, readOnly: false));
 
+        storage.Add(Disks(output));
+        storage.Add(Roots(output));
+        storage.Add(Folders(output));
         storage.Add(show);
         storage.Add(move);
         storage.Add(compress);
         storage.Add(clean);
         storage.Add(set);
         return storage;
+    }
+
+    /// <summary>
+    /// <c>ample storage disks</c>: the disks of the project's take folders, their kind and their writers, and the writers of a disk or folder
+    /// (kept per person in disks.json in the AMPLE user folder).
+    /// </summary>
+    private static Command Disks(TextWriter output)
+    {
+        Option<string?> project = new("--project") { Description = "The project folder (default: the current folder)." };
+        Option<string?> disk = new("--disk") { Description = "The disk key (as listed) or a folder whose writers --writers sets; without it --writers sets the default." };
+        Option<string?> writers = new("--writers") { Description = "Writers at once on that disk, 1 to 4, or - to remove the entry." };
+        Command disks = new("disks", "Shows the disks the takes are written to and how many writers each has, or sets that number.") { project, disk, writers };
+        disks.SetAction(async (parse, token) =>
+        {
+            string home = Ample.Storage.Library.Library.DefaultHome();
+            DiskWriters settings = DiskWriters.Load(home);
+            if (parse.GetValue(writers) is { } given)
+            {
+                int? count = given == "-" ? null : int.TryParse(given, NumberStyles.None, CultureInfo.InvariantCulture, out int n) && n is >= 1 and <= DiskWriters.Max ? n : -1;
+                if (count == -1)
+                {
+                    output.WriteLine($"--writers takes 1 to {DiskWriters.Max.ToString(CultureInfo.InvariantCulture)}, or - to remove the entry; '{given}' was not changed.");
+                    return 1;
+                }
+
+                string key = parse.GetValue(disk) is { Length: > 0 } d ? (Path.IsPathFullyQualified(d) ? Path.GetFullPath(d) : d) : "default";
+                settings = settings.With(key, key == "default" ? count ?? 1 : count);
+                settings.Save(home);
+            }
+
+            string root = Path.GetFullPath(parse.GetValue(project) ?? Directory.GetCurrentDirectory());
+            StorageSettings s = StorageSettings.Load(root);
+            List<(string Name, string Folder)> folders = [("takes", s.DataPath is { Length: > 0 } p ? Path.GetFullPath(p) : Path.Combine(root, ".ample", "data"))];
+            if (s.ArchivePath is { Length: > 0 } a) folders.Add(("archive", Path.GetFullPath(a)));
+            output.WriteLine($"Writers per disk: default {settings.Default.ToString(CultureInfo.InvariantCulture)} ({Path.Combine(home, DiskWriters.FileName)})");
+            foreach ((string name, string folder) in folders)
+            {
+                DiskInfo info = DiskIdentity.Of(folder);
+                (string lane, int count) = settings.LaneOf(folder);
+                string kind = info.Kind.ToString().ToLowerInvariant() + (info.Sure ? string.Empty : ", not sure it is one disk");
+                output.WriteLine($"  {name,-8} {folder}");
+                output.WriteLine($"           disk {info.Key} ({kind}), {count.ToString(CultureInfo.InvariantCulture)} writer(s){(lane == info.Key ? string.Empty : " set for " + lane[7..])}");
+            }
+
+            foreach (KeyValuePair<string, int> e in settings.Entries.OrderBy(e => e.Key, StringComparer.Ordinal))
+            {
+                output.WriteLine($"  set: {e.Key} {e.Value.ToString(CultureInfo.InvariantCulture)} writer(s)");
+            }
+
+            await Task.CompletedTask;
+            return 0;
+        });
+        return disks;
+    }
+
+    /// <summary><c>ample storage folders</c>: the folders outside the project that it names, and the person's decision about each on this computer (SA-05).</summary>
+    private static Command Folders(TextWriter output)
+    {
+        Option<string?> project = new("--project") { Description = "The project folder (default: the current folder)." };
+        Option<string[]> accept = new("--accept") { Description = "Use this folder as the project names it." };
+        Option<string?> replace = new("--replace") { Description = "Use another folder in the place of this one (with --with)." };
+        Option<string?> with = new("--with") { Description = "With --replace: the folder of this computer to use (a full path)." };
+        Option<string[]> inside = new("--in-project") { Description = "Do not use this folder: takes stay inside the project, and a clean-up archives nothing." };
+        Command folders = new("folders", "Shows the folders outside the project that it names for its takes, or decides about one on this computer.")
+        {
+            project, accept, replace, with, inside,
+        };
+        folders.SetAction((parse, token) =>
+        {
+            _ = token;
+            string root = Path.GetFullPath(parse.GetValue(project) ?? Directory.GetCurrentDirectory());
+            List<StorageFolderChoice> choices =
+            [
+                .. (parse.GetValue(accept) ?? []).Select(p => new StorageFolderChoice(p, StorageFolderUse.Accept)),
+                .. (parse.GetValue(inside) ?? []).Select(p => new StorageFolderChoice(p, StorageFolderUse.Project)),
+            ];
+            if (parse.GetValue(replace) is { Length: > 0 } old) choices.Add(new StorageFolderChoice(old, StorageFolderUse.Replace, parse.GetValue(with)));
+            try
+            {
+                if (choices.Count > 0) StorageFolders.Decide(root, choices);
+            }
+            catch (AmpleException ex)
+            {
+                output.WriteLine($"{ex.DiagnosticCode}: {ex.Message}");
+                return Task.FromResult(1);
+            }
+
+            IReadOnlyList<StorageFolder> all = StorageFolders.List(root);
+            if (all.Count == 0) output.WriteLine("The project names no folder outside it.");
+            foreach (StorageFolder f in all) output.WriteLine($"{f.Shown}{(f.LeadsShown is { } to ? $" (a link to {to})" : string.Empty)} ({string.Join(", ", f.For)}): {Decided(f)}");
+            return Task.FromResult(0);
+        });
+        return folders;
+    }
+
+    private static string Decided(StorageFolder f) => f.Use switch
+    {
+        StorageFolderUse.Accept => "used",
+        StorageFolderUse.Replace => $"replaced by {f.Target}",
+        StorageFolderUse.Project => "not used, everything stays inside the project",
+        _ => "not decided, so not used" + (f.Refused is { } why ? $" ({why})" : f.Network ? " (on another computer)" : f.Exists == false ? " (not on this computer)" : string.Empty),
+    };
+
+    /// <summary><c>ample storage roots</c>: the extra folders for take data on other disks (plan D step 8), and adding or removing one.</summary>
+    private static Command Roots(TextWriter output)
+    {
+        Option<string?> project = new("--project") { Description = "The project folder (default: the current folder)." };
+        Option<string?> add = new("--add") { Description = "A folder on another disk to add as extra room for takes (a full path)." };
+        Option<double?> cap = new("--cap-gb") { Description = "With --add: the most take data it may hold, in GB (0: no cap, the default)." };
+        Option<string?> remove = new("--remove") { Description = "An extra folder to stop using; its data stays where it is and is no longer read." };
+        Command roots = new("roots", "Shows the extra folders for take data on other disks, or adds or removes one.") { project, add, cap, remove };
+        roots.SetAction(async (parse, token) =>
+        {
+            string root = Path.GetFullPath(parse.GetValue(project) ?? Directory.GetCurrentDirectory());
+            bool changes = parse.GetValue(add) is { Length: > 0 } || parse.GetValue(remove) is { Length: > 0 };
+            StorageSettings s = changes ? StorageSettings.LoadForChange(root) : StorageSettings.LoadProject(root);
+            if (parse.GetValue(add) is { Length: > 0 } adding)
+            {
+                double gb = parse.GetValue(cap) ?? 0;
+                if (!Path.IsPathFullyQualified(adding) || gb is < 0 or > 100_000 || double.IsNaN(gb))
+                {
+                    output.WriteLine(!Path.IsPathFullyQualified(adding) ? $"Give the whole path of the folder; '{adding}' was not added." : "--cap-gb takes 0 to 100000.");
+                    return 1;
+                }
+
+                string full = Path.TrimEndingDirectorySeparator(Path.GetFullPath(adding));
+                string own = s.DataPath is { Length: > 0 } p ? Path.GetFullPath(p) : Path.Combine(root, ".ample", "data");
+                if (Path.GetRelativePath(full, own) is var rel && (rel == "." || !rel.StartsWith("..", StringComparison.Ordinal) && !Path.IsPathRooted(rel))
+                    || Path.GetRelativePath(own, full) is var back && (back == "." || !back.StartsWith("..", StringComparison.Ordinal) && !Path.IsPathRooted(back)))
+                {
+                    output.WriteLine($"The folder {full} lies inside the take folder of the project or contains it; choose a separate folder.");
+                    return 1;
+                }
+
+                Directory.CreateDirectory(full);
+                s = s with { ExtraRoots = [.. s.ExtraRoots.Where(x => !string.Equals(x.Path, full, StringComparison.OrdinalIgnoreCase)), new DataRoot(full, gb)] };
+                s.Save(root);
+                StorageFolders.AcceptNamed(root, full);
+            }
+
+            if (parse.GetValue(remove) is { Length: > 0 } removing)
+            {
+                string full = Path.TrimEndingDirectorySeparator(Path.GetFullPath(removing));
+                s = s with { ExtraRoots = [.. s.ExtraRoots.Where(x => !string.Equals(x.Path, full, StringComparison.OrdinalIgnoreCase))] };
+                s.Save(root);
+            }
+
+            if (s.ExtraRoots.Count == 0) output.WriteLine("No extra take folders.");
+            foreach (DataRoot extra in s.ExtraRoots)
+            {
+                bool there = Directory.Exists(extra.Path);
+                string used = there ? Format(DataRoots.UsedBytes(extra.Path)) : "not reachable";
+                string free = DataRoots.FreeBytes(extra.Path) is { } f && there ? Format(f) : "-";
+                string capText = extra.CapGb > 0 ? extra.CapGb.ToString(CultureInfo.InvariantCulture) + " GB" : "none";
+                output.WriteLine($"{extra.Path}: {used} used, {free} free on the disk, cap {capText}{(there && !DataRoots.HasRoom(extra) ? ", full" : string.Empty)}");
+                output.WriteLine($"  this project's takes: {DataRoots.FolderOf(extra, root)}");
+            }
+
+            await Task.CompletedTask;
+            return 0;
+        });
+        return roots;
     }
 
     private static string Format(long bytes) => bytes >= 1L << 30 ? (bytes / (double)(1L << 30)).ToString("0.0", CultureInfo.InvariantCulture) + " GB" : bytes >= 1L << 20 ? (bytes / (double)(1L << 20)).ToString("0.0", CultureInfo.InvariantCulture) + " MB" : (bytes / 1024.0).ToString("0", CultureInfo.InvariantCulture) + " KB";

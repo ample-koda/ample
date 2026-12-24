@@ -106,9 +106,12 @@ public sealed partial class BlockGraphView
         bool card = node.Type == BlockGraph.GroupCardType;
         if (card) dc.DrawRoundedRectangle(ShadowNear, null, new Rect(p.X + 1, p.Y + 2, w, node.Height), Corner, Corner);
         if (isSelected) dc.DrawRoundedRectangle(null, SelectedHalo, box, Corner + 1, Corner + 1);
-        dc.DrawRoundedRectangle(card ? GroupFill : null, isSelected ? SelectedPen : card ? GroupEdge : ProxyEdge, box, Corner, Corner);
+        BlockBadge? problems = card ? graph.Badges.GetValueOrDefault(node.Name) : null;   // the badges of its blocks added up (BlockBadges.ForGroup)
+        Pen edge = isSelected ? SelectedPen : !card ? ProxyEdge : problems?.Errors > 0 ? FailedPen : GroupEdge;
+        dc.DrawRoundedRectangle(card ? GroupFill : null, edge, box, Corner, Corner);
         if (card) dc.DrawRectangle(HeadLine, null, new Rect(p.X + 2, p.Y + BlockGraph.HeadHeight - 1, w - 4, 1));
         DrawPorts(dc, node, p, usedIn, usedOut, draftType, dpi);
+        if (problems is not null) DrawBadge(dc, node, problems, dpi);
         if (zoom < 0.3) return;   // far out a card is a shape without text
         if (card)
         {
@@ -120,7 +123,8 @@ public sealed partial class BlockGraphView
             DrawText(dc, arrow, new Point(toggle.X + ((toggle.Width - arrow.WidthIncludingTrailingWhitespace) / 2), toggle.Y + ((toggle.Height - arrow.Height) / 2)));
         }
 
-        FormattedText title = Text(node.Title.Length > 0 ? node.Title : node.Name, card ? TitleStyle : TypeStyle, w - 60, dpi);
+        double room = w - 60 - (problems is not null ? (BadgeRadius * 2) + 6 : 0);
+        FormattedText title = Text(node.Title.Length > 0 ? node.Title : node.Name, card ? TitleStyle : TypeStyle, room, dpi);
         DrawText(dc, title, new Point(p.X + ((w - title.WidthIncludingTrailingWhitespace) / 2), p.Y + ((BlockGraph.HeadHeight - title.Height) / 2)));
         if (!card) return;
         double ty = p.Y + BlockGraph.HeadHeight + (BlockGraph.ToolbarHeight / 2);

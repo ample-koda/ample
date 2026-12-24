@@ -4,6 +4,7 @@ using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
+using Ample.Language;
 
 namespace Ample.Serendipity;
 
@@ -39,7 +40,7 @@ public static class PositionFormats
 /// <summary>
 /// The position display of the transport bar: a recessed well with the play position in large cyan monospace digits as time (0:12.345), bar:beat (7:1) or
 /// bar:beat:step (7:1:3) (a left click goes to the next, a right click opens a menu of the three), and a second line with the mode, the song's tempo
-/// and its meter ("min:sec · 120 BPM · 4/4", read-only). The host calls
+/// and its meter ("min:sec · 120 BPM · 4/4", read-only); the tempo is left out where a <see cref="TempoBox"/> stands beside it. The host calls
 /// <see cref="ShowPosition"/> from its frame or data timer; a text changes only when it differs.
 /// </summary>
 public sealed class TransportLcd : UserControl
@@ -106,9 +107,15 @@ public sealed class TransportLcd : UserControl
     private double lastTarget;
     private double seconds;
     private double songTempo = 120;
+    private ProjectInfo? map;   // the composition line of a song whose tempo or meter changes, or null
     private int meterTop = 4;
     private int meterBottom = 4;
     private string format = PositionFormats.Time;
+    private double seekLength;
+    private bool tempoBeside;
+    private bool oneLine;
+    private IReadOnlyList<BlockCell> shownCells = [];
+    private readonly List<TransportLcd> followers = [];
 
     /// <summary>Initializes a new instance of the <see cref="TransportLcd"/> class.</summary>
     public TransportLcd()
@@ -138,6 +145,12 @@ public sealed class TransportLcd : UserControl
         face.Width = DisplayWidth;
         face.Cursor = Cursors.Hand;
         Hint.SetText(face, "Drag to seek. Click: next format. Right click: all formats");
+        face.ToolTip = Hint.GetText(face);
+        face.ToolTipOpening += (_, e) =>
+        {
+            if (Tip is { } tip) face.ToolTip = tip;
+            else e.Handled = true;
+        };
         face.MouseLeftButtonDown += (_, e) =>
         {
             pressed = true;
@@ -197,6 +210,8 @@ public sealed class TransportLcd : UserControl
     public void ShowState(LcdVisual visual, IReadOnlyList<BlockCell> cells)
     {
         segments.Set(cells);
+        shownCells = cells;
+        foreach (TransportLcd each in followers) each.ShowState(visual, cells);
         if (visual == shown) return;
         shown = visual;
         position.Opacity = glow.Opacity = visual.DigitsOpacity;
@@ -242,12 +257,14 @@ public sealed class TransportLcd : UserControl
         {
             seekLabel.Text = "Seek " + FormatTime(seconds);
             seekLabel.Visibility = Visibility.Visible;
-            sub.Visibility = Visibility.Hidden;   // keeps its room, so nothing moves
+            sub.Visibility = oneLine ? Visibility.Collapsed : Visibility.Hidden;   // keeps its room, so nothing moves
+            if (oneLine) digitsRow.Visibility = Visibility.Hidden;
         }
         else
         {
             seekLabel.Visibility = Visibility.Collapsed;
-            sub.Visibility = Visibility.Visible;
+            sub.Visibility = oneLine ? Visibility.Collapsed : Visibility.Visible;
+            digitsRow.Visibility = Visibility.Visible;
         }
     }
 
@@ -272,7 +289,70 @@ public sealed class TransportLcd : UserControl
     }
 
     /// <summary>Gets or sets the length of the song in seconds, the end of a drag (0 when unknown).</summary>
-    public double SeekLength { get; set; }
+    public double SeekLength
+    {
+        get => seekLength;
+        set
+        {
+            seekLength = value;
+            foreach (TransportLcd each in followers) each.SeekLength = value;
+        }
+    }
+
+    /// <summary>Gets or sets whether a hint panel shows the hint of this display now; while none does, the hint is its tooltip.</summary>
+    internal Func<bool> HintElsewhere { get; set; } = () => false;
+
+    /// <summary>Gets the tooltip of this moment, or null for none.</summary>
+    internal string? Tip => HintElsewhere() ? null : Hint.GetText((DependencyObject)Content);
+
+    /// <summary>Gets or sets whether a box beside this display shows the tempo (the bar of the main window), so that the second line does not say it again.</summary>
+    public bool TempoBeside
+    {
+        get => tempoBeside;
+        set
+        {
+            tempoBeside = value;
+            ShowSub();
+        }
+    }
+
+    /// <summary>Gets or sets whether only the digits show, in a smaller size (the compact header of a song window); the target of a drag takes their place.</summary>
+    public bool OneLine
+    {
+        get => oneLine;
+        set
+        {
+            oneLine = value;
+            position.FontSize = glow.FontSize = value ? 15 : 20;
+            position.LineHeight = glow.LineHeight = position.FontSize * 1.25;
+            ((Border)Content).Width = value ? 124 : DisplayWidth;
+            ShowSeekTarget(null);
+        }
+    }
+
+    /// <summary>Makes another display show what this one shows, until <see cref="Unfollow"/>; a format chosen on one is chosen on both.</summary>
+    /// <param name="display">The other display.</param>
+    public void Follow(TransportLcd display)
+    {
+        ArgumentNullException.ThrowIfNull(display);
+        followers.Add(display);
+        display.FormatChanged += Choose;
+        display.Format = format;
+        display.SetSong(songTempo, meterTop, meterBottom);
+        if (map is { } later) display.SetSong(later);
+        display.SeekLength = seekLength;
+        display.ShowPosition(seconds);
+        if (shown is { } state) display.ShowState(state, shownCells);
+    }
+
+    /// <summary>Lets go of a display that followed.</summary>
+    /// <param name="display">The other display.</param>
+    public void Unfollow(TransportLcd display)
+    {
+        ArgumentNullException.ThrowIfNull(display);
+        followers.Remove(display);
+        display.FormatChanged -= Choose;
+    }
 
     /// <summary>Raised while a drag goes, with the target in seconds.</summary>
     public event Action<double>? SeekMoved;
@@ -298,6 +378,7 @@ public sealed class TransportLcd : UserControl
             string known = PositionFormats.Known(value);
             if (format == known) return;
             format = known;
+            foreach (TransportLcd each in followers) each.Format = known;
             Render();
         }
     }
@@ -305,7 +386,7 @@ public sealed class TransportLcd : UserControl
     /// <summary>Gets the position text shown now.</summary>
     public string PositionText => position.Text;
 
-    /// <summary>Gets the second line shown now, for example "min:sec · 120 BPM · 4/4".</summary>
+    /// <summary>Gets the second line shown now, for example "min:sec · 4/4".</summary>
     public string SubText => sub.Text;
 
     /// <summary>Formats a time as m:ss.fff (h:mm:ss.fff from an hour on).</summary>
@@ -322,7 +403,7 @@ public sealed class TransportLcd : UserControl
 
     /// <summary>
     /// Formats a time as bar:beat at one tempo and meter, both counted from 1. The bar comes from <see cref="PlaylistPreview.BarAt"/> (a bar is
-    /// 4 × top / bottom quarter notes); a beat is a note of the meter's bottom number (an eighth in 6/8). The song has one tempo: changes are not read.
+    /// 4 × top / bottom quarter notes); a beat is a note of the meter's bottom number (an eighth in 6/8). A song with later tempos or meters goes by its clock (<see cref="SetSong(ProjectInfo)"/>).
     /// </summary>
     /// <param name="seconds">The time from the song start.</param>
     /// <param name="tempo">Quarter notes a minute.</param>
@@ -333,7 +414,11 @@ public sealed class TransportLcd : UserControl
     {
         int beats = Math.Max(1, top);
         double quarters = 4.0 * beats / Math.Max(1, bottom);
-        double bar = PlaylistPreview.BarAt(Math.Max(0, double.IsFinite(seconds) ? seconds : 0), tempo > 0 ? tempo : 120, quarters);
+        return BarsText(PlaylistPreview.BarAt(Math.Max(0, double.IsFinite(seconds) ? seconds : 0), tempo > 0 ? tempo : 120, quarters), beats);
+    }
+
+    private static string BarsText(double bar, int beats)
+    {
         double whole = Math.Floor(bar + 1e-9);
         int beat = Math.Clamp((int)Math.Floor(((bar - whole) * beats) + 1e-9), 0, beats - 1) + 1;
         return string.Create(CultureInfo.InvariantCulture, $"{(long)whole}:{beat}");
@@ -352,7 +437,11 @@ public sealed class TransportLcd : UserControl
     {
         int beats = Math.Max(1, top), steps = Math.Max(1, 16 / Math.Max(1, bottom));
         double quarters = 4.0 * beats / Math.Max(1, bottom);
-        double bar = PlaylistPreview.BarAt(Math.Max(0, double.IsFinite(seconds) ? seconds : 0), tempo > 0 ? tempo : 120, quarters);
+        return StepsText(PlaylistPreview.BarAt(Math.Max(0, double.IsFinite(seconds) ? seconds : 0), tempo > 0 ? tempo : 120, quarters), beats, steps);
+    }
+
+    private static string StepsText(double bar, int beats, int steps)
+    {
         double whole = Math.Floor(bar + 1e-9), inBeats = (bar - whole) * beats;
         int beat = Math.Clamp((int)Math.Floor(inBeats + 1e-9), 0, beats - 1);
         int step = Math.Clamp((int)Math.Floor(((inBeats - beat) * steps) + 1e-9), 0, steps - 1);
@@ -378,6 +467,33 @@ public sealed class TransportLcd : UserControl
     /// <returns>The text.</returns>
     public static string FormatTempo(double tempo) => (tempo > 0 && double.IsFinite(tempo) ? tempo : 120).ToString("0.##", CultureInfo.InvariantCulture) + " BPM";
 
+    /// <summary>Formats a time in a format by the clock of a song: the bar, the beat in the meter of that bar, and the step.</summary>
+    /// <param name="format">The format (<see cref="PositionFormats"/>).</param>
+    /// <param name="seconds">The time from the song start.</param>
+    /// <param name="project">The composition line.</param>
+    /// <returns>The text.</returns>
+    public static string FormatIn(string format, double seconds, ProjectInfo project)
+    {
+        string known = PositionFormats.Known(format);
+        if (known == PositionFormats.Time) return FormatTime(seconds);
+        double bar = SongPlaces.BarsAt(project, Math.Max(0, double.IsFinite(seconds) ? seconds : 0));
+        (int top, int bottom) = SongPlaces.MeterAt(project, (int)Math.Floor(bar + 1e-9));
+        return known == PositionFormats.Bars ? BarsText(bar, top) : StepsText(bar, top, Math.Max(1, 16 / Math.Max(1, bottom)));
+    }
+
+    /// <summary>Sets the song the display counts in, with its later tempos and meters.</summary>
+    /// <param name="project">The composition line.</param>
+    public void SetSong(ProjectInfo project)
+    {
+        ArgumentNullException.ThrowIfNull(project);
+        foreach (TransportLcd each in followers) each.SetSong(project);   // each works out the tempo of its own place
+        ProjectInfo? next = SongPlaces.Changes(project) ? project : null;
+        bool other = !Equals(next, map);
+        map = next;
+        if (map is null) SetSong(project.Tempo, project.MeterNumerator, project.MeterDenominator);
+        if (other) Render();
+    }
+
     /// <summary>Sets the song the display counts in.</summary>
     /// <param name="tempo">Quarter notes a minute.</param>
     /// <param name="top">The top number of the meter.</param>
@@ -389,6 +505,7 @@ public sealed class TransportLcd : UserControl
         songTempo = tempo;
         meterTop = newTop;
         meterBottom = newBottom;
+        foreach (TransportLcd each in followers) each.SetSong(tempo, top, bottom);
         Render();
     }
 
@@ -397,7 +514,21 @@ public sealed class TransportLcd : UserControl
     public void ShowPosition(double at)
     {
         seconds = at;
-        string text = FormatIn(format, at, songTempo, meterTop, meterBottom);
+        foreach (TransportLcd each in followers) each.ShowPosition(at);
+        if (map is { } line)
+        {
+            // the tempo and the meter of the bar that sounds
+            double bar = SongPlaces.BarsAt(line, Math.Max(0, double.IsFinite(at) ? at : 0));
+            (int top, int bottom) = SongPlaces.MeterAt(line, (int)Math.Floor(bar + 1e-9));
+            double now = Math.Round(SongPlaces.TempoAt(line, bar), 1);
+            if (now != songTempo || top != meterTop || bottom != meterBottom)
+            {
+                (songTempo, meterTop, meterBottom) = (now, top, bottom);
+                ShowSub();
+            }
+        }
+
+        string text = map is { } song ? FormatIn(format, at, song) : FormatIn(format, at, songTempo, meterTop, meterBottom);
         SetText(position, text);
         SetText(glow, text);
     }
@@ -440,11 +571,17 @@ public sealed class TransportLcd : UserControl
     private void Render()
     {
         ShowPosition(seconds);
+        ShowSub();
+        if (Content is Border { ContextMenu: { } menu }) SyncMenu(menu);
+    }
+
+    private void ShowSub()
+    {
         string unit = format switch { PositionFormats.Bars => "bar:beat", PositionFormats.Steps => "bar:beat:step", _ => "min:sec" };
         SetText(sub, words.Length > 0
             ? string.Create(CultureInfo.InvariantCulture, $"{words} · {FormatTempo(songTempo)}")
+            : tempoBeside ? string.Create(CultureInfo.InvariantCulture, $"{unit} · {meterTop}/{meterBottom}")
             : string.Create(CultureInfo.InvariantCulture, $"{unit} · {FormatTempo(songTempo)} · {meterTop}/{meterBottom}"));
-        if (Content is Border { ContextMenu: { } menu }) SyncMenu(menu);
     }
 
     // the menu of the right click: the three formats, a dot on the one in use, an example in the digits' colour on the right

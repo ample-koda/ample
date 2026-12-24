@@ -52,7 +52,7 @@ public sealed class ChopTests
         IReadOnlyList<int> starts = Chop.AutoSlices(words, Rate, 50, 150);
         double beat = Rate / 2.0;   // 120 bpm
         // slice 3 (loud), then a rest, then slice 1 (quiet): steps of one beat
-        double[] made = Chop.Process(words, starts, Chop.ParsePattern("3 - 1", 3), Rate, beat, new Chop.Settings(Step: 1, Gate: 0.9));
+        double[] made = Chop.Process(words, starts, Chop.ParsePattern("3 - 1", 3), Rate, beat, new Chop.Settings(Step: 1, Gate: 0.9), null);
         Assert.Equal((int)(beat * 3), made.Length);
         double first = Rms(made, 0.05, 0.3), rest = Rms(made, 0.55, 0.95), third = Rms(made, 1.05, 1.3);
         Assert.True(first > 8000, $"slice 3 is loud: {first}");
@@ -66,12 +66,12 @@ public sealed class ChopTests
         double[] words = Words();
         IReadOnlyList<int> starts = Chop.AutoSlices(words, Rate, 50, 150);
         double beat = Rate / 2.0;
-        double[] stutter = Chop.Process(words, starts, Chop.ParsePattern("2*2", 3), Rate, beat, new Chop.Settings(Step: 1, Gate: 0.5));
+        double[] stutter = Chop.Process(words, starts, Chop.ParsePattern("2*2", 3), Rate, beat, new Chop.Settings(Step: 1, Gate: 0.5), null);
         // two short sounds in one beat (0 to 0.125 s and 0.25 to 0.375 s) with a gap between them
         Assert.True(Rms(stutter, 0.01, 0.11) > 4000);
         Assert.True(Rms(stutter, 0.14, 0.23) < 100);
         Assert.True(Rms(stutter, 0.26, 0.36) > 4000);
-        double[] twice = Chop.Process(words, starts, Chop.ParsePattern("1", 3), Rate, beat, new Chop.Settings(Repeat: 2));
+        double[] twice = Chop.Process(words, starts, Chop.ParsePattern("1", 3), Rate, beat, new Chop.Settings(Repeat: 2), null);
         Assert.Equal((int)(beat * 2), twice.Length);
     }
 
@@ -80,8 +80,8 @@ public sealed class ChopTests
     {
         double[] words = Words();
         IReadOnlyList<int> starts = [(int)(0.7 * Rate), (int)(1.0 * Rate)];   // slice 1 is 0.3 s long, a step is 0.5 s
-        double[] natural = Chop.Process(words, starts, Chop.ParsePattern("1", 2), Rate, Rate / 2.0, new Chop.Settings(Gate: 1, Fit: 0));
-        double[] fitted = Chop.Process(words, starts, Chop.ParsePattern("1", 2), Rate, Rate / 2.0, new Chop.Settings(Gate: 1, Fit: 1));
+        double[] natural = Chop.Process(words, starts, Chop.ParsePattern("1", 2), Rate, Rate / 2.0, new Chop.Settings(Gate: 1, Fit: 0), null);
+        double[] fitted = Chop.Process(words, starts, Chop.ParsePattern("1", 2), Rate, Rate / 2.0, new Chop.Settings(Gate: 1, Fit: 1), null);
         Assert.True(Rms(natural, 0.36, 0.5) < 100, "natural speed ends at 0.3 s");
         Assert.True(Rms(fitted, 0.36, 0.45) > 2000, "fitted runs to the end of the step");
     }

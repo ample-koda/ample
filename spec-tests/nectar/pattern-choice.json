@@ -1,0 +1,23 @@
+{
+ "about": "Which block PAT plays, and how many bars its pattern has. Both Studios: web/lib/pattern-choice.mjs and src/Ample.Serendipity/PatternChoice.cs.",
+ "choice": [
+  { "name": "a new Beat: nothing is chosen", "blocks": [["beat", "drums"], ["low", "bass"], ["mix", "mixer"]], "chosen": null, "last": null, "plays": "beat" },
+  { "name": "the chosen one", "blocks": [["beat", "drums"], ["seq", "sequencer"]], "chosen": "seq", "last": null, "plays": "seq" },
+  { "name": "another block is chosen: the one that was chosen last", "blocks": [["beat", "drums"], ["seq", "sequencer"], ["low", "bass"]], "chosen": "low", "last": "seq", "plays": "seq" },
+  { "name": "the last one is gone", "blocks": [["beat", "drums"], ["low", "bass"]], "chosen": "low", "last": "seq", "plays": "beat" },
+  { "name": "a guitar only when nothing else has steps, or when it is chosen", "blocks": [["gtr", "guitar"], ["beat", "drums"]], "chosen": null, "last": null, "plays": "beat" },
+  { "name": "a song with a guitar only", "blocks": [["gtr", "guitar"]], "chosen": null, "last": null, "plays": "gtr" },
+  { "name": "no pattern in the song", "blocks": [["low", "bass"], ["lead", "synth"]], "chosen": "low", "last": null, "plays": null }
+ ],
+ "song": [
+  { "name": "the plain pattern of a block without an order", "type": "drums", "song": "", "shown": null, "bars": 1, "line": null },
+  { "name": "a named pattern of one bar", "type": "drums", "song": "", "shown": "fill", "bars": 1, "line": "\"fill\"" },
+  { "name": "a named pattern of two bars", "type": "drums", "song": "verse*4 fill", "shown": "verse", "bars": 2, "line": "\"verse*2\"" },
+  { "name": "the plain pattern of a block with an order", "type": "drums", "song": "verse*4 fill", "shown": null, "bars": 1, "line": "\"pattern\"" }
+ ],
+ "bars": [
+  { "type": "drums", "text": "kick:x...x...x...x... hat:x.x.", "bars": 1 },
+  { "type": "guitar", "text": "D...D...D.u.D.u.", "bars": 1 },
+  { "type": "guitar", "text": "D...D...D.u.D.u.|D.......D.......", "bars": 2 }
+ ]
+}

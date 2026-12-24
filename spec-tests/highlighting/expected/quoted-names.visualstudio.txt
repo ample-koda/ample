@@ -1,0 +1,6 @@
+1  ample.comment:# Quoted block names with spaces~48
+2  ample.keyword:composition ample.string:"demo" ample.punctuation:{ ample.directive:ample ample.number:1 ample.keyword:tempo ample.number:92 ample.keyword:master-seed ample.number:424242 ample.punctuation:}
+3  ample.blocktype:midi-clip ample.string:"main chords" ample.punctuation:{
+4 x2  ample.punctuation:}
+5  ample.blocktype:piano ample.string:"felt piano" ample.version:pinned@2.1 ample.punctuation:{
+6  ample.keyword:from ample.string:"main chords" ample.punctuation:. ample.property:notes ample.operator:-> ample.reference:notes

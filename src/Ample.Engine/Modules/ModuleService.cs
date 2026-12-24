@@ -19,27 +19,106 @@ public sealed partial class ModuleService(string projectRoot, Func<Ample.Storage
     /// Used to check a proposal against its own file set instead of the project as it is now (issue 201).</summary>
     public IReadOnlyDictionary<string, string?>? Overlay { get; init; }
 
+    /// <summary>The real project when this folder is a proposal that holds only some of its files: the check of a tracker finds its samples and modules there.</summary>
+    public string? FilesBehind { get; init; }
+
+    /// <summary>Gets or sets the files of a saved state of the project (a revision of its history), by relative path, or null for the project as it is. With a state
+    /// every text of the project comes from it: a file that is not in the state is not found, however the project folder looks now (issue 150).</summary>
+    public IReadOnlyDictionary<string, string>? SavedState { get; set; }
+
+    // a file the library found in the project folder as it is now, which a saved state does not have
+    private bool InProjectNow(Resolution found)
+    {
+        if (SavedState is null || found.FullPath is null) return false;
+        string relative = Path.GetRelativePath(projectRoot, found.FullPath);
+        return !relative.StartsWith("..", StringComparison.Ordinal) && !Path.IsPathRooted(relative);
+    }
+
+    // a text of the project folder itself (not of a library): from the saved state when there is one, else from the disk; null when it is not there
+    private string? ProjectText(string relative, string full) =>
+        SavedState is { } state ? state.GetValueOrDefault(relative.Replace('\\', '/')) : File.Exists(full) ? File.ReadAllText(full) : null;
+
     /// <summary>The readers of unsaved text, by full project folder: a host that keeps working copies of files (the studio server) puts one here, and a module or a component file that has unsaved changes is read from it instead of from the disk (plan/editor-tabs.md, part 1).</summary>
     public static readonly System.Collections.Concurrent.ConcurrentDictionary<string, Func<string, string?>> WorkingTextReaders = new(StringComparer.OrdinalIgnoreCase);
 
     private string? Working(string relative) => WorkingTextReaders.TryGetValue(Path.GetFullPath(projectRoot), out Func<string, string?>? read) ? read(relative.Replace('\\', '/')) : null;
 
-    /// <summary>Creates a service that opens the user's library (AMPLE_HOME or the default folder) only when a module is not in the project, and closes it with the service.</summary>
-    public static ModuleService WithUserLibrary(string projectRoot, IClock clock)
+    /// <summary>Creates a service that opens the user's library (AMPLE_HOME or the default folder) only when a module is not in the project, and closes it with the service.
+    /// The project layers come from the project file as it is saved.</summary>
+    public static ModuleService WithUserLibrary(string projectRoot, IClock clock) => WithUserLibrary(projectRoot, clock, ProjectSettingsAt(projectRoot));
+
+    /// <summary>The same for the folder of a proposal that holds only some files of its project.</summary>
+    /// <param name="projectRoot">The folder of the proposal.</param>
+    /// <param name="clock">The clock of the library.</param>
+    /// <param name="filesBehind">The real project behind it (<see cref="FilesBehind"/>), or null.</param>
+    /// <returns>The service; dispose it to close the library it opened.</returns>
+    public static ModuleService WithUserLibrary(string projectRoot, IClock clock, string? filesBehind) =>
+        WithUserLibrary(projectRoot, clock, ProjectSettingsAt(projectRoot), filesBehind);
+
+    /// <summary>The same, with the project settings given by the host (a language server that keeps the last readable ones).</summary>
+    /// <param name="projectRoot">The project folder.</param>
+    /// <param name="clock">The clock of the library.</param>
+    /// <param name="settings">The settings of the project, or null for no project layer.</param>
+    /// <param name="filesBehind">The real project behind a proposal (<see cref="FilesBehind"/>), or null.</param>
+    /// <returns>The service; dispose it to close the library it opened.</returns>
+    public static ModuleService WithUserLibrary(string projectRoot, IClock clock, ProjectSettings? settings, string? filesBehind = null)
     {
         ModuleService? self = null;
-        // the project layers (capabilities and observation options) come from the project file, as in the server
-        ProjectSettings? project = ProjectSettingsAt(projectRoot);
-        self = new ModuleService(projectRoot, () => self!.opened ??= Ample.Storage.Library.Library.Open(Ample.Storage.Library.Library.DefaultHome(), clock))
-        {
-            ProjectCapabilities = project?.Capabilities,
-            ProjectLimits = project?.Limits,
-            ProjectExperimental = project?.Experimental,
-            ProjectStrict = project?.Strict ?? false,
-            ObservationProject = project?.Observation ?? new Dictionary<string, string>(StringComparer.Ordinal),
-        };
+        self = ForProject(projectRoot, () => self!.opened ??= Ample.Storage.Library.Library.Open(Ample.Storage.Library.Library.DefaultHome(), clock), null, settings, filesBehind: filesBehind);
         return self;
     }
+
+    /// <summary>
+    /// Creates the service of a project with its settings: the one place where the settings of a project become the layers of a parse (capabilities, limits,
+    /// experimental, strict, observation). The host says which settings: the saved ones, or the live ones of an open project.
+    /// </summary>
+    /// <param name="projectRoot">The project folder.</param>
+    /// <param name="library">Gives the user's library, or null when there is none.</param>
+    /// <param name="projectId">The project id (for project-scoped linked folders), or null.</param>
+    /// <param name="settings">The settings of the project, or null for no project layer.</param>
+    /// <param name="experimentalAllowed">False on a hosted server that does not let a project switch on experimental features.</param>
+    /// <param name="observationSession">The session layer of the observation options, or null.</param>
+    /// <param name="overlay">Files that are read instead of those of the project (a proposal of the assistant), or null.</param>
+    /// <param name="filesBehind">The real project when the folder is a proposal with only some of its files (<see cref="FilesBehind"/>), or null.</param>
+    /// <returns>The service.</returns>
+    public static ModuleService ForProject(
+        string projectRoot,
+        Func<Ample.Storage.Library.Library?> library,
+        string? projectId,
+        ProjectSettings? settings,
+        bool experimentalAllowed = true,
+        IReadOnlyDictionary<string, string>? observationSession = null,
+        IReadOnlyDictionary<string, string?>? overlay = null,
+        string? filesBehind = null) => new(projectRoot, library, projectId)
+        {
+            FilesBehind = filesBehind,
+            Overlay = overlay,
+            ObservationSession = observationSession,
+            ObservationProject = settings?.Observation ?? new Dictionary<string, string>(StringComparer.Ordinal),
+            ProjectCapabilities = settings?.Capabilities,
+            ProjectLimits = settings?.Limits,
+            ProjectExperimental = experimentalAllowed ? settings?.Experimental : [],
+            ProjectStrict = settings?.Strict ?? false,
+        };
+
+    /// <summary>Creates the service that reads a song another song of the project imports: with the project layers the importing song was read with, so an import
+    /// never gets a capability or a limit that the project refuses to the song itself; with the modules of the project only. What the importing song says in its own
+    /// <c>settings</c> does not count: the imported song has its own.</summary>
+    /// <param name="projectRoot">The project folder.</param>
+    /// <param name="layers">The layers of the importing song (<see cref="AmpleDocument.ProjectLayers"/>).</param>
+    /// <returns>The service.</returns>
+    public static ModuleService ForImportedSong(string projectRoot, ProjectLayers? layers) => new(projectRoot, (Ample.Storage.Library.Library?)null)
+    {
+        ProjectCapabilities = layers?.Capabilities,
+        ProjectLimits = layers?.Limits,
+        ProjectExperimental = layers?.Experimental,
+        ProjectStrict = layers?.Strict ?? false,
+        ObservationProject = Values(layers?.Observation is { Count: > 0 } defaults ? defaults[^1] : null),
+        ObservationSession = Values(layers?.Session),
+    };
+
+    private static Dictionary<string, string> Values(ConfigLayerInput? layer) =>
+        layer is null ? new(StringComparer.Ordinal) : layer.Values.ToDictionary(p => p.Key, p => p.Value.Value, StringComparer.Ordinal);
 
     /// <summary>Whether the project file in a folder asks for strict checks (<c>"strict": true</c>); false without a readable project file.</summary>
     /// <param name="projectRoot">The project folder.</param>
@@ -49,18 +128,25 @@ public sealed partial class ModuleService(string projectRoot, Func<Ample.Storage
     /// <param name="projectRoot">The project folder.</param>
     public static bool ProjectSafePluginModeAt(string projectRoot) => projectRoot.Length > 0 && (ProjectSettingsAt(projectRoot)?.SafePluginMode ?? false);
 
+    /// <summary>How the keys play a plugin of the song in the project in a folder; shared without a readable project file.</summary>
+    /// <param name="projectRoot">The project folder.</param>
+    /// <returns>A value of <see cref="ProjectPluginKeys"/>.</returns>
+    public static string ProjectPluginKeysAt(string projectRoot) => projectRoot.Length > 0 ? ProjectSettingsAt(projectRoot)?.PluginKeys ?? ProjectPluginKeys.Shared : ProjectPluginKeys.Shared;
+
     /// <summary>The look of the editors' buttons of the project in a folder (<c>settings.look</c>); the default when there is no project file.</summary>
     /// <param name="projectRoot">The project folder.</param>
     /// <returns>A name of <see cref="ProjectLooks.All"/>.</returns>
     public static string ProjectLookAt(string projectRoot) => ProjectSettingsAt(projectRoot)?.Look ?? ProjectLooks.Default;
 
     /// <summary>The settings of the project file in a folder, or null when there is none or it cannot be read (then no project layer applies, as before).</summary>
-    private static ProjectSettings? ProjectSettingsAt(string projectRoot)
+    /// <param name="projectRoot">The project folder.</param>
+    /// <returns>The settings.</returns>
+    public static ProjectSettings? ProjectSettingsAt(string projectRoot)
     {
         string file = Path.Combine(projectRoot, ProjectLayout.AmpleFolder, ProjectLayout.ProjectFile);
         try
         {
-            return File.Exists(file) ? ProjectFile.Parse(File.ReadAllText(file)).Settings : null;
+            return File.Exists(file) ? ProjectFile.Load(file).Settings : null;
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or AmpleException)
         {
@@ -83,6 +169,11 @@ public sealed partial class ModuleService(string projectRoot, Func<Ample.Storage
     /// <summary>Finds the file of a module; null when there is none.</summary>
     public ModuleSource? Find(string name)
     {
+        if (SavedState is { } state && (state.GetValueOrDefault("modules/" + name + Extension) ?? state.GetValueOrDefault(name + Extension)) is { } saved)
+        {
+            return new ModuleSource(name, saved, "project");
+        }
+
         string? path = FindPath(name, out string origin);
         return path is null ? null : new ModuleSource(name, Working(Path.GetRelativePath(projectRoot, path)) ?? File.ReadAllText(path), origin);
     }
@@ -96,10 +187,12 @@ public sealed partial class ModuleService(string projectRoot, Func<Ample.Storage
     /// <param name="target">The name as written in the import (with or without the extension).</param>
     public string? ReadComponentFile(string target)
     {
+        if (SavedState is not null && ReadComponentFileFrom(target, SavedState) is { } saved) return saved;
         if (target.StartsWith(BuiltInComponents.Prefix, StringComparison.Ordinal)) return BuiltInComponents.Read(target);   // a component that ships with AMPLE
         string name = target.EndsWith(ComponentExtension, StringComparison.OrdinalIgnoreCase) ? target : target + ComponentExtension;
         foreach (string candidate in new[] { name, "components/" + name, "modules/" + name, "templates/" + name })
         {
+            if (SavedState is not null) break;   // the project folder is not that state; only the library is left
             try
             {
                 if (Overlay is not null && Overlay.TryGetValue(candidate, out string? proposed))
@@ -132,6 +225,7 @@ public sealed partial class ModuleService(string projectRoot, Func<Ample.Storage
             }
 
             Resolution r = lib.Resolve(new AssetRef(candidate), projectRoot, projectId);
+            if (InProjectNow(r)) continue;
             if (r.Status is "found" or "changed" && r.FullPath is not null && r.FullPath.EndsWith(ComponentExtension, StringComparison.OrdinalIgnoreCase)) return File.ReadAllText(r.FullPath);
         }
 
@@ -220,16 +314,27 @@ public sealed partial class ModuleService(string projectRoot, Func<Ample.Storage
     /// expanded text are moved to the line of the <c>use</c> they come from, module problems are added, and a module that differs from
     /// the one pinned in <c>ample.lock</c> is a warning (AMP5328). A song without <c>use</c> is parsed as it is.
     /// </summary>
-    public AmpleDocument ParseExpanded(string text, SpecData spec)
+    public AmpleDocument ParseExpanded(string text, SpecData spec) => ParseExpanded(text, spec, CancellationToken.None);
+
+    /// <summary>The same for a check that may be overtaken by a newer one.</summary>
+    /// <param name="text">The song text.</param>
+    /// <param name="spec">The language data.</param>
+    /// <param name="token">Ends the parse with an <see cref="OperationCanceledException"/>.</param>
+    /// <returns>The document.</returns>
+    public AmpleDocument ParseExpanded(string text, SpecData spec, CancellationToken token)
     {
+        token.ThrowIfCancellationRequested();
         // the notes of a note pipeline replace the expression in the blocks the build sees (the text of the song is not touched)
         ExpandedSong expanded = Expand(text, spec);
         if (expanded.Used.Count == 0 && expanded.Diagnostics.Count == 0 && expanded.Components is not { Count: > 0 } && ReferenceEquals(expanded.Text, text))
         {
-            return Parser.Parse(text, spec, BuildOptions());
+            ParseOptions plain = BuildOptions();
+            plain.Cancel = token;
+            return Parser.Parse(text, spec, plain);
         }
 
         ParseOptions buildOptions = BuildOptions();
+        buildOptions.Cancel = token;
         buildOptions.InstanceDirectives = expanded.Directives;
         buildOptions.BlockVersions = expanded.BlockVersions;
         buildOptions.ObservationHelperSites = expanded.ObservationHelperSites;
@@ -247,11 +352,11 @@ public sealed partial class ModuleService(string projectRoot, Func<Ample.Storage
         all.AddRange(expanded.Diagnostics.Select(m => new Diagnostic(m.Code, m.Severity, m.Line + 1, 1, 2, m.Message, string.Empty, null, null)));
         all.AddRange(ComponentNotes(expanded));
         string lockFile = System.IO.Path.Combine(projectRoot, Ample.Engine.Library.LockFile.FileName);
-        if (File.Exists(lockFile))
+        if (ProjectText(Ample.Engine.Library.LockFile.FileName, lockFile) is { } locked)
         {
             try
             {
-                IReadOnlyList<LockEntry> pinned = Ample.Engine.Library.LockFile.Parse(File.ReadAllText(lockFile)).Where(e => e.Section == "module").ToList();
+                IReadOnlyList<LockEntry> pinned = Ample.Engine.Library.LockFile.Parse(locked).Where(e => e.Section == "module").ToList();
                 foreach (ModuleUsage u in expanded.Used)
                 {
                     LockEntry? pin = pinned.FirstOrDefault(p => p.Name == u.Name);
@@ -279,6 +384,11 @@ public sealed partial class ModuleService(string projectRoot, Func<Ample.Storage
             Layout = x.Layout,
             Settings = x.Settings,
             SettingsLine = x.SettingsLine,
+            ProjectLayers = x.ProjectLayers,
+            CapabilityPolicy = x.CapabilityPolicy,
+            CapabilitySettings = x.CapabilitySettings,
+            Capabilities = x.Capabilities,
+            Limits = x.Limits,
             Observations = [.. x.Observations, .. expanded.Observations.Select((e, i) => e with { Seq = x.Observations.Count + i + 1 })],
             Diagnostics = CheckDirectives.Apply(
                 [.. all.Select((d, i) => (d, i)).OrderBy(p => p.d.Line).ThenBy(p => p.d.Col).ThenBy(p => p.i).Select(p => p.d)],
@@ -330,11 +440,11 @@ public sealed partial class ModuleService(string projectRoot, Func<Ample.Storage
         if (expanded.Components is not { Count: > 0 } used) return notes;
         IReadOnlyList<LockEntry> pinned = [];
         string lockFile = System.IO.Path.Combine(projectRoot, Ample.Engine.Library.LockFile.FileName);
-        if (File.Exists(lockFile))
+        if (ProjectText(Ample.Engine.Library.LockFile.FileName, lockFile) is { } locked)
         {
             try
             {
-                pinned = [.. Ample.Engine.Library.LockFile.Parse(File.ReadAllText(lockFile)).Where(e => e.Section == "component")];
+                pinned = [.. Ample.Engine.Library.LockFile.Parse(locked).Where(e => e.Section == "component")];
             }
             catch (AmpleException)
             {
@@ -433,44 +543,6 @@ public sealed partial class ModuleService(string projectRoot, Func<Ample.Storage
     private ConfigLayerInput? SessionLayer() => ObservationSession is not { Count: > 0 } session ? null
         : new ConfigLayerInput(new ConfigSource(ConfigLayer.Session, "session"), session.ToDictionary(p => p.Key, p => (p.Value, 0), StringComparer.Ordinal));
 
-    private ParseOptions BuildOptions()
-    {
-        ParseOptions options = ProjectOptions();
-        ExtendOptions(options);
-        return options;
-    }
-
-    // what this build adds to the options of the checks (nothing in a build without it)
-    partial void ExtendOptions(ParseOptions options);
-
-    private ParseOptions ProjectOptions() => new()
-    {
-        NoteFlowCache = NoteFlowCache,
-        MigrationCheck = MigrationCheck,
-        ObservationOverride = SessionLayer(),
-        ObservationDefaults = ProjectLayer() is { } projectLayer ? [projectLayer] : [],
-        ProjectCapabilities = ProjectCapabilities,
-        ProjectLimits = ProjectLimits,
-        Experimental = ProjectExperimental,
-        ProjectStrict = ProjectStrict,
-        Preflight = (blocks, lines) => Ample.Audio.Engine.BlockPreflight.Check(projectRoot, blocks, lines),
-        ApplyNoteFlow = true,
-        NoteLimit = NotePipeline.DefaultBuildLimit,
-        MidiSource = ReadMidiNotes,
-        ReadFile = relative =>
-        {
-            try
-            {
-                string full = Ample.Audio.Engine.EngineFiles.Resolve(projectRoot, relative);
-                return File.Exists(full) ? File.ReadAllText(full) : null;
-            }
-            catch (AmpleException)
-            {
-                return null;
-            }
-        },
-    };
-
     /// <summary>The module files of a project's own <c>modules/</c> folder (name and path).</summary>
     public IReadOnlyList<(string Name, string Path)> ProjectModules()
     {
@@ -510,6 +582,7 @@ public sealed partial class ModuleService(string projectRoot, Func<Ample.Storage
         origin = "project";
         foreach (string candidate in new[] { "modules/" + name + Extension, name + Extension })
         {
+            if (SavedState is not null) break;   // looked up in the state before; the project folder is not that state
             try
             {
                 string full = Ample.Audio.Engine.EngineFiles.Resolve(projectRoot, candidate);
@@ -533,6 +606,7 @@ public sealed partial class ModuleService(string projectRoot, Func<Ample.Storage
         foreach (string candidate in new[] { "modules/" + name, name })
         {
             Resolution r = lib.Resolve(new AssetRef(candidate), projectRoot, projectId);
+            if (InProjectNow(r)) continue;
             if (r.Status is "found" or "changed" && r.FullPath is not null && r.FullPath.EndsWith(Extension, StringComparison.OrdinalIgnoreCase))
             {
                 origin = r.Where ?? "library";

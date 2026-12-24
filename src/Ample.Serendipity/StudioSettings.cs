@@ -26,6 +26,9 @@ public sealed class StudioSettings
     /// <summary>Gets or sets the mouse and keyboard control settings.</summary>
     public ControlSettings Controls { get; set; } = new();
 
+    /// <summary>Gets or sets the choices for the piano rolls.</summary>
+    public RollSettings Roll { get; set; } = new();
+
     /// <summary>Gets or sets the appearance settings.</summary>
     public AppearanceSettings Appearance { get; set; } = new();
 
@@ -53,11 +56,20 @@ public sealed class StudioSettings
     /// <summary>Gets or sets whether the llamas stand instead of sit (S2).</summary>
     public bool LlamaStanding { get; set; }
 
+    /// <summary>Gets or sets the favourite effects of the list behind the + of the mixer; null before the first star.</summary>
+    public List<string>? FavouriteEffects { get; set; }
+
+    /// <summary>Gets or sets the sounds a person kept of a plain synth ("Save as…"): the name and the values.</summary>
+    public Dictionary<string, Dictionary<string, string>> SynthSounds { get; set; } = [];
+
     /// <summary>The most llama places that are kept.</summary>
     public const int MaxLlamaPlaces = 200;
 
     /// <summary>Gets or sets MIDI in (K2): on, and the channel.</summary>
     public MidiSettings Midi { get; set; } = new();
+
+    /// <summary>Gets or sets the keys and habits of the tracker editor.</summary>
+    public Tracker.TrackerEditorSettings Tracker { get; set; } = new();
     /// <summary>Gets or sets what the person did with the tips on gestures (Q3).</summary>
     public TipSettings Tips { get; set; } = new();
 
@@ -69,6 +81,19 @@ public sealed class StudioSettings
 
     /// <summary>Gets or sets the settings of the Visualiser (trails).</summary>
     public VisualiserSettings Visualiser { get; set; } = new();
+
+    /// <summary>Gets or sets how the History tab was left (graph or list, recent or all, the width of the details).</summary>
+    public HistoryViewSettings HistoryView { get; set; } = new();
+
+    /// <summary>Gets or sets the projects that never show the hint about source control again.</summary>
+    public SourceControlHintSettings SourceControlHint { get; set; } = new();
+
+    /// <summary>Gets or sets the workflow of the person (AMPLE or Nectar) and what they changed in it.</summary>
+    public WorkflowSettings WorkflowChoice { get; set; } = new();
+
+    /// <summary>Gets whether there was no settings file: a first start (a file that could not be read does not count as one).</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public bool FirstStart { get; private set; }
 
     /// <summary>Gets the default place of the file: %LOCALAPPDATA%\ample\serendipity\settings.json (<see cref="StudioFolder"/>).</summary>
     public static string DefaultPath => Environment.GetEnvironmentVariable("AMPLE_STUDIO_SETTINGS") is { Length: > 0 } custom   // a test hook: the UI tests use a file of their own
@@ -83,7 +108,7 @@ public sealed class StudioSettings
         ArgumentNullException.ThrowIfNull(path);
         try
         {
-            if (!File.Exists(path)) return new StudioSettings();
+            if (!File.Exists(path)) return new StudioSettings { FirstStart = true };
             StudioSettings? read = JsonSerializer.Deserialize<StudioSettings>(File.ReadAllText(path), Json);
             if (read is null) throw new JsonException("empty");
             read.Clean();
@@ -153,6 +178,8 @@ public sealed class StudioSettings
         Appearance.Theme = StudioTheme.Known(Appearance.Theme);
         Controls ??= new ControlSettings();
         Controls.Normalize();
+        Roll ??= new RollSettings();
+        Roll.Normalize();
         Fuse ??= new FuseSettings();
         Fuse.Normalize();
         Redux ??= new ReduxSettings();
@@ -166,8 +193,17 @@ public sealed class StudioSettings
         Documents.Normalize();
         Midi ??= new MidiSettings();
         Midi.Normalize();
+        Tracker ??= new Tracker.TrackerEditorSettings();
+        Tracker.Normalize();
         Tips ??= new TipSettings();
         Tips.Normalize();
+        HistoryView ??= new HistoryViewSettings();
+        HistoryView.Normalize();
+        SourceControlHint ??= new SourceControlHintSettings();
+        SourceControlHint.Normalize();
+        WorkflowChoice ??= new WorkflowSettings();
+        WorkflowChoice.Normalize();
+        WorkflowRules.Reconcile(this);   // after the shortcuts and the controls: what they hold is what the person has
         Layout ??= new PanelLayout();
         Layout.Normalize(-1_000_000, -1_000_000, 2_000_000, 2_000_000);   // sizes are held in limits here; the window place is checked against the real screens when it is applied
     }

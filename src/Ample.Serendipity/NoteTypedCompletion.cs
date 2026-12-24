@@ -31,6 +31,11 @@ public static class NoteTypedCompletion
         ("-1oct", "one octave down"), ("+2st", "a whole tone up"),
     ];
 
+    private static readonly (string Label, string Detail)[] Windows =
+    [
+        ("1..5", "bars 1 to 4"), ("1..=4", "bars 1 to 4, including 4"), ("bars(1..5)", "bar positions"), ("beats(1..9)", "beat positions"), ("time(0s..2s)", "seconds"),
+    ];
+
     /// <summary>The call the end of a text is inside, or null.</summary>
     /// <param name="before">The text before the caret.</param>
     public static NoteCallContext? Context(string before)
@@ -117,8 +122,15 @@ public static class NoteTypedCompletion
         if (context is null || !NoteCatalog.Signatures.TryGetValue(context.Call, out NoteSignature? sig)) return null;
         NoteParam? param = ActiveParam(context);
         if (param?.Type is "RandomSource" or "Notes" or "Text" or "Identifier") return null;
-        if (context.InString) return null;
-        string word = new([.. context.ValueText.Reverse().TakeWhile(c => char.IsAsciiLetterOrDigit(c) || c is '#' or '+' or '.' or '%' or '-').Reverse()]);
+        if (context.InString)
+        {
+            // only a string of chords has words of its own
+            if (param?.Type != "Chords") return null;
+            string chord = LastWord(context.ValueText, c => char.IsAsciiLetterOrDigit(c) || c is '#' or '/');
+            return (chord, [.. ValueItems(param).Where(i => i.Label.StartsWith(chord, StringComparison.OrdinalIgnoreCase))]);
+        }
+
+        string word = LastWord(context.ValueText, c => char.IsAsciiLetterOrDigit(c) || c is '#' or '+' or '.' or '%' or '-');
         List<(string Label, string Detail)> items = param is null ? [] : [.. ValueItems(param)];
         if (context.Named is null && context.ValueText.Trim().Length == 0)
         {
@@ -140,6 +152,13 @@ public static class NoteTypedCompletion
         return param.Type == "Values" ? "Values..." : param.Type;
     }
 
+    private static string LastWord(string text, Func<char, bool> belongs)
+    {
+        int start = text.Length;
+        while (start > 0 && belongs(text[start - 1])) start--;
+        return text[start..];
+    }
+
     private static IEnumerable<(string Label, string Detail)> ValueItems(NoteParam param)
     {
         NoteCatalog.Types.TryGetValue(param.Type, out NoteTypeInfo? type);
@@ -149,7 +168,13 @@ public static class NoteTypedCompletion
                 return type.Values.Select(v => (v, type.Name == "ScaleMode" ? param.Type + ": a scale" : param.Type));
             case "refined":
                 List<(string, string)> refined = [];
-                if (type.NoteNames) refined.AddRange(new[] { "C2", "C3", "C4", "A4" }.Select(v => (v, "Pitch: note name")).Concat(new[] { "36", "48", "60" }.Select(v => (v, "Pitch: MIDI number"))));
+                if (type.NoteNames)
+                {
+                    refined.AddRange([("C2", "Pitch: note name, 36"), ("C3", "Pitch: note name, 48"), ("C4", "Pitch: note name, 60"), ("A4", "Pitch: note name, 69")]);
+                    refined.AddRange(new[] { "36", "48", "60" }.Select(v => (v, "Pitch: MIDI number")));
+                }
+
+                refined.AddRange(type.Suggest.Select(v => (v, $"{param.Type} ({type.Doc})")));
                 if (type.Percent) refined.Add(("25%", "Probability: 0.25"));
                 return refined;
             case "quantity":
@@ -163,8 +188,19 @@ public static class NoteTypedCompletion
                 return Durations.Select(d => (d.Label, "Duration: " + d.Detail));
             case "choice":
                 return (param.Options ?? []).Select(v => (v, param.Name + ": " + v));
+            case "window":
+                return Windows.Select(w => (w.Label, "Window: " + w.Detail));
+            case "range":
+                return param.Of switch
+                {
+                    "Pitch" => [("48..=72", "Range<Pitch>: C3 to C5")],
+                    "Velocity" => [("60..=100", "Range<Velocity>")],
+                    _ => [("-5..=5", "Range: from..=to")],
+                };
+            case "vocabulary-list":
+                return new[] { "Am", "F", "C", "G7", "Dm", "Em", "Cmaj7", "F#m7b5" }.Select(v => (v, "Chord symbol"));
             default:
-                return param.Options is { Count: > 0 } options ? options.Select(v => (v, param.Name + ": " + v)) : [];
+                return [];
         }
     }
 }

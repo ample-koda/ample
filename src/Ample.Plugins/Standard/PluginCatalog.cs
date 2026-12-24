@@ -63,6 +63,13 @@ public static class PluginCatalog
     /// <returns>The newest installed version that fits.</returns>
     public static InstalledPlugin? Find(string id, string requirement) => StandardPlugins.Pick(Plugins, id, requirement);
 
+    /// <summary>The plugin of a block, with the host the block gets (a VST3 plugin in an older song keeps the old one), or null.</summary>
+    /// <param name="block">The block.</param>
+    /// <param name="songVersion">The version of the song.</param>
+    /// <returns>The plugin.</returns>
+    public static InstalledPlugin? Find(BlockNode block, int songVersion) =>
+        Find(StandardHost.Value(block, "plugin"), StandardHost.Value(block, "version"))?.With(Vst3Host.IsLegacy(block, songVersion));
+
     /// <summary>What the block of a plugin accepts, for the checks of the language.</summary>
     /// <param name="id">The plugin.</param>
     /// <param name="requirement">The version asked for.</param>
@@ -75,18 +82,24 @@ public static class PluginCatalog
     public static PluginSchema SchemaOf(InstalledPlugin plugin)
     {
         ArgumentNullException.ThrowIfNull(plugin);
-        return new PluginSchema(plugin.Id, plugin.Version, [.. plugin.Params.Select(p => p.ToSchema())], [.. plugin.Presets.Keys]);
+        return new PluginSchema(plugin.Id, plugin.Version, [.. plugin.Params.Select(p => p.ToSchema())], [.. plugin.Presets.Keys])
+        {
+            Old = plugin.OldHost ? new PluginSchema(plugin.Id, plugin.Version, [.. plugin.Params.Select(p => p.ToSchema())], [.. plugin.Presets.Keys])
+                : plugin.Old is { } old ? SchemaOf(old) : null,
+            OnlyOld = plugin.OldHost,
+        };
     }
 
     /// <summary>The spec as a block of this document reads it: a plugin instrument gets the lines of its plugin.</summary>
     /// <param name="spec">The spec.</param>
     /// <param name="block">The block, or null.</param>
+    /// <param name="songVersion">The version of the song.</param>
     /// <returns>The spec, changed only for a known plugin instrument.</returns>
-    public static SpecData For(SpecData spec, BlockNode? block)
+    public static SpecData For(SpecData spec, BlockNode? block, int songVersion)
     {
         ArgumentNullException.ThrowIfNull(spec);
         if (block is null || !PluginSchema.IsPluginBlock(block.Type) || !spec.Templates.TryGetValue(block.Type, out TemplateSpec? basis)) return spec;
-        return Schema(StandardHost.Value(block, "plugin"), StandardHost.Value(block, "version")) is { } schema ? spec.WithReplaced(schema.Extend(basis)) : spec;
+        return Find(block, songVersion) is { } plugin ? spec.WithReplaced(SchemaOf(plugin).Extend(basis)) : spec;
     }
 
     private static void Refresh()

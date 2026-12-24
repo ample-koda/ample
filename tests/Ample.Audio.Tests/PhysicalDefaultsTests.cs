@@ -17,6 +17,7 @@ public sealed class PhysicalDefaultsTests
 
     [Theory]
     [MemberData(nameof(AllModels))]
+    [Trait("Speed", "Slow")]
     public void Each_option_written_at_its_default_is_the_same_as_leaving_it_out(string model)
     {
         double[] empty = Play(model, null, null);

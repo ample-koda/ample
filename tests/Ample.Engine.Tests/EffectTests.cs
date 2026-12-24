@@ -559,6 +559,7 @@ public sealed partial class EffectTests : IDisposable
     }
 
     [Fact]
+    [Trait("Speed", "Slow")]
     public async Task A_lowpass_filter_removes_energy_and_a_compressor_lowers_peaks()
     {
         (short[] dry, short[] low) = await RunAsync("filter", "  cutoff 200\n");

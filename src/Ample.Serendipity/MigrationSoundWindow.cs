@@ -6,6 +6,7 @@ using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Media;
 using Ample.Audio.Engine;
+using Ample.Language;
 
 namespace Ample.Serendipity;
 
@@ -45,6 +46,35 @@ public static class MigrationSoundInfo
         ($"{row.Hit.Block} (line {row.Hit.Line.ToString(CultureInfo.InvariantCulture)})",
          row.Hit.Certain ? "will change" : "may change",
          $"{row.Change.What} {row.Hit.Detail} Why: {row.Change.Why}");
+
+    /// <summary>
+    /// The text change a sound choice makes in a block, for both choices, one line each (the lines of the text: <c>12 - old</c>, <c>12 + new</c>): what the card shows under
+    /// the change. Empty when the row is no sound choice or the change is not known.
+    /// </summary>
+    /// <param name="edits">The text changes of the migration (<see cref="AmpleMigration.ChoiceDiffs"/>), or null.</param>
+    /// <param name="row">The block and its rule.</param>
+    /// <returns>The lines, or none.</returns>
+    public static IReadOnlyList<string> EditLines(IReadOnlyList<ChoiceDiff>? edits, (SoundChange Change, SoundChangeHit Hit) row)
+    {
+        if (edits?.FirstOrDefault(e => e.Block == row.Hit.Block && e.Step.Key == row.Change.Key) is not { } edit) return [];
+        return
+        [
+            "Keep old sound:", .. edit.Lines(false).Select(l => "  " + l),
+            "New sound:", .. edit.Lines(true).Select(l => "  " + l),
+        ];
+    }
+
+    /// <summary>The block whose take shows the difference of a choice: the block itself, and for a clip (its take is notes) the first block that did not follow its level.</summary>
+    /// <param name="song">The song before the migration.</param>
+    /// <param name="block">The block of the choice.</param>
+    /// <returns>The name of the block to compare.</returns>
+    public static string HeardAt(AmpleDocument song, string block)
+    {
+        ArgumentNullException.ThrowIfNull(song);
+        if (song.Blocks.FirstOrDefault(b => b.Name == block) is not { } chosen) return block;
+        SongFacts facts = SongFacts.Of(song);
+        return ClipLevels.Skipped(chosen, facts).Concat(ClipLevels.Deaf(chosen, facts)).FirstOrDefault()?.Reader.Name ?? block;
+    }
 
     /// <summary>Reads the bars of the A/B comparison from the two boxes.</summary>
     /// <param name="fromText">The first bar.</param>
@@ -163,6 +193,20 @@ public static class MigrationSoundInfo
         return $"Different in bar{(oneBar ? string.Empty : "s")} {string.Join(", ", runs)}.";
     }
 
+    /// <summary>
+    /// The name of the whole-song row: the bars of the song, and its tail when the renders run past its last bar (a reverb or a release). The renders are
+    /// measured to their end, so the number of measured bars is no measure of the song.
+    /// </summary>
+    /// <param name="songBars">The bars of the song.</param>
+    /// <param name="measuredBars">The bars the renders were measured over.</param>
+    /// <returns>The name.</returns>
+    public static string WholeSong(int songBars, int measuredBars)
+    {
+        int bars = Math.Max(1, songBars);
+        string tail = measuredBars > bars ? " and its tail" : string.Empty;
+        return $"Whole song (bars 1-{bars.ToString(CultureInfo.InvariantCulture)}{tail})";
+    }
+
     /// <summary>The text of the A/B difference line.</summary>
     /// <param name="difference">The difference, or null when no render was compared.</param>
     /// <returns>Peak and RMS in dBFS, or "No comparison".</returns>
@@ -252,6 +296,7 @@ public sealed class MigrationSoundWindow : Window
 {
     private readonly IReadOnlyList<(SoundChange Change, SoundChangeHit Hit)> rows;
     private readonly MigrationSoundActions? actions;
+    private readonly IReadOnlyList<ChoiceDiff>? edits;
     private readonly HashSet<string> ticked = new(StringComparer.Ordinal);
     private readonly TextBox fromBox = new() { Text = "1", Width = 52, Margin = new Thickness(6, 0, 6, 0), VerticalContentAlignment = VerticalAlignment.Center };
     private readonly TextBox toBox = new() { Width = 52, Margin = new Thickness(6, 0, 14, 0), VerticalContentAlignment = VerticalAlignment.Center };
@@ -269,9 +314,11 @@ public sealed class MigrationSoundWindow : Window
     /// <param name="to">The version the song is migrated to.</param>
     /// <param name="actions">Renders and analyses the old song against the song with the new sound for some blocks; null when the new sound cannot be written
     /// yet, so there is nothing to choose and nothing to compare.</param>
-    public MigrationSoundWindow(IReadOnlyList<(SoundChange Change, SoundChangeHit Hit)> rows, int to, MigrationSoundActions? actions)
+    /// <param name="edits">The text change of every sound choice in every block, for both choices (<see cref="AmpleMigration.ChoiceDiffs"/>), or null.</param>
+    public MigrationSoundWindow(IReadOnlyList<(SoundChange Change, SoundChangeHit Hit)> rows, int to, MigrationSoundActions? actions, IReadOnlyList<ChoiceDiff>? edits = null)
     {
         this.rows = rows ?? throw new ArgumentNullException(nameof(rows));
+        this.edits = edits;
         this.actions = actions;
         Title = $"Migrate to ample {to.ToString(CultureInfo.InvariantCulture)}";
         Width = 780;
@@ -361,6 +408,16 @@ public sealed class MigrationSoundWindow : Window
         if (choose && row.Change.Kind == SoundChangeKind.Choice) head.Children.Add(Choice(name));
         StackPanel body = new();
         body.Children.Add(Words(MigrationSoundInfo.Summary(row), "Text", 13));
+        if (MigrationSoundInfo.EditLines(edits, row) is { Count: > 0 } edit)
+        {
+            // the exact change of the text, both ways, in the font of the editor
+            TextBlock written = Words(string.Join('\n', edit), "Muted", 11);
+            written.FontFamily = new FontFamily("Consolas");
+            written.Margin = new Thickness(0, 6, 0, 0);
+            AutomationProperties.SetName(written, $"Text change of {name}");
+            body.Children.Add(written);
+        }
+
         TextBlock details = Words(MigrationSoundInfo.Details(row), "Muted");
         details.Margin = new Thickness(0, 8, 0, 2);
         details.Visibility = Visibility.Collapsed;
@@ -591,7 +648,7 @@ public sealed class MigrationSoundWindow : Window
             strip.Mark(perBar, 1);
             Say(string.Empty);
             analysed = trial;
-            ShowAnalysis(comparison, perBar, FloatMigrationReport.CompareWav(result.Old, result.New), result.Blocks);
+            ShowAnalysis(comparison, perBar, with.SongBars, FloatMigrationReport.CompareWav(result.Old, result.New), result.Blocks);
         }
         catch (OperationCanceledException)
         {
@@ -609,7 +666,7 @@ public sealed class MigrationSoundWindow : Window
     }
 
     // the result as a table: what was compared, where it differs, then the whole song and each block with peak, RMS and how large
-    private void ShowAnalysis(string comparison, double[] perBar, FloatMigrationReport.Difference whole,
+    private void ShowAnalysis(string comparison, double[] perBar, int songBars, FloatMigrationReport.Difference whole,
         IReadOnlyList<(string Block, FloatMigrationReport.Difference? Difference, string Message)> blocks)
     {
         analysisPanel.Children.Clear();
@@ -638,9 +695,10 @@ public sealed class MigrationSoundWindow : Window
             }
         }
 
-        string Bars() => $"Whole song (bars 1-{perBar.Length.ToString(CultureInfo.InvariantCulture)})";
         Row(["Compared", "Peak", "RMS", "Difference"], "Muted", null, FontWeights.SemiBold);
-        Row([Bars(), Db(whole.PeakDb), Db(whole.RmsDb), MigrationSoundInfo.LevelText(MigrationSoundInfo.Level(whole.PeakDb))], "Text", MigrationSoundInfo.Level(whole.PeakDb), FontWeights.Normal);
+        DifferenceLevel wholeLevel = MigrationSoundInfo.Level(whole.PeakDb);
+        string[] wholeRow = [MigrationSoundInfo.WholeSong(songBars, perBar.Length), Db(whole.PeakDb), Db(whole.RmsDb), MigrationSoundInfo.LevelText(wholeLevel)];
+        Row(wholeRow, "Text", wholeLevel, FontWeights.Normal);
         foreach ((string block, FloatMigrationReport.Difference? difference, string message) in blocks)
         {
             if (difference is null)

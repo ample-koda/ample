@@ -73,6 +73,7 @@ public sealed class DemoSongTests : IDisposable
     }
 
     [Fact]
+    [Trait("Speed", "Slow")]
     public async Task The_demo_can_be_edited_but_not_deleted_or_moved_or_renamed()
     {
         string folder = await NewProjectAsync();

@@ -1,0 +1,33 @@
+ample 4
+/** A component with every kind of declaration. */
+#[DisplayName("Every token"), Category("Notes")]
+#[Tags("a", "b # not a comment"), Hidden]
+component koda.test.everyToken version 1.2.0 current {
+  id "koda.test.every-token"
+  requires koda.fx, koda.notes
+  input source: Notes {
+    optional true
+    fallback silence
+  }
+  input audio: Audio
+  #[MinValue(-30dB), MaxValue(6dB), Editor(knob)]
+  property level: Gain = 0dB
+  private dynamic property depth: Int = 3
+  property cut: Control<Hz> = 80Hz
+  output notes: Notes
+  output audio: Audio
+  ui {
+    row {
+      knob level label "Level" size l tint blue
+    }
+    meter audio
+  }
+  process {
+    let wet = audio |> filter(type=highpass, cutoff=cut) |> reverb(mix=25%)
+    emit wet -> audio
+    for i in 0..=3 { emit source |> shift(i * 1beat) -> notes }
+  }
+  deprecated { message "use the other"  replacement koda.test.other }
+  migrate 1 -> 2 { rename level gain }
+}
+helper up(Notes n) -> Notes { n |> transpose(12st) }

@@ -1,4 +1,5 @@
 using Ample.Audio.Engine;
+using Ample.Language;
 
 namespace Ample.Serendipity.Playback;
 
@@ -69,7 +70,8 @@ public sealed record LlamaSettings
         LlamaSettings d = new();
         double Num(string name, double fallback, double min, double max)
         {
-            double v = LlamaPad.KnobValue(value(name), double.NaN);
+            string? unit = name is "glide" or "attack" or "decay" or "release" ? "ms" : name == "vibrato_rate" ? "Hz" : null;
+            double v = LlamaPad.KnobValue(Ample.Language.UnitValues.Normalize(value(name) ?? string.Empty, unit), double.NaN);   // 0.1 s is 100 ms
             return double.IsFinite(v) ? Math.Clamp(v, min, max) : fallback;
         }
 
@@ -84,7 +86,7 @@ public sealed record LlamaSettings
             Vibrato = Num("vibrato", 30, 0, 100) / 100,
             VibratoHz = Num("vibrato_rate", d.VibratoHz, 0.5, 12),
             Breath = Num("breath", 50, 0, 100) / 100,
-            Unison = (int)Math.Round(Num("unison", 1, 1, 7)),
+            Unison = (int)WebRounding.HalfUp(Num("unison", 1, 1, 7)),
             DetuneCents = Num("detune", d.DetuneCents, 0, 100),
             Spread = Num("spread", 60, 0, 100) / 100,
             AttackMs = Num("attack", d.AttackMs, 0, 5000),
@@ -321,9 +323,9 @@ public sealed class LlamaStream
     private sealed class Voice(int rate, uint seed, Tables t)
     {
         private readonly double[] ring = new double[Ring];
-        private uint rng = seed | 1;
+        private uint rng = Next(seed | 1);   // the first number is the place of the vibrato, so the voices of a unison never swing together
         private int pos, jitterCounter, ringing;
-        private double envelope, level, pitch = 60, glideFrom = double.NaN, glideTo = double.NaN, sinceGrain = double.MaxValue, jitter = 1, vibratoPhase = -1;
+        private double envelope, level, pitch = 60, glideFrom = double.NaN, glideTo = double.NaN, sinceGrain = double.MaxValue, jitter = 1, vibratoPhase = Share(Next(seed | 1)) * 2 * Math.PI;
         private long glideStart, noteSince;
 
         public int Stage { get; private set; }
@@ -338,7 +340,6 @@ public sealed class LlamaStream
 
         public void On(double target, int velocity, bool legato, LlamaSettings s, long now)
         {
-            if (vibratoPhase < 0) vibratoPhase = Random() * 2 * Math.PI;
             if (legato && s.GlideMs > 0 && Stage is >= 1 and <= 3) { glideFrom = pitch; glideTo = target; glideStart = now; }
             else { pitch = target; glideFrom = glideTo = double.NaN; Stage = 1; noteSince = now; }
             level = 0.35 + (0.65 * velocity / 127.0);
@@ -405,8 +406,12 @@ public sealed class LlamaStream
 
         private double Random()
         {
-            rng = unchecked((rng * 1103515245) + 12345);
-            return ((rng >> 16) & 0x7fff) / 32768.0;
+            rng = Next(rng);
+            return Share(rng);
         }
+
+        private static uint Next(uint state) => unchecked((state * 1103515245) + 12345);
+
+        private static double Share(uint state) => ((state >> 16) & 0x7fff) / 32768.0;
     }
 }

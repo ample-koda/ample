@@ -34,6 +34,7 @@ public partial class App : Application
         using (StartupTrace.Phase("plugins")) InstallPlugins();
 
         // an error that nothing caught is written to a log next to the settings and shown in a short message, never lost (plan section 26)
+        ErrorNotice notice = new();
         DispatcherUnhandledException += (_, ex) =>
         {
             string folder = Path.GetDirectoryName(StudioSettings.DefaultPath)!;
@@ -42,7 +43,11 @@ public partial class App : Application
             ex.Handled = true;
             if (e.Args.Length >= 1 && e.Args[0] == "--shot") { Shutdown(3); return; }
             // the one allowed Windows message box: when the theme or the main window is what broke, a themed box could fail too
-            MessageBox.Show(ex.Exception.Message, Product.Title + ": something went wrong (it is in errors.log)");   // security-ok: crash fallback, the one Windows message box
+            // without a window that is seen it belongs to no window, so that it has a taskbar button (it would take the hidden main window for its owner)
+            MessageBoxOptions alone = MainWindow is { } main && StartQuestions.IsSeen(main) ? MessageBoxOptions.None : MessageBoxOptions.DefaultDesktopOnly;
+            string what = Product.Title + ": something went wrong (it is in errors.log)";
+            // security-ok: crash fallback, the one Windows message box
+            notice.Show(ex.Exception.Message, words => MessageBox.Show(words, what, MessageBoxButton.OK, MessageBoxImage.None, MessageBoxResult.OK, alone));   // security-ok: as above
         };
         // a task nobody awaits that fails is written to the same log once it is collected (a Pulse start threw unseen for days, 2026-12-13); no message: it is late
         TaskScheduler.UnobservedTaskException += (_, ex) =>
@@ -120,7 +125,7 @@ public partial class App : Application
         using (StartupTrace.Phase("theme (settings read + theme apply)")) StudioTheme.Apply(Resources, shotTheme ?? StudioSettings.Load(StudioSettings.DefaultPath).Appearance.Theme);
         StartupTrace.WatchDispatcher(Dispatcher);
         MainWindow window;
-        using (StartupTrace.Phase("MainWindow constructor")) window = new();
+        using (StartupTrace.Phase("MainWindow constructor")) window = new() { StartFile = StudioStart.Of(e.Args) };
         UiTestLayout.StartIfRequested(this);
         // --shot <png> [project folder]: draws the window into a picture once the board is shown, and ends (to look at a change without a person)
         if (e.Args.Length >= 2 && e.Args[0] == "--shot") window.ShotWhenReady(e.Args[1], e.Args.Length >= 3 ? e.Args[2] : null, e.Args.Length >= 4 ? e.Args[3] : null);
@@ -132,6 +137,10 @@ public partial class App : Application
             ShotWindows.OffScreen(window);
             shotQuiet = ShotWindows.HoldActivation();   // also the dialogs and editors a picture opens: no window of this thread is activated
         }
+        else
+        {
+            startQuestions = StartQuestions.Watch(() => StartQuestions.IsSeen(window));   // a question before the window is there has a taskbar button of its own
+        }
 
         using (StartupTrace.Phase("Show()")) window.Show();
         StartupTrace.Mark("window shown (Show returned)");
@@ -140,6 +149,7 @@ public partial class App : Application
 
     private IDisposable? shotQuiet;   // held for the whole picture run
     private IDisposable? shotRules;   // the same
+    private IDisposable? startQuestions;   // held as long as the Studio runs
 
     private static async Task<int> SelfTestAsync(string folder, string wavPath)
     {

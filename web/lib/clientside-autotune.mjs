@@ -34,10 +34,13 @@ function time(word, rate, samplesPerBar, chunk) {
   const m = /^([0-9]+(?:\.[0-9]+)?)(s|ms|bars?)?$/i.exec(word);
   if (!m) throw new Error(`'${word}' in '${chunk}' is not a time: write seconds (6s), milliseconds (500ms) or bars (4.5).`);
   const n = Number(m[1]), unit = (m[2] || '').toLowerCase();
-  return Math.round(unit === 's' ? n * rate : unit === 'ms' ? n * rate / 1000 : n * samplesPerBar);
+  return Math.round(unit === 's' ? n * rate : unit === 'ms' ? n * rate / 1000 : typeof samplesPerBar === 'number' ? n * samplesPerBar : samplesPerBar.at(n));
 }
 
-/** Reads the fixes text (4.2s-4.7s E4; 7.9s-8.4s G4 vibrato 0%; 12s-13s off) into { from, to, note, vibrato } in samples; throws with the message of the engine. */
+/**
+ * Reads the fixes text (4.2s-4.7s E4; 7.9s-8.4s G4 vibrato 0%; 12s-13s off) into { from, to, note, vibrato } in samples; throws with the message of the engine.
+ * `samplesPerBar`: a number, or { at(bars) } in a song whose bars differ.
+ */
 export function parseFixes(text, rate, samplesPerBar) {
   const out = [];
   for (const chunk of String(text || '').split(/[;\n]/).map((c) => c.trim()).filter(Boolean)) {

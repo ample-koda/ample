@@ -62,13 +62,13 @@
   "seconds": 4,
   "deps": [],
   "built": {
-   "cli": "AMPLE 0.1.32 (beta, commit unknown)",
-   "commit": "4ce47d859",
-   "at": "2026-12-10",
-   "song": "1430664da713"
+   "cli": "AMPLE 0.3.0 (beta, commit unknown)",
+   "commit": "ac310737d",
+   "at": "2026-12-21",
+   "song": "a106e28223f2"
   },
-  "song": "1430664da713",
-  "code": "# The composition line: the name of the song, the AMPLE version it is written for (ample 2), the tempo in beats per minute and the master seed.\n# tip: change the tempo (120) to hear it faster or slower; the notes keep their place in the bars.\ncomposition \"Before unmastered\" { ample 2  tempo 120  master-seed 20261017 }\n\n# drums \"beat\": A drum machine: each row of the pattern is one sound, one character per sixteenth note.\n#   x is a hit, X a loud hit, o a soft one, . is silence; kit builtin uses the sounds that come with AMPLE.\n# tip: try \"kick:x...x...x...x...\" for four on the floor, or move one x to shift the groove; 32 steps make a pattern of two bars.\ndrums beat at 1 for 2 {\n  kit builtin\n  pattern kick:x.......x....... snare:....x.......x... hat:x.x.x.x.x.x.x.x.\n}\n\n# master \"out\": The master: what reaches it is what you hear. Every song has exactly one.\nmaster out {\n  from beat.audio -> audio\n}\n"
+  "song": "a106e28223f2",
+  "code": "# The composition line: the name of the song, the AMPLE version it is written for (ample 2), the tempo in beats per minute and the master seed.\n# tip: change the tempo (120) to hear it faster or slower; the notes keep their place in the bars.\ncomposition \"Before unmastered\" { ample 2  tempo 120  master-seed 20261017 }\n\n# drums \"beat\": A drum machine: each row of the pattern is one sound, one character per sixteenth note.\n#   x is a hit, X a loud hit, o a soft one, . is silence; kit ample-circuit is the default kit that comes with AMPLE.\n# tip: try \"kick:x...x...x...x...\" for four on the floor, or move one x to shift the groove; 32 steps make a pattern of two bars.\ndrums beat at 1 for 2 {\n  kit ample-circuit\n  pattern kick:x.......x....... snare:....x.......x... hat:x.x.x.x.x.x.x.x.\n}\n\n# master \"out\": The master: what reaches it is what you hear. Every song has exactly one.\nmaster out {\n  from beat.audio -> audio\n}\n"
  },
  {
   "id": "49fe0875",
@@ -456,13 +456,13 @@
   "seconds": 4,
   "deps": [],
   "built": {
-   "cli": "AMPLE 0.1.32 (beta, commit unknown)",
-   "commit": "4ce47d859",
-   "at": "2026-12-10",
-   "song": "32603692d735"
+   "cli": "AMPLE 0.3.0 (beta, commit unknown)",
+   "commit": "ac310737d",
+   "at": "2026-12-21",
+   "song": "a52aef239330"
   },
-  "song": "32603692d735",
-  "code": "# The composition line: the name of the song, the AMPLE version it is written for (ample 2), the tempo in beats per minute and the master seed.\n# tip: change the tempo (120) to hear it faster or slower; the notes keep their place in the bars.\ncomposition \"Two layers chords and a beat\" { ample 2  tempo 120  master-seed 20261017 }\n\n# drums \"beat\": A drum machine: each row of the pattern is one sound, one character per sixteenth note.\n#   x is a hit, X a loud hit, o a soft one, . is silence; kit builtin uses the sounds that come with AMPLE.\n# tip: try \"kick:x...x...x...x...\" for four on the floor, or move one x to shift the groove; 32 steps make a pattern of two bars.\ndrums beat at 1 for 2 {\n  kit builtin\n  pattern kick:x.......x....... snare:....x.......x... hat:x.x.x.x.x.x.x.x.\n}\n\n# master \"out\": The master: what reaches it is what you hear. Every song has exactly one.\nmaster out {\n  from beat.audio -> audio\n}\n"
+  "song": "a52aef239330",
+  "code": "# The composition line: the name of the song, the AMPLE version it is written for (ample 2), the tempo in beats per minute and the master seed.\n# tip: change the tempo (120) to hear it faster or slower; the notes keep their place in the bars.\ncomposition \"Two layers chords and a beat\" { ample 2  tempo 120  master-seed 20261017 }\n\n# drums \"beat\": A drum machine: each row of the pattern is one sound, one character per sixteenth note.\n#   x is a hit, X a loud hit, o a soft one, . is silence; kit ample-circuit is the default kit that comes with AMPLE.\n# tip: try \"kick:x...x...x...x...\" for four on the floor, or move one x to shift the groove; 32 steps make a pattern of two bars.\ndrums beat at 1 for 2 {\n  kit ample-circuit\n  pattern kick:x.......x....... snare:....x.......x... hat:x.x.x.x.x.x.x.x.\n}\n\n# master \"out\": The master: what reaches it is what you hear. Every song has exactly one.\nmaster out {\n  from beat.audio -> audio\n}\n"
  },
  {
   "id": "18fb2dcc",
@@ -473,13 +473,13 @@
   "seconds": 4,
   "deps": [],
   "built": {
-   "cli": "AMPLE 0.1.32 (beta, commit unknown)",
-   "commit": "4ce47d859",
-   "at": "2026-12-10",
-   "song": "1a11e46c744b"
+   "cli": "AMPLE 0.3.0 (beta, commit unknown)",
+   "commit": "ac310737d",
+   "at": "2026-12-21",
+   "song": "a536fe13956b"
   },
-  "song": "1a11e46c744b",
-  "code": "# The composition line: the name of the song, the AMPLE version it is written for (ample 2), the tempo in beats per minute and the master seed.\n# tip: change the tempo (120) to hear it faster or slower; the notes keep their place in the bars.\ncomposition \"Four on the floor\" { ample 2  tempo 120  master-seed 20261017 }\n\n# drums \"beat\": A drum machine: each row of the pattern is one sound, one character per sixteenth note.\n#   x is a hit, X a loud hit, o a soft one, . is silence; kit builtin uses the sounds that come with AMPLE.\n# tip: try \"kick:x...x...x...x...\" for four on the floor, or move one x to shift the groove; 32 steps make a pattern of two bars.\ndrums beat at 1 for 2 {\n  kit builtin\n  pattern kick:x...x...x...x... snare:....x.......x... hat:..x...x...x...x.\n}\n\n# master \"out\": The master: what reaches it is what you hear. Every song has exactly one.\nmaster out {\n  from beat.audio -> audio\n}\n"
+  "song": "a536fe13956b",
+  "code": "# The composition line: the name of the song, the AMPLE version it is written for (ample 2), the tempo in beats per minute and the master seed.\n# tip: change the tempo (120) to hear it faster or slower; the notes keep their place in the bars.\ncomposition \"Four on the floor\" { ample 2  tempo 120  master-seed 20261017 }\n\n# drums \"beat\": A drum machine: each row of the pattern is one sound, one character per sixteenth note.\n#   x is a hit, X a loud hit, o a soft one, . is silence; kit ample-circuit is the default kit that comes with AMPLE.\n# tip: try \"kick:x...x...x...x...\" for four on the floor, or move one x to shift the groove; 32 steps make a pattern of two bars.\ndrums beat at 1 for 2 {\n  kit ample-circuit\n  pattern kick:x...x...x...x... snare:....x.......x... hat:..x...x...x...x.\n}\n\n# master \"out\": The master: what reaches it is what you hear. Every song has exactly one.\nmaster out {\n  from beat.audio -> audio\n}\n"
  },
  {
   "id": "7a345610",
@@ -490,13 +490,13 @@
   "seconds": 4,
   "deps": [],
   "built": {
-   "cli": "AMPLE 0.1.32 (beta, commit unknown)",
-   "commit": "4ce47d859",
-   "at": "2026-12-10",
-   "song": "02a9137a8df0"
+   "cli": "AMPLE 0.3.0 (beta, commit unknown)",
+   "commit": "ac310737d",
+   "at": "2026-12-21",
+   "song": "852741b9ead9"
   },
-  "song": "02a9137a8df0",
-  "code": "# The composition line: the name of the song, the AMPLE version it is written for (ample 2), the tempo in beats per minute and the master seed.\n# tip: change the tempo (120) to hear it faster or slower; the notes keep their place in the bars.\ncomposition \"Syncopated hits between the beats\" { ample 2  tempo 120  master-seed 20261017 }\n\n# drums \"beat\": A drum machine: each row of the pattern is one sound, one character per sixteenth note.\n#   x is a hit, X a loud hit, o a soft one, . is silence; kit builtin uses the sounds that come with AMPLE.\n# tip: try \"kick:x...x...x...x...\" for four on the floor, or move one x to shift the groove; 32 steps make a pattern of two bars.\ndrums beat at 1 for 2 {\n  kit builtin\n  pattern kick:x.....x.....x... snare:....x.......x... hat:x.x.x.x.x.x.x.x.\n}\n\n# master \"out\": The master: what reaches it is what you hear. Every song has exactly one.\nmaster out {\n  from beat.audio -> audio\n}\n"
+  "song": "852741b9ead9",
+  "code": "# The composition line: the name of the song, the AMPLE version it is written for (ample 2), the tempo in beats per minute and the master seed.\n# tip: change the tempo (120) to hear it faster or slower; the notes keep their place in the bars.\ncomposition \"Syncopated hits between the beats\" { ample 2  tempo 120  master-seed 20261017 }\n\n# drums \"beat\": A drum machine: each row of the pattern is one sound, one character per sixteenth note.\n#   x is a hit, X a loud hit, o a soft one, . is silence; kit ample-circuit is the default kit that comes with AMPLE.\n# tip: try \"kick:x...x...x...x...\" for four on the floor, or move one x to shift the groove; 32 steps make a pattern of two bars.\ndrums beat at 1 for 2 {\n  kit ample-circuit\n  pattern kick:x.....x.....x... snare:....x.......x... hat:x.x.x.x.x.x.x.x.\n}\n\n# master \"out\": The master: what reaches it is what you hear. Every song has exactly one.\nmaster out {\n  from beat.audio -> audio\n}\n"
  },
  {
   "id": "da45168d",
@@ -1017,13 +1017,13 @@
   "seconds": 4,
   "deps": [],
   "built": {
-   "cli": "AMPLE 0.1.32 (beta, commit unknown)",
-   "commit": "4ce47d859",
-   "at": "2026-12-10",
-   "song": "86b4843b1684"
+   "cli": "AMPLE 0.3.0 (beta, commit unknown)",
+   "commit": "ac310737d",
+   "at": "2026-12-21",
+   "song": "13e4da22fc87"
   },
-  "song": "86b4843b1684",
-  "code": "# The composition line: the name of the song, the AMPLE version it is written for (ample 2), the tempo in beats per minute and the master seed.\n# tip: change the tempo (120) to hear it faster or slower; the notes keep their place in the bars.\ncomposition \"Kick and bass together\" { ample 2  tempo 120  master-seed 20261017 }\n\n# drums \"beat\": A drum machine: each row of the pattern is one sound, one character per sixteenth note.\n#   x is a hit, X a loud hit, o a soft one, . is silence; kit builtin uses the sounds that come with AMPLE.\n# tip: try \"kick:x...x...x...x...\" for four on the floor, or move one x to shift the groove; 32 steps make a pattern of two bars.\ndrums beat at 1 for 2 {\n  kit builtin\n  pattern kick:x.....x.....x... snare:........x....... hat:x...x...x...x...\n}\n\n# master \"out\": The master: what reaches it is what you hear. Every song has exactly one.\nmaster out {\n  from beat.audio -> audio\n}\n"
+  "song": "13e4da22fc87",
+  "code": "# The composition line: the name of the song, the AMPLE version it is written for (ample 2), the tempo in beats per minute and the master seed.\n# tip: change the tempo (120) to hear it faster or slower; the notes keep their place in the bars.\ncomposition \"Kick and bass together\" { ample 2  tempo 120  master-seed 20261017 }\n\n# drums \"beat\": A drum machine: each row of the pattern is one sound, one character per sixteenth note.\n#   x is a hit, X a loud hit, o a soft one, . is silence; kit ample-circuit is the default kit that comes with AMPLE.\n# tip: try \"kick:x...x...x...x...\" for four on the floor, or move one x to shift the groove; 32 steps make a pattern of two bars.\ndrums beat at 1 for 2 {\n  kit ample-circuit\n  pattern kick:x.....x.....x... snare:........x....... hat:x...x...x...x...\n}\n\n# master \"out\": The master: what reaches it is what you hear. Every song has exactly one.\nmaster out {\n  from beat.audio -> audio\n}\n"
  },
  {
   "id": "1271aebf",
@@ -1068,13 +1068,13 @@
   "seconds": 4,
   "deps": [],
   "built": {
-   "cli": "AMPLE 0.1.32 (beta, commit unknown)",
-   "commit": "4ce47d859",
-   "at": "2026-12-10",
-   "song": "9c3dff76d5c4"
+   "cli": "AMPLE 0.3.0 (beta, commit unknown)",
+   "commit": "ac310737d",
+   "at": "2026-12-21",
+   "song": "5bd9838b5f64"
   },
-  "song": "9c3dff76d5c4",
-  "code": "# The composition line: the name of the song, the AMPLE version it is written for (ample 2), the tempo in beats per minute and the master seed.\n# tip: change the tempo (120) to hear it faster or slower; the notes keep their place in the bars.\ncomposition \"Plain hits on every beat\" { ample 2  tempo 120  master-seed 20261017 }\n\n# drums \"beat\": A drum machine: each row of the pattern is one sound, one character per sixteenth note.\n#   x is a hit, X a loud hit, o a soft one, . is silence; kit builtin uses the sounds that come with AMPLE.\n# tip: try \"kick:x...x...x...x...\" for four on the floor, or move one x to shift the groove; 32 steps make a pattern of two bars.\ndrums beat at 1 for 2 {\n  kit builtin\n  pattern kick:x.......x....... snare:x.......x....... hat:x.x.x.x.x.x.x.x.\n}\n\n# master \"out\": The master: what reaches it is what you hear. Every song has exactly one.\nmaster out {\n  from beat.audio -> audio\n}\n"
+  "song": "5bd9838b5f64",
+  "code": "# The composition line: the name of the song, the AMPLE version it is written for (ample 2), the tempo in beats per minute and the master seed.\n# tip: change the tempo (120) to hear it faster or slower; the notes keep their place in the bars.\ncomposition \"Plain hits on every beat\" { ample 2  tempo 120  master-seed 20261017 }\n\n# drums \"beat\": A drum machine: each row of the pattern is one sound, one character per sixteenth note.\n#   x is a hit, X a loud hit, o a soft one, . is silence; kit ample-circuit is the default kit that comes with AMPLE.\n# tip: try \"kick:x...x...x...x...\" for four on the floor, or move one x to shift the groove; 32 steps make a pattern of two bars.\ndrums beat at 1 for 2 {\n  kit ample-circuit\n  pattern kick:x.......x....... snare:x.......x....... hat:x.x.x.x.x.x.x.x.\n}\n\n# master \"out\": The master: what reaches it is what you hear. Every song has exactly one.\nmaster out {\n  from beat.audio -> audio\n}\n"
  },
  {
   "id": "e3315cc9",
@@ -1204,13 +1204,13 @@
   "seconds": 4,
   "deps": [],
   "built": {
-   "cli": "AMPLE 0.1.32 (beta, commit unknown)",
-   "commit": "4ce47d859",
-   "at": "2026-12-10",
-   "song": "b335d33d1d20"
+   "cli": "AMPLE 0.3.0 (beta, commit unknown)",
+   "commit": "ac310737d",
+   "at": "2026-12-21",
+   "song": "1f056c6bbcdf"
   },
-  "song": "b335d33d1d20",
-  "code": "# The composition line: the name of the song, the AMPLE version it is written for (ample 2), the tempo in beats per minute and the master seed.\n# tip: change the tempo (120) to hear it faster or slower; the notes keep their place in the bars.\ncomposition \"Chorus-sized the same chords, bigger\" { ample 2  tempo 120  master-seed 20261017 }\n\n# drums \"beat\": A drum machine: each row of the pattern is one sound, one character per sixteenth note.\n#   x is a hit, X a loud hit, o a soft one, . is silence; kit builtin uses the sounds that come with AMPLE.\n# tip: try \"kick:x...x...x...x...\" for four on the floor, or move one x to shift the groove; 32 steps make a pattern of two bars.\ndrums beat at 1 for 2 {\n  kit builtin\n  pattern kick:x.......x....... snare:....x.......x... hat:x.x.x.x.x.x.x.x.\n}\n\n# master \"out\": The master: what reaches it is what you hear. Every song has exactly one.\nmaster out {\n  from beat.audio -> audio\n}\n"
+  "song": "1f056c6bbcdf",
+  "code": "# The composition line: the name of the song, the AMPLE version it is written for (ample 2), the tempo in beats per minute and the master seed.\n# tip: change the tempo (120) to hear it faster or slower; the notes keep their place in the bars.\ncomposition \"Chorus-sized the same chords, bigger\" { ample 2  tempo 120  master-seed 20261017 }\n\n# drums \"beat\": A drum machine: each row of the pattern is one sound, one character per sixteenth note.\n#   x is a hit, X a loud hit, o a soft one, . is silence; kit ample-circuit is the default kit that comes with AMPLE.\n# tip: try \"kick:x...x...x...x...\" for four on the floor, or move one x to shift the groove; 32 steps make a pattern of two bars.\ndrums beat at 1 for 2 {\n  kit ample-circuit\n  pattern kick:x.......x....... snare:....x.......x... hat:x.x.x.x.x.x.x.x.\n}\n\n# master \"out\": The master: what reaches it is what you hear. Every song has exactly one.\nmaster out {\n  from beat.audio -> audio\n}\n"
  },
  {
   "id": "7e863c29",
@@ -1222,13 +1222,13 @@
   "seconds": 4,
   "deps": [],
   "built": {
-   "cli": "AMPLE 0.1.32 (beta, commit unknown)",
-   "commit": "4ce47d859",
-   "at": "2026-12-10",
-   "song": "283e971cd2a5"
+   "cli": "AMPLE 0.3.0 (beta, commit unknown)",
+   "commit": "ac310737d",
+   "at": "2026-12-21",
+   "song": "a63a440740df"
   },
-  "song": "283e971cd2a5",
-  "code": "# The composition line: the name of the song, the AMPLE version it is written for (ample 2), the tempo in beats per minute and the master seed.\n# tip: change the tempo (120) to hear it faster or slower; the notes keep their place in the bars.\ncomposition \"Bright a boost around 4 kHz\" { ample 2  tempo 120  master-seed 20261017 }\n\n# drums \"beat\": A drum machine: each row of the pattern is one sound, one character per sixteenth note.\n#   x is a hit, X a loud hit, o a soft one, . is silence; kit builtin uses the sounds that come with AMPLE.\n# tip: try \"kick:x...x...x...x...\" for four on the floor, or move one x to shift the groove; 32 steps make a pattern of two bars.\ndrums beat at 1 for 2 {\n  kit builtin\n  pattern kick:x.......x....... snare:....x.......x... hat:x.x.x.x.x.x.x.x.\n}\n\n# eq \"eq\": An equalizer: louder or softer in certain frequency ranges.\n# tip: raise high a little for more air and sparkle.\neq eq {\n  high 12 dB\n  high_hz 4000 Hz\n  from beat.audio -> audio\n}\n\n# master \"out\": The master: what reaches it is what you hear. Every song has exactly one.\nmaster out {\n  from eq.audio -> audio\n}\n"
+  "song": "a63a440740df",
+  "code": "# The composition line: the name of the song, the AMPLE version it is written for (ample 2), the tempo in beats per minute and the master seed.\n# tip: change the tempo (120) to hear it faster or slower; the notes keep their place in the bars.\ncomposition \"Bright a boost around 4 kHz\" { ample 2  tempo 120  master-seed 20261017 }\n\n# drums \"beat\": A drum machine: each row of the pattern is one sound, one character per sixteenth note.\n#   x is a hit, X a loud hit, o a soft one, . is silence; kit ample-circuit is the default kit that comes with AMPLE.\n# tip: try \"kick:x...x...x...x...\" for four on the floor, or move one x to shift the groove; 32 steps make a pattern of two bars.\ndrums beat at 1 for 2 {\n  kit ample-circuit\n  pattern kick:x.......x....... snare:....x.......x... hat:x.x.x.x.x.x.x.x.\n}\n\n# eq \"eq\": An equalizer: louder or softer in certain frequency ranges.\n# tip: raise high a little for more air and sparkle.\neq eq {\n  high 12 dB\n  high_hz 4000 Hz\n  from beat.audio -> audio\n}\n\n# master \"out\": The master: what reaches it is what you hear. Every song has exactly one.\nmaster out {\n  from eq.audio -> audio\n}\n"
  },
  {
   "id": "03981eb4-dry",
@@ -1240,13 +1240,13 @@
   "seconds": 4,
   "deps": [],
   "built": {
-   "cli": "AMPLE 0.1.32 (beta, commit unknown)",
-   "commit": "4ce47d859",
-   "at": "2026-12-10",
-   "song": "816f1bcce94c"
+   "cli": "AMPLE 0.3.0 (beta, commit unknown)",
+   "commit": "ac310737d",
+   "at": "2026-12-21",
+   "song": "de5aea952b25"
   },
-  "song": "816f1bcce94c",
-  "code": "# The composition line: the name of the song, the AMPLE version it is written for (ample 2), the tempo in beats per minute and the master seed.\n# tip: change the tempo (120) to hear it faster or slower; the notes keep their place in the bars.\ncomposition \"Bright a boost around 4 kHz\" { ample 2  tempo 120  master-seed 20261017 }\n\n# drums \"beat\": A drum machine: each row of the pattern is one sound, one character per sixteenth note.\n#   x is a hit, X a loud hit, o a soft one, . is silence; kit builtin uses the sounds that come with AMPLE.\n# tip: try \"kick:x...x...x...x...\" for four on the floor, or move one x to shift the groove; 32 steps make a pattern of two bars.\ndrums beat at 1 for 2 {\n  kit builtin\n  pattern kick:x.......x....... snare:....x.......x... hat:x.x.x.x.x.x.x.x.\n}\n\n# master \"out\": The master: what reaches it is what you hear. Every song has exactly one.\nmaster out {\n  from beat.audio -> audio\n}\n"
+  "song": "de5aea952b25",
+  "code": "# The composition line: the name of the song, the AMPLE version it is written for (ample 2), the tempo in beats per minute and the master seed.\n# tip: change the tempo (120) to hear it faster or slower; the notes keep their place in the bars.\ncomposition \"Bright a boost around 4 kHz\" { ample 2  tempo 120  master-seed 20261017 }\n\n# drums \"beat\": A drum machine: each row of the pattern is one sound, one character per sixteenth note.\n#   x is a hit, X a loud hit, o a soft one, . is silence; kit ample-circuit is the default kit that comes with AMPLE.\n# tip: try \"kick:x...x...x...x...\" for four on the floor, or move one x to shift the groove; 32 steps make a pattern of two bars.\ndrums beat at 1 for 2 {\n  kit ample-circuit\n  pattern kick:x.......x....... snare:....x.......x... hat:x.x.x.x.x.x.x.x.\n}\n\n# master \"out\": The master: what reaches it is what you hear. Every song has exactly one.\nmaster out {\n  from beat.audio -> audio\n}\n"
  },
  {
   "id": "3d0fb2e2",
@@ -1510,13 +1510,13 @@
   "seconds": 4,
   "deps": [],
   "built": {
-   "cli": "AMPLE 0.1.32 (beta, commit unknown)",
-   "commit": "4ce47d859",
-   "at": "2026-12-10",
-   "song": "939128ae630e"
+   "cli": "AMPLE 0.3.0 (beta, commit unknown)",
+   "commit": "ac310737d",
+   "at": "2026-12-21",
+   "song": "449870e0d9f0"
   },
-  "song": "939128ae630e",
-  "code": "# The composition line: the name of the song, the AMPLE version it is written for (ample 2), the tempo in beats per minute and the master seed.\n# tip: change the tempo (120) to hear it faster or slower; the notes keep their place in the bars.\ncomposition \"Compressed hard\" { ample 2  tempo 120  master-seed 20261017 }\n\n# drums \"beat\": A drum machine: each row of the pattern is one sound, one character per sixteenth note.\n#   x is a hit, X a loud hit, o a soft one, . is silence; kit builtin uses the sounds that come with AMPLE.\n# tip: try \"kick:x...x...x...x...\" for four on the floor, or move one x to shift the groove; 32 steps make a pattern of two bars.\ndrums beat at 1 for 2 {\n  kit builtin\n  pattern kick:x.......x....... snare:....x.......x... hat:x.x.x.x.x.x.x.x.\n}\n\n# compressor \"compressor\": A compressor: it makes loud parts softer, so the sound is more even and punchy.\n# tip: lower threshold to compress more; the sound gets denser.\n# tip: try \"ratio 8\" for a strong, squashed sound.\ncompressor compressor {\n  threshold -40 dB\n  ratio 12\n  makeup 6 dB\n  from beat.audio -> audio\n}\n\n# master \"out\": The master: what reaches it is what you hear. Every song has exactly one.\nmaster out {\n  from compressor.audio -> audio\n}\n"
+  "song": "449870e0d9f0",
+  "code": "# The composition line: the name of the song, the AMPLE version it is written for (ample 2), the tempo in beats per minute and the master seed.\n# tip: change the tempo (120) to hear it faster or slower; the notes keep their place in the bars.\ncomposition \"Compressed hard\" { ample 2  tempo 120  master-seed 20261017 }\n\n# drums \"beat\": A drum machine: each row of the pattern is one sound, one character per sixteenth note.\n#   x is a hit, X a loud hit, o a soft one, . is silence; kit ample-circuit is the default kit that comes with AMPLE.\n# tip: try \"kick:x...x...x...x...\" for four on the floor, or move one x to shift the groove; 32 steps make a pattern of two bars.\ndrums beat at 1 for 2 {\n  kit ample-circuit\n  pattern kick:x.......x....... snare:....x.......x... hat:x.x.x.x.x.x.x.x.\n}\n\n# compressor \"compressor\": A compressor: it makes loud parts softer, so the sound is more even and punchy.\n# tip: lower threshold to compress more; the sound gets denser.\n# tip: try \"ratio 8\" for a strong, squashed sound.\ncompressor compressor {\n  threshold -40 dB\n  ratio 12\n  makeup 6 dB\n  from beat.audio -> audio\n}\n\n# master \"out\": The master: what reaches it is what you hear. Every song has exactly one.\nmaster out {\n  from compressor.audio -> audio\n}\n"
  },
  {
   "id": "5b0c15db-dry",
@@ -1528,13 +1528,13 @@
   "seconds": 4,
   "deps": [],
   "built": {
-   "cli": "AMPLE 0.1.32 (beta, commit unknown)",
-   "commit": "4ce47d859",
-   "at": "2026-12-10",
-   "song": "2be358995e41"
+   "cli": "AMPLE 0.3.0 (beta, commit unknown)",
+   "commit": "ac310737d",
+   "at": "2026-12-21",
+   "song": "437ed0c4d282"
   },
-  "song": "2be358995e41",
-  "code": "# The composition line: the name of the song, the AMPLE version it is written for (ample 2), the tempo in beats per minute and the master seed.\n# tip: change the tempo (120) to hear it faster or slower; the notes keep their place in the bars.\ncomposition \"Compressed hard\" { ample 2  tempo 120  master-seed 20261017 }\n\n# drums \"beat\": A drum machine: each row of the pattern is one sound, one character per sixteenth note.\n#   x is a hit, X a loud hit, o a soft one, . is silence; kit builtin uses the sounds that come with AMPLE.\n# tip: try \"kick:x...x...x...x...\" for four on the floor, or move one x to shift the groove; 32 steps make a pattern of two bars.\ndrums beat at 1 for 2 {\n  kit builtin\n  pattern kick:x.......x....... snare:....x.......x... hat:x.x.x.x.x.x.x.x.\n}\n\n# master \"out\": The master: what reaches it is what you hear. Every song has exactly one.\nmaster out {\n  from beat.audio -> audio\n}\n"
+  "song": "437ed0c4d282",
+  "code": "# The composition line: the name of the song, the AMPLE version it is written for (ample 2), the tempo in beats per minute and the master seed.\n# tip: change the tempo (120) to hear it faster or slower; the notes keep their place in the bars.\ncomposition \"Compressed hard\" { ample 2  tempo 120  master-seed 20261017 }\n\n# drums \"beat\": A drum machine: each row of the pattern is one sound, one character per sixteenth note.\n#   x is a hit, X a loud hit, o a soft one, . is silence; kit ample-circuit is the default kit that comes with AMPLE.\n# tip: try \"kick:x...x...x...x...\" for four on the floor, or move one x to shift the groove; 32 steps make a pattern of two bars.\ndrums beat at 1 for 2 {\n  kit ample-circuit\n  pattern kick:x.......x....... snare:....x.......x... hat:x.x.x.x.x.x.x.x.\n}\n\n# master \"out\": The master: what reaches it is what you hear. Every song has exactly one.\nmaster out {\n  from beat.audio -> audio\n}\n"
  },
  {
   "id": "87ccc2e5",
@@ -2268,13 +2268,13 @@
   "seconds": 4,
   "deps": [],
   "built": {
-   "cli": "AMPLE 0.1.32 (beta, commit unknown)",
-   "commit": "4ce47d859",
-   "at": "2026-12-10",
-   "song": "8c8590e2f145"
+   "cli": "AMPLE 0.3.0 (beta, commit unknown)",
+   "commit": "ac310737d",
+   "at": "2026-12-21",
+   "song": "d3e73bea4414"
   },
-  "song": "8c8590e2f145",
-  "code": "# The composition line: the name of the song, the AMPLE version it is written for (ample 2), the tempo in beats per minute and the master seed.\n# tip: change the tempo (120) to hear it faster or slower; the notes keep their place in the bars.\ncomposition \"Pushed into a limiter-like squash\" { ample 2  tempo 120  master-seed 20261017 }\n\n# drums \"beat\": A drum machine: each row of the pattern is one sound, one character per sixteenth note.\n#   x is a hit, X a loud hit, o a soft one, . is silence; kit builtin uses the sounds that come with AMPLE.\n# tip: try \"kick:x...x...x...x...\" for four on the floor, or move one x to shift the groove; 32 steps make a pattern of two bars.\ndrums beat at 1 for 2 {\n  kit builtin\n  pattern kick:x.......x....... snare:....x.......x... hat:x.x.x.x.x.x.x.x.\n}\n\n# compressor \"compressor\": A compressor: it makes loud parts softer, so the sound is more even and punchy.\n# tip: lower threshold to compress more; the sound gets denser.\n# tip: try \"ratio 8\" for a strong, squashed sound.\ncompressor compressor {\n  threshold -30 dB\n  ratio 20\n  makeup 6 dB\n  from beat.audio -> audio\n}\n\n# master \"out\": The master: what reaches it is what you hear. Every song has exactly one.\nmaster out {\n  from compressor.audio -> audio\n}\n"
+  "song": "d3e73bea4414",
+  "code": "# The composition line: the name of the song, the AMPLE version it is written for (ample 2), the tempo in beats per minute and the master seed.\n# tip: change the tempo (120) to hear it faster or slower; the notes keep their place in the bars.\ncomposition \"Pushed into a limiter-like squash\" { ample 2  tempo 120  master-seed 20261017 }\n\n# drums \"beat\": A drum machine: each row of the pattern is one sound, one character per sixteenth note.\n#   x is a hit, X a loud hit, o a soft one, . is silence; kit ample-circuit is the default kit that comes with AMPLE.\n# tip: try \"kick:x...x...x...x...\" for four on the floor, or move one x to shift the groove; 32 steps make a pattern of two bars.\ndrums beat at 1 for 2 {\n  kit ample-circuit\n  pattern kick:x.......x....... snare:....x.......x... hat:x.x.x.x.x.x.x.x.\n}\n\n# compressor \"compressor\": A compressor: it makes loud parts softer, so the sound is more even and punchy.\n# tip: lower threshold to compress more; the sound gets denser.\n# tip: try \"ratio 8\" for a strong, squashed sound.\ncompressor compressor {\n  threshold -30 dB\n  ratio 20\n  makeup 6 dB\n  from beat.audio -> audio\n}\n\n# master \"out\": The master: what reaches it is what you hear. Every song has exactly one.\nmaster out {\n  from compressor.audio -> audio\n}\n"
  },
  {
   "id": "0d66a4e3-dry",
@@ -2286,13 +2286,13 @@
   "seconds": 4,
   "deps": [],
   "built": {
-   "cli": "AMPLE 0.1.32 (beta, commit unknown)",
-   "commit": "4ce47d859",
-   "at": "2026-12-10",
-   "song": "0f7d04fb1a45"
+   "cli": "AMPLE 0.3.0 (beta, commit unknown)",
+   "commit": "ac310737d",
+   "at": "2026-12-21",
+   "song": "e3b96fd1ffeb"
   },
-  "song": "0f7d04fb1a45",
-  "code": "# The composition line: the name of the song, the AMPLE version it is written for (ample 2), the tempo in beats per minute and the master seed.\n# tip: change the tempo (120) to hear it faster or slower; the notes keep their place in the bars.\ncomposition \"Pushed into a limiter-like squash\" { ample 2  tempo 120  master-seed 20261017 }\n\n# drums \"beat\": A drum machine: each row of the pattern is one sound, one character per sixteenth note.\n#   x is a hit, X a loud hit, o a soft one, . is silence; kit builtin uses the sounds that come with AMPLE.\n# tip: try \"kick:x...x...x...x...\" for four on the floor, or move one x to shift the groove; 32 steps make a pattern of two bars.\ndrums beat at 1 for 2 {\n  kit builtin\n  pattern kick:x.......x....... snare:....x.......x... hat:x.x.x.x.x.x.x.x.\n}\n\n# master \"out\": The master: what reaches it is what you hear. Every song has exactly one.\nmaster out {\n  from beat.audio -> audio\n}\n"
+  "song": "e3b96fd1ffeb",
+  "code": "# The composition line: the name of the song, the AMPLE version it is written for (ample 2), the tempo in beats per minute and the master seed.\n# tip: change the tempo (120) to hear it faster or slower; the notes keep their place in the bars.\ncomposition \"Pushed into a limiter-like squash\" { ample 2  tempo 120  master-seed 20261017 }\n\n# drums \"beat\": A drum machine: each row of the pattern is one sound, one character per sixteenth note.\n#   x is a hit, X a loud hit, o a soft one, . is silence; kit ample-circuit is the default kit that comes with AMPLE.\n# tip: try \"kick:x...x...x...x...\" for four on the floor, or move one x to shift the groove; 32 steps make a pattern of two bars.\ndrums beat at 1 for 2 {\n  kit ample-circuit\n  pattern kick:x.......x....... snare:....x.......x... hat:x.x.x.x.x.x.x.x.\n}\n\n# master \"out\": The master: what reaches it is what you hear. Every song has exactly one.\nmaster out {\n  from beat.audio -> audio\n}\n"
  },
  {
   "id": "dc790391",
@@ -2304,13 +2304,13 @@
   "seconds": 4,
   "deps": [],
   "built": {
-   "cli": "AMPLE 0.1.32 (beta, commit unknown)",
-   "commit": "4ce47d859",
-   "at": "2026-12-10",
-   "song": "207f4db29d68"
+   "cli": "AMPLE 0.3.0 (beta, commit unknown)",
+   "commit": "ac310737d",
+   "at": "2026-12-21",
+   "song": "d3fbc70fc4c2"
   },
-  "song": "207f4db29d68",
-  "code": "# The composition line: the name of the song, the AMPLE version it is written for (ample 2), the tempo in beats per minute and the master seed.\n# tip: change the tempo (120) to hear it faster or slower; the notes keep their place in the bars.\ncomposition \"After compressed and brighter\" { ample 2  tempo 120  master-seed 20261017 }\n\n# drums \"beat\": A drum machine: each row of the pattern is one sound, one character per sixteenth note.\n#   x is a hit, X a loud hit, o a soft one, . is silence; kit builtin uses the sounds that come with AMPLE.\n# tip: try \"kick:x...x...x...x...\" for four on the floor, or move one x to shift the groove; 32 steps make a pattern of two bars.\ndrums beat at 1 for 2 {\n  kit builtin\n  pattern kick:x.......x....... snare:....x.......x... hat:x.x.x.x.x.x.x.x.\n}\n\n# compressor \"compressor\": A compressor: it makes loud parts softer, so the sound is more even and punchy.\n# tip: lower threshold to compress more; the sound gets denser.\n# tip: try \"ratio 8\" for a strong, squashed sound.\ncompressor compressor {\n  threshold -30 dB\n  ratio 4\n  makeup 6 dB\n  from beat.audio -> audio\n}\n\n# master \"out\": The master: what reaches it is what you hear. Every song has exactly one.\nmaster out {\n  from compressor.audio -> audio\n}\n"
+  "song": "d3fbc70fc4c2",
+  "code": "# The composition line: the name of the song, the AMPLE version it is written for (ample 2), the tempo in beats per minute and the master seed.\n# tip: change the tempo (120) to hear it faster or slower; the notes keep their place in the bars.\ncomposition \"After compressed and brighter\" { ample 2  tempo 120  master-seed 20261017 }\n\n# drums \"beat\": A drum machine: each row of the pattern is one sound, one character per sixteenth note.\n#   x is a hit, X a loud hit, o a soft one, . is silence; kit ample-circuit is the default kit that comes with AMPLE.\n# tip: try \"kick:x...x...x...x...\" for four on the floor, or move one x to shift the groove; 32 steps make a pattern of two bars.\ndrums beat at 1 for 2 {\n  kit ample-circuit\n  pattern kick:x.......x....... snare:....x.......x... hat:x.x.x.x.x.x.x.x.\n}\n\n# compressor \"compressor\": A compressor: it makes loud parts softer, so the sound is more even and punchy.\n# tip: lower threshold to compress more; the sound gets denser.\n# tip: try \"ratio 8\" for a strong, squashed sound.\ncompressor compressor {\n  threshold -30 dB\n  ratio 4\n  makeup 6 dB\n  from beat.audio -> audio\n}\n\n# master \"out\": The master: what reaches it is what you hear. Every song has exactly one.\nmaster out {\n  from compressor.audio -> audio\n}\n"
  },
  {
   "id": "876743af-dry",
@@ -2322,13 +2322,13 @@
   "seconds": 4,
   "deps": [],
   "built": {
-   "cli": "AMPLE 0.1.32 (beta, commit unknown)",
-   "commit": "4ce47d859",
-   "at": "2026-12-10",
-   "song": "88a69bfa735d"
+   "cli": "AMPLE 0.3.0 (beta, commit unknown)",
+   "commit": "ac310737d",
+   "at": "2026-12-21",
+   "song": "717f3485601a"
   },
-  "song": "88a69bfa735d",
-  "code": "# The composition line: the name of the song, the AMPLE version it is written for (ample 2), the tempo in beats per minute and the master seed.\n# tip: change the tempo (120) to hear it faster or slower; the notes keep their place in the bars.\ncomposition \"After compressed and brighter\" { ample 2  tempo 120  master-seed 20261017 }\n\n# drums \"beat\": A drum machine: each row of the pattern is one sound, one character per sixteenth note.\n#   x is a hit, X a loud hit, o a soft one, . is silence; kit builtin uses the sounds that come with AMPLE.\n# tip: try \"kick:x...x...x...x...\" for four on the floor, or move one x to shift the groove; 32 steps make a pattern of two bars.\ndrums beat at 1 for 2 {\n  kit builtin\n  pattern kick:x.......x....... snare:....x.......x... hat:x.x.x.x.x.x.x.x.\n}\n\n# master \"out\": The master: what reaches it is what you hear. Every song has exactly one.\nmaster out {\n  from beat.audio -> audio\n}\n"
+  "song": "717f3485601a",
+  "code": "# The composition line: the name of the song, the AMPLE version it is written for (ample 2), the tempo in beats per minute and the master seed.\n# tip: change the tempo (120) to hear it faster or slower; the notes keep their place in the bars.\ncomposition \"After compressed and brighter\" { ample 2  tempo 120  master-seed 20261017 }\n\n# drums \"beat\": A drum machine: each row of the pattern is one sound, one character per sixteenth note.\n#   x is a hit, X a loud hit, o a soft one, . is silence; kit ample-circuit is the default kit that comes with AMPLE.\n# tip: try \"kick:x...x...x...x...\" for four on the floor, or move one x to shift the groove; 32 steps make a pattern of two bars.\ndrums beat at 1 for 2 {\n  kit ample-circuit\n  pattern kick:x.......x....... snare:....x.......x... hat:x.x.x.x.x.x.x.x.\n}\n\n# master \"out\": The master: what reaches it is what you hear. Every song has exactly one.\nmaster out {\n  from beat.audio -> audio\n}\n"
  },
  {
   "id": "cb6deaf1",
@@ -2374,13 +2374,13 @@
   "seconds": 4,
   "deps": [],
   "built": {
-   "cli": "AMPLE 0.1.32 (beta, commit unknown)",
-   "commit": "4ce47d859",
-   "at": "2026-12-10",
-   "song": "0eced875060e"
+   "cli": "AMPLE 0.3.0 (beta, commit unknown)",
+   "commit": "ac310737d",
+   "at": "2026-12-21",
+   "song": "ba505884b1ad"
   },
-  "song": "0eced875060e",
-  "code": "# The composition line: the name of the song, the AMPLE version it is written for (ample 2), the tempo in beats per minute and the master seed.\n# tip: change the tempo (120) to hear it faster or slower; the notes keep their place in the bars.\ncomposition \"A boost at 250 Hz (boxy)\" { ample 2  tempo 120  master-seed 20261017 }\n\n# drums \"beat\": A drum machine: each row of the pattern is one sound, one character per sixteenth note.\n#   x is a hit, X a loud hit, o a soft one, . is silence; kit builtin uses the sounds that come with AMPLE.\n# tip: try \"kick:x...x...x...x...\" for four on the floor, or move one x to shift the groove; 32 steps make a pattern of two bars.\ndrums beat at 1 for 2 {\n  kit builtin\n  pattern kick:x.......x....... snare:....x.......x... hat:x.x.x.x.x.x.x.x.\n}\n\n# eq \"eq\": An equalizer: louder or softer in certain frequency ranges.\n# tip: try a lower low to take mud out of the sound.\neq eq {\n  low 12 dB\n  low_hz 250 Hz\n  from beat.audio -> audio\n}\n\n# master \"out\": The master: what reaches it is what you hear. Every song has exactly one.\nmaster out {\n  from eq.audio -> audio\n}\n"
+  "song": "ba505884b1ad",
+  "code": "# The composition line: the name of the song, the AMPLE version it is written for (ample 2), the tempo in beats per minute and the master seed.\n# tip: change the tempo (120) to hear it faster or slower; the notes keep their place in the bars.\ncomposition \"A boost at 250 Hz (boxy)\" { ample 2  tempo 120  master-seed 20261017 }\n\n# drums \"beat\": A drum machine: each row of the pattern is one sound, one character per sixteenth note.\n#   x is a hit, X a loud hit, o a soft one, . is silence; kit ample-circuit is the default kit that comes with AMPLE.\n# tip: try \"kick:x...x...x...x...\" for four on the floor, or move one x to shift the groove; 32 steps make a pattern of two bars.\ndrums beat at 1 for 2 {\n  kit ample-circuit\n  pattern kick:x.......x....... snare:....x.......x... hat:x.x.x.x.x.x.x.x.\n}\n\n# eq \"eq\": An equalizer: louder or softer in certain frequency ranges.\n# tip: try a lower low to take mud out of the sound.\neq eq {\n  low 12 dB\n  low_hz 250 Hz\n  from beat.audio -> audio\n}\n\n# master \"out\": The master: what reaches it is what you hear. Every song has exactly one.\nmaster out {\n  from eq.audio -> audio\n}\n"
  },
  {
   "id": "78381449-dry",
@@ -2392,13 +2392,13 @@
   "seconds": 4,
   "deps": [],
   "built": {
-   "cli": "AMPLE 0.1.32 (beta, commit unknown)",
-   "commit": "4ce47d859",
-   "at": "2026-12-10",
-   "song": "a078af6b7ade"
+   "cli": "AMPLE 0.3.0 (beta, commit unknown)",
+   "commit": "ac310737d",
+   "at": "2026-12-21",
+   "song": "02a71457bced"
   },
-  "song": "a078af6b7ade",
-  "code": "# The composition line: the name of the song, the AMPLE version it is written for (ample 2), the tempo in beats per minute and the master seed.\n# tip: change the tempo (120) to hear it faster or slower; the notes keep their place in the bars.\ncomposition \"A boost at 250 Hz (boxy)\" { ample 2  tempo 120  master-seed 20261017 }\n\n# drums \"beat\": A drum machine: each row of the pattern is one sound, one character per sixteenth note.\n#   x is a hit, X a loud hit, o a soft one, . is silence; kit builtin uses the sounds that come with AMPLE.\n# tip: try \"kick:x...x...x...x...\" for four on the floor, or move one x to shift the groove; 32 steps make a pattern of two bars.\ndrums beat at 1 for 2 {\n  kit builtin\n  pattern kick:x.......x....... snare:....x.......x... hat:x.x.x.x.x.x.x.x.\n}\n\n# master \"out\": The master: what reaches it is what you hear. Every song has exactly one.\nmaster out {\n  from beat.audio -> audio\n}\n"
+  "song": "02a71457bced",
+  "code": "# The composition line: the name of the song, the AMPLE version it is written for (ample 2), the tempo in beats per minute and the master seed.\n# tip: change the tempo (120) to hear it faster or slower; the notes keep their place in the bars.\ncomposition \"A boost at 250 Hz (boxy)\" { ample 2  tempo 120  master-seed 20261017 }\n\n# drums \"beat\": A drum machine: each row of the pattern is one sound, one character per sixteenth note.\n#   x is a hit, X a loud hit, o a soft one, . is silence; kit ample-circuit is the default kit that comes with AMPLE.\n# tip: try \"kick:x...x...x...x...\" for four on the floor, or move one x to shift the groove; 32 steps make a pattern of two bars.\ndrums beat at 1 for 2 {\n  kit ample-circuit\n  pattern kick:x.......x....... snare:....x.......x... hat:x.x.x.x.x.x.x.x.\n}\n\n# master \"out\": The master: what reaches it is what you hear. Every song has exactly one.\nmaster out {\n  from beat.audio -> audio\n}\n"
  },
  {
   "id": "8b3eb88e",
@@ -2410,13 +2410,13 @@
   "seconds": 4,
   "deps": [],
   "built": {
-   "cli": "AMPLE 0.1.32 (beta, commit unknown)",
-   "commit": "4ce47d859",
-   "at": "2026-12-10",
-   "song": "380627f70561"
+   "cli": "AMPLE 0.3.0 (beta, commit unknown)",
+   "commit": "ac310737d",
+   "at": "2026-12-21",
+   "song": "7f19a2c662c8"
   },
-  "song": "380627f70561",
-  "code": "# The composition line: the name of the song, the AMPLE version it is written for (ample 2), the tempo in beats per minute and the master seed.\n# tip: change the tempo (120) to hear it faster or slower; the notes keep their place in the bars.\ncomposition \"A boost at 3 kHz (harsh)\" { ample 2  tempo 120  master-seed 20261017 }\n\n# drums \"beat\": A drum machine: each row of the pattern is one sound, one character per sixteenth note.\n#   x is a hit, X a loud hit, o a soft one, . is silence; kit builtin uses the sounds that come with AMPLE.\n# tip: try \"kick:x...x...x...x...\" for four on the floor, or move one x to shift the groove; 32 steps make a pattern of two bars.\ndrums beat at 1 for 2 {\n  kit builtin\n  pattern kick:x.......x....... snare:....x.......x... hat:x.x.x.x.x.x.x.x.\n}\n\n# eq \"eq\": An equalizer: louder or softer in certain frequency ranges.\n# tip: raise high a little for more air and sparkle.\neq eq {\n  high 12 dB\n  high_hz 3000 Hz\n  from beat.audio -> audio\n}\n\n# master \"out\": The master: what reaches it is what you hear. Every song has exactly one.\nmaster out {\n  from eq.audio -> audio\n}\n"
+  "song": "7f19a2c662c8",
+  "code": "# The composition line: the name of the song, the AMPLE version it is written for (ample 2), the tempo in beats per minute and the master seed.\n# tip: change the tempo (120) to hear it faster or slower; the notes keep their place in the bars.\ncomposition \"A boost at 3 kHz (harsh)\" { ample 2  tempo 120  master-seed 20261017 }\n\n# drums \"beat\": A drum machine: each row of the pattern is one sound, one character per sixteenth note.\n#   x is a hit, X a loud hit, o a soft one, . is silence; kit ample-circuit is the default kit that comes with AMPLE.\n# tip: try \"kick:x...x...x...x...\" for four on the floor, or move one x to shift the groove; 32 steps make a pattern of two bars.\ndrums beat at 1 for 2 {\n  kit ample-circuit\n  pattern kick:x.......x....... snare:....x.......x... hat:x.x.x.x.x.x.x.x.\n}\n\n# eq \"eq\": An equalizer: louder or softer in certain frequency ranges.\n# tip: raise high a little for more air and sparkle.\neq eq {\n  high 12 dB\n  high_hz 3000 Hz\n  from beat.audio -> audio\n}\n\n# master \"out\": The master: what reaches it is what you hear. Every song has exactly one.\nmaster out {\n  from eq.audio -> audio\n}\n"
  },
  {
   "id": "8ad903fb-dry",
@@ -2428,13 +2428,13 @@
   "seconds": 4,
   "deps": [],
   "built": {
-   "cli": "AMPLE 0.1.32 (beta, commit unknown)",
-   "commit": "4ce47d859",
-   "at": "2026-12-10",
-   "song": "076504bcfe65"
+   "cli": "AMPLE 0.3.0 (beta, commit unknown)",
+   "commit": "ac310737d",
+   "at": "2026-12-21",
+   "song": "ee1c7f8158cd"
   },
-  "song": "076504bcfe65",
-  "code": "# The composition line: the name of the song, the AMPLE version it is written for (ample 2), the tempo in beats per minute and the master seed.\n# tip: change the tempo (120) to hear it faster or slower; the notes keep their place in the bars.\ncomposition \"A boost at 3 kHz (harsh)\" { ample 2  tempo 120  master-seed 20261017 }\n\n# drums \"beat\": A drum machine: each row of the pattern is one sound, one character per sixteenth note.\n#   x is a hit, X a loud hit, o a soft one, . is silence; kit builtin uses the sounds that come with AMPLE.\n# tip: try \"kick:x...x...x...x...\" for four on the floor, or move one x to shift the groove; 32 steps make a pattern of two bars.\ndrums beat at 1 for 2 {\n  kit builtin\n  pattern kick:x.......x....... snare:....x.......x... hat:x.x.x.x.x.x.x.x.\n}\n\n# master \"out\": The master: what reaches it is what you hear. Every song has exactly one.\nmaster out {\n  from beat.audio -> audio\n}\n"
+  "song": "ee1c7f8158cd",
+  "code": "# The composition line: the name of the song, the AMPLE version it is written for (ample 2), the tempo in beats per minute and the master seed.\n# tip: change the tempo (120) to hear it faster or slower; the notes keep their place in the bars.\ncomposition \"A boost at 3 kHz (harsh)\" { ample 2  tempo 120  master-seed 20261017 }\n\n# drums \"beat\": A drum machine: each row of the pattern is one sound, one character per sixteenth note.\n#   x is a hit, X a loud hit, o a soft one, . is silence; kit ample-circuit is the default kit that comes with AMPLE.\n# tip: try \"kick:x...x...x...x...\" for four on the floor, or move one x to shift the groove; 32 steps make a pattern of two bars.\ndrums beat at 1 for 2 {\n  kit ample-circuit\n  pattern kick:x.......x....... snare:....x.......x... hat:x.x.x.x.x.x.x.x.\n}\n\n# master \"out\": The master: what reaches it is what you hear. Every song has exactly one.\nmaster out {\n  from beat.audio -> audio\n}\n"
  },
  {
   "id": "9b33dc85",
@@ -2446,13 +2446,13 @@
   "seconds": 4,
   "deps": [],
   "built": {
-   "cli": "AMPLE 0.1.32 (beta, commit unknown)",
-   "commit": "4ce47d859",
-   "at": "2026-12-10",
-   "song": "740eea2b3e77"
+   "cli": "AMPLE 0.3.0 (beta, commit unknown)",
+   "commit": "ac310737d",
+   "at": "2026-12-21",
+   "song": "614dd67e0f93"
   },
-  "song": "740eea2b3e77",
-  "code": "# The composition line: the name of the song, the AMPLE version it is written for (ample 2), the tempo in beats per minute and the master seed.\n# tip: change the tempo (120) to hear it faster or slower; the notes keep their place in the bars.\ncomposition \"A boost at 8 kHz (sizzle)\" { ample 2  tempo 120  master-seed 20261017 }\n\n# drums \"beat\": A drum machine: each row of the pattern is one sound, one character per sixteenth note.\n#   x is a hit, X a loud hit, o a soft one, . is silence; kit builtin uses the sounds that come with AMPLE.\n# tip: try \"kick:x...x...x...x...\" for four on the floor, or move one x to shift the groove; 32 steps make a pattern of two bars.\ndrums beat at 1 for 2 {\n  kit builtin\n  pattern kick:x.......x....... snare:....x.......x... hat:x.x.x.x.x.x.x.x.\n}\n\n# eq \"eq\": An equalizer: louder or softer in certain frequency ranges.\n# tip: raise high a little for more air and sparkle.\neq eq {\n  high 12 dB\n  high_hz 8000 Hz\n  from beat.audio -> audio\n}\n\n# master \"out\": The master: what reaches it is what you hear. Every song has exactly one.\nmaster out {\n  from eq.audio -> audio\n}\n"
+  "song": "614dd67e0f93",
+  "code": "# The composition line: the name of the song, the AMPLE version it is written for (ample 2), the tempo in beats per minute and the master seed.\n# tip: change the tempo (120) to hear it faster or slower; the notes keep their place in the bars.\ncomposition \"A boost at 8 kHz (sizzle)\" { ample 2  tempo 120  master-seed 20261017 }\n\n# drums \"beat\": A drum machine: each row of the pattern is one sound, one character per sixteenth note.\n#   x is a hit, X a loud hit, o a soft one, . is silence; kit ample-circuit is the default kit that comes with AMPLE.\n# tip: try \"kick:x...x...x...x...\" for four on the floor, or move one x to shift the groove; 32 steps make a pattern of two bars.\ndrums beat at 1 for 2 {\n  kit ample-circuit\n  pattern kick:x.......x....... snare:....x.......x... hat:x.x.x.x.x.x.x.x.\n}\n\n# eq \"eq\": An equalizer: louder or softer in certain frequency ranges.\n# tip: raise high a little for more air and sparkle.\neq eq {\n  high 12 dB\n  high_hz 8000 Hz\n  from beat.audio -> audio\n}\n\n# master \"out\": The master: what reaches it is what you hear. Every song has exactly one.\nmaster out {\n  from eq.audio -> audio\n}\n"
  },
  {
   "id": "ac34ef50-dry",
@@ -2464,13 +2464,13 @@
   "seconds": 4,
   "deps": [],
   "built": {
-   "cli": "AMPLE 0.1.32 (beta, commit unknown)",
-   "commit": "4ce47d859",
-   "at": "2026-12-10",
-   "song": "2e8b9a041c66"
+   "cli": "AMPLE 0.3.0 (beta, commit unknown)",
+   "commit": "ac310737d",
+   "at": "2026-12-21",
+   "song": "5d9320c0a4f0"
   },
-  "song": "2e8b9a041c66",
-  "code": "# The composition line: the name of the song, the AMPLE version it is written for (ample 2), the tempo in beats per minute and the master seed.\n# tip: change the tempo (120) to hear it faster or slower; the notes keep their place in the bars.\ncomposition \"A boost at 8 kHz (sizzle)\" { ample 2  tempo 120  master-seed 20261017 }\n\n# drums \"beat\": A drum machine: each row of the pattern is one sound, one character per sixteenth note.\n#   x is a hit, X a loud hit, o a soft one, . is silence; kit builtin uses the sounds that come with AMPLE.\n# tip: try \"kick:x...x...x...x...\" for four on the floor, or move one x to shift the groove; 32 steps make a pattern of two bars.\ndrums beat at 1 for 2 {\n  kit builtin\n  pattern kick:x.......x....... snare:....x.......x... hat:x.x.x.x.x.x.x.x.\n}\n\n# master \"out\": The master: what reaches it is what you hear. Every song has exactly one.\nmaster out {\n  from beat.audio -> audio\n}\n"
+  "song": "5d9320c0a4f0",
+  "code": "# The composition line: the name of the song, the AMPLE version it is written for (ample 2), the tempo in beats per minute and the master seed.\n# tip: change the tempo (120) to hear it faster or slower; the notes keep their place in the bars.\ncomposition \"A boost at 8 kHz (sizzle)\" { ample 2  tempo 120  master-seed 20261017 }\n\n# drums \"beat\": A drum machine: each row of the pattern is one sound, one character per sixteenth note.\n#   x is a hit, X a loud hit, o a soft one, . is silence; kit ample-circuit is the default kit that comes with AMPLE.\n# tip: try \"kick:x...x...x...x...\" for four on the floor, or move one x to shift the groove; 32 steps make a pattern of two bars.\ndrums beat at 1 for 2 {\n  kit ample-circuit\n  pattern kick:x.......x....... snare:....x.......x... hat:x.x.x.x.x.x.x.x.\n}\n\n# master \"out\": The master: what reaches it is what you hear. Every song has exactly one.\nmaster out {\n  from beat.audio -> audio\n}\n"
  },
  {
   "id": "299f6c7b",
@@ -2948,13 +2948,13 @@
   "seconds": 4,
   "deps": [],
   "built": {
-   "cli": "AMPLE 0.1.32 (beta, commit unknown)",
-   "commit": "4ce47d859",
-   "at": "2026-12-10",
-   "song": "29a9c950fcc5"
+   "cli": "AMPLE 0.3.0 (beta, commit unknown)",
+   "commit": "ac310737d",
+   "at": "2026-12-21",
+   "song": "10d35450d3bc"
   },
-  "song": "29a9c950fcc5",
-  "code": "# The composition line: the name of the song, the AMPLE version it is written for (ample 2), the tempo in beats per minute and the master seed.\n# tip: change the tempo (120) to hear it faster or slower; the notes keep their place in the bars.\ncomposition \"compressor on a sound\" { ample 2  tempo 120  master-seed 20261017 }\n\n# drums \"beat\": A drum machine: each row of the pattern is one sound, one character per sixteenth note.\n#   x is a hit, X a loud hit, o a soft one, . is silence; kit builtin uses the sounds that come with AMPLE.\n# tip: try \"kick:x...x...x...x...\" for four on the floor, or move one x to shift the groove; 32 steps make a pattern of two bars.\ndrums beat at 1 for 2 {\n  kit builtin\n  pattern kick:x.......x....... snare:....x.......x... hat:x.x.x.x.x.x.x.x.\n}\n\n# compressor \"compressor\": A compressor: it makes loud parts softer, so the sound is more even and punchy.\n# tip: lower threshold to compress more; the sound gets denser.\n# tip: try \"ratio 8\" for a strong, squashed sound.\ncompressor compressor {\n  threshold -40 dB\n  ratio 12\n  makeup 6 dB\n  from beat.audio -> audio\n}\n\n# master \"out\": The master: what reaches it is what you hear. Every song has exactly one.\nmaster out {\n  from compressor.audio -> audio\n}\n"
+  "song": "10d35450d3bc",
+  "code": "# The composition line: the name of the song, the AMPLE version it is written for (ample 2), the tempo in beats per minute and the master seed.\n# tip: change the tempo (120) to hear it faster or slower; the notes keep their place in the bars.\ncomposition \"compressor on a sound\" { ample 2  tempo 120  master-seed 20261017 }\n\n# drums \"beat\": A drum machine: each row of the pattern is one sound, one character per sixteenth note.\n#   x is a hit, X a loud hit, o a soft one, . is silence; kit ample-circuit is the default kit that comes with AMPLE.\n# tip: try \"kick:x...x...x...x...\" for four on the floor, or move one x to shift the groove; 32 steps make a pattern of two bars.\ndrums beat at 1 for 2 {\n  kit ample-circuit\n  pattern kick:x.......x....... snare:....x.......x... hat:x.x.x.x.x.x.x.x.\n}\n\n# compressor \"compressor\": A compressor: it makes loud parts softer, so the sound is more even and punchy.\n# tip: lower threshold to compress more; the sound gets denser.\n# tip: try \"ratio 8\" for a strong, squashed sound.\ncompressor compressor {\n  threshold -40 dB\n  ratio 12\n  makeup 6 dB\n  from beat.audio -> audio\n}\n\n# master \"out\": The master: what reaches it is what you hear. Every song has exactly one.\nmaster out {\n  from compressor.audio -> audio\n}\n"
  },
  {
   "id": "6f16c0b9-dry",
@@ -2966,13 +2966,13 @@
   "seconds": 4,
   "deps": [],
   "built": {
-   "cli": "AMPLE 0.1.32 (beta, commit unknown)",
-   "commit": "4ce47d859",
-   "at": "2026-12-10",
-   "song": "25e037448f42"
+   "cli": "AMPLE 0.3.0 (beta, commit unknown)",
+   "commit": "ac310737d",
+   "at": "2026-12-21",
+   "song": "6837cb785885"
   },
-  "song": "25e037448f42",
-  "code": "# The composition line: the name of the song, the AMPLE version it is written for (ample 2), the tempo in beats per minute and the master seed.\n# tip: change the tempo (120) to hear it faster or slower; the notes keep their place in the bars.\ncomposition \"compressor on a sound\" { ample 2  tempo 120  master-seed 20261017 }\n\n# drums \"beat\": A drum machine: each row of the pattern is one sound, one character per sixteenth note.\n#   x is a hit, X a loud hit, o a soft one, . is silence; kit builtin uses the sounds that come with AMPLE.\n# tip: try \"kick:x...x...x...x...\" for four on the floor, or move one x to shift the groove; 32 steps make a pattern of two bars.\ndrums beat at 1 for 2 {\n  kit builtin\n  pattern kick:x.......x....... snare:....x.......x... hat:x.x.x.x.x.x.x.x.\n}\n\n# master \"out\": The master: what reaches it is what you hear. Every song has exactly one.\nmaster out {\n  from beat.audio -> audio\n}\n"
+  "song": "6837cb785885",
+  "code": "# The composition line: the name of the song, the AMPLE version it is written for (ample 2), the tempo in beats per minute and the master seed.\n# tip: change the tempo (120) to hear it faster or slower; the notes keep their place in the bars.\ncomposition \"compressor on a sound\" { ample 2  tempo 120  master-seed 20261017 }\n\n# drums \"beat\": A drum machine: each row of the pattern is one sound, one character per sixteenth note.\n#   x is a hit, X a loud hit, o a soft one, . is silence; kit ample-circuit is the default kit that comes with AMPLE.\n# tip: try \"kick:x...x...x...x...\" for four on the floor, or move one x to shift the groove; 32 steps make a pattern of two bars.\ndrums beat at 1 for 2 {\n  kit ample-circuit\n  pattern kick:x.......x....... snare:....x.......x... hat:x.x.x.x.x.x.x.x.\n}\n\n# master \"out\": The master: what reaches it is what you hear. Every song has exactly one.\nmaster out {\n  from beat.audio -> audio\n}\n"
  },
  {
   "id": "b43d0436",

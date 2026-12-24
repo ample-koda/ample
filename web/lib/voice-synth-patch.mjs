@@ -9,6 +9,7 @@ import { modMatrixProblems } from './voice-modmatrix.mjs';
 import { DX_ALGORITHMS, DX_OPERATORS } from './voice-dx-algorithms.mjs';
 import { readShaper } from './voice-shaper.mjs';
 import { PLATFORM, requireMath } from './sample-math.mjs';
+import { voiceRulesOf, voiceRulesProblem } from './voice-rules.mjs';
 
 export const MAX_PRODUCT = 1 << 16;
 
@@ -132,6 +133,14 @@ export function lfo(r) {
   };
 }
 
+/** What a new note does to the notes before it (twin of SynthPatchReader.Rules): r is the reader of the voice section, mode the mode of the block (a sampler is poly). */
+export function readVoiceRules(block, r, mode) {
+  const newNote = r.choice('new-note'), duplicate = r.choice('duplicate'), action = r.choice('duplicate-action'), fadeOut = r.num('fade-out');
+  const problem = voiceRulesProblem(mode, duplicate, ['new-note', 'duplicate'].filter((name) => r.written(name)));
+  if (problem) throw new AmpleError(`${block}: ${problem}`);
+  return voiceRulesOf(newNote, duplicate, action, fadeOut);
+}
+
 /**
  * Reads a patch (twin of SynthPatchReader.Read). sections are the nodes of web/lib/sections.mjs (kind, label, params, sections), specs the "sections" of the
  * template. Returns { patch, files: { tables, samples } }.
@@ -152,7 +161,7 @@ export function readSynthPatch(block, sections, specs, rate, gainDb = -6, allowF
   }
   const voice = {
     polyphony: Math.trunc(v.num('voices')), mode: v.choice('mode'), priority: v.choice('priority'), steal: v.choice('steal'), glide: glideMode,
-    glideFrames: Math.round(glideMs * rate / 1000), glideCurve: v.choice('glide-curve'),
+    glideFrames: Math.round(glideMs * rate / 1000), glideCurve: v.choice('glide-curve'), rules: readVoiceRules(block, v, v.choice('mode')),
   };
   const a = forKind(block, specs, 'accent', one(sections, 'accent'));
   const accent = { threshold: Math.trunc(a.num('threshold')), amount: percent(a, 'amount') };
@@ -249,7 +258,7 @@ export function readSynthPatch(block, sections, specs, rate, gainDb = -6, allowF
     patch: { voice, accent, oscillators, oscillatorFilter, filters, filterRouting, filterMix, amp, envelopes, lfos, mods, macros, gainDb,
         followAttackMs: v.num('follow-attack'), followReleaseMs: v.num('follow-release'), fm,
         dcBlockHz: v.num('dc-block'), startOffset: Math.trunc(v.num('start-offset')), startNearest: v.choice('start-rounding') === 'nearest', volume, shaper, maths },
-    files: { tables, samples, operatorTables, operatorSamples },
+    files: { tables, samples, operatorTables, operatorSamples, tuning: v.text('tuning'), tuningRoot: Math.trunc(v.num('tuning-root')) },
   };
 }
 

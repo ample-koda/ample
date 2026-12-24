@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Ample.Language;
 
 namespace Ample.Serendipity;
@@ -62,7 +63,7 @@ public static class SongLogModel
 
             if (!shown.Contains(level)) continue;
             string where = WhereText(e.Site);
-            string text = e.Message + (e.Code is { Length: > 0 } code ? $" [{code}]" : string.Empty) + (e.ContextJson is { Length: > 0 } ctx ? " " + ctx : string.Empty);
+            string text = e.Message + (e.Code is { Length: > 0 } code ? $" [{code}]" : string.Empty) + (e.ContextJson is { Length: > 0 } ctx ? " " + ContextText(ctx) : string.Empty);
             string key = string.Join('\u0001', level, e.Code ?? string.Empty, e.Message, e.ContextJson ?? string.Empty, e.Site?.Origin ?? string.Empty, e.Site?.Line ?? 0, e.Site?.Col ?? 0);
             if (byKey.TryGetValue(key, out int at))
             {
@@ -95,6 +96,9 @@ public static class SongLogModel
         string at = $"{site.Line}:{Math.Max(1, site.Col)}";
         return InSong(site) ? at : $"{at} in {site.Origin.Replace("component:", string.Empty, StringComparison.Ordinal)}";
     }
+
+    // a context that is one text is shown without its quotes, as the web does
+    private static string ContextText(string json) => json[0] == '"' ? JsonSerializer.Deserialize<string>(json) ?? json : json;
 
     private static string? More(LogEvent e)
     {

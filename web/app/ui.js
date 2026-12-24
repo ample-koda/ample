@@ -66,10 +66,10 @@ export function toast(msg, action = null) {
   t.setAttribute('aria-live', /error|failed|could not|cannot|can't/i.test(String(msg)) ? 'assertive' : 'polite');
   t.textContent = msg;
   t.classList.toggle('has-action', Boolean(action));
-  if (action) {
+  for (const { label, run } of action ? [action].flat() : []) {   // one button, or several
     const button = document.createElement('button');
-    button.type = 'button'; button.className = 'toast-action'; button.textContent = action.label;
-    button.onclick = () => { t.classList.remove('on'); clearTimeout(toastTimer); action.run(); };
+    button.type = 'button'; button.className = 'toast-action'; button.textContent = label;
+    button.onclick = () => { t.classList.remove('on'); clearTimeout(toastTimer); run(); };
     t.append(' ', button);
   }
   t.classList.add('on');
@@ -218,11 +218,13 @@ export function showMenu(x, y, items) {
       into.append(d);
       return;
     }
-    const d = el('div', { className: `${it.danger ? 'danger ' : ''}menu-item-with-icon`, title: it.title || '' });
-    d.append(it.icon || menuIcon(it.label), document.createTextNode(it.label));
+    const d = el('div', { className: `${it.danger ? 'danger ' : ''}${it.disabled ? 'disabled ' : ''}menu-item-with-icon`, title: it.title || '' });
+    // hint: the key or the reason, at the right
+    d.append(it.icon || menuIcon(it.label), document.createTextNode(it.label), ...(it.hint ? [el('span', { className: 'menu-hint', textContent: it.hint })] : []));
+    if (it.disabled) d.setAttribute('aria-disabled', 'true');
     d.setAttribute('role', 'menuitem'); d.tabIndex = -1;
     d.onmousedown = (e) => e.preventDefault();
-    d.onclick = (e) => { e.stopPropagation(); it.leave?.(); closeMenu(); it.fn(); };
+    d.onclick = (e) => { e.stopPropagation(); if (it.disabled) return; it.leave?.(); closeMenu(); it.fn(); };
     if (it.hover) { d.onmouseenter = () => it.hover(); d.onmouseleave = () => it.leave?.(); }   // a menu item can do something while the pointer is on it (hear a sound)
     into.append(d);
   });
@@ -293,6 +295,8 @@ function askNow(title, body, buttons, extraNodes = []) {
       if (main) { event.preventDefault(); main.click(); }
     };
     d.showModal();
+    // the answer that Enter gives at once, when a question names one (else the browser chooses the first button)
+    bb.children[buttons.findIndex((b) => b.focus)]?.focus();
     ex.querySelector('input[type=text], input:not([type])')?.focus();
   });
 }

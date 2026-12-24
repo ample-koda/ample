@@ -91,6 +91,7 @@ public sealed class PulseParallelPlannerTests(ITestOutputHelper output)
 
     [Theory]
     [MemberData(nameof(CaseNames))]
+    [Trait("Speed", "Slow")]
     public async Task Four_threads_on_one_planner_publish_what_the_serial_run_does_and_Builds_bytes(string name)
     {
         CorpusCase corpus = Cases().Single(c => c.Name == name);

@@ -4,6 +4,7 @@
 // with its original text. format(parse(text)) === text for every text. The text stays the truth; the roll is only a way to edit it.
 // Twin of web/lib/expanded-midi-notes.js (the validation) and of the engine reader. @ample:notes-model
 
+import { BarTicks, ticksOf } from './bar-ticks.mjs';
 import { barBeats } from './meter.mjs';
 import { CURVE_LANES, parseCurve } from './note-curves.mjs';
 import { chordDrop, chordInversion, chordVoicing } from './chord-voicings.mjs';
@@ -25,8 +26,8 @@ const EXT_RANGES = {
 };
 const EXT_DEFAULT = { pan: 0, fine: 0, cut: 100, slide: 0, port: 0, bend: 0, x: 0, y: 0, pressure: 0, timbre: 50, gain: 0 };   // rel and grp have no fixed default: never suppressed
 
-/** Reads the `;key=value` pairs after a note entry. Returns null when a known key has an invalid or out-of-range value (the whole entry is then
- * raw, never repaired silently); unknown keys need only a valid integer and are kept as opaque text in the returned `extra`. */
+/** Reads the `;key=value` pairs after a note entry as the engine does (StructuredMidiNotes.cs). Returns null when a known key has an invalid or out-of-range
+ * value (the whole entry is then raw, never repaired silently); a key that the engine does not know may say anything and is kept as text in `extra`. */
 function parseExtensions(text) {
   const known = {}, extraParts = [], seen = new Set();
   for (const pair of text.split(';')) {
@@ -38,15 +39,14 @@ function parseExtensions(text) {
       known[lane.key] = curve[2];
       continue;
     }
-    const m = /^([a-z]+)=(-?\d+)$/.exec(pair);
+    const m = /^([^=]+)=(.*)$/.exec(pair);
     if (!m) return null;
-    const [, key, valueText] = m, value = Number(valueText);
+    const [, key, valueText] = m, value = /^[-+]?\d+$/.test(valueText) ? Number(valueText) : NaN;
     if (CURVE_LANES.some((l) => l.key === key)) return null;   // a curve mark needs a curve
-    if (EXT_KEYS.includes(key)) {
-      if (seen.has(key)) return null;
+    const [lo, hi] = EXT_RANGES[key] ?? [NaN, NaN], fits = value >= lo && value <= hi;
+    if (EXT_KEYS.includes(key) && (key !== 'grp' || fits)) {
+      if (!fits || seen.has(key)) return null;
       seen.add(key);
-      const [lo, hi] = EXT_RANGES[key];
-      if (value < lo || value > hi) return null;
       known[key] = value;
     } else extraParts.push(pair);
   }
@@ -70,7 +70,7 @@ function timeText(ticks, ppq) {
 }
 
 /** Reads one entry; null when it is not a valid note for this ppq (then it is kept as raw). */
-export function parseEntry(entry, ppq) {
+export function parseEntry(entry, ppq, time = BarTicks.ofBeats(barBeats(), ppq)) {
   const semi = entry.indexOf(';');
   const basePart = semi < 0 ? entry : entry.slice(0, semi);
   const f = basePart.split(':');
@@ -78,7 +78,7 @@ export function parseEntry(entry, ppq) {
   const [barText, startText, lengthText, pitchText, velocityText, channelText, bankText, programText, tieText] = f;
   const bar = Number(barText), pitch = Number(pitchText), velocity = Number(velocityText);
   const start = timeValue(startText, ppq), length = timeValue(lengthText, ppq);
-  if (!PLAIN.test(barText) || bar < 1 || bar > 1_000_000 || start === null || length === null || length < 1 || start >= barBeats() * ppq || length > barBeats() * ppq - start) return null;
+  if (!PLAIN.test(barText) || bar < 1 || bar > 1_000_000 || start === null || length === null || length < 1 || start >= time.length(bar) || length > time.length(bar) - start) return null;
   if (!PLAIN.test(pitchText) || pitch > 127 || !PLAIN.test(velocityText) || velocity < 1 || velocity > 127) return null;
   const note = { bar, start, length, pitch, velocity };
   if (f.length >= 8) {
@@ -122,7 +122,7 @@ const unrepresentable = (ppq, reason) => ({ ppq, quote: '', lead: '', trail: '',
  * items, in order: { kind: 'space', text } | { kind: 'note', note, raw } | { kind: 'raw', text }; `notes` lists the note items.
  * A text that is not the compact form (for example the expanded `notes {` form) gives no items and representable false with a reason.
  */
-export function parse(text, ppq = 1_000_000) {
+export function parse(text, ppq = 1_000_000, time = null) {
   if (typeof text !== 'string') return unrepresentable(ppq, 'the notes text is missing');
   if (text.length > MAX_TEXT) return unrepresentable(ppq, `the text is longer than ${MAX_TEXT} characters`);
   if (/^\s*notes\s*\{/.test(text)) return unrepresentable(ppq, 'the expanded form (notes { note { ... } }) is edited in code');
@@ -130,16 +130,16 @@ export function parse(text, ppq = 1_000_000) {
   let body = text, quote = '', lead = '', trail = '';
   const q = /^(\s*)"([\s\S]*)"(\s*)$/.exec(text);
   if (q) { quote = '"'; lead = q[1]; body = q[2]; trail = q[3]; }
-  const items = [], notes = [];
+  const items = [], notes = [], bars = time ?? BarTicks.ofBeats(barBeats(), ppq);
   for (const part of body.split(/(\s+)/)) {
     if (part === '') continue;
     if (/^\s+$/.test(part)) { items.push({ kind: 'space', text: part }); continue; }
-    const note = parseEntry(part, ppq);
+    const note = parseEntry(part, ppq, bars);
     if (note) { const item = { kind: 'note', note, raw: part }; items.push(item); notes.push(item); }
     else { items.push({ kind: 'raw', text: part }); reasons.push(`"${part.length > 24 ? `${part.slice(0, 24)}...` : part}" is not a note the roll can show`); }
   }
   if (notes.length > MAX_NOTES) reasons.push(`more than ${MAX_NOTES} notes`);
-  return { ppq, quote, lead, trail, items, notes, representable: reasons.length === 0, reasons };
+  return { ppq, quote, lead, trail, items, notes, representable: reasons.length === 0, reasons, ...(time ? { time } : {}) };
 }
 
 /** Writes the text back. A note that was not touched keeps its original entry text. */
@@ -206,16 +206,16 @@ export function removeNote(model, index) {
 
 /** Moves a note in time and pitch (ticks and semitones), staying inside its bar: the start is clamped and the length shortened when it would pass the bar line. */
 export function moveNote(model, index, dStart, dPitch) {
-  const n = model.notes[index].note, bar = barBeats() * model.ppq;
+  const n = model.notes[index].note, bar = ticksOf(model).length(n.bar);
   const start = Math.max(0, Math.min(bar - 1, n.start + dStart));
   return updateNote(model, index, { start, length: Math.min(n.length, bar - start), pitch: Math.max(0, Math.min(127, n.pitch + dPitch)) });
 }
 
 /** Moves several notes at once (see moveNote), in one pass. */
 export function moveNotes(model, indexes, dStart, dPitch) {
-  const bar = barBeats() * model.ppq, changes = new Map();
+  const time = ticksOf(model), changes = new Map();
   for (const i of indexes) {
-    const n = model.notes[i].note, start = Math.max(0, Math.min(bar - 1, n.start + dStart));
+    const n = model.notes[i].note, bar = time.length(n.bar), start = Math.max(0, Math.min(bar - 1, n.start + dStart));
     changes.set(i, { start, length: Math.min(n.length, bar - start), pitch: Math.max(0, Math.min(127, n.pitch + dPitch)) });
   }
   return updateMany(model, changes);
@@ -224,18 +224,18 @@ export function moveNotes(model, indexes, dStart, dPitch) {
 export function noteChain(model, index) {
   const target = model.notes[index];
   if (!target) throw new RangeError('no such note');
-  const n = target.note, barTicks = barBeats() * model.ppq;
+  const n = target.note, time = ticksOf(model), startOf = (note) => time.start(note.bar) + note.start;
   const sameVoice = (note) => note.tie === n.tie && note.pitch === n.pitch && (note.channel ?? 0) === (n.channel ?? 0) && (note.bank ?? 0) === (n.bank ?? 0) && (note.program ?? 0) === (n.program ?? 0);
   const candidates = n.tie === undefined ? [target] : model.notes.filter((item) => sameVoice(item.note)).sort((a, b) => a.note.bar - b.note.bar || a.note.start - b.note.start);
   const chain = [target];
-  let start = (n.bar - 1) * barTicks + n.start, end = start + n.length;
+  let start = startOf(n), end = start + n.length;
   for (let i = candidates.indexOf(target) - 1; i >= 0; i--) {
-    const item = candidates[i], at = (item.note.bar - 1) * barTicks + item.note.start;
+    const item = candidates[i], at = startOf(item.note);
     if (at + item.note.length !== start) break;
     chain.unshift(item); start = at;
   }
   for (let i = candidates.indexOf(target) + 1; i < candidates.length; i++) {
-    const item = candidates[i], at = (item.note.bar - 1) * barTicks + item.note.start;
+    const item = candidates[i], at = startOf(item.note);
     if (at !== end) break;
     chain.push(item); end = at + item.note.length;
   }
@@ -246,22 +246,21 @@ export function noteChain(model, index) {
 export function resizeNote(model, index, length) {
   const n = model.notes[index]?.note;
   if (!n) throw new RangeError('no such note');
-  const barTicks = barBeats() * model.ppq, { chain, start } = noteChain(model, index);
+  const time = ticksOf(model), { chain, start } = noteChain(model, index);
   const ticks = Math.max(1, Math.round(length));
-  if (!Number.isSafeInteger(ticks) || start + ticks > 1_000_000 * barTicks) throw new RangeError('note length exceeds the supported timeline');
-  const pieces = Math.ceil(((start % barTicks) + ticks) / barTicks);
+  if (!Number.isSafeInteger(ticks) || time.count(start + ticks) > 1_000_000) throw new RangeError('note length exceeds the supported timeline');
+  const parts = time.pieces(start, ticks), pieces = parts.length;
   if (model.notes.length - chain.length + pieces > MAX_NOTES) throw new RangeError(`at most ${MAX_NOTES} notes`);
   const ids = new Set(model.notes.map((item) => item.note.tie).filter((id) => id !== undefined));
   let tie = n.tie ?? 0;
   while (n.tie === undefined && ids.has(tie)) tie++;
   if (tie > 2_000_000) throw new RangeError('no free tie id');
   const added = [];
-  for (let at = start; at < start + ticks;) {
-    const note = { ...chain[0].note, bar: Math.floor(at / barTicks) + 1, start: at % barTicks, length: Math.min(start + ticks - at, barTicks - at % barTicks) };
+  for (const part of parts) {
+    const note = { ...chain[0].note, bar: part.bar, start: part.start, length: part.length };
     if (pieces > 1) note.tie = tie;
     else delete note.tie;
     added.push({ kind: 'note', note, raw: entryText(note, model.ppq), touched: true });
-    at += note.length;
   }
   const removed = new Set(chain), items = model.items.flatMap((item) => item === chain[0] ? added.flatMap((piece, i) => i ? [{ kind: 'space', text: ' ' }, piece] : [piece]) : removed.has(item) ? [] : [item]);
   return { ...model, items, notes: items.filter((item) => item.kind === 'note') };
@@ -277,16 +276,20 @@ export function transposeNotes(model, indexes, semitones) {
 
 /** Snaps the start of the given notes to a grid in ticks (a note that would then run past the bar line is shortened). */
 export function quantizeNotes(model, indexes, gridTicks) {
-  const bar = barBeats() * model.ppq, changes = new Map();
+  const time = ticksOf(model), changes = new Map();
   for (const i of indexes) {
-    const n = model.notes[i].note, start = Math.min(bar - 1, Math.round(n.start / gridTicks) * gridTicks);
+    const n = model.notes[i].note, bar = time.length(n.bar);
+    const start = Math.min(bar - 1, Math.round(Math.round(n.start / gridTicks) * gridTicks));
     changes.set(i, { start, length: Math.min(n.length, bar - start) });
   }
   return updateMany(model, changes);
 }
 
 /** The notes as plain objects with an absolute start in ticks since bar 1 (for drawing and sorting). */
-export const absolute = (model) => model.notes.map((item, index) => ({ index, ...item.note, at: (item.note.bar - 1) * barBeats() * model.ppq + item.note.start }));
+export function absolute(model) {
+  const time = ticksOf(model);
+  return model.notes.map((item, index) => ({ index, ...item.note, at: time.start(item.note.bar) + item.note.start }));
+}
 
 /**
  * Adds notes given with an absolute start (ticks since bar 1) and a length: each is placed in the bar it starts in and its length is shortened at the bar line.
@@ -294,13 +297,15 @@ export const absolute = (model) => model.notes.map((item, index) => ({ index, ..
  */
 export function pasteNotes(model, items, shift = 0, pitchShift = 0) {
   if (model.notes.length + items.length > MAX_NOTES) throw new RangeError(`at most ${MAX_NOTES} notes`);
-  const bar = barBeats() * model.ppq, added = [], extra = [];
+  const time = ticksOf(model), added = [], extra = [];
   const needsSpace = model.items.length > 0 && model.items[model.items.length - 1].kind !== 'space';
   items.forEach((n, k) => {
-    const at = Math.max(0, n.at + shift), b = Math.floor(at / bar), start = at - b * bar;
-    const note = { bar: b + 1, start, length: Math.max(1, Math.min(n.length, bar - start)), pitch: Math.max(0, Math.min(127, n.pitch + pitchShift)), velocity: n.velocity };
+    const { bar, start } = time.place(Math.max(0, n.at + shift));
+    const length = Math.max(1, Math.min(n.length, time.length(bar) - start));
+    const note = { bar, start, length, pitch: Math.max(0, Math.min(127, n.pitch + pitchShift)), velocity: n.velocity };
     for (const key of ['channel', 'bank', 'program']) if (n[key] !== undefined) note[key] = n[key];
     if (Number.isFinite(n.bend) && n.bend !== 0) note.bend = Math.max(-2400, Math.min(2400, Math.round(n.bend)));
+    for (const key of ['pressure', 'pressurecurve']) if (n[key] !== undefined) note[key] = n[key];   // of a note that was played live
     const item = { kind: 'note', note, raw: entryText(note, model.ppq), touched: true };
     if (k > 0 || needsSpace) extra.push({ kind: 'space', text: ' ' });
     extra.push(item); added.push(item);

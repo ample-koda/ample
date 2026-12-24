@@ -1,0 +1,36 @@
+{
+  "about": "What the editors read from the view block of a song, and the small rules around it: the size of a llama, a free name for a section and the section at a bar. The edits of the view are cases of spec-tests/song-edits/view.json.",
+  "twins": [
+    { "csharp": "src/Ample.Language/ViewLines.cs", "js": "web/lib/view-lines.mjs" },
+    { "csharp": "src/Ample.Language/SongEdits/ViewSizes.cs", "js": "web/lib/view-lines.mjs" },
+    { "csharp": "src/Ample.Language/SongEdits/SongSections.cs", "js": "web/lib/view-sections.mjs" }
+  ],
+  "cases": [
+    {"fn":"read","name":"none","in":{"text":"composition \"x\" { ample 4  tempo 100  master-seed 1 }\n\ndrums kick at 1 for 2 {\n}\n"},"out":{"groups":{},"sizes":{},"sections":[],"lineNames":{},"order":[],"pins":[],"unread":[]}},
+    {"fn":"read","name":"empty","in":{"text":"composition \"x\" { ample 4  tempo 100  master-seed 1 }\n\ndrums kick at 1 for 2 {\n}\n\nview {\n\n}\n"},"out":{"groups":{},"sizes":{},"sections":[],"lineNames":{},"order":[],"pins":[],"unread":[]}},
+    {"fn":"read","name":"all","in":{"text":"composition \"x\" { ample 4  tempo 100  master-seed 1 }\n\ndrums kick at 1 for 2 {\n}\n\nview {\n  group g1 {\n    title \"One\"\n    member kick\n  }\n  size kick 0.8\n  size \"llama:kick\" 0.75\n  pin kick\n  pin \"a b\"\n  section \"Drop\" at 9 for 8\n  section Intro at 1 for 8\n  line kick \"Kick stack\"\n  order kick snare \"a b\"\n  future thing 1\n  # note\n}\n"},"out":{"groups":{"g1":{"id":"g1","members":["kick"],"title":"One"}},"sizes":{"kick":0.8,"llama:kick":0.75},"sections":[{"name":"Intro","at":1,"length":8},{"name":"Drop","at":9,"length":8}],"lineNames":{"kick":"Kick stack"},"order":["kick","snare","a b"],"pins":["a b","kick"],"unread":["# note","future thing 1"]}},
+    {"fn":"read","name":"odd","in":{"text":"composition \"x\" { ample 4  tempo 100  master-seed 1 }\n\ndrums kick at 1 for 2 {\n}\n\nview {\n  pin \"caf\\u00e9\"\n  pin café\n  line kick \"tab\\there\"\n  section \"a \\\"b\\\" \\\\ c\" at 3 for 2\n  size \"x\" 1.5 \n  line a \"open\n  section \"s\" at 1.5 for 2\n  size z -1\n  order   a    b\n}\n"},"out":{"groups":{},"sizes":{"x":1.5},"sections":[{"name":"a \"b\" \\ c","at":3,"length":2}],"lineNames":{"kick":"tab\there"},"order":["a","b"],"pins":["café"],"unread":["section \"s\" at 1.5 for 2"]}},
+    {"fn":"read","name":"legacy","in":{"text":"composition \"x\" { ample 4  tempo 100  master-seed 1 }\n\ndrums kick at 1 for 2 {\n}\n# view pin my block\n# view size kick 0.5\n# view pin snare\n"},"out":{"groups":{},"sizes":{"kick":0.5},"sections":[],"lineNames":{},"order":[],"pins":["my block","snare"],"unread":[]}},
+    {"fn":"read","name":"crlf","in":{"text":"composition \"x\" { ample 4  tempo 100  master-seed 1 }\r\n\r\ndrums kick at 1 for 2 {\r\n}\r\n\r\nview {\r\n  pin kick\r\n  size kick 0.8\r\n}\r\n"},"out":{"groups":{},"sizes":{"kick":0.8},"sections":[],"lineNames":{},"order":[],"pins":["kick"],"unread":[]}},
+    {"fn":"read","name":"a section name with escapes","in":{"text":"composition \"x\" { ample 4  tempo 100  master-seed 1 }\n\nview {\n  section \"caf\\u00e9\\tx\" at 5 for 2\n}\n"},"out":{"groups":{},"sizes":{},"sections":[{"name":"café\tx","at":5,"length":2}],"lineNames":{},"order":[],"pins":[],"unread":[]}},
+    {"fn":"snapLlama","name":"0.2","in":{"scale":0.2},"out":0.5},
+    {"fn":"snapLlama","name":"0.5","in":{"scale":0.5},"out":0.5},
+    {"fn":"snapLlama","name":"0.524","in":{"scale":0.524},"out":0.5},
+    {"fn":"snapLlama","name":"0.525","in":{"scale":0.525},"out":0.55},
+    {"fn":"snapLlama","name":"0.575","in":{"scale":0.575},"out":0.6},
+    {"fn":"snapLlama","name":"0.875","in":{"scale":0.875},"out":0.9},
+    {"fn":"snapLlama","name":"1.024","in":{"scale":1.024},"out":1},
+    {"fn":"snapLlama","name":"1.3","in":{"scale":1.3},"out":1.25},
+    {"fn":"freshName","name":"none","in":{"list":[]},"out":"Section 1"},
+    {"fn":"freshName","name":"Section 1","in":{"list":[{"name":"Section 1","at":1,"length":1}]},"out":"Section 2"},
+    {"fn":"freshName","name":"Section 2","in":{"list":[{"name":"Section 2","at":1,"length":1}]},"out":"Section 3"},
+    {"fn":"freshName","name":"Section 2, Section 3","in":{"list":[{"name":"Section 2","at":1,"length":1},{"name":"Section 3","at":2,"length":1}]},"out":"Section 4"},
+    {"fn":"freshName","name":"a, b","in":{"list":[{"name":"a","at":1,"length":1},{"name":"b","at":2,"length":1}]},"out":"Section 3"},
+    {"fn":"sectionAt","name":"bar 0","in":{"bar":0,"list":[{"name":"A","at":1,"length":8},{"name":"B","at":10,"length":3}]},"out":-1},
+    {"fn":"sectionAt","name":"bar 1","in":{"bar":1,"list":[{"name":"A","at":1,"length":8},{"name":"B","at":10,"length":3}]},"out":0},
+    {"fn":"sectionAt","name":"bar 8","in":{"bar":8,"list":[{"name":"A","at":1,"length":8},{"name":"B","at":10,"length":3}]},"out":0},
+    {"fn":"sectionAt","name":"bar 9","in":{"bar":9,"list":[{"name":"A","at":1,"length":8},{"name":"B","at":10,"length":3}]},"out":-1},
+    {"fn":"sectionAt","name":"bar 12","in":{"bar":12,"list":[{"name":"A","at":1,"length":8},{"name":"B","at":10,"length":3}]},"out":1},
+    {"fn":"sectionAt","name":"bar 13","in":{"bar":13,"list":[{"name":"A","at":1,"length":8},{"name":"B","at":10,"length":3}]},"out":-1}
+  ]
+}

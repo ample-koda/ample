@@ -6,9 +6,9 @@ using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Threading;
-using Ample.Audio.Engine;
 using Ample.Audio.IO;
 using Ample.Core.Abstractions;
+using Ample.Language;
 
 namespace Ample.Serendipity;
 
@@ -21,7 +21,8 @@ public sealed partial class SequencerView : UserControl
 {
     private static readonly string[] Palette = ["#e8505b", "#f2994a", "#f2c94c", "#6fcf97", "#56ccf2", "#7c83fd", "#bb6bd9"];
     private readonly StudioSession session;
-    private readonly string path;
+    private readonly string path;   // empty for a sequence that is kept in a song
+    private readonly Func<SequencerUser?>? keptBy;   // what plays a sequence that is kept in a song, from its text as it is now
     private readonly RackView rack;
     private readonly PlaylistView playlist;
     private readonly WrapPanel tabs = new() { Margin = new Thickness(6, 4, 6, 2) };
@@ -48,7 +49,21 @@ public sealed partial class SequencerView : UserControl
     /// <param name="session">The open project (builds and plays the block that reads the file).</param>
     /// <param name="path">The full path of the sequence file.</param>
     public SequencerView(StudioSession session, string path)
+        : this(session, path, null)
     {
+    }
+
+    /// <summary>Creates the workspace for a sequence that is kept in a song: it is played by its own block, and nothing is looked for or saved.</summary>
+    /// <param name="session">The open project.</param>
+    /// <param name="keptBy">Gives the block with the text of the song as it is now, or null when it is gone.</param>
+    internal SequencerView(StudioSession session, Func<SequencerUser?> keptBy)
+        : this(session, string.Empty, keptBy ?? throw new ArgumentNullException(nameof(keptBy)))
+    {
+    }
+
+    private SequencerView(StudioSession session, string path, Func<SequencerUser?>? keptBy)
+    {
+        this.keptBy = keptBy;
         this.session = session ?? throw new ArgumentNullException(nameof(session));
         this.path = path;
         rack = new RackView(this);
@@ -58,7 +73,7 @@ public sealed partial class SequencerView : UserControl
         stop = ToolButton("■ Stop", "Stop the loop player (Space plays and stops)", StopPlaying);
         Button addChannel = ToolButton("+ Channel", "Add a channel to the rack", () => { });
         addChannel.Click += (_, _) => ChannelTypeMenu(addChannel);
-        Button addPattern = ToolButton("+ Pattern", "Make a new empty pattern", () => Edit(s => SequenceEdits.AddPattern(s, "pattern", 1), "Added a pattern.", picked: true));
+        Button addPattern = ToolButton("+ Pattern", "Make a new empty pattern", () => Edit(s => SequenceEdits.AddPattern(s, "pattern", 1), "Added a pattern."));
         Button fewer = ToolButton("-", "One bar fewer in the chosen pattern", () => ChangeBars(-1));
         Button more = ToolButton("+", "One bar more in the chosen pattern", () => ChangeBars(1));
         Button fit = ToolButton("Fit", "Put the whole song of the playlist in view", FitPlaylist);
@@ -134,6 +149,20 @@ public sealed partial class SequencerView : UserControl
     /// <summary>Raised with a line for the status bar.</summary>
     public event Action<string>? StatusChanged;
 
+    /// <summary>Raised when a channel was clicked in the rack: the live keys play it.</summary>
+    public event Action<string>? ChannelChosen;
+
+    /// <summary>Gets the channel that was clicked last, or null; it can be gone from the sequence since.</summary>
+    internal string? ChosenChannel { get; private set; }
+
+    private void ChooseChannel(string name)
+    {
+        if (ChosenChannel == name) return;
+        ChosenChannel = name;
+        rack.InvalidateVisual();
+        ChannelChosen?.Invoke(name);
+    }
+
     /// <summary>Gets or sets what writes the file before it is built (the loop player plays the file as it is on disk); false when it could not be saved.</summary>
     public Func<Task<bool>>? SaveBeforePlay { get; set; }
 
@@ -158,7 +187,7 @@ public sealed partial class SequencerView : UserControl
     /// <summary>Gets the quarter beats per bar of the song that plays the sequence (4 until one is found).</summary>
     public double BeatsPerBar { get; private set; } = 4;
 
-    internal int Sixteenths => SequenceEdits.StepsPerBar(BeatsPerBar);
+    internal int Sixteenths => SequenceSteps.PerBar(BeatsPerBar);
 
     /// <summary>Shows a text of the file (after an edit, an undo, typing in the Text view); a text that cannot be read shows its error and nothing can be edited.</summary>
     /// <param name="next">The text.</param>
@@ -180,7 +209,7 @@ public sealed partial class SequencerView : UserControl
         {
             if (Pattern is null || seq.Patterns.All(p => p.Name != Pattern)) Pattern = seq.Patterns.FirstOrDefault()?.Name;
             if (ChosenClip >= seq.Clips.Count) ChosenClip = -1;
-            IReadOnlyList<string> problems = SequenceEdits.Check(seq);
+            IReadOnlyList<string> problems = SequenceReads.Check(seq);
             errorText.Text = problems.Count == 0 ? string.Empty : "The engine would say: " + string.Join("; ", problems.Take(3)) + ".";
         }
         else
@@ -267,25 +296,19 @@ public sealed partial class SequencerView : UserControl
         UpdateTransport();
     }
 
-    /// <summary>Applies an edit to the sequence; the new text goes to <see cref="Edited"/>. A refused edit (null) only says why.</summary>
-    /// <param name="edit">The edit.</param>
+    /// <summary>
+    /// Makes an edit of the sequence (<see cref="SequenceEdits"/>); the new text goes to <see cref="Edited"/>. A refused edit only says why. A pattern the edit chooses
+    /// (a new one, a renamed one) is the one the rack shows.
+    /// </summary>
+    /// <param name="edit">The edit, on the text as it is now.</param>
     /// <param name="done">What it did, for the status bar and Undo.</param>
-    internal void Edit(Func<SequenceFile, SequenceFile?> edit, string done)
+    internal void Edit(Func<string, SongEditResult> edit, string done)
     {
-        if (Sequence is not { } seq) { Say("The file cannot be read: fix it in the Text view first."); return; }
-        SequenceFile? next = edit(seq);
-        if (next is null) { Say("That change was refused (a name must be letters, digits, - or _ and not taken)."); return; }
-        string formatted = next.Format();
-        if (formatted == text) return;
-        Edited?.Invoke(formatted, done);
-    }
-
-    // an edit that makes something with a name (a pattern) and chooses it
-    private void Edit(Func<SequenceFile, (SequenceFile Seq, string Name)> edit, string done, bool picked)
-    {
-        string? made = null;
-        Edit(s => { (SequenceFile next, string name) = edit(s); made = name; return next; }, done);
-        if (picked && made is not null) ChoosePattern(made);
+        if (Sequence is null) { Say("The file cannot be read: fix it in the Text view first."); return; }
+        SongEditResult made = edit(text);
+        if (!made.Ok) { Say(made.Error!); return; }
+        if (made.Text != text) Edited?.Invoke(made.Text!, done);
+        if (made.Selection is { Kind: "pattern", Names: [string chosen] }) ChoosePattern(chosen);
     }
 
     internal void Say(string line)
@@ -320,13 +343,15 @@ public sealed partial class SequencerView : UserControl
     internal string RowOf(string channel, string pattern) =>
         Sequence?.Patterns.FirstOrDefault(p => p.Name == pattern) is { } p && Sequence is { } seq ? p.Rows.GetValueOrDefault(channel, seq.RowsOf(p).GetValueOrDefault(channel, string.Empty)) : string.Empty;
 
-    /// <summary>Opens the roll of a notes row (I1); a drum row or a formula is edited as text.</summary>
-    internal RowRollWindow? OpenRoll(string channel)
+    /// <summary>Opens the piano roll of a channel (I1); a row that holds no notes says how it is edited.</summary>
+    /// <param name="channel">The channel.</param>
+    /// <param name="pattern">The pattern, or null for the chosen one.</param>
+    internal RowRollWindow? OpenRoll(string channel, string? pattern = null)
     {
-        if (Sequence is not { } seq || Pattern is null) return null;
-        if (seq.Channels.FirstOrDefault(c => c.Name == channel)?.Type == "drum") { Say("A drum row is edited with its steps."); return null; }
-        if (!RowRollWindow.Playable(RowOf(channel, Pattern))) { Say("This row is a formula: edit it as text."); return null; }
-        RowRollWindow window = new(this, channel, Pattern) { Owner = Window.GetWindow(this) };
+        pattern ??= Pattern;
+        if (Sequence?.Channels.FirstOrDefault(c => c.Name == channel) is not { } found || pattern is null) return null;
+        if (RowRoll.WhyNot(found, RowOf(channel, pattern)) is { } why) { Say(why); return null; }
+        RowRollWindow window = new(this, channel, pattern) { Owner = Window.GetWindow(this) };
         window.Show();
         return window;
     }
@@ -346,21 +371,53 @@ public sealed partial class SequencerView : UserControl
     private Dictionary<string, string>? Ask(string title, string hint, string apply, params (string Key, string Label, string Value)[] fields) =>
         ToolForm.Ask(Window.GetWindow(this), title, hint, apply, [.. fields.Select(f => new ToolField(f.Key, f.Label, f.Value))]);
 
+    /// <summary>Gets a value indicating whether the loop player plays, or builds what it will play.</summary>
+    internal bool SoundsOrBuilds => player.Playing || buildCancel is not null;
+
+    /// <summary>Plays a pattern alone in a loop, or stops what plays.</summary>
+    /// <param name="pattern">The pattern.</param>
+    internal void TogglePattern(string pattern)
+    {
+        if (SoundsOrBuilds)
+        {
+            StopPlaying();
+            return;
+        }
+
+        ChoosePattern(pattern);
+        // fire-and-forget-ok: PlayAsync says why a pattern cannot be played
+        _ = PlayAsync(true);
+    }
+
+    /// <summary>Where a pattern is while it plays: its bar from 0 with the fraction, or null when another one plays or nothing does.</summary>
+    /// <param name="pattern">The pattern.</param>
+    /// <returns>The place.</returns>
+    internal double? PatternPlace(string pattern) =>
+        PlayBar is { } at && (playedAlone ?? Sequence) is { } heard && SequenceReads.PlayingAt(heard, at) is { } now && now.Pattern == pattern ? now.PatternBar : null;
+
     private void ChangeBars(int by)
     {
-        if (Sequence?.Patterns.FirstOrDefault(p => p.Name == Pattern) is not { } p) return;
+        if (Pattern is { } chosen) ChangeBarsOf(chosen, by);
+    }
+
+    /// <summary>Makes a pattern longer or shorter.</summary>
+    /// <param name="pattern">The pattern.</param>
+    /// <param name="by">The bars that come or go.</param>
+    internal void ChangeBarsOf(string pattern, int by)
+    {
+        if (Sequence?.Patterns.FirstOrDefault(p => p.Name == pattern) is not { } p) return;
         string name = p.Name;
         int bars = Math.Clamp(p.Bars + by, 1, 999);
-        Edit(s => SequenceEdits.SetPatternBars(s, name, bars), $"{name} is {bars} bar(s) long.");
+        Edit(s => SequenceEdits.SetPattern(s, name, bars), $"{name} is {bars} bar(s) long.");
     }
 
     private void ChannelTypeMenu(FrameworkElement anchor)
     {
         ContextMenu menu = new() { PlacementTarget = anchor, Placement = PlacementMode.Bottom };
-        foreach (string type in SequenceEdits.Types)
+        foreach (string type in SequenceFile.Types)
         {
             MenuItem item = new() { Header = type };
-            item.Click += (_, _) => Edit(s => SequenceEdits.AddChannel(s, type, type).Seq, $"Added a {type} channel.");
+            item.Click += (_, _) => Edit(s => SequenceEdits.AddChannel(s, type, type), $"Added a {type} channel.");
             menu.Items.Add(item);
         }
 
@@ -401,16 +458,16 @@ public sealed partial class SequencerView : UserControl
             tab.Click += (_, _) => ChoosePattern(name);
             ContextMenu menu = new();
             menu.Items.Add(MenuItemOf("Rename…", () => RenamePattern(name)));
-            menu.Items.Add(MenuItemOf("Duplicate", () => Edit(s => SequenceEdits.DuplicatePattern(s, name), $"Copied {name}.", picked: true)));
+            menu.Items.Add(MenuItemOf("Duplicate", () => Edit(s => SequenceEdits.DuplicatePattern(s, name), $"Copied {name}.")));
             // I1: a variation keeps only what differs from its base; flattening makes the variations patterns of their own
-            menu.Items.Add(MenuItemOf("Variation", () => Edit(s => SequenceEdits.AddVariation(s, name), $"A variation of {name}: change only what differs.", picked: true)));
-            if (SequenceEdits.VariationsOf(seq, name).Count > 0)
+            menu.Items.Add(MenuItemOf("Variation", () => Edit(s => SequenceEdits.AddVariation(s, name), $"A variation of {name}: change only what differs.")));
+            if (SequenceReads.VariationsOf(seq, name).Count > 0)
             {
                 menu.Items.Add(MenuItemOf("Flatten its variations", () => Edit(s => SequenceEdits.FlattenVariations(s, name), $"The variations of {name} are patterns of their own now.")));
             }
 
             menu.Items.Add(MenuItemOf("Place at the end of the playlist", () =>
-                Edit(s => SequenceEdits.AddClip(s, name, SequenceEdits.SongBars(s) + (s.Clips.Count == 0 ? 0 : 1)), $"Placed {name} on the playlist.")));
+                Edit(s => SequenceEdits.AddClip(s, name, SequenceReads.SongBars(seq) + (seq.Clips.Count == 0 ? 0 : 1)), $"Placed {name} on the playlist.")));
             menu.Items.Add(new Separator());
             menu.Items.Add(MenuItemOf("Delete…", () => DeletePattern(name)));
             tab.ContextMenu = menu;
@@ -425,7 +482,6 @@ public sealed partial class SequencerView : UserControl
         if (Ask("Rename the pattern", "Letters, digits, - and _; its clips and variations follow.", "Rename", ("name", "Name", name)) is not { } values) return;
         string to = values["name"].Trim();
         Edit(s => SequenceEdits.RenamePattern(s, name, to), $"Renamed the pattern {name} to {to}.");
-        if (Sequence?.Patterns.Any(p => p.Name == to) == true) ChoosePattern(to);
     }
 
     private void DeletePattern(string name)
@@ -443,7 +499,7 @@ public sealed partial class SequencerView : UserControl
     {
         if (Sequence is not { } seq) return;
         double room = Math.Max(200, playlistScroll.ViewportWidth - PlaylistView.LabelWidth - 12);
-        playlist.BarWidth = Math.Clamp(room / (SequenceEdits.SongBars(seq) + 1), 6, 120);
+        playlist.BarWidth = Math.Clamp(room / (SequenceReads.SongBars(seq) + 1), 6, 120);
         playlistScroll.ScrollToHorizontalOffset(0);
     }
 
@@ -457,10 +513,10 @@ public sealed partial class SequencerView : UserControl
         SequenceFile? aloneSeq = null;
         if (pattern)
         {
-            if (SequenceEdits.IsolatePattern(seq, Pattern) is not { } isolated) { Say("Choose a pattern first."); return; }
-            alone = ("sequence", isolated.Format());
-            range = (1, isolated.Clips[0].Bars);
-            aloneSeq = isolated;
+            if (Pattern is null || SequenceEdits.IsolatePattern(text, Pattern) is not { Ok: true, Text: { } isolated }) { Say("Choose a pattern first."); return; }
+            alone = ("sequence", isolated);
+            aloneSeq = SequenceFile.Parse(isolated);
+            range = (1, aloneSeq.Clips[0].Bars);
         }
 
         long mine = ++playVersion;
@@ -477,8 +533,11 @@ public sealed partial class SequencerView : UserControl
             if (mine != playVersion) return;
             string root = session.ProjectRoot, file = path;
             Func<string, Ample.Language.AmpleDocument> parse = session.Parse;
-            SequencerUser? found = await Task.Run(() => SequencerSongs.Find(SequencerSongs.OnDisk(root), parse, root, file, new PhysicalFileSystem()), cancel.Token);
+            SequencerUser? found = keptBy is { } own
+                ? own()
+                : await Task.Run(() => SequencerSongs.Find(SequencerSongs.OnDisk(root), parse, root, file, new PhysicalFileSystem()), cancel.Token);
             if (mine != playVersion) return;
+            if (found is null && keptBy is not null) { Say("The block of this sequence is not in the song any more."); return; }
             if (found is null) { Say("No song of the project has a sequencer block that reads this file: add one (file " + session.RelativePath(path) + ")."); return; }
             UseBlock(found);
             BeatsPerBar = found.BeatsPerBar;
@@ -494,7 +553,7 @@ public sealed partial class SequencerView : UserControl
                 return;
             }
 
-            TimeSpan from = live && player.Loaded ? player.Position : (range ?? rulerRange) is { } r ? TimeSpan.FromSeconds((r.At - 1) * found.SecondsPerBar) : TimeSpan.Zero;
+            TimeSpan from = live && player.Loaded ? player.Position : (range ?? rulerRange) is { } r ? TimeSpan.FromSeconds(found.SecondsAt(r.At)) : TimeSpan.Zero;
             player.Stop();
             playStream?.Dispose();
             playStream = stream;
@@ -533,10 +592,10 @@ public sealed partial class SequencerView : UserControl
     private void PlayTick()
     {
         if (user is not { } u || !player.Loaded) { playTimer.Stop(); return; }
-        double seconds = player.Position.TotalSeconds, length = player.Length.TotalSeconds, perBar = u.SecondsPerBar;
+        double seconds = player.Position.TotalSeconds, length = player.Length.TotalSeconds;
         if (repeat is { } r)
         {
-            double start = (r.At - 1) * perBar, end = Math.Min(length, (r.At - 1 + r.Bars) * perBar);
+            double start = u.SecondsAt(r.At), end = Math.Min(length, u.SecondsAt(r.At + r.Bars));
             if (seconds >= end - 0.005 || seconds < start - 0.05)
             {
                 if (!player.Playing) player.Resume();   // before the seek: a finished take resumes at its start
@@ -551,7 +610,7 @@ public sealed partial class SequencerView : UserControl
             player.Resume();
         }
 
-        TickTo(1 + (seconds / perBar));
+        TickTo(u.BarAt(seconds));
     }
 
     /// <summary>What a tick of the player does at a song bar (internal for the tests: the player itself needs a sound device).</summary>
@@ -591,7 +650,7 @@ public sealed partial class SequencerView : UserControl
     internal void SeekBar(double bar)
     {
         if (user is not { } u || !player.Loaded) return;
-        player.Position = TimeSpan.FromSeconds(Math.Max(0, bar - 1) * u.SecondsPerBar);
+        player.Position = TimeSpan.FromSeconds(u.SecondsAt(Math.Max(1, bar)));
         PlayTick();
     }
 
@@ -637,7 +696,7 @@ public sealed partial class SequencerView : UserControl
     }
 
     /// <summary>The channel rack: a card per channel (light, colour, name, type, mute) and its row of the chosen pattern on the same line.</summary>
-    internal sealed class RackView : FrameworkElement
+    internal sealed partial class RackView : FrameworkElement
     {
         internal const double CardWidth = 190;
         internal const double RowHeight = 30;
@@ -700,7 +759,7 @@ public sealed partial class SequencerView : UserControl
         internal IEnumerable<(int Bar, int Step, Rect Box)> Cells(int channel)
         {
             if (owner.Sequence is not { } seq || Chosen is not { } p || channel < 0 || channel >= seq.Channels.Count) yield break;
-            IReadOnlyList<string> bars = SequenceEdits.BarsOfRow(seq.RowsOf(p).GetValueOrDefault(seq.Channels[channel].Name), p.Bars, owner.Sixteenths);
+            IReadOnlyList<string> bars = SequenceSteps.BarsOfRow(seq.RowsOf(p).GetValueOrDefault(seq.Channels[channel].Name), p.Bars, owner.Sixteenths);
             double barWidth = owner.Sixteenths * StepWidth, y = channel * RowHeight;
             for (int b = 0; b < bars.Count; b++)
             {
@@ -744,9 +803,9 @@ public sealed partial class SequencerView : UserControl
             SeqPattern? p = Chosen;
             IReadOnlyDictionary<string, string> rows = p is null ? new Dictionary<string, string>() : seq.RowsOf(p);
             SequenceFile heard = owner.playedAlone ?? seq;   // while a pattern plays alone, its bar 1 is that pattern, not the playlist's bar 1
-            (int Clip, string Pattern, double PatternBar)? now = owner.PlayBar is { } at ? SequenceEdits.PlayingAt(heard, at) : null;
+            (int Clip, string Pattern, double PatternBar)? now = owner.PlayBar is { } at ? SequenceReads.PlayingAt(heard, at) : null;
             bool here = now is { } n && n.Pattern == p?.Name;
-            IReadOnlySet<string> lit = now is { } playing ? SequenceEdits.LitChannels(heard, playing.Pattern, playing.PatternBar, owner.BeatsPerBar) : new HashSet<string>();
+            IReadOnlySet<string> lit = now is { } playing ? SequenceReads.LitChannels(heard, playing.Pattern, playing.PatternBar, owner.BeatsPerBar) : new HashSet<string>();
             double barWidth = owner.Sixteenths * StepWidth;
             for (int i = 0; i < seq.Channels.Count; i++)
             {
@@ -755,10 +814,11 @@ public sealed partial class SequencerView : UserControl
                 Color color = ColorOf(c.Get("color"), i);
                 dc.DrawRectangle(Card, null, new Rect(0, y + 1, CardWidth - 6, RowHeight - 3));
                 dc.DrawRectangle(Frozen(new SolidColorBrush(color)), null, new Rect(0, y + 1, 4, RowHeight - 3));
+                if (c.Name == owner.ChosenChannel) dc.DrawRectangle(null, BarLine, new Rect(0.5, y + 1.5, CardWidth - 7, RowHeight - 4));   // the live keys play it
                 dc.DrawEllipse(lit.Contains(c.Name) ? LightOn : LightOff, null, new Point(14, y + (RowHeight / 2)), 4, 4);
                 dc.DrawText(Label(c.Name, Text), new Point(24, y + 6));
                 dc.DrawText(Label(c.Type, Dim, 10), new Point(CardWidth - 74, y + 8));
-                bool muted = SequenceEdits.IsMuted(c);
+                bool muted = SequenceReads.IsMuted(c);
                 Rect mute = MuteBox(i);
                 dc.DrawRectangle(muted ? MuteOn : Cell, null, mute);
                 dc.DrawText(Label("M", muted ? Text : Dim, 10), new Point(mute.X + 4, mute.Y + 1));
@@ -769,10 +829,10 @@ public sealed partial class SequencerView : UserControl
                     Brush hit = Frozen(new SolidColorBrush(color));
                     foreach ((int bar, int step, Rect box) in Cells(i))
                     {
-                        string steps = SequenceEdits.BarsOfRow(row, p.Bars, owner.Sixteenths)[bar];
-                        char ch = steps[step];
+                        string steps = SequenceSteps.BarsOfRow(row, p.Bars, owner.Sixteenths)[bar];
+                        char ch = Shown(i, bar, step, steps[step]);
                         bool beat = steps.Length % 4 == 0 && step % (steps.Length / 4) == 0;
-                        dc.DrawRectangle(SequenceEdits.IsHit(ch) ? hit : beat ? CellBeat : Cell, ch == 'X' ? Head : null, box);
+                        dc.DrawRectangle(SequenceSteps.IsHit(ch) ? hit : beat ? CellBeat : Cell, ch == 'X' ? Head : null, box);
                         if (ch == 'o') dc.DrawEllipse(Back, null, new Point(box.X + (box.Width / 2), box.Y + (box.Height / 2)), box.Width / 4, box.Height / 4);
                     }
                 }
@@ -780,7 +840,7 @@ public sealed partial class SequencerView : UserControl
                 {
                     Rect strip = new(CardWidth, y + 3, Math.Max(10, p.Bars * barWidth - 2), RowHeight - 7);
                     dc.DrawRectangle(Cell, null, strip);
-                    IReadOnlyList<(int Bar, double Beat, double Length, int Pitch, int Velocity)> notes = SequenceEdits.NotesOf(row);
+                    IReadOnlyList<(int Bar, double Beat, double Length, int Pitch, int Velocity)> notes = SequenceReads.NotesOf(row);
                     if (notes.Count > 0)
                     {
                         int low = notes.Min(x => x.Pitch), high = notes.Max(x => x.Pitch);
@@ -824,11 +884,12 @@ public sealed partial class SequencerView : UserControl
             e.Handled = true;
             if (MuteBox(channel).Contains(at))
             {
-                bool muted = SequenceEdits.IsMuted(c);
-                owner.Edit(s => SequenceEdits.SetChannel(s, c.Name, "mute", muted ? null : "1"), muted ? $"{c.Name} plays again." : $"Muted {c.Name}.");
+                bool muted = SequenceReads.IsMuted(c);
+                owner.Edit(s => SequenceEdits.SetChannel(s, c.Name, [("mute", muted ? null : "on")]), muted ? $"{c.Name} plays again." : $"Muted {c.Name}.");
                 return;
             }
 
+            owner.ChooseChannel(c.Name);
             if (at.X < CardWidth)
             {
                 if (e.ClickCount == 2) owner.RenameChannel(c.Name);
@@ -839,6 +900,12 @@ public sealed partial class SequencerView : UserControl
             if (c.Type != "drum")
             {
                 if (e.ClickCount == 2) owner.EditRow(c.Name);
+                return;
+            }
+
+            if (RackGestures.Nectar)
+            {
+                BeginPaint(channel, at, right: false);
                 return;
             }
 
@@ -856,16 +923,35 @@ public sealed partial class SequencerView : UserControl
             if (owner.Sequence is not { } seq) return;
             int channel = (int)(e.GetPosition(this).Y / RowHeight);
             if (channel < 0 || channel >= seq.Channels.Count) return;
+            if (painted)
+            {
+                painted = false;   // the right button cleared steps: no menu after it
+                e.Handled = true;
+                return;
+            }
+
             string name = seq.Channels[channel].Name;
-            bool muted = SequenceEdits.IsMuted(seq.Channels[channel]);
+            bool muted = SequenceReads.IsMuted(seq.Channels[channel]);
             ContextMenu menu = new() { PlacementTarget = this };
             menu.Items.Add(MenuItemOf("Edit the row as text…", () => owner.EditRow(name)));
             menu.Items.Add(MenuItemOf("Open the roll…", () => owner.OpenRoll(name)));
             menu.Items.Add(MenuItemOf("Settings…", () => owner.ChannelSettings(name)));   // I1: sample, file, set, program, level, pan
             menu.Items.Add(MenuItemOf("Hear it", () => _ = owner.HearChannelAsync(name)));   // I1: the channel on its own
             menu.Items.Add(MenuItemOf("Rename…", () => owner.RenameChannel(name)));
+            menu.Items.Add(MenuItemOf("Duplicate", () => owner.Edit(s => SequenceEdits.CopyChannel(s, name), $"Copied the channel {name}.")));
+            if (seq.Channels[channel].Type == "drum" && owner.Pattern is { } pattern)
+            {
+                MenuItem fill = new() { Header = "Fill steps" };
+                foreach (int every in new[] { 2, 4, 8 })
+                {
+                    fill.Items.Add(MenuItemOf($"Every {every} steps", () => owner.Edit(s => SequenceEdits.FillRow(s, pattern, name, every, owner.Sixteenths), $"Filled {name} every {every} steps.")));
+                }
+
+                menu.Items.Add(fill);
+            }
+
             string done = muted ? $"{name} plays again." : $"Muted {name}.";
-            menu.Items.Add(MenuItemOf(muted ? "Unmute" : "Mute", () => owner.Edit(s => SequenceEdits.SetChannel(s, name, "mute", muted ? null : "1"), done)));
+            menu.Items.Add(MenuItemOf(muted ? "Unmute" : "Mute", () => owner.Edit(s => SequenceEdits.SetChannel(s, name, [("mute", muted ? null : "on")]), done)));
             menu.Items.Add(new Separator());
             menu.Items.Add(MenuItemOf("Remove the channel", () => owner.Edit(s => SequenceEdits.RemoveChannel(s, name), $"Removed the channel {name} (Undo brings it back).")));
             menu.IsOpen = true;
@@ -904,6 +990,9 @@ public sealed partial class SequencerView : UserControl
         private (int At, int Track, int Bars)? dragShown;
         private (double Bar, Point Start)? rulerDrag;
         private (int At, int Bars)? rulerShown;
+        private HashSet<int>? wiped;   // the clips a sweep of the right button takes away
+        private Point wipedTo;
+        private static readonly Brush WipeFill = Frozen(new SolidColorBrush(StudioTheme.Argb(0x90, 0xE0, 0x3A, 0x3A)));
         private static readonly Brush RangeBrush = Frozen(new SolidColorBrush(StudioTheme.Argb(0x22, 0xF2, 0xC9, 0x4C)));
         private static readonly Brush RangeEdge = Frozen(new SolidColorBrush(StudioTheme.Argb(0xC0, 0xF2, 0xC9, 0x4C)));
 
@@ -915,6 +1004,7 @@ public sealed partial class SequencerView : UserControl
             VerticalAlignment = VerticalAlignment.Top;
             ClipToBounds = true;
             System.Windows.Automation.AutomationProperties.SetName(this, "Playlist");
+            AllowDrop = true;   // a sound dropped here becomes a channel, a pattern and a clip (issue 53)
             AddVisualChild(head);
         }
 
@@ -952,7 +1042,7 @@ public sealed partial class SequencerView : UserControl
             }
         }
 
-        private int Bars => owner.Sequence is { } seq ? SequenceEdits.SongBars(seq) + 8 : 16;
+        private int Bars => owner.Sequence is { } seq ? SequenceReads.SongBars(seq) + 8 : 16;
 
         public void Refresh()
         {
@@ -961,7 +1051,7 @@ public sealed partial class SequencerView : UserControl
             InvalidateVisual();
         }
 
-        private int TrackCount => owner.Sequence is { } seq ? SequenceEdits.TrackCount(seq) : 4;
+        private int TrackCount => owner.Sequence is { } seq ? SequenceReads.TrackCount(seq) : 4;
 
         private bool Used(int track) => owner.Sequence?.Clips.Any(c => c.Track == track) == true;
 
@@ -1057,6 +1147,8 @@ public sealed partial class SequencerView : UserControl
                 dc.Pop();
                 dc.Pop();
             }
+
+            DrawWiped(dc);
         }
 
         private int ClipAt(Point p)
@@ -1079,7 +1171,7 @@ public sealed partial class SequencerView : UserControl
             e.Handled = true;
             if (p.Y < RulerHeight)
             {
-                if (e.ClickCount == 2 && SequenceEdits.MarkerNear(seq, BarAt(p.X), 8 / barWidth) is int marker and >= 0)
+                if (e.ClickCount == 2 && SequenceReads.MarkerNear(seq, BarAt(p.X), 8 / barWidth) is int marker and >= 0)
                 {
                     owner.MarkerDialog(marker, seq.Markers[marker].At);   // I1: a double click on a marker names, moves or removes it
                     return;
@@ -1093,7 +1185,7 @@ public sealed partial class SequencerView : UserControl
 
             if (p.Y < RulerHeight + SectionHeight && p.X >= LabelWidth)
             {
-                int section = SequenceEdits.SectionAt(seq, BarAt(p.X));
+                int section = SequenceReads.SectionAt(seq, BarAt(p.X));
                 if (e.ClickCount == 2) owner.SectionDialog(section, Math.Max(1, (int)Math.Floor(BarAt(p.X))));   // I1: a band, or a new one where it is empty
                 return;
             }
@@ -1114,7 +1206,7 @@ public sealed partial class SequencerView : UserControl
             }
 
             if (owner.Pattern is not { } pattern) { owner.Say("Make a pattern first: + Pattern."); return; }
-            int at = Math.Max(1, (int)Math.Floor(BarAt(p.X))), track = TrackAt(p.Y);
+            int at = Bar(Math.Floor(BarAt(p.X))), track = TrackInside(p.Y);
             owner.ChosenClip = seq.Clips.Count;
             owner.Edit(s => SequenceEdits.AddClip(s, pattern, at, track), $"Placed {pattern} at bar {at} on track {track}.");
         }
@@ -1126,8 +1218,14 @@ public sealed partial class SequencerView : UserControl
             {
                 Point at = e.GetPosition(this);
                 if (Math.Abs(at.X - r.Start.X) < 4) return;
-                rulerShown = SequenceEdits.RulerRange(r.Bar, BarAt(at.X));
+                rulerShown = SequenceReads.RulerRange(r.Bar, BarAt(at.X));
                 InvalidateVisual();
+                return;
+            }
+
+            if (wiped is not null && IsMouseCaptured)
+            {
+                WipeTo(e.GetPosition(this));
                 return;
             }
 
@@ -1135,10 +1233,15 @@ public sealed partial class SequencerView : UserControl
             Point p = e.GetPosition(this);
             if (Math.Abs(p.X - d.Start.X) < 3 && Math.Abs(p.Y - d.Start.Y) < 3) return;
             dragShown = d.Edge
-                ? (d.Origin.At, d.Origin.Track, Math.Max(1, (int)Math.Round(BarAt(p.X) - d.Origin.At)))
-                : (Math.Max(1, (int)Math.Round(BarAt(p.X) - d.GrabBar)), Math.Max(1, TrackAt(p.Y)), d.Origin.Bars);
+                ? (d.Origin.At, d.Origin.Track, Bar(BarAt(p.X) - d.Origin.At))
+                : (Bar(BarAt(p.X) - d.GrabBar), TrackInside(p.Y), d.Origin.Bars);
             InvalidateVisual();
         }
+
+        // a drag stops at the bars and the tracks a sequence has; a number that is typed is refused there
+        private static int Bar(double bar) => (int)Math.Clamp(Math.Round(bar), 1, SequenceEdits.MaxBar);
+
+        private int TrackInside(double y) => Math.Clamp(TrackAt(y), 1, SequenceEdits.MaxTrack);
 
         protected override void OnMouseLeftButtonUp(MouseButtonEventArgs e)
         {
@@ -1162,9 +1265,10 @@ public sealed partial class SequencerView : UserControl
             if (drag is not { } d) return;
             drag = null;
             ReleaseMouseCapture();
+            static int? New(int now, int was) => now == was ? null : now;   // only what the drag changed
             if (dragShown is { } to && (to.At != d.Origin.At || to.Track != d.Origin.Track || to.Bars != d.Origin.Bars))
             {
-                owner.Edit(s => SequenceEdits.UpdateClip(s, d.Clip, to.At, to.Track, to.Bars), d.Edge
+                owner.Edit(s => SequenceEdits.UpdateClip(s, d.Clip, New(to.At, d.Origin.At), New(to.Track, d.Origin.Track), New(to.Bars, d.Origin.Bars)), d.Edge
                     ? $"{d.Origin.Pattern} plays {to.Bars} bar(s)."
                     : $"Moved {d.Origin.Pattern} to bar {to.At} on track {to.Track}.");
             }
@@ -1173,9 +1277,75 @@ public sealed partial class SequencerView : UserControl
             InvalidateVisual();
         }
 
+        // the right button wipes every clip it goes over in the Nectar scheme; the name of a clip and Alt have the menu (OnMouseRightButtonUp)
+        protected override void OnMouseRightButtonDown(MouseButtonEventArgs e)
+        {
+            base.OnMouseRightButtonDown(e);
+            Point at = e.GetPosition(this);
+            if (!RackGestures.Nectar || owner.Sequence is not { } seq || at.X < LabelWidth || at.Y < RulerHeight + SectionHeight || (Keyboard.Modifiers & ModifierKeys.Alt) != 0) return;
+            int hit = ClipAt(at);
+            if (hit >= 0)
+            {
+                Rect box = ClipBox(seq.Clips[hit]);
+                if (RackGestures.RightClick(true, alt: false, onName: at.X < box.X + RackGestures.NameWidth(box.Width)) != ClipRightClick.Delete) return;
+            }
+
+            wiped = hit >= 0 ? [hit] : [];
+            wipedTo = at;
+            CaptureMouse();
+            InvalidateVisual();
+            e.Handled = true;
+        }
+
+        private void WipeTo(Point at)
+        {
+            // every place between the last one and this one, so a quick mouse skips no clip
+            int steps = Math.Max(1, (int)Math.Ceiling((at - wipedTo).Length / 6));
+            for (int i = 1; i <= steps; i++) if (ClipAt(wipedTo + ((at - wipedTo) * i / steps)) is >= 0 and int hit) wiped!.Add(hit);
+            wipedTo = at;
+            InvalidateVisual();
+        }
+
+        protected override void OnLostMouseCapture(MouseEventArgs e)
+        {
+            base.OnLostMouseCapture(e);
+            if (wiped is null) return;
+            wiped = null;   // Escape, or another window took the mouse: nothing goes
+            InvalidateVisual();
+        }
+
+        private void DrawWiped(DrawingContext dc)
+        {
+            if (wiped is null || owner.Sequence is not { } seq) return;
+            foreach (int clip in wiped.Where(i => i < seq.Clips.Count)) dc.DrawRoundedRectangle(WipeFill, null, ClipBox(seq.Clips[clip]), 3, 3);
+        }
+
         protected override void OnMouseRightButtonUp(MouseButtonEventArgs e)
         {
             base.OnMouseRightButtonUp(e);
+            if (wiped is { } gone)
+            {
+                wiped = null;
+                ReleaseMouseCapture();
+                InvalidateVisual();
+                e.Handled = true;
+                if (gone.Count == 0) return;
+                owner.Edit(
+                    s =>
+                    {
+                        SongEditResult last = SongEditResult.Of(s);
+                        foreach (int clip in gone.OrderDescending())   // the last one first: the numbers before it stay
+                        {
+                            last = SequenceEdits.RemoveClip(last.Text!, clip);
+                            if (!last.Ok) return last;
+                        }
+
+                        return last;
+                    },
+                    gone.Count == 1 ? "Removed the clip." : $"Removed {gone.Count} clips.");
+                return;
+            }
+
             Point where = e.GetPosition(this);
             if (where.Y < RulerHeight + SectionHeight && where.X >= LabelWidth && owner.Sequence is { } song)
             {
@@ -1186,12 +1356,39 @@ public sealed partial class SequencerView : UserControl
 
             int hit = ClipAt(where);
             if (hit < 0 || owner.Sequence is not { } seq) return;
+            Rect box = ClipBox(seq.Clips[hit]);
+            bool onName = where.X < box.X + RackGestures.NameWidth(box.Width);
+            if (RackGestures.RightClick(RackGestures.Nectar, alt: (Keyboard.Modifiers & ModifierKeys.Alt) != 0, onName: onName) == ClipRightClick.Delete)
+            {
+                RemoveClip(hit);
+                e.Handled = true;
+                return;
+            }
+
             string pattern = seq.Clips[hit].Pattern;
             ContextMenu menu = new() { PlacementTarget = this };
             menu.Items.Add(MenuItemOf("Show this pattern in the rack", () => owner.ChoosePattern(pattern)));
             menu.Items.Add(MenuItemOf("Remove the clip", () => RemoveClip(hit)));
             menu.IsOpen = true;
             e.Handled = true;
+        }
+
+        protected override void OnDragOver(DragEventArgs e)
+        {
+            base.OnDragOver(e);
+            bool sound = e.Data.GetData(DataFormats.FileDrop) is string[] { Length: > 0 } files && Playback.SoundFiles.IsSound(files[0]);
+            e.Effects = sound && owner.Sequence is not null && e.GetPosition(this).X >= LabelWidth ? DragDropEffects.Copy : DragDropEffects.None;
+            e.Handled = true;
+        }
+
+        protected override void OnDrop(DragEventArgs e)
+        {
+            base.OnDrop(e);
+            e.Handled = true;
+            Point at = e.GetPosition(this);
+            if (at.X < LabelWidth || e.Data.GetData(DataFormats.FileDrop) is not string[] { Length: > 0 } files) return;
+            // fire-and-forget-ok: copying the file, reading its length and the edit each say what went wrong
+            _ = owner.DropSoundAsync(files[0], Bar(Math.Floor(BarAt(at.X))), TrackInside(at.Y));
         }
 
         protected override void OnKeyDown(KeyEventArgs e)

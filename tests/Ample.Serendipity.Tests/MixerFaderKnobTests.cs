@@ -157,7 +157,8 @@ public sealed class MixerFaderKnobTests
         mixer.TurnFader(0, -120, fine: true);
         Assert.Empty(raised);
         Assert.Equal(8290, mixer.FaderStates[0].Knob);   // 80 + 3 x 1 - 0.1
-        Pump(700);
+        WpfThread.PumpUntil(() => raised.Count > 0, 0);   // 400 ms after the last notch, later on a busy machine
+        Pump(500);   // and no second write
         Assert.Equal([("drums", "fader", "82.9 %")], raised);
     });
 
@@ -316,7 +317,7 @@ public sealed class MixerFaderKnobTests
         Assert.Equal((min, max, unit), (p.Min, p.Max, p.Unit));
     }
 
-    /// <summary>The ranges of <c>web/lib/automation-model.mjs</c> AUTOMATABLE, read from its text: type, parameter, min, max, unit, log.</summary>
+    /// <summary>The ranges of <c>web/lib/automation-model.mjs</c> AUTOMATABLE, read from its text: type, parameter, min, max, unit, log, decimals.</summary>
     private static Dictionary<(string Type, string Name), AutoRange> WebMap()
     {
         string text = File.ReadAllText(Path.Combine(StudioSession.FindAmpleRoot(), "web", "lib", "automation-model.mjs"));
@@ -328,10 +329,11 @@ public sealed class MixerFaderKnobTests
         foreach (string line in text[start..end].Split('\n').Skip(1))
         {
             if (Regex.Match(line, @"^  '?([\w-]+)'?: \{") is { Success: true } t) type = t.Groups[1].Value;
-            foreach (Match m in Regex.Matches(line, @"'?([\w-]+)'?: \{ min: (-?[\d.]+), max: (-?[\d.]+), unit: '([^']*)'(, log: true)? \}"))
+            foreach (Match m in Regex.Matches(line, @"'?([\w-]+)'?: \{ min: (-?[\d.]+), max: (-?[\d.]+), unit: '([^']*)'(, log: true)?(?:, decimals: (\d))? \}"))
             {
                 map[(type, m.Groups[1].Value)] = new AutoRange(
-                    double.Parse(m.Groups[2].Value, CultureInfo.InvariantCulture), double.Parse(m.Groups[3].Value, CultureInfo.InvariantCulture), m.Groups[4].Value, m.Groups[5].Success);
+                    double.Parse(m.Groups[2].Value, CultureInfo.InvariantCulture), double.Parse(m.Groups[3].Value, CultureInfo.InvariantCulture), m.Groups[4].Value, m.Groups[5].Success,
+                    m.Groups[6].Success ? int.Parse(m.Groups[6].Value, CultureInfo.InvariantCulture) : 0);
             }
         }
 

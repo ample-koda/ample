@@ -259,7 +259,7 @@ internal sealed class JoinRenderer : IBlockRenderer
         }
 
         // the gap is seconds plus beats (a beat is a quarter of a bar); it never goes below zero
-        long gap = JoinTiming.Gap(Value, rate, request.SamplesPerBar, request.BeatsPerBar);
+        long gap = JoinTiming.Gap(Value, rate, request.BaseBar, request.BaseBeats);
         long total = parts.Sum(p => (long)p.Buffer.Length) + (gap * (parts.Count - 1));
         if (total > (long)JoinTiming.MaxSeconds * rate) throw new AmpleException("AMP5100", "The joined sound would be longer than ten minutes.");
         short[] left = new short[total], right = new short[total];
@@ -288,7 +288,7 @@ internal sealed class JoinRenderer : IBlockRenderer
         }
 
         int rate = parts[0].Rate;
-        long gap = JoinTiming.Gap(value, rate, request.SamplesPerBar, request.BeatsPerBar);
+        long gap = JoinTiming.Gap(value, rate, request.BaseBar, request.BaseBeats);
         long total = parts.Sum(p => (long)p.Left.Length) + (gap * (parts.Count - 1));
         if (total > (long)JoinTiming.MaxSeconds * rate) throw new AmpleException("AMP5100", "The joined sound would be longer than ten minutes.");
         float[] left = new float[total], right = new float[total];
@@ -365,7 +365,7 @@ internal sealed class ShiftRenderer : IBlockRenderer
         // a beat is a quarter of a bar; seconds and beats add up, and a minus moves the sound earlier
         double seconds = Signed(Value("seconds"));
         double beats = Signed(Value("beats"));
-        long shift = (long)Math.Round((seconds * rate) + (beats * request.SamplesPerBar / request.BeatsPerBar));
+        long shift = (long)Math.Round((seconds * rate) + (beats * request.BaseBar / request.BaseBeats));
         // the output is as long as the block itself, so a sound can be moved past the end of its input (a delay of 30 seconds)
         int outputLength = Math.Max(channels.Length, request.BarCount * request.SamplesPerBar);
         short[] Move(short[] source)

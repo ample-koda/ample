@@ -31,8 +31,13 @@ const BLOCKS = {
 };
 
 test('deterministic-math makes no garbage once warm: 344 blocks of 128 calls a second for 3 s, per function (the gate of an AudioWorklet)', async () => {
-  for (const [name, block] of Object.entries(BLOCKS)) {
-    const second = (s) => { for (let b = 0; b < 344; b++) block((s * 344 + b) % 100000); };
+  // the loop calls every block once before the measuring, as a host calls process() of many processors: with one block alone V8 compiles that block into the loop,
+  // in its middle tier, and there each result of exp is a number in a box (704768 bytes a second, 16 a call; the block by itself makes none)
+  let block = null;
+  const second = (s) => { for (let b = 0; b < 344; b++) block((s * 344 + b) % 100000); };
+  for (block of Object.values(BLOCKS)) second(0);
+  for (const [name, own] of Object.entries(BLOCKS)) {
+    block = own;
     const { grown, collections } = await heapGrowth(second, 2, 3, 4096);
     assert.equal(collections, 0, `${name}: no collection while it runs`);
     assert.ok(grown < 4096, `${name}: the heap grew ${grown} bytes for 132,096 calls`);

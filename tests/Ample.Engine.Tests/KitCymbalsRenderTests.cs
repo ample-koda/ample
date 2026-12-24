@@ -31,6 +31,7 @@ public sealed class KitCymbalsRenderTests
     [InlineData("808", "4a3f9222fe4dbda0b3fc5aab99fc327564aebebd544abf6bbd2531edc130f650")]
     [InlineData("909", "b64535d0ac4461d17cca9ff68f8f6faad989979d7cc449d6a3ee94e4747bc4f0")]
     [InlineData("chip", "31498133b42c9ab2f217dc0f7c19c435865d714ef7631d3de3f9513f23474a01")]
+    [Trait("Speed", "Slow")]
     public async Task An_ample_1_song_and_its_migration_keep_the_cymbals_byte_for_byte(string kit, string before)
     {
         using EngineRig rig = await EngineRig.CreateAsync();
@@ -46,6 +47,7 @@ public sealed class KitCymbalsRenderTests
     }
 
     [Fact]
+    [Trait("Speed", "Slow")]
     public async Task Version_1_on_the_kit_or_classic_on_one_voice_plays_that_voice_as_before()
     {
         const string before = "4a3f9222fe4dbda0b3fc5aab99fc327564aebebd544abf6bbd2531edc130f650";
@@ -61,6 +63,7 @@ public sealed class KitCymbalsRenderTests
     }
 
     [Fact]
+    [Trait("Speed", "Slow")]
     public async Task A_name_or_version_the_kit_does_not_have_plays_the_default()
     {
         using EngineRig rig = await EngineRig.CreateAsync();

@@ -61,6 +61,7 @@ public sealed class PulseFloatCacheTests(ITestOutputHelper output)
                 string newest = Directory.GetFiles(dir, "*.amfs").OrderByDescending(f => new FileInfo(f).CreationTimeUtc).First();
                 File.SetLastWriteTimeUtc(newest, new DateTime(2020, 1, 1, 0, 0, 0, DateTimeKind.Utc).AddMinutes(i));
                 Assert.True(Directory.GetFiles(dir, "*.amfs").Sum(f => new FileInfo(f).Length) <= 5 * one, "over the limit after put " + i);
+                Assert.Equal(Math.Min(i + 1, 5), Directory.GetFiles(dir, "*.amfs").Length);   // only the oldest goes, never the whole folder
             }
 
             FloatSegmentStore fresh = new(dir, 1L << 30, 5 * one);   // a new run: what is on disk is what was kept
@@ -75,6 +76,30 @@ public sealed class PulseFloatCacheTests(ITestOutputHelper output)
     }
 
     [Fact]
+    public void Sessions_that_share_a_folder_keep_it_near_its_limit_together()
+    {
+        string dir = TempDir();
+        try
+        {
+            const int Frames = 1000, Sessions = 4, Limit = 64;
+            long one = 28 + (4L * Frames * 2) + 32;
+            FloatSegmentStore[] stores = [.. Enumerable.Range(0, Sessions).Select(_ => new FloatSegmentStore(dir, 1L << 30, Limit * one))];
+            for (int i = 0; i < Limit; i++)
+            {
+                for (int s = 0; s < Sessions; s++) stores[s].Put("session " + s, i * Frames, (i + 1) * Frames, Segment(Frames, i + 1));
+                int files = Directory.GetFiles(dir, "*.amfs").Length;
+                // each session measures the folder again after a sixteenth of the limit (4 files, and the one that goes over it)
+                Assert.True(files <= Limit + (Sessions * 5), $"{files} files after round {i}, the limit is {Limit}");
+            }
+        }
+        finally
+        {
+            if (Directory.Exists(dir)) Directory.Delete(dir, true);
+        }
+    }
+
+    [Fact]
+    [Trait("Speed", "Slow")]
     public async Task The_memory_budget_equals_the_held_segments_after_concurrent_puts_and_holds()
     {
         string dir = TempDir();
@@ -123,6 +148,7 @@ public sealed class PulseFloatCacheTests(ITestOutputHelper output)
     }
 
     [Fact]
+    [Trait("Speed", "Slow")]
     public async Task A_small_cache_setting_bounds_the_float_folder_of_the_planner()
     {
         (long allFiles, long allBytes) = await Play(4L << 30);

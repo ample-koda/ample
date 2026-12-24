@@ -1,9 +1,8 @@
-using System.Globalization;
 using System.Windows;
+using System.Windows.Automation;
 using System.Windows.Controls;
-using System.Windows.Input;
-using System.Windows.Media;
 using System.Windows.Threading;
+using Ample.Language;
 
 namespace Ample.Serendipity;
 
@@ -15,38 +14,14 @@ namespace Ample.Serendipity;
 /// <param name="Velocity">The velocity.</param>
 public readonly record struct RowNote(int Bar, double Beat, double Length, int Pitch, int Velocity);
 
-/// <summary>The rules of the roll of a notes row (no window): writing the row text, moving a note, and what lies where.</summary>
+/// <summary>What a notes row of the Sequencer holds (no window): for the small pictures of a pattern, and whether the piano roll can show it.</summary>
 public static class RowRoll
 {
-    /// <summary>The grid of the roll in beats.</summary>
-    public const double Grid = 0.5;
-
     /// <summary>Reads the notes of a row (a formula or drum steps give none).</summary>
     /// <param name="row">The row text.</param>
     /// <returns>The notes in time order.</returns>
     public static List<RowNote> Read(string? row) =>
-        [.. SequenceEdits.NotesOf(row).Select(n => new RowNote(n.Bar, n.Beat, n.Length, n.Pitch, n.Velocity)).OrderBy(n => n.Bar).ThenBy(n => n.Beat).ThenBy(n => n.Pitch)];
-
-    /// <summary>Writes notes as the row text (<c>bar:beat:length:pitch:velocity</c> entries); no notes give an empty text, which removes the row.</summary>
-    /// <param name="notes">The notes.</param>
-    /// <returns>The row text.</returns>
-    public static string Write(IEnumerable<RowNote> notes) => string.Join(
-        ' ',
-        notes.OrderBy(n => n.Bar).ThenBy(n => n.Beat).ThenBy(n => n.Pitch).Select(n => string.Create(
-            CultureInfo.InvariantCulture,
-            $"{n.Bar}:{Number(n.Beat)}:{Number(n.Length)}:{n.Pitch}:{n.Velocity}")));
-
-    /// <summary>Gives the position of a beat counted from the start of the pattern as a bar and a beat.</summary>
-    /// <param name="beat">The beat from the start of the pattern (snapped to the grid).</param>
-    /// <param name="beatsPerBar">The beats of a bar.</param>
-    /// <param name="bars">The bars of the pattern.</param>
-    /// <returns>The bar (from 1) and the beat, or null outside the pattern.</returns>
-    public static (int Bar, double Beat)? Place(double beat, double beatsPerBar, int bars)
-    {
-        double snapped = Math.Floor(Math.Max(0, beat) / Grid) * Grid;
-        int bar = (int)Math.Floor(snapped / beatsPerBar) + 1;
-        return bar < 1 || bar > bars ? null : (bar, snapped - ((bar - 1) * beatsPerBar));
-    }
+        [.. SequenceReads.NotesOf(row).Select(n => new RowNote(n.Bar, n.Beat, n.Length, n.Pitch, n.Velocity)).OrderBy(n => n.Bar).ThenBy(n => n.Beat).ThenBy(n => n.Pitch)];
 
     /// <summary>The start of a note in beats from the start of the pattern.</summary>
     /// <param name="note">The note.</param>
@@ -54,203 +29,204 @@ public static class RowRoll
     /// <returns>The beats.</returns>
     public static double StartOf(RowNote note, double beatsPerBar) => ((note.Bar - 1) * beatsPerBar) + note.Beat;
 
-    private static string Number(double value) => Math.Round(value, 4).ToString("0.####", CultureInfo.InvariantCulture);
+    /// <summary>Why the notes of a channel cannot be drawn in the piano roll, or null when they can.</summary>
+    /// <param name="channel">The channel.</param>
+    /// <param name="row">Its row in the pattern.</param>
+    /// <returns>The reason, a sentence for the person.</returns>
+    public static string? WhyNot(SeqChannel channel, string row)
+    {
+        ArgumentNullException.ThrowIfNull(channel);
+        ArgumentNullException.ThrowIfNull(row);
+        if (channel.Type == "drum") return "A drum row is edited with its steps.";
+        if (channel.Type is "loop" or "guitar") return $"{channel.Name} plays {(channel.Type == "loop" ? "a loop" : "a strum")}, not notes: edit its row as text.";
+        if (row.TrimStart().StartsWith('=')) return "This row is a formula: edit it as text.";
+        return CountsTicks(channel) ? $"The notes of {channel.Name} count in ticks (ppq {channel.Get("ppq")}), and the piano roll draws beats: edit the row as text." : null;
+    }
+
+    /// <summary>
+    /// What is said when a note of a channel goes over a bar line, or null when nothing is. The language ties the pieces of such a note; in a sequencer only a General MIDI channel
+    /// and the singing voice hold on over the line, any other channel strikes the note again there.
+    /// </summary>
+    /// <param name="channel">The channel.</param>
+    /// <param name="before">The row before the change.</param>
+    /// <param name="after">The row after it.</param>
+    /// <returns>The line, or null.</returns>
+    public static string? AboutTies(SeqChannel channel, string before, string after)
+    {
+        ArgumentNullException.ThrowIfNull(channel);
+        ArgumentNullException.ThrowIfNull(before);
+        ArgumentNullException.ThrowIfNull(after);
+        if (channel.Type is "gm" or "llama" || Ties(after) <= Ties(before)) return null;
+        return $"A note over a bar line is written as tied notes. {channel.Name} strikes it again at the bar line: only a General MIDI channel holds it.";
+    }
+
+    // a channel of an imported MIDI file can count in the ticks of that file
+    private static bool CountsTicks(SeqChannel channel) => channel.Get("ppq") is { Length: > 0 } ppq && ppq.Trim() != "1000000";
+
+    private static int Ties(string row) => row.Split(";tie=").Length - 1;
 }
 
-/// <summary>I1: the roll of a notes row of the Sequencer. Click draws a note, drag moves it, the right edge resizes it, right click removes it; every change is one change of the sequence text.</summary>
-public sealed class RowRollWindow : Window
+/// <summary>
+/// The piano roll of a channel of the sequencer in a pattern (plan I1): the same <see cref="PianoRollView"/> as for a clip, over a row of the sequence. So the snap, notes over a
+/// bar line, wiping, copying, the lanes of velocity, pan and bend and the notes of the other channels work here as they do there, and every change is one change of the sequence.
+/// What a clip has and a row has not is not here: a scale of its own and a loop on the ruler.
+/// </summary>
+internal sealed class RowRollWindow : Window
 {
-    private const int Low = 24, High = 108;
-    private const double KeyRow = 11, BeatWidth = 40, KeysWidth = 40;
-    private readonly SequencerView owner;
-    private readonly string channel;
-    private readonly string pattern;
-    private readonly RollCanvas canvas;
-    private readonly DispatcherTimer watch = new() { Interval = TimeSpan.FromMilliseconds(300) };
-    private string written;
+    private const int Look = 40;          // how often the window looks at the sequence and at the play position, in milliseconds
+    private const int WriteTime = 600;    // how long a change may take to come back from the editor of the file
 
+    private readonly SequencerView owner;
+    private readonly string channel, pattern;
+    private readonly RollPrompt prompt = new();
+    private readonly TextBlock line = new() { VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis, Margin = new Thickness(4, 0, 0, 0) };
+    private readonly Button play = new() { Margin = new Thickness(8, 3, 8, 3), Padding = new Thickness(10, 1, 10, 1), Focusable = false };
+    private readonly DispatcherTimer watch = new() { Interval = TimeSpan.FromMilliseconds(Look) };
+    private string shown = string.Empty;
+    private (string Before, long Until)? writing;
+    private string? before;   // the row before the last change here
+    private (SequenceFile Sequence, double Beats)? drawn;
+    private bool ghosts = true;   // the other channels always stood behind the notes here
+
+    /// <summary>Initializes a new instance of the <see cref="RowRollWindow"/> class.</summary>
+    /// <param name="owner">The sequencer.</param>
+    /// <param name="channel">The channel.</param>
+    /// <param name="pattern">The pattern.</param>
     internal RowRollWindow(SequencerView owner, string channel, string pattern)
     {
         this.owner = owner;
         this.channel = channel;
         this.pattern = pattern;
-        Title = $"Roll - {channel} in {pattern}";
+        Title = $"Piano roll · {channel} in {pattern}";
         Width = 900;
         Height = 520;
+        MinWidth = 420;
+        MinHeight = 240;
+        ShowInTaskbar = false;
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
         SetResourceReference(BackgroundProperty, "Back");
-        canvas = new RollCanvas(this);
-        ScrollViewer scroll = new() { Content = canvas, HorizontalScrollBarVisibility = ScrollBarVisibility.Auto, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
-        Content = scroll;
-        written = owner.RowOf(channel, pattern);
-        System.Windows.Automation.AutomationProperties.SetName(this, $"Roll of {channel} in {pattern}");
-        // an Undo or an edit of the text changes the row from outside: the roll follows it
-        watch.Tick += (_, _) =>
+        AutomationProperties.SetName(this, $"Piano roll of {channel} in {pattern}");
+        line.SetResourceReference(TextBlock.ForegroundProperty, "Muted");
+        AutomationProperties.SetLiveSetting(line, AutomationLiveSetting.Polite);
+        play.ToolTip = "Play the pattern in a loop (Space)";
+        AutomationProperties.SetName(play, "Play the pattern");
+        play.Click += (_, _) => owner.TogglePattern(pattern);
+
+        View = new PianoRollView { FullGestures = StudioBehaviour.Of("roll.gestures") == "full" };
+        View.UseSnap(PianoRollView.SnapDefault);
+        View.NotesChanged += Write;
+        View.NotePreviewRequested += pitch => _ = owner.HearChannelAsync(channel, pitch);
+        View.ClipEndReached += OfferLonger;
+        View.GhostsToggled += () =>
         {
-            string now = owner.RowOf(channel, pattern);
-            if (now != written) { written = now; canvas.Refresh(); }
+            ghosts = !ghosts;
+            ShowOthers();
         };
+        View.GhostOpened += OpenOther;
+
+        StackPanel bar = new() { Orientation = Orientation.Horizontal, Children = { play, RollSnapButton.Make(PianoRollView.ChooseSnap), line } };
+        DockPanel.SetDock(bar, Dock.Top);
+        Content = new DockPanel { Children = { bar, new Grid { Children = { View, prompt } } } };
+        RollKeys.Wire(this, () => owner.SoundsOrBuilds, () => owner.TogglePattern(pattern), owner.StopPlaying);
+        watch.Tick += (_, _) => Follow();
+        PianoRollView.SnapChosen += View.UseSnap;
+        StudioBehaviour.Changed += Choices;
         Loaded += (_, _) =>
         {
+            Follow();
             watch.Start();
-            canvas.Refresh();
-            double top = Math.Max(0, canvas.YOf(Math.Min(High, (RowRoll.Read(written).DefaultIfEmpty(new RowNote(1, 0, 1, 66, 100)).Max(n => n.Pitch)) + 6)) - 20);
-            scroll.ScrollToVerticalOffset(top);
+            View.Focus();
         };
-        Closed += (_, _) => watch.Stop();
+        Closed += (_, _) =>
+        {
+            watch.Stop();
+            PianoRollView.SnapChosen -= View.UseSnap;
+            StudioBehaviour.Changed -= Choices;
+        };
+        Follow();
     }
 
+    /// <summary>Gets the piano roll.</summary>
+    internal PianoRollView View { get; }
+
+    /// <summary>Gets what the line beside the buttons says.</summary>
+    internal string Line => line.Text;
+
+    /// <summary>Whether a row holds notes (a formula does not).</summary>
+    /// <param name="row">The row.</param>
+    /// <returns>True when it does.</returns>
     internal static bool Playable(string row) => !row.TrimStart().StartsWith('=');
 
-    private void Write(IEnumerable<RowNote> notes, string done)
+    private SeqChannel? Channel => owner.Sequence?.Channels.FirstOrDefault(c => c.Name == channel);
+
+    private int Bars => owner.Sequence?.Patterns.FirstOrDefault(p => p.Name == pattern)?.Bars ?? 1;
+
+    // an Undo, the text or another window can change the row: the roll follows it, and never in the middle of a drag of its own
+    internal void Follow()
     {
-        string text = RowRoll.Write(notes);
-        written = text;
-        owner.Edit(s => SequenceEdits.SetRow(s, pattern, channel, text), done);
-        canvas.Refresh();
+        play.Content = owner.SoundsOrBuilds ? "■ Stop" : "▶ Play";
+        View.SetPlayBar(owner.PatternPlace(pattern) is { } place ? place + 1 : null);
+        if (View.InGesture || owner.Sequence is not { } seq) return;   // a text with a mistake: what was there stays until it reads again
+        if (Channel is not { } own || seq.Patterns.All(p => p.Name != pattern))
+        {
+            if (IsLoaded) Close();   // the channel or the pattern is gone, or has another name
+            return;
+        }
+
+        if (drawn is { } last && ReferenceEquals(last.Sequence, seq) && last.Beats.Equals(owner.BeatsPerBar) && writing is null) return;
+        string now = owner.RowOf(channel, pattern);
+        if (writing is { } wait)
+        {
+            if (now == wait.Before && now != shown && Environment.TickCount64 < wait.Until) return;   // the change is on its way
+            writing = null;
+        }
+
+        if (RowRoll.WhyNot(own, now) is { } why)
+        {
+            owner.Say(why);
+            if (IsLoaded) Close();
+            return;
+        }
+
+        drawn = (seq, owner.BeatsPerBar);
+        shown = now;
+        View.Show(now, owner.BeatsPerBar, Bars);
+        ShowOthers();
     }
 
-    private sealed class RollCanvas : FrameworkElement
+    private void Write(string text)
     {
-        private static readonly Brush Back = Frozen(new SolidColorBrush(StudioTheme.Rgb(0x1E, 0x1E, 0x1E)));
-        private static readonly Brush BlackRow = Frozen(new SolidColorBrush(StudioTheme.Rgb(0x25, 0x25, 0x26)));
-        private static readonly Brush WhiteKey = Frozen(new SolidColorBrush(StudioTheme.Rgb(0xD8, 0xD8, 0xD8)));
-        private static readonly Brush BlackKey = Frozen(new SolidColorBrush(StudioTheme.Rgb(0x2D, 0x2D, 0x30)));
-        private static readonly Brush Text = Frozen(new SolidColorBrush(StudioTheme.Rgb(0x9D, 0x9D, 0x9D)));
-        private static readonly Pen BeatLine = Frozen(new Pen(new SolidColorBrush(StudioTheme.Rgb(0x2D, 0x2D, 0x30)), 1));
-        private static readonly Pen BarLine = Frozen(new Pen(new SolidColorBrush(StudioTheme.Rgb(0x55, 0x55, 0x5E)), 1));
-        private static readonly Typeface Face = new(new FontFamily("Segoe UI"), FontStyles.Normal, FontWeights.Normal, FontStretches.Normal);
-        private readonly RowRollWindow window;
-        private List<RowNote> notes = [];
-        private (RowNote Note, bool Edge, Point Start)? drag;
-        private RowNote? shown;
-
-        public RollCanvas(RowRollWindow window)
-        {
-            this.window = window;
-            Focusable = true;
-            HorizontalAlignment = HorizontalAlignment.Left;
-            VerticalAlignment = VerticalAlignment.Top;
-        }
-
-        private double BeatsPerBar => window.owner.BeatsPerBar;
-
-        private int Bars => window.owner.Sequence?.Patterns.FirstOrDefault(p => p.Name == window.pattern)?.Bars ?? 1;
-
-        public double YOf(int pitch) => (High - pitch) * KeyRow;
-
-        public void Refresh()
-        {
-            notes = RowRoll.Read(window.written);
-            Width = KeysWidth + (Bars * BeatsPerBar * BeatWidth) + 8;
-            Height = (High - Low + 1) * KeyRow;
-            InvalidateVisual();
-        }
-
-        private Rect Box(RowNote n) => new(KeysWidth + (RowRoll.StartOf(n, BeatsPerBar) * BeatWidth), YOf(n.Pitch), Math.Max(4, n.Length * BeatWidth - 1), KeyRow - 1);
-
-        private static bool IsBlack(int midi) => (((midi % 12) + 12) % 12) is 1 or 3 or 6 or 8 or 10;
-
-        protected override void OnRender(DrawingContext dc)
-        {
-            double w = ActualWidth, h = ActualHeight;
-            dc.DrawRectangle(Back, null, new Rect(0, 0, w, h));
-            for (int p = High; p >= Low; p--)
-            {
-                double y = YOf(p);
-                if (IsBlack(p)) dc.DrawRectangle(BlackRow, null, new Rect(KeysWidth, y, w, KeyRow));
-                dc.DrawRectangle(IsBlack(p) ? BlackKey : WhiteKey, null, new Rect(0, y, KeysWidth - 2, KeyRow - 1));
-                if (p % 12 == 0) dc.DrawText(new FormattedText("C" + ((p / 12) - 1), CultureInfo.InvariantCulture, FlowDirection.LeftToRight, Face, 9, Brushes.Black, 1.0), new Point(2, y));
-            }
-
-            int beats = (int)(Bars * BeatsPerBar);
-            for (int b = 0; b <= beats; b++)
-            {
-                double x = KeysWidth + (b * BeatWidth);
-                dc.DrawLine(b % (int)Math.Max(1, BeatsPerBar) == 0 ? BarLine : BeatLine, new Point(x, 0), new Point(x, h));
-            }
-
-            // the other voices of the pattern, faint and not editable, so a line is written against what plays with it (the ghost rows of the web roll)
-            if (window.owner.Sequence is { } seq)
-            {
-                for (int i = 0; i < seq.Channels.Count; i++)
-                {
-                    Ample.Audio.Engine.SeqChannel other = seq.Channels[i];
-                    if (other.Name == window.channel) continue;
-                    string row = window.owner.RowOf(other.Name, window.pattern);
-                    if (string.IsNullOrWhiteSpace(row) || !RowRollWindow.Playable(row)) continue;
-                    Brush ghost = Frozen(new SolidColorBrush(SequencerView.ColorOf(other.Get("color"), i)) { Opacity = 0.28 });
-                    foreach (RowNote g in RowRoll.Read(row)) dc.DrawRectangle(ghost, null, Box(g));
-                }
-            }
-
-            int own = window.owner.Sequence?.Channels.ToList().FindIndex(c => c.Name == window.channel) ?? -1;
-            string? ownColour = own >= 0 ? window.owner.Sequence!.Channels[own].Get("color") : null;
-            Brush note = Frozen(new SolidColorBrush(SequencerView.ColorOf(ownColour, Math.Max(0, own))));
-            foreach (RowNote n in notes) dc.DrawRectangle(note, null, Box(shown is { } s && drag is { } d && d.Note == n ? s : n));
-        }
-
-        private RowNote? NoteAt(Point p) => notes.Cast<RowNote?>().LastOrDefault(n => Box(n!.Value).Contains(p));
-
-        private double BeatAt(double x) => (x - KeysWidth) / BeatWidth;
-
-        private static int PitchAt(double y) => Math.Clamp(High - (int)Math.Floor(y / KeyRow), Low, High);
-
-        protected override void OnMouseLeftButtonDown(MouseButtonEventArgs e)
-        {
-            base.OnMouseLeftButtonDown(e);
-            Focus();
-            e.Handled = true;
-            Point p = e.GetPosition(this);
-            if (p.X < KeysWidth) return;
-            if (NoteAt(p) is { } hit)
-            {
-                drag = (hit, p.X > Box(hit).Right - 6, p);
-                shown = null;
-                CaptureMouse();
-                return;
-            }
-
-            if (RowRoll.Place(BeatAt(p.X), BeatsPerBar, Bars) is not var (bar, beat)) return;
-            window.Write([.. notes, new RowNote(bar, beat, 1, PitchAt(p.Y), 100)], $"Drew a note in {window.channel}.");
-        }
-
-        protected override void OnMouseMove(MouseEventArgs e)
-        {
-            base.OnMouseMove(e);
-            if (drag is not { } d || !IsMouseCaptured) return;
-            Point p = e.GetPosition(this);
-            double beats = (p.X - d.Start.X) / BeatWidth;
-            if (d.Edge) shown = d.Note with { Length = Math.Max(RowRoll.Grid, Math.Round((d.Note.Length + beats) / RowRoll.Grid) * RowRoll.Grid) };
-            else if (RowRoll.Place(RowRoll.StartOf(d.Note, BeatsPerBar) + beats, BeatsPerBar, Bars) is var (bar, beat)) shown = d.Note with { Bar = bar, Beat = beat, Pitch = PitchAt(p.Y) };
-            InvalidateVisual();
-        }
-
-        protected override void OnMouseLeftButtonUp(MouseButtonEventArgs e)
-        {
-            base.OnMouseLeftButtonUp(e);
-            if (drag is not { } d) return;
-            ReleaseMouseCapture();
-            drag = null;
-            RowNote? to = shown;
-            shown = null;
-            if (to is null || to == d.Note) { InvalidateVisual(); return; }
-            window.Write(notes.Select(n => n == d.Note ? to.Value : n), $"Changed a note of {window.channel}.");
-        }
-
-        protected override void OnMouseRightButtonUp(MouseButtonEventArgs e)
-        {
-            base.OnMouseRightButtonUp(e);
-            if (NoteAt(e.GetPosition(this)) is not { } hit) return;
-            e.Handled = true;
-            window.Write(notes.Where(n => n != hit), $"Removed a note of {window.channel}.");
-        }
-
-        private static T Frozen<T>(T f)
-            where T : Freezable
-        {
-            f.Freeze();
-            return f;
-        }
+        if (Channel is not { } own) return;
+        before = owner.RowOf(channel, pattern);
+        shown = text;
+        writing = (before, Environment.TickCount64 + WriteTime);
+        line.Text = RowRoll.AboutTies(own, before, text) ?? string.Empty;
+        owner.Edit(s => SequenceEdits.SetRow(s, pattern, channel, text), $"Changed the notes of {channel} in {pattern}.");
     }
+
+    private void OfferLonger()
+    {
+        if (!prompt.IsOpen) prompt.Show("The pattern ends here.", [new PromptChoice("Make it longer", () => owner.ChangeBarsOf(pattern, 1))]);
+    }
+
+    // the notes of the other channels in this pattern, grey behind these
+    private void ShowOthers() => View.Ghosts = ghosts && owner.Sequence is { } seq
+        ? RollGhosts.OfTexts(
+            seq.Channels.Where(c => c.Name != channel).Select(c => (c.Name, Row: owner.RowOf(c.Name, pattern), Channel: c))
+                .Where(c => c.Row.Length > 0 && RowRoll.WhyNot(c.Channel, c.Row) is null).Select(c => (c.Name, c.Row)),
+            owner.BeatsPerBar)
+        : [];
+
+    private void OpenOther(string other, bool takeBack)
+    {
+        if (takeBack && before is { } row)
+        {
+            // the first click of the two drew a note over the grey one
+            owner.Edit(s => SequenceEdits.SetRow(s, pattern, channel, row), $"Took back the note that a double click drew in {channel}.");
+        }
+
+        owner.OpenRoll(other, pattern);
+    }
+
+    private void Choices() => View.FullGestures = StudioBehaviour.Of("roll.gestures") == "full";
 }

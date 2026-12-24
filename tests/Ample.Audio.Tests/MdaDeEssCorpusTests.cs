@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text.Json;
 using Ample.Audio.Engine;
+using Ample.Testing;
 
 namespace Ample.Audio.Tests;
 
@@ -66,9 +67,7 @@ public sealed class MdaDeEssCorpusTests
         MdaDeEss d = new(-40, 6000, 6);
         float[] a = [.. Enumerable.Range(0, 128).Select(i => MathF.Sin(i) * 0.3f)], o = new float[128];
         d.Process(a, a, o, 0);
-        long before = GC.GetAllocatedBytesForCurrentThread();
-        for (int k = 1; k < 1000; k++) d.Process(a, a, o, k * 128L);
-        Assert.Equal(0, GC.GetAllocatedBytesForCurrentThread() - before);
+        Assert.Null(AudioThreadBytes.Steady(999, k => d.Process(a, a, o, (k + 1) * 128L)));
     }
 
     private static MdaDeEss New(JsonElement c) =>

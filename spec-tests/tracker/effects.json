@@ -1,0 +1,1113 @@
+{
+ "about": "Which songs of cases/ show an effect (format, letter, first digit), a command of the volume column and a behaviour. Made by cases.py.",
+ "effects": {
+  "it #": {"params": ["middle", "without a note", "without a number"], "songs": ["effect-O-offset-extended"]},
+  "it :": {"params": ["both digits", "middle", "with a note", "with a number"], "songs": ["effect-colon-delay-cut"]},
+  "it A": {
+   "params": ["middle", "with a note", "with a number", "without a note", "without a number", "zero"],
+   "songs": ["effect-A-speed", "start-later"]
+  },
+  "it B": {
+   "params": ["middle", "one", "with a note", "with a number", "without a note", "without a number", "zero"],
+   "songs": ["effect-B-position-jump", "loop-left-open", "LoopBreak", "sbx-priority", "end-jump-back", "end-limit"]
+  },
+  "it C": {
+   "params": ["middle", "with a note", "with a number", "without a note", "without a number", "zero"],
+   "songs": ["effect-C-pattern-break", "LoopBreak"]
+  },
+  "it D": {
+   "params": ["a digit F", "both digits", "middle", "one", "with a note", "with a number", "without a note", "without a number", "zero"],
+   "songs": ["effect-D-down", "effect-D-up", "effect-D-fine", "effect-D-both", "swing4", "VolColMemory", "VolColNoSlideMemoryPropagation"]
+  },
+  "it E": {
+   "params": ["a digit F", "both digits", "middle", "with a note", "with a number", "without a note", "without a number", "zero"],
+   "songs": ["effect-E-down", "effect-E-fine"]
+  },
+  "it F": {
+   "params": ["a digit F", "both digits", "middle", "with a note", "with a number", "without a note", "without a number", "zero"],
+   "songs": [
+    "effect-F-up", "effect-F-fine", "effect-J-while-sliding", "muted-channel", "amiga-slides", "goal-forgotten", "goal-reached",
+    "shared-slides", "slides-at-speed-1", "DoubleSlide", "DoubleSlideCompatGxx", "LinearSlides", "PatternDelaysRetrig",
+    "PortaResetAfterRetrigger", "SCx-Reset"
+   ]
+  },
+  "it G": {
+   "params": [
+    "a digit F", "both digits", "edge", "middle", "one", "with a note", "with a number", "without a note", "without a number",
+    "zero"
+   ],
+   "songs": [
+    "effect-G-tone-porta", "effect-L-porta-and-slide", "effect-S1-glissando", "goal-forgotten", "goal-reached", "shared-slides",
+    "memory-L-porta-slide", "Autovibrato-Reset", "Fade-Porta", "FilterPortaSmpChange", "FilterPortaSmpChange-InsMode", "gxsmp",
+    "gxsmp2", "gxxtest", "ins-flt-porta-reset", "ins-oc", "ins-ox", "ins-xc", "ins-xx", "InstrAfterMultisamplePorta", "NoSlide",
+    "Off-Porta", "Off-Porta-CompatGxx", "PortaCutCompat", "PortaInsNum", "PortaInsNumCompat", "PortaJustStoppedNote",
+    "PortaReset", "PortaSample", "PortaSampleCompat", "SampleSustainAfterPorta", "SampleSustainAfterPortaCompatGxx",
+    "SampleSustainAfterPortaInstrMode", "SwapNNA", "swaptest"
+   ]
+  },
+  "it H": {
+   "params": ["a digit F", "both digits", "middle", "with a note", "with a number", "without a note", "without a number", "zero"],
+   "songs": [
+    "after-both-vibratos-nna", "effect-H-vibrato", "effect-K-vibrato-and-slide", "effect-S3-vibrato-wave", "volume-h-vibrato",
+    "memory-K-vibrato-slide", "vibrato", "VibratoDouble", "vibrato-oldfx"
+   ]
+  },
+  "it I": {
+   "params": ["both digits", "middle", "with a note", "with a number", "without a note", "without a number", "zero"],
+   "songs": ["effect-I-tremor", "effect-I-tremor-old"]
+  },
+  "it J": {
+   "params": ["both digits", "middle", "with a note", "with a number", "without a note", "without a number", "zero"],
+   "songs": [
+    "after-off-finetune", "after-panbrello-nna", "after-both-vibratos-nna", "after-end-backwards", "effect-J-arpeggio",
+    "effect-J-while-sliding", "JxxTicks"
+   ]
+  },
+  "it K": {
+   "params": ["middle", "without a note", "without a number", "zero"],
+   "songs": ["effect-K-vibrato-and-slide", "memory-K-vibrato-slide"]
+  },
+  "it L": {
+   "params": ["middle", "one", "with a note", "without a note", "without a number", "zero"],
+   "songs": ["effect-L-porta-and-slide", "memory-L-porta-slide", "LxxWith0Portamento-Amiga", "LxxWith0Portamento-Linear"]
+  },
+  "it M": {
+   "params": ["both digits", "middle", "with a note", "with a number", "without a note", "without a number"],
+   "songs": ["effect-M-channel-volume", "GlobalVolume-Macro"]
+  },
+  "it N": {
+   "params": ["a digit F", "both digits", "middle", "with a note", "with a number", "without a note", "without a number", "zero"],
+   "songs": ["effect-N-channel-slide", "memory-N-channel-slide"]
+  },
+  "it O": {
+   "params": ["middle", "one", "with a note", "with a number", "without a note", "without a number", "zero"],
+   "songs": [
+    "effect-O-offset", "effect-O-offset-extended", "effect-SA-high-offset", "offset-past-end", "offset-past-end-old",
+    "memory-O-offset", "empty_sample_offset", "OffsetWithInstr", "porta-offset", "ZxxSecrets"
+   ]
+  },
+  "it P": {
+   "params": ["a digit F", "both digits", "middle", "with a note", "with a number", "without a note", "without a number", "zero"],
+   "songs": ["effect-P-panning-slide", "memory-P-pan-slide"]
+  },
+  "it Q": {
+   "params": ["both digits", "middle", "one", "with a note", "with a number", "without a note", "without a number", "zero"],
+   "songs": ["after-off-retrigger", "effect-Q-retrigger", "retrig", "retrig-short"]
+  },
+  "it R": {
+   "params": ["a digit F", "both digits", "middle", "with a note", "with a number", "without a note", "without a number", "zero"],
+   "songs": ["effect-R-tremolo", "effect-S4-tremolo-wave", "tremolo"]
+  },
+  "it S": {
+   "params": ["a digit F", "both digits", "middle", "one", "with a note", "with a number", "without a note", "without a number", "zero"],
+   "songs": [
+    "after-off-finetune", "after-end-backwards", "effect-S0-filter", "effect-S1-glissando", "effect-S2-finetune",
+    "effect-S3-vibrato-wave", "effect-S4-tremolo-wave", "effect-S5-panbrello-wave", "effect-S6-tick-delay",
+    "effect-S70-past-notes", "effect-S71-past-notes", "effect-S72-past-notes", "effect-S73-new-note", "effect-S74-new-note",
+    "effect-S75-new-note", "effect-S76-new-note", "effect-S77-S78-volume-envelope", "effect-S79-S7A-pan-envelope",
+    "effect-S7B-S7C-pitch-envelope", "effect-S8-panning", "effect-S9-surround", "effect-S9-surround-all", "effect-S9-direction",
+    "effect-SA-high-offset", "effect-SB-pattern-loop", "effect-SB-target", "effect-SC-cut", "effect-SD-delay",
+    "effect-SE-row-delay", "effect-SF-macro", "pan-ends-surround", "high-offset-alone", "cut-stops", "loops-of-two-channels",
+    "loop-left-open", "CarryCompatGxxPortaWithIns", "filter-reset-envelope", "FilterResetPatDelay", "FineVolColSlide",
+    "GlobalVolFirstTick", "JxxTicks", "LoopBreak", "LoopStartAfterPatternEnd", "PatternDelay-NoteDelay", "PatternDelays",
+    "PatternDelaysRetrig", "PortaJustStoppedNote", "PortaResetAfterRetrigger", "RandomWaveform", "s7xinsnum", "s77",
+    "S7B_StillAppliesFilter", "sbx-priority", "scx", "SCx-Reset", "SlideDelay", "SmpInsPanSurround", "surround-pan", "SwapNNA",
+    "tickdelay", "weirdloop"
+   ]
+  },
+  "it S0": {"params": ["one", "with a note", "with a number", "without a note", "without a number", "zero"], "songs": ["effect-S0-filter"]},
+  "it S1": {"params": ["both digits", "one", "with a note", "with a number"], "songs": ["effect-S1-glissando"]},
+  "it S2": {
+   "params": ["both digits", "middle", "with a note", "with a number", "without a note", "without a number"],
+   "songs": ["after-off-finetune", "effect-S2-finetune"]
+  },
+  "it S3": {"params": ["both digits", "middle", "one", "with a note", "with a number"], "songs": ["effect-S3-vibrato-wave"]},
+  "it S4": {"params": ["both digits", "middle", "with a note", "with a number"], "songs": ["effect-S4-tremolo-wave"]},
+  "it S5": {"params": ["both digits", "middle", "with a note", "with a number"], "songs": ["effect-S5-panbrello-wave", "RandomWaveform"]},
+  "it S6": {
+   "params": ["both digits", "middle", "one", "with a note", "with a number", "without a note", "without a number"],
+   "songs": ["effect-S6-tick-delay", "JxxTicks", "PatternDelays"]
+  },
+  "it S7": {
+   "params": ["both digits", "middle", "one", "with a note", "with a number", "without a note", "without a number", "zero"],
+   "songs": [
+    "effect-S70-past-notes", "effect-S71-past-notes", "effect-S72-past-notes", "effect-S73-new-note", "effect-S74-new-note",
+    "effect-S75-new-note", "effect-S76-new-note", "effect-S77-S78-volume-envelope", "effect-S79-S7A-pan-envelope",
+    "effect-S7B-S7C-pitch-envelope", "CarryCompatGxxPortaWithIns", "s7xinsnum", "s77", "S7B_StillAppliesFilter", "SwapNNA"
+   ]
+  },
+  "it S70": {"params": ["without a note", "without a number", "zero"], "songs": ["effect-S70-past-notes"]},
+  "it S71": {"params": ["both digits", "one", "without a note", "without a number"], "songs": ["effect-S71-past-notes"]},
+  "it S72": {"params": ["both digits", "middle", "without a note", "without a number"], "songs": ["effect-S72-past-notes"]},
+  "it S73": {"params": ["both digits", "middle", "with a note", "with a number"], "songs": ["effect-S73-new-note"]},
+  "it S74": {"params": ["both digits", "middle", "with a note", "with a number"], "songs": ["effect-S74-new-note", "s7xinsnum", "SwapNNA"]},
+  "it S75": {"params": ["both digits", "middle", "with a note", "with a number"], "songs": ["effect-S75-new-note"]},
+  "it S76": {"params": ["both digits", "middle", "with a note", "with a number"], "songs": ["effect-S76-new-note"]},
+  "it S77": {
+   "params": ["both digits", "middle", "with a note", "with a number", "without a note", "without a number"],
+   "songs": ["effect-S77-S78-volume-envelope", "CarryCompatGxxPortaWithIns", "s77"]
+  },
+  "it S78": {
+   "params": ["both digits", "middle", "with a note", "with a number", "without a note", "without a number"],
+   "songs": ["effect-S77-S78-volume-envelope", "CarryCompatGxxPortaWithIns", "s77"]
+  },
+  "it S79": {"params": ["both digits", "middle", "without a note", "without a number"], "songs": ["effect-S79-S7A-pan-envelope"]},
+  "it S7A": {"params": ["both digits", "middle", "without a note", "without a number"], "songs": ["effect-S79-S7A-pan-envelope"]},
+  "it S7B": {
+   "params": ["both digits", "middle", "with a note", "with a number", "without a note", "without a number"],
+   "songs": ["effect-S7B-S7C-pitch-envelope", "S7B_StillAppliesFilter"]
+  },
+  "it S7C": {"params": ["both digits", "middle", "without a note", "without a number"], "songs": ["effect-S7B-S7C-pitch-envelope"]},
+  "it S8": {
+   "params": ["a digit F", "both digits", "edge", "with a note", "with a number", "without a note", "without a number", "zero"],
+   "songs": ["effect-S8-panning"]
+  },
+  "it S9": {
+   "params": [
+    "a digit F", "both digits", "edge", "middle", "one", "with a note", "with a number", "without a note", "without a number",
+    "zero"
+   ],
+   "songs": [
+    "after-end-backwards", "effect-S9-surround", "effect-S9-surround-all", "effect-S9-direction", "pan-ends-surround",
+    "SmpInsPanSurround", "surround-pan"
+   ]
+  },
+  "it S90": {"params": ["without a note", "without a number", "zero"], "songs": ["effect-S9-surround"]},
+  "it S91": {
+   "params": ["both digits", "one", "with a note", "with a number"],
+   "songs": ["effect-S9-surround", "effect-S9-surround-all", "pan-ends-surround", "SmpInsPanSurround", "surround-pan"]
+  },
+  "it S9A": {"params": ["both digits", "middle", "without a note", "without a number"], "songs": ["effect-S9-surround-all"]},
+  "it S9B": {"params": ["both digits", "middle", "without a note", "without a number"], "songs": ["effect-S9-surround-all"]},
+  "it S9E": {"params": ["both digits", "middle", "without a note", "without a number"], "songs": ["effect-S9-direction"]},
+  "it S9F": {
+   "params": ["a digit F", "both digits", "edge", "with a note", "with a number"],
+   "songs": ["after-end-backwards", "effect-S9-direction"]
+  },
+  "it SA": {"params": ["both digits", "one", "with a note", "with a number"], "songs": ["effect-SA-high-offset", "high-offset-alone"]},
+  "it SB": {
+   "params": ["both digits", "middle", "one", "with a note", "with a number", "without a note", "without a number", "zero"],
+   "songs": [
+    "effect-SB-pattern-loop", "effect-SB-target", "loops-of-two-channels", "loop-left-open", "LoopBreak",
+    "LoopStartAfterPatternEnd", "sbx-priority", "weirdloop"
+   ]
+  },
+  "it SC": {
+   "params": ["both digits", "middle", "one", "with a note", "with a number", "without a note", "without a number", "zero"],
+   "songs": ["effect-SC-cut", "cut-stops", "PortaJustStoppedNote", "PortaResetAfterRetrigger", "scx", "SCx-Reset"]
+  },
+  "it SD": {
+   "params": ["both digits", "middle", "one", "with a note", "with a number", "zero"],
+   "songs": ["effect-SD-delay", "filter-reset-envelope", "PatternDelay-NoteDelay", "SlideDelay", "tickdelay"]
+  },
+  "it SE": {
+   "params": ["both digits", "middle", "one", "with a note", "with a number", "without a note", "without a number", "zero"],
+   "songs": [
+    "effect-SE-row-delay", "FilterResetPatDelay", "FineVolColSlide", "GlobalVolFirstTick", "JxxTicks", "PatternDelay-NoteDelay",
+    "PatternDelays", "PatternDelaysRetrig"
+   ]
+  },
+  "it SF": {"params": ["a digit F", "both digits", "one", "with a note", "with a number"], "songs": ["effect-SF-macro"]},
+  "it T": {
+   "params": [
+    "a digit F", "both digits", "edge", "middle", "one", "with a note", "with a number", "without a note", "without a number",
+    "zero"
+   ],
+   "songs": ["effect-T-tempo", "tempo-clamp", "memory-T", "start-later"]
+  },
+  "it U": {
+   "params": ["both digits", "middle", "with a note", "with a number", "without a note", "without a number", "zero"],
+   "songs": ["effect-U-fine-vibrato"]
+  },
+  "it V": {
+   "params": ["a digit F", "both digits", "edge", "middle", "with a note", "with a number", "without a note", "without a number", "zero"],
+   "songs": ["effect-V-global-volume", "GlobalVolFirstTick", "globalvol-invalid", "GlobalVolume-Macro", "NoMapEffects", "start-later"]
+  },
+  "it W": {
+   "params": ["a digit F", "both digits", "middle", "with a note", "with a number", "without a note", "without a number", "zero"],
+   "songs": ["effect-W-global-slide", "global-slide-memory"]
+  },
+  "it X": {
+   "params": ["a digit F", "both digits", "edge", "middle", "with a note", "with a number", "without a note", "without a number"],
+   "songs": ["effect-S9-surround-all", "effect-X-panning", "PanReset", "PitchPanReset"]
+  },
+  "it Y": {
+   "params": ["a digit F", "both digits", "middle", "with a note", "with a number", "without a note", "without a number", "zero"],
+   "songs": ["after-panbrello-nna", "effect-S5-panbrello-wave", "effect-Y-panbrello", "PanbrelloHold", "RandomWaveform", "surround-pan"]
+  },
+  "it Z": {
+   "params": ["a digit F", "both digits", "middle", "with a note", "with a number", "without a note", "without a number", "zero"],
+   "songs": [
+    "effect-SF-macro", "effect-Z-macro", "effect-backslash-smooth-macro", "filter-7F", "FilterEnvReset", "FilterPortaSmpChange",
+    "FilterPortaSmpChange-InsMode", "filter-nna", "filter-reset", "filter-reset-carry", "filter-reset-envelope",
+    "FilterResetPatDelay", "fltmacro", "GlobalVolume-Macro", "macro-lastnote", "MacroExtendedParam", "MultiZxx",
+    "Volume-Macro-Letters", "ZxxSecrets"
+   ]
+  },
+  "it \\": {"params": ["middle", "without a note", "without a number"], "songs": ["effect-backslash-smooth-macro"]},
+  "mod 0": {
+   "params": ["both digits", "middle", "with a note", "with a number", "without a note", "without a number"],
+   "songs": ["effect-0-arpeggio", "ArpWraparound"]
+  },
+  "mod 1": {
+   "params": ["a digit F", "both digits", "middle", "with a note", "with a number", "without a note", "without a number", "zero"],
+   "songs": ["effect-1-porta-up", "effect-1-no-memory", "AmigaLimitsFinetune"]
+  },
+  "mod 2": {
+   "params": ["middle", "with a note", "with a number", "without a note", "without a number", "zero"],
+   "songs": ["effect-2-porta-down", "memory-2-down"]
+  },
+  "mod 3": {
+   "params": [
+    "a digit F", "both digits", "edge", "middle", "one", "with a note", "with a number", "without a note", "without a number",
+    "zero"
+   ],
+   "songs": [
+    "effect-3-tone-porta", "effect-5-porta-and-slide", "effect-E3-glissando", "memory-5-porta-slide", "finetune",
+    "PortaSmpChange", "PortaSwapPT", "PortaTarget"
+   ]
+  },
+  "mod 4": {
+   "params": ["both digits", "middle", "with a note", "with a number", "without a note", "without a number", "zero"],
+   "songs": ["effect-4-vibrato", "effect-6-vibrato-and-slide", "effect-E4-vibrato-wave", "memory-6-vibrato-slide", "VibratoReset"]
+  },
+  "mod 5": {
+   "params": ["middle", "without a note", "without a number", "zero"],
+   "songs": ["effect-5-porta-and-slide", "memory-5-porta-slide"]
+  },
+  "mod 6": {
+   "params": ["middle", "without a note", "without a number", "zero"],
+   "songs": ["effect-6-vibrato-and-slide", "memory-6-vibrato-slide"]
+  },
+  "mod 7": {
+   "params": ["both digits", "middle", "without a note", "without a number", "zero"],
+   "songs": ["effect-7-tremolo", "effect-E7-tremolo-wave", "VibratoReset"]
+  },
+  "mod 8": {"params": ["middle", "with a note", "with a number", "without a note", "without a number"], "songs": ["effect-8-panning"]},
+  "mod 9": {"params": ["middle", "with a note", "with a number", "zero"], "songs": ["effect-9-offset", "ptoffset", "PTOffsetRetrigger"]},
+  "mod A": {
+   "params": ["both digits", "middle", "without a note", "without a number", "zero"],
+   "songs": ["effect-A-volume-slide", "memory-A-slide"]
+  },
+  "mod B": {"params": ["middle", "one", "with a note", "with a number"], "songs": ["effect-B-position-jump", "PatternJump"]},
+  "mod C": {
+   "params": ["a digit F", "both digits", "middle", "with a note", "with a number", "without a note", "without a number"],
+   "songs": [
+    "effect-7-tremolo", "effect-A-volume-slide", "effect-C-volume", "effect-E7-tremolo-wave", "effect-EA-fine-volume-up",
+    "effect-EC-cut", "memory-EA-up", "PTInstrVolume", "VibratoReset"
+   ]
+  },
+  "mod D": {
+   "params": ["middle", "one", "with a note", "with a number", "without a note", "without a number", "zero"],
+   "songs": ["effect-D-pattern-break", "DelayBreak", "PatLoop-Break", "PatternJump"]
+  },
+  "mod E": {
+   "params": [
+    "a digit F", "both digits", "edge", "middle", "one", "with a note", "with a number", "without a note", "without a number",
+    "zero"
+   ],
+   "songs": [
+    "effect-E0-filter", "effect-E1-fine-up", "effect-E2-fine-down", "effect-E3-glissando", "effect-E4-vibrato-wave",
+    "effect-E5-finetune", "effect-E6-pattern-loop", "effect-E7-tremolo-wave", "effect-E8-panning", "effect-E9-retrigger",
+    "effect-EA-fine-volume-up", "effect-EB-fine-volume-down", "effect-EC-cut", "effect-ED-delay", "effect-EE-row-delay",
+    "effect-EF-invert-loop", "memory-E1-up", "memory-E2-down", "memory-EA-up", "memory-EB-down", "DelayBreak", "finetune",
+    "InstrDelay", "InstrSwapRetrigger", "NoteDelay-NextRow", "PatLoop-Break", "PatternDelaysRetrig", "PTOffsetRetrigger",
+    "PTRetrigger"
+   ]
+  },
+  "mod E0": {"params": ["one", "with a note", "with a number", "without a note", "without a number", "zero"], "songs": ["effect-E0-filter"]},
+  "mod E1": {
+   "params": ["both digits", "middle", "with a note", "with a number", "without a note", "without a number", "zero"],
+   "songs": ["effect-E1-fine-up", "memory-E1-up", "PatternDelaysRetrig"]
+  },
+  "mod E2": {
+   "params": ["both digits", "middle", "with a note", "with a number", "without a note", "without a number", "zero"],
+   "songs": ["effect-E2-fine-down", "memory-E2-down"]
+  },
+  "mod E3": {"params": ["both digits", "one", "with a note", "with a number"], "songs": ["effect-E3-glissando"]},
+  "mod E4": {"params": ["both digits", "middle", "one", "with a note", "with a number"], "songs": ["effect-E4-vibrato-wave"]},
+  "mod E5": {
+   "params": ["a digit F", "both digits", "edge", "one", "with a note", "with a number"],
+   "songs": ["effect-E5-finetune", "finetune"]
+  },
+  "mod E6": {
+   "params": ["both digits", "middle", "one", "with a note", "with a number", "zero"],
+   "songs": ["effect-E6-pattern-loop", "PatLoop-Break"]
+  },
+  "mod E7": {"params": ["both digits", "middle", "with a note", "with a number"], "songs": ["effect-E7-tremolo-wave"]},
+  "mod E8": {
+   "params": ["a digit F", "both digits", "edge", "with a note", "with a number", "without a note", "without a number", "zero"],
+   "songs": ["effect-E8-panning"]
+  },
+  "mod E9": {
+   "params": ["both digits", "middle", "one", "with a note", "with a number", "without a note", "without a number"],
+   "songs": ["effect-E9-retrigger", "InstrSwapRetrigger", "PTOffsetRetrigger", "PTRetrigger"]
+  },
+  "mod EA": {
+   "params": ["both digits", "middle", "without a note", "without a number", "zero"],
+   "songs": ["effect-EA-fine-volume-up", "memory-EA-up"]
+  },
+  "mod EB": {
+   "params": ["both digits", "middle", "with a note", "with a number", "without a note", "without a number", "zero"],
+   "songs": ["effect-EB-fine-volume-down", "memory-EB-down"]
+  },
+  "mod EC": {"params": ["both digits", "middle", "with a note", "with a number"], "songs": ["effect-EC-cut"]},
+  "mod ED": {
+   "params": ["a digit F", "both digits", "edge", "middle", "one", "with a note", "with a number", "without a number"],
+   "songs": ["effect-ED-delay", "InstrDelay", "NoteDelay-NextRow", "PatternDelaysRetrig"]
+  },
+  "mod EE": {
+   "params": ["both digits", "middle", "one", "with a note", "with a number", "without a note", "without a number"],
+   "songs": ["effect-EE-row-delay", "DelayBreak", "PatternDelaysRetrig", "PTRetrigger"]
+  },
+  "mod EF": {"params": ["a digit F", "both digits", "edge", "with a note", "with a number"], "songs": ["effect-EF-invert-loop"]},
+  "mod F": {
+   "params": ["both digits", "middle", "with a note", "with a number", "without a note", "without a number", "zero"],
+   "songs": [
+    "effect-F-speed", "effect-F-tempo", "effect-F-vblank", "effect-F-quirk-vblank", "effect-F00-stop", "TempoChange",
+    "ticks-openmpt"
+   ]
+  },
+  "mptm #": {
+   "params": ["a digit F", "both digits", "edge", "middle", "without a note", "without a number"],
+   "songs": ["effect-T-tempo-extended", "effect-hash-extension", "effect-plus-finetune"]
+  },
+  "mptm *": {
+   "params": ["both digits", "middle", "with a note", "with a number", "without a note", "without a number"],
+   "songs": ["smooth-finetune-long-row", "effect-star-finetune-smooth"]
+  },
+  "mptm +": {"params": ["middle", "with a note", "with a number", "without a note", "without a number"], "songs": ["effect-plus-finetune"]},
+  "mptm :": {"params": ["both digits", "middle", "with a note", "with a number"], "songs": ["effect-colon-delay-cut"]},
+  "mptm A": {"params": ["middle", "with a note", "with a number", "without a note", "without a number"], "songs": ["effect-A-speed"]},
+  "mptm B": {
+   "params": ["middle", "with a note", "with a number", "without a note", "without a number"],
+   "songs": ["effect-B-position-jump", "loop-next-to-jump"]
+  },
+  "mptm C": {"params": ["middle", "with a note", "with a number"], "songs": ["effect-C-pattern-break"]},
+  "mptm D": {
+   "params": ["a digit F", "both digits", "middle", "with a note", "with a number", "without a note", "without a number", "zero"],
+   "songs": ["effect-D-down", "effect-D-fine"]
+  },
+  "mptm E": {
+   "params": ["a digit F", "both digits", "middle", "with a note", "with a number", "without a note", "without a number", "zero"],
+   "songs": ["effect-E-down", "effect-E-fine", "tuning-slide"]
+  },
+  "mptm F": {
+   "params": ["a digit F", "both digits", "middle", "one", "with a note", "with a number", "without a note", "without a number", "zero"],
+   "songs": ["effect-F-up", "effect-F-fine", "tuning-slide", "fm-slide-after-key-off"]
+  },
+  "mptm G": {
+   "params": ["middle", "with a note", "without a note", "without a number", "zero"],
+   "songs": ["effect-G-tone-porta", "effect-L-porta-and-slide", "effect-S1-glissando", "tuning-tone-porta", "memory-L-porta-slide"]
+  },
+  "mptm H": {
+   "params": ["both digits", "middle", "with a note", "with a number", "without a note", "without a number", "zero"],
+   "songs": ["effect-H-vibrato", "effect-K-vibrato-and-slide", "effect-S3-vibrato-wave", "volume-h-vibrato", "memory-K-vibrato-slide"]
+  },
+  "mptm I": {
+   "params": ["both digits", "middle", "with a note", "with a number", "without a note", "without a number", "zero"],
+   "songs": ["effect-I-tremor"]
+  },
+  "mptm J": {
+   "params": ["both digits", "middle", "with a note", "with a number", "without a note", "without a number", "zero"],
+   "songs": ["effect-J-arpeggio", "tuning-arpeggio"]
+  },
+  "mptm K": {
+   "params": ["middle", "without a note", "without a number", "zero"],
+   "songs": ["effect-K-vibrato-and-slide", "memory-K-vibrato-slide"]
+  },
+  "mptm L": {
+   "params": ["middle", "without a note", "without a number", "zero"],
+   "songs": ["effect-L-porta-and-slide", "memory-L-porta-slide"]
+  },
+  "mptm M": {
+   "params": ["both digits", "middle", "with a note", "with a number", "without a note", "without a number"],
+   "songs": ["effect-M-channel-volume"]
+  },
+  "mptm N": {
+   "params": ["a digit F", "both digits", "middle", "with a note", "with a number", "without a note", "without a number", "zero"],
+   "songs": ["effect-N-channel-slide", "memory-N-channel-slide"]
+  },
+  "mptm O": {
+   "params": ["middle", "one", "with a note", "with a number", "without a note", "without a number", "zero"],
+   "songs": ["effect-O-offset", "effect-SA-high-offset", "effect-hash-extension", "volume-o-cue", "memory-O-offset", "offset-without-note"]
+  },
+  "mptm P": {
+   "params": ["a digit F", "both digits", "middle", "with a note", "with a number", "without a note", "without a number", "zero"],
+   "songs": ["effect-P-panning-slide", "memory-P-pan-slide"]
+  },
+  "mptm Q": {
+   "params": ["both digits", "middle", "with a note", "with a number", "without a note", "without a number", "zero"],
+   "songs": ["effect-Q-retrigger"]
+  },
+  "mptm R": {
+   "params": ["both digits", "middle", "with a note", "with a number", "without a note", "without a number", "zero"],
+   "songs": ["effect-R-tremolo", "effect-S4-tremolo-wave"]
+  },
+  "mptm S": {
+   "params": ["a digit F", "both digits", "middle", "one", "with a note", "with a number", "without a note", "without a number", "zero"],
+   "songs": [
+    "smooth-finetune-long-row", "effect-S0-filter", "effect-S1-glissando", "effect-S2-finetune", "effect-S3-vibrato-wave",
+    "effect-S4-tremolo-wave", "effect-S5-panbrello-wave", "effect-S6-tick-delay", "effect-S70-past-notes",
+    "effect-S71-past-notes", "effect-S72-past-notes", "effect-S73-new-note", "effect-S74-new-note", "effect-S75-new-note",
+    "effect-S76-new-note", "effect-S77-S78-volume-envelope", "effect-S79-S7A-pan-envelope", "effect-S7B-S7C-pitch-envelope",
+    "effect-S7D-S7E-envelope-kind", "effect-S8-panning", "effect-S9-sound", "effect-S9-surround-all", "effect-SA-high-offset",
+    "effect-SB-pattern-loop", "effect-SC-cut", "effect-SD-delay", "effect-SE-row-delay", "effect-SF-macro", "loop-next-to-jump",
+    "macros"
+   ]
+  },
+  "mptm S0": {"params": ["one", "with a note", "with a number", "without a note", "without a number", "zero"], "songs": ["effect-S0-filter"]},
+  "mptm S1": {"params": ["both digits", "one", "with a note", "with a number"], "songs": ["effect-S1-glissando"]},
+  "mptm S2": {
+   "params": ["both digits", "middle", "with a note", "with a number", "without a note", "without a number"],
+   "songs": ["effect-S2-finetune"]
+  },
+  "mptm S3": {"params": ["both digits", "middle", "with a note", "with a number"], "songs": ["effect-S3-vibrato-wave"]},
+  "mptm S4": {"params": ["both digits", "middle", "with a note", "with a number"], "songs": ["effect-S4-tremolo-wave"]},
+  "mptm S5": {"params": ["both digits", "middle", "with a note", "with a number"], "songs": ["effect-S5-panbrello-wave"]},
+  "mptm S6": {
+   "params": ["both digits", "middle", "with a note", "with a number", "without a note", "without a number"],
+   "songs": ["smooth-finetune-long-row", "effect-S6-tick-delay"]
+  },
+  "mptm S7": {
+   "params": ["both digits", "middle", "one", "with a note", "with a number", "without a note", "without a number", "zero"],
+   "songs": [
+    "effect-S70-past-notes", "effect-S71-past-notes", "effect-S72-past-notes", "effect-S73-new-note", "effect-S74-new-note",
+    "effect-S75-new-note", "effect-S76-new-note", "effect-S77-S78-volume-envelope", "effect-S79-S7A-pan-envelope",
+    "effect-S7B-S7C-pitch-envelope", "effect-S7D-S7E-envelope-kind"
+   ]
+  },
+  "mptm S70": {"params": ["without a note", "without a number", "zero"], "songs": ["effect-S70-past-notes"]},
+  "mptm S71": {"params": ["both digits", "one", "without a note", "without a number"], "songs": ["effect-S71-past-notes"]},
+  "mptm S72": {"params": ["both digits", "middle", "without a note", "without a number"], "songs": ["effect-S72-past-notes"]},
+  "mptm S73": {"params": ["both digits", "middle", "with a note", "with a number"], "songs": ["effect-S73-new-note"]},
+  "mptm S74": {"params": ["both digits", "middle", "with a note", "with a number"], "songs": ["effect-S74-new-note"]},
+  "mptm S75": {"params": ["both digits", "middle", "with a note", "with a number"], "songs": ["effect-S75-new-note"]},
+  "mptm S76": {"params": ["both digits", "middle", "with a note", "with a number"], "songs": ["effect-S76-new-note"]},
+  "mptm S77": {"params": ["both digits", "middle", "without a note", "without a number"], "songs": ["effect-S77-S78-volume-envelope"]},
+  "mptm S78": {"params": ["both digits", "middle", "without a note", "without a number"], "songs": ["effect-S77-S78-volume-envelope"]},
+  "mptm S79": {"params": ["both digits", "middle", "without a note", "without a number"], "songs": ["effect-S79-S7A-pan-envelope"]},
+  "mptm S7A": {"params": ["both digits", "middle", "without a note", "without a number"], "songs": ["effect-S79-S7A-pan-envelope"]},
+  "mptm S7B": {"params": ["both digits", "middle", "without a note", "without a number"], "songs": ["effect-S7B-S7C-pitch-envelope"]},
+  "mptm S7C": {"params": ["both digits", "middle", "without a note", "without a number"], "songs": ["effect-S7B-S7C-pitch-envelope"]},
+  "mptm S7D": {"params": ["both digits", "middle", "without a note", "without a number"], "songs": ["effect-S7D-S7E-envelope-kind"]},
+  "mptm S7E": {"params": ["both digits", "middle", "without a note", "without a number"], "songs": ["effect-S7D-S7E-envelope-kind"]},
+  "mptm S8": {
+   "params": ["a digit F", "both digits", "edge", "with a note", "with a number", "without a note", "without a number", "zero"],
+   "songs": ["effect-S8-panning"]
+  },
+  "mptm S9": {
+   "params": [
+    "a digit F", "both digits", "edge", "middle", "one", "with a note", "with a number", "without a note", "without a number",
+    "zero"
+   ],
+   "songs": ["effect-S9-sound", "effect-S9-surround-all"]
+  },
+  "mptm S90": {"params": ["without a note", "without a number", "zero"], "songs": ["effect-S9-sound"]},
+  "mptm S91": {"params": ["both digits", "one", "with a note", "with a number"], "songs": ["effect-S9-sound", "effect-S9-surround-all"]},
+  "mptm S9A": {"params": ["both digits", "middle", "without a note", "without a number"], "songs": ["effect-S9-surround-all"]},
+  "mptm S9B": {"params": ["both digits", "middle", "without a note", "without a number"], "songs": ["effect-S9-surround-all"]},
+  "mptm S9E": {"params": ["both digits", "middle", "without a note", "without a number"], "songs": ["effect-S9-sound"]},
+  "mptm S9F": {"params": ["a digit F", "both digits", "edge", "without a note", "without a number"], "songs": ["effect-S9-sound"]},
+  "mptm SA": {"params": ["both digits", "one", "with a note", "with a number"], "songs": ["effect-SA-high-offset"]},
+  "mptm SB": {
+   "params": ["both digits", "middle", "one", "with a note", "with a number", "zero"],
+   "songs": ["effect-SB-pattern-loop", "loop-next-to-jump"]
+  },
+  "mptm SC": {"params": ["both digits", "middle", "with a note", "with a number", "zero"], "songs": ["effect-SC-cut"]},
+  "mptm SD": {"params": ["both digits", "middle", "with a note", "with a number", "zero"], "songs": ["effect-SD-delay"]},
+  "mptm SE": {
+   "params": ["both digits", "middle", "one", "with a note", "with a number", "without a note", "without a number"],
+   "songs": ["smooth-finetune-long-row", "effect-SE-row-delay"]
+  },
+  "mptm SF": {
+   "params": ["a digit F", "both digits", "one", "with a note", "with a number", "without a note", "without a number", "zero"],
+   "songs": ["effect-SF-macro", "macros"]
+  },
+  "mptm T": {
+   "params": ["both digits", "middle", "one", "with a note", "with a number", "without a note", "without a number", "zero"],
+   "songs": ["effect-T-tempo", "effect-T-tempo-extended", "memory-T"]
+  },
+  "mptm U": {
+   "params": ["both digits", "middle", "with a note", "with a number", "without a note", "without a number", "zero"],
+   "songs": ["effect-U-fine-vibrato"]
+  },
+  "mptm V": {
+   "params": ["middle", "with a note", "with a number", "without a note", "without a number"],
+   "songs": ["effect-V-global-volume"]
+  },
+  "mptm W": {
+   "params": ["a digit F", "both digits", "middle", "with a note", "with a number", "without a note", "without a number", "zero"],
+   "songs": ["effect-W-global-slide", "memory-W"]
+  },
+  "mptm X": {
+   "params": ["a digit F", "both digits", "edge", "middle", "with a note", "with a number", "without a note", "without a number"],
+   "songs": ["effect-S9-surround-all", "effect-X-panning"]
+  },
+  "mptm Y": {
+   "params": ["both digits", "middle", "with a note", "with a number", "without a note", "without a number", "zero"],
+   "songs": ["effect-S5-panbrello-wave", "effect-Y-panbrello"]
+  },
+  "mptm Z": {
+   "params": ["a digit F", "both digits", "middle", "with a note", "with a number", "without a note", "without a number"],
+   "songs": ["effect-SF-macro", "effect-Z-macro", "effect-backslash-smooth-macro", "macros"]
+  },
+  "mptm \\": {
+   "params": ["a digit F", "both digits", "middle", "without a note", "without a number"],
+   "songs": ["effect-backslash-smooth-macro", "macros"]
+  },
+  "s3m .": {"params": ["both digits", "middle", "with a note", "with a number"], "songs": ["NOP"]},
+  "s3m A": {
+   "params": ["middle", "with a note", "with a number", "without a note", "without a number"],
+   "songs": ["effect-A-speed", "muted-channel"]
+  },
+  "s3m B": {"params": ["middle", "with a note", "with a number"], "songs": ["effect-B-position-jump"]},
+  "s3m C": {"params": ["middle", "with a note", "with a number"], "songs": ["effect-C-pattern-break"]},
+  "s3m D": {
+   "params": ["a digit F", "both digits", "middle", "with a note", "with a number", "without a note", "without a number", "zero"],
+   "songs": ["effect-D-down", "effect-D-up", "effect-D-fine", "effect-D-fast", "effect-D0F", "ParamMemory"]
+  },
+  "s3m E": {
+   "params": ["a digit F", "both digits", "middle", "with a note", "with a number", "without a note", "without a number", "zero"],
+   "songs": ["effect-E-down", "effect-E-fine", "ParamMemory", "PatternDelaysRetrig", "PeriodLimit", "PeriodLimitUpper"]
+  },
+  "s3m F": {
+   "params": ["a digit F", "both digits", "middle", "with a note", "with a number", "without a note", "without a number", "zero"],
+   "songs": [
+    "effect-F-up", "effect-F-fine", "period-limit-stops", "LowPeriods", "FreqLimits", "PeriodLimit", "PortaAfterArp",
+    "RetrigSlide"
+   ]
+  },
+  "s3m G": {
+   "params": ["middle", "one", "with a note", "with a number", "without a note", "without a number", "zero"],
+   "songs": [
+    "after-glissando-rate", "effect-G-tone-porta", "effect-L-porta-and-slide", "effect-S1-glissando", "memory-L-porta-slide",
+    "PortaSmpChange", "TonePortamentoWithAdlibNote"
+   ]
+  },
+  "s3m H": {
+   "params": ["a digit F", "both digits", "middle", "with a note", "with a number", "without a note", "without a number", "zero"],
+   "songs": [
+    "effect-H-vibrato", "effect-K-vibrato-and-slide", "effect-S3-vibrato-wave", "memory-K-vibrato-slide", "St2Vibrato",
+    "NoCombinedSlidesOnFirstTick-Fast", "NoCombinedSlidesOnFirstTick-Normal", "VibratoTypeChange"
+   ]
+  },
+  "s3m I": {
+   "params": ["both digits", "middle", "with a note", "with a number", "without a note", "without a number", "zero"],
+   "songs": ["effect-I-tremor"]
+  },
+  "s3m J": {
+   "params": ["both digits", "middle", "with a note", "with a number", "without a note", "without a number", "zero"],
+   "songs": ["effect-J-arpeggio", "NOP", "PortaAfterArp"]
+  },
+  "s3m K": {
+   "params": ["a digit F", "both digits", "middle", "without a note", "without a number", "zero"],
+   "songs": [
+    "effect-K-vibrato-and-slide", "memory-K-vibrato-slide", "NoCombinedSlidesOnFirstTick-Fast",
+    "NoCombinedSlidesOnFirstTick-Normal"
+   ]
+  },
+  "s3m L": {
+   "params": ["middle", "without a note", "without a number", "zero"],
+   "songs": ["effect-L-porta-and-slide", "memory-L-porta-slide"]
+  },
+  "s3m M": {
+   "params": ["both digits", "middle", "with a note", "with a number", "without a note", "without a number"],
+   "songs": ["effect-M-channel-volume"]
+  },
+  "s3m N": {
+   "params": ["a digit F", "both digits", "middle", "with a note", "with a number", "without a note", "without a number", "zero"],
+   "songs": ["effect-N-channel-slide", "memory-N-channel-slide"]
+  },
+  "s3m O": {
+   "params": ["middle", "one", "with a note", "with a number", "zero"],
+   "songs": [
+    "after-offset-on-fm", "effect-O-offset", "effect-SA-high-offset", "memory-O-offset", "OffsetLoopWraparound",
+    "OffsetPastSampleEnd", "OxxMemory", "OxxMemoryWithRetrig"
+   ]
+  },
+  "s3m P": {
+   "params": ["a digit F", "both digits", "middle", "with a note", "with a number", "without a note", "without a number", "zero"],
+   "songs": ["effect-P-panning-slide", "memory-P-pan-slide"]
+  },
+  "s3m Q": {
+   "params": ["both digits", "middle", "one", "with a note", "with a number", "without a note", "without a number", "zero"],
+   "songs": ["effect-Q-retrigger", "fm-retrigger", "OxxMemoryWithRetrig", "RetrigAfterNoteCut", "RetrigSlide"]
+  },
+  "s3m R": {
+   "params": ["both digits", "middle", "with a note", "with a number", "without a note", "without a number", "zero"],
+   "songs": ["effect-R-tremolo", "effect-S4-tremolo-wave"]
+  },
+  "s3m S": {
+   "params": ["a digit F", "both digits", "middle", "one", "with a note", "with a number", "without a note", "without a number", "zero"],
+   "songs": [
+    "after-glissando-rate", "effect-S0-filter", "effect-S1-glissando", "effect-S2-finetune", "effect-S3-vibrato-wave",
+    "effect-S4-tremolo-wave", "effect-S5-panbrello-wave", "effect-S6-tick-delay", "effect-S7-nna", "effect-S8-panning",
+    "effect-S9-sound", "effect-SA-high-offset", "effect-SB-pattern-loop", "effect-SC-cut", "effect-SD-delay",
+    "effect-SE-row-delay", "effect-SF-macro", "LoopReset", "PatternDelays", "PatternDelaysRetrig", "weirdloop"
+   ]
+  },
+  "s3m S0": {"params": ["one", "with a note", "with a number", "without a note", "without a number", "zero"], "songs": ["effect-S0-filter"]},
+  "s3m S1": {"params": ["both digits", "one", "with a note", "with a number"], "songs": ["after-glissando-rate", "effect-S1-glissando"]},
+  "s3m S2": {
+   "params": ["both digits", "middle", "with a note", "with a number", "without a note", "without a number"],
+   "songs": ["effect-S2-finetune"]
+  },
+  "s3m S3": {"params": ["both digits", "middle", "with a note", "with a number"], "songs": ["effect-S3-vibrato-wave"]},
+  "s3m S4": {"params": ["both digits", "middle", "with a note", "with a number"], "songs": ["effect-S4-tremolo-wave"]},
+  "s3m S5": {"params": ["both digits", "middle", "with a note", "with a number"], "songs": ["effect-S5-panbrello-wave"]},
+  "s3m S6": {"params": ["both digits", "middle", "with a note", "with a number"], "songs": ["effect-S6-tick-delay"]},
+  "s3m S7": {"params": ["both digits", "middle", "with a note", "with a number", "zero"], "songs": ["effect-S7-nna"]},
+  "s3m S70": {"params": ["with a note", "with a number", "zero"], "songs": ["effect-S7-nna"]},
+  "s3m S73": {"params": ["both digits", "middle", "with a note", "with a number"], "songs": ["effect-S7-nna"]},
+  "s3m S77": {"params": ["both digits", "middle", "with a note", "with a number"], "songs": ["effect-S7-nna"]},
+  "s3m S8": {
+   "params": ["a digit F", "both digits", "edge", "with a note", "with a number", "without a note", "without a number", "zero"],
+   "songs": ["effect-S8-panning"]
+  },
+  "s3m S9": {
+   "params": [
+    "a digit F", "both digits", "edge", "middle", "one", "with a note", "with a number", "without a note", "without a number",
+    "zero"
+   ],
+   "songs": ["effect-S9-sound"]
+  },
+  "s3m S90": {"params": ["without a note", "without a number", "zero"], "songs": ["effect-S9-sound"]},
+  "s3m S91": {"params": ["both digits", "one", "with a note", "with a number"], "songs": ["effect-S9-sound"]},
+  "s3m S9E": {"params": ["both digits", "middle", "without a note", "without a number"], "songs": ["effect-S9-sound"]},
+  "s3m S9F": {"params": ["a digit F", "both digits", "edge", "without a note", "without a number"], "songs": ["effect-S9-sound"]},
+  "s3m SA": {"params": ["both digits", "one", "with a note", "with a number"], "songs": ["effect-SA-high-offset"]},
+  "s3m SB": {
+   "params": ["both digits", "middle", "one", "with a note", "with a number", "without a note", "without a number", "zero"],
+   "songs": ["effect-SB-pattern-loop", "LoopReset", "weirdloop"]
+  },
+  "s3m SC": {
+   "params": ["both digits", "one", "with a note", "with a number", "without a note", "without a number", "zero"],
+   "songs": ["effect-SC-cut"]
+  },
+  "s3m SD": {"params": ["both digits", "middle", "with a note", "with a number", "zero"], "songs": ["effect-SD-delay"]},
+  "s3m SE": {
+   "params": ["both digits", "middle", "one", "with a note", "with a number", "without a note", "without a number"],
+   "songs": ["effect-SE-row-delay", "PatternDelays", "PatternDelaysRetrig"]
+  },
+  "s3m SF": {"params": ["a digit F", "both digits", "one", "with a note", "with a number"], "songs": ["effect-SF-macro"]},
+  "s3m T": {
+   "params": ["a digit F", "both digits", "edge", "middle", "with a note", "with a number", "without a note", "without a number", "zero"],
+   "songs": ["effect-T-tempo", "muted-channel", "tempo-clamp"]
+  },
+  "s3m U": {
+   "params": ["a digit F", "both digits", "middle", "with a note", "with a number", "without a note", "without a number", "zero"],
+   "songs": ["effect-U-fine-vibrato", "VibratoTypeChange"]
+  },
+  "s3m V": {
+   "params": ["middle", "with a note", "with a number", "without a note", "without a number"],
+   "songs": ["effect-V-global-volume"]
+  },
+  "s3m W": {
+   "params": ["a digit F", "both digits", "middle", "with a note", "with a number", "without a note", "without a number", "zero"],
+   "songs": ["effect-W-global-slide", "memory-W"]
+  },
+  "s3m X": {
+   "params": ["both digits", "middle", "with a note", "with a number", "without a note", "without a number"],
+   "songs": ["effect-X-panning"]
+  },
+  "s3m Y": {
+   "params": ["both digits", "middle", "with a note", "with a number", "without a note", "without a number", "zero"],
+   "songs": ["effect-Y-panbrello", "effect-S5-panbrello-wave"]
+  },
+  "s3m Z": {
+   "params": ["a digit F", "both digits", "middle", "with a note", "with a number", "without a note", "without a number"],
+   "songs": ["effect-Z-macro", "effect-SF-macro"]
+  },
+  "xm #": {"params": ["middle", "without a note", "without a number"], "songs": ["effect-9-offset-extended"]},
+  "xm 0": {
+   "params": ["both digits", "middle", "with a note", "with a number", "without a note", "without a number", "zero"],
+   "songs": ["effect-0-arpeggio", "Arpeggio", "ArpeggioClamp", "ArpSlide"]
+  },
+  "xm 1": {
+   "params": ["a digit F", "middle", "with a note", "with a number", "without a note", "without a number", "zero"],
+   "songs": ["effect-1-up", "ArpSlide", "FreqWraparound", "Glissando", "Porta-LinkMem"]
+  },
+  "xm 2": {
+   "params": ["a digit F", "both digits", "edge", "middle", "with a note", "with a number", "without a note", "without a number", "zero"],
+   "songs": ["effect-2-down", "FreqWraparound", "Porta-LinkMem", "PortaResetDirection"]
+  },
+  "xm 3": {
+   "params": [
+    "a digit F", "both digits", "edge", "middle", "one", "with a note", "with a number", "without a note", "without a number",
+    "zero"
+   ],
+   "songs": [
+    "after-porta-first", "effect-3-tone-porta", "effect-5-porta-and-slide", "effect-E3-glissando", "memory-5-porta-slide",
+    "3xxins", "3xx-no-old-samp", "FadeoutPickup", "Glissando", "Off-Porta", "Pickup", "PortaDelay", "PortaJustStoppedNote",
+    "Porta-Pickup", "PortaResetDirection", "SamplePortaInInstrument", "TonePortamentoMemory"
+   ]
+  },
+  "xm 4": {
+   "params": ["a digit F", "both digits", "middle", "with a note", "with a number", "without a note", "without a number", "zero"],
+   "songs": [
+    "after-porta-first", "after-off-number-waits", "after-silence-vibrato", "effect-4-vibrato", "effect-6-vibrato-and-slide",
+    "effect-E4-vibrato-wave", "memory-6-vibrato-slide", "TremoloVibrato", "VibratoDouble", "VibratoWaveforms"
+   ]
+  },
+  "xm 5": {
+   "params": ["both digits", "middle", "with a note", "without a note", "without a number", "zero"],
+   "songs": ["after-off-number-waits", "effect-5-porta-and-slide", "memory-5-porta-slide"]
+  },
+  "xm 6": {
+   "params": ["middle", "without a note", "without a number", "zero"],
+   "songs": ["effect-6-vibrato-and-slide", "memory-6-vibrato-slide"]
+  },
+  "xm 7": {
+   "params": ["both digits", "middle", "with a note", "with a number", "without a note", "without a number", "zero"],
+   "songs": ["effect-7-tremolo", "effect-E7-tremolo-wave", "TremoloVibrato", "TremoloWaveforms"]
+  },
+  "xm 8": {
+   "params": ["a digit F", "both digits", "edge", "middle", "with a note", "with a number", "without a note", "without a number"],
+   "songs": ["effect-8-panning", "DelayVolume", "FT2PanLaw", "keyoff+instr", "PanMemory", "PanMemory2"]
+  },
+  "xm 9": {
+   "params": ["middle", "one", "with a note", "with a number", "without a note", "without a number", "zero"],
+   "songs": ["effect-9-offset", "effect-9-offset-extended", "3xx-no-old-samp", "OffsetRange", "OffsetWithoutNote", "porta-offset"]
+  },
+  "xm A": {
+   "params": ["both digits", "middle", "with a note", "with a number", "without a note", "without a number", "zero"],
+   "songs": ["effect-A-down", "effect-A-up"]
+  },
+  "xm B": {
+   "params": ["middle", "with a note", "with a number", "without a note", "without a number"],
+   "songs": ["effect-B-position-jump", "PatLoop-Jumps"]
+  },
+  "xm C": {
+   "params": ["both digits", "middle", "with a note", "with a number", "without a note", "without a number"],
+   "songs": ["effect-C-volume", "NoteOffVolume"]
+  },
+  "xm D": {
+   "params": ["both digits", "middle", "one", "with a note", "with a number", "without a note", "without a number", "zero"],
+   "songs": ["effect-D-pattern-break", "PatLoop-Break", "PatLoop-Various"]
+  },
+  "xm E": {
+   "params": ["a digit F", "both digits", "middle", "one", "with a note", "with a number", "without a note", "without a number", "zero"],
+   "songs": [
+    "after-silence-vibrato", "effect-E0-filter", "effect-E1-fine-up", "effect-E2-fine-down", "effect-E3-glissando",
+    "effect-E4-vibrato-wave", "effect-E5-finetune", "effect-E6-pattern-loop", "effect-E7-tremolo-wave", "effect-E8-panning",
+    "effect-E9-retrigger", "effect-EA-EB-fine-volume", "effect-EC-cut", "effect-ED-delay", "effect-EE-row-delay",
+    "effect-EF-macro", "delay1", "delay2", "delay3", "DelayCombination", "delaycut", "DelayVolume", "E90", "envretrig",
+    "finetune", "FineVol-LinkMem", "Glissando", "NoteOffFadeNoEnv", "OffDelay", "PanOff", "PatLoop-Break", "PatLoop-Infinite",
+    "PatLoop-Jumps", "PatLoop-Nested", "PatLoop-Overflow", "PatLoop-Various", "PatLoop-Weird", "PatternDelay-NoteDelay",
+    "PatternDelays", "PatternDelaysRetrig", "PortaDelay", "porta-delay", "RetrigTick0", "TremoloVibrato", "TremoloWaveforms",
+    "VibratoWaveforms", "VolColDelay"
+   ]
+  },
+  "xm E0": {"params": ["one", "with a note", "with a number", "without a note", "without a number", "zero"], "songs": ["effect-E0-filter"]},
+  "xm E1": {
+   "params": ["both digits", "middle", "with a note", "with a number", "without a note", "without a number", "zero"],
+   "songs": ["effect-E1-fine-up"]
+  },
+  "xm E2": {
+   "params": ["both digits", "middle", "with a note", "with a number", "without a note", "without a number", "zero"],
+   "songs": ["effect-E2-fine-down"]
+  },
+  "xm E3": {"params": ["both digits", "one", "with a note", "with a number"], "songs": ["effect-E3-glissando", "Glissando"]},
+  "xm E4": {
+   "params": ["both digits", "middle", "one", "with a note", "with a number", "without a note", "without a number", "zero"],
+   "songs": ["after-silence-vibrato", "effect-E4-vibrato-wave", "VibratoWaveforms"]
+  },
+  "xm E5": {
+   "params": ["a digit F", "both digits", "edge", "with a note", "with a number", "without a note", "without a number", "zero"],
+   "songs": ["effect-E5-finetune", "finetune"]
+  },
+  "xm E6": {
+   "params": ["both digits", "middle", "one", "with a note", "with a number", "without a note", "without a number", "zero"],
+   "songs": [
+    "effect-E6-pattern-loop", "PatLoop-Break", "PatLoop-Infinite", "PatLoop-Jumps", "PatLoop-Nested", "PatLoop-Overflow",
+    "PatLoop-Various", "PatLoop-Weird"
+   ]
+  },
+  "xm E7": {
+   "params": ["both digits", "middle", "one", "with a note", "with a number", "zero"],
+   "songs": ["effect-E7-tremolo-wave", "TremoloVibrato", "TremoloWaveforms"]
+  },
+  "xm E8": {
+   "params": ["a digit F", "both digits", "edge", "with a note", "with a number", "without a note", "without a number", "zero"],
+   "songs": ["effect-E8-panning"]
+  },
+  "xm E9": {
+   "params": ["both digits", "middle", "with a note", "with a number", "without a note", "without a number", "zero"],
+   "songs": ["effect-E9-retrigger", "E90", "RetrigTick0"]
+  },
+  "xm EA": {
+   "params": ["both digits", "middle", "with a note", "with a number", "without a note", "without a number", "zero"],
+   "songs": ["effect-EA-EB-fine-volume", "FineVol-LinkMem"]
+  },
+  "xm EB": {
+   "params": ["both digits", "middle", "without a note", "without a number", "zero"],
+   "songs": ["effect-EA-EB-fine-volume", "FineVol-LinkMem"]
+  },
+  "xm EC": {"params": ["both digits", "one", "with a note", "with a number", "zero"], "songs": ["effect-EC-cut"]},
+  "xm ED": {
+   "params": ["both digits", "middle", "one", "with a note", "with a number", "without a note", "without a number", "zero"],
+   "songs": [
+    "effect-ED-delay", "delay1", "delay2", "delay3", "DelayCombination", "delaycut", "DelayVolume", "envretrig",
+    "NoteOffFadeNoEnv", "OffDelay", "PanOff", "PatternDelay-NoteDelay", "PortaDelay", "porta-delay", "VolColDelay"
+   ]
+  },
+  "xm EE": {
+   "params": ["both digits", "middle", "one", "with a note", "with a number", "without a note", "without a number", "zero"],
+   "songs": ["effect-EE-row-delay", "DelayCombination", "PatternDelay-NoteDelay", "PatternDelays", "PatternDelaysRetrig"]
+  },
+  "xm EF": {"params": ["a digit F", "both digits", "one", "with a note", "with a number"], "songs": ["effect-EF-macro"]},
+  "xm F": {
+   "params": ["both digits", "middle", "with a note", "with a number", "without a note", "without a number"],
+   "songs": ["effect-F-speed", "effect-F-tempo"]
+  },
+  "xm G": {
+   "params": ["middle", "with a note", "with a number", "without a note", "without a number"],
+   "songs": ["effect-G-global-volume", "GlobalVolume"]
+  },
+  "xm H": {
+   "params": ["middle", "with a note", "with a number", "without a note", "without a number", "zero"],
+   "songs": ["effect-H-global-slide", "memory-H"]
+  },
+  "xm K": {
+   "params": ["middle", "one", "with a note", "with a number", "without a note", "without a number", "zero"],
+   "songs": ["after-off-number-waits", "effect-K-key-off", "key_off", "KeyOff2"]
+  },
+  "xm L": {"params": ["middle", "without a note", "without a number"], "songs": ["effect-L-envelope-position", "SetEnvPos"]},
+  "xm P": {
+   "params": ["middle", "with a note", "with a number", "without a note", "without a number", "zero"],
+   "songs": ["effect-P-panning-slide", "PanSlideMem", "PanSlideZero"]
+  },
+  "xm R": {
+   "params": ["both digits", "middle", "with a note", "with a number", "without a note", "without a number", "zero"],
+   "songs": ["effect-R-retrigger", "retrig", "RetrigFade"]
+  },
+  "xm T": {
+   "params": ["both digits", "middle", "with a note", "with a number", "without a note", "without a number", "zero"],
+   "songs": ["effect-T-tremor", "Tremor", "TremorInstr", "TremorRecover"]
+  },
+  "xm X": {
+   "params": ["both digits", "middle", "with a note", "with a number", "without a note", "without a number"],
+   "songs": ["effect-X1-X2-extra-fine", "other-x-commands", "memory-X1-up", "memory-X2-down", "PatternDelaysRetrig"]
+  },
+  "xm X1": {
+   "params": ["both digits", "middle", "with a note", "with a number", "without a note", "without a number", "zero"],
+   "songs": ["effect-X1-X2-extra-fine", "memory-X1-up", "PatternDelaysRetrig"]
+  },
+  "xm X2": {
+   "params": ["both digits", "middle", "without a note", "without a number", "zero"],
+   "songs": ["effect-X1-X2-extra-fine", "memory-X2-down"]
+  },
+  "xm X9": {"params": ["both digits", "one", "with a note", "with a number"], "songs": ["other-x-commands"]},
+  "xm Y": {
+   "params": ["both digits", "middle", "with a note", "with a number", "without a note", "without a number", "zero"],
+   "songs": ["effect-Y-panbrello"]
+  },
+  "xm Z": {
+   "params": ["a digit F", "both digits", "middle", "with a note", "with a number", "without a note", "without a number"],
+   "songs": ["effect-EF-macro", "effect-Z-macro", "effect-backslash-smooth-macro"]
+  },
+  "xm \\": {"params": ["middle", "without a note", "without a number"], "songs": ["effect-backslash-smooth-macro"]}
+ },
+ "volumes": {
+  "it a": ["volume-a-b-fine", "VolColMemory"],
+  "it b": ["volume-a-b-fine", "FineVolColSlide"],
+  "it c": ["volume-c-d-slides", "SlideDelay", "VolColMemory", "VolColNoSlideMemoryPropagation"],
+  "it d": ["volume-c-d-slides"],
+  "it e": ["volume-f-e-porta"],
+  "it f": ["volume-f-e-porta", "DoubleSlide"],
+  "it g": ["volume-g-tone-porta", "CarryCompatGxxPortaWithIns", "DoubleSlideCompatGxx", "porta-offset", "SCx-Reset"],
+  "it h": ["after-both-vibratos-nna", "volume-h-vibrato", "VibratoDouble"],
+  "it p": ["volume-p", "pan-ends-surround"],
+  "it v": [
+   "effect-D-up", "effect-D-fine", "effect-D-both", "effect-R-tremolo", "effect-S4-tremolo-wave", "volume-v", "volume-c-d-slides",
+   "volume-a-b-fine", "cut-stops", "fltmacro", "NoMapEffects", "NoteOffInstr", "swing1", "swing2", "tickdelay", "tremolo",
+   "VolColMemory", "VolColNoSlideMemoryPropagation", "Volume-Macro-Letters"
+  ],
+  "mptm a": ["volume-a-b-fine"],
+  "mptm b": ["volume-a-b-fine"],
+  "mptm c": ["volume-c-d-slides"],
+  "mptm d": ["volume-c-d-slides"],
+  "mptm e": ["volume-f-e-porta"],
+  "mptm f": ["volume-f-e-porta"],
+  "mptm g": ["volume-g-tone-porta"],
+  "mptm h": ["volume-h-vibrato"],
+  "mptm o": ["volume-o-cue"],
+  "mptm p": ["volume-p"],
+  "mptm v": ["effect-D-fine", "effect-R-tremolo", "effect-S4-tremolo-wave", "volume-v", "volume-c-d-slides", "volume-a-b-fine"],
+  "s3m p": ["volume-p"],
+  "s3m v": [
+   "effect-D-up", "effect-D-fine", "effect-R-tremolo", "effect-S4-tremolo-wave", "volume-v", "AdlibZeroVolumeNote",
+   "RetrigAfterNoteCut"
+  ],
+  "xm a": ["volume-a-b-fine"],
+  "xm b": ["volume-a-b-fine"],
+  "xm c": ["volume-c-d-slides"],
+  "xm d": ["volume-c-d-slides", "VolColDelay"],
+  "xm g": ["volume-g-tone-porta", "PortaDelay", "porta-delay", "porta-offset", "TonePortamentoMemory"],
+  "xm h": ["volume-u-h-vibrato", "VibratoCombinations", "VibratoDouble"],
+  "xm l": ["volume-l-r-pan", "PanSlideZero"],
+  "xm p": ["volume-p", "FT2PanLaw", "PanOff"],
+  "xm r": ["volume-l-r-pan", "PanSlideMem", "PanSlideZero"],
+  "xm u": ["volume-u-h-vibrato", "VibratoCombinations"],
+  "xm v": [
+   "effect-7-tremolo", "effect-A-up", "effect-E7-tremolo-wave", "effect-EA-EB-fine-volume", "volume-v", "volume-c-d-slides",
+   "volume-a-b-fine", "slow-ramps", "delay1", "DelayVolume", "FadeoutPickup", "FineVol-LinkMem", "keyoff+instr", "NoteOff",
+   "NoteOff2", "NoteOffFadeNoEnv", "retrig", "SamplePortaInInstrument", "TremoloVibrato", "TremoloWaveforms", "VolColDelay"
+  ]
+ },
+ "quirks": {
+  "apply-offset-without-note": ["mptm/offset-without-note"],
+  "apply-upper-period-limit": ["s3m/PeriodLimitUpper"],
+  "continue-sample-without-instr": ["mptm/note-without-number"],
+  "ft2-arpeggio": ["xm/effect-0-arpeggio", "xm/ArpeggioClamp"],
+  "ft2-autovibrato-abort": ["xm/AutoVibratoSweepKeyOff"],
+  "ft2-e60-restart": ["xm/PatLoop-Weird"],
+  "ft2-envelope-escape": ["xm/EnvLoops"],
+  "ft2-finetune-precision": ["xm/Finetune-Precision"],
+  "ft2-keep-porta-target": ["xm/Porta-Pickup"],
+  "ft2-key-off": ["xm/key_off"],
+  "ft2-mod-tremolo-ramp-waveform": ["xm/TremoloVibrato"],
+  "ft2-note-delay-without-instr": ["xm/DelayVolume"],
+  "ft2-note-off-flags": ["xm/NoteOffFadeNoEnv"],
+  "ft2-offset-memory-requires-note": ["xm/OffsetWithoutNote"],
+  "ft2-out-of-range-delay": ["xm/DelayCombination"],
+  "ft2-pan-slide": ["xm/PanSlideZero"],
+  "ft2-pan-sustain-release": ["xm/PanSustainRelease"],
+  "ft2-pan-with-delayed-note-off": ["xm/PanOff"],
+  "ft2-pattern-loop-with-jumps": ["xm/PatLoop-Break"],
+  "ft2-periods": ["xm/FreqWraparound"],
+  "ft2-porta-delay": ["xm/PortaDelay"],
+  "ft2-porta-direction": ["xm/PortaResetDirection"],
+  "ft2-porta-ignore-instr": ["xm/3xxins"],
+  "ft2-porta-memory": ["xm/Porta-LinkMem"],
+  "ft2-porta-no-note": ["xm/3xx-no-old-samp"],
+  "ft2-process-silent": ["xm/FadeoutPickup"],
+  "ft2-ramping": ["xm/slow-ramps"],
+  "ft2-reload-sample-settings": ["xm/keyoff+instr"],
+  "ft2-restrict-x-command": ["xm/other-x-commands"],
+  "ft2-retrig-with-note-delay": ["xm/delay1"],
+  "ft2-retrigger": ["xm/E90"],
+  "ft2-set-pan-position": ["xm/SetEnvPos"],
+  "ft2-st3-offset-out-of-range": ["s3m/OffsetPastSampleEnd", "xm/3xx-no-old-samp"],
+  "ft2-transpose": ["xm/NoteLimit"],
+  "ft2-tremor": ["xm/Tremor"],
+  "ft2-vol-col-delay": ["xm/VolColDelay"],
+  "ft2-vol-col-memory": ["xm/PanSlideZero"],
+  "ft2-vol-col-vibrato": ["xm/volume-u-h-vibrato"],
+  "gus-loop-wrap": ["s3m/OffsetLoopWraparound"],
+  "imprecise-ping-pong-loops": ["it/after-older-ping-pong"],
+  "it-arpeggio": ["it/effect-J-while-sliding"],
+  "it-carry-after-off": ["it/carry-after-off"],
+  "it-carry-compat-gxx": ["it/CarryCompatGxxPortaWithIns"],
+  "it-clear-old-note-after-cut": ["it/scx"],
+  "it-clear-porta-target": ["it/goal-forgotten"],
+  "it-cut-stops": ["it/cut-stops"],
+  "it-dct": ["it/dct_smp_note_test"],
+  "it-do-not-override-channel-pan": ["it/PanResetInstr"],
+  "it-double-portamento-slides": ["it/DoubleSlide"],
+  "it-empty-map": ["it/empty-key"],
+  "it-empty-map-ignores-cell": ["it/NoMapEffects"],
+  "it-envelope-position": ["it/EnvOffLength"],
+  "it-envelope-reset": ["it/EnvReset"],
+  "it-filter": ["it/env-flt-max", "it/FilterEnvReset"],
+  "it-filter-reset-porta": ["it/FilterPortaSmpChange"],
+  "it-first-tick-handling": ["it/SlideDelay"],
+  "it-ft2-pattern-loop": ["it/loops-of-two-channels"],
+  "it-high-offset-no-retrig": ["it/high-offset-alone"],
+  "it-initial-note-memory": ["it/InitialNoteMemory"],
+  "it-instr-with-off": ["it/noteoff2"],
+  "it-instr-without-note-cut": ["it/number-after-cut"],
+  "it-loop-target": ["it/effect-SB-target"],
+  "it-multisample": ["it/freqreset-noins"],
+  "it-multisample-number": ["it/InstrAfterMultisamplePorta"],
+  "it-nna-reset": ["it/s7xinsnum"],
+  "it-no-surround-pan": ["it/surround-pan"],
+  "it-no-sustain-on-porta": ["it/SampleSustainAfterPorta"],
+  "it-note-cut-with-porta": ["it/SCx-Reset"],
+  "it-off-instr-old-fx": ["it/ResetEnvNoteOffOldFx"],
+  "it-offset": ["it/offset-past-end-old"],
+  "it-offset-with-instr-number": ["it/OffsetWithInstr"],
+  "it-out-of-range-delay": ["it/tickdelay"],
+  "it-panbrello-hold": ["it/PanbrelloHold"],
+  "it-panning-reset": ["it/PanReset"],
+  "it-pattern-loop-break": ["it/loop-left-open"],
+  "it-pattern-loop-with-jumps": ["it/LoopBreak"],
+  "it-pattern-loop-with-jumps-old": ["mptm/loop-next-to-jump"],
+  "it-pingpong-keep": ["it/way-kept"],
+  "it-pingpong-mode": ["it/Bidi-Loops"],
+  "it-pitch-pan": ["it/PitchPanReset"],
+  "it-porta-instrument": ["it/PortaInsNumCompat"],
+  "it-porta-memory-share": ["it/shared-slides"],
+  "it-porta-no-note": ["it/Fade-Porta"],
+  "it-porta-target-reached": ["it/goal-reached"],
+  "it-portamento-swap-resets-pos": ["it/swaptest"],
+  "it-real-note": ["it/written-note"],
+  "it-retrig-short": ["it/retrig-short"],
+  "it-retrigger": ["it/effect-Q-retrigger"],
+  "it-sample-and-hold-panbrello": ["it/RandomWaveform"],
+  "it-stopped-filter-env-at-start": ["it/S7B_StillAppliesFilter"],
+  "it-swing": ["it/swing3"],
+  "it-tremor": ["it/effect-I-tremor"],
+  "it-vol-col-memory": ["it/FineVolColSlide"],
+  "it-vol-col-no-slide-propagation": ["it/VolColNoSlideMemoryPropagation"],
+  "it-waves": ["it/effect-H-vibrato"],
+  "keep-off-on-porta": ["xm/Off-Porta", "it/Off-Porta"],
+  "legacy-release-node": ["mptm/release-node"],
+  "mod-break-cancel": ["mod/PatternJump"],
+  "mod-ignore-panning": ["mod/effect-8-panning"],
+  "mod-one-shot-loops": ["mod/loop-after-whole-sample"],
+  "mod-out-of-range-note-delay": ["mod/NoteDelay-NextRow"],
+  "mod-row-delay-break": ["mod/DelayBreak"],
+  "mod-sample-swap": ["mod/PortaSmpChange"],
+  "mod-tempo-second-tick": ["mod/effect-F-tempo"],
+  "mod-vblank": ["mod/effect-F-quirk-vblank"],
+  "mpt-old-swing-behaviour": ["mptm/swing-of-older-openmpt"],
+  "opl-beating-oscillators": ["mptm/fm-beating"],
+  "opl-flexible-note-off": ["mptm/fm-fade"],
+  "opl-nna": ["mptm/fm-new-note-action"],
+  "opl-no-reset-at-envelope-end": ["mptm/fm-envelope-end"],
+  "opl-real-retrig": ["s3m/fm-retrigger"],
+  "opl-stop-0hz": ["mptm/fm-slide-after-key-off"],
+  "pan-override": ["it/pan-ends-surround"],
+  "per-channel-global-vol-slide": ["it/global-slide-memory"],
+  "periods-are-hertz": ["it/amiga-slides"],
+  "pt-arpeggio-wrap": ["mod/ArpWraparound"],
+  "pt-clear-first-word": ["mod/first-word"],
+  "pt-no-tick0-vibrato": ["mod/effect-4-vibrato"],
+  "pt-offset": ["mod/ptoffset"],
+  "release-node-past-sustain-bug": ["mptm/release-node"],
+  "row-delay-with-note-delay": ["mod/PatternDelaysRetrig", "xm/PatternDelay-NoteDelay", "it/PatternDelay-NoteDelay"],
+  "s3m-ignore-combined-fine-slides": ["s3m/NoCombinedSlidesOnFirstTick-Fast", "s3m/NoCombinedSlidesOnFirstTick-Normal"],
+  "s3m-low-periods": ["s3m/LowPeriods"],
+  "slides-at-speed1": ["it/slides-at-speed-1"],
+  "st2-vibrato": ["s3m/St2Vibrato"],
+  "st3-cut-0": ["s3m/effect-SC-cut"],
+  "st3-effect-memory": ["s3m/NOP", "s3m/ParamMemory"],
+  "st3-limit-period": ["s3m/period-limit-stops"],
+  "st3-no-muted-channels": ["s3m/muted-channel"],
+  "st3-offset-no-instr": ["s3m/OxxMemory"],
+  "st3-porta-after-arpeggio": ["s3m/PortaAfterArp"],
+  "st3-porta-sample": ["s3m/PortaSmpChange"],
+  "st3-retrig-after-note-cut": ["s3m/RetrigAfterNoteCut"],
+  "st3-sample-swap": ["s3m/sample-swap"],
+  "st3-tone-porta-with-adlib-note": ["s3m/TonePortamentoWithAdlibNote"],
+  "st3-vibrato-memory": ["s3m/VibratoTypeChange"],
+  "tempo-clamp": ["it/tempo-clamp"]
+ },
+ "silent": {
+  "reserved": "not a behaviour",
+  "midi-cc-bug-emulation": "only what goes to a plugin: KH-04",
+  "old-midi-pitch-bends": "only what goes to a plugin: KH-04",
+  "midi-volume-on-note-off-bug": "only what goes to a plugin: KH-04",
+  "midi-notes-from-channel-plugin": "only what goes to a plugin: KH-04",
+  "plugin-ignore-tone-portamento": "only what goes to a plugin: KH-04",
+  "plugin-default-program-and-bank1": "only what goes to a plugin: KH-04",
+  "legacy-plugin-nna-behaviour": "only what goes to a plugin: KH-04",
+  "plugin-instrument-mix": "only how a plugin is mixed: KH-04",
+  "legacy-ppq-pos": "AMPLE gives plugins no song position",
+  "it-vol-col-fine-portamento": "it is about a slide of E0 and more, and the volume column has no more than 9",
+  "st3-one-loop-state": "OpenMPT asks for it in S3M only, where it is always on (PatternLoop in Snd_fx.cpp)",
+  "opl-off-on-note": "without it opl-stop-0hz puts the key up at the same place (Snd_fx.cpp 2212-2216), and every S3M has both"
+ }
+}

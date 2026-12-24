@@ -32,10 +32,13 @@ public sealed partial class SongDocument
         DockPanel.SetDock(play, Dock.Left);
         top.Children.Add(play);
         DockPanel.SetDock(top, Dock.Top);
+        Button snap = SnapButton();
+        DockPanel.SetDock(snap, Dock.Left);
+        top.Children.Insert(0, snap);
         host.Children.Add(top);
         DockPanel.SetDock(floatBake, Dock.Top);
         host.Children.Add(floatBake);
-        host.Children.Add(view);
+        host.Children.Add(DressRoll(view));
         return host;
     }
 
@@ -48,7 +51,8 @@ public sealed partial class SongDocument
     /// <param name="block">The clip.</param>
     /// <param name="source">Where its notes come from.</param>
     /// <param name="owner">The window the question belongs to, or null for the main window.</param>
-    public void MakeNotesEditable(string block, ClipNotesSource source, Window? owner = null)
+    /// <param name="ask">Whether a melody or chords is written out only after a question; the frame over the roll asked already.</param>
+    public void MakeNotesEditable(string block, ClipNotesSource source, Window? owner = null, bool ask = true)
     {
         if (source == ClipNotesSource.Pipeline)
         {
@@ -64,15 +68,19 @@ public sealed partial class SongDocument
         }
 
         string line = RollBake.WrittenLine(node) ?? "melody";
-        if (WriteOutAsk is { } answer)
+        if (!ask)
+        {
+            // no second question
+        }
+        else if (WriteOutAsk is { } answer)
         {
             if (!answer(block, made.Count)) return;
         }
-        else if ((owner ?? Window.GetWindow(this)) is { } ask)
+        else if ((owner ?? Window.GetWindow(this)) is { } asker)
         {
             string message = $"{block} is written with {line}. The roll edits notes, so the clip is written out as {made.Count} notes and the {line} line is removed. "
                 + $"This is one change: Undo brings the {line} back.";
-            if (ChoiceDialog.Ask(ask, "Write the clip as notes?", message, [$"Write {made.Count} notes", "Cancel"]) != 0) return;
+            if (ChoiceDialog.Ask(asker, "Write the clip as notes?", message, [$"Write {made.Count} notes", "Cancel"]) != 0) return;
         }
 
         int count = 0;

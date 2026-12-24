@@ -12,7 +12,6 @@ internal sealed class MpeExpression
 {
     private const int DefaultRange = 48;
     private const int MaxEventsPerLane = 4096;
-    private const int TargetPoints = 12;
 
     private readonly Dictionary<int, List<State>> byChannel = [];
     private readonly Dictionary<(int Channel, int Key), List<(long Tick, int Value)>> poly = [];
@@ -151,7 +150,7 @@ internal sealed class MpeExpression
     /// <summary>Converts a controller or pressure value to percent.</summary>
     /// <param name="value">The value, 0 to 127.</param>
     /// <returns>The percent, 0 to 100.</returns>
-    public static int Percent(int value) => ((Math.Clamp(value, 0, 127) * 100) + 63) / 127;
+    public static int Percent(int value) => NoteCurves.Percent(value);
 
     /// <summary>Reads the expression of one note.</summary>
     /// <param name="note">The note.</param>
@@ -203,7 +202,7 @@ internal sealed class MpeExpression
         (string Key, List<(long Micro, int Value)> Points, int Tolerance)[] lanes = [("pitchcurve", pitch, 2), ("pressurecurve", pressure, 1), ("timbrecurve", timbre, 1)];
         foreach ((string key, List<(long Micro, int Value)> points, int tolerance) in lanes)
         {
-            List<(long Micro, int Value)> reduced = Reduce(points, tolerance);
+            List<(long Micro, int Value)> reduced = NoteCurves.Reduce(points, tolerance);
             bool flat = reduced.Count == 1;
             if (key == "timbrecurve" && flat) timbreMark = reduced[0].Value;
             else if (key == "pressurecurve" && flat) pressureMark = reduced[0].Value;
@@ -224,52 +223,5 @@ internal sealed class MpeExpression
         }
 
         return lo;
-    }
-
-    // the points a curve needs: events that move the value by no more than the tolerance away from the straight line are dropped, then the most important ones are kept
-    private static List<(long Micro, int Value)> Reduce(List<(long Micro, int Value)> points, int tolerance)
-    {
-        List<(long Micro, int Value)> deduped = [];
-        foreach ((long micro, int value) in points)
-        {
-            if (deduped.Count >= 2 && deduped[^1].Value == value && deduped[^2].Value == value) { deduped[^1] = (micro, value); continue; }
-            if (deduped.Count > 0 && deduped[^1].Micro == micro) { deduped[^1] = (micro, value); continue; }
-            deduped.Add((micro, value));
-        }
-
-        for (int eps = tolerance; ; eps = (eps * 2) + 1)
-        {
-            List<(long Micro, int Value)> kept = Simplify(deduped, eps);
-            if (kept.Count == 2 && kept[0].Value == kept[1].Value) kept = [kept[0]];
-            if (kept.Count <= TargetPoints && NoteCurves.Format(kept).Length <= NoteCurves.MaxText - 8) return kept;
-        }
-    }
-
-    private static List<(long Micro, int Value)> Simplify(List<(long Micro, int Value)> points, int tolerance)
-    {
-        if (points.Count <= 2) return [.. points];
-        bool[] keep = new bool[points.Count];
-        keep[0] = keep[^1] = true;
-        Stack<(int From, int To)> work = [];
-        work.Push((0, points.Count - 1));
-        while (work.Count > 0)
-        {
-            (int from, int to) = work.Pop();
-            double worst = -1;
-            int at = -1;
-            for (int i = from + 1; i < to; i++)
-            {
-                double line = points[from].Value + ((points[to].Value - (double)points[from].Value) * (points[i].Micro - points[from].Micro) / Math.Max(1, points[to].Micro - points[from].Micro));
-                double off = Math.Abs(points[i].Value - line);
-                if (off > worst) { worst = off; at = i; }
-            }
-
-            if (at < 0 || worst <= tolerance) continue;
-            keep[at] = true;
-            work.Push((from, at));
-            work.Push((at, to));
-        }
-
-        return [.. points.Where((_, i) => keep[i])];
     }
 }

@@ -53,4 +53,19 @@ Press **Routing** to see how the lines connect. A cable runs from each line to t
 
 > **Tip** The Playlist is for working on a whole song. For one sound, the node editor and the piano roll are still the place.
 
+## The same clip again
+
+A clip plays the notes that lie in its own bars. A second clip of the same instrument therefore goes on in the notes, and when they are over it says **no notes here**. Two ways to hear the pattern again:
+
+- Right-click the clip and choose **Repeat** with the same notes. AMPLE writes one line in the notes: `placements restart`. From then on every clip of that line begins with the first note, and when you change a note you hear it in all of them.
+- Choose **Make unique** to give one clip notes of its own. It moves to a line of its own.
+
+With the Nectar workflow a clip that you draw, copy or paste repeats by itself.
+
+## A clip that does not begin on a bar line
+
+With the Nectar workflow you can choose a finer grid: **beat**, **1/2 beat** or **1/4 beat** beside the zoom buttons (in Serendipity: right-click a line and choose **Grid**). Hold Alt while you drag for the finest step. You see the clip at its real place. A clip never sounds past its end: a note that hangs over is cut there.
+
+> **Tip** In the text you see a new block, for example `riff-clips`. It says where the clips lie. Change the notes in `riff`: every clip plays them.
+
 Next: the keys that make all this faster, in [Keyboard shortcuts](shortcuts).

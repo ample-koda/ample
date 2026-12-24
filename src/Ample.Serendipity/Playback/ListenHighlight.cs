@@ -11,7 +11,7 @@ public sealed record ListenMark(int From, int To, bool Now);
 
 /// <summary>
 /// Which text lights up while Live Preview plays (J1.1): a twin of the core of the web's <c>web/lib/listen-highlight.mjs</c> (blockSpan, notesLines,
-/// soundingTokens, chordMarks, melodyMarks; a node parity test compares them). Only what can be tied to the audio is marked: the literal note tokens of a clip,
+/// soundingTokens, chordMarks, melodyMarks; spec-tests/twins/listen.json holds both to the same answers). Only what can be tied to the audio is marked: the literal note tokens of a clip,
 /// the chord of the bar and the melody note. Drums, curves, speech words and notes made by a chain are not marked here (they are on the web).
 /// </summary>
 public static partial class ListenHighlight
@@ -130,7 +130,8 @@ public static partial class ListenHighlight
     }
 
     /// <summary>The melody note that sounds (words of name:beats from the first bar of the request on, no repeat; a note stops at the end of its bar).</summary>
-    public static IReadOnlyList<ListenMark> MelodyMarks(string text, (int From, int To, int Open, string Type) span, double bar, int first = 1, double quartersPerBar = 4)
+    public static IReadOnlyList<ListenMark> MelodyMarks(string text, (int From, int To, int Open, string Type) span, double bar, int first = 1, double quartersPerBar = 4,
+        bool legacyFractions = false)
     {
         List<(string Word, int From, int To)>? line = BodyLines(text, span).Select(l => Words(l, "melody")).FirstOrDefault(w => w is not null);
         if (line is null || line.Count == 0) return [];
@@ -139,7 +140,7 @@ public static partial class ListenHighlight
         {
             string[] parts = word.ToLowerInvariant().Split(':');
             if (parts.Length == 1 && SafeRegex.IsMatch(Dynamics, parts[0])) continue;
-            double beats = parts.Length > 1 && double.TryParse(parts[1], NumberStyles.Float, CultureInfo.InvariantCulture, out double b) && b > 0 ? b : 1;
+            double beats = parts.Length > 1 && Beats(parts[1], legacyFractions) is { } b && b > 0 ? b : 1;
             int barIndex = (int)Math.Floor(at / quartersPerBar);
             bool isNote = parts[0] != "r" && SafeRegex.IsMatch(NoteName(), parts[0]);
             double end = at + Math.Min(beats, (quartersPerBar * (barIndex + 1)) - at);
@@ -161,9 +162,38 @@ public static partial class ListenHighlight
         List<ListenMark> marks = [new ListenMark(span.From, span.To, false)];
         IReadOnlyList<(int From, int To, bool Literal)> notes = NotesLines(text, span);
         foreach ((int from, int to, bool literal) in notes.Where(n => n.Literal)) marks.AddRange(SoundingTokens(text, (from, to), songBar, clipFirstBar, quartersPerBar));
-        marks.AddRange(ChordMarks(text, span, songBar - (clipFirstBar - 1), quartersPerBar));
-        marks.AddRange(MelodyMarks(text, span, songBar, clipFirstBar, quartersPerBar));
+        if (notes.Count > 0 || span.Type != "midi-clip") return marks;   // what a clip plays: its notes, else its melody, else its chords
+        if (BodyLines(text, span).Any(l => Words(l, "melody") is { Count: > 0 }))
+        {
+            bool legacy = TextVersion(text) < 2 || BodyLines(text, span).Any(l => Words(l, "melody-lengths") is [{ Word: "ample-legacy-v0.1.32" }, ..]);
+            marks.AddRange(MelodyMarks(text, span, songBar, clipFirstBar, quartersPerBar, legacy));
+        }
+        else
+        {
+            marks.AddRange(ChordMarks(text, span, songBar - (clipFirstBar - 1), quartersPerBar));
+        }
+
         return marks;
+    }
+
+    // the AMPLE version on the composition line of a text, 1 when it states none (AmpleVersions.Of)
+    private static int TextVersion(string text)
+    {
+        string line = text.Split('\n').FirstOrDefault(l => l.StartsWith("composition ", StringComparison.Ordinal) || l.StartsWith("project ", StringComparison.Ordinal)) ?? string.Empty;
+        Match m = SafeRegex.Match(VersionWord(), line);
+        return m.Success && int.TryParse(m.Groups[1].Value, NumberStyles.None, CultureInfo.InvariantCulture, out int version) ? version : 1;
+    }
+
+    // a fraction is a note value (1/4 is one beat, 1/8 half a beat), a plain number is beats; legacy: a fraction is one beat
+    private static double? Beats(string word, bool legacy)
+    {
+        if (word.Split('/') is [var over, var under] && over.Length > 0 && under.Length > 0 && over.All(char.IsAsciiDigit) && under.All(char.IsAsciiDigit))
+        {
+            double top = Number(over), bottom = Number(under);
+            return legacy || top == 0 || bottom == 0 ? 1 : 4 * top / bottom;
+        }
+
+        return double.TryParse(word, NumberStyles.Float, CultureInfo.InvariantCulture, out double beats) ? beats : null;
     }
 
     private static List<(int From, int To, string Text)> BodyLines(string text, (int From, int To, int Open, string Type) span)
@@ -203,6 +233,9 @@ public static partial class ListenHighlight
 
     [GeneratedRegex("(^|[\\s\"])(\\d+):(\\d+(?:\\.\\d+)?):(\\d+(?:\\.\\d+)?):(\\d+):(\\d+)((?::\\d+){0,4}(?:;[^\\s\"]*)?)", RegexOptions.None, matchTimeoutMilliseconds: 1000)]
     private static partial Regex Note();
+
+    [GeneratedRegex("\\{[^}]*\\bample\\s+(\\d+)", RegexOptions.None, matchTimeoutMilliseconds: 1000)]
+    private static partial Regex VersionWord();
 
     [GeneratedRegex("^(\\s*)notes\\b\\s*(.*)$", RegexOptions.None, matchTimeoutMilliseconds: 1000)]
     private static partial Regex NotesLine();

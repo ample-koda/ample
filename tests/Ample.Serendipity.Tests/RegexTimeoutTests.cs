@@ -43,12 +43,12 @@ public sealed class RegexTimeoutTests
     {
         string row = new string('1', Hostile) + ":" + new string('1', Hostile);
         Stopwatch watch = Stopwatch.StartNew();
-        IReadOnlyList<(int Bar, double Beat, double Length, int Pitch, int Velocity)> notes = SequenceEdits.NotesOf(row);
+        IReadOnlyList<(int Bar, double Beat, double Length, int Pitch, int Velocity)> notes = SequenceReads.NotesOf(row);
         Assert.Empty(notes);
         // test-pattern-ok: a liveness bound: hostile input is read in bounded time (each expression times out at 1 s); 8 s is not a budget
         Assert.True(watch.ElapsedMilliseconds < LimitMilliseconds, "took " + watch.ElapsedMilliseconds + " ms");
-        Assert.Single(SequenceEdits.NotesOf("x 1:0:1:60:90 y"));
-        Assert.Single(SequenceEdits.NotesOf("12345:0:1:60:90"));
+        Assert.Single(SequenceReads.NotesOf("x 1:0:1:60:90 y"));
+        Assert.Single(SequenceReads.NotesOf("12345:0:1:60:90"));
     }
 
     [Fact]

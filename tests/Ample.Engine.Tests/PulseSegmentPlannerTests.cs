@@ -107,6 +107,7 @@ public sealed partial class PulseSegmentPlannerTests(ITestOutputHelper output)
     internal static string Header2(string meter = "") => "composition \"plan\" { ample 2  tempo 120" + meter + "  master-seed 7 }\n";
 
     [Fact]
+    [Trait("Speed", "Slow")]
     public async Task Ranges_anywhere_in_the_song_come_out_as_Build_made_them_from_a_live_instrument_through_the_master()
     {
         const int Bars = 16;
@@ -147,6 +148,7 @@ public sealed partial class PulseSegmentPlannerTests(ITestOutputHelper output)
     }
 
     [Fact]
+    [Trait("Speed", "Slow")]
     public async Task A_chain_placed_later_than_bar_1_keeps_its_own_frames_and_the_master_places_it()
     {
         const int Bars = 16;
@@ -182,6 +184,7 @@ public sealed partial class PulseSegmentPlannerTests(ITestOutputHelper output)
     }
 
     [Fact]
+    [Trait("Speed", "Slow")]
     public async Task Twenty_chains_with_different_instruments_and_time_effects_scale()
     {
         const int Bars = 32, Chains = 20;
@@ -270,6 +273,7 @@ public sealed partial class PulseSegmentPlannerTests(ITestOutputHelper output)
     /// compared bit for bit with Build's take. Only exactness is asserted; the table is the result.
     /// </summary>
     [Fact]
+    [Trait("Speed", "Slow")]
     public async Task Checkpoint_density_sweep_is_exact_and_measured()
     {
         const int Bars = 32, Chains = 20;
@@ -417,6 +421,7 @@ public sealed partial class PulseSegmentPlannerTests(ITestOutputHelper output)
     /// only drops its checkpoints when its own probe run is exact). Policies are cut out of one set made every half bar. Exactness is asserted.
     /// </summary>
     [Fact]
+    [Trait("Speed", "Slow")]
     public async Task Checkpoint_policy_per_effect_type_is_exact_and_measured()
     {
         const int Bars = 32;
@@ -557,6 +562,7 @@ public sealed partial class PulseSegmentPlannerTests(ITestOutputHelper output)
     /// rendered chains are Build's takes bit for bit, and every seek from the captured checkpoints is exact.
     /// </summary>
     [Fact]
+    [Trait("Speed", "Slow")]
     public async Task Checkpoints_captured_while_the_chains_render_once_give_exact_seeks()
     {
         const int Bars = 32;
@@ -646,6 +652,7 @@ public sealed partial class PulseSegmentPlannerTests(ITestOutputHelper output)
     [Theory]
     [InlineData(32)]
     [InlineData(300)]   // ten minutes
+    [Trait("Speed", "Slow")]
     public async Task An_instrument_reaches_a_late_range_from_its_notes_and_a_checkpoint(int bars)
     {
         string song = ThreeChains(bars, "Am F C G");
@@ -685,6 +692,7 @@ public sealed partial class PulseSegmentPlannerTests(ITestOutputHelper output)
     }
 
     [Fact]
+    [Trait("Speed", "Slow")]
     public async Task A_checkpoint_of_other_notes_is_refused_after_an_edit()
     {
         const int Bars = 16;

@@ -91,6 +91,7 @@ public partial class MainWindow
                 _ = await next.PingAsync(cancel.Token);
                 if (!next.Reachable) throw new RemoteConnectionException("The server does not answer.", null);
                 await next.Documents.FetchComponentsAsync(cancel.Token);
+                await next.Documents.FetchSettingsAsync(cancel.Token);
                 songs = await next.Documents.SongsAsync(cancel.Token);
             }
 

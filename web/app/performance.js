@@ -210,13 +210,18 @@ export function createPerformance({ now, play, bpm = 120, beatsPerBar = 4, quant
       bpm = newBpm;
     },
     get bpm() { return bpm; },
-    /** ready / queued / playing per clip, for display. A new object on every call. */
+    /** Whether anything is heard or waits to start (also a clip that plays out its last bar). */
+    busy() { tick(); return [...lanes.values()].some((l) => l.playing !== null || l.queued !== null); },
+    /**
+     * ready / queued / playing per clip, for display. A clip that a scene stops on the next bar line is ready again
+     * (a press launches it, so it plays on), as in the native Studio. A new object on every call.
+     */
     state() {
       tick();
       const out = {};
       for (const [name, l] of lanes) {
         out[name] = [...l.clips.keys()].map((id) => ({
-          id, status: l.playing?.clipId === id ? 'playing' : l.queued?.clipId === id ? 'queued' : 'ready',
+          id, status: l.queued?.clipId === id ? 'queued' : holds(l, id) ? 'playing' : 'ready',
         }));
       }
       return out;

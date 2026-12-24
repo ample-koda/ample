@@ -2,6 +2,7 @@ using System.Globalization;
 using System.IO;
 using System.Windows;
 using System.Windows.Controls;
+using Ample.Audio.IO;
 using Ample.Storage.Projects;
 
 namespace Ample.Serendipity;
@@ -20,8 +21,14 @@ public sealed record ProjectSettingsForm(string BudgetGb, string FullDetailDays,
     /// <summary>Gets the look of the editors' buttons (<see cref="ProjectLooks.All"/>); null leaves what there is.</summary>
     public string? Look { get; init; }
 
+    /// <summary>Gets the workflow the project prefers (<see cref="ProjectWorkflows.All"/>); empty for no preference, null leaves what there is.</summary>
+    public string? Workflow { get; init; }
+
     /// <summary>Gets whether live plugins play in Safe mode (a check box, so there is no invalid value); null leaves what there is.</summary>
     public bool? SafePluginMode { get; init; }
+
+    /// <summary>Gets how the keys play a plugin of the song (<see cref="ProjectPluginKeys"/>); null leaves what there is.</summary>
+    public string? PluginKeys { get; init; }
 }
 
 /// <summary>The words under the Safe mode option; the web page shows the same text (<c>web/app/projects.js</c>).</summary>
@@ -51,7 +58,9 @@ public static class ProjectSettingsRules
         {
             Pulse = settings.Pulse,
             Look = settings.Look,
+            Workflow = settings.Workflow ?? string.Empty,
             SafePluginMode = settings.SafePluginMode,
+            PluginKeys = settings.PluginKeys,
         };
     }
 
@@ -86,7 +95,14 @@ public static class ProjectSettingsRules
             made = made with { Look = look };
         }
 
+        if (form.Workflow is { } workflow)
+        {
+            if (workflow.Length > 0 && ProjectWorkflows.Known(workflow) is null) return (null, "The workflow is one of: " + string.Join(", ", ProjectWorkflows.All) + ".");
+            made = made with { Workflow = workflow.Length == 0 ? null : workflow };
+        }
+
         if (form.SafePluginMode is { } safe) made = made with { SafePluginMode = safe };
+        if (form.PluginKeys is { } keys) made = made with { PluginKeys = ProjectPluginKeys.Known(keys) };
         if (form.Pulse is null) return (made, null);
         Dictionary<string, string> pulse = old.Pulse.ToDictionary(p => p.Key, p => p.Value, StringComparer.Ordinal);   // a key this window does not ask stays
         foreach (Ample.Language.PulseSetting setting in Ample.Language.PulseOptions.Settings)
@@ -115,8 +131,13 @@ public sealed class ProjectSettingsWindow : Window
     private readonly Dictionary<string, Func<string>> pulseSaid = new(StringComparer.Ordinal);
     private readonly Dictionary<string, Action<string>> pulseShow = new(StringComparer.Ordinal);
     private readonly ComboBox samples = new() { Width = 200 };
+    private readonly ComboBox pluginKeys = new() { Width = 200 };
     private readonly ComboBox look = new() { Width = 200, ItemsSource = ProjectLooks.All };
+    private readonly ComboBox workflow = new() { Width = 200, ItemsSource = new[] { "No preference", "AMPLE", "Nectar" }, SelectedIndex = 0 };
     private readonly CheckBox safePlugins = new() { Content = "Safe mode", VerticalAlignment = VerticalAlignment.Center };
+    private readonly StackPanel sourceControl = new();
+    private SourceControlPreferencesPanel? sourcePreferences;
+    private readonly ComboBox ownTools = new() { Width = 200 };
     private ProjectSettings? current;
 
     internal ProjectSettingsWindow(StudioSession session)
@@ -143,9 +164,13 @@ public sealed class ProjectSettingsWindow : Window
         lookRow.Children.Add(new TextBlock { Text = "Look of the editor buttons", Width = 330, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 12, 0) });
         System.Windows.Automation.AutomationProperties.SetName(look, "Look of the editor buttons");
         root.Children.Add(lookRow);
+        WorkflowRow(root);
         PulseRows(root);
         PluginRow(root);
         SampleRow(root);
+        AssistantRow(root);
+        root.Children.Add(sourceControl);
+        ShowSourceControl();
         root.Children.Add(problem);
         StackPanel buttons = new() { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 14, 0, 0) };
         Button save = new() { Content = "Save", Padding = new Thickness(14, 4, 14, 4), IsDefault = true };
@@ -157,6 +182,25 @@ public sealed class ProjectSettingsWindow : Window
         // a scaled or small screen: the window stays inside it and scrolls
         Content = new ScrollViewer { Content = root, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, MaxHeight = SystemParameters.WorkArea.Height - 80 };
         Loaded += async (_, _) => await LoadAsync();
+    }
+
+    // how the Studio is laid out for who opens this project; a person can switch it off in the settings (Workflow)
+    private void WorkflowRow(StackPanel root)
+    {
+        DockPanel row = new() { Margin = new Thickness(0, 4, 0, 0) };
+        DockPanel.SetDock(workflow, Dock.Right);
+        row.Children.Add(workflow);
+        row.Children.Add(new TextBlock { Text = "Workflow for this project", Width = 330, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 12, 0) });
+        System.Windows.Automation.AutomationProperties.SetName(workflow, "Workflow for this project");
+        root.Children.Add(row);
+        root.Children.Add(new TextBlock
+        {
+            Text = "The layout, the keys and the mouse while this project is open. Your songs stay the same.",
+            TextWrapping = TextWrapping.Wrap,
+            MaxWidth = 540,
+            Opacity = 0.75,
+            Margin = new Thickness(0, 2, 0, 6),
+        });
     }
 
     // the project's defaults of live play: a choice or a number per setting, with what it does under it and on hover
@@ -222,6 +266,13 @@ public sealed class ProjectSettingsWindow : Window
     private void PluginRow(StackPanel root)
     {
         root.Children.Add(new TextBlock { Text = "Plugin playback", FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 14, 0, 4), Padding = new Thickness(0, 0, 0, 2) });
+        System.Windows.Automation.AutomationProperties.SetName(pluginKeys, MidiLive.PluginKeysChoice.Title);
+        pluginKeys.Items.Add(new ComboBoxItem { Content = MidiLive.PluginKeysChoice.Labels[0].Label, ToolTip = MidiLive.PluginKeysChoice.SharedTip });
+        pluginKeys.Items.Add(new ComboBoxItem { Content = MidiLive.PluginKeysChoice.Labels[1].Label, ToolTip = MidiLive.PluginKeysChoice.OwnTip });
+        StackPanel keysRow = new() { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 0, 6) };
+        keysRow.Children.Add(new TextBlock { Text = MidiLive.PluginKeysChoice.Title, Width = 170, VerticalAlignment = VerticalAlignment.Center });
+        keysRow.Children.Add(pluginKeys);
+        root.Children.Add(keysRow);
         System.Windows.Automation.AutomationProperties.SetName(safePlugins, "Safe mode");
         root.Children.Add(safePlugins);
         root.Children.Add(new TextBlock
@@ -230,6 +281,37 @@ public sealed class ProjectSettingsWindow : Window
             TextWrapping = TextWrapping.Wrap,
             MaxWidth = 540,
             Opacity = 0.75,
+            Margin = new Thickness(0, 2, 0, 6),
+            Padding = new Thickness(0, 0, 0, 2),
+        });
+    }
+
+    // the tools of the person's own Codex in this project: a system-user setting, so it is kept on this computer and a downloaded project cannot switch it on
+    private void AssistantRow(StackPanel root)
+    {
+        root.Children.Add(new TextBlock { Text = "Assistant", FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 14, 0, 4), Padding = new Thickness(0, 0, 0, 2) });
+        foreach (string choice in ProjectDefaults.OwnToolsChoices(AmpleHome.DefaultPath())) ownTools.Items.Add(choice);
+        ownTools.SelectedIndex = ProjectDefaults.OwnToolsIndex(AmpleHome.DefaultPath(), session.ProjectRoot);
+        System.Windows.Automation.AutomationProperties.SetName(ownTools, "Tools of my own Codex");
+        DockPanel row = new() { Margin = new Thickness(0, 4, 0, 0) };
+        DockPanel.SetDock(ownTools, Dock.Right);
+        row.Children.Add(ownTools);
+        row.Children.Add(new TextBlock
+        {
+            Text = "Tools of my own Codex",
+            Width = 330,
+            VerticalAlignment = VerticalAlignment.Center,
+            Margin = new Thickness(0, 0, 12, 0),
+            Padding = new Thickness(0, 0, 0, 2),
+        });
+        root.Children.Add(row);
+        root.Children.Add(new TextBlock
+        {
+            Text = ProjectDefaults.OwnToolsProjectNote,
+            TextWrapping = TextWrapping.Wrap,
+            MaxWidth = 540,
+            Opacity = 0.75,
+            LineHeight = 18,
             Margin = new Thickness(0, 2, 0, 6),
             Padding = new Thickness(0, 0, 0, 2),
         });
@@ -267,6 +349,39 @@ public sealed class ProjectSettingsWindow : Window
         });
     }
 
+    /// <summary>Gets or sets what opens the wizard, or asks to turn source control off, for a window; null leaves the button out.</summary>
+    internal Func<Window, Task>? ChangeSourceControl { get; set; }
+
+    // on or off is kept in the project, the preferences on this computer: the same preferences as in the wizard, and the button that turns it on or off
+    internal void ShowSourceControl()
+    {
+        SourceControlState state = session.SourceControl;
+        sourceControl.Children.Clear();
+        sourcePreferences = state.IsOn ? new SourceControlPreferencesPanel(session.ReadSourceControlPreferences()) : null;
+        sourceControl.Children.Add(new TextBlock { Text = "Source control", FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 14, 0, 4), Padding = new Thickness(0, 0, 0, 2) });
+        sourceControl.Children.Add(new TextBlock
+        {
+            Text = state.IsOn
+                ? $"On, with {state.Provider!.Name}. On or off goes along with the project folder; these choices stay on this computer."
+                : state.Reason ?? "Off. AMPLE makes no checkpoints for this project.",
+            TextWrapping = TextWrapping.Wrap,
+            MaxWidth = 540,
+            Opacity = 0.75,
+            Padding = new Thickness(0, 0, 0, 2),
+        });
+        if (sourcePreferences is not null) sourceControl.Children.Add(sourcePreferences);
+        if (!state.IsOn && !state.CanTurnOn) return;
+        string text = state.IsOn ? "Turn off source control…" : "Turn on source control…";
+        Button change = new() { Content = text, Padding = new Thickness(12, 3, 12, 3), Margin = new Thickness(0, 10, 0, 0), HorizontalAlignment = HorizontalAlignment.Left };
+        System.Windows.Automation.AutomationProperties.SetName(change, text);
+        change.Click += async (_, _) =>
+        {
+            if (ChangeSourceControl is { } run) await run(this);
+            ShowSourceControl();
+        };
+        sourceControl.Children.Add(change);
+    }
+
     private static void Row(StackPanel root, string label, TextBox box)
     {
         DockPanel row = new() { Margin = new Thickness(0, 4, 0, 4) };
@@ -288,7 +403,9 @@ public sealed class ProjectSettingsWindow : Window
         leaf.Text = form.ArchivedLeafDays;
         engine.Text = form.DefaultEngine;
         look.SelectedItem = form.Look ?? ProjectLooks.Default;
+        workflow.SelectedIndex = form.Workflow switch { Serendipity.Workflow.Ample => 1, Serendipity.Workflow.Nectar => 2, _ => 0 };
         safePlugins.IsChecked = form.SafePluginMode ?? false;
+        pluginKeys.SelectedIndex = ProjectPluginKeys.Known(form.PluginKeys) == ProjectPluginKeys.Own ? 1 : 0;
         foreach ((string name, Action<string> show) in pulseShow) show(settings.Pulse.GetValueOrDefault(name, string.Empty));
     }
 
@@ -305,15 +422,22 @@ public sealed class ProjectSettingsWindow : Window
         {
             Pulse = pulseSaid.ToDictionary(p => p.Key, p => p.Value(), StringComparer.Ordinal),
             Look = look.SelectedItem as string,
+            Workflow = workflow.SelectedIndex switch { 1 => Serendipity.Workflow.Ample, 2 => Serendipity.Workflow.Nectar, _ => string.Empty },
             SafePluginMode = safePlugins.IsChecked == true,
+            PluginKeys = pluginKeys.SelectedIndex == 1 ? ProjectPluginKeys.Own : ProjectPluginKeys.Shared,
         });
         if (next is null) { problem.Text = error ?? "That cannot be saved."; return; }
+        SourceControlPreferences? wanted = sourcePreferences?.Read();
+        if (wanted is not null && SourceControlWizardModel.PreferencesProblem(session.ProjectRoot, wanted) is { } wrong) { problem.Text = wrong; return; }
         try
         {
+            ProjectDefaults.KeepOwnTools(AmpleHome.DefaultPath(), session.ProjectRoot, ownTools.SelectedIndex);
             await session.SaveProjectSettingsAsync(next, current);
+            MidiLive.PluginKeysChoice.Told(session.ProjectRoot, next.PluginKeys);
             SampleChoice chosen = (SampleChoice)Math.Max(0, samples.SelectedIndex);
             SampleCheckStore.Remember(session.ProjectRoot, chosen);
             session.Fingerprints.Mode = SampleCheckStore.Mode(chosen);
+            if (wanted is not null) session.ChangeSourceControlPreferences(wanted);
             DialogResult = true;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException or Ample.Core.Abstractions.AmpleException)

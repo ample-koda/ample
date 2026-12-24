@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-import { addTemplateBlock, freshServerPerTest, openApp } from '../../web/tests/support';
+import { addTemplateBlock, freshServerPerTest, openApp, addServerDrums } from '../../web/tests/support';
 import { connect, startedChain, wavFixture } from './support/live-chain-fixture';
 
 freshServerPerTest();
@@ -21,7 +21,7 @@ async function withRoomImpulse(page) {
 
 async function slowChain(page) {
   await openApp(page, { reset: false });
-  await addTemplateBlock(page, 'drums', 'src');
+  await addServerDrums(page, 'src');   // a drums block the browser cannot make itself, so the start waits for the slow take (#3022)
   await addTemplateBlock(page, 'eq', 'tone');
   await connect(page, 'src', 'tone');
   await expect.poll(() => page.evaluate(() => import('/app/store.js').then(

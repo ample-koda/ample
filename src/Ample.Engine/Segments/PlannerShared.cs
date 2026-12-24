@@ -305,6 +305,12 @@ internal sealed class PlannerStats
 /// stored, an approximate one is not) and how many frames it computed (the eviction cost of the segment it makes). They used to be the differences of counters that lived on the
 /// planner, so two requests at the same time would have read each other's. One context belongs to one request on one thread (plan/pulse/parallel-planner.md D1).
 /// </summary>
+/// <summary>A follow measured by another planner: the key it was measured under (<see cref="SegmentPlanner.FollowKey"/>) and its two outputs.</summary>
+/// <param name="Key">The key.</param>
+/// <param name="Level">The level, encoded.</param>
+/// <param name="Gate">The gate, encoded.</param>
+internal sealed record GivenFollow(string Key, byte[] Level, byte[] Gate);
+
 internal sealed class PlanContext(Func<bool>? obsolete = null, bool walking = false, CancellationToken token = default)
 {
     /// <summary>Gets the caller's token.</summary>
@@ -318,6 +324,9 @@ internal sealed class PlanContext(Func<bool>? obsolete = null, bool walking = fa
 
     /// <summary>Gets or sets the run of an Adaptive Live request (SegmentPlanner.Adaptive.cs), or null for an exact one: it decides that nothing of this request is stored or kept.</summary>
     public AdaptiveRun? Adaptive { get; init; }
+
+    /// <summary>Gets a value indicating whether this request stays on its own thread (a follow measured behind a song that plays): its input is not streamed over a thread per block.</summary>
+    public bool OneThread { get; init; }
 
     /// <summary>Gets or sets how deep this request is in <c>Compute</c> (the fan-out memo lives for the top-level one).</summary>
     public int Depth { get; set; }
@@ -374,6 +383,19 @@ internal sealed class PlannerShared
         set => quickTailBars = value;
     }
 
+    private FloatSegmentStore? floats;
+
+    /// <summary>The float segments every front of the planner reads and writes: made on the first use, with the folder and the limit every fork carries.</summary>
+    /// <param name="folder">The folder, or null for memory only.</param>
+    /// <param name="maxDiskBytes">The most bytes in the folder.</param>
+    /// <returns>The store.</returns>
+    public FloatSegmentStore FloatStoreOf(string? folder, long maxDiskBytes)
+    {
+        if (Volatile.Read(ref floats) is { } made) return made;
+        Interlocked.CompareExchange(ref floats, new FloatSegmentStore(folder, maxDiskBytes: maxDiskBytes), null);
+        return floats;
+    }
+
     // pure memos: a function of (song, spec, notes, files), worked out once
     public Memo<string, string> ChainIdentities { get; } = new(StringComparer.Ordinal);
     public Memo<string, string> Identities { get; } = new(StringComparer.Ordinal);
@@ -390,7 +412,13 @@ internal sealed class PlannerShared
 
     public Memo<string, bool> Stateful { get; } = new(StringComparer.Ordinal);
 
+    /// <summary>Gets the volume, expression and pan of the clip each instrument plays, or null (#3152).</summary>
+    public Memo<string, Ample.Audio.Engine.ClipLevelCurve?> Levels { get; } = new(StringComparer.Ordinal);
+
     public Memo<string, bool> StateFree { get; } = new(StringComparer.Ordinal);
+
+    // the bars Build gives each block (SegmentPlanner.BuiltBars)
+    public Memo<string, int> Bars { get; } = new(StringComparer.Ordinal);
 
     public Memo<string, int> Latencies { get; } = new(StringComparer.Ordinal);
 
@@ -424,6 +452,15 @@ internal sealed class PlannerShared
 
     public Memo<string, (byte[] Level, byte[] Gate)> FollowTakes { get; } = new(StringComparer.Ordinal);
 
+    /// <summary>Gets whether an earlier session kept a follow, by name: looked up once, by the first quick start that needs it.</summary>
+    public ConcurrentDictionary<string, Lazy<bool>> KeptFollows { get; } = new(StringComparer.Ordinal);
+
+    /// <summary>Gets the work ahead started while the key of a range waited for a follow, by range (<c>SegmentPlanner.AheadBesideFollows</c>); under its own lock.</summary>
+    public Dictionary<(string Block, long From, long To), Task> Beside { get; } = [];
+
+    /// <summary>Gets what stops that work (closing the session).</summary>
+    public CancellationTokenSource BesideStop { get; } = new();
+
     public Memo<string, Ample.Audio.Engine.ConvolutionImpulse> Impulses { get; } = new(StringComparer.Ordinal);
 
     public Memo<string, string> ImpulseIdentities { get; } = new(StringComparer.Ordinal);
@@ -436,6 +473,30 @@ internal sealed class PlannerShared
 
     public Memo<string, short[][]> Played { get; } = new(StringComparer.Ordinal);
 
+    /// <summary>Gets or sets the running plugins of the trackers of <see cref="LiveTrackers"/>, or null. Its owner is the one that plays the song, not the planner.</summary>
+    public Ample.Audio.Tracker.TrackerLiveRacks? LiveRacks { get; set; }
+
+    /// <summary>Gets or sets the trackers whose plugins play live: only an approximate range may have them.</summary>
+    public IReadOnlySet<string> LiveTrackers { get; set; } = new HashSet<string>(StringComparer.Ordinal);
+
+    /// <summary>Whether a block, or the lane of one that is read as a block of its own, is a tracker whose plugins play live.</summary>
+    /// <param name="block">The name (<c>t</c> or <c>t~lane1</c>).</param>
+    /// <returns>True when nothing exact can be made of it.</returns>
+    public bool PlaysPluginsLive(string block) => LiveTrackers.Count > 0 && LiveTrackers.Contains(block.Split('~')[0]);
+
+    // the players of the trackers of the song: the lanes of one block are read a bar at a time, one after the other, so a player keeps a little more than a bar
+    private Ample.Audio.Tracker.TrackerTileTable? trackers;
+
+    /// <summary>The players of the trackers of the song, one table for every front.</summary>
+    /// <param name="bar">The frames of a bar.</param>
+    /// <returns>The table.</returns>
+    public Ample.Audio.Tracker.TrackerTileTable TrackersOf(int bar)
+    {
+        if (Volatile.Read(ref trackers) is { } made) return made;
+        Ample.Audio.Tracker.TrackerTileTable fresh = new(keepStates: false, keepFrames: bar + 4096, mostPlayers: 4) { Racks = LiveRacks };
+        return Interlocked.CompareExchange(ref trackers, fresh, null) ?? fresh;
+    }
+
     // pure memos that may be worked out twice (the work under them is claimed per block): the same answer, never two different ones
     public ConcurrentDictionary<string, string> SegmentKeys { get; } = new(StringComparer.Ordinal);
 
@@ -446,8 +507,22 @@ internal sealed class PlannerShared
 
     public ConcurrentDictionary<string, HashChain> ChainKeys { get; } = new(StringComparer.Ordinal);
 
-    // already safe for many callers (a ConcurrentDictionary of Lazy, never a static); one for all the fronts
-    public TwinMeasures Measures { get; } = new();
+    // per block the payload StatePayload made last (bar, hash, state): the next bar of a block read in order starts from it when the ledger let it go, so a ledger over its bound
+    // makes a bar again once and not from bar 0 at every bar (#2967). One state per block, outside StateLedger.MaxStateBytes; written under the block's chain gate
+    public ConcurrentDictionary<string, (int Bar, string Hash, long[] State)> LastMade { get; } = new(StringComparer.Ordinal);
+
+    // the threads the inputs of summing blocks use beside their caller now (SegmentPlanner.EachInput), for every front and every depth together
+    public int SideBySideThreads;
+
+    // already safe for many callers (a ConcurrentDictionary of Lazy, never a static); one for all the fronts, and for the planner that measures their follows
+    // (a dry pass under way is waited for, not run twice), except in quick (a guessed level must never reach a follow kept on disk)
+    public TwinMeasures Measures { get; set; } = new();
+
+    // the guessed gm levels of the approximate path of a mode that also plays exact frames (dynamic), or null; only an Adaptive Live run reads them
+    public TwinMeasures? Guesses { get; set; }
+
+    // follows measured before the planner was made (PulseSession: during the bake), by name: taken when their key is this planner's (FollowControl)
+    public IReadOnlyDictionary<string, Task<GivenFollow>>? GivenFollows { get; set; }
 
     // whether Measures reads and writes the store (once), and which records it touched (a test)
     public int MeasuresPersisted;

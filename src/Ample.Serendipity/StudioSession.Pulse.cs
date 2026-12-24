@@ -56,8 +56,10 @@ public sealed partial class StudioSession
     /// <param name="options">How it starts.</param>
     /// <param name="log">Told what is approximated and what cannot be played; any thread.</param>
     /// <param name="cancellationToken">Stops the opening.</param>
+    /// <param name="racks">The running plugins for trackers that play live, or null; the caller disposes them after the session.</param>
     /// <returns>The session; dispose it to stop.</returns>
-    public async Task<PulseSession> OpenPulseAsync(string text, PulseOptions options, Action<string>? log, CancellationToken cancellationToken = default)
+    public async Task<PulseSession> OpenPulseAsync(string text, PulseOptions options, Action<string>? log, CancellationToken cancellationToken = default,
+        Ample.Audio.Tracker.TrackerLiveRacks? racks = null)
     {
         Guid id;
         using (IDisposable slot = await LockProjectAsync(cancellationToken).ConfigureAwait(false))
@@ -71,7 +73,7 @@ public sealed partial class StudioSession
             {
                 Takebank bank = Takebank.Open(Fs, Clock, ProjectRoot);
                 BuildEngine engine = new(bank, Spec, id, ProjectRoot) { ShowProjectPaths = true };
-                return await PulseSession.OpenAsync(engine, bank, Spec, ParseForPlay(text), ProjectRoot, options, Fingerprints, log, cancellationToken).ConfigureAwait(false);
+                return await PulseSession.OpenAsync(engine, bank, Spec, ParseForPlay(text), ProjectRoot, options, Fingerprints, log, cancellationToken, racks).ConfigureAwait(false);
             },
             cancellationToken).ConfigureAwait(false);
     }

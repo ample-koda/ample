@@ -1,3 +1,5 @@
+using Ample.Audio.IO;
+
 namespace Ample.Serendipity;
 
 /// <summary>The editor settings the person can change.</summary>
@@ -105,6 +107,15 @@ public sealed class AppearanceSettings
     /// <summary>Gets or sets whether Play, Stop and Rec of the transport bar show their names (off: every button of the bar is an icon).</summary>
     public bool ShowLabels { get; set; }
 
+    private string floatingHeader = FloatingHeaders.Compact;
+
+    /// <summary>Gets or sets the header of a song in a window of its own (<see cref="FloatingHeaders"/>), one choice for all of them.</summary>
+    public string FloatingHeader
+    {
+        get => floatingHeader;
+        set => floatingHeader = FloatingHeaders.Known(value);
+    }
+
     private string? positionFormat, positionFromOld;
 
     /// <summary>Gets or sets how the position display of the transport counts: <see cref="PositionFormats.Time"/> (0:12.345, the default),
@@ -133,11 +144,18 @@ public sealed class ControlSettings
     /// <summary>The name of the control scheme of the web Studio.</summary>
     public const string WebScheme = "web";
 
-    /// <summary>Gets or sets the scheme of the mouse on the boards: <see cref="StudioScheme"/> or <see cref="WebScheme"/>.</summary>
+    /// <summary>The name of the control scheme of Nectar: click to draw, right-click to delete.</summary>
+    public const string NectarScheme = "nectar";
+
+    /// <summary>Gets or sets the scheme of the mouse in the editors: <see cref="StudioScheme"/>, <see cref="WebScheme"/> or <see cref="NectarScheme"/>.</summary>
     public string BoardScheme { get; set; } = StudioScheme;
 
     /// <summary>Gets whether the web scheme is chosen.</summary>
     public bool IsWeb => string.Equals(BoardScheme, WebScheme, StringComparison.Ordinal);
+
+    /// <summary>Gets whether the Nectar scheme is chosen.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public bool IsNectar => string.Equals(BoardScheme, NectarScheme, StringComparison.Ordinal);
 
     /// <summary>Gets or sets how far a quantize in the piano roll moves a note towards the grid, in percent (10 to 100).</summary>
     public double QuantizeStrength { get; set; } = 100;
@@ -145,7 +163,7 @@ public sealed class ControlSettings
     /// <summary>Holds the values to known ones (a value from a file may be anything).</summary>
     public void Normalize()
     {
-        BoardScheme = string.Equals(BoardScheme, WebScheme, StringComparison.Ordinal) ? WebScheme : StudioScheme;
+        BoardScheme = BoardScheme is WebScheme or NectarScheme ? BoardScheme : StudioScheme;
         QuantizeStrength = double.IsFinite(QuantizeStrength) ? Math.Clamp(QuantizeStrength, 10, 100) : 100;
     }
 }
@@ -167,6 +185,43 @@ public sealed class PlaybackSettings
 
     /// <summary>Gets or sets the listening volume (0 to 1): how loud the Studio plays, whatever the song's own levels are. The song and its master are not changed.</summary>
     public double ListenVolume { get; set; } = 1;
+
+    /// <summary>Gets or sets the volume of the keys, the pads and Play take in dB, -36 to 12 (<see cref="MidiLive.StudioLevel.Keys"/>).</summary>
+    public double KeysVolumeDb { get; set; }
+
+    /// <summary>Gets or sets the buffers of the output while live playing is active (<see cref="Playback.LiveLatencyChoices"/>).</summary>
+    public string LiveLatency { get; set; } = Playback.LiveLatencyChoices.Small;
+
+    /// <summary>Gets or sets which effects of the song are heard while a block is played live (<see cref="MidiLive.LiveEffectChoices"/>).</summary>
+    public string LiveEffects { get; set; } = MidiLive.LiveEffectChoices.Fast;
+
+    /// <summary>Gets or sets the smallest buffer of live playing in milliseconds (<see cref="Playback.LiveLatencyChoices.Sizes"/>); 0 is the smallest the device takes.</summary>
+    public int LiveBufferMs { get; set; }
+
+    /// <summary>Gets or sets how the keys play a plugin in a new project (<see cref="Ample.Storage.Projects.ProjectPluginKeys"/>); each project keeps its own choice.</summary>
+    public string NewProjectPluginKeys { get; set; } = Ample.Storage.Projects.ProjectPluginKeys.Shared;
+
+    /// <summary>Gets or sets whether the notice about a plugin that the keys and the song share was shown.</summary>
+    public bool PluginShareTold { get; set; }
+
+    /// <summary>Gets or sets the last round trip that was measured with a cable, or null.</summary>
+    public Playback.LoopbackNote? LastLoopback { get; set; }
+
+    /// <summary>Gets or sets what pressure on a key does while it is played live (a name of <see cref="Ample.Audio.Live.LivePressure"/>).</summary>
+    public string KeysPressure { get; set; } = nameof(Ample.Audio.Live.LivePressure.Sound);
+
+    /// <summary>Gets or sets what pressure on a pad does while it is played live.</summary>
+    public string PadsPressure { get; set; } = nameof(Ample.Audio.Live.LivePressure.Volume);
+
+    /// <summary>Reads a pressure choice; an unknown text is the default.</summary>
+    /// <param name="text">The text.</param>
+    /// <param name="fallback">The default.</param>
+    /// <returns>The choice.</returns>
+    public static Ample.Audio.Live.LivePressure PressureOf(string? text, Ample.Audio.Live.LivePressure fallback)
+    {
+        bool known = Enum.TryParse(text, ignoreCase: false, out Ample.Audio.Live.LivePressure mode) && Enum.IsDefined(mode);
+        return known ? mode : fallback;
+    }
 
     /// <summary>Gets or sets how many background builds of Pulse run at once; 0 is automatic (a quarter of the cores).</summary>
     public int BackgroundBuildThreads { get; set; }
@@ -207,12 +262,35 @@ public sealed class PlaybackSettings
     /// <returns>At least 1, at most the cores.</returns>
     public int EffectiveBackgroundThreads() => BackgroundBuildThreads <= 0 ? Math.Max(1, Environment.ProcessorCount / 4) : Math.Clamp(BackgroundBuildThreads, 1, MaxBackgroundThreads);
 
+    /// <summary>
+    /// Gets or sets which mode the Studio starts in: <c>last</c> (the one that was used last), <c>build</c>, <c>fuse</c> or <c>pulse</c>; empty while the person did not choose, then the
+    /// workflow says it (<c>transport.start</c>).
+    /// </summary>
+    public string StartMode { get; set; } = string.Empty;
+
+    /// <summary>Gets or sets the mode the person chose last (<c>build</c>, <c>fuse</c>, <c>pulse</c>), empty before the first choice. A demo or a picture never writes it.</summary>
+    public string LastMode { get; set; } = string.Empty;
+
+    /// <summary>Gets or sets how loud the click of the metronome is, in dB.</summary>
+    public double ClickDb { get; set; } = -12;
+
     /// <summary>Holds the volume inside its limits (a value from a file may be anything).</summary>
     public void Normalize()
     {
+        StartMode = PlayModeChoice.Known(StartMode, PlayModeChoice.Last);
+        LastMode = PlayModeChoice.Known(LastMode);
+        ClickDb = double.IsFinite(ClickDb) ? Math.Clamp(ClickDb, -40, 0) : -12;
         ListenVolume = double.IsFinite(ListenVolume) ? Math.Clamp(ListenVolume, 0, 1) : 1;
+        KeysVolumeDb = double.IsFinite(KeysVolumeDb) ? Math.Clamp(KeysVolumeDb, MidiLive.StudioLevel.Keys.Lowest, MidiLive.StudioLevel.Keys.Highest) : 0;
         BackgroundBuildThreads = Math.Clamp(BackgroundBuildThreads, 0, MaxBackgroundThreads);
         WhenTooSlow = SlowChoices.Known(WhenTooSlow);
+        LiveLatency = Playback.LiveLatencyChoices.Known(LiveLatency);
+        LiveEffects = MidiLive.LiveEffectChoices.Known(LiveEffects);
+        LiveBufferMs = Playback.LiveLatencyChoices.KnownSize(LiveBufferMs);
+        NewProjectPluginKeys = Ample.Storage.Projects.ProjectPluginKeys.Known(NewProjectPluginKeys);
+        if (LastLoopback?.IsValid == false) LastLoopback = null;
+        KeysPressure = PressureOf(KeysPressure, Ample.Audio.Live.LivePressure.Sound).ToString();
+        PadsPressure = PressureOf(PadsPressure, Ample.Audio.Live.LivePressure.Volume).ToString();
         StartBufferMs = Math.Clamp(StartBufferMs, 0, MaxStartBufferMs);
         BackgroundBuildMemoryMb = Math.Clamp(BackgroundBuildMemoryMb, 0, 16_384);
     }
@@ -256,15 +334,17 @@ public sealed class ShortcutSettings
     /// <summary>Sets the keys of a command, unless another command of the same place has them already.</summary>
     /// <param name="id">The command.</param>
     /// <param name="keys">The keys text; empty for no keys.</param>
+    /// <param name="profile">The profile that holds now, or null for that of the person (a project can prefer another one).</param>
     /// <returns>The command that has the keys already (nothing was changed), or null when the keys were set.</returns>
-    public StudioCommand? TrySet(string id, string keys)
+    public StudioCommand? TrySet(string id, string keys, string? profile = null)
     {
+        string holding = KeyMap.KnownProfile(profile ?? Profile);
         Dictionary<string, string> before = new(Keys, StringComparer.Ordinal);
         Keys[id] = keys;
         Normalize();
-        if (KeyMap.TryParse(KeyMap.KeysOf(Keys, id, Profile), out KeyChord chord))
+        if (KeyMap.TryParse(KeyMap.KeysOf(Keys, id, holding), out KeyChord chord))
         {
-            foreach ((StudioCommand first, StudioCommand second, string text) in KeyMap.Conflicts(Keys, Profile))
+            foreach ((StudioCommand first, StudioCommand second, string text) in KeyMap.Conflicts(Keys, holding))
             {
                 if ((first.Id == id || second.Id == id) && text == chord.ToString())
                 {
@@ -273,6 +353,8 @@ public sealed class ShortcutSettings
                 }
             }
         }
+
+        if (Keys.TryGetValue(id, out string? set) && set == KeyMap.DefaultFor(holding, id)) Keys.Remove(id);   // the keys of the profile need no line
 
         return null;
     }
@@ -292,7 +374,8 @@ public sealed class ShortcutSettings
             else if (KeyMap.TryParse(keys, out KeyChord chord)) clean[command.Id] = chord.ToString();
         }
 
-        foreach (string id in clean.Where(p => p.Value == KeyMap.DefaultFor(Profile, p.Key)).Select(p => p.Key).ToList()) clean.Remove(id);   // the default needs no line
+        // what every profile has needs no line; what only one profile has stays the person's own, so it is still there after another profile was tried
+        foreach (string id in clean.Where(p => KeyMap.Profiles.All(k => p.Value == KeyMap.DefaultFor(k.Id, p.Key))).Select(p => p.Key).ToList()) clean.Remove(id);
         Keys = clean;
     }
 }
@@ -336,8 +419,14 @@ public sealed record SettingItem(string Category, string Title, string Descripti
     /// <summary>Gets the choices of a <see cref="SettingKind.Choice"/> setting (value and label), read when the window opens; null for the other kinds.</summary>
     public Func<IReadOnlyList<(string Value, string Label)>>? Choices { get; init; }
 
+    /// <summary>Gets why the last <see cref="Set"/> of a <see cref="SettingKind.Choice"/> setting was not kept, or null; null when the setting has nothing to say.</summary>
+    public Func<string?>? Problem { get; init; }
+
     /// <summary>Gets the command of a <see cref="SettingKind.Shortcut"/> setting; null for the other kinds.</summary>
     public string? CommandId { get; init; }
+
+    /// <summary>Gets what says why a <see cref="SettingKind.Text"/> value cannot be taken (null when it can); null when every text is good.</summary>
+    public Func<StudioSettings, string, string?>? Refuse { get; init; }
 }
 
 /// <summary>The settings of the assistant (plan/native-studio-assistant.md R2). Every value from a file is held to a known one.</summary>
@@ -360,6 +449,12 @@ public sealed class AssistantSettings
 
     /// <summary>The assistant never writes outside its copy.</summary>
     public const string OutsideNever = "never";
+
+    /// <summary>One Codex account does one task at a time; the next one waits.</summary>
+    public const string SessionsWait = "wait";
+
+    /// <summary>Tasks on one Codex account run at the same time, each in a session and a copy of its own.</summary>
+    public const string SessionsTogether = "together";
 
     /// <summary>Koda uses the sign-in of the assistant.</summary>
     public const string KodaSame = "same";
@@ -406,6 +501,9 @@ public sealed class AssistantSettings
     /// <summary>Gets or sets what the person allowed for good, per project (R2).</summary>
     public List<AssistantGrant> Grants { get; set; } = [];
 
+    /// <summary>Gets or sets whether tasks on one Codex account wait for each other: <see cref="SessionsWait"/> or <see cref="SessionsTogether"/>.</summary>
+    public string Sessions { get; set; } = SessionsTogether;
+
     /// <summary>Gets or sets whether Koda, the small helper, is shown. Off until the person turns it on; Koda only speaks when asked.</summary>
     public bool KodaOn { get; set; }
 
@@ -440,6 +538,7 @@ public sealed class AssistantSettings
         Provider = Provider == "claude" && ClaudeAccepted ? "claude" : "codex";   // never Claude without the acceptance
         WriteOutside = string.Equals(WriteOutside, OutsideNever, StringComparison.Ordinal) ? OutsideNever : OutsideAsk;
         Grants = [.. (Grants ?? []).Where(g => g is not null && System.IO.Path.IsPathFullyQualified(g.Project ?? string.Empty) && AssistantGrants.MayBeGranted(g.Folder)).Take(AssistantGrants.MaxGrants)];
+        Sessions = string.Equals(Sessions, SessionsWait, StringComparison.Ordinal) ? SessionsWait : SessionsTogether;
         Effort = Effort is "low" or "medium" or "high" ? Effort : string.Empty;
         Risk = KodaRisk.Normalize(Risk);
         if (!LiveAcknowledged) Risk = KodaRisk.Safe;   // a file cannot skip the acknowledgement
@@ -458,6 +557,15 @@ public sealed class AssistantSettings
 /// <summary>The list of settings and the search over it.</summary>
 public static partial class SettingsCatalog
 {
+    private static IReadOnlyList<(string Value, string Label)> PressureChoices() =>
+    [
+        (nameof(Ample.Audio.Live.LivePressure.Sound), "The sound's own (vibrato)"),
+        (nameof(Ample.Audio.Live.LivePressure.Volume), "Volume"),
+        (nameof(Ample.Audio.Live.LivePressure.Filter), "Filter"),
+        (nameof(Ample.Audio.Live.LivePressure.Pitch), "Pitch"),
+        (nameof(Ample.Audio.Live.LivePressure.Roll), "Roll"),
+    ];
+
     /// <summary>Adds the settings of the plugin system (the category Plugins), when this build has one.</summary>
     /// <param name="items">The settings so far.</param>
     static partial void AddPluginItems(List<SettingItem> items);
@@ -471,6 +579,7 @@ public static partial class SettingsCatalog
     /// <summary>Gets every setting, in the order the window shows them.</summary>
     public static IReadOnlyList<SettingItem> Items { get; } = ByCategory(
     [
+        .. WorkflowItems(),
         new("Editor", "Font size", "The size of the text in the source editors, in points.", SettingKind.Number, EditorSettings.MinFontSize, EditorSettings.MaxFontSize,
             s => s.Editor.FontSize, (s, v) => { s.Editor.FontSize = Convert.ToDouble(v, System.Globalization.CultureInfo.InvariantCulture); s.Editor.Normalize(); }),
         new("Editor", "Word wrap", "Wrap long lines instead of scrolling sideways.", SettingKind.Toggle, 0, 0,
@@ -498,11 +607,17 @@ public static partial class SettingsCatalog
             s => s.Appearance.PluginWindowsInStudio, (s, v) => s.Appearance.PluginWindowsInStudio = (bool)v),
         new("Appearance & layout", "Icons in tabs", "Show a small icon for the kind of file (song, component, MIDI, audio) in the tab of an open file.", SettingKind.Toggle, 0, 0,
             s => s.Appearance.TabIcons, (s, v) => s.Appearance.TabIcons = (bool)v),
+        new("Appearance & layout", "Header of song windows",
+            "The header of a song in a window of its own (Float in the menu of its tab): one low row, that row with the menus, or the whole bar of the main window.",
+            SettingKind.Choice, 0, 0, s => s.Appearance.FloatingHeader, (s, v) => s.Appearance.FloatingHeader = (string)v)
+        {
+            Choices = () => FloatingHeaders.Choices,
+        },
         new("Appearance & layout", "Reopen the last song on start",
             "Open the project that was open when the Studio closed, with its tabs, the active one and where you were in each.", SettingKind.Toggle, 0, 0,
             s => s.Documents.ReopenLast, (s, v) => s.Documents.ReopenLast = (bool)v),
         new("Appearance & layout", "New songs open in",
-            "The view a new song opens in: the block board or the code. A song that already exists opens as you left it.",
+            "The view a new song opens in. In the Nectar layout, the board opens the lanes. A song you worked on before opens the way you left it.",
             SettingKind.Choice, 0, 0,
             s => s.Documents.NewSongView, (s, v) => { s.Documents.NewSongView = (string)v; s.Documents.Normalize(); })
         {
@@ -510,6 +625,7 @@ public static partial class SettingsCatalog
             [
                 (DocumentSettings.BlocksView, "Blocks"),
                 (DocumentSettings.CodeView, "Code"),
+                (DocumentSettings.PlaylistView, "Playlist"),
             ],
         },
         new("Appearance & layout", "Preview tab on a single click",
@@ -519,14 +635,16 @@ public static partial class SettingsCatalog
         new("Controls", "Mouse in the editors",
             "How the mouse works on the block board, the arrangement and the piano roll: the Studio scheme (a drag on an empty spot selects, the middle or right button "
             + "moves the view) or the web scheme (a drag on an empty spot moves the view, Shift and drag selects). The wheel works the same in both; "
-            + "in the piano roll the right button deletes a note, so there the middle button moves the view.",
+            + "in the piano roll the right button deletes a note, so there the middle button moves the view. In the Nectar scheme you click to draw and "
+            + "right-click to delete. Hold Ctrl and drag to select.",
             SettingKind.Choice, 0, 0,
-            s => s.Controls.BoardScheme, (s, v) => { s.Controls.BoardScheme = (string)v; s.Controls.Normalize(); })
+            s => WorkflowRules.Scheme(s.Controls.BoardScheme, WorkflowRules.Holding(s, WorkflowRules.Mouse)), (s, v) => WorkflowRules.TakeScheme(s, (string)v))
         {
             Choices = () =>
             [
                 (ControlSettings.StudioScheme, "Studio: drag selects, middle or right button moves the view"),
                 (ControlSettings.WebScheme, "Web: drag moves the view, Shift and drag selects"),
+                (ControlSettings.NectarScheme, "Nectar: click to draw, right-click to delete"),
             ],
         },
         new("Controls", "Quantize strength",
@@ -553,8 +671,65 @@ public static partial class SettingsCatalog
             SettingKind.Choice, 0, 0,
             s => s.Playback.CueDeviceId, (s, v) => s.Playback.CueDeviceId = (string)v)
         {
-            Choices = () => [(string.Empty, "None (no headphone cue)"), .. AudioDevices.List().Select(d => (d.Id, d.Name))],
+            Choices = () => [(string.Empty, "Off (no headphone cue)"), .. AudioDevices.List().Select(d => (d.Id, d.Name))],
         },
+        new("Audio & playback", "Live buffers",
+            "The buffers of the output while you play live. Exclusive: other programs have no sound on this device. "
+            + "Dropouts make them bigger until you go back in Audio Setup or play live again.",
+            SettingKind.Choice, 0, 0,
+            s => s.Playback.LiveLatency, (s, v) => s.Playback.LiveLatency = Playback.LiveLatencyChoices.Known((string)v))
+        {
+            Choices = () => Playback.LiveLatencyChoices.Labels,
+        },
+        new("Audio & playback", "Live buffer size",
+            "The smallest buffer live playing asks for, with small buffers and in exclusive mode. The device can take a bigger one.",
+            SettingKind.Choice, 0, 0,
+            s => s.Playback.LiveBufferMs.ToString(System.Globalization.CultureInfo.InvariantCulture),
+            (s, v) => s.Playback.LiveBufferMs = Playback.LiveLatencyChoices.KnownSize(int.TryParse((string)v, System.Globalization.CultureInfo.InvariantCulture, out int ms) ? ms : 0))
+        {
+            Choices = () => [.. Playback.LiveLatencyChoices.Sizes.Select(ms => (ms.ToString(System.Globalization.CultureInfo.InvariantCulture), ms == 0 ? "Smallest" : $"{ms} ms"))],
+        },
+        new("Audio & playback", "Effects while playing",
+            "The effects of the song after the chosen block while you play it. Fast effects add at most 1 ms each. The song and an export keep every effect.",
+            SettingKind.Choice, 0, 0,
+            s => s.Playback.LiveEffects, (s, v) => s.Playback.LiveEffects = MidiLive.LiveEffectChoices.Known((string)v))
+        {
+            Choices = () => MidiLive.LiveEffectChoices.Labels,
+        },
+        new("MIDI", "Plugins on the keys, new projects",
+            "Shared with the song: one plugin plays the song and the keys. Own copy: the keys do not cut notes of a plugin that plays one note at a time; the plugin is loaded twice. "
+            + "Project settings has the choice of the open project.",
+            SettingKind.Choice, 0, 0,
+            s => s.Playback.NewProjectPluginKeys, (s, v) => s.Playback.NewProjectPluginKeys = Ample.Storage.Projects.ProjectPluginKeys.Known((string)v))
+        {
+            Choices = () => MidiLive.PluginKeysChoice.Labels,
+        },
+        new("Audio & playback", "Key pressure",
+            "What aftertouch of the keys does while you play live.",
+            SettingKind.Choice, 0, 0,
+            s => s.Playback.KeysPressure,
+            (s, v) => s.Playback.KeysPressure = PlaybackSettings.PressureOf((string)v, Ample.Audio.Live.LivePressure.Sound).ToString())
+        {
+            Choices = PressureChoices,
+        },
+        new("Audio & playback", "Pad pressure",
+            "What pressure on a pad does while you play live. Roll: the note repeats in sixteenths of the tempo.",
+            SettingKind.Choice, 0, 0,
+            s => s.Playback.PadsPressure,
+            (s, v) => s.Playback.PadsPressure = PlaybackSettings.PressureOf((string)v, Ample.Audio.Live.LivePressure.Volume).ToString())
+        {
+            Choices = PressureChoices,
+        },
+        new("Audio & playback", "Start in",
+            "The play mode when the Studio starts. Pulse plays without a build. Build makes the song first and sounds like the export.",
+            SettingKind.Choice, 0, 0,
+            s => s.Playback.StartMode, (s, v) => s.Playback.StartMode = PlayModeChoice.Known((string)v, PlayModeChoice.Last))
+        {
+            Choices = () => [(string.Empty, "As the workflow says"), (PlayModeChoice.Last, "The mode I used last"), ("build", "Build"), ("fuse", "Fuse"), ("pulse", "Pulse")],
+        },
+        new("Audio & playback", "Click level (dB)",
+            "How loud the metronome clicks. The clicks are not exported. They are in a recording of the computer's output.",
+            SettingKind.Number, -40, 0, s => s.Playback.ClickDb, (s, v) => s.Playback.ClickDb = Convert.ToDouble(v, System.Globalization.CultureInfo.InvariantCulture)),
         new("Audio & playback", "Background build threads",
             "How many blocks Pulse builds in the background at the same time (0: automatic, a quarter of the cores). "
             + "More threads finish sooner but make the window and the sound compete for the machine. A change applies at the next start.",
@@ -684,6 +859,23 @@ public static partial class SettingsCatalog
         {
             Choices = () => [(AssistantSettings.IdentityUser, "The Codex of this user"), (AssistantSettings.IdentityOwn, "A sign-in of AMPLE's own")],
         },
+        new("Assistant", "More than one Codex task",
+            "At the same time: every task is a session of its own, so Koda can answer while the assistant works; now and then Codex may ask you to sign in again. "
+            + "Wait: one Codex account does one task at a time (the assistant, Koda, another project, the web server when it waits too). "
+            + "Your songs are safe both ways: a file that changed meanwhile is never overwritten.",
+            SettingKind.Choice, 0, 0,
+            s => s.Assistant.Sessions, (s, v) => { s.Assistant.Sessions = (string)v; s.Assistant.Normalize(); })
+        {
+            Choices = () => [(AssistantSettings.SessionsTogether, "At the same time, separate sessions"), (AssistantSettings.SessionsWait, "Wait for each other")],
+        },
+        new(ProjectDefaults.Category, "Tools of my own Codex",
+            ProjectDefaults.OwnToolsNote,
+            SettingKind.Choice, 0, 0,
+            _ => ProjectDefaults.Get(SystemUserSettings.CodexOwnTools), (_, v) => ProjectDefaults.Set(SystemUserSettings.CodexOwnTools, (string)v))
+        {
+            Choices = () => [(SystemUserSettings.Off, "Off (recommended)"), (SystemUserSettings.On, "On")],
+            Problem = () => ProjectDefaults.Problem,
+        },
         new("Assistant", "Which assistant",
             "Codex runs in a sandbox. Claude (your own Claude Code program) has no real sandbox and is only used after you accept that.",
             SettingKind.Choice, 0, 0,
@@ -763,8 +955,32 @@ public static partial class SettingsCatalog
             s => s.Redux.TypingPauseSeconds, (s, v) => { s.Redux.TypingPauseSeconds = Convert.ToDouble(v, System.Globalization.CultureInfo.InvariantCulture); s.Redux.Normalize(); }),
         new("Audio & playback", "Loop", "Play the song again from the start when it ends (the Loop button).", SettingKind.Toggle, 0, 0,
             s => s.Playback.LoopSong, (s, v) => s.Playback.LoopSong = (bool)v),
+        new("Tracker", "Tracker keys", "Whose keys the pattern grid has: AMPLE's own, or those of OpenMPT, FastTracker 2 or Impulse Tracker. Your own keys below win.", SettingKind.Choice, 0, 0,
+            s => s.Tracker.Scheme, (s, v) => { s.Tracker.Scheme = (string)v; s.Tracker.Normalize(); })
+        {
+            Choices = () => [("ample", "AMPLE"), ("openmpt", "OpenMPT"), ("ft2", "FastTracker 2"), ("it", "Impulse Tracker")],
+        },
+        new("Tracker", "Hear typed notes", "A note that is typed in a pattern sounds.", SettingKind.Toggle, 0, 0, s => s.Tracker.Hear, (s, v) => s.Tracker.Hear = (bool)v),
+        new("Tracker", "Keep the timing of played notes", "A note that is played along keeps the ticks it came late, as a note delay. Off: it stands on the row.", SettingKind.Toggle, 0, 0,
+            s => s.Tracker.KeepTiming, (s, v) => s.Tracker.KeepTiming = (bool)v),
+        new("Tracker", "Record note-off", "Letting go of a key that is played along writes the end of the note too. Off: a note goes on until the next one.", SettingKind.Toggle, 0, 0,
+            s => s.Tracker.RecordOff, (s, v) => s.Tracker.RecordOff = (bool)v),
+        new("Tracker", "Go on in the next pattern", "At the end of a pattern the cursor goes to the next one in the order list. Off: it goes to the first row.", SettingKind.Toggle, 0, 0,
+            s => s.Tracker.WrapOrders, (s, v) => s.Tracker.WrapOrders = (bool)v),
+        new("Tracker", "Channels of a chord", "Over how many channels the keys that are held together are spread.", SettingKind.Number, 1, 32,
+            s => (double)s.Tracker.ChordChannels,
+            (s, v) => { s.Tracker.ChordChannels = (int)Math.Round(Convert.ToDouble(v, System.Globalization.CultureInfo.InvariantCulture)); s.Tracker.Normalize(); }),
+        new("Tracker", "Pattern text size", "The size of the text in the pattern grid.", SettingKind.Number, 9, 24,
+            s => s.Tracker.FontSize, (s, v) => { s.Tracker.FontSize = Convert.ToDouble(v, System.Globalization.CultureInfo.InvariantCulture); s.Tracker.Normalize(); }),
+        .. Tracker.TrackerKeys.Rows.Select(row => new SettingItem(
+            "Tracker", "Tracker: " + row.Title, "Keys such as Ctrl+Up or F7, with a space between two; empty for none.", SettingKind.Text, 0, 0,
+            s => Tracker.TrackerKeys.KeysOf(row, s.Tracker.Scheme, s.Tracker.Keys), (s, v) => s.Tracker.TrySet(row.Id, (string)v))
+        {
+            Refuse = (s, text) => new Tracker.TrackerEditorSettings { Scheme = s.Tracker.Scheme, Keys = new(s.Tracker.Keys) }.TrySet(row.Id, text),
+        }),
         new("Shortcuts", "Key profile", "Which keys the Studio starts with. Your own keys below win over the profile.", SettingKind.Choice, 0, 0,
-            s => s.Shortcuts.Profile, (s, v) => { s.Shortcuts.Profile = (string)v; s.Shortcuts.Normalize(); })
+            s => WorkflowRules.ProfileNow(s),
+            (s, v) => WorkflowRules.Set(s, WorkflowRules.Keys, (string)v == KeyMap.ProfileFlStudio ? Workflow.Nectar : Workflow.Ample, StudioBehaviour.Current))
         {
             Choices = () => [.. KeyMap.Profiles.Select(p => (p.Id, p.Title))],
         },
@@ -772,8 +988,8 @@ public static partial class SettingsCatalog
             _ => string.Empty, (s, _) => s.Shortcuts.ResetAll()),
         .. KeyMap.Commands.Select(command => new SettingItem(
             "Shortcuts", command.Title, "The keys of the chosen profile, or your own. Press the keys; Backspace for none.", SettingKind.Shortcut, 0, 0,
-            s => KeyMap.KeysOf(s.Shortcuts.Keys, command.Id, s.Shortcuts.Profile),
-            (s, v) => { s.Shortcuts.TrySet(command.Id, (string)v); })
+            s => KeyMap.KeysOf(s.Shortcuts.Keys, command.Id, WorkflowRules.ProfileNow(s)),
+            (s, v) => { s.Shortcuts.TrySet(command.Id, (string)v, WorkflowRules.ProfileNow(s)); })
         {
             CommandId = command.Id,
         }),
@@ -785,6 +1001,7 @@ public static partial class SettingsCatalog
     {
         List<SettingItem> items = [.. given];
         AddPluginItems(items);
+        AddRollItems(items);
         return [.. items.Where(i => Experimental.Perform || !Experimental.PerformSettingTitles.Contains(i.Title)).GroupBy(i => i.Category).SelectMany(g => g)];
     }
 

@@ -11,6 +11,7 @@ export function migrationTable(blockTypes) {
   });
 }
 
+// sample-math-ok: a level in the migration report, never a sample
 const db = (x) => (x <= 0 ? -Infinity : 20 * Math.log10(x));
 
 /** Peak and RMS (dBFS) of the difference of two stereo renders over their common length. */

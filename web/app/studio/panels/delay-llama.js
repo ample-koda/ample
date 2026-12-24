@@ -17,10 +17,12 @@ import { createVirtualKeyboard } from '../../virtual-keyboard.js';
 import { midiActive, midiCan, midiNames, onMidiNote, onMidiState, restoreMidi, toggleMidi } from '../../midi-hub.js';
 import '../../keys-play.js';
 import { registerReceiver } from '../../keys-router.js';
+import { liveExpression } from '../../live-expression.js';
 import { singerOf } from '../../llama-avatar.js';
 import { noteName } from '../../../lib/clientside-autotune.mjs';
 import { parse, absolute } from '../../../lib/notes-model.mjs';
-import { barBeats } from '../../../lib/meter.mjs';
+import { secondsOfQuarters, songPlaces } from '../../song-time.js';
+import { isCurve, knobValue, mouthPlace, padCurve, setValues, vowelPlace } from '../../../lib/llama-pad.mjs';
 import { api } from '../../api.js';
 
 const clean = (v) => String(v ?? '').replace(/^"|"$/g, '').trim();
@@ -43,8 +45,7 @@ function delayLlamaPanel(context) {
   const stageBox = el('div', { className: 'llama-stage' });
   let llama = null;
   const placeLlama = () => { llama?.destroy(); llama = createLlama({ size: 210, scheme, pose }); stageBox.style.background = auraOf(scheme); stageBox.replaceChildren(llama.element); face(); };
-  const vowelOf = () => { const t = clean(context.params.vowel); return /^[aeiou]$/i.test(t) ? 'aeiou'.indexOf(t.toLowerCase()) / 4 : Number.isFinite(Number.parseFloat(t)) ? Number.parseFloat(t) / 100 : 0.5; };
-  const mouthOf = () => { const v = Number.parseFloat(clean(context.params.mouth)); return Number.isFinite(v) ? v / 100 : 0.6; };
+  const vowelOf = () => vowelPlace(context.params.vowel), mouthOf = () => mouthPlace(context.params.mouth);
   // the face at rest follows the vowel and the mouth of the block
   const face = (singing = false) => llama?.set({ pitch: singing ? 62 : null, vowel: vowelOf(), mouth: mouthOf(), level: singing ? 0.8 : 0, vibrato: llamaSettings(context.params).vibrato });
 
@@ -57,7 +58,7 @@ function delayLlamaPanel(context) {
   const dot = el('i', { className: 'llama-pad-dot' });
   pad.append(...['a', 'e', 'i', 'o', 'u'].map((v, i) => el('span', { className: 'llama-pad-vowel', textContent: v, style: `left:${i * 25}%` })), el('span', { className: 'llama-pad-axis', textContent: 'mouth ↑' }), dot);
   const placeDot = (vowel, mouth) => { dot.style.left = `${vowel * 100}%`; dot.style.top = `${(1 - mouth) * 100}%`; };
-  const automated = (name) => /^\s*(auto|lfo|env)\(/.test(clean(context.params[name]));
+  const automated = (name) => isCurve(context.params[name]);
   placeDot(vowelOf(), mouthOf());
   const HINTS = {
     view: 'The dot shows the vowel and the mouth of the voice while it sings (press Sing). It only looks; it changes nothing.',
@@ -101,15 +102,7 @@ function delayLlamaPanel(context) {
   // while it records, the clip is sung LIVE by the worklet and the pad turns its vowel and mouth at once, so what you do is what you hear
   let recordVoice = null;
   const recLive = (p) => recordVoice?.set({ ...llamaSettings(context.params), vowel: p.vowel, mouth: p.mouth });
-  const curveText = (points, key, info) => {
-    const kept = [];
-    for (const p of points) {
-      const value = Math.round(p[key] * 100), bar = Math.round((info.firstBar + p.t * info.tempo / (barBeats() * 60)) * 100) / 100;
-      const last = kept.at(-1);
-      if (!last || Math.abs(value - last.value) >= 4 || p === points.at(-1)) kept.push({ bar: last && bar <= last.bar ? last.bar + 0.01 : bar, value });
-    }
-    return kept.length > 1 ? `auto(${kept.map((k) => `${Math.max(1, k.bar)}:${k.value}`).join(', ')})` : `${kept[0]?.value ?? 50}`;
-  };
+  const curveText = (points, key, info) => padCurve(points, key, { ...info, barAt: (seconds) => songPlaces().barsAt(info.from + seconds) });
   const undo = el('button', { type: 'button', className: 'llama-undo', textContent: '↶ Undo recording', hidden: true, title: 'Bring back the vowel and mouth the block had before this recording' });
   const clearTrail = () => pad.querySelectorAll('.llama-pad-trail').forEach((n) => n.remove());
   const padApi = {
@@ -158,7 +151,7 @@ function delayLlamaPanel(context) {
   // it resolves true when the count is done, false when the window was closed or the count was cancelled: only a finished count starts the recording
   let counting = null;
   const countIn = () => new Promise((resolve) => {
-    const beat = 60000 / (Number(S.doc?.project?.tempo) || 120), shown = el('div', { className: 'llama-count' });
+    const beat = 60000 / songPlaces().tempoAt(songPlaces().barsAt(strip.from)), shown = el('div', { className: 'llama-count' });
     pad.append(shown);
     let n = 3, timer = 0;
     const end = (done) => { clearTimeout(timer); shown.remove(); counting = null; resolve(done); };
@@ -193,9 +186,7 @@ function delayLlamaPanel(context) {
     playStop();
     const p = at(event);
     if (mode === 'set' && !context.readOnly) {
-      const values = [];
-      if (!automated('vowel')) values.push({ name: 'vowel', value: String(Math.round(p.vowel * 100)) });
-      if (!automated('mouth')) values.push({ name: 'mouth', value: String(Math.round(p.mouth * 100)) });
+      const values = setValues(p, context.params);
       for (const v of values) context.params[v.name] = v.value;
       if (values.length) { if (context.commitMany) context.commitMany(values); else values.forEach((v) => context.commit(v.name, v.value)); }
     }
@@ -205,7 +196,7 @@ function delayLlamaPanel(context) {
   paint();
 
   // ---- the knobs
-  const numberOf = (name, fallback) => { const v = Number.parseFloat(clean(context.params[name])); return Number.isFinite(v) ? v : fallback; };
+  const numberOf = (name, fallback) => knobValue(context.params[name], fallback);
   const dial = (name, label, value, min, max, unit, write) => el('div', { className: 'studio-panel-control llama-dial' }, [knob({
     label, value, min, max, unit, size: 58, step: 1, disabled: context.readOnly || automated(name),
     // turning a knob is heard at once, also while it plays (Jam, Sing, a recording): the live voices take the new value before it is written into the song
@@ -244,11 +235,11 @@ function delayLlamaPanel(context) {
       for (let x = 0; x < w; x++) { const i = Math.min(n - 1, Math.floor(x / w * n)); g.fillRect(x, mid - peaks[i * 2 + 1] * (mid - 4), 1, Math.max(1, (peaks[i * 2 + 1] - peaks[i * 2]) * (mid - 4))); }
       g.globalAlpha = 1;
     } else {
-      const singer = singerOf(context.block), tempo = Number(S.doc?.project?.tempo) || 120;
+      const singer = singerOf(context.block), at = (ticks) => secondsOfQuarters(ticks / singer.ppq);
       if (singer?.notes.length) {
         const pitches = singer.notes.map((n) => n.pitch), lo = Math.min(...pitches) - 1, hi = Math.max(...pitches) + 1;
         g.fillStyle = accent; g.globalAlpha = 0.8;
-        for (const n of singer.notes) g.fillRect(n.at / singer.ppq * 60 / tempo / dur * w, h - ((n.pitch - lo) / Math.max(1, hi - lo)) * (h - 10) - 8, Math.max(2, n.length / singer.ppq * 60 / tempo / dur * w), 5);
+        for (const n of singer.notes) g.fillRect(at(n.at) / dur * w, h - ((n.pitch - lo) / Math.max(1, hi - lo)) * (h - 10) - 8, Math.max(2, (at(n.at + n.length) - at(n.at)) / dur * w), 5);
         g.globalAlpha = 1;
       } else { g.fillStyle = 'rgba(255,255,255,.5)'; g.font = '12px system-ui'; g.fillText('Build the song to see the block here', 10, h / 2 + 4); }
     }
@@ -258,10 +249,10 @@ function delayLlamaPanel(context) {
     g.fillStyle = '#fff'; g.fillRect(x1 - 1, 0, 2, h); g.beginPath(); g.moveTo(x1 - 6, 0); g.lineTo(x1 + 6, 0); g.lineTo(x1, 8); g.fill();
   }
   const refreshStrip = () => {
-    const singer = singerOf(context.block), tempo = Number(S.doc?.project?.tempo) || 120;
-    strip.total = singer?.notes.length ? Math.max(...singer.notes.map((n) => n.at + n.length)) / singer.ppq * 60 / tempo + 1 : 0;
+    const singer = singerOf(context.block), at = (ticks) => secondsOfQuarters(ticks / singer.ppq);
+    strip.total = singer?.notes.length ? at(Math.max(...singer.notes.map((n) => n.at + n.length))) + 1 : 0;
     // it starts at the first note of the clip (a little before it) until a place is chosen on the strip, not at the beginning of the song where nothing sings yet
-    if (!strip.chosen && singer?.notes.length) { strip.from = strip.pos = Math.max(0, Math.min(...singer.notes.map((n) => n.at)) / singer.ppq * 60 / tempo - 0.5); }
+    if (!strip.chosen && singer?.notes.length) { strip.from = strip.pos = Math.max(0, at(Math.min(...singer.notes.map((n) => n.at))) - 0.5); }
     const take = S.build?.takes?.[context.block];
     if (take) peaksOf(take, 900).then((p) => { strip.peaks = p; drawStrip(); }).catch(() => {});
     drawStrip();
@@ -298,8 +289,8 @@ function delayLlamaPanel(context) {
       stopSong();
       live.ctx ||= getContext();
       await live.ctx.resume?.();
-      const tempo = Number(S.doc?.project?.tempo) || 120, ppq = Number(clip.params.ppq) > 0 ? Number(clip.params.ppq) : 1_000_000, all = absolute(parse(text, ppq));
-      const seconds = 60 / tempo, firstBar = 1 + from / (barBeats() * seconds), notes = all;
+      const ppq = Number(clip.params.ppq) > 0 ? Number(clip.params.ppq) : 1_000_000, all = absolute(parse(text, ppq));
+      const places = songPlaces(), quartersBefore = (bar) => places.quartersAt(bar), notes = all;
       const voice = await llamaLive(live.ctx);
       voice.connect(live.ctx.destination); voice.allOff();
       const start = rec.cur ?? { vowel: vowelOf(), mouth: mouthOf() };
@@ -307,7 +298,8 @@ function delayLlamaPanel(context) {
       const t0 = live.ctx.currentTime + 0.15;
       let end = t0;
       for (const n of notes) {
-        const place = ((n.bar - 1) * barBeats() + n.start / ppq) * seconds, length = Math.max(0.05, (n.length / ppq) * seconds);
+        const start = quartersBefore(n.bar) + n.start / ppq, place = secondsOfQuarters(start, places);
+        const length = Math.max(0.05, secondsOfQuarters(start + n.length / ppq, places) - place);
         if (place + length <= from) continue;   // already over at the place it starts from
         const at = t0 + Math.max(0, place - from), stop = t0 + place + length - from;
         voice.noteOn(n.pitch, n.velocity, at, n.fine || 0); voice.noteOff(n.pitch, stop); end = Math.max(end, stop);
@@ -315,7 +307,7 @@ function delayLlamaPanel(context) {
       recordVoice = voice;
       live.source = { stop: () => voice.allOff() };
       sing.textContent = '■ Stop';
-      if (record) padApi.begin({ firstBar, tempo, ctx: live.ctx, started: t0 });
+      if (record) padApi.begin({ from, ctx: live.ctx, started: t0 });
       else status.textContent = 'Singing ' + (clip.title || clip.id) + ' · turn the knobs while it sings';
       // while it sings: the knobs, the curves of vowel and mouth (or the pad when recording) and the face of the llama follow every 30 ms; it stops a moment after the last note
       const singer = singerOf(context.block);
@@ -324,12 +316,12 @@ function delayLlamaPanel(context) {
         if (now > end + 0.7) { stopLive(); return; }
         if (!strip.drag) strip.pos = from + Math.max(0, now - t0);
         drawStrip();
-        const bar = 1 + (from + now - t0) / ((barBeats() * 60) / tempo), held = record ? (rec.cur ?? start) : null;
+        const bar = places.barsAt(Math.max(0, from + now - t0)), held = record ? (rec.cur ?? start) : null;
         const vowel = held ? held.vowel : singer ? singer.vowel(bar) : start.vowel, mouth = held ? held.mouth : singer ? singer.mouth(bar) : start.mouth;
         voice.set({ ...llamaSettings(context.params), vowel, mouth });
         if (!record && singer) {
           let active = null;
-          const tick = (bar - 1) * barBeats() * singer.ppq;
+          const tick = quartersBefore(bar) * singer.ppq;
           for (const n of singer.notes) if (n.at <= tick && tick < n.at + n.length) active = n;
           llama?.set(active ? { pitch: active.pitch, vowel, mouth, level: 0.35 + 0.65 * (active.velocity / 127), vibrato: singer.vibrato } : { pitch: null, level: 0 });
           padApi.follow(vowel, mouth);
@@ -363,6 +355,7 @@ function delayLlamaPanel(context) {
     const voice = await llamaLive(live.ctx);
     voice.connect(live.ctx.destination);
     keyState.voice = voice;
+    liveExpression().join(voice);   // the wheel, the modulation strip and the pressure
     voice.set({ ...llamaSettings({ ...context.params, ...llamaTweaks(context.block) }), vowel: vowelOf(), mouth: mouthOf() });
     voice.noteOn(pitch, velocity);
   };

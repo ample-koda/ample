@@ -32,6 +32,47 @@ test('the open song has a tab, and opening files adds tabs that can be switched 
   await expect(page.locator('#tabbar .tab')).toHaveCount(2);
 });
 
+test('a file that was just made opens, also while an older list of files is still on its way', async ({ page }) => {
+  let held = 0;
+  let letGo = () => {};
+  const later = new Promise<void>((resolve) => { letGo = resolve; });
+  await page.route('**/api/project/files', async (route) => {
+    if (held++) { await route.continue(); return; }
+    const old = await route.fetch();   // the list from before the new file
+    await later;
+    await route.fulfill({ response: old });
+  });
+  const answered = page.evaluate(async () => { const { api } = await import('/app/api.js' as string); return (await api.get('/api/project/files')).length; });
+  await expect.poll(() => held).toBe(1);
+  await makeFile('just-made.txt');
+  const opened = open(page, 'just-made.txt');
+  await expect.poll(() => held).toBeGreaterThan(1).catch(() => { /* no list of its own: the check below says so */ });
+  letGo();
+  await answered;
+  await opened;
+  await expect(page.locator('#tabbar .tab.on')).toContainText('just-made.txt');
+});
+
+test('a read after a write never shares a request from before that write', async ({ page }) => {
+  let asked = 0;
+  await page.route('**/api/project/files', async (route) => {
+    const answer = await route.fetch();
+    if (asked++ === 0) await new Promise((resolve) => { setTimeout(resolve, 500); });   // still on its way during the write
+    await route.fulfill({ response: answer });
+  });
+  const seen = await page.evaluate(async () => {
+    const { api } = await import('/app/api.js' as string);
+    const names = async () => (await api.get('/api/project/files')).map((file: { path: string }) => file.path);
+    const old = names();
+    await new Promise((resolve) => { setTimeout(resolve, 150); });
+    await api.put('/api/file', { path: 'written-here.txt', text: 'x' });
+    const now = await names();
+    await old;
+    return now;
+  });
+  expect(seen).toContain('written-here.txt');
+});
+
 test('audio files share one tab, and an image (no viewer in the studio) gets none', async ({ page }) => {
   await open(page, 'one.wav');
   await expect(page.locator('#tabbar .tab[data-path="one.wav"]')).toHaveCount(1);

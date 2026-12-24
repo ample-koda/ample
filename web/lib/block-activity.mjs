@@ -12,8 +12,8 @@ const KIND_OF = {
   pulse: ['drums', 'drum-voice', 'sampler', 'scratch', 'click', 'orbitkick'],
   low: ['bass', 'basskit'],
   note: [
-    'midi-clip', 'midi', 'arpeggiator', 'strum', 'marbles', 'chord', 'quantize', 'transpose', 'midi-humanize', 'piano', 'mda-piano', 'mda-epiano', 'mda-dx10', 'guitar', 'gm',
-    'synth', 'macro', 'modal', 'physical', 'delay-llama', 'midi-render', 'fire', 'miauw', 'plugin-instrument'
+    'midi-clip', 'midi', 'arpeggiator', 'strum', 'marbles', 'chord', 'quantize', 'transpose', 'midi-humanize', 'piano', 'mda-piano', 'mda-epiano', 'mda-dx10', 'opl', 'guitar', 'gm',
+    'synth', 'macro', 'modal', 'physical', 'delay-llama', 'midi-render', 'fire', 'miauw', 'plugin-instrument', 'tracker'
   ],
   wave: ['ace-music', 'ai-voice', 'choir', 'voice-clone', 'speech', 'import-audio', 'import-amplet', 'ambience', 'granular'],
   sweep: [
@@ -41,10 +41,11 @@ export const linkKey = (l) => `${l.from}:${l.out}>${l.to}:${l.inp}`;
 /**
  * Where in a take (seconds) a song position is. A block's take is local: when it is as long as the bars of the block's parts together, it holds only those bars one after the other
  * (a block at bars 3 and 4 has a take of two bars that starts at its first part); otherwise it is a stretch of the song that starts at `firstBar` (a block without parts, a range
- * preview). -1 when the bar is not in the take.
+ * preview). -1 when the bar is not in the take. `time` is the tempo of the song, or its places (SongPlaces) when it has later tempos or meters.
  */
-export function takeTime(entry, bar, tempo, firstBar = 1, parts = []) {
-  const spb = secondsPerBar(tempo), total = (parts || []).reduce((sum, p) => sum + p.length, 0);
+export function takeTime(entry, bar, time, firstBar = 1, parts = []) {
+  if (typeof time?.secondsAt === 'function') return takeTimeByPlaces(entry, bar, time, Number(firstBar) || 1, parts || []);
+  const spb = secondsPerBar(time), total = (parts || []).reduce((sum, p) => sum + p.length, 0);
   if (total > 0 && Math.abs(entry.seconds - total * spb) < spb * 0.5) {
     let before = 0;
     for (const p of [...parts].sort((x, y) => x.at - y.at)) {
@@ -54,6 +55,17 @@ export function takeTime(entry, bar, tempo, firstBar = 1, parts = []) {
     return -1;
   }
   return (bar - (Number(firstBar) || 1)) * spb;
+}
+
+function takeTimeByPlaces(entry, bar, places, firstBar, parts) {
+  const total = parts.reduce((sum, p) => sum + places.lengthOf(p.at, p.length), 0);
+  if (!(total > 0) || Math.abs(entry.seconds - total) >= places.lengthOf(parts[0].at, 1) * 0.5) return places.secondsAt(bar) - places.secondsAt(firstBar);
+  let before = 0;
+  for (const p of [...parts].sort((x, y) => x.at - y.at)) {
+    if (bar >= p.at && bar < p.at + p.length) return before + places.lengthOf(p.at, bar - p.at);
+    before += places.lengthOf(p.at, p.length);
+  }
+  return -1;
 }
 
 /** The bar of a block counted from its own first bar (0 is the first), through its parts one after the other; a block without parts counts from bar 1. -1 when the bar is outside its parts. */
@@ -78,11 +90,36 @@ export function levelAt(entry, bar, tempo, firstBar = 1, hold = 0.5, parts = [])
   return Math.min(1, level);
 }
 
+const PEAKS = 20;   // the peaks of a second
+
+/** The loudness of a sound that the browser made, from the start of what plays: the highest sample (0..1) of every twentieth of a second. */
+export function soundPeaks({ channels, sampleRate }) {
+  const wide = Math.max(1, Math.round(sampleRate / PEAKS)), length = channels?.[0]?.length ?? 0, peaks = new Float32Array(Math.ceil(length / wide));
+  for (const channel of channels ?? []) {
+    for (let i = 0; i < length; i += 4) {   // every fourth sample is enough for a light
+      const level = Math.abs(channel[i]), at = Math.floor(i / wide);
+      if (level > peaks[at]) peaks[at] = level;
+    }
+  }
+  return peaks;
+}
+/** What sounded in the last quarter of a second before a time in seconds, 0..1. */
+export function peakAt(peaks, time) {
+  const at = Math.floor(time * PEAKS);
+  let level = 0;
+  for (let i = Math.max(0, at - 5); i <= Math.min(peaks.length - 1, at); i++) level = Math.max(level, peaks[i]);
+  return Math.min(1, level);
+}
+
 /** Seconds in one bar at a tempo (4/4, like the arrangement). */
 export const secondsPerBar = (tempo) => (barBeats() * 60) / (Number(tempo) > 0 ? Number(tempo) : 120);
 
-/** The song position in bars (1-based, fractional) for a playback time in seconds; `firstBar` is the first bar of the take that plays (1 for a whole song). */
-export const songBar = (time, tempo, firstBar = 1) => (Number(firstBar) || 1) + Math.max(0, Number(time) || 0) / secondsPerBar(tempo);
+/** The song position in bars (1-based, fractional) for a playback time in seconds; `firstBar` is the first bar of the take that plays (1 for a whole song);
+ * `tempo` is a tempo or the places of the song. */
+export function songBar(time, tempo, firstBar = 1) {
+  const first = Number(firstBar) || 1, seconds = Math.max(0, Number(time) || 0);
+  return typeof tempo?.secondsAt === 'function' ? tempo.barsAt(tempo.secondsAt(first) + seconds) : first + seconds / secondsPerBar(tempo);
+}
 
 /** Whether a block's parts cover a bar; a block without parts is there for the whole song. */
 export const inParts = (parts, bar) => !parts?.length || parts.some((p) => bar >= p.at && bar < p.at + p.length);

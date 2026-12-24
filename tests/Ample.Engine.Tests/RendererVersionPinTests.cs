@@ -134,6 +134,7 @@ public sealed class RendererVersionPinTests
     }
 
     [Fact]
+    [Trait("Speed", "Slow")]
     public async Task An_effect_whose_output_changed_has_a_new_version()
     {
         List<(string Type, string Probe, string Version, string Hash)> now = await MeasureAsync();

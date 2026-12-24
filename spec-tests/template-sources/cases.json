@@ -1,0 +1,234 @@
+{
+  "about": "What both Studios read from the source of a project template: its blocks with their first and last line, the values that can become settings, the blocks that can be switched on or off, and its first bar. Read by TemplateEditsTests and web/lib/test/template-model.test.mjs, each case also with Windows line ends.",
+  "cases": [
+    {
+      "name": "a whole song: its blocks, its values without links, its switches and its first bar",
+      "text": [
+        "composition \"x\" { ample 1  tempo 100 }",
+        "midi-clip chords {",
+        "  chords Am F C G",
+        "  bars 8",
+        "}",
+        "piano keys pinned@2.1 at 5 for 8, 21 for 8 {",
+        "  gain -9 dB   # soft",
+        "  humanize 18",
+        "  from chords.notes -> notes",
+        "}",
+        "reverb room at 9 for 8 disabled {",
+        "  size 0.6",
+        "  from keys.audio -> audio",
+        "}",
+        "master master {",
+        "  from room.audio -> audio",
+        "}"
+      ],
+      "blocks": [
+        {
+          "type": "midi-clip",
+          "name": "chords",
+          "start": 1,
+          "end": 4
+        },
+        {
+          "type": "piano",
+          "name": "keys",
+          "start": 5,
+          "end": 9
+        },
+        {
+          "type": "reverb",
+          "name": "room",
+          "start": 10,
+          "end": 13
+        },
+        {
+          "type": "master",
+          "name": "master",
+          "start": 14,
+          "end": 16
+        }
+      ],
+      "values": [
+        {
+          "block": "chords",
+          "param": "chords",
+          "value": "Am F C G"
+        },
+        {
+          "block": "chords",
+          "param": "bars",
+          "value": "8"
+        },
+        {
+          "block": "keys",
+          "param": "gain",
+          "value": "-9 dB   # soft"
+        },
+        {
+          "block": "keys",
+          "param": "humanize",
+          "value": "18"
+        },
+        {
+          "block": "room",
+          "param": "size",
+          "value": "0.6"
+        }
+      ],
+      "switches": [
+        {
+          "block": "chords",
+          "on": true
+        },
+        {
+          "block": "keys",
+          "on": true
+        },
+        {
+          "block": "room",
+          "on": false
+        },
+        {
+          "block": "master",
+          "on": true
+        }
+      ],
+      "firstBar": 5
+    },
+    {
+      "name": "notes are no setting, a word that only starts like one is",
+      "text": [
+        "midi-clip lead {",
+        "  notes \"C4:1\"",
+        "  note C4",
+        "  melody \"C D\"",
+        "  notes_shift 2",
+        "  note-length 3",
+        "}"
+      ],
+      "blocks": [
+        {
+          "type": "midi-clip",
+          "name": "lead",
+          "start": 0,
+          "end": 6
+        }
+      ],
+      "values": [
+        {
+          "block": "lead",
+          "param": "notes_shift",
+          "value": "2"
+        }
+      ],
+      "switches": [
+        {
+          "block": "lead",
+          "on": true
+        }
+      ],
+      "firstBar": 1
+    },
+    {
+      "name": "the values of a section belong to its block, a value that is written twice counts once",
+      "text": [
+        "synth pad at 3 for 4 {",
+        "  osc 1 {",
+        "    wave saw",
+        "  }",
+        "  osc 2 {",
+        "    wave sine",
+        "    level 40",
+        "  }",
+        "  gain -6",
+        "}"
+      ],
+      "blocks": [
+        {
+          "type": "synth",
+          "name": "pad",
+          "start": 0,
+          "end": 9
+        }
+      ],
+      "values": [
+        {
+          "block": "pad",
+          "param": "wave",
+          "value": "saw"
+        },
+        {
+          "block": "pad",
+          "param": "level",
+          "value": "40"
+        },
+        {
+          "block": "pad",
+          "param": "gain",
+          "value": "-6"
+        }
+      ],
+      "switches": [
+        {
+          "block": "pad",
+          "on": true
+        }
+      ],
+      "firstBar": 3
+    },
+    {
+      "name": "a block on one line, a block that never closes and a header with a switch; a value that is a setting already is not offered again",
+      "text": [
+        "volume a { gain -3 }",
+        "volume b at 7 for 1{{use}} {",
+        "  gain {{level}}",
+        "}",
+        "volume c {",
+        "  gain -2"
+      ],
+      "blocks": [
+        {
+          "type": "volume",
+          "name": "a",
+          "start": 0,
+          "end": 0
+        },
+        {
+          "type": "volume",
+          "name": "b",
+          "start": 1,
+          "end": 3
+        },
+        {
+          "type": "volume",
+          "name": "c",
+          "start": 4,
+          "end": 5
+        }
+      ],
+      "values": [],
+      "switches": [
+        {
+          "block": "b",
+          "on": true
+        },
+        {
+          "block": "c",
+          "on": true
+        }
+      ],
+      "firstBar": 7
+    },
+    {
+      "name": "no blocks",
+      "text": [
+        "# only a comment",
+        ""
+      ],
+      "blocks": [],
+      "values": [],
+      "switches": [],
+      "firstBar": 1
+    }
+  ]
+}

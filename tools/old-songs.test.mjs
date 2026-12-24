@@ -5,7 +5,7 @@ import { mkdtempSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSyn
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createHash } from 'node:crypto';
-import { CORPUS, MANIFEST, currentPlatform, formatManifest, planCheck, pcmHash, readManifest, readNotRecorded, render, replacePlatform, songs } from './old-songs.mjs';
+import { CORPUS, MANIFEST, currentPlatform, formatManifest, planCheck, pcmHash, readManifest, readNotRecorded, render, replacePlatform, replaceSongs, songs } from './old-songs.mjs';
 
 test('every song of the corpus has a row with its provenance, one per platform, and every row a song', () => {
   const rows = readManifest(readFileSync(MANIFEST, 'utf8'));
@@ -19,13 +19,20 @@ test('every song of the corpus has a row with its provenance, one per platform, 
   }
 });
 
+/** The newest language each release reads. */
+const READS = { 'ample-v0.2.2': 2, 'ample-v0.3.1': 3 };
+
 test('the songs state their version, and none is newer than the release that rendered it reads', () => {
+  const rows = readManifest(readFileSync(MANIFEST, 'utf8'));
   for (const song of songs()) {
     const text = readFileSync(new URL(`../spec-tests/old-songs/${song}`, import.meta.url), 'utf8');
     const version = /\{ ample ([0-9]+) /.exec(text)?.[1];
     assert.ok(version, `${song}: no ample N`);
     assert.ok(song.includes(`-a${version}`), `${song}: the name does not say ample ${version}`);
-    assert.ok(Number(version) <= 2, `${song}: ample-v0.2.2 reads ample 1 and 2 only`);
+    for (const r of rows.filter((x) => x.song === song)) {
+      assert.ok(READS[r.release], `${song}: write in this test which language ${r.release} reads`);
+      assert.ok(Number(version) <= READS[r.release], `${song}: ${r.release} reads up to ample ${READS[r.release]}`);
+    }
   }
 });
 
@@ -91,6 +98,22 @@ test('a refresh replaces the rows of its platform only, and the manifest is sort
   const text = formatManifest(next);
   assert.deepEqual(readManifest(text).map((r) => `${r.song} ${r.platform}`), ['a.amplet linux-x64', 'a.amplet win-x64', 'b.amplet linux-x64', 'b.amplet win-x64']);
   assert.throws(() => readManifest(formatManifest([row('a.amplet', 'win-x64'), row('a.amplet', 'win-x64')])), /two rows for a\.amplet on win-x64/);
+});
+
+test('a refresh of a few songs leaves every other row, also of the same platform', () => {
+  const rows = [row('a.amplet', 'linux-x64', hash('1')), row('b.amplet', 'linux-x64', hash('1')), row('b.amplet', 'win-x64', hash('2'))];
+  const next = replaceSongs(rows, 'linux-x64', [row('b.amplet', 'linux-x64', hash('3')), row('c.amplet', 'linux-x64', hash('3'))]);
+  assert.deepEqual(next.map((r) => `${r.song} ${r.platform} ${r.pcm_sha256[0]}`).sort(), ['a.amplet linux-x64 1', 'b.amplet linux-x64 3', 'b.amplet win-x64 2', 'c.amplet linux-x64 3']);
+});
+
+/** The songs that hold what a step from ample 3 to 4 changes: without them a step that forgets an old song is not seen. */
+test('the corpus has an old song for each new reading of ample 4 that a clip or a sequencer can hear', () => {
+  const text = (song) => readFileSync(join(CORPUS, song), 'utf8'), old = songs().filter((s) => /-a[123]/.test(s));
+  const holds = (name, found) => { for (const v of [2, 3]) assert.ok(old.some((s) => s.includes(`-a${v}`) && found(text(s))), `${name}: no song of ample ${v}`); };
+  holds('bends, a tied note', (t) => /;bend=-?\d+;tie=/.test(t));
+  holds('bends, outside 4/4', (t) => /meter (?!4\/4)\d+\/\d+/.test(t) && /midi-clip[^}]*;bend=/.test(t));
+  holds('loop-count', (t) => /notes \w+\.notes \|>[^}]*\n {2}loop [2-9]/.test(t));
+  holds('level-decimals', (t) => /^ {2}volume -?\d+\.\d/m.test(t) && /^gm /m.test(t));
 });
 
 test('a not-recorded platform survives the text round trip and needs a reason', () => {

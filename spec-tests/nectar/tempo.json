@@ -1,0 +1,35 @@
+{
+ "about": "The tempo box: what somebody types, drags and taps. Both Studios: web/lib/tempo-line.mjs and src/Ample.Serendipity/TempoTyping.cs.",
+ "typed": [
+  { "text": "128", "tempo": 128 },
+  { "text": " 97,5 ", "tempo": 97.5 },
+  { "text": "140 BPM", "tempo": 140 },
+  { "text": "120.12344", "tempo": 120.1234 },
+  { "text": "20", "tempo": 20 },
+  { "text": "300", "tempo": 300 },
+  { "text": "19.9", "tempo": null },
+  { "text": "301", "tempo": null },
+  { "text": "", "tempo": null },
+  { "text": "fast", "tempo": null },
+  { "text": "-120", "tempo": null },
+  { "text": "1e2", "tempo": null },
+  { "text": "120.", "tempo": null },
+  { "text": ".5", "tempo": null }
+ ],
+ "dragged": [
+  { "from": 120, "up": 3, "fine": false, "tempo": 120 },
+  { "from": 120, "up": 40, "fine": false, "tempo": 130 },
+  { "from": 120, "up": -8, "fine": false, "tempo": 118 },
+  { "from": 120, "up": 12, "fine": true, "tempo": 120.3 },
+  { "from": 298, "up": 400, "fine": false, "tempo": 300 },
+  { "from": 21, "up": -400, "fine": false, "tempo": 20 }
+ ],
+ "taps": [
+  { "at": [0], "tempo": null },
+  { "at": [0, 500], "tempo": 120 },
+  { "at": [0, 500, 1000, 1500], "tempo": 120 },
+  { "at": [0, 400, 5000, 5500], "tempo": 120 },
+  { "at": [0, 5000], "tempo": null },
+  { "at": [0, 100], "tempo": 300 }
+ ]
+}

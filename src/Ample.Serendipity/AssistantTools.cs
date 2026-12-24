@@ -43,6 +43,7 @@ public sealed partial class AssistantTools
     [
         "-c", "mcp_servers.ample.command=" + Toml(exe),
         "-c", "mcp_servers.ample.args=[" + Toml("--mcp") + ", " + Toml(copyRoot) + (projectRoot is null ? string.Empty : ", " + Toml(projectRoot)) + "]",
+        "-c", "mcp_servers.ample.env.AMPLE_HOME=" + Toml(AmpleHome.DefaultPath()),   // Codex does not pass it on: the tools read the choices of this computer there
         "-c", "mcp_servers.ample.tool_timeout_sec=600",   // a build takes longer than Codex waits by default
     ];
 
@@ -128,6 +129,7 @@ public sealed partial class AssistantTools
         .. RestTools(),
         .. LastTools(),
         .. TalkTools(),
+        .. TrackerTools(),
     ];
 
     private static JsonObject Tool(string name, string description, params (string Name, string Type, string Description, bool Required)[] arguments)
@@ -169,6 +171,7 @@ public sealed partial class AssistantTools
                 _ when CallRestTool(name, arguments) is { } other => other,
                 _ when CallLastTool(name, arguments) is { } last => last,
                 _ when CallTalkTool(name, arguments) is { } talk => talk,
+                _ when CallTrackerTool(name, arguments) is { } tracker => tracker,
                 "ample_fetch_sample" => FetchSample(arguments["page"]?.GetValue<string>() ?? string.Empty,
                     arguments["file"]?.GetValue<string>() ?? string.Empty, arguments["title"]?.GetValue<string>() ?? string.Empty),
                 "ample_present" => Present(
@@ -181,7 +184,7 @@ public sealed partial class AssistantTools
             };
             return Text(text, error: false);
         }
-        catch (Exception exception) when (exception is ArgumentException or InvalidOperationException or FormatException or IOException or UnauthorizedAccessException
+        catch (Exception exception) when (exception is ArgumentException or InvalidOperationException or FormatException or System.Text.Json.JsonException or IOException or UnauthorizedAccessException
             or Ample.Core.Abstractions.AmpleException)
         {
             return Text(exception.Message, error: true);
@@ -200,9 +203,10 @@ public sealed partial class AssistantTools
         if (ProjectPath.IsPrivate(path)) throw new ArgumentException("That is the private folder of the project: it is not checked.");   // never by the start of the text (./.ample, .AMPLE)
         string full = ProjectPath.Resolve(new PhysicalFileSystem(), root, path);
         if (!File.Exists(full)) throw new ArgumentException($"There is no file '{path}' in the project.");
+        if (Ample.Engine.Tracker.TrackerAssist.IsFile(path)) return CheckTracker(path);
         if (new FileInfo(full).Length > 2 * 1024 * 1024) throw new ArgumentException("That file is too big to check (over 2 MB).");
         string text = File.ReadAllText(full);
-        using Ample.Engine.Modules.ModuleService modules = Ample.Engine.Modules.ModuleService.WithUserLibrary(root, new SystemClock());
+        using Ample.Engine.Modules.ModuleService modules = Ample.Engine.Modules.ModuleService.WithUserLibrary(root, new SystemClock(), assetRoot);
         AmpleDocument document = modules.ParseExpanded(text, spec);
         IReadOnlyList<Diagnostic> problems = [.. document.Diagnostics.OrderBy(d => d.Severity).ThenBy(d => d.Line)];
         if (problems.Count == 0) return $"{path}: no problems.";

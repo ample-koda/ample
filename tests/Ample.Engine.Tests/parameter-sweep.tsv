@@ -30,11 +30,13 @@ deesser	frequency	value 8500 Hz changes nothing	the probe (sines of 220 and 330 
 deesser	ratio	value 8.75 changes nothing	the probe (sines of 220 and 330 Hz, peak -7.4 dBFS, 16 kHz) has nothing above the split: the high band never passes the threshold
 deesser	threshold	value -15 dB changes nothing	the probe (sines of 220 and 330 Hz, peak -7.4 dBFS, 16 kHz) has nothing above the split: the high band never passes the threshold
 delay	crop	value ample-legacy-v0.2.2 changes nothing	the window plays only for an effect with at/for after a mixer (EffectWindow); a lone block has none
+delay	curves	value ample-legacy-v0.3.0 changes nothing	the probe writes no curve on time, feedback, size or decay; the word only chooses how such a curve is read on a float take (RoomCurves, CurvesAreFollowedTests)
 denoise	crop	value ample-legacy-v0.2.2 changes nothing	the window plays only for an effect with at/for after a mixer (EffectWindow); a lone block has none
 denoise	learn	value 3 s changes nothing	acts with noise start only (template: "noise start"); the default is noise auto
 denoise	learn_from	value 150 s changes nothing	acts with noise start only (template: "noise start"); the default is noise auto
 denoise	math	value ample-legacy-v0.2.2 changes nothing	the two maths differ in the last bit of a double only; a 16-bit sample changes only where it rounds the other way, which this probe may not hit (#2515)
 distortion	crop	value ample-legacy-v0.2.2 changes nothing	the window plays only for an effect with at/for after a mixer (EffectWindow); a lone block has none
+distortion	curves	value ample-legacy-v0.3.0 changes nothing	the probe writes no curve on the mix; the word only chooses how such a curve is read on a float take (RoomCurves, CurvesAreFollowedTests)
 distortion	tone	value 11875 Hz changes nothing	the default 8000 Hz and the swept 11875 Hz are both at or above Nyquist of the 16 kHz probe, so both are capped the same
 duck	crop	value ample-legacy-v0.2.2 changes nothing	the window plays only for an effect with at/for after a mixer (EffectWindow); a lone block has none
 eq	crop	value ample-legacy-v0.2.2 changes nothing	the window plays only for an effect with at/for after a mixer (EffectWindow); a lone block has none
@@ -114,6 +116,7 @@ pitch	quality	value low changes nothing	method repsycho only (template); the swe
 pitch	range	value 24 changes nothing	acts only on a curve value (template: "Only for a curve"); the sweep writes plain numbers
 pitch	threshold	value -4.5 dB changes nothing	method repsycho only (template); the sweep renders the default method
 reverb	crop	value ample-legacy-v0.2.2 changes nothing	the window plays only for an effect with at/for after a mixer (EffectWindow); a lone block has none
+reverb	curves	value ample-legacy-v0.3.0 changes nothing	the probe writes no curve on time, feedback, size or decay; the word only chooses how such a curve is read on a float take (RoomCurves, CurvesAreFollowedTests)
 reverse	crop	value ample-legacy-v0.2.2 changes nothing	the window plays only for an effect with at/for after a mixer (EffectWindow); a lone block has none
 rewind	blend	value 245 ms changes nothing	acts only during a scratch, and events is empty by default: nothing is scratched
 rewind	brake	value 500 ms changes nothing	acts only during a scratch, and events is empty by default: nothing is scratched
@@ -133,6 +136,7 @@ ringmod	wobble_depth	value 25 % changes nothing	acts only while wobble_rate is a
 ringmod	wobble_rate	value 5 Hz changes nothing	wobble_depth is 0 % by default: a rate alone moves nothing
 scratch	crop	value ample-legacy-v0.2.2 changes nothing	the window plays only for an effect with at/for after a mixer (EffectWindow); a lone block has none
 shift	crop	value ample-legacy-v0.2.2 changes nothing	the window plays only for an effect with at/for after a mixer (EffectWindow); a lone block has none
+shift	of	value clip changes nothing	it says that the shift is the place of a clip, for the Playlist; the sound is moved the same way
 stretch	crop	value ample-legacy-v0.2.2 changes nothing	the window plays only for an effect with at/for after a mixer (EffectWindow); a lone block has none
 talkbox	ceiling	value 16.5 dB changes nothing	acts with limit on only (template); limit is off by default
 talkbox	crop	value ample-legacy-v0.2.2 changes nothing	the window plays only for an effect with at/for after a mixer (EffectWindow); a lone block has none

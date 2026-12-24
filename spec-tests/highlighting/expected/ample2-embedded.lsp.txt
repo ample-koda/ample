@@ -1,0 +1,29 @@
+1  keyword:composition string:"components-basic" keyword:ample number:2 keyword:tempo number:100 keyword:master-seed number:1
+3  comment:# The same song as 01, with the ~116
+5  type:midi-clip variable+declaration:intro keyword:at number:1 keyword:for number:1
+6  property:notes number:1 number:0 number:1 number:60 number:100 number:1 number:1 number:1 number:62 number:100
+9  type:koda.notes.tripleNotes variable+declaration:introTriple keyword:at number:2 keyword:for number:3
+10  property:copies number:3
+11  property:spacing number:1 number:bar
+12  keyword:from variable:intro property:notes operator:-> property:source
+15  type:piano variable+declaration:lead keyword:at number:2 keyword:for number:3
+16  property:ties
+17  keyword:from variable:introTriple property:notes operator:-> property:notes
+20  keyword:embedded keyword:module type:triple-notes
+21  decorator:DisplayName string:"Triple notes"
+22  decorator:Category string:"Notes"
+23  keyword:component type:koda.notes.tripleNotes keyword:version enumMember:1.0.0 keyword:current
+24  keyword:id string:"demo.koda.notes.triple-notes"
+26  keyword:input variable+declaration:source type:Notes
+27  keyword:optional keyword:true
+28  keyword:fallback variable:localNotes
+31  decorator:Editor enumMember:jam
+32  keyword:property variable+declaration:localNotes type:Notes
+34  decorator:MinValue number:1 decorator:MaxValue number:16 decorator:Step number:1
+35  keyword:property variable+declaration:copies type:Int operator:= number:3
+37  keyword:property variable+declaration:spacing type:Duration operator:= number:1 number:bar
+39  keyword:output variable+declaration:notes type:Notes
+41  keyword:process
+42  keyword:let variable+declaration:n operator:= function:connected variable:source operator:? variable:source variable:localNotes
+43  keyword:for variable:i keyword:in number:0 operator:.. variable:copies
+44  keyword:emit variable:n operator:|> function:shift variable:i operator:* variable:spacing

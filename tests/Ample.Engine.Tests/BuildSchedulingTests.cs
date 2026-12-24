@@ -85,4 +85,48 @@ public sealed class BuildSchedulingTests
         Assert.Equal("cancelled", report.Blocks.Single(b => b.Block == "drums").Status);
         Assert.DoesNotContain(report.Blocks.Where(b => b.Block is "mix" or "master"), b => b.Status == "rendered");
     }
+
+    private const string Line = """
+        composition "line" { ample 1  tempo 120  master-seed 7 }
+        midi-clip tune at 1 for 1 {
+          notes 1:0:1:60:100
+        }
+        piano keys {
+          from tune.notes -> notes
+        }
+        master master {
+          from keys.audio -> audio
+        }
+        """;
+
+    // the picture of the owner (2026-12-24): after a Stop the master stood red as failed, though nothing was broken
+    [Fact]
+    public async Task What_waits_for_a_stopped_block_is_cancelled_and_names_it()
+    {
+        using EngineRig r = await EngineRig.CreateAsync();
+        TaskCompletionSource started = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        using CancellationTokenSource stop = new();
+        BuildOptions options = new(ExtraRenderers: [new HeldRenderer("piano", new TaskCompletionSource().Task, started)]);
+        Task<BuildReport> build = r.Engine.BuildAsync(EngineRig.Parse(Line), options, stop.Token);
+        await started.Task.WaitAsync(TimeSpan.FromSeconds(30));
+        await stop.CancelAsync();
+        BuildReport report = await build;
+        // the notes were made, but their take may still have been on its way to the disk: then it is cancelled too
+        Assert.Equal(["cancelled", "cancelled"], report.Blocks.Skip(1).Select(b => b.Status));
+        Assert.DoesNotContain(report.Blocks, b => b.Status == "failed");
+        Assert.EndsWith("from 'keys' was cancelled.", report.Blocks.Single(b => b.Block == "master").Message, StringComparison.Ordinal);
+    }
+
+    // the same without a stopped build: a renderer that ends its own block as cancelled, and one that breaks
+    [Theory]
+    [InlineData(true, "cancelled")]
+    [InlineData(false, "failed")]
+    public async Task What_needs_a_block_has_its_status(bool cancelled, string status)
+    {
+        using EngineRig r = await EngineRig.CreateAsync();
+        Task ended = Task.FromException(cancelled ? new OperationCanceledException() : new InvalidOperationException("broken"));
+        BuildReport report = await r.Engine.BuildAsync(EngineRig.Parse(Line), new BuildOptions(ExtraRenderers: [new HeldRenderer("piano", ended)]));
+        Assert.Equal(["rendered", status, status], report.Blocks.Select(b => b.Status));
+        Assert.Contains("'keys'", report.Blocks.Single(b => b.Block == "master").Message, StringComparison.Ordinal);
+    }
 }

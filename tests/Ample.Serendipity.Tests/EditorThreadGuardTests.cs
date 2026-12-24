@@ -12,6 +12,7 @@ public sealed partial class EditorThreadGuardTests
     // a read that is a plain string, not an editor (checked by hand): file and the read
     private static readonly HashSet<string> Known = new(StringComparer.Ordinal)
     {
+        "SongDocument.ListenVoice.cs one.Text",   // a tuple of strings, made on that thread
         "PulseProject.cs job.Text",   // Job is a record of strings, made on the UI thread
     };
 

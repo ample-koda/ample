@@ -17,18 +17,8 @@ public static class ComponentTemplates
     {
         ArgumentNullException.ThrowIfNull(block);
         ArgumentNullException.ThrowIfNull(spec);
-        if (doc is not null && block.Class == "pinned" && block.Version.Length > 0)
-        {
-            List<ComponentDefinition> family = [.. doc.Components.Concat(doc.ImportedComponents).Where(c => c.Name == block.Type)];
-            if (family.Count > 1)
-            {
-                if (!VersionRequest.TryParse(block.Version, out VersionRequest request)) return null;
-                ComponentDefinition? picked = ComponentVersions.Pick(family, request);
-                return picked is null ? null : ComponentChecker.TemplateOf(picked);
-            }
-        }
-
-        // a plugin instrument has the parameters of its plugin
-        return StudioPlugins.SpecFor(spec, block).Templates.TryGetValue(block.Type, out TemplateSpec? found) ? found : null;
+        // a plugin instrument has the parameters of its plugin; a block of no song is a new one
+        int version = doc is null ? AmpleVersions.Current : AmpleVersions.Of(doc);
+        return BlockTemplates.Of(doc, block, StudioPlugins.SpecFor(spec, block, version));
     }
 }

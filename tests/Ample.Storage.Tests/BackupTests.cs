@@ -267,6 +267,22 @@ public sealed class BackupTests : IDisposable
     }
 
     [Fact]
+    public async Task Whether_source_control_is_on_travels_in_a_backup_and_in_an_archive()
+    {
+        const string State = "{ \"format\": 1, \"provider\": \"ample\" }", Rel = ".ample/" + ProjectLayout.SourceControlFile;
+        string root = await ProjectWithFilesAsync();
+        Put(root, Rel, State);
+        (Guid id, string name) = Identity(root);
+        string file = Path2("whole.ample"), imported = Path2("imported"), restored = Path2("restored");
+        Archive.Export(root, id, name, file, includeTakes: false, clock);
+        Archive.Import(file, imported, newId: true);
+        Assert.Equal(State, File.ReadAllText(Path.Combine(imported, Rel)));
+        BackupStore store = new(Path2("backups"), clock);
+        store.RestoreToFolder(store.Create(root, id, name, includeTakes: false).Id, restored);
+        Assert.Equal(State, File.ReadAllText(Path.Combine(restored, Rel)));
+    }
+
+    [Fact]
     public async Task Stored_permissions_of_the_assistant_are_not_exported_and_a_crafted_archive_that_carries_them_does_not_bring_them()
     {
         string root = await ProjectWithFilesAsync();

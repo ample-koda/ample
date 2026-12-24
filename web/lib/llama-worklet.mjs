@@ -12,6 +12,7 @@ class DelayLlamaProcessor extends AudioWorkletProcessor {
       else if (data.type === 'off') this.core.noteOff(data.pitch, data.at);
       else if (data.type === 'all-off') this.core.allOff();
       else if (data.type === 'bend') this.core.bend(data.semitones);
+      else if (data.type === 'modulate') this.core.modulate(data.value);
     };
   }
 

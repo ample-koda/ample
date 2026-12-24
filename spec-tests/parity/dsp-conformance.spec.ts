@@ -32,7 +32,7 @@ test('@audio live graphs against the server vectors', async ({ page }) => {
       if (['normalize', 'duck', 'trim', 'granular'].includes(type.split('~')[0])) continue;   // an offline render only (OFFLINE_REFERENCES), no live graph
       // a convolution gets the impulse of its vector (curves step 4d: mix and level follow curves live too)
       const impulse = type.split('~')[0] === 'convolution' ? Float32Array.from(impulseFixture(input.sampleRate), (v: number) => v / 32768) : null;
-      const live = await renderLive(type.split('~')[0], entry.params, input, entry.tempo, { impulse });
+      const live = await renderLive(type.split('~')[0], { ...entry.params, takes: '16' }, input, entry.tempo, { impulse });   // the vector songs write takes 16, so the server made 16-bit takes; the live graph of an ample 3 block is float (#2849)
       let difference = 0, energy = 0;
       const first = Math.floor(input.sampleRate * 0.05);
       entry.channels.forEach((text: string, c: number) => {

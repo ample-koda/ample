@@ -3,6 +3,7 @@ using System.Globalization;
 using System.Text;
 using System.Text.Json;
 using Ample.Audio.Streaming;
+using Ample.Audio.Tracker;
 using Ample.Engine.Engine;
 using Ample.Language;
 using Ample.Storage.Takes;
@@ -23,7 +24,8 @@ internal static class BuildStats
             output.WriteLine(census.Describe());
             output.WriteLine(string.Create(CultureInfo.InvariantCulture,
                 $"memory: peak working set {Mb(peak)} MB, managed heap {Mb(gc.HeapSizeBytes)} MB, fragmented {Mb(gc.FragmentedBytes)} MB, "
-                + $"total committed {Mb(gc.TotalCommittedBytes)} MB, gen2 collections {GC.CollectionCount(2)}"));
+                + $"total committed {Mb(gc.TotalCommittedBytes)} MB, gen2 collections {GC.CollectionCount(2)}, "
+                + $"tracker modules {Mb(TrackerModuleCache.Bytes)} MB, tracker plans {Mb(TrackerPlanCache.Bytes)} MB"));
             return;
         }
 
@@ -35,6 +37,8 @@ internal static class BuildStats
             w.WriteNumber("loadSeconds", t.LoadSeconds);
             w.WriteNumber("renderSeconds", t.RenderSeconds);
             w.WriteNumber("storeSeconds", t.StoreSeconds);
+            w.WriteNumber("writeSeconds", t.WriteSeconds);
+            w.WriteNumber("writeWaitSeconds", t.WriteWaitSeconds);
             w.WriteNumber("hits", report.Hits);
             w.WriteNumber("misses", report.Misses);
             w.WriteStartObject("memory");
@@ -43,6 +47,8 @@ internal static class BuildStats
             w.WriteNumber("fragmentedBytes", gc.FragmentedBytes);
             w.WriteNumber("totalCommittedBytes", gc.TotalCommittedBytes);
             w.WriteNumber("gen2Collections", GC.CollectionCount(2));
+            w.WriteNumber("trackerModuleBytes", TrackerModuleCache.Bytes);
+            w.WriteNumber("trackerPlanBytes", TrackerPlanCache.Bytes);
             w.WriteEndObject();
             w.WriteEndObject();
         }

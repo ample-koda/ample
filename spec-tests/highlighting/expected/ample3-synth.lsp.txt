@@ -1,0 +1,26 @@
+1  keyword:composition string:"Old song synth-nectar a2" keyword:ample number:3 keyword:takes number:16 keyword:tempo number:100 keyword:master-seed number:2515
+3  comment:# exact-songs (#2519): synth-nec~202
+5  comment:# synth 2.0 with the nectar Fast~113
+7  type:midi-clip variable+declaration:phrase keyword:at number:1 keyword:for number:2
+8  property:bars number:2
+9  property:notes number:1 number:0 number:1 number:57 number:100 number:1 number:1 number:1 number:60 number:100 number:1 number:2 number:1 number:64 number:100 number:1 number:3 number:1 number:60 number:100 number:2 number:0 number:2 number:57 number:100 number:2 number:2 number:2 number:64 +1 ba5e1e15
+11  type:synth variable+declaration:fast keyword:at number:1 keyword:for number:2
+12 x2  property:math
+13 x2  property:osc number:1
+14 x2  property:wave
+16 x2  property:filter number:1
+17 x2  property:type
+18 x2  property:model
+19  property:cutoff number:2400 number:Hz
+20  property:resonance number:40
+22 x2  property:gain number:-9 number:dB
+23 x2  keyword:from variable:phrase property:notes operator:-> property:notes
+26  type:synth variable+declaration:svf keyword:at number:1 keyword:for number:2
+34  property:cutoff number:1800 number:Hz
+35  property:resonance number:30
+41  type:mixer variable+declaration:mix
+42  keyword:from variable:fast property:audio operator:-> property:audio1
+43  keyword:from variable:svf property:audio operator:-> property:audio2
+46  type:master variable+declaration:master
+47  property:tail keyword:off
+48  keyword:from variable:mix property:audio operator:-> property:audio

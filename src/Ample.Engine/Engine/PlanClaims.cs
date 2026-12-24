@@ -19,6 +19,15 @@ public sealed class PlanClaims
         }
     }
 
+    /// <summary>Gets how many claims wait for another one of the same plan now (a test).</summary>
+    public int Waiting
+    {
+        get
+        {
+            lock (entries) return entries.Values.Sum(e => e.Users - 1);
+        }
+    }
+
     /// <summary>Claims a plan; waits while another build renders it.</summary>
     /// <param name="planId">The plan id.</param>
     /// <param name="cancellationToken">Stops the wait.</param>
@@ -45,6 +54,20 @@ public sealed class PlanClaims
         }
 
         return new Claim(this, planId, entry);
+    }
+
+    /// <summary>A claim with an owner that can hand it on: a take that is written behind the build is found by another build only when it is written.</summary>
+    /// <param name="claim">The claim, or null.</param>
+    internal sealed class Held(IDisposable? claim) : IDisposable
+    {
+        private IDisposable? mine = claim;
+
+        /// <summary>Hands the claim on: this one lets go of nothing any more.</summary>
+        /// <returns>The claim, or null.</returns>
+        public IDisposable? HandOn() => Interlocked.Exchange(ref mine, null);
+
+        /// <inheritdoc/>
+        public void Dispose() => HandOn()?.Dispose();
     }
 
     private void Leave(string planId, Entry entry)

@@ -11,6 +11,15 @@ public sealed class StereoMeter : FrameworkElement
     private static readonly Brush Hot = Frozen(0xE5, 0x51, 0x40);
     private float left;
     private float right;
+    private readonly List<StereoMeter> followers = [];
+
+    /// <summary>Makes another meter show what this one shows, until <see cref="Unfollow"/>.</summary>
+    /// <param name="meter">The other meter.</param>
+    public void Follow(StereoMeter meter) => followers.Add(meter);
+
+    /// <summary>Lets go of a meter that followed.</summary>
+    /// <param name="meter">The other meter.</param>
+    public void Unfollow(StereoMeter meter) => followers.Remove(meter);
 
     /// <summary>Shows the peaks (0..1) of the two channels; a bar falls back slowly and the view is redrawn only when something changed.</summary>
     /// <param name="newLeft">The left peak.</param>
@@ -21,6 +30,7 @@ public sealed class StereoMeter : FrameworkElement
         float r = Math.Max(Math.Clamp(newRight, 0f, 1f), right * 0.82f);
         if (l < 0.0005f) l = 0;
         if (r < 0.0005f) r = 0;
+        foreach (StereoMeter each in followers) each.Set(newLeft, newRight);
         if (l == left && r == right) return;
         (left, right) = (l, r);
         InvalidateVisual();

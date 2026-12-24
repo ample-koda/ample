@@ -1,0 +1,13 @@
+# Signal Lamp: a whole module, written as text. Eight channels, eight samples, thirteen orders.
+# Open the block for the tracker editor. Look for: notes that ring on under the next one (the pad and the lamp, "nna continue"),
+# slides to a note (G) and vibrato (H) in the lead, and pattern 4, where a bar has seven eighths.
+composition "Signal Lamp" { ample 4  tempo 125  master-seed 1 }
+
+tracker lamp {
+  file "trackers/signal-lamp.ampletracker"
+}
+
+master out {
+  from lamp.audio -> audio
+  limiter -1 dB
+}

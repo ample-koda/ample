@@ -1,0 +1,29 @@
+{
+  "about": "Which editor opens when a block is opened. The master is not here: the Studio shows the mixer, the web its own window. An instrument without a window in the Studio shows its values in Properties, the web a window.",
+  "twins": [
+    {
+      "csharp": "src/Ample.Serendipity/BlockOpening.cs",
+      "js": "web/lib/block-editor.mjs"
+    }
+  ],
+  "cases": [
+    {"fn":"editor","name":"sequencer","in":{"type":"sequencer"},"out":"rack"},
+    {"fn":"editor","name":"tracker","in":{"type":"tracker"},"out":"tracker"},
+    {"fn":"editor","name":"midi-clip that writes notes","in":{"type":"midi-clip","writes":["notes"]},"out":"roll"},
+    {"fn":"editor","name":"midi-clip that writes melody","in":{"type":"midi-clip","writes":["melody"]},"out":"melody"},
+    {"fn":"editor","name":"midi-clip that writes chords","in":{"type":"midi-clip","writes":["chords"]},"out":"melody"},
+    {"fn":"editor","name":"midi-clip that writes chords and notes","in":{"type":"midi-clip","writes":["chords","notes"]},"out":"roll"},
+    {"fn":"editor","name":"midi-clip","in":{"type":"midi-clip"},"out":"roll"},
+    {"fn":"editor","name":"midi","in":{"type":"midi"},"out":"roll"},
+    {"fn":"editor","name":"drums","in":{"type":"drums"},"out":"steps"},
+    {"fn":"editor","name":"guitar","in":{"type":"guitar"},"out":"steps"},
+    {"fn":"editor","name":"lyrics","in":{"type":"lyrics"},"out":"lyrics"},
+    {"fn":"editor","name":"mixer","in":{"type":"mixer"},"out":"mixer"},
+    {"fn":"editor","name":"bus","in":{"type":"bus"},"out":"mixer"},
+    {"fn":"editor","name":"synth","in":{"type":"synth"},"out":"window"},
+    {"fn":"editor","name":"sampler","in":{"type":"sampler"},"out":"window"},
+    {"fn":"editor","name":"reverb","in":{"type":"reverb"},"out":"window"},
+    {"fn":"editor","name":"peq","in":{"type":"peq"},"out":"window"},
+    {"fn":"editor","name":"delay-llama","in":{"type":"delay-llama"},"out":"window"}
+  ]
+}

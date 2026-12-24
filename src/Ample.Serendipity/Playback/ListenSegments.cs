@@ -1,4 +1,5 @@
 using System.IO;
+using Ample.Language;
 using NAudio.Wave;
 
 namespace Ample.Serendipity.Playback;
@@ -31,7 +32,7 @@ public static class ListenSegments
     public static (bool[] Silent, double WindowSeconds) SilentWindows(float[][] channels, int rate, double windowMs = 10, double thresholdDb = -60)
     {
         ArgumentNullException.ThrowIfNull(channels);
-        int size = Math.Max(1, (int)Math.Round(rate * windowMs / 1000)), length = channels.Length == 0 ? 0 : channels[0].Length;
+        int size = Math.Max(1, (int)WebRounding.HalfUp(rate * windowMs / 1000)), length = channels.Length == 0 ? 0 : channels[0].Length;
         int count = (length + size - 1) / size;
         bool[] flags = new bool[count];
         double limit = Math.Pow(10, thresholdDb / 20);
@@ -128,7 +129,7 @@ public static class ListenSegments
             float[] frame = new float[count];
             foreach ((double from, double to) in segments)
             {
-                int a = Math.Clamp((int)Math.Round(from * rate), 0, length), b = Math.Clamp((int)Math.Round(to * rate), a, length);
+                int a = Math.Clamp((int)WebRounding.HalfUp(from * rate), 0, length), b = Math.Clamp((int)WebRounding.HalfUp(to * rate), a, length);
                 for (int i = a; i < b; i++)
                 {
                     for (int c = 0; c < count; c++) frame[c] = channels.Length == 0 ? 0f : channels[c][i];

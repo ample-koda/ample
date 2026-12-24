@@ -1,0 +1,29 @@
+1  keyword.control.word:ample constant.numeric:4
+2  comment.block:/* comment.block:* A component with every kind of~45 comment.block:*/
+3  punctuation.definition.attribute:#[ entity.name.function.decorator:DisplayName punctuation.separator:( string.quoted.double:"Every token" punctuation.separator:) punctuation.separator:, entity.name.function.decorator:Category punctuation.separator:( string.quoted.double:"Notes" punctuation.separator:) punctuation.definition.attribute:]
+4  punctuation.definition.attribute:#[ entity.name.function.decorator:Tags punctuation.separator:( string.quoted.double:"a" punctuation.separator:, string.quoted.double:"b # not a comment" punctuation.separator:) punctuation.separator:, entity.name.function.decorator:Hidden punctuation.definition.attribute:]
+5  keyword.control.word:component entity.name.type.block:koda.test.everyToken keyword.control.word:version variable.other.enummember.version:1.2.0 keyword.control.word:current punctuation.separator:{
+6  keyword.control.word:id string.quoted.double:"koda.test.every-token"
+7  keyword.control.word:requires variable.other.readwrite:koda punctuation.separator:. variable.other.property:fx punctuation.separator:, variable.other.readwrite:koda punctuation.separator:. variable.other.property:notes
+8  keyword.control.word:input variable.other.readwrite.declaration:source punctuation.separator:: entity.name.type:Notes punctuation.separator:{
+9  keyword.control.word:optional keyword.control.literal:true
+10  keyword.control.word:fallback variable.other.readwrite:silence
+11 x5  punctuation.separator:}
+12  keyword.control.word:input variable.other.readwrite.declaration:audio punctuation.separator:: entity.name.type:Audio
+13  punctuation.definition.attribute:#[ entity.name.function.decorator:MinValue punctuation.separator:( constant.numeric:-30 constant.numeric.unit:dB punctuation.separator:) punctuation.separator:, entity.name.function.decorator:MaxValue punctuation.separator:( constant.numeric:6 constant.numeric.unit:dB punctuation.separator:) punctuation.separator:, entity.name.function.decorator:Editor punctuation.separator:( variable.other.enummember:knob punctuation.separator:) punctuation.definition.attribute:]
+14  keyword.control.word:property variable.other.readwrite.declaration:level punctuation.separator:: entity.name.type:Gain keyword.operator:= constant.numeric:0 constant.numeric.unit:dB
+15  keyword.control.word:private keyword.control.word:dynamic keyword.control.word:property variable.other.readwrite.declaration:depth punctuation.separator:: entity.name.type:Int keyword.operator:= constant.numeric:3
+16  keyword.control.word:property variable.other.readwrite.declaration:cut punctuation.separator:: entity.name.type:Control keyword.operator:< entity.name.type:Hz keyword.operator:> keyword.operator:= constant.numeric:80 constant.numeric.unit:Hz
+17  keyword.control.word:output variable.other.readwrite.declaration:notes punctuation.separator:: entity.name.type:Notes
+18  keyword.control.word:output variable.other.readwrite.declaration:audio punctuation.separator:: entity.name.type:Audio
+19  keyword.control.word:ui punctuation.separator:{
+20  variable.other.property.parameter:row punctuation.separator:{
+21  variable.other.property.parameter:knob string.quoted.double:"Level"
+23  variable.other.property.parameter:meter
+25  keyword.control.word:process punctuation.separator:{
+26  keyword.control.definition:let variable.other.readwrite.declaration:wet keyword.operator:= variable.other.readwrite:audio keyword.operator:|> entity.name.function.builtin:filter punctuation.separator:( variable.other.property.parameter:type keyword.operator:= variable.other.readwrite:highpass punctuation.separator:, variable.other.property.parameter:cutoff keyword.operator:= variable.other.readwrite:cut punctuation.separator:) keyword.operator:|> entity.name.function.builtin:reverb punctuation.separator:( variable.other.property.parameter:mix keyword.operator:= constant.numeric:25 constant.numeric.unit:% punctuation.separator:)
+27  keyword.control:emit variable.other.readwrite:wet keyword.operator:-> variable.other.readwrite:audio
+28  keyword.control:for variable.other.readwrite:i keyword.control:in constant.numeric:0 keyword.operator:..= constant.numeric:3 punctuation.separator:{ keyword.control:emit variable.other.readwrite:source keyword.operator:|> entity.name.function.builtin:shift punctuation.separator:( variable.other.readwrite:i keyword.operator:* constant.numeric:1 constant.numeric.unit:beat punctuation.separator:) keyword.operator:-> variable.other.readwrite:notes punctuation.separator:}
+30  keyword.control.word:deprecated punctuation.separator:{ variable.other.property.parameter:message string.quoted.double:"use the other" punctuation.separator:. punctuation.separator:. punctuation.separator:}
+31  keyword.control.word:migrate variable.other.enummember.version:1 keyword.operator:-> variable.other.enummember.version:2 punctuation.separator:{ variable.other.property.parameter:rename punctuation.separator:}
+33  keyword.control.definition:helper entity.name.function:up punctuation.separator:( entity.name.type:Notes variable.other.readwrite:n punctuation.separator:) keyword.operator:-> entity.name.type:Notes punctuation.separator:{ variable.other.readwrite:n keyword.operator:|> entity.name.function.builtin:transpose punctuation.separator:( constant.numeric:12 constant.numeric.unit:st punctuation.separator:) punctuation.separator:}

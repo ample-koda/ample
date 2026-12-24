@@ -5,9 +5,13 @@ let beats = 4;
 
 /** Gets the beats of a bar in quarter notes (4 unless the open song has another meter). */
 export const barBeats = () => beats;
+let even = true;
+/** The beats of a bar in a song whose bars are all as long, 0 in one with a later meter: what places something inside a bar needs one length. */
+export const evenBeats = () => (even ? beats : 0);
 
 /** Sets the beats of a bar; anything that is not a positive number up to 32 (16/2, the largest meter the server takes) means 4/4. */
-export function setBarBeats(value) {
+export function setBarBeats(value, sameBars = true) {
+  even = sameBars;
   const n = Number(value);
   beats = Number.isFinite(n) && n > 0 && n <= 32 ? n : 4;
 }
@@ -20,7 +24,7 @@ export function meterBeats(top, bottom) {
 
 /** Reads the meter of a song text (the composition line) and sets it: meter 3/4 gives 3, 6/8 gives 3, none gives 4. Returns the beats. */
 export function setBarBeatsFromText(text) {
-  const m = /^\s*(?:composition|project)\s+"(?:[^"\\]|\\.)*"\s*\{[^}\n]*?\bmeter\s+(\d+)\/(\d+)\b/m.exec(String(text ?? ''));
+  const m = /^\s*(?:composition|project)\s+"(?:[^"\\]|\\.)*"\s*\{[^}\n]*?\bmeter\s+(\d+)\/(\d+)\b(?!\s+at\b)/m.exec(String(text ?? ''));
   setBarBeats(m ? meterBeats(m[1], m[2]) : 4);
   return beats;
 }

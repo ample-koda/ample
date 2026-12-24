@@ -5,7 +5,7 @@ using Ample.Audio.Midi;
 
 namespace Ample.Serendipity;
 
-/// <summary>A MIDI file dropped anywhere in the Studio (from Windows or the Solution Explorer): convert it to a new amplet, or import it into the open song.</summary>
+/// <summary>MIDI files and tracker modules dropped anywhere in the Studio (from Windows or the Solution Explorer), each with its own question, one after the other.</summary>
 public sealed partial class MainWindow
 {
     private void WireMidiDrop()
@@ -13,30 +13,39 @@ public sealed partial class MainWindow
         AllowDrop = true;
         PreviewDragOver += (_, e) =>
         {
-            if (DroppedMidi(e) is null) return;
+            if (LookOnly || DroppedMusic(e).Count == 0) return;
             e.Effects = DragDropEffects.Copy;
             e.Handled = true;
         };
         PreviewDrop += (_, e) =>
         {
-            if (DroppedMidi(e) is not { } path) return;
+            IReadOnlyList<string> paths = DroppedMusic(e);
+            if (paths.Count == 0) return;
             e.Handled = true;
-            Dispatcher.BeginInvoke(new Action(() => _ = MidiDroppedAsync(path)));   // the dialog comes after the drag has ended
+            if (RefusedInLook("Import music")) return;
+            Dispatcher.BeginInvoke(new Action(() => _ = ImportFilesAsync(paths)));   // the dialog comes after the drag has ended
         };
     }
 
-    // the .mid of a drag this window takes: not a move inside the Solution Explorer, and not a drop on a block (that sets the block's file)
-    private string? DroppedMidi(DragEventArgs e)
+    // the .mid files and the modules of a drag this window takes: not a move inside the Solution Explorer, and not a drop on a block (that sets the block's file)
+    private IReadOnlyList<string> DroppedMusic(DragEventArgs e)
     {
-        if (e.Data.GetData(DataFormats.FileDrop) is not string[] files || files.FirstOrDefault(MidiImport.IsMidi) is not { } midi) return null;
+        if (e.Data.GetData(DataFormats.FileDrop) is not string[] files) return [];
+        string[] music = [.. files.Where(IsMusic)];
+        if (music.Length == 0) return [];
         for (DependencyObject? at = e.OriginalSource as DependencyObject; at is not null; at = at is Visual ? VisualTreeHelper.GetParent(at) : LogicalTreeHelper.GetParent(at))
         {
-            if (ReferenceEquals(at, Explorer)) return null;
-            if (at is BlockGraphView board && board.HasBlockAt(e.GetPosition(board))) return null;
+            if (ReferenceEquals(at, Explorer)) return [];
+            if (at is BlockGraphView board && board.HasBlockAt(e.GetPosition(board))) return [];
         }
 
-        return midi;
+        return music;
     }
+
+    /// <summary>Whether a file that is dropped gets a question of its own: a MIDI file or a tracker module.</summary>
+    /// <param name="path">The file.</param>
+    /// <returns>True for both.</returns>
+    internal static bool IsMusic(string path) => MidiImport.IsMidi(path) || Tracker.TrackerModuleDocument.Is(path);
 
     private async Task MidiDroppedAsync(string path)
     {

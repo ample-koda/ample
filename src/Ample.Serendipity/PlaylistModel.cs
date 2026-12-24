@@ -51,7 +51,20 @@ public sealed record PlaylistNoteSide(string Instrument, IReadOnlyList<string> S
 /// <param name="Auto">Whether the length is written as <c>auto</c>.</param>
 /// <param name="Name">The name of the part, or empty.</param>
 /// <param name="Implicit">Whether the block has no placement (it plays the whole song; the clip cannot be dragged).</param>
-public sealed record PlaylistClip(string Block, int Index, int At, int Length, bool Auto, string Name, bool Implicit);
+public sealed record PlaylistClip(string Block, int Index, int At, int Length, bool Auto, string Name, bool Implicit)
+{
+    /// <summary>Gets the instrument that plays the clip: the block itself, or the one its notes go to.</summary>
+    public string Source { get; init; } = Block;
+
+    /// <summary>Gets a value indicating whether the clip begins or ends inside a bar, so that <see cref="At"/> and <see cref="Length"/> are the bars it lies in (<see cref="PlacedClips"/>).</summary>
+    public bool Fine { get; init; }
+
+    /// <summary>Gets where the clip begins, in bars: 9.5 is halfway bar 9.</summary>
+    public double Start { get; init; } = At;
+
+    /// <summary>Gets how long the clip is, in bars.</summary>
+    public double Span { get; init; } = Length;
+}
 
 /// <summary>A link between lines that is not the main route: a sidechain key, a send or a side input.</summary>
 /// <param name="Kind">"key", "send" or "side".</param>
@@ -311,7 +324,7 @@ public static class PlaylistModel
         // 2. walk back from every input of a terminal
         List<PlaylistLine> lines = [];
         Dictionary<string, (PlaylistLine Line, string Role)> lineOf = new(StringComparer.Ordinal);
-        List<(string From, PlaylistLine To)> sends = [];
+        List<(string From, string? To, PlaylistLine? Line)> sends = [];
         List<(string From, string To)> sides = [];
         bool Assign(string name, PlaylistLine line, string role)
         {
@@ -329,7 +342,12 @@ public static class PlaylistModel
             void Walk(string name, List<string> path)
             {
                 if (guard++ > 5000) return;
-                if (lineOf.ContainsKey(name)) { sends.Add((name, line)); return; }
+                if (claimed.Contains(name))
+                {
+                    if (!lineOf.ContainsKey(name)) sends.Add((name, null, line));   // a bus of its own; a cable from another line is found in step 7
+                    return;
+                }
+
                 PlaylistKind k = kind[name];
                 if (k == PlaylistKind.Source)
                 {
@@ -368,7 +386,7 @@ public static class PlaylistModel
             foreach (Edge e in inputsOf[terminal].Where(e => IsMainAudio(e.Input, blocks[terminal].Template)).OrderBy(e => PortNumber(e.Input)))
             {
                 PlaylistLine line = new() { Id = $"line-{lines.Count + 1}", Terminal = terminal, Input = e.Input, Port = PortNumber(e.Input) };
-                if (lineOf.ContainsKey(e.From) || claimed.Contains(e.From)) { sends.Add((e.From, line)); continue; }
+                if (claimed.Contains(e.From)) { sends.Add((e.From, terminal, null)); continue; }   // it is on another line, or it is a bus of its own
                 Collect(e.From, line);
                 lines.Add(line);
             }
@@ -406,6 +424,9 @@ public static class PlaylistModel
                         cur = inputsOf[cur].Count > 0 ? inputsOf[cur][0].From : null;
                     }
 
+                    // notes that say where the clips of this line lie read the pattern: that one is what a person opens and changes, so it comes first
+                    if (steps.Count > 0 && doc.Blocks.FirstOrDefault(b => b.Name == instrument) is { } heard && PlacedClips.Of(doc, heard) is { } spots
+                        && spots.Holder == steps[0] && blocks.ContainsKey(spots.Pattern) && !steps.Contains(spots.Pattern)) steps.Insert(0, spots.Pattern);
                     line.NoteSides.Add(new PlaylistNoteSide(instrument, steps));
                     foreach (string step in steps)
                     {
@@ -465,7 +486,7 @@ public static class PlaylistModel
             links.Add(new PlaylistLink("send", e.From, e.To, from.Line.Id, to.Line.Id));
         }
 
-        foreach ((string from, PlaylistLine to) in sends) links.Add(new PlaylistLink("send", from, null, lineOf.GetValueOrDefault(from).Line?.Id, to.Id));
+        foreach ((string from, string? to, PlaylistLine? line) in sends) links.Add(new PlaylistLink("send", from, to, lineOf.GetValueOrDefault(from).Line?.Id, line?.Id));
         foreach ((string from, string to) in sides) links.Add(new PlaylistLink("side", from, to, lineOf.GetValueOrDefault(from).Line?.Id, lineOf.GetValueOrDefault(to).Line?.Id));
 
         // 8. clips: the parts of a source (or of its note source when only that one is placed), else the whole song
@@ -473,13 +494,22 @@ public static class PlaylistModel
         IEnumerable<PlaylistClip> ClipsOf(string name, PlaylistLine line)
         {
             Node b = blocks[name];
+            if (doc.Blocks.FirstOrDefault(x => x.Name == name) is { } heard && PlacedClips.Of(doc, heard) is { } spots)
+            {
+                return spots.Clips.Select((c, i) =>
+                {
+                    double start = 1 + (c.At.Time(spots.Bar) / (double)spots.Bar), span = c.Length / (double)spots.Bar;
+                    return new PlaylistClip(name, i, c.At.Bar, (int)Math.Ceiling(start + span - 1e-9) - c.At.Bar, false, string.Empty, false) { Fine = true, Start = start, Span = span };
+                });
+            }
+
             if (b.Parts.Count == 0)
             {
                 string? placed = line.NoteSides.Where(n => n.Instrument == name).SelectMany(n => n.Steps).FirstOrDefault(s => blocks[s].Parts.Count > 0);
                 if (placed is not null) b = blocks[placed];
             }
 
-            if (b.Parts.Count > 0) return b.Parts.Select((p, i) => new PlaylistClip(b.Name, i, p.At, Math.Max(1, p.Length), p.Auto, p.Name, false));
+            if (b.Parts.Count > 0) return b.Parts.Select((p, i) => new PlaylistClip(b.Name, i, p.At, Math.Max(1, p.Length), p.Auto, p.Name, false) { Source = name });
             int bars = b.Parameters.FirstOrDefault(p => p.Name == "bars")?.Number is { } n && n > 0 ? (int)n : songBars;
             return [new PlaylistClip(name, 0, 1, bars, false, string.Empty, true)];
         }
@@ -511,7 +541,7 @@ public static class PlaylistModel
             return best;
         }
 
-        lines = [.. lines.OrderBy(OrderIndex).ThenBy(l => l.Port).ThenBy(l => l.Name, StringComparer.Ordinal)];
+        lines = [.. lines.OrderBy(OrderIndex).ThenBy(l => l.Port).ThenBy(l => l.Name, StringComparer.OrdinalIgnoreCase)];
         for (int i = 0; i < lines.Count; i++) lines[i].Row = i;
         IReadOnlyList<PlaylistGroup> groups = GroupLines(lines, blocks, boardGroups ?? []);
         return new PlaylistLayout(lines, tailBlocks, terminals, links, loose, groups, songBars);

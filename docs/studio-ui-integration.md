@@ -29,7 +29,7 @@ This guide is for AMPLE plugins, built-in blocks, editors and panel work. It exp
 
 ### Source editor
 
-The Source view is a locally bundled CodeMirror 6 editor. Its pinned dependencies and offline bundle are maintained by `package.json`, `package-lock.json`, `web/codemirror/ample-language.js` and `tools/build-codemirror.mjs`; rebuild with `npm run build:codemirror`. The AMPLE mode uses lexical facts from `spec/tokens.json` and the documented block-header shape. Theme colors use Studio tokens, and the bundle is lazy-loaded from `web/vendor/` with no CDN. Preserve the source view's LSP client, Apply/Save semantics, read-only file support, gutter, diagnostic/build overlays, links, completion, drops and keyboard actions when changing the editor. Focused browser acceptance is tracked in CM01.
+The Source view is a locally bundled CodeMirror 6 editor. Its pinned dependencies and offline bundle are maintained by `package.json`, `package-lock.json`, `web/codemirror/ample-language.js` and `tools/build-codemirror.mjs`; rebuild with `npm run build:codemirror`. The AMPLE mode runs the lexer all editors share over the words of `spec/highlighting.json` ([20 Highlighting](language/20-highlighting.md)). Theme colors use Studio tokens, and the bundle is lazy-loaded from `web/vendor/` with no CDN. Preserve the source view's LSP client, Apply/Save semantics, read-only file support, gutter, diagnostic/build overlays, links, completion, drops and keyboard actions when changing the editor. Focused browser acceptance is tracked in CM01.
 
 ## Adding a block, plugin or view
 

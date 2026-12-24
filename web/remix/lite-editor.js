@@ -17,7 +17,7 @@ const offsetAt = (view, { line, character }) => { const l = view.state.doc.line(
 
 /**
  * Makes an editor in `host`.
- * Callbacks: onChange(text), complete({line, character}, text) -> [{label, detail, insert?}], files() -> [{ path }] (the files of the project,
+ * Callbacks: onChange(text), complete({line, character}, text) -> [{label, detail, insert?, replace?}], files() -> [{ path }] (the files of the project,
  * offered after `file`), hover({line, character}) -> markdown|null, definition({line, character}) -> {path?, line, character}|null, openAt(target).
  */
 import { installKeyboardGuard, installTouchMenu } from '../app/editor-touch-menu.js';
@@ -97,11 +97,16 @@ export async function createLiteEditor(host, { isCurrent = () => true, text = ''
   async function showCompletion(manual) {
     if (!complete) return;
     const file = fileContext();
-    const { from, prefix } = file ?? wordBefore();
+    let { from, prefix } = file ?? wordBefore(), to = 0;
     if (!manual && !file && prefix.length < 1) { closePopup(); return; }
     const head = view.state.selection.main.head;
     // after `file` the project's files are offered (a path is not a word: the language server does not know the files of the project)
     const items = file ? fileChoices(files().map((f) => f.path), prefix) : ((await complete(position(view, head), view.state.doc.toString())) ?? []);
+    if (!file && items[0]?.replace && view.state.selection.main.head === head) {
+      const start = view.state.doc.lineAt(head).from;
+      ({ from, to } = { from: start + items[0].replace.from, to: start + items[0].replace.to });
+      prefix = view.state.sliceDoc(from, head);
+    }
     const lower = prefix.toLowerCase();
     const shown = items.filter((i) => i.label.toLowerCase().includes(lower)).sort((a, b) => Number(b.label.toLowerCase().startsWith(lower)) - Number(a.label.toLowerCase().startsWith(lower))).slice(0, 40);
     if (view.state.selection.main.head !== head || shown.length === 0 || (shown.length === 1 && shown[0].label === prefix)) { closePopup(); return; }
@@ -129,7 +134,7 @@ export async function createLiteEditor(host, { isCurrent = () => true, text = ''
       const item = shown[index];
       // a file goes in quotes: the opening one when it is not typed yet, the closing one when it is not there
       const insert = file ? (file.open ? item.label + (file.closed ? '' : '"') : `"${item.label}"`) : plain(item.insert ?? item.label);
-      view.dispatch({ changes: { from, to: view.state.selection.main.head, insert }, selection: { anchor: from + insert.length }, userEvent: 'input.complete' });
+      view.dispatch({ changes: { from, to: Math.max(to, view.state.selection.main.head), insert }, selection: { anchor: from + insert.length }, userEvent: 'input.complete' });
       closePopup();
       if (hadFocus) view.focus();
     };

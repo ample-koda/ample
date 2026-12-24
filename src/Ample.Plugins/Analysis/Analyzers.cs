@@ -13,6 +13,20 @@ public sealed record AnalysisInput(float[] Samples, int SampleRate, string Optio
 {
     /// <summary>Gets the channels of the take (one for mono); the mono <see cref="Samples"/> when not given.</summary>
     public IReadOnlyList<float[]> Channels { get; init; } = [Samples];
+
+    /// <summary>Gets what stops the analysis: every analyser looks at it at least once per block of audio.</summary>
+    public CancellationToken Cancel { get; init; }
+
+    /// <summary>Gets who hears how far the analysis is (0 to 1), or null.</summary>
+    public Action<double>? Progress { get; init; }
+
+    /// <summary>One step of an analyser: stops when asked to, and says how far it is.</summary>
+    /// <param name="fraction">How much is done, 0 to 1.</param>
+    internal void Step(double fraction)
+    {
+        Cancel.ThrowIfCancellationRequested();
+        Progress?.Invoke(Math.Clamp(fraction, 0, 1));
+    }
 }
 
 /// <summary>A reference analyser. It is pure given the input: the same samples and options always give the same JSON, and the result is checked against <c>spec/schema/analysis-&lt;kind&gt;.schema.json</c>.</summary>
@@ -140,6 +154,7 @@ public sealed class TempoAnalyzer : IAnalyzer
         double[] energy = new double[frames];
         for (int f = 0; f < frames; f++)
         {
+            if (f % 256 == 0) input.Step(0.6 * f / frames);
             double sum = 0;
             for (int i = 0; i < Window; i++)
             {
@@ -163,6 +178,7 @@ public sealed class TempoAnalyzer : IAnalyzer
         double zero = flux.Sum(v => v * v);
         for (int lag = minLag - 1; lag <= maxLag + 1 && lag < frames; lag++)
         {
+            input.Step(0.6 + (0.3 * (lag - minLag + 1) / (maxLag - minLag + 3)));
             double sum = 0;
             for (int i = 0; i + lag < frames; i++)
             {
@@ -201,6 +217,9 @@ public sealed class TempoAnalyzer : IAnalyzer
             refined = best + (0.5 * (a - c) / denom);
         }
 
+        // between two lags the tempo can end a little outside the range this analyser gives (181.3 BPM), which its schema refuses
+        refined = Math.Clamp(refined, fps * 60 / 180, fps * 60 / 70);
+
         double period = refined / fps;
         double bpm = 60 / period;
         double confidence = zero <= 0 ? 0 : Math.Clamp(b / (zero / frames), 0, 1);
@@ -211,6 +230,7 @@ public sealed class TempoAnalyzer : IAnalyzer
         double bestScore = -1;
         for (int phase = 0; phase < periodFrames; phase++)
         {
+            input.Step(0.9 + (0.1 * phase / periodFrames));
             double score = 0;
             for (double pos = phase; pos < frames; pos += refined)
             {
@@ -265,6 +285,7 @@ public sealed class KeyAnalyzer : IAnalyzer
         int hop = N / 2;
         for (int start = 0; start + N <= input.Samples.Length; start += hop)
         {
+            input.Step(start / (double)input.Samples.Length);
             double[] mags = Dsp.Magnitudes(input.Samples, start, N);
             for (int bin = 1; bin < mags.Length; bin++)
             {
@@ -346,22 +367,27 @@ public sealed class LoudnessAnalyzer : IAnalyzer
     public string Analyze(AnalysisInput input)
     {
         ArgumentNullException.ThrowIfNull(input);
-        LoudnessProfile p = AudioAnalysis.Profile(input.Channels, input.SampleRate);
+        input.Step(0);
+        LoudnessProfile p = AudioAnalysis.Profile(input.Channels, input.SampleRate, input.Cancel);
+        input.Step(1);
         return JsonSerializer.Serialize(new { integratedLufs = Dsp.Round(p.IntegratedLufs, 2), momentaryMaxLufs = Dsp.Round(p.MomentaryMaxLufs, 2), shortTermMaxLufs = Dsp.Round(p.ShortTermMaxLufs, 2), loudnessRange = Dsp.Round(p.LoudnessRange, 2), truePeakDb = Dsp.Round(p.TruePeakDb, 2), seconds = Dsp.Round(input.Samples.Length / (double)input.SampleRate, 3) }, Dsp.Json);
     }
 }
 
-/// <summary>Spectral summary: centroid, 85% roll-off, flatness and the share of energy in four bands.</summary>
+/// <summary>Spectral summary: centroid, 85% roll-off, flatness, the share of energy in four bands and the average spectrum as a curve to draw.</summary>
 public sealed class SpectrumAnalyzer : IAnalyzer
 {
     /// <inheritdoc />
     public string Id => "spectrum";
 
     /// <inheritdoc />
-    public string Version => "1.0";
+    public string Version => "1.1";   // 1.1: also the curve; the other numbers are as they were
 
     /// <inheritdoc />
-    public string Description => "Spectral centroid, roll-off, flatness and band shares (below 250 Hz, 250 Hz to 2 kHz, 2 to 8 kHz, above 8 kHz).";
+    public string Description => "Spectral centroid, roll-off, flatness and band shares (below 250 Hz, 250 Hz to 2 kHz, 2 to 8 kHz, above 8 kHz), and the average spectrum in 64 bands.";
+
+    /// <summary>How many bands the curve has.</summary>
+    public const int CurveBands = 64;
 
     /// <inheritdoc />
     public string Analyze(AnalysisInput input)
@@ -374,6 +400,7 @@ public sealed class SpectrumAnalyzer : IAnalyzer
         int stride = Math.Max(1, frames / 600);
         for (int f = 0; f < frames; f += stride)
         {
+            input.Step(f / (double)frames);
             double[] mags = Dsp.Magnitudes(input.Samples, f * (N / 2), N);
             for (int i = 0; i < power.Length; i++)
             {
@@ -386,7 +413,15 @@ public sealed class SpectrumAnalyzer : IAnalyzer
         double total = power.Sum();
         if (used == 0 || total <= 0)
         {
-            return JsonSerializer.Serialize(new { centroidHz = (double?)null, rolloffHz = (double?)null, flatness = (double?)null, bands = new { low = 0.0, mid = 0.0, high = 0.0, air = 0.0 } }, Dsp.Json);
+            object silent = new
+            {
+                centroidHz = (double?)null,
+                rolloffHz = (double?)null,
+                flatness = (double?)null,
+                bands = new { low = 0.0, mid = 0.0, high = 0.0, air = 0.0 },
+                curve = Array.Empty<object>(),
+            };
+            return JsonSerializer.Serialize(silent, Dsp.Json);
         }
 
         double binHz = input.SampleRate / (double)N;
@@ -406,7 +441,50 @@ public sealed class SpectrumAnalyzer : IAnalyzer
         double[] active = [.. power.Skip(1).Where(p => p > 0)];
         double flatness = active.Length == 0 ? 0 : Math.Exp(active.Average(Math.Log)) / active.Average();
         double Band(double from, double to) => power.Select((p, i) => (p, hz: i * binHz)).Where(x => x.hz >= from && x.hz < to).Sum(x => x.p) / total;
-        return JsonSerializer.Serialize(new { centroidHz = Dsp.Round(centroid, 1), rolloffHz = Dsp.Round(rolloff, 1), flatness = Dsp.Round(flatness, 5), bands = new { low = Dsp.Round(Band(0, 250), 4), mid = Dsp.Round(Band(250, 2000), 4), high = Dsp.Round(Band(2000, 8000), 4), air = Dsp.Round(Band(8000, double.MaxValue), 4) } }, Dsp.Json);
+        return JsonSerializer.Serialize(
+            new
+            {
+                centroidHz = Dsp.Round(centroid, 1),
+                rolloffHz = Dsp.Round(rolloff, 1),
+                flatness = Dsp.Round(flatness, 5),
+                bands = new
+                {
+                    low = Dsp.Round(Band(0, 250), 4),
+                    mid = Dsp.Round(Band(250, 2000), 4),
+                    high = Dsp.Round(Band(2000, 8000), 4),
+                    air = Dsp.Round(Band(8000, double.MaxValue), 4),
+                },
+                curve = Curve(power, binHz, input.SampleRate / 2.0),
+            },
+            Dsp.Json);
+    }
+
+    // the energy in bands of equal width on a logarithmic scale (20 Hz to 20 kHz), in dB below the strongest band: what a person expects of a spectrum picture
+    private static object[] Curve(double[] power, double binHz, double nyquist)
+    {
+        const double lowest = 20;
+        double top = Math.Min(20000, nyquist);
+        double At(double hz)
+        {
+            double bin = Math.Min(hz / binHz, power.Length - 1);
+            int below = (int)bin;
+            int above = Math.Min(below + 1, power.Length - 1);
+            return power[below] + ((power[above] - power[below]) * (bin - below));
+        }
+
+        (double Hz, double Energy)[] bands = new (double, double)[CurveBands];
+        for (int b = 0; b < CurveBands; b++)
+        {
+            double from = lowest * Math.Pow(top / lowest, b / (double)CurveBands);
+            double to = lowest * Math.Pow(top / lowest, (b + 1) / (double)CurveBands);
+            int points = Math.Max(8, 2 * (int)((to - from) / binHz));
+            double sum = 0;
+            for (int i = 0; i < points; i++) sum += At(from + ((to - from) * (i + 0.5) / points));
+            bands[b] = (Math.Sqrt(from * to), sum / points * (to - from));
+        }
+
+        double strongest = bands.Max(b => b.Energy);
+        return [.. bands.Select(b => (object)new { hz = Dsp.Round(b.Hz, 1), db = Dsp.Round(strongest <= 0 ? -120 : Math.Max(-120, 10 * Math.Log10(Math.Max(b.Energy / strongest, 1e-12))), 1) })];
     }
 }
 
@@ -423,9 +501,16 @@ public sealed class PitchAnalyzer : IAnalyzer
     public string Description => "Pitch contour (70 to 1000 Hz) every 10 ms with a confidence; unvoiced frames are left out.";
 
     /// <summary>Gets the voiced frames of a signal.</summary>
-    public static IReadOnlyList<PitchFrame> Contour(float[] x, int rate)
+    public static IReadOnlyList<PitchFrame> Contour(float[] x, int rate) => Contour(new AnalysisInput(x, rate));
+
+    /// <summary>Gets the voiced frames of an input, which can stop the work and hear how far it is.</summary>
+    /// <param name="input">The input.</param>
+    /// <returns>The frames.</returns>
+    public static IReadOnlyList<PitchFrame> Contour(AnalysisInput input)
     {
-        ArgumentNullException.ThrowIfNull(x);
+        ArgumentNullException.ThrowIfNull(input);
+        float[] x = input.Samples;
+        int rate = input.SampleRate;
         int hop = rate / 100;
         int window = Math.Max(256, (int)(0.025 * rate));
         int tauMax = Math.Min(window, (int)(rate / 70.0));
@@ -435,6 +520,7 @@ public sealed class PitchAnalyzer : IAnalyzer
         double[] cmnd = new double[tauMax + 1];
         for (int start = 0; start + window + tauMax <= x.Length; start += hop)
         {
+            input.Step(start / (double)x.Length);
             double rms = 0;
             for (int i = 0; i < window; i++)
             {
@@ -510,7 +596,7 @@ public sealed class PitchAnalyzer : IAnalyzer
     public string Analyze(AnalysisInput input)
     {
         ArgumentNullException.ThrowIfNull(input);
-        IReadOnlyList<PitchFrame> frames = Contour(input.Samples, input.SampleRate);
+        IReadOnlyList<PitchFrame> frames = Contour(input);
         return JsonSerializer.Serialize(new
         {
             hopSeconds = 0.01,
@@ -601,11 +687,11 @@ public sealed class MelodyAnalyzer : IAnalyzer
         double bpm = Dsp.Option(input.OptionsJson, "tempo", 0);
         if (bpm <= 0)
         {
-            using JsonDocument t = JsonDocument.Parse(new TempoAnalyzer().Analyze(input));
+            using JsonDocument t = JsonDocument.Parse(new TempoAnalyzer().Analyze(input with { Progress = null }));
             bpm = t.RootElement.TryGetProperty("bpm", out JsonElement b) && b.ValueKind == JsonValueKind.Number ? b.GetDouble() : 120;
         }
 
-        IReadOnlyList<PlannedNote> notes = Plan(PitchAnalyzer.Contour(input.Samples, input.SampleRate), bpm);
+        IReadOnlyList<PlannedNote> notes = Plan(PitchAnalyzer.Contour(input), bpm);
         return ToJson(notes, bpm);
     }
 

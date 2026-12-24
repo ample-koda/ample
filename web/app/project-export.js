@@ -1,5 +1,8 @@
 import { api } from './api.js';
 import { el, toast } from './ui.js';
+import { S, build, dirty, errors, flat, stopBuild, subscribe } from './store.js';
+import { masterTakeOf } from '../lib/transport-model.mjs';
+import { download as downloadTake } from './player.js';
 
 const download = (url) => { const link = el('a', { href: url, download: '' }); document.body.append(link); link.click(); link.remove(); };
 export function exportOriginal(item) { download(`/api/project/export?path=${encodeURIComponent(item.path)}`); }
@@ -80,4 +83,72 @@ export async function exportAs(item, format) {
     terminal = true; step.textContent = error.message || 'Export failed.'; cancel.disabled = false; cancel.textContent = 'Close'; close.setAttribute('aria-label', 'Close');
     if (id) api.post('/api/project/export/cancel', { id }).catch(() => {});
   }
+}
+
+/** The master of the whole song as it is now, built at full quality, or null when it has to be built first. */
+function currentMaster() {
+  const made = S.build.master;
+  const whole = made && !made.range && made.intent !== 'preview' && made.text === S.doc?.text && !Object.values(S.build.status || {}).some((s) => s?.status === 'failed');
+  return whole ? masterTakeOf(S.build.takes || {}, flat().nodes.map((n) => n.id), flat().nodes) : null;
+}
+
+/**
+ * Exports the open song as WAV or MP3: builds it first when it is not built as it stands, with the progress and Cancel in this window, and then hands the file to the browser. The song
+ * is not saved or changed by it.
+ */
+export async function exportSong(format) {
+  if (!S.path || !S.doc) { toast('Open a song first.'); return; }
+  const kind = format.toUpperCase();
+  const step = el('p', { id: 'song-export-step', textContent: 'Preparing...', role: 'status', 'aria-live': 'polite' });
+  const progress = el('progress', { max: 1, 'aria-label': 'Export progress' });
+  const cancel = el('button', { type: 'button', id: 'song-export-cancel', textContent: 'Cancel' });
+  const foot = el('div', { className: 'tx-foot' }, [cancel]);
+  const box = el('dialog', { id: 'song-export', className: 'tx-dialog project-export-dialog', 'aria-label': `Export the song as ${kind}` }, [
+    el('div', { className: 'tx-head' }, [el('h2', { textContent: `Export the song as ${kind}` })]),
+    el('div', { className: 'tx-body' }, [el('p', { textContent: `${S.path}${dirty() ? ' (with the changes that are not saved)' : ''}` }), step, progress]), foot,
+  ]);
+  document.body.append(box);
+  box.showModal();
+  let running = true, stopped = false, building = false;
+  const show = () => {
+    if (!building) return;
+    const total = S.build.queued?.size || 0, done = S.build.completed?.size || 0;
+    step.textContent = total ? `Building the song: ${done} of ${total} blocks` : 'Building the song...';
+    if (total) progress.value = done / total; else progress.removeAttribute('value');
+  };
+  const unlisten = subscribe(show);
+  const stop = () => { if (!running) { box.close(); return; } stopped = true; if (building) stopBuild(); };
+  cancel.onclick = stop;
+  box.addEventListener('cancel', (event) => { if (running) { event.preventDefault(); stop(); } });
+  box.addEventListener('close', () => { unlisten(); box.remove(); });
+  const end = (text) => { running = false; step.textContent = text; cancel.textContent = 'Close'; progress.hidden = true; };
+  try {
+    const [first] = errors();
+    if (first) {
+      end(`The song has an error, so it cannot be built: ${first.message}`);
+      foot.prepend(el('button', { type: 'button', className: 'primary', textContent: `Go to line ${first.line}`,
+        onclick: () => { box.close(); import('./source.js').then((m) => m.gotoLine(first.line)); } }));
+      return;
+    }
+    let take = currentMaster();
+    if (!take) {
+      building = true;
+      show();
+      const report = await build();
+      building = false;
+      take = report?.masterTakeId ?? report?.MasterTakeId ?? null;
+      const failed = (report?.blocks || []).filter((b) => (b.status ?? b.Status) === 'failed').map((b) => b.block ?? b.Block);
+      if (stopped) { end('Stopped. Nothing was exported.'); return; }
+      if (!take || failed.length) {
+        end(failed.length ? `These blocks could not be built: ${failed.join(', ')}. Nothing was exported.` : S.build.error || 'The song has no sound to export yet.');
+        return;
+      }
+    }
+    if (stopped) { end('Stopped. Nothing was exported.'); return; }
+    step.textContent = `Writing the ${kind}...`;
+    progress.removeAttribute('value');
+    const name = S.path.slice(S.path.lastIndexOf('/') + 1).replace(/\.amplet$/i, '');
+    const written = await downloadTake(take, format, name);
+    end(written ? `${kind} is ready: your browser has the file.` : `The ${kind} could not be written; the message says why.`);
+  } catch (error) { end(error.message || 'The export failed.'); } finally { building = false; }
 }

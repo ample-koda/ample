@@ -142,7 +142,9 @@ export function createLanguage({ textFiles, onDiagnostics, onOffline = () => {},
       if (client) {
         await api.sync(current);
         const result = await client.ask('textDocument/completion', { position: { line: position.line, character: position.character } });
-        return (result?.items ?? []).map((i) => ({ label: i.label, detail: i.detail ?? '', insert: i.insertText }));
+        // the lists and the text of a tracker say themselves what an item takes the place of
+        const replaced = (i) => (i.textEdit ? { from: i.textEdit.range.start.character, to: i.textEdit.range.end.character } : undefined);
+        return (result?.items ?? []).map((i) => ({ label: i.label, detail: i.detail ?? '', insert: i.insertText, replace: replaced(i) }));
       }
       if (isComponent(path)) {
         const result = await post('/api/remix/components/complete', { files: others(), text: current, line: position.line, character: position.character });

@@ -1,0 +1,215 @@
+1  keyword:composition text:"neon pulse" punctuation:{ ampleWord:ample number:3 keyword:takes number:16 keyword:tempo number:126 keyword:master-seed number:20261029 punctuation:}
+3  comment:# NEON PULSE: a modern techno tr~112
+4 x2  comment:#
+5  comment:#   bars  1-8   intro        kic~50
+6  comment:#   bars  9-16  build        + c~86
+7  comment:#   bars 17-32  drop         eve~95
+8  comment:#   bars 33-40  break        no ~94
+9  comment:#   bars 41-56  drop 2       the~94
+10  comment:#   bars 57-64  outro        kic~53
+12  comment:# Components used (all in techno~127
+13  comment:# acidBass, stabs, pad and lead ~131
+14  comment:# pump (the sidechain), master. ~100
+15 x2  definition:import text:"Testjes/Components/techno/compo~55
+16  definition:import text:"Testjes/Components/techno/compo~53
+18  definition:import text:"Testjes/Components/techno/compo~51
+19  definition:import text:"Testjes/Components/techno/compo~49
+20 x2  definition:import text:"Testjes/Components/techno/compo~50
+21  definition:import text:"Testjes/Components/techno/compo~54
+23  definition:import text:"Testjes/Components/techno/compo~52
+25  comment:# ------------------------------~120
+26  blockType:midi-clip name:bassRiffA keyword:at number:1 keyword:for number:1 punctuation:{
+27  parameter:notes number:1 punctuation:: number:0 punctuation:: number:0.2 punctuation:: number:29 punctuation:: number:60 number:1 punctuation:: number:0.25 punctuation:: number:0.2 punctuation:: number:29 punctuation:: number:60 number:1 punctuation:: number:0.5 punctuation:: number:0.2 punctuation:: number:29 punctuation:: number:112 number:1 punctuation:: +115 53117826
+28 x46  punctuation:}
+30  blockType:midi-clip name:bassRiffB keyword:at number:1 keyword:for number:2 punctuation:{
+31  parameter:notes number:1 punctuation:: number:0 punctuation:: number:0.2 punctuation:: number:29 punctuation:: number:60 number:1 punctuation:: number:0.25 punctuation:: number:0.2 punctuation:: number:29 punctuation:: number:60 number:1 punctuation:: number:0.5 punctuation:: number:0.2 punctuation:: number:41 punctuation:: number:112 number:1 punctuation:: +259 f52a5225
+34  blockType:midi-clip name:stabRiffA keyword:at number:1 keyword:for number:4 punctuation:{
+35  parameter:notes number:1 punctuation:: number:0.5 punctuation:: number:0.2 punctuation:: number:53 punctuation:: number:96 number:1 punctuation:: number:0.5 punctuation:: number:0.2 punctuation:: number:56 punctuation:: number:96 number:1 punctuation:: number:0.5 punctuation:: number:0.2 punctuation:: number:60 punctuation:: number:96 number:1 punctuation:: +547 f758a688
+38  blockType:midi-clip name:stabRiffB keyword:at number:1 keyword:for number:4 punctuation:{
+39  parameter:notes number:1 punctuation:: number:0.5 punctuation:: number:0.2 punctuation:: number:53 punctuation:: number:96 number:1 punctuation:: number:0.5 punctuation:: number:0.2 punctuation:: number:56 punctuation:: number:96 number:1 punctuation:: number:0.5 punctuation:: number:0.2 punctuation:: number:60 punctuation:: number:96 number:1 punctuation:: +511 cbf2227f
+42  blockType:midi-clip name:padRiff keyword:at number:1 keyword:for number:8 punctuation:{
+43  parameter:notes number:1 punctuation:: number:0 punctuation:: number:4 punctuation:: number:41 punctuation:: number:78 punctuation:; parameter:tie operator:= number:1 number:2 punctuation:: number:0 punctuation:: number:4 punctuation:: number:41 punctuation:: number:78 punctuation:; parameter:tie operator:= number:1 number:1 punctuation:: number:0 +387 f7113ec5
+46  blockType:midi-clip name:arpRiff keyword:at number:1 keyword:for number:4 punctuation:{
+47  parameter:notes number:1 punctuation:: number:0 punctuation:: number:0.2 punctuation:: number:65 punctuation:: number:104 number:1 punctuation:: number:0.25 punctuation:: number:0.2 punctuation:: number:68 punctuation:: number:88 number:1 punctuation:: number:0.5 punctuation:: number:0.2 punctuation:: number:72 punctuation:: number:88 number:1 punctuation:: +547 270800f2
+50  blockType:midi-clip name:melodyRiff keyword:at number:1 keyword:for number:4 punctuation:{
+51  parameter:notes number:1 punctuation:: number:0 punctuation:: number:1.5 punctuation:: number:77 punctuation:: number:100 number:1 punctuation:: number:2 punctuation:: number:1 punctuation:: number:75 punctuation:: number:90 number:2 punctuation:: number:0 punctuation:: number:2 punctuation:: number:72 punctuation:: number:96 number:2 punctuation:: +34 4bf839fb
+55  blockType:koda.techno.loopBars name:bassA8 keyword:at number:1 keyword:for number:8 punctuation:{
+56 x2  parameter:times number:8
+57  keyword:from name:bassRiffA punctuation:. property:notes operator:-> port:source
+60  blockType:koda.techno.loopBars name:bassB16 keyword:at number:1 keyword:for number:16 punctuation:{
+62  keyword:from name:bassRiffB punctuation:. property:notes operator:-> port:source
+65  blockType:koda.techno.loopBars name:stabA16 keyword:at number:1 keyword:for number:16 punctuation:{
+66 x3  parameter:times number:4
+67  keyword:from name:stabRiffA punctuation:. property:notes operator:-> port:source
+70  blockType:koda.techno.loopBars name:stabB16 keyword:at number:1 keyword:for number:16 punctuation:{
+72  keyword:from name:stabRiffB punctuation:. property:notes operator:-> port:source
+75  blockType:koda.techno.loopBars name:padLoop keyword:at number:1 keyword:for number:24 punctuation:{
+76  parameter:times number:3
+77  keyword:from name:padRiff punctuation:. property:notes operator:-> port:source
+80  blockType:koda.techno.loopBars name:arpLoop8 keyword:at number:1 keyword:for number:8 punctuation:{
+81 x2  parameter:times number:2
+82 x2  keyword:from name:arpRiff punctuation:. property:notes operator:-> port:source
+85  blockType:koda.techno.loopBars name:arpLoop16 keyword:at number:1 keyword:for number:16 punctuation:{
+90  blockType:koda.techno.loopBars name:melodyLoop keyword:at number:1 keyword:for number:8 punctuation:{
+92  keyword:from name:melodyRiff punctuation:. property:notes operator:-> port:source
+96  comment:# ------------------------------~104
+97  blockType:koda.techno.arrange name:bassPlan keyword:at number:1 keyword:for number:64 punctuation:{
+98 x2  parameter:s1 number:8 unit:bar
+99  parameter:s2 number:16 unit:bar
+100 x2  parameter:s3 number:40 unit:bar
+101  parameter:s4 number:56 unit:bar
+102  keyword:from name:bassA8 punctuation:. property:notes operator:-> port:p1
+103  keyword:from name:bassB16 punctuation:. property:notes operator:-> port:p2
+104  keyword:from name:bassB16 punctuation:. property:notes operator:-> port:p3
+105  keyword:from name:bassA8 punctuation:. property:notes operator:-> port:p4
+108  blockType:koda.techno.arrange name:stabPlan keyword:at number:1 keyword:for number:64 punctuation:{
+109  parameter:s1 number:16 unit:bar
+110  parameter:s2 number:40 unit:bar
+111  keyword:from name:stabA16 punctuation:. property:notes operator:-> port:p1
+112  keyword:from name:stabB16 punctuation:. property:notes operator:-> port:p2
+115  blockType:koda.techno.arrange name:padPlan keyword:at number:1 keyword:for number:64 punctuation:{
+117 x2  parameter:s2 number:32 unit:bar
+118  keyword:from name:padLoop punctuation:. property:notes operator:-> port:p1
+119  keyword:from name:padLoop punctuation:. property:notes operator:-> port:p2
+122  blockType:koda.techno.arrange name:leadPlan keyword:at number:1 keyword:for number:64 punctuation:{
+123  parameter:s1 number:24 unit:bar
+126  keyword:from name:arpLoop8 punctuation:. property:notes operator:-> port:p1
+127  keyword:from name:melodyLoop punctuation:. property:notes operator:-> port:p2
+128  keyword:from name:arpLoop16 punctuation:. property:notes operator:-> port:p3
+131  comment:# ------------------------------~105
+132  blockType:koda.techno.acidBass name:bass keyword:at number:1 keyword:for number:64 punctuation:{
+133  parameter:cutoff number:3740
+134  parameter:drive number:16 unit:dB
+135  keyword:from name:bassPlan punctuation:. property:notes operator:-> port:notes
+138  blockType:koda.techno.stabs name:stabs keyword:at number:1 keyword:for number:64 punctuation:{
+139  parameter:echo number:60 unit:%
+140  parameter:brightness number:5131
+141  keyword:from name:stabPlan punctuation:. property:notes operator:-> port:notes
+144  blockType:koda.techno.pad name:pad keyword:at number:1 keyword:for number:64 punctuation:{
+145  parameter:level number:-5 unit:dB
+146  parameter:brightness number:3495
+147  parameter:space number:63 unit:%
+148  keyword:from name:padPlan punctuation:. property:notes operator:-> port:notes
+151  blockType:koda.techno.lead name:lead keyword:at number:1 keyword:for number:64 punctuation:{
+152  keyword:from name:leadPlan punctuation:. property:notes operator:-> port:notes
+155  comment:# the music goes through one pum~57
+156  blockType:mixer name:music punctuation:{
+157 x6  parameter:inputs number:4
+158  parameter:gains text:"-5 -9 -11 -8"
+159  keyword:from name:bass punctuation:. property:audio operator:-> port:in1
+160  keyword:from name:stabs punctuation:. property:audio operator:-> port:in2
+161  keyword:from name:pad punctuation:. property:audio operator:-> port:in3
+162  keyword:from name:lead punctuation:. property:audio operator:-> port:in4
+165  blockType:koda.techno.pump name:pump punctuation:{
+166  parameter:depth number:10 unit:dB
+167  parameter:release number:170
+168  keyword:from name:music punctuation:. property:mix operator:-> port:audio
+171  comment:# ------------------------------~143
+172  blockType:drums name:kickIntro keyword:at number:1 keyword:for number:32 punctuation:{
+173 x13  parameter:math punctuation:. number:2.2
+174 x13  parameter:kit operator:/
+175 x2  parameter:pattern parameter:kick punctuation:: text:x...x...x...x...
+178  blockType:drums name:kickDrop2 keyword:at number:41 keyword:for number:24 punctuation:{
+184  blockType:mixer name:kicks punctuation:{
+186  parameter:gains text:"0 0 0 0"
+187  keyword:from name:kickIntro punctuation:. property:audio operator:-> port:audio1
+188  keyword:from name:kickDrop2 punctuation:. property:audio operator:-> port:audio2
+192  blockType:drums name:clapBuild keyword:at number:9 keyword:for number:24 punctuation:{
+195 x2  parameter:pattern parameter:snare punctuation:: text:....x.......x...
+198  blockType:drums name:clapDrop2 keyword:at number:41 keyword:for number:16 punctuation:{
+204  blockType:drums name:rollBuild keyword:at number:16 keyword:for number:1 punctuation:{
+207 x2  parameter:pattern parameter:snare punctuation:: text:xxxxxxxxxxxxxxxx
+210  blockType:drums name:rollBreak keyword:at number:40 keyword:for number:1 punctuation:{
+216  blockType:mixer name:claps punctuation:{
+218  parameter:gains text:"0 0 -3 -3"
+219  keyword:from name:clapBuild punctuation:. property:audio operator:-> port:audio1
+220  keyword:from name:clapDrop2 punctuation:. property:audio operator:-> port:audio2
+221  keyword:from name:rollBuild punctuation:. property:audio operator:-> port:audio3
+222  keyword:from name:rollBreak punctuation:. property:audio operator:-> port:audio4
+226  blockType:drums name:hatsA keyword:at number:5 keyword:for number:28 punctuation:{
+229 x2  parameter:pattern parameter:hat punctuation:: text:x.xxx.xxx.xxx.xx
+232  blockType:drums name:hatsB keyword:at number:37 keyword:for number:28 punctuation:{
+238  blockType:drums name:openA keyword:at number:13 keyword:for number:20 punctuation:{
+241 x2  parameter:pattern parameter:open punctuation:: text:..x...x...x...x.
+244  blockType:drums name:openB keyword:at number:41 keyword:for number:16 punctuation:{
+250  blockType:mixer name:hats punctuation:{
+252  parameter:gains text:"0 0 -2 -2"
+253  keyword:from name:hatsA punctuation:. property:audio operator:-> port:audio1
+254  keyword:from name:hatsB punctuation:. property:audio operator:-> port:audio2
+255  keyword:from name:openA punctuation:. property:audio operator:-> port:audio3
+256  keyword:from name:openB punctuation:. property:audio operator:-> port:audio4
+260  blockType:drums name:tomsFill1 keyword:at number:32 keyword:for number:1 punctuation:{
+263 x2  parameter:pattern parameter:tom punctuation:: text:......x.x.x.xxxx
+266  blockType:drums name:tomsGroove keyword:at number:49 keyword:for number:8 punctuation:{
+269  parameter:pattern parameter:tom punctuation:: text:..x...x..x..x...
+272  blockType:drums name:tomsFill2 keyword:at number:56 keyword:for number:1 punctuation:{
+278  blockType:mixer name:percs punctuation:{
+280  parameter:gains text:"-2 -4 -2 0"
+281  keyword:from name:tomsFill1 punctuation:. property:audio operator:-> port:audio1
+282  keyword:from name:tomsGroove punctuation:. property:audio operator:-> port:audio2
+283  keyword:from name:tomsFill2 punctuation:. property:audio operator:-> port:audio3
+287  blockType:koda.techno.drumBus name:drumBus punctuation:{
+288  parameter:kickLevel number:6 unit:dB
+289  parameter:snareLevel number:0 unit:dB
+290  parameter:hatLevel number:-4 unit:dB
+291  parameter:percLevel number:-3 unit:dB
+292  keyword:from name:kicks punctuation:. property:mix operator:-> port:kick
+293  keyword:from name:claps punctuation:. property:mix operator:-> port:snare
+294  keyword:from name:hats punctuation:. property:mix operator:-> port:hats
+295  keyword:from name:percs punctuation:. property:mix operator:-> port:perc
+298  comment:# ------------------------------~76
+299  blockType:mixer name:final punctuation:{
+301  parameter:gains text:"8 5 0 0"
+302  keyword:from name:drumBus punctuation:. property:audio operator:-> port:in1
+303  keyword:from name:pump punctuation:. property:audio operator:-> port:in2
+307  blockType:koda.techno.master name:finish punctuation:{
+308  keyword:from name:final punctuation:. property:mix operator:-> port:audio
+311  blockType:master name:out punctuation:{
+312  parameter:tail keyword:off
+313  keyword:from name:finish punctuation:. property:audio operator:-> port:mix
+315  keyword:layout name:bassRiffA number:20 number:20
+316  keyword:layout name:bassRiffB number:360 number:20
+317  keyword:layout name:kickIntro number:700 number:20
+318  keyword:layout name:kickDrop2 number:1040 number:20
+319  keyword:layout name:clapBuild number:1380 number:20
+320  keyword:layout name:clapDrop2 number:1720 number:20
+321  keyword:layout name:rollBuild number:2060 number:20
+322  keyword:layout name:rollBreak number:2400 number:20
+323  keyword:layout name:hatsA number:2740 number:20
+324  keyword:layout name:hatsB number:3080 number:20
+325  keyword:layout name:openA number:3420 number:20
+326  keyword:layout name:openB number:3760 number:20
+327  keyword:layout name:tomsFill1 number:4100 number:20
+328  keyword:layout name:tomsGroove number:4440 number:20
+329  keyword:layout name:tomsFill2 number:4780 number:20
+330  keyword:layout name:stabRiffA number:5120 number:20
+331  keyword:layout name:stabRiffB number:5460 number:20
+332  keyword:layout name:padRiff number:5800 number:20
+333  keyword:layout name:arpRiff number:6140 number:20
+334  keyword:layout name:melodyRiff number:6480 number:20
+335  keyword:layout name:bassA8 number:1380 number:270
+336  keyword:layout name:bassB16 number:1720 number:270
+337  keyword:layout name:kicks number:2060 number:270
+338  keyword:layout name:claps number:2400 number:270
+339  keyword:layout name:hats number:2740 number:270
+340  keyword:layout name:percs number:3080 number:270
+341  keyword:layout name:stabA16 number:3420 number:270
+342  keyword:layout name:stabB16 number:3760 number:270
+343  keyword:layout name:padLoop number:4100 number:270
+344  keyword:layout name:arpLoop8 number:4440 number:270
+345  keyword:layout name:arpLoop16 number:4780 number:270
+346  keyword:layout name:melodyLoop number:5120 number:270
+347  keyword:layout name:bassPlan number:2570 number:540
+348  keyword:layout name:drumBus number:2910 number:540
+349  keyword:layout name:stabPlan number:3250 number:540
+350  keyword:layout name:padPlan number:3590 number:540
+351  keyword:layout name:leadPlan number:3930 number:540
+352  keyword:layout name:bass number:3590 number:940
+353  keyword:layout name:stabs number:3930 number:940
+354  keyword:layout name:pad number:4270 number:940
+355  keyword:layout name:lead number:4610 number:940
+356  keyword:layout name:music number:3590 number:1280
+357  keyword:layout name:pump number:3590 number:1550
+358  keyword:layout name:final number:3250 number:1900
+359  keyword:layout name:finish number:3250 number:2160
+360  keyword:layout name:out number:3250 number:2510

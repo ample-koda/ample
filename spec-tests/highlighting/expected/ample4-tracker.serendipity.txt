@@ -1,0 +1,40 @@
+1  keyword:composition text:"tracker" punctuation:{ ampleWord:ample number:4 keyword:tempo number:125 keyword:tempo number:140 keyword:at number:9 keyword:over number:2 keyword:meter number:7 operator:/ number:8 keyword:at number:17 keyword:master-seed number:1 punctuation:}
+3  comment:# a module inside the song: ever~92
+4  blockType:tracker name:lamp keyword:at number:1 keyword:for number:8 punctuation:{
+5  parameter:source punctuation:{
+6  keyword:tracker number:1
+7  keyword:title text:"Signal lamp" comment:# a remark
+8  keyword:artist text:"Nobody"
+9  keyword:format parameter:it
+10  keyword:profile parameter:impulse-tracker-2.14 parameter:+plugin-default-program-and-bank~33
+11  keyword:flags parameter:stereo parameter:linear-slides parameter:instruments
+12  keyword:speed number:6 parameter:tempo number:125 parameter:volume number:96
+13  keyword:rows-per-beat number:4 parameter:rows-per-measure number:16
+14  keyword:channel number:1 text:"Bass" parameter:pan number:96 parameter:volume number:60 parameter:color number:#3A8FD0
+15  keyword:channel number:2 text:"Lead" parameter:pan number:160 parameter:muted
+16  keyword:sample number:1 text:"saw" parameter:file text:"samples/saw.wav" parameter:rate number:44100 parameter:volume number:64 parameter:loop number:0..200 parameter:vibrato parameter:speed number:5 parameter:depth number:6 parameter:sweep number:30 parameter:wave parameter:sine
+17  keyword:sample number:2 text:"bell" parameter:opl number:21 number:31 number:4F number:00 number:F2 number:D2 number:52 number:73 number:00 number:00 number:0C number:00 parameter:rate number:8363 parameter:volume number:64
+18  keyword:instrument number:1 text:"Bass" punctuation:{
+19  parameter:map type:C-0..B-4 punctuation:= number:1
+20  parameter:map type:C-5..B-9 punctuation:= number:2
+21  parameter:nna parameter:continue parameter:dct parameter:off parameter:dca parameter:cut parameter:fadeout number:32
+22  parameter:volume-envelope parameter:on parameter:sustain number:1..1 punctuation:{ number:0:64 number:20:40 number:60:0 punctuation:}
+23 x8  punctuation:}
+24  keyword:macros punctuation:{
+25  parameter:sfx number:0 text:"F0F000z"
+27  keyword:message punctuation:{
+28  text:| A line that anybody wrote.
+30  keyword:pattern number:0 text:"Intro" parameter:rows number:16 punctuation:{
+31  number:0 number:1 type:C-4 name:01 port:v40 operator:A06 punctuation:| number:2 type:C#5 name:01 port:p32 operator:G10
+32  number:4 number:1 type:=== name:.. port:... operator:... punctuation:| number:2 type:^^^
+33  number:8 number:1 type:... name:.. port:d02 operator:Z40 punctuation:| number:2 type:~~~
+34  number:12 number:1 type:D-4 name:01
+36  keyword:sequence number:1 text:"Main" punctuation:{ number:0 number:0 punctuation:}
+38  parameter:lanes parameter:lane1 operator:= number:1 parameter:lane2 operator:= number:2
+39  parameter:mute number:2
+40  parameter:separation number:80
+43  blockType:tracker name:outside punctuation:{
+44  parameter:file operator:/ punctuation:.
+47  blockType:mixer name:mix punctuation:{
+48  keyword:from name:lamp punctuation:. property:audio operator:-> port:audio1
+49  keyword:from name:outside punctuation:. property:audio operator:-> port:audio2

@@ -1,0 +1,245 @@
+{
+ "about": "The bar of the song that is bar 1 of a curve on a block. The Studio reads the text (src/Ample.Language/CurveBars.cs), the web the blocks of the same song (blockOrigin and isArranged in web/lib/range-take.mjs). late: how many bars later than its own time a block is heard, because the Playlist laid its clip inside a bar with a shift block that says of clip (CurveBars.Late, blockLate); a block that is not named is not late.",
+ "cases": [
+  {
+   "name": "a placed clip and what it feeds count from the clip",
+   "text": "composition \"t\" { ample 1  tempo 120  master-seed 5 }\n\nmidi-clip c at 5 for 4 {\n  notes \"1:0:1:60:100\"\n}\n\nsynth s {\n  from c.notes -> notes\n}\n\nmaster m {\n  from s.audio -> in\n}\n",
+   "blocks": [
+    {
+     "name": "c",
+     "type": "midi-clip",
+     "parts": [
+      {
+       "at": 5,
+       "length": 4
+      }
+     ],
+     "froms": []
+    },
+    {
+     "name": "s",
+     "type": "synth",
+     "parts": [],
+     "froms": [
+      {
+       "input": "notes",
+       "block": "c"
+      }
+     ]
+    },
+    {
+     "name": "m",
+     "type": "master",
+     "parts": [],
+     "froms": [
+      {
+       "input": "in",
+       "block": "s"
+      }
+     ]
+    }
+   ],
+   "origins": {
+    "c": 5,
+    "s": 5,
+    "m": 1
+   }
+  },
+  {
+   "name": "what comes after a mixer is on the time of the song",
+   "text": "composition \"t\" { ample 1  tempo 120  master-seed 5 }\n\nmidi-clip c at 5 for 4 {\n  notes \"1:0:1:60:100\"\n}\n\nsynth s {\n  from c.notes -> notes\n}\n\nmixer mix {\n  from s.audio -> audio1\n}\n\nfilter f {\n  from mix.audio -> in\n}\n",
+   "blocks": [
+    {
+     "name": "c",
+     "type": "midi-clip",
+     "parts": [
+      {
+       "at": 5,
+       "length": 4
+      }
+     ],
+     "froms": []
+    },
+    {
+     "name": "s",
+     "type": "synth",
+     "parts": [],
+     "froms": [
+      {
+       "input": "notes",
+       "block": "c"
+      }
+     ]
+    },
+    {
+     "name": "mix",
+     "type": "mixer",
+     "parts": [],
+     "froms": [
+      {
+       "input": "in1",
+       "block": "s"
+      }
+     ]
+    },
+    {
+     "name": "f",
+     "type": "filter",
+     "parts": [],
+     "froms": [
+      {
+       "input": "in",
+       "block": "mix"
+      }
+     ]
+    }
+   ],
+   "origins": {
+    "mix": 1,
+    "f": 1
+   }
+  },
+  {
+   "name": "an effect behind an instrument counts with it",
+   "text": "composition \"t\" { ample 1  tempo 120  master-seed 5 }\n\nmidi-clip c at 9 for 2 {\n  notes \"1:0:1:60:100\"\n}\n\nsynth s {\n  from c.notes -> notes\n}\n\nfilter f {\n  from s.audio -> in\n}\n",
+   "blocks": [
+    {
+     "name": "c",
+     "type": "midi-clip",
+     "parts": [
+      {
+       "at": 9,
+       "length": 2
+      }
+     ],
+     "froms": []
+    },
+    {
+     "name": "s",
+     "type": "synth",
+     "parts": [],
+     "froms": [
+      {
+       "input": "notes",
+       "block": "c"
+      }
+     ]
+    },
+    {
+     "name": "f",
+     "type": "filter",
+     "parts": [],
+     "froms": [
+      {
+       "input": "in",
+       "block": "s"
+      }
+     ]
+    }
+   ],
+   "origins": {
+    "s": 9,
+    "f": 9
+   }
+  },
+  {
+   "name": "a block nothing feeds counts from bar 1",
+   "text": "composition \"t\" { ample 1  tempo 120  master-seed 5 }\n\nsynth s {\n}\n",
+   "blocks": [
+    {
+     "name": "s",
+     "type": "synth",
+     "parts": [],
+     "froms": []
+    }
+   ],
+   "origins": {
+    "s": 1
+   }
+  },
+  {
+   "name": "a clip that lies inside its bar is heard later, and what comes behind the shift is not",
+   "text": "composition \"t\" { ample 4  tempo 120  master-seed 5 }\n\ndrums hit at 5 for 2 {\n  pattern \"x...x...x...x...\"\n}\n\nshift hit-place {\n  from hit.audio -> in\n  beats 2\n  of clip\n}\n\nfilter f {\n  from hit-place.audio -> in\n}\n\nshift later {\n  from f.audio -> in\n  beats 1\n}\n",
+   "blocks": [
+    {
+     "name": "hit",
+     "type": "drums",
+     "parts": [
+      {
+       "at": 5,
+       "length": 2
+      }
+     ],
+     "froms": [],
+     "parameters": [
+      {
+       "name": "pattern",
+       "value": "\"x...x...x...x...\""
+      }
+     ]
+    },
+    {
+     "name": "hit-place",
+     "type": "shift",
+     "parts": [],
+     "froms": [
+      {
+       "input": "in",
+       "block": "hit"
+      }
+     ],
+     "parameters": [
+      {
+       "name": "beats",
+       "value": "2"
+      },
+      {
+       "name": "of",
+       "value": "clip"
+      }
+     ]
+    },
+    {
+     "name": "f",
+     "type": "filter",
+     "parts": [],
+     "froms": [
+      {
+       "input": "in",
+       "block": "hit-place"
+      }
+     ],
+     "parameters": []
+    },
+    {
+     "name": "later",
+     "type": "shift",
+     "parts": [],
+     "froms": [
+      {
+       "input": "in",
+       "block": "f"
+      }
+     ],
+     "parameters": [
+      {
+       "name": "beats",
+       "value": "1"
+      }
+     ]
+    }
+   ],
+   "origins": {
+    "hit": 5,
+    "hit-place": 5,
+    "f": 5
+   },
+   "late": {
+    "hit": 0.5,
+    "hit-place": 0,
+    "f": 0,
+    "later": 0
+   }
+  }
+ ]
+}

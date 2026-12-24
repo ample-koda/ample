@@ -1,0 +1,29 @@
+1  keyword:ample number:4
+2  comment:/** A component with every kind ~50
+3  meta:#[ annotation:DisplayName punctuation:( string:"Every token" punctuation:), annotation:Category punctuation:( string:"Notes" punctuation:) meta:]
+4  meta:#[ annotation:Tags punctuation:( string:"a" punctuation:, string:"b # not a comment" punctuation:), annotation:Hidden meta:]
+5  keyword:component typeName:koda.test.everyToken keyword:version atom:1.2.0 keyword:current punctuation:{
+6  keyword:id string:"koda.test.every-token"
+7  keyword:requires variableName:koda punctuation:. propertyName:fx punctuation:, variableName:koda punctuation:. propertyName:notes
+8  keyword:input variableName.definition:source punctuation:: typeName:Notes punctuation:{
+9  keyword:optional bool:true
+10  keyword:fallback variableName:silence
+11 x5  punctuation:}
+12  keyword:input variableName.definition:audio punctuation:: typeName:Audio
+13  meta:#[ annotation:MinValue punctuation:( number:-30 unit:dB punctuation:), annotation:MaxValue punctuation:( number:6 unit:dB punctuation:), annotation:Editor punctuation:( atom:knob punctuation:) meta:]
+14  keyword:property variableName.definition:level punctuation:: typeName:Gain operator:= number:0 unit:dB
+15  keyword:private keyword:dynamic keyword:property variableName.definition:depth punctuation:: typeName:Int operator:= number:3
+16  keyword:property variableName.definition:cut punctuation:: typeName:Control operator:< typeName:Hz operator:> operator:= number:80 unit:Hz
+17  keyword:output variableName.definition:notes punctuation:: typeName:Notes
+18  keyword:output variableName.definition:audio punctuation:: typeName:Audio
+19  keyword:ui punctuation:{
+20  propertyName:row punctuation:{
+21  propertyName:knob string:"Level"
+23  propertyName:meter
+25  keyword:process punctuation:{
+26  definitionKeyword:let variableName.definition:wet operator:= variableName:audio operator:|> variableName.function.standard:filter punctuation:( propertyName:type operator:= variableName:highpass punctuation:, propertyName:cutoff operator:= variableName:cut punctuation:) operator:|> variableName.function.standard:reverb punctuation:( propertyName:mix operator:= number:25 unit:% punctuation:)
+27  controlKeyword:emit variableName:wet operator:-> variableName:audio
+28  controlKeyword:for variableName:i controlKeyword:in number:0 operator:..= number:3 punctuation:{ controlKeyword:emit variableName:source operator:|> variableName.function.standard:shift punctuation:( variableName:i operator:* number:1 unit:beat punctuation:) operator:-> variableName:notes punctuation:}
+30  keyword:deprecated punctuation:{ propertyName:message string:"use the other" punctuation:. punctuation:. punctuation:}
+31  keyword:migrate atom:1 operator:-> atom:2 punctuation:{ propertyName:rename punctuation:}
+33  definitionKeyword:helper variableName.definition.function:up punctuation:( typeName:Notes variableName:n punctuation:) operator:-> typeName:Notes punctuation:{ variableName:n operator:|> variableName.function.standard:transpose punctuation:( number:12 unit:st punctuation:) punctuation:}

@@ -20,13 +20,16 @@ public sealed class HistoryWindow : Window
     private OutlineNode? shown;
     private (string Path, string Text)? chosen;
     private int ticket;
+    private string? wanted;   // the file to choose once the first revision is read
 
     /// <summary>Initializes a new instance of the <see cref="HistoryWindow"/> class.</summary>
     /// <param name="projectRoot">The project folder.</param>
     /// <param name="title">What is shown ("Branch garage", "Tag v1").</param>
     /// <param name="list">The revisions, newest first.</param>
-    public HistoryWindow(string projectRoot, string title, IReadOnlyList<OutlineNode> list)
+    /// <param name="file">The file to choose in the first revision, or null.</param>
+    public HistoryWindow(string projectRoot, string title, IReadOnlyList<OutlineNode> list, string? file = null)
     {
+        wanted = file;
         this.projectRoot = projectRoot ?? throw new ArgumentNullException(nameof(projectRoot));
         ArgumentNullException.ThrowIfNull(list);
         Title = "History: " + title;
@@ -97,6 +100,8 @@ public sealed class HistoryWindow : Window
                     files.Items.Add(item);
                 }
 
+                if (wanted is not null) files.SelectedItem = files.Items.OfType<ListBoxItem>().FirstOrDefault(i => AutomationProperties.GetName(i) == wanted);
+                wanted = null;
                 status.Text = files.Items.Count == 0 ? "This revision has no files to show." : $"{files.Items.Count} files in {OutlineModel.ShortId(node.NodeId)}.";
             },
             SynchronizationContext.Current is null ? TaskScheduler.Current : TaskScheduler.FromCurrentSynchronizationContext());

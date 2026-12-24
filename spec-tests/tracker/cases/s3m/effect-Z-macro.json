@@ -1,0 +1,18 @@
+{
+ "name": "effect-Z-macro",
+ "says": "the usual macro moves the cutoff",
+ "id": [],
+ "text": [
+  "tracker 1", "format s3m", "channel 1 pan 128", "sample 1 file \"s/long.wav\" rate 8363 volume 64",
+  "sample 2 file \"s/long.wav\" rate 8363 volume 32", "sample 3 opl 21 31 4F 00 F2 D2 52 73 00 00 0C 00 rate 8363 volume 64",
+  "sample 4 file \"s/short.wav\" rate 8363 volume 64", "sample 5 file \"s/loop.wav\" rate 8363 volume 64 loop 10..74",
+  "pattern 0 rows 2 {", "  0 1 C-5 01 ... Z40", "  1 1 ... .. ... Z7F", "}", "sequence 1 { 0 } speed 3"
+ ],
+ "ticks": 6,
+ "expect": [{"channel": 1, "field": "cutoff", "from": 0, "values": [64, 64, 64, 127, 127, 127]}],
+ "judge": {
+  "by": "source",
+  "why": "OpenMPT takes the macros away from a file that Scream Tracker 3 wrote (Load_s3m.cpp 452-459); a song that says so keeps them",
+  "writer": 12820
+ }
+}

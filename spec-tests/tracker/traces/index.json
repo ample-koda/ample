@@ -1,0 +1,3950 @@
+{
+ "about": "Made by tools/tracker-oracle/run.mjs --write. module and trace are lengths in bytes, in the order of modules.br and traces.br.",
+ "rate": 48000,
+ "traces": [
+  {
+   "name": "mod/effect-0-arpeggio",
+   "ticks": 384,
+   "module": 395062,
+   "trace": 27902
+  },
+  {
+   "name": "mod/effect-1-porta-up",
+   "ticks": 384,
+   "module": 395062,
+   "trace": 27907
+  },
+  {
+   "name": "mod/effect-1-no-memory",
+   "ticks": 384,
+   "module": 395062,
+   "trace": 27906
+  },
+  {
+   "name": "mod/effect-2-porta-down",
+   "ticks": 384,
+   "module": 395062,
+   "trace": 26769
+  },
+  {
+   "name": "mod/effect-3-tone-porta",
+   "ticks": 192,
+   "module": 395062,
+   "trace": 13553
+  },
+  {
+   "name": "mod/effect-4-vibrato",
+   "ticks": 384,
+   "module": 395062,
+   "trace": 27884
+  },
+  {
+   "name": "mod/effect-5-porta-and-slide",
+   "ticks": 192,
+   "module": 395062,
+   "trace": 14661
+  },
+  {
+   "name": "mod/effect-6-vibrato-and-slide",
+   "ticks": 384,
+   "module": 395062,
+   "trace": 30143
+  },
+  {
+   "name": "mod/effect-7-tremolo",
+   "ticks": 384,
+   "module": 395062,
+   "trace": 28720
+  },
+  {
+   "name": "mod/effect-8-panning",
+   "ticks": 384,
+   "module": 395062,
+   "trace": 28658
+  },
+  {
+   "name": "mod/effect-9-offset",
+   "ticks": 384,
+   "module": 395062,
+   "trace": 27948
+  },
+  {
+   "name": "mod/effect-A-volume-slide",
+   "ticks": 384,
+   "module": 395062,
+   "trace": 30536
+  },
+  {
+   "name": "mod/effect-B-position-jump",
+   "ticks": 390,
+   "module": 395574,
+   "trace": 28365
+  },
+  {
+   "name": "mod/effect-C-volume",
+   "ticks": 384,
+   "module": 395062,
+   "trace": 27920
+  },
+  {
+   "name": "mod/effect-D-pattern-break",
+   "ticks": 378,
+   "module": 395318,
+   "trace": 27495
+  },
+  {
+   "name": "mod/effect-E0-filter",
+   "ticks": 384,
+   "module": 395062,
+   "trace": 27902
+  },
+  {
+   "name": "mod/effect-E1-fine-up",
+   "ticks": 384,
+   "module": 395062,
+   "trace": 27892
+  },
+  {
+   "name": "mod/effect-E2-fine-down",
+   "ticks": 384,
+   "module": 395062,
+   "trace": 27901
+  },
+  {
+   "name": "mod/effect-E3-glissando",
+   "ticks": 192,
+   "module": 395318,
+   "trace": 22893
+  },
+  {
+   "name": "mod/effect-E4-vibrato-wave",
+   "ticks": 384,
+   "module": 395318,
+   "trace": 45878
+  },
+  {
+   "name": "mod/effect-E5-finetune",
+   "ticks": 384,
+   "module": 395062,
+   "trace": 27920
+  },
+  {
+   "name": "mod/effect-E6-pattern-loop",
+   "ticks": 204,
+   "module": 395062,
+   "trace": 15039
+  },
+  {
+   "name": "mod/effect-E7-tremolo-wave",
+   "ticks": 384,
+   "module": 395062,
+   "trace": 28700
+  },
+  {
+   "name": "mod/effect-E8-panning",
+   "ticks": 384,
+   "module": 395062,
+   "trace": 26750
+  },
+  {
+   "name": "mod/effect-E9-retrigger",
+   "ticks": 384,
+   "module": 395062,
+   "trace": 28097
+  },
+  {
+   "name": "mod/effect-EA-fine-volume-up",
+   "ticks": 384,
+   "module": 395062,
+   "trace": 30194
+  },
+  {
+   "name": "mod/effect-EB-fine-volume-down",
+   "ticks": 384,
+   "module": 395062,
+   "trace": 30212
+  },
+  {
+   "name": "mod/effect-EC-cut",
+   "ticks": 384,
+   "module": 395062,
+   "trace": 27902
+  },
+  {
+   "name": "mod/effect-ED-delay",
+   "ticks": 384,
+   "module": 395062,
+   "trace": 27095
+  },
+  {
+   "name": "mod/effect-EE-row-delay",
+   "ticks": 396,
+   "module": 395062,
+   "trace": 28045
+  },
+  {
+   "name": "mod/effect-EF-invert-loop",
+   "ticks": 192,
+   "module": 395318,
+   "trace": 22948
+  },
+  {
+   "name": "mod/effect-F-speed",
+   "ticks": 131,
+   "module": 395062,
+   "trace": 9259
+  },
+  {
+   "name": "mod/effect-F-tempo",
+   "ticks": 384,
+   "module": 395062,
+   "trace": 27173
+  },
+  {
+   "name": "mod/effect-F-vblank",
+   "ticks": 384,
+   "module": 395062,
+   "trace": 19405
+  },
+  {
+   "name": "mod/effect-F-quirk-vblank",
+   "ticks": 384,
+   "module": 395062,
+   "trace": 19405
+  },
+  {
+   "name": "mod/effect-F00-stop",
+   "ticks": 192,
+   "module": 395062,
+   "trace": 13947
+  },
+  {
+   "name": "mod/first-word-cleared",
+   "ticks": 192,
+   "module": 395062,
+   "trace": 13916
+  },
+  {
+   "name": "mod/loop-after-whole-sample",
+   "ticks": 192,
+   "module": 395190,
+   "trace": 13370
+  },
+  {
+   "name": "mod/first-word",
+   "ticks": 192,
+   "module": 395062,
+   "trace": 5050
+  },
+  {
+   "name": "mod/memory-2-down",
+   "ticks": 192,
+   "module": 395318,
+   "trace": 21370
+  },
+  {
+   "name": "mod/memory-5-porta-slide",
+   "ticks": 192,
+   "module": 395318,
+   "trace": 24350
+  },
+  {
+   "name": "mod/memory-6-vibrato-slide",
+   "ticks": 384,
+   "module": 395318,
+   "trace": 50350
+  },
+  {
+   "name": "mod/memory-A-slide",
+   "ticks": 192,
+   "module": 395318,
+   "trace": 24376
+  },
+  {
+   "name": "mod/memory-E1-up",
+   "ticks": 192,
+   "module": 395318,
+   "trace": 22872
+  },
+  {
+   "name": "mod/memory-E2-down",
+   "ticks": 192,
+   "module": 395318,
+   "trace": 22114
+  },
+  {
+   "name": "mod/memory-EA-up",
+   "ticks": 384,
+   "module": 395318,
+   "trace": 49684
+  },
+  {
+   "name": "mod/memory-EB-down",
+   "ticks": 192,
+   "module": 395318,
+   "trace": 24760
+  },
+  {
+   "name": "mod/AmigaLimitsFinetune",
+   "ticks": 384,
+   "module": 395318,
+   "trace": 12511
+  },
+  {
+   "name": "mod/ArpWraparound",
+   "ticks": 384,
+   "module": 395062,
+   "trace": 19767
+  },
+  {
+   "name": "mod/DelayBreak",
+   "ticks": 384,
+   "module": 395830,
+   "trace": 26149
+  },
+  {
+   "name": "mod/finetune",
+   "ticks": 192,
+   "module": 395318,
+   "trace": 22118
+  },
+  {
+   "name": "mod/InstrDelay",
+   "ticks": 192,
+   "module": 395062,
+   "trace": 14144
+  },
+  {
+   "name": "mod/InstrSwapRetrigger",
+   "ticks": 256,
+   "module": 395318,
+   "trace": 31192
+  },
+  {
+   "name": "mod/NoteDelay-NextRow",
+   "ticks": 192,
+   "module": 395062,
+   "trace": 13916
+  },
+  {
+   "name": "mod/PatLoop-Break",
+   "ticks": 414,
+   "module": 395318,
+   "trace": 30217
+  },
+  {
+   "name": "mod/PatternDelaysRetrig",
+   "ticks": 390,
+   "module": 395574,
+   "trace": 46580
+  },
+  {
+   "name": "mod/PatternJump",
+   "ticks": 390,
+   "module": 395830,
+   "trace": 46374
+  },
+  {
+   "name": "mod/PortaSmpChange",
+   "ticks": 192,
+   "module": 395062,
+   "trace": 13765
+  },
+  {
+   "name": "mod/PortaSwapPT",
+   "ticks": 192,
+   "module": 395062,
+   "trace": 13394
+  },
+  {
+   "name": "mod/PortaTarget",
+   "ticks": 192,
+   "module": 395062,
+   "trace": 13975
+  },
+  {
+   "name": "mod/PTInstrSwap",
+   "ticks": 384,
+   "module": 395062,
+   "trace": 27534
+  },
+  {
+   "name": "mod/PTInstrVolume",
+   "ticks": 192,
+   "module": 395062,
+   "trace": 14150
+  },
+  {
+   "name": "mod/ptoffset",
+   "ticks": 384,
+   "module": 395318,
+   "trace": 45969
+  },
+  {
+   "name": "mod/PTOffsetRetrigger",
+   "ticks": 384,
+   "module": 395062,
+   "trace": 28144
+  },
+  {
+   "name": "mod/PTRetrigger",
+   "ticks": 390,
+   "module": 395318,
+   "trace": 28488
+  },
+  {
+   "name": "mod/PTStoppedSwap",
+   "ticks": 384,
+   "module": 395062,
+   "trace": 9965
+  },
+  {
+   "name": "mod/PTSwapEmpty",
+   "ticks": 384,
+   "module": 395062,
+   "trace": 27894
+  },
+  {
+   "name": "mod/PTSwapNoLoop",
+   "ticks": 384,
+   "module": 395062,
+   "trace": 26778
+  },
+  {
+   "name": "mod/TempoChange",
+   "ticks": 384,
+   "module": 395062,
+   "trace": 27202
+  },
+  {
+   "name": "mod/VibratoReset",
+   "ticks": 384,
+   "module": 395318,
+   "trace": 46680
+  },
+  {
+   "name": "s3m/after-cut-number",
+   "ticks": 192,
+   "module": 801392,
+   "trace": 14990
+  },
+  {
+   "name": "s3m/after-glissando-rate",
+   "ticks": 192,
+   "module": 1201488,
+   "trace": 15045
+  },
+  {
+   "name": "s3m/after-offset-on-fm",
+   "ticks": 192,
+   "module": 801392,
+   "trace": 14506
+  },
+  {
+   "name": "s3m/effect-A-speed",
+   "ticks": 131,
+   "module": 801392,
+   "trace": 10258
+  },
+  {
+   "name": "s3m/effect-B-position-jump",
+   "ticks": 195,
+   "module": 801568,
+   "trace": 15347
+  },
+  {
+   "name": "s3m/effect-C-pattern-break",
+   "ticks": 192,
+   "module": 801472,
+   "trace": 15151
+  },
+  {
+   "name": "s3m/effect-D-down",
+   "ticks": 192,
+   "module": 801392,
+   "trace": 15649
+  },
+  {
+   "name": "s3m/effect-D-up",
+   "ticks": 192,
+   "module": 801392,
+   "trace": 15651
+  },
+  {
+   "name": "s3m/effect-D-fine",
+   "ticks": 192,
+   "module": 801392,
+   "trace": 16219
+  },
+  {
+   "name": "s3m/effect-D-fast",
+   "ticks": 192,
+   "module": 801392,
+   "trace": 15840
+  },
+  {
+   "name": "s3m/effect-D0F",
+   "ticks": 128,
+   "module": 801392,
+   "trace": 10793
+  },
+  {
+   "name": "s3m/effect-E-down",
+   "ticks": 192,
+   "module": 801392,
+   "trace": 14683
+  },
+  {
+   "name": "s3m/effect-E-fine",
+   "ticks": 192,
+   "module": 801392,
+   "trace": 14690
+  },
+  {
+   "name": "s3m/effect-F-up",
+   "ticks": 192,
+   "module": 801392,
+   "trace": 15069
+  },
+  {
+   "name": "s3m/effect-F-fine",
+   "ticks": 192,
+   "module": 801392,
+   "trace": 15064
+  },
+  {
+   "name": "s3m/effect-G-tone-porta",
+   "ticks": 192,
+   "module": 801392,
+   "trace": 14700
+  },
+  {
+   "name": "s3m/effect-H-vibrato",
+   "ticks": 192,
+   "module": 801392,
+   "trace": 15063
+  },
+  {
+   "name": "s3m/effect-U-fine-vibrato",
+   "ticks": 192,
+   "module": 801392,
+   "trace": 15070
+  },
+  {
+   "name": "s3m/effect-I-tremor",
+   "ticks": 384,
+   "module": 801392,
+   "trace": 30208
+  },
+  {
+   "name": "s3m/effect-J-arpeggio",
+   "ticks": 192,
+   "module": 801392,
+   "trace": 15065
+  },
+  {
+   "name": "s3m/effect-K-vibrato-and-slide",
+   "ticks": 192,
+   "module": 801392,
+   "trace": 16004
+  },
+  {
+   "name": "s3m/effect-L-porta-and-slide",
+   "ticks": 192,
+   "module": 801392,
+   "trace": 15260
+  },
+  {
+   "name": "s3m/effect-M-channel-volume",
+   "ticks": 192,
+   "module": 801392,
+   "trace": 15454
+  },
+  {
+   "name": "s3m/effect-N-channel-slide",
+   "ticks": 192,
+   "module": 801392,
+   "trace": 16402
+  },
+  {
+   "name": "s3m/effect-O-offset",
+   "ticks": 128,
+   "module": 801392,
+   "trace": 10032
+  },
+  {
+   "name": "s3m/effect-P-panning-slide",
+   "ticks": 192,
+   "module": 801392,
+   "trace": 15070
+  },
+  {
+   "name": "s3m/effect-Q-retrigger",
+   "ticks": 320,
+   "module": 801392,
+   "trace": 26738
+  },
+  {
+   "name": "s3m/effect-R-tremolo",
+   "ticks": 192,
+   "module": 801392,
+   "trace": 15482
+  },
+  {
+   "name": "s3m/effect-T-tempo",
+   "ticks": 192,
+   "module": 801392,
+   "trace": 15056
+  },
+  {
+   "name": "s3m/effect-V-global-volume",
+   "ticks": 192,
+   "module": 801392,
+   "trace": 15076
+  },
+  {
+   "name": "s3m/effect-W-global-slide",
+   "ticks": 192,
+   "module": 801392,
+   "trace": 16402
+  },
+  {
+   "name": "s3m/effect-X-panning",
+   "ticks": 192,
+   "module": 801392,
+   "trace": 13918
+  },
+  {
+   "name": "s3m/effect-Y-panbrello",
+   "ticks": 192,
+   "module": 801392,
+   "trace": 25171
+  },
+  {
+   "name": "s3m/effect-S0-filter",
+   "ticks": 192,
+   "module": 801392,
+   "trace": 15070
+  },
+  {
+   "name": "s3m/effect-S1-glissando",
+   "ticks": 192,
+   "module": 801408,
+   "trace": 25198
+  },
+  {
+   "name": "s3m/effect-S2-finetune",
+   "ticks": 192,
+   "module": 801392,
+   "trace": 15070
+  },
+  {
+   "name": "s3m/effect-S3-vibrato-wave",
+   "ticks": 192,
+   "module": 801392,
+   "trace": 15051
+  },
+  {
+   "name": "s3m/effect-S4-tremolo-wave",
+   "ticks": 192,
+   "module": 801392,
+   "trace": 15496
+  },
+  {
+   "name": "s3m/effect-S5-panbrello-wave",
+   "ticks": 192,
+   "module": 801392,
+   "trace": 25166
+  },
+  {
+   "name": "s3m/effect-S6-tick-delay",
+   "ticks": 194,
+   "module": 801392,
+   "trace": 15226
+  },
+  {
+   "name": "s3m/effect-S7-nna",
+   "ticks": 192,
+   "module": 801408,
+   "trace": 25360
+  },
+  {
+   "name": "s3m/effect-S8-panning",
+   "ticks": 192,
+   "module": 801392,
+   "trace": 13342
+  },
+  {
+   "name": "s3m/effect-S9-sound",
+   "ticks": 192,
+   "module": 801392,
+   "trace": 13718
+  },
+  {
+   "name": "s3m/effect-SA-high-offset",
+   "ticks": 192,
+   "module": 801392,
+   "trace": 15191
+  },
+  {
+   "name": "s3m/effect-SB-pattern-loop",
+   "ticks": 204,
+   "module": 801408,
+   "trace": 16307
+  },
+  {
+   "name": "s3m/effect-SC-cut",
+   "ticks": 192,
+   "module": 801392,
+   "trace": 5215
+  },
+  {
+   "name": "s3m/effect-SD-delay",
+   "ticks": 192,
+   "module": 801392,
+   "trace": 14964
+  },
+  {
+   "name": "s3m/effect-SE-row-delay",
+   "ticks": 198,
+   "module": 801392,
+   "trace": 15201
+  },
+  {
+   "name": "s3m/volume-v",
+   "ticks": 192,
+   "module": 801392,
+   "trace": 15079
+  },
+  {
+   "name": "s3m/volume-p",
+   "ticks": 192,
+   "module": 801392,
+   "trace": 13342
+  },
+  {
+   "name": "s3m/muted-channel",
+   "ticks": 192,
+   "module": 801392,
+   "trace": 23834
+  },
+  {
+   "name": "s3m/sample-swap",
+   "ticks": 192,
+   "module": 801392,
+   "trace": 15448
+  },
+  {
+   "name": "s3m/tempo-clamp",
+   "ticks": 192,
+   "module": 801392,
+   "trace": 14999
+  },
+  {
+   "name": "s3m/period-limit-stops",
+   "ticks": 128,
+   "module": 801392,
+   "trace": 5711
+  },
+  {
+   "name": "s3m/fm-key-off-at-note",
+   "ticks": 384,
+   "module": 801392,
+   "trace": 25296
+  },
+  {
+   "name": "s3m/fm-retrigger",
+   "ticks": 384,
+   "module": 801392,
+   "trace": 26052
+  },
+  {
+   "name": "s3m/memory-K-vibrato-slide",
+   "ticks": 192,
+   "module": 801408,
+   "trace": 26680
+  },
+  {
+   "name": "s3m/memory-L-porta-slide",
+   "ticks": 192,
+   "module": 801408,
+   "trace": 25212
+  },
+  {
+   "name": "s3m/memory-N-channel-slide",
+   "ticks": 192,
+   "module": 801408,
+   "trace": 26318
+  },
+  {
+   "name": "s3m/memory-O-offset",
+   "ticks": 192,
+   "module": 801408,
+   "trace": 25372
+  },
+  {
+   "name": "s3m/memory-P-pan-slide",
+   "ticks": 192,
+   "module": 801408,
+   "trace": 25178
+  },
+  {
+   "name": "s3m/memory-W",
+   "ticks": 192,
+   "module": 801392,
+   "trace": 15649
+  },
+  {
+   "name": "s3m/St2Vibrato",
+   "ticks": 192,
+   "module": 801392,
+   "trace": 15063
+  },
+  {
+   "name": "s3m/LowPeriods",
+   "ticks": 128,
+   "module": 801392,
+   "trace": 5711
+  },
+  {
+   "name": "s3m/AdlibZeroVolumeNote",
+   "ticks": 192,
+   "module": 801392,
+   "trace": 13026
+  },
+  {
+   "name": "s3m/FreqLimits",
+   "ticks": 192,
+   "module": 801392,
+   "trace": 5056
+  },
+  {
+   "name": "s3m/LoopReset",
+   "ticks": 396,
+   "module": 801472,
+   "trace": 31473
+  },
+  {
+   "name": "s3m/NOP",
+   "ticks": 192,
+   "module": 801392,
+   "trace": 15067
+  },
+  {
+   "name": "s3m/NoCombinedSlidesOnFirstTick-Fast",
+   "ticks": 192,
+   "module": 801392,
+   "trace": 15816
+  },
+  {
+   "name": "s3m/NoCombinedSlidesOnFirstTick-Normal",
+   "ticks": 192,
+   "module": 801392,
+   "trace": 15063
+  },
+  {
+   "name": "s3m/OffsetLoopWraparound",
+   "ticks": 192,
+   "module": 801392,
+   "trace": 14562
+  },
+  {
+   "name": "s3m/OffsetPastSampleEnd",
+   "ticks": 192,
+   "module": 801392,
+   "trace": 4962
+  },
+  {
+   "name": "s3m/OxxMemory",
+   "ticks": 192,
+   "module": 801408,
+   "trace": 25286
+  },
+  {
+   "name": "s3m/OxxMemoryWithRetrig",
+   "ticks": 128,
+   "module": 801392,
+   "trace": 10073
+  },
+  {
+   "name": "s3m/ParamMemory",
+   "ticks": 192,
+   "module": 801392,
+   "trace": 15085
+  },
+  {
+   "name": "s3m/PatternDelays",
+   "ticks": 195,
+   "module": 801392,
+   "trace": 14970
+  },
+  {
+   "name": "s3m/PatternDelaysRetrig",
+   "ticks": 198,
+   "module": 801392,
+   "trace": 14946
+  },
+  {
+   "name": "s3m/PeriodLimit",
+   "ticks": 128,
+   "module": 801392,
+   "trace": 5711
+  },
+  {
+   "name": "s3m/PeriodLimitUpper",
+   "ticks": 384,
+   "module": 801392,
+   "trace": 29766
+  },
+  {
+   "name": "s3m/PortaAfterArp",
+   "ticks": 192,
+   "module": 801392,
+   "trace": 14900
+  },
+  {
+   "name": "s3m/PortaSmpChange",
+   "ticks": 192,
+   "module": 801392,
+   "trace": 14887
+  },
+  {
+   "name": "s3m/RetrigAfterNoteCut",
+   "ticks": 192,
+   "module": 801392,
+   "trace": 5062
+  },
+  {
+   "name": "s3m/RetrigSlide",
+   "ticks": 192,
+   "module": 801392,
+   "trace": 15050
+  },
+  {
+   "name": "s3m/TonePortamentoWithAdlibNote",
+   "ticks": 192,
+   "module": 801392,
+   "trace": 12654
+  },
+  {
+   "name": "s3m/VibratoTypeChange",
+   "ticks": 192,
+   "module": 801408,
+   "trace": 25172
+  },
+  {
+   "name": "s3m/weirdloop",
+   "ticks": 201,
+   "module": 801408,
+   "trace": 16030
+  },
+  {
+   "name": "xm/after-envelope-in-silence",
+   "ticks": 15,
+   "module": 4402430,
+   "trace": 560
+  },
+  {
+   "name": "xm/after-porta-first",
+   "ticks": 12,
+   "module": 4401907,
+   "trace": 474
+  },
+  {
+   "name": "xm/after-off-number-waits",
+   "ticks": 12,
+   "module": 4802212,
+   "trace": 911
+  },
+  {
+   "name": "xm/after-silence-vibrato",
+   "ticks": 12,
+   "module": 4405064,
+   "trace": 554
+  },
+  {
+   "name": "xm/effect-0-arpeggio",
+   "ticks": 6,
+   "module": 4405057,
+   "trace": 412
+  },
+  {
+   "name": "xm/effect-1-up",
+   "ticks": 6,
+   "module": 4405059,
+   "trace": 409
+  },
+  {
+   "name": "xm/effect-2-down",
+   "ticks": 6,
+   "module": 4405059,
+   "trace": 410
+  },
+  {
+   "name": "xm/effect-3-tone-porta",
+   "ticks": 12,
+   "module": 4405063,
+   "trace": 830
+  },
+  {
+   "name": "xm/effect-4-vibrato",
+   "ticks": 6,
+   "module": 4405059,
+   "trace": 404
+  },
+  {
+   "name": "xm/effect-5-porta-and-slide",
+   "ticks": 9,
+   "module": 4405062,
+   "trace": 628
+  },
+  {
+   "name": "xm/effect-6-vibrato-and-slide",
+   "ticks": 6,
+   "module": 4405060,
+   "trace": 415
+  },
+  {
+   "name": "xm/effect-7-tremolo",
+   "ticks": 6,
+   "module": 4405059,
+   "trace": 452
+  },
+  {
+   "name": "xm/effect-8-panning",
+   "ticks": 6,
+   "module": 4405060,
+   "trace": 427
+  },
+  {
+   "name": "xm/effect-9-offset",
+   "ticks": 6,
+   "module": 4405058,
+   "trace": 417
+  },
+  {
+   "name": "xm/effect-9-offset-extended",
+   "ticks": 6,
+   "module": 4405060,
+   "trace": 417
+  },
+  {
+   "name": "xm/effect-A-down",
+   "ticks": 6,
+   "module": 4405059,
+   "trace": 433
+  },
+  {
+   "name": "xm/effect-A-up",
+   "ticks": 3,
+   "module": 4405057,
+   "trace": 216
+  },
+  {
+   "name": "xm/effect-B-position-jump",
+   "ticks": 6,
+   "module": 4405081,
+   "trace": 454
+  },
+  {
+   "name": "xm/effect-C-volume",
+   "ticks": 6,
+   "module": 4405060,
+   "trace": 418
+  },
+  {
+   "name": "xm/effect-D-pattern-break",
+   "ticks": 9,
+   "module": 4405082,
+   "trace": 668
+  },
+  {
+   "name": "xm/effect-F-speed",
+   "ticks": 7,
+   "module": 4405060,
+   "trace": 482
+  },
+  {
+   "name": "xm/effect-F-tempo",
+   "ticks": 6,
+   "module": 4405060,
+   "trace": 414
+  },
+  {
+   "name": "xm/effect-E0-filter",
+   "ticks": 6,
+   "module": 4405059,
+   "trace": 412
+  },
+  {
+   "name": "xm/effect-E1-fine-up",
+   "ticks": 6,
+   "module": 4405060,
+   "trace": 412
+  },
+  {
+   "name": "xm/effect-E2-fine-down",
+   "ticks": 6,
+   "module": 4405060,
+   "trace": 409
+  },
+  {
+   "name": "xm/effect-E3-glissando",
+   "ticks": 9,
+   "module": 4405072,
+   "trace": 1017
+  },
+  {
+   "name": "xm/effect-E4-vibrato-wave",
+   "ticks": 12,
+   "module": 4405076,
+   "trace": 1338
+  },
+  {
+   "name": "xm/effect-E5-finetune",
+   "ticks": 6,
+   "module": 4405062,
+   "trace": 435
+  },
+  {
+   "name": "xm/effect-E6-pattern-loop",
+   "ticks": 24,
+   "module": 4405068,
+   "trace": 1948
+  },
+  {
+   "name": "xm/effect-E7-tremolo-wave",
+   "ticks": 9,
+   "module": 4405062,
+   "trace": 682
+  },
+  {
+   "name": "xm/effect-E8-panning",
+   "ticks": 6,
+   "module": 4405060,
+   "trace": 400
+  },
+  {
+   "name": "xm/effect-E9-retrigger",
+   "ticks": 6,
+   "module": 4405057,
+   "trace": 496
+  },
+  {
+   "name": "xm/effect-EA-EB-fine-volume",
+   "ticks": 6,
+   "module": 4405060,
+   "trace": 445
+  },
+  {
+   "name": "xm/effect-EC-cut",
+   "ticks": 6,
+   "module": 4405062,
+   "trace": 410
+  },
+  {
+   "name": "xm/effect-ED-delay",
+   "ticks": 6,
+   "module": 4405062,
+   "trace": 366
+  },
+  {
+   "name": "xm/effect-EE-row-delay",
+   "ticks": 12,
+   "module": 4405060,
+   "trace": 872
+  },
+  {
+   "name": "xm/effect-EF-macro",
+   "ticks": 6,
+   "module": 4405060,
+   "trace": 412
+  },
+  {
+   "name": "xm/effect-G-global-volume",
+   "ticks": 6,
+   "module": 4405060,
+   "trace": 418
+  },
+  {
+   "name": "xm/effect-H-global-slide",
+   "ticks": 6,
+   "module": 4405060,
+   "trace": 436
+  },
+  {
+   "name": "xm/effect-K-key-off",
+   "ticks": 3,
+   "module": 4405057,
+   "trace": 205
+  },
+  {
+   "name": "xm/effect-L-envelope-position",
+   "ticks": 6,
+   "module": 4401902,
+   "trace": 432
+  },
+  {
+   "name": "xm/effect-P-panning-slide",
+   "ticks": 6,
+   "module": 4405060,
+   "trace": 430
+  },
+  {
+   "name": "xm/effect-R-retrigger",
+   "ticks": 6,
+   "module": 4405057,
+   "trace": 571
+  },
+  {
+   "name": "xm/effect-T-tremor",
+   "ticks": 6,
+   "module": 4405057,
+   "trace": 412
+  },
+  {
+   "name": "xm/effect-X1-X2-extra-fine",
+   "ticks": 6,
+   "module": 4405060,
+   "trace": 412
+  },
+  {
+   "name": "xm/effect-Y-panbrello",
+   "ticks": 6,
+   "module": 4405059,
+   "trace": 449
+  },
+  {
+   "name": "xm/effect-Z-macro",
+   "ticks": 6,
+   "module": 4405060,
+   "trace": 412
+  },
+  {
+   "name": "xm/effect-backslash-smooth-macro",
+   "ticks": 8,
+   "module": 4405060,
+   "trace": 552
+  },
+  {
+   "name": "xm/volume-v",
+   "ticks": 6,
+   "module": 4405058,
+   "trace": 421
+  },
+  {
+   "name": "xm/volume-p",
+   "ticks": 6,
+   "module": 4405058,
+   "trace": 415
+  },
+  {
+   "name": "xm/volume-c-d-slides",
+   "ticks": 9,
+   "module": 4405060,
+   "trace": 656
+  },
+  {
+   "name": "xm/volume-a-b-fine",
+   "ticks": 9,
+   "module": 4405060,
+   "trace": 667
+  },
+  {
+   "name": "xm/volume-u-h-vibrato",
+   "ticks": 6,
+   "module": 4405058,
+   "trace": 411
+  },
+  {
+   "name": "xm/volume-l-r-pan",
+   "ticks": 6,
+   "module": 4405058,
+   "trace": 430
+  },
+  {
+   "name": "xm/volume-g-tone-porta",
+   "ticks": 6,
+   "module": 4405058,
+   "trace": 412
+  },
+  {
+   "name": "xm/other-x-commands",
+   "ticks": 3,
+   "module": 4405057,
+   "trace": 205
+  },
+  {
+   "name": "xm/slow-ramps",
+   "ticks": 6,
+   "module": 4405195,
+   "trace": 430
+  },
+  {
+   "name": "xm/memory-5-porta-slide",
+   "ticks": 12,
+   "module": 4405077,
+   "trace": 1396
+  },
+  {
+   "name": "xm/memory-6-vibrato-slide",
+   "ticks": 9,
+   "module": 4405073,
+   "trace": 1051
+  },
+  {
+   "name": "xm/memory-X1-up",
+   "ticks": 9,
+   "module": 4405070,
+   "trace": 1019
+  },
+  {
+   "name": "xm/memory-X2-down",
+   "ticks": 9,
+   "module": 4405070,
+   "trace": 1013
+  },
+  {
+   "name": "xm/memory-H",
+   "ticks": 6,
+   "module": 4405059,
+   "trace": 433
+  },
+  {
+   "name": "xm/3xxins",
+   "ticks": 6,
+   "module": 4402167,
+   "trace": 430
+  },
+  {
+   "name": "xm/3xx-no-old-samp",
+   "ticks": 6,
+   "module": 4405062,
+   "trace": 150
+  },
+  {
+   "name": "xm/Arpeggio",
+   "ticks": 20,
+   "module": 4405056,
+   "trace": 1423
+  },
+  {
+   "name": "xm/ArpeggioClamp",
+   "ticks": 3,
+   "module": 4405056,
+   "trace": 198
+  },
+  {
+   "name": "xm/ArpSlide",
+   "ticks": 6,
+   "module": 4405059,
+   "trace": 405
+  },
+  {
+   "name": "xm/AutoVibratoSweepKeyOff",
+   "ticks": 6,
+   "module": 4402437,
+   "trace": 950
+  },
+  {
+   "name": "xm/BidiPrecision",
+   "ticks": 24,
+   "module": 4405055,
+   "trace": 1666
+  },
+  {
+   "name": "xm/delay1",
+   "ticks": 6,
+   "module": 4405059,
+   "trace": 484
+  },
+  {
+   "name": "xm/delay2",
+   "ticks": 6,
+   "module": 4405067,
+   "trace": 758
+  },
+  {
+   "name": "xm/delay3",
+   "ticks": 9,
+   "module": 4405061,
+   "trace": 663
+  },
+  {
+   "name": "xm/DelayCombination",
+   "ticks": 6,
+   "module": 4405060,
+   "trace": 150
+  },
+  {
+   "name": "xm/delaycut",
+   "ticks": 6,
+   "module": 4405067,
+   "trace": 674
+  },
+  {
+   "name": "xm/DelayVolume",
+   "ticks": 6,
+   "module": 4405061,
+   "trace": 498
+  },
+  {
+   "name": "xm/E90",
+   "ticks": 6,
+   "module": 4405060,
+   "trace": 496
+  },
+  {
+   "name": "xm/EnvLoops",
+   "ticks": 18,
+   "module": 5602829,
+   "trace": 3916
+  },
+  {
+   "name": "xm/EnvOff",
+   "ticks": 6,
+   "module": 4401899,
+   "trace": 420
+  },
+  {
+   "name": "xm/envretrig",
+   "ticks": 6,
+   "module": 4401902,
+   "trace": 473
+  },
+  {
+   "name": "xm/FadeoutPickup",
+   "ticks": 9,
+   "module": 4401907,
+   "trace": 621
+  },
+  {
+   "name": "xm/finetune",
+   "ticks": 9,
+   "module": 4405065,
+   "trace": 633
+  },
+  {
+   "name": "xm/Finetune-Precision",
+   "ticks": 3,
+   "module": 4405061,
+   "trace": 462
+  },
+  {
+   "name": "xm/FineVol-LinkMem",
+   "ticks": 12,
+   "module": 4405066,
+   "trace": 898
+  },
+  {
+   "name": "xm/FreqWraparound",
+   "ticks": 31,
+   "module": 4405062,
+   "trace": 3096
+  },
+  {
+   "name": "xm/FT2PanLaw",
+   "ticks": 3,
+   "module": 4405061,
+   "trace": 353
+  },
+  {
+   "name": "xm/Glissando",
+   "ticks": 9,
+   "module": 4405064,
+   "trace": 621
+  },
+  {
+   "name": "xm/GlobalVolume",
+   "ticks": 3,
+   "module": 4405060,
+   "trace": 347
+  },
+  {
+   "name": "xm/key_off",
+   "ticks": 6,
+   "module": 4401909,
+   "trace": 685
+  },
+  {
+   "name": "xm/keyoff+instr",
+   "ticks": 6,
+   "module": 4405060,
+   "trace": 442
+  },
+  {
+   "name": "xm/KeyOff2",
+   "ticks": 9,
+   "module": 4405061,
+   "trace": 662
+  },
+  {
+   "name": "xm/lowest",
+   "ticks": 3,
+   "module": 4405055,
+   "trace": 75
+  },
+  {
+   "name": "xm/NoteLimit",
+   "ticks": 9,
+   "module": 4405060,
+   "trace": 632
+  },
+  {
+   "name": "xm/NoteLimit2",
+   "ticks": 6,
+   "module": 4405058,
+   "trace": 428
+  },
+  {
+   "name": "xm/NoteOff",
+   "ticks": 9,
+   "module": 4405059,
+   "trace": 622
+  },
+  {
+   "name": "xm/NoteOff2",
+   "ticks": 6,
+   "module": 4401908,
+   "trace": 708
+  },
+  {
+   "name": "xm/NoteOffFadeNoEnv",
+   "ticks": 9,
+   "module": 4401912,
+   "trace": 1028
+  },
+  {
+   "name": "xm/NoteOffInstrChange",
+   "ticks": 9,
+   "module": 4401903,
+   "trace": 633
+  },
+  {
+   "name": "xm/NoteOffVolume",
+   "ticks": 6,
+   "module": 4405064,
+   "trace": 680
+  },
+  {
+   "name": "xm/Off-Porta",
+   "ticks": 9,
+   "module": 4401905,
+   "trace": 640
+  },
+  {
+   "name": "xm/OffDelay",
+   "ticks": 6,
+   "module": 4401903,
+   "trace": 431
+  },
+  {
+   "name": "xm/OffsetRange",
+   "ticks": 3,
+   "module": 4405062,
+   "trace": 207
+  },
+  {
+   "name": "xm/OffsetWithoutNote",
+   "ticks": 9,
+   "module": 4405064,
+   "trace": 669
+  },
+  {
+   "name": "xm/PanMemory",
+   "ticks": 6,
+   "module": 4405059,
+   "trace": 503
+  },
+  {
+   "name": "xm/PanMemory2",
+   "ticks": 6,
+   "module": 4405067,
+   "trace": 748
+  },
+  {
+   "name": "xm/PanOff",
+   "ticks": 6,
+   "module": 4401904,
+   "trace": 412
+  },
+  {
+   "name": "xm/PanSlideMem",
+   "ticks": 9,
+   "module": 4405061,
+   "trace": 648
+  },
+  {
+   "name": "xm/PanSlideZero",
+   "ticks": 9,
+   "module": 4405062,
+   "trace": 630
+  },
+  {
+   "name": "xm/PanSustainRelease",
+   "ticks": 8,
+   "module": 4802213,
+   "trace": 902
+  },
+  {
+   "name": "xm/PatLoop-Break",
+   "ticks": 12,
+   "module": 4405084,
+   "trace": 952
+  },
+  {
+   "name": "xm/PatLoop-Infinite",
+   "ticks": 9,
+   "module": 4405062,
+   "trace": 703
+  },
+  {
+   "name": "xm/PatLoop-Jumps",
+   "ticks": 18,
+   "module": 4405092,
+   "trace": 1450
+  },
+  {
+   "name": "xm/PatLoop-Nested",
+   "ticks": 36,
+   "module": 4405076,
+   "trace": 2944
+  },
+  {
+   "name": "xm/PatLoop-Overflow",
+   "ticks": 18,
+   "module": 4405075,
+   "trace": 1329
+  },
+  {
+   "name": "xm/PatLoop-Various",
+   "ticks": 21,
+   "module": 4405081,
+   "trace": 1658
+  },
+  {
+   "name": "xm/PatLoop-Weird",
+   "ticks": 21,
+   "module": 4405079,
+   "trace": 1658
+  },
+  {
+   "name": "xm/PatternDelay-NoteDelay",
+   "ticks": 6,
+   "module": 4405060,
+   "trace": 410
+  },
+  {
+   "name": "xm/PatternDelays",
+   "ticks": 12,
+   "module": 4405068,
+   "trace": 832
+  },
+  {
+   "name": "xm/PatternDelaysRetrig",
+   "ticks": 6,
+   "module": 4405060,
+   "trace": 412
+  },
+  {
+   "name": "xm/Pickup",
+   "ticks": 9,
+   "module": 4405062,
+   "trace": 622
+  },
+  {
+   "name": "xm/PortaDelay",
+   "ticks": 9,
+   "module": 4405064,
+   "trace": 663
+  },
+  {
+   "name": "xm/porta-delay",
+   "ticks": 6,
+   "module": 4405060,
+   "trace": 454
+  },
+  {
+   "name": "xm/PortaJustStoppedNote",
+   "ticks": 4,
+   "module": 4405060,
+   "trace": 186
+  },
+  {
+   "name": "xm/Porta-LinkMem",
+   "ticks": 9,
+   "module": 4405062,
+   "trace": 621
+  },
+  {
+   "name": "xm/porta-offset",
+   "ticks": 9,
+   "module": 4405064,
+   "trace": 662
+  },
+  {
+   "name": "xm/Porta-Pickup",
+   "ticks": 12,
+   "module": 4405075,
+   "trace": 1397
+  },
+  {
+   "name": "xm/PortaResetDirection",
+   "ticks": 12,
+   "module": 4405065,
+   "trace": 828
+  },
+  {
+   "name": "xm/retrig",
+   "ticks": 12,
+   "module": 4405065,
+   "trace": 1749
+  },
+  {
+   "name": "xm/RetrigFade",
+   "ticks": 6,
+   "module": 4401904,
+   "trace": 465
+  },
+  {
+   "name": "xm/RetrigTick0",
+   "ticks": 12,
+   "module": 4401910,
+   "trace": 963
+  },
+  {
+   "name": "xm/SampleChange",
+   "ticks": 9,
+   "module": 4405059,
+   "trace": 662
+  },
+  {
+   "name": "xm/SamplePortaInInstrument",
+   "ticks": 6,
+   "module": 4401905,
+   "trace": 423
+  },
+  {
+   "name": "xm/SetEnvPos",
+   "ticks": 6,
+   "module": 4802211,
+   "trace": 760
+  },
+  {
+   "name": "xm/TonePortamentoMemory",
+   "ticks": 9,
+   "module": 4405070,
+   "trace": 1005
+  },
+  {
+   "name": "xm/TremoloVibrato",
+   "ticks": 12,
+   "module": 4405072,
+   "trace": 1444
+  },
+  {
+   "name": "xm/TremoloWaveforms",
+   "ticks": 9,
+   "module": 4405082,
+   "trace": 1550
+  },
+  {
+   "name": "xm/Tremor",
+   "ticks": 18,
+   "module": 4405060,
+   "trace": 1252
+  },
+  {
+   "name": "xm/TremorInstr",
+   "ticks": 12,
+   "module": 4405060,
+   "trace": 832
+  },
+  {
+   "name": "xm/TremorRecover",
+   "ticks": 12,
+   "module": 4405059,
+   "trace": 832
+  },
+  {
+   "name": "xm/VibratoCombinations",
+   "ticks": 9,
+   "module": 4405059,
+   "trace": 621
+  },
+  {
+   "name": "xm/VibratoDouble",
+   "ticks": 6,
+   "module": 4405060,
+   "trace": 407
+  },
+  {
+   "name": "xm/VibratoWaveforms",
+   "ticks": 12,
+   "module": 4405076,
+   "trace": 1348
+  },
+  {
+   "name": "xm/VolColDelay",
+   "ticks": 8,
+   "module": 4405070,
+   "trace": 1027
+  },
+  {
+   "name": "it/after-off-finetune",
+   "ticks": 12,
+   "module": 4001774,
+   "trace": 562
+  },
+  {
+   "name": "it/after-off-retrigger",
+   "ticks": 12,
+   "module": 4002339,
+   "trace": 900
+  },
+  {
+   "name": "it/after-panbrello-nna",
+   "ticks": 12,
+   "module": 4002344,
+   "trace": 1345
+  },
+  {
+   "name": "it/after-both-vibratos-nna",
+   "ticks": 12,
+   "module": 4002345,
+   "trace": 1169
+  },
+  {
+   "name": "it/after-older-ping-pong",
+   "ticks": 6,
+   "module": 4001761,
+   "trace": 376
+  },
+  {
+   "name": "it/after-end-backwards",
+   "ticks": 15,
+   "module": 4002113,
+   "trace": 1033
+  },
+  {
+   "name": "it/effect-A-speed",
+   "ticks": 12,
+   "module": 4001772,
+   "trace": 832
+  },
+  {
+   "name": "it/effect-B-position-jump",
+   "ticks": 6,
+   "module": 4001799,
+   "trace": 454
+  },
+  {
+   "name": "it/effect-C-pattern-break",
+   "ticks": 9,
+   "module": 4001798,
+   "trace": 668
+  },
+  {
+   "name": "it/effect-D-down",
+   "ticks": 6,
+   "module": 4001768,
+   "trace": 433
+  },
+  {
+   "name": "it/effect-D-up",
+   "ticks": 6,
+   "module": 4001769,
+   "trace": 435
+  },
+  {
+   "name": "it/effect-D-fine",
+   "ticks": 6,
+   "module": 4001769,
+   "trace": 445
+  },
+  {
+   "name": "it/effect-D-both",
+   "ticks": 3,
+   "module": 4001764,
+   "trace": 211
+  },
+  {
+   "name": "it/effect-E-down",
+   "ticks": 6,
+   "module": 4001768,
+   "trace": 400
+  },
+  {
+   "name": "it/effect-E-fine",
+   "ticks": 6,
+   "module": 4001768,
+   "trace": 394
+  },
+  {
+   "name": "it/effect-F-up",
+   "ticks": 6,
+   "module": 4001768,
+   "trace": 394
+  },
+  {
+   "name": "it/effect-F-fine",
+   "ticks": 6,
+   "module": 4001768,
+   "trace": 376
+  },
+  {
+   "name": "it/effect-G-tone-porta",
+   "ticks": 12,
+   "module": 4001775,
+   "trace": 814
+  },
+  {
+   "name": "it/effect-H-vibrato",
+   "ticks": 6,
+   "module": 4001768,
+   "trace": 394
+  },
+  {
+   "name": "it/effect-U-fine-vibrato",
+   "ticks": 6,
+   "module": 4001768,
+   "trace": 388
+  },
+  {
+   "name": "it/effect-I-tremor",
+   "ticks": 9,
+   "module": 4001772,
+   "trace": 622
+  },
+  {
+   "name": "it/effect-I-tremor-old",
+   "ticks": 10,
+   "module": 4001768,
+   "trace": 692
+  },
+  {
+   "name": "it/effect-J-arpeggio",
+   "ticks": 6,
+   "module": 4001768,
+   "trace": 402
+  },
+  {
+   "name": "it/effect-J-while-sliding",
+   "ticks": 6,
+   "module": 4001768,
+   "trace": 407
+  },
+  {
+   "name": "it/effect-K-vibrato-and-slide",
+   "ticks": 6,
+   "module": 4001768,
+   "trace": 405
+  },
+  {
+   "name": "it/effect-L-porta-and-slide",
+   "ticks": 9,
+   "module": 4001772,
+   "trace": 613
+  },
+  {
+   "name": "it/effect-M-channel-volume",
+   "ticks": 6,
+   "module": 4001768,
+   "trace": 424
+  },
+  {
+   "name": "it/effect-N-channel-slide",
+   "ticks": 6,
+   "module": 4001768,
+   "trace": 442
+  },
+  {
+   "name": "it/effect-O-offset",
+   "ticks": 6,
+   "module": 4001764,
+   "trace": 417
+  },
+  {
+   "name": "it/effect-O-offset-extended",
+   "ticks": 6,
+   "module": 4001768,
+   "trace": 417
+  },
+  {
+   "name": "it/effect-P-panning-slide",
+   "ticks": 6,
+   "module": 4001768,
+   "trace": 432
+  },
+  {
+   "name": "it/effect-Q-retrigger",
+   "ticks": 15,
+   "module": 4001773,
+   "trace": 1303
+  },
+  {
+   "name": "it/effect-R-tremolo",
+   "ticks": 6,
+   "module": 4001769,
+   "trace": 448
+  },
+  {
+   "name": "it/effect-S0-filter",
+   "ticks": 6,
+   "module": 4001768,
+   "trace": 412
+  },
+  {
+   "name": "it/effect-S1-glissando",
+   "ticks": 9,
+   "module": 4001787,
+   "trace": 983
+  },
+  {
+   "name": "it/effect-S2-finetune",
+   "ticks": 6,
+   "module": 4001768,
+   "trace": 394
+  },
+  {
+   "name": "it/effect-S3-vibrato-wave",
+   "ticks": 9,
+   "module": 4001785,
+   "trace": 983
+  },
+  {
+   "name": "it/effect-S4-tremolo-wave",
+   "ticks": 9,
+   "module": 4001773,
+   "trace": 652
+  },
+  {
+   "name": "it/effect-S5-panbrello-wave",
+   "ticks": 6,
+   "module": 4001768,
+   "trace": 418
+  },
+  {
+   "name": "it/effect-S6-tick-delay",
+   "ticks": 8,
+   "module": 4001764,
+   "trace": 552
+  },
+  {
+   "name": "it/effect-S70-past-notes",
+   "ticks": 9,
+   "module": 4002339,
+   "trace": 794
+  },
+  {
+   "name": "it/effect-S71-past-notes",
+   "ticks": 9,
+   "module": 4002339,
+   "trace": 901
+  },
+  {
+   "name": "it/effect-S72-past-notes",
+   "ticks": 9,
+   "module": 4002339,
+   "trace": 901
+  },
+  {
+   "name": "it/effect-S73-new-note",
+   "ticks": 6,
+   "module": 4002336,
+   "trace": 454
+  },
+  {
+   "name": "it/effect-S74-new-note",
+   "ticks": 6,
+   "module": 4002336,
+   "trace": 542
+  },
+  {
+   "name": "it/effect-S75-new-note",
+   "ticks": 6,
+   "module": 4002336,
+   "trace": 559
+  },
+  {
+   "name": "it/effect-S76-new-note",
+   "ticks": 6,
+   "module": 4002336,
+   "trace": 559
+  },
+  {
+   "name": "it/effect-S77-S78-volume-envelope",
+   "ticks": 9,
+   "module": 4002339,
+   "trace": 656
+  },
+  {
+   "name": "it/effect-S79-S7A-pan-envelope",
+   "ticks": 9,
+   "module": 4002339,
+   "trace": 648
+  },
+  {
+   "name": "it/effect-S7B-S7C-pitch-envelope",
+   "ticks": 9,
+   "module": 4002339,
+   "trace": 606
+  },
+  {
+   "name": "it/effect-S8-panning",
+   "ticks": 6,
+   "module": 4001768,
+   "trace": 400
+  },
+  {
+   "name": "it/effect-S9-surround",
+   "ticks": 6,
+   "module": 4001768,
+   "trace": 415
+  },
+  {
+   "name": "it/effect-S9-surround-all",
+   "ticks": 15,
+   "module": 4001780,
+   "trace": 1060
+  },
+  {
+   "name": "it/effect-S9-direction",
+   "ticks": 6,
+   "module": 4001768,
+   "trace": 432
+  },
+  {
+   "name": "it/effect-SA-high-offset",
+   "ticks": 9,
+   "module": 4001769,
+   "trace": 670
+  },
+  {
+   "name": "it/effect-SB-pattern-loop",
+   "ticks": 24,
+   "module": 4001773,
+   "trace": 1948
+  },
+  {
+   "name": "it/effect-SB-target",
+   "ticks": 24,
+   "module": 4001772,
+   "trace": 1948
+  },
+  {
+   "name": "it/effect-SC-cut",
+   "ticks": 9,
+   "module": 4001769,
+   "trace": 353
+  },
+  {
+   "name": "it/effect-SD-delay",
+   "ticks": 6,
+   "module": 4001769,
+   "trace": 366
+  },
+  {
+   "name": "it/effect-SE-row-delay",
+   "ticks": 12,
+   "module": 4001767,
+   "trace": 872
+  },
+  {
+   "name": "it/effect-SF-macro",
+   "ticks": 6,
+   "module": 4006664,
+   "trace": 415
+  },
+  {
+   "name": "it/effect-T-tempo",
+   "ticks": 9,
+   "module": 4001772,
+   "trace": 620
+  },
+  {
+   "name": "it/effect-V-global-volume",
+   "ticks": 6,
+   "module": 4001768,
+   "trace": 421
+  },
+  {
+   "name": "it/effect-W-global-slide",
+   "ticks": 6,
+   "module": 4001768,
+   "trace": 447
+  },
+  {
+   "name": "it/effect-X-panning",
+   "ticks": 6,
+   "module": 4001768,
+   "trace": 439
+  },
+  {
+   "name": "it/effect-Y-panbrello",
+   "ticks": 6,
+   "module": 4001768,
+   "trace": 441
+  },
+  {
+   "name": "it/effect-Z-macro",
+   "ticks": 6,
+   "module": 4001768,
+   "trace": 409
+  },
+  {
+   "name": "it/effect-backslash-smooth-macro",
+   "ticks": 8,
+   "module": 4001768,
+   "trace": 549
+  },
+  {
+   "name": "it/effect-colon-delay-cut",
+   "ticks": 5,
+   "module": 4001763,
+   "trace": 211
+  },
+  {
+   "name": "it/volume-v",
+   "ticks": 6,
+   "module": 4001766,
+   "trace": 421
+  },
+  {
+   "name": "it/volume-p",
+   "ticks": 6,
+   "module": 4001766,
+   "trace": 400
+  },
+  {
+   "name": "it/volume-c-d-slides",
+   "ticks": 9,
+   "module": 4001769,
+   "trace": 650
+  },
+  {
+   "name": "it/volume-a-b-fine",
+   "ticks": 9,
+   "module": 4001769,
+   "trace": 667
+  },
+  {
+   "name": "it/volume-g-tone-porta",
+   "ticks": 9,
+   "module": 4001770,
+   "trace": 604
+  },
+  {
+   "name": "it/volume-f-e-porta",
+   "ticks": 9,
+   "module": 4001768,
+   "trace": 610
+  },
+  {
+   "name": "it/volume-h-vibrato",
+   "ticks": 6,
+   "module": 4001767,
+   "trace": 412
+  },
+  {
+   "name": "it/muted-channel",
+   "ticks": 6,
+   "module": 4001774,
+   "trace": 662
+  },
+  {
+   "name": "it/amiga-slides",
+   "ticks": 6,
+   "module": 4001764,
+   "trace": 412
+  },
+  {
+   "name": "it/tempo-clamp",
+   "ticks": 6,
+   "module": 4001768,
+   "trace": 411
+  },
+  {
+   "name": "it/global-slide-memory",
+   "ticks": 6,
+   "module": 4001772,
+   "trace": 441
+  },
+  {
+   "name": "it/pan-ends-surround",
+   "ticks": 6,
+   "module": 4001767,
+   "trace": 415
+  },
+  {
+   "name": "it/high-offset-alone",
+   "ticks": 3,
+   "module": 4001763,
+   "trace": 205
+  },
+  {
+   "name": "it/goal-forgotten",
+   "ticks": 12,
+   "module": 4001774,
+   "trace": 835
+  },
+  {
+   "name": "it/goal-reached",
+   "ticks": 12,
+   "module": 4001776,
+   "trace": 796
+  },
+  {
+   "name": "it/empty-key",
+   "ticks": 6,
+   "module": 4002334,
+   "trace": 375
+  },
+  {
+   "name": "it/number-after-cut",
+   "ticks": 9,
+   "module": 4001769,
+   "trace": 399
+  },
+  {
+   "name": "it/cut-stops",
+   "ticks": 6,
+   "module": 4001767,
+   "trace": 192
+  },
+  {
+   "name": "it/offset-past-end",
+   "ticks": 3,
+   "module": 4001763,
+   "trace": 117
+  },
+  {
+   "name": "it/offset-past-end-old",
+   "ticks": 3,
+   "module": 4001763,
+   "trace": 118
+  },
+  {
+   "name": "it/written-note",
+   "ticks": 3,
+   "module": 4002330,
+   "trace": 205
+  },
+  {
+   "name": "it/shared-slides",
+   "ticks": 9,
+   "module": 4001772,
+   "trace": 604
+  },
+  {
+   "name": "it/loops-of-two-channels",
+   "ticks": 48,
+   "module": 4001773,
+   "trace": 3694
+  },
+  {
+   "name": "it/loop-left-open",
+   "ticks": 18,
+   "module": 4001793,
+   "trace": 1292
+  },
+  {
+   "name": "it/carry-after-off",
+   "ticks": 9,
+   "module": 4002338,
+   "trace": 695
+  },
+  {
+   "name": "it/way-kept",
+   "ticks": 6,
+   "module": 4001764,
+   "trace": 376
+  },
+  {
+   "name": "it/slides-at-speed-1",
+   "ticks": 3,
+   "module": 4001768,
+   "trace": 205
+  },
+  {
+   "name": "it/memory-K-vibrato-slide",
+   "ticks": 9,
+   "module": 4001784,
+   "trace": 1023
+  },
+  {
+   "name": "it/memory-L-porta-slide",
+   "ticks": 12,
+   "module": 4001791,
+   "trace": 1346
+  },
+  {
+   "name": "it/memory-N-channel-slide",
+   "ticks": 9,
+   "module": 4001780,
+   "trace": 1061
+  },
+  {
+   "name": "it/memory-O-offset",
+   "ticks": 9,
+   "module": 4001780,
+   "trace": 1191
+  },
+  {
+   "name": "it/memory-P-pan-slide",
+   "ticks": 9,
+   "module": 4001780,
+   "trace": 1041
+  },
+  {
+   "name": "it/memory-T",
+   "ticks": 6,
+   "module": 4001768,
+   "trace": 412
+  },
+  {
+   "name": "it/Autovibrato-Reset",
+   "ticks": 8,
+   "module": 4001770,
+   "trace": 920
+  },
+  {
+   "name": "it/Bidi-Loops",
+   "ticks": 3,
+   "module": 4001761,
+   "trace": 187
+  },
+  {
+   "name": "it/BidiPrecision",
+   "ticks": 12,
+   "module": 4001761,
+   "trace": 768
+  },
+  {
+   "name": "it/CarryCompatGxxPortaWithIns",
+   "ticks": 9,
+   "module": 4002343,
+   "trace": 935
+  },
+  {
+   "name": "it/CarryNNA",
+   "ticks": 6,
+   "module": 4002900,
+   "trace": 903
+  },
+  {
+   "name": "it/cut-carry",
+   "ticks": 9,
+   "module": 4002338,
+   "trace": 547
+  },
+  {
+   "name": "it/dct_smp_note_test",
+   "ticks": 6,
+   "module": 4003459,
+   "trace": 934
+  },
+  {
+   "name": "it/DNA-NoInstr",
+   "ticks": 6,
+   "module": 4002334,
+   "trace": 505
+  },
+  {
+   "name": "it/DoubleSlide",
+   "ticks": 6,
+   "module": 4001776,
+   "trace": 662
+  },
+  {
+   "name": "it/DoubleSlideCompatGxx",
+   "ticks": 6,
+   "module": 4001768,
+   "trace": 406
+  },
+  {
+   "name": "it/empty_sample_offset",
+   "ticks": 6,
+   "module": 4002340,
+   "trace": 600
+  },
+  {
+   "name": "it/emptyslot",
+   "ticks": 6,
+   "module": 4002338,
+   "trace": 600
+  },
+  {
+   "name": "it/env-flt-max",
+   "ticks": 9,
+   "module": 4002330,
+   "trace": 622
+  },
+  {
+   "name": "it/EnvLoopEscape",
+   "ticks": 12,
+   "module": 4002334,
+   "trace": 864
+  },
+  {
+   "name": "it/EnvLoops",
+   "ticks": 12,
+   "module": 4002900,
+   "trace": 1422
+  },
+  {
+   "name": "it/EnvOffLength",
+   "ticks": 12,
+   "module": 4002334,
+   "trace": 858
+  },
+  {
+   "name": "it/EnvReset",
+   "ticks": 9,
+   "module": 4002337,
+   "trace": 692
+  },
+  {
+   "name": "it/extreme-filter-test-1",
+   "ticks": 3,
+   "module": 4002330,
+   "trace": 205
+  },
+  {
+   "name": "it/extreme-filter-test-2",
+   "ticks": 3,
+   "module": 4002330,
+   "trace": 201
+  },
+  {
+   "name": "it/Fade-Porta",
+   "ticks": 9,
+   "module": 4002340,
+   "trace": 529
+  },
+  {
+   "name": "it/filter-7F",
+   "ticks": 6,
+   "module": 4001764,
+   "trace": 412
+  },
+  {
+   "name": "it/FilterEnvReset",
+   "ticks": 6,
+   "module": 4002335,
+   "trace": 441
+  },
+  {
+   "name": "it/FilterPortaSmpChange",
+   "ticks": 9,
+   "module": 4001775,
+   "trace": 614
+  },
+  {
+   "name": "it/FilterPortaSmpChange-InsMode",
+   "ticks": 9,
+   "module": 4002903,
+   "trace": 614
+  },
+  {
+   "name": "it/filter-nna",
+   "ticks": 6,
+   "module": 4002337,
+   "trace": 536
+  },
+  {
+   "name": "it/filter-reset",
+   "ticks": 9,
+   "module": 4001771,
+   "trace": 660
+  },
+  {
+   "name": "it/filter-reset-carry",
+   "ticks": 9,
+   "module": 4001771,
+   "trace": 697
+  },
+  {
+   "name": "it/filter-reset-envelope",
+   "ticks": 9,
+   "module": 4001773,
+   "trace": 661
+  },
+  {
+   "name": "it/FilterResetPatDelay",
+   "ticks": 12,
+   "module": 4001775,
+   "trace": 870
+  },
+  {
+   "name": "it/FineVolColSlide",
+   "ticks": 12,
+   "module": 4001769,
+   "trace": 895
+  },
+  {
+   "name": "it/flt-env-carry",
+   "ticks": 6,
+   "module": 4002333,
+   "trace": 455
+  },
+  {
+   "name": "it/fltmacro",
+   "ticks": 3,
+   "module": 4007229,
+   "trace": 211
+  },
+  {
+   "name": "it/freqreset-noins",
+   "ticks": 6,
+   "module": 4002334,
+   "trace": 414
+  },
+  {
+   "name": "it/GlobalVolFirstTick",
+   "ticks": 6,
+   "module": 4001767,
+   "trace": 424
+  },
+  {
+   "name": "it/globalvol-invalid",
+   "ticks": 9,
+   "module": 4001772,
+   "trace": 622
+  },
+  {
+   "name": "it/GlobalVolume-Macro",
+   "ticks": 6,
+   "module": 4006668,
+   "trace": 427
+  },
+  {
+   "name": "it/gxsmp",
+   "ticks": 6,
+   "module": 4002340,
+   "trace": 600
+  },
+  {
+   "name": "it/gxsmp2",
+   "ticks": 6,
+   "module": 4002900,
+   "trace": 600
+  },
+  {
+   "name": "it/gxxtest",
+   "ticks": 6,
+   "module": 4002896,
+   "trace": 390
+  },
+  {
+   "name": "it/InitialNoteMemory",
+   "ticks": 3,
+   "module": 4001760,
+   "trace": 202
+  },
+  {
+   "name": "it/InitialNoteMemoryInstrMode",
+   "ticks": 6,
+   "module": 4002332,
+   "trace": 150
+  },
+  {
+   "name": "it/ins-flt-porta-reset",
+   "ticks": 6,
+   "module": 4002896,
+   "trace": 410
+  },
+  {
+   "name": "it/ins-oc",
+   "ticks": 9,
+   "module": 4002338,
+   "trace": 649
+  },
+  {
+   "name": "it/ins-ox",
+   "ticks": 9,
+   "module": 4002338,
+   "trace": 653
+  },
+  {
+   "name": "it/ins-xc",
+   "ticks": 9,
+   "module": 4002338,
+   "trace": 653
+  },
+  {
+   "name": "it/ins-xx",
+   "ticks": 9,
+   "module": 4002338,
+   "trace": 655
+  },
+  {
+   "name": "it/InstrAfterMultisamplePorta",
+   "ticks": 9,
+   "module": 4002339,
+   "trace": 600
+  },
+  {
+   "name": "it/InstrumentNumberChange",
+   "ticks": 6,
+   "module": 4002338,
+   "trace": 674
+  },
+  {
+   "name": "it/JxxTicks",
+   "ticks": 8,
+   "module": 4001771,
+   "trace": 542
+  },
+  {
+   "name": "it/LinearSlides",
+   "ticks": 9,
+   "module": 4001768,
+   "trace": 597
+  },
+  {
+   "name": "it/LoopBreak",
+   "ticks": 21,
+   "module": 4001819,
+   "trace": 1699
+  },
+  {
+   "name": "it/LoopStartAfterPatternEnd",
+   "ticks": 18,
+   "module": 4001809,
+   "trace": 1450
+  },
+  {
+   "name": "it/LxxWith0Portamento-Amiga",
+   "ticks": 6,
+   "module": 4001767,
+   "trace": 425
+  },
+  {
+   "name": "it/LxxWith0Portamento-Linear",
+   "ticks": 6,
+   "module": 4001776,
+   "trace": 694
+  },
+  {
+   "name": "it/macro-lastnote",
+   "ticks": 9,
+   "module": 4006666,
+   "trace": 399
+  },
+  {
+   "name": "it/MacroExtendedParam",
+   "ticks": 6,
+   "module": 4006664,
+   "trace": 406
+  },
+  {
+   "name": "it/MultisampleVolumeSwitch",
+   "ticks": 6,
+   "module": 4002334,
+   "trace": 432
+  },
+  {
+   "name": "it/MultiZxx",
+   "ticks": 6,
+   "module": 4006660,
+   "trace": 412
+  },
+  {
+   "name": "it/NoMap",
+   "ticks": 3,
+   "module": 4002330,
+   "trace": 75
+  },
+  {
+   "name": "it/NoMapEffects",
+   "ticks": 6,
+   "module": 4002341,
+   "trace": 600
+  },
+  {
+   "name": "it/NoSlide",
+   "ticks": 12,
+   "module": 4002344,
+   "trace": 578
+  },
+  {
+   "name": "it/NoteFade-SmpMode",
+   "ticks": 6,
+   "module": 4001769,
+   "trace": 674
+  },
+  {
+   "name": "it/NoteFade-InsMode",
+   "ticks": 6,
+   "module": 4002334,
+   "trace": 420
+  },
+  {
+   "name": "it/noteoff2",
+   "ticks": 6,
+   "module": 4001765,
+   "trace": 418
+  },
+  {
+   "name": "it/noteoff3",
+   "ticks": 9,
+   "module": 4001766,
+   "trace": 634
+  },
+  {
+   "name": "it/NoteOffInstr",
+   "ticks": 12,
+   "module": 4001775,
+   "trace": 619
+  },
+  {
+   "name": "it/Off-Porta",
+   "ticks": 9,
+   "module": 4001771,
+   "trace": 610
+  },
+  {
+   "name": "it/Off-Porta-CompatGxx",
+   "ticks": 9,
+   "module": 4001771,
+   "trace": 610
+  },
+  {
+   "name": "it/OffsetWithInstr",
+   "ticks": 9,
+   "module": 4001778,
+   "trace": 1019
+  },
+  {
+   "name": "it/PanbrelloHold",
+   "ticks": 6,
+   "module": 4001764,
+   "trace": 438
+  },
+  {
+   "name": "it/PanReset",
+   "ticks": 12,
+   "module": 4001772,
+   "trace": 884
+  },
+  {
+   "name": "it/PanResetInstr",
+   "ticks": 6,
+   "module": 4002893,
+   "trace": 462
+  },
+  {
+   "name": "it/PatternDelay-NoteDelay",
+   "ticks": 6,
+   "module": 4001771,
+   "trace": 672
+  },
+  {
+   "name": "it/PatternDelays",
+   "ticks": 15,
+   "module": 4001782,
+   "trace": 1042
+  },
+  {
+   "name": "it/PatternDelaysRetrig",
+   "ticks": 9,
+   "module": 4001767,
+   "trace": 604
+  },
+  {
+   "name": "it/PitchPanReset",
+   "ticks": 9,
+   "module": 4002339,
+   "trace": 589
+  },
+  {
+   "name": "it/PortaCutCompat",
+   "ticks": 3,
+   "module": 4001767,
+   "trace": 335
+  },
+  {
+   "name": "it/PortaInsNum",
+   "ticks": 6,
+   "module": 4001768,
+   "trace": 410
+  },
+  {
+   "name": "it/PortaInsNumCompat",
+   "ticks": 6,
+   "module": 4001768,
+   "trace": 406
+  },
+  {
+   "name": "it/PortaJustStoppedNote",
+   "ticks": 6,
+   "module": 4001769,
+   "trace": 366
+  },
+  {
+   "name": "it/porta-offset",
+   "ticks": 6,
+   "module": 4001768,
+   "trace": 406
+  },
+  {
+   "name": "it/PortaReset",
+   "ticks": 12,
+   "module": 4001776,
+   "trace": 857
+  },
+  {
+   "name": "it/PortaResetAfterRetrigger",
+   "ticks": 12,
+   "module": 4001773,
+   "trace": 731
+  },
+  {
+   "name": "it/PortaSample",
+   "ticks": 6,
+   "module": 4002896,
+   "trace": 410
+  },
+  {
+   "name": "it/PortaSampleCompat",
+   "ticks": 6,
+   "module": 4002896,
+   "trace": 406
+  },
+  {
+   "name": "it/ResetEnvNoteOffOldFx",
+   "ticks": 6,
+   "module": 4002334,
+   "trace": 430
+  },
+  {
+   "name": "it/ResetEnvNoteOffOldFx2",
+   "ticks": 9,
+   "module": 4002335,
+   "trace": 616
+  },
+  {
+   "name": "it/retrig",
+   "ticks": 8,
+   "module": 4002332,
+   "trace": 707
+  },
+  {
+   "name": "it/retrig-short",
+   "ticks": 6,
+   "module": 4001766,
+   "trace": 192
+  },
+  {
+   "name": "it/s7xinsnum",
+   "ticks": 9,
+   "module": 4002339,
+   "trace": 911
+  },
+  {
+   "name": "it/s77",
+   "ticks": 9,
+   "module": 4002339,
+   "trace": 656
+  },
+  {
+   "name": "it/S7B_StillAppliesFilter",
+   "ticks": 3,
+   "module": 4002332,
+   "trace": 205
+  },
+  {
+   "name": "it/SampleNumberChange",
+   "ticks": 6,
+   "module": 4001765,
+   "trace": 324
+  },
+  {
+   "name": "it/SampleSustainAfterPorta",
+   "ticks": 9,
+   "module": 4001781,
+   "trace": 1018
+  },
+  {
+   "name": "it/SampleSustainAfterPortaCompatGxx",
+   "ticks": 9,
+   "module": 4001779,
+   "trace": 1007
+  },
+  {
+   "name": "it/SampleSustainAfterPortaInstrMode",
+   "ticks": 12,
+   "module": 4004038,
+   "trace": 1351
+  },
+  {
+   "name": "it/sbx-priority",
+   "ticks": 15,
+   "module": 4001794,
+   "trace": 1201
+  },
+  {
+   "name": "it/scx",
+   "ticks": 9,
+   "module": 4001778,
+   "trace": 703
+  },
+  {
+   "name": "it/SCx-Reset",
+   "ticks": 12,
+   "module": 4001783,
+   "trace": 1257
+  },
+  {
+   "name": "it/SlideDelay",
+   "ticks": 10,
+   "module": 4001767,
+   "trace": 757
+  },
+  {
+   "name": "it/SmpInsPanSurround",
+   "ticks": 6,
+   "module": 4001767,
+   "trace": 464
+  },
+  {
+   "name": "it/surround-pan",
+   "ticks": 6,
+   "module": 4002337,
+   "trace": 418
+  },
+  {
+   "name": "it/StoppedInstrSwap",
+   "ticks": 9,
+   "module": 4001769,
+   "trace": 535
+  },
+  {
+   "name": "it/SusAfterLoop",
+   "ticks": 6,
+   "module": 4001769,
+   "trace": 673
+  },
+  {
+   "name": "it/SwapNNA",
+   "ticks": 9,
+   "module": 4002901,
+   "trace": 650
+  },
+  {
+   "name": "it/swaptest",
+   "ticks": 6,
+   "module": 4001767,
+   "trace": 416
+  },
+  {
+   "name": "it/swing1",
+   "ticks": 24,
+   "module": 4002346,
+   "trace": 1640
+  },
+  {
+   "name": "it/tickdelay",
+   "ticks": 9,
+   "module": 4001773,
+   "trace": 647
+  },
+  {
+   "name": "it/tremolo",
+   "ticks": 9,
+   "module": 4001764,
+   "trace": 668
+  },
+  {
+   "name": "it/vibrato",
+   "ticks": 9,
+   "module": 4001763,
+   "trace": 622
+  },
+  {
+   "name": "it/VibratoDouble",
+   "ticks": 3,
+   "module": 4001764,
+   "trace": 199
+  },
+  {
+   "name": "it/vibrato-oldfx",
+   "ticks": 6,
+   "module": 4001763,
+   "trace": 394
+  },
+  {
+   "name": "it/VibratoSweep0",
+   "ticks": 8,
+   "module": 4001761,
+   "trace": 560
+  },
+  {
+   "name": "it/VolColMemory",
+   "ticks": 12,
+   "module": 4001776,
+   "trace": 900
+  },
+  {
+   "name": "it/VolColNoSlideMemoryPropagation",
+   "ticks": 9,
+   "module": 4001773,
+   "trace": 673
+  },
+  {
+   "name": "it/vol-env-carry",
+   "ticks": 6,
+   "module": 4002334,
+   "trace": 461
+  },
+  {
+   "name": "it/Volume-Macro-Letters",
+   "ticks": 3,
+   "module": 4006660,
+   "trace": 199
+  },
+  {
+   "name": "it/weirdloop",
+   "ticks": 33,
+   "module": 4001780,
+   "trace": 2695
+  },
+  {
+   "name": "it/ZxxSecrets",
+   "ticks": 9,
+   "module": 4006676,
+   "trace": 1018
+  },
+  {
+   "name": "mptm/smooth-finetune-long-row",
+   "ticks": 14,
+   "module": 401058,
+   "trace": 963
+  },
+  {
+   "name": "mptm/effect-A-speed",
+   "ticks": 7,
+   "module": 803923,
+   "trace": 482
+  },
+  {
+   "name": "mptm/effect-B-position-jump",
+   "ticks": 6,
+   "module": 803954,
+   "trace": 454
+  },
+  {
+   "name": "mptm/effect-C-pattern-break",
+   "ticks": 9,
+   "module": 803953,
+   "trace": 668
+  },
+  {
+   "name": "mptm/effect-D-down",
+   "ticks": 6,
+   "module": 803923,
+   "trace": 433
+  },
+  {
+   "name": "mptm/effect-D-fine",
+   "ticks": 6,
+   "module": 803924,
+   "trace": 445
+  },
+  {
+   "name": "mptm/effect-E-down",
+   "ticks": 6,
+   "module": 803923,
+   "trace": 400
+  },
+  {
+   "name": "mptm/effect-E-fine",
+   "ticks": 6,
+   "module": 803923,
+   "trace": 394
+  },
+  {
+   "name": "mptm/effect-F-up",
+   "ticks": 6,
+   "module": 803923,
+   "trace": 394
+  },
+  {
+   "name": "mptm/effect-F-fine",
+   "ticks": 6,
+   "module": 803923,
+   "trace": 376
+  },
+  {
+   "name": "mptm/effect-G-tone-porta",
+   "ticks": 12,
+   "module": 803930,
+   "trace": 814
+  },
+  {
+   "name": "mptm/effect-H-vibrato",
+   "ticks": 6,
+   "module": 803923,
+   "trace": 394
+  },
+  {
+   "name": "mptm/effect-U-fine-vibrato",
+   "ticks": 6,
+   "module": 803923,
+   "trace": 388
+  },
+  {
+   "name": "mptm/effect-I-tremor",
+   "ticks": 6,
+   "module": 803923,
+   "trace": 412
+  },
+  {
+   "name": "mptm/effect-J-arpeggio",
+   "ticks": 6,
+   "module": 803923,
+   "trace": 402
+  },
+  {
+   "name": "mptm/effect-K-vibrato-and-slide",
+   "ticks": 6,
+   "module": 803923,
+   "trace": 405
+  },
+  {
+   "name": "mptm/effect-L-porta-and-slide",
+   "ticks": 9,
+   "module": 803927,
+   "trace": 613
+  },
+  {
+   "name": "mptm/effect-M-channel-volume",
+   "ticks": 6,
+   "module": 803923,
+   "trace": 424
+  },
+  {
+   "name": "mptm/effect-N-channel-slide",
+   "ticks": 6,
+   "module": 803923,
+   "trace": 442
+  },
+  {
+   "name": "mptm/effect-O-offset",
+   "ticks": 6,
+   "module": 803919,
+   "trace": 417
+  },
+  {
+   "name": "mptm/effect-P-panning-slide",
+   "ticks": 6,
+   "module": 803923,
+   "trace": 432
+  },
+  {
+   "name": "mptm/effect-Q-retrigger",
+   "ticks": 10,
+   "module": 803923,
+   "trace": 906
+  },
+  {
+   "name": "mptm/effect-R-tremolo",
+   "ticks": 6,
+   "module": 803924,
+   "trace": 448
+  },
+  {
+   "name": "mptm/effect-S0-filter",
+   "ticks": 6,
+   "module": 803923,
+   "trace": 412
+  },
+  {
+   "name": "mptm/effect-S1-glissando",
+   "ticks": 9,
+   "module": 803942,
+   "trace": 983
+  },
+  {
+   "name": "mptm/effect-S2-finetune",
+   "ticks": 6,
+   "module": 803923,
+   "trace": 394
+  },
+  {
+   "name": "mptm/effect-S3-vibrato-wave",
+   "ticks": 9,
+   "module": 803927,
+   "trace": 604
+  },
+  {
+   "name": "mptm/effect-S4-tremolo-wave",
+   "ticks": 9,
+   "module": 803928,
+   "trace": 652
+  },
+  {
+   "name": "mptm/effect-S5-panbrello-wave",
+   "ticks": 6,
+   "module": 803923,
+   "trace": 418
+  },
+  {
+   "name": "mptm/effect-S6-tick-delay",
+   "ticks": 8,
+   "module": 803919,
+   "trace": 552
+  },
+  {
+   "name": "mptm/effect-S70-past-notes",
+   "ticks": 9,
+   "module": 801689,
+   "trace": 794
+  },
+  {
+   "name": "mptm/effect-S71-past-notes",
+   "ticks": 9,
+   "module": 801689,
+   "trace": 901
+  },
+  {
+   "name": "mptm/effect-S72-past-notes",
+   "ticks": 9,
+   "module": 801689,
+   "trace": 901
+  },
+  {
+   "name": "mptm/effect-S73-new-note",
+   "ticks": 6,
+   "module": 801686,
+   "trace": 454
+  },
+  {
+   "name": "mptm/effect-S74-new-note",
+   "ticks": 6,
+   "module": 801686,
+   "trace": 542
+  },
+  {
+   "name": "mptm/effect-S75-new-note",
+   "ticks": 6,
+   "module": 801686,
+   "trace": 559
+  },
+  {
+   "name": "mptm/effect-S76-new-note",
+   "ticks": 6,
+   "module": 801686,
+   "trace": 559
+  },
+  {
+   "name": "mptm/effect-S77-S78-volume-envelope",
+   "ticks": 9,
+   "module": 801689,
+   "trace": 656
+  },
+  {
+   "name": "mptm/effect-S79-S7A-pan-envelope",
+   "ticks": 9,
+   "module": 801689,
+   "trace": 648
+  },
+  {
+   "name": "mptm/effect-S7B-S7C-pitch-envelope",
+   "ticks": 9,
+   "module": 801689,
+   "trace": 606
+  },
+  {
+   "name": "mptm/effect-S7D-S7E-envelope-kind",
+   "ticks": 9,
+   "module": 801689,
+   "trace": 622
+  },
+  {
+   "name": "mptm/effect-S8-panning",
+   "ticks": 6,
+   "module": 803923,
+   "trace": 400
+  },
+  {
+   "name": "mptm/effect-S9-sound",
+   "ticks": 12,
+   "module": 803931,
+   "trace": 830
+  },
+  {
+   "name": "mptm/effect-S9-surround-all",
+   "ticks": 15,
+   "module": 803935,
+   "trace": 1072
+  },
+  {
+   "name": "mptm/effect-SA-high-offset",
+   "ticks": 9,
+   "module": 803924,
+   "trace": 685
+  },
+  {
+   "name": "mptm/effect-SB-pattern-loop",
+   "ticks": 24,
+   "module": 803928,
+   "trace": 1948
+  },
+  {
+   "name": "mptm/effect-SC-cut",
+   "ticks": 9,
+   "module": 803924,
+   "trace": 441
+  },
+  {
+   "name": "mptm/effect-SD-delay",
+   "ticks": 6,
+   "module": 803924,
+   "trace": 366
+  },
+  {
+   "name": "mptm/effect-SE-row-delay",
+   "ticks": 12,
+   "module": 803922,
+   "trace": 872
+  },
+  {
+   "name": "mptm/effect-SF-macro",
+   "ticks": 6,
+   "module": 808819,
+   "trace": 415
+  },
+  {
+   "name": "mptm/effect-T-tempo",
+   "ticks": 9,
+   "module": 803927,
+   "trace": 620
+  },
+  {
+   "name": "mptm/effect-T-tempo-extended",
+   "ticks": 12,
+   "module": 803931,
+   "trace": 830
+  },
+  {
+   "name": "mptm/effect-V-global-volume",
+   "ticks": 6,
+   "module": 803923,
+   "trace": 421
+  },
+  {
+   "name": "mptm/effect-W-global-slide",
+   "ticks": 6,
+   "module": 803923,
+   "trace": 447
+  },
+  {
+   "name": "mptm/effect-X-panning",
+   "ticks": 6,
+   "module": 803923,
+   "trace": 439
+  },
+  {
+   "name": "mptm/effect-Y-panbrello",
+   "ticks": 6,
+   "module": 803923,
+   "trace": 441
+  },
+  {
+   "name": "mptm/effect-Z-macro",
+   "ticks": 6,
+   "module": 803923,
+   "trace": 409
+  },
+  {
+   "name": "mptm/effect-backslash-smooth-macro",
+   "ticks": 8,
+   "module": 803923,
+   "trace": 549
+  },
+  {
+   "name": "mptm/effect-hash-extension",
+   "ticks": 6,
+   "module": 803923,
+   "trace": 417
+  },
+  {
+   "name": "mptm/effect-colon-delay-cut",
+   "ticks": 5,
+   "module": 803918,
+   "trace": 255
+  },
+  {
+   "name": "mptm/effect-plus-finetune",
+   "ticks": 12,
+   "module": 803931,
+   "trace": 823
+  },
+  {
+   "name": "mptm/effect-star-finetune-smooth",
+   "ticks": 4,
+   "module": 803918,
+   "trace": 269
+  },
+  {
+   "name": "mptm/volume-v",
+   "ticks": 6,
+   "module": 803921,
+   "trace": 421
+  },
+  {
+   "name": "mptm/volume-p",
+   "ticks": 6,
+   "module": 803921,
+   "trace": 400
+  },
+  {
+   "name": "mptm/volume-c-d-slides",
+   "ticks": 9,
+   "module": 803924,
+   "trace": 650
+  },
+  {
+   "name": "mptm/volume-a-b-fine",
+   "ticks": 9,
+   "module": 803924,
+   "trace": 667
+  },
+  {
+   "name": "mptm/volume-g-tone-porta",
+   "ticks": 9,
+   "module": 803925,
+   "trace": 604
+  },
+  {
+   "name": "mptm/volume-f-e-porta",
+   "ticks": 9,
+   "module": 803923,
+   "trace": 610
+  },
+  {
+   "name": "mptm/volume-h-vibrato",
+   "ticks": 6,
+   "module": 803922,
+   "trace": 412
+  },
+  {
+   "name": "mptm/volume-o-cue",
+   "ticks": 9,
+   "module": 803927,
+   "trace": 709
+  },
+  {
+   "name": "mptm/parameter-cells",
+   "ticks": 9,
+   "module": 804020,
+   "trace": 1019
+  },
+  {
+   "name": "mptm/tuning-notes",
+   "ticks": 9,
+   "module": 801915,
+   "trace": 677
+  },
+  {
+   "name": "mptm/tuning-arpeggio",
+   "ticks": 3,
+   "module": 801910,
+   "trace": 197
+  },
+  {
+   "name": "mptm/tuning-slide",
+   "ticks": 9,
+   "module": 801919,
+   "trace": 610
+  },
+  {
+   "name": "mptm/tuning-tone-porta",
+   "ticks": 9,
+   "module": 801919,
+   "trace": 610
+  },
+  {
+   "name": "mptm/memory-K-vibrato-slide",
+   "ticks": 9,
+   "module": 803939,
+   "trace": 1023
+  },
+  {
+   "name": "mptm/memory-L-porta-slide",
+   "ticks": 12,
+   "module": 803946,
+   "trace": 1346
+  },
+  {
+   "name": "mptm/memory-N-channel-slide",
+   "ticks": 9,
+   "module": 803935,
+   "trace": 1061
+  },
+  {
+   "name": "mptm/memory-O-offset",
+   "ticks": 9,
+   "module": 803935,
+   "trace": 1191
+  },
+  {
+   "name": "mptm/memory-P-pan-slide",
+   "ticks": 9,
+   "module": 803935,
+   "trace": 1041
+  },
+  {
+   "name": "mptm/memory-T",
+   "ticks": 6,
+   "module": 803923,
+   "trace": 412
+  },
+  {
+   "name": "mptm/memory-W",
+   "ticks": 6,
+   "module": 803923,
+   "trace": 438
+  },
+  {
+   "name": "mptm/loop-next-to-jump",
+   "ticks": 15,
+   "module": 803963,
+   "trace": 1201
+  },
+  {
+   "name": "mptm/release-node",
+   "ticks": 12,
+   "module": 801691,
+   "trace": 879
+  },
+  {
+   "name": "mptm/offset-without-note",
+   "ticks": 6,
+   "module": 803925,
+   "trace": 674
+  },
+  {
+   "name": "mptm/note-without-number",
+   "ticks": 6,
+   "module": 803920,
+   "trace": 449
+  },
+  {
+   "name": "mptm/fm-envelope-end",
+   "ticks": 8,
+   "module": 802798,
+   "trace": 376
+  },
+  {
+   "name": "mptm/fm-beating",
+   "ticks": 3,
+   "module": 803916,
+   "trace": 201
+  },
+  {
+   "name": "mptm/fm-fade",
+   "ticks": 12,
+   "module": 802802,
+   "trace": 836
+  },
+  {
+   "name": "mptm/fm-new-note-action",
+   "ticks": 18,
+   "module": 802803,
+   "trace": 1760
+  },
+  {
+   "name": "mptm/fm-slide-after-key-off",
+   "ticks": 12,
+   "module": 803922,
+   "trace": 784
+  },
+  {
+   "name": "it/clock-plain",
+   "ticks": 384,
+   "module": 300423,
+   "trace": 27520
+  },
+  {
+   "name": "it/clock-128",
+   "ticks": 384,
+   "module": 300423,
+   "trace": 27517
+  },
+  {
+   "name": "it/clock-faster",
+   "ticks": 384,
+   "module": 300423,
+   "trace": 27484,
+   "options": {
+    "tempoFactor": [
+     3,
+     2
+    ]
+   }
+  },
+  {
+   "name": "it/clock-slower",
+   "ticks": 384,
+   "module": 300423,
+   "trace": 27924,
+   "options": {
+    "tempoFactor": [
+     2,
+     3
+    ]
+   }
+  },
+  {
+   "name": "it/pitch-factor",
+   "ticks": 6,
+   "module": 400433,
+   "trace": 395,
+   "options": {
+    "pitchFactor": [
+     3,
+     2
+    ]
+   }
+  },
+  {
+   "name": "mptm/clock-alternative",
+   "ticks": 96,
+   "module": 401059,
+   "trace": 6738
+  },
+  {
+   "name": "mod/clock-137",
+   "ticks": 384,
+   "module": 132410,
+   "trace": 27896
+  },
+  {
+   "name": "mptm/clock-modern-133",
+   "ticks": 320,
+   "module": 401117,
+   "trace": 23248
+  },
+  {
+   "name": "mptm/clock-modern",
+   "ticks": 96,
+   "module": 401059,
+   "trace": 6882
+  },
+  {
+   "name": "mptm/clock-swing",
+   "ticks": 96,
+   "module": 401083,
+   "trace": 6839
+  },
+  {
+   "name": "it/end-plain",
+   "ticks": 9,
+   "module": 400469,
+   "trace": 703
+  },
+  {
+   "name": "it/end-restart",
+   "ticks": 9,
+   "module": 400479,
+   "trace": 703
+  },
+  {
+   "name": "it/end-jump-back",
+   "ticks": 9,
+   "module": 400471,
+   "trace": 703
+  },
+  {
+   "name": "it/end-mark",
+   "ticks": 6,
+   "module": 400470,
+   "trace": 454
+  },
+  {
+   "name": "it/end-skip",
+   "ticks": 9,
+   "module": 400471,
+   "trace": 703
+  },
+  {
+   "name": "it/end-repeats",
+   "ticks": 27,
+   "module": 400469,
+   "trace": 2197,
+   "options": {
+    "repeats": 2
+   }
+  },
+  {
+   "name": "it/end-before",
+   "ticks": 9,
+   "module": 400457,
+   "trace": 703,
+   "options": {
+    "endOrder": 1,
+    "endRow": 1
+   }
+  },
+  {
+   "name": "it/end-limit",
+   "ticks": 105,
+   "module": 400471,
+   "trace": 8671,
+   "options": {
+    "repeats": -1,
+    "maxFrames": 100000
+   }
+  },
+  {
+   "name": "it/start-later",
+   "ticks": 4,
+   "module": 400496,
+   "trace": 324,
+   "options": {
+    "startOrder": 3
+   }
+  },
+  {
+   "name": "it/envelope-line",
+   "ticks": 12,
+   "module": 401003,
+   "trace": 857
+  },
+  {
+   "name": "it/voices-counted",
+   "ticks": 12,
+   "module": 401012,
+   "trace": 1084
+  },
+  {
+   "name": "mptm/macros",
+   "ticks": 30,
+   "module": 405959,
+   "trace": 2083
+  },
+  {
+   "name": "mod/song-39",
+   "ticks": 312,
+   "module": 135770,
+   "trace": 43638
+  },
+  {
+   "name": "mod/song-16",
+   "ticks": 104,
+   "module": 135770,
+   "trace": 20080
+  },
+  {
+   "name": "mod/song-32",
+   "ticks": 104,
+   "module": 135770,
+   "trace": 19522
+  },
+  {
+   "name": "mod/song-11",
+   "ticks": 260,
+   "module": 135770,
+   "trace": 45033
+  },
+  {
+   "name": "s3m/song-4",
+   "ticks": 208,
+   "module": 403216,
+   "trace": 49544
+  },
+  {
+   "name": "s3m/song-5",
+   "ticks": 312,
+   "module": 403280,
+   "trace": 74722
+  },
+  {
+   "name": "s3m/song-15",
+   "ticks": 312,
+   "module": 403200,
+   "trace": 63329
+  },
+  {
+   "name": "s3m/song-22",
+   "ticks": 364,
+   "module": 403232,
+   "trace": 81256
+  },
+  {
+   "name": "xm/song-3",
+   "ticks": 104,
+   "module": 404499,
+   "trace": 25197
+  },
+  {
+   "name": "xm/song-1",
+   "ticks": 208,
+   "module": 404519,
+   "trace": 53408
+  },
+  {
+   "name": "it/song-6",
+   "ticks": 144,
+   "module": 806228,
+   "trace": 420583
+  },
+  {
+   "name": "it/song-39",
+   "ticks": 207,
+   "module": 806271,
+   "trace": 563793
+  },
+  {
+   "name": "it/song-11",
+   "ticks": 291,
+   "module": 806260,
+   "trace": 575298
+  },
+  {
+   "name": "it/song-18",
+   "ticks": 327,
+   "module": 806322,
+   "trace": 515642
+  },
+  {
+   "name": "it/song-14",
+   "ticks": 352,
+   "module": 806277,
+   "trace": 618999
+  },
+  {
+   "name": "it/song-9",
+   "ticks": 387,
+   "module": 806260,
+   "trace": 640842
+  },
+  {
+   "name": "mptm/song-3",
+   "ticks": 184,
+   "module": 406057,
+   "trace": 412218
+  },
+  {
+   "name": "mptm/song-26",
+   "ticks": 214,
+   "module": 406147,
+   "trace": 436693
+  },
+  {
+   "name": "mptm/song-5",
+   "ticks": 329,
+   "module": 406130,
+   "trace": 566226
+  },
+  {
+   "name": "mptm/song-21",
+   "ticks": 374,
+   "module": 406116,
+   "trace": 472522
+  }
+ ]
+}

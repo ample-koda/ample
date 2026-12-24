@@ -24,19 +24,24 @@ internal static class Program
     /// <summary>Called by a backend when the plugin says its state changed.</summary>
     internal static void StateDirty() => dirty = true;
 
+    // the word of a block that keeps the VST3 host of ample 3 and older (Vst3Host.Legacy: the glue knows nothing of the language)
+    private const string OldVst3 = "ample-legacy-v0.3.1";
+
     private static int Main(string[] args)
     {
         Native.BeDpiAware();
         try
         {
-            if (args.Length == 2 && args[0] == "--scan") return Scan(args[1]);
+            bool old = args.Length > 2 && args[^1] == OldVst3;
+            if (old) args = args[..^1];
+            if (args.Length == 2 && args[0] == "--scan") return Scan(args[1], old);
             if (args.Length is 3 or 4 && args[0] == "--run")
             {
                 int index = args.Length == 4 && int.TryParse(args[3], NumberStyles.None, CultureInfo.InvariantCulture, out int i) ? i : 0;
-                return Run(args[1], args[2], index);
+                return Run(args[1], args[2], index, old);
             }
 
-            Console.Error.WriteLine("usage: ample-plugin-glue --scan <file> | --run <clap|legacy|vst3> <file> [index]");
+            Console.Error.WriteLine("usage: ample-plugin-glue --scan <file> | --run <clap|legacy|vst3> <file> [index], and at the end " + OldVst3 + " for the VST3 host of ample 3");
             return 2;
         }
         catch (Exception ex)
@@ -54,13 +59,13 @@ internal static class Program
         _ => string.Empty,
     };
 
-    private static int Scan(string path)
+    private static int Scan(string path, bool old)
     {
         string format = FormatOf(path);
         List<ScanInfo> found = format switch
         {
             "clap" => ClapBackend.ScanFile(path),
-            "vst3" => Vst3Backend.ScanFile(path),
+            "vst3" => Vst3Backend.ScanFile(path, old),
             "legacy" => OneOf(LegacyBackend.Open(path)),
             _ => throw new InvalidOperationException("The file is not a plugin file."),
         };
@@ -73,15 +78,15 @@ internal static class Program
         using (one) return [one.Info];
     }
 
-    private static IBackend Open(string format, string path, int index) => format switch
+    private static IBackend Open(string format, string path, int index, bool old) => format switch
     {
         "clap" => ClapBackend.Open(path, index),
-        "vst3" => Vst3Backend.Open(path, index),
+        "vst3" => Vst3Backend.Open(path, index, old),
         "legacy" => LegacyBackend.Open(path),
         _ => throw new InvalidOperationException("Unknown format."),
     };
 
-    private static int Run(string format, string path, int index)
+    private static int Run(string format, string path, int index, bool old)
     {
         Stream input = Console.OpenStandardInput(), output = Console.OpenStandardOutput();
         wire = new Wire(input, output);
@@ -115,7 +120,7 @@ internal static class Program
                         sampleRate = (int)Num(message, "sampleRate", 44100);
                         maxFrames = (int)Math.Clamp(Num(message, "maxFrames", 2048), 64, 8192);
                         tempo = Num(message, "tempo", 120);
-                        backend = Open(format, path, index);
+                        backend = Open(format, path, index, old);
                         backend.Setup(sampleRate, maxFrames, tempo);
                         initialState = null;
                         applied.Clear();
@@ -159,7 +164,7 @@ internal static class Program
                         else if (backend is not null && !windowOpen)
                         {
                             backend.Dispose();
-                            backend = Open(format, path, index);
+                            backend = Open(format, path, index, old);
                             backend.Setup(sampleRate, maxFrames, tempo);
                             if (initialState is not null) backend.SetState(initialState);
                             foreach ((string id, double value) in applied) backend.SetParam(id, value);
@@ -314,7 +319,10 @@ internal static class Program
 
                 // a kind this glue does not know is left out, so a newer host can send more than an older glue plays
                 if (!Ev.Known(type)) continue;
-                events.Add(new Ev((int)Num(e, "at", 0), type, (int)Num(e, "note", 0), (int)Num(e, "velocity", 100), Text(e, "id"), Num(e, "value", 0)));
+                events.Add(new Ev((int)Num(e, "at", 0), type, (int)Num(e, "note", 0), (int)Num(e, "velocity", 100), Text(e, "id"), Num(e, "value", 0))
+                {
+                    Channel = (int)Math.Clamp(Num(e, "channel", 0), 0, 15),
+                });
                 if (type == "param") applied[Text(e, "id")] = Num(e, "value", 0);
             }
         }

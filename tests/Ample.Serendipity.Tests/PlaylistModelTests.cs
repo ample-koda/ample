@@ -125,13 +125,13 @@ public sealed class PlaylistModelTests
     public void A_line_name_in_the_view_block_names_the_line_and_is_written_back_without_touching_the_rest()
     {
         string text = Song + "\nview {\n  section \"Intro\" at 1 for 4\n}\n";
-        (string? named, string? error) = PlaylistViewLines.WithName(text, "pad-hall", "Big pad");
+        (string? named, _, string? error) = ViewEdits.LineName(text, "pad-hall", "Big pad");
         Assert.Null(error);
         Assert.Contains("  line pad-hall \"Big pad\"", named);
         Assert.Contains("  section \"Intro\" at 1 for 4", named);
         PlaylistLayout layout = PlaylistModel.Derive(Parse(named!), Spec, null, PlaylistViewLines.Read(Parse(named!).Lines));
         Assert.Contains(layout.Lines, l => l.Name == "Big pad" && l.CustomName);
-        (string? back, _) = PlaylistViewLines.WithName(named!, "pad-hall", null);
+        (string? back, _, _) = ViewEdits.LineName(named!, "pad-hall", null);
         Assert.Equal(text, back);
         Assert.DoesNotContain(Parse(named!).Blocks, b => b.Name == "view");
     }

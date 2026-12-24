@@ -1,0 +1,391 @@
+{
+  "$comment": "A curve call with whitespace before its bracket (gain auto (1:-3, 5:-6)). Read by tests/Ample.Language.Tests (CurveCallsTests) and web/lib/test/curve-calls.test.mjs. 'canonical' is CurveCalls.Canonical of one value; 'blocks' is a volume block of a song of the given ample version as the build reads it (AmpleVersions.ForBuild, JavaScript stepParams): an ample 3 block keeps its text and gets the legacy word, an ample 4 block reads the call without the space. 'type' of a block case defaults to volume; only a parameter that can take a curve (CurveParameters) is written without the space, a text stays as written. 'sections' are blocks with sections of a song of the given version: the options as the build reads them (C# ForBuild, JavaScript blockSectionsAsRead), by section path and option.",
+  "canonical": [
+    {
+      "value": "auto(1:-3,5:-6)",
+      "canonical": "auto(1:-3,5:-6)"
+    },
+    {
+      "value": "auto (1:-3,5:-6)",
+      "canonical": "auto(1:-3,5:-6)"
+    },
+    {
+      "value": "auto   (1:-3,5:-6)",
+      "canonical": "auto(1:-3,5:-6)"
+    },
+    {
+      "value": "auto\t(1:-3,5:-6)",
+      "canonical": "auto(1:-3,5:-6)"
+    },
+    {
+      "value": "auto \t (1:-3,5:-6)",
+      "canonical": "auto(1:-3,5:-6)"
+    },
+    {
+      "value": "lfo (1:2)",
+      "canonical": "lfo(1:2)"
+    },
+    {
+      "value": "env  (1:2)",
+      "canonical": "env(1:2)"
+    },
+    {
+      "value": "fadein (1, 2, equal)",
+      "canonical": "fadein(1, 2, equal)"
+    },
+    {
+      "value": "fadeout\t(5, 1)",
+      "canonical": "fadeout(5, 1)"
+    },
+    {
+      "value": "\"auto (1:-3)\"",
+      "canonical": "\"auto(1:-3)\""
+    },
+    {
+      "value": "\"env (1:-3)\"",
+      "canonical": "\"env(1:-3)\""
+    },
+    {
+      "value": "\" auto (1:-3)\"",
+      "canonical": "\" auto(1:-3)\""
+    },
+    {
+      "value": "auto (1:-3, 5:-6) # a comment (not a call)",
+      "canonical": "auto(1:-3, 5:-6) # a comment (not a call)"
+    },
+    {
+      "value": "auto (1:lfo (2:3))",
+      "canonical": "auto(1:lfo (2:3))"
+    },
+    {
+      "value": "auto (auto (1:2))",
+      "canonical": "auto(auto (1:2))"
+    },
+    {
+      "value": "automatic (1:-3)",
+      "canonical": "automatic (1:-3)"
+    },
+    {
+      "value": "automatic(1:-3)",
+      "canonical": "automatic(1:-3)"
+    },
+    {
+      "value": "envelope (1:2)",
+      "canonical": "envelope (1:2)"
+    },
+    {
+      "value": "Auto (1:2)",
+      "canonical": "Auto (1:2)"
+    },
+    {
+      "value": "-3 auto (1:2)",
+      "canonical": "-3 auto (1:2)"
+    },
+    {
+      "value": "auto",
+      "canonical": "auto"
+    },
+    {
+      "value": "auto ",
+      "canonical": "auto "
+    },
+    {
+      "value": "auto 1",
+      "canonical": "auto 1"
+    },
+    {
+      "value": "-6",
+      "canonical": "-6"
+    },
+    {
+      "value": "",
+      "canonical": ""
+    }
+  ],
+  "blocks": [
+    {
+      "name": "ample 4 spaced",
+      "version": 4,
+      "params": {
+        "gain": "auto (1:-3,5:-6)"
+      },
+      "played": {
+        "gain": "auto(1:-3,5:-6)"
+      }
+    },
+    {
+      "name": "ample 4 tab and several spaces",
+      "version": 4,
+      "params": {
+        "gain": "auto \t  (1:-3,5:-6)"
+      },
+      "played": {
+        "gain": "auto(1:-3,5:-6)"
+      }
+    },
+    {
+      "name": "ample 4 fade",
+      "version": 4,
+      "params": {
+        "gain": "fadein (1, 2)"
+      },
+      "played": {
+        "gain": "fadein(1, 2)"
+      }
+    },
+    {
+      "name": "ample 4 plain",
+      "version": 4,
+      "params": {
+        "gain": "auto(1:-3,5:-6)",
+        "mono": "on"
+      },
+      "played": {
+        "gain": "auto(1:-3,5:-6)",
+        "mono": "on"
+      }
+    },
+    {
+      "name": "ample 4 starts with the word only",
+      "version": 4,
+      "params": {
+        "gain": "automatic (1:-3)"
+      },
+      "played": {
+        "gain": "automatic (1:-3)"
+      }
+    },
+    {
+      "name": "ample 4 with the legacy word",
+      "version": 4,
+      "params": {
+        "gain": "auto (1:-3,5:-6)",
+        "curve-calls": "ample-legacy-v0.3.0"
+      },
+      "played": {
+        "gain": "auto (1:-3,5:-6)",
+        "curve-calls": "ample-legacy-v0.3.0"
+      }
+    },
+    {
+      "name": "ample 3 spaced stays as written",
+      "version": 3,
+      "params": {
+        "gain": "auto (1:-3,5:-6)"
+      },
+      "played": {
+        "gain": "auto (1:-3,5:-6)",
+        "curve-calls": "ample-legacy-v0.3.0"
+      }
+    },
+    {
+      "name": "ample 3 plain gets no word",
+      "version": 3,
+      "params": {
+        "gain": "auto(1:-3,5:-6)"
+      },
+      "played": {
+        "gain": "auto(1:-3,5:-6)"
+      }
+    },
+    {
+      "name": "ample 3 that says the word keeps it",
+      "version": 3,
+      "params": {
+        "gain": "auto (1:-3)",
+        "curve-calls": "ample-legacy-v0.3.0"
+      },
+      "played": {
+        "gain": "auto (1:-3)",
+        "curve-calls": "ample-legacy-v0.3.0"
+      }
+    },
+    {
+      "name": "ample 4 text parameter stays as written",
+      "version": 4,
+      "type": "speech",
+      "params": {
+        "text": "env (the rain) falls",
+        "rate": "auto (1:100)"
+      },
+      "played": {
+        "text": "env (the rain) falls",
+        "rate": "auto(1:100)"
+      }
+    },
+    {
+      "name": "ample 4 number parameter of another block",
+      "version": 4,
+      "type": "synth",
+      "params": {
+        "cutoff": "lfo (1:2)",
+        "wave": "auto (x)"
+      },
+      "played": {
+        "cutoff": "lfo(1:2)",
+        "wave": "auto (x)"
+      }
+    },
+    {
+      "name": "ample 3 text parameter gets no word",
+      "version": 3,
+      "type": "speech",
+      "params": {
+        "text": "env (the rain) falls"
+      },
+      "played": {
+        "text": "env (the rain) falls"
+      }
+    }
+  ],
+  "sections": [
+    {
+      "name": "ample 4 eq band gain",
+      "version": 4,
+      "block": "eq",
+      "lines": [
+        "eq e {",
+        "  low { gain auto (1:2, 3:4)  hz 100 Hz }",
+        "}"
+      ],
+      "options": {
+        "low.gain": "auto(1:2, 3:4)",
+        "low.hz": "100 Hz"
+      }
+    },
+    {
+      "name": "ample 4 text option of a section stays",
+      "version": 4,
+      "block": "synth",
+      "lines": [
+        "synth s {",
+        "  macro 1 { name env (a) }",
+        "  osc 1 { level auto (1:-6, 2:-3) }",
+        "}"
+      ],
+      "options": {
+        "macro1.name": "env (a)",
+        "osc1.level": "auto(1:-6, 2:-3)"
+      }
+    },
+    {
+      "name": "ample 3 section keeps its text",
+      "version": 3,
+      "block": "eq",
+      "lines": [
+        "eq e {",
+        "  low { gain auto (1:2, 3:4) }",
+        "}"
+      ],
+      "options": {
+        "low.gain": "auto (1:2, 3:4)"
+      }
+    },
+    {
+      "name": "ample 4 legacy word keeps its text",
+      "version": 4,
+      "block": "eq",
+      "lines": [
+        "eq e {",
+        "  curve-calls ample-legacy-v0.3.0",
+        "  low { gain auto (1:2, 3:4) }",
+        "}"
+      ],
+      "options": {
+        "low.gain": "auto (1:2, 3:4)"
+      }
+    }
+  ],
+  "written": [
+    {
+      "name": "none",
+      "song": "composition \"c\" { ample 4  tempo 120  master-seed 7 }\nvolume v {\n  gain auto (1:2)\n}\n",
+      "block": "v",
+      "word": null
+    },
+    {
+      "name": "legacy line",
+      "song": "composition \"c\" { ample 4  tempo 120  master-seed 7 }\nvolume v {\n  curve-calls ample-legacy-v0.3.0\n  gain auto (1:2)\n}\n",
+      "block": "v",
+      "word": "ample-legacy-v0.3.0"
+    },
+    {
+      "name": "last line wins, legacy last",
+      "song": "composition \"c\" { ample 4  tempo 120  master-seed 7 }\nvolume v {\n  curve-calls nope\n  curve-calls ample-legacy-v0.3.0\n}\n",
+      "block": "v",
+      "word": "ample-legacy-v0.3.0"
+    },
+    {
+      "name": "last line wins, other last",
+      "song": "composition \"c\" { ample 4  tempo 120  master-seed 7 }\nvolume v {\n  curve-calls ample-legacy-v0.3.0\n  curve-calls nope\n}\n",
+      "block": "v",
+      "word": "nope"
+    },
+    {
+      "name": "quoted value",
+      "song": "composition \"c\" { ample 4  tempo 120  master-seed 7 }\nvolume v {\n  curve-calls \"ample-legacy-v0.3.0\"\n}\n",
+      "block": "v",
+      "word": "ample-legacy-v0.3.0"
+    },
+    {
+      "name": "trailing comment",
+      "song": "composition \"c\" { ample 4  tempo 120  master-seed 7 }\nvolume v {\n  curve-calls ample-legacy-v0.3.0  # keep the old curve\n}\n",
+      "block": "v",
+      "word": "ample-legacy-v0.3.0"
+    },
+    {
+      "name": "other case is another word",
+      "song": "composition \"c\" { ample 4  tempo 120  master-seed 7 }\nvolume v {\n  curve-calls AMPLE-LEGACY-V0.3.0\n}\n",
+      "block": "v",
+      "word": "AMPLE-LEGACY-V0.3.0"
+    },
+    {
+      "name": "a typo is another word",
+      "song": "composition \"c\" { ample 4  tempo 120  master-seed 7 }\nvolume v {\n  curve-calls ample-legacy-v0.3.O\n}\n",
+      "block": "v",
+      "word": "ample-legacy-v0.3.O"
+    },
+    {
+      "name": "a line of a section is not a block line",
+      "song": "composition \"c\" { ample 4  tempo 120  master-seed 7 }\nsynth s {\n  osc 1 {\n    curve-calls ample-legacy-v0.3.0\n  }\n}\n",
+      "block": "s",
+      "word": null
+    },
+    {
+      "name": "a line of another block is not this one",
+      "song": "composition \"c\" { ample 4  tempo 120  master-seed 7 }\nvolume w {\n  curve-calls ample-legacy-v0.3.0\n}\nvolume v {\n  gain 1\n}\n",
+      "block": "v",
+      "word": null
+    },
+    {
+      "name": "the block after a block with the line",
+      "song": "composition \"c\" { ample 4  tempo 120  master-seed 7 }\nvolume w {\n  curve-calls ample-legacy-v0.3.0\n}\nvolume v {\n  curve-calls nope\n}\n",
+      "block": "v",
+      "word": "nope"
+    },
+    {
+      "name": "after a section on the same block",
+      "song": "composition \"c\" { ample 4  tempo 120  master-seed 7 }\nsynth s {\n  osc 1 { wave saw }\n  curve-calls ample-legacy-v0.3.0\n}\n",
+      "block": "s",
+      "word": "ample-legacy-v0.3.0"
+    },
+    {
+      "name": "compact line, the line first",
+      "song": "composition \"c\" { ample 4  tempo 120  master-seed 7 }\nvolume v {\n  curve-calls ample-legacy-v0.3.0; gain auto (1:2)\n}\n",
+      "block": "v",
+      "word": "ample-legacy-v0.3.0"
+    },
+    {
+      "name": "compact line, the line last",
+      "song": "composition \"c\" { ample 4  tempo 120  master-seed 7 }\nvolume v {\n  gain auto (1:2); curve-calls ample-legacy-v0.3.0\n}\n",
+      "block": "v",
+      "word": "ample-legacy-v0.3.0"
+    },
+    {
+      "name": "a section on one line of the block",
+      "song": "composition \"c\" { ample 4  tempo 120  master-seed 7 }\nsynth s {\n  osc 1 { curve-calls ample-legacy-v0.3.0 }\n}\n",
+      "block": "s",
+      "word": null
+    }
+  ]
+}

@@ -1,0 +1,23 @@
+{
+  "comment": "The songs whose colouring is recorded (README.md). A path is relative to the repository; expected files are named after the key.",
+  "shownTokens": 30,
+  "songs": {
+    "every-token": "spec-tests/highlighting/songs/every-token.amplet",
+    "every-token-component": "spec-tests/highlighting/songs/every-token.amplec",
+    "half-typed": "spec-tests/highlighting/songs/half-typed.txt",
+    "full-song": "spec-tests/valid/15-full-song.amplet",
+    "flags": "spec-tests/valid/07-flags.amplet",
+    "quoted-names": "spec-tests/valid/09-quoted-names.amplet",
+    "module": "spec-tests/valid/16-use-module.amplet",
+    "ample1-synth-nectar": "spec-tests/old-songs/synth-nectar-a1.amplet",
+    "ample1-sequencer": "spec-tests/old-songs/sequencer-a1.amplet",
+    "ample2-welcome": "web/remix/demos/welcome-to-ample/song.amplet",
+    "ample2-transitions": "tools/lite-demos/advanced/transitions/song.amplet",
+    "ample2-embedded": "demo-projects/components/05-embedded.amplet",
+    "ample3-neon-pulse": "tools/lite-demos/genres/techno/neon-pulse.amplet",
+    "ample3-sampler": "spec-tests/exact-songs/sampler-nectar-exact.amplet",
+    "ample3-synth": "spec-tests/exact-songs/synth-nectar-exact.amplet",
+    "ample4-tracker": "spec-tests/highlighting/songs/tracker.amplet",
+    "component-voice-clean": "content/components/voice-clean.amplec"
+  }
+}

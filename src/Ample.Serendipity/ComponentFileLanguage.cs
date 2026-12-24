@@ -15,34 +15,14 @@ public static class ComponentFileLanguage
     public static bool IsComponentFile(string path) => string.Equals(Path.GetExtension(path ?? string.Empty), ".amplec", StringComparison.OrdinalIgnoreCase);
 
     /// <summary>Reads the text of a component file the way the language server of the web does.</summary>
-    /// <param name="spec">The spec of the project.</param>
-    /// <param name="projectRoot">The project folder (imports are read from it).</param>
+    /// <param name="session">The project (its layers count, and the imports are read from it).</param>
     /// <param name="text">The text.</param>
     /// <returns>The model with its diagnostics.</returns>
-    public static AmpleDocument Parse(SpecData spec, string projectRoot, string text) =>
-        Parser.Parse(text ?? string.Empty, spec, new ParseOptions
-        {
-            RequireProjectLine = false,
-            ComponentFile = true,
-            ReadFile = Reader(projectRoot),
-            ProjectStrict = Ample.Engine.Modules.ModuleService.ProjectStrictAt(projectRoot),
-        });
-
-    /// <summary>Reads a project file by its relative path for an import; a path that leaves the project (or a link that leads out) gives null.</summary>
-    /// <param name="projectRoot">The project folder.</param>
-    /// <returns>The reader.</returns>
-    public static Func<string, string?> Reader(string projectRoot) => relative =>
+    public static AmpleDocument Parse(StudioSession session, string text)
     {
-        try
-        {
-            string full = Ample.Audio.IO.ProjectPath.Resolve(new Ample.Audio.IO.PhysicalFileSystem(), projectRoot, relative);
-            return Ample.Audio.IO.ProjectPath.ReadImportText(full);
-        }
-        catch (Exception ex) when (ex is ArgumentException or UnauthorizedAccessException or IOException or NotSupportedException or Ample.Core.Abstractions.AmpleException)
-        {
-            return null;   // outside the project, a link out, or unreadable: the import reports it as not found
-        }
-    };
+        ArgumentNullException.ThrowIfNull(session);
+        return Parser.Parse(text ?? string.Empty, session.Spec, session.ComponentFileOptions());
+    }
 
     /// <summary>
     /// The proposals inside an attribute that is still being typed (<c>#[</c> or <c>#[Wid</c>, or the widget of <c>#[Widget(</c>): the attribute names, or the widgets. Null when the caret

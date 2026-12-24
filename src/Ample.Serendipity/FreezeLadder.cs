@@ -102,7 +102,7 @@ public interface IVariantControls
 }
 
 /// <summary>
-/// The freeze ladder of a block (plan/native-studio-gaps.md I8, the web's <c>web/app/controls.js</c>): free, seeds, plan (the melody) and take (baked), written in the block's
+/// The freeze ladder of a block (plan/native-studio-gaps.md I8, twin of <c>web/lib/freeze-ladder.mjs</c>): free, seeds, plan (the melody) and take (baked), written in the block's
 /// header (<c>freeze seeds</c>, <c>freeze plan</c>, the flag <c>bake</c>), and the texts that say what each level and a seed change does.
 /// </summary>
 public static class FreezeLadder

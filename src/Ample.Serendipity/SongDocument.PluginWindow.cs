@@ -21,7 +21,7 @@ public sealed partial class SongDocument
     {
         InstalledPlugin? plugin = InstalledFor(block);
         if (plugin?.Foreign is { HasWindow: true }) yield return ("Plugin window…", string.Empty, () => _ = OpenPluginWindowAsync(block.Name));
-        if (plugin is not null && new StandardHost().Status(block, ProjectRoot).State == "outdated")
+        if (plugin is not null && new StandardHost().Status(block, ProjectRoot, AmpleVersions.Of(Parsed?.Project)).State == "outdated")
         {
             yield return ("Render again with this version", string.Empty, () => AcceptPluginVersion(block));
         }
@@ -34,8 +34,9 @@ public sealed partial class SongDocument
     /// <summary>Lets the blocks of a plugin be rendered again with the binary that is installed now.</summary>
     internal void AcceptPluginVersion(BlockNode block)
     {
-        PluginToolprints.Accept(ProjectRoot, StandardHost.Value(block, "plugin"));
-        StatusChanged?.Invoke("The next build renders the blocks of " + StandardHost.Value(block, "plugin") + " with the installed version.");
+        string plugin = StandardHost.Value(block, "plugin");
+        PluginToolprints.Accept(ProjectRoot, Vst3Host.PrintName(plugin, Vst3Host.IsLegacy(block, AmpleVersions.Of(Parsed?.Project))));
+        StatusChanged?.Invoke("The next build renders the blocks of " + plugin + " with the installed version.");
     }
 
     /// <summary>Opens the window that lists the plugins and their scan folders.</summary>
@@ -50,6 +51,7 @@ public sealed partial class SongDocument
     /// <returns>A task that ends when the window is open.</returns>
     internal async Task OpenPluginWindowAsync(string block)
     {
+        if (Refused("Open the plugin window, whose knobs write into the song")) return;
         if (pluginWindows.ContainsKey(block)) return;
         if (Parsed?.Blocks.FirstOrDefault(b => b.Name == block) is not { } node || InstalledFor(node) is not { } plugin)
         {
@@ -79,11 +81,20 @@ public sealed partial class SongDocument
             }
 
             PluginEditorHandle session;
+            bool forWindow = false;
             try
             {
                 // the window opens in the process that plays the block when that plugin can (its edits then reach the sound there); else in a process of its own
+                PluginLiveSession? running = PluginLiveSessions.FindFor(ProjectRoot, block);
+                if (running is null && plugin.Kind == "instrument")
+                {
+                    // nothing plays the block yet: the window starts the plugin the song and the keys will play, so there is one
+                    running = await Task.Run(() => StartForWindow(plugin, node)).ConfigureAwait(true);
+                    forWindow = running is not null;
+                }
+
                 PluginLiveSession? shared = await PluginEditorChoice.TryShareAsync(
-                    PluginLiveSessions.FindFor(ProjectRoot, block), title, owner, frame is not null, CancellationToken.None).ConfigureAwait(true);
+                    running, title, owner, frame is not null, CancellationToken.None).ConfigureAwait(true);
                 if (shared is not null)
                 {
                     session = PluginEditorHandle.OfShared(shared);
@@ -140,6 +151,9 @@ public sealed partial class SongDocument
                 await KeepStateAsync(block, session).ConfigureAwait(true);
                 pluginWindows.Remove(block);
                 session.Dispose();
+                // nobody played it
+                bool unused = forWindow && PluginLiveSessions.FindFor(ProjectRoot, block) is { Notes: { Used: false, Wanted: false } };
+                if (unused) PluginLiveSessions.For(ProjectRoot).Close(ProjectRoot, block);
                 frame?.Close();
             }
 
@@ -154,6 +168,26 @@ public sealed partial class SongDocument
         catch (Exception ex) when (ex is AmpleException or IOException or InvalidOperationException or System.ComponentModel.Win32Exception)
         {
             StatusChanged?.Invoke("The plugin window did not open: " + ex.Message);
+        }
+    }
+
+    // the running plugin of an instrument, or null when it cannot start or cannot show its window in that process
+    private PluginLiveSession? StartForWindow(InstalledPlugin plugin, BlockNode node)
+    {
+        try
+        {
+            if (Parsed is not { } song) return null;
+            Ample.Audio.Streaming.StreamTiming timing = Playback.FusePlan.TimingOf(song, 1);
+            double tempo = 60.0 * timing.SongRate * timing.BeatsPerBar / Math.Max(1, timing.SamplesPerBar);
+            PluginLiveSession made = PluginLiveInstrument.SessionOf(
+                plugin, node, ProjectRoot, timing.SongRate, tempo, Ample.Engine.Engine.BuildEngine.RenderSeed(song, node), CancellationToken.None);
+            if (made.SharedEditor) return made;
+            PluginLiveSessions.For(ProjectRoot).Close(ProjectRoot, node.Name);
+            return null;
+        }
+        catch (Exception ex) when (ex is AmpleException or IOException or InvalidOperationException)
+        {
+            return null;   // the window starts it in a process of its own and says what is wrong
         }
     }
 

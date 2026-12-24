@@ -32,6 +32,7 @@ export const EXCLUDED = [
   /^web\/lib\/note-catalog\.mjs$/,   // made by tools/gen-note-catalog.mjs from spec/note-ops.json
   /^src\/Ample\.Language\/OldChoicesData\.cs$/,   // spec/old-choices.json as C# text (OldChoicesTests keeps it equal): a doc is one JSON string
   /^made\//,   // the private sources of made.ample-koda.dev: production code kept as it was made, never public (made/README.md)
+  /^research\//,   // mock-ups kept as they were made, a source for design work and never shipped (research/ux-lab/README.md)
 ];
 
 export const limitsOf = (file) => {

@@ -95,6 +95,7 @@ public sealed class RetuneTests
 
     [Theory]
     [MemberData(nameof(Changes))]
+    [Trait("Speed", "Slow")]
     public void New_values_keep_the_state_and_reach_the_new_twin(string type, string before, string after, int settleMs)
     {
         int cut = 2 * Rate, frames = cut + (settleMs * Rate / 1000) + Rate;

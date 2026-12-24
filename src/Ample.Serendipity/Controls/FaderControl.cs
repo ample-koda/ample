@@ -82,7 +82,7 @@ public sealed class FaderControl : FrameworkElement
         double length = Horizontal ? ActualWidth : ActualHeight, thickness = Horizontal ? ActualHeight : ActualWidth;
         // draw upright (low end at the bottom), then lay it down for the horizontal one
         if (Horizontal) dc.PushTransform(new MatrixTransform(0, 1, -1, 0, length, 0));
-        double x = thickness / 2, top = Pad, bottom = length - Pad, cap = bottom - ((bottom - top) * position);
+        double x = thickness / 2, top = Pad, bottom = Math.Max(top, length - Pad), cap = bottom - ((bottom - top) * position);
         if (Alt) DrawChannel(dc, x, top, bottom, cap);
         else DrawRecessed(dc, x, top, bottom, cap);
         if (Horizontal) dc.Pop();

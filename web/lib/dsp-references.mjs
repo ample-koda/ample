@@ -49,6 +49,7 @@ import { renderSongModal } from './modal-song.mjs';
 import { renderSongPhysical } from './physical-song.mjs';
 import { renderSongEPiano } from './mda-epiano-song.mjs';
 import { renderSongDX10 } from './mda-dx10-song.mjs';
+import { renderSongOpl } from './opl-song.mjs';
 import { renderSongClick, renderSongImportAudio, renderSongAmbience } from './dsp-song-sources.mjs';
 import { duckAudio } from './clientside-duck.mjs';
 import { trimAudio } from './clientside-trim.mjs';
@@ -145,6 +146,7 @@ export const OFFLINE_REFERENCES = {
   physical: (audio, params) => renderSongPhysical(params.song, null, 44100, params.bars ?? 1),
   'mda-epiano': (audio, params) => renderSongEPiano(params.song, null, 44100, params.bars ?? 1),
   'mda-dx10': (audio, params) => renderSongDX10(params.song, null, 44100, params.bars ?? 1),
+  opl: (audio, params) => renderSongOpl(params.song, null, 44100, params.bars ?? 1),
   talkbox: (audio, params) => renderSongTalkbox(params.song, null, songFiles(params)),
   // part 5: the sources, the block 'fx' of a song with the file read as the build reads it (dsp-song-sources.mjs)
   click: (audio, params) => renderSongClick(params.song),
@@ -265,6 +267,9 @@ export const CONFORMANCE_PARAMS = {
   'bus~fader-fixed': { gain: 'auto(0.05s:0, 0.3s:-12)', fader: '42.19 %', 'fader-curve': 'nectar' },
   'mixer~fader-fixed': { fader: '42.19 %', 'fader-curve': 'nectar' },
   'mixer~fader-linear': { fader: 'auto(0.05s:100, 0.35s:20)' },
+  // the level and pan of one input as a curve; a send has two outputs and no vector: its numbers are in spec-tests/nectar/channel-curves.json, read by C# and JS
+  'mixer~channel-curve': { gain1: 'auto(0.05s:0, 0.3s:-12)', pan1: 'auto(0.05s:-20, 0.35s:20)' },
+  'bus~channel-curve': { gain: '-2 dB', gain1: 'lfo(2, -12, 0)', pan1: '16' },
   'volume~fader-fixed': { gain: 'auto(0.05s:0, 0.3s:-12)', fader: '37.5 %', 'fader-curve': 'nectar' },
   'volume~auto': { gain: 'auto(0.05s:0, 0.2s:-18, 0.35s:-3)' }, 'volume~fadeout': { gain: 'fadeout(0.1s, 0.25s, equal)' }, 'volume~fadein': { gain: 'fadein(0.05s, 0.3s, exp)' }, 'volume~lfo': { gain: 'lfo(2, -12, 0)' }, 'volume~fractional': { gain: '-12.041 dB' },
   'chorus~deep': { depth: '12', period: '700 ms', mix: '70' },
@@ -590,7 +595,23 @@ const SAMPLER = (body, copyFiles = SAMPLER_SAMPLE, masterSeed = 17) => ({ song: 
 // two seconds of drum hits (tools/dsp-fixtures/hits.wav) for the transient slices
 const HITS = (body) => ({ song: SAMPLER_SONG(body).replace('file recordings/guitar-c4.wav', 'file recordings/hits.wav'),
   copyFiles: { 'recordings/hits.wav': 'tools/dsp-fixtures/hits.wav' } });
+// what a new note does to the one before it, the loop of a held key and a tuning (B26); the melody of the duplicate case strikes one key twice
+const SCALE = { 'scales/19.scl': 'tools/dsp-fixtures/19-tone.scl' };
+const TWICE = (made) => ({ ...made, song: made.song.replace('melody C4:1 E4:1 G4:1', 'melody C4:1 E4:0.5 C4:1.5 G4:1') });
+const RINGS = '  amp { attack 5 ms  release 900 ms }' + NL;
 Object.assign(CONFORMANCE_SONGS, {
+  'synth~new-note-cut': { song: FM_SONG('  osc 1 { wave saw }' + NL + RINGS + '  voice { new-note cut }' + NL) },
+  'synth~new-note-off': { song: FM_SONG('  osc 1 { wave saw }' + NL + RINGS + '  voice { new-note off  duplicate note  duplicate-action cut }' + NL) },
+  'synth~new-note-fade': { song: FM_SONG('  osc 1 { wave saw }' + NL + RINGS + '  voice { new-note fade  fade-out 180 ms }' + NL) },
+  'synth~tuning': { song: FM_SONG('  osc 1 { wave saw }' + NL + '  op 1 { ratio 2  output 40 % }' + NL + '  voice { tuning scales/19.scl  tuning-root 60 }' + NL), copyFiles: SCALE },
+  'sampler~sustain-loop': SAMPLER('  sustain-loop { mode ping-pong  start 80 ms  end 200 ms }' + NL + '  loop { mode forward  start 300 ms  end 450 ms  crossfade 20 ms }' + NL
+    + '  amp { release 400 ms }' + NL),
+  'sampler~sustain-loop-alone': SAMPLER('  sustain-loop { mode forward  start 100 ms  end 150 ms }' + NL + '  amp { release 600 ms }' + NL),
+  'sampler~new-note-cut': SAMPLER(RINGS + '  voice { new-note cut }' + NL),
+  'sampler~new-note-fade': SAMPLER(RINGS + '  voice { new-note fade  fade-out 180 ms }' + NL),
+  'sampler~duplicate-cut': TWICE(SAMPLER(RINGS + '  voice { duplicate note }' + NL)),
+  'sampler~duplicate-off': TWICE(SAMPLER(RINGS + '  voice { duplicate sample  duplicate-action off }' + NL)),
+  'sampler~tuning': SAMPLER('  voice { tuning scales/19.scl  tuning-root 62 }' + NL, { ...SAMPLER_SAMPLE, ...SCALE }),
   'sampler~loop': SAMPLER('  loop { mode ping-pong  start 300 ms  end 700 ms  crossfade 40 ms }' + NL),
   'sampler~filter': SAMPLER('  filter 1 { type lowpass  cutoff 1500 Hz  resonance 30 %  key-tracking 50 % }' + NL
     + '  env 1 { attack 0 ms  decay 300 ms  sustain 0 % }' + NL
@@ -815,6 +836,17 @@ Object.assign(CONFORMANCE_SONGS, {
   'mda-dx10~knobs': { song: DX10_SONG('  preset e-bass' + NL + '  octave 1' + NL + '  tune -30 cents' + NL + '  coarse 30 %' + NL + '  fine 70 %' + NL + '  mod-thru 40 %' + NL) },
   'mda-dx10~off': { song: DX10_SONG('  enabled off' + NL) },
 });
+// the opl block: the chip of the tracker core, so the twin gives the bits of the build. An ample 1 song keeps its take in 16 bits
+const OPL_SONG = (body, melody = 'C4:1 E4:1 G4:1 C5:1') => EPIANO_SONG(body, melody).replace('mda-epiano fx {', 'opl fx {');
+Object.assign(CONFORMANCE_SONGS, {
+  opl: { song: OPL_SONG('') },
+  'opl~organ-depths': { song: OPL_SONG('  preset wide-organ' + NL + '  gain -6 dB' + NL + '  voice { tremolo-depth high  vibrato-depth high }' + NL,
+    'C3:0.5 G3:0.5 C4:0.5 E4:0.5 G4:1 C6:1') },
+  'opl~operators': { song: OPL_SONG('  voice { feedback 5 }' + NL + '  op 1 { ratio 3  level 14  wave 1  decay 8 }' + NL
+    + '  op 2 { attack 9  release 4  vibrato on  key-scale-level 2 }' + NL) },
+  'opl~bytes-few-voices': { song: OPL_SONG('  file "21 31 4F 00 F2 D2 52 73 00 00 0C 00"' + NL + '  voice { voices 1 }' + NL, 'C4:0.5 E4:0.5 G4:0.5 C5:0.5 E5:1 C3:1') },
+  'opl~off': { song: OPL_SONG('  enabled off' + NL) },
+});
 Object.assign(CONFORMANCE_PARAMS, CONFORMANCE_SONGS);
 
 /** The block type of a conformance key ('pan~lfo' is a pan block). */
@@ -868,6 +900,7 @@ Object.assign(CONFORMANCE_SONGS, {
   'macro~bend': { song: MACRO_SONG('').replace(/(  bars 1\n)/, '$1' + BEND_CURVE) }, 'macro~bend-notes': { song: withNoteBends(MACRO_SONG('')) },
   'modal~bend': { song: MODAL_SONG('').replace(/(  bars 1\n)/, '$1' + BEND_CURVE) },
   'mda-epiano~bend': { song: EPIANO_SONG('').replace(/(  bars 1\n)/, '$1' + BEND_CURVE) }, 'mda-dx10~bend-notes': { song: withNoteBends(DX10_SONG('')) },
+  'opl~bend-notes': { song: withNoteBends(OPL_SONG('')) },
   'physical~bend': { song: PHYSICAL_SONG('').replace(/(  bars 1\n)/, '$1' + BEND_CURVE) },
   'sampler~bend': { ...SAMPLER('  gain -5 dB' + NL + SAMPLER_AMP), song: SAMPLER('  gain -5 dB' + NL + SAMPLER_AMP).song.replace(/(  bars 1\n)/, '$1' + BEND_CURVE) },
   'sequencer~bend': { song: SEQUENCER_SONG('  gain -5 dB' + NL).replace('1:1:1:64:100 1:2:1:67:100', '1:1:1:64:100;bend=-200 1:2:1:67:100;bend=300') },
@@ -875,7 +908,8 @@ Object.assign(CONFORMANCE_SONGS, {
 Object.assign(CONFORMANCE_PARAMS, CONFORMANCE_SONGS);
 
 /** The song twins of the blocks that play notes, each followed by the bend step of the build (PitchBend.Apply runs after every renderer with a midi input, #2789). */
-export const BENT_SONG_KINDS = ['synth', 'sampler', 'piano', 'bass', 'guitar', 'vocoder', 'talkbox', 'macro', 'modal', 'physical', 'mda-epiano', 'mda-dx10'];
+export const BENT_SONG_KINDS = ['synth', 'sampler', 'piano', 'bass', 'guitar', 'vocoder', 'talkbox', 'macro', 'modal', 'physical', 'mda-epiano', 'mda-dx10',
+  'opl'];
 for (const kind of BENT_SONG_KINDS) {
   for (const table of [OFFLINE_REFERENCES, PARITY_REFERENCES]) {
     const render = table[kind];

@@ -15,7 +15,7 @@ test('every template has a live class and no stale entries remain', () => {
 });
 
 // instruments that play live notes from their own engine (a worklet), not through the live effect graph the livePreview flag names
-const LIVE_INSTRUMENTS = new Set(['delay-llama', 'physical', 'modal', 'mda-epiano', 'mda-dx10', 'mda-piano']);   // instruments with their own live worklet
+const LIVE_INSTRUMENTS = new Set(['delay-llama', 'physical', 'modal', 'mda-epiano', 'mda-dx10', 'mda-piano', 'opl']);   // instruments with their own live worklet
 
 test('the class agrees with the livePreview flag of the template', () => {
   for (const { id, json } of templates) {

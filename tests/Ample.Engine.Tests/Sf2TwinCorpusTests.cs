@@ -174,6 +174,7 @@ public sealed class Sf2TwinCorpusTests : IDisposable
     }
 
     [Fact]
+    [Trait("Speed", "Slow")]
     public async Task The_browser_twin_corpus_is_the_build()
     {
         string corpus = Corpus();

@@ -232,6 +232,33 @@ public static class Automation
     }
 
     /// <summary>
+    /// Whether a value of a curve is written with a decimal point (<c>auto(1:-33.33, 2:0)</c>, <c>lfo(4, -0.5, 0.5)</c>); a bar with decimals is no such value.
+    /// A reader that joined whole numbers before asks this, so a curve of whole numbers keeps its arithmetic and its samples. JavaScript twin: a text that
+    /// <c>panPoints</c> does not read as whole numbers.
+    /// </summary>
+    /// <param name="text">The curve.</param>
+    /// <returns>True when a value has a decimal point.</returns>
+    public static bool HasDecimalValues(string text)
+    {
+        string t = text.Trim();
+        if (ControlBinding.Is(t) || !t.EndsWith(')')) return false;
+        if (Ample.Language.AutoPoints.TrySplit(t, true, out List<(string Position, string Value)> points))
+        {
+            foreach ((_, string written) in points)
+            {
+                AutomationShapes.Split(written, out string value, out _);
+                if (value.Contains('.', StringComparison.Ordinal)) return true;
+            }
+
+            return false;
+        }
+
+        // the first number of an lfo and the first four of an env count bars
+        int bars = t.StartsWith("lfo(", StringComparison.Ordinal) ? 1 : t.StartsWith("env(", StringComparison.Ordinal) ? 4 : -1;
+        return bars > 0 && t[4..^1].Split(',').Skip(bars).Any(v => v.Contains('.', StringComparison.Ordinal));
+    }
+
+    /// <summary>
     /// A curve in hundredths. Points that are all whole numbers are joined in whole numbers first (the arithmetic from before decimals were read), so such a
     /// curve gives the same samples as it always did.
     /// </summary>

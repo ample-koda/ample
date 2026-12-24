@@ -74,6 +74,7 @@ public sealed class PeaksTests
     }
 
     [Fact]
+    [Trait("Speed", "Slow")]
     public void A_ten_minute_take_is_summarised_in_one_pass_without_being_held_in_memory()
     {
         using SineWav wav = new(600);

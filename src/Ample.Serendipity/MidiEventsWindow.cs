@@ -19,8 +19,6 @@ public sealed record MidiEventLine(int Track, long Tick, string Place, string Ki
 /// <summary>The track events of a MIDI file as lines (plan/native-studio-gaps.md I14, the web's <c>midi-events.js</c>): notes paired by note on, controllers, programs, tempo and meta.</summary>
 public static class MidiEventsModel
 {
-    private static readonly string[] Names = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
-
     /// <summary>The lines of a file, in time order, at most <paramref name="limit"/>.</summary>
     /// <param name="file">The parsed file.</param>
     /// <param name="limit">The most lines.</param>
@@ -47,7 +45,7 @@ public static class MidiEventsModel
 
     /// <summary>The name of a MIDI note (60 is C4).</summary>
     /// <param name="note">The note.</param>
-    public static string NoteName(int note) => Names[((note % 12) + 12) % 12] + ((note / 12) - 1).ToString(CultureInfo.InvariantCulture);
+    public static string NoteName(int note) => PitchNames.Shown(note);
 
     private static string KindText(SmfEvent e) => e.Kind switch
     {

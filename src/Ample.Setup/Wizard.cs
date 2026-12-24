@@ -18,6 +18,12 @@ namespace Ample.Setup
     /// </summary>
     internal sealed partial class Wizard : Form
     {
+        /// <summary>Gets or sets whether the window is shown without taking the focus (the --shot pictures).</summary>
+        internal bool Quiet { get; set; }
+
+        /// <inheritdoc/>
+        protected override bool ShowWithoutActivation => Quiet;
+
         private static readonly Color Back = Color.FromArgb(24, 22, 38);
         private static readonly Color Card = Color.FromArgb(36, 33, 56);
         private static readonly Color Ink = Color.FromArgb(235, 232, 248);
@@ -107,10 +113,15 @@ namespace Ample.Setup
             BackColor = Back;
             ForeColor = Ink;
             Font = new Font("Segoe UI", 9.5f);
-            FormBorderStyle = FormBorderStyle.FixedDialog;
+            // the window can be made taller (not wider: the rows of the lists are measured for this width); the lists get the extra room
+            FormBorderStyle = FormBorderStyle.Sizable;
             MaximizeBox = false;
             StartPosition = FormStartPosition.CenterScreen;
-            ClientSize = new Size(560, 380);
+            ClientSize = new Size(560, RestHeight);
+            MinimumSize = Size;
+            MaximumSize = new Size(Width, Math.Max(Height, Screen.PrimaryScreen.WorkingArea.Height));
+            Resize += (s, e) => LayoutHeight();
+            ResizeEnd += (s, e) => { if (page >= 0 && page < pages.Count && pages[page] != packsPage) restHeight = ClientSize.Height; };
             try { Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath); } catch (Exception) { /* no icon is fine */ }
 
             Panel banner = new Panel { Dock = DockStyle.Top, Height = 58, BackColor = Card };
@@ -127,6 +138,10 @@ namespace Ample.Setup
             healthPage = HealthPage(); pages.Add(healthPage);
             extrasPage = ExtrasPage(); pages.Add(extrasPage);
             packsPage = PacksPage(); pages.Add(packsPage);
+            vlcRoot = VlcPlugin.PluginRoot(installFolder);
+            // only when the plugin is installed and a VLC on this PC can take it: without one there is nothing to set up
+            List<VlcInstall> vlcs = vlcRoot != null ? VlcPlugin.Find().Where(v => v.Target != null).ToList() : new List<VlcInstall>();
+            if (vlcs.Count > 0) { vlcPage = VlcPage(vlcs); pages.Add(vlcPage); }
             actionsPage = ActionsPage(); pages.Add(actionsPage);
             resultPage = ResultPage(); pages.Add(resultPage);
             foreach (Control p in pages) { p.Location = new Point(16, 68); p.Size = new Size(528, 258); p.Visible = false; Controls.Add(p); }
@@ -391,7 +406,9 @@ namespace Ample.Setup
             StartPlan plan = StartPlan.For(webPresent, nativePresent, openInSerendipity.Checked, doAmple, mode);
             List<Fix> fixes = SelectedFixes;
             fixes.AddRange(PackFixes());
-            await Task.Run(() => RunSteps(choice, name, secret, fixes, doAmple, doHub, plan));
+            fixes.AddRange(VlcFixes());
+            VlcSettings vlcChosen = vlcPage != null ? VlcChosen() : null;
+            await Task.Run(() => { SaveVlcSettings(vlcChosen); RunSteps(choice, name, secret, fixes, doAmple, doHub, plan); });
             finished = true;
             running = false; cancel.Text = "Cancel"; cancel.Enabled = true;
             Show(pages.Count - 1);
@@ -665,7 +682,7 @@ namespace Ample.Setup
                 Say(heading); Progress(fix.Kind == "pack" ? 0 : -1);
                 Action<int, string> report = (percent, text) => { Progress(percent); Say(heading + "\r\n" + text); };
                 string problem = fix.Admin
-                    ? FixRunner.RunElevated(fix, ample, home, report)
+                    ? FixRunner.RunElevated(fix, report)
                     : FixRunner.Run(fix, ample, home, report, runCancel.Token);
                 Log(problem == null ? "OK  " + fix.Title : "FAILED  " + fix.Title + ": " + problem);
                 done++;

@@ -1,0 +1,22 @@
+{
+  "about": "The commands both Studios have under one name (plan/nectar/CONTRACTS.md), with the keys of the Nectar workflow. studio: the id and the keys in src/Ample.Serendipity/KeyMap.cs; web: the keys in web/lib/key-sets.mjs. Where the two differ, a browser keeps the key for itself. A command without keys in the AMPLE workflow has newInAmple true: a person who never chose gets no new key.",
+  "commands": [
+    { "id": "pattern-song", "studio": ["pattern-song", "L"], "web": ["L"], "newInAmple": true },
+    { "id": "record", "studio": ["record", "R"], "web": ["R"], "newInAmple": true },
+    { "id": "metronome", "studio": ["metronome", "Ctrl+M"], "web": ["Ctrl+M"], "newInAmple": true },
+    { "id": "count-in", "studio": ["count-in", "Ctrl+P"], "web": ["Ctrl+P"], "newInAmple": true },
+    { "id": "typing-keyboard", "studio": ["typing-keyboard", "Ctrl+T"], "web": ["Alt+Shift+T"], "newInAmple": true },
+    { "id": "view-rack", "studio": ["view-rack", "F6"], "web": ["F6"], "newInAmple": false },
+    { "id": "view-playlist", "studio": ["view-playlist", "F5"], "web": ["F5"], "newInAmple": false },
+    { "id": "view-roll", "studio": ["view-roll", "F7"], "web": ["F7"], "newInAmple": false },
+    { "id": "view-browser", "studio": ["view-toolbox", "F8"], "web": ["F8", "/"], "newInAmple": false },
+    { "id": "view-mixer", "studio": ["view-mixer", "F9"], "web": ["F9"], "newInAmple": false },
+    { "id": "export-wav", "studio": ["export-wav", "Ctrl+R"], "web": ["Ctrl+R"], "newInAmple": true },
+    { "id": "export-mp3", "studio": ["export-mp3", "Ctrl+Shift+R"], "web": ["Ctrl+Shift+R"], "newInAmple": true },
+    { "id": "save-new-version", "studio": ["save-new-version", "Ctrl+N"], "web": ["Alt+Shift+N"], "newInAmple": true },
+    { "id": "close-windows", "studio": ["close-windows", "F12"], "web": ["F12"], "newInAmple": true },
+    { "id": "play-pause", "studio": ["play-pause", "Space"], "web": ["Space"], "newInAmple": false },
+    { "id": "duplicate", "studio": ["board-duplicate", "Ctrl+B"], "web": ["Ctrl+B"], "newInAmple": false },
+    { "id": "deselect", "studio": ["board-deselect", "Ctrl+D"], "web": ["Ctrl+D"], "newInAmple": true }
+  ]
+}

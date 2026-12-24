@@ -20,7 +20,8 @@ namespace Ample.Server;
 /// </summary>
 internal static class AiContext
 {
-    private static readonly string[] TextExtensions = [".amplet", ".ampleseq", ".seq", ".lyr", ".lrc", ".amplelrc", ".chordpro", ".chords", ".module", ".amplec", ".txt", ".md", ".csv", ".json"];
+    private static readonly string[] TextExtensions = [".amplet", ".ampleseq", ".seq", ".lyr", ".lrc", ".amplelrc", ".chordpro", ".chords", ".module", ".amplec", ".ampletracker",
+        ".txt", ".md", ".csv", ".json"];
 
     /// <summary>A path as an agent writes it: the copy it works in calls the project "project", the project itself does not.</summary>
     public static string Norm(string path)
@@ -38,12 +39,12 @@ internal static class AiContext
     public static async Task<JsonObject> AnalyzeAsync(ProjectSession s, string path, string block, string with, CancellationToken ct)
     {
         DocSession d = await s.DocAsync(Norm(path), ct).ConfigureAwait(false);
-        AmpleDocument parsed = s.ParseExpanded(d);
+        AmpleDocument parsed = s.ParseExpanded(d, ct);
         IReadOnlyList<IBlockRenderer> renderers = await s.RenderersAsync(ct).ConfigureAwait(false);
         ControlService control = s.NewControl(parsed, renderers);
         BuildReport report = await s.Engine.BuildAsync(parsed, new BuildOptions("bake", null, null, 0, renderers, null, control, null, null) { PlanOnly = true }, ct).ConfigureAwait(false);
         string take = report.Blocks.FirstOrDefault(b => b.Block == block)?.TakeId ?? throw new AmpleException("AMP5458", $"The block {block} has no built audio yet (the song must be built first; the user can do that with Build).");
-        AnalysisRecord record = new AnalysisService(s.Bank, s.Root).Analyze(take, with, "{}");
+        AnalysisRecord record = new AnalysisService(s.Bank, s.Root).Analyze(take, with, "{}", cancellationToken: ct);
         return new JsonObject { ["block"] = block, ["analyser"] = record.Analyzer, ["version"] = record.Version, ["result"] = JsonNode.Parse(record.Json) };
     }
 
@@ -130,7 +131,7 @@ internal static class AiContext
     /// <param name="filesLimit">How many matching files to return at most (default 300, capped at 2000).</param>
     public static JsonObject Project(ProjectSession s, string? filesQuery = null, string? filesKind = null, string? filesExt = null, int filesOffset = 0, int? filesLimit = null)
     {
-        ProjectManifest m = ProjectFile.Parse(File.ReadAllText(Path.Combine(s.Root, ProjectLayout.AmpleFolder, ProjectLayout.ProjectFile)));
+        ProjectManifest m = ProjectFile.Load(Path.Combine(s.Root, ProjectLayout.AmpleFolder, ProjectLayout.ProjectFile));
         string? wantExt = string.IsNullOrWhiteSpace(filesExt) ? null : "." + filesExt.Trim().TrimStart('.');
         List<(string Rel, string Kind, long Size)> matched = [];
         foreach (string f in Ample.Audio.IO.LinkWalk.Files(s.Root))
@@ -194,8 +195,11 @@ internal static class AiContext
             ["audioPacksNote"] = "The sets of AMPLE's own audio packs that are installed on this machine (ample packs install): the value a drums block "
                 + "writes as kit, or an instrument as set, and a tip measured for that set (voices, range, level). A tip suggests; it changes nothing "
                 + "by itself. Sets without a tip and packs that are not installed are not listed (ample packs available lists them all).",
+            ["drumKitsNote"] = "The old drum kit of AMPLE 0.1.32 (kit ample-legacy-v0.1.32, also written builtin or kit/tape) exists only for old songs and is discouraged: "
+                + "never write it in new work or suggest it, unless the person asks for it by name. Use ample-circuit (the default), 808, 909, chip, an installed pack or a sample kit.",
             ["aceGenerationBaseline"] = AceBaseline(),
-            ["note"] = "Songs are the .amplet files. Sequences are .ampleseq or .seq files. Everything marked binary (audio, samples) is not for you to read or change.",
+            ["note"] = "Songs are the .amplet files. Sequences are .ampleseq or .seq files, tracker music that can be edited is .ampletracker. "
+                + "Everything marked binary (audio, samples) is not for you to read or change.",
             ["totalFiles"] = matched.Count,
             ["filesOffset"] = offset,
             ["filesLimit"] = limit,
@@ -447,7 +451,8 @@ internal static class AiContext
     {
         AmpleDocument doc = s.Modules().ParseExpanded(songText, s.Spec);
         double tempo = doc.Project?.Tempo is > 0 ? doc.Project.Tempo : 120;
-        double bar = 240.0 / tempo;
+        double Seconds(int at) => SongPlaces.SecondsAt(doc.Project, at);
+        bool changes = SongPlaces.Changes(doc.Project);
         Dictionary<string, BlockNode> by = doc.Blocks.Where(b => !b.Skipped).GroupBy(b => b.Name).ToDictionary(g => g.Key, g => g.First(), StringComparer.Ordinal);
         BlockNode? master = doc.Blocks.LastOrDefault(b => !b.Skipped && b.Type == "master");
         HashSet<string> active = master is null ? [] : [master.Name, .. Walk(by, master.Name, forward: false)];
@@ -458,7 +463,15 @@ internal static class AiContext
             foreach (Part p in b.Parts)
             {
                 lastBar = Math.Max(lastBar, p.At + p.Length - 1);
-                placements.Add(new JsonObject { ["block"] = b.Name, ["type"] = b.Type, ["at"] = p.At, ["for"] = p.Length, ["startSeconds"] = Math.Round((p.At - 1) * bar, 2), ["endSeconds"] = Math.Round((p.At - 1 + p.Length) * bar, 2) });
+                placements.Add(new JsonObject
+                {
+                    ["block"] = b.Name,
+                    ["type"] = b.Type,
+                    ["at"] = p.At,
+                    ["for"] = p.Length,
+                    ["startSeconds"] = Math.Round(Seconds(p.At), 2),
+                    ["endSeconds"] = Math.Round(Seconds(p.At + p.Length), 2),
+                });
             }
         }
 
@@ -468,17 +481,18 @@ internal static class AiContext
         return new JsonObject
         {
             ["tempoBpm"] = tempo,
-            ["barSeconds"] = Math.Round(bar, 3),
+            ["barSeconds"] = Math.Round(Seconds(2), 3),
+            ["laterTemposAndMeters"] = changes ? new JsonArray([.. doc.Project!.Timeline!.Entries.Select(e => (JsonNode)e.ToString())]) : null,
             ["lastBar"] = lastBar,
-            ["lengthOfTheArrangementSeconds"] = Math.Round(lastBar * bar, 2),
+            ["lengthOfTheArrangementSeconds"] = Math.Round(Seconds(lastBar + 1), 2),
             ["master"] = master?.Name,
             ["slice"] = sliceFrom is null && sliceTo is null ? null : new JsonObject { ["fromBar"] = from, ["toBar"] = to },
             ["effectiveBars"] = effectiveBars,
-            ["effectiveSecondsFromTheText"] = Math.Round(effectiveBars * bar, 2),
+            ["effectiveSecondsFromTheText"] = Math.Round(Seconds(from + effectiveBars) - Seconds(from), 2),
             ["placements"] = placements,
             ["notPlaced"] = new JsonArray([.. doc.Blocks.Where(b => !b.Skipped && active.Contains(b.Name) && b.Parts.Count == 0 && b.Type != "master").Select(b => (JsonNode)b.Name).Take(40)]),
             ["notReachingTheMaster"] = new JsonArray([.. doc.Blocks.Where(b => !b.Skipped && !active.Contains(b.Name)).Select(b => (JsonNode)b.Name).Take(40)]),
-            ["note"] = "Seconds from the text assume bars of 4 beats; 'measured' (ample_arrangement measure=true) is the real length of the built master.",
+            ["note"] = "Seconds from the text follow the tempo and the meter of the song; 'measured' (ample_arrangement measure=true) is the real length of the built master.",
         };
     }
 
@@ -630,7 +644,14 @@ internal static class AiContext
         return new JsonObject
         {
             ["path"] = path,
-            ["project"] = doc.Project is null ? null : new JsonObject { ["name"] = doc.Project.Name, ["tempo"] = doc.Project.Tempo, ["masterSeed"] = doc.Project.MasterSeed.ToString(CultureInfo.InvariantCulture) },
+            ["project"] = doc.Project is null ? null : new JsonObject
+            {
+                ["name"] = doc.Project.Name,
+                ["tempo"] = doc.Project.Tempo,
+                ["masterSeed"] = doc.Project.MasterSeed.ToString(CultureInfo.InvariantCulture),
+                ["meter"] = $"{doc.Project.MeterNumerator}/{doc.Project.MeterDenominator}",
+                ["laterTemposAndMeters"] = new JsonArray([.. (doc.Project.Timeline?.Entries ?? []).Select(e => (JsonNode)e.ToString())]),
+            },
             ["unsavedChanges"] = d is not null && d.Text != d.Saved,
             ["source"] = proposal is null ? "the current working copy of the project" : "your proposal (the files of your working folder)",
             ["blocks"] = new JsonArray([.. doc.Blocks.Where(b => !b.Skipped).Select(b => (JsonNode)BlockOf(doc, b))]),

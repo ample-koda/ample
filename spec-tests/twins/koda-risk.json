@@ -1,0 +1,17 @@
+{
+  "about": "The words for the three ways Koda works: draft, live and bare metal",
+  "twins": [
+    {
+      "csharp": "src/Ample.Serendipity/KodaRisk.cs",
+      "js": "web/lib/koda-text.mjs"
+    }
+  ],
+  "cases": [
+    {"fn":"label","name":"safe","in":{"risk":"safe"},"out":"draft"},
+    {"fn":"mode","name":"safe","in":{"risk":"safe"},"out":"draft (nothing changes until you keep it)"},
+    {"fn":"label","name":"unsafe","in":{"risk":"unsafe"},"out":"live"},
+    {"fn":"mode","name":"unsafe","in":{"risk":"unsafe"},"out":"live (changes are applied as they are made)"},
+    {"fn":"label","name":"bare","in":{"risk":"bare"},"out":"bare metal"},
+    {"fn":"mode","name":"bare","in":{"risk":"bare"},"out":"live, bare metal (applied at once, quick and rough)"}
+  ]
+}

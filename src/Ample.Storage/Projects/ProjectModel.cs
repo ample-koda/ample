@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text;
 using System.Text.Json;
+using Ample.Audio.IO;
 using Ample.Audio.Random;
 using Ample.Core.Abstractions;
 
@@ -147,9 +148,15 @@ public sealed record ProjectSettings(BlackBoxSettings BlackBox, CleanupSettings 
     public bool Strict { get; init; }
     /// <summary>Gets the look of the editors' buttons: <c>default</c> (hardware keys) or <c>metal</c> (brushed metal); written only when it is not the default.</summary>
     public string Look { get; init; } = ProjectLooks.Default;
+    /// <summary>Gets the workflow the project prefers in the interface (<see cref="ProjectWorkflows.All"/>), or null when it prefers none; written only when there is one. It says how the
+    /// Studio is laid out for who opens the project, and is no part of a song, of a build or of the identity of a take.</summary>
+    public string? Workflow { get; init; }
     /// <summary>Gets whether live plugins play in Safe mode (<c>"safePluginMode": true</c>): a fixed, longer buffer (blocks of 512, 8192 frames ahead) instead of the short adaptive one;
     /// written only when on, so a project without the key is unchanged on disk and reads as off.</summary>
     public bool SafePluginMode { get; init; }
+    /// <summary>Gets how the keys play a plugin of the song (<see cref="ProjectPluginKeys"/>): written only when it is not the default. It is about live playing only and is in no
+    /// plan, build or export.</summary>
+    public string PluginKeys { get; init; } = ProjectPluginKeys.Shared;
     /// <summary>The project defaults of the logging and assertion options (logging.level, diagnostics.assertions ...): the layer between the server and the song (plan/diagnostics). The song, an instance and the session win over it; a value that is not valid is reported where it is used and not applied.</summary>
     public IReadOnlyDictionary<string, string> Observation { get; init; } = new Dictionary<string, string>();
 
@@ -163,6 +170,33 @@ public sealed record ProjectSettings(BlackBoxSettings BlackBox, CleanupSettings 
     public FirstRunSettings FirstRun { get; init; } = FirstRunSettings.Default;
     /// <summary>Gets the default settings (10 GiB budget, 90 days full detail, a year thinned, no automatic cleanup).</summary>
     public static ProjectSettings Default { get; } = new(new BlackBoxSettings(10L * 1024 * 1024 * 1024, 90, 365), new CleanupSettings(null), [], null, ProjectPanelSettings.Default, AutoCheckpointSettings.Default, AiAssistantSettings.Default);
+}
+
+/// <summary>How the keys play a plugin of the song (<c>settings.pluginKeys</c>).</summary>
+public static class ProjectPluginKeys
+{
+    /// <summary>One plugin plays the song and the keys.</summary>
+    public const string Shared = "shared";
+
+    /// <summary>The keys play a copy of their own.</summary>
+    public const string Own = "own";
+
+    /// <summary>Holds a value from a file to a known one.</summary>
+    /// <param name="value">The value.</param>
+    /// <returns>The value, or <see cref="Shared"/>.</returns>
+    public static string Known(string? value) => value == Own ? Own : Shared;
+}
+
+/// <summary>The workflows a project can prefer (<c>settings.workflow</c>); the same names as in web/lib/workflow.mjs and in the Studio.</summary>
+public static class ProjectWorkflows
+{
+    /// <summary>Gets every workflow.</summary>
+    public static IReadOnlyList<string> All { get; } = ["ample", "nectar"];
+
+    /// <summary>Gives a workflow that is known, else null: a word of a newer AMPLE counts as no preference.</summary>
+    /// <param name="text">The text.</param>
+    /// <returns>The workflow, or null.</returns>
+    public static string? Known(string? text) => text is not null && All.Contains(text, StringComparer.Ordinal) ? text : null;
 }
 
 /// <summary>The looks of the editors' buttons a project can choose (<c>settings.look</c>).</summary>
@@ -203,11 +237,20 @@ public static class ProjectLayout
     /// <summary>The project file inside <see cref="AmpleFolder"/>.</summary>
     public const string ProjectFile = "project.json";
 
+    /// <summary>The file inside <see cref="AmpleFolder"/> that says whether source control is on in Serendipity; it goes along with the folder.</summary>
+    public const string SourceControlFile = "source-control.json";
+
     /// <summary>The folders every project has inside <see cref="AmpleFolder"/>.</summary>
     public static IReadOnlyList<string> RequiredFolders { get; } = ["takes", "data", "blackbox", "locks", "tmp", "backups"];
 
     /// <summary>Entries inside <see cref="AmpleFolder"/> that AMPLE itself creates (others are reported as unknown by the doctor).</summary>
-    public static IReadOnlyList<string> KnownEntries { get; } = [ProjectFile, "history.db", "history.db-wal", "history.db-shm", .. RequiredFolders, "previews"];
+    public static IReadOnlyList<string> KnownEntries { get; } =
+    [
+        ProjectFile, SourceControlFile, "history.db", "history.db-wal", "history.db-shm", .. RequiredFolders,
+        "ai", "analysis", "credits", "credits.json", "encryption.json", "finals.json", "history-archive", "imports", "logs", "peaks", "played-takes.json",
+        "plugin-settings.json", "plugin-toolprints", "previews", "pulse-float", "pulse-state", "quality", "quality.json", "signatures.jsonl", "storage.json", "transcriptions",
+        "ui-state.json", "vault",
+    ];
 }
 
 /// <summary>Reads and writes <c>project.json</c> in a canonical form (fixed property order, indented, LF).</summary>
@@ -218,7 +261,7 @@ public static class ProjectFile
     private static readonly HashSet<string> KnownSettings = new(StringComparer.Ordinal)
     {
         "blackBox", "cleanup", "mounts", "defaultEngine", "projectPanel", "autoCheckpoint", "ai", "faer", "capabilities", "limits", "experimental",
-        "strict", "observation", "build", "koda", "firstRun", "pulse", "look", "parameterUi", "safePluginMode",
+        "strict", "observation", "build", "koda", "firstRun", "pulse", "look", "parameterUi", "safePluginMode", "pluginKeys", "workflow",
     };
 
     /// <summary>Whether a name is a key of <c>settings</c> that this AMPLE reads (the CLI refuses any other with --set).</summary>
@@ -341,6 +384,8 @@ public static class ProjectFile
             if (m.Settings.Strict) w.WriteBoolean("strict", true);
             if (m.Settings.Look != ProjectLooks.Default) w.WriteString("look", m.Settings.Look);
             if (m.Settings.SafePluginMode) w.WriteBoolean("safePluginMode", true);
+            if (m.Settings.PluginKeys != ProjectPluginKeys.Shared) w.WriteString("pluginKeys", m.Settings.PluginKeys);
+            if (m.Settings.Workflow is { } workflow) w.WriteString("workflow", workflow);
 
             if (m.Settings.Experimental.Count > 0)
             {
@@ -430,9 +475,51 @@ public static class ProjectFile
             using JsonDocument doc = JsonDocument.Parse(json);
             return doc.RootElement.TryGetProperty("formatVersion", out JsonElement v) && v.TryGetInt32(out int n) ? n : 0;
         }
-        catch (JsonException ex)
+        catch (Exception ex) when (ex is JsonException or InvalidOperationException)   // no JSON, or no object with a number in it
         {
             throw new AmpleException("AMP5205", "project.json is not valid JSON: " + ex.Message);
+        }
+    }
+
+    /// <summary>Reads the manifest of a project from its file. A person or another program can save the file at any moment, so nobody is kept from it (<see cref="AtomicFile.ReadShared"/>);
+    /// a file that is half written is no valid JSON, and is read again a few times within 30 ms: the rules of the project may not be missed for the moment of a save.</summary>
+    /// <param name="path">The full path of <c>project.json</c>.</param>
+    /// <param name="pause">Waits this many milliseconds between two tries (a test passes its own).</param>
+    /// <returns>The manifest.</returns>
+    /// <exception cref="AmpleException">As <see cref="Parse"/>.</exception>
+    public static ProjectManifest Load(string path, Action<int>? pause = null)
+    {
+        for (int attempt = 1; ; attempt++)
+        {
+            try
+            {
+                return Parse(AtomicFile.ReadShared(path));
+            }
+            catch (AmpleException ex) when (attempt < LoadTries && ex.DiagnosticCode == "AMP5205")
+            {
+                (pause ?? Thread.Sleep)(attempt * attempt * 2);
+            }
+        }
+    }
+
+    private const int LoadTries = 4;   // waits 2, 8 and 18 ms
+
+    /// <summary>The same, without waiting on the thread.</summary>
+    /// <param name="path">The full path of <c>project.json</c>.</param>
+    /// <param name="cancellationToken">Ends the reading.</param>
+    /// <returns>The manifest.</returns>
+    public static async Task<ProjectManifest> LoadAsync(string path, CancellationToken cancellationToken = default)
+    {
+        for (int attempt = 1; ; attempt++)
+        {
+            try
+            {
+                return Parse(await AtomicFile.ReadSharedAsync(path, cancellationToken).ConfigureAwait(false));
+            }
+            catch (AmpleException ex) when (attempt < LoadTries && ex.DiagnosticCode == "AMP5205")
+            {
+                await Task.Delay(attempt * attempt * 2, cancellationToken).ConfigureAwait(false);
+            }
         }
     }
 
@@ -517,13 +604,18 @@ public static class ProjectFile
                     Strict = settings.TryGetProperty("strict", out JsonElement strictJson) && strictJson.ValueKind == JsonValueKind.True,
                     Look = settings.TryGetProperty("look", out JsonElement lookJson) && lookJson.ValueKind == JsonValueKind.String && ProjectLooks.All.Contains(lookJson.GetString()!)
                         ? lookJson.GetString()! : ProjectLooks.Default,
+                    Workflow = settings.TryGetProperty("workflow", out JsonElement workflowJson) && workflowJson.ValueKind == JsonValueKind.String
+                        ? ProjectWorkflows.Known(workflowJson.GetString()) : null,
                     SafePluginMode = settings.TryGetProperty("safePluginMode", out JsonElement safeJson) && safeJson.ValueKind == JsonValueKind.True,
+                    PluginKeys = ProjectPluginKeys.Known(
+                        settings.TryGetProperty("pluginKeys", out JsonElement keysJson) && keysJson.ValueKind == JsonValueKind.String ? keysJson.GetString() : null),
                     Unknown = UnknownOf(settings, KnownSettings),
                     BuildParallelism = buildParallelism,
                 })
             { Unknown = UnknownOf(root, KnownTop) };
         }
-        catch (Exception ex) when (ex is JsonException or KeyNotFoundException or FormatException or InvalidOperationException or OverflowException)
+        catch (Exception ex) when (ex is JsonException or KeyNotFoundException or FormatException or InvalidOperationException or OverflowException
+            or ArgumentException)   // a key that is written twice, or an id, date or seed that is null
         {
             throw new AmpleException("AMP5205", "project.json is not valid: " + ex.Message);
         }

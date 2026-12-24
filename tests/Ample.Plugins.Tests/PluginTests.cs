@@ -243,6 +243,7 @@ public sealed class HostTests : IDisposable
     }
 
     [Fact]
+    [Trait("Speed", "Slow")]
     public async Task A_plugin_that_hangs_is_stopped_at_the_timeout_and_cancellation_stops_it_at_once()
     {
         AmpleException ex = await Assert.ThrowsAsync<AmpleException>(async () => await Render("flaky", "hang", TimeSpan.FromSeconds(1)));
@@ -301,6 +302,7 @@ public sealed class EngineIntegrationTests : IDisposable
     }
 
     [Fact]
+    [Trait("Speed", "Slow")]
     public async Task A_plugin_block_is_built_cached_and_recorded_with_its_toolprint()
     {
         (Takebank bank, BuildEngine engine, IReadOnlyList<IBlockRenderer> renderers) = await Rig("echo");

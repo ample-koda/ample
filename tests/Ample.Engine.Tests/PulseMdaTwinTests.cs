@@ -7,7 +7,7 @@ using P = Ample.Core.Tests.PulseSegmentPlannerTests;
 namespace Ample.Core.Tests;
 
 /// <summary>
-/// The streaming twin of the mda instruments in Pulse (mda-epiano, mda-dx10): the build's own engine, buffer by buffer, so the twin's frames are the take bit for bit
+/// The streaming twin of the mda instruments and of the FM chip in Pulse (mda-epiano, mda-dx10, opl): the build's own engine, buffer by buffer, so the twin's frames are the take bit for bit
 /// (the precedent of the Delay Llama, <see cref="PulseLlamaTwinTests"/>): the whole take in odd buffer sizes, a start in the middle from a saved state, the
 /// planner's ranges through the master, and segment keys that change whenever the sound does.
 /// </summary>
@@ -90,10 +90,16 @@ public sealed class PulseMdaTwinTests(ITestOutputHelper output)
         { "mda-dx10", "  preset chiff-organ\n  vibrato 60 %\n  gain -6 dB\n" },
         { "mda-dx10", "  preset e-bass\n  octave 1\n  tune -30 cents\n  mod-thru 40%\n" },
         { "mda-dx10", "  enabled off\n" },
+        { "opl", string.Empty },
+        { "opl", "  preset wide-organ\n  gain -6 dB\n  voice { tremolo-depth high  vibrato-depth high }\n" },
+        { "opl", "  op 1 { ratio 3  level 20  wave 1 }\n  op 2 { attack 9  release 4 }\n  voice { voices 2  feedback 4 }\n" },
+        { "opl", "  file \"21 31 4F 00 F2 D2 52 73 00 00 0C 00\"\n" },
+        { "opl", "  enabled off\n" },
     };
 
     [Theory]
     [MemberData(nameof(Shapes))]
+    [Trait("Speed", "Slow")]
     public async Task The_twin_plays_the_take_bit_for_bit_in_any_buffer_size(string type, string body)
     {
         Built built = await BuildAsync(Song(type, body));
@@ -112,7 +118,7 @@ public sealed class PulseMdaTwinTests(ITestOutputHelper output)
         {
             Assert.Contains(built.Keys[0], v => v != 0);
             if (type == "mda-epiano") Assert.NotEqual(built.Keys[0], built.Keys[1]);   // the pan by note: the take is stereo, and so is the twin
-            else Assert.Equal(built.Keys[0], built.Keys[1]);   // the DX10 is mono: the same on both sides
+            else Assert.Equal(built.Keys[0], built.Keys[1]);   // the DX10 is mono, and these notes of the chip sit in the middle: the same on both sides
         }
 
         // past the end of the take the twin is silent
@@ -126,6 +132,9 @@ public sealed class PulseMdaTwinTests(ITestOutputHelper output)
     [InlineData("mda-epiano", "  preset tremolo\n  polyphony 10%\n")]
     [InlineData("mda-dx10", "")]
     [InlineData("mda-dx10", "  preset space-pad\n  vibrato 80 %\n")]
+    [InlineData("opl", "  preset reed\n")]
+    [InlineData("opl", "  preset wide-organ\n  voice { vibrato-depth high }\n")]
+    [Trait("Speed", "Slow")]
     public async Task A_start_in_the_middle_from_the_saved_state_is_the_take(string type, string body)
     {
         Built built = await BuildAsync(Song(type, body));
@@ -178,20 +187,27 @@ public sealed class PulseMdaTwinTests(ITestOutputHelper output)
     }
 
     [Fact]
-    public async Task Notes_with_a_bend_or_a_control_play_the_take()
+    [Trait("Speed", "Slow")]
+    public async Task Notes_with_a_bend_are_bent_live()
     {
-        // Build bends the whole take after the render (PitchBend.Apply): the twin cannot, so the take plays
+        // Build bends the whole take after the render (PitchBend.Apply): the twin does the same steps while it plays (BentTwinTests compares every type)
         Built bent = await BuildAsync(Song("mda-epiano", string.Empty, notesLine: "1:0:2:60:100;bend=200 2:0:2:64:100"));
-        Assert.Null(MaybeTwin(bent));
+        Assert.Equal(0, P.Differ(Play(Twin(bent), 0, 2 * P.Bar), bent.Keys, 0, 2 * P.Bar));
         Assert.Equal("mda-epiano", Twin(await BuildAsync(Song("mda-epiano", string.Empty, notesLine: "1:0:2:60:100 2:0:2:64:100"))).BlockType);
     }
 
     [Theory]
     [InlineData("mda-epiano")]
     [InlineData("mda-dx10")]
+    [InlineData("opl")]
     public async Task A_note_played_live_sounds_on_top_of_the_take_and_ends_when_it_is_let_go(string type)
     {
-        Built built = await BuildAsync(Song(type, type == "mda-epiano" ? "  release 80 %\n" : "  release 30 %\n"));   // the DX10's 80 % rings 3 s
+        Built built = await BuildAsync(Song(type, type switch
+        {
+            "mda-epiano" => "  release 80 %\n",
+            "opl" => "  op 2 { sustained on  release 10 }\n",
+            _ => "  release 30 %\n",   // the DX10's 80 % rings 3 s
+        }));
         IStreamingInstrument twin = Twin(built);
         long at = (2 * P.Bar) + 1000;   // bar 3 is empty in the take: only the tails of bar 2
         Play(twin, 0, at);
@@ -225,6 +241,8 @@ public sealed class PulseMdaTwinTests(ITestOutputHelper output)
     [InlineData("mda-epiano", "")]
     [InlineData("mda-epiano", "  preset tremolo\n  overdrive 30%\n")]
     [InlineData("mda-dx10", "  preset harp\n")]
+    [InlineData("opl", "  preset glass-bells\n")]
+    [Trait("Speed", "Slow")]
     public async Task The_planner_gives_any_range_exactly_from_the_start_a_checkpoint_and_through_the_master(string type, string body)
     {
         Built built = await BuildAsync(Song(type, body));
@@ -274,6 +292,7 @@ public sealed class PulseMdaTwinTests(ITestOutputHelper output)
     [InlineData(0)]
     [InlineData(3)]
     [InlineData(5)]
+    [Trait("Speed", "Slow")]
     public async Task A_note_edit_changes_the_keys_from_its_bar_and_never_leaves_a_changed_sound_with_its_old_key(int editBar)
     {
         Built baseSong = await BuildAsync(Song("mda-epiano", "  preset tremolo\n"));
@@ -289,6 +308,9 @@ public sealed class PulseMdaTwinTests(ITestOutputHelper output)
     [InlineData("mda-epiano", "  gain -6 dB\n", "  gain -7 dB\n")]
     [InlineData("mda-dx10", "  preset harp\n", "  preset koto\n")]
     [InlineData("mda-dx10", "  octave 0\n", "  octave 1\n")]
+    [InlineData("opl", "  preset reed\n", "  preset marimba\n")]
+    [InlineData("opl", "  op 2 { level 12 }\n", "  op 2 { level 13 }\n")]
+    [Trait("Speed", "Slow")]
     public async Task A_changed_value_changes_every_key(string type, string before, string after)
     {
         Built a = await BuildAsync(Song(type, before)), b = await BuildAsync(Song(type, after));

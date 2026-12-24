@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-import { freshServerPerTest, addTemplateBlock, openApp } from '../../web/tests/support';
+import { freshServerPerTest, addTemplateBlock, openApp, addServerDrums } from '../../web/tests/support';
 import { connect, wavFixture } from './support/live-chain-fixture';
 
 freshServerPerTest();
@@ -7,7 +7,7 @@ freshServerPerTest();
 // Local preview 8.1: when a block upstream changes after it was built (the editor drops its take) the live chain keeps playing the old build, says so, and restarts on the new build.
 test('@audio a block upstream that changes does not stop the chain: it is marked out of date until rebuilt', async ({ page }) => {
   await openApp(page, { reset: false });
-  await addTemplateBlock(page, 'drums', 'src');
+  await addServerDrums(page, 'src');
   await addTemplateBlock(page, 'eq', 'tone');
   await connect(page, 'src', 'tone');
   await expect.poll(() => page.evaluate(() => import('/app/store.js').then((s) => s.flat().links.some((l) => l.from === 'src' && l.to === 'tone')))).toBe(true);

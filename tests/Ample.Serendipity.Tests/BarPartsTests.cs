@@ -135,6 +135,9 @@ public sealed class BarPartsTests
             TransportLcd lcd = new();
             lcd.SetSong(92.5, 6, 8);
             Assert.Equal("min:sec · 92.5 BPM · 6/8", lcd.SubText);
+            lcd.TempoBeside = true;   // the bar of the main window has a box for the tempo
+            Assert.Equal("min:sec · 6/8", lcd.SubText);
+            lcd.TempoBeside = false;
             lcd.ShowPosition(12.345);
             Assert.Equal("0:12.345", lcd.PositionText);
             lcd.Format = PositionFormats.Bars;
@@ -204,6 +207,26 @@ public sealed class BarPartsTests
     }
 
     [Fact]
+    public void The_hint_of_the_display_is_its_tooltip_only_while_no_hint_panel_shows_it()
+    {
+        WpfThread.Run(() =>
+        {
+            HintPanel panel = new() { Width = 160 };
+            BarFold.SetFoldOrder(panel, 1);
+            TransportLcd lcd = new();
+            BarFold row = new() { Gap = 8 };
+            row.Children.Add(panel);
+            row.Children.Add(lcd);
+            lcd.HintElsewhere = () => !row.Folded.Contains(panel);
+            row.Measure(new Size(600, 60));
+            Assert.Null(lcd.Tip);
+            row.Measure(new Size(200, 60));
+            Assert.Equal("Drag to seek. Click: next format. Right click: all formats", lcd.Tip);
+            Assert.False(row.HasMenu);
+        });
+    }
+
+    [Fact]
     public void The_panel_shows_the_hint_on_enter_and_clears_it_on_leave()
     {
         WpfThread.Run(() =>
@@ -216,14 +239,14 @@ public sealed class BarPartsTests
             panel.ShowFor(null);
             Assert.Equal(string.Empty, panel.HintText);
             Assert.Equal("Ready. F5 builds and plays the active song.", panel.ShownText);   // never an empty line: the state at rest
-            panel.RestText = TransportRules.Rest(TransportAct.Pause, PlayMode.Fuse, starting: false);
+            panel.RestText = TransportRules.Rest(TransportAct.Pause, PlayMode.Fuse, starting: false, new PlayKey("F5", true));
             Assert.Equal("Playing · Fuse", panel.ShownText);
             panel.ShowFor(play);
             Assert.Equal("Play", panel.ShownText);   // a hint wins over the state
-            Assert.Equal("Building", TransportRules.Rest(TransportAct.Play, PlayMode.Build, starting: true));
-            Assert.Equal("Starting · Fuse", TransportRules.Rest(TransportAct.Play, PlayMode.Fuse, starting: true));
-            Assert.Equal("Paused", TransportRules.Rest(TransportAct.Resume, PlayMode.Build, starting: false));
-            Assert.Equal("Ready. F5 builds and plays the active song.", TransportRules.Rest(TransportAct.Play, PlayMode.Build, starting: false));
+            Assert.Equal("Building", TransportRules.Rest(TransportAct.Play, PlayMode.Build, starting: true, new PlayKey("F5", true)));
+            Assert.Equal("Starting · Fuse", TransportRules.Rest(TransportAct.Play, PlayMode.Fuse, starting: true, new PlayKey("F5", true)));
+            Assert.Equal("Paused", TransportRules.Rest(TransportAct.Resume, PlayMode.Build, starting: false, new PlayKey("F5", true)));
+            Assert.Equal("Ready. F5 builds and plays the active song.", TransportRules.Rest(TransportAct.Play, PlayMode.Build, starting: false, new PlayKey("F5", true)));
             Assert.Equal("Agjpqy ÉÅ", panel.SongName);
             Assert.Equal(AutomationLiveSetting.Off, AutomationProperties.GetLiveSetting(panel));
         });

@@ -211,4 +211,51 @@ public sealed class LiteLanguageTests : IAsyncLifetime, IDisposable
         JsonElement origins = (await response.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("origins");
         Assert.Equal(12, origins.EnumerateObject().Count());
     }
+
+    // two loops of 9,000 turns in each other: hours of work, which limits.fuel lets a song ask for
+    private const string EndlessSong = """
+        composition "demo" { ample 4  tempo 100  master-seed 1 }
+        settings {
+          limits.fuel 100000000
+        }
+        helper work(Notes s) -> Notes {
+          var x = 0
+          for i in 0..9000 {
+            for j in 0..9000 {
+              x = x + 1
+            }
+          }
+          return s
+        }
+        midi-clip theme at 1 for 1 {
+          notes 1:0:1:60:100
+        }
+        midi-clip slow at 1 for auto {
+          notes theme.notes |> work()
+        }
+        """;
+
+    private static readonly string[] SlowBlock = ["slow"];
+
+    [Fact]
+    [Trait("Speed", "Slow")]
+    public async Task An_endless_song_is_stopped_and_leaves_the_checks_free_for_the_next()
+    {
+        using HttpResponseMessage response = await http.PostAsJsonAsync("/api/remix/notes/origins", new { files = Array.Empty<object>(), text = EndlessSong, blocks = SlowBlock });
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Empty((await response.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("origins").EnumerateObject());
+        await The_note_origins_of_lite_come_from_the_song_the_page_sends();
+    }
+
+    [Fact]
+    public async Task A_song_text_keeps_to_the_size_of_a_text_file()
+    {
+        string text = new('#', (512 * 1024) + 1);
+        foreach (string route in new[] { "components/check", "components/complete", "notes/origins" })
+        {
+            using HttpResponseMessage response = await http.PostAsJsonAsync("/api/remix/" + route, new { files = Array.Empty<object>(), text, line = 0, character = 0, blocks = SlowBlock });
+            Assert.Equal(HttpStatusCode.RequestEntityTooLarge, response.StatusCode);
+            Assert.Equal("AMPL905", (await response.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("error").GetProperty("code").GetString());
+        }
+    }
 }

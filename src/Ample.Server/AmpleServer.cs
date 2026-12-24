@@ -106,6 +106,7 @@ public static class AmpleServer
         if (options.MaxProjectUploadBytes is < 1 or > 512L * 1024 * 1024) throw new ArgumentOutOfRangeException(nameof(options), "The project upload limit must be from 1 byte to 512 MiB.");
         EventBus events = new();
         ProjectSession session = await ProjectSession.OpenAsync(options, events, cancellationToken).ConfigureAwait(false);
+        session.PackInstaller = options.PackInstaller;
         if (options.SeedDemo && !options.LiteOnly) await DemoSong.EnsureAsync(session, options.AmpleRoot, cancellationToken).ConfigureAwait(false);
         if (!options.LiteOnly) StorageApi.Warm(session);
         string token = options.Token ?? Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(24));
@@ -227,7 +228,7 @@ public static class AmpleServer
                     bool publicPing = context.Request.Method == HttpMethods.Get && string.Equals(context.Request.Path.Value, "/api/ping", StringComparison.Ordinal);
                     // every route under /api/ai/context is for the task that holds the token (a GET reads, a POST acts); a path that is not registered is a 404 anyway. No list of paths to keep in step with the routes.
                     bool contextRead = (context.Request.Method == HttpMethods.Get || context.Request.Method == HttpMethods.Post) && context.Request.Path.StartsWithSegments("/api/ai/context", StringComparison.Ordinal) && AiService.IsContextToken(context.Request.Headers["X-Ample-Context"].FirstOrDefault());
-                    if (!publicPing && !liteOpen && (context.Request.Path.StartsWithSegments("/api", StringComparison.Ordinal) || context.Request.Path.StartsWithSegments("/lsp", StringComparison.Ordinal)) && !TokenOk(context, token, auth) && !contextRead)
+                    if (!publicPing && !liteOpen && NeedsToken(context.Request.Path) && !TokenOk(context, token, auth) && !contextRead)
                     {
                         if (context.Request.Path.StartsWithSegments("/api/ai/context", StringComparison.Ordinal) && context.Request.Headers.ContainsKey("X-Ample-Context"))
                         {
@@ -297,18 +298,17 @@ public static class AmpleServer
 
                 using System.Net.WebSockets.WebSocket socket = await context.WebSockets.AcceptWebSocketAsync().ConfigureAwait(false);
                 using WebSocketChannel channel = new(socket);
+                // the project layers of every parse come from the one rule of the editors (ModuleService.EditorOptions), as /api/doc and the Studio
                 await new Ample.Lsp.LspServer(
                     session.Spec,
                     "/help",
                     session.SettingHints(),
-                    session.ReadProjectText,
-                    (blocks, lines) => Ample.Audio.Engine.BlockPreflight.Check(session.Root, blocks, lines),
-                    text => session.Modules().ComponentsForEditors(text, session.Spec),
-                    () => session.Modules().SessionLayerInput,
-                    () => session.Modules().ProjectLayerInput,
-                    () => session.LiveSettings().Capabilities,
-                    projectExperimental: () => session.Experimental(),
-                    projectStrict: () => session.LiveSettings().Strict).RunAsync(channel, context.RequestAborted).ConfigureAwait(false);
+                    text =>
+                    {
+                        using Ample.Engine.Modules.ModuleService modules = session.Modules();
+                        return modules.EditorOptions(text, session.Spec);
+                    },
+                    trackers: TrackerEditors.For(session.Root, session.Spec)).RunAsync(channel, context.RequestAborted).ConfigureAwait(false);
             });
             string helpFile = Path.Combine(options.AmpleRoot, "docs", "help", "help.html");
             app.MapGet("/help", () => File.Exists(helpFile) ? Results.File(helpFile, "text/html; charset=utf-8") : Results.NotFound());
@@ -334,8 +334,11 @@ public static class AmpleServer
             Lite.LiteLimits liteLimits = options.LiteOnly ? Lite.LiteLimits.FromEnvironment(Lite.LiteLimits.Public) : Lite.LiteLimits.FromEnvironment();
             Lite.LiteGovernor liteGovernor = new(liteLimits);
             app.Lifetime.ApplicationStopped.Register(liteGovernor.Dispose);
-            Lite.LiteApi.Map(app, session.Spec, options.LibraryHome ?? Ample.Storage.Library.Library.DefaultHome(), liteLimits, liteGovernor, options.LiteOnly, options.AmpleRoot, options.LiteOnly || Environment.GetEnvironmentVariable("AMPLE_LITE_ISOLATE") == "1");
-            Lite.LiteLanguage.Map(app, session.Spec.WithoutTemplates(Lite.LitePolicy.IsForbidden), liteLimits, liteGovernor);   // the language help of Lite does not know the plugin blocks (ACE-Step, voice cloning, ...): not in completion; a build still refuses them with AMPL911
+            Lite.LiteChecks liteTurns = new(liteLimits);
+            Lite.LiteApi.Map(app, session.Spec, options.LibraryHome ?? Ample.Storage.Library.Library.DefaultHome(), liteLimits, liteGovernor,
+                options.LiteOnly, options.AmpleRoot, options.LiteOnly || Environment.GetEnvironmentVariable("AMPLE_LITE_ISOLATE") == "1", liteTurns);
+            // the language help of Lite does not know the plugin blocks (ACE-Step, voice cloning, ...): not in completion; a build still refuses them with AMPL911
+            Lite.LiteLanguage.Map(app, session.Spec.WithoutTemplates(Lite.LitePolicy.IsForbidden), liteLimits, liteGovernor, liteTurns);
             await app.StartAsync(cancellationToken).ConfigureAwait(false);
             string address = app.Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>()!.Addresses.First().Replace("0.0.0.0", "127.0.0.1", StringComparison.Ordinal);
             using Process process = Process.GetCurrentProcess();
@@ -377,14 +380,25 @@ public static class AmpleServer
     {
         string value = path.Value ?? string.Empty;
         if (value.Contains("/test/", StringComparison.Ordinal) || value.Contains("..", StringComparison.Ordinal)) return false;
+        // the tracker editor, its readers and its player: these three folders hold nothing else, and lite-allowlist.test.mjs follows every import into them
+        if ((path.StartsWithSegments("/lib/tracker", StringComparison.Ordinal) || path.StartsWithSegments("/lib/tracker-host", StringComparison.Ordinal)
+            || path.StartsWithSegments("/app/tracker", StringComparison.Ordinal)) && (value.EndsWith(".mjs", StringComparison.Ordinal) || value.EndsWith(".js", StringComparison.Ordinal))) return true;
         return value is "/remix" or "/lsp/remix" or "/styles/tokens.css" or "/app/api.js" or "/app/lsp.js" or "/app/editor-touch-menu.js" or
-          "/lib/notes-model.mjs" or "/lib/meter.mjs" or "/lib/file-refs.mjs" or "/lib/log-view.mjs" or "/vendor/codemirror-ample.js" or
-          "/lib/listen-session.mjs" or "/lib/listen-cancel.mjs" or "/lib/listen-loop.mjs" or "/lib/listen-segments.mjs" or "/lib/listen-highlight.mjs" or "/lib/listen-remix.mjs"
+          "/lib/notes-model.mjs" or "/lib/meter.mjs" or "/lib/song-clock.mjs" or "/lib/song-timeline.mjs" or
+          "/lib/file-refs.mjs" or "/lib/log-view.mjs" or "/vendor/codemirror-ample.js" or
+          "/lib/listen-session.mjs" or "/lib/listen-cancel.mjs" or "/lib/listen-loop.mjs" or "/lib/listen-segments.mjs" or "/lib/listen-highlight.mjs"
+          or "/lib/clip-bars.mjs" or "/lib/bar-ticks.mjs" or "/lib/song-places.mjs" or "/lib/listen-remix.mjs"
           or "/lib/listen-users.mjs" or "/lib/speech-timing.mjs" or "/lib/auto-points.mjs" or "/lib/note-curves.mjs" or "/lib/chord-voicings.mjs" or "/lib/drum-grid.mjs"
           or "/app/value-details.js" or "/lib/tip-place.mjs" or "/lib/quick-fixes.mjs" or "/lib/preview-tone.mjs"
           or "/app/note-view.js" or "/lib/note-view-model.mjs" or "/lib/note-lines.mjs" or "/lib/line-actions.mjs"
           or "/lib/drum-kit-names.mjs" or "/lib/drum-kits-table.mjs" or "/lib/take-precision.mjs"
-          or "/lib/drum-line-actions.mjs" or "/lib/drum-pattern-block.mjs"
+          or "/styles/tracker.css" or "/app/tracker-sound.js" or "/app/song-helpers.js"
+          or "/lib/automation-shapes.mjs" or "/lib/block-header.mjs" or "/lib/deterministic-math.mjs" or "/lib/doc-comments.mjs" or "/lib/fixed-math.mjs"
+          or "/lib/live-pan-auto.mjs" or "/lib/note-catalog.mjs" or "/lib/note-frames.mjs" or "/lib/note-lang.mjs" or "/lib/note-pipeline.mjs"
+          or "/lib/note-random.mjs" or "/lib/note-typed.mjs" or "/lib/observation-config.mjs" or "/lib/sha256.mjs" or "/lib/swing.mjs"
+          or "/lib/unit-values.mjs"
+          or "/lib/drum-line-actions.mjs" or "/lib/drum-pattern-block.mjs" or "/lib/zip.mjs"
+          or "/lib/stepseq-model.js" or "/lib/pattern-model.mjs" or "/lib/workflow.mjs" or "/app/workflow.js"
             || path.StartsWithSegments("/remix", StringComparison.Ordinal) || path.StartsWithSegments("/api/remix", StringComparison.Ordinal);
     }
 
@@ -405,6 +419,14 @@ public static class AmpleServer
         string host = context.Request.Host.Host;
         return host is "127.0.0.1" or "localhost" or "[::1]" or "::1";
     }
+
+    /// <summary>
+    /// The paths behind the token. Routing ignores the case of a path, so this does too: with the case, /API/doc reached its handler with no token
+    /// (security finding 145). What is let through without a token stays an exact match: another spelling of it needs the token.
+    /// </summary>
+    private static bool NeedsToken(PathString path) =>
+        path.StartsWithSegments("/api", StringComparison.OrdinalIgnoreCase)
+        || path.StartsWithSegments("/lsp", StringComparison.OrdinalIgnoreCase);
 
     private static bool TokenOk(HttpContext context, string token, AuthService? auth)
     {

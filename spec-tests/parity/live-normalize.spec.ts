@@ -1,9 +1,12 @@
 import { test, expect } from '@playwright/test';
-import { freshServer, openApp } from '../../web/tests/support';
+import { freshServer, openApp, SERVER_DRUMS_KIT } from '../../web/tests/support';
 import { demoSong } from '../../web/tests/server';
 
+// the demo song with a drums block that the browser cannot make itself, so the chain plays the take this spec stands in (a drums block without a kit is made in the browser since #3022)
+const serverDrumsSong = () => demoSong().replace('drums drums at 1 for 16 as "beat A" {\n}', `drums drums at 1 for 16 as "beat A" {\n  kit "${SERVER_DRUMS_KIT}"\n}`);
+
 // Plan local-preview 3.2: normalize sits in the live chain after a built sound: the gain is measured on the whole sound (peak or BS.1770 loudness) and the block is made again when a knob moves.
-freshServer({ song: `${demoSong()}\nnormalize level {\n  mode loudness\n  loudness -18\n  from drums.audio -> audio\n}\n` });
+freshServer({ song: `${serverDrumsSong()}\nnormalize level {\n  mode loudness\n  loudness -18\n  from drums.audio -> audio\n}\n` });
 test('normalize in the live chain says its gain and makes the sound louder to the target', async ({ page }) => {
   await openApp(page, { reset: false });
   const rate = 44_100, frames = rate * 4, bytes = Buffer.alloc(44 + frames * 2);

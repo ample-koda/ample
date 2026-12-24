@@ -8,6 +8,7 @@
 <Include xmlns="http://wixtoolset.org/schemas/v4/wxs">
   <?define WebWas = "WEB_MARK OR WEB_MENU OR WEB_MENU2" ?>
   <?define NativeWas = "NATIVE_MARK" ?>
+  <?define VlcWas = "VLC_MARK" ?>
   <?define AutostartWas = "AUTOSTART_MARK" ?>
   <?define ShowUpdate = "WEB_MARK OR WEB_MENU OR WEB_MENU2 OR NATIVE_MARK" ?>
   <!-- the rule of the update dialog: at least one studio ticked -->

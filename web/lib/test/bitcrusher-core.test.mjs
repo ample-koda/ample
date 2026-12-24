@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { BitcrusherCore } from '../bitcrusher-core.mjs';
 import { bitcrusherAudio } from '../clientside-bitcrusher.mjs';
 import { sameSamples } from './sample-compare.mjs';
+import { setFloatAll } from '../float-all.mjs';
 
 const wave = (n) => Float32Array.from({ length: n }, (_, i) => Math.sin(i * 0.37) * 0.9 + Math.sin(i * 1.9) * 0.05);
 
@@ -46,4 +47,14 @@ test('the planner treats a bitcrusher between a source and the master as a live 
   const plan = planChain({ nodes, links, target: 'master', takeOf: () => null });
   assert.equal(plan.ok, true);
   assert.deepEqual(plan.items.map((item) => `${item.kind}:${item.tpl}`), ['local:click', 'effect:bitcrusher', 'effect:master']);
+});
+
+test('on a float take (ample 3) the bits are a grid of a power of two on the 16-bit scale, as CrushD', () => {
+  const core = new BitcrusherCore(1);
+  core.configure({ bits: '6', downsample: '1', mix: '100' });
+  const input = Float32Array.of(0.3, -0.2, 0.81, 0.0123), out = new Float32Array(4);
+  setFloatAll(true);
+  try { core.process([input], [out], 0, 4); } finally { setFloatAll(false); }
+  const grid = 2 ** 10;   // 16 - 6 bits
+  sameSamples(out, input.map((v) => Math.floor((v * 32768) / grid) * grid / 32768));
 });

@@ -42,6 +42,7 @@ public sealed class ReduxView : DockPanel
     private readonly ListBox list = new() { BorderThickness = new Thickness(0), Background = Brushes.Transparent, HorizontalContentAlignment = HorizontalAlignment.Stretch };
     private readonly Button older = new() { Content = "Show older records", Margin = new Thickness(8), HorizontalAlignment = HorizontalAlignment.Left, Visibility = Visibility.Collapsed };
     private readonly DispatcherTimer typed = new() { Interval = TimeSpan.FromMilliseconds(250) };
+    private readonly Button revision = new() { Padding = new Thickness(8, 2, 8, 2), Margin = new Thickness(8, 0, 0, 0), Visibility = Visibility.Collapsed };
     private readonly List<Row> rows = [];
     private CancellationTokenSource? reading;
     private long generation;
@@ -71,7 +72,15 @@ public sealed class ReduxView : DockPanel
         this.rebuild = rebuild;
         this.restore = restore;
         preview.SetResourceReference(Border.BorderBrushProperty, "Line");
-        list.SelectionChanged += (_, _) => ShowPreview(list.SelectedItem is Row picked ? picked.Entry : null);
+        list.SelectionChanged += (_, _) =>
+        {
+            RefreshRevision();
+            ShowPreview(list.SelectedItem is Row picked ? picked.Entry : null);
+        };
+        revision.Click += (_, _) =>
+        {
+            if (revision.Tag is string node) RevisionRequested?.Invoke(node);
+        };
         SetResourceReference(BackgroundProperty, "Panel");
         LastChildFill = true;
         foreach ((ReduxFilter value, string label) in Filters) filter.Items.Add(new ComboBoxItem { Content = label, Tag = value });
@@ -121,6 +130,7 @@ public sealed class ReduxView : DockPanel
         System.Windows.Automation.AutomationProperties.SetName(cleanup, "Clean up Redux");
         cleanup.Click += (_, _) => CleanupRequested?.Invoke();
         bar.Children.Add(cleanup);
+        bar.Children.Add(revision);
         SetDock(bar, Dock.Top);
         Children.Add(bar);
         Grid head = new() { Margin = new Thickness(13, 0, 8, 2) };
@@ -171,6 +181,37 @@ public sealed class ReduxView : DockPanel
     }
 
     private bool selectFirst;
+
+    /// <summary>Shows one record (the AMPLE Redux record of a revision, asked for in the history graph): the filters are cleared and it is searched by its number.</summary>
+    /// <param name="sequence">The number of the record.</param>
+    public void ShowRecord(long sequence)
+    {
+        filter.SelectedIndex = 0;
+        onlyFile.IsChecked = false;
+        search.Text = ReduxRecordReference.Compact(sequence);
+        typed.Stop();   // this read is the one for the text that was just set
+        selectFirst = true;
+        Reload();
+    }
+
+    /// <summary>Gets or sets what finds the revision a record belongs to: the one it made, or else the first one made after it; null when there is none.</summary>
+    public Func<long, (string NodeId, bool Exact)?>? RevisionOf { get; set; }
+
+    /// <summary>Raised when the person asks for the revision of the chosen record.</summary>
+    public event Action<string>? RevisionRequested;
+
+    /// <summary>Works out again which revision the chosen record belongs to (after the history changed).</summary>
+    public void RefreshRevision()
+    {
+        (string NodeId, bool Exact)? found = (list.SelectedItem as Row)?.Entry is { } entry ? RevisionOf?.Invoke(entry.Seq) : null;
+        revision.Visibility = found is null ? Visibility.Collapsed : Visibility.Visible;
+        if (found is not { } at) return;
+        revision.Tag = at.NodeId;
+        string id = HistoryModel.ShortId(at.NodeId);
+        revision.Content = at.Exact ? "Show revision " + id : $"Show revision {id} (the next one)";
+        revision.ToolTip = at.Exact ? "The revision this record made, in the history graph" : "The first revision that was made after this step, in the history graph";
+        System.Windows.Automation.AutomationProperties.SetName(revision, "Show revision " + id);
+    }
 
     /// <summary>Selects the newest line when the next read lands (a picture run).</summary>
     public void SelectFirstWhenRead() => selectFirst = true;

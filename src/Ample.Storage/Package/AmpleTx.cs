@@ -1,5 +1,6 @@
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.Json;
 using System.Text.Json.Nodes;
 using Ample.Core.Abstractions;
 
@@ -336,7 +337,16 @@ public sealed class TxPackage
     public IReadOnlyList<TxEntry> Entries { get; private set; } = [];
 
     /// <summary>Opens a package and reads its index (the bodies are skipped, so this is fast for big packages).</summary>
-    public static TxPackage Open(string path)
+    public static TxPackage Open(string path) => Open(path, int.MaxValue);
+
+    /// <summary>The longest head line (#manifest, #entry) a package may have: a file without line breaks is refused before it fills the memory.</summary>
+    public const int MaxHeadBytes = 64 << 20;
+
+    /// <summary>Opens a package and reads its index, refusing it as soon as it has more than <paramref name="maxEntries"/> entries (counted while reading).</summary>
+    /// <param name="path">The .ampletx file.</param>
+    /// <param name="maxEntries">The most entries the caller takes.</param>
+    /// <returns>The package.</returns>
+    public static TxPackage Open(string path, int maxEntries)
     {
         TxPackage package = new(path);
         using FileStream stream = new(path, FileMode.Open, FileAccess.Read, FileShare.Read, 1 << 20);
@@ -354,6 +364,10 @@ public sealed class TxPackage
                 }
 
                 line.Add((byte)b);
+                if (line.Count > MaxHeadBytes)
+                {
+                    throw new AmpleException("AMP5421", "A head line of the package is longer than " + (MaxHeadBytes >> 20) + " MB: it is not a package AMPLE made.");
+                }
             }
 
             throw new AmpleException("AMP5421", "The package ends too early; it is not a complete .ampletx file.");
@@ -384,7 +398,7 @@ public sealed class TxPackage
             throw new AmpleException("AMP5421", "The package has no #manifest line.");
         }
 
-        package.Manifest = JsonNode.Parse(manifestLine[10..]) as JsonObject ?? throw new AmpleException("AMP5421", "The manifest of the package is not valid.");
+        package.Manifest = HeadObject(manifestLine[10..]) ?? throw new AmpleException("AMP5421", "The manifest of the package is not valid.");
         List<TxEntry> entries = [];
         while (true)
         {
@@ -399,22 +413,12 @@ public sealed class TxPackage
                 throw new AmpleException("AMP5421", "The package has a line that is not an entry head (the text is not shown: a file that is not a package must not echo its content).");
             }
 
-            JsonObject o = JsonNode.Parse(line[7..])!.AsObject();
-            TxEntry entry = new()
+            if (entries.Count >= maxEntries)
             {
-                Path = o["path"]!.GetValue<string>(),
-                Role = o["role"]!.GetValue<string>(),
-                Encoding = o["encoding"]!.GetValue<string>(),
-                Sha256 = o["sha256"]!.GetValue<string>(),
-                Size = o["size"]!.GetValue<long>(),
-                MediaType = o["mediaType"]?.GetValue<string>() ?? string.Empty,
-                OriginalName = o["originalName"]?.GetValue<string>() ?? string.Empty,
-                OriginalPath = o["originalPath"]?.GetValue<string>() ?? string.Empty,
-                TrailingNewline = o["trailingNewline"]?.GetValue<bool>() ?? false,
-                BodyBytes = o["bodyBytes"]!.GetValue<long>(),
-                Info = o["info"] as JsonObject,
-                BodyOffset = position,
-            };
+                throw new AmpleException("AMP5421", $"The package holds more than {maxEntries} entries.");
+            }
+
+            TxEntry entry = HeadObject(line[7..]) is { } head ? ReadHead(head, position) : throw DamagedHead();
             // the size is what the file says about itself: a negative one jumps back and the same head is read again for ever, a long one jumps past the end
             if (entry.BodyBytes < 0 || entry.BodyBytes > stream.Length - position)
             {
@@ -433,6 +437,45 @@ public sealed class TxPackage
 
         package.Entries = entries;
         return package;
+    }
+
+    // the JSON object of a head line, or null: text that is no JSON, or JSON that is no object, is a damaged package and no error of the program (SA-14)
+    private static JsonObject? HeadObject(string text)
+    {
+        try
+        {
+            JsonObject? o = JsonNode.Parse(text) as JsonObject;
+            _ = o?.Count;   // a name that is there twice is noticed when the object is first read
+            return o;
+        }
+        catch (Exception ex) when (ex is JsonException or ArgumentException)
+        {
+            return null;
+        }
+    }
+
+    private static AmpleException DamagedHead() =>
+        new("AMP5421", "The head of an entry of the package is not valid (the text is not shown): the package is damaged.");
+
+    private static TxEntry ReadHead(JsonObject o, long bodyOffset)
+    {
+        T Need<T>(string name) => o[name] is JsonValue v && v.TryGetValue(out T? value) && value is not null ? value : throw DamagedHead();
+        T Optional<T>(string name, T otherwise) => o[name] is null ? otherwise : Need<T>(name);
+        return new TxEntry
+        {
+            Path = Need<string>("path"),
+            Role = Need<string>("role"),
+            Encoding = Need<string>("encoding"),
+            Sha256 = Need<string>("sha256"),
+            Size = Need<long>("size"),
+            MediaType = Optional("mediaType", string.Empty),
+            OriginalName = Optional("originalName", string.Empty),
+            OriginalPath = Optional("originalPath", string.Empty),
+            TrailingNewline = Optional("trailingNewline", false),
+            BodyBytes = Need<long>("bodyBytes"),
+            Info = o["info"] as JsonObject,
+            BodyOffset = bodyOffset,
+        };
     }
 
     /// <summary>Finds an entry by its path.</summary>
@@ -458,6 +501,7 @@ public sealed class TxPackage
         long left = entry.BodyBytes;
         if (entry.Encoding == "text")
         {
+            if (left > Array.MaxLength) throw new AmpleException("AMP5421", $"The text entry {entry.Path} is longer than a text can be: the package is damaged.");
             byte[] raw = new byte[(int)left];
             ReadExactly(stream, raw);
             string[] lines = Utf8.GetString(raw).Split('\n', StringSplitOptions.None);
@@ -495,7 +539,7 @@ public sealed class TxPackage
                 int usable = pending.Length / 4 * 4;
                 if (usable > 0)
                 {
-                    byte[] decoded = Convert.FromBase64String(pending.ToString(0, usable));
+                    byte[] decoded = Decoded(entry, pending.ToString(0, usable));
                     pending.Remove(0, usable);
                     Put(decoded, decoded.Length);
                 }
@@ -503,7 +547,7 @@ public sealed class TxPackage
 
             if (pending.Length > 0)
             {
-                byte[] decoded = Convert.FromBase64String(pending.ToString());
+                byte[] decoded = Decoded(entry, pending.ToString());
                 Put(decoded, decoded.Length);
             }
 
@@ -513,6 +557,18 @@ public sealed class TxPackage
         if (written != entry.Size || !string.Equals(sha, entry.Sha256, StringComparison.Ordinal))
         {
             throw new AmpleException("AMP5423", $"The file {entry.Path} in the package does not match its SHA-256 and size: the package is damaged.");
+        }
+    }
+
+    private static byte[] Decoded(TxEntry entry, string base64)
+    {
+        try
+        {
+            return Convert.FromBase64String(base64);
+        }
+        catch (FormatException)
+        {
+            throw new AmpleException("AMP5421", $"The entry {entry.Path} holds characters that cannot be in it: the package is damaged.");
         }
     }
 
@@ -562,12 +618,20 @@ public sealed class TxPackage
             return path;
         }
 
-        using System.IO.Compression.ZipArchive zip = System.IO.Compression.ZipFile.OpenRead(path);
-        System.IO.Compression.ZipArchiveEntry inner = zip.Entries.FirstOrDefault(e => e.Name.EndsWith(".ampletx", StringComparison.OrdinalIgnoreCase)) ?? throw new AmpleException("AMP5421", "The zip does not contain an .ampletx file.");
-        Directory.CreateDirectory(folder);
-        string target = Path.Combine(folder, inner.Name);
-        Ample.Audio.IO.SafeZip.ExtractEntry(inner, target, 8L << 30);
-        return target;
+        try
+        {
+            using System.IO.Compression.ZipArchive zip = System.IO.Compression.ZipFile.OpenRead(path);
+            System.IO.Compression.ZipArchiveEntry inner = zip.Entries.FirstOrDefault(e => e.Name.EndsWith(".ampletx", StringComparison.OrdinalIgnoreCase))
+                ?? throw new AmpleException("AMP5421", "The zip does not contain an .ampletx file.");
+            Directory.CreateDirectory(folder);
+            string target = Path.Combine(folder, "inner.ampletx");   // a fixed name: the name inside the zip is text from outside
+            Ample.Audio.IO.SafeZip.ExtractEntry(inner, target, 8L << 30);
+            return target;
+        }
+        catch (InvalidDataException ex)
+        {
+            throw new AmpleException("AMP5421", "The zip of the package is damaged.", ex);
+        }
     }
 
     /// <summary>Puts the package in a normal zip next to it, with the highest compression (the package itself stays exactly as it is).</summary>

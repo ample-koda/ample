@@ -123,6 +123,7 @@ public sealed class PulseSegmentCacheTests(ITestOutputHelper output)
     }
 
     [Fact]
+    [Trait("Speed", "Slow")]
     public async Task Repeated_overlapping_looped_and_edited_requests_reuse_exact_segments_and_stay_bit_for_bit()
     {
         using EngineRig rig = await EngineRig.CreateAsync();
@@ -174,6 +175,7 @@ public sealed class PulseSegmentCacheTests(ITestOutputHelper output)
     }
 
     [Fact]
+    [Trait("Speed", "Slow")]
     public async Task Approximate_results_are_never_published()
     {
         using EngineRig rig = await EngineRig.CreateAsync();
@@ -195,6 +197,7 @@ public sealed class PulseSegmentCacheTests(ITestOutputHelper output)
     }
 
     [Fact]
+    [Trait("Speed", "Slow")]
     public async Task A_chains_whole_take_assembled_from_cached_exact_segments_is_Builds_take_byte_for_byte()
     {
         using EngineRig rig = await EngineRig.CreateAsync();

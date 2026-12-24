@@ -50,6 +50,20 @@ public sealed class ModuleServiceTests : IDisposable
     }
 
     [Fact]
+    public void A_service_of_a_saved_state_finds_only_the_modules_of_that_state()
+    {
+        using ModuleService service = Service();
+        service.SavedState = new Dictionary<string, string> { ["modules/groove.module"] = Groove.Replace("kit/tape", "kit/then", StringComparison.Ordinal) };
+        AmpleDocument then = service.ParseExpanded(Song, EngineRig.Spec);
+        Assert.Equal("kit/then", then.Blocks.First(b => b.Name == "intro/drums").Parameters.Single(p => p.Name == "kit").Value);
+        service.SavedState = new Dictionary<string, string>();
+        Assert.Null(service.Find("groove"));   // it is in the project folder today
+        Assert.Contains(service.ParseExpanded(Song, EngineRig.Spec).Diagnostics, d => d.Code == "AMP5320");
+        service.SavedState = null;
+        Assert.NotNull(service.Find("groove"));
+    }
+
+    [Fact]
     public void A_missing_module_is_an_error_at_the_use_line()
     {
         using ModuleService service = new(folder, (Ample.Storage.Library.Library?)null);

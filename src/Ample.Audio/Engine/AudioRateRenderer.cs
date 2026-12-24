@@ -16,8 +16,10 @@ internal sealed class AudioRateRenderer(IBlockRenderer renderer) : IBlockRendere
         {
             if (!inputs.TryGetValue(port.Name, out byte[]? audio)) continue;
             // a float take stays float: resampled in double, no step of 16 bit on the way (ample 3)
+            // the rate is read from the header: a take at the song's rate (nearly always) is never decoded here (plan D step 10)
             if (FloatTake.Is(audio))
             {
+                if (new FloatTake.FloatView(audio).SampleRate == request.SampleRate) continue;
                 (float[] floatLeft, float[] floatRight, bool floatStereo, int floatRate) = FloatTake.Decode(audio);
                 if (floatRate == request.SampleRate) continue;
                 float[] outLeft = ResampleFloat(floatLeft, floatRate, request.SampleRate, cancellationToken);
@@ -26,8 +28,8 @@ internal sealed class AudioRateRenderer(IBlockRenderer renderer) : IBlockRendere
                 continue;
             }
 
+            if (Wav.SampleRate(audio) == request.SampleRate) continue;
             (StereoBuffer channels, int rate) = ChannelAudio.Decode(audio);
-            if (rate == request.SampleRate) continue;
             short[] left = Resample(channels.Left, rate, request.SampleRate, cancellationToken);
             inputs[port.Name] = ChannelAudio.IsStereo(audio)
                 ? StereoWav.Encode(new StereoBuffer(left, Resample(channels.Right, rate, request.SampleRate, cancellationToken)), request.SampleRate)

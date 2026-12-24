@@ -380,7 +380,14 @@ internal sealed class CheckpointDisk
         public Queue<string> Order { get; } = new();   // the keys in the order they were learned, so the oldest go when a file is over its bound
 
         public bool Dirty { get; set; }
+
+        // one write of this group at a time, its records taken inside: two lanes that flushed the same block at once could otherwise finish in the other
+        // order, and the older records overwrote the newer ones while the group no longer counted as dirty (they were lost for good)
+        public object Writing { get; } = new();
     }
+
+    /// <summary>Gets or sets a hook between taking a group's records and writing its file (tests: the order of two writers).</summary>
+    internal Action<string>? BeforeGroupWrite { get; set; }
 
     // called under the lock: the group is read from disk once, then kept
     private Group GroupOf(string scope, string fingerprint)
@@ -447,6 +454,11 @@ internal sealed class CheckpointDisk
 
     private void WriteGroup(string id, Group group)
     {
+        lock (group.Writing) WriteGroupAlone(id, group);
+    }
+
+    private void WriteGroupAlone(string id, Group group)
+    {
         string path = GroupPath(id);
         List<(string Key, string Next)> records;
         lock (gate)
@@ -474,6 +486,7 @@ internal sealed class CheckpointDisk
         }
 
         SHA256.HashData(w[..(16 + (records.Count * 32))], w[(16 + (records.Count * 32))..]);
+        BeforeGroupWrite?.Invoke(id);
         if (!Write(path, file))
         {
             lock (gate)

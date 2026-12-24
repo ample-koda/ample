@@ -117,7 +117,7 @@ export async function renderSongSequencer(song, specs = null, files = null, rate
   const start = lines.findIndex((l, i) => i > header && /^\s*sequence\s*\{/.test(l)), end = lines.findIndex((l, i) => i > start && /^\s{2}\}/.test(l));
   const sequence = lines.slice(start + 1, end).map((l) => l.replace(/^ {4}/, '')).join('\n');
   const samplesPerBar = Math.floor(4 * 60 * rate * 1000 / Math.round(bpm * 1000));
-  const plan = sequencePreviewPlan(sequence, '', 1, bars);
+  const plan = sequencePreviewPlan(sequence, '', 1, bars, 4, null, blockParameters(lines, header).swing);
   if (!plan) throw new Error('the browser cannot play this sequence');
   // the maths of the block (its math line, else the song version) bends its notes, as SampleMath.Of in Sequencer.cs
   const math = mathOf(settingsOf(lines, header), songVersionOf(lines));

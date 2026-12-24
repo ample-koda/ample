@@ -34,6 +34,7 @@ public sealed class PulseSegmentEvictionTests(ITestOutputHelper output)
     }
 
     [Fact]
+    [Trait("Speed", "Slow")]
     public async Task A_loop_and_seeks_under_half_the_needed_budget_with_least_recently_used_and_with_cost_aware_eviction_stay_exact()
     {
         using EngineRig rig = await EngineRig.CreateAsync();

@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    AMPLE Tracker, the core: reads, writes, edits and plays MOD, S3M, XM, IT and MPTM modules. It has no file system, no clock, no network, no
+    threads and no user interface: bytes come in and bytes go out. The twin of everything here is web/lib/tracker/.
+  -->
+  <ItemGroup>
+    <InternalsVisibleTo Include="Ample.Tracker.Tests" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="../Ample.Core.Abstractions/Ample.Core.Abstractions.csproj" />
+    <ProjectReference Include="../Ample.Math/Ample.Math.csproj" />
+  </ItemGroup>
+</Project>

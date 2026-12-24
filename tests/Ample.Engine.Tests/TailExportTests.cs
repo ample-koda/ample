@@ -26,6 +26,7 @@ public sealed class TailExportTests
     private static string TakeOf(BuildReport report, string block) => report.Blocks.Single(b => b.Block == block).TakeId!;
 
     [Fact]
+    [Trait("Speed", "Slow")]
     public async Task A_mixer_and_a_bus_take_end_where_the_master_take_ends()
     {
         using EngineRig r = await EngineRig.CreateAsync();

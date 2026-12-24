@@ -1,0 +1,13 @@
+{
+ "name": "after-glissando-rate",
+ "says": "a glide in half notes is rounded again when its period changes, not when the rate of the sample does",
+ "id": [],
+ "text": [
+  "tracker 1", "format s3m", "channel 1 pan 128", "sample 1 file \"s/long.wav\" rate 8363 volume 64",
+  "sample 2 file \"s/long.wav\" rate 8363 volume 32", "sample 3 opl 21 31 4F 00 F2 D2 52 73 00 00 0C 00 rate 8363 volume 64",
+  "sample 4 file \"s/short.wav\" rate 8363 volume 64", "sample 5 file \"s/loop.wav\" rate 8363 volume 64 loop 10..74",
+  "sample 6 file \"s/long.wav\" rate 11025 volume 64", "pattern 0 rows 4 {", "  0 1 C-5 01 ... S11", "  1 1 F-5 .. ... G08",
+  "  2 1 G-5 06 ... G00", "  3 1 ... .. ... G00", "}", "sequence 1 { 0 } speed 3"
+ ],
+ "ticks": 12
+}

@@ -36,6 +36,7 @@ public sealed class VoiceAllocationTests
     }
 
     [Fact]
+    [Trait("Speed", "Slow")]
     public void Rendering_into_buffers_of_the_caller_allocates_no_frame_sized_buffer()
     {
         const int frames = 4 * 44100;
@@ -45,6 +46,7 @@ public sealed class VoiceAllocationTests
     }
 
     [Fact]
+    [Trait("Speed", "Slow")]
     public void Render_allocates_its_output_and_little_more()
     {
         const int frames = 4 * 44100;
@@ -76,6 +78,7 @@ public sealed class VoiceAllocationTests
     }
 
     [Fact]
+    [Trait("Speed", "Slow")]
     public void A_drum_hit_allocates_its_output_and_little_more()
     {
         foreach ((string name, DrumVoiceSpec voice) in Ample.Audio.Voice.DrumVoice.Presets)

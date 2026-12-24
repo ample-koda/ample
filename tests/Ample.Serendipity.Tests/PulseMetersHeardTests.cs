@@ -124,15 +124,19 @@ public sealed class PulseMetersHeardTests : IAsyncLifetime
     private readonly string folder = Path.Combine(Path.GetTempPath(), "ample-pulse-meters-" + Guid.NewGuid().ToString("N"));
     private StudioSession? session;
     private string songPath = string.Empty;
+    private int ringWas;
 
     public async Task InitializeAsync()
     {
+        ringWas = FuseBranch.BackgroundMs;
+        FuseBranch.BackgroundMs = PlaybackSettings.RingMs(PlaybackSettings.DefaultStartBufferMs);   // the start buffer a person has, not the short one of a bare process
         session = await StudioSession.OpenAsync(Path.Combine(folder, "project"), RepoRoot());
         songPath = session.FirstSong;
     }
 
     public Task DisposeAsync()
     {
+        FuseBranch.BackgroundMs = ringWas;
         session?.Dispose();
         try
         {
@@ -263,18 +267,36 @@ public sealed class PulseMetersHeardTests : IAsyncLifetime
 
             // the pause and the resume that come while the seek's tree is made (no voice then) are the ones it starts with
             FuseChainVoice third = watch.Voice!;
-            host.SeekSeconds(4.0);
-            watch.Until(() => watch.Voice is null, 10_000);
-            Assert.True(host.TogglePause(), "a pause while the seek's tree is made was not taken");
+            Assert.True(WhileTheTreeIsMade(host, watch, 4.0), "a pause while the seek's tree is made was not taken");
             watch.Until(() => watch.Voice is not null && !ReferenceEquals(watch.Voice, third), 30_000);
             Assert.False(watch.Voice!.Playing, "a seek that landed after a newer pause started the voice");
             FuseChainVoice fourth = watch.Voice!;
-            host.SeekSeconds(2.0);
-            watch.Until(() => watch.Voice is null, 10_000);
-            Assert.False(host.TogglePause(), "a resume while the seek's tree is made was not taken");
+            Assert.False(WhileTheTreeIsMade(host, watch, 2.0), "a resume while the seek's tree is made was not taken");
             watch.Until(() => watch.Voice is not null && !ReferenceEquals(watch.Voice, fourth), 30_000);
             Assert.True(watch.Voice!.Playing, "a seek that landed after a newer resume kept the pause");
         });
+    }
+
+    // seeks, and turns the pause at the moment the tree of the seek is made: the old voice is gone and the new one is not there yet. The host says when that is
+    // (a look every 10 ms can miss it when the tree is made fast); what TogglePause answered
+    private static bool WhileTheTreeIsMade(FuseChainHost host, Watch watch, double seconds)
+    {
+        bool? paused = null;
+        FuseChainHost.Trace = step =>
+        {
+            if (step == "core: start") paused ??= host.TogglePause();
+        };
+        try
+        {
+            host.SeekSeconds(seconds);
+            watch.Until(() => paused is not null, 30_000);
+        }
+        finally
+        {
+            FuseChainHost.Trace = null;
+        }
+
+        return paused!.Value;
     }
 
     // a jump while the tree of another jump is made (no voice then) was lost: the place went back to the first jump (Transcendence, 2026-12-18)

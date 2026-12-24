@@ -33,7 +33,7 @@ internal static class ProjectCommands
             if (parse.GetValue(noFirstRun))
             {
                 string projectFile = Path.Combine(path, Ample.Storage.Projects.ProjectLayout.AmpleFolder, Ample.Storage.Projects.ProjectLayout.ProjectFile);
-                Ample.Storage.Projects.ProjectManifest created = Ample.Storage.Projects.ProjectFile.Parse(await File.ReadAllTextAsync(projectFile, token));
+                Ample.Storage.Projects.ProjectManifest created = await Ample.Storage.Projects.ProjectFile.LoadAsync(projectFile, token);
                 await File.WriteAllTextAsync(projectFile, Ample.Storage.Projects.ProjectFile.Serialize(created with { Settings = created.Settings with { FirstRun = created.Settings.FirstRun.Completed(Clock.UtcNow) } }), token);
             }
             else

@@ -2,8 +2,8 @@ using System.Globalization;
 using System.IO;
 using System.Windows;
 using System.Windows.Controls;
-using Ample.Audio.Engine;
 using Ample.Audio.IO;
+using Ample.Language;
 
 namespace Ample.Serendipity;
 
@@ -28,7 +28,7 @@ public sealed partial class SequencerView
         if (playedAlone is null && player.Loaded && user is { } u)
         {
             repeat = range;
-            if (range is { } r) player.Position = TimeSpan.FromSeconds((r.At - 1) * u.SecondsPerBar);
+            if (range is { } r) player.Position = TimeSpan.FromSeconds(u.SecondsAt(r.At));
         }
 
         if (range is { } chosen) Say($"Bars {chosen.At} to {chosen.At + chosen.Bars - 1} repeat while the playlist plays (a click on the ruler lets it go).");
@@ -44,8 +44,8 @@ public sealed partial class SequencerView
     {
         int at = Math.Max(1, (int)Math.Floor(bar));
         ContextMenu menu = new() { PlacementTarget = target };
-        int section = SequenceEdits.SectionAt(seq, bar);
-        int marker = SequenceEdits.MarkerNear(seq, bar, 0.5);
+        int section = SequenceReads.SectionAt(seq, bar);
+        int marker = SequenceReads.MarkerNear(seq, bar, 0.5);
         if (onSections && section >= 0)
         {
             string name = seq.Sections[section].Name;
@@ -88,8 +88,8 @@ public sealed partial class SequencerView
             ("at", "First bar", s.At.ToString(CultureInfo.InvariantCulture)),
             ("bars", "Bars", s.Bars.ToString(CultureInfo.InvariantCulture)),
             ("color", "Colour (#rrggbb, empty: the palette)", s.Color)) is not { } values) return;
-        int first = Whole(values["at"], s.At), bars = Whole(values["bars"], s.Bars);
-        string color = Colour(values["color"]);
+        if (Whole(values["at"], "First bar") is not { } first || Whole(values["bars"], "Bars") is not { } bars) return;
+        string color = values["color"].Trim();
         if (index >= 0) Edit(q => SequenceEdits.UpdateSection(q, index, values["name"], first, bars, color), $"Section {values["name"].Trim()} is bars {first} to {first + bars - 1}.");
         else Edit(q => SequenceEdits.AddSection(q, values["name"], first, bars, color), $"Added the section {values["name"].Trim()}.");
     }
@@ -104,7 +104,7 @@ public sealed partial class SequencerView
         if (Ask(index >= 0 ? "Marker" : "New marker", "A named point of the song. It does not change the sound.", "OK",
             ("name", "Name", m.Name),
             ("at", "Bar", m.At.ToString(CultureInfo.InvariantCulture))) is not { } values) return;
-        int bar = Whole(values["at"], m.At);
+        if (Whole(values["at"], "Bar") is not { } bar) return;
         if (index >= 0) Edit(q => SequenceEdits.UpdateMarker(q, index, values["name"], bar), $"The marker is at bar {bar}.");
         else Edit(q => SequenceEdits.AddMarker(q, values["name"], bar), $"Added a marker at bar {bar}.");
     }
@@ -117,7 +117,8 @@ public sealed partial class SequencerView
         if (Ask("Loop", "From the first bar on, the bars of the loop play again and again to the end of the block (this changes the sound of the block).", "OK",
             ("at", "First bar of the loop", now.At.ToString(CultureInfo.InvariantCulture)),
             ("bars", "Bars of the loop", now.Bars.ToString(CultureInfo.InvariantCulture))) is not { } values) return;
-        (int At, int Bars) loop = (Whole(values["at"], now.At), Whole(values["bars"], now.Bars));
+        if (Whole(values["at"], "First bar of the loop") is not { } first || Whole(values["bars"], "Bars of the loop") is not { } bars) return;
+        (int At, int Bars) loop = (first, bars);
         Edit(q => SequenceEdits.SetLoop(q, loop), $"The file loops bars {loop.At} to {loop.At + loop.Bars - 1}.");
     }
 
@@ -137,21 +138,17 @@ public sealed partial class SequencerView
         (IReadOnlyList<(string Key, string? Value)> changes, string? error) = SequencerChannels.Changes(channel, values);
         if (error is not null) { Say(error); return; }
         if (changes.Count == 0) return;
-        Edit(s =>
-        {
-            SequenceFile next = s;
-            foreach ((string key, string? value) in changes) next = SequenceEdits.SetChannel(next, name, key, value);
-            return next;
-        }, $"Changed {string.Join(", ", changes.Select(c => c.Key))} of {name}.");
+        Edit(s => SequenceEdits.SetChannel(s, name, changes), $"Changed {string.Join(", ", changes.Select(c => c.Key))} of {name}.");
     }
 
     /// <summary>Hears a channel on its own: its sample or loop file, a note of its General MIDI instrument, or its tone.</summary>
     /// <param name="name">The channel.</param>
+    /// <param name="at">The pitch, or null for the one that suits the channel.</param>
     /// <returns>The task.</returns>
-    internal async Task HearChannelAsync(string name)
+    internal async Task HearChannelAsync(string name, int? at = null)
     {
         if (Sequence?.Channels.FirstOrDefault(c => c.Name == name) is not { } channel) return;
-        int pitch = SequencerChannels.AuditionPitch(channel);
+        int pitch = at ?? SequencerChannels.AuditionPitch(channel);
         if (SequencerChannels.SoundFile(channel) is { } file)
         {
             if (DrumKitVoices.ReadSample(session.ProjectRoot, file) is { } wav)
@@ -181,21 +178,15 @@ public sealed partial class SequencerView
         Say($"Hearing {name} at note {pitch} (the tone; its set or voice is heard when it plays).");
     }
 
-    /// <summary>
-    /// A file or folder dropped on a channel replaces its sound (one change). A file from outside the project is copied into the upload folder of its kind first
-    /// (I1, as a drop on the board: a taken name asks Overwrite / Keep both / Cancel); a folder from outside and the private folder are refused.
-    /// </summary>
-    /// <param name="name">The channel.</param>
-    /// <param name="fullPath">The dropped path.</param>
-    internal async void DropOnChannel(string name, string fullPath)
+    // a file that was dropped, in the project: one from outside is copied into it after the question; null when that was refused
+    private async Task<string?> InsideAsync(string fullPath)
     {
-        if (Sequence?.Channels.FirstOrDefault(c => c.Name == name) is null) return;
         if (session.InProject(fullPath) is null && File.Exists(fullPath))
         {
             if (FileKinds.KindOf(fullPath) is not { } kind)
             {
                 Say(Path.GetFileName(fullPath) + ": no channel plays this kind of file.");
-                return;
+                return null;
             }
 
             Window? window = Window.GetWindow(this);
@@ -206,12 +197,26 @@ public sealed partial class SequencerView
             if (copied is null)
             {
                 if (why is not null) Say(why);
-                return;
+                return null;
             }
 
             fullPath = ProjectPathRules.Resolve(session.ProjectRoot, copied);   // the project path FilePickerCopy made and checked
         }
 
+        return fullPath;
+    }
+
+    /// <summary>
+    /// A file or folder dropped on a channel replaces its sound (one change). A file from outside the project is copied into the upload folder of its kind first
+    /// (I1, as a drop on the board: a taken name asks Overwrite / Keep both / Cancel); a folder from outside and the private folder are refused.
+    /// </summary>
+    /// <param name="name">The channel.</param>
+    /// <param name="fullPath">The dropped path.</param>
+    internal async void DropOnChannel(string name, string fullPath)
+    {
+        if (Sequence?.Channels.FirstOrDefault(c => c.Name == name) is null) return;
+        if (await InsideAsync(fullPath) is not { } project) return;
+        fullPath = project;
         if (Sequence?.Channels.FirstOrDefault(c => c.Name == name) is not { } channel) return;   // the sequence may have changed while the file was copied
         if (session.InProject(fullPath) is not { } inside || ProjectPath.IsPrivate(session.RelativePath(inside)))
         {
@@ -223,19 +228,14 @@ public sealed partial class SequencerView
         string relative = session.RelativePath(inside);
         (string? key, string? problem) = SequencerChannels.DropKey(channel, relative, folder);
         if (key is null) { Say(problem ?? "That cannot be dropped here."); return; }
-        Edit(s => SequenceEdits.SetChannel(s, name, key, relative), $"{name} plays {relative} now.");
+        Edit(s => SequenceEdits.SetChannel(s, name, [(key, relative)]), $"{name} plays {relative} now.");
     }
 
-    // a whole number typed into a dialog, at least 1; a text that is no number keeps the value
-    private static int Whole(string? typed, int fallback) =>
-        double.TryParse((typed ?? string.Empty).Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out double n) && double.IsFinite(n)
-            ? (int)Math.Clamp(Math.Round(n), 1, 99_999)
-            : fallback;
-
-    // a colour #rrggbb, or empty
-    private static string Colour(string? typed)
+    // a whole number typed into a dialog; a text that is none is refused with the reason (the range is checked by the edit), and nothing changes
+    private int? Whole(string? typed, string label)
     {
-        string t = (typed ?? string.Empty).Trim();
-        return t.Length == 7 && t[0] == '#' && t.Skip(1).All(char.IsAsciiHexDigit) ? t : string.Empty;
+        int? number = SequenceEdits.WholeOf(typed);
+        if (number is null) Say($"{label} takes a whole number.");
+        return number;
     }
 }

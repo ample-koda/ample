@@ -4,7 +4,7 @@ using Ample.Core.Abstractions;
 namespace Ample.Plugins.Standard;
 
 /// <summary>One approved plugin file: its format, its hash, and what was known when the person approved it.</summary>
-/// <param name="Format">clap, vst3, legacy2 or standard.</param>
+/// <param name="Format">clap, vst3, legacy or standard.</param>
 /// <param name="Hash">The SHA-256 of the file (of the folder for a plugin of the Standard), as hex.</param>
 /// <param name="Name">The file name or the plugin name, for the list.</param>
 /// <param name="Approved">When the person approved it.</param>
@@ -71,7 +71,7 @@ public sealed class PluginApprovals
 
     /// <summary>The format word of a plugin.</summary>
     /// <param name="plugin">The plugin.</param>
-    /// <returns>clap, vst3, legacy2, or standard.</returns>
+    /// <returns>clap, vst3, legacy, or standard.</returns>
     public static string FormatOf(InstalledPlugin plugin)
     {
         ArgumentNullException.ThrowIfNull(plugin);
@@ -183,7 +183,7 @@ public sealed class PluginApprovals
             JsonSerializer.Serialize(stream, all, Pretty);
         }
 
-        File.Move(temp, file, true);
+        Ample.Audio.IO.AtomicFile.MoveOver(temp, file);
     }
 
     private sealed class Restore(Action action) : IDisposable

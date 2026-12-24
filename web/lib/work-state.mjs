@@ -18,9 +18,9 @@ export function trimHistory(entries, maxEntries = MAX_ENTRIES, maxChars = MAX_CH
 }
 
 /** The record to keep: the text now with the history, or null when there is nothing worth keeping. */
-export function workRecord({ project, path, text, undo, redo, now = Date.now() }) {
+export function workRecord({ project, opening, path, text, undo, redo, now = Date.now() }) {
   if (typeof text !== 'string') return null;
-  return { v: 1, project: project ?? '', path, text, undo: trimHistory(undo ?? []), redo: trimHistory(redo ?? []), updated: now };
+  return { v: 1, project: project ?? '', opening: opening ?? '', path, text, undo: trimHistory(undo ?? []), redo: trimHistory(redo ?? []), updated: now };
 }
 
 /** Reads a stored record; null when it is not a record of this kind or of this path. */
@@ -97,6 +97,12 @@ export function consumeRecoveryAcceptance(storage, project, path, kind, updated,
     return true;
   } catch { return false; }
 }
+
+/**
+ * Whether the server has not lost anything since a record was kept. A text gets into a record only after the server has had it, and the server keeps its working copies for as long as the
+ * project is open there. So in the same opening another text on the server is a later one: an undo or a revert that was still on its way when the page was left.
+ */
+export const sameOpening = (record, opening) => !!opening && record?.opening === opening;
 
 /** How many lines differ between two texts (lines that were added, removed or changed, counted by their text). */
 export function changedLines(before, after) {

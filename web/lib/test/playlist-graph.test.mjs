@@ -63,25 +63,11 @@ test('the lanes of a sequencer come from its text: channels per lane, patterns, 
   assert.deepEqual(lanes.map((l) => [l.id, l.clips.map((c) => [c.pattern, c.at, c.length])]), [['lane1', [['pulse', 5, 8]]], ['lane2', [['pulse', 5, 8]]], ['lane3', [['theme', 13, 16]]]]);
 });
 
-import { editPlaylist, rewriteClipLine } from '../sequencer-lanes.mjs';
-import { addableParams, automatedParams, curvePath, flatY } from '../playlist-automation.mjs';
+import { addableParams, automatedParams, curvePath, curveStart, flatY } from '../playlist-automation.mjs';
 
-test('a clip line is rewritten in place, taken out, or added after the last clip', () => {
-  const lines = blockLines(sequencer, 0);
-  const parsed = parseSequencer(lines);
-  assert.deepEqual(parsed.clips.map((c) => c.row), [parsed.clips[0].row, parsed.clips[0].row + 1]);
-  assert.equal(rewriteClipLine('      clip pulse track=1 at=1 for=8', { at: 5, length: 12 }), '      clip pulse track=1 at=5 for=12');
-  const moved = editPlaylist(lines, parsed, { move: { row: parsed.clips[0].row, at: 3, length: 4 } });
-  assert.ok(moved.includes('      clip pulse track=1 at=3 for=4'));
-  assert.equal(moved.length, lines.length);
-  const removed = editPlaylist(lines, parsed, { remove: parsed.clips[1].row });
-  assert.equal(removed.length, lines.length - 1);
-  assert.ok(!removed.join('\n').includes('clip theme'));
-  const added = editPlaylist(lines, parsed, { add: { pattern: 'pulse', track: 2, at: 25, length: 8 } });
-  const row = added.indexOf('      clip pulse track=2 at=25 for=8');
-  assert.equal(row, parsed.clips[1].row + 1, 'right after the last clip');
-  assert.equal(parseSequencer(added).clips.length, 3);
-  assert.equal(editPlaylist(['sequencer x {', '}'], parseSequencer(['sequencer x {', '}']), { add: { pattern: 'p', track: 1, at: 1, length: 1 } }), null, 'no playlist to add to');
+test('a clip on a lane names its place among the clips of the sequence, which is what an edit of it sends', () => {
+  const lanes = laneClips(parseSequencer(blockLines(sequencer, 0)), 5);
+  assert.deepEqual(lanes.map((l) => l.clips.map((c) => c.index)), [[0], [0], [1]]);
 });
 
 test('the parameters of a block that carry an automation, the ones that can get one, and the path of a curve', () => {
@@ -95,4 +81,11 @@ test('the parameters of a block that carry an automation, the ones that can get 
   assert.ok(flatY('8 %', { min: 0, max: 100 }, 30) > flatY('80 %', { min: 0, max: 100 }, 30), 'a higher value is higher up');
   assert.equal(flatY('lfo(1/4)', { min: 0, max: 100 }, 30), null);
   assert.deepEqual(automatedParams({ tpl: 'lfo-less', params: { a: 'lfo(1/2, 1 oct)' } }).map((p) => p.kind), ['lfo']);
+});
+
+test('the bars of a curve count from the start of its block, or of what feeds it; behind a mixer from bar 1 of the song', () => {
+  const from = (block) => [{ block, input: 'in', disabled: false }];
+  const blocks = [{ name: 'beat', type: 'drums', parts: [{ at: 9, length: 4 }], froms: [] }, { name: 'swell', type: 'volume', parts: [], froms: from('beat') },
+    { name: 'mix', type: 'mixer', parts: [], froms: from('swell') }, { name: 'glue', type: 'compressor', parts: [], froms: from('mix') }];
+  assert.deepEqual(['beat', 'swell', 'mix', 'glue'].map((name) => curveStart(blocks, name)), [9, 9, 1, 1]);
 });

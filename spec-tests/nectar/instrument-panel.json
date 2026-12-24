@@ -1,0 +1,154 @@
+{
+ "about": "The sounds a plain synth (without sections) can start from. Both Studios: web/lib/instrument-panel.mjs and src/Ample.Serendipity/InstrumentPanel.cs. They are about equally loud: `loudness` says how loud, and with which notes that is measured (StartSoundLoudnessTests, tools/nectar/render-sounds.mjs). A new sound gets its `gain` from there.",
+ "loudness": {
+  "lufs": -22,
+  "margin": 1,
+  "notes": {
+   "phrase": "1:0:1:60:100 1:1:1:64:90 1:2:1:67:90 1:3:1:72:100 2:0:3:60:90 2:0:3:64:90 2:0:3:67:90",
+   "bass": "1:0:1:36:100 1:1:0.5:36:90 1:2:1:43:100 1:3:1:39:90 2:0:3:36:100",
+   "hits": "1:0:0.5:72:100 1:1:0.5:72:90 1:2:0.5:60:100 1:3:0.5:84:100 2:0:1:72:100"
+  },
+  "plays": {
+   "Sine bass": "bass",
+   "Square bass": "bass",
+   "Noise hit": "hits"
+  }
+ },
+ "order": [
+  "file",
+  "root",
+  "mode",
+  "wave",
+  "cutoff",
+  "detune",
+  "gain",
+  "attack",
+  "decay",
+  "sustain",
+  "release"
+ ],
+ "groups": [
+  "sound",
+  "envelope",
+  "advanced"
+ ],
+ "synth": [
+  {
+   "name": "Warm pad",
+   "values": {
+    "wave": "saw",
+    "attack": "300 ms",
+    "decay": "400 ms",
+    "sustain": "70",
+    "release": "900 ms",
+    "detune": "12",
+    "cutoff": "1800 Hz",
+    "gain": "-10.5 dB"
+   }
+  },
+  {
+   "name": "Soft strings",
+   "values": {
+    "wave": "saw",
+    "attack": "180 ms",
+    "decay": "300 ms",
+    "sustain": "80",
+    "release": "700 ms",
+    "detune": "18",
+    "cutoff": "3200 Hz",
+    "gain": "-11.5 dB"
+   }
+  },
+  {
+   "name": "Pluck",
+   "values": {
+    "wave": "saw",
+    "attack": "2 ms",
+    "decay": "220 ms",
+    "sustain": "0",
+    "release": "180 ms",
+    "detune": "0",
+    "cutoff": "5200 Hz",
+    "gain": "-7 dB"
+   }
+  },
+  {
+   "name": "Bright lead",
+   "values": {
+    "wave": "square",
+    "attack": "5 ms",
+    "decay": "120 ms",
+    "sustain": "75",
+    "release": "160 ms",
+    "detune": "8",
+    "cutoff": "9000 Hz",
+    "gain": "-12 dB"
+   }
+  },
+  {
+   "name": "Sine bass",
+   "values": {
+    "wave": "sine",
+    "attack": "4 ms",
+    "decay": "160 ms",
+    "sustain": "80",
+    "release": "120 ms",
+    "detune": "0",
+    "cutoff": "2000 Hz",
+    "gain": "-11.5 dB"
+   }
+  },
+  {
+   "name": "Square bass",
+   "values": {
+    "wave": "square",
+    "attack": "3 ms",
+    "decay": "200 ms",
+    "sustain": "55",
+    "release": "120 ms",
+    "detune": "0",
+    "cutoff": "900 Hz",
+    "gain": "-8 dB"
+   }
+  },
+  {
+   "name": "Bell",
+   "values": {
+    "wave": "triangle",
+    "attack": "1 ms",
+    "decay": "1400 ms",
+    "sustain": "0",
+    "release": "1200 ms",
+    "detune": "4",
+    "cutoff": "12000 Hz",
+    "gain": "-10.5 dB"
+   }
+  },
+  {
+   "name": "Organ",
+   "values": {
+    "wave": "triangle",
+    "attack": "8 ms",
+    "decay": "50 ms",
+    "sustain": "100",
+    "release": "80 ms",
+    "detune": "6",
+    "cutoff": "6000 Hz",
+    "gain": "-13 dB"
+   }
+  },
+  {
+   "name": "Noise hit",
+   "values": {
+    "wave": "noise",
+    "attack": "1 ms",
+    "decay": "90 ms",
+    "sustain": "0",
+    "release": "60 ms",
+    "detune": "0",
+    "cutoff": "9000 Hz",
+    "gain": "4.5 dB"
+   }
+  }
+ ]
+}

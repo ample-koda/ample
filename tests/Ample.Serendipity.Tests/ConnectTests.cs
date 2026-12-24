@@ -83,7 +83,7 @@ public sealed class ControlSchemeTests
     {
         SettingItem item = SettingsCatalog.Items.Single(i => i.Title == "Mouse in the editors");
         Assert.Equal(SettingKind.Choice, item.Kind);
-        Assert.Equal([ControlSettings.StudioScheme, ControlSettings.WebScheme], item.Choices!().Select(c => c.Value));
+        Assert.Equal([ControlSettings.StudioScheme, ControlSettings.WebScheme, ControlSettings.NectarScheme], item.Choices!().Select(c => c.Value));
         StudioSettings s = new();
         Assert.Equal(ControlSettings.StudioScheme, (string)item.Get(s));
         item.Set(s, "web");

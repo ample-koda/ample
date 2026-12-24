@@ -1,0 +1,18 @@
+{
+ "name": "fm-envelope-end",
+ "says": "an FM note whose envelope ends in silence is over",
+ "id": [],
+ "text": [
+  "tracker 1", "format mptm", "channel 1 pan 128", "sample 1 file \"s/long.wav\" rate 8363 volume 64",
+  "sample 2 file \"s/long.wav\" rate 8363 volume 64 cues 100 200 300",
+  "sample 3 opl 21 31 4F 00 F2 D2 52 73 00 00 0C 00 rate 8363 volume 64",
+  "sample 4 file \"s/loop.wav\" rate 8363 volume 64 loop 0..64",
+  "sample 5 opl 21 31 4F 00 F2 D2 52 73 00 00 0C 00 rate 8363 volume 32", "instrument 1 \"\" {", "  map C-0..B-9 = 3",
+  "  volume-envelope on { 0:64 4:0 }", "}", "instrument 2 \"\" {", "  map C-0..B-9 = 3", "  volume-envelope on { 0:64 4:0 }", "}",
+  "instrument 3 \"\" {", "  map C-0..B-9 = 3", "  volume-envelope on { 0:64 4:0 }", "}", "pattern 0 rows 1 {", "  0 1 C-5 03",
+  "}", "sequence 1 { 0 } speed 8"
+ ],
+ "ticks": 8,
+ "expect": [{"channel": 1, "field": "level", "from": 0, "values": [1, 0.75, 0.5]}],
+ "changes": ["opl-no-reset-at-envelope-end"]
+}

@@ -39,7 +39,22 @@ public static class ScoreImport
         public List<(int Bar, long Tick, char Kind, int Data1, int Data2)> Events { get; } = [];
     }
 
+    /// <summary>The most bars a score may have: over five hours of 4/4 at 120 BPM. More is a damaged file, and building it would take all the memory (SA-14).</summary>
+    public const int MaxBars = 10_000;
+
+    /// <summary>The most notes a score may have, as they are played (repeats and the pieces of notes over a bar line count).</summary>
+    public const int MaxNotes = 1_000_000;
+
+    /// <summary>The most parts a score may have.</summary>
+    public const int MaxParts = 1_000;
+
     private const int MaxRowTicks = 960_000;
+
+    private static FormatException TooManyBars() => new($"The score has more than {MaxBars} bars, or a note that lies or lasts that far: it is damaged, or no music.");
+
+    private static FormatException TooManyNotes() => new($"The score has more than {MaxNotes} notes (repeats count): it is damaged, or no music.");
+
+    private static FormatException TooManyParts() => new($"The score has more than {MaxParts} parts: it is damaged, or no music.");
 
     /// <summary>Imports a Standard MIDI File.</summary>
     public static ScoreImportResult FromMidi(byte[] data, string title, int barsPerPattern, bool compress = false)
@@ -88,6 +103,8 @@ public static class ScoreImport
         }
 
         long barTicks = (long)Math.Round(beatsPerBar * outPpq);
+        if (barTicks <= 0) throw new FormatException($"The meter of the file ({meterText}) is no meter.");
+        int pieces = 0;
         double warpedPpq = outPpq;
         List<PartNotes> parts = [];
         for (int t = 0; t < file.Tracks.Count; t++)
@@ -103,6 +120,9 @@ public static class ScoreImport
                     // exact ticks, as long as the note is (a drum hit of 5 ticks stays 5 ticks); a note that goes over a bar line is cut there and its pieces share a tie id
                     long start = Warp(n.StartTick), end = Math.Max(start + 1, Warp(n.EndTick));
                     long firstBar = start / barTicks, lastBar = (end - 1) / barTicks;
+                    // counted before the pieces are made: one note of years long would fill the memory (SA-14)
+                    if (lastBar >= MaxBars) throw TooManyBars();
+                    if ((pieces += (int)(lastBar - firstBar) + 1) > MaxNotes) throw TooManyNotes();
                     int tieId = lastBar > firstBar ? tie++ : -1;
                     for (long b = firstBar; b <= lastBar; b++)
                     {
@@ -114,12 +134,14 @@ public static class ScoreImport
                     part.Notes.Add(((int)(q / beatsPerBar) + 1, q % beatsPerBar, (end - start) / warpedPpq, n.Pitch, n.Velocity));
                 }
 
+                if (parts.Count >= MaxParts) throw TooManyParts();
                 parts.Add(part);
             }
 
             foreach (SmfEvent e in file.Tracks[t].Events.Where(e => e.Kind is SmfEventKind.ControlChange or SmfEventKind.PitchBend))
             {
                 long tick = Warp(e.Tick);
+                if (tick / barTicks >= MaxBars) continue;   // after the last bar a note can have
                 foreach (PartNotes part in parts.Where(x => x.Track == t && x.Channel == e.Channel)) part.Events.Add(((int)(tick / barTicks) + 1, tick % barTicks, e.Kind == SmfEventKind.PitchBend ? 'p' : 'c', e.Data1, e.Data2));
             }
         }
@@ -163,7 +185,9 @@ public static class ScoreImport
             info[id] = (name, unpitched.Count > 0 ? 0 : program, unpitched.Count > 0 ? 128 : 0, unpitched);
         }
 
-        double tempo = double.TryParse(root.Descendants().Where(e => e.Name.LocalName == "sound").Select(e => (string?)e.Attribute("tempo")).FirstOrDefault(x => x is not null), NumberStyles.Float, CultureInfo.InvariantCulture, out double bpm) ? bpm : 120;
+        string? tempoWritten = root.Descendants().Where(e => e.Name.LocalName == "sound").Select(e => (string?)e.Attribute("tempo")).FirstOrDefault(x => x is not null);
+        double tempo = double.TryParse(tempoWritten, NumberStyles.Float, CultureInfo.InvariantCulture, out double bpm)
+            && bpm is > 0 and <= 10_000 ? bpm : 120;
         // the meter is the first time signature of the score (4/4 without one); a measure of the score is a bar here
         List<(int Beats, int Type)> signatures = [.. root.Descendants().Where(e => e.Name.LocalName == "time").Select(x => (int.TryParse(x.Elements().FirstOrDefault(y => y.Name.LocalName == "beats")?.Value, out int nb) ? nb : 4, int.TryParse(x.Elements().FirstOrDefault(y => y.Name.LocalName == "beat-type")?.Value, out int bt) ? bt : 4))];
         (int meterBeats, int meterType) = signatures.Count == 0 ? (4, 4) : signatures[0];
@@ -171,9 +195,13 @@ public static class ScoreImport
         double beatsPerBar = meterBeats * 4.0 / meterType;
         string meterText = meterBeats.ToString(CultureInfo.InvariantCulture) + "/" + meterType.ToString(CultureInfo.InvariantCulture);
         List<PartNotes> parts = [];
+        bool meterChanges = signatures.Any(s => Math.Abs(s.Beats * 4.0 / s.Type - beatsPerBar) > 1e-9);
         bool signatureWarned = false, endingWarned = false, unpitchedWarned = false;
+        int noteCount = 0;
+        double lastBeat = MaxBars * beatsPerBar;
         foreach (XElement part in root.Elements().Where(e => e.Name.LocalName == "part"))
         {
+            if (parts.Count >= MaxParts) throw TooManyParts();
             string id = (string?)part.Attribute("id") ?? "P?";
             (string name, int program, int bank, Dictionary<string, int> unpitchedMap) = info.GetValueOrDefault(id, (id, 0, 0, []));
             PartNotes result = new(Sanitize(name), program, bank, []);
@@ -211,7 +239,7 @@ public static class ScoreImport
             int bar = 0;
             foreach (int index in order)
             {
-                bar++;
+                if (++bar > MaxBars) throw TooManyBars();
                 XElement measure = measures[index];
                 double position = 0, lastStart = 0;
                 foreach (XElement e in measure.Elements())
@@ -225,7 +253,7 @@ public static class ScoreImport
                             }
 
                             XElement? time = e.Elements().FirstOrDefault(x => x.Name.LocalName == "time");
-                            if (time is not null && !signatureWarned && signatures.Any(s => Math.Abs(s.Beats * 4.0 / s.Type - beatsPerBar) > 1e-9))
+                            if (time is not null && !signatureWarned && meterChanges)
                             {
                                 warnings.Add($"The score changes meter; one meter is used for the whole import ({meterText}, the first), so the bars after a change are cut or padded.");
                                 signatureWarned = true;
@@ -233,14 +261,18 @@ public static class ScoreImport
 
                             break;
                         case "backup":
-                            position -= (double.Parse(e.Elements().First(x => x.Name.LocalName == "duration").Value, CultureInfo.InvariantCulture)) / divisions;
+                            position = Math.Max(0, position - Beats(e, divisions, needed: true));   // never before the start of its measure
                             break;
                         case "forward":
-                            position += (double.Parse(e.Elements().First(x => x.Name.LocalName == "duration").Value, CultureInfo.InvariantCulture)) / divisions;
+                            position += Beats(e, divisions, needed: true);
+                            if (position > lastBeat) throw TooManyBars();
                             break;
                         case "note":
                             bool chord = e.Elements().Any(x => x.Name.LocalName == "chord");
-                            double length = double.TryParse(e.Elements().FirstOrDefault(x => x.Name.LocalName == "duration")?.Value, NumberStyles.Float, CultureInfo.InvariantCulture, out double len) ? len / divisions : 0;
+                            double length = Beats(e, divisions, needed: false);
+                            // counted before anything is kept: a repeat plays a measure again, and one long note is as many bars as it lasts (SA-14)
+                            if (((bar - 1) * beatsPerBar) + position + length > lastBeat) throw TooManyBars();
+                            if (++noteCount > MaxNotes) throw TooManyNotes();
                             double start = chord ? lastStart : position;
                             XElement? pitch = e.Elements().FirstOrDefault(x => x.Name.LocalName == "pitch");
                             bool isGrace = e.Elements().Any(x => x.Name.LocalName == "grace");
@@ -260,15 +292,13 @@ public static class ScoreImport
 
                             if (pitch is not null && length > 0 && !isGrace)
                             {
-                                string step = pitch.Elements().First(x => x.Name.LocalName == "step").Value;
-                                int octave = int.Parse(pitch.Elements().First(x => x.Name.LocalName == "octave").Value, CultureInfo.InvariantCulture);
-                                int alter = (int)Math.Round(double.TryParse(pitch.Elements().FirstOrDefault(x => x.Name.LocalName == "alter")?.Value, NumberStyles.Float, CultureInfo.InvariantCulture, out double a) ? a : 0);
-                                int midi = ((octave + 1) * 12) + "C D EF G A B".IndexOf(step, StringComparison.Ordinal) + alter;
+                                int midi = PitchOf(pitch);
                                 int staff = int.TryParse(e.Elements().FirstOrDefault(x => x.Name.LocalName == "staff")?.Value, out int st) ? st : 1;
                                 List<string> ties = [.. e.Elements().Where(x => x.Name.LocalName == "tie").Select(x => (string?)x.Attribute("type") ?? string.Empty)];
                                 if (ties.Contains("stop") && open.TryGetValue((midi, staff), out int idx) && idx < result.Notes.Count)
                                 {
                                     (int b, double bt, double l, int p, int v) = result.Notes[idx];
+                                    if (((b - 1) * beatsPerBar) + bt + l + length > lastBeat) throw TooManyBars();
                                     result.Notes[idx] = (b, bt, l + length, p, v);
                                     if (!ties.Contains("start"))
                                     {
@@ -300,6 +330,30 @@ public static class ScoreImport
         }
 
         return Build(title, "MusicXML", tempo, parts, barsPerPattern, warnings, false, beatsPerBar, meterText);
+    }
+
+    // the duration of a note, a backup or a forward in quarter notes; an element without one is no time, except where it is all the element says
+    private static double Beats(XElement e, double divisions, bool needed)
+    {
+        string? text = e.Elements().FirstOrDefault(x => x.Name.LocalName == "duration")?.Value;
+        if (text is null && !needed) return 0;
+        return double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out double units) && units >= 0 && double.IsFinite(units / divisions)
+            ? units / divisions
+            : throw new FormatException($"A <{e.Name.LocalName}> of the score has a duration that is no length of time.");
+    }
+
+    private static int PitchOf(XElement pitch)
+    {
+        string? Text(string name) => pitch.Elements().FirstOrDefault(x => x.Name.LocalName == name)?.Value.Trim();
+        int step = Text("step") is { Length: 1 } letter ? "C D EF G A B".IndexOf(letter, StringComparison.Ordinal) : -1;
+        if (step < 0 || !int.TryParse(Text("octave"), NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out int octave))
+        {
+            throw new FormatException("A note of the score has a pitch that is no note.");
+        }
+
+        double alter = double.TryParse(Text("alter"), NumberStyles.Float, CultureInfo.InvariantCulture, out double a) ? Math.Round(a) : 0;
+        double midi = ((octave + 1.0) * 12) + step + alter;
+        return midi is >= 0 and <= 127 ? (int)midi : throw new FormatException("A note of the score has a pitch outside the range of MIDI (0 to 127).");
     }
 
     private static string Sanitize(string name)
@@ -348,15 +402,23 @@ public static class ScoreImport
         List<(string Name, int Count, Dictionary<string, string> Rows)> plain = [];
         string tempoText = tempo.ToString("0.###", CultureInfo.InvariantCulture);
         int formulas = 0, reused = 0, varied = 0;
+        // the notes and controllers of each pattern, found once (a search through the whole part for every pattern took minutes for a long score)
+        List<(PartNotes Part, ILookup<int, (int Bar, long BeatTicks, long LengthTicks, int Pitch, int Velocity, int Tie)> Exact,
+            ILookup<int, (int Bar, double Beat, double Length, int Pitch, int Velocity)> Notes, ILookup<int, (int Bar, long Tick, char Kind, int Data1, int Data2)> Events)> sorted =
+            [.. named.Select(p => (p, p.Exact.ToLookup(n => (n.Bar - 1) / size), p.Notes.ToLookup(n => (n.Bar - 1) / size), p.Events.ToLookup(e => (e.Bar - 1) / size)))];
         for (int start = 1; start <= Math.Max(1, bars); start += size)
         {
             int count = Math.Min(size, bars - start + 1);
             Dictionary<string, string> rows = new(StringComparer.Ordinal);
-            foreach (PartNotes p in named)
+            int at = (start - 1) / size;
+            foreach ((PartNotes p, var exact, var beats, var controllers) in sorted)
             {
                 IEnumerable<string> entries = p.Ppq > 0
-                    ? p.Exact.Where(n => n.Bar >= start && n.Bar < start + count).OrderBy(n => n.Bar).ThenBy(n => n.BeatTicks).ThenBy(n => n.Pitch).Select(n => FormattableString.Invariant($"{n.Bar - start + 1}:{n.BeatTicks}:{n.LengthTicks}:{n.Pitch}:{n.Velocity}") + (n.Tie >= 0 ? FormattableString.Invariant($";tie={n.Tie}") : string.Empty))
-                    : p.Notes.Where(n => n.Bar >= start && n.Bar < start + count).OrderBy(n => n.Bar).ThenBy(n => n.Beat).ThenBy(n => n.Pitch).Select(n => $"{n.Bar - start + 1}:{Num(n.Beat)}:{Num(n.Length)}:{n.Pitch}:{n.Velocity}");
+                    ? exact[at].OrderBy(n => n.Bar).ThenBy(n => n.BeatTicks).ThenBy(n => n.Pitch)
+                        .Select(n => FormattableString.Invariant($"{n.Bar - start + 1}:{n.BeatTicks}:{n.LengthTicks}:{n.Pitch}:{n.Velocity}")
+                            + (n.Tie >= 0 ? FormattableString.Invariant($";tie={n.Tie}") : string.Empty))
+                    : beats[at].OrderBy(n => n.Bar).ThenBy(n => n.Beat).ThenBy(n => n.Pitch)
+                        .Select(n => $"{n.Bar - start + 1}:{Num(n.Beat)}:{Num(n.Length)}:{n.Pitch}:{n.Velocity}");
                 string line = string.Join(' ', entries);
                 if (line.Length == 0) continue;
                 // a formula when it is much shorter and gives the very same notes (checked by evaluating it): a rhythm that repeats, with the pitches and velocities that cycle over it
@@ -369,7 +431,9 @@ public static class ScoreImport
 
                 rows[p.Name] = line;
                 // the controllers (c) and pitch bends (p) of the channel, in the exact ticks of the file: bar:tick:kind:data1:data2
-                string events = string.Join(' ', p.Events.Where(e => e.Bar >= start && e.Bar < start + count).OrderBy(e => e.Bar).ThenBy(e => e.Tick).Select(e => FormattableString.Invariant($"{e.Bar - start + 1}:{e.Tick}:{e.Kind}:{e.Data1}:{e.Data2}")));
+                string events = string.Join(' ', controllers[at].Where(e => e.Bar < start + count)
+                    .OrderBy(e => e.Bar).ThenBy(e => e.Tick)
+                    .Select(e => FormattableString.Invariant($"{e.Bar - start + 1}:{e.Tick}:{e.Kind}:{e.Data1}:{e.Data2}")));
                 if (events.Length > 0) rows[p.Name + ".events"] = events;
             }
 

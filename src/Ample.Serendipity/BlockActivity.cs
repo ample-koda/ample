@@ -92,7 +92,7 @@ public static partial class BlockActivity
         ["note"] =
         [
             "midi-clip", "midi", "arpeggiator", "strum", "marbles", "chord", "quantize", "transpose", "midi-humanize", "piano", "guitar", "gm", "synth", "delay-llama",
-            "miauw", "midi-render", "fire", "macro", "mda-piano", "mda-epiano", "mda-dx10", "modal", "physical",
+            "miauw", "midi-render", "fire", "macro", "tracker", "mda-piano", "mda-epiano", "mda-dx10", "opl", "modal", "physical",
         ],
         ["wave"] = ["ace-music", "ai-voice", "choir", "voice-clone", "speech", "import-audio", "import-amplet", "ambience", "granular"],
         ["sweep"] =
@@ -261,6 +261,56 @@ public static partial class BlockActivity
         return (bar - (firstBar > 0 ? firstBar : 1)) * spb;
     }
 
+    /// <summary>The time in a take at a bar (the other <c>TakeTime</c>) in a song whose tempo or meter changes. -1 when the bar is not in the take.</summary>
+    /// <param name="takeSeconds">The length of the take.</param>
+    /// <param name="bar">The song bar.</param>
+    /// <param name="project">The composition line.</param>
+    /// <param name="parts">The parts of the block.</param>
+    /// <returns>The time in the take, or -1.</returns>
+    public static double TakeTime(double takeSeconds, double bar, ProjectInfo project, IReadOnlyList<(int At, int Length)>? parts)
+    {
+        if (!OnlyItsParts(takeSeconds, project, parts)) return SongPlaces.SecondsAt(project, bar);
+        double before = 0;
+        foreach ((int at, int length) in parts!.OrderBy(p => p.At))
+        {
+            if (bar >= at && bar < at + length) return before + SongPlaces.SecondsAt(project, bar) - SongPlaces.SecondsAt(project, at);
+            before += SpanOf(project, at, length);
+        }
+
+        return -1;
+    }
+
+    /// <summary>The bar a position in a take is at (the other <c>SoloBar</c>) in a song whose tempo or meter changes.</summary>
+    /// <param name="takeSeconds">The length of the take.</param>
+    /// <param name="position">The position in the take (seconds).</param>
+    /// <param name="project">The composition line.</param>
+    /// <param name="parts">The parts of the block.</param>
+    /// <returns>The song bar (1-based, fractional).</returns>
+    public static double SoloBar(double takeSeconds, double position, ProjectInfo project, IReadOnlyList<(int At, int Length)>? parts)
+    {
+        double left = Math.Max(0, position);
+        if (!OnlyItsParts(takeSeconds, project, parts)) return SongPlaces.BarsAt(project, left);
+        int end = 1;
+        foreach ((int at, int length) in parts!.OrderBy(p => p.At))
+        {
+            double span = SpanOf(project, at, length);
+            if (left < span) return SongPlaces.BarsAt(project, SongPlaces.SecondsAt(project, at) + left);
+            left -= span;
+            end = at + length;
+        }
+
+        return end;   // at the very end of the take
+    }
+
+    // whether a take is as long as the parts of its block, within half a bar: it holds only those bars, one after the other
+    private static bool OnlyItsParts(double takeSeconds, ProjectInfo project, IReadOnlyList<(int At, int Length)>? parts)
+    {
+        double total = parts?.Sum(p => SpanOf(project, p.At, p.Length)) ?? 0;
+        return total > 0 && Math.Abs(takeSeconds - total) < SpanOf(project, parts![0].At, 1) * 0.5;
+    }
+
+    private static double SpanOf(ProjectInfo project, int at, int length) => SongPlaces.SecondsAt(project, at + length) - SongPlaces.SecondsAt(project, at);
+
     /// <summary>
     /// The loudness (0 to 1) of a take at a song position from its peaks: the loudest point from <paramref name="hold"/> seconds ago up to now, so a drum between two hits still counts.
     /// Null when the peaks say nothing (no columns, no length); 0 outside the take.
@@ -276,8 +326,25 @@ public static partial class BlockActivity
     public static double? LevelAt(WavePeaks? peaks, double bar, double tempo, double firstBar = 1, double hold = 0.5, IReadOnlyList<(int At, int Length)>? parts = null, int beatsPerBar = 4)
     {
         if (peaks is null || peaks.Columns == 0 || !(peaks.Seconds > 0)) return null;
+        return LevelAtTime(peaks, TakeTime(peaks.Seconds, bar, tempo, firstBar, parts, beatsPerBar), hold);
+    }
+
+    /// <summary>The loudness of a take at a song position (the other <c>LevelAt</c>) in a song whose tempo or meter changes.</summary>
+    /// <param name="peaks">The peaks of the take.</param>
+    /// <param name="bar">The song bar.</param>
+    /// <param name="project">The composition line.</param>
+    /// <param name="hold">How far back the loudest point counts (seconds).</param>
+    /// <param name="parts">The parts of the block.</param>
+    /// <returns>The level, or null.</returns>
+    public static double? LevelAt(WavePeaks? peaks, double bar, ProjectInfo project, double hold, IReadOnlyList<(int At, int Length)>? parts)
+    {
+        if (peaks is null || peaks.Columns == 0 || !(peaks.Seconds > 0)) return null;
+        return LevelAtTime(peaks, TakeTime(peaks.Seconds, bar, project, parts), hold);
+    }
+
+    private static double LevelAtTime(WavePeaks peaks, double time, double hold)
+    {
         int points = peaks.Columns;
-        double time = TakeTime(peaks.Seconds, bar, tempo, firstBar, parts, beatsPerBar);
         if (time < 0 || time >= peaks.Seconds) return 0;
         int first = Math.Max(0, (int)Math.Floor((time - hold) / peaks.Seconds * points));
         int last = Math.Min(points - 1, (int)Math.Floor((time + 0.05) / peaks.Seconds * points) + 1);

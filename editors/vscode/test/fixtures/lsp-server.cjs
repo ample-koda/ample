@@ -1,3 +1,6 @@
+// as "ample lsp": an argument it does not know ends it
+if (process.argv.length > 2) { process.stderr.write(`Unrecognized command or argument '${process.argv[2]}'.\n`); process.exit(1); }
+
 let buffer = Buffer.alloc(0);
 
 process.stdin.on('data', chunk => {

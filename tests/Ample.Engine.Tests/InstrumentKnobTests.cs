@@ -5,6 +5,7 @@ using Ample.Audio.Engine;
 using Ample.Audio.Streaming;
 using Ample.Audio.Voice;
 using Ample.Language;
+using Ample.Testing;
 
 namespace Ample.Core.Tests;
 
@@ -278,13 +279,30 @@ public sealed class InstrumentKnobTests
         IStreamingInstrument warm = Twin(type, changed, NotesOf(type));
         Assert.True(((IRetunableInstrument)warm).TakeOver(Sounding()));
         for (int i = 0; i < 20; i++) warm.Render(buffer, 480, 2);
-        IStreamingInstrument old = Sounding();
-        IStreamingInstrument fresh = Twin(type, changed, NotesOf(type));
-        IRetunableInstrument twin = (IRetunableInstrument)fresh;
-        long was = GC.GetAllocatedBytesForCurrentThread();
-        Assert.True(twin.TakeOver(old));
-        for (int i = 0; i < 20; i++) fresh.Render(buffer, 480, 2);
-        Assert.Equal(0, GC.GetAllocatedBytesForCurrentThread() - was);
+        Assert.Null(AudioThreadBytes.Measure(() =>
+        {
+            // a fresh pair per pass: a twin takes over a sounding one once; the take-over is counted first, then the 20 buffers
+            IStreamingInstrument old = Sounding();
+            IStreamingInstrument fresh = Twin(type, changed, NotesOf(type));
+            IRetunableInstrument twin = (IRetunableInstrument)fresh;
+            return () =>
+            {
+                List<(long Frame, long Bytes)> counted = [];
+                long was = GC.GetAllocatedBytesForCurrentThread();
+                Assert.True(twin.TakeOver(old));
+                long bytes = GC.GetAllocatedBytesForCurrentThread() - was;
+                if (bytes != 0) counted.Add((-1, bytes));
+                for (int i = 0; i < 20; i++)
+                {
+                    was = GC.GetAllocatedBytesForCurrentThread();
+                    fresh.Render(buffer, 480, 2);
+                    bytes = GC.GetAllocatedBytesForCurrentThread() - was;
+                    if (bytes != 0) counted.Add((i, bytes));
+                }
+
+                return new AudioThreadBytes.Pass(counted, string.Empty);
+            };
+        }));
     }
 
     [Fact]

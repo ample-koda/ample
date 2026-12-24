@@ -6,8 +6,11 @@ namespace Ample.Serendipity.Playback;
 /// gap and at the same place. Every request of the UI is a field the audio thread picks up at the start of its next buffer; the audio thread alone changes which
 /// stream plays.
 /// </summary>
-public sealed class TakeVoice : IAudioVoice
+public sealed class TakeVoice : IAudioVoice, MidiLive.ISongVoice
 {
+    /// <inheritdoc/>
+    public bool IsSong { get; init; }
+
     private const int FadeSlice = 64;
 
     private readonly float[] scratch;
@@ -46,6 +49,14 @@ public sealed class TakeVoice : IAudioVoice
     /// <inheritdoc/>
     public string Name { get; }
 
+    /// <summary>Gets what happened to the swaps, for the log.</summary>
+    public SwapTrace Trace { get; } = new();
+
+    private int stalled;
+
+    /// <summary>The clock stood still while this counted as playing: noted at the next buffer, or at once when no buffer comes any more.</summary>
+    public void Stalled() => Interlocked.Exchange(ref stalled, 1);
+
     /// <summary>Gets or sets whether it plays (false: paused, the position stays).</summary>
     public bool Playing
     {
@@ -76,7 +87,7 @@ public sealed class TakeVoice : IAudioVoice
     public TimeSpan Length => TimeSpan.FromSeconds(LengthFrames / (double)SampleRate);
 
     /// <summary>Gets whether the take has played to its end (no loop).</summary>
-    public bool Finished => Volatile.Read(ref current).Ended && Volatile.Read(ref next) is null && Volatile.Read(ref pendingNext) is null;
+    public bool Finished => Volatile.Read(ref current) is var take && (take.Ended || take.IsRetired) && Volatile.Read(ref next) is null && Volatile.Read(ref pendingNext) is null;
 
     /// <summary>Gets whether a swap waits for its boundary or is fading.</summary>
     public bool Swapping => Volatile.Read(ref next) is not null || Volatile.Read(ref pendingNext) is not null;
@@ -89,6 +100,9 @@ public sealed class TakeVoice : IAudioVoice
 
     /// <summary>Gets the peak of the right channel of the last buffer.</summary>
     public float PeakRight => Volatile.Read(ref peakRight);
+
+    /// <summary>Gets the channels of the take that plays.</summary>
+    public int Channels => Volatile.Read(ref current).Channels;
 
     /// <summary>Gets the underruns of the take that plays.</summary>
     public long Underruns => Volatile.Read(ref current).Underruns;
@@ -139,6 +153,8 @@ public sealed class TakeVoice : IAudioVoice
     public bool Render(Span<float> interleaved, int frames)
     {
         TakeRequests();
+        if (Volatile.Read(ref stalled) == 1 && Interlocked.Exchange(ref stalled, 0) == 1) Trace.Note(SwapEvent.Stalled, current.PlayedFrame, current.LengthFrames,
+            next is null ? 0 : 1, current.Underruns);
         current.ReadyNow();   // drops what was read ahead before a seek (also while paused), so the feeder has room for the new place
         if (!Playing) return true;
         int channels = current.Channels;
@@ -182,8 +198,29 @@ public sealed class TakeVoice : IAudioVoice
         if (framesPerBar <= 0) return earliest;
         long bar = (long)Math.Ceiling(earliest / framesPerBar);
         long at = (long)Math.Round(bar * framesPerBar);
-        if (loopTo > loopFrom && (at >= loopTo || at < loopFrom)) return loopFrom;
-        return at;
+        return InLoop(at, loopFrom, loopTo);
+    }
+
+    /// <summary>A boundary kept inside the loop: the loop start when it falls out of it.</summary>
+    /// <param name="at">The boundary frame.</param>
+    /// <param name="loopFrom">The first frame of the loop.</param>
+    /// <param name="loopTo">The frame after the loop (0: no loop).</param>
+    /// <returns>The boundary frame.</returns>
+    public static long InLoop(long at, long loopFrom, long loopTo) => loopTo > loopFrom && (at >= loopTo || at < loopFrom) ? loopFrom : at;
+
+    /// <summary>
+    /// A boundary that both takes reach. A bar line at or behind the end of the shorter take is never played: in the last bar, and in a song of one
+    /// bar, the new take comes in after the lead time instead.
+    /// </summary>
+    /// <param name="boundary">The bar line.</param>
+    /// <param name="earliest">The frame after the lead time.</param>
+    /// <param name="oldLength">The frames of the take that plays.</param>
+    /// <param name="newLength">The frames of the new one.</param>
+    /// <returns>The boundary; the bar line when neither can be reached (the end of the old take brings the new one in then).</returns>
+    public static long InTake(long boundary, long earliest, long oldLength, long newLength)
+    {
+        long shorter = Math.Min(oldLength, newLength);
+        return boundary < shorter ? boundary : earliest < shorter ? earliest : boundary;
     }
 
     private void TakeRequests()
@@ -203,6 +240,8 @@ public sealed class TakeVoice : IAudioVoice
                 swapAt = Interlocked.Read(ref pendingAt);
                 fadeTotal = Volatile.Read(ref pendingFade);
                 fadeLeft = 0;
+                rescued = false;
+                Trace.Note(SwapEvent.Taken, current.PlayedFrame, swapAt, picked.NextFrame(), picked.Available);
             }
         }
 
@@ -213,6 +252,13 @@ public sealed class TakeVoice : IAudioVoice
             long from = Interlocked.Read(ref loopFrom), to = Interlocked.Read(ref loopTo);
             current.SetLoop(from, to);
             next?.SetLoop(from, to);
+            if (next is not null && fadeLeft == 0 && to > from && (swapAt >= to || swapAt < from))
+            {
+                // the boundary of the swap that waits lies outside the new loop: the old take would go round before it for ever and the change never came in. The loop start is reached next
+                Trace.Note(SwapEvent.Passed, current.PlayedFrame, swapAt, from, next.NextFrame());
+                swapAt = from;
+                next.Seek(from);
+            }
         }
 
         long sv = Interlocked.Read(ref seekVersion);
@@ -242,7 +288,7 @@ public sealed class TakeVoice : IAudioVoice
         if (fadeLeft > 0) return Fade(own, n);
         next.ReadyNow();   // drops what the new take read before its seek, so it can read ahead from the boundary while the old take plays
         long at = current.NextFrame();
-        if (at < 0) return current.ReadAdd(own, n);   // the ring is empty: nothing to compare yet
+        if (at < 0) return current.Ended || current.IsRetired ? Rescue(own, n) : current.ReadAdd(own, n);   // the ring is empty: nothing to compare yet
         long until = swapAt - at;
         if (until < 0)
         {
@@ -254,7 +300,9 @@ public sealed class TakeVoice : IAudioVoice
             // otherwise the new take cannot come in on it (it was not ready, or the old take does not come round to it): a new boundary a little later; before this a take that was ready
             // on the boundary frame waited for a frame that never came again. When the old take wraps before that point, the boundary is the loop start, which the old take reaches next.
             long lead = current.SampleRate * 150L / 1000;
+            long passed = swapAt;
             swapAt = looping && at + lead >= loopEnd ? loopStart : at + lead;
+            Trace.Note(SwapEvent.Passed, at, passed, swapAt, next.NextFrame());
             next.Seek(swapAt);
             return current.ReadAdd(own, n);
         }
@@ -263,10 +311,35 @@ public sealed class TakeVoice : IAudioVoice
         {
             if (!next.ReadyNow() || next.NextFrame() != swapAt) return current.ReadAdd(own, Math.Min(n, 1));   // not ready: play on, the boundary passes
             fadeLeft = fadeTotal;
+            Trace.Note(SwapEvent.Fades, at, swapAt, fadeTotal);
             return Fade(own, n);
         }
 
         return current.ReadAdd(own, (int)Math.Min(n, until));
+    }
+
+    private bool rescued;
+
+    // The old take has nothing more to give before the boundary: it ended (the boundary lay behind its end) or it cannot be read any more. The new take comes in as soon as it is read ahead; without
+    // this nothing ever took over, the voice counted as playing and its clock stood still.
+    private int Rescue(Span<float> own, int n)
+    {
+        TakeStream incoming = next!;
+        if (!rescued)
+        {
+            rescued = true;
+            Trace.Note(SwapEvent.Rescued, current.PlayedFrame, swapAt, current.Ended ? 1 : 2, incoming.NextFrame());
+            if (!current.Ended && swapAt != current.PlayedFrame)
+            {
+                swapAt = current.PlayedFrame;   // it broke off: go on where it was heard last
+                incoming.Seek(swapAt);
+                return 0;
+            }
+        }
+
+        if (!incoming.ReadyNow() && !incoming.Ended && !incoming.IsRetired) return 0;   // a few buffers at most: the feeder reads it now
+        FinishSwap();
+        return current.ReadAdd(own, n);
     }
 
     private int Fade(Span<float> own, int n)
@@ -300,5 +373,6 @@ public sealed class TakeVoice : IAudioVoice
         Volatile.Write(ref next, null);
         fadeLeft = 0;
         Interlocked.Increment(ref swaps);
+        Trace.Note(SwapEvent.Done, current.PlayedFrame, current.LengthFrames);
     }
 }

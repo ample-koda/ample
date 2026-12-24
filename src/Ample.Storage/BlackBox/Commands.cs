@@ -231,20 +231,34 @@ public sealed class SetSettingsCommand(ProjectSettings settings, ProjectSettings
     private static string FilePath(CommandContext c) => Path.Combine(c.ProjectRoot, ProjectLayout.AmpleFolder, ProjectLayout.ProjectFile);
 
     /// <summary>With a basis (the settings the request started from), only the settings groups this request changed are applied onto the current file, so two saves of unrelated groups compose.</summary>
-    private ProjectSettings Merge(ProjectSettings current)
+    internal ProjectSettings Merge(ProjectSettings current)
     {
         ProjectSettings was = basis!;
         return current with
         {
             BlackBox = Equals(settings.BlackBox, was.BlackBox) ? current.BlackBox : settings.BlackBox,
+            Cleanup = Equals(settings.Cleanup, was.Cleanup) ? current.Cleanup : settings.Cleanup,
+            Mounts = Equals(settings.Mounts, was.Mounts) ? current.Mounts : settings.Mounts,
             DefaultEngine = settings.DefaultEngine == was.DefaultEngine ? current.DefaultEngine : settings.DefaultEngine,
             ProjectPanel = Equals(settings.ProjectPanel, was.ProjectPanel) ? current.ProjectPanel : settings.ProjectPanel,
-            Faer = Equals(settings.Faer, was.Faer) ? current.Faer : settings.Faer,
-            Koda = Equals(settings.Koda, was.Koda) ? current.Koda : settings.Koda,
+            AutoCheckpoint = Equals(settings.AutoCheckpoint, was.AutoCheckpoint) ? current.AutoCheckpoint : settings.AutoCheckpoint,
             Ai = Equals(settings.Ai, was.Ai) ? current.Ai : settings.Ai,
+            Faer = Equals(settings.Faer, was.Faer) ? current.Faer : settings.Faer,
             BuildParallelism = settings.BuildParallelism == was.BuildParallelism ? current.BuildParallelism : settings.BuildParallelism,
-            Pulse = Equals(settings.Pulse, was.Pulse) ? current.Pulse : settings.Pulse,
+            Capabilities = Equals(settings.Capabilities, was.Capabilities) ? current.Capabilities : settings.Capabilities,
+            Limits = Equals(settings.Limits, was.Limits) ? current.Limits : settings.Limits,
+            ParameterUi = Equals(settings.ParameterUi, was.ParameterUi) ? current.ParameterUi : settings.ParameterUi,
+            Experimental = Equals(settings.Experimental, was.Experimental) ? current.Experimental : settings.Experimental,
+            Strict = settings.Strict == was.Strict ? current.Strict : settings.Strict,
+            Look = settings.Look == was.Look ? current.Look : settings.Look,
+            PluginKeys = settings.PluginKeys == was.PluginKeys ? current.PluginKeys : settings.PluginKeys,
+            Workflow = settings.Workflow == was.Workflow ? current.Workflow : settings.Workflow,
             SafePluginMode = settings.SafePluginMode == was.SafePluginMode ? current.SafePluginMode : settings.SafePluginMode,
+            Observation = Equals(settings.Observation, was.Observation) ? current.Observation : settings.Observation,
+            Pulse = Equals(settings.Pulse, was.Pulse) ? current.Pulse : settings.Pulse,
+            Unknown = Equals(settings.Unknown, was.Unknown) ? current.Unknown : settings.Unknown,
+            Koda = Equals(settings.Koda, was.Koda) ? current.Koda : settings.Koda,
+            FirstRun = Equals(settings.FirstRun, was.FirstRun) ? current.FirstRun : settings.FirstRun,
         };
     }
 

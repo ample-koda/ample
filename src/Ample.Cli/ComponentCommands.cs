@@ -69,7 +69,11 @@ internal static class ComponentCommands
         check.SetAction((parse, token) => Guard(output, async () =>
         {
             string file = Path.GetFullPath(parse.GetValue(checkFile)!);
-            AmpleDocument doc = Parser.Parse(await File.ReadAllTextAsync(file, token), Spec(parse.GetValue(checkRoot)), new ParseOptions { RequireProjectLine = file.EndsWith(".amplet", StringComparison.OrdinalIgnoreCase) });
+            string text = await File.ReadAllTextAsync(file, token);
+            SpecData spec = Spec(parse.GetValue(checkRoot));
+            using ModuleService service = ModuleService.WithUserLibrary(CheckCommands.ProjectFolderOf(file), Clock);
+            bool song = file.EndsWith(".amplet", StringComparison.OrdinalIgnoreCase);
+            AmpleDocument doc = Parser.Parse(text, spec, song ? service.EditorOptions(text, spec) : service.ComponentFileOptions());
             foreach (Diagnostic d in doc.Diagnostics) output.WriteLine($"{file}:{d.Line}: {d.Severity.ToString().ToLowerInvariant()} {d.Code} {d.Message}");
             output.WriteLine($"{doc.Components.Count} component(s): {string.Join(", ", doc.Components.Select(c => c.DeclaredName + " " + c.Version))}");
             return doc.Diagnostics.Any(d => d.Severity == Severity.Error) ? 1 : 0;

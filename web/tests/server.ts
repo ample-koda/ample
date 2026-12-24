@@ -39,7 +39,7 @@ export interface ServerOptions {
 function userPacks(): Record<string, string> {
   if (process.env.AMPLE_PACKS) return {};
   const local = process.env.LOCALAPPDATA || (process.platform === 'darwin' ? path.join(os.homedir(), 'Library', 'Application Support') : path.join(os.homedir(), '.local', 'share'));
-  const packs = path.join(local, 'AMPLE', 'audio-packs');
+  const packs = path.join(local, process.platform === 'win32' ? 'AMPLE' : 'ample', 'audio-packs');   // AmpleHome.DefaultPath: "ample" under LocalApplicationData; Windows does not tell the cases apart, Linux does
   return fs.existsSync(packs) ? { AMPLE_PACKS: packs } : {};
 }
 

@@ -153,6 +153,17 @@
         "ample-legacy-v0.2.2"
       ],
       "doc": "Which bars the effect plays when it has at/for and reads a mixer, a bus, the master or a block they feed. own: only its own bars, silent elsewhere (the default from ample 3). ample-legacy-v0.2.2: the whole input, as ample 1 and 2 played it. A block without the line plays the reading of its song's version."
+    },
+    {
+      "name": "curves",
+      "type": "text",
+      "default": "follow",
+      "kind": "choice",
+      "options": [
+        "follow",
+        "ample-legacy-v0.3.0"
+      ],
+      "doc": "Whether a curve on the mix is followed on a float take. follow: the curve is followed (the default from ample 4). ample-legacy-v0.3.0: the mix stays at 100 % instead of the curve, as ample 3 played a float take. A 16-bit take follows the curve either way. A block without the line plays the reading of its song's version."
     }
   ],
   "innerGraph": null,

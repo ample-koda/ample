@@ -17,6 +17,7 @@ public sealed class RollEditsTests
     public void A_pasted_note_is_shortened_at_the_bar_line_and_none_starts_before_bar_1()
     {
         Assert.Equal([N(3.5, 0.5)], RollEdits.Place([N(0, 2)], 3.5, 4));   // bar 1 ends at beat 4
+        Assert.Equal([N(3.5, 2)], RollEdits.Place([N(0, 2)], 3.5, 4, whole: true));   // the roll keeps the note whole and ties it in the text
         Assert.Empty(RollEdits.Place([N(0, 1)], -2, 4));
         Assert.Empty(RollEdits.Copy([]));
     }
@@ -37,11 +38,12 @@ public sealed class RollEditsTests
         Assert.Equal(expected, RollEdits.Quantize(N(start, 0.5), 0.25, strength, 4).Start, 6);
 
     [Fact]
-    public void Quantizing_twice_at_full_strength_is_the_same_as_once_and_a_long_note_stays_in_its_bar()
+    public void Quantizing_twice_at_full_strength_is_the_same_as_once_and_a_note_over_the_bar_line_stays_whole()
     {
         RollItem once = RollEdits.Quantize(N(2.9, 3), 0.25, 1, 4);
         Assert.Equal(once, RollEdits.Quantize(once, 0.25, 1, 4));
-        Assert.Equal(1, once.Length, 6);   // 3 to 4 is all that is left of bar 1
+        Assert.Equal(3, once.Length, 6);   // it went over the bar line before too (issue 10): the text gets tied pieces, the note keeps its length
+        Assert.Equal(0.5, RollEdits.Quantize(N(3.4, 0.6), 0.25, 1, 4).Length, 6);   // one that fitted in its bar still does
     }
 
     [Fact]

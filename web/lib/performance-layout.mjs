@@ -163,14 +163,18 @@ export function parsePatternClipId(id) {
 }
 
 /**
- * The patterns of the Sequencer blocks that can go on a lane: one option per pattern, named after its block. `patterns` maps a block id to the names of its patterns.
- * They need no built take of the block: the pattern is built alone when the performance starts.
+ * The patterns of the Sequencer and tracker blocks (and the lanes of a tracker) that can go on a lane: one option per pattern, named after its
+ * block. `patterns` maps a block id to the names of its patterns.
+ * They need no built take of the block: the pattern is made alone when the performance starts.
  */
 export function patternOptions(nodes, patterns) {
   const out = [];
   for (const node of nodes ?? []) {
-    if (node?.tpl !== 'sequencer') continue;
-    for (const name of patterns?.get(node.id) ?? []) out.push({ id: patternClipId(node.id, name), label: `${clean(node.title) || node.id} · ${name} (pattern)`, pattern: true });
+    if (node?.tpl !== 'sequencer' && node?.tpl !== 'tracker') continue;
+    for (const name of patterns?.get(node.id) ?? []) {
+      const lane = node.tpl === 'tracker' && /^lane[1-8](?: |$)/.test(name);   // a lane of a tracker says what is on it
+      out.push({ id: patternClipId(node.id, name), label: `${clean(node.title) || node.id} · ${name}${lane ? '' : ' (pattern)'}`, pattern: true });
+    }
   }
 
   return out.sort((a, b) => a.label.localeCompare(b.label));

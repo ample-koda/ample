@@ -7,6 +7,7 @@ public sealed partial class EffectTests
     [InlineData("compressor", "  threshold -30\n  release 220\n", "0FFD9FEB68D02752D16ECE8BE8A13AC61B4B1EC23F0888C94A5194342AF6E6BB")]
     [InlineData("gate", "  threshold -40\n", "6A772E7605C04B161B823DB0CBF71A4BD73248336FFA0FAC7B272E8BE8370197")]
     [InlineData("deesser", "  threshold -50\n", "F3417BDF5587D02CCA36B84BFF904022349DC8968EACE481BD47C8111C68F758")]
+    [Trait("Speed", "Slow")]
     public async Task Envelope_legacy_and_a_pin_at_1_0_keep_the_old_bytes_and_precise_differs(string effect, string body, string before)
     {
         static string Digest(short[] s) => Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Runtime.InteropServices.MemoryMarshal.AsBytes(s.AsSpan())));

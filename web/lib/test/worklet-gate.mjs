@@ -41,9 +41,10 @@ const TONE = blocksOf(tone), VOICE = blocksOf(voice), LFO = blocksOf(lfo);
 /**
  * Plays a processor for the gate. kind: 'instrument' (no input), 'effect' (the tone in), 'unconnected' (an effect whose input has no channels, as Web Audio
  * hands an input that nothing feeds); key: a second input with the voice; lfo: a second input of one channel with the sweep.
+ * parameters: the AudioParams of the processor, { name: Float32Array }, as Web Audio hands them; without them none.
  * Returns { heard, grown, collections }: heard counts the samples of the left output that are not 0 in the first second.
  */
-export async function gate(processor, { kind = 'effect', key = false, lfo: sweep = false, warm = 2, windows = WINDOWS } = {}) {
+export async function gate(processor, { kind = 'effect', key = false, lfo: sweep = false, warm = 2, windows = WINDOWS, parameters } = {}) {
   const input = kind === 'effect' ? [new Float32Array(BLOCK), new Float32Array(BLOCK)] : [];
   const inputs = kind === 'instrument' ? [] : [input];
   if (key) inputs.push([new Float32Array(BLOCK), new Float32Array(BLOCK)]);
@@ -58,7 +59,7 @@ export async function gate(processor, { kind = 'effect', key = false, lfo: sweep
       if (kind === 'effect') { input[0].set(TONE[b]); input[1].set(TONE[b]); }
       if (key) { inputs[1][0].set(VOICE[b]); inputs[1][1].set(VOICE[b]); }
       else if (sweep) inputs[1][0].set(LFO[b]);
-      processor.process(inputs, outputs);
+      processor.process(inputs, outputs, parameters);
       if (counted[0] === 1) for (let i = 0; i < BLOCK; i++) if (outputs[0][0][i] !== 0) counted[1]++;
       counted[2] += BLOCK;
       globalThis.currentFrame = counted[2];

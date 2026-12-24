@@ -1,0 +1,88 @@
+{
+  "about": "The effects the + of a mixer strip offers, in groups. Both Studios: web/lib/effect-list.mjs and src/Ample.Serendipity/EffectList.cs. An effect that is in no group stands under Other.",
+  "quick": [
+    "peq",
+    "compressor",
+    "reverb",
+    "delay"
+  ],
+  "groups": [
+    {
+      "name": "Tone",
+      "types": [
+        "eq",
+        "peq",
+        "filter",
+        "pitch",
+        "basskit",
+        "mda-subsynth",
+        "orbitkick"
+      ]
+    },
+    {
+      "name": "Dynamics",
+      "types": [
+        "compressor",
+        "limiter",
+        "gate",
+        "duck",
+        "deesser",
+        "normalize",
+        "mda-loudness"
+      ]
+    },
+    {
+      "name": "Space and time",
+      "types": [
+        "reverb",
+        "convolution",
+        "galactic",
+        "delay",
+        "width",
+        "pan",
+        "shift",
+        "stretch"
+      ]
+    },
+    {
+      "name": "Movement",
+      "types": [
+        "chorus",
+        "flanger",
+        "phaser",
+        "tremolo",
+        "ringmod",
+        "mda-leslie",
+        "scratch"
+      ]
+    },
+    {
+      "name": "Colour",
+      "types": [
+        "distortion",
+        "bitcrusher",
+        "tape",
+        "autotune",
+        "granular",
+        "denoise"
+      ]
+    },
+    {
+      "name": "Cut and shape",
+      "types": [
+        "chop",
+        "cut",
+        "trim",
+        "fade",
+        "reverse",
+        "rewind",
+        "meter"
+      ]
+    }
+  ],
+  "leftOut": {
+    "talkbox": "needs a second sound",
+    "vocoder": "needs a second sound",
+    "plugin-effect": "needs a plugin to be chosen first: add it from the library"
+  }
+}

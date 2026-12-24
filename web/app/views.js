@@ -5,10 +5,14 @@
 import { $, ask } from './ui.js';
 import { errors, graphBroken, S, unsupportedFeatures } from './store.js';
 import { toast } from './ui.js';
+import { behaviour } from './workflow.js';
 
 export const V = { mode: 'blocks', renderers: {}, guard: null };
 
-const SHOWN = { src: '#se', lib: '#lb', bm: '#bm', lyr: '#ly', plug: '#pg', pat: '#pt', seq: '#sq' };
+const SHOWN = { src: '#se', lib: '#lb', bm: '#bm', lyr: '#ly', plug: '#pg', pat: '#pt', seq: '#sq', trk: '#tk', nectar: '#nectar-work' };
+
+/** The view a song starts in and an editor goes back to when it closes: the lanes in the layout of Nectar, else the blocks. */
+export const homeView = () => (behaviour('layout') === 'nectar' ? 'nectar' : 'blocks');
 
 export function registerView(mode, render) { V.renderers[mode] = render; }
 
@@ -21,9 +25,9 @@ export function setView(mode, force = false) {
   const wrap = $('#canvaswrap');
   wrap.classList.toggle('bmode', mode !== 'blocks');
   $('#work').classList.toggle('src-open', mode === 'src');   // the code editor has a scrollbar at the edge of the properties: the edge tab would lie over it (the toolbar button still toggles them)
-  wrap.classList.toggle('lymode', mode === 'lyr' || mode === 'plug' || mode === 'pat' || mode === 'seq');
+  wrap.classList.toggle('lymode', mode === 'lyr' || mode === 'plug' || mode === 'pat' || mode === 'seq' || mode === 'trk');
   Object.entries(SHOWN).forEach(([m, sel]) => { $(sel).style.display = mode === m ? 'flex' : 'none'; });
-  const buttons = { blocks: '#vs-blocks', src: '#vs-source', lib: '#vs-library', bm: '#vs-branches' };
+  const buttons = { blocks: '#vs-blocks', src: '#vs-source', lib: '#vs-library', bm: '#vs-branches', nectar: '#vs-nectar' };
   $('#vswitch').setAttribute('role', 'group');
   $('#vswitch').setAttribute('aria-label', 'Workspace');
   Object.entries(buttons).forEach(([m, sel]) => {
@@ -52,6 +56,7 @@ export function updateBanner() {
 }
 
 export function initViews() {
+  $('#vs-nectar').onclick = () => setView('nectar');
   $('#vs-blocks').onclick = () => setView('blocks');
   $('#vs-source').onclick = () => setView('src');
   $('#vs-library').onclick = () => setView('lib');

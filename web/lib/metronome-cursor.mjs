@@ -6,7 +6,7 @@
 import { metronomeClicks } from './lite-roll-model.mjs';
 import { barBeats } from './meter.mjs';
 
-export function createMetronomeCursor({ ppq, loopStart = 0, loopEnd = 0, barLength = barBeats() }) {
+export function createMetronomeCursor({ ppq, loopStart = 0, loopEnd = 0, bars = barBeats() }) {
   const span = loopEnd > loopStart ? loopEnd - loopStart : 0;
   let lap = 0, lastPos = null, lastKey = -Infinity;
   return {
@@ -20,7 +20,7 @@ export function createMetronomeCursor({ ppq, loopStart = 0, loopEnd = 0, barLeng
       else if (lastPos != null && pos < lastPos - ppq) lastKey = Math.min(lastKey, Math.round(lap * span + pos) - 1);
       lastPos = pos;
       const out = [];
-      for (const click of metronomeClicks(pos, window, ppq, loopStart, loopEnd, barLength)) {
+      for (const click of metronomeClicks(pos, window, ppq, loopStart, loopEnd, bars)) {
         const key = Math.round(lap * span + pos + click.offset);
         if (key <= lastKey) continue;
         lastKey = key; out.push(click);

@@ -71,7 +71,8 @@ public sealed class OpenCountTests
                 await new BuildEngine(otherBank, EngineRig.Spec, otherProject.Manifest.Id, other).BuildAsync(EngineRig.Parse(EngineRig.Hello));
             }
 
-            BuildReport cold = await engine.BuildAsync(EngineRig.Parse(EngineRig.Hello));
+            // each block writes its own take: written behind the build (plan D step 6) the blocks after it read it from memory, and the counter sees no open
+            BuildReport cold = await engine.BuildAsync(EngineRig.Parse(EngineRig.Hello), new BuildOptions { WriteBehind = false });
             Assert.All(cold.Blocks, block => Assert.Equal("rendered", block.Status));
             Assert.True(counter.Opens > 0, "a cold build reads the audio of the blocks before a block");   // the counter really counts
             counter.Opens = 0;

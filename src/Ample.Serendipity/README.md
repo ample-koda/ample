@@ -39,6 +39,9 @@ The tests are in `tests/Ample.Serendipity.Tests` (`dotnet test tests/Ample.Seren
   frame took); `AMPLE_STUDIO_DEMO_VISUALISER_SIZE=1920x1080` sets another size and `AMPLE_STUDIO_DEMO_VISUALISER_TRAILS=overlay` turns the trails off; ffmpeg joins the frames with the song's mp3.
 - Settings: Edit > Settings (Ctrl+,), the recent projects (File > Open recent) and the layout live in
   `%LOCALAPPDATA%\ample\serendipity\settings.json`. Errors of the app go to `errors.log` in the same folder.
+- Memory: after a build, when nothing has played, recorded, built or been touched for 10 seconds, the Studio gives memory back to Windows (`MemoryRelief`, `AfterBuildRelief`).
+  That empties the scratch pool and lets go of the takes that builds kept as input, also those of the open project; the next build reads the ones it needs again.
+  Each time is a line in `memory.log` in the same folder: the sizes before and after, what was let go, and the pause.
 - Every save goes through the black box (`StudioSession.SaveFileAsync`).
 
 ## Shortcuts

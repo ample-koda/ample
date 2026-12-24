@@ -1,172 +1,83 @@
-using System.Text.RegularExpressions;
 using Ample.Language;
+using Ample.Language.Highlighting;
 
 namespace Ample.Lsp;
 
-/// <summary>Semantic tokens of a song: block types, names, parameters, flags, numbers, strings and comments.</summary>
-internal static partial class SemanticTokens
+/// <summary>
+/// Semantic tokens of a song. What a word is comes from the lexer all highlighters share (<see cref="AmpleHighlighter"/>, spec/highlighting.json); the language
+/// server adds what only the parser knows: whether a helper or a built-in is dynamic, baked or seeded.
+/// </summary>
+internal static class SemanticTokens
 {
     /// <summary>The token types, in the order of the legend.</summary>
-    public static readonly string[] Types = ["keyword", "type", "variable", "property", "number", "string", "comment", "enumMember", "operator", "function"];
+    public static readonly string[] Types =
+        ["keyword", "type", "variable", "property", "number", "string", "comment", "enumMember", "operator", "function", "decorator"];
 
     /// <summary>The token modifiers, in the order of the legend.</summary>
     public static readonly string[] Modifiers = ["declaration", "readonly", "dynamic", "baked", "seeded"];
 
-    private const int Keyword = 0, TypeT = 1, Variable = 2, Property = 3, Number = 4, StringT = 5, Comment = 6, EnumMember = 7, Operator = 8, Function = 9;
-
-    [GeneratedRegex("\"(?:[^\"\\\\]|\\\\.)*\"|-?[0-9]+(?:\\.[0-9]+)?|[A-Za-z_][A-Za-z0-9_-]*|->|[{},.@]", RegexOptions.None, matchTimeoutMilliseconds: 200)]
-    private static partial Regex Lexeme();
-
-    /// <summary>Computes the tokens as (line, start, length, type, modifiers), sorted by position.</summary>
-    public static List<(int Line, int Start, int Length, int Type, int Mods)> Compute(AmpleDocument doc, SpecData spec)
-    {
-        List<(int, int, int, int, int)> tokens = [];
-        HashSet<string> keywords = [.. spec.Keywords];
-        string[] lines = Positions.Lines(doc.Text);
-        if (doc.Text.Contains("/*", StringComparison.Ordinal))
-        {
-            // a block comment is a comment token on every line it covers, and the lines are read without it
-            List<(int Line, int Start, int Length)> pieces = [];
-            lines = Comments.BlankBlocks(string.Join('\n', lines), out _, pieces).Split('\n');
-            foreach ((int pieceLine, int start, int length) in pieces.Where(p => p.Length > 0)) tokens.Add((pieceLine, start, length, Comment, 0));
-        }
-
-        for (int i = 0; i < lines.Length; i++)
-        {
-            string line = lines[i];
-            int hash = CommentStart(line);
-            string code = hash < 0 ? line : line[..hash];
-            if (hash >= 0)
-            {
-                tokens.Add((i, hash, line.Length - hash, Comment, 0));
-            }
-
-            BlockNode? header = doc.Blocks.FirstOrDefault(b => b.Line == i);
-            BlockNode? owner = header is null ? doc.Blocks.FirstOrDefault(b => b.Line < i && (b.CloseLine < 0 || b.CloseLine >= i)) : null;
-            bool fromLine = owner is not null && code.TrimStart().StartsWith("from ", StringComparison.Ordinal);
-            int index = 0;
-            string? previous = null;
-            foreach (Match m in Lexeme().Matches(code))
-            {
-                int kind = -1;
-                int mods = 0;
-                string v = m.Value;
-                if (v[0] == '"')
-                {
-                    kind = StringT;
-                }
-                else if (char.IsDigit(v[0]) || (v[0] == '-' && v.Length > 1 && char.IsDigit(v[1])))
-                {
-                    kind = Number;
-                }
-                else if (v is "->" or "{" or "}" or "," or "." or "@")
-                {
-                    kind = Operator;
-                }
-                else if (header is not null)
-                {
-                    if (index == 0 && spec.Templates.ContainsKey(v))
-                    {
-                        kind = TypeT;
-                    }
-                    else if (index == 1)
-                    {
-                        kind = Variable;
-                        mods = 1;
-                    }
-                    else if (v is "stable" or "pinned" or "live")
-                    {
-                        kind = EnumMember;
-                    }
-                    else if (keywords.Contains(v) || v is "bake" or "lock" or "refresh")
-                    {
-                        kind = Keyword;
-                    }
-                }
-                else if (fromLine)
-                {
-                    kind = v == "from" ? Keyword : previous is "from" ? Variable : previous is "." or "->" ? Property : -1;
-                }
-                else if (owner is not null)
-                {
-                    kind = index == 0 ? Property : -1;
-                }
-                else if (index == 0 && keywords.Contains(v))
-                {
-                    kind = Keyword;
-                }
-                else if (keywords.Contains(v))
-                {
-                    kind = Keyword;
-                }
-
-                if (kind >= 0)
-                {
-                    tokens.Add((i, m.Index, m.Length, kind, mods));
-                }
-
-                previous = v;
-                index++;
-            }
-        }
-
-        AddLanguageTokens(doc, lines, tokens);
-        tokens.Sort((a, b) => a.Item1 != b.Item1 ? a.Item1.CompareTo(b.Item1) : a.Item2.CompareTo(b.Item2));
-        return tokens;
-    }
-
-    [GeneratedRegex(@"([A-Za-z_][A-Za-z0-9_]*)(?=\s*\()", RegexOptions.None, matchTimeoutMilliseconds: 200)]
-    private static partial Regex CallName();
-
-    [GeneratedRegex(@"^(?:dynamic\s+)?helper\s+([A-Za-z_][A-Za-z0-9_-]*)", RegexOptions.None, matchTimeoutMilliseconds: 200)]
-    private static partial Regex HelperDeclaration();
+    private const int Declaration = 1, Dynamic = 4, Baked = 8, Seeded = 16;
 
     private static readonly string[] Volatile = ["currentTime", "currentDate", "osRandom", "environment"];
 
-    /// <summary>Helper names, volatile built-ins and the operators of the note pipelines, with modifiers: dynamic (the result can differ between builds), baked, seeded (draws random numbers) and declaration.</summary>
-    private static void AddLanguageTokens(AmpleDocument doc, string[] lines, List<(int Line, int Start, int Length, int Type, int Mods)> tokens)
+    /// <summary>The index in the legend of each kind of the token table; -1 for a kind the server leaves to the editor (brackets, commas).</summary>
+    private static readonly (int Type, int Mods)[] Legend =
+        [.. Enum.GetValues<HighlightKind>().Select(k => HighlightTable.Look(k)).Select(l => (IndexOf(Types, l.LspType), l.LspModifier is null ? 0 : 1 << IndexOf(Modifiers, l.LspModifier)))];
+
+    /// <summary>Computes the tokens as (line, start, length, type, modifiers), sorted by position.</summary>
+    public static List<(int Line, int Start, int Length, int Type, int Mods)> Compute(AmpleDocument doc) => Read(doc.Text, doc);
+
+    /// <summary>Computes the tokens of a tracker file: the lexer sees from its first line that the text is a module.</summary>
+    /// <param name="text">The text.</param>
+    /// <returns>The tokens, sorted by position.</returns>
+    public static List<(int Line, int Start, int Length, int Type, int Mods)> OfTracker(string text) => Read(text, null);
+
+    private static List<(int Line, int Start, int Length, int Type, int Mods)> Read(string text, AmpleDocument? doc)
     {
+        List<(int, int, int, int, int)> tokens = [];
+        List<HighlightPiece> pieces = [];
+        HighlightState state = default;
+        string[] lines = Positions.Lines(text);
         for (int i = 0; i < lines.Length; i++)
         {
-            int hash = CommentStart(lines[i]);
-            string code = hash < 0 ? lines[i] : lines[i][..hash];
-            Match declaration = HelperDeclaration().Match(code);
-            if (declaration.Success && doc.Helpers.FirstOrDefault(h => string.Equals(h.Name, declaration.Groups[1].Value, StringComparison.OrdinalIgnoreCase)) is { } declared)
+            state = AmpleHighlighter.TokenizeLine(lines[i], state, pieces);
+            bool header = false;   // after a block type: the name that comes next declares the block
+            foreach (HighlightPiece piece in pieces)
             {
-                Put(tokens, i, declaration.Groups[1].Index, declaration.Groups[1].Length, Function, 1 | (declared.Effect == "dynamic" ? 4 : 0) | (declared.Baked ? 8 : 0));
-            }
-
-            foreach (Match m in CallName().Matches(code))
-            {
-                string name = m.Groups[1].Value;
-                if (doc.Blocks.Any(b => b.Line == i) || (declaration.Success && m.Index == declaration.Groups[1].Index)) continue;
-                int mods;
-                if (doc.Helpers.FirstOrDefault(h => h.Kind == "helper" && string.Equals(h.Name, name, StringComparison.OrdinalIgnoreCase)) is { } helper)
+                (int type, int mods) = Legend[(int)piece.Kind];
+                if (header && piece.Kind == HighlightKind.Name) mods |= Declaration;
+                header = piece.Kind == HighlightKind.BlockType || (header && piece.Kind is HighlightKind.Version or HighlightKind.Punctuation);
+                if (type < 0) continue;
+                if (doc is not null && piece.Kind is HighlightKind.Function or HighlightKind.Helper or HighlightKind.HelperDeclaration)
                 {
-                    mods = (helper.Effect == "dynamic" ? 4 : 0) | (helper.Baked ? 8 : 0) | (helper.Dependencies.Contains("random") ? 16 : 0);
-                }
-                else if (Volatile.Contains(name, StringComparer.OrdinalIgnoreCase))
-                {
-                    mods = 4;
-                }
-                else if (NoteCatalog.Signatures.TryGetValue(name, out NoteSignature? sig))
-                {
-                    mods = sig.Params.Any(p => p.Type == "RandomSource") || name is "stable" or "randomSeed" or "random-seed" ? 16 : 0;
-                }
-                else
-                {
-                    continue;
+                    mods |= Effects(doc, lines[i].Substring(piece.Start, piece.Length), piece.Kind == HighlightKind.HelperDeclaration);
                 }
 
-                Put(tokens, i, m.Index, m.Length, Function, mods);
+                tokens.Add((i, piece.Start, piece.Length, type, mods));
             }
         }
+
+        return tokens;
     }
 
-    private static void Put(List<(int Line, int Start, int Length, int Type, int Mods)> tokens, int line, int start, int length, int type, int mods)
+    /// <summary>What the result of a helper or built-in depends on: dynamic (it can differ between builds), baked, seeded (it draws random numbers).</summary>
+    private static int Effects(AmpleDocument doc, string name, bool declaration)
     {
-        tokens.RemoveAll(t => t.Line == line && t.Start == start);
-        tokens.Add((line, start, length, type, mods));
+        if (doc.Helpers.FirstOrDefault(h => (declaration || h.Kind == "helper") && string.Equals(h.Name, name, StringComparison.OrdinalIgnoreCase)) is { } helper)
+        {
+            return (helper.Effect == "dynamic" ? Dynamic : 0) | (helper.Baked ? Baked : 0) | (!declaration && helper.Dependencies.Contains("random") ? Seeded : 0);
+        }
+
+        if (Volatile.Contains(name, StringComparer.OrdinalIgnoreCase)) return Dynamic;
+        bool draws = NoteCatalog.Signatures.TryGetValue(name, out NoteSignature? signature) && signature.Params.Any(p => p.Type == "RandomSource");
+        return draws || name is "stable" or "randomSeed" or "random-seed" ? Seeded : 0;
+    }
+
+    private static int IndexOf(string[] legend, string? name)
+    {
+        if (name is null) return -1;
+        int index = Array.IndexOf(legend, name);
+        return index >= 0 ? index : throw new InvalidOperationException($"spec/highlighting.json: the language server has no token type or modifier \"{name}\"");
     }
 
     /// <summary>Encodes tokens as the protocol's relative integers.</summary>
@@ -186,23 +97,5 @@ internal static partial class SemanticTokens
         }
 
         return [.. data];
-    }
-
-    private static int CommentStart(string line)
-    {
-        bool inString = false;
-        for (int i = 0; i < line.Length; i++)
-        {
-            if (line[i] == '"' && (i == 0 || line[i - 1] != '\\'))
-            {
-                inString = !inString;
-            }
-            else if (line[i] == '#' && !inString && !(i > 0 && char.IsLetterOrDigit(line[i - 1])))
-            {
-                return i;
-            }
-        }
-
-        return -1;
     }
 }

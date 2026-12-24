@@ -108,7 +108,8 @@ internal static class PackageApi
     internal static async Task<IResult> ImportPlan(ProjectSession s, HttpContext c)
     {
         JsonElement b = await Body(c);
-        return Ok(TxImport.Plan(s, TxImport.Open(s, Str(b, "path")), TxImportRequestOf(b)));
+        TxImportRequest request = TxImportRequestOf(b);   // its folders are checked before the package is opened
+        return Ok(TxImport.Plan(s, TxImport.Open(s, request.Package), request));
     }
 
     /// <summary>The route /api/tx/import/apply. (POST /api/tx/import/apply)</summary>
@@ -118,7 +119,8 @@ internal static class PackageApi
     internal static async Task<IResult> ImportApply(ProjectSession s, HttpContext c)
     {
         JsonElement b = await Body(c);
-        return Ok(await TxImport.ApplyAsync(s, TxImport.Open(s, Str(b, "path")), TxImportRequestOf(b), c.RequestAborted));
+        TxImportRequest request = TxImportRequestOf(b);   // its folders are checked before the package is opened
+        return Ok(await TxImport.ApplyAsync(s, TxImport.Open(s, request.Package), request, c.RequestAborted));
     }
 
     /// <summary>The route /api/tx/mark. (POST /api/tx/mark)</summary>
@@ -150,7 +152,8 @@ internal static class PackageApi
             ? ov.EnumerateObject().ToDictionary(x => x.Name, x => x.Value.GetString()!, StringComparer.Ordinal)
             : null;
         return new(
-            Str(b, "path"), Opt(b, "mode") ?? "anyway", Opt(b, "targetFolder"), Opt(b, "newFolder"),
+            Str(b, "path"), Opt(b, "mode") ?? "anyway", ServerPaths.OptionalFolder(b, "targetFolder", "project folder"),
+            ServerPaths.OptionalFolder(b, "newFolder", "folder of the new project"),
             Opt(b, "projectName"), Opt(b, "songName"), preferEmbedded, overrides);
     }
 }

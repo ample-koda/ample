@@ -136,6 +136,7 @@ public sealed class BuildStudioScriptTests : IDisposable
             )
             mkdir "!dest!" 2>nul
             for %%f in (Ample.Serendipity.exe Ample.Serendipity.dll libmp3lame.64.dll NAudio.Lame.dll) do echo x> "!dest!\%%f"
+            echo !dest!| findstr /i "plugin-glue" >nul && echo x> "!dest!\ample-plugin-glue.exe"
             echo precious> "%RACE_FILE%"
             exit /b 0
             """);
@@ -230,6 +231,7 @@ public sealed class BuildStudioScriptTests : IDisposable
             )
             mkdir "!dest!" 2>nul
             for %%f in (Ample.Serendipity.exe Ample.Serendipity.dll libmp3lame.64.dll NAudio.Lame.dll) do echo x> "!dest!\%%f"
+            echo !dest!| findstr /i "plugin-glue" >nul && echo x> "!dest!\ample-plugin-glue.exe"
             exit /b 0
             """);
         return fake;

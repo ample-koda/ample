@@ -1,0 +1,136 @@
+{
+  "about": "Patterns and sounds of another module (TrackerTake.cs, web/lib/tracker-host/take.mjs), worked out by hand. The samples are those of spec-tests/tracker-block/fixtures; the new files go into the folder new, and the text names them without it. files: the path and the bytes of the WAV. cells: what the block of the last paste holds. names: a text and the file name made of it. settings: what a settings file may hold and what is kept of it. Read by TrackerTakeTests.cs and tracker-take.test.mjs.",
+  "texts": {
+    "plain": [
+      "tracker 1",
+      "format it",
+      "channel 1 \"One\"",
+      "sample 1 \"a\" file \"samples/tick.wav\" rate 44100 volume 64",
+      "sample 2 \"b\" file \"samples/tick.wav\" rate 44100 volume 64",
+      "pattern 0 rows 4 {",
+      "  0 1 C-5 01",
+      "}",
+      "sequence 1 { 0 }"
+    ],
+    "with instruments": [
+      "tracker 1",
+      "format it", "flags instruments",
+      "channel 1 \"One\"",
+      "sample 1 \"a\" file \"samples/tick.wav\" rate 44100 volume 64",
+      "sample 2 \"b\" file \"samples/tick.wav\" rate 44100 volume 64",
+      "instrument 1 \"x\" {",
+      "  map C-0..B-9 = 1",
+      "}",
+      "pattern 0 rows 4 {",
+      "  0 1 C-5 01",
+      "}",
+      "sequence 1 { 0 }"
+    ],
+    "instruments": [
+      "tracker 1",
+      "format it", "flags instruments",
+      "channel 1 \"Lead\"",
+      "channel 2 \"Bass\"",
+      "sample 1 \"pluck\" file \"samples/pluck.wav\" rate 44100 volume 64",
+      "sample 2 \"saw tooth!\" file \"samples/saw.wav\" rate 22050 volume 48 loop 0..200 vibrato speed 5 depth 6 sweep 30 wave square",
+      "instrument 1 \"Not used\" {",
+      "  map C-0..B-9 = 1",
+      "}",
+      "instrument 2 \"Pad\" {",
+      "  map C-0..B-9 = 2",
+      "  fadeout 32",
+      "  volume-envelope on sustain 1..1 { 0:64 20:40 60:0 }",
+      "}",
+      "pattern 0 \"A\" rows 4 {",
+      "  0 1 C-4 02 v40 | 2 D-4 02",
+      "  2 2 ===",
+      "}",
+      "sequence 1 { 0 }"
+    ],
+    "samples": [
+      "tracker 1",
+      "format it",
+      "channel 1 \"Lead\"",
+      "channel 2 \"Bass\"",
+      "sample 1 \"pluck\" file \"samples/pluck.wav\" rate 44100 volume 64",
+      "sample 2 \"saw\" file \"samples/saw.wav\" rate 22050 volume 48",
+      "pattern 0 \"A\" rows 4 {",
+      "  0 1 C-4 02",
+      "}",
+      "sequence 1 { 0 }"
+    ]
+  },
+  "cases": [
+    {
+      "name": "a pattern with an instrument, into a module without instruments",
+      "into": "plain",
+      "from": "instruments",
+      "patterns": [0],
+      "instruments": [],
+      "commands": [
+        {"op": "modulate-to-instruments"},
+        {"op": "sample-add", "path": "03-saw-tooth.wav", "name": "saw tooth!", "at": 3},
+        {"op": "sample-set", "sample": 3, "field": "rate", "value": "22050"},
+        {"op": "sample-set", "sample": 3, "field": "volume", "value": "48"},
+        {"op": "sample-set", "sample": 3, "field": "vibrato", "value": "speed 5 depth 6 sweep 30 wave square"},
+        {"op": "loop-set", "sample": 3, "start": 0, "end": 200, "pingPong": false, "sustain": false, "firstWhole": false},
+        {"op": "instrument-add", "name": "Pad", "sample": 0, "at": 3},
+        {"op": "map-set", "instrument": 3, "from": "C-0", "to": "B-9", "sample": 3, "note": ""},
+        {"op": "instrument-set", "instrument": 3, "field": "fadeout", "value": "32"},
+        {"op": "envelope-set", "instrument": 3, "envelope": "volume", "value": "on sustain 1..1 { 0:64 20:40 60:0 }"},
+        {"op": "channel-add", "name": "Bass"},
+        {"op": "pattern-add", "rows": 4, "name": "A", "at": 1},
+        {"op": "paste", "pattern": 1, "row": 0, "channel": 1}
+      ],
+      "files": [["new/03-saw-tooth.wav", 444]],
+      "notes": ["This module gets instruments, one per sample, because the other one has them."],
+      "cells": [[0, 1, "C-4 03 v40"], [0, 2, "D-4 03"], [2, 2, "==="]]
+    },
+    {
+      "name": "a sample as an instrument",
+      "into": "with instruments",
+      "from": "samples",
+      "patterns": [],
+      "instruments": [1],
+      "commands": [
+        {"op": "sample-add", "path": "03-pluck.wav", "name": "pluck", "at": 3},
+        {"op": "sample-set", "sample": 3, "field": "rate", "value": "44100"},
+        {"op": "instrument-add", "name": "pluck", "sample": 3, "at": 2}
+      ],
+      "files": [["new/03-pluck.wav", 4044]],
+      "notes": [],
+      "cells": []
+    },
+    {
+      "name": "a pattern with a sample",
+      "into": "plain",
+      "from": "samples",
+      "patterns": [0],
+      "instruments": [],
+      "commands": [
+        {"op": "sample-add", "path": "03-saw.wav", "name": "saw", "at": 3},
+        {"op": "sample-set", "sample": 3, "field": "rate", "value": "22050"},
+        {"op": "sample-set", "sample": 3, "field": "volume", "value": "48"},
+        {"op": "channel-add", "name": "Bass"},
+        {"op": "pattern-add", "rows": 4, "name": "A", "at": 1},
+        {"op": "paste", "pattern": 1, "row": 0, "channel": 1}
+      ],
+      "files": [["new/03-saw.wav", 444]],
+      "notes": [],
+      "cells": [[0, 1, "C-4 03"]]
+    }
+  ],
+  "names": [
+    ["saw tooth!", "saw-tooth"],
+    ["  Kick -- (hard)", "Kick-hard"],
+    ["a_b-c 1", "a_b-c-1"],
+    ["\u00e9t\u00e9", "t"],
+    ["", "file"],
+    ["***", "file"],
+    ["xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx yz", "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"]
+  ],
+  "settings": [
+    {"given": {"scheme": "other", "chordChannels": 0, "fontSize": 100, "keys": {"no-such": "Ctrl+K", "stop": "Ctrl+W  F9"}}, "kept": {"scheme": "ample", "chordChannels": 1, "fontSize": 24, "keys": {"stop": "F9"}}},
+    {"given": {"scheme": "it", "chordChannels": 99, "fontSize": 3, "keys": {}}, "kept": {"scheme": "it", "chordChannels": 32, "fontSize": 9, "keys": {}}}
+  ]
+}

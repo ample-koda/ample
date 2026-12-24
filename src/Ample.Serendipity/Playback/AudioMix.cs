@@ -13,14 +13,17 @@ public sealed class AudioMix
     private float peakLeft;
     private float peakRight;
     private long frames;
+    private readonly MidiLive.SongSpeed song;
 
     /// <summary>Initializes a new instance of the <see cref="AudioMix"/> class.</summary>
     /// <param name="sampleRate">The rate of the output.</param>
     /// <param name="channels">The channels of the output.</param>
     /// <param name="startFrame">The frame of the audio clock it starts at (the output carries its clock over a close and an open, so a start frame that was
     /// computed on the clock before still means the same moment).</param>
-    public AudioMix(int sampleRate, int channels, long startFrame = 0)
+    /// <param name="song">The speed and the start of the song; null for the one of the Studio.</param>
+    public AudioMix(int sampleRate, int channels, long startFrame = 0, MidiLive.SongSpeed? song = null)
     {
+        this.song = song ?? MidiLive.SongSpeed.Shared;
         SampleRate = Math.Max(8000, sampleRate);
         Channels = Math.Clamp(channels, 1, 8);
         frames = Math.Max(0, startFrame);
@@ -37,6 +40,34 @@ public sealed class AudioMix
 
     /// <summary>Gets the number of voices in the mix (also those that ended and are not taken out yet).</summary>
     public int Count => Volatile.Read(ref entries).Length;
+
+    /// <summary>Gets a value indicating whether nothing but live sounds is in the mix (true for an empty one).</summary>
+    public bool OnlyLive
+    {
+        get
+        {
+            foreach (Entry entry in Volatile.Read(ref entries))
+            {
+                if (!entry.Ended && entry.Voice is not Ample.Serendipity.MidiLive.LiveVoice) return false;
+            }
+
+            return true;
+        }
+    }
+
+    /// <summary>Gets a value indicating whether nothing is heard: no voice, or only live ones that wait for a key (true for an empty one).</summary>
+    public bool Resting
+    {
+        get
+        {
+            foreach (Entry entry in Volatile.Read(ref entries))
+            {
+                if (!entry.Ended && entry.Voice is not Ample.Serendipity.MidiLive.LiveVoice { Idle: true }) return false;
+            }
+
+            return true;
+        }
+    }
 
     /// <summary>Gets how many frames were mixed: the audio clock.</summary>
     public long FramesMixed => Interlocked.Read(ref frames);
@@ -59,9 +90,12 @@ public sealed class AudioMix
         {
             Entry[] now = Volatile.Read(ref entries);
             if (now.Any(e => ReferenceEquals(e.Voice, voice) && !e.Ended)) return;
-            Volatile.Write(ref entries, [.. now.Where(e => !e.Ended && !ReferenceEquals(e.Voice, voice)), new Entry(voice)]);
+            Volatile.Write(ref entries, [.. now.Where(e => !e.Ended && !ReferenceEquals(e.Voice, voice)), new Entry(voice, StageFor(voice))]);
         }
     }
+
+    // only the song has a speed and a start of its own; made here, off the audio thread
+    private MidiLive.SongStage? StageFor(IAudioVoice voice) => voice is MidiLive.ISongVoice { IsSong: true } ? new MidiLive.SongStage(SampleRate, Channels) : null;
 
     /// <summary>Takes a voice out (any thread but the audio thread).</summary>
     /// <param name="voice">The voice.</param>
@@ -88,8 +122,9 @@ public sealed class AudioMix
         lock (gate)
         {
             Entry[] now = Volatile.Read(ref entries);
-            if (!now.Any(e => ReferenceEquals(e.Voice, old) && !e.Ended)) return false;
-            Volatile.Write(ref entries, [.. now.Where(e => !e.Ended && !ReferenceEquals(e.Voice, old) && !ReferenceEquals(e.Voice, voice)), new Entry(voice)]);
+            if (now.FirstOrDefault(e => ReferenceEquals(e.Voice, old) && !e.Ended) is not { } leaves) return false;
+            MidiLive.SongStage? stage = StageFor(voice) is { } made ? leaves.Stage ?? made : null;   // the same song goes on: with what its stage holds
+            Volatile.Write(ref entries, [.. now.Where(e => !e.Ended && !ReferenceEquals(e.Voice, old) && !ReferenceEquals(e.Voice, voice)), new Entry(voice, stage)]);
             return true;
         }
     }
@@ -107,12 +142,22 @@ public sealed class AudioMix
         Span<float> buffer = interleaved[..(count * Channels)];
         buffer.Clear();
         Entry[] now = Volatile.Read(ref entries);
+        long clock = Interlocked.Read(ref frames);
+        bool songs = false;
+        foreach (Entry entry in now) songs |= entry.Stage is not null && !entry.Ended;
+        song.Begin(clock, count, SampleRate, MidiLive.SongStretch.LeadOf(SampleRate), songs);
         foreach (Entry entry in now)
         {
             if (entry.Ended) continue;
             try
             {
-                if (entry.Voice is IClockedVoice clocked) clocked.BufferStartsAt(Interlocked.Read(ref frames));   // W14: the clock of this buffer
+                if (entry.Stage is { } stage)
+                {
+                    if (!stage.Render(entry.Voice, buffer, clock, song)) entry.Ended = true;
+                    continue;
+                }
+
+                if (entry.Voice is IClockedVoice clocked) clocked.BufferStartsAt(clock);   // W14: the clock of this buffer
                 if (!entry.Voice.Render(buffer, count)) entry.Ended = true;
             }
 #pragma warning disable CA1031 // Z70: any failure of one voice (a null twin was one) silences that voice; the others and the output play on
@@ -123,6 +168,7 @@ public sealed class AudioMix
             }
         }
 
+        song.End();
         float volume = Math.Clamp(Volume, 0f, 1f), max = 0f, left = 0f, right = 0f;
         int second = Channels > 1 ? 1 : 0;
         for (int i = 0; i < buffer.Length; i++)
@@ -161,9 +207,11 @@ public sealed class AudioMix
         return x < 0 ? -held : held;
     }
 
-    private sealed class Entry(IAudioVoice voice)
+    private sealed class Entry(IAudioVoice voice, MidiLive.SongStage? stage)
     {
         public IAudioVoice Voice { get; } = voice;
+
+        public MidiLive.SongStage? Stage { get; } = stage;
 
         public bool Ended { get; set; }
     }

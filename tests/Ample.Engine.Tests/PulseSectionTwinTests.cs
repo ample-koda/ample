@@ -24,6 +24,7 @@ public sealed class PulseSectionTwinTests
         + "master master {\n  from r0.audio -> audio\n}\n";
 
     [Fact]
+    [Trait("Speed", "Slow")]
     public async Task A_seek_after_the_walk_starts_the_2_0_effects_from_their_saved_state_and_is_Builds_take()
     {
         using EngineRig rig = await EngineRig.CreateAsync();

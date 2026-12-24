@@ -1,6 +1,7 @@
 using System.Text.Json.Nodes;
 using Ample.Audio.Mutable.Marbles;
 using Ample.Audio.Random;
+using Ample.Language;
 
 namespace Ample.Audio.Engine;
 
@@ -53,11 +54,14 @@ internal static class MarblesNotes
         int velocity = Math.Clamp(AudioEffects.Read(text("velocity"), 90), 1, 127);
 
         // the song's bar in thousandths of a beat (7/8 is 3.5 beats), and the windows of the notes that come in
-        long barMilli = (long)Math.Floor((r.BeatsPerBarDecimal * 1000m) + 0.5m);
+        // (in a song that changes its meter every bar has its own length)
+        ClipBars? song = r.Span?.Clock.ClipBars();
+        long barMilli = song is null ? (long)Math.Floor((r.BeatsPerBarDecimal * 1000m) + 0.5m) : 0;
+        long StartOf(int bar) => song is null ? (bar - 1) * barMilli : song.Start(bar) / 1000;
         bool fed = r.Inputs.ContainsKey("notes");
-        List<(long Start, long End, int Root)> windows = Windows(notes, barMilli);
+        List<(long Start, long End, int Root)> windows = Windows(notes, StartOf);
         int lastBar = r.FirstBar + r.BarCount - 1;
-        int steps = (int)Math.Ceiling(lastBar * (double)barMilli / 1000.0 / step);
+        int steps = (int)Math.Ceiling((double)StartOf(lastBar + 1) / 1000.0 / step);
 
         StableRng rng = new(r.Seed ^ 0x4D4152424C455321UL);
         uint seedT = (uint)(rng.Next() >> 32), seedX1 = (uint)(rng.Next() >> 32), seedX2 = (uint)(rng.Next() >> 32), seedX3 = (uint)(rng.Next() >> 32);
@@ -66,7 +70,7 @@ internal static class MarblesNotes
         foreach (MarblesEvent e in events)
         {
             long at = (long)Math.Floor((e.Position * step * 1000.0) + 0.5);
-            int bar = 1 + (int)(at / barMilli);
+            int bar = song is null ? 1 + (int)(at / barMilli) : song.Place(at * 1000).Bar;
             if (bar < r.FirstBar || bar > lastBar)
             {
                 continue;
@@ -97,7 +101,7 @@ internal static class MarblesNotes
             {
                 ["bar"] = bar,
                 ["pitch"] = Math.Clamp(here + semitones, 0, 127),
-                ["beat"] = (at % barMilli) / 1000m,
+                ["beat"] = (at - StartOf(bar)) / 1000m,
                 ["beats"] = length / 1000m,
                 ["velocity"] = velocity,
             }));
@@ -113,7 +117,7 @@ internal static class MarblesNotes
     private static long Milli(decimal beats) => (long)decimal.Floor((decimal.Round(beats * 1_000_000m, MidpointRounding.AwayFromZero) + 500m) / 1000m);
 
     // each group of notes that start together: from its start to its longest end, rooted at its lowest pitch
-    private static List<(long Start, long End, int Root)> Windows(IReadOnlyList<JsonObject> notes, long barMilli)
+    private static List<(long Start, long End, int Root)> Windows(IReadOnlyList<JsonObject> notes, Func<int, long> startOf)
     {
         Dictionary<long, (long End, int Root)> groups = [];
         foreach (JsonObject note in notes)
@@ -122,7 +126,7 @@ internal static class MarblesNotes
             decimal beat = note["beat"] is JsonValue v && v.TryGetValue(out decimal parsedBeat) ? parsedBeat : 0m;
             decimal beats = note["beats"] is JsonValue l && l.TryGetValue(out decimal parsedBeats) ? parsedBeats : 4m;
             int pitch = note["pitch"] is JsonValue p && p.TryGetValue(out int parsedPitch) ? parsedPitch : 60;
-            long start = ((bar - 1) * barMilli) + Milli(beat);
+            long start = startOf(bar) + Milli(beat);
             long end = start + Milli(beats);
             groups[start] = groups.TryGetValue(start, out (long End, int Root) g) ? (Math.Max(g.End, end), Math.Min(g.Root, pitch)) : (end, pitch);
         }

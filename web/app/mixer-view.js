@@ -2,8 +2,17 @@
 // song like the Advanced panel does), and the level of the song that is playing on the right. Everything it shows is read from the song again whenever the song changes.
 // Nothing here is state of the screen only: gain, pan, mute and solo are the `gains`, `pan`, `mutes` and `solos` of the mixer block, the master fader is the `limiter` of the master.
 import { el, showMenu, toast } from './ui.js';
-import { S, edit, flat, subscribe } from './store.js';
-import { effectChainEdit } from '../lib/effect-chain-edit.mjs';
+import { keepFocus } from './keep-focus.js';
+import { openBlock, openBlockEditor, showBlockSource } from './open-block.js';
+import { openControlMenu } from './control-menu.js';
+import { openEffectPicker } from './effect-picker.js';
+import { curveHeld, curveValue, heldValue, knobHeld, knobMoved } from './knob-tape.js';
+import { behaviour } from './workflow.js';
+import { channelSteered, channelText, firstCurveValue, isChannelCurve } from '../lib/mix-channels.mjs';
+import { TINTS, tintOf } from '../lib/tint.mjs';
+import { QUICK, fitsStrip } from '../lib/effect-list.mjs';
+import { S, edit, flat, readOnly, songEdits, subscribe } from './store.js';
+import { laneCount, laneOf, sendOf } from '../lib/mixer-lanes.mjs';
 import { playerState, playerLoudness, resetPlayerLoudness } from './player.js';
 import { outputLevels } from './playback-volume.js';
 import { blockLevels } from './play-fx.js';
@@ -13,9 +22,13 @@ import { knob } from './studio/knob.js';
 const STRIP_TYPES = ['mixer', 'bus', 'master', 'volume'];
 const parts = (value, fallback) => String(value || fallback).replace(/^"|"$/g, '').trim().split(/\s+/);
 const dbOf = (level) => (level > 0.00001 ? Math.max(-60, 20 * Math.log10(level)) : -60);
-let bars = null;
-const stripMeters = [];  // { meter, id, master } of every bus, volume and master strip
-const chanMeters = [];   // { meter, src } of every input of every strip
+/**
+ * A mixer on the page: { host, shown(): whether it is on the screen, bars, stripMeters: [{ meter, id, master }] of every bus, volume and master strip, chanMeters: [{ meter, src }] of every input }.
+ * The tab at the bottom is one; mountMixer makes more (the layout of the workspace gives them a place).
+ */
+const views = new Set();
+let view = null;   // the one that is drawn now
+let chosen = null;   // the strip the mouse or the keys used last: 'mixer:input' or the block; F2 renames it
 let frame = 0;
 const showEmpty = new Set();   // mixer ids whose trailing empty inputs are shown (a view choice only; lost on reload)
 
@@ -27,24 +40,6 @@ const scopeSet = (v) => { try { localStorage.setItem(SCOPE_KEY, v); } catch { /*
 // A small glyph per kind of source block (a text symbol, so it follows the theme colours).
 const GLYPH = { drums: '◉', bass: '≋', piano: '♫', synth: '∿', gm: '♪', sampler: '▦', 'import-audio': '▤', 'ai-voice': '◖', choir: '◖', 'ace-music': '✦', mixer: '⊞', bus: '⊞', volume: '▮' };
 const glyphOf = (tpl) => GLYPH[tpl] || '♪';
-const NOT_EFFECT = new Set(['mixer', 'bus', 'master', 'send', 'volume']);
-const isEffect = (n) => !NOT_EFFECT.has(n.tpl) && n.ins?.some((p) => p[1] === 'audio') && n.outs?.some((p) => p[1] === 'audio');
-/** The source of one mixer input: walks back through the audio effects in front of the mixer. Gives { link, source, chain } (chain: the effect blocks from the source towards the mixer). */
-export function laneOf(graph, mixerId, index) {
-  const link = graph.links.find((l) => l.to === mixerId && l.inp === index && l.type === 'audio' && !l.disabled);
-  if (!link) return null;
-  const byId = new Map(graph.nodes.map((n) => [n.id, n]));
-  const chain = [], sends = [], seen = new Set();
-  let node = byId.get(link.from);
-  while (node && (isEffect(node) || node.tpl === 'send') && !seen.has(node.id)) {
-    seen.add(node.id);
-    (node.tpl === 'send' ? sends : chain).unshift(node);
-    const back = graph.links.find((l) => l.to === node.id && l.inp === node.ins.findIndex((p) => p[1] === 'audio') && !l.disabled);
-    node = back ? byId.get(back.from) : null;
-  }
-  return { link, source: node || chain[0], chain: node ? chain : chain.slice(1), sends };
-}
-const laneCount = (node) => Math.max(2, Math.min(16, Math.round(Number(String(node.params.inputs ?? '4').replace(/"/g, ''))) || 4));
 const fill = (list, n, dflt) => Array.from({ length: n }, (_, i) => list[i] ?? dflt);
 const panNumber = (p) => { const v = String(p || 'c').toLowerCase(); return v === 'l' ? -32 : v === 'r' ? 32 : v === 'c' ? 0 : Number(v) || 0; };
 const panText = (n) => (n <= -32 ? 'l' : n >= 32 ? 'r' : n === 0 ? 'c' : String(n));
@@ -69,103 +64,145 @@ function paintMeter(m, left, right, now, peaks = null) {
   });
 }
 const faderScale = (lo, hi) => el('div', { className: 'mixticks', 'aria-hidden': 'true' }, DB_TICKS.filter((d) => d >= lo && d <= hi).map((d) => el('span', { textContent: String(d), style: `bottom:${((d - lo) / (hi - lo) * 100).toFixed(1)}%` })));
-const writeGains = (node, gains) => edit([{ type: 'setParameter', block: node.id, name: 'gains', value: `"${gains.join(' ')}"` }]);
+// one input writes its item of the list, or its own parameter (gain2, pan2) when the song has that: the one that counts (mix-channels.mjs)
+const writeChannel = (node, kind, i, items, text) => {
+  const own = `${kind}${i + 1}`, write = node.params?.[own] !== undefined ? { name: own, value: text } : { name: kind === 'gain' ? 'gains' : 'pan', value: `"${items.join(' ')}"` };
+  if (kind === 'pan') chainPreview(node.id, write.name, write.value);
+  return edit([{ type: 'setParameter', block: node.id, ...write }]);
+};
 const writeFlags = (node, name, flags) => { chainPreview(node.id, name, `"${flags.join(' ')}"`); return edit([{ type: 'setParameter', block: node.id, name, value: `"${flags.join(' ')}"` }]); };
-const writePan = (node, pans) => { chainPreview(node.id, 'pan', `"${pans.join(' ')}"`); edit([{ type: 'setParameter', block: node.id, name: 'pan', value: `"${pans.join(' ')}"` }]); };
 
-// The effects between a source and its mixer input, shown as chips under the fader. Every change is an ordinary edit of the song (the same helper the Blocks view uses), so Undo and Redo work.
-const FX_CHOICES = [['peq', 'EQ'], ['compressor', 'Compressor'], ['reverb', 'Reverb'], ['delay', 'Delay']];
+// The effects between a source and its mixer input, shown as chips under the fader. The server makes the change (chain.*, docs/song-edits.md): one step of Undo.
+// what the + and "Add effect" offer: the four quick ones, and the list of all of them
+const effectItems = (add, x, y, back) => [
+  ...QUICK.filter(([id]) => S.tpl[id]).map(([id, label]) => ({ label, fn: () => add(id) })), '-',
+  { label: 'All effects…', fn: () => openEffectPicker(x, y, { choose: add, back }) },
+];
 const hasEnabled = (tpl) => (S.tpl[tpl]?.parameters || []).some((p) => p.name === 'enabled');
-const openBlock = (id) => document.querySelector(`.node[data-id="${id}"] button[aria-label="Advanced"]`)?.click();
-async function chainEdit(lane, graph, action) {
-  const result = effectChainEdit(lane.source, lane.chain, graph.links, graph.nodes, S.tpl, action);
-  if (result.error) { toast(result.error); return; }
-  await edit(result.ops);
-}
-function fxBox(lane, graph, mixerId, i) {
+function fxBox(lane, mixerId, i) {
   const box = el('div', { className: 'mixfx', role: 'group', 'aria-label': `${mixerId} input ${i + 1} effects` });
+  const chain = (type, effect, more) => songEdits([{ type, mixer: mixerId, lane: i, effect, ...more }]);
+  const button = (textContent, label, title, onclick, more) => el('button', { type: 'button', textContent, 'aria-label': label, title, onclick, ...more });
   for (const [k, fx] of lane.chain.entries()) {
     const off = String(fx.params.enabled ?? 'on').replace(/"/g, '') === 'off';
     const row = [];
-    if (hasEnabled(fx.tpl)) row.push(el('button', { type: 'button', className: `mixfxbyp${off ? '' : ' on'}`, 'aria-pressed': String(!off), 'aria-label': `${fx.id} ${off ? 'switch on' : 'bypass'}`, title: off ? 'Bypassed: click to switch the effect on' : 'On: click to bypass it (enabled off)', onclick: () => edit([{ type: 'setParameter', block: fx.id, name: 'enabled', value: off ? 'on' : 'off' }]) }));
-    row.push(el('button', { type: 'button', className: 'mixfxname', textContent: fx.title || fx.id, title: `${fx.tpl}: open the block`, onclick: () => openBlock(fx.id) }));
+    if (hasEnabled(fx.tpl)) {
+      row.push(button('', `${fx.id} ${off ? 'switch on' : 'bypass'}`, off ? 'Bypassed: click to switch the effect on' : 'On: click to bypass it (enabled off)',
+        () => songEdits([{ type: 'chain.enable', block: fx.id, on: off }]), { className: `mixfxbyp${off ? '' : ' on'}`, 'aria-pressed': String(!off), 'data-focus-name': `bypass ${fx.id}` }));
+    }
+    row.push(el('button', { type: 'button', className: 'mixfxname', textContent: fx.title || fx.id, title: `${fx.tpl}: open its controls`, onclick: () => openBlockEditor(fx.id) }));
     const tools = el('span', { className: 'mixfxtools' }, [
-      el('button', { type: 'button', textContent: '‹', 'aria-label': `${fx.id} earlier`, title: 'Move earlier in the chain', disabled: k === 0, onclick: () => chainEdit(lane, graph, { kind: 'move', id: fx.id, delta: -1 }) }),
-      el('button', { type: 'button', textContent: '›', 'aria-label': `${fx.id} later`, title: 'Move later in the chain', disabled: k === lane.chain.length - 1, onclick: () => chainEdit(lane, graph, { kind: 'move', id: fx.id, delta: 1 }) }),
-      el('button', { type: 'button', textContent: '×', 'aria-label': `${fx.id} remove`, title: 'Remove this effect from the chain', onclick: () => chainEdit(lane, graph, { kind: 'remove', id: fx.id }) })]);
+      button('‹', `${fx.id} earlier`, 'Move earlier in the chain', () => chain('chain.move', fx.id, { by: -1 }), { disabled: k === 0 }),
+      button('›', `${fx.id} later`, 'Move later in the chain', () => chain('chain.move', fx.id, { by: 1 }), { disabled: k === lane.chain.length - 1 }),
+      button('×', `${fx.id} remove`, 'Remove this effect from the chain', () => chain('chain.remove', fx.id))]);
     box.append(el('div', { className: `mixfxchip${off ? ' off' : ''}`, 'data-fx': fx.id }, [el('div', { className: 'mixfxrow' }, row), tools]));
   }
-  const add = el('button', { type: 'button', className: 'mixfxadd', textContent: '+', 'aria-label': `${mixerId} input ${i + 1} add effect`, title: 'Add an effect between the source and the mixer' });
-  add.onclick = (ev) => { ev.stopPropagation(); const r = add.getBoundingClientRect(); showMenu(r.left, r.bottom, FX_CHOICES.filter(([id]) => S.tpl[id]).map(([id, label]) => ({ label, fn: () => chainEdit(lane, graph, { kind: 'add', type: id }) }))); };
+  const add = button('+', `${mixerId} input ${i + 1} add effect`, 'Add an effect between the source and the mixer', (ev) => {
+    ev.stopPropagation();
+    const r = add.getBoundingClientRect();
+    showMenu(r.left, r.bottom, effectItems((id) => chain('chain.add', id), r.right + 4, r.top, add));
+  }, { className: 'mixfxadd', disabled: readOnly() });
   box.append(add);
   return box;
 }
 
-// Sends: a per-input send block (source -> send.audio1; send.through -> mixer input; send.send -> a shared bus -> reverb or delay -> a free input of the mixer).
-// All of it is written in the song with the blocks the language has; nothing here is state of the screen.
+// The sends of an input to the shared reverb and delay: all of it is written in the song (send.level, docs/song-edits.md), nothing here is state of the screen.
 const SEND_KINDS = [['reverb', 'Rev', 'Reverb'], ['delay', 'Dly', 'Delay']];
 const OFF_DB = -60;
-const sendInfo = (graph, send) => {
-  const l = graph.links.find((x) => x.from === send.id && x.outName === 'send');
-  const bus = l && graph.nodes.find((n) => n.id === l.to && n.tpl === 'bus');
-  const o = bus && graph.links.find((x) => x.from === bus.id);
-  return { bus, kind: (o && graph.nodes.find((n) => n.id === o.to)?.tpl) || null };
-};
-const findBus = (graph, kind) => graph.nodes.find((n) => n.tpl === 'bus' && graph.links.some((l) => l.from === n.id && graph.nodes.find((m) => m.id === l.to)?.tpl === kind));
-const freeName = (names, base) => { let name = base, k = 2; while (names.has(name)) name = `${base}-${k++}`; names.add(name); return name; };
-const freeInput = (graph, node) => { const used = new Set(graph.links.filter((l) => l.to === node.id).map((l) => l.inp)); let k = 0; while (used.has(k)) k++; return k; };
-const growOps = (node, count) => (count <= laneCount(node) ? [] : [
-  { type: 'setParameter', block: node.id, name: 'inputs', value: String(count) },
-  { type: 'setParameter', block: node.id, name: 'gains', value: `"${fill(parts(node.params.gains, '0'), count, '0').join(' ')}"` },
-  { type: 'setParameter', block: node.id, name: 'pan', value: `"${fill(parts(node.params.pan, 'c'), count, 'c').join(' ')}"` },
-  ...['mutes', 'solos'].filter((name) => node.params[name] !== undefined).map((name) => ({ type: 'setParameter', block: node.id, name, value: `"${fill(parts(node.params[name], 'off'), count, 'off').join(' ')}"` }))]);
-/** The edits that put a send of an input to a shared reverb or delay bus into the song (the bus and its effect are made on the first send). */
-export function sendOps(graph, mixer, lane, kind, level) {
-  const names = new Set(graph.nodes.map((n) => n.id));
-  const ops = [];
-  let bus = findBus(graph, kind);
-  let busName = bus?.id;
-  if (!bus) {
-    busName = freeName(names, `${kind}-bus`);
-    const fx = freeName(names, `${kind}-return`);
-    const slot = freeInput(graph, mixer);
-    if (slot >= 16) return { error: 'The mixer has no free input for the return of the bus (16 at most).' };
-    ops.push(...growOps(mixer, slot + 1), { type: 'addBlock', blockType: 'bus', name: busName }, { type: 'addBlock', blockType: kind, name: fx }, { type: 'setParameter', block: fx, name: 'mix', value: '100%' },
-      { type: 'connect', from: busName, output: 'audio', to: fx, input: 'audio' }, { type: 'connect', from: fx, output: 'audio', to: mixer.id, input: `audio${slot + 1}` });
-  }
-  const busSlot = bus ? freeInput(graph, bus) : 0;
-  if (busSlot >= 16) return { error: 'The bus has no free input (16 at most).' };
-  if (bus) ops.push(...growOps(bus, busSlot + 1));
-  const send = freeName(names, `${lane.source.id}-send-${kind}`);
-  ops.push({ type: 'addBlock', blockType: 'send', name: send }, { type: 'setParameter', block: send, name: 'levels', value: `"${level} ${OFF_DB} ${OFF_DB} ${OFF_DB}"` },
-    { type: 'disconnect', to: mixer.id, input: lane.link.inName },
-    { type: 'connect', from: lane.link.from, output: lane.link.outName, to: send, input: 'audio1' },
-    { type: 'connect', from: send, output: 'through', to: mixer.id, input: lane.link.inName },
-    { type: 'connect', from: send, output: 'send', to: busName, input: `audio${busSlot + 1}` });
-  return { ops };
-}
-let sendQueue = Promise.resolve();
 function sendKnobs(node, i, lane, graph) {
   const row = el('div', { className: 'mixsends', role: 'group', 'aria-label': `${node.id} input ${i + 1} sends` });
   for (const [kind, short, long] of SEND_KINDS) {
-    const existing = lane.sends.find((sd) => sendInfo(graph, sd).kind === kind);
-    const fresh = () => { const g = flat(); const mixer = g.nodes.find((n) => n.id === node.id); const ln = mixer && laneOf(g, node.id, i); return mixer && ln ? { g, mixer, ln, sd: ln.sends.find((x) => sendInfo(g, x).kind === kind) } : null; };
-    const level = existing ? Number.parseFloat(parts(existing.params.levels, '-12')[0]) : OFF_DB;
-    const k = knob({ label: short, value: Number.isFinite(level) ? Math.max(OFF_DB, Math.min(0, level)) : OFF_DB, min: OFF_DB, max: 0, step: 1, size: 28, defaultValue: OFF_DB, format: (v) => (v <= OFF_DB ? 'off' : `${v}`),
-      onCommit: (v) => { sendQueue = sendQueue.then(async () => {
-        const now = fresh();
-        if (!now) return;
-        if (now.sd) { const rest = parts(now.sd.params.levels, '-12 -12 -12 -12'); rest[0] = String(v); await edit([{ type: 'setParameter', block: now.sd.id, name: 'levels', value: `"${rest.join(' ')}"` }]); return; }
-        if (v <= OFF_DB) return;
-        const r = sendOps(now.g, now.mixer, now.ln, kind, v);
-        if (r.error) toast(r.error); else await edit(r.ops);
-      }).catch(() => {}); } });
-    k.classList.add('mixsend'); k.title = `${long} send: how much of this input goes to the shared ${long.toLowerCase()} bus (drag, arrows, wheel; double-click: off)`;
+    // the send of this input has the input at its first place
+    const existing = sendOf(graph, lane, kind), target = existing && { block: existing.send.id, name: 'level1' }, steered = Boolean(existing)
+      && channelSteered(existing.send.params, graph.links, existing.send.id, 'level1');
+    const write = (level) => songEdits([{ type: 'send.level', mixer: node.id, lane: i, kind, level }]);
+    const k = knob({
+      label: short, value: existing?.level ?? OFF_DB, min: OFF_DB, max: 0, step: 1, size: 28, unit: 'dB', defaultValue: OFF_DB, block: existing?.send.id ?? node.id,
+        menuLabel: `${long} send of input ${i + 1}`,
+      learn: target, disabled: steered, noCurve: 'This input has no send yet: turn the knob up first.', format: (v) => (steered ? 'control' : existing?.curve
+        && curveValue(target) === null ? 'curve' : v <= OFF_DB ? 'off' : `${v}`), onCommit: write,
+      onPreview: (v) => { if (target) chainPreview(target.block, 'level1', `${v} dB`); },
+    });
+    k.classList.add('mixsend');
+    k.title = `${long} send: how much of this input goes to the shared ${long.toLowerCase()} bus (drag, arrows, wheel; double-click: off)`;
     k.querySelector('svg').setAttribute('aria-label', `${node.id} input ${i + 1} ${kind} send`);
-    k.addEventListener('dblclick', (e) => { e.stopPropagation(); if (existing) edit([{ type: 'setParameter', block: existing.id, name: 'levels', value: `"${OFF_DB} ${parts(existing.params.levels, '-12 -12 -12 -12').slice(1).join(' ')}"` }]); }, true);
+    k.addEventListener('dblclick', (e) => {
+      e.stopPropagation();
+      if (existing && !existing.curve && !steered) write(OFF_DB);
+    }, true);
     row.append(k);
   }
   return row;
+}
+
+/** The right click of a fader (an input of the type range): the menu every control has. */
+function faderMenu(range, { neutral, ...control }) {
+  const set = (value) => { range.value = String(value); range.dispatchEvent(new Event('input')); range.dispatchEvent(new Event('change')); };
+  const type = async () => {
+    const { ask } = await import('./ui.js'), field = el('input', { type: 'text', inputMode: 'decimal', value: range.value, 'aria-label': `${control.label} in dB` });
+    if (!(await ask(control.label, `A number from ${range.min} to ${range.max} dB.`, [{ label: 'Cancel', value: false }, { label: 'Apply', value: true, primary: true }], [field]))) return;
+    const next = Number(field.value.trim().replace(',', '.').replace(/\s*dB$/i, ''));
+    if (field.value.trim() === '' || !Number.isFinite(next) || next < Number(range.min) || next > Number(range.max)) {
+      toast(`"${field.value.trim()}" is no level from ${range.min} to ${range.max} dB: nothing changed.`); return; }
+    set(next);
+  };
+  const open = (x, y) => openControlMenu(x, y, { unit: 'dB', element: range.parentElement, disabled: range.disabled, value: () => Number(range.value), set, type, defaultValue: neutral, ...control });
+  range.addEventListener('contextmenu', (event) => { event.preventDefault(); event.stopPropagation(); if (event.shiftKey) return;
+    const r = range.getBoundingClientRect(), byKey = event.clientX === 0; open(byKey ? r.right : event.clientX, byKey ? r.top : event.clientY); });
+}
+
+// ---- the menu of a strip, its name and which one is chosen (issue 77) ----
+const NAME = /^[A-Za-z][A-Za-z0-9_-]{0,59}$/;
+/** Lets the person write another name of a block in the place of the name on its strip; Enter keeps it, Esc puts the old one back, a name that cannot be used stays open with the reason. */
+function renameIn(holder, block) {
+  if (readOnly() || holder.querySelector('input')) return;
+  const others = flat().nodes, old = holder.textContent, fed = others.length && flat().links.filter((l) => l.from === block && l.type === 'audio').length;
+  const input = el('input', { type: 'text', value: block, className: 'mixrename', 'aria-label': `New name of ${block}`, title: fed > 1
+    ? `${block} plays into ${fed} inputs: they all get the new name` : 'Enter keeps the name, Esc puts the old one back' });
+  let done = false;
+  const finish = async (keep) => {
+    if (done) return;
+    const next = input.value.trim();
+    if (keep && next !== block) {
+      const why = !NAME.test(next) ? 'A name starts with a letter and has letters, digits, - and _ (60 at most).' : others.some((n) => n.id === next) ? `There is a block ${next} already.` : null;
+      if (why) { input.setAttribute('aria-invalid', 'true'); input.title = why; toast(why); return; }
+      done = true;
+      if (chosen === block) chosen = next;
+      if (!(await edit([{ type: 'rename', block, newName: next }]))) renderMixerView(true);
+      return;
+    }
+    done = true; holder.textContent = old;
+  };
+  input.onkeydown = (event) => { event.stopPropagation(); if (event.key === 'Enter') { event.preventDefault(); finish(true); } else if (event.key === 'Escape') {
+    event.preventDefault(); finish(false); } };
+  input.onblur = () => finish(false);
+  for (const type of ['pointerdown', 'click', 'dblclick', 'contextmenu']) input.addEventListener(type, (event) => event.stopPropagation());
+  holder.replaceChildren(input); input.focus(); input.select();
+}
+const colourItems = (block) => { const now = tintOf(flat().nodes.find((n) => n.id === block)?.params); return [
+  ...Object.keys(TINTS).map((name) => ({ label: `${name === now ? '✓ ' : ''}${name[0].toUpperCase()}${name.slice(1)}`,
+    icon: el('i', { className: 'tint-dot', style: `--tint:${TINTS[name]}` }), fn: () => edit([{ type: 'setParameter', block, name: 'tint', value: name }]) })),
+  '-', { label: 'No colour', disabled: !now, fn: () => edit([{ type: 'removeParameter', block, name: 'tint' }]) }]; };
+/** Makes an element of a strip choose it, open its menu and rename its block; items(x, y) gives the lines in the middle of the menu. */
+function stripGestures(root, { key, block, nameHolder, items }) {
+  root.dataset.strip = key;
+  root.classList.toggle('chosen', chosen === key);
+  root.tabIndex = -1;
+  root.addEventListener('pointerdown', () => { chosen = key; for (const one of document.querySelectorAll('[data-strip]')) one.classList.toggle('chosen', one.dataset.strip === key); }, true);
+  const off = readOnly();
+  const menu = (x, y) => showMenu(x, y, [
+    ...(block ? [{ label: 'Rename…', hint: 'F2', disabled: off, fn: () => renameIn(nameHolder, block) }, { label: 'Colour', children: colourItems(block) }] : []),
+    ...items(x, y),
+    ...(block ? ['-', { label: 'Open the block', fn: () => openBlock(block) }, { label: 'Go to its line in Source', fn: () => showBlockSource(block) }] : []),
+  ]);
+  root.addEventListener('contextmenu', (event) => {
+    if (event.defaultPrevented || event.target.closest('input[type=text]')) return;
+    event.preventDefault(); event.stopPropagation();
+    const r = root.getBoundingClientRect(), byKey = event.clientX === 0;
+    menu(byKey ? r.left + 8 : event.clientX, byKey ? r.top + 24 : event.clientY);
+  });
+  if (block) nameHolder.addEventListener('dblclick', (event) => { event.preventDefault(); event.stopPropagation(); renameIn(nameHolder, block); });
+  root.renameStrip = () => block && renameIn(nameHolder, block);
 }
 
 function laneStrip(node, i, ctx) {
@@ -173,18 +210,35 @@ function laneStrip(node, i, ctx) {
   const lane = laneOf(graph, node.id, i);
   const src = lane?.source;
   const name = src ? (src.title || src.id) : '';
-  const readout = el('output', { textContent: `${Number.parseFloat(gains[i]) || 0} dB` });
+  // a level or a pan that follows a curve shows its first value and says "curve"; a turn is heard and not written, and a recording draws over it
+  const levelText = channelText(node.params, 'gain', i + 1), panText1 = channelText(node.params, 'pan', i + 1), levelTarget = {
+    block: node.id, name: `gain${i + 1}` }, panTarget = { block: node.id, name: `pan${i + 1}` };
+  const levelMoves = isChannelCurve(levelText), panMoves = isChannelCurve(panText1);
+  // a control moves it (an expression, or a cable into gain2): nobody turns it here
+  const levelSteered = channelSteered(node.params, graph.links, node.id, levelTarget.name), panSteered = channelSteered(node.params, graph.links, node.id, panTarget.name);
+  // the lists stay as they are written: only the input that is turned changes its item
+  const level = Number(heldValue(levelTarget) ?? curveValue(levelTarget) ?? Number.parseFloat(levelMoves ? firstCurveValue(levelText) : levelText)) || 0,
+    place = panMoves ? firstCurveValue(panText1) : panText1;
+  const levelShown = (db) => (levelSteered ? 'control' : levelMoves && curveValue(levelTarget) === null ? 'curve' : `${db} dB`);
+  const readout = el('output', { textContent: levelShown(level) });
   const range = el('input', {
-    type: 'range', className: 'mixfader', min: '-60', max: '12', step: '0.1', value: String(Number.parseFloat(gains[i]) || 0),
-    'aria-label': `${node.id} input ${i + 1} gain${name ? ` (${name})` : ''}`, 'aria-valuetext': `${Number(gains[i]) || 0} dB`,
-    title: 'Gain in dB (double-click: 0 dB)' });
+    type: 'range', className: 'mixfader', min: '-60', max: '12', step: '0.1', value: String(level),
+    'aria-label': `${node.id} input ${i + 1} gain${name ? ` (${name})` : ''}`, 'aria-valuetext': `${level} dB`,
+    disabled: levelSteered, title: levelSteered ? 'A control moves this level' : 'Gain in dB (double-click: 0 dB)' });
   // while the fader moves it is heard at once when the Fuse chain of this mixer plays; the song is written on release (change)
-  range.oninput = () => { readout.textContent = `${range.value} dB`; range.setAttribute('aria-valuetext', `${range.value} dB`); const live = [...gains]; live[i] = range.value; chainPreview(node.id, 'gains', `"${live.join(' ')}"`); };
-  range.onchange = () => { gains[i] = range.value; writeGains(node, gains); };
-  range.ondblclick = () => { range.value = '0'; range.dispatchEvent(new Event('change')); readout.textContent = '0 dB'; };
-  const panKnob = knob({ label: `${node.id} input ${i + 1} pan`, value: panNumber(pans[i]), min: -32, max: 32, step: 1, size: 34, defaultValue: 0, format: panLabel, onCommit: (v) => { pans[i] = panText(v); writePan(node, pans); } });
-  panKnob.classList.add('mixpan'); panKnob.title = 'Pan: drag, arrow keys or wheel; double-click: centre';
-  panKnob.addEventListener('dblclick', (e) => { e.stopPropagation(); pans[i] = 'c'; writePan(node, pans); }, true);   // capture: before the knob opens its typing field
+  range.oninput = () => { readout.textContent = `${range.value} dB`; range.setAttribute('aria-valuetext', `${range.value} dB`); const live = [...gains];
+    live[i] = range.value; if (!levelMoves) chainPreview(node.id, 'gains', `"${live.join(' ')}"`); knobMoved(levelTarget, Number(range.value)); };
+  range.onchange = () => { if (knobHeld(levelTarget, Number(range.value)) || curveHeld(levelTarget, Number(range.value))) return; gains[i] = range.value;
+    writeChannel(node, 'gain', i, gains, `${range.value} dB`); };
+  faderMenu(range, { label: `Volume of ${name || `input ${i + 1}`}`, block: node.id, target: levelTarget, learnTarget: { block: node.id, name: `gain ${i + 1}` },
+    text: () => `${range.value} dB`, neutral: 0 });
+  range.ondblclick = () => { if (levelSteered) return; range.value = '0'; range.dispatchEvent(new Event('change')); readout.textContent = '0 dB'; };
+  const panKnob = knob({ label: `${node.id} input ${i + 1} pan`, value: panNumber(place), min: -32, max: 32, step: 1, size: 34, defaultValue: 0,
+    disabled: panSteered, format: (v) => (panSteered ? 'control' : panLabel(v)), block: node.id, learn: panTarget, menuLabel: `Pan of ${name || `input ${i + 1}`}`,
+    onCommit: (v) => { pans[i] = panText(v); writeChannel(node, 'pan', i, pans, pans[i]); } });
+  panKnob.classList.add('mixpan'); panKnob.title = panSteered ? 'A control moves this pan' : 'Pan: drag, arrow keys or wheel; double-click: centre';
+  // capture: before the knob opens its typing field
+  panKnob.addEventListener('dblclick', (e) => { e.stopPropagation(); if (panMoves || panSteered) return; pans[i] = 'c'; writeChannel(node, 'pan', i, pans, 'c'); }, true);
   // mute and solo are the `mutes` and `solos` of the block (one on/off per input): the same words the server and the live mix read; a solo silences every input without one, a mute wins
   const muted = ctx.mutes[i] === 'on', soloed = ctx.solos[i] === 'on', heard = !muted && (!ctx.anySolo || soloed);
   const mute = el('button', { type: 'button', className: `mixmute${muted ? ' on' : ''}`, textContent: 'M', title: muted ? 'Unmute this input' : 'Mute this input (its gain stays as it is)', 'aria-pressed': String(muted), 'aria-label': `${node.id} input ${i + 1} mute` });
@@ -192,13 +246,65 @@ function laneStrip(node, i, ctx) {
   const solo = el('button', { type: 'button', className: `mixsolo${soloed ? ' on' : ''}`, textContent: 'S', title: soloed ? 'End the solo of this input' : 'Solo: with a solo on, only the inputs with solo on are heard', 'aria-pressed': String(soloed), 'aria-label': `${node.id} input ${i + 1} solo` });
   solo.onclick = () => { const next = [...ctx.solos]; next[i] = soloed ? 'off' : 'on'; writeFlags(node, 'solos', next); };
   const meter = makeMeter('mixchm');   // wide: one bar for the left side, one for the right
-  chanMeters.push({ meter: meter.state, src: lane?.link.from });
+  view.chanMeters.push({ meter: meter.state, src: lane?.link.from });
   const head = el('div', { className: 'mixhead', title: src ? `${name} (${src.tpl}) feeds input ${i + 1}` : `input ${i + 1}: nothing connected` }, [
     el('span', { className: 'mixicon', textContent: src ? glyphOf(src.tpl) : '·', 'aria-hidden': 'true' }),
     el('span', { className: 'mixsrc', textContent: src ? name : '—' })]);
   const attrs = { className: `mixchan${heard ? '' : ' muted'}${src ? '' : ' empty'}`, 'data-input': String(i), 'data-source': src?.id || '' };
   if (src) attrs.style = `--mc:hsl(${hueOf(src.id)} 60% 58%)`;
-  return el('div', attrs, [head, panKnob, el('div', { className: 'mixfw' }, [faderScale(-60, 12), range, meter.root]), readout, el('div', { className: 'mixms' }, [mute, solo]), ...(lane && node.tpl === 'mixer' && src && src.tpl !== 'bus' ? [sendKnobs(node, i, lane, graph)] : []), ...(lane ? [fxBox(lane, graph, node.id, i)] : [])]);
+  const sendable = lane && node.tpl === 'mixer' && src && src.tpl !== 'bus';
+  // right click on M: this strip alone, and again to end it, where the person works that way (mixer.mute-right); else the menu of the strip
+  mute.addEventListener('contextmenu', (event) => {
+    if (behaviour('mixer.mute-right') !== 'solo') return;
+    event.preventDefault(); event.stopPropagation();
+    const alone = soloed && ctx.solos.filter((x) => x === 'on').length === 1;
+    writeFlags(node, 'solos', ctx.solos.map((_, k) => (!alone && k === i ? 'on' : 'off')));
+  });
+  const strip = el('div', attrs, [
+    head, panKnob, el('div', { className: 'mixfw' }, [faderScale(-60, 12), range, meter.root]), readout, el('div', { className: 'mixms' }, [mute, solo]),
+    ...(sendable ? [sendKnobs(node, i, lane, graph)] : []), ...(lane ? [fxBox(lane, node.id, i)] : [])]);
+  const off = readOnly();
+  stripGestures(strip, { key: `${node.id}:${i}`, block: src?.id ?? null, nameHolder: head.querySelector('.mixsrc'), items: (x, y) => [
+    ...(lane ? [{ label: 'Add effect', children: effectItems((id) => songEdits([{ type: 'chain.add', mixer: node.id, lane: i, effect: id }]), x, y, strip) }, '-'] : []),
+    { label: muted ? 'Unmute' : 'Mute', disabled: off, fn: () => mute.onclick() }, { label: soloed ? 'End solo' : 'Solo', disabled: off, fn: () => solo.onclick() },
+    { label: 'Fader back to 0 dB', disabled: off || level === 0, fn: () => range.ondblclick() },
+  ] });
+  return strip;
+}
+
+// The effects between the last mixer and the master (issue 34): the line of effects that ends in the master. The limiter that somebody adds stands right in front of it.
+function masterChain(graph, master) {
+  const into = (id) => graph.links.find((l) => l.to === id && l.type === 'audio' && !l.disabled && l.inName !== 'key'), effects = [], seen = new Set();
+  let link = into(master.id);
+  for (;;) {
+    const node = link && graph.nodes.find((n) => n.id === link.from);
+    if (!node || seen.has(node.id) || !fitsStrip(S.tpl[node.tpl]) || graph.links.filter((l) => l.from === node.id && !l.disabled).length > 1) return { from: node?.id ?? null, effects };
+    seen.add(node.id); effects.unshift(node); link = into(node.id);
+  }
+}
+function masterFx(master, graph) {
+  const { from, effects } = masterChain(graph, master), last = effects.at(-1)?.id ?? from, off = readOnly(), names = effects.map((fx) => fx.id);
+  const box = el('div', { className: 'mixfx mixmasterfx', role: 'group', 'aria-label': `${master.id} effects` });
+  const button = (textContent, label, title, onclick, more) => el('button', { type: 'button', textContent, 'aria-label': label, title, onclick, disabled: off, ...more });
+  effects.forEach((fx, k) => {
+    const isOff = String(fx.params.enabled ?? 'on').replace(/"/g, '') === 'off', move = (by) => songEdits([{ type: 'line.move-effect', chain: [from, ...names].filter(Boolean), block: fx.id, by }]);
+    box.append(el('div', { className: `mixfxchip${isOff ? ' off' : ''}`, 'data-fx': fx.id }, [
+      el('div', { className: 'mixfxrow' }, [
+        ...(hasEnabled(fx.tpl) ? [button('', `${fx.id} ${isOff ? 'switch on' : 'bypass'}`, isOff ? 'Bypassed: click to switch the effect on'
+          : 'On: click to bypass it (enabled off)', () => songEdits([{ type: 'chain.enable', block: fx.id, on: isOff }]),
+          { className: `mixfxbyp${isOff ? '' : ' on'}`, 'aria-pressed': String(!isOff), 'data-focus-name': `bypass ${fx.id}` })] : []),
+        el('button', { type: 'button', className: 'mixfxname', textContent: fx.title || fx.id, title: `${fx.tpl}: open its controls`, onclick: () => openBlockEditor(fx.id) })]),
+      el('span', { className: 'mixfxtools' }, [button('‹', `${fx.id} earlier`, 'Move earlier in the chain', () => move(-1), { disabled: off || k === 0 }),
+        button('›', `${fx.id} later`, 'Move later in the chain', () => move(1), { disabled: off || k === effects.length - 1 }),
+        button('×', `${fx.id} remove`, 'Remove this effect from the chain', () => songEdits([{ type: 'line.remove-effect', block: fx.id }]))])]));
+  });
+  const add = button('+', `${master.id} add effect`, last ? 'Add an effect on the whole song, right in front of the master' : 'Nothing plays into the master yet', (event) => {
+    event.stopPropagation();
+    const r = add.getBoundingClientRect();
+    showMenu(r.left, r.bottom, effectItems((id) => songEdits([{ type: 'chain.append', block: last, effect: id }]), r.right + 4, r.top, add));
+  }, { className: 'mixfxadd', disabled: off || !last });
+  box.append(add);
+  return box;
 }
 
 function stripFor(node, graph) {
@@ -217,7 +323,7 @@ function stripFor(node, graph) {
     for (let i = 0; i < (open ? n : shown); i++) faders.append(laneStrip(node, i, ctx));
     const empties = hidden === 0 ? null : el('button', { type: 'button', className: 'mixempties',
         textContent: open ? '- hide empty' : `+ ${hidden} empty input${hidden === 1 ? '' : 's'}`,
-        'aria-expanded': String(open),
+        'aria-expanded': String(open), 'data-focus-name': `empty inputs ${node.id}`,
         'aria-label': `${node.id} ${open ? 'hide' : 'show'} ${hidden} empty inputs`,
         title: open ? 'Hide the empty inputs at the end' : 'Show the inputs at the end that have nothing connected' });
     if (empties) empties.onclick = () => { if (open) showEmpty.delete(node.id); else showEmpty.add(node.id); renderMixerView(true); };
@@ -238,12 +344,17 @@ function stripFor(node, graph) {
       type: 'range', className: 'mixfader mixstripfader', min: String(lo), max: String(hi), step: '0.1',
       value: String(gain), 'aria-label': isMaster ? `${node.id} limiter ceiling` : `${node.id} gain`,
       'aria-valuetext': `${gain} dB`, title: isMaster ? 'Level of the master: the ceiling of its limiter in dB (double-click: -1 dB)' : 'Gain in dB (double-click: 0 dB)' });
-    range.oninput = () => { readout.textContent = `${range.value} dB`; range.setAttribute('aria-valuetext', `${range.value} dB`); };
-    range.onchange = () => edit([{ type: 'setParameter', block: node.id, name: pname, value: isMaster ? `"${range.value} dB"` : range.value }]);
+    const learn = isMaster ? null : { block: node.id, name: pname };
+    range.oninput = () => { readout.textContent = `${range.value} dB`; range.setAttribute('aria-valuetext', `${range.value} dB`);
+      if (learn) { chainPreview(node.id, pname, range.value); knobMoved(learn, Number(range.value)); } };
+    range.onchange = () => { if (learn && (knobHeld(learn, Number(range.value)) || curveHeld(learn, Number(range.value)))) return;
+      edit([{ type: 'setParameter', block: node.id, name: pname, value: isMaster ? `"${range.value} dB"` : range.value }]); };
+    faderMenu(range, { label: isMaster ? `Level of ${node.title || node.id}` : `Volume of ${node.title || node.id}`, block: node.id,
+      target: { block: node.id, name: pname }, text: () => `${range.value} dB`, neutral: isMaster ? -1 : 0 });
     range.ondblclick = () => { range.value = isMaster ? '-1' : '0'; range.dispatchEvent(new Event('change')); readout.textContent = `${range.value} dB`; };
     const meter = makeMeter('mixchm mixstripm');
     const entry = { meter: meter.state, id: node.id, master: node.tpl === 'master' };
-    stripMeters.push(entry);
+    view.stripMeters.push(entry);
     const body = el('div', { className: 'mixmasterbody' }, [el('div', { className: 'mixchan mixsingle' }, [el('div', { className: 'mixfw' }, [faderScale(lo, hi), range, meter.root]), readout])]);
     strip.append(body);
     if (isMaster) {
@@ -254,10 +365,12 @@ function stripFor(node, graph) {
       entry.lufs = { s: sOut, i: iOut, p: pOut, target: Number.isFinite(target) ? target : null };
       body.append(el('div', { className: 'mixlufs', role: 'group', 'aria-label': 'Loudness of the master' }, [el('div', {}, [sOut, sLab]), el('div', {}, [iOut, iLab]), el('div', {}, [pOut, pLab]), ...(entry.lufs.target === null ? [] : [el('span', { className: 'note', textContent: `target ${entry.lufs.target} LUFS` })]), reset]));
     }
+    if (isMaster) body.append(masterFx(node, graph));
     const open = el('button', { type: 'button', textContent: 'Controls', title: 'Open the advanced controls of this block' });
-    open.onclick = () => document.querySelector(`.node[data-id="${node.id}"] button[aria-label="Advanced"]`)?.click();
+    open.onclick = () => import('./canvas.js').then((m) => m.openAdvancedFor(node));
     strip.append(open);
   }
+  stripGestures(strip, { key: node.id, block: node.id, nameHolder: strip.querySelector('.mixname'), items: () => [] });
   return strip;
 }
 
@@ -282,29 +395,29 @@ function busFlags(node) {
 /** The level of the song that is playing (the player reads it from the output): two bars that follow it. */
 function outputMeter() {
   const left = el('i', { className: 'mixbar' }), right = el('i', { className: 'mixbar' });
-  bars = { left, right };
+  view.bars = { left, right };
   return el('div', { className: 'mixstrip mixmeter' }, [el('strong', { className: 'mixname', textContent: 'Output' }), el('span', { className: 'note', textContent: 'what you hear' }), el('div', { className: 'mixmeterbody' }, [el('div', { className: 'mixscale', 'aria-hidden': 'true' }, ['0', '-12', '-24', '-36', '-60'].map((t) => el('span', { textContent: t }))), el('div', { className: 'mixbars', role: 'img', 'aria-label': 'Level of the song that is playing' }, [left, right])])]);
 }
 
 function animate() {
   cancelAnimationFrame(frame);
   const tick = () => {
-    const box = document.querySelector('#b-mixer.on');
-    if (!box || !bars) return;
+    const on = [...views].filter((v) => v.bars && v.shown());
+    if (!on.length) return;
     const now = performance.now();
     const state = playerState();
     const out = state.playing ? outputLevels() : { left: 0, right: 0 };   // the shared output: what is audible, whichever player makes it (take, loop, Hear it)
     const set = (bar, level) => { bar.style.height = `${Math.round((dbOf(level) + 60) / 60 * 100)}%`; };
     const left = out.left, right = out.right;
-    set(bars.left, left); set(bars.right, right);
+    for (const v of on) { set(v.bars.left, left); set(v.bars.right, right); }
     const levels = state.playing ? blockLevels() : null;
-    for (const m of chanMeters) {
+    for (const m of on.flatMap((v) => v.chanMeters)) {
       const own = chainActive() && m.src ? chainLevels(m.src) : null;   // the Fuse chain taps every input itself, left and right
       if (own) { paintMeter(m.meter, own.left, own.right, now); continue; }
       const level = levels && m.src ? levels.get(m.src) || 0 : 0;
       paintMeter(m.meter, level, level, now);
     }
-    for (const m of stripMeters) {
+    for (const m of on.flatMap((v) => v.stripMeters)) {
       if (m.master) {
         paintMeter(m.meter, left, right, now, state.playing ? [state.leftPeak || 0, state.rightPeak || 0] : null);
         if (m.lufs) {
@@ -323,12 +436,14 @@ function animate() {
   frame = requestAnimationFrame(tick);
 }
 
-export function renderMixerView(force = false) {
-  const box = document.querySelector('#b-mixer');
-  if (!box) return;
+/** Draws every mixer that is on the screen again. */
+export function renderMixerView(force = false) { for (const one of views) if (one.shown()) renderView(one, force); }
+
+function renderView(one, force) {
+  const box = one.host;
   if (!force && box.querySelector('input:focus, select:focus')) return;   // never redraw under a fader that is being used
-  chanMeters.length = 0; stripMeters.length = 0;
-  const focusLabel = box.contains(document.activeElement) && document.activeElement.tagName === 'svg' ? document.activeElement.getAttribute('aria-label') : null;   // a knob that is used with the keys keeps its focus
+  view = one; one.chanMeters = []; one.stripMeters = [];
+  const giveBack = keepFocus(box);   // a knob, fader or button that is used with the keys keeps them
   const keepLeft = box.querySelector('.mixview')?.scrollLeft || 0;   // a redraw must not throw the row back to the start
   const graph = flat();
   // the strips follow the song; the master comes last, next to the meter of the output
@@ -345,12 +460,45 @@ export function renderMixerView(force = false) {
   ]));
   const row = box.querySelector('.mixview');
   if (row && keepLeft) row.scrollLeft = keepLeft;
-  if (focusLabel) [...box.querySelectorAll('svg[aria-label]')].find((x) => x.getAttribute('aria-label') === focusLabel)?.focus({ preventScroll: true });
+  giveBack();
   animate();
 }
 
+/**
+ * Draws the mixer in a container of the page: { update(): draws it again, dispose(): takes it out }. The workspace gives it a place (CONTRACTS.md, Shared surfaces).
+ * @param {HTMLElement} host
+ */
+export function mountMixer(host) {
+  const one = { host, shown: () => host.isConnected && host.offsetParent !== null, bars: null, stripMeters: [], chanMeters: [] };
+  views.add(one);
+  host.classList.add('mix-host');
+  renderView(one, true);
+  return { update: () => renderView(one, true), dispose: () => { views.delete(one); host.classList.remove('mix-host'); host.replaceChildren(); } };
+}
+
+/** Shows the strip of a mixer, a bus or the master and chooses it. */
+export function showStrip(block) {
+  chosen = block;
+  renderMixerView(true);
+  document.querySelector(`[data-strip="${CSS.escape(block)}"]`)?.scrollIntoView({ block: 'nearest', inline: 'center' });
+}
+
 export function initMixerView() {
-  document.querySelector('#btabs button[data-t="mixer"]')?.addEventListener('click', () => renderMixerView(true));
-  subscribe(() => { if (document.querySelector('#b-mixer.on')) renderMixerView(); });
-  onChain(() => { if (document.querySelector('#b-mixer.on')) renderMixerView(true); });   // the Hear live button and the meters follow the chain
+  const tab = document.querySelector('#b-mixer');
+  if (tab) {
+    const own = { host: tab, shown: () => tab.classList.contains('on'), bars: null, stripMeters: [], chanMeters: [] };
+    views.add(own);
+    // this click comes before the one that shows the tab, so the view is drawn whether it shows yet or not
+    document.querySelector('#btabs button[data-t="mixer"]')?.addEventListener('click', () => renderView(own, true));
+  }
+  subscribe(() => renderMixerView());
+  onChain(() => renderMixerView(true));   // the Hear live button and the meters follow the chain
+  // F2 renames the strip that was used last, while the mixer has the focus or the last click was in it
+  let inside = false;
+  document.addEventListener('pointerdown', (event) => { inside = Boolean(event.target.closest?.('#b-mixer, .mix-host')); }, true);
+  document.addEventListener('keydown', (event) => {
+    if (event.key !== 'F2' || event.defaultPrevented || !chosen || !(inside || event.target.closest?.('#b-mixer, .mix-host'))) return;
+    const strip = [...views].filter((v) => v.shown()).map((v) => v.host.querySelector(`[data-strip="${CSS.escape(chosen)}"]`)).find(Boolean);
+    if (strip?.renameStrip) { event.preventDefault(); event.stopPropagation(); strip.renameStrip(); }
+  }, true);
 }

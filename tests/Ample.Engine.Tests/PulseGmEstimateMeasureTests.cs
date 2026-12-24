@@ -29,7 +29,7 @@ public sealed class PulseGmEstimateMeasureTests(ITestOutputHelper output)
                 Stopwatch watch = Stopwatch.StartNew();
                 // no measures: every twin runs its own pass
                 IStreamingInstrument? twin = StreamingInstruments.Create(
-                    block, EngineRig.Spec.Templates[block.Type], notes, planner.Timing(1, sc.Bars), BuildEngine.EffectiveBars(block, sc.Doc, string.Empty, EngineRig.Spec),
+                    block, EngineRig.Spec.Templates[block.Type], notes, planner.Timing(1, sc.Bars), BuildEngine.EffectiveBars(block, sc.Doc, Ample.Audio.Engine.BuildFiles.None, EngineRig.Spec),
                     BuildEngine.SongSeed(sc.Doc, block), sc.ProjectRoot);
                 double took = watch.Elapsed.TotalSeconds;
                 if (twin is not SoundFontStream font)

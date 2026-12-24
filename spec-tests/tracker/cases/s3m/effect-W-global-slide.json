@@ -1,0 +1,13 @@
+{
+ "name": "effect-W-global-slide",
+ "says": "the volume of the song slides",
+ "id": [],
+ "text": [
+  "tracker 1", "format s3m", "channel 1 pan 128", "sample 1 file \"s/long.wav\" rate 8363 volume 64",
+  "sample 2 file \"s/long.wav\" rate 8363 volume 32", "sample 3 opl 21 31 4F 00 F2 D2 52 73 00 00 0C 00 rate 8363 volume 64",
+  "sample 4 file \"s/short.wav\" rate 8363 volume 64", "sample 5 file \"s/loop.wav\" rate 8363 volume 64 loop 10..74",
+  "pattern 0 rows 2 {", "  0 1 C-5 01 ... W04", "  1 1 ... .. ... W1F", "}", "sequence 1 { 0 } speed 3"
+ ],
+ "ticks": 6,
+ "expect": [{"channel": 1, "field": "level", "from": 0, "values": [1, 0.9375, 0.875, 0.890625, 0.890625, 0.890625]}]
+}

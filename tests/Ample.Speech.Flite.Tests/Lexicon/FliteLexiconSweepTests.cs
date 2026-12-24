@@ -45,6 +45,7 @@ public class FliteLexiconSweepTests
     }
 
     [Fact]
+    [Trait("Speed", "Slow")]
     public void A_hundred_thousand_random_strings_give_the_letter_to_sound_and_lexicon_answers_of_the_c_program()
     {
         FliteLexicon lexicon = FliteLexicon.Cmu;

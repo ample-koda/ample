@@ -79,6 +79,7 @@ public sealed class DrumVoiceTwinTests
 
     [Theory]
     [MemberData(nameof(Blocks))]
+    [Trait("Speed", "Slow")]
     public async Task In_ample_2_the_twin_gives_the_16_bit_take_bit_for_bit_in_any_buffer_size(string name, string body)
     {
         Built built = await BuildAsync(Song(2, body));
@@ -108,6 +109,7 @@ public sealed class DrumVoiceTwinTests
 
     [Theory]
     [MemberData(nameof(Blocks))]
+    [Trait("Speed", "Slow")]
     public async Task In_ample_3_the_float_twin_gives_the_samples_of_the_float_take(string name, string body)
     {
         Built built = await BuildAsync(Song(3, body));
@@ -173,6 +175,7 @@ public sealed class DrumVoiceTwinTests
 
     // CLAUDE.md: a key names everything the sound was made from; the notes and the voices are both in it
     [Fact]
+    [Trait("Speed", "Slow")]
     public async Task Two_songs_that_differ_only_in_the_notes_or_in_a_voice_have_two_keys()
     {
         Built a = await BuildAsync(Song(2, Voices + Pattern + FromTune));
@@ -227,6 +230,7 @@ public sealed class DrumVoiceTwinTests
     }
 
     [Fact]
+    [Trait("Speed", "Slow")]
     public async Task The_float_twin_with_a_pattern_and_notes_makes_no_garbage_once_it_plays()
     {
         Built built = await BuildAsync(Song(3, Voices + Pattern + FromTune));

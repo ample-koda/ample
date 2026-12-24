@@ -1,0 +1,39 @@
+{
+  "about": "The engine field of the ACE blocks: where a block is rendered and with which model.",
+  "twins": [
+    {
+      "csharp": "src/Ample.Serendipity/EngineChoice.cs",
+      "js": "web/lib/engine-choice.mjs"
+    }
+  ],
+  "cases": [
+    {"fn":"parse","name":"(empty)","in":{"text":""},"out":{"route":"","model":""}},
+    {"fn":"parse","name":"faer","in":{"text":"faer"},"out":{"route":"faer","model":""}},
+    {"fn":"parse","name":"faer:turbo","in":{"text":"faer:turbo"},"out":{"route":"faer","model":"turbo"}},
+    {"fn":"parse","name":"\" local : a.gguf \"","in":{"text":"\" local : a.gguf \""},"out":{"route":"local","model":"a.gguf"}},
+    {"fn":"parse","name":"\"faer\"","in":{"text":"\"faer\""},"out":{"route":"faer","model":""}},
+    {"fn":"parse","name":"a:b:c","in":{"text":"a:b:c"},"out":{"route":"a","model":"b:c"}},
+    {"fn":"parse","name":":x","in":{"text":":x"},"out":{"route":"","model":"x"}},
+    {"fn":"parse","name":"faer:","in":{"text":"faer:"},"out":{"route":"faer","model":""}},
+    {"fn":"format","name":"[\"\",\"\"]","in":{"route":"","model":""},"out":""},
+    {"fn":"format","name":"[\"\",\"turbo\"]","in":{"route":"","model":"turbo"},"out":""},
+    {"fn":"format","name":"[\"faer\",\"\"]","in":{"route":"faer","model":""},"out":"faer"},
+    {"fn":"format","name":"[\"local\",\"a.gguf\"]","in":{"route":"local","model":"a.gguf"},"out":"local:a.gguf"},
+    {"fn":"format","name":"[\" faer \",\" turbo \"]","in":{"route":" faer ","model":" turbo "},"out":"faer:turbo"},
+    {"fn":"format","name":"[\"faer\",\"a\\\"b\\nc\"]","in":{"route":"faer","model":"a\"b\nc"},"out":"faer:abc"},
+    {"fn":"problem","name":"1: default x","in":{"route":"","model":"x","servers":{"configured":true,"connected":true,"models":[{"file":"a.gguf","local":true,"faer":false},{"file":"b.gguf","local":false,"faer":true}]}},"out":""},
+    {"fn":"problem","name":"2: faer ","in":{"route":"faer","model":"","servers":{"configured":false,"connected":true,"models":[{"file":"a.gguf","local":true,"faer":false},{"file":"b.gguf","local":false,"faer":true}]}},"out":"This machine has no Faer connection: the build stops with AMP5380 (an explicit Faer is never replaced by local)."},
+    {"fn":"problem","name":"3: faer ","in":{"route":"faer","model":"","servers":{"configured":true,"connected":false,"models":[{"file":"a.gguf","local":true,"faer":false},{"file":"b.gguf","local":false,"faer":true}]}},"out":"Faer is not reachable now: the build stops until it is."},
+    {"fn":"problem","name":"4: local ","in":{"route":"local","model":"","servers":{"configured":true,"connected":false,"models":[{"file":"a.gguf","local":true,"faer":false},{"file":"b.gguf","local":false,"faer":true}]}},"out":""},
+    {"fn":"problem","name":"5: local a.gguf","in":{"route":"local","model":"a.gguf","servers":{"configured":true,"connected":true,"models":[{"file":"a.gguf","local":true,"faer":false},{"file":"b.gguf","local":false,"faer":true}]}},"out":""},
+    {"fn":"problem","name":"6: local b.gguf","in":{"route":"local","model":"b.gguf","servers":{"configured":true,"connected":true,"models":[{"file":"a.gguf","local":true,"faer":false},{"file":"b.gguf","local":false,"faer":true}]}},"out":"This model file is not on the local ACE server (AMP5382)."},
+    {"fn":"problem","name":"7: faer a.gguf","in":{"route":"faer","model":"a.gguf","servers":{"configured":true,"connected":true,"models":[{"file":"a.gguf","local":true,"faer":false},{"file":"b.gguf","local":false,"faer":true}]}},"out":"This model file is not on the Faer server."},
+    {"fn":"problem","name":"8: faer b.gguf","in":{"route":"faer","model":"b.gguf","servers":{"configured":true,"connected":true,"models":[{"file":"a.gguf","local":true,"faer":false},{"file":"b.gguf","local":false,"faer":true}]}},"out":""},
+    {"fn":"problem","name":"9: local c.gguf","in":{"route":"local","model":"c.gguf","servers":{"configured":true,"connected":true,"models":[{"file":"a.gguf","local":true,"faer":false},{"file":"b.gguf","local":false,"faer":true}]}},"out":"Neither server lists this model file."},
+    {"fn":"problem","name":"10: local c.gguf","in":{"route":"local","model":"c.gguf","servers":{"configured":true,"connected":true,"models":[]}},"out":""},
+    {"fn":"problem","name":"11: faer turbo","in":{"route":"faer","model":"turbo","servers":{"configured":true,"connected":true,"models":[{"file":"a.gguf","local":true,"faer":false},{"file":"b.gguf","local":false,"faer":true}]}},"out":""},
+    {"fn":"problem","name":"12: faer-else-local b.gguf","in":{"route":"faer-else-local","model":"b.gguf","servers":{"configured":true,"connected":true,"models":[{"file":"a.gguf","local":true,"faer":false},{"file":"b.gguf","local":false,"faer":true}]}},"out":""},
+    {"fn":"problem","name":"13: local B.GGUF","in":{"route":"local","model":"B.GGUF","servers":{"configured":true,"connected":true,"models":[{"file":"a.gguf","local":true,"faer":false},{"file":"b.gguf","local":false,"faer":true}]}},"out":"Neither server lists this model file."},
+    {"fn":"problem","name":"14: faer ","in":{"route":"faer","model":"","servers":{"configured":false,"connected":true,"models":[{"file":"a.gguf","local":true,"faer":false},{"file":"b.gguf","local":false,"faer":true}]}},"out":"This machine has no Faer connection: the build stops with AMP5380 (an explicit Faer is never replaced by local)."}
+  ]
+}

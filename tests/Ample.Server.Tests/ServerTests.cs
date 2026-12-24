@@ -353,6 +353,16 @@ public sealed class ServerTests : IAsyncLifetime, IDisposable
     }
 
     [Fact]
+    public async Task Templates_carry_what_follows_a_curve_and_the_group_of_a_control()
+    {
+        JsonElement t = await http.GetFromJsonAsync<JsonElement>("/api/templates", CancellationToken.None);
+        JsonElement synth = t.GetProperty("templates").EnumerateArray().First(x => x.GetProperty("id").GetString() == "synth");
+        JsonElement attack = synth.GetProperty("parameters").EnumerateArray().First(p => p.GetProperty("name").GetString() == "attack");
+        Assert.Equal("envelope", attack.GetProperty("group").GetString());
+        Assert.False(string.IsNullOrEmpty(attack.GetProperty("follows").GetString()));
+    }
+
+    [Fact]
     public async Task Templates_carry_their_sections_as_the_spec_writes_them()
     {
         // the web synth editor and the browser twins of synth 2.0 and sampler 2.0 read them (#1812); without them both stayed off in the Studio

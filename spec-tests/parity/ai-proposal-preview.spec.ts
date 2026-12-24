@@ -134,7 +134,7 @@ test('a parsed proposal that remains unbuildable after one repair cannot be acce
   fs.writeFileSync(path.join(ownServer()!.home, 'ai-policy.json'), JSON.stringify({ codexPath: path.resolve('web/tests/fixtures/fake-codex.js') }));
   await openApp(page);
   const doc = await call(page, 'GET', '/api/doc?path=song.amplet');
-  await call(page, 'PUT', '/api/doc', { path: 'song.amplet', text: 'composition "bad" { ample 1  tempo 100 master-seed 1 }\nsequencer sq at 1 for 2 {\n}\n', baseVersion: doc.version });
+  await call(page, 'PUT', '/api/doc', { path: 'song.amplet', text: '# ample-ignore AMP1133\ncomposition "bad" { ample 1  tempo 100 master-seed 1 }\nsequencer sq at 1 for 2 {\n}\n', baseVersion: doc.version });
   await call(page, 'POST', '/api/doc/save', { path: 'song.amplet' });
   await openApp(page, { reset: false });
   await call(page, 'POST', '/api/ai/settings', { assistant: 'codex-server', mode: 'manual', acknowledgeRisk: true });

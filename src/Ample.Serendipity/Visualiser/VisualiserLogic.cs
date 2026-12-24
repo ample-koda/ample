@@ -1,3 +1,5 @@
+using Ample.Language;
+
 namespace Ample.Serendipity;
 
 /// <summary>A note-like attack found in a stem's level envelope: when it lands (song seconds) and how hard.</summary>
@@ -245,6 +247,17 @@ public sealed class SongTimeline
         ArgumentNullException.ThrowIfNull(sections);
         double bar = secondsPerBar > 0 ? secondsPerBar : 2;
         return new SongTimeline(sections.Select((s, i) => new TimedSection(s.Name, (s.At - 1) * bar, (s.At - 1 + s.Length) * bar, i)));
+    }
+
+    /// <summary>Places the sections of a song on the time line, through its later tempos and meters.</summary>
+    /// <param name="sections">The sections of the song (bars, 1-based).</param>
+    /// <param name="project">The composition line, or null.</param>
+    /// <returns>The time line.</returns>
+    public static SongTimeline From(IReadOnlyList<SongSection> sections, Ample.Language.ProjectInfo? project)
+    {
+        ArgumentNullException.ThrowIfNull(sections);
+        return new SongTimeline(sections.Select((s, i) => new TimedSection(
+            s.Name, Ample.Language.SongPlaces.SecondsAt(project, s.At), Ample.Language.SongPlaces.SecondsAt(project, s.At + s.Length), i)));
     }
 
     /// <summary>The section that plays at a time, or null.</summary>

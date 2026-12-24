@@ -89,12 +89,13 @@ internal static class WpfThread
     /// <param name="done">What is waited for.</param>
     /// <param name="leastMs">The time a fixed wait used to give the rest of the work.</param>
     /// <param name="limitMs">The longest wait.</param>
-    internal static void PumpUntil(Func<bool> done, int leastMs = 1500, int limitMs = 60_000)
+    /// <param name="what">What is waited for, in the message of a wait that ends without it.</param>
+    internal static void PumpUntil(Func<bool> done, int leastMs = 1500, int limitMs = 60_000, string what = "")
     {
         Stopwatch clock = Stopwatch.StartNew();
         while (clock.ElapsedMilliseconds < leastMs || !done())
         {
-            if (clock.ElapsedMilliseconds > limitMs) throw new TimeoutException($"Not ready after {limitMs / 1000} s.");
+            if (clock.ElapsedMilliseconds > limitMs) throw new TimeoutException($"Not ready after {limitMs / 1000} s." + (what.Length > 0 ? " Waited for: " + what : string.Empty));
             DispatcherFrame frame = new();
             DispatcherTimer timer = new(DispatcherPriority.Normal) { Interval = TimeSpan.FromMilliseconds(50) };
             timer.Tick += (_, _) =>

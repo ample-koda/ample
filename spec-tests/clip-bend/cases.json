@@ -1,0 +1,16 @@
+{
+  "about": "The bend curve of a midi-clip in semitones, as the build and the browser bend the sound: a bar is 32000 samples at 16 kHz, at gives the samples that are read.",
+  "readers": ["tests/Ample.Audio.Tests/ClipBendCurveTests.cs", "web/lib/test/pitch-bend.test.mjs"],
+  "cases": [
+    {"name":"half a percent of an octave","rule":"0.5 percent of 1200 cents is 6 cents","in":{"bend":"auto(1:0.5)","range":12,"bars":1,"at":[0]},"out":[0.06]},
+    {"name":"a third down on the usual wheel","rule":"-33.33 percent of 200 cents is -66.66 cents","in":{"bend":"auto(1:-33.33)","bars":1,"at":[0]},"out":[-0.6666]},
+    {"name":"the smallest step at 48 semitones","rule":"0.01 percent of 4800 cents is 0.48 cents","in":{"bend":"auto(1:0.01)","range":48,"bars":1,"at":[0]},"out":[0.0048]},
+    {"name":"whole numbers stay in whole cents","rule":"200 * 16159 / 32000 is 100.99 cents, cut to 100","in":{"bend":"auto(1:0, 2:100)","bars":1,"at":[1,16000,16159]},"out":[0,1,1]},
+    {"name":"a value with a point goes in hundredths of a cent","rule":"20000 * 16159 / 32000 is 10099.4 hundredths, cut to 10099","in":{"bend":"auto(1:0, 2:100.0)","bars":1,"at":[1,16000,16159]},"out":[0,1,1.0099]},
+    {"name":"a bar with decimals is no value with decimals","rule":"whole cents: 200 * 1 / 16000 is cut to 0","in":{"bend":"auto(1.5:0, 2:100)","bars":1,"at":[16001,24000]},"out":[0,1]},
+    {"name":"the third decimal","rule":"rounded half away from zero: 33.34 percent of 100 cents","in":{"bend":"auto(1:33.335)","range":1,"bars":1,"at":[0]},"out":[0.3334]},
+    {"name":"beyond the range","rule":"held at 100 percent","in":{"bend":"auto(1:-250.5)","bars":1,"at":[0]},"out":[-2]},
+    {"name":"a held value","rule":"12.25 percent of 4800 cents is 588 cents until the next point","in":{"bend":"auto(1:12.25 hold, 2:0.5)","range":48,"bars":2,"at":[31998,32000]},"out":[5.88,0.24]},
+    {"name":"a triangle","rule":"from -0.5 to 0.5 percent of 1200 cents in a bar, 0 half way","in":{"bend":"lfo(2, -0.5, 0.5)","range":12,"bars":1,"at":[0,16000]},"out":[-0.06,0]}
+  ]
+}

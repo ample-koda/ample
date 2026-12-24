@@ -1,4 +1,3 @@
-using System.Globalization;
 using System.Numerics;
 using Ample.Language;
 
@@ -22,8 +21,7 @@ public static class RandomCurves
     /// <returns>True for random(...) and walk(...).</returns>
     public static bool Is(string text)
     {
-        string t = text.Trim();
-        return (t.StartsWith("random(", StringComparison.Ordinal) || t.StartsWith("walk(", StringComparison.Ordinal)) && t.EndsWith(')');
+        return RandomCurveText.Is(text);
     }
 
     /// <summary>The points (sample, value) of a random curve, in order of sample.</summary>
@@ -32,41 +30,46 @@ public static class RandomCurves
     /// <param name="sampleRate">The sample rate.</param>
     /// <returns>The points.</returns>
     /// <exception cref="Ample.Core.Abstractions.AmpleException">AMP5371 when the text is malformed.</exception>
-    public static IReadOnlyList<(long Sample, int Value)> Points(string text, int samplesPerBar, int sampleRate)
+    public static IReadOnlyList<(long Sample, int Value)> Points(string text, int samplesPerBar, int sampleRate) => Points(text, (rate, seconds) =>
     {
-        string t = text.Trim();
-        bool walk = t.StartsWith("walk(", StringComparison.Ordinal);
-        string[] parts = t[(walk ? 5 : 7)..^1].Split(',', StringSplitOptions.TrimEntries);
-        int numbers = walk ? 4 : 3;
-        if (parts.Length != numbers + 1 || !parts[numbers].StartsWith("seed=", StringComparison.Ordinal)) throw Bad(text, walk);
-        string rateText = parts[0];
-        bool seconds = rateText.EndsWith('s') || rateText.EndsWith('S');
-        if (seconds) rateText = rateText[..^1].Trim();
-        if (!double.TryParse(rateText, NumberStyles.Float, CultureInfo.InvariantCulture, out double rate) || !(rate > 0)) throw Bad(text, walk);
-        int[] n = new int[numbers - 1];
-        for (int i = 0; i < n.Length; i++) if (!int.TryParse(parts[i + 1], NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out n[i])) throw Bad(text, walk);
-        int low = n[0], high = n[1], step = walk ? n[2] : 0;
-        bool seeded = BigInteger.TryParse(parts[numbers][5..], NumberStyles.None, CultureInfo.InvariantCulture, out BigInteger seed);
-        if (low > high || step < 0 || !seeded || seed > 9007199254740991L) throw Bad(text, walk);
-        double interval = seconds ? rate * sampleRate : rate * samplesPerBar;
-        long every = (long)Math.Round(interval);
-        long end = 256L * samplesPerBar;
+        long every = (long)Math.Round(seconds ? rate * sampleRate : rate * samplesPerBar);
+        return (k => k * every, 256L * samplesPerBar);
+    });
+
+    /// <summary>The points of a <c>random(...)</c> or <c>walk(...)</c> in a song with later tempos or meters: the same draws, each at its own place in the bars.</summary>
+    /// <param name="text">The text.</param>
+    /// <param name="clock">The clock of the song, from the bar the curve starts in.</param>
+    /// <returns>The points in song samples, rising.</returns>
+    public static IReadOnlyList<(long Sample, int Value)> Points(string text, Ample.Language.SongClock clock)
+    {
+        ArgumentNullException.ThrowIfNull(clock);
+        return Points(text, (rate, seconds) => (k => (long)Math.Round(seconds ? k * rate * clock.Rate : clock.FrameAt(1 + (k * rate))), clock.BarStart(257)));
+    }
+
+    // the draws; the grid says where draw k lies and where the last one may lie, from the rate as written
+    private static List<(long Sample, int Value)> Points(string text, Func<double, bool, (Func<long, long> Place, long End)> grid)
+    {
+        ArgumentNullException.ThrowIfNull(text);
+        if (RandomCurveText.Read(text) is not { } read) throw Bad(text, text.TrimStart().StartsWith("walk(", StringComparison.Ordinal));
+        (bool walk, double rate, bool seconds, int low, int high, int step, BigInteger seed) = read;
+        (Func<long, long> place, long end) = grid(rate, seconds);
+        long every = place(1);
         if (every < 1 || (end / every) + 1 > MaxPoints) throw new Ample.Core.Abstractions.AmpleException("AMP5371", $"The curve '{text}' would have more than {MaxPoints} values: use a longer rate.");
         ulong key = NoteRandom.Explicit(seed);
         List<(long Sample, int Value)> points = [];
         int value = (int)(low + (((long)high - low) / 2));   // in long: high - low can pass int.MaxValue (the JS twin works in doubles)
-        for (long k = 0; k * every <= end; k++)
+        for (long k = 0; k < MaxPoints && place(k) <= end; k++)
         {
             if (walk)
             {
                 if (k > 0) value = (int)Math.Clamp(value + NoteRandom.Step(key, "curve.walk", k, (2L * step) + 1) - step, low, high);
-                points.Add((k * every, value));
+                points.Add((place(k), value));
             }
             else
             {
                 value = (int)(low + NoteRandom.Step(key, "curve.random", k, (long)high - low + 1));
-                points.Add((k * every, value));
-                if (every > 1) points.Add(((k + 1) * every - 1, value));   // held until the sample before the next draw
+                points.Add((place(k), value));
+                if (place(k + 1) > place(k) + 1) points.Add((place(k + 1) - 1, value));   // held until the sample before the next draw
             }
         }
 

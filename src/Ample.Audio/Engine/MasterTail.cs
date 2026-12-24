@@ -37,6 +37,20 @@ public static class MasterTail
     /// <returns>The bars.</returns>
     public static int Bars(int sampleRate, int samplesPerBar) => (int)Math.Ceiling(CapSeconds * sampleRate / Math.Max(1, samplesPerBar));
 
+    /// <summary>The bars after the song that hold the longest tail, on the clock of the song.</summary>
+    /// <param name="clock">The clock.</param>
+    /// <param name="songBars">The bars of the song.</param>
+    /// <returns>The bars.</returns>
+    public static int Bars(Ample.Language.SongClock clock, int songBars)
+    {
+        ArgumentNullException.ThrowIfNull(clock);
+        if (clock.IsConstant) return Bars(clock.Rate, clock.BarFrames(1));
+        long end = clock.BarStart(songBars + 1) + (long)Math.Ceiling(CapSeconds * (double)clock.Rate);
+        int bars = 1;
+        while (clock.BarStart(songBars + bars + 1) < end) bars++;
+        return bars;
+    }
+
     /// <summary>Gets where the sound ends: the first sample at or after <paramref name="songEnd"/> from which every channel stays quiet for
     /// <see cref="QuietSeconds"/>, never more than <see cref="CapSeconds"/> after the song end, never past the audio.</summary>
     /// <param name="channels">The channels (one or two).</param>

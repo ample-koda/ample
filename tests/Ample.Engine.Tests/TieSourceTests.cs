@@ -25,6 +25,7 @@ public sealed class TieSourceTests
     private static async Task<string> LeadAudio(string song)
     {
         using EngineRig rig = await EngineRig.CreateAsync();
+        rig.UseMiniGmPack();
         await File.WriteAllBytesAsync(Path.Combine(rig.ProjectRoot, "tune.mid"), TuneMid());
         AmpleDocument doc = Parser.Parse(song, EngineRig.Spec, new ParseOptions { ApplyNoteFlow = true, NoteLimit = NotePipeline.DefaultBuildLimit });
         Assert.True(doc.Diagnostics.All(d => d.Severity != Severity.Error), string.Join("; ", doc.Diagnostics.Select(d => d.Code + " " + d.Message)));

@@ -63,8 +63,8 @@ public static class PlaylistDetailKeys
         {
             Key.Left => new(Math.Max(1, point.Bar - 0.25), point.Value),
             Key.Right => new(point.Bar + 0.25, point.Value),
-            Key.Up => new(point.Bar, (int)Math.Min(range.Max, point.Value + step)),
-            _ => new(point.Bar, (int)Math.Max(range.Min, point.Value - step)),
+            Key.Up => new(point.Bar, Math.Min(range.Max, point.Value + step)),
+            _ => new(point.Bar, Math.Max(range.Min, point.Value - step)),
         };
         IReadOnlyList<AutoPoint> next = AutomationModel.Move(points, at, moved);
         int now = next.ToList().FindIndex(p => p.Bar == moved.Bar);

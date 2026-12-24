@@ -50,7 +50,7 @@ test('vowel and mouth can be turned while it sings, unison is stereo, and the sa
   assert.notDeepEqual([...before.subarray(1000, 1100)], [...after.subarray(1000, 1100)]);
 });
 
-test('the pitch wheel bends the voice at once: +12 semitones is an octave up, and back to 0 returns it', () => {
+test('the pitch wheel bends the voice: +12 semitones is an octave up, and back to 0 returns it', () => {
   const median = (x) => { const v = [...detectPitch(x, RATE, PLATFORM).midi].filter((m) => !Number.isNaN(m)).sort((a, b) => a - b); return v[Math.floor(v.length / 2)]; };
   const stream = new LlamaStream(RATE);
   stream.settings({ vibrato: 0 });
@@ -66,4 +66,19 @@ test('the pitch wheel bends the voice at once: +12 semitones is an octave up, an
   assert.ok(Math.abs(before - 57) < 0.3, 'it sings the note: ' + before);
   assert.ok(Math.abs(up - 69) < 0.3, 'an octave up: ' + up);
   assert.ok(Math.abs(back - 57) < 0.3, 'back to the note: ' + back);
+});
+
+test('the modulation strip gives a vibrato on top of the voice, and 0 is the voice as it was', async () => {
+  const { LlamaStream: Stream } = await import('../llama-stream.mjs');
+  const sing = (...values) => {
+    const s = new Stream(44100), left = new Float32Array(22050), right = new Float32Array(22050);
+    for (const v of values) s.modulate(v);
+    s.noteOn(60, 100);
+    s.render(left, right, left.length, 0);
+    return left;
+  };
+  const plain = sing();
+  assert.ok(plain.some((v) => v !== 0));
+  assert.deepEqual(sing(100, 0), plain);
+  assert.notDeepEqual(sing(127), plain);
 });

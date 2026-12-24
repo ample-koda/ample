@@ -49,6 +49,38 @@ A clean-up of the whole project also removes the data of takes that were dropped
 ## The takebank on another drive
 `ample storage move D:\ample-takes\song` (or the Storage page) moves the take data there with progress and sets the `dataPath` option; `ample storage move -` moves it back. New data goes to the new place at once, reads look in both places while it moves, and a stopped move continues when run again. When the folder is not reachable (an unplugged drive) a write says so (AMP5603) and what is missing renders again.
 
+## Writers per disk
+A build stores its takes beside the rendering. Each physical disk gets its own writers, so takes for two disks are written at once, and one disk does not get more writes at once than it is set for (1 by default, 1 to 4). Pulse segments go through the same writers, before the takes that wait on that disk.
+
+- `ample storage disks` lists the disk of the take folder (and of the archive folder) with its kind (SSD, HDD, network) and its writers.
+- `ample storage disks --disk disk:3 --writers 2` sets a disk; `--disk D:\takes --writers 2` sets a folder (it then counts as a disk of its own); `--writers 2` alone sets the default; `--writers -` removes an entry.
+- The Storage page has the same choice for the take disk ("Writers at once on the take disk").
+- The setting is per person, in `disks.json` in the AMPLE user folder, not in the project.
+- When the disk cannot be told for sure (a volume over several disks, an APFS container on macOS), the key says so; at worst two writers then share one disk.
+
+## Extra take folders on other disks
+Takes can also go to folders on other disks, next to the project's own take folder. New data goes to the folder whose disk has the fewest writes running or waiting; reads look in every folder.
+
+- `ample storage roots --add D:\cache --cap-gb 50` adds a folder (a full path) with a cap; `--remove D:\cache` stops using it (its data stays and is no longer read); `ample storage roots` lists them with used and free space.
+- Each project gets its own folder inside: `<folder>/<project name>-<12 hex>`, so several projects can share one extra folder.
+- A folder gets no new data when it is not there, when its disk has less than 2 GB free, or when it holds its cap (counted every 5 minutes, plus what was written since).
+- A folder that is not there (an unplugged drive) is a miss: its takes render again when needed.
+- The setting is in the project's `storage.json` (`extraRoots`). The Storage page lists the folders.
+- The choice is speed only: a take id is the same whichever folder holds the data.
+
+## Folders outside the project need a yes
+A project can come from someone else, and its `storage.json` can name any folder: `dataPath`, `archivePath`, `extraRoots`, `movingFrom`. AMPLE uses such a folder only after you decided about it **on this computer** (security finding SA-05).
+
+- The Studio asks when the project opens: keep the takes in the project (the safe answer, chosen first), use another folder in its place (a project made on another setup), or use the folder as it is.
+- Until you decide, nothing outside the project is read or written: the takes stay in `.ample/data`, a clean-up and a move wait (AMP5613), and a build on the command line says so.
+- A folder on another computer (`\\server\share`) is not even looked at before you accept it: on Windows, looking signs you in there.
+- A system folder, the root of a drive, a private `.ample` folder and a path of another kind of computer (`D:\takes` on Linux) cannot be accepted; use another folder in its place. A whole network share (`\\server\takes`) can; the share of a whole drive (`\\server\C$`) cannot.
+- A link inside or outside the project is shown with the place it leads to, and that place follows the same rules. Your answer holds for that place: when the link leads somewhere else later, AMPLE asks again.
+- A folder you set yourself (the Storage page, `ample storage move`, `settings --archive-path`, `roots --add`) counts as accepted. Changing another option never accepts what the project brought.
+- The answers are in `accepted-storage-folders.json` in the AMPLE user folder, per project folder. The project's own file does not change. A copy of the project in another folder asks again.
+- Change an answer on the Storage page (**Change…**), in the native Studio under Project storage (**Folders…**), or with `ample storage folders --accept <folder>`, `--replace <folder> --with <folder>` and `--in-project <folder>`; without an option it lists them.
+- After an update, a project of your own that already uses a folder on another drive asks once too.
+
 ## Estimate and disk check before a build
 - `GET /api/build/estimate?path=` (and the first line of every full build in the build log) says how many blocks have to render, about how many GB they will store and how long it takes. At first this is an **educated guess** from the length of the song (a stereo WAV per block; light blocks fast, GM, plugin and AI blocks slow); after each finished build the per-type size and render pace are updated with an exponentially weighted average (alpha 0.3) in `.ample/analysis/build-stats.json`, so the next estimate says "from N earlier builds". The stats are per project, not per machine.
 - A build of more than 2 GB asks first. A build that does not fit on the drive of the takebank (the estimate plus 20 percent) is refused before anything is written (AMP5604) with what a clean-up could give back; small builds skip the check.

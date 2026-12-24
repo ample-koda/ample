@@ -126,4 +126,18 @@ public static class ListenModel
         if (to > length) to = length;
         return from < to ? (from, to) : null;
     }
+
+    /// <summary>The loop of a job (the other <c>LoopOf</c>) by the clock of the song.</summary>
+    /// <param name="job">The job.</param>
+    /// <param name="project">The composition line, or null.</param>
+    /// <param name="length">The length of the take.</param>
+    /// <returns>The loop, or null when it would be empty.</returns>
+    public static (TimeSpan From, TimeSpan To)? LoopOf(ListenJob job, ProjectInfo? project, TimeSpan length)
+    {
+        ArgumentNullException.ThrowIfNull(job);
+        if (!SongPlaces.Changes(project) || job.FirstBar is not { } a || job.LastBar is not { } b) return LoopOf(job, project?.Tempo ?? 120, project?.BeatsPerBar ?? 4, length);
+        TimeSpan from = SongTime.At(project, a), to = SongTime.At(project, b + 1);
+        if (to > length) to = length;
+        return from < to ? (from, to) : null;
+    }
 }

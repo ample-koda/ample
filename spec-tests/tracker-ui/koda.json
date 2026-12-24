@@ -1,0 +1,20 @@
+{
+  "about": "What Koda is asked from the menu of a pattern and what it is told about the place. Read by TrackerEditorCorpusTests.cs and web/lib/test/tracker-ui.test.mjs; the module is the text 'grid' of grid.json. begins: the text only has to begin so (the help of an effect is a text of its own).",
+  "cases": [
+    { "name": "the effect under the cursor", "id": "effect", "start": { "row": 0, "channel": 1, "column": 3 },
+      "place": "the effect in row 0, channel 1 of pattern 0", "begins": "C-5 01 v64 G04\nEffect Gxx: Tone portamento. " },
+    { "name": "no effect under the cursor", "id": "effect", "start": { "row": 4, "channel": 1 },
+      "place": "the effect in row 4, channel 1 of pattern 0", "cells": "D-5 01 ... ...\nNo effect." },
+    { "name": "a whole pattern without a selection", "id": "pattern", "start": { "row": 3, "channel": 2 },
+      "place": "pattern 0, rows 0 to 15, channels 1 to 6",
+      "cells": "tracker-cells it 16 6 nivep\n   0  1 C-5 01 v64 G04 | 3 E-5 02\n   4  1 D-5 01\n   8  1 === | 2 F-4 12 p20" },
+    { "name": "only what is selected", "id": "pattern",
+      "start": { "row": 8, "channel": 2, "selection": { "pattern": 0, "row1": 4, "channel1": 1, "column1": 0, "row2": 8, "channel2": 1, "column2": 2 } },
+      "place": "pattern 0, rows 4 to 8, channels 1 to 1", "cells": "tracker-cells it 5 1 nivep\n  0  1 D-5 01\n  4  1 ===" },
+    { "name": "a bass hears all the channels in the selected rows", "id": "bass",
+      "start": { "row": 8, "channel": 2, "selection": { "pattern": 0, "row1": 8, "channel1": 1, "column1": 0, "row2": 4, "channel2": 1, "column2": 2 } },
+      "place": "pattern 0, rows 4 to 8, channels 1 to 6", "cells": "tracker-cells it 5 6 nivep\n  0  1 D-5 01\n  4  1 === | 2 F-4 12 p20" },
+    { "name": "an empty pattern", "id": "pattern", "start": { "order": 2, "pattern": 2 },
+      "place": "pattern 2, rows 0 to 3, channels 1 to 6", "cells": "tracker-cells it 4 6 nivep" }
+  ]
+}

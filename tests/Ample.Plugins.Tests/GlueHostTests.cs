@@ -130,7 +130,7 @@ public sealed class GlueHostTests
             IBlockRenderer stand = host.RendererFor(block, project);
             Assert.Equal("{\"file\":\"old\"}", stand.ToolprintJson);
             Assert.Equal("plugin.clap.x.y", stand.Id);
-            Assert.Equal("missing", host.Status(block, project).State);
+            Assert.Equal("missing", host.Status(block, project, AmpleVersions.Current).State);
             AmpleException refusal = await Assert.ThrowsAsync<AmpleException>(async () => await stand.RenderAsync(null!, CancellationToken.None));
             Assert.Contains("MISSING", refusal.Message, StringComparison.Ordinal);
             PluginToolprints.Accept(project, "clap.x.y");

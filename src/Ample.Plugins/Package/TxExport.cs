@@ -1,3 +1,4 @@
+using System.Buffers.Binary;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json.Nodes;
@@ -96,6 +97,9 @@ internal sealed class TxDerivedAsset
 
     public bool Identity { get; set; }
 
+    /// <summary>Whether plugins of this computer are in the sound.</summary>
+    public bool Frozen { get; init; }
+
     public List<string> Baked { get; set; } = [];
 
     public List<string> Keys { get; } = [];
@@ -137,12 +141,15 @@ internal sealed class TxPrepared
     public ControlService Control { get; set; } = null!;
 
     public List<TxAsset> Left { get; } = [];
+
+    /// <summary>Gets the trackers that play plugins of this computer.</summary>
+    public List<TxTrackerPlugins> TrackerPlugins { get; } = [];
 }
 
 /// <summary>The export side of <c>.ampletx</c>: eligibility, the build-critical check, the assets, the Derived graph, the preview of the impact and the writing of the package.</summary>
 internal static class TxExport
 {
-    private static readonly string[] TextExtensions = [".amplet", ".amplec", ".ampleseq", ".seq", ".lyr", ".module", ".json", ".txt", ".md", ".tsv", ".csv", ".settings"];
+    private static readonly string[] TextExtensions = [".amplet", ".amplec", ".ampleseq", ".ampletracker", ".seq", ".lyr", ".module", ".json", ".txt", ".md", ".tsv", ".csv", ".settings"];
 
     /// <summary>Checks that the export is allowed and works out everything it will do. Nothing is written to the project.</summary>
     public static async Task<TxPrepared> PrepareAsync(ITxProject s, TxExportRequest request, CancellationToken ct)
@@ -177,6 +184,8 @@ internal static class TxExport
         {
             throw new AmpleException("AMP5431", "The song has no final output (a master block) to export.");
         }
+
+        IReadOnlyList<string> gone = TxTrackers.CheckFiles(s, parsed, graph.Active, ct);   // before the errors of the song: it says what the package would lack
 
         // only the blocks that contribute to the final output can stop the export
         List<string> problems = [];
@@ -239,13 +248,21 @@ internal static class TxExport
             p.Warnings.Add(fallback);
         }
 
+        p.Warnings.AddRange(gone);
+        p.TrackerPlugins.AddRange(TxTrackers.WithPlugins(s, parsed, ct));
+        if (request.Mode == "full" && p.TrackerPlugins.Count > 0)
+        {
+            p.Warnings.Add("Plugins of this computer play in " + string.Join(", ", p.TrackerPlugins.Select(t => t.Block))
+                + ": where they are not installed this song does not build. A Derived package holds the frozen sound of these trackers and plays anywhere.");
+        }
+
         p.TempFolder = Path.Combine(s.Root, ProjectLayout.AmpleFolder, "tmp", "tx-" + Guid.NewGuid().ToString("N")[..12]);
         if (request.Mode == "derived")
         {
             await PrepareDerivedAsync(s, p, ct).ConfigureAwait(false);
         }
 
-        CollectAssets(s, p);
+        CollectAssets(s, p, ct);
         foreach (TxAsset a in p.Assets)
         {
             FileInfo info = new(a.FullPath);
@@ -302,7 +319,9 @@ internal static class TxExport
 
     private static async Task PrepareDerivedAsync(ITxProject s, TxPrepared p, CancellationToken ct)
     {
-        TxDerivedPlan plan = p.Graph.PlanDerived(p.Marks, b => BlockFiles.Of(s.Root, s.AmpleRoot, p.Parsed, b, null, s.Spec).Count > 0);
+        TxDerivedPlan plan = p.Graph.PlanDerived(
+            p.Marks,
+            b => p.TrackerPlugins.Any(t => t.Block == b.Name) || BlockFiles.Of(s.Root, s.AmpleRoot, p.Parsed, b, null, s.Spec, ct).Count > 0);
         p.Derived = plan;
         if (plan.Conflicts.Count > 0)
         {
@@ -310,7 +329,6 @@ internal static class TxExport
         }
 
         Directory.CreateDirectory(p.TempFolder);
-        double barSeconds = 240.0 / (p.Parsed.Project?.Tempo is > 0 ? p.Parsed.Project.Tempo : 120);
         Dictionary<string, TxDerivedAsset> byData = new(StringComparer.Ordinal);
         Dictionary<string, string> inputName = new(StringComparer.Ordinal);
         Dictionary<string, (string File, int Bars)> files = new(StringComparer.Ordinal);
@@ -320,7 +338,9 @@ internal static class TxExport
             string dataId = AudioData(s, result.TakeId!, cut.Port) ?? throw new AmpleException("AMP5433", $"The output {cut.Key} has no audio that can be rendered, so it cannot be a Derived boundary.");
             if (!byData.TryGetValue(dataId, out TxDerivedAsset? asset))
             {
-                string name = Safe("derived_" + cut.Block + (cut.Port is "out" or "audio" ? string.Empty : "_" + cut.Port));
+                // the sound of plugins that another computer may not have is called what it is: frozen
+                bool frozen = p.TrackerPlugins.Any(t => t.Block == cut.Block || p.Graph.Reaches(t.Block, null, cut.Block));
+                string name = Safe((frozen ? "frozen_" : "derived_") + cut.Block + (cut.Port is "out" or "audio" ? string.Empty : "_" + cut.Port));
                 string tempFile = Path.Combine(p.TempFolder, name + ".wav");
                 await using (Stream source = s.Bank.OpenData(dataId))
                 await using (FileStream target = new(tempFile, FileMode.Create, FileAccess.Write, FileShare.None, 1 << 20))
@@ -330,7 +350,17 @@ internal static class TxExport
 
                 (int rate, int channels, int bits, double seconds) = WavInfo(tempFile);
                 _ = (rate, channels, bits);
-                asset = new TxDerivedAsset { Cut = cut, InputName = name, File = "derived/" + name + ".wav", TempFile = tempFile, DataId = dataId, Seconds = seconds, Bars = Math.Max(1, (int)Math.Ceiling((seconds / barSeconds) - 1e-6)) };
+                asset = new TxDerivedAsset
+                {
+                    Cut = cut,
+                    Frozen = frozen,
+                    InputName = name,
+                    File = "derived/" + name + ".wav",
+                    TempFile = tempFile,
+                    DataId = dataId,
+                    Seconds = seconds,
+                    Bars = BarsOf(p.Parsed, cut.Block, seconds),
+                };
                 FileInfo info = new(tempFile);
                 asset.Size = info.Length;
                 await using FileStream hashed = new(tempFile, FileMode.Open, FileAccess.Read, FileShare.Read, 1 << 20);
@@ -488,7 +518,7 @@ internal static class TxExport
     }
 
     /// <summary>Collects the files the package must hold: every file a block reads (Full: all blocks; Derived: the blocks that stay), the settings that influence the sound, and the derived audio.</summary>
-    private static void CollectAssets(ITxProject s, TxPrepared p)
+    private static void CollectAssets(ITxProject s, TxPrepared p, CancellationToken ct)
     {
         IEnumerable<BlockNode> blocks = p.Request.Mode == "derived" ? p.Graph.All.Where(b => p.Derived!.Live.Contains(b.Name)) : p.Graph.All;
         Dictionary<string, TxAsset> found = new(StringComparer.OrdinalIgnoreCase);
@@ -497,7 +527,7 @@ internal static class TxExport
         foreach (BlockNode b in blocks)
         {
             HashSet<string> setFiles = new(StringComparer.OrdinalIgnoreCase);
-            foreach (string full in BlockFiles.Of(s.Root, s.AmpleRoot, p.Parsed, b, setFiles, s.Spec))
+            foreach (string full in BlockFiles.Of(s.Root, s.AmpleRoot, p.Parsed, b, setFiles, s.Spec, ct))
             {
                 string path = Path.GetFullPath(full);
                 if (!found.TryGetValue(path, out TxAsset? asset))
@@ -527,28 +557,37 @@ internal static class TxExport
         }
 
         // the component files the song imports (and the files they import): the package must build without the project folder
-        string? ReadComponentFile(string target)
-        {
-            string full = Path.GetFullPath(Path.Combine(s.Root, target));
-            return full.StartsWith(root, StringComparison.OrdinalIgnoreCase) && File.Exists(full) ? File.ReadAllText(full) : null;
-        }
+        string? ReadComponentFile(string target) => ComponentFile(s.Root, target) is { } full ? ProjectPath.ReadImportText(full) : null;
 
         foreach (ComponentSource source in ComponentRegistry.Resolve(p.SongText, p.Request.Path, ReadComponentFile, s.Spec).Sources)
         {
-            string component = Path.GetFullPath(Path.Combine(s.Root, source.Origin));
-            if (!File.Exists(component) || found.ContainsKey(component)) continue;
+            if (ComponentFile(s.Root, source.Origin) is not { } component || !File.Exists(component) || found.ContainsKey(component)) continue;
             TxAsset asset = Classify(component, root, packs);
             found[component] = asset;
             p.Assets.Add(asset);
         }
 
-        string settings = Path.Combine(s.Root, ProjectLayout.AmpleFolder, "plugin-settings.json");
-        if (File.Exists(settings))
-        {
-            p.Assets.Add(new TxAsset { EntryPath = "settings/plugin-settings.json", FullPath = settings, OriginalPath = ".ample/plugin-settings.json", Role = AmpleTx.Roles.Settings, Kind = "settings" });
-        }
-
+        TxPluginSettings.Add(s, p, blocks);
         p.Assets.Sort((a, b) => string.CompareOrdinal(a.EntryPath, b.EntryPath));
+    }
+
+    /// <summary>
+    /// The file an import names, or null when it lies outside the project, in its private folder or behind a link that leads there: a package never
+    /// takes such a file along (security finding 170).
+    /// </summary>
+    /// <param name="root">The project folder.</param>
+    /// <param name="target">The path as the song or the component writes it.</param>
+    /// <returns>The full path, or null.</returns>
+    internal static string? ComponentFile(string root, string target)
+    {
+        try
+        {
+            return Ample.Audio.Engine.EngineFiles.Resolve(root, target);
+        }
+        catch (AmpleException)
+        {
+            return null;
+        }
     }
 
     private static TxAsset Classify(string full, string root, IReadOnlyList<string> packs)
@@ -583,44 +622,42 @@ internal static class TxExport
         return WavInfo(f);
     }
 
+    /// <exception cref="AmpleException">AMP5433 when the bytes are no WAV file.</exception>
     internal static (int Rate, int Channels, int Bits, double Seconds) WavInfo(Stream f)
     {
-        using BinaryReader r = new(f, Encoding.ASCII, true);
-        if (new string(r.ReadChars(4)) != "RIFF")
-        {
-            throw new AmpleException("AMP5433", "The rendered audio is not a WAV file.");
-        }
-
-        r.ReadInt32();
-        r.ReadChars(4);
+        Span<byte> head = stackalloc byte[16];
+        if (f.ReadAtLeast(head[..12], 12, throwOnEndOfStream: false) < 12 || !head[..4].SequenceEqual("RIFF"u8)) throw NotWav();
         int rate = 0, channels = 0, bits = 0;
         while (f.Position + 8 <= f.Length)
         {
-            string id = new(r.ReadChars(4));
-            int size = r.ReadInt32();
-            if (id == "fmt ")
+            f.ReadExactly(head[..8]);
+            bool format = head[..4].SequenceEqual("fmt "u8), data = head[..4].SequenceEqual("data"u8);
+            int size = BinaryPrimitives.ReadInt32LittleEndian(head[4..]);
+            long left = f.Length - f.Position;
+            if (data)
             {
-                r.ReadInt16();
-                channels = r.ReadInt16();
-                rate = r.ReadInt32();
-                r.ReadInt32();
-                r.ReadInt16();
-                bits = r.ReadInt16();
-                f.Seek(size - 16, SeekOrigin.Current);
+                long length = size < 0 ? left : Math.Min(size, left);   // a size that was never filled in: the rest of the file, as the readers of the samples take it
+                return (rate, channels, bits, rate <= 0 || channels <= 0 || bits < 8 ? 0 : length / (double)(channels * (bits / 8)) / rate);
             }
-            else if (id == "data")
+
+            // a chunk that goes back is read for ever, one that is too long points past the end (SA-14)
+            if (size < 0 || size > left || (format && size < 16)) throw NotWav();
+            if (format)
             {
-                long length = Math.Min(size, f.Length - f.Position);
-                return (rate, channels, bits, rate == 0 || channels == 0 || bits == 0 ? 0 : length / (double)(channels * (bits / 8)) / rate);
+                f.ReadExactly(head);
+                channels = BinaryPrimitives.ReadInt16LittleEndian(head[2..]);
+                rate = BinaryPrimitives.ReadInt32LittleEndian(head[4..]);
+                bits = BinaryPrimitives.ReadInt16LittleEndian(head[14..]);
+                size -= 16;
             }
-            else
-            {
-                f.Seek(size + (size & 1), SeekOrigin.Current);
-            }
+
+            f.Seek(size + (size & 1), SeekOrigin.Current);
         }
 
         return (rate, channels, bits, 0);
     }
+
+    private static AmpleException NotWav() => new("AMP5433", "The rendered audio is not a WAV file.");
 
     /// <summary>The preview of the impact of an export, in the words of the user interface.</summary>
     public static JsonObject Impact(ITxProject s, TxPrepared p)
@@ -637,6 +674,8 @@ internal static class TxExport
             ["assets"] = new JsonArray([.. p.Assets.Select(a => (JsonNode)new JsonObject { ["path"] = a.EntryPath, ["kind"] = a.Kind, ["sha256"] = a.Sha256, ["size"] = a.Size, ["usedBy"] = new JsonArray([.. a.UsedBy.Select(x => (JsonNode)x)]), ["originalPath"] = a.OriginalPath, ["selection"] = a.Selection, ["originalSize"] = a.OriginalSize, ["presets"] = a.SubsetOf is null ? null : new JsonArray([.. a.Presets.Select(x => (JsonNode)x)]), ["whole"] = a.Reason.Length > 0 ? a.Reason : null })]),
             ["leftOut"] = new JsonObject { ["files"] = p.Left.Count, ["bytes"] = p.Left.Sum(x => x.OriginalSize), ["note"] = "Files of sample sets that this song never plays. Export with the whole sets to include them." },
             ["wholeSets"] = p.Request.WholeSets,
+            ["suggestedMode"] = p.TrackerPlugins.Count > 0 ? "derived" : "full",
+            ["trackerPlugins"] = TxTrackers.Manifest(p.TrackerPlugins),
             ["warnings"] = new JsonArray([.. p.Warnings.Select(x => (JsonNode)x)]),
         };
         long total = p.Assets.Sum(a => a.Size) + p.DerivedAssets.Sum(a => a.Size) + (p.Request.IncludeMaster && p.MasterDataId is not null ? MasterSize(s, p) : 0);
@@ -661,6 +700,7 @@ internal static class TxExport
                     ["bakedBlocks"] = new JsonArray([.. a.Baked.Select(x => (JsonNode)x)]),
                     ["usedBy"] = new JsonArray([.. a.Keys.Select(x => (JsonNode)x)]),
                     ["identity"] = a.Identity,
+                    ["frozen"] = a.Frozen,
                     ["originalSourceEmbedded"] = false,
                     ["fullUpstreamReconstructionAfterImport"] = false,
                     ["editableDownstream"] = new JsonArray([.. plan.Live.Where(n => p.Graph.Reaches(a.Cut.Block, a.Cut.Port, n) || p.Graph.Consumers(a.Cut.Block, a.Cut.Port).Any(e => e.ToBlock == n)).Select(x => (JsonNode)x)]),
@@ -874,10 +914,33 @@ internal static class TxExport
         return Sha(text.ToString());
     }
 
+    // how many bars the sound of a block lasts, from the bar where its take starts
+    private static int BarsOf(AmpleDocument doc, string name, double seconds)
+    {
+        BlockNode? block = doc.Blocks.FirstOrDefault(b => !b.Skipped && b.Name == name);
+        int origin = block is null ? 1 : BuildEngine.FirstBarOf(doc, block);
+        double end = SongPlaces.BarsAt(doc.Project, SongPlaces.SecondsAt(doc.Project, origin) + seconds);
+        return Math.Max(1, (int)Math.Ceiling(end - origin - 1e-6));
+    }
+
+    private static string MeterText(ProjectInfo? project)
+    {
+        (int top, int bottom) = (project?.MeterNumerator ?? 4, project?.MeterDenominator ?? 4);
+        TimelineEntry[] later = [.. (project?.Timeline?.Entries ?? []).Where(e => e.IsMeter)];
+        return $"{top}/{bottom}" + string.Concat(later.Select(e => $", {e.Numerator}/{e.Denominator} from bar {e.Bar}"));
+    }
+
+    private static string TempoText(ProjectInfo? project)
+    {
+        TimelineEntry[] later = [.. (project?.Timeline?.Entries ?? []).Where(e => !e.IsMeter)];
+        if (later.Length == 0) return "one tempo for the whole song";
+        return project!.Tempo.ToString("0.####", System.Globalization.CultureInfo.InvariantCulture) + string.Concat(later.Select(e => ", " + e.Value()));
+    }
+
     private static JsonObject Manifest(ITxProject s, TxPrepared p, JsonObject? master)
     {
         AmpleDocument doc = p.Parsed;
-        ProjectManifest pm = ProjectFile.Parse(File.ReadAllText(System.IO.Path.Combine(s.Root, ProjectLayout.AmpleFolder, ProjectLayout.ProjectFile)));
+        ProjectManifest pm = ProjectFile.Load(System.IO.Path.Combine(s.Root, ProjectLayout.AmpleFolder, ProjectLayout.ProjectFile));
         string version = typeof(TxExport).Assembly.GetCustomAttributes(typeof(System.Reflection.AssemblyInformationalVersionAttribute), false).OfType<System.Reflection.AssemblyInformationalVersionAttribute>().FirstOrDefault()?.InformationalVersion ?? "unknown";
         JsonObject song = new()
         {
@@ -888,8 +951,8 @@ internal static class TxExport
             ["lint"] = new JsonObject([.. doc.Lint.OrderBy(x => x.Key, StringComparer.Ordinal).Select(x => KeyValuePair.Create(x.Key, (JsonNode?)x.Value))]),
             ["assist"] = doc.Assist,
             ["pluginSettings"] = new JsonObject([.. doc.Settings.OrderBy(x => x.Key, StringComparer.Ordinal).Select(x => KeyValuePair.Create(x.Key, (JsonNode?)x.Value))]),
-            ["timeSignature"] = "4/4 (every AMPLE project counts four beats to a bar)",
-            ["tempoMap"] = "one tempo for the whole song",
+            ["timeSignature"] = MeterText(doc.Project),
+            ["tempoMap"] = TempoText(doc.Project),
         };
         JsonObject projectSettings = new()
         {
@@ -973,6 +1036,7 @@ internal static class TxExport
                 ["renderers"] = new JsonArray([.. renderers.Values.Select(x => (JsonNode)x)]),
                 ["toolprints"] = new JsonArray([.. toolprints.Select(x => JsonNode.Parse(x)!)]),
                 ["plugins"] = plugins,
+                ["trackerPlugins"] = TxTrackers.Manifest(p.TrackerPlugins.Where(t => p.Derived is null || p.Derived.Live.Contains(t.Block))),
                 ["models"] = models,
                 ["assets"] = new JsonArray([.. p.Assets.Select(a => (JsonNode)new JsonObject { ["path"] = a.EntryPath, ["sha256"] = a.Sha256, ["size"] = a.Size })]),
             },

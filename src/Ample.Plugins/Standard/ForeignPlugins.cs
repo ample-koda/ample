@@ -189,22 +189,29 @@ public static partial class ForeignPlugins
             {
                 string hash = HashFile(file);
                 bool approved = PluginApprovals.Current.Allows(format, hash);   // a scan loads the file: only after the person approved this hash
-                (string? json, string? why) = Record(glue, file, hash, scan && approved, approved);
-                if (json is null)
+                (string? json, string? why) = Record(glue, file, hash, scan && approved, approved, old: false);
+                if (json is null) problems.Add($"{file}: {why}");
+                // a VST3 plugin is known twice: right, and as the old host has it, for the songs that were made with that (Vst3Host)
+                List<InstalledPlugin> before = [];
+                if (format == "vst3")
                 {
-                    problems.Add($"{file}: {why}");
-                    continue;
+                    (string? oldJson, string? oldWhy) = Record(glue, file, hash, scan && approved, approved, old: true);
+                    if (oldJson is not null) before = ReadRecord(oldJson, format, file, hash, bits, glue, old: true);
+                    else if (json is not null) problems.Add($"{file} (for songs of ample 3 and older): {oldWhy}");
                 }
 
-                using JsonDocument doc = JsonDocument.Parse(json);
-                foreach (JsonElement one in doc.RootElement.EnumerateArray().Take(64))
+                List<InstalledPlugin> found = json is null
+                    ? before
+                    : [.. ReadRecord(json, format, file, hash, bits, glue, old: false)
+                        .Select(p => p with { Old = before.FirstOrDefault(o => o.Foreign!.Index == p.Foreign!.Index && o.Foreign.UniqueId == p.Foreign.UniqueId) })];
+                foreach (InstalledPlugin made in found)
                 {
-                    InstalledPlugin made = ToPlugin(one, format, file, hash, bits, glue);
                     string uidKey = made.Foreign!.Format + ":" + made.Foreign.UniqueId;
                     if (!uids.Add(uidKey)) continue;
                     int again = ids.TryGetValue(made.Id, out int n) ? n + 1 : 1;
                     ids[made.Id] = again;
-                    plugins.Add(again == 1 ? made : made with { Id = made.Id + "-" + again });
+                    string id = again == 1 ? made.Id : made.Id + "-" + again;
+                    plugins.Add(made with { Id = id, Old = made.Old is { } old ? old with { Id = id } : null });
                 }
             }
             catch (Exception ex) when (ex is IOException or JsonException or InvalidDataException or UnauthorizedAccessException or KeyNotFoundException
@@ -270,10 +277,17 @@ public static partial class ForeignPlugins
     }
 
     // the record of a file from the cache, or a scan by the glue (a file that crashed or hung is blocked by its hash)
-    private static (string? Json, string? Why) Record(string glue, string file, string hash, bool scan, bool approved)
+    private static (string? Json, string? Why) Record(string glue, string file, string hash, bool scan, bool approved, bool old)
     {
-        string record = Path.Combine(CacheFolder, hash + ".json"), blocked = Path.Combine(CacheFolder, hash + ".blocked");
-        if (File.Exists(blocked)) return (null, "blocked: an earlier scan of this file crashed or did not finish. Delete " + hash[..12] + ".blocked in the scan folder to try again.");
+        // a VST3 file has two records: the one of the old host has the name it had up to 0.3.1, so a scan made then is still the reading of the older songs
+        string made = !old && file.EndsWith(".vst3", StringComparison.OrdinalIgnoreCase) ? hash + ".2" : hash;
+        string record = Path.Combine(CacheFolder, made + ".json"), blocked = Path.Combine(CacheFolder, made + ".blocked");
+        if (File.Exists(blocked))
+        {
+            return (null, "blocked: an earlier scan of this file crashed or did not finish. Delete " + made[..12] + made[hash.Length..]
+                + ".blocked in the scan folder to try again.");
+        }
+
         if (File.Exists(record)) return (File.ReadAllText(record), null);
         if (!approved) return (null, "waiting for approval.");
         if (!scan) return (null, "not scanned yet.");
@@ -281,6 +295,7 @@ public static partial class ForeignPlugins
         ProcessStartInfo info = new(glue) { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true };
         info.ArgumentList.Add("--scan");
         info.ArgumentList.Add(file);
+        if (old) info.ArgumentList.Add(Ample.Language.Vst3Host.Legacy);
         info.Environment.Clear();
         foreach (string keep in new[] { "SystemRoot", "SystemDrive", "TEMP", "TMP", "PATH", "DOTNET_ROOT", "DOTNET_ROOT(x86)", "ProgramFiles", "ProgramFiles(x86)", "ProgramData" })
         {
@@ -324,7 +339,13 @@ public static partial class ForeignPlugins
         return read > MaxScanBytes ? string.Empty : new string(buffer, 0, read).Trim();
     }
 
-    private static InstalledPlugin ToPlugin(JsonElement one, string format, string file, string hash, int bits, string glue)
+    private static List<InstalledPlugin> ReadRecord(string json, string format, string file, string hash, int bits, string glue, bool old)
+    {
+        using JsonDocument doc = JsonDocument.Parse(json);
+        return [.. doc.RootElement.EnumerateArray().Take(64).Select(one => ToPlugin(one, format, file, hash, bits, glue, old))];
+    }
+
+    private static InstalledPlugin ToPlugin(JsonElement one, string format, string file, string hash, int bits, string glue, bool old)
     {
         string Text(string name) => one.TryGetProperty(name, out JsonElement e) && e.ValueKind == JsonValueKind.String ? e.GetString() ?? string.Empty : string.Empty;
         bool Flag(string name) => one.TryGetProperty(name, out JsonElement e) && e.ValueKind == JsonValueKind.True;
@@ -383,7 +404,10 @@ public static partial class ForeignPlugins
         string kind = Text("kind") == "effect" ? "effect" : "instrument";
         return new InstalledPlugin(id, name.Length > 0 ? name : Path.GetFileNameWithoutExtension(file), version, string.Empty, Path.GetDirectoryName(glue)!, glue, parameters, presets, null)
         {
-            Arguments = ["--run", format, file, index.ToString(CultureInfo.InvariantCulture)],
+            Arguments = old
+                ? ["--run", format, file, index.ToString(CultureInfo.InvariantCulture), Ample.Language.Vst3Host.Legacy]
+                : ["--run", format, file, index.ToString(CultureInfo.InvariantCulture)],
+            OldHost = old,
             Kind = kind,
             Warnings = warnings,
             Pages = PluginLayouts.User(id, parameters),

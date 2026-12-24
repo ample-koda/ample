@@ -1,0 +1,35 @@
+{
+  "about": "The pattern of a chop block as steps.",
+  "twins": [
+    {
+      "csharp": "src/Ample.Serendipity/ChopSteps.cs",
+      "js": "web/lib/clientside-chop.mjs"
+    }
+  ],
+  "cases": [
+    {"fn":"parsePattern","name":"\"1 2 3\"","in":{"text":"1 2 3","slices":4},"out":{"steps":[{"slice":0,"times":1},{"slice":1,"times":1},{"slice":2,"times":1}]}},
+    {"fn":"parsePattern","name":"\"\"","in":{"text":"","slices":4},"out":{"steps":[{"slice":0,"times":1},{"slice":1,"times":1},{"slice":2,"times":1},{"slice":3,"times":1}]}},
+    {"fn":"parsePattern","name":"\"\\\"1 2*3 -\\\"\"","in":{"text":"\"1 2*3 -\"","slices":4},"out":{"steps":[{"slice":0,"times":1},{"slice":1,"times":3},{"slice":-1,"times":1}]}},
+    {"fn":"parsePattern","name":"\". 4*16\"","in":{"text":". 4*16","slices":4},"out":{"steps":[{"slice":-1,"times":1},{"slice":3,"times":16}]}},
+    {"fn":"parsePattern","name":"\"1,2,,3\"","in":{"text":"1,2,,3","slices":4},"out":{"steps":[{"slice":0,"times":1},{"slice":1,"times":1},{"slice":2,"times":1}]}},
+    {"fn":"parsePattern","name":"\"5\"","in":{"text":"5","slices":4},"out":{"error":"The pattern step '5' is not a slice number from 1 to 4, a rest (-) or a repeat like 3*2."}},
+    {"fn":"parsePattern","name":"\"0\"","in":{"text":"0","slices":4},"out":{"error":"The pattern step '0' is not a slice number from 1 to 4, a rest (-) or a repeat like 3*2."}},
+    {"fn":"parsePattern","name":"\"1*17\"","in":{"text":"1*17","slices":4},"out":{"error":"The pattern step '1*17' is not a slice number from 1 to 4, a rest (-) or a repeat like 3*2."}},
+    {"fn":"parsePattern","name":"\"1*0\"","in":{"text":"1*0","slices":4},"out":{"error":"The pattern step '1*0' is not a slice number from 1 to 4, a rest (-) or a repeat like 3*2."}},
+    {"fn":"parsePattern","name":"\"1*\"","in":{"text":"1*","slices":4},"out":{"error":"The pattern step '1*' is not a slice number from 1 to 4, a rest (-) or a repeat like 3*2."}},
+    {"fn":"parsePattern","name":"\"a\"","in":{"text":"a","slices":4},"out":{"error":"The pattern step 'a' is not a slice number from 1 to 4, a rest (-) or a repeat like 3*2."}},
+    {"fn":"parsePattern","name":"\"*2\"","in":{"text":"*2","slices":4},"out":{"error":"The pattern step '*2' is not a slice number from 1 to 4, a rest (-) or a repeat like 3*2."}},
+    {"fn":"parsePattern","name":"\"1\\n2\"","in":{"text":"1\n2","slices":4},"out":{"steps":[{"slice":0,"times":1},{"slice":1,"times":1}]}},
+    {"fn":"parsePattern","name":"\"01\"","in":{"text":"01","slices":4},"out":{"steps":[{"slice":0,"times":1}]}},
+    {"fn":"parsePattern","name":"\"2*03\"","in":{"text":"2*03","slices":4},"out":{"steps":[{"slice":1,"times":3}]}},
+    {"fn":"parsePattern","name":"\"- - .\"","in":{"text":"- - .","slices":4},"out":{"steps":[{"slice":-1,"times":1},{"slice":-1,"times":1},{"slice":-1,"times":1}]}},
+    {"fn":"parsePattern","name":"\"1.5\"","in":{"text":"1.5","slices":4},"out":{"error":"The pattern step '1.5' is not a slice number from 1 to 4, a rest (-) or a repeat like 3*2."}},
+    {"fn":"parsePattern","name":"\"\\\"  \\\"\"","in":{"text":"\"  \"","slices":4},"out":{"steps":[{"slice":0,"times":1},{"slice":1,"times":1},{"slice":2,"times":1},{"slice":3,"times":1}]}},
+    {"fn":"cuts","name":"0 0.31 1.2","in":{"text":"0 0.31 1.2"},"out":[0,310,1200]},
+    {"fn":"cuts","name":"0;0.3;1.1","in":{"text":"0;0.3;1.1"},"out":[0,300,1100]},
+    {"fn":"cuts","name":"0, 0.5,\\n1","in":{"text":"0, 0.5,\n1"},"out":[0,500,1000]},
+    {"fn":"cuts","name":"0s 0.25s 1.5s","in":{"text":"0s 0.25s 1.5s"},"out":[0,250,1500]},
+    {"fn":"cuts","name":"\\\"0 1\\\"","in":{"text":"\"0 1\""},"out":[0,1000]},
+    {"fn":"cuts","name":"0\\r\\n0.7\\r\\n2","in":{"text":"0\r\n0.7\r\n2"},"out":[0,700,2000]}
+  ]
+}

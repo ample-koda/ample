@@ -37,11 +37,11 @@ internal sealed class LspClient : IAsyncDisposable
     private readonly Channel<JsonObject> notifications = Channel.CreateUnbounded<JsonObject>();
     private long next;
 
-    private LspClient(LspServer server)
+    private LspClient(LspServer server, Action? sending = null)
     {
         (MemoryChannel client, MemoryChannel serverSide) = MemoryChannel.CreatePair();
         channel = client;
-        serverTask = server.RunAsync(serverSide, cts.Token);
+        serverTask = server.RunAsync(sending is null ? serverSide : new Listening(serverSide, sending), cts.Token);
         pump = Task.Run(async () =>
         {
             for (; ; )
@@ -68,10 +68,33 @@ internal sealed class LspClient : IAsyncDisposable
     public int? ExitCode { get; private set; }
 
     public static async Task<LspClient> StartAsync(string helpBase = "/help", Func<ConfigLayerInput?>? observationSession = null, Func<IReadOnlyList<string>?>? projectExperimental = null,
-        Func<bool>? projectStrict = null)
+        Func<bool>? projectStrict = null, TrackerHost? trackers = null, object? capabilities = null,
+        Action<string, CancellationToken>? preflight = null, LspHostLimits? hostLimits = null, Action? sending = null)
     {
-        LspClient c = new(new LspServer(Root.Spec, observationSession: observationSession, projectExperimental: projectExperimental, projectStrict: projectStrict));
-        await c.RequestAsync("initialize", new { processId = (object?)null, rootUri = (object?)null, capabilities = new { }, initializationOptions = new { helpBase } });
+        LspClient c = new(new LspServer(
+            Root.Spec,
+            parseOptions: text =>
+            {
+                ParseOptions options = ParseOptions.Editor;
+                options.ObservationOverride = observationSession?.Invoke();
+                options.Experimental = projectExperimental?.Invoke();
+                options.ProjectStrict = projectStrict?.Invoke() ?? false;
+                options.TrackerMusic = trackers?.Music;
+                if (preflight is not null)
+                {
+                    options.Preflight = (_, _) =>
+                    {
+                        preflight(text, options.Cancel);
+                        return [];
+                    };
+                }
+
+                return options;
+            },
+            trackers: trackers,
+            hostLimits: hostLimits), sending);
+        await c.RequestAsync(
+            "initialize", new { processId = (object?)null, rootUri = (object?)null, capabilities = capabilities ?? new { }, initializationOptions = new { helpBase } });
         await c.NotifyAsync("initialized", new { });
         return c;
     }
@@ -125,7 +148,30 @@ internal sealed class LspClient : IAsyncDisposable
         }
     }
 
-    public Task OpenAsync(string uri, string text, int version = 1) => NotifyAsync("textDocument/didOpen", new { textDocument = new { uri, languageId = "amplet", version, text } });
+    /// <summary>The next diagnostics of a document (the ones of other documents are left out).</summary>
+    public async Task<JsonNode> DiagnosticsAsync(string uri)
+    {
+        for (; ; )
+        {
+            JsonNode published = (await NextAsync("textDocument/publishDiagnostics"))["params"]!;
+            if ((string?)published["uri"] == uri) return published;
+        }
+    }
+
+    // tells when the server sends something
+    private sealed class Listening(ILspChannel inner, Action sending) : ILspChannel
+    {
+        public ValueTask<string?> ReadAsync(CancellationToken cancellationToken) => inner.ReadAsync(cancellationToken);
+
+        public ValueTask WriteAsync(string json, CancellationToken cancellationToken)
+        {
+            sending();
+            return inner.WriteAsync(json, cancellationToken);
+        }
+    }
+
+    public Task OpenAsync(string uri, string text, int version = 1, string languageId = "amplet") =>
+        NotifyAsync("textDocument/didOpen", new { textDocument = new { uri, languageId, version, text } });
 
     public async Task<JsonArray> DiagnosticsAfterOpenAsync(string uri, string text)
     {

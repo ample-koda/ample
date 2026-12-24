@@ -25,7 +25,21 @@ public sealed record DebugStackRow(string Text, string File, int Line, IReadOnly
 /// </summary>
 public sealed class DebugPanel : DockPanel
 {
-    private const string IdleText = "Not debugging. Debug build (Alt+F5) stops at the breakpoints of helper code.";
+    /// <summary>The keys that drive a waiting build, for in a sentence: only the ones that have keys now.</summary>
+    /// <param name="all">Whether stepping out is named too.</param>
+    /// <returns>The sentence with a space before it, or nothing.</returns>
+    internal static string StepKeys(bool all)
+    {
+        List<string> parts = [];
+        void Add(string id, string does) { if (KeyMap.Now(id) is { } keys) parts.Add(keys + " " + does); }
+        Add("build-play", "continues");
+        Add("debug-step-over", "steps over");
+        Add("debug-step-into", "steps into");
+        if (all) Add("debug-step-out", "steps out");
+        return parts.Count == 0 ? string.Empty : " " + string.Join(", ", parts) + ".";
+    }
+
+    private static string IdleText => "Not debugging. Debug build" + KeyMap.Hint("debug-build") + " stops at the breakpoints of helper code.";
     private readonly TextBlock state = new() { Margin = new Thickness(8, 4, 8, 4), TextWrapping = TextWrapping.Wrap, Text = IdleText };
     private readonly ListBox stack = new() { BorderThickness = new Thickness(0) };
     private readonly ListBox variables = new() { BorderThickness = new Thickness(0) };
@@ -144,7 +158,7 @@ public sealed class DebugPanel : DockPanel
     {
         ArgumentNullException.ThrowIfNull(pause);
         string why = pause.Reason switch { "breakpoint" => "at a breakpoint", "entry" => "at the first statement", _ => "after a step" };
-        state.Text = $"Waiting {why}: line {pause.Line} of {Path.GetFileName(pause.File)}. F5 continues, F10 steps over, F11 steps into, Shift+F11 steps out.";
+        state.Text = $"Waiting {why}: line {pause.Line} of {Path.GetFileName(pause.File)}." + StepKeys(all: true);
         stack.Items.Clear();
         foreach (DebugFrame frame in pause.Frames)
         {

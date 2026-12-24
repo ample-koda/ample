@@ -14,7 +14,7 @@ namespace Ample.Setup
         private static int Main(string[] args)
         {
             string fix = ValueOf(args, "--run-fix");
-            if (fix != null) return FixRunner.RunChild(fix, ValueOf(args, "--progress-file") ?? string.Empty, ValueOf(args, "--ample") ?? "ample.exe", ValueOf(args, "--home") ?? string.Empty);
+            if (fix != null) return FixRunner.RunChild(fix, ValueOf(args, "--progress-pipe"));
 
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
@@ -22,10 +22,20 @@ namespace Ample.Setup
             if (mode != "update" && mode != "reconfigure") mode = "fresh";
             string runtime = ValueOf(args, "--runtime");
             Wizard wizard = new Wizard(mode, runtime != "missing" && (runtime != null || RuntimeLooksInstalled()));
-            // --shot <png> [--page health|extras|packs|actions|signin]: draws one page of the wizard into a picture and ends
+            // --shot <png> [--page health|extras|packs|actions|signin|vlc] [--height N]: draws one page of the wizard into a picture and ends
             // (for the documentation and for looking at a change without a person clicking through)
             string shot = ValueOf(args, "--shot");
-            if (shot != null) wizard.Shown += (s, e) => wizard.CaptureAndClose(shot, ValueOf(args, "--page") ?? "packs", int.Parse(ValueOf(args, "--scroll") ?? "0"));
+            if (shot != null)
+            {
+                // drawn off the screen, never activated and not in the taskbar: a picture must not take the focus of the person's window
+                wizard.Quiet = true;
+                wizard.ShowInTaskbar = false;
+                wizard.StartPosition = FormStartPosition.Manual;
+                wizard.Location = new System.Drawing.Point(-32000, -32000);
+                if (int.TryParse(ValueOf(args, "--height"), out int height)) wizard.UseHeight(height);
+                wizard.Shown += (s, e) => wizard.CaptureAndClose(shot, ValueOf(args, "--page") ?? "packs", int.Parse(ValueOf(args, "--scroll") ?? "0"));
+            }
+
             Application.Run(wizard);
             return 0;
         }

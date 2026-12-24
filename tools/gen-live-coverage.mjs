@@ -23,6 +23,7 @@ const FIDELITY = {
   'mda-leslie': 'exact (the engine of the build in an AudioWorklet; the build preview bit for bit)',
   'mda-epiano': 'exact (the engine of the build; live notes in a worklet, the build preview bit for bit)',
   'mda-dx10': 'exact (the engine of the build; live notes in a worklet, the build preview bit for bit)',
+  opl: 'exact (the FM chip of the build; live notes in a worklet, the build preview bit for bit)',
   // the live voice of the piano roll and the keyboard is the build's own stepper, bit for bit (web/lib/test/mda-piano-twin.test.mjs)
   'mda-piano': 'exact (the notes of a take give the build bit for bit)',
 };

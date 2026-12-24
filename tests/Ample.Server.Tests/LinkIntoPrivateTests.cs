@@ -108,6 +108,100 @@ public sealed class LinkIntoPrivateTests : IAsyncLifetime, IDisposable
     }
 
     [Theory]
+    [InlineData(".ample/secret.json")]
+    [InlineData("./.AMPLE/secret.json")]
+    [InlineData("notes/secret.json")]
+    public async Task The_editor_parse_does_not_read_a_bake_file_in_the_private_folder(string file)
+    {
+        // a bake stage names its file; the editor reads it as the build does (EngineFiles: never the private folder), so it is missing (AMP2033)
+        await File.WriteAllTextAsync(Path.Combine(folder, "bake.amplet"), "composition \"x\" { ample 1  tempo 120  master-seed 1 }\n\n"
+            + "midi-clip a at 1 for 1 {\n  notes \"1:0:1:60:100\"\n}\n\nmidi-clip b at 2 for 1 {\n  notes a.notes\n    |> bake s {\n      file \"" + file + "\"\n    }\n}\n");
+        string text = await http.GetStringAsync("/api/doc?path=bake.amplet");
+        Assert.DoesNotContain(Marker, text, StringComparison.Ordinal);
+        Assert.Contains("AMP2033", text, StringComparison.Ordinal);
+
+        // the bake route reads the stage's file the same way
+        using HttpResponseMessage bake = await http.PostAsJsonAsync("/api/notes/bake", new { path = "bake.amplet", block = "b" });
+        Assert.DoesNotContain(Marker, await bake.Content.ReadAsStringAsync(), StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// Security finding 182 (SA-07): the notes the piano roll asks for (origins, steps) and the bake route had a reader of their own that let <c>.ample/x</c>
+    /// through. The answers must be the same whether the private file is there or not, so nothing of it, not even that it exists, reaches them.
+    /// </summary>
+    [Theory]
+    [InlineData(".ample/secret.notes")]
+    [InlineData("./.ample/secret.notes")]
+    [InlineData("x/../.ample/secret.notes")]
+    [InlineData("notes/secret.notes")]
+    public async Task The_notes_routes_do_not_read_a_bake_file_in_the_private_folder(string file)
+    {
+        // the control: the same file outside .ample is read, so both answers change with it
+        (string[] with, string[] without) = await NotesWithAndWithout("own.notes", Path.Combine(folder, "own.notes"));
+        Assert.NotEqual(without[0], with[0]);
+        Assert.NotEqual(without[1], with[1]);
+        (with, without) = await NotesWithAndWithout(file, Path.Combine(Private, "secret.notes"));
+        Assert.Equal(without, with);
+    }
+
+    // the answers of the two routes (a new bake stage after the first reads the first) for a clip whose baked notes are in this file, first with the file and then without it
+    private async Task<(string[] With, string[] Without)> NotesWithAndWithout(string file, string onDisk)
+    {
+        string song = "baked-" + Guid.NewGuid().ToString("N") + ".amplet";   // a name of its own: the server keeps the text of a song it has open
+        await File.WriteAllTextAsync(Path.Combine(folder, song), "composition \"x\" { ample 1  tempo 120  master-seed 1 }\n\n"
+            + "midi-clip a at 1 for 1 {\n  notes \"1:0:1:60:100\"\n}\n\nmidi-clip b at 2 for 1 {\n  notes a.notes\n    |> bake s {\n      file \"" + file
+            + "\"\n    }\n}\n");
+        await File.WriteAllTextAsync(onDisk, "1:0:1:61:77\n");
+        string[] with = await NotesOf(song);
+        File.Delete(onDisk);
+        return (with, await NotesOf(song));
+    }
+
+    private async Task<string[]> NotesOf(string song)
+    {
+        using HttpResponseMessage clip = await http.PostAsJsonAsync("/api/midi/clip-notes", new { path = song, block = "b", origins = true, steps = true });
+        using HttpResponseMessage bake = await http.PostAsJsonAsync("/api/notes/bake", new { path = song, block = "b", stage = "after" });
+        return [await clip.Content.ReadAsStringAsync(), await bake.Content.ReadAsStringAsync()];
+    }
+
+    [Fact]
+    public async Task The_language_server_parses_with_the_project_layers_and_never_reads_the_private_folder()
+    {
+        // the project allows 2 oscillators; the language server's parse must say so (AMP1126) as the editor parse does, and a bake file in .ample is missing
+        string projectFile = Path.Combine(Private, ProjectLayout.ProjectFile);
+        ProjectManifest m = ProjectFile.Parse(await File.ReadAllTextAsync(projectFile));
+        await File.WriteAllTextAsync(projectFile, ProjectFile.Serialize(m with { Settings = m.Settings with { Limits = new Dictionary<string, string> { ["oscillators"] = "2" } } }));
+        string song = "composition \"x\" { ample 3  tempo 120  master-seed 1 }\n\nmidi-clip a at 1 for 1 {\n  notes \"1:0:1:60:100\"\n}\n\n"
+            + "midi-clip b at 2 for 1 {\n  notes a.notes\n    |> bake s {\n      file \".ample/secret.json\"\n    }\n}\n\n"
+            + "synth s3 at 1 for 1 {\n  osc 1 { wave saw }\n  osc 2 { wave square }\n  osc 3 { wave sine }\n}\n";
+
+        using System.Net.WebSockets.ClientWebSocket ws = new();
+        ws.Options.SetRequestHeader("Cookie", "ample-token=" + server.Token);
+        await ws.ConnectAsync(new Uri(server.Url.Replace("http://", "ws://", StringComparison.Ordinal) + "/lsp"), CancellationToken.None);
+        async Task SendAsync(object o) =>
+            await ws.SendAsync(System.Text.Encoding.UTF8.GetBytes(JsonSerializer.Serialize(o)), System.Net.WebSockets.WebSocketMessageType.Text, true, CancellationToken.None);
+        async Task<string> ReceiveAsync(string method)
+        {
+            byte[] buf = new byte[256 * 1024];
+            for (; ; )
+            {
+                System.Net.WebSockets.WebSocketReceiveResult r = await ws.ReceiveAsync(buf, CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(20));
+                string text = System.Text.Encoding.UTF8.GetString(buf, 0, r.Count);
+                if (text.Contains("\"" + method + "\"", StringComparison.Ordinal) || method.Length == 0) return text;
+            }
+        }
+
+        await SendAsync(new { jsonrpc = "2.0", id = 1, method = "initialize", @params = new { capabilities = new { } } });
+        _ = await ReceiveAsync(string.Empty);
+        var document = new { uri = "file:///layers.amplet", languageId = "amplet", version = 1, text = song };
+        await SendAsync(new { jsonrpc = "2.0", method = "textDocument/didOpen", @params = new { textDocument = document } });
+        string diagnostics = await ReceiveAsync("textDocument/publishDiagnostics");
+        Assert.DoesNotContain(Marker, diagnostics, StringComparison.Ordinal);
+        Assert.Contains("AMP2033", diagnostics, StringComparison.Ordinal);
+        Assert.Contains("AMP1126", diagnostics, StringComparison.Ordinal);
+    }
+
+    [Theory]
     [InlineData("notes/secret.amplet")]
     [InlineData("chain/secret.amplet")]
     [InlineData(".ample/secret.amplet")]

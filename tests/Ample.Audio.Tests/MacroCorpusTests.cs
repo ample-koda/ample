@@ -25,6 +25,7 @@ public sealed class MacroCorpusTests
 
     [Theory]
     [MemberData(nameof(Names))]
+    [Trait("Speed", "Slow")]
     public void Each_case_gives_the_hash_of_the_corpus(string name)
     {
         JsonElement c = Corpus.GetProperty("cases").EnumerateArray().First(x => x.GetProperty("name").GetString() == name);

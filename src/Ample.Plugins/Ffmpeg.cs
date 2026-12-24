@@ -13,12 +13,17 @@ internal static class Ffmpeg
     /// <summary>How long one conversion may take: a long song encodes in seconds, so a run this long hangs.</summary>
     internal static readonly TimeSpan Limit = TimeSpan.FromMinutes(5);
 
-    /// <summary>The program: <c>AMPLE_FFMPEG</c> when it is the full path of a file that exists, otherwise <c>ffmpeg</c> on the PATH.</summary>
+    /// <summary>
+    /// The program: <c>AMPLE_FFMPEG</c> when it is the full path of a file that exists, otherwise ffmpeg in a folder of PATH (<see cref="ProgramSearch"/>, never
+    /// the working folder), otherwise <see cref="NotInstalled"/>, which fails to start and is reported as missing.
+    /// </summary>
     internal static string Program() => ProgramFrom(Environment.GetEnvironmentVariable("AMPLE_FFMPEG"));
 
     /// <summary>The rule of <see cref="Program"/> for a given setting: the owner's own setting, never free text.</summary>
-    internal static string ProgramFrom(string? configured) =>
-        configured is { Length: > 0 } && Path.IsPathFullyQualified(configured) && File.Exists(configured) ? configured : "ffmpeg";
+    internal static string ProgramFrom(string? configured) => ProgramSearch.Ffmpeg(configured) ?? NotInstalled;
+
+    /// <summary>Gets the name when ffmpeg is on neither: a full path in the program's own folder (which Windows searches first anyway), never a bare name.</summary>
+    internal static string NotInstalled => Path.Combine(AppContext.BaseDirectory, OperatingSystem.IsWindows() ? "ffmpeg.exe" : "ffmpeg");
 
     /// <summary>
     /// Runs <paramref name="program"/> with <paramref name="arguments"/> and returns its exit code and what it wrote. When the caller cancels, the run is

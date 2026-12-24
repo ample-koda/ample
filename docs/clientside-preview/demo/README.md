@@ -26,7 +26,7 @@ The GM and MIDI render demos show their current server-render prerequisites. The
 - [Built-in bass](instruments/bass.amplet) (direct simple `midi-clip`, built-in pattern, zero humanize; may be switched to a mono note-named project sample folder)
 - [Sampler](instruments/sampler.amplet) (requires a short browser-decodable WAV at `recordings/sampler-preview.wav` in the demo project)
 - [Built-in piano](instruments/piano.amplet) (triangle/saw oscillator preview; may be switched to a mono note-named project sample folder)
-- [Built-in drums](instruments/drums.amplet) (local seeded integer renderer for `kit builtin` and the `beat-A`/`beat-B` sequence; sample kits remain server-rendered)
+- [Built-in drums](instruments/drums.amplet) (local seeded renderer for the built-in kits (`kit ample-circuit` and the others) and the `beat-A`/`beat-B` sequence; sample kits remain server-rendered)
 - [General MIDI](instruments/gm.amplet) (server-rendered; requires `pack:musescore-general`)
 - [Sampled guitar](instruments/guitar.amplet) (local approximate path for plain mono note-named WAV samples at `samples/guitar`; complex sets use the server)
 - [MIDI render](instruments/midi-render.amplet) (server-rendered; requires `midi/input.mid` and `pack:musescore-general`)

@@ -1,0 +1,24 @@
+{
+  "about": "The value a curve has at a place, for a knob or a controller on a parameter that moves.",
+  "twins": [
+    {
+      "csharp": "src/Ample.Serendipity/CurvePlace.cs",
+      "js": "web/lib/curve-place.mjs"
+    }
+  ],
+  "tolerance": 1e-09,
+  "cases": [
+    {"fn":"valueAt","name":"between two points","in":{"text":"auto(1:0, 5:100)","bar":3},"out":50,"rule":"a straight line in the value"},
+    {"fn":"valueAt","name":"a frequency is joined in the value too","in":{"text":"auto(1:100, 3:10000)","bar":2},"out":5050,"rule":"the engine joins values, not octaves (Automation.CurveFrom)"},
+    {"fn":"valueAt","name":"before the first point","in":{"text":"auto(3:40, 5:80)","bar":1},"out":40,"rule":"the first value"},
+    {"fn":"valueAt","name":"after the last point","in":{"text":"auto(3:40, 5:80)","bar":9},"out":80,"rule":"the last value"},
+    {"fn":"valueAt","name":"held","in":{"text":"auto(1:20 hold, 5:60)","bar":4},"out":20,"rule":"hold keeps the value until the next point"},
+    {"fn":"valueAt","name":"decimals","in":{"text":"auto(1:0.5, 2:1.25)","bar":1.5},"out":0.875,"rule":"points are read in hundredths"},
+    {"fn":"valueAt","name":"a space before the bracket","in":{"text":"auto (1:7)","bar":1},"out":7,"rule":"ample 4 reads the call either way"},
+    {"fn":"valueAt","name":"a point in seconds","in":{"text":"auto(0s:0, 4s:100)","bar":2,"barSeconds":2},"out":50,"rule":"a bar of 2 seconds: bar 2 is at 2 s"},
+    {"fn":"valueAt","name":"an lfo at its start and its other end","in":{"text":"lfo(4, 0, 100)","bar":3},"out":100,"rule":"half a period on it is at the high end"},
+    {"fn":"valueAt","name":"a number is no curve","in":{"text":"2400 Hz","bar":1},"out":null,"rule":"it holds everywhere"},
+    {"fn":"valueAt","name":"a fade is no curve of points","in":{"text":"fadein(1, 4)","bar":1},"out":null,"rule":"a fade has a start, a length and a shape"},
+    {"fn":"valueAt","name":"nothing","in":{"text":"","bar":1},"out":null,"rule":"nothing is written"}
+  ]
+}

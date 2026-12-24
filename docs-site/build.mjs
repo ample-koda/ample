@@ -37,6 +37,10 @@ const fm = (t) => { const m = t.match(/^---\n([\s\S]*?)\n---\n?([\s\S]*)$/); con
 // A block page shows get-site/assets/shots/blocks/<id>.png (the panel behind Advanced, or the editor of the block) and the pictures listed in EXTRA.
 const shotsDir = path.join(root, 'get-site/assets/shots');
 const EXTRA = { sequencer: [['sequencer-workspace', 'The sequencer workspace: channels, patterns and the playlist.'], ['sequencer-patterns', 'The pattern tabs, the pattern line and the rows of a pattern.'], ['sequencer-playlist', 'The playlist zoomed to fit.']], 'midi-clip': [['jam-roll', 'AMPLE Jam, Roll view: the notes of the clip, with the other voices behind them.'], ['jam-grid', 'AMPLE Jam, Grid view: one row per sound, one cell per step.']] };
+EXTRA.tracker = [
+  ['tracker-editor', 'The tracker editor: the orders, the pattern and the panels.'],
+  ['tracker-import', 'The import window: what is in the module, and what each choice would lose.'],
+];
 const OWN = { drums: 'The step grid of the drums block, in the properties panel.', guitar: 'The strum of the guitar block, in the properties panel.', lyrics: 'The lyrics editor: lines with their bar, the checks and the timing view.' };
 for (const b of blocks) {
   const list = [];

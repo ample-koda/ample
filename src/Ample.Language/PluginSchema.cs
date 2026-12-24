@@ -31,6 +31,17 @@ public sealed record PluginSchemaParam(
 /// <param name="Presets">Its preset names.</param>
 public sealed record PluginSchema(string Id, string Version, IReadOnlyList<PluginSchemaParam> Params, IReadOnlyList<string> Presets)
 {
+    /// <summary>Gets what a VST3 plugin accepts with the old host (<see cref="Vst3Host"/>), or null: another format, or it is not known here.</summary>
+    public PluginSchema? Old { get; init; }
+
+    /// <summary>Gets whether only the old host can use the plugin (its scan with the right one failed).</summary>
+    public bool OnlyOld { get; init; }
+
+    /// <summary>What a block of a song accepts of this plugin: with the host its version and its <c>vst3-host</c> line ask for; null when that is not known.</summary>
+    /// <param name="block">The block.</param>
+    /// <param name="songVersion">The version of the song.</param>
+    public PluginSchema? For(BlockNode block, int songVersion) => Vst3Host.IsLegacy(block, songVersion) ? Old : OnlyOld ? null : this;
+
     /// <summary>The block type of plugin instruments.</summary>
     public const string BlockType = "plugin-instrument";
 
@@ -43,7 +54,7 @@ public sealed record PluginSchema(string Id, string Version, IReadOnlyList<Plugi
     public static bool IsPluginBlock(string type) => type is BlockType or EffectType;
 
     // lines the block has itself: a plugin parameter with such an id is written param-<id>
-    private static readonly string[] Own = ["plugin", "version", "preset", "settings", "gain", "state", "tail"];
+    private static readonly string[] Own = ["plugin", "version", "preset", "settings", "gain", "state", "tail", Vst3Host.Parameter];
 
     /// <summary>The line of a block that sets a parameter.</summary>
     /// <param name="id">The parameter id.</param>
@@ -203,7 +214,7 @@ public static partial class Parser
         {
             if (!Ample.Language.PluginSchema.IsPluginBlock(b.Type)) return;
             string Said(string name) => b.Parameters.LastOrDefault(x => x.Name == name)?.Value.Trim().Trim('"') ?? string.Empty;
-            if (options.PluginSchema?.Invoke(Said("plugin"), Said("version")) is { } plugin) t = plugin.Extend(t);
+            if (options.PluginSchema?.Invoke(Said("plugin"), Said("version"))?.For(b, statedAmple) is { } plugin) t = plugin.Extend(t);
         }
 
         partial void ExtendBlock(BlockNode b, ref TemplateSpec t, ref bool looseParameters)
@@ -222,7 +233,7 @@ public static partial class Parser
                 Add(b.Line, "AMP5007", Severity.Warning, $"{b.Name}: the hash must be sha256: and 64 hex digits; no plugin file fits it, so the block is not run.", new Opts { Needle = "hash" });
             }
 
-            PluginSchema? plugin = options.PluginSchema?.Invoke(Said("plugin"), Said("version"));
+            PluginSchema? plugin = options.PluginSchema?.Invoke(Said("plugin"), Said("version"))?.For(b, statedAmple);
             looseParameters = plugin is null;
             if (plugin is null) return;
             t = plugin.Extend(t);

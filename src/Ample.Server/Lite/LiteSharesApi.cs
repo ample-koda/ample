@@ -18,7 +18,8 @@ public static class LiteSharesApi
     /// <param name="blobs">The files that the server knows (demo files and kept uploads).</param>
     /// <param name="lim">The limits.</param>
     /// <param name="governor">The abuse protection that all Lite routes share.</param>
-    public static void Map(IEndpointRouteBuilder app, LiteShares shares, LiteBlobs blobs, LiteLimits lim, LiteGovernor governor)
+    /// <param name="turns">The turns of the language checks: a share that brings modules takes one.</param>
+    public static void Map(IEndpointRouteBuilder app, LiteShares shares, LiteBlobs blobs, LiteLimits lim, LiteGovernor governor, LiteChecks turns)
     {
         ArgumentNullException.ThrowIfNull(app);
         ArgumentNullException.ThrowIfNull(shares);
@@ -26,56 +27,19 @@ public static class LiteSharesApi
         ArgumentNullException.ThrowIfNull(lim);
         ArgumentNullException.ThrowIfNull(governor);
 
+        ArgumentNullException.ThrowIfNull(turns);
         app.MapPost("/api/remix/shares", async (HttpContext context) =>
         {
-            if (!context.Request.HasFormContentType) return Problem("AMPL900", 400, "A share is a multipart form: a manifest and the files that the server does not have.");
-            IHttpMaxRequestBodySizeFeature? bodyLimit = context.Features.Get<IHttpMaxRequestBodySizeFeature>();
-            if (bodyLimit is { IsReadOnly: false }) bodyLimit.MaxRequestBodySize = lim.MaxProjectBytes + (4L * 1024 * 1024);
-            IReadOnlyList<string> keys = LiteClient.Keys(context);
-            try
-            {
-                governor.Spend("share", keys, lim.SharesPerMinute, lim.SharesPerHour);
-                IFormCollection form = await context.Request.ReadFormAsync(context.RequestAborted).ConfigureAwait(false);
-                if (!form.TryGetValue("manifest", out Microsoft.Extensions.Primitives.StringValues text) || text.Count != 1) throw new LiteRejectedException("AMPL900", 400, "The manifest is missing.");
-                (ShareRequest request, List<(string Path, string Hash)> listed) = ParseShare(text.ToString(), lim);
-                if (form.Files.Count > listed.Count) throw new LiteRejectedException("AMPL900", 400, "The manifest and the files do not match.");
-                List<LiteFile> files = [];
-                bool gone = false;
-                for (int i = 0; i < listed.Count; i++)
-                {
-                    (string path, string hash) = listed[i];
-                    IFormFile? part = form.Files[$"f{i}"];
-                    if (part is null)
-                    {
-                        if (blobs.TryGet(hash, out byte[] known)) files.Add(new LiteFile(path, known)); else gone = true;
-                        continue;
-                    }
-
-                    if (part.Length > Math.Max(lim.MaxAudioBytes, lim.MaxSoundFontBytes)) throw new LiteRejectedException("AMPL905", 413, $"\"{LitePolicy.CleanPath(path, lim)}\" is too large.");
-                    using MemoryStream copy = new();
-                    await part.CopyToAsync(copy, context.RequestAborted).ConfigureAwait(false);
-                    byte[] data = copy.ToArray();
-                    if (!string.Equals(LiteBlobs.Hash(data), hash, StringComparison.Ordinal)) throw new LiteRejectedException("AMPL943", 400, $"File {i} does not match its hash.");
-                    blobs.Put(data);
-                    files.Add(new LiteFile(path, data));
-                }
-
-                if (gone) throw new LiteRejectedException("AMPL942", 409, "Some files are no longer on the server (it keeps them for an hour): send the share again with all files.");
-                LitePolicy.CheckFiles(request.Entry, files, lim);
-                string agent = context.Request.Headers.UserAgent.ToString();
-                ShareCreated made = shares.Create(request, [.. files.Select(f => (f.Path, f.Data, blobs.IsDemo(LiteBlobs.Hash(f.Data))))], AddressOf(context), agent.Length > 300 ? agent[..300] : agent, keys[0]);
-                return Results.Json(new { id = made.Id, code = made.Code, expires = made.Expires, url = "/mix/" + made.Id }, Json);
-            }
-            catch (LiteRejectedException rejected)
-            {
-                return Problem(rejected.Code, rejected.Status, rejected.Message, rejected.RetryAfterSeconds, context);
-            }
+            // a body with a return: a single expression would be taken for a handler without a result, and the answer would be empty
+            return await ShareAsync(context, shares, blobs, lim, governor, turns).ConfigureAwait(false);
         });
 
+        LiteAdmin admin = new();
         app.MapPost("/api/remix/admin/shares", async (HttpContext context) =>
         {
-            // the owner's way to put in a permanent share: only when AMPLE_REMIX_ADMIN_KEY is set, only from this machine, only with the key; anything else looks like a route that does not exist. No rate limit (nginx answers 404 for /api/remix/admin/ from outside).
-            if (!AdminAllowed(context)) return Problem("AMP5285", 404, "This address does not exist.");
+            // the owner's way to put in a permanent share: only when AMPLE_REMIX_ADMIN_KEY is set, only from this machine and only with the key;
+            // anything else looks like a route that does not exist (LiteAdmin)
+            if (!admin.Allows(context)) return Problem("AMP5285", 404, "This address does not exist.");
             IHttpMaxRequestBodySizeFeature? bodyLimit = context.Features.Get<IHttpMaxRequestBodySizeFeature>();
             if (bodyLimit is { IsReadOnly: false }) bodyLimit.MaxRequestBodySize = lim.MaxProjectBytes + (1L * 1024 * 1024);
             try
@@ -86,13 +50,17 @@ public static class LiteSharesApi
                 List<LiteFile> files = [.. root.GetProperty("files").EnumerateArray().Select(f => new LiteFile(f.GetProperty("path").GetString() ?? string.Empty, System.Text.Encoding.UTF8.GetBytes(f.GetProperty("text").GetString() ?? string.Empty)))];
                 if (files.Count == 0 || files.Count > lim.MaxFiles) throw new LiteRejectedException("AMPL900", 400, $"A share has 1 to {lim.MaxFiles} files.");
                 string entry = Read("entry");
-                LitePolicy.CheckFiles(entry, files, lim);
+                await CheckFilesAsync(entry, files, lim, turns, ["admin"], context.RequestAborted).ConfigureAwait(false);
                 ShareRecord share = shares.PutPermanent(Read("id"), Read("title"), Read("author"), Read("description"), entry, [.. files.Select(f => (f.Path, f.Data))]);
                 return Results.Json(new { id = share.Id, permanent = true, expires = (DateTime?)null, url = "/mix/" + share.Id, files = share.Files.Select(f => new { path = f.Path, sha256 = f.Sha256, size = f.Size }) }, Json);
             }
             catch (LiteRejectedException rejected)
             {
-                return Problem(rejected.Code, rejected.Status, rejected.Message);
+                return Problem(rejected.Code, rejected.Status, rejected.Message, rejected.RetryAfterSeconds, context);
+            }
+            catch (OperationCanceledException) when (context.RequestAborted.IsCancellationRequested)
+            {
+                return Results.StatusCode(499);
             }
             catch (Exception ex) when (ex is JsonException or InvalidOperationException or KeyNotFoundException or BadHttpRequestException)
             {
@@ -204,6 +172,72 @@ public static class LiteSharesApi
         }
     }
 
+    /// <summary>Makes a share of what the page sends.</summary>
+    /// <param name="context">The request.</param>
+    /// <param name="shares">The store.</param>
+    /// <param name="blobs">The files that the server knows.</param>
+    /// <param name="lim">The limits.</param>
+    /// <param name="governor">The abuse protection that all Lite routes share.</param>
+    /// <param name="turns">The turns of the checks: reading modules takes one.</param>
+    /// <returns>The id and the code, or why not.</returns>
+    internal static async Task<IResult> ShareAsync(HttpContext context, LiteShares shares, LiteBlobs blobs, LiteLimits lim, LiteGovernor governor, LiteChecks turns)
+    {
+        if (!context.Request.HasFormContentType) return Problem("AMPL900", 400, "A share is a multipart form: a manifest and the files that the server does not have.");
+        IHttpMaxRequestBodySizeFeature? bodyLimit = context.Features.Get<IHttpMaxRequestBodySizeFeature>();
+        if (bodyLimit is { IsReadOnly: false }) bodyLimit.MaxRequestBodySize = lim.MaxProjectBytes + (4L * 1024 * 1024);
+        IReadOnlyList<string> keys = LiteClient.Keys(context);
+        try
+        {
+            governor.Spend("share", keys, lim.SharesPerMinute, lim.SharesPerHour);
+            IFormCollection form = await context.Request.ReadFormAsync(context.RequestAborted).ConfigureAwait(false);
+            if (!form.TryGetValue("manifest", out Microsoft.Extensions.Primitives.StringValues text) || text.Count != 1) throw new LiteRejectedException("AMPL900", 400, "The manifest is missing.");
+            (ShareRequest request, List<(string Path, string Hash)> listed) = ParseShare(text.ToString(), lim);
+            if (form.Files.Count > listed.Count) throw new LiteRejectedException("AMPL900", 400, "The manifest and the files do not match.");
+            List<LiteFile> files = [];
+            bool gone = false;
+            for (int i = 0; i < listed.Count; i++)
+            {
+                (string path, string hash) = listed[i];
+                IFormFile? part = form.Files[$"f{i}"];
+                if (part is null)
+                {
+                    if (blobs.TryGet(hash, out byte[] known)) files.Add(new LiteFile(path, known)); else gone = true;
+                    continue;
+                }
+
+                if (part.Length > Math.Max(lim.MaxAudioBytes, lim.MaxSoundFontBytes)) throw new LiteRejectedException("AMPL905", 413, $"\"{LitePolicy.CleanPath(path, lim)}\" is too large.");
+                using MemoryStream copy = new();
+                await part.CopyToAsync(copy, context.RequestAborted).ConfigureAwait(false);
+                byte[] data = copy.ToArray();
+                if (!string.Equals(LiteBlobs.Hash(data), hash, StringComparison.Ordinal)) throw new LiteRejectedException("AMPL943", 400, $"File {i} does not match its hash.");
+                blobs.Put(data);
+                files.Add(new LiteFile(path, data));
+            }
+
+            if (gone) throw new LiteRejectedException("AMPL942", 409, "Some files are no longer on the server (it keeps them for an hour): send the share again with all files.");
+            await CheckFilesAsync(request.Entry, files, lim, turns, keys, context.RequestAborted).ConfigureAwait(false);
+            string agent = context.Request.Headers.UserAgent.ToString();
+            List<(string Path, byte[] Data, bool Demo)> given = [.. files.Select(f => (f.Path, f.Data, blobs.IsDemo(LiteBlobs.Hash(f.Data))))];
+            ShareCreated made = shares.Create(request, given, AddressOf(context), agent.Length > 300 ? agent[..300] : agent, keys[0]);
+            return Results.Json(new { id = made.Id, code = made.Code, expires = made.Expires, url = "/mix/" + made.Id }, Json);
+        }
+        catch (LiteRejectedException rejected)
+        {
+            return Problem(rejected.Code, rejected.Status, rejected.Message, rejected.RetryAfterSeconds, context);
+        }
+        catch (OperationCanceledException) when (context.RequestAborted.IsCancellationRequested)
+        {
+            return Results.StatusCode(499);   // the visitor left: nobody reads the answer, and it is no failure of the server
+        }
+    }
+
+    // the files of a share, checked in the request itself: one with modules waits for a turn, and the work ends when the visitor leaves
+    private static async Task CheckFilesAsync(string entry, IReadOnlyList<LiteFile> files, LiteLimits lim, LiteChecks turns, IReadOnlyList<string> keys, CancellationToken token)
+    {
+        using IDisposable? turn = files.Any(LitePolicy.IsModule) ? await turns.EnterRequestAsync(keys, token).ConfigureAwait(false) : null;
+        LitePolicy.CheckFiles(entry, files, lim, LiteTrackerAllowance.ForProject(), token);
+    }
+
     private static void Upkeep(LiteShares shares)
     {
         try
@@ -247,16 +281,6 @@ public static class LiteSharesApi
         {
             throw new LiteRejectedException("AMPL900", 400, "The manifest is not valid: title, author, description, expires, rights, entry and files [{path, sha256}].");
         }
-    }
-
-    /// <summary>True when the admin route may answer: the key is set, the request comes from this machine (loopback, so through the local proxy at most) and carries the key.</summary>
-    private static bool AdminAllowed(HttpContext context)
-    {
-        string? key = Environment.GetEnvironmentVariable("AMPLE_REMIX_ADMIN_KEY");
-        if (string.IsNullOrEmpty(key)) return false;
-        if (context.Connection.RemoteIpAddress is not { } remote || !System.Net.IPAddress.IsLoopback(remote)) return false;
-        string given = context.Request.Headers["X-Ample-Admin"].FirstOrDefault() ?? string.Empty;
-        return System.Security.Cryptography.CryptographicOperations.FixedTimeEquals(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(given)), System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(key)));
     }
 
     private static string AddressOf(HttpContext context)

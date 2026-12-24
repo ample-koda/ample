@@ -1,0 +1,22 @@
+{
+ "name": "end-repeats",
+ "says": "with two repeats the song sounds three times",
+ "id": ["KP-18"],
+ "text": [
+  "tracker 1", "format it", "channel 1 pan 128", "sample 1 file \"s/long.wav\" rate 8363 volume 64", "pattern 0 rows 1 {",
+  "  0 1 C-5 01", "}", "pattern 1 rows 1 {", "  0 1 C-5 01", "}", "pattern 2 rows 1 {", "  0 1 C-5 01", "}",
+  "sequence 1 { 0 1 2 } speed 3"
+ ],
+ "ticks": 27,
+ "options": {"repeats": 2},
+ "end": "Finished",
+ "length": 23814,
+ "expect": [
+  {
+   "channel": 0,
+   "field": "pass",
+   "from": 0,
+   "values": [0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 1, 1, 1, 1, 2, 2, 2, 2, 2, 2, 2, 2, 2]
+  }
+ ]
+}

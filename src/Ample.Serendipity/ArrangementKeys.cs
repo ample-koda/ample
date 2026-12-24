@@ -2,17 +2,20 @@ namespace Ample.Serendipity;
 
 /// <summary>
 /// The arithmetic of the keys of the arrangement (plan/native-studio-gaps.md C3), apart from the view so it is tested on its own: moving and resizing a clip by one bar, the bar a
-/// split goes at, and moving or resizing the chosen bars on the ruler (as the ruler keys of web/app/arrangement.js).
+/// split goes at, and moving or resizing the chosen bars on the ruler (twin of web/lib/arrangement-keys.mjs).
 /// </summary>
 public static class ArrangementKeys
 {
+    // the last bar a clip can reach; a clip of a longer song that is past it already stays where it is and never jumps back
+    private static int LastBar(int at, int length) => Math.Max(TimelineEdits.MaxBar, at + length - 1);
+
     /// <summary>A clip moved by some bars: its length stays, it stays inside bars 1 to <see cref="TimelineEdits.MaxBar"/>.</summary>
     /// <param name="at">The start bar.</param>
     /// <param name="length">The length.</param>
     /// <param name="delta">The bars to move (negative: earlier).</param>
     /// <returns>The new start and length.</returns>
     public static (int At, int Length) Moved(int at, int length, int delta) =>
-        (Math.Clamp(at + delta, 1, Math.Max(1, TimelineEdits.MaxBar - length + 1)), length);
+        (Math.Clamp(at + delta, 1, LastBar(at, length) - length + 1), length);
 
     /// <summary>A clip made longer or shorter by some bars: its start stays, it lasts at least one bar and ends by bar <see cref="TimelineEdits.MaxBar"/>.</summary>
     /// <param name="at">The start bar.</param>
@@ -20,7 +23,7 @@ public static class ArrangementKeys
     /// <param name="delta">The bars to add (negative: shorter).</param>
     /// <returns>The new start and length.</returns>
     public static (int At, int Length) Resized(int at, int length, int delta) =>
-        (at, Math.Clamp(length + delta, 1, Math.Max(1, TimelineEdits.MaxBar - at + 1)));
+        (at, Math.Clamp(length + delta, 1, LastBar(at, length) - at + 1));
 
     /// <summary>
     /// The bar a split of a clip goes at from the keyboard: the bar the song plays now when it lies inside the clip (after its first bar), else the middle of the clip;

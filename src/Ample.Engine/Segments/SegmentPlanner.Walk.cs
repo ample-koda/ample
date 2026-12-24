@@ -13,6 +13,9 @@ internal sealed partial class SegmentPlanner : IParallelWalkPlanner
     /// <summary>Gets the transitions this planner found on disk (made by an earlier run) instead of rendering the bar.</summary>
     public int DiskTransitions => shared.Stats.DiskTransitions;
 
+    /// <summary>Gets the blocks whose bars this planner took from the disk store (a test seam: a changed block must not be among them).</summary>
+    internal IReadOnlyCollection<string> DiskSourcedBlocks => [.. shared.DiskSourced.Values.Distinct(StringComparer.Ordinal)];
+
     /// <summary>Gets how many instruments this planner did not have to make a twin of to know their channels, whether they seek and their longest hit (an earlier run wrote it down).</summary>
     public int DiskFacts => shared.Stats.DiskFacts;
 
@@ -70,7 +73,12 @@ internal sealed partial class SegmentPlanner : IParallelWalkPlanner
             void Visit(string name)
             {
                 if (!seen.Add(name) || !doc.Blocks.Any(b => b.Name == name)) return;
-                foreach (FromLine from in doc.Blocks.Single(b => b.Name == name).Froms) Visit(from.Block);
+                // a block that plays its take reads nothing under it: what is under it is not walked (the session may not even hold those takes)
+                if (Takes is null || !Takes.ContainsKey(name))
+                {
+                    foreach (FromLine from in doc.Blocks.Single(b => b.Name == name).Froms) Visit(from.Block);
+                }
+
                 order.Add(name);
             }
 

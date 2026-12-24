@@ -6,6 +6,7 @@ using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Threading;
+using Ample.Language;
 using Ample.Serendipity.Playback;
 
 namespace Ample.Serendipity;
@@ -315,18 +316,17 @@ public sealed class FilePreviewWindow : Window
         }
     }
 
-    /// <summary>A time as m:ss.s, like the web.</summary>
+    /// <summary>A time as m:ss.s, twin of <c>clockText</c> in <c>web/lib/display-text.mjs</c>.</summary>
     /// <param name="seconds">The time.</param>
     /// <returns>The text.</returns>
     public static string Clock(double seconds)
     {
-        double total = Math.Max(0, seconds);
-        int minutes = (int)Math.Floor(total / 60);
-        return minutes.ToString(CultureInfo.InvariantCulture) + ":" + (total - (minutes * 60)).ToString("00.0", CultureInfo.InvariantCulture);
+        double tenths = WebRounding.HalfUp(Math.Max(0, seconds) * 10), minutes = Math.Floor(tenths / 600);   // rounded first: 59.96 s is 1:00.0, never 0:60.0
+        return minutes.ToString(CultureInfo.InvariantCulture) + ":" + ((tenths - (minutes * 600)) / 10).ToString("00.0", CultureInfo.InvariantCulture);
     }
 
     /// <summary>The waveform with the playhead and the part that has played; a click asks to play from there.</summary>
-    private sealed class PreviewWave : FrameworkElement
+    internal sealed class PreviewWave : FrameworkElement
     {
         private static readonly Brush Back = Frozen(new SolidColorBrush(StudioTheme.Rgb(0x1E, 0x1E, 0x1E)));
         private static readonly Brush Wave = Frozen(new SolidColorBrush(StudioTheme.Rgb(0x56, 0xA0, 0xF0)));

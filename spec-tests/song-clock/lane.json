@@ -1,0 +1,27 @@
+{
+  "about": "Where the bars of a song lie on a ruler (BarAxis) and what the tempo lane and the tempo box show (TempoLaneItems), worked out by hand. Bars count from 1; bars: the measures in front of a bar, one measure as wide as a bar of the first meter. labels: the last bar, the step, and the bars with a number, with the meter where it changes. lane: kind, text, place, end, tip. moved: a later entry in the order of the song, its new bar, its text. Read by tests/Ample.Serendipity.Tests/TempoVectorsTests.cs and web/lib/test/bar-axis.test.mjs.",
+  "songs": [
+    {
+      "settings": "tempo 120  tempo 60 at 3  meter 3/4 at 5  tempo 90 at 7:2  tempo 140 at 9 over 2",
+      "even": false,
+      "bars": [[1, 0], [3, 2], [5, 4], [5.5, 4.375], [6, 4.75], [7, 5.5]],
+      "seconds": [[1, 0], [2.5, 3], [3, 4], [5, 12], [5.5, 13.5], [7, 18]],
+      "beats": [[4, 4], [5, 3]],
+      "labels": [[8, 4, [[1, null], [5, "3/4"]]], [8, 3, [[1, null], [4, null], [5, "3/4"], [7, null]]]],
+      "lane": [["tempo", "120", 1, 1, "The song starts at 120 BPM."], ["meter", "4/4", 1, 1, "The song starts in 4/4."], ["tempo", "60", 3, 3, "60 BPM from bar 3."], ["meter", "3/4", 5, 5, "3/4 from bar 5."], ["tempo", "90", 7.333333, 7.333333, "90 BPM from bar 7."], ["tempo", "140", 9, 11, "140 BPM from bar 9. It gets there in 2 bars."]],
+      "box": [[1, "120", "The tempo in bar 1: this changes the tempo the song starts with."], [4, "60", "The tempo in bar 4: this changes \"tempo 60 at 3\"."], [7, "60", "The tempo in bar 7: this changes \"tempo 60 at 3\"."], [8, "90", "The tempo in bar 8: this changes \"tempo 90 at 7:2\"."], [10, "140", "The tempo in bar 10: this changes \"tempo 140 at 9 over 2\"."]],
+      "moved": [[0, 12, "tempo 60 at 12"], [0, 3, null], [1, -4, "meter 3/4 at 1"], [2, 8, "tempo 90 at 8:2"], [3, 65540, "tempo 140 at 65536 over 2"]]
+    },
+    {
+      "settings": "tempo 97.5  meter 7/8",
+      "even": true,
+      "bars": [[1, 0], [17.25, 16.25]],
+      "seconds": [[1, 0], [2, 2.153846]],
+      "beats": [[9, 3.5]],
+      "labels": [[9, 4, [[1, null], [5, null], [9, null]]]],
+      "lane": [["tempo", "97.5", 1, 1, "The song starts at 97.5 BPM."], ["meter", "7/8", 1, 1, "The song starts in 7/8."]],
+      "box": [[9, "97.5", "The tempo in bar 9: this changes the tempo the song starts with."]],
+      "moved": []
+    }
+  ]
+}

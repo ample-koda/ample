@@ -31,7 +31,12 @@ public sealed class RecoveryDrafts(string folder)
     /// <param name="projectRoot">The project folder.</param>
     /// <returns>The folder.</returns>
     public static string FolderFor(string studioFolder, string projectRoot) =>
-        System.IO.Path.Combine(studioFolder, "recovery", ReduxPatch.Hash(System.IO.Path.GetFullPath(projectRoot).ToUpperInvariant())[..24]);
+        System.IO.Path.Combine(studioFolder, "recovery", KeyOf(projectRoot));
+
+    /// <summary>The name the Studio's own folder uses for a project: a hash of its full path, so no text of the project becomes a path.</summary>
+    /// <param name="projectRoot">The project folder.</param>
+    /// <returns>The name.</returns>
+    public static string KeyOf(string projectRoot) => ReduxPatch.Hash(System.IO.Path.GetFullPath(projectRoot).ToUpperInvariant())[..24];
 
     private string FileOf(string relativePath) => System.IO.Path.Combine(Folder, ReduxPatch.Hash(relativePath)[..32] + ".json");
 
@@ -80,6 +85,35 @@ public sealed class RecoveryDrafts(string folder)
             catch (Exception move) when (move is IOException or UnauthorizedAccessException) { /* it stays where it is */ }
             return null;
         }
+    }
+
+    /// <summary>Reads every draft of the project (a draft that does not read is left out), by path.</summary>
+    /// <returns>The drafts.</returns>
+    public IReadOnlyList<RecoveryDraft> All()
+    {
+        List<RecoveryDraft> found = [];
+        try
+        {
+            foreach (string file in Directory.Exists(Folder) ? Directory.GetFiles(Folder, "*.json") : [])
+            {
+                try
+                {
+                    RecoveryDraft? draft = JsonSerializer.Deserialize<RecoveryDraft>(File.ReadAllText(file), Json);
+                    // the file name is the hash of the path: a draft under another name was not written by the Studio for this file
+                    if (draft is { Path: not null, Text: not null, BaseHash: not null } && string.Equals(FileOf(draft.Path), file, StringComparison.OrdinalIgnoreCase)) found.Add(draft);
+                }
+                catch (Exception ex) when (ex is JsonException or IOException or UnauthorizedAccessException or NotSupportedException)
+                {
+                    // it is offered (or kept aside as .bad) when its file is opened, as always
+                }
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return [];
+        }
+
+        return [.. found.OrderBy(d => d.Path, StringComparer.Ordinal)];
     }
 
     /// <summary>Removes the draft of a file (after a save, a choice to discard it, or when it equals the file).</summary>

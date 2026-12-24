@@ -73,7 +73,7 @@ internal static class OldChoicesData
   },
   "delay": {
    "enabled": {"options":["on","off"],"else":"on"},
-   "sync": {"options":["off","1/1","1/2","1/4","1/8","1/16","1/32","1/4t","1/8t","1/16t"],"else":"off"}
+   "sync": {"options":["off","1/1","1/2","1/4","1/8","1/16","1/32","1/4t","1/8t","1/16t","1/1 step","1/2 step","1/4 step","1/8 step","1/16 step","1/32 step","1/4t step","1/8t step","1/16t step"],"else":"off","oldOptions":["off","1/1","1/2","1/4","1/8","1/16","1/32","1/4t","1/8t","1/16t"]}
   },
   "denoise": {
    "enabled": {"options":["on","off"],"else":"on"},

@@ -61,11 +61,11 @@ export class ApiError extends Error {
   }
 }
 
-async function call(method, path, body, signal) {
+async function call(method, path, body, signal, keepalive = false) {
   const headers = { 'X-Ample-Token': token };
   if (body !== undefined) headers['Content-Type'] = 'application/json';
   const requestSignal = method === 'GET' ? (signal ? AbortSignal.any([signal, AbortSignal.timeout(15000)]) : AbortSignal.timeout(15000)) : signal;
-  const r = await fetch(path, { method, headers, body: body === undefined ? undefined : JSON.stringify(body), signal: requestSignal });
+  const r = await fetch(path, { method, headers, body: body === undefined ? undefined : JSON.stringify(body), signal: requestSignal, keepalive });
   if (!r.ok) {
     let p = {};
     try { p = await r.json(); } catch { /* not JSON */ }
@@ -78,18 +78,28 @@ async function call(method, path, body, signal) {
 
 const inflight = new Map();
 
+// a write: what was asked before it is no answer for who asks after it, so those requests are not shared any more
+const change = (method, path, body, signal, keepalive) => call(method, path, body, signal, keepalive).finally(() => inflight.clear());
+
 export const api = {
   // the same GET asked while it is still on its way shares that one request (startup asks for the same tree and the same take more than once); nothing is kept after it answers
   get: (p, signal) => {
     if (signal) return call('GET', p, undefined, signal);
     let pending = inflight.get(p);
-    if (!pending) { pending = call('GET', p).finally(() => inflight.delete(p)); inflight.set(p, pending); }
+    if (!pending) {
+      pending = call('GET', p).finally(() => { if (inflight.get(p) === pending) inflight.delete(p); });
+      inflight.set(p, pending);
+    }
     return pending;
   },
-  put: (p, b) => call('PUT', p, b),
-  patch: (p, b) => call('PATCH', p, b),
-  delete: (p) => call('DELETE', p),
-  post: (p, b, signal) => call('POST', p, b ?? {}, signal),
+  /** A GET of its own, for a read that follows a change (also one made outside this tab): never the answer of a request that was already on its way. */
+  fresh: (p) => call('GET', p),
+  put: (p, b) => change('PUT', p, b),
+  patch: (p, b) => change('PATCH', p, b),
+  delete: (p) => change('DELETE', p),
+  post: (p, b, signal) => change('POST', p, b ?? {}, signal),
+  /** A short request that also reaches the server when the page is left right after it. */
+  postLasting: (p, b) => change('POST', p, b ?? {}, undefined, true),
   effectPreview: async (body) => {
     const r = await fetch('/api/effects/preview', { method: 'POST', headers: { 'X-Ample-Token': token, 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
     if (!r.ok) { let problem = {}; try { problem = await r.json(); } catch { /* not JSON */ } throw new ApiError({ ...problem, status: r.status }); }
@@ -116,8 +126,9 @@ export const api = {
     if (!r.ok) { let problem = {}; try { problem = await r.json(); } catch { /* not JSON */ } throw new ApiError({ ...problem, status: r.status }); }
     return r.json();
   },
-  uploadProject: (file, dir, onConflict, onProgress) => new Promise((resolve, reject) => {
-    const query = new URLSearchParams({ name: file.name, dir, onConflict });
+  // ifMatch: 'none' writes only a new file; else the answer holds the hash of the one that is there
+  uploadProject: (file, dir, onConflict, onProgress, { ifMatch } = {}) => new Promise((resolve, reject) => {
+    const query = new URLSearchParams({ name: file.name, dir, onConflict, ...(ifMatch ? { ifMatch } : {}) });
     const request = new XMLHttpRequest();
     request.open('POST', `/api/project/upload?${query}`);
     request.setRequestHeader('X-Ample-Token', token);

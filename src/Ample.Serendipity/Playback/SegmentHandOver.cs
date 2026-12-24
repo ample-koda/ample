@@ -7,8 +7,11 @@ namespace Ample.Serendipity.Playback;
 /// The old sound plays on until the new input is ready at the place the old one has reached (frames before it are skipped), then the two cross over in a short
 /// fade, so nothing is heard twice, louder or with a gap. Everything is allocated in the constructor; <see cref="Render"/> does not allocate or lock.
 /// </summary>
-public sealed class SegmentHandOver : IAudioVoice
+public sealed class SegmentHandOver : IAudioVoice, MidiLive.ISongVoice
 {
+    /// <inheritdoc/>
+    public bool IsSong => true;
+
     private const int Chunk = 2048;
     private readonly IAudioVoice old;
     private readonly SegmentInput oldInput;

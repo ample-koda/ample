@@ -8,14 +8,17 @@ The grammar below is the same text as `../../spec/grammar.ebnf` (a test compares
    The prose in docs/language/03-syntax.md contains the same grammar; validate-spec checks they are equal. *)
 
 file        = { line } ;
-line        = blank | comment | composition | features | settings | lint | layout | view | use | helper-decl | type-decl | const-decl | error-declaration | component | import-line | block ;   (* the declarations after use: at the start of a line, see below *)
+line        = blank | comment | composition | timeline | features | settings | lint | layout | view | use | helper-decl | type-decl | const-decl | error-declaration | component | import-line | block ;   (* the declarations after use: at the start of a line, see below *)
 blank       = eol ;
 comment     = "#" , { any-char } , eol ;
 ignore      = "#" , "ample-ignore" , rule-code , { [ "," ] , rule-code } , eol ;
 check       = "#" , "ample-check:" , ( "disable" | "enable" | "disable-line" | "disable-next-line" ) , rule-code , { "," , rule-code } , [ "--" , { any-char } ] , eol ;
 
 composition = ( "composition" | "project" ) , string , "{" , { setting } , "}" , eol ;   (* "project" is the old word: still read, with AMP1117 *)
-setting     = "ample" , integer | "tempo" , number | "meter" , integer , "/" , integer | "master-seed" , integer | "takes" , "float" | "strict" , ( "on" | "off" ) ;   (* any order; tempo and master-seed once each, ample and meter at most once *)
+setting     = "ample" , integer | "tempo" , number | "meter" , integer , "/" , integer | "master-seed" , integer | "takes" , "float" | "strict" , ( "on" | "off" ) | later ;   (* any order; tempo and master-seed once each, ample and meter at most once *)
+later       = "tempo" , number , "at" , integer , [ ":" , ( number | integer , "/" , integer ) ] , [ "over" , integer ]
+            | "meter" , integer , "/" , integer , "at" , integer ;   (* from ample 4: any number of them; a bar from 1, a quarter note in it from 1, bars on the way *)
+timeline    = "timeline" , "{" , eol , { later , eol | comment | blank } , "}" , eol ;   (* the same entries, one on a line; not with later entries on the composition line *)
 features    = "features" , "{" , { feature-pair } , "}" , eol ;
 feature-pair = module , ( "on" | "off" ) | "assist" , assist-level ;
 module      = "quality" | "credits" | "signing" | "secrets" | "lyrics" | "git-mirror" ;
@@ -51,12 +54,13 @@ placement   = "at" , part , { "," , part } ;
 part        = integer , "for" , ( integer | "auto" ) , [ "as" , name ] ;
 flag        = "bake" | "lock" | "refresh" | "disabled" ;
 freeze      = "freeze" , ( "seeds" | "plan" ) ;
-block-line  = blank | comment | parameter | from | expanded-midi-notes | notes-expression | random-stream | embedded-sequence | drum-pattern ;
+block-line  = blank | comment | parameter | from | expanded-midi-notes | notes-expression | random-stream | embedded-sequence | source-body | drum-pattern ;
 expanded-midi-notes = "notes" , "{" , eol , { comment | midi-note | note-line } , "}" , eol ;
 notes-expression = "notes" , expression , eol , { { blank | comment } , "|>" , pipe-stage , eol } ;   (* a note pipeline: docs/language/12-note-pipelines.md; a pipe line continues the expression, so do braces and parentheses that are still open; the expression may also be a plain list of note entries, 1:0:1:60:100 1:1:1:62:100 *)
 random-stream = "random-stream" , whitespace , identifier , whitespace , expression , eol ;   (* a named random cursor of a clip: docs/language/13-randomness.md *)
 embedded-sequence = "sequence" , "{" , eol , { sequence-line } , "}" , eol ;
 sequence-line = { any-char-except-eol } , eol ;
+source-body = "source" , "{" , eol , { sequence-line } , "}" , eol ;   (* a tracker block: the text of a module, docs/language/21-tracker-text.md; the brace that closes it stands under "source" *)
 drum-pattern = "pattern" , "{" , eol , { blank | comment | pattern-line } , "}" , eol ;   (* a drums block, ample 2: DrumPatternBlock *)
 pattern-line = pattern-voice , { ";" , pattern-voice } , [ comment ] , eol ;
 pattern-voice = identifier , step-group , { ( whitespace | [ whitespace ] , "|" , [ whitespace ] ) , step-group } , { whitespace , voice-option } ;
@@ -66,7 +70,7 @@ midi-note   = "note" , "{" , eol , { comment | midi-note-field } , "}" , eol ;
 midi-note-field = identifier , value-text , eol ;
 note-line   = "note" , value-text , eol ;   (* ample 2, one note with named fields: note A2  at 1:0  len 1  vel 100; NoteLines *)
 parameter   = identifier , value-text , eol ;
-from        = "from" , name , "." , name , "->" , name , eol ;
+from        = "from" , name , "." , name , "->" , name , [ "disabled" ] , eol ;   (* "disabled" switches the connection off without removing it, see docs/language/04-types-and-ports.md *)
 
 name        = identifier | string ;
 identifier  = letter-or-digit-or-dash-or-underscore , { letter-or-digit-or-dash-or-underscore } ;
@@ -166,7 +170,7 @@ argument      = identifier , "=" , argument | range | expression ;   (* interval
 range         = binary , ( ".." | "..=" ) , binary ;   (* ".." is half-open, "..=" includes the end *)
 pipe-stage    = call | bake-stage | audio-stage ;
 bake-stage    = "bake" , name , [ "{" , { any-char } , "}" ] ;   (* the note bake stage, see docs/language/12-note-pipelines.md *)
-bake-value    = "bake" , binary , "as" , binary , [ "#" , hash-text ] , [ "override" ] ;   (* a value bake, see docs/language/14-helpers-types-and-dynamic.md section 8 *)
+bake-value    = "bake" , binary , "as" , binary , [ "@" , hash-text ] , [ "override" ] ;   (* a value bake, see docs/language/14-helpers-types-and-dynamic.md section 8 *)
 editable      = "editable" , "{" , { any-char } , "}" ;   (* notes the author edits by hand inside a derived value, see docs/language/12-note-pipelines.md *)
 
 (* A component file, docs/language/19-components.md. Its first line states the version; the rest is declarations. A song may hold the same declarations. *)
@@ -213,7 +217,7 @@ Finals are project metadata kept in `.ample/finals.json` and managed through the
 ## Blocks
 ```
 drums beats at 1 for 8 as intro, 9 for 8 as outro lock {
-  kit kit/tape
+  kit ample-circuit
   from chords.notes -> trigger
 }
 ```
@@ -238,7 +242,7 @@ Where a `;` does not end a statement:
 | `map 36=kick;38=snare` | the separator of the map: no space after the `;` |
 | in quotes: `text "a; b"` | part of the text |
 | note expressions (`notes ... \|>`), helpers, `let`, `type`, components | the note language has its own `;` |
-| `notes { }`, `sequence { }`, `scratch { }`, `pattern { }` | read as written by their own readers |
+| `notes { }`, `sequence { }`, `source { }`, `scratch { }`, `pattern { }` | read as written by their own readers |
 | `features { }`, `settings { }`, `lint { }` and the composition line | inside one `{ }` on the line, where `;` already separates the pairs |
 | free text in `ample 1` | `direction`, `music_direction`, `voice`, `text`, `phonemes`, `lexicon`, `spell`, `events`, `fixes`, `settings`, files, sample sets, patterns and voice maps take the rest of their line; in `ample 2` write such text in quotes when it holds a `;` (migrating does it) |
 
@@ -345,7 +349,26 @@ The recovery corpus (`../../spec-tests/recovery/`) fixes the expected blocks and
 - **Never upgraded by itself:** an older song plays as it always did. The build, Pulse, the live chain and the browser preview carry its blocks to the current version in memory, step by step (`AmpleVersions.ForBuild`); the text on disk only changes when its author migrates it. Every step keeps the sound: where a reading, a default or a name changed, the step writes the old meaning explicitly. A step changes values of parameters or adds parameters; it never moves or removes a line.
 - **Migrating:** `ample migrate <file>` shows the steps and the changed lines and writes them with `--write`; the editors offer the same as the quick fix "Migrate to ample 4" (`AMP1118` on a song without a version, `AMP1133` on every ample 1 song, `AMP1150` on an ample 2 or 3 song whose blocks read differently). Migrating writes those blocks in the new form and sets `ample 4`; the song sounds the same before and after, unless the author takes the new sound of a sound choice for a block (from ample 3 to 4, see below).
 - **Modules and components:** a module or component file states its own version on a line of its own (`ample 4`), and the line is required: a file without it has the error `AMP1118`, whose first quick fix, for a component file, is "Migrate to ample 4 (sound stays)": it writes what the steps change into the calls of the process and the `ample 4` line, checks that the file builds to the same graph, and never seals again or removes the seal block (`ample migrate <file.amplec>` does the same). Only when that migration is refused (a processor called twice in one statement, a call over several lines, a file that does not build as it stands) is the first fix "Add ample 1 (sound stays)", its reading until 2026-12-14. The second is always "Add ample 4 (sound may change)". Its blocks are read in that version, whatever the version of the song that uses it, and migrating the song leaves the module file as it is. New module files are written with `ample 3`.
-- **From ample 3 to ample 4:** an `eq`, `bitcrusher`, `filter`, `deesser`, `width` or `duck` (and a `stretch` or `pitch` with an automated value) makes a float take by its type in ample 4; in ample 3 only after a float input (a 16-bit input gives a 16-bit take). `takes ample-legacy-v0.3.0` in such a block keeps the rule of ample 3. A `bass`, `piano` or `guitar` that plays `pack:free/vsco-2-ce/violin-pizzicato` (or a copy of it) plays one octave higher in ample 4, at the pitch its files hold; `tuning ample-legacy-v0.3.0` keeps the names as written. The `variants` block is gone (`AMP2118`). These two steps are **sound choices**: migrating keeps the old sound by default (it writes the legacy word), and the author may take the new sound per block (the migrate dialog lists only the blocks that change, with an A/B; `ample migrate <file> --new-sound` for every block, `--new-sound a,b` for some). The migration deletes a `variants` block and links what read its pick to what fed it.
+- **From ample 3 to ample 4:** an `eq`, `bitcrusher`, `filter`, `deesser`, `width` or `duck` (and a `stretch` or `pitch` with an automated value) makes a float take by its type in ample 4; in ample 3 only after a float input (a 16-bit input gives a 16-bit take). `takes ample-legacy-v0.3.0` in such a block keeps the rule of ample 3. A `bass`, `piano` or `guitar` that plays `pack:free/vsco-2-ce/violin-pizzicato` (or a copy of it) plays one octave higher in ample 4, at the pitch its files hold; `tuning ample-legacy-v0.3.0` keeps the names as written. The `variants` block is gone (`AMP2118`). These two steps are **sound choices**: migrating keeps the old sound by default (it writes the legacy word), and the author may take the new sound per block (the migrate dialog lists only the blocks that change, with an A/B; `ample migrate <file> --new-sound` for every block, `--new-sound a,b` for some). The migration deletes a `variants` block and links what read its pick to what fed it. A curve call written with a space before its bracket (`gain auto (1:-3, 5:-6)`, also `lfo`, `env`, `fadein`, `fadeout`) is a curve from ample 4, as `auto(1:-3, 5:-6)`; ample 3 gave no error and played it as no curve. This is a third **sound choice**: migrating keeps the old sound (it writes `curve-calls ample-legacy-v0.3.0` into the block) or, with the new sound, writes the call without the space. The line takes exactly that word; any other word is the error `AMP2119`. A VST3 plugin (`plugin "vst3...."`) is hosted right from ample 4: see the next point.
+- **VST3 plugins in ample 4:** up to ample 3 a VST3 plugin that takes notes was a `plugin-effect` and any other a `plugin-instrument`, its sound output was not switched on and its knobs did not all reach it.
+  From ample 4 a plugin is what it says it is. An older song keeps the old host. This is a **sound choice** too: migrating writes `vst3-host ample-legacy-v0.3.1` into each such block, or nothing for a
+  block that takes the new sound. A block that takes it may need the other block type; the build says so (`AMP5351`). `vst3-host fixed` gives a block of an older song the right host.
+- **`loop N` of a pipeline in ample 4:** a `midi-clip` whose notes are a pipeline plays them N times. Up to ample 3 a build played them N times N, as far as the clip was long (`loop 2` played four times).
+  An older song keeps that. This is a **sound choice** too: migrating writes `loop-count ample-legacy-v0.3.1` into each such clip, or nothing for a clip that takes the new sound.
+- **The bend of a note over a bar line in ample 4:** such a note is written as tied pieces with the same `;bend=`. From ample 4 that is one glide over the whole note; in ample 3
+  every piece glided from its own pitch, so the pitch jumped back at the bar line. A piece with another bend starts its own glide in both. This is a **sound choice**: migrating
+  writes `bends ample-legacy-v0.3.1` into a `midi-clip` or `sequencer` that may hold such a note, or nothing for a block that takes the new sound.
+  The same word keeps the old **place** of a bend in a song that is not in 4/4: up to ample 3 the bends of a `midi-clip` counted four quarters in every bar, so in 3/4 a bend came before
+  its note and was too short. From ample 4 it starts and ends with its note in every meter. Outside 4/4 migrating writes the word into every `midi-clip` that may hold a bend.
+- **A clip level with decimals in ample 4:** up to ample 3 a `gm` and a `midi-render` skipped a `volume` or `expression` with decimals in a `midi-clip` (`volume -3.5`, also `-3.0`) and played 0 dB;
+  other instruments followed it. From ample 4 it counts everywhere. An older song keeps its sound and shows the note `AMP1157`. This is a **sound choice** per clip: migrating keeps the sound and writes
+  `volume 0`, the level that sounded (or `level-decimals ample-legacy-v0.3.1` when another block follows the level); with the new sound the number stays and counts, and the question says how many dB
+  that is. `level-decimals exact` makes the decimals count in a clip of an older song.
+- **A random clip level in ample 4:** `volume random(0.5, -12, 0, seed=7)` or `walk(...)`, also as `expression` or `pan`, moves every instrument from ample 4. Up to ample 3 only a `gm` and a `midi-render` followed
+  it. This is a **sound choice** too: migrating writes the `0` that sounded, or `level-curves ample-legacy-v0.3.1` when a `gm` did follow it; with the new sound the curve stays, and the question gives
+  its range. A call that is no curve is an error from ample 4, in every controller of the clip, and the migration takes it out.
+- **Who plays the controllers of a clip:** `volume`, `expression` and `pan` reach every instrument, but not a `tracker` (`AMP1157`). `modwheel`, `sustain`, `reverb_send`, `chorus_send` and `cc` reach a `gm` and
+  a `midi-render`, the sources `cc0` to `cc127` of a `synth` or `sampler` with sections, and a plugin. Another instrument that gets them has the warning `L012`.
 - **From ample 2 to ample 3:** a `delay-llama` without `limit` plays `limit clean` in ample 3: a peak that would pass -0.5 dBFS turns the voice down for a moment, so the waveform keeps its shape. In ample 2 (and 1) its peaks pass a soft knee from -1.9 dBFS, which bends them. Migrating writes `limit ample-legacy-v0.2.2` into every delay-llama without `limit`, also one that is off. A `distortion` without `oversample` shapes at four times the rate in ample 3 (`oversample 4x`, 24 samples late, compensated); in ample 2 (and 1) it shaped four points on a line, which folds more of the clipping back as a fizz. Migrating writes `oversample ample-legacy-v0.2.2` into every distortion without a saturation model (the models are not oversampled). A `bass`, `piano` or `guitar` that plays growlybass, black-and-blue-basses or black-and-green-guitars (file names 12 semitones above the pitch they hold) reads the names at that pitch in ample 3 (`tuning exact`); in ample 2 (and 1) as written. A copy of such a pack in a folder of the project is known by its wav files. Migrating writes `tuning ample-legacy-v0.2.2` into such blocks and into blocks that play a project folder. A sequencer channel keeps the old pitch until it says `tuning=exact`. A block with sections reads as ample 2 or later: the steps from ample 2 on reach it, the ample 1 steps do not.
 - **From ample 1 to ample 2:** in a drum grid (`pattern`, `patterns` of `drums` and `drum-voice`) a digit right after `x`, `X`, `o` or `f` is the strength of that step in ample 2 (`x7` is one step at level 7). In ample 1 it is a step of its own, as in AMPLE 0.1.32 (`x7` is a hit and then a step at level 7). Migrating writes such a digit as `x` and the digit: `kick:x7..` becomes `kick:xx7..`. The step editors read and write a grid in the version of its song. Voice lines (`kick = euclid(5, 16)`) came after ample 1 and read the same in both versions.
 - **Humanize and quantize in other meters:** in ample 2 a moved note stays inside the song's bar (three beats in 3/4); in ample 1 it stays inside four beats, as in 0.1.32. The song's version decides it; migrating writes `meter ample-legacy-v0.1.32` into `midi-humanize` and `quantize` only when the song's bar is not four beats.
@@ -374,7 +397,7 @@ A **control** is a number over time that comes out of a block (`follow`, `curve`
 
 The process of an audio component is read by the same grammar as the body of a helper (`code-block` in the grammar above), with two forms of its own: `emit ... -> output` names the output it gives (needed when there are several), and a stage may be a processor or a nested component like `koda.fx.echo@1.0.0(...)` (`audio-stage`).
 
-Its statements are `let` (an audio value, a value, or a record), `emit`, `if` / `else if` / `else`, `log` / `debug` / `trace` / `warn`, `fail`, `require` and `try` / `catch` / `finally` (only `catch (e)` or `catch (Error e)`); a statement may span lines. Any other statement of a helper (`for`, `while`, an assignment, `throw` ...) is `AMP2231` on its line. The process is built once, when the instance is expanded, so these run over the values of that instance (doc 19).
+Its statements are `let` (an audio value, a value, or a record), `emit`, `if` / `else if` / `else`, `log` / `debug` / `trace` / `warn`, `fail`, `require` and `try` / `catch` / `finally` (only `catch (e)` or `catch (Error e)`; up to `ample 3` a `try` here also catches a `fail` (with the warning `AMP6023`), which a `try` in a Notes helper never does; since `ample 4` a `fail` is caught nowhere); a statement may span lines. Any other statement of a helper (`for`, `while`, an assignment, `throw` ...) is `AMP2231` on its line. The process is built once, when the instance is expanded, so these run over the values of that instance (doc 19).
 
 ## repeat in the process of an audio component
 `audio |> repeat(times=cars, delay=2bar, length=24bar)` makes the sound again and again and mixes the copies into one sound. `times` is a whole number from 1 to 16 and may be a property (`property cars: Int = 4`), so the component decides how many copies there are; `delay` is the time before the first copy (default none); the copies are spread evenly over what is left of `length` (the first at `delay`, then every `(length - delay) / times`), or at a fixed distance with `every=4bar` instead of `length`. Times are written with a unit (`bar`, `beat`, `s`, `ms`) and may be calculated from properties. Example: `demo-projects/components/components/street-cars.amplec` (cars that pass a street, with the road also as an output of its own to tweak).
@@ -422,6 +445,44 @@ keeps warnings as warnings, also in a project whose settings say `"strict": true
 
 What follows from it, for the whole song: a bar lasts `4 x top / bottom` quarter-note beats (3/4 and 6/8: three, 5/4: five, 7/8: three and a half); `at 3 for 2` still counts bars; the beat of a note (`bar:beat:length:pitch:velocity`) runs from 0 up to the beats of the bar; `1bar` in the note language is one such bar; the grid of a `drums` pattern and of a sequencer row is sixteenth notes, so a bar has 12 steps in 3/4 (a pattern of 16 characters is cut after 12 in a 3/4 song, write 12); `chords Am.F` shares a bar between two chords; a note value such as `1/16` stays a fraction of a whole note (four beats) in every meter; the tempo is quarter notes per minute in every meter, so 6/8 at 120 is a bar of three quarter notes (1.5 seconds).
 
-The studio follows the meter: the piano roll (the bar lines, the snap to a bar, the metronome accent), the step grid of the drum and strum editors (12 steps in 3/4), the lengths shown in seconds, and the local preview in the browser all use the beats of the bar. One meter for the whole song: a change of meter inside a song, and a meter per clip, are not built; MIDI import and export use the meter of the file: the module is cut at the bar lines of its first time signature, the converter records it as `meter=N/D` and warns that the song using the module must say the same meter, and the export reads it back so the notes return on the same ticks. A file that changes meter inside gets one meter and a warning.
+The studio follows the meter: the piano roll (the bar lines, the snap to a bar, the metronome accent), the step grid of the drum and strum editors (12 steps in 3/4), the lengths shown in seconds, and the local preview in the browser all use the beats of the bar. Another meter later in the song is written with its bar (next section); a meter per clip is not built; MIDI import and export use the meter of the file: the module is cut at the bar lines of its first time signature, the converter records it as `meter=N/D` and warns that the song using the module must say the same meter, and the export reads it back so the notes return on the same ticks. A file that changes meter inside gets one meter and a warning.
+
+## Later tempos and meters
+
+From ample 4 on the tempo and the meter may change in the middle of a song. The composition line then has more of them, each with the bar where it begins:
+
+```
+composition "x" { ample 4  tempo 125  tempo 140 at 17  tempo 90 at 33 over 4  meter 4/4  meter 7/8 at 9  meter 4/4 at 11  master-seed 1 }
+```
+
+- `tempo 140 at 17`: from the start of bar 17. `tempo 140 at 17:3` begins at its third quarter note, and `17:2.5` or `17:7/3` between two of them.
+- `tempo 90 at 33 over 4`: from bar 33 the tempo moves to 90 in a straight line of time and is there four bars later.
+- `meter 7/8 at 9`: from the start of bar 9. A meter begins at the start of a bar and changes at once.
+- The value without `at` holds from bar 1 and is still required for `tempo`. The entries may come in any order.
+- One tempo and one meter at one place, and nothing inside a tempo that is on its way: AMP7130. A song below ample 4 gets AMP7132 with the migration as its fix.
+
+A song with many entries has them in a block, one on a line, under the composition line. `ample fmt` keeps the form; both forms in one song is AMP7131.
+
+```
+composition "x" { ample 4  tempo 125  master-seed 1 }
+timeline {
+  tempo 140 at 17
+  meter 7/8 at 9   # the short bar
+}
+```
+
+Bars keep their numbers and get other lengths: `at 17 for 4` still means bar 17 to 20. A drum pattern that is longer than a shorter bar is read again in every bar and
+cut at that bar line, with the warning AMP7133. A delay or an LFO in note values takes the new tempo from the change on, and its phase runs on. Recorded sound and
+speech keep their own speed. A song without `at` is built exactly as before.
+
+What stands on one tempo, on purpose:
+
+- `tempo song` of a `tracker` and of an `import-amplet` starts at the tempo of the bar where the block begins. The `tracker` keeps that tempo; the `import-amplet` follows the later tempos.
+- A rhythm that is written in steps (a drum grid, `rate 1/16 step`) divides every bar of its own meter: in a bar of 7/8 there are 14 sixteenths, in a bar of 4/4 there are 16.
+- While you listen in the Studio or in a browser, a song with later tempos plays what was built, so a changed value is heard after the build of its block. Only effects that ask no
+  tempo (an equalizer, a compressor) run live.
+
+In both editors the lane above the arrangement shows the entries as chips. Drag a chip to another bar, open it to change its line, press Delete to take it away, or click in an empty place
+for a new one. The tempo box beside it holds the tempo of the bar where the cursor is.
 
 **Takes in ample 3.** Nothing written is float takes for every block that has a float path (`TakePrecision`: nearly every sound block; note, curve and text blocks and the model blocks stay 16-bit). `takes 16` keeps 16-bit takes in any version. `takes float ample-legacy-v0.2.2` keeps the four blocks of ample 2 in an ample 3 song (AMP1155 for any other word). Migration 3 to 4 writes `takes 16` or the legacy word, and `plugins off` where the song writes no plugins, so the song sounds as before.

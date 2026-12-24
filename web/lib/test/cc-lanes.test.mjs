@@ -23,6 +23,18 @@ test('a cc parameter with a random or walk curve is read and a decibel value giv
   assert.ok(ccEvents('-96', 'db', 1, 16000, 8000, 100)[0].value < 10);
 });
 
+test('a level with decimals gives the controller of that attenuation from ample 4, and no event before (ClipLevels)', () => {
+  const level = (text, decimals) => ccEvents(text, 'db', 1, 16000, 8000, 100, null, decimals)?.map((e) => e.value) ?? null;
+  // controller c is 40 * log10(127 / c) dB down: 104 is 3.47, 107 is 2.98, 123 is 0.56
+  assert.deepEqual(level('-3.5', true), [104]);
+  assert.deepEqual(level('-3.0', true), [107]);
+  assert.deepEqual(level('-3', true), [107]);
+  assert.deepEqual(level('-.5', true), [123]);
+  assert.equal(level('-3.5', false), null);
+  assert.equal(level('auto(1:-3.5, 2:0)', false), null);
+  assert.deepEqual(level('-3', false), [107]);
+});
+
 test('the points of a control (an array) are a curve like auto', () => {
   const points = [{ sample: 0, value: 0 }, { sample: 16000, value: 100 }];
   const events = ccEvents(points, 'raw', 1, 16000, 8000, 16000);

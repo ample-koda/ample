@@ -1,0 +1,30 @@
+1  ample.keyword:composition ample.string:"components-basic" ample.punctuation:{ ample.directive:ample ample.number:2 ample.keyword:tempo ample.number:100 ample.keyword:master-seed ample.number:1 ample.punctuation:}
+3  ample.comment:# The same song as 01, with the ~116
+5  ample.blocktype:midi-clip ample.declaration:intro ample.keyword:at ample.number:1 ample.keyword:for ample.number:1 ample.punctuation:{
+6  ample.property:notes ample.number:1 ample.punctuation:: ample.number:0 ample.punctuation:: ample.number:1 ample.punctuation:: ample.number:60 ample.punctuation:: ample.number:100 ample.number:1 ample.punctuation:: ample.number:1 ample.punctuation:: ample.number:1 ample.punctuation:: ample.number:62 ample.punctuation:: ample.number:100
+7 x8  ample.punctuation:}
+9  ample.blocktype:koda.notes.tripleNotes ample.declaration:introTriple ample.keyword:at ample.number:2 ample.keyword:for ample.number:3 ample.punctuation:{
+10  ample.property:copies ample.number:3
+11  ample.property:spacing ample.number:1 ample.unit:bar
+12  ample.keyword:from ample.declaration:intro ample.punctuation:. ample.property:notes ample.operator:-> ample.reference:source
+15  ample.blocktype:piano ample.declaration:lead ample.keyword:at ample.number:2 ample.keyword:for ample.number:3 ample.punctuation:{
+16  ample.property:ties
+17  ample.keyword:from ample.declaration:introTriple ample.punctuation:. ample.property:notes ample.operator:-> ample.reference:notes
+20  ample.keyword:embedded ample.keyword:module ample.blocktype:triple-notes ample.punctuation:{
+21  ample.punctuation:#[ ample.directive:DisplayName ample.punctuation:( ample.string:"Triple notes" ample.punctuation:) ample.punctuation:]
+22  ample.punctuation:#[ ample.directive:Category ample.punctuation:( ample.string:"Notes" ample.punctuation:) ample.punctuation:]
+23  ample.keyword:component ample.blocktype:koda.notes.tripleNotes ample.keyword:version ample.version:1.0.0 ample.keyword:current ample.punctuation:{
+24  ample.keyword:id ample.string:"demo.koda.notes.triple-notes"
+26  ample.keyword:input ample.variable:source ample.punctuation:: ample.blocktype:Notes ample.punctuation:{
+27  ample.keyword:optional ample.constant:true
+28  ample.keyword:fallback ample.declaration:localNotes
+31  ample.punctuation:#[ ample.directive:Editor ample.punctuation:( ample.constant:jam ample.punctuation:) ample.punctuation:]
+32  ample.keyword:property ample.variable:localNotes ample.punctuation:: ample.blocktype:Notes
+34  ample.punctuation:#[ ample.directive:MinValue ample.punctuation:( ample.number:1 ample.punctuation:) ample.punctuation:, ample.directive:MaxValue ample.punctuation:( ample.number:16 ample.punctuation:) ample.punctuation:, ample.directive:Step ample.punctuation:( ample.number:1 ample.punctuation:) ample.punctuation:]
+35  ample.keyword:property ample.variable:copies ample.punctuation:: ample.blocktype:Int ample.operator:= ample.number:3
+37  ample.keyword:property ample.variable:spacing ample.punctuation:: ample.blocktype:Duration ample.operator:= ample.number:1 ample.unit:bar
+39  ample.keyword:output ample.variable:notes ample.punctuation:: ample.blocktype:Notes
+41  ample.keyword:process ample.punctuation:{
+42  ample.directive:let ample.variable:n ample.operator:= ample.helper:connected ample.punctuation:( ample.declaration:source ample.punctuation:) ample.operator:? ample.declaration:source ample.punctuation:: ample.declaration:localNotes
+43  ample.control:for ample.declaration:i ample.control:in ample.number:0 ample.operator:.. ample.declaration:copies ample.punctuation:{
+44  ample.control:emit ample.declaration:n ample.operator:|> ample.function:shift ample.punctuation:( ample.declaration:i ample.operator:* ample.declaration:spacing ample.punctuation:)

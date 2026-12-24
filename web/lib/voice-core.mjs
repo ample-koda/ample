@@ -2,9 +2,11 @@
 // Shared corpus: spec-tests/voice-core/cases.json (voices exactly, levels within 1e-9). @ample:voice-core
 // M, the last argument of every function that makes a level or a pitch: the block's maths (sample-math.mjs, #2515), required (#2707)
 import { requireMath } from './sample-math.mjs';
+import { VoiceFate, fateOnDuplicate, fateOnNewNote } from './voice-rules.mjs';
 
 export const MAX_POLYPHONY = 512;
-export const DEFAULT_SETTINGS = { polyphony: 16, mode: 'poly', priority: 'last', steal: 'oldest', glide: 'off', glideFrames: 0, glideCurve: 'linear', releaseFrames: 0, accentThreshold: 128 };
+export const DEFAULT_SETTINGS = { polyphony: 16, mode: 'poly', priority: 'last', steal: 'oldest', glide: 'off', glideFrames: 0, glideCurve: 'linear', releaseFrames: 0, accentThreshold: 128,
+  rules: null, fadeFrames: 0 };
 export const DEFAULT_ENVELOPE = {
   delay: 0, attack: 2, hold: 0, decay: 200, sustain: 1, release: 50, attackCurve: 'linear', decayCurve: 'exponential', releaseCurve: 'exponential',
   tension: 0.5, retrigger: 'zero', velocityAmount: 0, velocityAttack: 0, keyScaling: 0, start: 0, velocityCurve: 'linear', noteEnd: 'release',
@@ -22,7 +24,10 @@ const merged = (cache, defaults, o) => {
 const mergedEnv = (o) => merged(MERGED_ENVELOPES, DEFAULT_ENVELOPE, o), mergedSettings = (o) => merged(MERGED_SETTINGS, DEFAULT_SETTINGS, o);
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 
-/** The voice stretches of events [{ frame, kind: on|off|pedalDown|pedalUp, note, velocity }] (twin of VoiceAllocator.Allocate). */
+/**
+ * The voice stretches of events [{ frame, kind: on|off|pedalDown|pedalUp, note, velocity, channel, id }] (twin of VoiceAllocator.Allocate). channel and id (the number
+ * of the note, the same for its start and its end) are read with settings.rules only (voice-rules.mjs); a stretch then has its source, cut and fadeAt.
+ */
 export function allocateVoices(events, settings, M) {
   requireMath(M);
   const s = { ...DEFAULT_SETTINGS, ...settings };
@@ -35,6 +40,27 @@ function poly(events, s, M) {
   let pedal = false, lastNote = -1, lastIndex = -1, lastOff = -Infinity;
   const close = (o, gateOff) => { o.gateOff = Math.min(o.gateOff, gateOff); o.held = false; result[o.index] = { ...result[o.index], gateOff: o.gateOff }; };
   const accent = (v) => v >= s.accentThreshold;
+  const sounds = (o, frame) => o.silent > frame && (o.held || o.gateOff + s.releaseFrames > frame);
+  const suffer = (o, frame, fate) => {
+    if (o.silent <= frame) return;   // cut already
+    if (fate === VoiceFate.Release) close(o, frame);
+    else if (fate === VoiceFate.Cut) {
+      o.held = false;   // the gate stays as it is: the sound keeps its level while it falls silent in a moment, also with a release of 0
+      o.silent = frame;
+      result[o.index] = { ...result[o.index], end: frame, cut: true };
+    } else if (fate === VoiceFate.Fade && result[o.index].fadeAt === undefined) {
+      o.silent = frame + s.fadeFrames;
+      result[o.index] = { ...result[o.index], fadeAt: frame };
+    }
+  };
+  // the rules of a tracker: what a new note does to the notes that started before it on its channel
+  const meet = (e) => {
+    for (const o of slots) {
+      if (!o || o.channel !== (e.channel ?? 0) || o.start >= e.frame || !sounds(o, e.frame)) continue;
+      suffer(o, e.frame, fateOnDuplicate(s.rules, o.note, 0, e.note, 0));
+      suffer(o, e.frame, fateOnNewNote(s.rules));
+    }
+  };
   for (const e of events) {
     if (e.kind === 'pedalDown') pedal = true;
     else if (e.kind === 'pedalUp') {
@@ -42,14 +68,17 @@ function poly(events, s, M) {
       for (const o of slots) if (o && o.held && sustained.has(o.note)) close(o, e.frame);
       sustained.clear();
     } else if (e.kind === 'off') {
-      const o = slots.filter((x) => x && x.held && x.note === e.note).sort((a, b) => a.start - b.start)[0];
+      const o = s.rules && e.id !== undefined ? slots.find((x) => x && x.held && x.id === e.id)
+        : slots.filter((x) => x && x.held && x.note === e.note).sort((a, b) => a.start - b.start)[0];
       if (!o) continue;
       if (pedal) sustained.add(e.note); else close(o, e.frame);
       lastOff = e.frame;
     } else {
       let slot = -1;
-      if (s.steal === 'same') slot = slots.findIndex((x) => x && x.note === e.note && (x.held || x.gateOff + s.releaseFrames > e.frame));
-      if (slot < 0) slot = slots.findIndex((x) => !x || (!x.held && x.gateOff + s.releaseFrames <= e.frame));
+      const overlapping = slots.some((x) => x && x.held && x.silent > e.frame) || lastOff === e.frame;
+      if (s.rules) meet(e);
+      if (s.steal === 'same') slot = slots.findIndex((x) => x && x.note === e.note && sounds(x, e.frame));
+      if (slot < 0) slot = slots.findIndex((x) => !x || !sounds(x, e.frame));
       if (slot < 0) {
         const busy = [...slots.keys()];
         slot = s.steal === 'quietest'
@@ -57,13 +86,16 @@ function poly(events, s, M) {
           : busy.sort((a, b) => slots[a].start - slots[b].start || a - b)[0];
       }
       const old = slots[slot];
-      if (old) { result[old.index] = { ...result[old.index], end: e.frame, gateOff: Math.min(old.gateOff, e.frame) }; sustained.delete(old.note); }
-      const overlapping = slots.some((x) => x && x.held) || lastOff === e.frame;
+      if (old && old.silent > e.frame) {
+        result[old.index] = { ...result[old.index], end: e.frame, gateOff: Math.min(old.gateOff, e.frame) };
+        sustained.delete(old.note);
+      }
       const glideFrom = (s.glide === 'always' && lastNote >= 0) || (s.glide === 'legato' && overlapping && lastNote >= 0) ? lastNote : -1;
-      slots[slot] = { slot, start: e.frame, note: e.note, velocity: e.velocity, index: result.length, gateOff: MAX, held: true };
+      slots[slot] = { slot, start: e.frame, note: e.note, velocity: e.velocity, index: result.length, gateOff: MAX, held: true, silent: MAX,
+        channel: e.channel ?? 0, id: e.id };
       // a glide starts from the pitch the last note had reached, which is not its note while its own glide still runs (owner 2026-12-01)
       const glideStart = glideFrom >= 0 && lastIndex >= 0 ? pitchAt(result[lastIndex], e.frame, s, M) : undefined;
-      const from = glideStart === undefined ? {} : { glideStart };
+      const from = { ...(glideStart === undefined ? {} : { glideStart }), ...(s.rules && e.id !== undefined ? { source: e.id } : {}) };
       result.push({ slot, start: e.frame, end: MAX, gateOff: MAX, note: e.note, velocity: e.velocity, retrigger: true, glideFrom, accent: accent(e.velocity), ...from });
       lastNote = e.note;
       lastIndex = result.length - 1;
@@ -206,7 +238,8 @@ export function envelopeTimes(segments, envelope, rate, M) {
   const e = { ...DEFAULT_ENVELOPE, ...envelope }, times = [], lastOfSlot = new Map();
   segments.forEach((s, i) => {
     let start = s.start, level = 0;
-    if (lastOfSlot.has(s.slot)) {
+    // a voice that a new note made fade has nothing left to go on from: the next note on it starts from silence
+    if (lastOfSlot.has(s.slot) && segments[lastOfSlot.get(s.slot)].fadeAt === undefined) {
       const prev = lastOfSlot.get(s.slot), [prevStart, prevGate, prevLevel] = times[prev], p = segments[prev];
       const legato = !s.retrigger || (e.retrigger === 'legato' && p.gateOff >= s.start);
       const now = envelopeLevel(e, s.start - prevStart, prevGate === MAX ? MAX : prevGate - prevStart, rate, p.velocity, p.note, prevLevel, M);

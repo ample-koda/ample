@@ -1,0 +1,66 @@
+namespace Ample.Serendipity;
+
+/// <summary>
+/// The acts of the history as a person does them in the window: each one asks what it needs (a name, unsaved work, a dangerous act's acceptance), runs, reloads
+/// the open files when their text changed and says what happened. The Branches tab and the graph call these and nothing else.
+/// </summary>
+public interface IHistoryActions
+{
+    /// <summary>The checkpoint dialog.</summary>
+    /// <returns>When it is done or given up.</returns>
+    Task CheckpointAsync();
+
+    /// <summary>Saves the open files and makes a checkpoint with a name that is known already; no dialog.</summary>
+    /// <param name="message">The name of the checkpoint.</param>
+    /// <returns>True when one was made.</returns>
+    Task<bool> CheckpointWithAsync(string message);
+
+    /// <summary>Goes to a revision: to the branch that ends there, a choice when there are several, or a new branch.</summary>
+    /// <param name="nodeId">The revision.</param>
+    /// <returns>When it is done or given up.</returns>
+    Task GoToNodeAsync(string nodeId);
+
+    /// <summary>Goes to the tip of a branch.</summary>
+    /// <param name="line">The branch.</param>
+    /// <returns>When it is done or given up.</returns>
+    Task GoToLineAsync(string line);
+
+    /// <summary>Asks for a name and makes a branch at a revision.</summary>
+    /// <param name="nodeId">The revision.</param>
+    /// <param name="andGo">Whether to go there too.</param>
+    /// <returns>True when the branch was made (and gone to).</returns>
+    Task<bool> ForkFromAsync(string nodeId, bool andGo);
+
+    /// <summary>Asks for a name and tags a revision.</summary>
+    /// <param name="nodeId">The revision.</param>
+    /// <returns>When it is done or given up.</returns>
+    Task TagAsync(string nodeId);
+
+    /// <summary>Asks where a tag goes and moves it (a dangerous act).</summary>
+    /// <param name="tag">The tag.</param>
+    /// <returns>When it is done or given up.</returns>
+    Task MoveTagAsync(string tag);
+
+    /// <summary>Removes a tag (a dangerous act).</summary>
+    /// <param name="tag">The tag.</param>
+    /// <returns>When it is done or given up.</returns>
+    Task RemoveTagAsync(string tag);
+
+    /// <summary>Shows what garage would change in studio and makes it the main branch.</summary>
+    /// <returns>When it is done or given up.</returns>
+    Task PromoteAsync();
+
+    /// <summary>Drops a branch (a dangerous act; it can be brought back).</summary>
+    /// <param name="line">The branch.</param>
+    /// <returns>When it is done or given up.</returns>
+    Task DropLineAsync(string line);
+
+    /// <summary>Brings a dropped branch back.</summary>
+    /// <param name="line">The branch.</param>
+    /// <returns>When it is done.</returns>
+    Task BringBackAsync(string line);
+
+    /// <summary>Removes the content of unreachable revisions (a dangerous act).</summary>
+    /// <returns>When it is done or given up.</returns>
+    Task CleanupAsync();
+}

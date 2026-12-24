@@ -1,0 +1,19 @@
+1: 0+24 comment
+2: 0+11 keyword, 12+6 text, 19+1 punctuation, 21+5 ampleWord, 27+1 number, 30+5 keyword, 36+2 number, 40+11 keyword, 52+6 number, 59+1 punctuation
+3: 0+8 keyword, 9+1 punctuation, 11+7 parameter, 19+3 keyword, 24+7 parameter, 32+3 keyword, 37+7 parameter, 45+3 keyword, 50+7 parameter, 58+2 keyword, 62+6 parameter, 69+2 keyword, 73+10 parameter, 84+3 keyword, 89+6 parameter, 96+4 keyword, 101+1 punctuation
+4: 0+5 blockType, 6+5 name, 12+2 keyword, 15+1 number, 17+3 keyword, 21+2 number, 24+2 keyword, 27+8 text, 36+1 punctuation
+5: 2+7 parameter
+6: 0+1 punctuation
+7: 0+4 blockType, 5+4 name, 10+1 punctuation
+8: 2+4 keyword, 7+6 name, 13+1 punctuation, 14+5 property, 20+2 operator, 23+5 port
+9: 0+1 punctuation
+10: 0+9 blockType, 10+6 name, 17+1 punctuation
+11: 0+1 punctuation
+12: 0+5 blockType, 6+3 name, 10+1 punctuation
+13: 2+4 keyword, 7+5 name, 12+1 punctuation, 13+5 property, 19+2 operator, 22+6 port
+14: 2+4 keyword, 7+4 name, 11+1 punctuation, 12+5 property, 18+2 operator, 21+6 port
+15: 0+1 punctuation
+16: 0+6 blockType, 7+6 name, 14+4 keyword, 19+1 punctuation
+17: 2+4 keyword, 7+3 name, 10+1 punctuation, 11+5 property, 17+2 operator, 20+5 port
+18: 0+1 punctuation
+19: 0+6 keyword, 7+5 name, 13+3 number, 17+2 number

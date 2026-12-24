@@ -103,7 +103,7 @@ internal static class PluginRender
                 file = f.FileHash,
                 uid = f.UniqueId,
                 bits = f.Bits,
-                host = ForeignHostRevision,
+                host = f.Format == "vst3" && !plugin.OldHost ? Vst3HostRevision : ForeignHostRevision,
             })
             : JsonSerializer.Serialize(new { standard = StandardPlugins.Standard, plugin = plugin.Id, version = plugin.Version, files, host = NativeHostRevision });
     }
@@ -115,12 +115,15 @@ internal static class PluginRender
     /// </summary>
     internal const string ForeignHostRevision = "3";
 
+    /// <summary>The revision for a VST3 plugin with the right host (from ample 4); with the old host it keeps <see cref="ForeignHostRevision"/>.</summary>
+    internal const string Vst3HostRevision = "4";
+
     /// <summary>The revision for a plugin of the Standard itself: unchanged, it ignores an event kind it does not know and the files of its own folder are in the print.</summary>
     internal const string NativeHostRevision = "1";
 
     /// <summary>Keeps what a take was made with, so a computer without the plugin (or with another build of it) can still play the take.</summary>
     public static void Remember(InstalledPlugin plugin, IBlockRenderer renderer, RenderRequest request) =>
-        PluginToolprints.Write(request.ProjectRoot, plugin.Id, new StoredToolprint(
+        PluginToolprints.Write(request.ProjectRoot, plugin.PrintName, new StoredToolprint(
             plugin.Id, renderer.Id, renderer.Version, renderer.Determinism, renderer.ToolprintJson, plugin.Name, plugin.Foreign?.VersionText is { Length: > 0 } t ? t : plugin.Version));
 
     /// <summary>Renders the block through the plugin; the audio is the block's length plus the latency of the plugin plus the tail asked for.</summary>
@@ -137,8 +140,9 @@ internal static class PluginRender
         double tailSeconds = double.TryParse(StandardHost.Value(request.Block, "tail"), NumberStyles.Float, CultureInfo.InvariantCulture, out double t) && double.IsFinite(t)
             ? Math.Clamp(t, 0, 60) : 0;
         List<(int At, bool On, int Note, int Velocity)> events = NoteEvents.Of(request, length);
-        double tempo = 60.0 * request.SampleRate * request.BeatsPerBar / request.SamplesPerBar;
         PluginTimeline timeline = PluginTimeline.Of(request);
+        // the tempo the plugin starts with; the transport events say every later one
+        double tempo = request.Span is null ? 60.0 * request.SampleRate * request.BeatsPerBar / request.SamplesPerBar : timeline.Tempo;
         List<(int At, int Number, int Value)> controllers = PluginExpression.Of(request, length);
         int nextController = 0;
         PluginSetup setup = new(request.SampleRate, Block, tempo, request.Seed & long.MaxValue, sent, state);

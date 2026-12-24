@@ -1,0 +1,40 @@
+1  keyword:composition string:"tracker" punctuation:{ ample-word:ample number:4 keyword:tempo number:125 keyword:tempo number:140 keyword:at number:9 keyword:over number:2 keyword:meter number:7 operator:/ number:8 keyword:at number:17 keyword:master-seed number:1 punctuation:}
+3  comment:# a module inside the song: ever~92
+4  typeName:tracker variableName:lamp keyword:at number:1 keyword:for number:8 punctuation:{
+5  propertyName:source punctuation:{
+6  keyword:tracker number:1
+7  keyword:title string:"Signal lamp" comment:# a remark
+8  keyword:artist string:"Nobody"
+9  keyword:format propertyName:it
+10  keyword:profile propertyName:impulse-tracker-2.14 propertyName:+plugin-default-program-and-bank~33
+11  keyword:flags propertyName:stereo propertyName:linear-slides propertyName:instruments
+12  keyword:speed number:6 propertyName:tempo number:125 propertyName:volume number:96
+13  keyword:rows-per-beat number:4 propertyName:rows-per-measure number:16
+14  keyword:channel number:1 string:"Bass" propertyName:pan number:96 propertyName:volume number:60 propertyName:color number:#3A8FD0
+15  keyword:channel number:2 string:"Lead" propertyName:pan number:160 propertyName:muted
+16  keyword:sample number:1 string:"saw" propertyName:file string:"samples/saw.wav" propertyName:rate number:44100 propertyName:volume number:64 propertyName:loop number:0..200 propertyName:vibrato propertyName:speed number:5 propertyName:depth number:6 propertyName:sweep number:30 propertyName:wave propertyName:sine
+17  keyword:sample number:2 string:"bell" propertyName:opl number:21 number:31 number:4F number:00 number:F2 number:D2 number:52 number:73 number:00 number:00 number:0C number:00 propertyName:rate number:8363 propertyName:volume number:64
+18  keyword:instrument number:1 string:"Bass" punctuation:{
+19  propertyName:map typeName:C-0..B-4 punctuation:= number:1
+20  propertyName:map typeName:C-5..B-9 punctuation:= number:2
+21  propertyName:nna propertyName:continue propertyName:dct propertyName:off propertyName:dca propertyName:cut propertyName:fadeout number:32
+22  propertyName:volume-envelope propertyName:on propertyName:sustain number:1..1 punctuation:{ number:0:64 number:20:40 number:60:0 punctuation:}
+23 x8  punctuation:}
+24  keyword:macros punctuation:{
+25  propertyName:sfx number:0 string:"F0F000z"
+27  keyword:message punctuation:{
+28  string:| A line that anybody wrote.
+30  keyword:pattern number:0 string:"Intro" propertyName:rows number:16 punctuation:{
+31  number:0 number:1 typeName:C-4 variableName:01 labelName:v40 operator:A06 punctuation:| number:2 typeName:C#5 variableName:01 labelName:p32 operator:G10
+32  number:4 number:1 typeName:=== variableName:.. labelName:... operator:... punctuation:| number:2 typeName:^^^
+33  number:8 number:1 typeName:... variableName:.. labelName:d02 operator:Z40 punctuation:| number:2 typeName:~~~
+34  number:12 number:1 typeName:D-4 variableName:01
+36  keyword:sequence number:1 string:"Main" punctuation:{ number:0 number:0 punctuation:}
+38  propertyName:lanes propertyName:lane1 operator:= number:1 propertyName:lane2 operator:= number:2
+39  propertyName:mute number:2
+40  propertyName:separation number:80
+43  typeName:tracker variableName:outside punctuation:{
+44  propertyName:file operator:/ punctuation:.
+47  typeName:mixer variableName:mix punctuation:{
+48  keyword:from variableName:lamp punctuation:. propertyName:audio operator:-> labelName:audio1
+49  keyword:from variableName:outside punctuation:. propertyName:audio operator:-> labelName:audio2

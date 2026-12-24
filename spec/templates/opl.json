@@ -1,0 +1,288 @@
+{
+  "id": "opl",
+  "title": "FM chip (OPL3)",
+  "category": "Instruments",
+  "class": "stable",
+  "version": "1.0",
+  "dynamic": false,
+  "pulse": {
+    "realtimeClass": [
+      "history"
+    ],
+    "note": "streaming twin (StreamingInstruments.Mda, the engine of the build); its state is saved at a bar (MdaStream.SaveState)"
+  },
+  "clientPreview": true,
+  "plugin": null,
+  "description": "The FM chip of a Sound Blaster (OPL3) as an instrument, the same chip that plays the FM instruments of a tracker: its own eight waves, envelope speeds and level steps, up to 18 notes at once (9 with four operators), left, middle or right. Needs notes; gives audio. It takes one of 12 presets, an instrument file (.sbi, .s3i) or its own op sections. For a clean modern FM sound use op sections in a synth, or mda-dx10.",
+  "inputs": [
+    {
+      "name": "notes",
+      "type": "midi",
+      "required": true
+    }
+  ],
+  "outputs": [
+    {
+      "name": "audio",
+      "type": "audio"
+    }
+  ],
+  "parameters": [
+    {
+      "name": "enabled",
+      "type": "text",
+      "default": "on",
+      "kind": "choice",
+      "options": [
+        "on",
+        "off"
+      ],
+      "doc": "Off makes silence."
+    },
+    {
+      "name": "preset",
+      "type": "text",
+      "default": "none",
+      "kind": "choice",
+      "options": [
+        "none",
+        "electric-piano",
+        "glass-bells",
+        "hollow-organ",
+        "brass-stab",
+        "plucked-string",
+        "round-bass",
+        "growl-bass",
+        "soft-pad",
+        "reed",
+        "marimba",
+        "square-lead",
+        "wide-organ"
+      ],
+      "doc": "A sound to start from; what the op and voice sections write goes over it. none: the defaults of the op section, two plain sine operators. Not read when the block has a file."
+    },
+    {
+      "name": "file",
+      "type": "text",
+      "default": "",
+      "kind": "file",
+      "accept": [
+        ".sbi",
+        ".s3i",
+        ".txt"
+      ],
+      "placeholder": "choose an .sbi or .s3i file of the project",
+      "doc": "An FM instrument of the project (.sbi, .s3i, or a text file with 12 or 24 bytes), or the bytes themselves: file \"21 31 4F 00 F2 D2 52 73 00 00 0C 00\". A block with a file has no op sections; voice may still be written."
+    },
+    {
+      "name": "gain",
+      "type": "text",
+      "default": "0 dB",
+      "kind": "number",
+      "unit": "dB",
+      "min": -36,
+      "max": 24,
+      "doc": "Output level. 0 dB is the level a tracker gives the chip."
+    },
+    {
+      "name": "ties",
+      "type": "text",
+      "default": "join",
+      "kind": "choice",
+      "options": [
+        "join",
+        "ample-legacy-v0.1.32"
+      ],
+      "doc": "Where a note tied over a bar line goes on. join: the next piece goes on with the note when it starts within two samples of its end. ample-legacy-v0.1.32: only on the exact sample, as the synth of ample 1."
+    }
+  ],
+  "sections": [
+    {
+      "kind": "op",
+      "label": "number",
+      "options": [
+        {
+          "name": "ratio",
+          "kind": "number",
+          "min": 0,
+          "max": 15,
+          "default": "1",
+          "doc": "The frequency of the operator against the note: 1 is the note, 2 an octave higher. As the chip has it: 0 is a half, 11 is 10, 13 is 12, 14 and 15 are 15."
+        },
+        {
+          "name": "level",
+          "kind": "number",
+          "min": 0,
+          "max": 63,
+          "default": "12",
+          "doc": "How much quieter the operator is, in steps of 0.75 dB: 0 is the loudest, 63 nearly silent. For an operator that bends another one it is the brightness."
+        },
+        {
+          "name": "attack",
+          "kind": "number",
+          "min": 0,
+          "max": 15,
+          "default": "15",
+          "doc": "How fast the operator comes up: 15 is at once, 1 takes seconds, 0 never starts."
+        },
+        {
+          "name": "decay",
+          "kind": "number",
+          "min": 0,
+          "max": 15,
+          "default": "4",
+          "doc": "How fast it falls to the sustain level: 15 is the fastest, 0 stays up."
+        },
+        {
+          "name": "sustain",
+          "kind": "number",
+          "min": 0,
+          "max": 15,
+          "default": "4",
+          "doc": "How much quieter the held level is, in steps of 3 dB: 0 is as loud as the peak, 15 is silence."
+        },
+        {
+          "name": "release",
+          "kind": "number",
+          "min": 0,
+          "max": 15,
+          "default": "6",
+          "doc": "How fast it dies away after the key goes up: 15 is the fastest, 0 goes on for ever."
+        },
+        {
+          "name": "wave",
+          "kind": "number",
+          "min": 0,
+          "max": 7,
+          "default": "0",
+          "doc": "The wave: 0 sine, 1 half sine, 2 rectified sine, 3 quarter sine, 4 double sine, 5 double rectified sine, 6 square, 7 sawtooth."
+        },
+        {
+          "name": "key-scale-level",
+          "kind": "number",
+          "min": 0,
+          "max": 3,
+          "default": "0",
+          "doc": "How much quieter higher notes are: 0 not, 2 a little (1.5 dB per octave), 1 more (3 dB), 3 most (6 dB). The numbers are the chip's."
+        },
+        {
+          "name": "tremolo",
+          "kind": "choice",
+          "options": [
+            "on",
+            "off"
+          ],
+          "default": "off",
+          "doc": "The volume moves 3.7 times a second (how deep: voice tremolo-depth)."
+        },
+        {
+          "name": "vibrato",
+          "kind": "choice",
+          "options": [
+            "on",
+            "off"
+          ],
+          "default": "off",
+          "doc": "The pitch moves 6.1 times a second (how deep: voice vibrato-depth)."
+        },
+        {
+          "name": "sustained",
+          "kind": "choice",
+          "options": [
+            "on",
+            "off"
+          ],
+          "default": "off",
+          "doc": "on: the operator holds its sustain level until the key goes up. off: it goes on dying away at the speed of release while the key is down, as a plucked sound."
+        },
+        {
+          "name": "scale-rate",
+          "kind": "choice",
+          "options": [
+            "on",
+            "off"
+          ],
+          "default": "off",
+          "doc": "The envelope runs faster for higher notes."
+        }
+      ]
+    },
+    {
+      "kind": "voice",
+      "label": "none",
+      "options": [
+        {
+          "name": "connection",
+          "kind": "choice",
+          "options": [
+            "fm",
+            "add",
+            "4op-fm-fm",
+            "4op-am-fm",
+            "4op-fm-am",
+            "4op-am-am"
+          ],
+          "default": "fm",
+          "doc": "How the operators are joined. fm: 1 bends 2. add: both are heard. With four operators (op 3 and 4): fm-fm is a chain of four; am-fm is 1 beside the chain 2, 3, 4; fm-am is two pairs; am-am is 1, the pair 2 and 3, and 4. Without this line it is the connection of the file or the preset."
+        },
+        {
+          "name": "feedback",
+          "kind": "number",
+          "min": 0,
+          "max": 7,
+          "default": "0",
+          "doc": "How much operator 1 goes back into itself: from a sine at 0 to noise at 7. Without this line it is the value of the file or the preset."
+        },
+        {
+          "name": "voices",
+          "kind": "number",
+          "min": 1,
+          "max": 18,
+          "default": "18",
+          "doc": "How many notes sound at once; with four operators at most 9, which is then also what it is without this line. The oldest note stops for a new one."
+        },
+        {
+          "name": "tremolo-depth",
+          "kind": "choice",
+          "options": [
+            "low",
+            "high"
+          ],
+          "default": "low",
+          "doc": "low is 1 dB, high is 4.8 dB, for every operator with tremolo on."
+        },
+        {
+          "name": "vibrato-depth",
+          "kind": "choice",
+          "options": [
+            "low",
+            "high"
+          ],
+          "default": "low",
+          "doc": "low is 7 cents, high is 14 cents, for every operator with vibrato on."
+        },
+        {
+          "name": "tuning",
+          "kind": "text",
+          "default": "",
+          "doc": "A Scala file (.scl) of the project that gives every key its pitch. Empty: twelve equal steps."
+        },
+        {
+          "name": "tuning-root",
+          "kind": "number",
+          "min": 0,
+          "max": 127,
+          "default": "60",
+          "doc": "The key that keeps its pitch with a tuning; the scale counts from it."
+        }
+      ]
+    }
+  ],
+  "innerGraph": null,
+  "status": "provisional",
+  "since": "1.0",
+  "example": "composition \"FM chip\" { ample 4  tempo 110  master-seed 1 }\n\nmidi-clip melody {\n  notes \"1:0:0.5:60:100 1:0.5:0.5:64:90 1:1:1:67:100 1:2:0.5:72:110 1:2.5:0.5:67:90 1:3:1:64:100\"\n  bars 1\n}\n\nopl bells {\n  from melody.notes -> notes\n  op 1 { ratio 2  level 40  attack 15  decay 4  sustain 8  release 5 }\n  op 2 { ratio 1  level 0  attack 15  decay 5  sustain 10  release 6 }\n  voice { connection fm  feedback 4 }\n  gain -6 dB\n}\n\nmaster output {\n  from bells.audio -> audio\n}\n",
+  "needs": [],
+  "soundSource": true,
+  "strictChoices": true
+}

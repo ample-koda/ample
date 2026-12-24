@@ -25,6 +25,11 @@ internal static class AmpleContentType
     [FileExtension(".amplec")]
     [ContentType(Name)]
     internal static FileExtensionToContentTypeDefinition Component = null!;
+
+    [Export]
+    [FileExtension(".ampletracker")]
+    [ContentType(Name)]
+    internal static FileExtensionToContentTypeDefinition Tracker = null!;
 }
 
 [ContentType(AmpleContentType.Name)]

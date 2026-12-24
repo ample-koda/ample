@@ -10,7 +10,7 @@ namespace Ample.Serendipity;
 public sealed record SongControl(string Block, string Output, string Type, string Label);
 
 /// <summary>
-/// Steering a parameter with a control (plan task C1, web control-choice.js): the controls of the song are the outputs whose type is a control; the choice is written as a
+/// Steering a parameter with a control (plan task C1, web/lib/control-choices.mjs): the controls of the song are the outputs whose type is a control; the choice is written as a
 /// connection from that output to the control input the parameter has (<c>from sweep.level -> cutoff</c>), and taken out again with Disconnect. Pure, tested without a window.
 /// </summary>
 public static class ControlSteering

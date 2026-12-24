@@ -1,0 +1,32 @@
+composition "again" { ample 2  tempo 112  master-seed 8 }
+
+# the line is written once; every placement begins with its first note
+midi-clip line at 1 for 2, 5 for 2, 7 for 2 {
+  notes 1:0:1:45:100 1:1.5:0.5:45:80 1:2:1:48:96 2:0:1:43:100 2:2:1:41:92
+  placements restart
+}
+
+midi-clip chords at 1 for 8 {
+  chords Am F C G
+}
+
+synth bass at 1 for 2, 5 for 2, 7 for 2 {
+  wave saw
+  gain -10 dB
+  from line.notes -> notes
+}
+
+synth pad at 1 for 8 {
+  wave triangle
+  gain -16 dB
+  from chords.notes -> notes
+}
+
+mixer mix {
+  from bass.audio -> audio1
+  from pad.audio -> audio2
+}
+
+master out {
+  from mix.audio -> audio
+}

@@ -267,8 +267,11 @@ internal sealed class MacroRenderer : IBlockRenderer
     {
         int moduleLength = MutableResampler.SourceLength(outL.Length, ModuleRate, rate);
         (float[] l48, float[] r48) = RenderModule(k, notes, rate, seed, moduleLength, cv, userData, token);
-        MutableResampler.Resample(l48, ModuleRate, outL, rate, token);
-        MutableResampler.Resample(r48, ModuleRate, outR, rate, token);
+        // the two channels apart: each is resampled alone, so side by side gives the same samples
+        Parallel.Invoke(
+            new ParallelOptions { CancellationToken = token },
+            () => MutableResampler.Resample(l48, ModuleRate, outL, rate, token),
+            () => MutableResampler.Resample(r48, ModuleRate, outR, rate, token));
     }
 
     /// <summary>One note given to a voice, in samples of the module (48 kHz): the trigger and the level from <c>On</c> to <c>Off</c>. The
@@ -340,9 +343,17 @@ internal sealed class MacroRenderer : IBlockRenderer
         private int edge, slot, iterations;
         private float loudness;
 
+        // a voice that a keyboard plays (plan M25): what the key says, instead of slots
+        private readonly bool byHand;
+        private bool handDown, handStruck, handHigh;
+        private float handPitch, handLoudness, nextPitch, nextLoudness;
+        private float handOpen;   // a module that runs free has no gate: the key opens and closes it
+
         /// <summary>Initializes the voice <paramref name="v"/> of a plan.</summary>
-        public VoiceRun(Knobs k, CvInputs cv, List<Slot> slots, int v, int rate, ulong seed, Func<int, byte[]?>? userData)
+        public VoiceRun(Knobs k, CvInputs cv, List<Slot> slots, int v, int rate, ulong seed, Func<int, byte[]?>? userData, bool byHand = false)
         {
+            this.byHand = byHand;
+            handPitch = nextPitch = 60.0f;
             this.k = k;
             this.cv = cv;
             this.slots = slots;
@@ -392,6 +403,53 @@ internal sealed class MacroRenderer : IBlockRenderer
         /// <summary>Gets the samples of the last block.</summary>
         public int Count { get; private set; }
 
+        /// <summary>Gets the key this voice plays by hand, or -1.</summary>
+        public int Key { get; private set; } = -1;
+
+        /// <summary>A key goes down: the voice is struck at the next block; one that is still held falls for a block first, as between two notes of a take.</summary>
+        /// <param name="key">The key.</param>
+        /// <param name="velocity">The velocity.</param>
+        public void Down(int key, int velocity)
+        {
+            Key = key;
+            nextPitch = key;
+            nextLoudness = Loudness(velocity, k.Velocity);
+            handDown = handStruck = true;
+        }
+
+        /// <summary>The key goes up.</summary>
+        public void Up()
+        {
+            Key = -1;
+            handDown = false;
+        }
+
+        /// <summary>Passes a block without playing it (a voice that has rung out).</summary>
+        public void Rest()
+        {
+            Start = Pos;
+            Count = Block;
+            Pos += Block;
+            Array.Clear(Left);
+            Array.Clear(Right);
+        }
+
+        // the trigger of this block, from the key
+        private bool Hand()
+        {
+            bool high = handDown && !(handStruck && handHigh);
+            if (high && handStruck)
+            {
+                handStruck = false;
+                (handPitch, handLoudness) = (nextPitch, nextLoudness);
+                loudness = handLoudness;
+            }
+
+            handHigh = high;
+            patch.Note = handPitch + (k.Tune / 100.0f) + (12.0f * k.Octave);
+            return high;
+        }
+
         /// <summary>Renders the next block into <see cref="Left"/> and <see cref="Right"/>.</summary>
         /// <param name="token">Stops a long render.</param>
         public void Step(CancellationToken token = default)
@@ -412,7 +470,7 @@ internal sealed class MacroRenderer : IBlockRenderer
                 patch.Note = (slots.Count > 0 ? slots[0].Pitch : 60.0f) + (k.Tune / 100.0f) + (12.0f * k.Octave);
             }
 
-            bool triggerHigh = current is not null && pos < current.Off - Ahead;
+            bool triggerHigh = byHand ? Hand() : current is not null && pos < current.Off - Ahead;
 
             // trigger-in is read the delay ahead, like the notes, so its edges sound at their own time; the other inputs are not delayed
             m.Trigger = externalTrigger ? CvInputs.At(cv.Trigger, pos + Ahead, count, 0.6f) : triggerHigh ? 1.0f : 0.0f;
@@ -433,12 +491,18 @@ internal sealed class MacroRenderer : IBlockRenderer
                 }
             }
 
-            m.Level = cv.Level is not null ? CvInputs.At(cv.Level, pos, count, 0.6f) : heard is not null ? heard.Loudness : 0.0f;
+            m.Level = cv.Level is not null ? CvInputs.At(cv.Level, pos, count, 0.6f) : heard is not null ? heard.Loudness : handDown ? handLoudness : 0.0f;
             patch.Harmonics = Follow(k.HarmonicsCurve, pos, rate, k.Harmonics);
             patch.Timbre = Follow(k.TimbreCurve, pos, rate, k.Timbre);
             patch.Morph = Follow(k.MorphCurve, pos, rate, k.Morph);
             voice.Render(patch, m, outBlock.AsSpan(0, count), auxBlock.AsSpan(0, count));
             float scale = (k.Mode == Mode.Ping || k.Mode == Mode.Free) && cv.Level is null ? loudness / 32768.0f : 1.0f / 32768.0f;
+            if (byHand && k.Mode == Mode.Free)
+            {
+                handOpen += ((handDown ? 1.0f : 0.0f) - handOpen) * 0.2f;
+                scale *= handOpen;
+            }
+
             for (int i = 0; i < count; i++)
             {
                 // the module's output stage inverts (the samples are written with a gain of -32767)
@@ -464,7 +528,19 @@ internal sealed class MacroRenderer : IBlockRenderer
     /// note sounds on its own sample and not on the next block edge; notes on the block grid render as the module does.
     /// </remarks>
     internal static (float[] Left, float[] Right) RenderModule(Knobs k, IReadOnlyList<Note> notes, int rate, ulong seed, int length,
-        CvInputs? cv = null, Func<int, byte[]?>? userData = null, CancellationToken token = default)
+        CvInputs? cv = null, Func<int, byte[]?>? userData = null, CancellationToken token = default) =>
+        RenderModule(k, notes, rate, seed, length, cv, userData, VoicesSideBySide, token);
+
+    /// <summary>Gets the length of the stretch the voices render side by side before it is summed (module samples): about two seconds.</summary>
+    internal const int SideBySideStretch = 96000;
+
+    // the voices of a module side by side when there is more than one (each voice is a state of its own: they meet only in the sum)
+    private const bool VoicesSideBySide = true;
+
+    /// <summary>The same; with <paramref name="sideBySide"/> the voices render on threads of their own, a stretch at a time, and every sample is summed in the
+    /// order of the voices as one after the other sums it (the same samples: a float sum depends on its order, and that order is kept).</summary>
+    internal static (float[] Left, float[] Right) RenderModule(Knobs k, IReadOnlyList<Note> notes, int rate, ulong seed, int length,
+        CvInputs? cv, Func<int, byte[]?>? userData, bool sideBySide, CancellationToken token = default)
     {
         cv ??= CvInputs.None;
 
@@ -472,6 +548,13 @@ internal sealed class MacroRenderer : IBlockRenderer
         int voices = VoicesOf(k, cv);
         List<Slot>[] plan = Plan(k, notes, rate, length, voices);
         float[] left = new float[length], right = new float[length];
+        int[] playing = [.. Enumerable.Range(0, voices).Where(v => Plays(k, cv, plan[v], v))];
+        if (sideBySide && playing.Length > 1)
+        {
+            SideBySide([.. playing.Select(v => new VoiceRun(k, cv, plan[v], v, rate, seed, userData))], left, right, length, token);
+            return (left, right);
+        }
+
         for (int v = 0; v < voices; v++)
         {
             if (!Plays(k, cv, plan[v], v)) continue;
@@ -490,6 +573,50 @@ internal sealed class MacroRenderer : IBlockRenderer
         }
 
         return (left, right);
+    }
+
+    // each voice renders a stretch into its own buffer (a step can run a block past the stretch: what lies past it is kept for the next one), then each sample
+    // of the stretch is summed voice by voice in the order of the plan, as the loop of RenderModule adds them
+    private static void SideBySide(VoiceRun[] runs, float[] left, float[] right, int length, CancellationToken token)
+    {
+        const int Room = SideBySideStretch + (4 * PlaitsDsp.BlockSize);
+        float[][] bl = [.. runs.Select(_ => new float[Room])], br = [.. runs.Select(_ => new float[Room])];
+        ParallelOptions options = new() { CancellationToken = token };
+        for (long from = 0; from < length; from += SideBySideStretch)
+        {
+            long to = Math.Min(length, from + SideBySideStretch), start = from;
+            Parallel.For(0, runs.Length, options, v =>
+            {
+                VoiceRun run = runs[v];
+                while (run.Pos < to)
+                {
+                    run.Step(token);
+                    for (int i = 0; i < run.Count; i++)
+                    {
+                        long at = run.Start + i;
+                        if (at < start || at >= length) continue;   // before the stretch: only before the take (a trigger ahead), never summed
+                        bl[v][at - start] = run.Left[i];
+                        br[v][at - start] = run.Right[i];
+                    }
+                }
+            });
+            int n = (int)(to - from);
+            for (int v = 0; v < runs.Length; v++)
+            {
+                float[] l = bl[v], r = br[v];
+                for (int i = 0; i < n; i++)
+                {
+                    left[from + i] += l[i];
+                    right[from + i] += r[i];
+                }
+
+                // what the last step made past the stretch starts the next one; the rest is cleared (a voice writes every sample it reaches)
+                Array.Copy(l, n, l, 0, Room - n);
+                Array.Copy(r, n, r, 0, Room - n);
+                Array.Clear(l, Room - n, n);
+                Array.Clear(r, Room - n, n);
+            }
+        }
     }
 
     /// <summary>The value of a knob at a block of the module: the curve at that sample of the take, or the fixed value.</summary>

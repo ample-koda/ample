@@ -1,0 +1,17 @@
+{
+ "name": "effect-S9-surround-all",
+ "says": "with S9B a pan does not end surround, with S9A it does",
+ "id": [],
+ "text": [
+  "tracker 1", "format mptm", "channel 1 pan 128", "sample 1 file \"s/long.wav\" rate 8363 volume 64",
+  "sample 2 file \"s/long.wav\" rate 8363 volume 64 cues 100 200 300",
+  "sample 3 opl 21 31 4F 00 F2 D2 52 73 00 00 0C 00 rate 8363 volume 64",
+  "sample 4 file \"s/loop.wav\" rate 8363 volume 64 loop 0..64",
+  "sample 5 opl 21 31 4F 00 F2 D2 52 73 00 00 0C 00 rate 8363 volume 32", "instrument 1 \"\" {", "  map C-0..B-9 = 1", "}",
+  "instrument 2 \"\" {", "  map C-0..B-9 = 2", "}", "instrument 3 \"\" {", "  map C-0..B-9 = 3", "}", "instrument 4 \"\" {",
+  "  map C-0..B-9 = 4", "}", "instrument 5 \"\" {", "  map C-0..B-9 = 5", "}", "pattern 0 rows 5 {", "  0 1 C-5 01 ... S91",
+  "  1 1 ... .. ... S9B", "  2 1 ... .. ... X20", "  3 1 ... .. ... S9A", "  4 1 ... .. ... X20", "}", "sequence 1 { 0 } speed 3"
+ ],
+ "ticks": 15,
+ "expect": [{"channel": 1, "field": "surround", "from": 0, "values": [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0, 0, 0]}]
+}

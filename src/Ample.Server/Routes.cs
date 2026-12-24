@@ -29,7 +29,7 @@ public static class Routes
     private static readonly ConcurrentQueue<string> ProjectPreviewCacheOrder = new();
     internal static readonly string[] UploadExtensions =
         [".wav", ".mp3", ".flac", ".ogg", ".m4a", ".mid", ".midi", ".lyr", ".lrc", ".srt", ".txt", ".json", ".amplet", ".module", ".amplec",
-            ".sf2", ".sf3", ".sfz", ".pdf", ".png", ".jpg", ".jpeg", ".webp"];
+            .. Parser.TrackerExtensions, ".sbi", ".s3i", ".scl", ".sf2", ".sf3", ".sfz", ".pdf", ".png", ".jpg", ".jpeg", ".webp"];
     /// <summary>The value of a file parameter as it is written in the song: a path with a space or another character that cannot stand bare is put in double quotes (with \" and \ escaped), so it stays one value.</summary>
     // a baked import-amplet block gets its recipe, an unbaked one loses it (plan 4.7): only after an edit that can change the bake flag
     internal static string AfterBake(ProjectSession s, JsonElement op, string text) =>
@@ -52,7 +52,8 @@ public static class Routes
             "removeParameter" => Edits.RemoveParameter(parsed, Str(op, "block"), Str(op, "name")),
             "setSetting" => Edits.SetSetting(parsed, Str(op, "key"), Str(op, "value")),
             "removeSetting" => Edits.RemoveSetting(parsed, Str(op, "key")),
-            "addBlock" => Edits.AddBlock(parsed, s.Spec, Str(op, "blockType"), Str(op, "name"), Opt(op, "version")),
+            "addBlock" => Edits.AddBlock(parsed, s.Spec, Str(op, "blockType"), Str(op, "name"), Opt(op, "version"),
+                op.TryGetProperty("starter", out JsonElement starter) && starter.ValueKind == JsonValueKind.True),
             "removeBlock" => Edits.RemoveBlock(parsed, Str(op, "block")),
             "connect" => Edits.Connect(parsed, s.Spec, Str(op, "from"), Str(op, "output"), Str(op, "to"), Str(op, "input")),
             "disconnect" => Edits.Disconnect(parsed, Str(op, "to"), Str(op, "input")),
@@ -578,10 +579,11 @@ public static class Routes
                 flags = b.Flags,
                 b.Freeze,
                 parts = b.Parts,
-                parameters = b.Parameters.Select(p => new { p.Name, p.Value, p.Line }),
+                // from ample 4 a curve call with a space before its bracket is shown as the call, as the build reads it (the editors and the previews of the browser)
+                parameters = CurveCalls.Seen(b, parsed).Parameters.Select(p => new { p.Name, p.Value, p.Line }),
                 froms = b.Froms.Select(f => new { f.Block, f.Output, f.Input, f.Disabled }),
                 // the browser reads a block with sections as the current version and plays it with the 2.0 twins (graph.js hasSections, blockVersion)
-                sections = b.Sections.Select(x => new { x.Kind, x.Label, x.Path }),
+                sections = b.Sections.Select(x => new { x.Kind, x.Label, x.Path, parameters = x.Parameters.Select(p => new { p.Name, p.Value, p.Line }) }),
                 b.AmpleVersion,   // a block written in a module or component file: that file's version
                 saturationModel = DistortionVersions.ModelOf(b),   // the 2 -> 3 step leaves a distortion with a model as it is (ample-steps.mjs)
                 controlRefs = b.ControlRefs.Select(c => new { c.Block, c.Output, c.Parameter }),
@@ -596,6 +598,9 @@ public static class Routes
                 parsed.Project.MeterNumerator,
                 parsed.Project.MeterDenominator,
                 parsed.Project.BeatsPerBar,
+                timeline = TimelineView(parsed.Project),   // the later tempos and meters, for the clock of the browser (web/lib/song-clock.mjs)
+                timelineBlock = parsed.Project.Timeline?.Block is { } block ? new { open = block.Open, close = block.Close } : null,
+                line = parsed.Project.Line,
                 ample = AmpleVersions.Of(parsed.Project),   // the version the song is read as (1 when it states none): the browser reads its grids with it
             },
             settings = parsed.Settings,
@@ -632,9 +637,25 @@ public static class Routes
     internal static object ModuleDocView(ModuleDocState state, ProjectSession session) =>
         DocView(state.Document, session.ParseModule(state.Document), session, Ample.Audio.Midi.MidiModuleFacts.FromSource(state.Source).UnsupportedFeatures);
 
+    // the later tempos and meters as web/lib/song-timeline.mjs reads them from a text: the same names, lines and columns from 0
+    private static object[] TimelineView(ProjectInfo project) =>
+        [.. (project.Timeline?.Entries ?? []).Select(e => new
+        {
+            kind = e.IsMeter ? "meter" : "tempo",
+            e.Bar,
+            beat = new { e.Beat.Numerator, e.Beat.Denominator },
+            tempo = e.TempoTenThousandths,
+            over = e.OverBars,
+            top = e.Numerator,
+            bottom = e.Denominator,
+            e.Line,
+            e.Column,
+            e.Length,
+        })];
+
     private static object[] ModuleUsesView(AmpleDocument parsed, ProjectSession session)
     {
-        using Ample.Engine.Modules.ModuleService modules = new(session.Root, session.Library, session.Manifest.Id.ToString("D"));
+        using Ample.Engine.Modules.ModuleService modules = session.Modules();
         return [.. parsed.Uses.Select(u =>
         {
             Ample.Language.ModuleSource? source = modules.Find(u.Module);
@@ -701,6 +722,19 @@ public static class Routes
         add("GET", "/api/plugins", "plugins", "The plugins that are found and any problems with them.", false, s is null ? null : () => PluginsApi.List(s));
         add("GET", "/api/packs/files", "project", "The WAV files of the installed audio packs as pack:<pack>/<name> values for a file field.",
             false, s is null ? null : () => ProjectFilesApi.PackFiles(s));
+        add("GET", "/api/packs/missing", "project", "The sound packs that blocks of a song (path) play and that are not on this computer: name, title, size, the blocks, and whether the "
+            + "pack is on AMPLE's own list (known), so that it can be fetched.",
+            false, s is null ? null : async (HttpContext c) => await PacksApi.Missing(s, c));
+        add("POST", "/api/packs/without", "project", "The text of a song (path) with the blocks whose sound pack is missing switched off, to build as a draft (/api/build/text) and hear the "
+            + "rest. The song is not changed.",
+            false, s is null ? null : async (HttpContext c) => await PacksApi.Without(s, c));
+        add("POST", "/api/packs/install", "project", "Starts to fetch a sound pack (pack) into the pack folder of this computer. Only a name from AMPLE's own list is taken, and the SHA-256 "
+            + "of the download is checked against the one in the program.",
+            true, s is null ? null : async (HttpContext c) => await s.Packs.Install(s, c));
+        add("GET", "/api/packs/install", "project", "How the download of a sound pack goes: pack, state (idle, running, ready, failed or cancelled), step and percent.",
+            false, s is null ? null : () => s.Packs.Now());
+        add("POST", "/api/packs/install/cancel", "project", "Stops the download of a sound pack; nothing is installed.", true, s is null ? null : () => s.Packs.Cancel());
+        add("GET", "/api/songs/templates", "project", "The starting points of a new song: id, label, description and tempo.", false, s is null ? null : () => ProjectFilesApi.SongTemplateList());
         add("GET", "/api/project/files", "project", "The files of the project (without .ample): path, size, modified (UTC) and, with hashes=1, sha256.", false,
             s is null ? null : (HttpContext c) => ProjectFilesApi.Files(s, c));
         add("GET", "/api/project/export", "project", "Downloads an original project file without converting it.", false, s is null ? null : (HttpContext c) => ProjectFilesApi.Export(s, c));
@@ -711,7 +745,8 @@ public static class Routes
             true, s is null ? null : async (HttpContext c) => await ProjectFilesApi.ExportCancel(s, c));
         add("GET", "/api/project/export/download", "project", "Downloads a completed temporary export (available for 30 minutes).",
             false, s is null ? null : (HttpContext c) => ProjectFilesApi.ExportDownload(s, c));
-        add("GET", "/api/project/audio", "project", "Streams a project audio file with range support for the shared player.", false, s is null ? null : (HttpContext c) => ProjectFilesApi.Audio(s, c));
+        add("GET", "/api/project/audio", "project", "Streams a project audio file with range support for the shared player; as=wav gives a FLAC file as WAV.",
+            false, s is null ? null : (HttpContext c) => ProjectFilesApi.Audio(s, c));
         add("GET", "/api/sampleset/list", "project",
             "Lists a sample folder of the project or an installed pack (pack:...): its set.json, the names of its WAV files and, for a set of AMPLE's "
             + "audio packs, a tip on how to use it.", false,
@@ -837,8 +872,13 @@ public static class Routes
         add("PUT", "/api/file", "project", "Writes a text file of the project through the command bus (AMPLE Redux keeps the previous text).", true,
             s is null ? null : async (HttpContext c) => await ProjectFilesApi.PutFile(s, c));
         add("POST", "/api/songs", "project", "Creates a new song in the project with a settings line holding the project defaults of the plugins (the "
-            + "project-level plugin settings are only the starting point for new songs).", true,
+            + "project-level plugin settings are only the starting point for new songs). An optional template (/api/songs/templates) says what it starts from.", true,
             s is null ? null : async (HttpContext c) => await ProjectFilesApi.NewSong(s, c));
+        add("POST", "/api/migrate/midi", "project", "Reads which tracks a MIDI file (the body) brings into a new song, with what each becomes at first; nothing is kept. audio in the query "
+            + "is the name of a WAV that comes along (once per file).",
+            false, s is null ? null : async (HttpContext c) => await MigrationApi.Midi(s, c));
+        add("POST", "/api/migrate/song", "project", "Makes a new song from a MIDI file and WAV files of the project: a line per track, connected to a mixer and a master.",
+            true, s is null ? null : async (HttpContext c) => await MigrationApi.Song(s, events, c));
         add("POST", "/api/midi/module", "modules", "Converts a project MIDI file into a generated module through the project command bus.", true,
             s is null ? null : async (HttpContext c) => await ModulesApi.MidiModule(s, c));
         add("POST", "/api/midi/upload", "documents", "Validates and imports bounded MIDI bytes into assets/midi through the project command bus.", true,
@@ -851,6 +891,19 @@ public static class Routes
             false, s is null ? null : (string id, HttpContext c) => AnalysisApi.WaveformOf(s, id, c));
         add("GET", "/api/audio/transcriptions/{id}/{role}", "analysis", "Streams one completed local transcription source, stem or MIDI artifact with byte ranges.",
             false, s is null ? null : (string id, string role) => AnalysisApi.Artifact(s, id, role));
+        add("GET", "/api/analysis/analysers", "analysis", "The analysers for a take (tempo, key, loudness, spectrum, pitch, melody), the installed analysis plugins "
+            + "with what they ask for and whether they are approved for this project, and the limits of a job.", false, s is null ? null : () => MasterAnalysisApi.Analysers(s));
+        add("POST", "/api/analysis/master", "analysis", "Starts one analysis job on the master of the last whole build of a song, or on a chosen take of the project (of any song in it) "
+            + "(a second one is refused with AMP5345 while it runs); the results are kept next to the project.", true,
+            s is null ? null : async (HttpContext c) => await MasterAnalysisApi.Start(s, c));
+        add("GET", "/api/analysis/master", "analysis", "The state, progress and results of an analysis job (the newest without job).",
+            false, s is null ? null : (HttpContext c) => MasterAnalysisApi.Status(s, c));
+        add("POST", "/api/analysis/cancel", "analysis", "Stops an analysis job; what it had finished stays.",
+            true, s is null ? null : async (HttpContext c) => await MasterAnalysisApi.Cancel(s, c));
+        add("POST", "/api/analysis/approvals", "analysis", "Approves an installed analysis plugin for this project, on this machine, exactly as it was shown: the plugin and the hash.",
+            true, s is null ? null : async (HttpContext c) => await MasterAnalysisApi.Approve(s, c));
+        add("GET", "/api/doctor/song", "health", "The Doctor of a song, read-only: its errors and warnings and the files it names that are missing (each with its line), "
+            + "the sound packs, the project, the storage and the last backup.", false, s is null ? null : async (HttpContext c) => await DoctorApi.Song(s, c));
         add("GET", "/api/midi/info", "documents", "Returns a bounded, payload-free summary of a project MIDI file.", false, s is null ? null : (HttpContext c) => MidiApi.Info(s, c));
         add("GET", "/api/midi/notes", "documents", "The paired notes of a project MIDI file (all tracks or one), as ticks of the file, for the read-only piano "
             + "roll and for making an editable copy; bounded.", false,
@@ -875,6 +928,40 @@ public static class Routes
             s is null ? null : async (HttpContext c) => await MidiApi.Provenance(s, c));
         add("POST", "/api/gm/audition", "documents", "Renders a bounded temporary GM note preview without creating a take; channel -1 auditions all note channels.", false,
             s is null ? null : async (HttpContext c) => await MidiApi.Audition(s, c));
+        const string tracker = "The tracker is named by path (a module or an .ampletracker file) or by song and block.";
+        add("GET", "/api/tracker/info", "documents", "What is in a tracker: its songs, channels, instruments, samples, what is missing and what the reader found. " + tracker, false,
+            s is null ? null : async (HttpContext c) => await TrackerApi.Info(s, c));
+        add("GET", "/api/tracker/text", "documents", "The .ampletracker text of a tracker; for a module the text it would become (nothing is written). " + tracker, false,
+            s is null ? null : async (HttpContext c) => await TrackerApi.Text(s, c));
+        add("GET", "/api/tracker/timeline", "documents", "The rows of a tracker with their frames, in pages of 20,000 (page, rate). " + tracker, false,
+            s is null ? null : async (HttpContext c) => await TrackerApi.Timeline(s, c));
+        add("GET", "/api/tracker/sample", "documents", "One sample of a tracker as a WAV with its loops, at most 32 MiB (n, from 1). " + tracker, false,
+            s is null ? null : async (HttpContext c) => await TrackerApi.Sample(s, c));
+        add("GET", "/api/tracker/dependencies", "documents", "The sample files and the plugins a tracker needs, and which are missing. " + tracker, false,
+            s is null ? null : async (HttpContext c) => await TrackerApi.Dependencies(s, c));
+        add("POST", "/api/tracker/upload", "documents",
+            "Puts a MOD, S3M, XM, IT or MPTM module into the folder trackers under a free name; the content is checked before anything is written (name).", true,
+            s is null ? null : async (HttpContext c) => await TrackerApi.Upload(s, events, c));
+        add("POST", "/api/tracker/import", "documents", "Takes a module of the project into a song (path, mode original|edit|tracks, subsong, lanes none|channels|instruments, "
+            + "takeTempo, inline, flac, song and baseVersion; without a song it makes one). New files and the song together, or nothing. "
+            + "With keepSong the files are written and the new text of the song only comes back, for a page that keeps its own Undo.", true,
+            s is null ? null : async (HttpContext c) => await TrackerApi.Import(s, events, c));
+        add("POST", "/api/tracker/edit", "documents", "Changes a tracker text with commands ({op, ...}), all or none, as one step. baseVersion is the version of the song, or the version of the "
+            + "file as info gives it. " + tracker, true, s is null ? null : async (HttpContext c) => await TrackerApi.Edit(s, events, c));
+        add("POST", "/api/tracker/export/plan", "documents",
+            "What an export of a tracker would lose, and the planId that accepts it (target original|ampletracker|mod|s3m|xm|it|mptm, subsong). " + tracker,
+            false, s is null ? null : async (HttpContext c) => await TrackerApi.ExportPlan(s, c));
+        add("POST", "/api/tracker/export", "documents", "Writes a tracker as a module into the folder trackers, or as a download (target, subsong, acceptedPlanId when something is lost, into "
+            + "project|download). It never replaces a file. " + tracker, true, s is null ? null : async (HttpContext c) => await TrackerApi.Export(s, events, c));
+        add("POST", "/api/tracker/export/sound", "documents", "The sound of a tracker from its beginning as a download; the parts come as a zip (format wav|flac|mp3, stems none|channels|instruments, "
+            + "wholeBars, bits16). " + tracker, false, s is null ? null : async (HttpContext c) => await TrackerSoundApi.Export(s, c));
+        add("POST", "/api/tracker/audition", "documents", "A short WAV: one note (instrument, note, seconds) or one pattern (pattern). " + tracker, false,
+            s is null ? null : async (HttpContext c) => await TrackerApi.Audition(s, c));
+        add("POST", "/api/tracker/samples/resolve", "documents", "Copies a WAV of the project (file) to where a missing sample (sample or name) is looked for. " + tracker, true,
+            s is null ? null : async (HttpContext c) => await TrackerApi.Resolve(s, events, c));
+        add("POST", "/api/tracker/song", "documents", "What goes on between a tracker and its song; it answers with the new text, the commands and the files, and writes nothing (action blocks|"
+            + "channels|notes|bars|record|play-with|use|sampler|extract|embed|editable|tempo, song, from or block, and for notes and record to: the tracker that gets them).", false,
+            s is null ? null : async (HttpContext c) => await TrackerSongApi.Make(s, c));
         add("GET", "/api/midi/download", "documents", "Re-encodes a project MIDI source as a downloadable Standard MIDI File while retaining its parsed events.", false,
             s is null ? null : (HttpContext c) => MidiApi.Download(s, c));
         add("POST", "/api/midi/module-activate", "modules", "Saves an edited MIDI module, exports its active MIDI variant through the command bus and updates the "
@@ -899,13 +986,16 @@ public static class Routes
             true, s is null ? null : async (HttpContext c) => await ProjectsApi.Open(s, c));
         add("POST", "/api/projects/forget", "projects", "Removes a project from the recent list (the folder is not touched).",
             true, s is null ? null : async (HttpContext c) => await ProjectsApi.Forget(s, c));
-        add("GET", "/api/project/settings", "project", "The project settings: AMPLE Redux budget and retention, default engine, Faer routes, linked folders, master seed (as text).",
+        add("GET", "/api/project/settings", "project", "The project settings: AMPLE Redux budget and retention, default engine, Faer routes, linked folders, master seed (as text), "
+            + "the workflow the project prefers for its interface (ample, nectar or null), "
+            + "and the layers every check of a song reads (language: capabilities, limits, experimental, strict, observation).",
             false, s is null ? null : () => ProjectSettingsApi.GetSettings(s));
         add("GET", "/api/project/first-run", "project", "The first-time setup wizard of the project: whether it still has to be walked through (pending), where the "
             + "project came from (origin: new or existing), the wizard version of this program and the version that was done.", false,
             s is null ? null : async (HttpContext c) => await ProjectSettingsApi.FirstRun(s, c));
         add("POST", "/api/project/first-run/complete", "project", "Marks the first-time setup wizard as walked through (the same again does nothing more) and says what the "
-            + "studio opens: the demo song of a new project (play: true), otherwise the song that was open (play: false).", true,
+            + "studio opens: the demo song of a new project (play: true), otherwise the song that was open (play: false). With start: beat a new project gets a song made from the "
+            + "Beat template and opens that one instead (play: false).", true,
             s is null ? null : async (HttpContext c) => await ProjectSettingsApi.CompleteFirstRun(s, c));
         add("GET", "/api/beats", "project", "The built-in beats catalogue (no AI): search by text, genre, mood, kind, bpm, energy and novelty (the query "
             + "names of the ample_beats tool), overview=1 for the lists, id=<id> for one entry (parts=<parts>), similar=<id> "
@@ -1086,6 +1176,17 @@ public static class Routes
         add("POST", "/api/doc/edits", "documents", "Applies a list of graph edits to one version of the text, all of them or none: when one is refused nothing "
             + "changes. One version step.", true,
             s is null ? null : async (HttpContext c) => await DocumentsApi.EditAll(s, events, c));
+        add("POST", "/api/doc/song-edits", "documents", "Makes a list of editor edits of the song text (docs/song-edits.md: the view block, chains, sends, templates, "
+            + "sequences), all of them or none, as one version step. The answer holds the document and what is chosen after the edit.", true,
+            s is null ? null : async (HttpContext c) => await SongEditsApi.Song(s, events, c));
+        add("POST", "/api/module/doc/song-edits", "modules", "Makes a list of editor edits of a project module body, as /api/doc/song-edits does for a song.", true,
+            s is null ? null : async (HttpContext c) => await SongEditsApi.Module(s, events, c));
+        add("POST", "/api/text/song-edits", "documents", "Makes a list of editor edits of a text that the page holds itself (a sequence before it is applied) and gives "
+            + "the new text; nothing of the project changes.", false,
+            s is null ? null : async (HttpContext c) => await SongEditsApi.Text(s, c));
+        add("POST", "/api/text/take-plan", "documents", "What take.connect (docs/song-edits.md) would do for the parts of a take in a text that the page holds: how each "
+            + "clip gets its sound, in words; nothing changes.", false,
+            s is null ? null : async (HttpContext c) => await SongEditsApi.TakePlans(s, c));
         add("POST", "/api/doc/layouts", "documents", "Sets the place of many blocks in one request (Auto format, align, distribute): items is a list of block, x, y.", true,
             s is null ? null : async (HttpContext c) => await DocumentsApi.Layouts(s, events, c));
         add("POST", "/api/doc/save", "documents", "Writes the working copy to the file through the command bus (AMPLE Redux keeps the old text).", true,
@@ -1167,6 +1268,12 @@ public static class Routes
         add("POST", "/api/ai/context/findings", "ai", "For an AI task: writes the model's remarks (what is missing, what could be better) "
             + "to notes/ai-findings/ inside the project; no permission is needed.", true,
             s is null ? null : async (HttpContext c) => await AiApi.Findings(s, c));
+        add("GET", "/api/ai/context/tracker", "ai", "For an AI task: a part of a tracker block, a .ampletracker text or a module file (what: info, pattern, instrument, sample, "
+            + "orders, timeline, effects, dependencies or losses; a pattern in parts of at most 64 rows of 16 channels). Read-only.",
+            false, s is null ? null : (HttpContext c) => AiApi.ContextTracker(s, c));
+        add("POST", "/api/ai/context/import-tracker", "ai", "For an AI task: brings a module of the project into a song of the proposal as a tracker block, as text or as tracks; "
+            + "the answer lists what is lost. Nothing changes in the project before Accept.",
+            true, s is null ? null : async (HttpContext c) => await AiApi.ContextImportTracker(s, c));
         add("POST", "/api/ai/context/import-score", "ai", "For an AI task: turns a MIDI or MusicXML score of the project into a new sequence file in the proposal (one "
             + "channel per part, patterns of a number of bars, a playlist).",
             true, s is null ? null : async (HttpContext c) => await AiApi.ContextImportScore(s, c));
@@ -1480,6 +1587,10 @@ public static class Routes
         add("POST", "/api/storage/move", "storage", "Moves the take data to another folder or drive in the background, with progress (an empty path "
             + "moves it back into the project); a stopped move continues when run again.",
             true, s is null ? null : async (HttpContext c) => await StorageApi.Move(s, c, events!));
+        add("GET", "/api/storage/folders", "storage", "The folders outside the project that its storage options name, and what the person decided about each on this computer.",
+            false, s is null ? null : () => StorageApi.Folders(s));
+        add("POST", "/api/storage/folders", "storage", "Keeps, on this computer, what the person decided about those folders: use it, use another folder, or stay inside the project.",
+            true, s is null ? null : async (HttpContext c) => await StorageApi.DecideFolders(s, c));
         add("GET", "/api/storage/status", "storage", "The state and progress of the clean-up.", false, s is null ? null : () => StorageApi.GetStatus(s));
         add("POST", "/api/storage/cancel", "storage", "Stops a running clean-up between items.", true, s is null ? null : () => StorageApi.CancelClean(s));
         add("POST", "/api/storage/settings", "storage", "Changes the storage options of the project (soft limit, how many older takes stay, keep window, archive folder, intermediates).",
@@ -1683,10 +1794,10 @@ public static class Routes
     }
 
     internal static async Task<ProjectManifest> ReadManifest(ProjectSession session, CancellationToken cancellationToken) =>
-        ProjectFile.Parse(await File.ReadAllTextAsync(Path.Combine(session.Root, ProjectLayout.AmpleFolder, ProjectLayout.ProjectFile), cancellationToken).ConfigureAwait(false));
+        await ProjectFile.LoadAsync(Path.Combine(session.Root, ProjectLayout.AmpleFolder, ProjectLayout.ProjectFile), cancellationToken).ConfigureAwait(false);
 
     internal static ProjectManifest ReadManifestSync(ProjectSession session) =>
-        ProjectFile.Parse(File.ReadAllText(Path.Combine(session.Root, ProjectLayout.AmpleFolder, ProjectLayout.ProjectFile)));
+        ProjectFile.Load(Path.Combine(session.Root, ProjectLayout.AmpleFolder, ProjectLayout.ProjectFile));
 
     internal static ProjectTreeItem[] ProjectTree(ProjectSession session, string folder, int depth, bool showHidden = false)
     {
@@ -1730,7 +1841,7 @@ public static class Routes
         }
     }
 
-    private static readonly string[] TextExtensions = [".lyr", ".amplelrc", ".lrc", ".chords", ".txt", ".md", ".csv", ".json", ".seq", ".ampleseq", ".amplec"];
+    private static readonly string[] TextExtensions = [".lyr", ".amplelrc", ".lrc", ".chords", ".txt", ".md", ".csv", ".json", ".seq", ".ampleseq", ".amplec", ".ampletracker"];
 
     /// <summary>The optional set.json next to the WAVs (layersOffered, layersTaken, roundRobinsTaken); null when absent or unreadable.</summary>
     internal static object? SetMeta(string dir)
@@ -1754,7 +1865,7 @@ public static class Routes
     }
 
     /// <summary>Creates a new song with the project defaults of the plugin settings on a settings line (shared by the songs route and the new-file route).</summary>
-    internal static async Task<IResult> CreateSongAsync(ProjectSession s, string name, CancellationToken ct)
+    internal static async Task<(string Path, int Settings)> CreateSongAsync(ProjectSession s, string name, string? template, CancellationToken ct)
     {
         name = name.Trim();
         if (name.Length == 0 || name.Any(ch => !(char.IsAsciiLetterOrDigit(ch) || ch is '_' or '-')))
@@ -1782,11 +1893,14 @@ public static class Routes
         }
 
         // the starter song (a pad, a bass and a beat through a mixer to the master); the settings line with the project defaults sits between the composition line and the rest
-        string starter = Ample.Storage.Projects.StarterSong.Text(name, "100", s.Manifest.MasterSeed.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        // another template only when it is asked for by name: without one a new song is the one it has always been
+        if (template is not null && !SongTemplates.All.Any(t => t.Id == template)) throw new AmpleException("AMP5285", "There is no song template with that name.");
+        SongTemplate from = SongTemplates.Find(template);
+        string starter = SongTemplates.Text(from.Id, name, from.Tempo, s.Manifest.MasterSeed);
         int afterComposition = starter.IndexOf('\n', StringComparison.Ordinal) + 1;
         string text2 = starter[..afterComposition] + (pairs.Count > 0 ? $"settings {{ {string.Join("  ", pairs)} }}\n" : string.Empty) + starter[afterComposition..];
         await s.Bus.ExecuteAsync(new WriteFileCommand(rel, text2), ct);
-        return Ok(new { path = rel, settings = pairs.Count });
+        return (rel, pairs.Count);
     }
 
     /// <summary>
@@ -1813,7 +1927,7 @@ public static class Routes
     internal static async Task AddProjectMount(ProjectSession s, string mountId, CancellationToken ct)
     {
         string file = Path.Combine(s.Root, ProjectLayout.AmpleFolder, ProjectLayout.ProjectFile);
-        ProjectManifest m = ProjectFile.Parse(await File.ReadAllTextAsync(file, ct));
+        ProjectManifest m = await ProjectFile.LoadAsync(file, ct);
         if (!m.Settings.Mounts.Contains(mountId))
         {
             await s.Bus.ExecuteAsync(new SetSettingsCommand(m.Settings with { Mounts = [.. m.Settings.Mounts, mountId] }), ct);

@@ -19,7 +19,7 @@ public sealed class StrictChoiceAgreementTests : IDisposable
     // galactic, basskit, orbitkick and tape have no choice but enabled (not tested): it only needs to be listed
     private static readonly string[] Adapters =
         ["ringmod", "miauw", "gm", "mda-piano", "mda-epiano", "mda-dx10", "galactic", "mda-leslie", "mda-loudness", "mda-subsynth",
-         "basskit", "orbitkick", "macro", "modal", "physical", "tape", "marbles"];
+         "basskit", "orbitkick", "macro", "modal", "physical", "tape", "marbles", "opl"];
     private readonly string folder = Directory.CreateTempSubdirectory("ample-strict-").FullName;
 
     public StrictChoiceAgreementTests() => File.WriteAllBytes(Path.Combine(folder, "tiny.sf2"), Sf2Fixture.Tiny());
@@ -32,9 +32,9 @@ public sealed class StrictChoiceAgreementTests : IDisposable
     public void Every_strict_template_has_an_adapter()
     {
         // fade has its own tests (FadeLineTests: the words and the one-setting line)
-        // midi, midi-render, guitar and drum-voice read their words inside a render that needs a MIDI file or a sequence;
+        // midi, midi-render, guitar, drum-voice and tracker read their words inside a render that needs a MIDI file, a sequence or a module;
         // their words are tested by the check tests of their own
-        string[] missing = [.. Strict().Select(t => t.Id).Except(Adapters).Except(["midi", "midi-render", "guitar", "drum-voice", "fade", "midi-clip"])];
+        string[] missing = [.. Strict().Select(t => t.Id).Except(Adapters).Except(["midi", "midi-render", "guitar", "drum-voice", "fade", "midi-clip", "tracker"])];
         Assert.Empty(missing);
     }
 
@@ -77,7 +77,7 @@ public sealed class StrictChoiceAgreementTests : IDisposable
             block.Parameters.Add(new Parameter("program", "5", 2));
             inputs["notes"] = Encoding.UTF8.GetBytes(Notes[0]);
         }
-        else if (type is "miauw" or "mda-piano" or "mda-epiano" or "mda-dx10" or "macro" or "modal" or "physical" or "marbles")
+        else if (type is "miauw" or "mda-piano" or "mda-epiano" or "mda-dx10" or "macro" or "modal" or "physical" or "marbles" or "opl")
         {
             inputs["notes"] = Encoding.UTF8.GetBytes(Notes[0]);
         }
@@ -102,6 +102,7 @@ public sealed class StrictChoiceAgreementTests : IDisposable
 
     [Theory]
     [MemberData(nameof(Words))]
+    [Trait("Speed", "Slow")]
     public async Task The_check_never_accepts_a_word_the_build_refuses_and_a_warned_word_sounds_like_its_fix(string type, string parameter, string word)
     {
         IReadOnlyList<Diagnostic> found = Check(type, parameter, word);

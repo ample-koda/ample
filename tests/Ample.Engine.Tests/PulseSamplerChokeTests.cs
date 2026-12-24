@@ -111,6 +111,7 @@ public sealed class PulseSamplerChokeTests
 
     // the cuts of a group are links, not written connections: the sampler's own lines do not name the clip that cuts, so only the key can
     [Fact]
+    [Trait("Speed", "Slow")]
     public async Task Two_songs_that_differ_only_in_the_clip_of_a_sampler_that_cuts_its_group_have_two_keys()
     {
         const string extra = "sampler other at 1 for 4 {\n  from cutter.notes -> notes\n  file hit.wav\n  choke { cuts 1 }\n}\n";
@@ -188,6 +189,7 @@ public sealed class PulseSamplerChokeTests
 
     // rule 7: at a device rate of 48 kHz the cuts still change the sound, and no cuts at all is the sound of leaving the choke section out
     [Fact]
+    [Trait("Speed", "Slow")]
     public async Task At_a_device_rate_of_48_kHz_the_cuts_change_the_sound_and_an_empty_choke_section_changes_nothing()
     {
         EngineRig rig = await EngineRig.CreateAsync();

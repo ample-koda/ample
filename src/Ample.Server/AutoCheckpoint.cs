@@ -26,7 +26,7 @@ internal sealed partial class AutoCheckpoint : IDisposable
     {
         try
         {
-            return ProjectFile.Parse(File.ReadAllText(Path.Combine(root, ProjectLayout.AmpleFolder, ProjectLayout.ProjectFile))).Settings.AutoCheckpoint;
+            return ProjectFile.Load(Path.Combine(root, ProjectLayout.AmpleFolder, ProjectLayout.ProjectFile)).Settings.AutoCheckpoint;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or AmpleException)
         {

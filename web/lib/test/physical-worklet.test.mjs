@@ -13,11 +13,11 @@ globalThis.AudioWorkletProcessor = class { constructor() { this.port = { onmessa
 globalThis.registerProcessor = (name, made) => { assert.equal(name, 'physical'); Processor = made; };
 await import('../physical-worklet.mjs');
 
-const outputs = [[new Float32Array(BLOCK), new Float32Array(BLOCK)]];
+const inputs = [], outputs = [[new Float32Array(BLOCK), new Float32Array(BLOCK)]];
 // the clock stands still while the gate measures: the notes are all on, and a number written to a global (as `currentTime += ...` here) is boxed by
 // the test itself, 16 bytes a block, where the browser sets the clock outside the processor
 const playSecond = (processor) => {
-  for (let at = 0; at < RATE; at += BLOCK) processor.process([], outputs);
+  for (let at = 0; at < RATE; at += BLOCK) processor.process(inputs, outputs);   // a [] here would be 32 bytes of the test for each block
 };
 
 test('physical worklet: held notes of every model play with no garbage once warm (the gate of an AudioWorklet)', async () => {

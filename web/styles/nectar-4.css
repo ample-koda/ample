@@ -1,0 +1,79 @@
+/* Mixer, menus of a control, the transport bar and the window of an instrument (Nectar, area 4). Loaded after the other styles; the colours are the tokens of the page. */
+.transport-bar{display:inline-flex;align-items:center;gap:6px;flex-wrap:wrap}
+.transport-bar button{min-height:30px}
+#tb-record{width:34px;color:#d9534f}
+#tb-record.on{background:#bd3434;color:#fff}
+#tb-record.armed{background:color-mix(in srgb,#bd3434 35%,var(--panel2));color:var(--text);outline:1px solid #d9534f}
+#tb-record .glyph,#tb-repeat .glyph{width:14px;height:14px}
+.tb-mode{display:inline-flex}
+/* where the choice beside Play is not pattern or song (transport.modes), Play is the song */
+body:not([data-transport=pattern-song]) .tb-mode{display:none}
+.tb-mode button{border-radius:0}
+.tb-mode button:first-child{border-radius:6px 0 0 6px}
+.tb-mode button:last-child{border-radius:0 6px 6px 0;border-left:0}
+.transport-bar button.on{background:color-mix(in srgb,var(--acc) 35%,var(--panel2));border-color:var(--acc)}
+.transport-bar button[aria-disabled=true]{opacity:.5}
+.tb-preview{padding:5px 8px;border-radius:6px;background:#8a5a00;color:#fff;font:600 12px/1 inherit;font-family:inherit}
+.tb-preview[hidden]{display:none}
+#tb-place{min-width:92px;font:600 13px/1 ui-monospace,Consolas,monospace;font-variant-numeric:tabular-nums}
+#tb-place.counting{color:var(--render)}
+.tb-tempo{display:inline-flex;align-items:baseline;gap:5px;min-width:104px;height:30px;box-sizing:border-box;padding:6px 9px;
+  border:1px solid var(--line);border-radius:6px;cursor:ns-resize;touch-action:none;user-select:none;position:relative}
+.tb-tempo:hover,.tb-tempo:focus-visible{border-color:var(--acc);outline:none}
+.tb-tempo.off{opacity:.55;cursor:default}
+.tb-number{font:700 14px/1 ui-monospace,Consolas,monospace;font-variant-numeric:tabular-nums}
+.tb-tempo small{font-size:10px;color:var(--dim)}
+.tb-tempo input{width:84px;height:20px;padding:0 4px}
+.tb-tempo input[aria-invalid=true]{border-color:#e14b4b}
+.tb-error{position:absolute;left:0;top:calc(100% + 4px);z-index:60;width:max-content;max-width:280px;padding:5px 8px;border-radius:6px;background:var(--panel2);border:1px solid #e14b4b;font-size:12px}
+.tb-meter{font-size:12px;color:var(--dim);min-width:26px;text-align:center}
+/* room for the longest words of Play (Build and play) and Stop (Cancel build): the header does not move when a build starts */
+@media (min-width:900px){#transport-bar>.transport-combo{min-width:168px}#transport-bar>#btn-stop{min-width:128px}}
+@media (max-width:1100px){#tb-tap,#tb-meter,#tb-repeat{display:none}}
+@media (max-width:700px){#tb-record,.tb-mode,#tb-place,#tb-click,.tb-tempo{display:none}}
+/* one Play on the screen where the bar plays the pattern and the song (transport.modes): the views keep their buttons, the names stay for keys and tests */
+body[data-transport=pattern-song] :is(#sq-play,#sq-stop,.sqmode,#tp-play){display:none}
+body[data-transport=pattern-song] .pl-toolbar>button:is([aria-label^="Build if needed"],[aria-label=Stop]){display:none}
+.start-mark{position:absolute;top:0;bottom:0;width:0;border-left:2px solid #f0932b;pointer-events:none;z-index:3}
+.start-mark::before{content:'';position:absolute;left:-8px;top:0;border:7px solid transparent;border-top:9px solid #f0932b}
+
+/* a menu line that cannot be chosen, and its key or reason at the right */
+#menu .menu-hint{margin-left:auto;padding-left:18px;font-size:11px;color:var(--dim);white-space:nowrap}
+#menu .disabled{opacity:.5;cursor:default}
+.control-menu-open{outline:1px solid #ff5fb0;outline-offset:2px;border-radius:6px}
+
+.mixer-strip-chosen,.mixchan.chosen,.mixstrip.chosen{box-shadow:inset 0 0 0 1px var(--acc)}
+.mixrename{width:100%;box-sizing:border-box;font-size:11px;padding:1px 3px}
+.mixrename[aria-invalid=true]{border-color:#e14b4b}
+.mixmasterfx{margin-top:6px}
+.fxpick{position:fixed;z-index:500;width:290px;max-height:min(400px,calc(100vh - 8px));display:flex;flex-direction:column;
+  background:var(--panel);border:1px solid var(--line);border-radius:8px;box-shadow:0 10px 30px rgb(0 0 0/.45)}
+.fxpick-q{margin:8px}
+.fxpick-list{overflow-y:auto;padding:0 4px 6px}
+.fxpick-group{padding:8px 6px 3px;font-size:10px;letter-spacing:.06em;text-transform:uppercase;color:var(--dim)}
+.fxpick-row{display:flex;align-items:center;gap:8px;padding:4px 6px;border-radius:5px;cursor:pointer}
+.fxpick-row.on{background:color-mix(in srgb,var(--acc) 28%,transparent)}
+.fxpick-row small{margin-left:auto;color:var(--dim)}
+.fxpick-row .tplstar{padding:0 4px}
+
+/* the curve of a parameter in the Playlist reads as a clip */
+.pl-auto .pl-curve svg{background:color-mix(in srgb,#2bb5b0 14%,transparent);border:1px solid color-mix(in srgb,#2bb5b0 55%,transparent);border-radius:4px}
+.pl-auto-new .pl-curve svg{border-color:#ff5fb0}
+
+body[data-knob-wheel=hover] .studio-dialog .studio-knob:hover svg[role=slider]{filter:drop-shadow(0 0 3px var(--acc))}
+.studio-group-head{grid-column:1/-1;margin:10px 0 2px;font-size:11px;letter-spacing:.06em;color:var(--dim)}
+.studio-group-more{grid-column:1/-1;text-align:left;margin-top:8px}
+.studio-presets{grid-column:1/-1;display:flex;align-items:center;gap:6px}
+.studio-presets select{width:250px}
+/* the mixer in the lanes: low, so the names, the tools and the glyphs share a line, and a fader is whole at the height the lanes start with */
+.mix-host{display:flex;flex-direction:column;container-type:size}
+.mix-host>.mixview{flex:1 1 0;height:auto;min-height:0;padding-top:4px}
+.mix-host .mixstrip{padding:4px 8px 6px}
+.mix-host .mixstrip-mixer,.mix-host .mixstrip-bus{display:grid;grid-template:auto minmax(min-content,1fr)/auto auto 1fr;gap:4px 8px;align-items:center;justify-items:start}
+.mix-host .mixstrip-mixer>.mixfaders,.mix-host .mixstrip-bus>.mixfaders{grid-column:1/-1;align-self:stretch}
+.mix-host .mixhead{flex-direction:row;gap:3px}
+.mix-host .mixicon{font-size:11px}
+.mix-host .mixsrc{max-width:48px}
+.mix-host .mixstrip>.note{margin-top:0}
+/* every channel its fader as long as the panel leaves room for with M and S under it; sends and effects follow below, one scroll away */
+.mix-host .mixfaders .mixfw{max-height:max(70px,calc(100cqh - 195px))}

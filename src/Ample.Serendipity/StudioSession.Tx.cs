@@ -44,6 +44,18 @@ public sealed partial class StudioSession
         }
     }
 
+    /// <summary>The trackers of a song that play plugins of this computer: their Derived sound is what another computer can play.</summary>
+    /// <param name="relative">The song.</param>
+    /// <param name="open">The open tabs.</param>
+    /// <param name="cancellationToken">Stops the work.</param>
+    /// <returns>The names of the blocks.</returns>
+    internal async Task<string[]> TxTrackersWithPluginsAsync(string relative, IReadOnlyList<OpenText> open, CancellationToken cancellationToken)
+    {
+        using TxProject project = await TxProjectAsync(open, cancellationToken).ConfigureAwait(false);
+        TxDoc doc = await project.TxDocAsync(relative, cancellationToken).ConfigureAwait(false);
+        return [.. TxTrackers.WithPlugins(project, project.ParseExpanded(doc.Text), cancellationToken).Select(t => t.Block)];
+    }
+
     /// <summary>Writes the package into the project (an existing package is never overwritten).</summary>
     /// <param name="request">The export.</param>
     /// <param name="open">The open tabs.</param>

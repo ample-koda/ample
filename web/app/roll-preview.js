@@ -5,6 +5,7 @@ import { resolveRollInstrument, rollConsumers, rollVoiceKey } from '../lib/roll-
 import { renderSynthChannels } from '../lib/clientside-synth.mjs';
 import { synthLive } from './synth-live.js';
 import { pianoLive } from './piano-live.js';
+import { followWorklet, liveExpression } from './live-expression.js';
 import { liveInstrumentOf } from './live-instruments.js';
 import { cacheFile, cacheable, cachedVelocity, sampleKey, sharedSampleCache } from '../lib/sf-sample-cache.mjs';
 import { renderPianoChannels } from '../lib/clientside-piano.mjs';
@@ -32,6 +33,7 @@ import { withTuning } from '../lib/physical-stream.mjs';
 import { llamaSettings } from '../lib/clientside-delay-llama.mjs';
 import { absolute, parse } from '../lib/notes-model.mjs';
 import { barBeats } from '../lib/meter.mjs';
+import { ticksOfClip } from './song-time.js';
 import { mathOf } from '../lib/sample-math.mjs';
 
 /** One roll owns its bounded, cancellable voice cache. Cold voices use the audible sketch fallback. */
@@ -78,23 +80,34 @@ export function createRollPreview(clipId, ppq, onStatus) {
     try { await preparing; } catch { if (mine === generation) { route = null; signature = ''; announce(false); } }
     finally { if (mine === generation) preparing = null; }
   }
+  // the MIDI effects of the route count in bars of one length: in a song with later meters each stretch of equal bars goes through them on its own
   function transform(rows) {
-    let notes = rows.map((note) => ({ ...note, bar: Math.floor(note.at / (barBeats() * ppq)) + 1, beat: (note.at % (barBeats() * ppq)) / ppq, beats: note.length / ppq }));
-    const version = songVersion(S.doc?.project), bar = barBeats();   // AmpleVersions.ForBuild; the song's bar
+    const time = ticksOfClip(flat().nodes.find((n) => n.id === clipId), ppq);
+    if (time.even) return transformStretch(rows, time.stretches[0].length);
+    return time.stretches.flatMap((stretch, i) => {
+      const end = time.stretches[i + 1]?.start ?? Infinity, own = rows.filter((note) => note.at >= stretch.start && note.at < end);
+      const moved = own.map((note) => ({ ...note, at: note.at - stretch.start }));
+      return transformStretch(moved, stretch.length).map((note) => ({ ...note, at: note.at + stretch.start }));
+    });
+  }
+  function transformStretch(rows, barTicks) {
+    const bar = barTicks / ppq;
+    let notes = rows.map((note) => ({ ...note, bar: Math.floor(note.at / barTicks) + 1, beat: (note.at % barTicks) / ppq, beats: note.length / ppq }));
+    const version = songVersion(S.doc?.project);   // AmpleVersions.ForBuild
     for (const effect of route?.chain || []) {
       const input = { notes }, params = effect.params;
       if (effect.tpl === 'transpose') notes = transposeMidiEvents(input, params).notes;
       else if (effect.tpl === 'chord') notes = chordMidiEvents(input, params).notes;
       else if (effect.tpl === 'quantize') notes = quantizeMidiEvents(input, stepParams(effect.tpl, params, { version: blockVersion(effect, version) }), bar).notes;
       else if (effect.tpl === 'midi-humanize') notes = humanizeMidiEvents(input, stepParams(effect.tpl, params, { version: blockVersion(effect, version) }), seeds[effect.id] || '0', bar).notes;
-      else if (effect.tpl === 'strum') notes = strumMidiEvents(input, stepParams(effect.tpl, params, { version: blockVersion(effect, version) }), seeds[effect.id] || '0', barBeats()).notes;
+      else if (effect.tpl === 'strum') notes = strumMidiEvents(input, stepParams(effect.tpl, params, { version: blockVersion(effect, version) }), seeds[effect.id] || '0', bar).notes;
       else if (effect.tpl === 'arpeggiator') {
         const played = stepParams(effect.tpl, params, { version: blockVersion(effect, version) });
         notes = arpeggiateMidiEvents(input, played, seeds[effect.id] || '0', bar).notes;
       }
       else if (effect.tpl === 'marbles') notes = marblesMidiEvents(input, params, seeds[effect.id] || '0', bar).notes;
     }
-    return notes.map((note) => ({ ...note, at: ((note.bar - 1) * barBeats() + note.beat) * ppq, length: Math.max(1, note.beats * ppq) }));
+    return notes.map((note) => ({ ...note, at: ((note.bar - 1) * bar + note.beat) * ppq, length: Math.max(1, note.beats * ppq) }));
   }
   // the header of a block with sections in the open song, and the text of its sections for the cache key (read once per song text)
   const sections = createSectionsKeys();
@@ -207,6 +220,7 @@ export function createRollPreview(clipId, ppq, onStatus) {
       event.tail = 2;
       physicalLive(ctx).then((voice) => {
         voice.connect(output);
+        if (event.live) followWorklet(ctx, voice.node);
         voice.set(withTuning(route.node.params, llamaVersion(route.node)));   // the tuning of its version (PhysicalTuning)
         voice.noteOn(event.pitch, event.velocity ?? 96, at, event.fine || 0);
         voice.noteOff(event.pitch, at + event.duration);
@@ -220,6 +234,7 @@ export function createRollPreview(clipId, ppq, onStatus) {
       llamaLive(ctx).then((voice) => {
         lastLlama = voice;
         voice.connect(output);
+        if (event.live) liveExpression(ctx).join(voice);
         voice.set(llamaSettings({ ...route.node.params, ...llamaTweaks(route.node.id) }, llamaVersion(route.node)));
         voice.noteOn(event.pitch, event.velocity ?? 96, at, event.fine || 0);
         voice.noteOff(event.pitch, at + event.duration);
@@ -233,7 +248,9 @@ export function createRollPreview(clipId, ppq, onStatus) {
       lastChoice = { kind: 'live', block: route.node.tpl, local: true };
       event.tail = instrument.tail;   // the release rings on
       instrument.live(ctx).then((voice) => {
-        voice.connect(output); voice.set(route.node.params);
+        voice.connect(output);
+        voice.set(route.node.params, undefined, route.node);
+        if (event.live) followWorklet(ctx, voice.node);
         voice.noteOn(event.pitch, event.velocity ?? 96, at); voice.noteOff(event.pitch, at + event.duration);
       }).catch(() => {});
       announce(true);
@@ -244,6 +261,7 @@ export function createRollPreview(clipId, ppq, onStatus) {
       // the synth block plays the note live with the voice of the render (synth-core.mjs in a worklet): no render in advance, no latency
       lastChoice = { kind: 'synth', local: true };
       event.tail = 3;   // live-play keeps the output connected this long after the note, for the release
+      if (event.live) synthLive(ctx).then((voice) => followWorklet(ctx, voice.node)).catch(() => {});
       synthLive(ctx).then((voice) => { voice.connect(output); voice.set(route.node.params); voice.noteOn({ pitch: event.pitch, velocity: event.velocity ?? 96, duration: event.duration, pan: event.pan || 0, fine: event.fine || 0 }, at); }).catch(() => {});
       announce(true);
       return true;
@@ -252,6 +270,7 @@ export function createRollPreview(clipId, ppq, onStatus) {
       // the felt piano plays the note live with the voice of the render (piano-core.mjs in a worklet)
       lastChoice = { kind: 'piano', local: true };
       event.tail = .5;
+      if (event.live) pianoLive(ctx).then((voice) => followWorklet(ctx, voice.node)).catch(() => {});
       pianoLive(ctx).then((voice) => { voice.connect(output); voice.noteOn({ pitch: event.pitch, duration: event.duration,
         exact: mathOf(route.node.params, llamaVersion(route.node)).exact }, at); }).catch(() => {});
       announce(true);
@@ -260,7 +279,9 @@ export function createRollPreview(clipId, ppq, onStatus) {
     const key = route && rollVoiceKey(route, seeds, note, bpm, ctx.sampleRate, sectionsKey(route.node)), buffer = key && cache.get(key);
     lastChoice = selectPreviewVoice(route, note);
     if (!buffer) { warm(ctx, note, bpm); announce(false); return false; }
-    const voice = ctx.createBufferSource(); voice.buffer = buffer; voice.connect(output); voice.start(at); announce(true); return true;
+    const voice = ctx.createBufferSource(); voice.buffer = buffer; voice.connect(output);
+    if (event.live) liveExpression(ctx).follow(voice.detune, voice);
+    voice.start(at); announce(true); return true;
   }
   const consumers = () => rollConsumers(flat(), clipId).map((c) => ({ id: c.node.id, title: c.node.title || c.node.id, tpl: c.node.tpl }));
   const choose = (id) => { pick = id || null; try { if (pick) localStorage.setItem(pickKey, pick); else localStorage.removeItem(pickKey); } catch { /* storage can be blocked */ } };

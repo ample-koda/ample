@@ -33,6 +33,7 @@ public sealed class DrumMeterStepsTests
     [InlineData(2, "3/4", "  steps 8\n", 8, 66150)]  // steps decides
     [InlineData(1, "3/4", "", 12, 49608)]            // ample 1 keeps 16 steps in every meter: step 12 is 12/16 of a bar of 66150
     [InlineData(1, "3/4", "  steps 8\n", 8, 66150)]
+    [Trait("Speed", "Slow")]
     public async Task A_drums_block_without_steps_has_four_steps_per_beat_in_ample_2_only(int version, string meter, string steps, int hitAt, int expected)
     {
         int first = await FirstSound(version, meter, steps, hitAt);

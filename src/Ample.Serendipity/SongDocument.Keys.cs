@@ -1,5 +1,5 @@
-using System.Globalization;
 using Ample.Language;
+using Ample.Serendipity.MidiLive;
 
 namespace Ample.Serendipity;
 
@@ -9,45 +9,83 @@ public sealed partial class SongDocument
     /// <summary>Gets the General MIDI sounds of the project (the own sound of the keyboard, as the piano roll plays its keys).</summary>
     public GmNoteSounds NoteSounds => session.NoteSounds;
 
-    /// <summary>Gets the block chosen on the board, or null.</summary>
-    public string? ChosenBlock => board.SelectedBlock;
-
     /// <summary>
-    /// Writes the notes of a take into a clip as one change that Undo takes back: into the chosen block when it is a midi-clip (the notes are added to the ones it
-    /// has, from its first beat), else into a new clip (as the notes played while Fuse plays).
+    /// Writes a take into the song as one change that Undo takes back: into the chosen block when it is a midi-clip that fits, else into new clips, the melody and
+    /// the drums each in their own.
     /// </summary>
-    /// <param name="notes">The notes, in beats from the start of the take.</param>
-    /// <returns>The clip they went into.</returns>
-    public string WritePlayedNotes(IReadOnlyList<ToolNote> notes)
+    /// <param name="parts">What is kept.</param>
+    /// <param name="replace">Whether the notes in the bars of the take make room for it.</param>
+    /// <param name="bendRange">The semitones of the wheel at its end.</param>
+    /// <param name="before">What the same take wrote before, or null.</param>
+    /// <param name="sounds">What sounded, so the clips get it in the same change; null for the clips only.</param>
+    /// <param name="knobs">The knobs that were turned, in the same change; null for none.</param>
+    /// <returns>What was written; no text when the song refused it.</returns>
+    internal TakeWritten KeepTake(IReadOnlyList<KeptPart> parts, bool replace, double bendRange, IReadOnlyList<WrittenClip>? before, TakeSounds? sounds, KeptKnobs? knobs = null)
     {
-        ArgumentNullException.ThrowIfNull(notes);
-        if (notes.Count == 0) return string.Empty;
-        double beats = Parsed?.Project?.BeatsPerBar ?? 4;
-        int bars = Math.Max(1, (int)Math.Ceiling(notes.Max(n => n.Start + n.Length) / beats));
-        if (ChosenBlock is not { } clip || Parsed?.Blocks.FirstOrDefault(b => b.Name == clip) is not { Type: "midi-clip" })
-        {
-            KeepPlayedNotes(notes, bars);
-            return board.SelectedBlock ?? string.Empty;
-        }
-
+        TakeWritten written = new(null, "The song is read-only.", [], []);
         ApplyEdit(
-            (doc, text) =>
+            (_, text) =>
             {
-                BlockNode? block = doc.Blocks.FirstOrDefault(b => b.Name == clip);
-                if (block is null) return (null, $"The clip {clip} is not in the song any more.");
-                string had = block.Parameters.LastOrDefault(p => p.Name == "notes")?.Value.Trim().Trim('"') ?? string.Empty;
-                string written = "\"" + RollTools.WithNotes(had, beats, notes) + "\"";
-                EditResult set = Edits.SetParameter(doc, clip, "notes", written);
-                if (!set.Ok) return (null, set.Error);
-                string withNotes = Edits.Apply(text, set.Edits);
-                int length = int.TryParse(Ample.Language.UnitValues.Bare(block.Parameters.LastOrDefault(p => p.Name == "bars")?.Value.Trim() ?? string.Empty, "bars"),
-                    NumberStyles.None, CultureInfo.InvariantCulture, out int n) ? n : 0;
-                if (length >= bars) return (withNotes, null);
-                // D4: the notes and the longer length from the one model; a length that cannot be written leaves the notes, as before
-                (string? both, _) = Edits.WithParameters(doc, text, clip, [("notes", written), ("bars", bars.ToString(CultureInfo.InvariantCulture))], session.Parse);
-                return (both ?? withNotes, null);
+                written = Takes.Write(text, parts, ChosenBlock, replace, bendRange, before, sounds);
+                if (knobs is not null) written = knobs.Into(written, text, new SongEditContext(session.Spec, session.Parse), sounds, parts.Count == 0);
+                if (written is { Text: { } next, Clips.Count: > 0 }) ShowAdded(text, next, written.Clips[0].Clip);
+                return (written.Text, written.Error);
             },
-            $"Recorded {notes.Count} notes from the keyboard into {clip}.");
-        return clip;
+            parts.Count > 0 ? $"Recorded {parts.Sum(p => p.Notes.Count)} notes from the keyboard." : "Recorded knob moves.");
+        return written;
+    }
+
+    /// <summary>The parts of a take as they go into the song: the pads in two where two sounds were heard.</summary>
+    /// <param name="parts">What is kept.</param>
+    /// <param name="sounds">What sounded, or null for the clips only.</param>
+    /// <returns>The parts.</returns>
+    internal IReadOnlyList<KeptPart> PartsOfTake(IReadOnlyList<KeptPart> parts, TakeSounds? sounds) => Parsed is { } doc ? TakeWriter.Split(doc, parts, sounds) : parts;
+
+    /// <summary>What keeping the parts of a take does.</summary>
+    /// <param name="parts">What is kept.</param>
+    /// <param name="before">What the same take wrote before, or null.</param>
+    /// <param name="sounds">What sounded.</param>
+    /// <returns>The clip (null for a new one) and the plan of each part; empty while the song is not read yet.</returns>
+    internal IReadOnlyList<(string? Clip, TakePlan Plan)> PlansOfTake(IReadOnlyList<KeptPart> parts, IReadOnlyList<WrittenClip>? before, TakeSounds sounds) =>
+        Parsed is { } doc ? [.. parts.Select(p => Takes.PlanOf(doc, p, ChosenBlock, before, sounds))] : [];
+
+    /// <summary>Why the parts of a take cannot be kept with their sound, or null when they can.</summary>
+    /// <param name="parts">What is kept.</param>
+    /// <param name="before">What the same take wrote before, or null.</param>
+    /// <param name="sounds">What sounded.</param>
+    /// <returns>The reason.</returns>
+    internal string? StuckOnTake(IReadOnlyList<KeptPart> parts, IReadOnlyList<WrittenClip>? before, TakeSounds sounds) =>
+        Parsed is { } doc ? Takes.StuckOn(doc, parts, ChosenBlock, before, sounds) : null;
+
+    /// <summary>The song as it is now, for a take that is played on it.</summary>
+    /// <returns>The song.</returns>
+    internal TakeOrigin AsOrigin() => new(Path, editor.Text, session.Parse);
+
+    /// <summary>Another song of the project as it is on the disk, for a take of an earlier run of the Studio.</summary>
+    /// <param name="path">The path in the project.</param>
+    /// <returns>The song, or null when it cannot be read or lies outside the project.</returns>
+    internal TakeOrigin? OriginOf(string path) => ProjectFileAccess.ReadText(ProjectRoot, path) is { } text ? new(System.IO.Path.Combine(ProjectRoot, path), text, session.Parse) : null;
+
+    private TakeWriter Takes => new(session.Parse, session.Spec);
+
+    /// <summary>The clip a part of a take would go into, or null when it gets a new one.</summary>
+    /// <param name="part">The part.</param>
+    /// <param name="before">What the take wrote before, or null.</param>
+    /// <returns>The name of the clip.</returns>
+    /// <param name="sounds">What sounded, or null for the clips only.</param>
+    internal string? PlaceOfTake(KeptPart part, IReadOnlyList<WrittenClip>? before, TakeSounds? sounds) =>
+        Parsed is { } doc ? TakeWriter.PlaceOf(doc, session.Spec, part, ChosenBlock, before, sounds) : null;
+
+    /// <summary>Chooses the block before or after the chosen one, in the order of the song (a button of a controller).</summary>
+    /// <param name="by">-1 or 1.</param>
+    /// <returns>The block, or null when the song has none.</returns>
+    public string? SelectNeighbour(int by)
+    {
+        List<string> names = [.. Parsed?.Blocks.Select(b => b.Name) ?? []];
+        if (names.Count == 0) return null;
+        int at = ChosenBlock is { } chosen ? names.IndexOf(chosen) : -1;
+        string next = names[at < 0 ? (by < 0 ? names.Count - 1 : 0) : (((at + by) % names.Count) + names.Count) % names.Count];
+        board.SelectBlock(next);
+        return next;
     }
 }

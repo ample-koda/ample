@@ -1,0 +1,6 @@
+1  comment:# Quoted block names with spaces~48
+2  keyword:composition text:"demo" punctuation:{ ampleWord:ample number:1 keyword:tempo number:92 keyword:master-seed number:424242 punctuation:}
+3  blockType:midi-clip text:"main chords" punctuation:{
+4 x2  punctuation:}
+5  blockType:piano text:"felt piano" version:pinned@2.1 punctuation:{
+6  keyword:from text:"main chords" punctuation:. property:notes operator:-> port:notes

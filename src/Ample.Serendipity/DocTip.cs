@@ -129,8 +129,8 @@ public static partial class DocTip
         List<DocPart> parts = [];
         foreach (string piece in SafeRegex.Split(InlineSplit(), text).Where(p => p.Length > 0))
         {
-            if (piece.Length >= 2 && piece[0] == '`' && piece[^1] == '`') parts.Add(new DocPart(piece[1..^1], Code: true));
-            else if (piece.Length >= 4 && piece.StartsWith("**", StringComparison.Ordinal) && piece.EndsWith("**", StringComparison.Ordinal)) parts.Add(new DocPart(piece[2..^2], Bold: true));
+            if (piece.Length > 2 && piece[0] == '`' && piece[^1] == '`') parts.Add(new DocPart(piece[1..^1], Code: true));
+            else if (piece.Length > 4 && piece.StartsWith("**", StringComparison.Ordinal) && piece.EndsWith("**", StringComparison.Ordinal)) parts.Add(new DocPart(piece[2..^2], Bold: true));
             else parts.Add(new DocPart(piece));
         }
 

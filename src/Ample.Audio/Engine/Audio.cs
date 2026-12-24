@@ -15,20 +15,7 @@ public static class Wav
     public static byte[] Encode(ReadOnlySpan<short> samples, int sampleRate, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        int dataBytes = checked(samples.Length * sizeof(short));
-        byte[] bytes = new byte[checked(44 + dataBytes)];
-        Encoding.ASCII.GetBytes("RIFF").CopyTo(bytes, 0);
-        BinaryPrimitives.WriteInt32LittleEndian(bytes.AsSpan(4), checked(36 + dataBytes));
-        Encoding.ASCII.GetBytes("WAVEfmt ").CopyTo(bytes, 8);
-        BinaryPrimitives.WriteInt32LittleEndian(bytes.AsSpan(16), 16);
-        BinaryPrimitives.WriteInt16LittleEndian(bytes.AsSpan(20), 1);
-        BinaryPrimitives.WriteInt16LittleEndian(bytes.AsSpan(22), 1);
-        BinaryPrimitives.WriteInt32LittleEndian(bytes.AsSpan(24), sampleRate);
-        BinaryPrimitives.WriteInt32LittleEndian(bytes.AsSpan(28), sampleRate * 2);
-        BinaryPrimitives.WriteInt16LittleEndian(bytes.AsSpan(32), 2);
-        BinaryPrimitives.WriteInt16LittleEndian(bytes.AsSpan(34), 16);
-        Encoding.ASCII.GetBytes("data").CopyTo(bytes, 36);
-        BinaryPrimitives.WriteInt32LittleEndian(bytes.AsSpan(40), dataBytes);
+        byte[] bytes = Header(samples.Length, sampleRate);
         if (BitConverter.IsLittleEndian)
         {
             // the samples are little-endian 16-bit already: one copy instead of a write per sample
@@ -45,6 +32,58 @@ public static class Wav
 
         cancellationToken.ThrowIfCancellationRequested();
         return bytes;
+    }
+
+    /// <summary>
+    /// The bytes of a 16-bit mono WAV of <paramref name="frames"/> samples with its header written and its samples zero, as <see cref="Encode(ReadOnlySpan{short}, int)"/>
+    /// writes them: a writer that makes its samples one at a time writes them at byte 44 + 2 x i, with no array of samples in between (plan D step 10).
+    /// </summary>
+    /// <param name="frames">The number of samples.</param>
+    /// <param name="sampleRate">The sample rate.</param>
+    /// <returns>The bytes.</returns>
+    public static byte[] Header(int frames, int sampleRate)
+    {
+        int dataBytes = checked(frames * sizeof(short));
+        byte[] bytes = new byte[checked(44 + dataBytes)];
+        Encoding.ASCII.GetBytes("RIFF").CopyTo(bytes, 0);
+        BinaryPrimitives.WriteInt32LittleEndian(bytes.AsSpan(4), checked(36 + dataBytes));
+        Encoding.ASCII.GetBytes("WAVEfmt ").CopyTo(bytes, 8);
+        BinaryPrimitives.WriteInt32LittleEndian(bytes.AsSpan(16), 16);
+        BinaryPrimitives.WriteInt16LittleEndian(bytes.AsSpan(20), 1);
+        BinaryPrimitives.WriteInt16LittleEndian(bytes.AsSpan(22), 1);
+        BinaryPrimitives.WriteInt32LittleEndian(bytes.AsSpan(24), sampleRate);
+        BinaryPrimitives.WriteInt32LittleEndian(bytes.AsSpan(28), sampleRate * 2);
+        BinaryPrimitives.WriteInt16LittleEndian(bytes.AsSpan(32), 2);
+        BinaryPrimitives.WriteInt16LittleEndian(bytes.AsSpan(34), 16);
+        Encoding.ASCII.GetBytes("data").CopyTo(bytes, 36);
+        BinaryPrimitives.WriteInt32LittleEndian(bytes.AsSpan(40), dataBytes);
+        return bytes;
+    }
+
+    /// <summary>
+    /// The samples of a 16-bit WAV as <see cref="Decode"/> (<paramref name="mono"/>) or <see cref="ChannelAudio.Decode"/> (not mono) gives them, read where they
+    /// are when the file is 16-bit (plan D step 10); a float take, and a stereo file read as mono, are decoded by those functions as before.
+    /// </summary>
+    /// <param name="bytes">The WAV bytes.</param>
+    /// <param name="mono">True to read as <see cref="Decode"/> does (one channel), false as <see cref="ChannelAudio.Decode"/> (two).</param>
+    /// <returns>The reader.</returns>
+    internal static Pcm16 Read(byte[] bytes, bool mono)
+    {
+        if (FloatTake.Is(bytes) || (mono && ChannelAudio.IsStereo(bytes)))
+        {
+            if (mono) return new Pcm16(Decode(bytes).Samples);
+            (StereoBuffer both, _) = ChannelAudio.Decode(bytes);
+            return new Pcm16(both.Left, both.Right);
+        }
+
+        if (ChannelAudio.IsStereo(bytes))
+        {
+            (int start, int frames) = StereoWav.Data(bytes);
+            return new Pcm16(bytes, start, frames, 4);
+        }
+
+        Check(bytes);
+        return new Pcm16(bytes, 44, MonoLength(bytes), 2);
     }
 
     /// <summary>Decodes a WAV written by <see cref="Encode(ReadOnlySpan{short}, int)"/>.</summary>
@@ -76,6 +115,15 @@ public static class Wav
         return (samples, rate);
     }
 
+    /// <summary>The sample rate <see cref="Decode"/> gives, read from the header without decoding, with the same errors.</summary>
+    /// <param name="bytes">The WAV bytes.</param>
+    /// <returns>The sample rate.</returns>
+    public static int SampleRate(ReadOnlySpan<byte> bytes)
+    {
+        Check(bytes);
+        return ChannelAudio.IsStereo(bytes) ? StereoWav.SampleRate(bytes) : BinaryPrimitives.ReadInt32LittleEndian(bytes[24..]);
+    }
+
     /// <summary>The number of samples <see cref="Decode"/> gives (frames for a stereo file), read from the header without decoding, with the same errors.</summary>
     public static int Frames(ReadOnlySpan<byte> bytes)
     {
@@ -95,6 +143,38 @@ public static class Wav
     // the size in the header can claim more than the file has (up to 2 GB from 44 bytes): only what is there is read, and a short or negative claim reads nothing
     // (a float take: 4 bytes a sample)
     private static int MonoLength(ReadOnlySpan<byte> bytes) => Math.Max(0, Math.Min(BinaryPrimitives.ReadInt32LittleEndian(bytes[40..]), bytes.Length - 44) / (FloatTake.Is(bytes) ? 4 : 2));
+}
+
+/// <summary>
+/// The 16-bit samples of an input, read in place from its WAV bytes or from the arrays a decoder made (<see cref="Wav.Read"/>): the right side of a mono
+/// file is its left side, as <see cref="StereoBuffer.FromMono"/> gives it.
+/// </summary>
+internal readonly struct Pcm16
+{
+    private readonly byte[]? bytes;
+    private readonly short[]? left, right;
+    private readonly int start, stride;
+
+    public Pcm16(byte[] bytes, int start, int frames, int stride)
+    {
+        this.bytes = bytes;
+        this.start = start;
+        this.stride = stride;
+        Frames = frames;
+    }
+
+    public Pcm16(short[] left, short[]? right = null)
+    {
+        this.left = left;
+        this.right = right ?? left;
+        Frames = left.Length;
+    }
+
+    public int Frames { get; }
+
+    public short Left(int i) => left is not null ? left[i] : BinaryPrimitives.ReadInt16LittleEndian(bytes.AsSpan(start + (i * stride), 2));
+
+    public short Right(int i) => right is not null ? right[i] : BinaryPrimitives.ReadInt16LittleEndian(bytes.AsSpan(start + (i * stride) + stride - 2, 2));
 }
 
 /// <summary>Integer-only audio helpers so that the built-in renderers give the same samples on every machine: fixed-point oscillators, decimal-computed tables, no floating point and no platform math.</summary>
@@ -197,7 +277,8 @@ public static class FixedAudio
     public static int SamplesPerBar(int sampleRate, long tempoMilli) => (int)(4L * 60 * sampleRate * 1000 / tempoMilli);
 
     /// <summary>Gets the samples of one bar in a meter (3/4: three quarter notes, 6/8: three, 5/4: five, 7/8: three and a half); in 4/4 it is the value without a meter.</summary>
-    public static int SamplesPerBar(int sampleRate, long tempoMilli, int numerator, int denominator) => (int)(4L * numerator * 60 * sampleRate * 1000 / ((long)denominator * tempoMilli));
+    public static int SamplesPerBar(int sampleRate, long tempoMilli, int numerator, int denominator) =>
+        Ample.Language.SongClock.SamplesPerBar(sampleRate, tempoMilli, numerator, denominator);
 
     private static uint[] BuildIncrements(int rate)
     {

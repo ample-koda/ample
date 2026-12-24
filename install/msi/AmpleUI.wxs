@@ -58,7 +58,11 @@
       <Publish Dialog="AmpleUpdateDlg" Control="Next" Event="AddLocal" Value="Native" Order="8" Condition="NATIVE_SEL = 1" />
       <Publish Dialog="AmpleUpdateDlg" Control="Next" Event="Remove" Value="Native" Order="9" Condition="NOT NATIVE_SEL" />
 <?endif?>
-      <Publish Dialog="AmpleUpdateDlg" Control="Next" Event="NewDialog" Value="VerifyReadyDlg" Order="10" Condition="$(UpdateStudioChosen)" />
+<?if $(HasVlc) = 1?>
+      <Publish Dialog="AmpleUpdateDlg" Control="Next" Event="AddLocal" Value="VlcPlugin" Order="10" Condition="VLC_SEL = 1" />
+      <Publish Dialog="AmpleUpdateDlg" Control="Next" Event="Remove" Value="VlcPlugin" Order="11" Condition="NOT VLC_SEL" />
+<?endif?>
+      <Publish Dialog="AmpleUpdateDlg" Control="Next" Event="NewDialog" Value="VerifyReadyDlg" Order="12" Condition="$(UpdateStudioChosen)" />
 
       <Publish Dialog="AmpleCustomizeDlg" Control="Back" Event="NewDialog" Value="MaintenanceTypeDlg" Order="1" Condition="Installed" />
       <Publish Dialog="AmpleCustomizeDlg" Control="Back" Event="NewDialog" Value="LicenseAgreementDlg" Order="2" Condition="NOT Installed" />
@@ -149,7 +153,12 @@
                  DisableCondition="$(AutostartWas)" />
         <Control Id="AutostartNote" Type="Text" X="43" Y="176" Width="300" Height="10" Text="!(loc.AmpleUpdateAutostartNote)" />
 <?endif?>
-        <Control Id="Reason" Type="Text" X="25" Y="200" Width="320" Height="24" Text="!(loc.AmpleNeedStudio)" HideCondition="$(UpdateStudioChosen)" />
+<?if $(HasVlc) = 1?>
+        <Control Id="Vlc" Type="CheckBox" X="25" Y="186" Width="320" Height="14" Property="VLC_SEL" CheckBoxValue="1" Text="!(loc.AmpleUpdateVlc)"
+                 DisableCondition="$(VlcWas)" />
+        <Control Id="VlcNote" Type="Text" X="43" Y="200" Width="300" Height="10" Text="!(loc.AmpleUpdateInstalled)" HideCondition="NOT ($(VlcWas))" />
+<?endif?>
+        <Control Id="Reason" Type="Text" X="25" Y="212" Width="320" Height="20" Text="!(loc.AmpleNeedStudio)" HideCondition="$(UpdateStudioChosen)" />
         <Control Id="Back" Type="PushButton" X="192" Y="243" Width="56" Height="17" Text="!(loc.WixUIBack)" />
         <Control Id="Next" Type="PushButton" X="248" Y="243" Width="56" Height="17" Default="yes" Text="!(loc.WixUINext)"
                  DisableCondition="NOT ($(UpdateStudioChosen))" EnableCondition="$(UpdateStudioChosen)" />

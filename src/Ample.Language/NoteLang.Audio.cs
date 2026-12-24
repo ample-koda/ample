@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Runtime.CompilerServices;
 
 namespace Ample.Language;
 
@@ -169,15 +170,17 @@ public static partial class NotePipeline
             {
                 if (Eval(node, AudioEnv(scope, sensitive)) is not RecordV record) { problem = "The value is not a record."; return null; }
                 List<(string Path, string Text)> fields = [];
+                string whole = Literal(record);   // first: it refuses a record that is too big to write out, so the walk below ends
                 void Flatten(string path, Val value)
                 {
+                    if (!RuntimeHelpers.TryEnsureSufficientExecutionStack()) throw new LangFailure("stack-depth", "The records are nested too deep", node);
                     if (value is RecordV inner) foreach ((string key, Val item) in inner.Fields) Flatten(path.Length == 0 ? key : path + "." + key, item);
                     else fields.Add((path, Literal(value)));
                 }
 
                 Flatten(string.Empty, record);
                 problem = null;
-                return new AudioRecord(Literal(record), fields, IsSensitive(record));
+                return new AudioRecord(whole, fields, IsSensitive(record));
             }
             catch (LangFailure e)
             {
@@ -187,14 +190,7 @@ public static partial class NotePipeline
         }
 
         /// <summary>A value as it is written, so the evaluator (and the calculations of the process) read it back: a text in quotes (a quote inside becomes an apostrophe), a record as a record literal.</summary>
-        private string Literal(Val value) => value switch
-        {
-            RecordV r => "{" + string.Join(", ", r.Fields.Select(f => f.Key + ": " + Literal(f.Value))) + "}",
-            ListV l => "[" + string.Join(", ", l.Items.Select(Literal)) + "]",
-            StrV s => "\"" + s.V.Replace('"', '\'') + "\"",
-            BoolV b => b.V ? "true" : "false",
-            _ => ValText(value),
-        };
+        private string Literal(Val value) => WriteValue(value, TextForm.Literal);
 
         /// <summary>The environment of an audio process: its values by name, each read as written; a secret-named value, and a value that comes from a secret, is marked sensitive.</summary>
         private Env AudioEnv(IReadOnlyDictionary<string, string> scope, IReadOnlySet<string> sensitive)

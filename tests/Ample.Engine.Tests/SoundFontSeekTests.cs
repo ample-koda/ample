@@ -25,7 +25,8 @@ public sealed class SoundFontSeekTests
 
         public IStreamingInstrument Make() =>
             StreamingInstruments.Create(
-                Block, EngineRig.Spec.Templates["gm"], Notes, Ample.Testing.TwinTimings.Sixteen(1, Bar, Rate, Rate), BuildEngine.EffectiveBars(Block, Doc, string.Empty, EngineRig.Spec),
+                Block, EngineRig.Spec.Templates["gm"], Notes, Ample.Testing.TwinTimings.Sixteen(1, Bar, Rate, Rate),
+                BuildEngine.EffectiveBars(Block, Doc, Ample.Audio.Engine.BuildFiles.None, EngineRig.Spec),
                 BuildEngine.SongSeed(Doc, Block), Rig.ProjectRoot) ?? throw new InvalidOperationException("no twin for gm");
     }
 
@@ -63,6 +64,7 @@ public sealed class SoundFontSeekTests
     }
 
     [Fact]
+    [Trait("Speed", "Slow")]
     public async Task The_voices_summed_a_block_at_a_time_are_the_frames_summed_one_at_a_time()
     {
         // the live twin sums its voices one voice at a time over a buffer (up to 1024 frames, then frame by frame); one frame at a time is the old order
@@ -75,6 +77,7 @@ public sealed class SoundFontSeekTests
     }
 
     [Fact]
+    [Trait("Speed", "Slow")]
     public async Task The_voices_split_over_threads_are_the_voices_summed_on_one()
     {
         // a heavy part sums the voices of a block in groups on several threads (plan/pulse/heavy-branches.md A); here from 2 voices on
@@ -102,6 +105,7 @@ public sealed class SoundFontSeekTests
     [InlineData(Bar + 12345)]
     [InlineData((Bar * 3) + 777)]
     [InlineData((Bar * 6) + 1)]
+    [Trait("Speed", "Slow")]
     public async Task Starting_at_a_frame_gives_the_frames_of_a_play_from_the_start_bit_for_bit(long from)
     {
         using Setup s = await NewAsync();
@@ -122,6 +126,7 @@ public sealed class SoundFontSeekTests
     }
 
     [Fact]
+    [Trait("Speed", "Slow")]
     public async Task A_jump_backwards_and_a_second_jump_give_the_same_frames_as_the_first()
     {
         using Setup s = await NewAsync();

@@ -1,0 +1,30 @@
+1  keyword.control.word:composition string.quoted.double:"components-basic" punctuation.separator:{ keyword.control.ample:ample constant.numeric:2 keyword.control.word:tempo constant.numeric:100 keyword.control.word:master-seed constant.numeric:1 punctuation.separator:}
+3  comment.line.number-sign:# The same song as 01, with the ~116
+5  entity.name.type.block:midi-clip variable.other.readwrite:intro keyword.control.word:at constant.numeric:1 keyword.control.word:for constant.numeric:1 punctuation.separator:{
+6  variable.other.property.parameter:notes constant.numeric:1 punctuation.separator:: constant.numeric:0 punctuation.separator:: constant.numeric:1 punctuation.separator:: constant.numeric:60 punctuation.separator:: constant.numeric:100 constant.numeric:1 punctuation.separator:: constant.numeric:1 punctuation.separator:: constant.numeric:1 punctuation.separator:: constant.numeric:62 punctuation.separator:: constant.numeric:100
+7 x8  punctuation.separator:}
+9  entity.name.type.block:koda.notes.tripleNotes variable.other.readwrite:introTriple keyword.control.word:at constant.numeric:2 keyword.control.word:for constant.numeric:3 punctuation.separator:{
+10  variable.other.property.parameter:copies constant.numeric:3
+11  variable.other.property.parameter:spacing constant.numeric:1 constant.numeric.unit:bar
+12  keyword.control.word:from variable.other.readwrite:intro punctuation.separator:. variable.other.property:notes keyword.operator:-> variable.other.property.port:source
+15  entity.name.type.block:piano variable.other.readwrite:lead keyword.control.word:at constant.numeric:2 keyword.control.word:for constant.numeric:3 punctuation.separator:{
+16  variable.other.property.parameter:ties
+17  keyword.control.word:from variable.other.readwrite:introTriple punctuation.separator:. variable.other.property:notes keyword.operator:-> variable.other.property.port:notes
+20  keyword.control.word:embedded keyword.control.word:module entity.name.type.block:triple-notes punctuation.separator:{
+21  punctuation.definition.attribute:#[ entity.name.function.decorator:DisplayName punctuation.separator:( string.quoted.double:"Triple notes" punctuation.separator:) punctuation.definition.attribute:]
+22  punctuation.definition.attribute:#[ entity.name.function.decorator:Category punctuation.separator:( string.quoted.double:"Notes" punctuation.separator:) punctuation.definition.attribute:]
+23  keyword.control.word:component entity.name.type.block:koda.notes.tripleNotes keyword.control.word:version variable.other.enummember.version:1.0.0 keyword.control.word:current punctuation.separator:{
+24  keyword.control.word:id string.quoted.double:"demo.koda.notes.triple-notes"
+26  keyword.control.word:input variable.other.readwrite.declaration:source punctuation.separator:: entity.name.type:Notes punctuation.separator:{
+27  keyword.control.word:optional keyword.control.literal:true
+28  keyword.control.word:fallback variable.other.readwrite:localNotes
+31  punctuation.definition.attribute:#[ entity.name.function.decorator:Editor punctuation.separator:( variable.other.enummember:jam punctuation.separator:) punctuation.definition.attribute:]
+32  keyword.control.word:property variable.other.readwrite.declaration:localNotes punctuation.separator:: entity.name.type:Notes
+34  punctuation.definition.attribute:#[ entity.name.function.decorator:MinValue punctuation.separator:( constant.numeric:1 punctuation.separator:) punctuation.separator:, entity.name.function.decorator:MaxValue punctuation.separator:( constant.numeric:16 punctuation.separator:) punctuation.separator:, entity.name.function.decorator:Step punctuation.separator:( constant.numeric:1 punctuation.separator:) punctuation.definition.attribute:]
+35  keyword.control.word:property variable.other.readwrite.declaration:copies punctuation.separator:: entity.name.type:Int keyword.operator:= constant.numeric:3
+37  keyword.control.word:property variable.other.readwrite.declaration:spacing punctuation.separator:: entity.name.type:Duration keyword.operator:= constant.numeric:1 constant.numeric.unit:bar
+39  keyword.control.word:output variable.other.readwrite.declaration:notes punctuation.separator:: entity.name.type:Notes
+41  keyword.control.word:process punctuation.separator:{
+42  keyword.control.definition:let variable.other.readwrite.declaration:n keyword.operator:= entity.name.function.call:connected punctuation.separator:( variable.other.readwrite:source punctuation.separator:) keyword.operator:? variable.other.readwrite:source punctuation.separator:: variable.other.readwrite:localNotes
+43  keyword.control:for variable.other.readwrite:i keyword.control:in constant.numeric:0 keyword.operator:.. variable.other.readwrite:copies punctuation.separator:{
+44  keyword.control:emit variable.other.readwrite:n keyword.operator:|> entity.name.function.builtin:shift punctuation.separator:( variable.other.readwrite:i keyword.operator:* variable.other.readwrite:spacing punctuation.separator:)

@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Ample.Audio.IO;
 using Ample.Core.Abstractions;
 
@@ -33,23 +34,23 @@ internal static class ServerPaths
             throw new AmpleException("AMP5285", $"The {what} is in a private .ample folder.");
         }
 
-        string root = Path.GetPathRoot(full) ?? string.Empty;
-        char[] separators = [Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar];
-        if (string.Equals(full.TrimEnd(separators), root.TrimEnd(separators), StringComparison.OrdinalIgnoreCase))
+        if (SystemFolders.Refusal(full) is { } why)
         {
-            throw new AmpleException("AMP5285", $"The {what} is the root of a drive: choose a folder.");
-        }
-
-        foreach (string system in SystemFolders())
-        {
-            if (ProjectPath.IsInside(system, full))
-            {
-                throw new AmpleException("AMP5285", $"The {what} is in a system folder of the operating system.");
-            }
+            throw new AmpleException("AMP5285", $"The {what} {why}.");
         }
 
         return full;
     }
+
+    /// <summary>The folder in an optional field of a request body, checked as <see cref="Folder"/> does; null when the field is absent or empty.</summary>
+    /// <param name="body">The body of the request.</param>
+    /// <param name="field">The name of the field.</param>
+    /// <param name="what">What the folder is for, for the message.</param>
+    /// <exception cref="AmpleException">AMP5285 when the path is not allowed.</exception>
+    internal static string? OptionalFolder(JsonElement body, string field, string what) =>
+        body.TryGetProperty(field, out JsonElement value) && value.ValueKind == JsonValueKind.String && value.GetString() is { Length: > 0 } text
+            ? Folder(text, what)
+            : null;
 
     /// <summary>Returns the full path of a file a request names (an export archive), or throws AMP5285: its folder follows the rules of
     /// <see cref="Folder"/> and its name is a plain file name (security finding 124).</summary>
@@ -73,32 +74,5 @@ internal static class ServerPaths
 
         string folder = Folder(trimmed[..^name.Length], what);
         return Path.Combine(folder, name);
-    }
-
-    private static IEnumerable<string> SystemFolders()
-    {
-        if (OperatingSystem.IsWindows())
-        {
-            Environment.SpecialFolder[] folders =
-            [
-                Environment.SpecialFolder.Windows, Environment.SpecialFolder.System,
-                Environment.SpecialFolder.ProgramFiles, Environment.SpecialFolder.ProgramFilesX86,
-            ];
-            foreach (Environment.SpecialFolder folder in folders)
-            {
-                string path = Environment.GetFolderPath(folder);
-                if (path.Length > 0)
-                {
-                    yield return Path.GetFullPath(path);
-                }
-            }
-
-            yield break;
-        }
-
-        foreach (string path in new[] { "/etc", "/usr", "/bin", "/sbin", "/lib", "/lib64", "/boot", "/proc", "/sys", "/dev" })
-        {
-            yield return path;
-        }
     }
 }

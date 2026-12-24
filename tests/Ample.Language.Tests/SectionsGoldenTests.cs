@@ -29,6 +29,7 @@ public sealed class SectionsGoldenTests
     }
 
     [Fact]
+    [Trait("Speed", "Slow")]
     public void Every_song_of_the_repository_parses_as_before_the_sections()
     {
         string golden = Path.Combine(Corpus.Root, "spec-tests", "sections", "golden-parse.tsv");

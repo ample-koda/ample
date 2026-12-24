@@ -3,11 +3,15 @@ import { DistortionCore } from './distortion-core.mjs';
 import { barBeats } from './meter.mjs';
 import { curvePerSample } from './curve-reader.mjs';
 import { mixPercent } from './clientside-control-curves.mjs';
+import { roomParams } from './room-curves.mjs';
+import { floatAll } from './float-all.mjs';
 
 /** blockVersion: the version the block is read as (blockVersion of drum-grid.mjs), needed when params write no oversample.
  * Applies AMPLE's hard/soft transfer, tone low-pass and wet/dry blend with floating-point buffers (the core is shared with the live worklet). */
-export async function distortionAudio(audio, params, signal, tempo = 120, firstBar = 1, blockVersion = undefined) {
-  if (params.enabled === 'off') return audio;
+export async function distortionAudio(audio, written, signal, tempo = 120, firstBar = 1, blockVersion = undefined) {
+  if (written.enabled === 'off') return audio;
+  // a float take with curves ample-legacy-v0.3.0 plays a mix curve at 100 %, as ample 3 did (RoomCurves)
+  const params = roomParams('distortion', written, floatAll());
   const rate = audio.sampleRate, length = audio.channels[0]?.length ?? 0, samplesPerBar = Math.floor(rate * (barBeats() * 60) / (Number(tempo) || 120));
   // a curve on drive (dB), level (dB), tone (Hz) or mix (percent, in whole bars as the server) follows every sample
   const curves = {

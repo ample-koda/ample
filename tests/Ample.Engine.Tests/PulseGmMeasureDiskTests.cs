@@ -38,6 +38,24 @@ public sealed class PulseGmMeasureDiskTests(ITestOutputHelper output)
 
         public Planner Planner(CheckpointDisk? disk) =>
             new(EngineRig.Spec, Doc, Notes, Bars, P.FromStart, Start.Checkpoint, new Checkpoints(), null, new StateLedger()) { ProjectRoot = Rig.ProjectRoot, Disk = disk };
+
+        // a planner as a player makes it: the project in a stage folder of its own (a copy of the project), keys that do not name the stage, a guess window or none
+        public Planner Staged(string stage, CheckpointDisk disk, bool portable, int guessFrames = 0) =>
+            new(EngineRig.Spec, Doc, Notes, Bars, P.FromStart, Start.Checkpoint, new Checkpoints(), null, new StateLedger())
+            {
+                ProjectRoot = stage,
+                Disk = disk,
+                PortableKeys = portable,
+                TwinGuessFrames = guessFrames,
+            };
+
+        // a copy of the project (its font, without the private folder) in a new folder: the next open of a player
+        public string NewStage()
+        {
+            string stage = Directory.CreateTempSubdirectory("ample-stage-").FullName;
+            foreach (string file in Directory.GetFiles(Rig.ProjectRoot)) File.Copy(file, Path.Combine(stage, Path.GetFileName(file)));
+            return stage;
+        }
     }
 
     private static async Task<Made> Build()
@@ -64,6 +82,7 @@ public sealed class PulseGmMeasureDiskTests(ITestOutputHelper output)
     }
 
     [Fact]
+    [Trait("Speed", "Slow")]
     public async Task A_later_planner_takes_the_measure_a_planner_wrote_and_plays_Builds_sound()
     {
         using Made m = await Build();
@@ -82,7 +101,137 @@ public sealed class PulseGmMeasureDiskTests(ITestOutputHelper output)
         Assert.Equal(2, second.TwinMeasuresLoaded);
     }
 
+    // a player opens every song in a new stage folder: the stage's path was in the key of a measure, so no open ever found the measure of the one before and every
+    // open of Transcendence ran its dry passes again (5.6 s before the first sound, the second open as slow as the first)
+    [Theory]
+    [InlineData(true, 0)]
+    [InlineData(false, 2)]
+    [Trait("Speed", "Slow")]
+    public async Task A_measure_written_from_one_stage_is_found_from_the_next_when_the_keys_are_portable(bool portable, int measuredAgain)
+    {
+        using Made m = await Build();
+        string folder = Directory.CreateTempSubdirectory("ample-cache-").FullName;
+        string one = m.NewStage(), two = m.NewStage();
+        try
+        {
+            CheckpointDisk disk = new(folder, Budget);
+            Planner first = m.Staged(one, disk, portable);
+            Assert.Equal(0, Play(first, m));
+            Assert.Equal(2, first.TwinMeasured);
+            disk.Flush();
+
+            Planner second = m.Staged(two, new CheckpointDisk(folder, Budget), portable);
+            Assert.Equal(0, Play(second, m));
+            Assert.Equal(measuredAgain, second.TwinMeasured);
+            Assert.Equal(2 - measuredAgain, second.TwinMeasuresLoaded);
+        }
+        finally
+        {
+            foreach (string dir in new[] { folder, one, two }) Directory.Delete(dir, recursive: true);
+        }
+    }
+
+    // Quick plays an approximation all the way: a take never measured plays a level guessed from its first frames (no dry pass over the whole take before the
+    // first sound), the guess is never stored, and the whole take is measured after the start and stored for the next open
     [Fact]
+    [Trait("Speed", "Slow")]
+    public async Task A_guessed_level_is_not_stored_and_the_whole_measure_that_follows_is()
+    {
+        using Made m = await Build();
+        string folder = Directory.CreateTempSubdirectory("ample-cache-").FullName;
+        string one = m.NewStage(), two = m.NewStage(), three = m.NewStage();
+        try
+        {
+            CheckpointDisk disk = new(folder, Budget);
+            Planner guessing = m.Staged(one, disk, portable: true, guessFrames: P.Bar / 4);
+            Play(guessing, m);
+            disk.Flush();
+            CheckpointDisk later = new(folder, Budget);
+            Planner guessingAgain = m.Staged(two, later, portable: true, guessFrames: P.Bar / 4);
+            Play(guessingAgain, m);
+            Assert.Equal(0, guessingAgain.TwinMeasuresLoaded);   // the guesses of the first open were not stored
+            Assert.Equal(2, guessingAgain.MeasureTwinsLater(CancellationToken.None));
+            later.Flush();
+            Planner last = m.Staged(three, new CheckpointDisk(folder, Budget), portable: true, guessFrames: P.Bar / 4);
+            Assert.Equal(0, Play(last, m));   // the whole measures were stored: no guess, Build's sound
+            Assert.Equal(2, last.TwinMeasuresLoaded);
+            Assert.Equal(0, last.MeasureTwinsLater(CancellationToken.None));
+        }
+        finally
+        {
+            foreach (string dir in new[] { folder, one, two, three }) Directory.Delete(dir, recursive: true);
+        }
+    }
+
+    // Dynamic starts on a guessed level while its exact frames measure the whole take: the guess belongs to the approximate run alone, in memory and on the disk
+    [Fact]
+    [Trait("Speed", "Slow")]
+    public async Task A_level_guessed_for_the_approximation_never_reaches_the_exact_frames_or_the_store()
+    {
+        using Made m = await Build();
+        CheckpointDisk disk = new(m.Folder, Budget);
+        Planner planner = new(EngineRig.Spec, m.Doc, m.Notes, Bars, P.FromStart, Start.Checkpoint, new Checkpoints(), null, new StateLedger())
+        {
+            ProjectRoot = m.Rig.ProjectRoot,
+            Disk = disk,
+            ApproximateGuessFrames = P.Bar / 4,
+        };
+        Assert.True(planner.MissesMeasures(new HashSet<string>(["a", "b"], StringComparer.Ordinal)));
+        planner.Fork().ApproxRange("a", 0, P.Bar, 1, 1, null, CancellationToken.None);
+        planner.Fork().ApproxRange("b", 0, P.Bar, 1, 1, null, CancellationToken.None);
+        Assert.Equal(2, planner.TwinGuesses);
+        Assert.Equal(0, planner.TwinMeasured);   // the start ran no pass over a whole take
+        disk.Flush();
+        Planner looks = m.Planner(new CheckpointDisk(m.Folder, Budget));
+        Assert.True(looks.MissesMeasures(new HashSet<string>(["a"], StringComparer.Ordinal)));   // the guess was not stored as a measure
+
+        Assert.Equal(0, Play(planner, m));   // the exact frames of the same planner are Build's
+        Assert.Equal(2, planner.TwinMeasured);
+        List<(long Guess, long Whole)> compared = [];
+        Assert.Equal(2, planner.MeasureTwinsLater(CancellationToken.None, (guess, whole) => compared.Add((guess, whole))));
+        Assert.Equal(2, planner.TwinMeasured);   // the comparison takes the exact measure, it does not run the pass again
+        Assert.Equal(2, compared.Count);
+        Assert.False(planner.MissesMeasures(new HashSet<string>(["a", "b"], StringComparer.Ordinal)));
+        disk.Flush();
+        Planner next = m.Planner(new CheckpointDisk(m.Folder, Budget));
+        Assert.Equal(0, Play(next, m));
+        Assert.Equal(2, next.TwinMeasuresLoaded);
+    }
+
+    [Fact]
+    [Trait("Speed", "Slow")]
+    public async Task A_level_measured_on_one_thread_is_the_level_measured_on_all_of_them()
+    {
+        using Made m = await Build();
+        Planner one = m.Planner(null), all = m.Planner(null);
+        one.MeasureOnOneThread = true;
+        Assert.Equal(2, one.PrepareInstruments(threads: 1));
+        Assert.Equal(2, all.PrepareInstruments());
+        Assert.Equal(0, Play(one, m));
+        Assert.Equal(0, Play(all, m));
+        Assert.Equal(2, one.TwinMeasured);
+    }
+
+    [Fact]
+    public async Task A_closing_session_stops_a_level_pass_halfway_and_nothing_of_it_is_kept()
+    {
+        using Made m = await Build();
+        Planner planner = m.Planner(null);
+        using CancellationTokenSource closing = new();
+        planner.MeasureStop = closing.Token;
+        planner.MeasureOnOneThread = true;
+        closing.Cancel();
+        // no token of its own: only the pass itself can see the close
+        AggregateException stopped = Assert.Throws<AggregateException>(() => planner.PrepareInstruments(threads: 1));
+        Assert.All(stopped.Flatten().InnerExceptions, e => Assert.IsAssignableFrom<OperationCanceledException>(e));
+
+        planner.MeasureOnOneThread = false;   // a pass that plays now is never stopped by it
+        Assert.Equal(2, planner.PrepareInstruments());
+        Assert.Equal(0, Play(planner, m));
+    }
+
+    [Fact]
+    [Trait("Speed", "Slow")]
     public async Task A_measure_of_another_font_or_another_engine_is_not_taken()
     {
         using Made m = await Build();
@@ -110,6 +259,7 @@ public sealed class PulseGmMeasureDiskTests(ITestOutputHelper output)
     }
 
     [Fact]
+    [Trait("Speed", "Slow")]
     public async Task A_record_that_is_not_a_measure_is_measured_again_and_the_sound_is_still_Builds()
     {
         using Made m = await Build();

@@ -27,7 +27,7 @@ public sealed partial class FuseChainVoice
             all.Add(v);
             IFuseInput feeds = v.input is PlacedInput placed ? placed.Inner : v.input;
             if (feeds is SwapInput swap) Walk(swap.Current);
-            foreach (FuseChainVoice under in feeds switch { MixSource m => m.Voices, SendSource s => s.Voices, JoinSource j => j.Voices, _ => [] }) Walk(under);
+            foreach (FuseChainVoice under in (feeds as IBranched)?.Voices ?? []) Walk(under);
             if (SharedBranch.Under(v) is { } shared) Walk(shared.Branch);
             foreach (Stage s in Volatile.Read(ref v.stages))
             {
@@ -77,6 +77,20 @@ public sealed partial class FuseChainVoice
         return names;
     }
 
+    /// <summary>The live instruments of the tree that are close to their take and not equal to it: the trackers whose plugins play live.</summary>
+    /// <returns>The names of the blocks.</returns>
+    internal HashSet<string> NearInstruments()
+    {
+        HashSet<string> names = new(StringComparer.Ordinal);
+        foreach (FuseChainVoice v in Tree())
+        {
+            if (v.SourceBlock is { } name && (v.input is PlacedInput placed ? placed.Inner : v.input) is InstrumentInput played
+                && Ample.Audio.Tracker.TrackerLive.IsApproximate(played.Instrument)) names.Add(name);
+        }
+
+        return names;
+    }
+
     /// <summary>
     /// Gives every place an instrument plays live in this tree a twin of its new values (plan/pulse-live P2; any thread but the audio thread): the twin is made
     /// from the notes that place plays, and takes over at its next buffer (the sounding notes go on) or fades in. No build, no new tree.
@@ -87,13 +101,7 @@ public sealed partial class FuseChainVoice
     internal bool RetuneInstrument(string block, Func<InstrumentInput, IStreamingInstrument, IStreamingInstrument?> make)
     {
         ArgumentNullException.ThrowIfNull(make);
-        if (FollowedBy(block)) return false;
-        List<InstrumentInput> places = [];
-        foreach (FuseChainVoice v in Tree())
-        {
-            if (v.SourceBlock == block && (v.input is PlacedInput placed ? placed.Inner : v.input) is InstrumentInput played) places.Add(played);
-        }
-
+        IReadOnlyList<InstrumentInput> places = PlacesOf(block);
         if (places.Count == 0) return false;
         List<(InstrumentInput Place, IStreamingInstrument Twin)> made = [];
         foreach (InstrumentInput place in places)
@@ -110,6 +118,25 @@ public sealed partial class FuseChainVoice
         FuseBranch.MarkHot(Branches(), [block]);
         return true;
     }
+
+    /// <summary>The places where an instrument plays live in this tree (any thread but the audio thread).</summary>
+    /// <param name="block">The instrument's block.</param>
+    /// <returns>The places; none when a key that the tree follows is made from the block, because its take would stay the old one.</returns>
+    internal IReadOnlyList<InstrumentInput> PlacesOf(string block)
+    {
+        if (FollowedBy(block)) return [];
+        List<InstrumentInput> places = [];
+        foreach (FuseChainVoice v in Tree())
+        {
+            if (v.SourceBlock == block && (v.input is PlacedInput placed ? placed.Inner : v.input) is InstrumentInput played) places.Add(played);
+        }
+
+        return places;
+    }
+
+    /// <summary>Makes the rings ahead of a block short, so that what it plays now is heard soon.</summary>
+    /// <param name="block">The block.</param>
+    internal void HearSoon(string block) => FuseBranch.MarkHot(Branches(), [block]);
 
     /// <summary>
     /// Hands changed plugin parameters to the plugin-instrument twin of a block wherever it plays in this tree (any thread but the audio thread): no new twin and no
@@ -153,6 +180,13 @@ public sealed partial class FuseChainVoice
             if ((v.input is PlacedInput placed ? placed.Inner : v.input) is MixSource mix && mix.Name == node.Name)
             {
                 mix.Turn(node, values);   // its levels are applied after the rings: no ring to shorten
+                any = true;
+                continue;
+            }
+
+            if ((v.input is PlacedInput held ? held.Inner : v.input) is SendSource send && send.Name == node.Name)
+            {
+                send.Turn(node, values);
                 any = true;
                 continue;
             }

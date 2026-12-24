@@ -5,11 +5,8 @@ using Ample.Storage.Backup;
 namespace Ample.Serendipity;
 
 /// <summary>M6 and M1: the rules of the Backups window (no window): which folder may hold backups and how old the last backup is.</summary>
-public static class BackupRules
+public static partial class BackupRules
 {
-    /// <summary>The age in days from which the last backup counts as old.</summary>
-    public const double OldAfterDays = 7;
-
     /// <summary>Says why a folder cannot hold the backups of a project, or null when it can.</summary>
     /// <param name="projectRoot">The project folder.</param>
     /// <param name="target">The folder the person chose.</param>
@@ -60,19 +57,5 @@ public static class BackupRules
         }
 
         return (new PruneRules(k, d), null);
-    }
-
-    /// <summary>Gives the line of the Doctor and the window about the last backup of the project.</summary>
-    /// <param name="status">What the project remembers of its last backup, or null.</param>
-    /// <returns>The check.</returns>
-    public static DoctorCheck Age(BackupStatus? status)
-    {
-        const string hint = "Make one in Tools > Backups.";
-        if (status is null || status.Id.Length == 0) return new DoctorCheck("Backup", DoctorState.Warn, "this project has no backup yet", hint);
-        string when = status.AgeDays < 1 ? "today" : Math.Floor(status.AgeDays).ToString(CultureInfo.InvariantCulture) + " day(s) ago";
-        string detail = $"last backup {when} ({status.Id}), in {status.Target}";
-        return status.AgeDays < OldAfterDays
-            ? new DoctorCheck("Backup", DoctorState.Ok, detail, string.Empty)
-            : new DoctorCheck("Backup", DoctorState.Warn, detail, hint);
     }
 }

@@ -69,6 +69,7 @@ public sealed class EffectWindowTests
     }
 
     [Fact]
+    [Trait("Speed", "Slow")]
     public async Task The_crop_word_decides_over_the_version_and_the_default_equals_no_word()
     {
         (EngineRig r3, BuildReport own3, _) = await BuildAsync(Song(3));
@@ -137,6 +138,7 @@ public sealed class EffectWindowTests
     // against the placed effect on the instrument (the oracle), and the take-relative ones (reverse, fade, trim, cut, chop, stretch, shift, rewind, scratch) must sound
     [Theory]
     [MemberData(nameof(EveryType))]
+    [Trait("Speed", "Slow")]
     public async Task Every_effect_type_after_a_mixer_gives_the_take_of_the_same_effect_on_the_instrument(string type)
     {
         (EngineRig rig, BuildReport built, _) = await BuildAsync(Song(3, type: type));
@@ -215,6 +217,7 @@ public sealed class EffectWindowTests
     [Theory]
     [InlineData(2)]
     [InlineData(3)]
+    [Trait("Speed", "Slow")]
     public async Task Pulse_plays_the_effect_as_Build_made_it(int ample)
     {
         (EngineRig rig, BuildReport built, AmpleDocument doc) = await BuildAsync(Song(ample));

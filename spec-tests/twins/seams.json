@@ -1,0 +1,38 @@
+{
+  "about": "The joins of a loop: where the region is heard, two sounds added, and the block that gives the region a port carries",
+  "twins": [
+    {
+      "csharp": "src/Ample.Serendipity/Playback/SeamPreview.cs",
+      "js": "web/lib/seam-windows.mjs"
+    },
+    {
+      "csharp": "src/Ample.Serendipity/Playback/SeamPreview.cs",
+      "js": "web/lib/region-chain.mjs"
+    }
+  ],
+  "tolerance": 1e-7,
+  "cases": [
+    {"fn":"windows","name":"silence","in":{"channels":[[[500,0]]],"rate":1000},"out":[]},
+    {"fn":"windows","name":"one join","in":{"channels":[[[100,0],[50,0.5],[300,0]]],"rate":1000},"out":[{"from":100,"to":150}]},
+    {"fn":"windows","name":"two joins","in":{"channels":[[[100,0],[50,0.5],[300,0],[40,-0.5],[10,0]]],"rate":1000},"out":[{"from":100,"to":150},{"from":450,"to":490}]},
+    {"fn":"windows","name":"a short gap is bridged","in":{"channels":[[[50,0.5],[199,0],[50,0.5]]],"rate":1000},"out":[{"from":0,"to":299}]},
+    {"fn":"windows","name":"a gap on the limit","in":{"channels":[[[50,0.5],[200,0],[50,0.5]]],"rate":1000},"out":[{"from":0,"to":50},{"from":250,"to":300}]},
+    {"fn":"windows","name":"too short to be a join","in":{"channels":[[[100,0],[9,0.5],[300,0],[10,0.5]]],"rate":1000},"out":[{"from":409,"to":419}]},
+    {"fn":"windows","name":"one side only","in":{"channels":[[[200,0]],[[50,0],[20,0.3],[130,0]]],"rate":1000},"out":[{"from":50,"to":70}]},
+    {"fn":"windows","name":"under the floor","in":{"channels":[[[50,0.00009],[50,0.0002],[50,0]]],"rate":1000},"out":[{"from":50,"to":100}]},
+    {"fn":"windows","name":"to the end","in":{"channels":[[[10,0],[90,1]]],"rate":1000},"out":[{"from":10,"to":100}]},
+    {"fn":"windows","name":"another rate","in":{"channels":[[[30,0.5],[60,0],[30,0.5]]],"rate":250},"out":[{"from":0,"to":30},{"from":90,"to":120}]},
+    {"fn":"windows","name":"no channels","in":{"channels":[],"rate":1000},"out":[]},
+    {"fn":"sum","name":"same","in":{"a":[[0.5,0.25]],"b":[[0.25,0.5]]},"out":[[0.75,0.75]]},
+    {"fn":"sum","name":"shorter","in":{"a":[[0.5,0.25,1]],"b":[[0.5]]},"out":[[1,0.25,1]]},
+    {"fn":"sum","name":"mono and stereo","in":{"a":[[0.5]],"b":[[0.25],[0.125]]},"out":[[0.75],[0.625]]},
+    {"fn":"sum","name":"nothing","in":{"a":[],"b":[[0.5]]},"out":[[0.5]]},
+    {"fn":"source","name":"the loop itself","in":{"blocks":[{"name":"take","type":"synth","froms":[]},{"name":"loop","type":"loop","froms":[{"block":"take","output":"audio","input":"in"}]}],"block":"loop"},"out":"loop"},
+    {"fn":"source","name":"one effect","in":{"blocks":[{"name":"take","type":"synth","froms":[]},{"name":"loop","type":"loop","froms":[{"block":"take","output":"audio","input":"in"}]},{"name":"room","type":"reverb","froms":[{"block":"loop","output":"region","input":"region_in"}]}],"block":"room"},"out":"loop"},
+    {"fn":"source","name":"two effects","in":{"blocks":[{"name":"take","type":"synth","froms":[]},{"name":"loop","type":"loop","froms":[{"block":"take","output":"audio","input":"in"}]},{"name":"room","type":"reverb","froms":[{"block":"loop","output":"region","input":"region_in"}]},{"name":"low","type":"filter","froms":[{"block":"room","output":"region","input":"region_in"}]}],"block":"low"},"out":"loop"},
+    {"fn":"source","name":"the cable is off","in":{"blocks":[{"name":"take","type":"synth","froms":[]},{"name":"loop","type":"loop","froms":[{"block":"take","output":"audio","input":"in"}]},{"name":"room","type":"reverb","froms":[{"block":"loop","output":"region","input":"region_in","disabled":true}]}],"block":"room"},"out":"room"},
+    {"fn":"source","name":"a source that is gone","in":{"blocks":[{"name":"room","type":"reverb","froms":[{"block":"loop","output":"region","input":"region_in"}]}],"block":"room"},"out":""},
+    {"fn":"source","name":"a circle","in":{"blocks":[{"name":"a","type":"reverb","froms":[{"block":"b","output":"region","input":"region_in"}]},{"name":"b","type":"reverb","froms":[{"block":"a","output":"region","input":"region_in"}]}],"block":"a"},"out":""},
+    {"fn":"source","name":"a block that is not there","in":{"blocks":[{"name":"take","type":"synth","froms":[]}],"block":"loop"},"out":""}
+  ]
+}

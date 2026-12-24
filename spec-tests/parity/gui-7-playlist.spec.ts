@@ -24,7 +24,7 @@ test('the whole song is in view when the sequencer opens', async ({ page }) => {
 
 test('the Arrangement panel folds away while the sequencer is open and comes back after it', async ({ page }) => {
   await expect(page.locator('#bottom')).toHaveClass(/min/);
-  await page.locator('#sq-undoback').click();
+  await page.locator('#sq-apply').click();
   await expect(page.locator('#sq')).toBeHidden();
   await expect(page.locator('#bottom')).not.toHaveClass(/min/);
 });

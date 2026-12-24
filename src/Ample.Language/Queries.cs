@@ -18,7 +18,16 @@ public sealed record DocumentSymbol(string Name, string Type, Location Header, i
 /// <param name="Kind">block-type, parameter, block, output, input, keyword, class.</param>
 /// <param name="Detail">Short explanation.</param>
 /// <param name="Insert">The text a chosen item puts in, when it is not the label.</param>
-public sealed record CompletionItem(string Label, string Kind, string Detail, string? Insert = null);
+public sealed record CompletionItem(string Label, string Kind, string Detail, string? Insert = null)
+{
+    /// <summary>Gets the columns of the caret's line that the item takes the place of, or null for the word at the caret.</summary>
+    public ReplacedColumns? Replace { get; init; }
+}
+
+/// <summary>What a completion takes the place of on the line of the caret.</summary>
+/// <param name="From">The first column, 1-based.</param>
+/// <param name="To">The column behind the last one.</param>
+public sealed record ReplacedColumns(int From, int To);
 
 /// <summary>A setting a plugin accepts in the song's <c>settings { … }</c> line, as the editor proposes it.</summary>
 /// <param name="Name">The full name, <c>plugin.setting</c>.</param>
@@ -65,6 +74,7 @@ public static partial class Queries
     /// <summary>Finds the definition (block header name) of the block, or the declaration of the helper, referenced at the position.</summary>
     public static Location? FindDefinition(AmpleDocument doc, int line, int col)
     {
+        if (TrackerLanguage.DefinitionAt(doc, line, col) is { } inTracker) return inTracker.File is null ? inTracker.At : null;
         if (SectionDefinition(doc, line, col) is { } inSection) return inSection;   // a section path inside a block (filter1.cutoff)
         BlockNode? target = BlockAt(doc, line, col);
         if (target is not null) return NameLocation(doc, target);
@@ -330,6 +340,7 @@ public static partial class Queries
     /// <summary>Finds the header and every <c>from</c> reference of the block at the position, or the declaration and the calls of the helper.</summary>
     public static IReadOnlyList<Location> FindReferences(AmpleDocument doc, int line, int col)
     {
+        if (TrackerLanguage.InSource(doc, line)) return [];   // a word of the module, which is no name of the song
         BlockNode? target = BlockAt(doc, line, col);
         if (target is null)
         {
@@ -383,8 +394,10 @@ public static partial class Queries
     /// <param name="settingHints">What the installed plugins accept in a <c>settings</c> line; null when it is not known.</param>
     public static string? HoverAt(AmpleDocument doc, SpecData spec, int line, int col, IReadOnlyList<SettingHint>? settingHints = null)
     {
+        if (TrackerLanguage.InSource(doc, line)) return TrackerLanguage.HoverAt(doc, line, col);
         if (MarkHover(Line(doc, line), col) is { } markText) return markText;
         spec = doc.Spec ?? spec;   // the templates of the components of this song are block types too
+        if (TrackerLanguage.HoverAt(doc, line, col) is { } trackerText) return trackerText;
         if (ValueHoverAt(doc, spec, line, col) is { } valueText) return valueText;
         if (SectionHover(doc, spec, line, col) is { } sectionText) return sectionText;
         string raw = Line(doc, line);
@@ -445,6 +458,7 @@ public static partial class Queries
     public static IReadOnlyList<CompletionItem> CompletionAt(
         AmpleDocument doc, SpecData spec, int line, int col, IReadOnlyList<SettingHint>? settingHints = null, IReadOnlyList<string>? projectFiles = null)
     {
+        if (TrackerLanguage.CompletionAt(doc, line, col) is { } inTracker) return inTracker;
         spec = doc.Spec ?? spec;
         string raw = Line(doc, line);
         string before = raw[..Math.Clamp(col - 1, 0, raw.Length)];
@@ -500,6 +514,7 @@ public static partial class Queries
                 .. spec.Templates.Values.SelectMany(t => t.Aliases.Select(a => new CompletionItem(a, "block-type", t.Title + " (another name of " + t.Id + ")"))),
                 new("# view", "keyword", "Layout lines kept in the song: groups, sizes and pins."),
                 new("composition", "keyword", "The song line: composition \"name\" { " + AmpleVersions.Stated + "  takes float  tempo N  master-seed N }"),
+                new("timeline", "keyword", "Later tempos and meters, one per line: timeline { tempo 140 at 17 }"),
                 new("settings", "keyword", "Settings of a plugin for this song: settings { plugin.name value }"),
                 new("features", "keyword", "Module switches"),
                 new("lint", "keyword", "Lint levels"),
@@ -514,7 +529,7 @@ public static partial class Queries
         }
 
         // a one-line note of a notes section: the next note, the pitches of the clip and the fields not written yet
-        if (owner.Type == "midi-clip" && NoteLineCompletion.At(doc.Lines, owner, line - 1, before, doc.Project?.BeatsPerBar ?? 4) is { } noteLine) return noteLine;
+        if (owner.Type == "midi-clip" && NoteLineCompletion.At(doc.Lines, owner, line - 1, before, SongPlaces.BeatsOf(doc.Project, owner)) is { } noteLine) return noteLine;
 
         if (SectionCompletions(owner, t2, line - 1, col - 1, trimmed) is { } inSection) return inSection;   // inside a section: only what that section takes
 
@@ -743,8 +758,10 @@ public static partial class Queries
         new("takes", "takes float: 32-bit float takes between blocks (ample 2); without it takes are 16-bit", [("float", "32-bit float takes between blocks (needs ample 2)")]),
         new("strict", "strict on: every warning counts as an error; strict off: not, whatever the project says",
             [("on", "Every warning counts as an error"), ("off", "Warnings stay warnings, whatever the project says")]),
-        new("tempo", "Beats per minute: tempo 120", []),
-        new("meter", "The meter of the song: meter 3/4 (default 4/4)", []),
+        new("tempo", "Beats per minute: tempo 120. A later tempo names its bar: tempo 140 at 17", []),
+        new("meter", "The meter of the song: meter 3/4 (default 4/4). A later meter names its bar: meter 7/8 at 9", []),
+        new("at", "The bar where a later tempo or meter begins, counted from 1: tempo 140 at 17, or tempo 140 at 17:3 for its third quarter note", []),
+        new("over", "How many bars a tempo takes to get there: tempo 90 at 33 over 4", []),
         new("master-seed", "The root of every seed of the song: master-seed 7", []),
     ];
 
@@ -775,7 +792,18 @@ public static partial class Queries
             return [.. setting.Values.Select(v => new CompletionItem(v.Word, "keyword", v.Text))];   // the value of a setting comes next
         }
 
-        return [.. CompositionSettings.Where(s => !done.Contains(s.Word)).Select(s => new CompletionItem(s.Word, "keyword", s.Detail))];
+        // tempo and meter may come again, with the bar where they begin; after their value comes at, and after the bar of a tempo over
+        string? kind = done.LastOrDefault(w => w is "tempo" or "meter");
+        int since = kind is null ? 0 : done.Length - 1 - Array.LastIndexOf(done, kind);
+        List<CompletionItem> next = [];
+        if (since == 1 && done.Count(w => w == kind) > 1) next.Add(Item("at"));
+        if (since == 3 && kind == "tempo" && done[^2] == "at") next.Add(Item("over"));
+        int version = Array.IndexOf(done, "ample") is var stated and >= 0 && stated + 1 < done.Length && int.TryParse(done[stated + 1], out int n) ? n : 1;
+        bool again = version >= AmpleVersions.TimelineFrom;   // an older song has one tempo and one meter
+        next.AddRange(CompositionSettings.Where(s => s.Word is not ("at" or "over") && ((again && s.Word is ("tempo" or "meter")) || !done.Contains(s.Word))).Select(s => Item(s.Word)));
+        return next;
+
+        static CompletionItem Item(string word) => new(word, "keyword", Array.Find(CompositionSettings, s => s.Word == word)!.Detail);
     }
 
     private static IReadOnlyList<CompletionItem> SettingsLineCompletions(string trimmed, IReadOnlyList<SettingHint> hints)

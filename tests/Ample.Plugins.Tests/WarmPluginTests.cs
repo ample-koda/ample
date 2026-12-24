@@ -55,6 +55,7 @@ public sealed class WarmPluginTests : IDisposable
     }
 
     [Fact]
+    [Trait("Speed", "Slow")]
     public async Task An_idle_kept_process_is_released_after_its_time()
     {
         using PluginHost host = new();

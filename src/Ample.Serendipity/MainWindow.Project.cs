@@ -27,6 +27,8 @@ public partial class MainWindow
         Explorer.WhereUsedRequested += ShowWhereUsed;
         Explorer.PlayRequested += full => OpenSoundPreview(full);
         Explorer.RecordRequested += RecordInto;   // K4
+        Explorer.Audition.Problem += line => Say(line, ToastKind.Error);
+        Explorer.Audition.ChoiceMade += () => { if (!PictureRun) _ = settings.Save(StudioSettings.DefaultPath); };
     }
 
     // the project path of a folder row (the root is the empty path), or null outside the project
@@ -416,6 +418,7 @@ public partial class MainWindow
 
     private void ProjectMenuClick(object sender, RoutedEventArgs e)
     {
+        if (RefusedInLook("Change the files of the project")) return;
         if (sender is not MenuItem { Tag: string action }) return;
         if (session is null) { Status.Text = "Open a project first."; return; }
         // after the menu has closed: an action that asks (a dialog) does not run inside the click (UI Automation's Invoke then returns at once)

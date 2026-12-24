@@ -1,0 +1,23 @@
+{
+  "about": "The mixer track a sound lands on, through the effects behind it: web/lib/route-targets.mjs (trackOf) and RouteEdits.TrackOf. blocks: name and type; cables: from, to, input; tracks: the block, and the mixer with its track from 1, or null.",
+  "cases": [
+    {
+      "name": "straight into the mixer, behind an effect, and nowhere",
+      "blocks": [["beat", "drums"], ["pad", "synth"], ["wide", "width"], ["lost", "synth"], ["console", "mixer"], ["out", "master"]],
+      "cables": [["beat", "console", "audio1"], ["pad", "wide", "audio"], ["wide", "console", "audio3"], ["console", "out", "audio"]],
+      "tracks": { "beat": ["console", 1], "pad": ["console", 3], "lost": null }
+    },
+    {
+      "name": "into the master without a mixer: no track",
+      "blocks": [["beat", "drums"], ["out", "master"]],
+      "cables": [["beat", "out", "audio"]],
+      "tracks": { "beat": null }
+    },
+    {
+      "name": "a key is no way to a mixer",
+      "blocks": [["beat", "drums"], ["duck", "compressor"], ["pad", "synth"], ["console", "mixer"], ["out", "master"]],
+      "cables": [["beat", "duck", "key"], ["pad", "duck", "audio"], ["duck", "console", "audio2"], ["console", "out", "audio"]],
+      "tracks": { "beat": null, "pad": ["console", 2] }
+    }
+  ]
+}

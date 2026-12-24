@@ -38,7 +38,10 @@ public sealed record NoteSignature(string Id, string Kind, string? Receiver, str
 /// <param name="Percent">Whether a percent literal converts to the value.</param>
 /// <param name="NoteNames">Whether a note name (C2) is accepted.</param>
 /// <param name="Bare">The unit a bare number means (Interval: st), or null.</param>
-public sealed record NoteTypeInfo(string Name, string Kind, string? Doc, string? Base, long? Min, long? Max, IReadOnlyList<string> Values, IReadOnlyList<string> Units, IReadOnlyList<string> Of, bool Percent, bool NoteNames, string? Bare);
+/// <param name="Suggest">The values the completion offers for a refinement.</param>
+public sealed record NoteTypeInfo(
+    string Name, string Kind, string? Doc, string? Base, long? Min, long? Max, IReadOnlyList<string> Values, IReadOnlyList<string> Units,
+    IReadOnlyList<string> Of, bool Percent, bool NoteNames, string? Bare, IReadOnlyList<string> Suggest);
 
 /// <summary>The typed catalogue of the note operators, loaded once from the embedded spec/note-ops.json: the checker, the completion and the docs all read this one file.</summary>
 public static class NoteCatalog
@@ -89,7 +92,9 @@ public static class NoteCatalog
         foreach (JsonProperty p in root.GetProperty("types").EnumerateObject())
         {
             JsonElement t = p.Value;
-            types[p.Name] = new NoteTypeInfo(p.Name, Str(t, "kind") ?? "string", Str(t, "doc"), Str(t, "base"), Long(t, "min"), Long(t, "max"), Strings(t, "values"), Strings(t, "units"), Strings(t, "of"), Flag(t, "percent"), Flag(t, "noteNames"), Str(t, "bare"));
+            types[p.Name] = new NoteTypeInfo(
+                p.Name, Str(t, "kind") ?? "string", Str(t, "doc"), Str(t, "base"), Long(t, "min"), Long(t, "max"),
+                Strings(t, "values"), Strings(t, "units"), Strings(t, "of"), Flag(t, "percent"), Flag(t, "noteNames"), Str(t, "bare"), Strings(t, "suggest"));
         }
 
         Dictionary<string, NoteSignature> signatures = new(StringComparer.Ordinal);
@@ -175,7 +180,7 @@ public static partial class NotePipeline
     /// <summary>
     /// The length of a block's <c>tail</c> (how far it runs on past its last note on purpose, a ring-out) in micro-beats: a number with bar(s), beat(s), s or
     /// ms, at least 0. A time is turned into beats with the song tempo, rounded half to even like every other length. Null when the text is not such a length.
-    /// Call it inside the song's <see cref="UseMeter"/> scope: a bar is the bar of the song's meter.
+    /// Call it inside the song's <see cref="UseMeter(decimal)"/> scope: a bar is the bar of the song's meter.
     /// </summary>
     /// <param name="text">The value of the tail line, for example 1bar, 2beats or 500ms.</param>
     /// <param name="tempo">The song tempo as a decimal text.</param>

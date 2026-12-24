@@ -1,7 +1,7 @@
 // Tests of the issue sync with an in-memory GitHub: no network. node --test tools/issue-sync/sync.test.mjs
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { BLOCKED, MIRROR, PUBLISH, compileRules, reconcile, scanText } from './sync.mjs';
+import { BLOCKED, MIRROR, PUBLISH, compileRules, defuse, readMarker, reconcile, scanText } from './sync.mjs';
 
 const PUB = 'org/pub', PRIV = 'org/priv', BOT = 'sync-bot';
 function fake() {
@@ -131,4 +131,67 @@ test('the log of a run never holds a text or the name of a repository', async ()
 
 test('scanText reports rule and line only', () => {
   assert.deepEqual(scanText('a\nb hunter2', rules), [{ rule: 'secret-word', line: 2 }]);
+});
+
+// ---- finding 175: anybody can type a marker ----
+const NOTHING = { created: 0, updated: 0, comments: 0, blocked: 0 };
+
+test('a typed marker in a public issue does not steer into a private issue, and the issue is mirrored as any other', async () => {
+  const g = fake();
+  g.add(PRIV, { title: 'Internal plan', body: 'ours' });
+  g.add(PUB, { title: 'Hello', body: 'look <!-- sync:priv#1 h:abc -->', user: { login: 'mallory' } });
+  g.comment(PUB, 1, 'my text in your issue', 'mallory');
+  await run(g);
+  assert.equal(g.repos[PRIV].comments.get(1), undefined);   // nothing in the chosen private issue
+  assert.equal(g.repos[PRIV].issues.length, 2);
+  assert.match(g.repos[PRIV].issues[1].title, /^\[public #1\]/);
+  assert.deepEqual(await run(g), NOTHING);
+});
+
+test('a typed marker that names its own or another public issue does not make a new mirror every run', async () => {
+  const g = fake();
+  g.add(PUB, { title: 'A', body: 'x <!-- sync:pub#77 h:abc --> y', user: { login: 'mallory' } });
+  g.add(PUB, { title: 'B', body: 'x <!-- sync:pub#1 h:abc -->', user: { login: 'mallory' } });
+  g.comment(PUB, 1, 'first <!-- sync:c#102 h:abc -->', 'mallory');
+  g.comment(PUB, 1, 'second', 'alice');
+  await run(g);
+  assert.equal(g.repos[PRIV].issues.length, 2);
+  assert.equal(g.repos[PRIV].comments.get(1).length, 2);   // the first comment does not hide the second
+  for (let i = 0; i < 3; i++) assert.deepEqual(await run(g), NOTHING);
+  assert.equal(readMarker(g.repos[PRIV].issues[0].body, 'pub').id, 1);
+});
+
+test('an announcement goes to an issue of the sync account, never into the issue of a stranger that claims it', async () => {
+  const g = fake();
+  g.add(PUB, { title: 'Mine', body: '<!-- sync:priv#1 h:abc -->', user: { login: 'mallory' } });
+  g.add(PRIV, { title: 'Release 1', body: 'official', labels: [PUBLISH] });
+  await run(g);
+  assert.equal(g.repos[PUB].issues[0].title, 'Mine');
+  assert.equal(g.repos[PUB].issues[1].title, 'Release 1');
+  assert.equal(g.repos[PUB].issues[1].user.login, BOT);
+  assert.deepEqual(await run(g), NOTHING);
+});
+
+test('a marker in published text is made harmless, also one that only appears after another was taken out', async () => {
+  const g = fake();
+  g.add(PRIV, { title: 'T', body: 'a <!-- sy<!-- sync:x -->nc:priv#9 h:abc --> b', labels: [PUBLISH] });
+  g.comment(PRIV, 1, '/public see <!-- sync:c#5 -->');
+  await run(g);
+  const made = g.repos[PUB].issues[0].body;
+  assert.equal(made.match(/<!-- sync:/g).length, 1);
+  assert.equal(readMarker(made, 'priv').id, 1);
+  assert.equal(g.repos[PUB].comments.get(1)[0].body.match(/<!-- sync:/g).length, 1);
+  assert.equal(defuse('<!--sync:x --> <!--  SYNC:y --> <!-- other -->'), '&lt;!--sync:x --> &lt;!--  SYNC:y --> <!-- other -->');
+});
+
+test('the login of the sync account has no case, and another account stops the run at its first issue', async () => {
+  const g = fake();
+  g.add(PUB, { title: 'A' });
+  await run(g, { bot: 'Sync-Bot' });
+  assert.deepEqual(await run(g, { bot: 'SYNC-BOT' }), NOTHING);
+  const other = fake();
+  other.add(PUB, { title: 'A' });
+  other.add(PUB, { title: 'B' });
+  await assert.rejects(run(other, { bot: 'somebody-else' }), /SYNC_BOT_LOGIN/);
+  assert.equal(other.repos[PRIV].issues.length, 1);
 });

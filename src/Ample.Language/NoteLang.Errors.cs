@@ -27,6 +27,8 @@ public static partial class NotePipeline
 
         /// <summary>Gets the values of the declared fields, parents first.</summary>
         public IReadOnlyList<(string Key, Val Value)> Fields { get; init; } = [];
+
+        internal override ValueMarks Inside { get; } = (Context?.Deep ?? ValueMarks.None) | (Cause?.Deep ?? ValueMarks.None);
     }
 
     private sealed partial class Interp

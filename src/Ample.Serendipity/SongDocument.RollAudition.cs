@@ -13,10 +13,17 @@ public sealed partial class SongDocument
     private static readonly TimeSpan RollToneAfter = TimeSpan.FromMilliseconds(400);
     private readonly RollTwinPlayer rollPlayer = new((wav, pitch) => NotePreview.Shared.PlaySound(wav, pitch, 100), pitch => NotePreview.Shared.Play(pitch, 100));
 
-    private async Task PreviewTwinAsync(int pitch, long mine)
+    /// <summary>Plays a key with the instrument of the block that is chosen on the board (the letters of the computer keyboard while the song stands still).</summary>
+    /// <param name="pitch">The pitch.</param>
+    public void PlayKey(int pitch)
+    {
+        // fire-and-forget-ok: a key that makes no sound says so in the status line; the next key is tried again
+        _ = PreviewNoteAsync(Math.Clamp(pitch, 0, 127), null, ChosenBlock);
+    }
+
+    private async Task PreviewTwinAsync(int pitch, long mine, string? block)
     {
         AmpleDocument? doc = Parsed;
-        string? block = rollBlock;
         SpecData spec = Spec;
         if (doc is null || block is null || RollAudition.RouteOf(doc, block, spec) is not { } route)
         {

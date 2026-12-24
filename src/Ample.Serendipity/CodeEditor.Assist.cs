@@ -776,7 +776,7 @@ public sealed partial class CodeEditor
 
     private void RunAction(CodeAction action)
     {
-        if (!MayRun(action.Items, action.Question, editor.TextArea.Caret.Line)) return;
+        if (!MayRun(action.Items, action.Question, editor.TextArea.Caret.Line, action.Id == "synth.sections")) return;
         if (action.Check is { } check)
         {
             RunChecked(action.Title, check);

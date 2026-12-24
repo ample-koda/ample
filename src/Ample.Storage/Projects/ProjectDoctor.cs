@@ -65,6 +65,7 @@ public static class ProjectDoctor
 
         foreach (string dir in new[] { root, ample }.Concat(ProjectLayout.RequiredFolders.Select(f => Path.Combine(ample, f))).Where(fs.DirectoryExists))
         {
+            cancellationToken.ThrowIfCancellationRequested();
             foreach (string file in fs.GetFiles(dir).Where(f => f.EndsWith(AtomicFile.TempSuffix, StringComparison.Ordinal)))
             {
                 findings.Add(new DoctorFinding("AMP5213", "warning", $"Leftover temporary file {Path.GetRelativePath(root, file)} (an interrupted write).", $"delete {Path.GetRelativePath(root, file)}"));

@@ -1,0 +1,12 @@
+[
+  {"before":"","after":"","added":0,"removed":0},
+  {"before":"","after":"a\nb\n","added":2,"removed":0},
+  {"before":"a\nb\n","after":"","added":0,"removed":2},
+  {"before":"a","after":"a\n","added":1,"removed":1},
+  {"before":"a\nb\nc\n","after":"a\nx\nc\n","added":1,"removed":1},
+  {"before":"a\nb","after":"b\na","added":2,"removed":2},
+  {"before":"one\r\ntwo\r\n","after":"one\ntwo\n","added":2,"removed":2},
+  {"before":"a\na\nb\n","after":"a\nb\nb\n","added":1,"removed":1},
+  {"before":"a\n","after":"a\n\n","added":1,"removed":0},
+  {"before":"x","after":"y","added":1,"removed":1}
+]

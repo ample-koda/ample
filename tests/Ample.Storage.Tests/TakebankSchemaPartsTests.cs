@@ -40,6 +40,7 @@ public sealed class TakebankSchemaPartsTests
     [InlineData("takebank", 2, "version 2 of its part 'takebank'")]
     [InlineData("segment_blobs", 9, "version 9 of its part 'segment_blobs'")]
     [InlineData("time_machine", 1, "a part 'time_machine' this AMPLE does not know")]
+    [InlineData("take_codec", 3, "version 3 of its part 'take_codec'")]
     public async Task A_takebank_of_a_newer_AMPLE_is_refused_by_the_writer_and_the_reader(string part, int version, string said)
     {
         (string root, Takebank _) = await TakeFixtures.NewBankAsync();
@@ -52,6 +53,42 @@ public sealed class TakebankSchemaPartsTests
             AmpleException reader = Assert.Throws<AmpleException>(() => Takebank.OpenReadOnly(new PhysicalFileSystem(), new SystemClock(), root));
             Assert.Equal("AMP5206", reader.DiagnosticCode);
             Assert.Equal(part == "takebank" ? version : 1, TakebankVersion(root));   // the refusals left the row as the test wrote it
+        }
+        finally
+        {
+            SqliteConnection.ClearAllPools();
+            TakeFixtures.Cleanup(root);
+        }
+    }
+
+    private static long? Part(string root, string part)
+    {
+        SqliteConnection.ClearAllPools();
+        using SqliteConnection c = new($"Data Source={Path.Combine(root, ".ample", "history.db")};Pooling=False;Mode=ReadOnly");
+        c.Open();
+        using SqliteCommand cmd = c.CreateCommand();
+        cmd.CommandText = "SELECT version FROM schema_parts WHERE part = $part";
+        cmd.Parameters.AddWithValue("$part", part);
+        return cmd.ExecuteScalar() as long?;
+    }
+
+    private static byte[] Take(bool wide)
+    {
+        float[] left = [.. Enumerable.Range(0, 40_000).Select(i => 0.3f * MathF.Sin(i * 0.05f))];
+        return wide ? Ample.Audio.Engine.FloatTake.Encode(left, left, 44100)
+            : Ample.Audio.Engine.Wav.Encode([.. left.Select(v => (short)(v * 30000))], 44100);
+    }
+
+    [Fact]
+    public async Task The_first_packed_take_of_more_than_two_planes_marks_the_codec_part_and_a_sixteen_bit_take_does_not()
+    {
+        (string root, Takebank bank) = await TakeFixtures.NewBankAsync();
+        try
+        {
+            await (await bank.BeginAsync(TakeFixtures.Plan("sixteen"))).CommitAsync([("audio", new MemoryStream(Take(wide: false)))], "{}");
+            Assert.Null(Part(root, "take_codec"));   // a project with only 16 bit takes still opens in an older AMPLE
+            await (await bank.BeginAsync(TakeFixtures.Plan("float"))).CommitAsync([("audio", new MemoryStream(Take(wide: true)))], "{}");
+            Assert.Equal(2, Part(root, "take_codec"));
         }
         finally
         {

@@ -1,16 +1,19 @@
+import { channelShown } from '../../lib/mix-channels.mjs';
 import { fieldFor } from '../fields.js';
 import { addWindowChrome, raiseWindow } from '../window-chrome.js';
 import { snapshotBar } from '../live-snapshots.js';
 import { el } from '../ui.js';
 import { LIVE_PARITY_TYPES as PARITY_TYPES } from '../../lib/dsp-references.mjs';
 import { whyNotLive, liveClassOf, hasLocalPreview } from '../../lib/live-class.mjs';
-import { S, flat, subscribe } from '../store.js';
+import { S, flat, songEdits, subscribe } from '../store.js';
+import { sectionsQuestion } from '../../lib/synth-sections.mjs';
 import { blockVersion, songVersion } from '../../lib/drum-grid.mjs';
 import { mathIsExact, playedParams } from '../../lib/ample-steps.mjs';
 import { sampleMath } from '../../lib/sample-math.mjs';
 import { foreignKeys, windowKey } from '../../lib/studio-window-key.mjs';
 import { knob } from './knob.js';
-import { toast } from '../ui.js';
+import { ask, toast } from '../ui.js';
+import { GROUP_NAMES, SOUNDS, controlGroups, nextSound, soundOf } from '../../lib/instrument-panel.mjs';
 import { selector } from './selector.js';
 import { renderStudioPanel } from './panels/registry.js';
 import './panels/eq-filter.js';
@@ -28,6 +31,7 @@ import './panels/chop.js';
 import './panels/delay-llama.js';
 import './panels/miauw.js';
 import './panels/drum-voice.js';
+import './panels/opl.js';
 import './panels/synth.js';
 import './panels/limiter-pan-width.js';
 import './panels/voice-effects.js';
@@ -166,10 +170,28 @@ function renderBodyNow(state) {
   renderHeader(state);
   const params = panel.getParams();
   state.displayedParams = { ...params }; state.localChanges.clear();
-  const definitions = panel.definitions;
+  const definitions = panel.definitions.filter((definition) => channelShown(definition.name, params));   // of the 32 values of single mixer inputs only those that are written
   const bespoke = renderStudioPanel(panel.type, { type: panel.type, params, definitions, preview: panel.preview, commit: panel.commit, commitMany: panel.commitMany, block: panel.block, readOnly: panel.readOnly, tempo: panel.tempo, inputBuffer: panel.takeId ? () => decodedInput(`${panel.block}:${panel.takeId}`, () => fetchTakeAudio(panel.takeId)) : null, renderedBuffer: panel.takeId && panel.realPreview ? async (values) => decodePreviewBlob(await panel.realPreview(values, panel.takeId)) : null });
   if (bespoke) { body.append(bespoke); if (panel.type === 'master' && state.masterLevels) bespoke.setMasterLevels(state.masterLevels); }
-  else definitions.forEach((definition) => {
+  else {
+    const groups = controlGroups(definitions, params);
+    if (!groups) definitions.forEach(addControl);
+    else {
+      const sounds = SOUNDS[panel.type];
+      if (sounds && panel.commitMany) body.append(presetRow(panel, sounds, params, definitions));
+      for (const { group, definitions: own, written } of groups) {
+        if (group !== 'advanced') { body.append(el('h4', { className: 'studio-group-head', textContent: GROUP_NAMES[group].toUpperCase() })); own.forEach(addControl); continue; }
+        const shut = state.advancedOpen === undefined ? !written.length : !state.advancedOpen;
+        const more = el('button', { type: 'button', className: 'studio-group-more', 'aria-expanded': String(!shut), title: 'Technical settings. Changing them can change how an old song sounds' });
+        more.textContent = `${shut ? '▸' : '▾'} ${GROUP_NAMES[group]}  ${own.map((d) => (d.label || d.name).toLowerCase()).join(', ')}${written.length ? ` · ${written.length} set` : ''}`;
+        more.onclick = () => { state.advancedOpen = shut; renderBody(state); };
+        body.append(more);
+        if (!shut) own.forEach(addControl);
+      }
+      if (panel.type === 'synth' && panel.block && panel.commitMany && !panel.readOnly) body.append(sectionsButton(state, panel, params));
+    }
+  }
+  function addControl(definition) {
     if (definition.name === 'enabled') return; // the header already shows the "Effect enabled" switch
     const value = params[definition.name] ?? definition.default ?? '';
     const controlOptions = { label: definition.label || definition.name, disabled: panel.readOnly, onPreview: (preview) => { if (panel.preview) panel.preview(definition.name, preview); }, onCommit: (next) => panel.commit(definition.name, next) };
@@ -190,12 +212,53 @@ function renderBodyNow(state) {
     const row = control.classList?.contains('studio-knob') ? 'div' : 'label';
     const liveBadge = el('small', { className: `live-badge live-${parameterLive(panel.type, definition.name)}`, textContent: badge.text, title: badge.title });
     body.append(el(row, { className: 'studio-panel-control' }, [el('span', { textContent: definition.label || definition.name }), control, liveBadge]));
-  });
+  }
   addLiveBadges(body, panel);
   stretchGraphs(body);
   state.infoHost.replaceChildren(...body.querySelectorAll('.studio-info'));
   if (!definitions.length && !bespoke) body.append(el('p', { className: 'note', textContent: 'This block has no editable parameters.' }));
 }
+
+// the sounds of a plain instrument: choosing one writes its values together, one step of Undo; ‹ and › go through the list. Your own are kept in this browser
+const OWN_SOUNDS = 'ample.sounds.';
+const ownSounds = (type) => { try { const list = JSON.parse(localStorage.getItem(OWN_SOUNDS + type) ?? '[]'); return Array.isArray(list)
+  ? list.filter((s) => typeof s?.name === 'string' && s.values && typeof s.values === 'object') : []; } catch { return []; } };
+function presetRow(panel, builtIn, params, definitions) {
+  const sounds = [...builtIn, ...ownSounds(panel.type)], defaults = Object.fromEntries(definitions.map((d) => [d.name, d.default])),
+    now = soundOf(sounds, params, defaults), before = lastSound.get(panel.block);
+  if (now) lastSound.set(panel.block, now);
+  const use = (sound) => { if (!sound) return; lastSound.set(panel.block, sound.name); panel.commitMany(Object.entries(sound.values).map(([name, value]) => ({ name, value }))); };
+  const pick = el('select', { 'aria-label': 'Preset', disabled: panel.readOnly }, [
+    ...(now ? [] : [el('option', { value: '', textContent: before ? `${before} (changed)` : 'Choose a sound', selected: true })]),
+      ...sounds.map((s) => el('option', { value: s.name, textContent: s.name, selected: s.name === now }))]);
+  pick.onchange = () => use(sounds.find((s) => s.name === pick.value));
+  const step = (text, label, by) => el('button', { type: 'button', textContent: text, 'aria-label': label, title: label, disabled: panel.readOnly,
+    onclick: () => use(nextSound(sounds, now ?? before, by)) });
+  const save = el('button', { type: 'button', textContent: 'Save as…', title: 'Keeps these values as a sound of your own, in this browser', onclick: async () => {
+    const name = el('input', { type: 'text', value: before && !now ? `${before} 2` : 'My sound', 'aria-label': 'Name of the sound' });
+    if (!(await ask('Save this sound', 'It is kept in this browser, not in the song.', [{ label: 'Cancel', value: false },
+      { label: 'Save', value: true, primary: true }], [name])) || !name.value.trim()) return;
+    if (builtIn.some((s) => s.name === name.value.trim())) { toast(`${name.value.trim()} is a sound of AMPLE: choose another name.`); return; }
+    const kept = { name: name.value.trim().slice(0, 60), values: Object.fromEntries(Object.keys(builtIn[0].values).map((key) => [key, String(params[key] ?? defaults[key])])) };
+    try { localStorage.setItem(OWN_SOUNDS + panel.type, JSON.stringify([...ownSounds(panel.type).filter((s) => s.name !== kept.name), kept]));
+      toast(`Saved ${kept.name}.`); } catch { toast('This browser does not let the page keep it.'); }
+  } });
+  return el('div', { className: 'studio-presets', role: 'group', 'aria-label': 'Presets' }, [el('span', { textContent: 'Preset' }), step('‹', 'Previous preset', -1),
+    pick, step('›', 'Next preset', 1), save]);
+}
+// a plain synth becomes one with sections, started from the sound it has now: asked first, one step of Undo
+function sectionsButton(state, panel, params) {
+  return el('button', { type: 'button', className: 'studio-make-sections', textContent: 'Make it a synth with sections…',
+    title: 'Gives this synth more oscillators and filters. It keeps about the same sound', onclick: async () => {
+    const [question, ...differs] = sectionsQuestion(panel.block, params);
+    if (!(await ask('Make it a synth with sections', question, [{ label: 'Cancel', value: false }, { label: 'Make it', value: true, primary: true }],
+      differs.map((line) => el('p', { textContent: line }))))) return;
+    if (!(await songEdits([{ type: 'synth.sections', block: panel.block }]))) return;
+    toast(`${panel.block} has sections now. Undo brings the plain synth back.`);
+    if (state.body.isConnected) renderBody(state);
+  } });
+}
+const lastSound = new Map();   // block -> the sound that was chosen last
 
 /** The graphs fill the width of their panel at every window size: the drawing is stretched to the box and its dots and labels are scaled back (so a dot stays round and a label keeps its shape). */
 const GRAPHS = '.studio-effect-plot, .studio-dynamics-curve, .studio-duck-curve, .studio-response-graph, .studio-compressor-waveform';

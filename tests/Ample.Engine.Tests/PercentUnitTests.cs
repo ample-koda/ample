@@ -65,6 +65,7 @@ public sealed class PercentUnitTests
 
     [Theory]
     [MemberData(nameof(Songs))]
+    [Trait("Speed", "Slow")]
     public async Task A_percent_with_and_without_its_unit_plays_the_same_bytes(string type, string name, string value, string other)
     {
         string bare = await MasterAsync(Song(type, $"{name} {value}"));

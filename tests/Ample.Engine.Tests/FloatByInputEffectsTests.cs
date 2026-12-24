@@ -46,6 +46,7 @@ public sealed class FloatByInputEffectsTests
 
     [Theory]
     [MemberData(nameof(Effects))]
+    [Trait("Speed", "Slow")]
     public async Task In_ample_3_the_take_is_16_bit_after_a_16_bit_input_and_float_after_a_float_input_and_the_planner_follows(string type, string settings)
     {
         foreach (bool floatInput in new[] { false, true })
@@ -71,6 +72,7 @@ public sealed class FloatByInputEffectsTests
 
     [Theory]
     [MemberData(nameof(Effects))]
+    [Trait("Speed", "Slow")]
     public async Task From_ample_4_the_take_is_float_by_type_after_a_16_bit_input_and_the_planner_follows(string type, string settings)
     {
         using EngineRig rig = await EngineRig.CreateAsync();

@@ -63,9 +63,12 @@ internal sealed class SoundFontStream : ISeekableInstrument, IMeasuredInstrument
     /// <param name="live">True when live notes may be played (the plan of a gm player).</param>
     /// <param name="measured">What the dry pass of the same take learned before (<see cref="TwinMeasures"/>), one per plan, or null to learn it now.</param>
     /// <param name="floats">Whether the build writes the take as floats (ample 3): the level auto and the end fade in double, no limiter, no clip, no live notes.</param>
+    /// <param name="estimateFrames">When above 0 and nothing was measured before: the dry pass stops this many frames after the first note (a guess of the level).</param>
+    /// <param name="oneThread">Whether the dry pass stays on the calling thread (<see cref="TwinMeasures.OneThread"/>); it learns the same.</param>
+    /// <param name="stop">Stops the dry pass (an OperationCanceledException: no twin, and nothing is learned).</param>
     public SoundFontStream(
         string blockType, IReadOnlyList<Sf2Plan> plans, bool summed, bool softLimit, bool stereo, long length, bool live, IReadOnlyList<TwinMeasure>? measured = null,
-        bool floats = false)
+        bool floats = false, int estimateFrames = 0, bool oneThread = false, CancellationToken stop = default)
     {
         this.floats = floats;
         BlockType = blockType;
@@ -73,7 +76,7 @@ internal sealed class SoundFontStream : ISeekableInstrument, IMeasuredInstrument
         this.stereo = stereo;
         this.softLimit = softLimit;
         LengthFrames = length;
-        parts = [.. plans.Select((p, i) => new Part(p, measured is { } known && known.Count == plans.Count && !floats ? known[i] : null, floats))];
+        parts = [.. plans.Select((p, i) => new Part(p, measured is { } known && known.Count == plans.Count && !floats ? known[i] : null, floats, estimateFrames, oneThread, stop))];
         livePlan = live && plans.Count == 1 && !floats ? plans[0] : null;
     }
 
@@ -329,7 +332,7 @@ internal sealed class SoundFontStream : ISeekableInstrument, IMeasuredInstrument
         private long[][] groupLeft = [], groupRight = [];   // the sums of each group of voices when a block is split over threads
         private bool[]? ended;   // per active voice: whether it ended in the split block
 
-        public Part(Sf2Plan plan, TwinMeasure? known, bool floats = false)
+        public Part(Sf2Plan plan, TwinMeasure? known, bool floats = false, int estimate = 0, bool oneThread = false, CancellationToken stop = default)
         {
             this.floats = floats;
             length = plan.Length;
@@ -349,12 +352,15 @@ internal sealed class SoundFontStream : ISeekableInstrument, IMeasuredInstrument
             long peak = 0;
             int watched = Math.Min(length, EndDeclick.Watched);
             long[] lastLeft = new long[watched], lastRight = new long[watched];
-            int end = EstimateFrames > 0 && voices.Length > 0 ? (int)Math.Min(length, Math.Max(0, voices[0].Start) + (long)EstimateFrames) : length;
-            if (DryBlock > 0 && end > DryBlock && voices.Length > 1 && Environment.ProcessorCount > 1) peak = DryPassInBlocks(lastLeft, lastRight, end);
+            int window = estimate > 0 ? estimate : EstimateFrames;
+            int end = window > 0 && voices.Length > 0 ? (int)Math.Min(length, Math.Max(0, voices[0].Start) + (long)window) : length;
+            bool shared = DryBlock > 0 && end > DryBlock && voices.Length > 1 && Environment.ProcessorCount > 1 && !oneThread;
+            if (shared) peak = DryPassInBlocks(lastLeft, lastRight, end);
             else
             {
                 for (int at = 0; at < end; at++)
                 {
+                    if ((at & 4095) == 0) stop.ThrowIfCancellationRequested();
                     if (activeCount == 0)
                     {
                         // no voice sounds: every frame up to the next voice is 0 (nothing to measure, the tail keeps its zeros), so the pass goes there at once

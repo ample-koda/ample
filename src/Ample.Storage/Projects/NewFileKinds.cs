@@ -34,6 +34,7 @@ public static class NewFileKinds
         new("samples", "Sample folder", "samples", string.Empty, true, "none"),
         new("note", "Text note", "notes", ".md", false, "text"),
         new("sequence", "Sequence (for a sequencer block)", "sequences", ".ampleseq", false, "text"),
+        new("tracker", "Tracker music (for a tracker block)", "trackers", ".ampletracker", false, "text"),
         new("folder", "Folder", "", string.Empty, true, "none"),
     ];
 
@@ -68,6 +69,7 @@ public static class NewFileKinds
             "module" => $"module {slug} version 1.0\nample {CurrentAmple}\nparam kit ample-circuit\noutput audio drums.audio\n\ndrums drums {{\n  kit $kit\n  pattern beat-A\n}}\n",
             "note" => $"# {name}\n\n",
             "sequence" => "sequencer 1\nchannel lead notes wave=square\nchannel kick drum sample=samples/kick.wav\npattern a bars=2\n  lead 1:0:1:60:96 1:1:1:64:96 1:2:1:67:96 1:3:1:64:96\n  kick x...x...x...x...\nplaylist\n  clip a track=1 at=1 for=2\n",
+            "tracker" => string.Join('\n', Ample.Language.TrackerStarter.Lines(name)) + "\n",
             "midi" => string.Empty,
             _ => string.Empty,
         };

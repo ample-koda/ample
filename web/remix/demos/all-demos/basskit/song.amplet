@@ -34,7 +34,7 @@ basskit weight at 5 for 4 {
 }
 
 drums kit at 1 for 8 {
-  kit builtin
+  kit ample-circuit
   pattern kick:X...x...X..x.... snare:....X.......X... hat:x.x.x.x.x.x.x.x.
 }
 

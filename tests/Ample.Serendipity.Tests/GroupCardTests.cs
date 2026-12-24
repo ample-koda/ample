@@ -103,19 +103,19 @@ public sealed class GroupCardTests
         Assert.Equal(("g00", "Motifs", 20d, 10d, false), (g.Id, g.Title, g.X!.Value, g.Y!.Value, g.Expanded));
         Assert.Equal("Piano out", g.Labels["p:0"]);
         Assert.Equal(("p", 0), (g.ExposedOuts[0].Block, g.ExposedOuts[0].Out));
-        Assert.Same(text, BlockGroups.Write(text, [g]));   // nothing changed: the same text, no step of Undo
+        Assert.Same(text, ViewEdits.Expand(text, "g00", false).Text);   // nothing changed: the same text, no step of Undo
 
-        string renamed = BlockGroups.Write(text, BlockGroups.Rename([g], "g00", "Seeds").Groups!);
+        string renamed = ViewEdits.RenameGroup(text, "g00", "Seeds").Text!;
         Assert.Equal(ViewLines.WithoutViewText(text), ViewLines.WithoutViewText(renamed));
         Assert.Contains("    title \"Seeds\"\n", renamed, StringComparison.Ordinal);
         Assert.Contains("    exposedOuts [{\"block\":\"p\",\"out\":0,\"name\":\"out\",\"type\":\"audio\"}]\n    label \"p:0\" \"Piano out\"\n", renamed, StringComparison.Ordinal);
         Assert.Contains("  section \"Intro\" at 1 for 8\n", renamed, StringComparison.Ordinal);
         Assert.Contains("  pin d\n", renamed, StringComparison.Ordinal);
 
-        string moved = BlockGroups.Write(renamed, BlockGroups.Move(BlockGroups.FromView(ViewLines.Parse(renamed)), "g00", 2800.4, 10.5));
+        string moved = ViewEdits.Place(renamed, _ => throw new InvalidOperationException(), [], [new MovedCard("g00", null, 2800.4, 10.5)]).Text!;
         Assert.Contains("    x 2800\n    y 11\n", moved, StringComparison.Ordinal);
 
-        string ungrouped = BlockGroups.Write(moved, BlockGroups.Ungroup(BlockGroups.FromView(ViewLines.Parse(moved)), "g00"));
+        string ungrouped = ViewEdits.Ungroup(moved, "g00").Text!;
         Assert.DoesNotContain("group g00", ungrouped, StringComparison.Ordinal);
         Assert.Contains("  pin d\n", ungrouped, StringComparison.Ordinal);
         Assert.Equal(ViewLines.WithoutViewText(text), ViewLines.WithoutViewText(ungrouped));
@@ -124,20 +124,18 @@ public sealed class GroupCardTests
     [Fact]
     public void A_new_group_is_written_as_the_web_writes_it()
     {
-        BoardGroup made = BlockGroups.Group([], ["c", "p", "q"], ["p", "q"], b => b == "p" ? (100, 50) : (301, 50)).Made!;
-        string text = BlockGroups.Write(Song, [made]);
+        string text = ViewEdits.Group(Song, [new PlacedBlock("p", 100, 50), new PlacedBlock("q", 301, 50)]).Text!;
         Assert.EndsWith("\nview {\n  group group-1 {\n    title \"Group 1\"\n    member p\n    member q\n    expanded true\n    x 201\n    y 50\n  }\n}\n", text, StringComparison.Ordinal);
     }
 
     [Fact]
     public void Show_contents_and_the_place_of_the_inner_cards_are_kept_in_the_view_block()
     {
-        BoardGroup g = new("g", "G", ["p", "q"]);
-        string shown = BlockGroups.Write(Song, BlockGroups.SetExpanded([g], "g", true));
+        string shown = ViewEdits.Expand(Song + "\nview {\n  group g {\n    title \"G\"\n    member p\n    member q\n  }\n}\n", "g", true).Text!;
         Assert.True(Assert.Single(BlockGroups.FromView(ViewLines.Parse(shown))).Expanded);
-        string hidden = BlockGroups.Write(shown, BlockGroups.SetExpanded(BlockGroups.FromView(ViewLines.Parse(shown)), "g", false));
+        string hidden = ViewEdits.Expand(shown, "g", false).Text!;
         Assert.Contains("    expanded false\n", hidden, StringComparison.Ordinal);   // the web writes false too once it was set
-        string placed = BlockGroups.Write(hidden, BlockGroups.MoveCard(BlockGroups.FromView(ViewLines.Parse(hidden)), "g", BlockGroups.InCard, -200, 10));
+        string placed = ViewEdits.Place(hidden, _ => throw new InvalidOperationException(), [], [new MovedCard("g", "in", -200, 10)]).Text!;
         Assert.Equal((-200d, 10d), Assert.Single(BlockGroups.FromView(ViewLines.Parse(placed))).ProxyIn);
     }
 

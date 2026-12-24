@@ -43,8 +43,32 @@ public sealed class TwinMeasures
     /// <param name="level">The level to keep.</param>
     public static TwinMeasures Holding(IReadOnlyList<TwinMeasure> level) => new() { held = level };
 
+    /// <summary>
+    /// Gets or sets a value indicating whether a dry pass over a whole take stays on the thread that asks for it. A session sets it while its song plays and is measured
+    /// behind the sound: a pass over every core would take them from the frames that are due. The measure is the same either way.
+    /// </summary>
+    public bool OneThread
+    {
+        get => Volatile.Read(ref oneThread);
+        set => Volatile.Write(ref oneThread, value);
+    }
+
+    private bool oneThread;
+
+    /// <summary>Gets or sets what stops a dry pass on one thread (<see cref="OneThread"/>): it can take seconds, and a session that closes waits for its background work.</summary>
+    public CancellationToken Stop { get; set; }
+
+    // what a pass made now may be stopped by: a pass that plays now runs to its end
+    internal CancellationToken PassStop => OneThread ? Stop : CancellationToken.None;
+
     /// <summary>Gets or sets how the content of the SoundFont file is told (<see cref="SampleFingerprints.Identity"/>); null: its hash by size and time.</summary>
     public Func<string, string>? Content { get; set; }
+
+    /// <summary>
+    /// Gets or sets how a key text leaves out where the project lies (the planner's portable keys), or null to keep it: a player opens each song in a new temporary stage,
+    /// and a measure written by one open is found by the next only when the stage's folder is not in its key. The content of every file stays in the key.
+    /// </summary>
+    public Func<string, string>? Portable { get; set; }
 
     /// <summary>Gets how many dry passes were run (a test).</summary>
     public long Measured => Interlocked.Read(ref measured);
@@ -69,11 +93,86 @@ public sealed class TwinMeasures
     /// <summary>Gets what is kept now (a test).</summary>
     public int Count => kept.Count;
 
+    /// <summary>
+    /// Gets or sets a guess window for a take that was never measured (0: measure the whole take before it plays). With a window the twin plays with a level guessed
+    /// from that many frames after its first note, for the rest of this session (one level per take, so the sound does not jump); the whole take is measured later
+    /// (<see cref="MeasureLater"/>) and written to the store, so the next session plays the measured level. Only for a mode that is an approximation all the way.
+    /// </summary>
+    public int EstimateFrames { get; set; }
+
+    /// <summary>
+    /// Measures for an approximation that plays beside an exact path which reads this object: a take this object knows gives its whole measure, any other a level guessed
+    /// from the first frames. A guess stays in the object returned here, so it never reaches this one or its store; the whole measure made later is this object's own.
+    /// </summary>
+    /// <param name="estimateFrames">The guess window (<see cref="EstimateFrames"/>).</param>
+    /// <returns>The measures for the approximation.</returns>
+    public TwinMeasures Guessing(int estimateFrames) => new() { whole = this, EstimateFrames = estimateFrames };
+
+    // the exact measures beside this object's guesses (Guessing), or null
+    private TwinMeasures? whole;
+
+    /// <summary>Gets how many takes wait for their whole measure (<see cref="MeasureLater"/>).</summary>
+    public int Waiting => later.Count;
+
+    private readonly ConcurrentDictionary<string, Func<IReadOnlyList<TwinMeasure>>> later = new(StringComparer.Ordinal);
+    private long guesses;
+
+    /// <summary>Gets how many takes played a guessed level (a test).</summary>
+    public long Guesses => Interlocked.Read(ref guesses);
+
+    // whether the take's measure is known without a dry pass: held, made in this session, or in the store
+    internal bool Known(string key)
+    {
+        if (held is not null) return true;
+        if (whole is not null) return whole.Known(key);   // a guess held here is no measure
+        if (kept.TryGetValue(key, out Lazy<IReadOnlyList<TwinMeasure>>? entry) && entry.IsValueCreated) return true;
+        if (load?.Invoke(key) is not { } known) return false;
+        Interlocked.Increment(ref loaded);
+        kept.TryAdd(key, new Lazy<IReadOnlyList<TwinMeasure>>(() => [known]));
+        return true;
+    }
+
+    // the guessed level of a take for this session, and its whole measure queued for later
+    internal IReadOnlyList<TwinMeasure> Guess(string key, Func<IReadOnlyList<TwinMeasure>> guess, Func<IReadOnlyList<TwinMeasure>> measure)
+    {
+        // beside an exact path the whole measure is made (or was made) there, once for both
+        if (later.TryAdd(key, whole is { } exact ? () => exact.Of(key, measure) : measure)) Interlocked.Increment(ref guesses);
+        return Of(key, guess, store: false);
+    }
+
+    /// <summary>Measures the whole of every take that played a guess, one at a time, and writes each to the store; call it off the audio thread, after the start.</summary>
+    /// <param name="cancel">Stops between takes.</param>
+    /// <param name="compared">Told the guessed and the whole level of each part (the unity of both), to say how far the guess was; may be null.</param>
+    /// <returns>How many were measured.</returns>
+    public int MeasureLater(CancellationToken cancel, Action<long, long>? compared = null)
+    {
+        int done = 0;
+        foreach (string key in later.Keys.Order(StringComparer.Ordinal))
+        {
+            cancel.ThrowIfCancellationRequested();
+            if (!later.TryRemove(key, out Func<IReadOnlyList<TwinMeasure>>? measure)) continue;
+            if (load?.Invoke(key) is not null) continue;
+            IReadOnlyList<TwinMeasure> learned = measure();
+            Interlocked.Increment(ref measured);
+            if (learned.Count == 1) save?.Invoke(key, learned[0]);
+            if (compared is not null && kept.TryGetValue(key, out Lazy<IReadOnlyList<TwinMeasure>>? guessed) && guessed.IsValueCreated && guessed.Value.Count == learned.Count)
+            {
+                for (int i = 0; i < learned.Count; i++) compared(guessed.Value[i].Unity, learned[i].Unity);
+            }
+
+            done++;
+        }
+
+        return done;
+    }
+
     /// <summary>The measures of a take: those kept for its key, else what <paramref name="measure"/> learns (once, also when two twins ask at once).</summary>
-    /// <param name="key">The key of the take (<see cref="KeyOf"/>).</param>
+    /// <param name="key">The key of the take (<see cref="KeyOf(RenderRequest, string, Func{string, string}?, Func{string, string}?)"/>).</param>
     /// <param name="measure">Makes the twin and gives what its dry pass learned.</param>
     /// <returns>The measures.</returns>
-    internal IReadOnlyList<TwinMeasure> Of(string key, Func<IReadOnlyList<TwinMeasure>> measure)
+    internal IReadOnlyList<TwinMeasure> Of(string key, Func<IReadOnlyList<TwinMeasure>> measure) => whole is { } exact ? exact.Of(key, measure) : Of(key, measure, store: true);
+
+    private IReadOnlyList<TwinMeasure> Of(string key, Func<IReadOnlyList<TwinMeasure>> measure, bool store)
     {
         if (held is not null) return held;
         if (kept.Count > MaxKept) kept.Clear();
@@ -87,7 +186,7 @@ public sealed class TwinMeasures
 
             Interlocked.Increment(ref measured);
             IReadOnlyList<TwinMeasure> learned = measure();
-            if (learned.Count == 1) save?.Invoke(key, learned[0]);
+            if (store && learned.Count == 1) save?.Invoke(key, learned[0]);   // a guess is never stored
             return learned;
         }, LazyThreadSafetyMode.ExecutionAndPublication));
         try
@@ -109,7 +208,9 @@ public sealed class TwinMeasures
     /// <param name="font">The SoundFont file the plan reads.</param>
     /// <param name="content">The identity of the font file's content, or null.</param>
     /// <returns>The key.</returns>
-    internal static string KeyOf(RenderRequest request, string font, Func<string, string>? content = null)
+    internal static string KeyOf(RenderRequest request, string font, Func<string, string>? content = null) => KeyOf(request, font, content, null);
+
+    internal static string KeyOf(RenderRequest request, string font, Func<string, string>? content, Func<string, string>? portable)
     {
         ArgumentNullException.ThrowIfNull(request);
         StringBuilder s = new();
@@ -136,6 +237,7 @@ public sealed class TwinMeasures
         foreach (MidiPerformanceEvent e in request.PerformanceEvents ?? []) Line("event", e);
         foreach (KeyValuePair<string, string> setting in (request.Settings ?? new Dictionary<string, string>()).OrderBy(x => x.Key, StringComparer.Ordinal)) Line("s:" + setting.Key, setting.Value);
         Line("font", Ample.Audio.Engine.SampleFingerprints.Describe(font, content));
-        return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(s.ToString())));
+        string text = portable is null ? s.ToString() : portable(s.ToString());
+        return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(text)));
     }
 }

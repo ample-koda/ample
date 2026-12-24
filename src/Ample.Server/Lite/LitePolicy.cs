@@ -1,8 +1,10 @@
 using System.Text.RegularExpressions;
+using Ample.Audio.Engine;
 using Ample.Audio.IO;
 using Ample.Engine.Engine;
 using Ample.Language;
 using Ample.Speech;
+using Ample.Tracker;
 
 namespace Ample.Server.Lite;
 
@@ -56,11 +58,15 @@ public static partial class LitePolicy
     static partial void RefuseExtended(string path, string text);
 
     /// <summary>The file types a project may hold: sources, components, WAV and FLAC audio, SoundFonts, MIDI and a few text kinds.</summary>
-    public static IReadOnlySet<string> Extensions { get; } = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { ".amplet", ".amplec", ".ampleseq", ".wav", ".flac", ".sf2", ".sf3", ".sfz", ".mid", ".midi", ".txt", ".md", ".json" };
+    public static IReadOnlySet<string> Extensions { get; } = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+    {
+        ".amplet", ".amplec", ".ampleseq", ".wav", ".flac", ".sf2", ".sf3", ".sfz", ".mid", ".midi",
+        ".sbi", ".s3i", ".scl", ".txt", ".md", ".json"
+    }.Union(Parser.TrackerExtensions, StringComparer.OrdinalIgnoreCase).ToHashSet(StringComparer.OrdinalIgnoreCase);
 
     private static readonly HashSet<string> SoundFonts = new(StringComparer.OrdinalIgnoreCase) { ".sf2", ".sf3", ".sfz" };
 
-    private static readonly HashSet<string> Sources = new(StringComparer.OrdinalIgnoreCase) { ".amplet", ".amplec", ".ampleseq", ".txt", ".md", ".json" };
+    private static readonly HashSet<string> Sources = new(StringComparer.OrdinalIgnoreCase) { ".amplet", ".amplec", ".ampleseq", ".ampletracker", ".txt", ".md", ".json" };
 
     /// <summary>Whether a file is a text file (a source, a component or a note).</summary>
     /// <param name="path">The path.</param>
@@ -80,11 +86,14 @@ public static partial class LitePolicy
     /// <param name="entry">The song to build.</param>
     /// <param name="files">The files.</param>
     /// <param name="limits">The limits.</param>
+    /// <param name="allowance">What the modules may cost together with the tracker texts of <see cref="CheckSong"/>.</param>
+    /// <param name="token">Ends the reading of the modules with an <see cref="OperationCanceledException"/>.</param>
     /// <exception cref="LiteRejectedException">The first thing that is wrong.</exception>
-    public static void CheckFiles(string entry, IReadOnlyList<LiteFile> files, LiteLimits limits)
+    public static void CheckFiles(string entry, IReadOnlyList<LiteFile> files, LiteLimits limits, LiteTrackerAllowance allowance, CancellationToken token)
     {
         ArgumentNullException.ThrowIfNull(files);
         ArgumentNullException.ThrowIfNull(limits);
+        ArgumentNullException.ThrowIfNull(allowance);
         if (files.Count == 0) throw new LiteRejectedException("AMPL901", 400, "The project has no files.");
         if (files.Count > limits.FilesAccepted) throw new LiteRejectedException("AMPL902", 413, $"A Remix project has at most {limits.FilesAccepted} files.");
         long total = 0;
@@ -95,15 +104,23 @@ public static partial class LitePolicy
             if (!seen.Add(path)) throw new LiteRejectedException("AMPL903", 400, $"The file \"{path}\" is in the project twice.");
             string ext = System.IO.Path.GetExtension(path);
             if (!Extensions.Contains(ext)) throw new LiteRejectedException("AMPL904", 400, $"\"{path}\": a Remix project can hold {string.Join(", ", Extensions.Order(StringComparer.Ordinal))}.");
-            long cap = SoundFonts.Contains(ext) ? limits.MaxSoundFontBytes : Sources.Contains(ext) ? limits.MaxTextBytes : limits.MaxAudioBytes;
+            long cap = CapOf(ext, limits);
             if (file.Data.LongLength > cap) throw new LiteRejectedException("AMPL905", 413, $"\"{path}\" is {file.Data.LongLength / 1024} KB; the most for this kind of file is {cap / 1024} KB.");
             total += file.Data.LongLength;
         }
 
         if (total > limits.BytesAccepted) throw new LiteRejectedException("AMPL906", 413, $"The project is {total / 1024 / 1024} MB; the most is {limits.BytesAccepted / 1024 / 1024} MB.");
+        foreach (LiteFile file in files.Where(IsModule)) CheckModule(file, allowance, token);
         string wanted = CleanPath(entry, limits);
         if (!string.Equals(System.IO.Path.GetExtension(wanted), ".amplet", StringComparison.OrdinalIgnoreCase)) throw new LiteRejectedException("AMPL907", 400, "The song to build must be a .amplet file.");
         if (!seen.Contains(wanted)) throw new LiteRejectedException("AMPL908", 400, $"The song \"{wanted}\" is not in the project.");
+    }
+
+    private static long CapOf(string ext, LiteLimits limits)
+    {
+        if (SoundFonts.Contains(ext)) return limits.MaxSoundFontBytes;
+        if (Sources.Contains(ext)) return limits.MaxTextBytes;
+        return Parser.TrackerExtensions.Contains(ext, StringComparer.OrdinalIgnoreCase) ? limits.MaxModuleBytes : limits.MaxAudioBytes;
     }
 
     /// <summary>A relative path in the one form Lite accepts: <c>/</c> as the separator, plain names, no dot folders (that includes <c>.ample</c>), within the depth and name limits.</summary>
@@ -153,7 +170,8 @@ public static partial class LitePolicy
             return texts.TryGetValue(key, out string? found) ? found : null;
         }
 
-        Func<string, string?> read = Read;
+        // the files that were sent, never a folder of the server
+        BuildFiles sent = new(string.Empty, null, Read, file => Read(file) is { } text ? System.Text.Encoding.UTF8.GetBytes(text) : null);
         ProjectInfo? project = doc.Project;
         double tempo = project is { Tempo: > 0 } ? project.Tempo : 120;
         double secondsPerBar = 60.0 / tempo * (project?.MeterNumerator ?? 4) * 4.0 / (project?.MeterDenominator ?? 4);
@@ -164,7 +182,10 @@ public static partial class LitePolicy
         {
             // the same length the build gives the block (BuildEngine.EffectiveBars): the placement span with its gaps, a bars parameter, the playlist
             // of a sequencer, the length of the block that feeds it, else 8 bars; an unplaced block is not free
-            double seconds = BuildEngine.EffectiveBars(block, doc, read, spec) * secondsPerBar;
+            int blockBars = BuildEngine.EffectiveBars(block, doc, sent, spec), at = SongPlaces.Origin(block);
+            double seconds = SongPlaces.Changes(project)
+                ? SongPlaces.SecondsAt(project, at + (double)blockBars) - SongPlaces.SecondsAt(project, at)
+                : blockBars * secondsPerBar;
             if (seconds > limits.MaxSpeechOutputSeconds)
                 throw new LiteRejectedException("AMPL924", 413, $"The speech block \"{block.Name}\" is {seconds:0.#} seconds long; Remix allows at most {limits.MaxSpeechOutputSeconds} seconds per speech block.");
             int characters = block.Parameters.Where(parameter => parameter.Name is "text" or "phonemes").Sum(parameter => SpeechCharacters(parameter.Value));
@@ -214,9 +235,13 @@ public static partial class LitePolicy
     /// <param name="doc">The parsed song.</param>
     /// <param name="spec">The language data.</param>
     /// <param name="limits">The limits.</param>
+    /// <param name="allowance">What the tracker texts may cost together with the modules of <see cref="CheckFiles"/>.</param>
+    /// <param name="token">Ends the reading of the tracker texts with an <see cref="OperationCanceledException"/>.</param>
     /// <exception cref="LiteRejectedException">The first thing that is not allowed.</exception>
-    public static void CheckSong(IReadOnlyDictionary<string, string> texts, AmpleDocument doc, SpecData spec, LiteLimits limits)
+    public static void CheckSong(
+        IReadOnlyDictionary<string, string> texts, AmpleDocument doc, SpecData spec, LiteLimits limits, LiteTrackerAllowance allowance, CancellationToken token)
     {
+        ArgumentNullException.ThrowIfNull(allowance);
         ArgumentNullException.ThrowIfNull(texts);
         ArgumentNullException.ThrowIfNull(doc);
         ArgumentNullException.ThrowIfNull(spec);
@@ -227,6 +252,7 @@ public static partial class LitePolicy
             RefuseExtended(path, text);
             if (CapabilityGrant().IsMatch(text)) throw new LiteRejectedException("AMPL910", 400, $"\"{path}\" asks for a capability that Remix does not give (environment, network, filesystem, external-process, external-plugin).");
             if (path.EndsWith(".ampleseq", StringComparison.OrdinalIgnoreCase)) { CheckSequence(path, text, limits); continue; }
+            if (path.EndsWith(".ampletracker", StringComparison.OrdinalIgnoreCase)) { CheckTracker(path, text, limits, allowance, token); continue; }
             if (!path.EndsWith(".amplet", StringComparison.OrdinalIgnoreCase) && !path.EndsWith(".amplec", StringComparison.OrdinalIgnoreCase)) continue;
             foreach (string line in text.Replace("\r\n", "\n", StringComparison.Ordinal).Split('\n'))
             {
@@ -241,6 +267,7 @@ public static partial class LitePolicy
         {
             if (ForbiddenBlocks.Contains(block.Type) || (spec.Templates.TryGetValue(block.Type, out TemplateSpec? needing) && needing.Plugin is not null)) throw new LiteRejectedException("AMPL911", 400, $"The block type \"{block.Type}\" needs a plugin or an AI model: Remix does not have those.");
             if (!spec.Templates.TryGetValue(block.Type, out TemplateSpec? template)) continue;
+            if (block.Type == "tracker" && block.Parameters.LastOrDefault(p => p.Name == "source") is { } source) CheckTracker(block.Name, source.Value, limits, allowance, token);
             foreach (Parameter parameter in block.Parameters)
             {
                 bool pathLike = template.ParameterSpecs.TryGetValue(parameter.Name, out TemplateParameterSpec? declared) && declared.Kind is "file" or "sampleset";
@@ -268,6 +295,63 @@ public static partial class LitePolicy
                 CheckReference(value, path, limits);
             }
         }
+    }
+
+    /// <summary>A test: called with the path of a module or the name of a tracker text just before it is read.</summary>
+    internal static readonly AsyncLocal<Action<string>?> BeforeTracker = new();
+
+    /// <summary>Whether a file is a module of another tracker by its name: the files that cost work to check.</summary>
+    /// <param name="file">The file.</param>
+    /// <returns>True for a module.</returns>
+    internal static bool IsModule(LiteFile file) => TrackerFormats.Extensions.Contains(System.IO.Path.GetExtension(file.Path), StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>A tracker module must be one, and small enough for a server: it is read once with what the project has left before anything of the build runs.</summary>
+    private static void CheckModule(LiteFile file, LiteTrackerAllowance allowance, CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+        if (TrackerFormats.Sniff(file.Data) is null)
+            throw new LiteRejectedException("AMPL904", 400, $"\"{Shown(file.Path)}\" is not a tracker module: AMPLE reads MOD, S3M, XM, IT and MPTM.");
+        BeforeTracker.Value?.Invoke(file.Path);
+        TrackerLimits left = allowance.Left;
+        TrackerReadResult read = TrackerFormats.Read(file.Data, left, token);
+        allowance.Spend(Shown(file.Path), file.Data.LongLength, left, read.Module, read.Issues);
+        if (read.Module is null)
+        {
+            string why = read.Issues.FirstOrDefault(i => i.Severity == TrackerSeverity.Error)?.Message ?? "it is damaged.";
+            throw new LiteRejectedException("AMPL904", 400, $"\"{Shown(file.Path)}\" cannot be read: {why}");
+        }
+    }
+
+    [GeneratedRegex(@"^[ \t]*plugin[ \t]", RegexOptions.Multiline, matchTimeoutMilliseconds: 1000)]
+    private static partial Regex TrackerPluginLine();
+
+    private static readonly TrackerSampleBytes NoSound = new(default, string.Empty);
+
+    /// <summary>A tracker text: no plugins, and every sample file inside the project.</summary>
+    /// <param name="where">The file or the block, for the message.</param>
+    /// <param name="text">The text.</param>
+    /// <param name="limits">The limits of Remix.</param>
+    /// <param name="allowance">What the tracker files of the project may cost together.</param>
+    /// <param name="token">Ends the reading.</param>
+    internal static void CheckTracker(string where, string text, LiteLimits limits, LiteTrackerAllowance allowance, CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+        BeforeTracker.Value?.Invoke(where);
+        TrackerLimits left = allowance.Left;
+        HashSet<string> named = new(StringComparer.Ordinal);
+        TrackerParse parsed = TrackerText.Parse(text, path =>
+        {
+            named.Add(path);
+            return NoSound;   // only the names are wanted here; the build reads the sound. Null would refuse the text, and then its cells are not known
+        }, left, token);
+        allowance.Spend(Shown(where), text.Length, left, parsed.Module, parsed.Issues);
+        if (TrackerPluginLine().IsMatch(text) || parsed.Module?.Plugins.Length > 0)
+            throw new LiteRejectedException("AMPL911", 400, $"\"{Shown(where)}\" has a plugin section, and Remix runs no plugins. Take the section away, or build the song with AMPLE itself.");
+
+        // the reader of the text drops a path with a drive, a scheme or .. in it (AMP7020) and never asks for its file; Remix says so before a build starts
+        if (parsed.Issues.FirstOrDefault(i => i.Code == "AMP7020") is { } outside)
+            throw new LiteRejectedException("AMPL912", 400, $"\"{Shown(where)}\" names a file that is not in the project: {Shown(outside.Message)} Remix only reads the files of the project.");
+        foreach (string path in named) CheckReference(path, where, limits);
     }
 
     /// <summary>A path or reference in a song must stay inside the project.</summary>

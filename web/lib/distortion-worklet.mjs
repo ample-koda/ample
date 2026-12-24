@@ -18,7 +18,7 @@ class DistortionProcessor extends AudioWorkletProcessor {
   process(inputs, outputs) {
     setFloatAll(this.float);
     const out = outputs[0], input = inputs[0];
-    if (!input.length) { for (const channel of out) channel.fill(0); return true; }
+    if (!input.length) { for (let c = 0; c < out.length; c++) out[c].fill(0); return true; }   // no for..of: 168 bytes a block until V8 compiles it away
     const n = out[0].length;
     if (input.length === 1 && out.length > 1) {
       this.in1[0] = input[0]; this.out1[0] = out[0];

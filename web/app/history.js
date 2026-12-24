@@ -8,7 +8,8 @@ import { dangerousAct } from './dangerous.js';
 import { diffHunks, diffStats, lineDiff } from './diff.js';
 import { listRecoveryDrafts, removeRecoveryDraft } from '../lib/recovery-drafts.mjs';
 import { stillUnsaved, unsavedMessage, unsavedWork } from '../lib/unsaved-work.mjs';
-import { compareRefs, fmtTime, histModel, lineChain, lineChildren, lineParent, qualifyRef, shortId, visibleNodes } from './history-model.js';
+import { compareRefs, fmtTime, histModel, lineChain, lineChildren, lineParent, qualifyRef, shortId } from './history-model.js';
+import { REVISION_SCOPE, goButton, revisionFacts, revisionGraph } from './history-layout.js';
 import { goTargets } from '../lib/history-go.mjs';
 
 const NS = 'http://www.w3.org/2000/svg';
@@ -113,6 +114,7 @@ async function unsavedChoice() {
   if (a === 'save') return saveEverything();
   for (const item of items) {
     try { removeRecoveryDraft(localStorage, S.project?.id || '', item.path); } catch { /* storage may be blocked */ }
+    document.dispatchEvent(new CustomEvent('ample:discarded', { detail: { path: item.path } }));   // also when it stands in the source editor
   }
   return true;
 }
@@ -353,32 +355,26 @@ export function renderHistory() {
   $('#h-hint').textContent = gitLayout ? 'commit list · newest first · click to select, double-click or Enter to go, right-click or the menu key for actions' : S.adv ? 'all revisions, archived branches, ids' : 'recent revisions and what matters (tips, studio, here, tags); "advanced" shows everything';
   if (!m) { gitView.replaceChildren(); return; }
   const laneH = 62, top = 56, x0 = 70, dx = 56;   // room above the dots too: the labels of every other revision sit above, so each one can be twice as wide
-  const vis = visibleNodes(m, S.adv);
-  const lanes = m.lines.filter((l) => (S.adv || !l.archived) && vis.some((n) => m.lineOf.get(n.nodeId) === l.name)).map((l) => l.name);
-  const pos = new Map();
-  vis.forEach((n, i) => { const li = lanes.indexOf(m.lineOf.get(n.nodeId)); if (li >= 0) pos.set(n.nodeId, { x: x0 + i * dx, y: top + li * laneH }); });
-  const vw = x0 + vis.length * dx + 40, vh = top + 30 + lanes.length * laneH;
+  const { lanes, slots } = revisionGraph(m, S.adv, false);
+  const pos = new Map(slots.map((v, i) => [v.node.nodeId, { x: x0 + i * dx, y: top + v.lane * laneH }]));
+  const vw = x0 + slots.length * dx + 40, vh = top + 30 + lanes.length * laneH;
   svg.setAttribute('viewBox', `0 0 ${vw} ${vh}`);
   svg.style.height = `${vh}px`;
   svg.style.width = `${vw}px`;
-  lanes.forEach((l, li) => { const t = mk('text', { x: 6, y: top + 4 + li * laneH, fill: l === 'studio' ? 'var(--studio)' : 'var(--dim)', 'font-size': 12 }); t.textContent = l; svg.append(t); });
-  const visIds = new Set(vis.map((n) => n.nodeId));
-  vis.forEach((n) => {
-    const p = pos.get(n.nodeId);
-    if (!p) return;
-    let par = n.parentId ? m.byId.get(n.parentId) : null;
-    let hidden = 0;
-    while (par && !visIds.has(par.nodeId)) { par = par.parentId ? m.byId.get(par.parentId) : null; hidden++; }
-    const pp = par && pos.get(par.nodeId);
-    if (pp) svg.append(mk('path', { d: `M${pp.x} ${pp.y} C ${pp.x + 20} ${pp.y} ${p.x - 20} ${p.y} ${p.x} ${p.y}`, stroke: 'var(--line)', fill: 'none', 'stroke-width': 2, 'stroke-dasharray': hidden ? '4 4' : '' }));
+  lanes.forEach((l, li) => {
+    const t = mk('text', { x: 6, y: top + 4 + li * laneH, fill: l === 'studio' ? 'var(--studio)' : 'var(--dim)', 'font-size': 12 });
+    t.textContent = l || '(no branch)';
+    svg.append(t);
+  });
+  slots.filter((v) => v.parent).forEach((v) => {
+    const p = pos.get(v.node.nodeId), pp = pos.get(v.parent);
+    const d = `M${pp.x} ${pp.y} C ${pp.x + 20} ${pp.y} ${p.x - 20} ${p.y} ${p.x} ${p.y}`;
+    svg.append(mk('path', { d, stroke: 'var(--line)', fill: 'none', 'stroke-width': 2, 'stroke-dasharray': v.dashed ? '4 4' : '' }));
   });
   const sel = S.selRev || m.hereId;
-  vis.forEach((n, vi) => {
-    const p = pos.get(n.nodeId);
-    if (!p) return;
-    const lineName = m.lineOf.get(n.nodeId);
-    const arch = m.archived.has(lineName);
-    const col = lineName === 'studio' ? 'var(--studio)' : 'var(--garage)';
+  slots.forEach((v) => {
+    const n = v.node, p = pos.get(n.nodeId), arch = v.dropped;
+    const col = v.branch === 'studio' ? 'var(--studio)' : 'var(--garage)';
     const g = mk('g', { style: 'cursor:pointer', 'data-node': n.nodeId });
     g.append(mk('circle', { cx: p.x, cy: p.y, r: 9, fill: arch ? 'var(--line)' : col, opacity: arch ? 0.6 : 1 }));
     if (n.nodeId === sel) g.append(mk('circle', { cx: p.x, cy: p.y, r: 12, fill: 'none', stroke: 'var(--acc)', 'stroke-width': 2, 'stroke-dasharray': '3 2' }));
@@ -386,24 +382,20 @@ export function renderHistory() {
     if (n.nodeId === m.studioId) { const s = mk('text', { x: p.x - 6, y: p.y - 18, fill: 'var(--studio)', 'font-size': 14 }); s.textContent = '★'; g.append(s); }
     if (n.reduxRef) { const r = mk('text', { x: p.x + 10, y: p.y - 10, fill: 'var(--acc)', 'font-size': 9 }); r.textContent = n.reduxRef; g.append(r); }
     if (S.adv) { const s = mk('text', { x: p.x - 8, y: p.y - 14, fill: 'var(--dim)', 'font-size': 9 }); s.textContent = shortId(n.nodeId); g.append(s); }
-    const labels = (m.tagsAt.get(n.nodeId) || []).map((t) => `tag ${t}`);
-    // the labels alternate: one below the dot, the next above it, so a label has two columns of room instead of one
-    const up = vi % 2 === 1;
-    if (!labels.length) labels.push(n.message.length > 21 ? `${n.message.slice(0, 20)}…` : n.message);
     const upBase = p.y - (n.nodeId === m.studioId || S.adv ? 36 : 26);
-    labels.forEach((t, i) => { const tx = mk('text', { x: p.x - 8, y: up ? upBase - i * 12 : p.y + 26 + i * 12, fill: 'var(--dim)', 'font-size': 10 }); tx.textContent = t; g.append(tx); });
+    v.labels.forEach((t, i) => { const tx = mk('text', { x: p.x - 8, y: v.above ? upBase - i * 12 : p.y + 26 + i * 12, fill: 'var(--dim)', 'font-size': 10 }); tx.textContent = t; g.append(tx); });
     const tt = mk('title', {});
-    tt.textContent = `${shortId(n.nodeId)} ${n.message} [${lineName}] ${fmtTime(n.at)}${n.reduxRef ? ` · ${n.reduxRef}` : ''}`;
+    tt.textContent = `${shortId(n.nodeId)} ${n.message} [${v.branch ?? 'no branch'}] ${fmtTime(n.at)}${n.reduxRef ? ` · ${n.reduxRef}` : ''}`;
     g.append(tt);
     g.onclick = () => { S.selRev = n.nodeId; renderHistory(); renderDetail(); };
     g.ondblclick = () => goToNode(n.nodeId);
     g.oncontextmenu = (e) => { e.preventDefault(); S.selRev = n.nodeId; renderDetail(); histMenu(e, n); };
     g.setAttribute('tabindex', '0'); g.setAttribute('role', 'button');
-    g.setAttribute('aria-label', `Revision ${shortId(n.nodeId)}: ${n.message} (${lineName})`);
+    g.setAttribute('aria-label', v.name);
     g.onkeydown = (e) => keyOnRevision(e, g, n, () => { focusAfter = { box: svg, id: n.nodeId }; g.onclick(); });
     svg.append(g);
   });
-  if (gitLayout) renderGitHistory(gitView, m, vis);
+  if (gitLayout) renderGitHistory(gitView, m, revisionGraph(m, S.adv, true));
   if (focusAfter) {
     const { box, id } = focusAfter; focusAfter = null;
     const root = gitLayout ? gitView : svg;
@@ -504,40 +496,33 @@ export async function renderEditHistory() {
   };
 }
 
-function renderGitHistory(box, m, visible) {
+function renderGitHistory(box, m, { lanes, slots }) {
   box.replaceChildren();
-  const ordered = [...visible].reverse();
-  const lanes = [...new Set(ordered.map((n) => m.lineOf.get(n.nodeId)))];
-  const laneX = new Map(lanes.map((name, i) => [name, 18 + i * 18]));
+  const laneX = (lane) => 18 + lane * 18, colorOf = (branch) => (branch === 'studio' ? 'var(--studio)' : 'var(--garage)');
   const rowH = 48, graphW = Math.max(46, lanes.length * 18 + 20);
-  const graph = mk('svg', { class: 'git-history-graph', viewBox: `0 0 ${graphW} ${ordered.length * rowH}`, 'aria-hidden': 'true' });
+  const graph = mk('svg', { class: 'git-history-graph', viewBox: `0 0 ${graphW} ${slots.length * rowH}`, 'aria-hidden': 'true' });
   graph.style.width = `${graphW}px`;
-  graph.style.height = `${ordered.length * rowH}px`;
-  const rowIndex = new Map(ordered.map((n, i) => [n.nodeId, i]));
-  ordered.forEach((n, i) => {
-    let parentNode = n.parentId ? m.byId.get(n.parentId) : null;
-    while (parentNode && !rowIndex.has(parentNode.nodeId)) parentNode = parentNode.parentId ? m.byId.get(parentNode.parentId) : null;
-    const parent = parentNode ? rowIndex.get(parentNode.nodeId) : undefined;
-    if (parent === undefined) return;
-    const x1 = laneX.get(m.lineOf.get(n.nodeId)), x2 = laneX.get(m.lineOf.get(parentNode.nodeId));
+  graph.style.height = `${slots.length * rowH}px`;
+  const rowOf = new Map(slots.map((v, i) => [v.node.nodeId, i]));
+  slots.forEach((v, i) => {
+    if (!v.parent) return;
+    const parent = rowOf.get(v.parent), x1 = laneX(v.lane), x2 = laneX(slots[parent].lane);
     const y1 = i * rowH + rowH / 2, y2 = parent * rowH + rowH / 2;
-    const color = m.lineOf.get(n.nodeId) === 'studio' ? 'var(--studio)' : 'var(--garage)';
-    graph.append(mk('path', { d: `M${x1} ${y1} C${x1} ${(y1 + y2) / 2} ${x2} ${(y1 + y2) / 2} ${x2} ${y2}`, stroke: color, fill: 'none', 'stroke-width': 2 }));
+    graph.append(mk('path', { d: `M${x1} ${y1} C${x1} ${(y1 + y2) / 2} ${x2} ${(y1 + y2) / 2} ${x2} ${y2}`, stroke: colorOf(v.branch), fill: 'none', 'stroke-width': 2 }));
   });
-  ordered.forEach((n, i) => {
-    const line = m.lineOf.get(n.nodeId), x = laneX.get(line), y = i * rowH + rowH / 2;
-    const color = line === 'studio' ? 'var(--studio)' : 'var(--garage)';
-    graph.append(mk('circle', { cx: x, cy: y, r: 5, fill: color, stroke: n.nodeId === m.hereId ? 'var(--text)' : n.nodeId === (S.selRev || m.hereId) ? 'var(--acc)' : 'var(--panel2)', 'stroke-width': n.nodeId === m.hereId || n.nodeId === (S.selRev || m.hereId) ? 3 : 2 }));
+  slots.forEach((v, i) => {
+    const chosen = v.node.nodeId === (S.selRev || m.hereId), stroke = v.here ? 'var(--text)' : chosen ? 'var(--acc)' : 'var(--panel2)';
+    graph.append(mk('circle', { cx: laneX(v.lane), cy: i * rowH + rowH / 2, r: 5, fill: colorOf(v.branch), stroke, 'stroke-width': v.here || chosen ? 3 : 2 }));
   });
   const rows = el('div', { className: 'git-history-rows' });
-  rows.style.height = `${ordered.length * rowH}px`;
-  ordered.forEach((n, i) => {
-    const line = m.lineOf.get(n.nodeId), tags = m.tagsAt.get(n.nodeId) || [];
-    const row = el('button', { type: 'button', className: `git-history-row${n.nodeId === (S.selRev || m.hereId) ? ' selected' : ''}`, title: `${n.message} · ${line} · ${fmtTime(n.at)}` });
+  rows.style.height = `${slots.length * rowH}px`;
+  slots.forEach((v, i) => {
+    const n = v.node;
+    const chosen = n.nodeId === (S.selRev || m.hereId), title = `${n.message} · ${v.branch ?? 'no branch'} · ${fmtTime(n.at)}`;
+    const row = el('button', { type: 'button', className: `git-history-row${chosen ? ' selected' : ''}`, title });
     row.style.paddingLeft = `${graphW + 10}px`;
     row.style.top = `${i * rowH}px`;
-    const labels = [line, n.nodeId === m.hereId ? 'here' : '', n.nodeId === m.studioId ? '★ studio' : '', n.reduxRef, ...tags.map((t) => `tag: ${t}`)].filter(Boolean);
-    row.append(el('span', { className: 'git-history-message', textContent: n.message }), el('span', { className: 'git-history-meta', textContent: `${shortId(n.nodeId)}  ${labels.join(' · ')}  ·  ${fmtTime(n.at)}` }));
+    row.append(el('span', { className: 'git-history-message', textContent: n.message }), el('span', { className: 'git-history-meta', textContent: v.meta }));
     row.onclick = () => { S.selRev = n.nodeId; focusAfter = { box, id: n.nodeId }; renderHistory(); renderDetail(); };
     row.dataset.node = n.nodeId;
     row.ondblclick = () => goToNode(n.nodeId);
@@ -559,24 +544,15 @@ export function renderDetail() {
   box.append(el('h4', { textContent: `Revision ${shortId(n.nodeId)}` }));
   const kv = el('div', { className: 'kv' });
   const add = (k, v) => kv.append(el('b', { textContent: k }), el('span', { textContent: v }));
-  const lineName = m.lineOf.get(n.nodeId);
-  add('message', n.message);
-  add('branch', lineName + (m.lines.find((l) => l.name === lineName && l.head === n.nodeId) ? ' (tip)' : ''));
-  add('kind', n.kind);
-  add('time', fmtTime(n.at));
-  add('files', `${n.files} source files`);
-  add('AMPLE Redux', n.reduxRef || '-');
-  add('is', [n.nodeId === m.hereId ? 'here' : '', n.nodeId === m.studioId ? 'studio' : ''].filter(Boolean).join(', ') || '-');
-  add('tags', (m.tagsAt.get(n.nodeId) || []).join(', ') || '-');
-  if (S.adv) { add('id', n.nodeId); add('parent', n.parentId || '-'); }
-  const scope = 'A revision holds the source files of the project (songs, components, lyrics, sequences, text). '
-    + 'Audio samples and project settings are not part of it, so going back to it does not bring them back.';
-  box.append(kv, el('p', { className: 'note', textContent: scope }));
+  revisionFacts(m, n, S.adv).forEach(([name, value]) => add(name, value));
+  box.append(kv, el('p', { className: 'note', textContent: REVISION_SCOPE }));
   const r = el('div', { className: 'row' });
-  const target = goTargets(m.lines, n.nodeId, m.h.current);
-  const goLabel = target.kind === 'current' ? 'You are on this branch' : target.kind === 'one' ? `Switch to ${target.name}` : target.kind === 'many' ? 'Switch to a branch here...' : 'Create a branch here and switch...';
-  const goTitle = target.kind === 'none' ? 'No branch ends at this revision: a new branch is made from it and you switch to it. Open work is saved or put aside first.' : 'Switch the open work to the branch that ends at this revision. Open work is saved or put aside first.';
-  r.append(el('button', { textContent: goLabel, title: goTitle, disabled: target.kind === 'current', onclick: () => goToNode(n.nodeId) }), el('button', { textContent: 'Look only', title: 'Preview this revision read-only; nothing is changed or switched', onclick: () => enterPeek(n.nodeId) }), el('button', { textContent: 'Compare...', onclick: () => compareDialog(n.nodeId, m.h.current) }));
+  const go = goButton(goTargets(m.lines, n.nodeId, m.h.current));
+  r.append(
+    el('button', { textContent: go.label, title: go.tip, disabled: !go.enabled, onclick: () => goToNode(n.nodeId) }),
+    el('button', { textContent: 'Look only', title: 'Preview this revision read-only; nothing is changed or switched', onclick: () => enterPeek(n.nodeId) }),
+    el('button', { textContent: 'Compare...', onclick: () => compareDialog(n.nodeId, m.h.current) }),
+  );
   const r2 = el('div', { className: 'row' });
   r2.append(el('button', { textContent: 'Create branch from here...', title: 'Make a new branch that starts at this revision. You stay where you are and open work is left alone.', onclick: () => forkFrom(n.nodeId, false) }), el('button', { textContent: 'Tag...', onclick: () => tagNode(n.nodeId) }));
   box.append(r, r2, el('p', { className: 'note', textContent: 'Right-click a revision for more.' }));

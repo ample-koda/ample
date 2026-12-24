@@ -3,7 +3,7 @@ composition "Built-in drum preview" { ample 3  takes 16  tempo 104  master-seed 
 # Built-in kick/snare/hat patterns need no sample pack and render locally from the exact block seed.
 drums groove at 1 for 8 {
   math ample-legacy-v0.2.2
-  kit builtin
+  kit ample-circuit
   pattern beat-B
   humanize 0
 }

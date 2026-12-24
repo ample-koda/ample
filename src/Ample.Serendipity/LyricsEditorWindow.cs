@@ -49,7 +49,7 @@ public sealed class LyricsEditorWindow : Window
         SetResourceReference(ForegroundProperty, "Text");
         AutomationProperties.SetName(this, "Lyrics of " + block);
         WrapPanel bar = new() { Margin = new Thickness(12, 10, 12, 4) };
-        bar.Children.Add(Act("+ Line", "Add a line", () => Change(list => list.Add(new LyricRow(NextBar(list), string.Empty)))));
+        bar.Children.Add(Act("+ Line", "Add a line", () => Change(list => list.Add(new LyricRow(LyricsModel.NextBar(list, Placement().Start), string.Empty)))));
         ComboBox tag = new() { ItemsSource = (string[])["+ Tag…", .. LyricsModel.Tags], SelectedIndex = 0, Margin = new Thickness(0, 0, 6, 0) };
         AutomationProperties.SetName(tag, "Add a tag");
         tag.SelectionChanged += (_, _) =>
@@ -109,8 +109,6 @@ public sealed class LyricsEditorWindow : Window
         return (tempo, beats, start, end, first5);
     }
 
-    private static double NextBar(List<LyricRow> list) => list.Where(r => !r.Tag).Select(r => r.Bar + 1).DefaultIfEmpty(1).Max();
-
     private void Change(Action<List<LyricRow>> edit, IReadOnlyList<LyricRow>? replace = null)
     {
         undo.Push(JsonSerializer.Serialize(rows));
@@ -159,11 +157,11 @@ public sealed class LyricsEditorWindow : Window
             }
             else
             {
-                TextBox barBox = Field(r.Bar.ToString("0.##", CultureInfo.InvariantCulture), $"Bar of line {i + 1}", 56, typed =>
+                TextBox barBox = Field(r.Bar.ToString(CultureInfo.InvariantCulture), $"Bar of line {i + 1}", 56, typed =>
                 {
                     if (double.TryParse(typed.Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out double bar) && double.IsFinite(bar) && bar >= 1 && bar <= 99_999)
                     {
-                        Change(list => list[index] = list[index] with { Bar = Math.Round(bar, 2) });
+                        Change(list => list[index] = list[index] with { Bar = bar });
                     }
                 });
                 DockPanel.SetDock(barBox, Dock.Left);
@@ -185,7 +183,7 @@ public sealed class LyricsEditorWindow : Window
         }
 
         checksPanel.Children.Clear();
-        foreach (LyricCheck c in LyricsModel.Checks(rows, start, end, tempo, beats, first5))
+        foreach (LyricCheck c in LyricsModel.Checks(rows, start, end, tempo, beats, first5, song.Parsed?.Project))
         {
             checksPanel.Children.Add(new TextBlock
             {
@@ -206,7 +204,7 @@ public sealed class LyricsEditorWindow : Window
         string hint = $"Paste .lrc or .srt text. Times become bars at the project tempo ({tempo.ToString(CultureInfo.InvariantCulture)} bpm), counted from the start of the song.";
         if (PasteDialog.Ask(this, "Import lyrics", hint) is not { } pasted) return;
         (string text, bool replaceAll) = pasted;
-        IReadOnlyList<LyricRow> found = LyricsModel.Import(text, tempo, beats);
+        IReadOnlyList<LyricRow> found = LyricsModel.Import(text, tempo, beats, song.Parsed?.Project);
         if (found.Count == 0)
         {
             song.Say("Nothing recognised: expected [mm:ss.xx] lines or .srt blocks.");
@@ -221,7 +219,8 @@ public sealed class LyricsEditorWindow : Window
     private void Export()
     {
         (double tempo, double beats, _, _, _) = Placement();
-        new TextDialog("Export .lrc", $"Line timing as .lrc (seconds from the song start at {tempo.ToString(CultureInfo.InvariantCulture)} bpm). Copy it.", LyricsModel.ExportLrc(rows, tempo, beats))
+        new TextDialog("Export .lrc", $"Line timing as .lrc (seconds from the song start at {tempo.ToString(CultureInfo.InvariantCulture)} bpm). Copy it.", LyricsModel.ExportLrc(
+            rows, tempo, beats, song.Parsed?.Project))
         {
             Owner = this,
         }.ShowDialog();

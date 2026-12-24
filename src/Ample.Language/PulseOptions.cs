@@ -28,6 +28,16 @@ public sealed record PulseOptions(PulseMode Mode, int LeadBars, int TailBars, bo
     /// <summary>Gets how many milliseconds of sound must be ready before it goes on after a start, a jump or a gap.</summary>
     public int BufferMilliseconds => Buffer ?? 1500;
 
+    /// <summary>
+    /// Gets the folder the checkpoints of the exact sound are kept in, chosen by the host program (never by a song or a project file), or null: the project's own
+    /// <c>.ample/pulse-state</c>. A folder here also makes the checkpoint keys independent of where the project folder is, so a player that opens a song in a new
+    /// temporary folder each time finds what the last open made.
+    /// </summary>
+    public string? CheckpointFolder { get; init; }
+
+    /// <summary>Gets the most bytes <see cref="CheckpointFolder"/> may hold (the oldest files go first), or null: 8 GiB.</summary>
+    public long? CheckpointBytes { get; init; }
+
     /// <summary>Gets the project's <c>cache</c> in MiB, or null: 4 GiB.</summary>
     public int? Cache { get; init; }
 
@@ -43,14 +53,20 @@ public sealed record PulseOptions(PulseMode Mode, int LeadBars, int TailBars, bo
     /// <summary>Gets the project's <c>threads</c>, or null: the physical cores.</summary>
     public int? Goal { get; init; }
 
-    /// <summary>Gets the project's <c>threads-max</c>, or null: the logical processors.</summary>
+    /// <summary>
+    /// Gets the project's <c>threads-max</c>, or null: the logical processors. It limits the threads that render the blocks of the song (<see cref="Threads"/>), also when the song
+    /// says nothing. It does not go below what keeps Pulse running: the two workers of the segments, and two threads for the rough sound of dynamic and quick.
+    /// </summary>
     public int? Most { get; init; }
 
     /// <summary>Gets how a live branch that becomes ready comes in (<c>pulse.come-in</c>): on a bar line, at once, or at once with a short fade in.</summary>
     public PulseComeIn ComeIn { get; init; }
 
-    /// <summary>Gets whether blocks are rendered on several cores for this mode: what is said, else only in <c>exact</c>.</summary>
-    public bool RendersInParallel => Parallel ?? Mode == PulseMode.Exact;
+    /// <summary>
+    /// Gets whether blocks are rendered on several cores for this mode: what is said, else in <c>exact</c> and <c>quick</c>. Quick on two threads left cores idle and
+    /// stuttered on a big song (8 cores, 2026-12-23); the number of threads does not change its sound.
+    /// </summary>
+    public bool RendersInParallel => Parallel ?? Mode is PulseMode.Exact or PulseMode.Quick;
 
     /// <summary>How many threads to render on, and what to tell when what was asked for is more than there may be.</summary>
     /// <param name="cores">The physical cores of the machine.</param>
@@ -88,13 +104,16 @@ public sealed record PulseOptions(PulseMode Mode, int LeadBars, int TailBars, bo
         new("lead", "How many bars are played in before the place you start from, 0 to 16.", "1", [], ["dynamic", "quick"]),
         new("tail", "How many bars earlier an echo or reverb may begin, so it is already ringing when you arrive, 0 to 16.", "4", [], ["dynamic", "quick"]),
         new("buffer", "Milliseconds of sound that must be ready after a start, a jump or a gap, 0 to 10000.", "1500", [], ["exact", "dynamic", "quick"]),
-        new("parallel", "Render blocks on several cores. Not said: on in exact, off in dynamic and quick. A song may also give a number of threads.", "off",
+        new("parallel", "Render blocks on several cores. Not said: on in exact and quick, off in dynamic. A song may also give a number of threads.", "on in exact and quick",
         [
             new("on", "The project's number of threads."),
-            new("off", "One block at a time."),
+            new("off", "One block at a time; the rough version of dynamic and quick two."),
         ], ["exact", "dynamic", "quick"]),
         new("threads", "Threads Pulse renders on.", "the physical cores", [], []) { ProjectOnly = true },
-        new("threads-max", "The most threads a song may ask for.", "the logical processors", [], []) { ProjectOnly = true },
+        new("threads-max",
+            "The most threads that render the blocks of a song, also when the song says nothing. Two are always there: Pulse works with two workers, "
+            + "and the rough version of dynamic and quick uses at least two threads.",
+            "the logical processors", [], []) { ProjectOnly = true },
         new("cache", "The most disk space in MiB that each of the two segment caches of Pulse (16-bit and float) may take, 256 to 1048576.", "4096 (4 GiB)", [], [])
         {
             ProjectOnly = true,

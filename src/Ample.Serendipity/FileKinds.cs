@@ -25,6 +25,7 @@ public static class FileKinds
         new("soundfont", "SoundFont", [".sf2"], "gm", "file"),
         new("lyrics", "Lyrics file", [".lyr", ".lrc", ".amplelrc", ".txt"], "lyrics", "file"),
         new("sequence", "Sequence", [".ampleseq", ".seq"], "sequencer", "file"),
+        new("tracker", "Tracker module", [".mod", ".nst", ".m15", ".stk", ".wow", ".s3m", ".xm", ".it", ".mptm", ".ampletracker"], "tracker", "file"),
         new("module", "Module", [".module"], null, null),
         new("song", "Song", [".amplet"], "import-amplet", "file"),
         new("folder", "Folder", [], "drums", "kit"),
@@ -36,6 +37,7 @@ public static class FileKinds
         ["audio"] = "assets/audio",
         ["soundfont"] = "samples",
         ["lyrics"] = "lyrics",
+        ["tracker"] = "trackers",
     };
 
     /// <summary>The kind of a path, or null: a folder is the kind folder, a file goes by its extension.</summary>
@@ -138,7 +140,7 @@ public static class FileKinds
     public static string FormatValue(string path)
     {
         string v = path ?? string.Empty;
-        return v.Length > 0 && v.All(c => char.IsAsciiLetterOrDigit(c) || "_./:@+-".Contains(c)) ? v : System.Text.Json.JsonSerializer.Serialize(v);
+        return v.Length > 0 && v.All(c => char.IsAsciiLetterOrDigit(c) || "_./:@+-".Contains(c)) ? v : SpeechModel.Quote(v);
     }
 
     /// <summary>A file name stem with only safe characters (others become '-'), never empty and never a dot name.</summary>

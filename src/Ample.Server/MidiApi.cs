@@ -140,18 +140,25 @@ internal static class MidiApi
         DocSession session = await s.DocAsync(Str(body, "path"), c.RequestAborted).ConfigureAwait(false);
         // the clip as the build reads it: an older song gets its steps (an ample 1 melody reads c4:1/8 as one beat), like the build, so the browser plays what the build plays
         AmpleDocument document = AmpleVersions.ForBuild(s.ParseExpanded(session));
+        if (document.Blocks.FirstOrDefault(candidate => candidate.Name == Str(body, "block") && candidate.Type == "tracker") is { } tracker)
+        {
+            return TrackerNotesOf(s, document, tracker, Opt(body, "channel"), c.RequestAborted);
+        }
+
         BlockNode block = document.Blocks.FirstOrDefault(candidate => candidate.Name == Str(body, "block") && candidate.Type == "midi-clip")
             ?? throw new AmpleException("AMP5501", "The block is not a midi-clip of this song.");
         int bars = int.TryParse(UnitValues.Bare(block.Parameters.FirstOrDefault(p => p.Name == "bars")?.Value.Trim().Trim('"') ?? string.Empty, "bars"),
             System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out int parsedBars) && parsedBars is > 0 and <= 512
              ? parsedBars : 16;
         // a looping clip plays for the length the build gives it (its placement), not for a fixed 16 bars
-        if (ClipLoop.TryParse(block.Parameters.FirstOrDefault(p => p.Name == "loop")?.Value, out ClipLoop? clipLoop) && clipLoop is { } looping && looping != new ClipLoop(1, int.MaxValue))
+        bool loops = ClipLoop.TryParse(block.Parameters.FirstOrDefault(p => p.Name == "loop")?.Value, out ClipLoop? clipLoop) && clipLoop is { } looping && looping != new ClipLoop(1, int.MaxValue);
+        if (loops || ClipPlaces.Of(block) is not null)
         {
-            bars = Math.Clamp(BuildEngine.EffectiveBars(block, document, s.Root, s.Spec), 1, 512);
+            bars = Math.Clamp(BuildEngine.EffectiveBars(block, document, BuildFiles.Of(s.Root, s.AmpleRoot), s.Spec), 1, 512);
         }
 
         long tempoMilli = (long)((document.Project?.Tempo ?? 120) * 1000 + 0.5);
+        HashSet<int> played = [.. Enumerable.Range(1, bars)];
         RenderRequest request = new(
             block,
             s.Spec.Templates["midi-clip"],
@@ -159,10 +166,22 @@ internal static class MidiApi
             FixedAudio.SamplesPerBar(44_100, tempoMilli),
             1,
             bars,
-            new HashSet<int>(Enumerable.Range(1, bars)),
+            played,
             new Dictionary<string, byte[]>(),
             0,
             s.Root);
+        if (SongPlaces.Changes(document.Project))
+        {
+            // a bar is as long as the song has it there
+            request = request with
+            {
+                BeatsPerBar = 0,
+                ExactSamplesPerBar = 0,
+                Span = new SongSpan(BuildEngine.SongClockOf(document, block), bars, played, new Dictionary<string, byte[]>()),
+            };
+        }
+
+
         IReadOnlyList<RenderOutput> rendered = await BuiltInRenderers.All.Single(renderer => renderer.BlockType == "midi-clip").RenderAsync(request, c.RequestAborted);
         using JsonDocument notes = JsonDocument.Parse(rendered.Single(output => output.Role == "notes").Data);
         string Text(JsonElement note, string name, decimal fallback) =>
@@ -187,32 +206,39 @@ internal static class MidiApi
         (string Text, IReadOnlyList<string> Steps)? made = null;
         if (wantOrigins || wantSteps)
         {
-            Ample.Engine.Modules.ModuleService midi = new(s.Root, () => s.Library, s.Manifest.Id.ToString("D"));
-            string? ReadProjectFile(string relative)
-            {
-                try
-                {
-                    string full = ProjectPath.Resolve(s.Fs, s.Root, relative);
-                    return File.Exists(full) ? File.ReadAllText(full) : null;
-                }
-                catch (AmpleException)
-                {
-                    return null;
-                }
-            }
+            using Ample.Engine.Modules.ModuleService midi = s.Modules();
 
             if (wantOrigins)
             {
-                origins = [.. NoteBake.Origins(session.Text, s.Spec, Str(body, "block"), ReadProjectFile, NotePipeline.HardCap, midi.ReadMidiNotes, c.RequestAborted)
+                origins = [.. NoteBake.Origins(session.Text, s.Spec, Str(body, "block"), midi.NoteOptions(), c.RequestAborted)
                     .Select(n => (object)new { at = n.At, len = n.Len, pitch = n.Pitch, source = n.Origin?.Source, index = n.Origin?.Index, lap = n.Origin?.Lap })];
             }
 
-            if (wantSteps) made = NoteBake.Made(session.Text, s.Spec, Str(body, "block"), ReadProjectFile, NotePipeline.HardCap, midi.ReadMidiNotes, c.RequestAborted);
+            if (wantSteps) made = NoteBake.Made(session.Text, s.Spec, Str(body, "block"), midi.NoteOptions(), c.RequestAborted);
         }
 
         string joined = string.Join(' ', entries);
         if (wantSteps) return Ok(new { text = joined, count = entries.Count, bars, origins = wantOrigins ? origins : null, stepsText = made?.Text, steps = made?.Steps });
         return Ok(wantOrigins ? new { text = joined, count = entries.Count, bars, origins = (object[]?)origins } : new { text = joined, count = entries.Count, bars, origins = (object[]?)null });
+    }
+
+    // the notes that a tracker plays, in the same text as those of a clip; channel is a number or a name, or left out for all of them
+    private static IResult TrackerNotesOf(ProjectSession s, AmpleDocument document, BlockNode tracker, string? channel, CancellationToken token)
+    {
+        List<SemNote> notes = Ample.Audio.Tracker.TrackerNoteList.Of(document, tracker, BuildFiles.Of(s.Root, s.AmpleRoot), channel ?? string.Empty, token);
+        const decimal micro = 1_000_000m;
+        ClipBars bars = ClipBars.Of(document.Project, BuildEngine.FirstBarOf(document, tracker));
+        static string Text(decimal number) => number.ToString("0.######", System.Globalization.CultureInfo.InvariantCulture);
+        List<string> entries = [];
+        int last = 1;
+        foreach (SemNote note in notes.OrderBy(n => n.Start).ThenBy(n => n.Pitch))
+        {
+            (int number, long into) = bars.Place((long)note.Start);
+            last = Math.Max(last, bars.Count((long)(note.Start + note.Length)));
+            entries.Add($"{Text(number)}:{Text(into / micro)}:{Text(note.Length / micro)}:{Text(note.Pitch)}:{Text(note.Velocity)}");
+        }
+
+        return Ok(new { text = string.Join(' ', entries), count = entries.Count, bars = last, origins = (object[]?)null });
     }
 
     /// <summary>Bakes the note pipeline of a midi-clip up to a stage. (POST /api/notes/bake)</summary>
@@ -227,26 +253,14 @@ internal static class MidiApi
         string? stage = body.TryGetProperty("stage", out JsonElement stageValue) && stageValue.ValueKind == JsonValueKind.String && stageValue.GetString()!.Length > 0 ? stageValue.GetString() : null;
         string? file = body.TryGetProperty("file", out JsonElement fileValue) && fileValue.ValueKind == JsonValueKind.String && fileValue.GetString()!.Length > 0 ? fileValue.GetString() : null;
         bool detach = body.TryGetProperty("detach", out JsonElement detachValue) && detachValue.ValueKind == JsonValueKind.True;
-        if (file is not null) ProjectPath.Resolve(s.Fs, s.Root, file);
-        Ample.Engine.Modules.ModuleService midi = new(s.Root, () => s.Library, s.Manifest.Id.ToString("D"));
-        string? Read(string relative)
-        {
-            try
-            {
-                string full = ProjectPath.Resolve(s.Fs, s.Root, relative);
-                return File.Exists(full) ? File.ReadAllText(full) : null;
-            }
-            catch (AmpleException)
-            {
-                return null;
-            }
-        }
+        if (file is not null) Ample.Audio.Engine.EngineFiles.Resolve(s.Root, file);   // a bake file is never in the private folder
+        using Ample.Engine.Modules.ModuleService midi = s.Modules();
 
         try
         {
             BakeOutcome outcome = detach
-                ? NoteBake.Detach(doc.Text, s.Spec, block, Read, NotePipeline.HardCap, midi.ReadMidiNotes, c.RequestAborted)
-                : NoteBake.Bake(doc.Text, s.Spec, block, stage, file, Read, NotePipeline.HardCap, midi.ReadMidiNotes, c.RequestAborted);
+                ? NoteBake.Detach(doc.Text, s.Spec, block, midi.NoteOptions(), c.RequestAborted)
+                : NoteBake.Bake(doc.Text, s.Spec, block, stage, file, midi.NoteOptions(), c.RequestAborted);
             return Ok(new
             {
                 text = outcome.Text,
@@ -330,22 +344,10 @@ internal static class MidiApi
     {
         JsonElement body = await Body(c);
         DocSession doc = await s.DocAsync(Str(body, "path"), c.RequestAborted).ConfigureAwait(false);
-        Ample.Engine.Modules.ModuleService modules = new(s.Root, () => s.Library, s.Manifest.Id.ToString("D"));
-        string? Read(string relative)
-        {
-            try
-            {
-                string full = ProjectPath.Resolve(s.Fs, s.Root, relative);
-                return File.Exists(full) ? File.ReadAllText(full) : null;
-            }
-            catch (AmpleException)
-            {
-                return null;
-            }
-        }
+        using Ample.Engine.Modules.ModuleService modules = s.Modules();
 
         (IReadOnlyList<SeedUseInfo> seeds, IReadOnlyList<StreamUseInfo> streams, IReadOnlyList<(string Name, int Count)> names) =
-            NoteBake.Provenance(doc.Text, s.Spec, Str(body, "block"), Read, modules.ReadMidiNotes);
+            NoteBake.Provenance(doc.Text, s.Spec, Str(body, "block"), modules.NoteOptions());
         return Ok(new { seeds, streams, names = names.Select(n => new { name = n.Name, count = n.Count }) });
     }
 
@@ -367,6 +369,9 @@ internal static class MidiApi
         int bank = ReadInt(body, "bank", 0, 16383), program = ReadInt(body, "program", 0, 127), channel = ReadInt(body, "channel", -1, 15), gain = ReadInt(body, "gain", -24, 12);
         string limiter = Str(body, "limiter");
         if (limiter is not ("soft" or "off")) throw new AmpleException("AMP5352", "The limiter must be 'soft' or 'off'.");
+        // raw: at the level of the font, as a gm block with level raw plays them; auto (without the field): evened out
+        string level = Opt(body, "level") ?? "auto";
+        if (level is not ("auto" or "raw")) throw new AmpleException("AMP5351", "The gm level must be 'auto' or 'raw'.");
         bool goodList = body.TryGetProperty("notes", out JsonElement noteList) && noteList.ValueKind == JsonValueKind.Array && noteList.GetArrayLength() is >= 1 and <= 128;
         if (!goodList) throw new AmpleException("AMP5502", "A GM audition must contain 1 to 128 notes.");
         List<object> notes = [];
@@ -395,6 +400,7 @@ internal static class MidiApi
             ("channel", channel.ToString(invariant)),
             ("gain", gain.ToString(invariant)),
             ("limiter", limiter),
+            ("level", level),
         ];
         foreach ((string name, string value) in values) block.Parameters.Add(new Parameter(name, value, 0));
         byte[] input = System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(new { notes });

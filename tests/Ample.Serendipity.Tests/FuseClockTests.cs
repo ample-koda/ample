@@ -6,6 +6,25 @@ namespace Ample.Serendipity.Tests;
 [Collection("Studio transport (process-wide clock)")]
 public sealed class FuseClockTests
 {
+    [Fact]
+    public void The_grid_goes_along_when_the_song_plays_other_frames_than_the_device()
+    {
+        try
+        {
+            StudioTransport.Start(1000, 400);
+            StudioTransport.Shift(1500, 50, 1.25);   // the buffer up to 1500 played 50 frames more; from there on 5 frames of the song for 4 of the device
+            Assert.Equal(550, StudioTransport.TakeFrameAt(1500));
+            Assert.Equal(1050, StudioTransport.TakeFrameAt(1900));
+            Assert.Equal(1700, StudioTransport.NextBarLine(1500));   // bar line 800 is 250 frames of the song on: 200 of the device
+            StudioTransport.Start(1000, 400);
+            Assert.Equal(1800, StudioTransport.NextBarLine(1500));
+        }
+        finally
+        {
+            StudioTransport.Stop();
+        }
+    }
+
     private sealed class Ones : IAudioVoice
     {
         public string Name => "ones";

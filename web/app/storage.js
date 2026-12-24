@@ -3,6 +3,7 @@
 import { api } from './api.js';
 import { el, toast } from './ui.js';
 import { openDefrag } from './defrag.js';
+import { foldersSection } from './storage-folders.js';
 
 const GB = 1024 ** 3;
 const size = (b) => (b >= GB ? `${(b / GB).toFixed(1)} GB` : b >= 1024 ** 2 ? `${(b / 1024 ** 2).toFixed(0)} MB` : `${Math.max(0, Math.round(b / 1024))} KB`);
@@ -89,14 +90,24 @@ export async function storagePage(body) {
   const limit = el('input', { id: 'st-limit', type: 'number', min: 0, step: 1, value: String(s.softLimitGb) });
   const keep = el('input', { id: 'st-keep', type: 'number', min: 0, max: 50, value: String(s.keepSuperseded) });
   const archive = el('input', { id: 'st-archive', value: s.archivePath || '', placeholder: 'empty: reclaimed data is deleted', style: 'width:320px' });
+  // only when the person changed the field: the folder may be one of the project that was refused or not decided yet, and a text field drops line breaks (SA-05)
+  const shownArchive = archive.value;
+  const archiveChange = () => (archive.value === shownArchive ? {} : { archivePath: archive.value.trim() });
   field('st-limit', 'Soft limit (GB, 0 is off)', limit, 'Above this size AMPLE only suggests a clean-up. Nothing is ever removed because of the limit.');
   field('st-keep', 'Older takes to keep per block', keep, 'A clean-up keeps the current take and this many older takes of each block.');
   field('st-archive', 'Move to an archive folder', archive, 'A clean-up moves the data here (for example on another drive) instead of deleting it.');
   body.append(el('h4', { textContent: 'Where the takes are kept', style: 'padding:0;margin:18px 0 4px' }), el('p', { className: 'note', textContent: 'The take data can live on another drive than the project (for example a roomy D: drive). Moving shows progress and can be stopped; what is not moved yet is still found where it is.' }));
   const where = el('input', { id: 'st-where', value: s.dataPath || '', placeholder: 'for example D:\\ample-takes\\this-project (empty: inside the project)', style: 'width:420px' });
   body.append(el('div', { className: 'row' }, [where, el('button', { id: 'st-move', textContent: 'Move the takes there', onclick: async () => { try { await api.post('/api/storage/move', { path: where.value.trim() }); poll(); } catch (e) { toast(`${e.code ? e.code + ': ' : ''}${e.message}`); } } })]));
+  await foldersSection(body, async () => { body.replaceChildren(); await storagePage(body); });
   body.append(el('button', { id: 'st-save', textContent: 'Save the options', onclick: async () => {
-    try { await api.post('/api/storage/settings', { softLimitGb: Number(limit.value), keepSuperseded: Number(keep.value), archivePath: archive.value.trim() }); } catch (e) { toast(`${e.code ? e.code + ': ' : ''}Could not save the options: ${e.message}`); return; }
+    const options = { softLimitGb: Number(limit.value), keepSuperseded: Number(keep.value), ...archiveChange() };
+    try {
+      await api.post('/api/storage/settings', options);
+    } catch (e) {
+      toast(`${e.code ? e.code + ': ' : ''}Could not save the options: ${e.message}`);
+      return;
+    }
     toast('Storage options saved.');
     body.replaceChildren(); await storagePage(body);
   } }));

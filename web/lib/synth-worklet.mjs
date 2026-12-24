@@ -4,10 +4,11 @@
 // start after it (stereo: the clip has a panned note, so every note goes through the pan table as in the build). At most 16 notes sound at once: the oldest is stolen. @ample:synth
 import { SynthVoice, synthSettings } from './synth-core.mjs';
 import { SynthOneOutput } from './synth-one.mjs';
+import { bendable } from './bend-source.mjs';
 
 const MAX_VOICES = 16;
 
-class SynthProcessor extends AudioWorkletProcessor {
+class SynthProcessor extends bendable(AudioWorkletProcessor) {
   constructor() {
     super();
     this.settings = synthSettings({}, sampleRate); this.output = new SynthOneOutput(this.settings); this.voices = []; this.stereo = false;
@@ -23,7 +24,8 @@ class SynthProcessor extends AudioWorkletProcessor {
     };
   }
 
-  process(_inputs, outputs) {
+  process(_inputs, outputs, parameters) {
+    if (this.bent || parameters?.detune?.[0]) return this.bend(outputs, parameters);
     const out = outputs[0], left = out[0], right = out[1] || out[0], n = left.length, end = currentFrame + n;
     if (this.sumL.length < n) { this.sumL = new Float64Array(n); this.sumR = new Float64Array(n); }
     this.sumL.fill(0, 0, n); this.sumR.fill(0, 0, n);

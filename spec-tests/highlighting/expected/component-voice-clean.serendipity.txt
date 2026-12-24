@@ -1,0 +1,30 @@
+1  keyword:ample number:1
+2  comment:/** Cleans up a voice recording:~103
+3  attributeMark:#[ attribute:DisplayName punctuation:( text:"Voice clean" punctuation:) attributeMark:]
+4  attributeMark:#[ attribute:Category punctuation:( text:"Audio effects" punctuation:) attributeMark:]
+5  attributeMark:#[ attribute:Tags punctuation:( text:"voice" punctuation:, text:"recording" punctuation:, text:"noise" punctuation:, text:"cleanup" punctuation:, text:"gate" punctuation:, text:"deesser" punctuation:) attributeMark:]
+6  keyword:component blockType:ample.voice.clean keyword:version version:1.0.0 keyword:current punctuation:{
+7  keyword:id text:"ample.builtin.voice-clean"
+9  keyword:input declaration:audio punctuation:: type:Audio
+11  attributeMark:#[ attribute:MinValue punctuation:( number:0 unit:% punctuation:) punctuation:, attribute:MaxValue punctuation:( number:100 unit:% punctuation:) attributeMark:]
+12  keyword:property declaration:noise punctuation:: type:Percent operator:= number:50 unit:%
+14  attributeMark:#[ attribute:MinValue punctuation:( number:-70 unit:dB punctuation:) punctuation:, attribute:MaxValue punctuation:( number:-20 unit:dB punctuation:) attributeMark:]
+15  keyword:property declaration:gate punctuation:: type:Gain operator:= number:-50 unit:dB
+17  attributeMark:#[ attribute:MinValue punctuation:( number:-50 unit:dB punctuation:) punctuation:, attribute:MaxValue punctuation:( number:-10 unit:dB punctuation:) attributeMark:]
+18  keyword:property declaration:sibilance punctuation:: type:Gain operator:= number:-30 unit:dB
+20  keyword:output declaration:audio punctuation:: type:Audio
+22  keyword:ui punctuation:{
+23  parameter:row punctuation:{
+24  parameter:knob text:"Noise"
+25  parameter:knob text:"Gate"
+26  parameter:knob text:"S sounds"
+27 x5  punctuation:}
+28  parameter:meter
+29  parameter:card punctuation:{
+30 x2  parameter:knob
+35  keyword:process punctuation:{
+36  control:emit name:audio
+37  operator:|> function:filter punctuation:( parameter:type operator:= name:highpass punctuation:, parameter:cutoff operator:= number:80 unit:Hz punctuation:)
+38  operator:|> function:denoise punctuation:( parameter:sensitivity operator:= name:noise punctuation:)
+39  operator:|> function:gate punctuation:( parameter:threshold operator:= name:gate punctuation:)
+40  operator:|> function:deesser punctuation:( parameter:threshold operator:= name:sibilance punctuation:)

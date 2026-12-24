@@ -1,0 +1,230 @@
+{
+ "about": "The options inside a section that can follow a curve (auto, lfo, env), with the range an editor draws in, and the value that holds now. A number after the kind is its label (filter1.cutoff). Both sides: CurveTargets.cs and web/lib/automation-model.mjs. freeze (delay, reverb) also takes a curve but is a word with no knob: it is left out, as are the options of a tracker, which has lanes of its own.",
+ "options": [
+  {
+   "type": "peq",
+   "option": "band.hz",
+   "min": 20,
+   "max": 20000,
+   "unit": "Hz",
+   "log": true
+  },
+  {
+   "type": "peq",
+   "option": "band.gain",
+   "min": -24,
+   "max": 24,
+   "unit": "dB",
+   "log": false
+  },
+  {
+   "type": "peq",
+   "option": "band.q",
+   "min": 0.1,
+   "max": 18,
+   "unit": "",
+   "log": true
+  },
+  {
+   "type": "eq",
+   "option": "low.gain",
+   "min": -12,
+   "max": 12,
+   "unit": "dB",
+   "log": false
+  },
+  {
+   "type": "eq",
+   "option": "low.hz",
+   "min": 40,
+   "max": 2000,
+   "unit": "Hz",
+   "log": true
+  },
+  {
+   "type": "eq",
+   "option": "low.q",
+   "min": 0.1,
+   "max": 18,
+   "unit": "",
+   "log": true
+  },
+  {
+   "type": "eq",
+   "option": "mid.gain",
+   "min": -12,
+   "max": 12,
+   "unit": "dB",
+   "log": false
+  },
+  {
+   "type": "eq",
+   "option": "mid.hz",
+   "min": 20,
+   "max": 20000,
+   "unit": "Hz",
+   "log": true
+  },
+  {
+   "type": "eq",
+   "option": "mid.q",
+   "min": 0.1,
+   "max": 18,
+   "unit": "",
+   "log": true
+  },
+  {
+   "type": "eq",
+   "option": "high.gain",
+   "min": -12,
+   "max": 12,
+   "unit": "dB",
+   "log": false
+  },
+  {
+   "type": "eq",
+   "option": "high.hz",
+   "min": 1000,
+   "max": 12000,
+   "unit": "Hz",
+   "log": true
+  },
+  {
+   "type": "eq",
+   "option": "high.q",
+   "min": 0.1,
+   "max": 18,
+   "unit": "",
+   "log": true
+  },
+  {
+   "type": "compressor",
+   "option": "output.mix",
+   "min": 0,
+   "max": 100,
+   "unit": "%",
+   "log": false
+  },
+  {
+   "type": "gate",
+   "option": "output.mix",
+   "min": 0,
+   "max": 100,
+   "unit": "%",
+   "log": false
+  },
+  {
+   "type": "limiter",
+   "option": "output.mix",
+   "min": 0,
+   "max": 100,
+   "unit": "%",
+   "log": false
+  },
+  {
+   "type": "limiter",
+   "option": "input.gain",
+   "min": -12,
+   "max": 36,
+   "unit": "dB",
+   "log": false
+  },
+  {
+   "type": "width",
+   "option": "image.width",
+   "min": 0,
+   "max": 1000,
+   "unit": "%",
+   "log": false
+  },
+  {
+   "type": "synth",
+   "option": "filter.cutoff",
+   "min": 20,
+   "max": 20000,
+   "unit": "Hz",
+   "log": true
+  },
+  {
+   "type": "synth",
+   "option": "filter.resonance",
+   "min": 0,
+   "max": 100,
+   "unit": "%",
+   "log": false
+  },
+  {
+   "type": "sampler",
+   "option": "filter.cutoff",
+   "min": 20,
+   "max": 20000,
+   "unit": "Hz",
+   "log": true
+  },
+  {
+   "type": "sampler",
+   "option": "filter.resonance",
+   "min": 0,
+   "max": 100,
+   "unit": "%",
+   "log": false
+  }
+ ],
+ "never": [
+  "osc1.level",
+  "filter1.drive",
+  "amp.attack",
+  "filter1",
+  "gain",
+  "a.b.c"
+ ],
+ "now": [
+  {
+   "name": "what the section writes",
+   "type": "peq",
+   "option": "band3.gain",
+   "block": [
+    "peq p {",
+    "  band 3 { hz 1200 Hz  gain -4.5 dB }",
+    "}"
+   ],
+   "value": -4.5
+  },
+  {
+   "name": "a band without the option takes its flat value",
+   "type": "peq",
+   "option": "band2.hz",
+   "block": [
+    "peq p {",
+    "  band2_hz 640 Hz",
+    "  band 2 { gain 3 dB }",
+    "}"
+   ],
+   "value": 640
+  },
+  {
+   "name": "the default of the option",
+   "type": "synth",
+   "option": "filter1.cutoff",
+   "block": [
+    "synth s {",
+    "  osc 1 { wave saw }",
+    "  filter 1 { type lowpass }",
+    "}"
+   ],
+   "value": 1000
+  },
+  {
+   "name": "a curve has no plain value",
+   "type": "synth",
+   "option": "filter1.cutoff",
+   "block": [
+    "synth s {",
+    "  osc 1 { wave saw }",
+    "  filter 1 { cutoff auto(1:200, 5:4000) }",
+    "}"
+   ],
+   "value": null
+  }
+ ]
+}

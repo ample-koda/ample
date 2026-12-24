@@ -12,5 +12,6 @@
   <ItemGroup>
     <!-- the helper of the MSI custom action that runs ample.exe with a time limit; it has no Windows Installer reference, so it can be tested here -->
     <Compile Include="../../install/msi/CustomActions/BoundedProcess.cs" Link="BoundedProcess.cs" />
+    <Compile Include="../Ample.Testing/Linked/TrackerSongs.cs" Link="Linked/TrackerSongs.cs" />
   </ItemGroup>
 </Project>

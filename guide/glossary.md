@@ -341,3 +341,13 @@ A package is one file (`.ampletx`) that holds a saved song and the files it need
 aliases: proposals
 see: package
 A proposal is a change that the AI assistant made in a temporary copy of your files. Nothing in your project changes until you accept it, and you can reject it.
+
+## tracker
+aliases: trackers, tracker block, tracker music
+see: module, pattern, channel
+A tracker is a program or a block that shows music as rows from top to bottom, with a column for every voice. Each cell can hold a note, the number of an instrument, a volume and an effect. In AMPLE, the `tracker` block plays such music and its editor changes it.
+
+## module
+aliases: modules, tracker module
+see: tracker, sample
+A module is one file with a whole piece of tracker music: the patterns, the order they play in and the samples they use. The best known kinds end in `.mod`, `.s3m`, `.xm`, `.it` and `.mptm`.

@@ -74,7 +74,20 @@ internal sealed partial class StudioApp
     public void Click(Point at, FlaUI.Core.Input.MouseButton button)
     {
         RequireFront(button + " click");
+        RequireOwnWindow(button + " click", at);
         FlaUI.Core.Input.Mouse.Click(at, button);
+        InputsSent++;
+        FlaUI.Core.Input.Wait.UntilInputIsProcessed();
+    }
+
+    /// <summary>Double-clicks a point of the screen, after the check of the window in front. Two calls of
+    /// <see cref="Click"/> are never one: FlaUI waits out the double-click time between them.</summary>
+    /// <param name="at">The point.</param>
+    public void DoubleClick(Point at)
+    {
+        RequireFront("a double click");
+        RequireOwnWindow("a double click", at);
+        FlaUI.Core.Input.Mouse.DoubleClick(at, FlaUI.Core.Input.MouseButton.Left);
         InputsSent++;
         FlaUI.Core.Input.Wait.UntilInputIsProcessed();
     }
@@ -95,9 +108,83 @@ internal sealed partial class StudioApp
     public void Drag(Point from, Point to)
     {
         RequireFront("a drag");
+        RequireOwnWindow("a drag", from, to);
         FlaUI.Core.Input.Mouse.Drag(from, to);
         InputsSent++;
         FlaUI.Core.Input.Wait.UntilInputIsProcessed();
+    }
+
+    /// <summary>Drags with a button from one point to another and passes what lies between, after the check of the window in front.</summary>
+    /// <param name="from">Where the button goes down.</param>
+    /// <param name="to">Where it goes up.</param>
+    /// <param name="button">The button.</param>
+    public void Sweep(Point from, Point to, FlaUI.Core.Input.MouseButton button)
+    {
+        RequireFront("a sweep with the " + button + " button");
+        RequireOwnWindow("a sweep with the " + button + " button", from, to);
+        FlaUI.Core.Input.Mouse.Position = from;
+        FlaUI.Core.Input.Mouse.Down(button);
+        try
+        {
+            // in steps, as a hand does; what is dragged is taken on the first ones, before the rest of the way
+            FlaUI.Core.Input.Mouse.MoveTo(new Point(from.X + (12 * Math.Sign(to.X - from.X)), from.Y + (12 * Math.Sign(to.Y - from.Y))));
+            FlaUI.Core.Input.Wait.UntilInputIsProcessed();
+            FlaUI.Core.Input.Mouse.MoveTo(to);
+            FlaUI.Core.Input.Wait.UntilInputIsProcessed();
+        }
+        finally
+        {
+            FlaUI.Core.Input.Mouse.Up(button);
+        }
+
+        InputsSent++;
+        FlaUI.Core.Input.Wait.UntilInputIsProcessed();
+    }
+
+    /// <summary>Holds a key down while something else happens, after the check of the window in front. The key always goes up again, also when the work fails.</summary>
+    /// <param name="key">The key.</param>
+    /// <param name="work">What happens meanwhile; other input in it has its own check.</param>
+    public void WhileHeld(VirtualKeyShort key, Action work)
+    {
+        ArgumentNullException.ThrowIfNull(work);
+        RequireFront("holding " + key);
+        FlaUI.Core.Input.Keyboard.Press(key);
+        InputsSent++;
+        try
+        {
+            FlaUI.Core.Input.Wait.UntilInputIsProcessed();
+            work();
+        }
+        finally
+        {
+            FlaUI.Core.Input.Keyboard.Release(key);
+            FlaUI.Core.Input.Wait.UntilInputIsProcessed();
+        }
+    }
+
+    /// <summary>
+    /// Holds the key at a place of the keyboard down while something else happens, whatever letter the layout of Windows puts there (<see cref="WhileHeld"/> goes by the letter).
+    /// The key always goes up again, also when the work fails.
+    /// </summary>
+    /// <param name="place">The name a browser gives the place (<c>KeyZ</c>: the letter of a qwerty keyboard).</param>
+    /// <param name="work">What happens meanwhile; other input in it has its own check.</param>
+    public void WhileHeldAt(string place, Action work)
+    {
+        ArgumentNullException.ThrowIfNull(work);
+        ushort scan = (ushort)(TypingLayout.ScanOf(place) ?? throw new ArgumentException("no such place: " + place, nameof(place)));
+        RequireFront("holding the key at " + place);
+        FlaUI.Core.Input.Keyboard.PressScanCode(scan, false);
+        InputsSent++;
+        try
+        {
+            FlaUI.Core.Input.Wait.UntilInputIsProcessed();
+            work();
+        }
+        finally
+        {
+            FlaUI.Core.Input.Keyboard.ReleaseScanCode(scan, false);
+            FlaUI.Core.Input.Wait.UntilInputIsProcessed();
+        }
     }
 
     /// <summary>Gives an element the keyboard focus through UI Automation (no key is sent) and checks the window in front, ready for keys.</summary>
@@ -120,6 +207,155 @@ internal sealed partial class StudioApp
         // already in front (a popup of the Studio counts: it is a window of the same process) is left alone, so an open list or menu stays open
         if (!IsInFront() && !BringToFront()) throw new InvalidOperationException($"the Studio is not the window in front: {what} was not sent");
     }
+
+    // the window in front says nothing about a point beside it: a click on the taskbar goes to the taskbar, also while the Studio is in front
+    private void RequireOwnWindow(string what, params Point[] points)
+    {
+        foreach (Point at in points)
+        {
+            IntPtr window = WindowFromPoint(new Native.Place { X = at.X, Y = at.Y });
+            if (Refusal(what, at, window == IntPtr.Zero ? 0 : OwnerOf(window), ProcessId, ClassOf(window)) is { } why) throw new InvalidOperationException(why);
+        }
+    }
+
+    /// <summary>Why a click on a point is not sent, or null when the point is on a window of the Studio.</summary>
+    /// <param name="what">The input.</param>
+    /// <param name="at">The point.</param>
+    /// <param name="owner">The process of the window at that point; 0 when there is none.</param>
+    /// <param name="studio">The process of the Studio.</param>
+    /// <param name="windowClass">The class of the window there (its title can be private).</param>
+    internal static string? Refusal(string what, Point at, int owner, int studio, string windowClass) => owner != 0 && owner == studio
+        ? null
+        : $"the point {at.X},{at.Y} is not on a window of the Studio but on {(owner == 0 ? "no window" : $"a window of another program (class {windowClass})")}: {what} was not sent";
+
+    private static string ClassOf(IntPtr window)
+    {
+        char[] name = new char[256];
+        return window == IntPtr.Zero ? string.Empty : new string(name, 0, GetClassName(window, name, name.Length));
+    }
+
+    /// <summary>Where a window goes for real input: in the corner of the working area, and no larger than that area, so that nothing of it lies under the taskbar or off the screen.</summary>
+    /// <param name="window">The window as it is.</param>
+    /// <param name="work">The working area of the screen.</param>
+    internal static Rectangle PlaceIn(Rectangle window, Rectangle work) => new(work.Location, new Size(Math.Min(window.Width, work.Width), Math.Min(window.Height, work.Height)));
+
+    // Windows puts each new window a little lower than the last one, and a window of 820 does not fit on a screen of 800
+    private void PlaceForInput()
+    {
+        const uint workArea = 0x30, noOrderNoActivate = 0x14;
+        IntPtr window = Main.Properties.NativeWindowHandle.ValueOrDefault;
+        if (!RealInputAllowed || window == IntPtr.Zero || IsZoomed(window)) return;
+        if (!SystemParametersInfo(workArea, 0, out Native.Rect w, 0) || !GetWindowRect(window, out Native.Rect r)) return;
+        Rectangle to = PlaceIn(Rectangle.FromLTRB(r.Left, r.Top, r.Right, r.Bottom), Rectangle.FromLTRB(w.Left, w.Top, w.Right, w.Bottom));
+        SetWindowPos(window, IntPtr.Zero, to.Left, to.Top, to.Width, to.Height, noOrderNoActivate);
+    }
+
+    /// <summary>
+    /// A point of an element that a person can see: what scrolls around it (the rack, the page of the mixer, a long menu) is scrolled first when the point lies outside it. UI Automation
+    /// gives the whole place of an element, also the part that is scrolled away, and a click there lands on what stands below. A point that stays out of sight is refused, in words.
+    /// </summary>
+    /// <param name="element">The element.</param>
+    /// <param name="what">What stands at the point, for the message.</param>
+    /// <param name="at">Gives the point as it is now: it moves with the scrolling.</param>
+    public Point InSight(AutomationElement element, string what, Func<Point> at)
+    {
+        ArgumentNullException.ThrowIfNull(element);
+        ArgumentNullException.ThrowIfNull(at);
+        int bar = (int)Math.Ceiling(18 * GetDpiForWindow(Main.Properties.NativeWindowHandle.Value) / 96.0);   // a scroll bar is no place for a click on what scrolls
+        string? hidden = null;
+        Retry.WhileFalse(() => (hidden = Hidden(element, what, at, bar)) is null, TimeSpan.FromSeconds(5), TimeSpan.FromMilliseconds(150));
+        return hidden is null ? at() : throw new InvalidOperationException(hidden + Dump());
+    }
+
+    // scrolls what must scroll and says why the point is not to be seen (yet), or null
+    private static string? Hidden(AutomationElement element, string what, Func<Point> at, int bar)
+    {
+        if (OutOfSight(what, at(), element.ClassName, element.BoundingRectangle) is { } outside) return outside;
+        for (AutomationElement? around = element.Parent; around is not null; around = around.Parent)
+        {
+            if (around.Patterns.Scroll.PatternOrDefault is not { } scroll) continue;
+            bool down = scroll.VerticallyScrollable.ValueOrDefault, sideways = scroll.HorizontallyScrollable.ValueOrDefault;
+            Rectangle seen = around.BoundingRectangle;
+            seen = new Rectangle(seen.Location, new Size(seen.Width - (down ? bar : 0), seen.Height - (sideways ? bar : 0)));
+            Point now = at();
+            if (OutOfSight(what, now, around.ClassName, seen) is not { } why) continue;
+            const double leave = -1;   // UI Automation: this direction stays as it is
+            double x = sideways ? ScrollTo(now.X - seen.Left, seen.Width, scroll.HorizontalScrollPercent.ValueOrDefault, scroll.HorizontalViewSize.ValueOrDefault) : leave;
+            double y = down ? ScrollTo(now.Y - seen.Top, seen.Height, scroll.VerticalScrollPercent.ValueOrDefault, scroll.VerticalViewSize.ValueOrDefault) : leave;
+            if (down || sideways) scroll.SetScrollPercent(x, y);
+            return why;   // looked at again when it has scrolled
+        }
+
+        return null;
+    }
+
+    /// <summary>Why a click on a point is not sent although the point is on the window: it lies outside what a view shows. Null when it lies inside.</summary>
+    /// <param name="what">What stands at the point.</param>
+    /// <param name="at">The point.</param>
+    /// <param name="view">The class of the view.</param>
+    /// <param name="seen">The part of the screen where the view shows something.</param>
+    internal static string? OutOfSight(string what, Point at, string view, Rectangle seen) => seen.Contains(at)
+        ? null
+        : $"{what} at {at.X},{at.Y} lies outside what {view} shows ({seen.Left},{seen.Top} to {seen.Right},{seen.Bottom}): no click was sent";
+
+    /// <summary>How far to scroll, in percent, so that a point comes in the middle of what is shown, or as near to it as the ends allow.</summary>
+    /// <param name="at">The point, from the begin of what is shown.</param>
+    /// <param name="shown">The size of what is shown.</param>
+    /// <param name="percent">How far it is scrolled now.</param>
+    /// <param name="part">How much of the whole is shown, in percent.</param>
+    internal static double ScrollTo(double at, double shown, double percent, double part)
+    {
+        double rest = shown * ((100 / part) - 1);   // what is not shown
+        return rest <= 0 ? percent : Math.Clamp(percent + (100 * (at - (shown / 2)) / rest), 0, 100);
+    }
+
+    /// <summary>A point on a line of the Playlist or the Arrangement, from what the view says about its own rows: a group has a heading above its lines, and a line can be scrolled.</summary>
+    /// <param name="view">The Playlist or the Arrangement.</param>
+    /// <param name="block">A block of the line.</param>
+    /// <param name="bar">The bar, from 1; 5.5 is the middle of bar 5.</param>
+    public Point OnLine(AutomationElement view, string block, double bar)
+    {
+        ArgumentNullException.ThrowIfNull(view);
+        string places = string.Empty;
+        (double X, double Y)? at = null;
+        Retry.WhileFalse(() => (at = PlaceOnLine(places = view.Properties.HelpText.ValueOrDefault ?? string.Empty, block, bar)) is not null,
+            TimeSpan.FromSeconds(10), TimeSpan.FromMilliseconds(150));
+        (double x, double y) = at ?? throw new TimeoutException($"{view.ClassName} has no line with {block}: '{places}'" + Dump());
+        double scale = GetDpiForWindow(Main.Properties.NativeWindowHandle.Value) / 96.0;
+        Rectangle box = PlaceOf(view);
+        return new Point(box.Left + (int)(x * scale), box.Top + (int)(y * scale));
+    }
+
+    /// <summary>The place of a bar in the middle of a line, in the units of the view; null when no line has the block.</summary>
+    /// <param name="places">What <c>PlaylistView.Places</c> says.</param>
+    /// <param name="block">A block of the line.</param>
+    /// <param name="bar">The bar, from 1.</param>
+    internal static (double X, double Y)? PlaceOnLine(string places, string block, double bar)
+    {
+        static double Number(string text) => double.Parse(text, System.Globalization.CultureInfo.InvariantCulture);
+        string[][] lines = [.. places.Split('\n').Select(l => l.Split('|')).Where(l => l.Length == 4)];
+        string[]? bars = lines.FirstOrDefault(l => l[0] == "bars"), row = lines.FirstOrDefault(l => l[0] == "line" && l[3].Split(',').Contains(block));
+        if (bars is null || row is null) return null;
+        return (Number(bars[1]) + ((bar - 1 - Number(bars[3])) * Number(bars[2])), Number(row[1]) + (Number(row[2]) / 2));
+    }
+
+    [DllImport("user32.dll")]
+    private static extern IntPtr WindowFromPoint(Native.Place at);
+
+    [DllImport("user32.dll", EntryPoint = "GetClassNameW", CharSet = CharSet.Unicode)]
+    private static extern int GetClassName(IntPtr window, [Out] char[] name, int max);
+
+    [DllImport("user32.dll")]
+    private static extern bool IsZoomed(IntPtr window);
+
+    [DllImport("user32.dll", EntryPoint = "SystemParametersInfoW")]
+    private static extern bool SystemParametersInfo(uint action, uint number, out Native.Rect rect, uint flags);
+
+    [DllImport("user32.dll")]
+    private static extern bool SetWindowPos(IntPtr window, IntPtr after, int x, int y, int width, int height, uint flags);
+
+    [DllImport("user32.dll")]
+    private static extern uint GetDpiForWindow(IntPtr window);
 
     [DllImport("user32.dll")]
     private static extern bool PrintWindow(IntPtr window, IntPtr device, uint flags);
@@ -223,6 +459,27 @@ internal sealed partial class StudioApp
     /// <returns>True when there is one.</returns>
     public bool HasWindow(string title) => TopLevelWindows(title, ProcessId).Count > 0;
 
+    /// <summary>Finds a window of a process that has a button in the taskbar: it is shown, and asks for one itself, or is no tool window and belongs to no other window.</summary>
+    /// <param name="processId">The process.</param>
+    /// <returns>The window, or zero.</returns>
+    public static IntPtr TaskbarWindow(int processId)
+    {
+        const int extendedStyle = -20;
+        const uint owner = 4;
+        const long toolWindow = 0x80, appWindow = 0x40000;
+        return TopLevelWindows(string.Empty, processId).Select(w => w.Handle).FirstOrDefault(window =>
+        {
+            long style = GetWindowLongPtr(window, extendedStyle).ToInt64();
+            return (style & appWindow) != 0 || ((style & toolWindow) == 0 && GetWindow(window, owner) == IntPtr.Zero);
+        });
+    }
+
+    [DllImport("user32.dll", EntryPoint = "GetWindowLongPtrW")]
+    private static extern IntPtr GetWindowLongPtr(IntPtr window, int index);
+
+    [DllImport("user32.dll")]
+    private static extern IntPtr GetWindow(IntPtr window, uint relation);
+
     private delegate bool EnumWindowsProc(IntPtr window, IntPtr state);
 
     [DllImport("user32.dll")]
@@ -283,6 +540,11 @@ internal sealed partial class StudioApp
     [StructLayout(LayoutKind.Sequential)]
     private struct Native
     {
+        public struct Place
+        {
+            public int X, Y;
+        }
+
         public struct Rect
         {
             public int Left, Top, Right, Bottom;

@@ -71,7 +71,7 @@ public partial class MainWindow
                 SecondsPerBar = perBar,
                 BeatsPerBar = beats,
                 Title = Path.GetFileNameWithoutExtension(song.Path),
-                Sections = SectionsOf(song, perBar),
+                Sections = SectionsOf(song, perBar, SongPlaces.Changes(doc.Project) ? doc.Project : null),
             };
             RenderTargetBitmap bitmap = new(width, height, 96, 96, PixelFormats.Pbgra32);
             int frames = (int)Math.Ceiling(length * VisualiserDemoFps);
@@ -84,6 +84,7 @@ public partial class MainWindow
             {
                 double at = i / VisualiserDemoFps;
                 input.Heard = at;
+                FollowMap(input, doc.Project, at);
                 engine.Update(1 / VisualiserDemoFps, input);
                 long begin = Stopwatch.GetTimestamp();
                 view.InvalidateVisual();

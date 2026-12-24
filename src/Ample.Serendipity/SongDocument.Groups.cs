@@ -16,7 +16,7 @@ public sealed partial class SongDocument
     private BlockGraph? lastShown;
     private string songTitle = string.Empty;
     private GroupStore? groupStore;
-    private IReadOnlyList<BoardGroup>? legacyGroups;   // the Studio's own groups from before (read once); shown while the song has no view groups
+    private IReadOnlyList<ViewGroup>? legacyGroups;   // the Studio's own groups from before (read once); shown while the song has no view groups
     private (string Text, IReadOnlyList<BoardGroup> Groups)? viewGroups;   // the groups of the last text that was read
     private string? openGroup;
     private BlockGraph? shownBoard;   // what the board shows now (group cards and the links of the song behind their links)
@@ -60,7 +60,7 @@ public sealed partial class SongDocument
             legacyGroups = kept.Groups.Count > 0 ? [] : groupStore.Load(session.RelativePath(Path));
         }
 
-        return kept.Groups.Count > 0 ? kept.Groups : legacyGroups;
+        return kept.Groups.Count > 0 ? kept.Groups : [.. legacyGroups.Select(BlockGroups.FromView)];
     }
 
     /// <summary>Gets the folder of the Studio's older groups per project folder, for a test (no entry: the folder next to the settings).</summary>
@@ -70,17 +70,31 @@ public sealed partial class SongDocument
         ? folder
         : GroupStore.FolderFor(System.IO.Path.GetDirectoryName(StudioSettings.DefaultPath)!, session.ProjectRoot);
 
-    // the groups an action starts from and writes: all of them, also a member that is not on the board for a moment (the web keeps those too); only the board
-    // leaves such members out
-    private IReadOnlyList<BoardGroup> CurrentGroups() => LoadGroups();
-
-    // writes the groups into the view block of the song: one change, one step of Undo. The Studio's older file stays until the song is saved with the groups in
-    // it (Undo or closing without saving keeps the older groups); only an ungroup of the last group moves it aside at once, so that the older groups do not come back.
-    private void SaveGroups(IReadOnlyList<BoardGroup> next, string done)
+    // an edit of the groups in the view block of the song (ViewEdits): one change, one step of Undo. A song without view groups takes the Studio's older ones over in the same
+    // change. The Studio's older file stays until the song is saved with the groups in it (Undo or closing without saving keeps the older groups); only an ungroup of the
+    // last group moves it aside at once, so that the older groups do not come back.
+    private void EditGroups(Func<string, SongEditResult> edit, string done)
     {
-        ApplyEdit((_, text) => (BlockGroups.Write(text, next), null), done);
-        if (next.Count == 0) MoveOlderGroupsAside();
+        if (EditSong((text, _) => OnGroups(text, edit), done) is { } made && ViewLines.Parse(made.Text).Groups.Count == 0) MoveOlderGroupsAside();
         ShowGrouped();
+    }
+
+    private SongEditResult OnGroups(string text, Func<string, SongEditResult> edit)
+    {
+        LoadGroups();   // reads the older groups when that was not done yet
+        return ViewEdits.WithOlderGroups(text, legacyGroups ?? [], edit);
+    }
+
+    // the song with the Studio's older groups in its view block, for an edit that deletes or renames a block of one of them: the edit is then made on that text, so the group
+    // follows it in the same step of Undo (null: there are no older groups, or the edit touches none of them)
+    private string? OlderGroupsFor(AmpleDocument model, string text, string next)
+    {
+        LoadGroups();
+        if (legacyGroups is not { Count: > 0 } older || ViewLines.Parse(text).Groups.Count > 0 || ViewLines.Parse(next).Groups.Count > 0) return null;
+        HashSet<string> gone = new(model.Blocks.Select(b => b.Name), StringComparer.Ordinal);
+        gone.ExceptWith(session.Parse(next).Blocks.Select(b => b.Name));
+        if (!older.Any(g => g.Members.Exists(gone.Contains))) return null;
+        return ViewEdits.Adopt(text, older).Text;
     }
 
     // after a save (also the one of a build): once the saved song holds view groups, the Studio's older file of the song is moved aside (kept as .json.migrated)
@@ -98,34 +112,27 @@ public sealed partial class SongDocument
         olderGroupsAside = true;
     }
 
-    private IReadOnlyList<BoardGroup> MovedCards(IReadOnlyList<BoardGroup> groups, IReadOnlyList<(string Name, double X, double Y)> cards)
-    {
-        IReadOnlyList<BoardGroup> next = groups;
-        foreach ((string name, double x, double y) in cards)
+    // the cards that were moved, as the view block keeps them (the inputs and outputs cards keep their place in the open group)
+    private IReadOnlyList<MovedCard> MovedCards(IEnumerable<(string Name, double X, double Y)> cards) => [.. cards
+        .Where(c => openGroup is not null || !IsGroupPart(c.Name))
+        .Select(c => c.Name switch
         {
-            if (name is BlockGroups.InCard or BlockGroups.OutCard)
-            {
-                if (openGroup is { } open) next = BlockGroups.MoveCard(next, open, name, x, y);   // the inputs and outputs cards keep their place in the group
-            }
-            else
-            {
-                next = BlockGroups.Move(next, name, x, y);
-            }
-        }
-
-        return next;
-    }
+            BlockGroups.InCard => new MovedCard(openGroup!, "in", c.X, c.Y),
+            BlockGroups.OutCard => new MovedCard(openGroup!, "out", c.X, c.Y),
+            _ => new MovedCard(c.Name, null, c.X, c.Y),
+        })];
 
     // the board: the inside of the open group (with the song and the group in the breadcrumb) or the song level with a card for each group
     private void ShowGrouped()
     {
         if (lastShown is not { } shown) return;
         IReadOnlyList<BoardGroup> pruned = BlockGroups.Prune(LoadGroups(), shown.Nodes.Select(n => n.Name));
-        // pruned for the view only: a song that is half typed has no blocks for a moment, and its groups must not be lost (an action on the groups writes the pruned ones)
+        // pruned for the view only: a song that is half typed has no blocks for a moment, and its groups must not be lost (only a deletion takes a block out of its group)
         if (openGroup is not null && pruned.FirstOrDefault(g => g.Id == openGroup) is { } open)
         {
             shownBoard = BlockGroups.Shown(shown, pruned, open.Id);
-            board.Show(shownBoard);
+            Quietly(() => board.Show(shownBoard));
+            KeepChoice();
             board.SetCrumbs([songTitle, open.Shown]);
             FitIfFormatted();
             return;
@@ -133,7 +140,8 @@ public sealed partial class SongDocument
 
         openGroup = null;
         shownBoard = BlockGroups.Shown(shown, pruned, null);
-        board.Show(shownBoard);
+        Quietly(() => board.Show(shownBoard));
+        KeepChoice();
         board.SetCrumbs([songTitle]);
         FitIfFormatted();
     }
@@ -169,16 +177,16 @@ public sealed partial class SongDocument
     // the group items of the menu of a block: group the selection, open or ungroup the group of a block inside it
     private IEnumerable<(string Header, string Gesture, Action Run)> GroupItems(GraphNode node)
     {
-        IReadOnlyList<BoardGroup> now = CurrentGroups();
+        IReadOnlyList<BoardGroup> now = LoadGroups();
         IReadOnlyList<string> chosen = board.SelectedBlocks;
-        if (openGroup is null && chosen.Count >= 2 && BlockGroups.Group(now, lastShown?.Nodes.Select(n => n.Name) ?? [], chosen).Made is not null)
+        if (openGroup is null && chosen.Count >= 2 && (lastShown?.Nodes ?? []).Count(n => chosen.Contains(n.Name) && BlockGroups.Of(now, n.Name) is null) >= 2)
         {
-            yield return ($"Group {chosen.Count} blocks", KeyMap.KeysOf(null, "board-group"), () => GroupSelection(chosen));
+            yield return ($"Group {chosen.Count} blocks", KeyMap.KeysOf(KeyMap.OwnKeys(), "board-group"), () => GroupSelection(chosen));
         }
 
         if (openGroup is not null && BlockGroups.Of(now, node.Name) is { } g)
         {
-            yield return ($"Back to {songTitle}", KeyMap.KeysOf(null, "board-group-up"), () => OpenGroup(null));
+            yield return ($"Back to {songTitle}", KeyMap.KeysOf(KeyMap.OwnKeys(), "board-group-up"), () => OpenGroup(null));
             yield return ($"Ungroup {g.Shown}", string.Empty, () => Ungroup(g.Id));
         }
     }
@@ -186,26 +194,26 @@ public sealed partial class SongDocument
     // the menu of a group card
     private IEnumerable<(string Header, string Gesture, Action Run)> GroupCardItems(GraphNode card)
     {
-        if (card.Type != BlockGraph.GroupCardType || CurrentGroups().FirstOrDefault(g => g.Id == card.Name) is not { } g) yield break;
+        if (card.Type != BlockGraph.GroupCardType || LoadGroups().FirstOrDefault(g => g.Id == card.Name) is not { } g) yield break;
         yield return ("Open", "Double-click", () => OpenGroup(g.Id));
         yield return ("Rename", "F2", () => board.RequestRename(g.Id));
         yield return (g.Expanded ? "Hide contents" : "Show contents", string.Empty, () => ExpandGroup(g.Id, !g.Expanded));
         yield return (g.PortsCollapsed ? "Show all ports" : "Collapse ports", string.Empty, () => CollapsePorts(g.Id, !g.PortsCollapsed));
         yield return ("Auto format…", string.Empty, () => ArrangeGroup(g.Id));
-        yield return ("Ungroup", KeyMap.KeysOf(null, "board-ungroup"), () => Ungroup(g.Id));
+        yield return ("Ungroup", KeyMap.KeysOf(KeyMap.OwnKeys(), "board-ungroup"), () => Ungroup(g.Id));
     }
 
     /// <summary>Shows or hides the picture of the inside on the card of a group (a step of Undo, as every change of the view block).</summary>
     /// <param name="id">The group.</param>
     /// <param name="expanded">True to show it.</param>
     public void ExpandGroup(string id, bool expanded) =>
-        SaveGroups(BlockGroups.SetExpanded(CurrentGroups(), id, expanded), expanded ? $"Showing the contents of {Shown(id)}." : $"Hid the contents of {Shown(id)}.");
+        EditGroups(t => ViewEdits.Expand(t, id, expanded), expanded ? $"Showing the contents of {Shown(id)}." : $"Hid the contents of {Shown(id)}.");
 
     /// <summary>Collapses the ports of a group card to one input point and one output point, or shows them all (a step of Undo, written into the view block).</summary>
     /// <param name="id">The group.</param>
     /// <param name="collapsed">True to collapse them.</param>
     public void CollapsePorts(string id, bool collapsed) =>
-        SaveGroups(BlockGroups.SetPortsCollapsed(CurrentGroups(), id, collapsed), collapsed ? $"Collapsed the ports of {Shown(id)}." : $"Showing every port of {Shown(id)}.");
+        EditGroups(t => ViewEdits.CollapsePorts(t, id, collapsed), collapsed ? $"Collapsed the ports of {Shown(id)}." : $"Showing every port of {Shown(id)}.");
 
     /// <summary>Gets what the board shows now, made from the last check at once when the board was not filled yet (for a test).</summary>
     internal BlockGraph? ShownBoard
@@ -236,15 +244,15 @@ public sealed partial class SongDocument
     {
         string title = Shown(id);
         if (openGroup == id) openGroup = null;
-        SaveGroups(BlockGroups.Ungroup(CurrentGroups(), id), $"Ungrouped {title}.");
-        board.SelectBlock(null);
+        EditGroups(t => ViewEdits.Ungroup(t, id), $"Ungrouped {title}.");
+        Quietly(() => board.SelectBlock(null));   // the group goes, the chosen block stays
     }
 
     // the name field of a group card: the same field as the name of a block, over its title
     private void AskGroupTitle(GraphNode card, Rect header)
     {
-        if (CurrentGroups().FirstOrDefault(g => g.Id == card.Name) is not { } group) return;
-        TextBox box = new() { Text = group.Shown, MinWidth = Math.Max(120, header.Width - 16), Padding = new Thickness(4, 2, 4, 2), FontSize = 13, MaxLength = BlockGroups.MaxTitle };
+        if (LoadGroups().FirstOrDefault(g => g.Id == card.Name) is not { } group) return;
+        TextBox box = new() { Text = group.Shown, MinWidth = Math.Max(120, header.Width - 16), Padding = new Thickness(4, 2, 4, 2), FontSize = 13 };
         System.Windows.Automation.AutomationProperties.SetName(box, "Group title");
         TextBlock hint = new() { Text = "Enter renames, Esc cancels", FontSize = 11, Margin = new Thickness(2, 2, 2, 0), Opacity = 0.75 };
         hint.SetResourceReference(TextBlock.ForegroundProperty, "Text");
@@ -293,9 +301,9 @@ public sealed partial class SongDocument
     /// <returns>Null, or why not.</returns>
     public string? ApplyGroupTitle(string id, string title)
     {
-        (IReadOnlyList<BoardGroup>? next, string? error) = BlockGroups.Rename(CurrentGroups(), id, title);
-        if (next is null) return error ?? "The group was not renamed.";
-        SaveGroups(next, $"Renamed the group to {next.First(g => g.Id == id).Title}.");
+        SongEditResult made = OnGroups(editor.Text, t => ViewEdits.RenameGroup(t, id, title));
+        if (!made.Ok) return made.Error;
+        EditGroups(_ => made, $"Renamed the group to {ViewLines.Parse(made.Text).Groups[id].Title}.");
         if (openGroup == id) ShowGrouped();
         return null;
     }
@@ -304,7 +312,7 @@ public sealed partial class SongDocument
     /// <param name="title">The title.</param>
     public void RenameGroupForPicture(string title)
     {
-        if (CurrentGroups().FirstOrDefault() is { } first) ApplyGroupTitle(first.Id, title);
+        if (LoadGroups().FirstOrDefault() is { } first) ApplyGroupTitle(first.Id, title);
     }
 
     /// <summary>Groups the first two blocks of the song (a picture run of the groups).</summary>
@@ -322,17 +330,21 @@ public sealed partial class SongDocument
             return;
         }
 
-        Dictionary<string, GraphNode> placed = (lastShown?.Nodes ?? []).ToDictionary(n => n.Name, StringComparer.Ordinal);
-        (IReadOnlyList<BoardGroup>? next, BoardGroup? made, string? error) = BlockGroups.Group(
-            CurrentGroups(), lastShown?.Nodes.Select(n => n.Name) ?? [], chosen, b => placed.TryGetValue(b, out GraphNode? n) ? (n.X, n.Y) : null);
-        if (next is null || made is null)
+        HashSet<string> wanted = new(chosen, StringComparer.Ordinal);
+        List<PlacedBlock> blocks = [.. (lastShown?.Nodes ?? []).Where(n => wanted.Contains(n.Name)).Select(n => new PlacedBlock(n.Name, n.X, n.Y))];
+        SongEditResult made = OnGroups(editor.Text, t => ViewEdits.Group(t, blocks));
+        if (!made.Ok)
         {
-            StatusChanged?.Invoke(error ?? "No group was made.");
+            StatusChanged?.Invoke(made.Error!);
             return;
         }
 
-        SaveGroups(next, $"Made {made.Title} of {made.Members.Count} blocks.");
-        board.SelectBlock(made.Id);
+        string id = made.Selection!.Names[0];
+        ViewGroup group = ViewLines.Parse(made.Text).Groups[id];
+        string said = $"Made {group.Title} of {group.Members.Count} blocks.";
+        EditGroups(_ => made, said);
+        board.SelectBlock(id);   // says that the keys play on, over the line that the group is made: both are one line then
+        if (ChosenBlock is { } keys) StatusChanged?.Invoke($"{said} The keys still play {keys}.");
     }
 
     // a group command of the board's keys (board-group, board-ungroup, board-group-up): true when it was one
@@ -416,12 +428,14 @@ public sealed partial class SongDocument
     /// <param name="id">The group.</param>
     public void OpenGroupForPicture(string id)
     {
-        IReadOnlyList<BoardGroup> groups = CurrentGroups();
+        IReadOnlyList<BoardGroup> groups = LoadGroups();
         OpenGroup(id == "biggest" ? groups.OrderByDescending(g => g.Members.Count).FirstOrDefault()?.Id : id);
     }
 
     /// <summary>Shows the contents on every card for a picture (written into the song, as the menu does).</summary>
-    public void ExpandAllForPicture() => SaveGroups([.. CurrentGroups().Select(g => g with { Expanded = true })], "Showing the contents of every group.");
+    public void ExpandAllForPicture() => EditGroups(
+        text => LoadGroups().Aggregate(SongEditResult.Of(text), (made, g) => ViewEdits.Expand(made.Text!, g.Id, true)),
+        "Showing the contents of every group.");
 }
 
 /// <summary>Pictures of a group card (AMPLE_STUDIO_SHOT_CARD); the song is changed only in the editor (never saved).</summary>
@@ -435,7 +449,7 @@ public sealed partial class SongDocument
     /// <param name="testText">True to draw the test text in the first ports.</param>
     public void CardPictureForShot(string title, string file, IReadOnlyList<double> zooms, bool collapsed, bool testText)
     {
-        if (CurrentGroups().FirstOrDefault(g => g.Shown == title) is not { } g) return;
+        if (LoadGroups().FirstOrDefault(g => g.Shown == title) is not { } g) return;
         if (collapsed) CollapsePorts(g.Id, true);
         foreach (double z in zooms) board.CardPicture(g.Id, z, FormattableString.Invariant($"{file}.{z:0.##}.png"), testText);
     }
@@ -460,7 +474,7 @@ public sealed partial class SongDocument
     /// <param name="title">The title.</param>
     public void ShowCardForShot(string title)
     {
-        if (CurrentGroups().FirstOrDefault(g => g.Shown == title) is { } g) board.ShowBlock(g.Id);
+        if (LoadGroups().FirstOrDefault(g => g.Shown == title) is { } g) board.ShowBlock(g.Id);
     }
 }
 
@@ -480,7 +494,7 @@ public sealed partial class SongDocument
         {
             groupLights = cards;
             lightsKey = string.Empty;
-            SetLights(bar, (bar - 1) * beats * 60 / tempo, tempo, beats);
+            SetLights(bar, SongPlaces.SecondsAt(Parsed?.Project, bar), tempo, beats);
             (double average, double longest) = lights.MeasureFrames(120);
             lines.Add(FormattableString.Invariant($"{(cards ? "with group cards" : "blocks only")}: {lights.LitBlocks.Count} lit, draw avg {average:0.000} ms, max {longest:0.000} ms"));
         }

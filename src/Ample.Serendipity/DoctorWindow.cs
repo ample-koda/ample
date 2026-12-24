@@ -1,29 +1,8 @@
-using System.Text;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
 
 namespace Ample.Serendipity;
-
-/// <summary>How a check of the Doctor ended.</summary>
-public enum DoctorState
-{
-    /// <summary>Fine.</summary>
-    Ok,
-
-    /// <summary>Works, but something is worth knowing.</summary>
-    Warn,
-
-    /// <summary>Missing or broken.</summary>
-    Missing,
-}
-
-/// <summary>One line of the Doctor: what was looked at, how it is, and what to do about it.</summary>
-/// <param name="Name">What was checked.</param>
-/// <param name="State">The state.</param>
-/// <param name="Detail">What was found.</param>
-/// <param name="Hint">What to do when it is not fine (empty when fine).</param>
-public sealed record DoctorCheck(string Name, DoctorState State, string Detail, string Hint);
 
 /// <summary>M9: the checks of the Doctor (no window): what this machine has for the Studio, and how to get what is missing. The facts are given, so the rules are testable.</summary>
 public static class DoctorChecks
@@ -57,34 +36,6 @@ public static class DoctorChecks
             : new DoctorCheck("Codex (the assistant)", DoctorState.Warn, "not found", "The assistant panel needs Codex: install it (npm install -g @openai/codex) or set its path in the settings."));
         return checks;
     }
-
-    /// <summary>Turns the findings of the project doctor into checks.</summary>
-    /// <param name="findings">Code, severity, message and repair of each finding.</param>
-    /// <returns>The checks (one "Project" line that is fine when there are none).</returns>
-    public static IReadOnlyList<DoctorCheck> Project(IReadOnlyList<(string Code, string Severity, string Message, string? Repair)> findings)
-    {
-        if (findings.Count == 0) return [new DoctorCheck("Project", DoctorState.Ok, "no problems found", string.Empty)];
-        return [.. findings.Select(f => new DoctorCheck(
-            "Project " + f.Code,
-            f.Severity.Equals("error", StringComparison.OrdinalIgnoreCase) ? DoctorState.Missing : DoctorState.Warn,
-            f.Message,
-            f.Repair ?? string.Empty))];
-    }
-
-    /// <summary>Writes the checks as text for the clipboard.</summary>
-    /// <param name="checks">The checks.</param>
-    /// <returns>The report.</returns>
-    public static string Report(IEnumerable<DoctorCheck> checks)
-    {
-        StringBuilder text = new();
-        foreach (DoctorCheck c in checks)
-        {
-            text.AppendLine($"{c.State,-7} {c.Name}: {c.Detail}");
-            if (c.Hint.Length > 0) text.AppendLine("        -> " + c.Hint);
-        }
-
-        return text.ToString();
-    }
 }
 
 /// <summary>M9: the Doctor window (Help &gt; Doctor): one row per check, a Check again and a Copy report.</summary>
@@ -112,7 +63,7 @@ public sealed class DoctorWindow : Window
         again.Click += async (_, _) => await RefreshAsync();
         copy.Click += (_, _) =>
         {
-            try { Clipboard.SetText(DoctorChecks.Report(shown)); }
+            try { Clipboard.SetText(DoctorReport.Text(shown)); }
             catch (System.Runtime.InteropServices.COMException) { /* the clipboard is held by another program */ }
         };
         bar.Children.Add(again);

@@ -18,7 +18,7 @@ Select the block and press **Open the sequencer**. A full-screen workspace opens
 ![[shot:sequencer-workspace|The workspace. 1: the channels. 2: the patterns, with a grid for each drum. 3: the playlist.]]
 
 1. **Channels.** Every channel has a name, a colour, a type, a level and a pan, and mute and solo buttons. The types are *drum* (one sample and a row of steps), *loop* (an audio file that repeats), *notes*, *bass* and *piano* (notes, played by a built-in tone or by a sample set), *guitar* (strumming over chords) and *gm* (notes played by a General MIDI sound).
-2. **Patterns.** A tab for each pattern. A drum channel has a row of steps, a notes channel has a **piano roll** button, a loop has a switch that says whether it plays in this pattern. **Variation** makes a copy that starts from the same rows, so you change only what differs.
+2. **Patterns.** A tab for each pattern. A drum channel has a row of steps, a notes channel has a **piano roll** button, a loop has a switch that says whether it plays in this pattern. **Variation** makes a copy that starts from the same rows, so you change only what differs. The channel rack has a **swing** box for the whole block and a small knob for each channel: it makes the steps between the beats a little late.
 3. **Playlist.** Click an empty spot of a track to put the chosen pattern there, drag a clip to move it, drag its right edge to make it longer (the pattern repeats), and press Delete to remove it. The coloured bands above are **sections**; flags are **markers**; a **loop** repeats a stretch of bars to the end.
 
 > **Tip** **Build and play** at the top writes the file, builds this block and plays its mix, so you can listen while you work.
@@ -63,6 +63,6 @@ The bar at the top has **Play**, **Stop**, **Repeat** and **Live**. Drag over th
 
 A sequence normally lives in a file of its own (`sequences/band.ampleseq`). You can also keep it inside the song: press **Keep in the song** at the top, and the text of the file moves into the sequencer block. The file stays where it is; the block simply stops using it. **Extract to a file…** does the opposite: it writes the sequence out to a new file and the block uses that file again.
 
-Press **Apply and back** to write the file and return, or **Undo and back** to throw away what you changed in the workspace.
+Every change is kept. Press **← To the song** to go back; that writes the file. **Undo** in the workspace takes your steps back one by one.
 
 Next: reuse your best ideas in other songs, in [Library bundles](bundles).

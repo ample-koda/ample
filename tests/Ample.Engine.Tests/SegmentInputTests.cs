@@ -1,5 +1,6 @@
 using Ample.Engine.Engine;
 using Ample.Language;
+using Ample.Testing;
 
 namespace Ample.Core.Tests;
 
@@ -76,6 +77,21 @@ public sealed class SegmentInputTests
     }
 
     [Fact]
+    public void Frames_that_wait_in_the_ring_are_not_played_when_the_take_is_cut_before_them()
+    {
+        SegmentInput input = new(Held(8, 2), Key, 8 * Bar, windowBars: 2);
+        FeedAll(input);
+        long cut = Bar + 7;
+        Assert.True(input.Written > cut);   // the frames behind the new end are in the ring already
+        input.CutAt(cut);
+        short[] l = new short[2 * Bar], r = new short[2 * Bar];
+        Assert.Equal(cut, input.Pull(l, r));
+        Assert.True(input.Finished);
+        Assert.Equal(0, input.Pull(l, r));
+        Assert.Equal(0, input.Underruns);
+    }
+
+    [Fact]
     public void A_missing_window_is_reported_and_its_frames_are_not_made_up()
     {
         SegmentStore store = Held(8, 2, 2);   // frames 400..599 are not held
@@ -134,30 +150,40 @@ public sealed class SegmentInputTests
         short[] l = new short[64], r = new short[64];
         FeedAll(input);
         for (int i = 0; i < 20; i++) input.Pull(l, r);   // warm up the JIT
-        long steady = 0, seeks = 0;
-        for (int round = 0; round < 50; round++)
+        Assert.Null(AudioThreadBytes.Measure(() => () =>
         {
-            input.Feed();
-            long a = GC.GetAllocatedBytesForCurrentThread();
-            for (int i = 0; i < 4; i++) input.Pull(l, r);
-            steady += GC.GetAllocatedBytesForCurrentThread() - a;
-        }
+            List<(long Frame, long Bytes)> counted = [];
+            for (int round = 0; round < 50; round++)
+            {
+                input.Feed();
+                long a = GC.GetAllocatedBytesForCurrentThread();
+                for (int i = 0; i < 4; i++) input.Pull(l, r);
+                long bytes = GC.GetAllocatedBytesForCurrentThread() - a;
+                if (bytes != 0) counted.Add((round, bytes));
+            }
 
-        for (int round = 0; round < 50; round++)
+            return new AudioThreadBytes.Pass(counted, " (steady pulls)");
+        }));
+
+        Assert.Null(AudioThreadBytes.Measure(() => () =>
         {
-            long a = GC.GetAllocatedBytesForCurrentThread();
-            input.Seek((round * 97) % (60 * Bar));
-            input.Pull(l, r);   // pending seek: nothing to copy
-            seeks += GC.GetAllocatedBytesForCurrentThread() - a;
-            FeedAll(input);
-            long b = GC.GetAllocatedBytesForCurrentThread();
-            int pulled = input.Pull(l, r);
-            seeks += GC.GetAllocatedBytesForCurrentThread() - b;
-            Assert.Equal(64, pulled);
-        }
+            List<(long Frame, long Bytes)> counted = [];
+            for (int round = 0; round < 50; round++)
+            {
+                long a = GC.GetAllocatedBytesForCurrentThread();
+                input.Seek((round * 97) % (60 * Bar));
+                input.Pull(l, r);   // pending seek: nothing to copy
+                long bytes = GC.GetAllocatedBytesForCurrentThread() - a;
+                FeedAll(input);
+                long b = GC.GetAllocatedBytesForCurrentThread();
+                int pulled = input.Pull(l, r);
+                bytes += GC.GetAllocatedBytesForCurrentThread() - b;
+                Assert.Equal(64, pulled);
+                if (bytes != 0) counted.Add((round, bytes));
+            }
 
-        Assert.Equal(0, steady);
-        Assert.Equal(0, seeks);
+            return new AudioThreadBytes.Pass(counted, " (seeks)");
+        }));
     }
 
     // a full ring: Feed must answer Full from the ring's state alone (no key, no store read, no arrays), whatever the store holds
@@ -188,14 +214,15 @@ public sealed class SegmentInputTests
         long underBefore = input.Underruns;
         int gcBefore = GC.CollectionCount(0);
         for (int i = 0; i < 100; i++) input.Feed();   // warm up the JIT
-        long a = GC.GetAllocatedBytesForCurrentThread();
         int notFull = 0;
-        for (int i = 0; i < 1000; i++) if (input.Feed() != SegmentFeed.Full) notFull++;
+        string? allocated = AudioThreadBytes.Steady(1, _ =>
+        {
+            for (int i = 0; i < 1000; i++) if (input.Feed() != SegmentFeed.Full) notFull++;
+        });
         Assert.Equal(0, notFull);
-        long allocated = GC.GetAllocatedBytesForCurrentThread() - a;
         int gcs = GC.CollectionCount(0) - gcBefore;
         long hitsAfter = store.HitsOf(Key(2 * Bar, 4 * Bar), 2 * Bar, 4 * Bar) + store.HitsOf(Key(4 * Bar, 6 * Bar), 4 * Bar, 6 * Bar);
-        Assert.True(allocated < 1024, $"1000 Feed calls on a full ring allocated {allocated} bytes ({gcs} gen0 collections)");
+        Assert.True(allocated is null, $"1000 Feed calls on a full ring allocated:{allocated} ({gcs} gen0 collections)");
         Assert.Equal(keysBefore, Volatile.Read(ref keyCalls[0]));
         Assert.Equal(hitsBefore, hitsAfter);
         Assert.Equal(underBefore, input.Underruns);
@@ -215,6 +242,26 @@ public sealed class SegmentInputTests
             Assert.Equal(Value(f, 0), l[f]);
             Assert.Equal(Value(f, 1), r[f]);
         }
+    }
+
+    [Fact]
+    public void A_feed_between_the_target_and_the_epoch_of_a_seek_does_not_play_the_new_place_twice()
+    {
+        SegmentInput input = new(Held(8, 2), Key, 8 * Bar, windowBars: 2);
+        input.Seek(Bar);   // not adopted yet, so the feed in the next seek is the one that takes a place over
+        short[] l = new short[50], r = new short[50];
+        int early = 0;
+        input.BeforeSeekIsVisible = () =>
+        {
+            input.Feed();
+            early = input.Pull(l, r);
+        };
+        input.Seek(4 * Bar);
+        Assert.True(early == 0 || l[0] != Value(4 * Bar, 0), "the new place was played before its seek was done");
+
+        FeedAll(input);
+        Assert.Equal(50, input.Pull(l, r));
+        for (int f = 0; f < 50; f++) Assert.Equal(Value((4 * Bar) + f, 0), l[f]);
     }
 
     [Fact]
@@ -280,6 +327,7 @@ public sealed class SegmentInputTests
     [Theory]
     [InlineData(10, 4000)]   // a buffer every 10 ms, nobody waits
     [InlineData(0, 3000)]    // as fast as it goes: a tight race
+    [Trait("Speed", "Slow")]
     public void Under_a_feeder_a_paced_puller_and_seeks_no_frame_is_played_from_the_wrong_place(int paceMs, int runMs)
     {
         const int Bars = 64;

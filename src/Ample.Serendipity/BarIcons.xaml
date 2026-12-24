@@ -10,6 +10,7 @@
   <!-- toggles: stroked -->
   <Geometry x:Key="IconLoop">M4 12a6 6 0 0 1 6-6h8M15 3l3 3-3 3M20 12a6 6 0 0 1-6 6H6M9 21l-3-3 3-3</Geometry>
   <Geometry x:Key="IconLive">M13 3L5 14h6l-1 7 8-11h-6z</Geometry>
+  <Geometry x:Key="IconMetronome">M8 3h8l4 18H4zM6 15h12M12 15L18 6</Geometry>
   <Geometry x:Key="IconMidiIn">M3 6h18v12H3zM8 6v7M12 6v7M16 6v7</Geometry>
   <Geometry x:Key="IconMonitor">M4 15v-3a8 8 0 0 1 16 0v3M4 15h3v5H4zM17 15h3v5h-3z</Geometry>
   <!-- views: stroked -->

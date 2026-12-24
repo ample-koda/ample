@@ -9,7 +9,7 @@ namespace Ample.Serendipity.Playback;
 /// (<c>Playback.CueDeviceId</c>, a setting of this machine, never of a project). It is never the default device of Windows and never the device the master
 /// plays on, so the cue cannot reach the audience: such a choice is refused with a reason instead.
 /// </summary>
-public sealed class CueOutput : IDisposable
+public sealed class CueOutput : IDisposable, ISoundDevice
 {
     private readonly object gate = new();
     private readonly CueBus bus;
@@ -18,7 +18,14 @@ public sealed class CueOutput : IDisposable
 
     /// <summary>Initializes a new instance of the <see cref="CueOutput"/> class.</summary>
     /// <param name="bus">The cue the master writes.</param>
-    public CueOutput(CueBus bus) => this.bus = bus ?? throw new ArgumentNullException(nameof(bus));
+    public CueOutput(CueBus bus)
+    {
+        this.bus = bus ?? throw new ArgumentNullException(nameof(bus));
+        StudioActivity.Shared.Add(this);
+    }
+
+    /// <inheritdoc/>
+    bool ISoundDevice.Sounding => IsOpen;
 
     /// <summary>Gets whether the headphones play.</summary>
     public bool IsOpen { get { lock (gate) return output is not null; } }

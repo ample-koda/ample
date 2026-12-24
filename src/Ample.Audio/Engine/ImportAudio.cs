@@ -83,7 +83,7 @@ internal sealed class ImportAudioRenderer : IBlockRenderer
     internal static (float[] Left, float[]? Right)? FloatPlaced(RenderRequest r)
     {
         string Param(string name) => r.Block.Parameters.FirstOrDefault(p => p.Name == name)?.Value ?? string.Empty;
-        if (Param("loop") == "on" || (AudioCut.SamplesOf(Param("crossfade"), r.SampleRate, r.SamplesPerBar, r.BeatsPerBar) ?? 0) > 0) return null;
+        if (Param("loop") == "on" || (AudioCut.SamplesOf(Param("crossfade"), r.SampleRate, r.BaseBar, r.BaseBeats) ?? 0) > 0) return null;
         string? path = FileOf(r.ProjectRoot, r.Block);
         if (path is null) return null;
         (float[] Left, float[]? Right, int Rate, int Bits)? file = FloatWavReader.Read(File.ReadAllBytes(path));
@@ -91,7 +91,7 @@ internal sealed class ImportAudioRenderer : IBlockRenderer
         (int Start, int End) range = AudioCut.Range(read.Left.Length, r.SampleRate, Param("start"), Param("end"), null, null);
         int length = r.BarCount * r.SamplesPerBar;
         int startBar = r.Block.Parts.Count > 0 ? r.Block.Parts[0].At : 1;
-        long offset = (long)(r.FirstBar - startBar) * r.SamplesPerBar;
+        long offset = -r.BarStart(startBar);
         string shiftText = Param("offset").Trim().Trim('"');
         if (shiftText.Length > 0)
         {
@@ -99,7 +99,7 @@ internal sealed class ImportAudioRenderer : IBlockRenderer
             string number = new([.. shiftText.TakeWhile(c => char.IsDigit(c) || c is '.' or '-' or '+')]);
             if (double.TryParse(number, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out double shift))
             {
-                offset -= (long)Math.Round(beats ? shift * r.SamplesPerBar / r.BeatsPerBar : shift * r.SampleRate);
+                offset -= (long)Math.Round(beats ? shift * r.BaseBar / r.BaseBeats : shift * r.SampleRate);
             }
         }
 
@@ -186,9 +186,10 @@ internal sealed class ImportAudioRenderer : IBlockRenderer
         (byte[] bytes, int windowStart, bool windowed) = windowedReads ? AudioFile.ReadWavWindow(path, r.SampleRate, Param("start"), Param("end")) : (AudioFile.ReadWav(path), 0, false);
         int length = r.BarCount * r.SamplesPerBar;
         int startBar = r.Block.Parts.Count > 0 ? r.Block.Parts[0].At : 1;
-        long offset = (long)(r.FirstBar - startBar) * r.SamplesPerBar;
+        long offset = -r.BarStart(startBar);
         bool loop = Param("loop") == "on";
-        int fade = Math.Min(AudioCut.SamplesOf(Param("crossfade"), r.SampleRate, r.SamplesPerBar, r.BeatsPerBar) ?? 0, 10 * r.SampleRate);   // with loop on: the join of the repeat is crossfaded (seconds, beats or bars)
+        // with loop on: the join of the repeat is crossfaded (seconds, beats or bars)
+        int fade = Math.Min(AudioCut.SamplesOf(Param("crossfade"), r.SampleRate, r.BaseBar, r.BaseBeats) ?? 0, 10 * r.SampleRate);
         AudioCut.FadeCurve curve = AudioCut.CurveOf(Param("crossfade_curve"));
         SampleMath math = SampleMath.Of(r);
         // loop_start and loop_end (seconds in the file): what lies before repeats never (an intro), what lies after plays once at the end of the block
@@ -208,7 +209,7 @@ internal sealed class ImportAudioRenderer : IBlockRenderer
             string number = new([.. shiftText.TakeWhile(c => char.IsDigit(c) || c is '.' or '-' or '+')]);
             if (double.TryParse(number, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out double shift))
             {
-                offset -= (long)Math.Round(beats ? shift * r.SamplesPerBar / r.BeatsPerBar : shift * r.SampleRate);
+                offset -= (long)Math.Round(beats ? shift * r.BaseBar / r.BaseBeats : shift * r.SampleRate);
             }
         }
         try

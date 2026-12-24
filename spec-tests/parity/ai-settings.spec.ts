@@ -58,3 +58,18 @@ test('the model of the server can be chosen (a fast and affordable one is the de
   await page.locator('#ai-policy summary').click();
   await expect(page.locator('#ai-model')).toBeVisible();
 });
+
+test('more than one Codex task: waiting is the default, both ways can be chosen, and the own tools of Codex cannot be switched on here', async ({ page }) => {
+  await openSettings(page);
+  await page.locator('#ai-policy summary').click();
+  await expect(page.locator('#ai-policy input[data-policy="allowOwnTools"]')).toBeDisabled();
+  const choice = page.locator('#ai-sessions-select');
+  await expect(choice).toHaveValue('wait');
+  for (const value of ['together', 'wait']) {
+    const saved = page.waitForResponse((r) => r.url().endsWith('/api/ai/policy') && r.request().method() === 'POST');
+    if (!await choice.isVisible()) await page.locator('#ai-policy summary').click();   // saving draws the window again
+    await choice.selectOption(value);
+    expect((await (await saved).json()).sessionsTogether).toBe(value === 'together');
+    await expect(choice).toHaveValue(value);
+  }
+});

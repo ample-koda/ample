@@ -14,8 +14,14 @@ namespace Ample.Serendipity;
 /// </summary>
 public sealed class AssistantWorkspace
 {
+    // the check of a file and the write after it are one step, also when two assistants are accepted at the same moment
+    private static readonly object Applying = new();
+
     /// <summary>The largest file that is copied.</summary>
     public const int MaxFileBytes = 512 * 1024;
+
+    /// <summary>The largest tracker text: a whole module of notes is one file.</summary>
+    public const int MaxTrackerBytes = 4 * 1024 * 1024;
 
     /// <summary>The most files that are copied.</summary>
     public const int MaxFiles = 2000;
@@ -78,7 +84,7 @@ public sealed class AssistantWorkspace
             {
                 if (SteersAnAssistant(Path.GetFileName(file))) continue;
                 FileInfo info = new(file);
-                if (IsLink(file) || info.Length > MaxFileBytes || before.Count >= MaxFiles || bytes + info.Length > MaxBytes) { skipped++; continue; }
+                if (IsLink(file) || info.Length > MostBytes(file) || before.Count >= MaxFiles || bytes + info.Length > MaxBytes) { skipped++; continue; }
                 byte[] data = File.ReadAllBytes(file);
                 if (Array.IndexOf(data, (byte)0, 0, Math.Min(data.Length, 8192)) >= 0) { skipped++; continue; }   // binary
                 string relative = Path.GetRelativePath(project, file).Replace('\\', '/');
@@ -161,7 +167,13 @@ public sealed class AssistantWorkspace
                     continue;
                 }
 
-                if (data.Length > MaxFileBytes || Array.IndexOf(data, (byte)0, 0, Math.Min(data.Length, 8192)) >= 0) continue;   // not text: not offered
+                if (!known && IsNewSound(relative, data))
+                {
+                    changes.Add(new AssistantChange(relative, "added", 0, 0, string.Empty, $"+++ {relative}\n(sound, {data.Length / 1024} KB)"));
+                    continue;
+                }
+
+                if (data.Length > MostBytes(relative) || Array.IndexOf(data, (byte)0, 0, Math.Min(data.Length, 8192)) >= 0) continue;   // not text: not offered
                 string oldText = known ? OriginalText(relative) : string.Empty;
                 changes.Add(Describe(relative, known ? "modified" : "added", oldText, Utf8.GetString(data)));
             }
@@ -181,6 +193,11 @@ public sealed class AssistantWorkspace
     /// </summary>
     /// <returns>The files that were written or deleted, and the ones that were refused with a reason.</returns>
     public (IReadOnlyList<string> Written, IReadOnlyList<string> Skipped) Apply(IEnumerable<string> paths)
+    {
+        lock (Applying) return ApplyAlone(paths);
+    }
+
+    private (IReadOnlyList<string> Written, IReadOnlyList<string> Skipped) ApplyAlone(IEnumerable<string> paths)
     {
         List<string> written = [];
         List<string> skipped = [];
@@ -256,9 +273,20 @@ public sealed class AssistantWorkspace
     /// <summary>The largest fetched sample.</summary>
     public const int MaxFetchedBytes = 25_000_000;
 
-    /// <summary>Whether a new file is a fetched sample: audio under <see cref="FetchedFolder"/>. The only kind of binary file a proposal carries.</summary>
+    /// <summary>Whether a new file is a fetched sample: audio under <see cref="FetchedFolder"/>. Next to it a proposal only carries <see cref="IsNewSound"/>.</summary>
     public static bool IsFetchedAudio(string relative) =>
         relative is not null && (relative.StartsWith(FetchedFolder, StringComparison.Ordinal) || relative.StartsWith("samples/", StringComparison.Ordinal)) && Ample.Audio.IO.SampleLicence.AudioExtension(new Uri("https://x/" + Uri.EscapeDataString(Path.GetFileName(relative)))).Length > 0;
+
+    /// <summary>Whether a new file is the sound of a tracker instrument (the sample tools and the import of a module make them): a .wav that really is one. No other binary file
+    /// is offered.</summary>
+    /// <param name="relative">The path in the copy.</param>
+    /// <param name="data">The file.</param>
+    /// <returns>True for a WAV file of a size that is taken.</returns>
+    public static bool IsNewSound(string relative, byte[] data) =>
+        relative is not null && data is not null && relative.EndsWith(".wav", StringComparison.OrdinalIgnoreCase) && data.Length is >= 12 and <= MaxFetchedBytes
+            && data.AsSpan(0, 4).SequenceEqual("RIFF"u8) && data.AsSpan(8, 4).SequenceEqual("WAVE"u8);
+
+    private static int MostBytes(string path) => Ample.Engine.Tracker.TrackerAssist.IsText(path) ? MaxTrackerBytes : MaxFileBytes;
 
     /// <summary>A path the assistant may change: relative, inside the project, not in a private or skipped folder.</summary>
     public static bool IsAllowedPath(string relative)

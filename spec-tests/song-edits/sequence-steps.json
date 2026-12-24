@@ -1,0 +1,786 @@
+{
+ "about": "The edits of the channel rack on more than one step or line at once. Format and runners: docs/song-edits.md.",
+ "cases": [
+  {
+   "name": "a step is cleared whatever it was",
+   "op": {
+    "type": "seq.step",
+    "pattern": "verse",
+    "channel": "kick",
+    "bar": 0,
+    "step": 4,
+    "value": "."
+   },
+   "text": [
+    "sequencer 1",
+    "# the kick",
+    "channel kick drum sample=samples/kick.wav vol=-3",
+    "channel hat drum sample=samples/hat.wav",
+    "channel lead notes",
+    "pattern verse bars=2",
+    "  kick x...x...x...x...",
+    "  # sung",
+    "  lead 1:0:1:60:96",
+    "playlist",
+    "  clip verse track=1 at=1 for=2",
+    ""
+   ],
+   "result": {
+    "text": [
+     "sequencer 1",
+     "# the kick",
+     "channel kick drum sample=samples/kick.wav vol=-3",
+     "channel hat drum sample=samples/hat.wav",
+     "channel lead notes",
+     "pattern verse bars=2",
+     "  kick x.......x...x...|x...x...x...x...",
+     "  # sung",
+     "  lead 1:0:1:60:96",
+     "playlist",
+     "  clip verse track=1 at=1 for=2",
+     ""
+    ]
+   }
+  },
+  {
+   "name": "a step gets the strength that was asked for",
+   "op": {
+    "type": "seq.step",
+    "pattern": "verse",
+    "channel": "kick",
+    "bar": 0,
+    "step": 1,
+    "value": "X"
+   },
+   "text": [
+    "sequencer 1",
+    "# the kick",
+    "channel kick drum sample=samples/kick.wav vol=-3",
+    "channel hat drum sample=samples/hat.wav",
+    "channel lead notes",
+    "pattern verse bars=2",
+    "  kick x...x...x...x...",
+    "  # sung",
+    "  lead 1:0:1:60:96",
+    "playlist",
+    "  clip verse track=1 at=1 for=2",
+    ""
+   ],
+   "result": {
+    "text": [
+     "sequencer 1",
+     "# the kick",
+     "channel kick drum sample=samples/kick.wav vol=-3",
+     "channel hat drum sample=samples/hat.wav",
+     "channel lead notes",
+     "pattern verse bars=2",
+     "  kick xX..x...x...x...|x...x...x...x...",
+     "  # sung",
+     "  lead 1:0:1:60:96",
+     "playlist",
+     "  clip verse track=1 at=1 for=2",
+     ""
+    ]
+   }
+  },
+  {
+   "name": "a step that is so already changes nothing",
+   "op": {
+    "type": "seq.step",
+    "pattern": "verse",
+    "channel": "kick",
+    "bar": 1,
+    "step": 0,
+    "value": "x"
+   },
+   "text": [
+    "sequencer 1",
+    "# the kick",
+    "channel kick drum sample=samples/kick.wav vol=-3",
+    "channel hat drum sample=samples/hat.wav",
+    "channel lead notes",
+    "pattern verse bars=2",
+    "  kick x...x...x...x...",
+    "  # sung",
+    "  lead 1:0:1:60:96",
+    "playlist",
+    "  clip verse track=1 at=1 for=2",
+    ""
+   ],
+   "result": {
+    "same": true
+   }
+  },
+  {
+   "name": "a step that is no step is refused",
+   "op": {
+    "type": "seq.step",
+    "pattern": "verse",
+    "channel": "kick",
+    "bar": 0,
+    "step": 0,
+    "value": "z"
+   },
+   "text": [
+    "sequencer 1",
+    "# the kick",
+    "channel kick drum sample=samples/kick.wav vol=-3",
+    "channel hat drum sample=samples/hat.wav",
+    "channel lead notes",
+    "pattern verse bars=2",
+    "  kick x...x...x...x...",
+    "  # sung",
+    "  lead 1:0:1:60:96",
+    "playlist",
+    "  clip verse track=1 at=1 for=2",
+    ""
+   ],
+   "result": {
+    "error": "A step is . (off), x (a hit), X (an accent) or o (soft)."
+   }
+  },
+  {
+   "name": "a drag turns steps on in a row that was empty",
+   "op": {
+    "type": "seq.row-paint",
+    "pattern": "verse",
+    "channel": "hat",
+    "steps": [
+     {
+      "bar": 0,
+      "step": 5
+     },
+     {
+      "bar": 0,
+      "step": 6
+     },
+     {
+      "bar": 0,
+      "step": 7
+     },
+     {
+      "bar": 0,
+      "step": 8
+     },
+     {
+      "bar": 0,
+      "step": 9
+     },
+     {
+      "bar": 0,
+      "step": 10
+     },
+     {
+      "bar": 0,
+      "step": 11
+     }
+    ],
+    "value": "x"
+   },
+   "text": [
+    "sequencer 1",
+    "# the kick",
+    "channel kick drum sample=samples/kick.wav vol=-3",
+    "channel hat drum sample=samples/hat.wav",
+    "channel lead notes",
+    "pattern verse bars=2",
+    "  kick x...x...x...x...",
+    "  # sung",
+    "  lead 1:0:1:60:96",
+    "playlist",
+    "  clip verse track=1 at=1 for=2",
+    ""
+   ],
+   "result": {
+    "text": [
+     "sequencer 1",
+     "# the kick",
+     "channel kick drum sample=samples/kick.wav vol=-3",
+     "channel hat drum sample=samples/hat.wav",
+     "channel lead notes",
+     "pattern verse bars=2",
+     "  kick x...x...x...x...",
+     "  # sung",
+     "  lead 1:0:1:60:96",
+     "  hat .....xxxxxxx....|................",
+     "playlist",
+     "  clip verse track=1 at=1 for=2",
+     ""
+    ]
+   }
+  },
+  {
+   "name": "a drag that turns steps on keeps the strength of the ones that are on",
+   "op": {
+    "type": "seq.row-paint",
+    "pattern": "verse",
+    "channel": "kick",
+    "steps": [
+     {
+      "bar": 0,
+      "step": 0
+     },
+     {
+      "bar": 0,
+      "step": 1
+     },
+     {
+      "bar": 0,
+      "step": 4
+     }
+    ],
+    "value": "x"
+   },
+   "text": [
+    "sequencer 1",
+    "# the kick",
+    "channel kick drum sample=samples/kick.wav vol=-3",
+    "channel hat drum sample=samples/hat.wav",
+    "channel lead notes",
+    "pattern verse bars=2",
+    "  kick X...o...x...x...",
+    "  # sung",
+    "  lead 1:0:1:60:96",
+    "playlist",
+    "  clip verse track=1 at=1 for=2",
+    ""
+   ],
+   "result": {
+    "text": [
+     "sequencer 1",
+     "# the kick",
+     "channel kick drum sample=samples/kick.wav vol=-3",
+     "channel hat drum sample=samples/hat.wav",
+     "channel lead notes",
+     "pattern verse bars=2",
+     "  kick Xx..o...x...x...|X...o...x...x...",
+     "  # sung",
+     "  lead 1:0:1:60:96",
+     "playlist",
+     "  clip verse track=1 at=1 for=2",
+     ""
+    ]
+   }
+  },
+  {
+   "name": "a drag over the bar line clears in both bars",
+   "op": {
+    "type": "seq.row-paint",
+    "pattern": "verse",
+    "channel": "kick",
+    "steps": [
+     {
+      "bar": 0,
+      "step": 12
+     },
+     {
+      "bar": 1,
+      "step": 0
+     }
+    ],
+    "value": "."
+   },
+   "text": [
+    "sequencer 1",
+    "# the kick",
+    "channel kick drum sample=samples/kick.wav vol=-3",
+    "channel hat drum sample=samples/hat.wav",
+    "channel lead notes",
+    "pattern verse bars=2",
+    "  kick x...x...x...x...",
+    "  # sung",
+    "  lead 1:0:1:60:96",
+    "playlist",
+    "  clip verse track=1 at=1 for=2",
+    ""
+   ],
+   "result": {
+    "text": [
+     "sequencer 1",
+     "# the kick",
+     "channel kick drum sample=samples/kick.wav vol=-3",
+     "channel hat drum sample=samples/hat.wav",
+     "channel lead notes",
+     "pattern verse bars=2",
+     "  kick x...x...x.......|....x...x...x...",
+     "  # sung",
+     "  lead 1:0:1:60:96",
+     "playlist",
+     "  clip verse track=1 at=1 for=2",
+     ""
+    ]
+   }
+  },
+  {
+   "name": "a drag that changes nothing",
+   "op": {
+    "type": "seq.row-paint",
+    "pattern": "verse",
+    "channel": "kick",
+    "steps": [
+     {
+      "bar": 0,
+      "step": 0
+     }
+    ],
+    "value": "x"
+   },
+   "text": [
+    "sequencer 1",
+    "# the kick",
+    "channel kick drum sample=samples/kick.wav vol=-3",
+    "channel hat drum sample=samples/hat.wav",
+    "channel lead notes",
+    "pattern verse bars=2",
+    "  kick x...x...x...x...",
+    "  # sung",
+    "  lead 1:0:1:60:96",
+    "playlist",
+    "  clip verse track=1 at=1 for=2",
+    ""
+   ],
+   "result": {
+    "same": true
+   }
+  },
+  {
+   "name": "a drag outside the bar is refused",
+   "op": {
+    "type": "seq.row-paint",
+    "pattern": "verse",
+    "channel": "kick",
+    "steps": [
+     {
+      "bar": 0,
+      "step": 16
+     }
+    ],
+    "value": "x"
+   },
+   "text": [
+    "sequencer 1",
+    "# the kick",
+    "channel kick drum sample=samples/kick.wav vol=-3",
+    "channel hat drum sample=samples/hat.wav",
+    "channel lead notes",
+    "pattern verse bars=2",
+    "  kick x...x...x...x...",
+    "  # sung",
+    "  lead 1:0:1:60:96",
+    "playlist",
+    "  clip verse track=1 at=1 for=2",
+    ""
+   ],
+   "result": {
+    "error": "There is no such step in the bar."
+   }
+  },
+  {
+   "name": "notes are not painted as steps",
+   "op": {
+    "type": "seq.row-paint",
+    "pattern": "verse",
+    "channel": "lead",
+    "steps": [
+     {
+      "bar": 0,
+      "step": 0
+     }
+    ],
+    "value": "x"
+   },
+   "text": [
+    "sequencer 1",
+    "# the kick",
+    "channel kick drum sample=samples/kick.wav vol=-3",
+    "channel hat drum sample=samples/hat.wav",
+    "channel lead notes",
+    "pattern verse bars=2",
+    "  kick x...x...x...x...",
+    "  # sung",
+    "  lead 1:0:1:60:96",
+    "playlist",
+    "  clip verse track=1 at=1 for=2",
+    ""
+   ],
+   "result": {
+    "error": "lead plays notes, not steps."
+   }
+  },
+  {
+   "name": "every fourth step",
+   "op": {
+    "type": "seq.row-fill",
+    "pattern": "verse",
+    "channel": "hat",
+    "every": 4
+   },
+   "text": [
+    "sequencer 1",
+    "# the kick",
+    "channel kick drum sample=samples/kick.wav vol=-3",
+    "channel hat drum sample=samples/hat.wav",
+    "channel lead notes",
+    "pattern verse bars=2",
+    "  kick x...x...x...x...",
+    "  # sung",
+    "  lead 1:0:1:60:96",
+    "playlist",
+    "  clip verse track=1 at=1 for=2",
+    ""
+   ],
+   "result": {
+    "text": [
+     "sequencer 1",
+     "# the kick",
+     "channel kick drum sample=samples/kick.wav vol=-3",
+     "channel hat drum sample=samples/hat.wav",
+     "channel lead notes",
+     "pattern verse bars=2",
+     "  kick x...x...x...x...",
+     "  # sung",
+     "  lead 1:0:1:60:96",
+     "  hat x...x...x...x...",
+     "playlist",
+     "  clip verse track=1 at=1 for=2",
+     ""
+    ]
+   }
+  },
+  {
+   "name": "every eighth step in a bar of twelve counts on over the bar line",
+   "op": {
+    "type": "seq.row-fill",
+    "pattern": "verse",
+    "channel": "kick",
+    "every": 8,
+    "sixteenths": 12
+   },
+   "text": [
+    "sequencer 1",
+    "# the kick",
+    "channel kick drum sample=samples/kick.wav vol=-3",
+    "channel hat drum sample=samples/hat.wav",
+    "channel lead notes",
+    "pattern verse bars=2",
+    "  kick x...x...x...x...",
+    "  # sung",
+    "  lead 1:0:1:60:96",
+    "playlist",
+    "  clip verse track=1 at=1 for=2",
+    ""
+   ],
+   "result": {
+    "text": [
+     "sequencer 1",
+     "# the kick",
+     "channel kick drum sample=samples/kick.wav vol=-3",
+     "channel hat drum sample=samples/hat.wav",
+     "channel lead notes",
+     "pattern verse bars=2",
+     "  kick x.......x...|....x.......",
+     "  # sung",
+     "  lead 1:0:1:60:96",
+     "playlist",
+     "  clip verse track=1 at=1 for=2",
+     ""
+    ]
+   }
+  },
+  {
+   "name": "a row is filled every 1 to 64 steps",
+   "op": {
+    "type": "seq.row-fill",
+    "pattern": "verse",
+    "channel": "hat",
+    "every": 0
+   },
+   "text": [
+    "sequencer 1",
+    "# the kick",
+    "channel kick drum sample=samples/kick.wav vol=-3",
+    "channel hat drum sample=samples/hat.wav",
+    "channel lead notes",
+    "pattern verse bars=2",
+    "  kick x...x...x...x...",
+    "  # sung",
+    "  lead 1:0:1:60:96",
+    "playlist",
+    "  clip verse track=1 at=1 for=2",
+    ""
+   ],
+   "result": {
+    "error": "A row is filled every 1 to 64 steps."
+   }
+  },
+  {
+   "name": "a channel is copied with its settings and its rows",
+   "op": {
+    "type": "seq.channel-copy",
+    "channel": "kick"
+   },
+   "text": [
+    "sequencer 1",
+    "# the kick",
+    "channel kick drum sample=samples/kick.wav vol=-3",
+    "channel hat drum sample=samples/hat.wav",
+    "channel lead notes",
+    "pattern verse bars=2",
+    "  kick x...x...x...x...",
+    "  # sung",
+    "  lead 1:0:1:60:96",
+    "playlist",
+    "  clip verse track=1 at=1 for=2",
+    ""
+   ],
+   "result": {
+    "text": [
+     "sequencer 1",
+     "# the kick",
+     "channel kick drum sample=samples/kick.wav vol=-3",
+     "channel hat drum sample=samples/hat.wav",
+     "channel lead notes",
+     "channel kick-copy drum sample=samples/kick.wav vol=-3",
+     "pattern verse bars=2",
+     "  kick x...x...x...x...",
+     "  # sung",
+     "  lead 1:0:1:60:96",
+     "  kick-copy x...x...x...x...",
+     "playlist",
+     "  clip verse track=1 at=1 for=2",
+     ""
+    ],
+    "selection": {
+     "kind": "channel",
+     "names": [
+      "kick-copy"
+     ]
+    }
+   }
+  },
+  {
+   "name": "a channel that is not there is not copied",
+   "op": {
+    "type": "seq.channel-copy",
+    "channel": "nope"
+   },
+   "text": [
+    "sequencer 1",
+    "# the kick",
+    "channel kick drum sample=samples/kick.wav vol=-3",
+    "channel hat drum sample=samples/hat.wav",
+    "channel lead notes",
+    "pattern verse bars=2",
+    "  kick x...x...x...x...",
+    "  # sung",
+    "  lead 1:0:1:60:96",
+    "playlist",
+    "  clip verse track=1 at=1 for=2",
+    ""
+   ],
+   "result": {
+    "error": "There is no such channel."
+   }
+  },
+  {
+   "name": "a short sound becomes a channel, a pattern and a clip",
+   "op": {
+    "type": "seq.sound-clip",
+    "file": "samples/one shot.wav",
+    "at": 5,
+    "track": 3
+   },
+   "text": [
+    "sequencer 1",
+    "# the kick",
+    "channel kick drum sample=samples/kick.wav vol=-3",
+    "channel hat drum sample=samples/hat.wav",
+    "channel lead notes",
+    "pattern verse bars=2",
+    "  kick x...x...x...x...",
+    "  # sung",
+    "  lead 1:0:1:60:96",
+    "playlist",
+    "  clip verse track=1 at=1 for=2",
+    ""
+   ],
+   "result": {
+    "text": [
+     "sequencer 1",
+     "# the kick",
+     "channel kick drum sample=samples/kick.wav vol=-3",
+     "channel hat drum sample=samples/hat.wav",
+     "channel lead notes",
+     "channel one-shot drum sample=\"samples/one shot.wav\"",
+     "pattern verse bars=2",
+     "  kick x...x...x...x...",
+     "  # sung",
+     "  lead 1:0:1:60:96",
+     "pattern one-shot bars=1",
+     "  one-shot x...............",
+     "playlist",
+     "  clip verse track=1 at=1 for=2",
+     "  clip one-shot track=3 at=5 for=1",
+     ""
+    ],
+    "selection": {
+     "kind": "clip",
+     "names": [],
+     "index": 1
+    }
+   }
+  },
+  {
+   "name": "a sound of four bars is a loop channel of that length",
+   "op": {
+    "type": "seq.sound-clip",
+    "file": "loops/pad.wav",
+    "at": 3,
+    "bars": 4
+   },
+   "text": [
+    "sequencer 1",
+    "# the kick",
+    "channel kick drum sample=samples/kick.wav vol=-3",
+    "channel hat drum sample=samples/hat.wav",
+    "channel lead notes",
+    "pattern verse bars=2",
+    "  kick x...x...x...x...",
+    "  # sung",
+    "  lead 1:0:1:60:96",
+    "playlist",
+    "  clip verse track=1 at=1 for=2",
+    ""
+   ],
+   "result": {
+    "text": [
+     "sequencer 1",
+     "# the kick",
+     "channel kick drum sample=samples/kick.wav vol=-3",
+     "channel hat drum sample=samples/hat.wav",
+     "channel lead notes",
+     "channel pad loop file=loops/pad.wav bars=4",
+     "pattern verse bars=2",
+     "  kick x...x...x...x...",
+     "  # sung",
+     "  lead 1:0:1:60:96",
+     "pattern pad bars=4",
+     "  pad x...............",
+     "playlist",
+     "  clip verse track=1 at=1 for=2",
+     "  clip pad track=1 at=3 for=4",
+     ""
+    ],
+    "selection": {
+     "kind": "clip",
+     "names": [],
+     "index": 1
+    }
+   }
+  },
+  {
+   "name": "the same sound again is only a clip",
+   "op": {
+    "type": "seq.sound-clip",
+    "file": "loops/pad.wav",
+    "at": 9,
+    "bars": 4,
+    "track": 2
+   },
+   "text": [
+    "sequencer 1",
+    "# the kick",
+    "channel kick drum sample=samples/kick.wav vol=-3",
+    "channel hat drum sample=samples/hat.wav",
+    "channel lead notes",
+    "channel pad loop file=loops/pad.wav bars=4",
+    "pattern verse bars=2",
+    "  kick x...x...x...x...",
+    "  # sung",
+    "  lead 1:0:1:60:96",
+    "pattern pad bars=4",
+    "  pad x...............",
+    "playlist",
+    "  clip verse track=1 at=1 for=2",
+    "  clip pad track=1 at=3 for=4",
+    ""
+   ],
+   "result": {
+    "text": [
+     "sequencer 1",
+     "# the kick",
+     "channel kick drum sample=samples/kick.wav vol=-3",
+     "channel hat drum sample=samples/hat.wav",
+     "channel lead notes",
+     "channel pad loop file=loops/pad.wav bars=4",
+     "pattern verse bars=2",
+     "  kick x...x...x...x...",
+     "  # sung",
+     "  lead 1:0:1:60:96",
+     "pattern pad bars=4",
+     "  pad x...............",
+     "playlist",
+     "  clip verse track=1 at=1 for=2",
+     "  clip pad track=1 at=3 for=4",
+     "  clip pad track=2 at=9 for=4",
+     ""
+    ],
+    "selection": {
+     "kind": "clip",
+     "names": [],
+     "index": 2
+    }
+   }
+  },
+  {
+   "name": "a sound without a file",
+   "op": {
+    "type": "seq.sound-clip",
+    "file": "",
+    "at": 1
+   },
+   "text": [
+    "sequencer 1",
+    "# the kick",
+    "channel kick drum sample=samples/kick.wav vol=-3",
+    "channel hat drum sample=samples/hat.wav",
+    "channel lead notes",
+    "pattern verse bars=2",
+    "  kick x...x...x...x...",
+    "  # sung",
+    "  lead 1:0:1:60:96",
+    "playlist",
+    "  clip verse track=1 at=1 for=2",
+    ""
+   ],
+   "result": {
+    "error": "A sound clip needs the path of its file."
+   }
+  },
+  {
+   "name": "a sound before bar 1",
+   "op": {
+    "type": "seq.sound-clip",
+    "file": "a.wav",
+    "at": 0
+   },
+   "text": [
+    "sequencer 1",
+    "# the kick",
+    "channel kick drum sample=samples/kick.wav vol=-3",
+    "channel hat drum sample=samples/hat.wav",
+    "channel lead notes",
+    "pattern verse bars=2",
+    "  kick x...x...x...x...",
+    "  # sung",
+    "  lead 1:0:1:60:96",
+    "playlist",
+    "  clip verse track=1 at=1 for=2",
+    ""
+   ],
+   "result": {
+    "error": "The first bar is 1 to 99999."
+   }
+  }
+ ]
+}

@@ -36,12 +36,14 @@ internal static class DelayTwo
     /// <param name="rate">The sample rate.</param>
     /// <param name="time">The time between two echoes in samples (a whole number).</param>
     /// <param name="songStart">The frame of the song where the block's first frame is (the pitch windows run on the song clock).</param>
+    /// <param name="follows">The time between two echoes in a song whose tempo changes, or null.</param>
     /// <returns>Both sides.</returns>
-    internal static (double[] Left, double[] Right) Taps(DelayTaps taps, double dry, double[] left, double[] right, Func<int, double> mix, int rate, double time, long songStart)
+    internal static (double[] Left, double[] Right) Taps(
+        DelayTaps taps, double dry, double[] left, double[] right, Func<int, double> mix, int rate, double time, long songStart, SyncedDelay? follows = null)
     {
         int length = left.Length;
         double[] outL = new double[length], outR = new double[length];
-        TapsCore core = new(taps, dry, mix, rate, time, songStart);
+        TapsCore core = new(taps, dry, mix, rate, time, songStart, follows);
         for (int i = 0; i < length; i++)
         {
             (outL[i], outR[i]) = core.Next(i, left[i], right[i]);
@@ -57,6 +59,7 @@ internal static class DelayTwo
         private readonly double dry, dryL, dryR, window, time;
         private readonly Func<int, double> mix;
         private readonly long songStart;
+        private readonly SyncedDelay? follows;
         private readonly int size;
         private readonly double[] ringL, ringR, gainL, gainR, slide;
         private long written = -1;
@@ -68,16 +71,18 @@ internal static class DelayTwo
         /// <param name="rate">The sample rate.</param>
         /// <param name="time">The time between two echoes in samples (a whole number).</param>
         /// <param name="songStart">The frame of the song where the take starts.</param>
-        public TapsCore(DelayTaps taps, double dry, Func<int, double> mix, int rate, double time, long songStart)
+        /// <param name="follows">The time between two echoes in a song whose tempo changes, or null: each echo is as many of these behind as it counts.</param>
+        public TapsCore(DelayTaps taps, double dry, Func<int, double> mix, int rate, double time, long songStart, SyncedDelay? follows = null)
         {
             this.taps = taps;
             this.dry = dry;
             this.mix = mix;
             this.time = time;
             this.songStart = songStart;
+            this.follows = follows;
             (dryL, dryR) = Place(taps.Pan);
             window = Math.Max(1, Math.Min(Math.Round(TapWindowSeconds * rate), time));
-            size = (int)Math.Ceiling((taps.Count * time) + window) + 4;
+            size = (int)Math.Ceiling((taps.Count * Math.Max(time, follows?.Longest ?? 0)) + window) + 4;
             ringL = new double[size];
             ringR = new double[size];
             int count = taps.Count;
@@ -130,9 +135,18 @@ internal static class DelayTwo
             ringR[i % size] = inR;
             double outL = inL * dry * dryL, outR = inR * dry * dryR;
             double level = mix((int)Math.Min(int.MaxValue, i));
+            double each = follows?.At(i) ?? time;
             for (int k = 1; k <= taps.Count; k++)
             {
-                double lag = k * time;
+                double lag = k * each;
+                if (slide[k] == 0 && lag != Math.Floor(lag))
+                {
+                    // the time is on its way to another tempo: the echo lies between two samples
+                    outL += Read(ringL, i - lag) * gainL[k] * level;
+                    outR += Read(ringR, i - lag) * gainR[k] * level;
+                    continue;
+                }
+
                 if (slide[k] == 0)
                 {
                     // a plain echo: the sound k x the time later, sample for sample

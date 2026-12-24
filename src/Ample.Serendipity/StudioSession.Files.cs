@@ -325,28 +325,6 @@ public sealed partial class StudioSession
         steps.Add((relative, true));
     }
 
-    /// <summary>
-    /// Makes a checkpoint of the project's sources in its history (todo N2: Save all), the same <c>history.db</c> and the same <see cref="HistoryService"/> the server
-    /// and the web use; nothing happens when nothing changed since the last checkpoint. A mirror of a server's project makes none (the server keeps its history).
-    /// </summary>
-    /// <param name="message">The name of the checkpoint.</param>
-    /// <param name="cancellationToken">Cancels the work.</param>
-    /// <returns>True when a checkpoint was made.</returns>
-    public async Task<bool> CheckpointAsync(string message, CancellationToken cancellationToken = default)
-    {
-        if (Upstream is not null) return false;
-        bool made = false;
-        await RunCommandsAsync(
-            async bus =>
-            {
-                Ample.Storage.History.HistoryService history = await Ample.Storage.History.HistoryService.OpenAsync(
-                    Fs, Clock, ProjectRoot, Ample.Storage.Takes.Takebank.Open(Fs, Clock, ProjectRoot), bus, cancellationToken).ConfigureAwait(false);
-                made = await history.CheckpointAsync(message, cancellationToken).ConfigureAwait(false) is not null;
-            },
-            cancellationToken).ConfigureAwait(false);
-        return made;
-    }
-
     // runs commands through the journal of this project, one after the other, while the project slot is held (a build waits)
     private Task RunCommandsAsync(Func<CommandBus, Task> work, CancellationToken cancellationToken) =>
         RunCommandsAsync((bus, _) => work(bus), cancellationToken);

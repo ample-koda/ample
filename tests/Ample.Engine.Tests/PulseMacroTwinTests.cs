@@ -1,6 +1,7 @@
 using Ample.Audio.Streaming;
 using Ample.Engine.Engine;
 using Ample.Language;
+using Ample.Testing;
 using Xunit.Abstractions;
 using P = Ample.Core.Tests.PulseSegmentPlannerTests;
 
@@ -82,6 +83,7 @@ public sealed class PulseMacroTwinTests(ITestOutputHelper output)
 
     [Theory]
     [MemberData(nameof(Shapes))]
+    [Trait("Speed", "Slow")]
     public async Task The_twin_plays_the_take_of_the_block_bit_for_bit_in_any_buffer_size(string macro)
     {
         Built built = await BuildAsync(Song(macro));
@@ -99,6 +101,7 @@ public sealed class PulseMacroTwinTests(ITestOutputHelper output)
     }
 
     [Fact]
+    [Trait("Speed", "Slow")]
     public async Task A_start_in_the_middle_and_a_restart_play_the_take()
     {
         Built built = await BuildAsync(Song("  engine chords\n  voices 4\n  mode gate\n"));
@@ -115,6 +118,7 @@ public sealed class PulseMacroTwinTests(ITestOutputHelper output)
     [Theory]
     [InlineData("  engine chords\n  voices 4\n  mode gate\n")]
     [InlineData("  engine string-machine\n  voices 8\n  mode drone\n")]
+    [Trait("Speed", "Slow")]
     public async Task A_far_jump_with_the_voices_at_once_plays_the_take(string macro)
     {
         Built built = await BuildAsync(Song(macro));
@@ -172,10 +176,6 @@ public sealed class PulseMacroTwinTests(ITestOutputHelper output)
             ?? throw new InvalidOperationException("no twin");
         int[] block = new int[2 * 480];
         for (int i = 0; i < rate / 480 + 2; i++) twin.Render(block, 480, 2);   // the first second: the engines make their tables once
-        long before = GC.GetAllocatedBytesForCurrentThread();
-        for (int i = 0; i < 3 * rate / 480; i++) twin.Render(block, 480, 2);
-        long bytes = GC.GetAllocatedBytesForCurrentThread() - before;
-        output.WriteLine($"{engine} {voices} voices {rate} Hz: {bytes} bytes in 3 s");
-        Assert.Equal(0, bytes);
+        Assert.Null(AudioThreadBytes.Steady(3 * rate / 480, _ => twin.Render(block, 480, 2), () => $" {engine} {voices} voices {rate} Hz"));
     }
 }

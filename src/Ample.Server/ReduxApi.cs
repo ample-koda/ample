@@ -21,7 +21,7 @@ internal static class ReduxApi
     /// <returns>The answer.</returns>
     internal static async Task<IResult> Status(ProjectSession s, HttpContext c)
     {
-        ProjectManifest manifest = ProjectFile.Parse(await File.ReadAllTextAsync(Path.Combine(s.Root, ProjectLayout.AmpleFolder, ProjectLayout.ProjectFile), c.RequestAborted));
+        ProjectManifest manifest = await ProjectFile.LoadAsync(Path.Combine(s.Root, ProjectLayout.AmpleFolder, ProjectLayout.ProjectFile), c.RequestAborted);
         long used = await JournalRetention.StorageBytesAsync(s.Context.Fs, s.Root, c.RequestAborted);
         long budget = manifest.Settings.BlackBox.BudgetBytes;
         long warnAt = JournalRetention.WarnAtBytes(budget);
@@ -35,7 +35,7 @@ internal static class ReduxApi
     /// <returns>The answer.</returns>
     internal static async Task<IResult> CompactPreview(ProjectSession s, HttpContext c)
     {
-        ProjectManifest manifest = ProjectFile.Parse(await File.ReadAllTextAsync(Path.Combine(s.Root, ProjectLayout.AmpleFolder, ProjectLayout.ProjectFile), c.RequestAborted));
+        ProjectManifest manifest = await ProjectFile.LoadAsync(Path.Combine(s.Root, ProjectLayout.AmpleFolder, ProjectLayout.ProjectFile), c.RequestAborted);
         return Ok(await s.Journal.PreviewCompactionAsync(manifest.Settings.BlackBox, c.RequestAborted));
     }
 
@@ -47,7 +47,7 @@ internal static class ReduxApi
     internal static async Task<IResult> Compact(ProjectSession s, HttpContext c, EventBus events)
     {
         JsonElement b = Obj(await Body(c));
-        ProjectManifest manifest = ProjectFile.Parse(await File.ReadAllTextAsync(Path.Combine(s.Root, ProjectLayout.AmpleFolder, ProjectLayout.ProjectFile), c.RequestAborted));
+        ProjectManifest manifest = await ProjectFile.LoadAsync(Path.Combine(s.Root, ProjectLayout.AmpleFolder, ProjectLayout.ProjectFile), c.RequestAborted);
         CompactionResult result = await s.Journal.CompactAsync(manifest.Settings.BlackBox, b.GetProperty("expectedSequence").GetInt64(), c.RequestAborted);
         events.Publish("redux.changed", new { kind = "compact" });
         return Ok(result);

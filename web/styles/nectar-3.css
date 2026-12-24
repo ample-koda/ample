@@ -1,0 +1,71 @@
+/* Piano roll, keyboard and typing keys of Nectar (Opus 3): what is added to pianoroll-lite.css and the keyboard dock. */
+
+.mls-say {
+  color: var(--warn);
+}
+.mls-menu-key {
+  margin-left: 16px;
+  border: 0;
+  background: none;
+  color: var(--dim);
+  font: inherit;
+  font-size: 12px;
+}
+.mls-menu-key:empty {
+  display: none;
+}
+.mls-menu-item:disabled {
+  opacity: .45;
+  cursor: default;
+}
+.mls-written {
+  background: color-mix(in srgb, #f0c040 18%, var(--panel));
+  border-bottom-color: #f0c040;
+}
+.mls-written.flash {
+  background: color-mix(in srgb, #f0c040 48%, var(--panel));
+}
+.mls-help-commands {
+  margin-bottom: 10px;
+}
+
+/* the letters on the keys of the screen: the low row and the row an octave higher */
+.vkb-cap {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 22px;
+  text-align: center;
+  font: 600 11px system-ui;
+  pointer-events: none;
+}
+.vkb-cap.low {
+  color: #c2347e;
+}
+.vkb-cap.high {
+  color: #1f6fd0;
+}
+.vkb-key.black .vkb-cap {
+  bottom: 8px;
+  color: #fff;
+}
+.vkb-key.typed {
+  background: var(--acc);
+}
+.keys-typing.on {
+  border-color: var(--acc);
+  background: var(--acc);
+  color: var(--on-accent);
+}
+.keys-typing.dim {
+  opacity: .5;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .mls-written {
+    transition: background .2s;
+  }
+}
+/* a small keyboard keeps the free place at the left of its head, where a finger or the mouse takes hold of it; the letters on the keys show that they play */
+.keys-dock.narrow .keys-typing {
+  display: none;
+}

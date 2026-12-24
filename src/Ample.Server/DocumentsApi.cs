@@ -33,7 +33,7 @@ internal static class DocumentsApi
             return Ok(DocView(temp, s.ParseSnapshot(temp, files), s));
         }
 
-        return Ok(DocView(temp, s.Parse(temp), s));
+        return Ok(DocView(temp, s.Parse(temp, c.RequestAborted), s));
     }
 
     /// <summary>Opens a song: text, version, diagnostics and blocks (a file changed on disk is reloaded or merged first). (GET /api/doc)</summary>
@@ -50,7 +50,7 @@ internal static class DocumentsApi
             events.Publish("doc.changed", new { d.Path, d.Version });
         }
 
-        return Ok(DocView(d, s.Parse(d), s));
+        return Ok(DocView(d, s.Parse(d, c.RequestAborted), s));
     }
 
     /// <summary>The saved text of a song next to its working copy. (GET /api/doc/saved)</summary>
@@ -96,7 +96,7 @@ internal static class DocumentsApi
         Check(d, b);
         await s.ResolveDiskAsync(d, Str(b, "text"), Str(b, "diskSha"), b.GetProperty("baseVersion").GetInt32(), c.RequestAborted);   // Check above has seen that it is there
         events.Publish("doc.changed", new { d.Path, d.Version });
-        return Ok(DocView(d, s.Parse(d), s));
+        return Ok(DocView(d, s.Parse(d, c.RequestAborted), s));
     }
 
     /// <summary>The module-expanded graph of a song, without changing it. (GET /api/doc/expanded)</summary>
@@ -106,7 +106,7 @@ internal static class DocumentsApi
     internal static async Task<IResult> Expanded(ProjectSession s, HttpContext c)
     {
         DocSession d = await s.DocAsync(c.Request.Query["path"].ToString(), c.RequestAborted);
-        return Ok(DocView(d, s.ParseExpanded(d), s));
+        return Ok(DocView(d, s.ParseExpanded(d, c.RequestAborted), s));
     }
 
     /// <summary>Applies new text to the working copy (not saved), with optimistic concurrency by version. (PUT /api/doc)</summary>
@@ -120,7 +120,7 @@ internal static class DocumentsApi
         DocSession d = await s.DocAsync(Str(b, "path"), c.RequestAborted);
         string text = Str(b, "text");
         ChangeDoc(d, b, versionRequired: true, basis: null, _ => text, events);
-        return Ok(DocView(d, s.Parse(d), s));
+        return Ok(DocView(d, s.Parse(d, c.RequestAborted), s));
     }
 
     /// <summary>Applies one graph edit as a text edit. (POST /api/doc/edit)</summary>
@@ -133,7 +133,7 @@ internal static class DocumentsApi
         JsonElement b = await Body(c);
         DocSession d = await s.DocAsync(Str(b, "path"), c.RequestAborted);
         Check(d, b);
-        AmpleDocument parsed = s.Parse(d);
+        AmpleDocument parsed = s.Parse(d, c.RequestAborted);
         JsonElement op = b.GetProperty("op");
         EditResult result = RunDocEdit(s, parsed, b, op);
         if (!result.Ok)
@@ -142,7 +142,7 @@ internal static class DocumentsApi
         }
 
         ChangeDoc(d, b, versionRequired: true, basis: parsed.Text, text => AfterBake(s, op, Edits.Apply(text, result.Edits)), events);
-        return Ok(DocView(d, s.Parse(d), s));
+        return Ok(DocView(d, s.Parse(d, c.RequestAborted), s));
     }
 
     /// <summary>Applies a list of graph edits to one version of the text, all of them or none. (POST /api/doc/edits)</summary>
@@ -181,7 +181,7 @@ internal static class DocumentsApi
         }
 
         events!.Publish("doc.changed", new { d.Path, d.Version });
-        return Ok(DocView(d, s.Parse(d), s));
+        return Ok(DocView(d, s.Parse(d, c.RequestAborted), s));
     }
 
     /// <summary>Sets the place of many blocks in one request. (POST /api/doc/layouts)</summary>
@@ -194,7 +194,7 @@ internal static class DocumentsApi
         JsonElement b = await Body(c);
         DocSession d = await s.DocAsync(Str(b, "path"), c.RequestAborted);
         Check(d, b);
-        AmpleDocument parsed = s.Parse(d);
+        AmpleDocument parsed = s.Parse(d, c.RequestAborted);
         List<(string, int, int)> places = [.. b.GetProperty("items").EnumerateArray().Select(i => (Str(i, "block"), i.GetProperty("x").GetInt32(), i.GetProperty("y").GetInt32()))];
         EditResult result = Edits.SetLayouts(parsed, places);
         if (!result.Ok)
@@ -203,7 +203,7 @@ internal static class DocumentsApi
         }
 
         ChangeDoc(d, b, versionRequired: true, basis: parsed.Text, text => Edits.Apply(text, result.Edits), events);
-        return Ok(DocView(d, s.Parse(d), s));
+        return Ok(DocView(d, s.Parse(d, c.RequestAborted), s));
     }
 
     /// <summary>Writes the working copy to the file through the command bus. (POST /api/doc/save)</summary>
@@ -230,7 +230,7 @@ internal static class DocumentsApi
         }
 
         await s.AutoCheckpoint!.SaveAsync(d, "Saved", b.TryGetProperty("suppressCheckpoint", out JsonElement suppress) && suppress.ValueKind == JsonValueKind.True, c.RequestAborted);
-        return Ok(DocView(d, s.Parse(d), s));
+        return Ok(DocView(d, s.Parse(d, c.RequestAborted), s));
     }
 
     /// <summary>Throws the changes of the working copy away: the song goes back to the saved text. (POST /api/doc/revert)</summary>
@@ -244,7 +244,7 @@ internal static class DocumentsApi
         DocSession d = await s.DocAsync(Str(b, "path"), c.RequestAborted);
         // a new version, so a tab that still holds the thrown-away text cannot write it back (#2533)
         ChangeDoc(d, b, versionRequired: false, basis: null, _ => d.Saved, events);
-        return Ok(DocView(d, s.Parse(d), s));
+        return Ok(DocView(d, s.Parse(d, c.RequestAborted), s));
     }
 
     /// <summary>Writes the working copy of a song to a new song file of the project. (POST /api/doc/save-as)</summary>
@@ -338,7 +338,7 @@ internal static class DocumentsApi
             if (path.EndsWith(".amplet", StringComparison.OrdinalIgnoreCase) && exists)
             {
                 DocSession d = await s.DocAsync(path, c.RequestAborted);
-                AmpleDocument parsed = s.Parse(d);
+                AmpleDocument parsed = s.Parse(d, c.RequestAborted);
                 items.Add(new
                 {
                     path,
@@ -373,7 +373,7 @@ internal static class DocumentsApi
         string folder = System.IO.Path.GetDirectoryName(d.Path)?.Replace('\\', '/') ?? string.Empty;
         string rel = (folder.Length == 0 ? name : folder + "/" + name) + ".amplet";
         if (File.Exists(ProjectPath.Resolve(s.Fs, s.Root, rel))) throw new AmpleException("AMP5285", $"There is already a song called {rel}.");
-        AmpleDocument parsed = s.Parse(d);
+        AmpleDocument parsed = s.Parse(d, c.RequestAborted);
         EditResult result = Edits.BakeDynamicHelpers(parsed, s.LastBuildAt.TryGetValue(Str(b, "path"), out DateTime builtAt) ? builtAt : parsed.ParsedAt, Opt(b, "block"));
         if (!result.Ok) throw new AmpleException("AMP5285", result.Error!);
         await s.Bus.ExecuteAsync(new WriteFileCommand(rel, Edits.Apply(d.Text, result.Edits)), c.RequestAborted);
@@ -387,11 +387,11 @@ internal static class DocumentsApi
     /// <returns>The answer.</returns>
     internal static async Task<IResult> Inputs(ProjectSession s, HttpContext c)
     {
-        AmpleDocument doc = s.ParseExpanded(await s.DocAsync(c.Request.Query["path"].ToString(), c.RequestAborted));
+        AmpleDocument doc = s.ParseExpanded(await s.DocAsync(c.Request.Query["path"].ToString(), c.RequestAborted), c.RequestAborted);
         Dictionary<string, string> blocks = new(StringComparer.Ordinal);
         foreach (BlockNode b in doc.Blocks.Where(b => !b.Skipped))
         {
-            IReadOnlyList<string> files = Ample.Audio.Engine.BlockFiles.Of(s.Root, null, doc, b, null, s.Spec);
+            IReadOnlyList<string> files = Ample.Audio.Engine.BlockFiles.Of(s.Root, null, doc, b, null, s.Spec, c.RequestAborted);
             if (files.Count > 0)
             {
                 byte[] stamp = System.Text.Encoding.UTF8.GetBytes(Ample.Audio.Engine.BlockFiles.Stamp(files));
@@ -447,7 +447,7 @@ internal static class DocumentsApi
                 inputs = t.Inputs,
                 controlInputs = t.ControlInputs,
                 outputs = t.Outputs,
-                parameters = t.ParameterSpecs.Values.OrderBy(p => p.Name, StringComparer.Ordinal).Select(p => new
+                parameters = t.ParameterSpecs.Values.OrderBy(p => p.Name, StringComparer.Ordinal).Select(p => (object)new
                 {
                     p.Name,
                     p.Label,
@@ -467,10 +467,29 @@ internal static class DocumentsApi
                     p.Accept,
                     p.Count,
                     p.Automatable,
-                }),
+                    p.Follows,
+                    p.Group,
+                }).Concat(CurveCallsParameter(t, sections.ContainsKey(t.Id))),
                 sections = sections.TryGetValue(t.Id, out JsonElement own) ? own : (JsonElement?)null,
             }),
         });
+    }
+
+    // curve-calls is no parameter of a template file: any block that can take a curve may say it (AMP2119 checks the word). The completion and the docs of the editors list it from here
+    private static IEnumerable<object> CurveCallsParameter(TemplateSpec t, bool hasSections)
+    {
+        if (!hasSections && !t.ParameterSpecs.Values.Any(p => CurveParameters.IsParameter(t.Id, p.Name))) yield break;
+        yield return new
+        {
+            Name = CurveCalls.Parameter,
+            Label = "Curve calls",
+            Type = "text",
+            Default = (string?)null,
+            Documentation = "Keeps the reading of ample 3 for a curve written with a space before its bracket (gain auto (1:-3, 5:-6)): ample 3 played it as no curve, ample 4 reads it as a curve. "
+                + "The one word is " + CurveCalls.Legacy + "; remove the line to read the call as a curve.",
+            Kind = "choice",
+            Options = new[] { CurveCalls.Legacy },
+        };
     }
 
     /// <summary>The route /api/docs. (GET /api/docs)</summary>

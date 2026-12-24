@@ -1,0 +1,88 @@
+1  ample.comment:# every kind of token of a song ~95
+2  ample.keyword:composition ample.string:"every token" ample.punctuation:{ ample.directive:ample ample.number:4 ample.keyword:takes ample.keyword:tempo ample.number:92.5 ample.keyword:meter ample.number:7 ample.operator:/ ample.number:8 ample.keyword:master-seed ample.number:424242 ample.keyword:strict ample.keyword:on ample.punctuation:}
+3  ample.keyword:features ample.punctuation:{ ample.property:quality ample.keyword:on ample.property:assist ample.keyword:diff ample.punctuation:}
+4  ample.keyword:settings ample.punctuation:{ ample.property:pulse ample.punctuation:. ample.property:mode ample.string:exact ample.property:pulse ample.punctuation:. ample.property:buffer ample.number:500 ample.punctuation:}
+5  ample.keyword:lint ample.punctuation:{ ample.property:L001 ample.keyword:off ample.property:L005 ample.keyword:warning ample.punctuation:}
+6  ample.directive:import ample.string:"lib/loops.amplec" ample.operator:as ample.declaration:loops
+8  ample.comment:/* a block comment
+9  ample.comment:   over two lines with a # and a~42
+10  ample.comment:/** Doc comment. @param n the no~38
+11  ample.directive:type ample.blocktype:Mode ample.operator:= ample.blocktype:Notes ample.operator:| ample.blocktype:Int
+12  ample.directive:error ample.blocktype:Broken ample.operator:extends ample.blocktype:Error ample.punctuation:{ ample.blocktype:Int ample.declaration:bar ample.punctuation:}
+13  ample.directive:let ample.variable:root ample.operator:= ample.constant:D#3
+14  ample.directive:let ample.variable:gate ample.operator:= ample.number:0.5 ample.unit:beat
+15  ample.directive:dynamic ample.directive:helper ample.helperdeclaration:now ample.punctuation:( ample.blocktype:Int ample.declaration:hour ample.operator:= ample.number:3 ample.punctuation:) ample.operator:-> ample.blocktype:Int ample.punctuation:{ ample.function:currentTime ample.punctuation:( ample.punctuation:) ample.punctuation:. ample.property:hour ample.operator:+ ample.declaration:hour ample.punctuation:}
+17  ample.directive:helper ample.helperdeclaration:riff ample.punctuation:( ample.blocktype:Notes ample.declaration:source ample.punctuation:, ample.blocktype:Int ample.declaration:copies ample.operator:= ample.number:2 ample.punctuation:) ample.operator:-> ample.blocktype:Notes ample.punctuation:{
+18  ample.comment:# comment after code
+19  ample.directive:var ample.variable:i ample.operator:= ample.number:0
+20  ample.control:while ample.declaration:i ample.operator:< ample.declaration:copies ample.control:max ample.number:8 ample.control:stop ample.punctuation:{
+21  ample.declaration:i ample.operator:= ample.declaration:i ample.operator:+ ample.number:1
+22 x20  ample.punctuation:}
+23  ample.control:if ample.punctuation:( ample.declaration:copies ample.operator:> ample.number:1 ample.operator:&& ample.constant:true ample.punctuation:) ample.punctuation:{
+24  ample.control:for ample.declaration:n ample.control:in ample.number:0 ample.operator:.. ample.declaration:copies ample.punctuation:{
+25  ample.control:emit ample.declaration:source ample.operator:|> ample.function:transpose ample.punctuation:( ample.number:+12 ample.punctuation:) ample.operator:|> ample.function:shift ample.punctuation:( ample.declaration:n ample.operator:* ample.number:1 ample.unit:bar ample.punctuation:) ample.comment:# C#4 is a note, this is a comme~34
+27  ample.punctuation:} ample.control:else ample.punctuation:{
+28  ample.keyword:fail ample.punctuation:( ample.string:"no copies" ample.punctuation:, ample.property:hint ample.operator:= ample.string:"write 2" ample.punctuation:)
+30  ample.control:try ample.punctuation:{ ample.keyword:require ample.punctuation:( ample.declaration:copies ample.operator:!= ample.number:0 ample.punctuation:, ample.string:"zero" ample.punctuation:) ample.punctuation:} ample.control:catch ample.punctuation:( ample.blocktype:Error ample.declaration:e ample.punctuation:) ample.punctuation:{ ample.keyword:log ample.punctuation:( ample.declaration:e ample.punctuation:. ample.property:message ample.punctuation:, ample.property:level ample.operator:= ample.number:1 ample.punctuation:) ample.punctuation:} ample.control:finally ample.punctuation:{ +3 c767feb2
+31  ample.directive:let ample.variable:r ample.operator:= ample.punctuation:{ ample.declaration:a ample.punctuation:: ample.number:1 ample.punctuation:, ample.string:"b" ample.punctuation:: ample.punctuation:[ ample.number:1 ample.punctuation:, ample.number:2.5 ample.punctuation:, ample.number:-3 ample.punctuation:] ample.punctuation:}
+32  ample.directive:let ample.variable:v ample.operator:= ample.operator:bake ample.helper:riff2 ample.punctuation:( ample.declaration:r ample.punctuation:. ample.property:a ample.punctuation:) ample.operator:as ample.number:3 ample.punctuation:@ ample.version:abc ample.operator:override
+33  ample.directive:let ample.variable:q ample.operator:= ample.declaration:copies ample.operator:is ample.blocktype:Int ample.operator:? ample.number:1 ample.punctuation:: ample.number:0
+34  ample.control:return ample.declaration:source ample.operator:as ample.blocktype:Notes
+37  ample.blocktype:midi-clip ample.declaration:tune ample.keyword:at ample.number:1 ample.keyword:for ample.number:4 ample.punctuation:, ample.number:9 ample.keyword:for ample.keyword:auto ample.keyword:as ample.string:"again" ample.punctuation:{
+38  ample.property:key ample.constant:D# ample.constant:minor
+39  ample.property:random-stream ample.declaration:walk ample.function:stable ample.punctuation:( ample.string:"walk" ample.punctuation:)
+40  ample.property:notes ample.function:walk ample.punctuation:( ample.constant:D# ample.punctuation:, ample.constant:phrygian ample.punctuation:, ample.property:steps ample.operator:= ample.number:8 ample.punctuation:, ample.property:step ample.operator:= ample.number:0.25 ample.unit:beat ample.punctuation:) ample.operator:|> ample.function:merge ample.punctuation:( ample.helper:riff ample.punctuation:( ample.punctuation:[ ample.constant:C4 ample.punctuation:, ample.constant:F#2 ample.punctuation:, ample.constant:Bb3 ample.punctuation:] ample.punctuation:, ample.property:copies +4 f6db0f98
+41  ample.operator:|> ample.function:bars ample.punctuation:( ample.number:1 ample.operator:..= ample.number:4 ample.punctuation:)
+42  ample.operator:|> ample.function:strum ample.punctuation:( ample.number:12 ample.unit:ms ample.punctuation:, ample.property:ties ample.operator:= ample.declaration:restrike ample.punctuation:)
+43  ample.operator:|> ample.operator:bake ample.declaration:take1 ample.punctuation:{
+44  ample.declaration:notes ample.number:1 ample.punctuation:: ample.number:0 ample.punctuation:: ample.number:1 ample.punctuation:: ample.number:60 ample.punctuation:: ample.number:100 ample.punctuation:; ample.property:tie ample.operator:= ample.number:1
+47  ample.blocktype:midi-clip ample.declaration:fields ample.punctuation:{
+48  ample.property:notes ample.punctuation:{
+49  ample.property:note ample.constant:A2 ample.property:at ample.number:1 ample.punctuation:: ample.number:0 ample.property:len ample.number:1 ample.property:vel ample.number:100
+52  ample.blocktype:drums ample.declaration:beats ample.keyword:bake ample.keyword:lock ample.punctuation:{
+53  ample.property:kit
+54  ample.property:level ample.number:-3.5 ample.unit:dB ample.punctuation:; ample.property:swing ample.number:55 ample.unit:%
+55  ample.property:pattern ample.punctuation:{
+56  ample.property:kick ample.string:X...x... ample.operator:| ample.string:x7..r3x?50 ample.property:level ample.number:-2 ample.unit:dB ample.property:pan ample.number:10 ample.unit:%
+57  ample.property:hat ample.string:x.x.x.x. ample.punctuation:; ample.property:snare ample.string:....X... ample.property:muted
+59  ample.property:pattern ample.property:kick ample.punctuation:: ample.string:X.....x. ample.property:snare ample.punctuation:: ample.string:....x...
+60  ample.property:pattern ample.string:x...b...f...r...
+62  ample.blocktype:synth ample.string:"lead synth" ample.version:pinned@2.1 ample.keyword:at ample.number:1 ample.keyword:for ample.number:8 ample.keyword:freeze ample.keyword:seeds ample.punctuation:{
+63  ample.property:osc ample.number:1 ample.punctuation:{ ample.property:wave ample.property:level ample.number:-6 ample.unit:dB ample.punctuation:}
+64  ample.property:osc ample.number:2 ample.punctuation:{ ample.property:wave ample.property:unison ample.punctuation:{ ample.property:voices ample.number:5 ample.property:blend ample.number:60 ample.unit:% ample.punctuation:} ample.property:level ample.number:2 ample.punctuation:}
+65  ample.property:mod ample.number:1 ample.punctuation:{ ample.property:from ample.property:to ample.punctuation:. ample.punctuation:. ample.property:amount ample.number:40 ample.unit:% ample.punctuation:}
+66  ample.property:env ample.punctuation:{
+67  ample.property:attack ample.number:5 ample.unit:ms
+68  ample.property:release ample.number:200 ample.unit:ms
+70  ample.property:gain ample.function:auto ample.punctuation:( ample.number:1 ample.punctuation:: ample.number:0 ample.punctuation:, ample.number:5 ample.punctuation:: ample.number:-6 ample.punctuation:, ample.number:9 ample.punctuation:: ample.number:0 ample.punctuation:)
+71  ample.property:cutoff ample.number:110 ample.unit:Hz ample.operator:+ ample.number:1100 ample.operator:* ample.declaration:level ample.punctuation:. ample.property:level
+72  ample.property:tail ample.number:1 ample.unit:bar
+73  ample.property:size ample.keyword:default
+74  ample.keyword:from ample.declaration:tune ample.punctuation:. ample.property:notes ample.operator:-> ample.reference:notes
+75  ample.keyword:from ample.string:"lead synth" ample.punctuation:. ample.property:audio ample.operator:-> ample.reference:sidechain ample.keyword:disabled
+77  ample.blocktype:meter ample.declaration:level ample.punctuation:{
+78  ample.keyword:from ample.declaration:beats ample.punctuation:. ample.property:audio ample.operator:-> ample.reference:audio
+80  ample.blocktype:koda.techno.loopBars ample.punctuation:@ ample.version:^1.2 ample.declaration:loop ample.keyword:at ample.number:1 ample.keyword:for ample.number:8 ample.punctuation:{
+81  ample.property:times ample.number:8
+82  ample.operator:/ ample.operator:/
+83  ample.keyword:from ample.declaration:tune ample.punctuation:. ample.property:notes ample.operator:-> ample.reference:source
+85  ample.blocktype:sequencer ample.declaration:seq ample.keyword:disabled ample.punctuation:{
+86  ample.property:sequence ample.punctuation:{
+87  ample.property:a ample.punctuation:: ample.string:x..x
+90  ample.blocktype:master ample.declaration:out ample.punctuation:{
+91  ample.property:type
+92  ample.property:version ample.number:2
+93  ample.keyword:from ample.declaration:loop ample.punctuation:. ample.property:audio ample.operator:-> ample.reference:audio
+95  ample.keyword:use ample.blocktype:grooves/shuffle ample.punctuation:@ ample.version:1.0 ample.keyword:as ample.declaration:intro ample.punctuation:{
+96  ample.property:amount ample.number:3
+98  ample.keyword:layout ample.declaration:beats ample.number:120 ample.number:-40
+99  ample.keyword:view ample.punctuation:{
+100  ample.keyword:section ample.string:"Drop" ample.keyword:at ample.number:33 ample.keyword:for ample.number:32
+101  ample.keyword:group ample.declaration:rhythm ample.punctuation:{
+102  ample.keyword:title ample.string:"Rhythm"
+103  ample.keyword:member ample.declaration:beats
+104  ample.keyword:x ample.number:20
+106  ample.keyword:size ample.declaration:beats ample.number:2
+107  ample.keyword:pin ample.declaration:beats
+108  ample.keyword:line ample.declaration:beats ample.string:"Low end"
+109  ample.keyword:order ample.declaration:beats ample.declaration:out

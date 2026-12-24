@@ -3,8 +3,9 @@
 // played by the PianoVoice of piano-core.mjs, the class the build preview runs. Sixteen notes at most, the oldest is stolen. @ample:piano
 import { PianoVoice } from './piano-core.mjs';
 import { messageMath } from './sample-math.mjs';
+import { bendable } from './bend-source.mjs';
 
-class PianoProcessor extends AudioWorkletProcessor {
+class PianoProcessor extends bendable(AudioWorkletProcessor) {
   constructor() {
     super();
     this.voices = []; this.mono = new Float32Array(128);
@@ -17,7 +18,8 @@ class PianoProcessor extends AudioWorkletProcessor {
     };
   }
 
-  process(_inputs, outputs) {
+  process(_inputs, outputs, parameters) {
+    if (this.bent || parameters?.detune?.[0]) return this.bend(outputs, parameters);
     const out = outputs[0], n = out[0].length, end = currentFrame + n;
     if (this.mono.length < n) this.mono = new Float32Array(n);
     this.mono.fill(0, 0, n);

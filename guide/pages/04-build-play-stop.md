@@ -33,6 +33,15 @@ The arrow keys or a click change the scene (a radial spectrum, a stem constellat
 
 There is also an experimental way to play without building the whole song first, described in [Pulse and its modes](pulse). A standard release does not have it.
 
+### The bar on top
+
+The bar on top has the buttons to play the song and to set its tempo.
+
+- **Tempo**: drag the number up or down, or double-click it to type. The song changes when you let go. A song with later tempos shows its first tempo; while it plays, the box shows the tempo of the bar you hear.
+- **Metronome**: clicks on every beat. The clicks are not exported.
+- **Where it starts**: click the ruler while the song stands still, and the next Play starts there. Stop goes back to that bar; Stop again goes to bar 1.
+- **Pattern** or **Song** (in the Nectar workflow): Pattern repeats only the chosen pattern. **Live** plays without a build. **Exact** builds the song first and sounds like the export.
+
 ## Stop
 
 There is one **Stop** button. While a build is running it says **Cancel build** and cancels it: the blocks that were already finished are kept. Otherwise it stops the sound.

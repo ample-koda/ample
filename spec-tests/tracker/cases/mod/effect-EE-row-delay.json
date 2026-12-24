@@ -1,0 +1,17 @@
+{
+ "name": "effect-EE-row-delay",
+ "says": "the row lasts longer, without new notes",
+ "id": [],
+ "text": [
+  "tracker 1", "format mod", "profile protracker-2.3", "channel 1", "sample 1 file \"s/long.wav\" rate 8363 volume 64",
+  "sample 2 file \"s/long.wav\" rate 8363 volume 32 finetune 2", "sample 3 file \"s/loop.wav\" rate 8363 volume 48 loop 0..64",
+  "sample 4 file \"s/short.wav\" rate 8363 volume 64", "sample 5 empty",
+  "sample 6 file \"s/long.wav\" rate 8363 volume 64 finetune 1", "sample 7 file \"s/loop.wav\" rate 8363 volume 32 loop 0..64",
+  "pattern 0 rows 2 {", "  0 1 C-5 01 ... EE2", "  1 1 D-5 01", "}", "sequence 1 { 0 } speed 3"
+ ],
+ "ticks": 12,
+ "expect": [
+  {"channel": 0, "field": "row", "from": 0, "values": [0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1]},
+  {"channel": 1, "field": "new", "from": 0, "values": [1, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0]}
+ ]
+}

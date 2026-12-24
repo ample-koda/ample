@@ -29,6 +29,7 @@ public sealed class PulseColdSourceTests(ITestOutputHelper output)
 
     [Theory]
     [MemberData(nameof(Cases))]
+    [Trait("Speed", "Slow")]
     public async Task A_cold_start_renders_the_source_once_and_plays_Builds_frames(string name, string head, string block)
     {
         string song = Song(head, block);

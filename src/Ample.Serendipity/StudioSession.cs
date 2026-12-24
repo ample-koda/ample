@@ -22,14 +22,17 @@ public sealed partial class StudioSession : IDisposable, IFuseProject
 
     private readonly SemaphoreSlim projectGate = new(1, 1);
 
-    private StudioSession(string projectRoot, string firstSong, SpecData spec)
+    private StudioSession(string projectRoot, string firstSong, SpecData spec, IReadOnlyDictionary<string, string>? revision = null)
     {
-        buildLifetime = new DeferredDisposal(buildGate);
-        Redux = new StudioRedux(new JournalReduxSink(projectRoot, LockProjectAsync));
-        Drafts = new RecoveryDrafts(RecoveryDrafts.FolderFor(Path.GetDirectoryName(StudioSettings.DefaultPath)!, projectRoot));
+        this.revision = revision;   // a session that reads an old state (StudioSession.Revision.cs)
+        buildLifetime = new DeferredDisposal(new BuildEnd(this));
+        Redux = new StudioRedux(revision is null ? new JournalReduxSink(projectRoot, LockProjectAsync) : new NoReduxSink());
+        // a session of a revision never touches the drafts of the project: it looks in a folder that no project has
+        Drafts = new RecoveryDrafts(RecoveryDrafts.FolderFor(Path.GetDirectoryName(StudioSettings.DefaultPath)!, revision is null ? projectRoot : projectRoot + "#revision"));
         ProjectRoot = projectRoot;
         FirstSong = firstSong;
         Spec = spec;
+        if (revision is not null) return;   // an old state learns nothing about how the project plays
         // the levels the SoundFont twins learned stay with the project: the next start of the Studio does not run their dry passes again
         Playback.TwinMeasureFile kept = new(Path.Combine(projectRoot, ProjectLayout.AmpleFolder, Playback.TwinMeasureFile.Name));
         Measures.Persist(kept.Read, kept.Write);
@@ -37,6 +40,12 @@ public sealed partial class StudioSession : IDisposable, IFuseProject
 
     /// <summary>Gets the project folder.</summary>
     public string ProjectRoot { get; }
+
+    /// <summary>Gets or sets what asks Koda a question about a place (UI thread): the place, the question, and whether the answer is a change. Null without a window.</summary>
+    public Action<KodaSubject, string, bool>? AskKoda { get; set; }
+
+    /// <summary>Gets whether this folder was made a project when it was opened here.</summary>
+    internal bool IsNew { get; private init; }
 
     /// <summary>Gets the first song of the project (the one that opens with it; a starter song in a new project).</summary>
     public string FirstSong { get; }
@@ -62,11 +71,13 @@ public sealed partial class StudioSession : IDisposable, IFuseProject
     /// <param name="projectRoot">The project folder.</param>
     /// <param name="ampleRoot">The AMPLE folder with spec/.</param>
     /// <param name="cancellationToken">Cancels the work.</param>
-    public static async Task<StudioSession> OpenAsync(string projectRoot, string ampleRoot, CancellationToken cancellationToken = default)
+    /// <param name="template">What the first song of a new project starts from; only the Beat changes it, every other value gives the song it has always been.</param>
+    public static async Task<StudioSession> OpenAsync(string projectRoot, string ampleRoot, CancellationToken cancellationToken = default, string? template = null)
     {
         projectRoot = Path.GetFullPath(projectRoot);
         Directory.CreateDirectory(projectRoot);
-        if (!File.Exists(Path.Combine(projectRoot, ProjectLayout.AmpleFolder, ProjectLayout.ProjectFile)))
+        bool isNew = !File.Exists(Path.Combine(projectRoot, ProjectLayout.AmpleFolder, ProjectLayout.ProjectFile));
+        if (isNew)
         {
             using (await ProjectStore.CreateAsync(Fs, Clock, new GuidV7Generator(), projectRoot, Path.GetFileName(projectRoot), null, cancellationToken)) { }
         }
@@ -76,11 +87,12 @@ public sealed partial class StudioSession : IDisposable, IFuseProject
         {
             song = Path.Combine(projectRoot, "song.amplet");
             string starter = Path.Combine(ampleRoot, "docs", "clientside-preview", "demo", "advanced", "sequencer.amplet");
-            string starterText = File.Exists(starter) ? await File.ReadAllTextAsync(starter, cancellationToken) : StarterSong;
+            string starterText = template == SongTemplates.BeatId ? SongTemplates.Text(template, "song", SongTemplates.Find(template).Tempo, 1)
+                : File.Exists(starter) ? await File.ReadAllTextAsync(starter, cancellationToken) : StarterSong;
             await WriteFileThroughJournalAsync(projectRoot, song, starterText, cancellationToken);
         }
 
-        return new StudioSession(projectRoot, song, SpecRoot.At(ampleRoot).LoadSpecData());
+        return new StudioSession(projectRoot, song, SpecRoot.At(ampleRoot).LoadSpecData()) { IsNew = isNew };
     }
 
     /// <summary>
@@ -93,6 +105,7 @@ public sealed partial class StudioSession : IDisposable, IFuseProject
     /// <exception cref="InvalidOperationException">The file is not inside the project.</exception>
     public async Task SaveFileAsync(string fullPath, string text, CancellationToken cancellationToken = default)
     {
+        RefuseInRevision();
         await WriteThroughJournalAsync(ProjectRoot, fullPath, text, cancellationToken).ConfigureAwait(false);
         if (Upstream is { } push) await push(fullPath, text, cancellationToken).ConfigureAwait(false);   // W41: the mirror of a server saves there too
     }
@@ -201,6 +214,7 @@ public sealed partial class StudioSession : IDisposable, IFuseProject
     /// <returns>The slot; dispose it to give it back.</returns>
     public async Task<IDisposable> LockProjectAsync(CancellationToken cancellationToken)
     {
+        RefuseInRevision();
         await projectGate.WaitAsync(cancellationToken).ConfigureAwait(false);
         return new SlotLease(projectGate);
     }
@@ -240,20 +254,41 @@ public sealed partial class StudioSession : IDisposable, IFuseProject
     // the plugins installed on this computer, known to the checks; a build without plugins has none
     partial void ExtendModules(Ample.Engine.Modules.ModuleService modules);
 
-    partial void ExtendParse(Ample.Engine.Modules.ModuleService modules, ParseOptions options);
+    /// <summary>The options that work out the notes of a pipeline of this project (a bake, plain notes, what the roll shows).</summary>
+    /// <returns>New options.</returns>
+    internal ParseOptions NoteOptions()
+    {
+        using Ample.Engine.Modules.ModuleService modules = Modules();
+        return modules.NoteOptions();
+    }
+
+    /// <summary>The options of a component file of this project checked on its own.</summary>
+    /// <returns>New options.</returns>
+    internal ParseOptions ComponentFileOptions()
+    {
+        using Ample.Engine.Modules.ModuleService modules = Modules();
+        return modules.ComponentFileOptions();
+    }
 
     /// <summary>Gets what the checks of this session made of the note pipelines, kept from one check to the next (one per session, so one per project and never shared).</summary>
     internal NoteFlowCache NoteFlow { get; } = new();
+
+    private Ample.Engine.Modules.LiveProjectSettings? liveSettings;
+
+    // the settings as project.json has them now; while the file cannot be read (a save on its way, a broken hand edit) the ones read last, as in the server
+    private Ample.Storage.Projects.ProjectSettings? LiveSettings() =>
+        LazyInitializer.EnsureInitialized(ref liveSettings, () => new Ample.Engine.Modules.LiveProjectSettings(ProjectRoot, () => null)).Read();
 
     // the module service of this project with the session layer of the observation options (every check and build reads them). noteCache: a parse while the
     // song is edited (the checks and the models for the views and for play): it takes the note pipelines of earlier parses of this session and leaves the check
     // of a migration fix to the moment it is chosen (MigrationFix); a build does neither
     private Ample.Engine.Modules.ModuleService Modules(bool noteCache = false)
     {
-        Ample.Engine.Modules.ModuleService modules = Ample.Engine.Modules.ModuleService.WithUserLibrary(ProjectRoot, Clock);
+        Ample.Engine.Modules.ModuleService modules = Ample.Engine.Modules.ModuleService.WithUserLibrary(ProjectRoot, Clock, LiveSettings());
         modules.ObservationSession = ObservationSession;
         modules.NoteFlowCache = noteCache ? NoteFlow : null;
         modules.MigrationCheck = !noteCache;
+        modules.SavedState = revision;
         ExtendModules(modules);
         return modules;
     }
@@ -266,18 +301,32 @@ public sealed partial class StudioSession : IDisposable, IFuseProject
     }
 
     /// <inheritdoc />
-    public AmpleDocument ParseForEdit(string text) => AmpleVersions.ForBuild(SharedExpanded(text));   // the check of the same text made it, or makes it for both
+    public AmpleDocument ParseForEdit(string text) => AmpleVersions.ForBuild(SharedExpanded(text, CancellationToken.None));   // the check of the same text made it, or makes it for both
 
     /// <summary>Gets or sets how long a finished expanded parse is shared by the check and the read of an edit (tests shorten it).</summary>
     internal TimeSpan ExpandedShare { get; set; } = TimeSpan.FromSeconds(2);
+
+    /// <summary>Gets or sets what a test holds a shared parse with: the text, and the token that ends it.</summary>
+    internal Action<string, CancellationToken>? BeforeExpanded { get; set; }
+
+    /// <summary>Gets how many wait for the shared parse now, for a test.</summary>
+    internal int ExpandedWaiting
+    {
+        get
+        {
+            lock (expandedGate) return expanded?.Waiting ?? 0;
+        }
+    }
 
     // the expanded parse of the newest text, shared by the check (the Error List) and the read of an edit while the song plays: both parse the same text after an
     // edit, a moment apart. Shared while it runs and for ExpandedShare after it ended, so a play of the same text after another file changed parses again
     private readonly object expandedGate = new();
     private SharedParse? expanded;
 
-    private AmpleDocument SharedExpanded(string text)
+    // it stops when everybody who asked for it gave up, and is then not shared any more
+    private AmpleDocument SharedExpanded(string text, CancellationToken token)
     {
+        token.ThrowIfCancellationRequested();
         SharedParse mine;
         lock (expandedGate)
         {
@@ -287,22 +336,46 @@ public sealed partial class StudioSession : IDisposable, IFuseProject
             }
             else
             {
-                expanded = mine = new SharedParse(text, ObservationSession, () =>
+                expanded = mine = new SharedParse(text, ObservationSession, stop =>
                 {
+                    BeforeExpanded?.Invoke(text, stop);
                     using Ample.Engine.Modules.ModuleService modules = Modules(noteCache: true);
-                    return modules.ParseExpanded(text, Spec);
+                    return modules.ParseExpanded(text, Spec, stop);
                 });
             }
+
+            mine.Waiting++;
         }
 
-        return mine.Doc.Value;
+        int left = 0;
+        void Leave()
+        {
+            if (Interlocked.Exchange(ref left, 1) != 0) return;
+            lock (expandedGate)
+            {
+                if (--mine.Waiting > 0 || mine.Ended) return;
+                if (ReferenceEquals(expanded, mine)) expanded = null;
+            }
+
+            mine.Stop.Cancel();
+        }
+
+        using CancellationTokenRegistration gaveUp = token.Register(Leave);
+        try
+        {
+            return mine.Doc.Value;
+        }
+        finally
+        {
+            Leave();
+        }
     }
 
     private sealed class SharedParse
     {
         private long ended;   // when the parse ended (a Stopwatch timestamp), 0 while it runs
 
-        internal SharedParse(string text, IReadOnlyDictionary<string, string> session, Func<AmpleDocument> make)
+        internal SharedParse(string text, IReadOnlyDictionary<string, string> session, Func<CancellationToken, AmpleDocument> make)
         {
             Text = text;
             Session = session;
@@ -311,7 +384,7 @@ public sealed partial class StudioSession : IDisposable, IFuseProject
                 {
                     try
                     {
-                        return make();
+                        return make(Stop.Token);
                     }
                     finally
                     {
@@ -322,6 +395,13 @@ public sealed partial class StudioSession : IDisposable, IFuseProject
         }
 
         internal string Text { get; }
+
+        internal CancellationTokenSource Stop { get; } = new();
+
+        // how many ask for it now; the owner's lock guards it
+        internal int Waiting { get; set; }
+
+        internal bool Ended => Interlocked.Read(ref ended) != 0;
 
         internal IReadOnlyDictionary<string, string> Session { get; }
 
@@ -341,23 +421,38 @@ public sealed partial class StudioSession : IDisposable, IFuseProject
     internal AmpleDocument Outline(string text)
     {
         using Ample.Engine.Modules.ModuleService modules = Modules();
-        return Parser.Parse(text, Spec, new ParseOptions { Experimental = modules.ProjectExperimental, Outline = true });
+        ParseOptions options = modules.EditorOptions(text, Spec);   // the project's layers, as every parse of the editor
+        options.Outline = true;
+        options.Preflight = null;   // the outline shows no problems: no file is read for them
+        return Parser.Parse(text, Spec, options);
     }
 
     /// <summary>The song as written (no component expansion): the board shows these blocks and a move edits this text.</summary>
     /// <param name="text">The song text.</param>
     /// <returns>The document.</returns>
-    public AmpleDocument Parse(string text)
+    public AmpleDocument Parse(string text) => Parse(text, CancellationToken.None);
+
+    /// <summary>The same for a check that a newer one may overtake.</summary>
+    /// <param name="text">The song text.</param>
+    /// <param name="token">Ends the parse with an <see cref="OperationCanceledException"/>.</param>
+    /// <returns>The document.</returns>
+    internal AmpleDocument Parse(string text, CancellationToken token) => Parse(text, null, token);
+
+    /// <summary>The same for a song that imports files which are copied into the project after this parse.</summary>
+    /// <param name="text">The song text.</param>
+    /// <param name="coming">What those files give.</param>
+    /// <returns>The document.</returns>
+    internal AmpleDocument ParseWith(string text, ComingComponents coming) => Parse(text, coming, CancellationToken.None);
+
+    private AmpleDocument Parse(string text, ComingComponents? coming, CancellationToken token)
     {
         // the components the song can see (its own, imported files, built-in ones it names) are block types too, so the board, the properties and an added
         // instance know them
         using Ample.Engine.Modules.ModuleService modules = Modules(noteCache: true);
-        (IReadOnlyList<ComponentDefinition> components, _) = modules.ComponentsForEditors(text, Spec);
-        ParseOptions options = new() { Experimental = modules.ProjectExperimental, ProjectStrict = modules.ProjectStrict };   // the project settings, as in the CLI and the server
-        if (components.Count > 0) options.Components = components;
+        ParseOptions options = coming is null ? modules.EditorOptions(text, Spec) : modules.EditorOptions(text, Spec, coming);   // the same as in the CLI, the server and the language server
         options.NoteFlowCache = NoteFlow;
+        options.Cancel = token;
         options.MigrationCheck = false;   // checked when it is chosen (MigrationFix)
-        ExtendParse(modules, options);
         return Parser.Parse(text, Spec, options);
     }
 
@@ -370,11 +465,25 @@ public sealed partial class StudioSession : IDisposable, IFuseProject
     public (Fix? Fix, string? Reason) MigrationFix(string text)
     {
         using Ample.Engine.Modules.ModuleService modules = Modules();
+        return AmpleMigration.CheckFix(text, Spec, modules.EditorOptions(text, Spec));   // as the model for the views reads it
+    }
+
+    /// <summary>The text change each sound choice of the migration of a song makes in each block, for keeping the old sound and for the new one; none when it cannot be worked out.</summary>
+    /// <param name="text">The song before the migration.</param>
+    /// <returns>The changes.</returns>
+    public IReadOnlyList<ChoiceDiff> MigrationEdits(string text)
+    {
+        using Ample.Engine.Modules.ModuleService modules = Modules();
         (IReadOnlyList<ComponentDefinition> components, _) = modules.ComponentsForEditors(text, Spec);
-        ParseOptions options = new() { Experimental = modules.ProjectExperimental, ProjectStrict = modules.ProjectStrict };   // as the model for the views reads it
-        if (components.Count > 0) options.Components = components;
-        ExtendParse(modules, options);
-        return AmpleMigration.CheckFix(text, Spec, options);
+        try
+        {
+            return AmpleMigration.ChoiceDiffs(text, Spec, components.Count > 0 ? components : null, Ample.Audio.Engine.SetShifts.Resolver(ProjectRoot),
+                Ample.Audio.Engine.SequencerBends.Resolver(ProjectRoot));
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or Ample.Core.Abstractions.AmpleException)
+        {
+            return [];
+        }
     }
 
     /// <summary>
@@ -392,7 +501,7 @@ public sealed partial class StudioSession : IDisposable, IFuseProject
         try
         {
             return AmpleMigration.Plan(text, Spec, components: components.Count > 0 ? components : null, setShift: Ample.Audio.Engine.SetShifts.Resolver(ProjectRoot),
-                newSound: b => blocks.Contains(b.Name)).Text;
+                newSound: b => blocks.Contains(b.Name), sequenceBends: Ample.Audio.Engine.SequencerBends.Resolver(ProjectRoot)).Text;
         }
         catch (Exception ex) when (ex is InvalidOperationException or Ample.Core.Abstractions.AmpleException)
         {
@@ -551,10 +660,30 @@ public sealed partial class StudioSession : IDisposable, IFuseProject
 
     /// <summary>The problems of a song text (errors first), without building it.</summary>
     /// <param name="text">The song text.</param>
-    public IReadOnlyList<Diagnostic> Check(string text)
+    public IReadOnlyList<Diagnostic> Check(string text) => Check(text, CancellationToken.None);
+
+    /// <summary>The same for a check that a newer one may overtake.</summary>
+    /// <param name="text">The song text.</param>
+    /// <param name="token">Ends the check with an <see cref="OperationCanceledException"/>.</param>
+    /// <returns>The problems.</returns>
+    internal IReadOnlyList<Diagnostic> Check(string text, CancellationToken token)
     {
-        AmpleDocument doc = SharedExpanded(text);
-        return [.. doc.Diagnostics.Concat(SampleSetWarnings.For(doc, ProjectRoot)).OrderBy(d => d.Severity).ThenBy(d => d.Line)];
+        AmpleDocument doc = SharedExpanded(text, token);
+        return [.. doc.Diagnostics.Concat(ReadOnly ? [] : SampleSetWarnings.For(doc, ProjectRoot)).OrderBy(d => d.Severity).ThenBy(d => d.Line)];
+    }
+
+    // what only the parse of the editor reports (ParseOptions.Editor): the settings and the values of the ACE-Step models
+    private static readonly string[] ModelRules = ["AMP2013", "AMP2014"];
+
+    /// <summary>The problems of the Error List: those of the build (<see cref="Check"/>) and those only the editors look for (the rules of the ACE-Step models), as
+    /// the web's editor shows both. They are kept apart from the build's own check, so a song still plays and builds as before.</summary>
+    /// <param name="built">The problems of <see cref="Check"/>.</param>
+    /// <param name="model">The song as the editor read it (<see cref="Parse(string)"/>).</param>
+    /// <returns>All of them, errors first; a problem both found is there once.</returns>
+    internal static IReadOnlyList<Diagnostic> WithEditorRules(IReadOnlyList<Diagnostic> built, AmpleDocument model)
+    {
+        Diagnostic[] extra = [.. model.Diagnostics.Where(d => ModelRules.Contains(d.Code) && !built.Any(b => b.Code == d.Code && b.Line == d.Line))];
+        return extra.Length == 0 ? built : [.. built.Concat(extra).OrderBy(d => d.Severity).ThenBy(d => d.Line)];
     }
 
     /// <summary>
@@ -568,6 +697,7 @@ public sealed partial class StudioSession : IDisposable, IFuseProject
     /// <param name="run">Gets the lines of the build log and its progress; null for none.</param>
     public async Task<BuildOutcome> BuildAsync(string songPath, string text, CancellationToken cancellationToken = default, BlockBuildStates? states = null, BuildRun? run = null)
     {
+        if (ReadOnly) return new BuildOutcome(null, LookOnlyRefusal);
         string? song = InProject(songPath);
         if (song is null)
         {
@@ -831,6 +961,7 @@ public sealed partial class StudioSession : IDisposable, IFuseProject
         string songPath, string text, string block, CancellationToken cancellationToken = default, BuildRun? run = null, (string Name, string Value)? draft = null,
         string? port = null, string intent = "bake")
     {
+        if (ReadOnly) return (null, LookOnlyRefusal);
         if (InProject(songPath) is null)
         {
             run?.Fail("Not built: the song is not inside the project folder.");
@@ -1178,6 +1309,7 @@ public sealed partial class StudioSession : IDisposable, IFuseProject
     /// <returns>The data and the bars, or null and why not.</returns>
     public async Task<(byte[]? Data, int Bars, string Message)> BuildBlockDataAsync(string songPath, string text, string block, string output, CancellationToken cancellationToken = default)
     {
+        if (ReadOnly) return (null, 0, LookOnlyRefusal);
         if (InProject(songPath) is null) return (null, 0, "Not built: the song is not inside the project folder.");
         using IDisposable lease = buildLifetime.Acquire();
         IDisposable share = await buildGate.SharedAsync(cancellationToken).ConfigureAwait(false);
@@ -1373,6 +1505,16 @@ public sealed partial class StudioSession : IDisposable, IFuseProject
         DisposePlugins();
         DisposeFingerprints();
         buildLifetime.Dispose();
+    }
+
+    // after the last build of a closed session: the gate goes, and the takes its builds kept as input (another session of the same folder only reads them again)
+    private sealed class BuildEnd(StudioSession session) : IDisposable
+    {
+        public void Dispose()
+        {
+            session.buildGate.Dispose();
+            if (session.revision is null) BuildEngine.DropProjectInputs(session.ProjectRoot);
+        }
     }
 
     /// <summary>Waits (for at most the time given) until everything Redux has queued is written: the window calls it when it closes.</summary>

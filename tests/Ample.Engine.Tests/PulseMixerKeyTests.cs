@@ -79,6 +79,7 @@ public sealed class PulseMixerKeyTests(ITestOutputHelper output)
     }
 
     [Fact]
+    [Trait("Speed", "Slow")]
     public async Task Instruments_through_a_mixer_a_bus_and_a_crossfade_play_through_the_segment_path_as_Builds_take()
     {
         string song = Song(master: "  limiter -12 dB\n");
@@ -139,6 +140,7 @@ public sealed class PulseMixerKeyTests(ITestOutputHelper output)
     [InlineData("chords", "keysbus")]
     [InlineData("gain", "master")]
     [InlineData("bussolo", "master")]
+    [Trait("Speed", "Slow")]
     public async Task A_value_that_changes_what_a_summing_block_plays_changes_its_key(string change, string block)
     {
         using EngineRig rig = await EngineRig.CreateAsync();
@@ -152,6 +154,7 @@ public sealed class PulseMixerKeyTests(ITestOutputHelper output)
     }
 
     [Fact]
+    [Trait("Speed", "Slow")]
     public async Task A_change_that_does_not_reach_a_block_leaves_its_key()
     {
         using EngineRig rig = await EngineRig.CreateAsync();
@@ -178,6 +181,7 @@ public sealed class PulseMixerKeyTests(ITestOutputHelper output)
     }
 
     [Fact]
+    [Trait("Speed", "Slow")]
     public async Task An_edit_in_one_bar_changes_only_the_bars_of_the_mixer_it_can_reach()
     {
         using EngineRig rig = await EngineRig.CreateAsync();
@@ -198,6 +202,7 @@ public sealed class PulseMixerKeyTests(ITestOutputHelper output)
     }
 
     [Fact]
+    [Trait("Speed", "Slow")]
     public async Task A_mixer_with_a_control_or_an_input_it_does_not_play_is_refused_in_the_key_as_in_the_range()
     {
         using EngineRig rig = await EngineRig.CreateAsync();

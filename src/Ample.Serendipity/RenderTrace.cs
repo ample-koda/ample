@@ -147,14 +147,18 @@ public static class RenderTrace
     private static readonly Dictionary<string, (long Count, long Bytes)> AllocByType = [];
     private static AllocListener? allocListener;
 
-    /// <summary>The memory of the process now: working set and its peak, and the private bytes (what the Studio holds, for the check of a GC set-up).</summary>
+    /// <summary>
+    /// The memory of the process now: working set and its peak, the private bytes, the heap and what the caches of the tracker keep of it
+    /// (what the Studio holds, for the check of a GC set-up).
+    /// </summary>
     /// <returns>One piece of the line.</returns>
     public static string MemoryText()
     {
         using Process me = Process.GetCurrentProcess();
         me.Refresh();
         const long Mb = 1048576;
-        return $"memory: working set {me.WorkingSet64 / Mb} MB (peak {me.PeakWorkingSet64 / Mb} MB), private {me.PrivateMemorySize64 / Mb} MB, GC heap {GC.GetTotalMemory(false) / Mb} MB";
+        return $"memory: working set {me.WorkingSet64 / Mb} MB (peak {me.PeakWorkingSet64 / Mb} MB), private {me.PrivateMemorySize64 / Mb} MB, GC heap {GC.GetTotalMemory(false) / Mb} MB, "
+            + $"tracker caches {(Ample.Audio.Tracker.TrackerModuleCache.Bytes + Ample.Audio.Tracker.TrackerPlanCache.Bytes) / Mb} MB";
     }
 
     /// <summary>

@@ -3,6 +3,8 @@ using System.Text;
 using System.Text.Json;
 using Ample.Audio.IO;
 using Ample.Core.Abstractions;
+using Ample.Storage.BlackBox;
+using Ample.Storage.Projects;
 using Ample.VisualStudio.Remote;
 
 namespace Ample.Serendipity.Remote;
@@ -205,6 +207,39 @@ public sealed class RemoteDocuments
         return fetched;
     }
 
+    /// <summary>Takes over what a check of a song reads from the settings of the server's project (<c>language</c> of <c>GET /api/project/settings</c>: capabilities,
+    /// limits, experimental, strict, observation) into the project file of the mirror, so the editor and the live chain here check a song as the server does.
+    /// A server that does not send them gives none. The other settings of the mirror stay as they are.</summary>
+    /// <param name="cancellationToken">Stops the request.</param>
+    /// <returns>When the mirror has them.</returns>
+    public async Task FetchSettingsAsync(CancellationToken cancellationToken = default)
+    {
+        string body = await client.GetStringAsync("/api/project/settings", cancellationToken).ConfigureAwait(false);
+        using JsonDocument json = JsonDocument.Parse(body);
+        JsonElement language = json.RootElement.ValueKind == JsonValueKind.Object && json.RootElement.TryGetProperty("language", out JsonElement l) ? l : default;
+        SystemClock clock = new();
+        if (!File.Exists(Path.Combine(Root, ProjectLayout.AmpleFolder, ProjectLayout.ProjectFile)))
+        {
+            using (await ProjectStore.CreateAsync(Fs, clock, new GuidV7Generator(), Root, Path.GetFileName(Root), null, cancellationToken).ConfigureAwait(false)) { }
+        }
+
+        using OpenProject open = await ProjectStore.OpenAsync(Fs, clock, Root, readOnly: false, cancellationToken).ConfigureAwait(false);
+        ProjectSettings old = open.Manifest.Settings;
+        ProjectSettings next = old with
+        {
+            Workflow = json.RootElement.ValueKind == JsonValueKind.Object && json.RootElement.TryGetProperty("workflow", out JsonElement workflow)
+                && workflow.ValueKind == JsonValueKind.String ? ProjectWorkflows.Known(workflow.GetString()) : null,
+            Capabilities = Texts(language, "capabilities"),
+            Limits = Texts(language, "limits"),
+            Experimental = Names(language, "experimental"),
+            Strict = language.ValueKind == JsonValueKind.Object && language.TryGetProperty("strict", out JsonElement strict) && strict.ValueKind == JsonValueKind.True,
+            Observation = Texts(language, "observation"),
+        };
+        if (ProjectFile.Serialize(open.Manifest with { Settings = next }) == ProjectFile.Serialize(open.Manifest)) return;
+        using Journal journal = await Journal.OpenAsync(Fs, clock, Root, open.Manifest.Id.ToString("D"), cancellationToken: cancellationToken).ConfigureAwait(false);
+        await new CommandBus(journal, new CommandContext(Fs, Root, clock), "ui").ExecuteAsync(new SetSettingsCommand(next, old), cancellationToken).ConfigureAwait(false);
+    }
+
     /// <summary>Reads a text file of the server's project (<c>GET /api/file</c>).</summary>
     /// <param name="relative">The path.</param>
     /// <param name="cancellationToken">Stops the request.</param>
@@ -263,6 +298,18 @@ public sealed class RemoteDocuments
 
         return null;
     }
+
+    // the texts of an object of the answer; anything else in it is left out
+    private static Dictionary<string, string> Texts(JsonElement e, string name) =>
+        e.ValueKind == JsonValueKind.Object && e.TryGetProperty(name, out JsonElement o) && o.ValueKind == JsonValueKind.Object
+            ? o.EnumerateObject().Where(p => p.Value.ValueKind == JsonValueKind.String)
+                .GroupBy(p => p.Name, StringComparer.Ordinal).ToDictionary(g => g.Key, g => g.Last().Value.GetString()!, StringComparer.Ordinal)
+            : new(StringComparer.Ordinal);
+
+    private static string[] Names(JsonElement e, string name) =>
+        e.ValueKind == JsonValueKind.Object && e.TryGetProperty(name, out JsonElement a) && a.ValueKind == JsonValueKind.Array
+            ? [.. a.EnumerateArray().Where(v => v.ValueKind == JsonValueKind.String).Select(v => v.GetString()!)]
+            : [];
 
     private static long Number(JsonElement e, string name, long fallback = 0)
     {

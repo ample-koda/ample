@@ -1,0 +1,20 @@
+composition "Old song bend-m34 a1" { ample 1  tempo 100  meter 3/4  master-seed 2515 }
+
+# Bends outside 4/4: up to ample 3 the bends of a clip count four quarters in every bar, whatever the meter (PitchBend).
+
+midi-clip phrase at 1 for 2 {
+  bars 2
+  notes "1:0:1:57:100;bend=200 1:2:1:60:100;bend=-300 2:1:1.5:64:100;bend=500"
+}
+
+synth lead at 1 for 2 {
+  wave saw
+  cutoff 3000 Hz
+  gain -9 dB
+  from phrase.notes -> notes
+}
+
+master master {
+  tail off
+  from lead.audio -> audio
+}

@@ -67,9 +67,9 @@ public sealed partial class TimelineView : FrameworkElement
     private Point? panFrom;
     private double panBars0, panY0;
     private MouseButton panButton;
-    private double beatsPerBar = 4;
+    private BarAxis axis = new(null);
     private double barWidth = 28;
-    private double scrollBars;   // first visible bar, 0-based (0 = bar 1)
+    private double scrollBars;   // first visible place in measures (BarAxis), which are bars in a song with one meter; 0 = bar 1
     private double scrollY;      // pixels
     private double? playBar;
     private LoopRange? loop;
@@ -84,6 +84,8 @@ public sealed partial class TimelineView : FrameworkElement
     /// <summary>Initializes a new instance of the <see cref="TimelineView"/> class.</summary>
     public TimelineView()
     {
+        AddVisualChild(band);   // a layer without a parent is drawn, but a click on it reaches nobody
+        AddVisualChild(above);
         AddVisualChild(head);
         Focusable = true;
         ClipToBounds = true;
@@ -116,6 +118,9 @@ public sealed partial class TimelineView : FrameworkElement
     /// <summary>A clip was double-clicked: the block's name.</summary>
     public event Action<string>? BlockOpened;
 
+    /// <summary>Raised when the line of a block in the source is asked for (the menu of a clip and its key).</summary>
+    public event Action<string>? SourceRequested;
+
     /// <summary>The selection changed (a block name, or null).</summary>
     public event Action<string?>? SelectionChanged;
 
@@ -140,7 +145,12 @@ public sealed partial class TimelineView : FrameworkElement
         hasMaster = MasterSlice.MasterOf(doc) is not null;
         sliceDrag = null;
         sections = SongSections.Read(doc.Lines);
-        beatsPerBar = doc.Project is { } p && p.BeatsPerBar > 0 && !double.IsNaN(p.BeatsPerBar) ? p.BeatsPerBar : 4;
+        if (!Equals(axis.Project, doc.Project))
+        {
+            axis = new BarAxis(doc.Project);
+            clipShapes.Clear();   // the same clip can lie on other times now
+        }
+
         if (dragging is { } d && (d.Lane >= lanes.Count || lanes[d.Lane].Name != d.Block || d.Part >= lanes[d.Lane].Parts.Count)) dragging = null;
         if (SelectedBlock is not null && lanes.All(l => l.Name != SelectedBlock) && !controls.Contains(SelectedBlock)) Select(null, -1);
         else if (SelectedBlock is not null && lanes.First(l => l.Name == SelectedBlock).Parts.Count <= selectedPart) selectedPart = -1;
@@ -214,14 +224,16 @@ public sealed partial class TimelineView : FrameworkElement
     // the control lanes: a band, the curve of the visible bars (one point a pixel column) and the name in the header
     private void DrawControlLanes(DrawingContext dc, double w, double h)
     {
-        double secondsPerBar = beatsPerBar * 60 / controlTempo;
+        double secondsPerBar = axis.BeatsIn(0) * 60 / controlTempo;
         for (int k = 0; k < controls.Count; k++)
         {
             double y = LaneTop(lanes.Count + k);
             if (y > h || y + LaneHeight < RulerHeight) continue;
             dc.DrawRectangle(ControlBack, null, new Rect(HeaderWidth, y, Math.Max(0, w - HeaderWidth), LaneHeight));
             if (!controlCurves.TryGetValue(controls[k], out ControlLine? line)) continue;
-            IReadOnlyList<Point> points = line.Points(BarX(0), barWidth, secondsPerBar, HeaderWidth, w, y + 3, LaneHeight - 6);
+            IReadOnlyList<Point> points = axis.Changes
+                ? line.Points(axis, BarX, BarAt, HeaderWidth, w, y + 3, LaneHeight - 6)
+                : line.Points(BarX(0), barWidth, secondsPerBar, HeaderWidth, w, y + 3, LaneHeight - 6);
             if (points.Count < 2) continue;
             StreamGeometry curve = new();
             using (StreamGeometryContext g = curve.Open())
@@ -339,6 +351,7 @@ public sealed partial class TimelineView : FrameworkElement
     protected override void OnRender(DrawingContext dc)
     {
         FullRenders++;
+        TellBars();
         DrawBand();   // the scroll, zoom or size may have changed: the play layers follow
         DrawHead();
         double w = ActualWidth, h = ActualHeight;
@@ -364,15 +377,15 @@ public sealed partial class TimelineView : FrameworkElement
 
         int label = LabelStep();
         int lineStep = barWidth >= 6 ? 1 : label;
-        int firstBar = Math.Max(0, (int)Math.Floor(scrollBars));
-        int lastBar = (int)Math.Ceiling(scrollBars + (areaWidth / barWidth)) + 1;
-        double beatWidth = barWidth / beatsPerBar;
+        int firstBar = Math.Max(0, (int)Math.Floor(BarAt(HeaderWidth)));
+        int lastBar = (int)Math.Ceiling(BarAt(w)) + 1;
+        double beatWidth = barWidth / axis.BeatsIn(0);
         for (int bar = firstBar; bar <= lastBar; bar++)
         {
             double x = BarX(bar);
             if (beatWidth >= 8)
             {
-                for (int beat = 1; beat < beatsPerBar - 1e-9; beat++)
+                for (int beat = 1; beat < axis.BeatsIn(bar) - 1e-9; beat++)
                 {
                     double bx = Math.Round(x + (beat * beatWidth)) + 0.5;
                     dc.DrawLine(BeatLine, new Point(bx, RulerHeight), new Point(bx, h));
@@ -417,7 +430,7 @@ public sealed partial class TimelineView : FrameworkElement
                 dc.DrawRoundedRectangle(fill, chosen ? SelectedPen : edge, box, 4, 4);
                 Part part = lane.Parts[j];
                 bool waved = showWaves && clipWaves.TryGetValue(lane.Name, out WavePyramid? wave)
-                    && DrawClipWave(dc, lane.Name, ClipWaveSeconds(i, j), new Rect(box.Left, box.Top + 11, box.Width, Math.Max(4, box.Height - 11)), wave, w);
+                    && DrawClipWave(dc, lane.Name, ClipWaveSeconds(i, j), ClipWaveMap(i, j), new Rect(box.Left, box.Top + 11, box.Width, Math.Max(4, box.Height - 11)), wave, w);
                 string name = part.Name.Length > 0 ? part.Name : lane.Name;
                 if (part.Auto && length == part.Length) name += " (auto)";   // a resize writes a number instead of auto
                 double textLeft = Math.Max(box.Left, HeaderWidth) + 6;
@@ -435,13 +448,11 @@ public sealed partial class TimelineView : FrameworkElement
         // ruler
         dc.DrawRectangle(RulerBack, null, new Rect(0, 0, w, RulerHeight));
         dc.PushClip(new RectangleGeometry(new Rect(HeaderWidth, 0, areaWidth, RulerHeight)));
-        for (int bar = firstBar - (firstBar % label); bar <= lastBar; bar += label)
+        foreach ((double at, double room, string text) in axis.Ruler(this, firstBar - (firstBar % label), lastBar, label))
         {
-            if (bar < 0) continue;
-            double x = Math.Round(BarX(bar)) + 0.5;
+            double x = Math.Round(at) + 0.5;
             dc.DrawLine(BarLine, new Point(x, RulerHeight - 8), new Point(x, RulerHeight));
-            double room = (label * barWidth) - 6;
-            if (room >= 10) dc.DrawText(Text((bar + 1).ToString(CultureInfo.InvariantCulture), SmallFace, 11, Muted, dpi, room), new Point(x + 3, SectionHeight + 4));
+            if (room >= 10) dc.DrawText(Text(text, SmallFace, 11, Muted, dpi, room), new Point(x + 3, SectionHeight + 4));
         }
 
         if (SliceShown() is { } cut)
@@ -744,9 +755,9 @@ public sealed partial class TimelineView : FrameworkElement
             int delta = (int)Math.Round(BarAt(at.X) - d.GrabBar);
             (int nextAt, int nextLength) = d.Mode switch
             {
-                DragMode.Move => (Math.Clamp(d.OrigAt + delta, 1, Math.Max(1, TimelineEdits.MaxBar - d.OrigLength + 1)), d.OrigLength),
+                DragMode.Move => ArrangementKeys.Moved(d.OrigAt, d.OrigLength, delta),
                 DragMode.Start => StartDrag(d, delta),
-                _ => (d.OrigAt, Math.Clamp(d.OrigLength + delta, 1, Math.Max(1, TimelineEdits.MaxBar - d.OrigAt + 1))),
+                _ => ArrangementKeys.Resized(d.OrigAt, d.OrigLength, delta),
             };
             if (nextAt != d.At || nextLength != d.Length)
             {
@@ -894,7 +905,11 @@ public sealed partial class TimelineView : FrameworkElement
     }
 
     /// <inheritdoc/>
-    protected override System.Windows.Automation.Peers.AutomationPeer OnCreateAutomationPeer() => new DrawnViewPeer(this, "TimelineView");
+    protected override System.Windows.Automation.Peers.AutomationPeer OnCreateAutomationPeer() => new DrawnViewPeer(this, "TimelineView", Places);
+
+    /// <summary>Where the bars and the lanes stand now, for a UI test, in the words of <see cref="PlaylistView.Places"/>.</summary>
+    internal string Places() => string.Join('\n', lanes.Select((lane, i) => string.Create(CultureInfo.InvariantCulture, $"line|{LaneTop(i)}|{LaneHeight}|{lane.Name}"))
+        .Prepend(string.Create(CultureInfo.InvariantCulture, $"bars|{HeaderWidth}|{barWidth}|{scrollBars}")));
 
     private bool keyboardUsed;   // the focus ring shows after a key, not after a click
 
@@ -953,8 +968,8 @@ public sealed partial class TimelineView : FrameworkElement
         Select(lanes[c.Lane].Name, c.Part);
         // scroll the clip into view
         Part p = lanes[c.Lane].Parts[c.Part];
-        double areaBars = Math.Max(1, (ActualWidth - HeaderWidth) / barWidth);
-        if (p.At - 1 < scrollBars || p.At - 1 + Math.Min(p.Length, areaBars) > scrollBars + areaBars) scrollBars = Math.Max(0, p.At - 1 - (areaBars / 4));
+        double area = Math.Max(1, (ActualWidth - HeaderWidth) / barWidth), from = axis.Measures(p.At - 1), wide = axis.Measures(p.At - 1 + p.Length) - from;
+        if (from < scrollBars || from + Math.Min(wide, area) > scrollBars + area) scrollBars = Math.Max(0, from - (area / 4));
         double top = c.Lane * LaneHeight, visible = Math.Max(LaneHeight, ActualHeight - RulerHeight);
         if (top < scrollY) scrollY = top;
         else if (top + LaneHeight > scrollY + visible) scrollY = top + LaneHeight - visible;
@@ -994,10 +1009,10 @@ public sealed partial class TimelineView : FrameworkElement
     }
 
     // x of the left edge of a 0-based bar position (bar 1 starts at 0)
-    internal double BarX(double bar0) => HeaderWidth + ((bar0 - scrollBars) * barWidth);
+    internal double BarX(double bar0) => HeaderWidth + ((axis.Measures(bar0) - scrollBars) * barWidth);
 
     // the 0-based bar position under an x
-    private double BarAt(double x) => scrollBars + ((x - HeaderWidth) / barWidth);
+    private double BarAt(double x) => axis.BarAt(scrollBars + ((x - HeaderWidth) / barWidth));
 
     // the bar of the take's sound that the left edge of a clip shows: the part's own start in the text, so the sound moves with the clip while it is
     // moved; while its start is dragged, the sound stays where it is in the song and the edge moves over it
@@ -1014,7 +1029,7 @@ public sealed partial class TimelineView : FrameworkElement
     /// <param name="takeStart">The bar of the song where the take starts.</param>
     /// <param name="barSeconds">The seconds of a bar at the tempo of the build.</param>
     /// <returns>The start and the end in seconds of the take.</returns>
-    internal static (double From, double To) ClipWaveSpan(int soundAt, int length, int takeStart, double barSeconds)
+    internal static (double From, double To) ClipWaveSpan(double soundAt, double length, int takeStart, double barSeconds)
     {
         double from = (soundAt - takeStart) * barSeconds;
         return (from, from + (length * barSeconds));
@@ -1027,12 +1042,20 @@ public sealed partial class TimelineView : FrameworkElement
     internal (double From, double To) ClipWaveSeconds(int lane, int part)
     {
         (int at, int length) = Placement(lane, part);
-        return ClipWaveSpan(SoundAt(lane, part, at), length, lanes[lane].TakeStart, beatsPerBar * 60 / waveTempo);
+        int sound = SoundAt(lane, part, at), start = lanes[lane].TakeStart;
+        return axis.Changes ? axis.TakeSpan(sound, length, start) : ClipWaveSpan(sound, length, start, axis.BeatsIn(0) * 60 / waveTempo);
+    }
+
+    // where the sound of the clip lies when the tempo or the meter changes: it moves with the clip
+    private WaveMap? ClipWaveMap(int lane, int part)
+    {
+        int at = Placement(lane, part).At;
+        return axis.MapOf(this, lanes[lane].TakeStart, at - SoundAt(lane, part, at));
     }
 
     // the sound of the clip (ClipWaveSeconds) drawn into the box;
     // only the visible part of the box, about one column per pixel, and the shape is kept until the box, the zoom or the waveforms change
-    private bool DrawClipWave(DrawingContext dc, string block, (double From, double To) span, Rect box, WavePyramid wave, double width)
+    private bool DrawClipWave(DrawingContext dc, string block, (double From, double To) span, WaveMap? map, Rect box, WavePyramid wave, double width)
     {
         (double from, double to) = span;
         double left = Math.Max(box.Left, HeaderWidth), right = Math.Min(box.Right, width);
@@ -1042,7 +1065,7 @@ public sealed partial class TimelineView : FrameworkElement
         if (!clipShapes.TryGetValue(key, out StreamGeometry? shape))
         {
             if (clipShapes.Count > 512) clipShapes.Clear();   // zooming and scrolling make new boxes: start again instead of growing
-            shape = ClipShape(wave, level, from, to, box, left, right);
+            shape = ClipShape(wave, level, from, to, box, left, right, map);
             clipShapes[key] = shape;
         }
 
@@ -1051,15 +1074,17 @@ public sealed partial class TimelineView : FrameworkElement
         return true;
     }
 
-    internal static StreamGeometry ClipShape(WavePyramid wave, int level, double from, double to, Rect box, double left, double right)
+    internal static StreamGeometry ClipShape(WavePyramid wave, int level, double from, double to, Rect box, double left, double right, WaveMap? map = null)
     {
         StreamGeometry shape = new();
         (float[] min, float[] max) = wave.Level(level);
         double span = to - from, visibleFrom = from + ((left - box.Left) / box.Width * span), visibleTo = from + ((right - box.Left) / box.Width * span);
+        if (map is not null) (visibleFrom, visibleTo) = (map.TimeAt(left), map.TimeAt(right));
         if (WaveGeometry.ColumnRange(min.Length, wave.Seconds, visibleFrom, visibleTo) is { } range)
         {
             double perColumn = wave.Seconds / min.Length, middle = box.Top + (box.Height / 2), half = (box.Height / 2) - 1;
-            double X(int i) => Math.Clamp(box.Left + (((((i + 0.5) * perColumn) - from) / span) * box.Width), left, right);
+            double Across(double at) => map is null ? box.Left + (((at - from) / span) * box.Width) : map.XOf(at);
+            double X(int i) => Math.Clamp(Across((i + 0.5) * perColumn), left, right);
             using StreamGeometryContext g = shape.Open();
             g.BeginFigure(new Point(X(range.First), middle - (max[range.First] * half)), true, true);
             for (int i = range.First + 1; i <= range.Last; i++) g.LineTo(new Point(X(i), middle - (max[i] * half)), true, false);
@@ -1116,7 +1141,7 @@ public sealed partial class TimelineView : FrameworkElement
     {
         double visible = Math.Max(0, ActualHeight - RulerHeight);
         scrollY = Math.Clamp(scrollY, 0, Math.Max(0, ((lanes.Count + controls.Count) * LaneHeight) - visible));
-        scrollBars = Math.Clamp(scrollBars, 0, TimelineEdits.MaxBar);
+        scrollBars = Math.Clamp(scrollBars, 0, axis.Measures(TimelineEdits.MaxBar));
         if (double.IsNaN(scrollBars)) scrollBars = 0;
         if (double.IsNaN(scrollY)) scrollY = 0;
     }
@@ -1128,7 +1153,7 @@ public sealed partial class TimelineView : FrameworkElement
     {
         string t = type.ToLowerInvariant();
         if (Has(t, "voice", "speech", "sing", "vocal", "choir", "tts", "flite")) return 2;
-        if (Has(t, "midi", "sequencer", "melody", "chord", "arp", "drum", "beat", "note", "bass", "pad", "synth", "piano")) return 0;
+        if (Has(t, "midi", "sequencer", "tracker", "melody", "chord", "arp", "drum", "beat", "note", "bass", "pad", "synth", "piano")) return 0;
         if (Has(t, "ace", "musicgen", "gen")) return 3;
         if (Has(t, "sample", "audio", "wav", "loop", "stem", "record", "clip")) return 1;
         if (Has(t, "reverb", "delay", "eq", "compress", "duck", "filter", "gain", "mix", "bus", "autotune", "shift", "join", "fx", "chorus", "limit")) return 4;

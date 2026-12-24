@@ -1,0 +1,15 @@
+1  comment.line.number-sign:# A complete small song.
+2  keyword.control.word:composition string.quoted.double:"demo" punctuation.separator:{ keyword.control.ample:ample constant.numeric:1 keyword.control.word:tempo constant.numeric:92 keyword.control.word:master-seed constant.numeric:424242 punctuation.separator:}
+3  keyword.control.word:features punctuation.separator:{ variable.other.property.parameter:quality keyword.control.word:off variable.other.property.parameter:credits keyword.control.word:off variable.other.property.parameter:signing keyword.control.word:off variable.other.property.parameter:secrets keyword.control.word:on variable.other.property.parameter:lyrics keyword.control.word:on variable.other.property.parameter:git-mirror keyword.control.word:off variable.other.property.parameter:assist keyword.control.word:diff punctuation.separator:}
+4  entity.name.type.block:drums variable.other.readwrite:drums keyword.control.word:at constant.numeric:1 keyword.control.word:for constant.numeric:16 keyword.control.word:as string.quoted.double:"beat A" punctuation.separator:{
+5  variable.other.property.parameter:pattern
+6 x5  punctuation.separator:}
+7  entity.name.type.block:bass variable.other.readwrite:bass punctuation.separator:{
+8  keyword.control.word:from variable.other.readwrite:chords punctuation.separator:. variable.other.property:notes keyword.operator:-> variable.other.property.port:notes
+10  entity.name.type.block:midi-clip variable.other.readwrite:chords punctuation.separator:{
+12  entity.name.type.block:mixer variable.other.readwrite:mix punctuation.separator:{
+13  keyword.control.word:from variable.other.readwrite:drums punctuation.separator:. variable.other.property:audio keyword.operator:-> variable.other.property.port:audio1
+14  keyword.control.word:from variable.other.readwrite:bass punctuation.separator:. variable.other.property:audio keyword.operator:-> variable.other.property.port:audio2
+16  entity.name.type.block:master variable.other.readwrite:master keyword.control.word:bake punctuation.separator:{
+17  keyword.control.word:from variable.other.readwrite:mix punctuation.separator:. variable.other.property:audio keyword.operator:-> variable.other.property.port:audio
+19  keyword.control.word:layout variable.other.readwrite:drums constant.numeric:280 constant.numeric:20

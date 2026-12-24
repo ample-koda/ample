@@ -5,7 +5,7 @@
     "line": 1,
     "col": 1,
     "endCol": 25,
-    "message": "Expected: composition \"name\" { ample 4  takes float  tempo N  meter N/N  master-seed N } (the settings in any order; ample, takes and meter may be left out, each one only once)"
+    "message": "Expected: composition \"name\" { ample 4  takes float  tempo N  meter N/N  master-seed N } (the settings in any order; ample, takes and meter may be left out, each one only once; a later tempo or meter is written with its bar: tempo 140 at 17  meter 7/8 at 9)"
   },
   {
     "code": "AMP1001",

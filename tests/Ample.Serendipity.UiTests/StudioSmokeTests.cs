@@ -36,7 +36,7 @@ public sealed class StudioSmokeTests
         studio.WaitForTab("song.amplet");
         foreach (string view in new[] { "Arrangement", "Piano roll", "Mixer", "Source", "Blocks" })
         {
-            TabItem tab = studio.WaitFor(view).AsTabItem();
+            TabItem tab = studio.ViewTab(view);
             tab.Select();
             UiAssert.True(tab.IsSelected, $"the {view} view was not selected");
         }
@@ -150,11 +150,11 @@ public sealed class StudioSmokeTests
         AssertTab(studio, "song.amplet*");
 
         // the edit was made in the Source view; the undo is asked from the Blocks view: it is the same history
-        studio.WaitFor("Blocks").AsTabItem().Select();
+        studio.ViewTab("Blocks").Select();
         studio.Menu("Edit", "Undo");
         AssertTab(studio, "song.amplet");   // back to the saved text: no asterisk
 
-        studio.WaitFor("Arrangement").AsTabItem().Select();
+        studio.ViewTab("Arrangement").Select();
         studio.Menu("Edit", "Redo");
         AssertTab(studio, "song.amplet*");   // forward again, from another view
     }
@@ -169,7 +169,7 @@ public sealed class StudioSmokeTests
         studio.WaitFor("Replace with").Patterns.Value.Pattern.SetValue("tempo-changed");
         studio.WaitFor("Replace all").Patterns.Invoke.Pattern.Invoke();
         studio.WaitForTab("song.amplet*");
-        studio.WaitFor("Blocks").AsTabItem().Select();
+        studio.ViewTab("Blocks").Select();
         studio.Menu("Edit", "Undo");   // an undo is a step of its own (it is kept at the level Everything, so not at the default level)
         // the Invoke of a menu item is queued: without this wait the close came first, found the song changed and waited on the Save all question
         AssertTab(studio, "song.amplet");

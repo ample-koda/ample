@@ -1,3 +1,6 @@
+using System.Windows;
+using System.Windows.Media;
+
 namespace Ample.Serendipity.Tests;
 
 /// <summary>The kind of a file decides its icon: one rule for the Solution Explorer and the tabs, and a setting to show it in the tabs.</summary>
@@ -28,6 +31,22 @@ public sealed class FileIconsTests
         Assert.Equal(kinds.Length - 1, kinds.Where(k => k != FileKind.Other).Select(FileIcons.ColorOf).Distinct().Count());   // Text and Other share a glyph, not a colour
         Assert.NotEqual(FileIcons.GlyphOf(FileKind.Song), FileIcons.GlyphOf(FileKind.Component));
     }
+
+    // a space is a glyph without a shape in every font: the same as an icon font that lacks the glyph (seen under Wine, where opening a song failed)
+    [Theory]
+    [InlineData(" ")]
+    [InlineData("A")]
+    public void A_glyph_with_or_without_a_shape_gives_a_visible_frozen_icon_of_16_by_16(string glyph) => WpfThread.Run(() =>
+    {
+        DrawingImage image = Assert.IsType<DrawingImage>(FileIcons.Draw(glyph, Colors.Red));
+        Assert.True(image.IsFrozen);
+        Assert.Equal(16, image.Width);
+        Assert.Equal(16, image.Height);
+        GeometryDrawing shape = Assert.IsType<GeometryDrawing>(Assert.IsType<DrawingGroup>(image.Drawing).Children[1]);
+        Assert.Equal(Colors.Red, Assert.IsType<SolidColorBrush>(shape.Brush).Color);
+        Assert.False(shape.Bounds.IsEmpty);
+        Assert.True(new Rect(0, 0, 16, 16).Contains(shape.Bounds));
+    });
 
     [Fact]
     public void The_tab_icon_setting_is_on_by_default_and_can_be_turned_off_in_the_catalog()

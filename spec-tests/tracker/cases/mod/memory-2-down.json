@@ -1,0 +1,15 @@
+{
+ "name": "memory-2-down",
+ "says": "0 does nothing",
+ "id": [],
+ "text": [
+  "tracker 1", "format mod", "profile protracker-2.3", "channel 1", "channel 2",
+  "sample 1 file \"s/long.wav\" rate 8363 volume 64", "sample 2 file \"s/long.wav\" rate 8363 volume 32 finetune 2",
+  "sample 3 file \"s/loop.wav\" rate 8363 volume 48 loop 0..64", "sample 4 file \"s/short.wav\" rate 8363 volume 64",
+  "sample 5 empty", "sample 6 file \"s/long.wav\" rate 8363 volume 64 finetune 1",
+  "sample 7 file \"s/loop.wav\" rate 8363 volume 32 loop 0..64", "pattern 0 rows 3 {", "  0 1 C-5 01 ... ... | 2 C-5 01 ... ...",
+  "  1 1 ... .. ... 208 | 2 ... .. ... 208", "  2 1 ... .. ... 200 | 2 ... .. ... ...", "}", "sequence 1 { 0 } speed 3"
+ ],
+ "ticks": 9,
+ "same": [{"channels": [1, 2], "fields": ["level", "hertz", "sample", "position", "volume", "pan"], "from": 0, "to": 1000000}]
+}

@@ -21,7 +21,7 @@ public sealed partial class AssistantTools
 
     private static readonly HashSet<string> AssetExtensions = new(StringComparer.OrdinalIgnoreCase)
     {
-        ".wav", ".mp3", ".flac", ".ogg", ".aif", ".aiff", ".sf2", ".sfz", ".mid", ".midi",
+        ".wav", ".mp3", ".flac", ".ogg", ".aif", ".aiff", ".sf2", ".sfz", ".mid", ".midi", ".mod", ".nst", ".m15", ".stk", ".wow", ".s3m", ".xm", ".it", ".mptm",
     };
 
     private static JsonObject BuildTool() => Editing(Tool(

@@ -27,7 +27,7 @@ public sealed class SongTemplatesTests
     public void The_blank_song_has_no_block_and_the_others_end_in_a_mixer_and_a_master()
     {
         Assert.Empty(Parser.Parse(SongTemplates.Text("blank", "x", 100, 1), Spec).Blocks);
-        foreach (string id in new[] { "loop", "demo", "full", "advanced" })
+        foreach (string id in new[] { "loop", "beat", "demo", "full", "advanced" })
         {
             string text = SongTemplates.Text(id, "x", 100, 1);
             Assert.Contains("\nmixer console {", text, StringComparison.Ordinal);
@@ -43,6 +43,38 @@ public sealed class SongTemplatesTests
         Assert.Equal("loop", SongTemplates.Find("nope").Id);
         Assert.Equal(StarterSong.Text("x", "100", "1"), SongTemplates.Text("loop", "x", 100, 1));
         Assert.Equal(StarterSong.Text("x", "100", "1"), SongTemplates.Text("nope", "x", 100, 1));
+    }
+
+    [Fact]
+    public void The_beat_has_one_rack_of_four_channels_with_empty_steps_and_needs_no_file()
+    {
+        AmpleDocument doc = Parser.Parse(SongTemplates.Text(SongTemplates.BeatId, "x", 130, 1), Spec);
+        BlockNode rack = Assert.Single(doc.Blocks, b => b.Type == "drums");
+        string pattern = rack.Parameters.Single(p => p.Name == "pattern").Value;
+        Assert.Equal(["kick", "clap", "hat", "snare"], pattern.Split(' ', StringSplitOptions.RemoveEmptyEntries).Select(v => v.Split(':')[0]).ToArray());
+        Assert.All(pattern.Split(' ', StringSplitOptions.RemoveEmptyEntries), v => Assert.Equal(new string('.', 16), v.Split(':')[1]));
+        Assert.DoesNotContain(doc.Blocks, b => b.Type is "gm" or "sample" || b.Parameters.Any(p => p.Name == "file"));
+    }
+
+    [Fact]
+    public void The_beat_reads_without_a_warning_and_after_four_clicks_the_kick_is_on_every_beat()
+    {
+        string text = SongTemplates.Text(SongTemplates.BeatId, "x", 130, 1), clicked = text.Replace("kick:................", "kick:x...x...x...x...", StringComparison.Ordinal);
+        Assert.NotEqual(text, clicked);
+        foreach (string song in new[] { text, clicked })
+        {
+            AmpleDocument doc = Parser.Parse(song, Spec);
+            string said = string.Join("; ", doc.Diagnostics.Where(d => d.Severity is Severity.Error or Severity.Warning || d.Code == "L007").Select(d => $"{d.Code} line {d.Line}: {d.Message}"));
+            Assert.True(said.Length == 0, said);
+        }
+    }
+
+    [Fact]
+    public void A_template_can_stand_in_front_and_the_others_keep_their_order()
+    {
+        Assert.Equal(SongTemplates.BeatId, SongTemplates.WithFirst(SongTemplates.BeatId)[0].Id);
+        Assert.Equal(SongTemplates.All.Count, SongTemplates.WithFirst(SongTemplates.BeatId).Count);
+        Assert.Equal(SongTemplates.All.Where(t => t.Id != SongTemplates.BeatId).Select(t => t.Id), SongTemplates.WithFirst(SongTemplates.BeatId).Skip(1).Select(t => t.Id));
     }
 
     [Fact]

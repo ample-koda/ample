@@ -52,23 +52,28 @@ const rawOf = (unit, value) => {
   return clamp(value, 0, 127);
 };
 
+// a level in dB with decimals (twin of ClipControls.RawCenti): hundredths of a dB, to the nearest tenth
+const rawLevel = (db) => controllerForAttenuation(Math.floor((Math.round(-clamp(db, -96, 0) * 100) + 5) / 10));
+
 /**
  * The events [{ sample, value }] of one controller over the take (twin of ClipControls.Events), or null for a form this port does not read.
  * ctlPoints: the points of the controls the song binds (`ctl:name` in the engine, ControlBinding.Points) as a Map or an object, name to [{ sample, value }], with the sample on the
- * timeline of the song.
+ * timeline of the song. decimals: a dB value is read with its decimals (ample 4, ClipLevels in C#); without it such a number gives no event and such a curve is null.
  */
-export function ccEvents(text, unit, firstBar, samplesPerBar, rate, length, ctlPoints = null) {
+export function ccEvents(text, unit, firstBar, samplesPerBar, rate, length, ctlPoints = null, decimals = false) {
   const t = plain(Array.isArray(text) ? '' : text);
   if (unit === 'onoff' && (t === 'on' || t === 'off')) return [{ sample: 0, value: t === 'on' ? 127 : 0 }];
   if (/^[+-]?\d+$/.test(t)) return [{ sample: 0, value: rawOf(unit, Number(t)) }];
+  const level = decimals && unit === 'db';
+  if (level && /^[+-]?(\d+\.\d*|\.\d+)$/.test(t)) return [{ sample: 0, value: rawLevel(Number(t)) }];
   if (length <= 0) return [];
   // the points of a control (a ctl: binding in the engine), a random or walk curve, or auto, lfo and env
   const bound = /^ctl:/.test(t) ? (ctlPoints instanceof Map ? ctlPoints.get(t) : ctlPoints?.[t]) : null;
   const written = Array.isArray(text) ? text : bound;
   const points = written ? (written.length ? written : null)
-    : isRandomCurve(t) ? randomCurvePoints(t, samplesPerBar, rate) : panPoints(t, samplesPerBar, rate);
+    : isRandomCurve(t) ? randomCurvePoints(t, samplesPerBar, rate) : panPoints(t, samplesPerBar, rate, level);
   if (!points) return null;
-  const curve = curveAt(points, firstBar, samplesPerBar, length, (v) => rawOf(unit, v)), events = [{ sample: 0, value: curve[0] }];
+  const curve = curveAt(points, firstBar, samplesPerBar, length, (v) => (level ? rawLevel(v) : rawOf(unit, v))), events = [{ sample: 0, value: curve[0] }];
   for (let i = 32; i < length; i += 32) if (curve[i] !== events[events.length - 1].value) events.push({ sample: i, value: curve[i] });
   return events;
 }
@@ -86,7 +91,7 @@ export function readCcLanes(controls, firstBar, samplesPerBar, rate, length, ctl
   const lanes = new Map();
   for (const entry of controls) {
     if (!(entry.cc >= 0 && entry.cc <= 127)) continue;
-    const events = ccEvents(entry.value, entry.unit ?? 'raw', firstBar, samplesPerBar, rate, length, ctlPoints);
+    const events = ccEvents(entry.value, entry.unit ?? 'raw', firstBar, samplesPerBar, rate, length, ctlPoints, entry.decimals === true);
     if (!events?.length) continue;
     // the events, not a value per frame (a take of 5 minutes at 44.1 kHz would hold 13 MB per controller)
     lanes.set(entry.cc, { starts: Int32Array.from(events, (e) => clamp(e.sample, 0, length)), values: Uint8Array.from(events, (e) => clamp(e.value, 0, 127)), length, last: 0 });

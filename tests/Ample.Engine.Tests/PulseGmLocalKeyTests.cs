@@ -50,6 +50,7 @@ public sealed class PulseGmLocalKeyTests(ITestOutputHelper output)
     }
 
     [Fact]
+    [Trait("Speed", "Slow")]
     public async Task The_twin_of_a_gm_block_through_the_planner_is_Builds_take_whole_and_from_the_middle()
     {
         using Made m = await Build(Song(Chords));
@@ -63,6 +64,7 @@ public sealed class PulseGmLocalKeyTests(ITestOutputHelper output)
     }
 
     [Fact]
+    [Trait("Speed", "Slow")]
     public async Task The_planner_with_a_ledger_serves_every_bar_of_a_gm_block_as_Build_made_it()
     {
         using Made m = await Build(Song(Chords));
@@ -81,6 +83,7 @@ public sealed class PulseGmLocalKeyTests(ITestOutputHelper output)
     [Theory]
     [InlineData("chord", "Am F C G Am F C G", "Am F C G Am F C E")]
     [InlineData("first chord", "Am F C G Am F C G", "Dm F C G Am F C G")]
+    [Trait("Speed", "Slow")]
     public async Task A_note_anywhere_changes_every_key_because_the_level_belongs_to_the_whole_take(string label, string before, string after)
     {
         using EngineRig rig = await EngineRig.CreateAsync();
@@ -102,6 +105,7 @@ public sealed class PulseGmLocalKeyTests(ITestOutputHelper output)
     }
 
     [Fact]
+    [Trait("Speed", "Slow")]
     public async Task A_changed_value_or_a_changed_font_changes_the_key_and_an_unchanged_one_does_not()
     {
         using EngineRig rig = await EngineRig.CreateAsync();

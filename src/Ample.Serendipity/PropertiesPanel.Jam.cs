@@ -40,7 +40,7 @@ public sealed partial class PropertiesPanel
     {
         string value = song.Parsed?.Blocks.FirstOrDefault(b => b.Name == name)?.Parameters.LastOrDefault(p => p.Name == parameter)?.Value.Trim() ?? string.Empty;
         PianoRollView roll = new();
-        roll.Show(value.Trim('"'), song.Parsed?.Project?.BeatsPerBar ?? 4, 4);
+        roll.Show(value.Trim('"'), RollBars.Of(song.Parsed?.Project, song.Parsed?.Blocks.FirstOrDefault(b => b.Name == name)), 4);
         roll.NotesChanged += text => song.SetParameter(name, parameter, "\"" + text + "\"");
         return new Window
         {

@@ -9,8 +9,15 @@
 /** Seconds of one bar. */
 export const barSeconds = (tempo, beatsPerBar = 4) => (beatsPerBar * 60) / (Number(tempo) > 0 ? Number(tempo) : 120);
 
-/** The loop of bars a..b (inclusive, `{ firstBar, bars }`) in a take that starts at bar `takeFirstBar`: { start, end } in seconds. */
-export function barsLoop(range, barSec, takeFirstBar = 1) {
+/**
+ * The loop of bars a..b (inclusive, `{ firstBar, bars }`) in a take that starts at bar `takeFirstBar`: { start, end } in seconds. In a song with later tempos
+ * or meters the bars are not of one length: `secondsAt(bar)` (SongPlaces) then says where they are.
+ */
+export function barsLoop(range, barSec, takeFirstBar = 1, secondsAt = null) {
+  if (secondsAt) {
+    const zero = secondsAt(takeFirstBar), from = Math.max(0, secondsAt(range.firstBar) - zero);
+    return { start: from, end: Math.max(from, secondsAt(range.firstBar + range.bars) - zero) };
+  }
   const start = (range.firstBar - takeFirstBar) * barSec;
   return { start: Math.max(0, start), end: Math.max(0, start) + range.bars * barSec };
 }

@@ -57,7 +57,7 @@ public sealed partial class SongDocument
         string text = checkedText ?? editor.Text, root = ProjectRoot;
         SpecData spec = Spec;
         int rate = BuildEngine.Clock(doc).Rate;
-        double tempo = doc.Project?.Tempo is > 0 and { } t ? t : 120, seconds = Math.Max(0.1, play.Beats * 60 / tempo);
+        double tempo = SongPlaces.TempoOf(doc.Project, block) is > 0 and var t ? t : 120, seconds = Math.Max(0.1, play.Beats * 60 / tempo);
         (byte[]? wav, string? why) = await Task.Run(() => play.Kind == "note" ? NoteWav(spec, root, doc, block, play, rate, seconds) : LanesWav(text, block, play, rate, seconds));
         if (mine != valueTicket) return;
         if (wav is null && play.Kind != "note") { StatusChanged?.Invoke($"Cannot play: {why}."); return; }

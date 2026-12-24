@@ -51,6 +51,7 @@ public sealed class CgStageTests
     [InlineData("slt")]
     [InlineData("rms")]
     [InlineData("awb")]
+    [Trait("Speed", "Slow")]
     public void The_states_the_frames_and_the_parameter_tracks_equal_the_pinned_program_on_every_line(string voice)
     {
         FliteCgEngine engine = new(Load(voice));

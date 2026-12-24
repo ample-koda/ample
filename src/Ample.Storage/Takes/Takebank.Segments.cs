@@ -44,12 +44,21 @@ public sealed partial class Takebank
     {
         EnsureWritable();
         ArgumentNullException.ThrowIfNull(key);
+
+        // through the writers of its disk, before the takes that wait there (plan D step 7, Q7): live playback and a build share the disk
+        string? into = ChooseRoot();
+        return Writers.Run(into ?? WriteFolder(), () => PutSegmentNow(key, start, end, channels, data, into), live: true);
+    }
+
+    private SegmentPut PutSegmentNow(string key, long start, long end, int channels, ReadOnlyMemory<byte> data, string? into)
+    {
         lock (segmentGate)
         {
             FlushSegmentTouches();   // a use noted before this put is older than it
             string id = "sha256:" + Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(data.Span));
             bool existed = DataExists(id);
-            string dataId = PutBufferAsync(data).AsTask().GetAwaiter().GetResult();   // under the gate: a put is not a long-running async wait
+            ValueTask<string> put = PutBufferAsync(data, TakeStore.AsConfigured, CancellationToken.None, into: into);
+            string dataId = put.AsTask().GetAwaiter().GetResult();   // under the gate: a put is not a long-running async wait
             Run(c =>
             {
                 using SqliteTransaction tx = c.BeginTransaction();
@@ -257,7 +266,7 @@ public sealed partial class Takebank
     // called under the gate after the owner row is gone: the file is deleted only when no other segment and no take uses it (a damaged one also when a take names it)
     private long FreeIfUnowned(string dataId, bool damaged)
     {
-        if (IsOwnedBySegment(dataId)) return 0;
+        if (IsOwnedBySegment(dataId) || PendingTakes.HasData(pendingKey, dataId)) return 0;   // a pending take names it too (plan D step 6)
         bool counted = !IsUsedByTake(dataId);
         if (!counted && !damaged) return 0;
         long size = DiskSizeOfData(dataId);

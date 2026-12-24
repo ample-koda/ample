@@ -54,10 +54,10 @@ const bufferOf = (takeId) => takeCache.getDecoded(`chain:${takeId}`, async () =>
 });
 
 /**
- * Plays the mix of the heard lines for `bars` ({ firstBar, bars }) at `secondsPerBar`. A line without a take is named and the preview asks for a build.
+ * Plays the mix of the heard lines for `bars` ({ firstBar, bars }) at the places of the song (SongPlaces). A line without a take is named and the preview asks for a build.
  * Returns false when nothing could be played.
  */
-export async function playMix(lines, bars, secondsPerBar, maxSeconds = 90) {
+export async function playMix(lines, bars, places, maxSeconds = 90) {
   stopMix();
   stopPlayer();
   const current = guard.begin();   // false once stopped, replaced, or the song changed while the takes loaded
@@ -65,8 +65,9 @@ export async function playMix(lines, bars, secondsPerBar, maxSeconds = 90) {
   if (!chosen.length) { toast('Every line is muted: nothing to hear.'); return false; }
   const missing = chosen.filter((l) => !S.build.takes?.[takeBlockOf(l)]);
   if (missing.length) { toast(`Build first: no take yet for ${missing.map((l) => l.name).join(', ')}.`); return false; }
-  const from = (bars?.firstBar || 1) - 1, count = bars?.bars || Math.max(1, Math.floor(maxSeconds / secondsPerBar));
-  const seconds = Math.min(count * secondsPerBar, maxSeconds);
+  const firstBar = bars?.firstBar || 1, from = places.secondsAt(firstBar);
+  const count = bars?.bars || Math.max(1, Math.floor(places.barsAt(from + maxSeconds) - firstBar + 1e-6));   // without chosen bars: the whole bars that fit
+  const seconds = Math.min(places.lengthOf(firstBar, count), maxSeconds);
   pending = 'playlist';
   notifyPlayer();
   let resumed = null;
@@ -76,7 +77,7 @@ export async function playMix(lines, bars, secondsPerBar, maxSeconds = 90) {
     if (resumed) await Promise.race([resumed, new Promise((r) => setTimeout(r, 1500))]);   // never wait forever on a context the browser keeps suspended; a suspended shared context would play nothing while Stop is enabled
     if (!current()) return false;   // stopped, cleared or replaced while the takes loaded
     context ||= getContext();
-    const rate = decoded[0].sampleRate, length = Math.max(1, Math.floor(seconds * rate)), start = Math.floor(from * secondsPerBar * rate);
+    const rate = decoded[0].sampleRate, length = Math.max(1, Math.floor(seconds * rate)), start = Math.floor(from * rate);
     const mix = context.createBuffer(2, length, rate);
     for (const b of decoded) for (let ch = 0; ch < 2; ch++) {
       const out = mix.getChannelData(ch), src = b.getChannelData(Math.min(ch, b.numberOfChannels - 1));

@@ -51,10 +51,12 @@ public sealed class PulseOptionsTests(ITestOutputHelper output)
     [Theory]
     [InlineData("exact", null, true)]
     [InlineData("dynamic", null, false)]
-    [InlineData("quick", null, false)]
+    [InlineData("quick", null, true)]
+    [InlineData("jam", null, false)]
     [InlineData("dynamic", "on", true)]
+    [InlineData("quick", "off", false)]
     [InlineData("exact", "off", false)]
-    public void Blocks_render_in_parallel_in_exact_and_elsewhere_only_when_asked(string mode, string? said, bool parallel)
+    public void Blocks_render_in_parallel_in_exact_and_quick_and_elsewhere_only_when_asked(string mode, string? said, bool parallel)
     {
         Dictionary<string, string> song = new() { ["pulse.mode"] = mode };
         if (said is not null) song["pulse.parallel"] = said;
@@ -79,6 +81,40 @@ public sealed class PulseOptionsTests(ITestOutputHelper output)
         (int got, string? warning) = PulseOptions.Resolve(project, song).Threads(8, 16);
         Assert.Equal(threads, got);
         Assert.Equal(int.TryParse(said, out int asked) && asked > threads, warning is not null);
+    }
+
+    [Theory]
+    [InlineData("quick", null, "4", 4, 4)]     // the maximum also holds when the song says nothing
+    [InlineData("quick", null, "1", 1, 2)]     // one thread for the blocks; the rough sound keeps the two it needs
+    [InlineData("quick", "on", "1", 1, 2)]
+    [InlineData("exact", null, "1", 1, null)]
+    [InlineData("dynamic", "on", "3", 3, 3)]
+    public void The_maximum_of_the_project_limits_the_threads_of_the_blocks_and_leaves_the_rough_sound_two(string mode, string? said, string most, int blocks, int? rough)
+    {
+        Dictionary<string, string> song = new() { ["pulse.mode"] = mode }, project = new() { ["threads-max"] = most };
+        if (said is not null) song["pulse.parallel"] = said;
+        PulseOptions options = PulseOptions.Resolve(project, song);
+        int threads = options.Threads(8, 16).Threads;
+        Assert.Equal(blocks, threads);
+        Assert.Equal(rough, PulseSession.RoughSound(options, threads)?.Parallelism);
+    }
+
+    [Theory]
+    [InlineData("quick", null, null, 8, 8)]    // nothing said: the physical cores
+    [InlineData("quick", null, null, 1, 2)]    // two at least
+    [InlineData("quick", null, "4", 8, 4)]     // the project's number of threads
+    [InlineData("quick", "off", null, 8, 2)]
+    [InlineData("quick", "3", null, 8, 3)]
+    [InlineData("dynamic", null, null, 8, 2)]
+    [InlineData("dynamic", "on", null, 8, 8)]
+    [InlineData("exact", null, null, 8, null)]
+    public void The_rough_sound_of_quick_is_made_on_the_physical_cores_unless_something_else_is_said(string mode, string? said, string? goal, int cores, int? threads)
+    {
+        Dictionary<string, string> song = new() { ["pulse.mode"] = mode }, project = [];
+        if (said is not null) song["pulse.parallel"] = said;
+        if (goal is not null) project["threads"] = goal;
+        PulseOptions options = PulseOptions.Resolve(project, song);
+        Assert.Equal(threads, PulseSession.RoughSound(options, options.Threads(cores, 16).Threads)?.Parallelism);
     }
 
     [Fact]
@@ -172,6 +208,7 @@ public sealed class PulseOptionsTests(ITestOutputHelper output)
     }
 
     [Fact]
+    [Trait("Speed", "Slow")]
     public async Task What_KeepExact_made_is_read_back_by_the_next_opening_of_the_song_and_is_Builds()
     {
         using EngineRig rig = await EngineRig.CreateAsync();

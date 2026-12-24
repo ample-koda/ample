@@ -17,6 +17,8 @@ namespace Ample.Serendipity;
 /// </summary>
 public partial class MainWindow
 {
+    private static string StopsIt() => KeyMap.Now("debug-stop") is { } keys ? " (" + keys + " stops it)" : string.Empty;
+
     private BreakpointBook? breakpointBook;
     private BuildDebugger? debugger;
     private DebugPanel? debugPanel;
@@ -77,7 +79,7 @@ public partial class MainWindow
     private bool ContinueDebugging()
     {
         if (debugger is null) return false;
-        if (!Step(DebugResume.Continue)) Status.Text = "The Debug build runs (Shift+F5 stops it).";
+        if (!Step(DebugResume.Continue)) Status.Text = "The Debug build runs" + StopsIt() + ".";
         return true;
     }
 
@@ -137,6 +139,7 @@ public partial class MainWindow
     /// <summary>Builds the active song (or the last one) with the debugger: it waits at the breakpoints of the project. While one runs, it goes on instead.</summary>
     private async Task DebugBuildAsync()
     {
+        if (RefusedInLook("Debug build")) return;
         if (session is not { } current) return;
         if (debugger is not null)
         {
@@ -174,7 +177,7 @@ public partial class MainWindow
         CancellationTokenSource both = CancellationTokenSource.CreateLinkedTokenSource(ticket.Token, dbg.Token);
         ShowBuildBusy();
         panel.ShowRunning(name);
-        Status.Text = "Debug build of " + name + "… (Shift+F5 stops it)";
+        Status.Text = "Debug build of " + name + "…" + StopsIt();
         try
         {
             BlockBuildStates states = song.BuildStates;
@@ -262,7 +265,7 @@ public partial class MainWindow
         if (!ReferenceEquals(from, debugger) || from.Current is null) return;   // a pause of a build that has ended or gone on meanwhile
         ShowDebugPanel().ShowPause(pause);
         CodeEditor.ShowPaused(pause.File, pause.Line);
-        Status.Text = $"Waiting at line {pause.Line} of {Path.GetFileName(pause.File)}. F5 continues, F10 steps over, F11 steps into.";
+        Status.Text = $"Waiting at line {pause.Line} of {Path.GetFileName(pause.File)}." + DebugPanel.StepKeys(all: false);
         _ = ShowFileLineAsync(pause.File, pause.Line);
     }
 

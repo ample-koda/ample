@@ -77,6 +77,7 @@ public sealed class MissingKitTests : IDisposable
     [InlineData("ample-legacy-v0.1.32")]
     [InlineData("builtin")]
     [InlineData("kit/tape")]
+    [Trait("Speed", "Slow")]
     public async Task The_built_in_spellings_keep_their_sound_and_give_no_warning(string? kit)
     {
         (short[] samples, string warnings) = await Render(kit);

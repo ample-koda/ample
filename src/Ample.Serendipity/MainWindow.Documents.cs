@@ -3,6 +3,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
+using Ample.Audio.IO;
 using AvalonDock.Controls;
 using AvalonDock.Layout;
 
@@ -80,9 +81,9 @@ public partial class MainWindow
             return;
         }
 
-        AssistantView.Backend = new CodexAssistantBackend(projectRoot, mine, null, () => AssistantOptionsNow(work), tools) { Grants = GrantsNow() };
+        AssistantView.Backend = new CodexAssistantBackend(projectRoot, mine, null, () => AssistantOptionsNow(work, projectRoot), tools) { Grants = GrantsNow() };
         // Koda has its own, so it can answer while the assistant works
-        KodaHelper.Backend = new CodexAssistantBackend(projectRoot, Path.Combine(mine, "koda"), null, () => KodaOptionsNow(work), tools);
+        KodaHelper.Backend = new CodexAssistantBackend(projectRoot, Path.Combine(mine, "koda"), null, () => KodaOptionsNow(work, projectRoot), tools);
     }
 
     /// <summary>What Koda looks at: the selected block, or the selected text of the source, or the file in view.</summary>
@@ -224,11 +225,19 @@ public partial class MainWindow
         KodaHelper.OpenAndExplain();   // as the web: what the documentation and the song say first, a question to the model after it
     }
 
+    /// <summary>A question from the menu of a tracker: Koda comes and is asked it, with the place in the pattern.</summary>
+    private void AskKodaAbout(KodaSubject subject, string question, bool changes)
+    {
+        if (!settings.Assistant.KodaOn) SetKoda(true);
+        KodaHelper.AskAbout(subject, question, changes);
+        Activate();   // the tracker can be in a window of its own, in front of Koda
+    }
+
     /// <summary>What the person chose for the assistant, read for every request: an own sign-in lives in a Codex home next to the work folders.</summary>
     /// <summary>Koda's options: those of the assistant, with Koda's own Codex home when the person chose that.</summary>
-    private AssistantOptions KodaOptionsNow(string work)
+    private AssistantOptions KodaOptionsNow(string work, string project)
     {
-        AssistantOptions options = AssistantOptionsNow(work);
+        AssistantOptions options = AssistantOptionsNow(work, project) with { OwnTools = false };   // Koda is a small helper: the person's own tools stay with the assistant
         return settings.Assistant.KodaIdentity == AssistantSettings.IdentityOwn ? options with { CodexHome = Path.Combine(work, "koda-codex-home") } : options;
     }
 
@@ -246,7 +255,7 @@ public partial class MainWindow
             AssistantSignIn started = await Task.Run(() => signer.StartSignInAsync(CancellationToken.None));
             // only an https address of the sign-in page of OpenAI is opened (the rule of the assistant panel)
             if (ChoiceDialog.Ask(this, "Sign Koda in", "Open the sign-in page and type this code: " + started.Code, ["Open page", "Cancel"]) != 0
-                || !CodexAssistantBackend.IsSignInAddress(started.Url))
+                || !CodexSignIn.IsSignInAddress(started.Url))
             {
                 started.Cancel();
                 return;
@@ -278,7 +287,7 @@ public partial class MainWindow
     private void AssistantPermissionsClick(object sender, RoutedEventArgs e) =>
         new AssistantGrantsWindow(() => settings.Assistant.Grants, grant => KeepGrants([.. settings.Assistant.Grants.Where(g => g != grant)])) { Owner = this }.ShowDialog();
 
-    private AssistantOptions AssistantOptionsNow(string work)
+    private AssistantOptions AssistantOptionsNow(string work, string project)
     {
         AssistantSettings chosen = settings.Assistant;
         return new AssistantOptions(
@@ -286,7 +295,9 @@ public partial class MainWindow
             chosen.Model.Length > 0 ? chosen.Model : null,
             chosen.Effort.Length > 0 ? chosen.Effort : null,
             chosen.Identity == AssistantSettings.IdentityOwn ? Path.Combine(work, "codex-home") : null,
-            chosen.Risk);
+            chosen.Risk,
+            SystemUserSettings.Resolve(AmpleHome.DefaultPath(), SystemUserSettings.CodexOwnTools, project).IsOn,   // read for every request
+            chosen.Sessions == AssistantSettings.SessionsTogether);
     }
 
     /// <summary>The models Codex offered are kept for the list of choices in the settings.</summary>
@@ -336,12 +347,12 @@ public partial class MainWindow
         }
     }
 
-    private IEnumerable<IStudioDocument> OpenDocuments() => DocumentItems().Select(d => (IStudioDocument)d.Content).ToList();
+    internal IEnumerable<IStudioDocument> OpenDocuments() => DocumentItems().Select(d => (IStudioDocument)d.Content).ToList();
 
     private LayoutDocument? ItemOf(IStudioDocument doc) => DocumentItems().FirstOrDefault(d => ReferenceEquals(d.Content, doc));
 
     /// <summary>Gets the document that has the focus, or the last one that had it, or the last open one; null when none is open.</summary>
-    private IStudioDocument? ActiveDocument => activeDocument is { } active && ItemOf(active) is not null ? active : OpenDocuments().LastOrDefault();
+    private IStudioDocument? ActiveDocument => look?.Document is { } shown ? shown : activeDocument is { } active && ItemOf(active) is not null ? active : OpenDocuments().LastOrDefault();
 
     private static string TabTitle(IStudioDocument doc) => Path.GetFileName(doc.Path) + (doc.Dirty ? "*" : string.Empty);
 
@@ -386,10 +397,12 @@ public partial class MainWindow
                 item.IsEnabled = command is not null && command.CanExecute(null);
             }
         };
+        AddHeaderChoices(menu);
         Dock.DocumentContextMenu = menu;
     }
 
-    private static LayoutItem? ItemOfMenu(ContextMenu menu) => (menu.PlacementTarget as FrameworkElement)?.DataContext switch
+    // a right click on the title of a floating window opens the menu without a target: it then carries the tab itself
+    private static LayoutItem? ItemOfMenu(ContextMenu menu) => ((menu.PlacementTarget as FrameworkElement)?.DataContext ?? menu.DataContext) switch
     {
         LayoutItem item => item,
         LayoutContent { } content => content.Root?.Manager?.GetLayoutItemFromModel(content),
@@ -439,6 +452,13 @@ public partial class MainWindow
     /// <summary>Follows the focus: a document that gets it becomes the active one and the tool windows show it.</summary>
     private void ActiveContentChanged(object? sender, EventArgs e)
     {
+        if (Dock.ActiveContent is IStudioDocument && LookOnly)
+        {
+            BackToLook();
+            return;
+        }
+
+        if (Dock.ActiveContent is BranchesView or HistoryGraphView or CompareView) RunHistory(RefreshHistoryAsync);   // another program can have changed the history
         if (Dock.ActiveContent is not IStudioDocument doc || ReferenceEquals(doc, activeDocument)) return;
         activeDocument?.FlushRedux();   // leaving a document ends what was typed in it
         (activeDocument as SongDocument)?.StopRollPreview();   // and the Play of its roll
@@ -495,6 +515,7 @@ public partial class MainWindow
                 ReadSize = current.ReduxSizeAsync,
             };
             reduxView.CleanupRequested += () => _ = CleanupReduxAsync(current);
+            LinkRedux(reduxView);   // the revision a step went into, and back (MainWindow.Branches.cs)
             item = new LayoutDocument { Title = "AMPLE Redux", ToolTip = "The black box of " + current.ProjectRoot, ContentId = "redux", Content = reduxView };
             PlaceItem(item);
         }
@@ -617,6 +638,7 @@ public partial class MainWindow
     {
         foreach (LayoutDocument item in Dock.Layout.Descendents().OfType<LayoutDocument>().Where(d => d.Content is ReduxView).ToList()) item.Close();
         reduxView = null;
+        CloseHistoryTabs();   // they show the history of that project
     }
 
     private void AddDocument(IStudioDocument doc, bool preview = false)
@@ -625,6 +647,8 @@ public partial class MainWindow
         {
             if (doc.Dirty) KeepPreview(doc);   // an edit keeps a preview tab open (H1)
             if (ItemOf(doc) is { } item) item.Title = TabTitle(doc);
+            ShowChanges();
+            ReadChangesSoon();
         };
         WatchDisk(doc);   // M13: the text of the file as the Studio knows it, to see a change by another program
         LayoutDocument item = NewItem(doc);
@@ -701,6 +725,7 @@ public partial class MainWindow
     /// <summary>Closes every document without asking (the person already decided about the changes).</summary>
     private void CloseAllDocuments()
     {
+        LeaveLookOnly();
         foreach (LayoutDocument item in DocumentItems())
         {
             ((IStudioDocument)item.Content).Close();
@@ -730,6 +755,10 @@ public partial class MainWindow
     private async Task<bool> CloseDocumentAsync(LayoutDocument item, bool remember = true)
     {
         if (item.Content is not IStudioDocument doc) return true;
+        if (RefusedInLook("Close a file of the project")) return false;
+        if (!await SettleEditsAsync([doc])) return false;
+        if (ItemOf(doc) is null) return true;   // closed meanwhile
+        if (doc is SongDocument closing && !SettleTake(closing)) return false;   // before the changes: a take that is kept is one
         if (doc.Dirty)
         {
             // plan 101 and plan/native-studio-redux.md: a changed file is never thrown away without a trace
@@ -773,6 +802,7 @@ public partial class MainWindow
         if (ReferenceEquals(doc, activeDocument)) activeDocument = null;
         if (ReferenceEquals(doc, lastSong)) lastSong = OpenDocuments().OfType<SongDocument>().LastOrDefault();
         ShowActive();
+        await DropUntouchedAsync(doc.Path, doc.Text);   // a song that was made at once and never changed goes away again (MainWindow.SongCommands.cs)
         return true;
     }
 }

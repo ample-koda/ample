@@ -6,7 +6,7 @@ import { S, flat } from './store.js';
 import { showMenu } from './ui.js';
 import { playerState } from './player.js';
 import { absolute, parse } from '../lib/notes-model.mjs';
-import { barBeats } from '../lib/meter.mjs';
+import { songPlaces } from './song-time.js';
 import { CAT_AVATAR, avatarValues, parseAvatar, readValue, paramById, visibleLayers } from '../lib/miauw-model.mjs';
 
 const clean = (v) => String(v ?? '').replace(/^"|"$/g, '').trim();
@@ -73,10 +73,10 @@ function tick(now) {
   const st = playerState(), rest = !st.playing;
   if (now - lastTick < (rest ? 80 : innerWidth <= 700 ? 50 : 33)) { frame = requestAnimationFrame(tick); return; }
   lastTick = now;
-  const tempo = Number(S.doc?.project?.tempo) || 120, bar = 1 + (st.time * tempo / (barBeats() * 60)) + ((S.range?.firstBar || 1) - 1);
+  const places = songPlaces(), quarters = places.quartersAt(places.barsAt(places.secondsAt(S.range?.firstBar || 1) + st.time));
   for (const [block, avatar] of open) {
     const made = st.playing && !st.auditionBlock ? notesOf(block) : null;
-    const note = made ? noteAt(made.notes, (bar - 1) * barBeats() * made.ppq) : null;
+    const note = made ? noteAt(made.notes, quarters * made.ppq) : null;
     const params = made?.node.params || flat().nodes.find((n) => n.id === block)?.params || {};
     const state = note
       ? { singing: true, level: 0.35 + 0.65 * (note.velocity / 127), mouth: readValue(paramById('meow'), params.meow), pitch: note.pitch, vibrato: readValue(paramById('vibrato'), params.vibrato) }

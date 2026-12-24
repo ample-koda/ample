@@ -1,3 +1,5 @@
+using Ample.Language;
+
 namespace Ample.Serendipity;
 
 /// <summary>One stem as the main window gives it to the visualiser: a name, the envelope of its built take (null while only live audio exists) and its live peak.</summary>
@@ -45,6 +47,9 @@ public sealed class VisualiserInput
 
     /// <summary>Gets or sets the number of beats in a bar.</summary>
     public int BeatsPerBar { get; set; } = 4;
+
+    /// <summary>Gets or sets the composition line of a song whose tempo or meter changes, or null: its bar lines come from there, not from <see cref="SecondsPerBar"/>.</summary>
+    public ProjectInfo? Map { get; set; }
 }
 
 /// <summary>The state of one stem on the stage.</summary>
@@ -262,6 +267,7 @@ public sealed class VisualiserEngine
     public double SecondsPerBar { get; private set; } = 2;
 
     private SongTimeline? sections;
+    private ProjectInfo? map;   // only when the tempo or the meter of the song changes
 
     /// <summary>Sets the theme (the stem colours follow it).</summary>
     /// <param name="name">The theme name.</param>
@@ -280,12 +286,30 @@ public sealed class VisualiserEngine
     /// <param name="scene">The scene number.</param>
     public void Select(int scene)
     {
-        double? length = Playing ? SceneTransition.LandingLength(Clock, SecondsPerBar, SecondsPerBar / 4) : null;
+        double? length = Playing ? Landing() : null;
         if (Transition.Request(scene, Wall, length))
         {
             sceneNameStart = Wall;
             sceneSince = Clock + (length ?? SceneTransition.DefaultSeconds);
         }
+    }
+
+    // how long a transition that starts now takes to land on a bar line, or else on a beat
+    private double Landing()
+    {
+        if (map is null) return SceneTransition.LandingLength(Clock, SecondsPerBar, SecondsPerBar / 4);
+        double from = Clock + SceneTransition.MinSeconds, bar = BarLine(from) - Clock;
+        if (bar <= SceneTransition.MaxSeconds) return bar;
+        double beat = SongPlaces.SecondsAt(map, SongPlaces.BarsOfQuarters(map, Math.Ceiling(SongPlaces.QuartersAt(map, SongPlaces.BarsAt(map, from)) - 1e-6))) - Clock;
+        return beat >= SceneTransition.MinSeconds - 1e-3 && beat <= SceneTransition.MaxSeconds ? beat : SceneTransition.DefaultSeconds;
+    }
+
+    // the first line of a group of bars (1: every bar line) at or after a time
+    private double BarLine(double seconds, int bars = 1)
+    {
+        if (map is null) return Math.Ceiling(seconds / (SecondsPerBar * bars)) * SecondsPerBar * bars;
+        double at = SongPlaces.BarsAt(map, Math.Max(0, seconds)) - 1;
+        return SongPlaces.SecondsAt(map, 1 + (Math.Ceiling((at / bars) - 1e-6) * bars));
     }
 
     /// <summary>Gets the spectrum at a place across the width, 0..1 (low to high): the live bands, or the levels of the stems when there are none.</summary>
@@ -332,6 +356,7 @@ public sealed class VisualiserEngine
         Playing = input.Playing;
         SecondsPerBar = input.SecondsPerBar > 0 ? input.SecondsPerBar : 2;
         sections = input.Sections;
+        map = SongPlaces.Changes(input.Map) ? input.Map : null;
         SyncStems(input);
         double heard = Playing ? input.Heard : Wall * 0.5;
         if (!double.IsNaN(lastHeard) && Math.Abs(heard - lastHeard) > 0.5)
@@ -582,14 +607,15 @@ public sealed class VisualiserEngine
             if (AutoHoldBars > 0)
             {
                 // a long section does not keep one scene for ever: the change also comes on a bar line after the hold
-                double hold = Math.Max(sceneSince, 0) + (AutoHoldBars * SecondsPerBar);
-                double held = Math.Ceiling((Math.Max(hold, Clock + SceneTransition.MinSeconds) - 1e-6) / SecondsPerBar) * SecondsPerBar;
+                double since = Math.Max(sceneSince, 0);
+                double hold = map is null ? since + (AutoHoldBars * SecondsPerBar) : SongPlaces.SecondsAt(map, SongPlaces.BarsAt(map, since) + AutoHoldBars);
+                double held = BarLine(Math.Max(hold, Clock + SceneTransition.MinSeconds) - 1e-6);
                 if (boundary is not { } next || held < next - (SecondsPerBar / 2)) boundary = held;
             }
         }
         else
         {
-            boundary = Math.Ceiling((Clock + 0.01) / (SecondsPerBar * 8)) * SecondsPerBar * 8;
+            boundary = BarLine(Clock + 0.01, 8);
         }
 
         if (boundary is not { } at) return;

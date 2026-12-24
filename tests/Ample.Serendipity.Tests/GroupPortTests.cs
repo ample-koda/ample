@@ -94,7 +94,7 @@ public sealed class GroupPortTests
         Assert.False(BlockGraphView.TakesNewLinks(card));
         Assert.Contains("Show all ports to connect.", card.InputTips[0], StringComparison.Ordinal);
 
-        GraphNode back = BlockGroups.Shown(graph, BlockGroups.SetPortsCollapsed([shut], "g", false), null).Nodes.Single(n => n.Name == "g");
+        GraphNode back = BlockGroups.Shown(graph, [shut with { PortsCollapsed = false }], null).Nodes.Single(n => n.Name == "g");
         Assert.True(BlockGraphView.TakesNewLinks(back));
         Assert.Equal("notes", back.InputLabel(Assert.Single(back.Inputs)));
         Assert.Equal("p", back.OutputBlock(Assert.Single(back.Outputs)));
@@ -103,11 +103,11 @@ public sealed class GroupPortTests
     [Fact]
     public void Collapsed_ports_are_kept_in_the_view_block()
     {
-        string text = BlockGroups.Write(Song, BlockGroups.SetPortsCollapsed([Pianos], "g", true));
+        string text = ViewEdits.CollapsePorts(Song + "\nview {\n  group g {\n    title \"Pianos\"\n    member p\n    member q\n  }\n}\n", "g", true).Text!;
         Assert.Contains("    collapsedPorts true\n", text, StringComparison.Ordinal);
         BoardGroup read = Assert.Single(BlockGroups.FromView(ViewLines.Parse(text)));
         Assert.True(read.PortsCollapsed);
-        string open = BlockGroups.Write(text, BlockGroups.SetPortsCollapsed([read], "g", false));
+        string open = ViewEdits.CollapsePorts(text, "g", false).Text!;
         Assert.Contains("    collapsedPorts false\n", open, StringComparison.Ordinal);
     }
 
@@ -130,6 +130,34 @@ public sealed class GroupPortTests
         Assert.False(shown.RealLinks.ContainsKey(line));
         Assert.Equal("2 links: c.notes → notes · p; c.notes → notes · q", shown.LinkTips[line]);
         Assert.Equal("8 links: a; a; a; a; a; a; …", BlockGroups.ManyTip([.. Enumerable.Repeat("a", 8)]));
+    }
+
+    [Fact]
+    public void The_cursor_says_that_a_collapsed_point_takes_no_link_and_an_open_one_does()
+    {
+        BlockGraph graph = BlockGraph.From(Parser.Parse(Song, Spec(), new ParseOptions { RequireProjectLine = false }), Spec());
+        System.Windows.Input.Cursor? Over(bool collapsed, bool empty = false)
+        {
+            BlockGraph shown = BlockGroups.Shown(graph, [Pianos with { PortsCollapsed = collapsed }], null);
+            System.Windows.Input.Cursor? cursor = null;
+            WpfThread.Run(() =>
+            {
+                BlockGraphView board = new();
+                board.Measure(new System.Windows.Size(900, 700));
+                board.Arrange(new System.Windows.Rect(0, 0, 900, 700));
+                board.Show(shown);
+                GraphNode card = shown.Nodes.Single(n => n.Name == "g");
+                System.Windows.Rect box = board.CardRect("g")!.Value;
+                (double x, double y) = card.OutputAt(card.Outputs[0], box.X, box.Y)!.Value;
+                board.UpdateHover(empty ? new System.Windows.Point(3000, 3000) : board.BoardTransform.Transform(new System.Windows.Point(x, y)));
+                cursor = board.Cursor;
+            });
+            return cursor;
+        }
+
+        Assert.Equal(System.Windows.Input.Cursors.No, Over(collapsed: true));
+        Assert.Equal(System.Windows.Input.Cursors.Hand, Over(collapsed: false));
+        Assert.Null(Over(collapsed: true, empty: true));
     }
 
     private static readonly double[] Fractions = [0.5, 0.3, 0.7, 0.2, 0.8];

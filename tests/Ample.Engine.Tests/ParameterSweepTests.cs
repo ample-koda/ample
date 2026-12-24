@@ -160,6 +160,7 @@ public sealed class ParameterSweepTests
     }
 
     [Fact]
+    [Trait("Speed", "Slow")]
     public async Task Every_effect_parameter_changes_the_sound_and_its_default_equals_omitting_it()
     {
         (SortedDictionary<string, string> found, int swept) = await SweepAsync();

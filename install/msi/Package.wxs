@@ -12,7 +12,7 @@
   Windows Studio, Ample.Serendipity.exe with its dlls and the LAME dll of the MP3 export). At least one of Web and Native must stay: the feature page
   does not go on without one (AmpleUI.wxs), and a silent install without one is refused after costing (StudioCheck.wxi is the rule).
   Build: install/msi/build-msi.ps1 (WiX 6). Variables: Version (a.b.c), SourceDir (the unpacked win-x64 folder), HasHub, HasNative,
-  StudioDir (the staged files of the native Studio).
+  StudioDir (the staged files of the native Studio), HasVlc, VlcDir (the VLC plugin folder of install/msi/build-vlc.ps1).
 -->
 <Wix xmlns="http://wixtoolset.org/schemas/v4/wxs" xmlns:util="http://wixtoolset.org/schemas/v4/wxs/util">
   <?include StudioCheck.wxi ?>
@@ -39,6 +39,7 @@
           <Directory Id="INSTALLFOLDER" Name="msi">
             <Directory Id="HUBFOLDER" Name="hub" />
             <Directory Id="WEBFOLDER" Name="web" />
+            <Directory Id="VLCFOLDER" Name="vlc-plugin" />
           </Directory>
         </Directory>
       </Directory>
@@ -111,6 +112,49 @@
         <RemoveFolder Id="RemoveAmpleMenuFolder4" On="uninstall" />
         <RegistryValue Root="HKCU" Key="Software\AMPLE\msi" Name="menu-native" Type="integer" Value="1" KeyPath="yes" />
       </Component>
+      <!-- The file types of the tracker, for this user only. A .ampletracker is a file of AMPLE and opens in the Studio. The five module types belong to other programs too: they
+           only get "AMPLE Serendipity" in their Open with list, the program that opens them stays the one it was, and the setup asks nothing. They are part of this feature, so an
+           update keeps them with it and an uninstall removes exactly these values. The test is file-types.test.mjs. -->
+      <Component Id="TrackerTypesComponent" Directory="INSTALLFOLDER" Guid="2c7e5b14-9d36-4b0f-8a61-f4d2c1957e3a">
+        <RegistryValue Root="HKCU" Key="Software\AMPLE\msi" Name="file-types" Type="integer" Value="1" KeyPath="yes" />
+        <RegistryKey Root="HKCU" Key="Software\Classes\AMPLE.Tracker.1">
+          <RegistryValue Type="string" Value="AMPLE tracker text" />
+          <RegistryValue Name="AppUserModelID" Type="string" Value="AMPLE.Serendipity" />
+          <RegistryValue Key="DefaultIcon" Type="string" Value="&quot;[INSTALLFOLDER]Ample.Serendipity.exe&quot;,0" />
+          <RegistryValue Key="shell\open" Name="FriendlyAppName" Type="string" Value="AMPLE Serendipity" />
+          <RegistryValue Key="shell\open\command" Type="string" Value="&quot;[INSTALLFOLDER]Ample.Serendipity.exe&quot; &quot;%1&quot;" />
+        </RegistryKey>
+        <RegistryKey Root="HKCU" Key="Software\Classes\AMPLE.Module.1">
+          <RegistryValue Type="string" Value="Tracker module" />
+          <RegistryValue Name="AppUserModelID" Type="string" Value="AMPLE.Serendipity" />
+          <RegistryValue Key="DefaultIcon" Type="string" Value="&quot;[INSTALLFOLDER]Ample.Serendipity.exe&quot;,0" />
+          <RegistryValue Key="shell\open" Name="FriendlyAppName" Type="string" Value="AMPLE Serendipity" />
+          <RegistryValue Key="shell\open\command" Type="string" Value="&quot;[INSTALLFOLDER]Ample.Serendipity.exe&quot; &quot;%1&quot;" />
+        </RegistryKey>
+        <RegistryValue Root="HKCU" Key="Software\Classes\.ampletracker" Type="string" Value="AMPLE.Tracker.1" />
+        <RegistryValue Root="HKCU" Key="Software\Classes\.ampletracker" Name="PerceivedType" Type="string" Value="text" />
+        <RegistryValue Root="HKCU" Key="Software\Classes\.ampletracker\OpenWithProgids" Name="AMPLE.Tracker.1" Type="string" Value="" />
+        <RegistryValue Root="HKCU" Key="Software\Classes\.mod\OpenWithProgids" Name="AMPLE.Module.1" Type="string" Value="" />
+        <RegistryValue Root="HKCU" Key="Software\Classes\.s3m\OpenWithProgids" Name="AMPLE.Module.1" Type="string" Value="" />
+        <RegistryValue Root="HKCU" Key="Software\Classes\.xm\OpenWithProgids" Name="AMPLE.Module.1" Type="string" Value="" />
+        <RegistryValue Root="HKCU" Key="Software\Classes\.it\OpenWithProgids" Name="AMPLE.Module.1" Type="string" Value="" />
+        <RegistryValue Root="HKCU" Key="Software\Classes\.mptm\OpenWithProgids" Name="AMPLE.Module.1" Type="string" Value="" />
+      </Component>
+    </Feature>
+<?endif?>
+
+<?if $(HasVlc) = 1?>
+    <!-- The VLC plugin (alpha, plan/vlc/PLAN.md): off by default. Three builds of the module (VLC 3 64-bit, VLC 3 32-bit, VLC 4 64-bit) in
+         vlc-plugin\plugins\<target>, the host in vlc-plugin\ample. VLC finds the modules through VLC_PLUGIN_PATH of this user: the folder is added at the end
+         of the value the variable already has (another program's folders stay), and an uninstall takes away only this folder. Each VLC loads the build
+         that fits it and skips the others with a line in its log. The Tune-up can also copy the plugin into an installed VLC (system-wide, UAC). -->
+    <Feature Id="VlcPlugin" Title="VLC plugin (alpha)" Level="2" AllowAdvertise="no"
+             Description="Lets VLC 3 and VLC 4 play AMPLE songs (.amplet, .ampletx) through AMPLE itself. Alpha: it works, and it may still change. Settings are on the VLC page of the AMPLE Tune-up.">
+      <Files Include="$(VlcDir)\**" Directory="VLCFOLDER" />
+      <Component Id="VlcPathComponent" Directory="VLCFOLDER" Guid="5d0c7b3e-2a41-4f6e-9b8d-7c1e0f3a6b52">
+        <RegistryValue Root="HKCU" Key="Software\AMPLE\msi" Name="feature-vlc" Type="integer" Value="1" KeyPath="yes" />
+        <Environment Id="VlcPluginPath" Name="VLC_PLUGIN_PATH" Value="[VLCFOLDER]plugins" Action="set" Part="last" Separator=";" System="no" Permanent="no" />
+      </Component>
     </Feature>
 <?endif?>
 
@@ -137,6 +181,7 @@
     <Property Id="WEB_MENU"><RegistrySearch Id="WebMenu" Root="HKCU" Key="Software\AMPLE\msi" Name="menu-studio-cli" Type="raw" /></Property>
     <Property Id="WEB_MENU2"><RegistrySearch Id="WebMenu2" Root="HKCU" Key="Software\AMPLE\msi" Name="menu-studio" Type="raw" /></Property>
     <Property Id="NATIVE_MARK"><RegistrySearch Id="NativeMark" Root="HKCU" Key="Software\AMPLE\msi" Name="menu-native" Type="raw" /></Property>
+    <Property Id="VLC_MARK"><RegistrySearch Id="VlcMark" Root="HKCU" Key="Software\AMPLE\msi" Name="feature-vlc" Type="raw" /></Property>
     <Property Id="AUTOSTART_MARK"><RegistrySearch Id="AutostartMark" Root="HKCU" Key="Software\Microsoft\Windows\CurrentVersion\Run" Name="AMPLE Hub" Type="raw" /></Property>
     <!-- what the web entry starts (set after costing, see the component WebShortcutComponent) -->
     <Property Id="WEBSTART_TARGET" Value="ample" />
@@ -150,6 +195,7 @@
 <?endif?>
     <SetProperty Id="WEB_SEL" Value="1" Sequence="ui" After="AppSearch" Condition="$(WebWas)" />
     <SetProperty Id="NATIVE_SEL" Value="1" Sequence="ui" After="AppSearch" Condition="$(NativeWas)" />
+    <SetProperty Id="VLC_SEL" Value="1" Sequence="ui" After="AppSearch" Condition="$(VlcWas)" />
     <SetProperty Id="AUTOSTART_SEL" Value="1" Sequence="ui" After="AppSearch" Condition="$(AutostartWas) OR NOT ($(WebWas))" />
 
     <Binary Id="AmpleCa" SourceFile="$(CaDll)" />

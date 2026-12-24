@@ -7,7 +7,7 @@ namespace Ample.Audio.Voice;
 public static partial class SynthEngine
 {
     /// <summary>A chain of a take: its segments, its amplifier envelope, the frames of the take it sounds in and its fade at the end.</summary>
-    internal sealed record ChainPlan(List<int> Chain, EnvelopeSpec Amp, long From, long To, long LastEnd, long Declick);
+    internal sealed record ChainPlan(List<int> Chain, EnvelopeSpec Amp, long From, long To, long LastEnd, long Declick, long FadeAt = long.MaxValue, long FadeFrames = 0);
 
     /// <summary>A take of a synth 2.0 as the build plays it: what it was prepared from and its chains in the order the build adds them.</summary>
     internal sealed record Take(Prepared? P, IReadOnlyList<ChainPlan> Chains, int Frames);
@@ -23,7 +23,7 @@ public static partial class SynthEngine
     /// A twin of a float take (ample 2 with takes float, <see cref="FloatTake.Makes(string, bool, FloatMode)"/>) gives the float samples of the take to <see cref="RenderFloat"/>, each
     /// frame cast to float as the build writes it, and to <see cref="Render"/> the 16-bit step a 16-bit block reads from that take (<see cref="FloatTake.Round"/>).
     /// </summary>
-    internal sealed class TakeStream : IRetunableInstrument, IFloatInstrument
+    internal sealed class TakeStream : IRetunableInstrument, IFloatInstrument, Ample.Audio.Live.IPreparedNotes
     {
         // chains of the twin this one took over from that still sound (plan/pulse-live P2), with the frame their chain ends at
         private const int MostCarried = 64;
@@ -40,11 +40,12 @@ public static partial class SynthEngine
         private int next;
         private long position;
 
-        // the chains made ahead: 0 none, 1 being made, 2 ready, 3 taken by the audio thread (or made there)
-        private const int None = 0, Making = 1, Ready = 2, Taken = 3;
+        // the chains made ahead, one slot per chain: null none, the mark of the pass that makes it, its voice once made, or Taken by the audio thread (or made
+        // there). A pass hands its voice over only into the slot that still holds its own mark (plan D step 10, piece 3): a pass held up while the twin went to
+        // another place found its slot made again by another pass, wrote its voice over that one and emptied the slot, so the chain was late
+        private static readonly object Taken = new();
         private const int MostReady = 8;
-        private readonly int[] state;
-        private readonly ChainVoice?[] ready;
+        private readonly object?[] slots;
         private long late;
 
         // live notes: made off the audio thread, queued in the order the keys were pressed and let go, played beside the take
@@ -66,8 +67,7 @@ public static partial class SynthEngine
             byFrom = [.. Enumerable.Range(0, take.Chains.Count).OrderBy(i => take.Chains[i].From).ThenBy(i => i)];
             voices = new ChainVoice?[take.Chains.Count];
             active = new List<int>(take.Chains.Count);
-            state = new int[take.Chains.Count];
-            ready = new ChainVoice?[take.Chains.Count];
+            slots = new object?[take.Chains.Count];
             if (take.Chains.Count > 0) ChainPreparer.Register(this);
         }
 
@@ -99,26 +99,32 @@ public static partial class SynthEngine
             if (take.P is null) return;
             long horizon = Position + (take.P.Rate / 2);
             int made = 0;
+            Maker? mine = null;
             for (int j = Volatile.Read(ref next); j < byFrom.Length && made < MostReady; j++)
             {
                 int c = byFrom[j];
                 ChainPlan plan = take.Chains[c];
                 if (plan.From >= horizon) break;
-                if (Volatile.Read(ref state[c]) == Ready) made++;
-                if (Interlocked.CompareExchange(ref state[c], Making, None) != None) continue;
-                ChainVoice voice = new(take.P, plan.Chain, plan.Amp, plan.From, plan.To - plan.From, plan.LastEnd, plan.Declick, MaxPiece);
-                Volatile.Write(ref ready[c], voice);
-                if (Interlocked.CompareExchange(ref state[c], Ready, Making) != Making)
-                {
-                    voice.Dispose();   // taken or dropped by the audio thread meanwhile
-                    Volatile.Write(ref ready[c], null);
-                }
-                else
+                if (Volatile.Read(ref slots[c]) is ChainVoice) made++;
+                mine ??= new Maker();
+                if (Interlocked.CompareExchange(ref slots[c], mine, null) is not null) continue;
+                ChainVoice voice = VoiceOf(plan);
+                MadeAhead?.Invoke(c, false);
+                if (Interlocked.CompareExchange(ref slots[c], voice, mine) == mine)
                 {
                     made++;
                 }
+                else
+                {
+                    voice.Dispose();   // taken by the audio thread meanwhile, or the twin went to another place: the slot is no longer this pass's
+                }
+
+                MadeAhead?.Invoke(c, true);
             }
         }
+
+        /// <summary>Gets or sets a seam for a test: called with a chain and false when its voice is made ahead and not handed over yet, and with true once it is.</summary>
+        internal Action<int, bool>? MadeAhead { get; set; }
 
         /// <summary>True while the thread of <see cref="ChainPreparer"/> is making the voice of a chain that starts soon (for a test that must not race with it).</summary>
         internal bool AheadIsBeingMade()
@@ -127,7 +133,7 @@ public static partial class SynthEngine
             long horizon = Position + (take.P.Rate / 2);
             for (int j = Volatile.Read(ref next); j < byFrom.Length && take.Chains[byFrom[j]].From < horizon; j++)
             {
-                if (Volatile.Read(ref state[byFrom[j]]) == Making) return true;
+                if (Volatile.Read(ref slots[byFrom[j]]) is Maker) return true;
             }
 
             return false;
@@ -139,7 +145,25 @@ public static partial class SynthEngine
         /// <inheritdoc/>
         public bool NoteOn(int pitch, int velocity)
         {
-            if (take.P is not { } p) return false;
+            if (PrepareLive(pitch, velocity) is not { } made) return false;
+            StartLive(made);
+            return true;
+        }
+
+        /// <summary>A live note ready to start: its voice, its key and the length of its release.</summary>
+        private sealed record LiveChain(ChainVoice Voice, int Pitch, long ReleaseFrames);
+
+        /// <inheritdoc/>
+        public void StartLive(object made)
+        {
+            LiveChain chain = (LiveChain)made;
+            events.Enqueue((chain.Voice, chain.Pitch, chain.ReleaseFrames));
+        }
+
+        /// <inheritdoc/>
+        public object? PrepareLive(int pitch, int velocity)
+        {
+            if (take.P is not { } p) return null;
             int key = Math.Clamp(pitch, 0, 127), vel = Math.Clamp(velocity, 1, 127);
             // a held note of its own: one segment from frame 0 whose gate the key closes, the patch and files of the take, no curves of the song
             VoiceSegment segment = new(0, 0, long.MaxValue, long.MaxValue, key, vel, false, -1, false);
@@ -149,8 +173,7 @@ public static partial class SynthEngine
                 p.Tables, p.Samples, p.OperatorSamples, null, null);
             EnvelopeSpec amp = p.Patch.Amp;
             long release = (long)Math.Ceiling(((Math.Max(0, amp.Release) * 4) + (amp.NoteEnd == "nectar" ? EnvelopeSpec.NectarTailLengthMs : 0)) * p.Rate / 1000.0);
-            events.Enqueue((new ChainVoice(one, [0], amp, 0, long.MaxValue, long.MaxValue, 0, MaxPiece), key, release));
-            return true;
+            return new LiveChain(new ChainVoice(one, [0], amp, 0, long.MaxValue, long.MaxValue, 0, MaxPiece), key, release);
         }
 
         /// <inheritdoc/>
@@ -219,7 +242,7 @@ public static partial class SynthEngine
             while (skip < byFrom.Length && take.Chains[byFrom[skip]].From < at)
             {
                 int c = byFrom[skip++];   // they sound on the old twin's chains, which go on here
-                if (Interlocked.Exchange(ref state[c], Taken) == Ready) Interlocked.Exchange(ref ready[c], null)?.Dispose();
+                if (Interlocked.Exchange(ref slots[c], Taken) is ChainVoice made) made.Dispose();
             }
 
             Volatile.Write(ref next, skip);
@@ -281,9 +304,9 @@ public static partial class SynthEngine
             active.Clear();
             Position = Math.Max(0, frame);
             Volatile.Write(ref next, 0);
-            for (int c = 0; c < state.Length; c++)
+            for (int c = 0; c < slots.Length; c++)
             {
-                if (Interlocked.Exchange(ref state[c], None) == Ready) Interlocked.Exchange(ref ready[c], null)?.Dispose();
+                if (Interlocked.Exchange(ref slots[c], null) is ChainVoice made) made.Dispose();
             }
 
             while (next < byFrom.Length && take.Chains[byFrom[next]].From < Position)
@@ -292,7 +315,7 @@ public static partial class SynthEngine
                 Volatile.Write(ref next, next + 1);
                 ChainPlan plan = take.Chains[c];
                 if (plan.To <= Position) continue;
-                Interlocked.Exchange(ref state[c], Taken);
+                if (Interlocked.Exchange(ref slots[c], Taken) is ChainVoice ahead) ahead.Dispose();
                 ChainVoice voice = Make(c);
                 for (long at = plan.From; at < Position;)
                 {
@@ -372,17 +395,27 @@ public static partial class SynthEngine
 
         private ChainVoice Voice(int c)
         {
-            int was = Interlocked.Exchange(ref state[c], Taken);
-            if (was == Ready && Interlocked.Exchange(ref ready[c], null) is { } made) return voices[c] = made;
+            if (Interlocked.Exchange(ref slots[c], Taken) is ChainVoice made) return voices[c] = made;
             Interlocked.Increment(ref late);
             return Make(c);
+        }
+
+        // the mark of one pass of PrepareAhead in the slots it makes
+        private sealed class Maker
+        {
         }
 
         private ChainVoice Make(int c)
         {
             ChainPlan plan = take.Chains[c];
-            return voices[c] = new ChainVoice(take.P!, plan.Chain, plan.Amp, plan.From, plan.To - plan.From, plan.LastEnd, plan.Declick, MaxPiece);
+            return voices[c] = VoiceOf(plan);
         }
+
+        private ChainVoice VoiceOf(ChainPlan plan) => new(take.P!, plan.Chain, plan.Amp, plan.From, plan.To - plan.From, plan.LastEnd, plan.Declick, MaxPiece)
+        {
+            FadeAt = plan.FadeAt,
+            FadeFrames = plan.FadeFrames,
+        };
 
         // keeps the chains that sound in chain order: the build adds chain 3 before chain 5 at every frame
         private void Insert(int c)

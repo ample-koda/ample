@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
 import { bendCurve, bendNotes, bendTake, clipBends } from '../pitch-bend.mjs';
 import { sequencePreviewPlan, renderSequenceChannels } from '../clientside-sequencer.mjs';
 import { EXACT } from '../sample-math.mjs';
@@ -54,12 +55,21 @@ test('a take is bent only when its clip bends, and comes back as 16-bit samples'
 
 test('the sequencer twin plays a note with ;bend= itself (PitchBend.Notes); another mark stays with the server', async () => {
   const sequence = (row) => ['sequencer 1', 'channel lead notes wave=triangle vol=0', 'pattern a bars=1', `  lead ${row}`, 'playlist', '  clip a track=1 at=1 for=1'].join('\n');
-  assert.equal(sequencePreviewPlan(sequence('1:0:1:60:100;pan=50'), '', 1, 1), null);
-  const plan = sequencePreviewPlan(sequence('1:0:2:60:100;bend=300'), '', 1, 1);
+  assert.equal(sequencePreviewPlan(sequence('1:0:1:60:100;pan=50'), '', 1, 1, 4), null);
+  const plan = sequencePreviewPlan(sequence('1:0:2:60:100;bend=300'), '', 1, 1, 4);
   assert.equal(plan.channels[0].notes[0].bend, 300);
-  const straight = await renderSequenceChannels(sequencePreviewPlan(sequence('1:0:2:60:100'), '', 1, 1), {}, RATE, 1, 1, BAR, new AbortController().signal);
+  const straight = await renderSequenceChannels(sequencePreviewPlan(sequence('1:0:2:60:100'), '', 1, 1, 4), {}, RATE, 1, 1, BAR, new AbortController().signal);
   const bent = await renderSequenceChannels(plan, {}, RATE, 1, 1, BAR, new AbortController().signal, EXACT);
   assert.notDeepEqual(bent.mix.channels[0], straight.mix.channels[0]);
   // the maths of the block is needed for a bend: none given is an error, not a silent platform bend
   await assert.rejects(renderSequenceChannels(plan, {}, RATE, 1, 1, BAR, new AbortController().signal));
+});
+
+test('the shared cases of a clip bend, worked out by hand (tests/Ample.Audio.Tests/ClipBendCurveTests.cs reads the same ones)', () => {
+  const { cases } = JSON.parse(fs.readFileSync(new URL('../../../spec-tests/clip-bend/cases.json', import.meta.url), 'utf8'));
+  assert.ok(cases.length > 0);
+  for (const { name, in: given, out } of cases) {
+    const curve = bendCurve({ bend: given.bend, bend_range: given.range ? String(given.range) : '' }, RATE, BAR, 1, given.bars * BAR);
+    given.at.forEach((sample, i) => assert.ok(Math.abs(curve[sample] - out[i]) < 1e-12, `${name}, sample ${sample}: ${curve[sample]}, not ${out[i]}`));
+  }
 });

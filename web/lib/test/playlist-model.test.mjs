@@ -156,6 +156,15 @@ test('a part with an unknown length is an auto clip, and a block without parts s
   assert.deepEqual(r.lines.find((l) => l.name === 'c').clips.map((c) => [c.implicit, c.length]), [[true, 6]]);
 });
 
+test('an instrument without parts shows the clips of the notes it plays, and says who plays them', () => {
+  const song = basic();
+  song.find((x) => x.name === 'pad').parts = [];
+  song[0].parts = [{ at: 1, length: 4, name: '' }, { at: 9, length: 4, name: 'end' }];
+  const pad = derive(song).lines.find((l) => l.name === 'pad');
+  assert.deepEqual(pad.clips.map((c) => [c.block, c.source, c.index, c.at, c.length, c.name, c.implicit]), [['chords', 'pad', 0, 1, 4, '', undefined], ['chords', 'pad', 1, 9, 4, 'end', undefined]]);
+  assert.deepEqual(derive(basic()).lines.find((l) => l.name === 'pad').clips.map((c) => [c.block, c.source]), [['pad', 'pad']]);   // its own parts come first
+});
+
 test('a disabled connection is not followed but reported, and a block that reaches nothing is loose with a reason', () => {
   const song = basic();
   song.find((x) => x.name === 'beat-bus').froms[0].disabled = true;
@@ -232,6 +241,6 @@ test('the same input always gives the same order', () => {
 
 test('the module has no DOM and no imports from web/app', () => {
   const source = fs.readFileSync(path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', 'playlist-model.mjs'), 'utf8');
-  assert.equal(/^\s*import\s/m.test(source), false);
+  for (const [, from] of source.matchAll(/^\s*import\s.*from '([^']+)'/gm)) assert.match(from, /^\.\/[\w-]+\.mjs$/, 'only a sibling in web/lib');
   assert.equal(/document\.|window\.|fetch\(/.test(source.replace(/\/\/.*$/gm, '')), false);
 });

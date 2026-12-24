@@ -6,7 +6,8 @@ namespace Ample.Plugins.Standard;
 /// <summary>
 /// The tempo, the meter and the place in the song of a plugin block: the host puts one <c>transport</c> event at frame 0 of every block it sends, in the events of
 /// the <c>process</c> message, so a plugin that syncs to the host (an arpeggiator, a delay in beats, an LFO in bars) sees the same time in Build and live. A glue
-/// that does not know the kind ignores it. The tempo is constant over the block (the twin has no tempo map).
+/// that does not know the kind ignores it. In a song with later tempos or meters (<see cref="Song"/>) every event says the tempo, the meter and the beat at its own frame:
+/// a plugin that follows its host turns with the song, one block of frames late at the most.
 /// </summary>
 /// <param name="Tempo">Quarter notes per minute.</param>
 /// <param name="BeatsPerBar">Quarter notes in a bar (4 in 4/4, 3 in 6/8).</param>
@@ -14,12 +15,21 @@ namespace Ample.Plugins.Standard;
 /// <param name="FirstFrame">The frame of the song where frame 0 of the block lies.</param>
 internal sealed record PluginTimeline(double Tempo, double BeatsPerBar, double SamplesPerBeat, long FirstFrame)
 {
+    /// <summary>Gets the clock of a song with later tempos or meters, from the bar where the block starts, or null: the other values are then those of its start.</summary>
+    public Ample.Language.SongClock? Song { get; init; }
+
     /// <summary>The timeline of a render request, as the tempo of the set-up message is worked out.</summary>
     /// <param name="request">The request.</param>
     /// <returns>The timeline.</returns>
     public static PluginTimeline Of(RenderRequest request)
     {
         ArgumentNullException.ThrowIfNull(request);
+        if (request.Span is { } span)
+        {
+            double quarter = span.Clock.FramesPerQuarterAt(0);
+            return new PluginTimeline(span.Clock.TempoAt(0), span.Clock.BeatsInBar(1), quarter, 0) { Song = span.Clock };
+        }
+
         double perBeat = (double)request.SamplesPerBar / request.BeatsPerBar;
         return new PluginTimeline(
             60.0 * request.SampleRate / perBeat, request.BeatsPerBar, perBeat, (long)Math.Max(0, request.FirstBar - 1) * request.SamplesPerBar);
@@ -42,17 +52,19 @@ internal sealed record PluginTimeline(double Tempo, double BeatsPerBar, double S
     /// <returns>The event.</returns>
     public JsonObject At(long frame)
     {
-        (int num, int den) = Signature(BeatsPerBar);
         long song = FirstFrame + frame;
+        (double tempo, double beats, (int num, int den)) = Song is { } clock
+            ? (clock.TempoAt(song), clock.QuartersAt(song), clock.MeterAt(clock.BarAt(song)))
+            : (Tempo, song / SamplesPerBeat, Signature(BeatsPerBar));
         return new JsonObject
         {
             ["at"] = 0,
             ["type"] = "transport",
-            ["tempo"] = Tempo,
+            ["tempo"] = tempo,
             ["num"] = num,
             ["den"] = den,
             ["frame"] = song,
-            ["beats"] = song / SamplesPerBeat,
+            ["beats"] = beats,
             ["playing"] = 1,
         };
     }

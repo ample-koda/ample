@@ -94,7 +94,7 @@ export function deriveSeed(masterSeed, path) {
 /** The block types whose render seed is 0 whatever the master seed (the set SeedFree of BuildEngine.cs; a test reads that set). */
 export const SEED_FREE_TYPES = new Set([
   'midi-clip', 'midi', 'midi-render', 'mixer', 'bus', 'master', 'group', 'lyrics', 'mood-scene', 'splitter', 'synth', 'click', 'import-audio', 'sampler', 'send', 'volume', 'duck',
-  'scratch', 'pan', 'fade', 'crossfade', 'sequencer', 'mda-piano', 'mda-epiano', 'mda-dx10',
+  'scratch', 'pan', 'fade', 'crossfade', 'sequencer', 'mda-piano', 'mda-epiano', 'mda-dx10', 'opl', 'tracker',
   'import-amplet',
 ]);
 

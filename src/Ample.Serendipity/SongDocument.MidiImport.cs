@@ -18,6 +18,7 @@ public sealed partial class SongDocument
     /// <returns>When it is done.</returns>
     public async Task ImportMidiAsync(string path, Point at)
     {
+        if (Refused("Import MIDI")) return;
         string name = System.IO.Path.GetFileName(path);
         if (!MidiImport.IsMidi(path) || !File.Exists(path))
         {
@@ -28,10 +29,11 @@ public sealed partial class SongDocument
         Window? owner = Window.GetWindow(this);
         if (owner is null) return;
         MidiImportInfo info;
+        SpecData spec = session.Spec;
         try
         {
             StatusChanged?.Invoke("Reading " + name + "…");
-            info = await Task.Run(() => MidiImport.Read(ReadCapped(path)));
+            info = await Task.Run(() => MidiImport.Read(ReadCapped(path), spec));
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or SmfFormatException)
         {
@@ -61,14 +63,18 @@ public sealed partial class SongDocument
 
         string file = project;
         int count = choice.Tracks.Count;
+        List<string> lost = [];
         ApplyEdit(
             (doc, text) =>
             {
                 (string? next, _, string? error) = MidiImport.Apply(
-                    doc, doc.Spec ?? session.Spec, text, file, info, choice.Tracks, choice.TakeTiming, session.Parse, at.X - (BlockGraph.NodeWidth / 2), at.Y - 14);
+                    doc, doc.Spec ?? session.Spec, text, file, info, choice.Tracks, choice.TakeTiming, session.Parse, at.X - (BlockGraph.NodeWidth / 2), at.Y - 14,
+                    choice.KeepChanges, lost);
                 return (next, error);
             },
-            $"Imported {DryRunPlan.Counted(count, "track")} of {file}" + (choice.TakeTiming ? " with its tempo and meter." : "."));
+            $"Imported {DryRunPlan.Counted(count, "track")} of {file}"
+                + (choice.KeepChanges ? " with its tempo and meter changes." : choice.TakeTiming ? " with its tempo and meter." : "."));
+        if (lost.Count > 0) StatusChanged?.Invoke(string.Join(" ", lost.Distinct()));
     }
 
     // the bytes of a MIDI file, refused before they are read when the file is bigger than the parser's limit

@@ -91,9 +91,18 @@
         "1/32",
         "1/4t",
         "1/8t",
-        "1/16t"
+        "1/16t",
+        "1/1 step",
+        "1/2 step",
+        "1/4 step",
+        "1/8 step",
+        "1/16 step",
+        "1/32 step",
+        "1/4t step",
+        "1/8t step",
+        "1/16t step"
       ],
-      "doc": "Locks the echo time to the tempo as a note value (1/8 is an eighth note, a t is a triplet). Off uses time."
+      "doc": "Locks the echo time to the tempo as a note value (1/8 is an eighth note, a t is a triplet). Off uses time. In a song whose tempo changes the echo follows it as a tape does; with step (1/8 step) it changes at bar lines only."
     },
     {
       "name": "feedback",
@@ -138,6 +147,17 @@
         "ample-legacy-v0.2.2"
       ],
       "doc": "Which bars the effect plays when it has at/for and reads a mixer, a bus, the master or a block they feed. own: only its own bars, silent elsewhere (the default from ample 3). ample-legacy-v0.2.2: the whole input, as ample 1 and 2 played it. A block without the line plays the reading of its song's version."
+    },
+    {
+      "name": "curves",
+      "type": "text",
+      "default": "follow",
+      "kind": "choice",
+      "options": [
+        "follow",
+        "ample-legacy-v0.3.0"
+      ],
+      "doc": "Whether a curve on the time and feedback is followed on a float take. follow: the curve is followed (the default from ample 4). ample-legacy-v0.3.0: the default time (250 ms) and feedback (35 %) play instead of the curve, as ample 3 played a float take. A 16-bit take follows the curve either way. A block without the line plays the reading of its song's version."
     }
   ],
   "innerGraph": null,
@@ -256,6 +276,7 @@
         },
         {
           "name": "freeze",
+          "curve": true,
           "kind": "text",
           "default": "off",
           "doc": "Stops new sound going into the echoes and keeps what is going round: off, on, a percent or a curve (auto, lfo, env). 100 % holds it without fading."

@@ -105,14 +105,22 @@ public static partial class SpeechModel
         return sb.Append('"').ToString();
     }
 
-    /// <summary>The first phoneme flite does not know (stress digits allowed), with a message; null when all are known.</summary>
+    // the first phonemes of the list are the vowels, the only ones that take a stress digit
+    private const int Vowels = 16;
+
+    /// <summary>The first problem of a phoneme text for the flite voice (an unknown phoneme, a wrong stress digit), or null.</summary>
     /// <param name="phonemes">The phonemes, separated by spaces.</param>
     public static string? FliteProblem(string? phonemes)
     {
         foreach (string word in (phonemes ?? string.Empty).Split([' ', '\t', '\n', '\r'], StringSplitOptions.RemoveEmptyEntries))
         {
-            string bare = word.TrimEnd('0', '1', '2').ToUpperInvariant();
-            if (!FlitePhonemes.Contains(bare, StringComparer.Ordinal)) return $"The flite voice does not know the phoneme {word}.";
+            string symbol = word.ToUpperInvariant();
+            int stress = symbol.Length > 1 && char.IsAsciiDigit(symbol[^1]) ? symbol[^1] - '0' : -1;
+            if (stress > 2) return $"Unsupported stress in '{word}': use 0, 1 or 2.";
+            if (stress >= 0) symbol = symbol[..^1];
+            int place = FlitePhonemes.ToList().IndexOf(symbol);
+            if (place < 0) return $"'{word}' is not a phoneme of the flite voice.";
+            if (stress >= 0 && place >= Vowels) return $"Stress is only valid on vowels: '{word}'.";
         }
 
         return null;

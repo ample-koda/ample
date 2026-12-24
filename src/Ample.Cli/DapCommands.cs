@@ -293,10 +293,12 @@ internal static class DapCommands
                 string? line = await ReadLineAsync(token);
                 if (line is null) return null;
                 if (line.Length == 0) break;
-                if (line.StartsWith("Content-Length:", StringComparison.OrdinalIgnoreCase)) length = int.Parse(line[15..].Trim(), System.Globalization.CultureInfo.InvariantCulture);
+                if (!line.StartsWith("Content-Length:", StringComparison.OrdinalIgnoreCase)) continue;
+                length = int.TryParse(line[15..].Trim(), System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out int n) ? n : -1;
             }
 
-            if (length < 0) return null;
+            // the same limit as the language server (Transport): a length that is no number, or that no message has, ends the session
+            if (length is < 0 or > 64 * 1024 * 1024) return null;
             byte[] buffer = new byte[length];
             int read = 0;
             while (read < length)
@@ -306,7 +308,8 @@ internal static class DapCommands
                 read += n;
             }
 
-            return JsonNode.Parse(buffer);
+            try { return JsonNode.Parse(buffer) as JsonObject; }
+            catch (System.Text.Json.JsonException) { return null; }
         }
 
         private async Task<string?> ReadLineAsync(CancellationToken token)

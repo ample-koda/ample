@@ -25,6 +25,7 @@ public sealed class PulseGmChannelsGainTests(ITestOutputHelper output)
     [InlineData("  channels mono\n")]
     [InlineData("  channels stereo\n")]
     [InlineData("  channels mono\n  gain -8 dB\n")]
+    [Trait("Speed", "Slow")]
     public async Task The_twin_of_a_gm_block_is_Builds_take_for_these_channels_and_gain(string extra)
     {
         using EngineRig rig = await EngineRig.CreateAsync();

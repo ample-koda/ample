@@ -1,0 +1,187 @@
+/* The tracker editor (web/app/tracker): the Studio and Remix share it. Every colour comes from the tokens of the theme. */
+:root{--tk-beat:color-mix(in srgb,var(--text) 5%,var(--panel3));--tk-bar:color-mix(in srgb,var(--text) 11%,var(--panel3));--tk-select:color-mix(in srgb,var(--acc) 32%,transparent)}
+#tk{position:absolute;inset:0;display:none;flex-direction:column;background:var(--bg);z-index:8;min-height:0}
+#tk .tkpagebar{flex:none;flex-wrap:nowrap}
+#tk .tkpagebar>b{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#tk .tkpagebar>button{flex:none}
+.tktracker{flex:1;min-height:0;min-width:0;display:flex;flex-direction:column;color:var(--text);background:var(--bg);font-size:13px}
+.tktracker .sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+.tktracker.empty .tkmain{visibility:hidden}
+.tktracker button,.tkdialog button{min-height:26px;padding:2px 9px;border:1px solid var(--line-strong);border-radius:var(--r-s);background:var(--panel2);color:var(--text);font:inherit;cursor:pointer}
+.tktracker button:hover:not(:disabled),.tkdialog button:hover:not(:disabled){border-color:var(--acc)}
+.tktracker button:disabled,.tkdialog button:disabled{opacity:.5;cursor:default}
+.tktracker button[aria-pressed="true"],.tkdialog button.primary{background:var(--acc);border-color:var(--acc);color:var(--on-accent)}
+.tktracker :is(input:not([type=checkbox]),select,textarea),.tkdialog :is(input:not([type=checkbox]),select,textarea){min-height:26px;padding:2px 6px;border:1px solid var(--line-strong);
+  border-radius:var(--r-s);background:var(--panel3);color:var(--text);font:inherit;min-width:0}
+.tktracker :is(button,input,select,textarea,[tabindex]):focus-visible,.tkdialog :is(button,input,select,textarea,[tabindex]):focus-visible{outline:2px solid var(--acc);outline-offset:1px}
+.tktracker [hidden],.tkdialog [hidden]{display:none!important}
+.tktracker .note,.tkdialog .note{color:var(--dim)}
+
+.tknotice{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:6px 10px;border-bottom:1px solid var(--line);background:var(--panel2)}
+.tknotice.bad{border-left:4px solid var(--bad);white-space:pre-wrap}
+.tkbar{display:flex;align-items:center;gap:6px;flex-wrap:wrap;padding:5px 8px}
+.tktransport{border-bottom:1px solid var(--line);background:var(--panel)}
+.tksmall{display:inline-flex;align-items:center;gap:4px}
+.tksmall input{width:52px}
+.tklabel{color:var(--dim)}
+.tktempo{font-variant-numeric:tabular-nums;white-space:pre}
+.tkmeter{display:inline-grid;gap:2px;width:70px;padding:2px;border:1px solid var(--line);border-radius:3px;background:var(--panel3)}
+.tkmeter i{display:block;height:5px;width:0;background:var(--ok)}
+.tksilence{color:var(--warn)}
+.tkareas{display:none}
+
+.tkmain{flex:1;min-height:0;display:grid;grid-template-columns:150px minmax(0,1fr) minmax(280px,360px)}
+.tkorders{display:flex;flex-direction:column;min-height:0;border-right:1px solid var(--line);background:var(--panel)}
+.tkorders>.tkchoice{margin:6px;width:calc(100% - 12px)}
+.tkorderlist{position:relative;flex:1;min-height:0;overflow:auto;font-family:ui-monospace,Consolas,"DejaVu Sans Mono",monospace;user-select:none}
+.tkorder{padding:3px 10px;white-space:pre;overflow:hidden;text-overflow:ellipsis;border-left:3px solid transparent}
+.tkorder[aria-selected="true"]{background:var(--tk-select)}
+.tkorder.now{border-left-color:var(--acc);font-weight:700}
+.tkorder.drop{box-shadow:inset 0 2px var(--acc)}
+.tkpattern{display:flex;flex-direction:column;min-width:0;min-height:0}
+.tkpattern>.tkbar .tktitle{flex:1;margin:0;font-size:14px;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.tkpending{color:var(--warn)}
+
+.tkheadrow{position:relative;flex:none;height:82px;border-bottom:1px solid var(--line);background:var(--panel)}
+.tkheads{position:absolute;inset:0;overflow:hidden}
+.tkheadrow>.tktoggle{position:absolute;left:2px;bottom:2px;max-width:calc(100% - 4px);font-size:10px;min-height:20px;padding:0 4px;opacity:.95;z-index:1}
+.tkhead{position:absolute;left:0;top:0;height:80px;display:flex;flex-direction:column;overflow:hidden;border-left:1px solid var(--line);background:var(--panel2)}
+.tkhead.now{background:var(--panel3);box-shadow:inset 0 2px var(--acc)}
+.tkhead.drop{outline:2px dashed var(--acc);outline-offset:-2px}
+.tktint{flex:none;height:3px}
+.tkheadtop{display:flex;gap:2px;padding:2px}
+.tkheadtop button{min-height:22px;min-width:22px;padding:0 4px;font-size:11px}
+.tkheadtop .tkheadname{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-align:left;border-color:transparent;background:none}
+.tkheaddials{display:flex;flex-wrap:wrap;align-items:center;gap:4px;padding:0 3px;font-size:11px;white-space:nowrap}
+.tkheaddials .note{flex:1 1 100%;text-align:right;overflow:hidden;text-overflow:ellipsis}
+.tkheaddials .tkdial{flex:1 1 0;min-width:0}
+.tkheaddials .tkdial .tkfield>input{flex:0 1 34px;width:34px;min-height:20px;padding:0 3px;font-size:11px}
+.tklevel{position:absolute;left:0;right:0;bottom:0;height:3px;transform:scaleX(0);transform-origin:left;background:var(--ok)}
+
+.tkdial{display:inline-flex;align-items:center;gap:3px}
+.tkdialface{flex:none;position:relative;width:22px;height:22px;border-radius:50%;background:var(--knob-grad);border:1px solid var(--line-strong);cursor:ns-resize;touch-action:none}
+.tkdialface::after{content:"";position:absolute;left:50%;top:1px;width:2px;height:9px;margin-left:-1px;background:var(--hi);transform-origin:50% 9px;transform:rotate(var(--turn,0deg))}
+.tkdialface[aria-disabled="true"]{opacity:.45;cursor:default}
+.tkdial.outside{outline:1px dashed var(--warn);outline-offset:1px}
+
+.tkgrid{position:relative;flex:1;min-height:120px;overflow:hidden;outline:none;background:var(--panel3);touch-action:none;user-select:none;-webkit-user-select:none}
+.tkgrid:focus{box-shadow:inset 0 0 0 1px var(--acc)}
+.tkcanvas{position:absolute;inset:0}
+.tkcursorrow{position:absolute;left:0;top:0}
+.tkcursor{position:absolute;left:0;top:0;box-sizing:border-box;border:2px solid var(--line-strong);pointer-events:none}
+.tkgrid:focus .tkcursor{border-color:var(--acc);background:var(--tk-select)}
+.tkcursor.record{border-color:var(--bad)!important}
+.tkcursor.away{visibility:hidden}
+.tkplaying{position:absolute;left:0;top:0;pointer-events:none;background:color-mix(in srgb,var(--ok) 24%,transparent);border-top:1px solid var(--ok);border-bottom:1px solid var(--ok)}
+.tktip{position:absolute;left:0;top:0;max-width:340px;padding:5px 8px;border:1px solid var(--line-strong);border-radius:var(--r-s);background:var(--panel);color:var(--text);box-shadow:var(--shadow-1);
+  pointer-events:none;z-index:3;white-space:pre-line}
+.tktracker .tkhandle{position:absolute;left:0;top:0;width:44px;height:44px;min-height:44px;padding:0;border:0;
+  background:radial-gradient(circle,var(--acc) 0 9px,transparent 10px);touch-action:none;z-index:2}
+
+.tkside{display:flex;flex-direction:column;min-height:0;min-width:0;border-left:1px solid var(--line);background:var(--panel)}
+.tktabs{display:flex;flex-wrap:wrap;gap:2px;padding:4px;border-bottom:1px solid var(--line)}
+.tktabs button{border-color:transparent;background:none;padding:2px 7px}
+.tktabs button[aria-selected="true"]{background:var(--panel2);border-color:var(--line-strong);font-weight:700}
+.tksidebody{flex:1;min-height:0;overflow:auto;padding:6px;outline-offset:-2px!important}
+.tksidebody .tkbar{padding:5px 0}
+.tktitle{margin:10px 0 4px;font-size:13px}
+.tkline{margin:4px 0;overflow-wrap:anywhere}
+.tkpre{white-space:pre-wrap}
+.tkfields{display:grid;grid-template-columns:minmax(70px,auto) minmax(0,1fr);align-items:center;gap:4px 8px}
+.tkfield{position:relative;display:flex;align-items:center;gap:4px;flex-wrap:wrap;min-width:0}
+.tkfield>:is(input:not([type=checkbox]),select){flex:1 1 60px;width:100%}
+.tksmall .tkfield,.tkdial .tkfield{display:inline-flex}
+.tksmall .tkfield>input{flex:none;width:52px}
+.tkdial .tkfield>input{flex:none;width:42px}
+.tkfield [aria-invalid="true"],.tkdialog [aria-invalid="true"]{border-color:var(--bad);outline-color:var(--bad)}
+.tkwrong{flex-basis:100%;margin:2px 0;color:var(--bad);white-space:normal}
+.tksmall .tkwrong,.tkdial .tkwrong{position:absolute;top:100%;left:0;z-index:4;width:max-content;max-width:240px;padding:4px 7px;
+  border:1px solid var(--bad);border-radius:var(--r-s);background:var(--panel)}
+.tkdrawing{display:block;width:100%;border:1px solid var(--line);border-radius:var(--r-s);background:var(--panel3);touch-action:none}
+.tkmono{font-family:ui-monospace,Consolas,"DejaVu Sans Mono",monospace;width:100%}
+textarea.tkmono{min-height:220px;resize:vertical}
+.tkloops{display:grid;gap:6px}
+.tkloop{display:flex;align-items:center;gap:5px;flex-wrap:wrap}
+.tkopl{display:grid;grid-template-columns:auto 1fr 1fr;gap:3px 6px;align-items:center}
+.tkoplpanel{display:grid;gap:6px}
+.tkopl .tktitle,.tkopl .tkbar,.tkopl .tkoplwaves{grid-column:1/-1}
+.tkoplwaves{display:flex;flex-wrap:wrap;gap:3px}
+.tkoplwaves button{min-height:26px;padding:2px 3px;border:1px solid var(--line-strong);border-radius:var(--r-s);background:var(--panel3);color:var(--dim)}
+.tkoplwaves button[aria-checked="true"]{border-color:var(--acc);color:var(--acc);box-shadow:inset 0 0 0 1px var(--acc)}
+.tkoplpicture{display:block}
+.tkoplwave{display:block;width:34px;height:16px;fill:none;stroke:currentColor;stroke-width:1.4}
+.tkoplcell{display:flex;align-items:center;gap:3px;min-width:0}
+.tkmissing{padding:6px;border-left:4px solid var(--bad);background:var(--panel2)}
+.tktracker .tkgo{border:0;background:none;padding:0 4px;color:var(--acc);text-decoration:underline}
+.tkcheck{display:flex;align-items:center;gap:6px;margin:3px 0}
+.tkstatus{flex:none;min-height:26px;padding:4px 10px;border-top:1px solid var(--line);background:var(--panel);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+
+.tkdialog{max-width:min(640px,94vw);max-height:88vh;padding:0;border:1px solid var(--line-strong);border-radius:var(--r-m);background:var(--panel);color:var(--text);box-shadow:var(--shadow-2);
+  flex-direction:column;font-size:13px}
+.tkdialog[open]{display:flex}
+.tkdialog::backdrop{background:var(--backdrop)}
+.tkdialog.floating{position:fixed;inset:auto 24px 64px auto;margin:0;z-index:60}
+.tkdialog h2{margin:0;padding:10px 14px;font-size:15px;border-bottom:1px solid var(--line)}
+.tkdialogbody{position:relative;display:grid;gap:8px;padding:12px 14px;overflow:auto}
+.tkdialogbody select[size]{min-width:min(420px,80vw)}
+.tkdialogbuttons{display:flex;justify-content:flex-end;gap:8px;flex-wrap:wrap;padding:10px 14px;border-top:1px solid var(--line)}
+.tkrow{display:grid;grid-template-columns:minmax(110px,2fr) minmax(0,3fr);gap:8px;align-items:center}
+.tkkeys{max-height:260px;overflow:auto;display:grid;gap:3px;padding:4px;border:1px solid var(--line)}
+.tkfind{display:grid;grid-template-columns:auto 1fr 1fr;gap:4px 8px;align-items:center}
+.tkeffects{max-height:50vh;overflow:auto}
+.tkeffect{display:grid;grid-template-columns:34px 1fr;gap:6px;padding:4px 0;border-bottom:1px solid var(--line)}
+.tklosses{max-height:40vh;overflow:auto;display:grid;gap:4px}
+.tkprogress{width:100%}
+.tkmenu{position:fixed;z-index:70;min-width:190px;max-width:min(340px,96vw);max-height:80vh;overflow:auto;padding:4px;
+  border:1px solid var(--line-strong);border-radius:var(--r-m);background:var(--panel);
+  color:var(--text);box-shadow:var(--shadow-2)}
+.tkmenu button{display:block;width:100%;min-height:28px;padding:4px 10px;border:0;border-radius:var(--r-s);background:none;color:inherit;font:inherit;text-align:left}
+.tkmenu button:is(:hover,:focus-visible){background:var(--panel2);outline:none;box-shadow:inset 3px 0 var(--acc)}
+.tkmenu .hd{padding:4px 10px;color:var(--dim)}
+
+.tkpads{flex:none;display:grid;gap:4px;padding:4px;border-top:1px solid var(--line);background:var(--panel)}
+.tktracker .tkpads .tkpad{min-width:44px;min-height:44px;padding:0 2px;font-size:14px;touch-action:manipulation}
+.tkchannels{position:relative;display:flex;gap:4px;overflow-x:auto;overscroll-behavior-x:contain;scrollbar-width:thin}
+.tkpadrow{display:grid;grid-template-columns:repeat(auto-fit,minmax(44px,1fr));gap:4px}
+.tkpadrow:has(.tkstepper){grid-template-columns:1fr 1fr}
+.tkstepper{display:flex;align-items:center;justify-content:space-between;gap:4px;white-space:nowrap}
+.tkkeyspad{display:grid;grid-template-columns:repeat(6,minmax(44px,1fr));gap:4px;max-height:192px;overflow:auto}
+.tkkeyspad.signs{grid-template-columns:repeat(auto-fill,minmax(44px,1fr))}
+.tkpads .tkpad.black{background:var(--panel3)}
+.tkkeyspad.notes .tkpad{touch-action:none;user-select:none;-webkit-user-select:none}
+
+/* the two lips that fold the panels of the Studio lie over the middle */
+@media (min-width:901px){#tk .tkorderlist{padding-left:14px}#tk .tkside{padding-right:14px}}
+@media (max-width:1000px){.tkmain{grid-template-columns:120px minmax(0,1fr) minmax(240px,300px)}}
+@media (max-width:700px),(pointer:coarse) and (max-width:900px){
+  .tkareas{display:flex;gap:4px;padding:4px 8px}
+  .tkareas button{flex:1;min-height:44px}
+  .tktransport{flex-wrap:nowrap;overflow-x:auto;overscroll-behavior-x:contain}
+  .tktransport>*{flex:none}
+  .tktracker :is(.tkbar,.tktabs) button{min-height:44px;min-width:44px}
+  .tktracker .tkheadrow .tktoggle{min-height:22px;min-width:22px}
+  .tktabs{flex-wrap:nowrap;overflow-x:auto}
+  .tktabs button{flex:none}
+  .tkmain{display:block;position:relative}
+  .tkmain>*{position:absolute;inset:0;border:0;display:none}
+  .tktracker[data-area="pattern"] .tkpattern,.tktracker[data-area="orders"] .tkorders,.tktracker[data-area="side"] .tkside{display:flex}
+  .tktracker:not([data-area="pattern"]) .tkpads{display:none}
+  .tkorder{padding:10px 12px}
+  .tkpattern>.tkbar{padding:2px 6px}
+  .tkdialog.floating{inset:auto 0 0 0;max-width:none}
+}
+@media (forced-colors:active){
+  .tkcursor{border-color:Highlight;forced-color-adjust:none}
+  .tkorder[aria-selected="true"],.tktracker button[aria-pressed="true"]{outline:2px solid Highlight;outline-offset:-2px}
+  .tkplaying{border-color:Highlight}
+}
+@media (prefers-reduced-motion:reduce){.tktracker *,.tkdialog *{transition:none!important;animation:none!important;scroll-behavior:auto!important}}
+/* import and export */
+.tkchoose{display:grid;grid-template-columns:auto 1fr;gap:8px;align-items:start;min-height:28px}
+.tkchoose small{display:block;color:var(--dim)}
+.tktick{display:flex;gap:8px;align-items:center;min-height:28px}
+.tkunder{display:grid;gap:4px;padding-left:28px}
+.tkfields.one{grid-template-columns:1fr}
+.tklosses{display:grid;gap:6px;max-height:40vh;overflow:auto}
+.tkloss{display:flex;gap:8px;align-items:center;justify-content:space-between}
+.tkrow[hidden]{display:none}

@@ -83,6 +83,7 @@ public sealed class MacroTests
     }
 
     [Fact]
+    [Trait("Speed", "Slow")]
     public void The_same_notes_give_the_same_samples()
     {
         MacroRenderer.Note[] notes = [Note(0, 0.3, 60), Note(0.4, 0.3, 67)];
@@ -94,6 +95,7 @@ public sealed class MacroTests
     }
 
     [Fact]
+    [Trait("Speed", "Slow")]
     public void Every_ported_engine_sounds_and_sounds_different()
     {
         List<float[]> renders = [];
@@ -305,5 +307,37 @@ public sealed class MacroTests
         float[] y = new float[44100];
         MutableResampler.Resample(x, 48000, y, 44100);
         for (int i = 1000; i < 43000; i += 97) Assert.Equal(Math.Sin(2 * Math.PI * 1000 * i / 44100.0), y[i], 2);
+    }
+
+    // the voices render side by side, a stretch at a time, and are summed sample by sample in their order: the same floats as one voice after the other.
+    // Notes cross the stretch edges, the take ends inside a stretch, and four voices overlap (a sum in another order differs in its last bits)
+    [Theory]
+    [InlineData("string", "main", 4)]
+    [InlineData("string", "stereo", 3)]
+    [InlineData("chords", "mix", 8)]
+    [Trait("Speed", "Slow")]
+    public void Voices_side_by_side_give_the_samples_of_one_voice_after_the_other(string engine, string output, int voices)
+    {
+        MacroRenderer.Knobs k = MacroRenderer.Knobs.Of(name => name switch
+        {
+            "engine" => engine,
+            "output" => output,
+            "voices" => voices.ToString(System.Globalization.CultureInfo.InvariantCulture),
+            "decay" => "80 %",
+            _ => string.Empty,
+        });
+        int length = (2 * MacroRenderer.SideBySideStretch) + 30011;
+        List<MacroRenderer.Note> notes = [];
+        for (int i = 0; i < 40; i++)
+        {
+            long start = (i * 5333L) + (i % 3 * 97);   // across the edges of the stretches, off the block grid
+            notes.Add(new MacroRenderer.Note(start * 44100 / 48000, 20000 + (i * 311), 48.0f + (i * 7 % 24), 40 + (i * 13 % 87)));
+        }
+
+        (float[] l1, float[] r1) = MacroRenderer.RenderModule(k, notes, Rate, 7, length, null, null, sideBySide: false);
+        (float[] l2, float[] r2) = MacroRenderer.RenderModule(k, notes, Rate, 7, length, null, null, sideBySide: true);
+        Assert.True(l1.Count(x => x != 0) > length / 2, "the voices are heard");
+        Assert.Equal(l1, l2);
+        Assert.Equal(r1, r2);
     }
 }

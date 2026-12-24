@@ -20,6 +20,9 @@
     <ProjectReference Include="../Ample.Testing/Ample.Testing.csproj" />
   </ItemGroup>
   <ItemGroup>
+    <!-- the folder link of the link tests (tests/Directory.Build.props gives it to the projects that have Ample.Audio) -->
+    <Compile Include="../Ample.Testing/Linked/TestLinks.cs" Link="Linked/TestLinks.cs" />
+    <Compile Include="../../src/Ample.Audio/IO/Junction.cs" Link="Linked/Junction.cs" />
     <Compile Include="../../src/Ample.Setup/ProcessRunner.cs" Link="Wizard/ProcessRunner.cs" />
     <Compile Include="../../src/Ample.Setup/LoadGate.cs" Link="Wizard/LoadGate.cs" />
     <Compile Include="../../src/Ample.Setup/PackOutcome.cs" Link="Wizard/PackOutcome.cs" />
@@ -27,6 +30,11 @@
     <Compile Include="../../src/Ample.Setup/PackLicenceText.cs" Link="Wizard/PackLicenceText.cs" />
     <Compile Include="../../src/Ample.Setup/ExtrasResult.cs" Link="Wizard/ExtrasResult.cs" />
     <Compile Include="../../src/Ample.Setup/FixPolicy.cs" Link="Wizard/FixPolicy.cs" />
+    <Compile Include="../../src/Ample.Setup/SetupFiles.cs" Link="Wizard/SetupFiles.cs" />
+    <Compile Include="../../src/Ample.Setup/TrustedPlace.cs" Link="Wizard/TrustedPlace.cs" />
+    <Compile Include="../../src/Ample.Setup/VlcCopy.cs" Link="Wizard/VlcCopy.cs" />
+    <Compile Include="../../src/Ample.Setup/ProgressPipe.cs" Link="Wizard/ProgressPipe.cs" />
+    <Compile Include="../../src/Ample.Setup/VlcPathValue.cs" Link="Wizard/VlcPathValue.cs" />
     <Compile Include="../../src/Ample.Hub.Core/RunEntryPolicy.cs" Link="Wizard/RunEntryPolicy.cs" />
     <Compile Include="../../src/Ample.Setup/ActionsLayout.cs" Link="Wizard/ActionsLayout.cs" />
     <Compile Include="../../src/Ample.Setup/StartPlan.cs" Link="Wizard/StartPlan.cs" />

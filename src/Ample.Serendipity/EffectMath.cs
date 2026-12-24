@@ -59,9 +59,9 @@ public static class EffectMath
     public static double BiquadMagnitude(string type, double frequency, double cutoff, double q = 0.7071067811865476, double gainDb = 0, double sampleRate = 48000)
     {
         double w = 2 * Math.PI * Math.Min(frequency, sampleRate / 2) / sampleRate;
-        double cw = Math.Cos(w), sw = Math.Sin(w), a = sw / (2 * Math.Max(0.001, q));
+        double cw = Math.Cos(w), sw = Math.Sin(w);
         double w0 = 2 * Math.PI * Clamp(cutoff, 1, sampleRate / 2) / sampleRate;
-        double c0 = Math.Cos(w0), s0 = Math.Sin(w0);
+        double c0 = Math.Cos(w0), s0 = Math.Sin(w0), a = s0 / (2 * Math.Max(0.001, q));
         double b0, b1, b2, a0, a1, a2;
         switch (type)
         {
@@ -240,8 +240,9 @@ public static class EffectMath
         string s = (sync ?? "off").Trim().Trim('"');
         double bpm = tempo > 0 ? tempo : 120;
         double beatMs = 60000 / Math.Max(1, bpm);
-        bool triplet = s.EndsWith('t');
-        string fraction = triplet ? s[..^1] : s;
+        string value = s.EndsWith(" step", StringComparison.Ordinal) ? s[..^" step".Length] : s;   // how it follows a tempo change says nothing about its length
+        bool triplet = value.EndsWith('t');
+        string fraction = triplet ? value[..^1] : value;
         double? quarters = fraction.StartsWith("1/", StringComparison.Ordinal)
             && int.TryParse(fraction[2..], NumberStyles.None, CultureInfo.InvariantCulture, out int under) && under >= 1
             ? 4.0 / under * (triplet ? 2.0 / 3 : 1)

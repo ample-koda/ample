@@ -1,5 +1,3 @@
-using System.IO;
-
 namespace Ample.Serendipity;
 
 /// <summary>
@@ -39,26 +37,11 @@ public static class SafeFile
     }
 
     /// <summary>The number of tries.</summary>
-    public const int Tries = 6;
+    public const int Tries = Ample.Audio.IO.AtomicFile.Tries;
 
-    /// <summary>Moves a file over another, trying again a few times while another process holds it (at most about half a second in all).</summary>
+    /// <summary>Moves a file over another, trying again while another process holds one of them (<see cref="Ample.Audio.IO.AtomicFile.MoveOver"/>).</summary>
     /// <param name="from">The file to move.</param>
     /// <param name="to">Where it goes (replaced when it is there).</param>
     /// <param name="pause">Waits between two tries (a test passes its own).</param>
-    /// <exception cref="IOException">The last try failed.</exception>
-    public static void MoveOver(string from, string to, Action<int>? pause = null)
-    {
-        for (int attempt = 1; ; attempt++)
-        {
-            try
-            {
-                File.Move(from, to, overwrite: true);
-                return;
-            }
-            catch (IOException) when (attempt < Tries && File.Exists(from))
-            {
-                (pause ?? (ms => Thread.Sleep(ms)))(attempt * 30);   // 30, 60, 90, 120, 150 ms: the scanner lets go quickly
-            }
-        }
-    }
+    public static void MoveOver(string from, string to, Action<int>? pause = null) => Ample.Audio.IO.AtomicFile.MoveOver(from, to, pause);
 }

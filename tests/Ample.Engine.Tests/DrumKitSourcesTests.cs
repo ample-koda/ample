@@ -61,6 +61,7 @@ public sealed class DrumKitSourcesTests : IDisposable
     [InlineData("808")]
     [InlineData("909")]
     [InlineData("chip")]
+    [Trait("Speed", "Slow")]
     public async Task A_block_that_starts_from_a_built_in_kit_and_changes_nothing_plays_as_that_kit(string kit)
     {
         string drums = "drums d {\n  kit synth:";
@@ -80,6 +81,7 @@ public sealed class DrumKitSourcesTests : IDisposable
     }
 
     [Fact]
+    [Trait("Speed", "Slow")]
     public async Task A_drum_voice_block_starts_from_a_kit_and_its_own_voices_override()
     {
         (short[] kit, _) = await Render(Song(Voice("v", "  kit 808\n  pattern " + Pattern)), "v");
@@ -217,6 +219,7 @@ public sealed class DrumVoiceSectionTests
     }
 
     [Fact]
+    [Trait("Speed", "Slow")]
     public async Task A_drum_voice_block_of_a_kit_plays_as_loud_as_a_drums_block_of_that_kit()
     {
         const string Lanes = "  kit ample-circuit\n  pattern kick:x...x... snare:....x...\n}";
@@ -275,6 +278,7 @@ public sealed class DrumVoiceSectionTests
     }
 
     [Fact]
+    [Trait("Speed", "Slow")]
     public async Task A_voice_of_a_drum_voice_block_is_taken_with_a_dot_and_a_synth_block_with_a_dot_stays_silent()
     {
         const string mine = "drum-voice mine {\n  voice bell { preset 808-cowbell }\n}\n\n";
@@ -298,6 +302,7 @@ public sealed class DrumVoiceSectionTests
     }
 
     [Fact]
+    [Trait("Speed", "Slow")]
     public async Task A_change_of_the_synth_block_makes_a_new_take()
     {
         static string Song(string wave) => Head + "synth bell {\n  wave " + wave + "\n}\n\ndrums d {\n  pattern cowbell:x...\n  voice cowbell { source synth:bell }\n}" + Tail;
@@ -322,6 +327,7 @@ public sealed class DrumVoiceSectionTests
     }
 
     [Fact]
+    [Trait("Speed", "Slow")]
     public async Task A_change_of_a_sample_in_the_folder_a_lane_takes_its_sound_from_makes_a_new_take()
     {
         AmpleDocument doc = Parse(Head + "drums d {\n  kit 808\n  pattern kick:x...\n  voice kick { source samples/kit.kick }\n}" + Tail);

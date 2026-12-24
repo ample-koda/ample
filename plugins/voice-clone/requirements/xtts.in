@@ -1,0 +1,6 @@
+coqui-tts==0.29.0
+setuptools==84.2.1
+soundfile==0.14.0
+transformers==4.57.6
+torch==2.6.0
+torchaudio==2.6.0

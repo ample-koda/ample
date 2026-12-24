@@ -14,7 +14,7 @@ public sealed class BlobFoldTests
         var found = CodeEditor.BlobFold(document, header);
         Assert.NotNull(found);
         Assert.True(found!.Value.Fold.DefaultClosed);
-        Assert.Contains("metadata blob: content hidden, 2 KB", found.Value.Fold.Name, StringComparison.Ordinal);
+        Assert.Contains("metadata blob: content hidden, 2.9 KB", found.Value.Fold.Name, StringComparison.Ordinal);
         Assert.Equal(document.LineCount - 1, found.Value.LastLine);
         Assert.Equal('{', document.GetCharAt(found.Value.Fold.StartOffset));
         Assert.Equal('}', document.GetCharAt(found.Value.Fold.EndOffset - 1));

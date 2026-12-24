@@ -119,6 +119,7 @@ public sealed class GrowlybassPitchTests : IDisposable
 
     [Theory]
     [MemberData(nameof(BassPlaces))]
+    [Trait("Speed", "Slow")]
     public async Task Ample_3_bass_plays_a_written_note_an_octave_under_it(int rate, int beats, int firstBar)
     {
         // written -> sounding: the bass block plays the octave under the written note (docs/samples.md), the set is read at the pitch it holds
@@ -131,6 +132,7 @@ public sealed class GrowlybassPitchTests : IDisposable
     [Theory]
     [InlineData(1)]
     [InlineData(2)]
+    [Trait("Speed", "Slow")]
     public async Task Ample_2_and_1_bass_keep_the_old_pitch_two_octaves_under_the_name(int version)
     {
         // ample 2 reads the file names as written: written a3 (57) -> pitch 45 -> a2.wav at its pitch (55 Hz); written g3 (55) -> 43 -> two down from a2.wav = 49.00 Hz; written e3 -> e2.wav 41.20 Hz
@@ -180,6 +182,7 @@ public sealed class GrowlybassPitchTests : IDisposable
     }
 
     [Fact]
+    [Trait("Speed", "Slow")]
     public async Task A_copy_of_the_pack_in_a_project_folder_is_shifted_in_ample_3_and_left_alone_in_ample_2()
     {
         Teach(Copy);
@@ -229,6 +232,7 @@ public sealed class GrowlybassPitchTests : IDisposable
     [Theory]
     [InlineData(44100, 1)]
     [InlineData(48000, 3)]
+    [Trait("Speed", "Slow")]
     public async Task A_notes_channel_keeps_the_old_pitch_without_tuning_and_plays_the_written_note_with_tuning_exact(int rate, int firstBar)
     {
         // written a2 (45) and e2 (40) as written; the old reading plays a2.wav and e2.wav as they are (55 Hz, 41.2 Hz)
@@ -241,6 +245,7 @@ public sealed class GrowlybassPitchTests : IDisposable
     [Theory]
     [InlineData(44100, 1)]
     [InlineData(48000, 3)]
+    [Trait("Speed", "Slow")]
     public async Task A_bass_channel_plays_an_octave_under_the_written_note_with_tuning_exact(int rate, int firstBar)
     {
         // the bass channel shifts by -12: written a3 (57) and e3 (52); the old reading plays a2.wav and e2.wav as they are

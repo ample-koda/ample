@@ -91,8 +91,8 @@ public sealed class AiWebSearchTests
         string instructions = File.ReadAllText(Path.Combine(root, "src", "Ample.Server", "AiService.cs"));
 
         Assert.Contains("ample_web_search", mcp, StringComparison.Ordinal);
-        Assert.Contains("ample_web_search", mcp.Split('\n').Single(line => line.Contains("readOnlyHint", StringComparison.Ordinal)), StringComparison.Ordinal);
-        Assert.Contains("ample_web_search", mcp.Split('\n').Single(line => line.Contains("if (tool is", StringComparison.Ordinal)), StringComparison.Ordinal);
+        Assert.Contains("ample_web_search", AiBrowserTests.NamesOf(mcp, "Acting"), StringComparison.Ordinal);
+        Assert.Contains("ample_web_search", AiBrowserTests.NamesOf(mcp, "NotInABatch"), StringComparison.Ordinal);
         Assert.Contains("/api/ai/context/web-search", routes, StringComparison.Ordinal);
         Assert.Contains("AMPLE_BRAVE_SEARCH_API_KEY_", File.ReadAllText(Path.Combine(root, "src", "Ample.Server", "AiWebSearch.cs")), StringComparison.Ordinal);
         Assert.Contains("Choose DuckDuckGo for lightweight Instant Answers", instructions, StringComparison.Ordinal);
@@ -108,7 +108,11 @@ public sealed class AiWebSearchTests
         string service = File.ReadAllText(Path.Combine(root, "src", "Ample.Server", "AiService.cs"));
 
         Assert.Contains("task.BraveSearchCount >= 10", search, StringComparison.Ordinal);
-        Assert.Equal(3, service.Split("task.BraveSearchCount = 0", StringSplitOptions.None).Length - 1);
+        // every place that starts a turn, and there is no other one in the server
+        int turns = service.Split("\"turn/start\"", StringSplitOptions.None).Length - 1;
+        Assert.Equal(2, turns);
+        Assert.Equal(turns, service.Split("task.BraveSearchCount = 0", StringSplitOptions.None).Length - 1);
+        Assert.DoesNotContain("\"turn/start\"", File.ReadAllText(Path.Combine(root, "src", "Ample.Server", "AiSessions.cs")), StringComparison.Ordinal);
     }
 
     [RepoFact("src/Ample.Cli/McpCommands.cs")]

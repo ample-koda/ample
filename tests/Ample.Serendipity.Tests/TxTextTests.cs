@@ -23,6 +23,16 @@ public sealed class TxTextTests
     }
 
     [Fact]
+    public void A_derived_part_with_the_sound_of_plugins_is_called_frozen()
+    {
+        JsonObject impact = JsonNode.Parse("""
+            {"mode":"derived","song":"song.amplet","derived":{"paths":[{"output":"t.audio","frozen":true},{"output":"kick.audio","frozen":false}]}}
+            """)!.AsObject();
+        string line = Assert.Single(TxText.Impact(impact), l => l.StartsWith("Frozen", StringComparison.Ordinal));
+        Assert.EndsWith(": t.audio", line, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void An_import_plan_lists_differences_files_and_which_modes_it_allows()
     {
         JsonObject plan = JsonNode.Parse("""

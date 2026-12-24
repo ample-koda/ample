@@ -204,6 +204,7 @@ public sealed class DocVersionRoutesTests : IAsyncLifetime, IDisposable
     }
 
     [Fact]
+    [Trait("Speed", "Slow")]
     public async Task Replace_take_with_an_open_decision_gives_a_token_and_what_to_type()
     {
         using HttpResponseMessage built = await Post("/api/build", new { path = "song.amplet", intent = "bake" });

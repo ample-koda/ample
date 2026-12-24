@@ -17,7 +17,7 @@ public sealed class PlaylistUiTests
     {
         using StudioApp studio = StudioApp.Start();
         studio.WaitForTab("song.amplet");
-        studio.WaitFor("Playlist").AsTabItem().Select();   // the selection pattern, not a click
+        studio.ViewTab("Playlist").Select();   // the selection pattern, not a click
         AutomationElement view = Retry.WhileNull(() => studio.Main.FindFirstDescendant(studio.By.ByClassName("PlaylistView")), Patience, Poll).Result
             ?? throw new InvalidOperationException("no Playlist view in the automation tree");
         Assert.Equal("Playlist", view.Properties.Name.ValueOrDefault);

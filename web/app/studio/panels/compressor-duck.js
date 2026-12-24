@@ -5,7 +5,7 @@ import { knob } from '../knob.js';
 import { registerStudioPanel } from './registry.js';
 import { compareAudioBuffers, envelopePath } from '../preview/analysis.js';
 import { onPlayer } from '../../player.js';
-import { barBeats } from '../../../lib/meter.mjs';
+import { placesOfBlock, songPlaces } from '../../song-time.js';
 
 const ns = 'http://www.w3.org/2000/svg';
 const valueOf = (params, key, fallback) => { const value = Number.parseFloat(String(params[key] ?? '').replace(/[a-z ]/gi, '')); return Number.isFinite(value) ? value : fallback; };
@@ -108,19 +108,19 @@ function duckPanel(context) {
     steps.append(button);
   }
   const curve = svg('svg', { viewBox: '0 0 640 130', class: 'studio-duck-curve', role: 'img', 'aria-label': 'Duck gain envelope over one bar' });
-  const releaseSteps = releaseInSteps(release, context.tempo, barBeats()), points = [];   // the steps of the bar, as the engine has them
+  const places = placesOfBlock(context.block);
+  const releaseSteps = releaseInSteps(release, places.tempoAt(1), places.beatsIn(1)), points = [];   // the steps of the bar, as the engine has them
   for (let index = 0; index <= 160; index++) points.push(`${index ? 'L' : 'M'}${index * 4} ${110 - duckGain(index / 10, pattern, depth, releaseSteps) * 90}`);
   curve.append(svg('path', { d: points.join(' '), class: 'studio-response-line' }));
   const playhead = svg('line', { x1: 0, x2: 0, y1: 4, y2: 126, class: 'studio-duck-playhead', 'aria-hidden': 'true' });
   curve.append(playhead);
-  const bpm = Number(context.tempo) || 120, secondsPerBar = (barBeats() * 60) / bpm;
   let lastReducedUpdate = 0;
   const unsubscribe = onPlayer((player) => {
     if (!curve.isConnected) { unsubscribe(); return; }
     if (!player.playing) { playhead.removeAttribute('x1'); playhead.removeAttribute('x2'); return; }
     if (matchMedia('(prefers-reduced-motion: reduce)').matches && player.time - lastReducedUpdate < 1) return;
     lastReducedUpdate = player.time;
-    const x = ((player.time % secondsPerBar) / secondsPerBar) * 640;
+    const x = (songPlaces().barsAt(player.time) % 1) * 640;
     playhead.setAttribute('x1', String(x)); playhead.setAttribute('x2', String(x));
   });
   const controls = el('div', { className: 'studio-filter-controls' }, [

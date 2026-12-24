@@ -16,6 +16,7 @@ public sealed class PulseParallelWarmTests(ITestOutputHelper output)
 
     [Theory]
     [MemberData(nameof(CaseNames))]
+    [Trait("Speed", "Slow")]
     public async Task The_corpus_with_2_4_and_8_workers_and_jitter_equals_the_serial_run_and_Build(string name)
     {
         CorpusCase corpus = Corpus.Cases.Single(c => c.Name == name);
@@ -75,6 +76,7 @@ public sealed class PulseParallelWarmTests(ITestOutputHelper output)
     }
 
     [Fact]
+    [Trait("Speed", "Slow")]
     public async Task A_key_that_is_near_what_is_held_is_not_warmed_and_a_cold_one_is()
     {
         using Corpus.Built built = await Corpus.Built.CreateAsync(Corpus.Cases.Single(c => c.Name == "stateful-filters"));
@@ -89,6 +91,7 @@ public sealed class PulseParallelWarmTests(ITestOutputHelper output)
     }
 
     [Fact]
+    [Trait("Speed", "Slow")]
     public async Task Two_branches_of_a_cold_key_run_at_the_same_moment_and_the_key_is_the_serial_one()
     {
         using Corpus.Built built = await Corpus.Built.CreateAsync(Corpus.Cases.Single(c => c.Name == "mixer-many-inputs"));
@@ -109,6 +112,7 @@ public sealed class PulseParallelWarmTests(ITestOutputHelper output)
     }
 
     [Fact]
+    [Trait("Speed", "Slow")]
     public async Task A_warm_up_whose_request_became_obsolete_stops_and_keeps_the_bars_it_made()
     {
         using Corpus.Built built = await Corpus.Built.CreateAsync(Corpus.Cases.Single(c => c.Name == "stateful-filters"));
@@ -128,6 +132,7 @@ public sealed class PulseParallelWarmTests(ITestOutputHelper output)
     }
 
     [Fact]
+    [Trait("Speed", "Slow")]
     public async Task SegmentJobs_with_workers_has_no_gate_uses_a_front_per_call_and_gives_the_serial_key()
     {
         using Corpus.Built built = await Corpus.Built.CreateAsync(Corpus.Cases.Single(c => c.Name == "stateful-filters"));
@@ -148,6 +153,7 @@ public sealed class PulseParallelWarmTests(ITestOutputHelper output)
     }
 
     [Fact]
+    [Trait("Speed", "Slow")]
     public async Task SegmentJobs_with_workers_feeds_an_input_Builds_bytes_after_a_cold_seek()
     {
         using Corpus.Built built = await Corpus.Built.CreateAsync(Corpus.Cases.Single(c => c.Name == "stateful-filters"));
@@ -207,6 +213,7 @@ public sealed class PulseParallelWarmTests(ITestOutputHelper output)
         4, [new CorpusRequest("v1", 0, 4), new CorpusRequest("v2", 0, 4)], Ledger: false);
 
     [Fact]
+    [Trait("Speed", "Slow")]
     public async Task Two_vocoders_prepared_by_planners_that_share_one_cache_at_the_same_time_stay_Builds_bytes()
     {
         using Corpus.Built built = await Corpus.Built.CreateAsync(TwoVocoders);
@@ -230,6 +237,7 @@ public sealed class PulseParallelWarmTests(ITestOutputHelper output)
     }
 
     [Fact]
+    [Trait("Speed", "Slow")]
     public async Task A_vocoder_track_that_another_planner_is_using_is_waited_for_not_shared()
     {
         using Corpus.Built built = await Corpus.Built.CreateAsync(TwoVocoders);

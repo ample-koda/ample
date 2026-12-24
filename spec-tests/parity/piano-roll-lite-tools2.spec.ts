@@ -100,7 +100,7 @@ test('the shortcuts card is grouped and the end line is mint with room, orange w
   expect(await panel.evaluate((d: any) => d.mlsDebug.endTone())).toBe('#3fd6b0');
   await panel.getByRole('button', { name: 'Menu' }).click();
   await page.getByRole('menuitem', { name: 'Shortcuts' }).click();
-  await expect(panel.locator('.mls-help-group')).toHaveCount(7);
+  await expect(panel.locator('.mls-help-group')).toHaveCount(8);
   await expect(panel.locator('.mls-help')).toContainText('Ctrl+Q');
 });
 

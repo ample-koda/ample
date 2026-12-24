@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-import { addTemplateBlock, freshServerPerTest, openApp } from '../../web/tests/support';
+import { addTemplateBlock, freshServerPerTest, openApp, addServerDrums } from '../../web/tests/support';
 import { connect, wavFixture } from './support/live-chain-fixture';
 
 freshServerPerTest();
@@ -27,7 +27,7 @@ async function trace(page, block: string, seconds: number) {
 
 test('@audio a key block makes the program of a compressor pump against the key in the live chain', async ({ page }) => {
   await openApp(page, { reset: false });
-  await addTemplateBlock(page, 'drums', 'src'); await addTemplateBlock(page, 'drums', 'kick'); await addTemplateBlock(page, 'compressor', 'pump');
+  await addServerDrums(page, 'src'); await addServerDrums(page, 'kick'); await addTemplateBlock(page, 'compressor', 'pump');
   await connect(page, 'src', 'pump', 0);
   await expect.poll(() => page.evaluate(() => import('/app/store.js').then((s) => s.flat().links.filter((l) => l.to === 'pump').length))).toBe(1);
   await connect(page, 'kick', 'pump', 1);

@@ -39,8 +39,7 @@ public sealed class CcLanes
         {
             int number = entry.GetProperty("cc").GetInt32();
             if (number is < 0 or > 127) continue;
-            IReadOnlyList<(int Sample, int Value)> events = ClipControls.Events(
-                entry.GetProperty("value").GetString() ?? string.Empty, entry.GetProperty("unit").GetString() ?? "raw", firstBar, samplesPerBar, sampleRate, length);
+            IReadOnlyList<(int Sample, int Value)> events = ClipControls.EventsOf(entry, firstBar, samplesPerBar, sampleRate, length);
             if (events.Count == 0) continue;
             int[] starts = new int[events.Count];
             byte[] values = new byte[events.Count];

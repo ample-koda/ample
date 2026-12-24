@@ -80,6 +80,7 @@ public class FliteWordTests
     }
 
     [Fact]
+    [Trait("Speed", "Slow")]
     public void Every_word_at_every_pitch_gives_the_samples_of_the_c_program()
     {
         string[] words = Words.Value;

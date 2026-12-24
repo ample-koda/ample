@@ -2,8 +2,9 @@
 // spec-tests/old-songs/manifest.tsv with where it came from. The check renders every song with the current CLI and fails when one sounds different, so a
 // change that moves the sound of an old song is seen before a release: gate it behind a new `ample N`, or, when it is meant, refresh from a release.
 //   node tools/old-songs.mjs --check                       render with the current CLI build (tools/cli-build.mjs) and compare with the rows of THIS platform
-//   node tools/old-songs.mjs --refresh <ample.exe> --release <tag> --asset <name> --asset-sha256 <sha> [--platform win-x64]
-//       render with a downloaded release (check the asset against the release manifest first) and replace the rows of that platform
+//   node tools/old-songs.mjs --refresh <ample.exe> --release <tag> --asset <name> --asset-sha256 <sha> [--platform win-x64] [--songs a.amplet,b.amplet]
+//       render with a downloaded release (check the asset against the release manifest first) and replace the rows of that platform; with --songs only the rows of
+//       those songs, so a song of a newer language gets its row from the first release that reads it and every other row stays
 // One row per (song, platform): the platform is `win-x64`, `linux-x64`, `linux-arm64`, `osx-arm64` ... from process.platform and process.arch. The legacy
 // reading of the maths is per platform by design (libm differs: the FFT twiddles of convolution and pitch bend), so a song may have another hash on
 // another platform; --check says so as information and never fails on it. --refresh replaces only the rows of its platform (default: this machine's).
@@ -107,6 +108,9 @@ export function planCheck(rows, notRecorded, list, platform, { ci = false } = {}
   return { gone, missing, mine, failures, notes, disagree };
 }
 
+/** The same for a few songs: only their rows of that platform go. */
+export const replaceSongs = (rows, platform, fresh) => [...rows.filter((r) => r.platform !== platform || !fresh.some((f) => f.song === r.song)), ...fresh];
+
 const run = (file, args, cwd) => new Promise((done, fail) => execFile(file, args, { cwd, maxBuffer: 64 * 1024 * 1024 },
   (error, stdout, stderr) => (error ? fail(Object.assign(error, { stdout, stderr })) : done(stdout))));
 
@@ -144,15 +148,17 @@ async function main(argv) {
     const exe = option(argv, '--refresh'), release = option(argv, '--release'), asset = option(argv, '--asset'), sha = option(argv, '--asset-sha256');
     const platform = option(argv, '--platform') ?? currentPlatform();
     if (!exe || !release || !asset || !/^[0-9a-f]{64}$/.test(sha ?? '')) throw new Error('--refresh needs <ample.exe> --release <tag> --asset <name> --asset-sha256 <64 hex>');
-    const list = songs(), hashes = await renderAll(resolve(exe), [], list);
+    const some = option(argv, '--songs')?.split(',').map((s) => s.trim()).filter(Boolean) ?? null, all = songs(), unknown = (some ?? []).filter((s) => !all.includes(s));
+    if (some && (!some.length || unknown.length)) throw new Error(`--songs: ${unknown.length ? `not in the corpus: ${unknown.join(', ')}` : 'no song named'}`);
+    const list = some ?? all, hashes = await renderAll(resolve(exe), [], list);
     const failed = list.filter((s, i) => hashes[i].startsWith('FAILED'));
-    if (failed.length) throw new Error(`the release could not build: ${failed.join(', ')} (a song it cannot read does not belong in the corpus)`);
+    if (failed.length) throw new Error(`the release could not build: ${failed.join(', ')} (a song of a newer language needs its own release: --songs)`);
     const fresh = list.map((song, i) => ({ song, pcm_sha256: hashes[i], release, asset, asset_sha256: sha, platform, command: 'ample build song.amplet --out song.wav' }));
     const text = existsSync(MANIFEST) ? readFileSync(MANIFEST, 'utf8') : '';
     const kept = text ? readManifest(text) : [];
     const notRecorded = text ? readNotRecorded(text) : new Map();
-    notRecorded.delete(platform);   // a platform that now has rows is recorded
-    writeFileSync(MANIFEST, formatManifest(replacePlatform(kept, platform, fresh), notRecorded));
+    if (!some) notRecorded.delete(platform);   // a platform that now has rows is recorded
+    writeFileSync(MANIFEST, formatManifest((some ? replaceSongs : replacePlatform)(kept, platform, fresh), notRecorded));
     const others = kept.filter((r) => r.platform !== platform).length;
     console.log(`old-songs: ${list.length} song(s) rendered by ${release} (${asset}) for ${platform}; wrote ${MANIFEST} (rows of other platforms kept: ${others})`);
     return 0;

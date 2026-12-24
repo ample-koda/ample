@@ -1,0 +1,25 @@
+composition "Old song loop-count a3" { ample 3  tempo 100  master-seed 2515 }
+
+# A clip with a pipeline and loop 2: up to ample 3 a build looped its notes twice, so they play two times two (LoopCount).
+
+midi-clip riff at 1 for 1 {
+  bars 1
+  notes 1:0:1:57:100 1:2:1:60:100
+}
+
+midi-clip phrase at 1 for 6 {
+  notes riff.notes |> transpose(5)
+  loop 2
+}
+
+synth lead at 1 for 6 {
+  wave saw
+  cutoff 3000 Hz
+  gain -9 dB
+  from phrase.notes -> notes
+}
+
+master master {
+  tail off
+  from lead.audio -> audio
+}

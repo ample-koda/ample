@@ -14,16 +14,17 @@ internal sealed partial class SegmentPlanner
 {
     private readonly ConcurrentDictionary<(string Block, bool Keyed), bool> floatCapable = new();
 
-    /// <summary>Gets the float tier of the segment cache (memory, and a folder when <see cref="FloatDisk"/> is set).</summary>
-    internal FloatSegmentStore FloatStore => floatStore ??= new FloatSegmentStore(FloatDisk, maxDiskBytes: FloatDiskBytes);
+    /// <summary>
+    /// Gets the float tier of the segment cache (memory, and a folder when <see cref="FloatDisk"/> is set): one for every fork. With a store per front the player's front
+    /// found nothing of what the plan pool's fronts had made, and rendered an ample 3 master again from the start of the song for every segment (2026-12-22).
+    /// </summary>
+    internal FloatSegmentStore FloatStore => shared.FloatStoreOf(FloatDisk, FloatDiskBytes);
 
     /// <summary>Gets the folder of the float segments, or null for memory only.</summary>
     public string? FloatDisk { get; init; }
 
     /// <summary>Gets the most bytes the folder of <see cref="FloatDisk"/> may take (the project's <c>pulse.cache</c>).</summary>
     public long FloatDiskBytes { get; init; } = 4L << 30;
-
-    private FloatSegmentStore? floatStore;
 
     /// <summary>
     /// Gets the function that gives the exact float segment of a block for a <see cref="SegmentInput"/> (null for a 16-bit song). A segment the float store does not
@@ -75,6 +76,10 @@ internal sealed partial class SegmentPlanner
     /// <returns>The floats.</returns>
     public float[][] RangeFloat(string name, long a, long b) => FloatRange(new PlanContext(), name, a, b);
 
+    // the frames of a block's take in the precision the build reads it in (floats in an ample 3 song, else the 16-bit steps widened exactly), for work that a close stops
+    internal float[][] RangeAsBuilt(string name, long a, long b, CancellationToken token) =>
+        FloatSong ? FloatRange(new PlanContext(token: token), name, a, b) : WidenSteps(Range(name, a, b, token));
+
     private float[][] FloatRange(PlanContext ctx, string name, long a, long b)
     {
         BlockNode block = Block(name);
@@ -95,6 +100,7 @@ internal sealed partial class SegmentPlanner
         }
 
         if (ctx.Adaptive is { } run) return AdaptiveFloat(ctx, run, name, a, b);   // Adaptive Live: never through the store
+        RefuseHeardPlugins(name);
         return FloatCached(ctx, name, a, b);
     }
 
@@ -138,13 +144,18 @@ internal sealed partial class SegmentPlanner
     {
         long first = a / Bar * Bar, last = (b + Bar - 1) / Bar * Bar;
         if (last > Length(name)) return ComputeFloat(ctx, name, a, b);   // a partial last bar is not on the grid: not kept
-        string key = SegmentKey(name) + "|float";
+        string key = SegmentKey(name) + "|float-2";   // 2: made from float states (2026-12-22); a file on disk of before may lie next to a rounded state
         float[][] y = [new float[b - a], new float[b - a]];
         for (long s = first; s < last; s += Bar)
         {
             ctx.Check();
             if (!FloatStore.TryGet(key, s, s + Bar, out float[][] seg))
             {
+                // no claim as SegmentStore has: a session reads its float blocks from their takes, so only the master comes here, one front at a time (0 of 2,257 segments
+                // made side by side with 4 workers, 2026-12-22). Two fronts that do meet make the same floats, and one is kept (FloatSegmentStore.Duplicates counts it)
+                shared.Probe?.Invoke("float-miss");
+                // the state at the bar line, as the 16-bit segments get it (CachedBars): a segment that is not held any more is made from there, not from bar 1
+                if (ledger is not null) Provide(ctx, name, s);
                 long approximate = ctx.Approximations;
                 seg = ComputeFloat(ctx, name, s, s + Bar);
                 if (ctx.Approximations == approximate) FloatStore.Put(key, s, s + Bar, seg);   // only an exact segment is kept
@@ -155,6 +166,33 @@ internal sealed partial class SegmentPlanner
         }
 
         return y;
+    }
+
+    // a bar of a float effect for the state pass (Advance): the same floats in, and the same maths, as EffectFloat; fed with 16-bit steps the state after the bar is another
+    // one, and a segment made from it differs from Build's float take (2026-12-22)
+    private long[] AdvanceFloat(PlanContext ctx, BlockNode block, IStatefulEffect twin, FromLine? keyFrom, long at0)
+    {
+        long shift = Shift(block);
+        float[][] heard = CutAtEndFloat(block, FloatRange(ctx, Input(block).Block, at0 - shift, at0 + Bar - shift), at0);
+        float[]? key = KeyFloats(ctx, keyFrom, at0 - shift, at0 + Bar - shift, Bar, Length(block.Name));
+        float[] chunk = new float[2 * 377];
+        long t0 = Stopwatch.GetTimestamp();
+        for (int at = 0; at < Bar; at += 377)
+        {
+            ctx.Check();
+            int n = Math.Min(377, Bar - at);
+            for (int f = 0; f < n; f++)
+            {
+                chunk[2 * f] = heard[0][at + f];
+                chunk[(2 * f) + 1] = heard[1][at + f];
+            }
+
+            if (key is null) ((IFloatStreamingEffect)twin).ProcessFloat(chunk.AsSpan(0, 2 * n), n, at0 + at);
+            else ((IFloatKeyedStreamingEffect)twin).ProcessFloat(chunk.AsSpan(0, 2 * n), key.AsSpan(2 * at, 2 * n), n, at0 + at);
+        }
+
+        AddEffectCost(ctx, Bar, Stopwatch.GetElapsedTime(t0));
+        return twin.SaveState();
     }
 
     // the effect branch of ComputeCore with floats in and out: the same warm-up, state restore, latency and key rules
@@ -228,6 +266,18 @@ internal sealed partial class SegmentPlanner
         {
             long shift = m.Shifts[index];
             float[][] x = ahead is not null ? ahead[index] : FloatRange(ctx, lines[index].Block, a - shift, b - shift);
+            if (m.Moves(index))
+            {
+                for (int i = 0; i < count; i++)
+                {
+                    (int level, int left, int right) = m.At(index, a + i);
+                    sum[0][i] += x[0][i] * ((double)left * level / (32768.0 * 32768.0));
+                    sum[1][i] += x[1][i] * ((double)right * level / (32768.0 * 32768.0));
+                }
+
+                continue;
+            }
+
             double leftFactor = (double)m.Scales[index][0] * m.Gains[index] / (32768.0 * 32768.0), rightFactor = (double)m.Scales[index][1] * m.Gains[index] / (32768.0 * 32768.0);
             for (int i = 0; i < count; i++)
             {
@@ -245,7 +295,7 @@ internal sealed partial class SegmentPlanner
         float[][] y = [new float[count], new float[count]];
         for (int i = 0; i < count; i++)
         {
-            double bus = !m.Scaled ? 1.0 : (m.Moving is null ? m.BusGain : (int)((long)m.BusGain * m.Moving.At(a + i) / 32768)) / 32768.0;
+            double bus = !m.Scaled ? 1.0 : m.Whole(a + i) / 32768.0;
             y[0][i] = (float)(sum[0][i] * bus);
             y[1][i] = (float)(sum[1][i] * bus);
         }

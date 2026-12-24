@@ -1,0 +1,324 @@
+{
+ "about": "The parameters of every block that can get a curve, in the order they are offered: [name, min, max, unit, logarithmic, read at]. Both Studios: web/lib/automation-model.mjs (curveTargets) and src/Ample.Language/CurveTargets.cs. A template that changes changes this file.",
+ "blocks": {
+  "autotune": [
+   ["amount", 0, 100, "%", false, "block"]
+  ],
+  "bass": [
+   ["gain", -24, 48, "dB", false, "sample"]
+  ],
+  "bitcrusher": [
+   ["bits", 2, 16, "", false, "sample"],
+   ["downsample", 1, 64, "", false, "sample"],
+   ["mix", 0, 100, "%", false, "sample"]
+  ],
+  "bus": [
+   ["gain", -60, 48, "dB", false, "sample"],
+   ["fader", 0, 100, "%", false, "sample"],
+   ["gain1", -60, 48, "dB", false, "sample"],
+   ["gain2", -60, 48, "dB", false, "sample"],
+   ["gain3", -60, 48, "dB", false, "sample"],
+   ["gain4", -60, 48, "dB", false, "sample"],
+   ["gain5", -60, 48, "dB", false, "sample"],
+   ["gain6", -60, 48, "dB", false, "sample"],
+   ["gain7", -60, 48, "dB", false, "sample"],
+   ["gain8", -60, 48, "dB", false, "sample"],
+   ["gain9", -60, 48, "dB", false, "sample"],
+   ["gain10", -60, 48, "dB", false, "sample"],
+   ["gain11", -60, 48, "dB", false, "sample"],
+   ["gain12", -60, 48, "dB", false, "sample"],
+   ["gain13", -60, 48, "dB", false, "sample"],
+   ["gain14", -60, 48, "dB", false, "sample"],
+   ["gain15", -60, 48, "dB", false, "sample"],
+   ["gain16", -60, 48, "dB", false, "sample"],
+   ["pan1", -32, 32, "", false, "sample"],
+   ["pan2", -32, 32, "", false, "sample"],
+   ["pan3", -32, 32, "", false, "sample"],
+   ["pan4", -32, 32, "", false, "sample"],
+   ["pan5", -32, 32, "", false, "sample"],
+   ["pan6", -32, 32, "", false, "sample"],
+   ["pan7", -32, 32, "", false, "sample"],
+   ["pan8", -32, 32, "", false, "sample"],
+   ["pan9", -32, 32, "", false, "sample"],
+   ["pan10", -32, 32, "", false, "sample"],
+   ["pan11", -32, 32, "", false, "sample"],
+   ["pan12", -32, 32, "", false, "sample"],
+   ["pan13", -32, 32, "", false, "sample"],
+   ["pan14", -32, 32, "", false, "sample"],
+   ["pan15", -32, 32, "", false, "sample"],
+   ["pan16", -32, 32, "", false, "sample"]
+  ],
+  "chorus": [
+   ["depth", 0, 30, "ms", false, "sample"],
+   ["period", 100, 10000, "ms", true, "sample"],
+   ["mix", 0, 100, "%", false, "sample"]
+  ],
+  "compressor": [
+   ["threshold", -60, 0, "dB", false, "sample"],
+   ["ratio", 0.4, 30, "", false, "sample"],
+   ["attack", 0, 500, "ms", false, "sample"],
+   ["release", 1, 4000, "ms", true, "sample"],
+   ["makeup", -30, 30, "dB", false, "sample"],
+   ["knee", 0, 24, "dB", false, "sample"]
+  ],
+  "convolution": [
+   ["mix", 0, 100, "%", false, "sample"],
+   ["level", -24, 12, "dB", false, "sample"]
+  ],
+  "deesser": [
+   ["frequency", 2000, 12000, "Hz", false, "block"],
+   ["threshold", -60, 0, "dB", false, "sample"],
+   ["ratio", 1, 20, "", false, "sample"]
+  ],
+  "delay-llama": [
+   ["vowel", 0, 100, "%", false, "sample"],
+   ["voice", 0, 100, "%", false, "sample"],
+   ["mouth", 0, 100, "%", false, "sample"],
+   ["vibrato", 0, 100, "%", false, "sample"],
+   ["vibrato_rate", 0.5, 12, "Hz", false, "sample"],
+   ["breath", 0, 100, "%", false, "sample"],
+   ["detune", 0, 100, "cents", false, "sample"],
+   ["spread", 0, 100, "%", false, "sample"],
+   ["echo", 0, 100, "%", false, "sample"],
+   ["leveler", 0, 100, "%", false, "sample"],
+   ["gain", -48, 12, "dB", false, "sample"],
+   ["glide", 0, 2000, "ms", false, "note"],
+   ["attack", 0, 5000, "ms", false, "note"],
+   ["decay", 0, 5000, "ms", false, "note"],
+   ["sustain", 0, 100, "%", false, "note"],
+   ["release", 0, 8000, "ms", false, "note"]
+  ],
+  "delay": [
+   ["time", 1, 2000, "ms", true, "sample"],
+   ["feedback", 0, 90, "%", false, "sample"],
+   ["mix", 0, 100, "%", false, "sample"]
+  ],
+  "distortion": [
+   ["drive", 0, 36, "dB", false, "sample"],
+   ["tone", 500, 16000, "Hz", false, "sample"],
+   ["level", -24, 12, "dB", false, "sample"],
+   ["mix", 0, 100, "%", false, "sample"]
+  ],
+  "duck": [
+   ["depth", 0, 40, "dB", false, "sample"],
+   ["release", 10, 2000, "ms", true, "note"]
+  ],
+  "eq": [
+   ["low", -12, 12, "dB", false, "sample"],
+   ["mid", -12, 12, "dB", false, "sample"],
+   ["high", -12, 12, "dB", false, "sample"],
+   ["low_hz", 40, 2000, "Hz", false, "block"],
+   ["high_hz", 1000, 12000, "Hz", false, "block"]
+  ],
+  "filter": [
+   ["cutoff", 20, 20000, "Hz", true, "sample"],
+   ["resonance", 0, 100, "%", false, "sample"],
+   ["drive", 0, 100, "%", false, "block"],
+   ["gain", -24, 24, "dB", false, "block"],
+   ["vowel", 0, 4, "", false, "block"],
+   ["lfo_depth", 0, 8, "oct", false, "sample"]
+  ],
+  "flanger": [
+   ["depth", 1, 3, "ms", false, "sample"],
+   ["period", 100, 10000, "ms", true, "sample"],
+   ["feedback", 0, 90, "%", false, "sample"],
+   ["mix", 0, 100, "%", false, "sample"]
+  ],
+  "follow": [
+   ["threshold", 1, 100, "%", false, "sample"]
+  ],
+  "gate": [
+   ["threshold", -80, 0, "dB", false, "sample"],
+   ["attack", 0, 200, "ms", false, "sample"],
+   ["hold", 0, 4000, "ms", false, "sample"],
+   ["release", 1, 4000, "ms", true, "sample"]
+  ],
+  "gm": [
+   ["gain", -24, 48, "dB", false, "sample"]
+  ],
+  "granular": [
+   ["grain", 10, 1000, "ms", true, "note"],
+   ["density", 1, 400, "/s", false, "note"],
+   ["scatter", 0, 100, "%", false, "note"]
+  ],
+  "guitar": [
+   ["gain", -24, 48, "dB", false, "sample"]
+  ],
+  "limiter": [
+   ["release", 1, 4000, "ms", true, "block"]
+  ],
+  "macro": [
+   ["harmonics", 0, 100, "%", false, "block"],
+   ["timbre", 0, 100, "%", false, "block"],
+   ["morph", 0, 100, "%", false, "block"]
+  ],
+  "miauw": [
+   ["meow", 0, 1, "", false, "sample"],
+   ["resonance", 0, 1, "", false, "sample"],
+   ["bend", 0, 1, "", false, "sample"],
+   ["vibrato", 0, 1, "", false, "sample"],
+   ["speed", 0, 4, "", false, "sample"],
+   ["chorus", 0, 1, "", false, "sample"],
+   ["noise", 0, 1, "", false, "sample"],
+   ["gain", 0, 1, "", false, "sample"],
+   ["attack", 0.001, 1, "", false, "note"],
+   ["decay", 0.05, 5, "", false, "note"],
+   ["glide", 0, 1, "", false, "note"]
+  ],
+  "midi-clip": [
+   ["bend", -100, 100, "%", false, "sample"]
+  ],
+  "midi-render": [
+   ["gain", -24, 48, "dB", false, "sample"]
+  ],
+  "mixer": [
+   ["fader", 0, 100, "%", false, "sample"],
+   ["gain1", -60, 48, "dB", false, "sample"],
+   ["gain2", -60, 48, "dB", false, "sample"],
+   ["gain3", -60, 48, "dB", false, "sample"],
+   ["gain4", -60, 48, "dB", false, "sample"],
+   ["gain5", -60, 48, "dB", false, "sample"],
+   ["gain6", -60, 48, "dB", false, "sample"],
+   ["gain7", -60, 48, "dB", false, "sample"],
+   ["gain8", -60, 48, "dB", false, "sample"],
+   ["gain9", -60, 48, "dB", false, "sample"],
+   ["gain10", -60, 48, "dB", false, "sample"],
+   ["gain11", -60, 48, "dB", false, "sample"],
+   ["gain12", -60, 48, "dB", false, "sample"],
+   ["gain13", -60, 48, "dB", false, "sample"],
+   ["gain14", -60, 48, "dB", false, "sample"],
+   ["gain15", -60, 48, "dB", false, "sample"],
+   ["gain16", -60, 48, "dB", false, "sample"],
+   ["pan1", -32, 32, "", false, "sample"],
+   ["pan2", -32, 32, "", false, "sample"],
+   ["pan3", -32, 32, "", false, "sample"],
+   ["pan4", -32, 32, "", false, "sample"],
+   ["pan5", -32, 32, "", false, "sample"],
+   ["pan6", -32, 32, "", false, "sample"],
+   ["pan7", -32, 32, "", false, "sample"],
+   ["pan8", -32, 32, "", false, "sample"],
+   ["pan9", -32, 32, "", false, "sample"],
+   ["pan10", -32, 32, "", false, "sample"],
+   ["pan11", -32, 32, "", false, "sample"],
+   ["pan12", -32, 32, "", false, "sample"],
+   ["pan13", -32, 32, "", false, "sample"],
+   ["pan14", -32, 32, "", false, "sample"],
+   ["pan15", -32, 32, "", false, "sample"],
+   ["pan16", -32, 32, "", false, "sample"]
+  ],
+  "pan": [
+   ["pan", -32, 32, "", false, "sample"]
+  ],
+  "peq": [
+   ["band1_hz", 20, 20000, "Hz", true, "block"],
+   ["band1_gain", -24, 24, "dB", false, "block"],
+   ["band1_q", 0.1, 18, "", false, "block"],
+   ["band2_hz", 20, 20000, "Hz", true, "block"],
+   ["band2_gain", -24, 24, "dB", false, "block"],
+   ["band2_q", 0.1, 18, "", false, "block"],
+   ["band3_hz", 20, 20000, "Hz", true, "block"],
+   ["band3_gain", -24, 24, "dB", false, "block"],
+   ["band3_q", 0.1, 18, "", false, "block"],
+   ["band4_hz", 20, 20000, "Hz", true, "block"],
+   ["band4_gain", -24, 24, "dB", false, "block"],
+   ["band4_q", 0.1, 18, "", false, "block"],
+   ["band5_hz", 20, 20000, "Hz", true, "block"],
+   ["band5_gain", -24, 24, "dB", false, "block"],
+   ["band5_q", 0.1, 18, "", false, "block"],
+   ["band6_hz", 20, 20000, "Hz", true, "block"],
+   ["band6_gain", -24, 24, "dB", false, "block"],
+   ["band6_q", 0.1, 18, "", false, "block"]
+  ],
+  "phaser": [
+   ["period", 100, 10000, "ms", true, "sample"],
+   ["mix", 0, 100, "%", false, "sample"]
+  ],
+  "piano": [
+   ["gain", -24, 48, "dB", false, "sample"]
+  ],
+  "pitch": [
+   ["semitones", -24, 24, "st", false, "sample"]
+  ],
+  "reverb": [
+   ["size", 1, 100, "%", false, "block"],
+   ["decay", 0, 95, "%", false, "sample"],
+   ["mix", 0, 100, "%", false, "sample"]
+  ],
+  "ringmod": [
+   ["frequency", 0.01, 5000, "Hz", true, "sample"],
+   ["ratio", 0.125, 8, "", true, "sample"],
+   ["mix", 0, 100, "%", false, "sample"],
+   ["wobble_rate", 0, 20, "Hz", false, "sample"],
+   ["wobble_depth", 0, 100, "%", false, "sample"]
+  ],
+  "sampler": [
+   ["gain", -36, 48, "dB", false, "sample"],
+   ["release", 1, 2000, "ms", true, "note"]
+  ],
+  "scratch": [
+   ["mix", 0, 100, "%", false, "sample"],
+   ["depth", 10, 600, "ms", false, "note"]
+  ],
+  "send": [
+   ["level1", -60, 12, "dB", false, "sample"],
+   ["level2", -60, 12, "dB", false, "sample"],
+   ["level3", -60, 12, "dB", false, "sample"],
+   ["level4", -60, 12, "dB", false, "sample"]
+  ],
+  "sequencer": [
+   ["gain", -60, 12, "dB", false, "sample"]
+  ],
+  "speech": [
+   ["gain", -60, 12, "dB", false, "sample"],
+   ["rate", 0.1, 2, "", false, "note"],
+   ["fit_max_rate", 0.1, 2, "", false, "note"],
+   ["pitch_hz", 45, 700, "Hz", false, "note"],
+   ["pitch_range", 0, 200, "Hz", false, "phrase"],
+   ["pause_scale", 0, 4, "", false, "phrase"],
+   ["brightness", 0, 12, "dB", false, "note"]
+  ],
+  "stretch": [
+   ["speed", 25, 400, "", false, "sample"]
+  ],
+  "synth": [
+   ["detune", 0, 50, "cents", false, "sample"],
+   ["cutoff", 40, 20000, "Hz", true, "sample"],
+   ["gain", -36, 48, "dB", false, "sample"],
+   ["attack", 1, 5000, "ms", true, "note"],
+   ["decay", 1, 5000, "ms", true, "note"],
+   ["sustain", 0, 100, "%", false, "note"],
+   ["release", 1, 8000, "ms", true, "note"]
+  ],
+  "tracker": [
+   ["pitch", -24, 24, "st", false, "block"],
+   ["gain", -60, 12, "dB", false, "sample"]
+  ],
+  "tremolo": [
+   ["rate", 0.05, 40, "Hz", true, "sample"],
+   ["depth", 0, 100, "%", false, "sample"],
+   ["phase", 0, 360, "deg", false, "sample"],
+   ["width", 0, 100, "%", false, "sample"]
+  ],
+  "trim": [
+   ["threshold", -90, -6, "dB", false, "sample"]
+  ],
+  "vocoder": [
+   ["low", 40, 2000, "Hz", false, "block"],
+   ["high", 1000, 16000, "Hz", false, "block"],
+   ["width", 50, 300, "%", false, "block"],
+   ["sibilance", 0, 100, "%", false, "sample"],
+   ["shift", -24, 24, "st", false, "block"],
+   ["mix", 0, 100, "%", false, "sample"],
+   ["gain", -36, 12, "dB", false, "sample"]
+  ],
+  "volume": [
+   ["gain", -60, 48, "dB", false, "sample"],
+   ["fader", 0, 100, "%", false, "sample"],
+   ["left_gain", -60, 48, "dB", false, "sample"],
+   ["right_gain", -60, 48, "dB", false, "sample"]
+  ],
+  "width": [
+   ["width", 0, 200, "", false, "sample"]
+  ]
+ }
+}

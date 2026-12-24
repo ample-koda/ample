@@ -205,6 +205,7 @@ public sealed class DrumPatternBlockTests
     }
 
     [Fact]
+    [Trait("Speed", "Slow")]
     public void Every_drums_pattern_of_the_repository_expands_and_collapses_to_itself_and_parses_the_same()
     {
         string root = Root();

@@ -1,10 +1,19 @@
-// The pure part of the sequencer workspace (plan fl-block FL01, FL04): reading, writing and editing a .seq text, and the lanes of the block.
-// Twin of SequenceFile in src/Ample.Audio/Engine/SequenceFile.cs (the same grammar). Every edit returns a new sequence and leaves its argument alone. @ample:sequencer
+// What the sequencer workspace reads from a .seq text and from the lanes of the block, to draw them. Twin of SequenceFile in src/Ample.Language (the same grammar).
+// Nothing here writes a sequence: every edit is a song edit of src/Ample.Language/SongEdits (docs/song-edits.md), asked through web/app/text-edits.js. @ample:sequencer
 
 export const TYPES = ['drum', 'loop', 'notes', 'bass', 'piano', 'guitar', 'gm', 'llama'];
 export const LANES = 8;
+/** The last bar and the highest track of a clip (SequenceEdits.MaxBar, MaxTrack): a drag stops there, a number that is typed past it is refused by the edit. */
+export const MAX_BAR = 99999;
+export const MAX_TRACK = 999;
+/** The bar nearest to one that a drag or a key asks for. */
+export const barInside = (bar) => Math.max(1, Math.min(MAX_BAR, Math.round(bar)));
+/** The whole number that a person typed (twin of SequenceEdits.WholeOf), or null when it is none. */
+export const wholeOf = (typed) => {
+  const text = String(typed ?? '').trim(), n = Number(text);
+  return /^[+-]?\d{1,10}$/.test(text) && text.length <= 10 && Math.abs(n) < 2 ** 31 ? n : null;
+};
 export const NAME = /^[A-Za-z0-9_-]{1,60}$/;
-export const DRUM_CYCLE = ['.', 'x', 'X', 'o'];
 
 const words = (line) => {
   const out = [];
@@ -16,12 +25,15 @@ const words = (line) => {
   return out;
 };
 
+/** A whole number as the engine reads it: digits only (no sign, no point, no exponent); anything else is NaN. */
+const whole = (text) => (/^\d+$/.test(String(text ?? '')) ? Number(text) : NaN);
+
 function settingsOf(list, line) {
   const settings = {};
   for (const w of list) {
     const eq = w.indexOf('=');
     if (eq <= 0) throw new Error(`line ${line}: '${w}' must look like key=value`);
-    settings[w.slice(0, eq)] = w.slice(eq + 1).replace(/^"|"$/g, '');
+    settings[w.slice(0, eq)] = w.slice(eq + 1).replace(/^"+|"+$/g, '');
   }
   return settings;
 }
@@ -57,7 +69,7 @@ export function parseSeq(text) {
             if (!base) throw new Error(`line ${n}: the pattern '${w[1]}' is a variation of '${from}', which must be defined before it`);
             if (base.from) throw new Error(`line ${n}: '${from}' is itself a variation: a variation starts from a plain pattern`);
           }
-          const bars = s.bars === undefined ? (from ? seq.patterns.find((x) => x.name === from).bars : 1) : Number(s.bars);
+          const bars = s.bars === undefined ? (from ? seq.patterns.find((x) => x.name === from).bars : 1) : whole(s.bars);
           if (!Number.isInteger(bars) || bars < 1 || bars > 999) throw new Error(`line ${n}: bars must be a whole number from 1 to 999`);
           seq.patterns.push(withNotes({ name: w[1], bars, color: s.color ?? '', rows: {}, from }, take()));
           mode = 'pattern';
@@ -73,7 +85,7 @@ export function parseSeq(text) {
         if (rowNotes) (pattern.rowNotes ??= {})[channel] = rowNotes;
       } else if (mode === 'playlist') {
         const s = settingsOf(w.slice(w[0] === 'loop' ? 1 : 2), n);
-        const int = (k) => { const v = Number(s[k]); return Number.isInteger(v) && v >= 1 && v <= 99999 ? v : null; };
+        const int = (k) => { const v = whole(s[k]); return v >= 1 && v <= 99999 ? v : null; };
         if (w[0] === 'clip') {
           if (!NAME.test(w[1] ?? '') || int('at') === null || int('for') === null) throw new Error(`line ${n}: a clip looks like: clip verse track=1 at=1 for=4`);
           seq.clips.push(withNotes({ pattern: w[1], track: int('track') ?? 1, at: int('at'), bars: int('for') }, take()));
@@ -96,32 +108,6 @@ export function parseSeq(text) {
   return { seq };
 }
 
-const settingText = (settings) => Object.entries(settings).map(([k, v]) => ` ${k}=${/\s/.test(v) || v === '' ? `"${v}"` : v}`).join('');
-
-/** Writes a sequence in its canonical form (the same as the engine side). */
-export function formatSeq(seq) {
-  const out = [];
-  const notes = (list, indent = '') => { for (const line of list ?? []) out.push(indent + line); };
-  notes(seq.intro);
-  out.push('sequencer 1');
-  for (const c of seq.channels) { notes(c.notes); out.push(`channel ${c.name} ${c.type}${settingText(c.settings)}`); }
-  for (const p of seq.patterns) {
-    notes(p.notes);
-    out.push(`pattern ${p.name} bars=${p.bars}${p.from ? ` from=${p.from}` : ''}${p.color ? ` color=${p.color}` : ''}`);
-    for (const [channel, row] of Object.entries(p.rows)) { notes(p.rowNotes?.[channel], '  '); out.push(`  ${channel} ${row}`.replace(/\s+$/, '')); }
-  }
-  if (seq.clips.length || seq.sections.length || seq.markers.length || seq.loop) {
-    notes(seq.playlistNotes);
-    out.push('playlist');
-    for (const c of seq.clips) { notes(c.notes, '  '); out.push(`  clip ${c.pattern} track=${c.track} at=${c.at} for=${c.bars}`); }
-    for (const s of seq.sections) { notes(s.notes, '  '); out.push(`  section ${s.name} at=${s.at} for=${s.bars}${s.color ? ` color=${s.color}` : ''}`); }
-    for (const m of seq.markers) { notes(m.notes, '  '); out.push(`  marker ${m.name} at=${m.at}`); }
-    if (seq.loop) { notes(seq.loop.notes, '  '); out.push(`  loop at=${seq.loop.at} for=${seq.loop.bars}`); }
-  }
-  notes(seq.footer);
-  return `${out.join('\n')}\n`;
-}
-
 /** The lanes text of the block as { 1: ['kick'], 2: ['hat', 'lead'] }; `all` means every channel. */
 export function parseLanes(text, channels) {
   const lanes = {};
@@ -134,94 +120,8 @@ export function parseLanes(text, channels) {
   return lanes;
 }
 
-/** The lanes text as it is written: `all` stays the token `all` (a channel added later is still in that lane). Use it for every edit that is not about that lane. */
-export const parseLanesRaw = (text) => parseLanes(text, [{ name: 'all' }]);
-
-/** The lanes after the channel `name` is switched in or out of lane `lane`: only that lane is written out as names, the others keep what the source says (including `all`). */
-export function toggleLaneChannel(text, channels, lane, name) {
-  const current = parseLanes(text, channels)[lane] ?? [];
-  return { ...parseLanesRaw(text), [lane]: current.includes(name) ? current.filter((x) => x !== name) : [...current, name] };
-}
-
-export const formatLanes = (lanes) => Object.entries(lanes).filter(([, names]) => names.length).sort((a, b) => a[0] - b[0]).map(([lane, names]) => `lane${lane}=${names.join('+')}`).join(' ');
-
-export function uniqueName(base, taken) {
-  const clean = String(base || 'item').replace(/[^A-Za-z0-9_-]+/g, '-').replace(/^-+|-+$/g, '') || 'item';
-  const used = new Set(taken);
-  if (!used.has(clean)) return clean;
-  for (let i = 2; ; i++) if (!used.has(`${clean}-${i}`)) return `${clean}-${i}`;
-}
-
-// --- edits ---
-const copy = (seq) => ({ intro: [...(seq.intro ?? [])], playlistNotes: [...(seq.playlistNotes ?? [])], footer: [...(seq.footer ?? [])], channels: seq.channels.map((c) => ({ ...c, settings: { ...c.settings } })), patterns: seq.patterns.map((p) => ({ ...p, rows: { ...p.rows }, ...(p.rowNotes ? { rowNotes: { ...p.rowNotes } } : {}) })), clips: seq.clips.map((c) => ({ ...c })), sections: seq.sections.map((s) => ({ ...s })), markers: (seq.markers ?? []).map((m) => ({ ...m })), loop: seq.loop ? { ...seq.loop } : null });
-
-export function addChannel(seq, name, type, settings = {}) {
-  const out = copy(seq);
-  const unique = uniqueName(name || type, out.channels.map((c) => c.name));
-  out.channels.push({ name: unique, type, settings });
-  return { seq: out, name: unique };
-}
-
-export function removeChannel(seq, name) {
-  const out = copy(seq);
-  out.channels = out.channels.filter((c) => c.name !== name);
-  out.patterns.forEach((p) => { delete p.rows[name]; if (p.rowNotes) delete p.rowNotes[name]; });
-  return out;
-}
-
-export function renameChannel(seq, from, to) {
-  if (!NAME.test(to) || seq.channels.some((c) => c.name === to)) return null;
-  const out = copy(seq);
-  out.channels.forEach((c) => { if (c.name === from) c.name = to; });
-  out.patterns.forEach((p) => { if (from in p.rows) { const rows = {}; for (const [k, v] of Object.entries(p.rows)) rows[k === from ? to : k] = v; p.rows = rows; } if (p.rowNotes && from in p.rowNotes) { const notes = {}; for (const [k, v] of Object.entries(p.rowNotes)) notes[k === from ? to : k] = v; p.rowNotes = notes; } });
-  return out;
-}
-
-/** Sets or clears (value '' or null) settings of a channel. */
-export function setChannel(seq, name, patch) {
-  const out = copy(seq);
-  const channel = out.channels.find((c) => c.name === name);
-  if (!channel) return out;
-  for (const [k, v] of Object.entries(patch)) { if (k === 'type') channel.type = v; else if (v === null || v === '') delete channel.settings[k]; else channel.settings[k] = String(v); }
-  return out;
-}
-
-export function moveChannel(seq, name, to) {
-  const out = copy(seq);
-  const from = out.channels.findIndex((c) => c.name === name);
-  if (from < 0) return out;
-  const [item] = out.channels.splice(from, 1);
-  out.channels.splice(Math.max(0, Math.min(out.channels.length, to)), 0, item);
-  return out;
-}
-
-export function addPattern(seq, name, bars = 1) {
-  const out = copy(seq);
-  const unique = uniqueName(name || 'pattern', out.patterns.map((p) => p.name));
-  out.patterns.push({ name: unique, bars: Math.max(1, Math.min(999, bars)), color: '', rows: {}, from: '' });
-  return { seq: out, name: unique };
-}
-
-export function duplicatePattern(seq, from) {
-  const out = copy(seq);
-  const source = out.patterns.find((p) => p.name === from);
-  if (!source) return { seq: out, name: from };
-  const unique = uniqueName(`${from}-copy`, out.patterns.map((p) => p.name));
-  out.patterns.push({ ...source, name: unique, rows: { ...source.rows }, notes: undefined, rowNotes: undefined });   // the comments stay with the pattern they were written for
-  return { seq: out, name: unique };
-}
-
-/** A variation of a plain pattern (a variation of a variation starts from the same plain pattern): inherits its rows and its length. */
-export function addVariation(seq, from) {
-  const source = seq.patterns.find((p) => p.name === from);
-  if (!source) return { seq, name: from };
-  const base = source.from || source.name;
-  const out = copy(seq);
-  const baseline = out.patterns.find((p) => p.name === base);
-  const unique = uniqueName(`${base}-b`, out.patterns.map((p) => p.name));
-  out.patterns.push({ name: unique, bars: baseline.bars, color: baseline.color, rows: {}, from: base });
-  return { seq: out, name: unique };
-}
+/** Whether the build plays a channel: it is not muted, and when a channel has solo on, it is one of those. */
+export const isHeard = (seq, channel) => channel.settings.mute !== 'on' && (channel.settings.solo === 'on' || !seq.channels.some((c) => c.settings.solo === 'on'));
 
 /** The rows a pattern really plays: the rows of its base with its own rows on top (a row that is just - silences the channel). */
 export function rowsOf(seq, pattern) {
@@ -234,28 +134,6 @@ export function rowsOf(seq, pattern) {
 
 /** The song bar that plays at an output bar: inside or after the loop range the range repeats. */
 export const sourceBar = (seq, bar) => (seq.loop && bar >= seq.loop.at ? seq.loop.at + ((bar - seq.loop.at) % seq.loop.bars) : bar);
-
-/** Moves a pattern to another place in the row of tabs. A variation has to stay after the pattern it is made from: a move that would break that gives null. */
-export function movePattern(seq, name, toIndex) {
-  const at = seq.patterns.findIndex((p) => p.name === name);
-  if (at < 0) return seq;
-  const to = Math.max(0, Math.min(seq.patterns.length - 1, toIndex));
-  if (at === to) return seq;
-  const out = copy(seq);
-  const [moved] = out.patterns.splice(at, 1);
-  out.patterns.splice(to, 0, moved);
-  const place = new Map(out.patterns.map((p, i) => [p.name, i]));
-  if (out.patterns.some((p) => p.from && (place.get(p.from) ?? -1) > place.get(p.name))) return null;
-  return out;
-}
-
-export function renamePattern(seq, from, to) {
-  if (!NAME.test(to) || seq.patterns.some((p) => p.name === to)) return null;
-  const out = copy(seq);
-  out.patterns.forEach((p) => { if (p.name === from) p.name = to; if (p.from === from) p.from = to; });
-  out.clips.forEach((c) => { if (c.pattern === from) c.pattern = to; });
-  return out;
-}
 
 /** The names that leave with a pattern: the pattern, its variations and the variations of those (a variation cannot outlive its base). */
 function patternFamily(seq, name) {
@@ -271,40 +149,6 @@ function patternFamily(seq, name) {
 export function deletePatternImpact(seq, name) {
   const gone = patternFamily(seq, name);
   return { variations: seq.patterns.filter((p) => gone.has(p.name) && p.name !== name).map((p) => p.name), clips: seq.clips.filter((c) => gone.has(c.pattern)).length };
-}
-
-/** Makes the variations of a pattern independent patterns: each keeps the rows it plays now (the rows of its base with its own on top) and no longer points at the base, so the base can go without them (issue 256). */
-export function flattenVariations(seq, name) {
-  const out = copy(seq);
-  for (const p of out.patterns) {
-    if (p.from !== name) continue;
-    p.rows = { ...rowsOf(seq, seq.patterns.find((x) => x.name === p.name)) };
-    delete p.from;
-  }
-
-  return out;
-}
-
-export function deletePattern(seq, name) {
-  const out = copy(seq);
-  const gone = patternFamily(out, name);
-  out.patterns = out.patterns.filter((p) => !gone.has(p.name));
-  out.clips = out.clips.filter((c) => !gone.has(c.pattern));
-  return out;
-}
-
-export function setPattern(seq, name, patch) {
-  const out = copy(seq);
-  const p = out.patterns.find((x) => x.name === name);
-  if (p) { if (patch.bars !== undefined) p.bars = Math.max(1, Math.min(999, Math.round(patch.bars))); if (patch.color !== undefined) p.color = patch.color; }
-  return out;
-}
-
-export function setRow(seq, pattern, channel, text) {
-  const out = copy(seq);
-  const p = out.patterns.find((x) => x.name === pattern);
-  if (p) { if (text === '' || text === null) { delete p.rows[channel]; if (p.rowNotes) delete p.rowNotes[channel]; } else p.rows[channel] = text; }
-  return out;
 }
 
 /** The bars of a drum row as written, whitespace removed; a missing bar repeats from the first one, as the server reads them. */
@@ -332,98 +176,8 @@ export function stepClass(step, steps, beats = 4) {
   return near((step * 2) / perBeat) ? 'eighth' : 'sixteenth';
 }
 
-export const formatBars = (bars) => bars.join('|');
-
-export const cycleStep = (c) => DRUM_CYCLE[(DRUM_CYCLE.indexOf(c) + 1) % DRUM_CYCLE.length] ?? 'x';
-
-/**
- * Clicks a step of a drum row of a pattern. Only the clicked bar is written out as its steps; every other bar keeps its text as it was written
- * (else one click turned a triplet or a thirty-second row into sixteen straight steps in every bar). An inherited row is the starting point of the variation's own row.
- */
-export function toggleStep(seq, pattern, channel, bar, step, sixteenths = 16) {
-  const p = seq.patterns.find((x) => x.name === pattern);
-  if (!p) return seq;
-  const written = writtenBars(rowsOf(seq, p)[channel], p.bars);
-  const rows = written.map((g) => g || '.'.repeat(Math.max(1, sixteenths)));
-  const chars = [...barsOfRow(written[bar], 1, sixteenths)[0]];
-  if (step < 0 || step >= chars.length) return seq;
-  chars[step] = cycleStep(chars[step]);
-  rows[bar] = chars.join('');
-  return setRow(seq, pattern, channel, formatBars(rows));
-}
-
-/**
- * The sequence with one pattern only, in the playlist at bar 1 for the length of the pattern and nothing else: what the PAT audition builds, so a pattern is heard alone, also before it is
- * placed and without the clips that overlap it (issue 238). The other patterns stay, because a variation reads its base. Null when there is no such pattern.
- */
-export function isolatePattern(seq, name) {
-  const p = seq.patterns.find((x) => x.name === name);
-  if (!p) return null;
-  const out = copy(seq);
-  out.clips = [{ pattern: name, track: 1, at: 1, bars: p.bars }];
-  out.loop = null;
-  return out;
-}
-
-export function addClip(seq, pattern, at, bars, track = 1) {
-  const out = copy(seq);
-  const p = seq.patterns.find((x) => x.name === pattern);
-  out.clips.push({ pattern, track, at: Math.max(1, Math.round(at)), bars: Math.max(1, Math.round(bars ?? p?.bars ?? 1)) });
-  return out;
-}
-
-export function updateClip(seq, index, patch) {
-  const out = copy(seq);
-  const c = out.clips[index];
-  if (!c) return out;
-  if (patch.at !== undefined) c.at = Math.max(1, Math.round(patch.at));
-  if (patch.bars !== undefined) c.bars = Math.max(1, Math.round(patch.bars));
-  if (patch.track !== undefined) c.track = Math.max(1, Math.round(patch.track));
-  if (patch.pattern !== undefined && out.patterns.some((p) => p.name === patch.pattern)) c.pattern = patch.pattern;
-  return out;
-}
-
-export const removeClip = (seq, index) => { const out = copy(seq); out.clips.splice(index, 1); return out; };
-
-export function addSection(seq, name, at, bars, color = '') {
-  const out = copy(seq);
-  out.sections.push({ name: String(name).replace(/\s+/g, '-'), at: Math.max(1, Math.round(at)), bars: Math.max(1, Math.round(bars)), color });
-  return out;
-}
-
-export function updateSection(seq, index, patch) {
-  const out = copy(seq);
-  const s = out.sections[index];
-  if (s) Object.assign(s, patch.at !== undefined ? { at: Math.max(1, Math.round(patch.at)) } : {}, patch.bars !== undefined ? { bars: Math.max(1, Math.round(patch.bars)) } : {}, patch.color !== undefined ? { color: patch.color } : {}, patch.name !== undefined ? { name: String(patch.name).replace(/\s+/g, '-') } : {});
-  return out;
-}
-
-export const removeSection = (seq, index) => { const out = copy(seq); out.sections.splice(index, 1); return out; };
-
-export function addMarker(seq, name, at) {
-  const out = copy(seq);
-  out.markers.push({ name: String(name).replace(/\s+/g, '-') || 'marker', at: Math.max(1, Math.round(at)) });
-  return out;
-}
-
-export function updateMarker(seq, index, patch) {
-  const out = copy(seq);
-  const m = out.markers[index];
-  if (m) Object.assign(m, patch.at !== undefined ? { at: Math.max(1, Math.round(patch.at)) } : {}, patch.name !== undefined ? { name: String(patch.name).replace(/\s+/g, '-') || m.name } : {});
-  return out;
-}
-
-export const removeMarker = (seq, index) => { const out = copy(seq); out.markers.splice(index, 1); return out; };
-
-/** Sets the loop range, or clears it with null. */
-export function setLoop(seq, loop) {
-  const out = copy(seq);
-  out.loop = loop ? { at: Math.max(1, Math.round(loop.at)), bars: Math.max(1, Math.round(loop.bars)) } : null;
-  return out;
-}
-
-/** The number of bars the playlist covers (the end of the last clip). */
-export const songBars = (seq) => seq.clips.reduce((m, c) => Math.max(m, c.at + c.bars - 1), 0);
+/** The number of bars the playlist covers (the end of the last clip, at least 1). */
+export const songBars = (seq) => seq.clips.reduce((m, c) => Math.max(m, c.at + c.bars - 1), 1);
 
 /** Problems the engine would report: a clip of a pattern that does not exist, a row of a channel that does not exist. */
 export function check(seq) {
@@ -432,10 +186,6 @@ export function check(seq) {
   for (const p of seq.patterns) for (const k of Object.keys(p.rows)) if (!seq.channels.some((c) => c.name === (k.endsWith('.events') ? k.slice(0, -'.events'.length) : k))) problems.push(`the pattern '${p.name}' has a row for '${k}', which is not a channel`);
   return problems;
 }
-
-/** The lanes with a channel removed or renamed. */
-export const lanesWithout = (lanes, name) => Object.fromEntries(Object.entries(lanes).map(([k, v]) => [k, v.filter((n) => n !== name)]));
-export const lanesRenamed = (lanes, from, to) => Object.fromEntries(Object.entries(lanes).map(([k, v]) => [k, v.map((n) => (n === from ? to : n))]));
 
 /** The playlist track numbers in use, at least `min` of them. */
 export const trackCount = (seq, min = 4) => Math.max(min, ...seq.clips.map((c) => c.track));

@@ -14,18 +14,17 @@ test('a connection at the port of a group can be taken away from outside, and ma
     const store = await import('/app/store.js');
     await store.edit([{ type: 'addBlock', blockType: 'volume', name: 'outside' }, { type: 'setLayout', block: 'outside', x: 900, y: 300 }, { type: 'connect', from: 'bass', output: 'audio', to: 'outside', input: 'audio' }]);
     ['drums', 'bass'].forEach((id) => store.S.selSet.add(id));
-    (await import('/app/canvas.js')).groupSelected();
+    await (await import('/app/canvas.js')).groupSelected();
   });
   const reads = async () => (await api('/api/doc?path=song.amplet')).blocks.find((b: { name: string }) => b.name === 'outside').froms.length;
   await expect.poll(reads).toBe(1);
   // the link of the canvas starts at the group, not at a block; the line of the group is kept by hand so that it stays when the link is gone
   await page.evaluate(async () => {
     const store = await import('/app/store.js');
-    const group = Object.values(store.S.groups).at(-1) as { exposedOuts?: unknown[] };
+    const group = Object.values(store.S.groups).at(-1) as { id: string };
     const bass = store.flat().nodes.find((n: { id: string }) => n.id === 'bass')!;
     const out = bass.outs.findIndex((o: string[]) => o[1] === 'audio');
-    group.exposedOuts = [{ block: 'bass', out, name: bass.outs[out][0], type: 'audio' }];
-    store.notify();
+    await (await import('/app/view-edits.js')).exposeOutput(group.id, 'bass', out, bass.outs[out][0], 'audio', true);
     const link = store.current().links.find((l: unknown[]) => l[2] === 'outside');
     await (await import('/app/canvas.js')).deleteLink(link);
   });
@@ -53,7 +52,7 @@ test('a connection at the port of a group can be taken away from outside, and ma
 
 test('the menu of a group can build it', async ({ page }) => {
   await page.getByRole('button', { name: 'Fit', exact: true }).click();
-  await page.evaluate(async () => { const store = await import('/app/store.js'); ['chords', 'bass'].forEach((id) => store.S.selSet.add(id)); (await import('/app/canvas.js')).groupSelected(); });
+  await page.evaluate(async () => { const store = await import('/app/store.js'); ['chords', 'bass'].forEach((id) => store.S.selSet.add(id)); await (await import('/app/canvas.js')).groupSelected(); });
   await page.locator('.node.grp').first().click({ button: 'right', position: { x: 20, y: 36 } });
   await chooseMenu(page, 'Build & export', 'Build the group');
   await expect(page.locator('#toast')).toContainText('Built', { timeout: 30000 });
@@ -66,7 +65,7 @@ test('a group with a built line shows its waveform', async ({ page }) => {
     const store = await import('/app/store.js');
     await store.edit([{ type: 'addBlock', blockType: 'volume', name: 'tail' }, { type: 'setLayout', block: 'tail', x: 900, y: 300 }, { type: 'connect', from: 'bass', output: 'audio', to: 'tail', input: 'audio' }]);
     ['chords', 'bass'].forEach((id) => store.S.selSet.add(id));
-    (await import('/app/canvas.js')).groupSelected();
+    await (await import('/app/canvas.js')).groupSelected();
     await store.build('bass');
     store.notify();
   });
@@ -79,7 +78,7 @@ test('a group says built when its blocks are built, and its waveform is drawn', 
     const store = await import('/app/store.js');
     await store.edit([{ type: 'addBlock', blockType: 'volume', name: 'tail2' }, { type: 'setLayout', block: 'tail2', x: 900, y: 500 }, { type: 'connect', from: 'bass', output: 'audio', to: 'tail2', input: 'audio' }]);
     ['chords', 'bass'].forEach((id) => store.S.selSet.add(id));
-    (await import('/app/canvas.js')).groupSelected();
+    await (await import('/app/canvas.js')).groupSelected();
   });
   const group = page.locator('.node.grp').last();
   // the tests of this file share one server: an earlier test may have built one of the two blocks, then the group says "1 of 2 built" instead of "not built"
@@ -103,7 +102,7 @@ test('a built group has the scrub player of every block, and its menu renders th
     const store = await import('/app/store.js');
     await store.edit([{ type: 'addBlock', blockType: 'volume', name: 'tail3' }, { type: 'setLayout', block: 'tail3', x: 900, y: 700 }, { type: 'connect', from: 'bass', output: 'audio', to: 'tail3', input: 'audio' }]);
     ['chords', 'bass'].forEach((id) => store.S.selSet.add(id));
-    (await import('/app/canvas.js')).groupSelected();
+    await (await import('/app/canvas.js')).groupSelected();
     await store.build('bass');
     store.notify();
   });

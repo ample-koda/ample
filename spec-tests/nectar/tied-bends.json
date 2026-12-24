@@ -1,0 +1,16 @@
+{
+  "about": "The bends of the notes of a clip, over a bar line and outside 4/4, worked out by hand. bars: quarters in a bar of a song with one meter. parts: for every note the part of its bend it plays, null for a note that glides by itself. joined and legacy: the bend in cents at places in beats from bar 1, for the reading of ample 4 and of ample 3 (which counted four quarters in every bar). Read by web/lib/test/tied-bends.test.mjs, tests/Ample.Language.Tests/TiedBendsTests.cs and tests/Ample.Engine.Tests/TiedBendCurveTests.cs.",
+  "cases": [
+    { "name": "two halves are one glide", "bars": 4, "notes": "1:2:2:60:96;bend=200;tie=0 2:0:2:60:96;bend=200;tie=0", "parts": [[0, 0.5], [0.5, 1]], "joined": [[2, 0], [3, 50], [4, 100], [5, 150]], "legacy": [[2, 0], [3, 100], [4, 0], [5, 100]] },
+    { "name": "three pieces of other lengths", "bars": 4, "notes": "1:3:1:60:96;bend=-600;tie=3 2:0:4:60:96;bend=-600;tie=3 3:0:1:60:96;bend=-600;tie=3", "parts": [[0, 0.166666667], [0.166666667, 0.833333333], [0.833333333, 1]], "joined": [[3, 0], [4, -100], [6, -300], [8, -500]], "legacy": [[4, 0], [6, -300], [8, 0]] },
+    { "name": "three quarters in a bar", "bars": 3, "notes": "1:0:3:60:96;bend=300;tie=0 2:0:3:60:96;bend=300;tie=0", "parts": [[0, 0.5], [0.5, 1]], "joined": [[0, 0], [3, 150], [4, 200]], "legacy": [[1, 133.333333], [2.5, 0], [3, 0], [4, 133.333333]] },
+    { "name": "a bend on its note in 3/4", "bars": 3, "notes": "1:2:1:60:96;bend=200", "parts": [null], "joined": [[1.875, 0], [2, 0], [2.5, 100], [2.75, 150]], "legacy": [[1.5, 0], [1.875, 100], [2.5, 0]] },
+    { "name": "a bend on its note in bar 2 of 7/8", "bars": 3.5, "notes": "2:3:0.5:60:96;bend=-200", "parts": [null], "joined": [[6.25, 0], [6.5, 0], [6.75, -100]], "legacy": [[6.5, -171.624714], [6.75, 0]] },
+    { "name": "a bend on its note in 5/4", "bars": 5, "notes": "2:4:1:60:96;bend=100", "parts": [null], "joined": [[9, 0], [9.5, 50]], "legacy": [[9, 0], [10.5, 40]] },
+    { "name": "a note by itself", "bars": 4, "notes": "1:0:2:60:96;bend=200", "parts": [null], "joined": [[1, 100]], "legacy": [[1, 100]] },
+    { "name": "another bend starts again", "bars": 4, "notes": "1:0:4:60:96;bend=200;tie=0 2:0:4:60:96;bend=-200;tie=0", "parts": [null, null], "joined": [[2, 100], [4, 0], [6, -100]], "legacy": [[2, 100], [4, 0], [6, -100]] },
+    { "name": "a held piece before it stays straight", "bars": 4, "notes": "1:0:4:60:96;tie=0 2:0:4:60:96;bend=200;tie=0", "parts": [null, null], "joined": [[2, 0], [6, 100]], "legacy": [[2, 0], [6, 100]] },
+    { "name": "a gap between them", "bars": 4, "notes": "1:0:2:60:96;bend=200;tie=0 2:0:2:60:96;bend=200;tie=0", "parts": [null, null], "joined": [[1, 100], [3, 0], [5, 100]], "legacy": [[1, 100], [3, 0], [5, 100]] },
+    { "name": "two voices with one id", "bars": 4, "notes": "1:2:2:60:96;bend=200;tie=0 1:2:2:64:96;bend=200;tie=0", "parts": [null, null], "joined": [[3, 200]], "legacy": [[3, 200]] }
+  ]
+}

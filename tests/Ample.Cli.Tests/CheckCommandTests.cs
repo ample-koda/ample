@@ -59,6 +59,24 @@ public sealed class CheckCommandTests : IDisposable
         Assert.Equal(1, Run("check", bad).Code);
     }
 
+    [Theory]
+    [InlineData("lib/up.amplec", 0)]
+    [InlineData(".ample/up.amplec", 1)]
+    [InlineData("./.AMPLE/up.amplec", 1)]
+    public void Check_of_a_component_file_reads_its_imports_as_the_build_does_never_from_the_private_folder(string import, int expected)
+    {
+        // security finding 144: the CLI read an import with a plain Path.Combine, also one in the project's private folder
+        Directory.CreateDirectory(Path.Combine(folder, ".ample"));
+        Directory.CreateDirectory(Path.Combine(folder, "lib"));
+        Write(Path.Combine(".ample", "up.amplec"), UpComponent);
+        Write(Path.Combine("lib", "up.amplec"), UpComponent);
+        string user = Write("user.amplec", "ample 1\nimport \"" + import + "\"\n" + UpComponent.Replace("koda.notes.up", "koda.notes.twice", StringComparison.Ordinal)
+            .Replace("demo.koda.test.up", "demo.koda.test.twice", StringComparison.Ordinal).Replace("ample 1\n", string.Empty, StringComparison.Ordinal)
+            .Replace("|> transpose(12)", "|> koda.notes.up()", StringComparison.Ordinal));
+        (int code, string text) = Run("check", user);
+        Assert.True(expected == code, text);
+    }
+
     [Fact]
     public void Check_succeeds_on_a_valid_song_and_fails_with_position_and_hint_on_a_broken_one()
     {

@@ -14,7 +14,12 @@ exports.run = async () => {
   const config = vscode.workspace.getConfiguration('ample');
   const command = config.get('server.command');
   const args = config.get('server.args');
-  assert.match(path.basename(command).toLowerCase(), /node(\.exe)?$/, 'The isolated test workspace must configure its local Node LSP server');
+  assert.match(path.basename(command).toLowerCase(), /node(\.exe)?$/, 'The isolated test profile must configure its local Node LSP server');
+  // The program that is run can only come from the user's own settings, never from the folder that is opened.
+  const inspected = config.inspect('server.command');
+  assert.equal(inspected.workspaceValue, undefined, 'A folder must not be able to set ample.server.command');
+  assert.equal(inspected.workspaceFolderValue, undefined, 'A folder must not be able to set ample.server.command');
+  assert.notEqual(command, 'folder-must-not-choose-this');
   assert.ok(args[0].endsWith(path.join('test', 'fixtures', 'lsp-server.cjs')));
   try {
     await Promise.race([

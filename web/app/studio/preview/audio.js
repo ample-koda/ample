@@ -89,7 +89,7 @@ export const masterLimiter = (params) => { const v = Number.parseInt(String(para
  * render (live-lfo.mjs) that starts at the loop position, so the sweep has the phase it has in the render and restarts with the loop. set({ hz, type, key, wave }): hz and the oscillator type
  * serve the free-running one; key names the wave (nothing is rebuilt while it is the same) and wave() makes the value function of the sample index.
  */
-function lfoNode(context, clock) {
+export function lfoNode(context, clock) {
   const out = context.createGain();
   let osc = null, buffered = null, key = '';
   if (!clock) { osc = context.createOscillator(); osc.connect(out); osc.start(); }

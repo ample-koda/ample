@@ -87,7 +87,7 @@ internal sealed partial class AiService
                 return new JsonObject { ["ok"] = false, ["note"] = "The file is empty or not audio." };
             }
 
-            return await StoreSampleAsync(task, buffer.ToArray(), page, file, title, extension, licence, evidence, ct).ConfigureAwait(false);
+            return StoreSample(task, buffer.ToArray(), page, file, title, extension, licence, evidence);
         }
         catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or IOException or RegexMatchTimeoutException)
         {
@@ -96,12 +96,11 @@ internal sealed partial class AiService
     }
 
     /// <summary>Puts a fetched sample in assets/web of the working copy, lists it as a clip to listen to and builds the answer with the ready SOURCE.md text.</summary>
-    private static async Task<JsonObject> StoreSampleAsync(AiTask task, byte[] bytes, Uri page, Uri file, string title, string extension, string licence, string evidence, CancellationToken ct)
+    private static JsonObject StoreSample(AiTask task, byte[] bytes, Uri page, Uri file, string title, string extension, string licence, string evidence)
     {
         string name = SampleLicence.FileName(title.Trim().Length > 0 ? title : Path.GetFileNameWithoutExtension(file.AbsolutePath), extension);
-        string target = Path.Combine(task.Workspace, "assets", "web", name);
-        Directory.CreateDirectory(Path.GetDirectoryName(target)!);
-        await File.WriteAllBytesAsync(target, bytes, ct).ConfigureAwait(false);
+        string target = TaskFiles.InWork(task, "assets/web/" + name);
+        TaskFiles.WriteBytes(task, target, bytes);
         string date = DateTime.UtcNow.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
         string sourceNote = $"# Source\n\n- File: {name}\n- Title: {title.Trim()}\n- Page: {page}\n- File address: {file}\n- Licence: {licence} ({evidence})\n- Fetched: {date} by AMPLE (the licence was read from the page, not assumed)\n";
         string id = Guid.NewGuid().ToString("N")[..10];
@@ -184,7 +183,7 @@ internal sealed partial class AiService
                 return new JsonObject { ["ok"] = false, ["note"] = "The file is empty, not audio, or larger than 25 MB." };
             }
 
-            return await StoreSampleAsync(task, bytes, page, file, title, extension, licence, evidence + "; read with the signed-in browser", ct).ConfigureAwait(false);
+            return StoreSample(task, bytes, page, file, title, extension, licence, evidence + "; read with the signed-in browser");
         }
         catch (Exception ex) when (ex is PlaywrightException or TimeoutException or InvalidOperationException or RegexMatchTimeoutException)
         {

@@ -1,0 +1,23 @@
+1  keyword.control.word:composition string.quoted.double:"Old song sampler-nectar a2" punctuation.separator:{ keyword.control.ample:ample constant.numeric:3 keyword.control.word:takes constant.numeric:16 keyword.control.word:tempo constant.numeric:100 keyword.control.word:master-seed constant.numeric:2515 punctuation.separator:}
+3  comment.line.number-sign:# exact-songs (#2519): sampler-n~204
+5  comment.line.number-sign:# sampler 2.0 with the nectar Fa~230
+6  comment.line.number-sign:# Sound file: files/hits.wav, a ~173
+8  entity.name.type.block:midi-clip variable.other.readwrite:phrase keyword.control.word:at constant.numeric:1 keyword.control.word:for constant.numeric:2 punctuation.separator:{
+9  variable.other.property.parameter:bars constant.numeric:2
+10  variable.other.property.parameter:notes constant.numeric:1 punctuation.separator:: constant.numeric:0 punctuation.separator:: constant.numeric:1 punctuation.separator:: constant.numeric:60 punctuation.separator:: constant.numeric:100 constant.numeric:1 punctuation.separator:: constant.numeric:2 punctuation.separator:: constant.numeric:1 punctuation.separator:: constant.numeric:64 punctuation.separator:: constant.numeric:90 constant.numeric:2 punctuation.separator:: constant.numeric:0 punctuation.separator:: constant.numeric:1 punctuation.separator:: constant.numeric:67 punctuation.separator:: constant.numeric:100 constant.numeric:2 punctuation.separator:: +7 fa693910
+11 x4  punctuation.separator:}
+13  entity.name.type.block:sampler variable.other.readwrite:hits keyword.control.word:at constant.numeric:1 keyword.control.word:for constant.numeric:2 punctuation.separator:{
+14  variable.other.property.parameter:math
+15  variable.other.property.parameter:file keyword.operator:/ punctuation.separator:.
+16  variable.other.property.parameter:root constant.numeric:60
+17  variable.other.property.parameter:mode
+18  variable.other.property.parameter:gain constant.numeric:-6 constant.numeric.unit:dB
+19  variable.other.property.parameter:filter constant.numeric:1 punctuation.separator:{
+20  variable.other.property.parameter:type
+21  variable.other.property.parameter:model
+22  variable.other.property.parameter:cutoff constant.numeric:2400 constant.numeric.unit:Hz
+23  variable.other.property.parameter:resonance constant.numeric:40
+25  keyword.control.word:from variable.other.readwrite:phrase punctuation.separator:. variable.other.property:notes keyword.operator:-> variable.other.property.port:notes
+28  entity.name.type.block:master variable.other.readwrite:master punctuation.separator:{
+29  variable.other.property.parameter:tail keyword.control.word:off
+30  keyword.control.word:from variable.other.readwrite:hits punctuation.separator:. variable.other.property:audio keyword.operator:-> variable.other.property.port:audio

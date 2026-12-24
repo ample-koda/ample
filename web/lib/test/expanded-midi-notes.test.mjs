@@ -30,3 +30,9 @@ test('Queen-sized generated note text stays bounded and valid without per-note D
   assert.equal(compactMidiNotes(expanded, 480), compact);
   assert.equal(isCompactMidiNotes(compact, 480), true);
 });
+
+test('a mark that the engine does not know may say anything, a known one needs a whole number in its range', () => {
+  const valid = (marks) => isCompactMidiNotes(`1:0:1:60:96;${marks}`, 1_000_000);
+  for (const marks of ['foo=1.5', 'foo=', 'foo_2=a', 'pan=+5', 'bend=-2400', 'bend=2400']) assert.equal(valid(marks), true, marks);
+  for (const marks of ['foo', 'pan=1.0', 'pan=1e1', 'pan=0x5', 'pan=', 'pan=101', 'bend=2401', 'bend=x']) assert.equal(valid(marks), false, marks);
+});

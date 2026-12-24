@@ -1,6 +1,7 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Ample.Audio.IO;
+using Ample.Engine.Library;
 using Ample.Storage.Projects;
 
 namespace Ample.Cli;

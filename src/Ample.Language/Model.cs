@@ -69,6 +69,12 @@ public sealed record Parameter(string Name, string Value, int Line)
     /// <summary>Gets the last source line of a parameter that spans several lines.</summary>
     public int EndLine { get; init; } = Line;
 
+    /// <summary>
+    /// Gets how many spaces a raw body (<c>sequence { }</c>, <c>source { }</c>) lost at the start of each line, at most: a line with fewer lost all it had. With it
+    /// a place in the value is a place in the song: line <see cref="Line"/> + 1 + the line of the body, column + what that line lost (<see cref="RawBodies"/>).
+    /// </summary>
+    public int BodyIndent { get; init; }
+
     /// <summary>Gets the other lines of a parameter written on several lines of its own (the choke rules of a drums block, DrumChoke): the value joins them.</summary>
     public IReadOnlyList<int> MoreLines { get; init; } = [];
 
@@ -166,6 +172,12 @@ public sealed class BlockNode
     /// <summary>Gets the controls the parameters of this block read in a control expression (<c>cutoff 600 + 3000 * traffic.level</c>): dependencies like connections.</summary>
     public List<ControlRef> ControlRefs { get; } = [];
 
+    /// <summary>
+    /// Gets or sets what gives the evaluator of a note expression its song (the helpers, tempo, meter, seed and limits), for a tracker block: a module file is
+    /// read after the parse, and its fill lines may call the helpers of the song that plays it. Null for every other block.
+    /// </summary>
+    public Func<NotePipeline.Context>? NoteContext { get; set; }
+
     /// <summary>The connections of the block and, as connections too, the controls its parameters read (the input is then <c>~block.output</c>): everything this block needs before it can be built.</summary>
     public IEnumerable<FromLine> Dependencies() => Froms.Concat(ControlRefs.Select(c => new FromLine(c.Block, c.Output, "~" + c.Block + "." + c.Output, c.Line, c.Block, c.Output, c.Output)));
 
@@ -199,6 +211,7 @@ public sealed class BlockNode
         Version = Version,
         Freeze = Freeze,
         Blob = Blob,
+        NoteContext = NoteContext,
         Line = Line,
         CloseLine = CloseLine,
         Skipped = Skipped,
@@ -275,6 +288,9 @@ public sealed record ProjectInfo(string Name, double Tempo, ulong MasterSeed, in
 
     /// <summary>Gets what the song says about strict (<c>strict on</c> or <c>strict off</c>), or null when it says nothing (the project decides).</summary>
     public bool? Strict { get; init; }
+
+    /// <summary>Gets the later tempos and meters of the song (ample 4 on), or null for one tempo and one meter. <see cref="SongClock"/> reads them.</summary>
+    public SongTimeline? Timeline { get; init; }
 }
 
 /// <summary>A parsed and analysed song file. The text is kept verbatim, so the tree is lossless.</summary>
@@ -285,6 +301,9 @@ public sealed class AmpleDocument
 
     /// <summary>Gets the lines of the text without line endings.</summary>
     public IReadOnlyList<string> Lines { get; init; } = [];
+
+    /// <summary>Gets what reads the music of a tracker block that plays a file (<see cref="ParseOptions.TrackerMusic"/>), or null.</summary>
+    public Func<BlockNode, TrackerScore?>? TrackerMusic { get; init; }
 
     /// <summary>Gets the project line, or null.</summary>
     public ProjectInfo? Project { get => project; init => project = value; }
@@ -324,6 +343,17 @@ public sealed class AmpleDocument
 
     /// <summary>Gets the AMPLE version the blocks were carried to by <see cref="AmpleVersions.ForBuild"/>, or null when they are as the song writes them.</summary>
     public int? BlocksVersion { get; private set; }
+
+    /// <summary>A copy of this document in which one block has other settings; the text, the lines, the diagnostics and the version of the blocks stay.</summary>
+    /// <param name="changed">The block; it takes the place of the block with its name.</param>
+    /// <returns>The copy.</returns>
+    public AmpleDocument WithBlock(BlockNode changed)
+    {
+        ArgumentNullException.ThrowIfNull(changed);
+        AmpleDocument copy = (AmpleDocument)MemberwiseClone();
+        copy.blocks = [.. blocks.Select(b => b.Name == changed.Name ? changed : b)];
+        return copy;
+    }
 
     /// <summary>A copy of this document with other blocks (the text, the lines and the diagnostics stay); only <see cref="AmpleVersions.ForBuild"/> makes one.</summary>
     internal AmpleDocument WithBlocks(IReadOnlyList<BlockNode> upgraded, int version)
@@ -370,6 +400,9 @@ public sealed class AmpleDocument
 
     /// <summary>Gets the effective capability policy of the song.</summary>
     public CapabilityPolicy CapabilityPolicy { get; init; } = CapabilityPolicy.AllowAll;
+
+    /// <summary>Gets the project layers this text was read with (null: a text without a project). A song this one imports is read with the same ones.</summary>
+    public ProjectLayers? ProjectLayers { get; init; }
 
     /// <summary>Gets the capability settings of the song in source order: name, value, 0-based line.</summary>
     public IReadOnlyList<(string Name, string Value, int Line)> CapabilitySettings { get; init; } = [];
@@ -422,3 +455,14 @@ public sealed class AmpleDocument
     /// <summary>Returns the text of the tree; always equal to <see cref="Text"/> (the tree is lossless).</summary>
     public string ToText() => Text;
 }
+
+/// <summary>What a project says about every song in it: the layer between the server and the song.</summary>
+/// <param name="Capabilities">The capabilities it switches off or on, by name.</param>
+/// <param name="Limits">The limits it sets, by name.</param>
+/// <param name="Experimental">The experimental features it switches on.</param>
+/// <param name="Strict">Whether every warning counts as an error.</param>
+/// <param name="Observation">Its defaults of the logging and assertion options, under those of the song.</param>
+/// <param name="Session">The logging and assertion options of the session (the editor, the command line), over those of the song; null for none.</param>
+public sealed record ProjectLayers(
+    IReadOnlyDictionary<string, string>? Capabilities, IReadOnlyDictionary<string, string>? Limits, IReadOnlyList<string>? Experimental, bool Strict,
+    IReadOnlyList<ConfigLayerInput> Observation, ConfigLayerInput? Session);

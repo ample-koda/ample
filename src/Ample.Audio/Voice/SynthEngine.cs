@@ -41,6 +41,9 @@ public sealed record FilterDef(FilterSpec Spec, int Env, string? CutoffCurve = n
 /// <param name="StartNearest">A note starts at the nearest frame of its time instead of the frame before.</param>
 /// <param name="Volume">The gain of the volume (after its curve), 0..1.</param>
 /// <param name="Shaper">The waveshaper, or null; it works before or after the filters.</param>
+/// <param name="TuningFile">The Scala file of the project that tunes the keys, or "" for equal temperament.</param>
+/// <param name="TuningRoot">The key that keeps its pitch in that tuning.</param>
+/// <param name="Tuning">The tuning, read from <paramref name="TuningFile"/> by the renderer; null for equal temperament.</param>
 public sealed record SynthPatch(
     VoiceSettings Voice,
     AccentSpec Accent,
@@ -62,7 +65,10 @@ public sealed record SynthPatch(
     long StartOffset = 0,
     bool StartNearest = false,
     double Volume = 1,
-    ShaperSpec? Shaper = null);
+    ShaperSpec? Shaper = null,
+    string TuningFile = "",
+    int TuningRoot = 60,
+    VoiceTuning? Tuning = null);
 
 /// <summary>A note for the instrument.</summary>
 /// <param name="Start">The first frame, relative to the take.</param>
@@ -80,10 +86,11 @@ public sealed record SynthPatch(
 /// <param name="Timbre">The per-note timbre, -1..1 (the mark 0..100 percent around its middle, 50).</param>
 /// <param name="GainDb">The level of this note in dB; 0 leaves it as it is.</param>
 /// <param name="Curves">The curves inside the note, or null.</param>
+/// <param name="Channel">The MIDI channel, for what a new note does to the one before it on its channel.</param>
 public sealed record SynthNoteIn(
     long Start, long Held, int Pitch, int Velocity, int Pan = 0, int Fine = 0, int ReleaseMs = -1, int Cut = 100,
     IReadOnlyList<(int Start, int End, int Pitch)>? Slide = null, double X = 0, double Y = 0, double Pressure = 0, double Timbre = 0, double GainDb = 0,
-    ExpressionCurves? Curves = null);
+    ExpressionCurves? Curves = null, int Channel = 0);
 
 /// <summary>The curves inside one note (ID07): points of (micro-beats from the note start, value), per lane; null for a lane without a curve.</summary>
 /// <param name="Pitch">Cents.</param>
@@ -163,7 +170,7 @@ public static partial class SynthEngine
     {
         double[] left = new double[Math.Max(0, frames)], right = new double[Math.Max(0, frames)];
         if (Plan(patch, notes, frames, rate, seed, bpm, beatsPerBar, songStart, sidechain, tables, samples, operatorSamples, filterCurves, cc) is not { } take) return (left, right);
-        foreach (ChainPlan c in take.Chains) RenderChain(take.P!, c.Chain, c.Amp, c.From, c.To, c.LastEnd, c.Declick, left, right, pieces);
+        foreach (ChainPlan c in take.Chains) RenderChain(take.P!, c.Chain, c.Amp, c.From, c.To, c.LastEnd, c.Declick, left, right, pieces, c.FadeAt, c.FadeFrames);
         return (left, right);
     }
 
@@ -178,18 +185,24 @@ public static partial class SynthEngine
         if (frames <= 0) return null;   // a take without notes has no chains: the live twin still plays live notes from its patch
         double releaseMs = Math.Max(0, patch.Amp.Release) + (patch.Amp.NoteEnd == "nectar" ? EnvelopeSpec.NectarTailLengthMs : 0);
         long ampRelease = (long)Math.Ceiling(releaseMs * rate / 1000.0);
-        VoiceSettings settings = patch.Voice with { ReleaseFrames = ampRelease, AccentThreshold = patch.Accent.Threshold };
-        List<VoiceEvent> events = [];
-        foreach (SynthNoteIn n in notes)
+        VoiceSettings settings = patch.Voice with
         {
-            events.Add(new VoiceEvent(n.Start, VoiceEventKind.On, n.Pitch, n.Velocity));
-            events.Add(new VoiceEvent(n.Start + Math.Max(1, n.Held), VoiceEventKind.Off, n.Pitch, 0));
+            ReleaseFrames = ampRelease,
+            AccentThreshold = patch.Accent.Threshold,
+            FadeFrames = (long)Math.Round((patch.Voice.Rules?.FadeOutMs ?? 0) * rate / 1000.0),
+        };
+        List<VoiceEvent> events = [];
+        for (int i = 0; i < notes.Count; i++)
+        {
+            SynthNoteIn n = notes[i];
+            events.Add(new VoiceEvent(n.Start, VoiceEventKind.On, n.Pitch, n.Velocity, n.Channel, i));
+            events.Add(new VoiceEvent(n.Start + Math.Max(1, n.Held), VoiceEventKind.Off, n.Pitch, 0, n.Channel, i));
         }
 
         IReadOnlyList<VoiceSegment> segments = VoiceAllocator.Allocate(events, settings);
         Dictionary<(long, int), int> noteOf = [];
         for (int i = 0; i < notes.Count; i++) noteOf.TryAdd((notes[i].Start, notes[i].Pitch), i);
-        int[] noteIndexOf = [.. segments.Select(s => noteOf.TryGetValue((s.Start, s.Note), out int i) ? i : 0)];
+        int[] noteIndexOf = [.. segments.Select(s => s.Source >= 0 ? s.Source : noteOf.TryGetValue((s.Start, s.Note), out int i) ? i : 0)];
         IReadOnlyList<(long EnvelopeStart, long GateOff, double StartLevel)> times = VoiceEngine.EnvelopeTimes(segments, patch.Amp, rate);
         Prepared p = new(patch, settings, segments, times, notes, noteIndexOf, rate, seed, bpm, beatsPerBar, songStart, Follow(patch, sidechain, frames, rate),
             tables, samples, operatorSamples, filterCurves, cc);
@@ -226,12 +239,13 @@ public static partial class SynthEngine
             EnvelopeSpec amp = lead.ReleaseMs >= 0 ? patch.Amp with { Release = lead.ReleaseMs } : patch.Amp;
             long release = (long)Math.Ceiling(((Math.Max(0, amp.Release) * 4) + (amp.NoteEnd == "nectar" ? EnvelopeSpec.NectarTailLengthMs : 0)) * rate / 1000.0);
             int after = next[chain[^1]];
-            bool fade = after >= 0 && segments[after].Start == last.End && times[after].EnvelopeStart == segments[after].Start && times[after].StartLevel == 0;
+            bool fade = last.Cut || (after >= 0 && segments[after].Start == last.End && times[after].EnvelopeStart == segments[after].Start && times[after].StartLevel == 0);
             long cut = fade ? last.End + declick : last.End;
+            if (last.FadeAt != long.MaxValue) cut = Math.Min(cut, last.FadeAt + settings.FadeFrames);   // a new note made it fade
             long end = Math.Min(cut, last.GateOff == long.MaxValue ? long.MaxValue : last.GateOff + release);
             long from = Math.Max(0, first.Start), to = Math.Min(end, frames);
             if (to <= from) continue;
-            planned.Add(new ChainPlan(chain, amp, from, to, last.End, fade ? declick : 0));
+            planned.Add(new ChainPlan(chain, amp, from, to, last.End, fade ? declick : 0, last.FadeAt, settings.FadeFrames));
         }
 
         return new Take(p, planned, frames);
@@ -306,10 +320,11 @@ public static partial class SynthEngine
 
     // one chain over all its frames: a voice that goes on, in one call or in pieces
     private static void RenderChain(
-        Prepared p, List<int> chain, EnvelopeSpec amp, long from, long to, long lastEnd, long declick, double[] left, double[] right, Func<int>? pieces)
+        Prepared p, List<int> chain, EnvelopeSpec amp, long from, long to, long lastEnd, long declick, double[] left, double[] right, Func<int>? pieces,
+        long fadeAt = long.MaxValue, long fadeFrames = 0)
     {
         int n = checked((int)(to - from));
-        using ChainVoice voice = new(p, chain, amp, from, n, lastEnd, declick, pieces is null ? n : MaxPiece);
+        using ChainVoice voice = new(p, chain, amp, from, n, lastEnd, declick, pieces is null ? n : MaxPiece) { FadeAt = fadeAt, FadeFrames = fadeFrames };
         if (pieces is null)
         {
             voice.Next(n, left, right, (int)from);

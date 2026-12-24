@@ -1,0 +1,24 @@
+{
+  "about": "A note over a bar line is one note in the piano roll and tied pieces in the text. notes: the text; whole: the notes a person sees, [start, length, pitch] in beats; do: an edit of the note at an index of that list; out: the entries after it, in the order of their places. Read by web/lib/test/tied-notes.test.mjs (web/lib/lite-gestures.mjs) and tests/Ample.Serendipity.Tests/RollTiesTests.cs (RollTies, EditNote). Beats are quarter notes.",
+  "cases": [
+    { "name": "two tied bars are one note", "beatsPerBar": 4, "notes": "1:0:4:60:96;tie=1 2:0:4:60:96;tie=1", "whole": [[0, 8, 60]] },
+    { "name": "notes that only touch stay apart", "beatsPerBar": 4, "notes": "1:0:4:60:96 2:0:4:60:96", "whole": [[0, 4, 60], [4, 4, 60]] },
+    { "name": "two ids are two notes", "beatsPerBar": 4, "notes": "1:0:4:60:96;tie=1 2:0:4:60:96;tie=2", "whole": [[0, 4, 60], [4, 4, 60]] },
+    { "name": "one id on two pitches", "beatsPerBar": 4, "notes": "1:0:4:60:96;tie=1 2:0:4:62:96;tie=1", "whole": [[0, 4, 60], [4, 4, 62]] },
+    { "name": "one id with a gap", "beatsPerBar": 4, "notes": "1:0:3:60:96;tie=1 2:0:4:60:96;tie=1", "whole": [[0, 3, 60], [4, 4, 60]] },
+    { "name": "the ninth field is a tie", "beatsPerBar": 4, "notes": "1:0:4:60:96:0:0:33:5 2:0:1:60:96:0:0:33:5", "whole": [[0, 5, 60]] },
+    { "name": "drawn longer over the line", "beatsPerBar": 4, "notes": "1:0:4:60:96", "do": { "resize": 0, "by": 4 }, "out": "1:0:4:60:96;tie=0 2:0:4:60:96;tie=0" },
+    { "name": "drawn to half of bar 2", "beatsPerBar": 4, "notes": "1:0:4:60:96", "do": { "resize": 0, "by": 2 }, "out": "1:0:4:60:96;tie=0 2:0:2:60:96;tie=0" },
+    { "name": "drawn over the line in 3/4", "beatsPerBar": 3, "notes": "1:2:1:60:96", "do": { "resize": 0, "by": 1 }, "out": "1:2:1:60:96;tie=0 2:0:1:60:96;tie=0" },
+    { "name": "a whole bar moved a beat", "beatsPerBar": 4, "notes": "1:0:4:60:96", "do": { "move": 0, "by": 1, "pitch": 0 }, "out": "1:1:3:60:96;tie=0 2:0:1:60:96;tie=0" },
+    { "name": "the smallest free id", "beatsPerBar": 4, "notes": "1:0:4:60:96 5:0:4:64:96;tie=0 6:0:1:64:96;tie=0", "do": { "resize": 0, "by": 1 }, "out": "1:0:4:60:96;tie=1 2:0:1:60:96;tie=1 5:0:4:64:96;tie=0 6:0:1:64:96;tie=0" },
+    { "name": "a tied note keeps its id", "beatsPerBar": 4, "notes": "1:0:4:60:96;tie=7 2:0:4:60:96;tie=7", "do": { "move": 0, "by": 1, "pitch": 2 }, "out": "1:1:3:62:96;tie=7 2:0:4:62:96;tie=7 3:0:1:62:96;tie=7" },
+    { "name": "one piece needs no tie", "beatsPerBar": 4, "notes": "1:0:4:60:96;tie=7 2:0:4:60:96;tie=7", "do": { "resize": 0, "by": -5 }, "out": "1:0:3:60:96" },
+    { "name": "it does not melt with a neighbour of its id", "beatsPerBar": 4, "notes": "1:0:4:60:96;tie=1 2:0:2:60:96;tie=1 3:0:4:60:96;tie=1 4:0:2:60:96;tie=1", "do": { "move": 1, "by": -2, "pitch": 0 }, "out": "1:0:4:60:96;tie=1 2:0:2:60:96;tie=1 2:2:2:60:96;tie=0 3:0:4:60:96;tie=0" },
+    { "name": "the marks go with every piece", "beatsPerBar": 4, "notes": "1:3:1:60:80;pan=20;bend=200", "do": { "resize": 0, "by": 1 }, "out": "1:3:1:60:80;pan=20;bend=200;tie=0 2:0:1:60:80;pan=20;bend=200;tie=0" },
+    { "name": "a later piece has the curve of its own place", "beatsPerBar": 4, "notes": "1:3:1:60:80;pressurecurve=auto(0:0,2:100)", "do": { "resize": 0, "by": 1 }, "out": "1:3:1:60:80;pressurecurve=auto(0:0,2:100);tie=0 2:0:1:60:80;pressurecurve=auto(0:50,1:100);tie=0" },
+    { "name": "a channel takes the ninth field", "beatsPerBar": 4, "notes": "1:3:1:60:96:0:0:33", "do": { "resize": 0, "by": 1 }, "out": "1:3:1:60:96:0:0:33:0 2:0:1:60:96:0:0:33:0" },
+    { "name": "a triplet that is rounded up ends on the line", "beatsPerBar": 4, "notes": "1:0:0.333334:60:96", "do": { "move": 0, "by": 3.666667, "pitch": 0 }, "out": "1:3.666667:0.333333:60:96" },
+    { "name": "the other notes stay to the letter", "beatsPerBar": 4, "notes": "1:0:4:60:96 1:0.5:0.25:72:33;pan=-5", "do": { "resize": 0, "by": 1 }, "out": "1:0:4:60:96;tie=0 1:0.5:0.25:72:33;pan=-5 2:0:1:60:96;tie=0" }
+  ]
+}

@@ -7,6 +7,8 @@ import { barsFromStart, songBarAt, takeSecondsOf } from '../lib/take-bars.mjs';
 import { S, activeDoc, enterModule, flat, notify, readOnly, select, setModuleLevel, viewOf, sectionsOf } from './store.js';
 import { statOf, focusNode } from './canvas.js';
 import { gotoSource } from './panels.js';
+import { onStartBar, startMark } from './start-place.js';
+import { placeClicked } from './transport-bar.js';
 import { openMidiNotesForBlock } from './midi-editors.js';
 import { addClipWave } from './wave-draw.js';
 import { download, drawPeaks, onPlayer, peaksOf, playerState, seekFraction, setLoopRegion, stop } from './player.js';
@@ -14,30 +16,50 @@ import { previewSong } from './arrangement.js';
 import { drawSections, sectionMenu } from './view-sections.js';
 import { sectionAt } from '../lib/view-sections.mjs';
 import { derivePlaylist } from '../lib/playlist-model.mjs';
-import { barAt, snapBar } from '../lib/part-editing.mjs';
+import { effectTypes, sourceTypes, targetsOf } from '../lib/playlist-edits.mjs';
+import { snapBar } from '../lib/part-editing.mjs';
+import { clipPlaces } from '../lib/clip-places.mjs';
+import { saidLength, saidSpot, toGrid } from '../lib/clip-spots.mjs';
 import { lineGraph } from '../lib/playlist-graph.mjs';
 import { blockLines, laneClips, parseSequencer } from '../lib/sequencer-lanes.mjs';
 import { addSection, moveSection, parsePatterns, parseSong, removeSection, sectionNames, setBars } from '../lib/pattern-model.mjs';
 import { colourOf, dropIndex } from '../lib/section-timeline-model.mjs';
 import { lastChange } from '../lib/playlist-diff.mjs';
-import { addableParams, automatedParams, curvePath } from '../lib/playlist-automation.mjs';
+import { addableParams, automatedParams, curvePath, curveStart } from '../lib/playlist-automation.mjs';
 import { openAutomationEditor } from './automation-editor.js';
 import { barBeats } from '../lib/meter.mjs';
+import { BarAxis, drawBarLines, labelledBars } from '../lib/bar-axis.mjs';
+import { songPlaces } from './song-time.js';
+import { tempoLane } from './tempo-lane.js';
+import { barInside } from '../lib/seq-model.mjs';
 import * as act from './playlist-actions.js';
+import { trackerRows } from './tracker-lanes.js';
 import * as gs from './playlist-states.js';
 import { clearPreview, playMix, preview, previewActive, stopMix, toggle as togglePreview } from './playlist-preview.js';
 import { drawnRange, isDrag } from '../lib/playlist-draw.mjs';
+import * as keymap from './keymap.js';
+import { keepFocus } from './keep-focus.js';
+import { choosePlaylist, playlistOn } from './playlist-on.js';
+import { clipRightClick, follow, hideTag, mouseScheme, showTag, sweepClips } from './sequencer-gestures.js';
+import { shiftDrag } from '../lib/rack-gestures.mjs';
+import { silentClips } from '../lib/silent-clips.mjs';
+import { dragHasFiles, draggedFile } from './dragfile.js';
+import { asWav, undoAction } from './new-sound.js';
+import { uploadProjectFiles } from './filepicker.js';
+import { behaviour } from './workflow.js';
+import { parseSeq } from '../lib/seq-model.mjs';
 
-const KEY = 'ample.playlist.on';
-export const playlistEnabled = () => { try { return localStorage.getItem(KEY) === '1'; } catch { return false; } };
+export const playlistEnabled = playlistOn;
 export function setPlaylistEnabled(on) {
-  try { localStorage.setItem(KEY, on ? '1' : '0'); } catch { /* storage may be blocked */ }
+  choosePlaylist(on);
   syncTab();
   if (on) renderPlaylist();
 }
 
-const view = { bw: 24, open: new Set(), folded: new Set(), routing: false, snap: 1, picked: new Set(), focus: null, clipboard: null };
-let model = null, songBars = 16, spb = 2, built = false, unlisten = null;
+// lengths: how long the clip of a line was that was touched last
+const view = { bw: 24, open: new Set(), folded: new Set(), routing: false, snap: 1, picked: new Set(), focus: null, clipboard: null, lengths: new Map() };
+let silent = new Map();   // the clips without a note (L015), by block and first bar
+let model = null, songBars = 16, axis = new BarAxis(null, 24), built = false, unlisten = null;
 const phone = () => matchMedia('(max-width: 700px)').matches;
 const editable = () => !readOnly() && !phone();
 const clipKey = (c) => `${c.block}:${c.index}`;
@@ -64,6 +86,58 @@ export function syncTab() {
     unlisten = null;
     clearPreview();
   }
+}
+
+/**
+ * F5: the timeline of the song. That is the Playlist when it is on (the Nectar layout has it on), also from the sequencer, and the Arrangement otherwise.
+ */
+export async function openPlaylist() {
+  if (!playlistEnabled()) {
+    const tab = $('#btabs button[data-t="arr"]');
+    if (tab) tab.click(); else toast('That view is not available here.');
+    return;
+  }
+  syncTab();
+  if (behaviour('layout') === 'nectar') {   // the Playlist is a part of the lanes there: the bottom panel would open empty
+    document.dispatchEvent(new CustomEvent('ample:show-part', { detail: 'playlist' }));
+    // the lanes take their parts in one after the other: who asked goes on when the Playlist is on the screen
+    for (let i = 0; i < 120 && !$('#b-playlist')?.offsetParent; i++) await new Promise((done) => requestAnimationFrame(done));
+    renderPlaylist();
+    return;
+  }
+  const { setBottomTab } = await import('./panels.js');
+  if ($('#bottom').classList.contains('min')) $('#b-min').click();
+  setBottomTab('playlist');
+  renderPlaylist();
+  const first = $('#b-playlist .pl-clip') ?? $('#b-playlist .pl-label[tabindex]');
+  first?.focus({ preventScroll: true });
+}
+
+let home = null;   // where the panel stood before a container took it
+/**
+ * Shows the Playlist in a container. There is one Playlist: it moves to the container and goes back to the bottom panel when the container is done with it.
+ * @param {HTMLElement} host the container
+ * @returns {{ update(): void, dispose(): void }}
+ */
+export function mountPlaylist(host) {
+  if (!playlistEnabled()) choosePlaylist(true);
+  syncTab();
+  const box = $('#b-playlist');
+  home ??= box.parentElement;
+  const wasOn = box.classList.contains('on');
+  host.append(box);
+  box.classList.add('on', 'mounted');
+  renderPlaylist();
+  return {
+    update: renderPlaylist,
+    dispose() {
+      if (box.parentElement !== host) return;
+      box.classList.remove('mounted');
+      box.classList.toggle('on', wasOn);
+      home?.append(box);
+      home = null;
+    },
+  };
 }
 
 const mapStatus = (n) => {
@@ -114,13 +188,14 @@ export function renderPlaylist() {
   const startedAt = performance.now();
   const scroller = box.querySelector('.pl-scroll');
   const scroll = scroller ? { x: scroller.scrollLeft, y: scroller.scrollTop } : { x: 0, y: 0 };
+  const giveBack = keepFocus(box, '.pl-clip');   // a clip that is moved with the arrows keeps them for the next step
   box.textContent = '';
   if (!S.doc) { box.append(el('p', { className: 'note', textContent: 'Open a song to see its lines.' })); return; }
-  const tempo = S.doc.project?.tempo || 120;
-  spb = (barBeats() * 60) / tempo;
+  axis = new BarAxis(songPlaces(), view.bw);
   songBars = barsOf(activeDoc());
   model = derivePlaylist(activeDoc(), S.tpl, { ...viewOf(), groups: S.groups }, { statusOf: (name) => mapStatus(nodeOf(name)), songBars, beatsPerBar: barBeats() });
-  const W = songBars * view.bw;
+  silent = silentClips(activeDoc());
+  const W = axis.width(1, songBars);
   if (gs.scoreState.loadedFor !== `${S.project?.id || ''}:${S.path}`) gs.loadScore().then((def) => { if (def) renderPlaylist(); });
 
   box.append(toolbar());
@@ -128,7 +203,9 @@ export function renderPlaylist() {
   const scrollEl = el('div', { className: 'pl-scroll', tabIndex: -1 });
   const rows = el('div', { className: 'pl-rows', style: `width:${W + LABEL + (view.routing ? GUTTER : 0)}px` });
   scrollEl.append(rows);
-  rows.append(rulerRow(W));
+  rows.addEventListener('pointerdown', wipe, true);
+  rows.addEventListener('contextmenu', (e) => { if (wiped) { e.preventDefault(); e.stopPropagation(); } }, true);
+  rows.append(tempoRow(), rulerRow(W));
   for (const g of model.groups) {
     rows.append(groupRow(g, W));
     if (view.folded.has(g.title)) continue;
@@ -139,11 +216,16 @@ export function renderPlaylist() {
   rows.append(masterRow(W));
   if (model.loose.length) rows.append(...looseRows(W));
   if (view.routing) rows.append(cables());
+  emptyPlace(scrollEl, rows, W);
   box.append(minimap(scrollEl), scrollEl, dock());
   scrollEl.addEventListener('scroll', () => { const svg = scrollEl.querySelector('.pl-cables'); if (svg) svg.style.left = scrollEl.scrollLeft + 'px'; }, { passive: true });   // the cables stay beside the sticky gutter
   scrollEl.scrollLeft = scroll.x;
   scrollEl.scrollTop = scroll.y;
-  unlisten ||= onPlayer(updatePlayhead);
+  giveBack();
+  if (!unlisten) {
+    const ends = [onStartBar(() => renderPlaylist()), onPlayer(updatePlayhead)];
+    unlisten = () => { for (const end of ends) end?.(); };   // both, or every time the Playlist is switched on again it would be drawn once more
+  }
   updatePlayhead(playerState());
   requestAnimationFrame(() => drawCables());
   box.setAttribute('aria-label', 'Playlist');
@@ -169,10 +251,11 @@ function minimap(scrollEl) {
     sections.forEach((s, i) => { g.fillStyle = colours[i % colours.length]; g.globalAlpha = 0.25; g.fillRect((s.at - 1) * k, 0, s.length * k, h); g.globalAlpha = 1; });
     const rowH = Math.max(1, Math.min(4, (h - 4) / Math.max(1, lines.length)));
     lines.forEach((line, i) => { g.fillStyle = css.getPropertyValue('--acc') || '#5b8def'; for (const c of line.clips) g.fillRect((c.at - 1) * k, 2 + i * rowH, Math.max(1, (c.length || songBars - c.at + 1) * k), Math.max(1, rowH - 0.5)); });
-    const left = (scrollEl.scrollLeft / view.bw) * k, size = Math.max(6, ((scrollEl.clientWidth - LABEL - (view.routing ? GUTTER : 0)) / view.bw) * k);
+    const seen = scrollEl.clientWidth - LABEL - (view.routing ? GUTTER : 0), from = axis.barAt(scrollEl.scrollLeft);
+    const left = (from - 1) * k, size = Math.max(6, (axis.barAt(scrollEl.scrollLeft + seen) - from) * k);
     g.strokeStyle = '#fff'; g.lineWidth = 1.5; g.strokeRect(left + 0.75, 0.75, Math.min(size, width - left) - 1.5, h - 1.5);
   };
-  const go = (x) => { const k = canvas.clientWidth / songBars; scrollEl.scrollLeft = Math.max(0, (x / k) * view.bw - (scrollEl.clientWidth - LABEL) / 2); };
+  const go = (x) => { const k = canvas.clientWidth / songBars; scrollEl.scrollLeft = Math.max(0, axis.x(1 + x / k) - (scrollEl.clientWidth - LABEL) / 2); };
   wrap.onpointerdown = (e) => { wrap.setPointerCapture(e.pointerId); go(e.clientX - wrap.getBoundingClientRect().left); wrap.onpointermove = (m) => go(m.clientX - wrap.getBoundingClientRect().left); wrap.onpointerup = () => { wrap.onpointermove = wrap.onpointerup = null; }; };
   wrap.onkeydown = (e) => { if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') { e.preventDefault(); scrollEl.scrollLeft += (e.key === 'ArrowRight' ? 4 : -4) * view.bw; } };
   scrollEl.addEventListener('scroll', draw, { passive: true });
@@ -208,17 +291,20 @@ function toolbar() {
       button('Stop state', 'Stop the state audition', () => gs.stopAudition()),
     ] : []),
     el('label', { className: 'pl-snap' }, [document.createTextNode('Snap '), (() => {
-      const s = el('select', { 'aria-label': 'Snap to bars' }, [1, 2, 4, 8].map((n) => el('option', { value: String(n), textContent: n === 1 ? 'bar' : `${n} bars`, selected: n === view.snap })));
-      s.onchange = () => { view.snap = Number(s.value); };
+      const words = { beat: 'beat', half: '1/2 beat', quarter: '1/4 beat' };
+      const s = el('select', { 'aria-label': 'Snap to bars' }, [...(act.finePlaces() ? Object.keys(words) : []), 1, 2, 4, 8].map((n) =>
+        el('option', { value: String(n), textContent: words[n] ?? (n === 1 ? 'bar' : `${n} bars`), selected: n === view.snap })));
+      s.onchange = () => { view.snap = words[s.value] ? s.value : Number(s.value); };
       return s;
     })()]),
   );
+  if (behaviour('layout') === 'nectar') bar.append(button('Arrangement', 'Open the Arrangement view of the same song', async () => (await import('./panels.js')).setBottomTab('arr')));
   if (phone()) bar.append(el('span', { className: 'note', textContent: 'Read-only on a phone; edit in the Arrangement.' }));
   if (view.routing) bar.append(el('span', { className: 'note', textContent: 'Cables: solid is the route into a bus, dashed is a send or a sidechain key.' }));
   if (previewActive()) {
     const banner = el('div', { className: 'pl-banner', role: 'status' }, [
       el('span', { textContent: 'Preview of a mix, not the build. Mute and solo never change the song; the build ignores them.' }),
-      button('Hear it', 'Play the mix of the lines that are heard (approximate: no bus or master processing)', () => playMix(model.lines, S.range, spb)),
+      button('Hear it', 'Play the mix of the lines that are heard (approximate: no bus or master processing)', () => playMix(model.lines, S.range, songPlaces())),
       button('Clear', 'Clear mute and solo', () => { clearPreview(); renderPlaylist(); }),
     ]);
     bar.append(banner);
@@ -228,7 +314,9 @@ function toolbar() {
 
 function newLineMenu(event) {
   const r = event.currentTarget.getBoundingClientRect();
-  showMenu(r.left, r.bottom, act.SOURCE_TYPES.filter((t) => S.tpl?.[t]).map((t) => ({ label: `New ${t} line`, fn: () => act.newLine(t, model.terminals[0], songBars) })));
+  const types = sourceTypes(Object.values(S.tpl || {})), item = (t) => ({ label: `New ${t} line`, fn: () => act.newLine(t, model.terminals[0]) });
+  const first = act.FIRST_SOURCES.filter((t) => types.includes(t));
+  showMenu(r.left, r.bottom, [...first.map(item), { label: 'Another source', children: types.filter((t) => !first.includes(t)).map(item) }]);
 }
 
 // ------------------------------------------------------------------------------------------------ states (game score)
@@ -263,45 +351,78 @@ function statesMatrix() {
 
 // ------------------------------------------------------------------------------------------------ rows
 
-const px = (bars) => `${bars * view.bw}px`;
+// the grid in bars: a part of a bar only where a clip may begin inside one
+const gridBars = () => {
+  if (typeof view.snap === 'number') return view.snap;
+  return act.finePlaces() ? { beat: 1, half: 0.5, quarter: 0.25 }[view.snap] / barBeats() : 1;
+};
+const wholeGrid = () => Math.max(1, gridBars());
+// the smallest step of a drag with Alt: a sixteenth of a beat, or a bar where a clip begins on one
+const freeStep = () => (act.finePlaces() ? 1 / 16 / barBeats() : 1);
+/** The place on the grid at or before a place in bars. */
+const onGrid = (at) => { const step = gridBars(); return step >= 1 ? Math.max(1, snapBar(Math.floor(at + 1e-9), step)) : 1 + Math.floor((at - 1) / step + 1e-6) * step; };
+const leftOf = (bar) => `${axis.x(bar)}px`;
+const widthOf = (bar, bars) => `${axis.width(bar, bars)}px`;
+/** A track of the view, with its bar lines. */
+const trackOf = (className, W) => { const track = el('div', { className, style: `width:${W}px` }); drawBarLines(track, axis, songBars); return track; };
+
+/** The later tempos and meters of the song, above the ruler. */
+function tempoRow() {
+  const row = el('div', { className: 'pl-row pl-tempo-row' }), { track, label } = tempoLane(axis, songBars, 'pl-tempo-lane');
+  label.className = 'pl-label tempo-lane-label';
+  row.append(label);
+  if (view.routing) row.append(el('div', { className: 'pl-gutter' }));
+  row.append(track);
+  return row;
+}
 
 function rulerRow(W) {
   const row = el('div', { className: 'pl-row pl-ruler-row' });
   row.append(el('div', { className: 'pl-label pl-corner', textContent: 'Lines' }));
   if (view.routing) row.append(el('div', { className: 'pl-gutter', textContent: 'routing' }));
-  const ruler = el('div', { className: 'pl-ruler', style: `width:${W}px;background-size:${view.bw}px 100%` });
-  const tempo = S.doc.project?.tempo || 120;
-  for (let i = 0; i < songBars; i += view.bw < 28 ? 4 : 2) ruler.append(Object.assign(el('span', { textContent: `bar ${i + 1} | ${Math.round((i * barBeats() * 60) / tempo)}s` }), { style: `left:${i * view.bw}px;width:${2 * view.bw}px` }));
+  const ruler = el('div', { className: 'pl-ruler', style: `width:${W}px` });
+  drawBarLines(ruler, axis, songBars);
+  for (const bar of labelledBars(axis, songBars, view.bw < 28 ? 4 : 2)) {
+    const meter = !axis.even && axis.places.meterAt(bar).join('/'), changed = meter && (bar === 1 || meter !== axis.places.meterAt(bar - 1).join('/'));
+    const text = `bar ${bar} | ${Math.round(axis.places.secondsAt(bar))}s${changed ? ` | ${meter}` : ''}`;
+    ruler.append(el('span', { textContent: text, style: `left:${leftOf(bar)};width:${widthOf(bar, 2)}`, 'data-bar': bar }));
+  }
   const strip = el('div', { className: 'arr-sections', 'aria-label': 'Sections of the song' });
-  drawSections(strip, view.bw);
+  drawSections(strip, axis);
   ruler.append(strip);
   const range = el('div', { className: 'pl-range' });
-  if (S.range) { range.style.left = px(S.range.firstBar - 1); range.style.width = px(S.range.bars); }
+  if (S.range) { range.style.left = leftOf(S.range.firstBar); range.style.width = widthOf(S.range.firstBar, S.range.bars); }
   const loop = el('div', { className: 'pl-loop', id: 'pl-loop' });
   const head = el('div', { className: 'pl-playhead', id: 'pl-playhead' });
-  ruler.append(range, loop, head);
-  ruler.oncontextmenu = (e) => { e.preventDefault(); const bar = barAt(e.clientX - ruler.getBoundingClientRect().left, view.bw); sectionMenu(e, bar, sectionAt(sectionsOf(), bar)); };
+  ruler.append(range, loop, head, ...[startMark((bar) => axis.x(bar))].filter(Boolean));
+  ruler.oncontextmenu = (e) => { e.preventDefault(); const bar = axis.barIn(e.clientX - ruler.getBoundingClientRect().left); sectionMenu(e, bar, sectionAt(sectionsOf(), bar)); };
   ruler.tabIndex = 0;
   ruler.setAttribute('role', 'group');
   ruler.setAttribute('aria-label', 'Ruler of the song in bars. The context menu key opens the menu for sections.');
-  ruler.onkeydown = (e) => { if (e.key === 'ContextMenu' || (e.shiftKey && e.key === 'F10')) { e.preventDefault(); const r = ruler.getBoundingClientRect(), bar = S.range?.firstBar || 1; sectionMenu({ clientX: r.left + (bar - 1) * view.bw, clientY: r.bottom }, bar, sectionAt(sectionsOf(), bar)); } };
+  ruler.onkeydown = (e) => {
+    if (e.key !== 'ContextMenu' && !(e.shiftKey && e.key === 'F10')) return;
+    e.preventDefault();
+    const r = ruler.getBoundingClientRect(), bar = S.range?.firstBar || 1;
+    sectionMenu({ clientX: r.left + axis.x(bar), clientY: r.bottom }, bar, sectionAt(sectionsOf(), bar));
+  };
   ruler.onpointerdown = (e) => {
     if (e.button !== 0) return;
     const rect = ruler.getBoundingClientRect();
-    const at = (ev) => Math.max(1, Math.min(songBars, barAt(ev.clientX - rect.left, view.bw)));
+    const at = (ev) => Math.max(1, Math.min(songBars, axis.barIn(ev.clientX - rect.left)));
     const first = at(e), shift = e.shiftKey;
     ruler.setPointerCapture(e.pointerId);
     let last = first;
-    ruler.onpointermove = (ev) => { last = at(ev); const a = Math.min(first, last), b = Math.max(first, last); range.style.left = px(a - 1); range.style.width = px(b - a + 1); };
+    ruler.onpointermove = (ev) => { last = at(ev); const a = Math.min(first, last), b = Math.max(first, last); range.style.left = leftOf(a); range.style.width = widthOf(a, b - a + 1); };
     ruler.onpointerup = (ev) => {
       ruler.onpointermove = ruler.onpointerup = null;
       last = at(ev);
       const a = Math.min(first, last), b = Math.max(first, last);
       const dur = playerState().duration;
       const playing = playerState();
-      const at0 = takeSecondsOf(a, spb, firstBarOf(playing.take), dur);   // the time in the take that is playing (null: that bar is not in it)
+      const at0 = takeSecondsOf(a, songPlaces(), firstBarOf(playing.take), dur);   // the time in the take that is playing (null: that bar is not in it)
       if (a === b && !shift) {
         S.range = null;
+        if (!playing.playing) { placeClicked(a); notify(); return; }   // it stands still: the next Play starts here
         if (!dur) toast('Play the song once to move around in it.');
         else if (at0 === null) toast('That bar is not in the bars that were played. Play the song, or those bars, once.');
         else seekFraction(at0 / dur);
@@ -309,7 +430,7 @@ function rulerRow(W) {
         return;
       }
       S.range = { firstBar: a, bars: b - a + 1 };
-      if (shift && dur && at0 !== null) setLoopRegion([at0 / dur, Math.min(1, (at0 + (b - a + 1) * spb) / dur)]);
+      if (shift && dur && at0 !== null) setLoopRegion([at0 / dur, Math.min(1, (at0 + songPlaces().lengthOf(a, b - a + 1)) / dur)]);
       notify();
     };
   };
@@ -322,6 +443,7 @@ function groupRow(g, W) {
   const row = el('div', { className: 'pl-row pl-group' });
   const label = el('div', { className: 'pl-label', title: g.custom ? 'A group of the song (the same group as in Nodes)' : 'A group computed from the song' });
   const tg = el('button', { type: 'button', className: 'pl-fold', textContent: folded ? '▸' : '▾', 'aria-expanded': String(!folded), 'aria-label': `${g.title}: ${folded ? 'show' : 'hide'} its lines`, onclick: () => { if (folded) view.folded.delete(g.title); else view.folded.add(g.title); renderPlaylist(); } });
+  tg.dataset.focusName = `group ${g.title}`;
   label.append(tg, el('span', { className: 'pl-name', textContent: g.title }), el('span', { className: 'pl-count', textContent: `${g.lines.length}${g.partial ? ' *' : ''}` }));
   label.oncontextmenu = (e) => { e.preventDefault(); groupMenu(e, g); };
   row.append(label);
@@ -340,7 +462,7 @@ function groupMenu(e, g) {
 
 async function askName(title, value) {
   const { ask } = await import('./ui.js');
-  const input = el('input', { type: 'text', value, 'aria-label': title, maxLength: 80 });
+  const input = el('input', { type: 'text', value, 'aria-label': title });
   const ok = await ask(title, '', [{ label: 'Cancel', value: false }, { label: 'OK', value: true, primary: true }], [el('label', {}, [document.createTextNode('Name'), input])]);
   return ok ? input.value.trim() : null;
 }
@@ -369,19 +491,20 @@ async function editAutomation(n, name, text) {
 function autoRows(block, W) {
   const n = nodeOf(block);
   if (!n) return [];
+  const start = curveStart(activeDoc()?.blocks ?? [], block);   // the bars of a curve count from the start of its block
   return automatedParams(n).map((p) => {
-    const row = el('div', { className: 'pl-row pl-sub pl-auto', 'data-block': block });
+    const row = el('div', { className: 'pl-row pl-sub pl-auto', 'data-block': block, 'data-automation': `${block}.${p.name}` });
     const label = el('div', { className: 'pl-label', title: 'Click to edit the curve of ' + p.name }, [el('span', { className: 'pl-indent' }), el('span', { className: 'pl-name', textContent: block + ' · ' + p.name }), el('span', { className: 'pl-type', textContent: p.kind })]);
     label.tabIndex = 0;
     label.onclick = () => editable() && editAutomation(n, p.name, p.text);
     label.onkeydown = (e) => { if (e.key === 'Enter' && editable()) editAutomation(n, p.name, p.text); };
     row.append(label);
     if (view.routing) row.append(el('div', { className: 'pl-gutter' }));
-    const track = el('div', { className: 'pl-track pl-curve', style: 'width:' + W + 'px;background-size:' + view.bw + 'px 100%' });
+    const track = trackOf('pl-track pl-curve', W);
     const H = 24, ns = 'http://www.w3.org/2000/svg';
     const svg = document.createElementNS(ns, 'svg');
     svg.setAttribute('width', String(W)); svg.setAttribute('height', String(H)); svg.setAttribute('aria-hidden', 'true');
-    const d = curvePath(p.points, p.range, view.bw, W, H);
+    const d = curvePath(p.points, p.range, (bar) => axis.x(start + bar - 1), W, H);
     if (d) { const path = document.createElementNS(ns, 'path'); path.setAttribute('d', d); path.setAttribute('class', 'pl-curve-line'); svg.append(path); }
     else { const text = document.createElementNS(ns, 'text'); text.setAttribute('x', '6'); text.setAttribute('y', '16'); text.textContent = p.text; text.setAttribute('class', 'pl-curve-text'); svg.append(text); }
     track.append(svg);
@@ -396,6 +519,7 @@ function lineRow(line, W) {
   const row = el('div', { className: `pl-row pl-line ${line.status ? `st-${line.status.replace(/\s/g, '-')}` : ''}${view.focus === line.id ? ' sel' : ''}`, 'data-line': line.id });
   const label = el('div', { className: 'pl-label' });
   const tg = el('button', { type: 'button', className: 'pl-fold', textContent: open ? '▾' : '▸', 'aria-expanded': String(open), 'aria-label': `${line.name}: ${open ? 'close' : 'open'} its chain`, onclick: (e) => { e.stopPropagation(); if (open) view.open.delete(line.id); else view.open.add(line.id); renderPlaylist(); } });
+  tg.dataset.focusName = `chain ${line.id}`;
   const name = el('span', { className: 'pl-name', textContent: line.name, title: `${line.name}${line.customName ? ' (named in the song)' : ''}` });
   const mute = el('button', { type: 'button', className: `pl-ms${preview.muted.has(line.id) ? ' on' : ''}`, textContent: 'M', title: 'Mute in the preview only (never changes the song)', 'aria-label': `Mute ${line.name}`, 'aria-pressed': String(preview.muted.has(line.id)), onclick: (e) => { e.stopPropagation(); togglePreview('mute', line.id); renderPlaylist(); } });
   const solo = el('button', { type: 'button', className: `pl-ms${preview.solo.has(line.id) ? ' on' : ''}`, textContent: 'S', title: 'Solo in the preview only (never changes the song)', 'aria-label': `Solo ${line.name}`, 'aria-pressed': String(preview.solo.has(line.id)), onclick: (e) => { e.stopPropagation(); togglePreview('solo', line.id); renderPlaylist(); } });
@@ -408,13 +532,17 @@ function lineRow(line, W) {
   label.oncontextmenu = (e) => { e.preventDefault(); lineMenu(e, line); };
   label.tabIndex = 0;
   label.setAttribute('role', 'button');
+  label.dataset.focusName = `line ${line.id}`;
   label.setAttribute('aria-label', 'Line ' + line.name + (line.status ? ', ' + line.status : '') + '. Enter selects it, the arrow keys open and close its chain, F2 renames it, Alt with the up and down arrows moves it.');
   label.onkeydown = (e) => lineKeys(e, line);
   row.append(label);
   if (view.routing) row.append(gutterCell(line));
-  const track = el('div', { className: 'pl-track', style: `width:${W}px;background-size:${view.bw}px 100%` });
+  const track = trackOf('pl-track', W);
   for (const clip of line.clips) track.append(clipEl(clip, line));
+  // a closed line of a sequencer shows its patterns as clips: they are what is moved and placed there
+  if (!open && behaviour('layout') === 'nectar') for (const s of line.sources) if (nodeOf(s.block)?.tpl === 'sequencer') sequencerClips(track, nodeOf(s.block));
   trackDraw(track, line);
+  wireDrop(track, line);
   row.append(track);
   if (preview.muted.has(line.id) || (preview.solo.size && !preview.solo.has(line.id))) row.classList.add('muted');
   return row;
@@ -442,20 +570,18 @@ function lineMenu(e, line) {
       { label: 'Route to another bus', children: busTargets(line).map((b) => ({ label: b, fn: () => act.rerouteLine(line, b) })) },
       { label: 'Add a send to...', children: busTargets(line, true).map((b) => ({ label: b, fn: () => act.addSend(line, b) })) },
       { label: 'Group with the selected lines', fn: () => act.groupLines([...new Set([line, ...[...view.picked].map((id) => lineOfId(id)).filter(Boolean)])], '') },
-      { label: 'Remove the line...', danger: true, fn: () => act.removeLine(line, model) },
+      { label: 'Remove the line...', danger: true, fn: () => act.removeLine(line) },
     );
   }
   showMenu(e.clientX, e.clientY, items);
 }
 
-function busTargets(line, includeSends = false) {
-  const mine = new Set([...line.chain, ...line.sources.map((s) => s.block)]);
-  return (activeDoc().blocks || []).filter((b) => ['bus', 'mixer'].includes(b.type) && !mine.has(b.name) || (includeSends && b.type === 'send')).map((b) => b.name).filter((n) => !mine.has(n));
-}
+const busTargets = (line, sends = false) => targetsOf(flat(), line, sends);
 
 function effectMenu(e, after) {
   const x = e.clientX ?? e.currentTarget?.getBoundingClientRect().left, y = e.clientY ?? e.currentTarget?.getBoundingClientRect().bottom;
-  showMenu(x, y, act.effectTemplates().sort((a, b) => a.title.localeCompare(b.title)).map((t) => ({ label: t.title || t.id, fn: () => act.insertEffect(after, t.id) })));
+  const types = effectTypes(Object.values(S.tpl || {})).map((t) => S.tpl[t]).sort((a, b) => a.title.localeCompare(b.title));
+  showMenu(x, y, types.map((t) => ({ label: t.title || t.id, fn: () => act.insertEffect(after, t.id) })));
 }
 
 function lineKeys(e, line) {
@@ -484,19 +610,22 @@ function blockRow(block, W, role, line = null, shared = false, index = 0) {
   label.oncontextmenu = (e) => { e.preventDefault(); blockMenu(e, block, role, line, index); };
   label.tabIndex = 0;
   label.setAttribute('role', 'button');
+  label.dataset.focusName = `${role} ${block}`;
   label.setAttribute('aria-label', block + ', ' + (n?.tpl || 'block') + (status ? ', ' + status : '') + '. Enter selects it' + (role === 'chain' ? ', Delete takes it out of the chain' : '') + '.');
   label.onkeydown = (e) => { if (e.key === 'Enter') { select(block); notify(); } else if (e.key === 'Delete' && role === 'chain' && editable()) act.bypassEffect(block); };
   row.append(label);
   if (view.routing) row.append(el('div', { className: 'pl-gutter' }));
-  const track = el('div', { className: 'pl-track', style: `width:${W}px;background-size:${view.bw}px 100%` });
+  const track = trackOf('pl-track', W);
   const parts = n?.parts?.length ? n.parts.map((p, i) => ({ block, index: i, at: p.at, length: Number(p.length) > 0 ? Number(p.length) : null, auto: !(Number(p.length) > 0), name: p.name || '' })) : [{ block, index: 0, at: 1, length: Number(n?.params?.bars) > 0 ? Number(n.params.bars) : songBars, auto: false, name: '', implicit: true }];
-  if (role === 'source' || role === 'note' || role === 'lane') for (const clip of parts) track.append(clipEl(clip, line || null, role));
+  // clips with places inside a bar are those of the line; the notes that place them show the bars they cover
+  const placed = (line?.clips ?? []).filter((c) => c.fine), own = placed.filter((c) => c.block === block), shown = own.length ? own : parts;
+  if (role === 'source' || (role === 'note' && !placed.length) || role === 'lane') for (const clip of shown) track.append(clipEl(clip, line || null, role));
   else track.append(rangeBar(parts, status));
   row.append(track);
   return row;
 }
 
-/** Rows under a source: the pattern sections of a drums song, the lanes of a sequencer. */
+/** Rows under a source: the pattern sections of a drums song, the lanes of a sequencer, the patterns and channels of a tracker. */
 function extraRows(block, W) {
   const n = nodeOf(block);
   if (!n) return [];
@@ -507,7 +636,7 @@ function extraRows(block, W) {
     const row = el('div', { className: 'pl-row pl-sub pl-' + kind, 'data-block': block });
     row.append(el('div', { className: 'pl-label' }, [el('span', { className: 'pl-indent' }), el('span', { className: 'pl-name', textContent: label }), el('span', { className: 'pl-type', textContent: kind })]));
     if (view.routing) row.append(el('div', { className: 'pl-gutter' }));
-    const track = el('div', { className: 'pl-track', style: 'width:' + W + 'px;background-size:' + view.bw + 'px 100%' });
+    const track = trackOf('pl-track', W);
     row.append(track);
     return { row, track };
   };
@@ -516,11 +645,13 @@ function extraRows(block, W) {
     const cycle = entries.reduce((sum, e) => sum + e.bars, 0);
     if (entries.length && cycle) {
       const { row, track } = subRow(block + ' patterns', 'patterns');
-      for (let at = first, cycleNo = 0; at <= Math.min(end, 256); cycleNo++) {
+      // placements restart: the song of patterns begins again in every clip; the pieces of the first one are those that change it
+      const stretches = clipPlaces(n.parts, n.params)?.map((p) => [first + p.offset, first + p.offset + p.bars - 1]) ?? [[first, end]];
+      for (const [nth, [from, to]] of stretches.entries()) for (let at = from, cycleNo = nth; at <= Math.min(to, 256); cycleNo++) {
         for (const [i, e] of entries.entries()) {
-          if (at > Math.min(end, 256)) break;
+          if (at > Math.min(to, 256)) break;
           const piece = el('div', { className: 'pl-pattern', title: e.name + ': ' + e.bars + (e.bars === 1 ? ' bar' : ' bars') + ', from bar ' + at + (cycleNo ? ' (the song repeats)' : '. Drag to move, drag the right edge to resize, right-click for more.'), textContent: e.name });
-          piece.style.left = px(at - 1); piece.style.width = px(Math.min(e.bars, end - at + 1));
+          piece.style.left = leftOf(at); piece.style.width = widthOf(at, Math.min(e.bars, to - at + 1));
           piece.style.setProperty('--pattern', 'var(--sectl-' + colourOf(e.name) + ', var(--acc))');
           if (cycleNo === 0) {
             piece.classList.add('editable');
@@ -528,6 +659,7 @@ function extraRows(block, W) {
             piece.oncontextmenu = (ev) => { ev.preventDefault(); ev.stopPropagation(); patternMenu(ev, n, entries, i); };
             piece.tabIndex = 0;
             piece.setAttribute('role', 'button');
+            piece.dataset.focusName = `section ${n.id} ${e.name}`;
             piece.setAttribute('aria-label', 'Section ' + e.name + ', ' + e.bars + (e.bars === 1 ? ' bar' : ' bars') + '. Left and right arrows move it, with Shift they resize it, Delete removes it.');
             piece.onkeydown = (ev) => patternKeys(ev, n, entries, i);
           }
@@ -539,31 +671,26 @@ function extraRows(block, W) {
       rows.push(row);
     }
   }
+  if (n.tpl === 'tracker') rows.push(...trackerRows(n, { subRow, axis, first, colour: colourOf, select: (id) => { select(id); notify(); } }));
   if (n.tpl === 'sequencer') {
     const doc = activeDoc();
-    const parsed = parseSequencer(blockLines(doc.text, n.line));
+    const own = blockLines(doc.text, n.line), file = sequenceText(n);
+    // the lanes are in the block, the patterns and the clips in the sequence: in the song, or in the file of the block
+    const parsed = file === null ? parseSequencer(own) : { ...parseSequencer(file.split('\n')), lanes: parseSequencer(own).lanes };
     const lanes = laneClips(parsed, first);
     for (const lane of lanes) {
       const { row, track } = subRow(lane.id + ' · ' + lane.channels.join(' + '), 'lane');
       for (const c of lane.clips) {
-        const piece = el('div', { className: 'pl-pattern editable', title: c.pattern + ': bars ' + c.at + ' to ' + (c.at + c.length - 1) + '. Drag to move, drag the right edge to resize, right-click for more. A clip that plays several lanes moves on all of them.', textContent: c.pattern });
-        piece.style.left = px(c.at - 1); piece.style.width = px(c.length);
-        piece.style.setProperty('--pattern', 'var(--sectl-' + colourOf(c.pattern) + ', var(--acc))');
-        piece.onpointerdown = (ev) => laneDrag(ev, piece, n, c, first);
-        piece.oncontextmenu = (ev) => { ev.preventDefault(); ev.stopPropagation(); laneClipMenu(ev, n, parsed, c, first); };
-        piece.tabIndex = 0;
-        piece.setAttribute('role', 'button');
-        piece.setAttribute('aria-label', 'Clip ' + c.pattern + ', bars ' + c.at + ' to ' + (c.at + c.length - 1) + '. Left and right arrows move it, with Shift they resize it, Delete removes it.');
-        piece.onkeydown = (ev) => laneKeys(ev, n, c, first);
-        track.append(piece);
+        track.append(lanePiece(n, parsed, c, first));
       }
       track.oncontextmenu = (ev) => {
         if (ev.target !== track || !editable()) return;
         ev.preventDefault();
-        const bar = barAt(ev.clientX - track.getBoundingClientRect().left, view.bw);
+        const bar = axis.barIn(ev.clientX - track.getBoundingClientRect().left);
         const names = Object.entries(parsed.patterns).filter(([, p]) => p.channels.some((ch) => lane.channels.includes(ch))).map(([name]) => name);
         const laneTrack = lane.clips[0]?.track || 1;
-        showMenu(ev.clientX, ev.clientY, names.map((name) => ({ label: 'Add a clip of ' + name + ' at bar ' + bar, fn: () => act.editSequencerPlaylist(n.line, { add: { pattern: name, track: laneTrack, at: Math.max(1, bar - first + 1), length: parsed.patterns[name].bars } }) })));
+        const add = (name) => act.editSequencerClip(n.id, 'add', { pattern: name, track: laneTrack, at: barInside(bar - first + 1), bars: parsed.patterns[name].bars });
+        showMenu(ev.clientX, ev.clientY, names.map((name) => ({ label: 'Add a clip of ' + name + ' at bar ' + bar, fn: () => add(name) })));
       };
       rows.push(row);
     }
@@ -571,23 +698,136 @@ function extraRows(block, W) {
   return rows;
 }
 
+const readFiles = new Map();   // the text of a sequence file, read once and again when it changed
+document.addEventListener('ample:sequence-file', ({ detail }) => { readFiles.set(detail.path, detail.text); renderPlaylist(); });
+document.addEventListener('ample:files-changed', () => readFiles.clear());
+/** The text of the sequence file of a block; null when the block keeps its sequence in the song. While it is read there is none, and the Playlist is drawn again when it is there. */
+function sequenceText(n) {
+  const path = act.sequenceFile(n);
+  if (!path) return null;
+  if (!readFiles.has(path)) {
+    readFiles.set(path, '');
+    api.get(`/api/file?path=${encodeURIComponent(path)}`).then((read) => { readFiles.set(path, read.text); renderPlaylist(); }).catch(() => { /* the build says what is wrong with the file */ });
+  }
+  return readFiles.get(path);
+}
+
+/** The clips of a sequencer on the closed line of its block: a piece per clip, the tracks under each other in the height of the line. */
+function sequencerClips(track, n) {
+  const file = sequenceText(n);
+  const { seq } = parseSeq(file ?? embeddedOf(n) ?? '');
+  if (!seq?.clips.length) return;
+  const first = n.parts?.[0]?.at || 1, end = n.parts?.length ? Math.max(...n.parts.map((p) => p.at + (Number(p.length) || songBars) - 1)) : songBars;
+  const tracks = [...new Set(seq.clips.map((c) => c.track))].sort((a, b) => a - b), height = Math.max(9, 24 / tracks.length);
+  track.classList.add('has-patterns');
+  track.style.minHeight = `${tracks.length * height + 6}px`;
+  // the bars that are in view, with some room: a long song has thousands of clips, and a piece that nobody sees is not made
+  const scroller = $('#b-playlist .pl-scroll');
+  const from = scroller ? axis.barAt(scroller.scrollLeft) - 40 : 1, to = scroller ? axis.barAt(scroller.scrollLeft + scroller.clientWidth) + 40 : 400;
+  const parsed = { patterns: Object.fromEntries(seq.patterns.map((p) => [p.name, p])) };
+  let left = 0;
+  seq.clips.forEach((c, index) => {
+    const at = first + c.at - 1;
+    if (at > end) return;
+    if (at + c.bars < from || at > to) { left++; return; }
+    const clip = { pattern: c.pattern, at, length: Math.min(c.bars, end - at + 1), index, track: c.track };
+    const piece = lanePiece(n, parsed, clip, first);
+    piece.style.top = `${3 + tracks.indexOf(c.track) * height}px`; piece.style.bottom = 'auto'; piece.style.height = `${height - 1}px`; piece.style.lineHeight = `${height - 3}px`;
+    const colour = seq.patterns.find((p) => p.name === c.pattern)?.color;
+    if (colour) piece.style.setProperty('--pattern', colour);
+    track.append(piece);
+  });
+  if (left) track.dataset.more = String(left);
+}
+const embeddedOf = (n) => {
+  const lines = blockLines(activeDoc().text, n.line), open = lines.findIndex((l) => l.trim() === 'sequence {');
+  if (open < 0) return null;
+  const indent = lines[open].length - lines[open].trimStart().length + 2;
+  const close = lines.findIndex((l, i) => i > open && l.trim() === '}' && l.length - l.trimStart().length === indent - 2);
+  return lines.slice(open + 1, close < 0 ? undefined : close).map((l) => l.slice(Math.min(indent, l.length - l.trimStart().length))).join('\n');
+};
+
+/** One clip of a sequencer in the Playlist: the same piece on the closed line and on the rows of its lanes. */
+function lanePiece(n, parsed, c, first) {
+  const bars = 'bars ' + c.at + ' to ' + (c.at + c.length - 1);
+  const piece = el('div', { className: 'pl-pattern editable', title: c.pattern + ': ' + bars + '. Drag to move, drag the right edge to resize, double-click opens the pattern.',
+    textContent: c.pattern });
+  piece.style.left = leftOf(c.at); piece.style.width = widthOf(c.at, c.length);
+  piece.style.setProperty('--pattern', 'var(--sectl-' + colourOf(c.pattern) + ', var(--acc))');
+  piece.dataset.clip = String(c.index);
+  piece.dataset.block = n.id;
+  piece.dataset.focusName = `piece ${n.id}:${c.index}`;
+  piece.dataset.place = `piece ${n.id}@${c.at}+${c.length}/${c.track || 1}`;
+  piece.onpointerdown = (ev) => laneDrag(ev, piece, n, c, first);
+  piece.oncontextmenu = (ev) => {
+    ev.preventDefault(); ev.stopPropagation();
+    if (clipRightClick(ev, piece, !editable(), touched) === 'delete') act.editSequencerClip(n.id, 'remove',
+      { index: c.index }).then((made) => { if (made && !act.sequenceFile(n)) toast(`Clip ${c.pattern} deleted (${bars}).`, undoAction()); });
+    else laneClipMenu(ev, n, parsed, c, first);
+  };
+  piece.ondblclick = (ev) => { ev.stopPropagation(); openPattern(n, c.pattern); };
+  piece.tabIndex = 0;
+  piece.setAttribute('role', 'button');
+  piece.setAttribute('aria-label', 'Clip ' + c.pattern + ', ' + bars
+    + '. Left and right arrows move it, with Shift they resize it, up and down change its track, Delete removes it, Enter opens the pattern.');
+  piece.onkeydown = (ev) => laneKeys(ev, n, c, first);
+  return piece;
+}
+const openPattern = (n, pattern) => import('./sequencer.js').then((m) => m.openSequencer(n.id, { pattern })).catch((error) => toast(error.message || String(error)));
+let wiped = false;   // the right button is wiping clips: the menu event that comes with it does nothing
+/**
+ * A sweep with the right button in the Nectar scheme takes every clip away that it goes over: the clips of the song, or those of one sequencer when it begins on one. They only look gone while
+ * the button is down; the song is written once when it comes up, and Escape puts everything back.
+ */
+function wipe(event) {
+  wiped = false;
+  if (event.button !== 2 || event.pointerType === 'touch' || event.altKey || !editable() || mouseScheme() !== 'nectar') return;
+  const clipAt = (x, y) => document.elementFromPoint(x, y)?.closest?.('.pl-clip[data-key], .pl-pattern[data-clip]') ?? null;
+  const first = clipAt(event.clientX, event.clientY);
+  if (first ? clipRightClick(event, first, false) === 'menu' : !event.target.classList?.contains('pl-track')) return;   // the name of a clip has its menu
+  wiped = true;
+  // one sweep wipes the clips of the song, or those of one sequencer: they are other edits
+  const kindOf = (clip) => (clip.dataset.key ? 'song' : clip.dataset.block);
+  let kind = null;
+  sweepClips(event, {
+    clipAt: (x, y) => { const clip = clipAt(x, y); if (!clip) return null; kind ??= kindOf(clip); return kindOf(clip) === kind ? clip : null; },
+    done: async (clips) => {
+      if (kind !== 'song') await act.removeSequencerClips(kind, clips.map((c) => Number(c.dataset.clip)));
+      else {
+        const keys = new Set(clips.map((c) => c.dataset.key)), chosen = allClips().filter((c) => keys.has(clipKey(c)));
+        const line = model?.lines.find((l) => l.clips.some((c) => clipKey(c) === clipKey(chosen[0] ?? {})));
+        if (chosen.length === 1 && line) await act.deleteClip(chosen[0], line, songBars); else await act.deleteClips(chosen, songBars);
+      }
+      renderPlaylist();
+    },
+  });
+}
+let touched = false;   // whether the last press was a finger: a long press opens the menu, it never deletes
+let used = false;   // whether the last press was in the Playlist: a clip that is chosen is drawn again, and then no element has the focus
+addEventListener('pointerdown', (e) => { touched = e.pointerType === 'touch'; used = !!e.target.closest?.('#b-playlist'); }, true);
+const hasKeys = () => {
+  const focus = document.activeElement, box = $('#b-playlist');
+  return !!focus?.closest?.('#b-playlist') || (used && !!box?.offsetParent && (!focus || focus === document.body || focus.id === 'nectar-playlist'));
+};
+
 /** A drag of a pattern section of a drums song: the right edge changes its bars, the rest moves it among the sections. */
 function patternDrag(ev, piece, n, entries, i, first) {
   if (ev.button !== 0 || !editable()) return;
   ev.stopPropagation();
   const edge = ev.offsetX > piece.clientWidth - 6, x0 = ev.clientX, track = piece.parentElement;
+  const at = first + entries.slice(0, i).reduce((sum, entry) => sum + entry.bars, 0), wide = axis.width(at, entries[i].bars);
   let d = 0, moved = false;
   piece.setPointerCapture(ev.pointerId);
   piece.onpointermove = (m) => {
     moved = true; d = m.clientX - x0;
-    if (edge) piece.style.width = Math.max(view.bw, entries[i].bars * view.bw + d) + 'px'; else piece.style.transform = 'translateX(' + d + 'px)';
+    if (edge) piece.style.width = Math.max(axis.width(at, 1), wide + d) + 'px'; else piece.style.transform = 'translateX(' + d + 'px)';
   };
   piece.onpointerup = async (u) => {
     piece.onpointermove = piece.onpointerup = null;
     if (!moved) return;
     piece.style.transform = '';
-    if (edge) await act.setDrumSong(n.id, setBars(entries, i, entries[i].bars + Math.round(d / view.bw)));
-    else await act.setDrumSong(n.id, moveSection(entries, i, dropIndex(entries, i, u.clientX - track.getBoundingClientRect().left - (first - 1) * view.bw, view.bw)));
+    if (edge) await act.setDrumSong(n.id, setBars(entries, i, entries[i].bars + axis.moved(at + entries[i].bars, d)));
+    else await act.setDrumSong(n.id, moveSection(entries, i, dropIndex(entries, i, axis.barAt(u.clientX - track.getBoundingClientRect().left) - first, 1)));
     renderPlaylist();
   };
 }
@@ -607,26 +847,33 @@ function patternMenu(e, n, entries, i) {
   showMenu(e.clientX, e.clientY, items);
 }
 
-/** A drag of a clip in a sequencer lane: it moves or resizes the clip of the block's own playlist (written into the song text). */
+/** A drag of a clip of a sequencer: it moves, is copied (Shift) or resized in the playlist of the block, one edit when the button comes up. */
 function laneDrag(ev, piece, n, clip, first) {
   if (ev.button !== 0 || !editable()) return;
   ev.stopPropagation();
-  const edge = ev.offsetX > piece.clientWidth - 6, x0 = ev.clientX;
-  let d = 0, moved = false;
-  piece.setPointerCapture(ev.pointerId);
-  piece.onpointermove = (m) => {
-    moved = true; d = Math.round((m.clientX - x0) / view.bw / view.snap) * view.snap;
-    if (edge) piece.style.width = Math.max(view.bw, (clip.length + d) * view.bw) + 'px'; else piece.style.transform = 'translateX(' + d * view.bw + 'px)';
-  };
-  piece.onpointerup = async () => {
-    piece.onpointermove = piece.onpointerup = null;
-    if (!moved || !d) return;
-    piece.style.transform = '';
-    const rel = clip.at - first + 1;
-    const change = edge ? { move: { row: clip.row, length: Math.max(1, clip.length + d) } } : { move: { row: clip.row, at: Math.max(1, rel + d) } };
-    await act.editSequencerPlaylist(n.line, change);
-    renderPlaylist();
-  };
+  const edge = ev.offsetX > piece.clientWidth - 6, x0 = ev.clientX, end = clip.at + clip.length;
+  let d = 0, moved = false, copy = false;
+  const back = () => { piece.style.transform = ''; piece.style.width = widthOf(clip.at, clip.length); piece.classList.remove('copying'); };
+  follow(ev, {
+    move: (m) => {
+      if (!moved && !isDrag(x0, m.clientX)) return;
+      moved = true; copy ||= !edge && m.shiftKey && shiftDrag({ scheme: mouseScheme(), view: 'playlist' }) === 'copy';
+      const step = m.altKey ? 1 : wholeGrid();
+      d = Math.round(axis.moved(edge ? end : clip.at, m.clientX - x0) / step) * step;
+      if (edge) piece.style.width = widthOf(clip.at, Math.max(1, clip.length + d)); else piece.style.transform = `translateX(${axis.x(clip.at + d) - axis.x(clip.at)}px)`;
+      piece.classList.toggle('copying', copy);
+      showTag(m, edge ? `${Math.max(1, clip.length + d)} bars` : `${copy ? 'Copy to bar' : 'bar'} ${Math.max(first, clip.at + d)}`);
+    },
+    end: async () => {
+      back();
+      if (!moved || !d) return;
+      const at = barInside(clip.at - first + 1 + d);
+      if (copy) await act.editSequencerClip(n.id, 'add', { pattern: clip.pattern, track: clip.track || 1, at, bars: clip.length });
+      else await act.editSequencerClip(n.id, 'set', { index: clip.index, ...(edge ? { bars: barInside(clip.length + d) } : { at }) });
+      renderPlaylist();
+    },
+    cancel: back,
+  });
 }
 
 function patternKeys(e, n, entries, i) {
@@ -642,26 +889,36 @@ function laneKeys(e, n, clip, first) {
   if (!editable()) return;
   if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
     e.preventDefault();
-    const d = (e.key === 'ArrowRight' ? 1 : -1) * view.snap;
-    act.editSequencerPlaylist(n.line, e.shiftKey ? { move: { row: clip.row, length: Math.max(1, clip.length + d) } } : { move: { row: clip.row, at: Math.max(1, clip.at - first + 1 + d) } });
-  } else if (e.key === 'Delete' || e.key === 'Backspace') { e.preventDefault(); act.editSequencerPlaylist(n.line, { remove: clip.row }); }
+    const d = (e.key === 'ArrowRight' ? 1 : -1) * wholeGrid();
+    act.editSequencerClip(n.id, 'set', { index: clip.index, ...(e.shiftKey ? { bars: barInside(clip.length + d) } : { at: barInside(clip.at - first + 1 + d) }) });
+  } else if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
+    e.preventDefault();
+    act.editSequencerClip(n.id, 'set', { index: clip.index, track: Math.max(1, (clip.track || 1) + (e.key === 'ArrowDown' ? 1 : -1)) });
+  } else if (e.key === 'Delete' || e.key === 'Backspace') { e.preventDefault(); act.editSequencerClip(n.id, 'remove', { index: clip.index }); }
+  else if (e.key === 'Enter') { e.preventDefault(); openPattern(n, clip.pattern); }
+  else if (e.key === 'ContextMenu' || (e.shiftKey && e.key === 'F10')) { e.preventDefault(); const r = e.currentTarget.getBoundingClientRect();
+    laneClipMenu({ clientX: r.left, clientY: r.bottom }, n, null, clip, first); }
 }
 
 function laneClipMenu(e, n, parsed, clip, first) {
   if (!editable()) return;
   void first;
+  const patterns = Object.keys(parsed?.patterns ?? {});
   showMenu(e.clientX, e.clientY, [
-    { label: 'Change the pattern', children: Object.keys(parsed.patterns).map((name) => ({ label: name, fn: () => act.editSequencerPlaylist(n.line, { pattern: { row: clip.row, name } }) })) },
-    { label: 'Delete this clip', danger: true, fn: () => act.editSequencerPlaylist(n.line, { remove: clip.row }) },
-    { label: 'Open the sequencer', fn: () => { select(n.id); notify(); } },
+    { head: `${clip.pattern}, track ${clip.track || 1}` },
+    { label: 'Open the pattern', fn: () => openPattern(n, clip.pattern) },
+    { label: 'Duplicate after this one', fn: () => act.editSequencerClip(n.id, 'add',
+      { pattern: clip.pattern, track: clip.track || 1, at: barInside(clip.at - first + 1 + clip.length), bars: clip.length }) },
+    { label: 'Change the pattern', children: patterns.map((name) => ({ label: name, fn: () => act.editSequencerClip(n.id, 'set', { index: clip.index, pattern: name }) })) },
+    { label: 'Delete this clip', danger: true, fn: () => act.editSequencerClip(n.id, 'remove', { index: clip.index }) },
   ]);
 }
 
 function rangeBar(parts, status) {
   const first = Math.min(...parts.map((p) => p.at)), last = Math.max(...parts.map((p) => p.at + (p.length || songBars) - 1));
   const bar = el('div', { className: `pl-span${status ? ` st-${status.replace(/\s/g, '-')}` : ''}` });
-  bar.style.left = px(first - 1);
-  bar.style.width = px(last - first + 1);
+  bar.style.left = leftOf(first);
+  bar.style.width = widthOf(first, last - first + 1);
   return bar;
 }
 
@@ -678,17 +935,20 @@ function blockMenu(e, block, role, line, index) {
     if (role === 'chain' && !['bus', 'mixer', 'send', 'join', 'master'].includes(n?.tpl)) {
       const chain = line.chain;
       const at = chain.indexOf(block);
-      const prev = chain[at - 1], next = chain[at + 1];
-      const inBlock = (activeDoc().blocks || []).find((b) => b.name === block)?.froms.find((f) => f.input !== 'key')?.block;
+      const isStep = (id) => id && !['bus', 'mixer'].includes(nodeOf(id)?.tpl);
       items.push(
         { label: 'Add an effect after...', fn: () => effectMenu(e, block) },
         { label: (n.flags || []).includes('disabled') ? 'Switch on' : 'Switch off', fn: () => act.setBlockDisabled(block, !(n.flags || []).includes('disabled')) },
-        { label: 'Move up (towards the source)', fn: () => (prev && !['bus', 'mixer'].includes(nodeOf(prev)?.tpl) ? act.moveEffect(block, (activeDoc().blocks || []).find((b) => b.name === prev)?.froms.find((f) => f.input !== 'key')?.block || inBlock) : toast('It is already first.')) },
-        { label: 'Move down (towards the bus)', fn: () => (next && !['bus', 'mixer'].includes(nodeOf(next)?.tpl) ? act.moveEffect(block, next) : toast('It is last before the bus.')) },
+        { label: 'Move up (towards the source)', fn: () => (isStep(chain[at - 1]) ? act.moveEffect(line, block, -1) : toast('It is already first.')) },
+        { label: 'Move down (towards the bus)', fn: () => (isStep(chain[at + 1]) ? act.moveEffect(line, block, 1) : toast('It is last before the bus.')) },
         { label: 'Take out of the chain', danger: true, fn: () => act.bypassEffect(block) },
       );
       if ((n.ins || []).some((i) => i[0] === 'key')) {
-        items.push({ label: 'Sidechain from line', children: model.lines.filter((l) => l !== line).map((l) => ({ label: l.name, fn: () => act.setKey(l, block) })) }, { label: 'Clear the sidechain', fn: () => act.clearKey(block) });
+        const others = model.lines.filter((l) => l !== line);
+        items.push(
+          { label: 'Sidechain from line', children: others.map((l) => ({ label: l.name, fn: () => act.setKey(l, block) })) },
+          { label: 'Clear the sidechain', fn: () => act.setKey(null, block) },
+        );
       }
     } else if (role === 'chain' || role === 'source') {
       items.push({ label: 'Add an effect after...', fn: () => effectMenu(e, block) });
@@ -716,13 +976,20 @@ function looseRows(W) {
   const out = [el('div', { className: 'pl-row pl-group' }, [el('div', { className: 'pl-label' }, [el('span', { className: 'pl-name', textContent: 'Loose blocks' }), el('span', { className: 'pl-count', textContent: String(model.loose.length) })]), el('div', { className: 'pl-track', style: `width:${W}px` })])];
   for (const l of model.loose) {
     const row = blockRow(l.block, W, 'loose');
-    row.querySelector('.pl-label').append(el('span', { className: 'pl-reason', textContent: l.reason }));
+    // the reason ends in dots where there is no room for it; the name never does before it
+    const label = row.querySelector('.pl-label');
+    label.append(el('span', { className: 'pl-reason', textContent: l.reason, title: l.reason }));
+    label.title = `${l.block}: ${l.reason}`;
+    label.setAttribute('aria-label', `${label.getAttribute('aria-label')} Loose: ${l.reason}.`);
     out.push(row);
   }
   return out;
 }
 
 // ------------------------------------------------------------------------------------------------ clips
+
+// the clip that a drag between two places on the grid draws: with a grid inside the bar it ends at the end of the step under the mouse
+const drawnBetween = (a, b) => (gridBars() < 1 ? { start: Math.min(a, b), length: Math.abs(b - a) + gridBars() } : drawnRange(a, b));
 
 function trackDraw(track, line) {
   // a drag on an empty stretch draws a new clip on this line
@@ -731,28 +998,36 @@ function trackDraw(track, line) {
     if (e.shiftKey) { lasso(e); return; }
     if (!editable()) return;
     const rect = track.getBoundingClientRect();
-    const first = snapBar(barAt(e.clientX - rect.left, view.bw), view.snap);
+    const placeOf = (ev) => (gridBars() < 1 ? onGrid(axis.barAt(Math.max(0, ev.clientX - rect.left))) : snapBar(axis.barIn(ev.clientX - rect.left), gridBars()));
+    const first = placeOf(e);
     const ghost = el('div', { className: 'pl-clip ghost' });
-    ghost.style.left = px(first - 1); ghost.style.width = px(1);
+    ghost.style.left = leftOf(first); ghost.style.width = widthOf(first, 1);
     track.append(ghost);
-    track.setPointerCapture(e.pointerId);
+    // in the Nectar scheme one click places a clip, as long as the clip of this line that was touched last
+    const oneClick = mouseScheme() === 'nectar', usual = Math.max(gridBars() < 1 ? gridBars() : 1, view.lengths.get(line.id) ?? line.clips[0]?.length ?? 4);
+    if (oneClick) { ghost.style.width = widthOf(first, usual); ghost.textContent = line.name; }
     let last = first, moved = false;
     const x0 = e.clientX;
     // a drag in either direction, also within one bar, draws a clip of at least one bar; a click without movement draws none (issue 107)
-    track.onpointermove = (ev) => {
-      if (isDrag(x0, ev.clientX)) moved = true;
-      last = snapBar(barAt(ev.clientX - rect.left, view.bw), view.snap);
-      const drawn = drawnRange(first, last);
-      ghost.style.left = px(drawn.start - 1);
-      ghost.style.width = px(drawn.length);
-    };
-    track.onpointerup = async () => {
-      track.onpointermove = track.onpointerup = null;
-      ghost.remove();
-      if (!moved) return;
-      const drawn = drawnRange(first, last);
-      await act.newClip(line, drawn.start, drawn.length, songBars);
-    };
+    follow(e, {
+      move: (ev) => {
+        if (isDrag(x0, ev.clientX)) moved = true;
+        if (!moved) return;
+        last = placeOf(ev);
+        const drawn = drawnBetween(first, last);
+        ghost.style.left = leftOf(drawn.start);
+        ghost.style.width = widthOf(drawn.start, drawn.length);
+        showTag(ev, `${saidSpot(drawn.start, barBeats())}, ${saidLength(drawn.length, barBeats())}`);
+      },
+      end: async () => {
+        ghost.remove();
+        if (!moved && !oneClick) return;
+        const drawn = moved ? drawnBetween(first, last) : { start: first, length: Math.min(usual, 257 - first) };
+        view.lengths.set(line.id, drawn.length);
+        await act.newClip(line, drawn.start, drawn.length, songBars);
+      },
+      cancel: () => ghost.remove(),
+    });
   };
 }
 
@@ -778,47 +1053,74 @@ function lasso(e) {
   addEventListener('pointerup', up);
 }
 
+/** Why nothing is heard in a clip, or undefined: the warning names the instrument, the clip on the screen may be the one of its notes. */
+const reasonOf = (clip) => (clip.fine ? undefined : silent.get(`${clip.source}@${clip.at}`) ?? silent.get(`${clip.block}@${clip.at}`));
+
+/** "bars 9 to 12", or "bar 9, beat 3, 4 bars long" for a clip that begins or ends inside a bar. */
+const saidBars = (at, length) => (Number.isInteger(at) && Number.isInteger(length) ? `bars ${at} to ${at + length - 1}` : `${saidSpot(at, barBeats())}, ${saidLength(length, barBeats())} long`);
+
 function clipEl(clip, line, role = 'source') {
-  const n = nodeOf(clip.block);
+  const n = nodeOf(clip.block), player = nodeOf(clip.source) || n;   // a clip of notes sounds as the instrument that plays them
   const length = clip.length || Math.max(1, songBars - clip.at + 1);
-  const status = mapStatus(n);
-  const key = clipKey(clip);
+  const status = mapStatus(player);
+  const key = clipKey(clip), empty = reasonOf(clip) ?? '';
   const b = el('button', {
     type: 'button',
-    className: `pl-clip${clip.auto ? ' auto' : ''}${view.picked.has(key) ? ' picked' : ''}${status ? ` st-${status.replace(/\s/g, '-')}` : ''}${role === 'lane' ? ' lane' : ''}`,
+    className: `pl-clip${clip.auto ? ' auto' : ''}${view.picked.has(key) ? ' picked' : ''}${status ? ` st-${status.replace(/\s/g, '-')}` : ''}`
+      + `${role === 'lane' ? ' lane' : ''}${empty ? ' silent' : ''}`,
     'data-key': key,
-    title: `${clip.block}${clip.name ? ` · ${clip.name}` : ''}: bars ${clip.at} to ${clip.at + length - 1}${clip.auto ? ' (length not known yet)' : ''}`,
-    'aria-label': `${clip.block}${clip.name ? ` ${clip.name}` : ''}, bars ${clip.at} to ${clip.at + length - 1}${status ? `, ${status}` : ''}${clip.auto ? ', length not known yet' : ''}`,
+    'data-focus-name': `clip ${key}`,
+    'data-place': `${clip.block}@${clip.at}+${clip.length}`,
+    title: `${clip.block}${clip.name ? ` · ${clip.name}` : ''}: ${saidBars(clip.at, length)}${clip.auto ? ' (length not known yet)' : ''}${empty ? `. No notes here. ${empty}` : ''}`,
+    'aria-label': `${clip.block}${clip.name ? ` ${clip.name}` : ''}, ${saidBars(clip.at, length)}`
+      + `${status ? `, ${status}` : ''}${clip.auto ? ', length not known yet' : ''}${empty ? ', no notes here' : ''}`,
   });
-  b.style.left = px(clip.at - 1);
-  b.style.width = px(length);
+  b.style.left = leftOf(clip.at);
+  b.style.width = widthOf(clip.at, length);
   b.append(el('span', { className: 'pl-clip-name', textContent: clip.name || clip.block }), el('span', { className: 'pl-grip', 'aria-hidden': 'true' }));
-  drawNotes(b, line, length);
+  if (empty) b.append(el('span', { className: 'pl-silent', textContent: 'no notes here' }));
+  else drawNotes(b, line, clip.at, length, clip.fine ? clip.at - clip.from : Math.min(...partsAt(clip.block)));
   // an audio clip without notes shows its sound, in the colour of its block (FL); its take is the block's own
-  if (!b.querySelector('.pl-notes') && n?.outs?.some((o) => o[1] === 'audio')) {
-    addClipWave(b, { take: (S.build.takes || {})[clip.block], block: clip.block, at: clip.at, length, secondsPerBar: spb, barWidth: view.bw });
+  if (!empty && !b.querySelector('.pl-notes') && player?.outs?.some((o) => o[1] === 'audio')) {
+    addClipWave(b, { take: (S.build.takes || {})[player.id], block: player.id, at: clip.at, length, axis });
   }
   b.onclick = (e) => { e.stopPropagation(); if (e.shiftKey || e.ctrlKey || e.metaKey) { if (view.picked.has(key)) view.picked.delete(key); else view.picked.add(key); } else { view.picked = new Set([key]); } select(clip.block, e.shiftKey || e.ctrlKey); notify(); };
-  b.ondblclick = (e) => { e.stopPropagation(); const noteBlock = line?.noteSides.find((s) => s.instrument === clip.block)?.steps.find((s) => nodeOf(s)?.tpl === 'midi-clip') || (n?.tpl === 'midi-clip' ? clip.block : null); if (noteBlock) openMidiNotesForBlock(nodeOf(noteBlock)); else if (n) gotoSource(n); };
-  b.oncontextmenu = (e) => { e.preventDefault(); e.stopPropagation(); clipMenu(e, clip, line); };
+  b.ondblclick = (e) => {
+    e.stopPropagation();
+    const written = line?.noteSides.find((s) => s.instrument === (clip.source || clip.block))?.steps.find((s) => nodeOf(s)?.tpl === 'midi-clip');
+    const noteBlock = written || (n?.tpl === 'midi-clip' ? clip.block : null);
+    if (noteBlock) openMidiNotesForBlock(nodeOf(noteBlock)); else if (n) gotoSource(n);
+  };
+  b.oncontextmenu = (e) => {
+    e.preventDefault(); e.stopPropagation();
+    if (line && clipRightClick(e, b, !editable(), touched) === 'delete') act.deleteClip(clip, line, songBars);
+    else clipMenu(e, clip, line);
+  };
   b.onkeydown = (e) => clipKeys(e, clip, line, length);
   b.onpointerdown = (e) => clipDrag(e, b, clip, line, length);
   return b;
 }
 
+const partsAt = (block) => { const parts = nodeOf(block)?.parts ?? []; return parts.length ? parts.map((p) => p.at) : [1]; };
+
 /** A small piano roll in a clip: the notes of the note source, when they are written in the compact form. */
-function drawNotes(clipEl2, line, length) {
+function drawNotes(clipEl2, line, at, length, origin = at) {
   const steps = line?.noteSides.flatMap((s) => s.steps) || [];
   const src = steps.map(nodeOf).find((x) => x?.tpl === 'midi-clip' && /\d+:\d+(\.\d+)?:/.test(x.params.notes || ''));
   if (!src) return;
   const notes = String(src.params.notes).trim().split(/\s+/).slice(0, 4000).map((t) => t.split(':').map(Number)).filter((t) => t.length >= 4 && t.every(Number.isFinite));
   if (!notes.length) return;
   const pitches = notes.map((t) => t[3]), lo = Math.min(...pitches), hi = Math.max(...pitches, lo + 1);
-  const canvas = el('canvas', { className: 'pl-notes', width: Math.max(8, Math.round(length * view.bw)), height: 22, 'aria-hidden': 'true' });
+  const canvas = el('canvas', { className: 'pl-notes', width: Math.max(8, Math.round(axis.width(at, length))), height: 22, 'aria-hidden': 'true' });
   const g = canvas.getContext('2d');
   g.fillStyle = 'rgba(255,255,255,.7)';
-  for (const [bar, beat, len, pitch] of notes) {
-    const x = ((bar - 1) + beat / barBeats()) * view.bw, w = Math.max(1.5, (len / barBeats()) * view.bw);
+  // a note is counted from the first bar of the block, so a second clip shows the notes that lie in its own bars
+  for (const [written, beat, len, pitch] of notes) {
+    const bar = written - (at - origin);
+    if (bar < 0 || bar > length + 1) continue;
+    const inBar = axis.places.beatsIn(Math.max(1, Math.floor(at + bar - 1))), start = bar - 1 + beat / inBar;
+    if (start < -1e-6 || start >= length) continue;   // the notes that begin in the clip
+    const x = axis.x(at + start) - axis.x(at), w = Math.max(1.5, axis.width(at + start, len / inBar));
     if (x > canvas.width) continue;
     g.fillRect(x, 20 - ((pitch - lo) / (hi - lo)) * 18, w, 2);
   }
@@ -830,40 +1132,142 @@ function clipDrag(e, b, clip, line, length) {
   e.stopPropagation();
   const edge = e.offsetX > b.clientWidth - 8;
   const x0 = e.clientX, picked = view.picked.has(clipKey(clip)) && view.picked.size > 1 ? [...view.picked].map((k) => ({ block: k.slice(0, k.lastIndexOf(':')), index: Number(k.slice(k.lastIndexOf(':') + 1)) })) : [clip];
-  let delta = 0, changed = false;
-  b.setPointerCapture(e.pointerId);
-  b.onpointermove = (ev) => {
-    const d = Math.round((ev.clientX - x0) / view.bw / view.snap) * view.snap;
-    if (d === delta) return;
-    delta = d; changed = true;
-    if (edge) b.style.width = px(Math.max(1, length + delta));
-    if (!edge) { b.style.transform = `translateX(${delta * view.bw}px)`; if (picked.length > 1) for (const k of picked) document.querySelector(`.pl-clip[data-key="${k.block}:${k.index}"]`)?.style.setProperty('transform', `translateX(${delta * view.bw}px)`); }
-  };
-  b.onpointerup = async () => {
-    b.onpointermove = b.onpointerup = null;
-    if (!changed || !delta) return;
-    b.style.transform = '';
-    if (edge) await act.resizeClip(clip, Math.max(1, length + delta), songBars);
-    else if (picked.length > 1) await act.moveClips(picked, delta, songBars);
-    else await act.moveClip(clip, clip.at + delta, songBars);
-    renderPlaylist();
-  };
-  b.onpointercancel = () => { b.onpointermove = b.onpointerup = null; renderPlaylist(); };
+  let delta = 0, changed = false, copy = false;
+  const sizeOf = (d) => Math.max(freeStep(), length + d);   // a clip does not get shorter than the smallest step
+  const nodes = () => (picked.length > 1 && !edge ? picked.map((k) => document.querySelector(`.pl-clip[data-key="${CSS.escape(`${k.block}:${k.index}`)}"]`)).filter(Boolean) : [b]);
+  const back = () => { b.style.width = widthOf(clip.at, length); for (const x of nodes()) { x.style.transform = ''; x.classList.remove('copying'); } ghosts.forEach((x) => x.remove()); ghosts = []; };
+  let ghosts = [];
+  follow(e, {
+    move: (ev) => {
+      if (!changed && !isDrag(x0, ev.clientX) && !ev.shiftKey) return;
+      // Alt lets go of the grid; where a clip begins on a bar (AMPLE, or a song that changes its meter) a whole bar stays the smallest step
+      const step = ev.altKey ? freeStep() : gridBars(), grabbed = edge ? clip.at + length : clip.at;
+      let d = step >= 1 && Number.isInteger(grabbed) ? Math.round(axis.moved(grabbed, ev.clientX - x0) / step) * step : toGrid((ev.clientX - x0) / axis.barWidth, step);
+      // a clip that is off the grid comes back to it: its edge goes to the grid, not its distance
+      if (step < 1 || !Number.isInteger(grabbed)) d = 1 + toGrid(grabbed + (ev.clientX - x0) / axis.barWidth - 1, step) - grabbed;
+      if (!edge && ev.shiftKey && isDrag(x0, ev.clientX) && !copy && shiftDrag({ scheme: mouseScheme(), view: 'playlist' }) === 'copy') {
+        copy = true;   // from here on it is a copy, also when Shift is let go: the clip stays where it is and a second one follows the mouse
+        ghosts = nodes().map((x) => { const stays = x.cloneNode(true); stays.className = 'pl-clip'; stays.style.transform = ''; stays.removeAttribute('data-key'); stays.removeAttribute('data-place');
+          stays.setAttribute('aria-hidden', 'true'); x.after(stays); return stays; });
+        for (const x of nodes()) x.classList.add('copying');
+      }
+      delta = d; changed = true;
+      if (edge) { b.style.width = widthOf(clip.at, sizeOf(delta)); showTag(ev, saidLength(sizeOf(delta), barBeats())); return; }
+      const shift = `translateX(${axis.x(clip.at + delta) - axis.x(clip.at)}px)`;
+      for (const x of nodes()) x.style.transform = shift;
+      showTag(ev, `${copy ? 'Copy to ' : ''}${saidSpot(clip.at + delta, barBeats())}${ev.altKey && !act.finePlaces() ? ' (a clip starts on a whole bar)' : ''}`);
+    },
+    end: async () => {
+      back();
+      if (!changed || !delta) return;
+      view.lengths.set(line?.id, edge ? sizeOf(delta) : length);
+      if (edge) await act.resizeClip(clip, sizeOf(delta), songBars);
+      else if (copy) await copyTo(picked, (c) => c.at + delta);
+      else if (picked.length > 1) await act.moveClips(picked, delta, songBars);
+      else await act.moveClip(clip, clip.at + delta, songBars);
+      renderPlaylist();
+    },
+    cancel: () => { back(); hideTag(); },
+  });
 }
+
+const allClips = () => (model?.lines ?? []).flatMap((l) => l.clips);
+const sameClip = (c) => `${c.block}@${c.at}+${c.length}`;
+/** Plays clips again on other bars and chooses the copies, so that the next Ctrl+B goes on from there. */
+async function copyTo(keys, at) {
+  const wanted = new Set(keys.map((k) => `${k.block}:${k.index}`)), clips = allClips().filter((c) => wanted.has(clipKey(c)));
+  const had = new Set(allClips().map(sameClip));
+  if (!(await act.repeatClips(clips.length ? clips : keys, at))) return false;
+  renderPlaylist();
+  view.picked = new Set(allClips().filter((c) => !had.has(sameClip(c))).map(clipKey));
+  notify();
+  const [first] = view.picked;
+  if (first) document.querySelector(`.pl-clip[data-key="${CSS.escape(first)}"]`)?.focus({ preventScroll: true });
+  return true;
+}
+/** Ctrl+D, and Ctrl+B in the Nectar keys: the chosen clips once more, right behind the last of them. */
+export function duplicateClips(clip = null) {
+  if (!editable()) return Promise.resolve(false);
+  let chosen = allClips().filter((c) => view.picked.has(clipKey(c)));
+  if (clip && !chosen.some((c) => clipKey(c) === clipKey(clip))) chosen = [clip];
+  if (!chosen.length) { toast('Choose a clip first.'); return Promise.resolve(false); }
+  const end = (c) => c.at + (c.length || 1), from = Math.min(...chosen.map((c) => c.at)), span = Math.max(...chosen.map(end)) - from;
+  return copyTo(chosen, (c) => c.at + span);
+}
+/** Ctrl+D in the Nectar keys: no clip is chosen any more. */
+export function deselectClips() { view.picked = new Set(); notify(); }
+
+// ------------------------------------------------------------------------------------------------ sounds that are dropped
+
+const AUDIO = /\.(wav|mp3|flac|ogg|aif|aiff)$/i;
+let dropGhost = null;
+const noDrop = () => { dropGhost?.remove(); dropGhost = null; hideTag(); };
+addEventListener('dragend', noDrop, true);
+/** A sound from the project or from the computer on the lines: it becomes a clip on that bar, on a line of its own (a line is a chain of blocks, not an empty lane). */
+function wireDrop(track, line) {
+  const barOf = (e) => Math.max(1, snapBar(axis.barIn(e.clientX - track.getBoundingClientRect().left), wholeGrid()));
+  track.ondragover = (e) => {
+    const own = draggedFile();
+    if (!own && !dragHasFiles(e)) return;
+    e.preventDefault(); e.stopPropagation();
+    const why = !editable() ? 'the song cannot be edited now' : own && (own.isDir || !AUDIO.test(own.path)) ? 'no block reads this kind of file as a clip' : '';
+    e.dataTransfer.dropEffect = why ? 'none' : 'copy';
+    const name = own ? own.path.split('/').pop() : 'a sound', bar = barOf(e);
+    if (dropGhost?.parentElement !== track) noDrop();
+    if (why) { noDrop(); showTag(e, `${name}: ${why}`, true); return; }
+    if (!dropGhost) { dropGhost = el('div', { className: 'pl-clip ghost', textContent: name }); track.append(dropGhost); }
+    dropGhost.style.left = leftOf(bar); dropGhost.style.width = widthOf(bar, 1);
+    showTag(e, `${name}: new line, bar ${bar}${e.altKey ? ', not connected' : ''}`);
+  };
+  track.ondragleave = (e) => { if (!track.contains(e.relatedTarget)) noDrop(); };
+  track.ondrop = async (e) => {
+    const own = draggedFile(), files = [...(e.dataTransfer?.files ?? [])], bar = barOf(e), alone = e.altKey;
+    noDrop();
+    if (!own && !files.length) return;
+    e.preventDefault(); e.stopPropagation();
+    if (!editable()) { toast('The song cannot be edited now.'); return; }
+    try {
+      const paths = own ? [own.path] : (await uploadProjectFiles(files, 'samples', () => {})).filter(Boolean).map((r) => r.converted || r.path);
+      const fit = paths.filter((p) => AUDIO.test(p));
+      if (!fit.length) { toast(`${(paths[0] ?? 'This file').split('/').pop()} is no sound: no block plays it as a clip.`); return; }
+      for (const path of fit) await act.dropSound(await asWav(path), bar, line, { alone });
+      renderPlaylist();
+    } catch (error) { toast(error.message || String(error)); }
+  };
+}
+
+/**
+ * The place under the lines, which shows while a sound is dragged over the Playlist: a sound that is dropped there, or anywhere beside the lines, gets a line of its own. A song without lines
+ * has it too.
+ */
+function emptyPlace(scrollEl, rows, W) {
+  const place = trackOf('pl-track pl-empty', W), row = el('div', { className: 'pl-row pl-new-place', hidden: true }, [
+    el('div', { className: 'pl-label' }, [el('span', { className: 'pl-name', textContent: 'New line' })]), ...(view.routing ? [el('div', { className: 'pl-gutter' })] : []), place]);
+  wireDrop(place, null);
+  rows.append(row);
+  const beside = (e) => !e.target.closest?.('.pl-track') && (draggedFile() || dragHasFiles(e));
+  scrollEl.addEventListener('dragover', (e) => { if (draggedFile() || dragHasFiles(e)) row.hidden = false; if (beside(e)) place.ondragover(e); });
+  scrollEl.addEventListener('drop', (e) => { if (beside(e)) place.ondrop(e); row.hidden = true; });
+  scrollEl.addEventListener('dragleave', (e) => { if (!scrollEl.contains(e.relatedTarget)) { row.hidden = true; noDrop(); } });
+}
+addEventListener('dragend', () => document.querySelectorAll('.pl-new-place').forEach((x) => { x.hidden = true; }), true);
+
+/** Ctrl+D copies a clip; in the Nectar keys that is Ctrl+B, and Ctrl+D lets go of the choice (the keymap does that). */
+const isDuplicate = (e) => (e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === (behaviour('keys.profile') === 'nectar' ? 'b' : 'd');
 
 function clipKeys(e, clip, line, length) {
   if (!editable()) return;
   const step = e.shiftKey ? 'resize' : 'move';
   if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
     e.preventDefault();
-    const d = e.key === 'ArrowRight' ? view.snap : -view.snap;
-    if (step === 'resize') act.resizeClip(clip, Math.max(1, length + d), songBars); else act.moveClip(clip, Math.max(1, clip.at + d), songBars);
+    const d = e.key === 'ArrowRight' ? gridBars() : -gridBars();
+    if (step === 'resize') act.resizeClip(clip, Math.max(freeStep(), length + d), songBars); else act.moveClip(clip, Math.max(1, clip.at + d), songBars);
   } else if (e.altKey && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) {
     e.preventDefault();
     const i = model.lines.indexOf(line), target = model.lines[i + (e.key === 'ArrowDown' ? 1 : -1)];
     if (target) act.moveClipToLine(clip, line, target, songBars);
   } else if (e.key === 'Delete' || e.key === 'Backspace') { e.preventDefault(); act.deleteClip(clip, line, songBars); }
-  else if (e.key === 'd' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); act.repeatClip(clip, songBars); }
+  else if (isDuplicate(e)) { e.preventDefault(); e.stopPropagation(); if (act.placesRepeat()) duplicateClips(clip); else act.continueClip(clip, songBars); }
   else if ((e.key === 'c' || e.key === 'C') && (e.ctrlKey || e.metaKey)) { e.preventDefault(); copyClip(clip, length); }
   else if ((e.key === 'x' || e.key === 'X') && (e.ctrlKey || e.metaKey)) { e.preventDefault(); copyClip(clip, length); act.deleteClip(clip, line, songBars); }
   else if ((e.key === 'v' || e.key === 'V') && (e.ctrlKey || e.metaKey)) { e.preventDefault(); pasteHere(clip.at + length); }
@@ -879,8 +1283,8 @@ function clipKeys(e, clip, line, length) {
 
 /** Copy and paste of clips: the copied part is kept in the page (not in the song); a paste adds a part of the same block at the chosen bars, or after the clip that has the focus. */
 function copyClip(clip, length) {
-  view.clipboard = { block: clip.block, length };
-  toast('Copied ' + clip.block + ' (' + length + (length === 1 ? ' bar' : ' bars') + '). Ctrl+V pastes it at the chosen bars, or after the clip that has the focus.');
+  view.clipboard = { block: clip.block, index: clip.index, length };
+  toast('Copied ' + clip.block + ' (' + saidLength(length, barBeats()) + '). Ctrl+V pastes it at the chosen bars, or after the clip that has the focus.');
 }
 
 function pasteHere(fallbackBar) {
@@ -890,22 +1294,37 @@ function pasteHere(fallbackBar) {
 
 function splitHere(clip) {
   const st = playerState();
-  const bar = st.duration && st.take === masterTake() ? songBarAt(st.time, spb, firstBarOf(st.take)) : (S.range?.firstBar || null);
+  const bar = st.duration && st.take === masterTake() ? songBarAt(st.time, songPlaces(), firstBarOf(st.take)) : (S.range?.firstBar || null);
   if (!bar) { toast('Put the playhead or the chosen bars inside the clip, then split.'); return; }
   act.splitClip(clip, bar, songBars);
 }
 
 function clipMenu(e, clip, line) {
+  const empty = reasonOf(clip), nth = (clip.index ?? 0) + 1;
+  // where the mouse is in the clip, on the grid: a cut inside a bar needs a place that can be pointed at
+  const box = e.currentTarget?.getBoundingClientRect?.(), under = box && act.finePlaces() ? onGrid(axis.barAt(axis.x(clip.at) + e.clientX - box.left)) : null;
+  const cutAt = under !== null && under > clip.at + 1e-6 && under < clip.at + (clip.length || 1) - 1e-6 ? under : null;
   const items = [
+    { head: `${clip.block}, clip ${nth}, ${saidBars(clip.at, clip.length || 1)}` },
+    ...(empty && editable() ? [{ label: 'Repeat the notes here', title: empty, fn: () => act.fillClip(clip) }] : []),
     { label: 'Select the block', fn: () => { select(clip.block); notify(); } },
     { label: 'Open in Nodes', fn: () => nodeOf(clip.block) && focusNode(nodeOf(clip.block)) },
     { label: 'Open in Source', fn: () => nodeOf(clip.block) && gotoSource(nodeOf(clip.block)) },
   ];
   if (editable() && line) {
     items.push(
+      ...(cutAt ? [{ label: `Split at ${saidSpot(cutAt, barBeats())}`, title: 'The second clip goes on where the first one stops', fn: () => act.splitClip(clip, cutAt, songBars) }] : []),
       { label: 'Split at the playhead or chosen bars', title: 'The second part starts its source again from its beginning', fn: () => splitHere(clip) },
-      { label: 'Repeat: add another part after this one', fn: () => act.repeatClip(clip, songBars) },
-      { label: 'Copy as a new block', fn: () => act.copyClipAsBlock(clip, line) },
+      ...(act.placesRepeat() ? [
+        { label: 'Repeat the pattern after this clip', title: 'Repeats this clip', fn: () => duplicateClips(clip) },
+        { label: 'Go on in the notes after this clip', title: 'Plays the notes that come after this clip. Without notes it is silent', fn: () => act.continueClip(clip, songBars) },
+        { label: 'Make unique: notes of its own', title: 'Gives this clip its own copy of the notes and the instrument, on a new line',
+          fn: () => act.makeUnique(clip, line) },
+      ] : [
+        { label: 'Repeat: add another part after this one', title: 'A second part goes on in the notes', fn: () => act.continueClip(clip, songBars) },
+        { label: 'Repeat with the same notes', title: 'Repeats this clip', fn: () => duplicateClips(clip) },
+        { label: 'Copy as a new block', fn: () => act.copyClipAsBlock(clip, line) },
+      ]),
       { label: 'Copy the clip (Ctrl+C)', fn: () => copyClip(clip, clip.length || songBars - clip.at + 1) },
       { label: 'Paste the copied clip (Ctrl+V)', fn: () => pasteHere(clip.at + (clip.length || 1)) },
       { label: 'Move to line', children: model.lines.filter((l) => l !== line).map((l) => ({ label: l.name, fn: () => act.moveClipToLine(clip, line, l, songBars) })) },
@@ -1056,10 +1475,16 @@ function updatePlayhead(st) {
   if (!head || !model) return;
   const show = st.take && st.take === masterTake() && st.duration > 0;
   head.style.display = show ? 'block' : 'none';
-  if (show) head.style.left = `${barsFromStart(st.time, spb, firstBarOf(st.take)) * view.bw}px`;
+  if (show) head.style.left = leftOf(1 + barsFromStart(st.time, songPlaces(), firstBarOf(st.take)));
   const loop = $('#pl-loop');
   if (loop) {
-    if (st.loopRegion && st.duration) { loop.style.display = 'block'; loop.style.left = `${barsFromStart(st.loopRegion[0] * st.duration, spb, firstBarOf(st.take)) * view.bw}px`; loop.style.width = `${((st.loopRegion[1] - st.loopRegion[0]) * st.duration / spb) * view.bw}px`; } else loop.style.display = 'none';
+    if (st.loopRegion && st.duration) {
+      loop.style.display = 'block';
+      const [from, to] = st.loopRegion.map((part) => axis.x(1 + barsFromStart(part * st.duration, songPlaces(), firstBarOf(st.take))));
+      loop.style.left = `${from}px`; loop.style.width = `${to - from}px`;
+    } else loop.style.display = 'none';
   }
 }
 
+// Duplicate and Deselect of the page (Ctrl+B and Ctrl+D in the Nectar keys) are these while the Playlist has the keys
+setTimeout(() => keymap.commandsOf?.('playlist', { active: hasKeys, duplicate: () => duplicateClips(), deselect: deselectClips }), 0);

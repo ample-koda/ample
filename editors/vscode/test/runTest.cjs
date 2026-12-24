@@ -18,13 +18,18 @@ async function main() {
   let completed = false;
 
   try {
-    fs.mkdirSync(path.join(workspace, '.vscode'), { recursive: true });
+    fs.mkdirSync(workspace, { recursive: true });
+    fs.mkdirSync(path.join(userData, 'User'), { recursive: true });
     fs.writeFileSync(path.join(workspace, 'smoke.amplet'), 'project "smoke" { tempo 120 master-seed 1 }\n\n');
-    fs.writeFileSync(path.join(workspace, '.vscode', 'settings.json'), JSON.stringify({
+    // ample.server.command and ample.server.args have machine scope: a folder cannot set them (that is the point), so the test puts them in the user settings.
+    fs.writeFileSync(path.join(userData, 'User', 'settings.json'), JSON.stringify({
       'ample.server.command': process.execPath,
       'ample.server.args': [path.join(extensionRoot, 'test', 'fixtures', 'lsp-server.cjs')],
       'editor.experimental.asyncTokenization': false,
     }));
+    // A folder that tries to choose the program that is run: the extension must ignore it (checked in suite/extension.test.js).
+    fs.mkdirSync(path.join(workspace, '.vscode'), { recursive: true });
+    fs.writeFileSync(path.join(workspace, '.vscode', 'settings.json'), JSON.stringify({ 'ample.server.command': 'folder-must-not-choose-this' }));
 
     await createVSIX({ cwd: extensionRoot, packagePath: vsix, allowMissingRepository: true, skipLicense: true });
     const [cli, ...cliArgs] = resolveCliArgsFromVSCodeExecutablePath(executable);

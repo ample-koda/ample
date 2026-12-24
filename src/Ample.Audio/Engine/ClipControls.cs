@@ -34,19 +34,49 @@ internal static class ClipControls
         _ => Math.Clamp(value, 0, 127),
     };
 
+    /// <summary>A level in hundredths of a dB (0 down to -9600) as a controller value: the controller whose attenuation is nearest, as <see cref="Raw"/> for whole dB.</summary>
+    /// <param name="centi">The level in hundredths of a dB.</param>
+    public static int RawCenti(int centi) => Sf2Modulators.ControllerForAttenuation((-Math.Clamp(centi, -9600, 0) + 5) / 10);
+
+    /// <summary>The control changes of one entry of the <c>controls</c> of the notes (see <see cref="Events"/>).</summary>
+    /// <param name="entry">The entry: <c>value</c>, <c>unit</c> and, for a level with decimals of ample 4, <c>decimals</c>.</param>
+    /// <param name="firstBar">The first bar.</param>
+    /// <param name="samplesPerBar">The frames of a bar.</param>
+    /// <param name="sampleRate">The sample rate.</param>
+    /// <param name="length">The frames of the take.</param>
+    public static IReadOnlyList<(int Sample, int Value)> EventsOf(JsonElement entry, int firstBar, int samplesPerBar, int sampleRate, int length) =>
+        Events(
+            entry.GetProperty("value").GetString() ?? string.Empty,
+            entry.GetProperty("unit").GetString() ?? "raw",
+            firstBar,
+            samplesPerBar,
+            sampleRate,
+            length,
+            entry.TryGetProperty("decimals", out JsonElement decimals) && decimals.ValueKind == JsonValueKind.True);
+
     /// <summary>
     /// The control changes of one controller over the render window: a number (or on/off) is one event at its start; a curve gives an event at the start and one
-    /// whenever its value changes (read every 32 samples).
+    /// whenever its value changes (read every 32 samples). A level with decimals is read as written with <paramref name="decimals"/> (ample 4, <see cref="ClipLevels"/>);
+    /// without it a number gives no event and a curve is refused, as up to 0.3.1.
     /// </summary>
-    public static IReadOnlyList<(int Sample, int Value)> Events(string text, string unit, int firstBar, int samplesPerBar, int sampleRate, int length)
+    public static IReadOnlyList<(int Sample, int Value)> Events(string text, string unit, int firstBar, int samplesPerBar, int sampleRate, int length, bool decimals = false)
     {
         text = Plain(text);
         if (unit == "onoff" && text is "on" or "off") return [(0, text == "on" ? 127 : 0)];
         if (int.TryParse(text, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out int constant)) return [(0, Raw(constant, unit))];
+        decimals &= unit == "db";
+        if (decimals && decimal.TryParse(text, NumberStyles.AllowLeadingSign | NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out _))
+        {
+            return [(0, RawCenti(Decibels.Hundredths(text, 0)))];
+        }
+
         bool random = RandomCurves.Is(text);
         if (!(Automation.Is(text) || random) || length <= 0) return [];
-        IReadOnlyList<(long Sample, int Value)> points = random ? RandomCurves.Points(text, samplesPerBar, sampleRate) : Automation.ParseSamples(text, samplesPerBar, sampleRate);
-        int[] curve = Automation.CurveAt(points, firstBar, samplesPerBar, length, value => Raw(value, unit));
+        bool centi = decimals && !random;
+        IReadOnlyList<(long Sample, int Value)> points = random
+            ? RandomCurves.Points(text, samplesPerBar, sampleRate)
+            : Automation.ParseSamples(text, samplesPerBar, sampleRate, centi ? 100 : 1);
+        int[] curve = Automation.CurveAt(points, firstBar, samplesPerBar, length, value => centi ? RawCenti(value) : Raw(value, unit));
         List<(int Sample, int Value)> events = [(0, curve[0])];
         for (int i = 32; i < length; i += 32)
         {
@@ -62,22 +92,20 @@ internal static class ClipControls
     /// </summary>
     public static IReadOnlyList<RenderOutput> Apply(IReadOnlyList<RenderOutput> outputs, RenderRequest r, CancellationToken cancellationToken)
     {
-        if (r.Block.Type is "gm" or "midi-render") return outputs;
+        if (!ClipLevelCurve.AppliesTo(r.Block.Type)) return outputs;
         string? input = r.Template.Inputs.FirstOrDefault(p => p.Type == "midi" && r.Inputs.ContainsKey(p.Name))?.Name;
         if (input is null || r.Inputs[input].AsSpan().IndexOf("\"controls\""u8) < 0) return outputs;
         using JsonDocument doc = JsonDocument.Parse(r.Inputs[input]);
         if (!doc.RootElement.TryGetProperty("controls", out JsonElement controls) || controls.ValueKind != JsonValueKind.Array) return outputs;
-        List<(string Value, string Unit)> gains = [];
-        string? pan = null;
+        bool any = false;
         List<int> ignored = [];
         // a synth 2.0 or sampler 2.0 block reads the other controllers as modulation sources (cc0 to cc127), so they are not left out
         bool followsControllers = r.Block.Type is "synth" or "sampler" && r.Block.Sections.Count > 0;
         foreach (JsonElement entry in controls.EnumerateArray())
         {
             int number = entry.GetProperty("cc").GetInt32();
-            string value = entry.GetProperty("value").GetString() ?? string.Empty, unit = entry.GetProperty("unit").GetString() ?? "raw";
-            if (unit == "db") gains.Add((value, unit));
-            else if (unit == "pan") pan = value;
+            string unit = entry.GetProperty("unit").GetString() ?? "raw";
+            if (unit is "db" or "pan") any = true;
             else if (!followsControllers) ignored.Add(number);
         }
 
@@ -94,7 +122,7 @@ internal static class ClipControls
                 continue;
             }
 
-            if (!audioRoles.Contains(output.Role) || (gains.Count == 0 && pan is null))
+            if (!audioRoles.Contains(output.Role) || !any)
             {
                 result.Add(output);
                 continue;
@@ -104,19 +132,8 @@ internal static class ClipControls
             (StereoBuffer channels, int rate) = ChannelAudio.Decode(output.Data);
             int length = channels.Left.Length;
             int samplesPerBar = (int)((long)r.SamplesPerBar * rate / Math.Max(1, r.SampleRate));
-            int[] db = new int[length];
-            foreach ((string value, string unit) in gains)
-            {
-                string text = Plain(value);
-                int[] curve = Automation.Is(text)
-                    ? Automation.CurveAt(Automation.ParseSamples(text, samplesPerBar, rate, 100), r.FirstBar, samplesPerBar, length, v => Math.Clamp(v, -9600, 0))
-                    : Enumerable.Repeat(Math.Clamp(Ample.Language.Decibels.Hundredths(text, 0), -9600, 0), length).ToArray();   // hundredths of a dB
-                for (int i = 0; i < length; i++) db[i] += curve[i];
-            }
-
-            int[]? panCurve = pan is null ? null
-                : !Automation.Is(Plain(pan)) ? Enumerable.Repeat(Math.Clamp(Ample.Language.Decibels.Hundredths(Plain(pan), 0), -10000, 10000), length).ToArray()
-                : Automation.CurveAt(Automation.ParseSamples(Plain(pan), samplesPerBar, rate, 100), r.FirstBar, samplesPerBar, length, v => Math.Clamp(v, -10000, 10000));
+            ClipLevelCurve levels = ClipLevelCurve.Read(r.Inputs[input], samplesPerBar, rate)!;   // one reader for the build and what plays live
+            long start = (long)(r.FirstBar - 1) * samplesPerBar;
             if (FloatTake.Is(output.Data))
             {
                 // a float take (ample 2) stays float: the same Q15 gain and pan tables as factors, no rounding
@@ -124,41 +141,23 @@ internal static class ClipControls
                 float[] ol = new float[length], or = new float[length];
                 for (int i = 0; i < length; i++)
                 {
-                    double gain = (db[i] <= -6000 ? 0 : FixedAudio.GainFromCentiDb(Math.Min(db[i], 1200))) / 32768.0;
-                    double l = fl[i] * gain, rr = (stereo ? fr[i] : fl[i]) * gain;
-                    if (panCurve is not null)
-                    {
-                        int position = panCurve[i] * PanTable.Range / 100;
-                        double mono = l;
-                        l = (stereo ? l : mono) * PanTable.LeftGainCenti(position) / 32768.0;
-                        rr = (stereo ? rr : mono) * PanTable.RightGainCenti(position) / 32768.0;
-                    }
-
-                    ol[i] = (float)l;
-                    or[i] = (float)rr;
+                    (ol[i], or[i]) = (fl[i], stereo ? fr[i] : fl[i]);
+                    levels.Step(start + i, ref ol[i], ref or[i], stereo);
                 }
 
-                result.Add(output with { Data = FloatTake.Encode(ol, stereo || panCurve is not null ? or : null, floatRate) });
+                result.Add(output with { Data = FloatTake.Encode(ol, stereo || levels.HasPan ? or : null, floatRate) });
                 continue;
             }
 
             short[] left = new short[length], right = new short[length];
             for (int i = 0; i < length; i++)
             {
-                int gain = db[i] <= -6000 ? 0 : FixedAudio.GainFromCentiDb(Math.Min(db[i], 1200));
-                long l = (long)channels.Left[i] * gain >> 15, rr = (long)(stereo ? channels.Right[i] : channels.Left[i]) * gain >> 15;
-                if (panCurve is not null)
-                {
-                    int position = panCurve[i] * PanTable.Range / 100;   // hundredths of a pan step
-                    if (stereo) { l = l * PanTable.LeftGainCenti(position) >> 15; rr = rr * PanTable.RightGainCenti(position) >> 15; }   // a balance on a stereo sound
-                    else { long mono = l; l = mono * PanTable.LeftGainCenti(position) >> 15; rr = mono * PanTable.RightGainCenti(position) >> 15; }
-                }
-
-                left[i] = (short)Math.Clamp(l, short.MinValue, short.MaxValue);
-                right[i] = (short)Math.Clamp(rr, short.MinValue, short.MaxValue);
+                int l = channels.Left[i], rr = stereo ? channels.Right[i] : channels.Left[i];
+                levels.Step(start + i, ref l, ref rr, stereo);
+                (left[i], right[i]) = ((short)l, (short)rr);
             }
 
-            result.Add(output with { Data = stereo || panCurve is not null ? StereoWav.Encode(new StereoBuffer(left, right), rate) : Wav.Encode(left, rate, cancellationToken) });
+            result.Add(output with { Data = stereo || levels.HasPan ? StereoWav.Encode(new StereoBuffer(left, right), rate) : Wav.Encode(left, rate, cancellationToken) });
         }
 
         return result;

@@ -5,6 +5,7 @@ using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Media;
+using Ample.Language;
 
 namespace Ample.Serendipity;
 
@@ -51,19 +52,31 @@ public static partial class EffectPanels
     }
 
     /// <summary>Reads the events of a rewind block ("at 6s scratch 0.5s back 2s; at 4.5 ..."; a bare number is bars); the events in order, or the reason.</summary>
-    public static (IReadOnlyList<RewindEvent> Events, string? Error) ParseRewind(string? text, double tempo, double beatsPerBar)
+    public static (IReadOnlyList<RewindEvent> Events, string? Error) ParseRewind(string? text, double tempo, double beatsPerBar, ProjectInfo? map = null)
     {
         double barSeconds = beatsPerBar * 60 / (tempo > 0 ? tempo : 120);
+        bool changes = SongPlaces.Changes(map);
         List<RewindEvent> events = [];
         foreach (string chunk in (text ?? string.Empty).Trim().Trim('"').Split([';', '\n'], StringSplitOptions.RemoveEmptyEntries).Select(c => c.Trim()).Where(c => c.Length > 0))
         {
             string[] words = chunk.Split([' ', '\t'], StringSplitOptions.RemoveEmptyEntries);
             double? at = null;
             double scratch = 1, back = 0;
+            // as the engine: a stop in bars lies where that bar starts, and a scratch or a jump in bars is as long as the bar the stop lies in
+            double bar = barSeconds;
+            int stopWord = changes ? Array.FindIndex(words, w => w.Equals("at", StringComparison.OrdinalIgnoreCase)) + 1 : 0;
+            double? place = stopWord > 0 && stopWord < words.Length ? Place(words[stopWord], map) : null;
+            if (place is { } there)
+            {
+                int inBar = (int)Math.Floor(SongPlaces.BarsAt(map, Math.Max(0, there)) + 1e-6);
+                bar = SongPlaces.SecondsAt(map, inBar + 1) - SongPlaces.SecondsAt(map, inBar);
+            }
+
             for (int i = 0; i < words.Length; i += 2)
             {
                 if (i + 1 >= words.Length) return ([], $"'{chunk}' ends after '{words[i]}': give a time after it.");
-                if (Seconds(words[i + 1], barSeconds) is not double value) return ([], $"'{words[i + 1]}' in '{chunk}' is not a time: write seconds (6s), milliseconds (500ms) or bars (4.5).");
+                double? told = place is not null && i + 1 == stopWord ? place : Seconds(words[i + 1], bar);
+                if (told is not double value) return ([], $"'{words[i + 1]}' in '{chunk}' is not a time: write seconds (6s), milliseconds (500ms) or bars (4.5).");
                 switch (words[i].ToLowerInvariant())
                 {
                     case "at": at = value; break;
@@ -103,6 +116,16 @@ public static partial class EffectPanels
         int i = Roots.ToList().IndexOf(w);
         if (i >= 0) return i;
         return w.Length == 2 && w[1] == 'b' && Roots.ToList().IndexOf(w[..1]) is int natural and >= 0 ? (natural + 11) % 12 : -1;
+    }
+
+    // a place from the start of the block: bars follow the tempos and meters of the song
+    private static double? Place(string word, ProjectInfo? map)
+    {
+        Match m = TimeWord().Match(word);
+        if (!m.Success || m.Groups[2].Value.ToLowerInvariant() is "s" or "ms") return Seconds(word, 1);
+        if (!double.TryParse(m.Groups[1].Value, NumberStyles.Float, CultureInfo.InvariantCulture, out double bars) || Math.Abs(bars) > 100_000) return null;
+        double at = SongPlaces.SecondsAt(map, 1 + bars);
+        return Math.Abs(at) > 600 ? null : at;
     }
 
     private static double? Seconds(string word, double barSeconds)
@@ -150,7 +173,7 @@ public static partial class EffectPanels
 
     private static FrameworkElement Rewind(EffectPanelContext c, Dictionary<string, string> live)
     {
-        (IReadOnlyList<RewindEvent> parsed, string? error) = ParseRewind(live.GetValueOrDefault("events"), c.Tempo, c.BeatsPerBar);
+        (IReadOnlyList<RewindEvent> parsed, string? error) = ParseRewind(live.GetValueOrDefault("events"), c.Tempo, c.BeatsPerBar, c.Song);
         if (error is not null) return Frame(Note("The rewinds cannot be shown: " + error), Note("Fix the events text in the list below."));
         List<RewindEvent> events = [.. parsed];
         string start = FormatRewind(events);

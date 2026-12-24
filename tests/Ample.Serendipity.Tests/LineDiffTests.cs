@@ -60,4 +60,13 @@ public sealed class LineDiffTests
         Assert.Equal(oldText, Rebuild(diff, old: true));
         Assert.Equal(newText, Rebuild(diff, old: false));
     }
+
+    [Theory]
+    [InlineData("a\nb\nc", "a\nb\nnew\nc", 3, 3)]   // only the new side has a mark: the old one opens at the same place
+    [InlineData("a\nb\nc", "a\nb\nc\nend", 4, 4)]   // the old side is shorter: the view stops at its last line
+    [InlineData("a\nold\nc", "a\nc", 2, 2)]
+    [InlineData("a\nb", "a\nb", 1, 1)]
+    [InlineData("", "new", 1, 1)]
+    public void Both_sides_open_at_the_first_change(string oldText, string newText, int old, int @new) =>
+        Assert.Equal((old, @new), DiffView.FirstChange(LineDiff.Compute(oldText, newText)));
 }

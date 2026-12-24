@@ -13,6 +13,8 @@ import {
   MOD_SOURCES, modSourceIndex, createModMatrix, findModDestination, applyModDestination, modKey, modAge, modRandom, accentValue, createEnvelopeFollower,
 } from './voice-modmatrix.mjs';
 import { requireMath } from './sample-math.mjs';
+import { roundHalfEven } from './effect-sections.mjs';
+import { tuningCentsAt } from './voice-tuning.mjs';
 
 const MAX = Number.MAX_SAFE_INTEGER;   // "held to the end" (long.MaxValue in C#)
 const MASK = (1n << 64n) - 1n;
@@ -75,21 +77,24 @@ const dest = (path, counts) => findModDestination(path, counts);
 export function renderSynth(patch, notes, frames, rate, seed, options = {}) {
   const M = requireMath(patch.maths);
   const { bpm = 120, beatsPerBar = 4, songStart = 0, sidechain = null, tables = null, samples = null, operatorSamples = null, filterCurves = null, cc = null } = options;
+  const tuning = options.tuning ?? null;   // the cents of every key (voice-tuning.mjs), or null for equal temperament
   const audibleMargin = options.audibleMargin ?? AUDIBLE_MARGIN;
   const part = options.part ?? null, parts = [];
   frames = Math.max(0, frames);
   const left = new Float64Array(part ? 0 : frames), right = new Float64Array(part ? 0 : frames);
   if (!notes.length || frames <= 0) return part ? { chains: parts } : { left, right };
   const ampRelease = Math.ceil((Math.max(0, patch.amp.release ?? DEFAULT_ENVELOPE.release) + (patch.amp.noteEnd === 'nectar' ? NECTAR_TAIL_LENGTH_MS : 0)) * rate / 1000);
-  const settings = { ...patch.voice, releaseFrames: ampRelease, accentThreshold: patch.accent?.threshold ?? 128 };
+  const settings = { ...patch.voice, releaseFrames: ampRelease, accentThreshold: patch.accent?.threshold ?? 128,
+    fadeFrames: roundHalfEven((patch.voice?.rules?.fadeOutMs ?? 0) * rate / 1000) };
   const events = [];
-  for (const n of notes) {
-    events.push({ frame: n.start, kind: 'on', note: n.pitch, velocity: n.velocity });
-    events.push({ frame: n.start + Math.max(1, n.held), kind: 'off', note: n.pitch, velocity: 0 });
-  }
+  notes.forEach((n, id) => {
+    const channel = n.channel ?? 0;
+    events.push({ frame: n.start, kind: 'on', note: n.pitch, velocity: n.velocity, channel, id });
+    events.push({ frame: n.start + Math.max(1, n.held), kind: 'off', note: n.pitch, velocity: 0, channel, id });
+  });
   const segments = allocateVoices(events, settings, M), noteOf = new Map();
   notes.forEach((n, i) => { const key = `${n.start}:${n.pitch}`; if (!noteOf.has(key)) noteOf.set(key, i); });
-  const noteIndexOf = segments.map((s) => noteOf.get(`${s.start}:${s.note}`) ?? 0);
+  const noteIndexOf = segments.map((s) => s.source ?? noteOf.get(`${s.start}:${s.note}`) ?? 0);
   const times = envelopeTimes(segments, patch.amp, rate, M);
   const follow = new Float64Array(frames);
   if (sidechain) {
@@ -97,7 +102,7 @@ export function renderSynth(patch, notes, frames, rate, seed, options = {}) {
     for (let i = 0; i < frames; i++) follow[i] = f.process(i < sidechain.length ? sidechain[i] : 0);
   }
   const p = { M, patch, settings, segments, times, notes, noteIndexOf, rate, seed: BigInt(seed), bpm, beatsPerBar, songStart, follow, tables, samples, operatorSamples,
-    filterCurves, cc, audibleMargin };
+    filterCurves, cc, audibleMargin, tuning };
   const declick = Math.max(1, Math.round(DECLICK_MS * rate / 1000));
   const chains = [], chainOf = new Map();
   segments.forEach((s, i) => {
@@ -112,14 +117,15 @@ export function renderSynth(patch, notes, frames, rate, seed, options = {}) {
     const chain = chains[c], first = segments[chain[0]], last = segments[chain.at(-1)], lead = notes[noteIndexOf[chain[0]]];
     const amp = lead.releaseMs != null && lead.releaseMs >= 0 ? { ...patch.amp, release: lead.releaseMs } : patch.amp;
     const release = Math.ceil((Math.max(0, amp.release ?? DEFAULT_ENVELOPE.release) * 4 + (amp.noteEnd === 'nectar' ? NECTAR_TAIL_LENGTH_MS : 0)) * rate / 1000), after = next[chain.at(-1)];
-    const fade = after >= 0 && segments[after].start === last.end && times[after][0] === segments[after].start && times[after][2] === 0;
-    const cut = fade ? last.end + declick : last.end;
+    const fade = last.cut === true || (after >= 0 && segments[after].start === last.end && times[after][0] === segments[after].start && times[after][2] === 0);
+    const fadeAt = last.fadeAt ?? MAX;   // a new note made it fade
+    const cut = Math.min(fade ? last.end + declick : last.end, fadeAt === MAX ? MAX : fadeAt + settings.fadeFrames);
     const end = Math.min(cut, last.gateOff === MAX ? MAX : last.gateOff + release);
     const from = Math.max(0, first.start), to = Math.min(end, frames);
     if (to <= from) continue;
-    if (!part) { renderChain(p, chain, amp, from, to, last.end, fade ? declick : 0, left, right, from); continue; }
+    if (!part) { renderChain(p, chain, amp, from, to, last.end, fade ? declick : 0, left, right, from, fadeAt); continue; }
     const own = { index: c, from, left: new Float64Array(to - from), right: new Float64Array(to - from) };
-    renderChain(p, chain, amp, from, to, last.end, fade ? declick : 0, own.left, own.right, 0);
+    renderChain(p, chain, amp, from, to, last.end, fade ? declick : 0, own.left, own.right, 0, fadeAt);
     parts.push(own);
   }
   return part ? { chains: parts } : { left, right };
@@ -135,8 +141,8 @@ export function mixSynthChains(partResults, frames) {
   return { left, right };
 }
 
-// out: left and right, where frame f of the take is at f - from + outAt
-function renderChain(p, chain, ampSpec, from, to, lastEnd, declick, left, right, outAt) {
+// out: left and right, where frame f of the take is at f - from + outAt; fadeAt: the frame a new note made the last note fade from (MAX for none)
+function renderChain(p, chain, ampSpec, from, to, lastEnd, declick, left, right, outAt, fadeAt = MAX) {
   const { M, patch, rate, segments, times, notes, noteIndexOf } = p, n = to - from;
   const filters = patch.filters ?? [], fc = filters.length;
   const counts = { oscillators: patch.oscillators.length, filters: fc, envelopes: 8, lfos: 8 };
@@ -188,6 +194,7 @@ function renderChain(p, chain, ampSpec, from, to, lastEnd, declick, left, right,
     segAt[i] = si;
     ampLevel[i] = envelopeLevel(ampSpec, f - envStart, gateRel, rate, seg.velocity, seg.note, startLevel, M);
     if (declick > 0 && f >= lastEnd) ampLevel[i] *= 1 - (f - lastEnd + 1) / (declick + 1);
+    if (f >= fadeAt) ampLevel[i] *= 1 - (f - fadeAt + 1) / (p.settings.fadeFrames + 1);
   }
   // from the frame where the amp level stays 0 to the end the chain adds 0 (every factor of the level is finite): the matrix, oscillators, operators and
   // filters stop AUDIBLE_MARGIN frames later, past the look-ahead of the oversampling, so every frame before it has the same samples as a render to the end
@@ -218,7 +225,9 @@ function renderChain(p, chain, ampSpec, from, to, lastEnd, declick, left, right,
     for (let j = 0; j < nd; j++) laneOf[j][i] = matrix.offsets[j];
     for (let a = 0; a < depthOn.length; a++) { const k = depthOn[a]; depth[k] = applyModDestination(depthDest[k], 1, matrix.offsets[depthAt[k]], M); }
     const slide = note.slide ? glideCents(note.pitch, f, note.slide) / 100 : 0;
-    pitchOf[i] = pitchAt(seg, f, p.settings, M) + (note.fine ?? 0) / 100 + slide + curveCents / 100;
+    let key = pitchAt(seg, f, p.settings, M);
+    if (p.tuning) key += tuningCentsAt(p.tuning, key) / 100;
+    pitchOf[i] = key + (note.fine ?? 0) / 100 + slide + curveCents / 100;
   }
   const lane = (path, base) => {
     const o = offsets[path];

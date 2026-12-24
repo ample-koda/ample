@@ -40,6 +40,7 @@ public sealed class PulseDrumKitTests(ITestOutputHelper output)
     [InlineData("  kit 808\n")]
     [InlineData("  kit chip\n")]
     [InlineData("  kit ample-legacy-v0.1.32\n")]
+    [Trait("Speed", "Slow")]
     public async Task A_built_in_kit_through_the_planner_is_Builds_take(string kit)
     {
         using EngineRig rig = await EngineRig.CreateAsync();
@@ -56,6 +57,7 @@ public sealed class PulseDrumKitTests(ITestOutputHelper output)
     }
 
     [Fact]
+    [Trait("Speed", "Slow")]
     public void Another_kit_is_another_segment_key()
     {
         Dictionary<string, byte[]> none = new(StringComparer.Ordinal);
@@ -146,6 +148,7 @@ public sealed class PulseDrumKitTests(ITestOutputHelper output)
     [InlineData(PulseMode.Exact)]
     [InlineData(PulseMode.Dynamic)]
     [InlineData(PulseMode.Quick)]
+    [Trait("Speed", "Slow")]
     public async Task A_song_with_the_default_kit_and_a_kit_with_no_twin_plays_in_every_mode(PulseMode mode)
     {
         using EngineRig built = await EngineRig.CreateAsync();
@@ -188,6 +191,7 @@ public sealed class PulseDrumKitTests(ITestOutputHelper output)
 
     // finding 3 of review 5: a block the master cannot hear gets no take (time and memory at the start)
     [Fact]
+    [Trait("Speed", "Slow")]
     public async Task A_block_that_is_not_heard_from_the_master_gets_no_take()
     {
         string song = P.Header()

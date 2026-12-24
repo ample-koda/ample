@@ -33,7 +33,7 @@ public sealed class JamLanesView : FrameworkElement
     private bool placed;   // the clip has parts of its own (one shown from bar 1 is not a part that can be moved)
     private IReadOnlyList<AutomationLane> lanes = [];
     private (string Block, WavePeaks Peaks)? sound;
-    private double tempo = 120;
+    private ProjectInfo? project;
     private (int Index, bool Edge, double StartBar, Part Origin)? drag;
 
     /// <summary>Initializes a new instance of the <see cref="JamLanesView"/> class.</summary>
@@ -75,7 +75,7 @@ public sealed class JamLanesView : FrameworkElement
             parts = [.. JamLanes.PartsOf(node)];
             placed = node.Parts.Count > 0;
             lanes = JamLanes.Lanes(doc, spec, block);
-            tempo = doc.Project?.Tempo is { } t && t > 0 ? t : 120;
+            project = doc.Project;
             sound = peaks is not null && JamLanes.SoundBlock(doc, block, b => peaks.ContainsKey(b)) is { } s ? (s, peaks[s]) : null;
         }
 
@@ -83,11 +83,9 @@ public sealed class JamLanesView : FrameworkElement
         InvalidateVisual();
     }
 
-    private double BarWidth => roll.BeatsPerBar * roll.PixelsPerBeat;
+    private double XOfBar(double bar) => roll.GridLeftEdge + (roll.Grid.At(bar) * roll.PixelsPerBeat) - roll.HorizontalOffset;
 
-    private double XOfBar(double bar) => roll.GridLeftEdge + ((bar - 1) * BarWidth) - roll.HorizontalOffset;
-
-    private double BarAt(double x) => ((x - roll.GridLeftEdge + roll.HorizontalOffset) / BarWidth) + 1;
+    private double BarAt(double x) => roll.Grid.BarsAt((x - roll.GridLeftEdge + roll.HorizontalOffset) / roll.PixelsPerBeat);
 
     /// <inheritdoc/>
     protected override void OnRender(DrawingContext dc)
@@ -107,7 +105,7 @@ public sealed class JamLanesView : FrameworkElement
         dc.DrawRectangle(Panel, null, new Rect(left, 0, w - left, PartsHeight - 1));
         foreach (Part p in parts)
         {
-            double x = XOfBar(p.At), width = Math.Max(2, (p.Length * BarWidth) - 2);
+            double x = XOfBar(p.At), width = Math.Max(2, XOfBar(p.At + p.Length) - x - 2);
             dc.DrawRectangle(Accent, null, new Rect(x, 14, width, 16));
             dc.DrawText(Label(p.Name.Length > 0 ? p.Name : block ?? string.Empty, Text), new Point(x + 5, 15));
             dc.DrawRectangle(Text, null, new Rect(x + width - 4, 17, 2, 10));
@@ -118,13 +116,13 @@ public sealed class JamLanesView : FrameworkElement
         dc.DrawRectangle(Panel, null, new Rect(left, top, w - left, SoundHeight - 1));
         if (sound is { } s && s.Peaks.Columns > 0 && s.Peaks.Seconds > 0)
         {
-            double mid = top + (SoundHeight / 2) + 4, half = (SoundHeight / 2) - 8, secondsPerBeat = 60 / tempo;
+            double mid = top + (SoundHeight / 2) + 4, half = (SoundHeight / 2) - 8;
             StreamGeometry shape = new();
             using (StreamGeometryContext g = shape.Open())
             {
                 for (double x = left; x < w; x++)
                 {
-                    double seconds = (x - left + roll.HorizontalOffset) / roll.PixelsPerBeat * secondsPerBeat;
+                    double seconds = SongPlaces.SecondsAt(project, BarAt(x));
                     if (seconds >= s.Peaks.Seconds) break;
                     int i = s.Peaks.ColumnAt(seconds);
                     double y1 = mid - (s.Peaks.Max[i] * half), y2 = mid - (s.Peaks.Min[i] * half);
@@ -199,7 +197,7 @@ public sealed class JamLanesView : FrameworkElement
         {
             for (int i = 0; i < parts.Count; i++)
             {
-                double x0 = XOfBar(parts[i].At), x1 = x0 + (parts[i].Length * BarWidth);
+                double x0 = XOfBar(parts[i].At), x1 = XOfBar(parts[i].At + parts[i].Length);
                 if (at.X < x0 || at.X > x1) continue;
                 drag = (i, at.X >= x1 - EdgeGrab, BarAt(at.X), parts[i]);
                 CaptureMouse();
@@ -225,7 +223,7 @@ public sealed class JamLanesView : FrameworkElement
         Point at = e.GetPosition(this);
         if (drag is not { } d)
         {
-            bool edge = at.Y < PartsHeight && parts.Any(p => Math.Abs(at.X - (XOfBar(p.At) + (p.Length * BarWidth))) < EdgeGrab);
+            bool edge = at.Y < PartsHeight && parts.Any(p => Math.Abs(at.X - XOfBar(p.At + p.Length)) < EdgeGrab);
             Cursor = edge ? Cursors.SizeWE : at.Y < PartsHeight ? Cursors.Hand : at.Y >= PartsHeight + SoundHeight ? Cursors.Hand : null;
             return;
         }

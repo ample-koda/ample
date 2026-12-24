@@ -38,9 +38,17 @@ public static class LineDiff
     /// <param name="oldText">The old text.</param>
     /// <param name="newText">The new text.</param>
     /// <returns>The lines in order: common lines once, old-only and new-only lines where they belong (old before new at a change).</returns>
-    public static List<DiffLine> Compute(string oldText, string newText)
+    public static List<DiffLine> Compute(string oldText, string newText) => Compute(Lines(oldText), Lines(newText), MaxCells);
+
+    /// <summary>Compares two lists of lines.</summary>
+    /// <param name="a">The old lines.</param>
+    /// <param name="b">The new lines.</param>
+    /// <param name="maxCells">The largest middle (old lines times new lines) that is compared line by line.</param>
+    /// <returns>The lines in order.</returns>
+    public static List<DiffLine> Compute(string[] a, string[] b, long maxCells)
     {
-        string[] a = Lines(oldText), b = Lines(newText);
+        ArgumentNullException.ThrowIfNull(a);
+        ArgumentNullException.ThrowIfNull(b);
         int start = 0;
         while (start < a.Length && start < b.Length && a[start] == b[start]) start++;
         int endA = a.Length, endB = b.Length;
@@ -53,7 +61,7 @@ public static class LineDiff
         List<DiffLine> result = [];
         for (int i = 0; i < start; i++) result.Add(new DiffLine(DiffKind.Same, a[i], i + 1, i + 1));
         int n = endA - start, m = endB - start;
-        if ((long)n * m <= MaxCells) Middle(a, b, start, n, m, result);
+        if ((long)n * m <= maxCells) Middle(a, b, start, n, m, result);
         else
         {
             for (int i = 0; i < n; i++) result.Add(new DiffLine(DiffKind.Old, a[start + i], start + i + 1, 0));

@@ -93,6 +93,24 @@ public sealed class MidiImportTests
         Assert.Equal(90, Parse(text).Project!.Tempo);
     }
 
+    [Fact, Trait("Tracker", "T-19")]
+    public void The_changes_of_a_file_come_along_when_asked_and_the_bars_are_those_of_the_song()
+    {
+        // 120 bpm, 4/4, a file of four bars of 3/4 from bar 2 on, faster there
+        SmfTrack tempo = new([Meta(0, 0x51, [0x07, 0xA1, 0x20]), Meta(1920, 0x58, [3, 2, 24, 8]), Meta(1920, 0x51, [0x06, 0x1A, 0x80]), Meta(1920, 0x2F, [])]);
+        SmfTrack notes = new([Note(0, 0, 60, true), Note(1920 + (4 * 1440), 0, 60, false), Meta(1920 + (4 * 1440), 0x2F, [])]);
+        MidiImportInfo info = MidiImport.Read(SmfWriter.Write(new SmfFile(1, 480, [tempo, notes]), SmfLimits.Standard), Spec);
+        Assert.Equal(2, info.Changes);
+        string song = EmptySong.Replace("ample 1", "ample 4", StringComparison.Ordinal);
+        (string? text, _, string? error) = MidiImport.Apply(Parse(song), Spec, song, "a.mid", info, [1], takeTiming: true, Parse, 0, 0, keepChanges: true);
+        Assert.True(error is null, error);
+        AmpleDocument doc = Parse(text!);
+        Assert.Equal(["meter 3/4 at 2", "tempo 150 at 2"], doc.Project!.Timeline!.Entries.Select(e => e.ToString()));
+        Assert.Equal("5", Assert.Single(doc.Blocks).Parameters.Single(p => p.Name == "bars").Value);
+        (text, _, _) = MidiImport.Apply(Parse(song), Spec, song, "a.mid", info, [1], takeTiming: true, Parse, 0, 0);
+        Assert.Null(Parse(text!).Project!.Timeline);
+    }
+
     [Fact]
     public void Importing_twice_gives_free_names()
     {

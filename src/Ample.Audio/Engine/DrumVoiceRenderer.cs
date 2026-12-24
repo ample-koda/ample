@@ -33,7 +33,7 @@ public sealed partial class DrumVoiceRenderer : IBlockRenderer
 
     private static async ValueTask<IReadOnlyList<RenderOutput>> RenderVoicesAsync(RenderRequest request, IReadOnlyDictionary<string, DrumVoiceSpec> voices, CancellationToken cancellationToken)
     {
-        RenderRequest r = request;
+        RenderRequest r = request with { Stop = cancellationToken };
         Dictionary<string, short[]> sounds = SoundsOf(r, voices, cancellationToken);
         // at the gain of the kit the block starts from, as a drums block plays that kit (a lane that takes a synth block has none)
         SampleSet set = SampleSet.FromSounds("drum-voice " + r.Block.Name, sounds, DrumKitSources.GainDbOf(DrumKitSources.KitOf(r.Block), r.Blocks));
@@ -134,6 +134,7 @@ public sealed partial class DrumVoiceRenderer : IBlockRenderer
         double samplesPerBeat = r.SamplesPerBar / r.BeatsPerBar;
         foreach (System.Text.Json.JsonElement n in doc.RootElement.GetProperty("notes").EnumerateArray())
         {
+            r.Stop.ThrowIfCancellationRequested();
             string voice = DrumNoteMap.VoiceOf(n.GetProperty("pitch").GetInt32(), map);
             if (!sounds.TryGetValue(voice, out short[]? sound)) continue;
             double velocity = (n.TryGetProperty("velocity", out System.Text.Json.JsonElement v) ? Math.Clamp(v.GetDouble(), 0, 127) / 127 : 1) * NoteLevel;
@@ -194,6 +195,7 @@ public sealed partial class DrumVoiceRenderer : IBlockRenderer
         double samplesPerBeat = r.SamplesPerBar / r.BeatsPerBar;
         foreach (System.Text.Json.JsonElement n in doc.RootElement.GetProperty("notes").EnumerateArray())
         {
+            r.Stop.ThrowIfCancellationRequested();
             string voice = DrumNoteMap.VoiceOf(n.GetProperty("pitch").GetInt32(), map);
             if (!sounds.TryGetValue(voice, out short[]? sound)) continue;
             double velocity = (n.TryGetProperty("velocity", out System.Text.Json.JsonElement v) ? Math.Clamp(v.GetDouble(), 0, 127) / 127 : 1) * NoteLevel;
@@ -234,31 +236,8 @@ public sealed partial class DrumVoiceRenderer : IBlockRenderer
     {
         ArgumentNullException.ThrowIfNull(r);
         IReadOnlyDictionary<string, DrumVoiceSpec> voices = DrumKits.VoicesOf(kit);
-        // the sounds of a kit are the same for the same kit, voice, rate and seed: kept for the next build of the process (at most KitSoundLimit of them);
         // a lane the kit does not name shares the sound of the voice it means
-        Dictionary<string, short[]> sounds = new(StringComparer.Ordinal);
-        foreach ((string name, DrumVoiceSpec voice) in voices)
-        {
-            (string, string, int, ulong) key = (kit, name, r.SampleRate, DrumGrid.VoiceKey(null, r.Seed, "drum-voice:" + name));
-            short[]? known;
-            lock (KitSounds)
-            {
-                KitSounds.TryGetValue(key, out known);
-            }
-
-            if (known is null)
-            {
-                known = SoundsOf(r, new Dictionary<string, DrumVoiceSpec> { [name] = voice }, CancellationToken.None)[name];
-                lock (KitSounds)
-                {
-                    if (KitSounds.Count >= KitSoundLimit) KitSounds.Clear();
-                    KitSounds[key] = known;
-                }
-            }
-
-            sounds[name] = known;
-        }
-
+        Dictionary<string, short[]> sounds = SoundsOf(r, voices, CancellationToken.None);
         foreach (string text in r.Block.Parameters.Where(p => p.Name is "pattern" or "patterns").Select(p => p.Value))
         {
             foreach (System.Text.RegularExpressions.Match lane in LaneNames().Matches(text))
@@ -270,10 +249,6 @@ public sealed partial class DrumVoiceRenderer : IBlockRenderer
 
         return SampleSet.FromSounds("drum-voice " + r.Block.Name, sounds, DrumKits.GainOf(kit));
     }
-
-    private const int KitSoundLimit = 96;
-
-    private static readonly Dictionary<(string Kit, string Voice, int Rate, ulong Seed), short[]> KitSounds = [];
 
     /// <summary>The voices of a file of the project, made as a set of voices of a drum-voice block.</summary>
     /// <param name="owner">The block that asks.</param>
@@ -311,7 +286,9 @@ public sealed partial class DrumVoiceRenderer : IBlockRenderer
         {
             cancellationToken.ThrowIfCancellationRequested();
             ulong seed = DrumGrid.VoiceKey(null, r.Seed, "drum-voice:" + name);
-            sounds[name] = [.. DrumVoice.Render(voice, 127, r.SampleRate, seed).Select(x => FixedAudio.Clip((int)Math.Round(Math.Clamp(x, -1, 1) * 32767)))];
+            int rate = r.SampleRate;
+            sounds[name] = DrumVoiceSounds.Shared.Get(
+                voice, rate, seed, () => [.. DrumVoice.Render(voice, 127, rate, seed).Select(x => FixedAudio.Clip((int)Math.Round(Math.Clamp(x, -1, 1) * 32767)))]);
         }
 
         return sounds;

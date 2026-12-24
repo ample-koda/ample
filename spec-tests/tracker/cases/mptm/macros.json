@@ -1,0 +1,26 @@
+{
+ "name": "macros",
+ "says": "a macro sets the cutoff, SF1 chooses the one of the resonance, and a smooth one goes there in the ticks of a row",
+ "id": ["KP-17"],
+ "text": [
+  "tracker 1", "format mptm", "channel 1 pan 128", "sample 1 file \"s/long.wav\" rate 8363 volume 64", "instrument 1 \"\" {",
+  "  map C-0..B-9 = 1", "}", "macros {", "  sfx 0 \"F0F000z\"", "  sfx 1 \"F0F001z\"", "}", "pattern 0 rows 5 {",
+  "  0 1 C-5 01 ... Z40", "  1 1 ... .. ... SF1", "  2 1 ... .. ... Z30", "  3 1 ... .. ... SF0", "  4 1 ... .. ... \\7F", "}",
+  "sequence 1 { 0 } speed 6"
+ ],
+ "ticks": 30,
+ "expect": [
+  {
+   "channel": 1,
+   "field": "cutoff",
+   "from": 0,
+   "values": [64, 64, 64, 64, 64, 64, 64, 64, 64, 64, 64, 64, 64, 64, 64, 64, 64, 64, 64, 64, 64, 64, 64, 64, 75, 85, 96, 106, 117, 127]
+  },
+  {
+   "channel": 1,
+   "field": "resonance",
+   "from": 0,
+   "values": [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48]
+  }
+ ]
+}

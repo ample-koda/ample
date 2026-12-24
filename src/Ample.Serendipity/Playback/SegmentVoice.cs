@@ -6,8 +6,18 @@ namespace Ample.Serendipity.Playback;
 /// The sound of a <see cref="PulseSession"/> through the output (plan/pulse/quick-start.md): it pulls the master's frames from the session's input, turns them
 /// into the device's rate and channels and adds them into the mix. Everything is allocated in the constructor; <see cref="Render"/> does not allocate or lock.
 /// </summary>
-public sealed class SegmentVoice : IAudioVoice
+public sealed class SegmentVoice : IAudioVoice, MidiLive.ISongVoice, MidiLive.IPreparedVoice
 {
+    /// <inheritdoc/>
+    public bool IsSong => true;
+
+    /// <inheritdoc/>
+    public bool Prepare()
+    {
+        Render([], 0);   // takes a jump over and looks whether the reserve is there, without giving a frame
+        return !filling && !paused;
+    }
+
     private const int Chunk = 2048;
     private readonly SegmentInput input;
     private readonly SongRateResampler? resampler;

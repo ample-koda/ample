@@ -3,7 +3,7 @@ using System.Text.Json.Nodes;
 namespace Ample.Language.Tests;
 
 /// <summary>
-/// The view block read and written by <see cref="ViewLines"/> as web/lib/view-lines.mjs does it: the shared corpus spec-tests/view-lines/cases.json, which
+/// The view block read by <see cref="ViewLines"/> as web/lib/view-lines.mjs does it: the shared corpus spec-tests/view-lines/cases.json, which
 /// web/lib/test/view-lines.test.mjs reads too (its values were made by the web reader).
 /// </summary>
 public sealed class ViewLinesTests
@@ -31,31 +31,13 @@ public sealed class ViewLinesTests
     }
 
     [Fact]
-    public void Every_case_is_written_again_as_the_web_writes_it()
+    public void Every_case_without_its_view_is_the_text_the_web_gives()
     {
         List<string> wrong = [];
         foreach (JsonNode? c in Cases()["cases"]!.AsArray())
         {
-            string text = c!["text"]!.GetValue<string>();
-            ViewData view = ViewLines.Parse(text);
-            string written = ViewLines.Write(text, view.GroupList, view.Sizes, view.Pins, view);
-            if (written != c["written"]!.GetValue<string>()) wrong.Add($"{c["name"]}:\n{written}");
-        }
-
-        Assert.Empty(wrong);
-    }
-
-    [Fact]
-    public void New_groups_are_written_into_the_block_and_the_rest_of_it_stays()
-    {
-        List<string> wrong = [];
-        foreach (JsonNode? c in Cases()["writes"]!.AsArray())
-        {
-            string text = c!["text"]!.GetValue<string>();
-            ViewData view = ViewLines.Parse(text);
-            List<ViewGroup> groups = [.. c["groups"]!.AsObject().Select(p => ViewGroup.FromJson(p.Value!.AsObject())!)];
-            string written = ViewLines.Write(text, groups, view.Sizes, view.Pins, view);
-            if (written != c["written"]!.GetValue<string>()) wrong.Add($"{c["name"]}:\n{written}");
+            string rest = ViewLines.WithoutViewText(c!["text"]!.GetValue<string>());
+            if (rest != c["without"]!.GetValue<string>()) wrong.Add($"{c["name"]}:\n{rest}");
         }
 
         Assert.Empty(wrong);
@@ -89,20 +71,11 @@ public sealed class ViewLinesTests
     public void A_text_that_is_not_a_number_is_NaN(string text) => Assert.True(double.IsNaN(ViewLines.JsToNumber(text)));
 
     [Fact]
-    public void A_text_without_its_view_is_the_same_for_two_views()
+    public void The_words_of_a_line_are_read_without_their_quotes_and_a_line_that_does_not_read_gives_none()
     {
-        const string song = "drums a at 1 for 2 {\n}\n";
-        string one = ViewLines.Write(song, [Group("g", "a", "b")], [], ["a"], null);
-        string two = ViewLines.Write(song, [], [new("a", 0.5)], [], null);
-        Assert.NotEqual(one, two);
-        Assert.Equal(ViewLines.WithoutViewText(one), ViewLines.WithoutViewText(two));
-    }
-
-    private static ViewGroup Group(string id, params string[] members)
-    {
-        ViewGroup g = new(id);
-        g.Members.AddRange(members);
-        g.Fields["title"] = JsonValue.Create(id);
-        return g;
+        Assert.Equal(["group", "g1", "a \"b\" \u00e9", "2"], ViewLines.LineWords("  group g1 \"a \\\"b\\\" \\u00e9\" 2")!);
+        Assert.Empty(ViewLines.LineWords(null)!);
+        Assert.Null(ViewLines.LineWords("group \"not closed"));
+        Assert.Null(ViewLines.LineWords("group \"a \\q\""));
     }
 }

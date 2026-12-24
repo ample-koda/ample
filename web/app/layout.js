@@ -6,10 +6,19 @@ import { resizedByKey } from '../lib/keyboard-resize.mjs';
 /** A panel toggle is on or off for the eye (the class) and for assistive technology (aria-pressed). */
 const setOn = (selector, on) => { const button = $(selector); button.classList.toggle('on', on); button.setAttribute('aria-pressed', String(on)); };
 
-const KEY = 'ample.layout';
+// the sizes and which panels are open, per layout: the lanes of Nectar start with the side panels and the bottom panel closed, and closing one there changes nothing in AMPLE
+const KEYS = { ample: 'ample.layout', nectar: 'ample.layout.nectar' };
+const FIRST = { ample: {}, nectar: { noL: true, noR: true, min: true } };
+let which = 'ample';
 
-function load() { try { return JSON.parse(localStorage.getItem(KEY) || '{}'); } catch { return {}; } }
-function store(v) { try { localStorage.setItem(KEY, JSON.stringify(v)); } catch { /* storage may be blocked */ } }
+function load() { try { return JSON.parse(localStorage.getItem(KEYS[which]) || 'null') || { ...FIRST[which] }; } catch { return { ...FIRST[which] }; } }
+function store(v) { try { localStorage.setItem(KEYS[which], JSON.stringify(v)); } catch { /* storage may be blocked */ } }
+
+let showLeft = () => {}, reload = () => {};   // set by initLayout
+/** Shows the panels as they were left in a layout: 'ample' or 'nectar' (the behaviour `layout`). */
+export function usePanelLayout(name) { if (KEYS[name] && name !== which) { which = name; reload(); } }
+/** Opens the left panel when it is closed; an open one stays open (a click on its button would close it). On a narrow screen it slides in as a drawer. */
+export function openLeft() { showLeft(); }
 
 export function initLayout() {
   const work = $('#work');
@@ -64,6 +73,16 @@ export function initLayout() {
   back.onclick = () => { work.classList.remove('dr-L', 'dr-R'); back.hidden = true; apply(); };
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !back.hidden) back.click(); });
   narrow.addEventListener('change', () => { if (!narrow.matches) back.click(); });
+  reload = () => {
+    for (const key of Object.keys(saved)) delete saved[key];
+    Object.assign(saved, load());
+    bottom.style.removeProperty('--bh');
+    apply();
+    resized();
+  };
+  showLeft = () => {
+    if (narrow.matches) { if (!work.classList.contains('dr-L')) drawer('dr-L'); } else if (saved.noL) flip('noL');
+  };
   const side = (key, name) => () => (narrow.matches ? drawer(name) : flip(key));
   $('#tg-left').onclick = side('noL', 'dr-L');
   $('#tg-right').onclick = side('noR', 'dr-R');

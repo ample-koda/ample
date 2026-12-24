@@ -68,6 +68,7 @@ public sealed class LiteBuildCacheTests : IDisposable
     }
 
     [Fact]
+    [Trait("Speed", "Slow")]
     public async Task A_cancelled_build_keeps_the_finished_blocks_with_their_data()
     {
         string song = BigSong(12);
@@ -190,6 +191,7 @@ public sealed class LiteBuildCacheTests : IDisposable
     }
 
     [Fact]
+    [Trait("Speed", "Slow")]
     public async Task Parallel_builds_leave_a_cache_that_still_works()
     {
         await Task.WhenAll(Enumerable.Range(0, 4).Select(i => Build(Song, "p" + i + ".amplet")));
@@ -200,6 +202,7 @@ public sealed class LiteBuildCacheTests : IDisposable
     }
 
     [Fact]
+    [Trait("Speed", "Slow")]
     public async Task A_damaged_or_missing_cache_is_only_a_miss()
     {
         await Build(Song, "a.amplet");

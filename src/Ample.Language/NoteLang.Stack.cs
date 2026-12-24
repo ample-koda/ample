@@ -57,6 +57,7 @@ public static partial class NotePipeline
         internal static T Run<T>(Func<T> work)
         {
             if (onEvaluationThread) return work();
+            EvaluationAllowance? allowance = EvaluationAllowance.Current;   // what the host gives the whole task counts on this thread too
             T result = default!;
             ExceptionDispatchInfo? failure = null;
             CultureInfo culture = CultureInfo.CurrentCulture, uiCulture = CultureInfo.CurrentUICulture;
@@ -64,6 +65,7 @@ public static partial class NotePipeline
                 () =>
                 {
                     onEvaluationThread = true;
+                    using IDisposable? inForce = allowance?.Use();
                     try
                     {
                         result = work();

@@ -25,7 +25,10 @@ test('check-all.sh names its own root and uses nothing of a neighbouring folder 
     assert.ok(output.includes(own.slice(own.indexOf('check-all-'))), 'the root is the folder of the script');
     assert.ok(!output.includes(decoy.slice(decoy.indexOf('check-all-'))), 'the decoy folder is not touched');
     assert.notEqual(run.status, 0, 'there is no solution in the test folder: it stops');
-  } finally { fs.rmSync(base, { recursive: true, force: true }); }
+  } finally {
+    // failed once on Windows with EPERM, cause not known: it tries again for some 6 seconds, and then that error comes out
+    fs.rmSync(base, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+  }
 });
 
 test('check-all.sh and check-all.ps1 run dotnet format --verify-no-changes (a scripted edit of C# is checked before the release)', () => {
@@ -72,10 +75,11 @@ const onlyIn = {
   ps1: {},
 };
 const mustRun = [
-  'tools/check-lesson-guards.mjs', 'tools/check-lesson-guards.test.mjs', 'tools/check-sample-math.mjs', 'tools/check-sample-math.test.mjs',
-  'tools/check-sample-math-js.mjs', 'tools/check-sample-math-js.test.mjs',
+  'tools/check-lesson-guards.mjs', 'tools/check-lesson-guards.test.mjs', 'tools/lessons.mjs', 'tools/lessons.test.mjs',
+  'tools/check-sample-math.mjs', 'tools/check-sample-math.test.mjs',
+  'tools/check-sample-math-js.mjs', 'tools/check-sample-math-js.test.mjs', 'tools/check-worklet-garbage.mjs', 'tools/check-worklet-garbage.test.mjs',
   'tools/exact-songs.mjs', 'tools/exact-songs.test.mjs', 'tools/old-songs.mjs', 'tools/publish/scan.test.mjs', 'tools/publish/verify-tree.test.mjs', 'tools/test-skips.test.mjs',
-  'web/lib/test/lite-allowlist.test.mjs',
+  'web/lib/test/lite-allowlist.test.mjs', 'web/lib/test/twin-vectors.test.mjs', 'tools/check-twin-vectors.mjs', 'tools/check-twin-vectors.test.mjs',
 ];
 
 /** The node files a script runs: every `tools/`, `web/`, `faer/` or `editors/` path ending in .mjs, plus the names in its generator list (tools/<name>.mjs). */

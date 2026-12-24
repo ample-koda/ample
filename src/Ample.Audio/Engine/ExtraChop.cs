@@ -116,11 +116,22 @@ public static class Chop
     }
 
     /// <summary>Builds the chopped sound of one channel.</summary>
-    public static double[] Process(double[] source, IReadOnlyList<int> starts, IReadOnlyList<(int Slice, int Times)> pattern, int rate, double samplesPerBeat, Settings s)
+    /// <param name="source">The sound.</param>
+    /// <param name="starts">Where the slices start.</param>
+    /// <param name="pattern">The slice of each step and how often it plays.</param>
+    /// <param name="rate">Samples per second.</param>
+    /// <param name="samplesPerBeat">The samples of a beat.</param>
+    /// <param name="s">The settings.</param>
+    /// <param name="place">The frame of a number of beats in a song whose tempo changes, or null: every step is as long as the first.</param>
+    /// <returns>The sound.</returns>
+    public static double[] Process(
+        double[] source, IReadOnlyList<int> starts, IReadOnlyList<(int Slice, int Times)> pattern, int rate, double samplesPerBeat, Settings s, Func<double, long>? place)
     {
-        int stepLength = Math.Max(1, (int)Math.Round(samplesPerBeat * Math.Max(0.0625, s.Step)));
+        double beats = Math.Max(0.0625, s.Step);
+        int stepLength = Math.Max(1, (int)Math.Round(samplesPerBeat * beats));
         int repeats = Math.Clamp(s.Repeat, 1, 64);
-        double[] result = new double[checked(stepLength * pattern.Count * repeats)];
+        long StepAt(int step) => place is null ? (long)step * stepLength : place(step * beats);
+        double[] result = new double[checked((int)StepAt(checked(pattern.Count * repeats)))];
         int fade = Math.Max(1, (int)(0.004 * rate));
         for (int round = 0; round < repeats; round++)
         {
@@ -133,10 +144,11 @@ public static class Chop
                 }
 
                 int from = starts[Math.Min(slice, starts.Count - 1)], to = slice + 1 < starts.Count ? starts[slice + 1] : source.Length, natural = Math.Max(1, to - from);
-                int part = stepLength / times, sounding = Math.Max(fade * 2, (int)(part * Math.Clamp(s.Gate, 0.05, 1)));
+                int first = checked((int)StepAt((round * pattern.Count) + step));
+                int part = Math.Max(1, (int)(StepAt((round * pattern.Count) + step + 1) - first) / times), sounding = Math.Max(fade * 2, (int)(part * Math.Clamp(s.Gate, 0.05, 1)));
                 for (int k = 0; k < times; k++)
                 {
-                    int begin = ((round * pattern.Count) + step) * stepLength + (k * part);
+                    int begin = first + (k * part);
                     // the speed: 1 is natural; fit moves it towards the speed that makes the slice exactly as long as its part
                     double speed = EngineMath.Pow(Math.Clamp(natural / (double)part, 0.5, 2), Math.Clamp(s.Fit, 0, 1));
                     for (int i = 0; i < sounding && begin + i < result.Length; i++)
@@ -182,9 +194,9 @@ internal sealed class ChopRenderer : ExtraEffect
     /// <summary>The float path (ample 3): the same slices and pattern at the 16-bit scale (x * 32768); no rounding, no clip, divided by 32768 at the end.</summary>
     protected override IReadOnlyList<RenderOutput> ProcessFloat(RenderRequest r, CancellationToken cancellationToken)
     {
-        (float[] fl, float[] fr, int rate, bool stereo) = FloatInput(r);
-        (double[] a, double[] b) = Cut(r, [.. fl.Select(v => v * 32768.0)], [.. fr.Select(v => v * 32768.0)], rate, stereo);
-        return Out(EncodeFloat([.. a.Select(v => (float)(v / 32768.0))], [.. b.Select(v => (float)(v / 32768.0))], rate, stereo));
+        (double[] left, double[] right, int rate, bool stereo) = ScaledInput(r);
+        (double[] a, double[] b) = Cut(r, left, right, rate, stereo);
+        return Out(EncodeScaled(a, b, rate, stereo));
     }
 
     /// <summary>The chop of both channels in double (the slices of the mono sum of a stereo sound); the caller rounds or divides.</summary>
@@ -198,7 +210,8 @@ internal sealed class ChopRenderer : ExtraEffect
         IReadOnlyList<(int Slice, int Times)> pattern = Chop.ParsePattern(Text(r, "pattern"), starts.Count);
         Chop.Settings settings = new(Step: Num(r, "step", 1), Gate: Num(r, "gate", 90) / 100, Fit: Num(r, "fit", 0) / 100, Repeat: (int)Math.Round(Num(r, "repeat", 1)));
         double beat = r.SamplesPerBar / r.BeatsPerBar;
-        double[] a = Chop.Process(l, starts, pattern, rate, beat, settings), b = stereo ? Chop.Process(rr, starts, pattern, rate, beat, settings) : a;
+        Func<double, long>? place = r.Span is { } span ? beats => BarSteps.Quarter(span, beats) : null;
+        double[] a = Chop.Process(l, starts, pattern, rate, beat, settings, place), b = stereo ? Chop.Process(rr, starts, pattern, rate, beat, settings, place) : a;
         return (a, b);
     }
 }

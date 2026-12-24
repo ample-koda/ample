@@ -1,0 +1,24 @@
+1  keyword:composition text:"Local sequencer preview" punctuation:{ ampleWord:ample number:1 keyword:tempo number:104 keyword:master-seed number:5 punctuation:}
+3  blockType:sequencer name:sq keyword:at number:1 keyword:for number:8 punctuation:{
+4  parameter:lanes parameter:lane1 operator:= text:bass parameter:lane2 operator:= text:lead
+5  parameter:sequence punctuation:{
+6  parameter:sequencer number:1
+7  parameter:channel parameter:vol operator:= number:-6
+8  parameter:channel parameter:wave operator:= text:triangle parameter:vol operator:= number:-10
+9 x2  parameter:pattern parameter:bars operator:= number:2
+10  parameter:bass number:1 punctuation:: number:0 punctuation:: number:1 punctuation:: number:45 punctuation:: number:100 number:1 punctuation:: number:2 punctuation:: number:1 punctuation:: number:45 punctuation:: number:90 number:2 punctuation:: number:0 punctuation:: number:1 punctuation:: number:43 punctuation:: number:100 number:2 punctuation:: +7 cf393da4
+11  parameter:lead number:1 punctuation:: number:0 punctuation:: number:1 punctuation:: number:69 punctuation:: number:96 number:1 punctuation:: number:1 punctuation:: number:1 punctuation:: number:72 punctuation:: number:96 number:1 punctuation:: number:2 punctuation:: number:2 punctuation:: number:76 punctuation:: number:96 number:2 punctuation:: +7 f5fbfdd3
+13  parameter:bass number:1 punctuation:: number:0 punctuation:: number:2 punctuation:: number:41 punctuation:: number:100 number:2 punctuation:: number:0 punctuation:: number:2 punctuation:: number:48 punctuation:: number:100
+14  parameter:lead number:1 punctuation:: number:0 punctuation:: number:1 punctuation:: number:77 punctuation:: number:100 number:1 punctuation:: number:1 punctuation:: number:1 punctuation:: number:76 punctuation:: number:96 number:1 punctuation:: number:2 punctuation:: number:2 punctuation:: number:72 punctuation:: number:96 number:2 punctuation:: +7 b8a7ab6d
+15  parameter:playlist
+16  parameter:clip parameter:track operator:= number:1 parameter:at operator:= number:1 parameter:for operator:= number:4
+17  parameter:clip parameter:track operator:= number:1 parameter:at operator:= number:5 parameter:for operator:= number:4
+18 x5  punctuation:}
+21  blockType:reverb name:space punctuation:{
+22  keyword:from name:sq punctuation:. property:lane2 operator:-> port:audio
+23  parameter:mix number:25
+26  blockType:mixer name:mix punctuation:{
+27  keyword:from name:sq punctuation:. property:lane1 operator:-> port:audio1
+28  keyword:from name:space punctuation:. property:audio operator:-> port:audio2
+31  blockType:master name:master keyword:bake punctuation:{
+32  keyword:from name:mix punctuation:. property:audio operator:-> port:audio

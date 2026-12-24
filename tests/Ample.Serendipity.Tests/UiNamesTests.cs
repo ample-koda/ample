@@ -77,6 +77,9 @@ public sealed class UiNamesTests
         }
     }
 
+    // a lookup of a literal name in the source of a UI test: a helper of StudioApp that takes a name belongs here too (ViewTab finds a view tab by its name)
+    private const string NameLookup = @"(?:ByName|WaitFor|FindAnywhere|ViewTab)\(""([^""]+)""";
+
     // the patterns the test source uses on what it finds by a name: on the line of the lookup, and on the lines that use the variable it is stored in
     private static Dictionary<string, HashSet<string>> UsedPatterns(string source)
     {
@@ -87,7 +90,7 @@ public sealed class UiNamesTests
             (".Patterns.SelectionItem", "SelectionItem")];
         for (int i = 0; i < lines.Length; i++)
         {
-            foreach (System.Text.RegularExpressions.Match m in System.Text.RegularExpressions.Regex.Matches(lines[i], @"(?:ByName|WaitFor|FindAnywhere)\(""([^""]+)""\)"))
+            foreach (System.Text.RegularExpressions.Match m in System.Text.RegularExpressions.Regex.Matches(lines[i], NameLookup + @"\)"))
             {
                 string name = m.Groups[1].Value;
                 if (!used.TryGetValue(name, out HashSet<string>? set)) used[name] = set = [];
@@ -184,7 +187,7 @@ public sealed class UiNamesTests
     private static readonly HashSet<string> Checked = new(StringComparer.Ordinal);
 
     /// <summary>
-    /// (Called from the test below.) Every literal name a UI test file looks up (ByName, WaitFor, FindAnywhere) is in the Synth editor or the Properties panel of its song. The names are
+    /// (Called from the test below.) Every literal name a UI test file looks up (ByName, WaitFor, FindAnywhere, ViewTab) is in the Synth editor or the Properties panel of its song. The names are
     /// read from the test source, so a new lookup is checked without a list to keep.
     /// </summary>
     private static void CheckNames(StudioSession session, string file, string block, Func<SongDocument, Window>? open, params string[] afterAction)
@@ -196,7 +199,7 @@ public sealed class UiNamesTests
         Assert.True(songDecl.Success, "no Song constant in " + file);
         string song = System.Text.RegularExpressions.Regex.Unescape(string.Concat(System.Text.RegularExpressions.Regex.Matches(songDecl.Groups["v"].Value,
             @"""((?:[^""\\]|\\.)*)""").Select(m => m.Groups[1].Value)));
-        List<string> wanted = [.. System.Text.RegularExpressions.Regex.Matches(source, @"(?:ByName|WaitFor|FindAnywhere)\(""([^""]+)""").Select(m => m.Groups[1].Value).Distinct()];
+        List<string> wanted = [.. System.Text.RegularExpressions.Regex.Matches(source, NameLookup).Select(m => m.Groups[1].Value).Distinct()];
         Assert.NotEmpty(wanted);
         firstPatterns = [];
         Ambiguous.Clear();
@@ -223,7 +226,7 @@ public sealed class UiNamesTests
     {
         Checked.Add(file);
         string source = File.ReadAllText(Path.Combine(Root(), file));
-        string[] wanted = [.. System.Text.RegularExpressions.Regex.Matches(source, @"(?:ByName|WaitFor|FindAnywhere)\(""([^""]+)""").Select(m => m.Groups[1].Value)];
+        string[] wanted = [.. System.Text.RegularExpressions.Regex.Matches(source, NameLookup).Select(m => m.Groups[1].Value)];
         Assert.True(wanted.Length == 0, file + " now looks up names (" + string.Join(", ", wanted) + "): give it a CheckNames call with its block");
     }
 
@@ -356,6 +359,15 @@ public sealed class UiNamesTests
                 // the piano roll window, its strip and the write-out question open from Ctrl+Alt+P and a click: their names come after those actions
                 CheckNames(session, "RollFromCodeUiTests.cs", "melody", null, "Source editor", "written with melody", "Write as notes", "Write 4 notes",
                     "Write the clip as notes?");
+                // the choices of the snap and the question over chords open from a click
+                CheckNames(session, "RollNectarUiTests.cs", "tune", null, "Piano roll", "1/3 beat, 1/8 T", "Turn into notes and edit");
+                // views, the search of the Solution Explorer and the code belong to the window, not to a panel of the block
+                CheckNames(session, "TypingKeysUiTests.cs", "tune", null, "Playlist", "Source editor", "Search Solution Explorer",
+                    "Piano roll in a window", "Blocks", "Cancel");   // a line of the View menu, a tab of the views, and the dialog of a new song
+                // the rack and the roll belong to the window of the sequence, opened from the Solution Explorer
+                CheckNames(session, "ChannelRollUiTests.cs", "beat", null, "Channel rack", "Open the roll…", "Piano roll of lead in a");
+                // the drum window opens from its card
+                CheckNames(session, "NectarGesturesUiTests.cs", "beat", null, "Patterns of beat", "Arrange");
                 NoPanelNames("CardMeterUiTests.cs");
                 NoPanelNames("PulseQuickPlayUiTests.cs");
                 // a UI test file with a Song constant needs a CheckNames call above (its block, editor and names after an action differ per file, so

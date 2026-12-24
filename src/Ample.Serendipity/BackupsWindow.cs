@@ -24,9 +24,15 @@ public sealed class BackupsWindow : Window
     private readonly TextBox daily = new() { Text = "7", Width = 40, VerticalContentAlignment = VerticalAlignment.Center };
     private readonly CheckBox auto = new() { Content = "Back up into this folder before every dangerous act", VerticalAlignment = VerticalAlignment.Center };
 
-    internal BackupsWindow(StudioSession session)
+    private readonly Func<Func<Action, Task<bool>>, Task> replaceFiles;
+
+    /// <summary>Initializes a new instance of the <see cref="BackupsWindow"/> class.</summary>
+    /// <param name="session">The project.</param>
+    /// <param name="replaceFiles">Runs an act that replaces the files of the project, around the open files (<see cref="HistoryFlows.RestoreBackupAsync"/>).</param>
+    internal BackupsWindow(StudioSession session, Func<Func<Action, Task<bool>>, Task> replaceFiles)
     {
         this.session = session;
+        this.replaceFiles = replaceFiles;
         Title = "Backups";
         Width = 700;
         Height = 540;
@@ -74,6 +80,7 @@ public sealed class BackupsWindow : Window
         AutomationProperties.SetName(keep, "Keep the newest backups");
         AutomationProperties.SetName(daily, "Keep one backup a day for this many days");
         ShowAge();
+        if (session.BackupFolder is { } known) UseFolder(known);
     }
 
     /// <summary>Gets the number of backups listed (for a test).</summary>
@@ -81,6 +88,7 @@ public sealed class BackupsWindow : Window
 
     internal void UseFolder(string target)
     {
+        session.ChooseBackupFolder(target);   // refuses a folder that cannot hold them, before the window takes it
         folder.Text = target;
         auto.IsChecked = BackupRules.AutoTarget(session.LastBackup(), target) is not null;
         Refresh();
@@ -102,7 +110,9 @@ public sealed class BackupsWindow : Window
     private void Choose()
     {
         Microsoft.Win32.OpenFolderDialog dialog = new() { Title = "Choose the folder that holds the backups" };
-        if (dialog.ShowDialog(this) == true) UseFolder(dialog.FolderName);
+        if (dialog.ShowDialog(this) != true) return;
+        try { UseFolder(dialog.FolderName); }
+        catch (InvalidOperationException ex) { status.Text = ex.Message; }
     }
 
     private void Refresh()
@@ -148,47 +158,59 @@ public sealed class BackupsWindow : Window
         }
     }
 
-    private void Prune()
+    private async void Prune()
     {
         (Ample.Storage.Backup.PruneRules? rules, string? error) = BackupRules.Prune(keep.Text, daily.Text);
         if (rules is null) { status.Text = error!; return; }
-        Dangerous(
-            () => session.PlanPruneAsync(folder.Text, rules),
-            accepted => session.PruneBackupsAsync(folder.Text, rules, accepted),
-            "Remove them");
+        string target = folder.Text;
+        await AskAsync(new DangerousActModel(
+            stop => session.PlanPruneAsync(target, rules, stop),
+            (shown, typed, reason, stop) => session.PruneBackupsAsync(target, rules, shown, typed, reason, stop),
+            () => session.AboutBackups(target),
+            (into, stop) => session.CreateBackupAsync(into, true, stop)), "Old backups removed.");
     }
 
-    private void RestoreInPlace()
+    private async void RestoreInPlace()
     {
         if (list.SelectedItem is not ListBoxItem { Tag: string id }) { status.Text = "Choose a backup in the list first."; return; }
-        Dangerous(
-            () => session.PlanRestoreInPlaceAsync(folder.Text, id),
-            accepted => session.RestoreInPlaceAsync(folder.Text, id, accepted),
-            "Restore into this project");
+        string target = folder.Text;
+        status.Text = string.Empty;
+        await replaceFiles(before => AskAsync(
+            new DangerousActModel(
+                stop => session.PlanRestoreInPlaceAsync(target, id, stop),
+                (shown, typed, reason, stop) =>
+                {
+                    before();
+                    return session.RestoreInPlaceAsync(target, id, shown, typed, reason, stop);
+                },
+                () => session.AboutBackups(target),
+                (into, stop) => session.CreateBackupAsync(into, true, stop)),
+            $"Restored {id} into this project. Files that were not in the backup are in .ample/tmp/restore-trash-*."));
     }
 
-    // a dangerous act: the dry run off the window's thread, then the plan with a button that does exactly that plan (the acceptance travels with it)
-    private async void Dangerous(Func<Task<BackupDanger>> plan, Func<string, Task<string>> run, string yes)
+    // the one dialog of the dangerous acts; the list and the age are read again afterwards (the act or a backup from the dialog can change both)
+    private async Task<bool> AskAsync(DangerousActModel model, string done)
     {
         IsEnabled = false;
         status.Text = "Working out what would change…";
-        BackupDanger danger;
+        bool did = false;
         try
         {
-            danger = await plan();
+            did = await DangerousActWindow.AskAsync(this, model);
+            Refresh();
+            status.Text = did ? done : "Nothing was changed.";
+            ShowAge();
         }
         catch (Exception ex) when (Expected(ex))
         {
             status.Text = ex.Message;
+        }
+        finally
+        {
             IsEnabled = true;
-            return;
         }
 
-        IsEnabled = true;
-        status.Text = string.Join(" ", danger.Lines);
-        string message = string.Join("\n", danger.Lines) + (auto.IsChecked == true ? "\nA backup into this folder is made first." : string.Empty);
-        if (ChoiceDialog.Ask(this, danger.Title, message, [yes + " (" + danger.Acceptance + ")", "Cancel"]) != 0) { status.Text = "Nothing was changed."; return; }
-        Run(() => run(danger.Acceptance), refresh: true);
+        return did;
     }
 
     private async void Run(Func<Task<string>> work, bool refresh)

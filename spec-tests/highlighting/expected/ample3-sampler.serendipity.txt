@@ -1,0 +1,23 @@
+1  keyword:composition text:"Old song sampler-nectar a2" punctuation:{ ampleWord:ample number:3 keyword:takes number:16 keyword:tempo number:100 keyword:master-seed number:2515 punctuation:}
+3  comment:# exact-songs (#2519): sampler-n~204
+5  comment:# sampler 2.0 with the nectar Fa~230
+6  comment:# Sound file: files/hits.wav, a ~173
+8  blockType:midi-clip name:phrase keyword:at number:1 keyword:for number:2 punctuation:{
+9  parameter:bars number:2
+10  parameter:notes number:1 punctuation:: number:0 punctuation:: number:1 punctuation:: number:60 punctuation:: number:100 number:1 punctuation:: number:2 punctuation:: number:1 punctuation:: number:64 punctuation:: number:90 number:2 punctuation:: number:0 punctuation:: number:1 punctuation:: number:67 punctuation:: number:100 number:2 punctuation:: +7 9e999a2b
+11 x4  punctuation:}
+13  blockType:sampler name:hits keyword:at number:1 keyword:for number:2 punctuation:{
+14  parameter:math
+15  parameter:file operator:/ punctuation:.
+16  parameter:root number:60
+17  parameter:mode
+18  parameter:gain number:-6 unit:dB
+19  parameter:filter number:1 punctuation:{
+20  parameter:type
+21  parameter:model
+22  parameter:cutoff number:2400 unit:Hz
+23  parameter:resonance number:40
+25  keyword:from name:phrase punctuation:. property:notes operator:-> port:notes
+28  blockType:master name:master punctuation:{
+29  parameter:tail keyword:off
+30  keyword:from name:hits punctuation:. property:audio operator:-> port:audio

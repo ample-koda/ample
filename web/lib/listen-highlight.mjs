@@ -11,9 +11,15 @@
 // Pure, tested in node (web/lib/test/listen-highlight.test.mjs).
 
 import { activeWordsAt, rawSpan, sampleAt } from './speech-timing.mjs';
+import { ClipBars } from './clip-bars.mjs';
 import { parseGridLenient } from './drum-grid.mjs';
 
 const DECLARATION = /^[\t ]*[A-Za-z0-9_.-]+\s+("(?:\\.|[^"\\])*"|[A-Za-z0-9_-]+)[^\n]*\{/gm;
+const MICRO = 1e6;
+/** The bar (a fraction) of a time in a clip, in millionths of a quarter note. */
+const barOf = (bars, at) => { const { bar, into } = bars.place(at); return bar + into / bars.length(bar); };
+/** The quarter notes from the start of a clip to one of its bars (a fraction). */
+const beatsBefore = (bars, bar) => { const whole = Math.floor(bar); return (bars.start(whole) + (bar - whole) * bars.length(whole)) / MICRO; };
 const NOTE = /(^|[\s"])(\d+):(\d+(?:\.\d+)?):(\d+(?:\.\d+)?):(\d+):(\d+)((?::\d+){0,4}(?:;[^\s"]*)?)/g;
 
 /** The names of the blocks of a type (`midi-clip`) in the text, in the order they are written. */
@@ -77,11 +83,11 @@ export function notesLines(text, span) {
  * The note tokens of a literal notes line that sound at a song bar (fractional, 1-based).
  * `clipFirstBar`: the song bar where bar 1 of the clip is; `quartersPerBar`: quarter-note beats per bar (4 in 4/4).
  */
-export function soundingTokens(text, line, songBar, { clipFirstBar = 1, quartersPerBar = 4 } = {}) {
+export function soundingTokens(text, line, songBar, { clipFirstBar = 1, quartersPerBar = 4, bars = ClipBars.ofBeats(quartersPerBar) } = {}) {
   const out = [], segment = text.slice(line.from, line.to), clipBar = songBar - (clipFirstBar - 1);
   for (const m of segment.matchAll(NOTE)) {
     const bar = Number(m[2]), beat = Number(m[3]), length = Number(m[4]);
-    const start = bar + beat / quartersPerBar, end = start + length / quartersPerBar;
+    const start = bar + beat / bars.beats(bar), end = bars.even ? start + length / quartersPerBar : barOf(bars, bars.start(bar) + (beat + length) * MICRO);
     if (clipBar >= start && clipBar < end) {
       const from = line.from + m.index + m[1].length;
       out.push({ from, to: from + m[0].length - m[1].length, cls: 'lp-now' });
@@ -133,11 +139,11 @@ export function sourceToken(text, sourceName, index) {
  * originList(): [{ at, len, pitch, source, index, lap }] in micro-beats from the start of the clip. Each mark carries `user` (the chain clip) and `lap` so that
  * several users of one source can be told apart; a note that has no source note (made by an operator) marks nothing.
  */
-export function originMarks({ text, user, origins, songBar, clipFirstBar = 1, quartersPerBar = 4 }) {
-  const clipBar = songBar - (clipFirstBar - 1), per = quartersPerBar * 1e6, out = [];
+export function originMarks({ text, user, origins, songBar, clipFirstBar = 1, quartersPerBar = 4, bars = ClipBars.ofBeats(quartersPerBar) }) {
+  const clipBar = songBar - (clipFirstBar - 1), out = [];
   for (const o of origins ?? []) {
     if (o.source == null || o.index == null) continue;
-    const start = 1 + o.at / per, end = start + o.len / per;
+    const start = barOf(bars, o.at), end = barOf(bars, o.at + o.len);
     if (!(clipBar >= start && clipBar < end)) continue;
     const token = sourceToken(text, o.source, o.index);
     if (token) out.push({ ...token, cls: 'lp-now', user, lap: o.lap ?? 0 });
@@ -163,18 +169,18 @@ const lengthBeats = (word, legacy) => {
 };
 const DYNAMICS = /^(pp|p|mp|mf|f|ff|<|>)$/i;
 /** melody: words of name:beats from the first bar of the request on, no repeat; a note stops at the end of its bar (Renderers.MelodyWithVelocity). */
-export function melodyMarks(text, span, bar, first = 1, quartersPerBar = 4, legacyFractions = false) {
+export function melodyMarks(text, span, bar, first = 1, quartersPerBar = 4, legacyFractions = false, bars = ClipBars.ofBeats(quartersPerBar)) {
   const line = bodyLines(text, span).map((l) => words(l, 'melody')).find(Boolean);
   if (!line?.length) return [];
-  const now = (bar - first) * quartersPerBar;   // beats since the first bar of the request
+  const now = beatsBefore(bars, bar - first + 1);   // beats since the first bar of the request
   let at = 0;
   for (const w of line) {
     const parts = w.word.toLowerCase().split(':');
     if (parts.length === 1 && DYNAMICS.test(parts[0])) continue;   // markers take no time
     const length = parts[1] === undefined ? NaN : lengthBeats(parts[1], legacyFractions);
-    const beats = length > 0 ? length : 1, barIndex = Math.floor(at / quartersPerBar);
+    const beats = length > 0 ? length : 1, within = bars.place(Math.round(at * MICRO)).bar;
     const isNote = parts[0] !== 'r' && /^[a-g](#|b(?=-?\d))?-?\d+$/.test(parts[0]);
-    const end = at + Math.min(beats, quartersPerBar * (barIndex + 1) - at);
+    const end = at + Math.min(beats, bars.start(within + 1) / MICRO - at);
     if (isNote && now >= at && now < end) return [mark(w)];
     if (now < at) return [];
     at += beats;
@@ -194,7 +200,7 @@ function sections(line) {
  * in every voice grid of the pattern that plays (16 steps in 4/4, or \`steps\`). A grid longer than a bar continues over bars in a way that depends on the bars
  * played before: only the section is marked then. A sample kit (\`kit\` other than builtin) is left alone.
  */
-export function drumMarks(text, span, bar, first = 1, quartersPerBar = 4) {
+export function drumMarks(text, span, bar, first = 1, quartersPerBar = 4, bars = ClipBars.ofBeats(quartersPerBar)) {
   if (span.type !== 'drums') return [];
   const lines = bodyLines(text, span), find = (k) => lines.map((l) => ({ l, w: words(l, k) })).find((x) => x.w);
   const kit = find('kit');
@@ -208,7 +214,10 @@ export function drumMarks(text, span, bar, first = 1, quartersPerBar = 4) {
     chosen = at.name;
     out.push(mark(at.w));
   }
-  const version = textVersion(text), stepsLine = find('steps'), stepsInBar = Number(stepsLine?.w[0]?.word) > 0 ? Math.round(Number(stepsLine.w[0].word)) : Math.max(1, Math.round(4 * quartersPerBar));
+  const version = textVersion(text), stepsLine = find('steps'), written = Number(stepsLine?.w[0]?.word);
+  // the steps are those of the bar where the block starts; a bar of another length has as many as fit (BarSteps)
+  const firstSteps = written > 0 ? Math.round(written) : Math.max(1, Math.round(4 * bars.beats(1)));
+  const stepsInBar = Math.max(1, Math.round((firstSteps * bars.beats(Math.floor(bar))) / bars.beats(1)));
   const step = Math.min(stepsInBar - 1, Math.floor((bar % 1) * stepsInBar));
   // the voice grids of the pattern that plays: the pattern line itself, or name=grid in the patterns line (up to the next / or the end)
   let grids = [];
@@ -239,7 +248,7 @@ export function drumMarks(text, span, bar, first = 1, quartersPerBar = 4) {
  * auto(...): the two points the playhead is between (or the nearest end point). Points are in bars from the first bar of the request (5.5 is half way through
  * bar 5) or in seconds (12s), as Automation.ParseSamples reads them; lfo, env and fades are not marked.
  */
-export function autoMarks(text, span, bar, first = 1, barSeconds = 2) {
+export function autoMarks(text, span, bar, first = 1, barSeconds = 2, barAfter = (seconds) => first + seconds / barSeconds) {
   const out = [];
   for (const line of bodyLines(text, span)) {
     for (const m of line.text.matchAll(/auto\(([^)]*)\)/g)) {
@@ -249,7 +258,7 @@ export function autoMarks(text, span, bar, first = 1, barSeconds = 2) {
         const lead = part.length - part.trimStart().length, word = part.trim(), colon = word.indexOf(':');
         const position = colon > 0 ? word.slice(0, colon).trim() : '', seconds = /s$/i.test(position);
         const value = Number(seconds ? position.slice(0, -1) : position);
-        if (colon > 0 && Number.isFinite(value)) points.push({ bar: seconds ? first + value / barSeconds : first + (value - 1), from: base + offset + lead, to: base + offset + lead + word.length });
+        if (colon > 0 && Number.isFinite(value)) points.push({ bar: seconds ? barAfter(value) : first + (value - 1), from: base + offset + lead, to: base + offset + lead + word.length });
         offset += part.length + 1;
       }
       if (!points.length) continue;
@@ -267,7 +276,8 @@ export function autoMarks(text, span, bar, first = 1, barSeconds = 2) {
  * The marks for one moment.
  * `frame(name)` gives the bars of a block on the song timeline: { first, offset }, so that the bar of the block is songBar - offset and it starts at bar
  * `first`. Live Preview passes { first: 1, offset: 0 } for a placed block and { first: 1, offset: origin - 1 } for one that is not placed (plan 6.4).
- * `barSeconds` is the length of a bar (auto points in seconds).
+ * `barSeconds` is the length of a bar (auto points in seconds). In a song with later tempos or meters `barsFrom(bar)` gives the bars from a bar of the song on
+ * (ClipBars) and `barAfter(bar, seconds)` the bar of the song that many seconds after another.
  * @param {{ text: string, target?: string|null, songBar?: number|null, clipFirstBar?: (name: string) => number, active?: string[],
  *   quartersPerBar?: number, frame?: (name: string) => { first: number, offset: number }, barSeconds?: number, origins?: Record<string, object[]> }} input
  */
@@ -295,6 +305,7 @@ export function speechWordMarks({ text, name, words, sampleRate, takeSeconds }) 
 
 export function playbackMarks({
   text, target = null, songBar = null, clipFirstBar = () => 1, active = [], quartersPerBar = 4, frame = () => ({ first: 1, offset: 0 }), barSeconds = 2, origins = {},
+  barsFrom = () => undefined, barAfter = undefined,
 }) {
   const marks = [];
   const lit = new Set();
@@ -308,26 +319,28 @@ export function playbackMarks({
     }
     if (songBar === null) return;
     const add = (list) => list.forEach((t) => { if (!lit.has(t.from)) { lit.add(t.from); marks.push(t); } });
-    const { first, offset } = frame(name), bar = songBar - offset;
+    const { first, offset } = frame(name), bar = songBar - offset, bars = barsFrom(first + offset), clipFirst = clipFirstBar(name), clipBars = barsFrom(clipFirst);
     // what a clip plays: literal notes first, then melody, then chords (Renderers: structured notes win over melody, melody over chords)
     const notes = notesLines(text, span);
     if (!notes.length && span.type === 'midi-clip') {
       // ample 1 reads a fraction as one beat (AmpleVersions: the step writes melody-lengths ample-legacy-v0.1.32)
       const legacyLengths = textVersion(text) < 2 || bodyLines(text, span).some((l) => words(l, 'melody-lengths')?.[0]?.word === 'ample-legacy-v0.1.32');
-      const melody = melodyMarks(text, span, bar, first, quartersPerBar, legacyLengths);
+      const melody = melodyMarks(text, span, bar, first, quartersPerBar, legacyLengths, bars);
       const hasMelody = bodyLines(text, span).some((l) => words(l, 'melody')?.length);
       add(melody.length ? melody : (hasMelody ? [] : chordMarks(text, span, bar, quartersPerBar)));
     }
-    add(drumMarks(text, span, bar, first, quartersPerBar));
-    add(autoMarks(text, span, bar, first, barSeconds));
+    add(drumMarks(text, span, bar, first, quartersPerBar, bars));
+    add(autoMarks(text, span, bar, first, barSeconds, barAfter && ((seconds) => barAfter(first + offset, seconds) - offset)));
     for (const line of notes) {
       if (line.literal) {
-        const tokens = soundingTokens(text, line, songBar, { clipFirstBar: clipFirstBar(name), quartersPerBar });
+        const tokens = soundingTokens(text, line, songBar, { clipFirstBar: clipFirst, quartersPerBar, bars: clipBars });
         tokens.forEach((t) => { if (!lit.has(t.from)) { lit.add(t.from); marks.push(t); } });
       } else if (isTarget || active.includes(name)) marks.push({ from: line.from, to: line.to, cls: 'lp-line' });
     }
     // a chain: the notes of its sources that sound now (origins of this clip, when the build brought them)
-    if (origins[name]) originMarks({ text, user: name, origins: origins[name], songBar, clipFirstBar: clipFirstBar(name), quartersPerBar }).forEach((m) => marks.push(m));
+    if (origins[name]) {
+      originMarks({ text, user: name, origins: origins[name], songBar, clipFirstBar: clipFirst, quartersPerBar, bars: clipBars }).forEach((m) => marks.push(m));
+    }
   };
   if (target) markBlock(target, true);
   for (const name of active) if (name !== target) markBlock(name, false);

@@ -1,0 +1,14 @@
+{
+ "name": "period-limit-stops",
+ "says": "with this behaviour a note past the lowest period ends",
+ "id": [],
+ "text": [
+  "tracker 1", "format s3m", "channel 1 pan 128", "sample 1 file \"s/long.wav\" rate 8363 volume 64",
+  "sample 2 file \"s/long.wav\" rate 8363 volume 32", "sample 3 opl 21 31 4F 00 F2 D2 52 73 00 00 0C 00 rate 8363 volume 64",
+  "sample 4 file \"s/short.wav\" rate 8363 volume 64", "sample 5 file \"s/loop.wav\" rate 8363 volume 64 loop 10..74",
+  "pattern 0 rows 2 {", "  0 1 C-7 01 ... F5A", "  1 1 ... .. ... FF2", "}", "sequence 1 { 0 } speed 2"
+ ],
+ "ticks": 4,
+ "expect": [{"channel": 1, "field": "hertz", "from": 2, "values": [223710.25, 223710.25]}],
+ "changes": ["st3-limit-period"]
+}

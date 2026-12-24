@@ -1,5 +1,6 @@
 using Ample.Language;
 using Ample.Serendipity.Playback;
+using Ample.Testing;
 
 namespace Ample.Serendipity.Tests;
 
@@ -63,9 +64,7 @@ public sealed class LlamaStreamTests
         Assert.Equal(0.25f, buffer[0]);   // the note starts at its frame offset, not before
         Assert.Contains(buffer.Skip(960), x => Math.Abs(x - 0.25f) > 1e-4);
         for (int i = 0; i < 20; i++) voice.Render(buffer, 960);   // warm up
-        long before = GC.GetAllocatedBytesForCurrentThread();
-        for (int i = 0; i < 50; i++) voice.Render(buffer, 960);
-        Assert.Equal(before, GC.GetAllocatedBytesForCurrentThread());
+        Assert.Null(AudioThreadBytes.Steady(50, _ => voice.Render(buffer, 960)));
         voice.End();
         Assert.False(voice.Render(buffer, 960));
     }

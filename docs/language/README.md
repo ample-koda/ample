@@ -26,6 +26,8 @@ This is the description of the AMPLE source language (`.amplet`) and of the data
 | [17 Notes as formulas](17-note-completeness-and-formulas.md) | Every setting of a note, `set(...)`, formula rows, the pattern finder, proving "the same" |
 | [18 Comments and doc comments](18-comments-and-doc-comments.md) | `#` and `/* */` comments, `/** */` and `##` doc comments with `@param {Type|Type}`, and the hover of every helper and built-in |
 | [19 Components](19-components.md) | Reusable typed blocks of Notes code: `component`, ports, properties, attributes, instances, versions, hashes and seals, imports, deprecation and migration |
+| [20 Highlighting](20-highlighting.md) | The token table all editors colour a song with, and how to change it |
+| [21 Tracker text](21-tracker-text.md) | The text of a `tracker` block and of `.ampletracker` files: rows, cells, samples, instruments, order lists |
 
 ## The machine-readable half
-`spec/` holds the same facts as data: `grammar.ebnf`, `tokens.json`, `types.json`, `classes.json`, `templates/*.json`, `diagnostics.json`, `lint-rules.json`, `plugins.json`, `version.json` and JSON Schemas in `schema/`. A program can read them instead of hard-coding the language.
+`spec/` holds the same facts as data: `grammar.ebnf`, `tokens.json`, `highlighting.json`, `types.json`, `classes.json`, `templates/*.json`, `diagnostics.json`, `lint-rules.json`, `plugins.json`, `version.json` and JSON Schemas in `schema/`. A program can read them instead of hard-coding the language.

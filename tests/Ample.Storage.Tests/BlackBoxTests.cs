@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Reflection;
 using System.Text.Json;
 using Ample.Audio.IO;
 using Ample.Core.Abstractions;
@@ -458,6 +459,41 @@ public sealed class BlackBoxTests
     }
 
     [Fact]
+    public void A_save_with_a_basis_carries_a_change_of_every_setting()
+    {
+        // a setting that the merge does not name is dropped without a word: the capabilities and limits a mirror took over from its server were
+        ProjectSettings basis = ProjectSettings.Default;
+        PropertyInfo[] all = [.. typeof(ProjectSettings).GetProperties().Where(p => p.CanWrite)];
+        Assert.True(all.Length > 20);
+        foreach (PropertyInfo property in all)
+        {
+            ProjectSettings wanted = basis with { };
+            object changed = Another(property.PropertyType, property.GetValue(basis));
+            property.SetValue(wanted, changed);
+            Assert.False(Equals(changed, property.GetValue(basis)), property.Name);
+            Assert.True(Equals(changed, property.GetValue(new SetSettingsCommand(wanted, basis).Merge(basis))), property.Name + " was dropped");
+            Assert.True(Equals(changed, property.GetValue(new SetSettingsCommand(basis, basis).Merge(wanted))), property.Name + " of the file was put back");
+        }
+    }
+
+    // a value of this type that differs from the given one; of a record, a copy with its first simple property changed
+    private static object Another(Type type, object? value)
+    {
+        type = Nullable.GetUnderlyingType(type) ?? type;
+        if (type == typeof(string)) return value + "x";
+        if (type == typeof(bool)) return !(bool)value!;
+        if (type == typeof(int)) return ((int?)value ?? 0) + 1;
+        if (type == typeof(long)) return ((long?)value ?? 0) + 1;
+        if (type == typeof(IReadOnlyList<string>)) return new[] { "x" };
+        if (type == typeof(IReadOnlyDictionary<string, string>)) return new Dictionary<string, string> { ["x"] = "y" };
+        object copy = type.GetMethod("<Clone>$")!.Invoke(value, null)!;
+        PropertyInfo simple = type.GetProperties().First(p => p.CanWrite
+            && (Nullable.GetUnderlyingType(p.PropertyType) ?? p.PropertyType) is Type t && (t == typeof(string) || t == typeof(bool) || t == typeof(int) || t == typeof(long)));
+        simple.SetValue(copy, Another(simple.PropertyType, simple.GetValue(value)));
+        return copy;
+    }
+
+    [Fact]
     public async Task Project_settings_changes_go_through_the_bus_and_can_be_restored()
     {
         InMemoryFileSystem fs = new();
@@ -493,14 +529,19 @@ public sealed class BlackBoxTests
             // so a lost or half-written file costs only a render.
             // HistoryArchive writes a whole archive into a partial folder and moves the folder into place (a half-written archive is never seen),
             // so the manifest inside the partial folder needs no atomic write of its own.
-            // AmpleTx (a package written to the path the person picks) and PackInstall (a sound pack in the person's own pack folder) write no project data;
-            // they take their temporary file from AtomicFile (#2546), the safe way to make one
-            if (allowed.Contains(folder) || Path.GetFileName(file) is "BuildStats.cs" or "Finals.cs" or "FloatSegmentStore.cs" or "HistoryArchive.cs" or "AmpleTx.cs" or "PackInstall.cs")
+            // AmpleTx (a package written to the path the person picks), PackInstall and SamplePacks (a sound pack in the person's own pack folder) write no project data;
+            // they take their temporary file from AtomicFile (#2546), the safe way to make one.
+            // AudioFile writes a render to the path the person picks (ample build, ample tracker render), through AtomicFile, and no project data.
+            // DiskWriters writes the person's writers per disk (disks.json) in the AMPLE user folder, not in a project (plan D step 7)
+            if (allowed.Contains(folder)
+                || Path.GetFileName(file) is "BuildStats.cs" or "Finals.cs" or "FloatSegmentStore.cs" or "HistoryArchive.cs" or "AmpleTx.cs"
+                    or "PackInstall.cs" or "SamplePacks.cs" or "AudioFile.cs" or "DiskWriters.cs")
             {
                 continue;
             }
 
-            string text = File.ReadAllText(file);
+            // ReadShared and OpenShared only read: a file outside these folders may call them (LiveProjectSettings reads project.json)
+            string text = File.ReadAllText(file).Replace("AtomicFile.ReadShared", "", StringComparison.Ordinal).Replace("AtomicFile.OpenShared", "", StringComparison.Ordinal);
             Assert.DoesNotContain("AtomicFile.", text, StringComparison.Ordinal);
             Assert.DoesNotContain("WriteAllText", text, StringComparison.Ordinal);
             Assert.DoesNotContain("CreateDurableWriteStream", text, StringComparison.Ordinal);

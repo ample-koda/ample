@@ -1,8 +1,10 @@
 // Pure view model of the Lite roll "AMPLE Jam" (plan MLS04): tools, snap, grid levels, loop bracket gestures, velocity strip maths,
 // transport range, metronome clicks and the serialized commit queue. No DOM; web/app/pianoroll-lite.js draws and wires it. @ample:pianoroll-lite
 
-import { addNote, resizeNote } from './notes-model.mjs';
+import { cutCurves } from './note-curve-parts.mjs';
+import { addNote, resizeNote, updateNote } from './notes-model.mjs';
 import { barBeats } from './meter.mjs';
+import { BarTicks, ticksOf } from './bar-ticks.mjs';
 
 /** Toolbar order of decisions 7, 8 and 13 for the controls that exist in this slice (Roll/Grid and Simplify arrive with MLS10 and MLS07). */
 export const TOOLBAR_ORDER = ['advanced', 'view', 'tools', 'typing', 'play', 'playSel', 'stop', 'metronome', 'loop', 'follow', 'snap', 'zoomOut', 'zoomIn', 'fit'];
@@ -42,10 +44,11 @@ export function snapBeats(id, pxBeat) {
   return found.beats === null ? autoSnapBeats(pxBeat) : found.beats;
 }
 
-/** Snap a tick to the grid; `bypass` (Alt held) or an off grid only rounds to a whole tick. */
-export function snapTick(tick, beats, ppq, bypass = false) {
+/** Snap a tick to the grid; `bypass` (Alt held) or an off grid only rounds to a whole tick. `time` (BarTicks): the grid of a clip whose bars differ. */
+export function snapTick(tick, beats, ppq, bypass = false, time = null) {
   const grid = beats * ppq;
   if (bypass || !(grid > 0)) return Math.round(tick);
+  if (time && !time.even) return Math.round(time.snap(tick, grid));
   return Math.round(Math.round(tick / grid) * grid);
 }
 
@@ -61,9 +64,9 @@ export function gridLevels(pxBeat, barLength = barBeats()) {
 }
 
 /** The clip's end in bars: the arrangement length when known, never less than the notes need, plus the bars the user added with the end marker. */
-export function clipEndBars(explicitBars, rows, ppq, extraBars = 0) {
-  const bar = barBeats() * ppq, extent = rows.reduce((last, row) => Math.max(last, row.at + row.length), 0);
-  return Math.max(Number(explicitBars) || 0, Math.ceil(extent / bar), 1) + Math.max(0, extraBars);
+export function clipEndBars(explicitBars, rows, ppq, extraBars = 0, time = BarTicks.ofBeats(barBeats(), ppq)) {
+  const extent = rows.reduce((last, row) => Math.max(last, row.at + row.length), 0);
+  return Math.max(Number(explicitBars) || 0, time.count(extent), 1) + Math.max(0, extraBars);
 }
 
 /** Keep a note inside the clip: start inside [0, end), length shortened so start + length <= end. Null when no room is left. */
@@ -92,12 +95,13 @@ export function typingPitch(key, octave) {
 
 /** Cut a (merged) row in two at `cutTick`: the first part is shortened, the second is a new note with the same fields. One model, one undo step. */
 export function sliceNote(model, row, cutTick) {
-  const end = row.at + row.length, bar = barBeats() * model.ppq;
+  const end = row.at + row.length, time = ticksOf(model);
   if (!(cutTick > row.at && cutTick < end)) return model;
-  const shortened = resizeNote(model, row.index, cutTick - row.at);
+  const curves = cutCurves(row, 0, cutTick - row.at, model.ppq), first = Object.keys(curves).length ? updateNote(model, row.index, curves) : model;
+  const shortened = resizeNote(first, row.index, cutTick - row.at);
   const { index, at, bar: _bar, start: _start, length: _length, tie: _tie, ...rest } = row;
-  const b = Math.floor(cutTick / bar), start = cutTick - b * bar;
-  const added = addNote(shortened, { ...rest, bar: b + 1, start, length: Math.min(end - cutTick, bar - start) });
+  const { bar, start } = time.place(cutTick);
+  const added = addNote(shortened, { ...rest, ...cutCurves(row, cutTick - row.at, end - cutTick, model.ppq), bar, start, length: Math.min(end - cutTick, time.length(bar) - start) });
   return resizeNote(added, added.notes.length - 1, end - cutTick);
 }
 
@@ -169,13 +173,21 @@ export function litePlayRange(playhead, loopOn, bracket, endTick) {
   return { from, loopStart: loop.start, loopEnd: loop.end, end: endTick };
 }
 
-/** Metronome clicks in the next `window` ticks from `pos`, as offsets in ticks; wraps at `loopEnd` back to `loopStart` when looping. Beat 1 of a bar is the accent. */
-export function metronomeClicks(pos, window, ppq, loopStart = 0, loopEnd = 0, barLength = barBeats()) {
+/**
+ * Metronome clicks in the next `window` ticks from `pos`, as offsets in ticks; wraps at `loopEnd` back to `loopStart` when looping. Beat 1 of a bar is the accent.
+ * `bars`: the beats of a bar, or the bars of the clip (BarTicks).
+ */
+export function metronomeClicks(pos, window, ppq, loopStart = 0, loopEnd = 0, bars = barBeats()) {
   const out = [], looping = loopEnd > loopStart;
   let cursor = pos, remaining = window, offset = 0;
   for (let guard = 0; remaining > 0 && guard < 16; guard++) {
     const limit = looping ? Math.min(loopEnd, cursor + remaining) : cursor + remaining;
-    for (let beat = Math.ceil(cursor / ppq); beat * ppq < limit; beat++) out.push({ offset: offset + (beat * ppq - cursor), accent: beat % barLength === 0 });
+    if (typeof bars === 'number' || bars.even) {
+      const beats = typeof bars === 'number' ? bars : bars.length(1) / ppq;
+      for (let beat = Math.ceil(cursor / ppq); beat * ppq < limit; beat++) out.push({ offset: offset + (beat * ppq - cursor), accent: beat % beats === 0 });
+    } else {
+      for (let beat = bars.beatFrom(cursor); beat.at < limit; beat = bars.beatFrom(beat.at + 1)) out.push({ offset: offset + (beat.at - cursor), accent: beat.first });
+    }
     offset += limit - cursor; remaining -= limit - cursor;
     if (!looping || limit < loopEnd) break;
     cursor = loopStart;

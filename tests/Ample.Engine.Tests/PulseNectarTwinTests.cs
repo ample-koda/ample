@@ -1,5 +1,6 @@
 using Ample.Audio.Streaming;
 using Ample.Language;
+using Ample.Testing;
 
 namespace Ample.Core.Tests;
 
@@ -88,9 +89,7 @@ public sealed class PulseNectarTwinTests
         IStreamingEffect twin = Twin(body);
         int[] block = Sound(480);
         for (int i = 0; i < 100; i++) twin.Process(block, 480, i * 480);
-        long before = GC.GetAllocatedBytesForCurrentThread();
-        for (int i = 100; i < 500; i++) twin.Process(block, 480, i * 480);
-        Assert.Equal(0, GC.GetAllocatedBytesForCurrentThread() - before);
+        Assert.Null(AudioThreadBytes.Steady(400, i => twin.Process(block, 480, (i + 100) * 480)));
         Assert.True(twin.Exact);
     }
 }

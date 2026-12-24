@@ -1,6 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup><IsTestProject>true</IsTestProject></PropertyGroup>
   <ItemGroup>
+    <Using Include="Ample.Assistant.Codex" />
     <PackageReference Include="Microsoft.NET.Test.Sdk" />
     <PackageReference Include="xunit" />
     <PackageReference Include="xunit.runner.visualstudio" PrivateAssets="all" />
@@ -12,8 +13,10 @@
     <!-- the SoundFont fonts made in code (the subset route) -->
     <Compile Include="../Ample.Audio.Tests/Instruments/Sf2Fixture.cs" Link="Shared/Sf2Fixture.cs" />
     <Compile Include="../Ample.Audio.Tests/Instruments/Sf2Songs.cs" Link="Shared/Sf2Songs.cs" />
+    <Compile Include="../Ample.Testing/Linked/TrackerSongs.cs" Link="Linked/TrackerSongs.cs" />
     <Compile Include="../Ample.Testing/Linked/InstalledPacks.cs" Link="Linked/InstalledPacks.cs" />
     <Compile Include="../Ample.Testing/Linked/InstalledPackTheory.cs" Link="Linked/InstalledPackTheory.cs" />
+    <Compile Include="../Ample.Testing/Linked/CodexTurnsFake.cs" Link="Linked/CodexTurnsFake.cs" />
     <ProjectReference Include="../Ample.Testing/Ample.Testing.csproj" />
     <ProjectReference Include="../../src/Ample.Server/Ample.Server.csproj" />
     <ProjectReference Include="../../src/Ample.Engine/Ample.Engine.csproj" />

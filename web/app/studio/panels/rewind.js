@@ -5,12 +5,11 @@
 
 import { getContext } from '../../../lib/audio-engine.mjs';
 import { el, showMenu } from '../../ui.js';
-import { S } from '../../store.js';
 import { registerStudioPanel } from './registry.js';
 import { auditionLabel } from './helpers.js';
 import { onPlayer, playerState, stop as stopSong } from '../../player.js';
 import { keptEvent, parseRewindEvents, rewindAudio } from '../../../lib/clientside-rewind.mjs';
-import { barBeats, barMilliseconds } from '../../../lib/meter.mjs';
+import { barTimes } from '../../song-time.js';
 
 const WIDTH = 640, HEIGHT = 120;
 const round = (n) => Math.round(n * 100) / 100;
@@ -32,7 +31,6 @@ function rewindPanel(context) {
   const abButton = el('button', { type: 'button', textContent: 'A/B', title: 'Hear the original sound without the rewinds', 'aria-pressed': String(live.original), className: live.original ? 'on' : '' });
   const time = el('output', { className: 'rewind-time', textContent: '0:00.0' });
   let duration = 0, rate = 0, channel = null, peaks = null, events = [], allChannels = [], heardChannels = [], scrubTo = null, frame = 0;
-  const tempo = Number(context.tempo) || Number(S.doc?.project?.tempo) || 120;
 
   const audible = () => (live.original ? allChannels : heardChannels);
   const here = () => {
@@ -87,7 +85,7 @@ function rewindPanel(context) {
   const read = () => {
     try {
       const events = String(context.params.events || '').replace(/^"|"$/g, '');
-      return parseRewindEvents(events, 1000, barMilliseconds(tempo)).map((e) => {
+      return parseRewindEvents(events, 1000, barTimes(context.block, 1000)).map((e) => {
         const event = { at: e.at / 1000, scratch: e.scratch / 1000, back: e.back / 1000, raw: e.raw };
         event.orig = { at: event.at, scratch: event.scratch, back: event.back };   // untouched events are written back as they were (issue 183)
         return event;
@@ -113,7 +111,7 @@ function rewindPanel(context) {
     // the saved sound is heard where the browser can make it (silence, or the spin); a sample sound is played as the spin, and the line below says so
     const saved = String(context.params.sound ?? '').replace(/^"|"$/g, '').trim();
     const params = { ...context.params, events: text(), sound: saved === 'silence' ? 'silence' : 'spin', smear: context.params.smear, brake: context.params.brake };
-    const through = (data) => rewindAudio({ sampleRate: rate, channels: [data] }, params, Math.round(rate * (barBeats() * 60) / tempo), null).audio.channels[0];
+    const through = (data) => rewindAudio({ sampleRate: rate, channels: [data] }, params, barTimes(context.block, rate), null).audio.channels[0];
     let shown = channel;
     try { heardChannels = allChannels.map(through); shown = heardChannels[0]; } catch { shown = channel; heardChannels = allChannels; }
     if (live.source && root.isConnected) startLive(here());

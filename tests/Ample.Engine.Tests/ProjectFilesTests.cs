@@ -18,6 +18,7 @@ public sealed class ProjectFilesTests
     [InlineData("samples", "kit-a", "samples/kit-a")]
     [InlineData("note", "Ideas", "notes/Ideas.md")]
     [InlineData("folder", "renders", "renders")]
+    [InlineData("tracker", "Night train", "trackers/Night train.ampletracker")]
     public void Every_kind_gets_its_default_folder_and_extension(string kind, string name, string path)
     {
         NewFile item = NewFileKinds.Build(kind, name, null);

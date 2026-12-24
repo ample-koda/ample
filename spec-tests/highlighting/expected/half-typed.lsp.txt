@@ -1,0 +1,135 @@
+1  comment:# every kind of token of a song ~94
+2  comment:# every kind of token of a song ~95
+3  keyword:composition string:"every token" keyword:ample number:4 keyword:takes keyword:tempo number:92.5 keyword:meter number:7 operator:/ number:8 keyword:master-seed number:424242
+4  keyword:features property:quality keyword:on
+5  keyword:settings property:pulse property:mode string:exa
+6  property:e property:mode string:exact property:pulse property:buffer number:500
+8  keyword:import string:"lib/loops.amplec" keyword:as variable:l
+10  comment:/* a block comme
+11  comment:   over two lines with
+12  comment:/** Doc co
+13  comment:omment. @param n the notes */
+14  keyword:type type:Mode operator:= type:Not
+15  keyword:error type:Broken keyword:extends type:Error type:Int
+16  keyword:let variable+declaration:root operator:= enumMember:D#
+17  keyword:let variable+declaration:root operator:= enumMember:D#3
+18  keyword:let variable+declaration:ga
+19  keyword:dynamic keyword:helper function+declaration:now type:Int variable:hour operator:= number:3 operator:-> type:I
+21  keyword:helper function+declaration:riff type:Notes variable:source type:Int variable:copies operator:=
+22  comment:# commen
+23  keyword:var variable+declaration:i operator:=
+24  operator:= number:0
+25  variable:whi
+26  variable:i operator:= variable:i operator:+
+30  operator:|> number:+12 operator:|> operator:* number:1 number:bar comment:# C#4 is a note, this is a comm
+31  operator:* number:1 number:bar comment:# C#4 is a note, this is a comme~34
+34  string:"no copies" property:hint operator:= string:"write
+35  string:", hint=" number:2 string:")
+38  keyword:let variable+declaration:r operator:=
+39  number:-3
+40  keyword:let variable+declaration:v operator:= keyword:bake function:riff2 variable:r property:a
+41  keyword:let variable+declaration:q operator:= variable:copies keyword:is type:In
+43  keyword:as
+46  type:midi-clip variable+declaration:tune keyword:at number:1 keyword:for number:4 number:9 keyword:for keyword:auto
+47  type:o variable+declaration:as string:"again"
+48  property:ke
+49  property:random-stream
+50  property:notes function+seeded:walk enumMember:D# enumMember:phrygian property:steps operator:= number:8 property:step operator:= number:0.25 number:beat operator:|> function:merge function:riff enumMember:C4 enumMember:F#2 enumMember:Bb3
+51  variable:an property:steps operator:= number:8 property:step operator:= number:0.25 number:beat operator:|> function:merge function:riff enumMember:C4 enumMember:F#2 enumMember:Bb3 property:copies operator:= number:3
+52  operator:|> function:bars number:1
+53  operator:|> function+seeded:strum number:12
+54  operator:|> function:bak
+55  keyword:bake variable:take1
+56  variable:notes number:1
+59  variable:midi-clip variable:field
+60  variable:no
+61  variable:note enumMember:A2 variable:at number:1
+62  variable:at number:1 number:0 variable:len number:1 variable:vel number:100
+65  variable:drums variable:beats keyword:bake variable:lock
+66  variable:ms variable:beats keyword:bake variable:lock
+67  variable:kit variable:ample-ci
+68  variable:leve
+69  variable:pattern
+70  variable:ern
+71  variable:kick type:X operator:.. property:x operator:.. operator:| variable:x7 operator:.. variable:r3x operator:? number:50 variable:level operator:- number:2 variable:d
+72  variable:hat variable:x
+74  variable:pat
+76  variable:synth
+77  keyword:for number:8 variable:freeze variable:seeds
+78  variable:osc number:1 variable:w
+79  variable:env variable:amp
+80  variable:attack number:5 variable:m
+81  variable:attack number:5 number:ms
+82  variable:rele
+84  variable:gain function:auto number:1 number:0 number:5 number:-6 number:9
+85  function:o number:1 number:0 number:5 number:-6 number:9 number:0
+86  variable:cutoff number:110 type:H
+87  variable:tail number:1 variable:ba
+88  variable:size variable:def
+89  variable:default
+90  variable:from variable:tune property:notes operator:-
+91  variable:from string:"lead synth" property:au
+93  variable:meter variable:l
+94  variable:from variable:beats property:a
+96  variable:ko
+97  variable:ti
+98  operator:/ operator:/ variable:not variable:a variable:comment variable:of variable:the variable:l
+99  operator:/ operator:/ variable:not variable:a variable:comment variable:of variable:the variable:language
+100  variable:from variable:tune property:notes operator:-> variable:sour
+102  property:sequen
+103  property:seq keyword:disabled
+104  property:seq
+105  property:a
+108  type:master variable+declaration:ou
+114  keyword:use
+117  keyword:layout variable:be
+118  keyword:view
+120  string:"Drop" keyword:at number:33 keyword:for number:32
+121  type:group
+122  string:"Rhyt
+125  number:20
+128  number:2
+135  keyword:ample
+136  keyword:ample number:4
+137  comment:/** A component with every kind ~42
+138  comment:#[DisplayName("Every token"), Ca~33
+139  comment:#[Tags("a", "b # no
+140  comment:# not a comment"), Hidden]
+141  comment:component koda.test.every
+142  comment:  id "koda.test.
+143  comment:  requires ko
+144  comment:ires koda.fx, koda.notes
+145  comment:  input sou
+146  comment:    optional tr
+147  comment:    fallback
+148  comment:lback silence
+149 x3  comment:  }
+150  comment:  inpu
+151  comment:  #[MinVa
+152  comment:B), MaxValue(6dB), Editor(knob)]
+153  comment:  proper
+154  comment:  private dynami
+155  comment:  property cut: Co
+156  comment:ontrol<Hz> = 80Hz
+157  comment:  output n
+158  comment:  output audio: Audi
+159  comment:  ui {
+160  comment:    row {
+161  comment:      knob level label 
+162  comment:    }
+163  comment:    meter aud
+165  comment:  process 
+166  comment:rocess {
+167  comment:    let wet = audio |> filter(ty~37
+168  comment:    emit wet -> au
+169  comment:    for i in 0..=3 { emit source~44
+170  comment: source |> shift(i * 1beat) -> n~38
+172  comment:  deprecated { message "use the ~60
+173  comment:  migrate 1 -> 2 { rename level
+174  comment: { rename level gain }
+175  comment:}
+176  comment:helper up(Notes n) -> Notes
+177  comment:/* a comment that ends
+178  comment:# c */ keyword:helper function+declaration:after type:Int variable:n operator:-> type:Notes keyword:emit variable:n
+179  comment:/* and one with a "quote
+180  comment:it" x # */ keyword:let variable+declaration:y operator:= number:3

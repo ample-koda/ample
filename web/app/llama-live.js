@@ -19,6 +19,7 @@ export function llamaLive(ctx) {
         allOff() { send({ type: 'all-off' }); },
         /** The pitch wheel, in semitones (positive is up). */
         bend(semitones) { send({ type: 'bend', semitones }); },
+        modulate(value) { send({ type: 'modulate', value }); },
         connect(destination) { if (!wired.has(destination)) { node.connect(destination); wired.add(destination); } },
       };
     }));

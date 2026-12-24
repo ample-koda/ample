@@ -24,8 +24,9 @@ internal static class NewSongDialog
     /// <param name="nameError">Why a file name is not allowed, or null.</param>
     /// <param name="spec">The language limits (the tempo range).</param>
     /// <param name="templateId">The template the dialog opens with.</param>
+    /// <param name="first">The template that stands in front (the one of the workflow), or null for the usual order.</param>
     /// <returns>The choice, or null when cancelled.</returns>
-    public static NewSongChoice? Ask(Window owner, Func<string, string?> nameError, Ample.Language.SpecData spec, string templateId)
+    public static NewSongChoice? Ask(Window owner, Func<string, string?> nameError, Ample.Language.SpecData spec, string templateId, string? first = null)
     {
         Window dialog = new()
         {
@@ -46,8 +47,9 @@ internal static class NewSongDialog
         TextBox tempo = Field("Tempo (BPM)", "Tempo of the new song", SongTemplates.Find(templateId).Tempo.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture));
         ComboBox kind = new() { Margin = new Thickness(0, 6, 0, 0), MinWidth = 300 };
         AutomationProperties.SetName(kind, "Starting point of the new song");
-        foreach (SongTemplate template in SongTemplates.All) kind.Items.Add(new ComboBoxItem { Content = template.Label, Tag = template.Id });
-        kind.SelectedIndex = Math.Max(0, SongTemplates.All.ToList().FindIndex(t => t.Id == SongTemplates.Find(templateId).Id));
+        IReadOnlyList<SongTemplate> templates = first is null ? SongTemplates.All : SongTemplates.WithFirst(first);
+        foreach (SongTemplate template in templates) kind.Items.Add(new ComboBoxItem { Content = template.Label, Tag = template.Id });
+        kind.SelectedIndex = Math.Max(0, templates.ToList().FindIndex(t => t.Id == SongTemplates.Find(templateId).Id));
         TextBlock about = new() { TextWrapping = TextWrapping.Wrap, MaxWidth = 300, Margin = new Thickness(0, 4, 0, 0), Opacity = 0.75 };
         TextBlock problem = new()
         {
@@ -67,8 +69,14 @@ internal static class NewSongDialog
             ShowAbout();
             if (tempoEdited) return;
             tempoSyncing = true;
-            tempo.Text = SongTemplates.Find(Chosen()).Tempo.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture);
-            tempoSyncing = false;
+            try
+            {
+                tempo.Text = SongTemplates.Find(Chosen()).Tempo.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture);
+            }
+            finally
+            {
+                tempoSyncing = false;
+            }
         };
         ShowAbout();
 
@@ -80,8 +88,14 @@ internal static class NewSongDialog
         {
             if (titleEdited) return;
             syncing = true;
-            title.Text = SongTemplates.TitleFromFile(name.Text);
-            syncing = false;
+            try
+            {
+                title.Text = SongTemplates.TitleFromFile(name.Text);
+            }
+            finally
+            {
+                syncing = false;
+            }
         };
 
         Button ok = new() { Content = "Create", IsDefault = true, MinWidth = 80, Margin = new Thickness(0, 0, 6, 0) };

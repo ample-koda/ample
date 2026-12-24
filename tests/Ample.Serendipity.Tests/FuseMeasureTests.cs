@@ -1,6 +1,7 @@
 using System.IO;
 using Ample.Audio.Streaming;
 using Ample.Serendipity.Playback;
+using Ample.Testing;
 using NAudio.Wave;
 
 namespace Ample.Serendipity.Tests;
@@ -43,20 +44,18 @@ public sealed class FuseMeasureTests(Xunit.Abstractions.ITestOutputHelper output
             ownMisses += Missed(light, b2);
         }
 
-        long best = long.MaxValue;
-        for (int w = 0; w < 5; w++)
+        string?[] windows = new string?[5];
+        for (int w = 0; w < windows.Length; w++)
         {
-            long before = GC.GetAllocatedBytesForCurrentThread();
-            for (int i = 0; i < 100; i++)
+            windows[w] = AudioThreadBytes.Steady(100, _ =>
             {
                 Array.Clear(b2);
                 ownMisses += Missed(light, b2);
-            }
-
-            best = Math.Min(best, GC.GetAllocatedBytesForCurrentThread() - before);
+            });
         }
 
-        Assert.Equal(0, best);
+        // the least of five windows, as before: one window that allocated nothing is enough
+        Assert.True(windows.Any(x => x is null), "allocated per window: " + string.Join(", ", windows));
 
         // a light stage takes about 0.5 % of its 10 ms (measured). A blocking garbage collection of another thread stops this one for 10 to 40 ms (a probe
         // with collections on another thread: 161 of 163 misses fell in a collection), so those buffers are left out; a rare preemption at full CPU is allowed

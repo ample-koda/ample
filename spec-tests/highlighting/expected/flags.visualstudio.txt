@@ -1,0 +1,7 @@
+1  ample.comment:# bake and lock flags.
+2  ample.keyword:composition ample.string:"demo" ample.punctuation:{ ample.directive:ample ample.number:1 ample.keyword:tempo ample.number:92 ample.keyword:master-seed ample.number:424242 ample.punctuation:}
+3  ample.blocktype:mood-scene ample.declaration:w ample.keyword:lock ample.punctuation:{
+4  ample.property:direction ample.string:"a rainy evening"
+5 x2  ample.punctuation:}
+6  ample.blocktype:ai-voice ample.declaration:v ample.keyword:bake ample.punctuation:{
+7  ample.keyword:from ample.declaration:w ample.punctuation:. ample.property:style ample.operator:-> ample.reference:style

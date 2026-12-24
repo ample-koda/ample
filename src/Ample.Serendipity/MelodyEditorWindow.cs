@@ -169,7 +169,12 @@ public sealed partial class MelodyEditorWindow : Window
     public IReadOnlyList<IReadOnlyList<ChordWord>> Bars => bars;
 
     /// <summary>Gets the quarter beats per bar of the song.</summary>
-    public double BeatsPerBar { get; private set; } = 4;
+    public double BeatsPerBar => ClipGrid.First;
+
+    /// <summary>Gets the bars of the clip (a song can change its meter).</summary>
+    internal RollBars ClipGrid { get; private set; } = RollBars.Of(4);
+
+    private Ample.Language.ProjectInfo? here;   // the composition line from the bar where the clip starts
 
     /// <summary>Gets the beats the roll shows (the bars of the clip, longer when the melody is longer).</summary>
     public double TotalBeats { get; private set; } = 32;
@@ -211,7 +216,8 @@ public sealed partial class MelodyEditorWindow : Window
     private void Load()
     {
         BlockNode? node = Node;
-        BeatsPerBar = doc.Parsed?.Project?.BeatsPerBar ?? 4;
+        here = SongTime.Here(doc.Parsed, Node?.Name);
+        ClipGrid = RollBars.Of(doc.Parsed?.Project, node);
         bool hasMelody = node?.Parameters.Any(p => p.Name == "melody") == true, hasChords = node?.Parameters.Any(p => p.Name == "chords") == true;
         melodyMode.IsEnabled = hasMelody || !hasChords;
         chordsMode.IsEnabled = hasChords || !hasMelody;
@@ -226,7 +232,7 @@ public sealed partial class MelodyEditorWindow : Window
         if (Mode == "melody")
         {
             Melody = MelodyText.ParseMelody(value);
-            TotalBeats = Math.Max(clipBars * BeatsPerBar, Math.Ceiling(Melody.Total / BeatsPerBar) * BeatsPerBar);
+            TotalBeats = ClipGrid.Start(Math.Max(clipBars, ClipGrid.Count(Melody.Total)) + 1);
             problemLine.Text = Melody.Ok ? string.Empty : Melody.Problem + ": the editor leaves the text alone; change it in the Source view.";
         }
         else
@@ -374,26 +380,29 @@ public sealed partial class MelodyEditorWindow : Window
             playEvents = [];
             for (int b = 0; b < bars.Count; b++)
             {
-                for (int i = 0; i < bars[b].Count; i++) playEvents.Add(((b + ((double)i / bars[b].Count)) * BeatsPerBar, MelodyText.ChordSound(bars[b][i]), 90));
+                for (int i = 0; i < bars[b].Count; i++) playEvents.Add((ClipGrid.At(b + 1 + ((double)i / bars[b].Count)), MelodyText.ChordSound(bars[b][i]), 90));
             }
 
-            playEnd = bars.Count * BeatsPerBar;
+            playEnd = ClipGrid.Start(bars.Count + 1);
             if (playEvents.Count == 0) return;
         }
 
         playEvents.Sort((a, b) => a.At.CompareTo(b.At));
-        double first = Math.Floor(playEvents[0].At / BeatsPerBar) * BeatsPerBar;   // a long rest in front is not waited for
-        playStart = DateTime.UtcNow - TimeSpan.FromSeconds(first * SecondsPerBeat);
+        double first = ClipGrid.Start(ClipGrid.BarOf(playEvents[0].At));   // a long rest in front is not waited for
+        playStart = DateTime.UtcNow - TimeSpan.FromSeconds(SecondsAt(first));
         playNext = 0;
         playButton.Content = "■ Stop";
         playTimer.Start();
     }
 
-    private double SecondsPerBeat => 60.0 / (doc.Parsed?.Project?.Tempo is { } t && t > 0 ? t : 120) / Speed;
+    // the seconds of a beat of the clip, and back, at the speed of the preview and through the later tempos of the song
+    private double SecondsAt(double beat) => SongPlaces.SecondsAt(here, SongPlaces.BarsOfQuarters(here, beat)) / Speed;
+
+    private double BeatAt(double seconds) => SongPlaces.QuartersAt(here, SongPlaces.BarsAt(here, seconds * Speed));
 
     private void PlayTick()
     {
-        double beat = (DateTime.UtcNow - playStart).TotalSeconds / SecondsPerBeat;
+        double beat = BeatAt((DateTime.UtcNow - playStart).TotalSeconds);
         while (playNext < playEvents.Count && playEvents[playNext].At <= beat)
         {
             foreach (int p in playEvents[playNext].Pitches) Preview(p, playEvents[playNext].Velocity);
@@ -498,12 +507,20 @@ public sealed partial class MelodyEditorWindow : Window
                 if (m % 12 == 0) dc.DrawText(Label(MelodyText.NameOf(m), black ? Text : Back, dpi), new Point(4, YOf(m)));
             }
 
-            double bpb = owner.BeatsPerBar;
+            RollBars grid = owner.ClipGrid;
             for (int beat = 0; beat <= (int)owner.TotalBeats; beat++)
             {
-                bool barLine = Math.Abs((beat / bpb) - Math.Round(beat / bpb)) < 1e-9;
+                bool barLine = grid.IsLine(beat);
+                if (barLine && grid.Changes) continue;   // drawn below, each at its own place
                 dc.DrawLine(barLine ? BarLine : BeatLine, new Point(XOf(beat), Top), new Point(XOf(beat), h));
-                if (barLine) dc.DrawText(Label(((int)Math.Round(beat / bpb) + 1).ToString(CultureInfo.InvariantCulture), Dim, dpi), new Point(XOf(beat) + 3, 2));
+                if (barLine) dc.DrawText(Label(grid.BarOf(beat).ToString(CultureInfo.InvariantCulture), Dim, dpi), new Point(XOf(beat) + 3, 2));
+            }
+
+            for (int bar = 1; grid.Changes && grid.Start(bar) <= owner.TotalBeats; bar++)
+            {
+                double x = XOf(grid.Start(bar));
+                dc.DrawLine(BarLine, new Point(x, Top), new Point(x, h));
+                dc.DrawText(Label(bar.ToString(CultureInfo.InvariantCulture), Dim, dpi), new Point(x + 3, 2));
             }
 
             foreach (MelodyNote n in owner.Melody.Notes)

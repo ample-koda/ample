@@ -1,0 +1,32 @@
+tracker 1
+title "Plugin"
+format it
+speed 6  tempo 125
+flags instruments
+channel 1 "Lead"
+channel 2 "Bass"
+channel 3 "Drum"
+channel 4 "Empty"
+sample 1 "pluck" file "samples/pluck.wav" rate 44100 volume 64
+sample 2 "saw" file "samples/saw.wav" rate 44100 volume 64 loop 0..200
+sample 3 "tick" file "samples/tick.wav" rate 44100 volume 64
+instrument 1 "Pluck" {
+  map C-0..B-9 = 1
+}
+instrument 2 "Synth" {
+  plugin 1  midi channel 1
+}
+pattern 0 "A" rows 16 {
+   0  1 C-5 01 v64
+   1  2 C-5 02 v64
+   2  2 ... .. ... Z40
+   3  2 ===
+}
+sequence 1 "Main" { 0 }
+plugin 1 "Test tone" {
+  id 56737450 414D5054
+  library "ampletest"
+}
+macros {
+  sfx 0 "F0F080z"
+}

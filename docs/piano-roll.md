@@ -15,13 +15,36 @@ the clip start. Loop repeats the complete clip, including when playback starts h
 Dragging a note edge can extend over several bars; the roll displays contiguous tied pieces as one note and resizes or deletes that whole note.
 The saved text has one valid entry per bar of the song meter (4 beats in 4/4, 3 in 3/4, and so on). `;tie=N` joins pieces without forcing an instrument program/channel; legacy routed tie
 fields still work. Other position edits of tied notes remain source-only. The right edge has a visible grip and can be grabbed even on short notes.
-The roll follows the meter of the song (`meter N/D` on the composition line). A meter per clip (PR22) is not built; the ruler-grouping selector still changes the view only.
+The roll follows the meter of the song (`meter N/D` on the composition line, with later ones such as `meter 7/8 at 9`): each bar of the clip is as long as that bar of the song. A meter per clip (PR22) is not built; the ruler-grouping selector still changes the view only.
 
 Play and hear-notes resolve the connected instrument through supported MIDI effects. Synth, built-in piano/bass, one-shot sampler and supported
 plain WAV sample sets reuse the local preview renderers; GM uses the configured SoundFont audition endpoint. Seeded MIDI effects use the exact
 effective seed. The label identifies instrument preview versus the sketch fallback; both are approximate listening previews, not stored renders.
 Cold or unsupported voices use the audible sketch while supported voices warm in a bounded cache. Unsupported expression/sets remain explicit
 fallbacks. This does not preview downstream audio effects or promise byte identity with a build. Closing the roll cancels local workers and playback.
+
+## The piano roll of the Studio (2026-12-23)
+
+The native roll (`PianoRollView`) follows the same rules as AMPLE Jam:
+
+- **A channel of a sequencer opens in the same roll** (right click on the channel, "Open the roll…"): snap, notes over a bar line, wiping, copying, the lanes and the grey notes of the other
+  channels. Only a General MIDI channel holds a note over a bar line, any other strikes it again there, and the window says so. A formula, a strum, a loop and notes that count in ticks (`ppq`) stay text.
+- **Duplicate** (with all the gestures, as in the Nectar workflow): a selection that is all there is in its bars, and longer than a beat, is repeated from the next bar, with the rest at its end;
+  anything else goes to the next grid line. Without them the copy starts right behind the last note.
+- **Notes over a bar line.** A long note is one note in the roll and tied pieces (`;tie=N`) in the text, cut at the bar lines by `RollTies` as `segments` in `web/lib/lite-gestures.mjs`
+  does. Pieces with the same tie, pitch and voice that follow each other exactly are one note; notes that only touch are two. Notes that were not changed keep their text. A note that
+  lands against another note of its tie id gets an id of its own. Every piece has the marks of the note. The same bend
+  (`;bend=`) in every piece is one glide over the whole note from ample 4 (`TiedBends`, cases in `spec-tests/nectar/tied-bends.json`); in an older song it starts again in each piece. In a song that is not in 4/4 a bend lies on its note from ample 4 too. A block with `ties restrike` strikes every piece, as before. Shared cases: `spec-tests/nectar/tied-notes.json`.
+- **Curves of a note that is cut.** A split gives each part the stretch of the curve that it plays (`NoteCurveParts`, `web/lib/note-curve-parts.mjs`; cases in
+  `spec-tests/nectar/note-curve-parts.json`). Of a tied note the first piece keeps the whole curve; a later piece has the stretch of its own place.
+- **Only the start and the end of the clip hold a note.** At the end the roll says *The clip ends here* with *Make it longer* (one bar, one step of Undo).
+- **Snap** (the button above the roll, its wheel, and Settings > Controls): Line, Step 1/16, 1/2 step 1/32, 1/3 step 1/16 T, Beat, 1/2 beat, 1/3 beat 1/8 T, Bar, None. Alt while
+  dragging switches it off. It is a choice of the person, never part of the song. Three triplets fill a beat exactly: places are rounded to six decimals at the end.
+- **Gestures** (behaviour `roll.gestures`; `plain` in AMPLE, `full` in Nectar). Full: a click draws a note as long as the last one that was touched, the right button wipes every note
+  it passes as one step, and Shift and a drag copies the selected notes with their marks. Plain: a click draws one grid step, a right click takes one note and Shift changes
+  nothing. An outline shows the note before the click in both. Esc during a gesture puts everything back.
+- **Notes that are made by chords, a melody or a formula**: a click in the grid asks *Turn into notes and edit* (one step of Undo), *Edit the chords* or *Show the formula*.
+- **Tools** has the grey notes of other clips in the same bars (Alt+V with the Nectar keys), lighter rows for the scale of the clip, and the scale itself (`scale a:minor` in the song; it changes no sound).
 
 ## Rendering (PR01)
 

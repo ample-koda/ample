@@ -1,0 +1,2733 @@
+{
+  "about": "Copy and paste of blocks (src/Ample.Language/SongEdits/BlockPaste.cs, plan/block-clipboard/PLAN.md). source: the song that is copied from, blocks: the chosen ones. target: the song that gets them; left out: the source itself. choices: base is same or other (BlockPasteChoices), with single choices over it. needs: what BlockNeeds gives, in the order of the song. result: the text, the new names and the notes, or the refusal. Worked out by hand, never filled in from a run.",
+  "cases": [
+    {
+      "name": "in the same song a copied synth plays the same clip and gets an input of its own in the mixer, with the level and the place of its line",
+      "source": [
+        "composition \"a\" { ample 4  tempo 120  master-seed 1 }",
+        "",
+        "midi-clip riff at 1 for 4 {",
+        "  notes \"1:0:1:60:100\"",
+        "}",
+        "",
+        "curve sweep {",
+        "  value auto(1:0, 5:1000)",
+        "}",
+        "",
+        "drums beat at 1 for 4 {",
+        "  pattern kick:x...x...x...x...",
+        "}",
+        "",
+        "synth lead {",
+        "  release 200 ms",
+        "  from riff.notes -> notes",
+        "}",
+        "",
+        "filter tone {",
+        "  cutoff 110 Hz + 1100 * sweep.level   # sweep.level opens it",
+        "  from lead.audio -> audio",
+        "}",
+        "",
+        "reverb space {",
+        "  mix 25 %",
+        "  from tone.audio -> audio",
+        "}",
+        "",
+        "mixer mix {",
+        "  gains \"0 -6 0 0\"",
+        "  pan \"c l c c\"",
+        "  from beat.audio -> audio1",
+        "  from space.audio -> audio2",
+        "}",
+        "",
+        "master out {",
+        "  from mix.audio -> audio",
+        "}",
+        ""
+      ],
+      "blocks": [
+        "lead"
+      ],
+      "choices": {
+        "base": "same"
+      },
+      "needs": [
+        "Notes riff own=true by lead",
+        "Control sweep own=true by tone",
+        "Effect tone own=true by lead",
+        "Effect space own=true by tone"
+      ],
+      "result": {
+        "names": {
+          "lead": "lead-2"
+        },
+        "notes": [
+          "effect lead: lead-2 plays without tone and space."
+        ],
+        "text": [
+          "composition \"a\" { ample 4  tempo 120  master-seed 1 }",
+          "",
+          "midi-clip riff at 1 for 4 {",
+          "  notes \"1:0:1:60:100\"",
+          "}",
+          "",
+          "curve sweep {",
+          "  value auto(1:0, 5:1000)",
+          "}",
+          "",
+          "drums beat at 1 for 4 {",
+          "  pattern kick:x...x...x...x...",
+          "}",
+          "",
+          "synth lead {",
+          "  release 200 ms",
+          "  from riff.notes -> notes",
+          "}",
+          "",
+          "filter tone {",
+          "  cutoff 110 Hz + 1100 * sweep.level   # sweep.level opens it",
+          "  from lead.audio -> audio",
+          "}",
+          "",
+          "reverb space {",
+          "  mix 25 %",
+          "  from tone.audio -> audio",
+          "}",
+          "",
+          "mixer mix {",
+          "  gains \"0 -6 -6 0\"",
+          "  pan \"c l l c\"",
+          "  from beat.audio -> audio1",
+          "  from space.audio -> audio2",
+          "  from lead-2.audio -> audio3",
+          "}",
+          "",
+          "master out {",
+          "  from mix.audio -> audio",
+          "}",
+          "",
+          "synth lead-2 {",
+          "  release 200 ms",
+          "  from riff.notes -> notes",
+          "}",
+          ""
+        ]
+      }
+    },
+    {
+      "name": "in another song a synth brings its clip, the curve, its effects and its place in the mixer; the names follow in every reader",
+      "source": [
+        "composition \"a\" { ample 4  tempo 120  master-seed 1 }",
+        "",
+        "midi-clip riff at 1 for 4 {",
+        "  notes \"1:0:1:60:100\"",
+        "}",
+        "",
+        "curve sweep {",
+        "  value auto(1:0, 5:1000)",
+        "}",
+        "",
+        "drums beat at 1 for 4 {",
+        "  pattern kick:x...x...x...x...",
+        "}",
+        "",
+        "synth lead {",
+        "  release 200 ms",
+        "  from riff.notes -> notes",
+        "}",
+        "",
+        "filter tone {",
+        "  cutoff 110 Hz + 1100 * sweep.level   # sweep.level opens it",
+        "  from lead.audio -> audio",
+        "}",
+        "",
+        "reverb space {",
+        "  mix 25 %",
+        "  from tone.audio -> audio",
+        "}",
+        "",
+        "mixer mix {",
+        "  gains \"0 -6 0 0\"",
+        "  pan \"c l c c\"",
+        "  from beat.audio -> audio1",
+        "  from space.audio -> audio2",
+        "}",
+        "",
+        "master out {",
+        "  from mix.audio -> audio",
+        "}",
+        ""
+      ],
+      "blocks": [
+        "lead"
+      ],
+      "choices": {
+        "base": "other"
+      },
+      "target": [
+        "composition \"b\" { ample 4  tempo 120  master-seed 1 }",
+        "",
+        "midi-clip riff at 1 for 4 {",
+        "  notes \"1:0:1:48:100\"",
+        "}",
+        "",
+        "synth bass {",
+        "  release 200 ms",
+        "  from riff.notes -> notes",
+        "}",
+        "",
+        "mixer mix {",
+        "  gains \"0 0 0 0\"",
+        "  pan \"c c c c\"",
+        "  from bass.audio -> audio1",
+        "}",
+        "",
+        "master out {",
+        "  from mix.audio -> audio",
+        "}",
+        ""
+      ],
+      "result": {
+        "names": {
+          "riff": "riff-2",
+          "sweep": "sweep",
+          "lead": "lead",
+          "tone": "tone",
+          "space": "space"
+        },
+        "notes": [],
+        "text": [
+          "composition \"b\" { ample 4  tempo 120  master-seed 1 }",
+          "",
+          "midi-clip riff at 1 for 4 {",
+          "  notes \"1:0:1:48:100\"",
+          "}",
+          "",
+          "synth bass {",
+          "  release 200 ms",
+          "  from riff.notes -> notes",
+          "}",
+          "",
+          "mixer mix {",
+          "  gains \"0 -6 0 0\"",
+          "  pan \"c l c c\"",
+          "  from bass.audio -> audio1",
+          "  from space.audio -> audio2",
+          "}",
+          "",
+          "master out {",
+          "  from mix.audio -> audio",
+          "}",
+          "",
+          "midi-clip riff-2 at 1 for 4 {",
+          "  notes \"1:0:1:60:100\"",
+          "}",
+          "",
+          "curve sweep {",
+          "  value auto(1:0, 5:1000)",
+          "}",
+          "",
+          "synth lead {",
+          "  release 200 ms",
+          "  from riff-2.notes -> notes",
+          "}",
+          "",
+          "filter tone {",
+          "  cutoff 110 Hz + 1100 * sweep.level   # sweep.level opens it",
+          "  from lead.audio -> audio",
+          "}",
+          "",
+          "reverb space {",
+          "  mix 25 %",
+          "  from tone.audio -> audio",
+          "}",
+          ""
+        ]
+      }
+    },
+    {
+      "name": "without its effects the synth itself plays into the mixer, and that is said",
+      "source": [
+        "composition \"a\" { ample 4  tempo 120  master-seed 1 }",
+        "",
+        "midi-clip riff at 1 for 4 {",
+        "  notes \"1:0:1:60:100\"",
+        "}",
+        "",
+        "curve sweep {",
+        "  value auto(1:0, 5:1000)",
+        "}",
+        "",
+        "drums beat at 1 for 4 {",
+        "  pattern kick:x...x...x...x...",
+        "}",
+        "",
+        "synth lead {",
+        "  release 200 ms",
+        "  from riff.notes -> notes",
+        "}",
+        "",
+        "filter tone {",
+        "  cutoff 110 Hz + 1100 * sweep.level   # sweep.level opens it",
+        "  from lead.audio -> audio",
+        "}",
+        "",
+        "reverb space {",
+        "  mix 25 %",
+        "  from tone.audio -> audio",
+        "}",
+        "",
+        "mixer mix {",
+        "  gains \"0 -6 0 0\"",
+        "  pan \"c l c c\"",
+        "  from beat.audio -> audio1",
+        "  from space.audio -> audio2",
+        "}",
+        "",
+        "master out {",
+        "  from mix.audio -> audio",
+        "}",
+        ""
+      ],
+      "blocks": [
+        "lead"
+      ],
+      "choices": {
+        "base": "other",
+        "blocks": {
+          "tone": false
+        }
+      },
+      "target": [
+        "composition \"b\" { ample 4  tempo 120  master-seed 1 }",
+        "",
+        "midi-clip riff at 1 for 4 {",
+        "  notes \"1:0:1:48:100\"",
+        "}",
+        "",
+        "synth bass {",
+        "  release 200 ms",
+        "  from riff.notes -> notes",
+        "}",
+        "",
+        "mixer mix {",
+        "  gains \"0 0 0 0\"",
+        "  pan \"c c c c\"",
+        "  from bass.audio -> audio1",
+        "}",
+        "",
+        "master out {",
+        "  from mix.audio -> audio",
+        "}",
+        ""
+      ],
+      "result": {
+        "names": {
+          "riff": "riff-2",
+          "lead": "lead"
+        },
+        "notes": [
+          "effect lead: lead plays without tone and space."
+        ],
+        "text": [
+          "composition \"b\" { ample 4  tempo 120  master-seed 1 }",
+          "",
+          "midi-clip riff at 1 for 4 {",
+          "  notes \"1:0:1:48:100\"",
+          "}",
+          "",
+          "synth bass {",
+          "  release 200 ms",
+          "  from riff.notes -> notes",
+          "}",
+          "",
+          "mixer mix {",
+          "  gains \"0 -6 0 0\"",
+          "  pan \"c l c c\"",
+          "  from bass.audio -> audio1",
+          "  from lead.audio -> audio2",
+          "}",
+          "",
+          "master out {",
+          "  from mix.audio -> audio",
+          "}",
+          "",
+          "midi-clip riff-2 at 1 for 4 {",
+          "  notes \"1:0:1:60:100\"",
+          "}",
+          "",
+          "synth lead {",
+          "  release 200 ms",
+          "  from riff-2.notes -> notes",
+          "}",
+          ""
+        ]
+      }
+    },
+    {
+      "name": "a clip that reads another clip in its notes reads the copy of it when both are copied",
+      "source": [
+        "composition \"a\" { ample 4  tempo 120  master-seed 1 }",
+        "",
+        "midi-clip riff at 1 for 4 {",
+        "  notes \"1:0:1:60:100\"",
+        "}",
+        "",
+        "midi-clip answer at 5 for 4 {",
+        "  notes riff.notes |> transpose(+12)   # riff.notes an octave up",
+        "}",
+        ""
+      ],
+      "blocks": [
+        "riff",
+        "answer"
+      ],
+      "choices": {
+        "base": "same"
+      },
+      "needs": [],
+      "result": {
+        "names": {
+          "riff": "riff-2",
+          "answer": "answer-2"
+        },
+        "notes": [],
+        "text": [
+          "composition \"a\" { ample 4  tempo 120  master-seed 1 }",
+          "",
+          "midi-clip riff at 1 for 4 {",
+          "  notes \"1:0:1:60:100\"",
+          "}",
+          "",
+          "midi-clip answer at 5 for 4 {",
+          "  notes riff.notes |> transpose(+12)   # riff.notes an octave up",
+          "}",
+          "",
+          "midi-clip riff-2 at 1 for 4 {",
+          "  notes \"1:0:1:60:100\"",
+          "}",
+          "",
+          "midi-clip answer-2 at 5 for 4 {",
+          "  notes riff-2.notes |> transpose(+12)   # riff.notes an octave up",
+          "}",
+          ""
+        ]
+      }
+    },
+    {
+      "name": "a clip that reads another clip keeps reading it when it is copied alone in the same song",
+      "source": [
+        "composition \"a\" { ample 4  tempo 120  master-seed 1 }",
+        "",
+        "midi-clip riff at 1 for 4 {",
+        "  notes \"1:0:1:60:100\"",
+        "}",
+        "",
+        "midi-clip answer at 5 for 4 {",
+        "  notes riff.notes |> transpose(+12)   # riff.notes an octave up",
+        "}",
+        ""
+      ],
+      "blocks": [
+        "answer"
+      ],
+      "choices": {
+        "base": "same"
+      },
+      "needs": [
+        "Notes riff own=true by answer"
+      ],
+      "result": {
+        "names": {
+          "answer": "answer-2"
+        },
+        "notes": [],
+        "text": [
+          "composition \"a\" { ample 4  tempo 120  master-seed 1 }",
+          "",
+          "midi-clip riff at 1 for 4 {",
+          "  notes \"1:0:1:60:100\"",
+          "}",
+          "",
+          "midi-clip answer at 5 for 4 {",
+          "  notes riff.notes |> transpose(+12)   # riff.notes an octave up",
+          "}",
+          "",
+          "midi-clip answer-2 at 5 for 4 {",
+          "  notes riff.notes |> transpose(+12)   # riff.notes an octave up",
+          "}",
+          ""
+        ]
+      }
+    },
+    {
+      "name": "new names are given once, also when a new name is the old name of another block",
+      "source": [
+        "composition \"a\" { ample 4  tempo 120  master-seed 1 }",
+        "",
+        "synth a {",
+        "  release 200 ms",
+        "  from riff.notes -> notes",
+        "}",
+        "",
+        "midi-clip riff at 1 for 4 {",
+        "  notes \"1:0:1:60:100\"",
+        "}",
+        "",
+        "synth a-2 {",
+        "  release 200 ms",
+        "  from riff.notes -> notes",
+        "}",
+        "",
+        "reverb b {",
+        "  mix 25 %",
+        "  from a.audio -> audio",
+        "}",
+        "",
+        "reverb c {",
+        "  mix 25 %",
+        "  from a-2.audio -> audio",
+        "}",
+        ""
+      ],
+      "blocks": [
+        "a",
+        "a-2",
+        "b",
+        "c"
+      ],
+      "choices": {
+        "base": "other"
+      },
+      "target": [
+        "composition \"b\" { ample 4  tempo 120  master-seed 1 }",
+        "",
+        "reverb a {",
+        "  mix 25 %",
+        "}",
+        ""
+      ],
+      "needs": [
+        "Notes riff own=true by a, a-2"
+      ],
+      "result": {
+        "names": {
+          "a": "a-2",
+          "riff": "riff",
+          "a-2": "a-2-2",
+          "b": "b",
+          "c": "c"
+        },
+        "notes": [],
+        "text": [
+          "composition \"b\" { ample 4  tempo 120  master-seed 1 }",
+          "",
+          "reverb a {",
+          "  mix 25 %",
+          "}",
+          "",
+          "synth a-2 {",
+          "  release 200 ms",
+          "  from riff.notes -> notes",
+          "}",
+          "",
+          "midi-clip riff at 1 for 4 {",
+          "  notes \"1:0:1:60:100\"",
+          "}",
+          "",
+          "synth a-2-2 {",
+          "  release 200 ms",
+          "  from riff.notes -> notes",
+          "}",
+          "",
+          "reverb b {",
+          "  mix 25 %",
+          "  from a-2.audio -> audio",
+          "}",
+          "",
+          "reverb c {",
+          "  mix 25 %",
+          "  from a-2-2.audio -> audio",
+          "}",
+          ""
+        ]
+      }
+    },
+    {
+      "name": "a copied mixer keeps the lines that were copied and plays into the mixer in front of the master",
+      "source": [
+        "composition \"a\" { ample 4  tempo 120  master-seed 1 }",
+        "",
+        "midi-clip riff at 1 for 4 {",
+        "  notes \"1:0:1:60:100\"",
+        "}",
+        "",
+        "curve sweep {",
+        "  value auto(1:0, 5:1000)",
+        "}",
+        "",
+        "drums beat at 1 for 4 {",
+        "  pattern kick:x...x...x...x...",
+        "}",
+        "",
+        "synth lead {",
+        "  release 200 ms",
+        "  from riff.notes -> notes",
+        "}",
+        "",
+        "filter tone {",
+        "  cutoff 110 Hz + 1100 * sweep.level   # sweep.level opens it",
+        "  from lead.audio -> audio",
+        "}",
+        "",
+        "reverb space {",
+        "  mix 25 %",
+        "  from tone.audio -> audio",
+        "}",
+        "",
+        "mixer mix {",
+        "  gains \"0 -6 0 0\"",
+        "  pan \"c l c c\"",
+        "  from beat.audio -> audio1",
+        "  from space.audio -> audio2",
+        "}",
+        "",
+        "master out {",
+        "  from mix.audio -> audio",
+        "}",
+        ""
+      ],
+      "blocks": [
+        "lead",
+        "mix"
+      ],
+      "choices": {
+        "base": "same"
+      },
+      "result": {
+        "names": {
+          "lead": "lead-2",
+          "mix": "mix-2"
+        },
+        "notes": [
+          "link mix: mix-2: the link from beat is left out.",
+          "link mix: mix-2: the link from space is left out.",
+          "effect lead: lead-2 plays without tone and space."
+        ],
+        "text": [
+          "composition \"a\" { ample 4  tempo 120  master-seed 1 }",
+          "",
+          "midi-clip riff at 1 for 4 {",
+          "  notes \"1:0:1:60:100\"",
+          "}",
+          "",
+          "curve sweep {",
+          "  value auto(1:0, 5:1000)",
+          "}",
+          "",
+          "drums beat at 1 for 4 {",
+          "  pattern kick:x...x...x...x...",
+          "}",
+          "",
+          "synth lead {",
+          "  release 200 ms",
+          "  from riff.notes -> notes",
+          "}",
+          "",
+          "filter tone {",
+          "  cutoff 110 Hz + 1100 * sweep.level   # sweep.level opens it",
+          "  from lead.audio -> audio",
+          "}",
+          "",
+          "reverb space {",
+          "  mix 25 %",
+          "  from tone.audio -> audio",
+          "}",
+          "",
+          "mixer mix {",
+          "  gains \"0 -6 0 0\"",
+          "  pan \"c l c c\"",
+          "  from beat.audio -> audio1",
+          "  from space.audio -> audio2",
+          "  from mix-2.audio -> audio3",
+          "}",
+          "",
+          "master out {",
+          "  from mix.audio -> audio",
+          "}",
+          "",
+          "synth lead-2 {",
+          "  release 200 ms",
+          "  from riff.notes -> notes",
+          "}",
+          "",
+          "mixer mix-2 {",
+          "  gains \"-6 -6 0 0\"",
+          "  pan \"l l c c\"",
+          "  from lead-2.audio -> audio1",
+          "}",
+          ""
+        ]
+      }
+    },
+    {
+      "name": "an effect copied alone in the same song keeps its input and is not connected to the mixer",
+      "source": [
+        "composition \"a\" { ample 4  tempo 120  master-seed 1 }",
+        "",
+        "midi-clip riff at 1 for 4 {",
+        "  notes \"1:0:1:60:100\"",
+        "}",
+        "",
+        "curve sweep {",
+        "  value auto(1:0, 5:1000)",
+        "}",
+        "",
+        "drums beat at 1 for 4 {",
+        "  pattern kick:x...x...x...x...",
+        "}",
+        "",
+        "synth lead {",
+        "  release 200 ms",
+        "  from riff.notes -> notes",
+        "}",
+        "",
+        "filter tone {",
+        "  cutoff 110 Hz + 1100 * sweep.level   # sweep.level opens it",
+        "  from lead.audio -> audio",
+        "}",
+        "",
+        "reverb space {",
+        "  mix 25 %",
+        "  from tone.audio -> audio",
+        "}",
+        "",
+        "mixer mix {",
+        "  gains \"0 -6 0 0\"",
+        "  pan \"c l c c\"",
+        "  from beat.audio -> audio1",
+        "  from space.audio -> audio2",
+        "}",
+        "",
+        "master out {",
+        "  from mix.audio -> audio",
+        "}",
+        ""
+      ],
+      "blocks": [
+        "space"
+      ],
+      "choices": {
+        "base": "same"
+      },
+      "needs": [
+        "Notes riff own=true by lead",
+        "Control sweep own=true by tone",
+        "Sound lead own=true by tone",
+        "Sound tone own=true by space"
+      ],
+      "result": {
+        "names": {
+          "space": "space-2"
+        },
+        "notes": [
+          "lane space: space-2 is not connected: drag it to where it should sound."
+        ],
+        "text": [
+          "composition \"a\" { ample 4  tempo 120  master-seed 1 }",
+          "",
+          "midi-clip riff at 1 for 4 {",
+          "  notes \"1:0:1:60:100\"",
+          "}",
+          "",
+          "curve sweep {",
+          "  value auto(1:0, 5:1000)",
+          "}",
+          "",
+          "drums beat at 1 for 4 {",
+          "  pattern kick:x...x...x...x...",
+          "}",
+          "",
+          "synth lead {",
+          "  release 200 ms",
+          "  from riff.notes -> notes",
+          "}",
+          "",
+          "filter tone {",
+          "  cutoff 110 Hz + 1100 * sweep.level   # sweep.level opens it",
+          "  from lead.audio -> audio",
+          "}",
+          "",
+          "reverb space {",
+          "  mix 25 %",
+          "  from tone.audio -> audio",
+          "}",
+          "",
+          "mixer mix {",
+          "  gains \"0 -6 0 0\"",
+          "  pan \"c l c c\"",
+          "  from beat.audio -> audio1",
+          "  from space.audio -> audio2",
+          "}",
+          "",
+          "master out {",
+          "  from mix.audio -> audio",
+          "}",
+          "",
+          "reverb space-2 {",
+          "  mix 25 %",
+          "  from tone.audio -> audio",
+          "}",
+          ""
+        ]
+      }
+    },
+    {
+      "name": "a chain copied with its instrument gets one input in the mixer",
+      "source": [
+        "composition \"a\" { ample 4  tempo 120  master-seed 1 }",
+        "",
+        "midi-clip riff at 1 for 4 {",
+        "  notes \"1:0:1:60:100\"",
+        "}",
+        "",
+        "curve sweep {",
+        "  value auto(1:0, 5:1000)",
+        "}",
+        "",
+        "drums beat at 1 for 4 {",
+        "  pattern kick:x...x...x...x...",
+        "}",
+        "",
+        "synth lead {",
+        "  release 200 ms",
+        "  from riff.notes -> notes",
+        "}",
+        "",
+        "filter tone {",
+        "  cutoff 110 Hz + 1100 * sweep.level   # sweep.level opens it",
+        "  from lead.audio -> audio",
+        "}",
+        "",
+        "reverb space {",
+        "  mix 25 %",
+        "  from tone.audio -> audio",
+        "}",
+        "",
+        "mixer mix {",
+        "  gains \"0 -6 0 0\"",
+        "  pan \"c l c c\"",
+        "  from beat.audio -> audio1",
+        "  from space.audio -> audio2",
+        "}",
+        "",
+        "master out {",
+        "  from mix.audio -> audio",
+        "}",
+        ""
+      ],
+      "blocks": [
+        "lead",
+        "tone",
+        "space"
+      ],
+      "choices": {
+        "base": "same"
+      },
+      "result": {
+        "names": {
+          "lead": "lead-2",
+          "tone": "tone-2",
+          "space": "space-2"
+        },
+        "notes": [],
+        "text": [
+          "composition \"a\" { ample 4  tempo 120  master-seed 1 }",
+          "",
+          "midi-clip riff at 1 for 4 {",
+          "  notes \"1:0:1:60:100\"",
+          "}",
+          "",
+          "curve sweep {",
+          "  value auto(1:0, 5:1000)",
+          "}",
+          "",
+          "drums beat at 1 for 4 {",
+          "  pattern kick:x...x...x...x...",
+          "}",
+          "",
+          "synth lead {",
+          "  release 200 ms",
+          "  from riff.notes -> notes",
+          "}",
+          "",
+          "filter tone {",
+          "  cutoff 110 Hz + 1100 * sweep.level   # sweep.level opens it",
+          "  from lead.audio -> audio",
+          "}",
+          "",
+          "reverb space {",
+          "  mix 25 %",
+          "  from tone.audio -> audio",
+          "}",
+          "",
+          "mixer mix {",
+          "  gains \"0 -6 -6 0\"",
+          "  pan \"c l l c\"",
+          "  from beat.audio -> audio1",
+          "  from space.audio -> audio2",
+          "  from space-2.audio -> audio3",
+          "}",
+          "",
+          "master out {",
+          "  from mix.audio -> audio",
+          "}",
+          "",
+          "synth lead-2 {",
+          "  release 200 ms",
+          "  from riff.notes -> notes",
+          "}",
+          "",
+          "filter tone-2 {",
+          "  cutoff 110 Hz + 1100 * sweep.level   # sweep.level opens it",
+          "  from lead-2.audio -> audio",
+          "}",
+          "",
+          "reverb space-2 {",
+          "  mix 25 %",
+          "  from tone-2.audio -> audio",
+          "}",
+          ""
+        ]
+      }
+    },
+    {
+      "name": "a block that was cut and is pasted in its song goes back to the effect it played into",
+      "source": [
+        "composition \"a\" { ample 4  tempo 120  master-seed 1 }",
+        "",
+        "midi-clip riff at 1 for 4 {",
+        "  notes \"1:0:1:60:100\"",
+        "}",
+        "",
+        "curve sweep {",
+        "  value auto(1:0, 5:1000)",
+        "}",
+        "",
+        "drums beat at 1 for 4 {",
+        "  pattern kick:x...x...x...x...",
+        "}",
+        "",
+        "synth lead {",
+        "  release 200 ms",
+        "  from riff.notes -> notes",
+        "}",
+        "",
+        "filter tone {",
+        "  cutoff 110 Hz + 1100 * sweep.level   # sweep.level opens it",
+        "  from lead.audio -> audio",
+        "}",
+        "",
+        "reverb space {",
+        "  mix 25 %",
+        "  from tone.audio -> audio",
+        "}",
+        "",
+        "mixer mix {",
+        "  gains \"0 -6 0 0\"",
+        "  pan \"c l c c\"",
+        "  from beat.audio -> audio1",
+        "  from space.audio -> audio2",
+        "}",
+        "",
+        "master out {",
+        "  from mix.audio -> audio",
+        "}",
+        ""
+      ],
+      "blocks": [
+        "lead"
+      ],
+      "choices": {
+        "base": "same"
+      },
+      "target": [
+        "composition \"a\" { ample 4  tempo 120  master-seed 1 }",
+        "",
+        "midi-clip riff at 1 for 4 {",
+        "  notes \"1:0:1:60:100\"",
+        "}",
+        "",
+        "curve sweep {",
+        "  value auto(1:0, 5:1000)",
+        "}",
+        "",
+        "drums beat at 1 for 4 {",
+        "  pattern kick:x...x...x...x...",
+        "}",
+        "",
+        "filter tone {",
+        "  cutoff 110 Hz + 1100 * sweep.level   # sweep.level opens it",
+        "}",
+        "",
+        "reverb space {",
+        "  mix 25 %",
+        "  from tone.audio -> audio",
+        "}",
+        "",
+        "mixer mix {",
+        "  gains \"0 -6 0 0\"",
+        "  pan \"c l c c\"",
+        "  from beat.audio -> audio1",
+        "  from space.audio -> audio2",
+        "}",
+        "",
+        "master out {",
+        "  from mix.audio -> audio",
+        "}",
+        ""
+      ],
+      "result": {
+        "names": {
+          "lead": "lead"
+        },
+        "notes": [],
+        "text": [
+          "composition \"a\" { ample 4  tempo 120  master-seed 1 }",
+          "",
+          "midi-clip riff at 1 for 4 {",
+          "  notes \"1:0:1:60:100\"",
+          "}",
+          "",
+          "curve sweep {",
+          "  value auto(1:0, 5:1000)",
+          "}",
+          "",
+          "drums beat at 1 for 4 {",
+          "  pattern kick:x...x...x...x...",
+          "}",
+          "",
+          "filter tone {",
+          "  cutoff 110 Hz + 1100 * sweep.level   # sweep.level opens it",
+          "  from lead.audio -> audio",
+          "}",
+          "",
+          "reverb space {",
+          "  mix 25 %",
+          "  from tone.audio -> audio",
+          "}",
+          "",
+          "mixer mix {",
+          "  gains \"0 -6 0 0\"",
+          "  pan \"c l c c\"",
+          "  from beat.audio -> audio1",
+          "  from space.audio -> audio2",
+          "}",
+          "",
+          "master out {",
+          "  from mix.audio -> audio",
+          "}",
+          "",
+          "synth lead {",
+          "  release 200 ms",
+          "  from riff.notes -> notes",
+          "}",
+          ""
+        ]
+      }
+    },
+    {
+      "name": "in another song the sound goes into the mixer in front of the effects of the whole mix",
+      "source": [
+        "composition \"a\" { ample 4  tempo 120  master-seed 1 }",
+        "",
+        "drums beat at 1 for 4 {",
+        "  pattern kick:x...x...x...x...",
+        "}",
+        "",
+        "mixer mix {",
+        "  gains \"-3 0 0 0\"",
+        "  pan \"r c c c\"",
+        "  from beat.audio -> audio1",
+        "}",
+        "",
+        "master out {",
+        "  from mix.audio -> audio",
+        "}",
+        ""
+      ],
+      "blocks": [
+        "beat"
+      ],
+      "choices": {
+        "base": "other"
+      },
+      "needs": [],
+      "target": [
+        "composition \"b\" { ample 4  tempo 120  master-seed 1 }",
+        "",
+        "midi-clip riff at 1 for 4 {",
+        "  notes \"1:0:1:60:100\"",
+        "}",
+        "",
+        "synth bass {",
+        "  release 200 ms",
+        "  from riff.notes -> notes",
+        "}",
+        "",
+        "mixer mix {",
+        "  gains \"0 0 0 0\"",
+        "  pan \"c c c c\"",
+        "  from bass.audio -> audio1",
+        "}",
+        "",
+        "limiter last {",
+        "  from mix.audio -> audio",
+        "}",
+        "",
+        "master out {",
+        "  from last.audio -> audio",
+        "}",
+        ""
+      ],
+      "result": {
+        "names": {
+          "beat": "beat"
+        },
+        "notes": [],
+        "text": [
+          "composition \"b\" { ample 4  tempo 120  master-seed 1 }",
+          "",
+          "midi-clip riff at 1 for 4 {",
+          "  notes \"1:0:1:60:100\"",
+          "}",
+          "",
+          "synth bass {",
+          "  release 200 ms",
+          "  from riff.notes -> notes",
+          "}",
+          "",
+          "mixer mix {",
+          "  gains \"0 -3 0 0\"",
+          "  pan \"c r c c\"",
+          "  from bass.audio -> audio1",
+          "  from beat.audio -> audio2",
+          "}",
+          "",
+          "limiter last {",
+          "  from mix.audio -> audio",
+          "}",
+          "",
+          "master out {",
+          "  from last.audio -> audio",
+          "}",
+          "",
+          "drums beat at 1 for 4 {",
+          "  pattern kick:x...x...x...x...",
+          "}",
+          ""
+        ]
+      }
+    },
+    {
+      "name": "a cut that is pasted in the song it left gives the song back as it was",
+      "source": [
+        "composition \"a\" { ample 4  tempo 120  master-seed 1 }",
+        "",
+        "midi-clip riff at 1 for 4 {",
+        "  notes \"1:0:1:60:100\"",
+        "}",
+        "",
+        "curve sweep {",
+        "  value auto(1:0, 5:1000)",
+        "}",
+        "",
+        "drums beat at 1 for 4 {",
+        "  pattern kick:x...x...x...x...",
+        "}",
+        "",
+        "synth lead {",
+        "  release 200 ms",
+        "  from riff.notes -> notes",
+        "}",
+        "",
+        "filter tone {",
+        "  cutoff 110 Hz + 1100 * sweep.level   # sweep.level opens it",
+        "  from lead.audio -> audio",
+        "}",
+        "",
+        "reverb space {",
+        "  mix 25 %",
+        "  from tone.audio -> audio",
+        "}",
+        "",
+        "mixer mix {",
+        "  gains \"0 -6 0 0\"",
+        "  pan \"c l c c\"",
+        "  from beat.audio -> audio1",
+        "  from space.audio -> audio2",
+        "}",
+        "",
+        "master out {",
+        "  from mix.audio -> audio",
+        "}",
+        ""
+      ],
+      "blocks": [
+        "lead"
+      ],
+      "choices": {
+        "base": "same"
+      },
+      "afterCut": true,
+      "target": [
+        "composition \"a\" { ample 4  tempo 120  master-seed 1 }",
+        "",
+        "midi-clip riff at 1 for 4 {",
+        "  notes \"1:0:1:60:100\"",
+        "}",
+        "",
+        "curve sweep {",
+        "  value auto(1:0, 5:1000)",
+        "}",
+        "",
+        "drums beat at 1 for 4 {",
+        "  pattern kick:x...x...x...x...",
+        "}",
+        "",
+        "filter tone {",
+        "  cutoff 110 Hz + 1100 * sweep.level   # sweep.level opens it",
+        "}",
+        "",
+        "reverb space {",
+        "  mix 25 %",
+        "  from tone.audio -> audio",
+        "}",
+        "",
+        "mixer mix {",
+        "  gains \"0 -6 0 0\"",
+        "  pan \"c l c c\"",
+        "  from beat.audio -> audio1",
+        "  from space.audio -> audio2",
+        "}",
+        "",
+        "master out {",
+        "  from mix.audio -> audio",
+        "}",
+        ""
+      ],
+      "result": {
+        "names": {
+          "lead": "lead"
+        },
+        "notes": [],
+        "text": [
+          "composition \"a\" { ample 4  tempo 120  master-seed 1 }",
+          "",
+          "midi-clip riff at 1 for 4 {",
+          "  notes \"1:0:1:60:100\"",
+          "}",
+          "",
+          "curve sweep {",
+          "  value auto(1:0, 5:1000)",
+          "}",
+          "",
+          "drums beat at 1 for 4 {",
+          "  pattern kick:x...x...x...x...",
+          "}",
+          "",
+          "synth lead {",
+          "  release 200 ms",
+          "  from riff.notes -> notes",
+          "}",
+          "",
+          "filter tone {",
+          "  cutoff 110 Hz + 1100 * sweep.level   # sweep.level opens it",
+          "  from lead.audio -> audio",
+          "}",
+          "",
+          "reverb space {",
+          "  mix 25 %",
+          "  from tone.audio -> audio",
+          "}",
+          "",
+          "mixer mix {",
+          "  gains \"0 -6 0 0\"",
+          "  pan \"c l c c\"",
+          "  from beat.audio -> audio1",
+          "  from space.audio -> audio2",
+          "}",
+          "",
+          "master out {",
+          "  from mix.audio -> audio",
+          "}",
+          ""
+        ]
+      }
+    },
+    {
+      "name": "a cut that is pasted once more is a copy",
+      "source": [
+        "composition \"a\" { ample 4  tempo 120  master-seed 1 }",
+        "",
+        "midi-clip riff at 1 for 4 {",
+        "  notes \"1:0:1:60:100\"",
+        "}",
+        "",
+        "curve sweep {",
+        "  value auto(1:0, 5:1000)",
+        "}",
+        "",
+        "drums beat at 1 for 4 {",
+        "  pattern kick:x...x...x...x...",
+        "}",
+        "",
+        "synth lead {",
+        "  release 200 ms",
+        "  from riff.notes -> notes",
+        "}",
+        "",
+        "filter tone {",
+        "  cutoff 110 Hz + 1100 * sweep.level   # sweep.level opens it",
+        "  from lead.audio -> audio",
+        "}",
+        "",
+        "reverb space {",
+        "  mix 25 %",
+        "  from tone.audio -> audio",
+        "}",
+        "",
+        "mixer mix {",
+        "  gains \"0 -6 0 0\"",
+        "  pan \"c l c c\"",
+        "  from beat.audio -> audio1",
+        "  from space.audio -> audio2",
+        "}",
+        "",
+        "master out {",
+        "  from mix.audio -> audio",
+        "}",
+        ""
+      ],
+      "blocks": [
+        "lead"
+      ],
+      "choices": {
+        "base": "same"
+      },
+      "afterCut": [
+        "composition \"a\" { ample 4  tempo 120  master-seed 1 }",
+        "",
+        "midi-clip riff at 1 for 4 {",
+        "  notes \"1:0:1:60:100\"",
+        "}",
+        "",
+        "curve sweep {",
+        "  value auto(1:0, 5:1000)",
+        "}",
+        "",
+        "drums beat at 1 for 4 {",
+        "  pattern kick:x...x...x...x...",
+        "}",
+        "",
+        "filter tone {",
+        "  cutoff 110 Hz + 1100 * sweep.level   # sweep.level opens it",
+        "}",
+        "",
+        "reverb space {",
+        "  mix 25 %",
+        "  from tone.audio -> audio",
+        "}",
+        "",
+        "mixer mix {",
+        "  gains \"0 -6 0 0\"",
+        "  pan \"c l c c\"",
+        "  from beat.audio -> audio1",
+        "  from space.audio -> audio2",
+        "}",
+        "",
+        "master out {",
+        "  from mix.audio -> audio",
+        "}",
+        ""
+      ],
+      "target": [
+        "composition \"a\" { ample 4  tempo 120  master-seed 1 }",
+        "",
+        "midi-clip riff at 1 for 4 {",
+        "  notes \"1:0:1:60:100\"",
+        "}",
+        "",
+        "curve sweep {",
+        "  value auto(1:0, 5:1000)",
+        "}",
+        "",
+        "drums beat at 1 for 4 {",
+        "  pattern kick:x...x...x...x...",
+        "}",
+        "",
+        "synth lead {",
+        "  release 200 ms",
+        "  from riff.notes -> notes",
+        "}",
+        "",
+        "filter tone {",
+        "  cutoff 110 Hz + 1100 * sweep.level   # sweep.level opens it",
+        "  from lead.audio -> audio",
+        "}",
+        "",
+        "reverb space {",
+        "  mix 25 %",
+        "  from tone.audio -> audio",
+        "}",
+        "",
+        "mixer mix {",
+        "  gains \"0 -6 0 0\"",
+        "  pan \"c l c c\"",
+        "  from beat.audio -> audio1",
+        "  from space.audio -> audio2",
+        "}",
+        "",
+        "master out {",
+        "  from mix.audio -> audio",
+        "}",
+        ""
+      ],
+      "result": {
+        "names": {
+          "lead": "lead-2"
+        },
+        "notes": [
+          "effect lead: lead-2 plays without tone and space."
+        ],
+        "text": [
+          "composition \"a\" { ample 4  tempo 120  master-seed 1 }",
+          "",
+          "midi-clip riff at 1 for 4 {",
+          "  notes \"1:0:1:60:100\"",
+          "}",
+          "",
+          "curve sweep {",
+          "  value auto(1:0, 5:1000)",
+          "}",
+          "",
+          "drums beat at 1 for 4 {",
+          "  pattern kick:x...x...x...x...",
+          "}",
+          "",
+          "synth lead {",
+          "  release 200 ms",
+          "  from riff.notes -> notes",
+          "}",
+          "",
+          "filter tone {",
+          "  cutoff 110 Hz + 1100 * sweep.level   # sweep.level opens it",
+          "  from lead.audio -> audio",
+          "}",
+          "",
+          "reverb space {",
+          "  mix 25 %",
+          "  from tone.audio -> audio",
+          "}",
+          "",
+          "mixer mix {",
+          "  gains \"0 -6 -6 0\"",
+          "  pan \"c l l c\"",
+          "  from beat.audio -> audio1",
+          "  from space.audio -> audio2",
+          "  from lead-2.audio -> audio3",
+          "}",
+          "",
+          "master out {",
+          "  from mix.audio -> audio",
+          "}",
+          "",
+          "synth lead-2 {",
+          "  release 200 ms",
+          "  from riff.notes -> notes",
+          "}",
+          ""
+        ]
+      }
+    },
+    {
+      "name": "in a song without a mixer a new one comes in front of the effects of the whole mix, and takes what they had",
+      "source": [
+        "composition \"a\" { ample 4  tempo 120  master-seed 1 }",
+        "",
+        "drums beat at 1 for 4 {",
+        "  pattern kick:x...x...x...x...",
+        "}",
+        "",
+        "mixer mix {",
+        "  gains \"-3 0 0 0\"",
+        "  pan \"r c c c\"",
+        "  from beat.audio -> audio1",
+        "}",
+        "",
+        "master out {",
+        "  from mix.audio -> audio",
+        "}",
+        ""
+      ],
+      "blocks": [
+        "beat"
+      ],
+      "choices": {
+        "base": "other"
+      },
+      "target": [
+        "composition \"b\" { ample 4  tempo 120  master-seed 1 }",
+        "",
+        "midi-clip riff at 1 for 4 {",
+        "  notes \"1:0:1:60:100\"",
+        "}",
+        "",
+        "synth bass {",
+        "  release 200 ms",
+        "  from riff.notes -> notes",
+        "}",
+        "",
+        "limiter last {",
+        "  from bass.audio -> audio",
+        "}",
+        "",
+        "master out {",
+        "  from last.audio -> audio",
+        "}",
+        ""
+      ],
+      "result": {
+        "names": {
+          "beat": "beat"
+        },
+        "notes": [],
+        "mixer": "out-mix"
+      }
+    },
+    {
+      "name": "in another song the last bus is as good as a mixer",
+      "source": [
+        "composition \"a\" { ample 4  tempo 120  master-seed 1 }",
+        "",
+        "drums beat at 1 for 4 {",
+        "  pattern kick:x...x...x...x...",
+        "}",
+        "",
+        "mixer mix {",
+        "  gains \"-3 0 0 0\"",
+        "  pan \"r c c c\"",
+        "  from beat.audio -> audio1",
+        "}",
+        "",
+        "master out {",
+        "  from mix.audio -> audio",
+        "}",
+        ""
+      ],
+      "blocks": [
+        "beat"
+      ],
+      "choices": {
+        "base": "other"
+      },
+      "target": [
+        "composition \"b\" { ample 4  tempo 120  master-seed 1 }",
+        "",
+        "midi-clip riff at 1 for 4 {",
+        "  notes \"1:0:1:60:100\"",
+        "}",
+        "",
+        "synth bass {",
+        "  release 200 ms",
+        "  from riff.notes -> notes",
+        "}",
+        "",
+        "bus mix {",
+        "  gains \"0 0 0 0\"",
+        "  pan \"c c c c\"",
+        "  from bass.audio -> audio1",
+        "}",
+        "",
+        "limiter last {",
+        "  from mix.audio -> audio",
+        "}",
+        "",
+        "master out {",
+        "  from last.audio -> audio",
+        "}",
+        ""
+      ],
+      "result": {
+        "names": {
+          "beat": "beat"
+        },
+        "notes": [],
+        "text": [
+          "composition \"b\" { ample 4  tempo 120  master-seed 1 }",
+          "",
+          "midi-clip riff at 1 for 4 {",
+          "  notes \"1:0:1:60:100\"",
+          "}",
+          "",
+          "synth bass {",
+          "  release 200 ms",
+          "  from riff.notes -> notes",
+          "}",
+          "",
+          "bus mix {",
+          "  gains \"0 -3 0 0\"",
+          "  pan \"c r c c\"",
+          "  from bass.audio -> audio1",
+          "  from beat.audio -> audio2",
+          "}",
+          "",
+          "limiter last {",
+          "  from mix.audio -> audio",
+          "}",
+          "",
+          "master out {",
+          "  from last.audio -> audio",
+          "}",
+          "",
+          "drums beat at 1 for 4 {",
+          "  pattern kick:x...x...x...x...",
+          "}",
+          ""
+        ]
+      }
+    },
+    {
+      "name": "a component is not used by a block that only has its name",
+      "source": [
+        "composition \"a\" { ample 4  tempo 120  master-seed 1 }",
+        "",
+        "component Lead version 1.0.0 {",
+        "  id \"com.demo.lead\"",
+        "  input source: Notes",
+        "  output notes: Notes",
+        "  process {",
+        "    emit source |> transpose(12st)",
+        "  }",
+        "}",
+        "",
+        "midi-clip riff at 1 for 4 {",
+        "  notes \"1:0:1:60:100\"",
+        "}",
+        "",
+        "synth Lead {",
+        "  release 200 ms",
+        "  from riff.notes -> notes",
+        "}",
+        ""
+      ],
+      "blocks": [
+        "Lead"
+      ],
+      "choices": {
+        "base": "other",
+        "lane": false
+      },
+      "target": [
+        "composition \"b\" { ample 4  tempo 120  master-seed 1 }",
+        "",
+        "component Lead version 1.0.0 {",
+        "  id \"com.demo.lead\"",
+        "  input source: Notes",
+        "  output notes: Notes",
+        "  process {",
+        "    emit source |> transpose(7st)",
+        "  }",
+        "}",
+        ""
+      ],
+      "result": {
+        "names": {
+          "riff": "riff",
+          "Lead": "Lead"
+        },
+        "notes": [],
+        "text": [
+          "composition \"b\" { ample 4  tempo 120  master-seed 1 }",
+          "",
+          "component Lead version 1.0.0 {",
+          "  id \"com.demo.lead\"",
+          "  input source: Notes",
+          "  output notes: Notes",
+          "  process {",
+          "    emit source |> transpose(7st)",
+          "  }",
+          "}",
+          "",
+          "midi-clip riff at 1 for 4 {",
+          "  notes \"1:0:1:60:100\"",
+          "}",
+          "",
+          "synth Lead {",
+          "  release 200 ms",
+          "  from riff.notes -> notes",
+          "}",
+          ""
+        ]
+      }
+    },
+    {
+      "name": "a link and a value that read a block that is not in the copied text go, and are named, also when the song has a block with that name",
+      "source": [
+        "synth lead {",
+        "  from riff.notes -> notes",
+        "}",
+        "",
+        "filter tone {",
+        "  cutoff 110 Hz + 1100 * sweep.level",
+        "  from lead.audio -> audio",
+        "}",
+        ""
+      ],
+      "blocks": [
+        "lead",
+        "tone"
+      ],
+      "choices": {
+        "base": "outside"
+      },
+      "target": [
+        "composition \"b\" { ample 4  tempo 120  master-seed 1 }",
+        "",
+        "midi-clip riff at 1 for 4 {",
+        "  notes \"1:0:1:60:100\"",
+        "}",
+        "",
+        "curve sweep {",
+        "  value auto(1:0, 5:1000)",
+        "}",
+        ""
+      ],
+      "result": {
+        "names": {
+          "lead": "lead",
+          "tone": "tone"
+        },
+        "notes": [
+          "link lead: lead: the link from riff is left out.",
+          "value tone: tone: cutoff is left out, it reads sweep."
+        ],
+        "text": [
+          "composition \"b\" { ample 4  tempo 120  master-seed 1 }",
+          "",
+          "midi-clip riff at 1 for 4 {",
+          "  notes \"1:0:1:60:100\"",
+          "}",
+          "",
+          "curve sweep {",
+          "  value auto(1:0, 5:1000)",
+          "}",
+          "",
+          "synth lead {",
+          "}",
+          "",
+          "filter tone {",
+          "  from lead.audio -> audio",
+          "}",
+          ""
+        ]
+      }
+    },
+    {
+      "name": "text from outside comes without the paths that leave the project",
+      "source": [
+        "import-audio hit {",
+        "  file ../../hit.wav",
+        "  gain -3 dB",
+        "}",
+        ""
+      ],
+      "blocks": [
+        "hit"
+      ],
+      "choices": {
+        "base": "outside"
+      },
+      "target": [
+        "composition \"b\" { ample 4  tempo 120  master-seed 1 }",
+        "",
+        "midi-clip riff at 1 for 4 {",
+        "  notes \"1:0:1:60:100\"",
+        "}",
+        ""
+      ],
+      "result": {
+        "names": {
+          "hit": "hit"
+        },
+        "notes": [
+          "file hit: hit: file is left out, it names a place outside the project."
+        ],
+        "text": [
+          "composition \"b\" { ample 4  tempo 120  master-seed 1 }",
+          "",
+          "midi-clip riff at 1 for 4 {",
+          "  notes \"1:0:1:60:100\"",
+          "}",
+          "",
+          "import-audio hit {",
+          "  gain -3 dB",
+          "}",
+          ""
+        ]
+      }
+    },
+    {
+      "name": "a helper with the name of a parameter or a block is not taken along",
+      "source": [
+        "composition \"a\" { ample 4  tempo 120  master-seed 1 }",
+        "",
+        "helper release(Notes n) -> Notes { n |> transpose(12st) }",
+        "",
+        "helper lead(Notes n) -> Notes { n |> transpose(7st) }",
+        "",
+        "midi-clip riff at 1 for 4 {",
+        "  notes \"1:0:1:60:100\"",
+        "}",
+        "",
+        "synth lead {",
+        "  release 200 ms",
+        "  from riff.notes -> notes",
+        "}",
+        ""
+      ],
+      "blocks": [
+        "lead"
+      ],
+      "choices": {
+        "base": "other",
+        "lane": false
+      },
+      "target": [
+        "composition \"b\" { ample 4  tempo 120  master-seed 1 }",
+        ""
+      ],
+      "result": {
+        "names": {
+          "riff": "riff",
+          "lead": "lead"
+        },
+        "notes": [],
+        "text": [
+          "composition \"b\" { ample 4  tempo 120  master-seed 1 }",
+          "",
+          "midi-clip riff at 1 for 4 {",
+          "  notes \"1:0:1:60:100\"",
+          "}",
+          "",
+          "synth lead {",
+          "  release 200 ms",
+          "  from riff.notes -> notes",
+          "}",
+          ""
+        ]
+      }
+    },
+    {
+      "name": "a value that reads a block that is not taken along goes, and is named",
+      "source": [
+        "composition \"a\" { ample 4  tempo 120  master-seed 1 }",
+        "",
+        "curve sweep {",
+        "  value auto(1:0, 5:1000)",
+        "}",
+        "",
+        "filter tone {",
+        "  cutoff 110 Hz + 1100 * sweep.level   # sweep.level opens it",
+        "}",
+        ""
+      ],
+      "blocks": [
+        "tone"
+      ],
+      "choices": {
+        "base": "other",
+        "blocks": {
+          "sweep": false
+        }
+      },
+      "target": [
+        "composition \"b\" { ample 4  tempo 120  master-seed 1 }",
+        "",
+        "midi-clip riff at 1 for 4 {",
+        "  notes \"1:0:1:60:100\"",
+        "}",
+        ""
+      ],
+      "needs": [
+        "Control sweep own=true by tone"
+      ],
+      "result": {
+        "names": {
+          "tone": "tone"
+        },
+        "notes": [
+          "value tone: tone: cutoff is left out, it reads sweep."
+        ],
+        "text": [
+          "composition \"b\" { ample 4  tempo 120  master-seed 1 }",
+          "",
+          "midi-clip riff at 1 for 4 {",
+          "  notes \"1:0:1:60:100\"",
+          "}",
+          "",
+          "filter tone {",
+          "}",
+          ""
+        ]
+      }
+    },
+    {
+      "name": "a link from a block that is not in the copy goes, and is named, also when the song has a block with that name",
+      "source": [
+        "composition \"a\" { ample 4  tempo 120  master-seed 1 }",
+        "",
+        "drums beat at 1 for 4 {",
+        "  pattern kick:x...x...x...x...",
+        "}",
+        "",
+        "reverb hall {",
+        "  mix 25 %",
+        "  from beat.audio -> audio",
+        "}",
+        ""
+      ],
+      "blocks": [
+        "hall"
+      ],
+      "choices": {
+        "base": "other",
+        "lane": false
+      },
+      "target": [
+        "composition \"b\" { ample 4  tempo 120  master-seed 1 }",
+        "",
+        "drums beat at 1 for 4 {",
+        "  pattern kick:x...x...x...x...",
+        "}",
+        ""
+      ],
+      "needs": [
+        "Sound beat own=true by hall"
+      ],
+      "result": {
+        "names": {
+          "hall": "hall"
+        },
+        "notes": [
+          "link hall: hall: the link from beat is left out."
+        ],
+        "text": [
+          "composition \"b\" { ample 4  tempo 120  master-seed 1 }",
+          "",
+          "drums beat at 1 for 4 {",
+          "  pattern kick:x...x...x...x...",
+          "}",
+          "",
+          "reverb hall {",
+          "  mix 25 %",
+          "}",
+          ""
+        ]
+      }
+    },
+    {
+      "name": "a master stays when the song has one",
+      "source": [
+        "composition \"a\" { ample 4  tempo 120  master-seed 1 }",
+        "",
+        "midi-clip riff at 1 for 4 {",
+        "  notes \"1:0:1:60:100\"",
+        "}",
+        "",
+        "curve sweep {",
+        "  value auto(1:0, 5:1000)",
+        "}",
+        "",
+        "drums beat at 1 for 4 {",
+        "  pattern kick:x...x...x...x...",
+        "}",
+        "",
+        "synth lead {",
+        "  release 200 ms",
+        "  from riff.notes -> notes",
+        "}",
+        "",
+        "filter tone {",
+        "  cutoff 110 Hz + 1100 * sweep.level   # sweep.level opens it",
+        "  from lead.audio -> audio",
+        "}",
+        "",
+        "reverb space {",
+        "  mix 25 %",
+        "  from tone.audio -> audio",
+        "}",
+        "",
+        "mixer mix {",
+        "  gains \"0 -6 0 0\"",
+        "  pan \"c l c c\"",
+        "  from beat.audio -> audio1",
+        "  from space.audio -> audio2",
+        "}",
+        "",
+        "master out {",
+        "  from mix.audio -> audio",
+        "}",
+        ""
+      ],
+      "blocks": [
+        "mix",
+        "out"
+      ],
+      "choices": {
+        "base": "same"
+      },
+      "needs": [
+        "Notes riff own=true by lead",
+        "Control sweep own=true by tone",
+        "Sound beat own=true by mix",
+        "Sound lead own=true by tone",
+        "Sound tone own=true by space",
+        "Sound space own=true by mix"
+      ],
+      "result": {
+        "names": {
+          "mix": "mix-2"
+        },
+        "notes": [
+          "master out: out is left out: the song has the master out.",
+          "link mix: mix-2: the link from beat is left out.",
+          "link mix: mix-2: the link from space is left out."
+        ],
+        "text": [
+          "composition \"a\" { ample 4  tempo 120  master-seed 1 }",
+          "",
+          "midi-clip riff at 1 for 4 {",
+          "  notes \"1:0:1:60:100\"",
+          "}",
+          "",
+          "curve sweep {",
+          "  value auto(1:0, 5:1000)",
+          "}",
+          "",
+          "drums beat at 1 for 4 {",
+          "  pattern kick:x...x...x...x...",
+          "}",
+          "",
+          "synth lead {",
+          "  release 200 ms",
+          "  from riff.notes -> notes",
+          "}",
+          "",
+          "filter tone {",
+          "  cutoff 110 Hz + 1100 * sweep.level   # sweep.level opens it",
+          "  from lead.audio -> audio",
+          "}",
+          "",
+          "reverb space {",
+          "  mix 25 %",
+          "  from tone.audio -> audio",
+          "}",
+          "",
+          "mixer mix {",
+          "  gains \"0 -6 0 0\"",
+          "  pan \"c l c c\"",
+          "  from beat.audio -> audio1",
+          "  from space.audio -> audio2",
+          "  from mix-2.audio -> audio3",
+          "}",
+          "",
+          "master out {",
+          "  from mix.audio -> audio",
+          "}",
+          "",
+          "mixer mix-2 {",
+          "  gains \"0 -6 0 0\"",
+          "  pan \"c l c c\"",
+          "}",
+          ""
+        ]
+      }
+    },
+    {
+      "name": "only a master cannot be pasted into a song that has one",
+      "source": [
+        "composition \"a\" { ample 4  tempo 120  master-seed 1 }",
+        "",
+        "midi-clip riff at 1 for 4 {",
+        "  notes \"1:0:1:60:100\"",
+        "}",
+        "",
+        "curve sweep {",
+        "  value auto(1:0, 5:1000)",
+        "}",
+        "",
+        "drums beat at 1 for 4 {",
+        "  pattern kick:x...x...x...x...",
+        "}",
+        "",
+        "synth lead {",
+        "  release 200 ms",
+        "  from riff.notes -> notes",
+        "}",
+        "",
+        "filter tone {",
+        "  cutoff 110 Hz + 1100 * sweep.level   # sweep.level opens it",
+        "  from lead.audio -> audio",
+        "}",
+        "",
+        "reverb space {",
+        "  mix 25 %",
+        "  from tone.audio -> audio",
+        "}",
+        "",
+        "mixer mix {",
+        "  gains \"0 -6 0 0\"",
+        "  pan \"c l c c\"",
+        "  from beat.audio -> audio1",
+        "  from space.audio -> audio2",
+        "}",
+        "",
+        "master out {",
+        "  from mix.audio -> audio",
+        "}",
+        ""
+      ],
+      "blocks": [
+        "out"
+      ],
+      "choices": {
+        "base": "same"
+      },
+      "result": {
+        "error": "The song has a master already.",
+        "notes": [
+          "master out: out is left out: the song has the master out."
+        ]
+      }
+    },
+    {
+      "name": "a block that is not there gives nothing",
+      "source": [
+        "composition \"a\" { ample 4  tempo 120  master-seed 1 }",
+        "",
+        "midi-clip riff at 1 for 4 {",
+        "  notes \"1:0:1:60:100\"",
+        "}",
+        "",
+        "curve sweep {",
+        "  value auto(1:0, 5:1000)",
+        "}",
+        "",
+        "drums beat at 1 for 4 {",
+        "  pattern kick:x...x...x...x...",
+        "}",
+        "",
+        "synth lead {",
+        "  release 200 ms",
+        "  from riff.notes -> notes",
+        "}",
+        "",
+        "filter tone {",
+        "  cutoff 110 Hz + 1100 * sweep.level   # sweep.level opens it",
+        "  from lead.audio -> audio",
+        "}",
+        "",
+        "reverb space {",
+        "  mix 25 %",
+        "  from tone.audio -> audio",
+        "}",
+        "",
+        "mixer mix {",
+        "  gains \"0 -6 0 0\"",
+        "  pan \"c l c c\"",
+        "  from beat.audio -> audio1",
+        "  from space.audio -> audio2",
+        "}",
+        "",
+        "master out {",
+        "  from mix.audio -> audio",
+        "}",
+        ""
+      ],
+      "blocks": [
+        "nothing"
+      ],
+      "choices": {
+        "base": "same"
+      },
+      "needs": [],
+      "result": {
+        "error": "There are no blocks to paste.",
+        "notes": []
+      }
+    },
+    {
+      "name": "blocks of a newer version are refused in an older song",
+      "source": [
+        "composition \"a\" { ample 4  tempo 120  master-seed 1 }",
+        "",
+        "drums beat at 1 for 4 {",
+        "  pattern kick:x...x...x...x...",
+        "}",
+        ""
+      ],
+      "blocks": [
+        "beat"
+      ],
+      "choices": {
+        "base": "other"
+      },
+      "target": [
+        "composition \"b\" { ample 3  tempo 120  master-seed 1 }",
+        ""
+      ],
+      "needs": [],
+      "result": {
+        "error": "The copied blocks are ample 4 and this song is ample 3. Migrate this song first.",
+        "notes": []
+      }
+    },
+    {
+      "name": "a helper comes along, and gets another name when the song has another one under its name",
+      "source": [
+        "composition \"a\" { ample 4  tempo 120  master-seed 1 }",
+        "",
+        "helper up(Notes n) -> Notes { n |> transpose(12st) }",
+        "",
+        "midi-clip riff at 1 for 4 {",
+        "  notes \"1:0:1:60:100\"",
+        "}",
+        "",
+        "midi-clip high at 1 for 4 {",
+        "  notes up(riff.notes)",
+        "}",
+        ""
+      ],
+      "blocks": [
+        "high"
+      ],
+      "choices": {
+        "base": "other"
+      },
+      "target": [
+        "composition \"b\" { ample 4  tempo 120  master-seed 1 }",
+        "",
+        "helper up(Notes n) -> Notes { n |> transpose(7st) }",
+        ""
+      ],
+      "needs": [
+        "Notes riff own=true by high"
+      ],
+      "result": {
+        "names": {
+          "riff": "riff",
+          "high": "high"
+        },
+        "notes": [
+          "name: up is up2 here: the song has another up."
+        ],
+        "text": [
+          "composition \"b\" { ample 4  tempo 120  master-seed 1 }",
+          "",
+          "helper up(Notes n) -> Notes { n |> transpose(7st) }",
+          "",
+          "helper up2(Notes n) -> Notes { n |> transpose(12st) }",
+          "",
+          "midi-clip riff at 1 for 4 {",
+          "  notes \"1:0:1:60:100\"",
+          "}",
+          "",
+          "midi-clip high at 1 for 4 {",
+          "  notes up2(riff.notes)",
+          "}",
+          ""
+        ]
+      }
+    },
+    {
+      "name": "a helper that the song has already is not written again",
+      "source": [
+        "composition \"a\" { ample 4  tempo 120  master-seed 1 }",
+        "",
+        "helper up(Notes n) -> Notes { n |> transpose(12st) }",
+        "",
+        "midi-clip riff at 1 for 4 {",
+        "  notes \"1:0:1:60:100\"",
+        "}",
+        "",
+        "midi-clip high at 1 for 4 {",
+        "  notes up(riff.notes)",
+        "}",
+        ""
+      ],
+      "blocks": [
+        "high"
+      ],
+      "choices": {
+        "base": "other"
+      },
+      "target": [
+        "composition \"b\" { ample 4  tempo 120  master-seed 1 }",
+        "",
+        "helper up(Notes n) -> Notes { n |> transpose(12st) }",
+        ""
+      ],
+      "result": {
+        "names": {
+          "riff": "riff",
+          "high": "high"
+        },
+        "notes": [],
+        "text": [
+          "composition \"b\" { ample 4  tempo 120  master-seed 1 }",
+          "",
+          "helper up(Notes n) -> Notes { n |> transpose(12st) }",
+          "",
+          "midi-clip riff at 1 for 4 {",
+          "  notes \"1:0:1:60:100\"",
+          "}",
+          "",
+          "midi-clip high at 1 for 4 {",
+          "  notes up(riff.notes)",
+          "}",
+          ""
+        ]
+      }
+    },
+    {
+      "name": "another tempo names the times that do not follow it",
+      "source": [
+        "composition \"a\" { ample 4  tempo 120  master-seed 1 }",
+        "",
+        "midi-clip riff at 1 for 4 {",
+        "  notes \"1:0:1:60:100\"",
+        "}",
+        "",
+        "synth lead {",
+        "  release 200 ms",
+        "  from riff.notes -> notes",
+        "}",
+        ""
+      ],
+      "blocks": [
+        "lead"
+      ],
+      "choices": {
+        "base": "other",
+        "lane": false
+      },
+      "target": [
+        "composition \"b\" { ample 4  tempo 90  master-seed 1 }",
+        ""
+      ],
+      "result": {
+        "names": {
+          "riff": "riff",
+          "lead": "lead"
+        },
+        "notes": [
+          "tempo: The blocks come from 120 BPM and this song is 90 BPM. These times stay as they are: lead release 200 ms."
+        ],
+        "text": [
+          "composition \"b\" { ample 4  tempo 90  master-seed 1 }",
+          "",
+          "midi-clip riff at 1 for 4 {",
+          "  notes \"1:0:1:60:100\"",
+          "}",
+          "",
+          "synth lead {",
+          "  release 200 ms",
+          "  from riff.notes -> notes",
+          "}",
+          ""
+        ]
+      }
+    },
+    {
+      "name": "in another meter the notes keep their beats, and a note over a bar line is tied",
+      "source": [
+        "composition \"a\" { ample 4  tempo 120  master-seed 1 }",
+        "",
+        "midi-clip riff at 1 for 4 {",
+        "  notes \"1:0:1:60:100 1:2:2:62:90 2:0:1:64:80\"",
+        "}",
+        ""
+      ],
+      "blocks": [
+        "riff"
+      ],
+      "choices": {
+        "base": "other"
+      },
+      "target": [
+        "composition \"b\" { ample 4  tempo 120  meter 3/4  master-seed 1 }",
+        ""
+      ],
+      "result": {
+        "names": {
+          "riff": "riff"
+        },
+        "notes": [
+          "meter: The meter differs. The notes of riff keep their beats, in the bars of this song."
+        ],
+        "text": [
+          "composition \"b\" { ample 4  tempo 120  meter 3/4  master-seed 1 }",
+          "",
+          "midi-clip riff at 1 for 4 {",
+          "  notes \"1:0:1:60:100 1:2:1:62:90;tie=1000000 2:0:1:62:90;tie=1000000 2:1:1:64:80\"",
+          "}",
+          ""
+        ]
+      }
+    },
+    {
+      "name": "all parts move together to the chosen bar",
+      "source": [
+        "composition \"a\" { ample 4  tempo 120  master-seed 1 }",
+        "",
+        "midi-clip riff at 3 for 4 {",
+        "  notes \"1:0:1:60:100\"",
+        "}",
+        "",
+        "midi-clip answer at 5 for 4 {",
+        "  notes riff.notes |> transpose(+12)   # riff.notes an octave up",
+        "}",
+        ""
+      ],
+      "blocks": [
+        "riff",
+        "answer"
+      ],
+      "choices": {
+        "base": "other",
+        "at": 9
+      },
+      "target": [
+        "composition \"b\" { ample 4  tempo 120  master-seed 1 }",
+        ""
+      ],
+      "result": {
+        "names": {
+          "riff": "riff",
+          "answer": "answer"
+        },
+        "notes": [],
+        "text": [
+          "composition \"b\" { ample 4  tempo 120  master-seed 1 }",
+          "",
+          "midi-clip riff at 9 for 4 {",
+          "  notes \"1:0:1:60:100\"",
+          "}",
+          "",
+          "midi-clip answer at 11 for 4 {",
+          "  notes riff.notes |> transpose(+12)   # riff.notes an octave up",
+          "}",
+          ""
+        ]
+      }
+    },
+    {
+      "name": "the places on the board move a little, and further when a block is there",
+      "source": [
+        "composition \"a\" { ample 4  tempo 120  master-seed 1 }",
+        "",
+        "drums beat at 1 for 4 {",
+        "  pattern kick:x...x...x...x...",
+        "}",
+        "",
+        "layout beat 40 40",
+        "layout other 70 70",
+        ""
+      ],
+      "blocks": [
+        "beat"
+      ],
+      "choices": {
+        "base": "other"
+      },
+      "target": [
+        "composition \"b\" { ample 4  tempo 120  master-seed 1 }",
+        "",
+        "midi-clip riff at 1 for 4 {",
+        "  notes \"1:0:1:60:100\"",
+        "}",
+        "",
+        "layout riff 70 70",
+        ""
+      ],
+      "result": {
+        "names": {
+          "beat": "beat"
+        },
+        "notes": [],
+        "text": [
+          "composition \"b\" { ample 4  tempo 120  master-seed 1 }",
+          "",
+          "midi-clip riff at 1 for 4 {",
+          "  notes \"1:0:1:60:100\"",
+          "}",
+          "",
+          "drums beat at 1 for 4 {",
+          "  pattern kick:x...x...x...x...",
+          "}",
+          "",
+          "layout riff 70 70",
+          "layout beat 100 100",
+          ""
+        ]
+      }
+    },
+    {
+      "name": "a send comes along and plays into a bus with the same effect",
+      "source": [
+        "composition \"a\" { ample 4  tempo 120  master-seed 1 }",
+        "",
+        "drums beat at 1 for 4 {",
+        "  pattern kick:x...x...x...x...",
+        "}",
+        "",
+        "send beat-send {",
+        "  levels \"-12 -60 -60 -60\"",
+        "  from beat.audio -> audio1",
+        "}",
+        "",
+        "bus verb {",
+        "  from beat-send.send -> audio1",
+        "}",
+        "",
+        "reverb hall {",
+        "  mix 25 %",
+        "  from verb.audio -> audio",
+        "}",
+        "",
+        "mixer mix {",
+        "  gains \"0 0 0 0\"",
+        "  pan \"c c c c\"",
+        "  from beat-send.through -> audio1",
+        "  from hall.audio -> audio2",
+        "}",
+        "",
+        "master out {",
+        "  from mix.audio -> audio",
+        "}",
+        ""
+      ],
+      "blocks": [
+        "beat"
+      ],
+      "choices": {
+        "base": "other"
+      },
+      "needs": [
+        "Send beat-send own=true by beat"
+      ],
+      "target": [
+        "composition \"b\" { ample 4  tempo 120  master-seed 1 }",
+        "",
+        "midi-clip riff at 1 for 4 {",
+        "  notes \"1:0:1:60:100\"",
+        "}",
+        "",
+        "synth bass {",
+        "  release 200 ms",
+        "  from riff.notes -> notes",
+        "}",
+        "",
+        "send bass-send {",
+        "  levels \"-12 -60 -60 -60\"",
+        "  from bass.audio -> audio1",
+        "}",
+        "",
+        "bus echo {",
+        "  from bass-send.send -> audio1",
+        "}",
+        "",
+        "reverb room {",
+        "  mix 25 %",
+        "  from echo.audio -> audio",
+        "}",
+        "",
+        "mixer mix {",
+        "  gains \"0 0 0 0\"",
+        "  pan \"c c c c\"",
+        "  from bass-send.through -> audio1",
+        "  from room.audio -> audio2",
+        "}",
+        "",
+        "master out {",
+        "  from mix.audio -> audio",
+        "}",
+        ""
+      ],
+      "result": {
+        "names": {
+          "beat": "beat",
+          "beat-send": "beat-send"
+        },
+        "notes": [],
+        "text": [
+          "composition \"b\" { ample 4  tempo 120  master-seed 1 }",
+          "",
+          "midi-clip riff at 1 for 4 {",
+          "  notes \"1:0:1:60:100\"",
+          "}",
+          "",
+          "synth bass {",
+          "  release 200 ms",
+          "  from riff.notes -> notes",
+          "}",
+          "",
+          "send bass-send {",
+          "  levels \"-12 -60 -60 -60\"",
+          "  from bass.audio -> audio1",
+          "}",
+          "",
+          "bus echo {",
+          "  from bass-send.send -> audio1",
+          "  from beat-send.send -> audio2",
+          "}",
+          "",
+          "reverb room {",
+          "  mix 25 %",
+          "  from echo.audio -> audio",
+          "}",
+          "",
+          "mixer mix {",
+          "  gains \"0 0 0 0\"",
+          "  pan \"c c c c\"",
+          "  from bass-send.through -> audio1",
+          "  from room.audio -> audio2",
+          "  from beat-send.through -> audio3",
+          "}",
+          "",
+          "master out {",
+          "  from mix.audio -> audio",
+          "}",
+          "",
+          "drums beat at 1 for 4 {",
+          "  pattern kick:x...x...x...x...",
+          "}",
+          "",
+          "send beat-send {",
+          "  levels \"-12 -60 -60 -60\"",
+          "  from beat.audio -> audio1",
+          "}",
+          ""
+        ]
+      }
+    },
+    {
+      "name": "a send without a bus for it is named, and the sound itself goes on to the mixer",
+      "source": [
+        "composition \"a\" { ample 4  tempo 120  master-seed 1 }",
+        "",
+        "drums beat at 1 for 4 {",
+        "  pattern kick:x...x...x...x...",
+        "}",
+        "",
+        "send beat-send {",
+        "  levels \"-12 -60 -60 -60\"",
+        "  from beat.audio -> audio1",
+        "}",
+        "",
+        "bus verb {",
+        "  from beat-send.send -> audio1",
+        "}",
+        "",
+        "reverb hall {",
+        "  mix 25 %",
+        "  from verb.audio -> audio",
+        "}",
+        "",
+        "mixer mix {",
+        "  gains \"0 0 0 0\"",
+        "  pan \"c c c c\"",
+        "  from beat-send.through -> audio1",
+        "  from hall.audio -> audio2",
+        "}",
+        "",
+        "master out {",
+        "  from mix.audio -> audio",
+        "}",
+        ""
+      ],
+      "blocks": [
+        "beat"
+      ],
+      "choices": {
+        "base": "other"
+      },
+      "target": [
+        "composition \"b\" { ample 4  tempo 120  master-seed 1 }",
+        "",
+        "midi-clip riff at 1 for 4 {",
+        "  notes \"1:0:1:48:100\"",
+        "}",
+        "",
+        "synth bass {",
+        "  release 200 ms",
+        "  from riff.notes -> notes",
+        "}",
+        "",
+        "mixer mix {",
+        "  gains \"0 0 0 0\"",
+        "  pan \"c c c c\"",
+        "  from bass.audio -> audio1",
+        "}",
+        "",
+        "master out {",
+        "  from mix.audio -> audio",
+        "}",
+        ""
+      ],
+      "result": {
+        "names": {
+          "beat": "beat",
+          "beat-send": "beat-send"
+        },
+        "notes": [
+          "send beat-send: beat-send does not play into verb: the song has no bus with a reverb."
+        ],
+        "text": [
+          "composition \"b\" { ample 4  tempo 120  master-seed 1 }",
+          "",
+          "midi-clip riff at 1 for 4 {",
+          "  notes \"1:0:1:48:100\"",
+          "}",
+          "",
+          "synth bass {",
+          "  release 200 ms",
+          "  from riff.notes -> notes",
+          "}",
+          "",
+          "mixer mix {",
+          "  gains \"0 0 0 0\"",
+          "  pan \"c c c c\"",
+          "  from bass.audio -> audio1",
+          "  from beat-send.through -> audio2",
+          "}",
+          "",
+          "master out {",
+          "  from mix.audio -> audio",
+          "}",
+          "",
+          "drums beat at 1 for 4 {",
+          "  pattern kick:x...x...x...x...",
+          "}",
+          "",
+          "send beat-send {",
+          "  levels \"-12 -60 -60 -60\"",
+          "  from beat.audio -> audio1",
+          "}",
+          ""
+        ]
+      }
+    }
+  ]
+}

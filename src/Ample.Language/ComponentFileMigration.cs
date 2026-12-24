@@ -49,6 +49,7 @@ public static class ComponentFileMigration
         {
             Dictionary<int, Dictionary<string, Site>> sites = Collect(file, spec, from, lines);
             written = Write(lines, sites);
+            written = FailMigration.Rewrite(string.Join('\n', written), spec).Split('\n');   // a fail that a try caught is a require from ample 4
         }
 
         string body = string.Join('\n', written);
@@ -81,7 +82,7 @@ public static class ComponentFileMigration
         return new Fix(label, "replace", plan.Text, 1, 1, last.EnumerateRunes().Count() + 1, true, Math.Max(1, lines.Count));
     }
 
-    private static ComponentFile Read(string[] original)
+    internal static ComponentFile Read(string[] original)
     {
         string[] lines = original.Any(l => l.Contains("/*", StringComparison.Ordinal)) ? Comments.BlankBlocks(string.Join('\n', original), out _).Split('\n') : original;
         return ComponentReader.Read(lines, Comments.DocsOf(original), "file");
@@ -111,7 +112,7 @@ public static class ComponentFileMigration
     private static AudioGraph GraphOf(ComponentDefinition def, SpecData spec, IReadOnlyList<ComponentDefinition> visible)
     {
         AudioGraph graph = AudioGraphBuilder.Build(def, spec, DefaultValues(def), CheckTempo, visible);
-        if (graph.Issues.Count > 0 && graph.Issues[0] is { } issue)
+        if (graph.Issues.FirstOrDefault(i => i.Severity == Severity.Error) is { } issue)
         {
             throw new InvalidOperationException($"Not migrated: {def.Name} does not build as it stands (line {issue.Line}, {issue.Code}: {issue.Message}); the file is left as it is.");
         }

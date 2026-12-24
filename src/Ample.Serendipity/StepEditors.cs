@@ -26,6 +26,9 @@ public sealed record StepEditorContext(
     /// <summary>Gets what plays the sample of a project path (Listen), or null when nothing can play.</summary>
     public Action<string>? Listen { get; init; }
 
+    /// <summary>Gets what plays a voice by its name, also of a kit without files (issue 37), or null when only files can be played.</summary>
+    public Action<string>? ListenVoice { get; init; }
+
     /// <summary>Gets what starts or stops the loop of the block, or null.</summary>
     public Action? Loop { get; init; }
 
@@ -118,7 +121,7 @@ public static partial class StepEditors
         ArgumentNullException.ThrowIfNull(context);
         StackPanel root = new() { Margin = new Thickness(6, 4, 6, 6) };
         AutomationProperties.SetName(root, "Drum steps");
-        int width = context.Width;
+        int bar = context.Width;
         (IReadOnlyList<NamedPattern> defined, _) = DrumPatternSet.ParsePatterns(context.Value("patterns"));
         (IReadOnlyList<PatternSection> sections, _) = DrumPatternSet.ParseSong(context.Value("song"));
         string current = ChosenPattern(context.Key);
@@ -126,6 +129,7 @@ public static partial class StepEditors
         Chosen[context.Key] = current;
         string main = context.Value("pattern");
         string gridText = current == DrumPatternSet.Main ? (main.Trim().Length > 0 ? main : "beat-A") : defined.First(p => p.Name == current).Grid;
+        int width = StepPatterns.GridWidth(gridText, bar, context.Version);   // every bar of the pattern: a grid of one bar would lose the others when a step is written
 
         void WriteGrid(string grid) => context.Commit(ShownWrite(current, "pattern", grid, defined));
         void Write(IReadOnlyList<DrumVoice> next) =>
@@ -140,7 +144,7 @@ public static partial class StepEditors
         }
 
         string Shown() => StepPatterns.Named.TryGetValue(gridText.Trim(), out string? g) ? g : gridText;
-        root.Children.Add(PatternBar(context, defined, sections, current, "kick:" + new string('.', width), Shown, WriteSet, ShowPattern, true));
+        root.Children.Add(PatternBar(context, defined, sections, current, "kick:" + new string('.', bar), Shown, WriteSet, ShowPattern, true));
         (IReadOnlyList<DrumVoice> voices, string? named, string? error) = StepPatterns.ParseDrums(gridText, width, context.Version);
         if (error is not null)
         {
@@ -160,7 +164,7 @@ public static partial class StepEditors
             // the lines are evaluated together, as the build does: a line may follow another line's voice
             string pattern = main.Trim().Length > 0 ? main : "beat-A";
             IReadOnlyList<(string Voice, string? Grid, int Swing, string? Error)> shown =
-                Ample.Language.DrumHelpers.EvaluateLines(pattern, voiceLines, width, context.BeatsPerBar, context.Version);
+                Ample.Language.DrumHelpers.EvaluateLines(pattern, voiceLines, bar, context.BeatsPerBar, context.Version);
             for (int i = 0; i < voiceLines.Count; i++)
             {
                 root.Children.Add(Note($"{voiceLines[i].Voice} = {voiceLines[i].Expression}  →  {shown[i].Error ?? shown[i].Grid} (generated)"));
@@ -171,7 +175,7 @@ public static partial class StepEditors
             {
                 string written = main.Trim().Length > 0 ? main : "beat-A";
                 string baked = Ample.Language.DrumHelpers.Effective(
-                    written, voiceLines, width, context.BeatsPerBar, out List<(string Voice, int Line, string Error)> bakeErrors, context.Version);
+                    written, voiceLines, bar, context.BeatsPerBar, out List<(string Voice, int Line, string Error)> bakeErrors, context.Version);
                 if (bakeErrors.Count > 0) return;
                 List<(string Name, string Value)> changes = [("pattern", baked)];
                 changes.AddRange(context.Written.Keys.Where(k => Ample.Language.DrumHelpers.IsVoiceLine(context.Written[k])).Select(k => (k, string.Empty)));
@@ -184,7 +188,7 @@ public static partial class StepEditors
         IReadOnlyList<string> missing = kit.Listed ? StepPatterns.MissingVoices(voices, kit.Voices) : [];
         IReadOnlyDictionary<string, string> map = StepPatterns.ParseVoiceMap(context.Value("map"));
         IReadOnlyDictionary<string, IReadOnlyList<string>> choke = StepPatterns.ParseChoke(context.Value("choke"));
-        int perBeat = Math.Max(1, (int)Math.Round(width / Math.Max(1, context.BeatsPerBar)));
+        int perBeat = Math.Max(1, (int)Math.Round(bar / Math.Max(1, context.BeatsPerBar)));
         const int Fields = 10;   // M, S, level, pan, swing, length, tune, Listen, closed by, ✕
         Grid grid = new();
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
@@ -285,10 +289,15 @@ public static partial class StepEditors
             Put(grid, NumberBox(voice.Tune.ToString(CultureInfo.InvariantCulture), $"Tune of {voice.Name}", $"Pitch of {voice.Name} in semitones (-24 to 24){builtIn}", !kit.BuiltIn, typed =>
                 Change(voice with { Tune = StepPatterns.Typed(typed, -24, 24, voice.Tune) })), row, column++);
             string sample = StepPatterns.VoiceSamplePath(voice.Name, map, context.Value("kit"));
-            Button listen = Small("▶", sample.Length > 0 ? $"Listen to {voice.Name} ({sample})" : $"No single sample to hear for {voice.Name} (an .sfz or pack kit, or no kit)");
+            Button listen = Small("▶", sample.Length > 0 ? $"Listen to {voice.Name} ({sample})" : context.ListenVoice is not null
+                ? $"Listen to {voice.Name}" : $"No single sample to hear for {voice.Name} (an .sfz or pack kit, or no kit)");
             AutomationProperties.SetName(listen, $"Listen to {voice.Name}");
-            listen.IsEnabled = sample.Length > 0 && context.Listen is not null;
-            listen.Click += (_, _) => context.Listen?.Invoke(sample);
+            listen.IsEnabled = context.ListenVoice is not null || (sample.Length > 0 && context.Listen is not null);
+            listen.Click += (_, _) =>
+            {
+                if (context.ListenVoice is { } hear) hear(voice.Name);
+                else context.Listen?.Invoke(sample);
+            };
             Put(grid, listen, row, column++);
             string closers = choke.TryGetValue(voice.Name, out IReadOnlyList<string>? cut) ? string.Join(',', cut) : string.Empty;
             TextBox closedBy = TextField(closers, $"Closed by for {voice.Name}", $"Voices that, when hit, cut {voice.Name} short (comma separated, for example hat)", 70, typed =>
@@ -340,7 +349,7 @@ public static partial class StepEditors
         tools.Children.Add(clear);
         if (LoopButton(context) is { } loop) tools.Children.Add(loop);
         root.Children.Add(tools);
-        root.Children.Add(Note(named is null ? $"{width} steps a bar." : $"The named pattern {named}; a click writes it as grids."));
+        root.Children.Add(Note(named is null ? width == bar ? $"{bar} steps a bar." : $"{bar} steps a bar, {width / bar} bars." : $"The named pattern {named}; a click writes it as grids."));
         return root;
     }
 

@@ -1,0 +1,9 @@
+1  ample.keyword:composition ample.string:"demo" ample.punctuation:{ ample.directive:ample ample.number:1 ample.keyword:tempo ample.number:92 ample.keyword:master-seed ample.number:424242 ample.punctuation:}
+2  ample.blocktype:midi-clip ample.declaration:chords ample.punctuation:{
+3  ample.property:chords
+4 x3  ample.punctuation:}
+5  ample.keyword:use ample.blocktype:groove ample.punctuation:@ ample.version:1.0 ample.keyword:as ample.declaration:intro ample.punctuation:{
+6  ample.property:kit ample.operator:/ ample.number:808
+7  ample.keyword:from ample.declaration:chords ample.punctuation:. ample.property:notes ample.operator:-> ample.reference:chords
+9  ample.blocktype:master ample.declaration:master ample.punctuation:{
+10  ample.keyword:from ample.declaration:intro ample.punctuation:. ample.property:audio ample.operator:-> ample.reference:mix

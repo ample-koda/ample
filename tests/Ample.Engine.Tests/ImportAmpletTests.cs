@@ -133,6 +133,7 @@ public sealed class ImportAmpletTests : IDisposable
     }
 
     [Fact]
+    [Trait("Speed", "Slow")]
     public async Task One_build_imports_at_most_thirty_two_songs()
     {
         string blocks = string.Concat(Enumerable.Range(1, 33).Select(i => $"import-amplet i{i} at 1 for 4 {{\n  file songs/inner\n}}\n\n"));
@@ -180,6 +181,7 @@ public sealed class ImportAmpletTests : IDisposable
     }
 
     [Fact]
+    [Trait("Speed", "Slow")]
     public async Task The_take_keeps_where_it_came_from_and_an_older_song_names_the_blocks_its_steps_carry()
     {
         Write("songs/old", Old);
@@ -285,6 +287,7 @@ public sealed class ImportAmpletTests : IDisposable
     [Theory]
     [InlineData("Inner")]
     [InlineData("tempo 90 mix")]
+    [Trait("Speed", "Slow")]
     public async Task Tempo_song_builds_the_song_at_this_songs_tempo(string title)
     {
         // the title may hold the word tempo: the text is not edited, the parsed line gets the tempo
@@ -330,6 +333,7 @@ public sealed class ImportAmpletTests : IDisposable
     }
 
     [Fact]
+    [Trait("Speed", "Slow")]
     public async Task In_float_the_imported_master_keeps_its_limiter_and_its_slice_as_the_song_builds_alone()
     {
         (float[] alone, float[] played) = await FloatImport("  limiter -12 dB\n  slice_from 2\n  slice_to 3\n");

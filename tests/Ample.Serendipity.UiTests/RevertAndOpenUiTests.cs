@@ -38,7 +38,7 @@ public sealed class RevertAndOpenUiTests
         File.WriteAllText(Path.Combine(scratch, "project", "song.amplet"), "composition \"broken\" { ample 1  tempo 120  master-seed 1 }\nsynth pad at 1 for 2 {\n  wave saw\n");
         using StudioApp second = StudioApp.Start(scratch);
         second.WaitForTab("song.amplet");
-        AutomationElement source = second.WaitFor("Source");
+        AutomationElement source = second.ViewTab("Source");
         UiAssert.True(Retry.WhileFalse(() => source.Patterns.SelectionItem.PatternOrDefault?.IsSelected.ValueOrDefault == true, Wait, Poll).Result, second.StatusText());
     }
 }

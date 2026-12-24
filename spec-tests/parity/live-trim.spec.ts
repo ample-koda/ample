@@ -1,9 +1,12 @@
 import { test, expect } from '@playwright/test';
-import { freshServer, openApp } from '../../web/tests/support';
+import { freshServer, openApp, SERVER_DRUMS_KIT } from '../../web/tests/support';
 import { demoSong } from '../../web/tests/server';
 
+// the demo song with a drums block that the browser cannot make itself, so the chain plays the take this spec stands in (a drums block without a kit is made in the browser since #3022)
+const serverDrumsSong = () => demoSong().replace('drums drums at 1 for 16 as "beat A" {\n}', `drums drums at 1 for 16 as "beat A" {\n  kit "${SERVER_DRUMS_KIT}"\n}`);
+
 // Plan local-preview 2.5 (trim, silence): both are made in the browser in the live chain.
-freshServer({ song: `${demoSong()}\ntrim tight {\n  from drums.audio -> audio\n}\nsilence gap {\n  length 500 ms\n}\njoin both {\n  from gap.audio -> audio1\n  from tight.audio -> audio2\n}\n` });
+freshServer({ song: `${serverDrumsSong()}\ntrim tight {\n  from drums.audio -> audio\n}\nsilence gap {\n  length 500 ms\n}\njoin both {\n  from gap.audio -> audio1\n  from tight.audio -> audio2\n}\n` });
 test('trim and silence play in the live chain, trim reports what it cut', async ({ page }) => {
   await openApp(page, { reset: false });
   const rate = 44_100, frames = rate * 3, bytes = Buffer.alloc(44 + frames * 2);

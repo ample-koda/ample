@@ -47,5 +47,11 @@ export function blockColors(name) {
   return { body: `hsl(${hue} 70% 58%)`, edge: `hsl(${hue} 85% 78%)`, ground: `hsl(${hue} 35% 16%)` };
 }
 
+/** The same colours on a light page: a pale ground of the hue, and a wave dark enough to see on it. */
+export function blockColorsOnLight(name) {
+  const hue = blockHue(name);
+  return { body: `hsl(${hue} 60% 42%)`, edge: `hsl(${hue} 70% 30%)`, ground: `hsl(${hue} 45% 88%)` };
+}
+
 /** The peak list out of what the peaks route or `peaksOf` gives: the flat pair list, or the object that holds it. */
 export const pairsOf = (peaks) => (Array.isArray(peaks) || ArrayBuffer.isView(peaks) ? peaks : Array.isArray(peaks?.peaks) ? peaks.peaks : []);

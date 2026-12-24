@@ -1,0 +1,5 @@
+1  comment:# Quoted block names with spaces~48
+2  keyword:composition string:"demo" keyword:ample number:1 keyword:tempo number:92 keyword:master-seed number:424242
+3  type:midi-clip string:"main chords"
+5  type:piano string:"felt piano" enumMember:pinned@2.1
+6  keyword:from string:"main chords" property:notes operator:-> property:notes

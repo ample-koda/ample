@@ -7,12 +7,12 @@ import { beginFileDrag } from './dragfile.js';
 import { stop as stopPlayer } from './player.js';
 import { el, showMenu, toast } from './ui.js';
 import { copyMenuItem, copyText } from './copy-path.js';
+import { clockText as clock } from '../lib/display-text.mjs';
 
 const WIDTH = 460, HEIGHT = 96;
 const open = new Map();   // path -> its window
 let playing = null;       // the window that plays now: one sound at a time
 
-const clock = (seconds) => { const total = Math.max(0, seconds), minutes = Math.floor(total / 60); return `${minutes}:${(total - minutes * 60).toFixed(1).padStart(4, '0')}`; };
 
 /** Opens (or brings forward) the preview window of a sound file. @param {{ path: string, name?: string }} item */
 export async function openFilePreview(item) {

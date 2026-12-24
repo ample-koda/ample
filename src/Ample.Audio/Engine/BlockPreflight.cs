@@ -1,4 +1,5 @@
 using Ample.Audio.Midi;
+using Ample.Audio.Tracker;
 using Ample.Core.Abstractions;
 using Ample.Language;
 
@@ -15,13 +16,20 @@ public static class BlockPreflight
     /// <param name="projectRoot">The project folder (null: nothing can be checked).</param>
     /// <param name="blocks">The blocks of the song.</param>
     /// <param name="lines">The lines of the song text.</param>
+    /// <param name="behind">The real project when <paramref name="projectRoot"/> is a proposal that holds only some of its files, or null; trackers look there too.</param>
+    /// <param name="token">Ends the check with an <see cref="OperationCanceledException"/>.</param>
     /// <returns>The diagnostics (errors: the block would fail when it is built).</returns>
-    public static IReadOnlyList<Diagnostic> Check(string? projectRoot, IReadOnlyList<BlockNode> blocks, IReadOnlyList<string> lines)
+    public static IReadOnlyList<Diagnostic> Check(string? projectRoot, IReadOnlyList<BlockNode> blocks, IReadOnlyList<string> lines, string? behind = null,
+        CancellationToken token = default)
     {
         List<Diagnostic> found = [.. DrumPreflight.Check(projectRoot, blocks, lines)];
         foreach (BlockNode block in blocks.Where(b => !b.Skipped)) CheckValues(projectRoot, block, lines, found);
+        token.ThrowIfCancellationRequested();
         if (projectRoot is null) return found;
+        foreach (BlockNode block in blocks.Where(b => !b.Skipped && b.Type is "opl" or "synth" or "sampler")) CheckSoundFiles(projectRoot, block, lines, found);
         foreach (BlockNode block in blocks.Where(b => !b.Skipped && b.Type == "midi")) CheckMidi(projectRoot, block, lines, found);
+        BuildFiles files = behind is null ? BuildFiles.Of(projectRoot, null) : BuildFiles.Layered(projectRoot, behind, null);
+        foreach (BlockNode block in blocks.Where(b => !b.Skipped && b.Type == "tracker")) TrackerPreflight.Check(files, block, lines, found, token);
         return found;
     }
 
@@ -89,6 +97,29 @@ public static class BlockPreflight
         }
 
         _ = SequenceFile.Parse(text).ParseLanes(value);
+    }
+
+    // the instrument file of an opl block and the Scala file of a tuning, read as the build reads them
+    private static void CheckSoundFiles(string root, BlockNode block, IReadOnlyList<string> lines, List<Diagnostic> found)
+    {
+        Parameter? file = block.Type == "opl" ? block.Parameters.LastOrDefault(p => p.Name == "file") : null;
+        Parameter? tuning = block.Sections.LastOrDefault(s => s.Kind == "voice")?.Parameters.LastOrDefault(p => p.Name == "tuning");
+        void Try(Parameter? p, Action<string> read)
+        {
+            string value = p is null ? string.Empty : Comments.WithoutTrailing(p.Value).Trim().Trim('"').Trim();
+            if (p is null || value.Length == 0) return;
+            try
+            {
+                read(value);
+            }
+            catch (AmpleException ex)
+            {
+                found.Add(At(p, lines, ex.DiagnosticCode, ex.Message, "The build refuses this file too."));
+            }
+        }
+
+        Try(file, name => _ = OplPresets.FromHex(name) ?? OplRenderer.ReadFile(root, block.Name, name));
+        Try(tuning, name => _ = Ample.Audio.Voice.VoiceTuning.Load(root, block.Name, name, 60));
     }
 
     // the same rules as MidiRenderer.ReadSource and MidiRenderer.Tracks: the file is inside the project and a MIDI file, and the track is all or one of the tracks it has

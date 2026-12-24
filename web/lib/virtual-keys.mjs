@@ -1,6 +1,7 @@
 // The maths of the touch keyboard (virtual-keyboard.js): where the keys are, what a touch height means, and how a recorded note is cut at bar lines. No browser objects. @ample:virtual-keyboard
 
 import { barBeats } from './meter.mjs';
+import { BarTicks } from './bar-ticks.mjs';
 const BLACK = new Set([1, 3, 6, 8, 10]);
 const NAMES = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
 
@@ -28,7 +29,7 @@ export function rangeFor(octave, octaves) {
 /** A touch at `fraction` of the key height (0 at the top, 1 at the bottom) is a velocity from 30 to 127; 'fixed' is always 100. */
 export function velocityAt(fraction, mode = 'touch') {
   if (mode === 'fixed') return 100;
-  return Math.round(30 + 97 * Math.min(1, Math.max(0, fraction)));
+  return Math.round(30 + 97 * Math.min(1, Math.max(0, Number.isFinite(fraction) ? fraction : 0)));
 }
 
 /** Rounds a time in ticks to the grid (0 or less: no snapping). */
@@ -36,13 +37,13 @@ export const snapTicks = (ticks, grid) => (grid > 0 ? Math.round(ticks / grid) *
 
 /**
  * A played note as notes of the clip: starts at `at` ticks, lasts `length` ticks, and is cut at every bar line (a note cannot cross one in the notes text; the pieces are tied by sounding one after the other).
- * Every piece is at least one tick long.
+ * Every piece is at least one tick long. `time` (BarTicks): the bars of the clip.
  */
-export function splitAtBars(at, length, pitch, velocity, ppq, extra = {}) {
-  const bar = barBeats() * ppq, pieces = [];
+export function splitAtBars(at, length, pitch, velocity, ppq, extra = {}, time = BarTicks.ofBeats(barBeats(), ppq)) {
+  const pieces = [];
   let start = Math.max(0, Math.round(at)), left = Math.max(1, Math.round(length));
   while (left > 0 && pieces.length < 64) {
-    const room = bar - (start % bar), take = Math.min(left, room);
+    const place = time.place(start), room = time.length(place.bar) - place.start, take = Math.min(left, room);
     pieces.push({ at: start, length: take, pitch, velocity, ...extra });
     start += take; left -= take;
   }
@@ -52,22 +53,22 @@ export function splitAtBars(at, length, pitch, velocity, ppq, extra = {}) {
 // ---- the review of a long take (jam-take-review.js): how many bars it covers, and a bar range of it as notes of its own
 
 /** How many whole bars a take covers (at least one). */
-export function takeBars(notes, ppq) {
-  const bar = barBeats() * ppq, end = notes.reduce((last, n) => Math.max(last, n.at + n.length), 0);
-  return Math.max(1, Math.ceil(end / bar));
+export function takeBars(notes, ppq, time = BarTicks.ofBeats(barBeats(), ppq)) {
+  const end = notes.reduce((last, n) => Math.max(last, n.at + n.length), 0);
+  return Math.max(1, time.count(end));
 }
 
 /**
  * The part of a take from bar `fromBar` (0 based) up to but not including `toBar`, as notes that start at the beginning: a note that starts before the range is left out, one that runs past its end is shortened.
  * Returns { rows, bars }.
  */
-export function selectRows(notes, fromBar, toBar, ppq) {
-  const bar = barBeats() * ppq, from = Math.max(0, fromBar) * bar, to = Math.max(fromBar + 1, toBar) * bar, rows = [];
+export function selectRows(notes, fromBar, toBar, ppq, time = BarTicks.ofBeats(barBeats(), ppq)) {
+  const last = Math.max(fromBar + 1, toBar), from = time.start(Math.max(0, fromBar) + 1), to = time.start(last + 1), rows = [];
   for (const n of notes) {
     if (n.at < from || n.at >= to) continue;
     rows.push({ ...n, at: n.at - from, length: Math.max(1, Math.min(n.length, to - n.at)) });
   }
-  return { rows, bars: Math.max(1, Math.round((to - from) / bar)) };
+  return { rows, bars: Math.max(1, last - Math.max(0, fromBar)) };
 }
 
 /** The bar (0 based) under a pointer at `x` of `width` pixels when the take shows `bars` bars; the end of the strip is the last bar. */

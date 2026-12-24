@@ -56,6 +56,12 @@ public sealed record LfoSpec(
     IReadOnlyList<(double X, double Y)>? Points = null,
     ulong Seed = 0)
 {
+    /// <summary>
+    /// Gets the clock of a song with later tempos or meters, from the bar where the block starts, or null: a synced rate then counts the quarter notes that pass
+    /// (<see cref="Ample.Language.SongClock.QuartersAt"/>), so its phase never jumps when the tempo changes.
+    /// </summary>
+    public Ample.Language.SongClock? Clock { get; init; }
+
     /// <summary>The shapes.</summary>
     public static readonly IReadOnlyList<string> Shapes = ["sine", "triangle", "saw-up", "saw-down", "square", "pulse", "sample-hold", "smooth-random", "custom"];
 
@@ -199,6 +205,7 @@ public static class Modulators
         private readonly LfoSpec s;
         private readonly int sampleRate;
         private readonly double hz;
+        private readonly double perQuarter;   // the cycles in a quarter note, for a synced rate on the clock of the song (0: the rate in Hz holds)
         private readonly ulong key;
         private readonly (double X, double Y)[] points;
         private long stepA = long.MinValue, stepB = long.MinValue;
@@ -215,8 +222,16 @@ public static class Modulators
             s = lfo;
             this.sampleRate = sampleRate;
             hz = s.Sync.Length > 0 ? 1 / SyncedSeconds(s.Sync, bpm, beatsPerBar) : Math.Max(0, s.RateHz);
+            perQuarter = s.Sync.Length > 0 && s.Clock is not null ? 1 / SyncedSeconds(s.Sync, 60, beatsPerBar) : 0;
             key = NoteRandom.Explicit(new BigInteger(s.Seed));
             points = s.Shape == "custom" ? Sorted(s.Points) : [];
+        }
+
+        // the quarter notes since the song or the note started
+        private double Quarters(long noteFrame, long songFrame)
+        {
+            double scale = s.Clock!.Rate / (double)sampleRate, now = s.Clock.QuartersAt(songFrame * scale);
+            return s.Retrigger == "free" ? now : now - s.Clock.QuartersAt((songFrame - noteFrame) * scale);
         }
 
         // one random step of the seeded LFO, -1..1; the last two steps are kept (sample-hold asks one, smooth-random two in a row)
@@ -237,7 +252,7 @@ public static class Modulators
         {
             double ms = noteFrame * 1000.0 / sampleRate;
             double depth = ms < s.DelayMs ? 0 : s.FadeInMs > 0 ? Math.Clamp((ms - s.DelayMs) / s.FadeInMs, 0, 1) : 1;
-            double cycles = ((s.Retrigger == "free" ? songFrame : noteFrame) * hz / sampleRate) + s.Phase;
+            double cycles = (perQuarter > 0 ? Quarters(noteFrame, songFrame) * perQuarter : (s.Retrigger == "free" ? songFrame : noteFrame) * hz / sampleRate) + s.Phase;
             bool once = s.Output == "one-shot";
             double phase = once ? Math.Clamp(cycles - s.Phase, 0, 1) : cycles - Math.Floor(cycles);
             long step = once ? 0 : (long)Math.Floor(cycles);   // a one-shot never starts a second cycle: at its end the random shapes hold the end of the cycle

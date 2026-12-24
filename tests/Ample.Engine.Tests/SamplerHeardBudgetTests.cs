@@ -39,6 +39,7 @@ public sealed class SamplerHeardBudgetTests
     }
 
     [Fact]
+    [Trait("Speed", "Slow")]
     public async Task Many_held_bent_notes_on_a_long_sample_fit_from_ample_3_on_and_ample_2_keeps_its_budget()
     {
         short[] three = await Render(3, 9, Frames);

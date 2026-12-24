@@ -1,0 +1,87 @@
+1  comment:# every kind of token of a song ~95
+2  keyword:composition string:"every token" keyword:ample number:4 keyword:takes keyword:tempo number:92.5 keyword:meter number:7 operator:/ number:8 keyword:master-seed number:424242 keyword:strict keyword:on
+3  keyword:features property:quality keyword:on property:assist keyword:diff
+4  keyword:settings property:pulse property:mode string:exact property:pulse property:buffer number:500
+5  keyword:lint property:L001 keyword:off property:L005 keyword:warning
+6  keyword:import string:"lib/loops.amplec" keyword:as variable:loops
+8  comment:/* a block comment
+9  comment:   over two lines with a # and a~42
+10  comment:/** Doc comment. @param n the no~38
+11  keyword:type type:Mode operator:= type:Notes operator:| type:Int
+12  keyword:error type:Broken keyword:extends type:Error type:Int variable:bar
+13  keyword:let variable+declaration:root operator:= enumMember:D#3
+14  keyword:let variable+declaration:gate operator:= number:0.5 number:beat
+15  keyword:dynamic keyword:helper function+declaration+dynamic:now type:Int variable:hour operator:= number:3 operator:-> type:Int function+dynamic:currentTime property:hour operator:+ variable:hour
+17  keyword:helper function+declaration:riff type:Notes variable:source type:Int variable:copies operator:= number:2 operator:-> type:Notes
+18  comment:# comment after code
+19  keyword:var variable+declaration:i operator:= number:0
+20  keyword:while variable:i operator:< variable:copies keyword:max number:8 keyword:stop
+21  variable:i operator:= variable:i operator:+ number:1
+23  keyword:if variable:copies operator:> number:1 operator:&& keyword:true
+24  keyword:for variable:n keyword:in number:0 operator:.. variable:copies
+25  keyword:emit variable:source operator:|> function:transpose number:+12 operator:|> function:shift variable:n operator:* number:1 number:bar comment:# C#4 is a note, this is a comme~34
+27  keyword:else
+28  keyword:fail string:"no copies" property:hint operator:= string:"write 2"
+30  keyword:try keyword:require variable:copies operator:!= number:0 string:"zero" keyword:catch type:Error variable:e keyword:log variable:e property:message property:level operator:= number:1 keyword:finally keyword:debug variable:copies
+31  keyword:let variable+declaration:r operator:= variable:a number:1 string:"b" number:1 number:2.5 number:-3
+32  keyword:let variable+declaration:v operator:= keyword:bake function:riff2 variable:r property:a keyword:as number:3 enumMember:abc keyword:override
+33  keyword:let variable+declaration:q operator:= variable:copies keyword:is type:Int operator:? number:1 number:0
+34  keyword:return variable:source keyword:as type:Notes
+37  type:midi-clip variable+declaration:tune keyword:at number:1 keyword:for number:4 number:9 keyword:for keyword:auto keyword:as string:"again"
+38  property:key enumMember:D# enumMember:minor
+39  property:random-stream variable:walk function+seeded:stable string:"walk"
+40  property:notes function+seeded:walk enumMember:D# enumMember:phrygian property:steps operator:= number:8 property:step operator:= number:0.25 number:beat operator:|> function:merge function:riff enumMember:C4 enumMember:F#2 enumMember:Bb3 property:copies operator:= number:3
+41  operator:|> function:bars number:1 operator:..= number:4
+42  operator:|> function+seeded:strum number:12 number:ms property:ties operator:= variable:restrike
+43  operator:|> keyword:bake variable:take1
+44  variable:notes number:1 number:0 number:1 number:60 number:100 property:tie operator:= number:1
+47  type:midi-clip variable+declaration:fields
+48  property:notes
+49  property:note enumMember:A2 property:at number:1 number:0 property:len number:1 property:vel number:100
+52  type:drums variable+declaration:beats keyword:bake keyword:lock
+53  property:kit
+54  property:level number:-3.5 number:dB property:swing number:55 number:%
+55  property:pattern
+56  property:kick string:X...x... operator:| string:x7..r3x?50 property:level number:-2 number:dB property:pan number:10 number:%
+57  property:hat string:x.x.x.x. property:snare string:....X... property:muted
+59  property:pattern property:kick string:X.....x. property:snare string:....x...
+60  property:pattern string:x...b...f...r...
+62  type:synth string:"lead synth" enumMember:pinned@2.1 keyword:at number:1 keyword:for number:8 keyword:freeze keyword:seeds
+63  property:osc number:1 property:wave property:level number:-6 number:dB
+64  property:osc number:2 property:wave property:unison property:voices number:5 property:blend number:60 number:% property:level number:2
+65  property:mod number:1 property:from property:to property:amount number:40 number:%
+66  property:env
+67  property:attack number:5 number:ms
+68  property:release number:200 number:ms
+70  property:gain function:auto number:1 number:0 number:5 number:-6 number:9 number:0
+71  property:cutoff number:110 number:Hz operator:+ number:1100 operator:* variable:level property:level
+72  property:tail number:1 number:bar
+73  property:size keyword:default
+74  keyword:from variable:tune property:notes operator:-> property:notes
+75  keyword:from string:"lead synth" property:audio operator:-> property:sidechain keyword:disabled
+77  type:meter variable+declaration:level
+78  keyword:from variable:beats property:audio operator:-> property:audio
+80  type:koda.techno.loopBars enumMember:^1.2 variable+declaration:loop keyword:at number:1 keyword:for number:8
+81  property:times number:8
+82  operator:/ operator:/
+83  keyword:from variable:tune property:notes operator:-> property:source
+85  type:sequencer variable+declaration:seq keyword:disabled
+86  property:sequence
+87  property:a string:x..x
+90  type:master variable+declaration:out
+91  property:type
+92  property:version number:2
+93  keyword:from variable:loop property:audio operator:-> property:audio
+95  keyword:use type:grooves/shuffle enumMember:1.0 keyword:as variable:intro
+96  property:amount number:3
+98  keyword:layout variable:beats number:120 number:-40
+99  keyword:view
+100  keyword:section string:"Drop" keyword:at number:33 keyword:for number:32
+101  keyword:group variable:rhythm
+102  keyword:title string:"Rhythm"
+103  keyword:member variable:beats
+104  keyword:x number:20
+106  keyword:size variable:beats number:2
+107  keyword:pin variable:beats
+108  keyword:line variable:beats string:"Low end"
+109  keyword:order variable:beats variable:out

@@ -42,7 +42,7 @@ test('the logo menu picks the theme and keeps it; File, Demos, Export and Help a
   await expect(page.locator('html')).toHaveAttribute('data-rx-theme', 'neon');
   await page.click('#rx-logo');
   await expect(page.locator('#rx-logo-menu')).toBeVisible();
-  await expect(page.locator('#rx-logo-menu [role^="menuitem"]:visible')).toHaveText([/Theme: Neon/, /Theme: Dark/, /Docs/]);
+  await expect(page.locator('#rx-logo-menu [role^="menuitem"]:visible')).toHaveText([/Theme: Neon/, /Theme: Dark/, /Workflow: AMPLE/, /Workflow: Nectar/, /Docs/]);
   await page.click('[data-theme-pick="dark"]');
   await expect(page.locator('#rx-logo-menu')).toBeHidden();
   await expect(page.locator('html')).toHaveAttribute('data-rx-theme', 'dark');

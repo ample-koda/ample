@@ -27,8 +27,11 @@ internal sealed class StageShare(long budgetBytes)
     public static string RequestKey(RenderRequest request)
     {
         StringBuilder key = new();
-        key.Append(request.SampleRate).Append('|').Append(request.SamplesPerBar).Append('|').Append(request.FirstBar).Append('|').Append(request.BarCount).Append('|');
-        key.AppendJoin(',', request.ActiveBars.Order()).Append('|').Append(request.BeatsPerBar.ToString("R", System.Globalization.CultureInfo.InvariantCulture)).Append('|');
+        System.Globalization.CultureInfo plain = System.Globalization.CultureInfo.InvariantCulture;
+        string bars = request.Span is { } span ? span.Clock.Identity : request.SamplesPerBar.ToString(plain);
+        key.Append(request.SampleRate).Append('|').Append(bars).Append('|').Append(request.FirstBar).Append('|').Append(request.BarCount).Append('|');
+        key.AppendJoin(',', request.ActiveBars.Order()).Append('|')
+            .Append((request.Span is null ? request.BeatsPerBar : 0).ToString("R", plain)).Append('|');
         key.Append(request.MidiPpq).Append('|').Append(request.SampleChannel).Append('|').Append(request.ProjectRoot).Append('|').Append(request.AmpleRoot).Append('|');
         foreach (KeyValuePair<string, string> setting in (request.Settings ?? new Dictionary<string, string>()).OrderBy(s => s.Key, StringComparer.Ordinal))
         {

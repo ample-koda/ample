@@ -1,0 +1,713 @@
+{
+  "about": "A kept take gets the sound that was heard and its way to the master (take.connect). Format and runners: docs/song-edits.md. summary is the line a person reads.",
+  "cases": [
+    {
+      "name": "the own sound of the keyboard in a song without a master",
+      "op": {
+        "type": "take.connect",
+        "clip": "played-notes",
+        "font": {
+          "name": "Acoustic Grand Piano",
+          "file": "pack:musescore-general",
+          "program": 0,
+          "gain": 9.13
+        },
+        "bars": 1
+      },
+      "text": [
+        "composition \"t\" { ample 4 tempo 120 master-seed 1 }",
+        "",
+        "midi-clip played-notes {",
+        "  notes 1:0:1:60:100",
+        "  bars 1",
+        "}",
+        ""
+      ],
+      "result": {
+        "text": [
+          "composition \"t\" { ample 4 tempo 120 master-seed 1 }",
+          "",
+          "midi-clip played-notes {",
+          "  notes 1:0:1:60:100",
+          "  bars 1",
+          "}",
+          "gm acoustic-grand-piano {",
+          "  file samples/musescore-general/MuseScore_General.sf2",
+          "  bank 0",
+          "  program 0",
+          "  channel -1",
+          "  gain 9.1 dB",
+          "  limiter soft",
+          "  engine integer",
+          "  level raw",
+          "  ties join",
+          "  channels auto",
+          "  meter song",
+          "  math exact",
+          "  from played-notes.notes -> notes",
+          "}",
+          "master master {",
+          "  limiter -1 dB",
+          "  target -14 LUFS",
+          "  channels auto",
+          "  tail on",
+          "  from acoustic-grand-piano.audio -> audio",
+          "}",
+          ""
+        ]
+      },
+      "summary": "Acoustic Grand Piano > new master"
+    },
+    {
+      "name": "a chosen SoundFont goes to a new lane of the mixer",
+      "op": {
+        "type": "take.connect",
+        "clip": "played-notes",
+        "font": {
+          "name": "Warm Pad",
+          "file": "fonts/pads.sf2",
+          "bank": 8,
+          "program": 89
+        },
+        "bars": 1
+      },
+      "text": [
+        "composition \"t\" { ample 4 tempo 120 master-seed 1 }",
+        "",
+        "midi-clip line {",
+        "  notes 1:0:1:50:90",
+        "  bars 1",
+        "}",
+        "",
+        "synth lead {",
+        "  wave sine",
+        "  from line.notes -> notes",
+        "}",
+        "",
+        "mixer mix {",
+        "  inputs 2",
+        "  gains -6 -3",
+        "  from lead.audio -> audio1",
+        "}",
+        "",
+        "master master {",
+        "  from mix.audio -> audio",
+        "}",
+        "",
+        "midi-clip played-notes {",
+        "  notes 1:0:1:60:100",
+        "  bars 1",
+        "}",
+        ""
+      ],
+      "result": {
+        "text": [
+          "composition \"t\" { ample 4 tempo 120 master-seed 1 }",
+          "",
+          "midi-clip line {",
+          "  notes 1:0:1:50:90",
+          "  bars 1",
+          "}",
+          "",
+          "synth lead {",
+          "  wave sine",
+          "  from line.notes -> notes",
+          "}",
+          "",
+          "mixer mix {",
+          "  inputs 2",
+          "  gains -6 -3",
+          "  from lead.audio -> audio1",
+          "  from warm-pad.audio -> audio2",
+          "}",
+          "",
+          "master master {",
+          "  from mix.audio -> audio",
+          "}",
+          "",
+          "midi-clip played-notes {",
+          "  notes 1:0:1:60:100",
+          "  bars 1",
+          "}",
+          "gm warm-pad {",
+          "  file fonts/pads.sf2",
+          "  bank 8",
+          "  program 89",
+          "  channel -1",
+          "  gain 0",
+          "  limiter soft",
+          "  engine integer",
+          "  level auto",
+          "  ties join",
+          "  channels auto",
+          "  meter song",
+          "  math exact",
+          "  from played-notes.notes -> notes",
+          "}",
+          ""
+        ]
+      },
+      "summary": "Warm Pad > mix"
+    },
+    {
+      "name": "a block with a free input",
+      "op": {
+        "type": "take.connect",
+        "clip": "played-notes",
+        "font": {
+          "name": "Acoustic Grand Piano",
+          "file": "pack:musescore-general",
+          "program": 0,
+          "gain": 9.13
+        },
+        "bars": 1,
+        "block": "lead"
+      },
+      "text": [
+        "composition \"t\" { ample 4 tempo 120 master-seed 1 }",
+        "",
+        "synth lead {",
+        "  wave sine",
+        "}",
+        "",
+        "master master {",
+        "  from lead.audio -> audio",
+        "}",
+        "",
+        "midi-clip played-notes {",
+        "  notes 1:0:1:60:100",
+        "  bars 1",
+        "}",
+        ""
+      ],
+      "result": {
+        "text": [
+          "composition \"t\" { ample 4 tempo 120 master-seed 1 }",
+          "",
+          "synth lead {",
+          "  wave sine",
+          "  from played-notes.notes -> notes",
+          "}",
+          "",
+          "master master {",
+          "  from lead.audio -> audio",
+          "}",
+          "",
+          "midi-clip played-notes {",
+          "  notes 1:0:1:60:100",
+          "  bars 1",
+          "}",
+          ""
+        ]
+      },
+      "summary": "lead"
+    },
+    {
+      "name": "a block that plays a clip gets both, merged",
+      "op": {
+        "type": "take.connect",
+        "clip": "played-notes",
+        "font": {
+          "name": "Acoustic Grand Piano",
+          "file": "pack:musescore-general",
+          "program": 0,
+          "gain": 9.13
+        },
+        "bars": 1,
+        "block": "lead",
+        "at": 3,
+        "placed": true
+      },
+      "text": [
+        "composition \"t\" { ample 4 tempo 120 master-seed 1 }",
+        "",
+        "midi-clip line {",
+        "  notes 1:0:1:50:90",
+        "  bars 1",
+        "}",
+        "",
+        "synth lead {",
+        "  wave sine",
+        "  from line.notes -> notes",
+        "}",
+        "",
+        "master master {",
+        "  from lead.audio -> audio",
+        "}",
+        "",
+        "midi-clip played-notes at 3 for 1 {",
+        "  notes 1:0:1:60:100",
+        "  bars 1",
+        "}",
+        ""
+      ],
+      "result": {
+        "text": [
+          "composition \"t\" { ample 4 tempo 120 master-seed 1 }",
+          "",
+          "midi-clip line {",
+          "  notes 1:0:1:50:90",
+          "  bars 1",
+          "}",
+          "",
+          "synth lead {",
+          "  wave sine",
+          "  from lead-notes.notes -> notes",
+          "}",
+          "",
+          "master master {",
+          "  from lead.audio -> audio",
+          "}",
+          "",
+          "midi-clip played-notes at 3 for 1 {",
+          "  notes 1:0:1:60:100",
+          "  bars 1",
+          "}",
+          "midi-clip lead-notes {",
+          "  ppq 1000000",
+          "  melody-lengths note-values",
+          "  scale none",
+          "  bars 3",
+          "  pressure_events channel",
+          "  notes line.notes |> merge(played-notes.notes |> shift(2bars))",
+          "}",
+          ""
+        ]
+      },
+      "summary": "lead, with its clip"
+    },
+    {
+      "name": "a take with curves gets a copy of the block, in the same place of the mix",
+      "op": {
+        "type": "take.connect",
+        "clip": "played-notes",
+        "font": {
+          "name": "Acoustic Grand Piano",
+          "file": "pack:musescore-general",
+          "program": 0,
+          "gain": 9.13
+        },
+        "bars": 1,
+        "block": "lead",
+        "curves": true
+      },
+      "text": [
+        "composition \"t\" { ample 4 tempo 120 master-seed 1 }",
+        "",
+        "midi-clip line {",
+        "  notes 1:0:1:50:90",
+        "  bars 1",
+        "}",
+        "",
+        "synth lead {",
+        "  wave sine",
+        "  from line.notes -> notes",
+        "}",
+        "",
+        "master master {",
+        "  from lead.audio -> audio",
+        "}",
+        "",
+        "midi-clip played-notes {",
+        "  notes 1:0:1:60:100",
+        "  bars 1",
+        "}",
+        ""
+      ],
+      "result": {
+        "text": [
+          "composition \"t\" { ample 4 tempo 120 master-seed 1 }",
+          "",
+          "midi-clip line {",
+          "  notes 1:0:1:50:90",
+          "  bars 1",
+          "}",
+          "",
+          "synth lead {",
+          "  wave sine",
+          "  from line.notes -> notes",
+          "}",
+          "synth lead-take {",
+          "  wave sine",
+          "  from played-notes.notes -> notes",
+          "}",
+          "",
+          "master master {",
+          "  from lead-both.audio -> audio",
+          "}",
+          "",
+          "midi-clip played-notes {",
+          "  notes 1:0:1:60:100",
+          "  bars 1",
+          "}",
+          "mixer lead-both {",
+          "  gains \"0 0\"",
+          "  pan \"c c\"",
+          "  mutes off off off off",
+          "  solos off off off off",
+          "  inputs 2",
+          "  fader 100 %",
+          "  fader-curve linear",
+          "  channels auto",
+          "  from lead.audio -> audio1",
+          "  from lead-take.audio -> audio2",
+          "}",
+          ""
+        ]
+      },
+      "summary": "copy of lead"
+    },
+    {
+      "name": "the pads without drums",
+      "op": {
+        "type": "take.connect",
+        "clip": "drums-notes",
+        "font": {
+          "name": "General MIDI kit",
+          "file": "pack:musescore-general",
+          "drum": true
+        },
+        "bars": 1,
+        "drums": true
+      },
+      "text": [
+        "composition \"t\" { ample 4 tempo 120 master-seed 1 }",
+        "",
+        "midi-clip drums-notes {",
+        "  notes 1:0:1:60:100",
+        "  bars 1",
+        "}",
+        ""
+      ],
+      "result": {
+        "text": [
+          "composition \"t\" { ample 4 tempo 120 master-seed 1 }",
+          "",
+          "midi-clip drums-notes {",
+          "  notes 1:0:1:60:100",
+          "  bars 1",
+          "}",
+          "gm general-midi-kit {",
+          "  file samples/musescore-general/MuseScore_General.sf2",
+          "  bank 0",
+          "  program 0",
+          "  channel 9",
+          "  gain 0",
+          "  limiter soft",
+          "  engine integer",
+          "  level auto",
+          "  ties join",
+          "  channels auto",
+          "  meter song",
+          "  math exact",
+          "  from drums-notes.notes -> notes",
+          "}",
+          "master master {",
+          "  limiter -1 dB",
+          "  target -14 LUFS",
+          "  channels auto",
+          "  tail on",
+          "  from general-midi-kit.audio -> audio",
+          "}",
+          ""
+        ]
+      },
+      "summary": "General MIDI kit > new master"
+    },
+    {
+      "name": "the pads on a made kit",
+      "op": {
+        "type": "take.connect",
+        "clip": "played-notes",
+        "font": {
+          "name": "Acoustic Grand Piano",
+          "file": "pack:musescore-general",
+          "program": 0,
+          "gain": 9.13
+        },
+        "bars": 1,
+        "drums": true,
+        "block": "beat",
+        "kitGain": -8.4
+      },
+      "text": [
+        "composition \"t\" { ample 4 tempo 120 master-seed 1 }",
+        "",
+        "drums beat {",
+        "  kit 909",
+        "  pattern \"kick:x...\"",
+        "}",
+        "",
+        "master master {",
+        "  from beat.audio -> audio",
+        "}",
+        "",
+        "midi-clip played-notes {",
+        "  notes 1:0:1:60:100",
+        "  bars 1",
+        "}",
+        ""
+      ],
+      "result": {
+        "text": [
+          "composition \"t\" { ample 4 tempo 120 master-seed 1 }",
+          "",
+          "drums beat {",
+          "  kit 909",
+          "  pattern \"kick:x...\"",
+          "}",
+          "",
+          "master master {",
+          "  from beat-both.audio -> audio",
+          "}",
+          "",
+          "midi-clip played-notes {",
+          "  notes 1:0:1:60:100",
+          "  bars 1",
+          "}",
+          "drum-voice beat-take {",
+          "",
+          "  bars 16",
+          "  steps 16",
+          "  swing 0",
+          "  humanize 0",
+          "  nudge 10 %",
+          "  channels auto",
+          "  math exact",
+          "  kit 909",
+          "  from played-notes.notes -> notes",
+          "}",
+          "mixer beat-both {",
+          "  gains \"0 -8.4\"",
+          "  pan \"c c\"",
+          "  mutes off off off off",
+          "  solos off off off off",
+          "  inputs 2",
+          "  fader 100 %",
+          "  fader-curve linear",
+          "  channels auto",
+          "  from beat.audio -> audio1",
+          "  from beat-take.audio -> audio2",
+          "}",
+          ""
+        ]
+      },
+      "summary": "kit of beat"
+    },
+    {
+      "name": "the pads on a kit of samples",
+      "op": {
+        "type": "take.connect",
+        "clip": "played-notes",
+        "font": {
+          "name": "Acoustic Grand Piano",
+          "file": "pack:musescore-general",
+          "program": 0,
+          "gain": 9.13
+        },
+        "bars": 1,
+        "drums": true,
+        "block": "beat",
+        "hits": [
+          {
+            "bar": 1,
+            "part": 0,
+            "voice": "kick",
+            "velocity": 100
+          },
+          {
+            "bar": 1,
+            "part": 0.25,
+            "voice": "snare",
+            "velocity": 127
+          }
+        ]
+      },
+      "text": [
+        "composition \"t\" { ample 4 tempo 120 master-seed 1 }",
+        "",
+        "drums beat {",
+        "  kit samples/mine",
+        "  pattern \"kick:x...\"",
+        "}",
+        "",
+        "master master {",
+        "  from beat.audio -> audio",
+        "}",
+        "",
+        "midi-clip played-notes {",
+        "  notes 1:0:1:60:100",
+        "  bars 1",
+        "}",
+        ""
+      ],
+      "result": {
+        "text": [
+          "composition \"t\" { ample 4 tempo 120 master-seed 1 }",
+          "",
+          "drums beat {",
+          "  kit samples/mine",
+          "  pattern \"kick:x...\"",
+          "}",
+          "drums beat-take at 1 for 1 {",
+          "  kit samples/mine",
+          "  pattern \"kick:x7............................................................... snare:................x9...............................................\"",
+          "  steps 64",
+          "  nudge 25 %",
+          "  bars 1",
+          "  from played-notes.notes -> trigger",
+          "",
+          "}",
+          "",
+          "master master {",
+          "  from beat-both.audio -> audio",
+          "}",
+          "",
+          "midi-clip played-notes {",
+          "  notes 1:0:1:60:100",
+          "  bars 1",
+          "}",
+          "mixer beat-both {",
+          "  gains \"0 0\"",
+          "  pan \"c c\"",
+          "  mutes off off off off",
+          "  solos off off off off",
+          "  inputs 2",
+          "  fader 100 %",
+          "  fader-curve linear",
+          "  channels auto",
+          "  from beat.audio -> audio1",
+          "  from beat-take.audio -> audio2",
+          "}",
+          ""
+        ]
+      },
+      "summary": "kit of beat. This kit plays a pattern: 64 steps a bar, each hit within 4 ms."
+    },
+    {
+      "name": "a machine without the General MIDI pack",
+      "op": {
+        "type": "take.connect",
+        "clip": "played-notes",
+        "font": {
+          "name": "built-in piano"
+        },
+        "bars": 1
+      },
+      "text": [
+        "composition \"t\" { ample 4 tempo 120 master-seed 1 }",
+        "",
+        "midi-clip played-notes {",
+        "  notes 1:0:1:60:100",
+        "  bars 1",
+        "}",
+        ""
+      ],
+      "result": {
+        "text": [
+          "composition \"t\" { ample 4 tempo 120 master-seed 1 }",
+          "",
+          "midi-clip played-notes {",
+          "  notes 1:0:1:60:100",
+          "  bars 1",
+          "}",
+          "piano piano {",
+          "  set felt-piano",
+          "  velocity natural",
+          "  gain 0",
+          "  humanize 0",
+          "  ties join",
+          "  channels auto",
+          "  tuning exact",
+          "  math exact",
+          "  from played-notes.notes -> notes",
+          "}",
+          "master master {",
+          "  limiter -1 dB",
+          "  target -14 LUFS",
+          "  channels auto",
+          "  tail on",
+          "  from piano.audio -> audio",
+          "}",
+          ""
+        ]
+      },
+      "summary": "built-in piano > new master"
+    },
+    {
+      "name": "a clip that plays something stays",
+      "op": {
+        "type": "take.connect",
+        "clip": "line",
+        "font": {
+          "name": "Acoustic Grand Piano",
+          "file": "pack:musescore-general",
+          "program": 0,
+          "gain": 9.13
+        },
+        "bars": 1,
+        "block": "lead"
+      },
+      "text": [
+        "composition \"t\" { ample 4 tempo 120 master-seed 1 }",
+        "",
+        "midi-clip line {",
+        "  notes 1:0:1:50:90",
+        "  bars 1",
+        "}",
+        "",
+        "synth lead {",
+        "  wave sine",
+        "  from line.notes -> notes",
+        "}",
+        ""
+      ],
+      "result": {
+        "same": true
+      },
+      "summary": null
+    },
+    {
+      "name": "a voice that is no name is refused",
+      "op": {
+        "type": "take.connect",
+        "clip": "played-notes",
+        "font": {
+          "name": "Acoustic Grand Piano",
+          "file": "pack:musescore-general",
+          "program": 0,
+          "gain": 9.13
+        },
+        "bars": 1,
+        "drums": true,
+        "block": "beat",
+        "hits": [
+          {
+            "bar": 1,
+            "part": 0,
+            "voice": "kick\" }",
+            "velocity": 100
+          }
+        ]
+      },
+      "text": [
+        "composition \"t\" { ample 4 tempo 120 master-seed 1 }",
+        "",
+        "drums beat {",
+        "  kit samples/mine",
+        "  pattern \"kick:x...\"",
+        "}",
+        "",
+        "midi-clip played-notes {",
+        "  notes 1:0:1:60:100",
+        "  bars 1",
+        "}",
+        ""
+      ],
+      "result": {
+        "error": "The field 'voice' of the edit must be the name of a voice."
+      },
+      "summary": null
+    }
+  ]
+}

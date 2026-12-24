@@ -13,6 +13,9 @@ import { createNoteAudition } from './note-audition.js';
 import { createVirtualKeyboard } from './virtual-keyboard.js';
 import { createTakeReview } from './jam-take-review.js';
 import { activateReceiver, registerReceiver } from './keys-router.js';
+import { drums } from './keys-drums.js';
+import { PEDAL, clipCurves, pressureMarks } from '../lib/live-take.mjs';
+import { resolveRollInstrument } from '../lib/roll-instrument.mjs';
 import { midiActive, midiCan, midiNames, onMidiNote, onMidiState, restoreMidi, toggleMidi } from './midi-hub.js';
 import './keys-play.js';
 import { snapTicks, splitAtBars } from '../lib/virtual-keys.mjs';
@@ -31,7 +34,7 @@ import { createJamLanes } from './jam-lanes.js';
 import { generateRiff } from '../lib/riff.mjs';
 import { CHORDS, chordPitches } from '../lib/chords.mjs';
 import { LIMITS, centerOnNotes, fitRange, keysToIndexes, pasteTick, restoreView, serializeView, zoomAnchor, zoomPreset } from '../lib/lite-flow.mjs';
-import { cellInfo, cellShade, columnOf, coveringRows, drumChoices, gridPitches, noteLabel, pitchLabel, rowAt, stepTicks, zoomGridRows } from '../lib/lite-grid.mjs';
+import { cellInfo, cellShade, columnOf, coveringRows, drumChoices, gridPitches, noteLabel as writtenLabel, pitchLabel as drumLabel, rowAt, stepTicks, zoomGridRows } from '../lib/lite-grid.mjs';
 import { chipLabel, chipsSignature, neighbourChips, popBack, pushBack } from '../lib/lite-strip.mjs';
 import { ROOTS, SCALE_DEGREES, detectKey, isRoot, nearestScaleTone, parseScale, scaleSet } from '../lib/scales.mjs';
 import { velocityColor, shadeHsl } from '../lib/pianoroll-theme.mjs';
@@ -39,17 +42,32 @@ import { arpeggiate, flipPitch, legato, removeOverlaps, reverseTime, scaleTime, 
 import { LANE_DEFS, laneFraction, laneFromY, laneRamp, laneValueOf } from '../lib/note-lanes.mjs';
 import { createLaneCurveGesture, readLaneCurve } from '../lib/lane-curve-gesture.mjs';
 import { curveAt } from '../lib/note-curves.mjs';
+import { cutCurves } from '../lib/note-curve-parts.mjs';
 import { knobFactor, rowVolume, scaleVelocity } from '../lib/lite-grid.mjs';
 import { createMetronomeCursor } from '../lib/metronome-cursor.mjs';
 import { SNAPS, TOOLS, autoScrollDelta, clipEndBars, createCommitQueue, dragLoop, gridLevels, hasHiddenData, hitLoop, litePlayRange, nearestStart, openCentre, scrollYForCentre, sliceNote, snapBeats, snapTick, toolForKey, typingPitch } from '../lib/lite-roll-model.mjs';
 import { closeAction, closeQuestion, discardedMessage, onCloseTake, playedCount } from '../lib/jam-close.mjs';
 import { extendedParts } from '../lib/clip-parts.mjs';
 import { GRID_KEYS, LONG_PRESS_MS, ROLL_KEYS, isLongPress, longPressAction, pinchStart, pinchView } from '../lib/lite-touch.mjs';
-import { adjustRows, clampMove, clipboardText, cloneRows, copyItems, createThrottle, drawRow, duplicateRows, itemsFromText, mergedRows, moveRows, pasteRows, quantizeRows, removeRows, resizeRows, rowIndexAt, sliceRow, soundingPitches, soundingRows, velocityRows } from '../lib/lite-gestures.mjs';
+import { placeRows, quantizeRowsBy } from '../lib/lite-gestures.mjs';
+import { ROLL_COMMANDS, wantsSelection, nothingSelected, notesChanged, rollCommandFor, rollKeysOf, rollKeyText } from '../lib/roll-commands.mjs';
+import { pitchTip, shownOctave, shownPitch } from '../lib/pitch-names.mjs';
+import { behaviour, onBehaviour } from './workflow.js';
+import { adjustRows, clampMove, clipboardText, cloneRows, copyItems, createThrottle, drawRow, duplicateRows, gridTick, itemsFromText, mergedRows, moveRows, pasteRows, removeRows, repeatAt, resizeRows, rowIndexAt, sliceRow, soundingPitches, soundingRows, velocityRows } from '../lib/lite-gestures.mjs';
 import { barBeats } from '../lib/meter.mjs';
+import { BarTicks } from '../lib/bar-ticks.mjs';
+import { clipClock, songChanges, songPlaces, ticksOfClip } from './song-time.js';
 import { songSeconds } from '../lib/song-position.mjs';
 import { songBarNow } from './play-fx.js';
+import { patternBeatAt } from '../lib/clip-spots.mjs';
+import { swungNote } from '../lib/sequencer-swing.mjs';
 import { clipTickAt } from '../lib/song-follow.mjs';
+import { restarts } from '../lib/clip-places.mjs';
+
+// the names of the notes as the person wants them; a drum keeps its own name, and nothing here goes into the song text
+const noteLabel = (pitch) => shownPitch(pitch, behaviour('notes.names'));
+const pitchLabel = (pitch) => (drumLabel(pitch) === writtenLabel(pitch) ? noteLabel(pitch) : drumLabel(pitch));
+const octaveOf = (pitch) => shownOctave(pitch, behaviour('notes.names'));
 
 let sessionRect = null;   // where the last AMPLE Jam window was (this page session only), so Advanced -> Lite opens it where it was
 let RACK_W = 252, LED_X = 14, PAN_X = 40, KNOB_X = 67, NUM_X = 85, NAME_X = 113;   // the Grid's channel rack: LED, pan knob, volume knob, row number, name, and a selection bar on the right
@@ -61,7 +79,6 @@ const LANE_H_KEY = 'ample.roll.laneHeight';
 let velH = (() => { try { const v = Number(localStorage.getItem(LANE_H_KEY)); return v >= 64 && v <= 2000 ? v : 64; } catch { return 64; } })();
 const KEY_W = 48, RULER_H = 26, MIN_VEL_H = 64, MIN_BEAT_PX = 6, MAX_BEAT_PX = 480;
 const BLACK = new Set([1, 3, 6, 8, 10]);
-const NAMES = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
 const openPanels = new Map();   // block id -> panel, one Lite panel per clip
 let backStack = [];             // clips left through the neighbouring-clips strip, newest last (Alt+Left returns)
 let liteClipboard = [];         // copied notes (all their fields), shared by the Lite panels so a copy can go to another clip
@@ -70,14 +87,11 @@ const SHORTCUT_GROUPS = [
     [['Click', 'Drag'], 'Draw a note; drag its right edge to resize; right-click deletes'],
     [['Shift', 'Drag'], 'Clone the note you drag'],
     [['P', 'B', 'D', 'C', 'E', 'Y', 'Z'], 'Tools: Draw, Paint (Shift: one note per step), Delete, Slice, Select, Playback, Zoom'],
-    [['Ctrl', 'B'], 'Duplicate the selection to the right'],
-    [['Ctrl', 'Q'], 'Quantize the selection (or all notes); Ctrl+Alt+Q: the whole clip'],
     [['Shift', 'Arrows'], 'Move the selection; Ctrl+Up/Down an octave; Alt+Left/Right nudge'],
   ] },
   { title: 'Selecting', rows: [
     [['Ctrl', 'Drag'], 'Rubber-band selection (on the ruler: a time range)'],
-    [['Ctrl', 'A'], 'Select everything; Ctrl+D deselects'],
-    [['Alt', 'A'], 'Select the chords of the selected notes (the same chord mark, or the notes that start together)'],
+    [['Ctrl', 'A'], 'Select everything'],
   ] },
   { title: 'Clipboard', rows: [
     [['Ctrl', 'C', 'X', 'V'], 'Copy, cut, paste (at the pointer, else the playhead); copy also puts the notes on the system clipboard as text'],
@@ -93,15 +107,12 @@ const SHORTCUT_GROUPS = [
     [['Space'], 'Start / stop; Ctrl+Space plays / pauses from the playhead'],
     [['Backspace'], 'Snap on / off (hold Alt: free)'],
     [['Ctrl', 'T'], 'Typing keyboard on / off'],
-    [['K'], 'Selected notes (or all) sound as the drum kit; again: back as the instrument'],
   ] },
   { title: 'Grid view', rows: [
     [['Click', 'Shift+Click'], 'Switch a step on or off; accent it'],
     [['Drag'], 'Paint a run of steps; drag from a filled step to clear a run'],
     [['Alt', 'Drag'], 'Draw one long note over the steps you drag across'],
     [['Alt', 'Click'], 'On a long note: split it into separate steps'],
-    [['S'], 'Split the long notes of the selection (or all) into separate steps'],
-    [['J'], 'Join the selected notes that sit next to each other into long notes (three pairs: three long notes)'],
     [['B'], 'Bend the selected notes: how many semitones each glides up (or down, negative) over its length; 0 takes the bend away'],
     [['Alt', 'Wheel'], 'On a step: its velocity. Elsewhere: taller or shorter rows'],
     [['LED'], 'Mute the row while you play (the notes stay)'],
@@ -119,24 +130,36 @@ const SHORTCUT_GROUPS = [
 export function openPianoRollLite(blockId, options = {}) {
   const node = options.pseudo ?? flat().nodes.find((n) => n.id === blockId);
   if (!node) return null;
-  if (openPanels.get(blockId)?.isConnected) { openPanels.get(blockId).querySelector('.mls-grid')?.focus(); return openPanels.get(blockId); }
+  const there = openPanels.get(blockId);
+  if (there?.isConnected && there.open) { there.querySelector('.mls-grid')?.focus(); return there; }
   if (!options.pseudo && isPipeline(node)) { openRoll(blockId, options); return null; }   // a note pipeline opens read-only, as what it makes
   if (!options.pseudo && !rollable(node)) { toast('This clip is written with chords, a melody or expanded notes. Open it from its block to write it out as notes first.'); return null; }
   armAudioUnlock();
-  const ppq = options.ppq ?? (Number.parseInt(node.params.ppq ?? '', 10) || 1_000_000), bar = barBeats() * ppq;
+  const ppq = options.ppq ?? (Number.parseInt(node.params.ppq ?? '', 10) || 1_000_000);
+  // where the clip stands in the song now (the read-only view of a pipeline stands where that clip does; a row of a sequencer pattern stands nowhere)
+  const placed = () => flat().nodes.find((n) => n.id === (options.derived?.block ?? node.id)) ?? node;
+  const loose = options.pseudo && !options.derived;
+  // the bars of the clip in ticks (in a song with later meters they are not all of one length), and its clock
+  const barsNow = () => (loose ? BarTicks.ofBeats(barBeats(), ppq) : ticksOfClip(placed(), ppq));
+  let time = barsNow(), timeOf = songPlaces(), timeAt = placed().parts?.[0]?.at;
+  const clock = () => clipClock(loose ? null : placed());
+  const tickAt = (seconds) => clock().beatAt(seconds) * ppq, secondsAt = (tick) => clock().secondsAt(tick / ppq);
   const locked = options.readOnly || readOnly() || node.flags?.includes('lock');
   const paramText = () => options.pseudo ? (options.text ?? '') : (flat().nodes.find((n) => n.id === node.id) ?? node).params.notes ?? '';
-  let model = parse(paramText(), ppq);
+  let model = parse(paramText(), ppq, time);
   if (!model.representable && model.notes.length === 0 && model.items.length === 0 && model.reasons.length) { toast(`AMPLE Jam cannot show this block: ${model.reasons[0]}`); return null; }
-  const bpm = () => Number(S.doc?.project?.tempo) || 120;
+  const bpm = () => clock().bpmAt(0);   // where the clip starts
   const state = { showGhosts: true, lane: 'velocity', curveMode: false, pitchZoom: false, pxBeat: 60, rowH: 14, scrollX: 0, scrollY: 0, snap: 'auto', snapBefore: 'auto', tool: 'draw', loopOn: false, bracket: null, playhead: 0, songHead: null, follow: true, metronome: false,
     typing: false, octave: 4, selected: new Set(), drag: null, extraBars: 0, litKey: new Set(), litTyped: new Map(), litMidi: new Map(), cursor: null, playOrigin: 0, player: null, altKey: false, lastLen: 0, pointer: null, litNotes: new Set(), litPitches: new Set(), followPaused: false, hintDismissed: false, overGrid: false, wheelTimer: 0, mode: 'roll', gridScrollY: 0, gridPins: [], laneNames: new Map(), laneDrum: new Set(), activeRow: null, stepVel: 96, gridRowH: LIMITS.gridRowH, muted: new Set() };
-  function setAlt(on) { if (state.altKey === on) return; state.altKey = on; snapSelect.value = on ? 'free' : state.snap; }
+  /** The snap that holds: the box in the toolbar always shows it, "free" while Alt is held. Every change goes through here. */
+  function setSnap(id = state.snap, alt = state.altKey) { state.snap = id; state.altKey = alt; snapSelect.value = alt ? 'free' : id; }
+  function setAlt(on) { if (state.altKey !== on) setSnap(state.snap, on); }
   const calls = [];   // the last audition calls, for the DOM specs (panel.mlsDebug)
   const jamVoice = options.instrument ? createJamInstrument(options.instrument) : null;   // a sequencer channel: its soundfont, bank and program sound for real (rendered by this computer's AMPLE server), the sketch voice is for the rest
   // the transport plays the same voice as the keys: the channel's soundfont, bank and program, and says so when a note falls back to the preview voice (issue 245)
   let jamFallbackSaid = false;
   const jamEvent = (ctx, out, event, at) => {
+    if (event.channel === 9 && !playsDrums() && drums.name() && drums.schedule(ctx, out, event, at)) return true;   // the drums of the song, as under the pads
     if (jamVoice?.schedule(ctx, out, event, at)) return true;
     if (jamVoice && !jamFallbackSaid) { jamFallbackSaid = true; badgeEl.textContent = 'Jam voice not ready: the preview voice plays'; badgeEl.dataset.approximate = '1'; }
     return audition.preview.schedule(ctx, out, event, at, bpm());
@@ -145,13 +168,18 @@ export function openPianoRollLite(blockId, options = {}) {
 
   // ---- commits: optimistic model, one serialized queue (decision 28) ----
   const textOf = (m) => { let text = format(m); if (!m.quote && /\s/.test(text.trim())) text = `"${text.trim()}"`; return text.trim() === '' || text.trim() === '""' ? '' : text; };
-  let inflight = 0;
+  let inflight = 0, alongside = [];   // alongside: edits of the clip that go out with the next write of its notes
   // a sequencer row (pseudo clip) has its own undo in the sequencer; here every commit keeps the previous text so Ctrl+Z never touches the project
   const history = { undo: [], redo: [] };
   let currentText = textOf(model);
   const queue = createCommitQueue({ initial: textOf(model),
-    write: async (text) => (options.write ? options.write(text) : edit([text === '' ? { type: 'removeParameter', block: node.id, name: 'notes' } : { type: 'setParameter', block: node.id, name: 'notes', value: text }])),
-    onRollback: (text) => { model = parse(text, ppq); state.selected = new Set(); toast('The change could not be saved; the clip is back as it was.'); requestDraw(); } });
+    write: async (text) => {
+      if (options.write) return options.write(text);
+      const more = alongside;
+      alongside = [];
+      return edit([text === '' ? { type: 'removeParameter', block: node.id, name: 'notes' } : { type: 'setParameter', block: node.id, name: 'notes', value: text }, ...more]);
+    },
+    onRollback: (text) => { model = parse(text, ppq, time); state.selected = new Set(); toast('The change could not be saved; the clip is back as it was.'); requestDraw(); } });
   function commit(next, replay) {
     next = withDrumLanes(next);
     if (options.pseudo && !replay && textOf(next) !== currentText) { history.undo.push(currentText); history.redo = []; }
@@ -164,10 +192,25 @@ export function openPianoRollLite(blockId, options = {}) {
     if (!from.length) return;
     to.push(currentText);
     state.selected = new Set();
-    commit(parse(from.pop(), ppq), true);
+    commit(parse(from.pop(), ppq, time), true);
   }
-  const reload = () => { model = parse(paramText(), ppq); queue.reset(textOf(model)); state.selected = new Set(); requestDraw(); };
-  const stopStore = subscribe(() => { if (options.derived) refreshDerived(); renderStrip(); lanesCtl.refresh(); if (panel.isConnected && !state.drag && !inflight && !options.pseudo && textOf(parse(paramText(), ppq)) !== queue.committed) reload(); });
+  const reload = () => { model = parse(paramText(), ppq, time); queue.reset(textOf(model)); state.selected = new Set(); requestDraw(); };
+  // a changed meter, or a clip that was moved to another bar, can give its bars other lengths: the notes are read again with them
+  const refreshTime = () => {
+    if (timeOf === songPlaces() && timeAt === placed().parts?.[0]?.at) return;
+    timeOf = songPlaces(); timeAt = placed().parts?.[0]?.at;
+    const now = barsNow();
+    if (JSON.stringify(now.stretches) === JSON.stringify(time.stretches)) return;
+    time = now; model = { ...model, time };
+    if (!options.pseudo && textOf(model) === queue.committed) reload();
+  };
+  const stopNames = onBehaviour(() => { setOctave(state.octave); paintCommands(); paintHelp(); requestDraw(); });
+  const stopStore = subscribe(() => {
+    refreshTime();
+    if (options.derived) refreshDerived();
+    renderStrip(); lanesCtl.refresh();
+    if (panel.isConnected && !state.drag && !inflight && !options.pseudo && textOf(parse(paramText(), ppq, time)) !== queue.committed) reload();
+  });
 
   // ---- view helpers ----
   const rows = () => mergeTies(absolute(model));
@@ -177,15 +220,15 @@ export function openPianoRollLite(blockId, options = {}) {
     const part = (flat().nodes.find((n) => n.id === node.id) ?? node).parts?.[0];
     return part ? part.length : 0;
   };
-  const endBars = () => clipEndBars(explicitBars(), rows(), ppq, state.extraBars);
-  const endTick = () => endBars() * bar;
+  const endBars = () => clipEndBars(explicitBars(), rows(), ppq, state.extraBars, time);
+  const endTick = () => time.start(endBars() + 1);
   const rowsOf = (m) => mergeTies(absolute(m));
   // a drum lane: every note of that pitch is written for the General MIDI drum channel (10, wire value 9); the notes tell it, so it is known again when the clip is opened
   for (const pitch of new Set(rows().map((r) => r.pitch))) if (rows().filter((r) => r.pitch === pitch).every((r) => r.channel === 9)) state.laneDrum.add(pitch);
   const withDrumLanes = (next) => { if (!state.laneDrum.size) return next; const need = rowsOf(next).filter((r) => state.laneDrum.has(r.pitch) && r.channel !== 9); return need.length ? adjustRows(next, need, () => ({ channel: 9, bank: 0, program: 0 })) : next; };
   /** The colour of the end line of the clip: mint while there is room, orange when the notes touch it, red when notes reach past the length the clip has in the arrangement (they would be cut off when it plays). */
   function endTone() {
-    const end = endTick(), list = rows(), explicit = explicitBars() * bar, extent = list.reduce((m, r) => Math.max(m, r.at + r.length), 0);
+    const end = endTick(), list = rows(), explicit = time.start(explicitBars() + 1), extent = list.reduce((m, r) => Math.max(m, r.at + r.length), 0);
     if (explicit > 0 && extent > explicit) return '#ff6b6b';
     if (list.some((r) => r.at + r.length >= end - ppq / 4)) return '#f0a040';
     return '#3fd6b0';
@@ -194,7 +237,17 @@ export function openPianoRollLite(blockId, options = {}) {
   const xOf = (tick) => (tick / ppq) * state.pxBeat - state.scrollX, atOf = (x) => ((x + state.scrollX) / state.pxBeat) * ppq;
   const yOf = (pitch) => (127 - pitch) * state.rowH - state.scrollY, pitchOf = (y) => Math.max(0, Math.min(127, 127 - Math.floor((y + state.scrollY) / state.rowH)));
   const beats = () => snapBeats(state.snap, state.pxBeat);
-  const snap = (tick, bypass = state.altKey) => snapTick(tick, beats(), ppq, bypass);
+  const snap = (tick, bypass = state.altKey) => snapTick(tick, beats(), ppq, bypass, time);
+  /** Where the lines of a grid level are on the screen: counted from the start of the clip, or in a song with later meters from the start of every bar. */
+  function levelLines(level, w) {
+    const step = level.beats * state.pxBeat, out = [];
+    if (time.even) { for (let i = Math.floor(state.scrollX / step); i * step - state.scrollX < w; i++) out.push(i * step - state.scrollX); return out; }
+    for (let bar = time.bar(Math.max(0, atOf(0))); xOf(time.start(bar)) < w; bar++) {
+      const from = xOf(time.start(bar)), to = level.kind === 'bar' ? from + 1 : xOf(time.start(bar + 1)) - 0.5;
+      for (let x = from; x < to && x < w; x += step) out.push(x);
+    }
+    return out;
+  }
   const maxScrollX = () => Math.max(0, (endTick() / ppq) * state.pxBeat + 120 - gridW());
   const clampScroll = () => { state.scrollX = Math.max(0, Math.min(maxScrollX(), state.scrollX)); state.scrollY = Math.max(0, Math.min(128 * state.rowH - gridH(), state.scrollY)); state.gridScrollY = Math.max(0, Math.min(Math.max(0, gridList().length * state.gridRowH - gridH()), state.gridScrollY)); };
   const lastLength = () => state.lastLen > 0 ? state.lastLen : Math.max(1, Math.round(beats() ? beats() * ppq : ppq / 4));
@@ -217,12 +270,16 @@ export function openPianoRollLite(blockId, options = {}) {
   const octaveLabel = el('span', { className: 'mls-octave', 'aria-live': 'polite', hidden: true });
   const octaveDown = btn('◀', 'Typing keyboard octave down ([)', () => shiftOctave(-1), { hidden: true });
   const octaveUp = btn('▶', 'Typing keyboard octave up (])', () => shiftOctave(1), { hidden: true });
-  const midiButton = midiCan() ? btn('MIDI', 'MIDI in: a keyboard or a virtual MIDI cable plays the instrument of this clip (and records with ●)', () => { toggleMidi().then(() => { if (midiActive() && !midiNamesNow()) toast('No MIDI input found yet. Connect one and try again.'); }).catch((error) => toast(error.message || String(error))); }, { 'aria-pressed': 'false' }) : null;
+  const midiButton = midiCan() ? btn('MIDI in',
+    'MIDI in: a MIDI device plays the instrument of this clip (and records with ●). Right-click: MIDI Devices', () => {
+    toggleMidi().then(() => { if (midiActive() && !midiNamesNow()) toast('No MIDI input found yet. Connect one and try again.'); })
+      .catch((error) => toast(error.message || String(error))); }, { 'aria-pressed': 'false' }) : null;
+  if (midiButton) midiButton.oncontextmenu = (event) => { event.preventDefault(); import('./keys-dock.js').then((m) => m.openKeysTab('devices')); };
   const touchButton = btn('🎹', 'Touch keyboard: play the instrument of this clip on the screen', () => { touchStrip.hidden = !touchStrip.hidden; toggle(touchButton, !touchStrip.hidden); touchButton.dataset.open = touchStrip.hidden ? '0' : '1'; vkb.releaseAll(); requestDraw(); }, { 'aria-pressed': 'false' });
   const recordButton = btn('●', 'Record: play the touch keyboard, a MIDI keyboard or the typing keyboard while the clip plays; the notes are written into the clip when it stops', () => toggleRecording(), { 'aria-pressed': 'false' });
   const vkb = createVirtualKeyboard({ onNoteOn: (pitch, velocity) => liveOn(pitch, velocity), onNoteOff: (pitch) => liveOff(pitch), octave: 3, octaves: 2, compact: true });
   const touchStrip = el('div', { className: 'mls-touchkeys', hidden: true }, [vkb.element]);
-  const review = createTakeReview({ ppq, clipBars: () => endBars(), preview: (rows, bars, done) => previewTake(rows, bars, done), keep: (choice) => keepTake(choice) });
+  const review = createTakeReview({ ppq, time: () => time, clipBars: () => endBars(), preview: (rows, bars, done) => previewTake(rows, bars, done), keep: (choice) => keepTake(choice) });
   const playButton = btn('▶', 'Play / pause (Ctrl+Space)', () => togglePlay(false), { 'aria-pressed': 'false' });
   const selButton = btn('▶ sel', 'Play only the selected notes', () => togglePlay(true));
   const stopButton = btn('■', 'Stop and return to the start', () => { stopPlayback(true); });
@@ -230,7 +287,11 @@ export function openPianoRollLite(blockId, options = {}) {
   const loopButton = btn('⟲', 'Loop on/off', () => { state.loopOn = !state.loopOn; toggle(loopButton, state.loopOn); if (state.player) { const sel = state.player.sel; stopPlayback(false); togglePlay(sel); } requestDraw(); }, { 'aria-pressed': 'false' });
   const followButton = btn('⇥', 'Follow the playhead', () => { state.follow = !state.follow; toggle(followButton, state.follow); }, { 'aria-pressed': 'true' });
   toggle(followButton, true);
-  const snapSelect = el('select', { className: 'mls-snap', 'aria-label': 'Snap to grid', title: 'Snap (hold Alt for free)', onchange: () => { state.snap = snapSelect.value; grid.focus(); requestDraw(); } }, [el('option', { value: 'free', textContent: 'Snap: free', hidden: true }), ...SNAPS.map((s) => el('option', { value: s.id, textContent: s.id === 'auto' ? 'Snap: Auto' : s.id === 'off' ? 'Snap: none' : `Snap: ${s.label}` }))]);
+  const snapSelect = el('select', { className: 'mls-snap', 'aria-label': 'Snap to grid',
+    title: 'Snap (hold Alt for free)', onchange: () => { setSnap(snapSelect.value); grid.focus(); requestDraw(); } },
+    [el('option', { value: 'free', textContent: 'Snap: free', hidden: true }),
+    ...SNAPS.map((s) => el('option', { value: s.id, textContent: s.id === 'auto' ? 'Snap: Auto' : s.id === 'off' ? 'Snap: none' : `Snap: ${s.label}` }))]);
+  setSnap();   // a select starts on its first line, and that one is "free"
   const zoomOut = btn('-', 'Zoom out', () => zoomBy(0.8)), zoomIn = btn('+', 'Zoom in', () => zoomBy(1.25));
   const fitButton = btn('⤢', 'Fit the clip', () => fitView());
   // when the clip feeds more than one instrument (two llamas, a llama and a piano): the block that sounds it here is picked, not each lane; the song plays all of them
@@ -297,8 +358,19 @@ export function openPianoRollLite(blockId, options = {}) {
   const status = el('div', { className: 'mls-status', role: 'status', 'aria-live': 'polite' });
   const hintClose = el('button', { type: 'button', className: 'mls-hint-x', textContent: '✕', title: 'Hide this hint', 'aria-label': 'Hide the hint', onclick: () => { state.hintDismissed = true; markView(true); requestDraw(); grid.focus(); } });
   const hint = el('div', { className: 'mls-hint', role: 'note' }, [el('span', { textContent: touchLayout ? 'Tap to draw · long press a note deletes it · two fingers zoom and scroll · ✋ scrolls with one finger' : 'Click to draw · right-click deletes · drag an edge to resize · ? for shortcuts' }), hintClose]);
+  // the commands with the keys of the set that is on, from the same table as the menu and the key handler
+  const helpCommands = el('section', { className: 'mls-help-group mls-help-commands' });
+  const paintHelp = () => {
+    const set = behaviour('keys.profile'), caps = (text) => text.split('+').flatMap((key, i) => [...(i ? [el('i', { textContent: '+' })] : []), el('kbd', { textContent: key })]);
+    const shown = ROLL_COMMANDS.filter((command) => rollKeysOf(command.id, set).length);
+    helpCommands.replaceChildren(el('h4', { textContent: 'Commands' }), ...shown.map((command) => el('div', { className: 'mls-help-row' }, [
+      el('span', { className: 'mls-keys-cap' }, caps(rollKeysOf(command.id, set)[0])), el('span', { className: 'mls-help-what', textContent: command.label }),
+    ])));
+  };
+  paintHelp();
   const helpCard = el('div', { className: 'mls-help', role: 'dialog', 'aria-label': 'Shortcuts', hidden: true }, [
     el('div', { className: 'mls-help-head' }, [el('strong', { textContent: 'Shortcuts' }), el('button', { type: 'button', className: 'mls-help-x', textContent: '\u2715', title: 'Close', 'aria-label': 'Close the shortcuts', onclick: () => { helpCard.hidden = true; } })]),
+    helpCommands,
     el('div', { className: 'mls-help-grid' }, SHORTCUT_GROUPS.map((group) => el('section', { className: 'mls-help-group' }, [
       el('h4', { textContent: group.title }),
       ...group.rows.map(([keys, what]) => el('div', { className: 'mls-help-row' }, [el('span', { className: 'mls-keys-cap' }, keys.flatMap((key, index) => [...(index ? [el('i', { textContent: '+' })] : []), el('kbd', { textContent: key })])), el('span', { className: 'mls-help-what', textContent: what })])),
@@ -307,7 +379,10 @@ export function openPianoRollLite(blockId, options = {}) {
   const strip = el('div', { className: 'mls-strip', role: 'navigation', 'aria-label': 'Neighbouring clips', hidden: true });
   const sbH = el('div', { className: 'mls-sb mls-sb-h', hidden: true, 'aria-hidden': 'true' }, [el('i')]), sbV = el('div', { className: 'mls-sb mls-sb-v', hidden: true, 'aria-hidden': 'true' }, [el('i')]);
   const body = el('div', { className: 'mls-body' }, [el('div', { className: 'mls-corner' }), ruler, keys, grid, laneCorner, velocity, sbH, sbV, hint, helpCard]);
-  const lanesCtl = createJamLanes({ panel, node, ppq, bar, locked, keyW: () => keyW, width: () => gridW(), xOf: (tick) => xOf(tick), atOf: (x) => atOf(x), requestDraw: () => requestDraw(), announce: (text) => { status.textContent = text; } });
+  const lanesCtl = createJamLanes({
+    panel, node, ppq, time: () => time, locked, keyW: () => keyW, width: () => gridW(), xOf: (tick) => xOf(tick), atOf: (x) => atOf(x),
+    requestDraw: () => requestDraw(), announce: (text) => { status.textContent = text; },
+  });
   // the key of every tool is written on its button, and the voices behind the notes are named in their colours
   for (const [toolId, button] of toolButtons) { const key = TOOLS.find((t) => t.id === toolId)?.key; if (key) button.append(el('i', { className: 'mls-toolkey', textContent: key.toUpperCase(), 'aria-hidden': 'true' })); }
   const legend = options.ghostRows?.length ? el('div', { className: 'mls-legend', role: 'note', 'aria-label': 'The voices behind the notes' }, [el('span', { className: 'note', textContent: 'Behind:' }), ...options.ghostRows.map((row) => el('span', { className: 'mls-legend-item' }, [el('i', { className: 'mls-legend-dot', style: `background:${row.color}` }), row.title]))]) : null;
@@ -347,7 +422,7 @@ export function openPianoRollLite(blockId, options = {}) {
     drawVelocity(velocity.getContext('2d'), t, list, w); lanesCtl.redraw();
     updateScrollbars();
     panel.dataset.playing = state.player ? '1' : '';   // the little equaliser in the title bar moves while something plays
-    if (state.player) panel.style.setProperty('--beat', `${Math.max(0.25, Math.min(1.2, 60 / bpm()))}s`);
+    if (state.player) panel.style.setProperty('--beat', `${Math.max(0.25, Math.min(1.2, 60 / clock().bpmAt(state.playhead / ppq)))}s`);
     // the glow of the window follows the music while playing: one soft swell per beat (a little higher on the first beat of the bar) plus the energy of the notes that sound, smoothed so nothing flashes
     if (state.player) {
       const beat = state.playhead / ppq, frac = beat - Math.floor(beat), swell = Math.pow(0.5 + 0.5 * Math.cos(2 * Math.PI * frac), 1.4), accent = Math.floor(beat) % 4 === 0 ? 1 : 0.75;
@@ -359,7 +434,21 @@ export function openPianoRollLite(blockId, options = {}) {
     hint.hidden = !(model.notes.length === 0 && !state.hintDismissed) || state.mode === 'grid';
     markView(false);
     const counts = `${model.notes.length} note${model.notes.length === 1 ? '' : 's'} · ${endBars()} bar${endBars() === 1 ? '' : 's'}`;
-    status.textContent = `${counts}${state.selected.size ? ` · ${state.selected.size} selected` : ''}${locked ? ' · read-only' : ''}${whyNote()}`;
+    showStatus(`${counts}${state.selected.size ? ` · ${state.selected.size} selected` : ''}${locked ? ' · read-only' : ''}${whyNote()}`);
+  }
+  /** The status line, with what was just said in orange behind it for four seconds; a screen reader hears it once. */
+  let said = '', saidTimer = 0, statusShown = '';
+  function showStatus(line) {
+    const sign = `${line}|${said}`;
+    if (sign === statusShown && status.childNodes.length) return;
+    statusShown = sign;
+    if (said) status.replaceChildren(document.createTextNode(`${line} · `), el('span', { className: 'mls-say', textContent: said }));
+    else status.textContent = line;
+  }
+  function say(text) {
+    said = text;
+    clearTimeout(saidTimer); saidTimer = setTimeout(() => { said = ''; requestDraw(); }, 4000);
+    requestDraw();
   }
   /** NT18: why the one selected note of a pipeline is here: the step that made or last moved it (options.steps, one per note of the text). */
   function whyNote() {
@@ -383,9 +472,8 @@ export function openPianoRollLite(blockId, options = {}) {
     const first = Math.max(0, 127 - Math.ceil((state.scrollY + h) / state.rowH)), last = Math.min(127, 127 - Math.floor(state.scrollY / state.rowH));
     for (let p = first; p <= last; p++) { c.fillStyle = BLACK.has(p % 12) ? t.panel3 : t.panel2; c.fillRect(0, yOf(p), w, state.rowH); if (inScale) { if (!inScale.has(p % 12)) { c.fillStyle = '#000'; c.globalAlpha = 0.16; c.fillRect(0, yOf(p), w, state.rowH); } else if (isRoot(p, scale)) { c.fillStyle = t.acc; c.globalAlpha = 0.14; c.fillRect(0, yOf(p), w, state.rowH); } c.globalAlpha = 1; } c.fillStyle = t.line; c.globalAlpha = 0.5; c.fillRect(0, yOf(p) + state.rowH - 1, w, 1); c.globalAlpha = 1; }
     for (const level of gridLevels(state.pxBeat)) {
-      const step = level.beats * state.pxBeat, from = Math.floor(state.scrollX / step);
       c.strokeStyle = level.kind === 'bar' ? t.strong : t.line; c.globalAlpha = level.kind === 'step' ? 0.7 * level.alpha : level.kind === 'beat' ? 0.9 * level.alpha : 1; c.lineWidth = 1; c.beginPath();
-      for (let i = from; i * step - state.scrollX < w; i++) { const x = Math.round(i * step - state.scrollX) + 0.5; c.moveTo(x, 0); c.lineTo(x, h); }
+      for (const at of levelLines(level, w)) { const x = Math.round(at) + 0.5; c.moveTo(x, 0); c.lineTo(x, h); }
       c.stroke();
     }
     c.globalAlpha = 1;
@@ -410,7 +498,7 @@ export function openPianoRollLite(blockId, options = {}) {
       if (hasHiddenData(note)) { c.fillStyle = t.text; c.beginPath(); c.arc(x + 4, y + 4, 2, 0, 6.3); c.fill(); }
       if (note.bend) drawBend(c, x, width, note);
       if (width > 28 && state.rowH >= 12) {   // the name only when it fits inside the note, so short notes stay clean and the roll is not crowded
-        const fs = Math.max(10, Math.min(18, Math.round(state.rowH * 0.62))), label = `${NAMES[note.pitch % 12]}${Math.floor(note.pitch / 12) - 1}`;
+        const fs = Math.max(10, Math.min(18, Math.round(state.rowH * 0.62))), label = noteLabel(note.pitch);
         c.font = `600 ${fs}px system-ui`;
         if (width >= c.measureText(label).width + 16) { c.fillStyle = t.text; c.fillText(label, x + 6, y + state.rowH / 2 + fs * 0.34); }
       }
@@ -498,7 +586,8 @@ export function openPianoRollLite(blockId, options = {}) {
         if (x + width < 0 || x > w) continue;
         const py = y + 3, ph = state.gridRowH - 6, rad = Math.min(4, ph / 4);
         if (!info.rows.length) {
-          const barStart = col * step % (barBeats() * ppq) === 0, face = group ? (barStart ? ['#6b565e', '#4a3a40'] : ['#54444a', '#382d32']) : (barStart ? ['#66717f', '#454e59'] : ['#444e5b', '#2c343e']);
+          const barStart = time.place(col * step).start === 0, warm = barStart ? ['#6b565e', '#4a3a40'] : ['#54444a', '#382d32'];
+          const face = group ? warm : (barStart ? ['#66717f', '#454e59'] : ['#444e5b', '#2c343e']);
           roundRect(c, x, py, width, ph, rad, rad); c.fillStyle = '#080b0f'; c.fill();   // the rim
           if (width > 5 && ph > 8) {
             roundRect(c, x + 1, py + 1, width - 2, ph - 2, Math.max(1, rad - 1), Math.max(1, rad - 1));
@@ -548,7 +637,11 @@ export function openPianoRollLite(blockId, options = {}) {
       const black = BLACK.has(p % 12), lit = litKeys.has(p);
       c.fillStyle = lit ? t.acc : black ? t.panel3 : t.text; c.globalAlpha = lit || black ? 1 : 0.9; c.fillRect(0, y, black ? keyW * 0.62 : keyW, state.rowH - 1); c.globalAlpha = 1;
       if (drumPitches.has(p)) { c.fillStyle = '#ff4fd8'; c.beginPath(); c.arc(keyW - 7, y + state.rowH / 2, Math.max(2, Math.min(3.5, state.rowH / 4)), 0, 6.3); c.fill(); }
-      if (p % 12 === 0) { c.fillStyle = lit ? t.panel : t.panel3; const fs = Math.max(10, Math.min(16, Math.round(state.rowH * 0.6))); c.font = `600 ${fs}px system-ui`; c.fillText(`C${Math.floor(p / 12) - 1}`, keyW - 4 - fs * 1.5, y + state.rowH / 2 + fs * 0.34); }
+      if (p % 12 === 0) {
+        c.fillStyle = lit ? t.panel : t.panel3;
+        const fs = Math.max(10, Math.min(16, Math.round(state.rowH * 0.6))); c.font = `600 ${fs}px system-ui`;
+        c.fillText(noteLabel(p), keyW - 4 - fs * 1.5, y + state.rowH / 2 + fs * 0.34);
+      }
     }
   }
   function drawRuler(c, t, end, w) {
@@ -558,9 +651,13 @@ export function openPianoRollLite(blockId, options = {}) {
       c.fillStyle = t.acc; c.globalAlpha = state.loopOn ? 0.55 : 0.28; c.fillRect(a, 2, b - a, RULER_H - 4); c.globalAlpha = 1; c.fillRect(a - 1, 2, 3, RULER_H - 4); c.fillRect(b - 2, 2, 3, RULER_H - 4);
     }
     c.fillStyle = t.dim; c.font = '10px system-ui'; c.strokeStyle = t.strong;
-    const barPx = 4 * state.pxBeat, labelEvery = Math.max(1, Math.ceil(36 / barPx));
-    for (let i = Math.floor(state.scrollX / barPx); i * barPx - state.scrollX < w; i++) { const x = Math.round(i * barPx - state.scrollX) + 0.5; c.beginPath(); c.moveTo(x, 12); c.lineTo(x, RULER_H); c.stroke(); if (i % labelEvery === 0) c.fillText(String(i + 1), x + 3, 10); }
-    if (state.pxBeat >= 24) { c.beginPath(); for (let i = Math.floor(state.scrollX / state.pxBeat); i * state.pxBeat - state.scrollX < w; i++) { const x = Math.round(i * state.pxBeat - state.scrollX) + 0.5; c.moveTo(x, 20); c.lineTo(x, RULER_H); } c.stroke(); }
+    const first = time.bar(Math.max(0, atOf(0))), barPx = (time.length(first) / ppq) * state.pxBeat, labelEvery = Math.max(1, Math.ceil(36 / barPx));
+    for (let bar = first; xOf(time.start(bar)) < w; bar++) {
+      const x = Math.round(xOf(time.start(bar))) + 0.5;
+      c.beginPath(); c.moveTo(x, 12); c.lineTo(x, RULER_H); c.stroke();
+      if ((bar - 1) % labelEvery === 0) c.fillText(String(bar), x + 3, 10);
+    }
+    if (state.pxBeat >= 24) { c.beginPath(); for (const at of levelLines({ beats: 1, kind: 'beat' }, w)) { const x = Math.round(at) + 0.5; c.moveTo(x, 20); c.lineTo(x, RULER_H); } c.stroke(); }
     const endX = xOf(end);
     if (endX >= 0 && endX < w + 60) { c.fillStyle = endTone(); c.fillRect(Math.round(endX) - 1, 0, 2, RULER_H); c.font = '10px system-ui'; c.fillText('+ bar', Math.round(endX) + 4, RULER_H - 6); }
     const px = xOf(state.playhead);
@@ -657,30 +754,93 @@ export function openPianoRollLite(blockId, options = {}) {
     clampScroll(); requestDraw(); markView(true);
   }
   function setTool(id) { state.tool = id; for (const [tool, b] of toolButtons) b.setAttribute('aria-pressed', String(tool === id)); grid.dataset.tool = id; requestDraw(); }
-  function setTyping(on) { state.typing = on; toggle(typingButton, on); for (const e of [octaveLabel, octaveDown, octaveUp]) e.hidden = !on; octaveLabel.textContent = `C${state.octave}`; octaveLabel.dataset.octave = String(state.octave); }
-  function setOctave(octave) { state.octave = Math.max(0, Math.min(9, octave)); octaveLabel.textContent = `C${state.octave}`; octaveLabel.dataset.octave = String(state.octave); }
+  function setTyping(on) { state.typing = on; panel.dataset.typing = on ? '1' : '';
+    toggle(typingButton, on); for (const e of [octaveLabel, octaveDown, octaveUp]) e.hidden = !on;
+    octaveLabel.textContent = noteLabel((state.octave + 1) * 12); octaveLabel.dataset.octave = String(state.octave); }
+  function setOctave(octave) { state.octave = Math.max(0, Math.min(9, octave)); octaveLabel.textContent = noteLabel((state.octave + 1) * 12); octaveLabel.dataset.octave = String(state.octave); }
   function shiftOctave(d) { setOctave(state.octave + d); }
 
   // ---- live MIDI pass-through: a connected keyboard sounds through the bridge while the roll is open (listen only, decision 10) ----
   /** A note that is played live (touch keyboard or MIDI): it sounds through the instrument of this clip, lights its key and, when recording, is kept. */
   function liveOn(pitch, velocity) {
     const old = midiHeld.get(pitch); if (old) audition.release(old);
-    midiHeld.set(pitch, trig({ pitch, velocity, length: ppq }, { heldMs: 4000, startedAt: performance.now() }));
+    midiHeld.set(pitch, trig({ pitch, velocity, length: ppq }, { heldMs: 4000, startedAt: performance.now(), live: true }));
     state.litMidi.set(pitch, pitch); recordOn(pitch, velocity); requestDraw();
   }
   function liveOff(pitch) {
     const id = midiHeld.get(pitch); if (id) { midiHeld.delete(pitch); audition.release(id); }
     state.litMidi.delete(pitch); recordOff(pitch); requestDraw();
   }
+  // the pads of a MIDI keyboard: the drums of the song, recorded on the General MIDI drum channel. A clip that plays a drums block takes them as its own notes.
+  const PAD = 128;   // a pad and a key can be the same pitch: the pads are kept apart by this
+  const playsDrums = () => resolveRollInstrument(flat(), node.id, null)?.node.tpl === 'drums';
+  function drumOn(pitch, velocity) {
+    if (playsDrums()) { liveOn(pitch, velocity); return; }
+    drums.hit(pitch, velocity); padsDown.add(pitch); state.litMidi.set(pitch + PAD, pitch); recordOn(pitch + PAD, velocity); requestDraw();
+  }
+  function drumOff(pitch) {
+    liveOff(pitch);   // (a pad that was played as a note of the clip)
+    if (padsDown.delete(pitch)) drums.off(pitch);
+    state.litMidi.delete(pitch + PAD); recordOff(pitch + PAD); requestDraw();
+  }
+  const padsDown = new Set();
+  /** The drum notes of rows are made before the clip plays (at most two seconds: a late one sounds as General MIDI). */
+  function prepareDrums(list) {
+    const notes = list.filter((n) => n.channel === 9).map((n) => n.pitch);
+    return notes.length && !playsDrums() ? Promise.race([drums.prepare(notes), new Promise((resolve) => setTimeout(resolve, 2000))]) : null;
+  }
+  /** What a recorded note keeps besides its place and pitch: its bend, its pressure, and for a pad the drum channel. */
+  const recordedExtra = (n) => ({
+    ...(n.bend ? { bend: n.bend } : {}),
+    ...(n.press?.length ? pressureMarks(n.press).fields : {}),
+    ...(n.pressure === undefined ? {} : { pressure: n.pressure }),
+    ...(n.pressurecurve === undefined ? {} : { pressurecurve: n.pressurecurve }),
+    ...(n.channel === undefined ? {} : { channel: n.channel, bank: 0, program: 0 }),
+  });
+  /** A recorded note as pieces that end at the bar lines: the pressure curve belongs to the first piece, the others hold its last value. */
+  function recordedPieces(at, length, n) {
+    const extra = recordedExtra(n), pieces = splitAtBars(at, length, n.pitch, n.velocity, ppq, extra, time);
+    if (!extra.pressurecurve) return pieces;
+    const { pressurecurve, ...rest } = extra, last = Number(/:(-?\d+)\)$/.exec(pressurecurve)?.[1]) || 0;
+    return pieces.map((piece, i) => (i === 0 ? piece : { at: piece.at, length: piece.length, pitch: piece.pitch, velocity: piece.velocity, ...rest, pressure: last }));
+  }
+  // what a MIDI keyboard says besides its notes while a take runs: pressure goes to the notes, the pedal and the controllers to the clip
+  function hearMessage({ kind, number, value, drums: pad }) {
+
+    if (kind === 'control') rec.stood.set(number, value);
+    if (!rec.on || rec.waiting) return;
+    const tick = nowTick();
+    if (kind === 'control') { rec.moves.push([tick / ppq, number, value]); return; }
+    const key = pad && !playsDrums() ? number + PAD : number;
+    for (const [open, held] of rec.open) if (kind === 'channel-pressure' ? (open >= PAD) === pad : open === key) held.press.push([Math.max(0, (tick - held.at) / ppq), value]);
+  }
+  /** The controllers of a take as edits of the clip, for the beats it was recorded in; they go out with its notes, as one step of Undo. */
+  function recordedCurves(from, to, skipped = 0) {
+    if (options.pseudo) return [];   // a row of a sequencer pattern has notes only
+    const start = new Map(rec.start), moves = [];   // skipped: the beats of the take before the part that is kept
+    for (const [beat, number, value] of rec.moves) if (beat - skipped <= from) start.set(number, value); else if (beat - skipped < to) moves.push([beat - skipped, number, value]);
+    const numbers = [...new Set([...moves.map(([, number]) => number), ...[1, PEDAL].filter((n) => start.get(n) > 0)])].sort((a, b) => a - b);
+    const lanes = numbers.map((number) => {
+      const own = moves.filter(([, n]) => n === number).map(([beat, , value]) => [beat, value]);
+      return { number, initial: start.get(number) ?? (number === PEDAL || number === 1 ? 0 : own[0][1]), points: own };
+    });
+    const params = (flat().nodes.find((n) => n.id === node.id) ?? node).params ?? {}, after = rows().some((n) => n.at / ppq >= to);
+    const bars = { beatAt: (at) => time.tickAt(at) / ppq, barsAt: (beat) => time.barsAt(beat * ppq) };   // a later meter gives the bars of the clip other lengths
+    const { values, left } = clipCurves(lanes, { from, to, after, beatsPerBar: bars, bendRange: 2, clip: (name) => params[name] ?? '' });
+    if (left.length) toast(`The ${left.join(' and ')} of the clip ${left.length === 1 ? 'stays' : 'stay'} as written.`);
+    return values.map(([name, value]) => ({ type: 'setParameter', block: node.id, name, value }));
+  }
+  const recorded = (key) => (key >= PAD ? { pitch: key - PAD, channel: 9 } : { pitch: key });
   // ---- recording: the notes that are played while the clip plays are written into it when it stops
   // waiting: the clip loops (metronome on) until the first note is played; then one pass is recorded and it stops by itself. stopping: Stop was pressed, so the loop must not start again.
-  const rec = { on: false, open: new Map(), notes: [], waiting: false, stopping: false, retiming: false, t0: null, mode: 'pass', loopWas: false, wheel: 0 };
+  const rec = { on: false, open: new Map(), notes: [], waiting: false, stopping: false, retiming: false, t0: null, mode: 'pass', loopWas: false, wheel: 0,
+    moves: [], stood: new Map(), start: new Map() };   // moves: [beat, controller, value]; stood: where every controller is now; start: where it was when the take began
   // once the first note has started the take, time is counted from that note (its own clock), so a note is where it was played whatever the player is doing
-  const nowTick = () => (rec.t0 !== null ? (performance.now() - rec.t0) / 1000 / (60 / bpm() / ppq) : state.player ? state.player.time() / (60 / bpm() / ppq) : null);
+  const nowTick = () => (rec.t0 !== null ? tickAt((performance.now() - rec.t0) / 1000) : state.player ? tickAt(state.player.time()) : null);
   function recordOn(pitch, velocity) {
     if (!rec.on || (!state.player && rec.t0 === null)) return;
-    if (rec.waiting) { rec.waiting = false; retime(); }
-    rec.open.set(pitch, { at: nowTick(), velocity, bend: Math.round(rec.wheel * 100) });
+    if (rec.waiting) { rec.waiting = false; rec.start = new Map(rec.stood); rec.moves = []; retime(); }
+    rec.open.set(pitch, { at: nowTick(), velocity, bend: Math.round(rec.wheel * 100), press: [] });
   }
   // the pitch wheel while a take runs: a note keeps the bend that moved it furthest (cents), written as ;bend= on the note
   function recordBend(semitones) {
@@ -704,20 +864,25 @@ export function openPianoRollLite(blockId, options = {}) {
     (async () => {
       try { await audition.preview.prepare(); } catch { /* the sketch voice plays */ }
       if (cancelled) return;
-      const secondsPerTick = 60 / bpm() / ppq, list = audition.preview.transform(rows);
+      const list = audition.preview.transform(rows);
+      await prepareDrums(list);
+      if (cancelled) return;
       await Promise.race([audition.warmClip(rows), new Promise((resolve) => setTimeout(resolve, 1500))]).catch(() => {});   // a short head start for the real voices
       if (cancelled) return;
-      player = startLive({ rows: () => list, bpm, ppq, instrument, from: 0, loopStart: 0, loop: 0, end: bars * bar * secondsPerTick, renderEvent: (ctx, out, event, at) => jamEvent(ctx, out, event, at), onStop: () => { player = null; if (!cancelled) done(); } });
+      player = startLive({
+        rows: () => list, bpm, clock, ppq, instrument, from: 0, loopStart: 0, loop: 0, end: secondsAt(time.start(bars + 1)),
+        renderEvent: (ctx, out, event, at) => jamEvent(ctx, out, event, at), onStop: () => { player = null; if (!cancelled) done(); },
+      });
     })();
     return () => { cancelled = true; player?.stop(); };
   }
   /** Writes the chosen bars of a take into the clip; the clip gets longer when they are longer than it and that was asked. */
-  async function keepTake({ rows, bars, extend }) {
+  async function keepTake({ rows, bars, from, extend }) {
     if (locked) return;
     const clipEnd = endTick(), items = [];
     for (const r of rows) {
       if (!extend && r.at >= clipEnd) continue;
-      items.push(...splitAtBars(r.at, extend ? r.length : Math.min(r.length, clipEnd - r.at), r.pitch, r.velocity, ppq, r.bend ? { bend: r.bend } : {}));
+      items.push(...recordedPieces(r.at, extend ? r.length : Math.min(r.length, clipEnd - r.at), r));
     }
     let longer = '';
     if (extend && bars > endBars()) {
@@ -727,6 +892,8 @@ export function openPianoRollLite(blockId, options = {}) {
       longer = plan.clamped ? ', the clip is longer now (up to the next place where it is used)' : ', the clip is longer now';
     }
     if (!items.length) { toast('Nothing to keep in that part.'); return; }
+    const beatOf = (whole) => time.start(whole + 1) / ppq;   // where the bars after so many begin
+    alongside = recordedCurves(0, beatOf(extend ? bars : Math.min(bars, time.count(clipEnd))), beatOf(from));
     addNotes(items);
     toast(`${items.length} note${items.length === 1 ? '' : 's'} kept${longer}.`);
   }
@@ -734,7 +901,7 @@ export function openPianoRollLite(blockId, options = {}) {
     const held = rec.open.get(pitch); if (!held) return;
     rec.open.delete(pitch);
     const end = nowTick() ?? held.at;
-    rec.notes.push({ at: held.at, end: end > held.at ? end : held.at + ppq / 2, pitch, velocity: held.velocity, bend: held.bend || 0 });
+    rec.notes.push({ at: held.at, end: end > held.at ? end : held.at + ppq / 2, ...recorded(pitch), velocity: held.velocity, press: held.press, bend: pitch >= PAD ? 0 : held.bend || 0 });
   }
   const loopFor = (on) => { state.loopOn = on; toggle(loopButton, on); };
   function paintRecord() { recordButton.textContent = rec.on && rec.mode === 'endless' ? '●∞' : '●'; recordButton.dataset.mode = rec.on ? rec.mode : ''; }
@@ -785,15 +952,16 @@ export function openPianoRollLite(blockId, options = {}) {
     if (!rec.on && !rec.notes.length && !rec.open.size) return;
     rec.waiting = false; rec.t0 = null; loopFor(rec.loopWas);
     const wasOn = rec.on; rec.on = false; toggle(recordButton, false);
-    for (const [pitch, held] of rec.open) rec.notes.push({ at: held.at, end: stopAt ?? held.at + ppq, pitch, velocity: held.velocity });
+    for (const [pitch, held] of rec.open) rec.notes.push({ at: held.at, end: stopAt ?? held.at + ppq, ...recorded(pitch), velocity: held.velocity, press: held.press });
     rec.open.clear();
     const grid = state.snap === 'off' || state.snap === 'free' ? 0 : beats() * ppq, items = [];
     const endless = rec.mode === 'endless', limit = endless ? Infinity : endTick(), taken = [];
     for (const n0 of rec.notes) {
       const n = { ...n0, end: Math.min(n0.end, limit) };
       if (n.at >= limit) continue;   // played after the clip had ended
-      const at = snapTicks(n.at, grid), length = grid > 0 ? Math.max(grid, snapTicks(n.end - n.at, grid)) : Math.max(1, Math.round(n.end - n.at));
-      if (endless) taken.push({ at, length, pitch: n.pitch, velocity: n.velocity, ...(n.bend ? { bend: n.bend } : {}) }); else items.push(...splitAtBars(at, length, n.pitch, n.velocity, ppq, n.bend ? { bend: n.bend } : {}));
+      const at = grid > 0 ? time.snap(n.at, grid) : Math.round(n.at), length = grid > 0 ? Math.max(grid, snapTicks(n.end - n.at, grid)) : Math.max(1, Math.round(n.end - n.at));
+      if (endless) taken.push({ at, length, pitch: n.pitch, velocity: n.velocity, ...recordedExtra(n) });
+      else items.push(...recordedPieces(at, length, n));
     }
     rec.notes = [];
     paintRecord();
@@ -802,6 +970,8 @@ export function openPianoRollLite(blockId, options = {}) {
       review.show(taken); toast('The take is ready: choose the bars to keep.'); return;
     }
     if (!items.length) { if (wasOn) toast('Nothing was played.'); return; }
+    const starts = items.map((n) => n.at), played = Math.max(...items.map((n) => n.at + n.length));
+    alongside = recordedCurves(time.start(time.bar(Math.min(...starts))) / ppq, time.start(time.count(played) + 1) / ppq);
     addNotes(items);
     toast(`${items.length} note${items.length === 1 ? '' : 's'} recorded.`);
   }
@@ -819,28 +989,54 @@ export function openPianoRollLite(blockId, options = {}) {
   };
   let liveFor = null, liveRevision = -1, liveCache = [], liveMuted = '';
   const mutedSig = () => [...state.muted].sort((a, b) => a - b).join(',');
-  const liveRows = () => { if (liveFor !== model || liveRevision !== audition.preview.revision || liveMuted !== mutedSig()) { liveCache = audition.preview.transform(rows().filter((n) => !state.muted.has(n.pitch))); liveFor = model; liveRevision = audition.preview.revision; liveMuted = mutedSig(); } return liveCache; };
+  // a row of a sequencer sounds with the swing of its channel; the notes stay drawn where they are written
+  let swungFrom = null, swungBy = 0, swungCache = [];
+  const swungRows = (list) => {
+    const amount = options.swing?.() ?? 0, bar = barBeats() * ppq;
+    if (!amount) return list;
+    if (swungFrom === list && swungBy === amount) return swungCache;
+    swungFrom = list; swungBy = amount;
+    swungCache = list.map((n) => {
+      const into = n.at % bar, to = swungNote(Math.round(into * 1e6 / ppq), Math.round(n.length * 1e6 / ppq), amount, barBeats() * 1e6);
+      return { ...n, at: n.at - into + to.at * ppq / 1e6 };
+    });
+    return swungCache;
+  };
+  const liveRows = () => {
+    if (liveFor !== model || liveRevision !== audition.preview.revision || liveMuted !== mutedSig()) {
+      liveCache = audition.preview.transform(rows().filter((n) => !state.muted.has(n.pitch)));
+      liveFor = model; liveRevision = audition.preview.revision; liveMuted = mutedSig();
+    }
+    return swungRows(liveCache);
+  };
   // metroCursor: knows which beat was scheduled last (by tick, so a stale playhead cannot schedule one twice)
   let starting = false, tickFrame = 0, metroTimer = 0, metroCursor = null;
   async function togglePlay(selectionOnly) {
     if (state.player || starting) { stopPlayback(false); return; }
     starting = true; state.followPaused = false; liveAudioContext();
     await audition.preview.prepare();
+    await prepareDrums(liveRows());
     if (jamVoice) { jamFallbackSaid = false; await Promise.race([jamVoice.warm(liveRows()), new Promise((resolve) => setTimeout(resolve, 4000))]).catch(() => {}); }   // the rows of the pattern sound as the keys do
     if (!panel.isConnected || !starting) return;
     starting = false;
     const picked = selectionOnly ? new Set(rows().filter((n) => state.selected.has(n.index)).map((n) => n.index)) : null;
     if (selectionOnly && !picked.size) { toast('Select some notes first.'); return; }
-    const secondsPerTick = 60 / bpm() / ppq, end = endTick();
+    const end = endTick();
     const range = selectionOnly ? { from: Math.min(...rows().filter((n) => picked.has(n.index)).map((n) => n.at)), loopStart: 0, loopEnd: 0, end } : litePlayRange(state.playhead, state.loopOn, state.bracket, end);
     state.playOrigin = state.playhead; state.playhead = range.from;
     const source = selectionOnly ? () => liveRows().filter((n) => picked.has(n.index)) : liveRows;
     audition.warmClip(source()).catch(() => {});   // the notes the clip really has are rendered ahead (otherwise the sketch voice sounds for the ones not yet rendered)
-    state.player = startLive({ rows: source, bpm, ppq, instrument, from: range.from * secondsPerTick, loopStart: range.loopStart * secondsPerTick, loop: range.loopEnd * secondsPerTick, end: range.end * secondsPerTick,
+    state.player = startLive({ rows: source, bpm, clock, ppq, instrument,
+      from: secondsAt(range.from), loopStart: secondsAt(range.loopStart), loop: secondsAt(range.loopEnd), end: secondsAt(range.end),
       renderEvent: (ctx, out, event, at) => jamEvent(ctx, out, event, at), onStop: () => { state.player = null; finishRecording(endTick()); playButton.textContent = '▶'; toggle(playButton, false); clearInterval(metroTimer); requestDraw(); } });
     state.player.sel = !!selectionOnly; state.player.range = range;
     playButton.textContent = '❚❚'; toggle(playButton, true);
-    const tick = () => { tickFrame = 0; if (!state.player || !panel.isConnected) return; if (state.drag?.kind !== 'seek') state.playhead = state.player.time() / secondsPerTick; follow(); requestDraw(); tickFrame = requestAnimationFrame(tick); };
+    const tick = () => {
+      tickFrame = 0;
+      if (!state.player || !panel.isConnected) return;
+      if (state.drag?.kind !== 'seek') state.playhead = tickAt(state.player.time());
+      follow(); requestDraw(); tickFrame = requestAnimationFrame(tick);
+    };
     tickFrame = requestAnimationFrame(tick);
     clearInterval(metroTimer); metroCursor = newMetroCursor();
     metroTimer = setInterval(metronomeRound, 80);
@@ -851,7 +1047,7 @@ export function openPianoRollLite(blockId, options = {}) {
   function stopPlayback(home) {
     starting = false; const player = state.player;
     if (player) rec.stopping = true;
-    if (player) { state.playhead = player.time() / (60 / bpm() / ppq); state.player = null; player.stop(); finishRecording(state.playhead); rec.stopping = false; }
+    if (player) { state.playhead = tickAt(player.time()); state.player = null; player.stop(); finishRecording(state.playhead); rec.stopping = false; }
     if (home) state.playhead = state.loopOn && state.bracket ? state.bracket.start : 0;
     playButton.textContent = '▶'; toggle(playButton, false); clearInterval(metroTimer); requestDraw();
   }
@@ -862,23 +1058,28 @@ export function openPianoRollLite(blockId, options = {}) {
     if (!panel.isConnected) { if (songWaited++ < 300) songFrame = requestAnimationFrame(songRun); else songFrame = 0; return; }   // the window may be put on the page a moment after it is made
     songWaited = 0;
     const bar = (options.pseudo && !options.derived) || state.player ? null : songBarNow();   // a sequencer row (pseudo clip) is not placed in the song; the read-only view of a pipeline clip is
-    const tick = bar == null ? null : clipTickAt((flat().nodes.find((n) => n.id === (options.derived?.block ?? node.id)) ?? node).parts, bar, barBeats() * ppq);
+    // notes whose clips have places inside a bar are placed by another midi-clip
+    const spot = bar == null || loose ? undefined : patternBeatAt(S.doc?.blocks ?? [], placed().id, bar, barBeats());
+    const tick = bar == null ? null : spot === undefined ? clipTickAt(placed().parts, bar, time, restarts(placed().params)) : spot === null ? null : Math.round(spot * ppq);
     if (tick !== state.songHead) { state.songHead = tick; if (tick != null) follow(tick); requestDraw(); }
     songFrame = requestAnimationFrame(songRun);
   };
   songFrame = requestAnimationFrame(songRun);
 
   const newMetroCursor = () => createMetronomeCursor({
-    ppq, loopStart: state.player?.range.loopStart ?? 0, loopEnd: state.player?.range.loopEnd ?? 0,
+    ppq, loopStart: state.player?.range.loopStart ?? 0, loopEnd: state.player?.range.loopEnd ?? 0, bars: time,
   });
   function metronomeRound() {
     if (!state.player) return;
     // switched off: the next click starts clean (laps passed meanwhile are not counted)
     if (!state.metronome) { metroCursor = newMetroCursor(); return; }
-    const ctx = liveAudioContext(), secondsPerTick = 60 / bpm() / ppq;
+    const ctx = liveAudioContext(), now = state.player.time(), pos = tickAt(now), { loopStart, loopEnd } = state.player.range;
+    // the seconds from the position to a click: one behind the end of the loop counts from its start again
+    const after = (offset) => (loopEnd > loopStart && pos + offset >= loopEnd
+      ? secondsAt(loopEnd) - now + secondsAt(loopStart + pos + offset - loopEnd) - secondsAt(loopStart) : secondsAt(pos + offset) - now);
     // the position is read from the player now (state.playhead is only refreshed per animation frame, up to a frame old)
-    for (const click of metroCursor.round(state.player.time() / secondsPerTick, 0.3 / secondsPerTick)) {
-      const at = ctx.currentTime + click.offset * secondsPerTick;
+    for (const click of metroCursor.round(pos, tickAt(now + 0.3) - pos)) {
+      const at = ctx.currentTime + after(click.offset);
       const osc = ctx.createOscillator(), gain = ctx.createGain();
       osc.frequency.value = click.accent ? 1500 : 1000; gain.gain.setValueAtTime(0.0001, at); gain.gain.linearRampToValueAtTime(0.2, at + 0.002); gain.gain.exponentialRampToValueAtTime(0.0001, at + 0.04);
       osc.connect(gain).connect(playbackOutput(ctx)); osc.start(at); osc.stop(at + 0.06);
@@ -888,7 +1089,9 @@ export function openPianoRollLite(blockId, options = {}) {
   // ---- pointer: grid ----
   const local = (event, canvas) => pianoRollPoint(canvas, event);
   /** Every audition goes through here so the DOM specs can see the pitch, hold and mono flags (panel.mlsDebug.calls). */
-  const trig = (note, options) => { calls.push({ pitch: note.pitch, mono: !!options?.mono, held: options?.heldMs ?? 0 }); if (calls.length > 200) calls.shift(); return audition.trigger(note, options); };
+  const trig = (note, options) => {
+    if (note.channel === 9 && !playsDrums() && drums.name()) { drums.hit(note.pitch, note.velocity ?? 100); return 0; }
+    calls.push({ pitch: note.pitch, mono: !!options?.mono, held: options?.heldMs ?? 0 }); if (calls.length > 200) calls.shift(); return audition.trigger(note, options); };
   const hear = (note) => trig({ pitch: note.pitch, velocity: note.velocity ?? 100, length: note.length ?? ppq / 4, channel: note.channel, program: note.program }, { startedAt: performance.now() });
   const reaudition = createThrottle(90);
   function noteAt(x, y) { const h = hit(x, y); return h ? h.note : null; }
@@ -922,7 +1125,7 @@ export function openPianoRollLite(blockId, options = {}) {
     // the other voices of a sequencer pattern: read-only outlines in their own colour; a click on one opens that voice
     if (options.ghostRows) {
       return options.ghostRows.map((row, i) => {
-        let m; try { m = parse(`"${row.text}"`, ppq); } catch { return null; }
+        let m; try { m = parse(`"${row.text}"`, ppq, time); } catch { return null; }
         return { clipId: row.id, title: row.title, open: row.open, chordSource: false, color: row.color || GHOST_COLORS[i % GHOST_COLORS.length], notes: absolute(m).map((nn) => ({ pitch: nn.pitch, at: nn.at, length: Math.max(1, nn.length), velocity: nn.velocity })) };
       }).filter(Boolean);
     }
@@ -930,9 +1133,9 @@ export function openPianoRollLite(blockId, options = {}) {
     return ghostSources().map((src, i) => {
       loadGhost(src);
       const srcPpq = Number.parseInt(src.params.ppq ?? '', 10) || 1_000_000;
-      let m; try { m = parse(isRollable(src) ? src.params.notes : builtGhosts.get(src.id) || '', srcPpq); } catch { return null; }
+      let m; try { m = parse(isRollable(src) ? src.params.notes : builtGhosts.get(src.id) || '', srcPpq, ticksOfClip(src, srcPpq)); } catch { return null; }
       const barOffset = clipOffsetBars(src) - myOffset, factor = ppq / srcPpq;
-      const notes = absolute(m).map((nn) => ({ pitch: nn.pitch, at: nn.at * factor + barOffset * bar, length: Math.max(1, nn.length * factor), velocity: nn.velocity }));
+      const notes = absolute(m).map((nn) => ({ pitch: nn.pitch, at: nn.at * factor + time.start(1 + barOffset), length: Math.max(1, nn.length * factor), velocity: nn.velocity }));
       return { clipId: src.id, title: src.title, chordSource: Boolean(src.params.chords || src.params.melody), color: GHOST_COLORS[i % GHOST_COLORS.length], notes };
     }).filter(Boolean);
   }
@@ -964,8 +1167,9 @@ export function openPianoRollLite(blockId, options = {}) {
     if (state.tool === 'zoom') { if (event.button === 2) zoomBy(1 / 1.6, x, 'both', y); else if (event.button === 0) { grid.setPointerCapture(event.pointerId); state.drag = { kind: 'zoom', x0: x, y0: y, x1: x, y1: y }; grid.dataset.drag = 'zoom'; } return; }
     if (locked) {
       // NT18/NT19b: a read-only roll (the result of a pipeline) still selects, so a note can say why it is here and a chord can be selected; nothing is edited
-      if (event.button !== 0) return;
+      if (event.button !== 0) { flashWritten(); return; }
       const hitNote = noteAt(x, y);
+      if (!hitNote && state.tool !== 'select' && !event.shiftKey) flashWritten();
       if (hitNote && !event.shiftKey) { state.selected = new Set([hitNote.index]); requestDraw(); return; }
       grid.setPointerCapture(event.pointerId);
       state.drag = { kind: 'rubber', x0: x, y0: y, x1: x, y1: y, add: event.shiftKey, base: state.selected };
@@ -1014,7 +1218,13 @@ export function openPianoRollLite(blockId, options = {}) {
     if (locked || !long.length) return false;
     let next = removeRows(model, long);
     const made = [];
-    for (const row of long) for (let i = 0, count = Math.ceil(row.length / step); i < count; i++) { const at = row.at + i * step; next = drawRow(next, at, row.pitch, step, endTick(), row.velocity); made.push({ at, pitch: row.pitch, extras: extrasOf(row) }); }
+    for (const row of long) {
+      for (let i = 0, count = Math.ceil(row.length / step); i < count; i++) {
+        const at = row.at + i * step;
+        next = drawRow(next, at, row.pitch, step, endTick(), row.velocity);
+        made.push({ at, pitch: row.pitch, extras: { ...extrasOf(row), ...cutCurves(row, i * step, step, ppq) } });
+      }
+    }
     for (const piece of made) if (Object.keys(piece.extras).length) next = adjustRows(next, rowsOf(next).filter((r) => r.pitch === piece.pitch && r.at === piece.at), () => piece.extras);
     model = next; commit(model); requestDraw();
     return true;
@@ -1026,14 +1236,90 @@ export function openPianoRollLite(blockId, options = {}) {
   }
   /** Notes of the selection that sit right next to each other on the same row become one long note each (three pairs give three long notes); the first note of a run keeps its fields. */
   /** The tools of the Selection menu: a pure function over the selected notes (ticks), written back as ONE edit by index; Undo brings the notes back. */
-  function applyTool(fn) {
-    if (locked) return;
-    const chosen = absolute(model).filter((n) => state.selected.has(n.index));
-    if (!chosen.length) { toast('Select notes first.'); return; }
-    const changes = new Map();
-    for (const r of fn(chosen)) { const b = Math.floor(r.at / bar) + 1, start = r.at - (b - 1) * bar; changes.set(r.index, { bar: b, start, length: Math.min(r.length, bar - start), pitch: r.pitch, velocity: r.velocity }); }
-    const next = updateMany(model, changes); if (next !== model) commit(next);
+  function applyTool(fn, everything = false) {
+    if (locked) return 0;
+    const chosen = rows().filter((n) => (everything && !state.selected.size) || state.selected.has(n.index));
+    if (!chosen.length) { toast('Select notes first.'); return 0; }
+    const places = new Map(fn(chosen).map((r) => [r.index, { at: r.at, length: r.length, pitch: r.pitch, velocity: r.velocity }]));
+    const before = new Map(chosen.map((r) => [r.index, r])), next = placeRows(model, places, endTick());
+    if (next === model) return 0;
+    const changed = [...places].filter(([index, p]) => { const b = before.get(index); return b.at !== p.at || b.length !== p.length || b.pitch !== p.pitch; });
+    const keep = state.selected.size ? new Set([...places.values()].map((p) => `${p.at}:${p.pitch}`)) : null;
+    model = next; if (keep) selectKeys(keep);   // the pieces of a note over a bar line shift the indexes
+    commit(next); requestDraw();
+    return changed.length;
   }
+
+  // ---- the commands of the roll: the keys and the menu both run them (web/lib/roll-commands.mjs) ----
+  const keySet = () => behaviour('keys.profile');
+  // legato and join from the menu take all notes when none is chosen; without the full gestures they ask for a selection, as they did
+  const wholeClip = () => behaviour('roll.gestures') === 'full';
+  /** Quantize the selection, or all notes, on the grid of now. */
+  function quantizeNow(gridBeats = beats() || 0.25, strength = 1) {
+    const sel = rowsBySelection(), picked = sel.length ? sel : rows(), step = Math.max(1, gridBeats * ppq);
+    const next = quantizeRowsBy(model, picked, step, endTick(), strength); if (next === model) return 0;
+    const at = (row) => (strength >= 1 ? gridTick(row.at, step) : Math.round(row.at + (time.snap(row.at, step) - row.at) * strength));
+    model = next; if (sel.length) selectKeys(new Set(sel.map((r) => `${at(r)}:${r.pitch}`)));
+    commit(next); requestDraw();
+    return picked.length;
+  }
+  function openQuantizeForm() {
+    const choices = SNAPS.filter((s) => s.beats > 0), now = choices.find((s) => s.id === state.snap)?.id ?? '1/16';
+    openJamForm(panel, { title: 'Quantize', hint: state.selected.size ? 'Moves the selected notes to the grid.' : 'Moves all notes to the grid.', apply: 'Quantize', fields: [
+      { key: 'grid', label: 'Grid', type: 'select', value: now, options: choices.map((s) => ({ value: s.id, label: s.label })) },
+      { key: 'strength', label: 'Strength %', type: 'number', value: 100, min: 1, max: 100 },
+    ], onApply: (v) => {
+      const strength = Math.max(1, Math.min(100, v.strength ?? 100)) / 100;
+      say(notesChanged(quantizeNow(choices.find((s) => s.id === v.grid)?.beats ?? 0.25, strength), 'quantized'));
+    } });
+  }
+  function duplicateNow() {
+    const picked = rowsBySelection(), keys = new Set(picked.map((r) => r.index));
+    // with all the gestures the copy goes to the next bar or line, so that a rest at the end goes along (issue 4)
+    const to = wholeClip() ? repeatAt(picked, rows().filter((r) => !keys.has(r.index)), Math.max(0, beats() * ppq), time) : null;
+    const next = duplicateRows(model, picked, endTick(), to);
+    if (next === model) { toast('There is no room to the right in this clip.'); return; }
+    const first = Math.min(...picked.map((r) => r.at)), after = to ?? Math.max(...picked.map((r) => r.at + r.length));
+    model = next; selectKeys(keysOfRows(picked, after - first, 0)); commit(next); requestDraw();
+  }
+  const ROLL_RUN = {
+    quantize: () => quantizeNow(),
+    'quantize-form': openQuantizeForm,
+    legato: () => say(notesChanged(applyTool(legato, wholeClip()), 'made legato')),
+    glue: (key) => {
+      const all = !state.selected.size, before = rows().length;
+      if (all && (key === 'J' || !wholeClip())) return;
+      if (all) state.selected = new Set(rows().map((r) => r.index));
+      if (!joinSelected() && all) state.selected = new Set();
+      requestDraw();
+      if (key !== 'J') say(notesChanged(before - rows().length, 'joined'));
+    },
+    split: () => {
+      const group = state.selected.size ? rowsBySelection() : rows(), long = group.filter((r) => r.length > stepLen() * 1.01).length;
+      splitRows(group);
+      say(notesChanged(long, 'split into steps'));
+    },
+    chop: openChopForm,
+    strum: openStrumForm,
+    arpeggio: openArpeggiateForm,
+    humanize: () => { openHumanizeForm(); },
+    riff: openRiffForm,
+    'chord-select': () => { state.selected = chordIndexes(model, [...state.selected]); requestDraw(); },
+    'drum-kit': () => { const group = rowsBySelection(); setSelectionKit(!(group.length && group.every((r) => r.channel === 9))); },
+    duplicate: duplicateNow,
+    deselect: () => { state.selected = new Set(); requestDraw(); },
+    ghosts: () => { state.showGhosts = !state.showGhosts; say(state.showGhosts ? 'The clips behind are shown.' : 'The clips behind are hidden.'); },
+  };
+  const LOOKS = new Set(['chord-select', 'deselect', 'ghosts']);   // these change no note, so a locked clip has them too
+  /** Runs a command from its key. Without a selection S and K work on all notes, or only say what they would do (the behaviour roll.letters). */
+  function runRollCommand(command, key) {
+    const quiet = command.id === 'duplicate' || command.id === 'chord-select';
+    if (locked && !LOOKS.has(command.id)) { say(lockedWhy()); return; }
+    if (wantsSelection(command, key, behaviour('roll.letters')) && !state.selected.size) { if (!quiet) say(nothingSelected(command.id, key)); return; }
+    ROLL_RUN[command.id](key);
+  }
+  const lockedWhy = () => (options.written ? options.written.text : options.derived ? 'These notes are made by a pipeline: the roll only shows them.'
+    : options.file ? 'These are the notes of a MIDI file: make an editable copy to change them.' : 'This clip is locked or the song is read-only.');
   const selectAdded = (base, count) => { state.selected = new Set(Array.from({ length: count }, (_, i) => base + i)); };
   /** Adds new notes (ticks) after the existing ones as ONE edit and selects them; notes listed in removeIndexes are taken out in the same edit. */
   function addNotes(items, removeIndexes = []) {
@@ -1069,7 +1355,11 @@ export function openPianoRollLite(blockId, options = {}) {
       { key: 'scale', label: "Snap to the clip's scale", type: 'check', value: !!currentScale() },
     ], onApply: (v) => {
       const scale = v.scale ? currentScale() : null;
-      const notes = generateRiff({ at0, barTicks: bar, bars: v.bars || 1, density: v.density || 60, accentEvery: v.accent || 0, rootPitch: Math.max(0, Math.min(127, v.root ?? 60)), spread: v.spread ?? 7, gatePercent: v.gate || 80, seed: v.seed || 1, snapToScale: scale ? (p) => nearestScaleTone(p, scale) : null });
+      const notes = generateRiff({
+        at0, barTicks: time.length(time.bar(at0)), bars: v.bars || 1, density: v.density || 60, accentEvery: v.accent || 0,
+        rootPitch: Math.max(0, Math.min(127, v.root ?? 60)), spread: v.spread ?? 7, gatePercent: v.gate || 80, seed: v.seed || 1,
+        snapToScale: scale ? (p) => nearestScaleTone(p, scale) : null,
+      });
       if (!notes.length) { toast('Nothing generated at this density; raise it or try another seed.'); return false; }
       addNotes(notes);
     } });
@@ -1098,8 +1388,8 @@ export function openPianoRollLite(blockId, options = {}) {
     if (locked) return;
     const one = chosen.length === 1 ? chosen[0] : null, tied = chosen.some((n) => n.tie);
     const place = one && !tied ? [
-      { key: 'bar', label: 'Bar', type: 'number', value: Math.floor(one.at / bar) + 1, min: 1 },
-      { key: 'beat', label: 'Beat in the bar', type: 'number', value: Math.round(((one.at % bar) / ppq) * 100) / 100, min: 0, step: 0.25 },
+      { key: 'bar', label: 'Bar', type: 'number', value: time.bar(one.at), min: 1 },
+      { key: 'beat', label: 'Beat in the bar', type: 'number', value: Math.round((time.place(one.at).start / ppq) * 100) / 100, min: 0, step: 0.25 },
       { key: 'length', label: 'Length (beats)', type: 'number', value: Math.round((one.length / ppq) * 100) / 100, min: 0.01, step: 0.25 },
       { key: 'pitch', label: 'Pitch (MIDI)', type: 'number', value: one.pitch, min: 0, max: 127 },
       { key: 'velocity', label: 'Velocity', type: 'number', value: one.velocity, min: 1, max: 127 },
@@ -1115,7 +1405,10 @@ export function openPianoRollLite(blockId, options = {}) {
         const c = {};
         if (one && !tied) {
           const b = Math.max(1, Math.round(v.bar ?? 1)), start = Math.max(0, Math.round((v.beat ?? 0) * ppq));
-          Object.assign(c, { bar: b, start: Math.min(bar - 1, start), length: Math.max(1, Math.round((v.length ?? 1) * ppq)), pitch: Math.max(0, Math.min(127, Math.round(v.pitch ?? n.pitch))), velocity: Math.max(1, Math.min(127, Math.round(v.velocity ?? n.velocity))) });
+          Object.assign(c, {
+            bar: b, start: Math.min(time.length(b) - 1, start), length: Math.max(1, Math.round((v.length ?? 1) * ppq)),
+            pitch: Math.max(0, Math.min(127, Math.round(v.pitch ?? n.pitch))), velocity: Math.max(1, Math.min(127, Math.round(v.velocity ?? n.velocity))),
+          });
         }
         if (v.grp !== null) c.grp = Math.max(0, Math.min(8, Math.round(v.grp))) || undefined;
         if (v.slide === 'on') c.slide = 1; else if (v.slide === 'off') c.slide = undefined;
@@ -1151,7 +1444,12 @@ export function openPianoRollLite(blockId, options = {}) {
     ], onApply: (v) => {
       const groups = groupNotesByStart(chosen, Math.round(ppq / 8)), totalTicks = Math.round((v.span ?? 0.25) * ppq) || Math.round(ppq / 4);
       const opts = { direction: v.direction, curve: v.curve, accentPercent: v.accent || 0, keepEnds: v.ends, totalTicks }, changes = new Map();
-      groups.forEach((group, gi) => { for (const n of strum(group, { ...opts, groupIndex: gi })) { const b = Math.floor(n.at / bar) + 1, start = n.at - (b - 1) * bar; changes.set(n.index, { bar: b, start, length: Math.min(n.length, bar - start), velocity: n.velocity }); } });
+      groups.forEach((group, gi) => {
+        for (const n of strum(group, { ...opts, groupIndex: gi })) {
+          const { bar, start } = time.place(n.at);
+          changes.set(n.index, { bar, start, length: Math.min(n.length, time.length(bar) - start), velocity: n.velocity });
+        }
+      });
       const next = updateMany(model, changes); if (next !== model) commit(next);
     } });
   }
@@ -1206,14 +1504,16 @@ export function openPianoRollLite(blockId, options = {}) {
     stopPlayback(false);
     // the left edge of the view is a place in the clip: the song position is where the clip is placed plus that place (the first placement of the clip)
     const part = options.pseudo ? null : (flat().nodes.find((n) => n.id === node.id) ?? node).parts?.[0];
-    const seconds = songSeconds({ placedAtBar: part?.at ?? 1, localBeats: state.scrollX / state.pxBeat, beatsPerBar: barBeats(), bpm: bpm() });
+    const local = state.scrollX / state.pxBeat, at = part?.at ?? 1;
+    const seconds = songChanges() && part ? songPlaces().secondsAt(at) + clock().secondsAt(local)
+      : songSeconds({ placedAtBar: at, localBeats: local, beatsPerBar: barBeats(), bpm: bpm() });
     try { await playSong(take, seconds); } catch (error) { toast(error.message); }
   }
   async function humMelody() {
     if (locked) return;
     const { startHum } = await import('./hum.js');
     startHum({ tempo: bpm(), bar: 1, acceptLabel: 'Add these notes to the clip', onAccept: async ({ result }) => {
-      const found = absolute(parse(result.notesText, model.ppq)).map(({ at, length, pitch, velocity, channel, bank, program }) => ({ at, length, pitch, velocity, channel, bank, program }));
+      const found = absolute(parse(result.notesText, model.ppq, time)).map(({ at, length, pitch, velocity, channel, bank, program }) => ({ at, length, pitch, velocity, channel, bank, program }));
       if (!found.length) { toast('No notes could be added.'); return; }
       addNotes(found); toast('Added ' + found.length + ' notes: an attempt, correct them here.');
     } }).catch((error) => toast(error.message || String(error)));
@@ -1227,7 +1527,7 @@ export function openPianoRollLite(blockId, options = {}) {
     const answer = await ask('Bend the notes', `How many semitones ${picked.length === 1 ? 'this note glides' : `these ${picked.length} notes glide`} over ${picked.length === 1 ? 'its' : 'their'} length: 2 is up a whole tone, -12 down an octave, 0 takes the bend away. The sound of the block that plays the clip bends with it.`, [{ label: 'Cancel', value: false }, { label: 'Bend', value: true, primary: true }], [input]);
     if (answer !== true) return;
     const cents = Math.max(-2400, Math.min(2400, Math.round((Number(input.value) || 0) * 100)));
-    const next = updateMany(model, new Map(picked.map((row) => [row.index, { bend: cents }])));
+    const next = adjustRows(model, picked, () => ({ bend: cents }));   // every piece of a note over a bar line: the same bend makes it one glide
     if (next !== model) { commit(next); status.textContent = cents ? `Bend ${cents / 100} semitones on ${picked.length} note${picked.length === 1 ? '' : 's'}` : 'Bend taken away'; requestDraw(); }
   }
 
@@ -1536,7 +1836,9 @@ export function openPianoRollLite(blockId, options = {}) {
     const groups = [el('option', { value: '', textContent: '+ Row' })];
     if (drums.length) groups.push(el('optgroup', { label: 'Drum sounds' }, drums.map((c) => el('option', { value: String(c.pitch), textContent: c.label, 'data-kind': 'drum' }))));
     for (let octave = 9; octave >= -1; octave--) {
-      const notes = free.filter((p) => Math.floor(p / 12) - 1 === octave); if (notes.length) groups.push(el('optgroup', { label: `Notes, octave ${octave}` }, notes.reverse().map((p) => el('option', { value: String(p), textContent: `${noteName(p)} (${pitchLabel(p)})` }))));
+      const notes = free.filter((p) => Math.floor(p / 12) - 1 === octave);
+      if (notes.length) groups.push(el('optgroup', { label: `Notes, octave ${octaveOf((octave + 1) * 12)}` },
+        notes.reverse().map((p) => el('option', { value: String(p), textContent: `${noteName(p)} (${pitchLabel(p)})` }))));
     }
     rowAdd.replaceChildren(...groups);
   }
@@ -1586,7 +1888,10 @@ export function openPianoRollLite(blockId, options = {}) {
     const free = freePitches(), empty = !rows().some((r) => r.pitch === pitch), isDrum = state.laneDrum.has(pitch), channelKind = !!options.instrument;
     const drums = drumChoices().filter((c) => free.includes(c.pitch)).map((c) => ({ label: c.label, hover: () => previewPitch(c.pitch, true), leave: stopPreview, fn: () => remapLane(pitch, c.pitch, true) }));
     const octaves = [];
-    for (let octave = 9; octave >= -1; octave--) { const notes = free.filter((p) => Math.floor(p / 12) - 1 === octave).reverse(); if (notes.length) octaves.push({ label: `Octave ${octave}`, children: notes.map((p) => ({ label: `${noteName(p)} (${pitchLabel(p)})`, hover: () => previewPitch(p), leave: stopPreview, fn: () => remapLane(pitch, p, channelKind ? false : undefined) })) }); }
+    for (let octave = 9; octave >= -1; octave--) {
+      const notes = free.filter((p) => Math.floor(p / 12) - 1 === octave).reverse();
+      if (notes.length) octaves.push({ label: `Octave ${octaveOf((octave + 1) * 12)}`, children:
+      notes.map((p) => ({ label: `${noteName(p)} (${pitchLabel(p)})`, hover: () => previewPitch(p), leave: stopPreview, fn: () => remapLane(pitch, p, channelKind ? false : undefined) })) }); }
     showMenu(event.clientX, event.clientY, [
       { head: laneLabel(pitch) },
       { label: 'Name this lane...', fn: () => renameLane(pitch) },
@@ -1606,7 +1911,10 @@ export function openPianoRollLite(blockId, options = {}) {
     const free = freePitches();
     const drums = drumChoices().filter((c) => free.includes(c.pitch)).map((c) => ({ label: c.label, hover: () => previewPitch(c.pitch, true), leave: stopPreview, fn: () => remapLane(pitch, c.pitch, true) }));
     const octaves = [];
-    for (let octave = 9; octave >= -1; octave--) { const notes = free.filter((p) => Math.floor(p / 12) - 1 === octave).reverse(); if (notes.length) octaves.push({ label: `Octave ${octave}`, children: notes.map((p) => ({ label: `${noteName(p)} (${pitchLabel(p)})`, hover: () => previewPitch(p), leave: stopPreview, fn: () => remapLane(pitch, p, false) })) }); }
+    for (let octave = 9; octave >= -1; octave--) {
+      const notes = free.filter((p) => Math.floor(p / 12) - 1 === octave).reverse();
+      if (notes.length) octaves.push({ label: `Octave ${octaveOf((octave + 1) * 12)}`, children:
+      notes.map((p) => ({ label: `${noteName(p)} (${pitchLabel(p)})`, hover: () => previewPitch(p), leave: stopPreview, fn: () => remapLane(pitch, p, false) })) }); }
     showMenu(event.clientX, event.clientY, [
       { head: `${noteLabel(pitch)} · ${pitchLabel(pitch) !== noteLabel(pitch) ? pitchLabel(pitch) : 'sound of the notes on this key'}` },
       { label: `${isDrum ? '    ' : '✓  '}Instrument sound`, fn: () => setLaneKind(pitch, false) },
@@ -1719,6 +2027,25 @@ export function openPianoRollLite(blockId, options = {}) {
     if (clockKey() !== derivedKey) refreshDerived();   // it changed again meanwhile
   }
   if (options.derived) updateBanner();
+  // a clip that is written with a melody or chords: the notes show, fixed, and this line has the way to edit them (issue 58)
+  const written = options.written ?? null;
+  const writtenBar = written ? el('div', { className: 'mls-dynamic-banner mls-written', role: 'note' }, [
+    el('span', { textContent: written.text }),
+    el('button', {
+      type: 'button', className: 'mls-write-out', textContent: 'Write out', disabled: readOnly(),
+      title: `Turn the ${written.line} line into notes you can edit. One step: Undo brings the line back.`,
+      onclick: () => { panel.close(); written.writeOut(); },
+    }),
+    el('button', { type: 'button', textContent: `Edit ${written.line}`, title: `Edit the ${written.line} line itself; it stays short`, onclick: () => { panel.close(); written.editLine(); } }),
+  ]) : null;
+  if (writtenBar) toolbar.after(writtenBar);
+  /** Somebody tries to draw in notes that are fixed: the line that says why lights up for a moment. */
+  let flashTimer = 0;
+  const flashWritten = () => {
+    if (!writtenBar) { say(lockedWhy()); return; }
+    writtenBar.classList.add('flash');
+    clearTimeout(flashTimer); flashTimer = setTimeout(() => writtenBar.classList.remove('flash'), 700);
+  };
   const derivedItems = options.derived ? [
     menuItem('Where does the randomness come from?', () => { closeMenu(); showProvenance(); }, { glyph: '\u2684' }),
     menuItem('Bake this pipeline (store its notes, signed)', () => { closeMenu(); runBake(false); }, { glyph: '\u2744' }),
@@ -1731,10 +2058,36 @@ export function openPianoRollLite(blockId, options = {}) {
   const fxItem = menuItem('Animated title bar and glow', () => { try { localStorage.setItem('ample.jamFx', fxOn() ? '0' : '1'); } catch { /* storage may be blocked */ } fxItem.setAttribute('aria-checked', String(fxOn())); applyFx(); }, { check: true, glyph: '\u266B' });
   applyFx();
   const instrumentItem = menuItem('Selected notes: instrument sound', () => { closeMenu(); setSelectionKit(false); }, { glyph: '\u266A' });
-  const kitItem = menuItem('Selected notes: drum kit (K)', () => { closeMenu(); setSelectionKit(true); }, { glyph: '\u25C6' });
-  const splitItem = menuItem('Split long notes into steps (S)', () => { closeMenu(); splitRows(state.selected.size ? rowsBySelection() : rows()); }, { glyph: '\u2702' });
-  const joinItem = menuItem('Join selected neighbours (J)', () => { closeMenu(); joinSelected(); }, { glyph: '\u2194' });
-  const toolItems = [['Reverse in time', reverseTime, '⇄'], ['Double the speed (half the length)', (n) => scaleTime(n, 0.5), '½'], ['Halve the speed (double the length)', (n) => scaleTime(n, 2), '×2'], ['Flip pitch', (n) => flipPitch(n), '⇅'], ['Legato', legato, '─'], ['Staccato (half length)', (n) => staccato(n, 50), '·'], ['Remove overlaps', removeOverlaps, '⊔']]
+  // every item that is a command of the roll shows its key of the set that is on; the table is the one the keys use
+  const commandItems = [];
+  const commandItem = (id, label, run, glyph) => {
+    const key = el('kbd', { className: 'mls-menu-key', 'aria-hidden': 'true' });
+    const item = menuItem(label, () => { closeMenu(); run(); }, { glyph });
+    item.append(key); commandItems.push({ id, item, key });
+    return item;
+  };
+  const paintCommands = () => {
+    for (const { id, item, key } of commandItems) {
+      const keys = rollKeysOf(id, keySet());
+      key.textContent = keys[0] ?? '';
+      if (keys[0]) item.setAttribute('aria-keyshortcuts', keys[0].replace('Ctrl', 'Control')); else item.removeAttribute('aria-keyshortcuts');
+      item.disabled = Boolean(locked) && !LOOKS.has(id);
+    }
+    const some = state.selected.size > 0, name = (item, text) => { item.querySelector('.mls-menu-label').textContent = text; };
+    name(splitItem, some ? 'Split selected notes into steps' : 'Split all long notes into steps');
+    name(joinItem, some || !wholeClip() ? 'Join selected neighbours' : 'Join all neighbours');
+    name(instrumentItem, some ? 'Selected notes: instrument sound' : 'All notes: instrument sound');
+    name(kitItem, some ? 'Selected notes: drum kit' : 'All notes: drum kit');
+  };
+  const splitItem = commandItem('split', 'Split all long notes into steps', () => ROLL_RUN.split(), '\u2702');
+  const joinItem = commandItem('glue', 'Join all neighbours', () => ROLL_RUN.glue(''), '\u2194');
+  const kitItem = commandItem('drum-kit', 'All notes: drum kit', () => setSelectionKit(true), '\u25C6');
+  const legatoItem = commandItem('legato', 'Legato', () => ROLL_RUN.legato(), '\u2500');
+  const quantizeItem = commandItem('quantize-form', 'Quantize with choices\u2026', () => ROLL_RUN['quantize-form'](), '\u2630');
+  const toolItems = [['Reverse in time', reverseTime, '⇄'],
+    ['Double the speed (half the length)', (n) => scaleTime(n, 0.5), '½'],
+    ['Halve the speed (double the length)', (n) => scaleTime(n, 2), '×2'], ['Flip pitch', (n) => flipPitch(n), '⇅'],
+    ['Staccato (half length)', (n) => staccato(n, 50), '·'], ['Remove overlaps', removeOverlaps, '⊔']]
     .map(([label, fn, glyph]) => menuItem(label, () => { closeMenu(); applyTool(fn); }, { glyph }));
   const rootSelect = el('select', { className: 'mls-menu-select', 'aria-label': 'Scale root' }, [el('option', { value: '', textContent: 'No scale' }), ...ROOTS.map((r, i) => el('option', { value: String(i), textContent: r.toUpperCase() }))]);
   const scaleIdSelect = el('select', { className: 'mls-menu-select', 'aria-label': 'Scale' }, Object.keys(SCALE_DEGREES).map((id) => el('option', { value: id, textContent: id })));
@@ -1762,7 +2115,9 @@ export function openPianoRollLite(blockId, options = {}) {
     if (!guess) { toast('Not enough notes to guess a key.'); return; }
     rootSelect.value = String(guess.root); scaleIdSelect.value = guess.mode === 'minor' ? 'minor' : 'major'; scaleIdSelect.disabled = false; writeScale();
   }, { glyph: '?' });
-  const createItems = [menuItem('Arpeggiate the selected chord\u2026', () => { closeMenu(); openArpeggiateForm(); }, { glyph: '\u2234' }), menuItem('Riff machine\u2026', () => { closeMenu(); openRiffForm(); }, { glyph: '\u266B' }), menuItem('Stamp a chord\u2026', () => { closeMenu(); openStampForm(); }, { glyph: '\u2630' })];
+  const createItems = [commandItem('arpeggio', 'Arpeggiate the selected chord\u2026', openArpeggiateForm, '\u2234'),
+    commandItem('riff', 'Riff machine\u2026', openRiffForm, '\u266B'),
+    menuItem('Stamp a chord\u2026', () => { closeMenu(); openStampForm(); }, { glyph: '\u2630' })];
   const groupSelect = el('select', { className: 'mls-menu-select', 'aria-label': 'Show one colour group', onchange: () => { state.groupFilter = Number(groupSelect.value) || 0; requestDraw(); } }, [el('option', { value: '0', textContent: 'All groups' }), ...Array.from({ length: 8 }, (_, i) => el('option', { value: String(i + 1), textContent: 'Group ' + (i + 1) }))]);
   const groupItems = [el('div', { className: 'mls-menu-row' }, [groupSelect]), menuItem('Select the notes of this group', () => { closeMenu(); selectGroup(); }, { glyph: '\u25A3' }), menuItem('Set the MIDI channel of this group\u2026', () => { closeMenu(); openGroupChannelForm(); }, { glyph: '\u2630' }), menuItem('Properties of the selected notes\u2026', () => { closeMenu(); openPropertiesForm(); }, { glyph: '\u270E' })];
   const ghostItem = menuItem('Show the clips behind as outlines', () => { state.showGhosts = !state.showGhosts; ghostItem.setAttribute('aria-checked', String(state.showGhosts)); requestDraw(); }, { check: true });
@@ -1773,7 +2128,12 @@ export function openPianoRollLite(blockId, options = {}) {
   }, { glyph: '\u29C9' });
   const chordLockItem = menuItem('Snap new notes to the chords behind', () => { state.chordLock = !state.chordLock; chordLockItem.setAttribute('aria-checked', String(state.chordLock)); }, { check: true });
   const lanesItem = menuItem('Arrangement, sound and automation lanes', () => { lanesCtl.setVisible(!lanesCtl.visible()); lanesItem.setAttribute('aria-checked', String(lanesCtl.visible())); }, { check: true });
-  const moreToolItems = [menuItem('Strum the selected chord\u2026', () => { closeMenu(); openStrumForm(); }, { glyph: '\u2248' }), menuItem('Hi-hat roll chopper\u2026', () => { closeMenu(); openChopForm(); }, { glyph: '\u2261' }), menuItem('Humanize\u2026', () => { closeMenu(); openHumanizeForm(); }, { glyph: '\u223F' }), menuItem('Hum a melody\u2026', () => { closeMenu(); humMelody(); }, { glyph: '\u25CF' }), menuItem('Play the built song from here', () => { closeMenu(); playSongFromView(); }, { glyph: '▶' }), menuItem('Edit as text', () => { closeMenu(); editAsText(); }, { glyph: '{ }' })];
+  const moreToolItems = [commandItem('strum', 'Strum the selected chord\u2026', openStrumForm, '\u2248'),
+    commandItem('chop', 'Hi-hat roll chopper\u2026', openChopForm, '\u2261'),
+    commandItem('humanize', 'Humanize\u2026', openHumanizeForm, '\u223F'),
+    menuItem('Hum a melody\u2026', () => { closeMenu(); humMelody(); }, { glyph: '\u25CF' }),
+    menuItem('Play the built song from here', () => { closeMenu(); playSongFromView(); }, { glyph: '▶' }),
+    menuItem('Edit as text', () => { closeMenu(); editAsText(); }, { glyph: '{ }' })];
   const shortcutsItem = menuItem('Shortcuts', () => { closeMenu(); helpCard.hidden = !helpCard.hidden; }, { glyph: '?' });
   const [strumItem, chopItem, humanizeItem, humItem, songItem, textItem] = moreToolItems;
   const sectionBodies = [];
@@ -1789,7 +2149,7 @@ export function openPianoRollLite(blockId, options = {}) {
     return [head, body];
   }
   menu.append(...(derivedItems.length ? [...derivedItems, el('hr', { className: 'mls-menu-sep' })] : []), ...(copyItem ? [copyItem, el('hr', { className: 'mls-menu-sep' })] : []), splitItem, joinItem,
-    ...menuSection('On the selected notes', [...toolItems, strumItem, chopItem, humanizeItem]),
+    ...menuSection('On the selected notes', [quantizeItem, legatoItem, ...toolItems, strumItem, chopItem, humanizeItem]),
     ...menuSection('Create', [...createItems, humItem]),
     ...menuSection('Scale', [scaleRow, lockItem, fitItem, keyItem]),
     ...menuSection('Colour groups and properties', groupItems),
@@ -1799,7 +2159,11 @@ export function openPianoRollLite(blockId, options = {}) {
   panel.append(menu);
   menuButton.onclick = () => {
     if (!menu.hidden) { closeMenu(); return; }
-    refreshScaleUi(); lockItem.setAttribute('aria-checked', String(!!state.scaleLock)); ghostItem.setAttribute('aria-checked', String(!!state.showGhosts)); lanesItem.setAttribute('aria-checked', String(lanesCtl.visible())); chordLockItem.setAttribute('aria-checked', String(!!state.chordLock)); groupSelect.value = String(state.groupFilter || 0);
+    paintCommands(); refreshScaleUi(); lockItem.setAttribute('aria-checked', String(!!state.scaleLock));
+    ghostItem.setAttribute('aria-checked', String(!!state.showGhosts));
+    lanesItem.setAttribute('aria-checked', String(lanesCtl.visible()));
+    chordLockItem.setAttribute('aria-checked', String(!!state.chordLock));
+    groupSelect.value = String(state.groupFilter || 0);
     tipsItem.setAttribute('aria-checked', String(tipsOn())); fxItem.setAttribute('aria-checked', String(fxOn()));
     menu.hidden = false; menuButton.setAttribute('aria-expanded', 'true');
     const pr = panel.getBoundingClientRect(), br = menuButton.getBoundingClientRect();
@@ -1827,7 +2191,7 @@ export function openPianoRollLite(blockId, options = {}) {
       tip.style.top = `${Math.max(4, Math.min(cy - pr.top + 18, pr.height - h - 4))}px`;
     }, 450);
   }
-  const barBeat = (tick) => { const beat = Math.floor(tick / ppq); return `bar ${Math.floor(beat / barBeats()) + 1}, beat ${(beat % barBeats()) + 1}`; };
+  const barBeat = (tick) => { const { bar, start } = time.place(tick); return `bar ${bar}, beat ${Math.floor(start / ppq) + 1}`; };
   function gridTip(x, y) {
     const pitch = gridPitchAt(y); if (pitch === null) return '';
     const step = stepLen(), col = columnOf(atOf(x), step), info = cellInfo(rows(), col, pitch, step), where = `${pitchLabel(pitch)} · ${barBeat(col * step)}`;
@@ -1840,7 +2204,7 @@ Click to add a step, drag to paint several; Alt+drag draws one long note.`;
     const h = hit(x, y);
     const why = whyTipAt(x, y);
     if (why) return why;
-    if (h) return `${h.note.channel === 9 ? `${pitchLabel(h.note.pitch)} · drum kit` : noteLabel(h.note.pitch)} · velocity ${h.note.velocity} · ${barBeat(h.note.at)}
+    if (h) return `${h.note.channel === 9 ? `${pitchLabel(h.note.pitch)} · drum kit` : pitchTip(h.note.pitch, behaviour('notes.names'))} · velocity ${h.note.velocity} · ${barBeat(h.note.at)}
 ${h.edge ? 'Drag the edge to change the length.' : 'Drag to move, drag the right edge to resize, Shift+drag copies, right-click deletes.'}`;
     const pitch = pitchOf(y);
     return `${noteLabel(pitch)} · ${barBeat(Math.max(0, atOf(x)))}
@@ -1986,12 +2350,6 @@ Press to hear this sound. Right-click a row's cells to delete.`, event);
     if (mod && key.toLowerCase() === 't') { event.preventDefault(); setTyping(!state.typing); return; }
     if (mod && key.toLowerCase() === 'z') { event.preventDefault(); if (options.pseudo) stepHistory(!event.shiftKey); else (event.shiftKey ? redo : undo)(); return; }
     if (mod && key.toLowerCase() === 'y') { event.preventDefault(); if (options.pseudo) stepHistory(false); else redo(); return; }
-    if (event.altKey && !mod && key.toLowerCase() === 'a' && state.selected.size) {   // NT19b: select the chords of the selected notes
-      event.preventDefault();
-      state.selected = chordIndexes(model, [...state.selected]);
-      requestDraw();
-      return;
-    }
     if (event.altKey && !mod && (key === 'ArrowUp' || key === 'ArrowDown' || event.code === 'Digit2') && state.selected.size) {
       // NT19 part 2: chord actions on the chords of the selection (Alt+Up/Down inversion, Alt+Shift+Up/Down open/close, Alt+2 drop 2), one edit each
       event.preventDefault();
@@ -2006,7 +2364,8 @@ Press to hear this sound. Right-click a row's cells to delete.`, event);
       const pitch = typingPitch(key, state.octave);
       if (pitch !== null) { event.preventDefault(); if (!typed.has(event.code)) { typed.set(event.code, trig({ pitch, velocity: 100, length: ppq }, { heldMs: 4000, startedAt: performance.now() })); state.litTyped.set(event.code, pitch); recordOn(pitch, 100); requestDraw(); } return; }
     }
-    const lower = key.toLowerCase();
+    const lower = key.toLowerCase(), pressed = rollKeyText(event), command = rollCommandFor(pressed === 'Ctrl+Alt+Q' ? 'Ctrl+Q' : pressed, keySet());
+    if (command) { event.preventDefault(); if (!event.repeat) runRollCommand(command, pressed); return; }
     if (key === 'Escape' && state.stamp) { event.preventDefault(); state.stamp = null; toast('Stopped stamping.'); return; }
     if (key === 'Escape' && !helpCard.hidden) { event.preventDefault(); helpCard.hidden = true; return; }
     if (key === '?' && !mod) { event.preventDefault(); helpCard.hidden = !helpCard.hidden; return; }
@@ -2028,19 +2387,6 @@ Press to hear this sound. Right-click a row's cells to delete.`, event);
       return;
     }
     if (mod && lower === 'v') { event.preventDefault(); if (!locked && liteClipboard.length) pasteItems(liteClipboard); return; }
-    if (mod && lower === 'b') {
-      event.preventDefault(); const picked = rowsBySelection(); if (locked || !picked.length) return;
-      const next = duplicateRows(model, picked, endTick()); if (next === model) { toast('There is no room to the right in this clip.'); return; }
-      const first = Math.min(...picked.map((r) => r.at)), span = Math.max(...picked.map((r) => r.at + r.length)) - first;
-      model = next; selectKeys(keysOfRows(picked, span, 0)); commit(next); requestDraw(); return;
-    }
-    if (mod && lower === 'd') { event.preventDefault(); state.selected = new Set(); requestDraw(); return; }
-    if (mod && lower === 'q') {
-      event.preventDefault(); if (locked) return;
-      const sel = rowsBySelection(), picked = sel.length ? sel : rows(), grid0 = Math.max(1, Math.round((beats() || 0.25) * ppq));
-      const next = quantizeRows(model, picked, grid0, endTick()); if (next === model) return;
-      model = next; if (sel.length) selectKeys(new Set(sel.map((r) => `${Math.round(r.at / grid0) * grid0}:${r.pitch}`))); commit(next); requestDraw(); return;
-    }
     if (event.shiftKey && !mod && !event.altKey && /^Digit[1-5]$/.test(event.code)) {
       event.preventDefault(); const n = Number(event.code.slice(5)), centre = gridW() / 2;
       if (n <= 3) { const factor = zoomPreset(n) / state.pxBeat; applyView(zoomAnchor(viewNow(), { x: centre, y: 0 }, factor, 'time')); }
@@ -2055,11 +2401,9 @@ Press to hear this sound. Right-click a row's cells to delete.`, event);
       return;
     }
     if ((key === 'Delete') && !locked && state.selected.size) { event.preventDefault(); const next = removeRows(model, rowsBySelection()); state.selected = new Set(); if (next !== model) commit(next); requestDraw(); return; }
-    if ((key === 'j' || key === 'J') && !mod && !event.altKey && !event.shiftKey) { event.preventDefault(); joinSelected(); return; }
-    if ((key === 'b' || key === 'B') && !mod && !event.altKey && !event.shiftKey && !locked && state.selected.size) { event.preventDefault(); bendSelected(); return; }   // B: the bend of the selected notes   // J: neighbours of the selection become long notes
-    if ((key === 's' || key === 'S') && !mod && !event.altKey && !event.shiftKey) { event.preventDefault(); splitRows(state.selected.size ? rowsBySelection() : rows()); return; }   // S: long notes of the selection (or all) become steps
-    if ((key === 'k' || key === 'K') && !mod && !event.altKey && !event.shiftKey) { event.preventDefault(); const group = state.selected.size ? rowsBySelection() : rows(); setSelectionKit(!(group.length && group.every((r) => r.channel === 9))); return; }   // K: the selected notes (or all) sound as the drum kit, or back as the instrument
-    if (key === 'Backspace') { event.preventDefault(); if (state.snap === 'off') state.snap = state.snapBefore; else { state.snapBefore = state.snap; state.snap = 'off'; } snapSelect.value = state.snap; requestDraw(); return; }
+    if ((key === 'b' || key === 'B') && !mod && !event.altKey && !event.shiftKey && !locked && state.selected.size) {
+      event.preventDefault(); bendSelected(); return; }   // B: the bend of the selected notes
+    if (key === 'Backspace') { event.preventDefault(); if (state.snap === 'off') setSnap(state.snapBefore); else { state.snapBefore = state.snap; setSnap('off'); } requestDraw(); return; }
     if (key.startsWith('Arrow') && event.shiftKey && !mod && !event.altKey && !locked && state.selected.size) { event.preventDefault(); moveSelection(key); return; }
     if (key.startsWith('Arrow') && mod && (key === 'ArrowUp' || key === 'ArrowDown') && !locked && state.selected.size) { event.preventDefault(); moveSelection(key, 12); return; }
     if (key.startsWith('Arrow') && !mod && !event.shiftKey && !event.altKey) { event.preventDefault(); pauseFollow(); const vk = state.mode === 'grid' ? 'gridScrollY' : 'scrollY', vh = state.mode === 'grid' ? state.gridRowH : state.rowH; if (key === 'ArrowUp') state[vk] -= vh * 3; if (key === 'ArrowDown') state[vk] += vh * 3; if (key === 'ArrowLeft') state.scrollX -= state.pxBeat; if (key === 'ArrowRight') state.scrollX += state.pxBeat; clampScroll(); requestDraw(); return; }
@@ -2168,7 +2512,7 @@ Press to hear this sound. Right-click a row's cells to delete.`, event);
       toast(discardedMessage(played));
     }
     stopPlayback(false); unregisterKeys(); stopMidiState(); stopMidiNotes(); review.stop(); vkb.dispose(); audition.dispose(); stopStore(); resizeObserver.disconnect(); clearTimeout(layoutTimer); cancelAnimationFrame(frame); cancelAnimationFrame(tickFrame); clearInterval(metroTimer); cancelAnimationFrame(autoFrame);
-    jamVoice?.stop(); rememberRect(); windowChrome.dispose(); openPanels.delete(blockId); panel.remove(); options.onClose?.();
+    jamVoice?.stop(); rememberRect(); windowChrome.dispose(); if (openPanels.get(blockId) === panel) openPanels.delete(blockId); panel.remove(); stopNames(); options.onClose?.();
   });
   panel.mlsDebug = { calls, history, freePitches, remapLane, endTone, liveRows: () => liveRows(), model: () => model, state, endTick, rows, previewRevision: () => audition.preview.revision };   // read by the DOM specs only
   setTool('draw');
@@ -2197,7 +2541,7 @@ Press to hear this sound. Right-click a row's cells to delete.`, event);
   panel.addEventListener('close', () => window.removeEventListener('resize', clampIntoViewport));
   clampIntoViewport();
   rememberRect();   // at once, so a window opened right after this one steps aside from it
-  if (saved.snap) { state.snap = saved.snap; state.snapBefore = saved.snap === 'off' ? 'auto' : saved.snap; snapSelect.value = saved.snap; }
+  if (saved.snap) { state.snapBefore = saved.snap === 'off' ? 'auto' : saved.snap; setSnap(saved.snap); }
   if (saved.bracket) state.bracket = saved.bracket;
   if (saved.loopOn) { state.loopOn = true; toggle(loopButton, true); }
   if (saved.follow === false) { state.follow = false; toggle(followButton, false); }
@@ -2219,7 +2563,20 @@ Press to hear this sound. Right-click a row's cells to delete.`, event);
   grid.focus();
   // the keyboard dock plays this window while it is the one that was used last (notes, and Record)
   const keysId = 'jam:' + node.id;
-  const unregisterKeys = registerReceiver({ id: keysId, kind: 'jam', title: `Jam · ${node.title || node.id}`, alive: () => panel.isConnected, noteOn: (pitch, velocity) => liveOn(pitch, velocity), noteOff: (pitch) => liveOff(pitch), bend: (semitones) => recordBend(semitones), record: () => toggleRecording(), recording: () => rec.on });
+  const unregisterKeys = registerReceiver({
+    id: keysId,
+    kind: 'jam',
+    title: `Jam · ${node.title || node.id}`,
+    alive: () => panel.isConnected,
+    noteOn: (pitch, velocity) => liveOn(pitch, velocity),
+    noteOff: (pitch) => liveOff(pitch),
+    drumOn,
+    drumOff,
+    hear: hearMessage,
+    bend: (semitones) => recordBend(semitones),
+    record: () => toggleRecording(),
+    recording: () => rec.on,
+  });
   panel.addEventListener('pointerdown', () => activateReceiver(keysId), true);
   panel.addEventListener('focusin', () => activateReceiver(keysId));
   return panel;

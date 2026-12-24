@@ -14,6 +14,9 @@ public static class NoteCurves
     /// <summary>The most points of one curve.</summary>
     public const int MaxPoints = 16;
 
+    // what a thinned curve keeps at most: room for a person to add points
+    private const int ReducedPoints = 12;
+
     /// <summary>The longest text of one curve mark.</summary>
     public const int MaxText = 256;
 
@@ -99,6 +102,83 @@ public static class NoteCurves
             int eq = pair.IndexOf('=', StringComparison.Ordinal);
             return ";" + (eq > 0 && IsKey(pair[..eq]) ? pair[..(eq + 1)] + Scale(pair[(eq + 1)..], scale) : pair);
         }));
+    }
+
+    /// <summary>Converts a 7-bit pressure or controller value to the percent of a lane.</summary>
+    /// <param name="value">The value, 0 to 127.</param>
+    /// <returns>The percent, 0 to 100.</returns>
+    public static int Percent(int value) => ((Math.Clamp(value, 0, 127) * 100) + 63) / 127;
+
+    /// <summary>
+    /// The points a curve inside a note needs (the MIDI import and a live take): events that move the value by no more than the tolerance away from the straight
+    /// line are dropped, then the most important ones are kept, at most 12 points and a text that fits <see cref="MaxText"/>.
+    /// </summary>
+    /// <param name="points">The events in order (position in micro-beats, value), at least one.</param>
+    /// <param name="tolerance">The first tolerance, in the unit of the lane.</param>
+    /// <returns>The points; one when the value never moves.</returns>
+    public static List<(long Micro, int Value)> Reduce(IReadOnlyList<(long Micro, int Value)> points, int tolerance)
+    {
+        ArgumentNullException.ThrowIfNull(points);
+        List<(long Micro, int Value)> deduped = [];
+        foreach ((long micro, int value) in points)
+        {
+            if (deduped.Count >= 2 && deduped[^1].Value == value && deduped[^2].Value == value) { deduped[^1] = (micro, value); continue; }
+            if (deduped.Count > 0 && deduped[^1].Micro == micro) { deduped[^1] = (micro, value); continue; }
+            deduped.Add((micro, value));
+        }
+
+        for (int eps = tolerance; ; eps = (eps * 2) + 1)
+        {
+            List<(long Micro, int Value)> kept = Simplify(deduped, eps);
+            if (kept.Count == 2 && kept[0].Value == kept[1].Value) kept = [kept[0]];
+            if (kept.Count <= ReducedPoints && Format(kept).Length <= MaxText - 8) return kept;
+        }
+    }
+
+    /// <summary>How far a thinned curve is from the events it was made of, at the worst of them.</summary>
+    /// <param name="points">The events.</param>
+    /// <param name="kept">The points that were kept.</param>
+    /// <returns>The largest difference, in the unit of the lane.</returns>
+    public static double LargestError(IReadOnlyList<(long Micro, int Value)> points, IReadOnlyList<(long Micro, int Value)> kept)
+    {
+        ArgumentNullException.ThrowIfNull(points);
+        ArgumentNullException.ThrowIfNull(kept);
+        double worst = 0;
+        foreach ((long micro, int value) in points) worst = Math.Max(worst, Math.Abs(At(kept, micro) - value));
+        return worst;
+    }
+
+    /// <summary>Drops the points that lie no more than the tolerance away from the straight line between the points that stay.</summary>
+    /// <param name="points">The points in order.</param>
+    /// <param name="tolerance">The tolerance.</param>
+    /// <returns>The points that stay; the first and the last always do.</returns>
+    public static List<(long Micro, int Value)> Simplify(IReadOnlyList<(long Micro, int Value)> points, int tolerance)
+    {
+        ArgumentNullException.ThrowIfNull(points);
+        if (points.Count <= 2) return [.. points];
+        bool[] keep = new bool[points.Count];
+        keep[0] = keep[^1] = true;
+        Stack<(int From, int To)> work = [];
+        work.Push((0, points.Count - 1));
+        while (work.Count > 0)
+        {
+            (int from, int to) = work.Pop();
+            double worst = -1;
+            int at = -1;
+            for (int i = from + 1; i < to; i++)
+            {
+                double line = points[from].Value + ((points[to].Value - (double)points[from].Value) * (points[i].Micro - points[from].Micro) / Math.Max(1, points[to].Micro - points[from].Micro));
+                double off = Math.Abs(points[i].Value - line);
+                if (off > worst) { worst = off; at = i; }
+            }
+
+            if (at < 0 || worst <= tolerance) continue;
+            keep[at] = true;
+            work.Push((from, at));
+            work.Push((at, to));
+        }
+
+        return [.. points.Where((_, i) => keep[i])];
     }
 
     private static string Position(long micro) => micro % 1_000_000 == 0

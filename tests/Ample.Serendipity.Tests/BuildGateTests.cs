@@ -135,12 +135,29 @@ public sealed partial class BuildGateTests
 
             // the song has 3 clips, 3 synths, 3 reverbs and the mixer: 10 plans, each rendered by one of the builds only
             int rendered = together.Sum(t => int.Parse(Rendered().Match(t.Message).Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture));
-            Assert.Equal(10, rendered);
+            Assert.True(rendered == 10, $"{rendered} rendered: " + string.Join(" | ", asked.Zip(together, (b, t) => b + " " + t.Message)));
         }
         finally
         {
             Remove(folder);
         }
+    }
+
+    // the journal has one writer at a time: a session that is closed writes its last steps after that, so the folder is in use until they are written
+    [Fact]
+    public async Task A_closed_session_still_writes_its_last_steps_and_a_flush_waits_for_them()
+    {
+        string folder = Folder();
+        StudioSession session = await StudioSession.OpenAsync(folder, RepoRoot());
+        using (await session.LockProjectAsync(CancellationToken.None))
+        {
+            session.RecordProject("Closed the project");
+            session.Dispose();
+            Assert.False(session.FlushRedux(TimeSpan.FromMilliseconds(300)));   // another writer has the project: they wait
+        }
+
+        Assert.True(session.FlushRedux(TimeSpan.FromSeconds(60)));
+        Directory.Delete(folder, recursive: true);   // nothing holds a file any more
     }
 
     [Fact]
@@ -162,6 +179,25 @@ public sealed partial class BuildGateTests
             outcome.Audio!.Dispose();
             (WaveSource? sound, string message) = await block;
             Assert.True(sound is not null, message);
+        }
+        finally
+        {
+            Remove(folder);
+        }
+    }
+
+    [Fact]
+    public async Task A_closed_session_keeps_no_input_of_its_builds()
+    {
+        string folder = Folder();
+        try
+        {
+            string song = PulseGateBenchmarkTests.Song(3, 8, 9), open = Path.Combine(folder, "open"), closed = Path.Combine(folder, "closed");
+            using StudioSession stays = await StudioSession.OpenAsync(open, RepoRoot());
+            (await stays.BuildAsync(stays.FirstSong, song)).Audio?.Dispose();
+            using (StudioSession goes = await StudioSession.OpenAsync(closed, RepoRoot())) (await goes.BuildAsync(goes.FirstSong, song)).Audio?.Dispose();
+            Assert.Equal(0, BuildEngine.DropProjectInputs(closed));
+            Assert.True(BuildEngine.DropProjectInputs(open) > 0, "the session that is still open kept nothing: the check above says nothing");
         }
         finally
         {

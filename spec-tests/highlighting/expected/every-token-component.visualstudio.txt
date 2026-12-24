@@ -1,0 +1,29 @@
+1  ample.keyword:ample ample.number:4
+2  ample.comment:/** A component with every kind ~50
+3  ample.punctuation:#[ ample.directive:DisplayName ample.punctuation:( ample.string:"Every token" ample.punctuation:) ample.punctuation:, ample.directive:Category ample.punctuation:( ample.string:"Notes" ample.punctuation:) ample.punctuation:]
+4  ample.punctuation:#[ ample.directive:Tags ample.punctuation:( ample.string:"a" ample.punctuation:, ample.string:"b # not a comment" ample.punctuation:) ample.punctuation:, ample.directive:Hidden ample.punctuation:]
+5  ample.keyword:component ample.blocktype:koda.test.everyToken ample.keyword:version ample.version:1.2.0 ample.keyword:current ample.punctuation:{
+6  ample.keyword:id ample.string:"koda.test.every-token"
+7  ample.keyword:requires ample.declaration:koda ample.punctuation:. ample.property:fx ample.punctuation:, ample.declaration:koda ample.punctuation:. ample.property:notes
+8  ample.keyword:input ample.variable:source ample.punctuation:: ample.blocktype:Notes ample.punctuation:{
+9  ample.keyword:optional ample.constant:true
+10  ample.keyword:fallback ample.declaration:silence
+11 x5  ample.punctuation:}
+12  ample.keyword:input ample.variable:audio ample.punctuation:: ample.blocktype:Audio
+13  ample.punctuation:#[ ample.directive:MinValue ample.punctuation:( ample.number:-30 ample.unit:dB ample.punctuation:) ample.punctuation:, ample.directive:MaxValue ample.punctuation:( ample.number:6 ample.unit:dB ample.punctuation:) ample.punctuation:, ample.directive:Editor ample.punctuation:( ample.constant:knob ample.punctuation:) ample.punctuation:]
+14  ample.keyword:property ample.variable:level ample.punctuation:: ample.blocktype:Gain ample.operator:= ample.number:0 ample.unit:dB
+15  ample.keyword:private ample.keyword:dynamic ample.keyword:property ample.variable:depth ample.punctuation:: ample.blocktype:Int ample.operator:= ample.number:3
+16  ample.keyword:property ample.variable:cut ample.punctuation:: ample.blocktype:Control ample.operator:< ample.blocktype:Hz ample.operator:> ample.operator:= ample.number:80 ample.unit:Hz
+17  ample.keyword:output ample.variable:notes ample.punctuation:: ample.blocktype:Notes
+18  ample.keyword:output ample.variable:audio ample.punctuation:: ample.blocktype:Audio
+19  ample.keyword:ui ample.punctuation:{
+20  ample.property:row ample.punctuation:{
+21  ample.property:knob ample.string:"Level"
+23  ample.property:meter
+25  ample.keyword:process ample.punctuation:{
+26  ample.directive:let ample.variable:wet ample.operator:= ample.declaration:audio ample.operator:|> ample.function:filter ample.punctuation:( ample.property:type ample.operator:= ample.declaration:highpass ample.punctuation:, ample.property:cutoff ample.operator:= ample.declaration:cut ample.punctuation:) ample.operator:|> ample.function:reverb ample.punctuation:( ample.property:mix ample.operator:= ample.number:25 ample.unit:% ample.punctuation:)
+27  ample.control:emit ample.declaration:wet ample.operator:-> ample.declaration:audio
+28  ample.control:for ample.declaration:i ample.control:in ample.number:0 ample.operator:..= ample.number:3 ample.punctuation:{ ample.control:emit ample.declaration:source ample.operator:|> ample.function:shift ample.punctuation:( ample.declaration:i ample.operator:* ample.number:1 ample.unit:beat ample.punctuation:) ample.operator:-> ample.declaration:notes ample.punctuation:}
+30  ample.keyword:deprecated ample.punctuation:{ ample.property:message ample.string:"use the other" ample.punctuation:. ample.punctuation:. ample.punctuation:}
+31  ample.keyword:migrate ample.version:1 ample.operator:-> ample.version:2 ample.punctuation:{ ample.property:rename ample.punctuation:}
+33  ample.directive:helper ample.helperdeclaration:up ample.punctuation:( ample.blocktype:Notes ample.declaration:n ample.punctuation:) ample.operator:-> ample.blocktype:Notes ample.punctuation:{ ample.declaration:n ample.operator:|> ample.function:transpose ample.punctuation:( ample.number:12 ample.unit:st ample.punctuation:) ample.punctuation:}

@@ -87,6 +87,7 @@ public sealed class PulseWalkTargetedTests(ITestOutputHelper output)
 
     [Theory]
     [MemberData(nameof(CaseNames))]
+    [Trait("Speed", "Slow")]
     public async Task The_walk_on_1_2_and_4_workers_with_jitter_leaves_the_same_states_and_a_seek_is_Builds_take(string name)
     {
         CorpusCase corpus = Corpus.Cases.Single(c => c.Name == name);
@@ -118,6 +119,7 @@ public sealed class PulseWalkTargetedTests(ITestOutputHelper output)
     }
 
     [Fact]
+    [Trait("Speed", "Slow")]
     public async Task The_memory_bound_holds_when_lanes_make_the_checkpoints_and_a_dropped_state_is_made_again_exactly()
     {
         using Corpus.Built built = await Corpus.Built.CreateAsync(Chains);
@@ -138,6 +140,7 @@ public sealed class PulseWalkTargetedTests(ITestOutputHelper output)
     // ---------------------------------------------------------------- the target
 
     [Fact]
+    [Trait("Speed", "Slow")]
     public async Task A_seek_gets_the_checkpoints_of_the_blocks_it_needs_before_the_others()
     {
         using Corpus.Built built = await Corpus.Built.CreateAsync(Chains);
@@ -178,6 +181,7 @@ public sealed class PulseWalkTargetedTests(ITestOutputHelper output)
     }
 
     [Fact]
+    [Trait("Speed", "Slow")]
     public async Task A_bar_nobody_waits_for_is_dropped_at_once_in_instruments_and_effects_and_leaves_no_partial_state()
     {
         using Corpus.Built built = await Corpus.Built.CreateAsync(Chains);
@@ -222,6 +226,7 @@ public sealed class PulseWalkTargetedTests(ITestOutputHelper output)
     }
 
     [Fact]
+    [Trait("Speed", "Slow")]
     public async Task A_newer_seek_to_a_warm_place_ends_the_wait_of_an_older_cold_one()
     {
         using Corpus.Built built = await Corpus.Built.CreateAsync(Chains);
@@ -289,6 +294,7 @@ public sealed class PulseWalkTargetedTests(ITestOutputHelper output)
     }
 
     [Fact]
+    [Trait("Speed", "Slow")]
     public async Task The_walk_makes_its_input_segments_in_a_store_of_its_own_and_leaves_the_playing_store_alone()
     {
         using Corpus.Built built = await Corpus.Built.CreateAsync(Chains);
@@ -303,6 +309,7 @@ public sealed class PulseWalkTargetedTests(ITestOutputHelper output)
     }
 
     [Fact]
+    [Trait("Speed", "Slow")]
     public async Task The_lanes_take_no_new_bar_while_playback_is_behind_and_go_on_when_it_is_not()
     {
         using Corpus.Built built = await Corpus.Built.CreateAsync(Chains);
@@ -326,6 +333,7 @@ public sealed class PulseWalkTargetedTests(ITestOutputHelper output)
     }
 
     [Fact]
+    [Trait("Speed", "Slow")]
     public async Task A_newer_seek_retargets_and_the_bars_that_were_finished_stay()
     {
         using Corpus.Built built = await Corpus.Built.CreateAsync(Chains);
@@ -346,6 +354,7 @@ public sealed class PulseWalkTargetedTests(ITestOutputHelper output)
     }
 
     [Fact]
+    [Trait("Speed", "Slow")]
     public async Task Lanes_on_the_pool_work_on_the_needed_chain_first_and_leave_the_other_alone()
     {
         using Corpus.Built built = await Corpus.Built.CreateAsync(Chains);
@@ -369,6 +378,7 @@ public sealed class PulseWalkTargetedTests(ITestOutputHelper output)
     }
 
     [Fact]
+    [Trait("Speed", "Slow")]
     public async Task A_seek_key_does_not_make_the_walk_stand_aside_and_its_place_becomes_the_target()
     {
         using Corpus.Built built = await Corpus.Built.CreateAsync(Chains);

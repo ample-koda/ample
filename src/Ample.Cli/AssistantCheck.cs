@@ -101,7 +101,14 @@ internal static class AssistantCheck
     {
         try
         {
-            using Process? p = Process.Start(new ProcessStartInfo(program, "--version") { RedirectStandardOutput = true, RedirectStandardError = true, UseShellExecute = false, CreateNoWindow = true });
+            ProcessStartInfo start = new(Ample.Core.Abstractions.ProgramSearch.Full(program), "--version")
+            {
+                RedirectStandardOutput = true,
+                RedirectStandardError = true,
+                UseShellExecute = false,
+                CreateNoWindow = true,
+            };
+            using Process? p = Process.Start(start);
             if (p is null) return null;
             string text = (p.StandardOutput.ReadToEnd() + p.StandardError.ReadToEnd()).Split('\n')[0].Trim();
             if (!p.WaitForExit(8000)) { p.Kill(); return null; }

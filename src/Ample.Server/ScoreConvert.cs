@@ -24,12 +24,13 @@ internal static class ScoreConvert
         try
         {
             string output = Path.Combine(scratch, Path.GetFileNameWithoutExtension(source) + ".musicxml");
-            ProcessStartInfo info = new(Exe) { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true };
+            ProcessStartInfo info = new() { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true };
             foreach (string a in new[] { source, "-o", output }) info.ArgumentList.Add(a);
 
             ExternalProcessResult result;
             try
             {
+                info.FileName = Ample.Core.Abstractions.ProgramSearch.Full(Exe);
                 result = ExternalProcess.Run(info, 120_000);
             }
             catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException)

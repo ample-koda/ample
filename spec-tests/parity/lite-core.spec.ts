@@ -357,6 +357,7 @@ test('ctrl+click on the type of a component instance opens the file of that comp
   await page.locator('#lite-editor .cm-content').click();
   await page.keyboard.press('Control+End');
   const line = page.locator('#lite-editor .cm-line', { hasText: /^koda[.]house[.]/ }).first();
+  await line.scrollIntoViewIfNeeded();   // the editor also draws lines just outside what is seen
   await expect(line).toBeVisible();
   const box = (await line.boundingBox())!;
   await page.keyboard.down('Control');

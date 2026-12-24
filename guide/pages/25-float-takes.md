@@ -37,4 +37,4 @@ A song of `ample 1` or `ample 2` keeps its bytes. Any other word after `takes fl
 
 A song with float takes can be exported as 24-bit or 32-bit float WAV. The export reads the float mix before the 16-bit step. The export window offers the limiter and the dither. An imported amplet brings in its float master as it was built.
 
-Next: back to [Pulse and its modes](pulse), or [Plugins](plugins).
+Next: [Tracker music](tracker), or back to [Pulse and its modes](pulse) and [Plugins](plugins).

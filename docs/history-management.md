@@ -31,7 +31,13 @@ release    id, tag, revision, sealed_hash, kind (recipe-exact | data-exact), lin
 ## 3. What a revision contains
 | In the revision | Not in the revision |
 | --- | --- |
-| Sources (`.amplet`, lyrics, MIDI, chords, packs list), `ample.lock`, cuts, which baked blocks are used, the enabled modules, project settings that affect results, the layout of the block graph | Credentials, machine-local settings, the cache and scratch, the take bank files themselves (referenced by hash), unsaved drafts |
+| Sources (`.amplet`, lyrics, MIDI, chords, packs list), `ample.lock`, cuts, which baked blocks are used, the enabled modules, the layout of the block graph | Credentials, machine-local settings, the cache and scratch, the take bank files themselves (referenced by hash), unsaved drafts, `.ample/project.json` (see below) |
+
+**The rules of the project are those of now.** `.ample/project.json` is no part of a revision. An older song that you look at, compare or bring back has its own text, component
+files and other files of that moment, and is checked with the capabilities, limits, `strict`, `experimental` and `observation` settings of the project as they are now: they say what this
+project allows today, not what the song meant. They add or take away a problem in the list. A song without such a problem plays the same notes and finds the same takes as before (a refused capability is always an error, a helper cannot catch it).
+When an older song shows a problem it did not have then, look at the project settings first.
+
 **Layout-only changes** (moving a block on the canvas) are saved but marked `layout` in the summary, so they do not look like musical changes in the history and can be hidden by a filter.
 
 ## 4. Operations (what each does, how risky)
@@ -131,3 +137,172 @@ ample export --scope <line|tag|checkpoint> --contents sources,baked,takes,histor
 3. Do **layout-only** changes get their own revisions, or are they folded into the next real change?
 4. Should compare show **sound** differences measured on the rendered takes (loudness, spectral change) next to the structural ones?
 5. Is the **operation log** shown to the user as a full panel, or only through undo and redo and the Log tab?
+
+## 16. The acts in Serendipity (as built)
+With source control on (section 18), the desktop app does every act of the history itself, on the project that is open; no AMPLE server is needed. A project that is a copy of one on a server
+keeps its history there: Serendipity says so and does nothing here. Every act is a step in AMPLE Redux.
+
+| Act | What it does | What it asks |
+| --- | --- | --- |
+| Checkpoint | A revision of the source files on the branch you are on. | A name, and what goes in: all work (open files with changes and recovery drafts are saved first; the state on the disk can be kept first as a checkpoint of its own) or the saved files only. When nothing changed it offers a tag on the newest revision. |
+| Go here, go to a branch | Puts the files of that branch into the project. A revision where no branch ends gets a new branch. | What to do with work that is not saved, and which branch when several end there. |
+| New branch from here | A new branch at that revision, with or without going there. | The name. |
+| Tag | A locked name on a revision. | The name and, if you like, why. |
+| Make garage the main branch | studio gets a new revision with the files of garage. | Shows what changes first. If garage got another revision in the meantime, it stops and nothing changes. |
+| Bring back | Undoes the drop of a branch. | Nothing. |
+| Drop a branch, move or remove a tag, clean up the history | Dangerous acts. | The dialog below. |
+
+**Work that is not saved.** Before other files come into the project, Serendipity names every open file with changes and every recovery draft, also of files that
+are not open. *Save first* writes them all, *Discard them* leaves them behind (their text stays in AMPLE Redux), *Cancel* changes nothing. A draft of a file
+that was changed in the meantime is never written over it without a question. When a file cannot be saved, nothing is switched.
+
+**The open files follow.** After a switch every open tab shows the text of its file. That is one step of Undo: Undo brings your text back as a change that is not
+saved. The tab of a file that the branch does not have closes, and the status line names it.
+
+**One dialog for every dangerous act**, also for removing old backups and restoring a backup into this project:
+- It lists what will change and what it says about a backup, with the age of the last one.
+- *Make a backup now* is there when a backup folder was chosen on this computer (**Tools > Backups**).
+- *Do it* stays off until the text is typed exactly and a reason is given. AMPLE never fills these in. The reason is kept in AMPLE Redux.
+- If the project changed since the dialog showed it, the act is refused, the new list is shown and must be accepted again.
+- When the project asks for an automatic backup before dangerous acts, it is made first and a backup that fails stops the act. It only goes into the folder you
+  chose on this computer: a project file can never name another folder, and the dialog says so when the two differ.
+
+## 17. The history views in Serendipity (as built)
+The menu **Source Control**, the command palette and the shortcuts below open the views while source control is on (section 18); each one is a tab beside the songs. They show the same history as the web
+Studio and follow it: a checkpoint or a new branch is in every view at once, also when another program made it and you open the view again.
+
+| View | Keys | What it shows |
+| --- | --- | --- |
+| Source Control | Ctrl+Alt+G | The panel for the daily work: the branch, the changed files, a checkpoint with its message, and the newest revisions. |
+| Branches | Ctrl+Alt+B | Every branch as a box in a tree: what it was forked from, the message of its tip and its latest revisions as dots. |
+| History | Ctrl+Alt+H | Every revision, with a lane per branch, or as a list with the newest first. |
+| Compare | Ctrl+Alt+D | Two states next to each other: the files that differ with their added and removed lines, and the lines of the chosen file. |
+| Checkpoint | Ctrl+Alt+S | The act of section 16. |
+
+**Branches.** A click chooses a branch and marks its path to the root; a double click or Enter goes to its tip. The arrow keys walk through the tree: left folds
+a branch and then steps out, right unfolds and then steps in. The search looks at the names and at the message of the tip. *Show dropped* adds the branches that
+were put away; *Bring back* returns one. A click on a dot shows that revision in History.
+
+**History.** The normal view shows the recent revisions and what matters (tips, studio, where you are, tags); a dashed line runs over revisions that are left out.
+*Advanced view* shows all of them, also of dropped branches, with their ids. Beside the graph is the chosen revision: its branch, tags and time, its AMPLE Redux
+record, its files and what changed in each since the revision before. A double click on a file compares it with now and can restore it.
+
+**A revision and AMPLE Redux.** A revision leads to the record that made it (*Show AR-12*). In AMPLE Redux a chosen step leads back to the revision it made, or else
+to the first revision that was made after it; the button says which of the two it is.
+
+**Compare.** Each side is a branch (its saved tip), a tag or a revision. Text that is not saved is not part of it. A binary file is named as one, and a file of which
+only the line ends differ says so. When you choose again while the first answer is still being read, only the newest choice is shown.
+
+**The Outline** lists the branches and tags too: a click shows one in Branches or in History, a double click goes there, a right click opens the same menu.
+
+### The Source Control panel, the status bar and the marks
+The panels left of the open files (Solution Explorer, Source Control, Toolbox, Templates and Outline) have their tabs in one strip on the left edge, read from top to
+bottom as in Visual Studio. When the window is too low for all the names, the strip gets a second column. The arrow keys go along the tabs. A panel can be dragged to any
+side: a group on the left has the strip, a group on the right or below has its tabs in a row. A layout you saved before gets Source Control right after Solution Explorer.
+
+While source control is off the panel is a start page that says what source control is, with
+**Turn on source control…**. While it is on it shows, from the top:
+- the **branch**, a list to switch to another one (it asks about work that is not saved first) and a button for a new branch;
+- the **message** and **Checkpoint** (Ctrl+Enter in the message). A checkpoint saves the open files first. *Checkpoint and tag* gives the new revision a name too;
+- the **changes** since the newest revision, each with a letter: A is new, M is changed, D is removed. An open file with changes that are not saved is in the list
+  as well. A double click or Enter compares the file with the newest revision, as a tab that follows the file while you work; a new file opens. The right-click
+  menu has *Open*, *Compare with the newest revision*, *Discard changes…* and *Copy path in the project*;
+- the **latest revisions**, with *Show all revisions* for the whole history, and links to Branches and Compare.
+
+*Discard changes* asks first and shows both texts. It puts the file back as it is in the newest revision and saves it; Undo in the open file brings your changes back.
+A removed file is made again. A new file has no older version, so it stays.
+
+The **status bar** shows the branch and the number of changed files at the right; a click opens a menu with the branches, the panel and the history. While source control
+is off it says *Add to source control*. The **Solution Explorer** has the same letters beside the changed files. The list is read again after a save, after an act, when
+a file changes on the disk and when the window comes to the front.
+
+The menu, the palette and the shortcuts follow the state. While it is off the menu has only *Turn on source control…*, and a shortcut of a view changes nothing: it says why
+and shows the panel. A project where it is off gets one line about it under the toolbar, each time you open it, until you
+click *Don't show again* (kept per project, on this computer) or have turned source control on there once.
+
+### Look only
+*Look only* opens an older state read-only in a tab of its own, with a bar that says what you are looking at. The bar has a list of the texts of that state and
+*Exit preview*.
+- Everything you see is of that state: the views, the properties, the modules and components it imports and its `ample.lock`. Files that the project has now but
+  not then are not found. Sounds are not part of a revision, so nothing is played.
+- Building, saving, checkpoints, promoting, new branches from the menu and every change of the song are off. An act that goes somewhere (*Switch to*, *Create a
+  branch here and switch*) leaves the preview first and then asks about work that is not saved.
+- Your open files stay open behind it. *Exit preview*, the shortcut to close a tab, or opening another project ends the preview, and your files are there again
+  exactly as they were, with the text that was not saved, the caret and every step of Undo.
+
+## 18. Source control is a choice in Serendipity (as built)
+In Serendipity source control starts **off** in every project, also in one that has a history already. The web Studio and the server are not changed: they keep
+the history as always.
+
+**Off** means that Serendipity makes and reads no history: no checkpoint on Save all, no first revision, no act. Undo, AMPLE Redux and backups are not source control
+and go on as always. A history that exists stays in the project untouched.
+The assistant sees no saved points either; it can still search AMPLE Redux. The file `.ample/history.db` can be there while source control is off: AMPLE keeps the
+takes of your builds in the same file.
+
+**Turning it on** is a wizard of four steps, and nothing changes before its last button:
+1. *What it does*, and the system (with one system it is shown, not asked).
+2. *This project*: the folder, the files that are kept, what is not kept, and the history when there is one ("23 revisions, branches garage and studio"). Without a
+   history you name the first checkpoint.
+3. *Preferences*: a checkpoint on Save all (on), a backup folder (may stay empty), and whether projects you make from now on start with it (off).
+4. *Summary*, and **Turn on**. When something fails the reason is shown and it stays off. Closing the window while it works stops the work first.
+
+The preferences are also in **Tools > Project settings**, with the button to turn it off. Turning it off keeps the history; when you turn it on again you go on from there.
+
+**Where the choice is kept.** In the project itself, in `.ample/source-control.json` next to the history, as `.git` does it. When you move or copy the folder, on or off
+goes along. A project where nobody turned it on is off, also one with a history.
+
+```json
+{
+  "format": 1,
+  "provider": "ample"
+}
+```
+
+`provider` is `ample` or `off`. The file can come from someone else, so AMPLE trusts nothing in it:
+- It reads at most 4096 bytes, and only the format number and the name of a system it has itself. Anything else in the file is not looked at. There is no path, program
+  or command in it.
+- A file that is broken or names an unknown system means off, and Serendipity says so. Turning source control on again writes a good one. A file of a newer AMPLE also
+  means off, and is not written over. A link in its place, or in the place of `.ample`, is not followed.
+- Opening a project that is on writes nothing in its history and runs nothing: no checkpoint, no first revision, no repair. When the project has no history yet, the first
+  checkpoint you make starts it. A history an older AMPLE made, or one a crash left half-written, is only repaired by an act of yours.
+
+**What stays on this computer**, in `settings.json` of your AMPLE folder (`%LOCALAPPDATA%\ample` on Windows, or `AMPLE_HOME`):
+
+| Name | Where | Values | Starts as |
+| --- | --- | --- | --- |
+| `sourceControl.checkpointOnSaveAll` | `projects`, under the full path of the project folder, or `defaults` for every project without its own choice | `on`, `off` | `on` |
+| `sourceControl.confirmed` | `projects`, the same | the system you turned on here | nothing |
+| `sourceControl.newProjects` | `defaults` | `off`, `ample` | `off` |
+
+These are [system-user settings](system-user-settings.md). When that file cannot be read, Save all makes no checkpoint, and Serendipity never writes over it. A copy of a project on a server cannot have source control: the
+history is there.
+
+**What takes on or off along:**
+
+| When you | On or off |
+| --- | --- |
+| move or copy the project folder | goes along |
+| make a backup and restore it, in a new folder or in place | goes along: it is as it was when the backup was made |
+| export the project as an `.ample` archive and import it | goes along |
+| export or import an `.ampletx` package | stays behind, like the history. An import that names the file is refused |
+| open a project of a server (the local copy) | stays behind: the server sends nothing of `.ample` |
+| make a new project or a song from a template | does not apply: a new project starts as you chose for new projects |
+
+### What another system must supply
+The window and the session only know `ISourceControlProvider` and `ISourceControl` (`src/Ample.Serendipity/SourceControl.cs`). AMPLE's own history is the only system
+that ships. The tests have a second one with other features, which shows that nothing else has to change. A system such as git must supply:
+- a name for the state file (small letters, digits and dashes, at most 32), a name and a description for the wizard, and the reason when it cannot be used (the program is not installed, the folder is part of
+  another repository);
+- a plan that changes nothing (files kept and not kept, the branch, the history that exists) and a set-up that never changes a history that exists;
+- the reads: branches with their revisions, the files of a revision, the differences between two states, the changed files on the disk, and the saved text of one file;
+- the general acts: checkpoint, new branch, go to a branch;
+- its `SourceControlFeatures`, with the interface of each one: promote, drop and bring back, clean up, tags, a checkpoint of some files. The session refuses an act of a
+  feature that is not there, and the views hide it.
+
+**A yes per computer.** Only `ample` is on because a project says so. Any other system is off until you turn it on for that project on this computer
+(`sourceControl.confirmed`), also when the folder says it is on and after you moved it. The session asks this before it opens the system, so a new one cannot forget it. Its
+`Unavailable` runs only after that yes, except in the wizard, where you are choosing it.
+
+**Running git needs its own security review before it ships.** At least: the path of the program comes from this computer and never from the project; every argument is
+its own item in an argument list and never part of a command text; the configuration and hooks of a repository from someone else are not followed (a repository can
+name programs in them); and the environment it gets holds no secrets.

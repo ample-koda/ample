@@ -60,7 +60,7 @@ public static class BlockForms
 
         if (AmpleVersions.Of(doc) < NoteLines.From) return EditResult.Refuse($"The {name} of \"{block}\" can be written over several lines from ample 2 on.");
         if (p.EndLine != p.Line) return EditResult.Refuse($"The {name} of \"{block}\" are not on one line of their own.");
-        double beats = doc.Project?.BeatsPerBar ?? 4.0;
+        double beats = SongPlaces.BeatsOf(doc.Project, b);
         IReadOnlyList<string>? lines = name == "notes"
             ? NoteLines.Expand(head)
             : head.Trim() == "pattern " + p.Value.Trim() ? DrumPatternBlock.Expand(p.Value.Trim().Trim('"'), DrumPatternBlock.StepsPerBar(b, beats), beats, indent) : null;

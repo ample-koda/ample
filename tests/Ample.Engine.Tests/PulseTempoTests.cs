@@ -27,6 +27,7 @@ public sealed class PulseTempoTests(ITestOutputHelper output)
     [InlineData(145, 72993)]
     [InlineData(137, 77255)]
     [InlineData(120, 88200)]
+    [Trait("Speed", "Slow")]
     public async Task A_song_at_another_tempo_is_Builds_take_with_a_bar_of_Builds_length(int tempo, int frames)
     {
         using EngineRig rig = await EngineRig.CreateAsync();

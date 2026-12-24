@@ -61,9 +61,9 @@ internal sealed class RingmodRenderer : ExtraEffect
     /// <summary>The float path (ample 3): the same carrier and gains in double at the 16-bit scale (x * 32768), no rounding and no clip.</summary>
     protected override IReadOnlyList<RenderOutput> ProcessFloat(RenderRequest r, CancellationToken cancellationToken)
     {
-        (float[] fl, float[] fr, int rate, bool stereo) = FloatInput(r);
-        (double[] l, double[] rr) = Carrier(r, [.. fl.Select(v => v * 32768.0)], [.. fr.Select(v => v * 32768.0)], rate, stereo, cancellationToken);
-        return Out(EncodeFloat([.. l.Select(v => (float)(v / 32768.0))], [.. rr.Select(v => (float)(v / 32768.0))], rate, stereo));
+        (double[] left, double[] right, int rate, bool stereo) = ScaledInput(r);
+        (double[] l, double[] rr) = Carrier(r, left, right, rate, stereo, cancellationToken);
+        return Out(EncodeScaled(l, rr, rate, stereo));
     }
 
     /// <summary>The ring mod on doubles at the 16-bit scale: the carrier, its wobble and the gain of each sample; the caller rounds (16 bit) or divides (float).</summary>

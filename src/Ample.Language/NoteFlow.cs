@@ -51,6 +51,7 @@ public static class NoteFlow
     /// <param name="observationOptions">Resolves the options of a block's observation session.</param>
     /// <param name="observationHelperSites">The source of expanded component helpers.</param>
     /// <param name="version">The AMPLE version of the song: a clip is read as the build reads it (AmpleVersions.UpgradeBlock).</param>
+    /// <param name="bars">The bars of a block in a song that changes its meter (<see cref="ClipBars.Of(ProjectInfo?, BlockNode)"/>), or null: every bar has <paramref name="beatsPerBar"/>.</param>
     /// <param name="cache">What earlier analyses of this document made, or null to work every pipeline out (never used when a stage is asked to stop).</param>
     /// <returns>The entries by block name.</returns>
 #pragma warning disable CA1068 // the cancellation token stays where the callers put it
@@ -61,7 +62,7 @@ public static class NoteFlow
         LangLimits? limits = null, Func<DateTime>? clock = null, CapabilityPolicy? capabilities = null,
         Func<string, string?>? environment = null, Func<BlockNode, bool>? isComponent = null, double beatsPerBar = 4.0,
         ObservationSink? observations = null, Func<BlockNode, ObservationConfig>? observationOptions = null,
-        IReadOnlyDictionary<string, SourceSite>? observationHelperSites = null, int version = AmpleVersions.Current, NoteFlowCache? cache = null)
+        IReadOnlyDictionary<string, SourceSite>? observationHelperSites = null, int version = AmpleVersions.Current, NoteFlowCache? cache = null, Func<BlockNode, ClipBars>? bars = null)
 #pragma warning restore CA1068
     {
         using IDisposable meterScope = NotePipeline.UseMeter((decimal)beatsPerBar);
@@ -72,7 +73,7 @@ public static class NoteFlow
         {
             return AnalyzeBlocks(
                 blocks, tempo, limit, readFile, stopBlock, stopAt, midiSource, masterSeed, cancellation, helpers, limits, clock, capabilities, environment, isComponent,
-                beatsPerBar, observations, observationOptions, observationHelperSites, version, cache);
+                beatsPerBar, observations, observationOptions, observationHelperSites, version, cache, bars ?? (_ => ClipBars.Of(beatsPerBar)));
         }
         finally
         {
@@ -88,7 +89,7 @@ public static class NoteFlow
         LangLimits? limits, Func<DateTime>? clock, CapabilityPolicy? capabilities,
         Func<string, string?>? environment, Func<BlockNode, bool>? isComponent, double beatsPerBar,
         ObservationSink? observations, Func<BlockNode, ObservationConfig>? observationOptions,
-        IReadOnlyDictionary<string, SourceSite>? observationHelperSites, int version, NoteFlowCache? cache)
+        IReadOnlyDictionary<string, SourceSite>? observationHelperSites, int version, NoteFlowCache? cache, Func<BlockNode, ClipBars> bars)
 #pragma warning restore CA1068
     {
         Dictionary<string, FlowEntry> done = new(StringComparer.Ordinal);
@@ -97,10 +98,12 @@ public static class NoteFlow
         BlockNode? Clip(string name) => blocks.FirstOrDefault(b => !b.Skipped && b.Type == "midi-clip" && b.Name == name && b.Parameters.Any(p => p.Name == "notes"));
 
         // a midi-clip without notes but with a melody or chords: its notes as compact text, and its length in bars when it says it (bars, or the length of its first part)
-        (string Text, int? Bars)? Shorthand(string name)
+        (string Text, int? Bars, ClipBars Meter)? Shorthand(string name)
         {
             BlockNode? written = blocks.FirstOrDefault(b => !b.Skipped && b.Type == "midi-clip" && b.Name == name && b.Parameters.All(p => p.Name != "notes"));
-            return written is null ? null : ShorthandOf(written, version, beatsPerBar);
+            if (written is null) return null;
+            ClipBars meter = bars(written);
+            return ShorthandOf(written, version, meter) is { } made ? (made.Text, made.Bars, meter) : null;
         }
 
         NotePipeline.SourceInfo? PeekSource(string name) =>
@@ -129,10 +132,11 @@ public static class NoteFlow
             // a clip written with melody or chords: the notes it plays (the renderer's code, ClipShorthand), read like a clip with notes (2026-11-17)
             if (block is null && Shorthand(name) is { } shorthand)
             {
+                using IDisposable own = NotePipeline.UseMeter(shorthand.Meter);
                 List<PipeIssue> bad = [];
                 List<PipeNote> events = NotePipeline.ReadNotes(shorthand.Text, bad);
                 if (bad.Count > 0) return new NotePipeline.SourceInfo(null, null, $"The notes of \"{name}\" have problems");
-                long span = Math.Max(SpanOf(events), (shorthand.Bars ?? 0) * NotePipeline.Bar);
+                long span = Math.Max(SpanOf(events), shorthand.Bars is int said ? NotePipeline.BarStart(said + 1) : 0);
                 string recipe = "sha256:" + Hex("lit:" + NotePipeline.WriteNotes(events) + "\nspan=" + span.ToString(System.Globalization.CultureInfo.InvariantCulture));
                 return new NotePipeline.SourceInfo(new PipeValue { Events = events, Span = span }, recipe, null);
             }
@@ -155,6 +159,8 @@ public static class NoteFlow
             if (done.TryGetValue(block.Name, out FlowEntry? known)) return known;
             Parameter notes = block.Parameters.First(p => p.Name == "notes");
             string value = notes.Value;
+            ClipBars clipBars = bars(block);
+            using IDisposable own = NotePipeline.UseMeter(clipBars);
             FlowEntry entry;
             if (!NotePipeline.IsExpression(value))
             {
@@ -185,7 +191,8 @@ public static class NoteFlow
                     {
                         Tempo = tempo,
                         AmpleVersion = AmpleVersions.OfBlock(block, version),   // strum and humanize read ties from ample 2 on
-                        BeatsPerBar = (decimal)beatsPerBar,   // Evaluate opens a meter scope of its own: without this it is 4/4, and repeat and concat counted 4 beats a bar in a 3/4 or 6/8 song
+                        BeatsPerBar = (decimal)clipBars.FirstBeats,
+                        Bars = clipBars.Same ? null : clipBars,   // Evaluate opens a meter scope of its own: without this it is 4/4, and repeat and concat counted 4 beats a bar in a 3/4 or 6/8 song
                         Limit = limit,
                         Source = cache is null ? Source : name => { NotePipeline.SourceInfo got = Source(name); touched.Add(new NoteFlowCache.Touch(name, NoteFlowCache.Describe(got))); return got; },
                         PeekSource = cache is null ? PeekSource : name => { peeked = true; return PeekSource(name); },
@@ -263,7 +270,8 @@ public static class NoteFlow
         string KeyOf(string value, NotePipeline.Context context, ObservationConfig? observing, NotePipeline.HelperTable? table, CapabilityPolicy? policy, string name)
         {
             StringBuilder key = new();
-            key.Append("note-flow/1\n").Append(name).Append('\n').Append(context.Tempo).Append('|').Append(context.BeatsPerBar.ToString(CultureInfo.InvariantCulture)).Append('|')
+            key.Append("note-flow/1\n").Append(name).Append('\n').Append(context.Tempo).Append('|')
+                .Append(context.Bars?.Identity ?? context.BeatsPerBar.ToString(CultureInfo.InvariantCulture)).Append('|')
                 .Append(context.Limit.ToString(CultureInfo.InvariantCulture)).Append('|').Append(context.AmpleVersion.ToString(CultureInfo.InvariantCulture)).Append('|')
                 .Append(context.MasterSeed.ToString(CultureInfo.InvariantCulture)).Append('\n');
             if (context.Streams is not null)
@@ -283,12 +291,38 @@ public static class NoteFlow
         FlowEntry Looped(BlockNode block, FlowEntry entry)
         {
             string? text = block.Parameters.FirstOrDefault(p => p.Name == "loop")?.Value;
-            if (!ClipLoop.TryParse(text, out ClipLoop? loop) || loop is not { } rule || entry.Result.Value is not { } value) return entry;
-            int length = LoopTakeBars(block);
-            long bar = NotePipeline.Bar;
+            if (!ClipLoop.TryParse(text, out ClipLoop? loop) || entry.Result.Value is not { } value) return entry;
+            // placements restart: the notes (with their loop) once for every placement; a placement "for auto" is as long as the notes
+            IReadOnlyList<ClipPlace>? places = ClipPlaces.Of(block, (int)BarsOf(SpanOf(value.Events)));
+            if (loop is null && places is null) return entry;
+            ClipLoop rule = loop ?? new ClipLoop(1, int.MaxValue);
+            int length = places is null ? LoopTakeBars(block) : ClipPlaces.Longest(places);
             List<string> steps = [];
-            PipeNote Copy(PipeNote e, int offset) => offset == 0 ? e : e with { At = e.At + (offset * bar) };
-            List<PipeNote> events = [.. rule.Apply(value.Events, e => (int)(e.At / bar), length, (e, _, offset) => Copy(e, offset), NotePipeline.MaxEvents + 1)];
+
+            // a copy lies the same number of bars later; in a shorter bar a note past its end is left out and one over its end is cut there
+            PipeNote? Copy(PipeNote e, int offset)
+            {
+                if (offset == 0) return e;
+                (int bar, long inBar, long length) = NotePipeline.PlaceOf(e.At);
+                long start = NotePipeline.BarStart(bar + offset), there = NotePipeline.BarStart(bar + offset + 1) - start;
+                if (there == length) return e with { At = start + inBar };
+                return inBar >= there ? null : e with { At = start + inBar, Len = Math.Min(e.Len, there - inBar) };
+            }
+
+            List<PipeNote> events =
+                [.. rule.Apply(value.Events, e => NotePipeline.PlaceOf(e.At).Bar - 1, length, (e, _, offset) => Copy(e, offset), NotePipeline.MaxEvents + 1).OfType<PipeNote>()];
+            if (places is not null)
+            {
+                // a note that hangs over the end of its placement stops there: the next placement begins with the first note
+                List<PipeNote> once = events;
+                events =
+                [
+                    .. ClipPlaces.Apply(places, once, e => NotePipeline.PlaceOf(e.At).Bar - 1).Select(n => Copy(n.Note, n.Offset) is { } note
+                        ? note with { Len = Math.Min(note.Len, NotePipeline.BarStart(n.Offset + places[n.Place].Bars + 1) - note.At) }
+                        : (PipeNote?)null).OfType<PipeNote>().Take(NotePipeline.MaxEvents + 1),
+                ];
+            }
+
             if (events.Count > NotePipeline.MaxEvents)
             {
                 PipeResult capped = new() { Errors = [.. entry.Result.Errors, new PipeIssue("cap-events", $"More than {NotePipeline.MaxEvents} notes", 0, 1)] };
@@ -303,7 +337,8 @@ public static class NoteFlow
                 Span = looped.Span,
                 Warnings = entry.Result.Warnings,
                 Errors = entry.Result.Errors,
-                Recipe = entry.Result.Recipe is null ? null : "sha256:" + Hex(entry.Result.Recipe + "|loop=" + text!.Trim()),
+                Recipe = entry.Result.Recipe is null ? null : "sha256:"
+                    + Hex(entry.Result.Recipe + (loop is null ? string.Empty : "|loop=" + text!.Trim()) + (places is null ? string.Empty : "|placements=" + ClipPlaces.Words(places))),
                 Value = looped,
                 Seeds = entry.Result.Seeds,
                 Streams = entry.Result.Streams,
@@ -380,11 +415,12 @@ public static class NoteFlow
     /// (<c>bars</c>, a loop, or the length of its first part). The one reader for the flow, and for the piano roll that shows such a clip read-only.</summary>
     /// <param name="written">The clip.</param>
     /// <param name="version">The AMPLE version of the song.</param>
-    /// <param name="beatsPerBar">The beats of a bar.</param>
+    /// <param name="meter">The bars of the clip.</param>
     /// <returns>The text and the bars, or null when the clip has neither a melody nor chords.</returns>
-    public static (string Text, int? Bars)? ShorthandOf(BlockNode written, int version, double beatsPerBar)
+    public static (string Text, int? Bars)? ShorthandOf(BlockNode written, int version, ClipBars meter)
     {
         ArgumentNullException.ThrowIfNull(written);
+        ArgumentNullException.ThrowIfNull(meter);
         BlockNode clip = AmpleVersions.UpgradeBlock(written, version);   // an older song reads its clip as the build does (AmpleVersions.ForBuild)
         string? Value(string key) => clip.Parameters.FirstOrDefault(p => p.Name == key)?.Value;
         bool said = int.TryParse(Value("bars")?.Trim(), System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out int b) && b > 0;
@@ -393,11 +429,13 @@ public static class NoteFlow
         // a loop repeats the part to the end of the build's take (LoopTakeBars), never towards int.MaxValue bars; without a loop (or `loop off`), as before
         bool loops = loop is { } l && l != new ClipLoop(1, int.MaxValue);
         int? bars = loops ? LoopTakeBars(clip) : said ? b : clip.Parts.Count > 0 ? clip.Parts[0].Length : null;
-        string? text = ClipShorthand.ClipNotes(Value("melody"), Value("chords"), bars, beatsPerBar, loop, legacyLengths);
+        IReadOnlyList<ClipPlace>? places = ClipPlaces.Of(clip, bars);
+        string? text = ClipShorthand.ClipNotes(Value("melody"), Value("chords"), bars, meter, loop, legacyLengths, places);
+        if (places is not null) bars = places[^1].Offset + places[^1].Bars;
         // a clip that does not say its length and plays a melody is as long as the melody, trailing rests and a silent melody included (at least one bar)
         if (bars is null && (Value("melody") ?? string.Empty).Trim().Trim('"').Length > 0)
         {
-            bars = (int)Math.Max(1, Math.Ceiling(ClipShorthand.MelodyBeats(Value("melody")!, legacyLengths) / beatsPerBar));
+            bars = ClipShorthand.BarsOf(ClipShorthand.MelodyBeats(Value("melody")!, legacyLengths), meter);
         }
 
         return text is null ? null : (text, bars);
@@ -412,14 +450,14 @@ public static class NoteFlow
         return int.TryParse(text, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out int said) && said > 0 ? said : 8;
     }
 
-    private static long SpanOf(List<PipeNote> events) => Math.Max(1, events.Count == 0 ? 0 : (events.Max(e => e.At + e.Len) + NotePipeline.Bar - 1) / NotePipeline.Bar) * NotePipeline.Bar;
+    private static long SpanOf(List<PipeNote> events) => NotePipeline.WholeBars(events.Count == 0 ? 0 : events.Max(e => e.At + e.Len));
 
     private static string Hex(string text) => Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(text)));
 
     /// <summary>The number of whole bars a span covers (at least one).</summary>
     /// <param name="span">The span in micro-beats.</param>
     /// <returns>The bars.</returns>
-    public static int BarsOf(long span) => (int)Math.Max(1, (span + NotePipeline.Bar - 1) / NotePipeline.Bar);
+    public static int BarsOf(long span) => NotePipeline.BarsOf(span);
 
     /// <summary>Formats a span for a bake stage (for example 8bars, or beats when it is not whole bars).</summary>
     /// <param name="span">The span in micro-beats.</param>

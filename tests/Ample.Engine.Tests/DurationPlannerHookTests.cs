@@ -122,7 +122,7 @@ public sealed class SpeechDurationPlannerTests
     private static int Bars(string block, out AmpleDocument doc)
     {
         doc = EngineRig.Parse(Header + block);
-        return Ample.Engine.Engine.BuildEngine.EffectiveBars(doc.Blocks.Single(b => b.Type == "speech"), doc, _ => null, EngineRig.Spec);
+        return Ample.Engine.Engine.BuildEngine.EffectiveBars(doc.Blocks.Single(b => b.Type == "speech"), doc, BuildFiles.None, EngineRig.Spec);
     }
 
     [Fact]

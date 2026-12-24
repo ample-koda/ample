@@ -312,7 +312,7 @@ function nearestStep(x) {
 }
 
 /**
- * The block as a stream (the twin of MacroStream.cs): the voices of renderModule played as far as the output needs, summed in the build's order (voice 0 first),
+ * The block as a stream (the twin of StreamingMacro.cs): the voices of renderModule played as far as the output needs, summed in the build's order (voice 0 first),
  * taken to the take's rate by the build's resampler, then the gain and the 16-bit rounding. render(frames) returns the next frames of the take as 16-bit grid
  * values, bit for bit what toInt16(renderMacro(...)) holds. A start in the middle (skipTo) plays the voices from their start up to it. Allocation free while it plays
  * (the outputs are reused).

@@ -1,4 +1,5 @@
 using System;
+using System.Diagnostics;
 using System.IO;
 
 namespace Ample.Setup
@@ -6,14 +7,20 @@ namespace Ample.Setup
     /// <summary>
     /// What the elevated copy of the wizard (<c>--run-fix</c>, started with "runas") accepts. It runs with administrator rights on arguments that anyone who can
     /// start a program as this person can write, and the person only sees the Windows prompt, so it refuses anything but the few shapes the wizard itself makes:
-    /// a known kind of fix with a plain id, the <c>ample.exe</c> that sits next to the wizard (never another program), and a progress file the wizard made in the
-    /// temporary folder.
+    /// a known kind of fix with a plain id that needs those rights, and the name of a progress pipe (<see cref="ProgressPipe"/>).
     /// </summary>
     internal static class FixPolicy
     {
         /// <summary>The reason a fix is refused, or null when its kind, id and scope are the shapes the wizard makes.</summary>
         internal static string CheckFix(string kind, string id, string scope)
         {
+            if (kind == "vlc-path") return id == "user" && string.IsNullOrEmpty(scope) ? null : "The VLC path fix takes no name.";
+            if (kind == "vlc-system" || kind == "vlc-system-remove")
+            {
+                // the elevated copy of the plugin into a VLC: only the two shapes the wizard makes; the VLC folder comes from HKLM, never from the command line
+                return (id == "vlc-x64" || id == "vlc-x86") && scope == "machine" ? null : "The VLC of the fix is not vlc-x64 or vlc-x86.";
+            }
+
             if (kind != "pack" && kind != "pack-remove" && kind != "winget") return "Unknown kind of fix: " + kind;
             if (!IsPlainId(id)) return "The name of the fix is not a plain package name.";
             if (!string.IsNullOrEmpty(scope) && scope != "user" && scope != "machine") return "The scope of the fix is not user or machine.";
@@ -33,45 +40,72 @@ namespace Ample.Setup
             return true;
         }
 
-        /// <summary>The ample.exe next to the wizard when it exists, else null; the path given on the command line is not used.</summary>
-        internal static string TrustedAmple(string wizardFolder)
+        /// <summary>The one package that the wizard installs for all users.</summary>
+        internal const string MachinePackage = "Microsoft.DotNet.DesktopRuntime.9";
+
+        /// <summary>
+        /// The reason the elevated copy refuses a fix, or null. It takes only what the wizard starts with administrator permission (security finding 179): the .NET
+        /// runtime for all users and the copy of the plugin into a VLC. Everything else runs ample.exe, which lies in a folder that every program of this person can
+        /// write, and needs no administrator.
+        /// </summary>
+        internal static string CheckElevated(string kind, string id, string scope)
         {
-            string path = Path.Combine(wizardFolder, "ample.exe");
-            return File.Exists(path) ? path : null;
+            string refused = CheckFix(kind, id, scope);
+            if (refused != null) return refused;
+            if (kind == "vlc-system" || kind == "vlc-system-remove") return null;
+            return kind == "winget" && scope == "machine" && id == MachinePackage ? null : "This step does not run with administrator permission.";
         }
 
-        /// <summary>True when the file is one the wizard makes (<c>ample-setup-&lt;32 hex&gt;.progress</c>) directly in the temporary folder.</summary>
-        internal static bool IsOwnProgressFile(string path, string tempFolder)
+        /// <summary>
+        /// The winget.exe of Windows itself: in the package folder of the App Installer under Program Files\WindowsApps, which only Windows can write. The winget.exe
+        /// that PATH gives lies in the folder of the person, so the elevated copy never starts that one. The newest version for this processor, or null.
+        /// </summary>
+        /// <param name="windowsApps">The WindowsApps folder.</param>
+        /// <param name="processor">The processor in a package name: x64, arm64 or x86.</param>
+        internal static string SystemWinget(string windowsApps, string processor)
         {
-            if (string.IsNullOrEmpty(path)) return false;
-            string full;
-            try { full = Path.GetFullPath(path); }
-            catch (Exception) { return false; }
-            string folder = Path.GetFullPath(tempFolder).TrimEnd(Path.DirectorySeparatorChar);
-            if (!string.Equals(Path.GetDirectoryName(full), folder, StringComparison.OrdinalIgnoreCase)) return false;
-            string name = Path.GetFileName(full);
-            const string Prefix = "ample-setup-", Suffix = ".progress";
-            if (!name.StartsWith(Prefix, StringComparison.Ordinal) || !name.EndsWith(Suffix, StringComparison.Ordinal)) return false;
-            string middle = name.Substring(Prefix.Length, name.Length - Prefix.Length - Suffix.Length);
-            if (middle.Length != 32) return false;
-            foreach (char c in middle)
+            const string Prefix = "Microsoft.DesktopAppInstaller_";
+            string suffix = "_" + processor + "__8wekyb3d8bbwe", best = null;
+            Version newest = null;
+            foreach (string folder in Directory.GetDirectories(windowsApps, Prefix + "*"))
             {
-                if (!Uri.IsHexDigit(c) || char.IsUpper(c)) return false;
+                string name = Path.GetFileName(folder);
+                Version version;
+                if (!name.StartsWith(Prefix, StringComparison.Ordinal) || !name.EndsWith(suffix, StringComparison.Ordinal) || name.Length <= Prefix.Length + suffix.Length
+                    || !Version.TryParse(name.Substring(Prefix.Length, name.Length - Prefix.Length - suffix.Length), out version)) continue;
+                string program = Path.Combine(folder, "winget.exe");
+                if ((newest != null && version <= newest) || !File.Exists(program)) continue;
+                newest = version;
+                best = program;
             }
 
-            return true;
+            return best;
         }
 
-        /// <summary>True when the AMPLE data folder is an absolute path that holds no quote or control character (it is put between quotes on a command line).</summary>
-        internal static bool IsPlainHome(string home)
+        /// <summary>
+        /// Gives a program that starts with administrator rights only the variables of Windows itself. The others come from the account of the person, where every
+        /// program can set them, and a program may load what one names. A precaution: vlc-cache-gen of VLC 3.0.24 does not look at VLC_PLUGIN_PATH.
+        /// </summary>
+        /// <param name="start">The program.</param>
+        internal static void UseCleanEnvironment(ProcessStartInfo start)
         {
-            if (string.IsNullOrEmpty(home) || !Path.IsPathRooted(home)) return false;
-            foreach (char c in home)
-            {
-                if (c == '"' || c < ' ') return false;
-            }
+            string windows = Environment.GetFolderPath(Environment.SpecialFolder.Windows), system = Environment.SystemDirectory;
+            start.EnvironmentVariables.Clear();
+            start.EnvironmentVariables["SystemRoot"] = windows;
+            start.EnvironmentVariables["windir"] = windows;
+            start.EnvironmentVariables["PATH"] = system + Path.PathSeparator + windows;
+            start.EnvironmentVariables["TEMP"] = Path.Combine(windows, "Temp");
+            start.EnvironmentVariables["TMP"] = Path.Combine(windows, "Temp");
+        }
 
-            return true;
+        /// <summary>
+        /// The arguments of winget for one package. The source is always the one of Microsoft with checked packages: without it winget also looks in the Store and
+        /// in every source that was added on this PC.
+        /// </summary>
+        internal static string WingetArguments(string id, string scope)
+        {
+            return "install --id " + id + " --exact --source winget --scope " + scope
+                + " --silent --disable-interactivity --accept-package-agreements --accept-source-agreements";
         }
     }
 }

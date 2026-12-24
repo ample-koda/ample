@@ -165,7 +165,7 @@ public sealed class DryRunTests
         string folder = TempRoot();
         try
         {
-            using (StudioSession session = await StudioSession.OpenAsync(Path.Combine(folder, "project"), RepoRoot()))
+            using (StudioSession session = (await StudioSession.OpenAsync(Path.Combine(folder, "project"), RepoRoot())).WithSourceControl(Path.Combine(folder, "home")))
             {
                 await File.WriteAllTextAsync(Path.Combine(session.ProjectRoot, "beat.amplet"), "composition \"b\" { ample 1  tempo 120 }\n");
                 await session.CheckpointAsync("start");   // the first use of the history takes its own snapshot of what is there

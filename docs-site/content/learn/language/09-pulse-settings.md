@@ -62,7 +62,7 @@ For a whole project, Tools, Project settings has the same rows as defaults for e
 | `pulse.lead` | 0 to 16 bars | 1 | dynamic, quick |
 | `pulse.tail` | 0 to 16 bars | 4 | dynamic, quick |
 | `pulse.buffer` | milliseconds, 0 to 10000 | 1500 | exact, dynamic, quick |
-| `pulse.parallel` | on, off, a number of threads (1 to 256) | on in exact, off in dynamic and quick | exact, dynamic, quick |
+| `pulse.parallel` | on, off, a number of threads (1 to 256) | on in exact and quick, off in dynamic | exact, dynamic, quick |
 | `pulse.keep` | on, off | off | exact, dynamic, quick |
 
 ## What each costs
@@ -71,7 +71,7 @@ For a whole project, Tools, Project settings has the same rows as defaults for e
 - `pulse.come-in`: when a part that was not ready yet joins. `bar` waits for the next bar line; `direct` joins at once, so a note can come in without its attack and with a click; `fade` joins at once, faded in over 15 ms.
 - `pulse.lead`: bars played in, unheard, before the place you start from. `pulse.tail`: bars before that where an echo or reverb may begin. More bars bring the rough version closer to Build and take longer to work out.
 - `pulse.buffer`: the sound that must be ready after a start, a jump or a gap. A larger buffer delays the start.
-- `pulse.parallel`: more threads build faster and use more of the processor. The project says what `on` means (`threads`, 1 to 256, empty: the physical cores) and the most a song may ask for (`threads-max`, 1 to 256, empty: the logical processors). A song that asks for more gets the maximum, with a warning in the log.
+- `pulse.parallel`: more threads build faster and use more of the processor. The project says what `on` means (`threads`, 1 to 256, empty: the physical cores) and the most that may render the blocks of a song (`threads-max`, 1 to 256, empty: the logical processors), also when the song says nothing. A song that asks for more gets the maximum, with a warning in the log. Two workers, and two threads for the rough version of `dynamic` and `quick`, are always there.
 - `pulse.keep`: after playback stops AMPLE works out the exact sound of the whole song and keeps it for next time. That takes processor time and disk space.
 
 ## pulse.cache

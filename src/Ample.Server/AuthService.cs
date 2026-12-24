@@ -65,7 +65,7 @@ public sealed class AuthService
                 writer.Write(json);
             }
 
-            File.Move(temp, FilePath(home), true);
+            Ample.Audio.IO.AtomicFile.MoveOver(temp, FilePath(home));
         }
         finally
         {

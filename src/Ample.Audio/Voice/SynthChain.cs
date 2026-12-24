@@ -85,6 +85,12 @@ public static partial class SynthEngine
             return liveGate - from;
         }
 
+        /// <summary>Gets the frame of the take from which a new note made the last note fade, or <see cref="long.MaxValue"/>.</summary>
+        public long FadeAt { get; init; } = long.MaxValue;
+
+        /// <summary>Gets the frames that fade takes.</summary>
+        public long FadeFrames { get; init; }
+
         /// <summary>Initializes a new instance of the <see cref="ChainVoice"/> class.</summary>
         /// <param name="p">The prepared take.</param>
         /// <param name="chain">The segments of the chain.</param>
@@ -403,8 +409,11 @@ public static partial class SynthEngine
                 for (int k = 0; k < 8; k++) depth[k] = depthAt[k] >= 0 ? ModDestinations.Apply(depthDest[k]!, 1, matrix.Offsets[depthAt[k]]) : 1;
                 ampLevel[i] = Envelope.Level(amp, f - envStart, gateRel, rate, seg.Velocity, seg.Note, startLevel);
                 if (declick > 0 && f >= lastEnd) ampLevel[i] *= 1 - ((f - lastEnd + 1) / (double)(declick + 1));
+                if (f >= FadeAt) ampLevel[i] *= 1 - ((f - FadeAt + 1) / (double)(FadeFrames + 1));
                 double slide = note.Slide is null ? 0 : NoteGlide.Cents(note.Pitch, checked((int)f), note.Slide) / 100.0;
-                pitchOf[i] = VoiceAllocator.PitchAt(seg, f, p.Settings) + (note.Fine / 100.0) + slide + (curveCents / 100.0) + Bend;
+                double key = VoiceAllocator.PitchAt(seg, f, p.Settings);
+                if (patch.Tuning is { } tuning) key += tuning.CentsAt(key) / 100.0;
+                pitchOf[i] = key + (note.Fine / 100.0) + slide + (curveCents / 100.0) + Bend;
             }
 
             ctrlMade = Math.Max(ctrlMade, target);

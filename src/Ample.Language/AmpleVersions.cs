@@ -25,6 +25,12 @@ public static class AmpleVersions
     public const int SectionsSince = 2;
 
     /// <summary>
+    /// The block types that came with a later version, and that version: such a block was never in an older song, so it is read as at least that version in every
+    /// song and no step reaches it. The browser twin is TYPE_SINCE in web/lib/drum-grid.mjs.
+    /// </summary>
+    public static readonly IReadOnlyDictionary<string, int> TypeSince = new Dictionary<string, int>(StringComparer.Ordinal) { ["tracker"] = 4, ["opl"] = 4 };
+
+    /// <summary>
     /// The first version whose songs get only a note (AMP1150), and only where a block reads differently now; an older song gets the warning AMP1133.
     /// </summary>
     public const int NotesOnlyFrom = 2;
@@ -34,6 +40,9 @@ public static class AmpleVersions
     /// blocks, unless the song says <c>takes 16</c>; <c>takes float ample-legacy-v0.2.2</c> keeps the four blocks of ample 2 (mixer, bus, volume, synth with sections).
     /// </summary>
     public const int FloatAllFrom = 3;
+
+    /// <summary>The first version that takes later tempos and meters (<c>tempo 140 at 17</c>, <c>meter 7/8 at 9</c>, <c>timeline { }</c>): ample 4 (AMP7132 before it).</summary>
+    public const int TimelineFrom = 4;
 
     /// <summary>
     /// The first version whose eq, bitcrusher, filter, deesser, width and duck (and the automated stretch and pitch) are float by block type alone (ample 4). In
@@ -45,6 +54,18 @@ public static class AmpleVersions
 
     /// <summary>The block word (<c>takes ample-legacy-v0.3.0</c>) that keeps the take rule of v0.3.0 in a block of ample 4 or later: float only after a float input.</summary>
     public const string FloatInputLegacy = "ample-legacy-v0.3.0";
+
+    /// <summary>
+    /// The first version where a <c>try</c> in the process of an audio component does not catch a <c>fail</c> (a <c>try</c> in a Notes helper never did): a <c>fail</c> fails
+    /// the build (owner, 2026-12-21). Before it the <c>fail</c> is still caught, with the warning AMP6023.
+    /// </summary>
+    public const int FailUncaughtFrom = 4;
+
+    /// <summary>
+    /// The first version where the spellings <c>builtin</c> and <c>kit/tape</c> of the old drum kit give the warning AMP1156 (owner, 2026-12-21);
+    /// <c>ample-legacy-v0.1.32</c> never does.
+    /// </summary>
+    public const int LegacyKitSpellingWarnsFrom = 4;
 
     /// <summary>
     /// The block types whose take rule changed at <see cref="FloatByTypeFrom"/> (eq, bitcrusher, filter, deesser, width, duck, and the automated stretch and pitch):
@@ -83,6 +104,13 @@ public static class AmpleVersions
     /// version per measured set, and <c>tuning ample-legacy-v0.3.0</c> keeps ample 3's table.
     /// </summary>
     public const int PizzicatoOctaveFrom = 4;
+
+    /// <summary>
+    /// The first version that reads a curve call with whitespace before its bracket (<c>gain auto (1:-3, 5:-6)</c>) as the call without it (<c>auto(1:-3, 5:-6)</c>), for
+    /// <c>auto</c>, <c>lfo</c>, <c>env</c>, <c>fadein</c> and <c>fadeout</c>. Ample 3 gave no error and played the spaced form as no curve; it keeps
+    /// its text, so it sounds as before. <see cref="CurveCalls"/> holds the rule; <c>curve-calls ample-legacy-v0.3.0</c> keeps the reading of ample 3 in a block.
+    /// </summary>
+    public const int CurveCallSpaceFrom = 4;
 
     /// <summary>The word after takes float that keeps the float takes of ample 2 (four blocks) in an ample 3 song; the last release that had them is v0.2.2.</summary>
     public const string LegacyFloat = "ample-legacy-v0.2.2";
@@ -211,6 +239,12 @@ public static class AmpleVersions
             MidiMeter.KeepLegacy) { Song = MidiMeter.KeepLegacy },
         new UpgradeStep(
             2,
+            "The gm channels of a sequencer count in bars of the song's meter in ample 3; ample 2 counted bars of four quarters in every channel: the step writes meter "
+            + SequencerMeter.Legacy + " into every sequencer that says nothing, in a song whose bar is not four quarters",
+            SequencerMeter.Types,
+            SequencerMeter.KeepLegacy) { Song = SequencerMeter.KeepLegacy },
+        new UpgradeStep(
+            2,
             "A bass, piano or guitar plays a sample set whose note names are an octave off the sound (growlybass) at the sound in ample 3 (tuning exact); ample 2 read the names "
             + "as written: the step writes tuning " + SetTuning.Legacy + " into every such block that says nothing",
             SetTuning.Types,
@@ -248,13 +282,80 @@ public static class AmpleVersions
             "An eq, bitcrusher, filter, deesser, width or duck (and an automated stretch or pitch) makes a float take by its type in ample 4; ample 3 made one only "
             + "after a float input, and a 16-bit input gave a 16-bit take: the step writes takes " + FloatInputLegacy + " into every such block that says no takes",
             FloatInputTypes,
-            KeepFloatByInput) { Choice = true },
+            KeepFloatByInput) { Choice = true, Key = "AmpleVersions.FloatByTypeFrom" },
         new UpgradeStep(
             3,
             "A bass, piano or guitar plays pack:free/vsco-2-ce/violin-pizzicato (and a copy of it) at the pitch of its files in ample 4, one octave above the names; "
             + "ample 3 read the names as written: the step writes tuning " + SetTuning.Legacy030 + " into every block that may play it and says no tuning",
             SetTuning.Types,
-            b => SetTuning.KeepLegacy030(b, null)) { Song = SetTuning.KeepLegacy030, Choice = true },
+            b => SetTuning.KeepLegacy030(b, null)) { Song = SetTuning.KeepLegacy030, Choice = true, Key = "AmpleVersions.PizzicatoOctaveFrom" },
+        new UpgradeStep(
+            3,
+            "A delay or reverb on a float take follows a curve on its time, feedback, size or decay in ample 4, and a distortion a curve on its mix; ample 3 played "
+            + "the block's default value there (a distortion at 100 %) "
+            + "(the 16-bit path followed it): the step writes curves " + RoomCurves.Legacy + " into every such block with a curve that says no curves",
+            RoomCurves.Types,
+            RoomCurves.KeepLegacy) { Choice = true, Key = "RoomCurves.FollowsFrom" },
+        new UpgradeStep(
+            3,
+            "The notes, bends and formula rows of a sequencer count in bars of the song's meter in ample 4 (meter song); ample 3 squeezed four quarters into every "
+            + "bar of a tone, sample or llama channel, so in 3/4 they came too early: the step writes meter " + SequencerMeter.Legacy030
+            + " into every sequencer that says nothing, in a song whose bar is not four quarters",
+            SequencerMeter.Types,
+            SequencerMeter.KeepLegacy030) { Song = SequencerMeter.KeepLegacy030, Choice = true, Key = "SequencerMeter.SongFrom" },
+        new UpgradeStep(
+            3,
+            "A curve call with a space before its bracket (gain auto (1:-3, 5:-6); also lfo, env, fadein, fadeout) is read as the call without the space in ample 4; "
+            + "ample 3 played it as no curve: the step writes curve-calls " + CurveCalls.Legacy + " into every such block",
+            new HashSet<string>(),
+            CurveCalls.KeepLegacy) { AppliesToEveryType = true, Choice = true, Key = "AmpleVersions.CurveCallSpaceFrom", NewSoundBlock = CurveCalls.Canonical },
+        new UpgradeStep(
+            3,
+            "A VST3 plugin is hosted right in ample 4: it is the instrument or the effect it says it is, it sounds and its knobs work; ample 3 had them the wrong way "
+            + "round: the step writes " + Vst3Host.Parameter + " " + Vst3Host.Legacy + " into every block with a VST3 plugin that says nothing",
+            Vst3Host.Types,
+            Vst3Host.KeepLegacy) { Choice = true, Key = "Vst3Host.FixedFrom" },
+        new UpgradeStep(
+            3,
+            "A midi-clip with a pipeline and loop N plays its notes N times in ample 4; a build of ample 3 looped them twice, so they played N times N when the clip was long enough: "
+            + "the step writes " + LoopCount.Parameter + " " + LoopCount.Legacy + " into every such clip that says nothing",
+            LoopCount.Types,
+            LoopCount.KeepLegacy) { Choice = true, Key = "LoopCount.ExactFrom", InText = LoopCount.MayBeIn },
+        new UpgradeStep(
+            3,
+            "The bend of a note over a bar line (tied pieces with the same ;bend=) is one glide over the whole note in ample 4; ample 3 began it again at the bar line. The bend "
+            + "of a note of a midi-clip lies on its note in every meter in ample 4; ample 3 counted four quarters in every bar for it: the step writes " + TiedBends.Parameter + " "
+            + TiedBends.Legacy + " into every midi-clip and sequencer that may hold a tied note with a bend, and outside 4/4 into every midi-clip that may hold a bend, and says nothing",
+            TiedBends.Types,
+            TiedBends.KeepLegacy)
+        {
+            Song = TiedBends.KeepLegacy,
+            Choice = true,
+            Key = "TiedBends.JoinsFrom",
+            Question = (block, song) => TiedBends.Meaning(block, song).Text,
+            InText = TiedBends.MayBeIn,
+        },
+        new UpgradeStep(
+            3,
+            "A volume or expression with decimals in a midi-clip (volume -3.5) counts in ample 4 for every instrument; in ample 3 a gm and a midi-render skipped it "
+            + "and played 0 dB: the step writes 0 where that is what sounded, or " + ClipLevels.Parameter + " " + ClipLevels.Legacy + " where another block follows the level",
+            ClipLevels.Types,
+            ClipLevels.KeepLegacy) { Song = ClipLevels.KeepLegacy, Choice = true, Key = "ClipLevels.ExactFrom", Question = ClipLevels.Question, InText = ClipLevels.MayHaveDecimals },
+        new UpgradeStep(
+            3,
+            "A random(...) or walk(...) as the volume, expression or pan of a midi-clip moves every instrument in ample 4; in ample 3 only a gm and a midi-render followed it and "
+            + "the others played 0 dB, or in the centre: the step writes 0 where that is what sounded, or " + ClipLevels.DrawnParameter + " " + ClipLevels.DrawnLegacy
+            + " where a block did follow it. A call that is no curve did nothing, in any controller of the clip, and is an error in ample 4: the step takes it out",
+            ClipLevels.Types,
+            ClipLevels.KeepDrawnLegacy)
+        {
+            Song = ClipLevels.KeepDrawnLegacy,
+            Choice = true,
+            Key = "ClipLevels.DrawnFrom",
+            Question = ClipLevels.DrawnQuestion,
+            InText = ClipLevels.MayHaveDrawn,
+            NewSoundSong = ClipLevels.WithoutUnusable,
+        },
     ];
 
     // ample 3 -> 4: a block of FloatInputTypes without sections and without its own takes keeps the v0.3.0 rule (a sectioned block was float by type already)
@@ -466,6 +567,12 @@ public static class AmpleVersions
         {
             yield return "name default is the template's default value, and default names no block or section; ample 1 reads default as a plain word";
         }
+
+        if (version < TimelineFrom)
+        {
+            yield return $"tempo 140 at 17, tempo 90 at 33 over 4 and meter 7/8 at 9 change the tempo and the meter later in the song from ample {TimelineFrom} on; "
+                + "before it a song has one tempo and one meter";
+        }
     }
 
     /// <summary>The number of an <c>ample N</c> line of a module or component file (the line trimmed), or null when the line is not one.</summary>
@@ -519,14 +626,16 @@ public static class AmpleVersions
 
     /// <summary>
     /// The version a block is read as: the version of the module or component file it was written in (<see cref="BlockNode.AmpleVersion"/>), else the song's;
-    /// at least <see cref="SectionsSince"/> for a block with sections (<see cref="HasOldShape"/>).
+    /// at least <see cref="SectionsSince"/> for a block with sections (<see cref="HasOldShape"/>), and at least <see cref="TypeSince"/> for a type that came later
+    /// or <see cref="VoiceOptions.Since"/> for a synth or sampler with an option that came later.
     /// </summary>
     /// <param name="block">The block.</param>
     /// <param name="songVersion">The song's version.</param>
     public static int OfBlock(BlockNode block, int songVersion)
     {
         ArgumentNullException.ThrowIfNull(block);
-        int written = block.AmpleVersion ?? songVersion;
+        int written = Math.Max(block.AmpleVersion ?? songVersion, TypeSince.GetValueOrDefault(block.Type));
+        if (VoiceOptions.Has(block)) written = Math.Max(VoiceOptions.Since, written);
         return HasOldShape(block) ? written : Math.Max(SectionsSince, written);
     }
 
@@ -537,23 +646,35 @@ public static class AmpleVersions
     /// <param name="doc">The parsed song.</param>
     /// <param name="steps">The steps to use (the registered ones when null).</param>
     /// <param name="setShift">What a host that knows the project says about a set value (see <see cref="SongFacts.SetShift"/>).</param>
-    public static AmpleDocument ForBuild(AmpleDocument doc, IReadOnlyList<UpgradeStep>? steps = null, Func<string, int, int>? setShift = null)
+    /// <param name="newSound">The blocks whose author took the new sound of a sound choice (the migration reads the old song as it writes it); null for none: every block keeps its sound.</param>
+    /// <param name="sequenceBends">What a host that knows the project says about the notes of a sequencer (see <see cref="SongFacts.SequenceBends"/>).</param>
+    /// <param name="asWritten">True for the check of a migration: the blocks as its text has them (<see cref="SongFacts.WritesText"/>). A build leaves it false.</param>
+    public static AmpleDocument ForBuild(AmpleDocument doc, IReadOnlyList<UpgradeStep>? steps = null, Func<string, int, int>? setShift = null, Func<BlockNode, bool>? newSound = null,
+        Func<BlockNode, SongFacts, bool?>? sequenceBends = null, bool asWritten = false)
     {
         ArgumentNullException.ThrowIfNull(doc);
         if (doc.BlocksVersion is not null) return doc;   // carried already
         int from = Of(doc);
         // a block from a module or component file follows that file's version, not the song's (owner, V3 of #2021)
-        if (from >= Current && doc.Blocks.All(b => OfBlock(b, from) >= Current)) return doc;
+        if (from >= Current && doc.Blocks.All(b => OfBlock(b, from) >= Current && !(CurveCalls.Reads(b, from) && CurveCalls.HasSpaced(b)))) return doc;
         Dictionary<int, List<UpgradeStep>> runs = [];
         List<UpgradeStep> RunFrom(int version) =>
             runs.TryGetValue(version, out List<UpgradeStep>? run) ? run : runs[version] = [.. (steps ?? Steps).Where(s => s.From >= version).OrderBy(s => s.From)];
-        SongFacts facts = SongFacts.Of(doc.Project, doc.Blocks, doc.Helpers) with { SetShift = setShift };
+        SongFacts facts = SongFacts.Of(doc) with
+        {
+            SetShift = setShift,
+            NewSound = newSound,
+            SequenceBends = sequenceBends,
+            WritesText = asWritten,
+        };
         bool changed = false;
         List<BlockNode> blocks = new(doc.Blocks.Count);
         foreach (BlockNode block in doc.Blocks)
         {
             int version = OfBlock(block, from);
-            BlockNode upgraded = version >= Current ? block : UpgradeBlock(block, RunFrom(version), facts);
+            // from ample 4 a curve call with a space before its bracket is the call (CurveCalls); an older block keeps its text, and so its sound
+            BlockNode read = version >= CurveCallSpaceFrom ? CurveCalls.Canonical(block) : block;
+            BlockNode upgraded = version >= Current ? read : UpgradeBlock(read, RunFrom(version), facts);
             if (upgraded.AmpleVersion is not null and not Current)
             {
                 // carried: the renderers read it as the current version (OfBlock), also in an older song whose blocks a request still reads as that song's
@@ -575,7 +696,20 @@ public static class AmpleVersions
     /// <param name="steps">The steps to use (the registered ones when null).</param>
     /// <param name="song">The facts of the whole song; without them a step that depends on the song writes its word (the old sound in any song).</param>
     public static BlockNode UpgradeBlock(BlockNode block, int from, IReadOnlyList<UpgradeStep>? steps = null, SongFacts? song = null) =>
-        UpgradeBlock(block, [.. (steps ?? Steps).Where(s => s.From >= from).OrderBy(s => s.From)], song);
+        UpgradeBlock(block, InOrder(steps ?? Steps, from), song);
+
+    // the steps of a version in their order; the same list when it is that already (a migration asks it for every block of the song)
+    private static IReadOnlyList<UpgradeStep> InOrder(IReadOnlyList<UpgradeStep> steps, int from)
+    {
+        int last = from;
+        for (int i = 0; i < steps.Count; i++)
+        {
+            if (steps[i].From < last) return [.. steps.Where(s => s.From >= from).OrderBy(s => s.From)];
+            last = steps[i].From;
+        }
+
+        return steps;
+    }
 
     private static BlockNode UpgradeBlock(BlockNode block, IReadOnlyList<UpgradeStep> run, SongFacts? song)
     {
@@ -584,9 +718,15 @@ public static class AmpleVersions
         foreach (UpgradeStep step in run)
         {
             // a block with sections was written for ample 2 or later: only the steps from there on reach it
-            if (!step.TouchedTypes.Contains(result.Type) || (!oldShape && step.From < SectionsSince)) continue;
+            if (!step.AppliesTo(result.Type) || (!oldShape && step.From < SectionsSince)) continue;
             // a sound choice the author took the new sound of for this block (the migrate dialog, ample migrate --new-sound): no old word
-            if (step.Choice && song?.NewSound is { } takesNew && takesNew(block)) continue;
+            if (step.Choice && song?.NewSound is { } takesNew && takesNew(block))
+            {
+                if (step.NewSoundSong is { } inSong) result = inSong(result, song);
+                else if (step.NewSoundBlock is { } newSound) result = newSound(result);   // a step that also rewrites the text for the new sound (CurveCalls.Canonical)
+                continue;
+            }
+
             result = song is not null && step.Song is { } withSong ? withSong(result, song) : step.Block(result);
         }
 
@@ -641,10 +781,22 @@ public static class AmpleVersions
     }
 
     /// <summary>
-    /// The block types an upgrade from <paramref name="from"/> to the current version touches.
+    /// Whether an upgrade from <paramref name="from"/> to the current version has a step that looks at every block, whatever its type.
+    /// </summary>
+    /// <param name="from">The version the song was written for.</param>
+    /// <param name="steps">The steps to look at (the registered ones when null).</param>
+    public static bool TouchesEveryType(int from, IReadOnlyList<UpgradeStep>? steps = null) => (steps ?? Steps).Any(s => s.From >= from && s.AppliesToEveryType);
+
+    /// <summary>The steps whose case the lines of a song may hold (<see cref="UpgradeStep.InText"/>): what a note about one song counts with.</summary>
+    /// <param name="lines">The lines of the song.</param>
+    public static IReadOnlyList<UpgradeStep> StepsFor(IReadOnlyList<string> lines) => [.. Steps.Where(s => s.InText?.Invoke(lines) != false)];
+
+    /// <summary>
+    /// The block types an upgrade from <paramref name="from"/> to the current version touches by name (the steps for every type are told by <see cref="TouchesEveryType"/>).
     /// </summary>
     public static IReadOnlySet<string> TouchedTypes(int from, IReadOnlyList<UpgradeStep>? steps = null)
     {
+        // a step for every type (UpgradeStep.AppliesToEveryType) lists none here: ask TouchesEveryType
         HashSet<string> types = new(StringComparer.Ordinal);
         foreach (UpgradeStep step in steps ?? Steps)
         {
@@ -674,4 +826,41 @@ public sealed record UpgradeStep(int From, string Title, IReadOnlySet<string> To
     /// (<see cref="SongFacts.NewSound"/>). Every step from ample 3 on is one; each must be in the registry of sound changes (<c>SoundChanges</c>).
     /// </summary>
     public bool Choice { get; init; }
+
+    /// <summary>
+    /// Gets the key of the entry of this step in the registry of sound changes (<c>SoundChange.Key</c>); set on every <see cref="Choice"/> step,
+    /// so a dialog finds the text change of the step it shows.
+    /// </summary>
+    public string? Key { get; init; }
+
+    /// <summary>
+    /// Gets the change of a block whose author took the new sound of a <see cref="Choice"/> step: null when the new sound needs no text (the step only adds an old word).
+    /// A step whose new sound is a rewrite of the text (the spaced curve call written without its space) gives it here.
+    /// </summary>
+    public Func<BlockNode, BlockNode>? NewSoundBlock { get; init; }
+
+    /// <summary>Gets the change of a block whose author took the new sound, when it depends on the song (see <see cref="NewSoundBlock"/>).</summary>
+    public Func<BlockNode, SongFacts, BlockNode>? NewSoundSong { get; init; }
+
+    /// <summary>
+    /// Gets a cheap look at the lines of a song, before anything is migrated: whether they may hold the case of the step (it can say yes too often, never no where a
+    /// block has one). Null: every song with a block of <see cref="TouchedTypes"/> may. It saves the second parse of the migration a check offers.
+    /// </summary>
+    public Func<IReadOnlyList<string>, bool>? InText { get; init; }
+
+    /// <summary>
+    /// Gets what a <see cref="Choice"/> step asks about one block, in a sentence with the values of that block (the level now and as written); null when
+    /// <see cref="Title"/> says it all. An empty text when the block has nothing to ask.
+    /// </summary>
+    public Func<BlockNode, SongFacts, string>? Question { get; init; }
+
+    /// <summary>
+    /// Gets a value indicating whether the step looks at every block, whatever its type (it reads the text of any parameter): then <see cref="TouchedTypes"/> lists none
+    /// and stays a real set; use <see cref="AppliesTo"/> to ask for one block.
+    /// </summary>
+    public bool AppliesToEveryType { get; init; }
+
+    /// <summary>Whether the step is given a block of this type.</summary>
+    /// <param name="type">The block type.</param>
+    public bool AppliesTo(string type) => AppliesToEveryType || TouchedTypes.Contains(type);
 }

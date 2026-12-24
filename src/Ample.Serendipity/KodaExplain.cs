@@ -31,7 +31,7 @@ public static class KodaExplain
             BlockNode? around = BlockAround(song, subject.Selection);
             if (around is null) return null;
             TemplateSpec? t = Template(spec, around.Type);
-            string what = string.IsNullOrWhiteSpace(t?.Description) ? $"A {around.Type} block." : t!.Description;
+            string what = string.IsNullOrWhiteSpace(t?.Description) ? SomeBlock(around.Type) : t!.Description;
             return new KodaLocalAnswer($"This is in {around.Name}", $"{what} The selection is part of the block {around.Name}.", string.Empty);
         }
 
@@ -86,12 +86,13 @@ public static class KodaExplain
             .Where(x => x.Doc.Length > 0)
             .Take(MaxDetails)
             .Select(x => $"{x.p.Name} ({(x.p.Value.Length > 0 ? Clip(x.p.Value, 60) : "empty")}): {x.Doc}");
-        string typeArticle = Grammar.Article(node.Type) == "an" ? "An" : "A";
-        string summary = text.Length > 0 ? text : $"{typeArticle} {node.Type} block.";
+        string summary = text.Length > 0 ? text : SomeBlock(node.Type);
         return new KodaLocalAnswer($"{node.Name} is {Grammar.A(title)}", summary, string.Join("\n", details));
     }
 
     /// <summary>The block whose lines hold the first place where the selected text stands in the song (null when it is outside every block).</summary>
+    private static string SomeBlock(string type) => $"{(Grammar.Article(type) == "an" ? "An" : "A")} {type} block.";
+
     private static BlockNode? BlockAround(AmpleDocument song, string selection)
     {
         int at = song.Text.IndexOf(selection.Trim(), StringComparison.Ordinal);

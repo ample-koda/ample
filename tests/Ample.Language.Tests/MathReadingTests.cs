@@ -133,7 +133,7 @@ public sealed partial class MathReadingTests
         string engine = File.ReadAllText(Path.Combine(root, "src", "Ample.Engine", "Engine", "BuildEngine.cs"));
         Assert.Contains("PitchBend.Apply(", engine, StringComparison.Ordinal);   // after every renderer
         Assert.Matches(@"Autotune\.Spectral\([^;]*SampleMath\.Of\(r\)", bend);   // with the maths of the block
-        Assert.Contains("r.Block.Type == \"delay-llama\"", bend, StringComparison.Ordinal);   // the one block it leaves out
+        Assert.Contains("r.Block.Type is \"delay-llama\" or \"tracker\"", bend, StringComparison.Ordinal);   // the two blocks it leaves out
 
         string[] ownReader = [.. MathReading.Types.Except(BendPathOnly).Order(StringComparer.Ordinal)];
         Assert.Equal(OwnReaders.Keys.Order(StringComparer.Ordinal), ownReader);   // a listed type is in one list or the other (master and delay-llama were listed with neither, #2790)

@@ -6,6 +6,7 @@ using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Media;
+using Ample.Language;
 
 namespace Ample.Serendipity;
 
@@ -28,7 +29,7 @@ public sealed class AutomationEditorWindow : Window
     /// <param name="fadeable">Whether Fade… is offered.</param>
     /// <param name="preview">Plays the block with a curve text (nothing is written), or null.</param>
     /// <param name="live">Hears a value at once when the block runs live (false when it does not), or null.</param>
-    public AutomationEditorWindow(string title, AutoRange range, IReadOnlyList<AutoPoint> points, int bars, bool fadeable, Action<string>? preview, Func<int, bool>? live)
+    public AutomationEditorWindow(string title, AutoRange range, IReadOnlyList<AutoPoint> points, int bars, bool fadeable, Action<string>? preview, Func<double, bool>? live)
     {
         Title = "Automate " + title;
         Width = 760;
@@ -172,32 +173,42 @@ public sealed class AutomationEditorWindow : Window
     /// <param name="parameter">The parameter.</param>
     /// <param name="text">Its value as written.</param>
     /// <param name="values">The block's parameters (a pitch range changes the range).</param>
+    /// <param name="template">The template of the block: it says which parameters follow a curve.</param>
+    /// <param name="now">The value that holds now, also when it is the default the song does not write; a new curve starts there. Null when there is none: then at 0, or the end nearest to it.</param>
     /// <param name="bars">The bars of the song.</param>
     /// <param name="fadeable">Whether Fade… is offered.</param>
     /// <param name="preview">Plays a curve, or null.</param>
     /// <param name="live">Hears a value live, or null.</param>
     /// <param name="say">Tells why it does not open.</param>
     public static string? Ask(
-        Window? owner, string title, string type, string parameter, string? text, IReadOnlyDictionary<string, string>? values, int bars, bool fadeable,
-        Action<string>? preview, Func<int, bool>? live, Action<string> say)
+        Window? owner, string title, string type, string parameter, string? text, IReadOnlyDictionary<string, string>? values, TemplateSpec? template, double? now, int bars, bool fadeable,
+        Action<string>? preview, Func<double, bool>? live, Action<string> say)
     {
         ArgumentNullException.ThrowIfNull(say);
-        if (AutomationModel.RangeOf(type, parameter, values) is not { } range)
+        if (AutomationModel.RangeOf(type, parameter, values, template) is not { } range)
         {
-            say($"{type} {parameter} cannot be automated.");
+            say(CurveTargets.WhyNot(template, parameter) ?? $"{type} {parameter} cannot be automated.");
             return null;
         }
 
-        if (AutomationModel.Unreadable(text))
+        if (AutomationModel.Unreadable(text, range.Decimals))
         {
             say("This curve has points the editor cannot show (a point in seconds): edit it as text.");
             return null;
         }
 
         int shown = Math.Max(16, bars);
-        IReadOnlyList<AutoPoint> points = AutomationModel.Parse(text) ?? AutomationModel.StartingPoints(text, range.Min, shown);
+        IReadOnlyList<AutoPoint> points = AutomationModel.Parse(text, range.Decimals) ?? AutomationModel.StartingPoints(null, now ?? Math.Clamp(0, range.Min, range.Max), shown, CurveTargets.Decimals);
+        bool inexact = AutomationModel.Parse(text, range.Decimals) is null && now is { } held && Math.Abs(points[0].Value - held) > 1e-9;   // a curve cannot hold this value exactly
+        string untouched = AutomationModel.Format(points);
         AutomationEditorWindow window = new(title, range, points, shown, fadeable, preview, live) { Owner = owner };
         window.ShowDialog();
+        if (inexact && window.Result == untouched)
+        {
+            say($"Nothing changed: {title} keeps {now?.ToString("0.######", CultureInfo.InvariantCulture)}.");   // a flat curve at the rounded value would change the sound
+            return null;
+        }
+
         return window.Result;
     }
 
@@ -239,7 +250,7 @@ public sealed class AutoPlot : FrameworkElement
         this.range = range ?? throw new ArgumentNullException(nameof(range));
         this.bars = Math.Max(2, bars);
         points = [.. (start ?? []).OrderBy(p => p.Bar)];
-        if (points.Count == 0) points.Add(new AutoPoint(1, (int)range.Min));
+        if (points.Count == 0) points.Add(new AutoPoint(1, range.Min));
         MinWidth = 300;
         Height = 250;
         HorizontalAlignment = HorizontalAlignment.Stretch;
@@ -270,7 +281,7 @@ public sealed class AutoPlot : FrameworkElement
     /// <returns>The text.</returns>
     public static string Short(double value, string unit, bool withUnit = true)
     {
-        string number = Math.Abs(value) >= 1000 && unit == "Hz" ? (value / 1000).ToString("0.##", CultureInfo.InvariantCulture) + "k" : Math.Round(value).ToString(CultureInfo.InvariantCulture);
+        string number = Math.Abs(value) >= 1000 && unit == "Hz" ? (value / 1000).ToString("0.##", CultureInfo.InvariantCulture) + "k" : value.ToString("0.##", CultureInfo.InvariantCulture);
         return withUnit && unit.Length > 0 ? number + " " + unit : number;
     }
 
@@ -373,7 +384,7 @@ public sealed class AutoPlot : FrameworkElement
     }
 
     /// <summary>Gets or sets what hears a value live while a point is dragged (false when the block does not run live).</summary>
-    public Func<int, bool>? Live { get; set; }
+    public Func<double, bool>? Live { get; set; }
 
     /// <summary>Gets the points.</summary>
     public IReadOnlyList<AutoPoint> Points => points;
@@ -395,7 +406,7 @@ public sealed class AutoPlot : FrameworkElement
 
     /// <summary>The value of a y.</summary>
     /// <param name="y">The y.</param>
-    public int ValueAt(double y) => AutomationModel.ValueOfPart(range, 1 - ((y - Top) / (H - Bottom - Top)));
+    public double ValueAt(double y) => AutomationModel.ValueOfPart(range, 1 - ((y - Top) / (H - Bottom - Top)));
 
     /// <summary>Adds a point at a place of the plot (what a click does), or moves the one on that bar.</summary>
     /// <param name="at">The place.</param>
@@ -439,18 +450,18 @@ public sealed class AutoPlot : FrameworkElement
         if (chosen < 0 || chosen >= points.Count) return;
         AutoPoint p = points[chosen];
         double bar = Math.Clamp(p.Bar + (bars * (big ? 4 : 1)), 1, this.bars);
-        int value = p.Value;
+        double value = p.Value;
         if (steps != 0)
         {
             value = AutomationModel.ValueOfPart(range, AutomationModel.PartOfValue(range, p.Value) + (steps * (big ? 0.1 : 0.02)));
-            if (value == p.Value) value = (int)Math.Clamp(p.Value + steps, range.Min, range.Max);
+            if (value == p.Value) value = Math.Clamp(p.Value + steps, range.Min, range.Max);
         }
 
         if (points.Where((_, i) => i != chosen).Any(q => q.Bar == bar)) return;
         points[chosen] = p with { Bar = bar, Value = value };
         points = [.. points.OrderBy(q => q.Bar)];
         chosen = points.FindIndex(q => q.Bar == bar);
-        Live?.Invoke(value);
+        Live?.Invoke((int)Math.Round(value));
         Update();
     }
 
@@ -528,7 +539,7 @@ public sealed class AutoPlot : FrameworkElement
         points = [.. AutomationModel.Move(points, dragging, moved)];
         dragging = points.FindIndex(q => q.Bar == moved.Bar);
         chosen = dragging;
-        Live?.Invoke(moved.Value);
+        Live?.Invoke((int)Math.Round(moved.Value));
         Update();
     }
 

@@ -4,7 +4,7 @@ import { addTemplateBlock, freshServerPerTest, openApp } from '../../web/tests/s
 freshServerPerTest();
 
 // Local preview 6.1: a stubbed Web MIDI input (navigator.requestMIDIAccess): learn a knob, move the controller, the knob and the song follow, one undo step per movement.
-test('@audio a knob learns a controller, follows it, writes once, and Shift + right-click clears it', async ({ page }) => {
+test('@audio a knob learns a controller, follows it, writes once, and its menu removes the mapping', async ({ page }) => {
   await page.addInitScript(() => {
     const input: any = { id: 'fake', name: 'Fake controller', onmidimessage: null };
     (window as any).__midi = (bytes: number[]) => input.onmidimessage?.({ data: new Uint8Array(bytes) });
@@ -21,7 +21,9 @@ test('@audio a knob learns a controller, follows it, writes once, and Shift + ri
   await knob.click({ button: 'right', modifiers: ['Shift'] });
   await expect(knob).toHaveClass(/midi-learning/);
   await page.evaluate(() => (window as any).__midi([0xb0, 21, 10]));
-  await expect(knob).toHaveClass(/midi-learned/);
+  await expect(page.locator('.mc-learn')).toContainText('CC 21, Fake controller');
+  await expect(knob).toHaveClass(/midi-learned/);   // the kind of the knob is known after 600 ms at the latest
+  await expect(page.locator('.mc-learn')).toContainText('CC 21 turns high.');
   await expect(knob).not.toHaveClass(/midi-learning/);
   // the controller moves the knob; a burst closes into one write
   const versionBefore = await page.evaluate(() => import('/app/store.js').then((s) => s.S.doc.version));
@@ -36,7 +38,8 @@ test('@audio a knob learns a controller, follows it, writes once, and Shift + ri
   const value = await knob.getAttribute('aria-valuenow');
   await page.evaluate(() => (window as any).__midi([0xb0, 22, 0]));
   expect(await knob.getAttribute('aria-valuenow')).toBe(value);
-  await knob.click({ button: 'right', modifiers: ['Shift'] });
+  await knob.click({ button: 'right' });
+  await page.getByText('Remove mapping', { exact: true }).click();
   await expect(knob).not.toHaveClass(/midi-learned/);
   await page.evaluate(() => (window as any).__midi([0xb0, 21, 0]));
   await page.waitForTimeout(200);

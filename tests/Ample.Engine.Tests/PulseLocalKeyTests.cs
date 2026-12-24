@@ -30,6 +30,7 @@ public sealed class PulseLocalKeyTests(ITestOutputHelper output)
         + string.Concat(Types.Select((t, i) => $"{t} i{i} at 1 for 8 {{\n{(i == 3 ? "  release 3000 ms\n  cutoff 20000 Hz\n" : string.Empty)}{extra?[i]}  from chords.notes -> notes\n}}\n"));
 
     [Fact]
+    [Trait("Speed", "Slow")]
     public async Task An_instruments_key_changes_whenever_its_sound_does_and_stays_where_the_edit_cannot_reach()
     {
         string[] types = Types;
@@ -78,6 +79,7 @@ public sealed class PulseLocalKeyTests(ITestOutputHelper output)
     }
 
     [Fact]
+    [Trait("Speed", "Slow")]
     public async Task A_value_edit_of_an_instrument_changes_every_key_of_that_instrument_only()
     {
         using EngineRig rig = await EngineRig.CreateAsync();
@@ -140,6 +142,7 @@ public sealed class PulseLocalKeyTests(ITestOutputHelper output)
     }
 
     [Fact]
+    [Trait("Speed", "Slow")]
     public async Task An_added_note_changes_every_key_its_stream_reaches_with_humanize_on_and_off()
     {
         using EngineRig rig = await EngineRig.CreateAsync();
@@ -269,6 +272,7 @@ public sealed class PulseLocalKeyTests(ITestOutputHelper output)
     }
 
     [Fact]
+    [Trait("Speed", "Slow")]
     public async Task A_note_edit_in_bar_5_recomputes_only_the_bars_it_can_change_and_an_effect_edit_the_chain()
     {
         const long Bar21 = P.Bar * 20L;
@@ -369,6 +373,7 @@ public sealed class PulseLocalKeyTests(ITestOutputHelper output)
 
     // T15 (plan/pulse/segments-on-demand.md): the ledger held every state of every bar visited (1.4 GB after three windows of Transcendence, 8 GB in the end)
     [Fact]
+    [Trait("Speed", "Slow")]
     public async Task A_ledger_over_its_bound_lets_states_go_and_the_sound_stays_the_builds()
     {
         using EngineRig rig = await EngineRig.CreateAsync();
@@ -393,6 +398,9 @@ public sealed class PulseLocalKeyTests(ITestOutputHelper output)
         Walk(Make(ledger, new SegmentStore(2L << 30, P.Bar, maxSegmentBars: 1)));
         Assert.True(ledger.Evicted > 0, "states were let go");
         Assert.True(ledger.PeakStateBytes < full.PeakStateBytes / 2, $"peak {ledger.PeakStateBytes} bytes against {full.PeakStateBytes} without the bound");
+        // the states at bar 0 alone are over this bound, so every state made is let go at once: a block read bar after bar goes on from the state it made last, never from bar 0
+        // again at every bar (#2967: that was quadratic and ran for more than 15 minutes; with it about 2,000 bars are made again)
+        Assert.True(ledger.RecomputedBars < 8L * Chains * Bars, $"{ledger.RecomputedBars} bars made again");
 
         // a seek into bar 21 with a store that holds nothing: the state it starts from was let go and is made again from the checkpoint before it
         long again = ledger.RecomputedBars;

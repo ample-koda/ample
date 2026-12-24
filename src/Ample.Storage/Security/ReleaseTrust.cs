@@ -28,7 +28,7 @@ public static class ReleaseTrust
         {
             PemFields fields = PemEncoding.Find(pem);
             byte[] der = Convert.FromBase64String(pem[fields.Base64Data]);
-            table[Convert.ToHexStringLower(SHA256.HashData(der))[..16]] = Convert.ToBase64String(der);
+            table[SigningKeys.KeyIdOf(der)] = Convert.ToBase64String(der);
         }
 
         return table;

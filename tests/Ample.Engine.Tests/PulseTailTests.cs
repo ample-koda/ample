@@ -1,8 +1,10 @@
 using System.Diagnostics;
+using System.Globalization;
 using Ample.Audio.Engine;
 using Ample.Engine.Engine;
 using Ample.Language;
 using Xunit.Abstractions;
+using P = Ample.Core.Tests.PulseSegmentPlannerTests;
 
 namespace Ample.Core.Tests;
 
@@ -67,6 +69,71 @@ public sealed class PulseTailTests(ITestOutputHelper output)
         Assert.Equal(0, session.Input.Pull(left, right));
     }
 
+    [Theory]
+    [InlineData("exact", false, true)]
+    [InlineData("exact", true, false)]   // with the plan pool nothing waits for the search
+    [InlineData("quick", false, true)]
+    [InlineData("quick", true, true)]
+    [InlineData("dynamic", false, false)]   // it waited for its exact start already
+    public async Task The_end_of_a_long_song_is_searched_after_the_start_and_that_of_a_short_one_at_once(string mode, bool pool, bool waits)
+    {
+        PulseMode played = Enum.Parse<PulseMode>(mode, ignoreCase: true);
+        TaskCompletionSource started = new(), measured = new();
+        Task Wait(bool shortSong, TimeSpan longest) => PulseSession.TailWait(shortSong, played, pool, started.Task, measured.Task, longest, CancellationToken.None);
+
+        Assert.True(Wait(shortSong: true, Timeout.InfiniteTimeSpan).IsCompletedSuccessfully);
+        await Wait(shortSong: false, TimeSpan.Zero).WaitAsync(TimeSpan.FromSeconds(30));   // a host that never starts: the wait ends by itself
+        Task wait = Wait(shortSong: false, Timeout.InfiniteTimeSpan);
+        Assert.Equal(waits, !wait.IsCompleted);
+        started.SetResult();
+        if (played == PulseMode.Quick)
+        {
+            await Task.Yield();
+            Assert.False(wait.IsCompleted, "the search began before the measures of quick were done");
+        }
+
+        measured.SetResult();
+        await wait.WaitAsync(TimeSpan.FromSeconds(30));
+    }
+
+    [Theory]
+    [InlineData("exact")]
+    [InlineData("quick")]
+    [Trait("Speed", "Slow")]
+    public async Task A_song_longer_than_the_limit_still_ends_where_the_build_cuts_it(string mode)
+    {
+        // 20 bars of two seconds
+        string song = Song.Replace("at 1 for 2", "at 1 for 20", StringComparison.Ordinal)
+            .Replace("chords Am F", "chords " + string.Join(' ', Enumerable.Repeat("Am F", 10)), StringComparison.Ordinal);
+        using EngineRig built = await EngineRig.CreateAsync();
+        BuildReport report = await built.Engine.BuildAsync(EngineRig.Parse(song));
+        Assert.DoesNotContain(report.Blocks, b => b.Status == "failed");
+        (StereoBuffer take, _) = ChannelAudio.Decode(built.Master(report));
+
+        using EngineRig fresh = await EngineRig.CreateAsync();
+        using PulseSession session = await PulseSession.OpenAsync(
+            fresh.Engine, fresh.Bank, EngineRig.Spec, EngineRig.Parse(song), fresh.ProjectRoot,
+            PulseOptions.Default with { Mode = Enum.Parse<PulseMode>(mode, ignoreCase: true) }, output.WriteLine);
+        session.Input.Seek(0);
+        Stopwatch watch = Stopwatch.StartNew();
+        while (session.TailEnd is null && watch.Elapsed < TimeSpan.FromSeconds(120)) await Task.Delay(50);
+        Assert.True(session.Input.FirstPrimed.IsCompleted);
+        Assert.Equal(take.Left.Length, session.TailEnd);
+    }
+
+    [Fact]
+    public async Task A_planner_range_with_a_cancelled_token_stops_at_once()
+    {
+        using EngineRig built = await EngineRig.CreateAsync();
+        AmpleDocument doc = EngineRig.Parse(Song);
+        BuildReport report = await built.Engine.BuildAsync(doc);
+        Dictionary<string, byte[]> notes = new(StringComparer.Ordinal) { ["chords"] = P.NotesOf(built, report, "chords") };
+        using CancellationTokenSource cancel = new();
+        cancel.Cancel();
+        Planner planner = new(EngineRig.Spec, AmpleVersions.ForBuild(doc), notes, 2, P.FromStart);
+        Assert.ThrowsAny<OperationCanceledException>(() => planner.Range("master", 0, 4L * P.Bar, cancel.Token));
+    }
+
     [Fact]
     public void Ample_1_and_tail_off_keep_the_song_length()
     {
@@ -97,8 +164,33 @@ public sealed class PulseTailTests(ITestOutputHelper output)
         { "quiet just at the end of a piece", 200_000, 50_000 },
     };
 
+    // the build cuts a float take by its floats: the same tail read as 16-bit steps ends more than a thousand frames later
+    [Fact]
+    [Trait("Speed", "Slow")]
+    public async Task A_float_song_ends_where_the_build_cuts_its_float_master()
+    {
+        string song = Song.Replace("ample 2", "ample 3", StringComparison.Ordinal);
+        Assert.Contains("ample 3", song, StringComparison.Ordinal);
+        using EngineRig built = await EngineRig.CreateAsync();
+        BuildReport report = await built.Engine.BuildAsync(EngineRig.Parse(song));
+        Assert.DoesNotContain(report.Blocks, b => b.Status == "failed");
+        byte[] master = built.Master(report);
+        Assert.True(FloatTake.Is(master), "the master is not a float take");
+        long want = FloatTake.Decode(master).Left.Length;
+
+        using EngineRig fresh = await EngineRig.CreateAsync();
+        using PulseSession session = await PulseSession.OpenAsync(
+            fresh.Engine, fresh.Bank, EngineRig.Spec, EngineRig.Parse(song), fresh.ProjectRoot, PulseOptions.Default with { Mode = PulseMode.Exact }, output.WriteLine);
+        Stopwatch watch = Stopwatch.StartNew();
+        while (!session.EndSettled && watch.Elapsed < TimeSpan.FromSeconds(120)) await Task.Delay(50);
+        Assert.Equal(want, session.TailEnd);
+    }
+
+    private static float[] Widen(short[] take, long from, long to) => [.. take[(int)from..(int)to].Select(v => v / 32768f)];
+
     [Theory]
     [MemberData(nameof(Cases))]
+    [Trait("Speed", "Slow")]
     public void The_end_read_in_pieces_is_the_end_over_the_whole_take(string name, int length, long songEnd)
     {
         const int rate = 44100;
@@ -112,8 +204,43 @@ public sealed class PulseTailTests(ITestOutputHelper output)
         short[][] take = Signal(length, after, songEnd, name == "a click in the other channel");
         long whole = MasterTail.End(take, songEnd, rate);
         int pieces = 0;
-        long found = PulseSession.FindTailEnd((a, b) => { pieces++; return [take[0][(int)a..(int)b], take[1][(int)a..(int)b]]; }, songEnd, length, rate, CancellationToken.None);
+        long found = PulseSession.FindTailEnd((a, b) => { pieces++; return [Widen(take[0], a, b), Widen(take[1], a, b)]; }, songEnd, length, rate, CancellationToken.None);
         output.WriteLine($"{name}: {found} in {pieces} pieces");
         Assert.Equal(whole, found);
+    }
+}
+
+/// <summary>A close of a Pulse session with the tail on: it measures time, so it runs alone.</summary>
+[Trait("Category", "Engine")]
+[Collection("Build resource measurements (process-wide gauge)")]
+public sealed class PulseTailCloseTests(ITestOutputHelper output)
+{
+    // a long song with the tail on: finding the tail makes the master up to the song's end first. A close does not wait for that work (58 s on the
+    // metrics workload in ample 2 before the fix, 0.01 s in ample 1)
+    [Fact]
+    public async Task A_close_does_not_wait_for_the_tail_search()
+    {
+        System.Text.StringBuilder song = new("composition \"long tail\" { ample 2  tempo 120  master-seed 7 }\n");
+        song.Append("midi-clip chords at 1 for 64 {\n  chords Am F C G\n}\n");
+        for (int c = 0; c < 6; c++)
+        {
+            song.Append(CultureInfo.InvariantCulture, $"piano keys{c} at 1 for 64 {{\n  from chords.notes -> notes\n}}\n");
+            song.Append(CultureInfo.InvariantCulture, $"reverb fx{c} {{\n  from keys{c}.audio -> audio\n}}\n");
+        }
+
+        song.Append("mixer mix {\n");
+        for (int c = 0; c < 6; c++) song.Append(CultureInfo.InvariantCulture, $"  from fx{c}.audio -> audio{c + 1}\n");
+        song.Append("}\nmaster master {\n  from mix.audio -> audio\n}\n");
+        using EngineRig fresh = await EngineRig.CreateAsync();
+        PulseOptions exact = PulseOptions.Default with { Mode = PulseMode.Exact };
+        PulseSession session = await PulseSession.OpenAsync(
+            fresh.Engine, fresh.Bank, EngineRig.Spec, EngineRig.Parse(song.ToString()), fresh.ProjectRoot, exact, output.WriteLine);
+        Assert.NotNull(session.SongEnd);
+        await Task.Delay(300);   // test-pattern-ok: a floor so the tail search is under way; it cannot fail by being slow (the search of this song takes about a minute)
+        Assert.Null(session.TailEnd);
+        Stopwatch watch = Stopwatch.StartNew();
+        session.Dispose();
+        output.WriteLine($"closed in {watch.Elapsed.TotalSeconds:0.000} s");
+        Assert.True(watch.Elapsed < TimeSpan.FromSeconds(3), $"the close took {watch.Elapsed.TotalSeconds:0.0} s");
     }
 }

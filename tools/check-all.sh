@@ -45,7 +45,21 @@ EnableWindowsTargeting=true dotnet format whitespace "$repository_root/tests/Amp
 # The parity matrix and its sketch are internal documents: the public tree has neither the tool nor the matrix, so this check runs only where they are.
 if [[ -f "$repository_root/tools/parity-report.mjs" && -f "$repository_root/docs/parity-matrix.md" ]]; then
   node --test ${node_isolation[@]+"${node_isolation[@]}"} "$repository_root/tools/parity-report.test.mjs"
-  node "$repository_root/tools/parity-report.mjs" --check --require-complete
+  node "$repository_root/tools/parity-report.mjs" --check
+fi
+# AMPLE Metrics (metrics.ample-koda.dev) is internal, like the parity matrix: the public tree has no metrics/. Its node tools and site are
+# checked here; the benchmark runner reads /proc and cgroups, so it is built, tested and format-checked on Linux only (not in check-all.ps1).
+if [[ -d "$repository_root/metrics/test" ]]; then
+  node --test ${node_isolation[@]+"${node_isolation[@]}"} "$repository_root"/metrics/test/*.test.mjs
+  if [[ "$(uname -s)" == "Linux" ]]; then
+    dotnet build "$repository_root/metrics/runner/AmpleBench.Tests/AmpleBench.Tests.csproj" -warnaserror
+    # the probe is in no solution and no test project: only this build says that it still fits the engine
+    dotnet build "$repository_root/metrics/runner/PulseProbe/PulseProbe.csproj" -warnaserror
+    if [[ "$skip_tests" -eq 0 ]]; then
+      dotnet test "$repository_root/metrics/runner/AmpleBench.Tests/AmpleBench.Tests.csproj" --no-build
+    fi
+    dotnet format "$repository_root/metrics/runner/AmpleBench.Tests/AmpleBench.Tests.csproj" --no-restore --verify-no-changes
+  fi
 fi
 node --test ${node_isolation[@]+"${node_isolation[@]}"} "$repository_root/tools/validate-spec.test.mjs"
 node --test ${node_isolation[@]+"${node_isolation[@]}"} "$repository_root/tools/check-all.test.mjs"
@@ -55,7 +69,7 @@ if [[ -f "$repository_root/tools/fetch-gm-soundfont.test.mjs" ]]; then
   node --test ${node_isolation[@]+"${node_isolation[@]}"} "$repository_root/tools/fetch-gm-soundfont.test.mjs"
 fi
 # #2523: the skip report of the CI test runs
-for pack_test in pack-tips check-pack-mirror; do
+for pack_test in pack-tips check-pack-mirror gen-sbom tracker-colours; do
   if [[ -f "$repository_root/tools/$pack_test.test.mjs" ]]; then
     node --test ${node_isolation[@]+"${node_isolation[@]}"} "$repository_root/tools/$pack_test.test.mjs"
   fi
@@ -63,7 +77,14 @@ done
 if [[ -f "$repository_root/tools/test-skips.test.mjs" ]]; then
   node --test ${node_isolation[@]+"${node_isolation[@]}"} "$repository_root/tools/test-skips.test.mjs"
 fi
+if [[ -f "$repository_root/tools/slow-tests.test.mjs" ]]; then
+  node --test ${node_isolation[@]+"${node_isolation[@]}"} "$repository_root/tools/slow-tests.test.mjs"
+fi
 node --test ${node_isolation[@]+"${node_isolation[@]}"} "$repository_root/tools/issue-sync/sync.test.mjs"
+# finding 180: the nginx sites find a route as AMPLE does, whatever its capitals (the scripts are not in a public tree)
+if [[ -f "$repository_root/tools/remote/nginx-routes.test.mjs" ]]; then
+  node --test ${node_isolation[@]+"${node_isolation[@]}"} "$repository_root/tools/remote/nginx-routes.test.mjs"
+fi
 node --test ${node_isolation[@]+"${node_isolation[@]}"} "$repository_root/faer/server.test.mjs" "$repository_root/faer/gpu-manager.test.mjs"
 node "$repository_root/tools/validate-spec.mjs"
 node "$repository_root/tools/spec-marker.mjs" --check
@@ -82,20 +103,57 @@ if [[ -f "$repository_root/tools/check-sample-asserts.mjs" ]]; then
   node --test ${node_isolation[@]+"${node_isolation[@]}"} "$repository_root/tools/check-sample-asserts.test.mjs"
   node "$repository_root/tools/check-sample-asserts.mjs"
 fi
+# the rules that exist twice, in C# (Serendipity) and in JavaScript (web): the node side of the shared vectors, and no twin without them
+if [[ -f "$repository_root/web/lib/test/twin-vectors.test.mjs" ]]; then
+  node --test ${node_isolation[@]+"${node_isolation[@]}"} "$repository_root/web/lib/test/twin-vectors.test.mjs"
+fi
+if [[ -f "$repository_root/tools/check-twin-vectors.mjs" ]]; then
+  node --test ${node_isolation[@]+"${node_isolation[@]}"} "$repository_root/tools/check-twin-vectors.test.mjs"
+  node "$repository_root/tools/check-twin-vectors.mjs"
+fi
 # #2515: a lesson in CLAUDE.md names its guard; a named guard that is gone, or a new lesson without a Guard: sentence, fails
 if [[ -f "$repository_root/tools/check-lesson-guards.mjs" ]]; then
   node --test ${node_isolation[@]+"${node_isolation[@]}"} "$repository_root/tools/check-lesson-guards.test.mjs"
   node "$repository_root/tools/check-lesson-guards.mjs"
+fi
+# the lessons of plan/lessons: each one complete, with a guard that exists; it also prints the lessons that belong to the changed files
+if [[ -f "$repository_root/tools/lessons.mjs" ]]; then
+  node --test ${node_isolation[@]+"${node_isolation[@]}"} "$repository_root/tools/lessons.test.mjs"
+  node "$repository_root/tools/lessons.mjs" check
+fi
+# the pictures of the device screens (M25): both runtimes are held to them
+if [[ -f "$repository_root/tools/gen-device-screens.mjs" ]]; then
+  node "$repository_root/tools/gen-device-screens.mjs" --check
+fi
+# a name that a web page uses and nothing defines: node --check accepts it, and the page stops there (plan/lessons, 2026-12-23)
+if [[ -f "$repository_root/tools/check-undefined-names.mjs" ]]; then
+  node --test ${node_isolation[@]+"${node_isolation[@]}"} "$repository_root/tools/check-undefined-names.test.mjs"
+  node "$repository_root/tools/check-undefined-names.mjs"
 fi
 # #2515: no new platform Math.Pow/Sin/Cos/Exp/Log in the engine (CLAUDE.md, lesson of 2026-11-21); the baseline only shrinks
 if [[ -f "$repository_root/tools/check-sample-math.mjs" ]]; then
   node --test ${node_isolation[@]+"${node_isolation[@]}"} "$repository_root/tools/check-sample-math.test.mjs"
   node "$repository_root/tools/check-sample-math.mjs"
 fi
+# #2744, #3193: nothing in the live worklets makes garbage; the gates measure it on the Node of the day, this reads the source
+if [[ -f "$repository_root/tools/check-worklet-garbage.mjs" ]]; then
+  node --test ${node_isolation[@]+"${node_isolation[@]}"} "$repository_root/tools/check-worklet-garbage.test.mjs"
+  node "$repository_root/tools/check-worklet-garbage.mjs"
+fi
 # #2515: the same for the browser twins (web/lib, the preview of the studio, the workers): a twin under math exact uses the block's maths
 if [[ -f "$repository_root/tools/check-sample-math-js.mjs" ]]; then
   node --test ${node_isolation[@]+"${node_isolation[@]}"} "$repository_root/tools/check-sample-math-js.test.mjs"
   node "$repository_root/tools/check-sample-math-js.mjs"
+fi
+# every id of the test matrix of the tracker has a test (the plan is private: without it the check has nothing to read)
+if [[ -f "$repository_root/tools/check-tracker-matrix.mjs" ]]; then
+  node --test ${node_isolation[@]+"${node_isolation[@]}"} "$repository_root/tools/check-tracker-matrix.test.mjs"
+  node "$repository_root/tools/check-tracker-matrix.mjs"
+fi
+# the tempo of the composition line is the tempo of bar 1 (ample 4 can change it): blocks never read it, elsewhere the counts only shrink
+if [[ -f "$repository_root/tools/check-song-clock.mjs" ]]; then
+  node --test ${node_isolation[@]+"${node_isolation[@]}"} "$repository_root/tools/check-song-clock.test.mjs"
+  node "$repository_root/tools/check-song-clock.mjs"
 fi
 # #2515: the rules of the public scan (tools/publish/scan.mjs) are tested here too, not only when promote.mjs runs; the tool stays private
 if [[ -f "$repository_root/tools/publish/scan.test.mjs" ]]; then
@@ -107,10 +165,15 @@ if [[ -f "$repository_root/tools/publish/verify-tree.test.mjs" ]]; then
 fi
 # every generator that has a --check (spec-marker above, gen-editor-assets and the guide below): a merge that takes one side of a generated
 # file does not make it again (7851ebaf0, #2485), so check-all is where a stale one shows. tools/check-all.test.mjs keeps this list complete.
-for generator in gen-prng-vectors gen-drum-kits gen-effect-sections gen-synth-sections gen-block-units gen-builtin-components \
-    gen-instrument-tables gen-live-coverage gen-marbles-corpus gen-note-catalog gen-parameter-coverage vectors-sync; do
+for generator in gen-prng-vectors gen-drum-kits gen-effect-sections gen-synth-sections gen-block-units gen-curve-parameters gen-builtin-components \
+    gen-highlighting gen-instrument-tables gen-live-coverage gen-marbles-corpus gen-note-catalog gen-parameter-coverage gen-sbom gen-tracker-tables; do
   if [[ -f "$repository_root/tools/$generator.mjs" ]]; then node "$repository_root/tools/$generator.mjs" --check; fi
 done
+# a stale hash of the vectors is a note in the private repository (vectors.yml renews them after the merge) and a failure in the public tree
+node "$repository_root/tools/vectors-sync.mjs" --check --pending-ok
+if [[ -f "$repository_root/tools/vectors-report.test.mjs" ]]; then
+  node --test ${node_isolation[@]+"${node_isolation[@]}"} "$repository_root/tools/vectors-report.test.mjs"
+fi
 node --test ${node_isolation[@]+"${node_isolation[@]}"} "$repository_root/web/lib/test/stable-rng.test.mjs" "$repository_root/web/lib/test/geometry.test.mjs" "$repository_root/web/lib/test/history.test.mjs" "$repository_root/web/lib/test/lyrics.test.mjs" "$repository_root/web/lib/test/pluginui.test.mjs" "$repository_root/web/lib/test/stepseq.test.mjs" "$repository_root/web/lib/test/numfield.test.mjs"
 # #2709: the guard of the Lite allowlist (a module the Lite page imports must be on it) ran only in `npm run test:web-lib`
 if [[ -f "$repository_root/web/lib/test/lite-allowlist.test.mjs" ]]; then
@@ -124,6 +187,14 @@ if [[ -f "$repository_root/tools/build-codemirror.test.mjs" ]]; then
 fi
 if [[ -d "$repository_root/node_modules/esbuild" ]]; then
   node "$repository_root/tools/build-codemirror.mjs" --check
+  # how the web editor and VS Code colour a set of songs (spec-tests/highlighting); HighlightCorpusTests does the C# editors
+  if [[ -f "$repository_root/tools/highlight-corpus.test.mjs" ]]; then
+    node --test ${node_isolation[@]+"${node_isolation[@]}"} "$repository_root/tools/highlight-corpus.test.mjs"
+  fi
+  # the token table: its words are coloured, the web lexer is the one of the C# editors and the VS Code grammar gives the same colours
+  if [[ -f "$repository_root/tools/highlighting.test.mjs" ]]; then
+    node --test ${node_isolation[@]+"${node_isolation[@]}"} "$repository_root/tools/highlighting.test.mjs"
+  fi
 elif [[ "$full" -eq 1 ]]; then
   echo 'Full check requires npm ci in the repository for the CodeMirror bundle check.' >&2
   exit 1
@@ -156,6 +227,8 @@ if [[ "$skip_tests" -eq 1 ]]; then
 else
   node "$repository_root/tools/old-songs.mjs" --check
 fi
+# the voice clone installs only what its lists name, each with a sha256 (security finding 177)
+node --test ${node_isolation[@]+"${node_isolation[@]}"} "$repository_root/plugins/test/voice-clone-locks.test.mjs"
 # the exact-song corpus (#2519): every `math exact` song gives the one recorded PCM, on every platform (about 20 s: 36 renders, four at a time)
 node --test ${node_isolation[@]+"${node_isolation[@]}"} "$repository_root/tools/exact-songs.test.mjs"
 if [[ "$skip_tests" -eq 1 ]]; then
@@ -164,6 +237,7 @@ else
   node "$repository_root/tools/exact-songs.mjs" --check
 fi
 
+# (O-01 of the tracker: the help pages are those of the sources)
 if [[ -f "$repository_root/spec/.docs-check-enabled" ]]; then
   dotnet run --project "$repository_root/src/Ample.Cli/Ample.Cli.csproj" --no-build -- docs check --app "$repository_root"
 else

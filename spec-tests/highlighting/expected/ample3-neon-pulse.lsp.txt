@@ -1,0 +1,214 @@
+1  keyword:composition string:"neon pulse" keyword:ample number:3 keyword:takes number:16 keyword:tempo number:126 keyword:master-seed number:20261029
+3  comment:# NEON PULSE: a modern techno tr~112
+4 x2  comment:#
+5  comment:#   bars  1-8   intro        kic~50
+6  comment:#   bars  9-16  build        + c~86
+7  comment:#   bars 17-32  drop         eve~95
+8  comment:#   bars 33-40  break        no ~94
+9  comment:#   bars 41-56  drop 2       the~94
+10  comment:#   bars 57-64  outro        kic~53
+12  comment:# Components used (all in techno~127
+13  comment:# acidBass, stabs, pad and lead ~131
+14  comment:# pump (the sidechain), master. ~100
+15 x2  keyword:import string:"Testjes/Components/techno/compo~55
+16  keyword:import string:"Testjes/Components/techno/compo~53
+18  keyword:import string:"Testjes/Components/techno/compo~51
+19  keyword:import string:"Testjes/Components/techno/compo~49
+20 x2  keyword:import string:"Testjes/Components/techno/compo~50
+21  keyword:import string:"Testjes/Components/techno/compo~54
+23  keyword:import string:"Testjes/Components/techno/compo~52
+25  comment:# ------------------------------~120
+26  type:midi-clip variable+declaration:bassRiffA keyword:at number:1 keyword:for number:1
+27  property:notes number:1 number:0 number:0.2 number:29 number:60 number:1 number:0.25 number:0.2 number:29 number:60 number:1 number:0.5 number:0.2 number:29 number:112 number:1 number:0.75 number:0.2 number:29 number:60 number:1 number:1 number:0.2 number:29 number:62 number:1 number:1.25 number:0.2 number:29 +51 48f025bd
+30  type:midi-clip variable+declaration:bassRiffB keyword:at number:1 keyword:for number:2
+31  property:notes number:1 number:0 number:0.2 number:29 number:60 number:1 number:0.25 number:0.2 number:29 number:60 number:1 number:0.5 number:0.2 number:41 number:112 number:1 number:0.75 number:0.2 number:29 number:60 number:1 number:1 number:0.2 number:29 number:62 number:1 number:1.25 number:0.2 number:32 +131 e8e20d62
+34  type:midi-clip variable+declaration:stabRiffA keyword:at number:1 keyword:for number:4
+35  property:notes number:1 number:0.5 number:0.2 number:53 number:96 number:1 number:0.5 number:0.2 number:56 number:96 number:1 number:0.5 number:0.2 number:60 number:96 number:1 number:0.5 number:0.2 number:63 number:96 number:1 number:1.5 number:0.2 number:53 number:96 number:1 number:1.5 number:0.2 number:56 +291 61b8cd12
+38  type:midi-clip variable+declaration:stabRiffB keyword:at number:1 keyword:for number:4
+39  property:notes number:1 number:0.5 number:0.2 number:53 number:96 number:1 number:0.5 number:0.2 number:56 number:96 number:1 number:0.5 number:0.2 number:60 number:96 number:1 number:0.5 number:0.2 number:63 number:96 number:1 number:1.5 number:0.2 number:53 number:96 number:1 number:1.5 number:0.2 number:56 +271 8cf70635
+42  type:midi-clip variable+declaration:padRiff keyword:at number:1 keyword:for number:8
+43  property:notes number:1 number:0 number:4 number:41 number:78 property:tie operator:= number:1 number:2 number:0 number:4 number:41 number:78 property:tie operator:= number:1 number:1 number:0 number:4 number:53 number:78 property:tie operator:= number:2 number:2 number:0 number:4 number:53 number:78 +227 c35706f6
+46  type:midi-clip variable+declaration:arpRiff keyword:at number:1 keyword:for number:4
+47  property:notes number:1 number:0 number:0.2 number:65 number:104 number:1 number:0.25 number:0.2 number:68 number:88 number:1 number:0.5 number:0.2 number:72 number:88 number:1 number:0.75 number:0.2 number:68 number:88 number:1 number:1 number:0.2 number:75 number:104 number:1 number:1.25 number:0.2 number:72 +291 4d300320
+50  type:midi-clip variable+declaration:melodyRiff keyword:at number:1 keyword:for number:4
+51  property:notes number:1 number:0 number:1.5 number:77 number:100 number:1 number:2 number:1 number:75 number:90 number:2 number:0 number:2 number:72 number:96 number:2 number:2.5 number:1 number:75 number:90 number:3 number:0 number:1.5 number:73 number:100 number:3 number:2 number:1 number:72 +6 3f7f2dfe
+55  type:koda.techno.loopBars variable+declaration:bassA8 keyword:at number:1 keyword:for number:8
+56 x2  property:times number:8
+57  keyword:from variable:bassRiffA property:notes operator:-> property:source
+60  type:koda.techno.loopBars variable+declaration:bassB16 keyword:at number:1 keyword:for number:16
+62  keyword:from variable:bassRiffB property:notes operator:-> property:source
+65  type:koda.techno.loopBars variable+declaration:stabA16 keyword:at number:1 keyword:for number:16
+66 x3  property:times number:4
+67  keyword:from variable:stabRiffA property:notes operator:-> property:source
+70  type:koda.techno.loopBars variable+declaration:stabB16 keyword:at number:1 keyword:for number:16
+72  keyword:from variable:stabRiffB property:notes operator:-> property:source
+75  type:koda.techno.loopBars variable+declaration:padLoop keyword:at number:1 keyword:for number:24
+76  property:times number:3
+77  keyword:from variable:padRiff property:notes operator:-> property:source
+80  type:koda.techno.loopBars variable+declaration:arpLoop8 keyword:at number:1 keyword:for number:8
+81 x2  property:times number:2
+82 x2  keyword:from variable:arpRiff property:notes operator:-> property:source
+85  type:koda.techno.loopBars variable+declaration:arpLoop16 keyword:at number:1 keyword:for number:16
+90  type:koda.techno.loopBars variable+declaration:melodyLoop keyword:at number:1 keyword:for number:8
+92  keyword:from variable:melodyRiff property:notes operator:-> property:source
+96  comment:# ------------------------------~104
+97  type:koda.techno.arrange variable+declaration:bassPlan keyword:at number:1 keyword:for number:64
+98 x2  property:s1 number:8 number:bar
+99  property:s2 number:16 number:bar
+100 x2  property:s3 number:40 number:bar
+101  property:s4 number:56 number:bar
+102  keyword:from variable:bassA8 property:notes operator:-> property:p1
+103  keyword:from variable:bassB16 property:notes operator:-> property:p2
+104  keyword:from variable:bassB16 property:notes operator:-> property:p3
+105  keyword:from variable:bassA8 property:notes operator:-> property:p4
+108  type:koda.techno.arrange variable+declaration:stabPlan keyword:at number:1 keyword:for number:64
+109  property:s1 number:16 number:bar
+110  property:s2 number:40 number:bar
+111  keyword:from variable:stabA16 property:notes operator:-> property:p1
+112  keyword:from variable:stabB16 property:notes operator:-> property:p2
+115  type:koda.techno.arrange variable+declaration:padPlan keyword:at number:1 keyword:for number:64
+117 x2  property:s2 number:32 number:bar
+118  keyword:from variable:padLoop property:notes operator:-> property:p1
+119  keyword:from variable:padLoop property:notes operator:-> property:p2
+122  type:koda.techno.arrange variable+declaration:leadPlan keyword:at number:1 keyword:for number:64
+123  property:s1 number:24 number:bar
+126  keyword:from variable:arpLoop8 property:notes operator:-> property:p1
+127  keyword:from variable:melodyLoop property:notes operator:-> property:p2
+128  keyword:from variable:arpLoop16 property:notes operator:-> property:p3
+131  comment:# ------------------------------~105
+132  type:koda.techno.acidBass variable+declaration:bass keyword:at number:1 keyword:for number:64
+133  property:cutoff number:3740
+134  property:drive number:16 number:dB
+135  keyword:from variable:bassPlan property:notes operator:-> property:notes
+138  type:koda.techno.stabs variable+declaration:stabs keyword:at number:1 keyword:for number:64
+139  property:echo number:60 number:%
+140  property:brightness number:5131
+141  keyword:from variable:stabPlan property:notes operator:-> property:notes
+144  type:koda.techno.pad variable+declaration:pad keyword:at number:1 keyword:for number:64
+145  property:level number:-5 number:dB
+146  property:brightness number:3495
+147  property:space number:63 number:%
+148  keyword:from variable:padPlan property:notes operator:-> property:notes
+151  type:koda.techno.lead variable+declaration:lead keyword:at number:1 keyword:for number:64
+152  keyword:from variable:leadPlan property:notes operator:-> property:notes
+155  comment:# the music goes through one pum~57
+156  type:mixer variable+declaration:music
+157 x6  property:inputs number:4
+158  property:gains string:"-5 -9 -11 -8"
+159  keyword:from variable:bass property:audio operator:-> property:in1
+160  keyword:from variable:stabs property:audio operator:-> property:in2
+161  keyword:from variable:pad property:audio operator:-> property:in3
+162  keyword:from variable:lead property:audio operator:-> property:in4
+165  type:koda.techno.pump variable+declaration:pump
+166  property:depth number:10 number:dB
+167  property:release number:170
+168  keyword:from variable:music property:mix operator:-> property:audio
+171  comment:# ------------------------------~143
+172  type:drums variable+declaration:kickIntro keyword:at number:1 keyword:for number:32
+173 x13  property:math number:2.2
+174 x13  property:kit operator:/
+175 x2  property:pattern property:kick string:x...x...x...x...
+178  type:drums variable+declaration:kickDrop2 keyword:at number:41 keyword:for number:24
+184  type:mixer variable+declaration:kicks
+186  property:gains string:"0 0 0 0"
+187  keyword:from variable:kickIntro property:audio operator:-> property:audio1
+188  keyword:from variable:kickDrop2 property:audio operator:-> property:audio2
+192  type:drums variable+declaration:clapBuild keyword:at number:9 keyword:for number:24
+195 x2  property:pattern property:snare string:....x.......x...
+198  type:drums variable+declaration:clapDrop2 keyword:at number:41 keyword:for number:16
+204  type:drums variable+declaration:rollBuild keyword:at number:16 keyword:for number:1
+207 x2  property:pattern property:snare string:xxxxxxxxxxxxxxxx
+210  type:drums variable+declaration:rollBreak keyword:at number:40 keyword:for number:1
+216  type:mixer variable+declaration:claps
+218  property:gains string:"0 0 -3 -3"
+219  keyword:from variable:clapBuild property:audio operator:-> property:audio1
+220  keyword:from variable:clapDrop2 property:audio operator:-> property:audio2
+221  keyword:from variable:rollBuild property:audio operator:-> property:audio3
+222  keyword:from variable:rollBreak property:audio operator:-> property:audio4
+226  type:drums variable+declaration:hatsA keyword:at number:5 keyword:for number:28
+229 x2  property:pattern property:hat string:x.xxx.xxx.xxx.xx
+232  type:drums variable+declaration:hatsB keyword:at number:37 keyword:for number:28
+238  type:drums variable+declaration:openA keyword:at number:13 keyword:for number:20
+241 x2  property:pattern property:open string:..x...x...x...x.
+244  type:drums variable+declaration:openB keyword:at number:41 keyword:for number:16
+250  type:mixer variable+declaration:hats
+252  property:gains string:"0 0 -2 -2"
+253  keyword:from variable:hatsA property:audio operator:-> property:audio1
+254  keyword:from variable:hatsB property:audio operator:-> property:audio2
+255  keyword:from variable:openA property:audio operator:-> property:audio3
+256  keyword:from variable:openB property:audio operator:-> property:audio4
+260  type:drums variable+declaration:tomsFill1 keyword:at number:32 keyword:for number:1
+263 x2  property:pattern property:tom string:......x.x.x.xxxx
+266  type:drums variable+declaration:tomsGroove keyword:at number:49 keyword:for number:8
+269  property:pattern property:tom string:..x...x..x..x...
+272  type:drums variable+declaration:tomsFill2 keyword:at number:56 keyword:for number:1
+278  type:mixer variable+declaration:percs
+280  property:gains string:"-2 -4 -2 0"
+281  keyword:from variable:tomsFill1 property:audio operator:-> property:audio1
+282  keyword:from variable:tomsGroove property:audio operator:-> property:audio2
+283  keyword:from variable:tomsFill2 property:audio operator:-> property:audio3
+287  type:koda.techno.drumBus variable+declaration:drumBus
+288  property:kickLevel number:6 number:dB
+289  property:snareLevel number:0 number:dB
+290  property:hatLevel number:-4 number:dB
+291  property:percLevel number:-3 number:dB
+292  keyword:from variable:kicks property:mix operator:-> property:kick
+293  keyword:from variable:claps property:mix operator:-> property:snare
+294  keyword:from variable:hats property:mix operator:-> property:hats
+295  keyword:from variable:percs property:mix operator:-> property:perc
+298  comment:# ------------------------------~76
+299  type:mixer variable+declaration:final
+301  property:gains string:"8 5 0 0"
+302  keyword:from variable:drumBus property:audio operator:-> property:in1
+303  keyword:from variable:pump property:audio operator:-> property:in2
+307  type:koda.techno.master variable+declaration:finish
+308  keyword:from variable:final property:mix operator:-> property:audio
+311  type:master variable+declaration:out
+312  property:tail keyword:off
+313  keyword:from variable:finish property:audio operator:-> property:mix
+315  keyword:layout variable:bassRiffA number:20 number:20
+316  keyword:layout variable:bassRiffB number:360 number:20
+317  keyword:layout variable:kickIntro number:700 number:20
+318  keyword:layout variable:kickDrop2 number:1040 number:20
+319  keyword:layout variable:clapBuild number:1380 number:20
+320  keyword:layout variable:clapDrop2 number:1720 number:20
+321  keyword:layout variable:rollBuild number:2060 number:20
+322  keyword:layout variable:rollBreak number:2400 number:20
+323  keyword:layout variable:hatsA number:2740 number:20
+324  keyword:layout variable:hatsB number:3080 number:20
+325  keyword:layout variable:openA number:3420 number:20
+326  keyword:layout variable:openB number:3760 number:20
+327  keyword:layout variable:tomsFill1 number:4100 number:20
+328  keyword:layout variable:tomsGroove number:4440 number:20
+329  keyword:layout variable:tomsFill2 number:4780 number:20
+330  keyword:layout variable:stabRiffA number:5120 number:20
+331  keyword:layout variable:stabRiffB number:5460 number:20
+332  keyword:layout variable:padRiff number:5800 number:20
+333  keyword:layout variable:arpRiff number:6140 number:20
+334  keyword:layout variable:melodyRiff number:6480 number:20
+335  keyword:layout variable:bassA8 number:1380 number:270
+336  keyword:layout variable:bassB16 number:1720 number:270
+337  keyword:layout variable:kicks number:2060 number:270
+338  keyword:layout variable:claps number:2400 number:270
+339  keyword:layout variable:hats number:2740 number:270
+340  keyword:layout variable:percs number:3080 number:270
+341  keyword:layout variable:stabA16 number:3420 number:270
+342  keyword:layout variable:stabB16 number:3760 number:270
+343  keyword:layout variable:padLoop number:4100 number:270
+344  keyword:layout variable:arpLoop8 number:4440 number:270
+345  keyword:layout variable:arpLoop16 number:4780 number:270
+346  keyword:layout variable:melodyLoop number:5120 number:270
+347  keyword:layout variable:bassPlan number:2570 number:540
+348  keyword:layout variable:drumBus number:2910 number:540
+349  keyword:layout variable:stabPlan number:3250 number:540
+350  keyword:layout variable:padPlan number:3590 number:540
+351  keyword:layout variable:leadPlan number:3930 number:540
+352  keyword:layout variable:bass number:3590 number:940
+353  keyword:layout variable:stabs number:3930 number:940
+354  keyword:layout variable:pad number:4270 number:940
+355  keyword:layout variable:lead number:4610 number:940
+356  keyword:layout variable:music number:3590 number:1280
+357  keyword:layout variable:pump number:3590 number:1550
+358  keyword:layout variable:final number:3250 number:1900
+359  keyword:layout variable:finish number:3250 number:2160
+360  keyword:layout variable:out number:3250 number:2510

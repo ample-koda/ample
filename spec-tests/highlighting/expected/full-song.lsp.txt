@@ -1,0 +1,14 @@
+1  comment:# A complete small song.
+2  keyword:composition string:"demo" keyword:ample number:1 keyword:tempo number:92 keyword:master-seed number:424242
+3  keyword:features property:quality keyword:off property:credits keyword:off property:signing keyword:off property:secrets keyword:on property:lyrics keyword:on property:git-mirror keyword:off property:assist keyword:diff
+4  type:drums variable+declaration:drums keyword:at number:1 keyword:for number:16 keyword:as string:"beat A"
+5  property:pattern
+7  type:bass variable+declaration:bass
+8  keyword:from variable:chords property:notes operator:-> property:notes
+10  type:midi-clip variable+declaration:chords
+12  type:mixer variable+declaration:mix
+13  keyword:from variable:drums property:audio operator:-> property:audio1
+14  keyword:from variable:bass property:audio operator:-> property:audio2
+16  type:master variable+declaration:master keyword:bake
+17  keyword:from variable:mix property:audio operator:-> property:audio
+19  keyword:layout variable:drums number:280 number:20

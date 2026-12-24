@@ -145,19 +145,32 @@ test('right click > Add child hangs a block on the output of a block', async ({ 
 
 test('Add child puts any effect into the chain of the block', async ({ page }) => {
   await page.getByRole('button', { name: 'Fit', exact: true }).click();
-  const fades = async () => (await api('/api/doc?path=song.amplet')).blocks.filter((b: { type: string }) => b.type === 'fade');
+  const fades = async () => (await api('/api/doc?path=song.amplet')).blocks.filter((b: { type: string }) => b.type === 'fade') as { name: string; froms: unknown[] }[];
   const before = (await fades()).length;
+  const steps = () => page.evaluate(async () => (await import('/app/store.js')).S.undo.length);
+  const stepsBefore = await steps();
   await node(page, 'drums').click({ button: 'right', position: { x: 20, y: 36 } });
   await chooseMenu(page, 'Add', 'Effects', 'Timing & transforms', 'Fade');
   await expect.poll(async () => (await fades()).length).toBe(before + 1);
   await expect.poll(async () => (await fades()).at(-1)?.froms?.length).toBe(1);   // it hangs on the output of drums
+  // the block, its settings and its cables are one step of Undo, and the new block is the chosen one
+  await expect.poll(steps).toBe(stepsBefore + 1);
+  const added = (await fades()).at(-1)!.name;
+  await expect.poll(() => page.evaluate(async () => (await import('/app/store.js')).S.sel)).toBe(added);
+  await page.evaluate(async () => (await import('/app/store.js')).undo());
+  expect((await fades()).length).toBe(before);
 });
 
 test('Ctrl+Z takes grouping back, and Ctrl+Y does it again', async ({ page }) => {
   await page.getByRole('button', { name: 'Fit', exact: true }).click();
   const groups = () => page.evaluate(async () => Object.keys((await import('/app/store.js')).S.groups).length);
   const before = await groups();
-  await page.evaluate(async () => { const store = await import('/app/store.js'); const ids = store.flat().nodes.filter((n: { proxy?: boolean }) => !n.proxy).slice(0, 2).map((n: { id: string }) => n.id); ids.forEach((id: string) => store.S.selSet.add(id)); (await import('/app/canvas.js')).groupSelected(); });
+  await page.evaluate(async () => {
+    const store = await import('/app/store.js');
+    const ids = store.flat().nodes.filter((n: { proxy?: boolean }) => !n.proxy).slice(0, 2).map((n: { id: string }) => n.id);
+    ids.forEach((id: string) => store.S.selSet.add(id));
+    await (await import('/app/canvas.js')).groupSelected();
+  });
   expect(await groups()).toBe(before + 1);
   // the group is written into the song file as a comment line, and that text step is what Ctrl+Z takes back
   await expect.poll(() => page.evaluate(async () => (await import('/app/store.js')).S.doc.text.includes('  group '))).toBe(true);
@@ -174,7 +187,7 @@ test('a group with a sound line has a play button, and its lines can be given a 
     await store.edit([{ type: 'addBlock', blockType: 'volume', name: 'after-group' }, { type: 'setLayout', block: 'after-group', x: 900, y: 100 }, { type: 'connect', from: 'bass', output: 'audio', to: 'after-group', input: 'audio' }]);
     const ids = ['drums', 'bass'];
     ids.forEach((id) => store.S.selSet.add(id));
-    (await import('/app/canvas.js')).groupSelected();
+    await (await import('/app/canvas.js')).groupSelected();
     return Object.keys(store.S.groups).at(-1)!;
   });
   const block = page.locator(`.node[data-id="${group}"]`);
@@ -194,7 +207,7 @@ test('inside a group, a block can add a typed line to the group, and the line ca
     const store = await import('/app/store.js');
     ['drums', 'bass'].forEach((id) => store.S.selSet.add(id));
     const canvas = await import('/app/canvas.js');
-    canvas.groupSelected();
+    await canvas.groupSelected();
     const id = Object.keys(store.S.groups).at(-1)!;
     canvas.enter(store.current().nodes.find((n: { id: string }) => n.id === id));
     return id;
@@ -217,7 +230,7 @@ test('inside a group, a block can add a typed line to the group, and the line ca
 
 test('groups and block sizes are kept in the song file', async ({ page }) => {
   await page.getByRole('button', { name: 'Fit', exact: true }).click();
-  await page.evaluate(async () => { const store = await import('/app/store.js'); ['drums', 'bass'].forEach((id) => store.S.selSet.add(id)); (await import('/app/canvas.js')).groupSelected(); });
+  await page.evaluate(async () => { const store = await import('/app/store.js'); ['drums', 'bass'].forEach((id) => store.S.selSet.add(id)); await (await import('/app/canvas.js')).groupSelected(); });
   await expect.poll(async () => ((await api('/api/doc?path=song.amplet')).text as string).includes('  group ')).toBe(true);
   // after the browser forgot everything it kept itself, the group is still there: it comes from the song file
   await page.evaluate(() => localStorage.clear());
@@ -242,7 +255,7 @@ test('the outputs node of a group can be moved, and stays where it was put', asy
     const store = await import('/app/store.js');
     ['drums', 'bass'].forEach((id) => store.S.selSet.add(id));
     const canvas = await import('/app/canvas.js');
-    canvas.groupSelected();
+    await canvas.groupSelected();
     canvas.enter(store.current().nodes.find((n: { isGroup?: boolean }) => n.isGroup));
   });
   await page.getByRole('button', { name: 'Fit', exact: true }).click();

@@ -4,6 +4,7 @@ using Ample.Audio.Streaming;
 using Ample.Docs;
 using Ample.Language;
 using Ample.Serendipity.Playback;
+using Ample.Testing;
 
 namespace Ample.Serendipity.Tests;
 
@@ -165,9 +166,7 @@ public sealed class LiveNotesTests
             for (int p = 0; p < 6; p++) instrument.NoteOn(type is "drums" or "kit" ? 36 + p : 48 + p, 100);
             for (int i = 0; i < 20; i++) instrument.Render(buffer, 480, 2);   // warm-up: JIT, first use
             instrument.NoteOff(type is "drums" or "kit" ? 36 : 48);
-            long before = GC.GetAllocatedBytesForCurrentThread();
-            for (int i = 0; i < 100; i++) instrument.Render(buffer, 480, 2);
-            Assert.Equal(0, GC.GetAllocatedBytesForCurrentThread() - before);
+            Assert.Null(AudioThreadBytes.Steady(100, _ => instrument.Render(buffer, 480, 2)));
         }
         finally
         {

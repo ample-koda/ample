@@ -1,6 +1,6 @@
 // The screenshots of the later pages of the guide: patterns, files, fades, the sequencer and library bundles. See guide-shots.spec.ts for the first pages.
 import { expect, test } from '@playwright/test';
-import { annotate, boxOf, built, fit, open, shot, unmark } from './lib';
+import { annotate, boxOf, built, fit, open, shot, unmark, pick } from './lib';
 
 test.use({ viewport: { width: 1500, height: 900 }, deviceScaleFactor: 1 });
 test.setTimeout(150000);
@@ -13,7 +13,7 @@ master master {
 }
 `;
 
-const SECTIONS = `composition "sections" { ample 1  tempo 100  master-seed 3 }
+const SECTIONS = `composition "sections" { ample 4  tempo 100  master-seed 3 }
 drums beat at 1 for 12 {
   kit samples/kit
   pattern kick:x...x...x...x... snare:....x.......x... hat:x.x.x.x.x.x.x.x.
@@ -22,7 +22,7 @@ drums beat at 1 for 12 {
 }
 ${FOOT}`;
 
-const BAND = `composition "band" { ample 1  tempo 96  master-seed 42 }
+const BAND = `composition "band" { ample 4  tempo 96  master-seed 42 }
 midi-clip chords at 1 for 8 {
   chords Am F C G
 }
@@ -42,7 +42,7 @@ master master {
 }
 `;
 
-const FADES = `composition "fades" { ample 1  tempo 100  master-seed 7 }
+const FADES = `composition "fades" { ample 4  tempo 100  master-seed 7 }
 drums groove-a at 1 for 8 {
   kit samples/kit
   pattern kick:x...x...x...x... snare:....x.......x... hat:x.x.x.x.x.x.x.x.
@@ -98,7 +98,7 @@ playlist
   section Chorus at=5 for=4 color=#e8505b
 `;
 
-const SEQUENCER = `composition "sequencer" { ample 1  tempo 104  master-seed 5 }
+const SEQUENCER = `composition "sequencer" { ample 4  tempo 104  master-seed 5 }
 sequencer sq at 1 for 8 {
   file sequences/groove.seq
   lanes lane1=kick lane2=snare+hat lane3=bass+lead lane4=pad
@@ -154,7 +154,7 @@ test('files and the project panel', async ({ page }) => {
     await page.keyboard.press('Escape');
     await page.mouse.click(5, 5);
     await page.locator('.project-tile').filter({ hasText: 'kit' }).first().click({ button: 'right' });
-    await page.locator('#menu div', { hasText: 'Rename…' }).click();
+    await pick(page, 'Rename...');
     await page.locator('#dlg-extra input').first().fill('rusty-kit');
     await page.locator('#dlg-btns button', { hasText: 'Next' }).click();
     await page.waitForTimeout(400);
@@ -205,13 +205,14 @@ test('library bundles', async ({ page }) => {
     await built(page);
     await page.locator('.node[data-id="beat"]').click({ button: 'right', position: { x: 20, y: 36 } });
     await page.waitForTimeout(300);
-    await shot(page, 'bundles-menu', await boxOf(page, '#cv'));
-    await page.locator('#menu div', { hasText: 'Save as bundle' }).first().click();
+    const board = await boxOf(page, '#cv'), menu = await boxOf(page, '#menu', 12);
+    await shot(page, 'bundles-menu', { ...board, height: Math.max(board.height, menu.y + menu.height - board.y) });   // the whole menu, also over the panel below
+    await pick(page, 'Save as bundle');
     await page.locator('dialog[open] input').first().fill('Beat A');
     await page.locator('dialog[open] button', { hasText: 'Save' }).first().click();
     await page.waitForTimeout(900);
     await page.mouse.click(800, 560, { button: 'right' });
-    await page.locator('#menu div', { hasText: 'Bundle library' }).first().click();
+    await pick(page, 'Bundle library');
     await page.waitForTimeout(500);
     await shot(page, 'bundles-library', await boxOf(page, '#dlg', 16));
     await page.locator('dialog[open] button', { hasText: 'Place in the song' }).click();
@@ -225,7 +226,7 @@ test('library bundles', async ({ page }) => {
   } finally { await server.stop(); }
 });
 
-const MELODY = `composition "melody" { ample 1  tempo 100  master-seed 11 }
+const MELODY = `composition "melody" { ample 4  tempo 100  master-seed 11 }
 midi-clip lead at 1 for 4 {
   notes "1:0:1:57:96 1:1:1:60:96 1:2:2:64:96 2:0:1:67:96 2:1:1:64:96 2:2:2:60:96 3:0:1:55:96 3:1:1:59:96 3:2:2:62:96 4:0:4:57:90"
 }
@@ -240,7 +241,7 @@ master master {
 }
 `;
 
-const EFFECTS = `composition "effects" { ample 1  tempo 100  master-seed 5 }
+const EFFECTS = `composition "effects" { ample 4  tempo 100  master-seed 5 }
 midi-clip chords at 1 for 8 {
   chords Am F C G
 }
@@ -326,11 +327,12 @@ test('the arrangement', async ({ page }) => {
 });
 
 test('autocomplete in the Source view', async ({ page }) => {
-  const server = await open(page, BAND);
+  const server = await open(page, BAND, {}, true);
   try {
+    await page.setViewportSize({ width: 1500, height: 1150 });   // room for the list under the last line
     await page.getByRole('button', { name: 'Source', exact: true }).first().click();
-    await expect(page.locator('#se-ta')).toHaveValue(/project/);
-    await page.locator('#se-ta').click();
+    await expect(page.locator('#se-cm .cm-content')).toContainText('composition');
+    await page.locator('#se-cm .cm-content').click();
     await page.keyboard.press('Control+End');
     await page.keyboard.type('\nmidi-c');
     await expect(page.locator('#se-ghost .gh')).toHaveText('lip');

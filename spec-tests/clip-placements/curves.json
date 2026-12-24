@@ -1,0 +1,16 @@
+{
+  "about": "The curve of a clip with placements restart: points [sample, value], bars of 100 samples, once for every placement [offset, bars]. ClipCurveTests (C#) and clip-places.test.mjs read it.",
+  "samplesPerBar": 100,
+  "cases": [
+    { "name": "a curve that ends inside the placement", "points": [[0, 0], [100, 100]], "places": [[0, 2], [2, 2]],
+      "again": [[0, 0], [100, 100], [200, 100], [200, 0], [300, 100]] },
+    { "name": "the last value stays in the gap", "points": [[0, 0], [100, 50]], "places": [[0, 2], [6, 2]],
+      "again": [[0, 0], [100, 50], [600, 50], [600, 0], [700, 50]] },
+    { "name": "a placement that is shorter than the curve stops it on its way", "points": [[0, 0], [400, 100]], "places": [[0, 1], [1, 4]],
+      "again": [[0, 0], [100, 25], [100, 0], [500, 100]] },
+    { "name": "a curve that begins later has its first value from the start", "points": [[150, 10], [200, 20]], "places": [[0, 1], [1, 2]],
+      "again": [[0, 10], [100, 10], [100, 10], [250, 10], [300, 20]] },
+    { "name": "a jump on the first sample", "points": [[0, 5], [0, 9], [50, 0]], "places": [[0, 1], [1, 1]],
+      "again": [[0, 9], [50, 0], [100, 0], [100, 9], [150, 0]] }
+  ]
+}

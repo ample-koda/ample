@@ -53,7 +53,7 @@ internal static class FinalsApi
         FinalsStore store = new(s.Root);
         FinalInfo info = store.List(song).FirstOrDefault(f => f.Spec.Name == name) ?? throw new AmpleException("AMP5605", $"The song has no final called '{name}'.");
         DocSession d = await s.DocAsync(song, ct).ConfigureAwait(false);
-        AmpleDocument parsed = s.ParseExpanded(d);
+        AmpleDocument parsed = s.ParseExpanded(d, ct);
         if (parsed.Diagnostics.Any(x => x.Severity == Severity.Error))
         {
             throw new AmpleException("AMP5287", "The song has errors; fix them first.");
@@ -89,13 +89,13 @@ internal static class FinalsApi
         {
             // a float master (ample 3): cut and faded as floats, rounded once into the 16-bit file
             (float[] fl, float[] fr, bool floatStereo, rate) = FloatTake.Decode(wav);
-            (float[] cl, float[] cr) = FinalsStore.CutFloat(fl, floatStereo ? fr : fl, rate, parsed.Project?.Tempo ?? 92, info.Spec);
+            (float[] cl, float[] cr) = FinalsStore.CutFloat(fl, floatStereo ? fr : fl, rate, parsed.Project, info.Spec);
             cut = new StereoBuffer([.. cl.Select(v => (short)FloatTake.Round(v))], [.. cr.Select(v => (short)FloatTake.Round(v))]);
         }
         else
         {
             (StereoBuffer buffer, rate) = StereoWav.Decode(wav);
-            cut = FinalsStore.Cut(buffer, rate, parsed.Project?.Tempo ?? 92, info.Spec);
+            cut = FinalsStore.Cut(buffer, rate, parsed.Project, info.Spec);
         }
 
         byte[] cutWav = StereoWav.Encode(cut, rate);

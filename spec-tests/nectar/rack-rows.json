@@ -1,0 +1,84 @@
+{
+  "about": "The rows of the channel rack of a whole song: ChannelRackSongTests (Studio) gives them all, rack-model.test.mjs (web) the sounds and their strips.",
+  "cases": [
+    {
+      "name": "drums, two synths and a sound file through one mixer",
+      "song": [
+        "composition \"r\" { ample 4  tempo 120  master-seed 1 }",
+        "midi-clip padClip at 1 for 4 {", "  chords Am F C G", "}",
+        "midi-clip bassClip at 1 for 4 {", "  notes 1:0:1:45:96", "}",
+        "drums beat at 1 for 4 {", "  pattern kick:x...x...x...x... snare:....x.......x...", "}",
+        "synth pad at 1 for 4 {", "  from padClip.notes -> notes", "}",
+        "synth bass at 1 for 4 {", "  from bassClip.notes -> notes", "}",
+        "import-audio ping at 1 for 1 {", "  file samples/ping.wav", "}",
+        "mixer console {", "  inputs 4", "  from beat.audio -> audio1", "  from pad.audio -> audio2", "  from bass.audio -> audio3", "  from ping.audio -> audio4", "}",
+        "master out {", "  from console.audio -> audio", "}", ""
+      ],
+      "rows": ["block beat console:0", "voice kick x...x...x...x...", "voice snare ....x.......x...", "notes pad console:1 padClip", "notes bass console:2 bassClip", "sound ping console:3"]
+    },
+    {
+      "name": "a sequence of the song gives a row for every channel",
+      "song": [
+        "composition \"r\" { ample 4  tempo 120  master-seed 1 }",
+        "sequencer sq at 1 for 4 {", "  sequence {", "    sequencer 1", "    channel kick drum sample=samples/kick.wav", "    channel lead notes", "    pattern a bars=1", "      kick x...x...x...x...", "      lead 1:0:1:60:96", "    playlist", "      clip a track=1 at=1 for=4", "  }", "}",
+        "mixer console {", "  inputs 2", "  from sq.audio -> audio1", "}",
+        "master out {", "  from console.audio -> audio", "}", ""
+      ],
+      "rows": ["block sq console:0", "channel kick x...x...x...x...", "channel lead 1:0:1:60:96"]
+    },
+    {
+      "name": "a pattern of two bars is shown whole, a shorter voice as it plays",
+      "song": [
+        "composition \"r\" { ample 4  tempo 120  master-seed 1 }",
+        "drums long at 1 for 4 {", "  pattern kick:x...............X............... hat:x.", "}",
+        "mixer console {", "  inputs 2", "  from long.audio -> audio1", "}",
+        "master out {", "  from console.audio -> audio", "}", ""
+      ],
+      "rows": ["block long console:0", "voice kick x...............X...............", "voice hat x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x."]
+    },
+    {
+      "name": "a song of patterns shows its first pattern",
+      "song": [
+        "composition \"r\" { ample 4  tempo 120  master-seed 1 }",
+        "drums beat at 1 for 4 {", "  pattern kick:x...x...x...x...", "  patterns verse=kick:x.......x....... / fill=snare:xxxxxxxxxxxxxxxx", "  song verse*3 fill", "}",
+        "mixer console {", "  inputs 2", "  from beat.audio -> audio1", "}",
+        "master out {", "  from console.audio -> audio", "}", ""
+      ],
+      "rows": ["block beat console:0", "voice kick x.......x......."]
+    },
+    {
+      "name": "one sound through an effect has its strip on a mixer without other sounds",
+      "song": [
+        "composition \"r\" { ample 4  tempo 120  master-seed 1 }",
+        "midi-clip padClip at 1 for 4 {", "  chords Am F C G", "}",
+        "synth pad at 1 for 4 {", "  from padClip.notes -> notes", "}",
+        "eq tone {", "  low 3", "  from pad.audio -> audio", "}",
+        "mixer console {", "  inputs 4", "  from tone.audio -> audio2", "}",
+        "limiter wall {", "  from console.audio -> audio", "}",
+        "master out {", "  from wall.audio -> audio", "}", ""
+      ],
+      "rows": ["notes pad console:1 padClip"]
+    },
+    {
+      "name": "a cable that is switched off leaves one sound on the mixer, and the other on none",
+      "song": [
+        "composition \"r\" { ample 4  tempo 120  master-seed 1 }",
+        "midi-clip padClip at 1 for 4 {", "  chords Am F C G", "}",
+        "synth pad at 1 for 4 {", "  from padClip.notes -> notes", "}",
+        "synth bass at 1 for 4 {", "}",
+        "mixer console {", "  inputs 2", "  from pad.audio -> audio1", "  from bass.audio -> audio2 disabled", "}",
+        "master out {", "  from console.audio -> audio", "}", ""
+      ],
+      "rows": ["sound bass", "notes pad console:0 padClip"]
+    },
+    {
+      "name": "a sound that goes straight to the master is on no strip",
+      "song": [
+        "composition \"r\" { ample 4  tempo 120  master-seed 1 }",
+        "synth pad at 1 for 4 {", "}",
+        "master out {", "  from pad.audio -> audio", "}", ""
+      ],
+      "rows": ["sound pad"]
+    }
+  ]
+}

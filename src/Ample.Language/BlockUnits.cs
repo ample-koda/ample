@@ -27,7 +27,11 @@ public static class BlockUnits
             ["bitcrusher"] = Of(
             ("mix", "%")),
             ["bus"] = Of(
-            ("gains", "dB"), ("gain", "dB"), ("fader", "%")),
+            ("gains", "dB"), ("gain", "dB"), ("fader", "%"), ("gain1", "dB"),
+            ("gain2", "dB"), ("gain3", "dB"), ("gain4", "dB"), ("gain5", "dB"),
+            ("gain6", "dB"), ("gain7", "dB"), ("gain8", "dB"), ("gain9", "dB"),
+            ("gain10", "dB"), ("gain11", "dB"), ("gain12", "dB"), ("gain13", "dB"),
+            ("gain14", "dB"), ("gain15", "dB"), ("gain16", "dB")),
             ["chop"] = Of(
             ("sensitivity", "%"), ("gap", "ms"), ("gate", "%"), ("fit", "%")),
             ["chorus"] = Of(
@@ -125,7 +129,11 @@ public static class BlockUnits
             ["midi-render"] = Of(
             ("gain", "dB")),
             ["mixer"] = Of(
-            ("gains", "dB"), ("fader", "%")),
+            ("gains", "dB"), ("fader", "%"), ("gain1", "dB"), ("gain2", "dB"),
+            ("gain3", "dB"), ("gain4", "dB"), ("gain5", "dB"), ("gain6", "dB"),
+            ("gain7", "dB"), ("gain8", "dB"), ("gain9", "dB"), ("gain10", "dB"),
+            ("gain11", "dB"), ("gain12", "dB"), ("gain13", "dB"), ("gain14", "dB"),
+            ("gain15", "dB"), ("gain16", "dB")),
             ["modal"] = Of(
             ("velocity", "%"), ("contour", "%"), ("bow", "%"), ("bow-timbre", "%"),
             ("bow-speak", "%"), ("blow", "%"), ("flow", "%"), ("blow-timbre", "%"),
@@ -134,6 +142,8 @@ public static class BlockUnits
             ("fm", "%"), ("low-cut", "Hz"), ("gain", "dB")),
             ["normalize"] = Of(
             ("peak", "dBFS"), ("loudness", "LUFS"), ("max_gain", "dB")),
+            ["opl"] = Of(
+            ("gain", "dB")),
             ["orbitkick"] = Of(
             ("drop", "%"), ("shape", "%"), ("start", "%"), ("finish", "%"),
             ("threshold", "%"), ("mix", "%")),
@@ -172,9 +182,10 @@ public static class BlockUnits
             ["scratch"] = Of(
             ("depth", "ms"), ("mix", "%")),
             ["send"] = Of(
-            ("levels", "dB")),
+            ("levels", "dB"), ("level1", "dB"), ("level2", "dB"), ("level3", "dB"),
+            ("level4", "dB")),
             ["sequencer"] = Of(
-            ("gain", "dB")),
+            ("gain", "dB"), ("swing", "%")),
             ["shift"] = Of(
             ("seconds", "s")),
             ["speech"] = Of(
@@ -190,6 +201,9 @@ public static class BlockUnits
             ("input", "%"), ("tilt", "%"), ("shape", "%"), ("flutter", "%"),
             ("flutter-speed", "%"), ("bias", "%"), ("head-bump", "%"), ("head-frequency", "%"),
             ("output", "%"), ("dust", "%")),
+            ["tracker"] = Of(
+            ("tail", "s"), ("speed", "%"), ("pitch", "st"), ("separation", "%"),
+            ("gain", "dB")),
             ["tremolo"] = Of(
             ("rate", "Hz"), ("depth", "%"), ("phase", "deg"), ("width", "%")),
             ["trim"] = Of(

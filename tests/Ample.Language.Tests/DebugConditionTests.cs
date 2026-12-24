@@ -44,6 +44,7 @@ public sealed class DebugConditionTests
     }
 
     [Fact]
+    [Trait("Speed", "Slow")]
     public async Task A_breakpoint_with_a_condition_only_waits_when_it_holds()
     {
         const string file = "C:/project/song.amplet";

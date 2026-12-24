@@ -27,23 +27,48 @@ public sealed partial class Takebank
     private readonly IClock clock;
     private readonly string root;
     private readonly string databasePath;
+    private readonly string pendingKey;   // the key of this takebank in PendingTakes: every object of one project sees the same pending takes
     private readonly bool readOnly;
+    private readonly bool scratch;   // thrown away with its folder: no durable writes (OpenScratch)
 
-    private Takebank(IFileSystem fs, IClock clock, string root, bool readOnly)
+    /// <summary>Gets or sets the writers per disk this takebank writes through (the process's own; a test gives one with lanes of its own).</summary>
+    internal global::Ample.Storage.Disks.TakeWriterPool Writers { get; set; } = global::Ample.Storage.Disks.TakeWriterPool.Shared;
+
+    private Takebank(IFileSystem fs, IClock clock, string root, bool readOnly, bool scratch = false)
     {
-        this.fs = fs;
+        this.scratch = scratch;
+        this.fs = scratch ? new ScratchFileSystem(fs) : fs;
         this.clock = clock;
         this.root = root;
         this.readOnly = readOnly;
         databasePath = Path.Combine(root, ProjectLayout.AmpleFolder, "history.db");
+        pendingKey = Path.GetFullPath(databasePath);
     }
 
     /// <summary>Opens (and creates when needed) the takebank of a project folder.</summary>
-    public static Takebank Open(IFileSystem fs, IClock clock, string projectRoot)
+    public static Takebank Open(IFileSystem fs, IClock clock, string projectRoot) => Open(fs, clock, projectRoot, scratch: false);
+
+    /// <summary>
+    /// Opens (and creates) a takebank that is thrown away with its folder, such as the temporary stage of a player: its files and its database are written without waiting
+    /// for the disk (no write-through, no flush, SQLite synchronous off), so a build into it is not held up by the disk. Never for a project the person keeps.
+    /// </summary>
+    /// <param name="fs">The file system.</param>
+    /// <param name="clock">The clock.</param>
+    /// <param name="projectRoot">The folder, thrown away afterwards.</param>
+    /// <returns>The takebank.</returns>
+    public static Takebank OpenScratch(IFileSystem fs, IClock clock, string projectRoot) => Open(fs, clock, projectRoot, scratch: true);
+
+    /// <summary>Closes the database connections a scratch takebank keeps open (<see cref="OpenScratch"/>), so its folder can be deleted; nothing for another takebank.</summary>
+    public void Release()
+    {
+        if (scratch) TakeDatabase.Release(databasePath);
+    }
+
+    private static Takebank Open(IFileSystem fs, IClock clock, string projectRoot, bool scratch)
     {
         ArgumentNullException.ThrowIfNull(fs);
         ArgumentNullException.ThrowIfNull(clock);
-        Takebank bank = new(fs, clock, projectRoot, false);
+        Takebank bank = new(fs, clock, projectRoot, false, scratch);
         fs.CreateDirectory(Path.Combine(projectRoot, ProjectLayout.AmpleFolder));
         foreach (string folder in new[] { "data", "takes", "tmp" })
         {
@@ -51,7 +76,7 @@ public sealed partial class Takebank
         }
 
         fs.CreateDirectory(bank.Ample("takes", "plans"));
-        using SqliteConnection connection = TakeDatabase.Open(bank.databasePath);
+        using SqliteConnection connection = TakeDatabase.Open(bank.databasePath, scratch);
         TakeDatabase.Initialize(connection);
         return bank;
     }
@@ -104,7 +129,8 @@ public sealed partial class Takebank
     {
         EnsureWritable();
         ArgumentNullException.ThrowIfNull(data);
-        string temp = TempFor();
+        string? into = ChooseRoot();
+        string temp = TempFor(into);
         using IncrementalHash hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
         long size = 0;
         try
@@ -129,7 +155,7 @@ public sealed partial class Takebank
                 temp = Compress(temp);
             }
 
-            PublishData(temp, dataId, size, exists);
+            PublishData(temp, dataId, size, exists, into);
             return dataId;
         }
         catch
@@ -140,9 +166,9 @@ public sealed partial class Takebank
     }
 
     /// <summary>Puts a finished temp file in its place under the data id (or drops it when the content is already there) and records the blob.</summary>
-    private void PublishData(string temp, string dataId, long size, bool exists)
+    private void PublishData(string temp, string dataId, long size, bool exists, string? into)
     {
-        string target = WritePath(dataId);
+        string target = WritePath(dataId, into);
         if (exists)
         {
             TryDelete(temp);
@@ -161,6 +187,7 @@ public sealed partial class Takebank
             }
 
             fs.FlushDirectory(Path.GetDirectoryName(target)!);
+            if (into is not null) DataRoots.Wrote(Path.GetDirectoryName(into)!, File.Exists(target) ? new FileInfo(target).Length : size);
         }
 
         Run(c =>
@@ -174,15 +201,16 @@ public sealed partial class Takebank
     /// Stores a buffer that is in memory already, by content, with the same id as the stream path. A blob that is there is not written again, and under compressed storage a new WAV is packed
     /// straight into its one durable temp file: no plain copy is written and read back first (issue 297).
     /// </summary>
-    public ValueTask<string> PutBufferAsync(ReadOnlyMemory<byte> data, CancellationToken cancellationToken = default) => PutBufferAsync(data, TakeStore.AsConfigured, cancellationToken);
+    public ValueTask<string> PutBufferAsync(ReadOnlyMemory<byte> data, CancellationToken cancellationToken = default) =>
+        PutBufferAsync(data, TakeStore.AsConfigured, cancellationToken, into: ChooseRoot());
 
-    private async ValueTask<string> PutBufferAsync(ReadOnlyMemory<byte> data, TakeStore store, CancellationToken cancellationToken)
+    private async ValueTask<string> PutBufferAsync(ReadOnlyMemory<byte> data, TakeStore store, CancellationToken cancellationToken, string? knownId = null, string? into = null)
     {
         EnsureWritable();
         cancellationToken.ThrowIfCancellationRequested();
-        string dataId = "sha256:" + Convert.ToHexStringLower(SHA256.HashData(data.Span));
+        string dataId = knownId ?? IdOf(data.Span);
         bool exists = fs.FileExists(DataPath(dataId));
-        string temp = TempFor();
+        string temp = TempFor(into);
         try
         {
             if (!exists)
@@ -192,6 +220,7 @@ public sealed partial class Takebank
                 await using Stream output = Writer(store, temp);
                 if (pack)
                 {
+                    MarkCodec(data.Span);
                     TakeCodec.Encode(data.Span, output);
                 }
                 else
@@ -200,7 +229,7 @@ public sealed partial class Takebank
                 }
             }
 
-            PublishData(temp, dataId, data.Length, exists);
+            PublishData(temp, dataId, data.Length, exists, into);
             return dataId;
         }
         catch
@@ -215,6 +244,7 @@ public sealed partial class Takebank
     /// <returns>True when the file starts the container; false when it is plain or missing.</returns>
     public bool IsPackedData(string dataId)
     {
+        if (PendingTakes.HasData(pendingKey, dataId)) return false;   // still in memory, as it was rendered
         string path = DataPath(dataId);
         if (!fs.FileExists(path)) return false;
         using Stream raw = fs.OpenRead(path);
@@ -227,6 +257,7 @@ public sealed partial class Takebank
     /// <exception cref="AmpleException">AMP5221 when the file is missing.</exception>
     public Stream OpenData(string dataId)
     {
+        if (PendingTakes.OpenData(pendingKey, dataId) is { } pending) return pending;   // rendered, not written yet (plan D step 6)
         string path = DataPath(dataId);
         if (!fs.FileExists(path))
         {
@@ -261,6 +292,7 @@ public sealed partial class Takebank
     {
         ArgumentNullException.ThrowIfNull(createScratch);
         cancellationToken.ThrowIfCancellationRequested();
+        if (PendingTakes.OpenData(pendingKey, dataId) is { } pending) return pending;   // rendered, not written yet: plain bytes in memory
         string path = DataPath(dataId);
         if (!fs.FileExists(path)) throw new AmpleException("AMP5221", $"The data {dataId} is not on disk.");
         Stream raw = fs.OpenRead(path);
@@ -309,6 +341,7 @@ public sealed partial class Takebank
         string packed = path + ".z" + AtomicFile.TempSuffix;
         try
         {
+            MarkCodec(plain);
             using (Stream output = fs.CreateDurableWriteStream(packed))
             {
                 TakeCodec.Encode(plain, output);
@@ -417,6 +450,7 @@ public sealed partial class Takebank
         }
 
         string packed = plainFile + ".z";
+        MarkCodec(plain);
         using (Stream output = fs.CreateDurableWriteStream(packed))
         {
             TakeCodec.Encode(plain, output);
@@ -433,8 +467,10 @@ public sealed partial class Takebank
         return json is null ? throw new AmpleException("AMP5223", $"There is no plan {planId}.") : new StoredPlan(planId, json, PlanCanonical.Parse(json));
     }
 
-    /// <summary>Gets a take.</summary>
-    public TakeRecord GetTake(string takeId) => Run(c =>
+    /// <summary>Gets a take (one that is rendered and not written yet too, plan D step 6).</summary>
+    public TakeRecord GetTake(string takeId) => PendingTakes.Take(pendingKey, takeId) ?? StoredTake(takeId);
+
+    private TakeRecord StoredTake(string takeId) => Run(c =>
     {
         using SqliteCommand cmd = c.CreateCommand();
         cmd.CommandText = "SELECT take_id, plan_id, created_at, meta_json, tombstoned, tombstone_reason FROM takes WHERE take_id = $id";
@@ -631,6 +667,8 @@ public sealed partial class Takebank
             dataFolders.Add(custom);
         }
 
+        dataFolders.AddRange(StorageSettings.Load(root).ExtraRoots.Select(x => DataRoots.FolderOf(x, root)));
+
         foreach (string dir in dataFolders.Where(fs.DirectoryExists).SelectMany(fs.GetDirectories))
         {
             foreach (string file in fs.GetFiles(dir))
@@ -713,6 +751,11 @@ public sealed partial class Takebank
     public void RemoveData(string dataId)
     {
         EnsureWritable();
+        if (PendingTakes.HasData(pendingKey, dataId))
+        {
+            return;   // a take on its way to the writer names this content (plan D step 6): its write may find the file there and not write it again
+        }
+
         if (IsOwnedBySegment(dataId))
         {
             return;   // a Pulse segment of the cache owns this content too (dedup): the cache frees it when it evicts the segment
@@ -734,6 +777,11 @@ public sealed partial class Takebank
     public void RemoveDataOfDroppedTakes(string dataId, string? archiveFolder)
     {
         EnsureWritable();
+        if (PendingTakes.HasData(pendingKey, dataId))
+        {
+            return;   // a take on its way to the writer names this content (plan D step 6): its write may find the file there and not write it again
+        }
+
         if (IsOwnedBySegment(dataId))
         {
             return;   // a Pulse segment of the cache owns this content too (dedup): the cache frees it when it evicts the segment
@@ -812,7 +860,7 @@ public sealed partial class Takebank
     }
 
     /// <summary>Determines whether a blob is on disk.</summary>
-    public bool DataExists(string dataId) => fs.FileExists(DataPath(dataId));
+    public bool DataExists(string dataId) => PendingTakes.HasData(pendingKey, dataId) || fs.FileExists(DataPath(dataId));
 
     /// <summary>Gets the size in bytes of the data of one take.</summary>
     public long SizeOfTake(string takeId) => Run(c => (long)(Scalar(c, "SELECT COALESCE(SUM(d.size), 0) FROM (SELECT DISTINCT data_id FROM take_data WHERE take_id = $id) x JOIN data d ON d.data_id = x.data_id", ("$id", takeId)) ?? 0L));
@@ -820,11 +868,26 @@ public sealed partial class Takebank
     /// <summary>Gets the size in bytes of all distinct data used by the takes of one block.</summary>
     public long SizeOfBlock(string blockUuid) => Run(c => (long)(Scalar(c, "SELECT COALESCE(SUM(d.size), 0) FROM (SELECT DISTINCT td.data_id FROM take_data td JOIN takes t ON t.take_id = td.take_id JOIN plans p ON p.plan_id = t.plan_id WHERE p.block_uuid = $b) x JOIN data d ON d.data_id = x.data_id", ("$b", blockUuid)) ?? 0L));
 
+    private volatile bool codecMarked;
+
+    // a container with more than two planes is read only by this AMPLE and newer: before the first one is written the bank says so in schema_parts, so an
+    // older AMPLE refuses the project with AMP5206 instead of failing on every packed take (plan D step 4b, 2026-12-19)
+    private void MarkCodec(ReadOnlySpan<byte> plain)
+    {
+        if (codecMarked || TakeCodec.Planes(plain) == 2)
+        {
+            return;
+        }
+
+        Run(c => Exec(c, null, "INSERT OR IGNORE INTO schema_parts (part, version) VALUES ('take_codec', 2)"));
+        codecMarked = true;
+    }
+
     /// <summary>Opens a raw connection to the database (for tests and for later chunks).</summary>
     internal SqliteConnection OpenConnection()
     {
         EnsureWritable();
-        return TakeDatabase.Open(databasePath);
+        return TakeDatabase.Open(databasePath, scratch);
     }
 
     // between the write of a commit's data and its take_data rows no row names the file yet, and a write that finds the file there does not write it again:
@@ -836,6 +899,11 @@ public sealed partial class Takebank
         CancellationToken cancellationToken)
     {
         EnsureWritable();
+        if (Prepare(attempt, planId, outputs, metaJson) is { } prepared)
+        {
+            return await PersistAsync(prepared, store, ChooseRoot(), cancellationToken).ConfigureAwait(false);
+        }
+
         lock (commitGate) commitsRunning++;
         try
         {
@@ -846,6 +914,74 @@ public sealed partial class Takebank
             lock (commitGate) commitsRunning--;
         }
     }
+
+    /// <summary>
+    /// The part of a commit that runs on the render worker (plan D step 6): hashes every output once (aliased roles share one hash) and works out the take id,
+    /// without a write. Null when an output is not a buffer in memory (a stream is hashed while it is written).
+    /// </summary>
+    internal PreparedTake? Prepare(Guid attempt, string planId, IReadOnlyList<(string Role, Stream Data)> outputs, string metaJson)
+    {
+        EnsureWritable();
+        List<TakeDataRef> refs = [];
+        Dictionary<string, ReadOnlyMemory<byte>> buffers = new(StringComparer.Ordinal);
+        List<(byte[] Buffer, int Offset, int Count, string Id)> seen = [];
+        foreach ((string role, Stream data) in outputs)
+        {
+            if (data is not MemoryStream ms || !ms.TryGetBuffer(out ArraySegment<byte> seg) || seg.Array is not { } array || ms.Position != 0) return null;
+            (byte[] Buffer, int Offset, int Count, string Id) known = seen.FirstOrDefault(
+                s => ReferenceEquals(s.Buffer, array) && s.Offset == seg.Offset && s.Count == seg.Count);
+            if (known.Id is null)
+            {
+                ReadOnlyMemory<byte> bytes = new(array, seg.Offset, seg.Count);
+                known = (array, seg.Offset, seg.Count, IdOf(bytes.Span));
+                seen.Add(known);
+                buffers[known.Id] = bytes;
+            }
+
+            refs.Add(new TakeDataRef(role, known.Id));
+        }
+
+        return new PreparedTake(attempt, planId, TakeIdOf(planId, refs), refs, buffers, CanonicalMeta(metaJson), Now());
+    }
+
+    /// <summary>
+    /// The part of a commit that writes (plan D step 6, on the writer or at once): every data file, then the take rows in one transaction, then the take file.
+    /// While it runs the segment clean-up removes no data file (<see cref="commitGate"/>).
+    /// </summary>
+    /// <param name="take">The prepared take.</param>
+    /// <param name="store">How the data is stored.</param>
+    /// <param name="into">The extra take folder its data goes to (<see cref="ChooseRoot"/>), or null for the project's own.</param>
+    /// <param name="cancellationToken">Stops the write.</param>
+    internal async ValueTask<TakeRecord> PersistAsync(PreparedTake take, TakeStore store, string? into, CancellationToken cancellationToken)
+    {
+        EnsureWritable();
+        lock (commitGate) commitsRunning++;
+        try
+        {
+            foreach ((string id, ReadOnlyMemory<byte> bytes) in take.Buffers)
+            {
+                await PutBufferAsync(bytes, store, cancellationToken, id, into).ConfigureAwait(false);
+            }
+
+            await WriteTakeAsync(take.Attempt, take.PlanId, take.TakeId, take.Refs, take.Meta, take.Created, cancellationToken).ConfigureAwait(false);
+            return StoredTake(take.TakeId);
+        }
+        finally
+        {
+            lock (commitGate) commitsRunning--;
+        }
+    }
+
+    /// <summary>Adds a prepared take to the pending-takes table, so every reader in the process finds it before it is written.</summary>
+    internal void HoldPending(PreparedTake take) => PendingTakes.Add(pendingKey, take);
+
+    /// <summary>Takes a prepared take out of the pending-takes table (after its rows are in, or when it is dropped).</summary>
+    internal void ReleasePending(PreparedTake take) => PendingTakes.Remove(pendingKey, take);
+
+    /// <summary>Gets how many takes of this takebank wait for the writer.</summary>
+    internal int PendingCount => PendingTakes.Count(pendingKey);
+
+    private static string IdOf(ReadOnlySpan<byte> data) => "sha256:" + Convert.ToHexStringLower(SHA256.HashData(data));
 
     private async ValueTask<TakeRecord> CommitDataAsync(Guid attempt, string planId, IReadOnlyList<(string Role, Stream Data)> outputs, string metaJson, TakeStore store,
         CancellationToken cancellationToken)
@@ -866,7 +1002,7 @@ public sealed partial class Takebank
                 }
 
                 // the buffer is hashed and written once, packed directly when storage is compressed (issue 297)
-                string id = await PutBufferAsync(new ReadOnlyMemory<byte>(array, seg.Offset, seg.Count), store, cancellationToken).ConfigureAwait(false);
+                string id = await PutBufferAsync(new ReadOnlyMemory<byte>(array, seg.Offset, seg.Count), store, cancellationToken, into: ChooseRoot()).ConfigureAwait(false);
                 stored.Add((array, seg.Offset, seg.Count, id));
                 refs.Add(new TakeDataRef(role, id));
                 continue;
@@ -877,7 +1013,14 @@ public sealed partial class Takebank
 
         string meta = CanonicalMeta(metaJson);
         string takeId = TakeIdOf(planId, refs);
-        string now = Now();
+        await WriteTakeAsync(attempt, planId, takeId, refs, meta, Now(), cancellationToken).ConfigureAwait(false);
+        return GetTake(takeId);
+    }
+
+    /// <summary>Writes the rows of a take (its data rows are in already) and completes its attempt in one transaction, then its take file.</summary>
+    private async ValueTask WriteTakeAsync(Guid attempt, string planId, string takeId, IReadOnlyList<TakeDataRef> refs, string meta, string now,
+        CancellationToken cancellationToken)
+    {
         Run(c =>
         {
             using SqliteTransaction tx = c.BeginTransaction();
@@ -898,8 +1041,6 @@ public sealed partial class Takebank
             string json = JsonSerializer.Serialize(new { takeId, planId, created = now, data = refs.Select(r => new { role = r.Role, dataId = r.DataId }), meta = JsonDocument.Parse(meta).RootElement });
             await AtomicFile.WriteTextAsync(fs, takeFile, json + "\n", cancellationToken).ConfigureAwait(false);
         }
-
-        return GetTake(takeId);
     }
 
     internal void Finish(Guid attempt, string outcome, string reason) => Run(c => Exec(c, null, "UPDATE attempts SET outcome = $o, reason = $r WHERE attempt_id = $a AND outcome = 'started'", ("$o", outcome), ("$r", reason), ("$a", attempt.ToString("D"))));
@@ -930,9 +1071,15 @@ public sealed partial class Takebank
     /// A new temp file for data on its way in, on the drive it is written to (<see cref="WritePath"/>): the move into place is then a rename, never a
     /// copy of every byte to another drive (plan D step 1, 2026-12-19). With a data path elsewhere it is <c>&lt;data path&gt;/tmp</c>.
     /// </summary>
-    internal string TempFor()
+    internal string TempFor(string? into = null)
     {
         string name = Guid.NewGuid().ToString("N") + AtomicFile.TempSuffix;
+        if (into is not null)
+        {
+            fs.CreateDirectory(Path.Combine(into, "tmp"));
+            return Path.Combine(into, "tmp", name);
+        }
+
         string configured = StorageSettings.Load(root).DataPath ?? string.Empty;
         if (configured.Length == 0 || !fs.DirectoryExists(Path.GetFullPath(configured)))
         {
@@ -944,10 +1091,38 @@ public sealed partial class Takebank
         return Path.Combine(folder, name);
     }
 
-    /// <summary>Gets where new data is written: the data path of the project's storage options, else <c>.ample/data</c>.</summary>
-    private string WritePath(string dataId)
+    /// <summary>The folder new data goes to (its disk picks the writer, plan D step 7): the data path when it is set and reachable, else <c>.ample/data</c>.</summary>
+    internal string WriteFolder()
+    {
+        string configured = StorageSettings.Load(root).DataPath ?? string.Empty;
+        return configured.Length > 0 && Directory.Exists(Path.GetFullPath(configured)) ? Path.GetFullPath(configured) : Ample("data");
+    }
+
+    /// <summary>
+    /// The take folder new data goes to (plan D step 8): of the project's own (<see cref="WriteFolder"/>) and the extra folders with room, the one whose
+    /// disk has the fewest writes running or waiting; null for the project's own. A matter of speed only: the folder never enters an id.
+    /// </summary>
+    internal string? ChooseRoot()
+    {
+        IReadOnlyList<DataRoot> extras = StorageSettings.Load(root).ExtraRoots;
+        if (extras.Count == 0) return null;
+        string own = WriteFolder();
+        global::Ample.Storage.Disks.TakeWriterPool pool = Writers;
+        List<DataRoots.Candidate> candidates = [new(own, DataRoots.FreeBytes(own) is not { } f || f >= DataRoots.FreeFloorBytes, pool.Waiting(own))];
+        foreach (DataRoot extra in extras)
+        {
+            if (DataRoots.HasRoom(extra)) candidates.Add(new(DataRoots.FolderOf(extra, root), true, pool.Waiting(extra.Path)));
+        }
+
+        string chosen = DataRoots.Pick(candidates);
+        return ReferenceEquals(chosen, own) ? null : chosen;
+    }
+
+    /// <summary>Gets where new data is written: an extra take folder when one was chosen, else the data path of the project's storage options, else <c>.ample/data</c>.</summary>
+    private string WritePath(string dataId, string? into)
     {
         string hex = HexOf(dataId);
+        if (into is not null) return Path.Combine(into, hex[..2], hex);
         string configured = StorageSettings.Load(root).DataPath ?? string.Empty;
         if (configured.Length == 0)
         {
@@ -999,6 +1174,16 @@ public sealed partial class Takebank
             }
         }
 
+        // the extra take folders (plan D step 8); one that is not there is a miss
+        foreach (DataRoot extra in settings.ExtraRoots)
+        {
+            string there = Path.Combine(DataRoots.FolderOf(extra, root), hex[..2], hex);
+            if (fs.FileExists(there))
+            {
+                return there;
+            }
+        }
+
         string own = Ample("data", hex[..2], hex);
         return configured.Length > 0 && !fs.FileExists(own) ? Path.Combine(Path.GetFullPath(configured), hex[..2], hex) : own;
     }
@@ -1044,7 +1229,7 @@ public sealed partial class Takebank
     {
         try
         {
-            using SqliteConnection c = readOnly ? TakeDatabase.OpenReadOnly(databasePath) : TakeDatabase.Open(databasePath);
+            using SqliteConnection c = readOnly ? TakeDatabase.OpenReadOnly(databasePath) : TakeDatabase.Open(databasePath, scratch);
             return action(c);
         }
         catch (SqliteException ex)
@@ -1166,30 +1351,83 @@ public sealed class TakeTicket
         {
             return await bank.CommitAsync(AttemptId, PlanId, outputs, metaJson, store, cancellationToken).ConfigureAwait(false);
         }
-        catch (Exception ex)
+        catch (Exception ex) when (Failed(ex) is { } said)
         {
-            commitFailed = true;
-            // a stop during the commit is a cancelled attempt, as a stop during the render is; commitFailed keeps the build's own Cancel/Fail call after it a no-op
-            if (ex is OperationCanceledException) bank.Finish(AttemptId, "cancelled", "the commit was cancelled");
-            else bank.Finish(AttemptId, "failed", "the commit did not complete");
-
-            // a full disk or an unwritable folder says so (AMP5600, AMP5601) instead of a bare IO error
-            if (ex is IOException io && !(ex is FileNotFoundException))
-            {
-                const int DiskFull = 0x70, HandleDiskFull = 0x27;
-                int code = io.HResult & 0xFFFF;
-                throw new AmpleException(code is DiskFull or HandleDiskFull ? "AMP5600" : "AMP5601", code is DiskFull or HandleDiskFull
-                    ? "There is not enough free space on the drive of the takebank to store this take. Free space or clean up takes (Storage panel)."
-                    : "The take could not be stored: " + io.Message, io);
-            }
-
-            if (ex is UnauthorizedAccessException denied)
-            {
-                throw new AmpleException("AMP5601", "The take could not be stored: " + denied.Message, denied);
-            }
-
-            throw;
+            throw said;
         }
+    }
+
+    /// <summary>
+    /// Commits behind the caller (plan D step 6): the outputs are hashed here and the take id is known at once; the bytes stay in memory, where every reader of
+    /// the process finds them (<see cref="Takebank.OpenData"/>, <see cref="Takebank.GetTake"/>), until the writer has written them and the rows. A write that
+    /// has not started when the token is cancelled is dropped (the attempt is cancelled); one that has started finishes.
+    /// </summary>
+    /// <param name="outputs">Role and content of each output: buffers in memory (a <see cref="MemoryStream"/> that exposes its buffer, at position 0).</param>
+    /// <param name="metaJson">Free metadata as JSON text.</param>
+    /// <param name="store">How the data is stored.</param>
+    /// <param name="beforeWrite">A seam for tests: awaited before the write takes its turn; null for none.</param>
+    /// <param name="cancellationToken">Drops the write while it waits.</param>
+    /// <returns>
+    /// The take id and the write, or null when an output is not a buffer
+    /// (then <see cref="CommitAsync(IReadOnlyList{ValueTuple{string, Stream}}, string, TakeStore, CancellationToken)"/>).
+    /// </returns>
+    public PendingCommit? CommitBehind(IReadOnlyList<(string Role, Stream Data)> outputs, string metaJson, TakeStore store, Func<Task>? beforeWrite,
+        CancellationToken cancellationToken)
+    {
+        if (bank.Prepare(AttemptId, PlanId, outputs, metaJson) is not { } prepared) return null;
+        Claim();
+        bank.HoldPending(prepared);
+        PendingCommit pending = new(prepared.TakeId);
+        pending.Written = Task.Run(async () =>
+        {
+            try
+            {
+                if (beforeWrite is not null) await beforeWrite().ConfigureAwait(false);
+                string? into = bank.ChooseRoot();
+                return await bank.Writers.RunAsync(into ?? bank.WriteFolder(), async () =>
+                {
+                    long start = System.Diagnostics.Stopwatch.GetTimestamp();
+                    TakeRecord written = await bank.PersistAsync(prepared, store, into, CancellationToken.None).ConfigureAwait(false);
+                    pending.WriteSeconds = System.Diagnostics.Stopwatch.GetElapsedTime(start).TotalSeconds;
+                    return written;
+                }, cancellationToken).ConfigureAwait(false);
+            }
+            catch (Exception ex) when (Failed(ex) is { } said)
+            {
+                throw said;
+            }
+            finally
+            {
+                bank.ReleasePending(prepared);
+            }
+        }, CancellationToken.None);
+        return pending;
+    }
+
+    /// <summary>Records a commit that did not complete on its attempt, and gives the exception to throw: a known one for a full disk or a folder it may not write.</summary>
+    private AmpleException? Failed(Exception ex)
+    {
+        commitFailed = true;
+        // a stop during the commit is a cancelled attempt, as a stop during the render is; commitFailed keeps the build's own Cancel/Fail call after it a no-op
+        if (ex is OperationCanceledException) bank.Finish(AttemptId, "cancelled", "the commit was cancelled");
+        else bank.Finish(AttemptId, "failed", "the commit did not complete");
+
+        // a full disk or an unwritable folder says so (AMP5600, AMP5601) instead of a bare IO error
+        if (ex is IOException io && !(ex is FileNotFoundException))
+        {
+            const int DiskFull = 0x70, HandleDiskFull = 0x27;
+            int code = io.HResult & 0xFFFF;
+            return new AmpleException(code is DiskFull or HandleDiskFull ? "AMP5600" : "AMP5601", code is DiskFull or HandleDiskFull
+                ? "There is not enough free space on the drive of the takebank to store this take. Free space or clean up takes (Storage panel)."
+                : "The take could not be stored: " + io.Message, io);
+        }
+
+        if (ex is UnauthorizedAccessException denied)
+        {
+            return new AmpleException("AMP5601", "The take could not be stored: " + denied.Message, denied);
+        }
+
+        return null;   // as it is
     }
 
     /// <summary>Records that the render failed. The plan stays, with the reason.</summary>
@@ -1228,6 +1466,24 @@ public sealed class TakeTicket
 
         finished = true;
     }
+}
+
+/// <summary>A take that is committed behind its caller (<see cref="TakeTicket.CommitBehind"/>): its id at once, its write later.</summary>
+/// <param name="TakeId">The take id.</param>
+public sealed record PendingCommit(string TakeId)
+{
+    // no failed task as a start value: nobody waits for the one that is replaced, so each write left an "unobserved task" in the error log
+    private Task<TakeRecord>? written;
+
+    /// <summary>Gets the write: the stored take, or the error that kept it from being stored (the attempt says so too).</summary>
+    public Task<TakeRecord> Written
+    {
+        get => written ?? throw new InvalidOperationException("not started");
+        internal set => written = value;
+    }
+
+    /// <summary>Gets the seconds the writer spent on this take (its wait for its turn not included); 0 until it is written.</summary>
+    public double WriteSeconds { get; internal set; }
 }
 
 /// <summary>How a commit stores the data of a take.</summary>

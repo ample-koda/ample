@@ -6,6 +6,8 @@ namespace Ample.Language;
 /// Reads the first line of a song: <c>composition "name" { ample 2  takes float  tempo 120  meter 3/4  master-seed 7 }</c>. The settings in the braces may come in any order
 /// (owner, 2026-11-24: "meter 3/4" written after the master-seed made the whole line unreadable, and the song fell back to the default tempo); each may appear once,
 /// tempo and master-seed are required, ample, takes and meter are optional. The parser and the formatter both read the line here (the formatter writes the usual order).
+/// From ample 4 on a tempo and a meter may be written again with the place where they begin (<c>tempo 140 at 17</c>, <c>tempo 90 at 33 over 4</c>,
+/// <c>meter 7/8 at 9</c>): see <see cref="SongTimeline"/>.
 /// </summary>
 public static partial class CompositionLine
 {
@@ -25,13 +27,39 @@ public static partial class CompositionLine
     /// <param name="Features">What is written inside <c>features { ... }</c> in the braces, or null: the feature switches of the song, as in a <c>features</c> line.</param>
     /// <param name="FeaturesIndex">The column of the text inside the features braces, or -1.</param>
     public sealed record Parts(string Word, string Name, string Tempo, string Seed, string? Ample, int AmpleIndex, string? MeterTop, string? MeterBottom, string? Takes = null, int TakesIndex = -1,
-        string? Strict = null, int StrictIndex = -1, string? Features = null, int FeaturesIndex = -1);
+        string? Strict = null, int StrictIndex = -1, string? Features = null, int FeaturesIndex = -1)
+    {
+        /// <summary>Gets the later tempos and meters of the line (the entries with <c>at</c>), as written and in the order of the line.</summary>
+        public IReadOnlyList<TimelineText> Timeline { get; init; } = [];
+
+        /// <summary>Gets the column of the tempo at bar 1 in the line (0-based), or -1: what changes only the number uses it.</summary>
+        public int TempoIndex { get; init; } = -1;
+    }
+
+    /// <summary>One entry of the timeline as written.</summary>
+    /// <param name="Key">tempo or meter.</param>
+    /// <param name="Value">What follows the word, for example <c>140 at 17</c>.</param>
+    /// <param name="Index">The column of the value in the line (0-based).</param>
+    public readonly record struct TimelineText(string Key, string Value, int Index)
+    {
+        /// <summary>The entry with one space between its words.</summary>
+        /// <returns>The text.</returns>
+        public override string ToString() => Key + " " + string.Join(' ', Value.Split([' ', '\t'], StringSplitOptions.RemoveEmptyEntries));
+    }
+
+    // where a later tempo or meter begins, and how many bars a tempo takes to get there: read as words here, checked in SongTimeline
+    private const string Place = "(?:[ \\t]+at[ \\t]+[0-9.:/+-]+(?:[ \\t]+over[ \\t]+[0-9.]+)?)?";
+
+    // one entry of a timeline block
+    [GeneratedRegex("^(?<key>tempo|meter)\\s+(?<value>[0-9./]+" + Place + ")\\s*;?\\s*$", RegexOptions.None, matchTimeoutMilliseconds: 2000)]
+    private static partial Regex Entry();
 
     [GeneratedRegex("^(project|composition)\\s*(\"(?:[^\"\\\\]|\\\\.)*\")\\s*\\{(?<body>.*)\\}\\s*$", RegexOptions.None, matchTimeoutMilliseconds: 2000)]
     private static partial Regex Shape();
 
     [GeneratedRegex(
-        "\\G[\\s;]*(?:(?<key>ample)\\s+(?<value>\\d+)|(?<key>tempo)\\s+(?<value>\\d+(?:\\.\\d+)?)|(?<key>meter)\\s+(?<value>\\d+/\\d+)|(?<key>master-seed)\\s+(?<value>\\d+)"
+        "\\G[\\s;]*(?:(?<key>ample)\\s+(?<value>\\d+)|(?<key>tempo)\\s+(?<value>\\d+(?:\\.\\d+)?" + Place + ")|(?<key>meter)\\s+(?<value>\\d+/\\d+" + Place + ")"
+            + "|(?<key>master-seed)\\s+(?<value>\\d+)"
             + "|(?<key>takes)\\s+(?<value>[A-Za-z0-9-]+(?:[ \\t]+ample-legacy-v[0-9][0-9.]*)?)"
             + "|(?<key>strict)\\s+(?<value>[A-Za-z0-9-]+)|(?<key>features)\\s*\\{(?<value>[^{}]*)\\})"
             + "(?=[\\s;]|$)",
@@ -44,7 +72,7 @@ public static partial class CompositionLine
     /// <param name="requireSpace">True for the parser (a space after the word, as before); the formatter also reads <c>composition"x"</c>.</param>
     public static Parts? Read(string line, bool requireSpace = true)
     {
-        if (Settings(line, requireSpace) is not var (shape, found)) return null;
+        if (Settings(line, requireSpace) is not var (shape, found, timeline)) return null;
         if (!found.TryGetValue("tempo", out (string Value, int Index) tempo) || !found.TryGetValue("master-seed", out (string Value, int Index) seed)) return null;
         string? meter = found.TryGetValue("meter", out (string Value, int Index) m) ? m.Value : null;
         (string Value, int Index)? ample = found.TryGetValue("ample", out (string Value, int Index) a) ? a : null;
@@ -65,7 +93,19 @@ public static partial class CompositionLine
             strict?.Value,
             strict?.Index ?? -1,
             features?.Value,
-            features?.Index ?? -1);
+            features?.Index ?? -1)
+        { Timeline = timeline, TempoIndex = tempo.Index };
+    }
+
+    /// <summary>Reads a line of a <c>timeline { }</c> block: <c>tempo 140 at 17</c> or <c>meter 7/8 at 9</c>; null when it is something else.</summary>
+    /// <param name="line">The line as written, without its comment.</param>
+    /// <returns>The entry with its column in the line, or null.</returns>
+    public static TimelineText? ReadEntry(string line)
+    {
+        ArgumentNullException.ThrowIfNull(line);
+        string trimmed = line.TrimStart();
+        Match m = Entry().Match(trimmed);
+        return m.Success ? new TimelineText(m.Groups["key"].Value, m.Groups["value"].Value, line.Length - trimmed.Length + m.Groups["value"].Index) : null;
     }
 
     /// <summary>
@@ -75,7 +115,7 @@ public static partial class CompositionLine
     /// <param name="line">The line (already trimmed).</param>
     public static IReadOnlyList<string>? Missing(string line)
     {
-        if (Settings(line, true) is not var (_, found)) return null;
+        if (Settings(line, true) is not var (_, found, _)) return null;
         return [.. Required.Where(key => !found.ContainsKey(key))];
     }
 
@@ -87,13 +127,14 @@ public static partial class CompositionLine
     public static string StartValue(string key) => key == "tempo" ? "92" : "424242";
 
     // the shape of the line and its settings (value and column), or null: no composition line, a setting that is not known or one given twice
-    private static (Match Shape, Dictionary<string, (string Value, int Index)> Found)? Settings(string line, bool requireSpace)
+    private static (Match Shape, Dictionary<string, (string Value, int Index)> Found, List<TimelineText> Timeline)? Settings(string line, bool requireSpace)
     {
         Match shape = Shape().Match(line);
         if (!shape.Success) return null;
         if (requireSpace && shape.Groups[2].Index == shape.Groups[1].Length) return null;
         Group body = shape.Groups["body"];
         Dictionary<string, (string Value, int Index)> found = new(StringComparer.Ordinal);
+        List<TimelineText> timeline = [];
         int at = 0;
         string text = body.Value;
         while (true)
@@ -101,14 +142,25 @@ public static partial class CompositionLine
             Match setting = Setting().Match(text, at);
             if (!setting.Success) break;
             string key = setting.Groups["key"].Value;
-            if (!found.TryAdd(key, (setting.Groups["value"].Value, body.Index + setting.Groups["value"].Index))) return null;   // given twice
+            string value = setting.Groups["value"].Value;
+            int column = body.Index + setting.Groups["value"].Index;
+            // only an entry with a place has an "a" in its value (digits, points and a slash otherwise)
+            if (key is "tempo" or "meter" && value.Contains('a', StringComparison.Ordinal))
+            {
+                timeline.Add(new TimelineText(key, value, column));
+            }
+            else if (!found.TryAdd(key, (value, column)))
+            {
+                return null;   // given twice
+            }
+
             at = setting.Index + setting.Length;
         }
 
-        return text[at..].Trim(' ', '\t', ';').Length > 0 ? null : (shape, found);
+        return text[at..].Trim(' ', '\t', ';').Length > 0 ? null : (shape, found, timeline);
     }
 
-    /// <summary>Writes the line in the usual order: ample, takes, strict, tempo, meter, master-seed.</summary>
+    /// <summary>Writes the line in the usual order: ample, takes, strict, tempo with its later tempos, meter with its later meters, master-seed.</summary>
     /// <param name="parts">What the line says.</param>
     public static string Format(Parts parts)
     {
@@ -117,6 +169,9 @@ public static partial class CompositionLine
         string takes = parts.Takes is null ? string.Empty : "takes " + parts.Takes + "  ";
         string strict = parts.Strict is null ? string.Empty : "strict " + parts.Strict + "  ";
         string features = parts.Features is null ? string.Empty : "  features { " + parts.Features.Trim() + " }";
-        return $"{parts.Word} {parts.Name} {{ {ample}{takes}{strict}tempo {parts.Tempo}  {meter}master-seed {parts.Seed}{features} }}";
+        return $"{parts.Word} {parts.Name} {{ {ample}{takes}{strict}tempo {parts.Tempo}  {Later("tempo")}{meter}{Later("meter")}master-seed {parts.Seed}{features} }}";
+
+        // the entries of a kind in the order they are written
+        string Later(string key) => string.Concat(parts.Timeline.Where(t => t.Key == key).Select(t => t + "  "));
     }
 }

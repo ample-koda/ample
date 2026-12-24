@@ -207,9 +207,18 @@ public sealed class BlockGraph
     {
         ArgumentNullException.ThrowIfNull(nodes);
         HashSet<string> left = [.. nodes.Select(n => n.Name)];
+        Dictionary<string, BlockBadge> kept = new(StringComparer.Ordinal);
+        foreach (GraphNode node in nodes)
+        {
+            // a closed group card adds up the badges of its blocks (made here, once per showing of the board, not while drawing)
+            // (a graph that already shows the group keeps the group's own badge: its blocks are not in it)
+            BlockBadge? badge = (node.Type == GroupCardType ? BlockBadges.ForGroup(node.GroupMembers, Badges) : null) ?? Badges.GetValueOrDefault(node.Name);
+            if (badge is not null) kept[node.Name] = badge;
+        }
+
         return new BlockGraph(nodes, links ?? [], [.. UnconnectedBlocks.Where(left.Contains)])
         {
-            Badges = Badges.Where(b => left.Contains(b.Key)).ToDictionary(b => b.Key, b => b.Value, StringComparer.Ordinal),
+            Badges = kept,
             RealLinks = real ?? new Dictionary<GraphLink, GraphLink>(),
             LinkTips = tips ?? new Dictionary<GraphLink, string>(),
         };
@@ -425,13 +434,14 @@ public sealed class BlockGraph
         if (stem.Length == 0 || !char.IsLetter(stem[0])) stem = "block";
         string name = stem;
         for (int n = 2; taken.Contains(name); n++) name = stem + n.ToString(System.Globalization.CultureInfo.InvariantCulture);
-        return AddedAs(doc, spec, text, type, name, x, y, version);
+        return AddedAs(doc, spec, text, type, name, x, y, version, starter: true);
     }
 
     /// <summary>The song text with a new block of a type under a name the caller chose (free and valid, <see cref="FileBlocks.BlockName"/>), placed at a spot of the board.</summary>
-    public static (string? Text, string? Error, string? Name) AddedAs(AmpleDocument doc, SpecData spec, string text, string type, string name, double x, double y, string? version = null)
+    public static (string? Text, string? Error, string? Name) AddedAs(AmpleDocument doc, SpecData spec, string text, string type, string name, double x, double y,
+        string? version = null, bool starter = false)
     {
-        EditResult added = Edits.AddBlock(doc, spec, type, name, version);
+        EditResult added = Edits.AddBlock(doc, spec, type, name, version, starter);
         if (!added.Ok) return (null, added.Error, null);
         string withBlock = Edits.Apply(text, added.Edits);
         string? placed = Moved(Parser.Parse(withBlock, spec), withBlock, name, Math.Round(x / 10) * 10, Math.Round(y / 10) * 10);   // a new block lands on the grid

@@ -155,16 +155,16 @@ public sealed class ViewData
 }
 
 /// <summary>
-/// The view block of a song read and written exactly as web/lib/view-lines.mjs does it (parseView, writeView, withoutViewText): the one reader and writer of the native
-/// Studio for the groups. The shared corpus spec-tests/view-lines/cases.json is read by both (tests/Ample.Language.Tests/ViewLinesTests.cs and
+/// The view block of a song read exactly as web/lib/view-lines.mjs does it (parseView, withoutViewText); every change of it is an edit of <see cref="ViewEdits"/>.
+/// The shared corpus spec-tests/view-lines/cases.json is read by both (tests/Ample.Language.Tests/ViewLinesTests.cs and
 /// web/lib/test/view-lines.test.mjs). Numbers, quoted texts, whitespace and the order of keys follow JavaScript (JSON.stringify, Number, String.prototype.trim).
 /// Known difference: an <c>id</c>, <c>members</c> or <c>labels</c> line written as a field inside a group is skipped here.
 /// </summary>
 public static partial class ViewLines
 {
-    private const string LegacyGroup = "# view group ";
-    private const string LegacySize = "# view size ";
-    private const string LegacyPin = "# view pin ";
+    internal const string LegacyGroup = "# view group ";
+    internal const string LegacySize = "# view size ";
+    internal const string LegacyPin = "# view pin ";
     private const string JsSpace = "\u0009\u000a\u000b\u000c\u000d\u0020\u00a0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200a\u2028\u2029\u202f\u205f\u3000\ufeff";
 
     private sealed class LineException : Exception
@@ -333,48 +333,13 @@ public static partial class ViewLines
         }
     }
 
-    /// <summary>The song text with its view replaced by these groups, sizes and pins (no block at all when there is nothing to keep).</summary>
-    /// <param name="text">The song text.</param>
-    /// <param name="groups">The groups (a later one with the same id takes the place of the earlier one).</param>
-    /// <param name="sizes">The sizes of blocks.</param>
-    /// <param name="pins">The pinned blocks.</param>
-    /// <param name="more">The sections, line names, order and unread lines to keep (as <see cref="Parse"/> gives them), or null.</param>
-    /// <returns>The new text.</returns>
-    public static string Write(string? text, IEnumerable<ViewGroup>? groups, IEnumerable<KeyValuePair<string, double>>? sizes, IEnumerable<string>? pins, ViewData? more)
-    {
-        List<string> kept = WithoutView(text);
-        while (kept.Count > 0 && JsTrim(kept[^1]).Length == 0) kept.RemoveAt(kept.Count - 1);
-        OrderedDictionary<string, ViewGroup> byId = new(StringComparer.Ordinal);
-        foreach (ViewGroup g in groups ?? []) byId[g.Id] = g;
-        OrderedDictionary<string, double> sized = new(StringComparer.Ordinal);
-        foreach ((string block, double scale) in sizes ?? []) sized[block] = scale;
-        List<string> lines = [];
-        foreach (ViewSection s in (more?.Sections ?? []).OrderBy(s => s.At).ThenBy(s => s.Length))
-        {
-            lines.Add($"  section {JsString(s.Name)} at {NumberText(s.At)} for {NumberText(s.Length)}");
-        }
-
-        foreach ((string block, string name) in JsOrder(more?.LineNames ?? new OrderedDictionary<string, string>())) lines.Add($"  line {Word(block)} {JsString(name)}");
-        if (more?.Order is { Count: > 0 } order) lines.Add("  order " + string.Join(' ', order.Select(Word)));
-        foreach ((_, ViewGroup g) in JsOrder(byId)) lines.AddRange(GroupLines(g));
-        foreach ((string block, double scale) in JsOrder(sized))
-        {
-            if (scale != 0 && !double.IsNaN(scale) && scale != 1) lines.Add($"  size {Word(block)} {NumberText(scale)}");
-        }
-
-        lines.AddRange((pins ?? []).Order(StringComparer.Ordinal).Select(p => $"  pin {Word(p)}"));
-        lines.AddRange((more?.Unread ?? []).Select(row => $"  {row}"));
-        if (lines.Count == 0) return string.Join('\n', kept) + "\n";
-        return string.Join('\n', kept) + "\n\nview {\n" + string.Join('\n', lines) + "\n}\n";
-    }
-
     /// <summary>The song text without its view: two texts that are equal here differ only in what the editors remember, never in what the song sounds like.</summary>
     /// <param name="text">The song text.</param>
     /// <returns>The text without the view block and the older comment lines, without trailing whitespace.</returns>
     public static string WithoutViewText(string? text) => JsTrimEnd(string.Join('\n', WithoutView(text)));
 
     // the lines of one group inside the block: title, one member per line, the other fields as `name json`, the labels as `label <key> <text>`
-    private static List<string> GroupLines(ViewGroup g)
+    internal static List<string> GroupLines(ViewGroup g)
     {
         List<string> lines = [$"  group {Word(g.Id)} {{"];
         if (g.Title is { } title) lines.Add($"    title {JsString(title)}");
@@ -399,7 +364,7 @@ public static partial class ViewLines
             string row = JsTrim(line);
             if (depth > 0)
             {
-                depth += row.EndsWith('{') ? 1 : row == "}" ? -1 : 0;
+                depth += row.StartsWith('#') ? 0 : row.EndsWith('{') ? 1 : row == "}" ? -1 : 0;
                 continue;
             }
 
@@ -596,7 +561,22 @@ public static partial class ViewLines
             ? i
             : null;
 
-    private static List<string> Words(string row) => [.. Token().Matches(row).Select(m => m.Value)];
+    /// <summary>The words of a line of the view block, a quoted one without its quotes and escapes; null when a quoted word cannot be read.</summary>
+    /// <param name="row">The line, without the spaces around it.</param>
+    /// <returns>The words, or null.</returns>
+    internal static List<string>? LineWords(string? row)
+    {
+        try
+        {
+            return [.. Words(row ?? string.Empty).Select(Unword)];
+        }
+        catch (Exception ex) when (ex is JsonException or LineException or ArgumentException or InvalidOperationException)
+        {
+            return null;
+        }
+    }
+
+    internal static List<string> Words(string row) => [.. Token().Matches(row).Select(m => m.Value)];
 
     private static string Unword(string w) => w.StartsWith('"') ? JsonSerializer.Deserialize<string>(w) ?? throw new LineException() : w;
 
@@ -628,7 +608,7 @@ public static partial class ViewLines
     private static partial Regex Token();
 
     [GeneratedRegex("^[A-Za-z][A-Za-z0-9_-]*$", RegexOptions.None, matchTimeoutMilliseconds: 2000)]
-    private static partial Regex Key();
+    internal static partial Regex Key();
 
     [GeneratedRegex("^[A-Za-z0-9_.-]+$", RegexOptions.None, matchTimeoutMilliseconds: 2000)]
     private static partial Regex BareWord();

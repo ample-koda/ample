@@ -1,0 +1,56 @@
+{
+  "about": "Koda on the screen: where it is after hide and show, the line to what it looks at, and the blocks a text names",
+  "twins": [
+    {
+      "csharp": "src/Ample.Serendipity/KodaPresence.cs",
+      "js": "web/lib/koda-presence.mjs"
+    },
+    {
+      "csharp": "src/Ample.Serendipity/KodaStrand.cs",
+      "js": "web/lib/koda-strand.mjs"
+    },
+    {
+      "csharp": "src/Ample.Serendipity/KodaStrand.cs",
+      "js": "web/lib/koda-glance.mjs"
+    }
+  ],
+  "tolerance": 1e-9,
+  "cases": [
+    {"fn":"presence","name":"every step from {}","in":{"start":{},"steps":["hide","hidden","show","appeared","ready","mute","unmute"]},"out":[{"place":"hiding","muted":false,"pending":false,"bubble":false,"atEdge":true},{"place":"hidden","muted":false,"pending":false,"bubble":false,"atEdge":true},{"place":"appearing","muted":false,"pending":false,"bubble":false,"atEdge":false},{"place":"visible","muted":false,"pending":false,"bubble":true,"atEdge":false},{"place":"visible","muted":false,"pending":true,"bubble":true,"atEdge":false},{"place":"visible","muted":true,"pending":true,"bubble":false,"atEdge":false},{"place":"visible","muted":false,"pending":true,"bubble":true,"atEdge":false}]},
+    {"fn":"presence","name":"every step from {\"hidden\":true}","in":{"start":{"hidden":true},"steps":["hide","hidden","show","appeared","ready","mute","unmute"]},"out":[{"place":"hidden","muted":false,"pending":false,"bubble":false,"atEdge":true},{"place":"hidden","muted":false,"pending":false,"bubble":false,"atEdge":true},{"place":"appearing","muted":false,"pending":false,"bubble":false,"atEdge":false},{"place":"visible","muted":false,"pending":false,"bubble":true,"atEdge":false},{"place":"visible","muted":false,"pending":true,"bubble":true,"atEdge":false},{"place":"visible","muted":true,"pending":true,"bubble":false,"atEdge":false},{"place":"visible","muted":false,"pending":true,"bubble":true,"atEdge":false}]},
+    {"fn":"presence","name":"every step from {\"muted\":true}","in":{"start":{"muted":true},"steps":["hide","hidden","show","appeared","ready","mute","unmute"]},"out":[{"place":"hiding","muted":true,"pending":false,"bubble":false,"atEdge":true},{"place":"hidden","muted":true,"pending":false,"bubble":false,"atEdge":true},{"place":"appearing","muted":true,"pending":false,"bubble":false,"atEdge":false},{"place":"visible","muted":true,"pending":false,"bubble":false,"atEdge":false},{"place":"visible","muted":true,"pending":true,"bubble":false,"atEdge":false},{"place":"visible","muted":true,"pending":true,"bubble":false,"atEdge":false},{"place":"visible","muted":false,"pending":true,"bubble":true,"atEdge":false}]},
+    {"fn":"presence","name":"every step from {\"hidden\":true,\"muted\":true}","in":{"start":{"hidden":true,"muted":true},"steps":["hide","hidden","show","appeared","ready","mute","unmute"]},"out":[{"place":"hidden","muted":true,"pending":false,"bubble":false,"atEdge":true},{"place":"hidden","muted":true,"pending":false,"bubble":false,"atEdge":true},{"place":"appearing","muted":true,"pending":false,"bubble":false,"atEdge":false},{"place":"visible","muted":true,"pending":false,"bubble":false,"atEdge":false},{"place":"visible","muted":true,"pending":true,"bubble":false,"atEdge":false},{"place":"visible","muted":true,"pending":true,"bubble":false,"atEdge":false},{"place":"visible","muted":false,"pending":true,"bubble":true,"atEdge":false}]},
+    {"fn":"presence","name":"there and back","in":{"start":{},"steps":["hide","hidden","show","appeared"]},"out":[{"place":"hiding","muted":false,"pending":false,"bubble":false,"atEdge":true},{"place":"hidden","muted":false,"pending":false,"bubble":false,"atEdge":true},{"place":"appearing","muted":false,"pending":false,"bubble":false,"atEdge":false},{"place":"visible","muted":false,"pending":false,"bubble":true,"atEdge":false}]},
+    {"fn":"presence","name":"back while it goes","in":{"start":{},"steps":["hide","show","hidden","appeared"]},"out":[{"place":"hiding","muted":false,"pending":false,"bubble":false,"atEdge":true},{"place":"appearing","muted":false,"pending":false,"bubble":false,"atEdge":false},{"place":"appearing","muted":false,"pending":false,"bubble":false,"atEdge":false},{"place":"visible","muted":false,"pending":false,"bubble":true,"atEdge":false}]},
+    {"fn":"presence","name":"an answer at the edge","in":{"start":{},"steps":["hide","hidden","ready","show","appeared"]},"out":[{"place":"hiding","muted":false,"pending":false,"bubble":false,"atEdge":true},{"place":"hidden","muted":false,"pending":false,"bubble":false,"atEdge":true},{"place":"peeking","muted":false,"pending":true,"bubble":false,"atEdge":true},{"place":"appearing","muted":false,"pending":true,"bubble":false,"atEdge":false},{"place":"visible","muted":false,"pending":true,"bubble":true,"atEdge":false}]},
+    {"fn":"presence","name":"an answer while it goes","in":{"start":{},"steps":["hide","ready","hidden"]},"out":[{"place":"hiding","muted":false,"pending":false,"bubble":false,"atEdge":true},{"place":"hiding","muted":false,"pending":true,"bubble":false,"atEdge":true},{"place":"peeking","muted":false,"pending":true,"bubble":false,"atEdge":true}]},
+    {"fn":"presence","name":"hide while it comes back","in":{"start":{"hidden":true},"steps":["show","hide","hidden"]},"out":[{"place":"appearing","muted":false,"pending":false,"bubble":false,"atEdge":false},{"place":"hiding","muted":false,"pending":false,"bubble":false,"atEdge":true},{"place":"hidden","muted":false,"pending":false,"bubble":false,"atEdge":true}]},
+    {"fn":"presence","name":"twice","in":{"start":{},"steps":["hide","hide","hidden","hidden","show","show","appeared","appeared"]},"out":[{"place":"hiding","muted":false,"pending":false,"bubble":false,"atEdge":true},{"place":"hiding","muted":false,"pending":false,"bubble":false,"atEdge":true},{"place":"hidden","muted":false,"pending":false,"bubble":false,"atEdge":true},{"place":"hidden","muted":false,"pending":false,"bubble":false,"atEdge":true},{"place":"appearing","muted":false,"pending":false,"bubble":false,"atEdge":false},{"place":"appearing","muted":false,"pending":false,"bubble":false,"atEdge":false},{"place":"visible","muted":false,"pending":false,"bubble":true,"atEdge":false},{"place":"visible","muted":false,"pending":false,"bubble":true,"atEdge":false}]},
+    {"fn":"presence","name":"muted at the edge","in":{"start":{"hidden":true},"steps":["mute","ready","show","appeared","unmute"]},"out":[{"place":"hidden","muted":true,"pending":false,"bubble":false,"atEdge":true},{"place":"peeking","muted":true,"pending":true,"bubble":false,"atEdge":true},{"place":"appearing","muted":true,"pending":true,"bubble":false,"atEdge":false},{"place":"visible","muted":true,"pending":true,"bubble":false,"atEdge":false},{"place":"visible","muted":false,"pending":true,"bubble":true,"atEdge":false}]},
+    {"fn":"strand","name":"a straight line that sags","in":{"a":{"x":0,"y":0},"b":{"x":100,"y":0},"steps":8,"dt":16},"out":{"seen":[[50,0.7168000000000001],[50,2.021490688],[50,3.7826556906700803],[50,5.871442553002053],[50,8.165811606058629],[50,10.553928827513916],[50,12.936704359901544],[50,15.229508731366481]],"control":[50,30.5]}},
+    {"fn":"strand","name":"an end that moved","in":{"a":{"x":0,"y":0},"b":{"x":100,"y":50},"moved":{"x":300,"y":-20},"steps":8,"dt":16},"out":{"seen":[[53.584,25.90077336880354],[60.10745344,27.540325023764993],[68.9132784533504,29.7535093603638],[79.35721276501026,32.37840274582048],[90.82905803029314,35.26164289816473],[102.76964413756957,38.26269255590473],[114.6835217995077,41.257029530530076],[126.1475436568324,44.13830341123872]],"control":[102.3,98.3]}},
+    {"fn":"strand","name":"a long line","in":{"a":{"x":10,"y":10},"b":{"x":1500,"y":900},"steps":5,"dt":16},"out":{"seen":[[755,458.2256],[755,464.096708096],[755,472.02195060801535],[755,481.4214914885092],[755,491.7461522272638]],"control":[755,528.5]}},
+    {"fn":"strand","name":"a frame that came late","in":{"a":{"x":0,"y":0},"b":{"x":200,"y":0},"steps":3,"dt":400},"out":{"seen":[[100,14],[100,30.8],[100,43.260000000000005]],"control":[100,86.5]}},
+    {"fn":"strand","name":"no slack","in":{"a":{"x":0,"y":0},"b":{"x":200,"y":80},"steps":3,"dt":16,"slack":0},"out":{"seen":[[100,40],[100,40],[100,40]],"control":[100,40]}},
+    {"fn":"strand","name":"not started","in":{"a":{"x":3,"y":5},"b":{"x":8,"y":11},"steps":0,"dt":16},"out":{"seen":[],"control":[5.5,8]}},
+    {"fn":"end","name":"from the left","in":{"rect":{"left":100,"top":100,"right":200,"bottom":160},"from":{"x":0,"y":130}},"out":{"x":100,"y":130}},
+    {"fn":"end","name":"from the right","in":{"rect":{"left":100,"top":100,"right":200,"bottom":160},"from":{"x":400,"y":120}},"out":{"x":200,"y":130}},
+    {"fn":"end","name":"from above","in":{"rect":{"left":100,"top":100,"right":200,"bottom":160},"from":{"x":150,"y":0}},"out":{"x":150,"y":100}},
+    {"fn":"end","name":"from below","in":{"rect":{"left":100,"top":100,"right":200,"bottom":160},"from":{"x":140,"y":400}},"out":{"x":150,"y":160}},
+    {"fn":"end","name":"from a corner","in":{"rect":{"left":100,"top":100,"right":200,"bottom":200},"from":{"x":0,"y":0}},"out":{"x":100,"y":150}},
+    {"fn":"end","name":"inside","in":{"rect":{"left":100,"top":100,"right":200,"bottom":160},"from":{"x":120,"y":120}},"out":{"x":150,"y":130}},
+    {"fn":"end","name":"a row from above","in":{"rect":{"left":0,"top":100,"right":700,"bottom":120},"from":{"x":500,"y":0}},"out":{"x":700,"y":110}},
+    {"fn":"end","name":"a row from the left","in":{"rect":{"left":0,"top":100,"right":700,"bottom":120},"from":{"x":-50,"y":0}},"out":{"x":0,"y":110}},
+    {"fn":"end","name":"on its edge","in":{"rect":{"left":100,"top":100,"right":200,"bottom":160},"from":{"x":100,"y":130}},"out":{"x":100,"y":130}},
+    {"fn":"end","name":"without a size","in":{"rect":{"left":50,"top":50,"right":50,"bottom":50},"from":{"x":0,"y":10}},"out":{"x":50,"y":50}},
+    {"fn":"named","name":"set the gain of bass","in":{"text":"set the gain of bass","ids":["bass","bass2","sub-bass","kick","a.b"]},"out":["bass"]},
+    {"fn":"named","name":"bass2 and sub-bass","in":{"text":"bass2 and sub-bass","ids":["bass","bass2","sub-bass","kick","a.b"]},"out":["bass2","sub-bass"]},
+    {"fn":"named","name":"bass, kick; \"bass\"","in":{"text":"bass, kick; \"bass\"","ids":["bass","bass2","sub-bass","kick","a.b"]},"out":["bass","kick"]},
+    {"fn":"named","name":"bassline","in":{"text":"bassline","ids":["bass","bass2","sub-bass","kick","a.b"]},"out":[]},
+    {"fn":"named","name":"(empty)","in":{"text":"","ids":["bass","bass2","sub-bass","kick","a.b"]},"out":[]},
+    {"fn":"named","name":"a.b is here, axb is not","in":{"text":"a.b is here, axb is not","ids":["bass","bass2","sub-bass","kick","a.b"]},"out":["a.b"]},
+    {"fn":"named","name":"(kick)","in":{"text":"(kick)","ids":["bass","bass2","sub-bass","kick","a.b"]},"out":["kick"]},
+    {"fn":"named","name":"kick-drum","in":{"text":"kick-drum","ids":["bass","bass2","sub-bass","kick","a.b"]},"out":[]},
+    {"fn":"named","name":"the _bass_ word","in":{"text":"the _bass_ word","ids":["bass","bass2","sub-bass","kick","a.b"]},"out":[]}
+  ]
+}

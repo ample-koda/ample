@@ -7,8 +7,8 @@ import { api } from './api.js';
 import { S, reloadDoc } from './store.js';
 import { saveEverything } from './savecontrol.js';
 import { el, toast } from './ui.js';
+import { fileSize as mb } from '../lib/display-text.mjs';
 
-const mb = (bytes) => (bytes >= 1e6 ? `${(bytes / 1e6).toFixed(1)} MB` : `${Math.max(1, Math.round(bytes / 1e3))} kB`);
 const short = (sha) => (sha ? String(sha).replace('sha256:', '').slice(0, 8) : '');
 const say = (error) => toast(`${error.code ? `${error.code}: ` : ''}${error.message || error}`);
 const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
@@ -103,11 +103,15 @@ export function openExportDialog() {
   if (!S.path) { toast('Open a song first.'); return; }
   const { box, body, foot } = dialogBox('Export a package (.ampletx)', 'tx-export');
   body.classList.add('two');
-  const state = { mode: 'full', master: true, compress: false, whole: false, flac: false, flacApproval: null, name: '' };
+  const state = { mode: 'full', master: true, compress: false, whole: false, flac: false, flacApproval: null, name: '', chosen: false };
   const preview = el('div', { id: 'tx-preview', className: 'tx-preview' });
   const result = el('div', { id: 'tx-result' });
   const exportButton = el('button', { id: 'tx-do-export', type: 'button', className: 'primary', textContent: 'Export package', disabled: true });
-  const radio = (value, label, hint) => el('label', { className: 'tx-opt' }, [el('input', { type: 'radio', name: 'tx-mode', value, checked: state.mode === value, onchange: () => { state.mode = value; load(); } }), el('span', {}, [el('b', { textContent: label }), el('small', { textContent: hint })])]);
+  const chooseMode = (value) => { state.mode = value; state.chosen = true; load(); };
+  const radio = (value, label, hint) => el('label', { className: 'tx-opt' }, [
+    el('input', { type: 'radio', name: 'tx-mode', value, checked: state.mode === value, onchange: () => chooseMode(value) }),
+    el('span', {}, [el('b', { textContent: label }), el('small', { textContent: hint })]),
+  ]);
   const check = (key, label, hint, id) => el('label', { className: 'tx-opt' }, [el('input', { id, type: 'checkbox', checked: state[key], onchange: (e) => { state[key] = e.target.checked; load(); } }), el('span', {}, [el('b', { textContent: label }), el('small', { textContent: hint })])]);
   const flacOption = check('flac', 'Store the audio inputs as FLAC (Derived only)', 'Smaller package. FLAC is lossless in principle, but there is NO guarantee that the audio stays identical. Before the package is written you hear the result before (WAV) and after (FLAC) and must approve it.', 'tx-opt-flac');
   const nameInput = el('input', { id: 'tx-name', type: 'text', placeholder: `${S.path.replace(/\.amplet$/, '')}-full`, 'aria-label': 'File name of the package', oninput: (e) => { state.name = e.target.value.trim(); } });
@@ -139,6 +143,13 @@ export function openExportDialog() {
     try {
       const r = await api.get(`/api/tx/export/preview?path=${encodeURIComponent(S.path)}&mode=${state.mode}&master=${state.master}&compress=${state.compress}&whole=${state.whole}`);
       if (seq !== loadSeq) return;
+      // plugins of this computer play in a tracker: the frozen sound is offered first, and the person can still take Full
+      if (r.suggestedMode === 'derived' && state.mode === 'full' && !state.chosen) {
+        state.mode = 'derived';
+        aside.querySelector('input[name="tx-mode"][value="derived"]').checked = true;
+        load();
+        return;
+      }
       preview.replaceChildren(...renderImpact(r));
       exportButton.disabled = false;
     } catch (error) {
@@ -230,7 +241,7 @@ function derivedPane(r) {
       el('summary', {}, [
         el('b', { className: 'tx-cut', textContent: p.generatedAsset.replace('derived/', ''), title: p.generatedAsset }),
         chip(boundary === 'source' ? 'straight from the source' : `${boundary} boundary`, boundary),
-        p.identity ? chip('untransformed', 'warn') : el('span'),
+        p.identity ? chip('untransformed', 'warn') : p.frozen ? chip('frozen', 'frozen') : el('span'),
         el('span', { className: 'tx-sum' }, [cut(`at ${p.boundaryBlock}`), cut(`bakes ${plural(p.bakedBlocks.length, 'block', 'blocks')}`), cut(`${plural(p.editableDownstream.length, 'block', 'blocks')} stay editable`), cut(`${p.seconds} s · ${mb(p.size)}`)]),
       ]),
       facts([['Original source', p.origin], ['Original source embedded', p.originalSourceEmbedded ? 'yes' : 'no'], ['Boundary', `${boundary === 'source' ? 'none: rendered straight from the source' : boundary} — the output of ${p.boundaryBlock}`], ['Baked into the audio (no longer editable)', p.bakedBlocks.join(', ')], ['Stays editable downstream', p.editableDownstream.join(', ')], ['Full upstream reconstruction possible after import', p.fullUpstreamReconstructionAfterImport ? 'yes' : 'no'], ['Always include as-is override', p.includeAsIsOverride ? 'yes' : 'no'], ['Generated asset', `${p.generatedAsset} · SHA-256 ${short(p.sha256)}`]]),

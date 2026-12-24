@@ -42,11 +42,31 @@ public sealed class AudioLoad
     /// <summary>Gets or sets a step a test runs inside <see cref="Record"/>, between adding the render time and adding the budget.</summary>
     internal Action? BetweenAddsForTests { get; set; }
 
+    /// <summary>Gets the dropouts since the last reset, without taking a reading.</summary>
+    public int Dropouts => Volatile.Read(ref dropouts);
+
+    /// <summary>
+    /// Gets or sets the sound that waits in an output with small buffers (live playing, plan M25), in milliseconds; 0 for the normal output. While it is set, a reset
+    /// measures the dropouts against it and not against the latency of plain playback.
+    /// </summary>
+    public double QueueMs
+    {
+        get => Volatile.Read(ref queueMs);
+        set => Volatile.Write(ref queueMs, double.IsFinite(value) ? Math.Max(0, value) : 0);
+    }
+
+    private double queueMs;
+    private long since;
+
+    /// <summary>Gets when the count of dropouts started, or null before the first reset.</summary>
+    public DateTimeOffset? Since => Interlocked.Read(ref since) is > 0 and var ticks ? new DateTimeOffset(ticks, TimeSpan.Zero) : null;
+
     /// <summary>Starts again: no dropouts, no last fill, an empty window (the output opened, or play started).</summary>
     /// <param name="latencyMs">The latency of the output in milliseconds.</param>
     public void Reset(int latencyMs)
     {
-        Interlocked.Exchange(ref latencyTicks, Stopwatch.Frequency * Math.Max(1, latencyMs) / 1000);
+        double waits = QueueMs > 0 ? QueueMs : Math.Max(1, latencyMs);
+        Interlocked.Exchange(ref latencyTicks, (long)(Stopwatch.Frequency * waits / 1000));
         Interlocked.Exchange(ref lastEnd, 0);
         foreach (Slot w in windows) w.Clear();
         lock (readGate)
@@ -56,6 +76,7 @@ public sealed class AudioLoad
         }
 
         Interlocked.Exchange(ref dropouts, 0);
+        Interlocked.Exchange(ref since, DateTimeOffset.UtcNow.UtcTicks);
     }
 
     /// <summary>Counts one fill of the device (the audio thread).</summary>

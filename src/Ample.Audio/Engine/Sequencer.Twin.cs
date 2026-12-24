@@ -154,7 +154,7 @@ internal sealed partial class SequencerRenderer
         RenderRequest sixteen = floating ? r : r with { FloatTakes = false, FloatAll = false };
         RenderRequest request = sixteen with
         {
-            Block = GmBlockOf(channel, drum),
+            Block = GmBlockOf(channel, drum, r.Block),
             ActiveBars = plan.WindowBars,
             Inputs = new Dictionary<string, byte[]> { ["notes"] = json },
             PerformanceEvents = plan.Performance.Count > 0 ? [.. plan.Performance.OrderBy(e => e.Sample)] : null,

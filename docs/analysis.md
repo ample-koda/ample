@@ -9,7 +9,7 @@ Status: built; it includes a project-scoped review of audio transcriptions. Anal
 | `tempo` | BPM, confidence, beat grid | onset strength (positive energy change) and autocorrelation, shortest strong lag, parabolic refinement | within 1 BPM for clean click tracks from 70 to 180 BPM |
 | `key` | key (tonic and mode), confidence, chroma, three candidates | chroma from an FFT and the Krumhansl-Kessler profiles | right key for the C major, E major and A minor chord sequences of the tests; the relative key is the usual confusion |
 | `loudness` | integrated, momentary max, short-term max, loudness range, true peak | EBU R128 (ITU-R BS.1770-4 K-weighting, gates at -70 LUFS and -10 LU; range after EBU Tech 3342) | 0.3 LU for a steady sine; a range of two levels 15 LU apart is found within 2 LU |
-| `spectrum` | centroid, 85 % roll-off, flatness, shares of four bands | averaged Hann-windowed FFT frames | a sine puts its centroid near its pitch; white noise has flatness above 0.5 |
+| `spectrum` | centroid, 85 % roll-off, flatness, shares of four bands, a curve of 64 bands (dB below the strongest) | averaged Hann-windowed FFT frames | a sine puts its centroid near its pitch; white noise has flatness above 0.5 |
 | `pitch` | pitch contour every 10 ms with a confidence | **YIN** (difference function, cumulative mean normalisation, absolute threshold 0.15, parabolic interpolation) | within 10 cents for tones from 110 to 880 Hz, also with 20 cents of vibrato |
 | `melody` | melody plan: notes (pitch, start and length in beats on a quarter-beat grid, bar) | segmentation of the pitch contour; the tempo comes from the option `{"tempo":BPM}`, else from the tempo analyser, else 120 | a synthesised five-note melody with a rest comes back as the same pitches on the same beats |
 
@@ -20,7 +20,31 @@ These tolerances are measured on **synthetic signals** only. Nothing is claimed 
 - Every result must fit `spec/schema/analysis-<kind>.schema.json` (the same small schema subset as the other spec schemas); a result that does not is refused (AMP5343).
 - `ample analyze <take> --with <analyser> [--options json]` stores the result in `.ample/analysis/<key>.json` and links it to the take in `.ample/analysis/index.json`. The key is a hash of the audio content, the analyser id, its version and the sorted options, so the same audio is analysed once, a new analyser version recomputes, and two takes with the same audio share a result. `ample analyze --list` lists the analysers.
 - The results are **not** stored as take data: the take bank counts data that no take owns as orphans and would quarantine them. A take, its plan and its data are never touched.
+- What is read back is not trusted, because `.ample` travels with a project: a name in the index must be a cache key, a stored result must fit its schema (else it is
+  worked out again), and a folder that is a link out of the project is refused (AMP5203).
 - Analysers are pure: the same samples and options always give the same text (tested).
+
+## In the web studio
+
+**Analyse** (in the Arrangement, the help menu and the More menu of a phone) analyses the master of the last whole build, or the take of one built block, and shows a table
+(key, tempo, loudness) and the spectrum. When the song changed since that build, the result says so. The song is never changed.
+
+| Route | What it does |
+| --- | --- |
+| `GET /api/analysis/analysers` | the analysers, the installed analysis plugins (what each asks for, whether it is approved here) and the limits |
+| `POST /api/analysis/master` | starts a job: `{ "path", "take"?, "analysers"?, "tempo"?, "plugin"? }` |
+| `GET /api/analysis/master?job=` | state, progress and results; without `job` the newest one |
+| `POST /api/analysis/cancel` | stops a job: `{ "job" }`; what was finished stays |
+| `POST /api/analysis/approvals` | approves a plugin for this project: `{ "plugin", "hash" }`, the hash as it was shown |
+
+- **Limits:** one job per project at a time (AMP5345), at most 10 minutes and 256 MB of audio (AMP5346), at most 5 minutes of work (AMP5347).
+  They also hold for a result that is already kept, for example one the command line made. The command line itself has no limits.
+- **Stopping:** a job that is stopped keeps nothing of the analyser it was busy with; what was finished before stays.
+- **Input:** `path` is a song of the project (no `..`, no link out, nothing in `.ample`), and audio is only a take of the project, named by its whole id.
+  A chosen `take` may be of any song of the project: takes are shared between songs, so the project is the boundary, not the song. `stale` is only said of the master of `path`.
+- **Plugins:** only plugins installed on the computer that runs AMPLE, never one from a project. A plugin runs after a person allowed it for this project. The approval holds
+  for exactly the files and the needs that were shown, so a changed file asks again (AMP5348). A plugin that needs the network is refused (AMP5340).
+- **Errors** never name a folder of the server.
 
 ## The melody plan and re-sing
 

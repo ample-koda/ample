@@ -14,10 +14,10 @@ Status (2026-12-18): built. This page is the check that the built-in operators c
 | pan, fine tuning, release, cut, slide, portamento, bend | `;pan= ;fine= ;rel= ;cut= ;slide= ;port= ;bend=` | **`set(pan=, fine=, rel=, cut=, slide=, port=, bend=)`** (`rel=-1` takes the release away); a setting that is its default is left out |
 | expression of one note: x, y, pressure, timbre, gain, and curves inside the note | `;x= ;y= ;pressure= ;timbre= ;gain=` and `;pitchcurve= ;xcurve= ;ycurve= ;pressurecurve= ;timbrecurve=` | **`set(x=, y=, pressure=, timbre=, gain=)`** and **`set(xcurve="auto(0:0,1:100)")`** (`"off"` takes a curve away); see section 7 |
 | bend and controllers of a channel (CC 7, 11, 10, 64, pitch bend) | `<channel>.events` row of a sequencer pattern (`bar:tick:c\|p:data1:data2`) | data, not formulas: they come from an import and are edited as data |
-| clip: `ppq`, `bend` curve and `bend_range` | parameters of the `midi-clip` | `auto(...)` curves for `bend` |
+| clip: `ppq`, `bend` curve and `bend_range` | parameters of the `midi-clip` | `auto(...)` curves for `bend`, in percent of `bend_range` with up to two decimals |
 | clip: `loop` | parameter of the `midi-clip`: `off` (once), `on` (to the end of the clip), `N` (N times), `until N` (up to the end of bar N of the clip) | not written: chords repeat, melody and notes play once; the part is the melody, the chord list or the notes up to their last bar |
 
-Not covered, by design: tempo-dependent meters (one meter for the whole song: `meter` on the composition line), tempo changes inside a song (an import puts the notes at their real time at the first tempo), and anything that is not a note (audio). A pipeline works in exact micro-beats; a tick of a MIDI file that is not a whole number of micro-beats is rounded, at most 0.5 micro-beat, far below one sample.
+Not covered, by design: tempo-dependent meters (the meter is that of the bar: `meter` on the composition line, with later ones by `at` from ample 4 on), and anything that is not a note (audio). A pipeline works in exact micro-beats; a tick of a MIDI file that is not a whole number of micro-beats is rounded, at most 0.5 micro-beat, far below one sample.
 
 **The check.** `NotePatternsTests` writes random notes with every one of these settings in any mix (150 notes over 20 bars, over bar lines, with and without routing) and requires that `NotePatterns.Find` gives an expression that was evaluated and compared with the notes it came from and is the same. If a setting or a shape could not be written, that test would fail.
 

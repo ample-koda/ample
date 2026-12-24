@@ -1,0 +1,110 @@
+# every kind of token of a song (ample 4), for the highlighting corpus; it is read, never built
+composition "every token" { ample 4  takes float  tempo 92.5  meter 7/8  master-seed 424242  strict on }
+features { quality on  assist diff }
+settings { pulse.mode exact  pulse.buffer 500 }
+lint { L001 off  L005 warning }
+import "lib/loops.amplec" as loops
+
+/* a block comment
+   over two lines with a # and a "quote */
+/** Doc comment. @param n the notes */
+type Mode = Notes | Int
+error Broken extends Error { Int bar }
+let root = D#3
+let gate = 0.5beat
+dynamic helper now(Int hour = 3) -> Int { currentTime().hour + hour }
+
+helper riff(Notes source, Int copies = 2) -> Notes {
+  # comment after code
+  var i = 0
+  while i < copies max 8 stop {
+    i = i + 1
+  }
+  if (copies > 1 && true) {
+    for n in 0..copies {
+      emit source |> transpose(+12) |> shift(n * 1bar)   # C#4 is a note, this is a comment
+    }
+  } else {
+    fail("no copies", hint="write 2")
+  }
+  try { require(copies != 0, "zero") } catch (Error e) { log(e.message, level=1) } finally { debug copies }
+  let r = {a: 1, "b": [1, 2.5, -3]}
+  let v = bake riff2(r.a) as 3 @abc override
+  let q = copies is Int ? 1 : 0
+  return source as Notes
+}
+
+midi-clip tune at 1 for 4, 9 for auto as "again" {
+  key D# minor
+  random-stream walk stable("walk")
+  notes walk(D#, phrygian, steps=8, step=0.25beat) |> merge(riff([C4, F#2, Bb3], copies=3))
+    |> bars(1..=4)
+    |> strum(12ms, ties=restrike)
+    |> bake take1 {
+      notes 1:0:1:60:100;tie=1
+    }
+}
+midi-clip fields {
+  notes {
+    note A2  at 1:0  len 1  vel 100
+  }
+}
+drums beats bake lock {
+  kit ample-circuit
+  level -3.5 dB; swing 55%
+  pattern {
+    kick X...x... | x7..r3x?50   level -2 dB  pan 10%
+    hat x.x.x.x.; snare ....X...  muted
+  }
+  pattern kick:X.....x. snare:....x...
+  pattern x...b...f...r...
+}
+synth "lead synth" pinned@2.1 at 1 for 8 freeze seeds {
+  osc 1 { wave saw  level -6 dB }
+  osc 2 { wave saw  unison { voices 5  blend 60 % }  level 2 }
+  mod 1 { from macro1  to osc1.unison.blend  amount 40 % }
+  env amp {
+    attack 5 ms
+    release 200ms
+  }
+  gain auto(1:0, 5:-6, 9:0)
+  cutoff 110 Hz + 1100 * level.level
+  tail 1bar
+  size default
+  from tune.notes -> notes
+  from "lead synth".audio -> sidechain disabled
+}
+meter level {
+  from beats.audio -> audio
+}
+koda.techno.loopBars@^1.2 loop at 1 for 8 {
+  times 8
+  // not a comment of the language
+  from tune.notes -> source
+}
+sequencer seq disabled {
+  sequence {
+    a: x..x
+  }
+}
+master out {
+  type wide
+  version 2
+  from loop.audio -> audio
+}
+use grooves/shuffle@1.0 as intro {
+  amount 3
+}
+layout beats 120 -40
+view {
+  section "Drop" at 33 for 32
+  group rhythm {
+    title "Rhythm"
+    member beats
+    x 20
+  }
+  size beats 2
+  pin beats
+  line beats "Low end"
+  order beats out
+}

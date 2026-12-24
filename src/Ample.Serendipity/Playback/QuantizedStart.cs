@@ -16,23 +16,49 @@ public static class StudioTransport
 {
     private static long origin = long.MinValue;   // not set
     private static long framesPerBar;
+    private static long edge;   // the frame of the mix clock up to which the song has been mixed
+    private static long speedBits = BitConverter.DoubleToInt64Bits(1);   // the frames of the take per frame of the clock after it
+    private static Func<long, long>? lines;   // a song whose bars differ: the first bar line at or after a take frame
 
     /// <summary>Gets whether a grid is set (something plays on bar lines).</summary>
     public static bool Running => Interlocked.Read(ref origin) != long.MinValue && Interlocked.Read(ref framesPerBar) > 0;
 
     /// <summary>Sets the grid: bar 1 began at this frame of the mix clock.</summary>
     /// <param name="startFrame">The frame of the mix clock.</param>
-    /// <param name="barFrames">The frames of one bar at the output's rate.</param>
-    public static void Start(long startFrame, long barFrames)
+    /// <param name="barFrames">The frames of one bar at the output's rate (the first bar's when the bars differ).</param>
+    /// <param name="nextLine">In a song whose bars differ: the first bar line at or after a frame of the take, in frames of the output; else null.</param>
+    public static void Start(long startFrame, long barFrames, Func<long, long>? nextLine = null)
     {
+        Volatile.Write(ref lines, nextLine);
         Interlocked.Exchange(ref framesPerBar, Math.Max(1, barFrames));
+        Interlocked.Exchange(ref speedBits, BitConverter.DoubleToInt64Bits(1));   // the next buffer says it when the song plays at another one
         Interlocked.Exchange(ref origin, startFrame);   // may lie before the clock began (a take that starts in its middle)
+    }
+
+    /// <summary>The song played other frames than the device in a buffer (another speed, a start that waited): the grid goes along (the audio thread).</summary>
+    /// <param name="clock">The frame of the mix clock after the buffer.</param>
+    /// <param name="more">How many frames of the song more than of the device; negative for fewer.</param>
+    /// <param name="speed">The speed from here on.</param>
+    internal static void Shift(long clock, long more, double speed)
+    {
+        if (Interlocked.Read(ref origin) == long.MinValue) return;
+        Interlocked.Add(ref origin, -more);
+        Interlocked.Exchange(ref edge, clock);
+        Interlocked.Exchange(ref speedBits, BitConverter.DoubleToInt64Bits(speed));
+    }
+
+    // how much further the take will be at a later frame of the clock than at its own speed
+    private static long Gained(long clock)
+    {
+        double speed = BitConverter.Int64BitsToDouble(Interlocked.Read(ref speedBits));
+        long after = clock - Interlocked.Read(ref edge);
+        return speed == 1 || after <= 0 ? 0 : (long)Math.Round(after * (speed - 1));
     }
 
     /// <summary>The frame of the take (from bar 1) at a frame of the mix clock; 0 when no grid is set.</summary>
     /// <param name="clock">A frame of the mix clock.</param>
     /// <returns>The take frame.</returns>
-    public static long TakeFrameAt(long clock) => Interlocked.Read(ref origin) is var o && o != long.MinValue ? Math.Max(0, clock - o) : 0;
+    public static long TakeFrameAt(long clock) => Interlocked.Read(ref origin) is var o && o != long.MinValue ? Math.Max(0, clock - o + Gained(clock)) : 0;
 
     /// <summary>Forgets the grid (nothing plays on bar lines any more).</summary>
     public static void Stop() => Interlocked.Exchange(ref origin, long.MinValue);
@@ -45,8 +71,9 @@ public static class StudioTransport
         long o = Interlocked.Read(ref origin), bar = Interlocked.Read(ref framesPerBar);
         if (o == long.MinValue || bar <= 0) return now;
         if (now <= o) return o;
-        long since = now - o;
-        return o + ((since + bar - 1) / bar * bar);
+        double speed = BitConverter.Int64BitsToDouble(Interlocked.Read(ref speedBits));
+        long since = now - o + Gained(now), line = Volatile.Read(ref lines) is { } next ? next(since) : (since + bar - 1) / bar * bar;
+        return speed == 1 ? o + line : now + (long)Math.Round((line - since) / speed);
     }
 }
 
@@ -57,8 +84,11 @@ public static class StudioTransport
 /// <param name="inner">The voice.</param>
 /// <param name="startFrame">The frame of the mix clock it starts at; <see cref="Now"/> for at once.</param>
 /// <param name="channels">The channels of the mix.</param>
-public sealed class QuantizedStart(IAudioVoice inner, long startFrame, int channels) : IAudioVoice, IClockedVoice
+public sealed class QuantizedStart(IAudioVoice inner, long startFrame, int channels) : IAudioVoice, IClockedVoice, MidiLive.ISongVoice
 {
+    /// <inheritdoc/>
+    public bool IsSong { get; init; }
+
     private long bufferStart = -1;
     private long rendered;
     private long stopFrame = long.MaxValue;

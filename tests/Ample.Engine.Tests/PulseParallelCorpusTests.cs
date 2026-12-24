@@ -30,6 +30,7 @@ public sealed class PulseParallelCorpusTests(ITestOutputHelper output)
 
     [Theory]
     [MemberData(nameof(CaseNames))]
+    [Trait("Speed", "Slow")]
     public async Task A_serial_run_is_Builds_bytes_and_equals_another_serial_run_and_the_opposite_order(string name)
     {
         CorpusCase corpus = Corpus.Cases.Single(c => c.Name == name);
@@ -76,6 +77,7 @@ public sealed class PulseParallelCorpusTests(ITestOutputHelper output)
     // ---------------------------------------------------------------- the mutation checks of the comparison
 
     [Fact]
+    [Trait("Speed", "Slow")]
     public async Task The_comparison_catches_one_sample_that_differs_and_two_segments_that_traded_places()
     {
         CorpusCase corpus = Corpus.Cases.Single(c => c.Name == "mixer-many-inputs");
@@ -110,6 +112,7 @@ public sealed class PulseParallelCorpusTests(ITestOutputHelper output)
     }
 
     [Fact]
+    [Trait("Speed", "Slow")]
     public async Task A_mixer_whose_gains_are_in_another_order_is_a_different_run()
     {
         CorpusCase corpus = Corpus.Cases.Single(c => c.Name == "mixer-many-inputs");

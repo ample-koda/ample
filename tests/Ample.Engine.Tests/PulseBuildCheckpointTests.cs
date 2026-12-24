@@ -56,6 +56,7 @@ public sealed class PulseBuildCheckpointTests(ITestOutputHelper output)
     private static (long A, long B) FarSeek() => ((19L * P.Bar) + 4321, (20L * P.Bar) + 99);
 
     [Fact]
+    [Trait("Speed", "Slow")]
     public async Task A_cold_planner_seeks_far_from_the_checkpoints_Build_recorded_and_is_Builds_take()
     {
         using Made m = await MakeAsync(Song(), record: true);
@@ -90,6 +91,7 @@ public sealed class PulseBuildCheckpointTests(ITestOutputHelper output)
     }
 
     [Fact]
+    [Trait("Speed", "Slow")]
     public async Task An_edit_of_one_block_makes_only_that_block_and_what_follows_it_miss()
     {
         using Made m = await MakeAsync(Song(), record: true);
@@ -115,6 +117,7 @@ public sealed class PulseBuildCheckpointTests(ITestOutputHelper output)
     }
 
     [Fact]
+    [Trait("Speed", "Slow")]
     public async Task A_damaged_truncated_or_wrong_version_file_is_refused_and_the_state_is_made_again()
     {
         using Made m = await MakeAsync(Song(), record: true);
@@ -225,6 +228,94 @@ public sealed class PulseBuildCheckpointTests(ITestOutputHelper output)
         }
     }
 
+    /// <summary>
+    /// A song that is closed and opened again at once: the Studio closes a session beside the new one, and here the last write of the closing one hangs. Every eighth bar was written when
+    /// it was made, so the second open goes on from there: it makes the bars after the last of them again, never the song, and what the first one wrote late is found by the next.
+    /// </summary>
+    [Fact]
+    [Trait("Speed", "Slow")]
+    public async Task A_second_open_while_the_first_still_writes_makes_only_the_bars_after_the_last_checkpoint_again()
+    {
+        using Made m = await MakeAsync(Song(), record: false);
+        (long a, long b) = FarSeek();
+        CheckpointDisk closing = m.Disk();
+        Planner first = m.Planner(closing);
+        Assert.Equal(0, P.Differ(first.Range("master", a, b), m.Want, a, b));
+        int blocks = first.AdvancedBars.Select(x => x.Block).Distinct().Count();
+
+        using ManualResetEventSlim writes = new(), goOn = new();
+        closing.BeforeGroupWrite = _ =>
+        {
+            writes.Set();
+            goOn.Wait(TimeSpan.FromMinutes(2));
+        };
+        Task close = Task.Run(closing.Flush);
+        Planner second;
+        try
+        {
+            Assert.True(writes.Wait(TimeSpan.FromMinutes(1)), "nothing was left to write at the close: this test says nothing");
+            second = m.Planner(m.Disk());
+            Assert.Equal(0, P.Differ(second.Range("master", a, b), m.Want, a, b));
+        }
+        finally
+        {
+            goOn.Set();
+        }
+
+        await close;
+        Planner third = m.Planner(m.Disk());
+        Assert.Equal(0, P.Differ(third.Range("master", a, b), m.Want, a, b));
+        output.WriteLine($"{blocks} blocks; bars made: first {first.AdvancedBars.Count}, second while the first writes {second.AdvancedBars.Count} "
+            + $"(from bar {second.AdvancedBars.Select(x => x.Bar).DefaultIfEmpty(-1).Min()}, {second.DiskTransitions} transitions from disk), third {third.AdvancedBars.Count}");
+        Assert.True(blocks >= 4);
+        Assert.InRange(second.AdvancedBars.Count, 1, blocks * 7);   // the bars between two checkpoints, which are 8 bars apart
+        Assert.All(second.AdvancedBars, x => Assert.True(x.Bar >= 15, $"{x.Block} was made again from bar {x.Bar}"));
+        Assert.True(second.DiskTransitions >= 15 * blocks, "the bars before it came from the store");
+        Assert.Empty(third.AdvancedBars);
+    }
+
+    // two lanes of a walk flush the same block at once: the one that took its records first must not write last over the newer records (they were lost for good:
+    // the group no longer counted as dirty). The first writer waits in the hook until the second has written; with one write per group at a time the second
+    // cannot, so the wait ends at its limit and the second writes after it
+    [Fact]
+    [Trait("Speed", "Slow")]
+    public void Two_flushes_of_one_block_at_once_keep_every_transition()
+    {
+        string folder = Directory.CreateTempSubdirectory("ample-ckpt-").FullName;
+        try
+        {
+            string scope = new('A', 32), fingerprint = new('B', 32);
+            CheckpointDisk disk = new(folder, Budget);
+            using ManualResetEventSlim secondDone = new();
+            int calls = 0;
+            disk.BeforeGroupWrite = _ =>
+            {
+                if (Interlocked.Increment(ref calls) == 1) secondDone.Wait(TimeSpan.FromSeconds(1));
+            };
+            disk.RecordTransition(scope, fingerprint, "t1", new string('C', 32));
+            Thread first = new(() => disk.Flush(scope, fingerprint));
+            first.Start();
+            SpinWait.SpinUntil(() => Volatile.Read(ref calls) == 1);
+            disk.RecordTransition(scope, fingerprint, "t2", new string('D', 32));
+            Thread second = new(() =>
+            {
+                disk.Flush(scope, fingerprint);
+                secondDone.Set();
+            });
+            second.Start();
+            first.Join();
+            second.Join();
+            disk.Flush();
+            CheckpointDisk reader = new(folder, Budget);
+            Assert.Equal(new string('C', 32), reader.TryTransition(scope, fingerprint, "t1"));
+            Assert.Equal(new string('D', 32), reader.TryTransition(scope, fingerprint, "t2"));
+        }
+        finally
+        {
+            Directory.Delete(folder, recursive: true);
+        }
+    }
+
     [Fact]
     public void A_transition_file_that_is_damaged_gives_nothing_and_the_disk_stays_in_its_budget()
     {
@@ -297,6 +388,7 @@ public sealed class PulseBuildCheckpointTests(ITestOutputHelper output)
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
+    [Trait("Speed", "Slow")]
     public async Task A_transition_file_that_lies_is_purged_and_the_chain_is_made_again(bool initOnly)
     {
         using Made m = await MakeAsync(Song(), record: true);
@@ -317,6 +409,7 @@ public sealed class PulseBuildCheckpointTests(ITestOutputHelper output)
     }
 
     [Fact]
+    [Trait("Speed", "Slow")]
     public async Task Another_scope_finds_nothing_of_what_a_run_recorded()
     {
         using Made m = await MakeAsync(Song(), record: true);
@@ -329,6 +422,7 @@ public sealed class PulseBuildCheckpointTests(ITestOutputHelper output)
     }
 
     [Fact]
+    [Trait("Speed", "Slow")]
     public async Task Build_makes_the_same_takes_with_the_recording_on_and_off()
     {
         using Made off = await MakeAsync(Song(), record: false);

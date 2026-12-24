@@ -69,6 +69,7 @@ public sealed class SpecialEditorModelTests
         AutoRange cutoff = AutomationModel.RangeOf("filter", "cutoff")!;
         Assert.True(cutoff.Log);
         Assert.Equal(632, AutomationModel.ValueOfPart(cutoff, 0.5));   // the middle of 20 Hz to 20 kHz on a log axis
+        Assert.Equal(-1, AutomationModel.ValueOfPart(new AutoRange(-4, 1, "dB"), 0.5));   // a half goes up, as in the web editor
         Assert.Equal(new AutoRange(-100, 100, "%"), AutomationModel.RangeOf("pitch", "semitones", new Dictionary<string, string> { ["range"] = "12" }));
         Assert.Null(AutomationModel.RangeOf("pitch", "gain"));
         Assert.Equal((5, 8), AutomationModel.PreviewWindow(9, 32));
@@ -131,21 +132,21 @@ public sealed class SpecialEditorModelTests
     {
         const string Json = "{\"format\":1,\"id\":\"groove\",\"name\":\"Groove\",\"say\":\"\",\"source\":\"drums kit at 1 for 4 {\\n  swing {{swing}}\\n}\\n"
             + "volume v at 1 for 4 {\\n  from kit.audio -> audio\\n  gain auto(1:-6, 0.5s:0, 3:-3)\\n}\",\"settings\":[{\"name\":\"swing\",\"default\":\"10\"}]}";
-        ProjectTemplate t = TemplateInsert.Read(Json, "templates/groove.json")!;
+        ProjectTemplate t = ProjectTemplates.Read(Json, "templates/groove.json")!;
         Assert.NotNull(t);
-        Assert.Null(TemplateInsert.Read("{\"format\":1,\"id\":\"X\",\"name\":\"n\",\"source\":\"a\"}", "x"));   // the id must be lower case
-        Assert.Contains("{{other}} has no setting", TemplateInsert.Problems(System.Text.Json.Nodes.JsonNode.Parse(
+        Assert.Null(ProjectTemplates.Read("{\"format\":1,\"id\":\"X\",\"name\":\"n\",\"source\":\"a\"}", "x"));   // the id must be lower case
+        Assert.Contains("{{other}} has no setting", ProjectTemplates.Problems(System.Text.Json.Nodes.JsonNode.Parse(
             "{\"format\":1,\"id\":\"a\",\"name\":\"n\",\"source\":\"{{other}}\",\"settings\":[]}")!.AsObject()));
         string song = "composition \"s\" { ample 1  tempo 100  master-seed 1 }\ndrums kit at 1 for 2 {\n}\n";
-        (string text, IReadOnlyDictionary<string, string> map, bool dropped) = TemplateInsert.Insert(song, t, new Dictionary<string, string> { ["swing"] = "20" }, 5);
-        Assert.False(dropped);
-        Assert.Equal("kit-2", map["kit"]);
+        SongEditResult made = TemplateEdits.Insert(
+            song, new SongEditContext(Spec, text => Parser.Parse(text, Spec)), t.Source, t.Settings, new Dictionary<string, string> { ["swing"] = "20" }, 5);
+        string text = made.Text!;
+        Assert.Equal(["kit-2", "v"], made.Selection!.Names);
         Assert.Contains("drums kit-2 at 5 for 4 {", text, StringComparison.Ordinal);
         Assert.Contains("swing 20", text, StringComparison.Ordinal);
         Assert.Contains("from kit-2.audio -> audio", text, StringComparison.Ordinal);
         Assert.Contains("gain auto(5:-6, 0.5s:0, 7:-3)", text, StringComparison.Ordinal);   // seconds stay
-        Assert.Equal(2, TemplateInsert.BlockRanges(text).Count(r => r.Name.StartsWith("kit", StringComparison.Ordinal)));
-        Assert.Equal("drums a at 3 for 4, 9 for 2 {", TemplateInsert.ShiftBars("drums a at 1 for 4, 7 for 2 {", 2));
+        Assert.Equal(2, TemplateEdits.Blocks(text).Count(r => r.Name.StartsWith("kit", StringComparison.Ordinal)));
     }
 
     [Fact]

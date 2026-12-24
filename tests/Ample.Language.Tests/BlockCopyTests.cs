@@ -19,6 +19,7 @@ public sealed class BlockCopyTests
             Version = "1.0",
             Freeze = "f",
             Blob = "AAAA",
+            NoteContext = () => new NotePipeline.Context(),
             Line = 4,
             CloseLine = 9,
             Skipped = true,

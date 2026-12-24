@@ -127,6 +127,7 @@ public sealed class AnalyzerTests
     }
 
     [Fact]
+    [Trait("Speed", "Slow")]
     public void The_spectrum_of_a_sine_and_of_noise_differ_as_they_should()
     {
         JsonElement sine = Run(new SpectrumAnalyzer(), Synth.Tone(440, 3, 0.5));
@@ -163,6 +164,7 @@ public sealed class AnalyzerTests
     }
 
     [Fact]
+    [Trait("Speed", "Slow")]
     public void A_synthesised_melody_comes_back_as_the_same_notes_on_the_beat_grid()
     {
         // C4 E4 G4 E4 C5, one beat each at 120 BPM (half a second), with a rest after the third note.
@@ -205,6 +207,7 @@ public sealed class AnalyzerTests
     }
 
     [Fact]
+    [Trait("Speed", "Slow")]
     public void The_same_input_gives_the_same_text()
     {
         float[] x = Synth.Clicks(120, 8);

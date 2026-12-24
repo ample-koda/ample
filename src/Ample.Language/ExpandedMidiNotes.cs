@@ -10,7 +10,16 @@ public static class ExpandedMidiNotes
     private static readonly string[] Routing = ["channel", "bank", "program"];
 
     /// <summary>Reads a notes body; comments stay in the source and are ignored only for sound.</summary>
-    public static bool TryCompact(string source, int ppq, out string compact, double beatsPerBar = 4.0)
+    public static bool TryCompact(string source, int ppq, out string compact, double beatsPerBar = 4.0) =>
+        TryCompact(source, ppq, out compact, ClipBars.Of(beatsPerBar));
+
+    /// <summary>The same with the bars of the clip, in a song that changes its meter.</summary>
+    /// <param name="source">The notes body.</param>
+    /// <param name="ppq">The ticks of a quarter note.</param>
+    /// <param name="compact">The compact form.</param>
+    /// <param name="meter">The bars of the clip.</param>
+    /// <returns>Whether every note is valid.</returns>
+    public static bool TryCompact(string source, int ppq, out string compact, ClipBars meter)
     {
         compact = string.Empty;
         if (source.Length > StructuredMidiNotes.MaximumTextLength || ppq is < 1 or > 1_000_000) return false;
@@ -63,7 +72,7 @@ public static class ExpandedMidiNotes
         }
         if (!closed || fields is not null) return false;
         compact = string.Join(' ', entries);
-        return StructuredMidiNotes.TryParse(compact, ppq, out _, beatsPerBar);
+        return StructuredMidiNotes.TryParse(compact, ppq, out _, meter);
     }
 
     /// <summary>Expands a valid compact value to named fields without changing note timing.</summary>

@@ -51,8 +51,16 @@ public sealed class GroupCardUiTests(ITestOutputHelper output)
         double scale = box.Width / 220.0;
         System.Drawing.Point point = new(box.Right - 1, box.Top + (int)Math.Round(65 * scale));
         studio.MoveTo(point);
-        UiAssert.True(Retry.WhileFalse(() => CursorIsNo(), TimeSpan.FromSeconds(3), TimeSpan.FromMilliseconds(100)).Result,
-            "the cursor over a collapsed point is not No: " + CursorReport(point, box));
+        bool no = Retry.WhileFalse(() => CursorIsNo(), TimeSpan.FromSeconds(3), TimeSpan.FromMilliseconds(100)).Result;
+        if (!no && CursorIsSuppressed())
+        {
+            // there is no cursor to look at then, whatever the board asks for; the drag below is checked all the same
+            output.WriteLine("Cursor not checked: Windows suppresses it in this session (no mouse). " + CursorReport(point, box));
+        }
+        else
+        {
+            UiAssert.True(no, "the cursor over a collapsed point is not No: " + CursorReport(point, box));
+        }
 
         AutomationElement target = board.FindAllChildren(studio.By.ByControlType(FlaUI.Core.Definitions.ControlType.ListItem)).First(c => c.Name != "group-1");
         studio.Drag(point, target.GetClickablePoint());
@@ -67,13 +75,20 @@ public sealed class GroupCardUiTests(ITestOutputHelper output)
         return GetCursorInfo(ref info) && info.Cursor == LoadCursor(IntPtr.Zero, 32648);   // IDC_NO
     }
 
+    // CURSOR_SUPPRESSED and not shown: a session without a mouse, such as a VM that nobody looks at; a hidden cursor (0) is still a failure
+    private static bool CursorIsSuppressed()
+    {
+        CursorInfo info = new() { Size = System.Runtime.InteropServices.Marshal.SizeOf<CursorInfo>() };
+        return GetCursorInfo(ref info) && info.Flags == 2;
+    }
+
     // what the cursor is and where, for a failure: the handles of No, Arrow and Hand to compare with
     private static string CursorReport(System.Drawing.Point point, System.Drawing.Rectangle box)
     {
         CursorInfo info = new() { Size = System.Runtime.InteropServices.Marshal.SizeOf<CursorInfo>() };
         bool read = GetCursorInfo(ref info);
         return $"read {read}, cursor {info.Cursor}, at {info.X},{info.Y}; no {LoadCursor(IntPtr.Zero, 32648)}, arrow {LoadCursor(IntPtr.Zero, 32512)}, "
-            + $"hand {LoadCursor(IntPtr.Zero, 32649)}; point {point.X},{point.Y} of card {box}";
+            + $"hand {LoadCursor(IntPtr.Zero, 32649)}; flags {info.Flags} (0 hidden, 1 shown, 2 suppressed: a session without a mouse); point {point.X},{point.Y} of card {box}";
     }
 
     [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]

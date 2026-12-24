@@ -157,7 +157,27 @@ export const songFloatTakes = (project) => (project?.floatTakes ?? project?.Floa
  * the current version; the steps of ample 1 never apply to it. A block written in a module or component file follows that file's own version (ampleVersion).
  * node is a graph node ({ tpl, hasSections, ampleVersion }).
  */
-export const blockVersion = (node, version) => (node?.hasSections && node.tpl !== 'trim' ? Math.max(SECTIONS_SINCE, node?.ampleVersion ?? version) : node?.ampleVersion ?? version);
+export const blockVersion = (node, version) => {
+  const written = Math.max(node?.ampleVersion ?? version, TYPE_SINCE[node?.tpl] ?? 0, node?.hasVoiceOptions ? VOICE_OPTIONS_SINCE : 0);
+  return node?.hasSections && node.tpl !== 'trim' ? Math.max(SECTIONS_SINCE, written) : written;
+};
+
+/** The block types that came with a later version: read as at least that version in every song (AmpleVersions.TypeSince). */
+export const TYPE_SINCE = { __proto__: null, tracker: 4, opl: 4 };
+
+/** The version a synth or sampler with one of the voice options is read as at least (VoiceOptions.Since). */
+export const VOICE_OPTIONS_SINCE = 4;
+const VOICE_OPTIONS = new Set(['new-note', 'duplicate', 'duplicate-action', 'fade-out', 'tuning', 'tuning-root']);
+
+/**
+ * Whether a synth or sampler writes one of the options that came with ample 4 (twin of VoiceOptions.Has): a sustain-loop section, or an option of its voice section.
+ * sections: as read from the text (params) or as the server sends them (parameters).
+ */
+export const hasVoiceOptions = (type, sections) => (type === 'synth' || type === 'sampler')
+  && (sections ?? []).some((s) => s.kind === 'sustain-loop' || (s.kind === 'voice' && (s.params ?? s.parameters ?? []).some((p) => VOICE_OPTIONS.has(p.name))));
+
+/** The version a synth or sampler of a song text is read as, from its sections as read. */
+export const voiceVersion = (type, sections, songVersion) => blockVersion({ tpl: type, hasSections: (sections ?? []).length > 0, hasVoiceOptions: hasVoiceOptions(type, sections) }, songVersion);
 
 /**
  * The parameters of a drums block as the build reads them (AmpleVersions.ForBuild): before ample 2 the grids of pattern and patterns are carried to ample 2,

@@ -271,6 +271,7 @@ public sealed class AiProposalFilesTests
     }
 
     [Fact]
+    [Trait("Speed", "Slow")]
     public async Task A_proposal_that_was_not_being_applied_keeps_what_is_on_disk_when_it_is_read_again()
     {
         (ProjectSession session, string folder) = await OpenAsync();

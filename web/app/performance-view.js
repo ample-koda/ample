@@ -7,13 +7,15 @@
 // ../lib/performance-audio.mjs. While the setting is off, no tab, no section and no timer exist. @ample:performance-view
 import { $, ask, el, showMenu, toast } from './ui.js';
 import { api } from './api.js';
-import { formatSeq, isolatePattern, parseSeq } from '../lib/seq-model.mjs';
+import { textEdits } from './text-edits.js';
+import { parseSeq } from '../lib/seq-model.mjs';
 import { takeFromReport } from '../lib/build-report-take.mjs';
 import { S, build, editAll, flat, logProject, openDoc, subscribeProgress } from './store.js';
 import { captureSongOps, freeSongName } from '../lib/performance-capture-song.mjs';
 import { getContext } from '../lib/audio-engine.mjs';
 import { takeCache } from '../lib/take-cache.mjs';
 import { barBeats } from '../lib/meter.mjs';
+import { originOf, songPlaces } from './song-time.js';
 import { playbackOutput } from './playback-volume.js';
 import { audioDataId, notifyPlayer, setExternalPlayer, stop as stopPlayer } from './player.js';
 import { getUiKey, loadUiState, setUiKey } from './ui-state.js';
@@ -41,6 +43,7 @@ import {
 import { createEngineSceneQueue } from './performance-scenes.js';
 import { attachPerformanceInput, bindingsList, clearBinding, detachPerformanceInput, learnAction, onBindingsChange } from './performance-input.js';
 import { performanceMixerPanel } from './performance-mixer.js';
+import { trackerPadBuffer, trackerPadKey, trackerPads } from './tracker-lanes.js';
 import { actionText, clipActionId, parseClipActionId } from '../lib/performance-actions.mjs';
 
 const UI_KEY = 'performanceLayout';
@@ -95,6 +98,15 @@ async function refreshPatterns() {
     patternNames.set(node.id, text ? (parseSeq(text).seq?.patterns ?? []).map((p) => p.name) : []);
     changed = true;
   }
+  for (const node of flat().nodes.filter((n) => n.tpl === 'tracker')) {   // its lanes and its patterns, made in the browser
+    const key = trackerPadKey();
+    if (patternSeen.get(node.id) === key) continue;
+    patternSeen.set(node.id, key);
+    const names = await trackerPads(node);
+    if (patternSeen.get(node.id) !== key) continue;
+    patternNames.set(node.id, names);
+    changed = true;
+  }
 
   if (changed && $('#b-performance') && performanceOn() && !session) render();
 }
@@ -103,16 +115,18 @@ async function patternBuffer(id) {
   const { block, pattern } = parsePatternClipId(id);
   const node = flat().nodes.find((n) => n.id === block);
   if (!node) throw new Error(`The block ${block} is not in the song.`);
-  const alone = isolatePattern(parseSeq(await sequenceTextOf(node)).seq ?? { patterns: [] }, pattern);
-  if (!alone) throw new Error(`The pattern ${pattern} is not in ${block}.`);
-  const value = formatSeq(alone), tempo = S.doc?.project?.tempo || 120, key = `${block}|${pattern}|${tempo}|${value}`;
+  if (node.tpl === 'tracker') return trackerPadBuffer(block, pattern, getContext());
+  const text = await sequenceTextOf(node), bars = parseSeq(text).seq?.patterns.find((p) => p.name === pattern)?.bars;
+  if (!bars) throw new Error(`The pattern ${pattern} is not in ${block}.`);
+  const { text: value } = await textEdits(text, [{ type: 'seq.pattern-alone', pattern }]);
+  const places = songPlaces().from(originOf(node));
+  const key = `${block}|${pattern}|${places.barSeconds}|${JSON.stringify(S.doc?.project?.timeline ?? null)}|${value}`;
   if (!patternBuffers.has(key)) {
     const report = await api.post('/api/build', { path: S.path, intent: 'preview', only: block, override: { block, name: 'sequence', value } });
     const made = takeFromReport(report, block);
     if (!made.ok) throw new Error(made.message);
     const full = await bufferOfTake(made.take);
-    const bars = alone.patterns.find((p) => p.name === pattern).bars;
-    const frames = Math.max(1, Math.min(full.length, Math.round(bars * barBeats() * 60 / tempo * full.sampleRate)));
+    const frames = Math.max(1, Math.min(full.length, Math.round(places.lengthOf(1, bars) * full.sampleRate)));
     const cut = getContext().createBuffer(full.numberOfChannels, frames, full.sampleRate);
     for (let c = 0; c < full.numberOfChannels; c++) cut.copyToChannel(full.getChannelData(c).subarray(0, frames), c);
     patternBuffers.set(key, cut);
@@ -136,7 +150,7 @@ extras.onChange(() => { if ($('#b-performance') && performanceOn()) render(); })
 const laneModeOf = (name) => layout.lanes.find((lane) => lane.name === name)?.mode ?? 'loop';
 const isAccent = (name) => laneModeOf(name) !== 'loop';
 
-const busy = () => Boolean(session) && Object.values(session.engine.state()).some((clips) => clips.some((c) => c.status !== 'ready'));
+const busy = () => Boolean(session?.engine.busy());
 const statusOf = (lane, id) => session?.engine.state()[lane]?.find((c) => c.id === id)?.status ?? 'ready';
 
 // The header Stop (and any other playback starting) ends what the performance plays, like the other previews do. The session stays on.
@@ -1084,8 +1098,8 @@ function scenesEditor() {
 
 /** Learn: the next key or pad press is bound to the action (Escape cancels). */
 function learn(action) {
-  if (!session) { toast('Enter Performance to bind pads and keys.'); return; }
-  if (learnAction(action)) toast('Press a key or a pad to bind it. Escape cancels.');
+  if (!session) { toast('Enter Performance to map pads and keys.'); return; }
+  if (learnAction(action)) toast('Press a key or a pad. Esc cancels.');
 }
 
 function padsSection() {
@@ -1093,16 +1107,19 @@ function padsSection() {
   const label = (action) => actionText(action, layout, names);
   const rows = bindingsList().map((b) => el('li', {}, [
     el('span', { textContent: `${b.label} → ${label(b.action)}` }),
-    el('button', { type: 'button', textContent: 'Remove', 'aria-label': `Remove the binding of ${b.label}`, onclick: () => clearBinding(b.source) }),
+    el('button', { type: 'button', textContent: 'Remove', 'aria-label': `Remove the mapping of ${b.label}`, onclick: () => clearBinding(b.source) }),
   ]));
   const clips = layout.lanes.flatMap((lane) => lane.clips.map((clip) => el('button', {
-    type: 'button', textContent: `Bind ${lane.name}: ${clip.label}`, onclick: () => learn({ kind: 'clip', id: clipActionId(lane.name, clip.id) }),
+    type: 'button', textContent: `Map ${lane.name}: ${clip.label}`, onclick: () => learn({ kind: 'clip', id: clipActionId(lane.name, clip.id) }),
   })));
   return el('details', { className: 'perf-pads' }, [
     el('summary', { textContent: 'Pads and keys' }),
-    el('p', { className: 'note', textContent: 'Choose Bind, then press a key or a pad. They only work while the Performance tab is showing and a session is on.' }),
-    el('div', { className: 'perf-bind-row' }, [el('button', { type: 'button', textContent: 'Bind Stop all', onclick: () => learn({ kind: 'stop' }) }), ...clips]),
-    rows.length ? el('ul', { className: 'perf-bindings' }, rows) : el('p', { className: 'note', textContent: 'Nothing is bound yet.' }),
+    el('p', { className: 'note', textContent: 'Choose Map, then press a key or a pad. They work while Performance is on and shown.' }),
+    el('div', { className: 'perf-bind-row' }, [el('button', { type: 'button', textContent: 'Map Stop all', onclick: () => learn({ kind: 'stop' }) }), ...clips]),
+    el('div', { className: 'perf-bind-row' }, [['devices', 'MIDI Devices'], ['mappings', 'MIDI Mappings']].map(([tab, text]) => el('button', {
+      type: 'button', textContent: text, onclick: () => import('./keys-dock.js').then((m) => { const shown = m.openKeysTab(tab); if (tab === 'mappings') shown.showPerform(); }),
+    }))),
+    rows.length ? el('ul', { className: 'perf-bindings' }, rows) : el('p', { className: 'note', textContent: 'No pads mapped. A Launchkey shows the clips by itself.' }),
   ]);
 }
 
@@ -1187,3 +1204,23 @@ export function render() {
 
 // the clips of another song are not this song's: a song really opened ends the session and reads the layout of the project again
 document.addEventListener('ample:song-opened', () => { leave(); if (loaded) fromStore(); render(); });
+
+/** The set as the pads of a Launchkey show it (launchkey-surface.mjs): the lanes with what each clip does now, and the scenes; null while there is nothing to play. */
+export function padSet() {
+  if (!layout.lanes.length) return null;
+  const clipState = (lane, id) => {
+    if (!session) return 'wait';   // Performance is not entered: dim
+    if (!clipPlaysIn(id, session.mode)) return 'off';
+    if (session.pending.has(pendingKey(lane.name, id))) return 'wait';
+    if (isAccent(lane.name)) { const accent = session.accents.state(id); return accent.playing ? 'playing' : accent.queued ? 'queued' : 'idle'; }
+    const status = statusOf(lane.name, id);
+    return status === 'playing' || status === 'queued' ? status : 'idle';
+  };
+  const waiting = session?.scenes.pending?.scene.id;
+  return {
+    lanes: layout.lanes.map((lane) => ({ name: lane.name, clips: lane.clips.map((clip) => ({ id: clip.id, state: clipState(lane, clip.id) })) })),
+    scenes: layout.scenes.map(({ id, name }) => ({ id, name, state: !session ? 'wait' : id === waiting ? 'queued' : 'idle' })),
+  };
+}
+/** What the pads start: the same as a click on the clip, the scene and Stop. */
+export const padActions = { launch: (lane, id) => clickClip(lane, id), scene: (id) => queueScene(id), stop: () => { if (session) stopAll(); } };

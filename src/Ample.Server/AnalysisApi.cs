@@ -35,7 +35,7 @@ internal static class AnalysisApi
         using (JsonDocument parsedOptions = JsonDocument.Parse(options))
             if (parsedOptions.RootElement.ValueKind != JsonValueKind.Object) throw new AmpleException("AMP5344", "The analysis options must be a JSON object.");
         bool allowGpu = bool.TryParse(form["allowGpu"], out bool gpuConsent) && gpuConsent;
-        bool remote = ProjectFile.Parse(await File.ReadAllTextAsync(Path.Combine(s.Root, ProjectLayout.AmpleFolder, ProjectLayout.ProjectFile), c.RequestAborted)).Settings.Faer.Separation == "faer";
+        bool remote = (await ProjectFile.LoadAsync(Path.Combine(s.Root, ProjectLayout.AmpleFolder, ProjectLayout.ProjectFile), c.RequestAborted)).Settings.Faer.Separation == "faer";
         if (remote != (pluginId == "faer")) throw new AmpleException("AMP5344", "Choose the analysis route configured for this project.");
         if (remote)
         {
@@ -106,8 +106,7 @@ internal static class AnalysisApi
         else throw new AmpleException("AMP5344", "There is no WAV artifact with that role.");
         string contentRoot = Path.Combine(folder, role == "source" ? "in" : "out");
         if (!ProjectPath.IsInside(contentRoot, path) || !File.Exists(path)) throw new AmpleException("AMP5344", "The transcription audio is missing.");
-        for (string? current = path; current is not null && current != contentRoot; current = Path.GetDirectoryName(current))
-            if ((File.GetAttributes(current) & FileAttributes.ReparsePoint) != 0) throw new AmpleException("AMP5344", "The transcription audio follows a link.");
+        RefuseLinks(path, folder);
         int points = int.TryParse(c.Request.Query["points"], System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out int value)
             ? Math.Clamp(value, 16, 4000)
             : 800;
@@ -137,8 +136,7 @@ internal static class AnalysisApi
         }
         else throw new AmpleException("AMP5344", "There is no transcription artifact with that role.");
         if (!ProjectPath.IsInside(contentRoot, path) || !File.Exists(path)) throw new AmpleException("AMP5344", "The stored transcription artifact is missing.");
-        for (string? current = path; current is not null && current != contentRoot; current = Path.GetDirectoryName(current))
-            if ((File.GetAttributes(current) & FileAttributes.ReparsePoint) != 0) throw new AmpleException("AMP5344", "The stored transcription artifact follows a link.");
+        RefuseLinks(path, folder);
         return Results.File(new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read), contentType, enableRangeProcessing: true);
     }
 
@@ -154,12 +152,40 @@ internal static class AnalysisApi
         string folder = Path.Combine(projectRoot, ".ample", "transcriptions", id);
         string index = Path.Combine(folder, "result.json");
         if (!File.Exists(index) || new FileInfo(index).Length > 16L * 1024 * 1024) throw new AmpleException("AMP5344", "There is no completed audio transcription with that id.");
+        RefuseLinks(index, folder);
         StoredTranscription? result;
         try { result = JsonSerializer.Deserialize<StoredTranscription>(File.ReadAllText(index), Web); }
         catch (JsonException) { throw new AmpleException("AMP5344", "The stored audio transcription is invalid."); }
-        if (result is null || result.Id != id) throw new AmpleException("AMP5344", "The stored audio transcription is invalid.");
-        return result;
+        if (result?.Files is null || result.Id != id) throw new AmpleException("AMP5344", "The stored audio transcription is invalid.");
+        SortedDictionary<string, StoredTranscriptionFile> typed = new(StringComparer.Ordinal);
+        foreach ((string role, StoredTranscriptionFile file) in result.Files)
+        {
+            string path = file?.Path ?? string.Empty;
+            string type = TypeOf(path) ?? throw new AmpleException("AMP5344", "The stored audio transcription names a file that is no WAV or MIDI file.");
+            typed[role] = new StoredTranscriptionFile(path, type);
+        }
+
+        return result with { Files = typed };
     }
+
+    // a project of somebody else can bring a link: the file, the folders above it and the folder of the transcription itself must be real, or files from outside
+    // the project are shown. The folders above that one (.ample/transcriptions) are finding 185, which waits for a question to the person.
+    private static void RefuseLinks(string path, string folder)
+    {
+        for (string? current = path; current is not null; current = current == folder ? null : Path.GetDirectoryName(current))
+        {
+            if ((File.GetAttributes(current) & FileAttributes.ReparsePoint) != 0) throw new AmpleException("AMP5344", "The stored transcription follows a link.");
+        }
+    }
+
+    // result.json lies in the project, so what it says about a file is a claim: the type comes from the extension, and only audio and MIDI
+    // are shown (a type of text/html made the browser run a page of the project as a page of AMPLE)
+    private static string? TypeOf(string path) => Path.GetExtension(path).ToLowerInvariant() switch
+    {
+        ".wav" => "audio/wav",
+        ".mid" or ".midi" => "audio/midi",
+        _ => null,
+    };
 
     private static object TranscriptionView(StoredTranscription result)
     {

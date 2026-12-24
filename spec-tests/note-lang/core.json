@@ -181,6 +181,17 @@
     {"id":"sprintf-width-too-large","decls":["helper g() -> Int {\n  return count(sprintf(\"%100d\", 1))\n}"],"expr":"${T} |> transpose(g())","errors":["bad-argument"]},
     {"id":"sprintf-trailing-percent","decls":["helper g() -> Int {\n  return count(sprintf(\"50%\", 1))\n}"],"expr":"${T} |> transpose(g())","errors":["bad-argument"]},
     {"id":"text-longer-than-the-limit","decls":["helper g() -> Int {\n  var s = \"x\"\n  repeat 21 { s = s + s }\n  return 0\n}"],"expr":"${T} |> transpose(g())","errors":["memory"]},
-    {"id":"text-made-from-the-clock-stays-dynamic","decls":["dynamic helper h() -> Int {\n  if sprintf(\"%02d\", currentTime().minute) + \"!\" == \"05!\" { return 1 }\n  return 0\n}"],"expr":"${T} |> transpose(h())","clock":"2026-10-26T12:05:00","sameAs":"${T} |> transpose(1)","dynamic":true,"tainted":true}
+    {"id":"text-made-from-the-clock-stays-dynamic","decls":["dynamic helper h() -> Int {\n  if sprintf(\"%02d\", currentTime().minute) + \"!\" == \"05!\" { return 1 }\n  return 0\n}"],"expr":"${T} |> transpose(h())","clock":"2026-10-26T12:05:00","sameAs":"${T} |> transpose(1)","dynamic":true,"tainted":true},
+    {"id":"squaring-a-number-stops-at-the-limit","decls":["helper g() -> Int {\n  var c = 3\n  repeat 40 { c = c * c }\n  return 0\n}"],"expr":"${T} |> transpose(g())","errors":["memory"]},
+    {"id":"a-long-number-still-counts","decls":["helper g() -> Int {\n  var c = 1\n  repeat 3000 { c = c * 7 }\n  return Int(c % 7) + 1\n}"],"expr":"${T} |> transpose(g())","sameAs":"${T} |> transpose(1)"},
+    {"id":"a-fading-length-still-counts","decls":["helper g() -> Int {\n  var len = 4beat\n  repeat 600 { len = len * 0.97 }\n  if len < 1beat { return 1 }\n  return 0\n}"],"expr":"${T} |> transpose(g())","sameAs":"${T} |> transpose(1)"},
+    {"id":"long-numbers-use-fuel","decls":["helper g() -> Int {\n  var c = 3\n  repeat 17 { c = c * c }\n  repeat 9000 { c = -(-c) }\n  return 0\n}"],"expr":"${T} |> transpose(g())","errors":["fuel"]},
+    {"id":"a-text-of-too-many-digits","decls":["helper g() -> Int {\n  var s = \"9\"\n  repeat 18 { s = s + s }\n  return Int(s) % 2\n}"],"expr":"${T} |> transpose(g())","errors":["memory"]},
+    {"id":"a-seed-forked-two-thousand-times","decls":["helper g(RandomSource first) -> Int {\n  var s = first\n  repeat 2000 { s = s.fork(\"b\") }\n  return random(1..=1, seed=s)\n}"],"expr":"${T} |> transpose(g(7))","sameAs":"${T} |> transpose(1)"},
+    {"id":"a-seed-forked-without-end-uses-fuel","decls":["helper g(RandomSource first) -> Int {\n  var s = first\n  repeat 10 { repeat 10000 { s = s.fork(\"b\") } }\n  return 1\n}"],"expr":"${T} |> transpose(g(7))","errors":["fuel"]},
+    {"id":"a-list-that-holds-itself-twice-is-named-short","decls":["helper g() -> Int {\n  var l = [1]\n  repeat 60 { l = [l, l] }\n  return l * 2\n}"],"expr":"${T} |> transpose(g())","errors":["type-mismatch"]},
+    {"id":"a-record-that-holds-itself-twice-is-named-short","decls":["helper g() -> Int {\n  var r = {a: 1}\n  repeat 60 { r = {a: r, b: r} }\n  return r + 1\n}"],"expr":"${T} |> transpose(g())","errors":["type-mismatch"]},
+    {"id":"a-list-nested-ten-thousand-deep","decls":["helper g() -> Int {\n  var l = [1]\n  repeat 10000 { l = [l] }\n  if count(l) == 1 { return 1 }\n  return 0\n}"],"expr":"${T} |> transpose(g())","sameAs":"${T} |> transpose(1)"},
+    {"id":"a-list-nested-ten-thousand-deep-in-an-error","decls":["helper g() -> Int {\n  var l = [1]\n  repeat 10000 { l = [l] }\n  return l * 2\n}"],"expr":"${T} |> transpose(g())","errors":["type-mismatch"]}
   ]
 }

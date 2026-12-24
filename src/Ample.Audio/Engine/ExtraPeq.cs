@@ -136,10 +136,10 @@ internal sealed partial class PeqRenderer : ExtraEffect
     /// <inheritdoc />
     protected override IReadOnlyList<RenderOutput> ProcessFloat(RenderRequest r, CancellationToken cancellationToken)
     {
-        (float[] left, float[] right, int rate, bool stereo) = FloatInput(r);
+        (double[] left, double[] right, int rate, bool stereo) = ScaledInput(r);
         if (r.Block.Sections.Count > 0)
         {
-            return ProcessTwoD(r, [.. left.Select(v => v * 32768.0)], [.. right.Select(v => v * 32768.0)], rate, stereo, true, cancellationToken);
+            return ProcessTwoD(r, left, right, rate, stereo, true, cancellationToken);
         }
 
         List<CurvedBand> curved = [];
@@ -157,13 +157,11 @@ internal sealed partial class PeqRenderer : ExtraEffect
             curved.Add(new CurvedBand(bandType, Math.Clamp(Num(r, $"band{n}_q", 1), 0.1, 18), hz, Math.Clamp(Num(r, $"band{n}_hz", 1000), 20, 20000), gainCurve, fixedGain, qCurve));
         }
 
-        static double[] Scaled(float[] x) => [.. x.Select(v => v * 32768.0)];
-        static float[] Back(double[] x) => [.. x.Select(v => (float)(v / 32768.0))];
         if (anyCurve)
         {
-            double[] cl = RunCurvedD(Scaled(left), curved, rate);
-            double[] cr = stereo ? RunCurvedD(Scaled(right), curved, rate) : cl;
-            return Out(EncodeFloat(Back(cl), Back(cr), rate, stereo));
+            double[] cl = RunCurvedD(left, curved, rate);
+            double[] cr = stereo ? RunCurvedD(right, curved, rate) : cl;
+            return Out(EncodeScaled(cl, cr, rate, stereo));
         }
 
         List<(double, double, double, double, double)> active = [];
@@ -176,10 +174,10 @@ internal sealed partial class PeqRenderer : ExtraEffect
             active.Add(Coefficients(type, Math.Clamp(Num(r, $"band{n}_hz", 1000), 20, 20000), gain, Math.Clamp(Num(r, $"band{n}_q", 1), 0.1, 18), rate));
         }
 
-        if (active.Count == 0) return Out(EncodeFloat(left, right, rate, stereo));
-        double[] l = RunD(Scaled(left), active);
-        double[] rr = stereo ? RunD(Scaled(right), active) : l;
-        return Out(EncodeFloat(Back(l), Back(rr), rate, stereo));
+        if (active.Count == 0) return Out(EncodeScaled(left, right, rate, stereo));
+        double[] l = RunD(left, active);
+        double[] rr = stereo ? RunD(right, active) : l;
+        return Out(EncodeScaled(l, rr, rate, stereo));
     }
 
     protected override IReadOnlyList<RenderOutput> Process(RenderRequest r, CancellationToken cancellationToken)

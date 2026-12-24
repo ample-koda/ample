@@ -78,7 +78,7 @@ internal static class AnalyzeCommands
                     return 0;
                 }
 
-                AnalysisRecord r = new AnalysisService(bank, root).Analyze(takeId, kind, parse.GetValue(options)!);
+                AnalysisRecord r = new AnalysisService(bank, root).Analyze(takeId, kind, parse.GetValue(options)!, cancellationToken: token);
                 output.WriteLine(r.Json);
                 output.WriteLine($"({r.Analyzer} {r.Version}, {(r.FromCache ? "from the stored result" : "computed now")}, key {r.Key[..12]})");
                 return 0;

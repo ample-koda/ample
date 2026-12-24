@@ -18,6 +18,7 @@ public sealed class MacroOnsetTests
 
     [Theory]
     [MemberData(nameof(Starts))]
+    [Trait("Speed", "Slow")]
     public void No_engine_sounds_before_the_note_and_a_hit_starts_on_its_sample(int rate, long offset)
     {
         StringBuilder wrong = new();

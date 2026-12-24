@@ -48,7 +48,7 @@ test('plain synth: a release over the range start', () => {
 test('sequencer lanes: a note held over the range start (the plan starts before the range)', async () => {
   const text = 'sequencer 1\nchannel lead notes wave=square\npattern a bars=2\n  lead 1:2:6:69:96\nplaylist\n  clip a track=1 at=1 for=4\n';
   const render = async (firstBar, bars) => {
-    const planFirst = sequencePlanFirst(text, firstBar, samplesPerBar, rate), plan = sequencePreviewPlan(text, 'lane1=lead', planFirst, bars + firstBar - planFirst);
+    const planFirst = sequencePlanFirst(text, firstBar, samplesPerBar, rate, 4), plan = sequencePreviewPlan(text, 'lane1=lead', planFirst, bars + firstBar - planFirst, 4);
     const out = await renderSequenceChannels(plan, { gain: '0' }, rate, firstBar, bars, samplesPerBar, new AbortController().signal);
     return out.mix.channels;
   };

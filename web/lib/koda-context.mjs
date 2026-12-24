@@ -2,16 +2,19 @@
 
 /** The documentation of a parameter in the template (the server calls it documentation, the specs doc). */
 const docOf = (meta) => meta?.documentation ?? meta?.doc ?? '';
-const clip = (text, max) => (String(text ?? '').length > max ? `${String(text).slice(0, max)}...` : String(text ?? ''));
+const clip = (text, max) => (String(text ?? '').length > max ? `${String(text).slice(0, max)}…` : String(text ?? ''));
+
+const withArticle = (word) => `${/^[aeiou]/i.test(word) ? 'an' : 'a'} ${word}`;
+const someBlock = (type) => `${/^[aeiou]/i.test(type) ? 'An' : 'A'} ${type} block.`;
 
 /** A block: its type, what the type says about itself, its parameters with their documentation, and what it reads from and feeds. */
 export function blockSubject(node, flat, templates) {
   const t = templates?.[node.tpl];
-  const params = Object.entries(node.params ?? {}).map(([name, value]) => ({ name, value: clip(value, 200), doc: clip(docOf(t?.parameters?.find((p) => p.name === name)), 300) }));
-  const links = flat?.links ?? [];
+  const params = Object.entries(node.params ?? {}).map(([name, value]) => ({ name, value: clip(value, 200), doc: docOf(t?.parameters?.find((p) => p.name === name)) }));
+  const links = (flat?.links ?? []).filter((l) => !l.disabled), names = (list) => [...new Set(list)];
   return {
     kind: 'block', block: node.id, type: node.tpl, title: t?.title ?? node.tpl, description: t?.description ?? '',
-    params, reads: links.filter((l) => l.to === node.id).map((l) => l.from), feeds: links.filter((l) => l.from === node.id).map((l) => l.to),
+    params, reads: names(links.filter((l) => l.to === node.id).map((l) => l.from)), feeds: names(links.filter((l) => l.from === node.id).map((l) => l.to)),
     disabled: !!node.flags?.includes('disabled'),
   };
 }
@@ -92,6 +95,7 @@ export function codeSubject(text, from, to) {
 export function subjectName(s) {
   if (s.kind === 'multi') return s.items.length > 3 ? `${s.items.slice(0, 3).map(subjectName).join(', ')} and ${s.items.length - 3} more` : s.items.map(subjectName).join(' and ');
   if (s.kind === 'block') return s.block;
+  if (s.kind === 'tracker') return s.name ? `${s.place} (${s.name})` : s.place;
   if (s.kind === 'part') return `${s.label}${s.context ? ' of ' + s.context : ''} (${s.area}${s.block ? ' of ' + s.block : ''})`;
   if (s.kind === 'group') return `the group ${s.title}`;
   if (s.kind === 'field') return `${s.param} of ${s.block}`;
@@ -126,15 +130,19 @@ export function explainLocally(s, templates) {
   if (s.kind === 'block') {
     const link = (names, word) => (names.length ? `${word} ${names.join(', ')}.` : '');
     const lines = [s.description, link(s.reads, 'It reads from'), link(s.feeds, 'It feeds'), s.disabled ? 'It is disabled now, so it makes no sound.' : ''].filter(Boolean);
-    return { title: `${s.block} is a ${s.title}`, text: lines.join(' '), more: s.params.filter((p) => p.doc).slice(0, 6).map((p) => `${p.name} (${p.value || 'empty'}): ${p.doc}`).join('\n') };
+    return { title: `${s.block} is ${withArticle(s.title)}`, text: lines.join(' ') || someBlock(s.type),
+      more: s.params.filter((p) => p.doc).slice(0, 6).map((p) => `${p.name} (${clip(p.value, 60) || 'empty'}): ${p.doc}`).join('\n') };
   }
   if (s.kind === 'group') return { title: `${s.title} is a group of ${s.count} block${s.count === 1 ? '' : 's'}`, text: s.members.map((m) => `${m.block} (${m.type})`).join(', ') + '.', more: '' };
   if (s.kind === 'part') return { title: s.label, text: s.hint || `${s.label} is a part of ${s.area}${s.context ? ', of ' + s.context : ''}.`, more: s.value ? `It is ${s.value} now.` : '' };
-  if (s.kind === 'type') return { title: `${s.title} (block type)`, text: s.description || `A ${s.type} block.`, more: s.params.filter((p) => p.doc).slice(0, 8).map((p) => `${p.name}: ${p.doc}`).join('\n') };
+  if (s.kind === 'type') {
+    const more = s.params.filter((p) => p.doc).slice(0, 8).map((p) => `${p.name}: ${p.doc}`).join('\n');
+    return { title: `${s.title} (block type)`, text: s.description || someBlock(s.type), more };
+  }
   if (s.kind === 'template') return { title: s.name, text: s.say || 'A template that can be added to the song.', more: s.meta };
   if (s.kind === 'code' && s.block) {
     const t = templates?.[s.block.type];
-    return { title: `This is in ${s.block.name}`, text: `${t?.description ?? `A ${s.block.type} block.`} The selection is ${subjectName(s)}.`, more: '' };
+    return { title: `This is in ${s.block.name}`, text: `${t?.description || someBlock(s.block.type)} The selection is part of the block ${s.block.name}.`, more: '' };
   }
   return null;
 }
@@ -153,6 +161,10 @@ function describe(subject) {
   if (subject.kind === 'block') {
     lines.push(`The user is looking at the block ${subject.block} (a ${subject.type}).`);
     if (CONTROL_BLOCKS[subject.type]) lines.push(CONTROL_BLOCKS[subject.type]);
+  }
+  else if (subject.kind === 'tracker') {
+    lines.push(`The user is looking at ${subject.place} of ${subject.name ? `the tracker block ${subject.name} in ` : 'the tracker file '}${subject.file}. `
+      + 'Rows and patterns count from 0, channels from 1. In a text that begins with tracker-cells, row 0 and channel 1 are the first ones of that place:', subject.text);
   }
   else if (subject.kind === 'group') lines.push(`The user is looking at the group ${subject.title}, a box around ${subject.count} block${subject.count === 1 ? '' : 's'}: ${subject.members.map((m) => `${m.block} (a ${m.type})`).join(', ')}.`);
   else if (subject.kind === 'part') lines.push(`The user is looking at "${subject.label}" in ${subject.area}${subject.pattern ? `, which shows the pattern "${subject.pattern}" of the sequencer block ${subject.block || 'of the song'} (these notes are part of the sequence text of that sequencer block, not of a midi-clip). Change only that channel in that pattern; leave every other channel, pattern and clip of the sequence exactly as it is` : subject.block ? ' of the block ' + subject.block + ' (the notes of that block are its notes parameter in the song)' : ''}${subject.context ? ' (' + subject.context + ')' : ''}${subject.value ? ', now: ' + subject.value : ''}${subject.hint ? '. Its tooltip says: ' + subject.hint : ''}.`);
@@ -245,6 +257,7 @@ export const withoutNoChange = (text) => String(text ?? '').replace(NO_CHANGE, '
 export function docsHref(s) {
   const type = s?.kind === 'code' ? s.block?.type : s?.type;
   if (type && ['block', 'field', 'type', 'code'].includes(s.kind)) return `/help#template-${String(type).toLowerCase().replace(/[^a-z0-9]+/g, '-')}`;
+  if (s?.kind === 'tracker') return '/help#template-tracker';
   if (s?.kind === 'code') return '/help#language-03-syntax';
   return '/help';
 }

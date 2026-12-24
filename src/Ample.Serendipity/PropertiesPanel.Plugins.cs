@@ -1,5 +1,6 @@
 using System.Windows;
 using System.Windows.Controls;
+using Ample.Language;
 using Ample.Serendipity.Plugins;
 
 namespace Ample.Serendipity;
@@ -7,9 +8,14 @@ namespace Ample.Serendipity;
 /// <summary>The controls of a plugin instrument or of the built-in cat (miauw) in the properties: knobs, sliders and choices as the plugin declares them.</summary>
 public sealed partial class PropertiesPanel
 {
-    private InstalledPlugin? PluginOfBlock() => blockType == MiauwPlugin.BlockType ? MiauwPlugin.Description : blockType is "plugin-instrument" or "plugin-effect"
-        ? PluginCatalog.Find(written.GetValueOrDefault("plugin", string.Empty).Trim().Trim('"'), written.GetValueOrDefault("version", string.Empty).Trim().Trim('"'))
-        : null;
+    private InstalledPlugin? PluginOfBlock()
+    {
+        if (blockType == MiauwPlugin.BlockType) return MiauwPlugin.Description;
+        if (blockType is not ("plugin-instrument" or "plugin-effect")) return null;
+        string Line(string name) => written.GetValueOrDefault(name, string.Empty).Trim().Trim('"');
+        return PluginCatalog.Find(Line("plugin"), Line("version"))
+            ?.With(Vst3Host.IsLegacy(Line("plugin"), Line(Vst3Host.Parameter), AmpleVersions.Of(owner?.Parsed?.Project)));
+    }
 
     partial void PluginLaidOut(ref ISet<string> laidOut)
     {
@@ -44,7 +50,7 @@ public sealed partial class PropertiesPanel
         };
         panel.Children.Add(editor);
         if (!plugin.BuiltIn && target.Parsed?.Blocks.FirstOrDefault(b => b.Name == name) is { } node
-            && new StandardHost().Status(node, target.ProjectRoot) is { State: not "ok" } status)
+            && new StandardHost().Status(node, target.ProjectRoot, AmpleVersions.Of(target.Parsed.Project)) is { State: not "ok" } status)
         {
             panel.Children.Add(new TextBlock
             {
@@ -59,7 +65,7 @@ public sealed partial class PropertiesPanel
         {
             Write(target, made, () => target.SetParameters(name, changes));
         }, PluginControls.UiOf(target.Parsed?.Blocks.FirstOrDefault(b => b.Name == name), target.Parsed, target.ProjectParameterUi()),
-            p => target.ConfigureControl(name, plugin, p)));
+            p => target.ConfigureControl(name, plugin, p), SongLearn.For(target, name), name));
         return AddSpanning(table, row, "Controls", panel);
     }
 }

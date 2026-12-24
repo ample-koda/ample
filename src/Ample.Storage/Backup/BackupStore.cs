@@ -440,15 +440,23 @@ public sealed class BackupStore
         }
 
         Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
-        string partial = destination + ".restore";
-        MaterializeTo(obj, partial);
-        if (HashFile(partial) != e.Hash)
+        // a file of our own under a random name: a fixed "<file>.restore" was written through a link that a project had put there (security finding 172)
+        string partial = Ample.Audio.IO.AtomicFile.ReserveTemp(destination);
+        try
         {
-            File.Delete(partial);
-            throw new AmpleException("AMP5301", $"The backup object for '{e.Path}' is damaged (its hash is not the recorded one). Nothing was overwritten with it.");
+            MaterializeTo(obj, partial);
+            if (HashFile(partial) != e.Hash)
+            {
+                throw new AmpleException("AMP5301", $"The backup object for '{e.Path}' is damaged (its hash is not the recorded one). Nothing was overwritten with it.");
+            }
+        }
+        catch
+        {
+            Ample.Audio.IO.AtomicFile.TryDelete(partial);
+            throw;
         }
 
-        File.Move(partial, destination, true);
+        Ample.Audio.IO.AtomicFile.MoveOrDelete(partial, destination, overwrite: true);
     }
 
     private static void SnapshotDatabase(string source, string destination)

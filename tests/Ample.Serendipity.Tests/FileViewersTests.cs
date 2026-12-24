@@ -1,4 +1,5 @@
 using Ample.Audio.Instruments;
+using Ample.Language.Highlighting;
 
 namespace Ample.Serendipity.Tests;
 
@@ -21,20 +22,22 @@ public sealed class FileViewersTests
     [InlineData("a.ampleseq", TextLanguage.Ample)]
     [InlineData("a.amplec", TextLanguage.Ample)]
     [InlineData("a.txt", TextLanguage.Ample)]
+    [InlineData("trackers/a.ampletracker", TextLanguage.Tracker)]
+    [InlineData("a.AMPLETRACKER", TextLanguage.Tracker)]
     public void The_language_follows_the_extension(string path, TextLanguage language) => Assert.Equal(language, TextLanguages.Of(path));
 
     [Fact]
     public void A_lyrics_line_colours_its_tags_and_leaves_the_words_plain()
     {
-        List<AmpleToken> tokens = [];
+        List<HighlightPiece> tokens = [];
         TextLanguages.TokenizeLyricsLine("[bar 1] [Verse] Morning light is on the road", tokens);
-        Assert.Equal([new AmpleToken(0, 7, AmpleTokenKind.Number), new AmpleToken(8, 7, AmpleTokenKind.Keyword)], tokens);
+        Assert.Equal([new HighlightPiece(0, 7, HighlightKind.Number), new HighlightPiece(8, 7, HighlightKind.Keyword)], tokens);
 
         TextLanguages.TokenizeLyricsLine("[00:12.50]Twinkle", tokens);
-        Assert.Equal([new AmpleToken(0, 10, AmpleTokenKind.Number)], tokens);
+        Assert.Equal([new HighlightPiece(0, 10, HighlightKind.Number)], tokens);
 
         TextLanguages.TokenizeLyricsLine("  # a note", tokens);
-        Assert.Equal([new AmpleToken(2, 8, AmpleTokenKind.Comment)], tokens);
+        Assert.Equal([new HighlightPiece(2, 8, HighlightKind.Comment)], tokens);
 
         TextLanguages.TokenizeLyricsLine("[unclosed tag", tokens);
         Assert.Empty(tokens);

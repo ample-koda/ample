@@ -1,0 +1,40 @@
+1  ample.keyword:composition ample.string:"tracker" ample.punctuation:{ ample.directive:ample ample.number:4 ample.keyword:tempo ample.number:125 ample.keyword:tempo ample.number:140 ample.keyword:at ample.number:9 ample.keyword:over ample.number:2 ample.keyword:meter ample.number:7 ample.operator:/ ample.number:8 ample.keyword:at ample.number:17 ample.keyword:master-seed ample.number:1 ample.punctuation:}
+3  ample.comment:# a module inside the song: ever~92
+4  ample.blocktype:tracker ample.declaration:lamp ample.keyword:at ample.number:1 ample.keyword:for ample.number:8 ample.punctuation:{
+5  ample.property:source ample.punctuation:{
+6  ample.keyword:tracker ample.number:1
+7  ample.keyword:title ample.string:"Signal lamp" ample.comment:# a remark
+8  ample.keyword:artist ample.string:"Nobody"
+9  ample.keyword:format ample.property:it
+10  ample.keyword:profile ample.property:impulse-tracker-2.14 ample.property:+plugin-default-program-and-bank~33
+11  ample.keyword:flags ample.property:stereo ample.property:linear-slides ample.property:instruments
+12  ample.keyword:speed ample.number:6 ample.property:tempo ample.number:125 ample.property:volume ample.number:96
+13  ample.keyword:rows-per-beat ample.number:4 ample.property:rows-per-measure ample.number:16
+14  ample.keyword:channel ample.number:1 ample.string:"Bass" ample.property:pan ample.number:96 ample.property:volume ample.number:60 ample.property:color ample.number:#3A8FD0
+15  ample.keyword:channel ample.number:2 ample.string:"Lead" ample.property:pan ample.number:160 ample.property:muted
+16  ample.keyword:sample ample.number:1 ample.string:"saw" ample.property:file ample.string:"samples/saw.wav" ample.property:rate ample.number:44100 ample.property:volume ample.number:64 ample.property:loop ample.number:0..200 ample.property:vibrato ample.property:speed ample.number:5 ample.property:depth ample.number:6 ample.property:sweep ample.number:30 ample.property:wave ample.property:sine
+17  ample.keyword:sample ample.number:2 ample.string:"bell" ample.property:opl ample.number:21 ample.number:31 ample.number:4F ample.number:00 ample.number:F2 ample.number:D2 ample.number:52 ample.number:73 ample.number:00 ample.number:00 ample.number:0C ample.number:00 ample.property:rate ample.number:8363 ample.property:volume ample.number:64
+18  ample.keyword:instrument ample.number:1 ample.string:"Bass" ample.punctuation:{
+19  ample.property:map ample.blocktype:C-0..B-4 ample.punctuation:= ample.number:1
+20  ample.property:map ample.blocktype:C-5..B-9 ample.punctuation:= ample.number:2
+21  ample.property:nna ample.property:continue ample.property:dct ample.property:off ample.property:dca ample.property:cut ample.property:fadeout ample.number:32
+22  ample.property:volume-envelope ample.property:on ample.property:sustain ample.number:1..1 ample.punctuation:{ ample.number:0:64 ample.number:20:40 ample.number:60:0 ample.punctuation:}
+23 x8  ample.punctuation:}
+24  ample.keyword:macros ample.punctuation:{
+25  ample.property:sfx ample.number:0 ample.string:"F0F000z"
+27  ample.keyword:message ample.punctuation:{
+28  ample.string:| A line that anybody wrote.
+30  ample.keyword:pattern ample.number:0 ample.string:"Intro" ample.property:rows ample.number:16 ample.punctuation:{
+31  ample.number:0 ample.number:1 ample.blocktype:C-4 ample.declaration:01 ample.reference:v40 ample.operator:A06 ample.punctuation:| ample.number:2 ample.blocktype:C#5 ample.declaration:01 ample.reference:p32 ample.operator:G10
+32  ample.number:4 ample.number:1 ample.blocktype:=== ample.declaration:.. ample.reference:... ample.operator:... ample.punctuation:| ample.number:2 ample.blocktype:^^^
+33  ample.number:8 ample.number:1 ample.blocktype:... ample.declaration:.. ample.reference:d02 ample.operator:Z40 ample.punctuation:| ample.number:2 ample.blocktype:~~~
+34  ample.number:12 ample.number:1 ample.blocktype:D-4 ample.declaration:01
+36  ample.keyword:sequence ample.number:1 ample.string:"Main" ample.punctuation:{ ample.number:0 ample.number:0 ample.punctuation:}
+38  ample.property:lanes ample.property:lane1 ample.operator:= ample.number:1 ample.property:lane2 ample.operator:= ample.number:2
+39  ample.property:mute ample.number:2
+40  ample.property:separation ample.number:80
+43  ample.blocktype:tracker ample.declaration:outside ample.punctuation:{
+44  ample.property:file ample.operator:/ ample.punctuation:.
+47  ample.blocktype:mixer ample.declaration:mix ample.punctuation:{
+48  ample.keyword:from ample.declaration:lamp ample.punctuation:. ample.property:audio ample.operator:-> ample.reference:audio1
+49  ample.keyword:from ample.declaration:outside ample.punctuation:. ample.property:audio ample.operator:-> ample.reference:audio2

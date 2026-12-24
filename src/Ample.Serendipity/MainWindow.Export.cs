@@ -23,8 +23,9 @@ public partial class MainWindow
         return imports;
     }
 
-    private async Task ExportSongAsync(SongDocument? song)
+    private async Task ExportSongAsync(SongDocument? song, ExportFormat? wanted = null)
     {
+        if (RefusedInLook("Export")) return;
         if (session is null) return;
         if (song is null) { Status.Text = "Open a song to export its audio."; return; }
         // the person chooses the file (also outside the project), then how to write it, before anything is built
@@ -33,7 +34,7 @@ public partial class MainWindow
         {
             Title = "Export the song audio",
             Filter = ExportOptions.FilterFor(ExportEngines.FlacAvailable(SongExport.FindFfmpeg())),
-            FilterIndex = ExportOptions.FilterIndexOf(settings.Export.Last()),
+            FilterIndex = ExportOptions.FilterIndexOf(wanted ?? settings.Export.Last()),
             InitialDirectory = Directory.Exists(exports) ? exports : session.ProjectRoot,
             FileName = Path.GetFileNameWithoutExtension(song.Path),
             AddExtension = true,

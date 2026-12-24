@@ -1,0 +1,296 @@
+{
+ "about": "The first channel rack of a song. Format and runners: docs/song-edits.md.",
+ "cases": [
+  {
+   "name": "a rack with the built-in kit, connected to the mixer",
+   "op": {
+    "type": "kept.new-rack"
+   },
+   "text": [
+    "composition \"n\" { ample 4  tempo 120  master-seed 1 }",
+    "",
+    "mixer console {",
+    "  inputs 2",
+    "}",
+    "",
+    "master out {",
+    "  from console.audio -> audio",
+    "}",
+    ""
+   ],
+   "result": {
+    "text": [
+     "composition \"n\" { ample 4  tempo 120  master-seed 1 }",
+     "",
+     "mixer console {",
+     "  inputs 2",
+     "  from drums.audio -> audio1",
+     "}",
+     "",
+     "master out {",
+     "  from console.audio -> audio",
+     "}",
+     "",
+     "drums drums at 1 for 4 {",
+     "  kit ample-circuit",
+     "  pattern kick:................ clap:................ hat:................ snare:................",
+     "}",
+     ""
+    ],
+    "selection": {
+     "kind": "block",
+     "names": [
+      "drums"
+     ]
+    }
+   }
+  },
+  {
+   "name": "a rack of files is a sequence that is kept in the song",
+   "op": {
+    "type": "kept.new-rack",
+    "name": "beat",
+    "bars": 2,
+    "connect": false,
+    "samples": [
+     {
+      "name": "kick",
+      "file": "samples/kick.wav"
+     },
+     {
+      "name": "hat",
+      "file": "samples/hat.wav"
+     }
+    ]
+   },
+   "text": [
+    "composition \"n\" { ample 4  tempo 120  master-seed 1 }",
+    "",
+    "mixer console {",
+    "  inputs 2",
+    "}",
+    "",
+    "master out {",
+    "  from console.audio -> audio",
+    "}",
+    ""
+   ],
+   "result": {
+    "text": [
+     "composition \"n\" { ample 4  tempo 120  master-seed 1 }",
+     "",
+     "mixer console {",
+     "  inputs 2",
+     "}",
+     "",
+     "master out {",
+     "  from console.audio -> audio",
+     "}",
+     "",
+     "sequencer beat at 1 for 2 {",
+     "  sequence {",
+     "    sequencer 1",
+     "    channel kick drum sample=samples/kick.wav",
+     "    channel hat drum sample=samples/hat.wav",
+     "    pattern a bars=1",
+     "    playlist",
+     "      clip a track=1 at=1 for=2",
+     "  }",
+     "}",
+     ""
+    ],
+    "selection": {
+     "kind": "block",
+     "names": [
+      "beat"
+     ]
+    }
+   }
+  },
+  {
+   "name": "a song in three quarters has twelve steps, and a name that is taken gets a number",
+   "op": {
+    "type": "kept.new-rack",
+    "name": "console",
+    "x": 40,
+    "y": 80
+   },
+   "text": [
+    "composition \"n\" { ample 4  meter 3/4  tempo 120  master-seed 1 }",
+    "",
+    "mixer console {",
+    "  inputs 2",
+    "}",
+    "",
+    "master out {",
+    "  from console.audio -> audio",
+    "}",
+    ""
+   ],
+   "result": {
+    "text": [
+     "composition \"n\" { ample 4  meter 3/4  tempo 120  master-seed 1 }",
+     "",
+     "mixer console {",
+     "  inputs 2",
+     "  from console-2.audio -> audio1",
+     "}",
+     "",
+     "master out {",
+     "  from console.audio -> audio",
+     "}",
+     "",
+     "drums console-2 at 1 for 4 {",
+     "  kit ample-circuit",
+     "  pattern kick:............ clap:............ hat:............ snare:............",
+     "}",
+     "layout console-2 40 80",
+     ""
+    ],
+    "selection": {
+     "kind": "block",
+     "names": [
+      "console-2"
+     ]
+    }
+   }
+  },
+  {
+   "name": "a rack that is longer than a song can be",
+   "op": {
+    "type": "kept.new-rack",
+    "bars": 300
+   },
+   "text": [
+    "composition \"n\" { ample 4  tempo 120  master-seed 1 }",
+    "",
+    "mixer console {",
+    "  inputs 2",
+    "}",
+    "",
+    "master out {",
+    "  from console.audio -> audio",
+    "}",
+    ""
+   ],
+   "result": {
+    "error": "A rack plays 1 to 256 bars."
+   }
+  },
+  {
+   "name": "a clip goes to another bar and track in one edit, and its spaces stay",
+   "op": {
+    "type": "kept.clip-set",
+    "block": "beat",
+    "index": 0,
+    "at": 5,
+    "track": 3
+   },
+   "text": [
+    "composition \"n\" { ample 4  tempo 120  master-seed 1 }",
+    "",
+    "sequencer beat at 1 for 4 {",
+    "  sequence {",
+    "    sequencer 1",
+    "    channel kick drum sample=a.wav",
+    "    pattern a bars=1",
+    "      kick x...",
+    "    playlist",
+    "      clip a track=1 at=1   for=1",
+    "      clip a at=2 for=1",
+    "  }",
+    "}",
+    ""
+   ],
+   "result": {
+    "text": [
+     "composition \"n\" { ample 4  tempo 120  master-seed 1 }",
+     "",
+     "sequencer beat at 1 for 4 {",
+     "  sequence {",
+     "    sequencer 1",
+     "    channel kick drum sample=a.wav",
+     "    pattern a bars=1",
+     "      kick x...",
+     "    playlist",
+     "      clip a track=3 at=5   for=1",
+     "      clip a at=2 for=1",
+     "  }",
+     "}",
+     ""
+    ]
+   }
+  },
+  {
+   "name": "a clip that does not say its track gets the word",
+   "op": {
+    "type": "kept.clip-set",
+    "block": "beat",
+    "index": 1,
+    "track": 2
+   },
+   "text": [
+    "composition \"n\" { ample 4  tempo 120  master-seed 1 }",
+    "",
+    "sequencer beat at 1 for 4 {",
+    "  sequence {",
+    "    sequencer 1",
+    "    channel kick drum sample=a.wav",
+    "    pattern a bars=1",
+    "      kick x...",
+    "    playlist",
+    "      clip a track=1 at=1   for=1",
+    "      clip a at=2 for=1",
+    "  }",
+    "}",
+    ""
+   ],
+   "result": {
+    "text": [
+     "composition \"n\" { ample 4  tempo 120  master-seed 1 }",
+     "",
+     "sequencer beat at 1 for 4 {",
+     "  sequence {",
+     "    sequencer 1",
+     "    channel kick drum sample=a.wav",
+     "    pattern a bars=1",
+     "      kick x...",
+     "    playlist",
+     "      clip a track=1 at=1   for=1",
+     "      clip a track=2 at=2 for=1",
+     "  }",
+     "}",
+     ""
+    ]
+   }
+  },
+  {
+   "name": "a track past the last one is refused",
+   "op": {
+    "type": "kept.clip-set",
+    "block": "beat",
+    "index": 0,
+    "track": 1000
+   },
+   "text": [
+    "composition \"n\" { ample 4  tempo 120  master-seed 1 }",
+    "",
+    "sequencer beat at 1 for 4 {",
+    "  sequence {",
+    "    sequencer 1",
+    "    channel kick drum sample=a.wav",
+    "    pattern a bars=1",
+    "      kick x...",
+    "    playlist",
+    "      clip a track=1 at=1   for=1",
+    "      clip a at=2 for=1",
+    "  }",
+    "}",
+    ""
+   ],
+   "result": {
+    "error": "The track is 1 to 999."
+   }
+  }
+ ]
+}

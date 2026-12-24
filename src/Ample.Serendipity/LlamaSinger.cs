@@ -23,19 +23,19 @@ public static class LlamaSinger
     public static IReadOnlyList<SungNote> Notes(AmpleDocument? doc, string block)
     {
         if (doc?.Blocks.FirstOrDefault(b => b.Name == block) is not { } llama) return [];
-        double beatsPerBar = doc.Project?.BeatsPerBar ?? 4;
         List<SungNote> notes = [];
         foreach (FromLine link in llama.Froms.Where(f => !f.Disabled && f.Input == "notes"))
         {
             if (doc.Blocks.FirstOrDefault(b => b.Name == link.Block) is not { Type: "midi-clip" } clip) continue;
+            RollBars bars = RollBars.Of(doc.Project, clip);
             IReadOnlyList<Part> parts = clip.Parts.Count > 0 ? clip.Parts : [new Part(1, 9999, string.Empty)];
             string? written = clip.Parameters.FirstOrDefault(p => p.Name == "notes")?.Value;
             string? melody = clip.Parameters.FirstOrDefault(p => p.Name == "melody")?.Value;
             List<(double Beat, double Length, int Pitch, int Velocity)> own = [];
             if (!string.IsNullOrWhiteSpace(written))
             {
-                foreach ((int bar, double beat, double length, int pitch, int velocity) in SequenceEdits.NotesOf(written.Trim('"')))
-                    own.Add((((bar - 1) * beatsPerBar) + beat, length, pitch, velocity));
+                foreach ((int bar, double beat, double length, int pitch, int velocity) in SequenceReads.NotesOf(written.Trim('"')))
+                    own.Add((bars.Start(bar) + beat, length, pitch, velocity));
             }
             else if (MelodyText.ParseMelody(melody) is { Ok: true } m)
             {
@@ -44,7 +44,7 @@ public static class LlamaSinger
 
             foreach (Part part in parts)
             {
-                double start = (part.At - 1) * beatsPerBar, end = start + (part.Length * beatsPerBar);
+                double start = SongPlaces.QuartersAt(doc.Project, part.At), end = SongPlaces.QuartersAt(doc.Project, part.At + part.Length);
                 foreach ((double beat, double length, int pitch, int velocity) in own)
                 {
                     double from = start + beat;

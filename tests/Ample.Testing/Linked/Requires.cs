@@ -124,3 +124,23 @@ public sealed class MeasureTheoryAttribute(string what) : TheoryAttribute
     /// <inheritdoc/>
     public override string? Skip { get => base.Skip ?? Requires.Switch("AMPLE_MEASURE", "1", what); set => base.Skip = value; }
 }
+
+/// <summary>A test that makes a link to a file. Windows needs a right for that (administrator or developer mode): without it the test is skipped with that reason.</summary>
+[AttributeUsage(AttributeTargets.Method)]
+public sealed class FileLinkFactAttribute : FactAttribute
+{
+    private static readonly Lazy<bool> CanLink = new(() =>
+    {
+        string link = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "ample-link-probe-" + Guid.NewGuid().ToString("N"));
+        try { System.IO.File.CreateSymbolicLink(link, link + "-target"); }
+        catch (Exception ex) when (ex is System.IO.IOException or UnauthorizedAccessException) { return false; }
+        System.IO.File.Delete(link);
+        return true;
+    });
+
+    /// <summary>Initializes the attribute; without the right to make a link to a file the test is skipped.</summary>
+    public FileLinkFactAttribute()
+    {
+        if (!CanLink.Value) Skip = "this account may not make symbolic links to files (Windows: administrator or developer mode)";
+    }
+}

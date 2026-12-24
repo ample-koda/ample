@@ -209,7 +209,7 @@ internal sealed class BuildContext : IDisposable
         string projectJson = !r.NoProject && File.Exists(Path.Combine(SourceFolder, ProjectLayout.AmpleFolder, ProjectLayout.ProjectFile))
             ? Path.Combine(SourceFolder, ProjectLayout.AmpleFolder, ProjectLayout.ProjectFile)
             : Path.Combine(cache, ProjectLayout.AmpleFolder, ProjectLayout.ProjectFile);
-        string json = Apply(File.ReadAllText(projectJson), overrides);
+        string json = Apply(Ample.Audio.IO.AtomicFile.ReadShared(projectJson), overrides);
         Directory.CreateDirectory(Path.Combine(stage, ProjectLayout.AmpleFolder));
         File.WriteAllText(Path.Combine(stage, ProjectLayout.AmpleFolder, ProjectLayout.ProjectFile), json, new UTF8Encoding(false));
         Effective = ProjectFile.Parse(json);
@@ -491,8 +491,8 @@ internal sealed class BuildContext : IDisposable
         Directory.CreateDirectory(saveTo);
         using (OpenProject created = await ProjectStore.CreateAsync(Fs, new SystemClock(), new GuidV7Generator(), saveTo, Path.GetFileName(saveTo.TrimEnd('/', '\\')), null, token)) { }
         string projectFile = Path.Combine(saveTo, ProjectLayout.AmpleFolder, ProjectLayout.ProjectFile);
-        string settingsJson = File.ReadAllText(Path.Combine(stage, ProjectLayout.AmpleFolder, ProjectLayout.ProjectFile));
-        JsonObject made = (JsonObject)JsonNode.Parse(File.ReadAllText(projectFile))!;
+        string settingsJson = Ample.Audio.IO.AtomicFile.ReadShared(Path.Combine(stage, ProjectLayout.AmpleFolder, ProjectLayout.ProjectFile));
+        JsonObject made = (JsonObject)JsonNode.Parse(Ample.Audio.IO.AtomicFile.ReadShared(projectFile))!;
         made["settings"] = (JsonNode.Parse(settingsJson) as JsonObject)?["settings"]?.DeepClone();
         File.WriteAllText(projectFile, made.ToJsonString(new JsonSerializerOptions { WriteIndented = true }), new UTF8Encoding(false));
         string songTarget = Path.Combine(saveTo, Path.GetFileName(Song));

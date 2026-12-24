@@ -16,6 +16,7 @@ public class FliteUserLexiconParityTests
     private static readonly Lazy<string[][]> Spell = new(() => [.. File.ReadAllLines(EndToEndFixtures.Path("flite-x6-spell.tsv")).Select(l => l.Split('\t'))]);
 
     [Fact]
+    [Trait("Speed", "Slow")]
     public void Every_entry_gives_the_samples_of_the_c_program_with_the_same_addendum_except_where_c_spells_the_word()
     {
         Assert.Equal(320, Addenda.Value.Length);
@@ -74,6 +75,7 @@ public class FliteUserLexiconParityTests
     }
 
     [Fact]
+    [Trait("Speed", "Slow")]
     public void A_word_that_is_spelled_gives_the_samples_of_the_c_program_that_spells_it()
     {
         Assert.Equal(160, Spell.Value.Length);

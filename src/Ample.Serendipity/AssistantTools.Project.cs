@@ -40,7 +40,7 @@ public sealed partial class AssistantTools
     private string Components(string path)
     {
         (_, string text) = Song(path);
-        using ModuleService modules = ModuleService.WithUserLibrary(root, new SystemClock());
+        using ModuleService modules = ModuleService.WithUserLibrary(root, new SystemClock(), assetRoot);
         (IReadOnlyList<ComponentListing> components, _) = ComponentCatalog.List(modules, text, spec);
         if (components.Count == 0) return "The song can see no components.";
         StringBuilder answer = new();

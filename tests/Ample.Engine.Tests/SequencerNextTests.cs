@@ -2,6 +2,7 @@ using Ample.Audio.Engine;
 using Ample.Core.Abstractions;
 using Ample.Core.Tests.Instruments;
 using Ample.Engine.Engine;
+using Ample.Language;
 using Ample.Storage.Takes;
 
 namespace Ample.Core.Tests;
@@ -60,6 +61,23 @@ public sealed class SequencerNextTests
         Assert.Equal(seq.Format(), SequenceFile.Parse(seq.Format()).Format());
         Assert.Contains("pattern verse-b bars=2 from=verse", seq.Format(), StringComparison.Ordinal);
         Assert.Equal("kick x...x...x...x...|x...x...x...x...", $"kick {seq.RowsOf(seq.Patterns[0])["kick"]}");
+    }
+
+    [Fact]
+    public void The_rows_of_a_variation_keep_the_order_of_the_base_and_a_new_channel_comes_last()
+    {
+        string text = Base.Replace("pattern verse", "channel snare drum\nchannel clap drum\npattern verse", StringComparison.Ordinal);
+        SequenceFile seq = SequenceFile.Parse(text + "pattern verse-b from=verse\n  clap x...\n  kick -\n  snare ..x.\n");
+        string[] kept = [.. seq.Patterns[0].Rows.Keys.Where(k => k != "kick")];
+        Assert.Equal([.. kept, "clap", "snare"], seq.RowsOf(seq.Patterns[1]).Keys);
+    }
+
+    [Fact]
+    public void A_row_with_no_steps_is_written_without_a_space_at_its_end()
+    {
+        string text = SequenceFile.Parse(Base + "pattern quiet bars=1\n  kick\n").Format();
+        Assert.Contains("\n  kick\n", text, StringComparison.Ordinal);
+        Assert.Equal(text, SequenceFile.Parse(text).Format());
     }
 
     [Fact]

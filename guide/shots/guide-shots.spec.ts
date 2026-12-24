@@ -1,12 +1,13 @@
 // Makes the screenshots of the guide (guide/img/*.png) from a real AMPLE on a clean project with a small song. Run it with:  npm run guide:shots
 // A screenshot is described here, once: which song, what to click, what to mark with numbers. When the program looks different, run it again and rebuild the guide.
 import { test } from '@playwright/test';
-import { annotate, boxOf, built, fit, open, shot, unmark } from './lib';
+import { srcText } from '../../web/tests/support';
+import { annotate, boxOf, built, fit, open, shot, sourceAt, unmark } from './lib';
 
 test.use({ viewport: { width: 1500, height: 900 }, deviceScaleFactor: 1 });
 test.setTimeout(120000);
 
-const SONG = `composition "my first song" { ample 1  tempo 100  master-seed 7 }
+const SONG = `composition "my first song" { ample 4  tempo 100  master-seed 7 }
 
 midi-clip chords {
   chords Am F C G
@@ -42,8 +43,7 @@ test('welcome, first song, bars', async ({ page }) => {
     await built(page);
     await fit(page);
     await shot(page, 'first-song-after', await boxOf(page, '#cv'));
-    await page.locator('#btabs button[data-t="arr"]').click();
-    await page.waitForTimeout(600);
+    await page.waitForTimeout(600);   // the Arrangement is the tab that is open (a click on it folds the panel)
     await shot(page, 'bars-timeline', await boxOf(page, '#bottom'));
     await page.locator('#cv').click({ position: { x: 5, y: 5 } }).catch(() => {});
     await page.getByRole('button', { name: 'Source', exact: true }).first().click();
@@ -59,25 +59,26 @@ test('the header and a failed build', async ({ page }) => {
     await page.click('#btn-build');
     await page.waitForSelector('#b-failed:visible');
     await page.waitForTimeout(600);
-    await annotate(page, [{ selector: '#btn-build', n: 1 }, { selector: '#bprog', n: 2 }, { selector: '#btn-preview', n: 3 }, { selector: '#btn-stop', n: 4 }, { selector: '#btn-loop', n: 5 }, { selector: '#b-failed', n: 6 }]);
-    await shot(page, 'transport-header', { x: 0, y: 0, width: 1500, height: 44 });
+    await annotate(page, [
+      { selector: '#btn-build', n: 1 }, { selector: '#bprog', n: 2 }, { selector: '#btn-preview', n: 3 },
+      { selector: '#btn-stop', n: 4 }, { selector: '#tb-repeat', n: 5 }, { selector: '#b-failed', n: 6, right: true },
+    ]);
+    await shot(page, 'transport-header', await boxOf(page, 'header'));
     await unmark(page);
     await page.click('#b-failed');
     await page.waitForTimeout(500);
-    await annotate(page, [{ selector: '#blog div:nth-last-of-type(2)', n: 1 }, { selector: '#blog div:nth-last-of-type(2) .logblock', n: 2 }]);
     await shot(page, 'build-failed-log', await boxOf(page, '#bottom'));
-    await unmark(page);
+    await page.setViewportSize({ width: 1500, height: 1150 });   // room for the card of the error
     await page.locator('#blog .logerr').last().click();
     await page.waitForTimeout(700);
-    const ta = (await page.locator('#se-ta').boundingBox())!;
-    const lines = (await page.locator('#se-ta').inputValue()).split('\n');
+    const lines = (await srcText(page)).split('\n');
     const at = lines.findIndex((l) => l.startsWith('sequencer sq'));
-    const scrolled = await page.locator('#se-ta').evaluate((el) => (el as HTMLTextAreaElement).scrollTop);
-    const lineY = ta.y + 6 + 18 * (at + 0.5) - scrolled;
-    await page.mouse.move(ta.x + 90, lineY);
-    await page.waitForTimeout(500);
-    const top = Math.max(ta.y, lineY - 90);
-    await shot(page, 'build-failed-code', { x: ta.x - 60, y: top, width: 900, height: 300 });
+    await sourceAt(page, at - 5);
+    const box = await boxOf(page, '#se-cm');
+    const wrong = (await page.locator('#se-cm .cm-line', { hasText: 'sequencer sq' }).first().boundingBox())!;
+    await page.mouse.move(wrong.x + 40, wrong.y + wrong.height / 2);
+    await page.waitForTimeout(700);
+    await shot(page, 'build-failed-code', { x: box.x, y: Math.max(box.y, wrong.y - 100), width: 900, height: Math.min(420, box.y + box.height - Math.max(box.y, wrong.y - 100)) });
   } finally { await server.stop(); }
 });
 

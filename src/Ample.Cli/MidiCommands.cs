@@ -102,7 +102,7 @@ internal static class MidiCommands
                 return 1;
             }
         });
-        return new Command("midi", "MIDI file conversion commands.") { convert, soundFontCheck, verify };
+        return new Command("midi", "MIDI file commands.") { convert, soundFontCheck, verify, TrackerCommands.MidiImport(output) };
     }
 
     private sealed record MidiSegment(int Track, int Bar, long Beat, long Length, int Pitch, int Velocity, int Channel, int Bank, int Program);

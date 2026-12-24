@@ -1,0 +1,24 @@
+{
+  "about": "The markdown of a tooltip as blocks: paragraphs, lists and code.",
+  "twins": [
+    {
+      "csharp": "src/Ample.Serendipity/DocTip.cs",
+      "js": "web/lib/doc-comments.mjs"
+    }
+  ],
+  "cases": [
+    {"fn":"blocks","name":"\"\"","in":{"markdown":""},"out":[]},
+    {"fn":"blocks","name":"\"one\\ntwo\\n\\nthree\"","in":{"markdown":"one\ntwo\n\nthree"},"out":[{"type":"p","parts":[{"text":"one\ntwo"}]},{"type":"p","parts":[{"text":"three"}]}]},
+    {"fn":"blocks","name":"\"`code` and **bold** and `a` `b`\"","in":{"markdown":"`code` and **bold** and `a` `b`"},"out":[{"type":"p","parts":[{"text":"code","code":true},{"text":" and "},{"text":"bold","bold":true},{"text":" and "},{"text":"a","code":true},{"text":" "},{"text":"b","code":true}]}]},
+    {"fn":"blocks","name":"\"```\\nx = 1\\n\\ny\\n```\\nafter\"","in":{"markdown":"```\nx = 1\n\ny\n```\nafter"},"out":[{"type":"code","text":"x = 1\n\ny"},{"type":"p","parts":[{"text":"after"}]}]},
+    {"fn":"blocks","name":"\"```amplet\\nnever closed\\n- x\"","in":{"markdown":"```amplet\nnever closed\n- x"},"out":[{"type":"code","text":"never closed\n- x"}]},
+    {"fn":"blocks","name":"\"- one\\n- **two** x\\n\\n- three\"","in":{"markdown":"- one\n- **two** x\n\n- three"},"out":[{"type":"list","items":[[{"text":"one"}],[{"text":"two","bold":true},{"text":" x"}]]},{"type":"list","items":[[{"text":"three"}]]}]},
+    {"fn":"blocks","name":"\"text\\n- item\\nmore\\n```\\nc\\n```\"","in":{"markdown":"text\n- item\nmore\n```\nc\n```"},"out":[{"type":"p","parts":[{"text":"text"}]},{"type":"list","items":[[{"text":"item"}]]},{"type":"p","parts":[{"text":"more"}]},{"type":"code","text":"c"}]},
+    {"fn":"blocks","name":"\"**a**b**c**\"","in":{"markdown":"**a**b**c**"},"out":[{"type":"p","parts":[{"text":"a","bold":true},{"text":"b"},{"text":"c","bold":true}]}]},
+    {"fn":"blocks","name":"\"``\"","in":{"markdown":"``"},"out":[{"type":"p","parts":[{"text":"``"}]}]},
+    {"fn":"blocks","name":"\"`open **x\"","in":{"markdown":"`open **x"},"out":[{"type":"p","parts":[{"text":"`open **x"}]}]},
+    {"fn":"blocks","name":"\"  \\n \\t\\nx\"","in":{"markdown":"  \n \t\nx"},"out":[{"type":"p","parts":[{"text":"x"}]}]},
+    {"fn":"blocks","name":"\"-no list\\n -  spaced\"","in":{"markdown":"-no list\n -  spaced"},"out":[{"type":"p","parts":[{"text":"-no list\n -  spaced"}]}]},
+    {"fn":"blocks","name":"\"a\\r\\nb\\r\\n\\r\\nc\"","in":{"markdown":"a\r\nb\r\n\r\nc"},"out":[{"type":"p","parts":[{"text":"a\nb"}]},{"type":"p","parts":[{"text":"c"}]}]}
+  ]
+}

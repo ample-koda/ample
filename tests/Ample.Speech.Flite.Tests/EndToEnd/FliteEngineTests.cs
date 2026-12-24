@@ -13,6 +13,7 @@ public class FliteEngineTests(ITestOutputHelper output)
     private static FliteEngine Engine => FliteEngine.Default;
 
     [Fact]
+    [Trait("Speed", "Slow")]
     public void The_options_change_the_sound_like_they_do_in_the_c_program()
     {
         // four sets of (duration_stretch, F0 mean, F0 deviation) on 78 texts of the corpus, 312 renderings, compared with the C program set to the same values
@@ -157,6 +158,7 @@ public class FliteEngineTests(ITestOutputHelper output)
     }
 
     [Fact]
+    [Trait("Speed", "Slow")]
     public void Random_input_never_crashes_hangs_or_exceeds_the_limits()
     {
         Random random = new(20261120);
@@ -204,6 +206,7 @@ public class FliteEngineTests(ITestOutputHelper output)
     }
 
     [Fact]
+    [Trait("Speed", "Slow")]
     public void Tokens_that_split_into_thousands_of_parts_fail_cleanly_and_do_not_overflow_the_stack()
     {
         // every one of these is split into smaller tokens that are expanded the same way; the C program recurses as deep as its stack allows, the port stops at a fixed nesting
@@ -237,6 +240,7 @@ public class FliteEngineTests(ITestOutputHelper output)
     }
 
     [Fact]
+    [Trait("Speed", "Slow")]
     public void A_long_text_is_fast_enough()
     {
         // text 6879 of the corpus has 500 tokens; text 6892 has 1600

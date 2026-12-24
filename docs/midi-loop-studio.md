@@ -9,8 +9,10 @@ The FL-style `sequencer` block (a step sequencer block of its own) is a differen
 
 ## Opening it
 
-- Select a `midi-clip` and press **AMPLE Jam** (or **Track view**, which also shows the arrangement, sound and automation lanes). A clip written with `chords` or a `melody` is first
-  written out as notes after you have seen how many notes that makes (one edit; Undo brings the chords back). A **MIDI** block opens **Show notes** read-only, with *Make an editable
+- Select a `midi-clip` and press **AMPLE Jam** (or **Track view**, which also shows the arrangement, sound and automation lanes). **F7** opens it for the chosen
+  clip, for the clip that feeds the chosen instrument (a short list when there are more), or for the channel that is chosen in the sequencer; F7 again closes it. A clip written with
+  `chords` or a `melody` shows the notes it plays, fixed, with a line that says where they come from: *Write out* turns them into notes (one edit; Undo brings the line back) and
+  *Edit melody* or *Edit chords* opens the editor of the line itself. The song text does not change before that. A **MIDI** block opens **Show notes** read-only, with *Make an editable
   copy as notes* in the menu.
 - **The lower lane** under the notes edits one value per note: velocity, pan, fine pitch, release or cutoff (the choice at its left). Drag a bar, Shift+drag for a ramp, double-click to reset.
 - **The ☰ menu** folds its tools into groups that open one at a time: *On the selected notes* (reverse, speed, flip pitch, legato, staccato, remove overlaps, strum, chopper, humanize),
@@ -42,6 +44,8 @@ always-on velocity strip.
 | Shift+drag a note | clone it |
 | Right-click, right-drag | delete |
 | Ctrl+click, Ctrl+drag (Select) | select, rubber band; Ctrl+Shift+click adds; Ctrl+drag on the ruler selects the notes in a time range |
+| S, K | split the selected long notes into steps, sound the selected notes as the drum kit; without a selection they work on all notes in AMPLE; in Nectar they change nothing and the status line says so (behaviour `roll.letters`) |
+| Alt+V (Nectar keys) | show or hide the clips behind; it is in the menu with every set of keys |
 | Alt (held) | draw and drag off the grid (the snap box says `free`) |
 | Alt+wheel on a note, Ctrl+Alt+wheel | velocity (Shift = 5 steps), fine tune; one edit shortly after the last step |
 | Wheel, Shift+wheel, Ctrl+wheel, Alt+wheel on empty grid | scroll pitch, scroll time, zoom time, zoom rows (anchored at the pointer); middle-drag pans |
@@ -65,6 +69,26 @@ always-on velocity strip.
 Ruler: a click sets the playhead; a drag creates or edits the **loop bracket** (a Lite extension; FL selects a time range there); right-click clears,
 double-click resets it to the whole clip. Edits made while playing are heard on the next lap. The playing notes and piano keys light up; pressing a
 piano key or a typing-keyboard key plays that pitch (nothing is written). The **MIDI** button (where the browser has Web MIDI) only listens.
+
+### Keys of the commands
+
+One table (`web/lib/roll-commands.mjs`) holds the commands with their keys for each key set (`keys.profile`), and the key handler, the menu and the card of shortcuts all read it.
+
+| Command | AMPLE | Nectar |
+|---|---|---|
+| Quantize / with choices (grid, strength) | Ctrl+Q / - | Ctrl+Q / Alt+Q |
+| Legato, Join neighbours, Split into steps | -, J, S | Ctrl+L, Ctrl+G, Ctrl+U |
+| Chopper, Strum, Arpeggiate, Humanize, Riff machine | - | Alt+U, Alt+S, Alt+A, Alt+R, Alt+E |
+| Select the chords of the selected notes | Alt+A | Alt+Shift+A |
+| Drum kit sound | K | - |
+
+A command with Ctrl works on the selected notes, or on all notes when nothing is selected, and says how many it changed. Legato and Join from the menu do so in Nectar; in AMPLE they
+want a selection. In a clip that is
+locked the commands are grey and the status line says why. The tools that move or stretch notes work on whole notes, so a note over a bar line stays one note.
+
+### Note names
+
+The names on the keys, on the notes and in the tips follow the choice `notes.names`: middle C is C4, or C5. The song text always says C4 for 60, and with C5 the tip of a note shows both.
 
 ## Grid view (step sequencer)
 
@@ -90,6 +114,8 @@ the nudge. The strip edits nothing and hides when there is nothing to show.
 
 ## Not built / deliberate limits
 
+- A take of the screen keyboard goes into the clip that is chosen, or becomes a new clip with the sound that was played (behaviour `take.connect`: `auto`, `ask` or `off`; rules in
+  `web/lib/live-take.mjs`). Each is one step of Undo.
 - Recording onto the grid is **MLS09, not scheduled**. Pre-decided options if it is: reuse the FL block's record from a MIDI keyboard (FL07), count-in,
   independent metronome click, record-arm, overdub/replace, no auto-quantize by default with an optional snap-while-recording toggle, one commit per take.
 - No per-clip meter: the grid and bar length stay 4/4 (PR22 is open). The "+ bar" control only extends the *view*, not the clip.

@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Windows.Input;
+using Ample.Language;
 
 namespace Ample.Serendipity;
 
@@ -21,6 +22,60 @@ public sealed partial class PlaylistView
         chosenDetail = (d.Block, d.Label);
         chosenItem = 0;
         UpdateStatus();
+    }
+
+    private (string Block, string Parameter)? wantedCurve;   // a curve to show whose row is not made yet: the song is still being checked
+    private bool mixCurves;
+
+    /// <summary>
+    /// Gets or sets whether the curves of blocks that are on no line (a mixer, a bus, the master) have a row under the master: the lanes view has no other place where they are drawn.
+    /// </summary>
+    public bool MixCurves
+    {
+        get => mixCurves;
+        set
+        {
+            if (mixCurves == value) return;
+            mixCurves = value;
+            BuildRows();
+            InvalidateVisual();
+        }
+    }
+
+    /// <summary>Shows the row of a curve: its line opens, the row is chosen and comes into view, so its points can be dragged and the keys work on
+    /// them. A curve that was just made comes with the next check.</summary>
+    /// <param name="block">The block.</param>
+    /// <param name="parameter">The parameter, or the path of an option inside a section.</param>
+    public void ShowCurve(string block, string parameter)
+    {
+        wantedCurve = (block, parameter);
+        FindWantedCurve();
+    }
+
+    private void FindWantedCurve()
+    {
+        if (wantedCurve is not { } wanted) return;
+        if (layout.Lines.FirstOrDefault(l => l.Blocks.Contains(wanted.Block)) is { } line && open.Add(LineKey(line))) BuildRows();
+        Row? row = rows.FirstOrDefault(r => r.Detail is { Kind: PlaylistDetailKind.Curve } d && d.Block == wanted.Block && d.Parameter == wanted.Parameter);
+        if (row is null) return;
+        wantedCurve = null;
+        ChooseDetail(row);
+        ScrollIntoView(row);
+        InvalidateVisual();
+    }
+
+    // the curves of the blocks on no line
+    private IEnumerable<Row> MixRows()
+    {
+        if (!mixCurves || pendingDoc is not { } doc) yield break;
+        HashSet<string> onLine = [.. layout.Lines.SelectMany(l => l.Blocks)];
+        foreach (BlockNode block in doc.Blocks.Where(b => !b.Skipped && !onLine.Contains(b.Name)))
+        {
+            foreach (PlaylistDetail detail in PlaylistDetailRows.For(doc, block.Name, null, null, effectSpec).Where(d => d.Kind == PlaylistDetailKind.Curve))
+            {
+                yield return new Row(RowKind.Detail, CurveHeight, null, block.Name, detail.Label) { Detail = detail };
+            }
+        }
     }
 
     private bool DetailKey(Key key, ModifierKeys mods)
@@ -57,6 +112,8 @@ public sealed partial class PlaylistView
             return string.Create(CultureInfo.InvariantCulture, $"{d.Label}: section {at + 1} {d.Sections[at].Name}, {d.Sections[at].Bars} bars");
         }
 
+        if (d.Kind == PlaylistDetailKind.Patterns) return d.Label + ": " + DryRunPlan.Counted(d.Spans.Count, "pattern") + ", Enter opens the tracker";
+        if (d.Kind == PlaylistDetailKind.Notes) return d.Label + ": " + DryRunPlan.Counted(d.Notes.Count, "note") + ", Enter opens the tracker";
         if (d.Clips.Count == 0) return d.Label + ": no clips";
         PlaylistPiece clip = d.Clips[Math.Clamp(chosenItem, 0, d.Clips.Count - 1)];
         return string.Create(CultureInfo.InvariantCulture, $"{d.Label}: {clip.Name} at bar {clip.At} for {clip.Bars}");

@@ -1,0 +1,27 @@
+1  ample.keyword:composition ample.string:"Old song synth-nectar a2" ample.punctuation:{ ample.directive:ample ample.number:3 ample.keyword:takes ample.number:16 ample.keyword:tempo ample.number:100 ample.keyword:master-seed ample.number:2515 ample.punctuation:}
+3  ample.comment:# exact-songs (#2519): synth-nec~202
+5  ample.comment:# synth 2.0 with the nectar Fast~113
+7  ample.blocktype:midi-clip ample.declaration:phrase ample.keyword:at ample.number:1 ample.keyword:for ample.number:2 ample.punctuation:{
+8  ample.property:bars ample.number:2
+9  ample.property:notes ample.number:1 ample.punctuation:: ample.number:0 ample.punctuation:: ample.number:1 ample.punctuation:: ample.number:57 ample.punctuation:: ample.number:100 ample.number:1 ample.punctuation:: ample.number:1 ample.punctuation:: ample.number:1 ample.punctuation:: ample.number:60 ample.punctuation:: ample.number:100 ample.number:1 ample.punctuation:: ample.number:2 ample.punctuation:: ample.number:1 ample.punctuation:: ample.number:64 ample.punctuation:: ample.number:100 ample.number:1 ample.punctuation:: +25 635997cf
+10 x9  ample.punctuation:}
+11  ample.blocktype:synth ample.declaration:fast ample.keyword:at ample.number:1 ample.keyword:for ample.number:2 ample.punctuation:{
+12 x2  ample.property:math
+13 x2  ample.property:osc ample.number:1 ample.punctuation:{
+14 x2  ample.property:wave
+16 x2  ample.property:filter ample.number:1 ample.punctuation:{
+17 x2  ample.property:type
+18 x2  ample.property:model
+19  ample.property:cutoff ample.number:2400 ample.unit:Hz
+20  ample.property:resonance ample.number:40
+22 x2  ample.property:gain ample.number:-9 ample.unit:dB
+23 x2  ample.keyword:from ample.declaration:phrase ample.punctuation:. ample.property:notes ample.operator:-> ample.reference:notes
+26  ample.blocktype:synth ample.declaration:svf ample.keyword:at ample.number:1 ample.keyword:for ample.number:2 ample.punctuation:{
+34  ample.property:cutoff ample.number:1800 ample.unit:Hz
+35  ample.property:resonance ample.number:30
+41  ample.blocktype:mixer ample.declaration:mix ample.punctuation:{
+42  ample.keyword:from ample.declaration:fast ample.punctuation:. ample.property:audio ample.operator:-> ample.reference:audio1
+43  ample.keyword:from ample.declaration:svf ample.punctuation:. ample.property:audio ample.operator:-> ample.reference:audio2
+46  ample.blocktype:master ample.declaration:master ample.punctuation:{
+47  ample.property:tail ample.keyword:off
+48  ample.keyword:from ample.declaration:mix ample.punctuation:. ample.property:audio ample.operator:-> ample.reference:audio

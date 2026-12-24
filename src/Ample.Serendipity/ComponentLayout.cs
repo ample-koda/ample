@@ -12,7 +12,7 @@ using Ample.Language;
 namespace Ample.Serendipity;
 
 /// <summary>
-/// The mini layout of a component (plan/native-studio-gaps.md F5, docs/language/19-components.md "Layout and live preview", the web's <c>component-ui.js</c>):
+/// The mini layout of a component (plan/native-studio-gaps.md F5, docs/language/19-components.md "Layout and live preview", <c>web/lib/component-values.mjs</c>):
 /// knobs, sliders, switches, choices, an xy pad, a curve, readouts and fields in rows, columns and titled groups, drawn in the Properties panel (and so in the
 /// controls window of a block, the native popup). A value is written the way a component writes it (tight: <c>35%</c>, <c>-3dB</c>; a String choice in quotes);
 /// an xy pad writes both axes as one change.
@@ -134,9 +134,11 @@ public static class ComponentLayout
     /// <param name="jam">The button that opens the note roll of a Notes property, or null.</param>
     /// <param name="level">The level 0..1 a meter shows (its property, or null for the block's output) while the block runs live, null when it does not.</param>
     /// <param name="auditionMany">Hears several values as one change while an xy pad moves, or null.</param>
+    /// <param name="learn">Makes a control learnable, or null.</param>
     public static FrameworkElement Build(ComponentDefinition definition, IReadOnlyList<ComponentUiNode> nodes, IReadOnlyDictionary<string, string> values,
         Action<IReadOnlyList<(string Name, string Value)>> commit, Func<string, string, bool>? audition = null, Func<string?, double?>? level = null,
-        Func<string, FrameworkElement?>? jam = null, Func<IReadOnlyList<(string Name, string Value)>, bool>? auditionMany = null)
+        Func<string, FrameworkElement?>? jam = null, Func<IReadOnlyList<(string Name, string Value)>, bool>? auditionMany = null,
+        LearnHook? learn = null)
     {
         ArgumentNullException.ThrowIfNull(definition);
         ArgumentNullException.ThrowIfNull(commit);
@@ -170,6 +172,7 @@ public static class ComponentLayout
                         knob.Height = size + 16;
                         knob.Previewed += v => audition?.Invoke(p.Name, NumberText(v, control.Unit));   // F5: heard while it turns when the block runs live
                         knob.Committed += v => commit([(p.Name, NumberText(v, control.Unit))]);
+                        learn?.Invoke(knob, p.Name);
                         return knob;
                     }
 
@@ -177,7 +180,7 @@ public static class ComponentLayout
                     {
                         var r = RangeOf(p);
                         return Labelled(label, SettledSlider(label, NumberOf(value, r.Min), r.Min, r.Max, r.Step, r.Decimals, control.Unit, v => commit([(p.Name, NumberText(v, control.Unit))]),
-                            v => audition?.Invoke(p.Name, NumberText(v, control.Unit))));
+                            v => audition?.Invoke(p.Name, NumberText(v, control.Unit)), learn is null ? null : (s, own) => learn(s, p.Name, null, own)));
                     }
 
                 case "toggle":
@@ -186,6 +189,8 @@ public static class ComponentLayout
                         ToggleButton toggle = new() { IsChecked = on, Content = on ? "On" : "Off", MinWidth = 44, Margin = new Thickness(0, 0, 6, 0), Padding = new Thickness(6, 1, 6, 1) };
                         AutomationProperties.SetName(toggle, label);
                         toggle.Click += (_, _) => commit([(p.Name, toggle.IsChecked == true ? "true" : "false")]);
+                        bool now = on;
+                        learn?.Invoke(toggle, p.Name, null, new LearnValue(() => now ? 1 : 0, place => now = place >= 0.5, () => commit([(p.Name, now ? "true" : "false")])) { IsSwitch = true });
                         StackPanel line = new() { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 3, 8, 3) };
                         line.Children.Add(toggle);
                         line.Children.Add(Caption(label));
@@ -213,7 +218,7 @@ public static class ComponentLayout
                     {
                         if (n.Second is null || !properties.TryGetValue(n.Second, out ComponentProperty? q)) return null;
                         return Labelled(n.Label ?? $"{p.Name} / {q.Name}", XyPad(p, q, ValueOf(p), ValueOf(q), commit,
-                            auditionMany ?? (all => all.All(v => audition?.Invoke(v.Name, v.Value) == true))));
+                            auditionMany ?? (all => all.All(v => audition?.Invoke(v.Name, v.Value) == true)), learn));
                     }
 
                 case "readout":
@@ -331,7 +336,8 @@ public static class ComponentLayout
 
     // a slider that writes when it rests: after a drag, a key or a change from UI Automation (never once per pixel)
     private static FrameworkElement SettledSlider(
-        string label, double value, double min, double max, double step, int decimals, string? unit, Action<double> commit, Action<double>? hear = null)
+        string label, double value, double min, double max, double step, int decimals, string? unit, Action<double> commit, Action<double>? hear = null,
+        Action<Slider, LearnValue>? learn = null)
     {
         Slider slider = new() { Minimum = min, Maximum = max, Value = value, SmallChange = step, LargeChange = (max - min) / 10, Width = 140, VerticalAlignment = VerticalAlignment.Center };
         if (step > 0) { slider.TickFrequency = step; slider.IsSnapToTickEnabled = (max - min) / step <= 2000; }
@@ -360,6 +366,12 @@ public static class ComponentLayout
             settle.Start();
         };
         slider.AddHandler(Thumb.DragCompletedEvent, new DragCompletedEventHandler((_, _) => Commit()));
+        // the slider writes by itself when it rests, so a MIDI control moves the slider
+        learn?.Invoke(slider, new LearnValue(() => (slider.Value - min) / (max - min), place => slider.Value = min + (place * (max - min)), Commit)
+        {
+            Text = () => shown.Text,
+            Range = new MidiLive.ParameterRange(min, max, unit ?? string.Empty, decimals, false),
+        });
         StackPanel line = new() { Orientation = Orientation.Horizontal };
         line.Children.Add(slider);
         line.Children.Add(shown);
@@ -369,7 +381,7 @@ public static class ComponentLayout
     // an xy pad over two number properties: a drag writes both in one change; the two sliders under it are the keyboard and UI Automation face
     private static FrameworkElement XyPad(
         ComponentProperty px, ComponentProperty py, string xText, string yText, Action<IReadOnlyList<(string Name, string Value)>> commit,
-        Func<IReadOnlyList<(string Name, string Value)>, bool> hear)
+        Func<IReadOnlyList<(string Name, string Value)>, bool> hear, LearnHook? learn = null)
     {
         var rx = RangeOf(px);
         var ry = RangeOf(py);
@@ -411,8 +423,10 @@ public static class ComponentLayout
             Done));
         StackPanel column = new();
         column.Children.Add(pad);
-        column.Children.Add(SettledSlider(px.Name, x, rx.Min, rx.Max, rx.Step, rx.Decimals, ux, v => commit([(px.Name, NumberText(v, ux))]), v => hear([(px.Name, NumberText(v, ux))])));
-        column.Children.Add(SettledSlider(py.Name, y, ry.Min, ry.Max, ry.Step, ry.Decimals, uy, v => commit([(py.Name, NumberText(v, uy))]), v => hear([(py.Name, NumberText(v, uy))])));
+        column.Children.Add(SettledSlider(px.Name, x, rx.Min, rx.Max, rx.Step, rx.Decimals, ux, v => commit([(px.Name, NumberText(v, ux))]), v => hear([(px.Name, NumberText(v, ux))]),
+            learn is null ? null : (s, own) => learn(s, px.Name, null, own)));
+        column.Children.Add(SettledSlider(py.Name, y, ry.Min, ry.Max, ry.Step, ry.Decimals, uy, v => commit([(py.Name, NumberText(v, uy))]), v => hear([(py.Name, NumberText(v, uy))]),
+            learn is null ? null : (s, own) => learn(s, py.Name, null, own)));
         return column;
     }
 

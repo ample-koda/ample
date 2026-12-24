@@ -54,7 +54,7 @@ test('playlist: a clip is repeated, split and deleted', async ({ page }) => {
   await chooseMenu(page, 'Delete this clip');
   await expect.poll(async () => (await state(page)).text).toMatch(/piano piano pinned@2.0 at 1 for 8 as verse \{/);
   await page.locator('#b-playlist .pl-clip[data-key="piano:0"]').click({ button: 'right' });
-  await chooseMenu(page, /^Repeat/);
+  await chooseMenu(page, /^Repeat: /);
   await expect.poll(async () => (await state(page)).text).toMatch(/at 1 for 8 as verse, 9 for 8/);
 });
 

@@ -4,11 +4,10 @@
 
 import { api, getToken } from './api.js';
 import { planSaveAll } from '../lib/source-guards.mjs';
-import { S, editSerial, forgetWork, notify, select, subscribe, undoHooks } from './store.js';
+import { S, editSerial, notify, select, subscribe, throwAway, undoHooks } from './store.js';
 import { $, ask, el, showMenu, toast } from './ui.js';
 import { createRecentFilesToggle, recentFilePaths } from './recent-files.js';
 import { isOpenable } from '../lib/file-types.mjs';
-import { removeRecoveryDraft } from '../lib/recovery-drafts.mjs';
 
 const KIND = [
   ['song', /\.amplet$/i], ['module', /\.module$/i], ['component', /\.amplec$/i],
@@ -129,16 +128,18 @@ async function refreshState() {
   } catch { /* the marks are a help: the next poll tries again */ }
 }
 
-async function openUntitled() {
+/** Makes a new song at once under a name that is free (Untitled, Untitled-2 ...) and opens it; the first save asks for its real name. */
+export async function openUntitled(template = 'loop') {
   try {
     const files = await api.get('/api/docs');
     let n = 1, base, path;
     do { base = n === 1 ? 'Untitled' : `Untitled-${n}`; path = `${base}.amplet`; n++; } while (files.includes(path));
-    const made = await api.post('/api/songs', { name: base });
+    const made = await api.post('/api/songs', template === 'loop' ? { name: base } : { name: base, template });
     path = made.path || path;
     const doc = await api.get(`/api/doc?path=${encodeURIComponent(path)}`);
     const map = untitledMap(); map[path] = doc.text; rememberUntitled(map);
     document.dispatchEvent(new CustomEvent('ample:open', { detail: path }));
+    if (template !== 'loop') toast('New song. You name it when you save it.');
   } catch (error) { toast(error.message || String(error)); }
 }
 
@@ -204,6 +205,14 @@ async function tabUndo(kind) {
 }
 
 const closing = new Set();   // one close operation per tab at a time
+/** Takes the tab of a file away that was only opened by the page itself and holds no change; no step of Undo, and what is shown stays. */
+export function leaveTab(path) {
+  if (path === T.active || factsOf(path).dirty || !T.tabs.some((tab) => tab.path === path)) return;
+  T.tabs = T.tabs.filter((tab) => tab.path !== path);
+  save();
+  render();
+}
+
 async function closeTab(path) {
   const tab = T.tabs.find((t) => t.path === path);
   if (!tab || closing.has(path)) return;
@@ -222,12 +231,10 @@ async function closeTabNow(path, tab) {
       closed = placed;
     } else {
       try {
-        if (kindOf(path) === 'song') await api.post(choice === 'save' ? '/api/doc/save' : '/api/doc/revert', { path });
-        else await api.post(choice === 'save' ? '/api/wc/save' : '/api/wc/revert', { path });
+        const song = kindOf(path) === 'song';
         // Discard clears the copy of this browser as well, or the next open would bring the discarded text back (issue 83)
-        if (choice !== 'save') { try { removeRecoveryDraft(localStorage, S.project?.id || '', path); } catch {
-          /* storage can be unavailable
-          */ } forgetWork(path, { block: true }); document.dispatchEvent(new CustomEvent('ample:discarded', { detail: { path } })); }
+        if (choice === 'save') await api.post(song ? '/api/doc/save' : '/api/wc/save', { path });
+        else await throwAway(path, { song, closing: true });
       } catch (error) { toast(error.message || String(error)); return; }
     }
   }
@@ -263,9 +270,11 @@ function tabMenu(x, y, path) {
   else {
     if (!mobile && !detachedPath()) items.push({ label: 'Open in a window', fn: () => detach(path) });
     items.push({ label: 'Save', fn: async () => { try { if (isUntitled(path)) { await placeUntitled(path); refreshState(); return; } await api.post(kindOf(path) === 'song' ? '/api/doc/save' : '/api/wc/save', { path }); refreshState(); } catch (e) { toast(e.message || String(e)); } } },
-      { label: 'Revert', fn: async () => { try { await api.post(kindOf(path) === 'song' ? '/api/doc/revert' : '/api/wc/revert', { path }); try {
-        removeRecoveryDraft(localStorage, S.project?.id || '', path); } catch { /* storage can be unavailable
-        */ } forgetWork(path); refreshState(); if (path === S.path) document.dispatchEvent(new CustomEvent('ample:open', { detail: path })); } catch (e) { toast(e.message || String(e)); } } });
+      { label: 'Revert', fn: async () => {
+        try { await throwAway(path, { song: kindOf(path) === 'song' }); } catch (e) { toast(e.message || String(e)); return; }
+        refreshState();
+        if (path === S.path) document.dispatchEvent(new CustomEvent('ample:open', { detail: path }));
+      } });
   }
   items.push({ label: 'Close', fn: () => closeTab(path) }, { label: 'Close others', fn: async () => { for (const t of [...T.tabs]) if (t.path !== path && !T.remote.has(t.path)) await closeTab(t.path); } },
     { label: 'Close saved', fn: async () => { for (const t of [...T.tabs]) if (!factsOf(t.path).dirty && t.path !== path && !T.remote.has(t.path)) await closeTab(t.path); } },
@@ -547,7 +556,9 @@ export function initTabs() {
   if (S.path) { add(S.path); if (!T.active || kindOf(T.active) === 'song') T.active = S.path; }
   undoHooks.push(tabUndo);
   // leaving the sequencer for the Blocks view: the sequence file's tab no longer is the one you are on, the song's tab is
-  document.addEventListener('ample:view', (e) => { if (e.detail === 'blocks' && S.path && /\.(ampleseq|seq)$/i.test(T.active || '')) { T.active = S.path; save(); render(); } });
+  document.addEventListener('ample:view', (e) => {
+    if (e.detail === 'blocks' && S.path && /\.(ampleseq|seq|ampletracker|mod|s3m|xm|it|mptm)$/i.test(T.active || '')) { T.active = S.path; save(); render(); }
+  });
   // a tab for a file without opening it: what you look at stays (the files that Koda changed arrive like this, with their unsaved mark)
   document.addEventListener('ample:add-tab', (e) => { if (e.detail) { add(e.detail); save(); render(); refreshState(); } });
   // the answers to the open requests (main.js): one that went through is committed, a refused one is taken back; a song opened by any route is what the editor shows

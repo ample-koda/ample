@@ -1,0 +1,181 @@
+1  keyword:composition string:"Welcome to AMPLE" keyword:ample number:2 keyword:tempo number:175 keyword:master-seed number:175175
+3  comment:# WELCOME TO AMPLE: the demo son~93
+4  comment:# Play it, change it, break it: ~144
+5  comment:# Make your own songs next to it~88
+6 x2  comment:#
+7  comment:#   bars  1-8   intro: piano and~63
+8  comment:#   bars  9-16  build: the full ~49
+9  comment:#   bars 17-32  drop 1: everythi~49
+10  comment:#   bars 33-40  breakdown: piano~64
+11  comment:#   bars 41-56  drop 2: everythi~57
+12  comment:#   bars 57-60  outro
+14  comment:# Try: change the tempo above (1~135
+15  comment:# The chords are Am, F, C, G, on~97
+17  comment:# ------------------------------~119
+18  comment:# The piano holds a chord for a ~68
+19  type:midi-clip variable+declaration:piano_held8 keyword:at number:1 keyword:for number:8
+20  property:notes number:1 number:0 number:4 number:57 number:80 number:1 number:0 number:4 number:60 number:80 number:1 number:0 number:4 number:64 number:80 number:2 number:0 number:4 number:53 number:80 number:2 number:0 number:4 number:57 number:80 number:2 number:0 number:4 number:60 +91 e855b9a3
+21 x7  property:bars number:8
+23  comment:# The piano plays the chord in a~72
+24  type:midi-clip variable+declaration:piano_stabs keyword:at number:1 keyword:for number:8
+25  property:notes number:1 number:0 number:0.75 number:69 number:96 number:1 number:0.75 number:0.75 number:69 number:96 number:1 number:1.5 number:0.5 number:69 number:96 number:1 number:2.5 number:0.75 number:69 number:96 number:1 number:3.25 number:0.5 number:69 number:96 number:1 number:3.75 number:0.25 number:69 +691 c98dda5a
+28  type:midi-clip variable+declaration:piano_notes keyword:at number:1 keyword:for number:60
+29  property:notes variable:piano_held8 property:notes operator:|> function:shift number:0 number:bars operator:|> function:merge variable:piano_stabs property:notes operator:|> function:shift number:8 number:bars operator:|> function:merge variable:piano_stabs property:notes operator:|> function:shift number:16 number:bars operator:|> function:merge variable:piano_stabs property:notes operator:|> function:shift number:24 +38 ac397ac4
+32  type:gm variable+declaration:piano keyword:at number:1 keyword:for number:60
+33 x6  property:ties number:1.32
+34 x2  property:file
+35 x2  property:program number:0
+36  property:gain number:-10 number:dB
+37  keyword:from variable:piano_notes property:notes operator:-> property:notes
+40  comment:# ------------------------------~72
+41  comment:# A soft pad under the chords.
+42  type:midi-clip variable+declaration:pad_held8 keyword:at number:1 keyword:for number:8
+43  property:notes number:1 number:0 number:4 number:57 number:70 number:1 number:0 number:4 number:60 number:70 number:1 number:0 number:4 number:64 number:70 number:2 number:0 number:4 number:53 number:70 number:2 number:0 number:4 number:57 number:70 number:2 number:0 number:4 number:60 +91 8fa65d2e
+46  type:midi-clip variable+declaration:pad_notes keyword:at number:1 keyword:for number:60
+47  property:notes variable:pad_held8 property:notes operator:|> function:shift number:0 number:bars operator:|> function:merge variable:pad_held8 property:notes operator:|> function:shift number:16 number:bars operator:|> function:merge variable:pad_held8 property:notes operator:|> function:shift number:24 number:bars operator:|> function:merge variable:pad_held8 property:notes operator:|> function:shift number:32 +30 5b23403c
+50  type:synth variable+declaration:pad keyword:at number:1 keyword:for number:60
+52 x4  property:wave
+53  property:attack number:120 number:ms
+54  property:release number:400 number:ms
+55  property:cutoff number:3000 number:Hz
+56  property:gain number:-22 number:dB
+57  keyword:from variable:pad_notes property:notes operator:-> property:notes
+60  comment:# ------------------------------~120
+61  comment:# Short chords on every offbeat.
+62  type:midi-clip variable+declaration:stab_8 keyword:at number:1 keyword:for number:8
+63  property:notes number:1 number:0.5 number:0.3 number:69 number:100 number:1 number:1.5 number:0.3 number:69 number:100 number:1 number:2.5 number:0.3 number:69 number:100 number:1 number:3.5 number:0.3 number:69 number:100 number:1 number:0.5 number:0.3 number:72 number:100 number:1 number:1.5 number:0.3 number:72 +451 eb9ca722
+66  type:midi-clip variable+declaration:stab_notes keyword:at number:1 keyword:for number:60
+67  property:notes variable:stab_8 property:notes operator:|> function:shift number:12 number:bars operator:|> function:merge variable:stab_8 property:notes operator:|> function:shift number:16 number:bars operator:|> function:merge variable:stab_8 property:notes operator:|> function:shift number:24 number:bars operator:|> function:merge variable:stab_8 property:notes operator:|> function:shift number:40 +9 6cc1267d
+70  type:synth variable+declaration:stab keyword:at number:1 keyword:for number:60
+71 x4  property:tail number:4 number:bars
+74  property:detune number:14
+75 x2  property:attack number:2 number:ms
+76  property:decay number:120 number:ms
+77  property:sustain number:25
+78  property:release number:80 number:ms
+79  property:cutoff number:6500 number:Hz
+80 x2  property:gain number:-20 number:dB
+81  keyword:from variable:stab_notes property:notes operator:-> property:notes
+84  comment:# ------------------------------~103
+85  comment:# Three short notes after every ~53
+86  type:midi-clip variable+declaration:bass_8 keyword:at number:1 keyword:for number:8
+87  property:notes number:1 number:0.25 number:0.25 number:45 number:100 number:1 number:0.5 number:0.25 number:57 number:96 number:1 number:0.75 number:0.25 number:45 number:92 number:1 number:1.25 number:0.25 number:45 number:100 number:1 number:1.5 number:0.25 number:57 number:96 number:1 number:1.75 number:0.25 number:45 +451 1595ec88
+90  type:midi-clip variable+declaration:bass_notes keyword:at number:1 keyword:for number:60
+91  property:notes variable:bass_8 property:notes operator:|> function:shift number:8 number:bars operator:|> function:merge variable:bass_8 property:notes operator:|> function:shift number:16 number:bars operator:|> function:merge variable:bass_8 property:notes operator:|> function:shift number:24 number:bars operator:|> function:merge variable:bass_8 property:notes operator:|> function:shift number:40 +9 304b72aa
+94  type:synth variable+declaration:bass keyword:at number:1 keyword:for number:60
+99  property:decay number:90 number:ms
+100  property:sustain number:60
+101  property:release number:40 number:ms
+102  property:cutoff number:700 number:Hz
+103  property:gain number:-14 number:dB
+104  keyword:from variable:bass_notes property:notes operator:-> property:notes
+107  comment:# ------------------------------~83
+108  comment:# The four-bar hook, four times.
+109  type:midi-clip variable+declaration:hook_16 keyword:at number:1 keyword:for number:16
+110  property:notes number:1 number:0 number:0.75 number:76 number:104 number:1 number:0.75 number:0.75 number:76 number:104 number:1 number:1.5 number:0.5 number:74 number:104 number:1 number:2 number:1 number:72 number:104 number:1 number:3 number:1 number:76 number:104 number:2 number:0 number:0.75 number:77 +371 73df65a2
+111 x2  property:bars number:16
+113  comment:# The same hook an octave up, fo~50
+114  type:midi-clip variable+declaration:hook_up_16 keyword:at number:1 keyword:for number:16
+115  property:notes number:1 number:0 number:0.75 number:88 number:100 number:1 number:0.75 number:0.75 number:88 number:100 number:1 number:1.5 number:0.5 number:86 number:100 number:1 number:2 number:1 number:84 number:100 number:1 number:3 number:1 number:88 number:100 number:2 number:0 number:0.75 number:89 +371 4a25abe0
+118  comment:# Only the last long note of eac~53
+119  type:midi-clip variable+declaration:hook_sparse keyword:at number:1 keyword:for number:4
+120  property:notes number:1 number:2 number:2 number:72 number:86 number:2 number:2 number:2 number:72 number:86 number:3 number:2 number:2 number:72 number:86 number:4 number:2 number:2 number:74 number:86
+121 x2  property:bars number:4
+123  type:midi-clip variable+declaration:lead_notes keyword:at number:1 keyword:for number:60
+124  property:notes variable:hook_16 property:notes operator:|> function:shift number:16 number:bars operator:|> function:merge variable:hook_sparse property:notes operator:|> function:shift number:32 number:bars operator:|> function:merge variable:hook_up_16 property:notes operator:|> function:shift number:40 number:bars
+127  type:synth variable+declaration:lead keyword:at number:1 keyword:for number:60
+131  property:detune number:8
+132  property:attack number:6 number:ms
+133  property:release number:200 number:ms
+134  property:cutoff number:7500 number:Hz
+136  keyword:from variable:lead_notes property:notes operator:-> property:notes
+139  comment:# ------------------------------~142
+140  comment:# Only the kick, four to the flo~35
+141  type:midi-clip variable+declaration:beat_kick keyword:at number:1 keyword:for number:4
+142  property:notes number:1 number:0 number:0.25 number:36 number:118 number:1 number:1 number:0.25 number:36 number:118 number:1 number:2 number:0.25 number:36 number:118 number:1 number:3 number:0.25 number:36 number:118 number:2 number:0 number:0.25 number:36 number:118 number:2 number:1 number:0.25 number:36 +51 4d018bab
+145  comment:# The full beat: kick, clap on 2~116
+146  type:midi-clip variable+declaration:beat_full keyword:at number:1 keyword:for number:8
+147  property:notes number:1 number:0 number:0.25 number:36 number:118 number:1 number:1 number:0.25 number:36 number:118 number:1 number:2 number:0.25 number:36 number:118 number:1 number:3 number:0.25 number:36 number:118 number:2 number:0 number:0.25 number:36 number:118 number:2 number:1 number:0.25 number:36 +696 20d18985
+150  comment:# Only hats.
+151  type:midi-clip variable+declaration:beat_hats keyword:at number:1 keyword:for number:8
+152  property:notes number:1 number:0 number:0.2 number:42 number:70 number:1 number:0.5 number:0.2 number:42 number:52 number:1 number:1 number:0.2 number:42 number:70 number:1 number:1.5 number:0.2 number:42 number:52 number:1 number:2 number:0.2 number:42 number:70 number:1 number:2.5 number:0.2 number:42 +291 1fc8608e
+155  comment:# A snare roll that speeds up, t~44
+156  type:midi-clip variable+declaration:beat_roll keyword:at number:1 keyword:for number:3
+157  property:notes number:1 number:0 number:0.2 number:38 number:60 number:1 number:0.5 number:0.2 number:38 number:62 number:1 number:1 number:0.2 number:38 number:64 number:1 number:1.5 number:0.2 number:38 number:66 number:1 number:2 number:0.2 number:38 number:68 number:1 number:2.5 number:0.2 number:38 +96 fb8eb4e8
+158  property:bars number:3
+160  type:midi-clip variable+declaration:drum_notes keyword:at number:1 keyword:for number:60
+161  property:notes variable:beat_hats property:notes operator:|> function:shift number:0 number:bars operator:|> function:merge variable:beat_kick property:notes operator:|> function:shift number:4 number:bars operator:|> function:merge variable:beat_full property:notes operator:|> function:shift number:8 number:bars operator:|> function:merge variable:beat_full property:notes operator:|> function:shift number:16 +41 60b7103b
+164  type:gm variable+declaration:drums keyword:at number:1 keyword:for number:60
+169  property:channel number:9
+170  property:gain number:-8 number:dB
+171  keyword:from variable:drum_notes property:notes operator:-> property:notes
+174  comment:# ------------------------------~101
+175  comment:# The pump: the music dips at ev~125
+176  type:mixer variable+declaration:music
+177  property:gains number:0 number:0 number:0 number:0
+178  keyword:from variable:piano property:audio operator:-> property:audio1
+179  keyword:from variable:pad property:audio operator:-> property:audio2
+180  keyword:from variable:stab property:audio operator:-> property:audio3
+181  keyword:from variable:bass property:audio operator:-> property:audio4
+184  type:duck variable+declaration:pump
+185  property:depth number:9 number:dB
+186  property:release number:120 number:ms
+187  property:pattern string:x...x...x...x...
+188  keyword:from variable:music property:audio operator:-> property:audio
+191  comment:# The lead gets an echo (three s~88
+192  type:delay variable+declaration:echo
+193  property:time number:257 number:ms
+194  property:feedback number:30 number:%
+195  property:mix number:22 number:%
+196  keyword:from variable:lead property:audio operator:-> property:audio
+199  type:reverb variable+declaration:room
+200  property:size number:45 number:%
+201  property:decay number:50 number:%
+202  property:mix number:14 number:%
+203  keyword:from variable:echo property:audio operator:-> property:audio
+206  type:mixer variable+declaration:band
+207  property:gains number:6 number:6 number:6
+208  keyword:from variable:pump property:audio operator:-> property:audio1
+209  keyword:from variable:room property:audio operator:-> property:audio2
+210  keyword:from variable:drums property:audio operator:-> property:audio3
+213  comment:# Nothing may clip: the limiter ~61
+214  type:limiter variable+declaration:safe
+215  property:ceiling number:-1 number:dB
+216  keyword:from variable:band property:audio operator:-> property:audio
+219  comment:# master "out": what reaches the~85
+220  type:master variable+declaration:out
+221  property:tail keyword:off
+222  keyword:from variable:safe property:audio operator:-> property:audio
+225  comment:# ------------------------------~146
+226  comment:# (the master is the top of the ~182
+227  keyword:layout variable:out number:1520 number:40
+228  keyword:layout variable:safe number:1360 number:208
+229  keyword:layout variable:band number:1250 number:396
+230  keyword:layout variable:pump number:1140 number:624
+231  keyword:layout variable:music number:1030 number:812
+232  keyword:layout variable:piano number:920 number:1040
+233  keyword:layout variable:piano_notes number:810 number:1288
+234  keyword:layout variable:piano_held8 number:700 number:1434
+235  keyword:layout variable:piano_stabs number:590 number:1580
+236  keyword:layout variable:pad number:480 number:1726
+237  keyword:layout variable:pad_notes number:370 number:1894
+238  keyword:layout variable:pad_held8 number:260 number:2040
+239  keyword:layout variable:stab number:150 number:2186
+240  keyword:layout variable:stab_notes number:40 number:2354
+241  keyword:layout variable:room number:1680 number:208
+242  keyword:layout variable:echo number:1790 number:396
+243  keyword:layout variable:lead number:1900 number:584
+244  keyword:layout variable:lead_notes number:2010 number:752
+245  keyword:layout variable:hook_16 number:2120 number:898
+246  keyword:layout variable:hook_up_16 number:2230 number:1044
+247  keyword:layout variable:hook_sparse number:2340 number:1190
+248  keyword:layout variable:drums number:2450 number:1336
+249  keyword:layout variable:drum_notes number:2560 number:1584
+250  keyword:layout variable:beat_full number:2670 number:1730
+251  keyword:layout variable:beat_kick number:2780 number:1876
+252  keyword:layout variable:beat_hats number:2890 number:2022
+253  keyword:layout variable:beat_roll number:3000 number:2168
+254  keyword:layout variable:stab_8 number:1055 number:1434
+255  keyword:layout variable:bass_8 number:1365 number:1434
+256  keyword:layout variable:bass_notes number:1675 number:1434
+257  keyword:layout variable:bass number:1985 number:1434

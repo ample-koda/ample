@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Fails when the C# sources use a pattern that caused a security finding (plan/security-findings.md has the story of each rule).
+// Fails when the C# sources (or the server scripts of tools/remote) use a pattern that caused a security finding (plan/security-findings.md has the story of each rule).
 // A line that is meant to use such a pattern says why in a comment on the same line or the line above: `// security-ok: <reason>`.
 // Usage: node tools/check-security-patterns.mjs [--list]
 import { execFileSync } from 'node:child_process';
@@ -82,11 +82,17 @@ export const RULES = [
     id: 'fixed-temp-name',
     // #1841 and #2546: "<file>.tmp" / "<file>.part" (or a name that only adds the process id) is known beforehand, and File.WriteAllText or FileMode.Create
     // on it replaces a file there and writes through a link a project or another user planted; two writers of one file also share it
-    pattern: /\b[A-Za-z_][\w.]*\s*\+\s*"\.(?:tmp|part)"|"[^"\n]*-tmp"/,
+    pattern: /\b[A-Za-z_][\w.]*\s*\+\s*"\.(?:tmp|part|restore)"|"[^"\n]*-tmp"/,
     only: /(^|\/)src\//,
-    // AtomicFile defines the random suffix itself; Archive.Export moves to AtomicFile.CreateTemp in #2536 (remove this skip when that is on main)
-    skip: /(^|\/)(IO\/AtomicFile|Backup\/Archive)\.cs$/,
+    skip: /(^|\/)IO\/AtomicFile\.cs$/,   // it defines the random suffix itself
     use: 'AtomicFile.ReplaceText / WriteNew / CreateTemp / WriteTemp (a random name, created exclusively, removed on failure), or SafeFile.Replace in the Studio',
+  },
+  {
+    id: 'import-path-combined',
+    // the name of an import (the text of a song or a component) joined onto the project folder: an absolute path, ".." or a network path is followed (finding 170)
+    pattern: /Path\.GetFullPath\(Path\.Combine\(\s*(?:\w+\.)?[Rr]oot\s*,\s*[a-z]\w*(?:\.\w+)?\s*\)\)/,
+    only: /(^|\/)src\//,
+    use: 'EngineFiles.Resolve(root, path) or ComponentsApi.SafeFull(root, path) (inside the project, not the private folder, no link out)',
   },
   {
     id: 'stored-path-combined',
@@ -94,6 +100,22 @@ export const RULES = [
     pattern: /Path\.Combine\([^;]*\.(File|Path)\.Replace\(\s*'\/'/,
     only: /(^|\/)src\//,
     use: 'EngineFiles.Resolve(folder, path) (resolves, stays inside, no link out)',
+  },
+  {
+    id: 'program-by-bare-name',
+    // a program started by a bare name: .NET and Windows look in the working folder before PATH, so a song folder with a planted ffmpeg.exe or node ran it
+    // (findings 134 and 157). A name that comes from a variable is not seen here: ProgramSearch.Full(name) at the start is the rule.
+    pattern: /new\s*\(\s*"(ffmpeg|ffprobe)(\.exe)?"|ProcessStartInfo\s*(?:\w+\s*=\s*new\s*)?\(\s*"[^"\/\\:]+"|\.FileName\s*=\s*"[^"\/\\:]+"|Process\.Start\(\s*"[^"\/\\:]+"/,
+    only: /(^|\/)src\//,
+    use: 'ProgramSearch.Full(name), ProgramSearch.OfWindows(file) for a program of Windows, or Ffmpeg.Program() (never the working folder)',
+  },
+  {
+    id: 'vorbis-outside-its-reader',
+    // NVorbis reserves tables from the sizes in a file's headers: they are checked first (finding 162)
+    pattern: /\bNVorbis\./,
+    only: /(^|\/)src\//,
+    skip: /Ample\.Audio\/IO\/OggVorbis\.cs$/,
+    use: 'OggVorbis.Decode(bytes, maxFrames) (checks the headers, one error for a bad stream)',
   },
   {
     id: 'asset-path-combined',
@@ -169,9 +191,59 @@ export const RULES = [
     id: 'server-path-from-request',
     // finding 124: backup verify, prune and restore, projects/open and export took a folder or file a request named as it was
     // (a relative path ran against the working folder, a .ample folder or ".." passed), while backup/create used ServerPaths.Folder
-    pattern: /(?:GetFullPath|BackupStore|Export)\(\s*(?:[\w.]+,\s*)*(?:Str|Opt)\(/,
+    // SA-06: moving the library, the takes and the storage folders, and the import of a package did the same, inside a longer call
+    pattern: new RegExp([
+      String.raw`(?:GetFullPath|BackupStore|Export|StartMove)\(\s*(?:[\w.]+,\s*)*(?:Str|Opt)\(`,
+      String.raw`Relocate\([^;]*,\s*(?:Str|Opt)\(\w+,\s*"path"\)`,
+      String.raw`(?<!ServerPaths\.(?:Folder|File)\()(?:Str|Opt)\(\w+,\s*"(?:targetFolder|newFolder|dataPath|archivePath)"\)`,
+    ].join('|')),
     only: /(^|\/)src\/Ample\.Server\//,
     use: 'ServerPaths.Folder(text, what) or ServerPaths.File(text, what): one rule for a folder or file outside the project a request names',
+  },
+  {
+    id: 'gate-path-with-case',
+    // finding 145: routing ignores the case of a path, and the token gate compared it with the case, so /API/doc and /LSP needed no token
+    pattern: /StartsWithSegments\(\s*"\/(?:api|lsp)"\s*,\s*StringComparison\.(?:Ordinal|CurrentCulture|InvariantCulture)\s*[,)]/,
+    only: /(^|\/)src\/Ample\.Server\//,
+    use: 'StringComparison.OrdinalIgnoreCase: a check that closes routes must cover every spelling that routing accepts',
+  },
+  {
+    id: 'root-in-the-folder-of-a-user',
+    // finding 159: a script that runs as root made, copied and chown-ed below the data folder of the service user, who can put a link there
+    pattern: /(?:^|[;&|{]|\bthen\b|\bdo\b)\s*(?:cp|mv|rm|ln|install|mkdir|touch|chown|chmod)\s[^;|]*\$\{?(?:DATA|AUTH|HOME_DIR)\b/,
+    only: /(^|\/)tools\/remote\/.*\.sh$/,
+    skip: /\.test\.sh$/,
+    use: 'runuser -u <that user> -- ... (as_user in deploy-root.sh); what root needs from there comes over a pipe and is checked in a folder of root',
+  },
+  {
+    id: 'task-folder-without-link-check',
+    // finding 160: Codex writes in the working folder of its task and can put a link there; the server joined a path onto it and followed the link
+    pattern: /Path\.Combine\(\s*task\.(?:Workspace|ProjectDir)\s*,(?!\s*"project"\))|\.Resolve\([^;]*\btask\.(?:Workspace|ProjectDir)\b/,
+    only: /(^|\/)src\/Ample\.Server\//,
+    skip: /(^|\/)TaskFiles\.cs$/,
+    use: 'TaskFiles.InProject or TaskFiles.InWork for the path, and TaskFiles.ReadText, Open, WriteText, CopyIn for the file',
+  },
+  {
+    id: 'task-file-opened-by-name',
+    // finding 163: the path was checked and the file then opened by its name, so a folder swapped for a link in between led outside the task folder
+    pattern: /\b(?:File\.(?!Exists)\w+|new FileStream|LinkWalk\.\w+|Directory\.(?:Get|Enumerate|Move)\w*)\([^;]*(?:TaskFiles\.In(?:Project|Work)\(|\btask\.(?:Workspace|ProjectDir)\b)/,
+    only: /(^|\/)src\/Ample\.Server\//,
+    skip: /(^|\/)TaskFiles\.cs$/,
+    use: 'TaskFiles (ReadText, ReadBytes, Open, Write, Move, ProjectFiles), or TaskFiles.Copy and Snapshot for a library that wants a path',
+  },
+  {
+    id: 'browser-without-public-proxy',
+    // finding 161: Playwright's route rule is not asked for a redirect or a WebSocket, so a browser held by it alone reached the home network
+    pattern: /\.(?:Chromium|Firefox|Webkit)\.(?:Launch|Connect)\w*\((?!.*\bBrowserLaunch\()/,
+    only: /(^|\/)src\//,
+    use: 'AiService.BrowserLaunch(proxy, headed): every connection of the browser goes through PublicOnlyProxy',
+  },
+  {
+    id: 'public-check-without-turn',
+    // finding 164: the language routes of the public Remix worked out the songs of strangers without a turn and without a limit for the whole request
+    pattern: /\.Map(?:Post|Get|Put)?\("\/api\/remix\/(?:components|notes)\/|new LspServer\((?!.*hostLimits:)/,
+    only: /(^|\/)src\/Ample\.Server\//,
+    use: 'Route(...) in LiteLanguage.Map for a request, and LspHostLimits for the language server: a turn of LiteChecks and its allowance',
   },
   {
     id: 'windows-message-box',
@@ -183,7 +255,7 @@ export const RULES = [
 ];
 
 function files() {
-  const out = execFileSync('git', ['ls-files', '*.cs'], { cwd: root, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
+  const out = execFileSync('git', ['ls-files', '*.cs', 'tools/remote/*.sh'], { cwd: root, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
   return out.split('\n').filter((f) => f && !/(^|\/)(bin|obj)\//.test(f) && !/(^|\/)tests\//.test(f));
 }
 

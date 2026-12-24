@@ -11,6 +11,7 @@ public sealed class LlamaVoice : IRealtimeInstrument
     private const int Chunk = 1024;
     private readonly LlamaStream stream;
     private readonly int channels;
+    private readonly MidiLive.KeysGain volume;   // the keys play it
     private readonly RealtimeQueue<Command> queue = new(512);
     private readonly float[] left = new float[Chunk], right = new float[Chunk];
     private volatile bool ended;
@@ -24,6 +25,7 @@ public sealed class LlamaVoice : IRealtimeInstrument
     {
         stream = new LlamaStream(rate);
         this.channels = Math.Max(1, channels);
+        volume = new MidiLive.KeysGain(rate);
         wanted = settings ?? new LlamaSettings();
         stream.Apply(wanted);
     }
@@ -79,6 +81,7 @@ public sealed class LlamaVoice : IRealtimeInstrument
             int until = pending ? Math.Min(frames, Math.Max(done + 1, next.Offset)) : frames;
             int count = Math.Min(Chunk, until - done);
             stream.Render(left.AsSpan(0, count), right.AsSpan(0, count));
+            volume.Apply(left.AsSpan(0, count), right.AsSpan(0, count));
             for (int i = 0; i < count; i++)
             {
                 int at = (done + i) * channels;

@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text.RegularExpressions;
+using Ample.Language;
 
 namespace Ample.Serendipity;
 
@@ -16,7 +17,7 @@ public sealed record LyricRow(double Bar, string Text, bool Tag = false);
 public sealed record LyricCheck(int Row, string Severity, string Message);
 
 /// <summary>
-/// The pure part of the lyrics editor (plan/native-studio-gaps.md I4, the twin of <c>web/app/lyrics-model.js</c> and the import and export of <c>web/app/lyrics.js</c>):
+/// The pure part of the lyrics editor (plan/native-studio-gaps.md I4, the twin of <c>web/app/lyrics-model.js</c>):
 /// one row per line, <c>[bar 9] words</c> or a tag line <c>[Verse]</c>; the checks against the block's part, sorting, the line sung at a bar, and .lrc and .srt.
 /// </summary>
 public static partial class LyricsModel
@@ -50,10 +51,10 @@ public static partial class LyricsModel
         return (rows, bad);
     }
 
-    /// <summary>Writes rows back, one per line, with a line break at the end.</summary>
+    /// <summary>Writes rows back, one per line, with a line break at the end; a bar keeps every decimal it has.</summary>
     /// <param name="rows">The rows.</param>
     public static string Format(IEnumerable<LyricRow> rows) =>
-        string.Join('\n', (rows ?? []).Select(r => r.Tag ? r.Text : "[bar " + r.Bar.ToString("0.##", CultureInfo.InvariantCulture) + "] " + r.Text)) + "\n";
+        string.Join('\n', (rows ?? []).Select(r => r.Tag ? r.Text : "[bar " + r.Bar.ToString(CultureInfo.InvariantCulture) + "] " + r.Text)) + "\n";
 
     /// <summary>True when the timed rows are in time order (tags do not count).</summary>
     /// <param name="rows">The rows.</param>
@@ -99,11 +100,12 @@ public static partial class LyricsModel
     /// <param name="tempo">The tempo.</param>
     /// <param name="beatsPerBar">The beats of a bar.</param>
     /// <param name="first5s">Whether the block asks for the first5s check.</param>
-    public static IReadOnlyList<LyricCheck> Checks(IReadOnlyList<LyricRow> rows, double partStart, double? partEnd, double tempo, double beatsPerBar, bool first5s)
+    public static IReadOnlyList<LyricCheck> Checks(IReadOnlyList<LyricRow> rows, double partStart, double? partEnd, double tempo, double beatsPerBar, bool first5s,
+        ProjectInfo? map = null)
     {
         ArgumentNullException.ThrowIfNull(rows);
         List<LyricCheck> output = [];
-        double Seconds(double bar) => (bar - 1) * beatsPerBar * 60 / (tempo > 0 ? tempo : 120);
+        double Seconds(double bar) => SongPlaces.Changes(map) ? SongPlaces.SecondsAt(map, bar) : (bar - 1) * beatsPerBar * 60 / (tempo > 0 ? tempo : 120);
         List<(LyricRow Row, int Index)> timed = [.. rows.Select((r, i) => (r, i)).Where(x => !x.r.Tag)];
         for (int k = 0; k < timed.Count; k++)
         {
@@ -157,6 +159,12 @@ public static partial class LyricsModel
         return found;
     }
 
+    /// <summary>The bar a new line at the end gets: two bars after the last timed line, or the start of the block's placement.</summary>
+    /// <param name="rows">The rows.</param>
+    /// <param name="partStart">The bar the block is placed at.</param>
+    public static double NextBar(IReadOnlyList<LyricRow> rows, double partStart) =>
+        (rows ?? []).LastOrDefault(r => !r.Tag) is { } last ? last.Bar + 2 : partStart;
+
     /// <summary>A time as an .lrc stamp mm:ss.xx (hundredths rounded first, so 59.995 s is 01:00.00).</summary>
     /// <param name="seconds">The time.</param>
     public static string LrcTime(double seconds)
@@ -171,16 +179,18 @@ public static partial class LyricsModel
     /// <param name="rows">The rows.</param>
     /// <param name="tempo">The tempo.</param>
     /// <param name="beatsPerBar">The beats of a bar.</param>
-    public static string ExportLrc(IEnumerable<LyricRow> rows, double tempo, double beatsPerBar) =>
-        string.Join('\n', (rows ?? []).Where(r => !r.Tag).Select(r => "[" + LrcTime((r.Bar - 1) * beatsPerBar * 60 / (tempo > 0 ? tempo : 120)) + "] " + r.Text)) + "\n";
+    public static string ExportLrc(IEnumerable<LyricRow> rows, double tempo, double beatsPerBar, ProjectInfo? map = null) =>
+        string.Join('\n', (rows ?? []).Where(r => !r.Tag).Select(r => "[" + LrcTime(
+            SongPlaces.Changes(map) ? SongPlaces.SecondsAt(map, r.Bar) : (r.Bar - 1) * beatsPerBar * 60 / (tempo > 0 ? tempo : 120)) + "] " + r.Text)) + "\n";
 
     /// <summary>Reads pasted .lrc lines ([mm:ss.xx] words) or .srt blocks; the times become bars at the tempo (two decimals).</summary>
     /// <param name="text">The pasted text.</param>
     /// <param name="tempo">The tempo.</param>
     /// <param name="beatsPerBar">The beats of a bar.</param>
-    public static IReadOnlyList<LyricRow> Import(string? text, double tempo, double beatsPerBar)
+    public static IReadOnlyList<LyricRow> Import(string? text, double tempo, double beatsPerBar, ProjectInfo? map = null)
     {
-        double Bar(double s) => Math.Round(((s * (tempo > 0 ? tempo : 120) / (beatsPerBar * 60)) + 1) * 100) / 100;
+        double Bar(double s) => WebRounding.HalfUp(
+            SongPlaces.Changes(map) ? SongPlaces.BarsAt(map, s) : (s * (tempo > 0 ? tempo : 120) / (beatsPerBar * 60)) + 1, 2);
         string[] lines = (text ?? string.Empty).Replace("\r", string.Empty, StringComparison.Ordinal).Split('\n');
         List<LyricRow> rows = [];
         for (int i = 0; i < lines.Length; i++)
@@ -189,7 +199,7 @@ public static partial class LyricsModel
             if (lrc.Success && double.TryParse(lrc.Groups[1].Value, NumberStyles.None, CultureInfo.InvariantCulture, out double min)
                 && double.TryParse(lrc.Groups[2].Value, NumberStyles.Float, CultureInfo.InvariantCulture, out double sec))
             {
-                rows.Add(new LyricRow(Bar((min * 60) + sec), Markup().Replace(lrc.Groups[3].Value, string.Empty).Trim()));
+                rows.Add(new LyricRow(Bar((min * 60) + sec), WithoutTags(lrc.Groups[3].Value).Trim()));
                 continue;
             }
 
@@ -205,9 +215,16 @@ public static partial class LyricsModel
         return rows;
     }
 
-    private static string Num(double v) => v.ToString("0.##", CultureInfo.InvariantCulture);
+    // text without markup, also a tag that only appears after another is removed ("<<b>b>")
+    private static string WithoutTags(string text)
+    {
+        for (string next = Markup().Replace(text, string.Empty); next != text; next = Markup().Replace(text, string.Empty)) text = next;
+        return text;
+    }
 
-    [GeneratedRegex(@"^\[bar\s+(\d+(?:\.\d+)?)\]\s*(.*)\z", RegexOptions.None, matchTimeoutMilliseconds: 1000)]
+    private static string Num(double v) => WebRounding.HalfUp(v, 2).ToString(CultureInfo.InvariantCulture);
+
+    [GeneratedRegex(@"^\[bar\s+(\d+\.?\d*|\.\d+)\]\s*(.*)\z", RegexOptions.None, matchTimeoutMilliseconds: 1000)]
     private static partial Regex TimedLine();
 
     [GeneratedRegex(@"^\s*\[([^\]]+)\]\s*\z", RegexOptions.None, matchTimeoutMilliseconds: 1000)]

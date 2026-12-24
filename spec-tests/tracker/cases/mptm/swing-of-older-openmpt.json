@@ -1,0 +1,24 @@
+{
+ "name": "swing-of-older-openmpt",
+ "says": "the random part of a volume is added at every tick and leaves the volume alone",
+ "id": [],
+ "text": [
+  "tracker 1", "format mptm", "profile openmpt-legacy", "channel 1 pan 128", "sample 1 file \"s/long.wav\" rate 8363 volume 64",
+  "sample 2 file \"s/long.wav\" rate 8363 volume 64 cues 100 200 300",
+  "sample 3 opl 21 31 4F 00 F2 D2 52 73 00 00 0C 00 rate 8363 volume 64",
+  "sample 4 file \"s/loop.wav\" rate 8363 volume 64 loop 0..64",
+  "sample 5 opl 21 31 4F 00 F2 D2 52 73 00 00 0C 00 rate 8363 volume 32", "instrument 1 \"\" {", "  map C-0..B-9 = 1",
+  "  random volume 64", "}", "pattern 0 rows 1 {", "  0 1 C-5 01", "}", "sequence 1 { 0 } speed 3"
+ ],
+ "ticks": 3,
+ "expect": [
+  {"channel": 1, "field": "volume", "from": 0, "values": [64, 64, 64]},
+  {"channel": 1, "field": "level", "from": 0, "values": [0.859375, 0.859375, 0.859375]}
+ ],
+ "changes": ["mpt-old-swing-behaviour"],
+ "judge": {
+  "by": "source",
+  "why": "a random number: OpenMPT draws from another stream, so only the shape can be compared",
+  "free": ["volume"]
+ }
+}

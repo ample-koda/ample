@@ -8,14 +8,14 @@ import { $, ask, el, toast } from './ui.js';
 import { S, edit, refreshInputs } from './store.js';
 import { registerView, setView } from './views.js';
 import { onPlayer } from './player.js';
-import { TAGS, lrcTime as mmss, currentRowIndex, isSorted, lyricChecks, lyricsText, parseLyrics, sortByTime, timedRows } from './lyrics-model.js';
+import { TAGS, currentRowIndex, exportLrc, importLyrics, isSorted, lyricChecks, lyricsText, nextBar, parseLyrics, sortByTime, timedRows } from './lyrics-model.js';
 import { createSaveControl } from './savecontrol.js';
-import { barBeats } from '../lib/meter.mjs';
+import { songPlaces } from './song-time.js';
 
 const L = { node: null, file: '', rows: [], snap: '', unit: 'bars', sel: -1, undo: [], redo: [], auto: true, bad: [] };
 const tempo = () => (S.doc && S.doc.project ? S.doc.project.tempo : 120);
-const barSec = (b) => ((b - 1) * barBeats() * 60) / tempo();
-const secBar = (s) => Math.round(((s * tempo()) / (barBeats() * 60) + 1) * 100) / 100;
+const barSec = (b) => songPlaces().secondsAt(b);
+const secBar = (s) => Math.round(songPlaces().barsAt(s) * 100) / 100;
 
 const sorted = () => isSorted(L.rows);
 
@@ -48,6 +48,13 @@ function sortRows(quiet) {
   if (!quiet) { render(); toast('Sorted by time (lines with the same bar keep their order). Undo brings the old order back.'); }
 }
 
+function addLine() {
+  push();
+  L.rows.push({ bar: nextBar(L.rows, L.node.parts[0]?.at ?? 1), text: '' });
+  L.sel = L.rows.length - 1;
+  render();
+}
+
 function render() {
   const root = $('#ly');
   if (!L.node) return;
@@ -64,7 +71,7 @@ function render() {
     unit,
     el('button', { id: 'ly-sort', textContent: 'Sort by time', onclick: () => sortRows(false), disabled: sorted() }),
     el('label', { title: 'Sort the lines by time automatically when you press Apply and back', style: 'white-space:nowrap' }, [autoBox, ' sort on apply']),
-    el('button', { textContent: 'Import...', onclick: importLyrics }),
+    el('button', { textContent: 'Import...', onclick: askImport }),
     el('button', { textContent: 'Export .lrc', onclick: exportLyrics }),
     el('span', { className: 'sp' }),
     el('span', { id: 'ly-status', className: 'note', style: 'margin:0' }),
@@ -111,7 +118,7 @@ function render() {
   });
   left.append(el('datalist', { id: 'ly-tags' }, TAGS.map((x) => el('option', { value: x }))), tbl, el('div', { className: 'row' }, [
     el('button', { id: 'ly-add-tag', textContent: '+ Add a tag', title: 'Add a section tag such as [Verse] or [Chorus] before the selected line (or at the end)', onclick: () => { push(); L.rows.splice(L.sel >= 0 ? L.sel : L.rows.length, 0, { tag: true, text: '[Verse]' }); render(); } }),
-    el('button', { id: 'ly-add', textContent: '+ Add a line', onclick: () => { push(); const lastTimed = timedRows(L.rows).pop()?.r; L.rows.push({ bar: lastTimed ? lastTimed.bar + 2 : (L.node.parts[0] ? L.node.parts[0].at : 1), text: '' }); L.sel = L.rows.length - 1; render(); } }),
+    el('button', { id: 'ly-add', textContent: '+ Add a line', onclick: addLine }),
     infoNote('A bar can be fractional (9.5 = halfway through bar 9). The file stays a plain text file: [bar 9] text.', 'About the lyrics file'),
   ]));
   right.append(el('h4', { textContent: 'Checks', style: 'padding:0' }), el('div', { id: 'ly-checks' }), el('h4', { textContent: 'Timing view', style: 'padding:0;margin-top:12px' }), el('div', { id: 'ly-strip', className: 'lystrip' }), el('p', { className: 'note', id: 'ly-strip-note' }), el('h4', { textContent: 'This block', style: 'padding:0;margin-top:12px' }), el('div', { className: 'note', id: 'ly-block' }));
@@ -124,7 +131,7 @@ function live() {
   const ck = $('#ly-checks');
   if (!ck) return;
   ck.innerHTML = '';
-  const cs = lyricChecks(L.rows, L.node, tempo());
+  const cs = lyricChecks(L.rows, L.node, barSec);
   cs.forEach((c) => {
     const r = el('div', { className: `seerr ${c.sev}`, textContent: `${{ error: '● ', warning: '▲ ', info: 'ℹ ' }[c.sev]}${c.msg}`, style: 'cursor:pointer' });
     r.onclick = () => { if (c.i >= 0) { L.sel = c.i; const t = document.querySelectorAll('.lyrow')[c.i + 1]; if (t) t.querySelector('input.lytxt').focus(); } };
@@ -157,7 +164,7 @@ function live() {
 
 async function applyBack() {
   if (L.auto && !sorted()) sortRows(true);
-  const errs = lyricChecks(L.rows, L.node, tempo()).filter((c) => c.sev === 'error');
+  const errs = lyricChecks(L.rows, L.node, barSec).filter((c) => c.sev === 'error');
   if (errs.length) { toast(`Fix the ${errs.length} error(s) first: ${errs[0].msg}.`); return; }
   try {
     await api.put('/api/file', { path: L.file, text: lyricsText(L.rows) });
@@ -175,26 +182,11 @@ async function undoBack() {
 
 function back() { L.node = null; setView('blocks', true); }
 
-/** Removes every tag, also one that only appears after another is removed ("<<b>b>"). */
-function stripTags(s) { let prev; do { prev = s; s = s.replace(/<[^>]*>/g, ''); } while (s !== prev); return s; }
-
-async function importLyrics() {
+async function askImport() {
   const ta = el('textarea', { rows: 8, placeholder: '[00:21.00] first line\n[00:25.50] second line\n\nor an .srt:\n1\n00:00:21,000 --> 00:00:25,000\nfirst line', style: 'width:100%;font:12px ui-monospace,Consolas,monospace' });
   const v = await ask('Import lyrics', `Paste .lrc or .srt text. Times become bars at the project tempo (${tempo()} bpm), counted from the start of the song.`, [{ label: 'Cancel', value: false }, { label: 'Append', value: 'append' }, { label: 'Replace all', value: 'replace', primary: true }], [ta]);
   if (!v) return;
-  const rows = [];
-  const arr = ta.value.replace(/\r/g, '').split('\n');
-  arr.forEach((l, i) => {
-    let m = /^\s*\[(\d+):(\d+(?:\.\d+)?)\]\s*(.*)$/.exec(l);
-    if (m) { rows.push({ bar: secBar(Number(m[1]) * 60 + Number(m[2])), text: stripTags(m[3]).trim() }); return; }
-    m = /^\s*(\d+):(\d+):(\d+)[,.](\d+)\s*-->/.exec(l);
-    if (m) {
-      const s = Number(m[1]) * 3600 + Number(m[2]) * 60 + Number(m[3]) + Number(`0.${m[4]}`);
-      const t = [];
-      for (let k = i + 1; k < arr.length && arr[k].trim(); k++) t.push(arr[k].trim());
-      rows.push({ bar: secBar(s), text: t.join(' ') });
-    }
-  });
+  const rows = importLyrics(ta.value, (seconds) => songPlaces().barsAt(seconds));
   if (!rows.length) { toast('Nothing recognised: expected [mm:ss.xx] lines or .srt blocks.'); return; }
   push();
   L.rows = v === 'replace' ? rows : L.rows.concat(rows);
@@ -203,7 +195,7 @@ async function importLyrics() {
 }
 
 function exportLyrics() {
-  const t = `${timedRows(L.rows).map((x) => `[${mmss(barSec(x.r.bar))}] ${x.r.text}`).join('\n')}\n`;
+  const t = exportLrc(L.rows, barSec);
   ask('Export .lrc', `Line timing as .lrc (seconds from the song start at ${tempo()} bpm). Select and copy.`, [{ label: 'Close', value: 1, primary: true }], [el('textarea', { rows: 8, readOnly: true, value: t, id: 'ly-export', style: 'width:100%;font:12px ui-monospace,Consolas,monospace' })]);
 }
 

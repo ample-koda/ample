@@ -55,7 +55,7 @@ public sealed class TemplatesPanelTests
     public void A_template_file_gives_its_tags()
     {
         (string? id, string? json, _) = ProjectTemplates.Make("Funk groove", "Tight", ["funk", " live ", ""], "drums d {\n}\n");
-        ProjectTemplate? read = TemplateInsert.Read(json, ProjectTemplates.PathOf(id!));
+        ProjectTemplate? read = ProjectTemplates.Read(json, ProjectTemplates.PathOf(id!));
         Assert.NotNull(read);
         Assert.Equal(["funk", "live"], read.Tags);
     }

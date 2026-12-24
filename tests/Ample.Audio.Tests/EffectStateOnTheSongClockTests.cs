@@ -71,6 +71,7 @@ public sealed class EffectStateOnTheSongClockTests(ITestOutputHelper output)
 
     [Theory]
     [MemberData(nameof(Twins))]
+    [Trait("Speed", "Slow")]
     public void A_twin_made_again_that_gets_the_saved_state_makes_the_frames_of_the_one_that_ran_on(string type, string values, int firstBar)
     {
         // far from the start: the curves have moved, the memories are full, the wave is somewhere in its fourth lap

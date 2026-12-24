@@ -1,0 +1,145 @@
+1  keyword:composition string:"transitions" keyword:ample number:3 keyword:takes number:16 keyword:tempo number:124 keyword:master-seed number:9
+3  comment:# TRANSITIONS: 24 bars at 124 BP~175
+4  comment:#
+5  comment:#   bars  1-16  the groove (keys~74
+6  comment:#   bar   8     a REVERSED rever~87
+7  comment:#   bars 13-16  the lead slides ~74
+8  comment:#   bar  16.5   a DJ REWIND: the~83
+9  comment:#   bars 17-20  the break: only ~103
+10  comment:#   bars 21-24  the groove comes~54
+11  keyword:import string:"components/loop.amplec"
+13  type:midi-clip variable+declaration:changes keyword:at number:1 keyword:for number:4
+14  comment:# Am F C G, a chord a bar, as tw~44
+15  property:notes number:1 number:0 number:2 number:57 number:80 number:1 number:2 number:1.5 number:57 number:70 number:1 number:0 number:2 number:60 number:80 number:1 number:2 number:1.5 number:60 number:70 number:1 number:0 number:2 number:64 number:80 number:1 number:2 number:1.5 number:64 +91 94af26f8
+18  type:midi-clip variable+declaration:bassRiff keyword:at number:1 keyword:for number:4
+19  property:notes number:1 number:0 number:0.75 number:45 number:100 number:1 number:1 number:0.5 number:45 number:88 number:1 number:1.5 number:0.5 number:57 number:92 number:1 number:2.5 number:0.5 number:45 number:90 number:1 number:3 number:0.75 number:52 number:92 number:2 number:0 number:0.75 number:41 +71 f69d0caf
+22  type:midi-clip variable+declaration:tune keyword:at number:1 keyword:for number:4
+23  property:notes number:1 number:0 number:1.5 number:76 number:98 number:1 number:1.5 number:0.5 number:74 number:90 number:1 number:2 number:2 number:72 number:96 number:2 number:0 number:1 number:69 number:92 number:2 number:1 number:1 number:72 number:92 number:2 number:2 number:2 number:76 +26 f23a480a
+26  type:midi-clip variable+declaration:padChords keyword:at number:1 keyword:for number:4
+27  property:notes number:1 number:0 number:4 number:45 number:70 number:1 number:0 number:4 number:48 number:70 number:1 number:0 number:4 number:52 number:70 number:2 number:0 number:4 number:41 number:70 number:2 number:0 number:4 number:45 number:70 number:2 number:0 number:4 number:48 +31 7fbd14dd
+30  type:koda.demo.loop variable+declaration:keysLoopA keyword:at number:1 keyword:for number:16
+31 x2  property:times number:4
+32 x2  keyword:from variable:changes property:notes operator:-> property:source
+35  type:koda.demo.loop variable+declaration:keysLoopB keyword:at number:21 keyword:for number:4
+36 x4  property:times number:1
+40  type:koda.demo.loop variable+declaration:bassLoopA keyword:at number:1 keyword:for number:16
+42 x2  keyword:from variable:bassRiff property:notes operator:-> property:source
+45  type:koda.demo.loop variable+declaration:bassLoopB keyword:at number:21 keyword:for number:4
+50  type:koda.demo.loop variable+declaration:leadLoopA keyword:at number:9 keyword:for number:8
+51  property:times number:2
+52 x2  keyword:from variable:tune property:notes operator:-> property:source
+55  type:koda.demo.loop variable+declaration:leadLoopB keyword:at number:21 keyword:for number:4
+60  type:koda.demo.loop variable+declaration:padLoop keyword:at number:17 keyword:for number:4
+62  keyword:from variable:padChords property:notes operator:-> property:source
+65  comment:# ------------------------------~91
+66  type:synth variable+declaration:keysA keyword:at number:1 keyword:for number:16
+67 x12  property:math number:2.2
+68 x7  property:ties number:1.32
+69 x7  property:wave
+70 x2  property:attack number:15 number:ms
+71 x2  property:release number:400 number:ms
+72 x2  property:detune number:7
+73 x2  property:cutoff number:3400 number:Hz
+74 x2  property:gain number:-11
+75  keyword:from variable:keysLoopA property:notes operator:-> property:notes
+78  type:synth variable+declaration:bassA keyword:at number:1 keyword:for number:16
+82 x2  property:attack number:4 number:ms
+83 x2  property:release number:110 number:ms
+84 x2  property:cutoff number:700 number:Hz
+85 x2  property:gain number:-8
+86  keyword:from variable:bassLoopA property:notes operator:-> property:notes
+89  type:drums variable+declaration:kitA keyword:at number:1 keyword:for number:16
+91 x3  property:kit operator:/
+92 x2  property:pattern property:kick string:x...x...x...x... property:snare string:....x.......x... property:hat string:x.xxx.xxx.xxx.xx property:open string:......x.......x.
+93 x2  property:swing number:5
+94  property:humanize number:15
+97  type:synth variable+declaration:leadA keyword:at number:9 keyword:for number:8
+101 x2  property:attack number:6 number:ms
+102 x2  property:release number:240 number:ms
+103 x2  property:cutoff number:4200 number:Hz
+104 x2  property:gain number:-16
+105  keyword:from variable:leadLoopA property:notes operator:-> property:notes
+108  comment:# the same lead, crushed: a seco~196
+109  type:bitcrusher variable+declaration:leadCrush
+110  keyword:from variable:leadA property:audio operator:-> property:audio
+113  type:crossfade variable+declaration:leadSlide keyword:at number:9 keyword:for number:8
+114  property:start number:13 number:bars
+115  property:length number:4 number:bars
+116 x2  property:shape
+117  keyword:from variable:leadA property:audio operator:-> property:a
+118  keyword:from variable:leadCrush property:audio operator:-> property:b
+121  type:mixer variable+declaration:grooveMix
+122 x3  property:inputs number:4
+123 x2  property:gains string:"0 0 6 0"
+124  keyword:from variable:keysA property:audio operator:-> property:audio1
+125  keyword:from variable:bassA property:audio operator:-> property:audio2
+126  keyword:from variable:kitA property:audio operator:-> property:audio3
+127  keyword:from variable:leadSlide property:audio operator:-> property:audio4
+130  comment:# the DJ rewind at bar 16.5 (eve~85
+131  type:rewind variable+declaration:pull keyword:at number:1 keyword:for number:16
+133 x2  property:crop number:2.2
+134  property:events string:"at 15.5bars scratch 500ms back ~37
+135  property:sound
+136  property:brake number:200 number:ms
+137  keyword:from variable:grooveMix property:audio operator:-> property:audio
+140  comment:# ------------------------------~158
+141  type:drums variable+declaration:swellHit keyword:at number:8 keyword:for number:1
+144  property:pattern property:open string:x...............
+147  type:reverb variable+declaration:swellVerb keyword:at number:8 keyword:for number:1
+148  property:size number:95 number:%
+149  property:decay number:92 number:%
+150  property:mix number:100 number:%
+151  keyword:from variable:swellHit property:audio operator:-> property:audio
+154  type:reverse variable+declaration:swell keyword:at number:8 keyword:for number:1
+155  keyword:from variable:swellVerb property:audio operator:-> property:audio
+158  comment:# ------------------------------~117
+159  type:synth variable+declaration:padBreak keyword:at number:17 keyword:for number:4
+163  property:attack number:800 number:ms
+164  property:release number:1200 number:ms
+165  property:detune number:16
+166  property:gain number:-14
+167  keyword:from variable:padLoop property:notes operator:-> property:notes
+170  comment:# the break opens up: the cutoff~134
+171  type:filter variable+declaration:padSweep keyword:at number:17 keyword:for number:4
+172  property:type
+173  property:cutoff function:auto number:1 number:500 number:5 number:3000
+174  keyword:from variable:padBreak property:audio operator:-> property:audio
+177  type:granular variable+declaration:clouds keyword:at number:17 keyword:for number:4
+179  property:grain number:90
+180  property:density number:70
+181  property:scatter number:85
+182  property:pitch number:7
+183  keyword:from variable:padSweep property:audio operator:-> property:audio
+186  type:tremolo variable+declaration:drift keyword:at number:17 keyword:for number:4
+187  property:mode
+188  property:rate number:0.4
+189  property:depth number:80
+190  keyword:from variable:clouds property:audio operator:-> property:audio
+193  comment:# ------------------------------~114
+194  type:synth variable+declaration:keysB keyword:at number:21 keyword:for number:4
+203  keyword:from variable:keysLoopB property:notes operator:-> property:notes
+206  type:synth variable+declaration:bassB keyword:at number:21 keyword:for number:4
+214  keyword:from variable:bassLoopB property:notes operator:-> property:notes
+217  type:synth variable+declaration:leadB keyword:at number:21 keyword:for number:4
+225  keyword:from variable:leadLoopB property:notes operator:-> property:notes
+228  type:drums variable+declaration:kitB keyword:at number:21 keyword:for number:4
+235  type:mixer variable+declaration:returnMix
+238  keyword:from variable:keysB property:audio operator:-> property:audio1
+239  keyword:from variable:bassB property:audio operator:-> property:audio2
+240  keyword:from variable:kitB property:audio operator:-> property:audio3
+241  keyword:from variable:leadB property:audio operator:-> property:audio4
+244  type:fade variable+declaration:outro keyword:at number:21 keyword:for number:4
+246  property:direction
+247  property:start number:23 number:bars
+248  property:length number:2 number:bars
+250  keyword:from variable:returnMix property:audio operator:-> property:audio
+253  comment:# ------------------------------~79
+254  type:mixer variable+declaration:sum
+256  property:gains string:"0 -4 9 0"
+257  keyword:from variable:pull property:audio operator:-> property:audio1
+258  keyword:from variable:swell property:audio operator:-> property:audio2
+259  keyword:from variable:drift property:audio operator:-> property:audio3
+260  keyword:from variable:outro property:audio operator:-> property:audio4
+263  type:master variable+declaration:out
+264  property:tail keyword:off
+265  keyword:from variable:sum property:audio operator:-> property:audio

@@ -140,6 +140,8 @@ export function synthOneVoices(notes, { firstBar, barCount, samplesPerBar, beats
       start: (bar - firstBar) * samplesPerBar + decimalTimes(beat, samplesPerBar, beatsPerBar), held: Math.max(1, decimalTimes(beats, samplesPerBar, beatsPerBar)),
       pitch: clamp(int('pitch', 60), 0, 127), velocity: clamp(int('velocity', 96), 1, 127), channel: int('channel', 0), pan: int('pan', 0), fine: int('fine', 0),
       rel: int('rel', -1), cut: int('cut', 100), slide: note.slide === true, tie: note.tie === true, port: int('port', 0),
+      // the level mark (tenths of a dB) and the pitch curve, for an instrument that plays them (the opl block); the synth of ample 1 leaves them
+      ...(Number.isInteger(note.gain) && note.gain !== 0 ? { gain: note.gain } : {}), ...(note.curves?.pitch ? { pitchCurve: note.curves.pitch } : {}),
     });
   }
   const voices = [];

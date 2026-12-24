@@ -114,6 +114,37 @@ public sealed class AmpleTxTests : IDisposable
         _ = Encoding.UTF8;
     }
 
+    [Theory]
+    [InlineData("../../escaped.ampletx")]
+    [InlineData("C:/Windows/Temp/x.ampletx")]
+    [InlineData("deep/inside/song.ampletx")]
+    public void A_zip_unwraps_to_a_fixed_name_in_its_folder_whatever_the_entry_is_called(string entryName)
+    {
+        // Fable review, finding 2: the name of the entry was joined onto the folder
+        string path = Write([new TxSource("song.amplet", AmpleTx.Roles.Song, "text/plain", "song.amplet", "song.amplet", Text: "hello\n")]);
+        string zip = Path.Combine(folder, "named.ampletx.zip");
+        using (System.IO.Compression.ZipArchive archive = System.IO.Compression.ZipFile.Open(zip, System.IO.Compression.ZipArchiveMode.Create))
+        {
+            using Stream entry = archive.CreateEntry(entryName).Open();
+            using FileStream file = File.OpenRead(path);
+            file.CopyTo(entry);
+        }
+
+        string target = Path.Combine(folder, "unwrap");
+        string plain = TxPackage.Unwrap(zip, target);
+        Assert.Equal(Path.Combine(target, "inner.ampletx"), plain);
+        Assert.Equal(TxPackage.Open(path).FileSha256(), TxPackage.Open(plain).FileSha256());
+    }
+
+    [Fact]
+    public void An_entry_cap_is_counted_while_the_index_is_read()
+    {
+        TxSource[] three = [.. Enumerable.Range(0, 3).Select(i => new TxSource($"f{i}.txt", AmpleTx.Roles.Source, "text/plain", $"f{i}", $"f{i}", Text: "x\n"))];
+        string path = Write(three);
+        Assert.Equal(3, TxPackage.Open(path, 3).Entries.Count);
+        Assert.Equal("AMP5421", Assert.Throws<AmpleException>(() => TxPackage.Open(path, 2)).DiagnosticCode);
+    }
+
     [Fact]
     public void A_file_that_is_not_a_package_never_echoes_its_content_in_the_error()
     {

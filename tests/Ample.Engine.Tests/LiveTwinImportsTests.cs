@@ -1,7 +1,6 @@
 using System.Buffers.Binary;
 using Ample.Audio.Engine;
 using Ample.Audio.Streaming;
-using Ample.Core.Tests.Instruments;
 using Ample.Engine.Engine;
 using Ample.Language;
 using Ample.Storage.Takes;
@@ -167,6 +166,7 @@ public sealed class LiveTwinImportsTests
 
     [Theory]
     [MemberData(nameof(Imports))]
+    [Trait("Speed", "Slow")]
     public async Task Import_audio_twin_plays_the_take(string what, int bits, int channels, int rate, string lines, int ample, bool floatTake)
     {
         string block = $"import-audio inst at 1 for {Bars} {{\n  file samples/a.wav\n{lines}}}\n";
@@ -203,9 +203,7 @@ public sealed class LiveTwinImportsTests
         string block = $"midi inst at 1 for {Bars} {{\n  file \"tune.mid\"\n}}\n";
         (BlockNode node, AmpleDocument doc, byte[] take, string root, EngineRig rig) = await BuildAsync(ample, block, async r =>
         {
-            string pack = Path.Combine(r, "audio-packs", "licensed", "musescore-general");
-            Directory.CreateDirectory(pack);
-            await File.WriteAllBytesAsync(Path.Combine(pack, "MuseScore_General.sf2"), Sf2Songs.Plain());
+            MiniGmPack.Install(r);
             await File.WriteAllBytesAsync(Path.Combine(r, "tune.mid"), SmallMid());
         });
         using (rig) SameAsTake(TwinOf(doc, node, root), take, floatTake, "midi at ample " + ample);

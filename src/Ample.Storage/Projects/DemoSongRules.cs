@@ -19,7 +19,7 @@ public static class DemoSongRules
         try
         {
             string file = Path.Combine(projectRoot, ProjectLayout.AmpleFolder, ProjectLayout.ProjectFile);
-            return ProjectFile.Parse(File.ReadAllText(file)).Settings.FirstRun.Pending;
+            return ProjectFile.Load(file).Settings.FirstRun.Pending;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or Ample.Core.Abstractions.AmpleException)
         {

@@ -1,6 +1,7 @@
 using Ample.Audio.Streaming;
 using Ample.Engine.Engine;
 using Ample.Language;
+using Ample.Testing;
 using P = Ample.Core.Tests.PulseSegmentPlannerTests;
 
 namespace Ample.Core.Tests;
@@ -166,9 +167,7 @@ public sealed class PulseOrbitKickTwinTests
         int[] block = new int[2 * 480];
         for (int i = 0; i < block.Length; i++) block[i] = (int)(9000 * Math.Sin(i * 0.011)) + (i % 13 * 40);
         for (int i = 0; i < 100; i++) twin.Process(block, 480, i * 480);
-        long before = GC.GetAllocatedBytesForCurrentThread();
-        for (int i = 0; i < 400; i++) twin.Process(block, 480, i * 480);
-        Assert.Equal(0, GC.GetAllocatedBytesForCurrentThread() - before);
+        Assert.Null(AudioThreadBytes.Steady(400, i => twin.Process(block, 480, i * 480)));
         Assert.True(twin.Exact);
     }
 }

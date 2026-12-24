@@ -1,0 +1,30 @@
+{
+  "about": "Which note a key of the computer keyboard plays, by the place of the key. Read by web/lib/test/typing-layout.test.mjs and tests/Ample.Serendipity.Tests/TypingLayoutTests.cs. pitch null: the key plays nothing.",
+  "cases": [
+    { "layout": "two-rows", "first": 48, "code": "KeyZ", "pitch": 48 },
+    { "layout": "two-rows", "first": 48, "code": "KeyS", "pitch": 49 },
+    { "layout": "two-rows", "first": 48, "code": "KeyX", "pitch": 50 },
+    { "layout": "two-rows", "first": 48, "code": "KeyM", "pitch": 59 },
+    { "layout": "two-rows", "first": 48, "code": "KeyQ", "pitch": 60 },
+    { "layout": "two-rows", "first": 48, "code": "Digit2", "pitch": 61 },
+    { "layout": "two-rows", "first": 48, "code": "Digit7", "pitch": 70 },
+    { "layout": "two-rows", "first": 48, "code": "KeyU", "pitch": 71 },
+    { "layout": "two-rows", "first": 48, "code": "KeyI", "pitch": 72 },
+    { "layout": "two-rows", "first": 48, "code": "Digit0", "pitch": 75 },
+    { "layout": "two-rows", "first": 48, "code": "KeyP", "pitch": 76 },
+    { "layout": "two-rows", "first": 48, "code": "KeyA", "pitch": null },
+    { "layout": "two-rows", "first": 48, "code": "KeyF", "pitch": null },
+    { "layout": "two-rows", "first": 48, "code": "Digit4", "pitch": null },
+    { "layout": "two-rows", "first": 48, "code": "Slash", "pitch": null },
+    { "layout": "two-rows", "first": 50, "code": "KeyZ", "pitch": 60 },
+    { "layout": "two-rows", "first": 108, "code": "KeyM", "pitch": 119 },
+    { "layout": "two-rows", "first": 120, "code": "KeyB", "pitch": 127 },
+    { "layout": "two-rows", "first": 120, "code": "KeyH", "pitch": null },
+    { "layout": "one-row", "first": 48, "code": "KeyA", "pitch": 48 },
+    { "layout": "one-row", "first": 48, "code": "KeyW", "pitch": 49 },
+    { "layout": "one-row", "first": 48, "code": "KeyK", "pitch": 60 },
+    { "layout": "one-row", "first": 48, "code": "KeyP", "pitch": 63 },
+    { "layout": "one-row", "first": 48, "code": "KeyZ", "pitch": null },
+    { "layout": "one-row", "first": 48, "code": "KeyQ", "pitch": null }
+  ]
+}

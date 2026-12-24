@@ -63,7 +63,8 @@ internal sealed class NotationView : FrameworkElement
     private const double Space = 12, Left = 64, BeatPx = 44, Top = 70;
     private static readonly Typeface Music = new("Segoe UI Symbol");
     private Melody melody = new([], [], 0, 0, string.Empty);
-    private double beatsPerBar = 4, totalBeats = 32;
+    private RollBars bars = RollBars.Of(4);
+    private double totalBeats = 32;
 
     /// <summary>Gets the clef the line is written in now.</summary>
     internal string Clef { get; private set; } = "treble";
@@ -73,13 +74,13 @@ internal sealed class NotationView : FrameworkElement
 
     /// <summary>Shows a melody.</summary>
     /// <param name="value">The melody.</param>
-    /// <param name="perBar">The beats of a bar.</param>
+    /// <param name="grid">The bars of the clip, or the beats of a bar.</param>
     /// <param name="total">The beats the clip covers.</param>
-    internal void Show(Melody value, double perBar, double total)
+    internal void Show(Melody value, RollBars grid, double total)
     {
         melody = value;
-        beatsPerBar = Math.Max(1, perBar);
-        totalBeats = Math.Max(beatsPerBar, total);
+        bars = grid;
+        totalBeats = Math.Max(bars.First, total);
         Clef = Notation.ClefOf([.. value.Notes.Select(n => n.Midi)]);
         Width = Left + (totalBeats * BeatPx) + 24;
         Height = Top + (Space * 4) + 110;
@@ -96,11 +97,12 @@ internal sealed class NotationView : FrameworkElement
         string clefSign = Clef == "bass" ? "\U0001D122" : "\U0001D11E";
         FormattedText clef = new(clefSign, CultureInfo.InvariantCulture, FlowDirection.LeftToRight, Music, Space * 4.2, ink, 1.25);
         dc.DrawText(clef, new Point(6, bottom - (Space * 4.4)));
-        for (double beat = 0; beat <= totalBeats + 0.001; beat += beatsPerBar)
+        for (int number = 1; bars.Start(number) <= totalBeats + 0.001; number++)
         {
+            double beat = bars.Start(number);
             double x = Left + (beat * BeatPx);
             dc.DrawLine(bar, new Point(x, bottom - (Space * 4)), new Point(x, bottom));
-            if (beat < totalBeats) dc.DrawText(new FormattedText(((int)Math.Round(beat / beatsPerBar) + 1).ToString(CultureInfo.InvariantCulture), CultureInfo.InvariantCulture,
+            if (beat < totalBeats) dc.DrawText(new FormattedText(number.ToString(CultureInfo.InvariantCulture), CultureInfo.InvariantCulture,
                 FlowDirection.LeftToRight, new Typeface("Segoe UI"), 10, faint, 1.25), new Point(x + 3, bottom - (Space * 4) - 16));
         }
 

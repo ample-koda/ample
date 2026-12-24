@@ -60,10 +60,10 @@ A song goes before its project, one setting at a time. A project that says `dyna
 | `pulse.lead` | 0 to 16 bars | 1 | `dynamic`, `quick` |
 | `pulse.tail` | 0 to 16 bars | 4 | `dynamic`, `quick` |
 | `pulse.buffer` | milliseconds, 0 to 10000 | 1500 | `exact`, `dynamic`, `quick` |
-| `pulse.parallel` | `on`, `off`, a number of threads | on in `exact`, off in `dynamic` and `quick` | `exact`, `dynamic`, `quick` |
+| `pulse.parallel` | `on`, `off`, a number of threads | on in `exact` and `quick`, off in `dynamic` | `exact`, `dynamic`, `quick` |
 | `pulse.keep` | `on`, `off` | `off` | `exact`, `dynamic`, `quick` |
 
-The project says how many threads `on` means (`threads`, empty: the physical cores) and the most a song may ask for (`threads-max`, empty: the logical processors). A song that asks for more gets the maximum, with a warning in the log.
+The project says how many threads `on` means (`threads`, empty: the physical cores) and the most that may render the blocks of a song (`threads-max`, empty: the logical processors). That maximum also holds for a song that says nothing; a song that asks for more gets the maximum, with a warning in the log. It is not a limit on all of Pulse: two workers are always there, and the rough version of `dynamic` and `quick` uses at least two threads.
 
 The project also says how much disk space each of the two Pulse segment caches (16-bit and float, under `.ample`) may take: `cache`, in MiB, 256 to 1048576, default 4096 (4 GiB). Only a project says it, not a song. The caches are only written with `pulse.keep on`.
 

@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Globalization;
 
 namespace Ample.Language;
@@ -15,7 +16,12 @@ public sealed record SongFacts(double BeatsPerBar, IReadOnlyList<BlockNode> Bloc
     /// <param name="project">The composition line, or null.</param>
     /// <param name="blocks">The blocks.</param>
     /// <returns>The facts.</returns>
-    public static SongFacts Of(ProjectInfo? project, IReadOnlyList<BlockNode> blocks) => new(project?.BeatsPerBar ?? 4.0, blocks);
+    public static SongFacts Of(ProjectInfo? project, IReadOnlyList<BlockNode> blocks) => new(project?.BeatsPerBar ?? 4.0, blocks)   // song-clock-ok: as above, of the composition line
+    {
+        Tempo = project?.Tempo ?? 120,   // song-clock-ok: the facts are those of the composition line
+        OneTempo = SongClock.Of(project, 44100).IsConstant,
+        SecondsPerBar = (project?.BeatsPerBar ?? 4.0) * 60 / (project?.Tempo is > 0 and double tempo ? tempo : 92),   // song-clock-ok: the same
+    };
 
     /// <summary>The facts of a parsed song with its helpers.</summary>
     /// <param name="project">The composition line, or null.</param>
@@ -23,7 +29,13 @@ public sealed record SongFacts(double BeatsPerBar, IReadOnlyList<BlockNode> Bloc
     /// <param name="helpers">The helpers and constants of the song.</param>
     /// <returns>The facts.</returns>
     public static SongFacts Of(ProjectInfo? project, IReadOnlyList<BlockNode> blocks, IEnumerable<HelperInfo> helpers) =>
-        Of(project, blocks) with { Helpers = new HashSet<string>(helpers.Where(h => h.Kind == "helper").Select(h => h.Name), StringComparer.OrdinalIgnoreCase) };
+        WithHelpers(project, blocks, [.. helpers]);
+
+    private static SongFacts WithHelpers(ProjectInfo? project, IReadOnlyList<BlockNode> blocks, HelperInfo[] helpers) => Of(project, blocks) with
+    {
+        Helpers = new HashSet<string>(helpers.Where(h => h.Kind == "helper").Select(h => h.Name), StringComparer.OrdinalIgnoreCase),
+        DeclarationsMayBend = helpers.Any(h => h.MayBend),
+    };
 
     /// <summary>
     /// Gets what a host that knows the project says about a <c>set</c> value: the semitones the set sounds from its note names in the table of a version
@@ -32,13 +44,25 @@ public sealed record SongFacts(double BeatsPerBar, IReadOnlyList<BlockNode> Bloc
     /// </summary>
     public Func<string, int, int>? SetShift { get; init; }
 
+    /// <summary>Gets the tempo of the song.</summary>
+    public double Tempo { get; init; } = 120;
+
+    /// <summary>
+    /// Gets what a host that knows the project says about a sequencer: whether its rows hold a bent note over a bar line (<see cref="TiedBends"/>), also when they are in a
+    /// file; null when they cannot be read. Without it a sequencer with a file may hold one.
+    /// </summary>
+    public Func<BlockNode, SongFacts, bool?>? SequenceBends { get; init; }
+
     /// <summary>
     /// Gets the blocks whose author takes the new sound in a migration (the dialog's "new sound" per block, <c>ample migrate --new-sound</c>): a step that is a
     /// sound choice (<see cref="UpgradeStep.Choice"/>) writes no old word into them. Null: every block keeps its sound. Never set for a build.
     /// </summary>
     public Func<BlockNode, bool>? NewSound { get; init; }
 
-    /// <summary>Gets a value indicating whether a project folder is left out of the tuning step (used to see whether a song has any other change that is audible).</summary>
+    /// <summary>
+    /// Gets a value indicating whether a project folder is left out of the tuning step, and a sequence file or an import that is not read out of the step of the bends (used to see whether a
+    /// song has any other change that is audible).
+    /// </summary>
     public bool QuietFolders { get; init; }
 
     /// <summary>Gets the names of the helpers of the song (compared ignoring case): a call of one of them is the helper's, not the built-in step with its name.</summary>
@@ -50,6 +74,64 @@ public sealed record SongFacts(double BeatsPerBar, IReadOnlyList<BlockNode> Bloc
     /// </summary>
     public bool MayHaveTiedPieces => Blocks.Any(b => b.Type == "midi" || (b.Type == "midi-clip" && b.Parameters.Any(p => p.Name is "file" or "notes-file"
         || (p.Name == "notes" && p.Value.Contains(";tie=", StringComparison.Ordinal)))));
+
+    /// <summary>
+    /// The facts of a parsed song with everything its blocks can read: its helpers and constants, its components, the files it imports and its module instances. Every question about a
+    /// whole song starts here, so none can forget a part.
+    /// </summary>
+    /// <param name="doc">The song.</param>
+    /// <returns>The facts.</returns>
+    public static SongFacts Of(AmpleDocument doc)
+    {
+        ArgumentNullException.ThrowIfNull(doc);
+        SongFacts facts = Of(doc.Project, doc.Blocks, doc.Helpers).With(doc.Uses);
+        IEnumerable<ComponentDefinition> components = doc.Components.Concat(doc.ComponentImports.Count > 0 ? doc.ImportedComponents : []);
+        return facts with
+        {
+            DeclarationsMayBend = facts.DeclarationsMayBend || components.Any(c => c.Text.Contains("bend", StringComparison.OrdinalIgnoreCase)),
+            ReadsElsewhere = doc.ComponentImports.Count > 0 || doc.Uses.Count > 0,
+        };
+    }
+
+    /// <summary>Gets a value indicating whether a declaration the song shows (a helper, a constant, a component, also one that is imported) has the word bend in it.</summary>
+    public bool DeclarationsMayBend { get; init; }
+
+    /// <summary>Gets a value indicating whether the song reads something its text does not show: an import, a module instance. What that does with notes is not known.</summary>
+    public bool ReadsElsewhere { get; init; }
+
+    /// <summary>
+    /// Whether a note pipeline of the song can read or make a note with a bend: the word stands in a block or a declaration of the song, or its notes come from a file. In doubt it may
+    /// (something is read from elsewhere), but that alone is nothing to tell about (<see cref="QuietFolders"/>). The file of a gm or a sampler is a sound and says nothing about notes.
+    /// </summary>
+    public bool MayBendNotes => ShowsBend || (ReadsElsewhere && !QuietFolders);
+
+    /// <summary>Whether the word bend stands in a block or a declaration of the song, or notes come from a file.</summary>
+    internal bool ShowsBend => DeclarationsMayBend || Blocks.Any(b => b.Type is "midi" or "tracker"
+        || b.Parameters.Any(p => p.Name == "notes-file" || (p.Name == "file" && b.Type is "midi-clip" or "sequencer") || p.Value.Contains("bend", StringComparison.OrdinalIgnoreCase)));
+
+    /// <summary>
+    /// Gets a value indicating whether the steps write a text (a migration), not the blocks of a build: a step may then write the value that sounded in place of the
+    /// word of an old reading (<see cref="ClipLevels"/>). A build never sets it, so the blocks of an older song and their takes stay as they are.
+    /// </summary>
+    public bool WritesText { get; init; }
+
+    /// <summary>Gets a value indicating whether the song has one tempo and one meter from start to end.</summary>
+    public bool OneTempo { get; init; } = true;
+
+    /// <summary>Gets the seconds of a bar at the tempo of the composition line.</summary>
+    public double SecondsPerBar { get; init; } = 2;
+
+    /// <summary>Gets the blocks that a module instance of the song reads, with the name of the (first) instance: what it does with the notes is not known here.</summary>
+    public IReadOnlyDictionary<string, string> ReadByUses { get; init; } = new Dictionary<string, string>(StringComparer.Ordinal);
+
+    /// <summary>The facts with what the module instances of the song read (<see cref="ReadByUses"/>).</summary>
+    /// <param name="uses">The module instances.</param>
+    /// <returns>The facts.</returns>
+    public SongFacts With(IEnumerable<UseNode> uses) => this with
+    {
+        ReadByUses = uses.SelectMany(u => u.Froms.Where(f => !f.Disabled).Select(f => (f.Block, u.Instance)))
+            .GroupBy(x => x.Block, StringComparer.Ordinal).ToDictionary(g => g.Key, g => g.First().Instance, StringComparer.Ordinal),
+    };
 
     /// <summary>Whether the song's bar is four beats (4/4, 2/2, 8/8): a note held below four beats is then held inside the bar.</summary>
     public bool FourBeats => Math.Abs(BeatsPerBar - 4.0) < 1e-9;
@@ -96,9 +178,15 @@ public sealed record SongFacts(double BeatsPerBar, IReadOnlyList<BlockNode> Bloc
         return false;
     }
 
+    // the answer per clip (and beats of the bar, which a copy of these facts can change): a song of thousands of blocks asks it once per block, mostly of the same clip
+    private readonly ConcurrentDictionary<(BlockNode Clip, bool LegacyLengths, bool OffBeat, double Beats), bool> clipTies = new();
+
+    private bool ClipMayTie(BlockNode clip, bool legacyLengths, bool offBeat) =>
+        clipTies.GetOrAdd((clip, legacyLengths, offBeat, BeatsPerBar), static (key, facts) => facts.ReadClipTies(key.Clip, key.LegacyLengths, key.OffBeat), this);
+
     // the notes of a clip as compact text (bar:beat:beats:...): a note that ends after the bar it starts in is cut at the bar line
     // offBeat: only a note (or a saved tied piece) that starts after the first beat of its bar counts
-    private bool ClipMayTie(BlockNode clip, bool legacyLengths, bool offBeat)
+    private bool ReadClipTies(BlockNode clip, bool legacyLengths, bool offBeat)
     {
         string? Value(string name) => clip.Parameters.LastOrDefault(p => p.Name == name)?.Value;
         if (clip.Parameters.Any(p => p.Name is "loop" or "file" or "notes-file")) return true;

@@ -268,10 +268,10 @@
   #sq { overflow-y: auto; overflow-x: hidden; -webkit-overflow-scrolling: touch; }
   #sq .bmbar { gap: 6px; padding: 8px; }
   #sq .bmbar > button, #sq .bmbar .sqtransport button { min-height: 40px; }
-  #sq-undoback, #sq-apply { order: 1; flex: 1 1 40%; min-height: 44px; }
+  #sq-apply { order: 1; flex: 1 1 40%; min-height: 44px; }
   #sq .bmbar > b { order: 2; flex: 1 1 100%; font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   #sq .bmbar > .sqtransport { order: 3; flex: 1 1 100%; margin: 0; gap: 6px; }
-  #sq .bmbar > :not(#sq-undoback):not(#sq-apply):not(b):not(.sqtransport):not(.sp) { order: 4; }
+  #sq .bmbar > :not(#sq-apply):not(b):not(.sqtransport):not(.sp) { order: 4; }
   #sq .bmbar > .sp { display: none; }
   #sq .sqhint { display: none; }
   #sq .sqbody { display: block; flex: none; min-height: 0; }

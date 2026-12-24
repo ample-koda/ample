@@ -141,6 +141,7 @@ internal static class ServeCommands
                     LiteOnly = p.GetValue(liteOnly),
                     AllowExperimental = p.GetValue(allowExperimental),
                     SeedDemo = true,
+                    PackInstaller = Ample.Engine.Library.PackDownloads.InstallAsync,
                     NoHub = p.GetValue(noHub) || Environment.GetEnvironmentVariable("AMPLE_NO_HUB") == "1",
                     Relaunch = RelaunchRecipe(),
                 };

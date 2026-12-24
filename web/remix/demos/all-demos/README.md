@@ -4,6 +4,7 @@ song.amplet (Welcome to AMPLE) is the song that opens. Every other demo is in it
 
 - hello-melody/song.amplet: Hello melody (Basics, Beginner)
 - chords-bass/song.amplet: Chords and a bass (Basics, Beginner)
+- pattern-again/song.amplet: A pattern that begins again (Basics, Beginner)
 - basic-drums/song.amplet: Basic drums (Basics, Beginner)
 - bass-drums/song.amplet: Bass and drums (Basics, Beginner)
 - sections/song.amplet: An arrangement in sections (Basics, Intermediate)
@@ -43,6 +44,7 @@ song.amplet (Welcome to AMPLE) is the song that opens. Every other demo is in it
 - orbitkick/song.amplet: OrbitKick (Effects, Beginner)
 - basskit/song.amplet: BassKit (Effects, Beginner)
 - automation/song.amplet: Automation (Effects, Intermediate)
+- mixer-ride/song.amplet: Riding the mixer (Effects, Beginner)
 - sidechain/song.amplet: Sidechain pump (Effects, Intermediate)
 - lofi-crush/song.amplet: Lo-fi and a bit crusher (Effects, Beginner)
 - comp-notes/song.amplet: A reusable Notes component (Components, Intermediate)
@@ -91,3 +93,5 @@ song.amplet (Welcome to AMPLE) is the song that opens. Every other demo is in it
 - roundpan/song.amplet: The mda RoundPan (Effects, Beginner)
 - concerto-for-violin/song.amplet: Concerto II for violin, piano and voice (Genres, Advanced)
 - tr-808/song.amplet: TR-808 beat and bass (Instruments, Beginner)
+- tracker-signal-lamp/song.amplet: Signal Lamp (tracker) (Advanced, Intermediate)
+- tracker-signal-lamp-b-side/song.amplet: Signal Lamp, B side (Advanced, Advanced)

@@ -1,0 +1,169 @@
+{
+  "about": "A plain synth becomes one with sections. Format and runners: docs/song-edits.md.",
+  "cases": [
+    {
+      "name": "the values it writes and the defaults it does not",
+      "op": {
+        "type": "synth.sections",
+        "block": "s"
+      },
+      "text": [
+        "composition \"t\" { ample 4  tempo 100  master-seed 1 }",
+        "",
+        "synth s {",
+        "  wave saw",
+        "  cutoff 2400 Hz",
+        "  attack 300 ms",
+        "  gain -14 dB",
+        "  from c.notes -> notes",
+        "}",
+        ""
+      ],
+      "result": {
+        "text": [
+          "composition \"t\" { ample 4  tempo 100  master-seed 1 }",
+          "",
+          "synth s {",
+          "  gain -14 dB",
+          "  osc 1 { wave saw  quality draft }",
+          "  filter 1 { type lowpass  model clean  slope 6  cutoff 2079.4 Hz }",
+          "  amp { attack 300 ms  decay 200 ms  sustain 70 %  release 250 ms  attack-curve linear  decay-curve linear  release-curve linear }",
+          "  voice { voices 64 }",
+          "  from c.notes -> notes",
+          "}",
+          ""
+        ],
+        "selection": {
+          "kind": "block",
+          "names": [
+            "s"
+          ]
+        }
+      }
+    },
+    {
+      "name": "two detuned squares, and no filter when it is open",
+      "op": {
+        "type": "synth.sections",
+        "block": "s"
+      },
+      "text": [
+        "composition \"t\" { ample 4  tempo 100  master-seed 1 }",
+        "",
+        "synth s {",
+        "  wave square",
+        "  detune 8",
+        "  cutoff 20000 Hz",
+        "}",
+        ""
+      ],
+      "result": {
+        "text": [
+          "composition \"t\" { ample 4  tempo 100  master-seed 1 }",
+          "",
+          "synth s {",
+          "  osc 1 { wave square  quality draft  level -10.309 dB }",
+          "  osc 2 { wave square  quality draft  level -10.309 dB  fine 8 }",
+          "  amp { attack 10 ms  decay 200 ms  sustain 70 %  release 250 ms  attack-curve linear  decay-curve linear  release-curve linear }",
+          "  voice { voices 64 }",
+          "}",
+          ""
+        ],
+        "selection": {
+          "kind": "block",
+          "names": [
+            "s"
+          ]
+        }
+      }
+    },
+    {
+      "name": "a sine starts downwards, and a curve on the cutoff stays",
+      "op": {
+        "type": "synth.sections",
+        "block": "s"
+      },
+      "text": [
+        "composition \"t\" { ample 4  tempo 100  master-seed 1 }",
+        "",
+        "synth s {",
+        "  wave sine",
+        "  cutoff auto(1:200, 5:4000)",
+        "}",
+        ""
+      ],
+      "result": {
+        "text": [
+          "composition \"t\" { ample 4  tempo 100  master-seed 1 }",
+          "",
+          "synth s {",
+          "  osc 1 { wave sine  quality draft  invert on }",
+          "  filter 1 { type lowpass  model clean  slope 6  cutoff auto(1:200, 5:4000) }",
+          "  amp { attack 10 ms  decay 200 ms  sustain 70 %  release 250 ms  attack-curve linear  decay-curve linear  release-curve linear }",
+          "  voice { voices 64 }",
+          "}",
+          ""
+        ],
+        "selection": {
+          "kind": "block",
+          "names": [
+            "s"
+          ]
+        }
+      }
+    },
+    {
+      "name": "a synth with sections stays",
+      "op": {
+        "type": "synth.sections",
+        "block": "s"
+      },
+      "text": [
+        "composition \"t\" { ample 4  tempo 100  master-seed 1 }",
+        "",
+        "synth s {",
+        "  osc 1 { wave saw }",
+        "}",
+        ""
+      ],
+      "result": {
+        "error": "s has sections already."
+      }
+    },
+    {
+      "name": "another block",
+      "op": {
+        "type": "synth.sections",
+        "block": "m"
+      },
+      "text": [
+        "composition \"t\" { ample 4  tempo 100  master-seed 1 }",
+        "",
+        "mixer m {",
+        "}",
+        ""
+      ],
+      "result": {
+        "error": "m is no synth."
+      }
+    },
+    {
+      "name": "a synth of the version before sections",
+      "op": {
+        "type": "synth.sections",
+        "block": "s"
+      },
+      "text": [
+        "composition \"t\" { ample 4  tempo 100  master-seed 1 }",
+        "",
+        "synth s pinned@1.0 {",
+        "  wave saw",
+        "}",
+        ""
+      ],
+      "result": {
+        "error": "s or its song is of a version that takes no sections: bring it to the newest version first."
+      }
+    }
+  ]
+}

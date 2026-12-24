@@ -1,0 +1,27 @@
+1  keyword:composition string:"Old song synth-nectar a2" punctuation:{ ample-word:ample number:3 keyword:takes number:16 keyword:tempo number:100 keyword:master-seed number:2515 punctuation:}
+3  comment:# exact-songs (#2519): synth-nec~202
+5  comment:# synth 2.0 with the nectar Fast~113
+7  typeName:midi-clip variableName:phrase keyword:at number:1 keyword:for number:2 punctuation:{
+8  propertyName:bars number:2
+9  propertyName:notes number:1 punctuation:: number:0 punctuation:: number:1 punctuation:: number:57 punctuation:: number:100 number:1 punctuation:: number:1 punctuation:: number:1 punctuation:: number:60 punctuation:: number:100 number:1 punctuation:: number:2 punctuation:: number:1 punctuation:: number:64 punctuation:: number:100 number:1 punctuation:: +25 8512e75a
+10 x9  punctuation:}
+11  typeName:synth variableName:fast keyword:at number:1 keyword:for number:2 punctuation:{
+12 x2  propertyName:math
+13 x2  propertyName:osc number:1 punctuation:{
+14 x2  propertyName:wave
+16 x2  propertyName:filter number:1 punctuation:{
+17 x2  propertyName:type
+18 x2  propertyName:model
+19  propertyName:cutoff number:2400 unit:Hz
+20  propertyName:resonance number:40
+22 x2  propertyName:gain number:-9 unit:dB
+23 x2  keyword:from variableName:phrase punctuation:. propertyName:notes operator:-> labelName:notes
+26  typeName:synth variableName:svf keyword:at number:1 keyword:for number:2 punctuation:{
+34  propertyName:cutoff number:1800 unit:Hz
+35  propertyName:resonance number:30
+41  typeName:mixer variableName:mix punctuation:{
+42  keyword:from variableName:fast punctuation:. propertyName:audio operator:-> labelName:audio1
+43  keyword:from variableName:svf punctuation:. propertyName:audio operator:-> labelName:audio2
+46  typeName:master variableName:master punctuation:{
+47  propertyName:tail keyword:off
+48  keyword:from variableName:mix punctuation:. propertyName:audio operator:-> labelName:audio

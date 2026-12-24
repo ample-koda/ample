@@ -82,8 +82,9 @@ public static class AssistantReference
                 + "between bars while the rendered block keeps its length. This is a stretch-speed ramp, not a project-wide tempo change. "
                 + "A sequencer or a loop has its own speed in its text."),
         (["section", "cut", "slice", "part", "repeat", "loop", "arrangement", "place", "at", "for", "bars", "length", "shorter", "longer"], "Placing and cutting parts",
-            "A block is placed with at <bar> for <bars> (bars count from 1): several placements are allowed (at 1 for 4 at 9 for 4). A "
-                + "cut block keeps a stretch of its audio input (start, end in seconds, or the first or last seconds, optionally "
+            "A block is placed with at <bar> for <bars> (bars count from 1): several placements are allowed (at 1 for 4, 9 for 4). A "
+                + "second placement goes on in the notes; placements restart in the midi-clip, sequencer or tracker (with the same "
+                + "placements as the instrument) begins the pattern again there. A cut block keeps a stretch of its audio input (start, end in seconds, or the first or last seconds, optionally "
                 + "repeated). The master can cut one part of the arrangement out with slice_from and slice_to (bars). ample_arrangement "
                 + "tells where everything sits and how long the result is."),
         (["pause", "gap", "silence", "silent", "later", "start later", "wait", "between", "timing", "offset", "seconds", "beats", "spoken", "tik",
@@ -182,7 +183,7 @@ public static class AssistantReference
         (["pitch bend", "bend", "pitch wheel", "pitch curve", "pitch range", "glide", "riser", "tape stop", "pitch up", "pitch down",
             "dive", "whammy", "pitch automation"], "Pitch bend and pitch curves",
             "Three ways, pick by what should bend. (1) The notes of a midi-clip, like a pitch wheel: write bend auto(1:0, 2:100, 3:0) on "
-                + "the midi-clip (values are percent of bend_range; 100 is all the way up, -100 all the way down) and bend_range 2 (the "
+                + "the midi-clip (values are percent of bend_range; 100 is all the way up, -100 all the way down, two decimals count) and bend_range 2 (the "
                 + "usual wheel; 7, 12 for an octave, 24); the block that plays the notes (synth, sampler, piano, gm... every instrument) "
                 + "bends its sound with it. A whole chord under it bends together. " +
             "(2) One note: add ;bend=<cents> to that note in the notes text (1:0:2:60:100;bend=200 glides two semitones up over the note, "
@@ -204,6 +205,13 @@ public static class AssistantReference
                 + "(bright-e-piano, jazz-e-piano, e-piano-pad, harpsichord, funk-clav, chiff-organ, trumpet, horn, violin, e-bass, sine-bass, "
                 + "upright-bass-1, steel-drum, syn-tom and more); any knob written in the block wins over the preset. coarse and fine set the ratio, "
                 + "mod-init and mod-sustain the brightness, octave shifts whole octaves. Eight voices, mono."),
+        (["opl", "opl2", "opl3", "adlib", "ad lib", "sound blaster", "ymf262", "ym3812", "sbi", "chip fm", "dos music", "fm chip"],
+            "FM chip (the opl block)",
+            "The opl block is the FM chip of a Sound Blaster (OPL3) as an instrument: from chords.notes -> notes. preset picks one of 12 sounds "
+                + "(electric-piano, glass-bells, hollow-organ, brass-stab, plucked-string, round-bass, growl-bass, soft-pad, reed, marimba, square-lead, wide-organ); "
+                + "op 1 { ratio 2 level 40 attack 15 decay 4 sustain 8 release 5 wave 0 } and op 2 { ... } write the operators (level is attenuation: 0 is loud, 63 nearly "
+                + "silent), voice { connection fm feedback 4 } how they are joined; what is written goes over the preset. file takes an .sbi or .s3i instrument, or the 12 "
+                + "bytes as text, and then no op sections. For a modern FM sound use op sections in a synth, or mda-dx10."),
         (["leslie", "rotary", "rotary speaker", "rotating speaker", "organ speaker", "chorale", "mda leslie", "mda-leslie"],
             "Rotary speaker (the mda-leslie block)",
             "The mda-leslie block is a Leslie cabinet: put it after an organ or an electric piano (from keys.audio -> audio); the output is always stereo. "
@@ -334,6 +342,19 @@ public static class AssistantReference
                 + "a melody text may carry dynamics: pp p mp mf f ff, and < or > for a crescendo or decrescendo to the next marker), fill "
                 + "(a grid for the last bar of a section; pass voices=<what the chosen kit has>, a voice without a sample in the kit "
                 + "fails the build with AMP5350). The same query and seed give the same result."),
+        (["tracker", "module file", "s3m", "impulse tracker", "fasttracker", "mptm", "ampletracker", "chiptune", "protracker", "pattern effect", "order list"],
+            "Tracker music: modules, their text and how to change them",
+            "A tracker block plays a module: file trackers/song.it (MOD, S3M, XM, IT or MPTM, exactly as it is) or file trackers/song.ampletracker (the "
+                + "same music as text), or the text inside the song in source { }. ample_import_tracker source=<module> path=<song> makes the "
+                + "block: mode=original keeps the file, mode=edit makes text and sample files that can be changed, mode=tracks makes midi-clips and "
+                + "samplers and lists what is lost. subsong counts from 0 in the block and from 1 in the import. " +
+            "Look with ample_tracker what=info, then what=pattern pattern=<n> row=<r> channel=<c> (64 rows of 16 channels at most). Change with "
+                + "ample_edit {op:tracker, block, commands:[{op:set-many, cells:[{pattern, row, channel, text}]}]}. A cell is note, instrument, volume "
+                + "column and effect, for example C-5 1 v40 A06; ... is an empty note, === a note off, ^^^ a cut. Patterns, rows and orders "
+                + "count from 0, channels, instruments and samples from 1. ample_tracker what=effects tells what the letters of this format do; "
+                + "they differ per format. " +
+            "Give channels their own outputs with lanes lane1=1+2 lane2=ins:4 lane3=rest (at most 8) and connect chip.lane1 to a mixer. An "
+                + "export to another format may lose something: ample_tracker what=losses target=xm lists it before anything is written."),
         (["formula", "formulas", "compress", "shorter", "mathematical", "pattern finder", "repeat", "cycle", "set(", "replace notes",
             "helpers"], "Writing notes as a formula and proving that nothing changed",
             "A midi-clip or a sequencer row can be a FORMULA instead of a list of notes: a pipeline that is worked out. The most useful "

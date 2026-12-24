@@ -51,7 +51,7 @@ public static class RollBake
     {
         ArgumentNullException.ThrowIfNull(doc);
         if (doc.Blocks.FirstOrDefault(b => b.Name == block) is not { } node || SourceOf(node) != ClipNotesSource.Written) return null;
-        if (NoteFlow.ShorthandOf(node, AmpleVersions.Of(doc), doc.Project?.BeatsPerBar ?? 4.0) is not { } made) return null;
+        if (NoteFlow.ShorthandOf(node, AmpleVersions.Of(doc), ClipBars.Of(doc.Project, node)) is not { } made) return null;
         int count = made.Text.Split([' ', '\t', '\n', '\r'], StringSplitOptions.RemoveEmptyEntries).Length;
         return (made.Text, count);
     }

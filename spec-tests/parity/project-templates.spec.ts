@@ -83,6 +83,30 @@ test('a block can be saved as a switch (on or off when the template is used), an
   expect(await page.evaluate(async () => (await import('/app/store.js')).S.doc.text)).toMatch(/piano keys-\d+ pinned@2\.1 at 1 for 8 disabled \{/);
 });
 
+test('Listen builds a project template with its settings at their defaults, a switch that starts off included, and plays it', async ({ page }) => {
+  const template = {
+    format: 1, id: 'two-beats', name: 'Two beats',
+    source: 'drums beat at 1 for 1 {\n  pattern "{{groove}}"\n}\ndrums extra at 1 for 1{{use-extra}} {\n  pattern "hat:x"\n}\n',
+    settings: [{ name: 'groove', label: 'Groove', default: 'kick:x...x...' }, { name: 'use-extra', label: 'Extra', kind: 'switch', off: ' disabled', default: ' disabled' }],
+  };
+  await page.evaluate(async (t) => (await import('/app/project-templates.js')).saveProjectTemplate(t), template);
+  if (!(await page.locator('#pane-tpl').isVisible())) await page.locator('#ltabs button[data-l="tpl"]').click();
+  await page.locator('#pane-tpl .tpl-source button[data-source="project"]').click();
+  const card = page.locator('#tpl-list .tpl-card', { hasText: 'Two beats' });
+  await expect(card).toBeVisible();
+  const built = page.waitForResponse((r) => r.url().endsWith('/api/build/text'));
+  await card.locator('.tpl-listen').click();
+  const response = await built, sent = response.request().postDataJSON();
+  expect(sent.only).toBe('beat');
+  expect(sent.text).toMatch(/^composition "p" \{ ample 1  tempo 100 /);
+  expect(sent.text).toContain('pattern "kick:x...x..."');
+  expect(sent.text).toContain('drums extra at 1 for 1 disabled {');
+  const take = (await response.json()).blocks.find((b: any) => (b.block ?? b.Block) === 'beat').takeId;
+  expect(take).toBeTruthy();
+  await expect.poll(() => page.evaluate(async () => (await import('/app/player.js')).currentTake())).toBe(take);
+  await expect(card.locator('.tpl-listen')).toHaveText('▶ Listen');
+});
+
 test('a project template can be dragged onto the board: a preview hangs at the pointer, letting go opens the form, which can be cancelled or confirmed', async ({ page }) => {
   await select(page, ['chords', 'keys']);
   await expect(page.locator('#tpl-save')).toBeEnabled();

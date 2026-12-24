@@ -2,8 +2,9 @@
 // double-click a point to remove it. It writes the same auto(bar:value, ...) text the source holds. @ample:automation
 
 import { el, ask, showMenu, toast } from './ui.js';
-import { AUTOMATABLE, automationRange, formatAuto, parseAuto, segmentPath, startingPoints, unreadableAuto } from '../lib/automation-model.mjs';
-import { flat } from './store.js';
+import { AUTOMATABLE, CURVE_DECIMALS, rounded, plainNumber, valueNow, automationRange, formatAuto, parseAuto, segmentPath, startingPoints, unreadableAuto } from '../lib/automation-model.mjs';
+import { flat, tplOf } from './store.js';
+import { paramsWith } from './section-values.js';
 import { fadeable, isFade } from '../lib/fade-model.mjs';
 import { openFadeEditor } from './fade-editor.js';
 import { createAutomationPreview } from './automation-preview.js';
@@ -21,19 +22,24 @@ export const automatable = (type, name) => !!AUTOMATABLE[type]?.[name];
 export async function openAutomationEditor({ type, name, title, text, bars, tempo, block }) {
   // a fade has its own editor (a start, a length and a shape instead of points)
   if (isFade(text)) return openFadeEditor({ title, text, bars, tempo });
-  // a curve with a point in seconds (or one the editor cannot read) would open as a flat line, and Apply would replace the real curve
-  if (unreadableAuto(text)) { toast('This curve has points the editor cannot show (a point in seconds): edit it as text.'); return undefined; }
   // the range can depend on the other parameters of the block (a pitch curve with a range is in percent)
   const range = automationRange(type, name, flat().nodes.find((n) => n.id === block)?.params) || AUTOMATABLE[type][name];
+  // a curve with a point in seconds (or one the editor cannot read) would open as a flat line, and Apply would replace the real curve
+  if (unreadableAuto(text, range.decimals)) { toast('This curve has points the editor cannot show (a point in seconds): edit it as text.'); return undefined; }
   const shownBars = Math.max(16, bars || 16);
-  let points = parseAuto(text) || startingPoints(text, Math.max(range.min, Math.min(range.max, range.min)), shownBars);
+  // a new curve starts at the value that holds now, also when that is the default the song does not write; without any, at 0 or the end that is nearest to it
+  const node0 = flat().nodes.find((n) => n.id === block), template = node0 && tplOf(node0);
+  const now = plainNumber(text, template?.parameters?.find((p) => p.name === name)?.unit) ?? (node0 ? valueNow(template, paramsWith(node0, name), name) : null);
+  const fresh = parseAuto(text, range.decimals) === null, start = now ?? Math.max(range.min, Math.min(range.max, 0));
+  let points = parseAuto(text, range.decimals) || startingPoints(String(start), start, shownBars, CURVE_DECIMALS);
+  const untouched = formatAuto(points), inexact = fresh && now !== null && Math.abs(points[0].value - now) > 1e-9;   // inexact: a curve cannot hold this value exactly
   const W = 680, H = 250, left = 58, bottom = 26;
   const toX = (bar) => left + ((bar - 1) / Math.max(1, shownBars - 1)) * (W - left - 10);
   const toBar = (x) => Math.max(1, Math.min(shownBars, Math.round(1 + ((x - left) / (W - left - 10)) * (shownBars - 1))));
   const norm = (v) => (range.log ? Math.log(v / range.min) / Math.log(range.max / range.min) : (v - range.min) / (range.max - range.min));
   const denorm = (n) => (range.log ? range.min * (range.max / range.min) ** n : range.min + n * (range.max - range.min));
   const toY = (v) => 10 + (1 - norm(Math.max(range.min, Math.min(range.max, v)))) * (H - bottom - 10);
-  const toValue = (y) => Math.round(Math.max(range.min, Math.min(range.max, denorm(1 - (y - 10) / (H - bottom - 10)))));
+  const toValue = (y) => rounded(denorm(1 - (y - 10) / (H - bottom - 10)), range);
 
   const svg = node('svg', { viewBox: `0 0 ${W} ${H}`, class: 'automation-plot', role: 'img', 'aria-label': `${title} automation over the bars` });
   svg.setAttribute('style', 'touch-action:none');
@@ -85,7 +91,7 @@ export async function openAutomationEditor({ type, name, title, text, bars, temp
         if (event.key === 'ArrowLeft') bar -= big ? 4 : 1; else if (event.key === 'ArrowRight') bar += big ? 4 : 1;
         else if (event.key === 'ArrowUp' || event.key === 'ArrowDown') {
           const n = norm(p.value) + (event.key === 'ArrowUp' ? 1 : -1) * (big ? 0.1 : 0.02);
-          value = Math.round(Math.max(range.min, Math.min(range.max, denorm(Math.max(0, Math.min(1, n))))));
+          value = rounded(denorm(Math.max(0, Math.min(1, n))), range);
           if (value === p.value) value = Math.max(range.min, Math.min(range.max, p.value + (event.key === 'ArrowUp' ? 1 : -1)));
         } else return;
         event.preventDefault(); event.stopPropagation();
@@ -171,5 +177,7 @@ export async function openAutomationEditor({ type, name, title, text, bars, temp
   } finally { dialog.classList.remove('automation-dialog'); clearTimeout(refreshTimer); preview?.stop(); }
   if (result === 'fade') return openFadeEditor({ title, text: '', bars, tempo });
   if (result === 'clear') return '';
-  return result === true ? formatAuto(points) : undefined;
+  if (result !== true) return undefined;
+  if (inexact && formatAuto(points) === untouched) { toast(`Nothing changed: ${title} keeps ${now}.`); return undefined; }   // a flat curve at the rounded value would change the sound
+  return formatAuto(points);
 }

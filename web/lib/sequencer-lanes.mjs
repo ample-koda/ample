@@ -14,11 +14,11 @@ export function blockLines(text, start) {
   return out;
 }
 
-/** { lanes: [{ id, channels }], patterns: { name: { bars, channels } }, clips: [{ pattern, track, at, length }], sections: [{ name, at, length }] } from the lines of a block. */
+/** { lanes: [{ id, channels }], patterns: { name: { bars, channels } }, clips: [{ pattern, track, at, length, index }], sections: [{ name, at, length }] } from the lines of a block. */
 export function parseSequencer(lines) {
   const lanes = [], patterns = {}, clips = [], sections = [];
-  let current = null, inPlaylist = false, playlistRow = -1;
-  for (const [row, raw] of lines.entries()) {
+  let current = null, inPlaylist = false;
+  for (const raw of lines) {
     const line = raw.trim();
     if (!line || line.startsWith('#')) continue;
     const words = line.split(/\s+/);
@@ -32,16 +32,16 @@ export function parseSequencer(lines) {
       current = patterns[words[1]] = { bars, channels: [] };
       continue;
     }
-    if (words[0] === 'playlist') { inPlaylist = true; current = null; playlistRow = row; continue; }
+    if (words[0] === 'playlist') { inPlaylist = true; current = null; continue; }
     if (inPlaylist) {
       const field = (key) => Number((words.find((w) => w.startsWith(`${key}=`)) || '').slice(key.length + 1));
-      if (words[0] === 'clip' && words[1]) clips.push({ pattern: words[1], track: field('track'), at: field('at'), length: field('for'), row });
+      if (words[0] === 'clip' && words[1]) clips.push({ pattern: words[1], track: field('track'), at: field('at'), length: field('for'), index: clips.length });
       else if (words[0] === 'section' && words[1]) sections.push({ name: words[1], at: field('at'), length: field('for') });
       continue;
     }
     if (current && words.length > 1 && !['sequence', 'sequencer', 'channel'].includes(words[0])) current.channels.push(words[0]);
   }
-  return { lanes, patterns, clips, sections, playlistRow };
+  return { lanes, patterns, clips, sections };
 }
 
 /**
@@ -54,36 +54,6 @@ export function laneClips(parsed, blockAt = 1) {
     channels: lane.channels,
     clips: parsed.clips
       .filter((c) => parsed.patterns[c.pattern]?.channels.some((ch) => lane.channels.includes(ch)))
-      .map((c) => ({ pattern: c.pattern, at: blockAt + c.at - 1, length: c.length, row: c.row, track: c.track })),
+      .map((c) => ({ pattern: c.pattern, at: blockAt + c.at - 1, length: c.length, index: c.index, track: c.track })),
   })).filter((lane) => lane.clips.length);
-}
-
-/** The line of a playlist clip with a new place and length (the rest of the line, its pattern and its track, stays as written). */
-export function rewriteClipLine(line, { at, length }) {
-  let out = line;
-  if (Number.isInteger(at)) out = out.replace(/\bat=\d+/, `at=${at}`);
-  if (Number.isInteger(length)) out = out.replace(/\bfor=\d+/, `for=${length}`);
-  return out;
-}
-
-/** A new playlist clip line, indented like the playlist lines around it. */
-export const clipLine = (pattern, track, at, length, indent = '      ') => `${indent}clip ${pattern} track=${track} at=${at} for=${length}`;
-
-/**
- * The lines of a block after an edit of its playlist: `{ move: { row, at, length } }` rewrites a clip line, `{ remove: row }` takes it out, `{ add: { pattern, track, at, length } }`
- * puts a clip after the last clip (or after the playlist line). `parsed` is parseSequencer of the same lines; the clip's `at` here is inside the block (counted from 1).
- */
-export function editPlaylist(lines, parsed, edit) {
-  const out = [...lines];
-  if (edit.move) { out[edit.move.row] = rewriteClipLine(out[edit.move.row], edit.move); return out; }
-  if (edit.pattern) { out[edit.pattern.row] = out[edit.pattern.row].replace(/(\bclip\s+)\S+/, (_, head) => head + edit.pattern.name); return out; }
-  if (edit.remove !== undefined) { out.splice(edit.remove, 1); return out; }
-  if (edit.add) {
-    if (parsed.playlistRow < 0) return null;
-    const after = parsed.clips.length ? Math.max(...parsed.clips.map((c) => c.row)) : parsed.playlistRow;
-    const indent = /^\s*/.exec(lines[after])?.[0] || '      ';
-    out.splice(after + 1, 0, clipLine(edit.add.pattern, edit.add.track, edit.add.at, edit.add.length, parsed.clips.length ? indent : indent + '  '));
-    return out;
-  }
-  return null;
 }

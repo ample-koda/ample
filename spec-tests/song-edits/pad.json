@@ -1,0 +1,29 @@
+{
+  "about": "Own sounds of the pads: a voice in the map of a drums block, named after the note that plays it. Format and runners: docs/song-edits.md.",
+  "cases": [
+    {
+      "name": "a pad gets a sound file",
+      "op": { "type": "pad.sound", "block": "beat", "note": 100, "folder": "samples/beat-pads", "sample": "door" },
+      "text": ["composition \"t\" { ample 3  tempo 100  master-seed 1 }", "", "drums beat at 1 for 4 {", "  pattern kick:x...x...x...x...", "}", ""],
+      "result": { "text": ["composition \"t\" { ample 3  tempo 100  master-seed 1 }", "", "drums beat at 1 for 4 {", "  pattern kick:x...x...x...x...", "  map \"note-100:samples/beat-pads/door\"", "}", ""] }
+    },
+    {
+      "name": "a second sound stays beside the first and beside a voice that was mapped by hand",
+      "op": { "type": "pad.sound", "block": "beat", "note": 101, "folder": "samples/beat-pads", "sample": "clap-2" },
+      "text": ["composition \"t\" { ample 3  tempo 100  master-seed 1 }", "", "drums beat at 1 for 4 {", "  map \"kick:samples/other/kick2;note-100:samples/beat-pads/door\"", "  pattern kick:x...x...x...x...", "}", ""],
+      "result": { "text": ["composition \"t\" { ample 3  tempo 100  master-seed 1 }", "", "drums beat at 1 for 4 {", "  map \"kick:samples/other/kick2;note-100:samples/beat-pads/door;note-101:samples/beat-pads/clap-2\"", "  pattern kick:x...x...x...x...", "}", ""] }
+    },
+    {
+      "name": "another file on the same note is refused: a new sound is a new voice",
+      "op": { "type": "pad.sound", "block": "beat", "note": 100, "folder": "samples/beat-pads", "sample": "glass" },
+      "text": ["composition \"t\" { ample 3  tempo 100  master-seed 1 }", "", "drums beat at 1 for 4 {", "  map \"note-100:samples/beat-pads/door\"", "  pattern kick:x...x...x...x...", "}", ""],
+      "result": { "error": "Note 100 has a sound already (door)." }
+    },
+    {
+      "name": "one of two sounds is taken away",
+      "op": { "type": "pad.sound.remove", "block": "beat", "note": 100 },
+      "text": ["composition \"t\" { ample 3  tempo 100  master-seed 1 }", "", "drums beat at 1 for 4 {", "  map \"note-100:samples/beat-pads/door;note-101:samples/beat-pads/glass\"", "  pattern kick:x...x...x...x...", "}", ""],
+      "result": { "text": ["composition \"t\" { ample 3  tempo 100  master-seed 1 }", "", "drums beat at 1 for 4 {", "  map \"note-101:samples/beat-pads/glass\"", "  pattern kick:x...x...x...x...", "}", ""] }
+    }
+  ]
+}

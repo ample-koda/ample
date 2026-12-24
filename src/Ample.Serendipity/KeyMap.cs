@@ -32,6 +32,11 @@ public readonly record struct KeyChord(Key Key, ModifierKeys Modifiers)
     }
 }
 
+/// <summary>The key that plays the song.</summary>
+/// <param name="Keys">The keys, or null when the person took them away.</param>
+/// <param name="Builds">Whether it is the key of Build and play (else that of Play or pause).</param>
+public readonly record struct PlayKey(string? Keys, bool Builds);
+
 /// <summary>
 /// The shortcuts of the Studio (plan task L): every command with its default keys, the person's own keys from the settings on top, and the reading and writing of key texts.
 /// One table: the window, the menu texts and the settings page all read it, so a key is never shown for one command and started for another.
@@ -41,12 +46,13 @@ public static class KeyMap
     /// <summary>Gets every command that can have keys, in the order the settings show them.</summary>
     public static IReadOnlyList<StudioCommand> Commands { get; } =
     [
-        new("build-play", "Build and play (F5 goes on while a Debug build waits)", "F5", InText: true),
+        new("build-play", "Build and play (goes on while a Debug build waits)", "F5", InText: true),
         new("build", "Build", "F6", InText: true),
         new("export-audio", "Export the song audio (WAV, FLAC or MP3)", "Ctrl+R", InText: true),
         new("build-alt", "Build (second keys)", "Ctrl+Shift+B", InText: true),
         new("play-live", "Play in the chosen mode (without the debugger)", "Ctrl+F5", InText: true),
         new("play-mode", "Switch the play mode (Build, Fuse, Pulse)", "L", InText: false, InEditor: false),
+        new("plugins-on-keys", "Toggle own copy of plugins on the keys", "Ctrl+Alt+K", InText: false),
         new("view-properties", "Show or hide Properties", "F4", InText: true),
         new("view-explorer", "Show Solution Explorer", "Ctrl+Alt+L", InText: true),
         new("view-toolbox", "Show the Toolbox", "Ctrl+Alt+X", InText: true),
@@ -70,8 +76,22 @@ public static class KeyMap
         new("view-mixer", "Show the mixer", "Ctrl+5", InText: false),
         new("view-playlist", "Show the playlist", "Ctrl+6", InText: false),
         new("roll-window", "Piano roll in a window", "Ctrl+Shift+4", InText: false),
+        new("tracker-window", "Tracker of the chosen block (or the first one)", "Shift+F9", InText: false),
         new("redux", "AMPLE Redux", "Ctrl+Alt+R", InText: true),
         new("history", "History of this file", string.Empty, InText: false),
+        new("source-control", "Source Control panel", "Ctrl+Alt+G", InText: true),
+        new("source-control-on", "Turn on source control for this project", string.Empty, InText: true),
+        new("source-control-off", "Turn off source control for this project", string.Empty, InText: true),
+        new("branches", "Branches of the project", "Ctrl+Alt+B", InText: true),
+        new("history-graph", "History graph of the project (every revision)", "Ctrl+Alt+H", InText: true),
+        new("compare", "Compare two states of the project", "Ctrl+Alt+D", InText: true),
+        new("checkpoint", "Make a checkpoint", "Ctrl+Alt+S", InText: true),
+        new("new-branch", "New branch from here", string.Empty, InText: true),
+        new("tag-here", "Tag this state", string.Empty, InText: true),
+        new("promote", "Make garage the main branch", string.Empty, InText: true),
+        new("clean-history", "Clean up unreachable revisions", string.Empty, InText: true),
+        new("look-only", "Look at an older state, read-only", string.Empty, InText: true),
+        new("exit-preview", "Exit the preview of an older state", string.Empty, InText: true),
         new("file-switcher", "Go to a file (quick switcher)", "Ctrl+P", InText: true),
         new("file-switcher-alt", "Go to a file (second keys)", "Ctrl+T", InText: true),
         new("reopen-closed", "Reopen the tab that was closed last", "Ctrl+Shift+T", InText: true),
@@ -94,6 +114,7 @@ public static class KeyMap
         new("board-copy", "Copy blocks", "Ctrl+C", InText: false, InEditor: false, BoardOnly: true),
         new("board-cut", "Cut blocks", "Ctrl+X", InText: false, InEditor: false, BoardOnly: true),
         new("board-paste", "Paste blocks", "Ctrl+V", InText: false, InEditor: false, BoardOnly: true),
+        new("board-paste-special", "Paste special: choose what goes along", "Ctrl+Shift+V", InText: false, InEditor: false, BoardOnly: true),
         new("board-duplicate", "Duplicate blocks", "Ctrl+D", InText: false, InEditor: false, BoardOnly: true),
         new("board-controls-window", "Show all controls of the block in a window", "Shift+F4", InText: false, InEditor: false, BoardOnly: true),
         new("board-delete-disconnect", "Delete blocks and their links", "Ctrl+Del", InText: false, InEditor: false, BoardOnly: true),
@@ -137,6 +158,26 @@ public static class KeyMap
         new("debug-step-into", "Debug: step into", "F11", InText: true),
         new("debug-step-out", "Debug: step out", "Shift+F11", InText: true),
         new("debug-stop", "Debug: stop debugging", "Shift+F5", InText: true),
+        // the commands of the lanes (plan/nectar/CONTRACTS.md): no keys in the Visual Studio profile, so nothing changes for who has it; the Nectar profile gives them their keys
+        new("pattern-song", "Play the pattern or the song", string.Empty, InText: false, InEditor: false),
+        new("record", "Record", string.Empty, InText: false, InEditor: false),
+        new("metronome", "Metronome", string.Empty, InText: true),
+        new("count-in", "Count-in", string.Empty, InText: true),
+        new("typing-keyboard", "Play notes with the computer keyboard", string.Empty, InText: true),
+        new("view-rack", "Show the channel rack", string.Empty, InText: true),
+        new("export-wav", "Export the song as WAV", string.Empty, InText: true),
+        new("export-mp3", "Export the song as MP3", string.Empty, InText: true),
+        new("save-new-version", "Save a new version (song_2, song_3 ...)", string.Empty, InText: true),
+        new("close-windows", "Close the loose windows", string.Empty, InText: true),
+        new("new-song-template", "New song from template", string.Empty, InText: false),
+        new("import-project", "Bring a song from another program (MIDI and audio)", string.Empty, InText: true),
+        new("board-deselect", "Deselect the blocks", string.Empty, InText: false, InEditor: false, BoardOnly: true),
+        new("roll-deselect", "Piano roll: deselect", string.Empty, InText: false, View: "roll"),
+        new("arr-deselect", "Arrangement: deselect", string.Empty, InText: false, View: "arrangement"),
+        new("pl-duplicate", "Playlist: duplicate the selection to the right", string.Empty, InText: false, View: "playlist"),
+        new("pl-deselect", "Playlist: deselect", string.Empty, InText: false, View: "playlist"),
+        new("rack-duplicate", "Channel rack: duplicate the pattern of the chosen channel", string.Empty, InText: false, View: "rack"),
+        new("rack-deselect", "Channel rack: deselect", string.Empty, InText: false, View: "rack"),
     ];
 
     /// <summary>The key profile that is on now (set by the window from the settings); the default is Visual Studio.</summary>
@@ -145,20 +186,22 @@ public static class KeyMap
     /// <summary>The Visual Studio profile (the table above is this profile).</summary>
     public const string ProfileVisualStudio = "visual-studio";
 
-    /// <summary>The FL Studio profile.</summary>
+    /// <summary>The Nectar profile. The id is the one people have in their settings since before the profile had this name, so it stays.</summary>
     public const string ProfileFlStudio = "fl-studio";
 
     /// <summary>Gets the profiles with the name people read.</summary>
     public static IReadOnlyList<(string Id, string Title)> Profiles { get; } =
     [
         (ProfileVisualStudio, "Visual Studio (F5 builds and plays, F10 and F11 step)"),
-        (ProfileFlStudio, "FL Studio (Space plays, F5 to F10 open the views)"),
+        (ProfileFlStudio, "Nectar"),
     ];
 
-    // the keys of the FL Studio profile where they differ from the table above; every other command keeps the keys of the table
-    private static readonly Dictionary<string, string> FlStudioKeys = new(StringComparer.Ordinal)
+    // the keys of the Nectar profile where they differ from the table above; every other command keeps the keys of the table. Ctrl+B duplicates and Ctrl+D deselects in the view
+    // that has the focus; Space plays, so Build and play has Ctrl+Shift+Enter (Ctrl+Shift+B is
+    // Build alone, as in the other profile; it also goes on with a waiting Debug build). No new key is an F-key with Alt: Alt+F4 is next to it. spec-tests/workflow/commands.json has the shared ones.
+    private static readonly Dictionary<string, string> NectarKeys = new(StringComparer.Ordinal)
     {
-        ["build-play"] = "Ctrl+B",
+        ["build-play"] = "Ctrl+Shift+Enter",
         ["build-play-alt"] = string.Empty,
         ["build"] = string.Empty,
         ["debug-build"] = "Ctrl+Shift+F5",
@@ -166,11 +209,36 @@ public static class KeyMap
         ["debug-step-over"] = "Ctrl+F10",
         ["debug-step-into"] = "Ctrl+F11",
         ["view-playlist"] = "F5",
-        ["view-blocks"] = "F6",
+        ["view-rack"] = "F6",
         ["view-roll"] = "F7",
         ["view-toolbox"] = "F8",
         ["view-mixer"] = "F9",
         ["settings"] = "F10",
+        ["pattern-song"] = "L",
+        ["play-mode"] = "Shift+L",
+        ["record"] = "R",
+        ["metronome"] = "Ctrl+M",
+        ["count-in"] = "Ctrl+P",
+        ["file-switcher"] = "Ctrl+O",
+        ["typing-keyboard"] = "Ctrl+T",
+        ["file-switcher-alt"] = string.Empty,
+        ["save-new-version"] = "Ctrl+N",
+        ["new-song"] = string.Empty,
+        ["close-windows"] = "F12",
+        ["go-definition"] = "Ctrl+F12",
+        ["export-audio"] = string.Empty,
+        ["export-wav"] = "Ctrl+R",
+        ["export-mp3"] = "Ctrl+Shift+R",
+        ["board-duplicate"] = "Ctrl+B",
+        ["board-deselect"] = "Ctrl+D",
+        ["roll-duplicate"] = "Ctrl+B",
+        ["roll-deselect"] = "Ctrl+D",
+        ["arr-copy"] = "Ctrl+B",
+        ["arr-deselect"] = "Ctrl+D",
+        ["pl-duplicate"] = "Ctrl+B",
+        ["pl-deselect"] = "Ctrl+D",
+        ["rack-duplicate"] = "Ctrl+B",
+        ["rack-deselect"] = "Ctrl+D",
     };
 
     /// <summary>Gives the name of a profile that is known, else the default one.</summary>
@@ -183,7 +251,38 @@ public static class KeyMap
     /// <param name="id">The command.</param>
     /// <returns>The keys text, or empty.</returns>
     public static string DefaultFor(string? profile, string id) =>
-        KnownProfile(profile ?? ActiveProfile) == ProfileFlStudio && FlStudioKeys.TryGetValue(id, out string? keys) ? keys : Find(id)?.DefaultKeys ?? string.Empty;
+        KnownProfile(profile ?? ActiveProfile) == ProfileFlStudio && NectarKeys.TryGetValue(id, out string? keys) ? keys : Find(id)?.DefaultKeys ?? string.Empty;
+
+    /// <summary>Gets or sets what gives the person's own keys to a text that names one (the window sets it from the settings).</summary>
+    public static Func<IReadOnlyDictionary<string, string>?> OwnKeys { get; set; } = () => null;
+
+    /// <summary>Gives the keys of a command now for in a sentence, or null when it has none. Every text for a person that names a key asks here.</summary>
+    /// <param name="id">The command.</param>
+    /// <returns>The keys ("F5"), or null.</returns>
+    public static string? Now(string id) => KeysOf(OwnKeys(), id) is { Length: > 0 } keys ? keys : null;
+
+    /// <summary>Gives the keys of a command now behind a text: " (F5)", or nothing when it has none.</summary>
+    /// <param name="id">The command.</param>
+    /// <returns>The text.</returns>
+    public static string Hint(string id) => Now(id) is { } keys ? " (" + keys + ")" : string.Empty;
+
+    /// <summary>Gives the key that plays the song, as the texts of the transport name it: the one that builds and plays, or Space in the Nectar profile.</summary>
+    /// <param name="own">The person's keys.</param>
+    /// <param name="profile">The profile (null: the active one).</param>
+    /// <returns>The key.</returns>
+    public static PlayKey PlayKeyOf(IReadOnlyDictionary<string, string>? own, string? profile = null)
+    {
+        bool builds = KnownProfile(profile ?? ActiveProfile) != ProfileFlStudio;
+        string keys = KeysOf(own, builds ? "build-play" : "play-pause", profile);
+        return new PlayKey(keys.Length > 0 ? keys : null, builds);
+    }
+
+    /// <summary>The tip of File, New song: when it has no key and saving a new version has one (Ctrl+N in the Nectar keys), the tip says so, because that key makes a new song elsewhere.</summary>
+    /// <param name="newSong">The keys of New song, or empty.</param>
+    /// <param name="saveNewVersion">The keys of Save a new version, or empty.</param>
+    /// <returns>The tip, or null for none.</returns>
+    public static string? NewSongTip(string newSong, string saveNewVersion) => newSong is { Length: > 0 } || saveNewVersion is not { Length: > 0 } ? null
+        : $"Starts a new song. {saveNewVersion} saves a new version of the song that is open.";
 
     /// <summary>The F5 rule: while a Debug build waits the key goes on with it, otherwise it builds and plays.</summary>
     /// <param name="debugging">Whether a Debug build waits or runs.</param>

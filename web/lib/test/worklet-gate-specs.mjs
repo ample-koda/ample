@@ -1,5 +1,5 @@
 // What the garbage gates of the live AudioWorklets play (#2744), shared by the worklet-gates-*.test.mjs files: every gated worklet in each of its
-// modes, made as the page makes it. Each entry: { id, group, file, name, kind, make(P) -> processor, key, lfo, warm, heard }; heard is the least count
+// modes, made as the page makes it. Each entry: { id, group, file, name, kind, make(P) -> processor, key, lfo, warm, heard, parameters (of an AudioParam) }; heard is the least count
 // of samples of the first second that are not 0 (0 for a meter, whose output stays silent). Importing this loads no worklet: make() is called with the
 // class that worklet-gate.mjs's processorOf() gives. The gate files call gateTests and unconnectedTest, so one list feeds every budget.
 import test from 'node:test';
@@ -8,6 +8,7 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { BOUND, RATE, gate, processorOf } from './worklet-gate.mjs';
 import { knobsOf as dx10Knobs } from '../mda-dx10-core.mjs';
+import { oplPreset } from '../tracker-host/opl-sound.mjs';
 import { knobsOf as epianoKnobs, loadNodeWaves } from '../mda-epiano-core.mjs';
 import { llamaSettings } from '../clientside-delay-llama.mjs';
 import { ENGINE_NAMES, knobsOf as macroKnobs, gainFactor } from '../macro-core.mjs';
@@ -21,7 +22,8 @@ const withOptions = (options) => (P) => new P({ processorOptions: options });
 // the effects: a tone in (a voice on a key input, a sweep on an lfo input)
 const effect = (id, file, name, options, extra = {}) => {
   const make = extra.key ? (P) => { const p = new P({ processorOptions: options }); p.port.onmessage({ data: { key: true } }); return p; } : withOptions(options);
-  return { id, group: 'effects', file, name, kind: 'effect', make, key: !!extra.key, lfo: !!extra.lfo, warm: extra.warm ?? 2, heard: extra.meter ? 0 : RATE / 2 };
+  return { id, group: 'effects', file, name, kind: 'effect', make, key: !!extra.key, lfo: !!extra.lfo, warm: extra.warm ?? 2, heard: extra.meter ? 0 : RATE / 2,
+    parameters: extra.parameters };
 };
 const EFFECTS = [];
 for (const kind of ['flanger', 'phaser', 'eq', 'peq']) {
@@ -37,6 +39,7 @@ EFFECTS.push(effect('dynamics compressor keyed', 'dynamics-worklet.mjs', 'ample-
 EFFECTS.push(effect('ensemble', 'ensemble-worklet.mjs', 'ample-ensemble', { ensemble: { depth: 0.5, level: 1 } }));
 EFFECTS.push(effect('basskit', 'basskit-worklet.mjs', 'ample-basskit', { params: {} }));
 for (const math of ['exact', LEGACY]) EFFECTS.push(effect(`orbitkick ${math}`, 'orbitkick-worklet.mjs', 'ample-orbitkick', { params: { math } }));
+EFFECTS.push(effect('pressure filter', 'pressure-filter-worklet.mjs', 'ample-pressure-filter', {}, { parameters: { open: Float32Array.of(0.2) } }));
 EFFECTS.push(effect('tape', 'tape-worklet.mjs', 'ample-tape', { params: {} }));
 EFFECTS.push(effect('galactic', 'galactic-worklet.mjs', 'ample-galactic', { params: {} }));
 EFFECTS.push(effect('leslie', 'mda-leslie-worklet.mjs', 'ample-mda-leslie', { params: {} }));
@@ -76,17 +79,30 @@ const play = (processor, extra = {}) => {
   for (const pitch of NOTES) processor.port.onmessage({ data: { type: 'on', pitch, velocity: 100, at: 0, ...extra } });
   return processor;
 };
+const oplOf = (P, preset, voices) => {
+  const p = new P(), { bytes } = oplPreset(preset);
+  p.port.onmessage({ data: { type: 'settings', sound: { bytes, voices, deepTremolo: true, deepVibrato: true, cents: null }, gain: 0.5 } });
+  return play(p);
+};
 const INSTRUMENTS = [
   instrument('synth', 'synth-worklet.mjs', 'ample-synth', (P) => {
     const p = new P();
     p.port.onmessage({ data: { type: 'settings', params: {} } });
     return play(p, { duration: 60 });
   }),
+  // the wheel of the keys: the reader of bend-source.mjs, the same for every instrument that is made with it
+  { ...instrument('synth bent', 'synth-worklet.mjs', 'ample-synth', (P) => {
+    const p = new P();
+    p.port.onmessage({ data: { type: 'settings', params: {} } });
+    return play(p, { duration: 60 });
+  }), parameters: { detune: Float32Array.of(100) } },
   instrument('dx10', 'mda-dx10-worklet.mjs', 'mda-dx10', (P) => {
     const p = new P();
     p.port.onmessage({ data: { type: 'settings', knobs: dx10Knobs('bright-e-piano', () => null), gain: 0.5 } });
     return play(p);
   }),
+  instrument('opl', 'tracker-host/opl-worklet.mjs', 'ample-opl', (P) => oplOf(P, 'reed', 18)),
+  instrument('opl four operators', 'tracker-host/opl-worklet.mjs', 'ample-opl', (P) => oplOf(P, 'wide-organ', 9)),
   instrument('epiano', 'mda-epiano-worklet.mjs', 'mda-epiano', async (P) => {
     await loadNodeWaves();
     const p = new P();
@@ -173,8 +189,31 @@ const MODAL = Object.entries(MODAL_SETTINGS).map(([id, params]) => ({
   },
 }));
 
+// the sound of a tracker (X-06): the worker's part is a stand-in that hands every piece straight back, as the mix alone and as the mix with eight lanes; the pieces are of 256 frames
+function trackerSound(outputs) {
+  const events = new Map(), port = { onmessage: null, postMessage({ back }) { for (let i = 0; i < back.length; i++) port.onmessage(events.get(back[i])); } };
+  return (P) => {
+    const processor = new P({ numberOfOutputs: outputs });
+    processor.port.onmessage({ data: { port } });
+    for (let n = 0; n < 8; n++) {
+      const sounds = Array.from({ length: outputs }, (_, o) => Float32Array.from({ length: 512 }, (_v, i) => 0.3 * Math.sin((i + 1 + o) / 9)));
+      const event = { data: { at: -1, place: n * 256, version: 1, sounds, levels: null, last: false, pause: false } };
+      events.set(sounds, event);
+      port.onmessage(event);
+    }
+    return processor;
+  };
+}
+const TRACKER = [1, 9].map((outputs) => ({ id: `tracker sound ${outputs}`, group: 'instruments', file: 'tracker-host/sound-worklet.mjs', name: 'ample-tracker-sound',
+  kind: 'instrument', make: trackerSound(outputs), key: false, lfo: false, warm: 2, heard: RATE / 4 }));
+
 /** Every gated worklet in each of its modes, by group. */
-export const SPECS = [...EFFECTS, ...ROOMS, ...INSTRUMENTS, ...MACRO, ...MODAL];
+const PLAIN = [...EFFECTS, ...ROOMS, ...INSTRUMENTS, ...MACRO, ...MODAL, ...TRACKER];
+/** The worklets that leave their 16-bit steps out in a song of ample 3: other code, so each of their entries is played in that mode too (the reverb made 2.8 MB a second there). */
+export const FLOAT_FILES = ['alien', 'bitcrusher', 'distortion', 'dynamics', 'ensemble', 'galactic', 'mda-leslie', 'mda-loudness', 'mda-subsynth', 'nectar', 'reverb', 'tape']
+  .map((name) => `${name}-worklet.mjs`);
+const inFloat = (spec) => ({ ...spec, id: `${spec.id} float`, make: async (P) => { const p = await spec.make(P); p.float = true; return p; } });
+export const SPECS = [...PLAIN, ...PLAIN.filter((spec) => FLOAT_FILES.includes(spec.file)).map(inFloat)];
 
 /** The specs of these groups; fails when a group has none (a misspelt group would test nothing). */
 export function specsOf(...groups) {
@@ -193,7 +232,7 @@ export function specOf(id) {
 /** Plays one spec through the gate: { heard, grown, collections }. */
 export async function gateOf(spec, kind = spec.kind) {
   const processor = await spec.make(await processorOf(spec.file, spec.name));
-  return gate(processor, { kind, key: spec.key, lfo: spec.lfo, warm: spec.warm });
+  return gate(processor, { kind, key: spec.key, lfo: spec.lfo, warm: spec.warm, parameters: spec.parameters });
 }
 
 /** One test per spec of these groups, in this process, one after another, as a page plays its blocks; `under` names the budget. */

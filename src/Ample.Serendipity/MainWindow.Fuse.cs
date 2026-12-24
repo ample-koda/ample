@@ -9,6 +9,15 @@ public partial class MainWindow
 {
     private bool previewShotTaken;
 
+    // a click on a sound file in the Solution Explorer: it plays in the strip there, and no window opens (issue 63)
+    private bool AuditionSound(string full)
+    {
+        // the value "window" is the AMPLE workflow: a click opens the preview window, as before
+        if (StudioBehaviour.Of("sound.play") == "window" || !SoundFiles.IsSound(full) || session is not { } current) return false;
+        if (current.InProject(full) is { } inside && !PictureRun) Explorer.Audition.Choose(inside);
+        return true;
+    }
+
     /// <summary>Opens a sound file of the project in its preview window (J4). A file outside the project is never opened.</summary>
     /// <param name="full">The full path.</param>
     /// <returns>True when it was a sound file (opened, or refused with a notice).</returns>
@@ -21,6 +30,7 @@ public partial class MainWindow
             return true;
         }
 
+        Explorer.Audition.Stop();   // the first click of a double click played it in the strip
         FilePreviewWindow.Open(this, inside, current.RelativePath(inside), () => StopAudio(keepPosition: true), autoPlay: !PictureRun);
         Status.Text = "Previewing " + Path.GetFileName(inside) + " (Esc closes the preview).";
         return true;
@@ -36,6 +46,7 @@ public partial class MainWindow
     /// <param name="main">Whether it is the block's main audio output.</param>
     private async Task ListenToPortAsync(SongDocument doc, string block, string port, bool main)
     {
+        if (RefusedInLook("Listen to a block")) return;
         if (session is not { } current) return;
         string text = doc.Text, title = block + "." + port;
         bool region = !main && doc.Parsed?.Blocks.FirstOrDefault(b => b.Name == block) is { } node

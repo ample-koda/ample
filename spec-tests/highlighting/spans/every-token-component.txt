@@ -1,0 +1,33 @@
+1: 0+5 keyword, 6+1 number
+2: 0+50 comment
+3: 0+2 attributeMark, 2+11 attribute, 13+1 punctuation, 14+13 text, 27+1 punctuation, 28+1 punctuation, 30+8 attribute, 38+1 punctuation, 39+7 text, 46+1 punctuation, 47+1 attributeMark
+4: 0+2 attributeMark, 2+4 attribute, 6+1 punctuation, 7+3 text, 10+1 punctuation, 12+19 text, 31+1 punctuation, 32+1 punctuation, 34+6 attribute, 40+1 attributeMark
+5: 0+9 keyword, 10+20 blockType, 31+7 keyword, 39+5 version, 45+7 keyword, 53+1 punctuation
+6: 2+2 keyword, 5+23 text
+7: 2+8 keyword, 11+4 name, 15+1 punctuation, 16+2 property, 18+1 punctuation, 20+4 name, 24+1 punctuation, 25+5 property
+8: 2+5 keyword, 8+6 declaration, 14+1 punctuation, 16+5 type, 22+1 punctuation
+9: 4+8 keyword, 13+4 literal
+10: 4+8 keyword, 13+7 name
+11: 2+1 punctuation
+12: 2+5 keyword, 8+5 declaration, 13+1 punctuation, 15+5 type
+13: 2+2 attributeMark, 4+8 attribute, 12+1 punctuation, 13+3 number, 16+2 unit, 18+1 punctuation, 19+1 punctuation, 21+8 attribute, 29+1 punctuation, 30+1 number, 31+2 unit, 33+1 punctuation, 34+1 punctuation, 36+6 attribute, 42+1 punctuation, 43+4 constant, 47+1 punctuation, 48+1 attributeMark
+14: 2+8 keyword, 11+5 declaration, 16+1 punctuation, 18+4 type, 23+1 operator, 25+1 number, 26+2 unit
+15: 2+7 keyword, 10+7 keyword, 18+8 keyword, 27+5 declaration, 32+1 punctuation, 34+3 type, 38+1 operator, 40+1 number
+16: 2+8 keyword, 11+3 declaration, 14+1 punctuation, 16+7 type, 23+1 operator, 24+2 type, 26+1 operator, 28+1 operator, 30+2 number, 32+2 unit
+17: 2+6 keyword, 9+5 declaration, 14+1 punctuation, 16+5 type
+18: 2+6 keyword, 9+5 declaration, 14+1 punctuation, 16+5 type
+19: 2+2 keyword, 5+1 punctuation
+20: 4+3 parameter, 8+1 punctuation
+21: 6+4 parameter, 23+7 text
+22: 4+1 punctuation
+23: 4+5 parameter
+24: 2+1 punctuation
+25: 2+7 keyword, 10+1 punctuation
+26: 4+3 definition, 8+3 declaration, 12+1 operator, 14+5 name, 20+2 operator, 23+6 function, 29+1 punctuation, 30+4 parameter, 34+1 operator, 35+8 name, 43+1 punctuation, 45+6 parameter, 51+1 operator, 52+3 name, 55+1 punctuation, 57+2 operator, 60+6 function, 66+1 punctuation, 67+3 parameter, 70+1 operator, 71+2 number, 73+1 unit, 74+1 punctuation
+27: 4+4 control, 9+3 name, 13+2 operator, 16+5 name
+28: 4+3 control, 8+1 name, 10+2 control, 13+1 number, 14+3 operator, 17+1 number, 19+1 punctuation, 21+4 control, 26+6 name, 33+2 operator, 36+5 function, 41+1 punctuation, 42+1 name, 44+1 operator, 46+1 number, 47+4 unit, 51+1 punctuation, 53+2 operator, 56+5 name, 62+1 punctuation
+29: 2+1 punctuation
+30: 2+10 keyword, 13+1 punctuation, 15+7 parameter, 23+15 text, 56+1 punctuation, 61+1 punctuation, 68+1 punctuation
+31: 2+7 keyword, 10+1 version, 12+2 operator, 15+1 version, 17+1 punctuation, 19+6 parameter, 37+1 punctuation
+32: 0+1 punctuation
+33: 0+6 definition, 7+2 helperDeclaration, 9+1 punctuation, 10+5 type, 16+1 name, 17+1 punctuation, 19+2 operator, 22+5 type, 28+1 punctuation, 30+1 name, 32+2 operator, 35+9 function, 44+1 punctuation, 45+2 number, 47+2 unit, 49+1 punctuation, 51+1 punctuation

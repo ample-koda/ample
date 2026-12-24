@@ -1,0 +1,1387 @@
+{
+ "about": "Edits of a sequence that is kept in the song (the sequence part of its block). Format and runners: docs/song-edits.md.",
+ "cases": [
+  {
+   "name": "the sequence in the song is replaced",
+   "op": {
+    "type": "kept.write",
+    "block": "beat",
+    "sequence": "sequencer 1\nchannel kick drum\n\npattern a bars=1\n  kick x...\n\n"
+   },
+   "text": [
+    "composition \"x\" { ample 3  tempo 120  master-seed 7 }",
+    "",
+    "sequencer beat at 1 for 8 {",
+    "  lanes \"lane1=kick\"",
+    "  sequence {",
+    "    sequencer 1",
+    "    channel kick drum",
+    "    channel clip drum",
+    "    pattern verse bars=2",
+    "      kick x...",
+    "      clip x...",
+    "    pattern 808-fill bars=1",
+    "    # the arrangement",
+    "    playlist",
+    "      clip verse track=1 at=1 for=2 # intro",
+    "      # next",
+    "      clip 808-fill track=2 at=3 for=1",
+    "      section Intro at=1 for=2",
+    "  }",
+    "  gain -3 dB",
+    "}",
+    "",
+    "drums b at 1 for 2 {",
+    "}",
+    ""
+   ],
+   "result": {
+    "text": [
+     "composition \"x\" { ample 3  tempo 120  master-seed 7 }",
+     "",
+     "sequencer beat at 1 for 8 {",
+     "  lanes \"lane1=kick\"",
+     "  sequence {",
+     "    sequencer 1",
+     "    channel kick drum",
+     "",
+     "    pattern a bars=1",
+     "      kick x...",
+     "  }",
+     "  gain -3 dB",
+     "}",
+     "",
+     "drums b at 1 for 2 {",
+     "}",
+     ""
+    ]
+   }
+  },
+  {
+   "name": "a block without a sequence gets one",
+   "op": {
+    "type": "kept.write",
+    "block": "beat",
+    "sequence": "sequencer 1\nchannel kick drum\n\npattern a bars=1\n  kick x...\n\n"
+   },
+   "text": [
+    "composition \"x\" { ample 3  tempo 120  master-seed 7 }",
+    "",
+    "sequencer beat at 1 for 8 {",
+    "  gain -3 dB",
+    "}",
+    ""
+   ],
+   "result": {
+    "text": [
+     "composition \"x\" { ample 3  tempo 120  master-seed 7 }",
+     "",
+     "sequencer beat at 1 for 8 {",
+     "  gain -3 dB",
+     "  sequence {",
+     "    sequencer 1",
+     "    channel kick drum",
+     "",
+     "    pattern a bars=1",
+     "      kick x...",
+     "  }",
+     "}",
+     ""
+    ]
+   }
+  },
+  {
+   "name": "a sequence in a song with CRLF",
+   "op": {
+    "type": "kept.write",
+    "block": "beat",
+    "sequence": "sequencer 1\r\nchannel kick drum\r\n\r\npattern a bars=1\r\n  kick x...\r\n\r\n"
+   },
+   "text": "composition \"x\" { ample 3  tempo 120  master-seed 7 }\r\n\r\nsequencer beat at 1 for 8 {\r\n  lanes \"lane1=kick\"\r\n  sequence {\r\n    sequencer 1\r\n    channel kick drum\r\n    channel clip drum\r\n    pattern verse bars=2\r\n      kick x...\r\n      clip x...\r\n    pattern 808-fill bars=1\r\n    # the arrangement\r\n    playlist\r\n      clip verse track=1 at=1 for=2 # intro\r\n      # next\r\n      clip 808-fill track=2 at=3 for=1\r\n      section Intro at=1 for=2\r\n  }\r\n  gain -3 dB\r\n}\r\n\r\ndrums b at 1 for 2 {\r\n}\r\n",
+   "result": {
+    "text": "composition \"x\" { ample 3  tempo 120  master-seed 7 }\r\n\r\nsequencer beat at 1 for 8 {\r\n  lanes \"lane1=kick\"\r\n  sequence {\r\n    sequencer 1\r\n    channel kick drum\r\n\r\n    pattern a bars=1\r\n      kick x...\r\n  }\r\n  gain -3 dB\r\n}\r\n\r\ndrums b at 1 for 2 {\r\n}\r\n"
+   }
+  },
+  {
+   "name": "a sequence of a block that is gone",
+   "op": {
+    "type": "kept.write",
+    "block": "zz",
+    "sequence": "sequencer 1\nchannel kick drum\n\npattern a bars=1\n  kick x...\n\n"
+   },
+   "text": [
+    "composition \"x\" { ample 3  tempo 120  master-seed 7 }",
+    "",
+    "sequencer beat at 1 for 8 {",
+    "  lanes \"lane1=kick\"",
+    "  sequence {",
+    "    sequencer 1",
+    "    channel kick drum",
+    "    channel clip drum",
+    "    pattern verse bars=2",
+    "      kick x...",
+    "      clip x...",
+    "    pattern 808-fill bars=1",
+    "    # the arrangement",
+    "    playlist",
+    "      clip verse track=1 at=1 for=2 # intro",
+    "      # next",
+    "      clip 808-fill track=2 at=3 for=1",
+    "      section Intro at=1 for=2",
+    "  }",
+    "  gain -3 dB",
+    "}",
+    "",
+    "drums b at 1 for 2 {",
+    "}",
+    ""
+   ],
+   "result": {
+    "error": "zz is not in the song any more."
+   }
+  },
+  {
+   "name": "a file moves into the song",
+   "op": {
+    "type": "kept.embed",
+    "block": "beat",
+    "sequence": "sequencer 1\nchannel kick drum\n\npattern a bars=1\n  kick x...\n\n"
+   },
+   "text": [
+    "composition \"x\" { ample 3  tempo 120  master-seed 7 }",
+    "",
+    "sequencer beat at 1 for 8 {",
+    "  file sequences/beat.ampleseq",
+    "  gain -3 dB",
+    "}",
+    ""
+   ],
+   "result": {
+    "text": [
+     "composition \"x\" { ample 3  tempo 120  master-seed 7 }",
+     "",
+     "sequencer beat at 1 for 8 {",
+     "  sequence {",
+     "    sequencer 1",
+     "    channel kick drum",
+     "",
+     "    pattern a bars=1",
+     "      kick x...",
+     "  }",
+     "  gain -3 dB",
+     "}",
+     ""
+    ]
+   }
+  },
+  {
+   "name": "the file of the second of two blocks moves into the song",
+   "op": {
+    "type": "kept.embed",
+    "block": "two",
+    "sequence": "sequencer 1\nchannel kick drum\n\npattern a bars=1\n  kick x...\n\n"
+   },
+   "text": [
+    "composition \"x\" { ample 3  tempo 120  master-seed 7 }",
+    "",
+    "sequencer one at 1 for 2 {",
+    "  file sequences/one.ampleseq",
+    "}",
+    "sequencer two at 3 for 2 {",
+    "  lanes lane1=hat",
+    "  file \"my seqs/two.ampleseq\"",
+    "  gain -3 dB",
+    "}",
+    ""
+   ],
+   "result": {
+    "text": [
+     "composition \"x\" { ample 3  tempo 120  master-seed 7 }",
+     "",
+     "sequencer one at 1 for 2 {",
+     "  file sequences/one.ampleseq",
+     "}",
+     "sequencer two at 3 for 2 {",
+     "  lanes lane1=hat",
+     "  sequence {",
+     "    sequencer 1",
+     "    channel kick drum",
+     "",
+     "    pattern a bars=1",
+     "      kick x...",
+     "  }",
+     "  gain -3 dB",
+     "}",
+     ""
+    ]
+   }
+  },
+  {
+   "name": "a file line with a tab",
+   "op": {
+    "type": "kept.embed",
+    "block": "beat",
+    "sequence": "sequencer 1\nchannel kick drum\n\npattern a bars=1\n  kick x...\n\n"
+   },
+   "text": [
+    "composition \"x\" { ample 3  tempo 120  master-seed 7 }",
+    "",
+    "sequencer beat at 1 for 8 {",
+    "  file\tsequences/beat.ampleseq",
+    "  gain -3 dB",
+    "}",
+    ""
+   ],
+   "result": {
+    "text": [
+     "composition \"x\" { ample 3  tempo 120  master-seed 7 }",
+     "",
+     "sequencer beat at 1 for 8 {",
+     "  sequence {",
+     "    sequencer 1",
+     "    channel kick drum",
+     "",
+     "    pattern a bars=1",
+     "      kick x...",
+     "  }",
+     "  gain -3 dB",
+     "}",
+     ""
+    ]
+   }
+  },
+  {
+   "name": "a sequence comes into a block that names no file",
+   "op": {
+    "type": "kept.embed",
+    "block": "beat",
+    "sequence": "sequencer 1\nchannel kick drum\n\npattern a bars=1\n  kick x...\n\n"
+   },
+   "text": [
+    "composition \"x\" { ample 3  tempo 120  master-seed 7 }",
+    "",
+    "sequencer beat at 1 for 8 {",
+    "  gain -3 dB",
+    "}",
+    ""
+   ],
+   "result": {
+    "text": [
+     "composition \"x\" { ample 3  tempo 120  master-seed 7 }",
+     "",
+     "sequencer beat at 1 for 8 {",
+     "  gain -3 dB",
+     "  sequence {",
+     "    sequencer 1",
+     "    channel kick drum",
+     "",
+     "    pattern a bars=1",
+     "      kick x...",
+     "  }",
+     "}",
+     ""
+    ]
+   }
+  },
+  {
+   "name": "a sequence comes where one is kept",
+   "op": {
+    "type": "kept.embed",
+    "block": "beat",
+    "sequence": "sequencer 1\nchannel kick drum\n\npattern a bars=1\n  kick x...\n\n"
+   },
+   "text": [
+    "composition \"x\" { ample 3  tempo 120  master-seed 7 }",
+    "",
+    "sequencer beat at 1 for 8 {",
+    "  lanes \"lane1=kick\"",
+    "  sequence {",
+    "    sequencer 1",
+    "    channel kick drum",
+    "    channel clip drum",
+    "    pattern verse bars=2",
+    "      kick x...",
+    "      clip x...",
+    "    pattern 808-fill bars=1",
+    "    # the arrangement",
+    "    playlist",
+    "      clip verse track=1 at=1 for=2 # intro",
+    "      # next",
+    "      clip 808-fill track=2 at=3 for=1",
+    "      section Intro at=1 for=2",
+    "  }",
+    "  gain -3 dB",
+    "}",
+    "",
+    "drums b at 1 for 2 {",
+    "}",
+    ""
+   ],
+   "result": {
+    "text": [
+     "composition \"x\" { ample 3  tempo 120  master-seed 7 }",
+     "",
+     "sequencer beat at 1 for 8 {",
+     "  lanes \"lane1=kick\"",
+     "  sequence {",
+     "    sequencer 1",
+     "    channel kick drum",
+     "",
+     "    pattern a bars=1",
+     "      kick x...",
+     "  }",
+     "  gain -3 dB",
+     "}",
+     "",
+     "drums b at 1 for 2 {",
+     "}",
+     ""
+    ]
+   }
+  },
+  {
+   "name": "the sequence moves out to a file",
+   "op": {
+    "type": "kept.extract",
+    "block": "beat",
+    "path": "sequences/beat.ampleseq"
+   },
+   "text": [
+    "composition \"x\" { ample 3  tempo 120  master-seed 7 }",
+    "",
+    "sequencer beat at 1 for 8 {",
+    "  lanes \"lane1=kick\"",
+    "  sequence {",
+    "    sequencer 1",
+    "    channel kick drum",
+    "    channel clip drum",
+    "    pattern verse bars=2",
+    "      kick x...",
+    "      clip x...",
+    "    pattern 808-fill bars=1",
+    "    # the arrangement",
+    "    playlist",
+    "      clip verse track=1 at=1 for=2 # intro",
+    "      # next",
+    "      clip 808-fill track=2 at=3 for=1",
+    "      section Intro at=1 for=2",
+    "  }",
+    "  gain -3 dB",
+    "}",
+    "",
+    "drums b at 1 for 2 {",
+    "}",
+    ""
+   ],
+   "result": {
+    "text": [
+     "composition \"x\" { ample 3  tempo 120  master-seed 7 }",
+     "",
+     "sequencer beat at 1 for 8 {",
+     "  lanes \"lane1=kick\"",
+     "  file sequences/beat.ampleseq",
+     "  gain -3 dB",
+     "}",
+     "",
+     "drums b at 1 for 2 {",
+     "}",
+     ""
+    ]
+   }
+  },
+  {
+   "name": "a path with a space and a quote",
+   "op": {
+    "type": "kept.extract",
+    "block": "beat",
+    "path": "my \"best\" beat.ampleseq"
+   },
+   "text": [
+    "composition \"x\" { ample 3  tempo 120  master-seed 7 }",
+    "",
+    "sequencer beat at 1 for 8 {",
+    "  lanes \"lane1=kick\"",
+    "  sequence {",
+    "    sequencer 1",
+    "    channel kick drum",
+    "    channel clip drum",
+    "    pattern verse bars=2",
+    "      kick x...",
+    "      clip x...",
+    "    pattern 808-fill bars=1",
+    "    # the arrangement",
+    "    playlist",
+    "      clip verse track=1 at=1 for=2 # intro",
+    "      # next",
+    "      clip 808-fill track=2 at=3 for=1",
+    "      section Intro at=1 for=2",
+    "  }",
+    "  gain -3 dB",
+    "}",
+    "",
+    "drums b at 1 for 2 {",
+    "}",
+    ""
+   ],
+   "result": {
+    "text": [
+     "composition \"x\" { ample 3  tempo 120  master-seed 7 }",
+     "",
+     "sequencer beat at 1 for 8 {",
+     "  lanes \"lane1=kick\"",
+     "  file \"my \\\"best\\\" beat.ampleseq\"",
+     "  gain -3 dB",
+     "}",
+     "",
+     "drums b at 1 for 2 {",
+     "}",
+     ""
+    ]
+   }
+  },
+  {
+   "name": "there is no sequence to move out",
+   "op": {
+    "type": "kept.extract",
+    "block": "beat",
+    "path": "sequences/beat.ampleseq"
+   },
+   "text": [
+    "composition \"x\" { ample 3  tempo 120  master-seed 7 }",
+    "",
+    "sequencer beat at 1 for 8 {",
+    "  file sequences/beat.ampleseq",
+    "  gain -3 dB",
+    "}",
+    ""
+   ],
+   "result": {
+    "error": "beat keeps no sequence in the song: edit its file in the sequencer."
+   }
+  },
+  {
+   "name": "a sequence needs the path of a file",
+   "op": {
+    "type": "kept.extract",
+    "block": "beat",
+    "path": "a\nb.ampleseq"
+   },
+   "text": [
+    "composition \"x\" { ample 3  tempo 120  master-seed 7 }",
+    "",
+    "sequencer beat at 1 for 8 {",
+    "  lanes \"lane1=kick\"",
+    "  sequence {",
+    "    sequencer 1",
+    "    channel kick drum",
+    "    channel clip drum",
+    "    pattern verse bars=2",
+    "      kick x...",
+    "      clip x...",
+    "    pattern 808-fill bars=1",
+    "    # the arrangement",
+    "    playlist",
+    "      clip verse track=1 at=1 for=2 # intro",
+    "      # next",
+    "      clip 808-fill track=2 at=3 for=1",
+    "      section Intro at=1 for=2",
+    "  }",
+    "  gain -3 dB",
+    "}",
+    "",
+    "drums b at 1 for 2 {",
+    "}",
+    ""
+   ],
+   "result": {
+    "error": "The sequence needs the path of its file."
+   }
+  },
+  {
+   "name": "a clip in the song moves",
+   "op": {
+    "type": "kept.clip-set",
+    "block": "beat",
+    "index": 0,
+    "at": 5,
+    "bars": 4
+   },
+   "text": [
+    "composition \"x\" { ample 3  tempo 120  master-seed 7 }",
+    "",
+    "sequencer beat at 1 for 8 {",
+    "  lanes \"lane1=kick\"",
+    "  sequence {",
+    "    sequencer 1",
+    "    channel kick drum",
+    "    channel clip drum",
+    "    pattern verse bars=2",
+    "      kick x...",
+    "      clip x...",
+    "    pattern 808-fill bars=1",
+    "    # the arrangement",
+    "    playlist",
+    "      clip verse track=1 at=1 for=2 # intro",
+    "      # next",
+    "      clip 808-fill track=2 at=3 for=1",
+    "      section Intro at=1 for=2",
+    "  }",
+    "  gain -3 dB",
+    "}",
+    "",
+    "drums b at 1 for 2 {",
+    "}",
+    ""
+   ],
+   "result": {
+    "text": [
+     "composition \"x\" { ample 3  tempo 120  master-seed 7 }",
+     "",
+     "sequencer beat at 1 for 8 {",
+     "  lanes \"lane1=kick\"",
+     "  sequence {",
+     "    sequencer 1",
+     "    channel kick drum",
+     "    channel clip drum",
+     "    pattern verse bars=2",
+     "      kick x...",
+     "      clip x...",
+     "    pattern 808-fill bars=1",
+     "    # the arrangement",
+     "    playlist",
+     "      clip verse track=1 at=5 for=4 # intro",
+     "      # next",
+     "      clip 808-fill track=2 at=3 for=1",
+     "      section Intro at=1 for=2",
+     "  }",
+     "  gain -3 dB",
+     "}",
+     "",
+     "drums b at 1 for 2 {",
+     "}",
+     ""
+    ]
+   }
+  },
+  {
+   "name": "a clip in the song gets another length",
+   "op": {
+    "type": "kept.clip-set",
+    "block": "beat",
+    "index": 1,
+    "bars": 4
+   },
+   "text": [
+    "composition \"x\" { ample 3  tempo 120  master-seed 7 }",
+    "",
+    "sequencer beat at 1 for 8 {",
+    "  lanes \"lane1=kick\"",
+    "  sequence {",
+    "    sequencer 1",
+    "    channel kick drum",
+    "    channel clip drum",
+    "    pattern verse bars=2",
+    "      kick x...",
+    "      clip x...",
+    "    pattern 808-fill bars=1",
+    "    # the arrangement",
+    "    playlist",
+    "      clip verse track=1 at=1 for=2 # intro",
+    "      # next",
+    "      clip 808-fill track=2 at=3 for=1",
+    "      section Intro at=1 for=2",
+    "  }",
+    "  gain -3 dB",
+    "}",
+    "",
+    "drums b at 1 for 2 {",
+    "}",
+    ""
+   ],
+   "result": {
+    "text": [
+     "composition \"x\" { ample 3  tempo 120  master-seed 7 }",
+     "",
+     "sequencer beat at 1 for 8 {",
+     "  lanes \"lane1=kick\"",
+     "  sequence {",
+     "    sequencer 1",
+     "    channel kick drum",
+     "    channel clip drum",
+     "    pattern verse bars=2",
+     "      kick x...",
+     "      clip x...",
+     "    pattern 808-fill bars=1",
+     "    # the arrangement",
+     "    playlist",
+     "      clip verse track=1 at=1 for=2 # intro",
+     "      # next",
+     "      clip 808-fill track=2 at=3 for=4",
+     "      section Intro at=1 for=2",
+     "  }",
+     "  gain -3 dB",
+     "}",
+     "",
+     "drums b at 1 for 2 {",
+     "}",
+     ""
+    ]
+   }
+  },
+  {
+   "name": "a clip in the song plays another pattern",
+   "op": {
+    "type": "kept.clip-set",
+    "block": "beat",
+    "index": 1,
+    "pattern": "verse"
+   },
+   "text": [
+    "composition \"x\" { ample 3  tempo 120  master-seed 7 }",
+    "",
+    "sequencer beat at 1 for 8 {",
+    "  lanes \"lane1=kick\"",
+    "  sequence {",
+    "    sequencer 1",
+    "    channel kick drum",
+    "    channel clip drum",
+    "    pattern verse bars=2",
+    "      kick x...",
+    "      clip x...",
+    "    pattern 808-fill bars=1",
+    "    # the arrangement",
+    "    playlist",
+    "      clip verse track=1 at=1 for=2 # intro",
+    "      # next",
+    "      clip 808-fill track=2 at=3 for=1",
+    "      section Intro at=1 for=2",
+    "  }",
+    "  gain -3 dB",
+    "}",
+    "",
+    "drums b at 1 for 2 {",
+    "}",
+    ""
+   ],
+   "result": {
+    "text": [
+     "composition \"x\" { ample 3  tempo 120  master-seed 7 }",
+     "",
+     "sequencer beat at 1 for 8 {",
+     "  lanes \"lane1=kick\"",
+     "  sequence {",
+     "    sequencer 1",
+     "    channel kick drum",
+     "    channel clip drum",
+     "    pattern verse bars=2",
+     "      kick x...",
+     "      clip x...",
+     "    pattern 808-fill bars=1",
+     "    # the arrangement",
+     "    playlist",
+     "      clip verse track=1 at=1 for=2 # intro",
+     "      # next",
+     "      clip verse track=2 at=3 for=1",
+     "      section Intro at=1 for=2",
+     "  }",
+     "  gain -3 dB",
+     "}",
+     "",
+     "drums b at 1 for 2 {",
+     "}",
+     ""
+    ]
+   }
+  },
+  {
+   "name": "a clip plays a pattern whose name starts with a digit",
+   "op": {
+    "type": "kept.clip-set",
+    "block": "beat",
+    "index": 0,
+    "pattern": "808-fill"
+   },
+   "text": [
+    "composition \"x\" { ample 3  tempo 120  master-seed 7 }",
+    "",
+    "sequencer beat at 1 for 8 {",
+    "  lanes \"lane1=kick\"",
+    "  sequence {",
+    "    sequencer 1",
+    "    channel kick drum",
+    "    channel clip drum",
+    "    pattern verse bars=2",
+    "      kick x...",
+    "      clip x...",
+    "    pattern 808-fill bars=1",
+    "    # the arrangement",
+    "    playlist",
+    "      clip verse track=1 at=1 for=2 # intro",
+    "      # next",
+    "      clip 808-fill track=2 at=3 for=1",
+    "      section Intro at=1 for=2",
+    "  }",
+    "  gain -3 dB",
+    "}",
+    "",
+    "drums b at 1 for 2 {",
+    "}",
+    ""
+   ],
+   "result": {
+    "text": [
+     "composition \"x\" { ample 3  tempo 120  master-seed 7 }",
+     "",
+     "sequencer beat at 1 for 8 {",
+     "  lanes \"lane1=kick\"",
+     "  sequence {",
+     "    sequencer 1",
+     "    channel kick drum",
+     "    channel clip drum",
+     "    pattern verse bars=2",
+     "      kick x...",
+     "      clip x...",
+     "    pattern 808-fill bars=1",
+     "    # the arrangement",
+     "    playlist",
+     "      clip 808-fill track=1 at=1 for=2 # intro",
+     "      # next",
+     "      clip 808-fill track=2 at=3 for=1",
+     "      section Intro at=1 for=2",
+     "  }",
+     "  gain -3 dB",
+     "}",
+     "",
+     "drums b at 1 for 2 {",
+     "}",
+     ""
+    ]
+   }
+  },
+  {
+   "name": "a clip in a song with CRLF",
+   "op": {
+    "type": "kept.clip-set",
+    "block": "beat",
+    "index": 1,
+    "at": 9,
+    "bars": 1
+   },
+   "text": "composition \"x\" { ample 3  tempo 120  master-seed 7 }\r\n\r\nsequencer beat at 1 for 8 {\r\n  lanes \"lane1=kick\"\r\n  sequence {\r\n    sequencer 1\r\n    channel kick drum\r\n    channel clip drum\r\n    pattern verse bars=2\r\n      kick x...\r\n      clip x...\r\n    pattern 808-fill bars=1\r\n    # the arrangement\r\n    playlist\r\n      clip verse track=1 at=1 for=2 # intro\r\n      # next\r\n      clip 808-fill track=2 at=3 for=1\r\n      section Intro at=1 for=2\r\n  }\r\n  gain -3 dB\r\n}\r\n\r\ndrums b at 1 for 2 {\r\n}\r\n",
+   "result": {
+    "text": "composition \"x\" { ample 3  tempo 120  master-seed 7 }\r\n\r\nsequencer beat at 1 for 8 {\r\n  lanes \"lane1=kick\"\r\n  sequence {\r\n    sequencer 1\r\n    channel kick drum\r\n    channel clip drum\r\n    pattern verse bars=2\r\n      kick x...\r\n      clip x...\r\n    pattern 808-fill bars=1\r\n    # the arrangement\r\n    playlist\r\n      clip verse track=1 at=1 for=2 # intro\r\n      # next\r\n      clip 808-fill track=2 at=9 for=1\r\n      section Intro at=1 for=2\r\n  }\r\n  gain -3 dB\r\n}\r\n\r\ndrums b at 1 for 2 {\r\n}\r\n"
+   }
+  },
+  {
+   "name": "a clip in the song goes",
+   "op": {
+    "type": "kept.clip-remove",
+    "block": "beat",
+    "index": 1
+   },
+   "text": [
+    "composition \"x\" { ample 3  tempo 120  master-seed 7 }",
+    "",
+    "sequencer beat at 1 for 8 {",
+    "  lanes \"lane1=kick\"",
+    "  sequence {",
+    "    sequencer 1",
+    "    channel kick drum",
+    "    channel clip drum",
+    "    pattern verse bars=2",
+    "      kick x...",
+    "      clip x...",
+    "    pattern 808-fill bars=1",
+    "    # the arrangement",
+    "    playlist",
+    "      clip verse track=1 at=1 for=2 # intro",
+    "      # next",
+    "      clip 808-fill track=2 at=3 for=1",
+    "      section Intro at=1 for=2",
+    "  }",
+    "  gain -3 dB",
+    "}",
+    "",
+    "drums b at 1 for 2 {",
+    "}",
+    ""
+   ],
+   "result": {
+    "text": [
+     "composition \"x\" { ample 3  tempo 120  master-seed 7 }",
+     "",
+     "sequencer beat at 1 for 8 {",
+     "  lanes \"lane1=kick\"",
+     "  sequence {",
+     "    sequencer 1",
+     "    channel kick drum",
+     "    channel clip drum",
+     "    pattern verse bars=2",
+     "      kick x...",
+     "      clip x...",
+     "    pattern 808-fill bars=1",
+     "    # the arrangement",
+     "    playlist",
+     "      clip verse track=1 at=1 for=2 # intro",
+     "      # next",
+     "      section Intro at=1 for=2",
+     "  }",
+     "  gain -3 dB",
+     "}",
+     "",
+     "drums b at 1 for 2 {",
+     "}",
+     ""
+    ]
+   }
+  },
+  {
+   "name": "a clip in the song is added",
+   "op": {
+    "type": "kept.clip-add",
+    "block": "beat",
+    "pattern": "verse",
+    "track": 1,
+    "at": 4,
+    "bars": 2
+   },
+   "text": [
+    "composition \"x\" { ample 3  tempo 120  master-seed 7 }",
+    "",
+    "sequencer beat at 1 for 8 {",
+    "  lanes \"lane1=kick\"",
+    "  sequence {",
+    "    sequencer 1",
+    "    channel kick drum",
+    "    channel clip drum",
+    "    pattern verse bars=2",
+    "      kick x...",
+    "      clip x...",
+    "    pattern 808-fill bars=1",
+    "    # the arrangement",
+    "    playlist",
+    "      clip verse track=1 at=1 for=2 # intro",
+    "      # next",
+    "      clip 808-fill track=2 at=3 for=1",
+    "      section Intro at=1 for=2",
+    "  }",
+    "  gain -3 dB",
+    "}",
+    "",
+    "drums b at 1 for 2 {",
+    "}",
+    ""
+   ],
+   "result": {
+    "text": [
+     "composition \"x\" { ample 3  tempo 120  master-seed 7 }",
+     "",
+     "sequencer beat at 1 for 8 {",
+     "  lanes \"lane1=kick\"",
+     "  sequence {",
+     "    sequencer 1",
+     "    channel kick drum",
+     "    channel clip drum",
+     "    pattern verse bars=2",
+     "      kick x...",
+     "      clip x...",
+     "    pattern 808-fill bars=1",
+     "    # the arrangement",
+     "    playlist",
+     "      clip verse track=1 at=1 for=2 # intro",
+     "      # next",
+     "      clip 808-fill track=2 at=3 for=1",
+     "      clip verse track=1 at=4 for=2",
+     "      section Intro at=1 for=2",
+     "  }",
+     "  gain -3 dB",
+     "}",
+     "",
+     "drums b at 1 for 2 {",
+     "}",
+     ""
+    ]
+   }
+  },
+  {
+   "name": "a clip is added in a song with CRLF",
+   "op": {
+    "type": "kept.clip-add",
+    "block": "beat",
+    "pattern": "verse",
+    "track": 1,
+    "at": 4,
+    "bars": 2
+   },
+   "text": "composition \"x\" { ample 3  tempo 120  master-seed 7 }\r\n\r\nsequencer beat at 1 for 8 {\r\n  lanes \"lane1=kick\"\r\n  sequence {\r\n    sequencer 1\r\n    channel kick drum\r\n    channel clip drum\r\n    pattern verse bars=2\r\n      kick x...\r\n      clip x...\r\n    pattern 808-fill bars=1\r\n    # the arrangement\r\n    playlist\r\n      clip verse track=1 at=1 for=2 # intro\r\n      # next\r\n      clip 808-fill track=2 at=3 for=1\r\n      section Intro at=1 for=2\r\n  }\r\n  gain -3 dB\r\n}\r\n\r\ndrums b at 1 for 2 {\r\n}\r\n",
+   "result": {
+    "text": "composition \"x\" { ample 3  tempo 120  master-seed 7 }\r\n\r\nsequencer beat at 1 for 8 {\r\n  lanes \"lane1=kick\"\r\n  sequence {\r\n    sequencer 1\r\n    channel kick drum\r\n    channel clip drum\r\n    pattern verse bars=2\r\n      kick x...\r\n      clip x...\r\n    pattern 808-fill bars=1\r\n    # the arrangement\r\n    playlist\r\n      clip verse track=1 at=1 for=2 # intro\r\n      # next\r\n      clip 808-fill track=2 at=3 for=1\r\n      clip verse track=1 at=4 for=2\r\n      section Intro at=1 for=2\r\n  }\r\n  gain -3 dB\r\n}\r\n\r\ndrums b at 1 for 2 {\r\n}\r\n"
+   }
+  },
+  {
+   "name": "the first clip in the song",
+   "op": {
+    "type": "kept.clip-add",
+    "block": "beat",
+    "pattern": "verse",
+    "track": 1,
+    "at": 1,
+    "bars": 2
+   },
+   "text": [
+    "composition \"x\" { ample 3  tempo 120  master-seed 7 }",
+    "",
+    "sequencer beat at 1 for 8 {",
+    "  lanes \"lane1=kick\"",
+    "  sequence {",
+    "    sequencer 1",
+    "    channel kick drum",
+    "    channel clip drum",
+    "    pattern verse bars=2",
+    "      kick x...",
+    "      clip x...",
+    "    pattern 808-fill bars=1",
+    "    # the arrangement",
+    "    playlist",
+    "      # next",
+    "  }",
+    "  gain -3 dB",
+    "}",
+    "",
+    "drums b at 1 for 2 {",
+    "}",
+    ""
+   ],
+   "result": {
+    "text": [
+     "composition \"x\" { ample 3  tempo 120  master-seed 7 }",
+     "",
+     "sequencer beat at 1 for 8 {",
+     "  lanes \"lane1=kick\"",
+     "  sequence {",
+     "    sequencer 1",
+     "    channel kick drum",
+     "    channel clip drum",
+     "    pattern verse bars=2",
+     "      kick x...",
+     "      clip x...",
+     "    pattern 808-fill bars=1",
+     "    # the arrangement",
+     "    playlist",
+     "      clip verse track=1 at=1 for=2",
+     "      # next",
+     "  }",
+     "  gain -3 dB",
+     "}",
+     "",
+     "drums b at 1 for 2 {",
+     "}",
+     ""
+    ]
+   }
+  },
+  {
+   "name": "a new clip in the song on track 999",
+   "op": {
+    "type": "kept.clip-add",
+    "block": "beat",
+    "pattern": "verse",
+    "track": 999,
+    "at": 1,
+    "bars": 2
+   },
+   "text": [
+    "composition \"x\" { ample 3  tempo 120  master-seed 7 }",
+    "",
+    "sequencer beat at 1 for 8 {",
+    "  lanes \"lane1=kick\"",
+    "  sequence {",
+    "    sequencer 1",
+    "    channel kick drum",
+    "    channel clip drum",
+    "    pattern verse bars=2",
+    "      kick x...",
+    "      clip x...",
+    "    pattern 808-fill bars=1",
+    "    # the arrangement",
+    "    playlist",
+    "      # next",
+    "  }",
+    "  gain -3 dB",
+    "}",
+    "",
+    "drums b at 1 for 2 {",
+    "}",
+    ""
+   ],
+   "result": {
+    "text": [
+     "composition \"x\" { ample 3  tempo 120  master-seed 7 }",
+     "",
+     "sequencer beat at 1 for 8 {",
+     "  lanes \"lane1=kick\"",
+     "  sequence {",
+     "    sequencer 1",
+     "    channel kick drum",
+     "    channel clip drum",
+     "    pattern verse bars=2",
+     "      kick x...",
+     "      clip x...",
+     "    pattern 808-fill bars=1",
+     "    # the arrangement",
+     "    playlist",
+     "      clip verse track=999 at=1 for=2",
+     "      # next",
+     "  }",
+     "  gain -3 dB",
+     "}",
+     "",
+     "drums b at 1 for 2 {",
+     "}",
+     ""
+    ]
+   }
+  },
+  {
+   "name": "a new clip in the song on track 1000 is refused",
+   "op": {
+    "type": "kept.clip-add",
+    "block": "beat",
+    "pattern": "verse",
+    "track": 1000,
+    "at": 1,
+    "bars": 2
+   },
+   "text": [
+    "composition \"x\" { ample 3  tempo 120  master-seed 7 }",
+    "",
+    "sequencer beat at 1 for 8 {",
+    "  lanes \"lane1=kick\"",
+    "  sequence {",
+    "    sequencer 1",
+    "    channel kick drum",
+    "    channel clip drum",
+    "    pattern verse bars=2",
+    "      kick x...",
+    "      clip x...",
+    "    pattern 808-fill bars=1",
+    "    # the arrangement",
+    "    playlist",
+    "      # next",
+    "  }",
+    "  gain -3 dB",
+    "}",
+    "",
+    "drums b at 1 for 2 {",
+    "}",
+    ""
+   ],
+   "result": {
+    "error": "The track is 1 to 999."
+   }
+  },
+  {
+   "name": "a sequence in the song without a playlist",
+   "op": {
+    "type": "kept.clip-add",
+    "block": "beat",
+    "pattern": "verse",
+    "track": 1,
+    "at": 1,
+    "bars": 2
+   },
+   "text": [
+    "composition \"x\" { ample 3  tempo 120  master-seed 7 }",
+    "",
+    "sequencer beat at 1 for 8 {",
+    "  lanes \"lane1=kick\"",
+    "  sequence {",
+    "    sequencer 1",
+    "    channel kick drum",
+    "    channel clip drum",
+    "    pattern verse bars=2",
+    "      kick x...",
+    "      clip x...",
+    "    pattern 808-fill bars=1",
+    "    # the arrangement",
+    "      # next",
+    "  }",
+    "  gain -3 dB",
+    "}",
+    "",
+    "drums b at 1 for 2 {",
+    "}",
+    ""
+   ],
+   "result": {
+    "error": "This sequencer has no playlist to put the clip in."
+   }
+  },
+  {
+   "name": "a clip in the song that is gone",
+   "op": {
+    "type": "kept.clip-set",
+    "block": "beat",
+    "index": 2,
+    "at": 1
+   },
+   "text": [
+    "composition \"x\" { ample 3  tempo 120  master-seed 7 }",
+    "",
+    "sequencer beat at 1 for 8 {",
+    "  lanes \"lane1=kick\"",
+    "  sequence {",
+    "    sequencer 1",
+    "    channel kick drum",
+    "    channel clip drum",
+    "    pattern verse bars=2",
+    "      kick x...",
+    "      clip x...",
+    "    pattern 808-fill bars=1",
+    "    # the arrangement",
+    "    playlist",
+    "      clip verse track=1 at=1 for=2 # intro",
+    "      # next",
+    "      clip 808-fill track=2 at=3 for=1",
+    "      section Intro at=1 for=2",
+    "  }",
+    "  gain -3 dB",
+    "}",
+    "",
+    "drums b at 1 for 2 {",
+    "}",
+    ""
+   ],
+   "result": {
+    "error": "beat: that clip cannot be changed here."
+   }
+  },
+  {
+   "name": "a clip in the song that is gone cannot go",
+   "op": {
+    "type": "kept.clip-remove",
+    "block": "beat",
+    "index": 2
+   },
+   "text": [
+    "composition \"x\" { ample 3  tempo 120  master-seed 7 }",
+    "",
+    "sequencer beat at 1 for 8 {",
+    "  lanes \"lane1=kick\"",
+    "  sequence {",
+    "    sequencer 1",
+    "    channel kick drum",
+    "    channel clip drum",
+    "    pattern verse bars=2",
+    "      kick x...",
+    "      clip x...",
+    "    pattern 808-fill bars=1",
+    "    # the arrangement",
+    "    playlist",
+    "      clip verse track=1 at=1 for=2 # intro",
+    "      # next",
+    "      clip 808-fill track=2 at=3 for=1",
+    "      section Intro at=1 for=2",
+    "  }",
+    "  gain -3 dB",
+    "}",
+    "",
+    "drums b at 1 for 2 {",
+    "}",
+    ""
+   ],
+   "result": {
+    "error": "beat: that clip cannot be changed here."
+   }
+  },
+  {
+   "name": "a clip in the song before bar 1",
+   "op": {
+    "type": "kept.clip-set",
+    "block": "beat",
+    "index": 0,
+    "at": 0,
+    "bars": 1
+   },
+   "text": [
+    "composition \"x\" { ample 3  tempo 120  master-seed 7 }",
+    "",
+    "sequencer beat at 1 for 8 {",
+    "  lanes \"lane1=kick\"",
+    "  sequence {",
+    "    sequencer 1",
+    "    channel kick drum",
+    "    channel clip drum",
+    "    pattern verse bars=2",
+    "      kick x...",
+    "      clip x...",
+    "    pattern 808-fill bars=1",
+    "    # the arrangement",
+    "    playlist",
+    "      clip verse track=1 at=1 for=2 # intro",
+    "      # next",
+    "      clip 808-fill track=2 at=3 for=1",
+    "      section Intro at=1 for=2",
+    "  }",
+    "  gain -3 dB",
+    "}",
+    "",
+    "drums b at 1 for 2 {",
+    "}",
+    ""
+   ],
+   "result": {
+    "error": "The first bar is 1 to 99999."
+   }
+  },
+  {
+   "name": "a clip in the song past the last bar",
+   "op": {
+    "type": "kept.clip-set",
+    "block": "beat",
+    "index": 0,
+    "at": 100000,
+    "bars": 1
+   },
+   "text": [
+    "composition \"x\" { ample 3  tempo 120  master-seed 7 }",
+    "",
+    "sequencer beat at 1 for 8 {",
+    "  lanes \"lane1=kick\"",
+    "  sequence {",
+    "    sequencer 1",
+    "    channel kick drum",
+    "    channel clip drum",
+    "    pattern verse bars=2",
+    "      kick x...",
+    "      clip x...",
+    "    pattern 808-fill bars=1",
+    "    # the arrangement",
+    "    playlist",
+    "      clip verse track=1 at=1 for=2 # intro",
+    "      # next",
+    "      clip 808-fill track=2 at=3 for=1",
+    "      section Intro at=1 for=2",
+    "  }",
+    "  gain -3 dB",
+    "}",
+    "",
+    "drums b at 1 for 2 {",
+    "}",
+    ""
+   ],
+   "result": {
+    "error": "The first bar is 1 to 99999."
+   }
+  },
+  {
+   "name": "a new clip in the song past the last bar",
+   "op": {
+    "type": "kept.clip-add",
+    "block": "beat",
+    "pattern": "verse",
+    "track": 1,
+    "at": 100000,
+    "bars": 2
+   },
+   "text": [
+    "composition \"x\" { ample 3  tempo 120  master-seed 7 }",
+    "",
+    "sequencer beat at 1 for 8 {",
+    "  lanes \"lane1=kick\"",
+    "  sequence {",
+    "    sequencer 1",
+    "    channel kick drum",
+    "    channel clip drum",
+    "    pattern verse bars=2",
+    "      kick x...",
+    "      clip x...",
+    "    pattern 808-fill bars=1",
+    "    # the arrangement",
+    "    playlist",
+    "      clip verse track=1 at=1 for=2 # intro",
+    "      # next",
+    "      clip 808-fill track=2 at=3 for=1",
+    "      section Intro at=1 for=2",
+    "  }",
+    "  gain -3 dB",
+    "}",
+    "",
+    "drums b at 1 for 2 {",
+    "}",
+    ""
+   ],
+   "result": {
+    "error": "The first bar is 1 to 99999."
+   }
+  },
+  {
+   "name": "a clip of a block that reads a file",
+   "op": {
+    "type": "kept.clip-remove",
+    "block": "beat",
+    "index": 0
+   },
+   "text": [
+    "composition \"x\" { ample 3  tempo 120  master-seed 7 }",
+    "",
+    "sequencer beat at 1 for 8 {",
+    "  file sequences/beat.ampleseq",
+    "  gain -3 dB",
+    "}",
+    ""
+   ],
+   "result": {
+    "error": "beat keeps no sequence in the song: edit its file in the sequencer."
+   }
+  },
+  {
+   "name": "the lines of the sequence that say the same stay as they are written",
+   "op": {
+    "type": "kept.write",
+    "block": "beat",
+    "sequence": "sequencer 1\n\n# drums\nchannel kick drum\npattern a  bars=1\n  kick x.x.\n\nplaylist\n  clip a track=1 at=1 for=1\n"
+   },
+   "text": [
+    "composition \"x\" { ample 3  tempo 120  master-seed 7 }",
+    "",
+    "sequencer beat at 1 for 8 {",
+    "  sequence {",
+    "    sequencer 1",
+    "   ",
+    "  # drums",
+    "    channel kick drum",
+    "    pattern a  bars=1",
+    "      kick x...",
+    "",
+    "    playlist",
+    "      clip a track=1 at=1 for=1",
+    "",
+    "  }",
+    "}",
+    ""
+   ],
+   "result": {
+    "text": [
+     "composition \"x\" { ample 3  tempo 120  master-seed 7 }",
+     "",
+     "sequencer beat at 1 for 8 {",
+     "  sequence {",
+     "    sequencer 1",
+     "   ",
+     "  # drums",
+     "    channel kick drum",
+     "    pattern a  bars=1",
+     "      kick x.x.",
+     "",
+     "    playlist",
+     "      clip a track=1 at=1 for=1",
+     "",
+     "  }",
+     "}",
+     ""
+    ]
+   }
+  }
+ ]
+}

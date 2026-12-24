@@ -22,6 +22,9 @@ public static partial class SynthPatchReader
     [GeneratedRegex(@"^([+-]?(?:\d+(?:\.\d+)?|\.\d+))\s*([A-Za-z%/]*)$", RegexOptions.None, matchTimeoutMilliseconds: 1000)]
     private static partial Regex NumberPattern();
 
+    // the voice settings that only a polyphonic mode can use
+    private static readonly string[] NoteRuleWords = ["new-note", "duplicate"];
+
     private sealed class Reader(string block, SectionNode? node, SectionSpec spec, string where)
     {
         private SectionOption Option(string name) => spec.Options?.FirstOrDefault(o => o.Name == name) ?? throw new InvalidOperationException($"{where}: the template has no option {name}");
@@ -377,7 +380,8 @@ public static partial class SynthPatchReader
         }
 
         VoiceSettings voice = new(
-            (int)v.Num("voices"), v.Choice("mode"), v.Choice("priority"), v.Choice("steal"), glideMode, (long)Math.Round(glideMs * rate / 1000.0), v.Choice("glide-curve"));
+            (int)v.Num("voices"), v.Choice("mode"), v.Choice("priority"), v.Choice("steal"), glideMode, (long)Math.Round(glideMs * rate / 1000.0), v.Choice("glide-curve"),
+            Rules: Rules(block, v, v.Choice("mode")));
         Reader a = For(block, specs, "accent", One(sections, "accent"));
         AccentSpec accent = new((int)a.Num("threshold"), ReadPercent(a, "amount"));
 
@@ -507,6 +511,11 @@ public static partial class SynthPatchReader
         return new SynthPatch(
             voice, accent, oscs, oscFilter, filters, routing, mix, ampSpec, envs, lfos, mods, macros, gainDb, v.Num("follow-attack"), v.Num("follow-release"), fm,
             v.Num("dc-block"), (long)v.Num("start-offset"), v.Choice("start-rounding") == "nearest", volume,
-            shaper);
+            shaper, v.Text("tuning").Trim('"'), (int)v.Num("tuning-root"));
     }
+
+    // what a new note does to the notes before it (new-note, duplicate, duplicate-action, fade-out of the voice section of synth and sampler)
+    private static VoiceRules? Rules(string block, Reader voice, string mode) => VoiceRules.Of(
+        block, voice.Choice("new-note"), voice.Choice("duplicate"), voice.Choice("duplicate-action"), voice.Num("fade-out"), mode,
+        [.. NoteRuleWords.Where(voice.Written)]);
 }

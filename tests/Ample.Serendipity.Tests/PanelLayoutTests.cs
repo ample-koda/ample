@@ -102,10 +102,11 @@ public sealed class PanelLayoutTests
     {
         Assert.Contains(PanelLayout.LaterPanels, p => p.Id == "buildlog" && p.NextTo == "errors");
         Assert.Contains(PanelLayout.LaterPanels, p => p.Id == "assistant" && p.NextTo == "errors");
-        Assert.Equal(["buildlog", "songlog", "assistant", "templates", "outline"], PanelLayout.Missing(["explorer", "toolbox", "errors", "properties"]).Select(p => p.Id));
-        Assert.Equal(["songlog", "assistant", "templates", "outline"], PanelLayout.Missing(["explorer", "errors", "buildlog"]).Select(p => p.Id));   // the Build Log is there
-        Assert.Empty(PanelLayout.Missing(["explorer", "errors", "buildlog", "songlog", "assistant", "templates", "outline"]));   // there, also when hidden: the person closed it
+        Assert.Equal(["buildlog", "songlog", "assistant", "templates", "outline", "source-control"], PanelLayout.Missing(["explorer", "toolbox", "errors", "properties"]).Select(p => p.Id));
+        Assert.Equal(["songlog", "assistant", "templates", "outline", "source-control"], PanelLayout.Missing(["explorer", "errors", "buildlog"]).Select(p => p.Id));   // the Build Log is there
+        Assert.Empty(PanelLayout.Missing(["explorer", "errors", "buildlog", "songlog", "assistant", "templates", "outline", "source-control"]));   // there, also when hidden: the person closed it
         Assert.Equal(PanelLayout.LaterPanels.Count, PanelLayout.Missing([]).Count);
+        Assert.Contains(PanelLayout.LaterPanels, p => p.Id == "source-control" && p is { NextTo: "explorer", Directly: true });   // as in Visual Studio
         // every later panel names a neighbour that is a panel of the window, and no id twice
         string[] known = ["explorer", "toolbox", "errors", "properties", .. PanelLayout.LaterPanels.Select(p => p.Id)];
         Assert.All(PanelLayout.LaterPanels, p => Assert.Contains(p.NextTo, known));

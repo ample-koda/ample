@@ -127,7 +127,7 @@ public sealed class SourceEditorAssistTests(ITestOutputHelper output)
         studio.Keys(VirtualKeyShort.ALT, VirtualKeyShort.RETURN);
         AutomationElement group = Retry.WhileNull(() => studio.FindAnywhere("Auto fixes available (2)"), Wait, Poll).Result
             ?? throw new TimeoutException("no autofix group in the Alt+Enter list");
-        UiAssert.True(Retry.WhileFalse(() => group.Properties.HasKeyboardFocus.ValueOrDefault, Wait, Poll).Result, "the first row has no keyboard focus");
+        UiAssert.True(Retry.WhileFalse(() => group.Properties.HasKeyboardFocus.ValueOrDefault, Wait, Poll).Result, "the first row has no keyboard focus; in front: " + studio.Front());
         studio.Keys(VirtualKeyShort.RIGHT);
         studio.Need(Retry.WhileNull(() => studio.FindAnywhere("Write kit ample-legacy-v0.1.32"), Wait, Poll).Result);
         studio.Pictures("alt-enter-autofix-submenu");

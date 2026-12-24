@@ -21,6 +21,7 @@ public sealed class PluginWindowSession : IDisposable
         Plugin = plugin;
     }
 
+    private readonly SemaphoreSlim stateTurn = new(1, 1);
     private PluginLiveSession? live;
     private sealed record BlockRef(string Root, string Block);
 
@@ -85,10 +86,19 @@ public sealed class PluginWindowSession : IDisposable
     /// <returns>The state, or null when the plugin has none.</returns>
     public async Task<byte[]?> GetStateAsync(CancellationToken cancellationToken)
     {
-        TaskCompletionSource<byte[]?> wait = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        lock (gate) stateWait = wait;
-        await process.Session.SendAsync(new JsonObject { ["type"] = "state.get" }, cancellationToken).ConfigureAwait(false);
-        return await wait.Task.WaitAsync(TimeSpan.FromSeconds(20), cancellationToken).ConfigureAwait(false);
+        // one question at a time: the song and the keys both ask, and an answer does not say to whom it is
+        await stateTurn.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            TaskCompletionSource<byte[]?> wait = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            lock (gate) stateWait = wait;
+            await process.Session.SendAsync(new JsonObject { ["type"] = "state.get" }, cancellationToken).ConfigureAwait(false);
+            return await wait.Task.WaitAsync(TimeSpan.FromSeconds(20), cancellationToken).ConfigureAwait(false);
+        }
+        finally
+        {
+            stateTurn.Release();
+        }
     }
 
     /// <summary>Closes the window and ends the plugin.</summary>
@@ -126,10 +136,12 @@ public sealed class PluginWindowSession : IDisposable
                         string edited = Text(message, "id");
                         double moved = message["value"] is JsonValue v && v.TryGetValue(out double d) ? d : 0;
                         string gesture = Text(message, "gesture");
-                        (Volatile.Read(ref live) ?? Lookup())?.WindowEdited(edited, moved, gesture);
+                        if ((Volatile.Read(ref live) ?? Lookup()) is { } playing) playing.WindowEdited(edited, moved, gesture);
+                        else if (Volatile.Read(ref followed) is { } alone) PluginFollow.Turned(alone.Root, alone.Block, edited, moved);   // only the keys play it
                         Edited?.Invoke(edited, moved, gesture);
                         break;
                     case "stateDirty":
+                        if (Volatile.Read(ref followed) is { } of) PluginFollow.StateChanged(of.Root, of.Block, GetStateAsync);
                         StateChanged?.Invoke();
                         break;
                     case "state":

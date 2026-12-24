@@ -179,7 +179,7 @@ test('the update page greys what is installed, adds what is ticked, and its Next
     assert.match(ui, new RegExp(`<Publish Dialog="AmpleUpdateDlg" Control="Next" Event="Remove" Value="${f}"`), `Remove ${f}`);
   }
   assert.match(ui, /Event="AddLocal" Value="Hub" Order="4" Condition="WEB_SEL = 1"/, 'adding the web studio adds its hub');
-  assert.match(ui, /Control="Next" Event="NewDialog" Value="VerifyReadyDlg" Order="10" Condition="\$\(UpdateStudioChosen\)"/);
+  assert.match(ui, /Control="Next" Event="NewDialog" Value="VerifyReadyDlg" Order="12" Condition="\$\(UpdateStudioChosen\)"/);
 });
 
 test('an update goes to the check box page, a first install to the tree, and Change leads to the check box page', () => {
@@ -193,4 +193,42 @@ test('the web marker is the key path of the web entry, and the tray autostart is
   const web = wxs.slice(wxs.indexOf('<Feature Id="Web"'));
   assert.match(web.slice(0, web.indexOf('</Component>')), /Name="feature-web"[^>]*KeyPath="yes"/);
   assert.match(wxs, /<RegistrySearch Id="AutostartMark" Root="HKCU" Key="Software\\Microsoft\\Windows\\CurrentVersion\\Run" Name="AMPLE Hub"/);
+});
+
+test('the VLC plugin is an optional feature that adds its folder to the user\'s VLC_PLUGIN_PATH and takes only that folder away', () => {
+  const vlc = wxs.slice(wxs.indexOf('<Feature Id="VlcPlugin"'), wxs.indexOf('</Feature>', wxs.indexOf('<Feature Id="VlcPlugin"')));
+  assert.match(vlc, /Level="2"/, 'off by default');
+  assert.match(vlc, /Title="VLC plugin \(alpha\)"/);
+  assert.match(vlc, /<Files Include="\$\(VlcDir\)\\\*\*" Directory="VLCFOLDER" \/>/);
+  const env = /<Environment Id="VlcPluginPath"[^>]*\/>/.exec(vlc)?.[0] ?? '';
+  // Part="last" appends to the value another program set; Permanent="no" removes only this part at an uninstall; System="no" is the user's own variable
+  assert.match(env, /Name="VLC_PLUGIN_PATH"/);
+  assert.match(env, /Value="\[VLCFOLDER\]plugins"/);
+  assert.match(env, /Action="set"/);
+  assert.match(env, /Part="last"/);
+  assert.match(env, /Separator=";"/);
+  assert.match(env, /System="no"/);
+  assert.match(env, /Permanent="no"/);
+  assert.match(wxs, /<\?if \$\(HasVlc\) = 1\?>\s*<!-- The VLC plugin/);
+  assert.match(ui, /Event="AddLocal" Value="VlcPlugin"[^>]*Condition="VLC_SEL = 1"/);
+  assert.match(ui, /Event="Remove" Value="VlcPlugin"[^>]*Condition="NOT VLC_SEL"/);
+  // once installed, an update shows it ticked and grey with the note, so it cannot be taken away there (Windows "Apps > Uninstall" removes it)
+  assert.match(ui, /<Control Id="Vlc" Type="CheckBox"[^>]*Property="VLC_SEL"[^>]*DisableCondition="\$\(VlcWas\)"/);
+  assert.match(ui, /<Control Id="VlcNote" Type="Text"[^>]*Text="!\(loc.AmpleUpdateInstalled\)" HideCondition="NOT \(\$\(VlcWas\)\)"/);
+  assert.match(wxs, /<SetProperty Id="VLC_SEL" Value="1" Sequence="ui" After="AppSearch" Condition="\$\(VlcWas\)" \/>/);
+  assert.match(buildMsi, /-d "HasVlc=\$hasVlc" -d "VlcDir=\$vlcSource"/);
+  assert.match(buildMsi, /Refusing a link in the VLC plugin folder/);
+  const buildVlc = read('build-vlc.ps1');
+  for (const target of ['vlc3-x64', 'vlc3-x86', 'vlc4-x64']) assert.match(buildVlc, new RegExp(`'${target}'`));
+});
+
+// security finding 179: the elevated copy of the Tune-up copies only files whose checksum is inside the program, so the MSI must be built with that list
+test('the wizard in the MSI is built with the checksums of the plugin, spec and docs', () => {
+  const list = read('ElevatedFiles.ps1');
+  for (const part of ["As = 'spec'", "As = 'docs'", "As = 'vlc-plugin'", 'SHA256', '$file.Length']) assert.ok(list.includes(part), part);
+  const staged = buildMsi.indexOf('$hasVlc = 1'), made = buildMsi.indexOf('Get-ElevatedFileList $source $vlcSource');
+  const built = buildMsi.indexOf('-p:ElevatedFiles=$list'), packed = buildMsi.indexOf("(Join-Path $here 'Package.wxs')");
+  assert.ok(staged > 0 && staged < made && made < built && built < packed, 'staged, listed, built and packed in that order');
+  const project = readFileSync(new URL('../../src/Ample.Setup/Ample.Setup.csproj', import.meta.url), 'utf8');
+  assert.match(project, /EmbeddedResource Include="\$\(ElevatedFiles\)" LogicalName="Ample\.Setup\.elevated-files\.txt"/);
 });

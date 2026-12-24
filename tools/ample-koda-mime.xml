@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Installed by the deb as /usr/share/mime/packages/ample-koda.xml (tools/build-deb.sh). -->
+<mime-info xmlns="http://www.freedesktop.org/standards/shared-mime-info">
+  <mime-type type="text/x-ample-tracker">
+    <comment>AMPLE tracker text</comment>
+    <sub-class-of type="text/plain"/>
+    <generic-icon name="audio-x-generic"/>
+    <glob pattern="*.ampletracker"/>
+    <magic priority="50">
+      <match type="string" offset="0" value="tracker 1\n"/>
+      <match type="string" offset="0" value="tracker 1\r\n"/>
+    </magic>
+  </mime-type>
+  <mime-type type="audio/x-mptm">
+    <comment>OpenMPT module</comment>
+    <sub-class-of type="audio/x-it"/>
+    <generic-icon name="audio-x-generic"/>
+    <glob pattern="*.mptm"/>
+  </mime-type>
+</mime-info>

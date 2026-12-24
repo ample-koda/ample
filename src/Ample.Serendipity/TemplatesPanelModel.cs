@@ -94,14 +94,14 @@ public static class TemplatesPanelModel
     /// <summary>How many blocks the source of a template has.</summary>
     /// <param name="source">The source.</param>
     /// <returns>The count.</returns>
-    public static int BlockCount(string? source) => TemplateInsert.BlockRanges(source).Count;
+    public static int BlockCount(string? source) => TemplateEdits.Blocks(source).Count;
 
     /// <summary>The blocks a template can be heard from: its master when it has one, else every block (the web's <c>templateEndpoints</c>).</summary>
     /// <param name="source">The source.</param>
     /// <returns>The block names.</returns>
     public static IReadOnlyList<string> Endpoints(string? source)
     {
-        IReadOnlyList<(string Type, string Name, int Start, int End)> blocks = TemplateInsert.BlockRanges(source);
+        IReadOnlyList<(string Type, string Name, int Start, int End)> blocks = TemplateEdits.Blocks(source);
         List<string> master = [.. blocks.Where(b => b.Type == "master").Select(b => b.Name)];
         return master.Count > 0 ? master : [.. blocks.Select(b => b.Name)];
     }

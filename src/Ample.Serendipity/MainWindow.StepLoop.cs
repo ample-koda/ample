@@ -1,5 +1,6 @@
 using System.IO;
 using System.Windows.Threading;
+using Ample.Language;
 using Ample.Serendipity.Playback;
 
 namespace Ample.Serendipity;
@@ -12,6 +13,7 @@ namespace Ample.Serendipity;
 public partial class MainWindow
 {
     private (SongDocument Doc, string Block)? stepLoop;
+    private PatternChoice.Draft? patternLoop;   // PAT: the pattern alone, and the bars that go round; null: the block of a step editor, all of it
     private DispatcherTimer? stepLoopWatch;
     private DispatcherTimer? stepLoopPause;
     private CancellationTokenSource? stepLoopBuild;
@@ -71,6 +73,74 @@ public partial class MainWindow
         Status.Text = "Playing " + block + " in a loop. A change plays next loop. Loop again or Esc stops it.";
     }
 
+    /// <summary>PAT: the pattern of a block goes round. Only that block is made, with that pattern alone, so it plays at once; a step that changes is heard when it comes round.</summary>
+    private async Task LoopPatternAsync(SongDocument doc, string block)
+    {
+        (PatternChoice.Draft? draft, string? why) = PatternDraft(doc, block);
+        if (draft is null)
+        {
+            Say(why + (why?.EndsWith('.') == true ? string.Empty : "."));
+            return;
+        }
+
+        EndStepLoop();
+        stepLoop = (doc, block);
+        patternLoop = draft;
+        MarkStepLoop(doc, block);
+        RefreshTransport();
+        await PlayBlockAsync(doc, block, null, draft.Text);
+        if (!StepLoopIs(doc, block)) return;   // stopped or replaced while it was made
+        if (!SoloIs(doc, block))
+        {
+            EndStepLoop();   // it could not be made or played: the status line says why
+            RefreshTransport();
+            return;
+        }
+
+        SetPatternRegion(doc, block, draft.Bars);
+        stepLoopWatch ??= NewStepLoopWatch();
+        stepLoopWatch.Start();
+        FollowWithMetronome();
+        RefreshTransport();
+        Status.Text = $"Playing {(draft.Pattern.Length > 0 ? $"pattern {draft.Pattern} of {block}" : $"the pattern of {block}")} in a loop. You hear a change the next time it repeats.";
+    }
+
+    // the pattern alone, from the song as it is now
+    private (PatternChoice.Draft? Made, string? Why) PatternDraft(SongDocument doc, string block)
+    {
+        if (session is not { } current) return (null, "Open a song first");
+        try
+        {
+            // the pattern that is open in the rack or the sequencer (Nectar 2), when it is one of this block
+            OpenPattern? open = doc.PatternInRack() is { } shown && shown.Block == block ? shown : null;
+            return PatternChoice.Of(doc.Text, current.Parse, block, SequenceTextOf(doc, block), open?.Pattern, open?.Bars);
+        }
+        catch (Exception e) when (e is Ample.Core.Abstractions.AmpleException or IOException or UnauthorizedAccessException)
+        {
+            return (null, "The sequence cannot be read: " + e.Message);
+        }
+    }
+
+    // the sequence of a sequencer: kept in the song, or its file inside the project
+    private static string? SequenceTextOf(SongDocument doc, string block)
+    {
+        if (doc.Parsed?.Blocks.FirstOrDefault(b => b.Name == block) is not { Type: "sequencer" } node) return null;
+        if (EmbeddedSequence.Read(doc.Text, node.Line) is { } kept) return kept;
+        if (PlaylistEditors.FileOf(node) is not { Length: > 0 } file) return null;
+        string full = Ample.Audio.Engine.EngineFiles.Resolve(doc.ProjectRoot, file);   // refuses a path or a link that leads out of the project
+        return File.Exists(full) ? File.ReadAllText(full) : null;
+    }
+
+    private void SetPatternRegion(SongDocument doc, string block, int bars)
+    {
+        ProjectInfo? project = doc.Parsed?.Project;
+        int first = doc.Parsed?.Blocks.FirstOrDefault(b => b.Name == block)?.Parts.Select(p => p.At).DefaultIfEmpty(1).Min() ?? 1;
+        soloAudio.SetLoop((TimeSpan.Zero, TimeSpan.FromSeconds(SongPlaces.SecondsAt(project, first + bars) - SongPlaces.SecondsAt(project, first))));
+    }
+
+    /// <summary>Whether a pattern goes round, or is being made for that.</summary>
+    private bool PatternLoops => playsPattern && stepLoop is not null;
+
     // the loop ends with the block's sound: Esc, the play button, another block or a closed song stop the sound, and so the loop
     private DispatcherTimer NewStepLoopWatch()
     {
@@ -86,7 +156,14 @@ public partial class MainWindow
     private async Task SwapStepLoopAsync(SongDocument doc, string block)
     {
         if (session is not { } current || !StepLoopIs(doc, block) || !SoloIs(doc, block)) return;
-        string text = doc.Text;
+        string written = doc.Text, text = written;
+        int bars = 0;
+        if (patternLoop is not null)
+        {
+            if (PatternDraft(doc, block).Made is not { } draft) return;   // half a line while somebody types: the loop plays on
+            (patternLoop, text, bars) = (draft, draft.Text, draft.Bars);
+        }
+
         if (text == soloText) return;   // the sound that loops is made from this text already
         stepLoopBuild?.Cancel();   // a newer change wins
         CancellationTokenSource cancel = new();
@@ -120,7 +197,7 @@ public partial class MainWindow
             return;
         }
 
-        if (!StepLoopIs(doc, block) || !SoloIs(doc, block) || doc.Text != text || !ReferenceEquals(session, current)) return;
+        if (!StepLoopIs(doc, block) || !SoloIs(doc, block) || doc.Text != written || !ReferenceEquals(session, current)) return;
         Stream stream;
         try
         {
@@ -132,7 +209,7 @@ public partial class MainWindow
             return;
         }
 
-        if (!StepLoopIs(doc, block) || !SoloIs(doc, block) || doc.Text != text)
+        if (!StepLoopIs(doc, block) || !SoloIs(doc, block) || doc.Text != written)
         {
             stream.Dispose();
             return;
@@ -141,7 +218,8 @@ public partial class MainWindow
         Stream? before = soloStream;
         soloStream = stream;
         // at the loop's start, at the same place in the music, with a short crossfade; the new take loops over its own length
-        soloAudio.SwapTo(stream, TakePlayer.SwapPoint.LoopReturn, 0, loopWholeTake: true);
+        soloAudio.SwapTo(stream, TakePlayer.SwapPoint.LoopReturn, 0, loopWholeTake: bars == 0);
+        if (bars > 0) SetPatternRegion(doc, block, bars);
         soloAudio.ReleaseWhenDone(before);
         soloText = text;
         Status.Text = "Change of " + block + " plays next loop.";
@@ -154,8 +232,10 @@ public partial class MainWindow
         stepLoopWatch?.Stop();
         if (stepLoop is not { } was) return;
         stepLoop = null;
+        patternLoop = null;
         soloAudio.SetLoop(null);
         MarkStepLoop(was.Doc, null);
+        RefreshTransport();   // PAT: the Play button stops showing a loop
     }
 
     private void MarkStepLoop(SongDocument doc, string? block)

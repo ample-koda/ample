@@ -217,6 +217,7 @@ public sealed class CatWindow : Window
         slider.AddHandler(Thumb.DragCompletedEvent, new DragCompletedEventHandler((_, _) => Commit()));
         slider.PreviewMouseLeftButtonUp += (_, _) => Dispatcher.BeginInvoke(Commit, DispatcherPriority.Input);
         slider.KeyUp += (_, _) => Commit();
+        SongLearn.For(doc, Block)?.Invoke(slider, p.Id, (_, text) => slider.Value = SectionRows.Number(text) ?? slider.Value);
         knobs[p.Id] = (slider, value);
         StackPanel row = Row(title, slider, value);
         row.Margin = new Thickness(0, 0, 0, 8);

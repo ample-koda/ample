@@ -1,0 +1,1902 @@
+{
+ "about": "Where a new sound plays, and the order of the strips of a mixer. Format and runners: docs/song-edits.md.",
+ "cases": [
+  {
+   "name": "a new sound goes to the first free input of the mixer",
+   "op": {
+    "type": "route.auto",
+    "block": "beat"
+   },
+   "text": [
+    "composition \"n\" { ample 4  tempo 120  master-seed 1 }",
+    "",
+    "midi-clip bassClip at 1 for 4 {",
+    "  melody \"a2:4 f2:4 c3:4 g2:4\"",
+    "}",
+    "",
+    "synth bass at 1 for 4 {",
+    "  wave saw",
+    "  from bassClip.notes -> notes",
+    "}",
+    "",
+    "drums beat at 1 for 4 {",
+    "  pattern kick:x...x...x...x...",
+    "}",
+    "",
+    "mixer console {",
+    "  inputs 2",
+    "  gains \"-3 0\"",
+    "  from bass.audio -> audio1",
+    "}",
+    "",
+    "master out {",
+    "  from console.audio -> audio",
+    "}",
+    ""
+   ],
+   "result": {
+    "text": [
+     "composition \"n\" { ample 4  tempo 120  master-seed 1 }",
+     "",
+     "midi-clip bassClip at 1 for 4 {",
+     "  melody \"a2:4 f2:4 c3:4 g2:4\"",
+     "}",
+     "",
+     "synth bass at 1 for 4 {",
+     "  wave saw",
+     "  from bassClip.notes -> notes",
+     "}",
+     "",
+     "drums beat at 1 for 4 {",
+     "  pattern kick:x...x...x...x...",
+     "}",
+     "",
+     "mixer console {",
+     "  inputs 2",
+     "  gains \"-3 0\"",
+     "  from bass.audio -> audio1",
+     "  from beat.audio -> audio2",
+     "}",
+     "",
+     "master out {",
+     "  from console.audio -> audio",
+     "}",
+     ""
+    ],
+    "selection": {
+     "kind": "block",
+     "names": [
+      "beat"
+     ]
+    }
+   }
+  },
+  {
+   "name": "a full mixer gets one more input, and its lists grow with it",
+   "op": {
+    "type": "route.auto",
+    "block": "beat"
+   },
+   "text": [
+    "composition \"n\" { ample 4  tempo 120  master-seed 1 }",
+    "",
+    "midi-clip bassClip at 1 for 4 {",
+    "  melody \"a2:4 f2:4 c3:4 g2:4\"",
+    "}",
+    "",
+    "synth bass at 1 for 4 {",
+    "  wave saw",
+    "  from bassClip.notes -> notes",
+    "}",
+    "",
+    "synth lead at 1 for 4 {",
+    "  from bassClip.notes -> notes",
+    "}",
+    "",
+    "drums beat at 1 for 4 {",
+    "  pattern kick:x...x...x...x...",
+    "}",
+    "",
+    "mixer console {",
+    "  inputs 2",
+    "  gains \"-3 0\"",
+    "  from bass.audio -> audio1",
+    "  from lead.audio -> audio2",
+    "}",
+    "",
+    "master out {",
+    "  from console.audio -> audio",
+    "}",
+    ""
+   ],
+   "result": {
+    "text": [
+     "composition \"n\" { ample 4  tempo 120  master-seed 1 }",
+     "",
+     "midi-clip bassClip at 1 for 4 {",
+     "  melody \"a2:4 f2:4 c3:4 g2:4\"",
+     "}",
+     "",
+     "synth bass at 1 for 4 {",
+     "  wave saw",
+     "  from bassClip.notes -> notes",
+     "}",
+     "",
+     "synth lead at 1 for 4 {",
+     "  from bassClip.notes -> notes",
+     "}",
+     "",
+     "drums beat at 1 for 4 {",
+     "  pattern kick:x...x...x...x...",
+     "}",
+     "",
+     "mixer console {",
+     "  inputs 3",
+     "  gains \"-3 0 0\"",
+     "  pan \"c c c\"",
+     "  from bass.audio -> audio1",
+     "  from lead.audio -> audio2",
+     "  from beat.audio -> audio3",
+     "}",
+     "",
+     "master out {",
+     "  from console.audio -> audio",
+     "}",
+     ""
+    ],
+    "selection": {
+     "kind": "block",
+     "names": [
+      "beat"
+     ]
+    }
+   }
+  },
+  {
+   "name": "a mixer with sixteen sounds refuses one more",
+   "op": {
+    "type": "route.auto",
+    "block": "beat"
+   },
+   "text": [
+    "composition \"n\" { ample 4  tempo 120  master-seed 1 }",
+    "",
+    "midi-clip bassClip at 1 for 4 {",
+    "  melody \"a2:4 f2:4 c3:4 g2:4\"",
+    "}",
+    "",
+    "synth bass at 1 for 4 {",
+    "  wave saw",
+    "  from bassClip.notes -> notes",
+    "}",
+    "",
+    "drums beat at 1 for 4 {",
+    "  pattern kick:x...x...x...x...",
+    "}",
+    "",
+    "mixer console {",
+    "  inputs 16",
+    "  from bass.audio -> audio1",
+    "  from bass.audio -> audio2",
+    "  from bass.audio -> audio3",
+    "  from bass.audio -> audio4",
+    "  from bass.audio -> audio5",
+    "  from bass.audio -> audio6",
+    "  from bass.audio -> audio7",
+    "  from bass.audio -> audio8",
+    "  from bass.audio -> audio9",
+    "  from bass.audio -> audio10",
+    "  from bass.audio -> audio11",
+    "  from bass.audio -> audio12",
+    "  from bass.audio -> audio13",
+    "  from bass.audio -> audio14",
+    "  from bass.audio -> audio15",
+    "  from bass.audio -> audio16",
+    "}",
+    "",
+    "master out {",
+    "  from console.audio -> audio",
+    "}",
+    ""
+   ],
+   "result": {
+    "error": "Every input of console is taken (16 at most)."
+   }
+  },
+  {
+   "name": "the same as a part of adding a block: the block stays, not connected",
+   "op": {
+    "type": "route.auto",
+    "block": "beat",
+    "optional": true
+   },
+   "text": [
+    "composition \"n\" { ample 4  tempo 120  master-seed 1 }",
+    "",
+    "midi-clip bassClip at 1 for 4 {",
+    "  melody \"a2:4 f2:4 c3:4 g2:4\"",
+    "}",
+    "",
+    "synth bass at 1 for 4 {",
+    "  wave saw",
+    "  from bassClip.notes -> notes",
+    "}",
+    "",
+    "drums beat at 1 for 4 {",
+    "  pattern kick:x...x...x...x...",
+    "}",
+    "",
+    "mixer console {",
+    "  inputs 16",
+    "  from bass.audio -> audio1",
+    "  from bass.audio -> audio2",
+    "  from bass.audio -> audio3",
+    "  from bass.audio -> audio4",
+    "  from bass.audio -> audio5",
+    "  from bass.audio -> audio6",
+    "  from bass.audio -> audio7",
+    "  from bass.audio -> audio8",
+    "  from bass.audio -> audio9",
+    "  from bass.audio -> audio10",
+    "  from bass.audio -> audio11",
+    "  from bass.audio -> audio12",
+    "  from bass.audio -> audio13",
+    "  from bass.audio -> audio14",
+    "  from bass.audio -> audio15",
+    "  from bass.audio -> audio16",
+    "}",
+    "",
+    "master out {",
+    "  from console.audio -> audio",
+    "}",
+    ""
+   ],
+   "result": {
+    "same": true,
+    "selection": {
+     "kind": "block",
+     "names": [
+      "beat"
+     ]
+    }
+   }
+  },
+  {
+   "name": "a sound that is heard already keeps its cable",
+   "op": {
+    "type": "route.auto",
+    "block": "bass"
+   },
+   "text": [
+    "composition \"n\" { ample 4  tempo 120  master-seed 1 }",
+    "",
+    "midi-clip bassClip at 1 for 4 {",
+    "  melody \"a2:4 f2:4 c3:4 g2:4\"",
+    "}",
+    "",
+    "synth bass at 1 for 4 {",
+    "  wave saw",
+    "  from bassClip.notes -> notes",
+    "}",
+    "",
+    "drums beat at 1 for 4 {",
+    "  pattern kick:x...x...x...x...",
+    "}",
+    "",
+    "mixer console {",
+    "  inputs 2",
+    "  gains \"-3 0\"",
+    "  from bass.audio -> audio1",
+    "}",
+    "",
+    "master out {",
+    "  from console.audio -> audio",
+    "}",
+    ""
+   ],
+   "result": {
+    "same": true,
+    "selection": {
+     "kind": "block",
+     "names": [
+      "bass"
+     ]
+    }
+   }
+  },
+  {
+   "name": "a cable that somebody switched off counts as a cable",
+   "op": {
+    "type": "route.auto",
+    "block": "bass"
+   },
+   "text": [
+    "composition \"n\" { ample 4  tempo 120  master-seed 1 }",
+    "",
+    "midi-clip bassClip at 1 for 4 {",
+    "  melody \"a2:4 f2:4 c3:4 g2:4\"",
+    "}",
+    "",
+    "synth bass at 1 for 4 {",
+    "  wave saw",
+    "  from bassClip.notes -> notes",
+    "}",
+    "",
+    "drums beat at 1 for 4 {",
+    "  pattern kick:x...x...x...x...",
+    "}",
+    "",
+    "mixer console {",
+    "  inputs 2",
+    "  gains \"-3 0\"",
+    "  from bass.audio -> audio1 disabled",
+    "}",
+    "",
+    "master out {",
+    "  from console.audio -> audio",
+    "}",
+    ""
+   ],
+   "result": {
+    "same": true,
+    "selection": {
+     "kind": "block",
+     "names": [
+      "bass"
+     ]
+    }
+   }
+  },
+  {
+   "name": "a song without a mixer plays the sound straight into a master that is free",
+   "op": {
+    "type": "route.auto",
+    "block": "beat"
+   },
+   "text": [
+    "composition \"n\" { ample 4  tempo 120  master-seed 1 }",
+    "",
+    "drums beat at 1 for 4 {",
+    "  pattern kick:x...x...x...x...",
+    "}",
+    "",
+    "master out {",
+    "}",
+    ""
+   ],
+   "result": {
+    "text": [
+     "composition \"n\" { ample 4  tempo 120  master-seed 1 }",
+     "",
+     "drums beat at 1 for 4 {",
+     "  pattern kick:x...x...x...x...",
+     "}",
+     "",
+     "master out {",
+     "  from beat.audio -> audio",
+     "}",
+     ""
+    ],
+    "selection": {
+     "kind": "block",
+     "names": [
+      "beat"
+     ]
+    }
+   }
+  },
+  {
+   "name": "a master that plays something and no mixer: refused with what to do",
+   "op": {
+    "type": "route.auto",
+    "block": "beat"
+   },
+   "text": [
+    "composition \"n\" { ample 4  tempo 120  master-seed 1 }",
+    "",
+    "drums beat at 1 for 4 {",
+    "  pattern kick:x...x...x...x...",
+    "}",
+    "",
+    "drums other at 1 for 4 {",
+    "  pattern hat:x.x.",
+    "}",
+    "",
+    "master out {",
+    "  from other.audio -> audio",
+    "}",
+    ""
+   ],
+   "result": {
+    "error": "out plays other already and the song has no mixer. Put a mixer in front of out."
+   }
+  },
+  {
+   "name": "an effect is not a sound of its own",
+   "op": {
+    "type": "route.auto",
+    "block": "hall"
+   },
+   "text": [
+    "composition \"n\" { ample 4  tempo 120  master-seed 1 }",
+    "",
+    "midi-clip bassClip at 1 for 4 {",
+    "  melody \"a2:4 f2:4 c3:4 g2:4\"",
+    "}",
+    "",
+    "synth bass at 1 for 4 {",
+    "  wave saw",
+    "  from bassClip.notes -> notes",
+    "}",
+    "",
+    "drums beat at 1 for 4 {",
+    "  pattern kick:x...x...x...x...",
+    "}",
+    "",
+    "reverb hall {",
+    "  mix 20 %",
+    "}",
+    "",
+    "mixer console {",
+    "  inputs 2",
+    "  gains \"-3 0\"",
+    "  from bass.audio -> audio1",
+    "}",
+    "",
+    "master out {",
+    "  from console.audio -> audio",
+    "}",
+    ""
+   ],
+   "result": {
+    "error": "hall works on the sound of another block: put it behind that block."
+   }
+  },
+  {
+   "name": "notes make no sound",
+   "op": {
+    "type": "route.auto",
+    "block": "bassClip"
+   },
+   "text": [
+    "composition \"n\" { ample 4  tempo 120  master-seed 1 }",
+    "",
+    "midi-clip bassClip at 1 for 4 {",
+    "  melody \"a2:4 f2:4 c3:4 g2:4\"",
+    "}",
+    "",
+    "synth bass at 1 for 4 {",
+    "  wave saw",
+    "  from bassClip.notes -> notes",
+    "}",
+    "",
+    "drums beat at 1 for 4 {",
+    "  pattern kick:x...x...x...x...",
+    "}",
+    "",
+    "mixer console {",
+    "  inputs 2",
+    "  gains \"-3 0\"",
+    "  from bass.audio -> audio1",
+    "}",
+    "",
+    "master out {",
+    "  from console.audio -> audio",
+    "}",
+    ""
+   ],
+   "result": {
+    "error": "bassClip has no audio output."
+   }
+  },
+  {
+   "name": "a block that is not there",
+   "op": {
+    "type": "route.auto",
+    "block": "nope"
+   },
+   "text": [
+    "composition \"n\" { ample 4  tempo 120  master-seed 1 }",
+    "",
+    "midi-clip bassClip at 1 for 4 {",
+    "  melody \"a2:4 f2:4 c3:4 g2:4\"",
+    "}",
+    "",
+    "synth bass at 1 for 4 {",
+    "  wave saw",
+    "  from bassClip.notes -> notes",
+    "}",
+    "",
+    "drums beat at 1 for 4 {",
+    "  pattern kick:x...x...x...x...",
+    "}",
+    "",
+    "mixer console {",
+    "  inputs 2",
+    "  gains \"-3 0\"",
+    "  from bass.audio -> audio1",
+    "}",
+    "",
+    "master out {",
+    "  from console.audio -> audio",
+    "}",
+    ""
+   ],
+   "result": {
+    "error": "There is no block named \"nope\"."
+   }
+  },
+  {
+   "name": "of two mixers in a row the one nearest to the master is taken",
+   "op": {
+    "type": "route.auto",
+    "block": "beat"
+   },
+   "text": [
+    "composition \"n\" { ample 4  tempo 120  master-seed 1 }",
+    "",
+    "midi-clip bassClip at 1 for 4 {",
+    "  melody \"a2:4 f2:4 c3:4 g2:4\"",
+    "}",
+    "",
+    "synth bass at 1 for 4 {",
+    "  wave saw",
+    "  from bassClip.notes -> notes",
+    "}",
+    "",
+    "drums beat at 1 for 4 {",
+    "  pattern kick:x...x...x...x...",
+    "}",
+    "",
+    "mixer console {",
+    "  inputs 2",
+    "  gains \"-3 0\"",
+    "  from bass.audio -> audio1",
+    "}",
+    "",
+    "bus final {",
+    "  inputs 2",
+    "  from console.audio -> audio1",
+    "}",
+    "",
+    "master out {",
+    "  from final.audio -> audio",
+    "}",
+    ""
+   ],
+   "result": {
+    "text": [
+     "composition \"n\" { ample 4  tempo 120  master-seed 1 }",
+     "",
+     "midi-clip bassClip at 1 for 4 {",
+     "  melody \"a2:4 f2:4 c3:4 g2:4\"",
+     "}",
+     "",
+     "synth bass at 1 for 4 {",
+     "  wave saw",
+     "  from bassClip.notes -> notes",
+     "}",
+     "",
+     "drums beat at 1 for 4 {",
+     "  pattern kick:x...x...x...x...",
+     "}",
+     "",
+     "mixer console {",
+     "  inputs 2",
+     "  gains \"-3 0\"",
+     "  from bass.audio -> audio1",
+     "}",
+     "",
+     "bus final {",
+     "  inputs 2",
+     "  from console.audio -> audio1",
+     "  from beat.audio -> audio2",
+     "}",
+     "",
+     "master out {",
+     "  from final.audio -> audio",
+     "}",
+     ""
+    ],
+    "selection": {
+     "kind": "block",
+     "names": [
+      "beat"
+     ]
+    }
+   }
+  },
+  {
+   "name": "the mixer that the person chose is taken",
+   "op": {
+    "type": "route.auto",
+    "block": "beat",
+    "mixer": "console"
+   },
+   "text": [
+    "composition \"n\" { ample 4  tempo 120  master-seed 1 }",
+    "",
+    "midi-clip bassClip at 1 for 4 {",
+    "  melody \"a2:4 f2:4 c3:4 g2:4\"",
+    "}",
+    "",
+    "synth bass at 1 for 4 {",
+    "  wave saw",
+    "  from bassClip.notes -> notes",
+    "}",
+    "",
+    "drums beat at 1 for 4 {",
+    "  pattern kick:x...x...x...x...",
+    "}",
+    "",
+    "mixer console {",
+    "  inputs 2",
+    "  gains \"-3 0\"",
+    "  from bass.audio -> audio1",
+    "}",
+    "",
+    "bus final {",
+    "  inputs 2",
+    "  from console.audio -> audio1",
+    "}",
+    "",
+    "master out {",
+    "  from final.audio -> audio",
+    "}",
+    ""
+   ],
+   "result": {
+    "text": [
+     "composition \"n\" { ample 4  tempo 120  master-seed 1 }",
+     "",
+     "midi-clip bassClip at 1 for 4 {",
+     "  melody \"a2:4 f2:4 c3:4 g2:4\"",
+     "}",
+     "",
+     "synth bass at 1 for 4 {",
+     "  wave saw",
+     "  from bassClip.notes -> notes",
+     "}",
+     "",
+     "drums beat at 1 for 4 {",
+     "  pattern kick:x...x...x...x...",
+     "}",
+     "",
+     "mixer console {",
+     "  inputs 2",
+     "  gains \"-3 0\"",
+     "  from bass.audio -> audio1",
+     "  from beat.audio -> audio2",
+     "}",
+     "",
+     "bus final {",
+     "  inputs 2",
+     "  from console.audio -> audio1",
+     "}",
+     "",
+     "master out {",
+     "  from final.audio -> audio",
+     "}",
+     ""
+    ],
+    "selection": {
+     "kind": "block",
+     "names": [
+      "beat"
+     ]
+    }
+   }
+  },
+  {
+   "name": "a mixer that is not there",
+   "op": {
+    "type": "route.auto",
+    "block": "beat",
+    "mixer": "beat"
+   },
+   "text": [
+    "composition \"n\" { ample 4  tempo 120  master-seed 1 }",
+    "",
+    "midi-clip bassClip at 1 for 4 {",
+    "  melody \"a2:4 f2:4 c3:4 g2:4\"",
+    "}",
+    "",
+    "synth bass at 1 for 4 {",
+    "  wave saw",
+    "  from bassClip.notes -> notes",
+    "}",
+    "",
+    "drums beat at 1 for 4 {",
+    "  pattern kick:x...x...x...x...",
+    "}",
+    "",
+    "mixer console {",
+    "  inputs 2",
+    "  gains \"-3 0\"",
+    "  from bass.audio -> audio1",
+    "}",
+    "",
+    "master out {",
+    "  from console.audio -> audio",
+    "}",
+    ""
+   ],
+   "result": {
+    "error": "There is no mixer \"beat\"."
+   }
+  },
+  {
+   "name": "a strip goes to a free input with its level",
+   "op": {
+    "type": "route.input",
+    "mixer": "console",
+    "lane": 0,
+    "to": 1
+   },
+   "text": [
+    "composition \"n\" { ample 4  tempo 120  master-seed 1 }",
+    "",
+    "midi-clip bassClip at 1 for 4 {",
+    "  melody \"a2:4 f2:4 c3:4 g2:4\"",
+    "}",
+    "",
+    "synth bass at 1 for 4 {",
+    "  wave saw",
+    "  from bassClip.notes -> notes",
+    "}",
+    "",
+    "drums beat at 1 for 4 {",
+    "  pattern kick:x...x...x...x...",
+    "}",
+    "",
+    "mixer console {",
+    "  inputs 2",
+    "  gains \"-3 0\"",
+    "  from bass.audio -> audio1",
+    "}",
+    "",
+    "master out {",
+    "  from console.audio -> audio",
+    "}",
+    ""
+   ],
+   "result": {
+    "text": [
+     "composition \"n\" { ample 4  tempo 120  master-seed 1 }",
+     "",
+     "midi-clip bassClip at 1 for 4 {",
+     "  melody \"a2:4 f2:4 c3:4 g2:4\"",
+     "}",
+     "",
+     "synth bass at 1 for 4 {",
+     "  wave saw",
+     "  from bassClip.notes -> notes",
+     "}",
+     "",
+     "drums beat at 1 for 4 {",
+     "  pattern kick:x...x...x...x...",
+     "}",
+     "",
+     "mixer console {",
+     "  inputs 2",
+     "  gains \"0 -3\"",
+     "  from bass.audio -> audio2",
+     "}",
+     "",
+     "master out {",
+     "  from console.audio -> audio",
+     "}",
+     ""
+    ]
+   }
+  },
+  {
+   "name": "two strips change places with their levels",
+   "op": {
+    "type": "route.input",
+    "mixer": "console",
+    "lane": 0,
+    "to": 1
+   },
+   "text": [
+    "composition \"n\" { ample 4  tempo 120  master-seed 1 }",
+    "",
+    "midi-clip bassClip at 1 for 4 {",
+    "  melody \"a2:4 f2:4 c3:4 g2:4\"",
+    "}",
+    "",
+    "synth bass at 1 for 4 {",
+    "  wave saw",
+    "  from bassClip.notes -> notes",
+    "}",
+    "",
+    "synth lead at 1 for 4 {",
+    "  from bassClip.notes -> notes",
+    "}",
+    "",
+    "drums beat at 1 for 4 {",
+    "  pattern kick:x...x...x...x...",
+    "}",
+    "",
+    "mixer console {",
+    "  inputs 2",
+    "  gains \"-3 0\"",
+    "  from bass.audio -> audio1",
+    "  from lead.audio -> audio2",
+    "}",
+    "",
+    "master out {",
+    "  from console.audio -> audio",
+    "}",
+    ""
+   ],
+   "result": {
+    "text": [
+     "composition \"n\" { ample 4  tempo 120  master-seed 1 }",
+     "",
+     "midi-clip bassClip at 1 for 4 {",
+     "  melody \"a2:4 f2:4 c3:4 g2:4\"",
+     "}",
+     "",
+     "synth bass at 1 for 4 {",
+     "  wave saw",
+     "  from bassClip.notes -> notes",
+     "}",
+     "",
+     "synth lead at 1 for 4 {",
+     "  from bassClip.notes -> notes",
+     "}",
+     "",
+     "drums beat at 1 for 4 {",
+     "  pattern kick:x...x...x...x...",
+     "}",
+     "",
+     "mixer console {",
+     "  inputs 2",
+     "  gains \"0 -3\"",
+     "  from bass.audio -> audio2",
+     "  from lead.audio -> audio1",
+     "}",
+     "",
+     "master out {",
+     "  from console.audio -> audio",
+     "}",
+     ""
+    ]
+   }
+  },
+  {
+   "name": "a strip that stays where it is",
+   "op": {
+    "type": "route.input",
+    "mixer": "console",
+    "lane": 0,
+    "to": 0
+   },
+   "text": [
+    "composition \"n\" { ample 4  tempo 120  master-seed 1 }",
+    "",
+    "midi-clip bassClip at 1 for 4 {",
+    "  melody \"a2:4 f2:4 c3:4 g2:4\"",
+    "}",
+    "",
+    "synth bass at 1 for 4 {",
+    "  wave saw",
+    "  from bassClip.notes -> notes",
+    "}",
+    "",
+    "drums beat at 1 for 4 {",
+    "  pattern kick:x...x...x...x...",
+    "}",
+    "",
+    "mixer console {",
+    "  inputs 2",
+    "  gains \"-3 0\"",
+    "  from bass.audio -> audio1",
+    "}",
+    "",
+    "master out {",
+    "  from console.audio -> audio",
+    "}",
+    ""
+   ],
+   "result": {
+    "same": true
+   }
+  },
+  {
+   "name": "an input without a sound has no strip to move",
+   "op": {
+    "type": "route.input",
+    "mixer": "console",
+    "lane": 1,
+    "to": 0
+   },
+   "text": [
+    "composition \"n\" { ample 4  tempo 120  master-seed 1 }",
+    "",
+    "midi-clip bassClip at 1 for 4 {",
+    "  melody \"a2:4 f2:4 c3:4 g2:4\"",
+    "}",
+    "",
+    "synth bass at 1 for 4 {",
+    "  wave saw",
+    "  from bassClip.notes -> notes",
+    "}",
+    "",
+    "drums beat at 1 for 4 {",
+    "  pattern kick:x...x...x...x...",
+    "}",
+    "",
+    "mixer console {",
+    "  inputs 2",
+    "  gains \"-3 0\"",
+    "  from bass.audio -> audio1",
+    "}",
+    "",
+    "master out {",
+    "  from console.audio -> audio",
+    "}",
+    ""
+   ],
+   "result": {
+    "error": "Nothing plays into input 2 of console."
+   }
+  },
+  {
+   "name": "a mixer has sixteen inputs",
+   "op": {
+    "type": "route.input",
+    "mixer": "console",
+    "lane": 0,
+    "to": 16
+   },
+   "text": [
+    "composition \"n\" { ample 4  tempo 120  master-seed 1 }",
+    "",
+    "midi-clip bassClip at 1 for 4 {",
+    "  melody \"a2:4 f2:4 c3:4 g2:4\"",
+    "}",
+    "",
+    "synth bass at 1 for 4 {",
+    "  wave saw",
+    "  from bassClip.notes -> notes",
+    "}",
+    "",
+    "drums beat at 1 for 4 {",
+    "  pattern kick:x...x...x...x...",
+    "}",
+    "",
+    "mixer console {",
+    "  inputs 2",
+    "  gains \"-3 0\"",
+    "  from bass.audio -> audio1",
+    "}",
+    "",
+    "master out {",
+    "  from console.audio -> audio",
+    "}",
+    ""
+   ],
+   "result": {
+    "error": "A mixer has the inputs 1 to 16."
+   }
+  },
+  {
+   "name": "a sound without a strip gets the one that is asked for, and the mixer grows to it",
+   "op": {
+    "type": "route.track",
+    "block": "beat",
+    "to": 3
+   },
+   "text": [
+    "composition \"n\" { ample 4  tempo 120  master-seed 1 }",
+    "",
+    "midi-clip bassClip at 1 for 4 {",
+    "  melody \"a2:4 f2:4 c3:4 g2:4\"",
+    "}",
+    "",
+    "synth bass at 1 for 4 {",
+    "  wave saw",
+    "  from bassClip.notes -> notes",
+    "}",
+    "",
+    "drums beat at 1 for 4 {",
+    "  pattern kick:x...x...x...x...",
+    "}",
+    "",
+    "mixer console {",
+    "  inputs 2",
+    "  gains \"-3 0\"",
+    "  from bass.audio -> audio1",
+    "}",
+    "",
+    "master out {",
+    "  from console.audio -> audio",
+    "}",
+    ""
+   ],
+   "result": {
+    "text": [
+     "composition \"n\" { ample 4  tempo 120  master-seed 1 }",
+     "",
+     "midi-clip bassClip at 1 for 4 {",
+     "  melody \"a2:4 f2:4 c3:4 g2:4\"",
+     "}",
+     "",
+     "synth bass at 1 for 4 {",
+     "  wave saw",
+     "  from bassClip.notes -> notes",
+     "}",
+     "",
+     "drums beat at 1 for 4 {",
+     "  pattern kick:x...x...x...x...",
+     "}",
+     "",
+     "mixer console {",
+     "  inputs 4",
+     "  gains \"-3 0 0 0\"",
+     "  pan \"c c c c\"",
+     "  from bass.audio -> audio1",
+     "  from beat.audio -> audio4",
+     "}",
+     "",
+     "master out {",
+     "  from console.audio -> audio",
+     "}",
+     ""
+    ],
+    "selection": {
+     "kind": "block",
+     "names": [
+      "beat"
+     ]
+    }
+   }
+  },
+  {
+   "name": "a sound without a strip and no number gets the first free one",
+   "op": {
+    "type": "route.track",
+    "block": "beat"
+   },
+   "text": [
+    "composition \"n\" { ample 4  tempo 120  master-seed 1 }",
+    "",
+    "midi-clip bassClip at 1 for 4 {",
+    "  melody \"a2:4 f2:4 c3:4 g2:4\"",
+    "}",
+    "",
+    "synth bass at 1 for 4 {",
+    "  wave saw",
+    "  from bassClip.notes -> notes",
+    "}",
+    "",
+    "drums beat at 1 for 4 {",
+    "  pattern kick:x...x...x...x...",
+    "}",
+    "",
+    "mixer console {",
+    "  inputs 2",
+    "  gains \"-3 0\"",
+    "  from bass.audio -> audio1",
+    "}",
+    "",
+    "master out {",
+    "  from console.audio -> audio",
+    "}",
+    ""
+   ],
+   "result": {
+    "text": [
+     "composition \"n\" { ample 4  tempo 120  master-seed 1 }",
+     "",
+     "midi-clip bassClip at 1 for 4 {",
+     "  melody \"a2:4 f2:4 c3:4 g2:4\"",
+     "}",
+     "",
+     "synth bass at 1 for 4 {",
+     "  wave saw",
+     "  from bassClip.notes -> notes",
+     "}",
+     "",
+     "drums beat at 1 for 4 {",
+     "  pattern kick:x...x...x...x...",
+     "}",
+     "",
+     "mixer console {",
+     "  inputs 2",
+     "  gains \"-3 0\"",
+     "  from bass.audio -> audio1",
+     "  from beat.audio -> audio2",
+     "}",
+     "",
+     "master out {",
+     "  from console.audio -> audio",
+     "}",
+     ""
+    ],
+    "selection": {
+     "kind": "block",
+     "names": [
+      "beat"
+     ]
+    }
+   }
+  },
+  {
+   "name": "a sound that has a strip changes places with the one that is there, with its level",
+   "op": {
+    "type": "route.track",
+    "block": "bass",
+    "to": 1
+   },
+   "text": [
+    "composition \"n\" { ample 4  tempo 120  master-seed 1 }",
+    "",
+    "midi-clip bassClip at 1 for 4 {",
+    "  melody \"a2:4 f2:4 c3:4 g2:4\"",
+    "}",
+    "",
+    "synth bass at 1 for 4 {",
+    "  wave saw",
+    "  from bassClip.notes -> notes",
+    "}",
+    "",
+    "drums beat at 1 for 4 {",
+    "  pattern kick:x...x...x...x...",
+    "}",
+    "",
+    "mixer console {",
+    "  inputs 2",
+    "  gains \"-3 0\"",
+    "  from bass.audio -> audio1",
+    "  from beat.audio -> audio2",
+    "}",
+    "",
+    "master out {",
+    "  from console.audio -> audio",
+    "}",
+    ""
+   ],
+   "result": {
+    "text": [
+     "composition \"n\" { ample 4  tempo 120  master-seed 1 }",
+     "",
+     "midi-clip bassClip at 1 for 4 {",
+     "  melody \"a2:4 f2:4 c3:4 g2:4\"",
+     "}",
+     "",
+     "synth bass at 1 for 4 {",
+     "  wave saw",
+     "  from bassClip.notes -> notes",
+     "}",
+     "",
+     "drums beat at 1 for 4 {",
+     "  pattern kick:x...x...x...x...",
+     "}",
+     "",
+     "mixer console {",
+     "  inputs 2",
+     "  gains \"0 -3\"",
+     "  from bass.audio -> audio2",
+     "  from beat.audio -> audio1",
+     "}",
+     "",
+     "master out {",
+     "  from console.audio -> audio",
+     "}",
+     ""
+    ],
+    "selection": {
+     "kind": "block",
+     "names": [
+      "bass"
+     ]
+    }
+   }
+  },
+  {
+   "name": "a sound that has a strip goes to the first free one",
+   "op": {
+    "type": "route.track",
+    "block": "bass"
+   },
+   "text": [
+    "composition \"n\" { ample 4  tempo 120  master-seed 1 }",
+    "",
+    "midi-clip bassClip at 1 for 4 {",
+    "  melody \"a2:4 f2:4 c3:4 g2:4\"",
+    "}",
+    "",
+    "synth bass at 1 for 4 {",
+    "  wave saw",
+    "  from bassClip.notes -> notes",
+    "}",
+    "",
+    "drums beat at 1 for 4 {",
+    "  pattern kick:x...x...x...x...",
+    "}",
+    "",
+    "mixer console {",
+    "  inputs 2",
+    "  gains \"-3 0\"",
+    "  from bass.audio -> audio1",
+    "}",
+    "",
+    "master out {",
+    "  from console.audio -> audio",
+    "}",
+    ""
+   ],
+   "result": {
+    "text": [
+     "composition \"n\" { ample 4  tempo 120  master-seed 1 }",
+     "",
+     "midi-clip bassClip at 1 for 4 {",
+     "  melody \"a2:4 f2:4 c3:4 g2:4\"",
+     "}",
+     "",
+     "synth bass at 1 for 4 {",
+     "  wave saw",
+     "  from bassClip.notes -> notes",
+     "}",
+     "",
+     "drums beat at 1 for 4 {",
+     "  pattern kick:x...x...x...x...",
+     "}",
+     "",
+     "mixer console {",
+     "  inputs 2",
+     "  gains \"0 -3\"",
+     "  from bass.audio -> audio2",
+     "}",
+     "",
+     "master out {",
+     "  from console.audio -> audio",
+     "}",
+     ""
+    ],
+    "selection": {
+     "kind": "block",
+     "names": [
+      "bass"
+     ]
+    }
+   }
+  },
+  {
+   "name": "a sound stays on the strip it has",
+   "op": {
+    "type": "route.track",
+    "block": "bass",
+    "to": 0
+   },
+   "text": [
+    "composition \"n\" { ample 4  tempo 120  master-seed 1 }",
+    "",
+    "midi-clip bassClip at 1 for 4 {",
+    "  melody \"a2:4 f2:4 c3:4 g2:4\"",
+    "}",
+    "",
+    "synth bass at 1 for 4 {",
+    "  wave saw",
+    "  from bassClip.notes -> notes",
+    "}",
+    "",
+    "drums beat at 1 for 4 {",
+    "  pattern kick:x...x...x...x...",
+    "}",
+    "",
+    "mixer console {",
+    "  inputs 2",
+    "  gains \"-3 0\"",
+    "  from bass.audio -> audio1",
+    "  from beat.audio -> audio2",
+    "}",
+    "",
+    "master out {",
+    "  from console.audio -> audio",
+    "}",
+    ""
+   ],
+   "result": {
+    "same": true,
+    "selection": {
+     "kind": "block",
+     "names": [
+      "bass"
+     ]
+    }
+   }
+  },
+  {
+   "name": "a sound behind an effect: the effect goes to the other strip",
+   "op": {
+    "type": "route.track",
+    "block": "bass",
+    "to": 1
+   },
+   "text": [
+    "composition \"n\" { ample 4  tempo 120  master-seed 1 }",
+    "",
+    "midi-clip bassClip at 1 for 4 {",
+    "  melody \"a2:4 f2:4 c3:4 g2:4\"",
+    "}",
+    "",
+    "synth bass at 1 for 4 {",
+    "  wave saw",
+    "  from bassClip.notes -> notes",
+    "}",
+    "",
+    "drums beat at 1 for 4 {",
+    "  pattern kick:x...x...x...x...",
+    "}",
+    "",
+    "width wide {",
+    "  from bass.audio -> audio",
+    "}",
+    "",
+    "mixer console {",
+    "  inputs 2",
+    "  gains \"-3 0\"",
+    "  from wide.audio -> audio1",
+    "  from beat.audio -> audio2",
+    "}",
+    "",
+    "master out {",
+    "  from console.audio -> audio",
+    "}",
+    ""
+   ],
+   "result": {
+    "text": [
+     "composition \"n\" { ample 4  tempo 120  master-seed 1 }",
+     "",
+     "midi-clip bassClip at 1 for 4 {",
+     "  melody \"a2:4 f2:4 c3:4 g2:4\"",
+     "}",
+     "",
+     "synth bass at 1 for 4 {",
+     "  wave saw",
+     "  from bassClip.notes -> notes",
+     "}",
+     "",
+     "drums beat at 1 for 4 {",
+     "  pattern kick:x...x...x...x...",
+     "}",
+     "",
+     "width wide {",
+     "  from bass.audio -> audio",
+     "}",
+     "",
+     "mixer console {",
+     "  inputs 2",
+     "  gains \"0 -3\"",
+     "  from wide.audio -> audio2",
+     "  from beat.audio -> audio1",
+     "}",
+     "",
+     "master out {",
+     "  from console.audio -> audio",
+     "}",
+     ""
+    ],
+    "selection": {
+     "kind": "block",
+     "names": [
+      "bass"
+     ]
+    }
+   }
+  },
+  {
+   "name": "a sound is taken off its strip",
+   "op": {
+    "type": "route.track",
+    "block": "beat",
+    "off": true
+   },
+   "text": [
+    "composition \"n\" { ample 4  tempo 120  master-seed 1 }",
+    "",
+    "midi-clip bassClip at 1 for 4 {",
+    "  melody \"a2:4 f2:4 c3:4 g2:4\"",
+    "}",
+    "",
+    "synth bass at 1 for 4 {",
+    "  wave saw",
+    "  from bassClip.notes -> notes",
+    "}",
+    "",
+    "drums beat at 1 for 4 {",
+    "  pattern kick:x...x...x...x...",
+    "}",
+    "",
+    "mixer console {",
+    "  inputs 2",
+    "  gains \"-3 0\"",
+    "  from bass.audio -> audio1",
+    "  from beat.audio -> audio2",
+    "}",
+    "",
+    "master out {",
+    "  from console.audio -> audio",
+    "}",
+    ""
+   ],
+   "result": {
+    "text": [
+     "composition \"n\" { ample 4  tempo 120  master-seed 1 }",
+     "",
+     "midi-clip bassClip at 1 for 4 {",
+     "  melody \"a2:4 f2:4 c3:4 g2:4\"",
+     "}",
+     "",
+     "synth bass at 1 for 4 {",
+     "  wave saw",
+     "  from bassClip.notes -> notes",
+     "}",
+     "",
+     "drums beat at 1 for 4 {",
+     "  pattern kick:x...x...x...x...",
+     "}",
+     "",
+     "mixer console {",
+     "  inputs 2",
+     "  gains \"-3 0\"",
+     "  from bass.audio -> audio1",
+     "}",
+     "",
+     "master out {",
+     "  from console.audio -> audio",
+     "}",
+     ""
+    ],
+    "selection": {
+     "kind": "block",
+     "names": [
+      "beat"
+     ]
+    }
+   }
+  },
+  {
+   "name": "a sound without a strip that is taken off stays as it is",
+   "op": {
+    "type": "route.track",
+    "block": "beat",
+    "off": true
+   },
+   "text": [
+    "composition \"n\" { ample 4  tempo 120  master-seed 1 }",
+    "",
+    "midi-clip bassClip at 1 for 4 {",
+    "  melody \"a2:4 f2:4 c3:4 g2:4\"",
+    "}",
+    "",
+    "synth bass at 1 for 4 {",
+    "  wave saw",
+    "  from bassClip.notes -> notes",
+    "}",
+    "",
+    "drums beat at 1 for 4 {",
+    "  pattern kick:x...x...x...x...",
+    "}",
+    "",
+    "mixer console {",
+    "  inputs 2",
+    "  gains \"-3 0\"",
+    "  from bass.audio -> audio1",
+    "}",
+    "",
+    "master out {",
+    "  from console.audio -> audio",
+    "}",
+    ""
+   ],
+   "result": {
+    "same": true
+   }
+  },
+  {
+   "name": "a song without a mixer: a sound that is not connected plays into the master",
+   "op": {
+    "type": "route.track",
+    "block": "beat",
+    "to": 2
+   },
+   "text": [
+    "composition \"n\" { ample 4  tempo 120  master-seed 1 }",
+    "",
+    "midi-clip bassClip at 1 for 4 {",
+    "  melody \"a2:4 f2:4 c3:4 g2:4\"",
+    "}",
+    "",
+    "synth bass at 1 for 4 {",
+    "  wave saw",
+    "  from bassClip.notes -> notes",
+    "}",
+    "",
+    "drums beat at 1 for 4 {",
+    "  pattern kick:x...x...x...x...",
+    "}",
+    "",
+    "master out {",
+    "}",
+    ""
+   ],
+   "result": {
+    "text": [
+     "composition \"n\" { ample 4  tempo 120  master-seed 1 }",
+     "",
+     "midi-clip bassClip at 1 for 4 {",
+     "  melody \"a2:4 f2:4 c3:4 g2:4\"",
+     "}",
+     "",
+     "synth bass at 1 for 4 {",
+     "  wave saw",
+     "  from bassClip.notes -> notes",
+     "}",
+     "",
+     "drums beat at 1 for 4 {",
+     "  pattern kick:x...x...x...x...",
+     "}",
+     "",
+     "master out {",
+     "  from beat.audio -> audio",
+     "}",
+     ""
+    ],
+    "selection": {
+     "kind": "block",
+     "names": [
+      "beat"
+     ]
+    }
+   }
+  },
+  {
+   "name": "a song without a mixer: a sound that plays into the master stays there",
+   "op": {
+    "type": "route.track",
+    "block": "bass",
+    "to": 2
+   },
+   "text": [
+    "composition \"n\" { ample 4  tempo 120  master-seed 1 }",
+    "",
+    "midi-clip bassClip at 1 for 4 {",
+    "  melody \"a2:4 f2:4 c3:4 g2:4\"",
+    "}",
+    "",
+    "synth bass at 1 for 4 {",
+    "  wave saw",
+    "  from bassClip.notes -> notes",
+    "}",
+    "",
+    "drums beat at 1 for 4 {",
+    "  pattern kick:x...x...x...x...",
+    "}",
+    "",
+    "master out {",
+    "  from bass.audio -> audio",
+    "}",
+    ""
+   ],
+   "result": {
+    "same": true,
+    "selection": {
+     "kind": "block",
+     "names": [
+      "bass"
+     ]
+    }
+   }
+  },
+  {
+   "name": "a song without a mixer whose master plays another sound has no strip to give",
+   "op": {
+    "type": "route.track",
+    "block": "beat",
+    "to": 0
+   },
+   "text": [
+    "composition \"n\" { ample 4  tempo 120  master-seed 1 }",
+    "",
+    "midi-clip bassClip at 1 for 4 {",
+    "  melody \"a2:4 f2:4 c3:4 g2:4\"",
+    "}",
+    "",
+    "synth bass at 1 for 4 {",
+    "  wave saw",
+    "  from bassClip.notes -> notes",
+    "}",
+    "",
+    "drums beat at 1 for 4 {",
+    "  pattern kick:x...x...x...x...",
+    "}",
+    "",
+    "master out {",
+    "  from bass.audio -> audio",
+    "}",
+    ""
+   ],
+   "result": {
+    "error": "out plays bass already and the song has no mixer. Put a mixer in front of out."
+   }
+  },
+  {
+   "name": "a strip past the sixteenth is refused, also for a sound without a strip",
+   "op": {
+    "type": "route.track",
+    "block": "beat",
+    "to": 16
+   },
+   "text": [
+    "composition \"n\" { ample 4  tempo 120  master-seed 1 }",
+    "",
+    "midi-clip bassClip at 1 for 4 {",
+    "  melody \"a2:4 f2:4 c3:4 g2:4\"",
+    "}",
+    "",
+    "synth bass at 1 for 4 {",
+    "  wave saw",
+    "  from bassClip.notes -> notes",
+    "}",
+    "",
+    "drums beat at 1 for 4 {",
+    "  pattern kick:x...x...x...x...",
+    "}",
+    "",
+    "mixer console {",
+    "  inputs 2",
+    "  gains \"-3 0\"",
+    "  from bass.audio -> audio1",
+    "}",
+    "",
+    "master out {",
+    "  from console.audio -> audio",
+    "}",
+    ""
+   ],
+   "result": {
+    "error": "A mixer has the inputs 1 to 16."
+   }
+  },
+  {
+   "name": "a mixer without a free strip keeps the sound where it is",
+   "op": {
+    "type": "route.track",
+    "block": "bass"
+   },
+   "text": [
+    "composition \"n\" { ample 4  tempo 120  master-seed 1 }",
+    "",
+    "midi-clip bassClip at 1 for 4 {",
+    "  melody \"a2:4 f2:4 c3:4 g2:4\"",
+    "}",
+    "",
+    "synth bass at 1 for 4 {",
+    "  wave saw",
+    "  from bassClip.notes -> notes",
+    "}",
+    "",
+    "drums beat at 1 for 4 {",
+    "  pattern kick:x...x...x...x...",
+    "}",
+    "",
+    "mixer console {",
+    "  inputs 16",
+    "  from bass.audio -> audio1",
+    "  from bass.audio -> audio2",
+    "  from bass.audio -> audio3",
+    "  from bass.audio -> audio4",
+    "  from bass.audio -> audio5",
+    "  from bass.audio -> audio6",
+    "  from bass.audio -> audio7",
+    "  from bass.audio -> audio8",
+    "  from bass.audio -> audio9",
+    "  from bass.audio -> audio10",
+    "  from bass.audio -> audio11",
+    "  from bass.audio -> audio12",
+    "  from bass.audio -> audio13",
+    "  from bass.audio -> audio14",
+    "  from bass.audio -> audio15",
+    "  from bass.audio -> audio16",
+    "}",
+    "",
+    "master out {",
+    "  from console.audio -> audio",
+    "}",
+    ""
+   ],
+   "result": {
+    "error": "Every input of console is taken."
+   }
+  },
+  {
+   "name": "an effect gets no strip of its own",
+   "op": {
+    "type": "route.track",
+    "block": "wide",
+    "to": 1
+   },
+   "text": [
+    "composition \"n\" { ample 4  tempo 120  master-seed 1 }",
+    "",
+    "midi-clip bassClip at 1 for 4 {",
+    "  melody \"a2:4 f2:4 c3:4 g2:4\"",
+    "}",
+    "",
+    "synth bass at 1 for 4 {",
+    "  wave saw",
+    "  from bassClip.notes -> notes",
+    "}",
+    "",
+    "drums beat at 1 for 4 {",
+    "  pattern kick:x...x...x...x...",
+    "}",
+    "",
+    "width wide {",
+    "}",
+    "",
+    "mixer console {",
+    "  inputs 2",
+    "  gains \"-3 0\"",
+    "  from beat.audio -> audio1",
+    "}",
+    "",
+    "master out {",
+    "  from console.audio -> audio",
+    "}",
+    ""
+   ],
+   "result": {
+    "error": "wide works on the sound of another block: put it behind that block."
+   }
+  },
+  {
+   "name": "a block that is not there has no strip",
+   "op": {
+    "type": "route.track",
+    "block": "gone",
+    "to": 0
+   },
+   "text": [
+    "composition \"n\" { ample 4  tempo 120  master-seed 1 }",
+    "",
+    "midi-clip bassClip at 1 for 4 {",
+    "  melody \"a2:4 f2:4 c3:4 g2:4\"",
+    "}",
+    "",
+    "synth bass at 1 for 4 {",
+    "  wave saw",
+    "  from bassClip.notes -> notes",
+    "}",
+    "",
+    "drums beat at 1 for 4 {",
+    "  pattern kick:x...x...x...x...",
+    "}",
+    "",
+    "mixer console {",
+    "  inputs 2",
+    "  gains \"-3 0\"",
+    "  from bass.audio -> audio1",
+    "}",
+    "",
+    "master out {",
+    "  from console.audio -> audio",
+    "}",
+    ""
+   ],
+   "result": {
+    "error": "There is no block named \"gone\"."
+   }
+  },
+  {
+   "name": "a sound file is added with its file, its bars and its place",
+   "op": {
+    "type": "block.add",
+    "blockType": "import-audio",
+    "name": "ping",
+    "values": [
+     {
+      "name": "file",
+      "value": "samples/ping.wav"
+     }
+    ],
+    "at": 9,
+    "bars": 2,
+    "x": 40,
+    "y": 80
+   },
+   "text": [
+    "composition \"n\" { ample 4  tempo 120  master-seed 1 }",
+    "",
+    "mixer console {",
+    "  inputs 2",
+    "}",
+    "",
+    "master out {",
+    "  from console.audio -> audio",
+    "}",
+    ""
+   ],
+   "result": {
+    "text": [
+     "composition \"n\" { ample 4  tempo 120  master-seed 1 }",
+     "",
+     "mixer console {",
+     "  inputs 2",
+     "}",
+     "",
+     "master out {",
+     "  from console.audio -> audio",
+     "}",
+     "import-audio ping at 9 for 2 {",
+     "  loop off",
+     "  crossfade_curve equal-power",
+     "  fingerprint content",
+     "  channels auto",
+     "  math exact",
+     "  file samples/ping.wav",
+     "}",
+     "layout ping 40 80",
+     ""
+    ],
+    "selection": {
+     "kind": "block",
+     "names": [
+      "ping"
+     ]
+    }
+   }
+  },
+  {
+   "name": "a type that is not there is not added",
+   "op": {
+    "type": "block.add",
+    "blockType": "nope"
+   },
+   "text": [
+    "composition \"n\" { ample 4  tempo 120  master-seed 1 }",
+    "",
+    "mixer console {",
+    "  inputs 2",
+    "}",
+    "",
+    "master out {",
+    "  from console.audio -> audio",
+    "}",
+    ""
+   ],
+   "result": {
+    "error": "Unknown block type \"nope\"."
+   }
+  },
+  {
+   "name": "a name that is taken is refused",
+   "op": {
+    "type": "block.add",
+    "blockType": "drums",
+    "name": "out"
+   },
+   "text": [
+    "composition \"n\" { ample 4  tempo 120  master-seed 1 }",
+    "",
+    "mixer console {",
+    "  inputs 2",
+    "}",
+    "",
+    "master out {",
+    "  from console.audio -> audio",
+    "}",
+    ""
+   ],
+   "result": {
+    "error": "Two blocks would be called \"out\"."
+   }
+  }
+ ]
+}

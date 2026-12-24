@@ -3,6 +3,7 @@
 // from the browser twin of the engine (renderDrumVoice of drumVoiceOf), the same voice the build plays.
 import { api } from '../../api.js';
 import { S, applyText, flat } from '../../store.js';
+import { placesOfBlock } from '../../song-time.js';
 import { ask, el, toast } from '../../ui.js';
 import { DRUM_VOICE_PRESETS, drumPattern, drumVoiceOf, renderDrumVoice } from '../../../lib/drum-voice.mjs';
 import { blockVoices, defaultPath, drumVoiceActions, embedVoices, extractVoices, isPath } from '../../../lib/drum-voice-file.mjs';
@@ -34,7 +35,7 @@ function stepRow(context, name, spec, M) {
   });
   const title = 'Plays the voice on the steps that are on (sixteenths at the song tempo); the steps are not saved in the song.';
   const playPattern = el('button', { type: 'button', textContent: 'Play pattern', disabled: !spec, title });
-  playPattern.onclick = () => play(Float32Array.from(drumPattern(renderDrumVoice(spec, 127, RATE, 1n, M), steps, Number(S.doc?.project?.tempo) || 120, RATE)));
+  playPattern.onclick = () => play(Float32Array.from(drumPattern(renderDrumVoice(spec, 127, RATE, 1n, M), steps, placesOfBlock(context.block).tempoAt(1), RATE)));
   return el('div', { className: 'drum-voice-steps', role: 'group', 'aria-label': `Step row of ${name}` }, [...buttons, playPattern]);
 }
 

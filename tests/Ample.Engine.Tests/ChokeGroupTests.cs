@@ -119,6 +119,7 @@ public sealed class ChokeGroupTests : IDisposable
     }
 
     [Fact]
+    [Trait("Speed", "Slow")]
     public async Task Two_hats_in_one_group_cut_each_other_at_the_sample_where_the_cutting_note_starts()
     {
         (_, BuildEngine engine, Takebank bank) = await RigAsync();

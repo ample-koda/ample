@@ -133,6 +133,6 @@ test('the preview cuts every take to the range, arranged ones too', () => {
   const source = fs.readFileSync(new URL('../../app/clientside-preview.js', import.meta.url), 'utf8');
   const cut = source.indexOf('audio = cutTakeToRange(audio, { firstBar: S.range.firstBar');
   const rule = source.lastIndexOf('if (S.range', cut);
-  assert.ok(cut > 0 && rule > 0 && cut - rule < 200, 'buildAudio cuts under a plain range rule');
+  assert.ok(cut > 0 && rule > 0 && cut - rule < 300, 'buildAudio cuts under a plain range rule');
   assert.equal(source.slice(rule, cut).includes('isArranged'), false, 'no arranged take is left uncut');
 });

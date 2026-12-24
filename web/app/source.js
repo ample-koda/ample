@@ -20,7 +20,7 @@ import { api } from './api.js';
 import { putWorkingCopy as putWorkingCopyOf } from '../lib/working-copy.mjs';
 import { FORMAT_STALE_MESSAGE, formatStillApplies } from '../lib/source-guards.mjs';
 import { $, ask, el, showMenu, toast } from './ui.js';
-import { S, applyText, edit, flat, forgetWork, notify, notifySelection, readOnly, refreshActiveModule, refreshInputs, select, setBeforeSave, subscribe } from './store.js';
+import { S, applyText, edit, flat, isThrownAway, notify, notifySelection, openedAgain, readOnly, refreshActiveModule, refreshInputs, select, setBeforeSave, subscribe, throwAway } from './store.js';
 import { LspClient } from './lsp.js';
 import { registerView, setView, V } from './views.js';
 import { focusNode, showConnectionContextMenu } from './canvas.js';
@@ -39,14 +39,17 @@ import { beforeSave, createSaveControl, refreshSaveControls, typedProbe } from '
 import { resolveTypedConflict } from './typed-conflict.js';
 import { seqDiagnostics } from '../lib/seq-diagnostics.mjs';
 import { missingFileDiagnostics, toLspDiagnostic } from '../lib/file-refs.mjs';
-import { getRecoveryDraft, listRecoveryDrafts, removeRecoveryDraft, saveRecoveryDraft } from '../lib/recovery-drafts.mjs';
+import { getRecoveryDraft, isOvertaken, listRecoveryDrafts, removeRecoveryDraft, saveRecoveryDraft } from '../lib/recovery-drafts.mjs';
 import { wordRangeBefore } from '../lib/word-range.mjs';
 import { consumeRecoveryAcceptance } from '../lib/work-state.mjs';
 import { recentFilePaths, rememberRecentFile } from './recent-files.js';
 import { diffHunks, diffStats, lineDiff } from './diff.js';
 import { barBeats } from '../lib/meter.mjs';
+import { SongPlaces } from '../lib/song-places.mjs';
+import { originOf, songChanges, songPlaces } from './song-time.js';
 import { instrumentOf, valueDetails } from '../lib/value-hover.mjs';
 import { songVersion } from '../lib/drum-grid.mjs';
+import { checkOutput, ignoreHereEdits, ignoreKey, severityName } from '../lib/source-ignore.mjs';
 
 const SE = { file: null, textFile: null, shownFor: null, text: '', orig: '', edit: true, diags: [], lsp: null, files: [], ctrl: false, comp: null, timer: 0, loadedFor: '', fontSize: 12 };
 let sourceParseTimer = 0, sourceParseSeq = 0;
@@ -55,7 +58,7 @@ const escH = (s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g,
 const isSong = () => SE.file === S.path;
 /** Whether the editor shows the song itself (Koda's suggestion is drawn only then). */
 export const editorShowsSong = () => isSong();
-const isEditableSourceFile = (path) => path === 'ample.lock' || /\.(?:module|amplec|lyr|amplelrc|lrc|chords|txt|md|csv|json|seq|ampleseq)$/i.test(path);
+const isEditableSourceFile = (path) => path === 'ample.lock' || /\.(?:module|amplec|lyr|amplelrc|lrc|chords|txt|md|csv|json|seq|ampleseq|ampletracker)$/i.test(path);
 
 /** The selected lines of the editor (null without a selection); taken at once, because opening a menu or a dialog moves the focus away from the text. */
 function editorSelection() {
@@ -271,6 +274,7 @@ function scheduleSourceSync() {
         const doc = await applyText(text);
         if (!doc || sequence !== sourceParseSeq || text !== $('#se-ta')?.value) return;
         SE.syncedText = text;
+        draftApplied(text);
       }
       syncSourceCursor();
     } catch { /* Diagnostics own invalid/incomplete source; a later edit retries the parse. */ }
@@ -299,11 +303,35 @@ let draftTimer = 0;
 function saveSourceDraft() {
   clearTimeout(draftTimer);
   const text = $('#se-ta')?.value ?? SE.text;
-  if (!SE.file || SE.textFile !== SE.file || SE.shownFor !== SE.file || !SE.edit || text === SE.orig || S.peek) return;
-  try { saveRecoveryDraft(localStorage, S.project?.id || '', SE.file, text, SE.orig, Date.now()); } catch { /* storage can be full */ }
+  if (!SE.file || SE.textFile !== SE.file || SE.shownFor !== SE.file || !SE.edit || text === SE.orig || S.peek || isThrownAway(SE.file)) return;
+  try { saveRecoveryDraft(localStorage, S.project?.id || '', SE.file, text, SE.orig, Date.now(), isSong() && text === S.doc?.text ? S.project?.opening : ''); } catch { /* storage can be full */ }
+}
+/** The working copy of the song has the typed text now. Its draft says so: when the song is another one later (an undo), the draft is old and not unsaved work. */
+function draftApplied(text) {
+  SE.appliedText = text;
+  const project = S.project?.id || '', draft = getRecoveryDraft(localStorage, project, SE.file);
+  if (!draft) return;
+  try { saveRecoveryDraft(localStorage, project, SE.file, text, draft.baseText, Date.now(), S.project?.opening); } catch { /* storage can be full */ }
 }
 function saveSourceDraftSoon() { clearTimeout(draftTimer); draftTimer = setTimeout(saveSourceDraft, 250); }
 function clearSourceDraft(path) { try { removeRecoveryDraft(localStorage, S.project?.id || '', path); } catch { /* local storage can be unavailable */ } }
+/** Stops what goes on by itself a moment after typing: keeping the draft, and bringing the text into the song. */
+function stopTyped() {
+  sourceParseSeq++;
+  clearTimeout(draftTimer);
+  clearTimeout(sourceParseTimer);
+  clearTimeout(syncTimer);
+}
+/** The person threw away what was typed in a file: the draft goes, and the editor does not hold the text any more, or the next save of a draft would bring it back. */
+function dropTyped(path) {
+  if (SE.file === path) {
+    stopTyped();
+    SE.text = SE.orig;
+    const ta = $('#se-ta');
+    if (ta) ta.value = SE.orig;
+  }
+  clearSourceDraft(path);
+}
 export async function saveRecoveryDraftsForCheckpoint() {
   saveSourceDraft();
   const drafts = listRecoveryDrafts(localStorage, S.project?.id || '');
@@ -314,6 +342,7 @@ export async function saveRecoveryDraftsForCheckpoint() {
     if (/\.amplet$/i.test(draft.path)) {
       let current;
       try { current = await api.get(`/api/doc?path=${encodeURIComponent(draft.path)}`); } catch (e) { if (/There is no file/.test(e.message)) continue; throw e; }   // moved or removed file: its draft stays, the checkpoint goes on
+      if (isOvertaken(draft, S.project?.opening, current.text)) { clearSourceDraft(draft.path); continue; }
       if (current.text !== draft.baseText && current.text !== draft.text) { conflicts.push(draft.path); continue; }   // asked below, once for all of them
       pending.push({ draft, current, kind: 'song' });
     } else if (/^modules\/.*\.module$/i.test(draft.path)) {
@@ -335,7 +364,7 @@ export async function saveRecoveryDraftsForCheckpoint() {
       { label: 'Cancel', value: undefined },
     ]);
     if (!choice) throw new Error('Checkpoint cancelled: review those files first.');
-    if (choice === 'discard') for (const path of conflicts) clearSourceDraft(path);
+    if (choice === 'discard') conflicts.forEach(dropTyped);
   }
   for (const { draft, current, kind } of pending) {
     if (kind === 'song') {
@@ -354,7 +383,10 @@ export async function saveRecoveryDraftsForCheckpoint() {
 async function recoverSourceDraft(path, savedText) {
   const draft = getRecoveryDraft(localStorage, S.project?.id || '', path);
   const accepted = consumeRecoveryAcceptance(localStorage, S.project?.id || '', path, 'source', draft?.updated, savedText);
-  if (!draft || typeof draft.text !== 'string' || draft.text === savedText) { if (draft) clearSourceDraft(path); return savedText; }
+  if (!draft || typeof draft.text !== 'string' || draft.text === savedText || isOvertaken(draft, S.project?.opening, savedText)) {
+    if (draft) clearSourceDraft(path);
+    return savedText;
+  }
   if (accepted) return draft.text;
   // no question: the unsaved text of this browser is what opens (marked unsaved); save it, or close the tab to discard it
   toast(`Your unsaved changes in ${path.split('/').pop()} (${new Date(draft.updated).toLocaleString()}) are back. Save them, or close the tab to discard them.`);
@@ -435,7 +467,7 @@ async function confirmEditorSwitch(path) {
     return true;
   }
   if (choice === 'keep') { saveSourceDraft(); return true; }
-  if (choice === 'discard') { clearSourceDraft(SE.file); return true; }
+  if (choice === 'discard') { dropTyped(SE.file); return true; }
   return false;
 }
 addEventListener('pagehide', saveSourceDraft);
@@ -466,15 +498,17 @@ async function loadFileNow(file, stillWanted) {
   SE.shownFor = null;   // the text area still holds the text of the file that was shown before, until the view is drawn
   SE.edit = file !== 'ample.lock';
   SE.text = drafted;
+  SE.appliedText = null;
   SE.orig = saved;
   if (song) {
-    SE.syncedText = drafted;
+    SE.syncedText = drafted === saved ? saved : null;   // a draft that came back is not in the song yet: the song does not write over it
     const errorCount = (S.doc.diagnostics || []).filter((diagnostic) => diagnostic.severity === 'error').length;
     if (errorCount) S.sourceEditMessage = `Properties are hidden while the source has ${errorCount} error${errorCount === 1 ? '' : 's'}. Fix the code to sync the block view.`;
   } else if (!module && drafted !== saved) {
     putWorkingCopyOf(api, file, drafted).catch(() => {});   // the version it read goes with the text (#2729)
   }
   SE.textFile = file;
+  if (!song) openedAgain(file);
   rememberRecentFile(file);
   SE.diags = []; SE.allDiags = [];
   if (isSong()) {
@@ -760,7 +794,7 @@ function buildSwitcher() {
 }
 
 
-const sev = (d) => (d.severity === 1 ? 'error' : d.severity === 2 ? 'warning' : 'info');
+const sev = (d) => severityName(d.severity);
 const errCount = () => SE.diags.filter((d) => d.severity === 1).length;
 
 function renderProblems() {
@@ -962,17 +996,19 @@ export async function showBuildError(name) {
   gotoLine((at !== undefined ? Number(at) : item.line) + 1);
 }
 
-/** The "at X for Y" of a block header (bars): where it is in the text and the times in seconds, from the tempo of the song (4 beats a bar). */
+/** The "at X for Y" of a block header (bars): where it is in the text and the times in seconds, by the clock of the song. */
 // type name class[@version]: a component type has dots (koda.notes.echoNotes) and a class without a version (stable) is allowed
 const BLOCK_HEAD = /^\s*[A-Za-z][\w.-]*\s+[A-Za-z][\w-]*\s+[A-Za-z][\w-]*(?:@[\d.]+)?\s/;
 function timeSpanIn(line) {
   if (!BLOCK_HEAD.test(line)) return null;
   const m = /\bat\s+(\d+(?:\.\d+)?)\s+for\s+(\d+(?:\.\d+)?)\b/.exec(line);
   if (!m) return null;
-  const at = Number(m[1]), len = Number(m[2]), spb = (barBeats() * 60) / (songTempo() || 120);
+  const at = Number(m[1]), len = Number(m[2]), places = placesOfText();
   const sec = (x) => { const v = Math.round(x * 10) / 10; const t = `${v} s`; return v >= 60 ? `${t} (${Math.floor(v / 60)}:${String(Math.round(v % 60)).padStart(2, '0')})` : t; };
-  return { s: m.index, e: m.index + m[0].length, text: `start ${sec((at - 1) * spb)} · end ${sec((at - 1 + len) * spb)} · duration ${sec(len * spb)}` };
+  return { s: m.index, e: m.index + m[0].length, text: `start ${sec(places.secondsAt(at))} · end ${sec(places.secondsAt(at + len))} · duration ${sec(places.lengthOf(at, len))}` };
 }
+/** The places of the song: with one tempo from what is typed in the project line, with later tempos or meters as the song was last read. */
+const placesOfText = () => (songChanges() ? songPlaces() : new SongPlaces({ tempo: songTempo() || 120, beatsPerBar: barBeats() }));
 /** The tempo as typed in the project line of the text (what is typed counts at once), else the one the song was last read with. */
 const songTempo = () => Number(new RegExp('^(?:composition|project)\\s[^{]*{[^}]*\\btempo\\s+(\\d+(?:\\.\\d+)?)', 'm').exec(SE.text || '')?.[1]) || Number(S.doc?.project?.tempo) || 0;
 /* ---------- the tooltip of what is under the pointer: a helper or built-in with its signature, doc comment and parameters (a tap on a touch screen) ---------- */
@@ -1040,11 +1076,12 @@ function offlineValueDetail(lineNo, hit, text) {
     return p ? { unit: p.unit ?? null, units: p.units ?? null, min: p.min ?? null, max: p.max ?? null } : null;
   });
   const param = (name) => owner?.parameters?.find((q) => q.name === name)?.value ?? null;
-  const graph = flat(), beatsPerBar = barBeats();
+  const graph = flat(), start = originOf(graph.nodes.find((n) => n.id === owner?.name));
+  const beatsPerBar = songChanges() ? songPlaces().beatsIn(start) : barBeats(), tempo = songChanges() ? songPlaces().tempoAt(start) : songTempo() || null;
   const blocks = graph.nodes.map((n) => ({ name: n.id, type: n.tpl, froms: graph.links.filter((l) => l.to === n.id).map((l) => l.from) }));
   const self = owner && blocks.find((b) => b.name === owner.name);
   return valueDetails(text, Math.min(text.length, hit.start + 1), {
-    blockType: owner?.type ?? null, unitOf, version: songVersion(S.doc?.project), blockName: owner?.name ?? null, tempo: songTempo() || null, beatsPerBar,
+    blockType: owner?.type ?? null, unitOf, version: songVersion(S.doc?.project), blockName: owner?.name ?? null, tempo, beatsPerBar,
     stepsPerBar: Number(param('steps')) || Math.round(4 * beatsPerBar), kit: param('kit'), pattern: param('pattern'),
     instrument: self ? instrumentOf(blocks, (type) => S.tpl?.[type] ?? null, self) : null,
   });
@@ -1319,8 +1356,9 @@ function showCheck() {
 }
 
 function showCli() {
-  const text = SE.diags.map((d) => `${SE.file}:${d.range.start.line + 1}:${d.range.start.character + 1}: ${sev(d)} ${d.code} ${d.message.split('\n')[0]}`).join('\n') || `${SE.file}: no problems`;
-  ask('ample check', 'This is what the command line tool prints for this text.', [{ label: 'Close', value: true, primary: true }], [el('pre', { textContent: text, style: 'width:100%;max-height:260px;overflow:auto;font:12px ui-monospace,Consolas,monospace' })]);
+  const text = checkOutput(SE.file, SE.diags), close = [{ label: 'Close', value: true, primary: true }];
+  const about = 'This is what the command line tool prints for this text.';
+  ask('ample check', about, close, [el('pre', { textContent: text, style: 'width:100%;max-height:260px;overflow:auto;font:12px ui-monospace,Consolas,monospace' })]);
 }
 
 /* ---------- moving around ---------- */
@@ -1448,7 +1486,7 @@ async function openFileLink(path) {
 }
 
 export async function openProjectTextFile(path, stillWanted) {
-  const files = await api.get('/api/project/files');
+  const files = await api.fresh('/api/project/files');   // the file can be newer than a list that is on its way
   if (!stillWanted()) return false;
   SE.files = files;
   if (!SE.files.some((file) => file.path === path) || (!isEditableSourceFile(path) && !/\.amplet$/i.test(path))) { toast(`${path} is not an editable text file.`); return false; }
@@ -1569,6 +1607,7 @@ export async function apply() {
     if (SE.lsp) { await SE.lsp.change(SE.text); await new Promise((r) => setTimeout(r, 150)); }
     const doc = await applyText(SE.text);
     if (!doc) return false;
+    draftApplied(SE.text);
     SE.orig = SE.text;
     SE.syncedText = SE.text;
     toast(errCount() ? `Applied to the working copy with ${errCount()} error(s): the blocks with errors are marked red.` : 'Applied to the working copy (not saved: Save makes a revision).');
@@ -1609,11 +1648,7 @@ export async function openModuleSource() {
 async function revert() {
   if (!(await ask('Revert file', `Throw away your changes to ${SE.file} and go back to the saved text?`, [{ label: 'Revert', value: true, primary: true }, { label: 'Keep editing', value: false }]))) return;
   // the working copy on the server holds what was applied (the song stays changed and dirty): it goes back to the saved file there first
-  const route = isSong() ? '/api/doc/revert' : '/api/wc/revert';
-  try { await api.post(route, { path: SE.file }); } catch (e) { toast(e.message || String(e)); return; }
-  clearSourceDraft(SE.file);
-  if (isSong()) forgetWork(SE.file);
-  if (isSong()) await (await import('./store.js')).reloadDoc();
+  try { await throwAway(SE.file, { song: isSong() }); } catch (e) { toast(e.message || String(e)); return; }
   SE.text = isSong() ? S.doc?.text || SE.orig : SE.orig;
   SE.orig = SE.text;
   SE.syncedText = SE.text;
@@ -1627,7 +1662,7 @@ async function revert() {
 
 /** What the person told AMPLE to stop showing in this browser until the page is reloaded: path, code and the text of the line. The song is not changed. */
 const ignoredThisSession = new Set();
-const lineKey = (d) => `${S.path}|${typeof d.code === 'object' ? d.code?.value : d.code}|${(lines(SE.text)[d.range.start.line] || '').trim()}`;
+const lineKey = (d) => `${S.path}|${ignoreKey(d, SE.text)}`;
 
 /** The files that the song names and the project does not have, found in the text and not after a build: errors like those of the server, with the near file as a quick fix (web/lib/file-refs.mjs). */
 function fileDiagnostics() {
@@ -1669,20 +1704,9 @@ function ignoreThisSession(diags) {
 
 /** Writes "# ample-ignore CODE" so the song says it knows: at the end of the line, or on the line above for a block header (a header cannot end with a comment). */
 function suppressHere(lineIndex, diags) {
-  const text = lines(SE.text)[lineIndex] ?? '';
-  const codes = [...new Set(diags.map((d) => String(typeof d.code === 'object' ? d.code?.value : d.code)).filter(Boolean))];
-  if (!codes.length) return;
-  const edits = [];
-  if (/^\S.*\{\s*$/.test(text)) {
-    const above = lines(SE.text)[lineIndex - 1] ?? '';
-    if (lineIndex > 0 && /^\s*#\s*ample-ignore\s+/.test(above)) edits.push({ range: { start: { line: lineIndex - 1, character: above.trimEnd().length }, end: { line: lineIndex - 1, character: above.length } }, newText: ', ' + codes.join(', ') });
-    else edits.push({ range: { start: { line: lineIndex, character: 0 }, end: { line: lineIndex, character: 0 } }, newText: '# ample-ignore ' + codes.join(', ') + '\n' });
-  } else {
-    const hash = (() => { let inString = false; for (let k = 0; k < text.length; k++) { if (text[k] === '"') inString = !inString; else if (!inString && text[k] === '#' && !(k > 0 && /[A-Za-z0-9]/.test(text[k - 1]))) return k; } return -1; })();
-    if (hash >= 0 && /^#\s*ample-ignore\s+/.test(text.slice(hash))) edits.push({ range: { start: { line: lineIndex, character: text.trimEnd().length }, end: { line: lineIndex, character: text.length } }, newText: ', ' + codes.join(', ') });
-    else if (hash >= 0) edits.push({ range: { start: { line: lineIndex, character: hash }, end: { line: lineIndex, character: hash } }, newText: '# ample-ignore ' + codes.join(', ') + '  ' });   // before the comment that is there
-    else edits.push({ range: { start: { line: lineIndex, character: text.trimEnd().length }, end: { line: lineIndex, character: text.length } }, newText: '  # ample-ignore ' + codes.join(', ') });
-  }
+  const codes = [...new Set(diags.map((d) => String((typeof d.code === 'object' ? d.code?.value : d.code) ?? '')).filter(Boolean))];
+  const edits = ignoreHereEdits(SE.text, lineIndex, codes);
+  if (!edits.length) return;
   applyEdits(edits);
   hideErrTip();
   toast('Written as a comment: ' + codes.join(', ') + ' is ignored here. Undo takes it back.');
@@ -1787,7 +1811,7 @@ async function ghostAfterInput(e) {
   if (comment.startsWith('#') && !/^#\s+view\s+(?:group|size|pin)(?:\s|$)/.test(comment)) return;
   if (/^[\w@-]/.test(after)) return;
   const local = localCompletions(ta.value, line, before, ch);
-  const word = local?.word ?? wordBefore(before);
+  let word = local?.word ?? wordBefore(before);
   if (!word && !local?.allowEmpty) return;
   if (local?.kind === 'files') {
     if (local.items.length) { SE.comp = { items: local.items, from: local.from, line, idx: 0 }; drawComp(); }
@@ -1798,13 +1822,17 @@ async function ghostAfterInput(e) {
   let res;
   try { res = await editorCompletions(text, line, ch, local); } catch { return; }
   if (seq !== SE.ghostSeq || ta.value !== text || ta.selectionStart !== at) return;   // typed on meanwhile
+  word = typedFor(res.items, before, line) ?? word;
   const item = (res.items || []).find((i) => i.label.length > word.length && i.label.toLowerCase().startsWith(word.toLowerCase()));
   if (!item) return;
   SE.ghost = { item, word, line, ch };
-  const g = $('#se-ghost');
+  // where the caret is drawn: the line numbers stand inside the editor, so the place of the letters cannot be counted from its edge
+  const g = $('#se-ghost'), caret = getSelection()?.rangeCount ? getSelection().getRangeAt(0).getBoundingClientRect() : null, room = g.getBoundingClientRect();
+  if (!caret?.height) { hideGhost(); return; }
   g.textContent = '';
-  g.append(text.slice(0, at), el('span', { className: 'gh', textContent: item.label.slice(word.length) }));
-  g.scrollTop = ta.scrollTop; g.scrollLeft = ta.scrollLeft;
+  const place = `position:absolute;left:${caret.right - room.left}px;top:${caret.top - room.top}px;line-height:${caret.height}px`;
+  g.append(el('span', { className: 'gh', textContent: item.label.slice(word.length), style: place }));
+  $('#se-cm .cm-scroller')?.addEventListener('scroll', hideGhost, { once: true });
 }
 
 function acceptGhost() {
@@ -1812,6 +1840,12 @@ function acceptGhost() {
   hideGhost();
   SE.comp = { items: [item], from: ch - word.length, line, idx: 0 };
   pickComp();
+}
+
+/** What is typed of an item that says itself what it takes the place of (the lists and the text of a tracker: a name in quotes, ins:4, a cell), or null. */
+function typedFor(items, before, line) {
+  const start = items?.[0]?.textEdit?.range.start;
+  return start && start.line === line && start.character <= before.length ? before.slice(start.character) : null;
 }
 
 /** The items for the typed word: a list of the editor itself (a local one) is kept as it is, otherwise the words that start with it come first and then the ones that contain it. */
@@ -1831,11 +1865,12 @@ async function refreshComp() {
   const { line, ch } = caretLine();
   if (line !== SE.comp.line || ta.selectionStart !== ta.selectionEnd) { closeComp(); return; }
   const text = ta.value, before = lines(text)[line].slice(0, ch), local = localCompletions(text, line, before, ch);
-  const word = local?.word ?? wordBefore(before);
+  let word = local?.word ?? wordBefore(before);
   if (!word && !local?.allowEmpty) { closeComp(); return; }
   const seq = (SE.compSeq = (SE.compSeq || 0) + 1);
   const res = local?.kind === 'files' ? { items: local.items } : await editorCompletions(text, line, ch, local);
   if (seq !== SE.compSeq || !SE.comp || ta.value !== text) return;   // typed on meanwhile
+  word = typedFor(res.items, before, line) ?? word;
   const items = rankComp(res.items || [], word, local);
   if (!items.length) { closeComp(); return; }
   SE.comp = { items, from: local?.from ?? ch - word.length, line, idx: 0 };
@@ -1875,7 +1910,7 @@ async function openComp() {
   const res = await editorCompletions(text, line, ch, local);
   const items = res.items || [];
   if (!items.length) { toast('No suggestions here.'); return; }
-  const word = local?.word ?? wordBefore(before);
+  const word = local?.word ?? typedFor(items, before, line) ?? wordBefore(before);
   SE.comp = { items: rankComp(items, word, local), from: local?.from ?? ch - word.length, line, idx: 0 };
   if (!SE.comp.items.length) SE.comp.items = items.slice(0, 40);
   drawComp();
@@ -2056,7 +2091,9 @@ function pickComp() {
   const ls = lines(ta.value);
   let start = 0;
   for (let i = 0; i < SE.comp.line; i++) start += ls[i].length + 1;
-  ta.setRangeText(text, start + SE.comp.from, ta.selectionStart, 'end');
+  // an item that says what it takes the place of also takes the rest of that word behind the caret
+  const rest = it.textEdit ? start + it.textEdit.range.end.character : 0;
+  ta.setRangeText(text, start + SE.comp.from, Math.max(ta.selectionStart, rest), 'end');
   const keepOff = SE.compNoFocus;   // opened by the button without the keyboard: choosing must not bring it up either
   closeComp();
   if (!keepOff) ta.focus();
@@ -2069,6 +2106,7 @@ export async function confirmSongSwitch(path) {
   if (path === S.path) return true;
   const { closeSequencerForSongSwitch } = await import('./sequencer.js');
   if (!(await closeSequencerForSongSwitch())) return false;
+  if (!(await (await import('./tracker.js')).closeTrackerForSongSwitch())) return false;
   if (!SE.file) return true;
   const text = $('#se-ta')?.value ?? SE.text;
   if (text === SE.orig) return true;
@@ -2092,13 +2130,14 @@ let syncTimer = 0;
 /** Brings the typed text of the code view into the working copy of the song, without a question and without a toast. Quiet: it gives up when the song changed elsewhere in the meantime (the Apply button asks). */
 async function syncSong({ quiet = true } = {}) {
   const ta = $('#se-ta');
-  if (!ta || !isSong() || !SE.edit || !S.doc) return true;
+  if (!ta || !isSong() || !SE.edit || !S.doc || isThrownAway(SE.file)) return true;
   if (SE.textFile !== SE.file || SE.shownFor !== SE.file) return false;
   SE.text = ta.value;
   if (SE.text === SE.orig) return true;
   if (S.doc.text !== SE.orig && SE.text !== S.doc.text) return quiet ? false : apply();
   const doc = await applyText(SE.text);
   if (!doc) return false;
+  draftApplied(SE.text);
   SE.orig = SE.text;
   SE.syncedText = SE.text;
   return true;
@@ -2114,12 +2153,14 @@ export function initSource() {
   });
   // the changes of a file were thrown away (Discard when its tab closes): the editor must not write its copy again from the text it still holds
   document.addEventListener('ample:discarded', (e) => {
-    const path = e.detail?.path;
-    if (!path) return;
-    clearTimeout(draftTimer);
-    if (SE.file === path) { SE.text = SE.orig; const ta = $('#se-ta'); if (ta) ta.value = SE.orig; }
-    clearSourceDraft(path);
+    if (e.detail?.path) dropTyped(e.detail.path);
   });
+  // the server still has to do it: the text stays on the page until then, but nothing keeps or applies it any more
+  document.addEventListener('ample:throwing', (e) => {
+    clearSourceDraft(e.detail.path);
+    if (SE.file === e.detail.path) stopTyped();
+  });
+  document.addEventListener('ample:kept', (e) => { if (SE.file === e.detail.path) saveSourceDraft(); });
   document.addEventListener('ample:song-opened', () => {
     rememberRecentFile(S.path);
     SE.file = null;
@@ -2134,6 +2175,8 @@ export function initSource() {
   // the song changed somewhere else (a revert, an undo, a block editor): the text follows, unless there is text typed here that is not applied
   subscribe(() => {
     const ta = $('#se-ta');
+    // typed text that went into the song by itself, and nothing typed since: an undo there takes it out here too, or the next sync would put it back
+    if (V.mode === 'src' && ta && isSong() && SE.shownFor === SE.file && SE.textFile === SE.file && ta.value === SE.text && SE.text === SE.appliedText) syncPropertiesText();
     if (V.mode !== 'src' || !ta || !isSong() || !S.doc || SE.text !== SE.orig || ta.value !== SE.orig || S.doc.text === SE.orig) return;
     // text that was typed and then taken back to the loaded text (a Format, an undo) is not "nothing typed" while the document still holds the typed version: that version is what the next sync replaces
     if (SE.syncedText && SE.text !== SE.syncedText) return;

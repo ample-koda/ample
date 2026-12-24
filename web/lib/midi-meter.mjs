@@ -20,6 +20,9 @@ export function midiFollowsSong(written, version) {
 /** The quarters of a bar of the notes: the song's beats per bar when the block follows the song, else 4. */
 export const midiBarBeats = (written, version, beatsPerBar = barBeats()) => (midiFollowsSong(written, version) ? beatsPerBar : 4);
 
+/** The quarters of the bar in which a graph node places the notes it plays: a gm or midi-render by its meter word, every other instrument by the song. */
+export const playsNotesIn = (node, project, beatsPerBar = barBeats()) => (['gm', 'midi-render'].includes(node?.tpl) ? nodeBarBeats(node, project, beatsPerBar) : beatsPerBar);
+
 /**
  * The quarters of a bar of the notes of a graph node ({ tpl, params, hasSections, ampleVersion }) of the song whose composition line is `project`:
  * its meter word as the build reads it (the steps write the legacy word into an older block), else the version it is read as.

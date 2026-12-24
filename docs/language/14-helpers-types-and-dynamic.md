@@ -66,7 +66,7 @@ while condition max 128 { ... }
 
 * `repeat N` and `for i in a..b` need a bound that is a constant or an `Int` expression; `..` is half-open and `..=` inclusive exactly as in doc 12 (so `0..7` is seven iterations, `0..=7` eight; a lint hints when the loop variable is later used as a count).
 * `for x in <finite>`: ranges, `List<T>`, `Notes` (each `Note`). Never over an unbounded value.
-* **`while cond max N`**: the guard is always present. Without `max` the effective **while-default** is used and shown (hover and an inline hint `max 256 (default)`); fix *Add explicit `max 256`* is S1 (output preserving). **Reaching the max is an error by default** (`AMP2056`: silently truncated output is a change of meaning), with the loop's partial result kept for inspection; `max 128 stop` says "stopping here is intended".
+* **`while cond max N`**: a `while` always has a limit: the `max` you write, or, when you leave it out, the effective **while-default**. The default is shown (hover and an inline hint `max 256 (default)`); fix *Add explicit `max 256`* is S1 (output preserving). **Reaching the max is an error by default** (`AMP2056`: silently truncated output is a change of meaning), with the loop's partial result kept for inspection; `max 128 stop` says "stopping here is intended".
 * **Static cost:** a loop multiplies the cost of its body by its upper bound (the constant bound, else the effective limit); nested loops multiply; the estimate is shown live and warns above 50% of the effective limit (extends AMP2037).
 * Prefer operators: `for note in notes` with `emit` is O(events) interpreted; an operator is the better form when one exists (`|> transpose`); no lint suggests it yet.
 
@@ -445,6 +445,10 @@ Text keeps what it was made from. Text made from a dynamic value (the clock, a r
 
 A text may be at most 1,048,576 characters (`AMP5713`), and every text that `+`, `String` or `sprintf` makes costs one extra evaluation step for each 256 characters, so a loop that keeps doubling a text stops at the limit instead of filling the memory. Text that only goes into `log`, `debug`, `trace` or `warn` never changes the notes, the sound, the recipe or the hashes; text that is used for the music (to choose a branch, as a property) counts like any other value.
 
+**Long numbers and shared lists.** Whole numbers are exact and have no fixed size, so their cost grows with their length. A number that a calculation makes may
+be at most 262,144 bits long, about 78,900 digits (`AMP5713`), and a calculation on long numbers costs extra evaluation steps: the lengths multiplied, in bits,
+divided by 131,072. Numbers of fewer than 256 bits (77 digits) cost nothing extra. A list or record that is written out in a message is cut after 4,096 characters.
+
 ## Logging: log, debug, trace and warn
 
 A helper can say what it is doing without changing the music. `log "text"`, `debug value`, `trace value` and `warn "text"` (also written `log("text")`) observe a value; the optional named arguments are `code="NAME"`, `hint="..."` and `context={a: 1, b: x}` (a record). `debug` and `trace` show the value itself, so `debug notes |> count()` shows a number. The message is evaluated in a separate copy of the evaluator that can read the variables and parameters that already exist and the blocks that are already evaluated, but cannot change anything: the notes, the recipe, the take and the cache identity are the same with logging on, off or at another level.
@@ -455,13 +459,13 @@ The level is `logging.level` (`off`, `warning`, `info`, `debug`, `trace`; defaul
 
 `fail "message"` stops the evaluation of the block: it has no notes and the message is shown as the error (`AMP6002`). Use it for a state that must never happen. `require condition` checks the input of a helper; when the condition is false the evaluation stops with `Requirement failed: <the condition as written>` (`AMP6005`), or with your own text: `require voices > 0, "voices must be positive"`. Both accept `hint="..."`, which is shown as the suggestion. The call form works too: `fail("message")`, `require(n > 0, "text")`.
 
-Unlike a log line, these statements are part of the meaning of the helper: changing one changes its hash. The message is made of values only: it never contains a line number or a file name, and a value that came from the environment is shown as `[redacted]`. A helper whose path ends in `fail` needs no value after it. `require` can be caught (see below); `fail` cannot. `assert` is not available yet and gives `AMP6020`.
+Unlike a log line, these statements are part of the meaning of the helper: changing one changes its hash. The message is made of values only: it never contains a line number or a file name, and a value that came from the environment is shown as `[redacted]`. A helper whose path ends in `fail` needs no value after it. `require` can be caught (see below); `fail` cannot, except in the process of an audio component up to `ample 3`, where a `try` catches it with the warning `AMP6023` (doc 03, doc 19). Since `ample 4` a `fail` is caught nowhere; the migration writes `require` for such a `fail`. `assert` is not available yet and gives `AMP6020`.
 
 ## Errors: throw, try, catch and finally
 
 `throw "message"` raises an error. `throw Error("message", code="PRESET", hint="...", context={name: x})` raises one with more data (`RequirementError` is the type that `require` raises). `try { ... } catch (Error e) { ... } finally { ... }` handles it: a `catch` names the type it handles (`catch (RequirementError e)`) or none (`catch (e)`, which handles every error that can be handled); the first one that matches runs. A `try` needs a `catch` or a `finally`.
 
-What a `catch` can handle: `throw`, a failed `require`, and the errors of operations that depend on values at run time (division by zero, an unknown field, a conversion). It cannot handle `fail`, a mistake in the code (a wrong type or name) or a safety stop (out of steps, too deep, a loop that is too long): those end the evaluation. What the `try` body emitted before the error is dropped when a `catch` runs; variables it changed keep their new value.
+What a `catch` can handle: `throw`, a failed `require`, and the errors of operations that depend on values at run time (division by zero, an unknown field, a conversion). In a Notes helper it cannot handle `fail` (the process of an audio component can up to `ample 3`; since `ample 4`, planned, it cannot either), a mistake in the code (a wrong type or name) or a safety stop (out of steps, too deep, a loop that is too long): those end the evaluation. What the `try` body emitted before the error is dropped when a `catch` runs; variables it changed keep their new value.
 
 An error has `type`, `message`, `code` (an empty text when there is none), `origin` (`"string"` for `throw "text"`, `"error"` otherwise), `context` (a record), `cause`, `suppressed` and `suppressedCount`, and nothing else: no line number, no stack. A new error thrown inside a `catch` gets the handled one as its `cause`. `throw e` throws the same error again.
 

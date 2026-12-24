@@ -56,6 +56,7 @@ public static class CheckpointRecorder
         CheckpointDisk disk = new(folder ?? FolderOf(projectRoot), budgetBytes > 0 ? budgetBytes : DefaultBudgetBytes);
         if (report.MasterTakeId is null) return Skipped("the build has no master take", disk);
         if (report.Blocks.Any(b => b.Status is "failed" or "cancelled" or "skipped")) return Skipped("a block of the build did not finish", disk);
+        if (SongPlaces.Changes(doc.Project)) return Skipped("the song changes its tempo or meter, so Pulse plays the takes of the build", disk);
         Stopwatch watch = Stopwatch.StartNew();
         Dictionary<string, byte[]> notes = new(StringComparer.Ordinal);
         foreach (BlockResult b in report.Blocks.Where(b => b.TakeId is not null))

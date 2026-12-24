@@ -1,63 +1,90 @@
 using System.IO;
 using System.Windows;
-using Ample.Serendipity.Playback;
+using Ample.Language;
+using Ample.Serendipity.MidiLive;
 
 namespace Ample.Serendipity;
 
 /// <summary>The side panels that follow the web (agent OS, 2026-11-27): the Templates panel follows the song that is shown, and its Listen builds a template as a draft.</summary>
 public partial class MainWindow
 {
-    private KeyboardWindow? keyboardWindow;
-    private int midiChannel;
+    private volatile KeyboardPanel? keyboardPanel;   // while it is open; read on the threads of the devices
 
     // a note of the MIDI input (its own thread): the on-screen keyboard lights it
-    private void MidiNoteSeen(int pitch, int velocity) =>
-        _ = Dispatcher.InvokeAsync(() => keyboardWindow?.MidiLight(pitch, velocity > 0));
-
-    // a pitch wheel message of the MIDI input (its own thread): the live notes bend, and the screen's wheel shows it
-    private void MidiWheelMoved(int channel, int wheel)
+    private void MidiNoteSeen(int pitch, int velocity)
     {
-        double range = keyboardWindow?.WheelRange ?? 2;
-        double semitones = LiveBends.FromWheel(wheel, range);
-        LiveBends.Set(channel, semitones);
-        _ = Dispatcher.InvokeAsync(() => keyboardWindow?.ShowMidiWheel(semitones));
+        if (keyboardPanel is not null) Dispatcher.BeginInvoke(() => keyboardPanel?.MidiLight(pitch, velocity > 0));
     }
 
-    /// <summary>Opens the on-screen keyboard (todo K1), one for the window; a second request brings it to the front.</summary>
+    /// <summary>Whether a key plays a note, or moves the octave, while the Keyboard panel has the keyboard: a key of <see cref="TypingLayout"/>, without Ctrl, Alt or Shift.</summary>
+    /// <param name="key">The key.</param>
+    /// <param name="modifiers">What is held with it.</param>
+    /// <returns>True when no shortcut takes it.</returns>
+    internal static bool OwnsKey(System.Windows.Input.Key key, System.Windows.Input.ModifierKeys modifiers) =>
+        modifiers == System.Windows.Input.ModifierKeys.None && ScanOf(key) is var scan
+        && (TypingLayout.OctaveStep(scan) != 0 || TypingLayout.Pitch(scan, StudioBehaviour.Of("typing.layout"), 0) is not null);
+
+    /// <summary>Shows the Keyboard panel (todo K1).</summary>
     private void ShowKeyboard()
     {
-        if (keyboardWindow is { } open)
-        {
-            open.Activate();
-            return;
-        }
+        ShowPanel("keyboard");
+        SyncPanels();
+    }
 
-        keyboardWindow = new KeyboardWindow(() => ActiveSong ?? lastSong)
+    private KeyboardPanel MakeKeyboard() => new(new KeyboardHost(() => ActiveSong ?? lastSong)
+    {
+        MidiIn = on =>
         {
-            Owner = this,
-            MidiIn = on =>
-            {
-                MidiInButton.IsChecked = on;   // the same switch as the MIDI in of the toolbar
-                MidiInClick(this, new RoutedEventArgs());
-                MidiHub.Shared.Channel = midiChannel;   // K2: the one channel filter is the hub's
-                return MidiInButton.IsChecked == true;
-            },
-            MidiChannel = channel =>
-            {
-                midiChannel = channel;
-                MidiHub.Shared.Channel = channel;   // K2: the one channel filter is the hub's
-                settings.Midi.Channel = channel;
-            },
-        };
-        keyboardWindow.Closed += (_, _) => keyboardWindow = null;
-        keyboardWindow.Show();
+            SetMidiIn(on);
+            return settings.Midi.On;
+        },
+        MidiIsOn = () => settings.Midi.On,
+        Router = HearKeyboard,
+        LettersPlay = () => TypingKeysOn,
+        Audition = (target, pitch, velocity) => LiveMidi.Router.Audition(target, pitch, velocity),   // the router of now: the panel can be made before it
+        LiveSound = () => (LiveInstruments.Shared.SoundOf(LiveTarget.Melody), LiveInstruments.Shared.InsteadOf(LiveTarget.Melody)),
+        AllNotesOff = () => LiveMidi.Router.AllNotesOff(),
+        Takes = takes,
+        SettingsChanged = () => SaveMidiChoices(),
+        OwnProgramChanged = UseOwnProgram,
+        Open = id =>
+        {
+            if (id == "audio-setup") AudioLatencyClick(this, new RoutedEventArgs());
+            else ShowPanel(id);
+        },
+        Effects = () => settings.Playback.LiveEffects,
+        SetEffects = value =>
+        {
+            settings.Playback.LiveEffects = LiveEffectChoices.Known(value);
+            UsePlayback();
+        },
+        Says = () => LiveInstruments.Shared.SaysOf(LiveTarget.Melody),
+        EffectsReport = () => LiveInstruments.Shared.EffectsOf(LiveTarget.Melody),
+        OutputLatency = () => (LiveOutputLatency() * 1000, false),
+        PlaysPlugin = () => LiveInstruments.Shared.PlaysPlugin(LiveTarget.Melody),
+        PluginKeys = () => session is { } open ? PluginKeysChoice.Of(open.ProjectRoot) : PluginKeysChoice.Labels[0].Value,
+        SetPluginKeys = value => PluginKeysChoice.Set(value),
+        PluginShareTold = () => settings.Playback.PluginShareTold,
+        RememberPluginShare = () =>
+        {
+            settings.Playback.PluginShareTold = true;
+            if (!PictureRun) _ = settings.Save(StudioSettings.DefaultPath);
+        },
+    })
+    { OwnProgram = settings.Midi.OwnProgram };
+
+    // a choice of the playback that was made in a panel: used and saved
+    private void UsePlayback()
+    {
+        ApplyAudioDevice();
+        if (!PictureRun) _ = settings.Save(StudioSettings.DefaultPath);
     }
 
     private void ShowSongPanels(SongDocument? song)
     {
         TemplatesView.Listen ??= ListenToTemplateAsync;
         TemplatesView.Show(song);
-        OutlineView.Restore ??= RestoreHistoryFileAsync;
+        OutlineView.Host ??= HistoryHostNow();
         OutlineView.Show(song);
     }
 
@@ -69,8 +96,14 @@ public partial class MainWindow
     /// <param name="block">The block to hear (its master, or the one picked with ‹ ›).</param>
     private async Task ListenToTemplateAsync(ProjectTemplate template, string block)
     {
+        if (RefusedInLook("Listen to a template")) return;
         if (session is not { } current || TemplatesView.Song is not { } doc) return;
-        string text = TemplateInsert.Fill(template.Source, template.Settings);
+        if (TemplateEdits.Listen(doc.Text, template.Source, template.Settings) is not { } text)
+        {
+            Say($"The template {template.Name} is too long to listen to.", ToastKind.Error);
+            return;
+        }
+
         Status.Text = $"Building {block} of the template {template.Name} to listen to it…";
         BuildRun run = BeginBuildLog(doc, block, "Listen to the template " + template.Name);
         (WaveSource? Sound, string Message) built;

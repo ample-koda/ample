@@ -9,7 +9,7 @@ namespace Ample.Serendipity.Playback;
 /// and the frames are the input's own, in 16 bits and as floats (ample 3). A part's start is the sum of the lengths of the parts before it and a gap each, which the lengths of the chains
 /// give (<see cref="Create"/>); the join is longer than the song, its lap is all its parts.
 /// </summary>
-public sealed class JoinSource : IFuseInput
+public sealed class JoinSource : IFuseInput, IBranched
 {
     private const int Gap = 4096;   // the longest run of silence given at once
     private readonly FuseChainVoice[] inputs;

@@ -98,6 +98,7 @@ public sealed class PulseVocoderSegmentTests(ITestOutputHelper output)
     [InlineData("")]
     [InlineData("  bands 12\n  shift 3\n  mix 70\n  gain -3\n  sibilance 60\n")]
     [InlineData("  attack 2\n  release 120\n  width 200\n  low 200\n  high 6000\n  mix 35\n")]
+    [Trait("Speed", "Slow")]
     public async Task A_vocoder_is_exact_for_any_range_and_its_scale_is_builds(string extra)
     {
         const int Bars = 8;
@@ -115,6 +116,7 @@ public sealed class PulseVocoderSegmentTests(ITestOutputHelper output)
     }
 
     [Fact]
+    [Trait("Speed", "Slow")]
     public async Task A_shorter_voice_or_carrier_gives_the_longer_length_and_silence_for_the_rest()
     {
         Built shortVoice = await BuildAsync(Song(8, null, string.Empty, voiceBars: 5));
@@ -130,6 +132,7 @@ public sealed class PulseVocoderSegmentTests(ITestOutputHelper output)
     [Theory]
     [InlineData("Stored")]
     [InlineData("Replayed")]
+    [Trait("Speed", "Slow")]
     public async Task An_edit_at_bar_k_keeps_the_segments_before_it_makes_the_rest_again_and_is_exact(string modeName)
     {
         VocoderSums mode = Enum.Parse<VocoderSums>(modeName);
@@ -181,6 +184,7 @@ public sealed class PulseVocoderSegmentTests(ITestOutputHelper output)
     }
 
     [Fact]
+    [Trait("Speed", "Slow")]
     public async Task A_gain_or_mix_edit_filters_nothing_and_is_exact()
     {
         const int Bars = 6;
@@ -198,6 +202,7 @@ public sealed class PulseVocoderSegmentTests(ITestOutputHelper output)
     }
 
     [Fact]
+    [Trait("Speed", "Slow")]
     public async Task A_final_segment_in_the_store_is_made_again_after_an_edit_at_any_bar()
     {
         const int Bars = 8;
@@ -219,6 +224,7 @@ public sealed class PulseVocoderSegmentTests(ITestOutputHelper output)
     [InlineData("ScaleBeforeMix")]
     [InlineData("KeepSegmentsAfterEdit")]
     [InlineData("SkipSumReplay")]
+    [Trait("Speed", "Slow")]
     public async Task Breaking_a_rule_of_the_exact_path_is_noticed(string mutationName)
     {
         VocoderMutation mutation = Enum.Parse<VocoderMutation>(mutationName);

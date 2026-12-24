@@ -31,14 +31,14 @@ public static partial class Queries
         if (owner is not null)
         {
             ProjectInfo? project = doc.Project;
-            double beatsPerBar = project is null ? 4 : project.MeterNumerator * 4.0 / Math.Max(1, project.MeterDenominator);
+            double beatsPerBar = SongPlaces.BeatsOf(project, owner);
             string? Param(string name) => owner.Parameters.LastOrDefault(p => p.Name == name)?.Value;
             int steps = int.TryParse(Param("steps"), NumberStyles.None, CultureInfo.InvariantCulture, out int s) && s is >= 1 and <= 64 ? s : (int)Math.Round(4 * beatsPerBar);
             bool drums = owner.Type is "drums" or "drum-voice";
             context = context with
             {
                 BlockName = owner.Name,
-                Tempo = project?.Tempo,
+                Tempo = project is null ? null : SongPlaces.TempoOf(project, owner),
                 BeatsPerBar = beatsPerBar,
                 StepsPerBar = steps,
                 Instrument = ValueHover.InstrumentOf(doc, spec, owner),

@@ -60,6 +60,22 @@ public sealed class DapTests
         + "helper outer(Notes n) -> Notes {\n  let marker = 5\n  let r = inner(n)\n  return r\n}\n\n"
         + "midi-clip a at 1 for 1 {\n  notes \"1:0:1:60:100 1:1:1:62:100\"\n}\n\nmidi-clip b at 2 for auto {\n  notes outer(a.notes)\n}\n";
 
+    [Theory]
+    [InlineData("Content-Length: 99999999999999999999\r\n\r\n{}")]   // more digits than an int has: an OverflowException before (SA-14)
+    [InlineData("Content-Length: 2147483647\r\n\r\n{}")]
+    [InlineData("Content-Length: -5\r\n\r\n{}")]
+    [InlineData("Content-Length: two\r\n\r\n{}")]
+    [InlineData("Content-Length: 2\r\n\r\n{x")]
+    [InlineData("Content-Length: 2\r\n\r\n[]")]
+    [InlineData("\r\n")]
+    public async Task A_message_that_cannot_be_read_ends_the_session(string sent)
+    {
+        using MemoryStream from = new(Encoding.ASCII.GetBytes(sent)), to = new();
+        using DapCommands.DapSession session = new(from, to);
+        Assert.Equal(0, await session.RunAsync(CancellationToken.None));
+        Assert.Equal(0, to.Length);
+    }
+
     [Fact]
     public async Task Deep_in_a_call_the_stack_shows_every_caller_with_its_own_variables()
     {

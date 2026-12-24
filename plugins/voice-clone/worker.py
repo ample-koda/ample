@@ -1,20 +1,36 @@
 import gc
+import hashlib
 import importlib.util
 from importlib.metadata import PackageNotFoundError, version
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 import venv
 from pathlib import Path
 
 MODELS = {"xtts": ("XTTS-v2", "model.pth"), "qwen3": ("Qwen3-TTS-0.6B", "model.safetensors"), "chatterbox": ("Chatterbox-Multilingual", "ve.pt")}
-PACKAGES = {"xtts": ("coqui-tts", "soundfile", "transformers==4.57.6"), "qwen3": ("qwen-tts", "soundfile"), "chatterbox": ("chatterbox-tts", "soundfile")}
+# Every package has one version and the sha256 of its files (security finding 177): requirements/<engine>.txt, made by tools/lock-voice-clone.mjs.
+REQUIREMENTS = Path(__file__).resolve().with_name("requirements")
 CUDA_WHEEL_INDEX = "https://download.pytorch.org/whl/cu124"
-CUDA_TORCH_PACKAGES = ["torch==2.6.0", "torchaudio==2.6.0"]
+# these two have no wheel, only a source package: they are built here, with the setuptools of the list and not with one that pip fetches for the build
+SOURCE_PACKAGES = "docopt,sox"
+PYTHONS = ((3, 11), (3, 13))
+# the Whisper model that writes the transcript, at one commit: a later change of that page is not taken along
+WHISPER = ("Systran/faster-whisper-small", "536b0662742c02347bc0e980a01041f333bce120")
+WHISPER_FILES = ["config.json", "preprocessor_config.json", "model.bin", "tokenizer.json", "vocabulary.*"]
+# what Chatterbox needs for Chinese only, and would fetch by itself for every language: (file, address, sha256, size)
+CHINESE = (
+    ("Cangjie5_TC.json", "https://huggingface.co/ResembleAI/chatterbox/resolve/5bb1f6ee58e50c3b8d408bc82a6d3740c2db6e18/Cangjie5_TC.json",
+     "7073fd9de919443ae88e0bd2449917a65fe54898a4413ed1edcc4b67f28bce8c", 1920163),
+    ("spacy_ontonotes.zip", "https://github.com/explosion/spacy-pkuseg/releases/download/v0.0.26/spacy_ontonotes.zip",
+     "b216e7f92de7ae285aeab8feba2faa8ea8216e5995ff6fb3d391cc8356db1bfe", 34567143),
+)
 ACTIVE_STEP = None
 
 def progress(step, fraction, part=None):
@@ -48,7 +64,7 @@ def environment_text(request):
     where = "the Python from %s" % source if source else "the default Python (no interpreter is set for it)"
     return "The %s engine runs in %s." % (request["model"], where), request.get("engineSetting") or "voice-clone.python"
 
-def ensure_dependencies(model, auto_detect, request):
+def ensure_dependencies(model, auto_detect, request, check_only=False):
     progress("Voice Python: %s" % sys.executable, 0.04, 1.0)
     modules = {"xtts": ("TTS", "torch", "torchaudio", "soundfile"), "qwen3": ("qwen_tts", "soundfile", "torch", "torchaudio"), "chatterbox": ("chatterbox", "soundfile", "torch", "torchaudio")}[model]
     if model == "qwen3" and auto_detect:
@@ -86,37 +102,69 @@ def ensure_dependencies(model, auto_detect, request):
             raise SystemExit("%s Its engine import failed: %s. Set %s to a Python where it imports, or repair that environment. No other environment was tried." % (environment_text(request)[0], error, environment_text(request)[1])) from error
         progress("Configured voice environment verified", 0.1, 1.0)
         return
-    if request.get("dependenciesCached") and all(importlib.util.find_spec(name) is not None for name in modules) and transformers_compatible and (not nvidia_gpu or cuda_ready):
-        return
     if all(importlib.util.find_spec(name) is not None for name in modules) and transformers_compatible and (not nvidia_gpu or cuda_ready):
-        progress("Voice dependencies are already installed", 0.1, 1.0)
+        if not request.get("dependenciesCached"):
+            progress("Voice dependencies are already installed", 0.1, 1.0)
         return
-    base = Path(os.environ.get("LOCALAPPDATA", os.environ.get("XDG_DATA_HOME", Path.home() / ".local" / "share")))
-    environment = base / "ample" / "voice-clone" / "venv"
-    executable = environment / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
-    shared_environment = Path(request["modelRoot"]) / "venv"
-    if Path(sys.prefix).resolve() != environment.resolve() and Path(sys.prefix).resolve() != shared_environment.resolve():
-        if not executable.is_file():
-            progress("Preparing an isolated Python environment", 0.04, None)
-            venv.EnvBuilder(with_pip=True).create(environment)
-        result = subprocess.run([str(executable), str(Path(__file__).resolve())], input=json.dumps(request), text=True, check=False)
+    if check_only:
+        raise SystemExit(1)
+    environment = environment_folder(model)
+    if Path(sys.prefix).resolve() != environment.resolve():
+        executable = python_of(environment)
+        ready = next((python for python in (executable, python_of(data_folder() / "venv")) if python.is_file() and is_ready(python, request)), None)
+        if ready is None:
+            ask_first(request, "Python packages (PyTorch and the %s engine, a few GB)" % model)
+            check_python()
+            if not executable.is_file():
+                progress("Preparing an isolated Python environment", 0.04, None)
+                venv.EnvBuilder(with_pip=True).create(environment)
+        result = subprocess.run([str(ready or executable), str(Path(__file__).resolve())], input=json.dumps(request), text=True, check=False)
         raise SystemExit(result.returncode)
-    missing_torch = any(importlib.util.find_spec(name) is None for name in ("torch", "torchaudio"))
-    if missing_torch or (nvidia_gpu and not cuda_ready):
-        progress("Installing CUDA-enabled PyTorch and torchaudio (large download; this can take a while)" if nvidia_gpu else "Installing PyTorch and torchaudio (large download; this can take a while)", 0.06, None)
-        install_dependencies(CUDA_TORCH_PACKAGES, ["--index-url", CUDA_WHEEL_INDEX]) if nvidia_gpu else install_dependencies(["torch", "torchaudio"], [])
-    modules = {"coqui-tts": "TTS", "qwen-tts": "qwen_tts", "chatterbox-tts": "chatterbox", "soundfile": "soundfile"}
-    packages = [package for package in PACKAGES[model] if package == "transformers==4.57.6" or importlib.util.find_spec(modules[package]) is None]
-    if model == "qwen3" and auto_detect and importlib.util.find_spec("faster_whisper") is None:
-        packages.append("faster-whisper")
-    if packages:
-        install_dependencies(packages, [])
+    ask_first(request, "Python packages (PyTorch and the %s engine, a few GB)" % model)
+    check_python()
+    if nvidia_gpu:
+        progress("Installing CUDA-enabled PyTorch and torchaudio (large download; this can take a while)", 0.06, None)
+        install_locked("cuda", ["--index-url", CUDA_WHEEL_INDEX])
+    progress("Installing the voice engine and PyTorch (large download; this can take a while)", 0.06, None)
+    install_locked(model, [])
+    importlib.invalidate_caches()
     if model == "xtts" and version("transformers") != "4.57.6":
         raise SystemExit("XTTS needs transformers 4.57.6; dependency installation did not activate that version.")
     if nvidia_gpu:
         import torch
         if not torch.cuda.is_available():
             raise SystemExit("An NVIDIA GPU is available, but this voice environment still cannot access CUDA.")
+
+def data_folder():
+    return Path(os.environ.get("LOCALAPPDATA", os.environ.get("XDG_DATA_HOME", Path.home() / ".local" / "share"))) / "ample" / "voice-clone"
+
+def environment_folder(model):
+    """One environment per engine and per list of packages: the engines need other versions of the same package, and a new list never changes a working one."""
+    digest = hashlib.sha256(b"".join((REQUIREMENTS / name).read_bytes().replace(b"\r\n", b"\n") for name in (model + ".txt", "cuda.txt")))
+    return data_folder() / "envs" / ("%s-%s" % (model, digest.hexdigest()[:12]))
+
+def python_of(environment):
+    return environment / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
+
+def is_ready(python, request):
+    """Whether an environment that is there (also the one of an older AMPLE) has what the engine needs. It installs nothing."""
+    result = subprocess.run([str(python), str(Path(__file__).resolve()), "--check"], input=json.dumps(request), text=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False)
+    return result.returncode == 0
+
+def check():
+    """--check: ends with 0 when this Python has everything, with another code when something would have to be installed."""
+    request = json.load(sys.stdin)
+    request["explicitPython"] = False   # that road names a person's own setting in its errors
+    ensure_dependencies(request["model"], request["autoDetect"], request, check_only=True)
+
+def ask_first(request, what):
+    """Nothing is fetched from the internet before a person said yes to it on this machine (security finding 177)."""
+    if request.get("allowDownloads") is not True:
+        raise SystemExit("The voice-clone plugin has to download %s first, and nothing was downloaded yet. To allow it, switch on voice-clone.allowDownloads in the plugin settings of this project and approve it on this computer; or set %s to a Python that has them." % (what, request.get("engineSetting") or "voice-clone.python"))
+
+def check_python():
+    if not PYTHONS[0] <= sys.version_info[:2] <= PYTHONS[1]:
+        raise SystemExit("The voice engines install with Python %d.%d to %d.%d and this is %d.%d. Set voice-clone.python to one of those, or to a Python that has the packages." % (*PYTHONS[0], *PYTHONS[1], *sys.version_info[:2]))
 
 def has_nvidia_gpu():
     try:
@@ -125,9 +173,20 @@ def has_nvidia_gpu():
     except (OSError, subprocess.TimeoutExpired):
         return False
 
-def install_dependencies(packages, index_arguments):
+def install_locked(name, index_arguments):
+    """Installs exactly the files of a list: pip refuses a package without a hash or with another one, and takes nothing that is not in the list."""
+    file = REQUIREMENTS / (name + ".txt")
+    exact = ["--require-hashes", "--no-deps", "--only-binary", ":all:"]
+    if name != "cuda":
+        with tempfile.TemporaryDirectory() as folder:
+            tool = Path(folder) / "setuptools.txt"
+            tool.write_text(re.search(r"^setuptools==(?:.*\\\n)+.*\n", file.read_text(encoding="utf-8"), re.MULTILINE).group(0), encoding="utf-8")
+            install_dependencies([*exact, "-r", str(tool)])
+    install_dependencies([*exact, "--no-binary", SOURCE_PACKAGES, "--no-build-isolation", *index_arguments, "-r", str(file)])
+
+def install_dependencies(arguments):
     progress("Resolving voice dependencies", 0.06, None)
-    process = subprocess.Popen([sys.executable, "-m", "pip", "install", "--disable-pip-version-check", *index_arguments, *packages], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding="utf-8", errors="replace")
+    process = subprocess.Popen([sys.executable, "-m", "pip", "install", "--disable-pip-version-check", *arguments], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding="utf-8", errors="replace")
     discovered = set()
     error = ""
     for raw in process.stdout:
@@ -280,6 +339,86 @@ def serve():
 def main():
     run(json.load(sys.stdin))
 
+def whisper_folder(request):
+    """The folder of the Whisper model at its fixed commit: the one on this machine, else a download that a person allowed."""
+    from huggingface_hub import snapshot_download
+    repository, commit = WHISPER
+    try:
+        folder = Path(snapshot_download(repository, revision=commit, allow_patterns=WHISPER_FILES, local_files_only=True))
+        if all((folder / name).is_file() for name in ("model.bin", "config.json", "tokenizer.json")):
+            return str(folder)
+    except Exception:   # not on this machine yet (huggingface_hub has its own error for it, another one per version)
+        pass
+    ask_first(request, "the Whisper model (about 480 MB)")
+    return snapshot_download(repository, revision=commit, allow_patterns=WHISPER_FILES)
+
+def fetch(url, target, digest, size):
+    """One file with a known size and sha256; the target appears only when both are right."""
+    import urllib.request
+    target.parent.mkdir(parents=True, exist_ok=True)
+    handle, part = tempfile.mkstemp(dir=target.parent)
+    try:
+        seen = hashlib.sha256()
+        left = size
+        with os.fdopen(handle, "wb") as out, urllib.request.urlopen(url, timeout=60) as answer:
+            while left >= 0:
+                block = answer.read(1 << 16)
+                if not block:
+                    break
+                left -= len(block)
+                seen.update(block)
+                out.write(block)
+        if left != 0 or seen.hexdigest() != digest:
+            raise SystemExit("The download of %s is not the file that was expected. Nothing was kept." % target.name)
+        os.replace(part, target)
+    finally:
+        Path(part).unlink(missing_ok=True)
+
+def chinese_folder(request):
+    """The two files for Chinese: the ones on this machine, else a download that a person allowed."""
+    folder = data_folder() / "chinese"
+    for name, url, digest, size in CHINESE:
+        file = folder / name
+        if file.is_file() and hashlib.sha256(file.read_bytes()).hexdigest() == digest:
+            continue
+        ask_first(request, "the Chinese word lists of Chatterbox (about %d MB)" % (sum(item[3] for item in CHINESE) // MB))
+        progress("Downloading the Chinese word lists", 0.28, None)
+        fetch(url, file, digest, size)
+    words = folder / "spacy_ontonotes"
+    if not words.is_dir():
+        import zipfile
+        unpacked = tempfile.mkdtemp(dir=folder)
+        try:
+            with zipfile.ZipFile(folder / "spacy_ontonotes.zip") as archive:
+                archive.extractall(unpacked)
+            os.replace(unpacked, words)
+        finally:
+            shutil.rmtree(unpacked, ignore_errors=True)
+    return folder
+
+def keep_chinese_for_chinese(module):
+    """The tokenizer makes its Chinese converter for every language, and that one downloads. Here it is made at the first Chinese text, from files that are there."""
+    original = module.ChineseCangjieConverter
+    if getattr(original, "ample", False):
+        return
+
+    class Later:
+        ample = True
+        folder = None
+
+        def __init__(self, model_dir=None):
+            self.converter = None
+
+        def __call__(self, text):
+            if self.converter is None:
+                from spacy_pkuseg.config import config
+                config.pkuseg_home = str(Later.folder)   # with the zip in it, pkuseg downloads nothing
+                module.hf_hub_download = lambda **_: str(Later.folder / CHINESE[0][0])
+                self.converter = original()
+            return self.converter(text)
+
+    module.ChineseCangjieConverter = Later
+
 def seed_generators(seed):
     import random
     import numpy as np
@@ -302,6 +441,8 @@ def run(request):
         raise SystemExit("Qwen3-TTS does not support this language (Dutch and Flemish are not supported).")
     progress("Checking Python dependencies", 0.04, None)
     ensure_dependencies(request["model"], request["autoDetect"], request)
+    if request["model"] == "chatterbox" and not KEEP["seconds"]:   # a kept worker may have to fetch the Whisper model for Qwen3 later
+        os.environ["HF_HUB_OFFLINE"] = "1"
     os.environ.setdefault("CUBLAS_WORKSPACE_CONFIG", ":4096:8")
     seed = int(request["seed"])
     seed_generators(seed)
@@ -319,7 +460,7 @@ def run(request):
         import torch
         from faster_whisper import WhisperModel
         whisper_device = "cuda" if torch.cuda.is_available() else "cpu"
-        whisper = cached(("whisper", "small", whisper_device), "Loading the Whisper model on %s" % whisper_device, 0.2, lambda: WhisperModel("small", device=whisper_device, compute_type="float16" if whisper_device == "cuda" else "int8"))
+        whisper = cached(("whisper", "small", whisper_device), "Loading the Whisper model on %s" % whisper_device, 0.2, lambda: WhisperModel(whisper_folder(request), device=whisper_device, compute_type="float16" if whisper_device == "cuda" else "int8"))
         segments, _ = whisper.transcribe(str(sample))
         reference = " ".join(seg.text.strip() for seg in segments)
     if request["model"] == "qwen3" and not reference:
@@ -362,7 +503,11 @@ def run(request):
             sf.write(output, wavs[0], rate)
         else:
             import torchaudio
+            from chatterbox.models.tokenizers import tokenizer
             from chatterbox.mtl_tts import ChatterboxMultilingualTTS
+            keep_chinese_for_chinese(tokenizer)
+            if request["language"].lower() == "zh":
+                tokenizer.ChineseCangjieConverter.folder = chinese_folder(request)
             tts = cached(("chatterbox", str(model_dir), device), "Loading the Chatterbox voice model on %s" % device_label, 0.28, lambda: ChatterboxMultilingualTTS.from_local(str(model_dir), device))
             progress("Synthesizing speech with Chatterbox on %s" % device_label, 0.55, None)
             prepare_generation(tts.generate, tts)
@@ -484,5 +629,7 @@ def load_xtts_audio(audiopath, sampling_rate):
 if __name__ == "__main__":
     if "--serve" in sys.argv:
         serve()
+    elif "--check" in sys.argv:
+        check()
     else:
         main()

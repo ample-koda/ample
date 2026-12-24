@@ -68,7 +68,8 @@ public sealed class SongExportTests
     public void Ctrl_R_exports_in_both_key_profiles()
     {
         Assert.Equal("Ctrl+R", KeyMap.DefaultFor(KeyMap.ProfileVisualStudio, "export-audio"));
-        Assert.Equal("Ctrl+R", KeyMap.DefaultFor(KeyMap.ProfileFlStudio, "export-audio"));
+        Assert.Equal("Ctrl+R", KeyMap.DefaultFor(KeyMap.ProfileFlStudio, "export-wav"));   // a WAV without a question; Ctrl+Shift+R is an MP3
+        Assert.Empty(KeyMap.DefaultFor(KeyMap.ProfileFlStudio, "export-audio"));
     }
 
     [Fact]

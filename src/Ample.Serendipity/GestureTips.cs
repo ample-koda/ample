@@ -52,6 +52,23 @@ public static class GestureTips
         new("mixer-double-click", "view-mixer", "Tip: a double click on a fader puts it back at 0 dB, on a pan knob back in the middle, on a Fader knob back at 100 %."),
     ];
 
+    /// <summary>
+    /// The words of a tip as the person works: a double click opens the editor of a block, or its line in the source (<c>block.open</c>), and the key that holds now: F12 is only the
+    /// key of Go to definition until a profile or the person gives it another.
+    /// </summary>
+    /// <param name="tip">The tip.</param>
+    /// <returns>The text to show.</returns>
+    public static string TextOf(GestureTip tip)
+    {
+        ArgumentNullException.ThrowIfNull(tip);
+        if (tip.Id == "board-double-click" && StudioBehaviour.Of("block.open") == "editor")
+        {
+            return "Tip: a double click on a card opens its editor; the button with the brackets shows its line in the source.";
+        }
+
+        return tip.Text.Replace(" (F12 too)", KeyMap.Now("go-definition") is { } keys ? " (" + keys + " too)" : string.Empty, StringComparison.Ordinal);
+    }
+
     /// <summary>The tip with an id, or null.</summary>
     /// <param name="id">The id.</param>
     /// <returns>The tip.</returns>

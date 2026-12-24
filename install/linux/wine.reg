@@ -1,0 +1,20 @@
+REGEDIT4
+
+; Loaded into the Wine environment of ample-serendipity on its first start (install/linux/ample-serendipity.sh).
+; The names of the Windows fonts that Serendipity and WPF ask for, answered with free fonts: Selawik (metrics of Segoe UI) and
+; Symbols (the icons of Segoe MDL2 Assets) are in the package, the others are packages of Ubuntu that it depends on.
+[HKEY_CURRENT_USER\Software\Wine\Fonts\Replacements]
+"Segoe UI"="Selawik"
+"Segoe UI Light"="Selawik Light"
+"Segoe UI Semibold"="Selawik Semibold"
+"Segoe UI Symbol"="Symbola"
+"Segoe MDL2 Assets"="Symbols"
+"Segoe Fluent Icons"="Symbols"
+"Consolas"="Liberation Mono"
+"Courier New"="Liberation Mono"
+"Arial"="Liberation Sans"
+"Times New Roman"="Liberation Serif"
+
+; WPF draws in software: its Direct3D 9 path goes through OpenGL here, and WSLg adds one more translation
+[HKEY_CURRENT_USER\Software\Microsoft\Avalon.Graphics]
+"DisableHWAcceleration"=dword:00000001

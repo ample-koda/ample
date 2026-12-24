@@ -67,6 +67,7 @@ public sealed class FloatTakeFloorTests
     private static Task<(double Rms, double Max, double Level)> OverAsync(int version) => DifferenceAsync(Song(version, -6, 12, -18), Song(version, -12));
 
     [Fact]
+    [Trait("Speed", "Slow")]
     public async Task Under_ample_2_a_quiet_block_with_gain_after_it_has_the_floor_of_one_block_at_that_level()
     {
         (double rms, _, double level) = await FloorAsync(2);
@@ -76,6 +77,7 @@ public sealed class FloatTakeFloorTests
     }
 
     [Fact]
+    [Trait("Speed", "Slow")]
     public async Task Under_ample_1_the_16_bit_step_of_the_quiet_block_is_raised_by_the_gain()
     {
         (double rms, _, _) = await FloorAsync(1);
@@ -83,6 +85,7 @@ public sealed class FloatTakeFloorTests
     }
 
     [Fact]
+    [Trait("Speed", "Slow")]
     public async Task Under_ample_2_a_take_above_full_scale_keeps_its_peaks_for_the_next_block()
     {
         (double rms, double max, double level) = await OverAsync(2);
@@ -93,6 +96,7 @@ public sealed class FloatTakeFloorTests
     }
 
     [Fact]
+    [Trait("Speed", "Slow")]
     public async Task Under_ample_1_a_take_above_full_scale_clips_before_the_next_block()
     {
         (_, double max, _) = await OverAsync(1);

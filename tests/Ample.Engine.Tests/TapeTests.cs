@@ -70,6 +70,7 @@ public sealed class TapeTests
     }
 
     [Fact]
+    [Trait("Speed", "Slow")]
     public void Reset_starts_the_tape_as_a_new_one_and_retune_keeps_the_state()
     {
         double[] knobs = [0.8, 0.3, 0.7, 0.9, 0.8, 0.2, 0.9, 0.3, 0.6];

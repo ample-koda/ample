@@ -1,6 +1,7 @@
 using Ample.Audio.Streaming;
 using Ample.Engine.Engine;
 using Ample.Language;
+using Ample.Testing;
 using P = Ample.Core.Tests.PulseSegmentPlannerTests;
 
 namespace Ample.Core.Tests;
@@ -74,6 +75,7 @@ public sealed class PulseModalTwinTests
 
     [Theory]
     [MemberData(nameof(Shapes))]
+    [Trait("Speed", "Slow")]
     public async Task The_twin_plays_the_take_bit_for_bit_in_any_buffer_size(string modal)
     {
         Built built = await BuildAsync(Song(modal));
@@ -91,6 +93,7 @@ public sealed class PulseModalTwinTests
     }
 
     [Fact]
+    [Trait("Speed", "Slow")]
     public async Task A_loop_plays_the_take_again_and_a_restored_place_goes_on_exactly()
     {
         Built built = await BuildAsync(Song("  voices 3\n  low-cut 50 Hz\n"));
@@ -115,6 +118,7 @@ public sealed class PulseModalTwinTests
     }
 
     [Fact]
+    [Trait("Speed", "Slow")]
     public async Task A_knob_that_does_not_move_keeps_the_take_and_a_moved_knob_reaches_the_sounding_voices()
     {
         Built built = await BuildAsync(Song("  voices 2\n  brightness 40%\n"));
@@ -142,6 +146,7 @@ public sealed class PulseModalTwinTests
     }
 
     [Fact]
+    [Trait("Speed", "Slow")]
     public async Task A_live_note_sounds_beside_the_take()
     {
         Built built = await BuildAsync(Song("  voices 4\n"));
@@ -156,6 +161,7 @@ public sealed class PulseModalTwinTests
     }
 
     [Fact]
+    [Trait("Speed", "Slow")]
     public async Task A_modal_that_reads_an_audio_input_plays_its_take_with_the_reason()
     {
         string song = P.Header()
@@ -187,14 +193,13 @@ public sealed class PulseModalTwinTests
     }
 
     [Fact]
+    [Trait("Speed", "Slow")]
     public async Task The_twin_makes_no_garbage_once_it_plays()
     {
         Built built = await BuildAsync(Song("  voices 3\n  low-cut 50 Hz\n  space 80%\n"));
         IStreamingInstrument twin = Twin(built);
         int[] work = new int[2 * 480];
         for (int k = 0; k < 100; k++) twin.Render(work, 480, 2);   // the first second: tables and voices are made
-        long before = GC.GetAllocatedBytesForCurrentThread();
-        for (int k = 0; k < 200; k++) twin.Render(work, 480, 2);
-        Assert.Equal(0, GC.GetAllocatedBytesForCurrentThread() - before);
+        Assert.Null(AudioThreadBytes.Steady(200, _ => twin.Render(work, 480, 2)));
     }
 }

@@ -34,7 +34,7 @@ const seq = [
   '  clip b track=1 at=7 for=6',
 ].join('\n');
 test('sequencer notes of a window are the notes of the same bars of the whole song', () => {
-  const planFull = sequencePreviewPlan(seq, '', 1, 12), planWin = sequencePreviewPlan(seq, '', 7, 4);
+  const planFull = sequencePreviewPlan(seq, '', 1, 12, 4), planWin = sequencePreviewPlan(seq, '', 7, 4, 4);
   assert.ok(planFull && planWin);
   const full = planFull.channels[0].notes, win = planWin.channels[0].notes;
   assert.deepEqual(win, full.filter((n) => n.bar >= 7 && n.bar < 11));

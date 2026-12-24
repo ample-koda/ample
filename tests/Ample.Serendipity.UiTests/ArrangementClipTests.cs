@@ -24,7 +24,7 @@ public sealed class ArrangementClipTests
     private static AutomationElement OpenArrangement(StudioApp studio)
     {
         studio.WaitForTab("song.amplet");
-        studio.WaitFor("Arrangement").AsTabItem().Select();
+        studio.ViewTab("Arrangement").Select();
         AutomationElement timeline = Retry.WhileNull(() => studio.Main.FindFirstDescendant(studio.By.ByClassName("TimelineView")), Patience, Poll).Result
             ?? throw new InvalidOperationException("no arrangement view");
         studio.FocusForKeys(timeline);

@@ -24,6 +24,8 @@ freshServer({
 const seqText = async () => (await api('/api/file?path=sequences/a.seq')).text as string;
 const param = async (name: string) => (await api('/api/doc?path=song.amplet')).blocks.find((b: { name: string }) => b.name === 'sq').parameters.find((p: { name: string }) => p.name === name)?.value;
 
+// the sequencer keeps every change, so each test starts from the file as it was
+test.beforeEach(async () => { await api('/api/file', { method: 'PUT', body: { path: 'sequences/a.seq', text: SEQ } }); });
 test.beforeEach(async ({ page }) => { await api('/api/doc/save', { method: 'POST', body: { path: 'song.amplet' } }); await openApp(page, { reset: false }); });
 
 async function openWorkspace(page) {
@@ -50,7 +52,7 @@ test('the built block carries the mix and the lanes it names, and a lane that ca
   expect(JSON.stringify(none)).toContain('lanes');
 });
 
-test('the workspace lists the channels, edits a step, a clip and the lanes, and writes the file on Apply and back', async ({ page }) => {
+test('the workspace lists the channels, edits a step, a clip and the lanes, and writes the file on the way back to the song', async ({ page }) => {
   const textBefore = await seqText();
   await openWorkspace(page);
   await expect(page.locator('#sq-patterns .sqtab.on')).toHaveText('verse');
@@ -59,7 +61,7 @@ test('the workspace lists the channels, edits a step, a clip and the lanes, and 
   await expect(cell).toHaveAttribute('data-value', '.');
   await cell.click();
   await expect(cell).toHaveAttribute('data-value', 'x');
-  await expect(page.locator('#sq .savedot')).toContainText('typing');
+  await expect(page.locator('#sq-saved')).toHaveAttribute('data-state', 'draft');
   // the playlist: a second clip of the pattern on track 2, then moved by the keyboard
   await page.locator('#sq-playlist .sqtrack[data-track="2"]').click({ position: { x: 5 * 30 + 4, y: 10 } });
   await expect(page.locator('#sq-playlist .sqclip')).toHaveCount(2);
@@ -68,7 +70,7 @@ test('the workspace lists the channels, edits a step, a clip and the lanes, and 
   // the lanes: the lead goes in lane 3
   await page.locator('#sq-lanes .sqlane[data-lane="3"] .sqchip', { hasText: 'lead' }).click();
   await expect.poll(() => param('lanes')).toBe('lane1=kick lane2=hat+lead lane3=lead');
-  // nothing is written to the file until Apply and back
+  // the file of a sequence is not written until Save, Play or the way out; a draft in the browser holds the change
   expect(await seqText()).toBe(textBefore);
   await page.locator('#sq-apply').click();
   await expect(page.locator('#sq')).toBeHidden();
@@ -103,10 +105,36 @@ test('a clip that was added by mistake is removed with Delete, the button or Ctr
   await page.locator('body').click({ position: { x: 2, y: 2 } });
   await page.keyboard.press('Delete');
   await expect(clips).toHaveCount(before);
-  await page.locator('#sq-undoback').click();
+  await page.locator('#sq-apply').click();
 });
 
-test('Undo and back leaves the file as it was, and a pattern can be made, renamed and deleted', async ({ page }) => {
+test('Delete that repeats before the slow answer is there removes one clip, and moves that repeat all count', async ({ page }) => {
+  await openWorkspace(page);
+  const clips = page.locator('#sq-playlist .sqclip');
+  const before = await clips.count();
+  for (const bar of [8, 12]) {
+    await page.locator('#sq-playlist .sqtrack[data-track="2"]').click({ position: { x: bar * 30 + 4, y: 10 } });
+    await expect(clips).toHaveCount(before + (bar === 8 ? 1 : 2));
+  }
+  let letGo = () => {};
+  const go = new Promise<void>((done) => { letGo = done; });
+  await page.route('**/api/text/song-edits', async (route) => { const response = await route.fetch(); await go; await route.fulfill({ response }); });
+  const last = clips.nth(before + 1), at = await last.getAttribute('aria-label');
+  await last.focus();
+  await page.keyboard.press('ArrowRight');
+  await page.keyboard.press('ArrowRight');   // counts on from where the first one brings it
+  await clips.nth(before).focus();
+  await page.keyboard.press('Delete');
+  await page.keyboard.press('Delete');
+  letGo();
+  await expect(page.getByText('The playlist changed while this change was on its way').first()).toBeVisible();
+  await expect(clips).toHaveCount(before + 1);
+  const bars = (label: string | null) => Number(/bar (\d+)/.exec(label ?? '')?.[1]);
+  expect(bars(await clips.nth(before).getAttribute('aria-label'))).toBe(bars(at) + 2);
+  await page.locator('#sq-apply').click();
+});
+
+test('Undo of every step leaves the file as it was, and a pattern can be made, renamed and deleted', async ({ page }) => {
   const before = await seqText();
   await openWorkspace(page);
   await page.locator('#sq-pattern-new').click();
@@ -122,8 +150,9 @@ test('Undo and back leaves the file as it was, and a pattern can be made, rename
   await expect(page.locator('#sq-patterns .sqtab')).toHaveCount(1);
   await page.locator('#sq-undo').click();
   await expect(page.locator('#sq-patterns .sqtab')).toHaveCount(2);
-  await page.locator('#sq-undoback').click();
-  await page.locator('#dlg-btns button', { hasText: 'Undo and back' }).click();
+  for (let i = 0; i < 2; i++) await page.locator('#sq-undo').click();   // the name, and the new pattern
+  await expect(page.locator('#sq-undo')).toBeDisabled();
+  await page.locator('#sq-apply').click();
   await expect(page.locator('#sq')).toBeHidden();
   expect(await seqText()).toBe(before);
 });
@@ -167,11 +196,11 @@ test('a variation inherits its base, a loop and a marker are written to the file
   await api('/api/doc/revert', { method: 'POST', body: { path: 'song.amplet' } });
 });
 
-test('a file with comments is not changed by opening it, and Apply and back keeps the comments', async ({ page }) => {
+test('a file with comments is not changed by opening it, and an edit keeps the comments', async ({ page }) => {
   const commented = '# the band\n' + SEQ.replace('channel kick', '# the kick\nchannel kick').replace('pattern verse', '# the verse\npattern verse').replace('  hat x.x', '  # hats on the off beat\n  hat x.x');
   await api('/api/file', { method: 'PUT', body: { path: 'sequences/a.seq', text: commented } });
   await openWorkspace(page);
-  await expect(page.locator('#sq .savedot')).not.toContainText('typing');
+  await expect(page.locator('#sq-saved')).toHaveAttribute('data-state', 'saved');
   const cell = page.locator('#sq-patterns .sqgridrow[data-voice="hat"] .seqc[data-bar="0"][data-step="1"]');
   await cell.click();
   await page.locator('#sq-apply').click();
@@ -253,7 +282,8 @@ test('a channel can be heard in the rack: a sample, and an instrument with its p
   await page.locator('#open-sequencer').click();
   await expect(page.locator('#sq')).toBeVisible();
   await page.locator('#sq-rack .sqhear').first().click();   // the first channel is a drum with a sample
-  await expect.poll(() => page.evaluate(async () => (await import('/app/player.js')).playerState().source)).toBe('samples/kick.wav');
+  // on the player of the sounds: the song that plays goes on
+  await expect.poll(() => page.evaluate(async () => (await import('/app/sound-player.js')).state().path)).toBe('samples/kick.wav');
   // an instrument channel: the program that is set goes to the audition
   await page.locator('#sq-add-channel').selectOption('gm');
   const gm = page.locator('#sq-rack .sqchannel').last();

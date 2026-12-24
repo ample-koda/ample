@@ -158,12 +158,12 @@ public sealed class DisabledHintTests
             System.Windows.Controls.Primitives.ToggleButton rec = new() { IsEnabled = false };
             System.Windows.Controls.Border host = new() { Child = rec };
             Hint.SetText(host, TransportRules.RecordHint(false));
-            Assert.Equal("Rec: needs Fuse playback", Hint.Find(rec));   // from the button up to the wrapper
+            Assert.Equal("Rec: off in a read-only state", Hint.Find(rec));   // from the button up to the wrapper
             HintPanel panel = new();
             panel.ShowFor(host);
-            Assert.Equal("Rec: needs Fuse playback", panel.ShownText);
+            Assert.Equal("Rec: off in a read-only state", panel.ShownText);
             Hint.SetText(host, TransportRules.RecordHint(true));
-            Assert.Equal("Rec: records live notes into a new clip", Hint.Find(host));
+            Assert.Equal("Rec: records what you play", Hint.Find(host));
         });
     }
 }

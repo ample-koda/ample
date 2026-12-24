@@ -1,4 +1,6 @@
-import { parseLanes, parseSeq, rowsOf, sourceBar } from './seq-model.mjs';
+import { isHeard, parseLanes, parseSeq, rowsOf, sourceBar } from './seq-model.mjs';
+import { placedBar } from './clip-places.mjs';
+import { sequencerSwing, swungNote } from './sequencer-swing.mjs';
 import { pause } from './yield-slice.mjs';
 import { gainCurvePlan } from './gain-curve.mjs';
 import { floatAll } from './float-all.mjs';
@@ -9,17 +11,24 @@ import { bendNotes } from './pitch-bend.mjs';
 const MAX_NOTES = 20000;
 const MAX_FRAMES = 16 * 1024 * 1024;
 /** Sequencer.PlayTone's timing: the first frame of a note from bar firstBar and its held length (at least 10 ms); the release (50 ms) follows. */
-const toneFrames = (note, firstBar, samplesPerBar, rate) => ({
-  start: (note.bar - firstBar) * samplesPerBar + Math.trunc(note.beatMicro * samplesPerBar / 4_000_000),
-  length: Math.max(Math.trunc(rate / 100), Math.trunc(note.lengthMicro * samplesPerBar / 4_000_000)),
+const toneFrames = (note, firstBar, samplesPerBar, rate, barMicro) => ({
+  start: (note.bar - firstBar) * samplesPerBar + Math.trunc(note.beatMicro * samplesPerBar / barMicro),
+  length: Math.max(Math.trunc(rate / 100), Math.trunc(note.lengthMicro * samplesPerBar / barMicro)),
 });
+/** The micro-beats of a bar of `quarters` quarters (sequencerBarBeats): there is no default, a caller that forgets the bar must not play four quarters. */
+function barMicroOf(quarters) {
+  if (!(quarters > 0 && quarters <= 32)) throw new Error('The sequencer needs the quarters of a bar (sequencerBarBeats).');
+  return Math.round(quarters * 1_000_000);
+}
 const toneRelease = (rate) => Math.max(1, Math.trunc(rate * 50 / 1000));
 
 /**
  * The first bar to plan for a range from firstBar: back as far as the longest note of the patterns, with its release, can still sound at the range start
- * (a note is timed as renderSequenceChannels plays it). The range render starts there and cuts the range out (#1813).
+ * (a note is timed as renderSequenceChannels plays it; quarters: sequencerBarBeats). The range render starts there and cuts the range out (#1813).
  */
-export function sequencePlanFirst(text, firstBar, samplesPerBar, rate) {
+export function sequencePlanFirst(text, firstBar, samplesPerBar, rate, quarters, swing = '') {
+  // a swung note ends later, at most 60 % of a sixteenth
+  const barMicro = barMicroOf(quarters), late = swing || /\sswing=/.test(text) ? 150_000 : 0;
   const parsed = parseSeq(text);
   if (parsed.error) return firstBar;
   let reach = 0;
@@ -28,7 +37,7 @@ export function sequencePlanFirst(text, firstBar, samplesPerBar, rate) {
       for (const token of String(row).trim().split(/\s+/)) {
         const match = /^\d+:(\d+(?:\.\d{1,6})?):(\d+(?:\.\d{1,6})?):/.exec(token);
         if (!match) continue;
-        const { start, length } = toneFrames({ bar: 1, beatMicro: micro(match[1]), lengthMicro: micro(match[2]) }, 1, samplesPerBar, rate);
+        const { start, length } = toneFrames({ bar: 1, beatMicro: micro(match[1]) + late, lengthMicro: micro(match[2]) }, 1, samplesPerBar, rate, barMicro);
         reach = Math.max(reach, Math.floor((start + length + toneRelease(rate)) / samplesPerBar));
       }
     }
@@ -36,25 +45,28 @@ export function sequencePlanFirst(text, firstBar, samplesPerBar, rate) {
   return Math.max(1, firstBar - reach);
 }
 
-export function sequencePreviewPlan(text, laneText, firstBar, bars) {
+/** places: the placements of a block that begins again at each (clip-places.mjs), or null; swing: the swing of the block as written (sequencer-swing.mjs). */
+export function sequencePreviewPlan(text, laneText, firstBar, bars, quarters, places = null, swing = '') {
+  const barMicro = barMicroOf(quarters);
   const parsed = parseSeq(text);
   if (parsed.error || !parsed.seq.channels.length || !parsed.seq.clips.length) return null;
   const { seq } = parsed;
   if (seq.channels.some((channel) => !['notes', 'bass', 'piano'].includes(channel.type) || channel.settings.set?.includes('/') || channel.settings.sample || channel.settings.file)) return null;
   const lanes = parseLanes(laneText, seq.channels);
   const rows = new Map(seq.patterns.map((pattern) => [pattern.name, rowsOf(seq, pattern)]));
-  const solo = seq.channels.some((channel) => channel.settings.solo === 'on');
   const channels = [];
   for (const channel of seq.channels) {
-    if (channel.settings.mute === 'on' || solo && channel.settings.solo !== 'on') continue;
+    if (!isHeard(seq, channel)) continue;
     if (channel.settings.ppq !== undefined) return null;   // rows in ticks of an imported MIDI file: built by the server
     const shift = Number(channel.settings.shift ?? (channel.type === 'bass' ? '-12' : '0'));
     const pan = Number(channel.settings.pan ?? '0');
     const volume = Number.parseFloat(String(channel.settings.vol ?? '0').replace(/dB/gi, ''));
     if (!Number.isInteger(shift) || !Number.isFinite(pan) || !Number.isFinite(volume)) return null;
+    const amount = sequencerSwing(swing, channel.settings.swing);
+    if (amount === null) return null;   // the build says what is wrong with it
     const notes = [];
     for (let bar = firstBar; bar < firstBar + bars; bar++) {
-      const songBar = sourceBar(seq, bar);
+      const begun = placedBar(places, bar), songBar = begun && sourceBar(seq, begun);
       for (const clip of seq.clips) {
         if (songBar < clip.at || songBar >= clip.at + clip.bars) continue;
         const pattern = seq.patterns.find((item) => item.name === clip.pattern);
@@ -67,9 +79,10 @@ export function sequencePreviewPlan(text, laneText, firstBar, bars) {
           if (!match) return null;
           const [, noteBar, beat, beats, pitch, velocity, bend] = match;
           if (Number(noteBar) !== patternBar + 1) continue;
+          const swung = swungNote(micro(beat), micro(beats), amount, barMicro);
           notes.push({
-            bar, beat: Number(beat), beats: Number(beats), pitch: Number(pitch) + shift, velocity: Number(velocity), pan: Math.round(Math.max(-32, Math.min(32, pan)) * 100 / 32),
-            beatMicro: micro(beat), lengthMicro: micro(beats), ...(bend ? { bend: Number(bend) } : {}),
+            bar, beat: swung.at / 1e6, beats: Number(beats), pitch: Number(pitch) + shift, velocity: Number(velocity), pan: Math.round(Math.max(-32, Math.min(32, pan)) * 100 / 32),
+            beatMicro: swung.at, lengthMicro: micro(beats), ...(bend ? { bend: Number(bend) } : {}),
           });
           if (notes.length > MAX_NOTES) return null;
         }
@@ -77,7 +90,7 @@ export function sequencePreviewPlan(text, laneText, firstBar, bars) {
     }
     channels.push({ channel, notes, lanes: Object.entries(lanes).filter(([, names]) => names.includes(channel.name)).map(([lane]) => Number(lane)) });
   }
-  return channels.length ? { channels, lanes: Object.keys(lanes).map(Number) } : null;
+  return channels.length ? { channels, lanes: Object.keys(lanes).map(Number), barMicro } : null;
 }
 
 export function sequencerWorkingSetBytes(frames, laneCount) {
@@ -91,6 +104,7 @@ export function sequencerWorkingSetBytes(frames, laneCount) {
  */
 export async function renderSequenceChannels(plan, params, sampleRate, firstBar, bars, samplesPerBar, signal, M = null) {
   const frames = bars * samplesPerBar;
+  if (!(plan.barMicro > 0)) throw new Error('The plan of the sequencer has no bar length.');
   if (frames > MAX_FRAMES || sequencerWorkingSetBytes(frames, plan.lanes.length) > 128 * 1024 * 1024) throw new Error('The local sequencer preview exceeds its memory budget.');
   // a curve on the gain: the channels play at the default gain and the curve scales every output (GainCurve.cs); a flat curve is its value
   const gainPlan = gainCurvePlan('sequencer', params, { samplesPerBar, rate: sampleRate, firstBar, length: frames });
@@ -107,7 +121,7 @@ export async function renderSequenceChannels(plan, params, sampleRate, firstBar,
     const bends = [];
     for (const note of notes) {
       // a note planned before the range (sequencePlanFirst) starts before 0: playTone runs its phase from the note start and writes only the range
-      const { start, length } = toneFrames(note, firstBar, samplesPerBar, sampleRate);
+      const { start, length } = toneFrames(note, firstBar, samplesPerBar, sampleRate, plan.barMicro);
       playTone(mono, wave, Math.max(0, Math.min(127, note.pitch)), note.velocity, start, length, sampleRate);
       if (note.bend) bends.push({ start, length, bend: note.bend });
       await pause();

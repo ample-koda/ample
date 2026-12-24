@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { waveColumns, blockHue, blockColors, pairsOf } from '../wave-shape.mjs';
+import { waveColumns, blockHue, blockColors, blockColorsOnLight, pairsOf } from '../wave-shape.mjs';
 
 test('a column over several buckets keeps the loudest moment of them', () => {
   // eight buckets, one loud spike in bucket 5; two columns must still show it
@@ -42,4 +42,11 @@ test('the pair list is found in the object of the peaks route and in a plain lis
 test('a clip that starts before its take or runs past its end shows silence there, not a stretched shape', () => {
   const cols = waveColumns([-0.5, 0.5, -0.5, 0.5], 4, -0.5, 1.5);
   assert.deepEqual([...cols].map((v) => Math.round(v * 10) / 10), [0, 0, -0.5, 0.5, -0.5, 0.5, 0, 0]);
+});
+
+test('on a light page a block keeps its hue, on a pale ground and with a wave darker than it', () => {
+  const parts = (text) => /^hsl\((\d+) \d+% (\d+)%\)$/.exec(text).slice(1).map(Number);
+  const [hue, ground] = parts(blockColorsOnLight('bass').ground), [same, body] = parts(blockColorsOnLight('bass').body);
+  assert.deepEqual([hue, same], [blockHue('bass'), blockHue('bass')]);
+  assert.ok(ground >= 85 && body <= 45);
 });

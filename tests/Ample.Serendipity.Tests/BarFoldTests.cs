@@ -13,7 +13,7 @@ namespace Ample.Serendipity.Tests;
 public sealed partial class BarFoldTests
 {
     private static readonly string[] Labels = ["PlayLabel", "StopLabel", "RecLabel"];
-    private static readonly string[] NeverFold = ["TransportZone", "Lcd"];
+    private static readonly string[] NeverFold = ["TransportZone", "Lcd", "Tempo"];
     private static readonly string[] Segments = ["BuildModeButton", "FuseModeButton", "PulseModeButton"];
 
     [Fact]
@@ -44,6 +44,8 @@ public sealed partial class BarFoldTests
     [InlineData(1280, 1.0, true)]
     [InlineData(1600, 1.0, false)]
     [InlineData(1600, 1.0, true)]
+    [InlineData(1280, 1.25, false)]
+    [InlineData(1280, 1.25, true)]
     [InlineData(900, 1.5, false)]
     [InlineData(900, 1.5, true)]
     [InlineData(1280, 1.5, false)]
@@ -77,7 +79,7 @@ public sealed partial class BarFoldTests
                 Assert.True(edge <= row.ActualWidth + 0.5, $"{where}: the last zone ends at {edge:0.0} of {row.ActualWidth:0.0} (compact {row.IsCompact}, folded {row.Folded.Count})");
                 // the zones that are drawn do not lie over each other
                 FrameworkElement[] drawn = [.. row.Children.Cast<FrameworkElement>().Where(c => c.Visibility == Visibility.Visible && !row.Folded.Contains(c)
-                    && (!BarFold.GetIsOverflow(c) || row.Folded.Count > 0))];
+                    && (!BarFold.GetIsOverflow(c) || row.HasMenu))];
                 (double Left, double Right, string Name)[] spans = [.. drawn.Select(c => (c.TranslatePoint(default, row).X, c.TranslatePoint(default, row).X + c.ActualWidth, c.Name))
                     .OrderBy(x => x.Item1)];
                 for (int i = 1; i < spans.Length; i++)
@@ -91,11 +93,13 @@ public sealed partial class BarFoldTests
                     Assert.DoesNotContain((UIElement)root.FindName(never), row.Folded);
                 }
 
-                UIElement views = (UIElement)root.FindName("ViewsZone");
+                UIElement views = (UIElement)root.FindName("ViewsZone"), hints = (UIElement)root.FindName("Hints");
+                UIElement[] menu = [.. row.Folded.Where(z => !BarFold.GetNoMenu(z))];   // what is in »
                 if (pixels == 1600 && scale == 1.0)
                 {
                     // a wide window shows everything; with the names on, only the view buttons go into »
-                    Assert.Equal(labels ? [views] : [], row.Folded);
+                    Assert.Equal(labels ? [views] : [], menu);
+                    Assert.Equal(!labels, row.Folded.Count == 0);
                     Assert.False(row.IsCompact);
                 }
 
@@ -103,25 +107,51 @@ public sealed partial class BarFoldTests
                 {
                     // the order of the mock (B4/F4): hint, master, transport, display, toggles, audio meter, then the views at the right
                     string[] order = [.. spans.Select(x => x.Name)];
-                    Assert.Equal(["Hints", "MasterZone", "TransportZone", "Lcd", "TogglesZone", "LoadZone", "ViewsZone"], order);
+                    Assert.Equal(["Hints", "MasterZone", "TransportZone", "Lcd", "Tempo", "TogglesZone", "LoadZone", "ViewsZone"], order);
                     Assert.True(row.ActualWidth - spans[^1].Right < 1, "the views end at the right edge");
                 }
 
                 // the mock at 1280: everything fits; with the names on, only the view buttons go into »
-                if (pixels == 1280 && scale == 1.0) Assert.Equal(labels ? [views] : [], row.Folded);
+                if (pixels == 1280 && scale == 1.0) Assert.Equal(labels ? [views] : [], menu);
                 // the mock at 900: the views and the toggles go into », the audio meter stays in the row
-                if (pixels == 900 && scale == 1.0 && !labels) Assert.Equal([views, (UIElement)root.FindName("TogglesZone")], row.Folded);
+                if (pixels == 900 && scale == 1.0 && !labels) Assert.Equal([views, (UIElement)root.FindName("TogglesZone")], menu);
 
-                if (row.Folded.Count > 0) Assert.True(((UIElement)root.FindName("OverflowButton")).TranslatePoint(default, row).X >= 0, "the » button is in the row");
-                if (row.Folded.Count > 0) Assert.Equal("OverflowButton", spans[^1].Name);   // » at the right end, as in the mock
-                // the master folds last: only after the hints
+                if (menu.Length > 0) Assert.True(((UIElement)root.FindName("OverflowButton")).TranslatePoint(default, row).X >= 0, "the » button is in the row");
+                if (menu.Length > 0) Assert.Equal("OverflowButton", spans[^1].Name);   // » at the right end, as in the mock
+                // the master folds last
                 if (row.Folded.Contains((UIElement)root.FindName("MasterZone"))) Assert.Equal((UIElement)root.FindName("MasterZone"), row.Folded[^1]);
-                // the views fold first: nothing else is in the » menu while they are in the row
-                if (row.Folded.Count > 0) Assert.Equal(views, row.Folded[0]);
+                // the hint panel goes first (owner, 2026-12-24) and has no line in »; then the views: nothing else is in » while they are in the row
+                if (row.Folded.Count > 0) Assert.Equal(hints, row.Folded[0]);
+                if (menu.Length > 0) Assert.Equal(views, menu[0]);
             }
             catch (Exception exception) { failure = exception; }
         });
         if (failure is not null) throw new InvalidOperationException("The check on the STA thread failed.", failure);
+    }
+
+    [Fact]
+    public void The_hint_panel_folds_first_and_comes_back_last_at_the_same_widths()
+    {
+        string bar = BarMarkup();
+        WpfThread.Run(() =>
+        {
+            Grid root = (Grid)XamlReader.Parse(bar);
+            BarFold row = (BarFold)root.FindName("BarRow");
+            foreach (UIElement name in Labels.Select(n => (UIElement)root.FindName(n)).Concat(ViewLabels(root))) name.Visibility = Visibility.Collapsed;
+            string At(double width)
+            {
+                root.Measure(new Size(width, 120));
+                root.Arrange(new Rect(0, 0, width, 120));
+                root.UpdateLayout();
+                Assert.Equal(row.Folded.Any(z => ((FrameworkElement)z).Name != "Hints"), row.HasMenu);   // no » that opens an empty menu
+                return string.Join(' ', row.Folded.Select(z => ((FrameworkElement)z).Name));
+            }
+
+            double[] widths = [.. Enumerable.Range(0, 200).Select(i => 1500.0 - (i * 4))];
+            string[] down = [.. widths.Select(At)], up = [.. widths.Reverse().Select(At).Reverse()];
+            Assert.Equal(down, up);   // one limit in both directions
+            Assert.Equal(["", "Hints", "Hints ViewsZone", "Hints ViewsZone TogglesZone", "Hints ViewsZone TogglesZone LoadZone"], down.Distinct().Take(5));
+        });
     }
 
     [Theory]
@@ -410,6 +440,6 @@ public sealed partial class BarFoldTests
         return global::Ample.Testing.RepoRoot.Folder;
     }
 
-    [GeneratedRegex("\\s(Click|SubmenuOpened|PreviewMouseDown|PreviewMouseUp|MouseMove|ValueChanged|Checked|Unchecked)=\"[^\"]*\"")]
+    [GeneratedRegex("\\s(Click|ContextMenuOpening|SubmenuOpened|PreviewMouseDown|PreviewMouseUp|MouseMove|ValueChanged|Checked|Unchecked)=\"[^\"]*\"")]
     private static partial Regex Handler();
 }

@@ -9,7 +9,7 @@ using Ample.Serendipity.Playback;
 
 namespace Ample.Serendipity;
 
-/// <summary>The part of a sound chosen in the clipper (seconds) and the view of the file, with the rules of the web's <c>clipper.js</c> (I7).</summary>
+/// <summary>The part of a sound chosen in the clipper (seconds) and the view of the file, twin of <c>web/lib/clip-range.mjs</c> (I7).</summary>
 public sealed class ClipRegion
 {
     /// <summary>The shortest part, in seconds.</summary>
@@ -74,7 +74,7 @@ public sealed class ClipRegion
 
     /// <summary>Moves the end (never before the start).</summary>
     /// <param name="time">The time.</param>
-    public void SetEnd(double time) => End = Math.Clamp(time, Start + MinPart, Total);
+    public void SetEnd(double time) => End = Math.Clamp(time, Math.Min(Total, Start + MinPart), Total);
 
     /// <summary>A part dragged from an anchor to a time (either way), at least <see cref="MinPart"/> long.</summary>
     /// <param name="anchor">Where the drag began.</param>
@@ -82,7 +82,7 @@ public sealed class ClipRegion
     public void Span(double anchor, double here)
     {
         double a = Math.Clamp(anchor, 0, Total), b = Math.Clamp(here, 0, Total);
-        Start = Math.Min(a, b);
+        Start = Math.Min(Math.Min(a, b), Total - MinPart);   // a click at the very end still has a part to play
         End = Math.Min(Total, Math.Max(Math.Max(a, b), Start + MinPart));
     }
 
@@ -110,7 +110,7 @@ public sealed class ClipRegion
     {
         double pad = (End - Start) * 0.1;
         ViewStart = Math.Clamp(Start - pad, 0, Total);
-        ViewEnd = Math.Clamp(End + pad, ViewStart + Math.Min(0.05, Total), Total);
+        ViewEnd = Math.Clamp(End + pad, Math.Min(Total, ViewStart + 0.05), Total);
     }
 
     /// <summary>Shows the whole file.</summary>

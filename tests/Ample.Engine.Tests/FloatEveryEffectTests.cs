@@ -57,7 +57,10 @@ public sealed class FloatEveryEffectTests
         return root;
     });
 
-    internal static BlockNode ExampleBlock(string type)
+    internal static BlockNode ExampleBlock(string type) => Parser.Parse(ExampleText(type), EngineRig.Spec).Blocks.First(b => b.Type == type);
+
+    /// <summary>The template's example, with the convolution reading probe.wav instead of a pack.</summary>
+    internal static string ExampleText(string type)
     {
         string path = Path.Combine(Ample.Testing.RepoRoot.Folder, "spec", "templates", type + ".json");
         using JsonDocument json = JsonDocument.Parse(File.ReadAllText(path));
@@ -72,8 +75,7 @@ public sealed class FloatEveryEffectTests
                 throw new InvalidOperationException("the convolution example no longer names \"ir room\": update the swap to probe.wav");
             }
         }
-        AmpleDocument doc = Parser.Parse(example, EngineRig.Spec);
-        return doc.Blocks.First(b => b.Type == type);
+        return example;
     }
 
     private static async Task<byte[]> RenderAsync(string type, FloatMode mode)
@@ -93,6 +95,7 @@ public sealed class FloatEveryEffectTests
 
     [Theory]
     [MemberData(nameof(Types))]
+    [Trait("Speed", "Slow")]
     public async Task An_ample_3_effect_keeps_values_between_two_16_bit_steps(string type)
     {
         byte[] four = await RenderAsync(type, FloatMode.All);
@@ -104,6 +107,7 @@ public sealed class FloatEveryEffectTests
 
     [Theory]
     [MemberData(nameof(Types))]
+    [Trait("Speed", "Slow")]
     public async Task The_same_effect_in_an_ample_2_song_gives_a_16_bit_take(string type)
     {
         byte[] three = await RenderAsync(type, FloatMode.None);
@@ -133,6 +137,7 @@ public sealed class FloatEveryTwinTests
 
     [Theory]
     [MemberData(nameof(TwinTypes))]
+    [Trait("Speed", "Slow")]
     public async Task The_twin_of_an_ample_3_effect_gives_the_floats_of_its_take(string type)
     {
         TemplateSpec spec = EngineRig.Spec.Templates[type];

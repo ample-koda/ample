@@ -32,6 +32,8 @@ public static class TxText
         {
             lines.Add("Editable after import: " + Join(derived["editableBlocks"]));
             lines.Add("Baked into audio (not in the package as blocks): " + Join(derived["droppedBlocks"]));
+            string[] frozen = [.. (derived["paths"] as JsonArray ?? []).Where(x => x?["frozen"]?.GetValue<bool>() == true).Select(x => $"{x!["output"]}")];
+            if (frozen.Length > 0) lines.Add("Frozen, with the sound of plugins of this computer: " + string.Join(", ", frozen));
         }
 
         foreach (JsonNode? w in impact["warnings"] as JsonArray ?? []) lines.Add("Warning: " + w);
@@ -104,6 +106,7 @@ public sealed class TxExportWindow : Window
     private readonly Button open = new() { Content = "Open the package", Padding = new Thickness(12, 3, 12, 3), Margin = new Thickness(8, 0, 0, 0), IsEnabled = false };
     private CancellationTokenSource? running;
     private string? written;
+    private bool chosen;
 
     internal TxExportWindow(StudioSession session, string songRelative, Func<IReadOnlyList<OpenText>> openTexts, Action<string> opened)
     {
@@ -137,6 +140,9 @@ public sealed class TxExportWindow : Window
         preview.Click += (_, _) => _ = RunAsync(false);
         export.Click += (_, _) => _ = RunAsync(true);
         open.Click += (_, _) => { if (written is not null) opened(written); };
+        full.Click += (_, _) => chosen = true;
+        derived.Click += (_, _) => chosen = true;
+        Loaded += (_, _) => _ = OfferAsync();
         Closed += (_, _) => running?.Cancel();
         DockPanel root = new();
         DockPanel.SetDock(top, Dock.Top);
@@ -145,6 +151,25 @@ public sealed class TxExportWindow : Window
         root.Children.Add(report);
         Content = root;
         report.Text = "Preview shows the files that go in and their size; nothing is written until Export. Unsaved changes of the song must be saved first.";
+    }
+
+    // plugins of this computer play in a tracker of the song: Derived is offered first (its sound is frozen then), unless the person chose already
+    private async Task OfferAsync()
+    {
+        try
+        {
+            IReadOnlyList<OpenText> texts = openTexts();
+            string[] trackers = await Task.Run(() => session.TxTrackersWithPluginsAsync(songRelative, texts, CancellationToken.None));
+            if (trackers.Length == 0 || chosen || running is not null || !IsLoaded) return;
+            derived.IsChecked = true;
+            report.Text = $"{string.Join(", ", trackers)}: plugins of this computer play in it. Derived is chosen: the package holds the frozen sound, so it plays where the plugins "
+                + "are not installed. Choose Full to keep the tracker itself." + Environment.NewLine + report.Text;
+        }
+        catch (Exception ex) when (ex is AmpleException or IOException or UnauthorizedAccessException or InvalidOperationException)
+        {
+            // only a proposal: the preview says what is wrong with the song
+            System.Diagnostics.Trace.WriteLine("export proposal: " + ex.Message);
+        }
     }
 
     private TxExportRequest Request() => new(

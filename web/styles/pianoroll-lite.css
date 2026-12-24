@@ -50,7 +50,7 @@ dialog.mls-panel[open]{display:flex}
 .mls-lane-select:hover,.mls-lane-select:focus-visible{color:var(--text)}
 .mls-body>.mls-corner:nth-of-type(1){top:0;height:26px}
 .mls-body>.mls-corner:nth-of-type(2){bottom:0;height:64px}
-.mls-status{padding:6px 34px 6px 12px;min-height:26px;box-sizing:border-box;font-size:13px;color:#b9c4d0;background:var(--panel2);border-top:1px solid var(--line)}
+.mls-status{padding:6px 34px 6px 12px;min-height:26px;box-sizing:border-box;font-size:13px;color:light-dark(#3f4b5a,#b9c4d0);background:var(--panel2);border-top:1px solid var(--line)}
 @media (prefers-reduced-motion:reduce){dialog.mls-panel *{transition:none!important}}
 .mls-tools[hidden],.mls-rowadd[hidden]{display:none}
 .mls-strip{display:flex;flex-wrap:nowrap;align-items:center;gap:4px;padding:3px 8px;overflow-x:auto;background:var(--panel2);border-bottom:1px solid var(--line)}

@@ -51,6 +51,7 @@
     },
     {
       "name": "wave",
+      "group": "sound",
       "type": "text",
       "default": "saw",
       "kind": "choice",
@@ -65,6 +66,7 @@
     },
     {
       "name": "attack",
+      "group": "envelope",
       "type": "text",
       "default": "10 ms",
       "kind": "number",
@@ -76,6 +78,7 @@
     },
     {
       "name": "decay",
+      "group": "envelope",
       "type": "text",
       "default": "200 ms",
       "kind": "number",
@@ -87,6 +90,7 @@
     },
     {
       "name": "sustain",
+      "group": "envelope",
       "type": "text",
       "default": "70",
       "kind": "number",
@@ -98,6 +102,7 @@
     },
     {
       "name": "release",
+      "group": "envelope",
       "type": "text",
       "default": "250 ms",
       "kind": "number",
@@ -109,6 +114,7 @@
     },
     {
       "name": "detune",
+      "group": "sound",
       "type": "text",
       "default": "0",
       "kind": "number",
@@ -119,6 +125,7 @@
     },
     {
       "name": "cutoff",
+      "group": "sound",
       "type": "text",
       "follows": "sample",
       "default": "8000 Hz",
@@ -130,6 +137,7 @@
     },
     {
       "name": "gain",
+      "group": "sound",
       "type": "text",
       "follows": "sample",
       "default": "-6 dB",
@@ -141,6 +149,7 @@
     },
     {
       "name": "ties",
+      "group": "advanced",
       "type": "text",
       "default": "join",
       "kind": "choice",
@@ -152,6 +161,7 @@
     },
     {
       "name": "channels",
+      "group": "advanced",
       "type": "text",
       "default": "auto",
       "options": [
@@ -163,6 +173,7 @@
     },
     {
       "name": "math",
+      "group": "advanced",
       "type": "text",
       "default": "exact",
       "kind": "choice",
@@ -286,6 +297,64 @@
           ],
           "default": "down",
           "doc": "A note between two frames starts at the frame before (down) or the nearest one (nearest, as nectar)."
+        },
+        {
+          "name": "new-note",
+          "kind": "choice",
+          "options": [
+            "continue",
+            "cut",
+            "off",
+            "fade"
+          ],
+          "default": "continue",
+          "doc": "What a new note does to the notes that still sound on its MIDI channel: continue lets them be, cut stops them, off lets go of their key, fade lets them die in fade-out. Notes that start together do not touch each other."
+        },
+        {
+          "name": "duplicate",
+          "kind": "choice",
+          "options": [
+            "off",
+            "note",
+            "sample",
+            "all"
+          ],
+          "default": "off",
+          "doc": "When a new note is the same note again as one that still sounds on its MIDI channel: the same key (note), the same zone of a sampler (sample; a synth has one sound) or any note (all)."
+        },
+        {
+          "name": "duplicate-action",
+          "kind": "choice",
+          "options": [
+            "cut",
+            "off",
+            "fade"
+          ],
+          "default": "cut",
+          "doc": "What happens to the note that comes again: cut stops it, off lets go of its key, fade lets it die in fade-out."
+        },
+        {
+          "name": "fade-out",
+          "kind": "number",
+          "unit": "ms",
+          "min": 0,
+          "max": 60000,
+          "default": "0 ms",
+          "doc": "How long a fade of new-note or duplicate-action takes to silence (0 ms: it stops at once)."
+        },
+        {
+          "name": "tuning",
+          "kind": "text",
+          "default": "",
+          "doc": "A Scala file (.scl) of the project that gives every key its pitch. Empty: twelve equal steps."
+        },
+        {
+          "name": "tuning-root",
+          "kind": "number",
+          "min": 0,
+          "max": 127,
+          "default": "60",
+          "doc": "The key that keeps its pitch with a tuning; the scale counts from it."
         }
       ]
     },

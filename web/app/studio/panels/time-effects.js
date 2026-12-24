@@ -8,6 +8,9 @@ import { compareAudioBuffers, envelopePath } from '../preview/analysis.js';
 import { delayTimingText } from '../../../lib/delay-timing.mjs';
 
 const ns = 'http://www.w3.org/2000/svg';
+const NOTE_VALUES = ['1/1', '1/2', '1/4', '1/8', '1/16', '1/32', '1/4t', '1/8t', '1/16t'];
+// with step the echo changes at bar lines only, in a song whose tempo changes (delay.json)
+const SYNC_VALUES = ['off', ...NOTE_VALUES, ...NOTE_VALUES.map((note) => `${note} step`)];
 const value = (params, key, fallback) => { const parsed = Number.parseFloat(String(params[key] ?? '').replace(/[a-z %]/gi, '')); return Number.isFinite(parsed) ? parsed : fallback; };
 const svg = (tag, attrs) => { const node = document.createElementNS(ns, tag); Object.entries(attrs).forEach(([name, item]) => node.setAttribute(name, String(item))); return node; };
 const plot = (label, draw) => { const graph = svg('svg', { viewBox: '0 0 520 220', class: 'studio-effect-plot', role: 'img', 'aria-label': label }); draw(graph); return graph; };
@@ -58,7 +61,8 @@ function delayPanel(context) {
   const updateFeedback = (next) => { liveFeedback = next; tapLines.forEach((line, index) => line.setAttribute('y1', String(110 - delayTapGain(liveFeedback, index) * 90))); };
   const updateTime = (next) => { timing.textContent = delayTimingText(next, sync(), context.tempo); };
   return el('section', { className: 'studio-effect-panel studio-delay-panel', 'aria-label': 'Delay controls' }, [graph, controls([
-    knobControl(context, params, 'time', 'Time', 1, 2000, 'ms', 'log', 82, updateTime), choice(context, params, 'sync', 'Sync', ['off', '1/1', '1/2', '1/4', '1/8', '1/16', '1/32', '1/4t', '1/8t', '1/16t']), knobControl(context, params, 'feedback', 'Feedback', 0, 90, '%', 'linear', 82, updateFeedback), knobControl(context, params, 'mix', 'Mix', 0, 100, '%'),
+    knobControl(context, params, 'time', 'Time', 1, 2000, 'ms', 'log', 82, updateTime), choice(context, params, 'sync', 'Sync', SYNC_VALUES),
+    knobControl(context, params, 'feedback', 'Feedback', 0, 90, '%', 'linear', 82, updateFeedback), knobControl(context, params, 'mix', 'Mix', 0, 100, '%'),
   ]), timing]);
 }
 

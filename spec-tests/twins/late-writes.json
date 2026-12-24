@@ -1,0 +1,16 @@
+{
+  "about": "The one write a knob still owes when a take ends while it moves (plan/nectar/handover/knob-curves.md).",
+  "twins": [
+    {
+      "csharp": "src/Ample.Serendipity/LateWrites.cs",
+      "js": "web/lib/late-writes.mjs"
+    }
+  ],
+  "cases": [
+    {"fn":"run","name":"the write of the movement that went on is dropped, once","in":{"steps":[{"ended":[{"knob":"pad.cutoff","value":"900 Hz"}]},{"drops":{"knob":"pad.cutoff","value":"900 Hz"}},{"drops":{"knob":"pad.cutoff","value":"900 Hz"}}]},"out":[true,false]},
+    {"fn":"run","name":"turned again after the take: written, and nothing waits for a later one","in":{"steps":[{"ended":[{"knob":"pad.cutoff","value":"900 Hz"}]},{"moved":"pad.cutoff"},{"drops":{"knob":"pad.cutoff","value":"1200 Hz"}},{"drops":{"knob":"pad.cutoff","value":"900 Hz"}}]},"out":[false,false]},
+    {"fn":"run","name":"another knob and another value are somebody's own","in":{"steps":[{"ended":[{"knob":"pad.cutoff","value":"900 Hz"}]},{"drops":{"knob":"pad.gain","value":"900 Hz"}},{"drops":{"knob":"pad.cutoff","value":"0 Hz"}},{"drops":{"knob":"pad.cutoff","value":"900 Hz"}}]},"out":[false,false,false]},
+    {"fn":"run","name":"another take begins with nothing owed; two knobs owe each their own","in":{"steps":[{"ended":[{"knob":"a.x","value":"1"}]},{"ended":[{"knob":"b.x","value":"2"},{"knob":"b.y","value":"3"}]},{"drops":{"knob":"a.x","value":"1"}},{"drops":{"knob":"b.y","value":"3"}},{"drops":{"knob":"b.x","value":"2"}}]},"out":[false,true,true]},
+    {"fn":"run","name":"cleared","in":{"steps":[{"ended":[{"knob":"a.x","value":"1"}]},{"clear":true},{"drops":{"knob":"a.x","value":"1"}}]},"out":[false]}
+  ]
+}

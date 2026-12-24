@@ -75,6 +75,7 @@ public sealed class PulseFloatSegmentTests
     }
 
     [Fact]
+    [Trait("Speed", "Slow")]
     public async Task An_ample_3_planner_gives_the_floats_of_Build_within_the_twin_tolerance()
     {
         using EngineRig rig = await EngineRig.CreateAsync();
@@ -94,6 +95,7 @@ public sealed class PulseFloatSegmentTests
     }
 
     [Fact]
+    [Trait("Speed", "Slow")]
     public async Task An_ample_2_planner_keeps_its_16_bit_bytes_and_makes_no_float_segment()
     {
         using EngineRig rig = await EngineRig.CreateAsync();
@@ -120,6 +122,7 @@ public sealed class PulseFloatSegmentTests
     private static bool OffSteps(float[][] x) => x.SelectMany(c => c).Any(v => Math.Abs(v * 32768f - MathF.Round(v * 32768f)) > 1e-3f);
 
     [Fact]
+    [Trait("Speed", "Slow")]
     public async Task A_mixer_and_a_reverse_between_float_effects_give_Builds_floats_with_no_16_bit_step_at_the_master_input()
     {
         using EngineRig rig = await EngineRig.CreateAsync();
@@ -142,6 +145,7 @@ public sealed class PulseFloatSegmentTests
     }
 
     [Fact]
+    [Trait("Speed", "Slow")]
     public async Task An_adaptive_quick_start_in_a_float_song_gives_floats_that_are_the_exact_floats_when_the_pre_roll_reaches_the_start()
     {
         using EngineRig rig = await EngineRig.CreateAsync();
@@ -204,6 +208,7 @@ public sealed class PulseFloatSegmentTests
     }
 
     [Fact]
+    [Trait("Speed", "Slow")]
     public async Task A_16_bit_segment_without_a_float_file_is_made_again_as_floats_and_never_widened()
     {
         using EngineRig rig = await EngineRig.CreateAsync();
@@ -241,6 +246,7 @@ public sealed class PulseFloatSegmentTests
     }
 
     [Fact]
+    [Trait("Speed", "Slow")]
     public async Task A_float_range_that_reaches_outside_the_take_keeps_its_floats_and_pads_with_zeros()
     {
         (Planner planner, _) = await PlannerAndBuildOf(MixerSong().Replace("gains -3 -6 -9", "gains 12 12 12", StringComparison.Ordinal), "mix");

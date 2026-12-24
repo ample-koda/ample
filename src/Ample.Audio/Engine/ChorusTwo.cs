@@ -10,7 +10,7 @@ namespace Ample.Audio.Engine;
 internal static class ChorusTwo
 {
     /// <summary>What changes over time, per frame: the depth (ms), the speed (Hz, or null to add up the period curve) and the level of the copies (0..1).</summary>
-    internal sealed record Lanes(Func<int, double> Depth, Func<int, double> PeriodMs, Func<int, double> Mix, bool PeriodMoves);
+    internal sealed record Lanes(Func<int, double> Depth, Func<int, double> PeriodMs, Func<int, double> Mix, bool PeriodMoves, Func<long, double>? Cycles = null);
 
     /// <summary>The value -1..1 of the movement at a phase in cycles.</summary>
     internal static double Wave(string shape, double cycles, int voice, int channel)
@@ -116,7 +116,11 @@ internal static class ChorusTwo
         {
             int at32 = (int)Math.Min(int.MaxValue, i);
             double depth = lanes.Depth(at32) * rate / 1000.0, baseCycles;
-            if (lanes.PeriodMoves)
+            if (lanes.Cycles is { } counted)
+            {
+                baseCycles = counted(i);
+            }
+            else if (lanes.PeriodMoves)
             {
                 baseCycles = cyclesAdded;
                 cyclesAdded += 1.0 / Math.Max(2, Math.Floor(lanes.PeriodMs(at32) * rate / 1000.0));

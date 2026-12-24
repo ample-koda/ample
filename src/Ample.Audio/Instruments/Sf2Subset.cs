@@ -26,6 +26,19 @@ public static class Sf2Subset
     /// <exception cref="AmpleException">AMP5311 when the SoundFont cannot be read or a preset is not in it.</exception>
     public static Result Write(string sourcePath, IReadOnlyCollection<(int Bank, int Program)> wanted, string outputPath, string provenance)
     {
+        try
+        {
+            return WriteKept(sourcePath, wanted, outputPath, provenance);
+        }
+        catch (Exception ex) when (ex is ArgumentException or IndexOutOfRangeException or OverflowException or KeyNotFoundException)
+        {
+            // the tables point at each other by number, and a damaged number points past its table (as Sf2Reader.Read answers)
+            throw new AmpleException("AMP5311", "The tables of the SoundFont point outside themselves: the file is damaged.", ex);
+        }
+    }
+
+    private static Result WriteKept(string sourcePath, IReadOnlyCollection<(int Bank, int Program)> wanted, string outputPath, string provenance)
+    {
         byte[] file = File.ReadAllBytes(sourcePath);
         Raw raw = ReadRaw(file);
         int presetCount = raw.Phdr.Length / PhdrSize - 1;
@@ -281,20 +294,26 @@ public static class Sf2Subset
         string name = string.Empty;
         byte[] smpl = [];
         long smplLength = 0;
-        int pos = 12;
-        int riffEnd = Math.Min(f.Length, 8 + (int)BinaryPrimitives.ReadUInt32LittleEndian(f.AsSpan(4)));
+        // sizes are unsigned 32-bit numbers of the file: counted in 64 bits, or a damaged one goes back and the same chunk is read for ever (SA-14)
+        long pos = 12;
+        long riffEnd = Math.Min(f.Length, 8L + BinaryPrimitives.ReadUInt32LittleEndian(f.AsSpan(4)));
         while (pos + 12 <= riffEnd)
         {
-            string id = Encoding.ASCII.GetString(f, pos, 4);
-            int size = (int)BinaryPrimitives.ReadUInt32LittleEndian(f.AsSpan(pos + 4));
+            string id = Encoding.ASCII.GetString(f, (int)pos, 4);
+            long size = BinaryPrimitives.ReadUInt32LittleEndian(f.AsSpan((int)pos + 4));
+            if (pos + 8 + size > f.Length)
+            {
+                throw new AmpleException("AMP5311", "A chunk of the SoundFont runs past the end of the file.");
+            }
+
             if (id == "LIST" && size >= 4)
             {
-                string kind = Encoding.ASCII.GetString(f, pos + 8, 4);
-                int inner = pos + 12, end = pos + 8 + size;
+                string kind = Encoding.ASCII.GetString(f, (int)pos + 8, 4);
+                long inner = pos + 12, end = pos + 8 + size;
                 while (inner + 8 <= end)
                 {
-                    string cid = Encoding.ASCII.GetString(f, inner, 4);
-                    int csize = (int)BinaryPrimitives.ReadUInt32LittleEndian(f.AsSpan(inner + 4));
+                    string cid = Encoding.ASCII.GetString(f, (int)inner, 4);
+                    long csize = BinaryPrimitives.ReadUInt32LittleEndian(f.AsSpan((int)inner + 4));
                     if (inner + 8 + csize > end)
                     {
                         throw new AmpleException("AMP5311", "A chunk of the SoundFont runs past its list.");
@@ -304,11 +323,11 @@ public static class Sf2Subset
                     {
                         smpl = f;
                         smplLength = csize;
-                        chunks["smplOffset"] = BitConverter.GetBytes(inner + 8);
+                        chunks["smplOffset"] = BitConverter.GetBytes((int)inner + 8);
                     }
                     else if (kind == "pdta" || (kind == "INFO" && cid is "ifil" or "INAM"))
                     {
-                        chunks[cid] = f.AsSpan(inner + 8, csize).ToArray();
+                        chunks[cid] = f.AsSpan((int)inner + 8, (int)csize).ToArray();
                     }
 
                     inner += 8 + csize + (csize & 1);

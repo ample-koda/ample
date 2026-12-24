@@ -203,3 +203,17 @@ test('the engine tells when the clip of a lane started, for the playhead of its 
   assert.equal(perf.positionOf('A', 'nothing'), null);
   assert.equal(perf.positionOf('B', 'one'), null);
 });
+
+test('a clip that a scene stops is ready for a new press while it plays out, and the set is busy until it ends', () => {
+  const { p, at } = rig();
+  const status = () => p.state().drums.find((c) => c.id === 'A').status;
+  assert.equal(p.busy(), false);
+  p.launch('drums', 'A'); at(103);
+  p.launchBatch(p.nextBar(), [{ lane: 'drums', action: 'stop' }]);
+  assert.equal(status(), 'ready');
+  assert.equal(p.busy(), true);
+  assert.equal(p.launch('drums', 'A'), 104);
+  assert.equal(status(), 'queued');
+  p.cancelQueued('drums'); at(104);
+  assert.equal(p.busy(), false);
+});

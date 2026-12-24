@@ -118,6 +118,10 @@ internal sealed partial class AiService
     private AiTask? browserDiagnosticsTask;
     private readonly HashSet<IPage> browserDiagnosticPages = [];
     private bool browserHeaded;
+    private PublicOnlyProxy? browserProxy;
+
+    /// <summary>Where the browser may go. Only a test sets another one, to give a local server the part of a public one.</summary>
+    internal Ample.Audio.IO.WebReach BrowserReach { get; init; } = Ample.Audio.IO.WebReach.Public;
 
     internal bool BrowserAccessForProject() => sessionStore.BrowserAllowedForProject();
 
@@ -159,7 +163,14 @@ internal sealed partial class AiService
         }
         catch (Exception ex) when (ex is PlaywrightException or TimeoutException or InvalidOperationException)
         {
-            return new JsonObject { ["allowed"] = true, ["ok"] = false, ["note"] = "The automated browser could not open that page. Check that the Playwright Chromium browser is installed and try again." };
+            return new JsonObject
+            {
+                ["allowed"] = true,
+                ["ok"] = false,
+                ["note"] = "The automated browser could not open that page. "
+                + "It may lead to an address that is not on the public internet, which this browser never visits; "
+                + "otherwise check that the Playwright Chromium browser is installed and try again."
+            };
         }
         finally { browserActionGate.Release(); }
     }
@@ -462,7 +473,9 @@ internal sealed partial class AiService
                 KodaBrowserPack.PrepareOrThrow(s.Library.Home);   // the driver is the optional pack koda-browser: point Playwright at it, or say that Koda has no browser
                 browserPlaywright = await Playwright.CreateAsync().ConfigureAwait(false);
                 string profile = Path.Combine(s.Library.Home, "browser-profile");
-                browserContext = await browserPlaywright.Chromium.LaunchPersistentContextAsync(profile, new BrowserTypeLaunchPersistentContextOptions { Headless = !browserHeaded, AcceptDownloads = false, ViewportSize = null, Args = browserHeaded ? ["--start-maximized"] : [] }).ConfigureAwait(false);
+                browserProxy ??= new PublicOnlyProxy(BrowserReach);
+                browserContext = await browserPlaywright.Chromium.LaunchPersistentContextAsync(profile, BrowserLaunch(browserProxy, browserHeaded)).ConfigureAwait(false);
+                // an early answer for the requests Playwright shows; a redirect and a WebSocket do not come here, the proxy is what holds the rule
                 await browserContext.RouteAsync("**/*", async route =>
                 {
                     if (Uri.TryCreate(route.Request.Url, UriKind.Absolute, out Uri? requestUri) && await IsPublicTargetAsync(requestUri, CancellationToken.None).ConfigureAwait(false)) await route.ContinueAsync().ConfigureAwait(false);
@@ -479,6 +492,25 @@ internal sealed partial class AiService
             throw new AmpleException("AMP5458", "The Playwright browser could not start. Check that Playwright Chromium is installed. Profile details are intentionally hidden.");
         }
     }
+
+    /// <summary>
+    /// The browser has one way out: the proxy of this server, which connects to public addresses only (finding 161). The switches close what a proxy does not see: this machine's own
+    /// addresses, names looked up by the browser itself, QUIC and the UDP of WebRTC.
+    /// </summary>
+    internal static BrowserTypeLaunchPersistentContextOptions BrowserLaunch(PublicOnlyProxy proxy, bool headed) => new()
+    {
+        Headless = !headed,
+        AcceptDownloads = false,
+        ViewportSize = null,
+        Proxy = new Proxy { Server = proxy.Address, Username = PublicOnlyProxy.UserName, Password = proxy.Password, Bypass = "<-loopback>" },
+        Args =
+        [
+            "--host-resolver-rules=MAP * ~NOTFOUND , EXCLUDE 127.0.0.1",
+            "--disable-quic",
+            "--force-webrtc-ip-handling-policy=disable_non_proxied_udp",
+            .. headed ? ["--start-maximized"] : Array.Empty<string>(),
+        ],
+    };
 
     private void AttachBrowserDiagnostics(AiTask task, IPage page)
     {
@@ -511,12 +543,12 @@ internal sealed partial class AiService
         return true;
     }
 
-    private static async Task<bool> IsPublicTargetAsync(Uri uri, CancellationToken ct)
+    private async Task<bool> IsPublicTargetAsync(Uri uri, CancellationToken ct)
     {
         IPAddress[] addresses;
-        try { addresses = IPAddress.TryParse(uri.DnsSafeHost, out IPAddress? address) ? [address] : await Dns.GetHostAddressesAsync(uri.DnsSafeHost, ct).ConfigureAwait(false); }
+        try { addresses = IPAddress.TryParse(uri.DnsSafeHost, out IPAddress? address) ? [address] : await BrowserReach.Resolve(uri.DnsSafeHost, ct).ConfigureAwait(false); }
         catch (SocketException) { return false; }
-        return addresses.Length > 0 && addresses.All(IsPublicAddress);
+        return addresses.Length > 0 && addresses.All(BrowserReach.Allowed);
     }
 
     internal static bool IsPublicAddress(IPAddress address) => Ample.Audio.IO.PublicWeb.IsPublicAddress(address);

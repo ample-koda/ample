@@ -50,6 +50,23 @@
     "assets": []
   },
   {
+    "id": "pattern-again",
+    "name": "A pattern that begins again",
+    "description": "One bass line in three places: placements restart plays it from its first note each time. Change one note and hear it everywhere.",
+    "category": "Basics",
+    "level": "Beginner",
+    "tags": [
+      "pattern",
+      "repeat",
+      "placements",
+      "bass"
+    ],
+    "files": [
+      "song.amplet"
+    ],
+    "assets": []
+  },
+  {
     "id": "basic-drums",
     "name": "Basic drums",
     "description": "A drum kit and a pattern: one grid per voice, sixteen steps to a bar, a little swing.",
@@ -822,6 +839,23 @@
       "pan",
       "gain",
       "filter"
+    ],
+    "files": [
+      "song.amplet"
+    ],
+    "assets": []
+  },
+  {
+    "id": "mixer-ride",
+    "name": "Riding the mixer",
+    "description": "One channel of a mixer moves by itself: gain2 and pan3 follow a curve, the lists hold for the others.",
+    "category": "Effects",
+    "level": "Beginner",
+    "tags": [
+      "mixer",
+      "automation",
+      "pan",
+      "gain"
     ],
     "files": [
       "song.amplet"
@@ -2033,6 +2067,75 @@
     "assets": []
   },
   {
+    "id": "tracker-signal-lamp",
+    "name": "Signal Lamp (tracker)",
+    "description": "A whole module of 1:39 written as text: eight channels, eight sounds made for it and thirteen orders. Open the tracker editor to see notes that ring on, slides, vibrato and a break with seven eighths in a bar.",
+    "category": "Advanced",
+    "level": "Intermediate",
+    "tags": [
+      "tracker",
+      "module",
+      "patterns",
+      "envelopes",
+      "slides"
+    ],
+    "files": [
+      "song.amplet"
+    ],
+    "assets": [
+      {
+        "pack": "signal-lamp",
+        "to": "samples/signal-lamp",
+        "files": [
+          "kick.wav",
+          "snare.wav",
+          "hat.wav",
+          "bass.wav",
+          "pluck.wav",
+          "lead.wav",
+          "pad.wav",
+          "bell.wav"
+        ]
+      }
+    ],
+    "entry": "song.amplet"
+  },
+  {
+    "id": "tracker-signal-lamp-b-side",
+    "name": "Signal Lamp, B side",
+    "description": "The same module taken apart in AMPLE: the bass ducks under the drums, the lead plays on a synth, a clip plays an instrument of the module, a channel follows a curve, and the end slows down with later tempos.",
+    "category": "Advanced",
+    "level": "Advanced",
+    "tags": [
+      "tracker",
+      "lanes",
+      "sidechain",
+      "reverb",
+      "synth",
+      "automation"
+    ],
+    "files": [
+      "song.amplet"
+    ],
+    "assets": [
+      {
+        "pack": "signal-lamp",
+        "to": "samples/signal-lamp",
+        "files": [
+          "kick.wav",
+          "snare.wav",
+          "hat.wav",
+          "bass.wav",
+          "pluck.wav",
+          "lead.wav",
+          "pad.wav",
+          "bell.wav"
+        ]
+      }
+    ],
+    "entry": "song.amplet"
+  },
+  {
     "id": "all-demos",
     "name": "All demos in one project",
     "description": "Every demo of Remix in one project, with Welcome to AMPLE open: one folder for each demo, the sounds shared. Browse the file list, open any song and play it.",
@@ -2048,6 +2151,7 @@
       "song.amplet",
       "hello-melody/song.amplet",
       "chords-bass/song.amplet",
+      "pattern-again/song.amplet",
       "basic-drums/song.amplet",
       "bass-drums/song.amplet",
       "sections/song.amplet",
@@ -2087,6 +2191,7 @@
       "orbitkick/song.amplet",
       "basskit/song.amplet",
       "automation/song.amplet",
+      "mixer-ride/song.amplet",
       "sidechain/song.amplet",
       "lofi-crush/song.amplet",
       "comp-notes/song.amplet",
@@ -2206,6 +2311,8 @@
       "roundpan/song.amplet",
       "concerto-for-violin/song.amplet",
       "tr-808/song.amplet",
+      "tracker-signal-lamp/song.amplet",
+      "tracker-signal-lamp-b-side/song.amplet",
       "README.md"
     ],
     "assets": [
@@ -2261,6 +2368,20 @@
         "files": [
           "rain.wav",
           "car.wav"
+        ]
+      },
+      {
+        "pack": "signal-lamp",
+        "to": "samples/signal-lamp",
+        "files": [
+          "kick.wav",
+          "snare.wav",
+          "hat.wav",
+          "bass.wav",
+          "pluck.wav",
+          "lead.wav",
+          "pad.wav",
+          "bell.wav"
         ]
       }
     ],

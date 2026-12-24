@@ -1,6 +1,8 @@
 // What kind of file a path is, and which block parameters take it. One table for the project panel menus ("Use in song"), the code editor,
 // the property fields and the canvas (plan project-panel PP01, PP03). Pure: no DOM, no network. @ample:file-kinds
 
+import { quoteLiteral } from './string-literal.mjs';
+
 /**
  * The kinds of file a block can read. `ext` are lower-case extensions with the dot; `block` is the block type a drop creates and `param` the parameter that gets the path.
  * A kind without `block` has a special insert (see `blockText`).
@@ -11,6 +13,9 @@ export const FILE_KINDS = [
   { id: 'soundfont', label: 'SoundFont', ext: ['.sf2'], block: 'gm', param: 'file' },
   { id: 'lyrics', label: 'Lyrics file', ext: ['.lyr', '.lrc', '.amplelrc', '.txt'], block: 'lyrics', param: 'file' },
   { id: 'sequence', label: 'Sequence', ext: ['.ampleseq', '.seq'], block: 'sequencer', param: 'file' },
+  {
+    id: 'tracker', label: 'Tracker module', ext: ['.mod', '.nst', '.m15', '.stk', '.wow', '.s3m', '.xm', '.it', '.mptm', '.ampletracker'], block: 'tracker', param: 'file',
+  },
   { id: 'module', label: 'Module', ext: ['.module'], block: null, param: null },
   { id: 'song', label: 'Song', ext: ['.amplet'], block: 'import-amplet', param: 'file' },
   { id: 'folder', label: 'Folder', ext: [], block: 'drums', param: 'kit' },
@@ -54,7 +59,7 @@ export function blocksFor(kind, templates) {
 /** A path as a parameter value: plain when it is a simple word, quoted when it has spaces or other characters. */
 export function formatValue(path) {
   const v = String(path);
-  return /^[A-Za-z0-9_./:@+-]+$/.test(v) ? v : `"${v.replace(/\\/g, '\\\\').replace(/"/g, '\\"')}"`;
+  return /^[A-Za-z0-9_./:@+-]+$/.test(v) ? v : quoteLiteral(v);
 }
 
 /** A block name from a file name: letters, digits, `_` and `-`, free among the existing names. */

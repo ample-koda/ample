@@ -1,0 +1,6 @@
+1  comment.line.number-sign:# Quoted block names with spaces~48
+2  keyword.control.word:composition string.quoted.double:"demo" punctuation.separator:{ keyword.control.ample:ample constant.numeric:1 keyword.control.word:tempo constant.numeric:92 keyword.control.word:master-seed constant.numeric:424242 punctuation.separator:}
+3  entity.name.type.block:midi-clip string.quoted.double:"main chords" punctuation.separator:{
+4 x2  punctuation.separator:}
+5  entity.name.type.block:piano string.quoted.double:"felt piano" variable.other.enummember.version:pinned@2.1 punctuation.separator:{
+6  keyword.control.word:from string.quoted.double:"main chords" punctuation.separator:. variable.other.property:notes keyword.operator:-> variable.other.property.port:notes

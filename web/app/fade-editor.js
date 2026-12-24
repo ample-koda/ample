@@ -2,6 +2,7 @@
 // It writes the same fadein(...) / fadeout(...) text the source holds. @ample:fades
 
 import { el, ask } from './ui.js';
+import { songChanges, songPlaces } from './song-time.js';
 import { FADE_SHAPES, fadeAmountAt, formatFade, parseFade, positionText } from '../lib/fade-model.mjs';
 
 const ns = 'http://www.w3.org/2000/svg';
@@ -14,7 +15,7 @@ const SHAPE_LABEL = { lin: 'straight (lin)', equal: 'equal power (equal)', exp: 
  */
 export async function openFadeEditor({ title, text, bars, tempo }) {
   const current = parseFade(text) || { fadeIn: false, start: { value: 5, seconds: false }, length: { value: 2, seconds: false }, shape: 'lin' };
-  const secondsPerBar = (60 / Math.max(20, tempo || 100)) * 4;
+  const places = songChanges() ? songPlaces() : null, secondsPerBar = (60 / Math.max(20, tempo || 100)) * 4;
   const shownBars = Math.max(16, bars || 16);
   const W = 680, H = 190, left = 58, bottom = 26;
   const direction = el('select', { 'aria-label': 'Fade in or out' }, [el('option', { value: 'in', textContent: 'Fade in (silent, then full)' }), el('option', { value: 'out', textContent: 'Fade out (full, then silent)' })]);
@@ -60,15 +61,17 @@ export async function openFadeEditor({ title, text, bars, tempo }) {
   const draw = () => {
     const { text: written, spec: parsed } = spec();
     if (!parsed) { line.setAttribute('d', ''); area.setAttribute('d', ''); source.textContent = written; readout.textContent = 'Not a fade yet: the start is 1 or more (bars) or seconds (12s), and the length is above zero.'; return; }
-    const total = shownBars * secondsPerBar, steps = 160, d = [];
+    const steps = 160, d = [], timeAt = (bars) => (places ? places.secondsAt(1 + bars) : bars * secondsPerBar);
     for (let i = 0; i <= steps; i++) {
-      const t = (i / steps) * total;
-      d.push(`${i === 0 ? 'M' : 'L'}${left + (i / steps) * (W - left - 10)} ${10 + (1 - fadeAmountAt(parsed, t, secondsPerBar)) * (H - bottom - 10)}`);
+      const amount = fadeAmountAt(parsed, timeAt((i / steps) * shownBars), places ?? secondsPerBar);
+      d.push(`${i === 0 ? 'M' : 'L'}${left + (i / steps) * (W - left - 10)} ${10 + (1 - amount) * (H - bottom - 10)}`);
     }
     line.setAttribute('d', d.join(' '));
     area.setAttribute('d', `${d.join(' ')} L${W - 10} ${H - bottom} L${left} ${H - bottom} Z`);
     source.textContent = formatFade(parsed);
-    readout.textContent = `Bars count from bar 1 (5.5 is half way through bar 5); seconds count from the start of the song. The picture shows ${shownBars} bars at ${Math.round(tempo || 100)} BPM.`;
+    const at = places ? 'by the tempos and meters of the song' : `at ${Math.round(tempo || 100)} BPM`;
+    readout.textContent = 'Bars count from bar 1 (5.5 is half way through bar 5); seconds count from the start of the song. '
+      + `The picture shows ${shownBars} bars ${at}.`;
   };
   [direction, startValue, startUnit, lengthValue, lengthUnit, shape].forEach((control) => { control.oninput = draw; control.onchange = draw; });
   draw();

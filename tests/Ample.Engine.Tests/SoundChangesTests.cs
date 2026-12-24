@@ -160,6 +160,7 @@ public sealed partial class SoundChangesTests
 
     [Theory]
     [MemberData(nameof(Cases))]
+    [Trait("Speed", "Slow")]
     public async Task A_block_is_listed_exactly_when_its_take_changes_from_ample_3_to_ample_4(string effect, string settings, bool listed, bool certain)
     {
         AmpleDocument old = Song(effect, settings, "takes 16");

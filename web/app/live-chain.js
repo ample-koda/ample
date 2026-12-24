@@ -2,7 +2,7 @@
 // so several blocks in a row can be tuned while they play and bypassed one by one (a dry/wet crossfade: the nodes stay in the graph). The plan (which blocks, in what order)
 // is web/lib/live-chain-model.mjs; the song text stays the truth: a knob preview is local, the written value arrives through the store and clears the preview.
 // Advisory like every live preview: nothing is built or written here. @ample:live-chain
-import { liveEffectGraph, decodedInput, fetchTakeAudio, prepareWorklets, decodePreviewBlob, decodeImpulseBlob } from './studio/preview/audio.js';
+import { lfoNode, liveEffectGraph, decodedInput, fetchTakeAudio, prepareWorklets, decodePreviewBlob, decodeImpulseBlob } from './studio/preview/audio.js';
 import { api } from './api.js';
 import { bumpRevision, runRenderJob, createCompareGate } from '../lib/chain-render-jobs.mjs';
 import { failedAlready } from '../lib/chain-start-guard.mjs';
@@ -19,12 +19,16 @@ import { mixerGraph, regionMergeGraph, sendGraph } from '../lib/live-mixer.mjs';
 import { getToken } from './api.js';
 import { padChannels } from '../lib/live-pad.mjs';
 import { matchGain, voiceOf } from '../lib/talkbox-stream.mjs';
-import { localInfo, renderLocal, toAudio, toBuffer, drumVoicePlan, liveFirstBar, liveBars, songBars, setLiveWindow } from './live-local.js';
+import { localInfo, renderLocal, toAudio, toBuffer, drumVoicePlan, notesOf, liveFirstBar, liveBars, songBars, setLiveWindow } from './live-local.js';
 import { barAt, songSeconds } from '../lib/live-bars.mjs';
 import { createDrumVoice } from './live-drums.js';
+import { LiveTrackers } from './live-tracker.js';
+import { notesAreElsewhere, sourceOfBlock, trackerState } from './tracker-source.js';
 import { latencyReport } from '../lib/chain-latency.mjs';
 import { outputLatency, getContext } from '../lib/audio-engine.mjs';
 import { barBeats } from '../lib/meter.mjs';
+import { blockOrigin, isArranged } from '../lib/range-take.mjs';
+import { songChanges, songPlaces } from './song-time.js';
 import { playedParams } from '../lib/ample-steps.mjs';
 import { blockVersion, songVersion } from '../lib/drum-grid.mjs';
 import { chainLevel, chainTyped, controlTargets, controlledValue } from '../lib/control-live.mjs';
@@ -32,7 +36,7 @@ import { followSeries } from '../lib/control-follow.mjs';
 import { parameterLive } from '../lib/live-parameters.mjs';
 import { gainAtSeconds } from '../lib/live-auto.mjs';
 import { isAutomation } from '../lib/automation-model.mjs';
-import { regionAt, positionIn } from '../lib/loop-region.mjs';
+import { regionAt, regionOnMap, positionIn } from '../lib/loop-region.mjs';
 import { createCpuMonitor, estimateLoad, heaviest } from '../lib/cpu-monitor.mjs';
 import { synth2OrTake } from '../lib/synth2-take-fallback.mjs';
 import { liveEnsemble } from '../lib/clientside-chorus-two.mjs';
@@ -88,11 +92,11 @@ const paramsOf = (id) => withFreeverb(id, withEnsemble(id, withNectar(id, played
 /** A volume gain written as auto(...) / fadein(...) / fadeout(...) is a number at the loop position (the server applies the curve per sample; the live graph follows it every 40 ms). */
 const withAuto = (id, params, s = session) => {
   if (!s || flat().nodes.find((n) => n.id === id)?.tpl !== 'volume' || !isAutomation(params.gain)) return params;
-  const db = gainAtSeconds(params.gain, s.t0 === undefined ? 0 : songSeconds(liveFirstBar(), Math.max(0, loopPosition(s, s.context.currentTime)), barSeconds(s)), barSeconds(s));
+  const db = gainAtSeconds(params.gain, s.t0 === undefined ? 0 : songSecondsAt(s, Math.max(0, loopPosition(s, s.context.currentTime))), barSeconds(s));
   return db === null ? params : { ...params, gain: `${Math.round(Math.max(-60, db) * 10) / 10} dB` };
 };
 const takeOf = (id) => S.build?.takes?.[id];
-const planNow = (target) => planChain({ nodes: chainNodesNow(), links: flat().links, target, takeOf, songVersion: songVersion(S.doc?.project) });
+const planNow = (target) => planChain({ nodes: chainNodesNow(), links: flat().links, target, takeOf, songVersion: songVersion(S.doc?.project), mapped: songChanges() });
 // the take of a local block (a synth 2.0 plays it only when its twin refuses) is not part of it: a rebuild of that block does not restart the chain
 // the level each talkbox gives its whole voice (TalkBox.MatchGain), when its modulator is a take the chain has whole; a voice that is made live is estimated
 function voiceGains(plan, buffers) {
@@ -133,6 +137,15 @@ const LOOP_KEY = 'ample.live.loopBars';
 /** How many bars the Fuse chain loops (0 is the whole take). Remembered per viewer. */
 export function loopBars() { try { const n = Number(localStorage.getItem(LOOP_KEY)); return [1, 2, 4, 8].includes(n) ? n : 0; } catch { return 0; } }
 const barSeconds = (s) => 60 / s.tempo * barBeats();
+// in a song with later tempos or meters a bar is as long as the song has it there: the window starts at its first bar, and a place in it is asked of the song
+const windowStartSeconds = (s) => (songChanges() ? songPlaces().secondsAt(liveFirstBar()) : (liveFirstBar() - 1) * barSeconds(s));
+/** The bar of the song (with a fraction) at a number of seconds into the window. */
+const songBarAt = (s, seconds) => (songChanges() ? songPlaces().barsAt(windowStartSeconds(s) + seconds) : liveFirstBar() + seconds / barSeconds(s));
+const songSecondsAt = (s, seconds) => (songChanges() ? windowStartSeconds(s) + seconds : songSeconds(liveFirstBar(), seconds, barSeconds(s)));
+/** The loop of so many bars around a place: from its bar line on. */
+const regionOf = (s, position, bars, loop, now) => (songChanges()
+  ? regionOnMap(position, bars, loop, now, { barAt: (seconds) => Math.floor(songBarAt(s, seconds) + 1e-6), secondsAt: (bar) => songPlaces().secondsAt(bar) - windowStartSeconds(s) })
+  : regionAt(position, barSeconds(s), bars, loop, now));
 /** Where in the take the loop is at audio time `now` (seconds), with or without a region. */
 const loopPosition = (s, now) => positionIn(s.region, now, s.t0, s.loop);
 
@@ -142,9 +155,10 @@ export function setLoopBars(bars) {
   const s = session;
   if (!s || s.starting) { emit(); return; }
   const now = s.context.currentTime, here = loopPosition(s, now);
-  s.region = bars ? regionAt(here, barSeconds(s), bars, s.loop, now) : null;
+  s.region = bars ? regionOf(s, here, bars, s.loop, now) : null;
   // a long song: the window follows the loop range, it starts at the first bar of the range
-  if (s.region && liveBars() < songBars() && setLiveWindow(barAt(liveFirstBar(), s.region.start, barSeconds(s)))) { moveWindow(s); return; }
+  const moved = () => setLiveWindow(songChanges() ? Math.floor(songBarAt(s, s.region.start) + 1e-6) : barAt(liveFirstBar(), s.region.start, barSeconds(s)));
+  if (s.region && liveBars() < songBars() && moved()) { moveWindow(s); return; }
   applyRegion(s);
   emit();
 }
@@ -289,7 +303,8 @@ async function startSession(target) {
     if (!current()) return null;
     const context = liveAudioContext();
     mine.voiceGains = voiceGains(plan, buffers);   // a talkbox's level of its whole voice, from the whole take (before a long song is cut to a window)
-    for (const item of plan.items.filter((i) => i.kind === 'source')) buffers.set(item.id, windowBuffer(context, buffers.get(item.id)));   // a window of a long song: those bars of the built sound
+    // a window of a long song: those bars of the built sound
+    for (const item of plan.items.filter((i) => i.kind === 'source')) buffers.set(item.id, windowBuffer(context, buffers.get(item.id), baseId(item.id)));
     await context.resume();
     await prepareWorklets(context);
     if (!current()) return null;
@@ -304,6 +319,10 @@ async function startSession(target) {
         buffers.set(item.id, context.createBuffer(1, Math.max(1, Math.round(voicePlan.loop * context.sampleRate)), context.sampleRate));   // only its length: the loop of the chain
         mine.localKeys.set(item.id, localKey(item, mine));
         mine.watch.add(baseId(item.id));
+        if (!current()) return null;
+        continue;
+      }
+      if (item.tpl === 'tracker' && playsOn(plan, item) && await addTracker(mine, item, buffers)) {
         if (!current()) return null;
         continue;
       }
@@ -369,7 +388,15 @@ const localKey = (item, s = session) => JSON.stringify([
   s?.plan ? upstreamOf(s.plan, item.inputs).chain.map((u) => [u.id, effective(u.id, s), Boolean(s.bypass?.has(u.id))]) : null,
   s?.plan ? upstreamOf(s.plan, item.inputs).leaves.map((id) => s.localKeys.get(id) || '') : null,
   S.doc?.project?.tempo,
+  item.tpl === 'tracker' ? [trackerKey(item.base), s?.trackerTakes?.has(item.id) ? takeOf(item.base) : null] : null,
 ]);
+/** What the parameters of a tracker do not say: its text, its sections, its place and the files as they are now. */
+let trackerFiles = 0;
+const trackerKey = (id) => {
+  const block = S.doc?.blocks.find((b) => b.name === nodeOf(id)?.title);
+  return [sourceOfBlock(block?.name), block?.sections ?? [], nodeOf(id)?.parts ?? [], trackerFiles];
+};
+document.addEventListener('ample:files-changed', () => { trackerFiles++; if (session?.trackers) refresh(); });
 
 const impulseKey = (id, s = session) => JSON.stringify([effective(id, s).ir, effective(id, s).file]);
 /** Fetches and decodes the impulse response of a convolution block (the server picks it from `ir` / `file`) and remembers which values it was made for. */
@@ -394,12 +421,28 @@ function refreshImpulses(s) {
 
 const rawSource = (item) => decodedInput(`chain:${item.take}${item.role ? `:${item.role}` : ''}`, () => fetchTakeAudio(item.take, item.role));
 /** The bars of a built sound that the window of a long song covers (the sound itself when the window starts at bar 1: songs that fit, and the first bars, are unchanged). */
-function windowBuffer(context, buffer) {
+function windowBuffer(context, buffer, block) {
   const first = liveFirstBar();
+  if (songChanges()) return mappedWindow(context, buffer, block, first);
   if (first <= 1) return buffer;
   const per = Math.floor(barBeats() * 60 * buffer.sampleRate * 1000 / Math.round((Number(S.doc?.project?.tempo) || 120) * 1000)), from = (first - 1) * per, length = Math.min(liveBars() * per, buffer.length - from);
   const out = context.createBuffer(buffer.numberOfChannels, Math.max(1, length), buffer.sampleRate);
   if (length > 0) for (let c = 0; c < buffer.numberOfChannels; c++) out.copyToChannel(buffer.getChannelData(c).subarray(from, from + length), c);
+  return out;
+}
+
+// in a song with later tempos a take is placed by the clock: it starts at the bar of its block, and the window at its own
+function mappedWindow(context, buffer, block, first) {
+  const places = songPlaces(), rate = buffer.sampleRate, window = places.secondsAt(first), end = places.secondsAt(first + liveBars());
+  const origin = isArranged(S.doc?.blocks || [], block) ? 1 : blockOrigin(S.doc?.blocks || [], block);
+  const from = Math.round((window - places.secondsAt(origin)) * rate);   // below 0: the block starts after the window does
+  const length = Math.max(1, Math.min(Math.round((end - window) * rate), buffer.length - from));
+  if (from === 0 && length >= buffer.length) return buffer;
+  const out = context.createBuffer(buffer.numberOfChannels, length, rate);
+  for (let c = 0; c < buffer.numberOfChannels; c++) {
+    const channel = buffer.getChannelData(c).subarray(Math.max(0, from), Math.max(0, from + length));
+    if (channel.length) out.copyToChannel(channel, c, Math.max(0, -from));
+  }
   return out;
 }
 
@@ -408,7 +451,7 @@ function windowBuffer(context, buffer) {
  * local block is made again for the new bars and swapped in at the same place of the loop. Debounced, so a few quick moves make the blocks once.
  */
 function moveWindow(s) {
-  s.region = loopBars() ? regionAt(0, barSeconds(s), loopBars(), s.loop, s.context.currentTime) : null;
+  s.region = loopBars() ? regionOf(s, 0, loopBars(), s.loop, s.context.currentTime) : null;
   applyRegion(s);
   emit();
   clearTimeout(s.windowTimer);
@@ -417,11 +460,12 @@ function moveWindow(s) {
     try {
       for (const item of s.plan.items) {
         if (item.kind === 'source') {
-          const buffer = windowBuffer(s.context, await rawSource(item));
+          const buffer = windowBuffer(s.context, await rawSource(item), baseId(item.id));
           if (session !== s || token !== s.windowToken) return;
           s.buffers.set(item.id, buffer); swap(s, item.id, buffer);
         } else if (item.kind === 'local') {
           if (s.drumPlans?.has(item.id)) { await updateDrumHits(s, item); continue; }
+          if (playsLive(s, item)) { s.slots.get(item.id)?.node.reset(); continue; }   // it plays on in the new window
           const audio = await makeLocal(s, item);
           if (session !== s || token !== s.windowToken) return;
           s.buffers.set(item.id, toBuffer(s.context, audio)); s.localKeys.set(item.id, localKey(item));
@@ -463,6 +507,7 @@ async function renderUpstream(s, id) {
   // the loop clock of this render: after the lead-in the loop is at its start, so a curve (volume gain, convolution mix and level) and an LFO follow the song
   // as in the playing chain; without it they read their default
   const clock = { position: () => (((offline.currentTime - lead) % seconds) + seconds) % seconds, loop: () => seconds, firstBar: () => liveFirstBar() };
+  const curves = { clock, curveNode: lfoNode, tempo: s.tempo };   // the curves of a mixer, a bus and a send
   for (const item of chain) {
     const out = offline.createGain();
     outs.set(item.id, out);
@@ -481,7 +526,8 @@ async function renderUpstream(s, id) {
       if (item.key && graph.setVoiceGain) graph.setVoiceGain(s.voiceGains?.has(item.id) ? s.voiceGains.get(item.id) : undefined);
     } else {
       const lanes = Math.max(4, ...item.inputs.map((i) => i.lane + 1));
-      const mixer = item.tpl === 'region-merge' ? regionMergeGraph(offline) : item.tpl === 'send' ? sendGraph(offline, lanes) : mixerGraph(offline, lanes, { bus: item.tpl === 'bus' });
+      const mixer = item.tpl === 'region-merge' ? regionMergeGraph(offline) : item.tpl === 'send' ? sendGraph(offline, lanes, curves)
+        : mixerGraph(offline, lanes, { bus: item.tpl === 'bus', ...curves });
       for (const link of item.inputs) outs.get(link.from)?.connect(mixer.lanes[link.lane]);
       mixer.output.connect(out);
       mixer.update(effective(item.id, s), { anySolo: false });
@@ -541,7 +587,72 @@ async function makeLocal(s, item) {
 
 /** A local block changed: make it again (and what works on it), then swap the new sound in at the same place of the loop with a short crossfade. */
 /** Built-in drums that only feed effects and sums play as single hits; a local block that works on their sound (cut, reverse ...) still needs the rendered loop. */
-const hitDrums = (plan, item) => item.tpl === 'drums' && !plan.items.some((other) => other.kind === 'local' && upstreamOf(plan, other.inputs).leaves.includes(item.id));   // also through the effects between them (issue 73)
+const playsOn = (plan, item) => !plan.items.some((other) => other.kind === 'local' && upstreamOf(plan, other.inputs).leaves.includes(item.id));
+const hitDrums = (plan, item) => item.tpl === 'drums' && playsOn(plan, item);   // also through the effects between them (issue 73)
+/** Whether an item is an output of a tracker that plays on by itself (live-tracker.js), so its sound is never a buffer. */
+const playsLive = (s, item) => item.tpl === 'tracker' && Boolean(s.trackers?.has(item.base));
+
+/** The state of a tracker with the values as they are now. */
+async function trackerNow(s, item) {
+  const node = nodeOf(item.base), paramsOf = (id) => effective(id, s);
+  if (item.midi && notesAreElsewhere(node, nodeOf(item.midi.clip))) throw new Error('its notes stand in other bars of the song than the tracker');
+  const notes = item.midi ? await notesOf(item.midi, paramsOf) : null;
+  return trackerState(node, paramsOf(item.base), { rate: s.context.sampleRate, bars: liveFirstBar() - 1 + liveBars(), notes, signal: s.stop?.signal });
+}
+
+/** Makes an output of a tracker ready to play on; false when a browser cannot play it (then its built take loops, or the reason is said). */
+async function addTracker(s, item, buffers) {
+  const { context } = s;
+  s.trackers ||= new LiveTrackers(context, {
+    span: () => (s.region ? { start: s.region.start, length: s.region.length } : { start: 0, length: s.loop }),
+    positionAt: (time) => loopPosition(s, time), first: () => (liveFirstBar() - 1) * barSeconds(s),
+  }, (id, error) => { if (session === s) toast(`${baseId(id)}: ${error.message}`); });
+  try {
+    if (!s.trackers.has(item.base)) {   // one player for all outputs of the block that the chain hears
+      await LiveTrackers.prepare(context);
+      const ports = s.plan.items.filter((i) => i.tpl === 'tracker' && i.base === item.base && playsOn(s.plan, i)).map((i) => i.port);
+      s.trackers.add(item.base, nodeOf(item.base), await trackerNow(s, item), ports);
+    }
+  } catch (error) {
+    if (s.stop?.signal.aborted || !item.take) throw error;
+    toast(`${item.base} plays its built sound: ${error.message}`);
+    buffers.set(item.id, windowBuffer(context, await rawSource({ take: item.take, ...(item.port === 'mix' ? {} : { role: item.port }) })));
+    (s.trackerTakes ||= new Set()).add(item.id);
+  }
+  if (s.trackers.has(item.base)) buffers.set(item.id, context.createBuffer(1, Math.max(1, Math.round(liveBars() * barSeconds(s) * context.sampleRate)), context.sampleRate));   // only its length
+  s.localKeys.set(item.id, localKey(item, s));
+  s.watch.add(item.base); item.midi?.transforms.forEach((t) => s.watch.add(t.id)); if (item.midi) s.watch.add(item.midi.clip);
+  return true;
+}
+
+/** A tracker that a browser cannot play was built again: its new take takes the place of the old one. */
+function playTrackerTake(s, item) {
+  const take = takeOf(item.base), key = localKey(item);
+  if (!take) return;   // it changed and is not built yet: the old build plays on
+  rawSource({ take, ...(item.port === 'mix' ? {} : { role: item.port }) }).then((sound) => {
+    if (session !== s || takeOf(item.base) !== take) return;
+    s.buffers.set(item.id, padded(s.context, windowBuffer(s.context, sound), s.loop)); s.localKeys.set(item.id, key);
+    swap(s, item.id, s.buffers.get(item.id));
+  }).catch((error) => { if (session === s) toast(error.message); });
+}
+
+/** A knob, the notes or the music of a tracker changed: what plays goes over to it. */
+function updateTracker(s, item) {
+  // the outputs of one block change together
+  const tokens = (s.trackerTokens ||= new Map()), token = (tokens.get(item.base) || 0) + 1;
+  const keys = s.plan.items.filter((i) => i.base === item.base && playsLive(s, i)).map((i) => [i.id, localKey(i)]);
+  tokens.set(item.base, token);
+  trackerNow(s, item).then((state) => {
+    if (session !== s || token !== tokens.get(item.base)) return;
+    s.trackers.change(item.base, state, nodeOf(item.base));
+    for (const [id, key] of keys) { s.localKeys.set(id, key); s.failedKeys?.delete(id); }
+  }).catch((error) => {
+    if (session !== s || token !== tokens.get(item.base)) return;
+    for (const [id, key] of keys) (s.failedKeys ||= new Map()).set(id, key);
+    toast(`${item.base}: ${error.message}`);
+  });
+}
+
 /** A knob of the drums: the hits of the new pattern replace the queued ones at once (hits already heard are not rendered again). */
 async function updateDrumHits(s, item) {
   const tokens = (s.drumTokens ||= new Map()), token = (tokens.get(item.id) || 0) + 1;
@@ -566,6 +677,9 @@ async function updateDrumHits(s, item) {
 function rerender(s, id) {
   const drums = s.drumPlans && s.plan.items.find((i) => i.id === id && s.drumPlans.has(i.id));
   if (drums) { updateDrumHits(s, drums); return; }
+  const tracker = s.plan.items.find((i) => i.id === id && i.tpl === 'tracker');
+  if (tracker && playsLive(s, tracker)) { updateTracker(s, tracker); return; }
+  if (tracker && s.trackerTakes?.has(id)) { playTrackerTake(s, tracker); return; }
   clearTimeout(s.renders.get(id)?.timer);
   // the older results of this block are void from now on, also while this render waits for its timer
   const entry = { timer: 0 }, ticket = bumpRevision(s.revs ||= new Map(), id);
@@ -617,7 +731,8 @@ function swap(s, id, buffer) {
 
 // #2566: the gate of an effect window: a looping buffer of the loop's length drives the gain of the effect's input and output (0 outside the window's bars, 1 inside)
 function windowGates(context, span, loopSeconds, s) {
-  const gate = windowGate(span, { firstBar: liveFirstBar(), barSeconds: barSeconds(s), loopSeconds, sampleRate: context.sampleRate });
+  const secondsAt = songChanges() ? (bar) => songPlaces().secondsAt(bar) - windowStartSeconds(s) : undefined;
+  const gate = windowGate(span, { firstBar: liveFirstBar(), barSeconds: barSeconds(s), loopSeconds, sampleRate: context.sampleRate, secondsAt });
   const buffer = context.createBuffer(1, gate.length, context.sampleRate);
   buffer.copyToChannel(gate, 0);
   const node = context.createBufferSource(), into = context.createGain(), from = context.createGain();
@@ -636,16 +751,24 @@ function build(s) {
   // the loop length and the start time are known before the graphs are made: the LFOs of the effects start in step with the loop (live-lfo.mjs)
   const loop = Math.max(0, ...plan.items.filter((i) => i.kind === 'source' || i.kind === 'local').map((i) => s.buffers.get(i.id)?.duration || 0)), when = context.currentTime + .08;
   s.t0 = when; s.loop = loop; s.tracked = new Set();
-  for (const item of plan.items) if ((item.kind === 'source' || item.kind === 'local') && !s.drumPlans?.has(item.id)) s.buffers.set(item.id, padded(context, s.buffers.get(item.id), loop));   // a shorter sound ends in silence, it does not restart inside the loop
+  // a shorter sound ends in silence, it does not restart inside the loop
+  const pads = (item) => (item.kind === 'source' || item.kind === 'local') && !s.drumPlans?.has(item.id) && !playsLive(s, item);
+  for (const item of plan.items) if (pads(item)) s.buffers.set(item.id, padded(context, s.buffers.get(item.id), loop));
   const clock = { position: () => (s.loop > 0 ? loopPosition(s, context.currentTime) : 0), loop: () => s.loop, tracked: s.tracked, firstBar: () => liveFirstBar() };
+  const curves = { clock, curveNode: lfoNode, tempo: s.tempo };   // the curves of a mixer, a bus and a send
   for (const item of plan.items) {
     const out = context.createGain();
     s.disposables.push(out); outs.set(item.id, out);
     if (item.kind === 'source' || item.kind === 'local') {
       const buffer = s.buffers.get(item.id), voicePlan = s.drumPlans?.get(item.id), fade = context.createGain();
-      const node = voicePlan ? createDrumVoice(context, fade, { span: () => (s.region ? { start: s.region.start, length: s.region.length } : { start: 0, length: s.loop }), positionAt: (time) => loopPosition(s, time) }) : context.createBufferSource();
-      if (voicePlan) node.set(voicePlan); else { node.buffer = buffer; node.loop = true; }
-      if (!voicePlan) node.connect(fade);
+      const node = voicePlan ? createDrumVoice(context, fade, {
+        span: () => (s.region ? { start: s.region.start, length: s.region.length } : { start: 0, length: s.loop }),
+        positionAt: (time) => loopPosition(s, time),
+      })
+        : playsLive(s, item) ? s.trackers.source(item.base, item.port, fade) : context.createBufferSource();
+      const looped = !voicePlan && !playsLive(s, item);
+      if (voicePlan) node.set(voicePlan); else if (looped) { node.buffer = buffer; node.loop = true; }
+      if (looped) node.connect(fade);
       fade.connect(out); s.sources.push(node); s.disposables.push(node, fade);
       s.slots.set(item.id, { node, fade, out, duration: buffer.duration });
     } else if (item.kind === 'effect') {
@@ -667,7 +790,8 @@ function build(s) {
       if (item.key && graph.setVoiceGain) graph.setVoiceGain(s.voiceGains?.has(item.id) ? s.voiceGains.get(item.id) : undefined);
       s.built.set(item.id, { kind: 'effect', graph });
     } else {
-      const lanes = Math.max(4, ...item.inputs.map((i) => i.lane + 1)), mixer = item.tpl === 'region-merge' ? regionMergeGraph(context) : item.tpl === 'send' ? sendGraph(context, lanes) : mixerGraph(context, lanes, { bus: item.tpl === 'bus' });
+      const lanes = Math.max(4, ...item.inputs.map((i) => i.lane + 1)), mixer = item.tpl === 'region-merge' ? regionMergeGraph(context) : item.tpl === 'send'
+        ? sendGraph(context, lanes, curves) : mixerGraph(context, lanes, { bus: item.tpl === 'bus', ...curves });
       for (const link of item.inputs) outs.get(link.from).connect(mixer.lanes[link.lane]);
       mixer.output.connect(out);
       if (mixer.sendOutput) { const sendOut = context.createGain(); s.disposables.push(sendOut); mixer.sendOutput.connect(sendOut); outs.set(`${item.id}:send`, sendOut); }   // the second output of a send
@@ -678,7 +802,7 @@ function build(s) {
   s.liveGain = context.createGain(); s.disposables.push(s.liveGain);   // the chain output; the built take of the target can take its place for an A/B
   outs.get(plan.output).connect(s.liveGain).connect(playbackOutput(context));
   s.sources.forEach((node) => node.start(when));
-  if (loopBars()) { s.region = regionAt(0, barSeconds(s), loopBars(), loop, when); applyRegion(s); }
+  if (loopBars()) { s.region = regionOf(s, 0, loopBars(), loop, when); applyRegion(s); }
 }
 
 /** Gives every block its parameters: the song's, with a bypass and the local preview on top. Only blocks whose values changed are touched. */
@@ -726,6 +850,7 @@ let emitTimer = 0;
 const emitSoon = () => { clearTimeout(emitTimer); emitTimer = setTimeout(emit, 30); };
 
 export function chainPreview(block, name, value) {
+  for (const listener of previews) listener(block, name, String(value));
   if (session && session.watch.has(block)) glide(session, block);
   if (!session || !(session.built.has(block) || session.watch.has(block))) return;
   session.override.set(block, { ...(session.override.get(block) || {}), [name]: String(value) });
@@ -737,6 +862,7 @@ export function chainPreview(block, name, value) {
  * where its default plays).
  */
 export function chainRevert(block, name) {
+  for (const listener of previews) listener(block, name, null);
   const mine = session?.override.get(block);
   if (!mine || !(name in mine)) return;
   const { [name]: gone, ...rest } = mine;   // eslint-disable-line no-unused-vars
@@ -832,10 +958,10 @@ function startControls(s) {
   const tick = () => {
     if (session !== s || s.starting) return;
     const byId = new Map(flat().nodes.map((n) => [n.id, { id: n.id, tpl: n.tpl, params: effective(n.id) }]));
-    const first = liveFirstBar(), bar = loopPosition(s, s.context.currentTime) / barSeconds(s) + first;   // the window of a long song starts at bar `first`
+    const bar = songBarAt(s, loopPosition(s, s.context.currentTime));   // the window of a long song starts at its first bar
     let changed = false;
     for (const control of s.controls) {
-      const level = chainLevel(control.chain, byId, bar, followAt, control.out, songSeconds(first, loopPosition(s, s.context.currentTime), barSeconds(s)));
+      const level = chainLevel(control.chain, byId, bar, followAt, control.out, songSecondsAt(s, loopPosition(s, s.context.currentTime)));
       const text = level === null ? null : controlledValue(byId.get(control.target)?.tpl, control.param, level, chainTyped(control.chain, byId));
       if (text === null || s.override.get(control.target)?.[control.param] === text) continue;
       s.override.set(control.target, { ...(s.override.get(control.target) || {}), [control.param]: text }); changed = true;
@@ -868,6 +994,15 @@ export function stopChain({ quiet = false } = {}) {
 }
 
 export const chainActive = () => Boolean(session);
+
+// ---- for a sound that is played live through the same effects (keys-chain.js) ----
+/** The blocks as the chain reads them, the version of a block, and what a block plays now with values that are not written yet on top. */
+export const liveNodes = () => chainNodesNow();
+export const liveVersionOf = (id) => versionOf(id);
+export const liveParamsOf = (id, over = {}) => effective(id, { override: new Map([[baseId(id), over]]) });
+const previews = new Set();
+/** Hears a knob that is being turned: (block, name, value), value null when it is taken back. Returns the way to stop. */
+export const onChainPreview = (listener) => { previews.add(listener); return () => previews.delete(listener); };
 
 setExternalPlayer({ playing: () => Boolean(session) && !session.starting, take: () => (session ? `chain:${session.target}` : null), stop: () => stopChain(),
   time: () => (session?.context && session.loop > 0 ? loopPosition(session, session.context.currentTime) : 0), duration: () => (session?.loop || 0) });

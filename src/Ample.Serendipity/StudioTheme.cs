@@ -132,7 +132,7 @@ public static class StudioTheme
     public static Color Rgb(byte r, byte g, byte b) => Map(Color.FromRgb(r, g, b));
 
     /// <summary>A colour of the dark palette in the theme in use; any other colour as it is.</summary>
-    public static Color Map(Color c) => Map(c, Current);
+    public static Color Map(Color c) => HighContrast ? ContrastPalette.OfWindows().Of(c) : Map(c, Current);
 
     /// <summary>A colour of the dark palette in a theme; the alpha stays.</summary>
     public static Color Map(Color c, string theme)
@@ -161,7 +161,8 @@ public static class StudioTheme
     public static void Apply(ResourceDictionary resources, string? theme)
     {
         ArgumentNullException.ThrowIfNull(resources);
-        Current = Known(theme);
+        HighContrast = ContrastPalette.IsOn;
+        Current = HighContrast ? Dark : Known(theme);   // the contrast colours are worked out from the dark palette
         Retint(resources);
         BarColours(resources, Current);
         bool neon = Current == Neon;
@@ -170,8 +171,43 @@ public static class StudioTheme
         resources["TitleLine"] = neon ? Across(0x2DE2FF, 0, 0xB14CFF, 0.4, 0xFF4FD8, 0.75, 0xFF9A3D, 1) : Solid(0x2D2D30);
         resources["ToolbarBack"] = neon ? Down(0x26143F, 0, 0x1C1034, 1) : Solid(0x2D2D30);
         resources["StatusBack"] = neon ? Across(0x6A1FA0, 0, 0xC0218C, 0.5, 0xE84A5A, 0.85, 0xF5713C, 1) : Solid(0x007ACC);
+        if (HighContrast) ContrastColours(resources, ContrastPalette.OfWindows());
         ThemedChrome.Register();
         NativeTitleBar.Register();
+    }
+
+    /// <summary>Gets a value indicating whether the Studio has the colours of the high contrast of Windows (read at the start).</summary>
+    public static bool HighContrast { get; private set; }
+
+    /// <summary>
+    /// Gives a set of resources the colours of high contrast: greys become the back, a line or the text; a colour that cannot be read on the back becomes the text; the
+    /// colours of Windows itself (SystemColors) are no longer replaced by those of the Studio.
+    /// </summary>
+    /// <param name="resources">The resources, and the sets merged into them.</param>
+    /// <param name="palette">The colours of Windows.</param>
+    public static void ContrastColours(ResourceDictionary resources, ContrastPalette palette)
+    {
+        ArgumentNullException.ThrowIfNull(resources);
+        ArgumentNullException.ThrowIfNull(palette);
+        foreach (ResourceDictionary merged in resources.MergedDictionaries) ContrastColours(merged, palette);
+        foreach (object key in resources.Keys.Cast<object>().ToList())
+        {
+            if (key is ResourceKey system && system.GetType().Name == "SystemResourceKey")
+            {
+                resources.Remove(key);
+                continue;
+            }
+
+            object value = resources[key];
+            if (value is SolidColorBrush solid) resources[key] = Frozen(new SolidColorBrush(palette.Of(solid.Color)));
+            else if (value is Color color) resources[key] = palette.Of(color);
+            else if (value is GradientBrush gradient) resources[key] = Frozen(new SolidColorBrush(palette.Of(gradient.GradientStops[0].Color)));
+        }
+
+        foreach ((string key, Color color) in palette.Named())
+        {
+            if (resources.Contains(key)) resources[key] = Frozen(new SolidColorBrush(color));
+        }
     }
 
     /// <summary>Gives the bar and menu brushes the colours of a theme: AMPLE Dark keeps App.xaml, AMPLE Neon takes <see cref="NeonBar"/> (stop by stop).</summary>
@@ -221,13 +257,13 @@ public static class StudioTheme
     {
         ArgumentNullException.ThrowIfNull(element);
         ArgumentNullException.ThrowIfNull(keys);
-        if (Known(theme) == Dark) return;
+        if (!HighContrast && Known(theme) == Dark) return;
         foreach (System.Reflection.FieldInfo field in keys.GetFields(System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Static))
         {
             if (field.GetValue(null) is not ResourceKey key) continue;
             object? value = element.TryFindResource(key);
-            if (value is SolidColorBrush solid) element.Resources[key] = Frozen(new SolidColorBrush(Map(solid.Color, theme)) { Opacity = solid.Opacity });
-            else if (value is Color color) element.Resources[key] = Map(color, theme);
+            if (value is SolidColorBrush solid) element.Resources[key] = Frozen(new SolidColorBrush(HighContrast ? Map(solid.Color) : Map(solid.Color, theme)) { Opacity = solid.Opacity });
+            else if (value is Color color) element.Resources[key] = HighContrast ? Map(color) : Map(color, theme);
         }
     }
 

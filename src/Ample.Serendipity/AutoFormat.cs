@@ -1,4 +1,5 @@
 using System.IO;
+using Ample.Language;
 
 namespace Ample.Serendipity;
 
@@ -119,14 +120,14 @@ public static class AutoFormat
         long Shift(Func<(double X, double Y), double> pick)
         {
             int n = inGroup.Count, k = moved.Count;
-            double card = JsRound(inGroup.Sum(m => pick((byId[m].X, byId[m].Y))) / n);
+            double card = WebRounding.HalfUp(inGroup.Sum(m => pick((byId[m].X, byId[m].Y))) / n);
             double after = inGroup.Sum(m => result.TryGetValue(m, out var p) ? pick(p) : pick((byId[m].X, byId[m].Y)));
             long guess = (long)Math.Round(((card * n) - after) / k);
             for (long d = 0; d <= 2; d++)
             {
                 foreach (long s in (long[])[guess + d, guess - d])
                 {
-                    if (JsRound((after + (s * k)) / n) == card) return s;
+                    if (WebRounding.HalfUp((after + (s * k)) / n) == card) return s;
                 }
             }
 
@@ -139,8 +140,6 @@ public static class AutoFormat
         return result;
     }
 
-    // the rounding the group card uses for the middle of its blocks (BlockGroups)
-    private static double JsRound(double v) => Math.Floor(v + 0.5);
 
     /// <summary>Works out the new place of the blocks for one kind.</summary>
     /// <param name="kind">The kind.</param>

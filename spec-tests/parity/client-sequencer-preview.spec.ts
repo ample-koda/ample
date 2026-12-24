@@ -12,7 +12,7 @@ test('embedded built-in sequencer channels and named lanes preview locally', asy
     const { flat } = await import('/app/store.js');
     const { sequencePreviewPlan } = await import('/lib/clientside-sequencer.mjs');
     const node = flat().nodes.find((item: any) => item.id === 'sq');
-    return { tpl: node?.tpl, parameterNames: Object.keys(node?.params || {}), plan: node ? !!sequencePreviewPlan(node.params.sequence, node.params.lanes, 1, 8) : false };
+    return { tpl: node?.tpl, parameterNames: Object.keys(node?.params || {}), plan: node ? !!sequencePreviewPlan(node.params.sequence, node.params.lanes, 1, 8, 4) : false };
   });
   expect(support).toMatchObject({ tpl: 'sequencer', plan: true });
   let builds = 0;

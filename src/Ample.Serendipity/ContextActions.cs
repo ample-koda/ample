@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Media;
 using System.Windows.Threading;
 
 namespace Ample.Serendipity;
@@ -12,8 +13,10 @@ public static class ContextActions
     /// <param name="target">The element.</param>
     /// <param name="items">The menu items (id, text) when the menu opens.</param>
     /// <param name="run">Called with the id of the chosen item.</param>
+    /// <param name="more">Adds lines of its own at the end of the menu (MIDI Learn), or null.</param>
     /// <returns>The wrapper to put in the layout in place of the element.</returns>
-    public static FrameworkElement Attach(FrameworkElement target, Func<IReadOnlyList<(string Id, string Text)>> items, Action<string> run)
+    public static FrameworkElement Attach(
+        FrameworkElement target, Func<IReadOnlyList<(string Id, string Text)>> items, Action<string> run, Action<ContextMenu>? more = null)
     {
         ArgumentNullException.ThrowIfNull(target);
         Grid host = new();
@@ -34,6 +37,7 @@ public static class ContextActions
                 menu.Items.Add(item);
             }
 
+            more?.Invoke(menu);
             menu.IsOpen = true;
         }
 
@@ -67,6 +71,13 @@ public static class ContextActions
         host.MouseLeave += (_, _) => Stop();
         host.PreviewMouseRightButtonUp += (_, e) =>
         {
+            if (more is not null && System.Windows.Input.Keyboard.Modifiers.HasFlag(System.Windows.Input.ModifierKeys.Shift)) return;   // the control learns at once
+            // a knob has the menu of every control (ControlMenu): that one opens there, this one beside it
+            for (DependencyObject? at = e.OriginalSource as DependencyObject; at is not null && at != host; at = at is Visual ? VisualTreeHelper.GetParent(at) : null)
+            {
+                if (at is KnobControl { ContextMenu: not null }) return;
+            }
+
             e.Handled = true;
             Open();
         };

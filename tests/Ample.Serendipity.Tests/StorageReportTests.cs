@@ -1,5 +1,6 @@
 using System.IO;
 using System.Text.RegularExpressions;
+using Ample.Storage.Disks;
 using Ample.Storage.Takes;
 namespace Ample.Serendipity.Tests;
 
@@ -108,5 +109,26 @@ public sealed class StorageReportTests
         Assert.NotNull(StorageReport.MoveTargetError(root, root));
         Assert.NotNull(StorageReport.MoveTargetError(root, Path.Combine(root, "data")));
         Assert.NotNull(StorageReport.MoveTargetError(root, Path.Combine(root, "x", "..", "data")));
+    }
+
+    [Fact]
+    public void The_disk_line_names_the_disk_and_its_kind_or_the_folder_entry_that_holds_the_take_folder()
+    {
+        string data = Path.Combine(Path.GetTempPath(), "ample-line", "data");
+        static DiskInfo Sure(string _) => new("disk:3", DiskKind.Ssd, true);
+        static DiskInfo Unsure(string _) => new("volume:X", DiskKind.Unknown, false);
+        Assert.Equal(("disk:3, SSD", "disk:3", 1), StorageReport.DiskLine(data, DiskWriters.Standard, Sure));
+        Assert.Equal(("disk:3, SSD", "disk:3", 2), StorageReport.DiskLine(data, DiskWriters.Standard.With("disk:3", 2), Sure));
+        Assert.Equal(("volume:X, kind unknown, may share a disk", "volume:X", 1), StorageReport.DiskLine(data, DiskWriters.Standard, Unsure));
+        string parent = Path.GetDirectoryName(data)!;
+        Assert.Equal(("set for " + parent, parent, 3), StorageReport.DiskLine(data, DiskWriters.Standard.With(parent, 3), Sure));
+    }
+
+    [Fact]
+    public void The_extra_folders_line_names_each_folder_with_its_cap_or_that_it_is_not_reachable()
+    {
+        Assert.Null(StorageReport.ExtraRootsLine([]));
+        string line = StorageReport.ExtraRootsLine([new DataRoot("D:\\cache", 50), new DataRoot("E:\\more", 0), new DataRoot("F:\\gone", 5)], p => !p.StartsWith('F'))!;
+        Assert.Equal("Extra take folders: D:\\cache (cap 50 GB), E:\\more, F:\\gone (not reachable)", line);
     }
 }

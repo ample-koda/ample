@@ -538,8 +538,7 @@ internal sealed partial class PeqRenderer
                 return Out(Encode(sl, stereo ? Dsp.ToShort(dr) : sl, rate, stereo));
             }
 
-            float[] fl = [.. dl.Select(v => (float)(v / 32768.0))];
-            return Out(EncodeFloat(fl, stereo ? [.. dr.Select(v => (float)(v / 32768.0))] : fl, rate, stereo));
+            return Out(EncodeScaled(dl, dr, rate, stereo));
         }
 
         PeqPatch patch = SynthPatchReader.ReadPeq(r.Block.Name, r.Block.Sections, r.Template.Sections);

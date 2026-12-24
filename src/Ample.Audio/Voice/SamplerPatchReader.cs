@@ -27,12 +27,16 @@ namespace Ample.Audio.Voice;
 /// <param name="KeepFormants">tracking formant keep: a note is moved to its pitch with the formants and the length kept (psola) instead of read faster or slower.</param>
 /// <param name="ChokeGroup">The choke group of the sampler in the song (<see cref="Ample.Language.ChokeGroup"/>), "" for none.</param>
 /// <param name="ChokeCuts">The group a new note of the sampler cuts, "" for none; the same as the group cuts its own notes (as self on).</param>
+/// <param name="SustainLoop">The loop while the key is held, or null; after that <paramref name="Loop"/> takes over, or the part plays on.</param>
+/// <param name="Rules">What a new note does to the notes before it on its channel, or null for nothing.</param>
+/// <param name="TuningFile">The Scala file of the project that tunes the keys, or "" for equal temperament.</param>
+/// <param name="TuningRoot">The key that keeps its pitch in that tuning.</param>
 public sealed record SamplerPatch(
     double StartMs, double EndMs, bool Reverse, EnvelopeSpec Amp, double FitMs = 0, string Stretch = "resample", bool ChokeSelf = false, double ChokeFadeMs = 5,
     Ample.Audio.Engine.SampleLoopSpec? Loop = null, double Tracking = 1, double VelocityPitchCents = 0, double VelocityStartMs = 0,
     Ample.Audio.Engine.SamplerVoiceSpec? Voice = null, SamplerSlices? Slices = null, SamplerReleaseSample? Release = null,
     IReadOnlyList<SamplerZone>? Zones = null, string? Sfz = null, double Pan = 0, int TuneCents = 0, bool KeepFormants = false, string ChokeGroup = "",
-    string ChokeCuts = "")
+    string ChokeCuts = "", Ample.Audio.Engine.SustainLoopSpec? SustainLoop = null, VoiceRules? Rules = null, string TuningFile = "", int TuningRoot = 60)
 {
     /// <summary>Gets whether a new note of the sampler cuts its own sounding notes: self on, or a group that cuts itself.</summary>
     public bool CutsItself => ChokeSelf || (ChokeGroup.Length > 0 && ChokeGroup == ChokeCuts);
@@ -224,7 +228,7 @@ public static partial class SynthPatchReader
     {
         ArgumentNullException.ThrowIfNull(sections);
         ArgumentNullException.ThrowIfNull(specs);
-        foreach (string once in new[] { "play", "amp", "choke", "loop", "tracking", "velocity", "slices", "release-sample", "sfz", "shaper" })
+        foreach (string once in new[] { "play", "amp", "choke", "loop", "sustain-loop", "voice", "tracking", "velocity", "slices", "release-sample", "sfz", "shaper" })
         {
             if (sections.Count(s => s.Kind == once) > 1) throw new Ample.Core.Abstractions.AmpleException("AMP5351", $"{block}: there is more than one {once} section");
         }
@@ -251,10 +255,20 @@ public static partial class SynthPatchReader
             looped = new Ample.Audio.Engine.SampleLoopSpec(loop.Choice("mode"), loopStart, loopEnd, loop.Num("crossfade"), loop.Choice("release"));
         }
 
+        Reader held = For(block, specs, "sustain-loop", One(sections, "sustain-loop")), voice = For(block, specs, "voice", One(sections, "voice"));
+        Ample.Audio.Engine.SustainLoopSpec? sustain = null;
+        if (held.Choice("mode") != "off")
+        {
+            double heldStart = held.Num("start"), heldEnd = held.Num("end");
+            if (heldEnd > 0 && heldEnd <= heldStart) throw held.Fail("end must come after start (0 ms: the end of the played part)");
+            sustain = new Ample.Audio.Engine.SustainLoopSpec(held.Choice("mode") == "ping-pong", heldStart, heldEnd);
+        }
+
         return new SamplerPatch(start, end, play.Flag("reverse"), amp, fit, play.Choice("stretch"), choke.Flag("self"), choke.Num("fade"), looped,
             ReadPercent(tracking, "pitch"), velocity.Num("pitch"), velocity.Num("start"), ReadSamplerVoice(block, sections, specs, math),
             ReadSlices(For(block, specs, "slices", One(sections, "slices"))), ReadReleaseSample(For(block, specs, "release-sample", One(sections, "release-sample"))),
             ReadZones(block, sections, specs), For(block, specs, "sfz", One(sections, "sfz")).Text("file").Trim('"') is { Length: > 0 } sfz ? sfz : null, ReadPercent(a, "pan"),
-            (int)Math.Round(tracking.Num("tune")), tracking.Choice("formant") == "keep", Group(choke, "group"), Group(choke, "cuts"));
+            (int)Math.Round(tracking.Num("tune")), tracking.Choice("formant") == "keep", Group(choke, "group"), Group(choke, "cuts"),
+            sustain, Rules(block, voice, "poly"), voice.Text("tuning").Trim('"'), (int)voice.Num("tuning-root"));
     }
 }

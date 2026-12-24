@@ -319,6 +319,7 @@ public static class DrumHelpers
         private void Spend(long steps)
         {
             fuel -= Math.Max(1, steps);
+            if (EvaluationAllowance.Current is { } allowance && !allowance.Take(Math.Max(1, steps))) throw new Failure("the check used " + allowance.Spent);
             if (fuel < 0) throw new Failure("the drum helpers of this block do too much work (a fuel limit)");
         }
 

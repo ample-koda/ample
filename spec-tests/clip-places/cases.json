@@ -1,0 +1,373 @@
+{
+  "about": "Clips that begin inside a bar. 'read': the text of now, the clips both readers find in it (null: its header says them), the notes that play (bar:beat:length:pitch, in the bars of the holder), and 'later': the text it becomes when the language can place a block inside a bar (plan/nectar/followups/clip-places.md); it must play the same notes. 'edits': clip.layout. Places and lengths are quarter notes.",
+  "read": [
+    {
+      "name": "the second clip of a pattern two beats later",
+      "player": "bass",
+      "holder": "riff-clips",
+      "pattern": "riff",
+      "clips": [
+        {
+          "bar": 1,
+          "beat": 0,
+          "beats": 16,
+          "from": 0
+        },
+        {
+          "bar": 9,
+          "beat": 2,
+          "beats": 16,
+          "from": 0
+        }
+      ],
+      "text": "composition \"places\" { ample 4  tempo 120  master-seed 1 }\n\nmidi-clip riff at 1 for 4 {\n  notes 1:0:1:45:96 2:0:1:41:96 3:0:1:48:96 4:3:1:43:96\n}\n\nsynth bass at 1 for 4, 9 for 5 {\n  wave saw\n  from riff-clips.notes -> notes\n}\n\nmidi-clip riff-clips at 1 for 13 {\n  notes riff.notes |> bars(1..=4) |> shift(0bars, of=clip) |> merge(riff.notes |> bars(1..=4) |> shift(8bars, of=clip) |> shift(2beats, of=clip))\n}\n\nmixer console {\n  inputs 4\n  from bass.audio -> audio1\n}\n\nmaster out {\n  from console.audio -> audio\n}\n",
+      "notes": [
+        "1:0:1:45",
+        "2:0:1:41",
+        "3:0:1:48",
+        "4:3:1:43",
+        "9:2:1:45",
+        "10:2:1:41",
+        "11:2:1:48",
+        "13:1:1:43"
+      ],
+      "later": "composition \"places\" { ample 4  tempo 120  master-seed 1 }\n\nmidi-clip riff at 1 for 4, 9.3 for 4 {\n  notes 1:0:1:45:96 2:0:1:41:96 3:0:1:48:96 4:3:1:43:96\n  placements restart\n}\n\nsynth bass at 1 for 4, 9.3 for 4 {\n  wave saw\n  from riff.notes -> notes\n}\n\nmixer console {\n  inputs 4\n  from bass.audio -> audio1\n}\n\nmaster out {\n  from console.audio -> audio\n}\n"
+    },
+    {
+      "name": "half of a clip, cut inside a bar and moved",
+      "player": "bass",
+      "holder": "riff-clips",
+      "pattern": "riff",
+      "clips": [
+        {
+          "bar": 1,
+          "beat": 0,
+          "beats": 8,
+          "from": 0
+        },
+        {
+          "bar": 4,
+          "beat": 1.5,
+          "beats": 7.5,
+          "from": 8.5
+        }
+      ],
+      "text": "composition \"places\" { ample 4  tempo 120  master-seed 1 }\n\nmidi-clip riff at 1 for 4 {\n  notes 1:0:1:45:96 2:0:1:41:96 3:0:1:48:96 4:3:1:43:96\n}\n\nsynth bass at 1 for 2, 4 for 3 {\n  wave saw\n  from riff-clips.notes -> notes\n}\n\nmidi-clip riff-clips at 1 for 6 {\n  notes riff.notes |> bars(1..=2) |> shift(0bars, of=clip) |> merge(riff.notes |> beats(9.5..17) |> shift(3bars, of=clip) |> shift(1.5beats, of=clip))\n}\n\nmixer console {\n  inputs 4\n  from bass.audio -> audio1\n}\n\nmaster out {\n  from console.audio -> audio\n}\n",
+      "notes": [
+        "1:0:1:45",
+        "2:0:1:41",
+        "6:0:1:43"
+      ],
+      "later": null,
+      "why": "a clip that begins inside the pattern needs a word for where it begins; see plan/nectar/followups/clip-places.md"
+    },
+    {
+      "name": "a sound file one beat and a half into bar 5",
+      "player": "hit",
+      "holder": "hit-shift",
+      "pattern": "hit",
+      "clips": [
+        {
+          "bar": 5,
+          "beat": 1.5,
+          "beats": 8,
+          "from": 0
+        }
+      ],
+      "text": "composition \"places\" { ample 4  tempo 120  master-seed 1 }\n\nimport-audio hit at 5 for 2 {\n  file samples/kick.wav\n}\n\nshift hit-shift at 5 for 3 {\n  beats 1.5\n  of clip\n  from hit.audio -> audio\n}\n\nmixer console {\n  inputs 4\n  from hit-shift.audio -> audio1\n}\n\nmaster out {\n  from console.audio -> audio\n}\n",
+      "later": "composition \"places\" { ample 4  tempo 120  master-seed 1 }\n\nimport-audio hit at 5.2.5 for 2 {\n  file samples/kick.wav\n}\n\nmixer console {\n  inputs 4\n  from hit.audio -> audio1\n}\n\nmaster out {\n  from console.audio -> audio\n}\n"
+    },
+    {
+      "name": "whole bars are in the header",
+      "player": "bass",
+      "clips": null,
+      "text": "composition \"places\" { ample 4  tempo 120  master-seed 1 }\n\nmidi-clip riff at 1 for 4, 9 for 4 {\n  notes 1:0:1:45:96 2:0:1:41:96 3:0:1:48:96 4:3:1:43:96\n  placements restart\n}\n\nsynth bass at 1 for 4, 9 for 4 {\n  wave saw\n  from riff.notes -> notes\n}\n\nmixer console {\n  inputs 4\n  from bass.audio -> audio1\n}\n\nmaster out {\n  from console.audio -> audio\n}\n",
+      "later": "composition \"places\" { ample 4  tempo 120  master-seed 1 }\n\nmidi-clip riff at 1 for 4, 9 for 4 {\n  notes 1:0:1:45:96 2:0:1:41:96 3:0:1:48:96 4:3:1:43:96\n  placements restart\n}\n\nsynth bass at 1 for 4, 9 for 4 {\n  wave saw\n  from riff.notes -> notes\n}\n\nmixer console {\n  inputs 4\n  from bass.audio -> audio1\n}\n\nmaster out {\n  from console.audio -> audio\n}\n"
+    },
+    {
+      "name": "a shift that a person wrote is not the place of a clip",
+      "player": "bass",
+      "clips": null,
+      "text": "composition \"places\" { ample 4  tempo 120  master-seed 1 }\n\nmidi-clip riff at 1 for 4 {\n  notes 1:0:1:45:96 2:0:1:41:96 3:0:1:48:96 4:3:1:43:96\n}\n\nsynth bass at 1 for 5 {\n  wave saw\n  from riff-clips.notes -> notes\n}\n\nmidi-clip riff-clips at 1 for 5 {\n  notes riff.notes |> shift(2beats)\n}\n\nmixer console {\n  inputs 4\n  from bass.audio -> audio1\n}\n\nmaster out {\n  from console.audio -> audio\n}\n",
+      "later": "composition \"places\" { ample 4  tempo 120  master-seed 1 }\n\nmidi-clip riff at 1 for 4 {\n  notes 1:0:1:45:96 2:0:1:41:96 3:0:1:48:96 4:3:1:43:96\n}\n\nsynth bass at 1 for 5 {\n  wave saw\n  from riff-clips.notes -> notes\n}\n\nmidi-clip riff-clips at 1 for 5 {\n  notes riff.notes |> shift(2beats)\n}\n\nmixer console {\n  inputs 4\n  from bass.audio -> audio1\n}\n\nmaster out {\n  from console.audio -> audio\n}\n"
+    },
+    {
+      "name": "a marked shift in notes that a person changed",
+      "player": "bass",
+      "clips": null,
+      "text": "composition \"places\" { ample 4  tempo 120  master-seed 1 }\n\nmidi-clip riff at 1 for 4 {\n  notes 1:0:1:45:96 2:0:1:41:96 3:0:1:48:96 4:3:1:43:96\n}\n\nsynth bass at 1 for 5 {\n  wave saw\n  from riff-clips.notes -> notes\n}\n\nmidi-clip riff-clips at 1 for 5 {\n  notes riff.notes |> transpose(12) |> shift(2beats, of=clip)\n}\n\nmixer console {\n  inputs 4\n  from bass.audio -> audio1\n}\n\nmaster out {\n  from console.audio -> audio\n}\n",
+      "later": "composition \"places\" { ample 4  tempo 120  master-seed 1 }\n\nmidi-clip riff at 1 for 4 {\n  notes 1:0:1:45:96 2:0:1:41:96 3:0:1:48:96 4:3:1:43:96\n}\n\nsynth bass at 1 for 5 {\n  wave saw\n  from riff-clips.notes -> notes\n}\n\nmidi-clip riff-clips at 1 for 5 {\n  notes riff.notes |> transpose(12) |> shift(2beats, of=clip)\n}\n\nmixer console {\n  inputs 4\n  from bass.audio -> audio1\n}\n\nmaster out {\n  from console.audio -> audio\n}\n"
+    }
+  ],
+  "edits": [
+    {
+      "name": "a clip that is dragged off the bar gets a midi-clip that places it",
+      "text": "composition \"places\" { ample 4  tempo 120  master-seed 1 }\n\nmidi-clip riff at 1 for 4, 9 for 4 {\n  notes 1:0:1:45:96 2:0:1:41:96 3:0:1:48:96 4:3:1:43:96\n  placements restart\n}\n\nsynth bass at 1 for 4, 9 for 4 {\n  wave saw\n  from riff.notes -> notes\n}\n\nmixer console {\n  inputs 4\n  from bass.audio -> audio1\n}\n\nmaster out {\n  from console.audio -> audio\n}\n",
+      "block": "bass",
+      "clips": [
+        {
+          "clip": 0,
+          "bar": 1,
+          "beat": 0,
+          "beats": 16
+        },
+        {
+          "clip": 1,
+          "bar": 9,
+          "beat": 2,
+          "beats": 16
+        }
+      ],
+      "clipsAfter": [
+        {
+          "bar": 1,
+          "beat": 0,
+          "beats": 16,
+          "from": 0
+        },
+        {
+          "bar": 9,
+          "beat": 2,
+          "beats": 16,
+          "from": 0
+        }
+      ],
+      "parts": "1 for 4, 9 for 5"
+    },
+    {
+      "name": "back on the bar: the header says it again",
+      "text": "composition \"places\" { ample 4  tempo 120  master-seed 1 }\n\nmidi-clip riff at 1 for 4 {\n  notes 1:0:1:45:96 2:0:1:41:96 3:0:1:48:96 4:3:1:43:96\n}\n\nsynth bass at 1 for 4, 9 for 5 {\n  wave saw\n  from riff-clips.notes -> notes\n}\n\nmidi-clip riff-clips at 1 for 13 {\n  notes riff.notes |> bars(1..=4) |> shift(0bars, of=clip) |> merge(riff.notes |> bars(1..=4) |> shift(8bars, of=clip) |> shift(2beats, of=clip))\n}\n\nmixer console {\n  inputs 4\n  from bass.audio -> audio1\n}\n\nmaster out {\n  from console.audio -> audio\n}\n",
+      "block": "bass",
+      "clips": [
+        {
+          "clip": 0,
+          "bar": 1,
+          "beat": 0,
+          "beats": 16
+        },
+        {
+          "clip": 1,
+          "bar": 9,
+          "beat": 0,
+          "beats": 16
+        }
+      ],
+      "becomes": "composition \"places\" { ample 4  tempo 120  master-seed 1 }\n\nmidi-clip riff at 1 for 4, 9 for 4 {\n  notes 1:0:1:45:96 2:0:1:41:96 3:0:1:48:96 4:3:1:43:96\n  placements restart\n}\n\nsynth bass at 1 for 4, 9 for 4 {\n  wave saw\n  from riff.notes -> notes\n}\n\nmixer console {\n  inputs 4\n  from bass.audio -> audio1\n}\n\nmaster out {\n  from console.audio -> audio\n}\n"
+    },
+    {
+      "name": "a copy at another place inside the bar",
+      "text": "composition \"places\" { ample 4  tempo 120  master-seed 1 }\n\nmidi-clip riff at 1 for 4 {\n  notes 1:0:1:45:96 2:0:1:41:96 3:0:1:48:96 4:3:1:43:96\n}\n\nsynth bass at 1 for 4, 9 for 5 {\n  wave saw\n  from riff-clips.notes -> notes\n}\n\nmidi-clip riff-clips at 1 for 13 {\n  notes riff.notes |> bars(1..=4) |> shift(0bars, of=clip) |> merge(riff.notes |> bars(1..=4) |> shift(8bars, of=clip) |> shift(2beats, of=clip))\n}\n\nmixer console {\n  inputs 4\n  from bass.audio -> audio1\n}\n\nmaster out {\n  from console.audio -> audio\n}\n",
+      "block": "bass",
+      "clips": [
+        {
+          "clip": 0,
+          "bar": 1,
+          "beat": 0,
+          "beats": 16
+        },
+        {
+          "clip": 1,
+          "bar": 9,
+          "beat": 2,
+          "beats": 16
+        },
+        {
+          "clip": 1,
+          "bar": 14,
+          "beat": 0.5,
+          "beats": 16
+        }
+      ],
+      "clipsAfter": [
+        {
+          "bar": 1,
+          "beat": 0,
+          "beats": 16,
+          "from": 0
+        },
+        {
+          "bar": 9,
+          "beat": 2,
+          "beats": 16,
+          "from": 0
+        },
+        {
+          "bar": 14,
+          "beat": 0.5,
+          "beats": 16,
+          "from": 0
+        }
+      ],
+      "parts": "1 for 4, 9 for 5, 14 for 5"
+    },
+    {
+      "name": "two clips that share a bar are one placement of the instrument",
+      "text": "composition \"places\" { ample 4  tempo 120  master-seed 1 }\n\nmidi-clip riff at 1 for 4 {\n  notes 1:0:1:45:96 2:0:1:41:96 3:0:1:48:96 4:3:1:43:96\n}\n\nsynth bass at 1 for 4, 9 for 5 {\n  wave saw\n  from riff-clips.notes -> notes\n}\n\nmidi-clip riff-clips at 1 for 13 {\n  notes riff.notes |> bars(1..=4) |> shift(0bars, of=clip) |> merge(riff.notes |> bars(1..=4) |> shift(8bars, of=clip) |> shift(2beats, of=clip))\n}\n\nmixer console {\n  inputs 4\n  from bass.audio -> audio1\n}\n\nmaster out {\n  from console.audio -> audio\n}\n",
+      "block": "bass",
+      "clips": [
+        {
+          "clip": 0,
+          "bar": 1,
+          "beat": 2,
+          "beats": 16
+        },
+        {
+          "clip": 1,
+          "bar": 5,
+          "beat": 2,
+          "beats": 16
+        }
+      ],
+      "clipsAfter": [
+        {
+          "bar": 1,
+          "beat": 2,
+          "beats": 16,
+          "from": 0
+        },
+        {
+          "bar": 5,
+          "beat": 2,
+          "beats": 16,
+          "from": 0
+        }
+      ],
+      "parts": "1 for 9"
+    },
+    {
+      "name": "the second half of a cut goes on in the notes",
+      "text": "composition \"places\" { ample 4  tempo 120  master-seed 1 }\n\nmidi-clip riff at 1 for 4 {\n  notes 1:0:1:45:96 2:0:1:41:96 3:0:1:48:96 4:3:1:43:96\n}\n\nsynth bass at 1 for 4 {\n  wave saw\n  from riff.notes -> notes\n}\n\nmixer console {\n  inputs 4\n  from bass.audio -> audio1\n}\n\nmaster out {\n  from console.audio -> audio\n}\n",
+      "block": "bass",
+      "clips": [
+        {
+          "clip": 0,
+          "bar": 1,
+          "beat": 0,
+          "beats": 6.5
+        },
+        {
+          "clip": 0,
+          "bar": 2,
+          "beat": 2.5,
+          "beats": 9.5,
+          "skip": 6.5
+        }
+      ],
+      "clipsAfter": [
+        {
+          "bar": 1,
+          "beat": 0,
+          "beats": 6.5,
+          "from": 0
+        },
+        {
+          "bar": 2,
+          "beat": 2.5,
+          "beats": 9.5,
+          "from": 6.5
+        }
+      ],
+      "parts": "1 for 4"
+    },
+    {
+      "name": "clips do not play at the same time",
+      "text": "composition \"places\" { ample 4  tempo 120  master-seed 1 }\n\nmidi-clip riff at 1 for 4 {\n  notes 1:0:1:45:96 2:0:1:41:96 3:0:1:48:96 4:3:1:43:96\n}\n\nsynth bass at 1 for 4, 9 for 5 {\n  wave saw\n  from riff-clips.notes -> notes\n}\n\nmidi-clip riff-clips at 1 for 13 {\n  notes riff.notes |> bars(1..=4) |> shift(0bars, of=clip) |> merge(riff.notes |> bars(1..=4) |> shift(8bars, of=clip) |> shift(2beats, of=clip))\n}\n\nmixer console {\n  inputs 4\n  from bass.audio -> audio1\n}\n\nmaster out {\n  from console.audio -> audio\n}\n",
+      "block": "bass",
+      "clips": [
+        {
+          "clip": 0,
+          "bar": 1,
+          "beat": 0,
+          "beats": 16
+        },
+        {
+          "clip": 1,
+          "bar": 4,
+          "beat": 3,
+          "beats": 16
+        }
+      ],
+      "error": "play at the same time"
+    },
+    {
+      "name": "the only clip stays",
+      "text": "composition \"places\" { ample 4  tempo 120  master-seed 1 }\n\nmidi-clip riff at 1 for 4 {\n  notes 1:0:1:45:96 2:0:1:41:96 3:0:1:48:96 4:3:1:43:96\n}\n\nsynth bass at 1 for 4 {\n  wave saw\n  from riff.notes -> notes\n}\n\nmixer console {\n  inputs 4\n  from bass.audio -> audio1\n}\n\nmaster out {\n  from console.audio -> audio\n}\n",
+      "block": "bass",
+      "clips": [],
+      "error": "only clip"
+    },
+    {
+      "name": "a sound gets a shift block",
+      "text": "composition \"places\" { ample 4  tempo 120  master-seed 1 }\n\nimport-audio hit at 5 for 2 {\n  file samples/kick.wav\n}\n\nmixer console {\n  inputs 4\n  from hit.audio -> audio1\n}\n\nmaster out {\n  from console.audio -> audio\n}\n",
+      "block": "hit",
+      "clips": [
+        {
+          "clip": 0,
+          "bar": 5,
+          "beat": 1.5,
+          "beats": 8
+        }
+      ],
+      "clipsAfter": [
+        {
+          "bar": 5,
+          "beat": 1.5,
+          "beats": 8,
+          "from": 0
+        }
+      ],
+      "parts": "5 for 2"
+    },
+    {
+      "name": "a sound back on its bar loses it",
+      "text": "composition \"places\" { ample 4  tempo 120  master-seed 1 }\n\nimport-audio hit at 5 for 2 {\n  file samples/kick.wav\n}\n\nshift hit-shift at 5 for 3 {\n  beats 1.5\n  of clip\n  from hit.audio -> audio\n}\n\nmixer console {\n  inputs 4\n  from hit-shift.audio -> audio1\n}\n\nmaster out {\n  from console.audio -> audio\n}\n",
+      "block": "hit",
+      "clips": [
+        {
+          "clip": 0,
+          "bar": 6,
+          "beat": 0,
+          "beats": 8
+        }
+      ],
+      "clipsAfter": null,
+      "parts": "6 for 2"
+    },
+    {
+      "name": "a sound that is made shorter inside a bar",
+      "text": "composition \"places\" { ample 4  tempo 120  master-seed 1 }\n\nimport-audio hit at 5 for 2 {\n  file samples/kick.wav\n}\n\nmixer console {\n  inputs 4\n  from hit.audio -> audio1\n}\n\nmaster out {\n  from console.audio -> audio\n}\n",
+      "block": "hit",
+      "clips": [
+        {
+          "clip": 0,
+          "bar": 5,
+          "beat": 0,
+          "beats": 5
+        }
+      ],
+      "clipsAfter": [
+        {
+          "bar": 5,
+          "beat": 0,
+          "beats": 5,
+          "from": 0
+        }
+      ],
+      "parts": "5 for 2"
+    },
+    {
+      "name": "a curve counts in whole bars",
+      "text": "composition \"places\" { ample 4  tempo 120  master-seed 1 }\n\nmidi-clip riff at 1 for 4 {\n  notes 1:0:1:45:96 2:0:1:41:96 3:0:1:48:96 4:3:1:43:96\n  volume auto(1:0, 4:100)\n}\n\nsynth bass at 1 for 4 {\n  wave saw\n  from riff.notes -> notes\n}\n\nmixer console {\n  inputs 4\n  from bass.audio -> audio1\n}\n\nmaster out {\n  from console.audio -> audio\n}\n",
+      "block": "bass",
+      "clips": [
+        {
+          "clip": 0,
+          "bar": 1,
+          "beat": 1,
+          "beats": 16
+        }
+      ],
+      "error": "curve"
+    }
+  ]
+}

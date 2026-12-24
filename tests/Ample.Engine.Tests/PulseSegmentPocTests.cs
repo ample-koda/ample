@@ -120,6 +120,7 @@ public sealed class PulseSegmentPocTests(ITestOutputHelper output)
     [Theory]
     [InlineData(16)]
     [InlineData(300)]   // ten minutes at 120 BPM
+    [Trait("Speed", "Slow")]
     public async Task A_range_of_the_chain_is_the_builds_range_when_each_stage_starts_from_its_checkpoint(int bars)
     {
         using EngineRig rig = await EngineRig.CreateAsync();

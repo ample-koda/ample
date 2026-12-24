@@ -1,7 +1,7 @@
 {
   "name": "ample-vscode",
   "displayName": "AMPLE",
-  "description": "Language support for AMPLE songs (.amplet): diagnostics, completion, hover, rename, formatting and more from the AMPLE language server.",
+  "description": "Language support for AMPLE songs (.amplet) and tracker modules (.ampletracker): diagnostics, completion, hover, rename, formatting and more from the AMPLE language server.",
   "version": "0.3.0",
   "publisher": "ample",
   "license": "MIT",
@@ -9,16 +9,33 @@
   "engines": { "vscode": "^1.85.0" },
   "categories": ["Programming Languages", "Snippets"],
   "main": "./extension.js",
-  "activationEvents": ["onLanguage:amplet"],
+  "activationEvents": ["onLanguage:amplet", "onLanguage:ampletracker"],
+  "capabilities": {
+    "untrustedWorkspaces": {
+      "supported": "limited",
+      "description": "In a folder that is not trusted the language server still runs on your own AMPLE tool, but the Build, Open help and Show history commands are switched off, because building a song runs what the project says."
+    }
+  },
   "contributes": {
-    "languages": [{ "id": "amplet", "aliases": ["AMPLE", "amplet"], "extensions": [".amplet"], "configuration": "./language-configuration.json" }],
-    "grammars": [{ "language": "amplet", "scopeName": "source.amplet", "path": "./syntaxes/amplet.tmLanguage.json" }],
+    "languages": [
+      { "id": "amplet", "aliases": ["AMPLE", "amplet"], "extensions": [".amplet"], "configuration": "./language-configuration.json" },
+      { "id": "amplec", "aliases": ["AMPLE component", "amplec"], "extensions": [".amplec"], "configuration": "./language-configuration.json" },
+      { "id": "ampletracker", "aliases": ["AMPLE tracker", "ampletracker"], "extensions": [".ampletracker"], "configuration": "./language-configuration.json" }
+    ],
+    "grammars": [
+      {
+        "language": "amplet", "scopeName": "source.amplet", "path": "./syntaxes/amplet.tmLanguage.json",
+        "embeddedLanguages": { "meta.embedded.block.ampletracker": "ampletracker" }
+      },
+      { "language": "amplec", "scopeName": "source.amplet", "path": "./syntaxes/amplet.tmLanguage.json" },
+      { "language": "ampletracker", "scopeName": "source.ampletracker", "path": "./syntaxes/ampletracker.tmLanguage.json" }
+    ],
     "snippets": [{ "language": "amplet", "path": "./snippets/amplet.code-snippets" }],
     "configuration": {
       "title": "AMPLE",
       "properties": {
-        "ample.server.command": { "type": "string", "default": "ample", "description": "The command that starts the AMPLE command line tool." },
-        "ample.server.args": { "type": "array", "items": { "type": "string" }, "default": ["lsp"], "description": "Arguments that make the tool run the language server on stdio." },
+        "ample.server.command": { "type": "string", "default": "ample", "scope": "machine", "description": "The command that starts the AMPLE command line tool. Machine scope: it can only be set in your user settings, never by a folder, because it names a program that is run." },
+        "ample.server.args": { "type": "array", "items": { "type": "string" }, "default": ["lsp"], "scope": "machine", "description": "Arguments that make the tool run the language server on stdio. Machine scope, like the command." },
         "ample.help.base": { "type": "string", "default": "", "description": "Address or file of the generated help (diagnostic codes link to it). Empty uses the default of the server." },
         "ample.trace.server": { "type": "string", "enum": ["off", "messages", "verbose"], "default": "off", "description": "Traces the messages between VS Code and the AMPLE language server." }
       }

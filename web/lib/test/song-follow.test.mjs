@@ -18,10 +18,11 @@ test('the position inside a clip counts from the start of its part', () => {
   assert.equal(clipTickAt(parts, 17, BAR), null);   // the part ends before bar 17
 });
 
-test('a second part goes on where the first one ended', () => {
+test('a second part plays its own bars of the clip, counted from the first part, as the engine does', () => {
   const parts = [{ at: 17, length: 4 }, { at: 1, length: 4 }];   // the order does not matter
   assert.equal(clipTickAt(parts, 2, BAR), BAR);
-  assert.equal(clipTickAt(parts, 18, BAR), 4 * BAR + BAR);
+  assert.equal(clipTickAt(parts, 18, BAR), 17 * BAR);
+  assert.equal(clipTickAt(parts, 18, BAR, true), BAR);   // placements restart: the part begins with the first bar of the clip
   assert.equal(clipTickAt(parts, 10, BAR), null);
 });
 

@@ -44,18 +44,19 @@ public sealed class NoteSeedsTests
     [Fact]
     public void A_bake_that_uses_a_stable_seed_goes_stale_when_the_master_seed_changes_but_not_for_an_explicit_seed()
     {
-        string baked = NoteBake.Bake(Song(Clip("lead", Humanize + "\n    |> bake s")), Corpus.Spec, "lead", "s", null, null, 100_000).Text;
+        string baked = NoteBake.Bake(Song(Clip("lead", Humanize + "\n    |> bake s")), Corpus.Spec, "lead", "s", null, new ParseOptions()).Text;
         Assert.DoesNotContain("AMP2030", Codes(baked));
         Assert.Contains("AMP2030", Codes(baked.Replace("master-seed 424242", "master-seed 5", StringComparison.Ordinal)));
-        string pinned = NoteBake.Bake(Song(Clip("lead", Humanize.Replace("stable(\"verse\")", "7", StringComparison.Ordinal) + "\n    |> bake s")), Corpus.Spec, "lead", "s", null, null, 100_000).Text;
+        string pinnedSong = Song(Clip("lead", Humanize.Replace("stable(\"verse\")", "7", StringComparison.Ordinal) + "\n    |> bake s"));
+        string pinned = NoteBake.Bake(pinnedSong, Corpus.Spec, "lead", "s", null, new ParseOptions()).Text;
         Assert.DoesNotContain("AMP2030", Codes(pinned.Replace("master-seed 424242", "master-seed 5", StringComparison.Ordinal)));
     }
 
     [Fact]
     public void Rebaking_gives_the_same_bake_for_a_stable_seed()
     {
-        string once = NoteBake.Bake(Song(Clip("lead", Humanize + "\n    |> bake s")), Corpus.Spec, "lead", "s", null, null, 100_000).Text;
-        Assert.Equal(once, NoteBake.Bake(once, Corpus.Spec, "lead", "s", null, null, 100_000).Text);
+        string once = NoteBake.Bake(Song(Clip("lead", Humanize + "\n    |> bake s")), Corpus.Spec, "lead", "s", null, new ParseOptions()).Text;
+        Assert.Equal(once, NoteBake.Bake(once, Corpus.Spec, "lead", "s", null, new ParseOptions()).Text);
     }
 
     [Fact]
@@ -116,7 +117,8 @@ public sealed class NoteSeedsTests
     public void A_stream_consumes_in_order_and_the_provenance_says_how_much()
     {
         string body = "  random-stream drift stable(\"verse\").fork(\"drift\")\n  notes a.notes\n    |> shift(drift.next(0ms..=20ms))\n    |> transpose(drift.next(-2..=2))";
-        (IReadOnlyList<SeedUseInfo> seeds, IReadOnlyList<StreamUseInfo> streams, IReadOnlyList<(string Name, int Count)> names) = NoteBake.Provenance(Song(Clip("lead", body)), Corpus.Spec, "lead", null, null);
+        (IReadOnlyList<SeedUseInfo> seeds, IReadOnlyList<StreamUseInfo> streams, IReadOnlyList<(string Name, int Count)> names) =
+            NoteBake.Provenance(Song(Clip("lead", body)), Corpus.Spec, "lead", new ParseOptions());
         Assert.Single(streams);
         Assert.Equal(2, streams[0].Consumed);
         Assert.Equal("drift", streams[0].Name);
@@ -131,7 +133,7 @@ public sealed class NoteSeedsTests
     [Fact]
     public void The_provenance_lists_every_seed_with_its_key_and_draws()
     {
-        (IReadOnlyList<SeedUseInfo> seeds, _, _) = NoteBake.Provenance(Song(Clip("lead", Humanize)), Corpus.Spec, "lead", null, null);
+        (IReadOnlyList<SeedUseInfo> seeds, _, _) = NoteBake.Provenance(Song(Clip("lead", Humanize)), Corpus.Spec, "lead", new ParseOptions());
         SeedUseInfo use = Assert.Single(seeds);
         Assert.Equal("humanize", use.Operator);
         Assert.Equal("stable(\"verse\")", use.Seed);

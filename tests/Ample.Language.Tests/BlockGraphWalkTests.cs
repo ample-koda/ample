@@ -66,6 +66,7 @@ public sealed class BlockGraphWalkTests
     }
 
     [Fact]
+    [Trait("Speed", "Slow")]
     public void A_tangled_graph_with_a_loop_stops_at_the_walk_limit_with_one_AMP2017_instead_of_running_for_hours()
     {
         AmpleDocument doc = Parser.Parse(Diamonds(30, backToTheStart: true), Corpus.Spec);
@@ -78,6 +79,7 @@ public sealed class BlockGraphWalkTests
     }
 
     [Fact]
+    [Trait("Speed", "Slow")]
     public void A_chain_of_five_thousand_blocks_parses_on_a_one_megabyte_stack()
     {
         AmpleDocument? doc = null;

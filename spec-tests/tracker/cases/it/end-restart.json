@@ -1,0 +1,14 @@
+{
+ "name": "end-restart",
+ "says": "the restart place is where a loop goes to",
+ "id": ["KP-18"],
+ "text": [
+  "tracker 1", "format it", "channel 1 pan 128", "sample 1 file \"s/long.wav\" rate 8363 volume 64", "pattern 0 rows 1 {",
+  "  0 1 C-5 01", "}", "pattern 1 rows 1 {", "  0 1 C-5 01", "}", "pattern 2 rows 1 {", "  0 1 C-5 01", "}",
+  "sequence 1 { 0 1 2 } restart 1 speed 3"
+ ],
+ "ticks": 9,
+ "end": "Finished",
+ "length": 7938,
+ "loop": 2646
+}

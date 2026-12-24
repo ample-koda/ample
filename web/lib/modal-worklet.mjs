@@ -3,10 +3,11 @@
 // exciter samples come from the page (GET /api/modal/samples, checked by twin-data.mjs) before the first note. @ample:modal
 import { setSamples, knobsOf, gainFactor } from './modal-core.mjs';
 import { ModalStream } from './modal-stream.mjs';
+import { bendable } from './bend-source.mjs';
 
 const textOf = (params) => (name) => String(params?.[name] ?? '').trim().replace(/^"+|"+$/g, '');
 
-class ModalProcessor extends AudioWorkletProcessor {
+class ModalProcessor extends bendable(AudioWorkletProcessor) {
   constructor() {
     super();
     this.stream = null;
@@ -34,7 +35,8 @@ class ModalProcessor extends AudioWorkletProcessor {
     this.events.sort((a, b) => a.frame - b.frame);
   }
 
-  process(_inputs, outputs) {
+  process(_inputs, outputs, parameters) {
+    if (this.bent || parameters?.detune?.[0]) return this.bend(outputs, parameters);
     const out = outputs[0], left = out[0], right = out[1] || out[0], n = left.length;
     if (this.ready && this.pending) { const { params, seed } = this.pending; this.pending = null; this.settings(params, seed); }
     if (!this.stream) { left.fill(0); right.fill(0); return true; }

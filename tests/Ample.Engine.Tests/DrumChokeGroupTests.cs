@@ -93,6 +93,7 @@ public sealed class DrumChokeGroupTests : IDisposable
     private static int Onset(short[] take, int from) => Array.FindIndex(take, from, v => v != 0);
 
     [Fact]
+    [Trait("Speed", "Slow")]
     public async Task A_pedal_of_another_drum_block_cuts_the_open_hat_where_it_starts()
     {
         (BuildEngine engine, Takebank bank) = await RigAsync();
@@ -111,6 +112,7 @@ public sealed class DrumChokeGroupTests : IDisposable
     }
 
     [Fact]
+    [Trait("Speed", "Slow")]
     public async Task A_drum_pedal_cuts_a_sampler_and_a_sampler_cuts_a_drum_voice()
     {
         (BuildEngine engine, Takebank bank) = await RigAsync();
@@ -145,6 +147,7 @@ public sealed class DrumChokeGroupTests : IDisposable
     }
 
     [Fact]
+    [Trait("Speed", "Slow")]
     public async Task Self_on_cuts_the_own_hit_and_group_and_cuts_alike_do_the_same()
     {
         (BuildEngine engine, Takebank bank) = await RigAsync();

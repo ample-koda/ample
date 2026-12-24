@@ -29,6 +29,7 @@ public sealed class PulseStatefulClockEffectsTests(ITestOutputHelper output)
     [Theory]
     [InlineData(5)]
     [InlineData(9)]
+    [Trait("Speed", "Slow")]
     public async Task A_segment_of_the_chain_at_bar_N_starts_from_the_saved_state_and_is_Builds_take(int bar)
     {
         using EngineRig rig = await EngineRig.CreateAsync();
@@ -51,6 +52,7 @@ public sealed class PulseStatefulClockEffectsTests(ITestOutputHelper output)
     }
 
     [Fact]
+    [Trait("Speed", "Slow")]
     public async Task The_work_of_the_chain_at_bar_N_grows_with_N_and_not_with_the_square_of_N()
     {
         using EngineRig rig = await EngineRig.CreateAsync();

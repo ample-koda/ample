@@ -110,6 +110,7 @@
       "options": [
         {
           "name": "width",
+          "curve": true,
           "kind": "text",
           "default": "100",
           "doc": "The side signal in percent, 0 to 1000: 0 is mono, 100 unchanged. Takes a curve (auto, lfo, env).",

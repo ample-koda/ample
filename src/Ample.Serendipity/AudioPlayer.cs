@@ -9,8 +9,14 @@ namespace Ample.Serendipity;
 /// Plays a built song through WASAPI (shared mode, a short buffer), with a position to show and to seek to. The audio itself is the master take of the
 /// engine, so what plays is exactly what was built.
 /// </summary>
-public sealed class AudioPlayer : IDisposable
+public sealed class AudioPlayer : IDisposable, ISoundDevice
 {
+    /// <summary>The latency asked of the device, in milliseconds.</summary>
+    public const int LatencyMs = 40;
+
+    /// <summary>Initializes a new instance of the <see cref="AudioPlayer"/> class.</summary>
+    public AudioPlayer() => StudioActivity.Shared.Add(this);
+
     private readonly object readerGate = new();
     private WasapiOut? output;
 
@@ -22,6 +28,9 @@ public sealed class AudioPlayer : IDisposable
 
     /// <summary>Gets whether something plays now.</summary>
     public bool Playing => output?.PlaybackState == PlaybackState.Playing;
+
+    /// <inheritdoc/>
+    bool ISoundDevice.Sounding => Playing;
 
     /// <summary>Gets whether an output is loaded and can be resumed.</summary>
     public bool Loaded => output is not null;
@@ -74,7 +83,7 @@ public sealed class AudioPlayer : IDisposable
             Volatile.Write(ref playing, stream);
             using (MMDevice device = AudioDevices.Open(DeviceId))
             {
-                output = new WasapiOut(device, AudioClientShareMode.Shared, true, 40);
+                output = new WasapiOut(device, AudioClientShareMode.Shared, true, LatencyMs);
             }
 
             meter = null;

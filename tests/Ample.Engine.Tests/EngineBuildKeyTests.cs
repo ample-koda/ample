@@ -60,6 +60,7 @@ public sealed class EngineBuildKeyTests
     }
 
     [Fact]
+    [Trait("Speed", "Slow")]
     public async Task A_new_engine_build_renders_every_block_again()
     {
         using EngineRig r = await EngineRig.CreateAsync();

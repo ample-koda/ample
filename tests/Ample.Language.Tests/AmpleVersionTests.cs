@@ -193,13 +193,13 @@ public sealed class AmpleVersionTests
     {
         string head = "composition \"x\" { ample 2  tempo 100  master-seed 1 }\n";
         BlockNode melody = Parse(head + "midi-clip hook at 1 for 2 {\n  melody \"a4:2 c5:1 e5:1 r:2 d5:2\"\n}\n").Blocks.Single();
-        (string Text, int? Bars)? made = NoteFlow.ShorthandOf(melody, 2, 4.0);
+        (string Text, int? Bars)? made = NoteFlow.ShorthandOf(melody, 2, ClipBars.Of(4.0));
         Assert.Equal("1:0:2:69:96 1:2:1:72:96 1:3:1:76:96 2:2:2:74:96", made?.Text);
         Assert.Equal(2, made?.Bars);
         BlockNode chords = Parse(head + "midi-clip c at 1 for 2 {\n  chords Am F\n}\n").Blocks.Single();
-        Assert.StartsWith("1:0:4:", NoteFlow.ShorthandOf(chords, 2, 4.0)?.Text, StringComparison.Ordinal);
+        Assert.StartsWith("1:0:4:", NoteFlow.ShorthandOf(chords, 2, ClipBars.Of(4.0))?.Text, StringComparison.Ordinal);
         BlockNode none = Parse(head + "midi-clip e at 1 for 1 {\n}\n").Blocks.Single();
-        Assert.Null(NoteFlow.ShorthandOf(none, 2, 4.0));
+        Assert.Null(NoteFlow.ShorthandOf(none, 2, ClipBars.Of(4.0)));
     }
 
     [Theory]

@@ -45,3 +45,16 @@ test('the expression of a notes line and a bake are coloured like helper code', 
   expect(await colorOf(page, 'bake')).not.toBe(plain);       // the bake keyword
   expect(await colorOf(page, 'transpose')).not.toBe(plain);  // an operator after |>
 });
+
+test('a block shows its type, the options of a section and the units, in the bundle the page loads', async ({ page }) => {
+  await setSrc(page, 'composition "p" { ample 4  tempo 100 }\n\nsynth lead {\n  osc 1 { wave saw  level -6 dB }\n  tail 2 bars\n}\n');
+  await expect(page.locator('.cm-content')).toContainText('wave');
+  const plain = await page.locator('.cm-content').evaluate((e) => getComputedStyle(e).color);
+  expect(await colorOf(page, 'synth')).not.toBe(plain);
+  const parameter = await colorOf(page, 'tail');
+  expect(parameter).not.toBe(plain);
+  expect(await colorOf(page, 'level'), 'an option inside a one-line section').toBe(parameter);
+  const unit = await colorOf(page, 'dB');
+  expect(unit).not.toBe(plain);
+  expect(await colorOf(page, 'bars')).toBe(unit);
+});

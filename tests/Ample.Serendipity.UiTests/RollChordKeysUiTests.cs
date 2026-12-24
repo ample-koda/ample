@@ -38,7 +38,7 @@ public sealed class RollChordKeysUiTests
         // Select() may not switch the tab at once: try again until the tab says selected
         UiAssert.True(Retry.WhileFalse(() =>
         {
-            TabItem tab = studio.WaitFor("Piano roll").AsTabItem();
+            TabItem tab = studio.ViewTab("Piano roll");
             tab.Select();
             return tab.IsSelected;
         }, Patience, Poll).Result, "the Piano roll view was not selected");

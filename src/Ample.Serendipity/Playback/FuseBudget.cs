@@ -77,7 +77,7 @@ public static class FuseBudget
         policy ??= FusePolicy.Default;
         if (doc.Blocks.FirstOrDefault(b => b.Name == block) is not { } node) return [FuseStrategy.Take];
         Func<string, string> values = FusePlan.Reader(node, spec, null, AmpleVersions.Of(doc));
-        StreamTiming timing = FusePlan.TimingOf(doc, rate);
+        StreamTiming timing = FusePlan.From(FusePlan.TimingOf(doc, rate), node, doc);
         if (StreamingEffects.Measured(node.Type))
         {
             // the look-ahead before it is made: a denoise's frame, a convolution's longest block (its file may be shorter); the rest has none
@@ -122,7 +122,7 @@ public static class FuseBudget
     /// <summary>
     /// Whether a branch under a plan (a mixer or send input, a key) is rendered ahead on the workers (W10: a ring) when the tree has workers: one with live
     /// blocks or a live sum, the same rule as <see cref="FuseBranch.Heavy"/> for a built chain. Its look-ahead is then the worker's warm-up, never a
-    /// wait of the audio thread, so the limit does not count it (Z84, owner 2026-11-27).
+    /// wait of the audio thread, so the limit does not count it (Z84, owner 2026-11-27). A bare tracker is on a ring too; it has no look-ahead, so it does not matter here.
     /// </summary>
     /// <param name="branch">The plan of the branch.</param>
     /// <returns>True when it is a ring on the workers.</returns>

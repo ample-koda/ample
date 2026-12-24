@@ -23,6 +23,7 @@ public sealed class BoardLinkShownTests
                 WpfThread.PumpUntil(() => doc.Parsed is not null, 0, 120_000);
                 body(doc);
             });
+            Assert.True(session.FlushRedux(TimeSpan.FromSeconds(60)), "the last steps were not written");   // closing does not wait for them: the folder would go while its journal is open
         }
         finally
         {

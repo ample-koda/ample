@@ -25,9 +25,10 @@ public static class LiteApi
         string liteRoot = Path.Combine(webRoot, "remix");
         if (!Directory.Exists(liteRoot)) return;
         Microsoft.AspNetCore.StaticFiles.FileExtensionContentTypeProvider types = new();
-        foreach (string text in new[] { ".amplet", ".amplec", ".ampleseq", ".sfz" }) types.Mappings[text] = "text/plain; charset=utf-8";
+        foreach (string text in new[] { ".amplet", ".amplec", ".ampleseq", ".ampletracker", ".sfz" }) types.Mappings[text] = "text/plain; charset=utf-8";
         types.Mappings[".sf2"] = "application/octet-stream";
         types.Mappings[".sf3"] = "application/octet-stream";
+        foreach (string module in Ample.Tracker.TrackerFormats.Extensions) types.Mappings[module] = "application/octet-stream";
         types.Mappings[".mid"] = "audio/midi";
         types.Mappings[".midi"] = "audio/midi";
         app.UseStaticFiles(new StaticFileOptions { RequestPath = "/remix", FileProvider = new Microsoft.Extensions.FileProviders.PhysicalFileProvider(liteRoot), ContentTypeProvider = types });
@@ -60,7 +61,9 @@ public static class LiteApi
     /// <param name="publicMode">True for the public Lite (<c>--lite-only</c>): the limits endpoint says so and the page works without a sign-in.</param>
     /// <param name="ampleRoot">The AMPLE folder, needed to start isolated builds.</param>
     /// <param name="isolate">True to build in a process of its own (see <see cref="LiteIsolation"/>); it falls back to building in this process when no worker program is found.</param>
-    public static void Map(IEndpointRouteBuilder app, SpecData spec, string libraryHome, LiteLimits? limits = null, LiteGovernor? governor = null, bool publicMode = false, string? ampleRoot = null, bool isolate = false)
+    /// <param name="turns">The turns of the language checks, which a share with tracker modules takes too, or null for turns of its own.</param>
+    public static void Map(IEndpointRouteBuilder app, SpecData spec, string libraryHome, LiteLimits? limits = null, LiteGovernor? governor = null,
+        bool publicMode = false, string? ampleRoot = null, bool isolate = false, LiteChecks? turns = null)
     {
         ArgumentNullException.ThrowIfNull(app);
         ArgumentNullException.ThrowIfNull(spec);
@@ -97,7 +100,7 @@ public static class LiteApi
 
         blobs.ExtraHas = shares.HasAvailableFile;
         blobs.ExtraGet = (hash) => shares.TryOpenAny(hash, out byte[] data) ? data : null;
-        LiteSharesApi.Map(app, shares, blobs, lim, governor);
+        LiteSharesApi.Map(app, shares, blobs, lim, governor, turns ?? new LiteChecks(lim));
         app.MapPost("/api/remix/blobs/missing", async (HttpContext context) =>
         {
             IHttpMaxRequestBodySizeFeature? small = context.Features.Get<IHttpMaxRequestBodySizeFeature>();

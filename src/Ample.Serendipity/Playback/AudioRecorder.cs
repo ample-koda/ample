@@ -9,8 +9,11 @@ namespace Ample.Serendipity.Playback;
 /// while it records (nothing big is kept in memory), with the level of the newest buffer for a meter. A recording stops by itself after <see cref="MaxSeconds"/>.
 /// The device comes from the machine, never from a project; the file goes into the project only through <see cref="FilePickerCopy"/>, after the person saves.
 /// </summary>
-public sealed class AudioRecorder : IDisposable
+public sealed class AudioRecorder : IDisposable, ISoundDevice
 {
+    /// <summary>Initializes a new instance of the <see cref="AudioRecorder"/> class.</summary>
+    public AudioRecorder() => StudioActivity.Shared.Add(this);
+
     /// <summary>The longest recording, in seconds (30 minutes).</summary>
     public const int MaxSeconds = 30 * 60;
 
@@ -27,6 +30,9 @@ public sealed class AudioRecorder : IDisposable
 
     /// <summary>Gets whether it records now.</summary>
     public bool Recording { get; private set; }
+
+    /// <inheritdoc/>
+    bool ISoundDevice.Sounding => Recording;
 
     /// <summary>Gets the seconds recorded.</summary>
     public double Seconds

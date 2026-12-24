@@ -216,6 +216,32 @@ internal abstract class ExtraEffect : IBlockRenderer
     /// <returns>The WAV bytes.</returns>
     protected static byte[] EncodeFloat(float[] left, float[] right, int rate, bool stereo) => FloatTake.Encode(left, stereo ? right : null, rate);
 
+    /// <summary>
+    /// The input on the 16-bit scale in double: the values of <see cref="FloatInput"/> times 32768, read from the take without a float copy.
+    /// A mono input gets an array of its own for the right side, so a processor may write either side.
+    /// </summary>
+    /// <param name="r">The request.</param>
+    /// <returns>The channels, the rate and whether the input is stereo.</returns>
+    protected static (double[] Left, double[] Right, int Rate, bool Stereo) ScaledInput(RenderRequest r)
+    {
+        if (!r.Inputs.TryGetValue("in", out byte[]? input))
+        {
+            int frames = r.BarCount * r.SamplesPerBar;
+            return (new double[frames], new double[frames], r.SampleRate, false);
+        }
+
+        (double[] left, double[] right, bool stereo, int rate) = FloatTake.DecodeScaled(input);
+        return (left, stereo ? right : (double[])left.Clone(), rate, stereo);
+    }
+
+    /// <summary>A float take of one or two channels on the 16-bit scale: each value divided by 32768, as <see cref="EncodeFloat"/> of those values.</summary>
+    /// <param name="left">The left channel.</param>
+    /// <param name="right">The right channel.</param>
+    /// <param name="rate">The sample rate.</param>
+    /// <param name="stereo">Whether to write two channels.</param>
+    /// <returns>The WAV bytes.</returns>
+    protected static byte[] EncodeScaled(double[] left, double[] right, int rate, bool stereo) => FloatTake.EncodeScaled(left, stereo ? right : null, rate);
+
     protected abstract IReadOnlyList<RenderOutput> Process(RenderRequest r, CancellationToken cancellationToken);
 
     protected static string Text(RenderRequest r, string name) => r.Block.Parameters.FirstOrDefault(p => p.Name == name)?.Value.Trim().Trim('"') is { Length: > 0 } v ? v : r.Template.Parameters.GetValueOrDefault(name) ?? string.Empty;

@@ -1,0 +1,32 @@
+composition "VLC example, 30 seconds" { ample 3  tempo 128  master-seed 20261221 }
+
+# 16 bars at 128 bpm = 30 s: chords, a synth line, the default drum kit, reverb on the music. Open it in VLC with the AMPLE plugin.
+midi-clip phrase {
+  chords Am F C G Am F C G Am F C G Am F C G
+  bars 16
+}
+
+synth pad {
+  wave saw
+  gain -14 dB
+  from phrase.notes -> notes
+}
+
+drums groove at 1 for 16 {
+  pattern beat-B
+}
+
+reverb room {
+  mix 25%
+  from pad.audio -> audio
+}
+
+mixer mix {
+  from room.audio -> audio1
+  from groove.audio -> audio2
+}
+
+master master {
+  limiter -1 dB
+  from mix.audio -> audio
+}

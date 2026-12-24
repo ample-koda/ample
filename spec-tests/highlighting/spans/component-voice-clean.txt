@@ -1,0 +1,35 @@
+1: 0+5 keyword, 6+1 number
+2: 0+103 comment
+3: 0+2 attributeMark, 2+11 attribute, 13+1 punctuation, 14+13 text, 27+1 punctuation, 28+1 attributeMark
+4: 0+2 attributeMark, 2+8 attribute, 10+1 punctuation, 11+15 text, 26+1 punctuation, 27+1 attributeMark
+5: 0+2 attributeMark, 2+4 attribute, 6+1 punctuation, 7+7 text, 14+1 punctuation, 16+11 text, 27+1 punctuation, 29+7 text, 36+1 punctuation, 38+9 text, 47+1 punctuation, 49+6 text, 55+1 punctuation, 57+9 text, 66+1 punctuation, 67+1 attributeMark
+6: 0+9 keyword, 10+17 blockType, 28+7 keyword, 36+5 version, 42+7 keyword, 50+1 punctuation
+7: 2+2 keyword, 5+27 text
+9: 2+5 keyword, 8+5 declaration, 13+1 punctuation, 15+5 type
+11: 2+2 attributeMark, 4+8 attribute, 12+1 punctuation, 13+1 number, 14+1 unit, 15+1 punctuation, 16+1 punctuation, 18+8 attribute, 26+1 punctuation, 27+3 number, 30+1 unit, 31+1 punctuation, 32+1 attributeMark
+12: 2+8 keyword, 11+5 declaration, 16+1 punctuation, 18+7 type, 26+1 operator, 28+2 number, 30+1 unit
+14: 2+2 attributeMark, 4+8 attribute, 12+1 punctuation, 13+3 number, 16+2 unit, 18+1 punctuation, 19+1 punctuation, 21+8 attribute, 29+1 punctuation, 30+3 number, 33+2 unit, 35+1 punctuation, 36+1 attributeMark
+15: 2+8 keyword, 11+4 declaration, 15+1 punctuation, 17+4 type, 22+1 operator, 24+3 number, 27+2 unit
+17: 2+2 attributeMark, 4+8 attribute, 12+1 punctuation, 13+3 number, 16+2 unit, 18+1 punctuation, 19+1 punctuation, 21+8 attribute, 29+1 punctuation, 30+3 number, 33+2 unit, 35+1 punctuation, 36+1 attributeMark
+18: 2+8 keyword, 11+9 declaration, 20+1 punctuation, 22+4 type, 27+1 operator, 29+3 number, 32+2 unit
+20: 2+6 keyword, 9+5 declaration, 14+1 punctuation, 16+5 type
+22: 2+2 keyword, 5+1 punctuation
+23: 4+3 parameter, 8+1 punctuation
+24: 6+4 parameter, 23+7 text
+25: 6+4 parameter, 22+6 text
+26: 6+4 parameter, 27+10 text
+27: 4+1 punctuation
+28: 4+5 parameter
+29: 4+4 parameter, 9+1 punctuation
+30: 6+4 parameter
+31: 6+4 parameter
+32: 4+1 punctuation
+33: 2+1 punctuation
+35: 2+7 keyword, 10+1 punctuation
+36: 4+4 control, 9+5 name
+37: 6+2 operator, 9+6 function, 15+1 punctuation, 16+4 parameter, 20+1 operator, 21+8 name, 29+1 punctuation, 31+6 parameter, 37+1 operator, 38+2 number, 40+2 unit, 42+1 punctuation
+38: 6+2 operator, 9+7 function, 16+1 punctuation, 17+11 parameter, 28+1 operator, 29+5 name, 34+1 punctuation
+39: 6+2 operator, 9+4 function, 13+1 punctuation, 14+9 parameter, 23+1 operator, 24+4 name, 28+1 punctuation
+40: 6+2 operator, 9+7 function, 16+1 punctuation, 17+9 parameter, 26+1 operator, 27+9 name, 36+1 punctuation
+41: 2+1 punctuation
+42: 0+1 punctuation

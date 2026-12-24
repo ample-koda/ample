@@ -57,6 +57,7 @@ public sealed class SynthAllocationTests
         + "mod 2 { from lfo1  to osc1.pitch  amount 2 % }")]
     [InlineData("fm high", "voice { voices 16 }\nop 1 { output 100 %  quality high }\nop 2 { output 0 % }\nlfo 1 { rate 3 Hz }\n"
         + "mod 1 { from lfo1  to op1.level  amount 20 % }")]
+    [Trait("Speed", "Slow")]
     public void Many_voices_allocate_the_output_and_little_more(string name, string text)
     {
         SynthPatch patch = Patch(text);

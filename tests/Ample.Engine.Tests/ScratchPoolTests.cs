@@ -202,6 +202,7 @@ public sealed class ScratchPoolTests : IDisposable
     }
 
     [Fact]
+    [Trait("Speed", "Slow")]
     public async Task Clear_while_other_threads_rent_and_return_keeps_the_count_of_held_bytes_right()
     {
         ScratchPool.BudgetBytes = 512L * 1024 * 1024;

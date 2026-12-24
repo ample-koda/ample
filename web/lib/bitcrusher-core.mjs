@@ -39,7 +39,7 @@ export class BitcrusherCore {
       for (let n = from, i = this.index; n < to; n++, i++) {
         if (floatAll()) {   // ample 3: the grid of the bits is the sound, nothing else is cut (twin of CrushD)
           const wet = source[n] * 32768;
-          if (i % this.hold === 0) { const grid = 2 ** this.shift; held = Math.floor(wet / grid) * grid; }
+          if (i % this.hold === 0) { const grid = 1 << this.shift; held = Math.floor(wet / grid) * grid; }   // shift 0 to 14: the power of two of CrushD (1 << (16 - bits))
           out[n] = (wet * (10000 - this.mixQ) / 10000 + held * this.mixQ / 10000) / 32768;
           continue;
         }

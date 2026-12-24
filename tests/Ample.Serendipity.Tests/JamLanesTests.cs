@@ -57,6 +57,16 @@ public sealed class JamLanesTests
     }
 
     [Fact]
+    public void A_bend_with_decimals_is_drawn_and_another_curve_with_decimals_is_as_before()
+    {
+        string text = Song.Replace("\r\n", "\n", StringComparison.Ordinal).Replace("auto(1:0, 2:100)", "auto(1:0, 1.25:33.33, 2:0)", StringComparison.Ordinal)
+            .Replace("auto(1:200, 3:2000)", "auto(1:200.5, 3:2000)", StringComparison.Ordinal);
+        IReadOnlyList<AutomationLane> lanes = JamLanes.Lanes(Parser.Parse(text, Spec, new ParseOptions { RequireProjectLine = false }), Spec, "c");
+        Assert.Equal([(1.0, 0.0), (1.25, 33.33), (2.0, 0.0)], lanes[0].Path);
+        Assert.Null(lanes.Single(l => l.Block == "f" && l.Parameter == "cutoff").Path);
+    }
+
+    [Fact]
     public void The_bend_of_the_clip_comes_first_then_the_automatable_parameters_after_it()
     {
         AmpleDocument doc = Parse();

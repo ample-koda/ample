@@ -1,0 +1,30 @@
+1  keyword:composition text:"components-basic" punctuation:{ ampleWord:ample number:2 keyword:tempo number:100 keyword:master-seed number:1 punctuation:}
+3  comment:# The same song as 01, with the ~116
+5  blockType:midi-clip name:intro keyword:at number:1 keyword:for number:1 punctuation:{
+6  parameter:notes number:1 punctuation:: number:0 punctuation:: number:1 punctuation:: number:60 punctuation:: number:100 number:1 punctuation:: number:1 punctuation:: number:1 punctuation:: number:62 punctuation:: number:100
+7 x8  punctuation:}
+9  blockType:koda.notes.tripleNotes name:introTriple keyword:at number:2 keyword:for number:3 punctuation:{
+10  parameter:copies number:3
+11  parameter:spacing number:1 unit:bar
+12  keyword:from name:intro punctuation:. property:notes operator:-> port:source
+15  blockType:piano name:lead keyword:at number:2 keyword:for number:3 punctuation:{
+16  parameter:ties
+17  keyword:from name:introTriple punctuation:. property:notes operator:-> port:notes
+20  keyword:embedded keyword:module blockType:triple-notes punctuation:{
+21  attributeMark:#[ attribute:DisplayName punctuation:( text:"Triple notes" punctuation:) attributeMark:]
+22  attributeMark:#[ attribute:Category punctuation:( text:"Notes" punctuation:) attributeMark:]
+23  keyword:component blockType:koda.notes.tripleNotes keyword:version version:1.0.0 keyword:current punctuation:{
+24  keyword:id text:"demo.koda.notes.triple-notes"
+26  keyword:input declaration:source punctuation:: type:Notes punctuation:{
+27  keyword:optional literal:true
+28  keyword:fallback name:localNotes
+31  attributeMark:#[ attribute:Editor punctuation:( constant:jam punctuation:) attributeMark:]
+32  keyword:property declaration:localNotes punctuation:: type:Notes
+34  attributeMark:#[ attribute:MinValue punctuation:( number:1 punctuation:) punctuation:, attribute:MaxValue punctuation:( number:16 punctuation:) punctuation:, attribute:Step punctuation:( number:1 punctuation:) attributeMark:]
+35  keyword:property declaration:copies punctuation:: type:Int operator:= number:3
+37  keyword:property declaration:spacing punctuation:: type:Duration operator:= number:1 unit:bar
+39  keyword:output declaration:notes punctuation:: type:Notes
+41  keyword:process punctuation:{
+42  definition:let declaration:n operator:= helper:connected punctuation:( name:source punctuation:) operator:? name:source punctuation:: name:localNotes
+43  control:for name:i control:in number:0 operator:.. name:copies punctuation:{
+44  control:emit name:n operator:|> function:shift punctuation:( name:i operator:* name:spacing punctuation:)

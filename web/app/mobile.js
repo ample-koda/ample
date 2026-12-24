@@ -90,12 +90,14 @@ function initMoreMenu() {
     menuItem('Properties', proxy('#tg-right')),
     menuItem('Panel', proxy('#tg-bottom')),
     menuItem('Hide top bar', proxy('#lip-top')),
+    menuItem('Display Simulator', () => import('./display-simulator.js').then((m) => m.showSimulator(!m.simulatorOpen())), { check: true, state: 'display-simulator' }),
     menuItem('Recent messages…', () => import('./ui.js').then((m) => m.showRecentMessages())),
     menuItem('Playlist view (beta)', () => { const on = localStorage.getItem('ample.playlist.on') !== '1'; try { localStorage.setItem('ample.playlist.on', on ? '1' : '0'); } catch { /* storage may be blocked */ } document.querySelectorAll('[data-playlist-view-state]').forEach((item) => item.setAttribute('aria-checked', String(on))); import('./playlist.js').then((m) => m.setPlaylistEnabled(on)); }, { check: true, state: 'playlist-view' }),
     menuItem('Performance (beta)', () => {
       const on = localStorage.getItem('ample.performance.enabled') !== '1';
       import('./performance-view.js').then((m) => { m.setPerformanceOn(on); document.querySelectorAll('[data-performance-view-state]').forEach((item) => item.setAttribute('aria-checked', String(on))); });
     }, { check: true, state: 'performance-view' }),
+    menuItem('Tracker', () => import('./keymap.js').then((m) => m.runCommand('view.tracker'))),
     menuItem('Koda: show or hide', () => import('./koda.js').then((m) => m.toggleKoda())),
     menuItem('Koda: look at something', () => import('./koda.js').then((m) => m.pickLook())),
     menuItem('Koda: mute or unmute', () => import('./koda.js').then((m) => m.muteKoda())),
@@ -104,9 +106,15 @@ function initMoreMenu() {
     heading('Help'),
     menuItem('Guide', () => window.open('/guide/', '_blank')),
     menuItem('Help', () => window.open('/help', '_blank')),
+    menuItem('Doctor…', () => import('./doctor.js').then((m) => m.openDoctor())),
+    menuItem('Analyse the sound…', () => import('./analysis.js').then((m) => m.openAnalysis())),
     menuItem('Stop accidental text selection', () => import('./selection-guard.js').then((m) => m.setSelectionGuard(!m.selectionGuardOn())), { check: true, state: 'select-guard', wide: true }),
     menuItem('About AMPLE', proxy('#btn-about'), { wide: true }),
   );
+  import('./display-simulator.js').then((m) => {
+    const paint = (on) => document.querySelectorAll('[data-display-simulator-state]').forEach((item) => item.setAttribute('aria-checked', String(on)));
+    paint(m.simulatorOpen()); m.onSimulator(paint);
+  });
   import('./selection-guard.js').then((m) => m.setSelectionGuard(m.selectionGuardOn()));   // the state of the selection switch in this menu
   document.querySelectorAll('[data-playlist-view-state]').forEach((item) => item.setAttribute('aria-checked', String(localStorage.getItem('ample.playlist.on') === '1')));
   const performanceOn = localStorage.getItem('ample.performance.enabled') === '1';

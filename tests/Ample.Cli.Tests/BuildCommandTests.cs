@@ -28,6 +28,20 @@ public sealed class BuildCommandTests : IDisposable
         Assert.False(Directory.Exists(Path.Combine(folder, ".ample")));
     }
 
+    [Fact]
+    [Trait("Tracker", "T-28")]
+    public async Task A_preview_of_bars_after_a_change_is_as_long_as_the_clock_says()
+    {
+        string song = Path.Combine(folder, "map.amplet");
+        string text = Song.Replace("{ ample 1  tempo 120  master-seed 7 }", "{ ample 4  tempo 120  tempo 60 at 2  meter 3/4 at 2  master-seed 7 }", StringComparison.Ordinal);
+        await File.WriteAllTextAsync(song, text);
+        string wav = Path.Combine(folder, "map.wav");
+        (int code, string output) = Run("build", song, "--preview", "2:1", "--out", wav);
+        Assert.True(code == 0, output);
+        (short[] samples, int rate) = Wav.Decode(await File.ReadAllBytesAsync(wav));
+        Assert.Equal(3 * rate, samples.Length);   // one channel; bar 2 is three beats of one second (1.5 s at the first tempo)
+    }
+
     private static int DataFiles(string project)
     {
         string data = Path.Combine(project, ".ample", "data");

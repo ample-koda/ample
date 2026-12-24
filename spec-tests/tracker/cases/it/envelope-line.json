@@ -1,0 +1,19 @@
+{
+ "name": "envelope-line",
+ "says": "an envelope from 64 to 0 in ten ticks",
+ "id": ["KP-10"],
+ "text": [
+  "tracker 1", "format it", "flags instruments", "channel 1 pan 128", "sample 1 file \"s/long.wav\" rate 8363 volume 64",
+  "instrument 1 \"\" {", "  map C-0..B-9 = 1", "  volume-envelope on { 0:64 10:0 }", "}", "pattern 0 rows 2 {", "  0 1 C-5 01",
+  "}", "sequence 1 { 0 } speed 6"
+ ],
+ "ticks": 12,
+ "expect": [
+  {
+   "channel": 1,
+   "field": "level",
+   "from": 0,
+   "values": [1.0, 0.8984375, 0.80078125, 0.69921875, 0.6015625, 0.5, 0.3984375, 0.30078125, 0.19921875, 0.1015625, 0.0]
+  }
+ ]
+}

@@ -351,6 +351,15 @@ export const NOTE_SIGNATURES = {
         "type": "Duration",
         "required": true,
         "doc": "How far to move the notes in time, for example 1beat, 2bars or 250ms; negative moves them earlier."
+      },
+      {
+        "name": "of",
+        "type": "Choice",
+        "options": [
+          "notes",
+          "clip"
+        ],
+        "doc": "What is shifted. notes: the music (the default). clip: the place of a clip, written by the Playlist for a clip that does not begin on a bar line. Both sound the same."
       }
     ]
   },
@@ -1738,7 +1747,7 @@ export const NOTE_BUILTINS = {
     "kind": "unit",
     "receiver": null,
     "returns": "",
-    "doc": "Length in bars (4 beats each): 1bar.",
+    "doc": "Length in bars: one bar of the song's meter (4 beats in 4/4, 3 in 3/4): 1bar.",
     "params": []
   },
   "bars": {
@@ -1746,7 +1755,7 @@ export const NOTE_BUILTINS = {
     "kind": "unit",
     "receiver": null,
     "returns": "",
-    "doc": "Length in bars (4 beats each): 2bars.",
+    "doc": "Length in bars: bars of the song's meter (4 beats each in 4/4, 3 in 3/4): 2bars.",
     "params": []
   },
   "beat": {
@@ -1954,7 +1963,7 @@ export const NOTE_BUILTINS = {
     "kind": "keyword",
     "receiver": null,
     "returns": "",
-    "doc": "fail \"message\": stops the helper with an error (AMP6002) that a try can catch.",
+    "doc": "fail \"message\": stops the helper with an error (AMP6002). A try in a Notes helper cannot catch it; a try in the process of an audio component can up to ample 3, and since ample 4 no try can (up to ample 3 the build warns, AMP6023).",
     "params": []
   },
   "throw": {
@@ -1970,7 +1979,7 @@ export const NOTE_BUILTINS = {
     "kind": "keyword",
     "receiver": null,
     "returns": "",
-    "doc": "try { ... } catch (e) { ... } finally { ... }: runs the body; an error of a fail, require, throw or a failing call goes to the first catch that matches; finally always runs.",
+    "doc": "try { ... } catch (e) { ... } finally { ... }: runs the body; an error of a require, a throw or a failing call goes to the first catch that matches (a fail too, but only in the process of an audio component up to ample 3); finally always runs.",
     "params": []
   },
   "catch": {

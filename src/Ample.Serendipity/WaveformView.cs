@@ -3,6 +3,7 @@ using System.Windows;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
+using Ample.Language;
 
 namespace Ample.Serendipity;
 
@@ -58,6 +59,7 @@ public sealed class WaveformView : FrameworkElement
     private (double Width, double Top, double Height)? mapKey;
     private StreamGeometry? mapShape;
     private double tempo = 120, beatsPerBar = 4;
+    private ProjectInfo? map;   // the composition line of a song whose tempo or meter changes, or null
     private double position;          // seconds
     private PlayRegion? region;
     private Drag drag;
@@ -95,6 +97,15 @@ public sealed class WaveformView : FrameworkElement
     /// <summary>Gets the part of the song that is shown.</summary>
     public WaveZoom View => zoom;
 
+    /// <summary>Shows the waveform of a song (null for none) with its composition line, which tells where its bars are.</summary>
+    /// <param name="waveform">The waveform, or null.</param>
+    /// <param name="project">The composition line, or null.</param>
+    public void Show(WavePeaks? waveform, ProjectInfo? project)
+    {
+        Show(waveform, project?.Tempo ?? 120, project?.BeatsPerBar ?? 4);
+        map = SongPlaces.Changes(project) ? project : null;
+    }
+
     /// <summary>Shows the waveform of a song (null for none) with the timing that tells where its bars are. A new build of the same length keeps the zoom.</summary>
     /// <param name="waveform">The waveform of the master, or null.</param>
     /// <param name="tempoBpm">Beats per minute.</param>
@@ -115,6 +126,7 @@ public sealed class WaveformView : FrameworkElement
         mapKey = null;
         tempo = tempoBpm > 0 ? tempoBpm : 120;
         beatsPerBar = beatsInBar > 0 ? beatsInBar : 4;
+        map = null;
         if (waveform is null) region = null;
         InvalidateVisual();
     }
@@ -146,7 +158,7 @@ public sealed class WaveformView : FrameworkElement
 
     /// <summary>Shows a loop range of whole bars (null for none) without reporting it.</summary>
     /// <param name="range">The region in bars.</param>
-    public void SetLoop(LoopRange? range) => SetRegion(range is { } r ? PlayRegion.FromBars(r, tempo, beatsPerBar) : null);
+    public void SetLoop(LoopRange? range) => SetRegion(range is not { } r ? null : map is null ? PlayRegion.FromBars(r, tempo, beatsPerBar) : SongTime.Region(r, map));
 
     /// <summary>Shows a region (null for none) without reporting it.</summary>
     /// <param name="range">The region in seconds.</param>
@@ -158,7 +170,7 @@ public sealed class WaveformView : FrameworkElement
 
     private bool MapShown => zoom.IsZoomed(Seconds) && ActualHeight > RulerHeight + MapHeight + 20;
 
-    private double BodyBottom => MapShown ? ActualHeight - MapHeight : ActualHeight;
+    private double BodyBottom => Math.Max(RulerHeight, MapShown ? ActualHeight - MapHeight : ActualHeight);   // a place lower than the ruler draws no wave
 
     // where a moment is on the strip, and which moment a position means (through the view)
     private double X(double seconds) => zoom.XOf(seconds, ActualWidth);
@@ -180,14 +192,17 @@ public sealed class WaveformView : FrameworkElement
         }
 
         dc.PushClip(new RectangleGeometry(new Rect(0, 0, w, bottom)));
-        double barSeconds = beatsPerBar * 60 / tempo, barPixels = barSeconds / zoom.Span * w;
+        double barSeconds = beatsPerBar * 60 / tempo;
+        double LineAt(int bar0) => map is null ? bar0 * barSeconds : SongPlaces.SecondsAt(map, bar0 + 1);
+        int firstBar = map is null ? (int)Math.Floor(zoom.Start / barSeconds) : (int)Math.Floor(SongPlaces.BarsAt(map, Math.Max(0, zoom.Start))) - 1;
+        double barPixels = (map is null ? barSeconds : LineAt(firstBar + 1) - LineAt(firstBar)) / zoom.Span * w;
         int every = WaveGeometry.LabelEvery(barPixels, 34);
         if (barPixels >= 3)
         {
             // only the bars in view: the work is the width of the strip, not the length of the song
-            for (int bar = Math.Max(0, (int)Math.Floor(zoom.Start / barSeconds)); bar * barSeconds <= zoom.End && bar * barSeconds < total; bar++)
+            for (int bar = Math.Max(0, firstBar); LineAt(bar) <= zoom.End && LineAt(bar) < total; bar++)
             {
-                double x = Math.Round(X(bar * barSeconds)) + 0.5;
+                double x = Math.Round(X(LineAt(bar))) + 0.5;
                 dc.DrawLine(BarPen, new Point(x, bar % every == 0 ? 0 : RulerHeight - 4), new Point(x, bottom));
                 if (bar % every == 0) DrawText(dc, (bar + 1).ToString(CultureInfo.InvariantCulture), x + 3, 0);
             }
@@ -344,7 +359,8 @@ public sealed class WaveformView : FrameworkElement
 
     private static bool Free => (Keyboard.Modifiers & ModifierKeys.Alt) != 0;
 
-    private double SnappedAt(double x) => Math.Clamp(WaveGeometry.Snap(At(x), tempo, Free), 0, Seconds);
+    private double SnappedAt(double x) =>
+        Math.Clamp(map is null || Free ? WaveGeometry.Snap(At(x), tempo, Free) : SongTime.NearestBeat(map, At(x)), 0, Seconds);
 
     private int EdgeUnder(double x) => region is { } r ? WaveGeometry.EdgeAt(x, X(r.From), X(r.To)) : 0;
 

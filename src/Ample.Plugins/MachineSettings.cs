@@ -23,7 +23,7 @@ public static class MachineSettings
     private static readonly Dictionary<string, string[]> Shipped = new(StringComparer.Ordinal)
     {
         ["acestep"] = ["endpoint", "allowRemote", "aceBinFolder", "modelsFolder", "demucsPython"],
-        ["voice-clone"] = ["python", "pythonXtts", "pythonQwen3", "pythonChatterbox", "modelRoot", "ffmpeg", "xttsLicenceAccepted"],
+        ["voice-clone"] = ["python", "pythonXtts", "pythonQwen3", "pythonChatterbox", "modelRoot", "ffmpeg", "xttsLicenceAccepted", "allowDownloads"],
     };
 
     /// <summary>The names of the machine settings of a plugin.</summary>

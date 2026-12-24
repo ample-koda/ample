@@ -34,21 +34,4 @@ public sealed class DoctorChecksTests
         IReadOnlyList<DoctorCheck> checks = DoctorChecks.Machine(Engines(false, false, null), null, true, ["x"]);
         Assert.All(checks.Where(c => c.Name.StartsWith("MP3 engine", StringComparison.Ordinal)), c => Assert.Equal(DoctorState.Missing, c.State));
     }
-
-    [Fact]
-    public void The_findings_of_the_project_doctor_become_checks()
-    {
-        Assert.Equal(DoctorState.Ok, DoctorChecks.Project([]).Single().State);
-        IReadOnlyList<DoctorCheck> found = DoctorChecks.Project([("AMP1", "error", "broken", "fix it"), ("AMP2", "warning", "odd", null)]);
-        Assert.Equal([DoctorState.Missing, DoctorState.Warn], found.Select(c => c.State));
-        Assert.Equal(string.Empty, found[1].Hint);
-    }
-
-    [Fact]
-    public void The_report_lists_every_check_with_its_hint()
-    {
-        string report = DoctorChecks.Report([new DoctorCheck("a", DoctorState.Ok, "fine", string.Empty), new DoctorCheck("b", DoctorState.Missing, "gone", "install it")]);
-        Assert.Contains("Ok      a: fine", report);
-        Assert.Contains("-> install it", report);
-    }
 }

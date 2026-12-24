@@ -3,10 +3,11 @@
 // that is not part of the gesture keeps its original entry text, and a moved or resized note keeps all its extension fields (pan, fine, slide, grp ...).
 // A note longer than a bar is stored as tied bar segments (decision 5): rows here are the merged notes (mergeTies(absolute(model))). @ample:pianoroll-lite
 
-import { absolute, addNote, entryText, format, noteChain, parse, quantizeNotes, resizeNote } from './notes-model.mjs';
+import { absolute, addNote, entryText, format, noteChain, parse, resizeNote, updateMany } from './notes-model.mjs';
 import { mergeTies } from './live-synth.mjs';
 import { clampToClip } from './lite-roll-model.mjs';
-import { barBeats } from './meter.mjs';
+import { ticksOf } from './bar-ticks.mjs';
+import { cutCurves } from './note-curve-parts.mjs';
 
 /** The logical notes (bar-split tie chains merged); `index` is the index of the first segment in model.notes. */
 export const mergedRows = (model) => mergeTies(absolute(model));
@@ -14,16 +15,34 @@ export const mergedRows = (model) => mergeTies(absolute(model));
 const keyOf = (at, pitch) => `${at}:${pitch}`;
 const isNote = (item) => item.kind === 'note';
 
-/** The note segments of one logical note starting at `at`; a tie id is given to every segment when it needs more than one bar. */
-function segments(base, at, length, bar, tieId) {
+const SLACK = 2;   // what the rounding of a third to a millionth of a beat can add up to
+
+/**
+ * The bar pieces of a note. A third of a beat is no whole number of ticks, so a triplet can end a tick past the bar line (or start one before it): that splinter is no
+ * piece of its own. Clips with ticks of their own (ppq) are exact and are never touched.
+ */
+function barPieces(at, length, time) {
+  if (time.ppq !== 1_000_000) return time.pieces(at, length);
+  const next = time.start(time.bar(at) + 1), from = next - at <= SLACK && at + length > next ? next : at;
+  const pieces = time.pieces(from, length - (from - at));
+  if (pieces.length > 1 && pieces.at(-1).length <= SLACK) pieces.pop();
+  return pieces;
+}
+
+/** The note segments of one logical note starting at `at`; a tie id is given to every segment when it needs more than one bar. Native twin: RollTies.Cut. */
+function segments(base, at, length, time, tieId) {
   const { tie: _tie, bar: _bar, start: _start, length: _length, ...rest } = base;
-  const out = [];
-  for (let p = at; p < at + length;) {
-    const b = Math.floor(p / bar), len = Math.min(at + length - p, bar - (p - b * bar));
-    out.push({ ...rest, bar: b + 1, start: p - b * bar, length: len });
-    p += len;
+  const out = barPieces(at, length, time).map((part) => ({ ...rest, bar: part.bar, start: part.start, length: part.length }));
+  if (out.length > 1) {
+    const id = tieId();
+    let into = 0;
+    for (const note of out) {
+      // the first piece has the whole curve: joined, it is the one that is played. A later one has the part of its own place, for a block that strikes every piece
+      if (into > 0) Object.assign(note, cutCurves(rest, into, note.length, time.ppq));
+      note.tie = id;
+      into += note.length;
+    }
   }
-  if (out.length > 1) { const id = tieId(); for (const note of out) note.tie = id; }
   return out;
 }
 
@@ -56,6 +75,16 @@ function tieAllocator(model) {
   };
 }
 
+/**
+ * Whether a note at its new place would melt with a note that stays: the same tie id, pitch and voice, and one ends where the other starts. Such a note gets an id of its own,
+ * because every reader (mergeTies, the engine) takes the two for one note otherwise. Native twin: RollTies.Melts.
+ */
+function meltsWith(others, note, at, length) {
+  const voice = (n) => `${n.channel ?? 0}:${n.bank ?? 0}:${n.program ?? 0}`;
+  return note.tie !== undefined && others.some((o) => o.tie === note.tie && o.pitch === note.pitch && voice(o) === voice(note)
+    && (o.at + o.length === at || o.at === at + length));
+}
+
 /** The shift a group move can really make: not before tick 0, not past the clip end, pitch kept in 0-127. Returns the clamped { dTick, dPitch }. */
 export function clampMove(rows, dTick, dPitch, endTick) {
   if (!rows.length) return { dTick: 0, dPitch: 0 };
@@ -71,11 +100,7 @@ export function clampMove(rows, dTick, dPitch, endTick) {
 const headIndex = (model, index) => model.notes.indexOf(noteChain(model, index).chain[0]);
 
 /** Every start (ticks) at which a note of `length` placed at `at` has a piece: its own start and each bar line it crosses (tied pieces). */
-export function pieceStarts(at, length, bar) {
-  const out = [at];
-  for (let p = (Math.floor(at / bar) + 1) * bar; p < at + length; p += bar) out.push(p);
-  return out;
-}
+export const pieceStarts = (at, length, time) => [at, ...barPieces(at, length, time).slice(1).map((part) => part.at)];
 
 /** Map "at:pitch" -> head index for EVERY piece of every note, so the tail piece of a tied note counts as a note start (the duplicate guard spans the whole note). */
 function pieceKeys(model) {
@@ -97,7 +122,7 @@ function covered(model, skip, landing) {
 }
 
 /** Landing keys of moved or cloned rows: every piece start, so a tail landing on another note's start is caught too. */
-const landingOf = (rows, move, bar) => rows.flatMap((r) => pieceStarts(r.at + move.dTick, r.length, bar).map((at) => ({ at, pitch: r.pitch + move.dPitch })));
+const landingOf = (rows, move, time) => rows.flatMap((r) => pieceStarts(r.at + move.dTick, r.length, time).map((at) => ({ at, pitch: r.pitch + move.dPitch })));
 
 /**
  * Removes a note (all its pieces) whose piece starts where another note has a piece at the same pitch. Only notes this gesture wrote (`touched`) are ever dropped, the
@@ -120,13 +145,14 @@ function dropPieceDuplicates(model) {
 export function moveRows(model, rows, dTick, dPitch, endTick) {
   const move = clampMove(rows, dTick, dPitch, endTick);
   if (!rows.length || (!move.dTick && !move.dPitch)) return model;
-  const bar = barBeats() * model.ppq, tie = tieAllocator(model), replace = new Map(), drop = new Set(), skip = new Set(rows.map((r) => r.index));
+  const time = ticksOf(model), tie = tieAllocator(model), replace = new Map(), drop = new Set(), skip = new Set(rows.map((r) => r.index));
+  const others = mergedRows(model).filter((r) => !skip.has(r.index));
   for (const row of rows) {
-    const { chain } = noteChain(model, row.index);
-    replace.set(chain[0], segments({ ...chain[0].note, pitch: row.pitch + move.dPitch }, row.at + move.dTick, row.length, bar, tie(chain[0].note.tie)));
+    const { chain } = noteChain(model, row.index), moved = { ...chain[0].note, pitch: row.pitch + move.dPitch }, at = row.at + move.dTick;
+    replace.set(chain[0], segments(moved, at, row.length, time, tie(meltsWith(others, moved, at, row.length) ? undefined : moved.tie)));
     for (const item of chain.slice(1)) drop.add(item);
   }
-  for (const item of covered(model, skip, landingOf(rows, move, bar))) drop.add(item);
+  for (const item of covered(model, skip, landingOf(rows, move, time))) drop.add(item);
   return dropPieceDuplicates(rebuild(model, { replace, drop }));
 }
 
@@ -134,12 +160,12 @@ export function moveRows(model, rows, dTick, dPitch, endTick) {
 export function cloneRows(model, rows, dTick, dPitch, endTick) {
   const move = clampMove(rows, dTick, dPitch, endTick);
   if (!rows.length || (!move.dTick && !move.dPitch)) return model;
-  const bar = barBeats() * model.ppq, tie = tieAllocator(model), append = [];
+  const time = ticksOf(model), tie = tieAllocator(model), append = [];
   for (const row of rows) {
     const { chain } = noteChain(model, row.index);
-    append.push(...segments({ ...chain[0].note, pitch: row.pitch + move.dPitch }, row.at + move.dTick, row.length, bar, tie()));
+    append.push(...segments({ ...chain[0].note, pitch: row.pitch + move.dPitch }, row.at + move.dTick, row.length, time, tie()));
   }
-  return dropPieceDuplicates(rebuild(model, { drop: covered(model, new Set(), landingOf(rows, move, bar)), append }));
+  return dropPieceDuplicates(rebuild(model, { drop: covered(model, new Set(), landingOf(rows, move, time)), append }));
 }
 
 /** The first start (a head or a tail piece) of ANOTHER note at the same pitch after `row.at`, or null: a growing note stops there instead of covering it. */
@@ -151,18 +177,50 @@ function nextPieceStart(model, row) {
 }
 
 /** Resizes the right edge of every row by deltaLen ticks (at least 1 tick, not past the clip end). Bar-crossing notes become tied segments, shrinking merges them. */
-export function resizeRows(model, rows, deltaLen, endTick) {
-  const bar = barBeats() * model.ppq, tie = tieAllocator(model), replace = new Map(), drop = new Set();
-  for (const row of rows) {
-    let length = Math.max(1, Math.min(Math.round(row.length + deltaLen), Math.max(1, endTick - row.at)));
+export const resizeRows = (model, rows, deltaLen, endTick) => lengthRows(model, new Map(rows.map((row) => [row.index, row.length + deltaLen])), endTick);
+
+/** Gives rows a new length: `lengths` maps the index of a row to its ticks. A note that grows stops at the next note of its pitch and at the clip end. */
+export function lengthRows(model, lengths, endTick) {
+  const time = ticksOf(model), tie = tieAllocator(model), replace = new Map(), drop = new Set(), all = mergedRows(model);
+  for (const row of all) {
+    if (!lengths.has(row.index)) continue;
+    const wanted = lengths.get(row.index);
+    let length = Math.max(1, Math.min(Math.round(wanted), Math.max(1, endTick - row.at)));
     const limit = nextPieceStart(model, row);
-    if (deltaLen > 0 && length > row.length && limit !== null) length = Math.max(row.length, Math.min(length, limit - row.at));
+    if (wanted > row.length && length > row.length && limit !== null) length = Math.max(row.length, Math.min(length, limit - row.at));
     if (length === row.length) continue;
-    const { chain } = noteChain(model, row.index);
-    replace.set(chain[0], segments(chain[0].note, row.at, length, bar, tie(chain[0].note.tie)));
+    const { chain } = noteChain(model, row.index), note = chain[0].note, others = all.filter((r) => r.index !== row.index);
+    replace.set(chain[0], segments(note, row.at, length, time, tie(meltsWith(others, note, row.at, length) ? undefined : note.tie)));
     for (const item of chain.slice(1)) drop.add(item);
   }
   return replace.size ? rebuild(model, { replace, drop }) : model;
+}
+
+/**
+ * Puts rows at a new place with a new length, pitch and velocity: `places` maps the index of a row to { at, length, pitch, velocity }. The tools that work on a selection
+ * (reverse, half the speed, legato ...) write through this, so a note over a bar line stays one note. Nothing goes past the clip end.
+ */
+export function placeRows(model, places, endTick) {
+  const time = ticksOf(model), tie = tieAllocator(model), replace = new Map(), drop = new Set(), all = mergedRows(model);
+  const others = all.filter((row) => !places.has(row.index));
+  for (const row of all) {
+    const place = places.get(row.index), next = place && clampToClip(place.at, place.length, Math.max(endTick, row.at + row.length));
+    if (!next) continue;
+    if (next.start === row.at && next.length === row.length && place.pitch === row.pitch && place.velocity === row.velocity) continue;
+    const { chain } = noteChain(model, row.index), note = { ...chain[0].note, pitch: place.pitch, velocity: place.velocity };
+    replace.set(chain[0], segments(note, next.start, next.length, time, tie(meltsWith(others, note, next.start, next.length) ? undefined : note.tie)));
+    for (const item of chain.slice(1)) drop.add(item);
+  }
+  return replace.size ? rebuild(model, { replace, drop }) : model;
+}
+
+/** Quantizes with a strength (0 to 1): 1 puts the starts on the grid (quantizeRows), less moves them that part of the way and keeps every length. */
+export function quantizeRowsBy(model, rows, gridTicks, endTick, strength = 1) {
+  if (strength >= 1) return quantizeRows(model, rows, gridTicks, endTick);
+  if (!rows.length || !(gridTicks > 0) || !(strength > 0)) return model;
+  const time = ticksOf(model);
+  const places = rows.map((row) => [row.index, { ...row, at: Math.round(row.at + (time.snap(row.at, gridTicks) - row.at) * strength) }]);
+  return dropPieceDuplicates(placeRows(model, new Map(places.filter(([, place]) => place.at + place.length <= endTick)), endTick));
 }
 
 /** Removes the rows (every segment of a tied note). */
@@ -181,9 +239,9 @@ export function drawRow(model, tick, pitch, length, endTick, velocity = 96) {
   if (!c || pitch < 0 || pitch > 127 || rowIndexAt(model, c.start, pitch) >= 0) return model;
   // a growing note stops before the next piece (head or tied tail) at its pitch, so no piece ever shares a start with another note
   const stop = absolute(model).filter((seg) => seg.pitch === pitch && seg.at > c.start).reduce((m, seg) => Math.min(m, seg.at), Infinity), len = Math.max(1, Math.min(c.length, stop - c.start));
-  const bar = barBeats() * model.ppq, b = Math.floor(c.start / bar), start = c.start - b * bar, first = Math.min(len, bar - start);
-  const next = addNote(model, { bar: b + 1, start, length: first, pitch, velocity });
-  return len > first ? resizeNote(next, next.notes.length - 1, len) : next;
+  const pieces = barPieces(c.start, len, ticksOf(model)), { bar, start, length: first } = pieces[0];
+  const next = addNote(model, { bar, start, length: first, pitch, velocity });
+  return pieces.length > 1 ? resizeNote(next, next.notes.length - 1, pieces.reduce((sum, part) => sum + part.length, 0)) : next;
 }
 
 /** Cuts a row in two at `cutTick` like sliceNote, unless a note already starts there at that pitch. */
@@ -231,36 +289,62 @@ export function pasteRows(model, items, tick, endTick, dPitch = 0) {
   const first = Math.min(...items.map((i) => i.at)), last = Math.max(...items.map((i) => i.at + i.length));
   const start = Math.max(0, Math.min(Math.round(tick), Math.max(0, endTick - (last - first)))), shift = start - first;
   const pitchShift = Math.max(-Math.min(...items.map((i) => i.note.pitch)), Math.min(127 - Math.max(...items.map((i) => i.note.pitch)), dPitch));
-  const bar = barBeats() * model.ppq, tie = tieAllocator(model), append = [];
-  for (const item of items) append.push(...segments({ ...item.note, pitch: item.note.pitch + pitchShift }, item.at + shift, Math.min(item.length, Math.max(1, endTick - (item.at + shift))), bar, tie()));
-  const landing = items.flatMap((i) => pieceStarts(i.at + shift, Math.min(i.length, Math.max(1, endTick - (i.at + shift))), bar).map((at) => ({ at, pitch: i.note.pitch + pitchShift })));
+  const time = ticksOf(model), tie = tieAllocator(model), append = [];
+  for (const item of items) {
+    const length = Math.min(item.length, Math.max(1, endTick - (item.at + shift)));
+    append.push(...segments({ ...item.note, pitch: item.note.pitch + pitchShift }, item.at + shift, length, time, tie()));
+  }
+  const landing = items.flatMap((i) => pieceStarts(i.at + shift, Math.min(i.length, Math.max(1, endTick - (i.at + shift))), time).map((at) => ({ at, pitch: i.note.pitch + pitchShift })));
   return dropPieceDuplicates(rebuild(model, { drop: covered(model, new Set(), landing), append }));
 }
 
 /** Ctrl+B: copies the rows right behind themselves (FL: "duplicate selection to the right"). */
-export function duplicateRows(model, rows, endTick) {
+export function duplicateRows(model, rows, endTick, to = null) {
   if (!rows.length) return model;
-  const first = Math.min(...rows.map((r) => r.at)), last = Math.max(...rows.map((r) => r.at + r.length));
-  if (last - first + last > endTick) return model;
-  return pasteRows(model, copyItems(model, rows), last, endTick);
+  const first = Math.min(...rows.map((r) => r.at)), last = Math.max(...rows.map((r) => r.at + r.length)), at = to ?? last;
+  if (last - first + at > endTick) return model;
+  return pasteRows(model, copyItems(model, rows), at, endTick);
 }
 
 /**
- * Quick quantize (Ctrl+Q): the starts of the rows go to the nearest multiple of `gridTicks` through quantizeNotes (single notes) and moveRows (tied notes, so
- * the chain stays whole). A note that would then end past the clip end stays where it is; two notes landing on the same start and pitch become one (the first
+ * Where a repeat of the rows starts so that a rest at its end goes along (issue 4). Rows that are all there is in their bars, and longer than a beat, are a pattern: it is repeated as many
+ * whole bars later as it takes. Anything else goes to the first grid line at or after its end. Native twin: RollEdits.RepeatAt.
+ * @param {{ at: number, length: number }[]} chosen the selected rows
+ * @param {{ at: number, length: number }[]} others the rows that are not selected
+ * @param {number} grid the ticks of a grid step, 0 for no grid
+ * @param {import('./bar-ticks.mjs').BarTicks} time the bars of the clip
+ * @returns {number | null} the tick where the first row of the copy starts, null for no rows
+ */
+export function repeatAt(chosen, others, grid, time) {
+  if (!chosen.length) return null;
+  const first = Math.min(...chosen.map((r) => r.at)), end = Math.max(...chosen.map((r) => r.at + r.length));
+  const left = time.start(time.bar(first)), right = time.start(time.bar(Math.max(first, end - 1)) + 1);
+  if (end - first > time.ppq && !others.some((r) => r.at < right && r.at + r.length > left)) return right + (first - left);
+  if (!(grid > 0)) return end;
+  const from = time.even ? 0 : time.start(time.bar(end));
+  return Math.max(end, Math.round(from + Math.ceil((end - from) / grid - 1e-3) * grid));
+}
+
+/** The grid line nearest to a tick, in whole ticks. The grid itself keeps its fraction (a triplet is not a whole number of ticks), so the lines do not drift. */
+export const gridTick = (at, gridTicks) => Math.round(Math.round(at / gridTicks) * gridTicks);
+
+/**
+ * Quick quantize (Ctrl+Q): the starts of the rows go to the nearest multiple of `gridTicks` from bar 1: a note that stays in its bar is shortened at the bar line,
+ * a tied note or one that lands in the next bar goes through moveRows (so the chain stays whole).
+ * A note that would then end past the clip end stays where it is; two notes landing on the same start and pitch become one (the first
  * wins). Quantizing twice gives the same text as once.
  */
 export function quantizeRows(model, rows, gridTicks, endTick) {
   if (!rows.length || !(gridTicks > 0)) return model;
-  const snapped = (row) => Math.round(row.at / gridTicks) * gridTicks;
+  const time = ticksOf(model), snapped = (row) => time.snap(row.at, gridTicks);
   const ok = rows.filter((row) => snapped(row) !== row.at && snapped(row) + row.length <= endTick);
-  // a note whose start snaps into another bar (onto the next bar line) goes through moveRows as a tied note does: quantizeNotes keeps a note inside its own bar,
-  // so it squeezed such a note to one tick at the end of the old bar (bug 5)
-  const barTicks = barBeats() * model.ppq;
-  const crossesBar = (row) => Math.floor(snapped(row) / barTicks) !== Math.floor(row.at / barTicks);
+  // a note whose start snaps into another bar (onto the next bar line) goes through moveRows as a tied note does: kept inside its own bar it would be
+  // squeezed to one tick at the end of the old bar (bug 5)
+  const crossesBar = (row) => time.bar(snapped(row)) !== time.bar(row.at);
   const viaMove = (row) => model.notes[row.index].note.tie !== undefined || crossesBar(row);
   const single = ok.filter((row) => !viaMove(row)), tied = ok.filter(viaMove);
-  let next = single.length ? quantizeNotes(model, single.map((r) => r.index), gridTicks) : model;
+  const inBar = (row) => { const { bar, start } = time.place(snapped(row)); return { start, length: Math.min(row.length, time.length(bar) - start) }; };
+  let next = single.length ? updateMany(model, new Map(single.map((r) => [r.index, inBar(r)]))) : model;
   for (const row of [...tied].sort((a, b) => b.index - a.index)) {
     const fresh = mergedRows(next).find((r) => r.index === row.index);
     if (fresh) next = moveRows(next, [fresh], snapped(row) - fresh.at, 0, endTick);

@@ -1,3 +1,4 @@
+using System.Globalization;
 using Ample.Audio.Midi;
 using Ample.Engine.Midi;
 
@@ -176,6 +177,25 @@ public class MpeExpressionTests
         IReadOnlyList<SmfEvent> with = SmfReader.Parse(MidiModuleExporter.Export(withBend, EngineRig.Spec).Bytes, SmfLimits.Standard).Tracks[0].Events;
         Assert.DoesNotContain(without, e => e.Kind == SmfEventKind.PitchBend && e.Channel == 0);
         Assert.Contains(with, e => e.Kind == SmfEventKind.PitchBend && e.Channel == 0 && e.Data1 + (e.Data2 << 7) == 16383);
+    }
+
+    [Fact]
+    public void A_place_of_the_wheel_that_was_written_as_a_percent_with_two_decimals_goes_out_as_it_came_in()
+    {
+        // a percent in hundredths is off by at most 0.005, which is 0.41 of a place of the wheel: it rounds back to its own place
+        int[] places = [0, 1, 8191, 8193, 10923, 16382, 16383, .. Enumerable.Range(0, 442).Select(i => i * 37), 8192];
+        string Percent(int place) => (place >= 16383 ? 100m : Math.Round((place - 8192) * 100m / 8192, 2, MidpointRounding.AwayFromZero)).ToString("0.##", CultureInfo.InvariantCulture);
+        string curve = string.Join(", ", places.Select((p, i) => (1 + (i / 4m)).ToString("0.##", CultureInfo.InvariantCulture) + ":" + Percent(p) + " hold"));
+        SmfEvent[] plain = [new SmfEvent(0, SmfEventKind.NoteOn, 0, 60, 90, null, []), new SmfEvent(Ppq, SmfEventKind.NoteOff, 0, 60, 0, null, [])];
+        string module = MidiModuleConverter.Convert(Mpe(false, plain), "p").Text.Replace("\r\n", "\n", StringComparison.Ordinal)
+            .Replace("notes 1:0:480:60:90:0:0:0:0", "notes 1:0:480:60:90:0:0:0:0;timbre=100", StringComparison.Ordinal)
+            .Replace("  ppq 480\n", "  ppq 480\n  bend auto(" + curve + ")\n", StringComparison.Ordinal);
+        MidiModuleExport made = MidiModuleExporter.Export(Bare(module), EngineRig.Spec);
+        IReadOnlyList<SmfEvent> events = SmfReader.Parse(made.Bytes, SmfLimits.Standard).Tracks[0].Events;
+        List<SmfEvent> wheel = [.. events.Where(e => e.Kind == SmfEventKind.PitchBend && e.Channel == 0)];
+        Assert.Equal(places, wheel.Select(e => e.Data1 + (e.Data2 << 7)));
+        Assert.Equal(Enumerable.Range(0, places.Length).Select(i => (long)i * Ppq), wheel.Select(e => e.Tick));   // held: one event a beat, no glide between
+        Assert.DoesNotContain(made.Warnings, w => w.Contains("bend curve", StringComparison.Ordinal));
     }
 
     [Fact]

@@ -56,7 +56,7 @@ The audio itself is not in the repository; scripts fetch it and write a `LICENSE
 | **Audiveris** (audiveris.org) | optical music recognition of a PDF or image of printed music, in batch mode | AGPL-3.0 (a separate program; AMPLE only starts it) | Changes in its batch options and output. | 2026-11-04 |
 | **ACE-Step 1.5** and **acestep.cpp** (a server for it), the GGUF models of `Serveurperso/ACE-Step-1.5-GGUF` on Hugging Face | the `ace-music` and `ai-voice` blocks through the ACE-Step plug-in | see each project | The server API the plug-in assumes; the model file names. A measured run was made against acestep.cpp `b7ba6d9` (2026-10-22). | 2026-11-04 |
 | **Demucs** (`htdemucs`) | separating the voice from the music (optional, in a Python of your own) | MIT | Changes of the model or the command. | 2026-11-04 |
-| **faster-whisper**, **Qwen3-TTS**, **XTTS** | the voice-clone plug-in (experimental) | see each project | Versions pinned by the plug-in; see `plugins/voice-clone/`. | 2026-11-04 |
+| **faster-whisper**, **Qwen3-TTS**, **XTTS** | the voice-clone plug-in (experimental) | see each project | Versions and hashes in `plugins/voice-clone/requirements/`; made again with `node tools/lock-voice-clone.mjs`. | 2026-11-04 |
 
 ## Libraries (versions at the time)
 
@@ -67,7 +67,7 @@ NuGet packages, named once in `Directory.Packages.props` (this table is taken fr
 | `Markdig` | 1.4.0 | turning the Markdown pages into the help | `Ample.Docs` |
 | `Microsoft.Data.Sqlite` | 10.0.12 | the SQLite database of the takes and the library | `Ample.Storage` |
 | `Microsoft.Extensions.Logging.Abstractions` | 8.0.3 | - | `Ample.Core.Abstractions` |
-| `Microsoft.NET.Test.Sdk` | 17.14.1 | running the tests | `Ample.Audio.Tests`, `Ample.Cli.Tests`, `Ample.Core.Abstractions.Tests`, `Ample.Core.Tests`, `Ample.Docs.Tests`, `Ample.Engine.Tests`, `Ample.Language.Tests`, `Ample.Lsp.Tests`, `Ample.Plugins.Tests`, `Ample.Server.Tests`, `Ample.Storage.Tests` |
+| `Microsoft.NET.Test.Sdk` | 17.14.1 | running the tests | `Ample.Assistant.Codex.Tests`, `Ample.Audio.Tests`, `Ample.Cli.Tests`, `Ample.Core.Abstractions.Tests`, `Ample.Core.Tests`, `Ample.Docs.Tests`, `Ample.Engine.Tests`, `Ample.Language.Tests`, `Ample.Lsp.Tests`, `Ample.Plugins.Tests`, `Ample.Server.Tests`, `Ample.Storage.Tests` |
 | `Microsoft.Playwright` | 1.63.0 | the assistant's browser and the tests that drive one | `Ample.Server` |
 | `NetArchTest.Rules` | 1.3.2 | the tests that keep the layers apart | `Ample.Core.Tests` |
 | `NVorbis` | 0.10.5 | decoding the Ogg Vorbis samples of SF3 SoundFonts | `Ample.Audio` |
@@ -75,8 +75,8 @@ NuGet packages, named once in `Directory.Packages.props` (this table is taken fr
 | `System.Security.Cryptography.ProtectedData` | 9.0.0 | protecting a secret with the Windows user account | `Ample.Server` |
 | `System.CommandLine` | 2.0.12 | the command line of `ample` | `Ample.Cli` |
 | `Verify.Xunit` | 31.12.5 | golden-file tests | `Ample.Cli.Tests`, `Ample.Golden` |
-| `xunit` | 2.9.3 | the tests | `Ample.Audio.Tests`, `Ample.Cli.Tests`, `Ample.Core.Abstractions.Tests`, `Ample.Core.Tests`, `Ample.Docs.Tests`, `Ample.Engine.Tests`, `Ample.Language.Tests`, `Ample.Lsp.Tests`, `Ample.Plugins.Tests`, `Ample.Server.Tests`, `Ample.Storage.Tests` |
-| `xunit.runner.visualstudio` | 3.1.5 | running the tests from Visual Studio and `dotnet test` | `Ample.Audio.Tests`, `Ample.Cli.Tests`, `Ample.Core.Abstractions.Tests`, `Ample.Core.Tests`, `Ample.Docs.Tests`, `Ample.Engine.Tests`, `Ample.Language.Tests`, `Ample.Lsp.Tests`, `Ample.Plugins.Tests`, `Ample.Server.Tests`, `Ample.Storage.Tests` |
+| `xunit` | 2.9.3 | the tests | `Ample.Assistant.Codex.Tests`, `Ample.Audio.Tests`, `Ample.Cli.Tests`, `Ample.Core.Abstractions.Tests`, `Ample.Core.Tests`, `Ample.Docs.Tests`, `Ample.Engine.Tests`, `Ample.Language.Tests`, `Ample.Lsp.Tests`, `Ample.Plugins.Tests`, `Ample.Server.Tests`, `Ample.Storage.Tests` |
+| `xunit.runner.visualstudio` | 3.1.5 | running the tests from Visual Studio and `dotnet test` | `Ample.Assistant.Codex.Tests`, `Ample.Audio.Tests`, `Ample.Cli.Tests`, `Ample.Core.Abstractions.Tests`, `Ample.Core.Tests`, `Ample.Docs.Tests`, `Ample.Engine.Tests`, `Ample.Language.Tests`, `Ample.Lsp.Tests`, `Ample.Plugins.Tests`, `Ample.Server.Tests`, `Ample.Storage.Tests` |
 
 npm packages of `package.json` (development only; the lockfile pins every transitive version):
 

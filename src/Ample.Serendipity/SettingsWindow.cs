@@ -135,6 +135,8 @@ public sealed partial class SettingsWindow : Window
             int at = options.ToList().FindIndex(o => o.Value == current);
             list.SelectedIndex = at >= 0 ? at : 0;   // a saved device that is not there now shows the default: that is what will play
             System.Windows.Automation.AutomationProperties.SetName(list, item.Title);
+            TextBlock problem = new() { TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 2, 0, 0), Visibility = Visibility.Collapsed };
+            problem.SetResourceReference(TextBlock.ForegroundProperty, "Error");
             list.SelectionChanged += (_, _) =>
             {
                 if (filling || list.SelectedIndex < 0) return;
@@ -154,11 +156,14 @@ public sealed partial class SettingsWindow : Window
                     }
                 }
 
+                problem.Text = item.Problem?.Invoke() ?? string.Empty;
+                problem.Visibility = problem.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
                 Changed?.Invoke();
-                if (item.Category == "Shortcuts") Refresh();   // another profile: every key box shows its keys
+                if (item.Category is "Shortcuts" or SettingsCatalog.WorkflowCategory) Refresh();   // another profile or workflow: every box shows what holds now
             };
             row.Children.Add(new TextBlock { Text = item.Title });
             row.Children.Add(list);
+            row.Children.Add(problem);
         }
         else if (item.Kind == SettingKind.Folders)
         {
@@ -190,7 +195,7 @@ public sealed partial class SettingsWindow : Window
             void Show()
             {
                 keys.Text = (string)item.Get(settings);
-                (StudioCommand First, StudioCommand Second, string Keys)? clash = KeyMap.Conflicts(settings.Shortcuts.Keys, settings.Shortcuts.Profile)
+                (StudioCommand First, StudioCommand Second, string Keys)? clash = KeyMap.Conflicts(settings.Shortcuts.Keys, WorkflowRules.ProfileNow(settings))
                     .Select(c => ((StudioCommand, StudioCommand, string)?)c).FirstOrDefault(c => c!.Value.Item1.Id == commandId || c!.Value.Item2.Id == commandId);
                 conflict.Text = clash is { } c ? $"{c.Keys} is also the shortcut of {(c.First.Id == commandId ? c.Second : c.First).Title}: only the first in the list runs." : string.Empty;
                 conflict.Visibility = conflict.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
@@ -198,7 +203,7 @@ public sealed partial class SettingsWindow : Window
 
             void Put(string value)
             {
-                StudioCommand? taken = settings.Shortcuts.TrySet(commandId, value);   // keys that another command has are refused
+                StudioCommand? taken = settings.Shortcuts.TrySet(commandId, value, WorkflowRules.ProfileNow(settings));   // keys that another command has are refused
                 Show();
                 if (taken is not null) conflict.Text = $"{value} is the shortcut of {taken.Title} already: not changed.";
                 conflict.Visibility = conflict.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
@@ -223,7 +228,7 @@ public sealed partial class SettingsWindow : Window
                 if (text.Trim().Length == 0) Put(string.Empty);
                 else if (KeyMap.TryParse(text, out KeyChord chord)) Put(chord.ToString());
             };
-            reset.Click += (_, _) => Put(KeyMap.DefaultFor(settings.Shortcuts.Profile, commandId));
+            reset.Click += (_, _) => Put(KeyMap.DefaultFor(WorkflowRules.ProfileNow(settings), commandId));
             line.Children.Add(keys);
             line.Children.Add(reset);
             row.Children.Add(line);
@@ -236,9 +241,21 @@ public sealed partial class SettingsWindow : Window
             TextBox field = new() { Width = 360, HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, 4, 0, 0), Padding = new Thickness(4, 2, 4, 2) };
             field.Text = (string)item.Get(settings);
             System.Windows.Automation.AutomationProperties.SetName(field, item.Title);
+            TextBlock refused = new() { TextWrapping = TextWrapping.Wrap, Visibility = Visibility.Collapsed };
+            refused.SetResourceReference(TextBlock.ForegroundProperty, "Error");
             void Take()
             {
+                refused.Visibility = Visibility.Collapsed;
                 if (field.Text == (string)item.Get(settings)) return;
+                if (item.Refuse?.Invoke(settings, field.Text) is { } why)
+                {
+                    // a value that cannot be is never taken: the reason stands under the box, and the value of before comes back
+                    refused.Text = $"\"{field.Text}\" was not taken: {why}";
+                    refused.Visibility = Visibility.Visible;
+                    field.Text = (string)item.Get(settings);
+                    return;
+                }
+
                 item.Set(settings, field.Text);
                 field.Text = (string)item.Get(settings);
                 Changed?.Invoke();
@@ -253,6 +270,7 @@ public sealed partial class SettingsWindow : Window
             };
             row.Children.Add(new TextBlock { Text = item.Title });
             row.Children.Add(field);
+            row.Children.Add(refused);
         }
         else if (item.Kind == SettingKind.Toggle)
         {

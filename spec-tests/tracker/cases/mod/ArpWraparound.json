@@ -1,0 +1,15 @@
+{
+ "name": "ArpWraparound",
+ "says": "an arpeggio one note past B-6 stands still, and further it starts at the lowest octave",
+ "id": [],
+ "text": [
+  "tracker 1", "format mod", "profile protracker-2.3", "channel 1", "sample 1 file \"s/long.wav\" rate 8363 volume 64",
+  "sample 2 file \"s/long.wav\" rate 8363 volume 32 finetune 2", "sample 3 file \"s/loop.wav\" rate 8363 volume 48 loop 0..64",
+  "sample 4 file \"s/short.wav\" rate 8363 volume 64", "sample 5 empty",
+  "sample 6 file \"s/long.wav\" rate 8363 volume 64 finetune 1", "sample 7 file \"s/loop.wav\" rate 8363 volume 32 loop 0..64",
+  "pattern 0 rows 1 {", "  0 1 B-6 01 ... 012", "}", "sequence 1 { 0 } speed 3"
+ ],
+ "ticks": 3,
+ "expect": [{"channel": 1, "field": "hertz", "from": 0, "values": [31319.125, 0, 4143.5625]}],
+ "changes": ["pt-arpeggio-wrap"]
+}

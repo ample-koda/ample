@@ -12,7 +12,7 @@ namespace Ample.Server;
 /// <summary>The components a song can see (the palette and the property panel read this), and the edits of their text: seal, unseal and a new version (docs/language/19-components.md).</summary>
 internal static class ComponentsApi
 {
-    private static ModuleService Service(ProjectSession s) => new(s.Root, () => s.Library, s.Manifest.Id.ToString("D"));
+    private static ModuleService Service(ProjectSession s) => s.Modules();
 
     /// <summary>The components of a song with every version and its status, the problems of putting them together, and the files that can be imported.</summary>
     public static async Task<object> ListAsync(ProjectSession s, string path, CancellationToken ct)
@@ -95,16 +95,20 @@ internal static class ComponentsApi
     /// <param name="line">The 0-based line of the caret.</param>
     /// <param name="character">The 0-based column of the caret.</param>
     /// <returns>The items.</returns>
-    public static object Complete(ProjectSession s, string text, int line, int character) => Complete(s.Spec, DiskReader(s), text, line, character);
+    public static object Complete(ProjectSession s, string text, int line, int character)
+    {
+        using Ample.Engine.Modules.ModuleService modules = s.Modules();
+        return Complete(s.Spec, modules.ComponentFileOptions(), text, line, character);
+    }
 
     /// <summary>The suggestions at a place in the text of a component file, with the files of the project given by a reader (the project of the session, or the files of a Lite project).</summary>
     /// <param name="spec">The language data.</param>
-    /// <param name="read">Reads a project file by its relative path, or gives null.</param>
+    /// <param name="options">The options of a component file, from the factory (<see cref="Ample.Engine.Modules.ModuleService.ComponentFileOptions()"/>).</param>
     /// <param name="text">The text of the editor.</param>
     /// <param name="line">The 0-based line of the caret.</param>
     /// <param name="character">The 0-based column of the caret.</param>
     /// <returns>The items.</returns>
-    public static object Complete(SpecData spec, Func<string, string?> read, string text, int line, int character)
+    public static object Complete(SpecData spec, ParseOptions options, string text, int line, int character)
     {
         // an attribute that is still being typed (#[ or #[Wid) is not closed, so the component around it does not read yet: its names are the same wherever it is
         string[] rows = text.Replace("\r\n", "\n", StringComparison.Ordinal).Split('\n');
@@ -122,21 +126,20 @@ internal static class ComponentsApi
             return new { items = ComponentAttributes.All.Values.Select(a => new { label = a.Name, detail = a.Doc, kind = "attribute" }).ToArray() };
         }
 
-        AmpleDocument doc = Parser.Parse(text, spec, new ParseOptions { RequireProjectLine = false, ReadFile = read });
+        AmpleDocument doc = Parser.Parse(text, spec, options);
         return new { items = Queries.CompletionAt(doc, spec, line + 1, character + 1).Select(c => new { label = c.Label, detail = c.Detail, kind = c.Kind, insert = c.Insert }) };
     }
 
-    private static Func<string, string?> DiskReader(ProjectSession s) => DiskReader(s.Fs, s.Root);
-
     /// <summary>Reads a project file for an import: null when it is missing, outside the project, or over the size limit of a project text file.</summary>
-    internal static Func<string, string?> DiskReader(IFileSystem fs, string root) => target => SafeFull(fs, root, target) is { } full ? Ample.Audio.IO.ProjectPath.ReadImportText(full) : null;
+    internal static Func<string, string?> DiskReader(string root) => target => SafeFull(root, target) is { } full ? Ample.Audio.IO.ProjectPath.ReadImportText(full) : null;
 
     /// <summary>The full path of a file of the project, or null when the path leaves the project (a link, a sibling folder that starts with the same letters, the private folder).</summary>
-    internal static string? SafeFull(IFileSystem fs, string root, string target)
+    internal static string? SafeFull(string root, string target)
     {
         try
         {
-            return Ample.Audio.IO.ProjectPath.IsPrivate(target) ? null : Ample.Audio.IO.ProjectPath.Resolve(fs, root, target);
+            // the one rule of a file a song or component names: inside the project, never the private folder, also not through a link (finding 144)
+            return Ample.Audio.Engine.EngineFiles.Resolve(root, target);
         }
         catch (AmpleException)
         {
@@ -145,17 +148,20 @@ internal static class ComponentsApi
     }
 
     /// <summary>The problems of the text of a component file while it is typed (nothing is read from or written to disk): the diagnostics of the parser in the shape of the language server (0-based ranges), so the editor shows them like those of a song.</summary>
-    public static object CheckText(ProjectSession s, string text) => CheckText(s.Spec, DiskReader(s), text, s.LiveSettings().Strict);
+    public static object CheckText(ProjectSession s, string text)
+    {
+        using Ample.Engine.Modules.ModuleService modules = s.Modules();
+        return CheckText(s.Spec, modules.ComponentFileOptions(), text);
+    }
 
     /// <summary>The problems of the text of a component file, with the files of the project given by a reader.</summary>
     /// <param name="spec">The language data.</param>
-    /// <param name="read">Reads a project file by its relative path, or gives null.</param>
+    /// <param name="options">The options of a component file, from the factory (<see cref="Ample.Engine.Modules.ModuleService.ComponentFileOptions()"/>).</param>
     /// <param name="text">The text.</param>
     /// <returns>The diagnostics.</returns>
-    /// <param name="projectStrict">Whether the project asks for strict checks.</param>
-    public static object CheckText(SpecData spec, Func<string, string?> read, string text, bool projectStrict = false)
+    public static object CheckText(SpecData spec, ParseOptions options, string text)
     {
-        AmpleDocument doc = Parser.Parse(text, spec, new ParseOptions { RequireProjectLine = false, ComponentFile = true, ReadFile = read, ProjectStrict = projectStrict });
+        AmpleDocument doc = Parser.Parse(text, spec, options);
         return new
         {
             diagnostics = doc.Diagnostics.Select(d => new
@@ -185,7 +191,7 @@ internal static class ComponentsApi
         string? alias = body.TryGetProperty("alias", out JsonElement al) && al.ValueKind == JsonValueKind.String && al.GetString() is { Length: > 0 } given ? given : null;
         bool builtIn = file.StartsWith(BuiltInComponents.Prefix, StringComparison.Ordinal);
         if (builtIn && BuiltInComponents.Read(file) is null) throw new AmpleException("AMP5285", $"\"{file}\" is not a built-in component file.");
-        string? safe = builtIn ? file : SafeFull(s.Fs, s.Root, file);
+        string? safe = builtIn ? file : SafeFull(s.Root, file);
         string full = safe ?? string.Empty;
         if (!builtIn && (safe is null || !File.Exists(full) || !file.EndsWith(ModuleService.ComponentExtension, StringComparison.OrdinalIgnoreCase)))
             throw new AmpleException("AMP5285", $"\"{file}\" is not a component file of this project.");
@@ -283,7 +289,7 @@ internal static class ComponentsApi
             if (!plan.Ok) throw new AmpleException(plan.Problem.StartsWith("AMP2221", StringComparison.Ordinal) ? "AMP5728" : "AMP5729", plan.Problem);
             int Count(string song)
             {
-                AmpleDocument expanded = service.ParseExpanded(song, s.Spec);
+                AmpleDocument expanded = service.ParseExpanded(song, s.Spec, ct);
                 string notes = expanded.Blocks.FirstOrDefault(b => b.Name == block)?.Parameters.FirstOrDefault(p => p.Name == "notes")?.Value ?? string.Empty;
                 return notes.Split(' ', StringSplitOptions.RemoveEmptyEntries).Length;
             }

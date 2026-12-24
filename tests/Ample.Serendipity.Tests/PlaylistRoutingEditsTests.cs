@@ -42,37 +42,41 @@ public sealed class PlaylistRoutingEditsTests
         return global::Ample.Testing.RepoRoot.Folder;
     }
 
+    private static readonly SongEditContext Context = new(Spec, Parse);
+
     private static AmpleDocument Parse(string text) => Parser.Parse(text, Spec, new ParseOptions { RequireProjectLine = false });
 
     private static PlaylistLine Lead(string text) => PlaylistModel.Derive(Parse(text), Spec).Lines.Single(l => l.Sources.Any(s => s.Block == "lead"));
+
+    private static SongEditResult Route(PlaylistLine line, string bus) => LineEdits.Route(Song, Context, line.TakeBlock!, PlaylistChoices.Cable(line), bus);
 
     [Fact]
     public void A_line_is_routed_into_another_bus_as_one_change()
     {
         PlaylistLine lead = Lead(Song);
         Assert.Equal("mix", lead.Terminal);
-        Assert.Equal(["drums", "mix"], PlaylistRoutingEdits.Targets(Parse(Song), lead));
-        (string? routed, string? error) = PlaylistRoutingEdits.Reroute(Song, Spec, Parse, lead, "drums");
+        Assert.Equal(["drums", "mix"], PlaylistChoices.Targets(Parse(Song), lead));
+        (string? routed, _, string? error) = Route(lead, "drums");
         Assert.Null(error);
         AmpleDocument doc = Parse(routed!);
         Assert.DoesNotContain(doc.Blocks.Single(b => b.Name == "mix").Froms, f => f.Block == "lead");
         Assert.Contains(doc.Blocks.Single(b => b.Name == "drums").Froms, f => f.Block == "lead" && f.Input is "audio2" or "in2");
-        Assert.NotNull(PlaylistRoutingEdits.Reroute(Song, Spec, Parse, lead, "mix").Error);   // it plays there already
-        Assert.NotNull(PlaylistRoutingEdits.Reroute(Song, Spec, Parse, lead, "lead").Error);   // not a bus
+        Assert.NotNull(Route(lead, "mix").Error);   // it plays there already
+        Assert.NotNull(Route(lead, "lead").Error);   // not a bus
     }
 
     [Fact]
     public void A_send_keeps_the_route_and_adds_a_link()
     {
         PlaylistLine lead = Lead(Song);
-        Assert.Equal(["drums"], PlaylistRoutingEdits.SendTargets(Parse(Song), lead));   // it feeds mix already
-        (string? sent, string? error) = PlaylistRoutingEdits.AddSend(Song, Spec, Parse, lead, "drums");
+        Assert.Equal(["drums"], PlaylistChoices.SendTargets(Parse(Song), lead));   // it feeds mix already
+        (string? sent, _, string? error) = LineEdits.Send(Song, Context, "lead", null, "drums");
         Assert.Null(error);
         AmpleDocument doc = Parse(sent!);
         Assert.Contains(doc.Blocks.Single(b => b.Name == "mix").Froms, f => f.Block == "lead");
         Assert.Contains(doc.Blocks.Single(b => b.Name == "drums").Froms, f => f.Block == "lead" && f.Input is "audio2" or "in2");
-        Assert.NotNull(PlaylistRoutingEdits.AddSend(Song, Spec, Parse, lead, "mix").Error);   // the route itself
-        Assert.NotNull(PlaylistRoutingEdits.AddSend(Song, Spec, Parse, lead, "lead").Error);   // its own block
-        Assert.NotNull(PlaylistRoutingEdits.AddSend(sent!, Spec, Parse, Lead(sent!), "drums").Error);   // sent there already
+        Assert.NotNull(LineEdits.Send(Song, Context, "lead", null, "mix").Error);   // the route itself
+        Assert.NotNull(LineEdits.Send(Song, Context, "lead", null, "lead").Error);   // its own block
+        Assert.NotNull(LineEdits.Send(sent!, Context, Lead(sent!).TakeBlock!, null, "drums").Error);   // sent there already
     }
 }

@@ -75,7 +75,7 @@ walk(PitchClass root, ScaleMode scale, Count steps = 16, Duration step = 0.5beat
 scale(PitchClass root, ScaleMode scale, Count steps = 8, Duration step = 0.5beat, Octave octave = 4, Velocity velocity = 90) -> Notes
 chords(Chords chords, Length length = 1bar, Octave octave = 3, Velocity velocity = 80) -> Notes
 euclid(Count hits, Count steps, Pitch pitch = 36, Duration step = 0.25beat, Velocity velocity = 90, Int rotate = 0) -> Notes
-arp(Duration rate) -> Notes -> Notes              shift(Duration by) -> Notes -> Notes
+arp(Duration rate) -> Notes -> Notes              shift(Duration by, Choice of) -> Notes -> Notes
 transpose(Interval by) -> Notes -> Notes          stretch(Number factor) -> Notes -> Notes
 humanize(Duration timing, Velocity velocity, RandomSource seed) -> Notes -> Notes
 thin(Probability p, RandomSource seed, per = note|bar) -> Notes -> Notes

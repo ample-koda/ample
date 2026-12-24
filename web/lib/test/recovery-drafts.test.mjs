@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { getRecoveryDraft, listRecoveryDrafts, removeRecoveryDraft, saveRecoveryDraft } from '../recovery-drafts.mjs';
+import { getRecoveryDraft, isOvertaken, listRecoveryDrafts, removeRecoveryDraft, saveRecoveryDraft } from '../recovery-drafts.mjs';
 
 class MemoryStorage {
   values = new Map();
@@ -23,6 +23,20 @@ test('recovery drafts remain independent per project and file and can be removed
   assert.equal(getRecoveryDraft(storage, 'project-a', 'missing.amplet'), null);
   removeRecoveryDraft(storage, 'project-a', 'lyrics.lrc');
   assert.deepEqual(listRecoveryDrafts(storage, 'project-a').map((draft) => draft.path), ['song.amplet']);
+});
+
+test('a draft that the server has had is old when the server has another text in the same opening', () => {
+  const storage = new MemoryStorage();
+  saveRecoveryDraft(storage, 'p', 'song.amplet', 'typed', 'saved', 10);
+  assert.equal(isOvertaken(getRecoveryDraft(storage, 'p', 'song.amplet'), 'one', 'saved'), false);   // the server never had it: unsaved work
+  saveRecoveryDraft(storage, 'p', 'song.amplet', 'typed', 'saved', 11, 'one');
+  const draft = getRecoveryDraft(storage, 'p', 'song.amplet');
+  assert.equal(isOvertaken(draft, 'one', 'saved'), true);   // undone or reverted there
+  assert.equal(isOvertaken(draft, 'one', 'typed'), false);
+  assert.equal(isOvertaken(draft, 'two', 'saved'), false);   // the server was started again: it can have lost the text
+  assert.equal(isOvertaken(null, 'one', 'saved'), false);
+  saveRecoveryDraft(storage, 'p', 'song.amplet', 'typed more', 'saved', 12);
+  assert.equal(isOvertaken(getRecoveryDraft(storage, 'p', 'song.amplet'), 'one', 'typed'), false);   // typed on
 });
 
 test('recovery reader rejects malformed or mismatched drafts', () => {

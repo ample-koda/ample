@@ -5,6 +5,10 @@ import { OLD_CHOICES, oldChoiceReadAs } from './old-choices.mjs';
 import { blockVersion, CURRENT_VERSION, LEGACY_KITS } from './drum-grid.mjs';
 import { LEGACY_OVERSAMPLE } from './distortion-core.mjs';
 import { tiesRestrike } from './note-frames.mjs';
+import { hasRoomCurve, ROOM_LEGACY, takesRoomLine } from './room-curves.mjs';
+import { keepLoopCountLegacy } from './clip-loop.mjs';
+import { keepTiedBendsLegacy } from './tied-bends.mjs';
+import { canonicalParams, CURVE_CALL_SPACE_FROM, keepCurveCallsLegacy } from './curve-calls.mjs';
 
 // the physical models whose sound the tuning changes (PhysicalTuning.Models)
 /** The sets whose file names are 12 semitones off the sound (SetTuning.cs): the packs by name; a project folder may be a copy, which only its files tell (the server decides). */
@@ -67,6 +71,8 @@ export const restrikesTies = (node, version) => tiesRestrike(playedParams(node, 
  */
 export function stepParams(type, params, { sections = false, version = CURRENT_VERSION, model = null } = {}) {
   const read = blockVersion({ tpl: type, hasSections: sections }, version);
+  // from ample 4 a curve call with a space before its bracket is the call (CurveCalls.Canonical); an older block keeps its text, so its sound
+  if (read >= CURVE_CALL_SPACE_FROM) params = canonicalParams(params, type);
   if (read >= CURRENT_VERSION || !params) return params;
   let out = read < 2 ? oneToTwo(type, params, { sections, version }) : params;
   if (read < 3) out = twoToThree(type, out, model);
@@ -87,6 +93,19 @@ function threeToFour(type, params, sections) {
   if (FLOAT_INPUT_TYPES.has(type) && !sections && out.takes === undefined) out = { ...out, takes: LEGACY_030 };
   // a bass, piano or guitar read the names of violin-pizzicato as written in ample 3 (ample 4: one octave up): tuning ample-legacy-v0.3.0 (SetTuning.KeepLegacy030)
   if (SET_TYPES.has(type) && out.tuning === undefined && mayShiftSetFrom4(out.set)) out = { ...out, tuning: LEGACY_030 };
+  // a delay or reverb with a curve on its time, feedback, size or decay, or a distortion with a curve on its mix, played its default on a float take in ample 3:
+  // curves ample-legacy-v0.3.0 (RoomCurves.KeepLegacy)
+  if (takesRoomLine(type, sections) && out.curves === undefined && hasRoomCurve(type, out)) out = { ...out, curves: ROOM_LEGACY };
+  // a sequencer squeezed four quarters into every bar of its channels in ample 3 (ample 4: the song's meter): meter ample-legacy-v0.3.0
+  // (SequencerMeter.KeepLegacy030; the build writes it only outside 4/4, where it is heard)
+  if (type === 'sequencer' && out.meter === undefined) out = { ...out, meter: LEGACY_030 };
+  // a clip with a pipeline and loop N played N times N in ample 3: loop-count ample-legacy-v0.3.1 (LoopCount.KeepLegacy)
+  out = keepLoopCountLegacy(type, out);
+  // the bend of a tied note began again in every piece in ample 3, and outside 4/4 the bends of a clip did not lie on their notes: bends ample-legacy-v0.3.1
+  // (TiedBends.KeepLegacy; the build knows the song and leaves out a pipeline that cannot bend)
+  out = keepTiedBendsLegacy(type, out);
+  // a curve call with a space before its bracket was no curve in ample 3: curve-calls ample-legacy-v0.3.0 (CurveCalls.KeepLegacy)
+  out = keepCurveCallsLegacy(out, type);
   return out;
 }
 
@@ -118,6 +137,8 @@ function twoToThree(type, params, model) {
   // 2 -> 3: ample 2 counted the notes of midi, gm and midi-render in bars of four quarters (ample 3: the song's meter): meter ample-legacy-v0.2.2
   // (MidiMeter.KeepLegacy; the build writes it only outside 4/4, where it is heard; in 4/4 the two read the same)
   if ((type === 'midi' || type === 'gm' || type === 'midi-render') && out.meter === undefined) out = { ...out, meter: 'ample-legacy-v0.2.2' };
+  // 2 -> 3: the gm channels of a sequencer counted four quarters as well (SequencerMeter.KeepLegacy)
+  if (type === 'sequencer' && out.meter === undefined) out = { ...out, meter: 'ample-legacy-v0.2.2' };
   // 2 -> 3: a block makes its samples with the engine's own maths in ample 3 (math exact); ample 2 used the platform's C library: math ample-legacy-v0.2.2
   // (MathReading.KeepLegacy, for every type of MathReading.Types)
   if (MATH_TYPES.has(type) && out.math === undefined) out = { ...out, math: MATH_LEGACY };

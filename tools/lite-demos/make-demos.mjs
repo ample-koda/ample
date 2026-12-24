@@ -1,10 +1,13 @@
 // Writes the built-in demos of AMPLE Remix into web/remix/demos: the hand-written ones from the texts below, the component demos from
-// demo-projects/components, and catalog.json. Run it again after editing a text here; the demos in web/remix/demos are generated files (edit this script, not them).
+// demo-projects/components, and catalog.json.
+// MANY DEMOS WERE CHANGED BY HAND in web/remix/demos after this script made them (34 of 45 on 2026-12-23): the texts below are behind. So it writes only demos that are not in the catalog
+// yet, names the ones that differ, and writes an existing one over only when you ask for it: --over <id,id>. Look at the diff then.
 // The sounds (web/remix/assets) are made by tools/lite-demos/make-assets.mjs. Usage: node tools/lite-demos/make-demos.mjs
 
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { planDemos } from './demo-files.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const out = path.join(root, 'web/remix/demos');
@@ -16,6 +19,42 @@ const add = (id, name, description, category, level, tags, files, assets = [], e
 // ------------------------------------------------------------------ Basics
 add('hello-melody', 'Hello melody', 'A first tune on a synth: a clip of notes, a synth to play it, a master.', 'Basics', 'Beginner', ['synth', 'notes', 'first'], { 'song.amplet': fs.readFileSync(path.join(out, 'hello-melody/song.amplet'), 'utf8') });
 add('chords-bass', 'Chords and a bass', 'Chords from names (Am F C G), a pad and a sine bass, mixed.', 'Basics', 'Beginner', ['chords', 'bass', 'mixer'], { 'song.amplet': fs.readFileSync(path.join(out, 'chords-bass/song.amplet'), 'utf8') });
+
+add('pattern-again', 'A pattern that begins again', 'One bass line in three places: placements restart plays it from its first note each time. Change one note and hear it everywhere.', 'Basics',
+  'Beginner', ['pattern', 'repeat', 'placements', 'bass'], {
+  'song.amplet': `composition "again" { ample 2  tempo 112  master-seed 8 }
+
+# the line is written once; every placement begins with its first note
+midi-clip line at 1 for 2, 5 for 2, 7 for 2 {
+  notes 1:0:1:45:100 1:1.5:0.5:45:80 1:2:1:48:96 2:0:1:43:100 2:2:1:41:92
+  placements restart
+}
+
+midi-clip chords at 1 for 8 {
+  chords Am F C G
+}
+
+synth bass at 1 for 2, 5 for 2, 7 for 2 {
+  wave saw
+  gain -10 dB
+  from line.notes -> notes
+}
+
+synth pad at 1 for 8 {
+  wave triangle
+  gain -16 dB
+  from chords.notes -> notes
+}
+
+mixer mix {
+  from bass.audio -> audio1
+  from pad.audio -> audio2
+}
+
+master out {
+  from mix.audio -> audio
+}
+` });
 
 add('basic-drums', 'Basic drums', 'A drum kit and a pattern: one grid per voice, sixteen steps to a bar, a little swing.', 'Basics', 'Beginner', ['drums', 'pattern', 'kit', 'swing'], {
   'song.amplet': `composition "basic drums" { ample 1  tempo 100  master-seed 3 }
@@ -417,6 +456,52 @@ master out {
 }
 ` });
 
+add('mixer-ride', 'Riding the mixer', 'One channel of a mixer moves by itself: gain2 and pan3 follow a curve, the lists hold for the others.', 'Effects',
+  'Beginner', ['mixer', 'automation', 'pan', 'gain'], {
+  'song.amplet': `composition "riding the mixer" { ample 4  tempo 104  master-seed 11 }
+
+midi-clip chords at 1 for 8 {
+  chords Am F C G Am F C G
+  bars 8
+}
+
+midi-clip tune at 1 for 8 {
+  melody "a4:1 c5:1 e5:2 a4:1 c5:1 f5:2 g4:1 c5:1 e5:2 g4:1 b4:1 d5:2 a4:1 c5:1 e5:2 a4:1 c5:1 f5:2 g4:1 c5:1 e5:2 d5:2 b4:2"
+  bars 8
+}
+
+synth bass {
+  wave sine
+  from chords.notes -> notes
+}
+
+synth pad {
+  wave triangle
+  from chords.notes -> notes
+}
+
+synth lead {
+  wave saw
+  cutoff 2400 Hz
+  from tune.notes -> notes
+}
+
+# The lists give every channel its level and its place. gain2 and pan3 take over for channel 2 and channel 3, and they can move:
+# the pad comes up over four bars, the lead goes from left to right and back.
+mixer mix {
+  gains -8 -10 -14
+  gain2 auto(1:-30 dB, 5:-8 dB)
+  pan3 auto(1:-24, 5:24, 9:-24)
+  from bass.audio -> audio1
+  from pad.audio -> audio2
+  from lead.audio -> audio3
+}
+
+master out {
+  from mix.audio -> audio
+}
+` });
+
 add('sidechain', 'Sidechain pump', 'A pad that ducks on every kick: duck dips the sound on a pattern, so the beat stays in front.', 'Effects', 'Intermediate', ['duck', 'sidechain', 'pump', 'drums'], {
   'song.amplet': `composition "pump" { ample 1  tempo 124  master-seed 15 }
 
@@ -769,12 +854,29 @@ advanced('mix-routing', 'mix-routing', 'Mix routing', 'A 24-bar song about the w
 fs.mkdirSync(out, { recursive: true });
 advanced('control-room', 'control-room', 'Llama control room', 'Played by curves: curve blocks make slow and fast moves, fire turns each crossing into a note, three llamas sing the notes with a mouth and a vowel that the curves steer, and a follow block listens to the llamas and ducks the pad whenever one sings.', 'Advanced', ['control', 'curve', 'fire', 'follow', 'map', 'llama', 'generative'], [KIT]);
 advanced('cars-and-music', 'cars-and-music', 'Cars passing the music', 'A street answers the music: a follow block listens to rain with a car that passes and makes a control, and that control brings in a beat, swings an arpeggio from left to right, opens a filter (through a map in Hz), makes a reverb wetter and plays a low note for every car.', 'Advanced', ['control', 'follow', 'map', 'fire', 'pan', 'volume', 'rain', 'cars'], [KIT, { pack: 'rainy-cars', to: 'samples/street', files: ['rain.wav', 'car.wav'] }]);
-for (const d of demos) {
-  for (const [file, text] of Object.entries(d._files)) {
-    const target = path.join(out, d.id, file);
-    fs.mkdirSync(path.dirname(target), { recursive: true });
-    fs.writeFileSync(target, lite(text), 'utf8');
-  }
+// the tracker demos: their songs and sounds are made by make-tracker-demos.py
+const SIGNAL_LAMP = { pack: 'signal-lamp', to: 'samples/signal-lamp', files: ['kick.wav', 'snare.wav', 'hat.wav', 'bass.wav', 'pluck.wav', 'lead.wav', 'pad.wav', 'bell.wav'] };
+advanced('tracker-signal-lamp', 'tracker-signal-lamp', 'Signal Lamp (tracker)',
+  'A whole module of 1:39 written as text: eight channels, eight sounds made for it and thirteen orders. Open the tracker editor to see notes that ring '
+  + 'on, slides, vibrato and a break with seven eighths in a bar.',
+  'Intermediate', ['tracker', 'module', 'patterns', 'envelopes', 'slides'],
+  [SIGNAL_LAMP]);
+advanced('tracker-signal-lamp-b-side', 'tracker-signal-lamp-b-side', 'Signal Lamp, B side',
+  'The same module taken apart in AMPLE: the bass ducks under the drums, the lead plays on a synth, a clip plays an instrument of the module, a '
+  + 'channel follows a curve, and the end slows down with later tempos.',
+  'Advanced', ['tracker', 'lanes', 'sidechain', 'reverb', 'synth', 'automation'],
+  [SIGNAL_LAMP]);
+const ids = process.argv.flatMap((arg, i, all) => (all[i - 1] === '--over' ? arg.split(',') : []));
+const unknown = ids.filter((id) => !demos.some((d) => d.id === id));
+if (unknown.length) { console.error(`No demo here is called ${unknown.join(', ')}.`); process.exit(1); }
+const catalogFile = path.join(out, 'catalog.json'), there = (id, file) => { const at = path.join(out, id, file); return fs.existsSync(at) ? fs.readFileSync(at, 'utf8') : null; };
+const made = demos.map((d) => ({ ...d, _files: Object.fromEntries(Object.entries(d._files).map(([file, text]) => [file, lite(text)])) }));
+const plan = planDemos(made, fs.existsSync(catalogFile) ? JSON.parse(fs.readFileSync(catalogFile, 'utf8')) : [], there, new Set(ids));
+for (const [id, file, text] of plan.write) {
+  const target = path.join(out, id, file);
+  fs.mkdirSync(path.dirname(target), { recursive: true });
+  fs.writeFileSync(target, text, 'utf8');
 }
-fs.writeFileSync(path.join(out, 'catalog.json'), JSON.stringify(demos.map(({ _files, ...d }) => d), null, 2) + '\n');
-console.log(`${demos.length} demos written to ${path.relative(root, out)}`);
+fs.writeFileSync(catalogFile, JSON.stringify(plan.catalog, null, 2) + '\n');
+console.log(`${new Set(plan.write.map(([id]) => id)).size} demos written to ${path.relative(root, out)}; run make-all-demos.mjs after it`);
+if (plan.kept.length) console.log(`${plan.kept.length} demos were changed in web/remix/demos and stay as they are: ${plan.kept.join(', ')}. To write one again: --over <id,id>.`);

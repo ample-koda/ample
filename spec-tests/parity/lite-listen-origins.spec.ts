@@ -39,9 +39,11 @@ async function openChainSong(page: Page) {
   await page.click('#lite-demos-btn');
   await page.locator('#lite-demo-list li[data-demo="pixel-quest"] button').click();
   await expect(page.locator('#lite-editor .cm-content')).toContainText('PIXEL QUEST');
-  await page.waitForFunction(() => (window as any).__remixTest.app.editor);
-  await page.evaluate((text) => { const editor = (window as any).__remixTest.app.editor; editor.replaceRange(0, editor.getText().length, text); }, SONG);
-  await expect(page.locator('#lite-editor .cm-content')).toContainText('midi-clip low');
+  // the demo opens its file after the editor first stands there, and the editor is closed and made again on the way: the text is put in when an editor is there and kept
+  await expect(async () => {
+    await page.evaluate((text) => { const editor = (window as any).__remixTest.app.editor; if (!editor) throw new Error('no editor yet'); editor.replaceRange(0, editor.getText().length, text); }, SONG);
+    await expect(page.locator('#lite-editor .cm-content')).toContainText('midi-clip low', { timeout: 2000 });
+  }).toPass({ timeout: 20000 });
   await expect(page.locator('#lite-saved')).toHaveText('saved on this browser', { timeout: 10000 });   // the build takes the text that is saved
 }
 

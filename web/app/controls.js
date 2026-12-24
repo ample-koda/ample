@@ -6,35 +6,15 @@ import { S, edit, loadHistory, notify, readOnly } from './store.js';
 import { ask, el, toast } from './ui.js';
 import { openVariants } from './variants.js';
 import { toggle, stop } from './player.js';
+import { FREEZE, freezeOps, outcomeLabel, parseSeed, seedLabel, seedWarnText } from '../lib/freeze-ladder.mjs';
 
-const FREEZE = [
-  ['free', 'Free', 'Nothing is frozen: every build can come out differently.'],
-  ['seeds', 'Seeds', 'Both seeds are fixed: the same take comes back only if the words, settings, tool and computer stay exactly the same.'],
-  ['plan', 'Melody (plan)', 'The melody codes and the seeds are stored: the song keeps its melody and structure. You can re-sing it, restyle it or tweak the words at your own risk.'],
-  ['take', 'Take', 'The rendered audio is stored (baked): final. Nothing changes until you unbake it.'],
-];
-const SEEDLBL = { lm_seed: 'Melody seed (lm_seed)', seed: 'Performance seed' };
-const MAX_SEED = 18446744073709551615n;
-const OUTCOME = { free: ['ok', 'free'], ignored: ['lock', 'ignored'], 'changes-the-result': ['dyn', 'changes the result'], 'breaks-reproduction': ['missing', 'breaks reproduction'] };
+/** The colour of the words for what an edit does. */
+const OUTCOME_CLASS = { free: 'ok', ignored: 'lock', 'changes-the-result': 'dyn', 'breaks-reproduction': 'missing' };
 const enc = encodeURIComponent;
 let token = 0;
 
-/** What happens to the seeds at this freeze level (shown when unlocking and after a change). */
-export function seedWarnText(level) {
-  return level === 'take'
-    ? 'A baked take is stored, so the seeds are ignored until you unbake it.'
-    : level === 'plan'
-      ? 'The melody is frozen: a new melody seed has no effect until you unfreeze; a new performance seed re-sings the same melody.'
-      : 'The current take can no longer be reproduced from the new seed. It stays in the take bank and in the seed history; baking it keeps it for good.';
-}
-
 async function setLevel(n, level) {
-  const baked = n.flags.includes('bake');
-  const ops = [];
-  if (level === 'take') { if (!baked) ops.push({ type: 'addFlag', block: n.id, flag: 'bake' }); } else {
-    if (baked) ops.push({ type: 'removeFlag', block: n.id, flag: 'bake' });
-    ops.push({ type: 'setFreeze', block: n.id, level });
-  }
+  const ops = freezeOps(n.id, n.flags, level);
   if (ops.length && (await edit(ops))) toast(`"${n.title}" is now frozen as ${FREEZE.find((f) => f[0] === level)[1]}.`);
 }
 
@@ -64,12 +44,20 @@ export async function renderControls(pad, n) {
     const inp = el('input', { value: s.state.value, disabled: !unlocked || ro, inputMode: 'numeric' });
     inp.dataset.seed = s.name;
     inp.onchange = async () => {
-      if (!/^\d{1,20}$/.test(inp.value.trim()) || BigInt(inp.value.trim()) > MAX_SEED) { toast('A seed is an unsigned 64-bit whole number.'); inp.value = s.state.value; return; }
-      if (await seedCall(n, { name: s.name, action: 'set', value: inp.value.trim(), reason: 'typed in the UI' })) { toast(`${SEEDLBL[s.name] || s.name} changed. ${seedWarnText(level)}`); notify(); }
+      const seed = parseSeed(inp.value);
+      if (seed === null) { toast('A seed is an unsigned 64-bit whole number.'); inp.value = s.state.value; return; }
+      if (!(await seedCall(n, { name: s.name, action: 'set', value: seed, reason: 'typed in the UI' }))) return;
+      toast(`${seedLabel(s.name)} changed. ${seedWarnText(level)}`);
+      notify();
     };
     const box = el('div', { className: 'row', style: 'flex-wrap:nowrap;margin:0' }, [inp]);
-    if (unlocked && !ro) box.append(el('button', { textContent: '🎲', title: 'A random seed', onclick: async () => { if (await seedCall(n, { name: s.name, action: 'randomize' })) { toast(`${SEEDLBL[s.name] || s.name} randomized. ${seedWarnText(level)}`); notify(); } } }));
-    row.append(el('label', { textContent: SEEDLBL[s.name] || s.name }), box);
+    const randomize = async () => {
+      if (!(await seedCall(n, { name: s.name, action: 'randomize' }))) return;
+      toast(`${seedLabel(s.name)} randomized. ${seedWarnText(level)}`);
+      notify();
+    };
+    if (unlocked && !ro) box.append(el('button', { textContent: '🎲', title: 'A random seed', onclick: randomize }));
+    row.append(el('label', { textContent: seedLabel(s.name) }), box);
     holder.append(row);
   });
   const r = el('div', { className: 'row' });
@@ -83,7 +71,8 @@ export async function renderControls(pad, n) {
   const past = info.seeds.flatMap((s) => s.history.map((h) => ({ ...h, seed: s.name }))).slice(-5).reverse();
   if (past.length) {
     holder.append(el('div', { className: 'note', textContent: 'Earlier seeds:', style: 'margin:6px 0 2px' }));
-    past.forEach((h) => holder.append(el('div', { className: 'note', style: 'margin:1px 0;font-size:11px', textContent: `${SEEDLBL[h.seed] || h.seed}: ${h.oldValue} → ${h.newValue} (${h.reason})` })));
+    const line = (h) => `${seedLabel(h.seed)}: ${h.oldValue} → ${h.newValue} (${h.reason})`;
+    past.forEach((h) => holder.append(el('div', { className: 'note', style: 'margin:1px 0;font-size:11px', textContent: line(h) })));
   }
 
   holder.append(el('h4', { textContent: 'Controls: what can I pin and tweak?', style: 'padding:0;margin:12px 0 4px' }));
@@ -96,8 +85,8 @@ export async function renderControls(pad, n) {
   const tbl = el('div', { style: 'font-size:12px' });
   tbl.append(el('div', { className: 'ctlrow ctlhead', style: 'grid-template-columns:1fr 1fr' }, ['if I change...', 'what happens'].map((x) => el('span', { textContent: x }))));
   info.explain.effects.forEach((e) => {
-    const [cls, label] = OUTCOME[e.outcome] || ['', e.outcome];
-    tbl.append(el('div', { className: 'ctlrow', style: 'grid-template-columns:1fr 1fr' }, [el('span', { textContent: e.edit }), el('span', { className: `tag ${cls}`, textContent: label })]));
+    const does = el('span', { className: `tag ${OUTCOME_CLASS[e.outcome] ?? ''}`, textContent: outcomeLabel(e.outcome) });
+    tbl.append(el('div', { className: 'ctlrow', style: 'grid-template-columns:1fr 1fr' }, [el('span', { textContent: e.edit }), does]));
   });
   holder.append(tbl, el('p', { className: 'note', textContent: 'These are the rules the build applies at this freeze level, from the server.' }));
   const r2 = el('div', { className: 'row' });

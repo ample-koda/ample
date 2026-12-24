@@ -3,7 +3,7 @@ using System.Globalization;
 namespace Ample.Serendipity;
 
 /// <summary>
-/// The rules of the review of a long take (web jam-take-review.js, virtual-keys.mjs and take-range.mjs): how many bars a take covers, the notes of a chosen range of bars
+/// The rules of the review of a long take (web/lib/virtual-keys.mjs, take-range.mjs): how many bars a take covers, the notes of a chosen range of bars
 /// moved to the start, the bar under the pointer and the range as typed in two fields. In beats (0 is the first beat of bar 1). Pure, so it is tested without a window.
 /// </summary>
 public static class TakeReview

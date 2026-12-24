@@ -103,6 +103,17 @@ export async function addTemplateBlock(page: Page, type: string, name: string) {
   await page.waitForSelector('body[data-ready="1"]');
 }
 
+/** A drums block that the browser cannot make itself: its kit is a folder of samples, so the live chain plays the built take of it (a drums block without a kit, or
+ * with a kit made of voices, is made in the browser since #3022). For the specs that stand in a take of their own for the source of a chain. */
+export const SERVER_DRUMS_KIT = 'samples/none';
+export async function addServerDrums(page: Page, name: string) {
+  const doc = await api('/api/doc?path=song.amplet');
+  const added = await api('/api/doc/edit', { method: 'POST', body: { path: 'song.amplet', baseVersion: doc.version, op: { type: 'addBlock', blockType: 'drums', name } } });
+  await api('/api/doc/edit', { method: 'POST', body: { path: 'song.amplet', baseVersion: added.version, op: { type: 'setParameter', block: name, name: 'kit', value: SERVER_DRUMS_KIT } } });
+  await page.reload();
+  await page.waitForSelector('body[data-ready="1"]');
+}
+
 /** Clicks a button of the dialog (waits for it to be open). */
 export async function dialog(page: Page, label: string, fill?: string[]) {
   await expect(page.locator('#dlg')).toHaveJSProperty('open', true);

@@ -14,7 +14,8 @@ public sealed class OutlineParseTests
         + "midi-clip a at 1 for 1 {\n  notes \"1:0:1:60:100 1:1:1:62:100\"\n}\n\n"
         + "midi-clip b at 2 for auto {\n  notes a.notes |> transpose(+3)\n}\n\n"
         + "midi-clip c at 3 for auto {\n  notes a.notes |> no-such-step(2)\n}\n\n"
-        + "distortion d at 1 for 1 {\n  drive 12\n}\n";
+        // an effect no step from ample 3 touches (a distortion is touched since its mix curve, RoomCurves): the song gets no migration parse
+        + "chorus d at 1 for 1 {\n  mix 40 %\n}\n";
 
     private static AmpleDocument Parse(string text, ParseOptions? options = null) => Parser.Parse(text, Corpus.Spec, options);
 

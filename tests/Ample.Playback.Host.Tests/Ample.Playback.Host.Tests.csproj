@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup><IsTestProject>true</IsTestProject></PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../Ample.Testing/Linked/TrackerSongs.cs" Link="Linked/TrackerSongs.cs" />
+    <PackageReference Include="Microsoft.NET.Test.Sdk" />
+    <PackageReference Include="xunit" />
+    <PackageReference Include="xunit.runner.visualstudio" PrivateAssets="all" />
+    <ProjectReference Include="../Ample.Testing/Ample.Testing.csproj" />
+    <ProjectReference Include="../../src/Ample.Playback.Host/Ample.Playback.Host.csproj" />
+    <ProjectReference Include="../../src/Ample.Storage/Ample.Storage.csproj" />
+    <ProjectReference Include="../../src/Ample.Language/Ample.Language.csproj" />
+    <ProjectReference Include="../../src/Ample.Engine/Ample.Engine.csproj" />
+  </ItemGroup>
+</Project>

@@ -941,6 +941,7 @@ public sealed class SamplerTests : IDisposable
     }
 
     [Fact]
+    [Trait("Speed", "Slow")]
     public async Task Humanize_changes_the_feel_but_the_same_input_always_gives_the_same_bytes_on_any_project()
     {
         Rig one = await RigAsync("one");

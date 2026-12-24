@@ -3,19 +3,24 @@
 
 /** The length of a bar in seconds (four beats). */
 import { barBeats } from './meter.mjs';
+// A `time` below is the tempo of a song with one, or the places of the song (SongPlaces) or of the block that plays; a `scale` is the pixels of a bar or a BarAxis.
 export const barSeconds = (tempo) => (barBeats() * 60) / Math.max(1, Number(tempo) || 120);
 
 /** The stretch of a take that bars `at` to `at + bars - 1` cover, in seconds, kept inside the take. */
-export function rangeSeconds(range, tempo, duration) {
+export function rangeSeconds(range, time, duration) {
   if (!range || !(range.bars >= 1)) return null;
-  const bar = barSeconds(tempo);
-  const start = Math.max(0, (range.at - 1) * bar);
-  const end = Math.min(duration || Infinity, (range.at - 1 + range.bars) * bar);
+  const from = secondsOfBar(range.at, time), to = secondsOfBar(range.at + range.bars, time);
+  const start = Math.max(0, from);
+  const end = Math.min(duration || Infinity, to);
   return end - start > 0.05 ? { start, end } : null;
 }
 
 /** Seconds into the take to the bar number with a fraction (bar 1 is the start). */
-export const barAt = (seconds, tempo) => 1 + Math.max(0, seconds) / barSeconds(tempo);
+export const barAt = (seconds, time) => (isPlaces(time) ? time.barsAt(Math.max(0, seconds)) : 1 + Math.max(0, seconds) / barSeconds(time));
+
+const isPlaces = (time) => typeof time?.barsAt === 'function';
+/** Where a bar starts, in seconds into the take. */
+export const secondsOfBar = (bar, time) => (isPlaces(time) ? time.secondsAt(bar) : (bar - 1) * barSeconds(time));
 
 /**
  * Where the playhead is, `elapsed` seconds after it started at `offset`, in a loop [start, end] (or none: it plays to the end of the take and stops there).
@@ -40,16 +45,18 @@ export function untilNextReturn(elapsed, offset, loop) {
   return length - ((elapsed - first) % length);
 }
 
-/** Turns a drag on the ruler into a bar range (at least one bar), or null when it was a click. `pxPerBar` is the width of a bar on the screen. */
-export function rangeFromDrag(startX, endX, pxPerBar, minPixels = 6) {
+/** Turns a drag on the ruler into a bar range (at least one bar), or null when it was a click. */
+export function rangeFromDrag(startX, endX, scale, minPixels = 6) {
   if (Math.abs(endX - startX) < minPixels) return null;
   const a = Math.min(startX, endX), b = Math.max(startX, endX);
-  const first = Math.floor(a / pxPerBar) + 1, last = Math.max(first, Math.ceil(b / pxPerBar));
+  const first = Math.floor(barsIn(a, scale)) + 1, last = Math.max(first, Math.ceil(barsIn(b, scale) - 1e-9));
   return { at: first, bars: last - first + 1 };
 }
 
 /** The bar a click on the ruler points at, with a fraction of a bar kept to a quarter. */
-export const barOfClick = (x, pxPerBar) => 1 + Math.round((Math.max(0, x) / pxPerBar) * 4) / 4;
+export const barOfClick = (x, scale) => 1 + Math.round(barsIn(Math.max(0, x), scale) * 4) / 4;
+
+const barsIn = (x, scale) => (typeof scale === 'number' ? x / scale : scale.barAt(x) - 1);
 
 /**
  * Where a take that does not repeat stops: at the end of the chosen stretch (seconds), else null (the take plays to its own end).
@@ -65,7 +72,7 @@ export function stopAtOf(loop, looping, duration) {
  * The range while a drag over the ruler goes on: the dragged bars, or, when the pointer is back where it began (no range), the range
  * that was chosen before the drag, so a drag that returns to its start changes nothing.
  */
-export function rangeWhileDragging(startX, endX, pxPerBar, prior = null, minPixels = 6) {
-  const dragged = rangeFromDrag(startX, endX, pxPerBar, minPixels);
+export function rangeWhileDragging(startX, endX, scale, prior = null, minPixels = 6) {
+  const dragged = rangeFromDrag(startX, endX, scale, minPixels);
   return dragged ? { range: dragged, dragging: true } : { range: prior, dragging: false };
 }

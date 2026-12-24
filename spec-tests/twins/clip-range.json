@@ -1,0 +1,52 @@
+{
+  "about": "The part of a sound chosen in the clipper and the part of the file its waveform shows: typed, dragged, zoomed and moved.",
+  "twins": [
+    {
+      "csharp": "src/Ample.Serendipity/ClipperWindow.cs",
+      "js": "web/lib/clip-range.mjs"
+    }
+  ],
+  "tolerance": 1e-9,
+  "cases": [
+    {"fn":"seconds","name":"1.5","in":{"text":"1.5"},"out":1.5},
+    {"fn":"seconds","name":"1.5s","in":{"text":"1.5s"},"out":1.5},
+    {"fn":"seconds","name":"2 s","in":{"text":"2 s"},"out":2},
+    {"fn":"seconds","name":"(empty)","in":{"text":""},"out":0},
+    {"fn":"seconds","name":"abc","in":{"text":"abc"},"out":0},
+    {"fn":"seconds","name":"-3","in":{"text":"-3"},"out":3},
+    {"fn":"seconds","name":"1.2.3","in":{"text":"1.2.3"},"out":0},
+    {"fn":"seconds","name":"1,5","in":{"text":"1,5"},"out":15},
+    {"fn":"seconds","name":".5","in":{"text":".5"},"out":0.5},
+    {"fn":"seconds","name":".","in":{"text":"."},"out":0},
+    {"fn":"region","name":"nothing written","in":{"total":10,"from":"","to":""},"out":{"total":10,"start":0,"end":10,"viewStart":0,"viewEnd":10,"whole":true}},
+    {"fn":"region","name":"a part","in":{"total":10,"from":"1.5s","to":"4"},"out":{"total":10,"start":1.5,"end":4,"viewStart":0,"viewEnd":10,"whole":false}},
+    {"fn":"region","name":"an end past the file","in":{"total":10,"from":"2","to":"99"},"out":{"total":10,"start":2,"end":10,"viewStart":0,"viewEnd":10,"whole":false}},
+    {"fn":"region","name":"an end before the start","in":{"total":10,"from":"5","to":"3"},"out":{"total":10,"start":0,"end":10,"viewStart":0,"viewEnd":10,"whole":true}},
+    {"fn":"region","name":"a start past the file","in":{"total":10,"from":"20","to":""},"out":{"total":10,"start":0,"end":10,"viewStart":0,"viewEnd":10,"whole":true}},
+    {"fn":"region","name":"a very short file","in":{"total":0.005,"from":"","to":""},"out":{"total":0.02,"start":0,"end":0.02,"viewStart":0,"viewEnd":0.02,"whole":true}},
+    {"fn":"region","name":"the start moved","in":{"total":10,"from":"2","to":"4","steps":[["start",3]]},"out":{"total":10,"start":3,"end":4,"viewStart":0,"viewEnd":10,"whole":false}},
+    {"fn":"region","name":"the start past the end","in":{"total":10,"from":"2","to":"4","steps":[["start",9]]},"out":{"total":10,"start":3.98,"end":4,"viewStart":0,"viewEnd":10,"whole":false}},
+    {"fn":"region","name":"the start before the file","in":{"total":10,"from":"2","to":"4","steps":[["start",-1]]},"out":{"total":10,"start":0,"end":4,"viewStart":0,"viewEnd":10,"whole":false}},
+    {"fn":"region","name":"the end moved","in":{"total":10,"from":"2","to":"4","steps":[["end",3]]},"out":{"total":10,"start":2,"end":3,"viewStart":0,"viewEnd":10,"whole":false}},
+    {"fn":"region","name":"the end before the start","in":{"total":10,"from":"2","to":"4","steps":[["end",1]]},"out":{"total":10,"start":2,"end":2.02,"viewStart":0,"viewEnd":10,"whole":false}},
+    {"fn":"region","name":"the end past the file","in":{"total":10,"from":"2","to":"4","steps":[["end",11]]},"out":{"total":10,"start":2,"end":10,"viewStart":0,"viewEnd":10,"whole":false}},
+    {"fn":"region","name":"the end of a part at the very end","in":{"total":10,"from":"9.995","to":"10","steps":[["end",5]]},"out":{"total":10,"start":9.995,"end":10,"viewStart":0,"viewEnd":10,"whole":false}},
+    {"fn":"region","name":"a drag","in":{"total":10,"from":"","to":"","steps":[["span",2,5]]},"out":{"total":10,"start":2,"end":5,"viewStart":0,"viewEnd":10,"whole":false}},
+    {"fn":"region","name":"a drag back","in":{"total":10,"from":"","to":"","steps":[["span",5,2]]},"out":{"total":10,"start":2,"end":5,"viewStart":0,"viewEnd":10,"whole":false}},
+    {"fn":"region","name":"a click","in":{"total":10,"from":"","to":"","steps":[["span",5,5]]},"out":{"total":10,"start":5,"end":5.02,"viewStart":0,"viewEnd":10,"whole":false}},
+    {"fn":"region","name":"a click at the end","in":{"total":10,"from":"","to":"","steps":[["span",10,10]]},"out":{"total":10,"start":9.98,"end":10,"viewStart":0,"viewEnd":10,"whole":false}},
+    {"fn":"region","name":"a drag past both ends","in":{"total":10,"from":"","to":"","steps":[["span",-4,40]]},"out":{"total":10,"start":0,"end":10,"viewStart":0,"viewEnd":10,"whole":true}},
+    {"fn":"region","name":"zoomed in","in":{"total":10,"from":"","to":"","steps":[["zoom",5,0.8]]},"out":{"total":10,"start":0,"end":10,"viewStart":1,"viewEnd":9,"whole":true}},
+    {"fn":"region","name":"zoomed at the edge","in":{"total":10,"from":"","to":"","steps":[["zoom",0,0.5],["zoom",5,0.5]]},"out":{"total":10,"start":0,"end":10,"viewStart":2.5,"viewEnd":5,"whole":true}},
+    {"fn":"region","name":"zoomed in all the way","in":{"total":10,"from":"","to":"","steps":[["zoom",3,0.0001]]},"out":{"total":10,"start":0,"end":10,"viewStart":2.985,"viewEnd":3.0349999999999997,"whole":true}},
+    {"fn":"region","name":"zoomed out past the file","in":{"total":10,"from":"","to":"","steps":[["zoom",5,0.5],["zoom",1,100]]},"out":{"total":10,"start":0,"end":10,"viewStart":0,"viewEnd":10,"whole":true}},
+    {"fn":"region","name":"moved","in":{"total":10,"from":"","to":"","steps":[["zoom",5,0.2],["pan",0.5]]},"out":{"total":10,"start":0,"end":10,"viewStart":5,"viewEnd":7,"whole":true}},
+    {"fn":"region","name":"moved past the end","in":{"total":10,"from":"","to":"","steps":[["zoom",5,0.2],["pan",50]]},"out":{"total":10,"start":0,"end":10,"viewStart":8,"viewEnd":10,"whole":true}},
+    {"fn":"region","name":"moved back past the start","in":{"total":10,"from":"","to":"","steps":[["zoom",5,0.2],["pan",-50]]},"out":{"total":10,"start":0,"end":10,"viewStart":0,"viewEnd":2,"whole":true}},
+    {"fn":"region","name":"zoomed to the part","in":{"total":10,"from":"2","to":"4","steps":[["zoomToPart"]]},"out":{"total":10,"start":2,"end":4,"viewStart":1.8,"viewEnd":4.2,"whole":false}},
+    {"fn":"region","name":"zoomed to a short part","in":{"total":10,"from":"2","to":"2.02","steps":[["zoomToPart"]]},"out":{"total":10,"start":2,"end":2.02,"viewStart":1.998,"viewEnd":2.048,"whole":false}},
+    {"fn":"region","name":"zoomed to a short part at the end","in":{"total":10,"from":"9.98","to":"10","steps":[["zoomToPart"]]},"out":{"total":10,"start":9.98,"end":10,"viewStart":9.978,"viewEnd":10,"whole":false}},
+    {"fn":"region","name":"zoomed to the whole","in":{"total":10,"from":"","to":"","steps":[["zoomToPart"]]},"out":{"total":10,"start":0,"end":10,"viewStart":0,"viewEnd":10,"whole":true}},
+    {"fn":"region","name":"a short file zoomed","in":{"total":0.03,"from":"","to":"","steps":[["zoom",0.01,0.5]]},"out":{"total":0.03,"start":0,"end":0.03,"viewStart":0,"viewEnd":0.03,"whole":true}}
+  ]
+}

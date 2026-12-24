@@ -33,7 +33,7 @@ internal static class ProjectAccessStore
         try
         {
             string file = Path.Combine(root, ProjectLayout.AmpleFolder, ProjectLayout.ProjectFile);
-            return File.Exists(file) ? ProjectFile.Parse(File.ReadAllText(file)).Id.ToString("D") : string.Empty;
+            return File.Exists(file) ? ProjectFile.Load(file).Id.ToString("D") : string.Empty;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException or AmpleException or FormatException)
         {

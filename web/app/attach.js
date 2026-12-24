@@ -7,7 +7,8 @@ import { el, toast } from './ui.js';
 
 const MAX_BYTES = 40 * 1024 * 1024, MAX_FILES = 8;
 const size = (n) => (n >= 1048576 ? `${(n / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`);
-export const IMAGE_ACCEPT = 'image/png,image/jpeg,image/gif,image/webp,.png,.jpg,.jpeg,.gif,.webp,.txt,.md,.csv,.json,.amplet,.amplec,.ampleseq,.lrc,.chordpro,.mid,.pdf';
+export const IMAGE_ACCEPT = 'image/png,image/jpeg,image/gif,image/webp,.png,.jpg,.jpeg,.gif,.webp,.txt,.md,.csv,.json,.amplet,.amplec,.ampleseq,.lrc,.chordpro,.mid,'
+  + '.ampletracker,.mod,.nst,.m15,.stk,.wow,.s3m,.xm,.it,.mptm,.pdf';
 
 /**
  * One tray of attachments. `chips` is the element to put in the layout (`view()` makes another one that shows the same files, for a second place); `add` is the paperclip button

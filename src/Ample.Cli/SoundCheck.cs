@@ -36,7 +36,7 @@ internal static class SoundCheck
             SpecData spec = (rootFolder is null ? SpecRoot.Find() : SpecRoot.At(rootFolder)).LoadSpecData();
             using Ample.Engine.Modules.ModuleService modules = Ample.Engine.Modules.ModuleService.WithUserLibrary(projectRoot, Clock);
             string text = await File.ReadAllTextAsync(song, token);
-            AmpleDocument doc = modules.ParseExpanded(text, spec);
+            AmpleDocument doc = modules.ParseExpanded(text, spec, token);
             if (doc.Diagnostics.Any(d => d.Severity == Severity.Error))
             {
                 output.WriteLine("The song has errors; fix them first (ample check).");

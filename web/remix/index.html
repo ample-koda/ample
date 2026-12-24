@@ -7,6 +7,7 @@
 <link rel="stylesheet" href="/styles/tokens.css">
 <link rel="stylesheet" href="/remix/lite.css">
 <link rel="stylesheet" href="/remix/studio.css">
+<link rel="stylesheet" href="/styles/tracker.css">
 </head>
 <body class="rx">
 <header id="lite-bar">
@@ -33,6 +34,10 @@
     <div id="rx-logo-menu" class="rx-drop" role="menu" hidden>
       <button type="button" role="menuitem" data-theme-pick="neon"><span class="rx-mark" aria-hidden="true"></span><span>Theme: Neon</span></button>
       <button type="button" role="menuitem" data-theme-pick="dark"><span class="rx-mark" aria-hidden="true"></span><span>Theme: Dark</span></button>
+      <div class="rx-sep" role="separator"></div>
+      <button type="button" role="menuitemradio" aria-checked="true" data-workflow="ample" title="Opens the code of a song"><span class="rx-mark" aria-hidden="true"></span><span>Workflow: AMPLE</span></button>
+      <button type="button" role="menuitemradio" aria-checked="false" data-workflow="nectar"
+        title="Opens the channel rack. A new project starts with a beat"><span class="rx-mark" aria-hidden="true"></span><span>Workflow: Nectar</span></button>
       <div class="rx-sep" role="separator"></div>
       <a role="menuitem" href="https://ample-koda.dev/" target="_blank" rel="noopener"><span class="rx-mark" aria-hidden="true"></span><span>Docs</span></a>
       <a role="menuitem" class="rx-report" href="#" hidden><span class="rx-mark" aria-hidden="true"></span><span>Report a problem</span></a>
@@ -183,7 +188,7 @@
           <path d="m7 9 5-5 5 5"/>
           <path d="M5 19h14"/>
           </svg>
-          <input id="lite-upload" type="file" multiple accept=".wav,.flac,.sf2,.sfz,.mid,.midi,.amplet,.amplec,.ampleseq,.txt,.md,.json,.zip,application/zip" hidden>
+          <input id="lite-upload" type="file" multiple accept=".wav,.flac,.sf2,.sfz,.mid,.midi,.amplet,.amplec,.ampleseq,.ampletracker,.mod,.nst,.m15,.stk,.wow,.s3m,.xm,.it,.mptm,.sbi,.s3i,.scl,.txt,.md,.json,.zip,application/zip" hidden>
           </label>
       <button id="lite-export" type="button" class="lite-icon" title="Download the whole project as a .zip file" aria-label="Download the project as a .zip file"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8V6a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v2"/><path d="M4 8h16v10a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2z"/><path d="M12 11v5"/><path d="m9.5 13.5 2.5 2.5 2.5-2.5"/></svg></button>
       <button id="rx-files-collapse" type="button" class="lite-icon rx-wide-only"
@@ -219,6 +224,8 @@
         <button id="rx-file-more" type="button" class="rx-file-more-btn" aria-haspopup="menu" aria-expanded="false" aria-controls="rx-file-menu2" aria-label="File actions" title="File actions">&#8943;</button>
         <div id="rx-file-menu2" class="rx-drop rx-drop-right" role="menu" hidden>
           <button type="button" role="menuitem" data-click="#lite-notes" data-needs="#lite-notes"><span class="rx-mark" aria-hidden="true"></span><span>Piano roll</span></button>
+          <button type="button" role="menuitem" data-click="#lite-tracker-open" data-needs="#lite-tracker-open">
+            <span class="rx-mark" aria-hidden="true"></span><span>Tracker</span></button>
           <button type="button" role="menuitem" data-click="#lite-rename" data-needs="#lite-rename"><span class="rx-mark" aria-hidden="true"></span><span>Rename</span></button>
           <button type="button" role="menuitem" data-click="#lite-save-file" data-needs="#lite-save-file"><span class="rx-mark" aria-hidden="true"></span><span>Download</span></button>
           <button type="button" role="menuitem" class="danger" data-click="#lite-delete" data-needs="#lite-delete"><span class="rx-mark" aria-hidden="true"></span><span>Delete</span></button>
@@ -233,6 +240,11 @@
         <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor"
           stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M8 5v14M12 5v14M16 5v14"/></svg>
         <span>Piano roll</span></button>
+      <button id="lite-tracker-open" type="button" class="lite-named" hidden
+        title="Open the patterns, samples and instruments of a tracker" aria-label="Open the tracker">
+        <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor"
+          stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16M15 4v16M3 9h18M3 14h18"/></svg>
+        <span>Tracker</span></button>
       <button id="lite-rename" type="button" class="lite-named" hidden
         title="Rename this file" aria-label="Rename this file">
         <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor"
@@ -254,6 +266,12 @@
       <span id="lite-listen-range" hidden>bars <input id="lite-listen-first" type="number" min="1" step="1" aria-label="First bar"> to <input id="lite-listen-last" type="number" min="1" step="1" aria-label="Last bar"></span>
       <span id="lite-listen-status" role="status" aria-live="off" class="lite-dim"></span>
     </div>
+    <div id="rx-song-views" class="rx-song-tabs" role="tablist" aria-label="Views of the song" hidden>
+      <button type="button" role="tab" id="rx-song-rack" data-view="rack" aria-selected="false" aria-controls="rx-song-panel" tabindex="-1">Channel rack</button>
+      <button type="button" role="tab" id="rx-song-roll" data-view="roll" aria-selected="false" aria-controls="rx-song-panel" tabindex="-1">Piano roll</button>
+      <button type="button" role="tab" id="rx-song-code" data-view="code" aria-selected="true" aria-controls="lite-editor">Code</button>
+    </div>
+    <div id="rx-song-panel" class="rx-song-panel" role="tabpanel" hidden></div>
     <div id="lite-listen-users" class="lp-users" aria-label="Used by" hidden></div>
     <div id="lite-editor" aria-label="Editor"></div>
     <div id="lite-binary" hidden></div>

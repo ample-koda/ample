@@ -1,3 +1,5 @@
+using Ample.Language;
+
 namespace Ample.Serendipity.Tests;
 
 /// <summary>The look-ahead reading, stem colours, section titles, full screen state and scene transition of the Visualiser (no window needed).</summary>

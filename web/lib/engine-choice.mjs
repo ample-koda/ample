@@ -9,7 +9,10 @@ export function parseEngine(text) {
 }
 
 /** The text to write for a place and a model: empty for the project default, else "route" or "route:model" (the quotes are written by the caller). */
-export const formatEngine = (route, model) => (route ? (model ? `${route}:${model}` : route) : '');
+export function formatEngine(route, model) {
+  const place = String(route ?? '').trim(), name = String(model ?? '').replace(/["\r\n]/g, '').trim();
+  return place && name ? `${place}:${name}` : place;
+}
 
 /** What would stop the build for this choice, from what the servers say; an empty text when nothing is known to be wrong. */
 export function engineProblem({ blockType, route, model, state }) {
@@ -20,7 +23,7 @@ export function engineProblem({ blockType, route, model, state }) {
   if (faerWanted && !connected) return 'Faer is not reachable now: the build stops until it is.';
   const capability = state.faer?.status?.capabilities?.[CAPABILITY[blockType]];
   if (faerWanted && connected && capability && !capability.ready) return 'Faer is connected but this capability is not ready there.';
-  if (model.endsWith('.gguf')) {
+  if (/\.gguf$/i.test(model)) {
     const entry = state.models.find((m) => m.file === model);
     if (route === 'local' && entry && !entry.local) return 'This model file is not on the local ACE server (AMP5382).';
     if (faerWanted && entry && !entry.faer) return 'This model file is not on the Faer server.';

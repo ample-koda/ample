@@ -38,6 +38,13 @@ Ctrl+Enter is not Build: in the Source view it **applies** the text you typed.
 | Enter on a block | Open its source (or enter a group) |
 | Double-click a block | Open its source |
 
+In the desktop Studio also:
+
+| Keys | What it does |
+|---|---|
+| Ctrl+C, Ctrl+X, Ctrl+V | Copy, cut, paste blocks, also in another song |
+| Ctrl+Shift+V | Paste special: choose what goes along |
+
 ## The Source view
 
 | Keys | What it does |

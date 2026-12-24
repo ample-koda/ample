@@ -1,0 +1,138 @@
+1  comment:# every kind of token of a song ~94
+2  comment:# every kind of token of a song ~95
+3  keyword:composition text:"every token" punctuation:{ ampleWord:ample number:4 keyword:takes keyword:tempo number:92.5 keyword:meter number:7 operator:/ number:8 keyword:master-seed number:424242
+4  keyword:features punctuation:{ parameter:quality keyword:on
+5  keyword:settings punctuation:{ parameter:pulse punctuation:. parameter:mode text:exa
+6  parameter:e punctuation:. parameter:mode text:exact parameter:pulse punctuation:. parameter:buffer number:500 punctuation:}
+8  definition:import text:"lib/loops.amplec" operatorWord:as name:l
+10  comment:/* a block comme
+11  comment:   over two lines with
+12  comment:/** Doc co
+13  comment:omment. @param n the notes */
+14  definition:type type:Mode operator:= type:Not
+15  definition:error type:Broken operatorWord:extends type:Error punctuation:{ type:Int
+16  definition:let declaration:root operator:= constant:D#
+17  definition:let declaration:root operator:= constant:D#3
+18  definition:let declaration:ga
+19  definition:dynamic definition:helper helperDeclaration:now punctuation:( type:Int name:hour operator:= number:3 punctuation:) operator:-> type:I
+21  definition:helper helperDeclaration:riff punctuation:( type:Notes name:source punctuation:, type:Int name:copies operator:=
+22  comment:# commen
+23  definition:var declaration:i operator:=
+24  operator:= number:0
+25  name:whi
+26  name:i operator:= name:i operator:+
+27 x21  punctuation:}
+28  punctuation:(
+30  operator:|> punctuation:( number:+12 punctuation:) operator:|> punctuation:( operator:* number:1 unit:bar punctuation:) comment:# C#4 is a note, this is a comm
+31  punctuation:( operator:* number:1 unit:bar punctuation:) comment:# C#4 is a note, this is a comme~34
+34  punctuation:( text:"no copies" punctuation:, parameter:hint operator:= text:"write
+35  text:", hint=" number:2 text:")
+38  definition:let declaration:r operator:=
+39  punctuation:, number:-3 punctuation:] punctuation:}
+40  definition:let declaration:v operator:= operatorWord:bake helper:riff2 punctuation:( name:r punctuation:. property:a punctuation:)
+41  definition:let declaration:q operator:= name:copies operatorWord:is type:In
+43  keyword:as
+46  blockType:midi-clip name:tune keyword:at number:1 keyword:for number:4 punctuation:, number:9 keyword:for keyword:auto
+47  blockType:o name:as text:"again" punctuation:{
+48  parameter:ke
+49  parameter:random-stream
+50  parameter:notes function:walk punctuation:( constant:D# punctuation:, constant:phrygian punctuation:, parameter:steps operator:= number:8 punctuation:, parameter:step operator:= number:0.25 unit:beat punctuation:) operator:|> function:merge punctuation:( helper:riff punctuation:( punctuation:[ constant:C4 punctuation:, constant:F#2 punctuation:, constant:Bb3
+51  name:an punctuation:, parameter:steps operator:= number:8 punctuation:, parameter:step operator:= number:0.25 unit:beat punctuation:) operator:|> function:merge punctuation:( helper:riff punctuation:( punctuation:[ constant:C4 punctuation:, constant:F#2 punctuation:, constant:Bb3 punctuation:] punctuation:, parameter:copies operator:= number:3 punctuation:) punctuation:)
+52  operator:|> function:bars punctuation:( number:1
+53  operator:|> function:strum punctuation:( number:12
+54  operator:|> helper:bak
+55  operatorWord:bake name:take1 punctuation:{
+56  name:notes number:1 punctuation::
+59  name:midi-clip name:field
+60  name:no
+61  name:note constant:A2 name:at number:1
+62  name:at number:1 punctuation:: number:0 name:len number:1 name:vel number:100
+65  name:drums name:beats operatorWord:bake name:lock
+66  name:ms name:beats operatorWord:bake name:lock punctuation:{
+67  name:kit name:ample-ci
+68  name:leve
+69  name:pattern
+70  name:ern punctuation:{
+71  name:kick type:X operator:.. punctuation:. property:x operator:.. punctuation:. operator:| name:x7 operator:.. name:r3x operator:? number:50 name:level operator:- number:2 name:d
+72  name:hat name:x
+74  name:pat
+76  name:synth
+77  control:for number:8 name:freeze name:seeds punctuation:{
+78  name:osc number:1 punctuation:{ name:w
+79  name:env name:amp
+80  name:attack number:5 name:m
+81  name:attack number:5 unit:ms
+82  name:rele
+84  name:gain function:auto punctuation:( number:1 punctuation:: number:0 punctuation:, number:5 punctuation:: number:-6 punctuation:, number:9
+85  helper:o punctuation:( number:1 punctuation:: number:0 punctuation:, number:5 punctuation:: number:-6 punctuation:, number:9 punctuation:: number:0 punctuation:)
+86  name:cutoff number:110 type:H
+87  name:tail number:1 name:ba
+88  name:size name:def
+89  name:default
+90  name:from name:tune punctuation:. property:notes operator:-
+91  name:from text:"lead synth" punctuation:. property:au
+93  name:meter name:l
+94  name:from name:beats punctuation:. property:a
+96  name:ko
+97  name:ti
+98  operator:/ operator:/ name:not name:a name:comment name:of name:the name:l
+99  operator:/ operator:/ name:not name:a name:comment name:of name:the name:language
+100  name:from name:tune punctuation:. property:notes operator:-> name:sour
+102  parameter:sequen
+103  parameter:seq keyword:disabled punctuation:{
+104  parameter:seq
+105  parameter:a punctuation:: punctuation:.
+108  blockType:master name:ou
+112  punctuation:.
+114  keyword:use
+117  keyword:layout name:be
+118  keyword:view
+120  text:"Drop" keyword:at number:33 keyword:for number:32
+121  blockType:group
+122  text:"Rhyt
+125  number:20
+128  number:2
+135  keyword:ample
+136  keyword:ample number:4
+137  comment:/** A component with every kind ~42
+138  comment:#[DisplayName("Every token"), Ca~33
+139  comment:#[Tags("a", "b # no
+140  comment:# not a comment"), Hidden]
+141  comment:component koda.test.every
+142  comment:  id "koda.test.
+143  comment:  requires ko
+144  comment:ires koda.fx, koda.notes
+145  comment:  input sou
+146  comment:    optional tr
+147  comment:    fallback
+148  comment:lback silence
+149 x3  comment:  }
+150  comment:  inpu
+151  comment:  #[MinVa
+152  comment:B), MaxValue(6dB), Editor(knob)]
+153  comment:  proper
+154  comment:  private dynami
+155  comment:  property cut: Co
+156  comment:ontrol<Hz> = 80Hz
+157  comment:  output n
+158  comment:  output audio: Audi
+159  comment:  ui {
+160  comment:    row {
+161  comment:      knob level label 
+162  comment:    }
+163  comment:    meter aud
+165  comment:  process 
+166  comment:rocess {
+167  comment:    let wet = audio |> filter(ty~37
+168  comment:    emit wet -> au
+169  comment:    for i in 0..=3 { emit source~44
+170  comment: source |> shift(i * 1beat) -> n~38
+172  comment:  deprecated { message "use the ~60
+173  comment:  migrate 1 -> 2 { rename level
+174  comment: { rename level gain }
+175  comment:}
+176  comment:helper up(Notes n) -> Notes
+177  comment:/* a comment that ends
+178  comment:# c */ definition:helper helperDeclaration:after punctuation:( type:Int name:n punctuation:) operator:-> type:Notes punctuation:{ control:emit name:n punctuation:}
+179  comment:/* and one with a "quote
+180  comment:it" x # */ definition:let declaration:y operator:= number:3

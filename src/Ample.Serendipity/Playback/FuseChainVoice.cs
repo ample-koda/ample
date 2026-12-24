@@ -2,81 +2,6 @@ using Ample.Audio.Streaming;
 
 namespace Ample.Serendipity.Playback;
 
-/// <summary>The level of a block in a live chain (Z6): the peak of its input and of its output in the last buffer, written by the audio thread, read by a panel.</summary>
-public sealed class BlockMeter
-{
-    private float peakIn;
-    private float peakOut;
-
-    /// <summary>Gets the peak (0..1) going in.</summary>
-    public float PeakIn => Volatile.Read(ref peakIn);
-
-    /// <summary>Gets the peak (0..1) coming out.</summary>
-    public float PeakOut => Volatile.Read(ref peakOut);
-
-    private long ticks;
-    private long frames;
-
-    /// <summary>Gets the time the block's twin took per frame, in seconds, since the chain began (W10: which blocks cost the most).</summary>
-    public double SecondsPerFrame => Interlocked.Read(ref frames) is var f and > 0 ? Interlocked.Read(ref ticks) / (double)System.Diagnostics.Stopwatch.Frequency / f : 0;
-
-    /// <summary>Gets the frames the block ran since the chain began: a reader that sees it stand still knows the chain no longer runs (F5.1: no stale level on a card).</summary>
-    public long Frames => Interlocked.Read(ref frames);
-
-    internal void Set(float inPeak, float outPeak)
-    {
-        Volatile.Write(ref peakIn, inPeak);
-        Volatile.Write(ref peakOut, outPeak);
-    }
-
-    /// <summary>The frames of the recent output kept for the live spectrum (a power of two).</summary>
-    public const int SpectrumFrames = 2048;
-
-    private readonly float[] recent = new float[SpectrumFrames];   // made once: the audio thread writes into it without allocating
-    private int recentAt;
-    private int gainQ15 = -1;
-
-    /// <summary>Gets the rate of the frames kept for the spectrum (0 before the first buffer).</summary>
-    public int Rate { get; private set; }
-
-    /// <summary>Gets the true reduction of the block in the last buffer, in dB (a compressor or duck twin), or null when the twin does not say.</summary>
-    public double? ReductionDb => Volatile.Read(ref gainQ15) is var g and >= 0 ? -20 * Math.Log10(Math.Max(1, g) / 32768.0) : null;
-
-    // the audio thread, after the twin ran: the output as mono into the ring, and the twin's own reduction
-    internal void Capture(ReadOnlySpan<int> interleaved, int frames, int channels, int rate, int lowestGainQ15)
-    {
-        Rate = rate;
-        Volatile.Write(ref gainQ15, lowestGainQ15);
-        int at = recentAt;
-        for (int f = 0; f < frames; f++)
-        {
-            int sum = 0;
-            for (int c = 0; c < channels; c++) sum += interleaved[(f * channels) + c];
-            recent[at] = sum / (channels * 32768f);
-            at = (at + 1) & (SpectrumFrames - 1);
-        }
-
-        Volatile.Write(ref recentAt, at);
-    }
-
-    /// <summary>Copies the recent output, oldest first (off the audio thread; a frame being written may be mixed in, which a meter does not mind).</summary>
-    /// <returns>The frames.</returns>
-    public float[] Recent()
-    {
-        float[] copy = new float[SpectrumFrames];
-        int at = Volatile.Read(ref recentAt);
-        for (int i = 0; i < SpectrumFrames; i++) copy[i] = recent[(at + i) & (SpectrumFrames - 1)];
-        return copy;
-    }
-
-    // one writer (the thread that pulls the chain); a reader may see the two a run apart, which does not matter for a cost
-    internal void Spent(long took, int count)
-    {
-        Volatile.Write(ref ticks, ticks + took);
-        Volatile.Write(ref frames, frames + count);
-    }
-}
-
 /// <summary>
 /// A live chain on the output (J2): the take of the source plays through the streaming twins of the live blocks, buffer by buffer. A new set of effects (a knob moved, a
 /// value dragged) is handed over as a whole array and taken at the next buffer; an effect of the same block keeps playing until then. Samples go through the engine's
@@ -149,6 +74,7 @@ public sealed partial class FuseChainVoice : IAudioVoice
         this.stages = WithKeyDelays([.. stages.Select(s => keys?.GetValueOrDefault(s.Block) is { } k
             ? MakeKeyed(s, k, workers)
             : new Stage(s.Block, s.Effect, s.Meter, null, null, null))], channels);
+        ReadUnder();
     }
 
     private static Stage MakeKeyed((string Block, IStreamingEffect Effect, BlockMeter Meter) s, FuseChainVoice k, FuseWorkers? workers)
@@ -208,7 +134,7 @@ public sealed partial class FuseChainVoice : IAudioVoice
         {
             if (!seen.Add(v)) return;
             if (v.SourceBlock is { } source) all.Add(source);
-            IReadOnlyList<FuseChainVoice> under = v.input switch { MixSource m => m.Voices, SendSource s => s.Voices, JoinSource j => j.Voices, SwapInput w => [w.Current], _ => [] };
+            IReadOnlyList<FuseChainVoice> under = v.input switch { IBranched b => b.Voices, SwapInput w => [w.Current], _ => [] };
             foreach (FuseChainVoice u in under) Walk(u);
             if (SharedBranch.Under(v) is { } shared) Walk(shared.Branch);
             foreach (Stage s in Volatile.Read(ref v.stages))
@@ -230,6 +156,15 @@ public sealed partial class FuseChainVoice : IAudioVoice
     // the frame of the chain's own time for its effects: a placed chain is silent before its place, and its effects see frame 0 there (a ring slot of a
     // negative frame does not exist), so they start at their place as the build's do
     private long Own(long frame) => PlacedAt > 0 ? Math.Max(0, frame - PlacedAt) : frame;
+
+    // the live instrument at the bottom of this chain, also a placed one
+    private InstrumentInput? Bottom => ((input as PlacedInput)?.Inner ?? input) as InstrumentInput;
+
+    /// <summary>Gets whether the audio thread must never pull this chain itself: a tracker shares its player with other chains and saves states while it plays.</summary>
+    internal bool WorkerOnly => Bottom is { Instrument.BlockType: "tracker" };
+
+    /// <summary>Ends a walk of the instrument at the bottom to a far place (any thread, before the chain is retired).</summary>
+    internal void LetGo() => Bottom?.LetGo();
 
     /// <summary>Gets how many frames of warm-up are run per frame a buffer asks for (the budget on the audio thread).</summary>
     public int WarmUpSpeed { get; init; } = 4;
@@ -264,8 +199,8 @@ public sealed partial class FuseChainVoice : IAudioVoice
         List<FuseBranch> all = [];
         void Walk(FuseChainVoice v)
         {
-            IReadOnlyList<FuseBranch?> rings = v.input switch { MixSource m => m.Rings, SendSource s => s.Rings, JoinSource j => j.Rings, _ => [] };
-            IReadOnlyList<FuseChainVoice> under = v.input switch { MixSource m => m.Voices, SendSource s => s.Voices, JoinSource j => j.Voices, _ => [] };
+            IReadOnlyList<FuseBranch?> rings = (v.input as IBranched)?.Rings ?? [];
+            IReadOnlyList<FuseChainVoice> under = (v.input as IBranched)?.Voices ?? [];
             for (int i = 0; i < under.Count; i++)
             {
                 if (i < rings.Count && rings[i] is { } r) all.Add(r);
@@ -297,8 +232,8 @@ public sealed partial class FuseChainVoice : IAudioVoice
         void Walk(FuseChainVoice v)
         {
             if (v.PlainTake is { FirstTake: { } take }) all.Add(take);
-            IReadOnlyList<FuseBranch?> rings = v.input switch { MixSource m => m.Rings, SendSource s => s.Rings, JoinSource j => j.Rings, _ => [] };
-            IReadOnlyList<FuseChainVoice> under = v.input switch { MixSource m => m.Voices, SendSource s => s.Voices, JoinSource j => j.Voices, _ => [] };
+            IReadOnlyList<FuseBranch?> rings = (v.input as IBranched)?.Rings ?? [];
+            IReadOnlyList<FuseChainVoice> under = (v.input as IBranched)?.Voices ?? [];
             for (int i = 0; i < under.Count; i++)
             {
                 if (i >= rings.Count || rings[i] is null) Walk(under[i]);
@@ -323,7 +258,7 @@ public sealed partial class FuseChainVoice : IAudioVoice
         List<(string, BlockMeter)> all = [];
         void Walk(FuseChainVoice v)
         {
-            IReadOnlyList<FuseChainVoice> under = v.input switch { MixSource m => m.Voices, SendSource s => s.Voices, JoinSource j => j.Voices, _ => [] };
+            IReadOnlyList<FuseChainVoice> under = (v.input as IBranched)?.Voices ?? [];
             foreach (FuseChainVoice u in under) Walk(u);
             if (SharedBranch.Under(v) is { First: true } shared) Walk(shared.Branch);
             foreach (Stage s in Volatile.Read(ref v.stages))
@@ -346,8 +281,8 @@ public sealed partial class FuseChainVoice : IAudioVoice
         get
         {
             int most = 0;
-            IReadOnlyList<FuseBranch?> rings = input switch { MixSource m => m.Rings, SendSource s => s.Rings, JoinSource j => j.Rings, _ => [] };
-            IReadOnlyList<FuseChainVoice> under = input switch { MixSource m => m.Voices, SendSource s => s.Voices, JoinSource j => j.Voices, _ => [] };
+            IReadOnlyList<FuseBranch?> rings = (input as IBranched)?.Rings ?? [];
+            IReadOnlyList<FuseChainVoice> under = (input as IBranched)?.Voices ?? [];
             for (int i = 0; i < under.Count; i++) most = Math.Max(most, (i < rings.Count && rings[i] is { } r ? r.CapacityFrames : 0) + under[i].AheadFrames);
             if (SharedBranch.Under(this) is { } shared) most = Math.Max(most, shared.Branch.AheadFrames);
             foreach (Stage s in Volatile.Read(ref stages))
@@ -397,8 +332,7 @@ public sealed partial class FuseChainVoice : IAudioVoice
     /// <returns>True when a pull would find frames everywhere.</returns>
     public bool Ready()
     {
-        bool sums = (input is not MixSource m || m.Ready()) && (input is not SendSource sent || sent.Ready()) && (input is not JoinSource joined || joined.Ready());
-        if (input.Contiguous() <= 0 || !sums) return false;
+        if (input.Contiguous() <= 0 || (input is IBranched sums && !sums.Ready())) return false;
         foreach (Stage s in Volatile.Read(ref stages))
         {
             if (!(s.KeyAhead?.Ready() ?? s.Key?.Ready() ?? true)) return false;   // a loop: a worker asks it (no LINQ)
@@ -689,7 +623,7 @@ public sealed partial class FuseChainVoice : IAudioVoice
         ForgetSeek();
         // Z67: the song frame goes down to every input (each takes it modulo its own loop); this voice counts in the loop of its first input, and the warm-up
         // does not reach back over the start of that loop
-        bool was = FuseWorkers.BeginWait();   // W10: off the audio thread a ring is waited for, so the warm-up hears every branch
+        bool was = FuseWorkers.BeginWait(timeoutMs);   // W10: off the audio thread a ring is waited for, so the warm-up hears every branch
         try
         {
             bool warm = PrimeAt(frame, timeoutMs);
@@ -847,9 +781,7 @@ public sealed partial class FuseChainVoice : IAudioVoice
         IReadOnlyList<FuseChainVoice> under = input switch
         {
             InstrumentInput played => [],
-            MixSource mix => mix.Voices,
-            SendSource send => send.Voices,
-            JoinSource join => join.Voices,
+            IBranched sum => sum.Voices,
             SwapInput swap => [swap.Current],   // PULSE2: a branch that came in on its own plays live notes too
             _ => [],
         };
@@ -872,6 +804,7 @@ public sealed partial class FuseChainVoice : IAudioVoice
         InstrumentInput i => i.Instrument.LengthFrames,
         MixSource m => m.LoopFrames,   // the target's length when it rings on past the sum (the master's tail)
         SendSource s => s.Voices.Count > 0 ? s.Voices[0].LoopFrames : 0,
+        AheadInput a => a.Voices[0].LoopFrames,
         JoinSource j => j.TotalFrames,   // every part and the gaps: longer than the song
         _ => 0,
     };
@@ -975,9 +908,7 @@ public sealed partial class FuseChainVoice : IAudioVoice
             int below = 0;
             IReadOnlyList<FuseChainVoice> under = input switch
             {
-                MixSource mix => mix.Voices,
-                SendSource send => send.Voices,
-                JoinSource join => join.Voices,
+                IBranched sum => sum.Voices,
                 _ => [],
             };
             foreach (FuseChainVoice v in under) below = Math.Max(below, v.TreeLatencyFrames);

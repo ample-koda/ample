@@ -27,7 +27,7 @@ public static partial class ComponentExpander
         }
 
         AudioGraph graph = AudioGraphBuilder.Build(def, spec, values, tempo, visible);
-        foreach (ComponentIssue issue in graph.Issues) diagnostics.Add(new ModuleDiagnostic(issue.Code, $"{b.Type} \"{b.Name}\": {issue.Message}", b.Line, b.Type));
+        foreach (ComponentIssue issue in graph.Issues) diagnostics.Add(new ModuleDiagnostic(issue.Code, $"{b.Type} \"{b.Name}\": {issue.Message}", b.Line, b.Type, issue.Severity));
         int dropped = graph.SuppressedWarnings;
         List<ConfigLayerInput> layers = [.. songLayers];
         if (b.Directives.Count > 0)

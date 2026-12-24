@@ -5,6 +5,7 @@
 import { S, build, flat, reportTakes, subscribe, subscribeSelection, stopBuild } from './store.js';
 import { el, toast } from './ui.js';
 import { barBeats } from '../lib/meter.mjs';
+import { songPlaces } from './song-time.js';
 import { activity } from '../lib/block-activity.mjs';
 import { masterTakeOf, songState } from '../lib/transport-model.mjs';
 import { createListenSession } from '../lib/listen-session.mjs';
@@ -14,7 +15,7 @@ import { parseSpeechTiming } from '../lib/speech-timing.mjs';
 import { chainClips, colourMarks, slotsFor, usersBySource } from '../lib/listen-users.mjs';
 import { createListenBuilder, playLoaded } from '../lib/listen-cancel.mjs';
 import { preparedOf, preparedUsable } from '../lib/listen-prepared.mjs';
-import { clipFirstBarOf, frameOf, litAt, songBarAt, timingSnapshot } from '../lib/listen-timing.mjs';
+import { audibleBlock, barAfter, barsFrom, clipFirstBarOf, frameOf, litAt, songBarAt, timingSnapshot } from '../lib/listen-timing.mjs';
 import { api } from './api.js';
 import { applyPendingNow, listenPlayerState, loadTake, loadTakeSlice, onListenPlayer, playEntry, setLoading, stopListenPlayer } from './listen-player.js';
 
@@ -29,16 +30,6 @@ const L = { prepared: null, pinned: null, ports: {}, marksHook: null, editorText
 const AUDIO = (port) => port && port[1] === 'audio';
 const tempo = () => Number(S.doc?.project?.tempo) || 120;
 const node = (id) => flat().nodes.find((n) => n.id === id);
-
-/** What a block really sounds as: itself when it has an audio output, else the block its notes or control feed (the first one). */
-export function audibleBlock(id, graph = flat(), seen = new Set()) {
-  const n = graph.nodes.find((x) => x.id === id);
-  if (!n || seen.has(id)) return null;
-  seen.add(id);
-  if ((n.outs || []).some(AUDIO)) return id;
-  const next = graph.links.find((l) => l.from === id && !l.disabled && l.type !== 'audio');
-  return next ? audibleBlock(next.to, graph, seen) : null;
-}
 
 /** The audio outputs of a block (port names). */
 const audioOuts = (id) => (node(id)?.outs || []).filter(AUDIO).map((p) => p[0]);
@@ -90,7 +81,7 @@ function currentJob() {
     };
   }
   const picked = L.pinned || S.sel;
-  const id = picked ? audibleBlock(picked) : null;
+  const id = picked ? audibleBlock(picked, flat()) : null;
   if (!id) {
     const fallback = picked
       ? `${picked} has no sound of its own and feeds nothing audible: listening to the song`
@@ -109,7 +100,7 @@ const failedMessage = (report, id) => {
 /** Builds a job with the store and says what to play: { take, role, loop, takeFirstBar, method, text, job }. */
 /** The build, with the timing of the song as this build takes it (the marks of the sound that plays follow that, also when the song changes meanwhile). */
 async function buildJob(job) {
-  const graph = flat(), timing = timingSnapshot({ tempo: tempo(), quarters: barBeats(), graph, timingOf });
+  const graph = flat(), timing = timingSnapshot({ tempo: tempo(), quarters: barBeats(), places: songPlaces(), graph, timingOf });
   const upstream = job.kind === 'block' ? [...upstreamOf(job.id, graph)] : null;
   const made = await buildJobFor(job);
   return made ? { ...made, timing: { ...timing, upstream }, origins: await originsOf(made.text), speech: await speechOf(made) } : made;
@@ -121,7 +112,7 @@ async function buildJob(job) {
  */
 async function speechOf(made) {
   if (made.method === 'fast-draft') return null;   // a range built alone has its own time: the words cannot be placed
-  const graph = flat(), barSec = barSeconds(tempo(), barBeats());
+  const graph = flat(), places = songPlaces();
   const wanted = made.method === 'block' ? upstreamOf(made.job.id, graph) : null;   // a block: its own voice and the voices that feed it; the song and bars: every voice of the song
   const voices = graph.nodes.filter((n) => n.tpl === 'speech' && (!wanted || wanted.has(n.id)) && made.takes?.[n.id]);
   const found = [];
@@ -131,11 +122,11 @@ async function speechOf(made) {
       const timing = parseSpeechTiming(got?.take?.metaJson ?? got?.take?.MetaJson ?? got?.Take?.MetaJson);
       if (!timing.sampleRate || !timing.words.some((word) => word.from !== null)) continue;
       const placed = timingOf(voice.id);
-      found.push({ id: voice.id, ...timing, startSeconds: ((placed.placed ? placed.span.first : placed.origin) - 1) * barSec });   // a take of a block starts where the block starts
+      found.push({ id: voice.id, ...timing, startSeconds: places.secondsAt(placed.placed ? placed.span.first : placed.origin) });   // a take of a block starts where the block starts
     } catch { /* no marks is the safe answer: the sound plays as ever */ }
   }
   if (!found.length) return null;
-  return { voices: found, baseSeconds: (made.takeFirstBar - 1) * barSec };   // the song time at which the take starts
+  return { voices: found, baseSeconds: places.secondsAt(made.takeFirstBar) };   // the song time at which the take starts
 }
 
 /**
@@ -149,7 +140,8 @@ async function originsOf(text) {
 }
 
 async function buildJobFor(job) {
-  const text = S.doc?.text || '', barSec = barSeconds(tempo(), barBeats());
+  const text = S.doc?.text || '', barSec = barSeconds(tempo(), barBeats()), places = songPlaces();
+  const secondsAt = places.changes ? (bar) => places.secondsAt(bar) : null;
   if (job.kind === 'block') {
     const report = await build(job.id, null, job.quality, false, { separate: true });   // its takes stay apart from S.build.takes (plan 6.1)
     if (!report) { if (S.build.error) throw new Error(S.build.error); return null; }
@@ -168,7 +160,7 @@ async function buildJobFor(job) {
     const takes = S.build.takes || {}, nodes = flat().nodes, master = masterTakeOf(takes, nodes.map((n) => n.id), nodes);
     const made = S.build.master;
     if (master && made && made.range === null && made.text === text && songState(nodes, takes, S.build.status || {}).upToDate) {
-      return { take: master, role: '', loop: barsLoop(job.range, barSec, 1), takeFirstBar: 1, method: 'cut', text, job, slice: true, takes };
+      return { take: master, role: '', loop: barsLoop(job.range, barSec, 1, secondsAt), takeFirstBar: 1, method: 'cut', text, job, slice: true, takes };
     }
     const plan = rangeBuild(job.range, { fastDraft: job.fastDraft });
     L.buildingNote = plan.method === 'from-start' && plan.before > 0
@@ -183,7 +175,7 @@ ${plan.before} bar${plan.before === 1 ? '' : 's'} before the range make it take 
     if (!take) throw new Error(report.builtWithErrors ? 'The range was built with errors: see the build log.' : 'The range made no sound.');
     const unpinned = report.unpinnedComponents || [];
     return {
-      take, role: '', loop: barsLoop(job.range, barSec, plan.takeFirstBar), takeFirstBar: plan.takeFirstBar, method: plan.method, before: plan.before, text, job, unpinned, slice: true,
+      take, role: '', loop: barsLoop(job.range, barSec, plan.takeFirstBar, secondsAt), takeFirstBar: plan.takeFirstBar, method: plan.method, before: plan.before, text, job, unpinned, slice: true,
       takes: reportTakes(report),
       upgrade: plan.method === 'fast-draft' ? { ...job, fastDraft: false } : null,   // the exact take replaces the draft (listen-session.mjs)
     };
@@ -443,7 +435,8 @@ function updateMarks() {
     const lit = litAt(timing, songBar), active = timing.upstream ? lit.filter((id) => timing.upstream.includes(id)) : lit;
     const now = playbackMarks({
       text: result.text, target: null, songBar, active, quartersPerBar: timing.quarters, barSeconds: timing.barSeconds,
-      frame: (name) => frameOf(timing, name), clipFirstBar: (name) => clipFirstBarOf(timing, name), origins: result.origins || {},
+      frame: (name) => frameOf(timing, name), clipFirstBar: (name) => clipFirstBarOf(timing, name),
+      barsFrom: (first) => barsFrom(timing, first), barAfter: timing.places && ((from, seconds) => barAfter(timing, from, seconds)), origins: result.origins || {},
     });
     const slots = slotsFor(Object.keys(result.origins || {}));
     const shown = L.isolate ? now.filter((m) => !m.user || m.user === L.isolate) : now;   // hovering a user: only the notes of that user

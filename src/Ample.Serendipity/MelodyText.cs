@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text.RegularExpressions;
+using Ample.Language;
 
 namespace Ample.Serendipity;
 
@@ -111,8 +112,12 @@ public static partial class MelodyText
     public static int? MidiOf(string name)
     {
         Match m = SafeRegex.Match(NoteName(), (name ?? string.Empty).Trim());
-        if (!m.Success || !int.TryParse(m.Groups[3].Value, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out int octave) || octave is < -2 or > 9) return null;
-        return (12 * (octave + 1)) + PitchClass(m.Groups[1].Value + m.Groups[2].Value);
+        if (!m.Success || !int.TryParse(m.Groups[3].Value, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out int octave) || octave is < -1 or > 9) return null;
+
+        // cb4 is a semitone under c4 and b#4 one above b4, also over the line of the octave, as the engine plays them
+        int step = m.Groups[2].Value switch { "#" => 1, "b" => -1, _ => 0 };
+        int midi = (12 * (octave + 1)) + PitchClass(m.Groups[1].Value) + step;
+        return midi is >= 0 and <= 127 ? midi : null;
     }
 
     /// <summary>The note name of a MIDI number, with sharps (61 is c#4).</summary>
@@ -123,7 +128,7 @@ public static partial class MelodyText
     /// <summary>A number as short text: at most six decimals, no trailing zeros.</summary>
     /// <param name="n">The number.</param>
     /// <returns>The text.</returns>
-    public static string Short(double n) => (Math.Round(n * 1e6) / 1e6).ToString("0.######", CultureInfo.InvariantCulture);
+    public static string Short(double n) => WebRounding.HalfUp(n, 6).ToString("0.######", CultureInfo.InvariantCulture);
 
     /// <summary>Reads a melody text (with or without its quotes).</summary>
     /// <param name="text">The text.</param>

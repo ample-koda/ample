@@ -170,7 +170,7 @@ internal static class GameScoreApi
         }
 
         DocSession doc = await s.DocAsync(song, ct).ConfigureAwait(false);
-        AmpleDocument parsed = s.ParseExpanded(doc);
+        AmpleDocument parsed = s.ParseExpanded(doc, ct);
         if (parsed.Diagnostics.Any(x => x.Severity == Severity.Error))
         {
             throw new AmpleException("AMP5287", $"The song '{song}' has errors; fix them first.");
@@ -230,6 +230,12 @@ internal static class GameScoreApi
         string version = typeof(Routes).Assembly.GetCustomAttributes(typeof(System.Reflection.AssemblyInformationalVersionAttribute), false).OfType<System.Reflection.AssemblyInformationalVersionAttribute>().FirstOrDefault()?.InformationalVersion.Split('+')[0] ?? "0";
         GameScoreProvenance provenance = new(version, Convert.ToString(s.Spec.Version, CultureInfo.InvariantCulture) ?? string.Empty, (parsed.Project?.MasterSeed ?? 0).ToString(CultureInfo.InvariantCulture), song, ProjectSession.DiskSha(songText), ProjectSession.DiskSha(definitionText), takes);
         ProjectInfo project = parsed.Project ?? throw new AmpleException("AMP5287", "The song has no composition line.");
+        if (SongPlaces.Changes(project))
+        {
+            // the player of a score counts its loops and its stingers with one tempo and one meter
+            throw new AmpleException("AMP5287", "The song changes its tempo or its meter; a game score is played with one tempo in 4/4.");
+        }
+
         GameScoreBuild build = GameScoreBuilder.Build(d, variantId, audio, rate ?? 44100, project.Tempo, project.MeterNumerator, project.MeterDenominator, provenance);
 
         List<string> written = [];

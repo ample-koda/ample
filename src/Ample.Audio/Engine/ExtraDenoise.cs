@@ -59,21 +59,20 @@ internal sealed class DenoiseRenderer : ExtraEffect
     /// <inheritdoc />
     protected override IReadOnlyList<RenderOutput> ProcessFloat(RenderRequest r, CancellationToken cancellationToken)
     {
-        (float[] left, float[] right, int rate, bool stereo) = FloatInput(r);
+        (double[] left, double[] right, int rate, bool stereo) = ScaledInput(r);
         DenoiseSettings s = SettingsOf(name => Text(r, name), rate);
-        float[] l = CleanFloat(left, s, cancellationToken);
-        float[] rr = stereo ? CleanFloat(right, s, cancellationToken) : l;
-        return Out(EncodeFloat(l, rr, rate, stereo));
+        double[] l = CleanFloat(left, s, cancellationToken);
+        double[] rr = stereo ? CleanFloat(right, s, cancellationToken) : l;
+        return Out(EncodeScaled(l, rr, rate, stereo));
     }
 
     // double at the 16-bit scale (x * 32768), no rounding and no clip, divided by 32768 on the way out; an input shorter than a frame passes unchanged
-    private static float[] CleanFloat(float[] x, DenoiseSettings s, CancellationToken token)
+    private static double[] CleanFloat(double[] x, DenoiseSettings s, CancellationToken token)
     {
         if (x.Length < N) return x;
-        double[] sums = CleanSums([.. x.Select(v => v * 32768.0)], s, token);
-        float[] y = new float[x.Length];
-        for (int i = 0; i < y.Length; i++) y[i] = (float)(sums[i] / 1.5 / 32768.0);
-        return y;
+        double[] sums = CleanSums(x, s, token);
+        for (int i = 0; i < sums.Length; i++) sums[i] = sums[i] / 1.5;
+        return sums;
     }
 
     /// <summary>Reads the parameters of a denoise (the build and the live twin).</summary>

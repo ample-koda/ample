@@ -12,7 +12,7 @@ namespace Ample.Plugins.Standard;
 /// The live twin of a plugin instrument (Pulse and Fuse): a producer thread runs the glue a little ahead of the audio clock and fills a ring; the audio thread only
 /// copies from the ring (and plays silence, counted, when the ring has run dry). It is an audition of the plugin: the take of the block stays the truth.
 /// </summary>
-public sealed class PluginLiveInstrument : IFloatInstrument, ILiveParameters, IDisposable
+public sealed class PluginLiveInstrument : IFloatInstrument, ILiveParameters, IDisposable, Ample.Audio.Live.ILateNotes
 {
     private const int Block = 512;
     private const int LeadFrames = 8192;
@@ -29,6 +29,7 @@ public sealed class PluginLiveInstrument : IFloatInstrument, ILiveParameters, ID
     private readonly float[] ring = new float[RingFrames * 2];
     private readonly ConcurrentQueue<(bool On, int Note, int Velocity)> live = new();
     private readonly CancellationTokenSource stop = new();
+    private static int copies;
     private int disposed;
     private readonly HashSet<int> sounding = [];
     private long produced;
@@ -43,6 +44,8 @@ public sealed class PluginLiveInstrument : IFloatInstrument, ILiveParameters, ID
     private int waitTurns;
     private float fadeGain = 1f;   // the audio thread only: 1 plays the plugin, 0 is the end of the fade-out
     private bool floats;
+    private readonly PluginFollower? follower;   // the copy of the keys: what changes in the plugin of the song
+    private readonly Dictionary<string, double> followed = new(StringComparer.Ordinal);   // of it, what waits for the next block (the pump only)
     private PluginLead? lead;
     private readonly float[]?[] auxRing = new float[]?[PluginProcess.MaxAux];   // out2 to out5, made at the first block that has them; same index as ring
     private int auxBuses = -1;   // -1 until the plugin has run
@@ -57,8 +60,9 @@ public sealed class PluginLiveInstrument : IFloatInstrument, ILiveParameters, ID
 
     private PluginLiveInstrument(
         string name, Func<CancellationToken, IPluginBlocks> open, List<(int At, bool On, int Note, int Velocity)> events, long length, PluginLead? adaptive = null,
-        PluginTimeline? timeline = null, List<(int At, int Number, int Value)>? controllers = null)
+        PluginTimeline? timeline = null, List<(int At, int Number, int Value)>? controllers = null, PluginFollower? follower = null)
     {
+        this.follower = follower;
         lead = adaptive;
         this.timeline = timeline;
         this.controllers = controllers ?? [];
@@ -154,13 +158,15 @@ public sealed class PluginLiveInstrument : IFloatInstrument, ILiveParameters, ID
     /// <param name="clock">The clock of the adaptive lead.</param>
     /// <param name="timeline">The tempo, meter and song position sent with every block, or null for none.</param>
     /// <param name="controllers">The controller changes of the clip (frame, controller, value), or null.</param>
+    /// <param name="follower">What changes in the plugin this one is a copy of, or null.</param>
     /// <returns>The twin.</returns>
     internal static PluginLiveInstrument Over(
         string name, Func<CancellationToken, IPluginBlocks> open, List<(int At, bool On, int Note, int Velocity)> events, long length,
-        int deviceBufferFrames = 0, TimeProvider? clock = null, PluginTimeline? timeline = null, List<(int At, int Number, int Value)>? controllers = null) =>
+        int deviceBufferFrames = 0, TimeProvider? clock = null, PluginTimeline? timeline = null, List<(int At, int Number, int Value)>? controllers = null,
+        PluginFollower? follower = null) =>
         new(
             name, open, events, length, deviceBufferFrames > 0 ? new PluginLead(PluginLead.BlockFor(deviceBufferFrames), clock ?? TimeProvider.System) : null,
-            timeline, controllers);
+            timeline, controllers, follower);
 
     /// <summary>Queues the new value of a parameter from any thread; the pump sends it as a <c>param</c> event in the next block it sends, in the same plugin process.</summary>
     /// <param name="key">The key the plugin knows the parameter by (the wire key of <see cref="PluginValues"/>).</param>
@@ -231,8 +237,10 @@ public sealed class PluginLiveInstrument : IFloatInstrument, ILiveParameters, ID
     /// <param name="request">What Build would be asked.</param>
     /// <param name="deviceBufferFrames">The frames of one device buffer, or 0 (the fixed lead).</param>
     /// <param name="sessions">The running plugins of the project: the twin borrows the one of its block (the window and an effect twin share it), or null to start its own.</param>
+    /// <param name="follower">What changes in the plugin of the song, for the copy of the keys; the twin ends it.</param>
     /// <returns>The twin.</returns>
-    internal static PluginLiveInstrument? Create(InstalledPlugin plugin, RenderRequest request, int deviceBufferFrames, PluginLiveSessions? sessions)
+    internal static PluginLiveInstrument? Create(
+        InstalledPlugin plugin, RenderRequest request, int deviceBufferFrames, PluginLiveSessions? sessions, PluginFollower? follower = null)
     {
         ArgumentNullException.ThrowIfNull(plugin);
         ArgumentNullException.ThrowIfNull(request);
@@ -241,7 +249,7 @@ public sealed class PluginLiveInstrument : IFloatInstrument, ILiveParameters, ID
         HashSet<string> written = [];
         Dictionary<string, double> values = PluginValues.Resolve(plugin, name => StandardHost.Value(request.Block, name), null, written);
         byte[]? state = PluginState.Read(request.ProjectRoot, request.Block);
-        double tempo = 60.0 * request.SampleRate * request.BeatsPerBar / request.SamplesPerBar;
+        double tempo = request.Span is { } span ? span.Clock.TempoAt(0) : 60.0 * request.SampleRate * request.BeatsPerBar / request.SamplesPerBar;
         Dictionary<string, double> sent = PluginValues.Sent(plugin, values, written, state is not null);
         PluginSetup setup = new(request.SampleRate, Block, tempo, request.Seed & long.MaxValue, sent, state);
         return new PluginLiveInstrument(
@@ -253,7 +261,8 @@ public sealed class PluginLiveInstrument : IFloatInstrument, ILiveParameters, ID
             length,
             deviceBufferFrames > 0 ? new PluginLead(PluginLead.BlockFor(deviceBufferFrames), TimeProvider.System) : null,
             PluginTimeline.Of(request),
-            PluginExpression.Of(request, length));
+            PluginExpression.Of(request, length),
+            follower);
     }
 
     // the running plugin of the block, shared with its window and with whoever else plays it
@@ -263,20 +272,43 @@ public sealed class PluginLiveInstrument : IFloatInstrument, ILiveParameters, ID
         PluginLiveSessions sessions, InstalledPlugin plugin, RenderRequest request, PluginSetup setup, IReadOnlyDictionary<string, double> sent, CancellationToken token)
     {
         bool made = false;
-        PluginSessionKey key = new(request.ProjectRoot, request.Block.Name, plugin.Id, plugin.Version, "out:2");
+        PluginSessionKey key = new(request.ProjectRoot, request.Block.Name, plugin.PrintName, plugin.Version, "out:2");
         PluginLiveSession session = sessions.Acquire(key, () =>
         {
             made = true;
             return new ProcessBlocks(PluginProcess.StartAsync(plugin, setup, TimeSpan.FromSeconds(20), token).GetAwaiter().GetResult());
         });
+        session.Notes.Rate = request.SampleRate;
         SessionBlocks blocks = new(session);   // the claim: from here on this twin is the one that pumps the session, an older one ends
         if (!made)
         {
-            session.ResetAsync(token).GetAwaiter().GetResult();
+            session.SongStartsAsync(token).GetAwaiter().GetResult();
             foreach ((string id, double value) in sent) session.SetParam(id, value);
         }
 
         return blocks;
+    }
+
+    /// <summary>The running plugin of a block for whoever comes before the song: the keys, or the window. It is started as the song would start it, and the song takes it over.</summary>
+    /// <param name="plugin">The plugin.</param>
+    /// <param name="block">The block.</param>
+    /// <param name="root">The project.</param>
+    /// <param name="rate">The rate of the song.</param>
+    /// <param name="tempo">The tempo.</param>
+    /// <param name="seed">The seed the build gives the block.</param>
+    /// <param name="token">Cancels the start.</param>
+    /// <returns>The session.</returns>
+    internal static PluginLiveSession SessionOf(InstalledPlugin plugin, BlockNode block, string root, int rate, double tempo, ulong seed, CancellationToken token)
+    {
+        HashSet<string> written = [];
+        Dictionary<string, double> values = PluginValues.Resolve(plugin, name => StandardHost.Value(block, name), null, written);
+        byte[]? state = PluginState.Read(root, block);
+        PluginSetup setup = new(rate, Block, tempo, seed & long.MaxValue, PluginValues.Sent(plugin, values, written, state is not null), state);
+        PluginLiveSession session = PluginLiveSessions.For(root).Acquire(
+            new PluginSessionKey(root, block.Name, plugin.Id, plugin.Version, "out:2"),
+            () => new ProcessBlocks(PluginProcess.StartAsync(plugin, setup, TimeSpan.FromSeconds(20), token).GetAwaiter().GetResult()));
+        session.Notes.Rate = rate;
+        return session;
     }
 
     /// <summary>Gets or sets the frames of one buffer of the output device, when the host knows them (the adaptive lead sizes its blocks from it); 256 until then.</summary>
@@ -306,7 +338,7 @@ public sealed class PluginLiveInstrument : IFloatInstrument, ILiveParameters, ID
     // the main twin is the owner of the plugin of its block: readers of out2 to out5 share its driver and never run the plugin themselves
     private static PluginLiveInstrument? MakeTwin(BlockNode block, TemplateSpec template, byte[]? notes, StreamTiming timing, int bars, ulong seed, string root)
     {
-        PluginLiveInstrumentHub.Key? key = KeyOf(block, root, notes);
+        PluginLiveInstrumentHub.Key? key = KeyOf(block, root, notes, timing);
         // a reader of an extra output made the driver first (the same notes): the main twin is that driver, so the plugin has one pump
         if (key is { } wanted && PluginLiveInstrumentHub.JoinAsOwner(wanted) is { } shared) return shared;
         PluginLiveInstrument? made = MakeDriver(block, template, notes, timing, bars, seed, root);
@@ -322,7 +354,7 @@ public sealed class PluginLiveInstrument : IFloatInstrument, ILiveParameters, ID
     private static PluginLiveInstrumentAux? MakeAuxTwin(
         BlockNode block, TemplateSpec template, byte[]? notes, StreamTiming timing, int bars, ulong seed, string root, string output)
     {
-        if (PluginLiveEffect.BusOf(output) is not { } bus || bus == 0 || KeyOf(block, root, notes) is not { } key) return null;
+        if (PluginLiveEffect.BusOf(output) is not { } bus || bus == 0 || KeyOf(block, root, notes, timing) is not { } key) return null;
         PluginLiveInstrumentHub.Entry? entry = PluginLiveInstrumentHub.Acquire(key, () => MakeDriver(block, template, notes, timing, bars, seed, root));
         if (entry is null) return null;
         if (entry.Driver.AuxKnown && entry.Driver.AuxBuses < bus)
@@ -335,15 +367,36 @@ public sealed class PluginLiveInstrument : IFloatInstrument, ILiveParameters, ID
     }
 
     // the notes are part of the key: a driver made for other notes (the song changed) is not shared with a twin of the new ones
-    private static PluginLiveInstrumentHub.Key? KeyOf(BlockNode block, string root, byte[]? notes) =>
-        PluginCatalog.Find(StandardHost.Value(block, "plugin"), StandardHost.Value(block, "version")) is { } plugin
-            ? new PluginLiveInstrumentHub.Key(root, block.Name, plugin.Id, notes is null ? string.Empty : Convert.ToHexString(SHA256.HashData(notes)))
+    private static PluginLiveInstrumentHub.Key? KeyOf(BlockNode block, string root, byte[]? notes, StreamTiming timing) =>
+        PluginCatalog.Find(block, timing.AmpleVersion) is { } plugin
+            ? new PluginLiveInstrumentHub.Key(root, block.Name, plugin.PrintName, notes is null ? string.Empty : Convert.ToHexString(SHA256.HashData(notes)))
             : null;
+
+    /// <summary>
+    /// The start of the name of a block that runs its own copy of the plugin (no name in a song starts so): the keys play it beside the song. A running plugin has one
+    /// twin that pumps it, the newest, so a shared one would leave the song without its part.
+    /// </summary>
+    public const string OwnCopy = "~";
+
+    /// <summary>The name of a copy of a block, another one each time.</summary>
+    /// <param name="block">The name in the song.</param>
+    /// <returns>The name.</returns>
+    public static string OwnNameOf(string block) =>
+        OwnCopy + Interlocked.Increment(ref copies).ToString(System.Globalization.CultureInfo.InvariantCulture) + OwnCopy + block;
+
+    /// <summary>The name in the song of a block that is a copy.</summary>
+    /// <param name="copy">The name <see cref="OwnNameOf"/> gave.</param>
+    /// <returns>The name.</returns>
+    internal static string OriginalOf(string copy) => copy[(copy.IndexOf(OwnCopy, OwnCopy.Length, StringComparison.Ordinal) + OwnCopy.Length)..];
+
+    // the running plugins a twin of this block borrows from, or null when it starts its own and ends it with itself
+    internal static PluginLiveSessions? SessionsFor(string block, string root) =>
+        block.StartsWith(OwnCopy, StringComparison.Ordinal) ? null : PluginLiveSessions.For(root);
 
     private static PluginLiveInstrument? MakeDriver(BlockNode block, TemplateSpec template, byte[]? notes, StreamTiming timing, int bars, ulong seed, string root)
     {
         if (Environment.GetEnvironmentVariable("AMPLE_PLUGIN_LIVE") == "0" || notes is null) return null;
-        InstalledPlugin? plugin = PluginCatalog.Find(StandardHost.Value(block, "plugin"), StandardHost.Value(block, "version"));
+        InstalledPlugin? plugin = PluginCatalog.Find(block, timing.AmpleVersion);
         if (plugin is null) return null;
         int rate = timing.DeviceRate;
         int perBar = rate == timing.SongRate ? timing.SamplesPerBar : (int)((long)timing.SamplesPerBar * rate / timing.SongRate);
@@ -357,7 +410,19 @@ public sealed class PluginLiveInstrument : IFloatInstrument, ILiveParameters, ID
         };
         try
         {
-            PluginLiveInstrument? made = Create(plugin, request, LeadFramesFor(root), PluginLiveSessions.For(root));
+            PluginFollower? follower = block.Name.StartsWith(OwnCopy, StringComparison.Ordinal)
+                ? PluginFollow.Start(root, OriginalOf(block.Name), PluginFollow.ValuesOf(plugin, block, []), StandardHost.Value(block, "state"))
+                : null;
+            PluginLiveInstrument? made = null;
+            try
+            {
+                made = Create(plugin, request, LeadFramesFor(root), SessionsFor(block.Name, root), follower);
+            }
+            finally
+            {
+                if (made is null) follower?.Dispose();
+            }
+
             if (made is not null) made.floats = TakePrecision.Makes("plugin-instrument", false, timing.FloatMode);
             return made;
         }
@@ -521,6 +586,7 @@ public sealed class PluginLiveInstrument : IFloatInstrument, ILiveParameters, ID
     internal void DisposeNow()
     {
         if (Interlocked.Exchange(ref disposed, 1) != 0) return;   // a second Dispose is nothing
+        follower?.Dispose();
         stop.Cancel();
         Wake();
         stop.Dispose();
@@ -606,6 +672,7 @@ public sealed class PluginLiveInstrument : IFloatInstrument, ILiveParameters, ID
         {
             using IPluginBlocks running = open(token);
             current = running;
+            follower?.Again();
             if (failed)
             {
                 // the plugin is back: the live signal fades in again
@@ -616,7 +683,7 @@ public sealed class PluginLiveInstrument : IFloatInstrument, ILiveParameters, ID
             }
 
             int latency = running.Latency, seen = Volatile.Read(ref generation), next = 0, heardUnderruns = 0;
-            long plugFrame = startAt / Block * Block;
+            long plugFrame = startAt / Block * Block, validFrom = 0;
             int nextController = 0;
             List<JsonObject> resend = [];
             if (plugFrame > 0)
@@ -646,6 +713,7 @@ public sealed class PluginLiveInstrument : IFloatInstrument, ILiveParameters, ID
                     ahead = adaptive.LeadFrames;
                 }
 
+                follower?.Take(running, followed, token);   // also while no key is down: the first key then has the sound of now
                 bool restart = seen != Volatile.Read(ref generation);
                 JsonArray list = [];
                 if (restart)
@@ -653,7 +721,7 @@ public sealed class PluginLiveInstrument : IFloatInstrument, ILiveParameters, ID
                     seen = Volatile.Read(ref generation);
                     foreach (int note in sounding) list.Add(new JsonObject { ["at"] = 0, ["type"] = "off", ["note"] = note });
                     sounding.Clear();
-                    plugFrame = 0;
+                    plugFrame = validFrom = 0;
                     next = 0;
                     nextController = 0;
                     resend.Clear();
@@ -677,9 +745,21 @@ public sealed class PluginLiveInstrument : IFloatInstrument, ILiveParameters, ID
                     if (list.Count == 0 && live.IsEmpty) continue;
                 }
 
+                // the keys had the plugin while the song was paused: the notes the song holds here are said again, and it goes on where its ring ends
+                if (running is SessionBlocks shared && shared.Session.SongInAsync(token).GetAwaiter().GetResult() && !restart)
+                {
+                    plugFrame = validFrom = Volatile.Read(ref produced);
+                    next = events.FindIndex(e => e.At >= plugFrame);
+                    if (next < 0) next = events.Count;
+                    sounding.Clear();
+                    resend = StateAt(plugFrame, next, out nextController);
+                }
+
                 // after a restart in the middle of the song: the notes still held at this place and the controllers as they stand are sent first
                 foreach (JsonObject again in resend) list.Add(again);
                 resend.Clear();
+                foreach ((string key, double value) in followed) list.Add(new JsonObject { ["at"] = 0, ["type"] = "param", ["id"] = key, ["value"] = value });
+                followed.Clear();
                 while (live.TryDequeue(out (bool On, int Note, int Velocity) played))
                 {
                     list.Add(played.On ? new JsonObject { ["at"] = 0, ["type"] = "on", ["note"] = played.Note, ["velocity"] = played.Velocity }
@@ -734,7 +814,7 @@ public sealed class PluginLiveInstrument : IFloatInstrument, ILiveParameters, ID
                 for (int i = 0; i < blockNow; i++)
                 {
                     long take = plugFrame + i - latency;
-                    if (take < 0) continue;
+                    if (take < validFrom) continue;
                     int at = (int)(take % RingFrames) * 2;
                     ring[at] = audio[i * 2];
                     ring[at + 1] = audio[(i * 2) + 1];
@@ -749,7 +829,7 @@ public sealed class PluginLiveInstrument : IFloatInstrument, ILiveParameters, ID
                 }
 
                 plugFrame += blockNow;
-                if (seen == Volatile.Read(ref generation)) Volatile.Write(ref produced, Math.Max(0, plugFrame - latency));
+                if (seen == Volatile.Read(ref generation)) Volatile.Write(ref produced, Math.Max(validFrom, plugFrame - latency));
             }
         }
         catch (Exception ex)

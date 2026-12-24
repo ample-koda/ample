@@ -46,7 +46,7 @@ composition "my-song" { ample 3  tempo 92  master-seed 424242 }
 features { quality off  credits off  signing off  secrets on  lyrics on  git-mirror off  assist diff }
 
 drums drums at 1 for 16 as "beat A" {
-  kit kit/tape
+  kit ample-circuit
   pattern beat-A
   bars 16
 }

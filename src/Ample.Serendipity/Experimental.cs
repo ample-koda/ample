@@ -9,9 +9,9 @@ public static class Experimental
 {
     /// <summary>Gets a value indicating whether this build has Perform.</summary>
 #if EXPERIMENTAL
-    public const bool Perform = true;
+    public static bool Perform => true;
 #else
-    public const bool Perform = false;
+    public static bool Perform => false;
 #endif
 
     /// <summary>The titles of the settings of Perform; a build without it does not list them.</summary>

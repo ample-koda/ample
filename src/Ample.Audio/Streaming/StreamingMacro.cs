@@ -33,6 +33,75 @@ internal sealed class MacroStream : ISeekableInstrument, IFloatInstrument
     private readonly float[] sumLeft = new float[Ring], sumRight = new float[Ring];
     private long summed;
 
+    // the voices a keyboard plays (plan M25), beside those of the take: as many as the block has, each struck in turn
+    private readonly System.Collections.Concurrent.ConcurrentQueue<(int Pitch, int Velocity)> keys = new();
+    private MacroRenderer.VoiceRun[] hands = [];
+    private long[] quiet = [];   // the samples a hand voice has been silent since its key went up; -1 while it is not played at all
+    private float[][] handLeft = [], handRight = [];
+    private int nextHand;
+    private const float Silent = 1e-5f;
+    private const long RestAfter = MacroRenderer.ModuleRate / 2;
+
+    /// <summary>Makes this twin play by hand only: the voices of the take (a module that runs free) stop, and the keys have the voices of the block.</summary>
+    internal void ByHand()
+    {
+        if (silent) return;
+        Array.Clear(runs);
+        int voices = MacroRenderer.VoicesOf(knobs, cv);
+        hands = [.. Enumerable.Range(0, voices).Select(v => new MacroRenderer.VoiceRun(knobs, cv, [], v, rate, seed, userData, byHand: true))];
+        quiet = [.. Enumerable.Repeat(-1L, voices)];
+        handLeft = [.. hands.Select(_ => new float[Ring])];
+        handRight = [.. hands.Select(_ => new float[Ring])];
+    }
+
+    // the keys since the last call: at the next block of the module
+    private void TakeKeys()
+    {
+        while (keys.TryDequeue(out (int Pitch, int Velocity) key))
+        {
+            if (key.Velocity == 0)
+            {
+                foreach (MacroRenderer.VoiceRun hand in hands)
+                {
+                    if (hand.Key == key.Pitch) hand.Up();
+                }
+
+                continue;
+            }
+
+            hands[nextHand].Down(key.Pitch, key.Velocity);
+            quiet[nextHand] = 0;
+            nextHand = (nextHand + 1) % hands.Length;
+        }
+    }
+
+    // the hand voices up to a place of the module, each into its own ring; one that has rung out passes the blocks without playing them
+    private void FillHands(long target)
+    {
+        for (int v = 0; v < hands.Length; v++)
+        {
+            MacroRenderer.VoiceRun hand = hands[v];
+            while (hand.Pos < target)
+            {
+                if (quiet[v] < 0) hand.Rest();
+                else hand.Step();
+                float loudest = 0;
+                for (int i = 0; i < hand.Count; i++)
+                {
+                    long at = hand.Start + i;
+                    if (at < 0) continue;
+                    handLeft[v][at & Mask] = hand.Left[i];
+                    handRight[v][at & Mask] = hand.Right[i];
+                    loudest = Math.Max(loudest, Math.Max(Math.Abs(hand.Left[i]), Math.Abs(hand.Right[i])));
+                }
+
+                if (quiet[v] < 0) continue;
+                quiet[v] = hand.Key >= 0 || loudest > Silent ? 0 : quiet[v] + hand.Count;
+                if (quiet[v] > RestAfter) quiet[v] = -1;
+            }
+        }
+    }
+
     private MacroStream(MacroRenderer.Knobs knobs, List<MacroRenderer.Slot>[] plan, Func<int, byte[]?>? userData, ulong seed, int rate, int length, bool silent, double gain)
     {
         this.knobs = knobs;
@@ -126,6 +195,7 @@ internal sealed class MacroStream : ISeekableInstrument, IFloatInstrument
     /// <inheritdoc/>
     public void RenderFloat(Span<float> interleaved, int frames, int channels)
     {
+        TakeKeys();
         int done = 0;
         while (done < frames)
         {
@@ -170,11 +240,17 @@ internal sealed class MacroStream : ISeekableInstrument, IFloatInstrument
     public long Position { get; private set; }
 
     /// <inheritdoc/>
-    public bool NoteOn(int pitch, int velocity) => false;
+    public bool NoteOn(int pitch, int velocity)
+    {
+        if (hands.Length == 0) return false;   // only a twin that is played by hand
+        keys.Enqueue((Math.Clamp(pitch, 0, 127), Math.Clamp(velocity, 1, 127)));
+        return true;
+    }
 
     /// <inheritdoc/>
     public void NoteOff(int pitch)
     {
+        if (hands.Length > 0) keys.Enqueue((Math.Clamp(pitch, 0, 127), 0));
     }
 
     /// <inheritdoc/>
@@ -256,6 +332,7 @@ internal sealed class MacroStream : ISeekableInstrument, IFloatInstrument
                 }
             }
 
+            FillHands(step);
             for (long at = summed; at < step; at++)
             {
                 float l = 0.0f, r = 0.0f;
@@ -264,6 +341,12 @@ internal sealed class MacroStream : ISeekableInstrument, IFloatInstrument
                     if (runs[v] is null) continue;
                     l += voiceLeft[v][at & Mask];
                     r += voiceRight[v][at & Mask];
+                }
+
+                for (int v = 0; v < hands.Length; v++)
+                {
+                    l += handLeft[v][at & Mask];
+                    r += handRight[v][at & Mask];
                 }
 
                 sumLeft[at & Mask] = l;
@@ -277,6 +360,7 @@ internal sealed class MacroStream : ISeekableInstrument, IFloatInstrument
     /// <inheritdoc/>
     public void Render(Span<int> interleaved, int frames, int channels)
     {
+        TakeKeys();
         int done = 0;
         while (done < frames)
         {

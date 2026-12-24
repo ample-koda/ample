@@ -39,6 +39,7 @@ public sealed partial class SongDocument
     /// <returns>The project path of the new file, or null when nothing was done.</returns>
     public string? ExtractDrumVoices(string block)
     {
+        if (Refused("Extract the voices")) return null;
         string text = editor.Text;
         AmpleDocument model = Parsed is not null && checkedText == text ? Parsed : session.Parse(text);
         if (model.Blocks.FirstOrDefault(b => b.Name == block && b.Type == "drum-voice") is not { } node) return null;

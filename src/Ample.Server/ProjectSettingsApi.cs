@@ -1,6 +1,7 @@
 using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using Ample.Audio.IO;
 using Ample.Core.Abstractions;
 using Ample.Storage.BlackBox;
 using Ample.Storage.Projects;
@@ -33,8 +34,20 @@ internal static class ProjectSettingsApi
     {
         ProjectManifest m = await ReadManifest(s, c.RequestAborted);
         FirstRunSettings first = m.Settings.FirstRun;
+        string? start = c.Request.HasJsonContentType() && c.Request.ContentLength != 0 ? Opt(await Body(c), "start") : null;
+        if (start is not (null or "demo" or SongTemplates.BeatId)) throw new AmpleException("AMP5285", "A new project starts with demo or beat.");
+        // the Beat of the first start: only for a project that was made just now, and only once (a second call finds the song)
+        string? beat = null;
+        if (start == SongTemplates.BeatId && first.Origin == "new")
+        {
+            beat = SongTemplates.BeatId + ".amplet";
+            if (first.Pending && !File.Exists(ProjectPath.Resolve(s.Fs, s.Root, beat))) await CreateSongAsync(s, SongTemplates.BeatId, SongTemplates.BeatId, c.RequestAborted);
+            if (!File.Exists(ProjectPath.Resolve(s.Fs, s.Root, beat))) beat = null;
+        }
+
         if (first.Pending) await s.Bus.ExecuteAsync(new SetSettingsCommand(m.Settings with { FirstRun = first.Completed(DateTimeOffset.UtcNow) }), c.RequestAborted);
         bool demo = first.Origin == "new" && File.Exists(Path.Combine(s.Root, Ample.Storage.Projects.DemoSongRules.FileName));
+        if (beat is not null) return Ok(new { pending = false, origin = first.Origin, open = beat, play = false });
         return Ok(new { pending = false, origin = first.Origin, open = demo ? Ample.Storage.Projects.DemoSongRules.FileName : null, play = demo });
     }
 
@@ -65,7 +78,7 @@ internal static class ProjectSettingsApi
     internal static async Task<IResult> SaveSettings(ProjectSession s, HttpContext c)
     {
         JsonElement b = await Body(c);
-        ProjectManifest m = ProjectFile.Parse(await File.ReadAllTextAsync(Path.Combine(s.Root, ProjectLayout.AmpleFolder, ProjectLayout.ProjectFile), c.RequestAborted));
+        ProjectManifest m = await ProjectFile.LoadAsync(Path.Combine(s.Root, ProjectLayout.AmpleFolder, ProjectLayout.ProjectFile), c.RequestAborted);
         ProjectSettings old = m.Settings;
         BlackBoxSettings bb = new(
             b.TryGetProperty("blackBoxBudget", out JsonElement budget) ? budget.GetInt64() : old.BlackBox.BudgetBytes,
@@ -180,8 +193,22 @@ internal static class ProjectSettingsApi
             safePlugins = safeJson.ValueKind == JsonValueKind.True;
         }
 
+        string? workflow = old.Workflow;
+        if (b.TryGetProperty("workflow", out JsonElement workflowJson))
+        {
+            // how the Studio is laid out for this project: "ample", "nectar", or null for no preference
+            if (workflowJson.ValueKind is not (JsonValueKind.String or JsonValueKind.Null)
+                || (workflowJson.ValueKind == JsonValueKind.String && ProjectWorkflows.Known(workflowJson.GetString()) is null))
+            {
+                throw new AmpleException("AMP5285", "The workflow of a project is ample, nectar or null.");
+            }
+
+            workflow = workflowJson.ValueKind == JsonValueKind.Null ? null : workflowJson.GetString();
+        }
+
         ProjectSettings next = old with
         {
+            Workflow = workflow,
             SafePluginMode = safePlugins,
             BuildParallelism = parallelism,
             BlackBox = bb,
@@ -229,7 +256,7 @@ internal static class ProjectSettingsApi
     internal static async Task<IResult> SaveAutoCheckpoint(ProjectSession s, HttpContext c)
     {
         JsonElement b = await Body(c);
-        ProjectManifest m = ProjectFile.Parse(await File.ReadAllTextAsync(Path.Combine(s.Root, ProjectLayout.AmpleFolder, ProjectLayout.ProjectFile), c.RequestAborted));
+        ProjectManifest m = await ProjectFile.LoadAsync(Path.Combine(s.Root, ProjectLayout.AmpleFolder, ProjectLayout.ProjectFile), c.RequestAborted);
         AutoCheckpointSettings old = m.Settings.AutoCheckpoint;
         AutoCheckpointSettings next = new(b.TryGetProperty("enabled", out JsonElement e) ? e.GetBoolean() : old.Enabled, b.TryGetProperty("minutes", out JsonElement mi) ? mi.GetInt32() : old.Minutes);
         if (!AutoCheckpointSettings.Steps.Contains(next.Minutes))
@@ -246,7 +273,7 @@ internal static class ProjectSettingsApi
     /// <returns>The answer.</returns>
     internal static IResult GetSettings(ProjectSession s)
     {
-        ProjectManifest m = ProjectFile.Parse(File.ReadAllText(Path.Combine(s.Root, ProjectLayout.AmpleFolder, ProjectLayout.ProjectFile)));
+        ProjectManifest m = ProjectFile.Load(Path.Combine(s.Root, ProjectLayout.AmpleFolder, ProjectLayout.ProjectFile));
         (bool Project, bool Server, string Source) braveStatus = AiService.BraveKeyStatus(s.Library.Home, m.Id);
         return Ok(new
         {
@@ -263,6 +290,15 @@ internal static class ProjectSettingsApi
             cores = Ample.Engine.Engine.BuildParallelism.Cores,
             ai = m.Settings.Ai,
             safePluginMode = m.Settings.SafePluginMode,
+            workflow = m.Settings.Workflow,
+            language = new   // the layers a parse of a song of this project reads, for a Studio that has only a mirror of the project
+            {
+                capabilities = m.Settings.Capabilities,
+                limits = m.Settings.Limits,
+                experimental = s.ExperimentalAllowed ? m.Settings.Experimental : [],
+                strict = m.Settings.Strict,
+                observation = m.Settings.Observation,
+            },
             braveSearchKeyStoreAvailable = OperatingSystem.IsWindows(),
             braveSearchKeyConfigured = braveStatus.Source != "none",
             braveSearchProjectKey = braveStatus.Project,

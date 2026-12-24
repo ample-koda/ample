@@ -1,0 +1,6 @@
+1  comment:# bake and lock flags.
+2  keyword:composition string:"demo" keyword:ample number:1 keyword:tempo number:92 keyword:master-seed number:424242
+3  type:mood-scene variable+declaration:w keyword:lock
+4  property:direction string:"a rainy evening"
+6  type:ai-voice variable+declaration:v keyword:bake
+7  keyword:from variable:w property:style operator:-> property:style

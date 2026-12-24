@@ -135,6 +135,7 @@ public static class ShortcutSheet
             "roll" => "Piano roll",
             "arrangement" => "Arrangement",
             "playlist" => "Playlist",
+            "rack" => "Channel rack",
             { } other => other,
             null when command.BoardOnly => "Block board",
             null when command.EditorOnly => "Code editor",

@@ -12,10 +12,8 @@ export function parseGrid(text) {
   return out;
 }
 
-/** The pattern a fill of the catalogue says ("snare:xxxx on the last bar" -> the grid before the words), or '' when the fill is only words. */
-export function fillGridOf(text) {
-  return parseGrid(String(text ?? '').split(/\s+/).filter((w, i, all) => { const stop = all.findIndex((x) => !/^([A-Za-z][\w-]*:|@)/.test(x)); return stop < 0 || i < stop; }).join(' '));
-}
+/** The voices of the grid a fill of the catalogue starts with ("snare:xxxx on the last bar" -> the grid before the words); none when the fill is only words. */
+export const fillGridOf = (text) => parseGrid(text);
 
 // what a kit may call a voice of the catalogue, best first
 const ALIASES = {
@@ -37,7 +35,7 @@ const ALIASES = {
 
 /** For each voice of the beat the voice of the kit that plays it: the same name first, then a likely alternative; null when the kit has nothing that fits. */
 export function mapVoices(beatVoices, kitVoices) {
-  const kit = new Map(kitVoices.map((v) => [String(v).toLowerCase(), v]));
+  const kit = new Map([...kitVoices].reverse().map((v) => [String(v).toLowerCase(), v]));   // the first of two spellings counts
   const result = {};
   for (const voice of beatVoices) {
     const wanted = ALIASES[voice] ?? [voice];

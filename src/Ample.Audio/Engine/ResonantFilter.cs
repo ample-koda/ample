@@ -72,11 +72,11 @@ internal static class ResonantFilter
     {
         int[] y = new int[x.Length];
         double k = 1 / QOf(resonance), ic1 = 0, ic2 = 0;
+        Coefficients c = new(rate, unit);
         for (int i = 0; i < x.Length; i++)
         {
-            if (resonances is not null) k = 1 / QOf(resonances[i] / unit);
-            double g = EngineMath.Tan(Math.PI * Math.Min(cutoffs[i] / unit, rate * 0.45) / rate);
-            double a1 = 1 / (1 + (g * (g + k))), a2 = g * a1, a3 = g * a2;
+            if (resonances is not null) k = c.K(resonances[i]);
+            (double a1, double a2, double a3) = c.At(cutoffs[i], k);
             double v3 = x[i] - ic2, v1 = (a1 * ic1) + (a2 * v3), v2 = ic2 + (a2 * ic1) + (a3 * v3);
             ic1 = (2 * v1) - ic1;
             ic2 = (2 * v2) - ic2;
@@ -108,11 +108,11 @@ internal static class ResonantFilter
     {
         double[] y = new double[x.Length];
         double k = 1 / QOf(resonance), ic1 = 0, ic2 = 0;
+        Coefficients c = new(rate, unit);
         for (int i = 0; i < x.Length; i++)
         {
-            if (resonances is not null) k = 1 / QOf(resonances[i] / unit);
-            double g = EngineMath.Tan(Math.PI * Math.Min(cutoffs[i] / unit, rate * 0.45) / rate);
-            double a1 = 1 / (1 + (g * (g + k))), a2 = g * a1, a3 = g * a2;
+            if (resonances is not null) k = c.K(resonances[i]);
+            (double a1, double a2, double a3) = c.At(cutoffs[i], k);
             double v3 = x[i] - ic2, v1 = (a1 * ic1) + (a2 * v3), v2 = ic2 + (a2 * ic1) + (a3 * v3);
             ic1 = (2 * v1) - ic1;
             ic2 = (2 * v2) - ic2;
@@ -120,5 +120,42 @@ internal static class ResonantFilter
         }
 
         return y;
+    }
+
+    // the coefficients of one sample, worked out again only when what they are made of changes (plan D step 10, the filter memo): a cutoff
+    // or a resonance holds for thousands of samples (a fixed value, or a curve in hundredths), and Tan and Pow are the most of the loop's
+    // time. The same inputs give the same doubles (EngineMath is deterministic), so the bytes are those of the work done every sample; the
+    // key is everything the values are made of: the cutoff and k here, the rate and the unit for the whole call
+    private struct Coefficients(int rate, double unit)
+    {
+        private int cutoff = int.MinValue, resonance = int.MinValue;
+        private double k = double.NaN, a1, a2, a3, kOfResonance;
+
+        public double K(int resonanceUnits)
+        {
+            if (resonanceUnits != resonance)
+            {
+                resonance = resonanceUnits;
+                kOfResonance = 1 / QOf(resonanceUnits / unit);
+            }
+
+            return kOfResonance;
+        }
+
+        public (double A1, double A2, double A3) At(int cutoffUnits, double kNow)
+        {
+            // the cutoff starts below any cutoff and k as NaN, so the first sample always works them out; k is compared by its bits
+            if (cutoffUnits != cutoff || BitConverter.DoubleToInt64Bits(kNow) != BitConverter.DoubleToInt64Bits(k))
+            {
+                cutoff = cutoffUnits;
+                k = kNow;
+                double g = EngineMath.Tan(Math.PI * Math.Min(cutoffUnits / unit, rate * 0.45) / rate);
+                a1 = 1 / (1 + (g * (g + kNow)));
+                a2 = g * a1;
+                a3 = g * a2;
+            }
+
+            return (a1, a2, a3);
+        }
     }
 }

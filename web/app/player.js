@@ -108,8 +108,11 @@ export function playerSpectrum(count) {
 export const playerState = () => ({
   take: externalPlaying() ? externalPlaying().take() : current ? current.takeId : null,
   auditionBlock,
+  songPreview: Boolean(current?.songPreview) && !externalPlaying(),   // the song, made by the browser and not by the build
+  peaks: externalPlaying() ? null : current?.peaks ?? null,
   source: current?.filePath || null,
   playing: (!audio.paused && !audio.ended) || !!externalPlaying(),
+  timed: !externalPlaying() || Boolean(externalPlaying().time),   // whether `time` is the place of what plays
   loading: pendingPlay?.takeId || externalLoading(),
   time: externalPlaying()?.time ? externalPlaying().time() : audio.currentTime || 0,   // an external player (the Fuse chain) may tell where its loop is, so the step-pattern effects follow it
   duration: externalPlaying()?.duration ? externalPlaying().duration() : Number.isFinite(audio.duration) ? audio.duration : 0,
@@ -207,7 +210,11 @@ export async function playProjectFile(path) {
   try { await audio.play(); } catch (error) { toast(`Playback failed: ${error.message || error}`); try { error.toasted = true; } catch {} throw error; }
 }
 
-export async function playTransient(blob) {
+/**
+ * Plays a sound that is no take. from: the second it starts at; song: it is the whole song as the browser made it (a preview, not the build); peaks: the loudness of every block in it, by its
+ * name (soundPeaks), for the meters of the mixer.
+ */
+export async function playTransient(blob, from = 0, { song = false, peaks = null } = {}) {
   const activeLoopRegion = loopRegion;
   const activeLoop = audio.loop;
   stop();
@@ -216,7 +223,7 @@ export async function playTransient(blob) {
   const version = ++loadVersion;
   if (transientUrl) URL.revokeObjectURL(transientUrl);   // each local preview re-render makes a new blob; without this the old one leaked every time a slider changed
   transientUrl = URL.createObjectURL(blob);
-  current = { takeId: 'audition', dataId: null };
+  current = { takeId: 'audition', dataId: null, songPreview: song, peaks };
   const wait = eventOrCancel(audio, ['loadedmetadata'], ['error'], () => new Error('The preview audio could not be loaded.'));
   cancelTransientLoad = wait.cancel;
   audio.src = transientUrl;
@@ -226,6 +233,7 @@ export async function playTransient(blob) {
   if (!loaded || version !== loadVersion) return false;
   await prepareMeterAudio();
   if (version !== loadVersion) return false;
+  if (from > 0) audio.currentTime = Number.isFinite(audio.duration) ? Math.min(from, audio.duration) : from;
   await audio.play();
   return true;
 }
@@ -275,25 +283,28 @@ export const setLoopRegion = (region) => {
 export const currentTake = () => (current ? current.takeId : null);
 
 /** Downloads a take. A fetch (not a plain link) so that a refusal, like a missing ffmpeg for MP3, is shown as a message instead of the browser's "no file". */
-export async function download(takeId, format) {
+/** Hands a take to the browser as a file; gives whether that worked (the reason is said here). */
+export async function download(takeId, format, name = takeId) {
   try {
     const r = await fetch(`/api/takes/${encodeURIComponent(takeId)}/download?format=${encodeURIComponent(format)}`, { headers: { 'X-Ample-Token': getToken() } });
     if (!r.ok) {
       let p = {};
       try { p = await r.json(); } catch { /* not JSON */ }
       toast(p.detail || p.title || `The download failed (${r.status}).`);
-      return;
+      return false;
     }
     const url = URL.createObjectURL(await r.blob());
     const link = document.createElement('a');
     link.href = url;
-    link.download = `${takeId}.${format}`;
+    link.download = `${name}.${format}`;
     document.body.append(link);
     link.click();
     link.remove();
     setTimeout(() => URL.revokeObjectURL(url), 10000);
+    return true;
   } catch (e) {
     toast(`The download failed: ${e.message}`);
+    return false;
   }
 }
 

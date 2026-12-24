@@ -92,12 +92,14 @@ public sealed class PhysicalTuningPinTests : IDisposable
     [Theory]
     [InlineData(1)]
     [InlineData(2)]
+    [Trait("Speed", "Slow")]
     public async Task An_old_song_plays_the_samples_of_0_2_2(int version)
     {
         foreach (string model in PhysicalTuning.Models) Assert.Equal((model, LegacyPins[model]), (model, await PinAsync(model, version, null)));
     }
 
     [Fact]
+    [Trait("Speed", "Slow")]
     public async Task An_ample_3_block_with_the_legacy_word_plays_the_samples_of_0_2_2_and_one_without_plays_the_exact_tuning()
     {
         foreach (string model in PhysicalTuning.Models)

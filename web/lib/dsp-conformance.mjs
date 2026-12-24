@@ -128,6 +128,8 @@ export const OFFLINE_LIMITS_DB = {
   'mda-epiano': -150, 'mda-epiano~tremolo': -150, 'mda-epiano~bright-few-voices': -150, 'mda-epiano~off': -150,
   // the mda-dx10 twin too
   'mda-dx10': -150, 'mda-dx10~organ-vibrato': -150, 'mda-dx10~knobs': -150, 'mda-dx10~off': -150,
+  // the opl twin is the chip of the tracker core: zero difference
+  opl: -150, 'opl~organ-depths': -150, 'opl~operators': -150, 'opl~bytes-few-voices': -150, 'opl~off': -150, 'opl~bend-notes': -150,
   'piano~gain': -9, 'piano~gain-flat': -9, 'piano~gain-curve': -9, 'sequencer~gain': -200, 'sequencer~gain-flat': -200, 'sequencer~gain-curve': -200,
   // a bend with the notes (#2789): the bend step of the song twins (pitch-bend.mjs) against PitchBend of the build, measured + 3 dB
   'bass~bend': -236.7, 'bass~bend-notes': -235.6, 'macro~bend': -226.9, 'macro~bend-notes': -228.6, 'modal~bend': -211.8, 'mda-epiano~bend': -228.3,
@@ -191,6 +193,10 @@ export const OFFLINE_LIMITS_DB = {
   'synth~nectar-dc-block': -80, 'synth~nectar-note-start': -80, 'synth~nectar-curves': -80,
   'synth~nectar-svf': -80, 'synth~nectar-fast': -80,
   'synth~nectar-note-end': -80, 'synth~nectar-env-law': -80,
+  // what a new note does, the loop of a held key and a tuning (B26); not measured yet: the first run of vectors-sync shows them
+  'synth~new-note-cut': -80, 'synth~new-note-off': -80, 'synth~new-note-fade': -80, 'synth~tuning': -80,
+  'sampler~sustain-loop': -150, 'sampler~sustain-loop-alone': -150, 'sampler~new-note-cut': -150, 'sampler~new-note-fade': -150,
+  'sampler~duplicate-cut': -150, 'sampler~duplicate-off': -150, 'sampler~tuning': -150,
   'sampler~zones': -150, 'sampler~fit-resample': -150, 'sampler~fit-keep-pitch': -150, 'sampler~region-reverse': -150,
   'sampler~loop-forward': -150, 'sampler~loop-backward': -150, 'sampler~slices': -150, 'sampler~slices-points': -150,
   'sampler~release-sample': -150, 'sampler~choke-self': -150, 'sampler~amp-envelope': -150, 'sampler~mod-targets': -150,
@@ -200,6 +206,8 @@ export const OFFLINE_LIMITS_DB = {
   'chorus~deep': -74, 'volume~auto': -75, 'volume~fader-nectar': -70.8, 'volume~fader-fixed': -58.9,   // measured -73.8 and -61.9 dB, + 3 (batch 12, 2026-12-08)
   // the fader of a bus and a mixer (#2174), measured -73.8, -63.5, -68.0 and -79.0 dB against the CLI of b0bf3779a, + 3
   'bus~fader-nectar': -70.8, 'bus~fader-fixed': -60.5, 'mixer~fader-fixed': -65, 'mixer~fader-linear': -76,
+  // the level and pan of one input as a curve, measured -75.9 and -65.4 dB (Nectar, 2026-12-23), + 3
+  'mixer~channel-curve': -72.9, 'bus~channel-curve': -62.4,
   'volume~fadeout': -75, 'volume~fadein': -75,
   'volume~lfo': -70, 'volume~fractional': -68, 'delay~odd': -75,
   'filter~highpass': -54, 'filter~sweep': -66, 'filter~resonant': -86, 'filter~slope24': -86, 'pan~lfo': -78, 'pan~auto': -78,
