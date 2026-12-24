@@ -97,7 +97,7 @@ public sealed class TrackerCacheTests(ITestOutputHelper output) : IDisposable
         }
     }
 
-    [Fact]
+    [FfmpegFact]
     public void A_small_packed_sound_that_unpacks_past_the_limit_is_refused()
     {
         byte[] flac = File.ReadAllBytes(Path.Combine(TrackerSongs.Folder, "samples", "tick.flac"));

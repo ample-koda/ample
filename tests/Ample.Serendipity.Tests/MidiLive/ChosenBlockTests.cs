@@ -55,6 +55,9 @@ public sealed class ChosenBlockTests
     private static LiveSound On(string block, int program) =>
         new(new BlockNode { Type = "gm", Name = block, RawName = block }, new LiveSoundFontChoice("pack:musescore-general", 0, program, false), block);
 
+    // with the General MIDI pack, whatever this machine has: another test that plays without it says so for the whole process
+    private static TakeSounds Sounds(int own) => new(own) { Font = s => LiveSounds.Written(s, packMissing: false) };
+
     private static async Task With(string text, Action<SongDocument> test)
     {
         string folder = Path.Combine(Path.GetTempPath(), "ample-chosen-" + Guid.NewGuid().ToString("N")[..8]);
@@ -312,7 +315,7 @@ public sealed class ChosenBlockTests
     public Task A_take_kept_in_an_empty_song_brings_its_sound_and_the_board_shows_it() => With(Empty, doc =>
     {
         KeptPart part = new(LiveTarget.Melody, null, [new KeptNote(0, 1, 60, 100)], [], 0, 4, false) { Sound = TakenSound.Of(On("strings", 49)) };
-        TakeSounds sounds = new(124) { From = "first.amplet" };
+        TakeSounds sounds = Sounds(124) with { From = "first.amplet" };
         TakeWritten written = new(null, null, [], []);
         Checked(doc, () => written = doc.KeepTake([part], false, 2, null, sounds));
         Assert.Null(written.Error);
@@ -343,16 +346,24 @@ public sealed class ChosenBlockTests
     }
 
     [Fact]
+    public void Without_the_General_MIDI_pack_a_take_says_the_built_in_sound_that_was_heard()
+    {
+        LiveSound never = new(null, new LiveSoundFontChoice(GmVoice.DefaultFile, 0, 113, false), "never played in a test");
+        Assert.Equal(("built-in piano", string.Empty), (LiveSounds.Written(never, packMissing: true).Name, LiveSounds.Written(never, packMissing: true).File));
+        Assert.Equal((GmVoice.DefaultFile, 113), (LiveSounds.Written(never, packMissing: false).File, LiveSounds.Written(never, packMissing: false).Program));
+    }
+
+    [Fact]
     public void What_the_take_remembers_counts_and_a_block_that_is_gone_is_said()
     {
         SpecData spec = Ample.Docs.SpecRoot.At(global::Ample.Testing.RepoRoot.Folder).LoadSpecData();
         AmpleDocument song = Parser.Parse(Song, spec);
         TakeWriter writer = new(t => Parser.Parse(t, spec), spec);
-        TakeSounds sounds = new(124);
+        TakeSounds sounds = Sounds(124);
         KeptPart part = new(LiveTarget.Melody, null, [new KeptNote(0, 1, 60, 100)], [], 0, 4, false) { Sound = TakenSound.Of(On("strings", 48)) };
         Assert.Equal("strings", sounds.Of(song, part).Block);
         // the own sound of the moment it was played, not the one of now
-        Assert.Equal((null, 124), Own(new TakeSounds(0).Of(song, part with { Sound = TakenSound.Of(Phone) })));
+        Assert.Equal((null, 124), Own(Sounds(0).Of(song, part with { Sound = TakenSound.Of(Phone) })));
         KeptPart gone = part with { Sound = TakenSound.Of(On("violins", 40)) };
         (_, TakePlan plan) = writer.PlanOf(song, gone, null, null, sounds);
         Assert.Equal(("Violin > mix", null), (plan.Words, plan.Differs));   // the same sound: nothing to warn for

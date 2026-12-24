@@ -253,7 +253,7 @@ public sealed class FuseRealtimeSafetyTests : IAsyncLifetime
             voice.Render(mix, 480);
         });
         Assert.True(stages[^1].Item3.PeakOut > 0, "the chain made sound while it was measured");
-        Assert.Null(allocated);
+        Assert.True(allocated is null, allocated);   // Assert.Null cuts the text off before the buffer and the bytes
     }
 
     [Fact]
@@ -305,7 +305,7 @@ public sealed class FuseRealtimeSafetyTests : IAsyncLifetime
             foreach (float s in mix) peak = Math.Max(peak, Math.Abs(s));
         });
         Assert.True(peak > 0.01, "the voices made sound while they were measured");
-        Assert.Null(allocated);
+        Assert.True(allocated is null, allocated);   // Assert.Null cuts the text off before the buffer and the bytes
     }
 
     [Fact]

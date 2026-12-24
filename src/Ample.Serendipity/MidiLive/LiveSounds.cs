@@ -169,12 +169,18 @@ public static class LiveSounds
     /// <summary>The sound of a font as a <c>gm</c> block writes it, at the level it was heard.</summary>
     /// <param name="sound">A sound with a font.</param>
     /// <returns>The font; without a gain when it was not played since the Studio started.</returns>
-    public static TakeFont Written(LiveSound sound)
+    public static TakeFont Written(LiveSound sound) => Written(sound, noPack);
+
+    /// <summary>The same, told whether the General MIDI pack is missing (a test says it, so it does not depend on what other tests played).</summary>
+    /// <param name="sound">A sound with a font.</param>
+    /// <param name="packMissing">Whether the pack could not be read.</param>
+    /// <returns>The font.</returns>
+    internal static TakeFont Written(LiveSound sound, bool packMissing)
     {
         ArgumentNullException.ThrowIfNull(sound);
         LiveSoundFontChoice font = sound.Font ?? throw new ArgumentException("The sound has no font.", nameof(sound));
         bool known = Heard.TryGetValue(font, out (int Program, double Gain) heard);
-        if (!known && noPack && font.File == GmVoice.DefaultFile) return new TakeFont(font.Drum ? "built-in drums" : "built-in piano", string.Empty, 0, 0, font.Drum);
+        if (!known && packMissing && font.File == GmVoice.DefaultFile) return new TakeFont(font.Drum ? "built-in drums" : "built-in piano", string.Empty, 0, 0, font.Drum);
         int program = known ? heard.Program : font.Program;
         string name = font.Drum ? "General MIDI kit" : font.File == GmVoice.DefaultFile ? GmPrograms.NameOf(program) : sound.Name;
         return new TakeFont(name, font.File, font.Bank, program, font.Drum, known ? heard.Gain : null);
