@@ -31,7 +31,7 @@ public sealed class PropertiesPanelKeptTests
     }
 
     // waits until the check of the newest text has run
-    private static void Settle(SongDocument doc) => WpfThread.PumpUntil(() => doc.ParsedRevision == doc.Revision && !doc.IsChecking, 0, 60_000);
+    private static void Settle(SongDocument doc) => WpfThread.PumpUntilChecked(doc);
 
     private static BlockNode Node(SongDocument doc, string name) => doc.Parsed!.Blocks.First(b => b.Name == name);
 
