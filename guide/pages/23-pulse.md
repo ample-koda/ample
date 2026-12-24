@@ -38,7 +38,7 @@ Several settings go on the same line:
 settings { pulse.mode dynamic pulse.lead 2 pulse.tail 8 pulse.keep on }
 ```
 
-For a whole project, open **Tools**, then **Project settings**. The Pulse rows there are the defaults for every song in the project. They are saved in `.ample/project.json`, with the same names without `pulse.`:
+For a whole project, open **Tools**, then **Project settings**, and open **Advanced** at the bottom (it is closed at first). The Pulse settings there have plain names and are the defaults for every song in the project. They are saved in `.ample/project.json`, with the same names without `pulse.`:
 
 ```
 "settings": {

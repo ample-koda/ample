@@ -60,7 +60,7 @@ public sealed class TypingKeysUiTests
     [RealInputUiFact]
     public void Z_is_a_letter_in_the_search_box_and_in_the_code() => InSong(studio =>
     {
-        AutomationElement search = studio.WaitFor("Search Solution Explorer");
+        AutomationElement search = studio.WaitFor("Search Project");
         studio.FocusForKeys(search);
         studio.WhileHeld(VirtualKeyShort.KEY_Z, () =>
         {

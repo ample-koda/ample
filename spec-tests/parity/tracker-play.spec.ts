@@ -186,6 +186,14 @@ test('X-05 @audio an edit and a mute while it plays leave no gap, and the song s
     };
     look();
   });
+  // the player begins with 46 ms ahead and takes more after a piece that came too late, so a busy machine can have a gap in the first moments:
+  // the counting begins after a second without one, and from there on every gap is of the edit or the mute
+  await expect.poll(() => page.evaluate(async () => {
+    const w = window as any, before = w.tkGaps;
+    await new Promise((r) => setTimeout(r, 1000));
+    return w.tkGaps - before;
+  }), { timeout: 15_000 }).toBe(0);
+  await page.evaluate(() => { (window as any).tkGaps = 0; });
   await at(page, 15, 4);
   await keys(page, 'z');
   await becomesRow(file, 15, '4 C-4 01');

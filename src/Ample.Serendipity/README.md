@@ -16,7 +16,7 @@ The tests are in `tests/Ample.Serendipity.Tests` (`dotnet test tests/Ample.Seren
 ## What it has
 
 - Documents: one tab per file; songs have the views Blocks, Source, Arrangement, Piano roll and Mixer (one text, one undo history).
-- Panels: Solution Explorer, Toolbox (block types and components), Properties, Error List. They can be hidden from the View menu,
+- Panels: Project panel, Toolbox (block types and components), Properties, Error List. They can be hidden from the View menu,
   their size and the window place are kept, and View > Reset window layout puts them back.
 - Components: the Toolbox lists the components a song sees, those of the project's `.amplec` files and the built-in ones, with
   every version; adding one writes the import and `pinned@version` when needed. Instances show the template of their own version.

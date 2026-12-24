@@ -9,7 +9,7 @@ using Ample.Serendipity.Playback;
 namespace Ample.Serendipity;
 
 /// <summary>
-/// The strip at the bottom of the Solution Explorer that lets a sound be heard before it is used (issue 63): a click on a sound file plays it here, a click on another one plays that
+/// The strip at the bottom of the Project panel that lets a sound be heard before it is used (issue 63): a click on a sound file plays it here, a click on another one plays that
 /// one instead, and no window opens. "Play on click" is the behaviour <c>sound.play</c>. It has a player of its own, so a song that plays goes on. The newest click wins: a sound
 /// that is still being read never starts over a newer one.
 /// </summary>
@@ -42,7 +42,7 @@ internal sealed class SoundAudition : Border
         AutomationProperties.SetAutomationId(name, "SoundAuditionName");
         AutomationProperties.SetAutomationId(onClick, "SoundAuditionOnClick");
         AutomationProperties.SetName(wave, "Waveform of the sound");
-        onClick.ToolTip = "Play a sound file as soon as it is clicked in the Solution Explorer";
+        onClick.ToolTip = "Play a sound file as soon as it is clicked in the Project panel";
         onClick.Click += (_, _) =>
         {
             if (showing) return;

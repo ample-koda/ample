@@ -5,7 +5,7 @@ using System.Windows.Automation.Peers;
 namespace Ample.Serendipity.Tests;
 
 /// <summary>
-/// A row of the Solution Explorer lists for UI Automation only what says more than its own name (2026-12-18: a client that reads the window walks every
+/// A row of the Project panel lists for UI Automation only what says more than its own name (2026-12-18: a client that reads the window walks every
 /// peer after a layout, and three texts per row made the explorer most of the window's peers, a layout pass of up to 3.4 s).
 /// </summary>
 public sealed class ExplorerAutomationTreeTests

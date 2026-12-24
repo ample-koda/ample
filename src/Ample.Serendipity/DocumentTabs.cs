@@ -135,7 +135,7 @@ public sealed class OpenTabState
 }
 
 /// <summary>
-/// The settings of the open files (H1, H4): whether the Studio opens the last project with its tabs on start, whether a single click in the Solution Explorer shows a
+/// The settings of the open files (H1, H4): whether the Studio opens the last project with its tabs on start, whether a single click in the Project panel shows a
 /// preview tab, and the tabs that were open when it closed. The paths are text from a file: they are held to project-relative shapes here and resolved through
 /// <c>ProjectPath.Resolve</c> when they are opened.
 /// </summary>
@@ -147,7 +147,7 @@ public sealed class DocumentSettings
     /// <summary>Gets or sets whether the Studio opens the last project and its tabs on start (on by default).</summary>
     public bool ReopenLast { get; set; } = true;
 
-    /// <summary>Gets or sets whether a single click on a file in the Solution Explorer opens it in a preview tab (as Visual Studio does).</summary>
+    /// <summary>Gets or sets whether a single click on a file in the Project panel opens it in a preview tab (as Visual Studio does).</summary>
     public bool PreviewTab { get; set; } = true;
 
     /// <summary>The value of <see cref="NewSongView"/> that opens a new song on the block board.</summary>

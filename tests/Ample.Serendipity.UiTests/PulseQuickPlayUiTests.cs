@@ -29,7 +29,7 @@ public sealed class PulseQuickPlayUiTests(ITestOutputHelper output)
         }
         """;
 
-    [UiFact]
+    [UiFact(plays: true)]
     public void Play_in_pulse_quick_through_the_menu_plays_the_song_through_the_segment_engine()
     {
         using StudioApp first = StudioApp.Start();

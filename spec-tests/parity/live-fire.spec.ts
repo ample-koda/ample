@@ -8,6 +8,8 @@ test('a fire block plays a synth through the live chain', async ({ page }) => {
   await openApp(page, { reset: false });
   expect(await page.evaluate(async () => (await import('/app/live-chain.js')).startChain('room'))).toBe(true);
   expect((await page.evaluate(() => import('/app/live-chain.js').then((m) => m.chainState()))).items.find((i: any) => i.id === 'lead').kind).toBe('local');
-  await expect.poll(() => page.evaluate(() => import('/app/live-chain.js').then((m) => m.chainLevels('lead')?.left ?? 0)), { timeout: 20000 }).toBeGreaterThan(0.005);
+  // the note sounds for less than half a second in a loop of 40 s, so the level is asked often: once a second went past it
+  const level = () => page.evaluate(() => import('/app/live-chain.js').then((m) => m.chainLevels('lead')?.left ?? 0));
+  await expect.poll(level, { timeout: 20000, intervals: [50] }).toBeGreaterThan(0.005);
   await page.evaluate(() => import('/app/live-chain.js').then((m) => m.stopChain()));
 });

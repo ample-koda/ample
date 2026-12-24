@@ -3,7 +3,7 @@ using Ample.Language;
 
 namespace Ample.Serendipity.Tests;
 
-/// <summary>The outline under a song file in the Solution Explorer: the blocks read from the text and grouped by type.</summary>
+/// <summary>The outline under a song file in the Project panel: the blocks read from the text and grouped by type.</summary>
 public sealed class SongOutlineTests
 {
     private static readonly SpecData Spec = LoadSpec();

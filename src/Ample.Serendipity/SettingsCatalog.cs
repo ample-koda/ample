@@ -629,7 +629,7 @@ public static partial class SettingsCatalog
             ],
         },
         new("Appearance & layout", "Preview tab on a single click",
-            "A single click on a file in the Solution Explorer shows it in a preview tab (in italics) that the next click replaces; "
+            "A single click on a file in the Project panel shows it in a preview tab (in italics) that the next click replaces; "
             + "a double click or an edit keeps it open.", SettingKind.Toggle, 0, 0,
             s => s.Documents.PreviewTab, (s, v) => s.Documents.PreviewTab = (bool)v),
         new("Controls", "Mouse in the editors",

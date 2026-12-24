@@ -77,7 +77,7 @@ public partial class MainWindow
     private void NameForScreenReaders()
     {
         void Name(DependencyObject element, string name) => System.Windows.Automation.AutomationProperties.SetName(element, name);
-        Name(Explorer, "Solution Explorer");
+        Name(Explorer, "Project panel");
         Name(Toolbox, "Toolbox");
         Name(Properties, "Properties");
         Name(ErrorList, "Error List");
@@ -256,11 +256,17 @@ public partial class MainWindow
                 return;
             }
 
-            if (e.Model is LayoutAnchorable panel) HoldPanel(panel);
+            if (e.Model is LayoutAnchorable panel)
+            {
+                panel.Title = PanelLayout.TitleOf(panel.ContentId, panel.Title);   // a layout saved as "Solution Explorer" opens as "Project", in the same place
+                HoldPanel(panel);
+            }
+
             e.Content = content;
         };
         using StringReader reader = new(xml);
         serializer.Deserialize(reader);
+        if (Panel("explorer") is { } project) project.Title = PanelLayout.TitleOf(project.ContentId, project.Title);   // whatever the file held
     }
 
     /// <summary>Docks again a panel that floats at a place on no screen (a monitor that is not there any more).</summary>

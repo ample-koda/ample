@@ -7,7 +7,7 @@ namespace Ample.Serendipity;
 
 /// <summary>
 /// The commands of the song that both Studios have (plan/nectar/CONTRACTS.md): export as WAV or MP3, save a new version, close the loose windows, and a new song that is there at once
-/// and gets its name at the first save. Every one goes through the path the menu already has: the export window, the project's journal, the rename of the Solution Explorer.
+/// and gets its name at the first save. Every one goes through the path the menu already has: the export window, the project's journal, the rename of the Project panel.
 /// </summary>
 public partial class MainWindow
 {
@@ -179,7 +179,7 @@ public partial class MainWindow
     }
 
     /// <summary>
-    /// The first save of a song without a name: asks for one and renames the file by the way of the Solution Explorer, so songs and the history that name it follow. The text and the
+    /// The first save of a song without a name: asks for one and renames the file by the way of the Project panel, so songs and the history that name it follow. The text and the
     /// steps of Undo stay. Cancel saves nothing.
     /// </summary>
     /// <param name="song">The song.</param>

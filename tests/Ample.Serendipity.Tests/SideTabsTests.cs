@@ -19,7 +19,7 @@ namespace Ample.Serendipity.Tests;
 [Collection("Studio settings (process-wide AMPLE_STUDIO_SETTINGS)")]
 public sealed class SideTabsTests
 {
-    private static readonly string[] Names = ["Solution Explorer", "Source Control", "Toolbox", "Templates", "Outline"];
+    private static readonly string[] Names = ["Project", "Source Control", "Toolbox", "Templates", "Outline"];
 
     [Fact]
     public void The_left_panels_stand_in_one_strip_with_whole_names_and_the_other_panes_keep_their_row() => Check(rig =>
@@ -71,7 +71,7 @@ public sealed class SideTabsTests
         Assert.Equal(Names, Tabs(left).Select(AutomationProperties.GetName));
         Assert.Equal("Toolbox", AutomationProperties.GetName(Tabs(left).Single(t => t.IsSelected)));   // what was in front stays
 
-        // the person had closed the Solution Explorer: the new tab goes beside what is still there, not to the bottom
+        // the person had closed the Project panel: the new tab goes beside what is still there, not to the bottom
         Item(window, "source-control").Parent.RemoveChild(Item(window, "source-control"));
         Item(window, "explorer").Hide();
         Assert.True(window.RestoreDock(window.SerializeDock()!));
@@ -87,13 +87,20 @@ public sealed class SideTabsTests
         Assert.False(SideTabs.IsLeft((ILayoutElement)Item(window, "errors").Parent));
         Assert.False(SideTabs.IsLeft((ILayoutElement)Item(window, "properties").Parent));
         LayoutPanel around = (LayoutPanel)pane.Parent;
-        around.Children.Move(0, around.Children.Count - 1);
+        PutAt(around, pane, around.Children.Count - 1);
         LayoutAnchorablePaneControl shown = Settled(window, pane, Dock.Bottom);
         Assert.Empty(Drawn<SideTabPanel>(shown));
-        around.Children.Move(around.Children.Count - 1, 0);
+        PutAt(around, pane, 0);
         shown = Settled(window, pane, Dock.Left);
         Assert.Single(Drawn<SideTabPanel>(shown));
     });
+
+    // as a drag does it: out, and in at another place (a move inside the list tells nobody that the pane went)
+    private static void PutAt(LayoutPanel around, LayoutAnchorablePane pane, int place)
+    {
+        around.Children.Remove(pane);
+        around.Children.Insert(place, pane);
+    }
 
     [Fact]
     public void Ui_automation_and_the_keyboard_choose_a_tab() => Check(rig =>

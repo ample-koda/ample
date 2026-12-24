@@ -878,7 +878,7 @@ public sealed partial class SongDocument : UserControl, IStudioDocument
         if (await MakeFolderAsync(folder) is { } made) await BrowseFileAsync(block, parameter, accept, owner, made);
     }
 
-    /// <summary>Makes a folder and the folders above it that are missing, each through the same command as the Solution Explorer; null when it may not be made.</summary>
+    /// <summary>Makes a folder and the folders above it that are missing, each through the same command as the Project panel; null when it may not be made.</summary>
     /// <param name="folder">The folder, from the project folder.</param>
     /// <returns>The folder, or null.</returns>
     public async Task<string?> MakeFolderAsync(string folder)

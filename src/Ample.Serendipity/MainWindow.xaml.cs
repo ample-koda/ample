@@ -15,7 +15,7 @@ using Microsoft.Win32;
 namespace Ample.Serendipity;
 
 /// <summary>
-/// The native Studio window, laid out like Visual Studio: the Solution Explorer and the Toolbox on the left, every open file as a document tab in the
+/// The native Studio window, laid out like Visual Studio: the Project panel and the Toolbox on the left, every open file as a document tab in the
 /// middle (a song with its Blocks, Source, Arrangement and Piano roll views), the properties of the chosen block on the right and the problems below,
 /// and Build and play (F5) of the active song with the engine in this process and WASAPI output with a position.
 /// </summary>
@@ -217,7 +217,7 @@ public partial class MainWindow : Window
         Explorer.BlockRequested += (path, block) => _ = GoToBlockAsync(path, block);
         Explorer.PreviewRequested += path => { if (AuditionSound(path)) return; if (settings.Documents.PreviewTab) _ = OpenFileAsync(path, preview: true); };
         Explorer.NewSongRequested += folder => _ = NewSongAsync(folder);
-        WireProject();   // the file actions of the Solution Explorer (MainWindow.Project.cs)
+        WireProject();   // the file actions of the Project panel (MainWindow.Project.cs)
         WireProjectFiles();   // G4, G7, G9 (MainWindow.ProjectFiles.cs)
         WireSourceControl();   // MainWindow.SourceControl.cs
         Properties.ParameterChanged += ApplyPropertyEdit;   // the same path as the controls windows (B12)
@@ -1036,7 +1036,7 @@ public partial class MainWindow : Window
         }
     }
 
-    // a block under a song file in the Solution Explorer: open the song and go to the block's line
+    // a block under a song file in the Project panel: open the song and go to the block's line
     private async Task GoToBlockAsync(string path, string block)
     {
         if (await OpenFileAsync(path) is SongDocument song) song.GoToBlockSource(block);
@@ -1391,7 +1391,7 @@ public partial class MainWindow : Window
         if (shotPath is null || shotQueued || !string.Equals(doc.Path, shotSong, StringComparison.OrdinalIgnoreCase)) return;
         shotQueued = true;
         if (shotBlock is not null) doc.SelectBlock(shotBlock);
-        if (Environment.GetEnvironmentVariable("AMPLE_STUDIO_SHOT_TOOLBOX") == "1") ShowPanel("toolbox");   // a picture of the Toolbox instead of the Solution Explorer
+        if (Environment.GetEnvironmentVariable("AMPLE_STUDIO_SHOT_TOOLBOX") == "1") ShowPanel("toolbox");   // a picture of the Toolbox instead of the Project panel
         if (int.TryParse(Environment.GetEnvironmentVariable("AMPLE_STUDIO_SHOT_TAB"), out int shotTab)) doc.ViewIndex = shotTab;
         if (Environment.GetEnvironmentVariable("AMPLE_STUDIO_SHOT_KEYS") is { Length: > 0 } shotKeys)
         {

@@ -361,13 +361,16 @@ public sealed class UiNamesTests
                     "Write the clip as notes?");
                 // the choices of the snap and the question over chords open from a click
                 CheckNames(session, "RollNectarUiTests.cs", "tune", null, "Piano roll", "1/3 beat, 1/8 T", "Turn into notes and edit");
-                // views, the search of the Solution Explorer and the code belong to the window, not to a panel of the block
-                CheckNames(session, "TypingKeysUiTests.cs", "tune", null, "Playlist", "Source editor", "Search Solution Explorer",
+                // views, the search of the Project panel and the code belong to the window, not to a panel of the block
+                CheckNames(session, "TypingKeysUiTests.cs", "tune", null, "Playlist", "Source editor", "Search Project",
                     "Piano roll in a window", "Blocks", "Cancel");   // a line of the View menu, a tab of the views, and the dialog of a new song
-                // the rack and the roll belong to the window of the sequence, opened from the Solution Explorer
+                // the rack and the roll belong to the window of the sequence, opened from the Project panel
                 CheckNames(session, "ChannelRollUiTests.cs", "beat", null, "Channel rack", "Open the roll…", "Piano roll of lead in a");
-                // the drum window opens from its card
-                CheckNames(session, "NectarGesturesUiTests.cs", "beat", null, "Patterns of beat", "Arrange");
+                // the drum window opens from its card, and the Project panel belongs to the window
+                CheckNames(session, "NectarGesturesUiTests.cs", "beat", null, "Patterns of beat", "Arrange", "Project");
+                // the transport bar, the menu of the mixer, the views and the window of the synth
+                CheckNames(session, "NectarTransportUiTests.cs", "lead", null, "lead", "Tempo", "Tempo in beats per minute", "Metronome", "Blocks", "Lanes",
+                    "Arrangement", "Play this block", "Create automation clip", "Rename…");
                 NoPanelNames("CardMeterUiTests.cs");
                 NoPanelNames("PulseQuickPlayUiTests.cs");
                 // a UI test file with a Song constant needs a CheckNames call above (its block, editor and names after an action differ per file, so

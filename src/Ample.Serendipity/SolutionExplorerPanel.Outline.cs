@@ -10,7 +10,7 @@ namespace Ample.Serendipity;
 /// <param name="Line">The 1-based line of its header.</param>
 public sealed record SongOutlineItem(string Name, string Type, int Line);
 
-/// <summary>Reads the structure of a song for the outline under its file in the Solution Explorer.</summary>
+/// <summary>Reads the structure of a song for the outline under its file in the Project panel.</summary>
 public static class SongOutline
 {
     /// <summary>The most blocks listed for one song.</summary>

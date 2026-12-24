@@ -6,7 +6,7 @@ using System.Windows.Media;
 namespace Ample.Serendipity;
 
 /// <summary>
-/// A sound dropped on the Playlist (issue 2), from the Solution Explorer or from Windows Explorer: it plays from the bar under it, on a line of its own, because a line is a chain of
+/// A sound dropped on the Playlist (issue 2), from the Project panel or from Windows Explorer: it plays from the bar under it, on a line of its own, because a line is a chain of
 /// blocks and not an empty lane. On the line that plays the same file already it is played there once more. Whole bars are the smallest step that a part of a song knows.
 /// </summary>
 public sealed partial class PlaylistView

@@ -16,7 +16,7 @@ public sealed class MixerAccessibilityUiTests
             ?? throw new InvalidOperationException("no gain slider in the automation tree");
         FlaUI.Core.Patterns.IRangeValuePattern range = gain.Patterns.RangeValue.Pattern;
         Assert.Equal(-60, range.Minimum.Value);
-        Assert.Equal(12, range.Maximum.Value);
+        Assert.Equal(48, range.Maximum.Value);   // what the language allows
         range.SetValue(-6);
         Assert.Equal(-6, range.Value.Value);
     }

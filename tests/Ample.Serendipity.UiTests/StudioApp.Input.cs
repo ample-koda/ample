@@ -14,10 +14,12 @@ namespace Ample.Serendipity.UiTests;
 public sealed class RealInputUiFactAttribute : FactAttribute
 {
     /// <summary>Initializes a new instance of the <see cref="RealInputUiFactAttribute"/> class.</summary>
-    public RealInputUiFactAttribute()
+    /// <param name="plays">Whether the test plays through the sound device of the machine; it is skipped where there is none.</param>
+    public RealInputUiFactAttribute(bool plays = false)
     {
         if (Environment.GetEnvironmentVariable("AMPLE_STUDIO_UITESTS") != "1") Skip = "UI test: set AMPLE_STUDIO_UITESTS=1 (it opens the Studio window)";
         else if (!StudioApp.RealInputAllowed) Skip = "UI test with real keys or clicks: set AMPLE_STUDIO_UITESTS_REAL_INPUT=1 only on a test desktop nobody uses";
+        else if (plays && !SoundDevice.IsThere) Skip = SoundDevice.Missing;
     }
 }
 

@@ -135,7 +135,7 @@
           </MenuItem>
           <MenuItem x:Name="TypingKeysItem" Header="Play notes with the computer ke_yboard" IsCheckable="True" Click="TypingKeysClick" Tag="keys:typing-keyboard" />
           <Separator />
-          <MenuItem Header="Solution E_xplorer" Click="ViewExplorerClick" Tag="keys:view-explorer" />
+          <MenuItem Header="Pro_ject" Click="ViewExplorerClick" Tag="keys:view-explorer" />
           <MenuItem Header="_Toolbox" Click="ViewToolboxClick" Tag="keys:view-toolbox" />
           <MenuItem Header="Source _Control" Click="SourceControlPanelClick" Tag="keys:source-control" />
           <MenuItem Header="AMPLE _Redux" Click="ViewReduxClick" Tag="keys:redux" />
@@ -182,7 +182,7 @@
           <Separator />
           <MenuItem Header="Turn _off source control…" Click="TurnOffClick" Tag="keys:source-control-off" />
         </MenuItem>
-        <!-- the file actions of the Solution Explorer on its chosen rows (MainWindow.Project.cs); the tree's right-click menu runs the same -->
+        <!-- the file actions of the Project panel on its chosen rows (MainWindow.Project.cs); the tree's right-click menu runs the same -->
         <MenuItem Header="_Project">
           <MenuItem Header="New _folder…" Click="ProjectMenuClick" Tag="new-folder" />
           <MenuItem Header="_Rename…" Click="ProjectMenuClick" Tag="rename" InputGestureText="F2" />
@@ -569,7 +569,7 @@
           <!-- the icon of the kind of file (null when icons are off: the Image then takes no room) and the title -->
           <StackPanel Orientation="Horizontal">
             <Image Source="{Binding IconSource}" Margin="0,0,5,0" VerticalAlignment="Center" RenderOptions.BitmapScalingMode="HighQuality" />
-            <!-- a preview tab (H1: a single click in the Solution Explorer) has the description "Preview" and shows its title in italics -->
+            <!-- a preview tab (H1: a single click in the Project panel) has the description "Preview" and shows its title in italics -->
             <TextBlock Text="{Binding Title}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis">
               <TextBlock.Style>
                 <Style TargetType="TextBlock">
@@ -590,7 +590,7 @@
       <avalon:LayoutRoot>
         <avalon:LayoutPanel Orientation="Horizontal">
           <avalon:LayoutAnchorablePane DockWidth="274">
-            <avalon:LayoutAnchorable x:Name="ExplorerItem" ContentId="explorer" Title="Solution Explorer" CanClose="True">
+            <avalon:LayoutAnchorable x:Name="ExplorerItem" ContentId="explorer" Title="Project" CanClose="True">
               <local:SolutionExplorerPanel x:Name="Explorer" />
             </avalon:LayoutAnchorable>
             <avalon:LayoutAnchorable x:Name="SourceControlPanelItem" ContentId="source-control" Title="Source Control" CanClose="True">

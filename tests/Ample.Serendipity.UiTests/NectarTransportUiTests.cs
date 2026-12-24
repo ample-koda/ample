@@ -36,7 +36,7 @@ public sealed class NectarTransportUiTests
         Assert.Contains("Metronome on", studio.StatusText(), StringComparison.Ordinal);
     }
 
-    [UiFact]
+    [UiFact(plays: true)]
     public void The_mode_that_was_chosen_is_there_after_a_second_start()
     {
         string scratch = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "ample-ui-test-" + Guid.NewGuid().ToString("N"));

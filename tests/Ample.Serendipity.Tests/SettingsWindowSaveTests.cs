@@ -136,7 +136,7 @@ public sealed class SettingsWindowSaveTests : IAsyncLifetime
                 return;
             }
 
-            if (pressed || All<TextBox>(window).First(b => AutomationProperties.GetName(b) == "Full detail (days)").Text.Length == 0) return;
+            if (pressed || All<TextBox>(window).First(b => AutomationProperties.GetName(b) == "Keep full detail for (days)").Text.Length == 0) return;
             pressed = true;
             ComboBox box = Box(window, OwnTools);
             opened = box.SelectedIndex;

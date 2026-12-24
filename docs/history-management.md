@@ -196,9 +196,9 @@ only the line ends differ says so. When you choose again while the first answer 
 **The Outline** lists the branches and tags too: a click shows one in Branches or in History, a double click goes there, a right click opens the same menu.
 
 ### The Source Control panel, the status bar and the marks
-The panels left of the open files (Solution Explorer, Source Control, Toolbox, Templates and Outline) have their tabs in one strip on the left edge, read from top to
+The panels left of the open files (Project, Source Control, Toolbox, Templates and Outline) have their tabs in one strip on the left edge, read from top to
 bottom as in Visual Studio. When the window is too low for all the names, the strip gets a second column. The arrow keys go along the tabs. A panel can be dragged to any
-side: a group on the left has the strip, a group on the right or below has its tabs in a row. A layout you saved before gets Source Control right after Solution Explorer.
+side: a group on the left has the strip, a group on the right or below has its tabs in a row. A layout you saved before gets Source Control right after Project.
 
 While source control is off the panel is a start page that says what source control is, with
 **Turn on source control…**. While it is on it shows, from the top:
@@ -213,7 +213,7 @@ While source control is off the panel is a start page that says what source cont
 A removed file is made again. A new file has no older version, so it stays.
 
 The **status bar** shows the branch and the number of changed files at the right; a click opens a menu with the branches, the panel and the history. While source control
-is off it says *Add to source control*. The **Solution Explorer** has the same letters beside the changed files. The list is read again after a save, after an act, when
+is off it says *Add to source control*. The **Project** panel has the same letters beside the changed files. The list is read again after a save, after an act, when
 a file changes on the disk and when the window comes to the front.
 
 The menu, the palette and the shortcuts follow the state. While it is off the menu has only *Turn on source control…*, and a shortcut of a view changes nothing: it says why

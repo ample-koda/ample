@@ -15,7 +15,7 @@ namespace Ample.Serendipity;
 public sealed record MidiTrackDetail(int Index, string Name, int Notes, IReadOnlyList<int> Channels, IReadOnlyList<int> Programs, int Lowest, int Highest);
 
 /// <summary>
-/// The MIDI file details of the Solution Explorer (plan/native-studio-gaps.md G9, the web's "MIDI file details" of /api/midi/info, with the tracks added): format,
+/// The MIDI file details of the Project panel (plan/native-studio-gaps.md G9, the web's "MIDI file details" of /api/midi/info, with the tracks added): format,
 /// ticks per quarter, the first tempo and meter, the length in ticks, bars and seconds, and per track its name, notes, channels, programs and range. It reads
 /// the parsed file only (the caller reads the bytes with <c>BuiltInRenderers.ReadMidiFile</c>, which caps the size, and parses with <see cref="SmfLimits.Standard"/>).
 /// </summary>

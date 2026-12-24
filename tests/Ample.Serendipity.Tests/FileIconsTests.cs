@@ -3,7 +3,7 @@ using System.Windows.Media;
 
 namespace Ample.Serendipity.Tests;
 
-/// <summary>The kind of a file decides its icon: one rule for the Solution Explorer and the tabs, and a setting to show it in the tabs.</summary>
+/// <summary>The kind of a file decides its icon: one rule for the Project panel and the tabs, and a setting to show it in the tabs.</summary>
 public sealed class FileIconsTests
 {
     [Theory]

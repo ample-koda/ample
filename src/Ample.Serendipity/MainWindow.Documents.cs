@@ -358,7 +358,7 @@ public partial class MainWindow
 
     /// <summary>
     /// The menu of a document tab (right click): what the docking library offers (float, dock, close, close the others, close all) and what the Studio adds
-    /// (copy the path, show the file in the Solution Explorer). The commands are the library's, so every close goes through the Studio's question about changes.
+    /// (copy the path, show the file in the Project panel). The commands are the library's, so every close goes through the Studio's question about changes.
     /// </summary>
     private void BuildDocumentMenu()
     {
@@ -383,7 +383,7 @@ public partial class MainWindow
         MenuItem copy = new() { Header = "Copy full path" };
         copy.Click += (_, _) => { if (TabOf(menu) is { } doc) CopyPath(doc); };
         menu.Items.Add(copy);
-        MenuItem reveal = new() { Header = "Show in Solution Explorer" };
+        MenuItem reveal = new() { Header = "Show in Project" };
         reveal.Click += (_, _) => { if (TabOf(menu) is { } doc) { ShowPanel("explorer"); Explorer.Reveal(doc.Path); } };
         menu.Items.Add(reveal);
         // the commands belong to the tab the menu was opened on: they are given to the items when it opens

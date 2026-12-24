@@ -1,6 +1,6 @@
 namespace Ample.Serendipity;
 
-/// <summary>One changed file as the Source Control panel and the Solution Explorer show it.</summary>
+/// <summary>One changed file as the Source Control panel and the Project panel show it.</summary>
 /// <param name="Path">The project path.</param>
 /// <param name="Kind">What happened to the file on the disk, or null when only the open document differs.</param>
 /// <param name="Unsaved">Whether the file is open with changes that are not saved.</param>

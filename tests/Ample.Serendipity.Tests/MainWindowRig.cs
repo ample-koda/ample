@@ -98,7 +98,8 @@ internal sealed class MainWindowRig : IDisposable
     /// <summary>Gets a hash of every file of the project before the window opened it (<see cref="Contents"/>).</summary>
     public IReadOnlyDictionary<string, string> BeforeOpening { get; }
 
-    /// <summary>Hashes the files of the project; not the lock of who has it open, nor the two files SQLite keeps next to a database while it is read.</summary>
+    /// <summary>Hashes the files of the project; not the lock of who has it open, nor the two files SQLite keeps next to a database while it is read. What
+    /// the write-ahead file of a database holds counts as the database: when SQLite moves it over is not up to the Studio.</summary>
     /// <returns>The hashes by project path.</returns>
     public IReadOnlyDictionary<string, string> Contents()
     {
@@ -142,8 +143,14 @@ internal sealed class MainWindowRig : IDisposable
 
     private static string HashOf(string file)
     {
-        using FileStream stream = new(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
-        return Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(stream));
+        string ahead = file + "-wal";
+        return Hash(file) + (System.IO.File.Exists(ahead) && new FileInfo(ahead).Length > 0 ? Hash(ahead) : string.Empty);
+
+        static string Hash(string path)
+        {
+            using FileStream stream = new(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            return Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(stream));
+        }
     }
 
     public StudioSession Session => Window.OpenSession!;

@@ -50,7 +50,7 @@ master output {
 }
 {{/amplet}}
 
-For a whole project, Tools, Project settings has the same rows as defaults for every song. They are saved in `.ample/project.json` under `settings.pulse`, with the same names without `pulse.`. A song goes before its project, one setting at a time.
+For a whole project, Tools, Project settings has the same settings as defaults for every song, under Advanced (closed at first, with plain names). They are saved in `.ample/project.json` under `settings.pulse`, with the same names without `pulse.`. A song goes before its project, one setting at a time.
 
 ## Every setting
 

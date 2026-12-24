@@ -13,7 +13,7 @@ namespace Ample.Serendipity;
 public sealed record ProjectMove(string Source, string Destination, bool IsFolder, RefactorPlan Plan);
 
 /// <summary>
-/// The file actions of the Solution Explorer (plan/native-studio-gaps.md, "Project tree"): new folder, new file of a kind, duplicate, rename and move (with the
+/// The file actions of the Project panel (plan/native-studio-gaps.md, "Project tree"): new folder, new file of a kind, duplicate, rename and move (with the
 /// references in songs and modules following, as the server's <c>/api/project/rename</c>), delete. Every change goes through the command path of the project
 /// (the black box journal keeps a pre-image, so a delete can be brought back), the same commands the server uses, and every path goes through
 /// <see cref="ProjectPathRules"/>. The person is asked first by the window; this class only checks and does.

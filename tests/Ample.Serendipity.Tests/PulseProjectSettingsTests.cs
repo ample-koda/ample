@@ -55,9 +55,10 @@ public sealed class PulseProjectSettingsTests
             try
             {
                 ProjectSettingsWindow window = new(session);
-                Theme(root: (FrameworkElement)((ScrollViewer)window.Content).Content, dark: false);
+                FrameworkElement root = (FrameworkElement)window.SettingsScroll.Content;
+                Theme(root, dark: false);
+                window.AdvancedPart.IsExpanded = true;   // the Pulse rows are in the folded part
                 window.Show(ProjectSettings.Default with { Pulse = new Dictionary<string, string> { ["mode"] = "jam", ["reverb"] = "direct" } });
-                FrameworkElement root = (FrameworkElement)((ScrollViewer)window.Content).Content;
                 root.Measure(new Size(700, double.PositiveInfinity));
                 root.Arrange(new Rect(root.DesiredSize));
                 root.UpdateLayout();

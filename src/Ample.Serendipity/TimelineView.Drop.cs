@@ -2,7 +2,7 @@ using System.Windows;
 
 namespace Ample.Serendipity;
 
-/// <summary>B7: a file dropped on the arrangement (from the Solution Explorer or from Windows Explorer) asks for a block that plays from the bar under it.</summary>
+/// <summary>B7: a file dropped on the arrangement (from the Project panel or from Windows Explorer) asks for a block that plays from the bar under it.</summary>
 public sealed partial class TimelineView
 {
     /// <summary>Raised when a file is dropped on the arrangement: its full path and the bar under the drop (1-based).</summary>

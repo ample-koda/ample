@@ -9,7 +9,7 @@ using Ample.Core.Abstractions;
 namespace Ample.Serendipity;
 
 /// <summary>
-/// Source control as the window shows it: the Source Control panel, the item of the status bar, the marks in the Solution Explorer, the menu and the quiet hint. They all
+/// Source control as the window shows it: the Source Control panel, the item of the status bar, the marks in the Project panel, the menu and the quiet hint. They all
 /// follow one state (<see cref="StudioSession.SourceControl"/>) and one list of changes, which is read off the UI thread after a save, an act, a change on the disk and when
 /// the window comes to the front; the newest read wins.
 /// </summary>
@@ -395,7 +395,7 @@ public partial class MainWindow
         string name = row.Path;
         if (!row.HasOlder)
         {
-            Say($"{name} is new, so there is no older version to go back to. It stays as it is; delete it in the Solution Explorer if you do not want it.");
+            Say($"{name} is new, so there is no older version to go back to. It stays as it is; delete it in the Project panel if you do not want it.");
             return;
         }
 

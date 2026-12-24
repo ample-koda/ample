@@ -36,7 +36,7 @@ public sealed class ParityDocumentTests
     {
         using StudioApp studio = StudioApp.Start();
         studio.WaitForTab("song.amplet");
-        AutomationElement search = studio.WaitFor("Search Solution Explorer");
+        AutomationElement search = studio.WaitFor("Search Project");
         studio.FocusForKeys(search);
         studio.Type("a b");
         UiAssert.True(FlaUI.Core.Tools.Retry.WhileFalse(() => search.Patterns.Value.Pattern.Value.Value == "a b", Wait, Poll).Result, search.Patterns.Value.Pattern.Value.Value);

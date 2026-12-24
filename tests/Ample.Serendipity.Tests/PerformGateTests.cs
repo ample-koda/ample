@@ -27,13 +27,18 @@ public sealed class PerformGateTests
     public void Without_Perform_the_panels_do_not_speak_of_it() => WpfThread.Run(() =>
     {
         using StudioAudioOutput output = StudioAudioOutput.ForTests();
-        AudioSetupWindow with = new(new AudioSetupHost(new StudioSettings(), () => { }, output) { HasPerform = true });
         AudioSetupWindow without = new(new AudioSetupHost(new StudioSettings(), () => { }, output) { HasPerform = false });
-        Assert.Contains("Headphone cue", Words(with));
         Assert.DoesNotContain("Headphone cue", Words(without));
         Assert.DoesNotContain(Words(without), w => w.Contains("Perform", StringComparison.Ordinal));
-        with.Close();
         without.Close();
+        if (Experimental.Perform)
+        {
+            // the row of the cue is in the settings of a Studio with Perform only
+            AudioSetupWindow with = new(new AudioSetupHost(new StudioSettings(), () => { }, output) { HasPerform = true });
+            Assert.Contains("Headphone cue", Words(with));
+            with.Close();
+        }
+
         Assert.Contains("Perform", Words(new MappingsPanel(new MappingsHost { HasPerform = true })));
         Assert.DoesNotContain("Perform", Words(new MappingsPanel(new MappingsHost { HasPerform = false })));
     });

@@ -373,7 +373,7 @@ public sealed class SourceControlPanel : DockPanel
         return item;
     }
 
-    /// <summary>The theme colour of a letter, the same in the panel and in the Solution Explorer.</summary>
+    /// <summary>The theme colour of a letter, the same in the panel and in the Project panel.</summary>
     /// <param name="letter">The letter.</param>
     /// <returns>The key of the brush.</returns>
     internal static string LetterBrush(string letter) => letter switch { "A" => "TabActiveText", "D" => "Error", _ => "Warning" };

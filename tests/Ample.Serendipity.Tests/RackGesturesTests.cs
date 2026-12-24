@@ -92,7 +92,7 @@ public sealed class RackGesturesTests
     });
 }
 
-/// <summary>The strip that plays the sound that was clicked in the Solution Explorer (issue 63): it shows the file, opens no window, and "Play on click" is a choice of the person.</summary>
+/// <summary>The strip that plays the sound that was clicked in the Project panel (issue 63): it shows the file, opens no window, and "Play on click" is a choice of the person.</summary>
 public sealed class SoundAuditionTests
 {
     [Fact]

@@ -33,6 +33,15 @@ public sealed class PanelLayout
         new("midi-monitor", "MIDI Monitor", "errors"),
     ];
 
+    /// <summary>
+    /// The title a panel shows, by its id: a saved layout holds the title of the time it was saved, so a panel that was renamed gets its current title on load.
+    /// The ids ("explorer") and every other saved value stay as they were.
+    /// </summary>
+    /// <param name="id">The panel id (content id) of the layout.</param>
+    /// <param name="saved">The title the saved layout holds.</param>
+    /// <returns>The title to show.</returns>
+    public static string TitleOf(string? id, string? saved) => id == "explorer" ? "Project" : saved ?? string.Empty;
+
     /// <summary>The later panels a layout does not have at all (a panel that is there but hidden was closed by the person and is not added again).</summary>
     /// <param name="present">The ids of the panels of the layout, hidden ones too.</param>
     /// <returns>The panels to add, in the order of the table.</returns>

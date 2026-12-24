@@ -189,6 +189,7 @@ internal static class EffectsApi
 
                     RenderRequest request = new(block, s.Spec.Templates[block.Type], sampleRate, samplesPerBar, 1, bars, Enumerable.Range(1, bars).ToHashSet(), previewInputs, 0, s.Root)
                     {
+                        AmpleRoot = s.AmpleRoot,
                         AmpleVersion = AmpleVersions.Of(document.Project),
                         FloatTakes = document.Project?.FloatTakes == true,
                         FloatAll = document.Project?.FloatAll == true,

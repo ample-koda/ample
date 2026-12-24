@@ -17,6 +17,9 @@ public sealed class PluginLiveInstrumentAuxTests
 
     private static PluginLiveInstrumentHub.Key KeyOf() => new("song-" + Guid.NewGuid().ToString("N"), "lead", "vendor.synth", "notes");
 
+    // the plugin thread is there and has asked for a block: a driver that is let go before that never opens its plugin, so there is nothing to end either
+    private static void WaitForPlugin(FakePluginInstrumentBlocks fake) => WaitFor(() => fake.Blocks > 0);
+
     // a main twin registered as the owner of its driver, as MakeTwin does
     private static (PluginLiveInstrument Driver, PluginLiveInstrumentHub.Entry Entry) Owner(
         FakePluginInstrumentBlocks fake, PluginLiveInstrumentHub.Key key, List<(int At, bool On, int Note, int Velocity)>? events = null)
@@ -24,6 +27,7 @@ public sealed class PluginLiveInstrumentAuxTests
         PluginLiveInstrument driver = PluginLiveInstrument.Over("fake", _ => fake, events ?? [], Length);
         driver.RestartClock = new FakeClock();
         driver.Entry = PluginLiveInstrumentHub.Register(key, driver);
+        WaitForPlugin(fake);
         return (driver, driver.Entry!);
     }
 
@@ -298,6 +302,7 @@ public sealed class PluginLiveInstrumentAuxTests
         PluginLiveInstrumentHub.Key key = KeyOf();
         PluginLiveInstrumentHub.Entry? entry = PluginLiveInstrumentHub.Acquire(key, () => PluginLiveInstrument.Over("fake", _ => fake, [], Length));
         Assert.NotNull(entry);
+        WaitForPlugin(fake);
         entry.Driver.Entry = entry;
 
         PluginLiveInstrument? main = PluginLiveInstrumentHub.JoinAsOwner(key);
@@ -363,6 +368,7 @@ public sealed class PluginLiveInstrumentAuxTests
         PluginLiveInstrumentHub.Key key = KeyOf();
         PluginLiveInstrumentHub.Entry? entry = PluginLiveInstrumentHub.Acquire(key, () => PluginLiveInstrument.Over("fake", _ => fake, [], Length));
         Assert.NotNull(entry);
+        WaitForPlugin(fake);
 
         Assert.Null(PluginLiveInstrumentHub.JoinAsOwner(key with { Notes = "other notes" }));
 
@@ -379,6 +385,7 @@ public sealed class PluginLiveInstrumentAuxTests
         PluginLiveInstrumentHub.Entry? entry = PluginLiveInstrumentHub.Acquire(key, () => PluginLiveInstrument.Over("fake", _ => fake, [], Length));
 
         Assert.NotNull(entry);
+        WaitForPlugin(fake);
         Assert.Same(entry.Driver, PluginLiveInstrumentHub.FindFor(key.Root, key.Block));
         Assert.Equal(1, entry.Users);
         entry.Release();

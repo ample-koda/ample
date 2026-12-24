@@ -5,7 +5,7 @@ using Ample.Audio.Midi;
 
 namespace Ample.Serendipity;
 
-/// <summary>MIDI files and tracker modules dropped anywhere in the Studio (from Windows or the Solution Explorer), each with its own question, one after the other.</summary>
+/// <summary>MIDI files and tracker modules dropped anywhere in the Studio (from Windows or the Project panel), each with its own question, one after the other.</summary>
 public sealed partial class MainWindow
 {
     private void WireMidiDrop()
@@ -27,7 +27,7 @@ public sealed partial class MainWindow
         };
     }
 
-    // the .mid files and the modules of a drag this window takes: not a move inside the Solution Explorer, and not a drop on a block (that sets the block's file)
+    // the .mid files and the modules of a drag this window takes: not a move inside the Project panel, and not a drop on a block (that sets the block's file)
     private IReadOnlyList<string> DroppedMusic(DragEventArgs e)
     {
         if (e.Data.GetData(DataFormats.FileDrop) is not string[] files) return [];

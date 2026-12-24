@@ -22,13 +22,13 @@ public sealed class RoomCurvesUiTests
             + "master final {\n  from room.audio -> audio\n}\n";
     }
 
-    [UiFact]
+    [UiFact(plays: true)]
     public void Pulse_play_plays_a_block_with_a_curve_from_its_take() => Play(curves: true, word: string.Empty);
 
-    [UiFact]
+    [UiFact(plays: true)]
     public void Pulse_play_plays_a_block_with_a_curve_from_its_take_with_the_old_reading() => Play(curves: true, word: "ample-legacy-v0.3.0");
 
-    [UiFact]
+    [UiFact(plays: true)]
     public void Pulse_play_runs_the_same_blocks_live_without_a_curve() => Play(curves: false, word: string.Empty);
 
     private static void Play(bool curves, string word)

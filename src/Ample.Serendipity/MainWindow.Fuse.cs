@@ -9,7 +9,7 @@ public partial class MainWindow
 {
     private bool previewShotTaken;
 
-    // a click on a sound file in the Solution Explorer: it plays in the strip there, and no window opens (issue 63)
+    // a click on a sound file in the Project panel: it plays in the strip there, and no window opens (issue 63)
     private bool AuditionSound(string full)
     {
         // the value "window" is the AMPLE workflow: a click opens the preview window, as before

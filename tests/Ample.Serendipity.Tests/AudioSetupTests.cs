@@ -308,9 +308,11 @@ public sealed class AudioSetupTests
             Master = () => string.Empty,
         });
         string? Shown(string name) => Named<ComboBox>(window, name).SelectedItem as string;
-        Assert.Equal(("Default device of Windows", "Off"), (Shown("Output"), Shown("Headphone cue")));
+        Assert.Equal("Default device of Windows", Shown("Output"));
+        if (Experimental.Perform) Assert.Equal("Off", Shown("Headphone cue"));   // the box is only in a Studio with Perform
         Wait(window.ListDevicesAsync());
-        Assert.Equal(("No audio output", "Off"), (Shown("Output"), Shown("Headphone cue")));
+        Assert.Equal("No audio output", Shown("Output"));
+        if (Experimental.Perform) Assert.Equal("Off", Shown("Headphone cue"));
         Assert.Contains(All<TextBlock>(window), t => t.Text == "Of the device, known while it plays");
         window.Close();
     });
@@ -322,7 +324,7 @@ public sealed class AudioSetupTests
         public bool Render(Span<float> interleaved, int frames) => true;
     }
 
-    [Fact]
+    [RepoFileFact("src/Ample.Serendipity/Performance/PerformanceWindow.cs")]   // the cue is of Perform
     public void The_headphone_cue_is_chosen_here_and_never_on_the_output_itself() => With((window, settings, _, _) =>
     {
         ComboBox cue = Named<ComboBox>(window, "Headphone cue");

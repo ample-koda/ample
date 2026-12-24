@@ -14,7 +14,7 @@ namespace Ample.Storage.Projects;
 public sealed record BlackBoxSettings(long BudgetBytes, int FullDetailDays, int ThinnedDays);
 
 /// <summary>Cleanup policies.</summary>
-/// <param name="ArchivedLeafDays">Automatic age limit for archived lines, or null for only on request.</param>
+/// <param name="ArchivedLeafDays">Age in days for archived lines, or null for not set. It is only stored and read back: nothing removes archived lines by itself yet (clean-up is on request).</param>
 public sealed record CleanupSettings(int? ArchivedLeafDays);
 
 /// <summary>A project-wide Project panel column and its pixel width.</summary>

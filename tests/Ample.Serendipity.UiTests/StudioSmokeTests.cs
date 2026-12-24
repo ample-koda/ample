@@ -18,7 +18,7 @@ public sealed class StudioSmokeTests
     {
         using StudioApp studio = StudioApp.Start();
         Assert.Equal(Product.WindowTitle, studio.Main.Title);   // the title the real window shows
-        studio.Need(studio.WaitFor("Solution Explorer"));
+        studio.Need(studio.WaitFor("Project panel"));
         studio.Need(studio.WaitFor("Toolbox"));
         studio.Need(studio.WaitFor("Properties"));
         studio.Need(studio.WaitFor("Error List"));

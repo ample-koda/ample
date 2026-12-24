@@ -85,11 +85,19 @@ public static class CommandPalette
         ];
     }
 
-    // a match in the title alone counts more than one that needs the group ("save" finds Save before File > Save a copy)
+    /// <summary>The names a command had before it was renamed, by its full title: the old name still finds it.</summary>
+    private static readonly Dictionary<string, string> OldNames = new(StringComparer.Ordinal)
+    {
+        ["View > Project"] = "View > Solution Explorer",
+        ["Keys > Show Project"] = "Keys > Show Solution Explorer",
+    };
+
+    // a match in the title alone counts more than one that needs the group ("save" finds Save before File > Save a copy); an old name counts like a match of the group
     private static double ScoreOf(string query, PaletteEntry entry)
     {
         double title = FileSwitcher.Score(query, entry.Title);
-        return Math.Max(FileSwitcher.Score(query, entry.FullTitle), title >= 0 ? title + 5 : -1);
+        double best = Math.Max(FileSwitcher.Score(query, entry.FullTitle), title >= 0 ? title + 5 : -1);
+        return OldNames.TryGetValue(entry.FullTitle, out string? old) ? Math.Max(best, FileSwitcher.Score(query, old)) : best;
     }
 }
 

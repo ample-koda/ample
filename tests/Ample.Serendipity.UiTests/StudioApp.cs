@@ -14,9 +14,11 @@ namespace Ample.Serendipity.UiTests;
 public sealed class UiFactAttribute : FactAttribute
 {
     /// <summary>Initializes a new instance of the <see cref="UiFactAttribute"/> class.</summary>
-    public UiFactAttribute()
+    /// <param name="plays">Whether the test plays through the sound device of the machine; it is skipped where there is none.</param>
+    public UiFactAttribute(bool plays = false)
     {
         if (Environment.GetEnvironmentVariable("AMPLE_STUDIO_UITESTS") != "1") Skip = "UI test: set AMPLE_STUDIO_UITESTS=1 (it opens the Studio window)";
+        else if (plays && !SoundDevice.IsThere) Skip = SoundDevice.Missing;
     }
 }
 
@@ -232,13 +234,13 @@ internal sealed partial class StudioApp : IDisposable
             TimeSpan.FromSeconds(20), TimeSpan.FromMilliseconds(200)).Result
         ?? throw new TimeoutException($"no view tab named '{name}' showed up{Dump()}")).AsTabItem();
 
-    /// <summary>The tab of an open file (not the entry of the same name in the Solution Explorer): the text of a tab item.</summary>
+    /// <summary>The tab of an open file (not the entry of the same name in the Project panel): the text of a tab item.</summary>
     public AutomationElement? DocumentTab(string name) =>
-        // the text of a tab sits in a tab item; the entry of the Solution Explorer sits in a tree
+        // the text of a tab sits in a tab item; the entry of the Project panel sits in a tree
         Main.FindAllDescendants(By.ByName(name)).FirstOrDefault(e => e.Parent?.ControlType == FlaUI.Core.Definitions.ControlType.TabItem);
 
     /// <summary>
-    /// What the Studio shows, for the message of a timeout: every top-level window of the process (title, class, automation id, state), the tabs, the Solution Explorer rows, the
+    /// What the Studio shows, for the message of a timeout: every top-level window of the process (title, class, automation id, state), the tabs, the Project panel rows, the
     /// status text and the first 200 names of the main window. Every property is read on its own and never throws (an element may not support it or may be gone). With
     /// AMPLE_STUDIO_UITEST_SHOTS=&lt;folder&gt; it also saves a picture of each window and of the desktop.
     /// </summary>

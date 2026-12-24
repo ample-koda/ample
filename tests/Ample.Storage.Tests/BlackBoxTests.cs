@@ -116,6 +116,29 @@ public sealed class BlackBoxTests
         Assert.Equal(9, (await reopened.ReadAllAsync())[^1].Seq);
     }
 
+    [Fact]
+    public async Task A_summary_is_deleted_when_it_is_older_than_the_full_detail_days_plus_the_thinned_days()
+    {
+        // the Project settings window says so: "Keep full detail for" 90 days, "Keep summaries for" 30 days: gone after 120 days, not before
+        InMemoryFileSystem fs = new();
+        using (Journal journal = await Open(fs, options: new JournalOptions(SegmentBytes: 1)))
+        {
+            await Add(journal, 8);
+        }
+
+        BlackBoxSettings settings = new(1, 90, 30);
+        string folder = Path.Combine(Root, ".ample", "blackbox");
+        int Summaries() => fs.GetFiles(folder).Count(f => f.EndsWith(".sum", StringComparison.Ordinal));
+        CompactionResult thinned = await JournalRetention.CompactAsync(fs, Root, T0.AddDays(91), settings);
+        Assert.True(thinned.Thinned >= 1);
+        int made = Summaries();
+        Assert.True(made >= 1);
+        Assert.Equal(0, (await JournalRetention.CompactAsync(fs, Root, T0.AddDays(119), settings)).Deleted);
+        Assert.Equal(made, Summaries());
+        Assert.True((await JournalRetention.CompactAsync(fs, Root, T0.AddDays(121), settings)).Deleted >= 1);
+        Assert.Equal(0, Summaries());
+    }
+
     private sealed class ThrowingCommand : ICommand
     {
         public string Kind => "test.fail";

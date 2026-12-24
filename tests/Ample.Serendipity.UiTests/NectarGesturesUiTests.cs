@@ -84,7 +84,7 @@ public sealed class NectarGesturesUiTests
     // Nectar opens with the files in front (a row that is not shown is not in the tree of UI Automation)
     private static Rectangle FileRow(StudioApp studio, string folder, string file)
     {
-        Assert.True(studio.ViewTab("Solution Explorer").IsSelected, "the Solution Explorer is not in front");
+        Assert.True(studio.ViewTab("Project").IsSelected, "the Project panel is not in front");
         Find(studio, "file:" + folder).Patterns.Invoke.Pattern.Invoke();
         return Find(studio, "file:" + file).BoundingRectangle;
     }
@@ -99,7 +99,7 @@ public sealed class NectarGesturesUiTests
         UiAssert.True(Retry.WhileFalse(() => studio.HasWindow("sq - sequencer"), Wait, Poll).Result, "the sequence opens: " + studio.StatusText());
     }
 
-    [RealInputUiFact]
+    [RealInputUiFact(plays: true)]
     public void Space_in_the_drum_window_plays_also_after_a_click_on_a_button_of_it()
     {
         using StudioApp first = StudioApp.Start();

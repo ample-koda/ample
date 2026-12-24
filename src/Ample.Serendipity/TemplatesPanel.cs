@@ -9,7 +9,7 @@ using Ample.Audio.Engine;
 namespace Ample.Serendipity;
 
 /// <summary>
-/// The Templates panel, docked beside the Solution Explorer (the twin of the web's Templates tab, <c>web/app/templates.js</c>, the side panel with the sparkle icon). Two
+/// The Templates panel, docked beside the Project panel (the twin of the web's Templates tab, <c>web/app/templates.js</c>, the side panel with the sparkle icon). Two
 /// sources: Built-in (the beats of the catalogue, read from the same <see cref="BeatsCatalog"/> the server gives the web, with a search, the genre filter and "fits the
 /// tempo") and Project (the templates saved in the project, with their block count, tags, Listen and a remove x). "Save selection as template..." saves the blocks
 /// chosen on the board. A double click (or Enter) on a card opens it: a beat in the beat form, a template in the insert form (<see cref="TemplatesWindow"/>); both

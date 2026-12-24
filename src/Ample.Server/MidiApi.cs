@@ -169,7 +169,10 @@ internal static class MidiApi
             played,
             new Dictionary<string, byte[]>(),
             0,
-            s.Root);
+            s.Root)
+        {
+            AmpleRoot = s.AmpleRoot,
+        };
         if (SongPlaces.Changes(document.Project))
         {
             // a bar is as long as the song has it there
@@ -405,7 +408,10 @@ internal static class MidiApi
         foreach ((string name, string value) in values) block.Parameters.Add(new Parameter(name, value, 0));
         byte[] input = System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(new { notes });
         RenderRequest request = new(block, s.Spec.Templates["gm"], 44_100, 88_200, 1, 2,   // the full rate: at 22.05 kHz a 44.1 kHz sample was read twice as fast and its highs folded back as hiss
-            new HashSet<int> { 1, 2 }, new Dictionary<string, byte[]> { ["notes"] = input }, 0, s.Root);
+            new HashSet<int> { 1, 2 }, new Dictionary<string, byte[]> { ["notes"] = input }, 0, s.Root)
+        {
+            AmpleRoot = s.AmpleRoot,   // the packs beside the AMPLE of this server, as a build of the project finds them
+        };
         IReadOnlyList<RenderOutput> rendered = await BuiltInRenderers.All.Single(renderer => renderer.BlockType == "gm").RenderAsync(request, c.RequestAborted);
         string warnings = System.Text.Encoding.UTF8.GetString(rendered.FirstOrDefault(output => output.Role == "warnings")?.Data ?? []);
         if (warnings.Length > 0)

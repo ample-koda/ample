@@ -155,7 +155,10 @@ public sealed class SongLearnTests
         }
 
         // OptionCard: the strip of a key range is two values at once and stays a mouse control
-        Assert.Equal(Controls.OrderBy(c => c.File, StringComparer.Ordinal).Select(c => (c.File, c.Count)), found.OrderBy(f => f.Key, StringComparer.Ordinal).Select(f => (f.Key, f.Value)));
+        IEnumerable<(string File, int Count, string? WhyNot)> here = Controls.Where(c => Experimental.Perform || !c.File.StartsWith("Performance/", StringComparison.Ordinal));
+        Assert.Equal(
+            here.OrderBy(c => c.File, StringComparer.Ordinal).Select(c => (c.File, c.Count)),
+            found.OrderBy(f => f.Key, StringComparer.Ordinal).Select(f => (f.Key, f.Value)));
         foreach ((string file, _, _) in Controls.Where(c => c.WhyNot is null && !c.File.StartsWith("Performance/", StringComparison.Ordinal)))
         {
             Assert.Matches(@"SongLearn\.For|KnobLearn\.Attach|learn\?\.Invoke", File.ReadAllText(Path.Combine(root, file)));

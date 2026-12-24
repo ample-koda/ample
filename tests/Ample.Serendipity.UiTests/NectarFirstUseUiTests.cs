@@ -22,7 +22,7 @@ public sealed class NectarFirstUseUiTests
     [System.Runtime.InteropServices.DllImport("user32.dll")]
     private static extern uint GetDpiForWindow(IntPtr window);
 
-    [RealInputUiFact]
+    [RealInputUiFact(plays: true)]
     public void The_ten_steps_of_the_first_use_go_from_the_start_to_an_exported_song()
     {
         using StudioApp studio = StudioApp.Start(environment: new Dictionary<string, string> { ["AMPLE_STUDIO_FIRST_START"] = "1" });

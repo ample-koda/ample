@@ -44,7 +44,7 @@ public static class GestureTips
     [
         new("board-shift-add", "block-chosen", "Tip: Shift+click adds a block to the choice, and a drag on an empty spot draws a box around several."),
         new("board-double-click", "block-chosen", "Tip: a double click on a card opens its line in the source."),
-        new("board-drop-file", "block-chosen", "Tip: drop a sound or a MIDI file from the Solution Explorer or Windows on the board to make a block for it."),
+        new("board-drop-file", "block-chosen", "Tip: drop a sound or a MIDI file from the Project panel or Windows on the board to make a block for it."),
         new("koda-aim", "koda-moved", "Tip: hold Ctrl (or tap Koda twice) and drag to point Koda at a block or a line instead of moving it."),
         new("arrangement-drag", "view-arrangement", "Tip: drag the edge of a clip to change its length; a double click on a clip opens its exact timing; Ctrl+wheel zooms the bars."),
         new("roll-alt-wheel", "view-roll", "Tip: Alt and the wheel over a note changes its velocity (Shift: in bigger steps); a double click on a velocity bar resets it."),

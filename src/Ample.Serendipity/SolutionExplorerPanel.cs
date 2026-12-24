@@ -12,8 +12,8 @@ using System.Windows.Threading;
 namespace Ample.Serendipity;
 
 /// <summary>
-/// The project folder as a tree, drawn like the Visual Studio 2022 dark Solution Explorer: a toolbar (Refresh, Collapse All), a search box
-/// ("Search Solution Explorer", filters the files by name and shows the folders they are in) and one row per folder or file. The root row is
+/// The project folder as a tree, drawn like the Visual Studio 2022 dark Project panel: a toolbar (Refresh, Collapse All), a search box
+/// ("Search Project", filters the files by name and shows the folders they are in) and one row per folder or file. The root row is
 /// the project folder; below it folders come first, then files, both alphabetical (case-insensitive). The private <c>.ample</c> folder,
 /// <c>bin</c>, <c>obj</c>, <c>node_modules</c> and every name that starts with a dot are not shown, and links (junctions, symlinks) are never
 /// walked, so the tree only holds paths inside the project. A double click or Enter on a file asks to open it (<see cref="OpenRequested"/>).
@@ -118,10 +118,10 @@ public sealed partial class SolutionExplorerPanel : DockPanel
             Height = 24,
             VerticalContentAlignment = VerticalAlignment.Center,
         };
-        System.Windows.Automation.AutomationProperties.SetName(search, "Search Solution Explorer");   // the placeholder is not read by a screen reader
+        System.Windows.Automation.AutomationProperties.SetName(search, "Search Project");   // the placeholder is not read by a screen reader
         placeholder = new TextBlock
         {
-            Text = "Search Solution Explorer",
+            Text = "Search Project",
             Foreground = Muted,
             FontFamily = UiFont,
             FontSize = 12,

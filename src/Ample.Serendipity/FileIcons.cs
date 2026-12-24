@@ -36,7 +36,7 @@ public enum FileKind
 }
 
 /// <summary>
-/// The icon of a file by its kind: one rule for the Solution Explorer and for the tabs (the kind from the extension, the glyph, the colour),
+/// The icon of a file by its kind: one rule for the Project panel and for the tabs (the kind from the extension, the glyph, the colour),
 /// and the glyph drawn as an image for the places that need one (the dock tabs).
 /// </summary>
 public static class FileIcons
@@ -75,7 +75,7 @@ public static class FileIcons
         _ => "\uE8A5",
     };
 
-    /// <summary>Gets the colour of a kind (the same colours as the Solution Explorer).</summary>
+    /// <summary>Gets the colour of a kind (the same colours as the Project panel).</summary>
     /// <param name="kind">The kind.</param>
     /// <returns>The colour.</returns>
     public static Color ColorOf(FileKind kind) => kind switch

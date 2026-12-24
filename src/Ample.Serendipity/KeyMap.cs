@@ -54,7 +54,7 @@ public static class KeyMap
         new("play-mode", "Switch the play mode (Build, Fuse, Pulse)", "L", InText: false, InEditor: false),
         new("plugins-on-keys", "Toggle own copy of plugins on the keys", "Ctrl+Alt+K", InText: false),
         new("view-properties", "Show or hide Properties", "F4", InText: true),
-        new("view-explorer", "Show Solution Explorer", "Ctrl+Alt+L", InText: true),
+        new("view-explorer", "Show Project", "Ctrl+Alt+L", InText: true),
         new("view-toolbox", "Show the Toolbox", "Ctrl+Alt+X", InText: true),
         new("build-play-alt", "Build and play (second keys)", "Ctrl+B", InText: true),   // as in the browser Studio (spec transport)
         new("play-pause", "Play or pause", "Space", InText: false, InEditor: false),

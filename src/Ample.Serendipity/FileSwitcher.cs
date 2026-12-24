@@ -90,7 +90,7 @@ public static class FileSwitcher
         string.Equals((relativePath ?? string.Empty).Replace('\\', '/'), "ample.lock", StringComparison.OrdinalIgnoreCase);
 
     /// <summary>
-    /// Collects the files of a project the Studio can open, as project-relative paths with '/', the way the Solution Explorer walks: no hidden names (a leading dot, so not the private
+    /// Collects the files of a project the Studio can open, as project-relative paths with '/', the way the Project panel walks: no hidden names (a leading dot, so not the private
     /// .ample folder), no bin, obj or node_modules, no links (a junction can lead out of the project), at most <see cref="MaxFiles"/> files and twelve folders deep.
     /// </summary>
     /// <param name="root">The project folder.</param>
