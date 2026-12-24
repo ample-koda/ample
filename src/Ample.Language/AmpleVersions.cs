@@ -13,7 +13,7 @@ namespace Ample.Language;
 public static class AmpleVersions
 {
     /// <summary>Gets the version this AMPLE writes and builds.</summary>
-    public const int Current = 3;
+    public const int Current = 4;
 
     /// <summary>The words that state the current version in a composition line or a file (<c>ample 3</c>): what every writer of a new song or file puts there.</summary>
     public static string Stated => "ample " + Current.ToString(CultureInfo.InvariantCulture);
@@ -38,9 +38,51 @@ public static class AmpleVersions
     /// <summary>
     /// The first version whose eq, bitcrusher, filter, deesser, width and duck (and the automated stretch and pitch) are float by block type alone (ample 4). In
     /// ample 3 (v0.3.0) they make a float take only when their input is a float take, and a 16-bit input gives a 16-bit take; <c>TakePrecision.MakesFrom</c>
-    /// asks this. Ample 3 songs keep their v0.3.0 Build output; the rule is dormant until ample 4 ships (<see cref="Current"/> stays 3).
+    /// asks this. Ample 3 songs keep their v0.3.0 Build output; the migration to ample 4 writes <c>takes</c> <see cref="FloatInputLegacy"/> into such a block
+    /// that keeps the old sound (<see cref="FloatRuleVersion(BlockNode, int)"/>).
     /// </summary>
     public const int FloatByTypeFrom = 4;
+
+    /// <summary>The block word (<c>takes ample-legacy-v0.3.0</c>) that keeps the take rule of v0.3.0 in a block of ample 4 or later: float only after a float input.</summary>
+    public const string FloatInputLegacy = "ample-legacy-v0.3.0";
+
+    /// <summary>
+    /// The block types whose take rule changed at <see cref="FloatByTypeFrom"/> (eq, bitcrusher, filter, deesser, width, duck, and the automated stretch and pitch):
+    /// the only types that take <c>takes</c> <see cref="FloatInputLegacy"/>.
+    /// </summary>
+    public static readonly IReadOnlySet<string> FloatInputTypes = new HashSet<string>(StringComparer.Ordinal)
+    {
+        "eq", "bitcrusher", "filter", "deesser", "width", "duck", "stretch", "pitch",
+    };
+
+    /// <summary>Whether a block's <c>takes</c> value is <see cref="FloatInputLegacy"/> (quotes and a comment ignored, case ignored).</summary>
+    /// <param name="takes">The value as written, or null.</param>
+    public static bool IsFloatInputLegacy(string? takes) =>
+        Comments.WithoutTrailing(takes ?? string.Empty).Trim().Trim('"').Trim().Equals(FloatInputLegacy, StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// The version whose take rule a block follows: <paramref name="songVersion"/>, or ample 3 at most when the block says <c>takes</c> <see cref="FloatInputLegacy"/>.
+    /// </summary>
+    /// <param name="takes">The block's takes value, or null.</param>
+    /// <param name="songVersion">The version the block is read as.</param>
+    public static int FloatRuleVersion(string? takes, int songVersion) =>
+        IsFloatInputLegacy(takes) ? Math.Min(songVersion, FloatByTypeFrom - 1) : songVersion;
+
+    /// <summary>The version whose take rule a block follows (<see cref="FloatRuleVersion(string, int)"/> with the block's own takes line).</summary>
+    /// <param name="block">The block.</param>
+    /// <param name="songVersion">The version the block is read as.</param>
+    public static int FloatRuleVersion(BlockNode block, int songVersion)
+    {
+        ArgumentNullException.ThrowIfNull(block);
+        return FloatRuleVersion(block.Parameters.LastOrDefault(p => p.Name == "takes")?.Value, songVersion);
+    }
+
+    /// <summary>
+    /// The first version that plays <c>pack:free/vsco-2-ce/violin-pizzicato</c> (and a copy of it) at the pitch its files hold, one octave above their names
+    /// (issue 2576, owner 2026-12-19: one shift for the set; all 11 files measured +12). Ample 3 reads the names as written; <see cref="SetTuning"/> keeps a
+    /// version per measured set, and <c>tuning ample-legacy-v0.3.0</c> keeps ample 3's table.
+    /// </summary>
+    public const int PizzicatoOctaveFrom = 4;
 
     /// <summary>The word after takes float that keeps the float takes of ample 2 (four blocks) in an ample 3 song; the last release that had them is v0.2.2.</summary>
     public const string LegacyFloat = "ample-legacy-v0.2.2";
@@ -199,7 +241,27 @@ public static class AmpleVersions
             + "blocks with takes float: the step writes takes 16 into a song that says nothing, and takes float " + LegacyFloat + " into a song that says takes float",
             new HashSet<string>(StringComparer.Ordinal),
             b => b),
+
+        // ---- ample 3 -> 4: each step is a sound choice (Choice): the migration keeps the old sound unless the author takes the new one for a block ----
+        new UpgradeStep(
+            3,
+            "An eq, bitcrusher, filter, deesser, width or duck (and an automated stretch or pitch) makes a float take by its type in ample 4; ample 3 made one only "
+            + "after a float input, and a 16-bit input gave a 16-bit take: the step writes takes " + FloatInputLegacy + " into every such block that says no takes",
+            FloatInputTypes,
+            KeepFloatByInput) { Choice = true },
+        new UpgradeStep(
+            3,
+            "A bass, piano or guitar plays pack:free/vsco-2-ce/violin-pizzicato (and a copy of it) at the pitch of its files in ample 4, one octave above the names; "
+            + "ample 3 read the names as written: the step writes tuning " + SetTuning.Legacy030 + " into every block that may play it and says no tuning",
+            SetTuning.Types,
+            b => SetTuning.KeepLegacy030(b, null)) { Song = SetTuning.KeepLegacy030, Choice = true },
     ];
+
+    // ample 3 -> 4: a block of FloatInputTypes without sections and without its own takes keeps the v0.3.0 rule (a sectioned block was float by type already)
+    private static BlockNode KeepFloatByInput(BlockNode b) =>
+        !FloatInputTypes.Contains(b.Type) || b.Sections.Count > 0 || b.Parameters.Any(p => p.Name == "takes")
+            ? b
+            : WithParameters(b, [.. b.Parameters, new Parameter("takes", FloatInputLegacy, b.Line)]);
 
     // spec/templates drums.json, guitar.json: steps defaulted to 16 whatever the meter in ample 1; ample 2 uses four per beat (12 in 3/4, as the docs say)
     private static BlockNode KeepSixteenSteps(BlockNode b, SongFacts song) => song.FourBeats ? b : KeepSixteenSteps(b);
@@ -475,7 +537,7 @@ public static class AmpleVersions
     /// <param name="doc">The parsed song.</param>
     /// <param name="steps">The steps to use (the registered ones when null).</param>
     /// <param name="setShift">What a host that knows the project says about a set value (see <see cref="SongFacts.SetShift"/>).</param>
-    public static AmpleDocument ForBuild(AmpleDocument doc, IReadOnlyList<UpgradeStep>? steps = null, Func<string, int>? setShift = null)
+    public static AmpleDocument ForBuild(AmpleDocument doc, IReadOnlyList<UpgradeStep>? steps = null, Func<string, int, int>? setShift = null)
     {
         ArgumentNullException.ThrowIfNull(doc);
         if (doc.BlocksVersion is not null) return doc;   // carried already
@@ -523,6 +585,8 @@ public static class AmpleVersions
         {
             // a block with sections was written for ample 2 or later: only the steps from there on reach it
             if (!step.TouchedTypes.Contains(result.Type) || (!oldShape && step.From < SectionsSince)) continue;
+            // a sound choice the author took the new sound of for this block (the migrate dialog, ample migrate --new-sound): no old word
+            if (step.Choice && song?.NewSound is { } takesNew && takesNew(block)) continue;
             result = song is not null && step.Song is { } withSong ? withSong(result, song) : step.Block(result);
         }
 
@@ -604,4 +668,10 @@ public sealed record UpgradeStep(int From, string Title, IReadOnlySet<string> To
     /// different (owner, 2026-12-07). Null when the step does not depend on the song.
     /// </summary>
     public Func<BlockNode, SongFacts, BlockNode>? Song { get; init; }
+
+    /// <summary>
+    /// Gets a value indicating whether the step is a sound choice (owner, 2026-12-19): it keeps the old sound by default, and the author may take the new one per block
+    /// (<see cref="SongFacts.NewSound"/>). Every step from ample 3 on is one; each must be in the registry of sound changes (<c>SoundChanges</c>).
+    /// </summary>
+    public bool Choice { get; init; }
 }

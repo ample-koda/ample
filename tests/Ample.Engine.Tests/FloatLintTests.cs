@@ -51,4 +51,13 @@ public sealed class FloatLintTests
         Assert.DoesNotContain(Parse(Song(3, "takes 16\n  ")).Diagnostics, d => d.Code is "AMP1151" or "AMP1154");
         Assert.Contains(Parse(Song(3, "takes 24\n  ")).Diagnostics, d => d.Code == "AMP1154");
     }
+
+    [Fact]
+    public void A_block_without_an_audio_output_makes_no_16_bit_take_and_is_not_named()
+    {
+        // a follow makes a control from its input: no 16-bit take comes out (the report of a 7-minute song, 2026-12-19)
+        AmpleDocument doc = Parse("composition \"s\" { ample 3  tempo 100  master-seed 1 }\nmixer m at 1 for 1 {\n}\n\nfollow f {\n  from m.audio -> audio\n}\n");
+        Assert.Empty(FloatLint.Check(doc, EngineRig.Spec));
+        Assert.Single(FloatLint.Check(doc));   // without the spec the table alone cannot tell
+    }
 }

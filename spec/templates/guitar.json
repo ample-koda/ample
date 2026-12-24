@@ -132,9 +132,10 @@
       "kind": "choice",
       "options": [
         "exact",
+        "ample-legacy-v0.3.0",
         "ample-legacy-v0.2.2"
       ],
-      "doc": "exact: a sample set whose note names are an octave off the sound (pack black-and-green-guitars/green-electric) sounds at the pitch it is played at (the default from ample 3). ample-legacy-v0.2.2: the names as written, so such a set sounds an octave low, as ample 1 and 2 played it. A block without the line plays the reading of its song's version."
+      "doc": "exact: a sample set whose note names are an octave off the sound (pack black-and-green-guitars/green-electric) sounds at the pitch it is played at (the default from ample 3). ample-legacy-v0.2.2: the names as written, so such a set sounds an octave low, as ample 1 and 2 played it. ample-legacy-v0.3.0: the sets as ample 3 reads them (a set found to be off after 0.3.0, such as vsco-2-ce/violin-pizzicato from ample 4, keeps its written names). A block without the line plays the reading of its song's version."
     },
     {
       "name": "math",

@@ -164,7 +164,8 @@ public static class TakePrecision
     public static bool NeedsFloatInput(Ample.Language.BlockNode block, int ampleVersion)
     {
         ArgumentNullException.ThrowIfNull(block);
-        if (block.Sections.Count > 0 || !NeedsFloatInput(block.Type, ampleVersion)) return false;
+        // the block's own takes ample-legacy-v0.3.0 keeps the rule of ample 3 in a later song (AmpleVersions.FloatRuleVersion)
+        if (block.Sections.Count > 0 || !NeedsFloatInput(block.Type, Ample.Language.AmpleVersions.FloatRuleVersion(block, ampleVersion))) return false;
         return block.Type != "filter" || Ample.Language.FilterVersions.IsTwo(block)
             || AudioEffects.FilterMoves(name => block.Parameters.FirstOrDefault(p => p.Name == name)?.Value.Trim().Trim('"') ?? string.Empty);
     }

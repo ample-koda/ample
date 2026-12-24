@@ -27,6 +27,12 @@ public interface IFileSystem
     /// <summary>Creates or replaces a file for writing as a stream; disposing the stream flushes the content to the storage device.</summary>
     Stream CreateDurableWriteStream(string path);
 
+    /// <summary>
+    /// Creates or replaces a file for writing as a stream, without flushing it to the storage device: for files that are thrown away after the run
+    /// (a temp store of a CLI build). A file system that has no cheaper write makes it durable.
+    /// </summary>
+    Stream CreateWriteStream(string path) => CreateDurableWriteStream(path);
+
     /// <summary>Opens a file for appending (created when missing). Flushing the stream makes the appended bytes durable on the storage device.</summary>
     Stream OpenAppend(string path);
 

@@ -93,7 +93,7 @@ public sealed class OutlineParseTests
         Assert.Null(reason);
         Fix full = Assert.Single(Parse(Head2 + Llama).Diagnostics, d => d.Code == "AMP1150").Fix!;
         Assert.Equal(full, fix);
-        (Fix? none, string? why) = AmpleMigration.CheckFix("composition \"x\" { ample 3  tempo 100  master-seed 1 }\n\n" + Llama, Corpus.Spec);
+        (Fix? none, string? why) = AmpleMigration.CheckFix($"composition \"x\" {{ {AmpleVersions.Stated}  tempo 100  master-seed 1 }}\n\n" + Llama, Corpus.Spec);
         Assert.Null(none);
         Assert.False(string.IsNullOrEmpty(why));
     }

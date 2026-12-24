@@ -12,4 +12,7 @@
     <EmbeddedResource Include="..\..\spec\quality-rules.json" LogicalName="quality-rules.json" />
     <EmbeddedResource Include="../../keys/*.pem" LogicalName="release-keys/%(Filename)%(Extension)" />
   </ItemGroup>
+  <ItemGroup>
+    <EmbeddedResource Include="Projects/Templates/*.body.txt" />
+  </ItemGroup>
 </Project>

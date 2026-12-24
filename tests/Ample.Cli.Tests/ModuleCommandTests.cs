@@ -59,7 +59,7 @@ public sealed class ModuleCommandTests : IDisposable
             Assert.Equal(0, code);
             Assert.Contains("bass \"intro/bass\" {", text, StringComparison.Ordinal);
 
-            (code, text) = Run("build", Path.Combine(project, "song.amplet"), "--project", project);
+            (code, text) = Run("build", Path.Combine(project, "song.amplet"), "--project", project, "--keep");   // check quality reads the kept takes
             Assert.Equal(0, code);
             Assert.Contains("intro/drums", text, StringComparison.Ordinal);
 

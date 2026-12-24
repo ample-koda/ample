@@ -26,10 +26,17 @@ public sealed record SongFacts(double BeatsPerBar, IReadOnlyList<BlockNode> Bloc
         Of(project, blocks) with { Helpers = new HashSet<string>(helpers.Where(h => h.Kind == "helper").Select(h => h.Name), StringComparer.OrdinalIgnoreCase) };
 
     /// <summary>
-    /// Gets what a host that knows the project says about a <c>set</c> value: the semitones the set sounds from its note names (<see cref="SetTuning.ShiftOf"/>).
-    /// With it the migration writes the legacy tuning word only where the shift is not 0; without it (a browser, a plain parse) it writes the word for every project folder.
+    /// Gets what a host that knows the project says about a <c>set</c> value: the semitones the set sounds from its note names in the table of a version
+    /// (set, version; <see cref="SetTuning.ShiftOf"/>). With it the migration writes the legacy tuning word only where the shift is not 0 (from ample 2) or
+    /// changes (from ample 3); without it (a browser, a plain parse) it writes the word for every project folder.
     /// </summary>
-    public Func<string, int>? SetShift { get; init; }
+    public Func<string, int, int>? SetShift { get; init; }
+
+    /// <summary>
+    /// Gets the blocks whose author takes the new sound in a migration (the dialog's "new sound" per block, <c>ample migrate --new-sound</c>): a step that is a
+    /// sound choice (<see cref="UpgradeStep.Choice"/>) writes no old word into them. Null: every block keeps its sound. Never set for a build.
+    /// </summary>
+    public Func<BlockNode, bool>? NewSound { get; init; }
 
     /// <summary>Gets a value indicating whether a project folder is left out of the tuning step (used to see whether a song has any other change that is audible).</summary>
     public bool QuietFolders { get; init; }

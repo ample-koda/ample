@@ -377,6 +377,29 @@ public sealed partial class StudioSession : IDisposable, IFuseProject
         return AmpleMigration.CheckFix(text, Spec, options);
     }
 
+    /// <summary>
+    /// The song migrated to the current version with the new sound for the named blocks: a step that is a sound choice writes no old word for them (the migration
+    /// dialog of ample 4). The other blocks keep their sound, as the plain migration keeps it.
+    /// </summary>
+    /// <param name="text">The song before the migration.</param>
+    /// <param name="blocks">The blocks that take the new sound.</param>
+    /// <returns>The migrated text, or null when the song cannot be migrated.</returns>
+    public string? MigrateWithNewSound(string text, IReadOnlySet<string> blocks)
+    {
+        ArgumentNullException.ThrowIfNull(blocks);
+        using Ample.Engine.Modules.ModuleService modules = Modules();
+        (IReadOnlyList<ComponentDefinition> components, _) = modules.ComponentsForEditors(text, Spec);
+        try
+        {
+            return AmpleMigration.Plan(text, Spec, components: components.Count > 0 ? components : null, setShift: Ample.Audio.Engine.SetShifts.Resolver(ProjectRoot),
+                newSound: b => blocks.Contains(b.Name)).Text;
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or Ample.Core.Abstractions.AmpleException)
+        {
+            return null;
+        }
+    }
+
     /// <summary>The versions of a component instance and the one it uses, or null for a block that is no instance (the component menus of the board).</summary>
     /// <param name="text">The song text.</param>
     /// <param name="block">The block.</param>
@@ -560,7 +583,7 @@ public sealed partial class StudioSession : IDisposable, IFuseProject
             using Ample.Engine.Modules.ModuleService modules = Modules();
             AmpleDocument doc = modules.ParseExpanded(text, Spec);
             Diagnostic? error = doc.Diagnostics.FirstOrDefault(d => d.Severity == Severity.Error);
-            run?.Problems(doc.Diagnostics.Where(d => d.Severity == Severity.Warning).Concat(FloatLint.Check(doc)));   // AMP1153
+            run?.Problems(doc.Diagnostics.Where(d => d.Severity == Severity.Warning).Concat(FloatLint.Check(doc, Spec)));   // AMP1153
             if (error is not null)
             {
                 run?.Problems(doc.Diagnostics.Where(d => d.Severity == Severity.Error));
@@ -587,8 +610,13 @@ public sealed partial class StudioSession : IDisposable, IFuseProject
                             if (!progress.Block.Contains('/', StringComparison.Ordinal)) states?.Report(progress.Block, progress.State, progress.Fraction);
                             run?.Report(progress.Block, progress.State, progress.Fraction);
                         })
-                    { ReportImports = run is not null },
+                    { ReportImports = run is not null, Store = TakeStore.PlainForNow },   // packed after the build (KeepUnderLimitAsync)
                     cancellationToken).ConfigureAwait(false);
+            lock (toPack)
+            {
+                toPack.UnionWith(report.Blocks.Where(b => b.Status == "rendered" && b.TakeId is not null).Select(b => b.TakeId!));
+            }
+
             PoolWarning(run);
             run?.End(report);
             states?.End([.. report.Blocks.Select(b => (b.Block, b.Status, b.Message))]);

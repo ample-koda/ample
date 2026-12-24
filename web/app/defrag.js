@@ -104,7 +104,7 @@ export function openDefrag({ plan = null, planPromise = null, overview, reasons,
     current = p;
     gives = (p.bytes || 0) + (p.tempBytes || 0);
     const reclaimNames = new Set((p.byReason || []).map((r) => r.name));
-    const lines = (overview.byReason || []).filter((r) => !reclaimNames.has(r.name) && r.name !== 'superseded' && r.name !== 'missing');
+    const lines = (overview.byReason || []).filter((r) => !reclaimNames.has(r.name) && r.name !== 'superseded' && r.name !== 'missing' && r.name !== 'dropped');
     const sum = lines.reduce((s, r) => s + r.bytes, 0);
     const protectedLines = sum > 0 ? lines.map((r) => ({ name: r.name, bytes: Math.round((r.bytes / sum) * (p.protectedBytes || sum)) })) : [{ name: 'current', bytes: p.protectedBytes || 0 }];
     cells = layout({ protectedLines, reclaimLines: (p.byReason || []).map((r) => ({ name: r.name, bytes: r.bytes })), tempBytes: p.tempBytes || 0 }, hashOf(p.fingerprint || 'ample'));

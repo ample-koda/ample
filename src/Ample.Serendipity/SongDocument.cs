@@ -250,6 +250,7 @@ public sealed partial class SongDocument : UserControl, IStudioDocument
         editor.TextChanged += EditorTextChanged;
         // IntelliSense and the rest, answered in-process by the language lib; a migration fix is checked when it is chosen
         editor.Assist = new SongLanguage(session.Spec, session.Parse) { SettingHints = session.SettingHints, MigrationFix = session.MigrationFix };
+        editor.ConfirmMigration = ConfirmMigrationAsync;
         editor.TextReplaced += (next, description) => ApplyEdit((_, _) => (next, null), description);   // a rename, fix or format is one change that can be undone
         editor.AssistStatus += line => StatusChanged?.Invoke(line);
         editor.NoteLineEditRequested += OpenMelodyEditorAt;

@@ -14,3 +14,7 @@ public sealed class RunAlone1Definition;
 /// <summary>The tests that write StreamingInstruments.BlockMix, read by every streaming instrument.</summary>
 [CollectionDefinition("Streaming block mix (process-wide static)", DisableParallelization = true)]
 public sealed class RunAlone2Definition;
+
+/// <summary>The tests that write AMPLE_BUILD_MEMORY_GB, read by every build when it picks how many blocks render at once.</summary>
+[CollectionDefinition("Build memory budget (process-wide environment variable)", DisableParallelization = true)]
+public sealed class RunAloneBuildMemoryDefinition;

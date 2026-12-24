@@ -93,7 +93,7 @@ internal static class StorageApi
         }
 
         // a small build never needs the check; a big one needs its bytes and a margin
-        bool fits = estimate.Bytes < 50L * 1024 * 1024 || free >= (long)(estimate.Bytes * 1.2);
+        bool fits = StorageService.Fits(estimate.Bytes, free);
         long reclaimable = fits ? 0 : service.Overview().ReclaimableBytes;
         string text = estimate.Blocks == 0
             ? "Nothing to render: every block is cached."
@@ -482,14 +482,7 @@ internal static class StorageApi
     internal static async Task<IResult> SaveSettings(ProjectSession s, HttpContext c)
     {
         JsonElement b = await Body(c);
-        StorageSettings now = StorageSettings.Load(s.Root);
-        double Num(string n, double d) => b.TryGetProperty(n, out JsonElement v) && v.ValueKind == JsonValueKind.Number ? v.GetDouble() : d;
-        string? Txt(string n, string? d) => b.TryGetProperty(n, out JsonElement v) ? (v.ValueKind == JsonValueKind.String && v.GetString() is { Length: > 0 } x ? x : null) : d;
-        StorageSettings next = new(
-            Math.Clamp(Num("softLimitGb", now.SoftLimitGb), 0, 100_000), (int)Math.Clamp(Num("keepSuperseded", now.KeepSuperseded), 0, 50),
-            (int)Math.Clamp(Num("keepMinutes", now.KeepMinutes), 0, 100_000),
-            Txt("dataPath", now.DataPath), Txt("archivePath", now.ArchivePath), Txt("intermediates", now.Intermediates) == "wav" ? "wav" : "compressed",
-            !(b.TryGetProperty("silenceRuns", out JsonElement sr) && sr.ValueKind == JsonValueKind.False) && now.SilenceRuns);
+        StorageSettings next = StorageSettings.Load(s.Root).Merge(b);
         next.Save(s.Root);
         StorageApi.ForgetOverview(s);
         return Ok(new { settings = next });

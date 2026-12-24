@@ -9,6 +9,7 @@ const size = (b) => (b >= GB ? `${(b / GB).toFixed(1)} GB` : b >= 1024 ** 2 ? `$
 const REASONS = {
   superseded: 'Older takes of a block that has a newer one',
   missing: 'Takes whose data is already gone',
+  dropped: 'Data of takes that were dropped before',
   current: 'The current take of each block',
   input: 'Takes the current takes were made from',
   chosen: 'Chosen takes and variants',

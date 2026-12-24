@@ -108,7 +108,12 @@ internal static class CheckCommands
         Argument<string> file = new("file") { Description = "The .amplet file." };
         Option<bool> write = new("--write") { Description = "Write the migrated song (without it the command only shows what would change)." };
         Option<string?> root = new("--root") { Description = "Old name of --app (works for one more release, with a warning)." };
-        Command command = new("migrate", "Moves a song to the current AMPLE version: shows the steps and the changed lines first, writes only with --write.") { file, write, root };
+        Option<string?> newSound = new("--new-sound")
+        {
+            Description = "Take the new sound of a sound choice (ample 3 to 4) instead of keeping the old one: for every block, or for the blocks named (a,b).",
+            Arity = ArgumentArity.ZeroOrOne,
+        };
+        Command command = new("migrate", "Moves a song to the current AMPLE version: shows the steps and the changed lines first, writes only with --write.") { file, write, root, newSound };
         command.SetAction(parse =>
         {
             string path = parse.GetValue(file)!;
@@ -127,7 +132,15 @@ internal static class CheckCommands
             SongMigrationPlan plan;
             try
             {
-                plan = AmpleMigration.Plan(migrateText, migrateSpec, null, imported, null, Ample.Audio.Engine.SetShifts.Resolver(ProjectFolderOf(path)));
+                // the sound is kept unless --new-sound is given (owner, 2026-12-19): alone for every block, with names for those blocks
+                Func<BlockNode, bool>? takesNew = null;
+                if (parse.GetResult(newSound) is not null)
+                {
+                    HashSet<string> names = [.. (parse.GetValue(newSound) ?? string.Empty).Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)];
+                    takesNew = b => names.Count == 0 || names.Contains(b.Name);
+                }
+
+                plan = AmpleMigration.Plan(migrateText, migrateSpec, null, imported, null, Ample.Audio.Engine.SetShifts.Resolver(ProjectFolderOf(path)), takesNew);
             }
             catch (InvalidOperationException refused)
             {
@@ -140,6 +153,12 @@ internal static class CheckCommands
             foreach (UpgradeStep step in plan.Steps) output.WriteLine($"  step {step.From} -> {step.From + 1}: {step.Title} (blocks: {string.Join(", ", step.TouchedTypes.Order())})");
             IReadOnlySet<string> stale = AmpleVersions.StaleTypes(Load(parse.GetValue(root)), plan.From);
             if (stale.Count > 0) output.WriteLine($"  blocks that changed since AMPLE {plan.From}: {string.Join(", ", stale.Order())}");
+            foreach (SoundChoice choice in plan.Choices)
+            {
+                string how = choice.NewSound ? "takes the new sound" : "keeps its sound (--new-sound " + choice.Block + " takes the new one)";
+                output.WriteLine($"  sound choice: {choice.Block} {how}: {choice.Step.Title}");
+            }
+
             if (!plan.Changed)
             {
                 output.WriteLine("Nothing to change.");

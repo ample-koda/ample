@@ -69,6 +69,36 @@ export function stepParams(type, params, { sections = false, version = CURRENT_V
   const read = blockVersion({ tpl: type, hasSections: sections }, version);
   if (read >= CURRENT_VERSION || !params) return params;
   let out = read < 2 ? oneToTwo(type, params, { sections, version }) : params;
+  if (read < 3) out = twoToThree(type, out, model);
+  return threeToFour(type, out, sections);
+}
+
+/** The blocks of AmpleVersions.FloatInputTypes: their take rule changed in ample 4. */
+export const FLOAT_INPUT_TYPES = new Set(['eq', 'bitcrusher', 'filter', 'deesser', 'width', 'duck', 'stretch', 'pitch']);
+/** The packs whose shift starts at ample 4 (SetTuning.PacksShiftedFrom(4)). */
+const SHIFTED_FROM_4 = new Set(['pack:free/vsco-2-ce/violin-pizzicato']);
+/** SetTuning.Legacy030 and AmpleVersions.FloatInputLegacy: the words that keep the reading of ample 3 (v0.3.0). */
+export const LEGACY_030 = 'ample-legacy-v0.3.0';
+
+// the steps from ample 3 to ample 4 (sound choices; the build keeps the old sound of an ample 3 song)
+function threeToFour(type, params, sections) {
+  let out = params;
+  // an effect whose take was float only after a float input in ample 3 (ample 4: float by type): takes ample-legacy-v0.3.0 (AmpleVersions.KeepFloatByInput)
+  if (FLOAT_INPUT_TYPES.has(type) && !sections && out.takes === undefined) out = { ...out, takes: LEGACY_030 };
+  // a bass, piano or guitar read the names of violin-pizzicato as written in ample 3 (ample 4: one octave up): tuning ample-legacy-v0.3.0 (SetTuning.KeepLegacy030)
+  if (SET_TYPES.has(type) && out.tuning === undefined && mayShiftSetFrom4(out.set)) out = { ...out, tuning: LEGACY_030 };
+  return out;
+}
+
+/** SetTuning.KeepLegacy030 without facts: the pizzicato pack, or a project folder (not a pack, not an .sfz file) that may be a copy of it. */
+export function mayShiftSetFrom4(value) {
+  const v = String(value ?? '').replace(/\s#.*$/, '').trim().replace(/^"|"$/g, '').trim().replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase();
+  return SHIFTED_FROM_4.has(v) || (!v.startsWith('pack:') && v.includes('/') && !v.endsWith('.sfz'));
+}
+
+// the steps from ample 2 to ample 3 (a block that reads as ample 2 or older)
+function twoToThree(type, params, model) {
+  let out = params;
   // 2 -> 3: a delay-llama bent its peaks with a soft knee in ample 2 (ample 3: limit clean): the step writes limit ample-legacy-v0.2.2 (LlamaLimit.KeepKnee)
   if (type === 'delay-llama' && out.limit === undefined) {   // also a block switched off: switched on again, it keeps the reading of its song
     out = { ...out, limit: 'ample-legacy-v0.2.2' };

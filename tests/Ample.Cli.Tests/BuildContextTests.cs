@@ -307,6 +307,33 @@ public sealed class BuildContextTests : IDisposable
         Assert.Contains(Path.Combine(project, "audio-packs"), folders);
     }
 
+    // plan/takebank step 2: two builds never write one takebank; the second is refused with the holder's name, never a disk I/O error halfway
+    [Fact]
+    public async Task A_second_build_on_a_cache_that_a_running_build_holds_is_refused_before_it_writes()
+    {
+        string plain = Path.Combine(folder, "plain");
+        Directory.CreateDirectory(plain);
+        WriteWav(Path.Combine(plain, "a.wav"));
+        string song = Path.Combine(plain, "song.amplet");
+        File.WriteAllText(song, ImportSong.Replace("NAME", "a.wav", StringComparison.Ordinal));
+        string cache = Path.Combine(folder, "cache");
+        (int code, string text) = Run(["build", song, "--cache", cache, "--out", Path.Combine(folder, "o.wav"), .. SpecArgs]);
+        Assert.True(code == 0, text);
+        Dictionary<string, string> before = Snapshot(Path.Combine(cache, ".ample", "data"));
+
+        using (InstanceLock held = await InstanceLock.AcquireAsync(new Ample.Audio.IO.PhysicalFileSystem(), new Ample.Audio.IO.SystemClock(), cache))
+        {
+            File.AppendAllText(song, "# changed\n");
+            (code, text) = Run(["build", song, "--cache", cache, "--out", Path.Combine(folder, "o2.wav"), .. SpecArgs]);
+        }
+
+        Assert.Equal(1, code);
+        Assert.Contains("AMP5204", text, StringComparison.Ordinal);
+        Assert.DoesNotContain("SQLite", text, StringComparison.Ordinal);
+        Assert.False(File.Exists(Path.Combine(folder, "o2.wav")));
+        Assert.Equal(before, Snapshot(Path.Combine(cache, ".ample", "data")));
+    }
+
     [Fact]
     public void The_three_loaders_use_the_one_shared_project_finder()
     {

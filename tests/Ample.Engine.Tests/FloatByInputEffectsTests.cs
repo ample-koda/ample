@@ -91,7 +91,7 @@ public sealed class FloatByInputEffectsTests
     public void The_input_guard_is_a_rule_of_the_version()
     {
         Assert.Equal(4, AmpleVersions.FloatByTypeFrom);
-        Assert.True(AmpleVersions.Current < AmpleVersions.FloatByTypeFrom);   // dormant until ample 4 ships
+        Assert.True(AmpleVersions.Current >= AmpleVersions.FloatByTypeFrom);   // ample 4 ships the rule; an ample 3 song keeps the guard
         foreach (string type in new[] { "eq", "bitcrusher", "filter", "deesser", "width", "duck" })
         {
             Assert.False(TakePrecision.MakesFrom(type, false, FloatMode.All, false, 3), type);

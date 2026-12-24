@@ -38,6 +38,12 @@ public sealed record BuildOptions(string Intent = "bake", BarRange? Range = null
     /// <summary>Gets the folder of the song file, when known (the AMP5350 text names it when a file is there but the folder is not the project).</summary>
     public string? SongFolder { get; init; }
 
+    /// <summary>
+    /// Gets how the rendered takes are stored: <see cref="TakeStore.AsConfigured"/> (packed during the build, as before), or plain for now, packed by the host
+    /// afterwards (<see cref="Takebank.CompressTakes"/>) or never for a store that is thrown away (owner, 2026-12-19: plain during the build).
+    /// </summary>
+    public TakeStore Store { get; init; }
+
     /// <summary>Gets how the host parses another song of the project for an import-amplet block (with its module library); null: the project's modules only.</summary>
     public Func<string, AmpleDocument>? ParseSong { get; init; }
 
@@ -156,6 +162,9 @@ public sealed record BuildReport(IReadOnlyList<BlockResult> Blocks, string? Mast
 {
     /// <summary>The wall time of the build from the start of <c>BuildAsync</c> to its report, also for a build that only read the cache (issue 291).</summary>
     public double ElapsedSeconds { get; init; }
+
+    /// <summary>Why fewer blocks rendered at the same time than the cores allow (the memory budget of a long song), or null when the budget did not lower it.</summary>
+    public string? MemoryNote { get; init; }
 
     /// <summary>Gets what recording the checkpoints did (null: it was not asked for). Its time is not in <see cref="ElapsedSeconds"/>.</summary>
     public Segments.CheckpointRecord? Checkpoints { get; init; }
@@ -564,7 +573,18 @@ public sealed partial class BuildEngine(Takebank bank, SpecData spec, Guid proje
         BarRange made = DraftSpan(options, songBars) ?? whole;   // the bars the blocks after a mixer are made over (a fast draft: around the range)
         ConcurrentDictionaryLike results = new();
         List<BlockResult> report = [];
-        using SemaphoreSlim gate = new(BuildParallelism.Effective(options.Parallelism, BuildParallelism.OfProject(projectRoot)));
+        // the number of blocks at the same time: the wish of the caller and the project, and no more than fit in the memory for a song of this length
+        int byCores = BuildParallelism.Effective(options.Parallelism, BuildParallelism.OfProject(projectRoot));
+        long budget = BuildParallelism.MemoryBudget(projectRoot);
+        long frames = (long)made.Bars * spb;
+        int atOnce = Math.Min(byCores, BuildParallelism.ByMemory(frames, budget));
+        double minutes = frames / (double)rate / 60, perBlockGb = frames * BuildParallelism.BytesPerFrame / 1e9, budgetGb = budget / 1e9;
+        string? memoryNote = atOnce < byCores
+            ? string.Create(CultureInfo.InvariantCulture,
+                $"{atOnce} block(s) at a time instead of {byCores}: every block is made over {minutes:0.0} minutes (the tail of the master included), "
+                + $"about {perBlockGb:0.0} GB per block, and {budgetGb:0.0} GB may be used (settings.build.memoryGb of the project or AMPLE_BUILD_MEMORY_GB sets it).")
+            : null;
+        using SemaphoreSlim gate = new(atOnce);
         foreach (BlockNode queued in levels.SelectMany(l => l))
         {
             options.Detail?.Invoke(new BlockProgress(queued.Name, "queued", 0, []));
@@ -668,7 +688,7 @@ public sealed partial class BuildEngine(Takebank bank, SpecData spec, Guid proje
             masterTake = await TailCutAsync(master, masterTake, (long)songBars * spb, options.Intent, cancellationToken).ConfigureAwait(false);
         int hits = report.Count(r => r.Status is "cached" or "frozen" or "adopted");
         int misses = report.Count(r => r.Status is "rendered" or "failed" or "cancelled");
-        BuildReport built = new(report, masterTake, hits, misses) { ElapsedSeconds = Stopwatch.GetElapsedTime(buildStarted).TotalSeconds };
+        BuildReport built = new(report, masterTake, hits, misses) { ElapsedSeconds = Stopwatch.GetElapsedTime(buildStarted).TotalSeconds, MemoryNote = memoryNote };
         // after the report is final: the takes are done and nothing below changes them (a range, one block, a preview or a dry run has no checkpoints a seek could use)
         if (options.RecordCheckpoints && !options.PlanOnly && !preview && options.Range is null && options.Only is null && options.OnlyBlocks is null)
         {
@@ -773,7 +793,34 @@ public sealed partial class BuildEngine(Takebank bank, SpecData spec, Guid proje
     /// <returns>The bytes that were let go.</returns>
     public static long DropProjectInputs(string projectRoot) => SharedInputs.DropProject(projectRoot);
 
-    internal static readonly InputBlobs SharedInputs = new(InputBlobBudgetBytes);   // internal: the resource tests read its counters
+    internal static readonly InputBlobs SharedInputs = new(InputBlobBudgetBytes);
+
+    /// <summary>
+    /// The bytes of a stream in one array: a stream that knows its length is read straight into an array of that size, so a 150 MB take of a long song is not
+    /// copied while a growing buffer doubles and again by <c>ToArray</c> (2026-12-19: a 7-minute song took 21 GB). A stream without a length is read as before.
+    /// </summary>
+    /// <param name="stream">The stream, at its start.</param>
+    internal static async Task<byte[]> ReadAllAsync(Stream stream)
+    {
+        // a decoded take (Takebank.OpenData) is a memory stream over exactly its bytes: they are taken as they are, without a copy
+        if (stream is MemoryStream memory && memory.Position == 0 && memory.TryGetBuffer(out ArraySegment<byte> held)
+            && held.Offset == 0 && held.Array is { } whole && held.Count == whole.Length)
+        {
+            return whole;
+        }
+
+        long left = stream.CanSeek ? stream.Length - stream.Position : -1;
+        if (left >= 0 && left <= Array.MaxLength)
+        {
+            byte[] all = new byte[left];
+            await stream.ReadExactlyAsync(all, CancellationToken.None).ConfigureAwait(false);
+            return all;
+        }
+
+        using MemoryStream ms = new();
+        await stream.CopyToAsync(ms, CancellationToken.None).ConfigureAwait(false);
+        return ms.Length == ms.Capacity ? ms.GetBuffer() : ms.ToArray();
+    }   // internal: the resource tests read its counters
 
     private async Task<BlockResult> BuildBlockAsync(BlockNode block, AmpleDocument doc, Dictionary<string, IBlockRenderer> renderers, ConcurrentDictionaryLike results, bool preview, int rate, int spb, BarRange range, int songBars, long tempoMilli, IReadOnlyDictionary<string, ModuleMidiSource> midiModules, string intent, BuildOptions options, CancellationToken cancellationToken)
     {
@@ -893,9 +940,7 @@ public sealed partial class BuildEngine(Takebank bank, SpecData spec, Guid proje
                     byte[] input = await SharedInputs.GetAsync(projectRoot + "|" + dataId, async () =>
                     {
                         await using Stream s = bank.OpenData(dataId);
-                        using MemoryStream ms = new();
-                        await s.CopyToAsync(ms, CancellationToken.None).ConfigureAwait(false);
-                        return ms.ToArray();
+                        return await ReadAllAsync(s).ConfigureAwait(false);
                     }, cancellationToken).ConfigureAwait(false);
 
                     bool placed = PlacedAt(doc, spec, owner, from) > 0;
@@ -1246,7 +1291,7 @@ public sealed partial class BuildEngine(Takebank bank, SpecData spec, Guid proje
             try
             {
                 foreach (TakeDataRef item in external.Data) data.Add((item.Role, readOnlyCache.OpenData(item.DataId)));
-                cached = await import.CommitAsync(data, external.MetaJson, cancellationToken).ConfigureAwait(false);
+                cached = await import.CommitAsync(data, external.MetaJson, options.Store, cancellationToken).ConfigureAwait(false);
             }
             finally
             {
@@ -1346,7 +1391,7 @@ public sealed partial class BuildEngine(Takebank bank, SpecData spec, Guid proje
             TakeRecord take;
             try
             {
-                take = await ticket.CommitAsync(storedOutputs, metadata, cancellationToken).ConfigureAwait(false);
+                take = await ticket.CommitAsync(storedOutputs, metadata, options.Store, cancellationToken).ConfigureAwait(false);
             }
             finally
             {

@@ -14,3 +14,7 @@ public sealed class RunAlone1Definition;
 /// <summary>The tests that write the current directory of the process.</summary>
 [CollectionDefinition("Working directory", DisableParallelization = true)]
 public sealed class RunAlone2Definition;
+
+/// <summary>The tests that write TMP and TMPDIR, the temp folder of every build without a project.</summary>
+[CollectionDefinition("Temp folder env", DisableParallelization = true)]
+public sealed class RunAlone3Definition;

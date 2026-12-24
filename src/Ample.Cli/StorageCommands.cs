@@ -89,7 +89,9 @@ internal static class StorageCommands
         Option<double?> limit = new("--soft-limit-gb") { Description = "The size above which a clean-up is suggested (0: off)." };
         Option<int?> keep = new("--keep-superseded") { Description = "How many older takes of a block stay besides the current one." };
         Option<string?> archive = new("--archive-path") { Description = "Move reclaimed data here instead of deleting it (empty: delete)." };
-        Command set = new("settings", "Shows or changes the storage options of the project.") { projectSet, limit, keep, archive };
+        Option<string?> auto = new("--auto-clean") { Description = "on: after a Studio build over the soft limit, the oldest reclaimable takes go; off: only a suggestion." };
+        auto.AcceptOnlyFromAmong("on", "off");
+        Command set = new("settings", "Shows or changes the storage options of the project.") { projectSet, limit, keep, archive, auto };
         set.SetAction(async (parse, token) =>
         {
             string root = Path.GetFullPath(parse.GetValue(projectSet) ?? Directory.GetCurrentDirectory());
@@ -97,13 +99,19 @@ internal static class StorageCommands
             double? newLimit = parse.GetValue(limit);
             int? newKeep = parse.GetValue(keep);
             string? newArchive = parse.GetValue(archive);
-            if (newLimit is not null || newKeep is not null || newArchive is not null)
+            string? newAuto = parse.GetValue(auto);
+            if (newLimit is not null || newKeep is not null || newArchive is not null || newAuto is not null)
             {
                 s = s with { SoftLimitGb = newLimit ?? s.SoftLimitGb, KeepSuperseded = newKeep ?? s.KeepSuperseded, ArchivePath = newArchive is null ? s.ArchivePath : newArchive.Length == 0 ? null : newArchive };
+                s = s with { AutoClean = newAuto is null ? s.AutoClean : newAuto == "on" };
                 s.Save(root);
             }
 
-            output.WriteLine($"softLimitGb {s.SoftLimitGb.ToString(CultureInfo.InvariantCulture)}, keepSuperseded {s.KeepSuperseded.ToString(CultureInfo.InvariantCulture)}, keepMinutes {s.KeepMinutes.ToString(CultureInfo.InvariantCulture)}, dataPath {s.DataPath ?? "(default)"}, archivePath {s.ArchivePath ?? "(delete)"}, intermediates {s.Intermediates}, silence runs are part of the compression");
+            string keeps = $"keepSuperseded {s.KeepSuperseded.ToString(CultureInfo.InvariantCulture)}, keepMinutes {s.KeepMinutes.ToString(CultureInfo.InvariantCulture)}";
+            string places = $"dataPath {s.DataPath ?? "(default)"}, archivePath {s.ArchivePath ?? "(delete)"}";
+            string autoText = s.AutoClean ? "on" : "off";
+            string limitText = s.SoftLimitGb.ToString(CultureInfo.InvariantCulture);
+            output.WriteLine($"softLimitGb {limitText}, {keeps}, {places}, autoClean {autoText}, intermediates {s.Intermediates}, silence runs are part of the compression");
             await Task.CompletedTask;
             return 0;
         });

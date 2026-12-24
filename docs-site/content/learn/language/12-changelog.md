@@ -44,6 +44,10 @@ lead: What changed in each release, newest first.
   precision of 0.3.0 in `ample 3` songs (float only after a float input; a
   16-bit input gives a 16-bit take). From ample 4 they are float by type, and
   the live twins now follow Build.
+- The pack set `vsco-2-ce/violin-pizzicato` sounds one octave above its file
+  names (g2 to d5 hold G3 to D6). `ample 3` songs keep playing the names as
+  written; from ample 4 a `bass`, `piano` or `guitar` block plays the written
+  note. The new word `tuning ample-legacy-v0.3.0` keeps the reading of ample 3.
 - SoundFont voices keep their envelope gain and sum one block at a time.
 - Documentation: every page reads its spec version from `spec/version.json`;
   the examples of the docs, the demo songs of the docs and the Lite demos, the

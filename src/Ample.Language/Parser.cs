@@ -23,7 +23,7 @@ public sealed partial class ParseOptions
 
     /// <summary>Gets or sets what the host that knows the project says about a <c>set</c> value (the semitones its note names are off):
     /// the migration then writes the tuning word only where it matters.</summary>
-    public Func<string, int>? SetShift { get; set; }
+    public Func<string, int, int>? SetShift { get; set; }
 
     /// <summary>Gets or sets the largest number of notes a note pipeline may hold while the parser checks it (the build uses a larger limit).</summary>
     public int NoteLimit { get; set; } = 100_000;
@@ -266,7 +266,7 @@ public static partial class Parser
             keep, null, unstated == current ? [] : [now])];
     }
 
-    private static List<Diagnostic> VersionOffer(string[] lines, ProjectInfo song, AmpleDocument read, SpecData spec, Func<string, int>? setShift, bool check)
+    private static List<Diagnostic> VersionOffer(string[] lines, ProjectInfo song, AmpleDocument read, SpecData spec, Func<string, int, int>? setShift, bool check)
     {
         if (song.Line < 0 || song.Line >= lines.Length || AmpleVersions.Of(song) >= AmpleVersions.Current) return [];
         // a song that gets only a note: without a block type a later step touches, the migration (a second full parse) cannot change a line
@@ -3151,6 +3151,11 @@ public static partial class Parser
                     Add(b.Line, "AMP2117", Severity.Warning, "The variants block is deprecated: it builds nothing. Use the variants window (ample variants). "
                         + "It goes away with ample 4.", new Opts { Needle = "variants", Hint = "Use the variants window, or `ample variants`." });
                 }
+                else if (b.Type == "variants" && !b.Skipped)
+                {
+                    Add(b.Line, "AMP2118", Severity.Error, "There is no variants block in ample 4: it built nothing. Use the variants window (ample variants).",
+                        new Opts { Needle = "variants", Hint = "Delete the block and link what read its pick to what fed it; the migration to ample 4 does that." });
+                }
 
                 if (b.Type == "eq") CheckEqFlatAndSection(b);
                 foreach (Parameter p in b.Parameters)
@@ -3188,9 +3193,18 @@ public static partial class Parser
                             Opts old = new() { Needle = p.Name, Hint = "Change the version, or write takes on the composition line." };
                             Add(p.Line, "AMP1151", Severity.Error, $"takes on {b.Name} needs ample 3 or later.", old);
                         }
+                        else if (AmpleVersions.IsFloatInputLegacy(word))
+                        {
+                            // ample 4: the take rule of v0.3.0 (float only after a float input), which the migration writes into the blocks whose rule changed
+                            if (!AmpleVersions.FloatInputTypes.Contains(b.Type))
+                            {
+                                Opts notHere = new() { Needle = p.Name, Hint = "Only " + string.Join(", ", AmpleVersions.FloatInputTypes.Order(StringComparer.Ordinal)) + " take it." };
+                                Add(p.Line, "AMP1154", Severity.Error, $"takes {AmpleVersions.FloatInputLegacy} is not a take rule of a {b.Type}.", notHere);
+                            }
+                        }
                         else if (word is not ("16" or "float"))
                         {
-                            Opts bad = new() { Needle = p.Name, Hint = "Write takes 16 or takes float." };
+                            Opts bad = new() { Needle = p.Name, Hint = "Write takes 16 or takes float (or takes " + AmpleVersions.FloatInputLegacy + " in an effect whose rule changed in ample 4)." };
                             Add(p.Line, "AMP1154", Severity.Error, $"takes {word} is not a take format of a block: float or 16.", bad);
                         }
 

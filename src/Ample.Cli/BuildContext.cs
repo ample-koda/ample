@@ -50,7 +50,12 @@ internal sealed class BuildInputs
     };
     public Option<string?> Cache { get; } = new("--cache") { Description = "Keep the take cache of this build in this folder, for the next build (default: a temp folder, removed after)." };
 
-    public IEnumerable<Option> All => [Project, NoProject, Files, Folders, Packs, Set, Settings, SaveProject, Cache];
+    public Option<bool> Keep { get; } = new("--keep")
+    {
+        Description = "Keep the takes of this build in the project (default: they go to a temp folder, removed after; the project's takes are still used).",
+    };
+
+    public IEnumerable<Option> All => [Project, NoProject, Files, Folders, Packs, Set, Settings, SaveProject, Cache, Keep];
 
     /// <summary>True when an option was given that works on a copy of the files and keeps the project untouched.</summary>
     public bool Isolated(ParseResult p) => p.GetValue(NoProject) || (p.GetValue(Files)?.Length ?? 0) > 0 || (p.GetValue(Folders)?.Length ?? 0) > 0
@@ -67,7 +72,11 @@ internal sealed record ContextRequest(string Song, string? Project, string? File
     {
         Folders = p.GetValue(o.Folders) ?? [],
         Packs = p.GetValue(o.Packs) ?? [],
+        Keep = p.GetValue(o.Keep),
     };
+
+    /// <summary>--keep: the takes of a build in a project are kept in the project (bake and the debug adapter always keep them).</summary>
+    public bool Keep { get; init; }
 
     /// <summary>The --folder values (<c>name=path</c>).</summary>
     public IReadOnlyList<string> Folders { get; init; } = [];
@@ -87,6 +96,7 @@ internal sealed class BuildContext : IDisposable
 {
     private static readonly PhysicalFileSystem Fs = new();
     private readonly List<string> temps = [];
+    private readonly List<FileStream> claims = [];
     private string? stage;
 
     /// <summary>The song file, full path.</summary>
@@ -100,6 +110,17 @@ internal sealed class BuildContext : IDisposable
 
     /// <summary>The folder the files came from (null when ReadRoot is the project itself).</summary>
     public string? SourceFolder { get; private set; }
+
+    /// <summary>The claim of the temp store of this build (null with a project or --cache): it carries the bytes the build reserved.</summary>
+    public FileStream? StoreClaim { get; private set; }
+    /// <summary>True when the takes go to a temp store that is deleted after the build (no --cache): they are written plain and never packed.</summary>
+    public bool ThrowAway { get; private set; }
+
+    /// <summary>
+    /// The project whose takes are read but not written (a build in a project without --keep, owner 2026-12-19: a CLI build is mostly a quick mp3):
+    /// its takebank is the read-only cache, its id names the plans, and the new takes go to the temp store.
+    /// </summary>
+    public string? TakesFrom { get; private set; }
 
     /// <summary>True when nothing may be written into the folder the files came from.</summary>
     public bool Isolated => stage is not null;
@@ -154,13 +175,13 @@ internal sealed class BuildContext : IDisposable
                     + "--save-project and --cache work with --root.");
             }
 
-            ReadRoot = StateRoot = Path.GetFullPath(r.Project);
+            await InProjectAsync(Path.GetFullPath(r.Project), r.Keep, token);
             return;
         }
 
         if (found is not null && !r.Isolated)
         {
-            ReadRoot = StateRoot = found;
+            await InProjectAsync(found, r.Keep, token);
             return;
         }
 
@@ -174,6 +195,8 @@ internal sealed class BuildContext : IDisposable
         ReadSettings(r, files, overrides);
         ReadFolders(r, files, folders, packs);
         string cache = r.Cache is not null ? Path.GetFullPath(r.Cache) : NewTemp("ample-cache-");
+        if (r.Cache is null) StoreClaim = claims[^1];
+        ThrowAway = r.Cache is null;
         if (!File.Exists(Path.Combine(cache, ProjectLayout.AmpleFolder, ProjectLayout.ProjectFile)))
         {
             Directory.CreateDirectory(cache);
@@ -207,9 +230,24 @@ internal sealed class BuildContext : IDisposable
         }
     }
 
+    // a build in a project: the project is read; its takes are written only with --keep, else into a temp store that goes after the build
+    private async Task InProjectAsync(string project, bool keep, CancellationToken token)
+    {
+        ReadRoot = StateRoot = project;
+        if (keep) return;
+        string cache = NewTemp("ample-cache-");
+        StoreClaim = claims[^1];
+        ThrowAway = true;
+        using OpenProject created = await ProjectStore.CreateAsync(Fs, new SystemClock(), new GuidV7Generator(), cache, "build", null, token);
+        StateRoot = cache;
+        TakesFrom = project;
+    }
+
     private string NewTemp(string prefix)
     {
         string path = Path.Combine(Path.GetTempPath(), prefix + Guid.NewGuid().ToString("N"));
+        // the claim first: the sweep of another build never takes a folder that is being made (TempStores.Sweep)
+        claims.Add(TempStores.Claim(path));
         Directory.CreateDirectory(path);
         temps.Add(path);
         return path;
@@ -501,5 +539,7 @@ internal sealed class BuildContext : IDisposable
             try { if (Directory.Exists(t)) Directory.Delete(t, true); }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
         }
+
+        foreach (FileStream claim in claims) claim.Dispose();
     }
 }

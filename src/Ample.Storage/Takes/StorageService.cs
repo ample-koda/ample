@@ -26,7 +26,16 @@ public sealed record StorageSettings(double SoftLimitGb, int KeepSuperseded, int
     /// </summary>
     public IReadOnlyList<string> MovingFrom { get; init; } = [];
 
-    /// <summary>Gets the defaults: a 10 GB soft limit, only the current takes kept, takes of the last 15 minutes protected, plain data folder, compressed intermediates with silence runs.</summary>
+    /// <summary>
+    /// Gets whether the takebank is kept under <see cref="SoftLimitGb"/> by itself: after a build that leaves it above, the oldest takes a clean-up may remove
+    /// go (the data of dropped takes first) until it is below again. Protected takes are never removed. On unless the project turns it off (owner, 2026-12-19).
+    /// </summary>
+    public bool AutoClean { get; init; } = true;
+
+    /// <summary>
+    /// Gets the defaults: a 10 GB soft limit kept by itself (AutoClean), only the current takes kept,
+    /// takes of the last 15 minutes protected, plain data folder, compressed intermediates with silence runs.
+    /// </summary>
     public static StorageSettings Default { get; } = new(10, 0, 15, null, null, "compressed", true);
 
     /// <summary>Reads the settings of a project (the defaults when there is no file or it cannot be read).</summary>
@@ -83,6 +92,7 @@ public sealed record StorageSettings(double SoftLimitGb, int KeepSuperseded, int
                 MovingFrom = r.TryGetProperty("movingFrom", out JsonElement from) && from.ValueKind == JsonValueKind.Array
                     ? [.. from.EnumerateArray().Where(e => e.ValueKind == JsonValueKind.String && e.GetString() is { Length: > 0 }).Select(e => e.GetString()!)]
                     : [],
+                AutoClean = !(r.TryGetProperty("autoClean", out JsonElement ac) && ac.ValueKind == JsonValueKind.False),
             };
         }
         catch (Exception ex) when (ex is IOException or JsonException or UnauthorizedAccessException)
@@ -117,6 +127,30 @@ public sealed record StorageSettings(double SoftLimitGb, int KeepSuperseded, int
         }
     }
 
+    /// <summary>
+    /// These settings with the options a request names (the server's storage settings): a key that is missing keeps its value, and what the request cannot
+    /// set stays as it is (the folders a stopped move still reads: a save dropped them before, 2026-12-19).
+    /// </summary>
+    /// <param name="b">The request body.</param>
+    public StorageSettings Merge(JsonElement b)
+    {
+        double Num(string n, double d) => b.TryGetProperty(n, out JsonElement v) && v.ValueKind == JsonValueKind.Number ? v.GetDouble() : d;
+        string? Txt(string n, string? d) => b.TryGetProperty(n, out JsonElement v) ? (v.ValueKind == JsonValueKind.String && v.GetString() is { Length: > 0 } x ? x : null) : d;
+        bool silence = !(b.TryGetProperty("silenceRuns", out JsonElement sr) && sr.ValueKind == JsonValueKind.False) && SilenceRuns;
+        bool auto = b.TryGetProperty("autoClean", out JsonElement ac) && ac.ValueKind is JsonValueKind.True or JsonValueKind.False ? ac.GetBoolean() : AutoClean;
+        return this with
+        {
+            SoftLimitGb = Math.Clamp(Num("softLimitGb", SoftLimitGb), 0, 100_000),
+            KeepSuperseded = (int)Math.Clamp(Num("keepSuperseded", KeepSuperseded), 0, 50),
+            KeepMinutes = (int)Math.Clamp(Num("keepMinutes", KeepMinutes), 0, 100_000),
+            DataPath = Txt("dataPath", DataPath),
+            ArchivePath = Txt("archivePath", ArchivePath),
+            Intermediates = Txt("intermediates", Intermediates) == "wav" ? "wav" : "compressed",
+            SilenceRuns = silence,
+            AutoClean = auto,
+        };
+    }
+
     /// <summary>Writes the settings.</summary>
     public void Save(string projectRoot)
     {
@@ -131,6 +165,7 @@ public sealed record StorageSettings(double SoftLimitGb, int KeepSuperseded, int
             ["intermediates"] = Intermediates,
             ["silenceRuns"] = SilenceRuns,
             ["movingFrom"] = MovingFrom.Count > 0 ? MovingFrom : null,
+            ["autoClean"] = AutoClean,
         }, Indented);
         Ample.Audio.IO.AtomicFile.ReplaceText(path, json + "\n");
         Cache.TryRemove(path, out _);   // what this process wrote is read again, also when the time and the size did not change
@@ -198,6 +233,13 @@ public sealed record StorageProgress(int Done, int Total, long Bytes, long Total
 /// </summary>
 public sealed partial class StorageService(Takebank bank, string projectRoot, string databasePath, IClock clock)
 {
+    /// <summary>The one rule of whether a build fits on its drive (the Studio's estimate and the CLI's check, AMP5497): a small build (under 50 MB)
+    /// always does, a bigger one needs its bytes and a fifth more.</summary>
+    /// <param name="bytes">The estimated bytes the build stores.</param>
+    /// <param name="free">The free bytes it may use.</param>
+    /// <returns>True when the build fits.</returns>
+    public static bool Fits(long bytes, long free) => bytes < 50L * 1024 * 1024 || free >= (long)(bytes * 1.2);
+
     /// <summary>Gets the file system the take data move writes through (a test hands in one that fails a step).</summary>
     public IFileSystem FileSystem { get; init; } = new Ample.Audio.IO.PhysicalFileSystem();
 
@@ -207,9 +249,18 @@ public sealed partial class StorageService(Takebank bank, string projectRoot, st
     private static partial Regex TakeIdPattern();
 
     /// <summary>The data of every live take, the size of every blob and whether it is on disk, read once.</summary>
-    private sealed class DataMap(Dictionary<string, List<string>> takeData, Dictionary<string, long> sizes, HashSet<string> present)
+    private sealed class DataMap(Dictionary<string, List<string>> takeData, Dictionary<string, long> sizes, HashSet<string> present, HashSet<string> live, HashSet<string> segments)
     {
         public List<string> DataOf(string takeId) => takeData.TryGetValue(takeId, out List<string>? list) ? list : [];
+
+        /// <summary>Gets the data of every take, live or dropped.</summary>
+        public Dictionary<string, List<string>> AllTakes => takeData;
+
+        /// <summary>Whether a take is live (not tombstoned), read from the takes table itself, not from the classification.</summary>
+        public bool IsLive(string takeId) => live.Contains(takeId);
+
+        /// <summary>Whether a Pulse segment owns the blob too (the segment cache frees it).</summary>
+        public bool OwnedBySegment(string dataId) => segments.Contains(dataId);
 
         public Dictionary<string, long>.KeyCollection AllIds() => sizes.Keys;
 
@@ -248,6 +299,32 @@ public sealed partial class StorageService(Takebank bank, string projectRoot, st
             }
         }
 
+        HashSet<string> live = new(StringComparer.Ordinal), segments = new(StringComparer.Ordinal);
+        using (SqliteCommand cmd = c.CreateCommand())
+        {
+            cmd.CommandText = "SELECT take_id FROM takes WHERE tombstoned = 0";
+            using SqliteDataReader r = cmd.ExecuteReader();
+            while (r.Read())
+            {
+                live.Add(r.GetString(0));
+            }
+        }
+
+        try
+        {
+            using SqliteCommand cmd = c.CreateCommand();
+            cmd.CommandText = "SELECT DISTINCT data_id FROM segment_blobs";
+            using SqliteDataReader r = cmd.ExecuteReader();
+            while (r.Read())
+            {
+                segments.Add(r.GetString(0));
+            }
+        }
+        catch (SqliteException ex) when (IsMissingTable(ex))
+        {
+            // no segment was ever kept
+        }
+
         // what a blob takes on disk (a compressed take is smaller than the size of its content)
         HashSet<string> present = [];
         foreach (string id in sizes.Keys.ToList())
@@ -260,7 +337,67 @@ public sealed partial class StorageService(Takebank bank, string projectRoot, st
             }
         }
 
-        return new DataMap(takeData, sizes, present);
+        return new DataMap(takeData, sizes, present, live, segments);
+    }
+
+    // the part of a full clean-up that brings the takebank under a size: whether the dropped data is needed, then the oldest reclaimable takes until enough goes
+    private static (bool Dropped, List<StorageTake> Victims) Oldest(DataMap map, List<StorageTake> takes, List<StorageTake> victims, long budget)
+    {
+        (List<string> dropped, _) = DroppedData(map);
+        long droppedBytes = dropped.Sum(map.Size);
+        long used = takes.SelectMany(t => map.DataOf(t.TakeId)).Distinct(StringComparer.Ordinal).Where(map.Exists).Sum(map.Size) + droppedBytes;
+        long excess = used - budget;
+        if (excess <= 0)
+        {
+            return (false, []);
+        }
+
+        excess -= droppedBytes;
+        HashSet<string> victimIds = [.. victims.Select(v => v.TakeId)];
+        HashSet<string> kept = [.. takes.Where(t => !victimIds.Contains(t.TakeId)).SelectMany(t => map.DataOf(t.TakeId))];
+        HashSet<string> counted = [];
+        List<StorageTake> picked = [];
+        foreach (StorageTake v in victims.OrderBy(v => v.Created).ThenBy(v => v.TakeId, StringComparer.Ordinal))
+        {
+            if (excess <= 0)
+            {
+                break;
+            }
+
+            picked.Add(v);
+            excess -= map.DataOf(v.TakeId).Where(d => !kept.Contains(d) && map.Exists(d) && counted.Add(d)).Sum(map.Size);
+        }
+
+        return (droppedBytes > 0, picked);
+    }
+
+    /// <summary>The reason of the data that only dropped takes use.</summary>
+    public const string DroppedReason = "dropped";
+
+    /// <summary>
+    /// The data on disk that only dropped (tombstoned) takes use: no live take and no Pulse segment uses it. A clean-up tombstones its takes first and removes their data
+    /// after, so a stop or a failure in between left that data on disk where no later plan looked (8.0 GB in one project, 2026-12-19); every clean-up of the whole project
+    /// takes it. A blob no take names at all (a build between storing its data and its take) is not in it.
+    /// </summary>
+    private static (List<string> Ids, int Takes) DroppedData(DataMap map)
+    {
+        HashSet<string> used = new(StringComparer.Ordinal);
+        foreach ((string takeId, List<string> data) in map.AllTakes)
+        {
+            if (map.IsLive(takeId)) used.UnionWith(data);
+        }
+
+        HashSet<string> ids = new(StringComparer.Ordinal);
+        int takes = 0;
+        foreach ((string takeId, List<string> data) in map.AllTakes)
+        {
+            if (map.IsLive(takeId)) continue;
+            int before = ids.Count;
+            ids.UnionWith(data.Where(d => !used.Contains(d) && map.Exists(d) && !map.OwnedBySegment(d)));
+            if (ids.Count > before) takes++;
+        }
+
+        return ([.. ids.Order(StringComparer.Ordinal)], takes);
     }
 
     /// <summary>Gets the settings of the project.</summary>
@@ -473,11 +610,16 @@ public sealed partial class StorageService(Takebank bank, string projectRoot, st
         long protectedBytes = protectedData.Where(map.Exists).Sum(map.Size);
         long reclaimable = takes.Where(t => !t.Protected).SelectMany(t => map.DataOf(t.TakeId)).Distinct(StringComparer.Ordinal)
             .Where(d => !protectedData.Contains(d) && map.Exists(d)).Sum(map.Size);
-        long data = takes.SelectMany(t => map.DataOf(t.TakeId)).Distinct(StringComparer.Ordinal).Where(map.Exists).Sum(map.Size);
+        (List<string> dropped, int droppedTakes) = DroppedData(map);
+        long droppedBytes = dropped.Sum(map.Size);
+        reclaimable += droppedBytes;
+        long data = takes.SelectMany(t => map.DataOf(t.TakeId)).Distinct(StringComparer.Ordinal).Where(map.Exists).Sum(map.Size) + droppedBytes;
         string ample = Path.Combine(projectRoot, ProjectLayout.AmpleFolder);
         (long free, long total) = DriveSpace(projectRoot, settings.DataPath ?? Path.Combine(ample, "data"));
 
-        List<StorageLine> byReason = [.. takes.GroupBy(t => t.Reason).Select(g => new StorageLine(g.Key, g.Count(), g.Sum(t => t.Bytes))).OrderByDescending(l => l.Bytes)];
+        List<StorageLine> byReason = [.. takes.GroupBy(t => t.Reason).Select(g => new StorageLine(g.Key, g.Count(), g.Sum(t => t.Bytes)))];
+        if (dropped.Count > 0) byReason.Add(new StorageLine(DroppedReason, droppedTakes, droppedBytes));
+        byReason = [.. byReason.OrderByDescending(l => l.Bytes)];
         List<StorageLine> byBlock = [.. takes.GroupBy(t => t.Block).Select(g => new StorageLine(g.Key, g.Count(), g.Sum(t => t.Bytes))).OrderByDescending(l => l.Bytes).Take(30)];
         int duplicates = takes.Count - takes.Select(t => string.Join('|', map.DataOf(t.TakeId).Order(StringComparer.Ordinal))).Distinct(StringComparer.Ordinal).Count();
         return new StorageOverview(
@@ -566,7 +708,14 @@ public sealed partial class StorageService(Takebank bank, string projectRoot, st
     /// <returns>The dry run.</returns>
     public StorageCleanPlan PlanSong(IReadOnlySet<string> songBlocks) => Plan(null, null, songBlocks);
 
-    private StorageCleanPlan Plan(IReadOnlySet<string>? includeReasons, IReadOnlyList<(string Path, long Bytes)>? tempFolders, IReadOnlySet<string>? songBlocks)
+    /// <summary>
+    /// A dry run that brings the takebank under a size (<see cref="StorageSettings.AutoClean"/>): the data of dropped takes first, then the reclaimable takes from
+    /// the oldest on, only as many as it takes. Nothing when the takebank is under the size already. Protected takes are never in it.
+    /// </summary>
+    /// <param name="budgetBytes">The size to get under.</param>
+    public StorageCleanPlan PlanUnder(long budgetBytes) => Plan(null, null, null, budgetBytes);
+
+    private StorageCleanPlan Plan(IReadOnlySet<string>? includeReasons, IReadOnlyList<(string Path, long Bytes)>? tempFolders, IReadOnlySet<string>? songBlocks, long? budget = null)
     {
         StorageSettings.EnsureReadable(projectRoot);
         DataMap map = LoadData();
@@ -574,6 +723,12 @@ public sealed partial class StorageService(Takebank bank, string projectRoot, st
         List<StorageTake> victims = songBlocks is null
             ? [.. takes.Where(t => !t.Protected && (includeReasons is null || includeReasons.Contains(t.Reason)))]
             : [.. takes.Where(t => ClearableForSong(t, songBlocks))];
+        bool withDropped = songBlocks is null && (includeReasons is null || includeReasons.Contains(DroppedReason));
+        if (budget is { } under)
+        {
+            (withDropped, victims) = Oldest(map, takes, victims, under);
+        }
+
         HashSet<string> victimIds = [.. victims.Select(v => v.TakeId)];
         HashSet<string> keepData = [.. takes.Where(t => t.Protected && !victimIds.Contains(t.TakeId)).SelectMany(t => map.DataOf(t.TakeId))];
         // a blob that a take outside the plan (or a tombstoned-later take) still uses stays
@@ -581,7 +736,7 @@ public sealed partial class StorageService(Takebank bank, string projectRoot, st
         List<string> dataIds = [.. victims.SelectMany(v => map.DataOf(v.TakeId)).Distinct(StringComparer.Ordinal).Where(d => !stillUsed.Contains(d) && map.Exists(d)).Order(StringComparer.Ordinal)];
         long bytes = dataIds.Sum(map.Size);
         long tempBytes = tempFolders?.Sum(f => f.Bytes) ?? 0;
-        long free = Overview().FreeBytes;
+        long free = DriveSpace(projectRoot, Settings.DataPath ?? Path.Combine(projectRoot, ProjectLayout.AmpleFolder, "data")).Free;   // not Overview(): that classifies all again
         // what each line frees: a blob counts once (for the first take that uses it), and a blob a kept take also uses counts nowhere, so the lines add up to `bytes`
         Dictionary<string, long> freedBy = new(StringComparer.Ordinal);
         HashSet<string> counted = [], dataSet = [.. dataIds];
@@ -590,7 +745,21 @@ public sealed partial class StorageService(Takebank bank, string projectRoot, st
             freedBy[v.TakeId] = map.DataOf(v.TakeId).Where(d => dataSet.Contains(d) && counted.Add(d)).Sum(map.Size);
         }
 
-        List<StorageLine> byReason = [.. victims.GroupBy(v => v.Reason).Select(g => new StorageLine(g.Key, g.Count(), g.Sum(v => freedBy[v.TakeId]))).OrderByDescending(l => l.Bytes)];
+        List<StorageLine> byReason = [.. victims.GroupBy(v => v.Reason).Select(g => new StorageLine(g.Key, g.Count(), g.Sum(v => freedBy[v.TakeId])))];
+        if (withDropped)
+        {
+            // the data of takes that were dropped before (a clean-up that stopped halfway): no live take uses it, so it is not in stillUsed
+            (List<string> dropped, int droppedTakes) = DroppedData(map);
+            long droppedBytes = dropped.Sum(map.Size);
+            if (dropped.Count > 0)
+            {
+                dataIds = [.. dataIds.Concat(dropped).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal)];
+                bytes += droppedBytes;
+                byReason.Add(new StorageLine(DroppedReason, droppedTakes, droppedBytes));
+            }
+        }
+
+        byReason = [.. byReason.OrderByDescending(l => l.Bytes)];
         List<StorageLine> byBlock = [.. victims.GroupBy(v => v.Block).Select(g => new StorageLine(g.Key, g.Count(), g.Sum(v => freedBy[v.TakeId]))).OrderByDescending(l => l.Bytes).Take(30)];
         string identity = string.Join(',', victimIds.Order(StringComparer.Ordinal)) + ";" + string.Join(',', dataIds) + ";" + string.Join(',', (tempFolders ?? []).Select(f => f.Path).Order(StringComparer.Ordinal));
         string fingerprint = Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(identity)))[..16];
@@ -632,7 +801,8 @@ public sealed partial class StorageService(Takebank bank, string projectRoot, st
         HashSet<string> dropping = [.. takeIds];
         HashSet<string> keep = [.. fresh.Where(t => !dropping.Contains(t.TakeId)).SelectMany(t => map.DataOf(t.TakeId))];
         // a blob a Pulse segment owns too stays (the cache frees it): it is not counted in what the clean-up frees
-        List<string> blobs = [.. plan.DataIds.Where(d => !keep.Contains(d) && bank.DataExists(d) && !bank.IsOwnedBySegment(d))];
+        // read from the fresh map, not with a connection per blob; the removal checks the segment and the live takes again on its own connection
+        List<string> blobs = [.. plan.DataIds.Where(d => !keep.Contains(d) && map.Exists(d) && !map.OwnedBySegment(d))];
         Dictionary<string, long> sizes = blobs.Distinct().ToDictionary(d => d, bank.DiskSizeOfData);   // read once, before the files go
         long total = sizes.Values.Sum();
         int done = 0;
@@ -860,20 +1030,20 @@ public sealed partial class StorageService(Takebank bank, string projectRoot, st
         while (folders.Count > 0)
         {
             string folder = folders.Pop();
-            List<string> children;
+            List<(string Path, bool Folder)> children;
             try
             {
-                children = [.. Directory.EnumerateFileSystemEntries(folder)];
+                children = Entries(folder);
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
                 throw new AmpleException("AMP5606", $"The folder {Path.GetFileName(folder)} cannot be listed, so the clean-up cannot tell which takes it names. Nothing was removed.");
             }
 
-            foreach (string child in children)
+            foreach ((string child, bool isFolder) in children)
             {
                 string name = Path.GetFileName(child);
-                if (Directory.Exists(child))
+                if (isFolder)
                 {
                     if (name is not (ProjectLayout.AmpleFolder or "node_modules" or "renders" or "exports" or "recordings" or "samples" or "assets" or ".git"))
                     {
@@ -887,6 +1057,11 @@ public sealed partial class StorageService(Takebank bank, string projectRoot, st
             }
         }
     }
+
+    // the entries of a folder with whether each is a folder (a link to a folder counts as one), read from the listing itself: no second look per entry
+    // (30,547 files in one project's AI working folders took 4.7 s with a Directory.Exists per entry, 2026-12-19)
+    private static List<(string Path, bool Folder)> Entries(string folder) =>
+        [.. new DirectoryInfo(folder).EnumerateFileSystemInfos().Select(e => (e.FullName, e.Attributes.HasFlag(FileAttributes.Directory)))];
 
     private static List<string> InputTakes(string planJson)
     {
@@ -912,7 +1087,109 @@ public sealed partial class StorageService(Takebank bank, string projectRoot, st
         }
     }
 
-    private static void ScanStream(Stream stream, HashSet<string> into)
+    /// <summary>
+    /// Adds every take id in a stream: the same ids as <see cref="TakeIdPattern"/> finds in its text. An id is ASCII, so a UTF-8 (or ASCII) stream is searched
+    /// as bytes, without making text of it (the AI working folders of one project held 432 MB to scan, 2026-12-19); a stream that starts with a UTF-16 or UTF-32
+    /// byte order mark is read as text, as before.
+    /// </summary>
+    internal static void ScanStream(Stream stream, HashSet<string> into)
+    {
+        byte[] head = new byte[4];
+        int got = 0, n;
+        while (got < head.Length && (n = stream.Read(head, got, head.Length - got)) > 0) got += n;
+        if (IsWideText(head.AsSpan(0, got)))
+        {
+            ScanText(new ConcatStream(head.AsMemory(0, got), stream), into);
+            return;
+        }
+
+        byte[] buffer = new byte[(1 << 16) + IdBytes];
+        head.AsSpan(0, got).CopyTo(buffer);
+        int length = got;
+        while ((n = stream.Read(buffer, length, buffer.Length - length)) > 0 || length > 0)
+        {
+            length += n;
+            int keep = ScanBytes(buffer.AsSpan(0, length), into, final: n == 0);
+            if (n == 0) break;
+            // an id that may go on in the next read starts in the last IdBytes - 1 bytes: they move to the front
+            buffer.AsSpan(length - keep, keep).CopyTo(buffer);
+            length = keep;
+        }
+    }
+
+    private const int IdBytes = 71;   // "sha256:" + 64 hex digits
+
+    private static readonly System.Buffers.SearchValues<byte> LowerHex = System.Buffers.SearchValues.Create("0123456789abcdef"u8);
+
+    // finds the complete ids; returns how many bytes at the end could still start one (to carry into the next read)
+    private static int ScanBytes(ReadOnlySpan<byte> data, HashSet<string> into, bool final)
+    {
+        int at = 0;
+        while (true)
+        {
+            int i = data[at..].IndexOf("sha256:"u8);
+            if (i < 0)
+            {
+                return final ? 0 : Math.Min(data.Length, IdBytes - 1);
+            }
+
+            int start = at + i;
+            if (start + IdBytes > data.Length)
+            {
+                return final ? 0 : data.Length - start;
+            }
+
+            if (data.Slice(start + 7, 64).IndexOfAnyExcept(LowerHex) < 0)
+            {
+                into.Add(System.Text.Encoding.ASCII.GetString(data.Slice(start, IdBytes)));
+                at = start + IdBytes;
+            }
+            else
+            {
+                at = start + 7;
+            }
+        }
+    }
+
+    private static bool IsWideText(ReadOnlySpan<byte> head) =>
+        head.StartsWith(new byte[] { 0xFF, 0xFE }) || head.StartsWith(new byte[] { 0xFE, 0xFF }) || head.StartsWith(new byte[] { 0, 0, 0xFE, 0xFF });
+
+    /// <summary>A few bytes already read, then the rest of a stream.</summary>
+    private sealed class ConcatStream(ReadOnlyMemory<byte> first, Stream rest) : Stream
+    {
+        private ReadOnlyMemory<byte> first = first;
+
+        public override bool CanRead => true;
+
+        public override bool CanSeek => false;
+
+        public override bool CanWrite => false;
+
+        public override long Length => throw new NotSupportedException();
+
+        public override long Position { get => throw new NotSupportedException(); set => throw new NotSupportedException(); }
+
+        public override int Read(byte[] buffer, int offset, int count)
+        {
+            if (first.Length == 0) return rest.Read(buffer, offset, count);
+            int take = Math.Min(count, first.Length);
+            first.Span[..take].CopyTo(buffer.AsSpan(offset, take));
+            first = first[take..];
+            return take;
+        }
+
+        public override void Flush()
+        {
+        }
+
+        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+
+        public override void SetLength(long value) => throw new NotSupportedException();
+
+        public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+    }
+
+    private static void ScanText(Stream stream, HashSet<string> into)
     {
         const int overlap = 70;   // "sha256:" + 64 hex digits is 71 characters
         using StreamReader reader = new(stream, System.Text.Encoding.UTF8, true, 1 << 16, leaveOpen: true);
@@ -937,10 +1214,10 @@ public sealed partial class StorageService(Takebank bank, string projectRoot, st
         while (folders.Count > 0)
         {
             string folder = folders.Pop();
-            List<string> children;
+            List<(string Path, bool Folder)> children;
             try
             {
-                children = [.. Directory.EnumerateFileSystemEntries(folder)];
+                children = Entries(folder);
             }
             catch (DirectoryNotFoundException)
             {
@@ -951,10 +1228,10 @@ public sealed partial class StorageService(Takebank bank, string projectRoot, st
                 throw new AmpleException("AMP5606", $"The folder {Path.GetFileName(folder)} cannot be listed, so the clean-up cannot tell which takes it names. Nothing was removed.");
             }
 
-            foreach (string child in children)
+            foreach ((string child, bool isFolder) in children)
             {
                 string name = Path.GetFileName(child);
-                if (Directory.Exists(child))
+                if (isFolder)
                 {
                     if (!skip.Contains(name, StringComparer.OrdinalIgnoreCase))
                     {
@@ -981,7 +1258,8 @@ public sealed partial class StorageService(Takebank bank, string projectRoot, st
     {
         try
         {
-            return Directory.Exists(folder) ? Directory.EnumerateFiles(folder, "*", SearchOption.AllDirectories).Sum(f => new FileInfo(f).Length) : 0;
+            // the length comes with the listing (a FileInfo per path looked at each file again: 15,467 AI files took about 8 s, 2026-12-19)
+            return Directory.Exists(folder) ? new DirectoryInfo(folder).EnumerateFiles("*", SearchOption.AllDirectories).Sum(f => f.Length) : 0;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {

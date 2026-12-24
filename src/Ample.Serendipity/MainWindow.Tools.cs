@@ -183,4 +183,18 @@ public sealed partial class MainWindow
         if (current.LastMasterTakeId is null) { Say("Build the song first: there is no master to analyse yet.", ToastKind.Error); return; }
         new AnalysisWindow(kind => current.AnalyseMasterAsync(kind)) { Owner = this }.Show();
     }
+
+    // after a build: keeps the takebank under its soft limit when the project turned automatic clean-up on, and says what went or why it stopped
+    private async Task KeepTakesUnderLimitAsync(StudioSession current)
+    {
+        try
+        {
+            string? said = await Task.Run(() => current.KeepUnderLimitAsync(CancellationToken.None));
+            if (said is not null && current == session) Say(said);
+        }
+        catch (Exception ex) when (ex is AmpleException or IOException or UnauthorizedAccessException or Microsoft.Data.Sqlite.SqliteException)
+        {
+            if (current == session) Say("Automatic clean-up stopped: " + ex.Message, ToastKind.Warning);
+        }
+    }
 }

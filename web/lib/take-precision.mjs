@@ -98,6 +98,15 @@ export function filterMoves(params) {
     || ['24', '36', '48'].includes(text('slope'));
 }
 
+/** AmpleVersions.FloatInputLegacy: a block's takes word that keeps the take rule of v0.3.0 (float only after a float input) in ample 4 or later. */
+export const FLOAT_INPUT_LEGACY = 'ample-legacy-v0.3.0';
+
+/** AmpleVersions.FloatRuleVersion: the version whose take rule a block follows (ample 3 at most when it says takes ample-legacy-v0.3.0). */
+export const floatRuleVersion = (takes, version) => {
+  const v = Number.isInteger(version) ? version : 1;
+  return String(takes ?? '').replace(/\s#.*$/, '').trim().replace(/^"|"$/g, '').trim().toLowerCase() === FLOAT_INPUT_LEGACY ? Math.min(v, FLOAT_BY_TYPE_FROM - 1) : v;
+};
+
 /** Whether Build makes the take of a block float only after a float input in a song of this version (TakePrecision.NeedsFloatInput): a 16-bit input gives a 16-bit take. */
 export const needsFloatInput = (type, version, params, hasSections = false) => FLOAT_BY_INPUT.includes(type) && !hasSections
-  && (Number.isInteger(version) ? version : 1) < FLOAT_BY_TYPE_FROM && (type !== 'filter' || filterMoves(params));
+  && floatRuleVersion(params?.takes, version) < FLOAT_BY_TYPE_FROM && (type !== 'filter' || filterMoves(params));
