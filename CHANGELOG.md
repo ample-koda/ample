@@ -89,6 +89,7 @@ from an older `ample N` version, see `ample migrate` and the guide.
   describe the current state, and every status line has a date.
 - **Serendipity:** the check of a song goes on when the screen has no quiet moment, and the lights on the board no longer keep the window drawing after a song that played is closed.
 - **VLC:** a jump in a song always starts at the place you chose. Now and then the first tenth of a second after the jump was missing.
+- **Studio, keys on a plugin:** the line that says the keys play a plugin with the settings it had no longer disappears now and then while it still holds.
 - **Sequencer, a channel without a sound yet:** a new drum channel without a sample, or a loop without a file, is silent and says so on its card and in the channel rack. It stopped the
   build of the whole sequence before.
 - The Studio stays quick with large songs: a knob write parses the song once
