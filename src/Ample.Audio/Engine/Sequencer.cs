@@ -202,6 +202,7 @@ internal sealed partial class SequencerRenderer : IBlockRenderer
 
     private static short[] Load(RenderRequest r, string setting, string value, Dictionary<string, short[]> cache)
     {
+        if (string.IsNullOrWhiteSpace(value)) return [];   // a new channel has no sound yet: it is silent and the others play (both Studios say so on the channel)
         if (cache.TryGetValue(value, out short[]? known)) return known;
         string full = SampleSet.ResolveFolder(r.ProjectRoot, r.AmpleRoot, value);   // pack: names a file of an installed pack, anything else a path in the project
         if (!File.Exists(full)) throw new AmpleException("AMP5380", $"The {setting} '{value}' is not in the project.");
@@ -607,6 +608,7 @@ internal sealed partial class SequencerRenderer : IBlockRenderer
 
     private static void MixSample(ChannelBuf buf, short[] sample, int start, int gain, int maxLength)
     {
+        if (sample.Length == 0) return;
         if (buf.Collected is not null)
         {
             buf.Collected.Add(new MixHit(start, sample, gain, maxLength, 0, 0));

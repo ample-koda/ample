@@ -212,6 +212,17 @@ public sealed class SequencerTwinTests
         else AssertTwinFloat(built, "mix", "audio", "bend");
     }
 
+    [Theory]
+    [InlineData(2)]
+    [InlineData(4)]
+    public async Task A_channel_without_a_sound_yet_has_a_twin_that_is_silent_as_in_the_build(int ample)
+    {
+        using EngineRig rig = await RigAsync(Seq("channel new drum\nchannel hum loop bars=2\n", "  new x.x.\n  hum x\n"), false, false);
+        Built built = await BuildAsync(rig, ample);
+        if (ample == 2) AssertTwin16(built, "mix", "audio", "a new channel");
+        else AssertTwinFloat(built, "mix", "audio", "a new channel");
+    }
+
     [Fact]
     public async Task A_lane_that_is_not_named_has_no_twin_and_a_sequence_that_is_not_there_has_none()
     {

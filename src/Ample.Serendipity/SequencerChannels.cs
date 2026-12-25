@@ -143,6 +143,22 @@ public static class SequencerChannels
         return file.Length > 0 ? file : null;
     }
 
+    /// <summary>
+    /// Why a channel makes no sound because it has none yet: a drum without a sample, a loop without a file. The build and Play leave it silent, so the channel says it.
+    /// </summary>
+    /// <param name="channel">The channel.</param>
+    /// <returns>A short mark for the card and the sentence for its tip, or null when the channel has a sound.</returns>
+    public static (string Mark, string Tip)? NoSound(SeqChannel channel)
+    {
+        ArgumentNullException.ThrowIfNull(channel);
+        return channel.Type switch
+        {
+            "drum" when string.IsNullOrWhiteSpace(channel.Get("sample")) => ("no sample", $"{channel.Name} has no sample yet, so it is silent."),
+            "loop" when string.IsNullOrWhiteSpace(channel.Get("file")) => ("no file", $"{channel.Name} has no file yet, so it is silent."),
+            _ => null,
+        };
+    }
+
     /// <summary>The pitch a notes channel is heard at: middle C, a bass an octave and a half lower (as the web's audition), moved by its shift.</summary>
     /// <param name="channel">The channel.</param>
     public static int AuditionPitch(SeqChannel channel)

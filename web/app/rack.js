@@ -246,7 +246,8 @@ export function mountRack(host) {
   }
 
   function nameOf(row, locked) {
-    const name = el('button', { className: 'rack-name', textContent: row.name, title: row.kind === 'closed' ? row.why : `${row.name}. Click opens it, right click gives the menu.` });
+    const about = row.kind === 'closed' ? row.why : `${row.noSound ?? `${row.name}.`} Click opens it, right click gives the menu.`;
+    const name = el('button', { className: `rack-name${row.noSound ? ' nosound' : ''}`, textContent: row.name, title: about });
     name.onclick = () => openRow(row, name);
     name.oncontextmenu = (event) => { event.preventDefault(); rowMenu(event, row, locked); };
     name.onkeydown = (event) => {

@@ -102,6 +102,8 @@ public sealed partial class SequencerView
         protected override void OnMouseMove(MouseEventArgs e)
         {
             base.OnMouseMove(e);
+            string? tip = TipAt(e.GetPosition(this));
+            if (!Equals(ToolTip, tip)) ToolTip = tip;
             if (paint is not { } p || StepAt(p.Channel, e.GetPosition(this).X) is not { } now || now == paintLast) return;
             // every step between the last place and this one, also when the mouse goes fast
             List<(int Bar, int Step)> all = [.. Cells(p.Channel).Select(c => (c.Bar, c.Step))];

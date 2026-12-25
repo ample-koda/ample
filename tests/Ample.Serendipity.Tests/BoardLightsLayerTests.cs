@@ -59,6 +59,25 @@ public sealed class BoardLightsLayerTests
     private static bool Near(double a, double b) => Math.Abs(a - b) < 6.05;
 
     [Fact]
+    public void The_lights_follow_the_frames_only_while_they_are_in_view()
+    {
+        WpfThread.Run(() =>
+        {
+            (_, BoardLightsLayer lights, Grid host) = BoardLightsFrameTimeTests.LitBoard(BoardLightsFrameTimeTests.FortyCards());
+            Assert.False(lights.FollowsFrames);   // lit, and on no window yet
+            Window window = new() { Width = 600, Height = 400, Content = host };
+            window.Show();
+            Assert.Equal(SystemParameters.ClientAreaAnimation, lights.FollowsFrames);
+            host.Visibility = Visibility.Collapsed;   // another view of the song is in front
+            Assert.False(lights.FollowsFrames);
+            host.Visibility = Visibility.Visible;
+            Assert.Equal(SystemParameters.ClientAreaAnimation, lights.FollowsFrames);
+            window.Close();   // while the song plays
+            Assert.False(lights.FollowsFrames);
+        });
+    }
+
+    [Fact]
     public void The_lit_wires_stay_out_of_the_cards_and_show_between_them()
     {
         WpfThread.Run(() =>

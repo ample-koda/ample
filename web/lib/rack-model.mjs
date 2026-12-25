@@ -4,6 +4,7 @@
 
 import { gridWidth, parseDrums } from './stepseq-model.js';
 import { MAIN, parsePatterns, parseSong } from './pattern-model.mjs';
+import { noSound } from './seq-channel-model.mjs';
 import { rowsOf, barsOfRow } from './seq-model.mjs';
 
 /** The most rows one block gives: a kit of hundreds of voices keeps its rest behind the Patterns view. */
@@ -76,6 +77,7 @@ function channels(block, base, song) {
   return seq.channels.slice(0, MOST_ROWS).map((c, index) => ({
     ...base, kind: 'channel', name: c.name, index, type: c.type, pattern: pattern.name, bars: pattern.bars, mute: c.settings.mute === 'on',
     swing: c.type === 'loop' ? undefined : swingNumber(c.settings.swing), width,
+    noSound: noSound(c)?.tip,
     steps: c.type === 'drum' ? barsOfRow(written[c.name] ?? '', pattern.bars, width).flatMap((bar, at) => [...bar].map((value, step) => ({ bar: at, step, value }))) : null,
     text: c.type === 'drum' ? null : written[c.name] ?? '',
   }));

@@ -87,6 +87,9 @@ from an older `ample N` version, see `ample migrate` and the guide.
   Remix demo songs and the demo projects stay `ample 2`); the grammar now covers
   helpers, types, control flow and components; the release and security pages
   describe the current state, and every status line has a date.
+- **Serendipity:** the check of a song goes on when the screen has no quiet moment, and the lights on the board no longer keep the window drawing after a song that played is closed.
+- **Sequencer, a channel without a sound yet:** a new drum channel without a sample, or a loop without a file, is silent and says so on its card and in the channel rack. It stopped the
+  build of the whole sequence before.
 - The Studio stays quick with large songs: a knob write parses the song once
   instead of many times, and board text and note marks no longer make the UI
   lag.

@@ -44,6 +44,16 @@ test('Revert in the Sequencer restores the original text after Play wrote the st
   await expect.poll(seqText).toBe(before);                             // and the file on disk is the original again
 });
 
+test('a new drum channel says that it is silent and the other channels play', async ({ page }) => {
+  await page.locator('#sq-add-channel').selectOption('drum');
+  const mark = page.locator('#sq-rack .sqchannel').nth(2).getByRole('button', { name: 'no sample: silent' });
+  await expect(mark).toBeVisible();
+  await expect(mark).toHaveAttribute('title', /has no sample yet, so it is silent/);
+  await page.locator('#sq-play').click();
+  await expect(page.locator('#sq-pos')).toContainText('bar 2.', { timeout: 60000 });   // the song goes on: the build did not fail
+  await page.locator('#sq-stop').click();
+});
+
 test('Revert in the Sequencer after a Save goes back to the saved text, not to the editor start', async ({ page }) => {
   await page.locator('#sq-add-channel').selectOption({ index: 1 });
   await page.locator('#sq .savebtn').click();

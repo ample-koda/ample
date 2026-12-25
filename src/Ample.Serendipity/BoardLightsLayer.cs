@@ -42,7 +42,11 @@ public sealed class BoardLightsLayer : FrameworkElement
     {
         IsHitTestVisible = false;
         ClipToBounds = true;
+        IsVisibleChanged += (_, _) => Clock();   // a tab behind another one, or a song that was closed while it played: no frames for lights nobody sees
     }
+
+    /// <summary>Gets a value indicating whether the layer follows the frames of the screen now (for a test).</summary>
+    internal bool FollowsFrames => hooked;
 
     /// <summary>Gets the blocks that are lit now (for a test and a picture).</summary>
     public IReadOnlyCollection<string> LitBlocks => glows.Keys;
@@ -135,8 +139,7 @@ public sealed class BoardLightsLayer : FrameworkElement
             lines[key] = new Wire(link, levels.TryGetValue(link.From, out double level) ? level : 0.4, now);
         }
 
-        if (glows.Count + lines.Count > 0) Hook();
-        else Unhook();
+        Clock();
         InvalidateVisual();
     }
 
@@ -242,9 +245,16 @@ public sealed class BoardLightsLayer : FrameworkElement
         return cut;
     }
 
+    // the frames of the screen are followed only while something is lit and in view: a handler that stays on keeps the window drawing for ever
+    private void Clock()
+    {
+        if (IsVisible && motion && glows.Count + lines.Count > 0) Hook();
+        else Unhook();
+    }
+
     private void Hook()
     {
-        if (hooked || !motion) return;
+        if (hooked) return;
         hooked = true;
         CompositionTarget.Rendering += Frame;
     }

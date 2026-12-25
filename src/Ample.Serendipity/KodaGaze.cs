@@ -25,6 +25,7 @@ public sealed class KodaGaze : FrameworkElement
         IsHitTestVisible = false;
         Focusable = false;
         System.Windows.Automation.AutomationProperties.SetName(this, "Koda lines");
+        IsVisibleChanged += (_, _) => Clock();   // a window that closes while Koda looks at something: no frames for lines nobody sees
     }
 
     /// <summary>Gets or sets where Koda's head is, in the coordinates of this layer (null while Koda is not shown).</summary>
@@ -64,11 +65,25 @@ public sealed class KodaGaze : FrameworkElement
     private void Add(Line line)
     {
         lines.Add(line);
-        if (running) return;
-        running = true;
-        clock.Restart();
-        last = 0;
-        CompositionTarget.Rendering += Frame;
+        Clock();
+    }
+
+    // the frames of the screen are followed only while there is a line and the layer is in view
+    private void Clock()
+    {
+        bool wanted = IsVisible && lines.Count > 0;
+        if (wanted == running) return;
+        running = wanted;
+        if (wanted)
+        {
+            clock.Restart();
+            last = 0;
+            CompositionTarget.Rendering += Frame;
+        }
+        else
+        {
+            CompositionTarget.Rendering -= Frame;
+        }
     }
 
     private void Frame(object? sender, EventArgs e)
@@ -77,12 +92,7 @@ public sealed class KodaGaze : FrameworkElement
         double dt = Math.Min(64, now - last);
         last = now;
         Step(dt);
-        if (lines.Count == 0)
-        {
-            running = false;
-            CompositionTarget.Rendering -= Frame;
-        }
-
+        Clock();
         InvalidateVisual();
     }
 

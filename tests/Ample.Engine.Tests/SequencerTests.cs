@@ -96,6 +96,22 @@ public sealed class SequencerTests
         Assert.All(mix.Left.Skip(5 * step + 200).Take(2 * step - 200), s => Assert.Equal(0, s));   // between the steps (the grid repeats: a hit every eighth step)
     }
 
+    [Theory]
+    [InlineData("channel new drum color=#f2c94c\n")]
+    [InlineData("channel new drum sample=\"\"\n")]
+    [InlineData("channel new loop bars=2\n")]
+    public async Task A_channel_without_a_sound_yet_is_silent_and_the_others_play(string added)
+    {
+        const string Kick = "channel kick drum sample=samples/kick.wav vol=-3\n", Rows = "pattern p bars=1\n  kick x...X...\n", Clip = "playlist\n  clip p track=1 at=1 for=1\n";
+        using EngineRig without = await RigAsync("sequencer 1\n" + Kick + Rows + Clip);
+        using EngineRig with = await RigAsync("sequencer 1\n" + Kick + added + Rows + "  new x.x.\n" + Clip);
+        string song = Song().Replace("for 4", "for 1", StringComparison.Ordinal);
+        StereoBuffer expected = Role(without, await Build(without, song), "mix"), mix = Role(with, await Build(with, song), "mix");
+        Assert.Contains(expected.Left, s => s != 0);
+        Assert.Equal(expected.Left, mix.Left);
+        Assert.Equal(expected.Right, mix.Right);
+    }
+
     [Fact]
     public async Task The_lanes_add_up_to_the_mix_and_only_lanes_that_name_channels_come_out()
     {

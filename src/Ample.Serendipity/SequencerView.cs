@@ -636,6 +636,9 @@ public sealed partial class SequencerView : UserControl
     /// <summary>The playlist view, for a test.</summary>
     internal PlaylistView PlaylistForTest => playlist;
 
+    /// <summary>Gets the cards and rows of the channels, for the tests.</summary>
+    internal RackView RackForTest => rack;
+
     /// <summary>Clicks a step of a drum channel in the chosen pattern, as the mouse does (bar and step from 0).</summary>
     /// <param name="channel">The channel.</param>
     /// <param name="bar">The bar of the pattern.</param>
@@ -708,6 +711,7 @@ public sealed partial class SequencerView : UserControl
         private static readonly Brush Dim = Frozen(new SolidColorBrush(StudioTheme.Rgb(0x9D, 0x9D, 0x9D)));
         private static readonly Brush LightOff = Frozen(new SolidColorBrush(StudioTheme.Rgb(0x3F, 0x3F, 0x46)));
         private static readonly Brush LightOn = Frozen(new SolidColorBrush(StudioTheme.Rgb(0x6F, 0xE0, 0x7F)));
+        private static readonly Brush NoSoundInk = Frozen(new SolidColorBrush(Color.FromRgb(0xFF, 0xB3, 0x47)));
         private static readonly Brush MuteOn = Frozen(new SolidColorBrush(StudioTheme.Rgb(0xE8, 0x50, 0x5B)));
         private static readonly Pen Head = Frozen(new Pen(new SolidColorBrush(StudioTheme.Rgb(0xF1, 0xF1, 0xF1)), 2));
         private static readonly Pen BarLine = Frozen(new Pen(new SolidColorBrush(StudioTheme.Rgb(0x6A, 0x6A, 0x75)), 1));
@@ -817,7 +821,12 @@ public sealed partial class SequencerView : UserControl
                 if (c.Name == owner.ChosenChannel) dc.DrawRectangle(null, BarLine, new Rect(0.5, y + 1.5, CardWidth - 7, RowHeight - 4));   // the live keys play it
                 dc.DrawEllipse(lit.Contains(c.Name) ? LightOn : LightOff, null, new Point(14, y + (RowHeight / 2)), 4, 4);
                 dc.DrawText(Label(c.Name, Text), new Point(24, y + 6));
-                dc.DrawText(Label(c.Type, Dim, 10), new Point(CardWidth - 74, y + 8));
+                if (SequencerChannels.NoSound(c) is { } none)
+                {
+                    FormattedText mark = Label(none.Mark, NoSoundInk, 10);   // in the place of the type, against the M
+                    dc.DrawText(mark, new Point(CardWidth - 36 - mark.Width, y + 8));
+                }
+                else dc.DrawText(Label(c.Type, Dim, 10), new Point(CardWidth - 74, y + 8));
                 bool muted = SequenceReads.IsMuted(c);
                 Rect mute = MuteBox(i);
                 dc.DrawRectangle(muted ? MuteOn : Cell, null, mute);
@@ -868,6 +877,14 @@ public sealed partial class SequencerView : UserControl
                 double x = CardWidth + (head.PatternBar * barWidth);
                 dc.DrawLine(Head, new Point(x, 0), new Point(x, bottom));   // the playhead over every row
             }
+        }
+
+        /// <summary>What the tip of a card says: why its channel is silent, or null.</summary>
+        /// <param name="at">The place of the mouse.</param>
+        internal string? TipAt(Point at)
+        {
+            int channel = (int)(at.Y / RowHeight);
+            return at.X < CardWidth && owner.Sequence is { } seq && channel >= 0 && channel < seq.Channels.Count ? SequencerChannels.NoSound(seq.Channels[channel])?.Tip : null;
         }
 
         private static Rect MuteBox(int channel) => new(CardWidth - 30, (channel * RowHeight) + 7, 18, 16);
