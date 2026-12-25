@@ -219,6 +219,13 @@ public sealed class PulseColdStartTests : IAsyncLifetime
         Early early = new(session, whole);
         FusePlan plan = FuseChainHost.PlayedPlan(parsed, session.Spec, "final", new FuseChainHost.Played(rate, 0, Pulse: true), new FuseSettings())!.Plan;
         PulseProject pulse = new(early) { SilentRate = rate, SilentFrames = (long)FuseChainHost.SongBars(parsed) * spb, NextLine = () => spb };
+        // the hand-over looks at the frame now and then, on the pool; on a busy machine it looks only after the pulls below, and here it always does
+        TaskCompletionSource looks = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        pulse.HandOverTick = async () =>
+        {
+            await looks.Task;
+            await Task.Delay(10);
+        };
         _ = pulse.Prepare(songPath, Twice, FuseChainHost.NotesOf(parsed));
         FuseChainHost? before = FuseChainHost.Shared;
         FuseChainHost host = new(() => session, () => { });
@@ -241,15 +248,16 @@ public sealed class PulseColdStartTests : IAsyncLifetime
             bool waiting = FuseWorkers.BeginWait();
             try
             {
-                for (int i = 0; i < 4000 && ReferenceEquals(FuseChainHost.Meter("wide"), first); i++)
+                for (int i = 0; i < (spb / 441) + 10; i++)   // past the line, and three bars are left to hear the new branch in
                 {
                     Assert.True(SpinWait.SpinUntil(voice!.Ready, 5000), "the tree did not read ahead");
                     voice.Pull(got, 441);
                 }
 
+                looks.SetResult();
+                Assert.True(SpinWait.SpinUntil(() => !ReferenceEquals(FuseChainHost.Meter("wide"), first), 30000), "the meter of the new branch did not come");
                 BlockMeter? remade = FuseChainHost.Meter("wide");
                 Assert.NotNull(remade);
-                Assert.NotSame(first, remade);   // the meter of the branch that plays now, not of the one it replaced
                 for (int i = 0; i < 100; i++)
                 {
                     Assert.True(SpinWait.SpinUntil(voice!.Ready, 5000), "the tree did not read ahead");
@@ -267,6 +275,7 @@ public sealed class PulseColdStartTests : IAsyncLifetime
         }
         finally
         {
+            looks.TrySetResult();
             FuseChainHost.Shared = before;
             early.Open();
             voice?.RetireAll();
