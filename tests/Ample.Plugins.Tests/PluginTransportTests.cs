@@ -179,8 +179,8 @@ public sealed class PluginTransportTests
         List<(int At, int Number, int Value)> controllers = [(100, 74, 90), (200, 1, 20), (999_999, 74, 5)];
         using PluginLiveInstrument twin = PluginLiveInstrument.Over("fake", Open, notes, Length, timeline: new PluginTimeline(120, 4, 22050, 0), controllers: controllers);
         twin.RestartClock = clock;
+        first.Broken = true;   // before the render: with the ring full again after it, the plugin is not asked for a block any more and never fails
         twin.Render(new int[3000 * 2], 3000, 2);   // the clock of the song is at frame 3000
-        first.Broken = true;
         WaitFor(() => twin.Failed && twin.Planned == 1);
 
         clock.Advance(PluginRestartSchedule.First);

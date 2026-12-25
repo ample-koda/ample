@@ -1,4 +1,5 @@
 using System.Windows;
+using System.Windows.Media;
 using System.Windows.Threading;
 
 namespace Ample.Serendipity.Tests;
@@ -36,5 +37,23 @@ public sealed class WpfThreadTests
         bool ran = false;
         WpfThread.Run(() => ran = true);
         Assert.True(ran);
+    }
+
+    [Fact]
+    public void A_check_that_leaves_something_on_the_frames_of_the_screen_fails_and_the_next_one_is_free_of_it()
+    {
+        static void Frame(object? sender, EventArgs e)
+        {
+            // only there
+        }
+
+        InvalidOperationException thrown = Assert.Throws<InvalidOperationException>(() => WpfThread.Run(() => CompositionTarget.Rendering += Frame));
+        Assert.Contains("CompositionTarget.Rendering", thrown.Message, StringComparison.Ordinal);
+        WpfThread.Run(() => { });
+        WpfThread.Run(() =>
+        {
+            CompositionTarget.Rendering += Frame;
+            CompositionTarget.Rendering -= Frame;
+        });
     }
 }

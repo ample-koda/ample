@@ -225,6 +225,14 @@ public sealed class ChannelRackSongTests
     }
 
     [Fact]
+    public void A_channel_that_has_no_sound_yet_says_so_on_its_row()
+    {
+        const string Song = "composition \"r\" { ample 4  tempo 120  master-seed 1 }\nsequencer sq at 1 for 4 {\n  sequence {\n    sequencer 1\n    channel new drum\n"
+            + "    channel kick drum sample=k.wav\n    channel hum loop\n    channel lead notes\n    pattern a bars=1\n      new x...\n  }\n}\n";
+        Assert.Equal(["new has no sample yet, so it is silent.", null, "hum has no file yet, so it is silent.", null], Rows(Song).Where(r => r.Kind == RackRowKind.Channel).Select(r => r.NoSound));
+    }
+
+    [Fact]
     public void A_big_song_draws_only_the_rows_in_view()
     {
         Assert.Equal((0, 18), ChannelRackSong.Visible(2000, 28, 0, 280));

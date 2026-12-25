@@ -5,6 +5,7 @@ import { derivePlaylist, kindOf } from '../playlist-model.mjs';
 import { isSound, trackOf } from '../route-targets.mjs';
 import { documentOf, graphOf, templates } from './twin-graph.mjs';
 import { formatDrums, parseDrums } from '../stepseq-model.js';
+import { parseSeq } from '../seq-model.mjs';
 import { drumPattern, patternPlace, rackDrop, rackRows, visibleRows, withLength, withSteps } from '../rack-model.mjs';
 
 // the sounds and strips of every shared case are held below; the steps go through the whole page in spec-tests/parity/nectar-rack.spec.ts; here the rows are made of a small model by hand
@@ -102,6 +103,12 @@ const blocksOf = (lines) => {
   }
   return blocks;
 };
+
+test('a channel that has no sound yet says so on its row', () => {
+  const seq = parseSeq('sequencer 1\nchannel new drum\nchannel kick drum sample=k.wav\nchannel hum loop\nchannel lead notes\npattern a bars=1\n').seq;
+  const rows = rackRows({ lines: [line('l1', 1, 'sq')], loose: [] }, song({ sq: { type: 'sequencer', seq } })).filter((r) => r.kind === 'channel');
+  assert.deepEqual(rows.map((r) => r.noSound ?? null), ['new has no sample yet, so it is silent.', null, 'hum has no file yet, so it is silent.', null]);
+});
 
 for (const { name, song: lines, rows: wanted } of JSON.parse(fs.readFileSync(new URL('../../../spec-tests/nectar/rack-rows.json', import.meta.url), 'utf8')).cases) {
   test(`the strip of a sound: ${name}`, () => {

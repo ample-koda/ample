@@ -29,6 +29,7 @@ public sealed class SequencerChannelsTwin : TwinAdapter
             ? new JsonObject { ["key"] = key }
             : new JsonObject { ["problem"] = SequencerChannels.DropKey(Channel(a), a.Word("path"), a.Flag("folder")).Problem },
         ["program"] = a => SequencerChannels.ProgramOf(a.Text("text")),
+        ["noSound"] = a => SequencerChannels.NoSound(Channel(a)) is ({ } mark, { } tip) ? new JsonObject { ["mark"] = mark, ["tip"] = tip } : null,
         ["auditionPitch"] = a => SequencerChannels.AuditionPitch(Channel(a)),
     };
 

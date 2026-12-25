@@ -77,6 +77,9 @@ public sealed record RackRow(RackRowKind Kind, string Block, string Name, string
     /// <summary>Gets the pattern of the sequence that is shown.</summary>
     public string Pattern { get; init; } = string.Empty;
 
+    /// <summary>Gets why the channel is silent because it has no sample or file yet (<see cref="SequencerChannels.NoSound"/>), or null.</summary>
+    public string? NoSound { get; init; }
+
     /// <summary>Gets why the row has no steps.</summary>
     public string Why { get; init; } = string.Empty;
 
@@ -337,6 +340,7 @@ public static class ChannelRackSong
                 Mute = SequenceReads.IsMuted(c),
                 Swing = c.Get(SequencerSwing.Word).Length > 0 && SequencerSwing.Of(null, c.Get(SequencerSwing.Word)) is { } own ? own / 100.0 : null,
                 Loop = c.Type == "loop",
+                NoSound = SequencerChannels.NoSound(c)?.Tip,
                 Width = width,
                 BarSizes = [.. bars.Select(b => b.Length)],
                 Steps = c.Type == "drum" ? [.. bars.SelectMany((bar, at) => bar.Select((v, s) => new RackCell(at, s, v)))] : null,

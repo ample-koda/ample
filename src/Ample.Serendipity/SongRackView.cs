@@ -594,7 +594,7 @@ internal sealed class SongRackView : FrameworkElement
             Part.Pan => host.Strip(row).Pan is { } pan ? PanText(pan) + " (drag up or down, double click: centre)" : "A curve moves the pan: change it in Properties.",
             Part.Level => host.Strip(row).Level is { } level ? LevelText(level) + " (drag up or down, double click: 0 dB)" : "A curve moves the level: change it in Properties.",
             Part.Mix => $"Strip {row.Mixer!.Value.Lane + 1} of {row.Mixer.Value.Block}. Drag up or down for another one, click for the list.",
-            Part.Name => row.Kind == RackRowKind.Closed ? row.Why : $"{row.Name}. Click opens it, right click gives the menu.",
+            Part.Name => row.Kind == RackRowKind.Closed ? row.Why : $"{row.NoSound ?? row.Name + "."} Click opens it, right click gives the menu.",
             _ when row.Steps is not null => RackGestures.Nectar
                 ? "Click to set a step, right-click to clear it. Shift+click changes the strength." : "Click to change the strength, right-click to clear.",
             _ when row.Kind == RackRowKind.Block => HeadTip(row, HeadAt(row, Mouse.GetPosition(this).X)),
@@ -643,7 +643,8 @@ internal sealed class SongRackView : FrameworkElement
         double indent = row.Inside ? 10 : 0;
         Rect name = new(NameX + indent, top + 4, NameSize - indent, RowHeight - 8);
         dc.DrawRoundedRectangle(Res("Field"), new Pen(r == focusRow && focusCell < 0 && IsKeyboardFocused ? accent : line, 1), name, 3, 3);
-        FormattedText label = Label(row.Name, 12, row.Kind == RackRowKind.Closed ? muted : text, dpi, name.Width - 12);
+        Brush nameInk = row.NoSound is not null ? Res("Warning") : row.Kind == RackRowKind.Closed ? muted : text;
+        FormattedText label = Label(row.Name, 12, nameInk, dpi, name.Width - 12);
         dc.DrawText(label, new Point(name.X + 6, name.Y + ((name.Height - label.Height) / 2)));
 
         if (row.Steps is { } steps)

@@ -164,6 +164,12 @@ public sealed partial class SequencerView
             return;
         }
 
+        if (SequencerChannels.NoSound(channel) is { } none)
+        {
+            Say(none.Tip);
+            return;
+        }
+
         if (SequencerChannels.VoiceOf(channel) is { } voice)
         {
             gmSounds ??= new GmNoteSounds(session.Spec, session.ProjectRoot);

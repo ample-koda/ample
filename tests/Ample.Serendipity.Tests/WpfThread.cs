@@ -1,8 +1,10 @@
 using System.Diagnostics;
 using System.IO;
+using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Runtime.ExceptionServices;
 using System.Windows;
+using System.Windows.Media;
 using System.Windows.Threading;
 
 namespace Ample.Serendipity.Tests;
@@ -59,6 +61,13 @@ internal static class WpfThread
                 {
                     running = false;
                     string left = CloseWindows();
+                    string frames = LeftFrames();
+                    if (failure is null && frames.Length > 0)
+                    {
+                        failure = ExceptionDispatchInfo.Capture(new InvalidOperationException(
+                            "The check left something that follows the frames of the screen (CompositionTarget.Rendering), so every later check draws all the time: " + frames));
+                    }
+
                     if (failure is null && left.Length > 0)
                     {
                         failure = ExceptionDispatchInfo.Capture(new InvalidOperationException("The check left windows that refuse to close: " + left));
@@ -125,6 +134,36 @@ internal static class WpfThread
                 + $"The thread pool has {ThreadPool.ThreadCount} threads, {free} more may work and {ThreadPool.PendingWorkItemCount} jobs wait.",
                 late);
         }
+    }
+
+    // what still follows the frames of the screen; something that lets go at its next frame gets a moment for it
+    private static string LeftFrames()
+    {
+        List<Delegate> left;
+        try
+        {
+            Stopwatch clock = Stopwatch.StartNew();
+            while (FrameHandlers().Count > 0 && clock.ElapsedMilliseconds < 1000) PumpUntil(() => true, 60);
+            left = FrameHandlers();
+        }
+        catch (Exception exception)
+        {
+            return exception.Message;   // it runs at the end of a check, which must always end
+        }
+
+        string names = string.Join(", ", left.Select(h => h.Method.DeclaringType?.Name + "." + h.Method.Name));
+        foreach (Delegate handler in left) CompositionTarget.Rendering -= (EventHandler)handler;   // the later checks do not pay for it
+        return names;
+    }
+
+    // WPF has no public way to ask who listens to CompositionTarget.Rendering
+    private static List<Delegate> FrameHandlers()
+    {
+        const BindingFlags any = BindingFlags.Instance | BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic;
+        Type context = typeof(CompositionTarget).Assembly.GetType("System.Windows.Media.MediaContext", throwOnError: true)!;
+        object mine = context.GetProperty("CurrentMediaContext", any)!.GetValue(null)!;
+        FieldInfo rendering = context.GetField("Rendering", any) ?? throw new InvalidOperationException("WPF keeps the listeners of CompositionTarget.Rendering somewhere else now.");
+        return [.. (rendering.GetValue(mine) as Delegate)?.GetInvocationList() ?? []];
     }
 
     private static Dispatcher Start()

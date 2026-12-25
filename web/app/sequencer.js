@@ -14,7 +14,7 @@ import { restarts } from '../lib/clip-places.mjs';
 import { notesIn, thumbRects } from '../lib/seq-notes.mjs';
 import { activeChannels } from '../lib/seq-activity.mjs';
 import { gmProgramName } from '../lib/gm-programs.mjs';
-import { auditionPitch, channelChanges, dropKey } from '../lib/seq-channel-model.mjs';
+import { auditionPitch, channelChanges, dropKey, noSound } from '../lib/seq-channel-model.mjs';
 import { afterRestore, afterSavedWrite, afterStagedWrite, mayWrite, needsRestore, playPlan } from '../lib/seq-writes.mjs';
 import { S, build, edit, flat, readOnly, refreshInputs, songEdits, subscribe } from './store.js';
 import { createQueue, textEdits } from './text-edits.js';
@@ -1107,7 +1107,7 @@ function openSound(c, row, locked) {
     if (chosen !== undefined && await setChannel(c.name, { [key]: chosen })) path.textContent = words();
   } });
   const hear = el('button', { className: 'sqhear', textContent: '▶ Hear it',
-    onclick: () => hearChannel(now()).then((heard) => { if (!heard) toast('Play the pattern to hear this channel: it has no sound of its own to play.'); }, say) });
+    onclick: () => hearChannel(now()).then((heard) => { if (!heard) toast(noSound(now())?.tip ?? 'Play the pattern to hear this channel: it has no sound of its own to play.'); }, say) });
   openSoundBox(c.name, row, [[hear, path, choose], [field('vol', 'Level in dB', -60, 12), field('pan', 'Pan', -32, 32)],
     ...(c.type === 'loop' ? [] : [[field('swing', 'Swing in percent', 0, 60, '')]])]);
   if (!loopState().playing) hearChannel(now()).catch(say);
@@ -1231,11 +1231,17 @@ function paintRack(host, locked) {
     const pickSet = (title, none) => el('button', {
       textContent: `set: ${c.settings.set ? baseName(c.settings.set) : none}`, title, disabled: locked, onclick: () => pick('set', 'set', 'folder', []),
     });
-    if (c.type === 'drum') details.append(el('button', { textContent: `sample: ${baseName(c.settings.sample)}`, title: c.settings.sample || 'Choose a WAV file of the project', disabled: locked,
+    const silent = noSound(c);
+    const sourceOf = (key, choose) => ({
+      className: silent ? 'nosound' : '', textContent: silent ? `${silent.mark}: silent` : `${key}: ${baseName(c.settings[key])}`, title: silent ? `${silent.tip} ${choose}.` : c.settings[key],
+    });
+    if (c.type === 'drum') details.append(el('button', { ...sourceOf('sample', 'Choose a WAV file of the project'), disabled: locked,
       onclick: () => pick('sample', 'sample', 'file', ['.wav']) }),
       el('button', { className: 'sqhear', textContent: '▶', title: 'Hear this sample', 'aria-label': `Hear ${c.name}`, disabled: !c.settings.sample,
       onclick: () => soundPlayer.play(c.settings.sample).catch((error) => toast(error.message || String(error))) }));
-    else if (c.type === 'loop') details.append(el('button', { textContent: `file: ${baseName(c.settings.file)}`, title: c.settings.file || 'Choose a loop', disabled: locked, onclick: () => pick('file', 'file', 'file', ['.wav']) }), number('bars', 'Bars of the loop', 1, 64, 1));
+    else if (c.type === 'loop') details.append(el('button', { ...sourceOf('file', 'Choose a loop'), disabled: locked,
+      onclick: () => pick('file', 'file', 'file', ['.wav']) }),
+      number('bars', 'Bars of the loop', 1, 64, 1));
     else if (c.type === 'guitar') {
       const voicing = el('select', { disabled: locked, 'aria-label': `Voicing of ${c.name}` }, ['open', 'triad', 'power'].map((v) => el('option', { value: v, textContent: v, selected: v === (c.settings.voicing ?? 'open') })));
       voicing.onchange = typed(voicing, 'voicing', voicing.value);

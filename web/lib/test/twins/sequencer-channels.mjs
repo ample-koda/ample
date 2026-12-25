@@ -7,5 +7,6 @@ export default {
   changes: ({ channel, typed }) => model.channelChanges(channel, typed),
   drop: ({ channel, path, folder = false }) => model.dropKey(channel, path, folder),
   program: ({ text }) => parseGmProgram(text),
+  noSound: ({ channel }) => model.noSound(channel),
   auditionPitch: ({ channel }) => model.auditionPitch(channel),
 };

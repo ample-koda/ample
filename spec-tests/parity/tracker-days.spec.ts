@@ -24,6 +24,8 @@ async function writeSong(page: Page, change: (text: string) => string) {
   await putSong(next);
   await expect.poll(async () => page.evaluate(() => (window as any).AMPLE_STATE?.doc?.text)).toBe(next);
 }
+/** Waits until the page has the song the server has: a change that waits for its answer is in the file first, and the editor of a block opens from the page. */
+const pageHasSong = (page: Page) => expect.poll(async () => await page.evaluate(() => (window as any).AMPLE_STATE?.doc?.text) === await songText(), { timeout: 60_000 }).toBe(true);
 const closeEditor = (page: Page) => page.evaluate(async () => { await (await import('/app/tracker.js' as string)).closeTracker(); });
 const errors = (page: Page): Promise<string[]> => page.evaluate(() => (window as any).AMPLE_STATE.doc.diagnostics
   .filter((d: any) => d.severity === 'error').map((d: any) => `${d.code ?? d.id} ${d.line}`));
@@ -40,6 +42,7 @@ test('W-UI-61 the old module', async ({ page }) => {
   await expect.poll(songText, { timeout: 120_000 }).toMatch(/^tracker (\S+)/m);
   const block = /^tracker (\S+)/m.exec(await songText())![1], file = /file "?([^"\s]+\.it)"?/.exec(await songText())![1];
   await listen(page);
+  await pageHasSong(page);
   await openTracker(page, block);
   await tool(page, 'Play song').click();
   await isHeard(page);
@@ -60,6 +63,7 @@ test('W-UI-61 the old module', async ({ page }) => {
   await expect.poll(songText, { timeout: 120_000 }).toMatch(/file "?[^"\s]+\.ampletracker"?/);
   const text = /file "?([^"\s]+\.ampletracker)"?/.exec(await songText())![1], before = await fileText(text);
   expect(hash(bytesOf(file))).toBe(hash(original));
+  await pageHasSong(page);
   await openTracker(page, block);
   await tool(page, 'Play song').click();
   await isHeard(page);

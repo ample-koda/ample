@@ -78,6 +78,16 @@ export function dropKey(channel, path, isFolder) {
   return /\.(wav|mp3|flac|ogg|aif|aiff)$/i.test(path) ? { key } : { problem: 'That is not a sound file.' };
 }
 
+/**
+ * Why a channel makes no sound because it has none yet (a drum without a sample, a loop without a file): `{ mark, tip }`, or null when it has a sound.
+ * The build and Play leave such a channel silent, so the channel says it.
+ */
+export function noSound(channel) {
+  const what = { drum: 'sample', loop: 'file' }[channel.type];
+  if (!what || String(channel.settings[what] ?? '').trim()) return null;
+  return { mark: `no ${what}`, tip: `${channel.name} has no ${what} yet, so it is silent.` };
+}
+
 /** The pitch a channel is tried at: a bass sounds low, other instruments around middle C, and a notes channel with its shift. */
 export function auditionPitch(channel) {
   const { program = '0', shift = '0' } = channel.settings;

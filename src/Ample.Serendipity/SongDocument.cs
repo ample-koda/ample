@@ -103,7 +103,10 @@ public sealed partial class SongDocument : UserControl, IStudioDocument
 
     /// <summary>Gets the spec of the song: the one it was parsed with, else the project's.</summary>
     public SpecData Spec => Parsed?.Spec ?? session.Spec;
-    private readonly DispatcherTimer checkTimer = new() { Interval = TimeSpan.FromMilliseconds(400) };
+
+    // the priority of input, not lower: a screen that moves all the time must not hold the check up (UiTurn)
+    private readonly DispatcherTimer checkTimer = new(DispatcherPriority.Input) { Interval = TimeSpan.FromMilliseconds(400) };
+
     private readonly Stack<UndoStep> undo = new(), redo = new();
     private readonly TabControl views;
     private readonly BlockGraphView board;
@@ -1797,7 +1800,7 @@ public sealed partial class SongDocument : UserControl, IStudioDocument
     // gives the UI thread back for a moment (input and the frames go first) and says whether this check still owns the views
     private async Task<bool> StillMineAsync(long mine)
     {
-        await Dispatcher.Yield(System.Windows.Threading.DispatcherPriority.Background);
+        await UiTurn.NextAsync(Dispatcher);
         return checks.Owns(mine) && !closed;
     }
 

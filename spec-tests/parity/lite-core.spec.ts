@@ -33,6 +33,7 @@ const rollLayout = async (page: Page) => page.locator('#lite-roll-canvas').evalu
 const editorText = (page: Page) => page.locator('#lite-editor .cm-content').innerText();
 // in one piece: typed one character at a time on a busy machine the cursor can move between two characters and the text comes out scrambled
 const insertAtEnd = async (page: Page, text: string) => { await page.locator('#lite-editor .cm-content').click(); await page.keyboard.press('Control+End'); await page.keyboard.insertText(text); };
+// key by key, only for a test about the suggestions that come while a person types
 const typeAtEnd = async (page: Page, text: string) => { await page.locator('#lite-editor .cm-content').click(); await page.keyboard.press('Control+End'); await page.keyboard.type(text); };
 
 test('/remix opens behind the token, with the AMPLE demo song already there and the other demos one click away', async ({ page }) => {
@@ -55,7 +56,7 @@ test('a demo is copied into an editable project and the demo itself never change
   await useDemo(page, 'hello-melody');
   await expect(page.locator('#lite-tree .lite-row.file')).toHaveCount(1);
   await expect(page.locator('#lite-editor .cm-content')).toContainText('midi-clip tune');
-  await typeAtEnd(page, '\n# my own change');
+  await insertAtEnd(page, '\n# my own change');
   await expect(page.locator('#lite-saved')).toHaveText('saved on this browser');
   // the demo as the server serves it is the same, and using it again gives the original text
   expect(await (await fetch(new URL('/remix/demos/hello-melody/song.amplet', launchUrl()).toString())).text()).toBe(original);
@@ -70,7 +71,7 @@ test('a change survives a reload, and the project and the open file come back', 
   // at the start: the editor draws only the lines in view, so a line at the end of a long text is not in the page
   await page.locator('#lite-editor .cm-content').click();
   await page.keyboard.press('Control+Home');
-  await page.keyboard.type('# kept after reload\n');
+  await page.keyboard.insertText('# kept after reload\n');
   await expect(page.locator('#lite-saved')).toHaveText('saved on this browser');
   await page.reload();
   await page.waitForSelector('html[data-lite-ready="true"]');
@@ -101,7 +102,7 @@ test('the language tooling: an error is marked and listed, and completion offers
   await fresh(page);
   await useDemo(page, 'hello-melody');
   await expect(page.locator('#lite-problem-count')).toHaveText('none');
-  await typeAtEnd(page, '\nsynthh broken {\n}\n');
+  await insertAtEnd(page, '\nsynthh broken {\n}\n');
   await expect(page.locator('#lite-problems li.error').first()).toBeVisible();
   await expect(page.locator('#lite-editor .lite-diag-error').first()).toBeVisible();
   await page.keyboard.press('Control+z');
@@ -115,7 +116,7 @@ test('a file that the project does not have is marked in the editor at once, bef
   await useDemo(page, 'hello-melody');
   await expect(page.locator('#lite-problem-count')).toHaveText('none');
   const NL = String.fromCharCode(10);
-  await typeAtEnd(page, `${NL}import-audio gone at 1 for 1 {${NL}file "bestaat.niet.wav"${NL}}${NL}`);
+  await insertAtEnd(page, `${NL}import-audio gone at 1 for 1 {${NL}file "bestaat.niet.wav"${NL}}${NL}`);
   await expect(page.locator('#lite-problems li.error', { hasText: 'bestaat.niet.wav' }).first()).toBeVisible();
   await expect(page.locator('#lite-editor .lite-diag-error').first()).toBeVisible();
   await expect(page.locator('#lite-problems li.error', { hasText: 'bestaat.niet.wav' }).first()).toContainText('line ');   // the list says where
@@ -150,7 +151,7 @@ test('after file the files of the project are offered, and a marked problem expl
   await page.keyboard.press('Enter');
   await expect(page.locator('#lite-editor .cm-content')).toContainText('file "samples/my kick.wav"');
   // a name that is not there: the problem is marked, and its tip says why
-  await typeAtEnd(page, `${NL}import-audio gone at 2 for 1 {${NL}file "bestaat.niet.wav"${NL}}${NL}`);
+  await insertAtEnd(page, `${NL}import-audio gone at 2 for 1 {${NL}file "bestaat.niet.wav"${NL}}${NL}`);
   const mark = page.locator('#lite-editor .lite-diag-error', { hasText: 'bestaat.niet.wav' }).first();
   await expect(mark).toBeVisible();
   await mark.hover();
@@ -218,7 +219,7 @@ test('a song builds, the sound is there, and several demos build one after the o
 test('a song with an error does not build and says why, with no paths of the server', async ({ page }) => {
   await fresh(page);
   await useDemo(page, 'hello-melody');
-  await typeAtEnd(page, '\nsynthh broken {\n}\n');
+  await insertAtEnd(page, '\nsynthh broken {\n}\n');
   await expect(page.locator('#lite-saved')).toHaveText('saved on this browser');
   await page.click('#lite-build');
   await expect(page.locator('#lite-status')).toHaveText('The build did not work.');
@@ -257,7 +258,7 @@ test('component demos with imports build (.amplec files next to the song)', asyn
 test('hostile input through the page: a path out of the project builds nothing and shows no server path', async ({ page }) => {
   await fresh(page);
   await useDemo(page, 'hello-melody');
-  await typeAtEnd(page, ['', 'gm evil {', '  file ../../secret.sf2', '}', ''].join(String.fromCharCode(10)));
+  await insertAtEnd(page, ['', 'gm evil {', '  file ../../secret.sf2', '}', ''].join(String.fromCharCode(10)));
   await expect(page.locator('#lite-saved')).toHaveText('saved on this browser');
   await page.click('#lite-build');
   // the server refuses the path before anything is built: an error toast, no audio, and no server path in the words
@@ -502,7 +503,7 @@ test('a shared demo link opens a fresh copy, builds it and plays; Share copies t
   expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(link);
   await page.click('#lite-share-close');
   // a changed copy cannot be shared
-  await typeAtEnd(page, '\n# my change\n');
+  await insertAtEnd(page, '\n# my change\n');
   await page.waitForTimeout(700);
   await page.click('#lite-share');
   await expect(page.locator('#lite-publish-dialog')).toBeVisible();   // a changed copy is your own song now: the form of a share, not the link of the demo
@@ -535,7 +536,7 @@ test('a language connection that the browser closes (a phone that sleeps) comes 
   expect(await page.evaluate(() => (window as unknown as { __sockets: WebSocket[] }).__sockets.length)).toBeGreaterThanOrEqual(2);
   await expect(page.locator('#lite-status')).not.toContainText('offline');
   // and the new connection works: a mistake is still marked
-  await typeAtEnd(page, '\nnonsense block here {\n');
+  await insertAtEnd(page, '\nnonsense block here {\n');
   await expect(page.locator('#lite-problems li').first()).toBeVisible({ timeout: 8000 });
 });
 
@@ -612,7 +613,7 @@ test('a build sends only what the server does not have: demo files never, an own
   const untouched = bodies[0];
   expect(untouched).toBeLessThan(5000);   // the manifest only: the song and the sounds are the demo's
   // an own change is sent once ...
-  await typeAtEnd(page, '\n# my change\n');
+  await insertAtEnd(page, '\n# my change\n');
   await page.waitForTimeout(700);
   await page.click('#lite-build');
   await expect(page.locator('#lite-log')).toContainText('Sending 1 of', { timeout: 60000 });
@@ -645,7 +646,7 @@ test('the build button follows the build: Build after a build, Build & play agai
   expect(await audioTime()).toBe(0);
   await expect(page.locator('#lite-build')).toHaveText('Build');
   // the first edit makes it an old sound: Build & play again
-  await typeAtEnd(page, '\n# my change\n');
+  await insertAtEnd(page, '\n# my change\n');
   await expect(page.locator('#lite-build')).toHaveText('Build & play');
   // build again, then a new file is a change too
   await page.click('#lite-build');
@@ -715,7 +716,7 @@ test('the word ample in the composition line has a colour of its own (a gradient
   const egg = page.locator('#lite-editor .cm-ample-word');
   await expect(egg).toHaveCount(1);
   await expect(egg).toHaveText('ample');
-  expect(await egg.evaluate((e) => getComputedStyle(e).backgroundImage)).toContain('linear-gradient');
+  await expect(egg).toHaveCSS('background-image', /linear-gradient/);   // asks again: the editor may draw the line once more after the check of the text
 });
 
 test('a link that was opened before and whose copy holds changes asks what to do: your copy or a fresh one', async ({ page }) => {
@@ -728,7 +729,7 @@ test('a link that was opened before and whose copy holds changes asks what to do
     await page.click('#lite-tour-skip', { timeout: 2000 });   // open it without building
   }).toPass({ timeout: 20000 });
   await expect(page.locator('#lite-tour')).toBeHidden();
-  await typeAtEnd(page, '\n# my own change');
+  await insertAtEnd(page, '\n# my own change');
   await expect(page.locator('#lite-saved')).toHaveText('saved on this browser');
   await page.reload();   // the link is still in the address bar: Lite asks
   await expect(page.locator('#lite-dialog')).toBeVisible();
@@ -759,7 +760,7 @@ test('Tab indents the lines you selected by one step each time, and Shift+Tab ta
   await fresh(page);
   await useDemo(page, 'hello-melody');
   await expect(page.locator('#lite-editor .cm-content')).toContainText('hello melody');   // typed after the demo text, not before it
-  await typeAtEnd(page, '\nalpha\nbeta');
+  await insertAtEnd(page, '\nalpha\nbeta');
   await page.keyboard.press('Shift+ArrowUp');   // beta and alpha are selected
   const text = () => page.locator('#lite-editor .cm-content').innerText();
   await page.keyboard.press('Tab');
