@@ -2483,6 +2483,9 @@ public sealed partial class SongDocument : UserControl, IStudioDocument
 
     private static readonly TimeSpan EditCheckDelay = TimeSpan.FromMilliseconds(30);
 
+    /// <summary>Gets the pause before the check that waits now, or the next one (a test seam).</summary>
+    internal TimeSpan CheckDelay => checkTimer.Interval;
+
     private void Restore(string text, string done)
     {
         recorder.Navigated(done, editor.Text, text, Revision + 1);   // an undo or a redo is a step of its own (kept at the level Everything)

@@ -53,15 +53,22 @@ public sealed class TrackerCostTests
             FloatAll = true,
         };
         TrackerRenderer renderer = new();
-        TrackerModuleCache.Clear();
-        TrackerPlanCache.Clear();
+        IReadOnlyList<RenderOutput> outputs = [];
 
-        // the render runs on this thread, so what it allocates here in all is more than it ever holds at once
-        long before = GC.GetAllocatedBytesForCurrentThread();
-        ValueTask<IReadOnlyList<RenderOutput>> rendering = renderer.RenderAsync(request, CancellationToken.None);
-        Assert.True(rendering.IsCompletedSuccessfully);
-        long all = GC.GetAllocatedBytesForCurrentThread() - before;
-        IReadOnlyList<RenderOutput> outputs = await rendering;
+        // the render runs on this thread, so what it allocates here in all is more than it ever holds at once; the first render also makes garbage that
+        // is only there until the runtime has optimized the code (up to 9 MB, not the same in every run), so the least of three renders counts
+        long all = SteadyAllocation.Minimum(
+            () =>
+            {
+                TrackerModuleCache.Clear();
+                TrackerPlanCache.Clear();
+                long before = GC.GetAllocatedBytesForCurrentThread();
+                ValueTask<IReadOnlyList<RenderOutput>> rendering = renderer.RenderAsync(request, CancellationToken.None);
+                Assert.True(rendering.IsCompletedSuccessfully);
+                outputs = rendering.Result;
+                return GC.GetAllocatedBytesForCurrentThread() - before;
+            },
+            passes: 3);
         long takes = outputs.Sum(o => (long)o.Data.Length);
         Assert.Equal(9, outputs.Count(o => TrackerOutputs.SlotOf(o.Role) >= 0));
         Assert.True(takes > 9L * Bars * TrackerSongs.Bar * 8, $"the takes are {takes} bytes");

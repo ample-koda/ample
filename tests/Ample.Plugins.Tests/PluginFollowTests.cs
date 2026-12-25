@@ -200,6 +200,65 @@ public sealed class PluginFollowTests : IDisposable
     }
 
     [Fact]
+    public void Two_threads_that_say_something_at_once_do_not_lose_a_line()
+    {
+        // the copy says that it does not take the state while the reader says that the state was read: the first must stay
+        using Barrier start = new(2);
+        PluginFeed? feed = null;
+        const int rounds = 20_000;
+        int lost = 0;
+        Thread reader = new(() =>
+        {
+            for (int i = 0; i < rounds; i++)
+            {
+                if (!start.SignalAndWait(TimeSpan.FromSeconds(20))) return;
+                feed!.Say(FollowTrouble.Read, string.Empty);
+                if (!start.SignalAndWait(TimeSpan.FromSeconds(20))) return;
+            }
+        });
+        reader.IsBackground = true;
+        for (int i = 0; i < rounds; i++)
+        {
+            feed = new PluginFeed(new Dictionary<string, double>(), string.Empty, TimeSpan.Zero, _ => { });
+            feed.Say(FollowTrouble.Read, "it gives no state");
+            if (i == 0) reader.Start();
+            Assert.True(start.SignalAndWait(TimeSpan.FromSeconds(20)));
+            feed.Say(FollowTrouble.Load, "it does not load a state while it runs");
+            Assert.True(start.SignalAndWait(TimeSpan.FromSeconds(20)));
+            if (!feed.Message.Contains("does not load", StringComparison.Ordinal)) lost++;
+        }
+
+        Assert.True(reader.Join(TimeSpan.FromSeconds(20)));
+        Assert.Equal(0, lost);
+    }
+
+    [Fact]
+    public void The_last_line_that_is_told_is_the_message_also_when_the_listener_is_slow()
+    {
+        using ManualResetEventSlim inside = new(false), go = new(false);
+        List<string> told = [];
+        PluginFeed feed = new(new Dictionary<string, double>(), string.Empty, TimeSpan.Zero, line =>
+        {
+            if (line.Length > 0)
+            {
+                inside.Set();
+                go.Wait(TimeSpan.FromSeconds(20));
+            }
+
+            lock (told) told.Add(line);
+        });
+        Thread copy = new(() => feed.Say(FollowTrouble.Load, "it does not load a state while it runs")) { IsBackground = true };
+        copy.Start();
+        Assert.True(inside.Wait(TimeSpan.FromSeconds(20)));
+        feed.Say(FollowTrouble.Load, string.Empty);   // over, while the first line is still on its way
+        Assert.Empty(feed.Message);
+        go.Set();
+        Assert.True(copy.Join(TimeSpan.FromSeconds(20)));
+        Assert.Equal(2, told.Count);
+        Assert.Empty(told[^1]);
+    }
+
+    [Fact]
     public void A_fast_knob_is_one_value_in_the_next_block()
     {
         PluginFeed feed = new(new Dictionary<string, double>(), string.Empty, TimeSpan.Zero, _ => { });
