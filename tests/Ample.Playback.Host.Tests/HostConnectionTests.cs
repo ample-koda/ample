@@ -270,6 +270,33 @@ public class HostConnectionTests
         Assert.Equal(2UL, last);
     }
 
+    // The seek comes in while the pump is anywhere in its turn. Each of the three old faults needs its own moment, so there are many seeks: the first
+    // frames of the new place were lost, frames of the old place came under the new number, or a grant was taken twice and the player waited for good.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Many_seeks_while_frames_flow_each_start_at_their_target_and_give_what_was_granted(bool seekOnPull)
+    {
+        await using Rig rig = await Playing(new ScriptedSource(1_000_000_000) { SeekOnPull = seekOnPull });
+        await rig.Send(MessageType.PullRequest, 1, Payloads.PullRequest(100_000));
+        for (ulong place = 2; place < 3000; place++)
+        {
+            long expected = (long)place * 100_000, end = expected + 4096;
+            await rig.Send(MessageType.Seek, place, Payloads.Seek(expected));
+            await rig.Send(MessageType.PullRequest, place, Payloads.PullRequest(4096));
+            while (expected < end)
+            {
+                Frame pcm = await rig.Next(MessageType.Pcm);
+                if (pcm.Generation != place) continue;
+                long start = Payloads.ParsePcm(pcm.Payload, out float[] samples);
+                Assert.Equal((place, expected), (pcm.Generation, start));
+                expected += samples.Length / 2;
+            }
+
+            await rig.Send(MessageType.PullRequest, place, Payloads.PullRequest(20_000));   // frames flow again when the next seek comes
+        }
+    }
+
     [Fact]
     public async Task A_seek_with_nothing_granted_sends_nothing_old()
     {

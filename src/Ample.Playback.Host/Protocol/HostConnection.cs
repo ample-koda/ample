@@ -19,6 +19,7 @@ public sealed class HostConnection : IDisposable
     private readonly VlcPluginSettings? settings;
     private readonly SemaphoreSlim writeGate = new(1, 1);
     private readonly SemaphoreSlim wake = new(0, int.MaxValue);
+    private readonly object turn = new();   // a seek (its number, the grants, the place) and a read of the pump each happen as a whole
     private PlaybackSession? session;
     private CancellationTokenSource? opening;
     private Task? openTask, pump, progress;
@@ -122,10 +123,13 @@ public sealed class HostConnection : IDisposable
                 {
                     long target = Payloads.ParseSeek(frame.Payload);
                     PlaybackSession s = Ready();
-                    // the new place first: a read in flight is dropped by the generation check
-                    Interlocked.Exchange(ref wireGeneration, (long)frame.Generation);
-                    Interlocked.Exchange(ref credits, 0);
-                    s.Seek(target);
+                    lock (turn)
+                    {
+                        Interlocked.Exchange(ref wireGeneration, (long)frame.Generation);
+                        Interlocked.Exchange(ref credits, 0);
+                        s.Seek(target);
+                    }
+
                     wake.Release();
                     break;
                 }
@@ -211,14 +215,22 @@ public sealed class HostConnection : IDisposable
                     continue;
                 }
 
-                long place = Interlocked.Read(ref wireGeneration);
-                int frames = (int)Math.Min(want, ChunkFrames);
-                ReadResult r = s.Read(buffer.AsSpan(0, frames * 2));
-                if (r.Generation != s.Generation || place != Interlocked.Read(ref wireGeneration)) continue;   // a seek came in: these frames are of the old place
+                long place;
+                ReadResult r;
+                lock (turn)
+                {
+                    // the frames read, their number and the grant they use belong together: a seek comes before all of it or after all of it
+                    want = Interlocked.Read(ref credits);
+                    if (want <= 0) continue;
+                    place = Interlocked.Read(ref wireGeneration);
+                    r = s.Read(buffer.AsSpan(0, (int)Math.Min(want, ChunkFrames) * 2));
+                    Interlocked.Add(ref credits, -r.Frames);
+                }
+
+                if (place != Interlocked.Read(ref wireGeneration)) continue;   // a seek came in after the read: these frames are of the old place
                 switch (r.State)
                 {
                     case ReadState.Data:
-                        Interlocked.Add(ref credits, -r.Frames);
                         await SendAsync(MessageType.Pcm, (ulong)place, Payloads.Pcm(r.Start, buffer.AsSpan(0, r.Frames * 2)), token).ConfigureAwait(false);
                         lastState = await StatusAsync(s, 1, lastState, token).ConfigureAwait(false);
                         break;
