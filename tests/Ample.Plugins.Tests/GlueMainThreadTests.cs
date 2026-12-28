@@ -199,7 +199,7 @@ public sealed class GlueMainThreadTests
         }
     }
 
-    // the hand takes the knob, moves it and lets it go: only the move has a place. A 0 with the other two put the knob of Speldosa at its lowest place
+    // the hand takes the knob, moves it and lets it go: only the move has a place. A 0 with the other two put the knob of a plugin at its lowest place
     [WindowsFact("the window of a VST3 plugin is one of Windows")]
     public void A_knob_of_a_VST3_window_that_is_let_go_says_the_gesture_and_no_place()
     {
