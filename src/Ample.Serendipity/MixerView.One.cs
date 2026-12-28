@@ -11,6 +11,7 @@ public sealed partial class MixerView
     private bool all = true;   // every mixer beside each other
     private string? asked;     // the mixer that was opened; null: the last one of the song
     private List<string> names = [];   // the mixers in the order of the song
+    private string? next;      // a mixer of a block that was chosen before the strips of its song were read
 
     /// <summary>Raised when the song has other mixers, or when another one is in view.</summary>
     internal event Action? MixersChanged;
@@ -31,7 +32,7 @@ public sealed partial class MixerView
     internal void OpenMain()
     {
         all = false;
-        asked = null;
+        asked = next = null;
         ShowOther();
     }
 
@@ -40,6 +41,7 @@ public sealed partial class MixerView
     internal void OpenMixer(string? name)
     {
         all = name is null;
+        next = null;
         if (name is not null) asked = name;
         ShowOther();
     }
@@ -48,7 +50,10 @@ public sealed partial class MixerView
     /// <param name="name">The mixer it goes into.</param>
     internal void FollowTo(string name)
     {
-        if (!all && name != OpenedMixer) OpenMixer(name);
+        if (all) return;
+        if (every.Count > 0 && !names.Contains(name)) next = name;   // the board shows a new block before the strips are read: they open it then
+        else if (name != OpenedMixer) OpenMixer(name);
+        else next = null;
     }
 
     private void ShowOther()
@@ -71,6 +76,7 @@ public sealed partial class MixerView
             asked = at >= 0 && now.Count == names.Count && !names.Contains(now[at]) ? now[at] : null;
         }
 
+        if (next is { } soon && now.Contains(soon)) (asked, next) = (soon, null);
         names = now;
         Mixers = new MixerTree(now, every.Where(s => s.Kind == StripKind.Lane && s.Index >= 0).Select(s => (s.Block, s.Title)), masterMix);
     }

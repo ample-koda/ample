@@ -228,7 +228,7 @@ public sealed partial class StudioAudioOutput
                 return true;
             }
         }
-        catch (Exception ex) when (ex is COMException or InvalidOperationException or ArgumentException or NAudio.MmException)
+        catch (Exception ex) when (ex is COMException or InvalidComObjectException or InvalidOperationException or ArgumentException or NAudio.MmException)
         {
             // no device, or it refuses every way: closed below
         }

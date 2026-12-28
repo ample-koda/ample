@@ -969,7 +969,10 @@ public sealed partial class StudioSession : IDisposable, IFuseProject
                 string? takeId = report.Blocks.FirstOrDefault(b => b.Block == link.Block)?.TakeId;
                 if (lane < 0 || takeId is null || lanes.Count >= 128) continue;
                 TakeDataRef? data = bank.GetTake(takeId).Data.FirstOrDefault(d => d.Role == link.Output);
-                if (data is not null) lanes.Add(new LaneSource(block.Name, lane, data.DataId, link.Block));
+                if (data is null) continue;
+                // a block with a place has a take from that place on; the meters and the stems are read by the time of the song
+                int bar = doc.Blocks.FirstOrDefault(b => b.Name == link.Block) is { } source ? BuildEngine.TakeStartBar(doc, source) : 1;
+                lanes.Add(new LaneSource(block.Name, lane, data.DataId, link.Block, bar > 1 ? SongPlaces.SecondsAt(doc.Project, bar) : 0));
             }
         }
 
@@ -1554,6 +1557,7 @@ public sealed partial class StudioSession : IDisposable, IFuseProject
                     }
                 }
 
+                envelope = LaneLevels.InSong(envelope, lane.Start);
                 lock (result) result[(lane.Mixer, lane.Index)] = envelope;
                 each?.Invoke(lane, envelope);
             });

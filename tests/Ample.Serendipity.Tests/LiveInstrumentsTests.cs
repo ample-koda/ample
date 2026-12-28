@@ -324,6 +324,23 @@ public sealed class LiveInstrumentsTests : IDisposable
     }
 
     [Fact]
+    public void The_first_choice_can_be_an_instrument_without_notes_that_plays_later_in_the_song()
+    {
+        (StudioAudioOutput output, IWaveProvider device) = Opened();
+        using (output)
+        using (LiveInstruments live = new(output, Spec))
+        {
+            string text = Song + "\nsynth riff at 17 for 20 {\n  osc 1 {\n    wave saw\n  }\n}\n";
+            ILiveInstrument keys = live.ForSong(LiveTarget.Melody, Parse(text), Spec, project, "riff", 0)!;
+            Assert.Equal("riff", live.SoundOf(LiveTarget.Melody));
+            keys.NoteOn(1, 60, 100, Stopwatch.GetTimestamp());
+            Pull(device);
+            Pull(device);
+            Assert.True(output.Peak > 0);
+        }
+    }
+
+    [Fact]
     public async Task Silence_at_once_puts_a_new_sound_under_the_same_keys()
     {
         (StudioAudioOutput output, IWaveProvider device) = Opened();

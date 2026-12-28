@@ -9,13 +9,16 @@ namespace Ample.Serendipity;
 /// <param name="Index">The 0-based lane.</param>
 /// <param name="DataId">The take data of the source output.</param>
 /// <param name="Source">The name of the block that feeds the lane (the stem's name in the Visualiser).</param>
-public sealed record LaneSource(string Mixer, int Index, string DataId, string Source = "");
+/// <param name="Start">The seconds of the song where the take begins: a block at bar 9 has a take from bar 9 on.</param>
+public sealed record LaneSource(string Mixer, int Index, string DataId, string Source = "", double Start = 0);
 
 /// <summary>The levels of a lane over time (one peak per <see cref="LaneLevels.HopMs"/> milliseconds) and the rules for finding and reading them.</summary>
 public static class LaneLevels
 {
     /// <summary>The length of one envelope step in milliseconds.</summary>
     public const int HopMs = 50;
+
+    private const double MostSeconds = 6 * 3600;   // no start makes a list without end
 
     /// <summary>
     /// Gets the 0-based lane of a mixer input name: the song writes <c>audio1</c>, the parser keeps the template's name <c>in1</c>; both are lane 1.
@@ -54,6 +57,17 @@ public static class LaneLevels
         {
             return [];   // a sample format the converters do not read: the lane shows no level
         }
+    }
+
+    /// <summary>The envelope of a take that begins later in the song, on the time of the song: silent until its start.</summary>
+    /// <param name="envelope">The peaks of the take.</param>
+    /// <param name="start">Where the take begins, in seconds of the song.</param>
+    /// <returns>The peaks from the start of the song on; the same list for a take that begins there.</returns>
+    public static float[] InSong(float[] envelope, double start)
+    {
+        ArgumentNullException.ThrowIfNull(envelope);
+        int silent = envelope.Length == 0 || !(start > 0) ? 0 : (int)Math.Round(Math.Min(start, MostSeconds) * 1000 / HopMs);
+        return silent == 0 ? envelope : [.. new float[silent], .. envelope];
     }
 
     /// <summary>Gets the peak of an envelope at a playback position (0 outside it).</summary>
