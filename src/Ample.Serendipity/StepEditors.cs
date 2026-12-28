@@ -475,6 +475,29 @@ public static partial class StepEditors
         StackPanel box = new() { Margin = new Thickness(0, 0, 0, 4) };
         DockPanel bar = new();
         bar.Children.Add(new TextBlock { Text = "pattern", Foreground = Muted, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 6, 0) });
+        bar.Children.Add(PatternChooser(defined, current, select));
+        IReadOnlyList<Button> keys = PatternKeys(() => Window.GetWindow(box), context.Key, defined, sections, current, newGrid, shownGrid, writeSet);
+        System.Windows.Controls.Primitives.UniformGrid acts = new() { Rows = 1, Margin = new Thickness(0, 4, 0, 4) };
+        foreach (Button act in keys)
+        {
+            act.Margin = new Thickness(0, 0, act == keys[^1] ? 0 : 4, 0);
+            act.Padding = new Thickness(0, 2, 0, 2);
+            act.FontWeight = FontWeights.Normal;
+            acts.Children.Add(act);
+        }
+
+        box.Children.Add(bar);
+        box.Children.Add(acts);
+        box.Children.Add(SectionStrip(defined, sections, current, builtIns, writeSet, select));
+        return box;
+    }
+
+    /// <summary>The list with the patterns of a block; a choice shows that one.</summary>
+    /// <param name="defined">The named patterns.</param>
+    /// <param name="current">The pattern shown.</param>
+    /// <param name="select">Shows another one.</param>
+    internal static ComboBox PatternChooser(IReadOnlyList<NamedPattern> defined, string current, Action<string> select)
+    {
         List<string> names = [DrumPatternSet.Main, .. defined.Select(p => p.Name)];
         ComboBox chooser = new()
         {
@@ -488,16 +511,36 @@ public static partial class StepEditors
         {
             if (chooser.SelectedIndex >= 0 && names[chooser.SelectedIndex] != current) select(names[chooser.SelectedIndex]);
         };
-        bar.Children.Add(chooser);
-        Window? Owner() => Window.GetWindow(box);
+        return chooser;
+    }
+
+    /// <summary>The keys New, Duplicate, Rename and Delete of the pattern that is shown.</summary>
+    /// <param name="owner">The window a question belongs to.</param>
+    /// <param name="key">The key the chosen pattern is kept under.</param>
+    /// <param name="defined">The named patterns.</param>
+    /// <param name="sections">The sections of the song.</param>
+    /// <param name="current">The pattern shown.</param>
+    /// <param name="newGrid">The text of a new pattern.</param>
+    /// <param name="shownGrid">The text of the pattern shown.</param>
+    /// <param name="writeSet">Writes the patterns and the sections.</param>
+    internal static IReadOnlyList<Button> PatternKeys(
+        Func<Window?> owner,
+        string key,
+        IReadOnlyList<NamedPattern> defined,
+        IReadOnlyList<PatternSection> sections,
+        string current,
+        string newGrid,
+        Func<string> shownGrid,
+        Action<IReadOnlyList<NamedPattern>, IReadOnlyList<PatternSection>> writeSet)
+    {
         const string Hint = "Letters, digits, - and _.";
         Button add = Small("New", "A new empty pattern");
         AutomationProperties.SetName(add, "New pattern");
         add.Click += (_, _) =>
         {
-            if (ArrangementDialogs.AskName(Owner(), "New pattern", DrumPatternSet.UniqueName("pattern", defined.Select(p => p.Name)), Hint) is not { Length: > 0 } name) return;
+            if (ArrangementDialogs.AskName(owner(), "New pattern", DrumPatternSet.UniqueName("pattern", defined.Select(p => p.Name)), Hint) is not { Length: > 0 } name) return;
             (IReadOnlyList<NamedPattern> next, string made) = DrumPatternSet.Add(defined, name, newGrid);
-            Chosen[context.Key] = made;
+            Chosen[key] = made;
             writeSet(next, sections);
         };
         Button copy = Small("Duplicate", "A copy of the pattern that is shown");
@@ -505,7 +548,7 @@ public static partial class StepEditors
         copy.Click += (_, _) =>
         {
             (IReadOnlyList<NamedPattern> next, string made) = DrumPatternSet.Duplicate(defined, current == DrumPatternSet.Main ? "main" : current, shownGrid());
-            Chosen[context.Key] = made;
+            Chosen[key] = made;
             writeSet(next, sections);
         };
         Button rename = Small("Rename", current == DrumPatternSet.Main ? "The main pattern has no name" : "Rename this pattern; the song follows");
@@ -513,15 +556,15 @@ public static partial class StepEditors
         rename.IsEnabled = current != DrumPatternSet.Main;
         rename.Click += (_, _) =>
         {
-            if (ArrangementDialogs.AskName(Owner(), "Rename pattern", current, Hint) is not { Length: > 0 } name || name == current) return;
+            if (ArrangementDialogs.AskName(owner(), "Rename pattern", current, Hint) is not { Length: > 0 } name || name == current) return;
             if (DrumPatternSet.Rename(defined, sections, current, name) is not { } renamed)
             {
                 string refused = $"The name {name} is taken or not allowed.";
-                StudioMessage.Tell(Owner(), "Rename pattern", refused);
+                StudioMessage.Tell(owner(), "Rename pattern", refused);
                 return;
             }
 
-            Chosen[context.Key] = name;
+            Chosen[key] = name;
             writeSet(renamed.Patterns, renamed.Sections);
         };
         Button delete = Small("Delete", current == DrumPatternSet.Main ? "The main pattern stays" : "Delete this pattern and its sections");
@@ -530,22 +573,10 @@ public static partial class StepEditors
         delete.Click += (_, _) =>
         {
             (IReadOnlyList<NamedPattern> next, IReadOnlyList<PatternSection> song) = DrumPatternSet.Delete(defined, sections, current);
-            Chosen[context.Key] = DrumPatternSet.Main;
+            Chosen[key] = DrumPatternSet.Main;
             writeSet(next, song);
         };
-        System.Windows.Controls.Primitives.UniformGrid acts = new() { Rows = 1, Margin = new Thickness(0, 4, 0, 4) };
-        foreach (Button act in (Button[])[add, copy, rename, delete])
-        {
-            act.Margin = new Thickness(0, 0, act == delete ? 0 : 4, 0);
-            act.Padding = new Thickness(0, 2, 0, 2);
-            act.FontWeight = FontWeights.Normal;
-            acts.Children.Add(act);
-        }
-
-        box.Children.Add(bar);
-        box.Children.Add(acts);
-        box.Children.Add(SectionStrip(defined, sections, current, builtIns, writeSet, select));
-        return box;
+        return [add, copy, rename, delete];
     }
 
     // a button without a face: its place lights up under the mouse
@@ -555,6 +586,80 @@ public static partial class StepEditors
         + "<Trigger Property='IsMouseOver' Value='True'><Setter TargetName='Face' Property='Background' Value='{DynamicResource Hover}' /></Trigger>"
         + "<Trigger Property='IsKeyboardFocused' Value='True'><Setter TargetName='Face' Property='BorderBrush' Value='{DynamicResource Muted}' /></Trigger>"
         + "<Trigger Property='IsEnabled' Value='False'><Setter Property='Opacity' Value='0.3' /></Trigger></ControlTemplate.Triggers></ControlTemplate>";
+
+    /// <summary>A pattern as a person reads it.</summary>
+    /// <param name="pattern">The name in the song.</param>
+    internal static string Word(string pattern) => pattern == DrumPatternSet.Main ? "main" : pattern;
+
+    // the patterns a section can play, as items of a menu
+    private static void SectionChoices(
+        ItemsControl menu,
+        int index,
+        IReadOnlyList<PatternSection> sections,
+        IReadOnlyList<NamedPattern> defined,
+        IReadOnlyList<string> offered,
+        Action<IReadOnlyList<NamedPattern>, IReadOnlyList<PatternSection>> writeSet)
+    {
+        string now = sections[index].Name;
+        foreach (string other in offered)
+        {
+            MenuItem item = new() { Header = Word(other), IsChecked = other == now };
+            item.Click += (_, _) => { if (other != now) writeSet(defined, DrumPatternSet.SetSectionName(sections, index, other)); };
+            menu.Items.Add(item);
+        }
+    }
+
+    /// <summary>The menu of a section: its pattern, its bars, its place, and its end.</summary>
+    /// <param name="owner">The window a question belongs to.</param>
+    /// <param name="index">The section.</param>
+    /// <param name="sections">The sections of the song.</param>
+    /// <param name="defined">The named patterns.</param>
+    /// <param name="offered">The patterns a section can play.</param>
+    /// <param name="writeSet">Writes the patterns and the sections.</param>
+    internal static ContextMenu SectionMenu(
+        Func<Window?> owner,
+        int index,
+        IReadOnlyList<PatternSection> sections,
+        IReadOnlyList<NamedPattern> defined,
+        IReadOnlyList<string> offered,
+        Action<IReadOnlyList<NamedPattern>, IReadOnlyList<PatternSection>> writeSet)
+    {
+        ContextMenu all = new();
+        MenuItem play = new() { Header = "Pattern" };
+        SectionChoices(play, index, sections, defined, offered, writeSet);
+        all.Items.Add(play);
+        void Item(string text, bool enabled, Action run)
+        {
+            MenuItem item = new() { Header = text, IsEnabled = enabled };
+            item.Click += (_, _) => run();
+            all.Items.Add(item);
+        }
+
+        Item("Bars…", true, () =>
+        {
+            int now = sections[index].Bars;
+            if (ArrangementDialogs.AskName(owner(), "Bars of the section", now.ToString(CultureInfo.InvariantCulture), "From 1 to 999.") is not { Length: > 0 } typed) return;
+            if (SectionBars(typed) is { } bars)
+            {
+                if (bars != now) writeSet(defined, DrumPatternSet.SetBars(sections, index, bars));
+            }
+            else
+            {
+                StudioMessage.Tell(owner(), "Bars of the section", $"{typed} is not a number of bars from 1 to 999.");
+            }
+        });
+        all.Items.Add(new Separator());
+        Item("Earlier", index > 0, () => writeSet(defined, DrumPatternSet.MoveSection(sections, index, index - 1)));
+        Item("Later", index < sections.Count - 1, () => writeSet(defined, DrumPatternSet.MoveSection(sections, index, index + 1)));
+        Item("Remove section", true, () => writeSet(defined, DrumPatternSet.RemoveSection(sections, index)));
+        ThingMenu.Keep(all, "step-editor-section");
+        return all;
+    }
+
+    /// <summary>The bars a person typed for a section, or null when that is no number of bars.</summary>
+    /// <param name="typed">The text.</param>
+    internal static int? SectionBars(string typed) =>
+        int.TryParse(typed.Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out int bars) && bars is >= 1 and <= 999 ? bars : null;
 
     // the sections of the song in order, as a list: the bar, the pattern and its bars in columns; what changes a section shows in the row under the mouse
     private static FrameworkElement SectionStrip(
@@ -579,7 +684,6 @@ public static partial class StepEditors
         }
 
         IReadOnlyList<string> offered = DrumPatternSet.SectionNames(defined, builtIns);
-        string Word(string pattern) => pattern == DrumPatternSet.Main ? "main" : pattern;
         Grid head = SectionRow();
         Put(head, new TextBlock { Text = "bar", FontSize = 10, Foreground = Muted, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 0, 8, 2) }, 0, 0);
         Put(head, new TextBlock { Text = "song", FontSize = 10, Foreground = Muted, Margin = new Thickness(5, 0, 0, 2) }, 0, 1);
@@ -611,15 +715,7 @@ public static partial class StepEditors
             bars.BorderThickness = new Thickness(0);
             bars.Margin = new Thickness(0, 2, 4, 2);
 
-            void Choices(ItemsControl menu)
-            {
-                foreach (string other in offered)
-                {
-                    MenuItem item = new() { Header = Word(other), IsChecked = other == section.Name };
-                    item.Click += (_, _) => { if (other != section.Name) writeSet(defined, DrumPatternSet.SetSectionName(sections, index, other)); };
-                    menu.Items.Add(item);
-                }
-            }
+            void Choices(ItemsControl menu) => SectionChoices(menu, index, sections, defined, offered, writeSet);
 
             void Earlier() => writeSet(defined, DrumPatternSet.MoveSection(sections, index, index - 1));
             void Later() => writeSet(defined, DrumPatternSet.MoveSection(sections, index, index + 1));
@@ -641,23 +737,7 @@ public static partial class StepEditors
             row.MouseLeave += (_, _) => ShowActs();
             row.IsKeyboardFocusWithinChanged += (_, _) => ShowActs();
 
-            ContextMenu all = new();
-            MenuItem play = new() { Header = "Pattern" };
-            Choices(play);
-            all.Items.Add(play);
-            all.Items.Add(new Separator());
-            void Item(string text, bool enabled, Action run)
-            {
-                MenuItem item = new() { Header = text, IsEnabled = enabled };
-                item.Click += (_, _) => run();
-                all.Items.Add(item);
-            }
-
-            Item("Earlier", index > 0, Earlier);
-            Item("Later", index < sections.Count - 1, Later);
-            Item("Remove section", true, Remove);
-            ThingMenu.Keep(all, "step-editor-section");
-            row.ContextMenu = all;
+            row.ContextMenu = SectionMenu(() => Window.GetWindow(strip), index, sections, defined, offered, writeSet);
             Put(line, at, 0, 0);
             Put(line, name, 0, 1);
             Put(line, bars, 0, 2);

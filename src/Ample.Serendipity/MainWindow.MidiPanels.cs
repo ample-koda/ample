@@ -37,6 +37,7 @@ public partial class MainWindow
     private void WirePanels()
     {
         if (StudioMaterials.On) AddPanelMaker(MixerId, MakeMixerPanel);
+        AddPanelMaker(PatternsId, MakeStrumPanel);
         AddPanelMaker("keyboard", MakeKeyboard);
         AddPanelMaker("midi-mappings", () => new MappingsPanel(new MappingsHost
         {
@@ -244,12 +245,12 @@ public partial class MainWindow
         LayoutAnchorable added = new() { ContentId = id, Title = row.Title, CanClose = true };
         HoldPanel(added);
         added.Content = view;
-        IEnumerable<string> beside = PanelLayout.OnDemand.Select(p => p.Id).Prepend(row.NextTo);
+        IEnumerable<string> beside = PanelLayout.OnDemand.Select(p => p.Id).Prepend("errors").Prepend(row.NextTo);
         // the panels of MIDI need more than the three lines the Error List opens with; a height the person gave stays
         const double fits = 280;
-        if (beside.Where(b => b != id).Select(Panel).FirstOrDefault(p => p is { Parent: LayoutAnchorablePane }) is { Parent: LayoutAnchorablePane pane })
+        if (beside.Where(b => b != id).Select(Panel).FirstOrDefault(p => p is { Parent: LayoutAnchorablePane }) is { Parent: LayoutAnchorablePane pane } neighbour)
         {
-            pane.Children.Add(added);
+            pane.Children.Insert(row.Directly && neighbour.ContentId == row.NextTo ? pane.Children.IndexOf(neighbour) + 1 : pane.Children.Count, added);
             if (pane.DockHeight is { IsAbsolute: true, Value: 180 }) pane.DockHeight = new GridLength(fits);
         }
         else added.AddToLayout(Dock, AnchorableShowStrategy.Bottom);

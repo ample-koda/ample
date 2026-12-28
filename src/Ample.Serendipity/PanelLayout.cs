@@ -32,6 +32,7 @@ public sealed class PanelLayout
         new("pad-mapping", "Pad Mapping", "errors"),
         new("midi-mappings", "MIDI Mappings", "errors"),
         new("midi-monitor", "MIDI Monitor", "errors"),
+        new("patterns", "Patterns", "mixer", Directly: true),   // 2026-12-28, the strum of a guitar (StrumPanel.cs)
     ];
 
     /// <summary>

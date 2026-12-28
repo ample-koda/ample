@@ -22,6 +22,7 @@ public partial class MainWindow
     // called once for every song that is opened
     private void WireStepLoop(SongDocument doc)
     {
+        doc.StrumRequested += block => ShowStrum(doc, block);
         doc.BlockLoopRequested += block => _ = ToggleStepLoopAsync(doc, block);
         doc.PatternLoopRequested += block =>
         {

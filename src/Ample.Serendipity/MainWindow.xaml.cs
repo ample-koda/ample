@@ -1337,6 +1337,7 @@ public partial class MainWindow : Window
         doc.SelectionChanged += block =>
         {
             if (ReferenceEquals(doc, ActiveDocument)) ShowPatternSwitch();
+            if (ReferenceEquals(doc, ActiveDocument)) FollowStrum(doc);
             if (ReferenceEquals(doc, ActiveDocument)) ShowProperties();
             if (ReferenceEquals(doc, ActiveDocument) && block is not null) Explorer.FollowSong(doc.Path, block);
             if (ReferenceEquals(doc, ActiveDocument)) RefreshLiveSounds();   // the keys play the chosen block

@@ -143,6 +143,37 @@ internal sealed partial class StudioApp
         FlaUI.Core.Input.Wait.UntilInputIsProcessed();
     }
 
+    /// <summary>Holds the left button from one point over others and does something before it goes up, after the check of the window in front.</summary>
+    /// <param name="points">The points: the first is where the button goes down.</param>
+    /// <param name="beforeUp">What happens at the last point, before the button goes up.</param>
+    /// <param name="jump">Whether the mouse jumps from point to point, as a fast hand does.</param>
+    public void Hold(IReadOnlyList<Point> points, Action? beforeUp = null, bool jump = false)
+    {
+        ArgumentNullException.ThrowIfNull(points);
+        RequireFront("a drag");
+        RequireOwnWindow("a drag", points[0]);
+        FlaUI.Core.Input.Mouse.Position = points[0];
+        FlaUI.Core.Input.Mouse.Down(FlaUI.Core.Input.MouseButton.Left);
+        try
+        {
+            foreach (Point point in points.Skip(1))
+            {
+                if (jump) FlaUI.Core.Input.Mouse.Position = point;
+                else FlaUI.Core.Input.Mouse.MoveTo(point);
+                FlaUI.Core.Input.Wait.UntilInputIsProcessed();
+            }
+
+            beforeUp?.Invoke();
+        }
+        finally
+        {
+            FlaUI.Core.Input.Mouse.Up(FlaUI.Core.Input.MouseButton.Left);
+        }
+
+        InputsSent++;
+        FlaUI.Core.Input.Wait.UntilInputIsProcessed();
+    }
+
     /// <summary>Holds a key down while something else happens, after the check of the window in front. The key always goes up again, also when the work fails.</summary>
     /// <param name="key">The key.</param>
     /// <param name="work">What happens meanwhile; other input in it has its own check.</param>

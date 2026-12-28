@@ -1778,12 +1778,16 @@ public sealed partial class SongDocument : UserControl, IStudioDocument
     /// <summary>Raised when a check ended, however it ended (finished, replaced by a newer one, the document closed, a failure): the busy screen for the first check ends on it.</summary>
     public event Action? CheckEnded;
 
+    /// <summary>Raised when the text went back to the one that was read last, so no check runs: a view that showed a change ahead of the check shows the song again.</summary>
+    internal event Action? ReadBack;
+
     private async Task CheckNowAsync()
     {
         string text = editor.Text;
         if (viewsWhole && CheckPacing.IsUpToDate(text, checkedText) && Parsed is not null)
         {
             ParsedRevision = Revision;   // an edit and its undo gave the text of the last check back: its model is the model of this revision too
+            ReadBack?.Invoke();
             return;
         }
 

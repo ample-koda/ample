@@ -405,6 +405,34 @@ public partial class MainWindow
         }
     }
 
+    // ---- the strum of a guitar beside the mixer ----
+
+    /// <summary>The id of the panel with the strum of the chosen guitar.</summary>
+    internal const string PatternsId = "patterns";
+
+    private StrumPanel? strumPanel;
+
+    private StrumPanel MakeStrumPanel()
+    {
+        strumPanel = new StrumPanel();
+        FollowStrum(ActiveSong);
+        return strumPanel;
+    }
+
+    private void ShowStrum(SongDocument song, string block)
+    {
+        ShowPanel(PatternsId);
+        strumPanel?.Hold(song, block);
+    }
+
+    // the panel shows the guitar that is chosen in the song in front, and keeps it while another block is chosen
+    private void FollowStrum(SongDocument? song)
+    {
+        if (strumPanel is null) return;
+        if (song is not null) strumPanel.Hold(song, song.SelectedNode?.Name);
+        else if (strumPanel.Song is { } held && !OpenDocuments().Contains(held)) strumPanel.Hold(null, null);
+    }
+
     // the default panels: the files at the left, the mixer with the lists, the logs and the Assistant under the song, Properties at the right, each with its tabs at the bottom
     private void StudioPanels()
     {
