@@ -12,6 +12,7 @@ internal sealed class GlueOnPipes : IDisposable
 {
     private readonly AnonymousPipeServerStream toGlue = new(PipeDirection.Out), fromGlue = new(PipeDirection.In);
     private readonly AnonymousPipeClientStream glueIn, glueOut;
+    private readonly Watched input;
     private readonly BlockingCollection<(byte Kind, byte[] Payload)> answers = [];
     private readonly Thread glue, reader;
 
@@ -19,11 +20,13 @@ internal sealed class GlueOnPipes : IDisposable
     /// <param name="format">The format.</param>
     /// <param name="open">Makes the plugin.</param>
     /// <param name="setup">More words of the set-up.</param>
-    public GlueOnPipes(string format, Func<IBackend> open, JsonObject? setup = null)
+    /// <param name="readsLate">What the glue waits before each read of its pipe, in milliseconds: a busy computer.</param>
+    public GlueOnPipes(string format, Func<IBackend> open, JsonObject? setup = null, int readsLate = 0)
     {
         glueIn = new AnonymousPipeClientStream(PipeDirection.In, toGlue.ClientSafePipeHandle);
         glueOut = new AnonymousPipeClientStream(PipeDirection.Out, fromGlue.ClientSafePipeHandle);
-        glue = new Thread(() => Ample.Plugins.Glue.Program.Serve(format, open, glueIn, glueOut)) { IsBackground = true };
+        input = new Watched(glueIn, readsLate);
+        glue = new Thread(() => Ample.Plugins.Glue.Program.Serve(format, open, input, glueOut)) { IsBackground = true };
         reader = new Thread(Read) { IsBackground = true };
         glue.Start();
         reader.Start();
@@ -89,10 +92,40 @@ internal sealed class GlueOnPipes : IDisposable
         Send(new JsonObject { ["type"] = "end" });
         Assert.True(glue.Join(TimeSpan.FromSeconds(20)), "the glue did not end");
         toGlue.Dispose();
+        // Serve has ended, but its thread that reads the pipe is still there: closed under it, the read throws on a thread without a catch and the test program ends (PLA-24)
+        bool ended = input.Ended.Wait(TimeSpan.FromSeconds(20));
         glueOut.Dispose();
         Assert.True(reader.Join(TimeSpan.FromSeconds(20)), "the pipe did not end");
         glueIn.Dispose();
         fromGlue.Dispose();
         answers.Dispose();
+        Assert.True(ended, "the glue did not read the end of its pipe");
+        Assert.Null(input.Fault);
+    }
+
+    /// <summary>The pipe that the glue reads: says when it was read to its end, and keeps a fault, which would end the test program on the thread of the glue.</summary>
+    private sealed class Watched(Stream pipe, int late) : MemoryStream
+    {
+        public ManualResetEventSlim Ended { get; } = new(false);
+
+        public Exception? Fault { get; private set; }
+
+        public override int Read(byte[] buffer, int offset, int count)
+        {
+            // test-pattern-ok: the glue of a busy computer reads late; nothing waits for this time, and the test is right with any length of it
+            if (late > 0) Thread.Sleep(late);
+            int n = 0;
+            try
+            {
+                n = pipe.Read(buffer, offset, count);
+            }
+            catch (Exception e) when (e is IOException or ObjectDisposedException)
+            {
+                Fault = e;
+            }
+
+            if (n == 0) Ended.Set();
+            return n;
+        }
     }
 }

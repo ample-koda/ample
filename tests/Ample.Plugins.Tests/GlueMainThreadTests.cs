@@ -51,6 +51,15 @@ public sealed class GlueMainThreadTests
         Assert.Equal([(7u, 0.5)], Assert.Single(FakeVst3Plugin.Blocks));
     }
 
+    // PLA-24: the tests closed the pipe while the glue still read it, and now and then the whole test program ended
+    [Fact]
+    public void The_pipe_stays_open_until_a_glue_that_is_late_has_read_its_end()
+    {
+        nint factory = FakeVst3Plugin.Fresh();
+        using (GlueOnPipes glue = new("vst3", () => Vst3Backend.OpenFactory(factory), readsLate: 100)) glue.Block(Tone(0.5));   // Dispose looks at the pipe
+        Assert.Single(FakeVst3Plugin.Blocks);
+    }
+
     [Fact]
     public void The_VST3_host_of_ample_3_keeps_its_one_thread()
     {
