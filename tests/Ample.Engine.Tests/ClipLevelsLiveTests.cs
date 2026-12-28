@@ -503,9 +503,7 @@ public sealed class ClipLevelsLiveTests(ITestOutputHelper output)
         IStreamingInstrument twin = Twin(built)!;
         int[] buffer = new int[1024];
         twin.Render(buffer, 512, 2);
-        long before = GC.GetAllocatedBytesForCurrentThread();
-        for (int i = 0; i < 200; i++) twin.Render(buffer, 512, 2);
-        Assert.Equal(0, GC.GetAllocatedBytesForCurrentThread() - before);
+        Assert.Null(global::Ample.Testing.AudioThreadBytes.Steady(200, _ => twin.Render(buffer, 512, 2)));
     }
 
     [Fact]
