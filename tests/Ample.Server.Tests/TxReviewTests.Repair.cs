@@ -414,24 +414,17 @@ public sealed partial class TxReviewTests
         Assert.Empty(named.Except(TxReferences.Settings));
     }
 
-    [Theory]
-    [InlineData("  file \"audio/a.wav\"", "  file \"new/a.wav\"")]
-    [InlineData("  file audio/a.wav disabled", "  file new/a.wav disabled")]
-    [InlineData("  kit samples/kit.kick", "  kit there/kit.kick")]
-    [InlineData("  kit samples/kit/kick.wav", "  kit samples/kit/kick.wav")]
-    [InlineData("  kit samples/kits", "  kit samples/kits")]
-    [InlineData("  clip audio/a.wav", "  clip new/a.wav")]
-    [InlineData("  text \"play audio/a.wav now\"", "  text \"play audio/a.wav now\"")]
-    [InlineData("  from audio.audio -> audio", "  from audio.audio -> audio")]
-    [InlineData("  /* file audio/a.wav */", "  /* file audio/a.wav */")]
-    [InlineData("osc 1 { wave saw; sample audio/a.wav }", "osc 1 { wave saw; sample new/a.wav }")]
-    [InlineData("channel kick drum sample=audio/a.wav vol=80", "channel kick drum sample=new/a.wav vol=80")]
-    [InlineData("  map { kick = audio/a.wav, snare = audio/b.wav }", "  map { kick = new/a.wav, snare = audio/b.wav }")]
-    [InlineData("import \"parts\" as p", "import \"new/components/parts\" as p")]
-    public void Only_what_names_a_file_changes(string line, string expected)
+    // the same list as Remix (web/remix/test/lite-references.test.mjs)
+    [Fact]
+    public void Only_what_names_a_file_changes()
     {
-        (string, string)[] changes = [("components/parts.amplec", "new/components/parts.amplec"), ("audio/a.wav", "new/a.wav"), ("samples/kit", "there/kit"), ("audio", "new")];
-        Assert.Equal("x\n" + expected + "\r\ny", TxImport.Rewrite("x\n" + line + "\r\ny", changes));
+        JsonNode list = JsonNode.Parse(File.ReadAllText(Path.Combine(global::Ample.Testing.RepoRoot.Folder, "spec-tests", "package-names", "cases.json")))!;
+        (string, string)[] changes = [.. list["changes"]!.AsArray().Select(Two)];
+        (string, string)[] cases = [.. list["cases"]!.AsArray().Select(Two)];
+        Assert.NotEmpty(cases);
+        Assert.All(cases, c => Assert.Equal("x\n" + c.Item2 + "\r\ny", TxImport.Rewrite("x\n" + c.Item1 + "\r\ny", changes)));
+
+        static (string, string) Two(JsonNode? pair) => (pair![0]!.GetValue<string>(), pair[1]!.GetValue<string>());
     }
 
     private static TxSource WavOf(string path, double hertz) => new(path, AmpleTx.Roles.Source, "audio/wav", Path.GetFileName(path), path, Bytes: Wav(hertz));
