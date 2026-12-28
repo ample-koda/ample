@@ -49,7 +49,8 @@ fixed only from this release on.
   plugin effects and plugin instruments play live in Fuse and Pulse. A knob is
   heard at once. Quick begins at once, also with plugins, and a jump back to a
   place that was played is heard at once. A `filter` with a `model` plays live in
-  both Studios too, and its knobs are heard while they turn.
+  both Studios too, and its knobs are heard while they turn. In songs of `ample 1` and `2`,
+  Dynamic waits for a plugin as Quick does, so its sound has no gaps.
 - **Windows Studio, new look and menus.** A start window with a project
   chooser, a new menu bar and right-click menus in one order, a command
   palette that knows the chosen file, settings with a search and pages for the

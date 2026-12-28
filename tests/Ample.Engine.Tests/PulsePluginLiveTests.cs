@@ -11,7 +11,7 @@ using P = Ample.Core.Tests.PulseSegmentPlannerTests;
 namespace Ample.Core.Tests;
 
 /// <summary>
-/// Plugin blocks in quick (S9): the plugin is asked for the sound and waited for, so nothing is built first and the first bars are those of Build. The plugins here are maths with a
+/// Plugin blocks in quick and dynamic (S9): the plugin is asked for the sound and waited for, so nothing is built first and the first bars are those of Build. The plugins here are maths with a
 /// memory: an instrument that keeps ringing and an echo with a delay of its own; Build and quick run the same maths, a piece at a time.
 /// </summary>
 [Collection("Plugin host (process-wide)")]
@@ -67,8 +67,9 @@ public sealed class PulsePluginLiveTests : IDisposable
     private static string Song(string head, string blocks, string last) =>
         $"composition \"plug\" {{ {head}  tempo 120  master-seed 7  features {{ plugins on }} }}\n{Notes}{blocks}master master {{\n  from {last}.audio -> audio\n}}\n";
 
-    private static Task<PulseSession> OpenAsync(EngineRig rig, string song, TrackerLiveRacks? racks, ConcurrentQueue<string> log) => PulseSession.OpenAsync(
-        rig.Engine, rig.Bank, EngineRig.Spec, EngineRig.Parse(song), rig.ProjectRoot, PulseOptions.Default with { Mode = PulseMode.Quick }, null, log.Enqueue, CancellationToken.None, racks);
+    private static Task<PulseSession> OpenAsync(EngineRig rig, string song, TrackerLiveRacks? racks, ConcurrentQueue<string> log, PulseMode mode = PulseMode.Quick) =>
+        PulseSession.OpenAsync(
+            rig.Engine, rig.Bank, EngineRig.Spec, EngineRig.Parse(song), rig.ProjectRoot, PulseOptions.Default with { Mode = mode }, null, log.Enqueue, CancellationToken.None, racks);
 
     private static async Task<short[][]> BuiltAsync(string song)
     {
@@ -150,6 +151,49 @@ public sealed class PulsePluginLiveTests : IDisposable
         Assert.All(host.Runs, r => Assert.False(r.Closed));   // given back, for the next session of this play
         racks.Dispose();
         Assert.True(SpinWait.SpinUntil(() => host.Runs.All(r => r.Closed), TimeSpan.FromSeconds(20)), "a plugin stayed open");
+    }
+
+    // Pins PLA-23: dynamic waits for a plugin too. It used the live form of Jam, which runs in real time and never waits, so its sound had gaps
+    [Theory]
+    [InlineData("ample 1", Tone, "tone")]
+    [InlineData("ample 2", Tone, "tone")]
+    [InlineData("ample 1", Piano + Echo, "echo")]
+    [InlineData("ample 2", Piano + Echo, "echo")]
+    [InlineData("ample 1", Later, "tone")]
+    public async Task Dynamic_waits_for_a_plugin_and_never_asks_the_live_form_of_jam(string head, string blocks, string last)
+    {
+        string song = Song(head, blocks, last);
+        short[][] want = await BuiltAsync(song);
+        using EngineRig rig = await EngineRig.CreateAsync();
+        using TrackerLiveRacks racks = new();
+        ConcurrentQueue<string> log = new();
+        host.Rendered = 0;
+        using (PulseSession session = await OpenAsync(rig, song, racks, log, PulseMode.Dynamic))
+        {
+            Assert.Equal(0, host.Rendered);   // no take was made of a plugin block
+            Assert.InRange(Worst(session, want, 0, 4L * P.Bar), 0, 32);
+            Assert.InRange(Worst(session, want, (6L * P.Bar) + 4321, P.Bar), 0, 400);
+        }
+
+        foreach (string line in log) output.WriteLine(line);
+        Assert.True(Volatile.Read(ref jam) == 0, asked);
+    }
+
+    // Pins: in dynamic too a plugin that cannot play live plays its take, and so does every plugin when none may run
+    [Theory]
+    [InlineData("  enabled off\n", true, "it is switched off")]
+    [InlineData("", false, "no plugin runs in this play")]
+    public async Task Dynamic_plays_the_take_of_a_plugin_that_cannot_play_live(string line, bool given, string why)
+    {
+        string song = Song("ample 1", Piano + Echo.Replace("  from", line + "  from", StringComparison.Ordinal), "echo");
+        using EngineRig rig = await EngineRig.CreateAsync();
+        using TrackerLiveRacks racks = new();
+        ConcurrentQueue<string> log = new();
+        using PulseSession session = await OpenAsync(rig, song, given ? racks : null, log, PulseMode.Dynamic);
+        Assert.Empty(host.Runs);
+        Assert.Contains(log, l => l.Contains(why, StringComparison.Ordinal));
+        Assert.InRange(Worst(session, await BuiltAsync(song), 0, P.Bar), 0, 32);
+        Assert.True(Volatile.Read(ref jam) == 0, asked);
     }
 
     // Pins: Stop is on the UI thread of the Studio and closes the plugins that wait for the next session: it never waits for one that does not end

@@ -6,10 +6,10 @@ using Ample.Language;
 
 namespace Ample.Engine.Segments;
 
-/// <summary>The plugin blocks that play live in quick: which can, and the start of their plugins.</summary>
+/// <summary>The plugin blocks that play live in quick and dynamic: which can, and the start of their plugins.</summary>
 public sealed partial class PulseSession
 {
-    /// <summary>The plugin blocks that can play live in quick, with what starts each plugin; the others play their take.</summary>
+    /// <summary>The plugin blocks that can play live in quick and dynamic, with what starts each plugin; the others play their take.</summary>
     /// <param name="spec">The language.</param>
     /// <param name="doc">The song.</param>
     /// <param name="heard">The blocks the master hears.</param>

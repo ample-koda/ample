@@ -5,7 +5,7 @@ using Ample.Language;
 
 namespace Ample.Engine.Segments;
 
-// the plugin blocks (plugin-instrument, plugin-effect) that play live in quick: the plugin is asked for the sound and waited for, as the plugins of a tracker are.
+// the plugin blocks (plugin-instrument, plugin-effect) that play live in quick and dynamic: the plugin is asked for the sound and waited for, as the plugins of a tracker are.
 // The live form of Jam (StreamingEffects.ExtendedTwin) is never used here: it runs in real time and does not wait
 internal sealed partial class SegmentPlanner
 {
