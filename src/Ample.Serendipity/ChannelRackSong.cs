@@ -248,6 +248,17 @@ public static class ChannelRackSong
         return (next, lost);
     }
 
+    /// <summary>What the row of a sound without a clip of its own says: short, for the width of the row.</summary>
+    /// <param name="node">The block.</param>
+    /// <param name="spec">The specification.</param>
+    /// <returns>The words.</returns>
+    internal static string WithoutClip(BlockNode node, SpecData spec)
+    {
+        bool plays = spec.Templates.GetValueOrDefault(node.Type)?.Inputs.Any(p => p.Name == "notes") ?? false;
+        if (!plays) return "Makes its own sound";
+        return node.Froms.FirstOrDefault(f => !f.Disabled && f.Input == "notes") is { } from ? $"Notes from {from.Block}" : "No notes yet";
+    }
+
     private static List<RackRow> Of(
         AmpleDocument doc, BlockNode node, PlaylistLine? line, Dictionary<string, BlockNode> blocks, Func<BlockNode, string?> sequenceOf, Func<string, string?>? patternOf,
         SpecData spec)
