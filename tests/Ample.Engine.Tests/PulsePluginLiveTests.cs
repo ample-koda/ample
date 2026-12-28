@@ -245,6 +245,25 @@ public sealed class PulsePluginLiveTests : IDisposable
         Assert.Equal(0, Volatile.Read(ref jam));
     }
 
+    // Pins: a bar of a slow song with the bars its echo rings is more than a minute; the plugin keeps what that asks for, and the sound goes on
+    [Theory]
+    [InlineData(20)]
+    [InlineData(24)]
+    [InlineData(40)]
+    public async Task A_slow_song_with_a_long_echo_plays_on_after_the_first_bar(int tempo)
+    {
+        const string LongEcho = "delay later {\n  sync 1/4\n  feedback 90\n  from tone.audio -> audio\n}\n";
+        string song = Song("ample 4", Tone + LongEcho, "later").Replace("tempo 120", $"tempo {tempo}", StringComparison.Ordinal);
+        Assert.Contains($"tempo {tempo}", song, StringComparison.Ordinal);
+        short[][] want = await BuiltAsync(song);
+        using EngineRig rig = await EngineRig.CreateAsync();
+        using TrackerLiveRacks racks = new();
+        using PulseSession session = await OpenAsync(rig, song, racks, new ConcurrentQueue<string>());
+        long bar = 44100L * 240 / tempo;
+        _ = Worst(session, want, 5 * bar, 2 * bar);   // it waits a minute for each piece of sound and then fails
+        Assert.Single(host.Runs);
+    }
+
     // Pins: a start in the middle begins the plugin some bars before it; the place before that needs the plugin once more, and is Build again
     [Fact]
     public async Task A_jump_back_to_what_was_not_made_begins_the_plugin_again()
