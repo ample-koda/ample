@@ -11,6 +11,12 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  # a new commit on a pull request stops the run of the commit before it; stop-closed.yml stops the last one when the pull request is closed. Every other run (main, by
+  # hand) has a group of its own, so it is never stopped
+  group: ci-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+
 jobs:
   test:
     # In the public repository this runs on every pull request and every push to main. Anywhere else (a private copy, where a run costs money) it only runs when it is started by hand.
