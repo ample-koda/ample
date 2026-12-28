@@ -336,22 +336,30 @@ function guarded(source, work) {
   }
 }
 
-const EDITOR = new Map(Object.entries({
-  play: (s, m) => s.play(m.what, m.turn),
-  soon: () => stock(MOST_STOCK),   // a big message is on its way, which takes long to unpack
-  state: (s, m) => slow(() => s.take(m.v, m.state)),
-  stop: (s) => s.stop(),
-  mute: (s, m) => s.engine.setMute(m.channel, m.on),
-  keyDown: (s, m) => s.key(() => s.engine.keyDown(m.key, m.cell)),
-  keyUp: (s, m) => s.key(() => s.engine.keyUp(m.key)),
-  keysUp: (s) => s.engine.keysUp(),
-}));
-const CHAIN = new Map(Object.entries({
-  begin: (s, m) => slow(() => s.begin(m.v, m.state, m.loop, m.at, m.now)),
-  state: (s, m) => slow(() => s.take(m.v, m.state)),
-  move: (s, m) => { if (s.engine) s.move(m); },
-  soon: () => stock(MOST_STOCK),
-}));
+// what a message asks; a name that is no task does nothing. The calls are written out: a function is never looked up by a name that came in a message
+function editorTask(s, m) {
+  switch (m.do) {
+    case 'play': s.play(m.what, m.turn); break;
+    case 'soon': stock(MOST_STOCK); break;   // a big message is on its way, which takes long to unpack
+    case 'state': slow(() => s.take(m.v, m.state)); break;
+    case 'stop': s.stop(); break;
+    case 'mute': s.engine.setMute(m.channel, m.on); break;
+    case 'keyDown': s.key(() => s.engine.keyDown(m.key, m.cell)); break;
+    case 'keyUp': s.key(() => s.engine.keyUp(m.key)); break;
+    case 'keysUp': s.engine.keysUp(); break;
+    default:
+  }
+}
+
+function chainTask(s, m) {
+  switch (m.do) {
+    case 'begin': slow(() => s.begin(m.v, m.state, m.loop, m.at, m.now)); break;
+    case 'state': slow(() => s.take(m.v, m.state)); break;
+    case 'move': if (s.engine) s.move(m); break;
+    case 'soon': stock(MOST_STOCK); break;
+    default:
+  }
+}
 
 globalThis.onmessage = ({ data }) => {
   if (data.open) {
@@ -363,7 +371,7 @@ globalThis.onmessage = ({ data }) => {
   const source = sources.get(data.id);
   if (!source) return;
   if (data.close) { source.close(); return; }
-  const work = (source instanceof EditorSource ? EDITOR : CHAIN).get(data.do);
-  if (typeof work === 'function') guarded(source, () => work(source, data));
+  if (source instanceof EditorSource) guarded(source, () => editorTask(source, data));
+  else guarded(source, () => chainTask(source, data));
   pump();
 };
