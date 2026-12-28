@@ -142,7 +142,7 @@ export const RULES = [
   {
     id: 'line-start-with-any-space',
     // finding 208: with the m flag "^\\s*" starts at every line and \\s* reads the line ends too, so a run of empty lines is read again from each of its lines
-    pattern: /\/\^(?:\(\?:)?\\s[*+](?:\\.|\[(?:\\.|[^\]])*\]|[^/\\[])*\/[a-z]*m|@"\^\\s[*+].*RegexOptions\.Multiline/,
+    pattern: /\/\^(?:\(\?:)?\\s[*+](?:\\.|\[(?:\\.|[^\]\\])*\]|[^/\\[])*\/[a-z]*m|@"\^\\s[*+].*RegexOptions\.Multiline/,
     only: /(^|\/)(web|src)\//,
     use: '^[ \\t]* : the space of one line',
   },

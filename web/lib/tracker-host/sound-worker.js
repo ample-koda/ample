@@ -336,7 +336,7 @@ function guarded(source, work) {
   }
 }
 
-const EDITOR = {
+const EDITOR = new Map(Object.entries({
   play: (s, m) => s.play(m.what, m.turn),
   soon: () => stock(MOST_STOCK),   // a big message is on its way, which takes long to unpack
   state: (s, m) => slow(() => s.take(m.v, m.state)),
@@ -345,13 +345,13 @@ const EDITOR = {
   keyDown: (s, m) => s.key(() => s.engine.keyDown(m.key, m.cell)),
   keyUp: (s, m) => s.key(() => s.engine.keyUp(m.key)),
   keysUp: (s) => s.engine.keysUp(),
-};
-const CHAIN = {
+}));
+const CHAIN = new Map(Object.entries({
   begin: (s, m) => slow(() => s.begin(m.v, m.state, m.loop, m.at, m.now)),
   state: (s, m) => slow(() => s.take(m.v, m.state)),
   move: (s, m) => { if (s.engine) s.move(m); },
   soon: () => stock(MOST_STOCK),
-};
+}));
 
 globalThis.onmessage = ({ data }) => {
   if (data.open) {
@@ -363,6 +363,7 @@ globalThis.onmessage = ({ data }) => {
   const source = sources.get(data.id);
   if (!source) return;
   if (data.close) { source.close(); return; }
-  guarded(source, () => (source instanceof EditorSource ? EDITOR : CHAIN)[data.do](source, data));
+  const work = (source instanceof EditorSource ? EDITOR : CHAIN).get(data.do);
+  if (typeof work === 'function') guarded(source, () => work(source, data));
   pump();
 };

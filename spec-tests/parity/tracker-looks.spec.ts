@@ -11,8 +11,10 @@ const sidePanel = async (page: Page, name: string) => {
   return panel(page, name);
 };
 /** The names in the menu that is open, also of the lists behind an item. */
+// the menu writes one sign for the three dots of a title
 const menuNames = (page: Page) => page.locator('#menu [role="menuitem"]').evaluateAll((items) => items.map((i) => (
-  [...i.childNodes].filter((n) => n.nodeType === Node.TEXT_NODE).map((n) => n.textContent).join('').replace(/\s*(›|\(.*\))\s*$/, '').trim())));
+  [...i.childNodes].filter((n) => n.nodeType === Node.TEXT_NODE).map((n) => n.textContent).join('').replace(/\s*(›|\(.*\))\s*$/, '').trim())))
+  .then((names) => names.map((name) => name.replace(/…$/, '...')));
 
 test('W-UI-56 every command is there for a keyboard, and no part of the editor catches the focus', async ({ page }) => {
   await startWith(page, 'plug');

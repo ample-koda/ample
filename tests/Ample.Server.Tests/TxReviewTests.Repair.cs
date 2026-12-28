@@ -197,7 +197,7 @@ public sealed partial class TxReviewTests
         Assert.True(File.Exists(At(s, ".ample/imports/other.json")));
     }
 
-    [Fact]
+    [FfmpegFact]
     public async Task Of_two_listening_tests_at_once_the_one_that_was_asked_last_stays()
     {
         ProjectSession s = await ProjectAsync("one", 220);
@@ -220,7 +220,7 @@ public sealed partial class TxReviewTests
         Assert.Equal("AMP5460", Assert.Throws<AmpleException>(() => TxFlac.Get(s, second.Id)).DiagnosticCode);
     }
 
-    [Fact]
+    [FfmpegFact]
     public async Task A_listening_test_that_stops_leaves_the_one_before_it_that_is_still_made()
     {
         ProjectSession s = await ProjectAsync("one", 220);
@@ -236,7 +236,7 @@ public sealed partial class TxReviewTests
         Assert.Equal([first.Folder], FlacFolders(s));
     }
 
-    [Fact]
+    [FfmpegFact]
     public async Task A_listening_test_of_a_project_that_closed_meanwhile_leaves_nothing()
     {
         ProjectSession s = await ProjectAsync("one", 220);

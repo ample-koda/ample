@@ -311,3 +311,9 @@ test('in a song whose tempo changes every placement that begins again has a walk
   same(pieces.slice(-200), second);
   assert.ok(toPage.every((m) => !m.failed), JSON.stringify(toPage.filter((m) => m.failed)));
 });
+
+test('a message with a name that is no task of the worker is left alone, also a name every object has', () => {
+  const p = player('editor', loadSong('two').module), before = toPage.length;
+  for (const name of ['constructor', '__defineGetter__', 'nothing']) p.tell({ do: name });
+  assert.deepEqual(toPage.slice(before), []);
+});

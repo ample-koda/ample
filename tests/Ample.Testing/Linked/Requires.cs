@@ -107,6 +107,14 @@ public sealed class FfmpegFactAttribute : FactAttribute
     public override string? Skip { get => base.Skip ?? Requires.Ffmpeg; set => base.Skip = value; }
 }
 
+/// <summary>A theory that needs ffmpeg (AMPLE_FFMPEG or ffmpeg on the path): Skipped with the reason where it cannot start.</summary>
+[AttributeUsage(AttributeTargets.Method)]
+public sealed class FfmpegTheoryAttribute : TheoryAttribute
+{
+    /// <inheritdoc/>
+    public override string? Skip { get => base.Skip ?? Requires.Ffmpeg; set => base.Skip = value; }
+}
+
 /// <summary>A theory that starts PowerShell 7: Skipped with the reason where it cannot run.</summary>
 /// <param name="what">What the test runs with PowerShell.</param>
 [AttributeUsage(AttributeTargets.Method)]

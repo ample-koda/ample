@@ -35,7 +35,7 @@ public sealed partial class TxReviewTests : IAsyncLifetime
 
     // ---- TXR-01: what an approval of FLAC stands for ----
 
-    [Theory]
+    [FfmpegTheory]
     [InlineData("sample")]
     [InlineData("module")]
     [InlineData("project")]

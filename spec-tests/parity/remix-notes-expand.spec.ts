@@ -51,10 +51,9 @@ test('Remix: Alt+Enter and the right mouse button list the same quick actions', 
   await shot(page, 'quick-actions');
   await page.keyboard.press('Escape');
   await line.click({ button: 'right', position: { x: 30, y: 5 } });
-  const menu = page.locator('.qa-menu');
-  await expect(menu).toContainText('Quick actions');
+  const menu = page.locator('#menu');
+  for (const name of ['Expand notes', 'Fold line', 'Hide note hints', 'Paste']) await expect(menu.getByRole('menuitem', { name, exact: true })).toBeVisible();
   const over = (a: { y: number; height: number }, b: { y: number; height: number }) => a.y < b.y + b.height - 1 && b.y < a.y + a.height - 1;
   expect(over((await menu.boundingBox())!, (await line.boundingBox())!)).toBe(false);   // never over the line it is about
-  await expect(menu.locator('button')).toContainText(['Expand notes', 'Fold line', 'Hide note hints', 'Paste']);
   await shot(page, 'right-click');
 });

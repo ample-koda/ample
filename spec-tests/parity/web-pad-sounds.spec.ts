@@ -44,7 +44,7 @@ test('a file on a pad is copied into the project and into the map of the kit; Un
   expect(await mapOf('beat')).toMatch(/^"?note-101:samples\/beat-pads\/door-slam-2"?$/);
   await dock.getByRole('button', { name: 'Undo' }).click();
   await expect.poll(() => mapOf('beat')).toMatch(/door-slam"?$/);
-  await dock.getByRole('button', { name: 'Remove own sound' }).click();
+  await dock.getByRole('button', { name: 'Back to the standard sound' }).click();
   await expect.poll(() => mapOf('beat')).toBe('');
   await expect(pad).toContainText('kick');
 });

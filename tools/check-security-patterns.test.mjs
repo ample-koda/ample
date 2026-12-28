@@ -379,3 +379,10 @@ test('the database of a project is opened through the one that looks at its sche
   assert.ok(hit(id, '        string how = new SqliteConnectionStringBuilder { DataSource = file }.ToString();'));
   assert.ok(!hit(id, '            using SqliteConnection c = HistoryPeek.OpenReadOnly(file);'));
 });
+
+test('a rule reads a long line of backslashes at once', () => {
+  const line = String.raw`/^\s*[` + '\\\\'.repeat(40), began = performance.now();
+  assert.ok(!hit('line-start-with-any-space', line));
+  // test-pattern-ok: without the repair this takes hours, with it no millisecond
+  assert.ok(performance.now() - began < 2000);
+});
