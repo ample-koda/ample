@@ -34,12 +34,17 @@ import { createLiteStore, LiteStoreError } from './lite-store.mjs';
 import { LEVELS, emptyText, inSong, levelCounts, logRows, messageText, whereText } from '../lib/log-view.mjs';
 
 // the public Remix (ample serve --lite-only) says so on its limits and needs no token or sign-in; every other server asks for one as before
-const serverLimits = await fetch('/api/remix/limits', { cache: 'no-store' }).then((r) => (r.ok ? r.json() : null)).catch(() => null);
+const askLimits = () => fetch('/api/remix/limits', { cache: 'no-store', headers: { 'X-Ample-Token': getToken() || '' } })
+  .then((r) => (r.ok ? r.json() : null)).catch(() => null);
+let serverLimits = await askLimits();
 const publicLite = serverLimits?.public === true;
+if (!publicLite) {
+  initToken();
+  serverLimits = await askLimits();   // with the token of the tab: without it such a server says nothing
+}
 setStoreName(serverLimits?.storeName);
 setReportEmail(serverLimits?.reportEmail);
 showReportEmail();
-if (!publicLite) initToken();
 const $ = (selector) => document.querySelector(selector);
 const SESSION_PREFIX = `${storeName()}.`;
 

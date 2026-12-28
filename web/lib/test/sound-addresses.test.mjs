@@ -7,7 +7,9 @@ import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 
 const app = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../app');
-const files = fs.readdirSync(app, { recursive: true }).map(String).filter((name) => /\.m?js$/.test(name) && !/vendor|\.min\./.test(name));
+const pages = [app, path.resolve(app, '../remix')];
+const files = pages.flatMap((page) => fs.readdirSync(page, { recursive: true }).map((name) => path.join(page, String(name))))
+  .filter((name) => /\.m?js$/.test(name) && !/vendor|\.min\.|[\\/]test[\\/]/.test(name));
 
 /** The bare addresses in a source text: each with the line it stands on. */
 export function bareAddresses(text) {
@@ -31,7 +33,7 @@ export function bareAddresses(text) {
 
 test('no file of the page gives an address of the server to an element, or reads one without the token', () => {
   assert.ok(files.length > 100, `only ${files.length} files found`);
-  const wrong = files.flatMap((name) => bareAddresses(fs.readFileSync(path.join(app, name), 'utf8')).map((line) => `web/app/${name}:${line}`));
+  const wrong = files.flatMap((name) => bareAddresses(fs.readFileSync(name, 'utf8')).map((line) => `${path.relative(path.resolve(app, '../..'), name)}:${line}`));
   assert.deepEqual(wrong, [], 'use web/app/sound-source.js: setSound for an element, readSound for the bytes, saveFile for a download');
 });
 

@@ -57,7 +57,11 @@ test('your own song is shared: the form, then the link to share and the code to 
   expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(manage);
   // the share exists for everybody, and shows what was filled in (and nothing of the maker's address)
   const id = link.split('/mix/')[1];
-  const info = await page.evaluate(async (shareId) => { const r = await fetch(`/api/remix/shares/${shareId}`); return { status: r.status, text: await r.text() }; }, id);
+  const info = await page.evaluate(async (shareId) => {
+    const { getToken } = await import('/app/api.js' as string);
+    const r = await fetch(`/api/remix/shares/${shareId}`, { headers: { 'X-Ample-Token': getToken() } });
+    return { status: r.status, text: await r.text() };
+  }, id);
   expect(info.status).toBe(200);
   expect(JSON.parse(info.text)).toMatchObject({ title: 'My little tune', author: 'koda', description: 'a test of the share form' });
   expect(info.text).not.toMatch(/"ip"|userAgent|cookie|codeHash|127\.0\.0\.1/i);
@@ -201,7 +205,10 @@ test('the management link: the maker changes how long it stays, and deletes it a
   await maker.click('#lite-manage-delete');
   await maker.click('#lite-manage-delete-yes');
   await expect(maker.locator('#lite-manage-message')).toContainText('deleted');
-  const after = await maker.evaluate(async (id) => (await fetch('/api/remix/shares/' + id)).status, made.id);
+  const after = await maker.evaluate(async (id) => {
+    const { getToken } = await import('/app/api.js' as string);
+    return (await fetch('/api/remix/shares/' + id, { headers: { 'X-Ample-Token': getToken() } })).status;
+  }, made.id);
   expect(after).toBe(410);
   await maker.close();
 });

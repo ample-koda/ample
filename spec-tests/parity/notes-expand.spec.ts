@@ -76,12 +76,10 @@ test('Alt+Enter lists the quick actions under the line; the view commands switch
   await expect(menu).toHaveCount(0);
 });
 
-test('the right mouse button shows the quick actions first, then the clipboard', async ({ page }) => {
+test('the right mouse button shows the buttons of the clipboard, then the quick actions', async ({ page }) => {
   await cm(page).locator('.cm-line').nth(3).click({ button: 'right', position: { x: 30, y: 5 } });
   const menu = page.locator('#menu');
-  await expect(menu).toContainText('Quick actions');
-  await expect(menu).toContainText('Expand notes');
-  await expect(menu).toContainText('Paste');
+  for (const name of ['Cut', 'Copy', 'Paste', 'Expand notes', 'Hide note hints']) await expect(menu.getByRole('menuitem', { name, exact: true })).toBeVisible();
   const box = (await menu.boundingBox())!, row = (await cm(page).locator('.cm-line').nth(3).boundingBox())!;
   expect(box.y).toBeGreaterThanOrEqual(row.y + row.height - 1);   // the menu never lies over the line
   await shot(page, 'right-click');
