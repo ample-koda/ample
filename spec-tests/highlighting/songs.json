@@ -11,7 +11,7 @@
     "module": "spec-tests/valid/16-use-module.amplet",
     "ample1-synth-nectar": "spec-tests/old-songs/synth-nectar-a1.amplet",
     "ample1-sequencer": "spec-tests/old-songs/sequencer-a1.amplet",
-    "ample2-welcome": "web/remix/demos/welcome-to-ample/song.amplet",
+    "ample2-welcome": "spec-tests/highlighting/songs/ample2-welcome.amplet",
     "ample2-transitions": "tools/lite-demos/advanced/transitions/song.amplet",
     "ample2-embedded": "demo-projects/components/05-embedded.amplet",
     "ample3-neon-pulse": "tools/lite-demos/genres/techno/neon-pulse.amplet",

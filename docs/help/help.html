@@ -11985,7 +11985,7 @@ duplicate or conflicting tie identities are rejected. Expanded <code>tie-id</cod
 <tr><td><a href="#AMP1146"><code>AMP1146</code></a></td><td>error</td><td>A line of a drum pattern that cannot be read</td></tr>
 <tr><td><a href="#AMP1148"><code>AMP1148</code></a></td><td>error</td><td>pattern { } needs ample 2</td></tr>
 <tr><td><a href="#AMP1149"><code>AMP1149</code></a></td><td>warning</td><td>Unknown kit name or version</td></tr>
-<tr><td><a href="#AMP1150"><code>AMP1150</code></a></td><td>info</td><td>Written for ample 2, blocks read differently now</td></tr>
+<tr><td><a href="#AMP1150"><code>AMP1150</code></a></td><td>info</td><td>Written for an older ample, blocks read differently now</td></tr>
 <tr><td><a href="#AMP1152"><code>AMP1152</code></a></td><td>warning</td><td>A plugin block in a song that does not switch plugins on</td></tr>
 <tr><td><a href="#AMP5003"><code>AMP5003</code></a></td><td>warning</td><td>Plugin support is off on this computer</td></tr>
 <tr><td><a href="#AMP5005"><code>AMP5005</code></a></td><td>warning</td><td>A ui line of a plugin block cannot be used</td></tr>
@@ -12533,11 +12533,11 @@ helper up(Notes source<span class="tk-p">,</span> Duration <span class="tk-t">de
 </article>
 <article class="card" id="AMP1118"><h2><code>AMP1118</code> No AMPLE version stated</h2>
 <p><span class="badge bad">error</span> <span class="badge">static</span> <span class="badge">since 1.0</span></p>
-<p>The composition line must say which AMPLE version the song was written for (ample 3). A song without it does not build. The first quick fix is &quot;Migrate to ample 3 (sound stays)&quot; (ample migrate does the same). The second, &quot;Add ample 3 (sound may change)&quot;, only writes the current version: a very old .amplet file, written before songs stated a version, was read as ample 1, so that fix can change its sound. In a component file the first fix is the migration (the changes of the steps written into the calls of the process, then ample 3); when the migration is refused the first fix writes ample 1 (sound stays). The second is always ample 3 (sound may change).</p>
+<p>The composition line must say which AMPLE version the song was written for (ample 4). A song without it does not build. The first quick fix is &quot;Migrate to ample 4 (sound stays)&quot; (ample migrate does the same). The second, &quot;Add ample 4 (sound may change)&quot;, only writes the current version: a very old .amplet file, written before songs stated a version, was read as ample 1, so that fix can change its sound. In a component file the first fix is the migration (the changes of the steps written into the calls of the process, then ample 4); when the migration is refused the first fix writes ample 1 (sound stays). The second is always ample 4 (sound may change).</p>
 <h3>Wrong</h3>
 <div class="code"><span class="badge bad">example: AMP1118</span><pre><code class="language-amplet"><span class="tk-k">composition</span> <span class="tk-s">&quot;x&quot;</span> <span class="tk-p">{</span> <span class="tk-k">tempo</span> <span class="tk-n">100</span>  <span class="tk-k">master-seed</span> <span class="tk-n">1</span> <span class="tk-p">}</span></code></pre></div>
 <h3>Right</h3>
-<div class="code"><pre><code class="language-amplet"><span class="tk-k">composition</span> <span class="tk-s">&quot;x&quot;</span> <span class="tk-p">{</span> <span class="tk-k">ample</span> <span class="tk-n">3</span>  <span class="tk-k">tempo</span> <span class="tk-n">100</span>  <span class="tk-k">master-seed</span> <span class="tk-n">1</span> <span class="tk-p">}</span></code></pre></div>
+<div class="code"><pre><code class="language-amplet"><span class="tk-k">composition</span> <span class="tk-s">&quot;x&quot;</span> <span class="tk-p">{</span> <span class="tk-k">ample</span> <span class="tk-n">4</span>  <span class="tk-k">tempo</span> <span class="tk-n">100</span>  <span class="tk-k">master-seed</span> <span class="tk-n">1</span> <span class="tk-p">}</span></code></pre></div>
 </article>
 <article class="card" id="AMP1133"><h2><code>AMP1133</code> Written for an older AMPLE version</h2>
 <p><span class="badge warn">warning</span> <span class="badge">static</span> <span class="badge">since 2.0</span></p>
@@ -16628,9 +16628,9 @@ osc <span class="tk-n">2</span> <span class="tk-p">{</span> wave sine <span clas
   pattern kick:x...x...
 <span class="tk-p">}</span></code></pre></div>
 </article>
-<article class="card" id="AMP1150"><h2><code>AMP1150</code> Written for ample 2, blocks read differently now</h2>
+<article class="card" id="AMP1150"><h2><code>AMP1150</code> Written for an older ample, blocks read differently now</h2>
 <p><span class="badge warn">info</span> <span class="badge">static</span> <span class="badge">since 3.0</span></p>
-<p>The song states ample 2 and some of its blocks read differently in the current version (in ample 3 a delay-llama keeps its peaks clean; ample 2 bent them with a soft knee). The song plays as it did. The quick fix migrates it: it writes the old reading into those blocks (limit ample-legacy-v0.2.2) and states the version. An ample 2 song is not a mistake, so this is a note, not a warning.</p>
+<p>The song states ample 2 or 3 and some of its blocks read differently in the current version, ample 4 (from ample 3 on a delay-llama keeps its peaks clean; ample 2 bent them with a soft knee). The song plays as it did. The quick fix migrates it: it writes the old reading into those blocks (limit ample-legacy-v0.2.2) and states the version. An ample 2 or 3 song is not a mistake, so this is a note, not a warning.</p>
 <h3>Wrong</h3>
 <div class="code"><span class="badge bad">example: AMP1150</span><pre><code class="language-amplet"><span class="tk-k">composition</span> <span class="tk-s">&quot;x&quot;</span> <span class="tk-p">{</span> <span class="tk-k">ample</span> <span class="tk-n">2</span>  <span class="tk-k">tempo</span> <span class="tk-n">100</span>  <span class="tk-k">master-seed</span> <span class="tk-n">1</span> <span class="tk-p">}</span>
 
@@ -16638,7 +16638,7 @@ osc <span class="tk-n">2</span> <span class="tk-p">{</span> wave sine <span clas
   gain <span class="tk-n">-6</span> dB
 <span class="tk-p">}</span></code></pre></div>
 <h3>Right</h3>
-<div class="code"><pre><code class="language-amplet"><span class="tk-k">composition</span> <span class="tk-s">&quot;x&quot;</span> <span class="tk-p">{</span> <span class="tk-k">ample</span> <span class="tk-n">3</span>  <span class="tk-k">tempo</span> <span class="tk-n">100</span>  <span class="tk-k">master-seed</span> <span class="tk-n">1</span> <span class="tk-p">}</span>
+<div class="code"><pre><code class="language-amplet"><span class="tk-k">composition</span> <span class="tk-s">&quot;x&quot;</span> <span class="tk-p">{</span> <span class="tk-k">ample</span> <span class="tk-n">4</span>  <span class="tk-k">takes</span> <span class="tk-n">16</span>  <span class="tk-k">tempo</span> <span class="tk-n">100</span>  <span class="tk-k">master-seed</span> <span class="tk-n">1</span> <span class="tk-p">}</span>
 
 <span class="tk-t">delay-llama</span> v <span class="tk-k">at</span> <span class="tk-n">1</span> <span class="tk-k">for</span> <span class="tk-n">1</span> <span class="tk-p">{</span>
   limit ample-legacy-v0.2.2

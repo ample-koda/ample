@@ -635,7 +635,7 @@ web/remix/demos/all-demos/saturation-models/song.amplet	A2F7D226FFCCF422
 web/remix/demos/all-demos/sections/song.amplet	7F7DA71A62210ECA
 web/remix/demos/all-demos/seeded/song.amplet	5E3A37028953B124
 web/remix/demos/all-demos/sidechain/song.amplet	0D66FA5C37454700
-web/remix/demos/all-demos/song.amplet	09B415F704AF5B0B
+web/remix/demos/all-demos/song.amplet	1602D37E2CD5A260
 web/remix/demos/all-demos/speech-hello/song.amplet	83756743D709AD4B
 web/remix/demos/all-demos/stereo-ensemble/song.amplet	34F88405C7D2A127
 web/remix/demos/all-demos/sugar-rush/song.amplet	D1914AED136D6800
@@ -740,5 +740,5 @@ web/remix/demos/trance/skyline-ascent.amplet	D3F06DBFC50A010D
 web/remix/demos/transitions/song.amplet	CB2D1C8F4636BC42
 web/remix/demos/vocoder/song.amplet	FF17BBF454A377D7
 web/remix/demos/watch-it-think/song.amplet	BF3B920EB8D1ED0B
-web/remix/demos/welcome-to-ample/song.amplet	09B415F704AF5B0B
+web/remix/demos/welcome-to-ample/song.amplet	1602D37E2CD5A260
 web/tests/fixtures/demo.amplet	9A78A1ECE22EF5EB

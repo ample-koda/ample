@@ -93,6 +93,8 @@ fixed only from this release on.
   component no longer handles it, and the build stops with AMP6002.
 - The `variants` block is gone in ample 4 (AMP2118); it built nothing.
   Migrating takes it out.
+- *Welcome to AMPLE* in Remix is a song of `ample 4` and sounds the same. The help
+  of AMP1118 and AMP1150 names `ample 4` too.
 - The version of the language definition is `4.0`: its first number is now the
   `ample N` of the songs.
 - Builds of songs with silence are faster, two Studios no longer write over
