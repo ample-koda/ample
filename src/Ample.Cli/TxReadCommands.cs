@@ -200,6 +200,7 @@ internal static class TxReadCommands
             using OpenProject open = await ProjectStore.OpenAsync(Fs, Clock, root, readOnly: false, token);
             JsonObject done = finish ? TxImportJournal.Finish(root, parse.GetValue(id)!) : TxImportJournal.TakeBack(root, parse.GetValue(id)!);
             output.WriteLine(finish ? $"{Clean(done.Text("song"))} is imported." : $"The import of {Clean(done.Text("song"))} was taken back.");
+            foreach (JsonNode? kept in done.List("kept")) output.WriteLine($"{Clean(kept!.GetValue<string>())} stays: it is not, or no longer, the file of the import.");
             return 0;
         }));
         return resolve;

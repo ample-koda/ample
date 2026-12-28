@@ -1,3 +1,4 @@
+using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Ample.Audio.Engine;
@@ -10,7 +11,8 @@ namespace Ample.Plugins.Package;
 /// <summary>
 /// Puts the files of an import in the project all together or not at all. They are made in a folder of <c>.ample/tmp</c> first; then a journal in
 /// <c>.ample/imports</c> says what will move where, the files move (the song last, never over another file), and the record takes the place of the journal. When a move
-/// fails, what moved goes back. When the program stops halfway, the journal stays, and the person chooses to finish the import or to take it back. Who works on an
+/// fails, what moved goes back. Before each move its number goes into the <c>.moves</c> file, so that taking back knows which files are of the import, also when the folder
+/// of <c>.ample/tmp</c> is gone. When the program stops halfway, the journal stays, and the person chooses to finish the import or to take it back. Who works on an
 /// import holds its <c>.busy</c> file, which the system lets go when the program stops: an import that is still busy, here or in another program, is not offered.
 /// </summary>
 internal sealed class TxImportJournal : IDisposable
@@ -73,6 +75,7 @@ internal sealed class TxImportJournal : IDisposable
             ["recordFile"] = recordFile,
             ["files"] = new JsonArray([.. staged.Select(f => (JsonNode)new JsonObject { ["place"] = f.Place, ["staged"] = Path.GetFileName(f.File), ["sha256"] = TxFiles.Sha(f.File) })]),
             ["record"] = record.DeepClone(),
+            ["moves"] = true,   // the moves are written down; a journal of 0.3.2 and before does not have it
         };
         PrivateFile.ReplaceText(root, JournalFile(root, id), journal.ToJsonString(Indented) + "\n");
         stays = true;
@@ -83,7 +86,7 @@ internal sealed class TxImportJournal : IDisposable
         }
         catch (Exception ex) when (ex is not TxStopped)
         {
-            if (!Undo(root, journal))
+            if (!Undo(root, journal, []))
             {
                 throw new AmpleException(
                     "AMP5446", "The import failed halfway and not everything could be taken back: " + ex.Message + " Open the import window to finish it or to take it back.", ex);
@@ -166,9 +169,10 @@ internal sealed class TxImportJournal : IDisposable
         CheckId(id);
         using FileStream mine = Hold(root, id);
         JsonObject journal = Read(root, id);
-        if (!Undo(root, journal)) throw new AmpleException("AMP5446", "A file of the import could not be removed; close what uses it and try again.");
+        List<string> kept = [];
+        if (!Undo(root, journal, kept)) throw new AmpleException("AMP5446", "A file of the import could not be removed; close what uses it and try again.");
         DropStage(root, id);
-        return new JsonObject { ["state"] = "rolled-back", ["song"] = journal.Text("song") };
+        return new JsonObject { ["state"] = "rolled-back", ["song"] = journal.Text("song"), ["kept"] = new JsonArray([.. kept.Select(k => (JsonNode)k)]) };
     }
 
     private static void Move(string root, JsonObject journal, CancellationToken ct)
@@ -180,6 +184,8 @@ internal sealed class TxImportJournal : IDisposable
             if (!File.Exists(from) && File.Exists(target)) continue;   // it moved before the program stopped
             ct.ThrowIfCancellationRequested();
             Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+            WriteMove(root, id, Name(file));
+            AfterStep.Value?.Invoke("moving " + place);
             try
             {
                 File.Move(from, target, overwrite: false);
@@ -196,36 +202,75 @@ internal sealed class TxImportJournal : IDisposable
         PrivateFile.ReplaceText(root, Path.Combine(root, RecordPlace(journal)), journal.Field("record")!.ToJsonString(Indented) + "\n");
         AfterStep.Value?.Invoke("record");
         File.Delete(JournalFile(root, id));
+        File.Delete(MovesFile(root, id));
     }
 
-    // removes what the import put in place, and nothing that is not its file any more; true when nothing of it is left
-    private static bool Undo(string root, JsonObject journal)
+    // before the move: a stop between the two is seen by the file that is still in the stage
+    private static void WriteMove(string root, string id, string name)
+    {
+        string file = MovesFile(root, id);
+        PrivateFile.Refuse(root, file);
+        using FileStream moves = new(file, FileMode.Append, FileAccess.Write, FileShare.Read);
+        moves.Write(Encoding.ASCII.GetBytes(name + "\n"));
+    }
+
+    // the files that the import can have moved. An older journal has no list: then a file that is gone from the stage moved, as long as the stage itself is there
+    private static Func<string, bool> Moved(string root, JsonObject journal)
+    {
+        string id = journal.Need("id"), file = MovesFile(root, id);
+        if (journal.Field("moves") is null) return Directory.Exists(StageFolder(root, id)) ? _ => true : _ => false;
+        PrivateFile.Refuse(root, file);
+        HashSet<string> moves = File.Exists(file) ? [.. File.ReadAllLines(file)] : [];
+        return moves.Contains;
+    }
+
+    // removes what the import put in place, and nothing that is not its file; true when nothing of it is left. The files that stay at a place of the import are named
+    private static bool Undo(string root, JsonObject journal, List<string> kept)
     {
         string id = journal.Need("id");
         try
         {
+            Func<string, bool> moved = Moved(root, journal);
             foreach (JsonNode? file in journal.List("files").Reverse())
             {
                 string target = Full(root, Place(root, file));
-                // still in the stage: what is at the place is not of this import
-                if (File.Exists(Path.Combine(StageFolder(root, id), Name(file))) || !File.Exists(target) || TxFiles.Sha(target) != file.Need("sha256")) continue;
-                File.Delete(target);
-                for (string? folder = Path.GetDirectoryName(target);
-                    folder is not null && folder.Length > root.Length && !Directory.EnumerateFileSystemEntries(folder).Any();
-                    folder = Path.GetDirectoryName(folder))
+                if (!File.Exists(target))
                 {
-                    Directory.Delete(folder);
+                    // it stopped right before the move: the folder that was made for the file is empty
+                    if (journal.Field("moves") is not null && moved(Name(file))) DropEmptyFolders(root, target);
+                    continue;
                 }
+
+                // still in the stage, or never moved: what is at the place is not of this import
+                if (!moved(Name(file)) || File.Exists(Path.Combine(StageFolder(root, id), Name(file))) || TxFiles.Sha(target) != file.Need("sha256"))
+                {
+                    kept.Add(Place(root, file));
+                    continue;
+                }
+
+                File.Delete(target);
+                DropEmptyFolders(root, target);
             }
 
             string record = Path.Combine(root, RecordPlace(journal));
             if (File.Exists(record)) File.Delete(record);
             File.Delete(JournalFile(root, id));
+            File.Delete(MovesFile(root, id));
             return true;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             return false;
+        }
+    }
+
+    private static void DropEmptyFolders(string root, string target)
+    {
+        for (string? folder = Path.GetDirectoryName(target);
+            folder is not null && folder.Length > root.Length && Directory.Exists(folder) && !Directory.EnumerateFileSystemEntries(folder).Any();
+            folder = Path.GetDirectoryName(folder))
+        {
+            Directory.Delete(folder);
         }
     }
 
@@ -331,6 +376,8 @@ internal sealed class TxImportJournal : IDisposable
     private static string StageFolder(string root, string id) => Path.Combine(root, ProjectLayout.AmpleFolder, "tmp", "import-" + id);
 
     private static string JournalFile(string root, string id) => Path.Combine(root, ProjectLayout.AmpleFolder, "imports", id + Ending);
+
+    private static string MovesFile(string root, string id) => Path.Combine(root, ProjectLayout.AmpleFolder, "imports", id + ".moves");
 
     private static string BusyFile(string root, string id) => Path.Combine(root, ProjectLayout.AmpleFolder, "imports", id + ".busy");
 

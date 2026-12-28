@@ -6,7 +6,8 @@ namespace Ample.Storage.Takes;
 /// <summary>
 /// The temporary working folders a storage clean-up may remove: entries of the project's own <c>.ample/tmp</c> and of the AI working folders
 /// (<c>.ample/ai/work|validate|audio</c>) that have not been touched for a day. Nothing outside those folders is ever listed or removed, a folder
-/// that is a link (junction, symbolic link) is never followed, and the files of an AI task that is still open (an unapplied proposal can be resumed) stay.
+/// that is a link (junction, symbolic link) is never followed, and the files of an AI task that is still open (an unapplied proposal can be resumed) stay, and so
+/// do the files of a package import that is busy or that stopped halfway: they are needed to finish it or to take it back.
 /// </summary>
 public static class StorageTemp
 {
@@ -62,6 +63,30 @@ public static class StorageTemp
         }
     }
 
+    // the folder tmp/import-<id> of an import that is not ready: its journal is there, or a program holds its busy file (it is still making the files)
+    private static bool IsOpenImport(string projectRoot, string entry)
+    {
+        const string Start = "import-";
+        string name = Path.GetFileName(Path.TrimEndingDirectorySeparator(entry));
+        if (!name.StartsWith(Start, StringComparison.OrdinalIgnoreCase)) return false;
+        string own = Path.Combine(projectRoot, ProjectLayout.AmpleFolder, "imports", name[Start.Length..]);
+        if (File.Exists(own + ".pending.json")) return true;
+        try
+        {
+            // a program that stopped can leave the file, and then nobody holds it
+            if (File.Exists(own + ".busy")) new FileStream(own + ".busy", FileMode.Open, FileAccess.Read, FileShare.Read).Dispose();
+            return false;
+        }
+        catch (FileNotFoundException)
+        {
+            return false;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return true;
+        }
+    }
+
     private static DateTime Newest(string entry)
     {
         DateTime newest = File.GetLastWriteTimeUtc(entry);
@@ -103,7 +128,7 @@ public static class StorageTemp
             {
                 try
                 {
-                    if (IsLink(entry) || (ai && aiTaskOpen(Path.GetFileName(entry))) || Newest(entry) >= limit)
+                    if (IsLink(entry) || IsOpenImport(projectRoot, entry) || (ai && aiTaskOpen(Path.GetFileName(entry))) || Newest(entry) >= limit)
                     {
                         continue;
                     }
@@ -136,7 +161,7 @@ public static class StorageTemp
             return false;
         }
 
-        if (!RootIsPlain(projectRoot, parent) || (!Directory.Exists(full) && !File.Exists(full)) || IsLink(full))
+        if (!RootIsPlain(projectRoot, parent) || (!Directory.Exists(full) && !File.Exists(full)) || IsLink(full) || IsOpenImport(projectRoot, full))
         {
             return false;
         }

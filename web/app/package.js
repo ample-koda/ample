@@ -322,8 +322,9 @@ export async function askStoppedImports() {
     const line = el('div', { className: 'tx-warn', 'data-import': p.id });
     const resolve = async (choice) => {
       try {
-        await api.post('/api/tx/import/resolve', { id: p.id, choice });
-        line.replaceChildren(el('p', { textContent: choice === 'finish' ? `${p.song} is imported.` : `The import of ${p.song} was taken back.` }));
+        const done = await api.post('/api/tx/import/resolve', { id: p.id, choice });
+        line.replaceChildren(el('p', { textContent: choice === 'finish' ? `${p.song} is imported.` : `The import of ${p.song} was taken back.` }),
+          ...(done.kept?.length ? [el('p', { textContent: `These files stay, because they are not, or no longer, the files of the import: ${done.kept.join(', ')}.` })] : []));
         await refreshFiles();
       } catch (error) { say(error); }
     };

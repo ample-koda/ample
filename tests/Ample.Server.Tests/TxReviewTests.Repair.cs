@@ -3,6 +3,7 @@ using Ample.Core.Abstractions;
 using Ample.Language;
 using Ample.Plugins.Package;
 using Ample.Storage.Package;
+using Ample.Storage.Takes;
 
 namespace Ample.Server.Tests;
 
@@ -13,6 +14,7 @@ public sealed partial class TxReviewTests
 
     [Theory]
     [InlineData("journal")]
+    [InlineData("moving data/a.txt")]
     [InlineData("moved data/a.txt")]
     [InlineData("moved data/sub/b.txt")]
     [InlineData("moved in.amplet")]
@@ -77,6 +79,81 @@ public sealed partial class TxReviewTests
         TxImportJournal.TakeBack(s.Root, id);
         Assert.Equal("mine\n", await File.ReadAllTextAsync(At(s, "data/a.txt")));
         Assert.Equal("mine too\n", await File.ReadAllTextAsync(At(s, "in.amplet")));
+    }
+
+    // a day later the person cleans up the storage, and then finishes the import or takes it back
+    [Theory]
+    [InlineData("journal")]
+    [InlineData("moving data/a.txt")]
+    [InlineData("moved data/a.txt")]
+    [InlineData("record")]
+    public async Task A_storage_clean_up_leaves_the_files_of_an_import_that_stopped(string step)
+    {
+        foreach (bool finish in (bool[])[false, true])
+        {
+            ProjectSession s = await ProjectAsync("clean" + finish, 220);
+            string path = Write([Source("data/a.txt", "a\n"), Source("data/b.txt", "b\n")], Small, "in.amplet");
+            string[] before = Files(s.Root);
+            await Assert.ThrowsAsync<TxStopped>(() => StepAsync(s, path, "anyway", step, () => new TxStopped()));
+            string stage = Directory.GetDirectories(At(s, ".ample/tmp"), "import-*").Single();
+            DateTime later = DateTime.UtcNow.AddDays(3);
+            Assert.DoesNotContain(StorageTemp.List(s.Root, later, _ => false), t => t.Path == stage);
+            Assert.False(StorageTemp.Delete(s.Root, stage));   // a list from before the import
+            JsonObject pending = TxImportJournal.Pending(s.Root)[0]!.AsObject();
+            Assert.True(pending["canFinish"]!.GetValue<bool>());
+            string id = pending["id"]!.GetValue<string>();
+            _ = finish ? TxImportJournal.Finish(s.Root, id) : TxImportJournal.TakeBack(s.Root, id);
+            if (finish) Assert.Equal("b\n", await File.ReadAllTextAsync(At(s, "data/b.txt")));
+            else Assert.Equal(before, Files(s.Root));
+            Assert.Empty(Directory.GetFiles(At(s, ".ample/imports"), "*.moves"));
+            File.Delete(path);
+        }
+    }
+
+    [Fact]
+    public async Task A_storage_clean_up_leaves_an_import_that_makes_its_files_and_removes_what_a_killed_one_left()
+    {
+        ProjectSession s = await ProjectAsync("one", 220);
+        string stage = At(s, ".ample/tmp/import-x1"), busy = At(s, ".ample/imports/x1.busy");
+        DateTime later = DateTime.UtcNow.AddDays(3);
+        using (TxImportJournal making = new(s.Root, "x1"))
+        {
+            await File.WriteAllTextAsync(making.Stage("data/a.txt"), "a");
+            Assert.DoesNotContain(StorageTemp.List(s.Root, later, _ => false), t => Path.GetFileName(t.Path) == "import-x1");
+            Assert.False(StorageTemp.Delete(s.Root, stage));
+        }
+
+        Directory.CreateDirectory(stage);
+        await File.WriteAllTextAsync(busy, string.Empty);   // nobody holds it and there is no journal: nothing can be finished
+        Assert.Contains(StorageTemp.List(s.Root, later, _ => false), t => Path.GetFileName(t.Path) == "import-x1");
+        Assert.True(StorageTemp.Delete(s.Root, stage));
+    }
+
+    // the folder is gone all the same (somebody emptied .ample/tmp by hand, or 0.3.2 did it): the person's own file with the same content is no file of the import
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Taking_back_without_the_stage_removes_only_what_the_import_is_known_to_have_moved(bool oldJournal)
+    {
+        ProjectSession s = await ProjectAsync("one", 220);
+        string path = Write([Source("data/a.txt", "a\n"), Source("data/b.txt", "b\n")], Small, "in.amplet");
+        await Assert.ThrowsAsync<TxStopped>(() => StepAsync(s, path, "anyway", "moved data/a.txt", () => new TxStopped()));
+        string id = TxImportJournal.Pending(s.Root)[0]!["id"]!.GetValue<string>(), file = At(s, $".ample/imports/{id}.pending.json");
+        if (oldJournal)
+        {
+            JsonObject journal = JsonNode.Parse(await File.ReadAllTextAsync(file))!.AsObject();
+            Assert.True(journal.Remove("moves"));
+            await File.WriteAllTextAsync(file, journal.ToJsonString());
+            File.Delete(At(s, $".ample/imports/{id}.moves"));
+        }
+
+        Directory.Delete(At(s, ".ample/tmp/import-" + id), recursive: true);
+        await File.WriteAllTextAsync(At(s, "data/b.txt"), "b\n");
+        JsonObject back = TxImportJournal.TakeBack(s.Root, id);
+        Assert.Equal("b\n", await File.ReadAllTextAsync(At(s, "data/b.txt")));
+        Assert.Equal(oldJournal, File.Exists(At(s, "data/a.txt")));   // an old journal cannot tell, so both stay
+        Assert.Equal(oldJournal ? ["data/a.txt", "data/b.txt"] : ["data/b.txt"], back["kept"]!.AsArray().Select(k => k!.GetValue<string>()).Order(StringComparer.Ordinal));
+        Assert.Empty(TxImportJournal.Pending(s.Root));
     }
 
     [Theory]
