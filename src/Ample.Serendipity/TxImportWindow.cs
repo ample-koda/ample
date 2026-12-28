@@ -39,8 +39,11 @@ public sealed class TxImportWindow : Window
     private readonly Button import = new() { Content = "Import", Padding = new Thickness(14, 4, 14, 4), Margin = new Thickness(8, 0, 0, 0), IsEnabled = false };
     private readonly Button openIt = new() { Content = "Open the song", Padding = new Thickness(14, 4, 14, 4), Margin = new Thickness(8, 0, 0, 0), IsEnabled = false };
     private readonly Dictionary<string, string> overrides = new(StringComparer.Ordinal);
+    private readonly StackPanel body = new() { Margin = new Thickness(18, 14, 18, 8) };
     private CancellationTokenSource? running;
+    private string? shown;   // the fingerprint of the plan on the screen; null when a choice changed since, and then there is nothing to import
     private string? importedSong;
+    private int choices;   // counts the changes of what the person chose
 
     internal TxImportWindow(StudioSession session, string? packagePath, Action<string> openSong)
     {
@@ -94,7 +97,6 @@ public sealed class TxImportWindow : Window
 
     private DockPanel Layout()
     {
-        StackPanel body = new() { Margin = new Thickness(18, 14, 18, 8) };
         foreach (JsonNode? stopped in session.TxStoppedImports()) body.Children.Add(Stopped(stopped!.AsObject()));
         Grid pick = new();
         pick.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
@@ -150,14 +152,14 @@ public sealed class TxImportWindow : Window
         {
             r.Checked += (_, _) =>
             {
-                import.IsEnabled = false;   // a new mode is checked again first
+                CheckFirst();   // a new mode is checked again first
                 newFolderRow.Visibility = newProject.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
             };
         }
 
         package.TextChanged += (_, _) =>
         {
-            import.IsEnabled = false;
+            CheckFirst();
             samples.Visibility = Visibility.Collapsed;   // another package: asked again when it has samples
             asPackage.IsChecked = true;
             overrides.Clear();
@@ -178,14 +180,22 @@ public sealed class TxImportWindow : Window
         samplesFolder.TextChanged += (_, _) =>
         {
             if (samples.Visibility != Visibility.Visible) return;
-            import.IsEnabled = false;
+            CheckFirst();
             overrides.Clear();
             inFolder.IsChecked = true;
         };
-        foreach (TextBox box in (TextBox[])[songName, newFolder]) box.TextChanged += (_, _) => import.IsEnabled = false;
-        embedded.Click += (_, _) => import.IsEnabled = false;
+        foreach (TextBox box in (TextBox[])[songName, newFolder]) box.TextChanged += (_, _) => CheckFirst();
+        embedded.Click += (_, _) => CheckFirst();
         Loaded += (_, _) => { if (package.Text.Length > 0) _ = RunAsync(false); };
         Closed += (_, _) => running?.Cancel();
+    }
+
+    // a choice changed: the plan on the screen, and one that is still being made, are not what an import would do now
+    private void CheckFirst()
+    {
+        shown = null;
+        choices++;
+        import.IsEnabled = false;
     }
 
     private void ShowIntro()
@@ -271,7 +281,8 @@ public sealed class TxImportWindow : Window
             return;
         }
 
-        TxImportRequest request = Request();
+        if (apply && shown is null) return;
+        TxImportRequest request = Request() with { Shown = apply ? shown : null };
         if (request.Mode == "new-project" && request.NewFolder is null)
         {
             Say("Give the folder of the new project (it must not exist yet, or be empty).", true);
@@ -286,12 +297,17 @@ public sealed class TxImportWindow : Window
 
         using CancellationTokenSource cts = new();
         running = cts;
-        check.IsEnabled = import.IsEnabled = samples.IsEnabled = false;
+        check.IsEnabled = import.IsEnabled = body.IsEnabled = false;   // nothing is chosen while it works
+        shown = null;
         Say(apply ? "Importing…" : "Reading the package…");
         try
         {
             if (apply) await ApplyAsync(request, cts.Token);
             else await CheckAsync(request, cts.Token);
+        }
+        catch (AmpleException ex) when (apply && ex.DiagnosticCode == "AMP5447")
+        {
+            Say(ex.Message + " Press Check.", true);
         }
         catch (OperationCanceledException)
         {
@@ -304,7 +320,7 @@ public sealed class TxImportWindow : Window
         finally
         {
             running = null;
-            check.IsEnabled = samples.IsEnabled = true;
+            check.IsEnabled = body.IsEnabled = true;
         }
     }
 
@@ -324,7 +340,14 @@ public sealed class TxImportWindow : Window
 
     private async Task CheckAsync(TxImportRequest request, CancellationToken token)
     {
+        int asked = choices;
         JsonObject result = await Task.Run(() => session.TxImportPlanAsync(request, token), token);
+        if (asked != choices)
+        {
+            Say("What you chose changed while the package was read. Press Check again.", true);
+            return;
+        }
+
         if (samples.Visibility != Visibility.Visible && TxText.Samples(result) is { } ask)
         {
             question.Text = ask.Question;
@@ -350,8 +373,9 @@ public sealed class TxImportWindow : Window
         Show(result);
         done.Children.Clear();
         import.IsEnabled = request.Mode switch { "anyway" => a, "convert" => c, _ => n };
-        if (!import.IsEnabled) Say("This way is not possible for this package here; choose another and Check again.", true);
-        else if (result["compatible"]?.GetValue<bool>() == false) Say("This package cannot be imported here as it is: see the errors, or create a new project from it.", true);
+        shown = import.IsEnabled ? result["fingerprint"]?.ToString() : null;
+        if (result["compatible"]?.GetValue<bool>() == false) Say("This package cannot be imported with this AMPLE, also not as a new project: see the errors.", true);
+        else if (!import.IsEnabled) Say("This way is not possible for this package here; choose another and Check again.", true);
         else Say((said + " Import does what is shown.").Trim());
     }
 
@@ -435,7 +459,7 @@ public sealed class TxImportWindow : Window
                 string wanted = box.Text.Trim();
                 if (wanted.Length == 0 || wanted == $"{a?["destination"]}") return;
                 overrides[path] = wanted;
-                import.IsEnabled = false;
+                CheckFirst();
                 Say("The place of " + path + " changed: Check again to see what that does.");
             };
             where = box;
