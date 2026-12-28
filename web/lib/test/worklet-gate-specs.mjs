@@ -30,6 +30,11 @@ for (const kind of ['flanger', 'phaser', 'eq', 'peq']) {
   EFFECTS.push(effect(`fx ${kind}`, 'fx-worklet.mjs', 'ample-fx', { kind, params: {} }, { lfo: kind === 'flanger' || kind === 'phaser' }));
 }
 EFFECTS.push(effect('filter-pair', 'filter-pair-worklet.mjs', 'ample-filter-pair', { params: { cutoff: 800, depth: 0.5 } }, { lfo: true }));
+for (const [model, type] of [['clean', 'lowpass'], ['clean', 'peak'], ['clean', 'comb+'], ['clean', 'formant'], ['ladder', 'lowpass'], ['diode', 'lowpass'], ['nectar-svf', 'lowpass'],
+  ['nectar-fast', 'lowpass']]) {
+  const spec = { model, type, slope: 24, cutoff: 800, resonance: 40, drive: 20, gainDb: 6, vowel: 1.5, depth: 0.5 };
+  EFFECTS.push(effect(`filter-model ${model} ${type}`, 'filter-model-worklet.mjs', 'ample-filter-model', { spec }, { lfo: true }));
+}
 EFFECTS.push(effect('bitcrusher', 'bitcrusher-worklet.mjs', 'ample-bitcrusher', { params: {} }));
 EFFECTS.push(effect('distortion', 'distortion-worklet.mjs', 'ample-distortion', { params: {} }));
 for (const kind of ['gate', 'deesser', 'limiter', 'compressor', 'repsycho']) {

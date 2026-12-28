@@ -2,6 +2,7 @@ import { getToken } from '../../api.js';
 import { blockMode } from '../../../lib/take-precision.mjs';
 import { floatAll } from '../../../lib/float-all.mjs';
 import { filterLaw, cutoffHz } from '../../../lib/live-filter-law.mjs';
+import { filterModel, filterModelSpec } from '../../../lib/filter-model-core.mjs';
 import { exp10, log10 } from '../../../lib/engine-math.mjs';   // the maths of the build in every song version (these blocks have no math word)
 import { serverDb } from '../../../lib/server-int.mjs';
 import { faderGain, gainQ15Wide, volumeCurve } from '../../../lib/volume-auto.mjs';
@@ -63,7 +64,7 @@ const floatingNode = (version, params) => {
 
 // AudioWorklet blocks (the exact reverb): the module is loaded once per audio context; a graph built before it is ready falls back to the Web Audio nodes.
 const worklets = new WeakMap();
-const WORKLET_NAMES = ['reverb', 'freeverb', 'kcybercity', 'alien', 'dynamics', 'distortion', 'lufs', 'bitcrusher', 'filter-pair', 'fx', 'basskit', 'orbitkick', 'nectar',
+const WORKLET_NAMES = ['reverb', 'freeverb', 'kcybercity', 'alien', 'dynamics', 'distortion', 'lufs', 'bitcrusher', 'filter-pair', 'filter-model', 'fx', 'basskit', 'orbitkick', 'nectar',
   'galactic', 'mda-leslie', 'mda-loudness', 'mda-subsynth', 'tape', 'ensemble', 'talkbox'];
 const WORKLET_MODULES = WORKLET_NAMES.map((name) => `/lib/${name}-worklet.mjs`);
 /** Loads the worklets of the live effects into an audio context (resolves true when they are ready; callers await it before building a chain). */
@@ -216,14 +217,31 @@ export function liveEffectGraph(context, source, output, type, initial, tempo, i
     const lfo = lfoNode(context, clock), lfoGain = node(context.createGain());
     lfo.connect(lfoGain); stages.forEach((stage) => lfoGain.connect(stage.detune)); disposers.push(lfo.dispose);
     if (pair) lfo.out.connect(pair, 0, 1);
+    // a written model (filter 2.0) is another filter: the filters of the build in a worklet of their own, made when a model is written first
+    const modelGain = node(context.createGain());
+    modelGain.connect(wet);
+    let modelNode = null;
+    const modelSpec = (params) => ({ ...filterModelSpec(params), depth: wobbleDepth(params) });
+    const makeModel = (params) => {
+      if (!workletReady(context)) throw new Error(`The live filter with a model: ${whyNot('worklet') || 'the audio worklets are not ready yet, try again in a moment.'}`);
+      const options = {
+        numberOfInputs: 2, numberOfOutputs: 1, outputChannelCount: [2], channelCount: 2, channelCountMode: 'explicit', processorOptions: { spec: modelSpec(params) },
+      };
+      modelNode = node(new AudioWorkletNode(context, 'ample-filter-model', options));
+      input.connect(modelNode, 0, 0); lfo.out.connect(modelNode, 0, 1); modelNode.connect(modelGain);
+    };
     updateEffect = (params) => {
+      const model = filterModel(params) !== '';
+      if (model && modelNode) modelNode.port.postMessage({ spec: modelSpec(params) });
+      else if (model) makeModel(params);
+      set(modelGain.gain, model ? 1 : 0);
       const law = filterLaw(params), { kind, passes, scale, q } = law;   // the server's pair of one-poles or state-variable filter (live-filter-law.mjs)
       const cycles = wobble(params), depth = wobbleDepth(params);
       const shape = params.lfo_shape === 'saw' ? 'saw' : ['triangle', 'square'].includes(params.lfo_shape) ? params.lfo_shape : 'sine', bpm = Math.max(1, Number(tempo) || 120), barSamples = Math.floor(barBeats() * 60 * context.sampleRate / bpm);
       lfo.set({ hz: Math.max(.01, cycles * bpm / (barBeats() * 60)), type: shape === 'saw' ? 'sawtooth' : shape, key: `filter:${shape}:${cycles}:${barSamples}`, wave: () => filterWave(shape, cycles, barSamples) });
       set(lfoGain.gain, depth * 600);
       const useWorklet = Boolean(pair) && law.pair;
-      set(biquads.gain, useWorklet ? 0 : 1); set(pairGain.gain, useWorklet ? 1 : 0);
+      set(biquads.gain, useWorklet || model ? 0 : 1); set(pairGain.gain, useWorklet && !model ? 1 : 0);
       if (useWorklet) pair.port.postMessage({ params: pairParams(params) });
       // an unused stage is a peaking filter at 0 dB (exactly flat, no phase shift); an allpass with the (dB or zero) Q of the used stages is not: Chrome turns an allpass with Q <= 0 into a polarity flip
       stages.forEach((stage, index) => { const used = index < passes; stage.type = used ? kind : 'peaking'; set(stage.frequency, cutoffHz(params.cutoff) * scale); set(stage.Q, used ? q : 1); set(stage.gain, 0); set(stage.detune, depth * 600); });
@@ -790,6 +808,7 @@ export function effectGraph(context, source, output, type, params, tempo, durati
     }
     chain.connect(output); return;
   }
+  if (type === 'filter' && filterModel(params)) { liveEffectGraph(context, source, output, type, params, tempo); return; }
   if (type === 'filter') {
     const { kind, passes, scale, q } = filterLaw(params);
     let chain = source;

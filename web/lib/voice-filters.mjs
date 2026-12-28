@@ -31,8 +31,16 @@ export const NECTAR_FAST_REFERENCE_RATE = 44100;
 // M: the block's maths (#2515): sampleMath(true) for math exact, sampleMath(false) for the platform's; required (#2707)
 export function nectarFastCoefficients(fc, res, rate, M) {
   requireMath(M);
-  const g0 = 1 - M.exp(-2 * Math.PI * fc / NECTAR_FAST_REFERENCE_RATE), m = nectarFastMomentum(res, M), a1 = 1 - g0 + m;
-  if (rate === NECTAR_FAST_REFERENCE_RATE) return { g: g0, a1, a2: -m };
+  const fast = new Float64Array(4);
+  fast[0] = fc; fast[3] = nectarFastMomentum(res, M);
+  nectarFastInto(fast, rate, M);
+  return { g: fast[0], a1: fast[1], a2: fast[2] };
+}
+
+// the same on numbers in place (the audio thread, #2744): fast[0] is the cutoff and fast[3] the momentum; g, a1 and a2 come in fast[0..2]
+function nectarFastInto(fast, rate, M) {
+  const m = fast[3], g0 = 1 - M.exp(-2 * Math.PI * fast[0] / NECTAR_FAST_REFERENCE_RATE), a1 = 1 - g0 + m;
+  if (rate === NECTAR_FAST_REFERENCE_RATE) { fast[0] = g0; fast[1] = a1; fast[2] = -m; return; }
   const k = NECTAR_FAST_REFERENCE_RATE / rate, disc = a1 * a1 - 4 * m;
   let sum, product;
   if (disc < 0) {
@@ -45,7 +53,7 @@ export function nectarFastCoefficients(fc, res, rate, M) {
     sum = q1 + q2;
     product = q1 * q2;
   }
-  return { g: 1 - sum + product, a1: sum, a2: -product };
+  fast[0] = 1 - sum + product; fast[1] = sum; fast[2] = -product;
 }
 
 export const MODELS = ['clean', 'ladder', 'diode', 'nectar-svf', 'nectar-fast'];
@@ -94,11 +102,8 @@ export function cutoffFor(spec, note, velocity, envelope, rate) {
 const RESONANCE_LEVEL = [1, 0.57, 0.5, 0.44, 0.39];
 const stagesOf = (slope) => (slope <= 6 ? 0 : slope <= 18 ? 1 : slope <= 24 ? 2 : slope <= 36 ? 3 : 4);
 
-let lastTanFc = NaN, lastTanRate = NaN, lastTanMaths = null, lastTan = 0;
-const tanOf = (fc, rate, M) => {
-  if (fc !== lastTanFc || rate !== lastTanRate || M !== lastTanMaths) { lastTanFc = fc; lastTanRate = rate; lastTanMaths = M; lastTan = M.tan(Math.PI * fc / rate); }
-  return lastTan;
-};
+// the places of the numbers that go in and out of the functions of a filter: no number is passed or given back, so the audio thread makes no boxes (#2744)
+const X = 0, FC = 1, RES = 2, G = 3, TAN_FC = 4, TAN = 5, LEVEL_K = 6, LEVEL = 7, GAIN_DB = 8, GAIN = 9;
 
 /** A filter with its own state (twin of new Filters(spec, rate)): process(x, cutoff) gives one sample. */
 export function createFilter(spec, rate) {
@@ -107,17 +112,18 @@ export function createFilter(spec, rate) {
   const ic1 = new Float64Array(4), ic2 = new Float64Array(4), pole = new Float64Array(5), f1 = new Float64Array(3), f2 = new Float64Array(3);
   const comb = s.type === 'comb+' || s.type === 'comb-' ? new Float64Array(Math.max(2, Math.trunc(rate / 10)) + 2) : new Float64Array(0);
   let combAt = 0;
-  const onePole = (i, x, g) => { const v = (x - pole[i]) * g / (1 + g), y = v + pole[i]; pole[i] = y + v; return y; };
-  // the last values of two powers that are constant while the resonance and the gain are: one call per change, the same numbers
-  let tanFor = NaN, tanValue = 0;
-  let levelK = NaN, levelStages = -1, levelValue = 1, gainFor = NaN, gainValue = 1;
+  // the frame: the sample in and out (X), the cutoff, the resonance 0..1 and the coefficient of the one-poles; and the last values of two powers and a tan
+  const n = new Float64Array(10).fill(NaN);
+  const onePole = (i) => { const v = (n[X] - pole[i]) * n[G] / (1 + n[G]), y = v + pole[i]; pole[i] = y + v; n[X] = y; };
   const type = s.type, sloped = type === 'lowpass' || type === 'highpass' || type === 'bandpass';
   let cleanStages = sloped ? stagesOf(s.slope) : 1, cleanExtraPole = sloped && (s.slope === 6 || s.slope === 18);
   if (type === 'bandpass' && cleanStages === 0) { cleanStages = 1; cleanExtraPole = false; }
-  const clean = (x, fc, res) => {
-    if (fc !== tanFor) { tanFor = fc; tanValue = tanOf(fc, rate, M); }
-    const g = tanValue, stages = cleanStages, extraPole = cleanExtraPole;
-    if (stages === 0) { const lp = onePole(0, x, g); return type === 'highpass' ? x - lp : type === 'allpass' ? 2 * lp - x : lp; }
+  const clean = () => {
+    const x = n[X], fc = n[FC], res = n[RES];
+    if (fc !== n[TAN_FC]) { n[TAN_FC] = fc; n[TAN] = M.tan(Math.PI * fc / rate); }
+    const g = n[TAN], stages = cleanStages, extraPole = cleanExtraPole;
+    n[G] = g;
+    if (stages === 0) { onePole(0); const lp = n[X]; n[X] = type === 'highpass' ? x - lp : type === 'allpass' ? 2 * lp - x : lp; return; }
     let y = x;
     for (let st = 0; st < stages; st++) {
       const k = st === stages - 1 ? 2 - 1.98 * res : 1.41421356237;
@@ -125,61 +131,73 @@ export function createFilter(spec, rate) {
       const v3 = y - ic2[st], v1 = a1 * ic1[st] + a2 * v3, v2 = ic2[st] + a2 * ic1[st] + a3 * v3;
       ic1[st] = 2 * v1 - ic1[st];
       ic2[st] = 2 * v2 - ic2[st];
-      if (s.gainDb !== gainFor) { gainFor = s.gainDb; gainValue = M.exp10(s.gainDb / 40); }
-      const low = v2, band = v1, high = y - k * v1 - v2, gain = gainValue;
+      if (s.gainDb !== n[GAIN_DB]) { n[GAIN_DB] = s.gainDb; n[GAIN] = M.exp10(s.gainDb / 40); }
+      const low = v2, band = v1, high = y - k * v1 - v2, gain = n[GAIN];
       let comp = 1;
       if (st === stages - 1 && (type === 'lowpass' || type === 'highpass')) {
-        if (k !== levelK || stages !== levelStages) { levelK = k; levelStages = stages; levelValue = M.pow(k / 2, RESONANCE_LEVEL[stages]); }
-        comp = levelValue;
+        if (k !== n[LEVEL_K]) { n[LEVEL_K] = k; n[LEVEL] = M.pow(k / 2, RESONANCE_LEVEL[stages]); }
+        comp = n[LEVEL];
       }
       y = comp * (type === 'highpass' ? high : type === 'bandpass' ? band * k : type === 'notch' ? low + high : type === 'peak' ? y + k * band * (gain * gain - 1)
         : type === 'allpass' ? low + high - k * band : type === 'lowshelf' ? y + low * (gain * gain - 1) : type === 'highshelf' ? y + high * (gain * gain - 1) : low);
     }
-    if (extraPole) { const lp = onePole(0, y, g); y = type === 'highpass' ? y - lp : type === 'lowpass' ? lp : y; }
-    return y;
+    if (extraPole) { n[X] = y; onePole(0); y = type === 'highpass' ? y - n[X] : type === 'lowpass' ? n[X] : y; }
+    n[X] = y;
   };
   // nectar's SVF LP (Chamberlin): low += f band; band += f (x - low - q band); f = 2 sin(pi fc / rate), q = 1 - 0.8 res (twin of Filters.NectarSvf);
   // f is at most 1 (the top of the nectar knob), where the recurrence stays stable also when the cutoff moves every sample
-  const nectarSvf = (x, fc, res) => {
-    const f = Math.min(1, 2 * M.sin(Math.PI * fc / rate)), q = 1 - 0.8 * res;
+  const nectarSvf = () => {
+    const x = n[X], f = Math.min(1, 2 * M.sin(Math.PI * n[FC] / rate)), q = 1 - 0.8 * n[RES];
     ic1[0] += f * ic2[0];
     ic2[0] += f * (x - ic1[0] - q * ic2[0]);
-    return ic1[0];
+    n[X] = ic1[0];
   };
   // nectar's Fast LP: y = g x + (1 - g + m) y1 - m y2, g = 1 - e^(-2 pi fc / rate), m from the measured table by r = 256 res (twin of Filters.NectarFast)
-  const nectarFast = (x, fc, res) => {
-    const { g, a1, a2 } = nectarFastCoefficients(fc, res, rate, M);
-    const y = g * x + a1 * pole[0] + a2 * pole[1];
+  const fast = new Float64Array(4), fastFor = new Float64Array(2).fill(NaN);
+  const nectarFast = () => {
+    const turned = n[RES] !== fastFor[1];
+    if (turned) { fastFor[1] = n[RES]; fast[3] = nectarFastMomentum(n[RES], M); }
+    if (turned || n[FC] !== fastFor[0]) { fastFor[0] = n[FC]; fast[0] = n[FC]; nectarFastInto(fast, rate, M); }
+    const y = fast[0] * n[X] + fast[1] * pole[0] + fast[2] * pole[1];
     pole[1] = pole[0];
     pole[0] = y;
-    return y;
+    n[X] = y;
   };
-  const ladder = (x, fc, res) => {
-    const g = M.tan(Math.PI * fc / rate), k = 4 * res, input = M.tanh(x - k * pole[4]);
-    const s1 = onePole(0, input, g), s2 = onePole(1, s1, g), s3 = onePole(2, s2, g), s4 = onePole(3, s3, g);
+  const ladder = () => {
+    const k = 4 * n[RES], input = M.tanh(n[X] - k * pole[4]);
+    n[G] = M.tan(Math.PI * n[FC] / rate);
+    n[X] = input; onePole(0);
+    const s1 = n[X]; onePole(1);
+    const s2 = n[X]; onePole(2);
+    const s3 = n[X]; onePole(3);
+    const s4 = n[X];
     pole[4] = s4;
     const low = s.slope <= 6 ? s1 : s.slope <= 12 ? s2 : s.slope <= 18 ? s3 : s4;
-    return s.type === 'highpass' ? input - low : s.type === 'bandpass' ? (s2 - s4) * 2 : low * (1 + k / 8);
+    n[X] = s.type === 'highpass' ? input - low : s.type === 'bandpass' ? (s2 - s4) * 2 : low * (1 + k / 8);
   };
-  const diode = (x, fc, res) => {
-    const g = M.tan(Math.PI * Math.min(fc, 0.3 * rate) / rate), k = 17 * res, input = M.tanh(x - k * pole[4]);   // the stages loading each other are unstable above about 0.31 of the rate
-    const s1 = onePole(0, input - 0.5 * pole[1], 2 * g), s2 = onePole(1, s1 - 0.5 * pole[2], g), s3 = onePole(2, s2 - 0.5 * pole[3], g), s4 = onePole(3, s3, g);
+  const diode = () => {
+    const g = M.tan(Math.PI * Math.min(n[FC], 0.3 * rate) / rate), k = 17 * n[RES];   // the stages loading each other are unstable above about 0.31 of the rate
+    n[X] = M.tanh(n[X] - k * pole[4]) - 0.5 * pole[1]; n[G] = 2 * g; onePole(0);
+    n[X] -= 0.5 * pole[2]; n[G] = g; onePole(1);
+    const s2 = n[X];
+    n[X] -= 0.5 * pole[3]; onePole(2); onePole(3);
+    const s4 = n[X];
     pole[4] = s4 * 0.25;
     // the loaded stages pass 1/2.75 at DC, given back; not raised with the resonance, so full resonance and drive do not clip (as Filters.Diode)
-    return s.type === 'bandpass' ? (s2 - s4) * 2 : s4 * 2.75;
+    n[X] = s.type === 'bandpass' ? (s2 - s4) * 2 : s4 * 2.75;
   };
-  const combFilter = (x, fc, res) => {
-    const delay = clamp(rate / fc, 1, comb.length - 2);
+  const combFilter = () => {
+    const delay = Math.max(1, Math.min(comb.length - 2, rate / n[FC]));
     let read = combAt - delay;
     while (read < 0) read += comb.length;
     const i = Math.trunc(read), frac = read - i, delayed = comb[i % comb.length] + (comb[(i + 1) % comb.length] - comb[i % comb.length]) * frac;
-    const feedback = 0.98 * res * (s.type === 'comb-' ? -1 : 1), y = x + feedback * delayed;
+    const feedback = 0.98 * n[RES] * (s.type === 'comb-' ? -1 : 1), y = n[X] + feedback * delayed;
     comb[combAt] = y;
     combAt = (combAt + 1) % comb.length;
-    return y * (1 - Math.abs(feedback) / 2);
+    n[X] = y * (1 - Math.abs(feedback) / 2);
   };
-  const formant = (x, res) => {
-    const v = clamp(s.vowel, 0, 4), a = Math.min(Math.floor(v), 3), t = v - a;
+  const formant = () => {
+    const x = n[X], res = n[RES], v = Math.max(0, Math.min(4, s.vowel)), a = Math.min(Math.floor(v), 3), t = v - a;
     let sum = 0;
     for (let i = 0; i < 3; i++) {
       const hz = VOWEL_FORMANTS[a][i] + (VOWEL_FORMANTS[a + 1][i] - VOWEL_FORMANTS[a][i]) * t, gain = VOWEL_GAINS[a][i] + (VOWEL_GAINS[a + 1][i] - VOWEL_GAINS[a][i]) * t;
@@ -189,19 +207,28 @@ export function createFilter(spec, rate) {
       f2[i] = 2 * v2 - f2[i];
       sum += v1 * k * gain;
     }
-    return sum;
+    n[X] = sum;
   };
-  const run = type === 'comb+' || type === 'comb-' ? combFilter : type === 'formant' ? (x, fc, res) => formant(x, res)
+  const run = type === 'comb+' || type === 'comb-' ? combFilter : type === 'formant' ? formant
     : s.model === 'ladder' ? ladder : s.model === 'diode' ? diode : s.model === 'nectar-svf' ? nectarSvf : s.model === 'nectar-fast' ? nectarFast : clean;
+  const frame = () => {
+    n[FC] = Math.max(10, Math.min(0.45 * rate, n[FC]));
+    n[RES] = Math.max(0, Math.min(100, n[RES])) / 100;
+    if (s.drive > 0) { const d = 1 + Math.max(0, Math.min(100, s.drive)) / 10; n[X] = M.tanh(n[X] * d) / M.tanh(d); }
+    run();
+  };
   return {
     /** Sets the drive, the gain and the vowel from here on (curves step 5, twin of Filters.Set): a curve of the filter block reads them per block of samples. */
     set(drive, gainDb, vowel) { s.drive = drive; s.gainDb = gainDb; s.vowel = vowel; },
     /** One sample; resonance (0..100 %) is the resonance of this sample, the spec's when left out. */
     process(x, cutoff, resonance = s.resonance) {
-      const fc = clamp(cutoff, 10, 0.45 * rate), res = clamp(resonance, 0, 100) / 100;
-      if (s.drive > 0) { const d = 1 + clamp(s.drive, 0, 100) / 10; x = M.tanh(x * d) / M.tanh(d); }
-      return run(x, fc, res);
+      n[X] = x; n[FC] = cutoff; n[RES] = resonance;
+      frame();
+      return n[X];
     },
+    /** One sample without a number passed or given back (the audio thread, #2744): frame[0] is the sample in and out, frame[1] the cutoff in Hz, frame[2] the resonance in %. */
+    frame: n,
+    next: frame,
   };
 }
 

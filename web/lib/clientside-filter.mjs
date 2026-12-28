@@ -7,6 +7,7 @@ import { applyFilterOnClock, filterOnClock } from './filter-on-clock.mjs';
 import { panPoints } from './live-pan-auto.mjs';
 import { curveAt } from './clientside-control-curves.mjs';
 import { createFilter } from './voice-filters.mjs';
+import { filterModel, filterModelSpec } from './filter-model-core.mjs';
 import { curvePerSample, curveValueAt } from './curve-reader.mjs';
 import { cos, pow, tan } from './engine-math.mjs';   // EngineMath of the build in every song version (the filter has no math word)
 
@@ -60,13 +61,9 @@ export async function filterAudio(audio, params, tempo, firstBar, signal) {
       : shape === 'saw' ? phase : shape === 'square' ? phase < 0.5 ? 0 : 1 : 0.5 - 0.5 * cos(2 * Math.PI * phase);
     return swungCenti(centi, pow(2, curveValueAt(depths, i, depth) * wave));
   };
-  const model = String(params.model ?? '').trim();
-  if (model) {
+  if (filterModel(params)) {
     // the filter 2.0 (ID03): the filters of the voice engine (web/lib/voice-filters.mjs), as Effects.FilterTwo on the server
-    const spec = {
-      type, model, slope: Number.parseInt(String(params.slope ?? '12'), 10) || 12, resonance,
-      drive: number(String(params.drive ?? '').replace('%', ''), 0, 0, 100), gainDb: number(params.gain, 0, -24, 24), vowel: number(params.vowel, 0, 0, 4),
-    };
+    const spec = { ...filterModelSpec(params), resonance };
     for (const source of audio.channels) {
       const filter = createFilter(spec, rate), output = new Float32Array(source.length);
       for (let start = 0; start < source.length; start += 65536) {

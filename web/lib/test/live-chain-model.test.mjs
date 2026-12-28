@@ -358,15 +358,15 @@ test('a compressor with mode nectar, reduction db or a knee plays its built take
   }
 });
 
-test('a filter 2.0 (a written model) plays its built take in Fuse: the live graph is the 1.x filter, which reads no model, drive, gain or vowel', () => {
+test('a filter 2.0 (a written model) plays live, with a curve from its built take', () => {
   const nodes = [node('piano', 'piano'), { id: 'f', tpl: 'filter', params: { model: 'ladder', type: 'lowpass', cutoff: '700 Hz' } },
-    { id: 'q', tpl: 'filter', params: { model: '"clean"', type: 'formant', vowel: '2' } }, { id: 'old', tpl: 'filter', params: { type: 'lowpass', model: '' } }];
+    { id: 'q', tpl: 'filter', params: { model: '"clean"', type: 'formant', vowel: 'lfo(0..4, 1/1)' } }, { id: 'old', tpl: 'filter', params: { type: 'lowpass', model: '' } }];
   const take = (id) => ({ piano: 't1', f: 'tf', q: 'tq' })[id];
-  for (const id of ['f', 'q']) {
-    assert.deepEqual(planChain({ nodes, links: [link('piano', id)], target: id, takeOf: take }).items.map((i) => [i.id, i.kind, i.take]), [[id, 'source', take(id)]], id);
-    assert.match(planChain({ nodes, links: [link('piano', id)], target: id, takeOf: (x) => (x === id ? null : take(x)) }).reason, new RegExp(`Build ${id} first`));
+  assert.deepEqual(planChain({ nodes, links: [link('piano', 'q')], target: 'q', takeOf: take }).items.map((i) => [i.id, i.kind, i.take]), [['q', 'source', 'tq']]);
+  assert.match(planChain({ nodes, links: [link('piano', 'q')], target: 'q', takeOf: (x) => (x === 'q' ? null : take(x)) }).reason, /Build q first/);
+  for (const id of ['f', 'old']) {
+    assert.deepEqual(planChain({ nodes, links: [link('piano', id)], target: id, takeOf: take }).items.map((i) => [i.id, i.kind, i.tpl]), [['piano', 'source', 'piano'], [id, 'effect', 'filter']], id);
   }
-  assert.deepEqual(planChain({ nodes, links: [link('piano', 'old')], target: 'old', takeOf: take }).items.map((i) => i.kind), ['source', 'effect']);
 });
 
 test('a sampler 2.0 plays its built take in Fuse, a synth 2.0 its 2.0 twin, never the 1.x voice; without a take the sampler asks for a build', async () => {
