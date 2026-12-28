@@ -11,21 +11,26 @@ public sealed class PropertyTwinsTests
     private const string Song = "composition \"twins\" { ample 4  tempo 120  master-seed 1 }\n\nsynth s at 1 for 4 {\n}\n\n"
         + "filter f {\n  cutoff 2600 Hz\n  resonance 30 %\n  from s.audio -> audio\n}\n";
 
-    private static async Task With(Action<SongDocument, PropertiesPanel> test)
+    private const string Equalizers = "composition \"twins\" { ample 4  tempo 120  master-seed 1 }\n\nsynth s at 1 for 4 {\n}\n\n"
+        + "eq e {\n  low {\n    gain 3 dB\n  }\n  mid {\n    gain 2 dB\n    hz 900 Hz\n  }\n  from s.audio -> audio\n}\n\n"
+        + "peq p {\n  band 1 {\n    hz 300 Hz\n    gain 6 dB\n  }\n  from e.audio -> audio\n}\n\n"
+        + "peq q {\n  band1_hz 300 Hz\n  band 2 {\n    gain 6 dB\n  }\n  from p.audio -> audio\n}\n";
+
+    private static async Task With(Action<SongDocument, PropertiesPanel> test, string song = Song, string block = "f")
     {
         string project = Path.Combine(Path.GetTempPath(), "ample-twins-" + Guid.NewGuid().ToString("N")[..8]);
         using StudioSession session = await StudioSession.OpenAsync(project, StudioSession.FindAmpleRoot());
         WpfThread.Run(() =>
         {
             using InTheme _ = new(StudioTheme.Metal);
-            SongDocument doc = new(session, Path.Combine(project, "twins.amplet"), Song);
+            SongDocument doc = new(session, Path.Combine(project, "twins.amplet"), song);
             WpfThread.PumpUntilChecked(doc);
             PropertiesPanel panel = new();
             Window window = new() { Width = 400, Height = 900, Content = panel, ShowActivated = false };
             window.Show();
             try
             {
-                panel.ShowChecked(doc.Parsed!.Blocks.First(b => b.Name == "f"), doc.Spec, doc);
+                panel.ShowChecked(doc.Parsed!.Blocks.First(b => b.Name == block), doc.Spec, doc);
                 test(doc, panel);
             }
             finally
@@ -77,6 +82,58 @@ public sealed class PropertyTwinsTests
         Assert.Equal(1, written);
         WpfThread.PumpUntil(() => doc.Text.Contains("cutoff 5000", StringComparison.Ordinal));
     });
+
+    private static string Shown(PropertiesPanel panel, string name) =>
+        Find<TextBox>(panel).First(b => System.Windows.Automation.AutomationProperties.GetName(b) == name).Text;
+
+    private static void Press(UIElement on, System.Windows.Input.Key key) =>
+        on.RaiseEvent(new System.Windows.Input.KeyEventArgs(System.Windows.Input.Keyboard.PrimaryDevice, PresentationSource.FromVisual(Window.GetWindow(on))!, 0, key)
+        {
+            RoutedEvent = System.Windows.Input.Keyboard.KeyDownEvent,
+        });
+
+    [Fact]
+    public Task The_cards_of_an_eq_follow_its_panel_and_the_panel_follows_the_cards() => With(
+        (_, panel) =>
+        {
+            Knob mid = InPanel(panel, "Mid freq");
+            mid.Drive(EffectMath.Normalize(1200, mid.Min, mid.Max, mid.Log));
+            Assert.Equal("1200 Hz", Shown(panel, "hz of mid"));
+            Assert.Equal("2 dB", Shown(panel, "gain of mid"));   // the others stay
+            Knob high = InPanel(panel, "High");
+            KnobControl card = Find<KnobControl>(panel).First(k => System.Windows.Automation.AutomationProperties.GetName(k) == "high knob");
+            Press(card, System.Windows.Input.Key.Up);
+            Assert.True(high.Value > 0);
+            high.SetAndCommit(-6);
+            Assert.Equal("-6 dB", Shown(panel, "high"));
+            Assert.Equal(0.25, card.Position, 2);
+        },
+        Equalizers,
+        "e");
+
+    [Fact]
+    public Task The_card_of_a_peq_band_follows_its_handle() => With(
+        (_, panel) =>
+        {
+            EffectPlot plot = Find<EffectPlot>(panel).First(p => p.Handles.Count > 0);
+            Press(plot, System.Windows.Input.Key.Up);   // the first band
+            Assert.Equal("6.5 dB", Shown(panel, "gain of band1"));
+            Press(plot, System.Windows.Input.Key.Right);
+            Assert.Equal("318 Hz", Shown(panel, "hz of band1"));
+        },
+        Equalizers,
+        "p");
+
+    [Fact]
+    public Task The_card_of_a_peq_band_without_a_section_follows_too() => With(
+        (_, panel) =>
+        {
+            Assert.Equal("300 Hz", Shown(panel, "hz of band1"));   // the flat option, in the row of the band
+            Press(Find<EffectPlot>(panel).First(p => p.Handles.Count > 0), System.Windows.Input.Key.Right);
+            Assert.Equal("318 Hz", Shown(panel, "hz of band1"));
+        },
+        Equalizers,
+        "q");
 
     [Fact]
     public void A_text_that_does_not_shrink_exactly_with_its_size_still_fits()

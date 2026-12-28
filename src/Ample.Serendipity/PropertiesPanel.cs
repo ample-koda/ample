@@ -997,6 +997,7 @@ public sealed partial class PropertiesPanel : UserControl
         };
         if (EffectPanels.Build(context) is not { } panel) return row;
         panelKnobs.AddRange(FindKnobs(panel).Where(k => k.Learn?.Block == name));
+        panelShow = context.Show;
         foreach (Knob knob in FindKnobs(panel).Where(k => k.Learn is not null))
         {
             string parameter = knob.Learn!.Name;
@@ -1564,7 +1565,7 @@ public sealed partial class PropertiesPanel : UserControl
                     FuseChainHost.Preview(blockName, p.Name, now);   // heard while it is dragged when the block runs live (written on release)
                 }
 
-                RowTurned(p.Name, slider);
+                RowTurned(p.Name, slider, e.NewValue, TextOf(OptionValues.NearestText(limits, e.NewValue, decimals)));
             };
             LearnHook? learn = SongLearn.For(target, blockName);
             void ShowLearned(double place, string text) => slider.Value = OptionValues.Judge(limits, text).Number ?? slider.Value;
@@ -1601,7 +1602,7 @@ public sealed partial class PropertiesPanel : UserControl
             line.Children.Add(slider);
             focus = number;
             bool turned = !gm && !unset && max - min <= MostTurned;
-            if (blockName == block) rowSliders[p.Name] = (slider, !unset);
+            if (blockName == block) AddTwin(p.Name, slider, (v, _) => { if (!unset) slider.Value = v; });
             if (StudioMaterials.On && target is not null && turned) turns.Add(new Turn(
                 p.Name, isWritten, slider, () => Commit(slider.Value), v => heard.Moved(TextOf(OptionValues.NearestText(limits, v, decimals))), blockName,
                 v => TextOf(OptionValues.NearestText(limits, v, decimals)), OptionValues.RangeText(limits),

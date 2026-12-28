@@ -696,6 +696,7 @@ public sealed class EffectPlot : FrameworkElement
             default: return;
         }
 
+        if (e.Key is not Key.Tab) HandleMoved?.Invoke();   // an arrow key that is held is heard and shown as a drag
         InvalidateVisual();
         e.Handled = true;
     }
