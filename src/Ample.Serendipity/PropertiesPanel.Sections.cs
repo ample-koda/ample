@@ -100,6 +100,7 @@ public sealed partial class PropertiesPanel
         string blockName = block ?? string.Empty;
         SongDocument? song = owner;
         PanelStamp made = stamp;
+        OptionTwins twins = new(AddTwin, RowTurned);
         // one commit per row, made with the row: Enter followed by the loss of the focus is one edit and one step of Undo
         Dictionary<string, SectionCommit> commits = [];
         void Send(string path, string text)
@@ -145,13 +146,13 @@ public sealed partial class PropertiesPanel
             {
                 if (raw)
                 {
-                    others.Children.Add(OptionCard.RawCell(r, Send));
+                    others.Children.Add(OptionCard.RawCell(r, Send, twins));
                     continue;
                 }
 
                 // an option with no effect with the other options as they are is greyed and kept in its place
                 FrameworkElement cell = OptionCard.Cell(
-                    r, Send, Act, false, accent, OptionCard.Hear(blockName, FuseChainHost.Preview), SongLearn.For(song, blockName), song, blockName);
+                    r, Send, Act, false, accent, OptionCard.Hear(blockName, FuseChainHost.Preview), SongLearn.For(song, blockName), song, blockName, twins);
                 if (!r.Enabled)
                 {
                     cell.IsEnabled = false;

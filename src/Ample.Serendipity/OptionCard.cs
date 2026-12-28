@@ -34,16 +34,17 @@ public static class OptionCard
     /// <param name="learn">Makes the knob or the switch learnable, or null.</param>
     /// <param name="song">The song, for the curve of an option that can follow one, or null.</param>
     /// <param name="block">The block, for the curve and the menu of MIDI Learn.</param>
+    /// <param name="twins">Lets the other controls of the option follow the knob, and the knob them, or null.</param>
     /// <returns>The cell.</returns>
     public static FrameworkElement Cell(SectionRow row, Action<string, string> commit, Action<string, string> act, bool advanced, Color accent = default,
-        Action<string, string>? hear = null, LearnHook? learn = null, SongDocument? song = null, string? block = null)
+        Action<string, string>? hear = null, LearnHook? learn = null, SongDocument? song = null, string? block = null, OptionTwins? twins = null)
     {
         ArgumentNullException.ThrowIfNull(row);
         if (accent == default) accent = Colors.DeepSkyBlue;
         bool learns = false;
         LearnHook? asked = learn is null ? null : (control, name, show, own) => learns = learn(control, name, show, own);
         FrameworkElement cell = OptionCardLogic.KindOf(row) == OptionControlKind.Slider
-            ? KnobCell(row, commit, accent, hear, asked, song, block) : LabeledCell(row, commit, asked);
+            ? KnobCell(row, commit, accent, hear, asked, song, block, twins) : LabeledCell(row, commit, asked, twins);
         Action<ContextMenu>? more = learns && block is not null ? menu => LearnMenu.Fill(menu, new LearnTarget(block, row.Path)) : null;
         if (song is null || block is null || song.WhyNoCurve(block, row.Path) is not null)
         {
@@ -76,8 +77,9 @@ public static class OptionCard
     /// <summary>The raw text cell of an option (the Advanced mode): name and a text box.</summary>
     /// <param name="row">The option.</param>
     /// <param name="commit">Writes a value (path, text).</param>
+    /// <param name="twins">Lets the box follow the other controls of the option, or null.</param>
     /// <returns>The cell.</returns>
-    public static FrameworkElement RawCell(SectionRow row, Action<string, string> commit)
+    public static FrameworkElement RawCell(SectionRow row, Action<string, string> commit, OptionTwins? twins = null)
     {
         ArgumentNullException.ThrowIfNull(row);
         TextBlock name = new() { Text = row.Name, FontSize = 11, Margin = new Thickness(0, 0, 0, 3) };
@@ -93,13 +95,20 @@ public static class OptionCard
             commit(row.Path, text);
         });
         AutomationProperties.SetName(box, AutomationName(row));
+        Follow(twins, row, box);
         StackPanel cell = new() { Margin = new Thickness(0, 0, 10, 8), Width = CellWidth };
         cell.Children.Add(name);
         cell.Children.Add(box);
         return cell;
     }
 
-    private static FrameworkElement LabeledCell(SectionRow row, Action<string, string> commit, LearnHook? learn)
+    // the box shows what the other controls of the option have; what a person types is left alone
+    private static void Follow(OptionTwins? twins, SectionRow r, TextBox box) => twins?.Add(r.Path, box, (_, text) =>
+    {
+        if (!box.IsKeyboardFocusWithin) box.Text = text;
+    });
+
+    private static FrameworkElement LabeledCell(SectionRow row, Action<string, string> commit, LearnHook? learn, OptionTwins? twins)
     {
         TextBlock name = new() { Text = row.Name, Margin = new Thickness(0, 0, 0, 3), FontSize = 11 };
         name.SetResourceReference(TextBlock.ForegroundProperty, "Muted");
@@ -109,7 +118,7 @@ public static class OptionCard
         if (wide) cell.MaxWidth = row.Name == "wave" ? 3 * CellWidth : 2 * CellWidth;
         else cell.Width = CellWidth;
         cell.Children.Add(name);
-        FrameworkElement editor = Editor(row, commit, learn);
+        FrameworkElement editor = Editor(row, commit, learn, twins);
         if (OptionCardLogic.KindOf(row) == OptionControlKind.Slider) editor.MinHeight = Math.Max(editor.MinHeight, 40);   // the others are compact: their own height
         cell.Children.Add(editor);
         return cell;
@@ -157,7 +166,8 @@ public static class OptionCard
     }
 
     private static FrameworkElement KnobCell(
-        SectionRow r, Action<string, string> commit, Color accent, Action<string, string>? hear, LearnHook? learn, SongDocument? song, string? block)
+        SectionRow r, Action<string, string> commit, Color accent, Action<string, string>? hear, LearnHook? learn, SongDocument? song, string? block,
+        OptionTwins? twins)
     {
         // one rule for every control (OptionValues): the knob and its box write only valid values; an invalid value in the song fades the cell (OptionFade)
         OptionFade fade = OptionFade.Of(r.Limits, r.Value, r.Default);
@@ -195,6 +205,7 @@ public static class OptionCard
             OptionFadeLook.Moved(cell, fade);
             lcd.Text = Show(p);
             hear?.Invoke(r.Path, lcd.Text);   // heard while it turns when the block runs live (written on release)
+            twins?.Turned(r.Path, knob, Val(p), lcd.Text);
         };
         knob.Committed += p =>
         {
@@ -224,7 +235,16 @@ public static class OptionCard
         });
         TextBlock name = new() { Text = r.Name, HorizontalAlignment = HorizontalAlignment.Center, FontSize = 11, Margin = new Thickness(0, 2, 0, 0) };
         name.SetResourceReference(TextBlock.ForegroundProperty, "Muted");
-        learn?.Invoke(knob, r.Path, (place, text) => (knob.Position, lcd.Text) = (place, text));
+        learn?.Invoke(knob, r.Path, (place, text) =>
+        {
+            (knob.Position, lcd.Text) = (place, text);
+            twins?.Turned(r.Path, knob, Val(place), text);
+        });
+        twins?.Add(r.Path, knob, (v, _) =>
+        {
+            knob.Position = Pos(v);   // a knob that is held keeps its own place
+            if (!lcd.IsKeyboardFocusWithin) lcd.Text = Written(r, v);
+        });
         AutomationProperties.SetName(knob, AutomationName(r) + " knob");
         AutomationProperties.SetName(lcd, AutomationName(r));
         OptionFadeLook.Apply(cell, fade);
@@ -248,7 +268,7 @@ public static class OptionCard
         return choices.Contains(r.Value) ? r.Value : choices.Contains(r.Default ?? string.Empty) ? r.Default : null;
     }
 
-    private static FrameworkElement Editor(SectionRow r, Action<string, string> commit, LearnHook? learn)
+    private static FrameworkElement Editor(SectionRow r, Action<string, string> commit, LearnHook? learn, OptionTwins? twins)
     {
         if (r.Name == "wave" && r.Choices is { } wc && CommonWaves.All(wc.Contains)) return WaveButtons(r, commit);
         switch (OptionCardLogic.KindOf(r))
@@ -356,6 +376,7 @@ public static class OptionCard
                     commit(r.Path, text);
                 });
                 AutomationProperties.SetName(box, AutomationName(r));
+                Follow(twins, r, box);
                 return box;
         }
     }

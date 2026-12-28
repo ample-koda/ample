@@ -46,6 +46,9 @@ public sealed record EffectPanelContext(
     /// </summary>
     internal Action<IReadOnlyList<(string Name, string Value)>, Knob?>? Turned { get; init; }
 
+    /// <summary>Gets what shows a value in the curves of the panel (the name and the text), for a value that has no knob there; made with the panel.</summary>
+    internal Action<string, string>? Show { get; set; }
+
     /// <summary>Gets the live meter of the block in the chain that plays (<c>FuseChainHost.Meter</c>), asked again while the panel is shown; null for no meter row.</summary>
     public Func<Playback.BlockMeter?>? LiveMeter { get; init; }
 
@@ -180,6 +183,12 @@ public static partial class EffectPanels
             foreach (EffectPlot plot in PlotsIn(body)) plot.HandleMoved += () => AuditionDrag(context, live);
         }
 
+        context.Show = (name, value) =>
+        {
+            if (live.GetValueOrDefault(name) == value) return;
+            live[name] = value;
+            foreach (EffectPlot plot in PlotsIn(body)) plot.Redraw();
+        };
         if (context.Turned is { } turned)
         {
             foreach (EffectPlot plot in PlotsIn(body)) plot.HandleMoved += () => turned(Changed(context.Values, live), null);
@@ -471,13 +480,12 @@ public static partial class EffectPanels
     private static FrameworkElement Peq(EffectPanelContext c, Dictionary<string, string> live)
     {
         // a band with a section is edited through the section (band7.hz); a band without one through its flat option (band2_hz). The curve is the engine's response of both.
-        Dictionary<string, string> sectionLive = new(StringComparer.Ordinal);
         Ample.Audio.Voice.PeqPatch? Patch() => c.Peq is null ? null : c.Peq with
         {
             Bands = [.. WithAbsentBands(c.Peq).Select(b => b with
             {
-                Hz = sectionLive.GetValueOrDefault($"band{b.Number}.hz", b.Hz),
-                Gain = sectionLive.GetValueOrDefault($"band{b.Number}.gain", b.Gain),
+                Hz = live.GetValueOrDefault($"band{b.Number}.hz", b.Hz),
+                Gain = live.GetValueOrDefault($"band{b.Number}.gain", b.Gain),
             })],
         };
         // bands 7 and 8 have no flat options: without a section they are the default band, and a drag of their handle writes the section
@@ -495,7 +503,6 @@ public static partial class EffectPanels
             string hzName = viaSection ? $"band{n}.hz" : $"band{n}_hz", gainName = viaSection ? $"band{n}.gain" : $"band{n}_gain";
             Ample.Audio.Voice.PeqBandShape Shape() => Ample.Audio.Voice.PeqResponse.Bands(live, Patch())[n - 1];
             if (!Shape().Enabled) continue;
-            string Set(string name, string value) => viaSection ? sectionLive[name] = value : live[name] = value;
             string start = Written(Shape().Hz, 0, "Hz") + "|" + Written(Shape().GainDb, 2, "dB");
             plot.Add(new PlotHandle(
                 $"Band {n}",
@@ -506,14 +513,14 @@ public static partial class EffectPanels
                 },
                 p =>
                 {
-                    Set(hzName, Written(EffectMath.Clamp(HzOfX(p.X), 20, 20000), 0, "Hz"));
-                    if (Shape().HasGain) Set(gainName, Written(DbOfY(p.Y), 2, "dB"));
+                    live[hzName] = Written(EffectMath.Clamp(HzOfX(p.X), 20, 20000), 0, "Hz");
+                    if (Shape().HasGain) live[gainName] = Written(DbOfY(p.Y), 2, "dB");
                 },
                 (x, y) =>
                 {
                     var b = Shape();
-                    if (x != 0) Set(hzName, Written(EffectMath.Clamp(b.Hz * Math.Pow(2, x / 12.0), 20, 20000), 0, "Hz"));
-                    if (y != 0 && b.HasGain) Set(gainName, Written(EffectMath.Clamp(b.GainDb + (y * 0.5), -24, 24), 2, "dB"));
+                    if (x != 0) live[hzName] = Written(EffectMath.Clamp(b.Hz * Math.Pow(2, x / 12.0), 20, 20000), 0, "Hz");
+                    if (y != 0 && b.HasGain) live[gainName] = Written(EffectMath.Clamp(b.GainDb + (y * 0.5), -24, 24), 2, "dB");
                 },
                 () =>
                 {
