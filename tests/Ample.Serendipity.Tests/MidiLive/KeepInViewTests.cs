@@ -63,7 +63,13 @@ public sealed class KeepInViewTests
                 SongDocument doc = new(session, Path.Combine(folder, "mine.amplet"), Song);
                 Window window = new()
                 {
-                    Width = 1000, Height = 700, Content = doc, ShowActivated = false, ShowInTaskbar = false, Left = -6000, WindowStartupLocation = WindowStartupLocation.Manual,
+                    Width = 1000,
+                    Height = 700,
+                    Content = doc,
+                    ShowActivated = false,
+                    ShowInTaskbar = false,
+                    Left = -6000,
+                    WindowStartupLocation = WindowStartupLocation.Manual,
                 };
                 window.Show();
                 try
