@@ -302,6 +302,47 @@ public sealed class PluginSharedKeysTests : IDisposable
         return sound[254];
     }
 
+    // a key left the queue before it counted as held: whoever asked in between heard that nothing sounds
+    [Fact]
+    public async Task A_key_that_is_taken_from_the_queue_counts_all_the_time()
+    {
+        (PluginNotes notes, _) = Notes();
+        notes.Rate = 128;   // a block is a second
+        float[] silence = new float[256];
+        using CancellationTokenSource stop = new();
+        int turn = 0, missed = 0;   // an odd turn: a key was pressed and is not let go yet
+        Task asks = Task.Run(() =>
+        {
+            while (!stop.IsCancellationRequested)
+            {
+                int before = Volatile.Read(ref turn);
+                bool needs = notes.KeysNeed;
+                if (!needs && (before & 1) == 1 && Volatile.Read(ref turn) == before) Interlocked.Increment(ref missed);
+            }
+        });
+        try
+        {
+            for (int i = 0; i < 20_000; i++)
+            {
+                notes.Play(new KeyStep(KeyAct.On, 50, 100, 0, 0));
+                Interlocked.Increment(ref turn);
+                notes.Merge([], PluginDriver.Keys, 128);
+                Interlocked.Increment(ref turn);
+                notes.Play(new KeyStep(KeyAct.Off, 50, 0, 0, 0));
+                notes.Merge([], PluginDriver.Keys, 128);
+                notes.Heard(silence);   // a second without sound: the keys need no more
+                Assert.False(notes.KeysNeed);
+            }
+        }
+        finally
+        {
+            await stop.CancelAsync();
+            await asks;
+        }
+
+        Assert.Equal(0, missed);
+    }
+
     [Fact]
     public void While_the_song_stands_still_the_keys_play_the_one_plugin()
     {
