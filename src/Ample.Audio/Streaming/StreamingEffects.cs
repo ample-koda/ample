@@ -666,9 +666,8 @@ public static partial class StreamingEffects
 
             case "filter":
                 {
-                    // a filter 2.0 (a written model: FilterVersions.IsTwo) builds through Effects.FilterTwo with its model, drive, gain, vowel and 2.0 types;
-                    // this twin is the 1.x filter and would play another sound, so it plays from its take (TakeReason)
-                    if (!off && T("model").Length > 0) return null;
+                    // a filter 2.0 (a written model) is another filter than the 1.x ones below
+                    if (!off && T("model").Length > 0) return FilterTwo(T, sampleRate, c, timing);
                     // the plain filter keeps the two one-pole stages; an automated cutoff, the wobble, resonance, band pass, notch or a steeper slope take the
                     // engine's other path, a cutoff per sample and the two-pole filter with a peak (W50, W59)
                     bool cutoffAutomated = Automation.Is(T("cutoff")), resonanceAutomated = Automation.Is(T("resonance"));
@@ -1055,7 +1054,7 @@ public static partial class StreamingEffects
             "normalize" => "needs the level of its whole input, which could not be measured: it plays from its take.",
             "compressor" when T("enabled") != "off" && CompressorLaw(T) =>
                 "uses mode nectar, reduction db or a knee, which the live compressor does not follow: it plays from its take.",
-            "filter" when T("model").Length > 0 => "is a filter 2.0 (it writes a model) and its live twin is the 1.x filter: it plays from its take.",
+            "filter" when T("model").Length > 0 => FilterTwoReason(T),
             _ => null,
         };
     }
@@ -1147,6 +1146,7 @@ public static partial class StreamingEffects
             "master" => Math.Min(2 * sampleRate, LimiterMemory(MasterLimiterTimes(sampleRate))),
             "compressor" or "gate" or "deesser" => Ms(Math.Clamp(Read("attack", 10), 0, 500) + Math.Clamp(Read("hold", 0), 0, 1000)
                 + Math.Clamp(Read("release", 150), 0, 2000) + 20),
+            "filter" when T("model").Length > 0 => FilterTwoMemory(T, sampleRate),
             "eq" or "peq" or "filter" or "distortion" or "phaser" => Ms(50),
             "pitch" => Ms(50),
             "scratch" => Ms(1000),   // reads back to the start of its step (a twelfth of a bar)
@@ -1710,15 +1710,7 @@ public static partial class StreamingEffects
                 int cutoff = cutoffs?.At(song) ?? (glide.Left == 0 ? hz : glide.Next(hz));
                 if (lfoCycles > 0)
                 {
-                    double cycle = CyclesOf(song) % 1.0;
-                    double wave = lfoShape switch
-                    {
-                        "triangle" => cycle < 0.5 ? cycle * 2 : 2 - (cycle * 2),
-                        "saw" => cycle,
-                        "square" => cycle < 0.5 ? 0 : 1,
-                        _ => 0.5 - (0.5 * EngineMath.Cos(2 * Math.PI * cycle)),
-                    };
-                    cutoff = AudioEffects.Swung(cutoff, EngineMath.Pow(2, lfoDepth * wave));
+                    cutoff = AudioEffects.Swung(cutoff, EngineMath.Pow(2, lfoDepth * WobbleWave(lfoShape, CyclesOf(song) % 1.0)));
                 }
 
                 if (resonant)
@@ -1873,15 +1865,7 @@ public static partial class StreamingEffects
                 if (lfoCycles > 0)
                 {
                     // the cutoff is the lowest point of the swing; the wave lifts it by up to lfo_depth octaves
-                    double cycle = CyclesOf(song) % 1.0;
-                    double wave = lfoShape switch
-                    {
-                        "triangle" => cycle < 0.5 ? cycle * 2 : 2 - (cycle * 2),
-                        "saw" => cycle,
-                        "square" => cycle < 0.5 ? 0 : 1,
-                        _ => 0.5 - (0.5 * EngineMath.Cos(2 * Math.PI * cycle)),
-                    };
-                    cutoff = AudioEffects.Swung(cutoff, EngineMath.Pow(2, lfoDepth * wave));
+                    cutoff = AudioEffects.Swung(cutoff, EngineMath.Pow(2, lfoDepth * WobbleWave(lfoShape, CyclesOf(song) % 1.0)));
                 }
 
                 if (resonant)

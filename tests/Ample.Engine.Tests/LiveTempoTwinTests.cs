@@ -202,6 +202,7 @@ public sealed class LiveTempoTwinTests(ITestOutputHelper output)
         { "tremolo", "rate 5" },
         { "filter", "lfo_rate 1/8  lfo_depth 2 oct  cutoff 300 Hz" },
         { "filter", "cutoff auto(1:300, 3:5000, 5:800)  resonance 40 %" },
+        { "filter", "model ladder  resonance 60 %  lfo_rate 1/8  lfo_depth 2 oct  cutoff 300 Hz  drive auto(1:0, 4:70)" },
         { "duck", "depth 14 dB  release 90 ms" },
         { "volume", "gain auto(1:-12, 3:0, 5:-20)" },
         { "volume", "gain fadein(2, 2)" },

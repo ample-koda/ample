@@ -19,6 +19,7 @@ public sealed class RetuneTests
         { "delay", "time=250;feedback=35", "time=250;feedback=60;mix=50", 10000 },
         { "filter", "type=lowpass;cutoff=800", "type=lowpass;cutoff=3000", 200 },
         { "filter", "type=highpass;cutoff=300", "type=highpass;cutoff=1500", 200 },
+        { "filter", "model=ladder;type=lowpass;cutoff=800;resonance=30", "model=ladder;type=lowpass;cutoff=3000;resonance=50;drive=20", 400 },
         { "peq", "band1_gain=6;band2_gain=-4;band2_hz=500", "band1_gain=-5;band2_gain=7;band2_hz=900", 400 },
         { "compressor", "threshold=-30;ratio=4", "threshold=-22;ratio=8;makeup=3", 1500 },
         { "gate", "threshold=-40;hold=80;release=150", "threshold=-30;hold=40;release=300", 1500 },

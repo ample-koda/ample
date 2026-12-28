@@ -189,6 +189,38 @@ public sealed class Filters
 
     private static int Stages(int slope) => slope switch { <= 6 => 0, <= 12 => 1, <= 18 => 1, <= 24 => 2, <= 36 => 3, _ => 4 };
 
+    /// <summary>Gets how many numbers the memories of this filter are (<see cref="SaveState"/>).</summary>
+    internal int StateLength => (2 * MaxStages) + pole.Length + f1.Length + f2.Length + 1 + comb.Length;
+
+    // every memory in a fixed order; the values that a knob gives (drive, gain, vowel) and the kept results of functions are not in it
+    private double[][] Memories => [ic1, ic2, pole, f1, f2, comb];
+
+    /// <summary>Writes the memories: a filter of the same spec that gets them back makes the same samples from here on.</summary>
+    /// <param name="to">Where they go, <see cref="StateLength"/> numbers.</param>
+    internal void SaveState(Span<double> to)
+    {
+        to[0] = combAt;
+        int at = 1;
+        foreach (double[] memory in Memories)
+        {
+            memory.CopyTo(to[at..]);
+            at += memory.Length;
+        }
+    }
+
+    /// <summary>Puts the memories back; all zero is a filter at rest.</summary>
+    /// <param name="from">What <see cref="SaveState"/> wrote.</param>
+    internal void RestoreState(ReadOnlySpan<double> from)
+    {
+        combAt = (int)from[0];
+        int at = 1;
+        foreach (double[] memory in Memories)
+        {
+            from.Slice(at, memory.Length).CopyTo(memory);
+            at += memory.Length;
+        }
+    }
+
     /// <summary>Filters one sample with the cutoff of this sample.</summary>
     /// <param name="x">The input.</param>
     /// <param name="cutoff">The cutoff in Hz (from <see cref="CutoffFor(FilterSpec, double, int, double, int)"/>, or moved by the modulation matrix).</param>

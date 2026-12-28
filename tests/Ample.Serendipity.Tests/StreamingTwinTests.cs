@@ -660,6 +660,8 @@ public sealed class StreamingTwinTests : IAsyncLifetime
     [InlineData("filter", "cutoff auto(1:400.5, 2:2000.25)")]
     [InlineData("filter", "cutoff auto(1:400, 2:2000)|resonance auto(1:10.5, 2:60.5)")]
     [InlineData("filter", "cutoff 700.5|lfo_rate 1/4|lfo_depth 1.5")]
+    [InlineData("filter", "model ladder|slope 24|cutoff 700.5|resonance 60.5|drive 20.5")]
+    [InlineData("filter", "model diode|cutoff auto(1:400.5, 2:2000.25)|resonance 70|lfo_rate 1/4|lfo_depth 1.5")]
     [InlineData("delay", "time 130.5|feedback 40.5|mix 33.3")]
     [InlineData("delay", "time 130|mix auto(1:10.5, 2:80.5)")]
     [InlineData("reverb", "size 50.5|decay 60.5|mix 25.5")]
