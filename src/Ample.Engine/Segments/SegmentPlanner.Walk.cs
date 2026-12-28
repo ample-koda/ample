@@ -232,6 +232,7 @@ internal sealed partial class SegmentPlanner : IParallelWalkPlanner
         WalkProgress walk = shared.Walk;
         try
         {
+            shared.Probe?.Invoke("walk:" + name);
             BarState(new PlanContext(isObsolete, walking: true, token: cancel), name, at + 1);
             shared.Stats.AddWalkedBar();
             return true;

@@ -288,6 +288,13 @@ public sealed class PluginSharedKeysTests : IDisposable
 
     private static bool Until(Func<bool> done) => SpinWait.SpinUntil(done, TimeSpan.FromSeconds(20));
 
+    // one stroke, when the plugin is there: a key before that has nothing to play. It is never struck again because it does not sound yet: it may be on its way
+    private static void Strike(PluginSharedKeys keys, int pitch)
+    {
+        Assert.True(Until(() => keys.IsReady));
+        keys.NoteOn(pitch, 100, Stopwatch.GetTimestamp());
+    }
+
     private static float Last(PluginSharedKeys keys)
     {
         float[] sound = new float[256];
@@ -347,11 +354,8 @@ public sealed class PluginSharedKeysTests : IDisposable
     public void While_the_song_stands_still_the_keys_play_the_one_plugin()
     {
         using PluginSharedKeys keys = Keys();
-        Assert.True(Until(() =>
-        {
-            if (!keys.Sounds) keys.NoteOn(50, 100, Stopwatch.GetTimestamp());   // the plugin may still be starting
-            return Math.Abs(Last(keys) - 0.05f) < 1e-6;
-        }));
+        Strike(keys, 50);
+        Assert.True(Until(() => Math.Abs(Last(keys) - 0.05f) < 1e-6));
         Assert.False(keys.InSong);
         keys.Rest(Stopwatch.GetTimestamp());
         Assert.True(Until(() => Last(keys) == 0));
@@ -363,11 +367,8 @@ public sealed class PluginSharedKeysTests : IDisposable
     {
         using PluginSharedKeys keys = Keys();
         Assert.True(Until(() => Instances == 1));
-        Assert.True(Until(() =>
-        {
-            if (!keys.Sounds) keys.NoteOn(50, 100, Stopwatch.GetTimestamp());
-            return Math.Abs(Last(keys) - 0.05f) < 1e-6;
-        }));
+        Strike(keys, 50);
+        Assert.True(Until(() => Math.Abs(Last(keys) - 0.05f) < 1e-6));
         PluginLiveInstrument song = SongTwin((0, true, 60, 100));
         Assert.True(Until(() => Math.Abs(Last(song) - 0.11f) < 1e-6));   // its 60 and the 50 of the key, once
         Assert.True(Until(() =>
@@ -418,11 +419,8 @@ public sealed class PluginSharedKeysTests : IDisposable
         Assert.True(Until(() => Instances == 1));
         using PluginLiveInstrument song = SongTwin((0, true, 60, 100));
         Assert.True(Until(() => Math.Abs(Last(song) - 0.06f) < 1e-6));
-        Assert.True(Until(() =>
-        {
-            if (!keys.Sounds) keys.NoteOn(50, 100, Stopwatch.GetTimestamp());
-            return Math.Abs(Last(song) - 0.11f) < 1e-6;
-        }));
+        Strike(keys, 50);
+        Assert.True(Until(() => Math.Abs(Last(song) - 0.11f) < 1e-6));
         keys.Dispose();   // with the key down
         Assert.True(Until(() => Math.Abs(Last(song) - 0.06f) < 1e-6));
         Assert.False(song.Failed);
