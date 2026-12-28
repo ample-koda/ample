@@ -53,6 +53,10 @@ internal sealed record AssistantTaskSnapshot(
     public Dictionary<string, string?> Written { get; init; } = new(StringComparer.Ordinal);
     public string[] IncludedPaths { get; init; } = [];
 
+    /// <summary>What the Accept that was busy wrote or was going to write; empty in a record of an older version.</summary>
+    public AcceptWrite[] Writing { get; init; } = [];
+    public Dictionary<string, string> Settled { get; init; } = new(StringComparer.Ordinal);
+
     /// <summary>Set while Accept writes the files: a task that is read back with it set was interrupted half way, and the files are put back (issue 197).</summary>
     public bool Applying { get; init; }
     public string? SongBefore { get; init; }
@@ -284,6 +288,8 @@ internal sealed class AssistantSessionStore
             Undo = new(task.Undo, StringComparer.Ordinal),
             Written = new(task.Written, StringComparer.Ordinal),
             IncludedPaths = [.. task.IncludedPaths],
+            Writing = [.. task.Writing],
+            Settled = new(task.Settled, StringComparer.Ordinal),
             Applying = task.Applying,
             AcceptedChanges = [.. task.AcceptedChanges],
             SongBefore = task.SongBefore,

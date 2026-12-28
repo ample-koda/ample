@@ -234,6 +234,15 @@ public sealed class AiProposalFilesTests
         saved.Undo["notes.txt"] = "original text";
         saved.Undo["created.txt"] = null;
         saved.IncludedPaths.Add("samples/kick.wav");
+        if (applying)
+        {
+            saved.Undo.Clear();
+            saved.IncludedPaths.Clear();
+            saved.Writing.Add(new AcceptWrite("notes.txt", "original text", AcceptRecovery.HashOfText("half applied text"), false));
+            saved.Writing.Add(new AcceptWrite("created.txt", null, AcceptRecovery.HashOfText("new file"), false));
+            saved.Writing.Add(new AcceptWrite("samples/kick.wav", null, AcceptRecovery.HashOfText("bytes"), true));
+        }
+
         store.SaveTask(saved);
         return saved;
     }

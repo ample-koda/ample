@@ -72,7 +72,7 @@ public sealed class AiProposedMoveTests : IAsyncLifetime
 
         // undo puts it back, the reference too
         MethodInfo undo = typeof(AiService).GetMethod("UndoMovesAsync", BindingFlags.NonPublic | BindingFlags.Instance)!;
-        await (Task)undo.Invoke(session.Ai, [task, CancellationToken.None])!;
+        await (Task)undo.Invoke(session.Ai, [task, task.Moves, CancellationToken.None])!;
         Assert.True(File.Exists(Path.Combine(folder, "sounds", "kick.wav")));
         Assert.Contains("file sounds/kick.wav", File.ReadAllText(Path.Combine(folder, "other.amplet")), StringComparison.Ordinal);
     }

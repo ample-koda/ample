@@ -7,7 +7,8 @@ namespace Ample.Server;
 /// <param name="Kind">sound, notes, score or picture; empty when Accept leaves the file out.</param>
 /// <param name="Bytes">How large it is.</param>
 /// <param name="Sha256">Its content: Accept writes only what was shown.</param>
-internal sealed record StagedFile(string Path, string Kind, long Bytes, string Sha256)
+/// <param name="Taken">The project has a file with this name and another content, so it cannot be accepted.</param>
+internal sealed record StagedFile(string Path, string Kind, long Bytes, string Sha256, bool Taken = false)
 {
     /// <summary>
     /// What a file is when Accept may write it, else an empty text. The types are the ones the tools of the assistant make or copy (<c>ample_sample_set_add</c>, a tracker import,

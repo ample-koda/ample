@@ -349,7 +349,16 @@ public sealed class AiSavedTaskTests : IAsyncLifetime
     [InlineData(true)]
     public async Task An_accept_that_was_interrupted_here_is_put_back_also_when_the_stop_came_between_the_two_writes(bool betweenTheWrites)
     {
-        AiTask task = Own(t => { t.ThreadId = "thread"; t.Applying = true; t.Undo["song.amplet"] = "my own song\n"; t.Undo["new.amplet"] = null; }, "ready");
+        // as an older version wrote it: no hashes, and what the proposal made of the files stands in the proposal itself
+        AiTask task = Own(
+            t =>
+            {
+                (t.ThreadId, t.Applying) = ("thread", true);
+                (t.Undo["song.amplet"], t.Undo["new.amplet"]) = ("my own song\n", null);
+                t.Changes.Add(new AiChange { Path = "song.amplet", Before = "my own song\n", After = "half applied" });
+                t.Changes.Add(new AiChange { Path = "new.amplet", After = "new" });
+            },
+            "ready");
         if (betweenTheWrites)
         {
             // the next record was announced and never written
