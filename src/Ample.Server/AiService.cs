@@ -4007,6 +4007,7 @@ Answer in English, whatever language the question is in, unless the user asks fo
             ClearBuildOutput(task);
             task.BuildStatus = "pending";
             task.BuildMessage = string.Empty;
+            // fire-and-forget-ok: BuildCheckAsync keeps what goes wrong as the state of the proposal
             _ = Task.Run(async () => { await BuildCheckAsync(task).ConfigureAwait(false); });
         }
 
@@ -4045,7 +4046,7 @@ Answer in English, whatever language the question is in, unless the user asks fo
         TaskFiles.Budget budget = new(TaskFiles.MaxCopyBytes);
         foreach (StagedFile file in staged)
         {
-            string to = Path.Combine(stage, file.Path.Replace('/', Path.DirectorySeparatorChar));
+            string to = Ample.Audio.Engine.EngineFiles.Resolve(stage, file.Path);
             File.Delete(to);   // a copy of a file of the project with the same name: what is heard is the proposal
             CopyReviewed(task, file, to, budget);
         }
