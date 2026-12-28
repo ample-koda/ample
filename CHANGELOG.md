@@ -128,6 +128,10 @@ fixed only from this release on.
 - Undo and Redo show at once, and Escape and the F keys do what the menu says
   in every window.
 - The web Studio fits a phone again, with one row of buttons at the top.
+- The Windows Studio under Wine sounds when you play the keys, also with small
+  buffers or exclusive mode chosen, which Wine does not have.
+- A control lane that is chosen in the arrangement stays chosen when the song
+  changes.
 
 ## 0.3.2 (24 December 2026)
 

@@ -25,7 +25,9 @@ public sealed class AudioDeviceFactAttribute : FactAttribute
         if (!HasOutput()) Skip = "no sound device on this machine";
     }
 
-    private static bool HasOutput()
+    /// <summary>Asks for a device to play on.</summary>
+    /// <returns>True when there is one.</returns>
+    internal static bool HasOutput()
     {
         try
         {
@@ -36,6 +38,16 @@ public sealed class AudioDeviceFactAttribute : FactAttribute
         {
             return false;
         }
+    }
+}
+
+/// <summary>The same for a test with rows.</summary>
+public sealed class AudioDeviceTheoryAttribute : TheoryAttribute
+{
+    /// <summary>Initializes a new instance of the <see cref="AudioDeviceTheoryAttribute"/> class.</summary>
+    public AudioDeviceTheoryAttribute()
+    {
+        if (!AudioDeviceFactAttribute.HasOutput()) Skip = "no sound device on this machine";
     }
 }
 

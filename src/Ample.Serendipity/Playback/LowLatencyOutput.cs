@@ -258,7 +258,8 @@ internal sealed class LowLatencyOutput : IWavePlayer
         IMMDeviceEnumerator devices = Enumerator();
         try
         {
-            Check(devices.GetDevice(deviceId, out IMMDevice device));
+            Check(devices.GetDevice(deviceId, out nint found));
+            IMMDevice device = Own<IMMDevice>(found);
             try
             {
                 Check(device.Activate(typeof(IAudioClient3).GUID, ClassContextAll, 0, out object made));
@@ -280,13 +281,20 @@ internal sealed class LowLatencyOutput : IWavePlayer
     private static IMMDeviceEnumerator Enumerator()
     {
         Check(NativeMethods.CoCreateInstance(EnumeratorClass, 0, ClassContextAll, typeof(IMMDeviceEnumerator).GUID, out nint made));
+        return Own<IMMDeviceEnumerator>(made);
+    }
+
+    // takes over a reference as an object of our own. A device can be the same object for everybody who asks (in Wine it is), and .NET then has one object for it that NAudio
+    // holds too: letting that one go for good broke the device of the caller
+    private static T Own<T>(nint reference)
+    {
         try
         {
-            return (IMMDeviceEnumerator)Marshal.GetUniqueObjectForIUnknown(made);
+            return (T)Marshal.GetUniqueObjectForIUnknown(reference);
         }
         finally
         {
-            Marshal.Release(made);
+            Marshal.Release(reference);
         }
     }
 
@@ -395,7 +403,7 @@ internal sealed class LowLatencyOutput : IWavePlayer
         int GetDefaultAudioEndpoint(int flow, int role, out IMMDevice device);
 
         [PreserveSig]
-        int GetDevice([MarshalAs(UnmanagedType.LPWStr)] string id, out IMMDevice device);
+        int GetDevice([MarshalAs(UnmanagedType.LPWStr)] string id, out nint device);
     }
 
     [ComImport]

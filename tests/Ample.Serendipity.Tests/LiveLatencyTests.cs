@@ -278,6 +278,46 @@ public sealed class LiveLatencyTests
         Assert.NotEmpty(devices.EnumerateAudioEndPoints(DataFlow.Render, DeviceState.Active));   // the list still works
     }
 
+    // in Wine every GetDevice gives the same object: the output let go of the one the Studio still held, and the keys stayed silent
+    [AudioDeviceTheory]
+    [InlineData(LiveLatencyChoices.Small)]
+    [InlineData(LiveLatencyChoices.Exclusive)]
+    [InlineData(LiveLatencyChoices.Safe)]
+    public void Live_playing_opens_in_every_mode_also_where_the_device_refuses_small_buffers(string mode)
+    {
+        using StudioAudioOutput output = StudioAudioOutput.ForTests();
+        output.SilentDevice = true;
+        output.LiveLatency = mode;
+        Assert.NotNull(output.BeginLive());
+        Assert.True(output.IsOpen);
+        output.EndLive();
+        Assert.NotNull(output.BeginLive());   // and again
+    }
+
+    [AudioDeviceFact]
+    public void The_device_of_another_owner_lives_on_after_the_low_latency_output()
+    {
+        using MMDevice held = AudioDevices.Open(null);
+        using AudioClient probe = held.AudioClient;
+        WaveFormat format = WaveFormat.CreateIeeeFloatWaveFormat(probe.MixFormat.SampleRate, probe.MixFormat.Channels);
+        using (LowLatencyOutput output = new(held.ID, new LatencyStep(OutputShare.Shared, 10)))
+        {
+            _ = Record.Exception(() => output.Init(new SilenceProvider(format)));   // a refused step lets go of the device too
+        }
+
+        Assert.NotEmpty(held.ID);
+        using AudioClient next = held.AudioClient;
+    }
+
+    // holds the rule on a machine without a sound device, and on Windows, where nothing may be seen of a break
+    [Fact]
+    public void A_device_that_is_let_go_for_good_is_an_object_of_our_own()
+    {
+        string source = File.ReadAllText(Path.Combine(global::Ample.Testing.RepoRoot.Folder, "src", "Ample.Serendipity", "Playback", "LowLatencyOutput.cs"));
+        Assert.Contains("int GetDevice([MarshalAs(UnmanagedType.LPWStr)] string id, out nint device);", source, StringComparison.Ordinal);
+        Assert.Contains("IMMDevice device = Own<IMMDevice>(found);", source, StringComparison.Ordinal);
+    }
+
     [ExclusiveDeviceFact]
     public void After_exclusive_mode_the_device_is_free_at_once()
     {
