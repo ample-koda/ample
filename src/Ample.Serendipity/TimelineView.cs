@@ -171,8 +171,16 @@ public sealed partial class TimelineView : FrameworkElement
         }
 
         if (dragging is { } d && (d.Lane >= lanes.Count || lanes[d.Lane].Name != d.Block || d.Part >= lanes[d.Lane].Parts.Count)) dragging = null;
-        if (SelectedBlock is not null && lanes.All(l => l.Name != SelectedBlock) && !controls.Contains(SelectedBlock)) Select(null, -1);
-        else if (SelectedBlock is not null && lanes.First(l => l.Name == SelectedBlock).Parts.Count <= selectedPart) selectedPart = -1;
+        if (SelectedBlock is { } block)
+        {
+            if (lanes.Find(l => l.Name == block) is { } lane)
+            {
+                if (lane.Parts.Count <= selectedPart) selectedPart = -1;
+            }
+            else if (controls.Contains(block)) selectedPart = -1;   // the lane of a control has no clips
+            else Select(null, -1);
+        }
+
         ClampScroll();
         InvalidateVisual();
     }
@@ -700,8 +708,7 @@ public sealed partial class TimelineView : FrameworkElement
         int lane = LaneAt(at.Y);
         if (at.X < HeaderWidth)
         {
-            Select(lane >= 0 ? lanes[lane].Name : ControlAt(at.Y), -1);   // a control lane selects its block too
-            InvalidateVisual();
+            PressHeader(at.Y);
             return;
         }
 
@@ -997,6 +1004,15 @@ public sealed partial class TimelineView : FrameworkElement
         IEnumerable<((int Lane, int Part) Item, Rect Box)> candidates = direction is NavDirection.Left or NavDirection.Right ? boxes.Where(b => b.Item.Lane == now.Lane) : boxes;
         if (KeyboardNav.Nearest(candidates.Select(b => (((int Lane, int Part)?)b.Item, b.Box)), from, direction) is { } target) ChooseClip(target);
         return true;
+    }
+
+    /// <summary>Chooses the block of the lane whose name was pressed; the lane of a control too.</summary>
+    /// <param name="y">Where it was pressed.</param>
+    internal void PressHeader(double y)
+    {
+        int lane = LaneAt(y);
+        Select(lane >= 0 ? lanes[lane].Name : ControlAt(y), -1);
+        InvalidateVisual();
     }
 
     private void ChooseClip((int Lane, int Part)? clip)
