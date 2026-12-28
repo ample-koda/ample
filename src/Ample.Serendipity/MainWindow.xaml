@@ -172,6 +172,8 @@
             <MenuItem Header="_Song Log" Click="ViewSongLogClick" local:Hint.Text="What the song itself reported in the last build" />
             <MenuItem Header="_Debug" Click="DebugWindowClick" local:Hint.Text="Values and calls where the build stopped" />
             <Separator />
+            <MenuItem Header="Pat_terns" IsCheckable="True" Click="PanelMenuClick" Tag="panel:patterns"
+                      AutomationProperties.AutomationId="ViewPatterns" local:Hint.Text="The strum of the chosen guitar, as big steps" />
             <MenuItem Header="Ke_yboard" IsCheckable="True" Click="PanelMenuClick" Tag="panel:keyboard"
                       AutomationProperties.AutomationId="ViewKeyboard" local:Hint.Text="Piano keys to click, and recording what you play" />
             <Separator />

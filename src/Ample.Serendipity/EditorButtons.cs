@@ -287,6 +287,18 @@ public static class EditorButtons
         app.Resources[typeof(ToggleButton)] = Make("ToggleButton", Colours(Plain, look), appToggle);
     }
 
+    /// <summary>
+    /// Gives a key the Studio's own style, where what is on shows it in the colour of the theme (under AMPLE Metal a line of light), and not the
+    /// look of the project, where it only sinks in.
+    /// </summary>
+    /// <param name="key">A button or a toggle button.</param>
+    internal static void OwnKey(ButtonBase key)
+    {
+        ArgumentNullException.ThrowIfNull(key);
+        if (Application.Current is not { } app) return;
+        if ((key is ToggleButton ? appToggle ?? app.Resources[typeof(ToggleButton)] as Style : appButton ?? app.Resources[typeof(Button)] as Style) is { } own) key.Style = own;
+    }
+
     /// <summary>The style of the main button of a bar (one per bar: the action used most).</summary>
     /// <param name="look">A name of <see cref="ProjectLooks.All"/>.</param>
     /// <returns>The style.</returns>

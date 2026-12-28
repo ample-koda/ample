@@ -84,9 +84,16 @@ public sealed partial class SongDocument
     /// <param name="pattern">The pattern.</param>
     internal void ChoosePattern(string block, string pattern) => StepEditors.Choose(Path + "\n" + block, pattern);
 
-    /// <summary>Opens the patterns view of a drums or guitar block (I2).</summary>
+    /// <summary>Raised to show the strum of a guitar in the Patterns panel of the window.</summary>
+    internal event Action<string>? StrumRequested;
+
+    /// <summary>Opens the patterns of a block: a guitar in the Patterns panel under the song, drums in the window with their rack (I2).</summary>
     /// <param name="block">The block.</param>
-    public void OpenPatternsView(string block) => OpenEditor("patterns\n" + block, () => new PatternsViewWindow(this, block));
+    public void OpenPatternsView(string block)
+    {
+        if (Parsed?.Blocks.FirstOrDefault(b => b.Name == block)?.Type == "guitar") StrumRequested?.Invoke(block);
+        else OpenEditor("patterns\n" + block, () => new PatternsViewWindow(this, block));
+    }
 
     private readonly Dictionary<string, IReadOnlyList<CardFaceItem>> cardFaces = new(StringComparer.Ordinal);
     private readonly Dictionary<string, BlockNode> cardBlocks = new(StringComparer.Ordinal);

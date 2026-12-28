@@ -61,6 +61,8 @@ fixed only from this release on.
   and curves on the level and the pan of one input.
 - **Piano roll.** A strip of tools, notes over a bar line, triplets, notes of
   other clips in grey, and the same keys in both Studios.
+- **Patterns panel** (Windows Studio). The strum of the chosen guitar as big
+  steps beside the mixer, with its patterns and the sections of the song.
 - **Packages.** `ample tx export`, `info`, `check` and `import` work without a
   server, and Remix opens an `.ampletx`. A package brings its `.sfz` maps, its
   samples and the settings of its plugins. An import goes in whole or not at

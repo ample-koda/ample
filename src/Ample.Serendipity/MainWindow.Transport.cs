@@ -244,6 +244,7 @@ public partial class MainWindow
         // song-clock-ok: the box shows and changes the tempo of the composition line, and says when the song has more
         Tempo.Show(project?.Tempo ?? 120, project?.Timeline?.Entries.Any(e => !e.IsMeter) == true, why);
         ShowSongFacts(song);
+        FollowStrum(song);
     }
 
     // a block was opened that has no window: its values are in Properties, and the keyboard goes there
