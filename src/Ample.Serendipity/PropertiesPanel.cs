@@ -573,6 +573,7 @@ public sealed partial class PropertiesPanel : UserControl
     {
         rowParts.Clear();
         turns.Clear();
+        ForgetTwins();
         if (template is null || block is null) return;
         string filter = search.Text.Trim();
         sectionSearch = filter;
@@ -971,6 +972,7 @@ public sealed partial class PropertiesPanel : UserControl
         {
             Song = project,
             Input = target.InputPeaks(name),   // the sound that comes in, after a build (F9: rewind, denoise, chop)
+            Turned = PanelTurned,
             Audition = (parameter, value) => FuseChainHost.Preview(name, parameter, value),   // F4: a knob is heard while it turns when the block runs live
             LiveMeter = () => FuseChainHost.Meter(name),
             AuditionMany = values => FuseChainHost.PreviewMany(name, values),   // a handle that moves two parameters is heard as one change
@@ -994,6 +996,7 @@ public sealed partial class PropertiesPanel : UserControl
             InputAudio = () => target.InputAudioAsync(name),   // F9: the sung pitch of the autotune
         };
         if (EffectPanels.Build(context) is not { } panel) return row;
+        panelKnobs.AddRange(FindKnobs(panel).Where(k => k.Learn?.Block == name));
         foreach (Knob knob in FindKnobs(panel).Where(k => k.Learn is not null))
         {
             string parameter = knob.Learn!.Name;
@@ -1560,6 +1563,8 @@ public sealed partial class PropertiesPanel : UserControl
                 {
                     FuseChainHost.Preview(blockName, p.Name, now);   // heard while it is dragged when the block runs live (written on release)
                 }
+
+                RowTurned(p.Name, slider);
             };
             LearnHook? learn = SongLearn.For(target, blockName);
             void ShowLearned(double place, string text) => slider.Value = OptionValues.Judge(limits, text).Number ?? slider.Value;
@@ -1596,6 +1601,7 @@ public sealed partial class PropertiesPanel : UserControl
             line.Children.Add(slider);
             focus = number;
             bool turned = !gm && !unset && max - min <= MostTurned;
+            if (blockName == block) rowSliders[p.Name] = (slider, !unset);
             if (StudioMaterials.On && target is not null && turned) turns.Add(new Turn(
                 p.Name, isWritten, slider, () => Commit(slider.Value), v => heard.Moved(TextOf(OptionValues.NearestText(limits, v, decimals))), blockName,
                 v => TextOf(OptionValues.NearestText(limits, v, decimals)), OptionValues.RangeText(limits),

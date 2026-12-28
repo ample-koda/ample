@@ -3,14 +3,14 @@
 // mountRack draws it in any container; the window of F6 is one of them. @ample:rack
 import { api } from './api.js';
 import { ask, el, showMenu, toast, wireThingMenu } from './ui.js';
-import { S, activeDoc, build, edit, flat, notify, readOnly, select, songEdits, subscribe, viewOf } from './store.js';
+import { S, activeDoc, build, edit, flat, notify, readOnly, select, songEdits, subscribe, tplOf, viewOf } from './store.js';
 import { barBeats, stepsPerBar } from '../lib/meter.mjs';
 import { beatsOfBlock } from './song-time.js';
 import { derivePlaylist, kindOf } from '../lib/playlist-model.mjs';
 import { sourceTypes } from '../lib/playlist-edits.mjs';
 import { laneWords, stripCount } from '../lib/mixer-strips.mjs';
 import { MOST_INPUTS } from '../lib/mix-channels.mjs';
-import { drumPattern, patternPlace, rackRows, visibleRows, withLength, withSteps } from '../lib/rack-model.mjs';
+import { drumPattern, patternPlace, rackRows, visibleRows, withLength, withoutClip, withSteps } from '../lib/rack-model.mjs';
 import { blockVersion, songVersion } from '../lib/drum-grid.mjs';
 import { beatOf, formatDrums, gridWidth, parseDrums, stepsOfBlock } from '../lib/stepseq-model.js';
 import { MAIN, NAME, addPattern, formatPatterns, parsePatterns, parseSong, setGrid, uniqueName } from '../lib/pattern-model.mjs';
@@ -339,7 +339,7 @@ export function mountRack(host) {
     const clip = row.clip, text = row.kind === 'channel' ? row.text : clip ? notesOf(clip) : '';
     if (row.kind === 'sound' && !clip) {
       const n = nodeOf(row.block), file = act.sequenceFile(n);
-      return el('span', { className: 'rack-notes empty', textContent: file || 'No notes: this block makes its own sound' });
+      return el('span', { className: 'rack-notes empty', textContent: file || withoutClip(n, tplOf(n), flat().links) });
     }
     const n = clip ? nodeOf(clip) : null;
     const bars = row.kind === 'channel' ? row.bars : Math.max(1, ...[...String(text).matchAll(/(?:^|\s|")(\d+):/g)].map((m) => Number(m[1])).slice(0, 4000));

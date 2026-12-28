@@ -132,6 +132,9 @@ fixed only from this release on.
 - A sound file that starts later in a song plays on time while you listen, and
   the limiter of the master is right after a jump.
 - Another tempo or meter is heard at once while a song plays live.
+- The values of an effect follow each other while a knob is turned: the knob, the
+  list and the curve. A long value under a small knob is readable in full, and in
+  the channel rack a sound without notes says where its notes come from.
 - The channel rack, the sequencer and the piano roll no longer lose steps,
   bends, pan or ties when a note is drawn or a page is loaded again.
 - Undo and Redo show at once, and Escape and the F keys do what the menu says

@@ -40,6 +40,12 @@ public sealed record EffectPanelContext(
     /// </summary>
     public Func<string, string, bool>? Audition { get; init; }
 
+    /// <summary>
+    /// Gets what hears that a control of the panel moved, before the change is written, so that the other controls of the same parameters show it: the values, and the
+    /// knob that moved (null: a handle of the plot).
+    /// </summary>
+    internal Action<IReadOnlyList<(string Name, string Value)>, Knob?>? Turned { get; init; }
+
     /// <summary>Gets the live meter of the block in the chain that plays (<c>FuseChainHost.Meter</c>), asked again while the panel is shown; null for no meter row.</summary>
     public Func<Playback.BlockMeter?>? LiveMeter { get; init; }
 
@@ -174,6 +180,11 @@ public static partial class EffectPanels
             foreach (EffectPlot plot in PlotsIn(body)) plot.HandleMoved += () => AuditionDrag(context, live);
         }
 
+        if (context.Turned is { } turned)
+        {
+            foreach (EffectPlot plot in PlotsIn(body)) plot.HandleMoved += () => turned(Changed(context.Values, live), null);
+        }
+
         if (context.PlayBlock is { } play && context.Type is "autotune" or "chop" or "denoise" or "rewind" or "vocoder")
         {
             // F9: the play bar of a special panel: the block on its own as it is built, and Live through the live chain when it can run live
@@ -300,6 +311,14 @@ public static partial class EffectPanels
             OptionFadeLook.Moved(knob, fade);
             live[name] = Valid(v);
             c.Audition?.Invoke(name, live[name]);   // heard at once when the block runs live in the chain that plays
+            moved?.Invoke();
+            c.Turned?.Invoke([(name, live[name])], knob);
+        };
+        knob.Followed += v =>
+        {
+            string now = Valid(v);
+            if (live.GetValueOrDefault(name) == now) return;   // the handle of the plot wrote it here itself
+            live[name] = now;
             moved?.Invoke();
         };
         knob.Committed += v =>

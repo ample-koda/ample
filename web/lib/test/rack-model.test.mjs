@@ -6,7 +6,7 @@ import { isSound, trackOf } from '../route-targets.mjs';
 import { documentOf, graphOf, templates } from './twin-graph.mjs';
 import { formatDrums, parseDrums } from '../stepseq-model.js';
 import { parseSeq } from '../seq-model.mjs';
-import { drumPattern, patternPlace, rackDrop, rackRows, visibleRows, withLength, withSteps } from '../rack-model.mjs';
+import { drumPattern, patternPlace, rackDrop, rackRows, visibleRows, withLength, withoutClip, withSteps } from '../rack-model.mjs';
 
 // the sounds and strips of every shared case are held below; the steps go through the whole page in spec-tests/parity/nectar-rack.spec.ts; here the rows are made of a small model by hand
 const song = (blocks) => ({
@@ -119,3 +119,11 @@ for (const { name, song: lines, rows: wanted } of JSON.parse(fs.readFileSync(new
     assert.deepEqual(said, wanted.filter((r) => /^(block|notes|sound) /.test(r)));
   });
 }
+
+test('a sound without a clip says what it is in a few words', () => {
+  const synth = { inputs: [{ name: 'notes', type: 'midi' }] }, wire = { to: 's', inName: 'notes', from: 'arp' };
+  assert.equal(withoutClip({ id: 's' }, synth, []), 'No notes yet');
+  assert.equal(withoutClip({ id: 's' }, synth, [{ ...wire, disabled: true }]), 'No notes yet');
+  assert.equal(withoutClip({ id: 's' }, synth, [wire]), 'Notes from arp');
+  assert.equal(withoutClip({ id: 's' }, { inputs: [] }, []), 'Makes its own sound');
+});

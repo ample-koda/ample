@@ -902,7 +902,8 @@ public sealed partial class SongDocument
         {
             if (row.Kind == RackRowKind.Channel) return row.Text.Length == 0 ? "no notes in this pattern" : "a formula: open the sequencer";
             if (row.Clip is { } clip) return StudioMaterials.On && !song.NoteArtKnown(row.Block) ? string.Empty : $"No notes known yet in {clip}: the build makes them";
-            return shownOf?.Blocks.FirstOrDefault(b => b.Name == row.Block) is { } node && PlaylistEditors.FileOf(node) is { Length: > 0 } file ? file : "No notes: this block makes its own sound";
+            if (shownOf?.Blocks.FirstOrDefault(b => b.Name == row.Block) is not { } node) return string.Empty;
+            return PlaylistEditors.FileOf(node) is { Length: > 0 } file ? file : ChannelRackSong.WithoutClip(node, song.Spec);
         }
 
         /// <inheritdoc/>
