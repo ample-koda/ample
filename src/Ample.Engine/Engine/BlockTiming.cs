@@ -1,3 +1,4 @@
+using System.Buffers.Binary;
 using Ample.Audio.Engine;
 using Ample.Language;
 
@@ -141,23 +142,44 @@ internal static class BlockTiming
     /// <returns>The frames; below 0 when the bar lies before the range.</returns>
     internal static long Offset(int origin, BarRange range, SongClock clock) => clock.BarStart(origin) - clock.BarStart(range.FirstBar);
 
+    /// <summary>
+    /// The samples are moved as bytes, 16-bit and float, so nothing is rounded and no channel is unpacked (MEM-3). A take that has the frames wanted already,
+    /// as every input of a song with a tail, is given back itself: the readers of an input never write into it.
+    /// </summary>
     private static byte[] PlaceAt(byte[] audio, long offset, int wanted)
     {
-        if (FloatTake.Is(audio))
+        bool floats = FloatTake.Is(audio);
+        int rate, frames, start = 44;
+        bool stereo;
+        if (floats)
         {
-            // a float take (ample 2) stays float: placing it moves samples, it does not round them
-            (float[] left, float[] right, bool stereo, int floatRate) = FloatTake.Decode(audio);
-            return FloatTake.Encode(PlaceSamples(left, offset, wanted), stereo ? PlaceSamples(right, offset, wanted) : null, floatRate);
+            FloatTake.FloatView view = new(audio);
+            (stereo, rate, frames, start) = (view.Stereo, view.SampleRate, view.Frames, FloatTake.Data(audio).Start);
+        }
+        else if (ChannelAudio.IsStereo(audio))
+        {
+            (stereo, rate) = (true, StereoWav.SampleRate(audio));
+            (start, frames) = StereoWav.Data(audio);
+        }
+        else
+        {
+            (stereo, rate, frames) = (false, Wav.SampleRate(audio), Wav.Frames(audio));
         }
 
-        if (ChannelAudio.IsStereo(audio))
-        {
-            (StereoBuffer buffer, int sampleRate) = ChannelAudio.Decode(audio);
-            return StereoWav.Encode(new StereoBuffer(PlaceSamples(buffer.Left, offset, wanted), PlaceSamples(buffer.Right, offset, wanted)), sampleRate);
-        }
-        (short[] samples, int rate) = Wav.Decode(audio);
-        return Wav.Encode(PlaceSamples(samples, offset, wanted), rate);
+        byte[] Header(int length) => floats ? FloatTake.Header(length, stereo, rate) : stereo ? StereoWav.Header(length, rate) : Wav.Header(length, rate);
+        int align = (floats ? 4 : 2) * (stereo ? 2 : 1);
+        if (offset == 0 && frames == wanted && start == 44 && audio.Length == 44 + ((long)wanted * align) && HasHeader(audio, Header(0))) return audio;
+        byte[] placed = Header(wanted);
+        int source = (int)Math.Min(frames, Math.Max(0, -offset)), target = (int)Math.Min(wanted, Math.Max(0, offset));
+        int count = Math.Min(frames - source, wanted - target);
+        if (count > 0) audio.AsSpan(start + (source * align), count * align).CopyTo(placed.AsSpan(44 + (target * align)));
+        return placed;
     }
+
+    // whether a take has the header our own writer gives its length: the one of an empty take, with the two sizes of this one
+    private static bool HasHeader(byte[] audio, byte[] empty) =>
+        audio.AsSpan(0, 4).SequenceEqual(empty.AsSpan(0, 4)) && audio.AsSpan(8, 32).SequenceEqual(empty.AsSpan(8, 32))
+        && BinaryPrimitives.ReadInt32LittleEndian(audio.AsSpan(4)) == audio.Length - 8 && BinaryPrimitives.ReadInt32LittleEndian(audio.AsSpan(40)) == audio.Length - 44;
 
     /// <summary>
     /// The same as <see cref="Place(byte[], int, BarRange, int)"/> for a WAV that is read from a stream: only the frames of the range are read and kept,
@@ -252,15 +274,5 @@ internal static class BlockTiming
             if (read == 0) throw new EndOfStreamException();
             bytes -= read;
         }
-    }
-
-    private static T[] PlaceSamples<T>(T[] samples, long offset, int wanted)
-    {
-        T[] placed = new T[wanted];
-        int source = (int)Math.Min(samples.Length, Math.Max(0, -offset));
-        int target = (int)Math.Min(placed.Length, Math.Max(0, offset));
-        int count = Math.Min(samples.Length - source, placed.Length - target);
-        if (count > 0) samples.AsSpan(source, count).CopyTo(placed.AsSpan(target));
-        return placed;
     }
 }

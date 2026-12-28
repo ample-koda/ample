@@ -938,9 +938,9 @@ public sealed partial class BuildEngine(Takebank bank, SpecData spec, Guid proje
         foreach (TakeDataRef data in whole.Data)
         {
             await using Stream read = bank.OpenData(data.DataId);
-            using MemoryStream copy = new();
-            await read.CopyToAsync(copy, cancellationToken).ConfigureAwait(false);
-            outputs.Add((data.Role, new MemoryStream(MasterTail.Cut(copy.ToArray(), songEnd))));
+            byte[] take = await ReadAllAsync(read).ConfigureAwait(false);   // the bytes the takebank holds or decodes, without a copy of them (MEM-3)
+            byte[] cut = MasterTail.Cut(take, songEnd);
+            outputs.Add((data.Role, new MemoryStream(cut, 0, cut.Length, false, true)));   // its buffer is visible: packed straight, no plain file first
         }
 
         TakeTicket ticket = await bank.BeginAsync(plan, cancellationToken).ConfigureAwait(false);
