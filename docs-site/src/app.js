@@ -123,7 +123,7 @@ and a mixer has up to 512 inputs (it was 16).</td></tr>
 <tr><td><a href="#/blocks/sequencer"><code>swing 30%</code></a></td>
 <td>New in 0.4.0: swing for a whole sequencer, or for one channel with <code>swing=30</code>.</td></tr>
 <tr><td><a href="#/learn/ample/language/versions"><code>ample 3</code></a></td><td>New in 0.3.0: the language version of that release.
-<code>ample migrate &lt;file&gt; --write</code> (or the quick fix "Migrate to ample 3 (sound stays)") converts an older song and writes the
+<code>ample migrate &lt;file&gt; --write</code> (or the quick fix "Migrate to ample 4 (sound stays)") converts an older song and writes the
 legacy words that keep its sound, such as <code>math ample-legacy-v0.2.2</code>. A file without <code>ample N</code> is <code>AMP1118</code>.</td></tr>
 <tr><td><a href="#/learn/ample/language/float-takes"><code>takes float</code></a></td>
 <td>New in 0.3.0: in ample 3 the takes of every block with a float path are stored as floats.

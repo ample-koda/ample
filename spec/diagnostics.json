@@ -444,9 +444,9 @@
       "code": "AMP1118",
       "severity": "error",
       "title": "No AMPLE version stated",
-      "explanation": "The composition line must say which AMPLE version the song was written for (ample 3). A song without it does not build. The first quick fix is \"Migrate to ample 3 (sound stays)\" (ample migrate does the same). The second, \"Add ample 3 (sound may change)\", only writes the current version: a very old .amplet file, written before songs stated a version, was read as ample 1, so that fix can change its sound. In a component file the first fix is the migration (the changes of the steps written into the calls of the process, then ample 3); when the migration is refused the first fix writes ample 1 (sound stays). The second is always ample 3 (sound may change).",
+      "explanation": "The composition line must say which AMPLE version the song was written for (ample 4). A song without it does not build. The first quick fix is \"Migrate to ample 4 (sound stays)\" (ample migrate does the same). The second, \"Add ample 4 (sound may change)\", only writes the current version: a very old .amplet file, written before songs stated a version, was read as ample 1, so that fix can change its sound. In a component file the first fix is the migration (the changes of the steps written into the calls of the process, then ample 4); when the migration is refused the first fix writes ample 1 (sound stays). The second is always ample 4 (sound may change).",
       "wrongExample": "composition \"x\" { tempo 100  master-seed 1 }",
-      "rightExample": "composition \"x\" { ample 3  tempo 100  master-seed 1 }",
+      "rightExample": "composition \"x\" { ample 4  tempo 100  master-seed 1 }",
       "since": "1.0",
       "retired": false,
       "stage": "static"
@@ -5130,10 +5130,10 @@
     {
       "code": "AMP1150",
       "severity": "info",
-      "title": "Written for ample 2, blocks read differently now",
-      "explanation": "The song states ample 2 and some of its blocks read differently in the current version (in ample 3 a delay-llama keeps its peaks clean; ample 2 bent them with a soft knee). The song plays as it did. The quick fix migrates it: it writes the old reading into those blocks (limit ample-legacy-v0.2.2) and states the version. An ample 2 song is not a mistake, so this is a note, not a warning.",
+      "title": "Written for an older ample, blocks read differently now",
+      "explanation": "The song states ample 2 or 3 and some of its blocks read differently in the current version, ample 4 (from ample 3 on a delay-llama keeps its peaks clean; ample 2 bent them with a soft knee). The song plays as it did. The quick fix migrates it: it writes the old reading into those blocks (limit ample-legacy-v0.2.2) and states the version. An ample 2 or 3 song is not a mistake, so this is a note, not a warning.",
       "wrongExample": "composition \"x\" { ample 2  tempo 100  master-seed 1 }\n\ndelay-llama v at 1 for 1 {\n  gain -6 dB\n}",
-      "rightExample": "composition \"x\" { ample 3  tempo 100  master-seed 1 }\n\ndelay-llama v at 1 for 1 {\n  limit ample-legacy-v0.2.2\n  gain -6 dB\n}",
+      "rightExample": "composition \"x\" { ample 4  takes 16  tempo 100  master-seed 1 }\n\ndelay-llama v at 1 for 1 {\n  limit ample-legacy-v0.2.2\n  gain -6 dB\n}",
       "since": "3.0",
       "retired": false,
       "stage": "static"

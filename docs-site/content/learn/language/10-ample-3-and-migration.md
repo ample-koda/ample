@@ -56,8 +56,8 @@ Migrating writes the old reading into every block it changes, so the song sounds
 
 The quick fixes of `AMP1118`, in this order:
 
-1. **Migrate to ample 3 (sound stays)**: the legacy words and `ample 3`.
-2. **Add ample 3 (sound may change)**: only the line; a measured song changed from a peak of -9.6 to -1.0 dBFS this way.
+1. **Migrate to ample 4 (sound stays)**: the legacy words and `ample 4`.
+2. **Add ample 4 (sound may change)**: only the line; a measured song changed from a peak of -9.6 to -1.0 dBFS this way.
 
 For a very old file, write `ample 1`: it keeps its sound.
 
