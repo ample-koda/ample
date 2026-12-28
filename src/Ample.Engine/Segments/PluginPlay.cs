@@ -14,12 +14,12 @@ namespace Ample.Engine.Segments;
 /// <param name="owner">The running plugins of the song.</param>
 internal sealed class PluginPlay(string block, string key, IContinuousRun run, ContinuousRuns owner) : IDisposable
 {
-    // what is kept behind the last frame made: longer than the lead any reader asks (the pre-roll and the bars an echo or a reverb rings)
+    // what is kept behind the last frame made. One range can be longer (bars of a slow song, with the bars an echo rings before them): then more is kept
     private const int KeptSeconds = 60;
 
     private readonly Lock gate = new();
     private readonly int most = KeptSeconds * SegmentPlanner.Rate;
-    private float[] left = [], right = [];
+    private float[] left = [], right = [];   // rings: frame f lies at f % left.Length, for the frames from `first` to `made`
     private long first = -1, made, fed;
     private string? stopped;
     private bool closed;
@@ -60,7 +60,7 @@ internal sealed class PluginPlay(string block, string key, IContinuousRun run, C
             try
             {
                 if (first < 0 || from < first || from > made) Begin(request(), length, Math.Max(0, from - lead));
-                Extend(to, hears, check);
+                Extend(from, to, hears, check);
             }
             catch (AmpleException e)
             {
@@ -70,8 +70,10 @@ internal sealed class PluginPlay(string block, string key, IContinuousRun run, C
                 return null;
             }
 
-            int at = (int)(from - first), count = (int)(to - from);
-            return [left[at..(at + count)], right[at..(at + count)]];
+            float[][] range = [new float[to - from], new float[to - from]];
+            Copy(left, range[0], from, to, at => (int)(at - from));
+            Copy(right, range[1], from, to, at => (int)(at - from));
+            return range;
         }
     }
 
@@ -100,13 +102,13 @@ internal sealed class PluginPlay(string block, string key, IContinuousRun run, C
         Begins++;
     }
 
-    private void Extend(long to, Hears hears, Action check)
+    private void Extend(long from, long to, Hears hears, Action check)
     {
         int piece = run.BlockFrames, latency = run.LatencyFrames;
         long pieces = (to + latency - fed + piece - 1) / piece;
         if (made >= to || pieces <= 0) return;
         (float[]? input, float[]? keyed) = hears(fed, fed + (pieces * piece));
-        Room((int)Math.Max(0, fed + (pieces * piece) - latency - first));
+        Room(from, fed + (pieces * piece) - latency);
         for (long i = 0; i < pieces; i++)
         {
             check();   // between two pieces the run and what is kept agree, so a place that nobody wants any more is left here
@@ -114,10 +116,10 @@ internal sealed class PluginPlay(string block, string key, IContinuousRun run, C
             float[] sound = run.Play(input?[at..(at + (2 * piece))], keyed?[at..(at + (2 * piece))]);
             for (int f = 0; f < piece; f++)
             {
-                long frame = fed + f - latency - first;
-                if (frame < 0) continue;   // the delay of the plugin after a jump
-                left[frame] = sound[2 * f];
-                right[frame] = sound[(2 * f) + 1];
+                long frame = fed + f - latency;
+                if (frame < first) continue;   // the delay of the plugin after a jump, or what is not kept
+                int place = (int)(frame % left.Length);
+                (left[place], right[place]) = (sound[2 * f], sound[(2 * f) + 1]);
             }
 
             fed += piece;
@@ -125,16 +127,36 @@ internal sealed class PluginPlay(string block, string key, IContinuousRun run, C
         }
     }
 
-    // makes room for this many frames from `first` on; the oldest go when there are too many
-    private void Room(int frames)
+    // makes room up to a frame; the oldest frames go when there are too many, but never what is asked for from `from` on. A full ring is used again, so no memory is asked for
+    private void Room(long from, long end)
     {
-        int have = (int)(made - first), drop = Math.Max(0, Math.Min(have, frames - most));
-        if (drop == 0 && frames <= left.Length) return;
-        int size = Math.Max(frames - drop, Math.Min(2 * left.Length, most));
-        float[] l = new float[size], r = new float[size];
-        Array.Copy(left, drop, l, 0, have - drop);
-        Array.Copy(right, drop, r, 0, have - drop);
-        (left, right) = (l, r);
-        first += drop;
+        if (end <= first) return;
+        long wanted = Math.Min(end - first, Math.Max(most, end - from));
+        if (wanted > left.Length)
+        {
+            int size = checked((int)Math.Max(wanted, Math.Min(2L * left.Length, most)));
+            float[] l = new float[size], r = new float[size];
+            long keep = Math.Max(first, end - size);
+            if (keep < made)
+            {
+                Copy(left, l, keep, made, frame => (int)(frame % size));
+                Copy(right, r, keep, made, frame => (int)(frame % size));
+            }
+
+            (left, right) = (l, r);
+        }
+
+        first = Math.Max(first, end - left.Length);
+    }
+
+    // copies frames out of a ring, in the runs that lie together on both sides
+    private static void Copy(float[] ring, float[] target, long from, long to, Func<long, int> placeOf)
+    {
+        while (from < to)
+        {
+            int at = (int)(from % ring.Length), place = placeOf(from), run = (int)Math.Min(to - from, Math.Min(ring.Length - at, target.Length - place));
+            Array.Copy(ring, at, target, place, run);
+            from += run;
+        }
     }
 }
