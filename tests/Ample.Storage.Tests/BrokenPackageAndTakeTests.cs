@@ -61,11 +61,56 @@ public sealed class BrokenPackageAndTakeTests : IDisposable
     [Fact]
     public void A_body_that_is_no_base64_and_a_zip_that_is_no_zip_are_damaged_packages()
     {
-        TxPackage package = TxPackage.Open(Package("{}", Head.Replace("\"text\"", "\"base64\"", StringComparison.Ordinal)));
+        string path = Package("{}", Head.Replace("\"text\"", "\"base64\"", StringComparison.Ordinal).Replace("\"bodyBytes\":3", "\"bodyBytes\":5", StringComparison.Ordinal));
+        File.WriteAllText(path, File.ReadAllText(path).Replace("|a\n", "|a||\n", StringComparison.Ordinal));
+        TxPackage package = TxPackage.Open(path);
         Assert.Equal("AMP5421", Assert.Throws<AmpleException>(() => package.ReadBytes(package.Entries[0])).DiagnosticCode);
         string zip = Path.Combine(folder, "a.ampletx.zip");
         File.WriteAllText(zip, "no zip at all");
         Assert.Equal("AMP5421", Assert.Throws<AmpleException>(() => TxPackage.Unwrap(zip, folder)).DiagnosticCode);
+    }
+
+    // the head says one size and the body has another: refused before anything is read or written
+    [Theory]
+    [InlineData("text", 0, 3)]
+    [InlineData("text", 1, 5)]
+    [InlineData("text", 3, 3)]
+    [InlineData("text", -1, 3)]
+    [InlineData("text", long.MaxValue, 3)]
+    [InlineData("base64", 1, 1_000)]
+    [InlineData("base64", 4, 5)]
+    [InlineData("base64", -1, 5)]
+    [InlineData("base64", long.MaxValue, 5)]
+    public void A_size_that_does_not_belong_to_the_body_is_a_damaged_package(string encoding, long size, int body)
+    {
+        string head = Head.Replace("\"text\"", $"\"{encoding}\"", StringComparison.Ordinal).Replace("\"size\":2", $"\"size\":{size}", StringComparison.Ordinal)
+            .Replace("\"bodyBytes\":3", $"\"bodyBytes\":{body}", StringComparison.Ordinal);
+        string path = Package("{}", head);
+        File.WriteAllText(path, File.ReadAllText(path).Replace("|a\n", new string('A', body - 1) + "\n", StringComparison.Ordinal));
+        Assert.Contains("size", Assert.Throws<AmpleException>(() => TxPackage.Open(path)).Message, StringComparison.Ordinal);
+    }
+
+    // a body inside its bounds can still hold more than the size: reading stops there, so no more than the size is ever written
+    [Fact]
+    public void A_text_that_is_longer_than_it_says_is_not_written_past_its_size()
+    {
+        string path = Package("{}", Head.Replace("\"size\":2", "\"size\":100000", StringComparison.Ordinal).Replace("\"bodyBytes\":3", "\"bodyBytes\":200002", StringComparison.Ordinal));
+        File.WriteAllText(path, File.ReadAllText(path).Replace("|a\n", "|" + new string('a', 200_000) + "\n", StringComparison.Ordinal));
+        using TxPackage package = TxPackage.Open(path);
+        using MemoryStream written = new();
+        Assert.Equal("AMP5423", Assert.Throws<AmpleException>(() => package.CopyTo(package.Entries[0], written)).DiagnosticCode);
+        Assert.InRange(written.Length, 0, 100_000);
+    }
+
+    [Fact]
+    public void Texts_of_every_shape_come_back_as_they_went_in()
+    {
+        string[] texts = ["", "\n", "\n\n", "a", "a\n", "|", "é\n|x\n\n", new string('\n', 70_000), new string('\n', 70_000) + "a", new string('b', 65_535) + "\nc\n", new string('b', 65_536)];
+        string path = Path.Combine(folder, "texts.ampletx");
+        TxWriter.Write(path, "full", [], [.. texts.Select((t, i) => new TxSource($"{i:D2}.txt", AmpleTx.Roles.Source, "text/plain", "t", "t", Text: t))]);
+        using TxPackage package = TxPackage.Open(path);
+        Assert.Equal(texts, package.Entries.Select(package.ReadText));
+        Assert.All(package.Entries, e => Assert.Equal("text", e.Encoding));
     }
 
     [Fact]

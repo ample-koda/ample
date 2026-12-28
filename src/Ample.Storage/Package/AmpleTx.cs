@@ -541,6 +541,12 @@ public sealed class TxPackage : IDisposable
                 throw new AmpleException("AMP5421", $"The entry {entry.Path} says its body has a length that does not fit in the file: the package is damaged.");
             }
 
+            // and the size of the file belongs to the length of its body: who makes room for the one is not given the other
+            if (!Fits(entry))
+            {
+                throw new AmpleException("AMP5421", $"The entry {entry.Path} does not have the size that it says: the package is damaged.");
+            }
+
             stream.Seek(entry.BodyBytes, SeekOrigin.Current);
             position += entry.BodyBytes;
             if (Read() != "#end")
@@ -553,6 +559,15 @@ public sealed class TxPackage : IDisposable
 
         package.Entries = entries;
         return package;
+    }
+
+    // Base64 has one length for every size. A text has a mark for every line and at most one line break more than the file, and every line but the last has a byte of its own
+    private static bool Fits(TxEntry entry)
+    {
+        long size = entry.Size, body = entry.BodyBytes;
+        if (size < 0 || size > body) return false;   // so nothing below can overflow
+        if (entry.Encoding == "text") return body == 0 || (body > size && body - size <= size + 2);
+        return body == ((size + 2) / 3 * 4) + ((size + AmpleTx.LineBytes - 1) / AmpleTx.LineBytes);
     }
 
     // the JSON object of a head line, or null: text that is no JSON, or JSON that is no object, is a damaged package and no error of the program (SA-14)
@@ -611,6 +626,7 @@ public sealed class TxPackage : IDisposable
         long written = 0;
         void Put(byte[] data, int count)
         {
+            if (written + count > entry.Size) throw Mismatch(entry);   // before it is written: a file never becomes longer than it says
             hash.AppendData(data, 0, count);
             destination.Write(data, 0, count);
             written += count;
@@ -620,20 +636,34 @@ public sealed class TxPackage : IDisposable
         long left = entry.BodyBytes;
         if (entry.Encoding == "text")
         {
-            if (left > Array.MaxLength) throw new AmpleException("AMP5421", $"The text entry {entry.Path} is longer than a text can be: the package is damaged.");
-            byte[] raw = new byte[(int)left];
-            ReadExactly(stream, raw);
-            string[] lines = Utf8.GetString(raw).Split('\n', StringSplitOptions.None);
-            // every body line is "|text" followed by a line break; the split leaves one empty piece at the end
-            List<string> pieces = [];
-            for (int i = 0; i < lines.Length - 1; i++)
+            // every line of the body is "|" with the text and a line break; the last line break is only of the file when the head says so
+            byte[] text = new byte[buffer.Length + 1];
+            bool lineStart = true, held = false;
+            while (left > 0)
             {
-                pieces.Add(lines[i].StartsWith('|') ? lines[i][1..] : throw new AmpleException("AMP5421", $"The text entry {entry.Path} has a line without its | mark."));
+                int read = stream.Read(buffer, 0, (int)Math.Min(buffer.Length, left));
+                if (read == 0) throw new AmpleException("AMP5421", "The package ends too early.");
+                left -= read;
+                int to = 0;
+                for (int i = 0; i < read; i++)
+                {
+                    if (!lineStart)
+                    {
+                        if (buffer[i] == '\n') lineStart = held = true;
+                        else text[to++] = buffer[i];
+                        continue;
+                    }
+
+                    if (buffer[i] != '|') throw new AmpleException("AMP5421", $"The text entry {entry.Path} has a line without its | mark.");
+                    if (held) text[to++] = (byte)'\n';
+                    lineStart = held = false;
+                }
+
+                Put(text, to);
             }
 
-            string joined = string.Join('\n', pieces) + (entry.TrailingNewline && pieces.Count > 0 ? "\n" : string.Empty);
-            byte[] bytes = Utf8.GetBytes(joined);
-            Put(bytes, bytes.Length);
+            if (!lineStart) throw new AmpleException("AMP5421", $"The text entry {entry.Path} does not end where it should: the package is damaged.");
+            if (held && entry.TrailingNewline) Put("\n"u8.ToArray(), 1);
         }
         else
         {
@@ -675,9 +705,12 @@ public sealed class TxPackage : IDisposable
         string sha = Convert.ToHexStringLower(hash.GetHashAndReset());
         if (written != entry.Size || !string.Equals(sha, entry.Sha256, StringComparison.Ordinal))
         {
-            throw new AmpleException("AMP5423", $"The file {entry.Path} in the package does not match its SHA-256 and size: the package is damaged.");
+            throw Mismatch(entry);
         }
     }
+
+    private static AmpleException Mismatch(TxEntry entry) =>
+        new("AMP5423", $"The file {entry.Path} in the package does not match its SHA-256 and size: the package is damaged.");
 
     private static byte[] Decoded(TxEntry entry, string base64)
     {
@@ -712,21 +745,6 @@ public sealed class TxPackage : IDisposable
     {
         using FileStream stream = new(FilePath, FileMode.Open, FileAccess.Read, FileShare.Read, 1 << 20);
         return Convert.ToHexStringLower(SHA256.HashData(stream));
-    }
-
-    private static void ReadExactly(Stream stream, byte[] buffer)
-    {
-        int total = 0;
-        while (total < buffer.Length)
-        {
-            int read = stream.Read(buffer, total, buffer.Length - total);
-            if (read == 0)
-            {
-                throw new AmpleException("AMP5421", "The package ends too early.");
-            }
-
-            total += read;
-        }
     }
 
     /// <summary>Makes the plain package file out of a <c>.ampletx.zip</c> (the package that is inside it is written to <paramref name="folder"/>); a plain package is returned as it is.</summary>

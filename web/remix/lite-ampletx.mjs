@@ -5,7 +5,7 @@
 import { cleanZipPath } from './lite-unzip.mjs';
 import { sha256 } from '../lib/sha256.mjs';
 
-const FORMAT = 1, MAX_ENTRIES = 20000, MAX_HEAD = 16 << 20, CHUNK = 1 << 16;
+const FORMAT = 1, MAX_ENTRIES = 20000, MAX_HEAD = 16 << 20, MAX_HEADS = 64 << 20, CHUNK = 1 << 16;
 /** The one sound bank that Remix has itself (LitePolicy.SharedBank). */
 const SHARED_BANK = 'pack:musescore-general';
 /** The roles whose files are no part of the song. */
@@ -58,8 +58,9 @@ const wholeNumber = (value) => Number.isSafeInteger(value) && value >= 0;
 /**
  * The package as [{path, role, size, info, read()}], with the path of its song. `read()` gives the bytes, checked against the size and the SHA-256 of the package.
  * @param {Blob} blob
+ * @param {number} mostHeads The most bytes that the descriptions of the files may take together.
  */
-export async function readPackage(blob) {
+export async function readPackage(blob, mostHeads = MAX_HEADS) {
   const heads = headReader(blob);
   const tag = /^#AMPLETX (\d+)$/.exec((await heads.line().catch(() => '')).trim());
   if (!tag) throw new Error('This is not an .ampletx package.');
@@ -71,11 +72,14 @@ export async function readPackage(blob) {
   if (!manifest.startsWith('#manifest ')) throw damaged('its manifest is not there.');
   objectOf(manifest.slice(10), 'the manifest');
   const entries = [], seen = new Set();
+  let described = 0;
   for (;;) {
-    const line = await heads.line();
+    const start = heads.at(), line = await heads.line();
     if (line === '#endpackage') break;
     if (!line.startsWith('#entry ')) throw damaged('a file in it does not begin where it should.');
     if (entries.length >= MAX_ENTRIES) throw damaged('it holds too many files.');
+    described += heads.at() - start;
+    if (described > mostHeads) throw damaged('the descriptions of its files are too long together.');
     const head = objectOf(line.slice(7), 'the description of a file');
     const path = typeof head.path === 'string' ? cleanZipPath(head.path) : null;
     if (!path || path !== head.path) throw damaged('a file in it has a name that is not allowed.');
@@ -87,8 +91,10 @@ export async function readPackage(blob) {
     }
     const from = heads.at();
     if (from + bodyBytes > blob.size) throw damaged(`"${path}" is longer than the package.`);
-    // what the body can hold at most: a small body never says that it is a big file, and a big one is noticed before it is read
-    if (encoding === 'base64' ? Math.ceil(size / 3) * 4 + Math.ceil(size / 57) !== bodyBytes : size > bodyBytes) throw damaged(`"${path}" does not have the size that it says.`);
+    // the size and the body belong together, so a big body is noticed before it is read, also when it says that it is a small file. A text has one mark and at most one
+    // more line break for every line, and every line but the last has a byte of its own
+    const fits = encoding === 'base64' ? Math.ceil(size / 3) * 4 + Math.ceil(size / 57) === bodyBytes : (bodyBytes > size && bodyBytes <= 2 * size + 2) || (size === 0 && bodyBytes === 0);
+    if (!fits) throw damaged(`"${path}" does not have the size that it says.`);
     heads.skip(bodyBytes);
     if (await heads.line() !== '#end') throw damaged(`"${path}" does not end where it should.`);
     const info = head.info !== null && typeof head.info === 'object' ? head.info : {};
