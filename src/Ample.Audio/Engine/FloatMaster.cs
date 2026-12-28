@@ -1,3 +1,4 @@
+using System.Buffers.Binary;
 using Ample.Language;
 
 namespace Ample.Audio.Engine;
@@ -17,11 +18,27 @@ public static class FloatMaster
     /// <returns>The 16-bit master take.</returns>
     public static byte[] Render(byte[] mix, int ceilingCentiDb, ulong seed, long firstFrame)
     {
-        (float[] left, float[] right, bool stereo, int rate) = FloatTake.Decode(mix);
-        float[][] limited = stereo ? Limit(ceilingCentiDb, rate, left, right) : Limit(ceilingCentiDb, rate, left);
-        if (!stereo) return Wav.Encode(FloatTake.Dither(limited[0], seed, 0, firstFrame), rate);
-        (short[] l, short[] r) = FloatTake.DitherPair(limited[0], limited[1], seed, firstFrame);
-        return StereoWav.Encode(new StereoBuffer(l, r), rate);
+        // limited, dithered and written frame by frame: no float and 16-bit arrays of the song in between (MEM-3)
+        FloatTake.FloatView view = new(mix);
+        bool stereo = view.Stereo;
+        byte[] take = stereo ? StereoWav.Header(view.Frames, view.SampleRate) : Wav.Header(view.Frames, view.SampleRate);
+        uint key = FloatTake.DitherKey(seed);
+        Gains(ceilingCentiDb, view.SampleRate, view.Frames, i => Level(view, stereo, i), (k, gain) =>
+        {
+            float left = (float)(view.Left(k) * gain);
+            short l = FloatTake.DitherSample(left, key, 0, firstFrame + k);
+            if (!stereo)
+            {
+                BinaryPrimitives.WriteInt16LittleEndian(take.AsSpan(44 + (k * 2)), l);
+                return;
+            }
+
+            // equal sides get the noise of the left side, as FloatTake.DitherPair
+            float right = (float)(view.Right(k) * gain);
+            BinaryPrimitives.WriteInt16LittleEndian(take.AsSpan(44 + (k * 4)), l);
+            BinaryPrimitives.WriteInt16LittleEndian(take.AsSpan(46 + (k * 4)), right == left ? l : FloatTake.DitherSample(right, key, 1, firstFrame + k));
+        });
+        return take;
     }
 
     /// <summary>
@@ -36,17 +53,12 @@ public static class FloatMaster
         // the mix is read where it lies and the limited samples go straight into the take: no float arrays in between (plan D step 10)
         FloatTake.FloatView view = new(mix);
         bool stereo = view.Stereo;
-        double[] prefix = GainPrefix(ceilingCentiDb, view.SampleRate, view.Frames, i =>
-            stereo ? Math.Max(Math.Abs((double)view.Left(i)), Math.Abs((double)view.Right(i))) : Math.Abs((double)view.Left(i)));
-        int look = LookFrames(view.SampleRate);
         byte[] take = FloatTake.Header(view.Frames, stereo, view.SampleRate);
-        for (int k = 0; k < view.Frames; k++)
+        Gains(ceilingCentiDb, view.SampleRate, view.Frames, i => Level(view, stereo, i), (k, gain) =>
         {
-            double gain = (prefix[k + look + 1] - prefix[k + 1]) / look;
             FloatTake.Write(take, k, 0, stereo, (float)(view.Left(k) * gain));
             if (stereo) FloatTake.Write(take, k, 1, true, (float)(view.Right(k) * gain));
-        }
-
+        });
         return take;
     }
 
@@ -72,63 +84,46 @@ public static class FloatMaster
     /// <returns>The limited channels.</returns>
     internal static float[][] Limit(int ceilingCentiDb, int rate, params float[][] channels)
     {
-        int look = LookFrames(rate);
         int length = channels[0].Length;
-        double[] prefix = GainPrefix(ceilingCentiDb, rate, length, i =>
+        float[][] y = [.. channels.Select(_ => new float[length])];
+        Gains(ceilingCentiDb, rate, length, i =>
         {
             double level = 0;
             foreach (float[] channel in channels) level = Math.Max(level, Math.Abs((double)channel[i]));
             return level;
-        });
-        float[][] y = [.. channels.Select(_ => new float[length])];
-        for (int k = 0; k < length; k++)
+        }, (k, gain) =>
         {
-            double gain = (prefix[k + look + 1] - prefix[k + 1]) / look;
             for (int c = 0; c < channels.Length; c++) y[c][k] = (float)(channels[c][k] * gain);
-        }
-
+        });
         return y;
     }
 
+    private static double Level(in FloatTake.FloatView view, bool stereo, int frame) =>
+        stereo ? Math.Max(Math.Abs((double)view.Left(frame)), Math.Abs((double)view.Right(frame))) : Math.Abs((double)view.Left(frame));
+
     /// <summary>
-    /// The running sums of the limiter's gain (the gain of frame k is <c>(prefix[k + look + 1] - prefix[k + 1]) / look</c>): the minimum over the look-ahead
-    /// of what each frame needs, then summed. The sums are written over the array of what each frame needs, which is no longer read by then (plan D step 10).
+    /// The gain of the limiter for every frame, in order: the minimum over the look-ahead of what each frame needs, then the running mean
+    /// (<see cref="LookAheadGain{T}"/>). The level of a frame is read before the frame <c>look</c> earlier is written.
     /// </summary>
     /// <param name="ceilingCentiDb">The ceiling in hundredths of a decibel.</param>
     /// <param name="rate">The sample rate.</param>
     /// <param name="length">The frames.</param>
     /// <param name="levelAt">The loudest channel at a frame, as a magnitude.</param>
-    /// <returns>The sums, <c>length + look + 1</c> long.</returns>
-    private static double[] GainPrefix(int ceilingCentiDb, int rate, int length, Func<int, double> levelAt)
+    /// <param name="write">Takes each frame with its gain.</param>
+    private static void Gains(int ceilingCentiDb, int rate, int length, Func<int, double> levelAt, Action<int, double> write)
     {
         double ceiling = Ceiling(ceilingCentiDb);
         int look = LookFrames(rate);
         int release = ReleaseFrames(rate);
-        int total = length + look;
-        double[] need = new double[total + 1], floor = new double[total];
-        int[] queue = new int[total];
+        LookAheadGain<double> gains = new(look);
         double previous = 1;
-        for (int i = 0; i < total; i++)
+        for (int i = 0; i < length + look; i++)
         {
             double level = i < length ? levelAt(i) : 0;
             double wanted = level > ceiling ? ceiling / level : 1;
             previous = wanted < previous ? wanted : Math.Min(wanted, previous + ((1 - previous) / release));
-            need[i] = previous;
+            double gain = gains.Next(previous);
+            if (i >= look) write(i - look, gain);
         }
-
-        // the minimum over the last look + 1 values (monotonic queue), then a running mean over the last look values
-        int head = 0, tail = 0;
-        for (int i = 0; i < total; i++)
-        {
-            while (tail > head && need[queue[tail - 1]] >= need[i]) tail--;
-            queue[tail++] = i;
-            while (queue[head] < i - look) head++;
-            floor[i] = need[queue[head]];
-        }
-
-        double[] prefix = need;   // need[i] is not read again: the sums take its place
-        prefix[0] = 0;
-        for (int i = 0; i < total; i++) prefix[i + 1] = prefix[i] + floor[i];
-        return prefix;
     }
 }

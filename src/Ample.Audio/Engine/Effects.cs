@@ -1,3 +1,4 @@
+using System.Buffers.Binary;
 using System.Globalization;
 using Ample.Audio.Voice;
 using Ample.Core.Abstractions;
@@ -1023,11 +1024,19 @@ public static class AudioEffects
                 using IDisposable floatRoom = UseRoomCurves(blockType, Text, r, floatInput.SampleRate, floatInput.Frames,
                     Ample.Language.RoomCurves.Follows(r.Block, r.AmpleVersion));
 
-                // a reverb without curves and without a mix curve goes straight from the take into the take (plan D step 10); the condition is ReverbD's own:
-                // with no room curves current, ReverbD runs its plain lane, and so does ReverbTake
-                if (blockType == "reverb" && !hasKey && !mixAutomated && (currentRoom is not { } room || (room.First is null && room.Second is null)))
+                // a reverb and a delay without curves and without a mix curve go straight from the take into the take (plan D step 10, MEM-3); LaneD gives none
+                // when a room curve is current, and then ReverbD and DelayD read it below. A mono sound gets a stereo room, and a mono echo
+                if (!hasKey && !mixAutomated && LaneD(blockType, Number, floatInput.SampleRate, floatInput.Frames, right: false) is { } first
+                    && LaneD(blockType, Number, floatInput.SampleRate, floatInput.Frames, right: true) is { } second)
                 {
-                    return ValueTask.FromResult<IReadOnlyList<RenderOutput>>([new RenderOutput("out", ReverbTake(Number, floatInput))]);
+                    bool sides = floatInput.Stereo || blockType == "reverb";
+                    return ValueTask.FromResult<IReadOnlyList<RenderOutput>>([new RenderOutput("out", ThroughD(floatInput, first, sides ? second : null))]);
+                }
+
+                if (blockType == "limiter" && !hasKey)
+                {
+                    using IDisposable limiterCurves = UseModCurves(blockType, Text, r, floatInput.SampleRate, floatInput.Frames);
+                    return ValueTask.FromResult<IReadOnlyList<RenderOutput>>([new RenderOutput("out", LimitTakeD(Number, floatInput))]);
                 }
 
                 // read straight into the scale the processors work in: no float arrays in between (plan D step 10)
@@ -1207,9 +1216,21 @@ public static class AudioEffects
                     return ValueTask.FromResult<IReadOnlyList<RenderOutput>>([new RenderOutput("out", input!)]);
                 }
 
-                (StereoBuffer channels, int rate) = ChannelAudio.Decode(input!);
-                using IDisposable modCurves = UseModCurves(blockType, Text, r, rate, channels.Left.Length);
-                using IDisposable roomCurves = UseRoomCurves(blockType, Text, r, rate, channels.Left.Length);
+                Pcm16 pcm = Wav.Read(input!, mono: false);
+                int rate = Wav.SampleRate(input!);
+                using IDisposable modCurves = UseModCurves(blockType, Text, r, rate, pcm.Frames);
+                using IDisposable roomCurves = UseRoomCurves(blockType, Text, r, rate, pcm.Frames);
+
+                // a delay and a reverb without curves go from the bytes into the bytes, frame by frame (MEM-3)
+                if (!mixAutomated && Lane(blockType, Number, rate, pcm.Frames, right: false) is { } leftLane
+                    && Lane(blockType, Number, rate, pcm.Frames, right: true) is { } rightLane)
+                {
+                    return ValueTask.FromResult<IReadOnlyList<RenderOutput>>([new RenderOutput("out", Through(pcm, rate, leftLane, rightLane))]);
+                }
+
+                if (blockType == "limiter") return ValueTask.FromResult<IReadOnlyList<RenderOutput>>([new RenderOutput("out", LimitTake(Number, pcm, rate, true))]);
+
+                (StereoBuffer channels, _) = ChannelAudio.Decode(input!);
                 int[] left = [.. channels.Left.Select(s => (int)s)];
                 int[] right = [.. channels.Right.Select(s => (int)s)];
                 (int[] wideLeft, int[] wideRight) = stereoProcess is not null ? stereoProcess(Number, rate, left, right) : (Run(Number, left, rate), Run(Number, right, rate));
@@ -1245,6 +1266,16 @@ public static class AudioEffects
             {
                 using IDisposable modCurves = UseModCurves(blockType, Text, r, r.SampleRate, samples.Length);
                 using IDisposable roomCurves = UseRoomCurves(blockType, Text, r, r.SampleRate, samples.Length);
+                if (!mixAutomated && Lane(blockType, Number, r.SampleRate, samples.Length, right: false) is { } lane)
+                {
+                    return ValueTask.FromResult<IReadOnlyList<RenderOutput>>([new RenderOutput("out", Through(new Pcm16(samples), r.SampleRate, lane, null))]);
+                }
+
+                if (blockType == "limiter")
+                {
+                    return ValueTask.FromResult<IReadOnlyList<RenderOutput>>([new RenderOutput("out", LimitTake(Number, new Pcm16(samples), r.SampleRate, false))]);
+                }
+
                 int[] wide = Run(Number, [.. samples.Select(s => (int)s)], r.SampleRate);
                 if (mixAutomated)
                 {
@@ -2084,20 +2115,100 @@ public static class AudioEffects
             return DelayCurved(x, rate, synced, room.First, room.Second, p("time", 25000), feedback, mix, room.Synced);
         }
 
-        int[] echo = ScratchPool.Rent<int>(x.Length, clear: true);   // scratch; the first samples must be zero, so it is cleared
-        try
-        {
-            for (int i = length; i < x.Length; i++)
-            {
-                echo[i] = x[i - length] + (int)((long)echo[i - length] * feedback / 10000);
-            }
+        DelayLane lane = new(Math.Min(length, Math.Max(1, x.Length)), feedback, mix);
+        int[] y = new int[x.Length];
+        for (int i = 0; i < x.Length; i++) y[i] = lane.Step(x[i]);
+        return y;
+    }
 
-            return [.. x.Select((v, i) => v + (int)((long)echo[i] * mix / 10000))];
-        }
-        finally
+    /// <summary>
+    /// One side of the plain delay, a sample at a time: a ring as long as the echo time holds what comes out again (the sound and its feedback), so there is
+    /// no array of echoes as long as the song (MEM-3). The first turn of the ring is silence.
+    /// </summary>
+    /// <param name="length">The echo time in samples.</param>
+    /// <param name="feedback">The feedback in hundredths of a percent.</param>
+    /// <param name="mix">The level of the echo in hundredths of a percent.</param>
+    private sealed class DelayLane(int length, int feedback, int mix)
+    {
+        private readonly int[] ring = new int[length];
+        private int at;
+
+        public int Step(int x)
         {
-            ScratchPool.Return(echo);
+            int echo = ring[at];
+            ring[at] = x + (int)((long)echo * feedback / 10000);
+            at = at + 1 == ring.Length ? 0 : at + 1;
+            return x + (int)((long)echo * mix / 10000);
         }
+    }
+
+    /// <summary><see cref="DelayLane"/> in double (ample 3).</summary>
+    /// <param name="length">The echo time in samples.</param>
+    /// <param name="feedback">The feedback in hundredths of a percent.</param>
+    /// <param name="mix">The level of the echo in hundredths of a percent.</param>
+    private sealed class DelayLaneD(int length, int feedback, int mix)
+    {
+        private readonly double[] ring = new double[length];
+        private int at;
+
+        public double Step(double x)
+        {
+            double echo = ring[at];
+            ring[at] = x + (echo * feedback / 10000.0);
+            at = at + 1 == ring.Length ? 0 : at + 1;
+            return x + (echo * mix / 10000.0);
+        }
+    }
+
+    // the ring of the plain delay in samples: the note value when the delay is synced, else its time; never longer than the take (the rest is not heard)
+    private static int DelaySamples(Func<string, int, int> p, int rate, int frames) => Math.Min(
+        Math.Max(1, frames),
+        p("time_samples", 0) is > 0 and int synced ? synced : Math.Max(1, Fine.Samples(Math.Clamp(p("time", 25000), 100, 200000), rate)));
+
+    // whether a curve of the room or of the echo is current: then the block has no plain lane
+    private static bool RoomMoves => currentRoom is { } room && (room.First is not null || room.Second is not null || room.Synced is not null);
+
+    // one side of a 16-bit effect that needs no more of the sound than the sample of now, or null when it has no such form (or a curve moves it)
+    private static Func<int, int>? Lane(string type, Func<string, int, int> p, int rate, int frames, bool right) => RoomMoves ? null : type switch
+    {
+        "delay" => new DelayLane(DelaySamples(p, rate, frames), Math.Clamp(p("feedback", 3500), 0, 9000), Percent(p, "mix", 30)).Step,
+        "reverb" => ReverbLaneOf(p, rate, right).Step,
+        _ => null,
+    };
+
+    // the same for the float takes (ample 3), at the 16-bit scale
+    private static Func<double, double>? LaneD(string type, Func<string, int, int> p, int rate, int frames, bool right) => RoomMoves ? null : type switch
+    {
+        "delay" => new DelayLaneD(DelaySamples(p, rate, frames), Math.Clamp(p("feedback", 3500), 0, 9000), Percent(p, "mix", 30)).Step,
+        "reverb" => new ReverbLaneD(Math.Clamp(p("size", 5000), 100, 10000), Math.Clamp(p("decay", 6000), 0, 9500), Percent(p, "mix", 25), rate, right).Step,
+        _ => null,
+    };
+
+    // a 16-bit take through a lane per side into the bytes of the new take; without a right lane it is mono
+    private static byte[] Through(Pcm16 input, int rate, Func<int, int> left, Func<int, int>? right)
+    {
+        byte[] take = right is null ? Wav.Header(input.Frames, rate) : StereoWav.Header(input.Frames, rate);
+        int stride = right is null ? 2 : 4;
+        for (int i = 0; i < input.Frames; i++)
+        {
+            BinaryPrimitives.WriteInt16LittleEndian(take.AsSpan(44 + (i * stride)), FixedAudio.Clip(left(input.Left(i))));
+            if (right is not null) BinaryPrimitives.WriteInt16LittleEndian(take.AsSpan(46 + (i * stride)), FixedAudio.Clip(right(input.Right(i))));
+        }
+
+        return take;
+    }
+
+    // the same for a float take: at the 16-bit scale into the lanes, over 32768 into the take
+    private static byte[] ThroughD(FloatTake.FloatView input, Func<double, double> left, Func<double, double>? right)
+    {
+        byte[] take = FloatTake.Header(input.Frames, right is not null, input.SampleRate);
+        for (int i = 0; i < input.Frames; i++)
+        {
+            FloatTake.Write(take, i, 0, right is not null, (float)(left(input.Left(i) * 32768.0) / 32768.0));
+            if (right is not null) FloatTake.Write(take, i, 1, true, (float)(right(input.Right(i) * 32768.0) / 32768.0));
+        }
+
+        return take;
     }
 
     /// <summary>
@@ -2179,68 +2290,76 @@ public static class AudioEffects
         int size = Math.Clamp(p("size", 5000), 100, 10000);
         int decay = Math.Clamp(p("decay", 6000), 0, 9500);
         int mix = Percent(p, "mix", 25);
-        long feedback = 22938 + (9175L * decay / 9500);   // Q15, 0.70 to 0.98
-        const long damping = 9830;                       // Q15 0.30: how much of its last value the filter in each comb keeps
-        double g = feedback / 32768.0;
-        long gain = (long)Math.Round(32768 * Math.Sqrt(0.5 * (1 - (g * g)) / CombLengths.Length));   // the input of each comb (Q15); Math.Sqrt is exact in IEEE, so this is the same everywhere
-        int fine = p("fine", Rounding.Precise);
         if (currentRoom is { } room && (room.First is not null || room.Second is not null))
         {
-            return ReverbCurved(x, rate, right, room.First, room.Second, size, decay, mix, fine);
+            return ReverbCurved(x, rate, right, room.First, room.Second, size, decay, mix, p("fine", Rounding.Precise));
         }
 
-        long[] feed = ScratchPool.Rent<long>(x.Length);       // scratch: every value is written before it is read
-        long[] wet = ScratchPool.Rent<long>(x.Length, clear: true);   // scratch: the combs add to it, so it starts at zero
-        try
-        {
-            long lowCoefficient = CutoffCoefficient(160, rate), low = 0;
-            for (int i = 0; i < x.Length; i++)
-            {
-                long raised = (long)x[i] << fine;
-                low += lowCoefficient * (raised - low) >> 15;
-                feed[i] = (raised - low) * gain >> 15;
-            }
+        ReverbLane lane = ReverbLaneOf(p, rate, right);
+        int[] y = new int[x.Length];
+        for (int i = 0; i < x.Length; i++) y[i] = lane.Step(x[i]);
+        return y;
+    }
 
+    private static ReverbLane ReverbLaneOf(Func<string, int, int> p, int rate, bool right) =>
+        new(Math.Clamp(p("size", 5000), 100, 10000), Math.Clamp(p("decay", 6000), 0, 9500), Percent(p, "mix", 25), p("fine", Rounding.Precise), rate, right);
+
+    /// <summary>
+    /// One side of the plain room (<see cref="Reverb"/>), a sample at a time through every comb and all-pass. The combs are summed in whole numbers, so the
+    /// order of the sums does not matter: the same samples as a pass per comb over the whole song, without the arrays of the feed and the wet sound (MEM-3).
+    /// </summary>
+    private sealed class ReverbLane
+    {
+        private const long Damping = 9830;               // Q15 0.30: how much of its last value the filter in each comb keeps
+        private readonly long[][] combRings, passRings;
+        private readonly int[] combAt = new int[CombLengths.Length], passAt = new int[AllPassLengths.Length];
+        private readonly long[] stores = new long[CombLengths.Length];
+        private readonly long feedback, gain, lowCoefficient;
+        private readonly int mix, fine;
+        private long low;
+
+        public ReverbLane(int size, int decay, int mix, int fine, int rate, bool right)
+        {
+            feedback = 22938 + (9175L * decay / 9500);   // Q15, 0.70 to 0.98
+            double g = feedback / 32768.0;
+            gain = (long)Math.Round(32768 * Math.Sqrt(0.5 * (1 - (g * g)) / CombLengths.Length));   // the input of each comb (Q15); Math.Sqrt is exact in IEEE
+            lowCoefficient = CutoffCoefficient(160, rate);
+            this.mix = mix;
+            this.fine = fine;
             int spread = right ? StereoSpread : 0;
-            foreach (int baseLength in CombLengths)
-            {
-                int length = (int)Math.Max(1, (long)(baseLength + spread) * rate * (6000 + size) / (44100L * 11000));   // size 50 is the classic room, 1 about half of it, 100 half again as large
-                long[] ring = new long[length];
-                long store = 0;
-                for (int i = 0, at = 0; i < x.Length; i++, at = at + 1 == length ? 0 : at + 1)
-                {
-                    long delayed = ring[at];
-                    store = ((delayed * (32768 - damping)) + (store * damping)) >> 15;
-                    ring[at] = feed[i] + (store * feedback >> 15);
-                    wet[i] += delayed;
-                }
-            }
 
-            foreach (int baseLength in AllPassLengths)
-            {
-                int length = (int)Math.Max(1, (long)(baseLength + spread) * rate / 44100);
-                long[] ring = new long[length];
-                for (int i = 0, at = 0; i < x.Length; i++, at = at + 1 == length ? 0 : at + 1)
-                {
-                    long delayed = ring[at];
-                    long input = wet[i];
-                    wet[i] = delayed - input;
-                    ring[at] = input + (delayed >> 1);
-                }
-            }
-
-            int[] y = new int[x.Length];
-            for (int i = 0; i < x.Length; i++)
-            {
-                y[i] = (int)Math.Clamp(x[i] + (Rounded(wet[i], fine) * mix / 10000), int.MinValue, int.MaxValue);
-            }
-
-            return y;
+            // size 50 is the classic room, 1 about half of it, 100 half again as large
+            combRings = [.. CombLengths.Select(b => new long[(int)Math.Max(1, (long)(b + spread) * rate * (6000 + size) / (44100L * 11000))])];
+            passRings = [.. AllPassLengths.Select(b => new long[(int)Math.Max(1, (long)(b + spread) * rate / 44100)])];
         }
-        finally
+
+        public int Step(int x)
         {
-            ScratchPool.Return(feed);
-            ScratchPool.Return(wet);
+            long raised = (long)x << fine;
+            low += lowCoefficient * (raised - low) >> 15;
+            long feed = (raised - low) * gain >> 15, wet = 0;
+            for (int c = 0; c < combRings.Length; c++)
+            {
+                long[] ring = combRings[c];
+                int at = combAt[c];
+                long delayed = ring[at];
+                stores[c] = ((delayed * (32768 - Damping)) + (stores[c] * Damping)) >> 15;
+                ring[at] = feed + (stores[c] * feedback >> 15);
+                wet += delayed;
+                combAt[c] = at + 1 == ring.Length ? 0 : at + 1;
+            }
+
+            for (int a = 0; a < passRings.Length; a++)
+            {
+                long[] ring = passRings[a];
+                int at = passAt[a];
+                long delayed = ring[at], input = wet;
+                wet = delayed - input;
+                ring[at] = input + (delayed >> 1);
+                passAt[a] = at + 1 == ring.Length ? 0 : at + 1;
+            }
+
+            return (int)Math.Clamp(x + (Rounded(wet, fine) * mix / 10000), int.MinValue, int.MaxValue);
         }
     }
 
@@ -2586,89 +2705,57 @@ public static class AudioEffects
     /// </summary>
     private static int[][] Limit(Func<string, int, int> p, int rate, int[]? key, int[][] channels)
     {
+        int length = channels[0].Length;
+        int[][] y = [.. channels.Select(_ => new int[length])];
+        LimiterGains(p, rate, length, i =>
+        {
+            if (key is not null) return key[i];
+            long level = 0;
+            foreach (int[] channel in channels) level = Math.Max(level, Math.Abs((long)channel[i]));
+            return level;
+        }, (k, gain) =>
+        {
+            for (int c = 0; c < channels.Length; c++) y[c][k] = (int)((long)channels[c][k] * gain >> 15);
+        });
+        return y;
+    }
+
+    // the limiter on a 16-bit take, read from the bytes and written into the bytes: no arrays of the song in between (MEM-3)
+    private static byte[] LimitTake(Func<string, int, int> p, Pcm16 input, int rate, bool stereo)
+    {
+        byte[] take = stereo ? StereoWav.Header(input.Frames, rate) : Wav.Header(input.Frames, rate);
+        LimiterGains(p, rate, input.Frames, i => Math.Max(Math.Abs((int)input.Left(i)), stereo ? Math.Abs((int)input.Right(i)) : 0), (k, gain) =>
+        {
+            BinaryPrimitives.WriteInt16LittleEndian(take.AsSpan(44 + (k * (stereo ? 4 : 2))), FixedAudio.Clip(input.Left(k) * gain >> 15));
+            if (stereo) BinaryPrimitives.WriteInt16LittleEndian(take.AsSpan(46 + (k * 4)), FixedAudio.Clip(input.Right(k) * gain >> 15));
+        });
+        return take;
+    }
+
+    // the Q15 gain of the 16-bit limiter for every frame, in order; the level of a frame is read before the frame a look-ahead earlier is written
+    private static void LimiterGains(Func<string, int, int> p, int rate, int length, Func<int, long> levelAt, Action<int, long> write)
+    {
         long ceiling = (long)FixedAudio.GainFromCentiDb(Math.Clamp(p("ceiling", -100), -2400, 0)) * 32767 >> 15;
         int look = Math.Max(1, Fine.Samples(Math.Clamp(p("lookahead", 500), 100, 2000), rate));
         int release = Math.Max(1, Fine.Samples(Math.Clamp(p("release", 10000), 1000, 100000), rate));
-        int length = channels[0].Length;
         // a release curve ("follows": "block"): read at the start of each block of 512 samples, in the units and clamp of the fixed value; after the take
         // the last block's value holds
         double[]? releaseCurve = currentCurves?.ReleaseMs is { Length: > 0 } rc && rc.Length >= length ? rc : null;
-        int total = length + look;
-        long[] need = ScratchPool.Rent<long>(total);        // scratch: all four arrays are written before they are read, none leaves this method
-        long[] floor = ScratchPool.Rent<long>(total);
-        int[] queue = ScratchPool.Rent<int>(total);
-        long[] prefix = ScratchPool.Rent<long>(total + 1);
-        try
+        LookAheadGain<long> gains = new(look);   // rings of the look-ahead, no arrays as long as the song (MEM-3)
+        long previous = 32768;
+        for (int i = 0; i < length + look; i++)
         {
-            long previous = 32768;
-            for (int i = 0; i < total; i++)
+            long level = i < length ? levelAt(i) : 0;
+            long wanted = level > ceiling ? ceiling * 32768 / level : 32768;
+            if (releaseCurve is not null && length > 0)
             {
-                long level = 0;
-                if (i < length && key is not null)
-                {
-                    level = key[i];
-                }
-                else if (i < length)
-                {
-                    foreach (int[] channel in channels)
-                    {
-                        level = Math.Max(level, Math.Abs((long)channel[i]));
-                    }
-                }
-
-                long wanted = level > ceiling ? ceiling * 32768 / level : 32768;
-                if (releaseCurve is not null && length > 0)
-                {
-                    int at = Math.Min(i, length - 1);
-                    release = Math.Max(1, Fine.Samples(Math.Clamp((int)Math.Round(releaseCurve[at - (at % 512)] * 100), 1000, 100000), rate));
-                }
-
-                previous = wanted < previous ? wanted : Math.Min(wanted, previous + Math.Max(1, (32768 - previous) / release));
-                need[i] = previous;
+                int at = Math.Min(i, length - 1);
+                release = Math.Max(1, Fine.Samples(Math.Clamp((int)Math.Round(releaseCurve[at - (at % 512)] * 100), 1000, 100000), rate));
             }
 
-            // the minimum over the last look + 1 values (monotonic queue), then a running mean over the last look values
-            int head = 0, tail = 0;
-            for (int i = 0; i < total; i++)
-            {
-                while (tail > head && need[queue[tail - 1]] >= need[i])
-                {
-                    tail--;
-                }
-
-                queue[tail++] = i;
-                while (queue[head] < i - look)
-                {
-                    head++;
-                }
-
-                floor[i] = need[queue[head]];
-            }
-
-            prefix[0] = 0;   // a rented array holds what its last user left
-            for (int i = 0; i < total; i++)
-            {
-                prefix[i + 1] = prefix[i] + floor[i];
-            }
-
-            int[][] y = [.. channels.Select(_ => new int[length])];
-            for (int k = 0; k < length; k++)
-            {
-                long gain = (prefix[k + look + 1] - prefix[k + 1]) / look;
-                for (int c = 0; c < channels.Length; c++)
-                {
-                    y[c][k] = (int)((long)channels[c][k] * gain >> 15);
-                }
-            }
-
-            return y;
-        }
-        finally
-        {
-            ScratchPool.Return(need);
-            ScratchPool.Return(floor);
-            ScratchPool.Return(queue);
-            ScratchPool.Return(prefix);
+            previous = wanted < previous ? wanted : Math.Min(wanted, previous + Math.Max(1, (32768 - previous) / release));
+            long gain = gains.Next(previous);
+            if (i >= look) write(i - look, gain);
         }
     }
 
@@ -2688,17 +2775,8 @@ public static class AudioEffects
     /// <summary>Limits a whole audio file (mono or stereo) to a ceiling in dB with the look-ahead limiter; used by the master block.</summary>
     internal static byte[] LimitAudio(byte[] audio, int ceilingCentiDb, int releaseMs = 100, int lookaheadMs = 5)
     {
-        bool stereo = ChannelAudio.IsStereo(audio);
-        (StereoBuffer channels, int rate) = ChannelAudio.Decode(audio);
         int Settings(string name, int fallback) => name switch { "ceiling" => ceilingCentiDb, "release" => releaseMs * 100, "lookahead" => lookaheadMs * 100, _ => fallback };
-        int[] left = [.. channels.Left.Select(v => (int)v)];
-        if (!stereo)
-        {
-            return Wav.Encode([.. Limit(Settings, rate, key: null, [left])[0].Select(v => FixedAudio.Clip(v))], rate);
-        }
-
-        int[][] limited = Limit(Settings, rate, key: null, [left, [.. channels.Right.Select(v => (int)v)]]);
-        return StereoWav.Encode(new StereoBuffer([.. limited[0].Select(v => FixedAudio.Clip(v))], [.. limited[1].Select(v => FixedAudio.Clip(v))]), rate);
+        return LimitTake(Settings, Wav.Read(audio, mono: false), Wav.SampleRate(audio), ChannelAudio.IsStereo(audio));
     }
 
     // the width of every sample in percent: a curve or a control (WidthControl); null for a fixed width
@@ -3301,19 +3379,50 @@ public static class AudioEffects
     /// <summary><see cref="Limit"/> in double at the 16-bit scale: the same look-ahead minimum and running mean, the gain not stepped to integers (ample 3).</summary>
     private static double[][] LimitD(Func<string, int, int> p, int rate, double[]? key, double[][] channels)
     {
+        int length = channels[0].Length;
+        double[][] y = [.. channels.Select(_ => new double[length])];
+        LimiterGainsD(p, rate, length, i =>
+        {
+            if (key is not null) return key[i];
+            double level = 0;
+            foreach (double[] channel in channels) level = Math.Max(level, Math.Abs(channel[i]));
+            return level;
+        }, (k, gain) =>
+        {
+            for (int c = 0; c < channels.Length; c++) y[c][k] = channels[c][k] * gain;
+        });
+        return y;
+    }
+
+    // LimitD on a float take, at the 16-bit scale: the samples go from the take into the take (MEM-3)
+    private static byte[] LimitTakeD(Func<string, int, int> p, FloatTake.FloatView input)
+    {
+        bool stereo = input.Stereo;
+        byte[] take = FloatTake.Header(input.Frames, stereo, input.SampleRate);
+        LimiterGainsD(p, input.SampleRate, input.Frames, i =>
+        {
+            double left = Math.Max(0, Math.Abs(input.Left(i) * 32768.0));
+            return stereo ? Math.Max(left, Math.Abs(input.Right(i) * 32768.0)) : left;
+        }, (k, gain) =>
+        {
+            FloatTake.Write(take, k, 0, stereo, (float)(input.Left(k) * 32768.0 * gain / 32768.0));
+            if (stereo) FloatTake.Write(take, k, 1, true, (float)(input.Right(k) * 32768.0 * gain / 32768.0));
+        });
+        return take;
+    }
+
+    // LimiterGains in double: the gain is not stepped to integers
+    private static void LimiterGainsD(Func<string, int, int> p, int rate, int length, Func<int, double> levelAt, Action<int, double> write)
+    {
         double ceiling = (long)FixedAudio.GainFromCentiDb(Math.Clamp(p("ceiling", -100), -2400, 0)) * 32767 >> 15;
         int look = Math.Max(1, Fine.Samples(Math.Clamp(p("lookahead", 500), 100, 2000), rate));
         int release = Math.Max(1, Fine.Samples(Math.Clamp(p("release", 10000), 1000, 100000), rate));
-        int length = channels[0].Length;
         double[]? releaseCurve = currentCurves?.ReleaseMs is { Length: > 0 } rc && rc.Length >= length ? rc : null;
-        int total = length + look;
-        double[] need = new double[total], floor = new double[total], prefix = new double[total + 1];
-        int[] queue = new int[total];
+        LookAheadGain<double> gains = new(look);
         double previous = 1, smallest = 1.0 / 32768.0;
-        for (int i = 0; i < total; i++)
+        for (int i = 0; i < length + look; i++)
         {
-            double level = key is not null && i < length ? key[i] : 0;
-            if (i < length && key is null) foreach (double[] channel in channels) level = Math.Max(level, Math.Abs(channel[i]));
+            double level = i < length ? levelAt(i) : 0;
             double wanted = level > ceiling ? ceiling / level : 1;
             if (releaseCurve is not null && length > 0)
             {
@@ -3322,27 +3431,9 @@ public static class AudioEffects
             }
 
             previous = wanted < previous ? wanted : Math.Min(wanted, previous + Math.Max(smallest, (1 - previous) / release));
-            need[i] = previous;
+            double gain = gains.Next(previous);
+            if (i >= look) write(i - look, gain);
         }
-
-        int head = 0, tail = 0;
-        for (int i = 0; i < total; i++)
-        {
-            while (tail > head && need[queue[tail - 1]] >= need[i]) tail--;
-            queue[tail++] = i;
-            while (queue[head] < i - look) head++;
-            floor[i] = need[queue[head]];
-        }
-
-        for (int i = 0; i < total; i++) prefix[i + 1] = prefix[i] + floor[i];
-        double[][] y = [.. channels.Select(_ => new double[length])];
-        for (int k = 0; k < length; k++)
-        {
-            double gain = (prefix[k + look + 1] - prefix[k + 1]) / look;
-            for (int c = 0; c < channels.Length; c++) y[c][k] = channels[c][k] * gain;
-        }
-
-        return y;
     }
 
     // the effects of this class with a float form on the whole take (ample 3); the key is the sound itself here, a keyed or sectioned block goes its own way
@@ -3379,7 +3470,7 @@ public static class AudioEffects
             return ReverbCurvedD(x, rate, right, room.First, room.Second, size, decay, mix);
         }
 
-        ReverbLane lane = new(size, decay, mix, rate, right);
+        ReverbLaneD lane = new(size, decay, mix, rate, right);
         double[] result = new double[x.Length];
         for (int i = 0; i < x.Length; i++) result[i] = lane.Step(x[i]);
         return result;
@@ -3406,28 +3497,9 @@ public static class AudioEffects
         return into;
     }
 
-    // a reverb without a mix curve on a float take (its plain lane, as ReverbD), straight from the take into the take it makes (plan D step 10): the samples
-    // are read as DecodeScaled reads them, each side runs the lane ReverbD runs, and each sample is written as EncodeScaled writes it, so the bytes are the
-    // same without the channels in double, the result arrays and a copy of the output; a mono take is widened as the float path widens it (both sides read it)
-    private static byte[] ReverbTake(Func<string, int, int> p, FloatTake.FloatView view)
-    {
-        int size = Math.Clamp(p("size", 5000), 100, 10000);
-        int decay = Math.Clamp(p("decay", 6000), 0, 9500);
-        int mix = Percent(p, "mix", 25);
-        ReverbLane left = new(size, decay, mix, view.SampleRate, false), right = new(size, decay, mix, view.SampleRate, true);
-        byte[] take = FloatTake.Header(view.Frames, true, view.SampleRate);
-        for (int i = 0; i < view.Frames; i++)
-        {
-            FloatTake.Write(take, i, 0, true, (float)(left.Step(view.Left(i) * 32768.0) / 32768.0));
-            FloatTake.Write(take, i, 1, true, (float)(right.Step(view.Right(i) * 32768.0) / 32768.0));
-        }
-
-        return take;
-    }
-
     // one side of the plain reverb in double, a sample at a time through every comb and all-pass in their order (plan D step 10): the same sums in the
     // same order as a pass per comb over the whole song did, without the arrays of the feed and the wet sound
-    private sealed class ReverbLane
+    private sealed class ReverbLaneD
     {
         private const long DampingQ = 9830;
         private readonly double[][] combRings;
@@ -3442,7 +3514,7 @@ public static class AudioEffects
         private readonly int mix;
         private double low;
 
-        public ReverbLane(int size, int decay, int mix, int rate, bool right)
+        public ReverbLaneD(int size, int decay, int mix, int rate, bool right)
         {
             long feedbackQ = 22938 + (9175L * decay / 9500);
             double g = feedbackQ / 32768.0;
@@ -3576,9 +3648,10 @@ public static class AudioEffects
         int length = synced > 0 ? synced : Math.Max(1, Fine.Samples(Math.Clamp(p("time", 25000), 100, 200000), rate));
         int feedback = Math.Clamp(p("feedback", 3500), 0, 9000);
         int mix = Percent(p, "mix", 30);
-        double[] echo = new double[x.Length], y = new double[x.Length];
+        double[] y = new double[x.Length];
         if (currentRoom is { } room && (room.First is not null || room.Second is not null || room.Synced is not null))
         {
+            double[] echo = new double[x.Length];
             bool moves = synced == 0 && Moves(room.First);
             double Between(double[] s, long at, long frac) => s[at] + (((at > 0 ? s[at - 1] : 0) - s[at]) * frac / 65536.0);
             for (int i = 0; i < x.Length; i++)
@@ -3594,8 +3667,8 @@ public static class AudioEffects
             return y;
         }
 
-        for (int i = length; i < x.Length; i++) echo[i] = x[i - length] + (echo[i - length] * feedback / 10000.0);
-        for (int i = 0; i < x.Length; i++) y[i] = x[i] + (echo[i] * mix / 10000.0);
+        DelayLaneD lane = new(Math.Min(length, Math.Max(1, x.Length)), feedback, mix);
+        for (int i = 0; i < x.Length; i++) y[i] = lane.Step(x[i]);
         return y;
     }
 

@@ -1,3 +1,5 @@
+using System.Buffers.Binary;
+
 namespace Ample.Audio.Engine;
 
 /// <summary>
@@ -14,28 +16,6 @@ internal static class InstrumentOut
     /// <returns>True for a float take.</returns>
     internal static bool Floats(string type, RenderRequest r) => FloatTake.Makes(type, false, r.FloatMode);
 
-    /// <summary>A sum at the 16-bit scale as float samples: <c>sum / 32768f</c>.</summary>
-    /// <param name="sum">The sum.</param>
-    /// <param name="length">How many samples (the array may be longer).</param>
-    /// <returns>The float samples.</returns>
-    internal static float[] ToFloat(long[] sum, int length)
-    {
-        float[] x = new float[length];
-        for (int i = 0; i < length; i++) x[i] = sum[i] / 32768f;
-        return x;
-    }
-
-    /// <summary>A sum of doubles at the 16-bit scale as float samples: <c>(float)(sum / 32768.0)</c>.</summary>
-    /// <param name="sum">The sum.</param>
-    /// <param name="length">How many samples.</param>
-    /// <returns>The float samples.</returns>
-    internal static float[] ToFloat(double[] sum, int length)
-    {
-        float[] x = new float[length];
-        for (int i = 0; i < length; i++) x[i] = (float)(sum[i] / 32768.0);
-        return x;
-    }
-
     /// <summary>The take of an instrument whose sum is made of integers at the 16-bit scale.</summary>
     /// <param name="left">The left sum (or the only one).</param>
     /// <param name="right">The right sum, or null for a mono take.</param>
@@ -47,16 +27,25 @@ internal static class InstrumentOut
     /// <returns>The WAV bytes.</returns>
     internal static byte[] Encode(long[] left, long[]? right, int length, int rate, string limiter, bool floating, CancellationToken cancellationToken = default)
     {
-        if (floating) return FloatTake.Encode(ToFloat(left, length), right is null ? null : ToFloat(right, length), rate);
-        short[] Limited(long[] samples)
+        // the samples go straight into the bytes of the take: no arrays of the song in between (MEM-3)
+        bool stereo = right is not null, soft = limiter == "soft";
+        byte[] take = floating ? FloatTake.Header(length, stereo, rate) : stereo ? StereoWav.Header(length, rate) : Wav.Header(length, rate);
+        int stride = stereo ? 4 : 2;
+        for (int i = 0; i < length; i++)
         {
-            short[] limited = new short[length];
-            for (int i = 0; i < length; i++) limited[i] = FixedAudio.Limit(samples[i], limiter == "soft");
-            return limited;
+            if ((i & 4095) == 0) cancellationToken.ThrowIfCancellationRequested();
+            if (floating)
+            {
+                FloatTake.Write(take, i, 0, stereo, left[i] / 32768f);
+                if (right is not null) FloatTake.Write(take, i, 1, true, right[i] / 32768f);
+                continue;
+            }
+
+            BinaryPrimitives.WriteInt16LittleEndian(take.AsSpan(44 + (i * stride)), FixedAudio.Limit(left[i], soft));
+            if (right is not null) BinaryPrimitives.WriteInt16LittleEndian(take.AsSpan(46 + (i * stride)), FixedAudio.Limit(right[i], soft));
         }
 
-        short[] pcm = Limited(left);
-        return right is null ? Wav.Encode(pcm, rate, cancellationToken) : StereoWav.Encode(new StereoBuffer(pcm, Limited(right)), rate);
+        return take;
     }
 
     /// <summary>The take of a double sum at the 16-bit scale in float mode (no limit, no clip).</summary>
@@ -65,8 +54,17 @@ internal static class InstrumentOut
     /// <param name="length">How many samples.</param>
     /// <param name="rate">The sample rate.</param>
     /// <returns>The float take.</returns>
-    internal static byte[] Float(double[] left, double[]? right, int length, int rate) =>
-        FloatTake.Encode(ToFloat(left, length), right is null ? null : ToFloat(right, length), rate);
+    internal static byte[] Float(double[] left, double[]? right, int length, int rate)
+    {
+        byte[] take = FloatTake.Header(length, right is not null, rate);
+        for (int i = 0; i < length; i++)
+        {
+            FloatTake.Write(take, i, 0, right is not null, (float)(left[i] / 32768.0));
+            if (right is not null) FloatTake.Write(take, i, 1, true, (float)(right[i] / 32768.0));
+        }
+
+        return take;
+    }
 
     /// <summary>Digital silence of a block: a float take in float mode, else a 16-bit take.</summary>
     /// <param name="length">How many samples.</param>
@@ -75,7 +73,7 @@ internal static class InstrumentOut
     /// <param name="cancellationToken">The cancellation.</param>
     /// <returns>The WAV bytes.</returns>
     internal static byte[] Silence(int length, int rate, bool floating, CancellationToken cancellationToken = default) =>
-        floating ? FloatTake.Encode(new float[length], null, rate) : Wav.Encode(new short[length], rate, cancellationToken);
+        floating ? FloatTake.Header(length, false, rate) : Wav.Encode(new short[length], rate, cancellationToken);
 
     /// <summary>The take of the hits of a built-in instrument in float mode: the hits added without a clip, full scale 32768, as a float take.</summary>
     /// <param name="length">How many samples.</param>
@@ -87,17 +85,17 @@ internal static class InstrumentOut
     /// <returns>The float take.</returns>
     internal static byte[] Hits(int length, IReadOnlyList<ToneHit> left, IReadOnlyList<ToneHit>? right, int gain, int rate, CancellationToken stop)
     {
-        float[] Side(IReadOnlyList<ToneHit> hits)
+        byte[] take = FloatTake.Header(length, right is not null, rate);
+        void Side(IReadOnlyList<ToneHit> hits, int channel)
         {
             double[] sum = new double[length];
             ToneHit.AddInto(sum, hits, stop);
-            float[] x = new float[length];
-            for (int i = 0; i < length; i++) x[i] = Gained(sum[i], gain);
-            return x;
+            for (int i = 0; i < length; i++) FloatTake.Write(take, i, channel, right is not null, Gained(sum[i], gain));
         }
 
-        float[] l = Side(left);
-        return FloatTake.Encode(l, right is null ? null : Side(right), rate);
+        Side(left, 0);
+        if (right is not null) Side(right, 1);
+        return take;
     }
 
     /// <summary>One float sample of a sum: <c>(float)(sum * gain / 32768 / 32768)</c> with a gain, else <c>sum / 32768f</c>.</summary>

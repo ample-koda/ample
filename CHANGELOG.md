@@ -97,6 +97,9 @@ fixed only from this release on.
   each other's settings, and a damaged settings file costs one value and not
   all of them.
 - A build plans its memory by what is free, and gives it back while you work.
+- The build of a long song takes much less memory, with the same samples: a song
+  of 10 minutes peaks at about 0.5 GB in `ample 1` (it was 2.4) and at 1.6 GB in
+  `ample 4` (it was 2.9).
 
 ### Security
 

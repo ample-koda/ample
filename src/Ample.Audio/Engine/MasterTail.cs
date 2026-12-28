@@ -127,27 +127,63 @@ public static class MasterTail
         return cap;
     }
 
-    /// <summary>Cuts a master take (16-bit WAV, mono or stereo) where its tail ends.</summary>
+    /// <summary>
+    /// Cuts a master take (16-bit or float WAV, mono or stereo) where its tail ends. Only the samples after the song are read and the kept ones are copied as
+    /// bytes, so a long song costs its cut take and no decoded copies of it (MEM-3).
+    /// </summary>
     /// <param name="wav">The take, made over the song and the tail bars.</param>
     /// <param name="songEnd">The first sample after the last bar.</param>
-    /// <returns>The take, cut.</returns>
+    /// <returns>The take, cut; the same array when nothing is cut.</returns>
     public static byte[] Cut(byte[] wav, long songEnd)
     {
         ArgumentNullException.ThrowIfNull(wav);
+        ArgumentOutOfRangeException.ThrowIfNegative(songEnd);
         if (FloatTake.Is(wav))
         {
             // ample 3: a float master take is cut the same way, and stays float
-            (float[] left, float[] right, bool floatStereo, int floatRate) = FloatTake.Decode(wav);
-            long floatEnd = EndFloat(floatStereo ? [left, right] : [left], songEnd, floatRate);
-            if (floatEnd >= left.Length) return wav;
-            return FloatTake.Encode(left.AsSpan(0, (int)floatEnd).ToArray(), floatStereo ? right.AsSpan(0, (int)floatEnd).ToArray() : null, floatRate);
+            FloatTake.FloatView view = new(wav);
+            (int from, int frames) = TailSpan(view.Frames, songEnd, view.SampleRate);
+            if (frames == 0) return wav;
+            float[] left = new float[frames];
+            float[]? right = view.Stereo ? new float[frames] : null;
+            for (int i = 0; i < frames; i++)
+            {
+                left[i] = view.Left(from + i);
+                if (right is not null) right[i] = view.Right(from + i);
+            }
+
+            int kept = from + (int)EndFloat(right is null ? [left] : [left, right], 0, view.SampleRate);
+            if (kept >= view.Frames) return wav;
+            byte[] take = FloatTake.Header(kept, view.Stereo, view.SampleRate);
+            wav.AsSpan(FloatTake.Data(wav).Start, take.Length - 44).CopyTo(take.AsSpan(44));   // the samples as they are: a float is a float
+            return take;
         }
 
-        (StereoBuffer both, int rate) = ChannelAudio.Decode(wav);
         bool stereo = ChannelAudio.IsStereo(wav);
-        short[][] channels = stereo ? [both.Left, both.Right] : [both.Left];
-        int end = (int)End(channels, songEnd, rate);
-        if (end >= both.Left.Length) return wav;
-        return stereo ? StereoWav.Encode(new StereoBuffer(both.Left.AsSpan(0, end).ToArray(), both.Right.AsSpan(0, end).ToArray()), rate) : Wav.Encode(both.Left.AsSpan(0, end).ToArray(), rate);
+        int rate = Wav.SampleRate(wav);
+        Pcm16 pcm = Wav.Read(wav, mono: false);
+        (int first, int count) = TailSpan(pcm.Frames, songEnd, rate);
+        if (count == 0) return wav;
+        short[] l = new short[count];
+        short[]? r = stereo ? new short[count] : null;
+        for (int i = 0; i < count; i++)
+        {
+            l[i] = pcm.Left(first + i);
+            if (r is not null) r[i] = pcm.Right(first + i);
+        }
+
+        int end = first + (int)End(r is null ? [l] : [l, r], 0, rate);
+        if (end >= pcm.Frames) return wav;
+        byte[] cut = stereo ? StereoWav.Header(end, rate) : Wav.Header(end, rate);
+        wav.AsSpan(stereo ? StereoWav.Data(wav).Start : 44, cut.Length - 44).CopyTo(cut.AsSpan(44));
+        return cut;
+    }
+
+    // the frames End and EndFloat read: from the end of the song to the longest tail and one window more (none when the take ends with the song)
+    private static (int From, int Frames) TailSpan(int length, long songEnd, int sampleRate)
+    {
+        if (songEnd >= length) return (length, 0);
+        long read = (long)Math.Round(CapSeconds * sampleRate) + Math.Max(1, (long)Math.Round(QuietSeconds * sampleRate));
+        return ((int)songEnd, (int)Math.Min(length - songEnd, read));
     }
 }

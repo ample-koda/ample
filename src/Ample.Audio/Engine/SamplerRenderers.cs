@@ -1602,7 +1602,7 @@ internal static partial class SampledInstruments
         {
             double[] sum = new double[r.BarCount * r.SamplesPerBar];
             KeysInto(r, folder, new HitSink(null, sum, r.Stop));
-            return ValueTask.FromResult<IReadOnlyList<RenderOutput>>([new RenderOutput("audio", FloatTake.Encode(InstrumentOut.ToFloat(sum, sum.Length), null, r.SampleRate))]);
+            return ValueTask.FromResult<IReadOnlyList<RenderOutput>>([new RenderOutput("audio", InstrumentOut.Float(sum, null, sum.Length, r.SampleRate))]);
         }
 
         short[] buf = new short[r.BarCount * r.SamplesPerBar];
@@ -1704,7 +1704,7 @@ internal static partial class SampledInstruments
         {
             double[] sum = new double[r.BarCount * r.SamplesPerBar];
             BassInto(r, folder, new HitSink(null, sum, r.Stop));
-            return ValueTask.FromResult<IReadOnlyList<RenderOutput>>([new RenderOutput("audio", FloatTake.Encode(InstrumentOut.ToFloat(sum, sum.Length), null, r.SampleRate))]);
+            return ValueTask.FromResult<IReadOnlyList<RenderOutput>>([new RenderOutput("audio", InstrumentOut.Float(sum, null, sum.Length, r.SampleRate))]);
         }
 
         short[] buf = new short[r.BarCount * r.SamplesPerBar];
@@ -1820,7 +1820,7 @@ internal static partial class SampledInstruments
             {
                 double[] sum = new double[r.BarCount * r.SamplesPerBar];
                 Into(r, folder, new HitSink(null, sum, r.Stop));
-                return ValueTask.FromResult<IReadOnlyList<RenderOutput>>([new RenderOutput("audio", FloatTake.Encode(InstrumentOut.ToFloat(sum, sum.Length), null, r.SampleRate))]);
+                return ValueTask.FromResult<IReadOnlyList<RenderOutput>>([new RenderOutput("audio", InstrumentOut.Float(sum, null, sum.Length, r.SampleRate))]);
             }
 
             short[] buf = new short[r.BarCount * r.SamplesPerBar];
