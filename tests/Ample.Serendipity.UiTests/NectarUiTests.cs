@@ -211,6 +211,13 @@ public sealed class NectarUiTests
         studio.WaitForTab("song.amplet");
         string Tip() => studio.Main.FindFirstDescendant(studio.By.ByAutomationId("PlayButton"))?.Properties.HelpText.ValueOrDefault ?? string.Empty;
         const string ample = "Ready. F5 builds and plays the active song.", nectar = "Ready. Space plays.";
+        // the hint box says what the mouse is over first: a test before this one can have left it on the logo ("About AMPLE")
+        if (StudioApp.RealInputAllowed)
+        {
+            System.Drawing.Rectangle bar = studio.PlaceOf(studio.Need(studio.Main.FindFirstDescendant(studio.By.ByAutomationId("TitleBrand"))));
+            studio.MoveTo(new(bar.X + (bar.Width / 2), bar.Y + (bar.Height / 2)));   // the name in the title bar: it has no hint
+        }
+
         studio.WaitFor(ample);
         UiAssert.True(Tip().Contains("F5", StringComparison.Ordinal), Tip());
         ChooseWorkflow(studio, "WorkflowNectarItem");

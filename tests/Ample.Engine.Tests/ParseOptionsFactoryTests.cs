@@ -157,6 +157,7 @@ public sealed partial class ParseOptionsFactoryTests : IDisposable
         LiveProjectSettings live = new(folder, () => null);
         string two = File.ReadAllText(ProjectFilePath), five = two.Replace("\"oscillators\": \"2\"", "\"oscillators\": \"5\"", StringComparison.Ordinal);
         Assert.NotEqual(two, five);
+        Assert.Equal("2", live.Read()!.Limits["oscillators"]);   // read once before: a file that is half written at every look has no settings to keep
         using Barrier start = new(5);
         Task writer = Task.Factory.StartNew(() =>
         {
