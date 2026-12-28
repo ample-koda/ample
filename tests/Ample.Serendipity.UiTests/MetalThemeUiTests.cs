@@ -27,7 +27,7 @@ public sealed class MetalThemeUiTests
         Assert.Equal(-6, gain.Patterns.RangeValue.Pattern.Value.Value);
     }
 
-    [UiFact]
+    [UiFact(plays: true)]
     public void A_song_plays_and_stops()
     {
         using StudioApp studio = Start();

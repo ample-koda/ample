@@ -1,6 +1,7 @@
 using System.IO;
 using System.Windows;
 using System.Windows.Automation;
+using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Media;
 using System.Windows.Threading;
@@ -56,14 +57,17 @@ public sealed class LayerAndStartViewTests
     // in a narrow Playlist the list of patterns leaves its room to the clips, until a person asks for it; in a wide one it is back
     private static void Room(SongDocument document)
     {
-        Window window = new() { Width = 1700, Height = 700, Content = document, ShowActivated = false, ShowInTaskbar = false, Left = -6000, WindowStartupLocation = WindowStartupLocation.Manual };
+        // the song has its own width: Windows makes no window wider than the screen, and the one of a build machine is 1024
+        Canvas room = new() { Children = { document } };
+        (document.Width, document.Height) = (1700, 650);
+        Window window = new() { Width = 1000, Height = 700, Content = room, ShowActivated = false, ShowInTaskbar = false, Left = -6000, WindowStartupLocation = WindowStartupLocation.Manual };
         window.Show();
         try
         {
             document.ApplyLayout();
             document.ShowLanes();
             WpfThread.PumpUntil(() => document.PatternsSeen, 300, 20_000);
-            window.Width = 900;
+            document.Width = 900;
             WpfThread.PumpUntil(() => !document.PatternsSeen, 300, 20_000);
             ToggleButton list = Buttons(document).Single(b => AutomationProperties.GetName(b) == "List of patterns");
             Assert.False(list.IsChecked);
@@ -74,7 +78,7 @@ public sealed class LayerAndStartViewTests
         }
         finally
         {
-            window.Content = null;
+            room.Children.Clear();
             window.Close();
         }
     }

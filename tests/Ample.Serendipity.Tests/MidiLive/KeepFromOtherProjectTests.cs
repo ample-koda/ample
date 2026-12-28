@@ -49,17 +49,19 @@ public sealed class KeepFromOtherProjectTests : IDisposable
         Assert.Equal("one", File.ReadAllText(Path.Combine(own, "sounds", "hit.wav")));
         WpfThread.PumpUntil(() => panel.Takes.Pending is null, 0, 30_000);
 
-        // the same instrument again: the block that came is used, no second one
+        // the same instrument again: the block that came is used, no second one. The song with that block is read first, so no file is asked for
+        WpfThread.PumpUntilChecked(doc);
         Assert.True(panel.ReopenTake());
         Read(panel);
         doc.Undo();
         Assert.Equal(Own, doc.Text);
         Assert.Equal("one", File.ReadAllText(Path.Combine(own, "sounds", "hit.wav")));
-        WpfThread.PumpUntil(() => doc.Parsed?.Blocks.Count == 1, 0, 30_000);
+        WpfThread.PumpUntilChecked(doc);
+        Assert.Equal(string.Empty, panel.KeepReviewed());   // the block is gone again: its files are read first, as the first time
         Read(panel);
         panel.KeepReviewed();   // the file is there: only looked at once more
         Finish(panel);
-        Assert.Contains("file sounds/hit.wav", doc.Text, StringComparison.Ordinal);
+        Assert.True(doc.Text.Contains("file sounds/hit.wav", StringComparison.Ordinal), panel.Said);
         Assert.Single(Directory.GetFiles(Path.Combine(own, "sounds")));
     });
 
