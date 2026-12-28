@@ -115,6 +115,128 @@ public sealed class AiStagedFilesTests : IAsyncLifetime
         Assert.Equal(["notes/new.txt", "samples/kick.wav", "samples/late.wav"], Written());
     }
 
+    private static byte[] Tone(double hertz) =>
+        Wav.Encode([.. Enumerable.Range(0, 44100).Select(i => (short)(9000 * Math.Sin(i * 2 * Math.PI * hertz / 44100)))], 44100);
+
+    private void PutLive(string rel, ReadOnlySpan<byte> bytes)
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(Live(rel))!);
+        File.WriteAllBytes(Live(rel), bytes.ToArray());
+    }
+
+    private Task<JsonObject> AcceptAsync(bool whole, string path = "notes/new.txt") =>
+        whole ? AcceptAsync() : session.Ai.AcceptSelectedAsync(task.Id, [path], string.Empty, null, false, CancellationToken.None);
+
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(false, false)]
+    [InlineData(true, true)]
+    [InlineData(false, true)]
+    public async Task Another_file_of_the_project_with_the_same_name_is_refused_and_stays(bool whole, bool beforeTheCheck)
+    {
+        Put("notes/new.txt", "plays samples/kick.wav"u8);
+        Put("samples/kick.wav", Tone(220));
+        if (beforeTheCheck) PutLive("samples/kick.wav", Tone(1760));
+        await CheckAsync();
+        PutLive("samples/kick.wav", Tone(1760));
+        AmpleException refused = await Assert.ThrowsAsync<AmpleException>(() => AcceptAsync(whole));
+        Assert.Equal("AMP5458", refused.DiagnosticCode);
+        Assert.Contains("samples/kick.wav", refused.Message, StringComparison.Ordinal);
+        Assert.Equal(["samples/kick.wav"], Written());   // no text of the proposal
+        Assert.Equal(Tone(1760), await File.ReadAllBytesAsync(Live("samples/kick.wav")));
+        File.Delete(Live("samples/kick.wav"));
+        await AcceptAsync(whole);
+        Assert.Equal(Tone(220), await File.ReadAllBytesAsync(Live("samples/kick.wav")));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task The_same_sound_in_the_project_is_used_as_it_is_and_stays_after_undo(bool whole)
+    {
+        Put("notes/new.txt", "plays samples/kick.wav"u8);
+        Put("samples/kick.wav", Tone(220));
+        await CheckAsync();
+        PutLive("samples/kick.wav", Tone(220));
+        await AcceptAsync(whole);
+        Assert.Equal(["notes/new.txt", "samples/kick.wav"], Written());
+        await session.Ai.UndoAsync(task.Id, CancellationToken.None);
+        Assert.Equal(["samples/kick.wav"], Written());   // it was not of the proposal
+    }
+
+    [Fact]
+    public async Task A_sound_that_an_earlier_accept_brought_and_the_person_changed_stays_as_it_is()
+    {
+        Put("notes/new.txt", "plays samples/kick.wav"u8);
+        Put("notes/other.txt", "plays samples/kick.wav too"u8);
+        Put("samples/kick.wav", Tone(220));
+        await CheckAsync();
+        await AcceptAsync(whole: false);
+        PutLive("samples/kick.wav", Tone(1760));
+        await AcceptAsync(whole: true);
+        Assert.Equal(["notes/new.txt", "notes/other.txt", "samples/kick.wav"], Written());
+        Assert.Equal(Tone(1760), await File.ReadAllBytesAsync(Live("samples/kick.wav")));
+    }
+
+    // another sound of the same length: what was built and heard of the old one may not stand for it
+    [Fact]
+    public async Task Another_sound_of_the_same_length_is_built_and_heard_again()
+    {
+        const string Song = "composition \"x\" { ample 4  tempo 120  master-seed 1 }\n\nimport-audio hit at 1 for 1 {\n  file samples/kick.wav\n}\n\nmaster main {\n  from hit.audio -> audio\n}\n";
+        task.SkipBuildRequested = false;
+        Put("song.amplet", Encoding.UTF8.GetBytes(Song));
+        Put("samples/kick.wav", Tone(220));
+        await CheckAsync();
+        await BuiltAsync();
+        double low = Crossings(), lowHeard = await HeardAsync();
+        Put("samples/kick.wav", Tone(1760));
+        AmpleException refused = await Assert.ThrowsAsync<AmpleException>(() => session.Ai.AcceptAsync(task.Id, false, null, CancellationToken.None));
+        Assert.Equal("AMP5458", refused.DiagnosticCode);
+        await BuiltAsync();   // it is checked again without being asked
+        Assert.InRange(Crossings() / low, 7, 9);
+        Assert.InRange(await HeardAsync() / lowHeard, 7, 9);
+        await session.Ai.AcceptAsync(task.Id, false, null, CancellationToken.None);
+        Assert.Equal(Tone(1760), await File.ReadAllBytesAsync(Live("samples/kick.wav")));
+
+        async Task BuiltAsync()
+        {
+            using CancellationTokenSource limit = new(TimeSpan.FromMinutes(2));
+            while (task.BuildStatus is "pending" or "running") await Task.Delay(20, limit.Token);
+            Assert.True(task.BuildStatus == "ok", task.BuildMessage);
+        }
+
+        // how often the sound goes through zero says which tone it is
+        double Crossings()
+        {
+            using Stream audio = session.Ai.BlockAudio(task.Id, "hit") ?? throw new InvalidOperationException("no sound");
+            return CrossingsOf(audio);
+        }
+
+        async Task<double> HeardAsync()
+        {
+            double heard = 0;
+            FieldInfo tokens = typeof(AiService).GetField("ContextTokens", BindingFlags.NonPublic | BindingFlags.Static)!;
+            ((ConcurrentDictionary<string, AiTask>)tokens.GetValue(null)!)[task.ContextToken] = task;
+            MethodInfo listen = typeof(AiService).GetMethod("ListenCoreAsync", BindingFlags.NonPublic | BindingFlags.Instance)!;
+            Action<Ample.Storage.Takes.Takebank, string, Ample.Language.AmpleDocument> capture = (bank, take, _) =>
+            {
+                using Stream audio = bank.OpenData(bank.ReadTake(bank.ResolveTakeId(take)).Take.Data[0].DataId);
+                heard = CrossingsOf(audio);
+            };
+            JsonObject said = await (Task<JsonObject>)listen.Invoke(session.Ai, [task.ContextToken, "hit", "none", "song.amplet", null, capture, false, CancellationToken.None])!;
+            Assert.True(heard > 0, said.ToJsonString());
+            return heard;
+        }
+
+        static double CrossingsOf(Stream audio)
+        {
+            using MemoryStream all = new();
+            audio.CopyTo(all);
+            float[] left = FloatTake.Is(all.ToArray()) ? FloatTake.Decode(all.ToArray()).Left : [.. ChannelAudio.Decode(all.ToArray()).Buffer!.Left.Select(v => (float)v)];
+            return left.Zip(left.Skip(1)).Count(p => p.First < 0 != p.Second < 0);
+        }
+    }
+
     [Fact]
     public void Each_type_is_known_by_its_content_and_not_by_its_name()
     {

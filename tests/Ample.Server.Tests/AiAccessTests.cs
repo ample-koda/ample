@@ -254,7 +254,7 @@ public sealed class AiAccessTests : IAsyncLifetime
         TestLinks.Folder(Path.Combine(task.Workspace, "project", "jn"), outside);   // a junction on Windows, a symbolic link elsewhere (#2523)
         try
         {
-            List<string> staged = session.Ai.StagedBinaries(task);
+            List<string> staged = [.. session.Ai.StagedBinaries(task).Select(f => f.Path)];
             Assert.Contains("real.wav", staged);
             Assert.DoesNotContain("jn/loop.wav", staged);
         }

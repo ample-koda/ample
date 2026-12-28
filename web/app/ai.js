@@ -1277,10 +1277,10 @@ export function openAiTask(id, options = {}) {
   function stagedSection(t) {
     const kinds = { sound: 'a sound', notes: 'notes', score: 'a score', picture: 'a picture' };
     const rows = t.staged.map((f) => {
-      const fate = f.kind ? `${kinds[f.kind] ?? f.kind}: it comes along` : 'left out: not a sound or picture AMPLE knows, or in a hidden folder';
+      const fate = f.taken ? 'your project has another file with this name: rename one of the two' : f.kind ? `${kinds[f.kind] ?? f.kind}: it comes along` : 'left out: not a sound or picture AMPLE knows, or in a hidden folder';
       return el('div', { className: 'ai-offered-row', 'data-staged': f.path }, [
         el('span', { textContent: `${f.path} · ${(f.bytes / 1000).toFixed(0)} kB` }),
-        el('span', { className: f.kind ? 'tx-done-badge' : 'dim', textContent: fate })]);
+        el('span', { className: f.kind && !f.taken ? 'tx-done-badge' : 'dim', textContent: fate })]);
     });
     return section('Other files of the proposal', ...rows);
   }
