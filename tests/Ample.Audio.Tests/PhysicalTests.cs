@@ -179,7 +179,8 @@ public sealed class PhysicalTests
         before = GC.GetAllocatedBytesForCurrentThread();
         PhysicalRenderer.Render(k, text, notes, Rate, 1, longRun);
         long four = GC.GetAllocatedBytesForCurrentThread() - before;
-        Assert.True(Math.Abs(four - one) < 4096, $"1 s: {one} bytes, 4 s: {four} bytes");
+        // a collection beside it can add a piece of 8 KB to each count (AudioThreadBytes); one byte a sample would be 132,300
+        Assert.True(Math.Abs(four - one) < 4 * global::Ample.Testing.AudioThreadBytes.Quantum, $"1 s: {one} bytes, 4 s: {four} bytes");
     }
 
     private static string FindRoot()

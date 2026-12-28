@@ -14,7 +14,8 @@ public sealed class PluginBusyPoolTests
     public async Task A_pool_that_is_busy_does_not_make_a_plugin_count_as_hung()
     {
         using CancellationTokenSource stop = new(TimeSpan.FromSeconds(60));
-        using PluginLiveSession session = Session(new FakePluginEffectBlocks(0) { Hops = 20 });
+        FakePluginEffectBlocks fake = new(0) { Hops = 20 };
+        using PluginLiveSession session = Session(fake);
         // work that comes back until the test ends: every step of anything else waits behind it
         void Hog(object? _)
         {
@@ -28,6 +29,13 @@ public sealed class PluginBusyPoolTests
         try
         {
             await session.ProcessAsync(64, [], new float[128], null, CancellationToken.None);
+            // some machines come through the pool so fast that the answer is there in time: more steps then, until one block takes longer than a hung one may
+            while (took.Elapsed <= session.HangAfter && fake.Hops < 2000)
+            {
+                fake.Hops *= 2;
+                took.Restart();
+                await session.ProcessAsync(64, [], new float[128], null, CancellationToken.None);
+            }
         }
         finally
         {
