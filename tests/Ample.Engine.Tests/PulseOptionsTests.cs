@@ -46,6 +46,8 @@ public sealed class PulseOptionsTests(ITestOutputHelper output)
         Assert.True(quick.StayApproximate);
         Assert.False(quick.Check);
         Assert.Equal(2, quick.PreRollBars);
+        Assert.True(quick.KeepPlayedBytes > 0);
+        Assert.Equal(0, AdaptiveLiveOptions.From(PulseOptions.Resolve(project, song))!.KeepPlayedBytes);   // dynamic: the exact segments take over
     }
 
     [Theory]

@@ -48,7 +48,7 @@ public sealed class FileVersionTests
         Assert.Equal(ComponentFileMigration.Plan(Squeeze, Corpus.Spec).Text, migrated);
         Assert.Equal(AmpleVersions.Current, AmpleVersions.OfFile(migrated));
         Assert.Contains("ratio=20", migrated, StringComparison.Ordinal);   // ample 1 cut 40 to the limit of the compressor
-        Assert.Contains("|> reverb(size=30%)", migrated.Replace("size=30%, math=\"" + MathReading.Legacy + "\"", "size=30%", StringComparison.Ordinal), StringComparison.Ordinal);
+        Assert.Contains($"|> reverb(size=30%, ring-out=\"{EchoRing.Legacy}\")", migrated, StringComparison.Ordinal);   // its echo ended with its input
         Assert.DoesNotContain(Check(migrated).Diagnostics, d => d.Code == "AMP1118");
         // migrated once: nothing more to write, and the file is not changed by a second run
         Assert.Equal(migrated, ComponentFileMigration.Plan(migrated, Corpus.Spec).Text);

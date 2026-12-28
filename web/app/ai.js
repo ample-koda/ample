@@ -15,6 +15,7 @@ import { endsTracking, pillAction } from '../lib/task-pill.mjs';
 import { buildHeadline, regenerateOptions, rejectLabel, rejectQuestion, rejectedText } from '../lib/ai-review-text.mjs';
 import { staleSelections } from '../lib/review-selection.mjs';
 import { seekByKey } from '../lib/seek-keys.mjs';
+import { clearSound, saveFile, setSound, soundOnApproach } from './sound-source.js';
 
 /** The "Ai Assistant" lockup (icon tile + text), same neon-tube recipe as the AMPLE wordmark; used in the Assistant panel header. */
 const AI_ASSISTANT_LOGO_SVG = `<svg width="123" height="37" viewBox="0 0 240 72" xmlns="http://www.w3.org/2000/svg" role="img" aria-hidden="true" focusable="false">
@@ -426,7 +427,7 @@ preview.audio.preload = 'metadata';
 for (const ev of ['play', 'pause', 'ended', 'timeupdate', 'loadedmetadata']) preview.audio.addEventListener(ev, () => preview.listeners.forEach((fn) => fn()));
 // the Stop button of the header knows when the proposal is heard
 for (const ev of ['play', 'pause', 'ended']) preview.audio.addEventListener(ev, () => { S.aiPlaying = !preview.audio.paused && !preview.audio.ended; notify(); });
-export function stopPreview() { preview.audio.pause(); preview.audio.removeAttribute('src'); preview.audio.load(); preview.url = ''; document.querySelectorAll('.ai-peek-audio').forEach((a) => { a.pause(); a.removeAttribute('src'); a.load(); });
+export function stopPreview(except = null) { preview.audio.pause(); clearSound(preview.audio); preview.audio.load(); preview.url = ''; document.querySelectorAll('.ai-peek-audio').forEach((a) => { if (a !== except) { a.pause(); clearSound(a); a.load(); } });
   // load() throws away the queued pause event, so the audio events never say that it stopped: say it here (the Stop button stayed lit)
   if (S.aiPlaying) { S.aiPlaying = false; notify(); }
 }
@@ -463,9 +464,12 @@ const proposalAudioUrl = (taskId, version, block) => `/api/ai/tasks/${taskId}/au
 async function playPreview(url, label) {
   preview.audio.loop = playerState().loop;
   document.querySelectorAll('.ai-peek-audio').forEach((a) => a.pause());
-  if (preview.url !== url) { preview.audio.src = url; preview.url = url; }
+  const other = preview.url !== url;
+  preview.url = url;
   preview.label = label || '';
   preview.listeners.forEach((fn) => fn());
+  if (other) preview.ready = setSound(preview.audio, url).catch((error) => { if (preview.url === url) preview.url = ''; throw error; });
+  if (!await preview.ready || preview.url !== url) return;   // stopped, or another sound came first
   await preview.audio.play();
 }
 
@@ -1036,6 +1040,7 @@ export function openAiTask(id, options = {}) {
     if (t.build.audio && t.build.status === 'ok' && !t.build.only) proposalInfo.push(section('Listen to the proposal', waveformPlayer(proposalAudioUrl(id, t.build.version), 'the proposal')));
     if (t.repairs) proposalInfo.push(el('p', { className: 'tx-hint', textContent: `AMPLE sent the assistant back ${t.repairs} time(s) to fix problems it had introduced, before showing you this.` }));
     if (t.offered?.length) proposalInfo.push(offeredSection(t));
+    if (t.staged?.length) proposalInfo.push(stagedSection(t));
     if (t.moves?.length) proposalInfo.push(movesSection(t));
     if (t.stale) proposalInfo.push(staleBanner(t));
     if (t.rebase) proposalInfo.push(el('p', { className: 'tx-hint', textContent: t.rebase }));
@@ -1173,8 +1178,9 @@ export function openAiTask(id, options = {}) {
         link.href = URL.createObjectURL(new Blob([JSON.stringify(c.settings, null, 2)], { type: 'application/json' }));
         link.download = `${name}.settings.json`;
       } else {
-        link.href = `/api/ai/tasks/${encodeURIComponent(id)}/clip/${encodeURIComponent(c.id)}?format=${encodeURIComponent(kind)}`;
-        link.download = `${name}.${kind}`;
+        const address = `/api/ai/tasks/${encodeURIComponent(id)}/clip/${encodeURIComponent(c.id)}?format=${encodeURIComponent(kind)}`;
+        saveFile(address, `${name}.${kind}`).catch((error) => toast(error.message || String(error)));
+        return;
       }
       document.body.append(link);
       link.click();
@@ -1214,7 +1220,10 @@ export function openAiTask(id, options = {}) {
     if (c.source === 'external') return el('div', { className: 'ai-clip', 'data-clip': c.id }, [
       el('div', { className: 'ai-clip-head' }, [el('b', { textContent: c.label }), el('span', { className: 'dim', textContent: ' · fetched sample' }), el('button', { type: 'button', className: 'ai-clip-dismiss', textContent: '×', 'aria-label': 'Hide this sample', title: 'Hide this sample', 'aria-label': `Hide ${c.label}`, onclick: () => { stopPreview(); dismissedClips.add(c.id); clipUndo.push(c.id); shown = ''; draw(); } })]),
       c.why ? el('p', { className: 'tx-hint', textContent: c.why }) : el('span'),
-      el('audio', { controls: true, preload: 'none', src: `/api/ai/tasks/${id}/clip/${c.id}`, 'aria-label': `Listen to ${c.label}`, onplay: (event) => document.querySelectorAll('.ai-clip audio').forEach((other) => { if (other !== event.currentTarget) other.pause(); }) }),
+      soundOnApproach(el('audio', {
+        controls: true, preload: 'none', 'aria-label': `Listen to ${c.label}`,
+        onplay: (event) => document.querySelectorAll('.ai-clip audio').forEach((other) => { if (other !== event.currentTarget) other.pause(); }),
+      }), `/api/ai/tasks/${id}/clip/${c.id}`),
       el('div', { className: 'ai-clip-save' }, [clipSaveMenu(c)]),
       el('div', { className: 'tx-buttons' }, [el('button', { type: 'button', textContent: 'Use this sample', title: 'Add this selection as context for the assistant', onclick: () => say(`I choose the sample “${c.label}” (clip ${c.id}, workspace/${c.workspaceAssetPath}). Test this exact sample in the current proposal; do not make other variants unless needed.`) })]),
     ]);
@@ -1262,6 +1271,18 @@ export function openAiTask(id, options = {}) {
       return el('div', { className: 'ai-offered-row' }, [box2, play, el('span', { textContent: `${o.name} · ${o.seconds.toFixed(1)} s · ${(o.size / 1000).toFixed(0)} kB` }), el('span', { className: o.used ? 'tx-done-badge' : 'dim', textContent: o.used ? 'used by the proposal: it has to come along' : 'not used: only if you want it in the project' }), el('code', { className: 'dim', textContent: o.path })]);
     });
     return section('Audio you offered the assistant', el('p', { className: 'tx-hint', textContent: 'These files only exist for this proposal. Tick the ones that should be copied into your project when you accept (the ones the proposal uses have to).' }), ...rows);
+  }
+
+  // the files of the proposal that are no text: everything Accept writes is shown here before it is written
+  function stagedSection(t) {
+    const kinds = { sound: 'a sound', notes: 'notes', score: 'a score', picture: 'a picture' };
+    const rows = t.staged.map((f) => {
+      const fate = f.kind ? `${kinds[f.kind] ?? f.kind}: it comes along` : 'left out: not a sound or picture AMPLE knows, or in a hidden folder';
+      return el('div', { className: 'ai-offered-row', 'data-staged': f.path }, [
+        el('span', { textContent: `${f.path} · ${(f.bytes / 1000).toFixed(0)} kB` }),
+        el('span', { className: f.kind ? 'tx-done-badge' : 'dim', textContent: fate })]);
+    });
+    return section('Other files of the proposal', ...rows);
   }
 
   function staleBanner(t) {
@@ -1469,7 +1490,10 @@ export async function openAiSettings() {
         el('b', { textContent: st.project.assistant === 'none' ? 'No assistant for this project' : `${st.identity} · ${st.modeLabel}` }),
         el('p', { textContent: st.codex.found ? `Codex ${st.codex.version}` : 'Codex is not installed.' }),
         st.auth ? el('p', { textContent: st.auth.state === 'linked' ? `Signed in: ${st.auth.detail}` : `Not signed in: ${st.auth.detail}` }) : el('span'),
-        ...st.problems.map((p) => el('p', { className: 'tx-hint', textContent: p }))])),
+        ...st.problems.map((p) => el('p', { className: 'tx-hint', textContent: p })),
+        // a project that was received or copied brings no yes of its own: it is given here, once per computer
+        st.project.assistant !== 'none' && !st.project.acknowledged
+          ? el('button', { id: 'ai-accept-risk', type: 'button', className: 'primary', textContent: 'Accept the risks for this project...', onclick: () => save({}) }) : el('span')])),
       section('Assistant for this project',
         opt('radio', 'ai-assistant', 'none', 'No assistant', 'Nothing is sent anywhere.', state.assistant === 'none', false, () => save({ assistant: 'none' })),
         opt('radio', 'ai-assistant', 'codex-server', 'Codex — Server account', allowedA('codex-server') ? 'Uses the Codex login of the user the server runs as, with its configuration.' : 'The server does not allow this.', state.assistant === 'codex-server', !allowedA('codex-server'), () => save({ assistant: 'codex-server' })),

@@ -82,7 +82,7 @@
       "unit": "dB",
       "min": -36,
       "max": 24,
-      "doc": "Output level. 0 dB is the level a tracker gives the chip."
+      "doc": "Output level. 0 dB is about as loud as the other instruments, 20 dB above the level a tracker gives the chip."
     },
     {
       "name": "ties",

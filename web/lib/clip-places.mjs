@@ -6,6 +6,15 @@ const word = (value) => String(value ?? '').trim().replace(/^"|"$/g, '').trim();
 /** Whether the parameters of a block say that it begins again at every placement. */
 export const restarts = (params) => word(params?.placements) === 'restart';
 
+/** Whether two placements of a block may overlap (ClipPlaces.Flows): a sound file that begins again at each. The first flows into the second. @ample:clip-crossfade */
+export const flowsOver = (type, params) => type === 'import-audio' && restarts(params);
+
+/** Whether parts ({ at, length }) follow each other (ClipPlaces.InTurn): each begins and ends later than the one before it, and no three play at the same time. Two may overlap. */
+export function inTurn(parts) {
+  const sorted = [...parts].sort((a, b) => a.at - b.at), end = (p) => p.at + p.length;
+  return sorted.every((p, i) => i === 0 || (p.at > sorted[i - 1].at && end(p) > end(sorted[i - 1]) && (i < 2 || p.at >= end(sorted[i - 2]))));
+}
+
 /**
  * The placements of a block that begins again at each, in its own time: [{ offset, bars }], offset 0 for the first one; null when what it plays goes on, or there is one placement and nothing
  * to begin again.

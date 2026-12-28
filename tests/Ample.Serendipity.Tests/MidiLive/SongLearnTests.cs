@@ -101,10 +101,12 @@ public sealed class SongLearnTests
     private static readonly (string File, int Count, string? WhyNot)[] Controls =
     [
         ("CatWindow.cs", 1, null), ("ComponentLayout.cs", 6, null), ("DrumVoiceWindow.cs", 1, null), ("EffectPanels.cs", 1, null), ("LlamaWindow.cs", 1, null),
-        ("MixerFxRow.cs", 1, null), ("OptionCard.cs", 2, null), ("Plugins/PluginControls.cs", 5, null), ("PropertiesPanel.cs", 1, null), ("SynthWindow.cs", 4, null), ("SynthWindow.Plain.cs", 1, null),
+        ("MixerFxRow.cs", 1, null), ("OptionCard.cs", 2, null), ("Plugins/PluginControls.cs", 5, null), ("PropertiesPanel.cs", 1, null), ("PropertiesPanel.Knobs.cs", 1, null),
+        ("SynthWindow.cs", 4, null), ("SynthWindow.Plain.cs", 2, null),
         ("Tracker/TrackerDial.cs", 1, null),
         ("Performance/DecksView.cs", 13, null), ("Performance/PerformanceWindow.cs", 1, null),
         ("MainWindow.xaml", 2, "The volume of the Studio and the playhead: no value of a song or a set, and a mapping has no target for them yet."),
+        ("MainWindow.Studio.cs", 1, "The volume of the Studio again, as a knob (AMPLE Metal)."),
         ("FloatingHeader.cs", 2, "The volume and the playhead of the main window again, for a song in a window of its own."),
         ("AutomationEditorWindow.cs", 1, "The strength of a shape before it is put into a curve: nothing is written until the button."),
         ("MixerAccessibility.cs", 2, "The unseen copy of the mixer for a screen reader; the mixer itself learns (MixerLearn)."),

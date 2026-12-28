@@ -46,7 +46,7 @@ internal static partial class SampledInstruments
         if (asDrumKit && DrumVoiceFile.IsPath(folder)) return DrumVoiceRenderer.SetOfFile(r, folder);   // a .ampledrum file as the kit (NT9)
         if (asDrumKit && DrumKits.IsVoiceKit(folder)) return DrumVoiceRenderer.SetOfKit(r, folder);   // a built-in kit named in map or fallback
         if (folder == DrumKits.Rusty) folder = DrumKits.RustyFolder;
-        SampleSet set = SampleSet.Load(r.ProjectRoot, r.AmpleRoot, folder, r.SampleRate, r.SampleChannel, asDrumKit, SfzStereo(r), ProjectFileWhere.Of(r));
+        SampleSet set = SampleSet.Load(r.ProjectRoot, r.AmpleRoot, folder, r.SampleRate, r.SampleChannel, asDrumKit, SfzStereo(r), ProjectFileWhere.Of(r), SfzKeys.ReadingOf(r.Block));
         if (set.Stereo && r.Probe is { } probe) probe.Seen = true;
         // a set whose names are off the sound (tuning exact, SetTuning): the notes are read at the pitch that sounds
         return asDrumKit ? set : set.WithRootShift(Ample.Language.SetTuning.RootShift(r.Block, r.AmpleVersion, folder, () => SetFingerprint(set)));
@@ -725,6 +725,72 @@ internal static partial class SampledInstruments
     /// <param name="Chokes">The outputs <c>choke~&lt;group&gt;</c>: the hits of the voices that cut a group (ChokeGroup.Links).</param>
     internal sealed record KitHits(List<ToneHit> Left, List<ToneHit>? Right, List<string> Warnings, List<RenderOutput> Chokes);
 
+    /// <summary>The voices of a drum pattern: a built-in name or voice grids (<c>kick:x...x... snare:....x...</c>).</summary>
+    /// <param name="text">The text.</param>
+    /// <returns>The voices with their steps and options.</returns>
+    /// <exception cref="AmpleException">AMP5351 for a grid that cannot be read.</exception>
+    internal static List<(string Voice, IReadOnlyList<DrumStep> Steps, int LevelDb, int Pan, bool Mute, int Swing, int Tune)> ParseVoices(string text)
+    {
+        string grid = NamedPatterns.TryGetValue(text, out string? named) ? named : text;
+        List<(string Voice, IReadOnlyList<DrumStep> Steps, int LevelDb, int Pan, bool Mute, int Swing, int Tune)> voices = [];
+        foreach (string part in grid.Split([' ', '|', ';'], StringSplitOptions.RemoveEmptyEntries))
+        {
+            int colon = part.IndexOf(':', StringComparison.Ordinal);
+            if (colon <= 0)
+            {
+                throw new AmpleException("AMP5351", $"The drum text '{text}' is not a name (beat-A, beat-B) or voice grids like kick:x...x... snare:....x...... (x hit, X accent, o ghost, . rest).");
+            }
+
+            string steps = part[(colon + 1)..];
+            int levelDb = 0, pan = 0, voiceSwing = -1, voiceTune = 0;
+            bool mute = false;
+            int at = steps.IndexOf('@', StringComparison.Ordinal);
+            if (at >= 0)
+            {
+                // Options of the voice after an @, separated by commas: m (mute), l<dB> (level, -24 to 12) and p<pan> (-32 left to 32 right), for example kick:x...@l-3,p-20.
+                foreach (string option in steps[(at + 1)..].Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+                {
+                    if (option == "m")
+                    {
+                        mute = true;
+                    }
+                    else if (option.Length > 1 && option[0] == 'l' && Ample.Language.Decibels.Hundredths(option[1..], int.MinValue) is int l && l != int.MinValue)
+                    {
+                        levelDb = Math.Clamp(l, -2400, 1200);   // hundredths of a dB
+                    }
+                    else if (option.Length > 1 && option[0] == 't' && Ample.Language.Decibels.Hundredths(option[1..], int.MinValue) is int tn && tn != int.MinValue)
+                    {
+                        voiceTune = Math.Clamp(tn, -2400, 2400);   // hundredths of a semitone
+                    }
+                    else if (option.Length > 1 && option[0] == 's' && Ample.Language.Decibels.Hundredths(option[1..], -1) is int sw && sw >= 0)
+                    {
+                        voiceSwing = Math.Clamp(sw, 0, 6000);   // hundredths of a percent
+                    }
+                    else if (option.Length > 1 && option[0] == 'p' && Ample.Language.Decibels.Hundredths(option[1..], int.MinValue) is int pn && pn != int.MinValue)
+                    {
+                        pan = Math.Clamp(pn, -(PanTable.Range * 100), (PanTable.Range * 100));   // hundredths
+                    }
+                    else
+                    {
+                        throw new AmpleException("AMP5351", $"The option '{option}' of '{part[..colon]}' must be m (mute), l<dB>, p<pan>, s<swing> or t<semitones> "
+                            + "(for example kick:x...@l-3,p-20,s30,t-2).");
+                    }
+                }
+
+                steps = steps[..at];
+            }
+
+            IReadOnlyList<DrumStep>? cells = DrumGrid.Parse(steps, out string? gridError);
+            if (cells is null)
+            {
+                throw new AmpleException("AMP5351", $"The grid of '{part[..colon]}' may only hold {DrumGrid.Allowed}: {gridError} (found '{steps}').");
+            }
+
+            voices.Add((part[..colon].ToLowerInvariant(), cells, levelDb, pan, mute, voiceSwing, voiceTune));
+        }
+        return voices;
+    }
+
     /// <summary>The hits of a kit as Build adds them (Build and the streaming twin share them, W21).</summary>
     /// <param name="r">The request (one channel of the files: 0 the mono mix, 1 left, 2 right).</param>
     /// <param name="folder">The kit.</param>
@@ -736,67 +802,6 @@ internal static partial class SampledInstruments
         string pattern = DrumHelpers.PatternOf(r.Block, Param(r, "pattern", "beat-A"), DrumSteps(r), r.BaseBeats);   // NT12: voice lines become grids
         // the named patterns and the section sequence of the block (plan patterns P01); without a song the block plays its pattern on every bar
         DrumSong song = DrumSong.Parse(Param(r, "patterns", string.Empty), Param(r, "song", string.Empty), NamedPatterns.Keys);
-        List<(string Voice, IReadOnlyList<DrumStep> Steps, int LevelDb, int Pan, bool Mute, int Swing, int Tune)> ParseVoices(string text)
-        {
-            string grid = NamedPatterns.TryGetValue(text, out string? named) ? named : text;
-            List<(string Voice, IReadOnlyList<DrumStep> Steps, int LevelDb, int Pan, bool Mute, int Swing, int Tune)> voices = [];
-            foreach (string part in grid.Split([' ', '|', ';'], StringSplitOptions.RemoveEmptyEntries))
-            {
-                int colon = part.IndexOf(':', StringComparison.Ordinal);
-                if (colon <= 0)
-                {
-                    throw new AmpleException("AMP5351", $"The drum text '{text}' is not a name (beat-A, beat-B) or voice grids like kick:x...x... snare:....x...... (x hit, X accent, o ghost, . rest).");
-                }
-
-                string steps = part[(colon + 1)..];
-                int levelDb = 0, pan = 0, voiceSwing = -1, voiceTune = 0;
-                bool mute = false;
-                int at = steps.IndexOf('@', StringComparison.Ordinal);
-                if (at >= 0)
-                {
-                    // Options of the voice after an @, separated by commas: m (mute), l<dB> (level, -24 to 12) and p<pan> (-32 left to 32 right), for example kick:x...@l-3,p-20.
-                    foreach (string option in steps[(at + 1)..].Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
-                    {
-                        if (option == "m")
-                        {
-                            mute = true;
-                        }
-                        else if (option.Length > 1 && option[0] == 'l' && Ample.Language.Decibels.Hundredths(option[1..], int.MinValue) is int l && l != int.MinValue)
-                        {
-                            levelDb = Math.Clamp(l, -2400, 1200);   // hundredths of a dB
-                        }
-                        else if (option.Length > 1 && option[0] == 't' && Ample.Language.Decibels.Hundredths(option[1..], int.MinValue) is int tn && tn != int.MinValue)
-                        {
-                            voiceTune = Math.Clamp(tn, -2400, 2400);   // hundredths of a semitone
-                        }
-                        else if (option.Length > 1 && option[0] == 's' && Ample.Language.Decibels.Hundredths(option[1..], -1) is int sw && sw >= 0)
-                        {
-                            voiceSwing = Math.Clamp(sw, 0, 6000);   // hundredths of a percent
-                        }
-                        else if (option.Length > 1 && option[0] == 'p' && Ample.Language.Decibels.Hundredths(option[1..], int.MinValue) is int pn && pn != int.MinValue)
-                        {
-                            pan = Math.Clamp(pn, -(PanTable.Range * 100), (PanTable.Range * 100));   // hundredths
-                        }
-                        else
-                        {
-                            throw new AmpleException("AMP5351", $"The option '{option}' of '{part[..colon]}' must be m (mute), l<dB>, p<pan>, s<swing> or t<semitones> (for example kick:x...@l-3,p-20,s30,t-2).");
-                        }
-                    }
-
-                    steps = steps[..at];
-                }
-
-                IReadOnlyList<DrumStep>? cells = DrumGrid.Parse(steps, out string? gridError);
-                if (cells is null)
-                {
-                    throw new AmpleException("AMP5351", $"The grid of '{part[..colon]}' may only hold {DrumGrid.Allowed}: {gridError} (found '{steps}').");
-                }
-
-                voices.Add((part[..colon].ToLowerInvariant(), cells, levelDb, pan, mute, voiceSwing, voiceTune));
-            }
-            return voices;
-        }
-
         Dictionary<string, List<(string Voice, IReadOnlyList<DrumStep> Steps, int LevelDb, int Pan, bool Mute, int Swing, int Tune)>> parsed = new(StringComparer.Ordinal);
         List<(string Voice, IReadOnlyList<DrumStep> Steps, int LevelDb, int Pan, bool Mute, int Swing, int Tune)> VoicesOf(string name)
         {
@@ -949,6 +954,7 @@ internal static partial class SampledInstruments
             int own = Ample.Language.ClipPlaces.SourceBar(places, bar);   // placements restart: the song and a long grid begin again at every placement
             if (places is not null && own == 1) barsPlayed.Clear();
             string barName = DrumSong.NameAtBar(sequence, (own == 0 ? bar : own) - 1);
+            if (song.IsRest(barName)) continue;
             List<(string Voice, IReadOnlyList<DrumStep> Steps, int LevelDb, int Pan, bool Mute, int Swing, int Tune)> barVoices = VoicesOf(barName);
             // a grid longer than a bar goes on over the next bars (32 steps are two bars): the bars this pattern has played so far say where it is
             int played = barsPlayed.GetValueOrDefault(barName);
@@ -1892,6 +1898,7 @@ internal static partial class SampledInstruments
                     continue;
                 }
 
+                if (song.IsRest(DrumSong.NameAtBar(sequence, bar - first))) continue;
                 string[] of = strumBars[DrumSong.NameAtBar(sequence, bar - first)];
                 string pattern = sequence.Count == 0 ? bars[(bar - 1) % bars.Length] : of[(bar - first) % of.Length];
                 for (int s = 0, inBar = grid.Count(bar); s < inBar; s++)

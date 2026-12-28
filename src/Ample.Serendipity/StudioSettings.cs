@@ -4,15 +4,20 @@ using System.Text.Json;
 namespace Ample.Serendipity;
 
 /// <summary>
-/// The Studio's own settings (kept per user, outside any project): for now the recent projects. A missing file gives the defaults, an
-/// unreadable one is moved aside and gives the defaults, and a save writes a temporary file first, so a crash never leaves half a file.
+/// The Studio's own settings (kept per user, outside any project): for now the recent projects. A missing file gives the defaults, what
+/// does not read falls back to its default and the old file is kept beside it, and a save writes a temporary file first, so a crash never leaves half a file.
 /// </summary>
-public sealed class StudioSettings
+public sealed partial class StudioSettings
 {
     /// <summary>The most recent projects that are kept.</summary>
     public const int MaxRecent = 10;
 
-    private static readonly JsonSerializerOptions Json = new() { WriteIndented = true, PropertyNameCaseInsensitive = true };
+    private static readonly JsonSerializerOptions Json = new()
+    {
+        WriteIndented = true,
+        PropertyNameCaseInsensitive = true,
+        TypeInfoResolver = new System.Text.Json.Serialization.Metadata.DefaultJsonTypeInfoResolver(),
+    };
 
     /// <summary>Gets or sets the recent project folders, newest first (full paths).</summary>
     public List<string> RecentProjects { get; set; } = [];
@@ -91,6 +96,9 @@ public sealed class StudioSettings
     /// <summary>Gets or sets the workflow of the person (AMPLE or Nectar) and what they changed in it.</summary>
     public WorkflowSettings WorkflowChoice { get; set; } = new();
 
+    /// <summary>Gets or sets the splash and the dates of the recent projects.</summary>
+    public Startup.StartSettings Start { get; set; } = new();
+
     /// <summary>Gets whether there was no settings file: a first start (a file that could not be read does not count as one).</summary>
     [System.Text.Json.Serialization.JsonIgnore]
     public bool FirstStart { get; private set; }
@@ -100,39 +108,17 @@ public sealed class StudioSettings
         ? Path.GetFullPath(custom)
         : Path.Combine(StudioFolder.Default, "settings.json");
 
-    /// <summary>Reads the settings. Never throws: a missing file, bad JSON or odd values give defaults (a bad file is kept as <c>.bad</c>).</summary>
-    /// <param name="path">The settings file.</param>
-    /// <returns>The settings.</returns>
-    public static StudioSettings Load(string path)
-    {
-        ArgumentNullException.ThrowIfNull(path);
-        try
-        {
-            if (!File.Exists(path)) return new StudioSettings { FirstStart = true };
-            StudioSettings? read = JsonSerializer.Deserialize<StudioSettings>(File.ReadAllText(path), Json);
-            if (read is null) throw new JsonException("empty");
-            read.Clean();
-            return read;
-        }
-        catch (Exception ex) when (ex is JsonException or IOException or UnauthorizedAccessException or NotSupportedException)
-        {
-            try { File.Move(path, path + ".bad", overwrite: true); }
-            catch (Exception move) when (move is IOException or UnauthorizedAccessException) { /* the file stays where it is */ }
-            return new StudioSettings();
-        }
-    }
-
     /// <summary>Writes the settings through a temporary file.</summary>
     /// <param name="path">The settings file.</param>
-    /// <returns>True when it was saved; false when the folder or file could not be written (the settings then stay in memory).</returns>
+    /// <returns>True when it was saved; false when the folder or file could not be written, or holds settings that were not read (the settings then stay in memory).</returns>
     public bool Save(string path)
     {
         ArgumentNullException.ThrowIfNull(path);
+        if (keepFile) return false;
         try
         {
             Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(path))!);
-            SafeFile.Replace(path, JsonSerializer.Serialize(this, Json));
-            return true;
+            return Write(path);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
@@ -142,13 +128,27 @@ public sealed class StudioSettings
 
     /// <summary>Puts a project folder first in the recent list (a folder that is there already moves up), and keeps at most <see cref="MaxRecent"/>.</summary>
     /// <param name="folder">The project folder.</param>
-    public void AddRecent(string folder)
+    /// <param name="now">When it was opened; now when left out.</param>
+    public void AddRecent(string folder, DateTime? now = null)
     {
         ArgumentNullException.ThrowIfNull(folder);
         string full = Path.GetFullPath(folder).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
         RecentProjects.RemoveAll(r => string.Equals(r, full, StringComparison.OrdinalIgnoreCase));
         RecentProjects.Insert(0, full);
         if (RecentProjects.Count > MaxRecent) RecentProjects.RemoveRange(MaxRecent, RecentProjects.Count - MaxRecent);
+        Start.Opened[full] = (now ?? DateTime.UtcNow).ToUniversalTime();
+        Start.Normalize(RecentProjects);
+    }
+
+    /// <summary>Takes a project off the recent list. When it was the project of the last time, the next start does not look for it.</summary>
+    /// <param name="folder">The project folder.</param>
+    public void RemoveRecent(string folder)
+    {
+        RecentProjects.RemoveAll(r => string.Equals(r, folder, StringComparison.OrdinalIgnoreCase));
+        Start.Normalize(RecentProjects);
+        if (!string.Equals(Documents.LastProject, folder, StringComparison.OrdinalIgnoreCase)) return;
+        Documents.LastProject = string.Empty;
+        Documents.LastTabs = [];
     }
 
     /// <summary>Gets the recent projects whose folder still exists.</summary>
@@ -170,11 +170,15 @@ public sealed class StudioSettings
         }
 
         RecentProjects = clean;
+        Start ??= new Startup.StartSettings();
+        Start.Normalize(clean);
         Editor ??= new EditorSettings();
         Editor.Normalize();
         Playback ??= new PlaybackSettings();
         Playback.Normalize();
         Appearance ??= new AppearanceSettings();
+        if (Appearance.OldTheme == StudioTheme.Dark) Appearance.Theme = StudioTheme.Dark;
+        Appearance.OldTheme = null;
         Appearance.Theme = StudioTheme.Known(Appearance.Theme);
         Controls ??= new ControlSettings();
         Controls.Normalize();

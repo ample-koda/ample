@@ -261,8 +261,11 @@ public sealed class ClipLevelsLiveTests(ITestOutputHelper output)
         using EngineRig rig = await RigAsync();
         string[] parameters = [.. EngineRig.Spec.Templates["midi-clip"].Parameters.Keys];
         string[] silent = ["enabled", "tint", "math", "channels", "level-decimals", "level-curves"];   // they sound only through a level: ClipLevelsRenderTests
-        string[] pipelines = ["loop-count"];   // says something of notes that are a pipeline only: A_pipeline_with_a_loop_plays_live_as_often_as_in_the_build
-        Assert.Empty(parameters.Except(Music).Except(Written.Keys).Except(silent).Except(pipelines));   // a new parameter: say what a clip writes there
+        // they say something of notes that are a pipeline only: A_pipeline_with_a_loop_plays_live_as_often_as_in_the_build; helper-bars is about the notes, before any twin: HelperBarsMeterTests
+        string[] pipelines = ["loop-count", "helper-bars"];
+        string[] readings = [OpenLength.Parameter, NoteSteps.Parameter, LongNotes.Parameter];   // A_reading_of_the_notes_sounds_live_as_in_the_build
+        string[] chordWords = [ClipChords.Parameter];   // how the chords are read, into the notes the live tree gets too: ClipChordsTests
+        Assert.Empty(parameters.Except(Music).Except(Written.Keys).Except(silent).Except(pipelines).Except(readings).Except(chordWords));   // a new parameter: say what a clip writes there
         Built plain = await BuildAsync(rig, Song(type, string.Empty));
         List<string> heard = [];
         foreach ((string name, string value) in Written.Where(w => parameters.Contains(w.Key)))
@@ -290,16 +293,38 @@ public sealed class ClipLevelsLiveTests(ITestOutputHelper output)
         string song = $"composition \"loops\" {{ ample {ample}  takes 16  tempo 120  master-seed 7 }}\n\nmidi-clip riff {{\n  notes 1:0:0.5:57:110 1:2:0.5:64:120\n}}\n\n"
             + $"midi-clip tune at 1 for {Length} {{\n  notes riff.notes |> transpose(12)\n  loop 2\n{(word.Length > 0 ? $"  loop-count {word}\n" : string.Empty)}}}\n\n"
             + $"piano keys at 1 for {Length} {{\n  from tune.notes -> notes\n}}\n\nmaster master {{\n  from keys.audio -> audio\n}}\n";
+        (short[][] want, int[] sounding) = await PlaysLiveAsTheBuildAsync(song, Length * P.Bar);
+        Assert.Equal(Enumerable.Range(1, bars), sounding);
+        Assert.True(Rms(want[0]) > 100, "the build is silent");
+    }
+
+    // the words that decide where the notes of a clip are and how long they last: Pulse works the notes out by itself, and each word is heard, in the build and live
+    [Theory]
+    [InlineData("open-length", "ample 4", "midi-clip tune {\n  notes 1:0:1:57:110 10:0:1:64:120\n", 10)]                                           // a clip without a length: 10 bars or 8
+    [InlineData("note-steps", "ample 4  meter 3/4 at 2", "midi-clip tune at 1 for 4 {\n  notes riff.notes |> repeat(4)\n", 4)]                 // the bars of the song after a change of the meter
+    [InlineData("long-notes", "ample 4", "midi-clip tune at 1 for 3 {\n  melody C4:1/2 E4:1 G4:1/2\n", 3)]                                     // the E goes over the bar line
+    public async Task A_reading_of_the_notes_sounds_live_as_in_the_build(string word, string head, string clip, int bars)
+    {
+        string Song(string says) => $"composition \"reads\" {{ {head}  takes 16  tempo 240  master-seed 7 }}\n\nmidi-clip riff {{\n  bars 1\n  notes 1:0:0.5:57:110 1:2:0.5:64:120\n}}\n\n"
+            + $"{clip}{says}}}\n\nsynth keys at 1 for {bars} {{\n  from tune.notes -> notes\n}}\n\nmaster master {{\n  tail off\n  from keys.audio -> audio\n}}\n";
+        (short[][] now, _) = await PlaysLiveAsTheBuildAsync(Song(string.Empty), null);
+        (short[][] before, _) = await PlaysLiveAsTheBuildAsync(Song($"  {word} ample-legacy-v0.3.2\n"), null);
+        Assert.True(Rms(now[0]) > 100, "the build is silent");
+        Assert.False(now[0].AsSpan().SequenceEqual(before[0]), $"{word} is not heard in this song");
+    }
+
+    // the song built, and played by Pulse in a project without takes: the same samples. Null frames: the whole song. Gives the build and the bars that have a note
+    private async Task<(short[][] Built, int[] Bars)> PlaysLiveAsTheBuildAsync(string song, int? frames)
+    {
         // as every host reads a song: the pipelines are worked out
         AmpleDocument Read() => Parser.Parse(song, EngineRig.Spec, new ParseOptions { ApplyNoteFlow = true });
         using EngineRig built = await EngineRig.CreateAsync();
         BuildReport report = await built.Engine.BuildAsync(Read());
         foreach (BlockResult bad in report.Blocks.Where(b => b.TakeId is null)) Assert.Fail($"{bad.Block}: {bad.Status} {bad.Message}");
         short[][] want = P.Take(built, report, "master");
-        using (JsonDocument notes = JsonDocument.Parse(P.NotesOf(built, report, "tune")))
-        {
-            Assert.Equal(Enumerable.Range(1, bars), notes.RootElement.GetProperty("notes").EnumerateArray().Select(n => n.GetProperty("bar").GetInt32()).Distinct().Order());
-        }
+        int length = frames ?? want[0].Length;
+        using JsonDocument notes = JsonDocument.Parse(P.NotesOf(built, report, "tune"));
+        int[] sounding = [.. notes.RootElement.GetProperty("notes").EnumerateArray().Select(n => n.GetProperty("bar").GetInt32()).Distinct().Order()];
 
         using EngineRig fresh = await EngineRig.CreateAsync();
         using PulseSession session = await PulseSession.OpenAsync(
@@ -309,7 +334,7 @@ public sealed class ClipLevelsLiveTests(ITestOutputHelper output)
         short[] left = new short[512], right = new short[512];
         int got = 0, differ = 0;
         System.Diagnostics.Stopwatch watch = System.Diagnostics.Stopwatch.StartNew();
-        while (got < Length * P.Bar && watch.Elapsed < TimeSpan.FromSeconds(60))
+        while (got < length && watch.Elapsed < TimeSpan.FromSeconds(60))
         {
             int n = session.Input.Pull(left, right);
             if (n == 0) Thread.Sleep(2);   // test-pattern-ok: the session renders in the background and has no hook to wait on; the loop has a 60 s cap
@@ -317,9 +342,9 @@ public sealed class ClipLevelsLiveTests(ITestOutputHelper output)
             got += n;
         }
 
-        Assert.True(got >= Length * P.Bar, $"{got} frames before the timeout");
+        Assert.True(got >= length, $"{got} of {length} frames before the timeout");
         Assert.Equal(0, differ);
-        Assert.True(Rms(want[0]) > 100, "the build is silent");
+        return (want, sounding);
     }
 
     [Fact]

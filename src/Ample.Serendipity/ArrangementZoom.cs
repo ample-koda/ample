@@ -7,7 +7,7 @@ namespace Ample.Serendipity;
 public static class ArrangementZoom
 {
     /// <summary>The smallest width of a bar in pixels.</summary>
-    public const double MinBarWidth = 3;
+    public const double MinBarWidth = 1;
 
     /// <summary>The largest width of a bar in pixels.</summary>
     public const double MaxBarWidth = 240;

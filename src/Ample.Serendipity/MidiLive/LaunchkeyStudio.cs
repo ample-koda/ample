@@ -19,7 +19,18 @@ public sealed class LaunchkeyStudio(Func<SongDocument?> song, Func<ILaunchkeyCli
     private int taken = KnobTape.Ended;
     private AmpleDocument? madeOf;
     private string? madeFor;
+    private AmpleDocument? scaleOf;
+    private string? scaleFor;
+    private RollScale? scale;
     private string? lastPlayed;   // the instrument of the song that was chosen last
+
+    /// <summary>Gets or sets what gives the sound sets of the keys; while one is chosen the buttons go through its instruments and the display names it. Null: none.</summary>
+    public Func<SoundSetState?> Sets { get; set; } = () => null;
+
+    private SoundSetState? ChosenSet => Sets() is { IsOn: true } on ? on : null;
+
+    // the knobs that show a set, apart from byKey: a block of the set can have the name of a block of the song, and a turn of these changes nothing
+    private readonly Dictionary<string, LaunchkeyParameter> setByKey = new(StringComparer.Ordinal);
 
     /// <summary>Gets or sets the drum of a pad, by the note it sends.</summary>
     public Func<int, int> Drums { get; set; } = note => note;
@@ -34,7 +45,8 @@ public sealed class LaunchkeyStudio(Func<SongDocument?> song, Func<ILaunchkeyCli
     public int DrumOf(int note) => Drums(note);
 
     /// <inheritdoc/>
-    public string? Block => song()?.SelectedNode is { } node ? Screens.PixelFont.IsReadable(node.Name) ? node.Name : node.Type : null;   // a name of only emoji: its type
+    public string? Block => ChosenSet is { Label: { } label, Block: { } played } ? Readable(label) ?? Readable(played) ?? "Set"
+        : song()?.SelectedNode is { } node ? Screens.PixelFont.IsReadable(node.Name) ? node.Name : node.Type : null;   // a name of only emoji: its type
 
     /// <summary>Gets or sets what gives the name of the own sound while the keys play it, or null.</summary>
     public Func<string?> OwnSound { get; set; } = () => null;
@@ -44,6 +56,18 @@ public sealed class LaunchkeyStudio(Func<SongDocument?> song, Func<ILaunchkeyCli
 
     /// <inheritdoc/>
     public string? Sound => Readable(OwnSound());
+
+    /// <inheritdoc/>
+    public RollScale? Scale
+    {
+        get
+        {
+            SongDocument? shown = song();
+            (AmpleDocument? doc, string? block) = (shown?.Parsed, shown?.SelectedNode?.Name);
+            if (!ReferenceEquals(doc, scaleOf) || block != scaleFor) (scaleOf, scaleFor, scale) = (doc, block, RollScale.OfSong(doc, block));   // asked ten times a second
+            return scale;
+        }
+    }
 
     /// <inheritdoc/>
     // song-clock-ok: the display and the first loop count in bars of the first meter
@@ -102,6 +126,17 @@ public sealed class LaunchkeyStudio(Func<SongDocument?> song, Func<ILaunchkeyCli
             if (LiveSounds.PlayerOf(doc, block)?.Name is { } played && LiveSounds.InstrumentsOf(doc).Any(b => b.Name == played)) lastPlayed = played;
         }
 
+        if (ChosenSet is { Set: { } chosen, Block: { } setBlock } && page == LaunchkeyKnobPage.Plugin)
+        {
+            // the same eight knobs as for a block of the song; a turn changes the sound for now and never the song of the set (plan decision C)
+            string setType = chosen.Document.Blocks.FirstOrDefault(b => b.Name == setBlock)?.Type ?? string.Empty;
+            IReadOnlyList<LaunchkeyParameter> shownSet = LaunchkeyPages.PageOf(setType, LaunchkeyParameters.OfBlock(chosen.Document, shown?.Spec ?? chosen.Document.Spec!, setBlock));
+            setByKey.Clear();
+            foreach (LaunchkeyParameter parameter in shownSet) setByKey[parameter.Knob.Key] = parameter;
+            // where the knob was turned to counts, above the text of the set, which a newer turn may not have reached yet
+            return [.. shownSet.Select(p => SetKnob(ChosenSet!, p))];
+        }
+
         if (page == LaunchkeyKnobPage.Plugin && block is null && OwnSound() is not null) return LaunchkeySounds.Own(OwnProgram());   // the keys play the own sound
         if (knobs.TryGetValue(page, out IReadOnlyList<LaunchkeyKnob>? made)) return Held(made);
         IReadOnlyList<LaunchkeyParameter> found = shown is null ? [] : page switch
@@ -115,6 +150,12 @@ public sealed class LaunchkeyStudio(Func<SongDocument?> song, Func<ILaunchkeyCli
         if (byKey.Count > 2000) byKey.Clear();
         foreach (LaunchkeyParameter parameter in found) byKey[parameter.Knob.Key] = parameter;   // a turn is written after another block was chosen too
         return Held(knobs[page] = [.. found.Select(p => p.Knob)]);
+    }
+
+    private static LaunchkeyKnob SetKnob(SoundSetState set, LaunchkeyParameter parameter)
+    {
+        LaunchkeyWrite at = parameter.At(parameter.Knob.Norm);
+        return set.HeldOf(at.Block, at.Name) is { } held ? parameter.Knob with { Norm = held.Norm, Text = held.Text } : parameter.Knob;
     }
 
     private IReadOnlyList<LaunchkeyKnob> Held(IReadOnlyList<LaunchkeyKnob> made)
@@ -131,6 +172,13 @@ public sealed class LaunchkeyStudio(Func<SongDocument?> song, Func<ILaunchkeyCli
         {
             if (program != OwnProgram()) UseOwnProgram(program);
             return LaunchkeySounds.Own(program).First(k => k.Key == key).Text;
+        }
+
+        if (ChosenSet is { } on && setByKey.TryGetValue(key, out LaunchkeyParameter? ofSet))
+        {
+            LaunchkeyWrite change = ofSet.At(norm);
+            if (ofSet.Knob.Title == "Curve" || change.SendDb is not null) return "On a curve";
+            return on.Edit(change.Block, change.Name, change.Value, Math.Clamp(norm, 0, 1), change.Text) ?? change.Text;   // the reason when it cannot, else the value
         }
 
         if (song() is not { } shown || !byKey.TryGetValue(key, out LaunchkeyParameter? parameter)) return null;
@@ -167,18 +215,53 @@ public sealed class LaunchkeyStudio(Func<SongDocument?> song, Func<ILaunchkeyCli
     /// <inheritdoc/>
     public string? ChooseBlock(int step)
     {
-        // the keys play the own sound: the buttons go through the General MIDI sounds, as the list in the panel does
-        if (OwnSound() is not null)
+        SoundList list = ListNow();
+        switch (list.Kind)
         {
-            int program = LaunchkeySounds.NextProgram(OwnProgram(), step);
-            UseOwnProgram(program);
-            return GmPrograms.NameOf(program);
+            case SoundListKind.Set: return ChosenSet!.Step(step) is null ? null : ChosenSet?.Label;   // the display names the one that plays and its song
+            case SoundListKind.Gm:
+                int program = LaunchkeySounds.NextProgram(OwnProgram(), step);
+                UseOwnProgram(program);
+                return GmPrograms.NameOf(program);
+            default:
+                if (list.Names.Count == 0) return null;
+                return Choose(song()!, LiveSounds.InstrumentsOf(song()!.Parsed), LaunchkeySounds.NextOf(list.Names, list.Now ?? lastPlayed, step));
         }
+    }
 
-        if (song() is not { } shown || LiveSounds.InstrumentsOf(shown.Parsed) is not { Count: > 0 } blocks) return null;
-        string[] names = [.. blocks.Select(b => b.Name)];
-        string? now = LiveSounds.PlayerOf(shown.Parsed, shown.SelectedNode?.Name)?.Name;
-        return Choose(shown, blocks, LaunchkeySounds.NextOf(names, now is not null && names.Contains(now) ? now : lastPlayed, step));
+    private enum SoundListKind
+    {
+        Song,
+        Set,
+        Gm,
+    }
+
+    /// <summary>A list the buttons go through.</summary>
+    private readonly record struct SoundList(SoundListKind Kind, IReadOnlyList<string> Names, string? Now);
+
+    // the one list the buttons go through now: of the set that is chosen; else General MIDI while the keys play the own sound; else the instruments of the song
+    private SoundList ListNow()
+    {
+        if (ChosenSet is { Set: { } set } chosen) return new(SoundListKind.Set, [.. set.Playable.Select(i => i.Name)], chosen.Block);
+        if (OwnSound() is not null) return new(SoundListKind.Gm, [], null);   // the General MIDI sounds, by their number
+        string[] names = [.. LiveSounds.InstrumentsOf(song()?.Parsed).Select(b => b.Name)];
+        string? now = LiveSounds.PlayerOf(song()?.Parsed, song()?.SelectedNode?.Name)?.Name;
+        return new(SoundListKind.Song, names, names.Contains(now) ? now : null);
+    }
+
+    /// <inheritdoc/>
+    public LaunchkeyChosen? Chosen
+    {
+        get
+        {
+            SoundList list = ListNow();
+            if (list.Kind == SoundListKind.Gm) return new(GmPrograms.NameOf(OwnProgram()), "General MIDI", "GM", OwnProgram() + 1, 128);
+            int at = list.Now is { } now ? list.Names.ToList().IndexOf(now) : -1;
+            if (at < 0) return null;
+            bool set = list.Kind == SoundListKind.Set;
+            string type = set ? ChosenSet!.Set!.Playable[at].Type : LiveSounds.InstrumentsOf(song()!.Parsed)[at].Type;
+            return new(Readable(list.Now) ?? type, (set ? Readable(ChosenSet!.Set!.Name) : Song) ?? string.Empty, set ? "Set" : "Song", at + 1, list.Names.Count);
+        }
     }
 
     private static string Choose(SongDocument shown, IReadOnlyList<BlockNode> blocks, string name)
@@ -188,11 +271,17 @@ public sealed class LaunchkeyStudio(Func<SongDocument?> song, Func<ILaunchkeyCli
     }
 
     /// <inheritdoc/>
-    public bool? PlaysOwn => LiveSounds.InstrumentsOf(song()?.Parsed).Count == 0 ? null : OwnSound() is not null;
+    public bool? PlaysOwn => ChosenSet is not null ? false : LiveSounds.InstrumentsOf(song()?.Parsed).Count == 0 ? null : OwnSound() is not null;
 
     /// <inheritdoc/>
     public string? SwapSound()
     {
+        if (ChosenSet is { } set)
+        {
+            set.Close();   // back to the song: the block it had, else the own sound
+            return song()?.SelectedNode is { } back ? Readable(back.Name) ?? back.Type : GmPrograms.NameOf(OwnProgram());
+        }
+
         if (song() is not { } shown || LiveSounds.InstrumentsOf(shown.Parsed) is not { Count: > 0 } blocks) return null;
         if (OwnSound() is not null) return Choose(shown, blocks, LaunchkeySounds.BackTo([.. blocks.Select(b => b.Name)], lastPlayed)!);
         shown.SelectBlock(null);

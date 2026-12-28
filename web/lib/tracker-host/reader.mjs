@@ -146,7 +146,7 @@ export class TrackerReader {
   }
 
   async #finished(module, issues, fill, missing, samples, signal) {
-    let now = module;
+    const sounds = trackerDependencies.outside(module, this.#limits);
     // a text names a file; the place that wants it is the first sample with that file, and Compatibility puts another one there
     const gone = missing.map((m) => ({ ...m, sample: module.samples.findIndex((s) => s?.textPath === m.name) + 1 }));
     for (const outside of trackerDependencies.samples(module)) {
@@ -156,7 +156,7 @@ export class TrackerReader {
       let why = `is not in "${samples}"`;
       if (bytes) {
         try {
-          now = trackerDependencies.withSample(now, outside.sample, bytes);
+          sounds.put(outside.sample, outside.safeName, bytes);
           continue;
         } catch (error) {
           why = `cannot be used: ${error.message}`;
@@ -164,7 +164,7 @@ export class TrackerReader {
       }
       gone.push(this.#gone(outside.safeName, [path], `The sample "${outside.safeName}" ${why}.`, outside.sample));
     }
-    return { module: now, fill, issues, message: null, missing: gone };
+    return { module: sounds.module, fill, issues, message: null, missing: gone };
   }
 }
 

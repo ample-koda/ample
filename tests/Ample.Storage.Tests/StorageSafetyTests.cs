@@ -417,6 +417,32 @@ public sealed class StorageSafetyTests
         }
     }
 
+    [Fact]
+    public async Task A_temporary_folder_with_links_goes_at_once_and_what_they_lead_to_does_not_count()
+    {
+        (string root, Takebank _) = await TakeFixtures.NewBankAsync();
+        string real = Path.Combine(root, "samples"), old = Path.Combine(root, ".ample", "tmp", "flac-1");
+        try
+        {
+            Directory.CreateDirectory(real);
+            Directory.CreateDirectory(Path.Combine(old, "before"));
+            string sound = Path.Combine(real, "a.wav"), own = Path.Combine(old, "before", "b.wav");
+            await File.WriteAllTextAsync(sound, "a sound of the project, written today");
+            await File.WriteAllTextAsync(own, "own");
+            TestLinks.Folder(Path.Combine(old, "before", "samples"), real);
+            foreach (string each in new[] { own, Path.Combine(old, "before"), old }) SetOld(each);
+            Assert.Equal([(old, 3L)], StorageTemp.List(root, DateTime.UtcNow, _ => false).Where(t => Path.GetFileName(t.Path) == "flac-1"));
+            Assert.True(StorageTemp.Delete(root, old));
+            Assert.False(Directory.Exists(old));
+            Assert.True(File.Exists(sound));
+        }
+        finally
+        {
+            TestLinks.DeleteTree(old);
+            TakeFixtures.Cleanup(root);
+        }
+    }
+
     [WindowsFact("a junction is a Windows kind of link")]
     public async Task A_temporary_folder_that_is_a_junction_to_somewhere_else_is_never_listed_or_emptied()
     {

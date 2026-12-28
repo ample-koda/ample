@@ -96,7 +96,7 @@ internal static partial class SongValues
     private static (string What, int Index)? LaneOf(string name)
     {
         Match m = LaneName().Match(name);
-        return m.Success ? (m.Groups[1].Value, int.Parse(m.Groups[2].Value, CultureInfo.InvariantCulture) - 1) : null;   // two digits at most
+        return m.Success ? (m.Groups[1].Value, int.Parse(m.Groups[2].Value, CultureInfo.InvariantCulture) - 1) : null;   // three digits at most (512 inputs)
     }
 
     /// <summary>The parameter of an input a lane value is written in when the input has one of its own: "gain 2" is <c>gain2</c>. Null for every other name.</summary>
@@ -247,7 +247,7 @@ internal static partial class SongValues
 
     private static string PanText(int pan) => pan switch { <= -32 => "l", 0 => "c", >= 32 => "r", _ => pan.ToString(CultureInfo.InvariantCulture) };
 
-    [GeneratedRegex(@"^(gain|pan|mute|solo|reverb send|delay send) ([1-9][0-9]?)\z", RegexOptions.CultureInvariant, 200)]
+    [GeneratedRegex(@"^(gain|pan|mute|solo|reverb send|delay send) ([1-9][0-9]{0,2})\z", RegexOptions.CultureInvariant, 200)]
     private static partial Regex LaneName();
 }
 

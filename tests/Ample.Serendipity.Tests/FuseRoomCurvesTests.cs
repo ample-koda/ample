@@ -98,7 +98,7 @@ public sealed class FuseRoomCurvesTests : IAsyncLifetime
             }
 
             Assert.Contains(expected[0], s => Math.Abs(BitConverter.Int32BitsToSingle(s)) > 0.03);   // a sound, not silence
-            int diff = Enumerable.Range(0, frames).FirstOrDefault(i => got[2 * i] != expected[0][i] || got[(2 * i) + 1] != expected[^1][i], -1);
+            int diff = Enumerable.Range(0, frames).FirstOrDefault(i => Differs(got[2 * i], expected[0][i]) || Differs(got[(2 * i) + 1], expected[^1][i]), -1);
             Assert.True(diff < 0, diff < 0 ? string.Empty
                 : $"{target} differs from the build first at frame {diff}: live {got[2 * diff]} {got[(2 * diff) + 1]}, build {expected[0][diff]} {expected[^1][diff]}");
         }
@@ -109,6 +109,9 @@ public sealed class FuseRoomCurvesTests : IAsyncLifetime
             foreach (Stream s in opened) s.Dispose();
         }
     }
+
+    // bit for bit, but -0 is 0: an echo that rings out ends there, and a sum that starts at 0 gives +0
+    private static bool Differs(int live, int build) => live != build && ((live | build) & int.MaxValue) != 0;
 
     private static bool Same(int[][] a, int[][] b) => a.Length == b.Length && a.Zip(b).All(p => p.First.AsSpan().SequenceEqual(p.Second));
 

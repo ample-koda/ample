@@ -92,13 +92,13 @@ public sealed partial class StudioAudioOutput : IDisposable, ISoundDevice
     /// <summary>Gets the peak of the right channel of the last buffer, before the listening volume (the left one for a mono output).</summary>
     public float PeakRight => mix?.PeakRight ?? 0f;
 
-    /// <summary>Gets or sets the listening volume of everything on this output (0 to 1).</summary>
+    /// <summary>Gets or sets the listening volume of everything on this output (0 to <see cref="ListeningVolume.Most"/>).</summary>
     public float Volume
     {
         get => volume;
         set
         {
-            volume = float.IsFinite(value) ? Math.Clamp(value, 0f, 1f) : 1f;
+            volume = ListeningVolume.Held(value);
             if (mix is { } m) m.Volume = volume;   // an output that opens meanwhile takes it again when it is published
         }
     }

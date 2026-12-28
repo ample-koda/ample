@@ -1,8 +1,9 @@
 // The Fuse chain of a song: which blocks lie between the built sounds and a chosen block, in the order they must be built into one Web Audio graph. Pure (no audio), so the
 // walk is tested in node. Effects with a live graph run live; mixers and buses sum; any other block with audio out must have a built take, which is looped as a source.
 // The song text stays the truth: the plan is made again from the flat graph whenever blocks or links change.
+import { CLOCK_EFFECTS } from './clock-effects.mjs';
 import { channelSteered, channelsMove } from './mix-channels.mjs';
-import { playsOnTempoMap } from './tempo-map-play.mjs';
+import { playsOnTempoMap, playsOnClockChain, playsOnClockSourceChain, playsOnClockEffectChain, playsOnClockFileChain } from './tempo-map-play.mjs';
 import { selectPreviewVoice } from './clientside-note-preview.mjs';
 import { clipControllers, clipLevels } from './preview-note-sources.mjs';
 import { sequencePreviewPlan } from './clientside-sequencer.mjs';
@@ -10,6 +11,8 @@ import { renderLinksAsAudio } from './loop-place.mjs';
 import { looksLikeExpression } from './control-expression.mjs';
 import { isAutomation } from './automation-model.mjs';
 import { blockVersion } from './drum-grid.mjs';
+import { playedParams } from './ample-steps.mjs';
+import { listensToKey } from './sound-words.mjs';
 import { kitOf } from './clientside-drums.mjs';
 import { isTableKit } from './drum-kit-names.mjs';
 
@@ -18,6 +21,8 @@ export const WINDOW_TYPES = new Set(['autotune', 'basskit', 'bitcrusher', 'chop'
   'distortion', 'duck', 'eq', 'fade', 'filter', 'flanger', 'galactic', 'gate', 'granular', 'limiter', 'mda-leslie', 'mda-loudness', 'mda-subsynth', 'meter',
   'normalize', 'orbitkick', 'pan', 'peq', 'phaser', 'pitch', 'reverb', 'reverse', 'rewind', 'ringmod', 'scratch', 'shift', 'stretch', 'talkbox', 'tape',
   'tremolo', 'trim', 'volume', 'width']);
+
+const keyed = (node, version) => (node.tpl === 'gate' || node.tpl === 'limiter') && version !== undefined && listensToKey(playedParams(node, {}, version));
 
 const LEGACY_WINDOW = 'ample-legacy-v0.2.2';
 
@@ -167,7 +172,8 @@ const laneOf = (name) => { if (name === 'body') return 0; if (name === 'region')
  *  items (dependencies first): { id, kind: 'source' | 'effect' | 'sum', tpl, take?, inputs: [{ from, lane }] } with lane = the mixer lane, or 0 for an effect.
  */
 export function planChain({ nodes, links, target: requested, takeOf, songVersion, mapped = false }) {
-  // mapped: the song has later tempos or meters. Instruments, patterns and what counts bars play their built sound, which follows them (tempo-map-play.mjs)
+  // mapped: the song has later tempos or meters. Instruments, patterns and what counts bars play their built sound, which follows them (tempo-map-play.mjs); a tracker
+  // follows them itself (tracker-host/tempo-map.mjs)
   const onMap = new Set(mapped ? nodes.filter((node) => playsOnTempoMap(node) && !links.some((l) => l.to === node.id && l.type === 'control' && !l.disabled)).map((node) => node.id) : []);
   links = renderLinksAsAudio(nodes, links);   // an effect on the render port of another works on the sound of that one
   // the effects 2.0 (delay, reverb, width) have no live graph: they play from their take, as a type without one
@@ -244,6 +250,17 @@ export function planChain({ nodes, links, target: requested, takeOf, songVersion
         seen.add(planId); items.push({ id: planId, base: id, kind: 'local', tpl: node.tpl, inputs, ...(node.tpl === 'splitter' ? { port: planId.split(':')[1] } : {}) });
       };
     }
+    if (CLOCK_EFFECTS.has(node.tpl) && mapped && playsOnClockEffectChain(node, planId, links)) {
+      // a synced tremolo or a fade block of a song with later tempos or meters: made here from the sound that comes into it, on the clock (tempo-map-play.mjs)
+      const from = audioIn(id).filter((l) => l.inName === 'in');
+      if (from.length !== 1 || !byId.get(resolveLink(from[0]).from)) return null;
+      return () => {
+        const problem = visit(sourceOf(from[0]));
+        if (problem) return problem;
+        seen.add(planId); items.push({ id: planId, base: id, kind: 'local', tpl: node.tpl, inputs: [{ from: sourceOf(from[0]), lane: 0 }] });
+        return null;
+      };
+    }
     if (node.tpl === 'drums') {
       const kit = kitOf(params);
       if (kit !== 'legacy' && !isTableKit(kit)) return null;   // the old kit and the kits made of voices play here; a sample kit is the server's
@@ -258,11 +275,14 @@ export function planChain({ nodes, links, target: requested, takeOf, songVersion
       // the notes input is played here when its clip can be read here; a module with plugins, or one that cannot be read, plays its built take (live-chain.js)
       const played = links.some((l) => l.to === id && l.type === 'midi' && l.inName === 'notes' && !l.disabled), chain = played ? midiChain(id, byId, links) : null;
       if (played && !chain) return null;
+      // on the clock of a song with later tempos or meters: the notes as the clip has them, and nothing that steers the block; else its built take
+      if (mapped && ((chain && (chain.fire || chain.transforms.length > 0)) || links.some((l) => l.to === id && l.type === 'control' && !l.disabled))) return null;
       const take = takeOf(id), port = planId.split(':')[1] || 'mix';
       return () => { seen.add(planId); items.push({ id: planId, base: id, kind: 'local', tpl: 'tracker', inputs: [], port, ...(chain ? { midi: chain } : {}), ...(take ? { take } : {}) }); };
     }
     // a sampler 2.0: the Fuse renderer is the 1.x voice with flat parameters (no play, slices or zones), so it plays its built take
-    if (node.hasSections && node.tpl === 'sampler') return null;
+    // on the clock of a song with later tempos the twin of the 2.0 reads its sections (clock-instruments.mjs)
+    if (node.hasSections && node.tpl === 'sampler' && !(mapped && playsOnClockChain(node, id, links, byId))) return null;
     // a synth 2.0 (plan instrument-depth ID15): the twin of the 2.0 engine (clientside-synth2.mjs), the one the "Build and play preview" uses
     if (node.hasSections && node.tpl === 'synth') {
       const chain = playedChain(id, byId, links);
@@ -334,8 +354,15 @@ export function planChain({ nodes, links, target: requested, takeOf, songVersion
     // a window on an effect the browser plays from its built take: that take holds only the window's bars and would loop from the start, not at its bar
     if (span && !effect) return `${baseId(id)} has at/for after a mixer: from ample 3 it plays only its own bars, which the browser preview plays only for an effect it runs live.`;
     if (!effect && !sum) {
-      const local = mapped && node.tpl !== 'splitter' ? null : localItem(node, id);
-      if (local) { const problem = local(); return problem || null; }
+      // a song with later tempos or meters: the synth and the bass the browser plays on the clock of the song (tempo-map-play.mjs) are made here; the rest plays its built take
+      const onClock = mapped && (playsOnClockChain(node, id, links, byId) || playsOnClockSourceChain(node, id, links) || playsOnClockEffectChain(node, id, links)
+        || playsOnClockFileChain(node, id, links));
+      const local = mapped && !['splitter', 'tracker'].includes(node.tpl) && !onClock ? null : localItem(node, id);
+      if (local) {
+        const problem = local();
+        if (!problem && onClock) { const item = items.find((i) => i.id === id && i.kind === 'local'); if (item) item.onClock = true; }
+        return problem || null;
+      }
       if (node.tpl === 'import-audio' && id !== baseId(id)) return `${baseId(id)} has no file the browser can read, so the ${id.split(':')[1]} of its loop is not heard in the Fuse chain.`;
       const take = takeOf(baseId(id));
       if (!take) return `Build ${baseId(id)} first.`;   // the Fuse chain loops built takes and never builds by itself
@@ -350,7 +377,8 @@ export function planChain({ nodes, links, target: requested, takeOf, songVersion
     let key = null;
     for (const link of incoming) {
       // the sidechain of a compressor and the voice of a talkbox: the take is built into the chain like a source and only drives the block
-      if ((node.tpl === 'compressor' && link.inName === 'key') || (node.tpl === 'talkbox' && link.inName === 'modulator')) {
+      // a gate and a limiter listen to their key from ample 4 on (KeyInput)
+      if ((node.tpl === 'compressor' && link.inName === 'key') || (link.inName === 'key' && keyed(node, songVersion)) || (node.tpl === 'talkbox' && link.inName === 'modulator')) {
         const problem = visit(sourceOf(link));
         if (problem) return problem;
         key = sourceOf(link); continue;

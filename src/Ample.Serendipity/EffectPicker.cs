@@ -12,7 +12,7 @@ public sealed class EffectPicker
 {
     private readonly SpecData spec;
     private readonly Action<string> choose;
-    private readonly TextBox search = new() { Margin = new Thickness(0, 0, 0, 4), Padding = new Thickness(4, 2, 4, 2) };
+    private readonly FindField search = new() { Margin = new Thickness(0, 0, 0, 4), Padding = new Thickness(4, 2, 4, 2) };
     private readonly ListBox list = new() { Height = 320, BorderThickness = new Thickness(0) };
     private readonly Popup popup;
 
@@ -33,6 +33,8 @@ public sealed class EffectPicker
         list.SetResourceReference(Control.BackgroundProperty, "Chrome");
         list.SetResourceReference(Control.ForegroundProperty, "Text");
         popup = new Popup { Child = frame, PlacementTarget = under, Placement = PlacementMode.Bottom, StaysOpen = false, AllowsTransparency = true };
+        MenuToggle.Of(popup);
+        search.Escaped = () => popup.IsOpen = false;
         search.TextChanged += (_, _) => Fill();
         frame.PreviewKeyDown += Key;
         list.PreviewMouseLeftButtonUp += (_, e) =>

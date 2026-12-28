@@ -67,8 +67,10 @@ public sealed class MemoryRelief(IReliefMemory memory, TimeProvider clock)
 
     /// <summary>Collects when the rule says so. It blocks every thread of the process while it runs: call it when nothing plays.</summary>
     /// <param name="rule">The rule.</param>
-    /// <returns>What it did, or null when the rule said no.</returns>
-    public ReliefReport? CollectWhenLarge(ReliefRule rule)
+    /// <param name="stillQuiet">Asked once more right before the pause, after the caches were let go (which takes a moment): false stops it, and the next call may try again
+    /// at once. Null: no last look.</param>
+    /// <returns>What it did, or null when the rule said no or something started.</returns>
+    public ReliefReport? CollectWhenLarge(ReliefRule rule, Func<bool>? stillQuiet = null)
     {
         ArgumentNullException.ThrowIfNull(rule);
         lock (gate)
@@ -77,7 +79,6 @@ public sealed class MemoryRelief(IReliefMemory memory, TimeProvider clock)
             if (size < rule.Limit || size - left < rule.Growth) return null;
             DateTimeOffset now = clock.GetUtcNow();
             if (last is { } before && now - before < rule.Apart) return null;
-            last = now;
             long privateBefore = memory.PrivateBytes, heapBefore = memory.HeapBytes, scratch = 0;
             if (rule.TrackerCaches)
             {
@@ -93,6 +94,9 @@ public sealed class MemoryRelief(IReliefMemory memory, TimeProvider clock)
             }
 
             long inputs = rule.Inputs ? BuildEngine.ReleaseInputs() : 0;
+            // the last look: a note, a recording or playback that began while the caches were let go must not fall into the pause (nothing on the audio path waits for this)
+            if (stillQuiet?.Invoke() == false) return null;
+            last = now;
             long started = clock.GetTimestamp();
             memory.Collect(rule.GiveBack);
             TimeSpan pause = clock.GetElapsedTime(started);

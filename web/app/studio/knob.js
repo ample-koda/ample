@@ -1,7 +1,7 @@
 import { clamp, denormalize, formatValue, knobDragValue, normalize, snap } from '../../lib/studio-math.js';
 import { el } from '../ui.js';
 import { attachLearn } from '../midi-learn.js';
-import { openControlMenu } from '../control-menu.js';
+import { wireControlMenu } from '../control-menu.js';
 import { curveHeld, curveValue, heldValue, knobCancelled, knobHeld, knobMoved } from '../knob-tape.js';
 import { behaviour } from '../workflow.js';
 
@@ -162,20 +162,13 @@ export function knob(options) {
   };
   // the menu of the knob: automation, type a value, reset, learn, copy and paste (control-menu.js); a knob without a block has the lines that make sense for it. Shift + right-click is the
   // MIDI-learn gesture (midi-learn.js)
-  const menuAt = (x, y) => openControlMenu(x, y, {
+  const control = () => ({
     label: options.menuLabel || options.label, unit: options.unit || '', target: options.menuTarget ?? options.learn ?? null, noCurve: options.noCurve,
       block: options.block ?? options.learn?.block, element: root, disabled: Boolean(options.disabled),
     text: () => readout.textContent, value: () => value, type: enterValue, defaultValue: Number.isFinite(options.defaultValue) ? options.defaultValue : null,
     set: (next) => { startValue = value; preview(Number(next)); commit(true); },
   });
-  svg.oncontextmenu = (event) => {
-    event.preventDefault(); event.stopPropagation();
-    if (event.shiftKey && options.learn) return;
-    const box = svg.getBoundingClientRect(), byKey = event.button !== 2 && event.clientX === 0;
-    menuAt(byKey ? box.left + box.width / 2 : event.clientX, byKey ? box.bottom : event.clientY);
-  };
-  svg.addEventListener('keydown', (event) => { if (event.key === 'ContextMenu' || (event.key === 'F10' && event.shiftKey)) { event.preventDefault();
-    const box = svg.getBoundingClientRect(); menuAt(box.left + box.width / 2, box.bottom); } });
+  wireControlMenu(svg, control);
   if (options.learn && !options.disabled) {
     attachLearn(root, svg, options.learn, {
       // a controller moves the knob like a drag: heard at once, one write when the burst of messages has ended (400 ms)

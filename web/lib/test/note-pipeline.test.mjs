@@ -16,7 +16,7 @@ for (const file of fs.readdirSync(dir).filter((f) => f.endsWith('.json') && f !=
       const master = BigInt(c.master ?? corpus.defaults.master ?? '0');
       const r = evaluate(c.expr, {
         sources, tempo: c.tempo ?? corpus.defaults.tempo, master, streams: c.streams || null,
-        ...(c.limit ? { limit: c.limit } : {}), ...(c.version ? { version: c.version } : {}),
+        ...(c.limit ? { limit: c.limit } : {}), ...(c.version ? { version: c.version } : {}), ...('exactSteps' in c ? { exactSteps: c.exactSteps } : {}),
       });
       const expect = c.expect;
       assert.deepEqual(r.errors.map((e) => e.id), expect.errors || [], `errors of ${c.expr}: ${JSON.stringify(r.errors)}`);

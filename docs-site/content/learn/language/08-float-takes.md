@@ -1,13 +1,13 @@
 ---
 title: Float takes
 order: 80
-lead: In ample 3 the sound between blocks is no longer rounded to 16 bits.
+lead: From ample 3 on the sound between blocks is no longer rounded to 16 bits.
 ---
 ## What a take is
 
 A take is the sound a block has built. Until ample 2, every take was 16 bit: a value is rounded to one of 65536 steps and a sound above full scale is cut. A float take has no steps and no cut between blocks, so a chain can go over 0 dBFS and come back down.
 
-## In ample 3
+## From ample 3 on
 
 A song of `ample 3` with no `takes` line has float takes for every block that has a float path: most blocks that make or change sound. Blocks that only carry notes, curves or text, and blocks that get 16-bit files from a model (`ace-music`, `ai-voice`, `voice-clone`, `choir`), stay 16 bit. The mixer and the bus add in float, without the soft knee of the 16-bit version. The master limits in float and keeps a float take. The 16-bit step, with dither, happens in the 16-bit export and in the player.
 
@@ -33,7 +33,7 @@ master output {
 
 | Line | Takes |
 |---|---|
-| none, in ample 3 | float where a block has a float path |
+| none, in ample 3 or later | float where a block has a float path |
 | `takes float` | float, written out (needs ample 2 or later, else `AMP1143`) |
 | `takes 16` | 16 bit, in any version |
 | `takes float ample-legacy-v0.2.2` | the four blocks of ample 2 in float, nothing more |

@@ -240,6 +240,24 @@ public sealed class TrackerApiTests : IAsyncLifetime, IDisposable
     }
 
     [Fact]
+    [Trait("Tracker", "R-10")]
+    public async Task An_accepted_plan_of_one_song_does_not_write_the_other()
+    {
+        const string path = "trackers/both.ampletracker";
+        await File.WriteAllTextAsync(Path.Combine(folder, path), TrackerSongs.TwoThatLoseTheSame);
+        string first = await Accept(path, "mod");
+        int before = Files().Length;
+        using HttpResponseMessage other = await http.PostAsJsonAsync("/api/tracker/export", new { path, target = "mod", subsong = 2, acceptedPlanId = first });
+        Assert.Contains("AMP7122", await Refused(other, HttpStatusCode.BadRequest, "AMP5810"), StringComparison.Ordinal);
+        Assert.Equal(before, Files().Length);
+        string second = (await Post("export/plan", new { path, target = "mod", subsong = 2 })).GetProperty("planId").GetString()!;
+        JsonElement made = await Post("export", new { path, target = "mod", subsong = 2, acceptedPlanId = second });
+        TrackerReadResult read = TrackerFormats.Read(
+            await File.ReadAllBytesAsync(Path.Combine(folder, made.GetProperty("path").GetString()!)), TrackerLimits.Default, CancellationToken.None);
+        Assert.Equal(65, read.Module!.Patterns[read.Module.Sequences[0].Orders[0]].Cells[0].Note);
+    }
+
+    [Fact]
     [Trait("Tracker", "R-11")]
     public async Task Audition_and_a_file_for_a_missing_sample()
     {

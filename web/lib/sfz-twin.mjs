@@ -6,12 +6,12 @@ import { readWav, nativeRateOf, gainOfCentiDb, centiDbGain } from './voice-sampl
 import { sfzVoice } from './sfz-voice.mjs';
 import { PLATFORM, requireMath } from './sample-math.mjs';
 
-const MAX_INCLUDE_DEPTH = 32, MAX_INCLUDES = 256, MAX_EXPANDED = 4 * 1024 * 1024, MAX_DEFINES = 2000;
+const MAX_INCLUDE_DEPTH = 32, MAX_INCLUDES = 256, MAX_EXPANDED = 4 * 1024 * 1024, MAX_DEFINES = 2000, MAX_PATH = 4096;
 const WHITE = /\s/;
 
-/** A file the reader needs that the caller has not given: the caller loads it and reads again. */
+/** A file the reader needs that the caller has not given: the caller loads it and reads again. maybe: it need not be there, the caller then gives null (loadAsked). */
 export class MissingFile extends Error {
-  constructor(path) { super(`'${path}' (referenced from the SFZ file) does not exist.`); this.path = path; }
+  constructor(path, maybe = false) { super(`'${path}' (referenced from the SFZ file) does not exist.`); this.path = path; this.maybe = maybe; }
 }
 
 const tooLarge = () => new AmpleError(`The SFZ file expands to more than ${MAX_EXPANDED / (1024 * 1024)} MB of text (#define or #include).`);
@@ -96,10 +96,31 @@ function curveOf(block) {
   });
 }
 
+// note_offset and octave_offset in semitones (twin of SfzDocument.KeyShift): a value that is no whole number moves nothing
+const KEY_OFFSETS = [['note_offset', 127, 1], ['octave_offset', 10, 12]];
+function keyOffsetOf(control) {
+  let moved = 0;
+  for (const [name, most, semitones] of KEY_OFFSETS) {
+    const value = int(control, name);
+    if (value !== null && value >= -2147483648 && value <= 2147483647) moved += Math.max(-most, Math.min(most, value)) * semitones;
+  }
+  return moved;
+}
+// the offsets that hold after a <control>: its own, and for one it does not write the value from before
+const holding = (control, before) => new Map([...before, ...[...control].filter(([name]) => KEY_OFFSETS.some((k) => k[0] === name))]);
+// what they do in a reading of the block (sfzKeyReading); a caller that names none has the written keys
+const shiftIn = (region, reading) => region.shifts[reading] ?? 0;
+
 function parseExpanded(text) {
   const regions = [], curveBlocks = [];
-  let global = new Map(), master = new Map(), group = new Map(), current = null, currentHeader = null, i = 0;
-  const flush = () => { if (currentHeader === '<region>' && current) regions.push(new Map([...global, ...master, ...group, ...current])); };
+  let global = new Map(), master = new Map(), group = new Map(), current = null, currentHeader = null, control = new Map(), offsets = new Map(), i = 0;
+  const flush = () => {
+    if (currentHeader !== '<region>' || !current) return;
+    const region = new Map([...global, ...master, ...group, ...current]);
+    region.controlPath = control.get('default_path') ?? '';
+    region.shifts = { control: keyOffsetOf(holding(control, offsets)), linuxsampler: keyOffsetOf(control) };
+    regions.push(region);
+  };
   while (i < text.length) {
     if (WHITE.test(text[i])) { i++; continue; }
     if (text[i] === '<') {
@@ -113,6 +134,7 @@ function parseExpanded(text) {
       else if (header === '<master>') { master = new Map(); current = master; currentHeader = header; }
       else if (header === '<group>') { group = new Map(); current = group; currentHeader = header; }
       else if (header === '<region>' || header === '<curve>') { current = new Map(); currentHeader = header; }
+      else if (header === '<control>') { offsets = holding(control, offsets); control = new Map(); current = control; currentHeader = header; }
       else { current = new Map(); currentHeader = null; }
       continue;
     }
@@ -140,6 +162,9 @@ export function parseSfz(text, resolveInclude) {
 
 const int = (r, op) => (r.has(op) && /^[+-]?\d+$/.test(r.get(op)) ? Number(r.get(op)) : null);
 const real = (r, op) => (r.has(op) && /^[+-]?(\d+(\.\d*)?|\.\d+)([eE][+-]?\d+)?$/.test(r.get(op).trim()) ? Number(r.get(op)) : null);
+// the key a region writes, moved by its <control>: below 0 is no key and stays that (SfzReader.Moved)
+const movedKey = (key, offset) => (key < 0 ? key : key + offset);
+const onKeyboard = (key) => Math.max(0, Math.min(127, key));
 const awayFromZero = (x) => Math.sign(x) * Math.round(Math.abs(x));
 // Decibels.Hundredths: the leading number of a text in hundredths, or the fallback
 function hundredths(text, fallback) {
@@ -164,22 +189,61 @@ export function under(dir, relative) {
 }
 const fileOf = (files, path) => { const b = files?.[path]; if (!b) throw new MissingFile(path); return b; };
 
+// the path of the sample of every region, null without one (twin of SfzDocument.SamplePaths): the default_path of a <control>
+// is text before the name, and a file whose samples are all found without it keeps them, as it was not read before. A file of null is known not to be there;
+// one that nobody asked for yet is asked with maybe.
+// Gives a function of a region: a path is made when it is asked for, as together they can be far larger than the file.
+function samplePaths(regions, files, dir) {
+  const controlled = (r) => r.controlPath !== '' && r.get('sample') && !r.has('default_path');
+  const isThere = (path) => {
+    let full;
+    try { full = under(dir, path); } catch { return false; }
+    if (files?.[full] === undefined) throw new MissingFile(full, true);
+    return files[full] !== null;
+  };
+  const asBefore = [...new Set(regions.filter(controlled).map((r) => r.get('sample')))].every(isThere);
+  return (r) => {
+    const sample = r.get('sample'), before = (controlled(r) ? (asBefore ? '' : r.controlPath) : r.get('default_path')) ?? '';
+    if (!sample) return null;
+    if (before.length + sample.length > MAX_PATH) throw new AmpleError(`The path of a sample in the SFZ file is longer than ${MAX_PATH} characters.`);
+    return !before || controlled(r) ? before + sample : `${before.replace(/[/\\]+$/, '')}/${sample}`;
+  };
+}
+
+/** Loads what read() asks for with MissingFile into files, until it asks for nothing. load(path) => Promise<Uint8Array>;
+ * its error has status 404 for a file that is not there. */
+export async function loadAsked(files, load, read) {
+  for (let asked = 0; asked < 700; asked++) {
+    try { read(); return; } catch (error) {
+      if (!(error instanceof MissingFile)) throw error;
+      files[error.path] = await load(error.path).catch((e) => { if (error.maybe && e.status === 404) return null; throw e; });
+    }
+  }
+}
+
 /** The zones an SFZ file gives (twin of the regions ZonesOf reads): o.files has the text of the SFZ file (as bytes), its includes and its samples. A stereo sample sets
- * probe.seen (ample 2: the sampler then plays once per side). o.maths: the block's maths (renderSampler's, #2515), required (#2707) but for a dry read, which only checks the files. */
+ * probe.seen (ample 2: the sampler then plays once per side). o.sfzKeys: what the offsets of a <control> do with the keys (sfzKeyReading).
+ * o.maths: the block's maths (renderSampler's, #2515), required (#2707) but for a dry read, which only checks the files. */
 export function sfzZones(o, sfzPath, sampleChannel, probe = null) {
   const M = o.dry && o.maths === undefined ? PLATFORM : requireMath(o.maths);
   const dir = sfzPath.includes('/') ? sfzPath.slice(0, sfzPath.lastIndexOf('/')) : '', rate = o.rate, decoder = new TextDecoder();
   const text = decoder.decode(fileOf(o.files, sfzPath));
   const regions = parseSfz(text, (p) => decoder.decode(fileOf(o.files, under(dir, p))));
   const zones = [];
+  const pathOf = samplePaths(regions, o.files, dir);
   for (const r of regions) {
-    const sampleValue = r.get('sample');
-    if (!sampleValue) continue;
-    const defaultPath = r.get('default_path'), samplePath = defaultPath ? `${defaultPath.replace(/[/\\]+$/, '')}/${sampleValue}` : sampleValue;
+    const samplePath = pathOf(r);
+    if (samplePath === null) continue;
     const bytes = fileOf(o.files, under(dir, samplePath)), { samples, stereo } = o.dry ? { samples: new Int16Array(0), stereo: false } : readWav(bytes, rate, sampleChannel);
     if (stereo && probe) probe.seen = true;
-    const key = int(r, 'key'), lokey = int(r, 'lokey') ?? key ?? -1, hikey = int(r, 'hikey') ?? key ?? lokey, root = int(r, 'pitch_keycenter') ?? key ?? lokey;
+    const key = int(r, 'key'), offset = shiftIn(r, o.sfzKeys);
+    let lokey = int(r, 'lokey') ?? key ?? -1, hikey = int(r, 'hikey') ?? key ?? lokey, root = int(r, 'pitch_keycenter') ?? key ?? lokey;
     if (lokey < 0 || root < 0) continue;
+    if (offset !== 0) {
+      const lo = movedKey(lokey, offset), hi = movedKey(hikey, offset);
+      if (lo > 127 || (hikey >= 0 && hi < 0)) continue;   // off the keyboard
+      [lokey, hikey, root] = [Math.max(lo, 0), Math.min(hi, 127), onKeyboard(movedKey(root, offset))];
+    }
     const velLoQ = Math.floor(Math.max(0, Math.min(127, int(r, 'lovel') ?? 0)) * 32768 / 127), velHiQ = Math.floor(Math.max(0, Math.min(127, int(r, 'hivel') ?? 127)) * 32768 / 127);
     const velLo = Math.max(1, roundHalfEven(velLoQ * 127 / 32768)), velHi = Math.max(velLo, Math.min(127, roundHalfEven(velHiQ * 127 / 32768)));
     const tune = Math.max(-2400, Math.min(2400, Math.trunc(hundredths(r.get('tune'), 0) / 100) + hundredths(r.get('transpose'), 0)));
@@ -221,7 +285,8 @@ const awayFromZeroRound = (x) => Math.sign(x) * Math.floor(Math.abs(x) + 0.5);
  * An SFZ file as the kit of a drums block (twin of SfzReader.Read with asDrumKit for the hits of SampledInstruments.KitHitsOf): every region named by the General MIDI
  * drum map of its key (key, else pitch_keycenter, else lokey; key60 for a key the map does not name), with its velocity range, round robin, tune, volume, ampeg
  * envelope, trigger, polyphony, group and off_by; and the off_time of the kit. o.files has the SFZ text, its includes and its samples as bytes (MissingFile asks
- * for one that is not there). Returns { folder, regions, chokeFadeMs, stereoSamples }: a region of a stereo sample has its left side in samples and its right side
+ * for one that is not there); o.sfzKeys: what the offsets of a <control> do with the keys (sfzKeyReading).
+ * Returns { folder, regions, chokeFadeMs, stereoSamples }: a region of a stereo sample has its left side in samples and its right side
  * in right (the two passes of SampledInstruments.Stereo read channel 1, then 2); stereoSamples says a sample has two channels, which makes the block stereo from
  * ample 2 on (ample 1 played the left side only, unless another set made the block stereo).
  */
@@ -230,15 +295,17 @@ export function sfzDrumKit(o, sfzPath) {
   const regions = parseSfz(decoder.decode(fileOf(o.files, sfzPath)), (p) => decoder.decode(fileOf(o.files, under(dir, p))));
   const built = [];
   let offTimeMs = null, stereoSamples = false;
+  const pathOf = samplePaths(regions, o.files, dir);
   for (const r of regions) {
-    const sampleValue = r.get('sample');
-    if (!sampleValue) continue;
-    const defaultPath = r.get('default_path'), samplePath = defaultPath ? `${defaultPath.replace(/[/\\]+$/, '')}/${sampleValue}` : sampleValue;
+    const samplePath = pathOf(r);
+    if (samplePath === null) continue;
     const bytes = fileOf(o.files, under(dir, samplePath)), read = o.dry ? { samples: new Int16Array(0), stereo: false } : readWav(bytes, rate, 1), samples = read.samples;
     if (read.stereo) stereoSamples = true;
     const right = read.stereo ? readWav(bytes, rate, 2).samples : null;
-    const midiKey = int(r, 'key') ?? int(r, 'pitch_keycenter') ?? int(r, 'lokey');
-    if (midiKey === null) continue;
+    const written = int(r, 'key') ?? int(r, 'pitch_keycenter') ?? int(r, 'lokey'), offset = shiftIn(r, o.sfzKeys);
+    if (written === null) continue;
+    const midiKey = movedKey(written, offset);
+    if (offset !== 0 && midiKey !== onKeyboard(midiKey)) continue;   // no key, or off the keyboard
     const velQ = (op, fallback) => Math.trunc(Math.max(0, Math.min(127, int(r, op) ?? fallback)) * 32768 / 127);
     const tune = Math.max(-2400, Math.min(2400, Math.trunc(hundredths(r.get('tune'), 0) / 100) + hundredths(r.get('transpose'), 0)));
     const trigger = r.get('trigger') ?? 'attack';

@@ -9,6 +9,13 @@ namespace Ample.Engine.Engine;
 /// </summary>
 internal sealed class InputBlobs(long budgetBytes)
 {
+    /// <summary>Gets or sets the bytes that are kept at most; what is kept already goes out as new bytes come in.</summary>
+    public long BudgetBytes
+    {
+        get => Interlocked.Read(ref budgetBytes);
+        set => Interlocked.Exchange(ref budgetBytes, Math.Max(0, value));
+    }
+
     private readonly ConcurrentDictionary<string, Lazy<Task<byte[]>>> loads = new(StringComparer.Ordinal);
     private long held;
     private long peakHeld;
@@ -57,7 +64,7 @@ internal sealed class InputBlobs(long budgetBytes)
     {
         LoadsMade++;
         byte[] bytes = await load().ConfigureAwait(false);
-        if (bytes.Length > budgetBytes)
+        if (bytes.Length > BudgetBytes)
         {
             // too big to keep: the readers that are waiting still get these bytes, a later block reads them again
             loads.TryRemove(dataId, out _);
@@ -70,7 +77,7 @@ internal sealed class InputBlobs(long budgetBytes)
             order.Enqueue((dataId, bytes.Length));
             held += bytes.Length;
             peakHeld = Math.Max(peakHeld, held);
-            while (held > budgetBytes && order.Count > 1)
+            while (held > BudgetBytes && order.Count > 1)
             {
                 (string oldId, long oldLength) = order.Dequeue();
                 loads.TryRemove(oldId, out _);

@@ -69,6 +69,9 @@ public sealed class SlowPcTests
         Assert.EndsWith("yes", lines[4], StringComparison.Ordinal);
         Assert.EndsWith("no", lines[3], StringComparison.Ordinal);
         Assert.Equal("No live tree", LiveRingsWindow.Describe([], pressed: false, slowed: null));
+        Assert.Empty(LiveRingsWindow.DescribePlugins([]));
+        string plugins = LiveRingsWindow.DescribePlugins([new Ample.Plugins.Standard.PluginLiveCount("lead", 3, 1, 640, 0)]);
+        Assert.Matches(@"lead +3 +1 +640 +0\n", plugins);
         string slowed = LiveRingsWindow.Describe([new("x", 0.1, 0.5, 0, 0, true)], false, ("stab_reverb7", 1.5));
         Assert.StartsWith("Slowed on purpose: stab_reverb7 (1.5 s per s)\nMaking room: no", slowed, StringComparison.Ordinal);
     }

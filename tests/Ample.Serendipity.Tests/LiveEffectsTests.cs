@@ -476,4 +476,18 @@ public sealed class LiveEffectsTests : IAsyncLifetime
         Assert.All(into, v => Assert.Equal(0, v));
         Assert.Equal(0, engine.Frames);
     }
+
+    // what the keys play of a set is what Keep brings: the same effects after the instrument, up to the first mixer
+    [Fact]
+    public void The_effects_a_set_plays_are_the_ones_Keep_brings_with_the_instrument()
+    {
+        AmpleDocument doc = Parse(Song);
+        (AmpleDocument way, string target) = LiveSong.Of(doc, Spec, "low", 0, Rate)!.Value;
+        (AmpleDocument upTo, string end) = LiveSong.UpToFirstMixer(way, "low")!.Value;
+        string[] brought = [.. BlockNeeds.Of(doc, Spec, ["low"]).Needs.Where(n => n.Kind is BlockNeedKind.Effect or BlockNeedKind.Send).Select(n => n.Block).Order(StringComparer.Ordinal)];
+        Assert.Equal(brought, upTo.Blocks.Select(b => b.Name).Where(n => n != "low").Order(StringComparer.Ordinal));
+        Assert.DoesNotContain(upTo.Blocks, b => b.Name is "all" or "out");   // the mixer and the master are not part of it
+        Assert.NotEqual("out", end);
+        Assert.Equal("out", target);
+    }
 }

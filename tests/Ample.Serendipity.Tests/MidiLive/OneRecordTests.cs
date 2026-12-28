@@ -7,6 +7,7 @@ namespace Ample.Serendipity.Tests.MidiLive;
 /// M25, one Record: a take goes on where the recording of Fuse went on (the sound is made again, a hand-over, another block), ends where the person stops or jumps,
 /// and is not lost when its song, its project or the Studio closes. A transport and a clock of the test: 120 a minute, a beat is 500.
 /// </summary>
+[Collection(KnobTapeAlone.Name)]
 public sealed class OneRecordTests
 {
     [Fact]
@@ -173,6 +174,63 @@ public sealed class OneRecordTests
     });
 
     [Fact]
+    public async Task Capture_keeps_the_knobs_that_were_turned_with_the_song()
+    {
+        const string text = "composition \"k\" { ample 3  tempo 120  master-seed 1 }\n\nsynth pad {\n  cutoff 800 Hz\n}\n";
+        string folder = Path.Combine(Path.GetTempPath(), "ample-captured-" + Guid.NewGuid().ToString("N")[..8]);
+        Func<long> clock = KnobTape.Now;
+        long second = KnobTape.TicksPerSecond;
+        using (StudioSession session = await StudioSession.OpenAsync(folder, StudioSession.FindAmpleRoot()))
+        {
+            WpfThread.Run(() =>
+            {
+                SongDocument doc = new(session, Path.Combine(folder, "captured.amplet"), text);
+                try
+                {
+                    WpfThread.PumpUntil(() => doc.Parsed is not null, 0, 60_000);
+                    Rig rig = new();
+                    (KnobTape.Now, KnobTape.TicksPerSecond, KnobTape.Shown) = (() => rig.Time, 1000, () => doc);
+                    KnobTape.ForgetPlayed();
+                    (rig.Song.Song, rig.Session.ShownSong) = (doc, () => doc);
+                    rig.Begin(8);
+                    rig.Run(500);
+                    KnobTape.Heard("pad", "cutoff", "500 Hz");   // before the first note
+                    rig.Play(1000, 1400, 60);   // beat 10
+                    rig.Run(1500);
+                    KnobTape.Heard("pad", "cutoff", "900 Hz");    // beat 11
+                    rig.Run(2000);
+                    KnobTape.Heard("pad", "cutoff", "1200 Hz");   // beat 12
+                    doc.SetParameter("pad", "cutoff", "1200 Hz");
+                    Assert.Contains("cutoff 1200 Hz", doc.Text, StringComparison.Ordinal);   // no recording: the value is written as always
+                    KnobTape.Heard("pad", "cutoff", "3000 Hz");
+                    KnobTape.Cancel("pad", "cutoff");   // Esc
+                    rig.Play(2500, 2900, 62);   // beat 13
+                    rig.Run(3000);
+                    Assert.True(rig.Session.KeepPlayed());
+                    KnobLane lane = Assert.Single(rig.Session.Pending!.Knobs);
+                    Assert.Equal(("pad", "cutoff"), (lane.Block, lane.Parameter));
+                    Assert.Equal([(11.0, 900.0), (12.0, 1200.0)], lane.Points.Select(p => (Math.Round(p.Beat, 3), p.Value)));
+                    Assert.Equal(500, lane.From);   // where the knob stood then, not the 1200 the song has by now
+                    string kept = KnobTakeWriter.Into(doc.Text, new Ample.Language.SongEditContext(doc.Spec, t => Ample.Language.Parser.Parse(t, doc.Spec)), [lane]).Text;
+                    Assert.Contains("cutoff auto(1:500 hold, ", kept, StringComparison.Ordinal);
+
+                    rig.Session.Settings.KnobMoves = false;
+                    Assert.True(rig.Session.KeepPlayed());
+                    Assert.Empty(rig.Session.Pending!.Knobs);
+                }
+                finally
+                {
+                    (KnobTape.Now, KnobTape.TicksPerSecond, KnobTape.Shown) = (clock, second, null);
+                    KnobTape.ForgetPlayed();
+                    doc.Close();
+                }
+            });
+        }
+
+        try { Directory.Delete(folder, recursive: true); } catch (IOException) { }
+    }
+
+    [Fact]
     public void A_take_that_is_in_no_song_is_not_the_one_that_goes_when_there_are_too_many()
     {
         long now = 1000;
@@ -274,6 +332,8 @@ public sealed class OneRecordTests
         }
 
         public Transport Song { get; }
+
+        public long Time => now;
 
         public TakeSession Session { get; }
 

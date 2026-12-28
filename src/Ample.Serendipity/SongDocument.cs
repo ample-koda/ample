@@ -105,7 +105,7 @@ public sealed partial class SongDocument : UserControl, IStudioDocument
     public SpecData Spec => Parsed?.Spec ?? session.Spec;
 
     // the priority of input, not lower: a screen that moves all the time must not hold the check up (UiTurn)
-    private readonly DispatcherTimer checkTimer = new(DispatcherPriority.Input) { Interval = TimeSpan.FromMilliseconds(400) };
+    private readonly DispatcherTimer checkTimer = UiTurn.Rest(TimeSpan.FromMilliseconds(400));
 
     private readonly Stack<UndoStep> undo = new(), redo = new();
     private readonly TabControl views;
@@ -158,6 +158,9 @@ public sealed partial class SongDocument : UserControl, IStudioDocument
     private Button rollCopy = new();
     private Button rollTools = new();
     private Button rollChoose = new();
+    private ComboBox rollClips = new();
+    private bool updatingClips;
+    private List<string> clipNames = [];
     private System.Windows.Controls.Primitives.ToggleButton rollLanesToggle = new();
     private JamLanesView? rollLanes;
     private ScrollViewer rollLanesHost = new();
@@ -187,18 +190,23 @@ public sealed partial class SongDocument : UserControl, IStudioDocument
         };
         IsKeyboardFocusWithinChanged += (_, e) => { if (e.NewValue is false) FlushRedux(); };   // leaving the document ends it too
 
-        board = new BlockGraphView { Focusable = true };
+        board = new BlockGraphView
+        {
+            Focusable = true,
+            KodaTypeOf = name => Parsed?.Blocks.FirstOrDefault(b => b.Name == name)?.Type,
+        };
         editor = new CodeEditor { BreakpointFile = path };   // the breakpoints of this file show in its gutter (BL6)
-        timeline = new TimelineView { Focusable = true };
+        timeline = new TimelineView { Focusable = true, KodaBars = KodaBars };
         roll = new PianoRollView();
         roll.PreviewMouseLeftButtonUp += (_, _) => { if (rollSteps is not null) rollNote.Text = NoteBake.WhyText(rollSteps, roll.SelectedIndexes); };
         roll.KeyUp += (_, _) => { if (rollSteps is not null) rollNote.Text = NoteBake.WhyText(rollSteps, roll.SelectedIndexes); };   // after Alt+A
         roll.EditRefused += () => StatusChanged?.Invoke(
             roll.ReadOnly ? "This roll only shows its notes: they are made by a pipeline, a melody or chords." : "The curve cannot take another point there.");
         mixer = new MixerView();
+        mixer.OpenMain();   // a song opens with its last mixer; the list above the strips has the others
         mixerFx = new MixerFxRow(mixer);
         mixer.Spec = session.Spec;
-        playlist = new PlaylistView();
+        playlist = new PlaylistView { MarkersOf = Markers, KodaBars = KodaBars };
         views = new TabControl { Style = (Style)Application.Current.FindResource("DocumentViewTabs") };
         lights.Follow(board);
         Grid boardHost = new() { ClipToBounds = true };   // cards and llamas past the edge must not cover the view tabs
@@ -227,13 +235,14 @@ public sealed partial class SongDocument : UserControl, IStudioDocument
         views.Items.Add(new TabItem { Header = "Arrangement", Content = WithTempoLane(timeline) });
         views.Items.Add(new TabItem { Header = "Piano roll", Content = BuildRollHost() });
         // the effect chips (E3) sit in a row under the strips
-        views.Items.Add(new TabItem { Header = "Mixer", Content = new MixerPage(mixer, mixerFx, new MixerLearn(mixer, this)) });
+        views.Items.Add(new TabItem { Header = "Mixer", Content = new MixerPlace(mixer, new MixerPage(mixer, mixerFx, new MixerLearn(mixer, this))) });
         playlistTab = new TabItem { Header = "Playlist", Content = WithTempoLane(playlist) };
         views.Items.Add(playlistTab);   // plan L1: lines of the same song; it works its lines out only while shown
         timelineView = new StaleView(() => timeline.IsVisible, ShowTimeline);
         mixerView = new StaleView(() => mixer.IsVisible, ShowMixer);
         timeline.IsVisibleChanged += (_, e) => { if (e.NewValue is true) timelineView.Refresh(); };
         mixer.IsVisibleChanged += (_, e) => { if (e.NewValue is true) mixerView.Refresh(); };
+        NameViewTabs();
         views.SelectionChanged += (_, e) => { if (ReferenceEquals(e.OriginalSource, views)) ViewShown?.Invoke(views.SelectedIndex); };   // Q3: the tips of a view
         void Name(DependencyObject element, string name) => System.Windows.Automation.AutomationProperties.SetName(element, name);
         Name(views, "Song views");
@@ -318,6 +327,7 @@ public sealed partial class SongDocument : UserControl, IStudioDocument
         board.BlockAvatarRequested += name => { llamaLayer.Toggle(name); board.InvalidateVisual(); };
         board.AvatarOut = name => llamaLayer.Out.Contains(name);
         board.SelectionChanged += BoardChose;
+        board.ChosenAgain += block => { if (!IsGroupName(block)) ChosenAgain?.Invoke(); };
         board.HiddenChosen += ChooseHidden;
         board.LinkRequested += Connect;
         board.LinkRemoveRequested += Disconnect;
@@ -327,10 +337,12 @@ public sealed partial class SongDocument : UserControl, IStudioDocument
         board.PinRequested += (blocks, on) => EditSong((text, _) => ViewEdits.Pin(text, blocks, on), on ? $"Pinned {string.Join(", ", blocks)}." : $"Unpinned {string.Join(", ", blocks)}.");
         board.ArrangeRequested += ArrangeBlocks;
         board.ArrangeBoardRequested += ArrangeBoard;
+        board.AddMenu = at => AddMenu?.Invoke(at);
         board.MoreBlockItems = node =>
-            [.. ListenItems(node), .. LlamaItems(node), .. PluginMenu(node), .. MelodyItems(node), .. DrumVoiceItems(node), .. SynthItems(node), .. OplItems(node),
+            [.. ShowItems(node.Name, "Board"), .. ListenItems(node), .. LlamaItems(node), .. PluginMenu(node), .. MelodyItems(node), .. DrumVoiceItems(node), .. SynthItems(node), .. OplItems(node),
                 .. SamplerItems(node), .. TrackerItems(node), .. FadeItems(node),
-                .. GroupItems(node), .. BakeItems(node), .. ComponentItems(node), .. EditorItems(node)];
+                .. GroupItems(node), .. BakeItems(node), .. ComponentItems(node), .. EditorItems(node), .. HelpItems(node.Type)];
+        board.ColourItem = blocks => ColourItem(blocks);
         board.CardFace = CardFaceOf;   // F5: the dials of a component on its card (SongDocument.Editors.cs)
         board.CardDialChanged += (block, property, value) =>
         {
@@ -347,6 +359,11 @@ public sealed partial class SongDocument : UserControl, IStudioDocument
         board.BlockScrubbed += (node, part) => BlockPlayRequested?.Invoke(node.Name, part);
         board.BlockFailureRequested += node => BlockFailureRequested?.Invoke(node.Name);
         board.SizeChanged += (_, _) => FitWhenReady();
+        board.IsVisibleChanged += (_, e) =>
+        {
+            // a block that was chosen in another view is in view when the board is shown
+            if (e.NewValue is true && !fitNext && board.SelectedBlock is { } chosen) board.BringIntoView([chosen]);
+        };
         timeline.PartChanged += (block, part, at, length) =>
             ApplyEdit((doc, t) => TimelineEdits.WithPart(doc, t, block, part, at, length), $"{block} now plays from bar {at} for {length} bar(s).");
         timeline.PartRemoveRequested += (block, part) =>
@@ -361,6 +378,7 @@ public sealed partial class SongDocument : UserControl, IStudioDocument
         {
             roll.SetLoop(range);   // one loop for the song: the arrangement and the piano rolls show the same bars
             playlist.SetLoop(range);
+            tracksView?.SetLoop(range);
             floatRoll?.SetLoop(range);
             FollowTempoLanes();
             LoopChanged?.Invoke(range);
@@ -555,8 +573,14 @@ public sealed partial class SongDocument : UserControl, IStudioDocument
     /// <summary>Raised when the chosen block changes (its name, or null).</summary>
     public event Action<string?>? SelectionChanged;
 
+    /// <summary>The block that was chosen already was clicked again on the board: the keys go back to it from a sound set.</summary>
+    public event Action? ChosenAgain;
+
     /// <summary>Raised when a bar of the arrangement was clicked to play from (1-based, with a fraction).</summary>
     public event Action<double>? SeekRequested;
+
+    /// <summary>Raised when a right click with the Play tool of the roll asks to pause.</summary>
+    public event Action? PauseRequested;
 
     /// <summary>Raised when the loop range of the arrangement is set or cleared (null).</summary>
     public event Action<LoopRange?>? LoopChanged;
@@ -572,6 +596,7 @@ public sealed partial class SongDocument : UserControl, IStudioDocument
         roll.SetLoop(range);
         floatRoll?.SetLoop(range);
         playlist.SetLoop(range);
+        tracksView?.SetLoop(range);
         FollowTempoLanes();
     }
 
@@ -586,6 +611,7 @@ public sealed partial class SongDocument : UserControl, IStudioDocument
             LoopChanged?.Invoke(range);
         };
         view.SeekRequested += bar => SeekRequested?.Invoke(bar);
+        view.StopRequested += () => PauseRequested?.Invoke();
     }
 
     /// <inheritdoc/>
@@ -602,7 +628,7 @@ public sealed partial class SongDocument : UserControl, IStudioDocument
     /// <param name="atBar">B7: the bar it was dropped on in the arrangement (the block then plays from there, as long as the sound lasts), or null for the board.</param>
     /// <param name="alone">True to leave a new sound unconnected (Alt was held).</param>
     /// <returns>When it is done.</returns>
-    public async Task DropFileAsync(string path, Point at, string? onBlock, int? atBar = null, bool alone = false)
+    public async Task DropFileAsync(string path, Point at, string? onBlock, int? atBar = null, bool alone = false, bool connect = false)
     {
         if (Refused("Add a file")) return;
         if (onBlock is null && MidiImport.IsMidi(path))
@@ -626,7 +652,7 @@ public sealed partial class SongDocument : UserControl, IStudioDocument
         }
 
         SpecData spec = model.Spec ?? session.Spec;
-        string? project = FileKinds.ProjectPath(session.ProjectRoot, path);
+        string? project = PathInSong(path);
         string? onParam = onBlock is not null && model.Blocks.FirstOrDefault(b => b.Name == onBlock) is { } target
             && ComponentTemplates.For(model, target, spec) is { } template
             ? template.ParameterSpecs.Values.FirstOrDefault(p => FileKinds.Accepts(p, kind))?.Name
@@ -665,7 +691,8 @@ public sealed partial class SongDocument : UserControl, IStudioDocument
             ProjectInfo? line = model.Project;
             int from = Math.Max(1, atBar.Value);
             string root = session.ProjectRoot, relative = project;
-            bars = await Task.Run(() => SongTime.BarsOf(line, SoundSeconds(root, relative), from));
+            bool pack = relative.StartsWith("pack:", StringComparison.Ordinal);
+            bars = await Task.Run(() => SongTime.BarsOf(line, pack ? SoundSeconds(path) : SoundSeconds(root, relative), from));
         }
 
         string fileName = System.IO.Path.GetFileName(project);
@@ -684,13 +711,13 @@ public sealed partial class SongDocument : UserControl, IStudioDocument
                 block = made;
                 if (atBar is not { } bar)
                 {
-                    (string routed, where) = Routed(withFile, made, alone);
+                    (string routed, where) = Routed(withFile, made, alone, connect);
                     return (routed, null);
                 }
 
                 EditResult placed = Edits.SetParts(session.Parse(withFile), made, [new Part(Math.Clamp(bar, 1, TimelineEdits.MaxBar), bars, string.Empty)]);
                 if (!placed.Ok) return (null, placed.Error ?? $"{made} could not be placed at bar {bar}.");
-                (string both, where) = Routed(Edits.Apply(withFile, placed.Edits), made, alone);   // the block, its file, its bars and its cable are one change
+                (string both, where) = Routed(Edits.Apply(withFile, placed.Edits), made, alone, connect);   // the block, its file, its bars and its cable are one change
                 return (both, null);
             },
             atBar is { } from1 ? $"Added {Grammar.A(type)} block for {project} at bar {from1}." : $"Added {Grammar.A(type)} block for {project}.");
@@ -739,11 +766,27 @@ public sealed partial class SongDocument : UserControl, IStudioDocument
 
     // copies a file from outside into the upload folder of its kind (never over a file) off the window's thread; the project path, or null with the reason in the status bar
     // the length of a sound of the project in seconds, or 0 when it cannot be read here (the part is then one bar long)
+    // a file of the project, or one of an installed pack, as a block writes it; null for any other file
+    private string? PathInSong(string path) =>
+        FileKinds.ProjectPath(session.ProjectRoot, path) ?? (SoundShelf.PackValue(session.ProjectRoot, path) is { } pack ? SoundShelf.FileValue(pack) : null);
+
     private static double SoundSeconds(string root, string relative)
     {
         try
         {
-            using NAudio.Wave.WaveStream sound = Playback.SoundFiles.Open(ProjectPathRules.Resolve(root, relative));
+            return SoundSeconds(ProjectPathRules.Resolve(root, relative));
+        }
+        catch (Exception ex) when (ex is ArgumentException or System.IO.IOException or UnauthorizedAccessException)
+        {
+            return 0;
+        }
+    }
+
+    private static double SoundSeconds(string full)
+    {
+        try
+        {
+            using NAudio.Wave.WaveStream sound = Playback.SoundFiles.Open(full);
             return sound.TotalTime.TotalSeconds;
         }
         catch (Exception ex) when (ex is System.IO.IOException or UnauthorizedAccessException or System.IO.InvalidDataException or Ample.Core.Abstractions.AmpleException)
@@ -937,7 +980,18 @@ public sealed partial class SongDocument : UserControl, IStudioDocument
 
         ApplyEdit(
             (doc, text) => Edits.WithParameters(doc, text, block, changes, session.Parse, session.Spec),   // D4: no parse per value on the UI thread
-            $"{block} " + string.Join(", ", changes.Select(c => $"{c.Name} {c.Value}")));
+            Changed(block, changes));
+    }
+
+    /// <summary>What the status line says of changed values: the values as long as they are short, and not the text of a whole pattern or a list of points.</summary>
+    /// <param name="block">The block.</param>
+    /// <param name="changes">The parameters and their values.</param>
+    /// <returns>For example "bass gain -3 dB" or "beat: patterns changed".</returns>
+    internal static string Changed(string block, IReadOnlyList<(string Name, string Value)> changes)
+    {
+        const int Most = 40;
+        string values = string.Join(", ", changes.Select(c => $"{c.Name} {c.Value}"));
+        return changes.All(c => c.Value.Length <= Most) && values.Length <= 2 * Most ? $"{block} {values}" : $"{block}: {string.Join(", ", changes.Select(c => c.Name))} changed";
     }
 
     /// <summary>Takes a parameter line away (the template's default applies again): one change that Undo takes back.</summary>
@@ -980,10 +1034,59 @@ public sealed partial class SongDocument : UserControl, IStudioDocument
     /// <param name="block">The block.</param>
     /// <param name="tint">A tint name, or null.</param>
     public void SetTint(string block, string? tint) => ApplyEdit(
-        (doc, text) => (tint is null ? Edits.RemoveParameter(doc, block, "tint") : Edits.SetParameter(doc, block, "tint", tint)) is { Ok: true } r
+        (doc, text) => (tint is null ? Edits.RemoveParameter(doc, block, "tint") : Edits.SetParameter(doc, block, "tint", BlockTints.Written(tint))) is { Ok: true } r
             ? (Edits.Apply(text, r.Edits), null)
             : (null, $"The tint of {block} could not be changed."),
         tint is null ? $"{block}: no tint" : $"{block} tint {tint}");
+
+    /// <summary>The tint a block has now, or null.</summary>
+    /// <param name="block">The block.</param>
+    /// <returns>The name of the tint.</returns>
+    internal string? TintNow(string block) =>
+        BlockTints.NameOf(ModelNow().Blocks.FirstOrDefault(b => b.Name == block)?.Parameters.LastOrDefault(p => p.Name == "tint")?.Value) is { Length: > 0 } tint ? tint : null;
+
+    /// <summary>Gives a block a name and a tint as one change.</summary>
+    /// <param name="block">The block.</param>
+    /// <param name="name">Its name after it.</param>
+    /// <param name="tint">Its tint after it, or null for none.</param>
+    internal void NameAndTint(string block, string name, string? tint)
+    {
+        bool coloured = tint != TintNow(block);
+        if (name == block)
+        {
+            if (coloured) SetTint(block, tint);
+            return;
+        }
+
+        if (!coloured)
+        {
+            RenameBlock(block, name);
+            return;
+        }
+
+        SongEditResult? made = EditSong(
+            (text, context) =>
+            {
+                SongEditResult painted = Tinted(text, context, block, tint);
+                return painted.Ok ? SongEditResult.From(painted.Text!, Edits.RenameBlock(context.Parse(painted.Text!), block, name)) : painted;
+            },
+            $"Renamed {block} to {name}.");
+        if (made is null) return;
+        BlockRenamed?.Invoke(block, name);
+        board.SelectBlock(name);
+    }
+
+    // the name of a line of the Playlist and the colour of its sound, as one change
+    private void NameAndTintLine(string block, string? name, bool renamed, string coloured, string? tint) => EditSong(
+        (text, context) =>
+        {
+            SongEditResult made = renamed ? ViewEdits.LineName(text, block, name) : SongEditResult.Of(text);
+            return made.Ok && tint != TintNow(coloured) ? Tinted(made.Text!, context, coloured, tint) : made;
+        },
+        renamed ? $"Renamed the line of {block}." : $"The line of {block} has another colour.");
+
+    private static SongEditResult Tinted(string text, SongEditContext context, string block, string? tint) => SongEditResult.From(
+        text, tint is null ? Edits.RemoveParameter(context.Parse(text), block, "tint") : Edits.SetParameter(context.Parse(text), block, "tint", BlockTints.Written(tint)));
 
     // a knob that a recording holds back, or that is turned on a parameter with a curve: heard, not written
     private bool HoldsKnob(string block, IReadOnlyList<(string Name, string Value)> changes)
@@ -996,13 +1099,17 @@ public sealed partial class SongDocument : UserControl, IStudioDocument
     public void SetParameter(string block, string name, string value)
     {
         if (HoldsKnob(block, [(name, value)])) return;
-        ApplyEdit((doc, text) => BlockGraph.WithParameter(doc, text, block, name, value, session.Spec), $"{block} {name} {value}");
+        ApplyEdit((doc, text) => BlockGraph.WithParameter(doc, text, block, name, value, session.Spec), Changed(block, [(name, value)]));
     }
 
     private bool looseDrop;   // a drop with Alt: the block that is added now stays unconnected
 
     /// <summary>Adds a block of a type and selects it: where it was dropped, else on a free place near the middle of the view. A sound is connected to the mixer in the same change.</summary>
-    public void AddBlock(string type, string? version = null, Point? where = null)
+    /// <param name="type">The type.</param>
+    /// <param name="version">The version of a component, or null.</param>
+    /// <param name="where">Where it was dropped on the board, or null.</param>
+    /// <param name="stay">Whether the view that is shown stays: it was asked for in the rack.</param>
+    public void AddBlock(string type, string? version = null, Point? where = null, bool stay = false)
     {
         string? name = null, note = null;
         bool alone = looseDrop;
@@ -1019,6 +1126,12 @@ public sealed partial class SongDocument : UserControl, IStudioDocument
                 return (routed, null);
             },
             $"Added {Grammar.A(type)} block.");
+        if (stay)
+        {
+            if (name is not null) Dispatcher.BeginInvoke(() => board.SelectBlock(name), DispatcherPriority.ApplicationIdle);
+            return;
+        }
+
         views.SelectedIndex = 0;
         if (name is not null) Announce(name, note);
     }
@@ -1367,19 +1480,26 @@ public sealed partial class SongDocument : UserControl, IStudioDocument
     public void SetPlayBar(double? bar)
     {
         lastPlayBar = bar;
+        ShowHeard(bar is { } now ? new HeardPlace(now, null, null) : null);
         PlayMoved?.Invoke();
         FollowTempoLanes();
         board.SetPlayBar(bar);
         timeline.SetPlayBar(bar);
         playlist.SetPlayBar(bar);
+        tracksView?.SetPlayBar(bar);
         roll.SetPlayBar(bar);
         floatRoll?.SetPlayBar(bar);
-        if (bar is null) { mixer.SetMasterLevel(0); mixer.ClearLaneLevels(); }
+        if (bar is null) { mixer.ClearLevels(); playlist.ShowGroupLevels(); }
+        if (ManyLines.Choice == Ample.Storage.Projects.ProjectManyLines.Sounding) mixer.ShowSounding(playlist.SoundingBlocks);
     }
 
     /// <summary>Shows where the next Play starts in every view of the song, or nothing at bar 1. The song itself is not changed.</summary>
     /// <param name="bar">The bar, or null.</param>
-    public void SetStartBar(int? bar) => SetPlayBar(bar);
+    public void SetStartBar(int? bar)
+    {
+        SetPlayBar(bar);
+        ShowHeard(null);   // it is a place, no sound
+    }
 
     /// <summary>Gets the blocks the play lights show now (for a test and a picture).</summary>
     public IReadOnlyCollection<string> LitBlocks => lights.LitBlocks;
@@ -1448,16 +1568,8 @@ public sealed partial class SongDocument : UserControl, IStudioDocument
             return;
         }
 
-        IReadOnlyList<(int At, int Length)>? parts = activityGraph.Nodes.FirstOrDefault(n => n.Id == block)?.Parts;
-        if (SongPlaces.Changes(line))
-        {
-            double place = BlockActivity.SoloBar(takeSeconds, position, line!, parts);
-            SetLights(place, SongPlaces.SecondsAt(line, place), tempo, beats, block);
-            return;
-        }
-
-        double bar = BlockActivity.SoloBar(takeSeconds, position, tempo, parts, beats);
-        SetLights(bar, (bar - 1) * BlockActivity.SecondsPerBar(tempo, beats), tempo, beats, block);
+        double bar = SoloBarOf(block, takeSeconds, position);
+        SetLights(bar, SongPlaces.Changes(line) ? SongPlaces.SecondsAt(line, bar) : (bar - 1) * BlockActivity.SecondsPerBar(tempo, beats), tempo, beats, block);
     }
 
     private void SetLights(double? bar, double seconds, double tempo, double beatsPerBar, string? only)
@@ -1511,6 +1623,14 @@ public sealed partial class SongDocument : UserControl, IStudioDocument
     /// <summary>Gives the mixer what the master of the last build measures (its loudness; null clears it).</summary>
     public void SetMasterMeasure(MasterMeasure? measure) => mixer.SetMasterMeasure(measure);
 
+    /// <summary>Picture mode: opens a mixer of the song.</summary>
+    /// <param name="name">The mixer, or "all" for every mixer beside each other.</param>
+    internal void OpenMixerForPicture(string name)
+    {
+        mixerView.Refresh();
+        mixer.OpenMixer(name == "all" ? null : name);
+    }
+
     /// <summary>Picture mode: gives the mixer a measured master and starts a pan drag on the first lane, so the picture shows the knob and the value label.</summary>
     public void MixerForPicture()
     {
@@ -1521,10 +1641,37 @@ public sealed partial class SongDocument : UserControl, IStudioDocument
     /// <summary>Gives the mixer the lane envelopes of the built song.</summary>
     public void SetLaneEnvelopes(Dictionary<(string Mixer, int Index), float[]> envelopes) => mixer.SetLaneEnvelopes(envelopes);
 
+    /// <summary>Gives the mixer the level envelope of one lane, as soon as it is read.</summary>
+    /// <param name="lane">The lane.</param>
+    /// <param name="envelope">Its peaks.</param>
+    internal void SetLaneEnvelope(LaneSource lane, float[] envelope) => mixer.SetLaneEnvelope((lane.Mixer, lane.Index), envelope);
+
+    /// <summary>Gets the mixer in view, or null when all of them are.</summary>
+    internal string? OpenedMixer => mixer.OpenedMixer;
+
+    /// <summary>
+    /// Moves the meters of the mixer and of the closed groups in the Playlist while the song plays live (Fuse, Pulse): the strips from the tree that plays, the master from
+    /// the output.
+    /// </summary>
+    /// <param name="master">The peak of the output now.</param>
+    internal void SetLiveLevels(float master)
+    {
+        mixer.SetMasterLevel(master);
+        mixer.SetLiveLanes(FuseChainHost.LaneMeter, System.Diagnostics.Stopwatch.GetTimestamp());
+        playlist.ShowGroupLevels();
+    }
+
+    /// <summary>Gets the level the master strip of the mixer shows now (a test).</summary>
+    internal float MasterLevel => mixer.MasterLevel;
+
+    /// <summary>Gets the level a strip of the mixer shows now (a test).</summary>
+    internal float LaneLevel(string name, int lane) => mixer.LaneLevel(name, lane);
+
     /// <summary>Moves the lane meters of the mixer to a playback position.</summary>
     public void SetLanePosition(TimeSpan at)
     {
         mixer.SetLanePosition(at);
+        playlist.ShowGroupLevels();
         if (llamaLayer.Out.Count > 0) llamaLayer.Sing(SongPlaces.QuartersAt(Parsed?.Project, SongPlaces.BarsAt(Parsed?.Project, at.TotalSeconds)));   // the llamas sing along (S2)
     }
 
@@ -1744,12 +1891,17 @@ public sealed partial class SongDocument : UserControl, IStudioDocument
         Lap("mixer");
         if (!await StillMineAsync(mine)) return;
         lapped = apply.Elapsed.TotalMilliseconds;
+        ShowGroupColours();
         playlist.Show(doc, doc.Spec ?? current.Spec, LoadGroups());
+        ShowTracks(doc);
+        // fire-and-forget-ok: a file that cannot be read has no waveform (PeaksOfFile); nothing else can fail in it
+        _ = ShowFileWavesAsync(doc);
         ShowTempoLanes(doc);
         Lap("playlist");
         viewsWhole = true;
         ApplyParts = string.Join(", ", parts);
         ApplyMilliseconds = apply.Elapsed.TotalMilliseconds;
+        ShowArrived();
         Checked?.Invoke(Diagnostics);
     }
 
@@ -1765,7 +1917,9 @@ public sealed partial class SongDocument : UserControl, IStudioDocument
 
     private void ShowMixer()
     {
+        mixer.UseGroups(LoadGroups());
         mixer.Show(Parsed);
+        mixer.ShowSounding(playlist.SoundingBlocks);
         mixerFx.Rebuild();
     }
 
@@ -1833,11 +1987,14 @@ public sealed partial class SongDocument : UserControl, IStudioDocument
     {
         if (!fitNext || lastShown is null || board.ActualWidth <= 0) return;   // the blocks come a moment after Parsed: a size that comes in between fits nothing
         fitNext = false;
-        board.Fit();
+        board.FitToRead();
     }
 
     /// <summary>Shows the notes of the chosen block in the piano roll (a block with a notes parameter, such as a midi-clip), or an empty roll.</summary>
     /// <summary>The piano roll with a bar above it: which block it edits, a pin that keeps it on that block, and why it is empty when it is.</summary>
+    // one height for every button of the roll bar
+    private const double RollBarButtonHeight = 22;
+
     private DockPanel BuildRollHost()
     {
         Brush back = new SolidColorBrush(StudioTheme.Rgb(0x2D, 0x2D, 0x30)), text = new SolidColorBrush(StudioTheme.Rgb(0xF1, 0xF1, 0xF1));
@@ -1847,8 +2004,10 @@ public sealed partial class SongDocument : UserControl, IStudioDocument
         rollPin = new System.Windows.Controls.Primitives.ToggleButton
         {
             Content = "Pin",
-            Margin = new Thickness(0, 3, 8, 3),
+            Margin = new Thickness(0, 0, 8, 0),
             Padding = new Thickness(10, 1, 10, 1),
+            Height = RollBarButtonHeight,
+            VerticalAlignment = VerticalAlignment.Center,
             ToolTip = "Keep the piano roll on this block while you select other blocks",
             Background = Brushes.Transparent,
             Foreground = text,
@@ -1858,15 +2017,17 @@ public sealed partial class SongDocument : UserControl, IStudioDocument
         rollCopy = new Button
         {
             Content = "Editable copy",
-            Margin = new Thickness(0, 3, 8, 3),
+            Margin = new Thickness(0, 0, 4, 0),
             Padding = new Thickness(10, 1, 10, 1),
+            Height = RollBarButtonHeight,
+            VerticalAlignment = VerticalAlignment.Center,
             ToolTip = "Make an editable copy of the notes of this MIDI file as a midi-clip (one change that Undo takes back)",
             Visibility = Visibility.Collapsed,
             Focusable = false,
         };
         System.Windows.Automation.AutomationProperties.SetName(rollCopy, "Make an editable copy");
         rollCopy.Click += (_, _) => CopyMidiFileToClip();
-        DockPanel bar = new() { Background = back, Height = 28, LastChildFill = true };
+        DockPanel bar = new() { Background = back, Height = 30, LastChildFill = true };
         DockPanel.SetDock(rollPin, Dock.Right);
         bar.Children.Add(rollPin);
         DockPanel.SetDock(rollCopy, Dock.Right);
@@ -1874,8 +2035,10 @@ public sealed partial class SongDocument : UserControl, IStudioDocument
         rollChoose = new Button
         {
             Content = "Choose bars…",
-            Margin = new Thickness(0, 3, 8, 3),
+            Margin = new Thickness(0, 0, 4, 0),
             Padding = new Thickness(10, 1, 10, 1),
+            Height = RollBarButtonHeight,
+            VerticalAlignment = VerticalAlignment.Center,
             ToolTip = "Review the file as a take: choose the bars to keep, listen to them, and make a midi-clip of them",
             Visibility = Visibility.Collapsed,
             Focusable = false,
@@ -1884,33 +2047,48 @@ public sealed partial class SongDocument : UserControl, IStudioDocument
         rollChoose.Click += (_, _) => ReviewMidiFile();
         DockPanel.SetDock(rollChoose, Dock.Right);
         bar.Children.Add(rollChoose);
-        rollTools = new Button
-        {
-            Content = "Tools ▾",
-            Margin = new Thickness(0, 3, 8, 3),
-            Padding = new Thickness(10, 1, 10, 1),
-            ToolTip = "Arpeggiate the selected chord, generate a riff, or stamp chords (as the AMPLE Jam of the web)",
-            Focusable = false,
-        };
-        System.Windows.Automation.AutomationProperties.SetName(rollTools, "Roll tools");
-        rollTools.Click += (_, _) => OpenRollTools();
+        rollTools = ToolsButton(() => roll);
         DockPanel.SetDock(rollTools, Dock.Right);
         bar.Children.Add(rollTools);
         Button tabPlay = PreviewButton();
+        tabPlay.Margin = new Thickness(0, 0, 14, 0);   // a wider gap between the groups: snap | play | lanes, tools, pin
         DockPanel.SetDock(tabPlay, Dock.Right);
         bar.Children.Add(tabPlay);
         Button snap = SnapButton();
+        snap.Margin = new Thickness(0, 0, 14, 0);
         DockPanel.SetDock(snap, Dock.Right);
         bar.Children.Add(snap);
         DockPanel.SetDock(rollTitle, Dock.Left);
         bar.Children.Add(rollTitle);
+        rollClips = new ComboBox
+        {
+            MinWidth = 90,
+            MaxWidth = 170,
+            Margin = new Thickness(0, 3, 8, 3),
+            Focusable = false,
+            ToolTip = "Open another clip of the song in the piano roll",
+        };
+        System.Windows.Automation.AutomationProperties.SetName(rollClips, "Clip in the piano roll");
+        System.Windows.Automation.AutomationProperties.SetAutomationId(rollClips, "RollClips");
+        rollClips.SelectionChanged += (_, _) =>
+        {
+            if (!updatingClips && rollClips.SelectedItem is string chosenClip) OpenClipInRoll(chosenClip);
+        };
+        DockPanel.SetDock(rollClips, Dock.Left);
+        bar.Children.Add(rollClips);
+        StackPanel toolStrip = RollToolStrip.Make();
+        DockPanel.SetDock(toolStrip, Dock.Left);
+        bar.Children.Add(toolStrip);
         bar.Children.Add(rollNote);
+        bar.SizeChanged += (_, e) => FitRollBar(e.NewSize.Width);
         rollLanesToggle = new System.Windows.Controls.Primitives.ToggleButton
         {
             Content = "Lanes",
-            IsChecked = true,
-            Margin = new Thickness(0, 3, 8, 3),
+            IsChecked = PianoRollView.LanesOpenDefault,
+            Margin = new Thickness(0, 0, 4, 0),
             Padding = new Thickness(10, 1, 10, 1),
+            Height = RollBarButtonHeight,
+            VerticalAlignment = VerticalAlignment.Center,
             ToolTip = "Show the lanes under the roll: where the clip sits in the arrangement, the sound of the block after it and its automation",
             Background = Brushes.Transparent,
             Foreground = text,
@@ -1918,8 +2096,8 @@ public sealed partial class SongDocument : UserControl, IStudioDocument
         };
         rollLanesToggle.Click += (_, _) =>
         {
-            rollLanesHost.Visibility = rollLanesToggle.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
-            RefreshLanes();
+            ShowLanes(rollLanesToggle.IsChecked == true);
+            PianoRollView.ChooseLanes(rollLanesToggle.IsChecked == true);
         };
         DockPanel.SetDock(rollLanesToggle, Dock.Right);
         bar.Children.Insert(bar.Children.IndexOf(rollTools) + 1, rollLanesToggle);
@@ -1938,6 +2116,7 @@ public sealed partial class SongDocument : UserControl, IStudioDocument
             MaxHeight = 170,   // the roll keeps most of the room; more lanes scroll
             VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
             HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
+            Visibility = PianoRollView.LanesOpenDefault ? Visibility.Visible : Visibility.Collapsed,   // the arrangement lane and the sound lane start closed
         };
         DockPanel host = new() { LastChildFill = true };
         DockPanel.SetDock(bar, Dock.Top);
@@ -1947,7 +2126,23 @@ public sealed partial class SongDocument : UserControl, IStudioDocument
         host.Children.Add(rollBake);
         DockPanel.SetDock(rollLanesHost, Dock.Bottom);
         host.Children.Add(rollLanesHost);
+        RollOverview overview = new(roll) { Margin = new Thickness(0, 0, RowScrollBar.BarWidth, 0) };   // as wide as the roll, which has a scroll bar beside it
+        DockPanel.SetDock(overview, Dock.Top);
+        host.Children.Add(overview);
         host.Children.Add(DressRoll(roll));
+        if (StudioMaterials.On)
+        {
+            // the notes get at least three fifths of the view; the lanes under them scroll. A height that the person gave the lower lane stays
+            double given = PianoRollView.LaneHeightDefault == 80 ? roll.LaneHeight : -1;
+            host.SizeChanged += (_, e) =>
+            {
+                rollLanesHost.MaxHeight = Math.Clamp(e.NewSize.Height * 0.15, 40, 170);
+                if (given < 0 || roll.LaneHeight != given) return;
+                roll.LaneHeight = Math.Clamp(e.NewSize.Height * 0.12, 80, 96);
+                given = roll.LaneHeight;
+            };
+        }
+
         return host;
     }
 
@@ -2138,7 +2333,7 @@ public sealed partial class SongDocument : UserControl, IStudioDocument
 
     private void ShowRoll()
     {
-        RollTarget target = RollTarget.Resolve(Parsed, ChosenBlock, pinnedRoll);
+        RollTarget target = RollTarget.ForSelection(Parsed, ChosenBlock, pinnedRoll);
         if (target.PinGone)
         {
             pinnedRoll = null;   // the pinned block was removed or renamed: back to the selection
@@ -2147,6 +2342,11 @@ public sealed partial class SongDocument : UserControl, IStudioDocument
 
         BlockNode? node = target.Node;
         Parameter? notes = target.Notes;
+        // the chosen instrument plays the clip; a pinned clip, or one that is chosen itself, has the colour of the first one that reads it
+        string? player = pinnedRoll is null && ChosenBlock != node?.Name ? ChosenBlock
+            : StudioMaterials.On && node is not null && Parsed is { } song ? RollAudition.RouteOf(song, node.Name, Spec)?.Instrument.Name : null;
+        roll.Tint = StudioMaterials.On ? GroupColours.OfClip(node?.Name, player) ?? StudioMaterials.Pink : null;
+        if (floatRoll is not null) floatRoll.Tint = roll.Tint;
         rollCopy.Visibility = Visibility.Collapsed;
         rollChoose.Visibility = Visibility.Collapsed;
         if (node is { Type: "midi" } && notes is null && node.Parameters.Any(p => p.Name == "file"))
@@ -2215,8 +2415,64 @@ public sealed partial class SongDocument : UserControl, IStudioDocument
         }
 
         DressRolls(node?.Name, source);
+        RefreshClipChooser(node?.Name);
 
         RefreshLanes();
+    }
+
+    // the lanes under the roll open or close
+    private void ShowLanes(bool open)
+    {
+        rollLanesHost.Visibility = open ? Visibility.Visible : Visibility.Collapsed;
+        rollLanesToggle.IsChecked = open;
+        RefreshLanes();
+    }
+
+    // a narrow bar loses no button: Pin and Lanes go into the Tools menu, and the title gives room
+    private void FitRollBar(double width)
+    {
+        bool narrow = width < 900;
+        Visibility seen = narrow ? Visibility.Collapsed : Visibility.Visible;
+        rollPin.Visibility = seen;
+        rollLanesToggle.Visibility = seen;
+        rollTitle.MaxWidth = narrow ? 120 : double.PositiveInfinity;
+        rollTitle.TextTrimming = TextTrimming.CharacterEllipsis;
+        rollClips.MaxWidth = narrow ? 120 : 170;
+    }
+
+    // the clips of the song that the list of the bar offers: its midi-clip blocks
+    private void RefreshClipChooser(string? shown)
+    {
+        List<string> names = [.. Parsed?.Blocks.Where(b => b.Type == "midi-clip").Select(b => b.Name) ?? []];
+        updatingClips = true;
+        try
+        {
+            if (!names.SequenceEqual(clipNames))
+            {
+                clipNames = names;
+                rollClips.Items.Clear();
+                foreach (string name in names) rollClips.Items.Add(name);
+            }
+
+            rollClips.SelectedItem = shown is not null && names.Contains(shown) ? shown : null;
+            rollClips.IsEnabled = names.Count > 0;
+            rollTitle.Visibility = rollClips.SelectedItem is null ? Visibility.Visible : Visibility.Collapsed;   // the list says the name already
+            rollClips.Margin = new Thickness(rollClips.SelectedItem is null ? 0 : 8, 3, 8, 3);
+        }
+        finally
+        {
+            updatingClips = false;
+        }
+    }
+
+    // a clip chosen in the list opens in the roll as a click on its block does; a pinned roll is pinned to the clip that was chosen
+    private void OpenClipInRoll(string clip)
+    {
+        if (clip == rollShown) return;
+        if (pinnedRoll is not null) pinnedRoll = clip;
+        board.SelectBlock(clip);
+        ShowRoll();
+        StatusChanged?.Invoke($"The piano roll shows {clip}.");
     }
 
     // the lanes follow the clip of the roll and the waveforms of the last build; hidden lanes do no work
@@ -2227,9 +2483,17 @@ public sealed partial class SongDocument : UserControl, IStudioDocument
     }
 
     // the tools of the roll (web jam-forms.js and roll-tools): each writes new notes as one edit of the clip
-    private void OpenRollTools()
+    // the roll that opened the menu: the one in the tab or the one in its window
+    private PianoRollView? toolRoll;
+
+    internal ContextMenu? RollToolsMenu { get; private set; }
+
+    internal PianoRollView ToolRoll => toolRoll is not null && ReferenceEquals(toolRoll, floatRoll) ? toolRoll : roll;
+
+    private void OpenRollTools(Button at, PianoRollView view)
     {
-        ContextMenu menu = new() { PlacementTarget = rollTools, Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom };
+        toolRoll = view;
+        ContextMenu menu = new() { PlacementTarget = at, Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom };
         MenuItem Item(string header, Action run)
         {
             MenuItem item = new() { Header = header, IsEnabled = rollBlock is not null };
@@ -2238,42 +2502,55 @@ public sealed partial class SongDocument : UserControl, IStudioDocument
             return item;
         }
 
+        MenuItem Keyed(string header, string command, Action run)
+        {
+            MenuItem item = Item(header, run);
+            item.InputGestureText = KeyMap.Now(command) ?? string.Empty;
+            return item;
+        }
+
+        Keyed("Quantize", "roll-quantize", () => view.RunCommand("roll-quantize"));
+        Keyed("Legato", "roll-legato", () => view.RunCommand("roll-legato"));
+        Keyed("Glue", "roll-glue", () => view.RunCommand("roll-glue"));
+        RollScale? scale = RollScaleNow();
+        Item(scale is null ? "Into the scale" : "Into " + scale.Name, () => { if (RollScaleNow() is { } tones) view.ApplyScale(tones); }).IsEnabled = scale is not null && rollBlock is not null;
+        Keyed("Chop…", "roll-chop", () => AskNoteTool(view, "chop"));
+        Keyed("Strum…", "roll-strum", () => AskNoteTool(view, "strum"));
+        Keyed("Flam", "roll-flam", () => view.RunCommand("roll-flam"));
+        Keyed("Slide", "roll-slide", () => view.RunCommand("roll-slide"));
+        menu.Items.Add(new Separator());
         Item("Arpeggiate…", ArpeggiateSelection);
         Item("Riff machine…", GenerateRiff);
-        if (stamp is null) Item("Stamp a chord…", StartStamp);
+        Item("Chord progression…", AddProgression);
+        if (stamp is null) Item("Chord stamp…", StartStamp);
         else Item("Stop stamping (Esc)", StopStamp).IsEnabled = true;
+        menu.Items.Add(new Separator());
+        MenuItem pin = new() { Header = "Keep the roll on this clip", IsCheckable = true, IsChecked = pinnedRoll is not null, IsEnabled = rollPin.IsEnabled };
+        pin.Click += (_, _) => TogglePinRoll();
+        menu.Items.Add(pin);
+        MenuItem lanes = new() { Header = "Lanes under the roll", IsCheckable = true, IsChecked = rollLanesToggle.IsChecked == true };
+        lanes.Click += (_, _) =>
+        {
+            ShowLanes(lanes.IsChecked);
+            PianoRollView.ChooseLanes(lanes.IsChecked);
+        };
+        if (ReferenceEquals(view, roll)) menu.Items.Add(lanes);   // the window has no lanes under its roll
         AddLayerItems(menu);
-        menu.IsOpen = true;
+        RollToolsMenu = menu;
+        ThingMenu.Open(menu, "plain");
     }
 
     // the roll's own text: a note drawn a moment ago is in it before the next check of the song
-    private string RollText => roll.CurrentText;
+    private string RollText => ToolRoll.CurrentText;
 
-    private RollBars RollMeter => roll.Grid;
-
-    private void ArpeggiateSelection()
-    {
-        IReadOnlyList<ToolNote> chord = roll.SelectedNotes;
-        if (chord.Count < 2) { StatusChanged?.Invoke("Select a chord (two or more notes) first."); return; }
-        if (ToolForm.Ask(Window.GetWindow(this), "Arpeggiate", null, "Apply",
-        [
-            new ToolField("mode", "Pattern", "up", [("up", "up"), ("down", "down"), ("updown", "updown"), ("random", "random")]),
-            new ToolField("rate", "Step (beats)", "0.25"),
-            new ToolField("gate", "Gate %", "80"),
-            new ToolField("octaves", "Octaves", "1"),
-            new ToolField("seed", "Seed (random pattern)", "1"),
-        ]) is not { } v) return;
-        IReadOnlyList<ToolNote> made = RollTools.Arpeggiate(chord, v["mode"], ToolForm.Number(v, "rate", 0.25, 0.03125, 16), ToolForm.Int(v, "gate", 80, 1, 100),
-            ToolForm.Int(v, "octaves", 1, 1, 4), ToolForm.Int(v, "seed", 1, 1, int.MaxValue));
-        RollNotesChanged(RollTools.WithNotes(RollText, RollMeter, made, chord));
-        StatusChanged?.Invoke($"Arpeggiated {chord.Count} notes into {made.Count}.");
-    }
+    private RollBars RollMeter => ToolRoll.Grid;
 
     private void GenerateRiff()
     {
-        IReadOnlyList<ToolNote> chosen = [.. roll.SelectedNotes.OrderBy(n => n.Start)];
+        IReadOnlyList<ToolNote> chosen = [.. ToolRoll.SelectedNotes.OrderBy(n => n.Start)];
         double start = chosen.Count > 0 ? chosen[0].Start : 0;
-        if (ToolForm.Ask(Window.GetWindow(this), "Riff machine", chosen.Count > 0 ? "Starts at the first selected note." : "Starts at the first beat. New notes only; nothing is changed.", "Generate",
+        string about = chosen.Count > 0 ? "Starts at the first selected note." : "Starts at the first beat. New notes only; nothing is changed.";
+        if (ToolForm.Ask(Window.GetWindow(ToolRoll), "Riff machine", about, "Generate",
         [
             new ToolField("bars", "Bars", "1"),
             new ToolField("density", "Density %", "60"),
@@ -2293,7 +2570,7 @@ public sealed partial class SongDocument : UserControl, IStudioDocument
 
     private void StartStamp()
     {
-        if (ToolForm.Ask(Window.GetWindow(this), "Stamp a chord", "Then click a row in the roll to plot the chord there. Esc stops stamping.", "Start stamping",
+        if (ToolForm.Ask(Window.GetWindow(ToolRoll), "Stamp a chord", "Then click a row in the roll to plot the chord there. Esc stops stamping.", "Start stamping",
         [
             new ToolField("chord", "Chord", stamp?.Chord ?? "major", [.. RollTools.Chords.Select(c => (c.Id, c.Category + ": " + c.Name))]),
             new ToolField("inversion", "Inversion", "0", [("0", "0"), ("1", "1"), ("2", "2"), ("3", "3"), ("4", "4")]),
@@ -2304,7 +2581,7 @@ public sealed partial class SongDocument : UserControl, IStudioDocument
         ]) is not { } v) return;
         int? bass = v["bass"].Length == 0 ? null : ToolForm.Int(v, "bass", 36, 0, 127);
         stamp = (v["chord"], new ChordVoicing(ToolForm.Int(v, "inversion", 0, 0, 4), v["spread"] == "true", v["drop2"] == "true", v["octave"] == "true", bass));
-        roll.StampAt = StampChord;
+        ToolRoll.StampAt = StampChord;
         StatusChanged?.Invoke("Click a row to stamp the chord. Esc stops.");
     }
 
@@ -2323,6 +2600,7 @@ public sealed partial class SongDocument : UserControl, IStudioDocument
     {
         stamp = null;
         roll.StampAt = null;
+        if (floatRoll is not null) floatRoll.StampAt = null;
         StatusChanged?.Invoke("Stopped stamping.");
     }
 
@@ -2365,6 +2643,7 @@ public sealed partial class SongDocument : UserControl, IStudioDocument
         roll.ReadOnly = true;   // a click offers the editable copy
         if (floatRoll is not null) floatRoll.ReadOnly = true;
         DressRolls(node.Name, ClipNotesSource.None);
+        RefreshClipChooser(null);
     }
 
     // the editable copy: a new midi-clip <block>-notes with the notes of the file (one change)
@@ -2452,6 +2731,7 @@ public sealed partial class SongDocument : UserControl, IStudioDocument
 
         if (rollBlock is null)
         {
+            if (text.Length > 0) ShowRoll();   // there is no block that keeps it: the drawn note is taken back
             StatusChanged?.Invoke("Choose a block with notes (a midi-clip) on the board first.");
             askedForBlock = true;
             return;
@@ -2470,18 +2750,19 @@ public sealed partial class SongDocument : UserControl, IStudioDocument
         (string? next, string? error) = edit(model, text);
         if (next is not null && OlderGroupsFor(model, text, next) is { } adopted) (next, error) = edit(session.Parse(adopted), adopted);
         if (next is null) { StatusChanged?.Invoke(error ?? "The change was refused."); return; }
+        next = WithClipTracks(model, text, next);
         if (string.Equals(next, text, StringComparison.Ordinal)) return;   // nothing changes: no step of Undo
         if (undo.Count == 0 || undo.Peek().Text != text) undo.Push(new UndoStep(text));
         redo.Clear();
         recorder.Edit(done, text, next, Revision + 1);   // one step for Redux, after the typing before it
-        // an edit of the Studio is not typing: its check starts at once, off the UI thread, so the next edit (a knob turned again) finds the model of this text and does not parse it
-        // on the UI thread (400 blocks: 60 to 100 ms per write), and the board, the panel and the roll show the result without the pause meant for keys
-        if (!closed) checkTimer.Interval = EditCheckDelay;
         Replace(next);   // only the changed part: the caret, the foldings and the colouring of the rest stay (perf review #9)
         StatusChanged?.Invoke(done);
     }
 
     private static readonly TimeSpan EditCheckDelay = TimeSpan.FromMilliseconds(30);
+
+    /// <summary>Gets how long after the last change its check starts (a test: short after an edit of the Studio, longer while the person types).</summary>
+    internal TimeSpan CheckDelay => checkTimer.Interval;
 
     private void Restore(string text, string done)
     {
@@ -2495,6 +2776,9 @@ public sealed partial class SongDocument : UserControl, IStudioDocument
     private void Replace(string text)
     {
         System.Diagnostics.Debug.Assert(Dispatcher.CheckAccess(), "The editor is the UI thread's.");
+        // what the Studio writes is not typing: its check starts at once, off the UI thread, so the next edit (a knob turned again) finds the model of this text and does not parse it
+        // on the UI thread (400 blocks: 60 to 100 ms per write), and every view shows the edit, the undo or the redo without the pause meant for keys (400 ms to 3 s)
+        if (!closed) checkTimer.Interval = EditCheckDelay;
         restoring = true;
         try
         {
@@ -2626,6 +2910,7 @@ public sealed partial class SongDocument : UserControl, IStudioDocument
     {
         if (!session.Spec.Templates.TryGetValue(node.Type, out Ample.Language.TemplateSpec? template)) yield break;
         string? main = template.Outputs.FirstOrDefault(o => o.Type == "audio")?.Name;
+        if (main is not null) yield return ("Play on its own", string.Empty, () => PlayAlone(node.Name));
         if (main is not null) yield return ("Listen live (Fuse)", string.Empty, () => LiveListenRequested?.Invoke(node.Name));
         foreach (Ample.Language.PortSpec port in template.Outputs.Where(o => o.Type is "audio" or "region").DistinctBy(o => o.Name))
         {
@@ -2685,7 +2970,7 @@ public sealed partial class SongDocument : UserControl, IStudioDocument
         melodyEditors[block] = window;
         window.Closed += (_, _) => melodyEditors.Remove(block);
         window.Show();
-        StatusChanged?.Invoke("Melody editor of " + block + ": every change is one step of the song (Ctrl+Z takes it back).");
+        StatusChanged?.Invoke("Melody editor of " + block + ": every change is one step of the song" + (KeyMap.Now("undo") is { } keys ? $" ({keys} takes it back)." : "."));
         return window;
     }
 
@@ -3286,12 +3571,14 @@ public sealed partial class SongDocument : UserControl, IStudioDocument
 
     /// <summary>A build of this text starts: the cards show the states of the engine, read at most ten times a second and drawn only when something changed.</summary>
     /// <param name="text">The text that is built.</param>
-    public void BuildStarted(string text)
+    /// <returns>The build: its reports go there, and <see cref="BuildEnded"/> takes it back.</returns>
+    public BlockBuildRun BuildStarted(string text)
     {
-        BuildStates.Start(text);
+        BlockBuildRun run = BuildStates.Start(text);
         buildStateTimer ??= new DispatcherTimer(TimeSpan.FromMilliseconds(100), DispatcherPriority.Background, (_, _) => ShowBuildStates(), Dispatcher);
         buildStateTimer.Start();
         ShowBuildStates();
+        return run;
     }
 
     /// <summary>
@@ -3303,8 +3590,7 @@ public sealed partial class SongDocument : UserControl, IStudioDocument
     public void ShowBuiltOnOpen(string text, IReadOnlyList<(string Block, string Status, string? Message)> blocks)
     {
         if (BuildStates.Running || BuildStates.Version > 0) return;
-        BuildStates.Start(text);
-        BuildStates.End(blocks);
+        BuildStates.Start(text).End(blocks);
         ShowBuildStates(always: true);
     }
 
@@ -3314,6 +3600,8 @@ public sealed partial class SongDocument : UserControl, IStudioDocument
     public int FilesChanged(IReadOnlyCollection<string> projectPaths)
     {
         if (Parsed is not { } model) return 0;
+        // fire-and-forget-ok: as in the check of the song
+        _ = ShowFileWavesAsync(model);
         IReadOnlyList<string> stale = StaleReaders.Of(model, projectPaths);
         if (stale.Count == 0) return 0;
         BuildStates.MarkFileChanged(stale);
@@ -3321,10 +3609,13 @@ public sealed partial class SongDocument : UserControl, IStudioDocument
         return stale.Count;
     }
 
-    /// <summary>The build ended or stopped: the cards show the results.</summary>
-    public void BuildEnded()
+    /// <summary>A build ended or stopped: the cards show its results, or go on with the newer build that took its place.</summary>
+    /// <param name="run">The build (<see cref="BuildStarted"/>).</param>
+    public void BuildEnded(BlockBuildRun run)
     {
-        if (BuildStates.Running) BuildStates.End(null);
+        ArgumentNullException.ThrowIfNull(run);
+        if (run.Running) run.End(null);
+        if (!BuildStates.Shows(run)) return;
         buildStateTimer?.Stop();
         ShowBuildStates();
     }
@@ -3544,7 +3835,7 @@ public sealed partial class SongDocument : UserControl, IStudioDocument
     internal void DeleteChosen(IReadOnlyList<string> chosen, string done) =>
         ApplyEdit((doc, text) => BlockCopy.DeleteAndDisconnect(doc, text, chosen, session.Parse), done);
 
-    private void RemoveBlock(string block)
+    internal void RemoveBlock(string block)
     {
         if (IsCard(block)) Ungroup(block);   // Delete on a group card ungroups it, as on the web
         else if (!IsGroupPart(block)) ApplyEdit((doc, text) => BlockGraph.Removed(doc, text, block), $"Removed {block}.");

@@ -13,7 +13,7 @@ public partial class MainWindow
         Status.Text = opened ? "Help: " + anchor : "The help page is not installed (docs/help/help.html), so " + anchor + " cannot be shown.";
     }
 
-    // Q1: Help > Guide (the web's /guide/), the guide page of the view that shows, the help page (/help) and its language reference
+    // Q1: Assistance > Help > Guide (the web's /guide/), the guide page of the view that shows, the help page (/help) and its language reference
     private void GuideClick(object sender, RoutedEventArgs e) => OpenAddress(HelpAnchors.GuideUrl(StudioSession.FindAmpleRoot()), "The guide");
 
     private void GuideForViewClick(object sender, RoutedEventArgs e)

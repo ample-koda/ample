@@ -1,5 +1,4 @@
 // After OpenMPT soundlib/Load_s3m.cpp (BSD-3-Clause, see LICENSES/OpenMPT.txt).
-using Ample.Tracker.Foundations;
 
 namespace Ample.Tracker.Formats;
 
@@ -124,7 +123,7 @@ internal static class S3mReader
         d.Orders.AddRange(orders);
         d.Extras.AddRange(extras);
         OldOpenMpt.Upgrade(r, d);
-        return d.Build();
+        return d.Build(r);
     }
 
     // The profile with the behaviours of the program that wrote the file: others than Scream Tracker do not have all its faults.
@@ -300,7 +299,7 @@ internal static class S3mReader
             return named with { Missing = true };
         }
 
-        if (type == 2) return named with { Encoding = SampleEncoding.Opl, Opl = new OplPatch([.. b.Take(at + 0x10, 12)]) };
+        if (type == 2) return named with { Encoding = SampleEncoding.Opl, Opl = r.Opl(number, at + 0x10) };
         if (type != 1) return named;
         int flags = b.U8(at + 0x1F), channels = (flags & 2) != 0 ? 2 : 1;
         bool wide = (flags & 4) != 0;

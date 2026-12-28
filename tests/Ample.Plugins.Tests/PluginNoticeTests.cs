@@ -197,4 +197,30 @@ public sealed class PluginNoticeTests
         Assert.Equal([0.75f, 0.75f, 0.75f, 0.75f], audio);
         Assert.True(await session.StartListeningAsync(CancellationToken.None));   // a new editor can start a reader again
     }
+
+    // Failed before: the queue of the first window was still there, so nobody read the pipe and the frame of the second window never heard its size.
+    [Fact]
+    public async Task A_window_that_opens_again_with_no_call_in_between_is_listened_to()
+    {
+        using AnonymousPipeServerStream server = new(PipeDirection.Out);
+        using AnonymousPipeClientStream client = new(PipeDirection.In, server.ClientSafePipeHandle);
+        StandardSession session = new(Stream.Null, client, TimeSpan.FromSeconds(10));
+        int sizes = 0;
+        Task<bool>? again = null;
+        session.Notice += notice =>
+        {
+            if ((string?)notice["type"] == "gui.size") Interlocked.Increment(ref sizes);
+            else Volatile.Write(ref again, session.StartListeningAsync(CancellationToken.None));   // at once, in the word that it closed
+        };
+        await session.StartListeningAsync(CancellationToken.None);
+        Put(server, Audio(2, 0.5f));   // an answer that is taken only after the window came back
+        Put(server, Json("{\"type\":\"gui.closed\"}"));
+        Assert.True(SpinWait.SpinUntil(() => Volatile.Read(ref again) is { IsCompleted: true }, TimeSpan.FromSeconds(20)), "the close was not read");
+        Assert.True(await again!);
+
+        Put(server, Json("{\"type\":\"gui.size\",\"width\":880,\"height\":600}"));
+        Assert.True(SpinWait.SpinUntil(() => Volatile.Read(ref sizes) == 1, TimeSpan.FromSeconds(20)), "nobody read the size of the second window");
+        float[] audio = await session.AudioAsync(2, CancellationToken.None);
+        Assert.Equal([0.5f, 0.5f, 0.5f, 0.5f], audio);
+    }
 }

@@ -3,14 +3,32 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import test from 'node:test';
 import { curveAgain } from '../clip-curves.mjs';
-import { clipPlaces, placedBar, placementOf, placeNotes, playedBar, restarts } from '../clip-places.mjs';
+import { clipPlaces, flowsOver, inTurn, placedBar, placementOf, placeNotes, playedBar, restarts } from '../clip-places.mjs';
 import { drumHits } from '../drum-core.mjs';
+import { movePart, partsProblem, resizePart } from '../part-editing.mjs';
 import { clipNoteEvents } from '../preview-note-sources.mjs';
 import { sequencePreviewPlan } from '../clientside-sequencer.mjs';
 
 const { cases } = JSON.parse(fs.readFileSync(new URL('../../../spec-tests/clip-placements/cases.json', import.meta.url), 'utf8'));
 const partsOf = (header) => [...header.matchAll(/(\d+) for (\d+)/g)].map((m) => ({ at: Number(m[1]), length: Number(m[2]) }));
 const paramsOf = (body) => Object.fromEntries(body.map((line) => [line.slice(0, line.indexOf(' ')), line.slice(line.indexOf(' ') + 1)]));
+
+const turns = JSON.parse(fs.readFileSync(new URL('../../../spec-tests/clip-placements/in-turn.json', import.meta.url), 'utf8')).cases;
+for (const { name, clips, follow } of turns) {
+  test(`clips in turn: ${name}`, () => {
+    const parts = clips.map(([at, length]) => ({ at, length }));
+    assert.equal(inTurn(parts), follow);
+    assert.equal(partsProblem(parts, true) === null, follow);
+  });
+}
+
+test('the parts of a sound file that begins again may overlap, those of every other block may not', () => {
+  assert.deepEqual([['import-audio', 'restart'], ['import-audio', 'continue'], ['tracker', 'restart']].map(([type, placements]) => flowsOver(type, { placements })), [true, false, false]);
+  const parts = [{ at: 1, length: 4 }, { at: 7, length: 2 }];
+  assert.deepEqual(movePart(parts, 1, 4, true).parts?.map((p) => p.at), [1, 4]);
+  assert.match(movePart(parts, 1, 4).problem, /may not overlap/);
+  assert.match(resizePart(parts, 0, 9, true).problem, /not one inside another/);
+});
 
 for (const c of cases) {
   const params = paramsOf(c.body);

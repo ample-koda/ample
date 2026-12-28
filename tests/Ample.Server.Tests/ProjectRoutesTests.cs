@@ -78,6 +78,20 @@ public sealed class ProjectRoutesTests : IAsyncLifetime, IDisposable
     }
 
     [Fact]
+    public async Task How_many_lines_are_shown_is_a_project_setting_that_reads_and_writes()
+    {
+        using JsonDocument before = JsonDocument.Parse(await Text("/api/project/settings"));
+        Assert.Equal(("auto", 17), (before.RootElement.GetProperty("manyLines").GetString(), before.RootElement.GetProperty("manyLinesFrom").GetInt32()));
+        await Refusal.Is(await Post("/api/project/settings", new { manyLines = "some" }), HttpStatusCode.BadRequest, "AMP5285");
+        await Refusal.Is(await Post("/api/project/settings", new { manyLinesFrom = 1 }), HttpStatusCode.BadRequest, "AMP5285");
+        await Refusal.Is(await Post("/api/project/settings", new { manyLinesFrom = 513 }), HttpStatusCode.BadRequest, "AMP5285");
+        Assert.Equal(HttpStatusCode.OK, (await Post("/api/project/settings", new { manyLines = "sounding", manyLinesFrom = 33 })).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await Post("/api/project/settings", new { koda = new { language = "en" } })).StatusCode);   // another save keeps it
+        using JsonDocument kept = JsonDocument.Parse(await Text("/api/project/settings"));
+        Assert.Equal(("sounding", 33), (kept.RootElement.GetProperty("manyLines").GetString(), kept.RootElement.GetProperty("manyLinesFrom").GetInt32()));
+    }
+
+    [Fact]
     public async Task Koda_shares_the_lane_of_the_assistant_until_it_has_a_login_of_its_own()
     {
         using JsonDocument status = JsonDocument.Parse(await Text("/api/koda/status"));
@@ -374,6 +388,23 @@ public sealed class ProjectRoutesTests : IAsyncLifetime, IDisposable
         Assert.Equal(4.0, plain.RootElement.GetProperty("project").GetProperty("beatsPerBar").GetDouble());
     }
 
+    // the preview of the browser makes its sound in the precision of the takes (floatModeOf in web/lib/take-precision.mjs)
+    [Theory]
+    [InlineData("ample 1", false, false)]
+    [InlineData("ample 2", false, false)]
+    [InlineData("ample 2  takes float", true, false)]
+    [InlineData("ample 3", true, true)]
+    [InlineData("ample 4", true, true)]
+    [InlineData("ample 4  takes 16", false, false)]
+    [InlineData("ample 4  takes float ample-legacy-v0.2.2", true, false)]
+    public async Task The_document_view_says_which_takes_the_song_has(string words, bool floats, bool all)
+    {
+        await File.WriteAllTextAsync(Path.Combine(folder, "takes.amplet"), $"composition \"t\" {{ {words}  tempo 90  master-seed 1 }}\nclick c at 1 for 2 {{\n}}\n");
+        using JsonDocument document = JsonDocument.Parse(await Text("/api/doc?path=takes.amplet"));
+        JsonElement project = document.RootElement.GetProperty("project");
+        Assert.Equal((floats, all), (project.GetProperty("floatTakes").GetBoolean(), project.GetProperty("floatAll").GetBoolean()));
+    }
+
     [Fact]
     public async Task Effect_preview_matches_the_built_effect_audio_and_never_creates_a_take()
     {
@@ -442,6 +473,39 @@ public sealed class ProjectRoutesTests : IAsyncLifetime, IDisposable
         using JsonDocument take = JsonDocument.Parse(await Text($"/api/takes/{effectTakeId}"));
         byte[] builtAudio = await http.GetByteArrayAsync($"/api/data/{take.RootElement.GetProperty("audioDataId").GetString()}", CancellationToken.None);
         Assert.Equal(builtAudio, previewAudio);
+    }
+
+    // a song with later tempos and a bar of 7/8: what counts beats is where the build has it, also when the preview starts in the middle of a bar behind a change
+    [Theory]
+    [InlineData("tremolo", "  sync 1/4\n  depth 80 %\n", 0)]
+    [InlineData("tremolo", "  sync 1/4\n  depth 80 %\n", 4300)]
+    [InlineData("delay", "  sync 1/8\n  feedback 40 %\n  mix 50 %\n", 0)]
+    [InlineData("compressor", "  threshold -30 dB\n", 0)]
+    public async Task Effect_preview_in_a_song_with_later_tempos_is_the_built_effect(string type, string lines, int fromMs)
+    {
+        const string composition = "composition \"demo\" { ample 4  tempo 120  meter 4/4  tempo 150 at 2  meter 7/8 at 3  tempo 90 at 4 over 1  master-seed 1 }\n";
+        const string notes = "midi-clip line at 2 for 5 {\n  notes \"1:0:1:60:100 1:3:1:64:90 2:0:0.5:64:90;tie=1 2:1.5:0.5:67:110 3:0:1:69:100 "
+            + "3:2.5:1:62:80 4:0.25:1.5:65:100 5:0:0.5:72:120 5:2:1.5:57:90\"\n}\n";
+        const string source = "synth source at 2 for 5 {\n  from line.notes -> notes\n  wave saw\n}\n";
+        await File.WriteAllTextAsync(Path.Combine(folder, "song.amplet"), composition + notes + source + $"{type} fx {{\n  from source.audio -> audio\n{lines}}}\n");
+        using HttpResponseMessage buildResponse = await Post("/api/build", new { path = "song.amplet", intent = "bake" });
+        string buildJson = await buildResponse.Content.ReadAsStringAsync(CancellationToken.None);
+        Assert.True(buildResponse.IsSuccessStatusCode, buildJson);
+        using JsonDocument build = JsonDocument.Parse(buildJson);
+        JsonElement blocks = build.RootElement.GetProperty("blocks");
+        Assert.True(blocks.EnumerateArray().All(b => b.GetProperty("status").GetString() == "rendered"), buildJson);
+        string Take(string name) => blocks.EnumerateArray().Single(b => b.GetProperty("block").GetString() == name).GetProperty("takeId").GetString()!;
+
+        using HttpResponseMessage preview = await Post("/api/effects/preview", new { path = "song.amplet", block = "fx", takeId = Take("source"), fromMs, toMs = fromMs + 3000, @params = new { } });
+        Assert.True(preview.IsSuccessStatusCode, await preview.Content.ReadAsStringAsync(CancellationToken.None));
+        (short[] heard, int rate) = Wav.Decode(await preview.Content.ReadAsByteArrayAsync(CancellationToken.None));
+        using JsonDocument take = JsonDocument.Parse(await Text($"/api/takes/{Take("fx")}"));
+        (short[] built, _) = Wav.Decode(await http.GetByteArrayAsync($"/api/data/{take.RootElement.GetProperty("audioDataId").GetString()}", CancellationToken.None));
+        int first = (int)((long)fromMs * rate / 1000);
+        (int most, int made) = (heard.Take(3 * rate).Max(v => Math.Abs((int)v)), built.Max(v => Math.Abs((int)v)));
+        Assert.True(most > 1000, $"the preview reaches {most} in {heard.Length} frames, the take {made} in {built.Length}");
+        // the preview reads its input in 16-bit steps, the build as floats, so a step or two of rounding is left
+        for (int i = 0; i < 3 * rate; i++) Assert.True(Math.Abs(heard[i] - built[first + i]) <= 3, $"frame {i}: {heard[i]} against {built[first + i]}");
     }
 
     [Fact]
@@ -1560,6 +1624,23 @@ public sealed class ProjectRoutesTests : IAsyncLifetime, IDisposable
         Assert.Contains("\nmixer console {", text, StringComparison.Ordinal);
         Assert.Contains("\nmaster out {", text, StringComparison.Ordinal);
         Assert.Equal(Ample.Storage.Projects.StarterSong.Body.ReplaceLineEndings("\n"), text[(lines[0].Length + lines[1].Length + 2)..].TrimEnd('\n'));
+    }
+
+    [Fact]
+    public async Task A_doubled_key_in_the_plugin_settings_is_a_damaged_file_that_is_not_written_over()
+    {
+        string file = Path.Combine(folder, ".ample", "plugin-settings.json");
+        const string Doubled = "{\"koda.demo\":{\"depth\":\"3\"},\"koda.demo\":{\"depth\":\"4\"}}";   // finding 215
+        await File.WriteAllTextAsync(file, Doubled);
+        using HttpResponseMessage put = await Put("/api/plugins/settings", new { id = "echo", values = new { } });
+        string answer = await put.Content.ReadAsStringAsync();
+        Assert.True(put.StatusCode == System.Net.HttpStatusCode.BadRequest && answer.Contains("AMP5279", StringComparison.Ordinal), $"{put.StatusCode} {answer}");
+        Assert.Equal(Doubled, await File.ReadAllTextAsync(file));
+
+        // a new song goes on without the defaults, as every other reader of a damaged settings file does
+        using HttpResponseMessage created = await http.PostAsync("/api/songs", Json(new { name = "fresh" }), CancellationToken.None);
+        created.EnsureSuccessStatusCode();
+        Assert.DoesNotContain("koda.demo", await File.ReadAllTextAsync(Path.Combine(folder, "fresh.amplet")), StringComparison.Ordinal);
     }
 
     private async Task<HttpResponseMessage> Put(string path, object body) => await http.PutAsync(path, Json(body), CancellationToken.None);

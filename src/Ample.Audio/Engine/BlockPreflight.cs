@@ -10,20 +10,23 @@ namespace Ample.Audio.Engine;
 /// <see cref="Check"/> runs <see cref="DrumPreflight"/> and the checks of this class. A refusal that needs a file of the project (the MIDI file of a <c>midi</c> block and the
 /// track it plays) is a diagnostic with the code the build gives (AMP5501, AMP5503, AMP5201 ...), on the line of the setting.
 /// </summary>
-public static class BlockPreflight
+public static partial class BlockPreflight
 {
     /// <summary>Checks the blocks of a song against the files of the project.</summary>
     /// <param name="projectRoot">The project folder (null: nothing can be checked).</param>
     /// <param name="blocks">The blocks of the song.</param>
     /// <param name="lines">The lines of the song text.</param>
     /// <param name="behind">The real project when <paramref name="projectRoot"/> is a proposal that holds only some of its files, or null; trackers look there too.</param>
+    /// <param name="spec">The language data for a check: the sections, the drum grids, the text of a sequence and the curves are then read as the build reads them. Null for a
+    /// build, which says these at the block that fails.</param>
     /// <param name="token">Ends the check with an <see cref="OperationCanceledException"/>.</param>
     /// <returns>The diagnostics (errors: the block would fail when it is built).</returns>
     public static IReadOnlyList<Diagnostic> Check(string? projectRoot, IReadOnlyList<BlockNode> blocks, IReadOnlyList<string> lines, string? behind = null,
-        CancellationToken token = default)
+        SpecData? spec = null, CancellationToken token = default)
     {
         List<Diagnostic> found = [.. DrumPreflight.Check(projectRoot, blocks, lines)];
         foreach (BlockNode block in blocks.Where(b => !b.Skipped)) CheckValues(projectRoot, block, lines, found);
+        if (spec is not null) CheckReaders(projectRoot, blocks, spec, lines, found);
         token.ThrowIfCancellationRequested();
         if (projectRoot is null) return found;
         foreach (BlockNode block in blocks.Where(b => !b.Skipped && b.Type is "opl" or "synth" or "sampler")) CheckSoundFiles(projectRoot, block, lines, found);
@@ -57,7 +60,7 @@ public static class BlockPreflight
                 }
                 else if (p.Name == "lanes" && block.Type == "sequencer") CheckLanes(root, block, value);
                 // the mix of an effect reads a curve in whole bars (Effect.MixCurve); other parameters read curves in their own way (fine bars), so only this one is checked here
-                else if (p.Name == "mix" && Automation.Is(value) && !Fades.Is(value) && !ControlBinding.Is(value)) _ = Automation.Parse(value, 100);
+                else if (p.Name == "mix" && Automation.Is(value) && !Fades.Is(value) && !ControlBinding.Is(value)) _ = Automation.Parse(UnitValues.Normalize(value, "%"), 100);
             }
             catch (AmpleException ex)
             {

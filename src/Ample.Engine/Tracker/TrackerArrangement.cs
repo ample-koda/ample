@@ -51,16 +51,26 @@ public sealed record TrackerArrangement(IReadOnlyList<TrackerSpan> Spans, IReadO
         }
 
         TrackerModule module = prepared.Loaded.Module;
-        IReadOnlyList<TrackerRowTime> rows = TrackerTimeline.Rows(prepared.Plan, token);
-        IReadOnlyList<TrackerNoteEvent> notes = TrackerNotes.Events(prepared.Plan, token);
+        TrackerPlan? plan = null;
+        IReadOnlyList<TrackerRowTime> rows = [];
+        IReadOnlyList<TrackerNoteEvent> notes = [];
         List<TrackerSpan> spans = [];
         SortedDictionary<int, List<TrackerSpanNote>> channels = [];
         int count = 0;
-        foreach ((long start, long end) in prepared.Places.Parts)
+        for (int part = 0; part < prepared.Places.Parts.Count; part++)
         {
+            (long start, long end) = prepared.Places.Parts[part];
+            // a placement that begins again at another tempo of the song has rows and notes of its own
+            if (!ReferenceEquals(plan, prepared.PlanOf(part)))
+            {
+                plan = prepared.PlanOf(part);
+                rows = TrackerTimeline.Rows(plan, token);
+                notes = TrackerNotes.Events(plan, token);
+            }
+
             // with "placements restart" the module begins at every placement, else it goes on with the song
             long shift = prepared.Places.Restart ? start : 0;
-            AddSpans(module, rows, prepared.Plan.LengthFrames, shift, start, end, clock, spans);
+            AddSpans(module, rows, plan.LengthFrames, shift, start, end, clock, spans);
             foreach (TrackerNoteEvent note in notes)
             {
                 long from = Math.Max(start, note.Frame + shift), to = Math.Min(end, note.Frame + note.Frames + shift);

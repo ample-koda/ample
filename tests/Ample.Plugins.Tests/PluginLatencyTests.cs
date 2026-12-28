@@ -58,6 +58,39 @@ public sealed class PluginLatencyTests
     }
 
     [Fact]
+    public void The_keys_have_the_lead_of_before_unless_the_short_one_is_chosen()
+    {
+        FakeClock clock = new();
+        PluginLead normal = PluginLead.OfKeys(256, false, clock), small = PluginLead.OfKeys(256, true, clock);
+        Assert.Equal((128, 384), (normal.BlockFrames, normal.LeadFrames));
+        Assert.Equal((64, 192), (small.BlockFrames, small.LeadFrames));
+        clock.Advance(TimeSpan.FromSeconds(11));
+        small.Tick();
+        Assert.Equal(128, small.LeadFrames);
+        for (int i = 0; i < 50; i++) normal.Underrun();
+        for (int i = 0; i < 50; i++) small.Underrun();
+        Assert.Equal((2048, 2048), (normal.LeadFrames, small.LeadFrames));   // a slow device gets as much with both
+    }
+
+    // a device that needs 512 frames: the shorter lead is tried after 10, 20, 40, ... seconds and not every ten
+    [Fact]
+    public void The_short_lead_tries_a_length_that_failed_less_and_less_often()
+    {
+        FakeClock clock = new();
+        PluginLead lead = PluginLead.OfKeys(256, true, clock);
+        while (lead.LeadFrames < 512) lead.Underrun();
+        int gaps = 0;
+        for (int second = 0; second < 600; second++)
+        {
+            clock.Advance(TimeSpan.FromSeconds(1));
+            lead.Tick();
+            for (; lead.LeadFrames < 512; gaps++) lead.Underrun();
+        }
+
+        Assert.InRange(gaps, 1, 6);
+    }
+
+    [Fact]
     public void An_underrun_resets_the_quiet_time()
     {
         FakeClock clock = new();

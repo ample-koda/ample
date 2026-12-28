@@ -1,8 +1,12 @@
 // The rules of check-security-patterns.mjs catch the patterns that caused findings and leave the safe forms alone.
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { RULES } from './check-security-patterns.mjs';
 
+const root = fileURLToPath(new URL('../', import.meta.url));
 const rule = (id) => RULES.find((r) => r.id === id);
 const hit = (id, text) => rule(id).pattern.test(text);
 
@@ -42,6 +46,37 @@ test('zip extraction, cmd.exe, shell execute and a package path joined to the ro
   assert.ok(hit('path-from-text-combined', 'string target = Path.Combine(targetRoot, item.Destination);'));
 });
 
+test('a plain write in the private folder of a project is caught (finding 221)', () => {
+  const id = 'private-file-plain-write';
+  assert.ok(hit(id, 'File.WriteAllText(Path.Combine(folder, "credits.json"), ToJson(sheet));'));
+  assert.ok(hit(id, 'File.AppendAllText(file, line.ToJsonString() + "\\n");'));
+  assert.ok(!hit(id, 'PrivateFile.ReplaceText(projectRoot, file, next);'));
+  assert.ok(!hit(id, 'string text = File.ReadAllText(file);'));
+  const named = 'private-file-plain-write-by-name';
+  assert.ok(hit(named, 'File.AppendAllText(HistoryFile, record.ToJsonString());'));
+  assert.ok(hit(named, 'File.AppendAllText(Path.Combine(folder, "gpu.log"), text);'));
+  assert.ok(hit(named, 'File.WriteAllText(Path.Combine(s.Root, ProjectLayout.AmpleFolder, "x.json"), text);'));
+  assert.ok(!hit(named, 'File.WriteAllText(target, text, new UTF8Encoding(false));'));
+});
+
+test('text from outside as the replacement of a regex is caught (finding 219)', () => {
+  const id = 'text-as-regex-replacement';
+  assert.ok(hit(id, 'x = Regex.Replace(line, "(?<!a)" + Regex.Escape(old) + "(?!b)", now.Replace("$", "$", StringComparison.Ordinal));'));
+  assert.ok(hit(id, 'x = Regex.Replace(line, Regex.Escape(old), now);'));
+  assert.ok(!hit(id, 'x = Regex.Replace(line, Regex.Escape(old), _ => now);'));
+  assert.ok(!hit(id, 'x = Regex.Replace(line, Regex.Escape(old), now.Replace("$", "$$", StringComparison.Ordinal));'));
+  assert.ok(!hit(id, 'x = Regex.Replace(line, "\\\\s+", " ");'));
+});
+
+test('a search for a line that reads the empty lines before it is caught (finding 208)', () => {
+  const id = 'line-start-with-any-space';
+  assert.ok(hit(id, String.raw`const m = /^\s*composition\b[^\n{]*\{([^}\n]*)\}/m.exec(text);`));
+  assert.ok(hit(id, String.raw`if (/^\s*a [/] b/gm.test(text)) return;`));
+  assert.ok(hit(id, String.raw`[GeneratedRegex(@"^\s*import\s+""([^""]+)""", RegexOptions.Multiline, matchTimeoutMilliseconds: 1000)]`));
+  assert.ok(!hit(id, String.raw`const m = /^[ \t]*composition\b/m.exec(text);`));
+  assert.ok(!hit(id, String.raw`const m = /^\s*notes\s*\{/.test(line);`));
+});
+
 test('a plugin folder inside a project is caught, the installed folders are not', () => {
   assert.ok(hit('plugin-from-project', 'PluginHost.Discover([Path.Combine(s.AmpleRoot, "plugins"), Path.Combine(s.Root, "plugins")]);'));
   assert.ok(!hit('plugin-from-project', 'PluginHost.Discover([Path.Combine(s.AmpleRoot, "plugins")]);'));
@@ -77,6 +112,15 @@ test('a number of a song read with Parse is caught, TryParse and a parse of a sh
   assert.ok(!hit(id, 'int times = int.Parse(parts[1], CultureInfo.InvariantCulture);'));
 });
 
+test('a JSON file that is read with the parser that takes a doubled key is caught, the strict reader is not', () => {
+  const id = 'json-file-with-doubled-key';
+  assert.ok(hit(id, 'if (File.Exists(file) && JsonNode.Parse(File.ReadAllText(file)) is JsonObject all) return all;'));
+  assert.ok(hit(id, 'return JsonNode.Parse(System.IO.File.ReadAllBytes(path)) as JsonObject;'));
+  assert.ok(hit(id, 'JsonObject made = (JsonObject)JsonNode.Parse(Ample.Audio.IO.AtomicFile.ReadShared(projectFile))!;'));
+  assert.ok(!hit(id, 'return StrictJson.Parse(File.ReadAllText(file)) is JsonObject all ? all : [];'));
+  assert.ok(!hit(id, 'JsonNode? node = JsonNode.Parse(message);'));
+});
+
 test('a number pattern with optional digits before an optional dot is caught, the linear form is not', () => {
   const id = 'optional-digits-before-optional-dot';
   assert.ok(hit(id, '[GeneratedRegex(@"^[rR](?::(\\d*\\.?\\d+))?$")]'));
@@ -99,7 +143,7 @@ test('xml read without a limit on entities is caught, an xml reader with setting
   assert.ok(!hit('xml-with-entities', 'XDocument doc = XDocument.Load(xmlReader);'));
 });
 
-test('the session cookie of the page is marked Secure over https and only then', async () => {
+test('the page writes no cookie that holds the token (findings 33 and 253: the server sets a key, Secure over https)', async () => {
   const api = new URL('../web/app/api.js', import.meta.url).href;
   const saved = { location: globalThis.location, document: globalThis.document, history: globalThis.history, sessionStorage: globalThis.sessionStorage };
   try {
@@ -110,12 +154,12 @@ test('the session cookie of the page is marked Secure over https and only then',
         location: { protocol, port: '', hash: '#token=abcdef0123456789abcdef', pathname: '/', search: '' },
         history: { replaceState() {} },
         sessionStorage: { setItem: (k, v) => store.set(k, v), getItem: (k) => store.get(k) ?? null },
-        document: { get cookie() { return ''; }, set cookie(v) { if (v.startsWith('ample-token-') && !v.includes('max-age=0')) written[protocol] = v; } },
+        document: { get cookie() { return ''; }, set cookie(v) { if (!v.includes('max-age=0')) written[protocol] = v; } },
       });
       (await import(api + '?' + protocol)).initToken();
     }
-    assert.match(written['https:'], /; Secure$/);
-    assert.doesNotMatch(written['http:'], /Secure/);
+    assert.equal(written['https:'], undefined);
+    assert.equal(written['http:'], undefined);
   } finally {
     for (const [name, value] of Object.entries(saved)) {
       if (value === undefined) delete globalThis[name]; else globalThis[name] = value;
@@ -265,4 +309,73 @@ test('the name of an import is never joined onto the project folder (finding 170
   assert.ok(hit(id, 'string component = Path.GetFullPath(Path.Combine(s.Root, source.Origin));'));
   assert.ok(!hit(id, 'string? full = ComponentsApi.SafeFull(root, current);'));
   assert.ok(!hit(id, 'string file = Path.GetFullPath(Path.Combine(root, "docs", "help"));'));
+});
+
+test('a yes of the person is never read from or written to the project file (finding 231)', () => {
+  const id = 'consent-in-the-project';
+  assert.ok(hit(id, 'WriteOptional(w, "unsafeAcknowledged", m.Settings.Ai.UnsafeAcknowledged);'));
+  assert.ok(hit(id, 'ReadOptional(aiJson, "acknowledged")'));
+  assert.ok(hit(id, 'aiJson.TryGetProperty("webWithoutApproval", out JsonElement webFree)'));
+  assert.ok(!hit(id, 'WriteOptional(w, "linkedAt", m.Settings.Ai.LinkedAt);'));
+  assert.ok(rule(id).only.test('src/Ample.Storage/Projects/ProjectModel.cs') && !rule(id).only.test('src/Ample.Server/ProjectAccessStore.cs'));
+});
+
+test('a decoder without a limit is caught, one that says where it stops is not (finding 226)', () => {
+  const id = 'decode-without-limit';
+  assert.ok(hit(id, '"-v", "error", "-i", path, "-vn", "-c:a", "pcm_s16le", "-f", "wav", temp,'));
+  assert.ok(hit(id, '"-map_metadata", "-1", "-c:a", bits == 24 ? "pcm_s24le" : "pcm_s16le", "-f", "wav", wav,'));
+  assert.ok(hit(id, 'return Decoded(path, Path.GetFileName(path), long.MaxValue, CancellationToken.None);'));
+  assert.ok(!hit(id, '"-v", "error", "-i", path, "-vn", "-c:a", "pcm_s16le", "-fs", limit, "-f", "wav", temp,'));
+  assert.ok(!hit(id, '"-c:a", bits == 24 ? "pcm_s24le" : "pcm_s16le", .. limit, "-f", "wav", wav,'));
+  assert.ok(!hit(id, 'return Decoded(copy, name, most, token);'));
+});
+
+test('an FM sound made of what is left of a file is caught (finding 227)', () => {
+  const id = 'opl-patch-from-a-short-read';
+  assert.ok(hit(id, 'return s with { Opl = new OplPatch([.. b.Take(from, 12)]) };'));
+  assert.ok(!hit(id, 'return s with { Opl = r.Opl(number, from) };'));
+  assert.ok(!hit(id, 'return new OplPatch([.. whole]);'));
+});
+
+test('every number of the security register has one row, and an entry has a row', { skip: !fs.existsSync(path.join(root, 'plan/security-findings.md')) }, () => {
+  const text = fs.readFileSync(path.join(root, 'plan/security-findings.md'), 'utf8');
+  const twice = (list) => [...new Set(list.filter((n, i) => list.indexOf(n) !== i))];
+  const rows = [...text.matchAll(/^\| (\d+) \| 20/gm)].map((m) => m[1]);
+  const entries = [...text.matchAll(/^### (\d+)\. /gm)].map((m) => m[1]);
+  assert.ok(rows.length > 200, `only ${rows.length} rows were found`);
+  assert.deepEqual(twice(rows), [], 'a number with two rows: give the newest one the next free number');
+  // from November, before this check: other files name these numbers, so they stay. This list only gets shorter
+  const oldTwice = ['80', '81'], oldWithoutRow = ['72', '73', '74', '75', '76', '77', '78', '79', '118', '126'];
+  assert.deepEqual(twice(entries), oldTwice, 'a number with two entries');
+  assert.deepEqual(entries.filter((n) => !rows.includes(n)), oldWithoutRow, 'an entry without a row');
+});
+
+test('the paths of a saved assistant task are worked out, and its folder goes through the delete that checks it (finding 233)', () => {
+  const id = 'saved-task-believed';
+  assert.ok(hit(id, '                        Workspace = saved.Workspace,'));
+  assert.ok(hit(id, '                DeleteStage(task.ValidateRoot);'));
+  assert.ok(!hit(id, '                        Workspace = WorkFolderOf(saved),'));
+  assert.ok(!hit(id, '                DeleteWork(task.Workspace);'));
+  assert.ok(!hit(id, '    internal static void DeleteStage(string root)'));
+});
+
+test('a remote answer read without a limit is caught (finding 258)', () => {
+  const id = 'remote-answer-without-limit';
+  assert.ok(hit(id, 'return await response.Content.ReadAsByteArrayAsync(cancellationToken);'));
+  assert.ok(!hit(id, 'await client.GetBytesAsync(path, entry.Size, cancellationToken);'));
+  assert.ok(rule(id).only.test('editors/visualstudio/src/Ample.ProjectSystem/Remote/RemoteClient.cs') && rule(id).only.test('src/Ample.Serendipity/Remote/RemoteDocuments.cs'));
+  assert.ok(!rule(id).only.test('src/Ample.Server/Routes.cs'));
+});
+
+test('key rounds from a received file are caught outside the checked place (finding 257)', () => {
+  assert.ok(hit('received-rounds-without-limit', 'byte[] kek = Crypto.Derive(passphrase, salt, config.Iterations);'));
+  assert.ok(!hit('received-rounds-without-limit', 'byte[] kek = Crypto.Derive(passphrase, salt, iterations);'));
+});
+
+test('the database of a project is opened through the one that looks at its schema (finding 261)', () => {
+  const id = 'database-opened-aside';
+  assert.ok(hit(id, '            using SqliteConnection c = new(connect);'));
+  assert.ok(hit(id, '        db = new SqliteConnection(text);'));
+  assert.ok(hit(id, '        string how = new SqliteConnectionStringBuilder { DataSource = file }.ToString();'));
+  assert.ok(!hit(id, '            using SqliteConnection c = HistoryPeek.OpenReadOnly(file);'));
 });

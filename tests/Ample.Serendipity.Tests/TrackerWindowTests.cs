@@ -69,6 +69,8 @@ public sealed class TrackerWindowTests
         FakeAssistant assistant = new();
         rig.Song.OpenTracker(name);
         TrackerView view = rig.Song.TrackerOf(name)!;
+        SynchronizationContext? context = SynchronizationContext.Current;
+        SynchronizationContext.SetSynchronizationContext(new System.Windows.Threading.DispatcherSynchronizationContext());   // as in the Studio
         try
         {
             WpfThread.PumpUntil(() => view.Controller.Module is not null, 0);
@@ -83,7 +85,7 @@ public sealed class TrackerWindowTests
                 int before = assistant.Requests.Count;
                 item.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
                 menu.IsOpen = false;
-                WpfThread.PumpUntil(() => assistant.Requests.Count > before, 0);
+                WpfThread.PumpUntil(() => assistant.Requests.Count > before && !rig.Window.KodaHelper.Busy, 0);   // one question at a time
                 AssistantRequest request = assistant.Requests[^1];
                 Assert.StartsWith(phrase.Label, request.Prompt);
                 Assert.Contains($"the tracker block `{name}` in ./project/song.amplet", request.Prompt, StringComparison.Ordinal);
@@ -95,6 +97,7 @@ public sealed class TrackerWindowTests
         }
         finally
         {
+            SynchronizationContext.SetSynchronizationContext(context);
             Window.GetWindow(view)!.Close();
         }
     });
@@ -150,13 +153,15 @@ public sealed class TrackerWindowTests
 
         public Task<AssistantTask> GetAsync(string id, long since, CancellationToken cancellationToken) => throw new AssistantException("fake");
 
-        public Task<AssistantTask> MessageAsync(string id, string text, CancellationToken cancellationToken) => throw new AssistantException("fake");
+        public Task<AssistantTask> MessageAsync(
+            string id, string text, CancellationToken cancellationToken, IReadOnlyList<AssistantEditor>? editors = null, AssistantSaid? said = null) => throw new AssistantException("fake");
 
         public Task<AssistantTask> AnswerAsync(string id, string approval, string decision, CancellationToken cancellationToken) => throw new AssistantException("fake");
 
         public Task<AssistantTask> StopAsync(string id, CancellationToken cancellationToken) => throw new AssistantException("fake");
 
-        public Task<AssistantAccepted> AcceptAsync(string id, IReadOnlyList<string>? paths, CancellationToken cancellationToken) => throw new AssistantException("fake");
+        public Task<AssistantAccepted> AcceptAsync(
+            string id, IReadOnlyList<AssistantChange> shown, CancellationToken cancellationToken, IReadOnlyList<AssistantEditor>? editors = null) => throw new AssistantException("fake");
 
         public Task<AssistantTask> RejectAsync(string id, CancellationToken cancellationToken) => throw new AssistantException("fake");
     }

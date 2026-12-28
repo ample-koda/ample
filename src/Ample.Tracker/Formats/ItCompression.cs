@@ -5,9 +5,11 @@ namespace Ample.Tracker.Formats;
 /// goes.</summary>
 internal static class ItCompression
 {
-    /// <summary>Unpacks a sample. A block that breaks off is followed by the next one, and what is missing at the end is silent.</summary>
-    internal static DecodedSample Unpack(Bytes b, long at, long frames, int channels, bool wide, bool twice)
+    /// <summary>Unpacks a sample. A block that breaks off is followed by the next one, an empty one ends the channel, and what is missing at the end is
+    /// silent. Every block costs its bytes, whatever it gives: all samples of a file together may read <see cref="ReadContext.PackedLimit"/>.</summary>
+    internal static DecodedSample Unpack(ReadContext r, long at, long frames, int channels, bool wide, bool twice)
     {
+        Bytes b = r.File;
         int block = wide ? 0x4000 : 0x8000;
         int whole = (int)Math.Min(frames, b.Left(at, long.MaxValue) * 8L);
         short[] data = new short[whole * channels];
@@ -19,13 +21,15 @@ internal static class ItCompression
             while (done < whole)
             {
                 int size = b.U16(p), count = Math.Min(block, whole - done);
-                if (b.Left(p, 2) < 2)
+                r.Token.ThrowIfCancellationRequested();
+                r.PackedBytes += 2 + size;
+                if (b.Left(p, 2) < 2 || size == 0 || r.PackedBytes > r.PackedLimit)
                 {
                     cut = true;
                     break;
                 }
 
-                int made = size == 0 ? 0 : Block(b, p + 2, size, data, done * channels + c, channels, count, wide, twice);
+                int made = Block(b, p + 2, size, data, done * channels + c, channels, count, wide, twice);
                 if (made < count) cut = true;
                 done += made;
                 p += 2 + size;

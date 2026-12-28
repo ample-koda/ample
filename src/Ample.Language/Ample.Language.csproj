@@ -3,6 +3,7 @@
     <InternalsVisibleTo Include="Ample.Language.Tests" />
     <InternalsVisibleTo Include="Ample.Engine.Tests" />
     <InternalsVisibleTo Include="Ample.Serendipity.Tests" />
+    <InternalsVisibleTo Include="Ample.Plugins" />
     <ProjectReference Include="../Ample.Core.Abstractions/Ample.Core.Abstractions.csproj" />
     <!-- the text of a module inside a song: its issues, colours, completion and names (TrackerLanguage) -->
     <ProjectReference Include="../Ample.Tracker/Ample.Tracker.csproj" />

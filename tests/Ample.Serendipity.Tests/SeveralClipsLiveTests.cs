@@ -1,0 +1,379 @@
+using System.IO;
+using Ample.Docs;
+using Ample.Language;
+using Ample.Serendipity.Playback;
+using NAudio.Wave;
+
+namespace Ample.Serendipity.Tests;
+
+/// <summary>A sound with several clips does not take the live mix with it: the mix plays live, and that sound plays live too or waits for its own take.</summary>
+public sealed class SeveralClipsLiveTests
+{
+    private static readonly SpecData Spec = SpecRoot.At(global::Ample.Testing.RepoRoot.Folder).LoadSpecData();
+
+    private static AmpleDocument Song(string places, string kind = "import-audio", string line = "file a.wav") => Parser.Parse(
+        $$"""
+        composition "s" { ample 4  tempo 120  master-seed 1 }
+
+        midi-clip tune at 1 for 8 {
+          notes 1:0:4:60:110
+        }
+
+        synth lead {
+          from tune.notes -> notes
+        }
+
+        {{kind}} riser at {{places}} {
+          {{line}}
+        }
+
+        mixer sum {
+          from lead.audio -> audio1
+          from riser.audio -> audio2
+        }
+
+        limiter level {
+          from sum.audio -> audio
+        }
+
+        master out {
+          from level.audio -> audio
+        }
+        """,
+        Spec);
+
+    private static FusePlan Plan(AmpleDocument doc) => FusePlan.For(doc, Spec, "out", policy: FusePolicy.Default with { Pulse = true })!;
+
+    [Theory]
+    [InlineData("3 for 4", 3)]
+    [InlineData("3 for 4, 10 for 4", 3)]
+    [InlineData("1 for 2, 4 for 1, 9 for 8", 1)]
+    [InlineData("12 for 2, 5 for 1", 5)]   // the first in time, not in the text
+    public void The_mix_plays_live_and_the_file_plays_from_its_first_clip(string places, int first)
+    {
+        FusePlan plan = Plan(Song(places));
+        Assert.Equal("sum", plan.Source);
+        Assert.NotNull(plan.Inputs);
+        Assert.True(plan.Inputs["in2"].PlaysOwn, plan.Inputs["in2"].Why);
+        Assert.Equal(first, plan.Inputs["in2"].PlacedBar);
+    }
+
+    [Fact]
+    public void Another_sound_with_several_clips_plays_from_its_own_take_and_the_mix_stays_live()
+    {
+        FusePlan plan = Plan(Song("3 for 4, 10 for 4", "drums", "pattern x...x..."));
+        Assert.NotNull(plan.Inputs);
+        FusePlan drums = plan.Inputs["in2"];
+        Assert.False(drums.PlaysOwn);
+        Assert.Equal(("riser", 3), (drums.Source, drums.PlacedBar));
+        Assert.Contains("lead", plan.Inputs["in1"].Source, StringComparison.Ordinal);
+    }
+
+    // a file with clips and a synth with clips in one mix of eight bars, from bar 1 (where a short take must not begin again) and from bar 2
+    [Theory]
+    [InlineData("1 for 1, 3 for 1", "1 for 1, 3 for 1")]
+    [InlineData("1 for 1", "1 for 1")]   // one short clip: silent after it, and the song does not go round on it
+    [InlineData("2 for 1, 4 for 2", "2 for 1, 4 for 1")]
+    public async Task The_live_mix_is_the_build(string file, string synth)
+    {
+        string song = $$"""
+            composition "s" { ample 2  tempo 120  master-seed 7 }
+
+            midi-clip tune at 1 for 4 {
+              notes 1:0:3:60:110 2:0:3:62:110 3:0:3:64:110 4:0:3:65:110
+            }
+
+            midi-clip low at 1 for 8 {
+              notes 1:0:2:40:90 8:0:2:43:90
+            }
+
+            synth lead at {{synth}} {
+              from tune.notes -> notes
+            }
+
+            synth floor at 1 for 8 {
+              from low.notes -> notes
+            }
+
+            import-audio riser at {{file}} {
+              file riser.wav
+              placements restart
+            }
+
+            mixer sum {
+              inputs 3
+              from riser.audio -> audio1
+              from lead.audio -> audio2
+              from floor.audio -> audio3
+            }
+
+            master out {
+              tail off
+              from sum.audio -> audio
+            }
+            """;
+        await IsTheBuildAsync(song);
+    }
+
+    // an echo that rings on after its short clip (ample 4), beside a sound that is over with the song: over the tail of the master, and cut off with the song without one. Also in a
+    // send, whose shorter input must not begin again under the echo
+    [Theory]
+    [InlineData("on", false, "synth")]
+    [InlineData("off", false, "synth")]
+    [InlineData("on", true, "synth")]
+    [InlineData("off", true, "synth")]
+    [InlineData("on", false, "import-audio")]
+    [InlineData("off", false, "import-audio")]
+    public async Task An_echo_after_a_short_clip_rings_live_as_in_the_build(string tail, bool send, string source) => await IsTheBuildAsync($$"""
+        composition "s" { ample 4  tempo 120  master-seed 7 }
+
+        midi-clip tune at 1 for 1 {
+          notes 1:0:3:60:110
+        }
+
+        synth floor at 1 for 2 {
+          from tune.notes -> notes
+        }
+
+        {{(source == "synth" ? "synth lead at 1 for 1 {\n  from tune.notes -> notes\n}" : "import-audio lead at 1 for 1 {\n  file riser.wav\n}")}}
+
+        delay echo {
+          time 1/4
+          feedback 40 %
+          mix 50 %
+          from lead.audio -> audio
+        }
+
+        {{(send ? "send both {\n  from lead.audio -> audio1\n  from echo.audio -> audio2\n}\n" : string.Empty)}}
+        mixer sum {
+          inputs 2
+          from {{(send ? "both.through" : "echo.audio")}} -> audio1
+          from floor.audio -> audio2
+        }
+
+        master out {
+          tail {{tail}}
+          from sum.audio -> audio
+        }
+        """);
+
+    [Fact]
+    public async Task The_take_of_an_echo_goes_round_with_a_song_without_a_tail()
+    {
+        const string Song = """
+            composition "s" { ample 4  tempo 120  master-seed 7 }
+
+            midi-clip tune at 1 for 1 {
+              notes 1:0:3:60:110
+            }
+
+            synth lead at 1 for 1 {
+              from tune.notes -> notes
+            }
+
+            delay echo {
+              feedback 80 %
+              from lead.audio -> audio
+            }
+
+            mixer sum {
+              from echo.audio -> audio1
+            }
+
+            master out {
+              tail off
+              from sum.audio -> audio
+            }
+            """;
+        string folder = Path.Combine(Path.GetTempPath(), "ample-several-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            using StudioSession session = await StudioSession.OpenAsync(Path.Combine(folder, "project"), global::Ample.Testing.RepoRoot.Folder);
+            (WaveSource? sound, string message) = await session.BuildBlockAsync(session.FirstSong, Song, "echo");
+            Assert.True(sound is not null, message);
+            using Stream wav = session.OpenBlockSound(sound!, CancellationToken.None);
+            using TakeStream take = new(new WaveFileReader(wav), 44100, 2, "echo");
+            take.SetLoop(0, take.LengthFrames);
+            const int Lap = 88200;   // one bar at 120
+            Assert.True(take.LengthFrames > Lap, "the echo does not ring on after its clip");
+            IFuseInput input = new TakeInput(take);
+            FusePlan plan = new("echo", "echo", [], string.Empty) { PlacedBar = 1 };
+            Assert.Equal(0, FuseChainHost.Placed(session, session.ParseForPlay(Song), plan, 44100, ref input));
+            Assert.Equal(Lap, Assert.IsType<PlacedInput>(input).Lap);
+            int[] got = new int[Lap * 4];
+            for (int at = 0; at < Lap * 2;)
+            {
+                Assert.True(SpinWait.SpinUntil(() => input.Contiguous() > 0, 5000), "the take did not read ahead");
+                int n = Math.Min(input.Contiguous(), (Lap * 2) - at);
+                at += input.Pull(got.AsSpan(at * 2, n * 2), n);
+            }
+
+            Assert.Contains(got, s => s != 0);
+            Assert.True(got.AsSpan(0, Lap * 2).SequenceEqual(got.AsSpan(Lap * 2)), "the second lap is another sound");
+        }
+        finally
+        {
+            if (Directory.Exists(folder)) Directory.Delete(folder, recursive: true);
+        }
+    }
+
+    // the live mix sum against its take, over two laps
+    private static async Task IsTheBuildAsync(string song)
+    {
+        string folder = Path.Combine(Path.GetTempPath(), "ample-several-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            using StudioSession session = await StudioSession.OpenAsync(Path.Combine(folder, "project"), global::Ample.Testing.RepoRoot.Folder);
+            string path = session.FirstSong;
+            using (WaveFileWriter wav = new(Path.Combine(folder, "project", "riser.wav"), new WaveFormat(44100, 16, 1)))
+            {
+                for (int i = 0; i < 44100 * 5; i++) wav.WriteSample((float)(0.3 * Math.Sin(2 * Math.PI * (200 + (i / 1000.0)) * i / 44100)));
+            }
+
+            (float[] left, float[] right, bool isFloat) = await TakeOf(session, path, song, "sum");
+            AmpleDocument parsed = session.ParseForPlay(song);
+            int rate = FuseChainHost.ChainRate(session.Parse(song));
+            FusePlan plan = FuseChainHost.PlayedPlan(parsed, session.Spec, "sum", new FuseChainHost.Played(rate, 0), new FuseSettings())!.Plan;
+            Assert.True(plan.Inputs is { Count: > 1 }, plan.Why);
+            List<Stream> opened = [];
+            FuseChainVoice voice = (await FuseChainHost.SubVoiceAsync(session, path, song, parsed, plan, rate, 2, opened))!;
+            try
+            {
+                Assert.Equal(left.Length, voice.LoopFrames);
+                Assert.Equal(isFloat, voice.GiveFloat());
+                float Live(int sample) => isFloat ? BitConverter.Int32BitsToSingle(sample) : sample / 32768f;
+                int length = left.Length * 2;   // the song twice: the second time it is the build again
+                int[] got = new int[length * 2];
+                bool waiting = FuseWorkers.BeginWait();   // for this thread only: after an await the test may be on another one
+                try
+                {
+                    for (int at = 0; at < length;)
+                    {
+                        Assert.True(SpinWait.SpinUntil(voice.Ready, 5000), "the takes did not read ahead");
+                        int n = voice.Pull(got.AsSpan(at * 2, Math.Min(441, length - at) * 2), Math.Min(441, length - at));
+                        Assert.True(n > 0, $"nothing at {at}");
+                        at += n;
+                    }
+                }
+                finally
+                {
+                    FuseWorkers.EndWait(waiting);
+                }
+
+                int diff = Enumerable.Range(0, length).FirstOrDefault(i => Live(got[2 * i]) != left[i % left.Length] || Live(got[(2 * i) + 1]) != right[i % left.Length], -1);
+                int there = Math.Max(0, diff) % left.Length;
+                Assert.True(diff < 0, $"frame {diff}, the song has {left.Length}: live {Live(got[2 * Math.Max(0, diff)])}, build {left[there]}");
+            }
+            finally
+            {
+                voice.RetireAll();
+                foreach (Stream s in opened) await s.DisposeAsync();
+            }
+        }
+        finally
+        {
+            if (Directory.Exists(folder)) Directory.Delete(folder, recursive: true);
+        }
+    }
+
+    // a source that gives the number of its own frame, and starts again after its length
+    private sealed class Counting(int length) : IFuseInput
+    {
+        private int at;
+
+        public int Channels => 1;
+
+        public TakeStream? FirstTake => null;
+
+        public int SampleRate => 44100;
+
+        public int Contiguous() => length - at;
+
+        public long NextFrame() => at;
+
+        public int Pull(Span<int> into, int frames)
+        {
+            int n = Math.Min(frames, length - at);
+            for (int i = 0; i < n; i++) into[i] = at + i + 1;
+            at = (at + n) % length;
+            return n;
+        }
+
+        public void ReadyNow()
+        {
+        }
+
+        public void RetireAll()
+        {
+        }
+
+        public void SeekTo(long frame) => at = (int)(frame % length);
+    }
+
+    private static int[] Pulled(PlacedInput input, int frames)
+    {
+        int[] got = new int[frames];
+        for (int at = 0; at < frames;)
+        {
+            int n = input.Pull(got.AsSpan(at), Math.Min(input.Contiguous(), Math.Min(7, frames - at)));
+            Assert.True(n > 0);
+            at += n;
+        }
+
+        return got;
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(25)]
+    [InlineData(90)]   // up to the last frame of the song
+    public void A_placed_sound_plays_once_in_every_lap_of_the_song(int place)
+    {
+        int Expected(int frame) => (frame % 100) - place is >= 0 and < 10 and var own ? own + 1 : 0;
+        PlacedInput input = new(new Counting(10), place, 10, 100);
+        Assert.Equal(Enumerable.Range(0, 250).Select(Expected), Pulled(input, 250));
+        input.SeekTo(100 + place + 3);   // in the second lap
+        Assert.Equal(place + 3, input.NextFrame());
+        Assert.Equal(Enumerable.Range(place + 3, 120).Select(Expected), Pulled(input, 120));
+    }
+
+    [Fact]
+    public void A_placed_sound_without_a_known_song_plays_once()
+    {
+        PlacedInput longer = new(new Counting(10), 95, 10, 100);   // it sounds on past the song: a lap would cut it
+        Assert.Equal(0, longer.Lap);
+        Assert.Equal(55, Pulled(longer, 250).Sum());
+        Assert.Equal(55, Pulled(new PlacedInput(new Counting(10), 0, 10), 250).Sum());
+    }
+
+    private static async Task<(float[] Left, float[] Right, bool Float)> TakeOf(StudioSession session, string path, string song, string block)
+    {
+        (WaveSource? sound, string message) = await session.BuildBlockAsync(path, song, block);
+        Assert.True(sound is not null, message);
+        using Stream wav = session.OpenBlockSound(sound!, CancellationToken.None);
+        using WaveFileReader reader = new(wav);
+        bool isFloat = reader.WaveFormat.Encoding == WaveFormatEncoding.IeeeFloat;
+        Assert.Equal(isFloat ? 32 : 16, reader.WaveFormat.BitsPerSample);
+        int width = isFloat ? 4 : 2;
+        int channels = reader.WaveFormat.Channels;
+        byte[] bytes = new byte[reader.Length];
+        int frames = reader.Read(bytes, 0, bytes.Length) / (width * channels);
+        float Sample(int at) => isFloat ? BitConverter.ToSingle(bytes, at * width) : BitConverter.ToInt16(bytes, at * width) / 32768f;
+        float[] Side(int c) => [.. Enumerable.Range(0, frames).Select(f => Sample((f * channels) + Math.Min(c, channels - 1)))];
+        return (Side(0), Side(1), isFloat);
+    }
+
+    [Theory]
+    [InlineData("3 for 4, 11 for 4")]   // the second clip moved
+    [InlineData("3 for 4, 10 for 3")]   // it is shorter
+    [InlineData("3 for 4")]             // it is gone
+    public void A_clip_that_moves_makes_the_tree_again(string places)
+    {
+        AmpleDocument before = Song("3 for 4, 10 for 4");
+        FusePlan was = Plan(before);
+        FuseChainHost.Played how = new(48000, 0, Pulse: true);
+        string upstream = FuseChainHost.UpstreamOf(before, was);
+        Assert.Null(FuseChainHost.EditOf(Song("3 for 4, 10 for 4"), Spec, was, upstream, how, FuseSettings.Current).Remake);
+        Assert.NotNull(FuseChainHost.EditOf(Song(places), Spec, was, upstream, how, FuseSettings.Current).Remake);
+    }
+}

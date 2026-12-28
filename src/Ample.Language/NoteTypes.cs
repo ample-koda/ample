@@ -461,7 +461,9 @@ public static partial class NotePipeline
                 {
                     int start = value.Start + 1 + offset;
                     bool rootOk = token.Length > 0 && NoteTheory.TryRoot(token.Length > 1 && token[1] is '#' or 'b' ? token[..2] : token[..1], out _);
-                    issues.Add(new PipeIssue("type-mismatch", rootOk ? $"\"{token}\" is not a chord symbol (qualities: m, 7, maj7, m7, m7b5, dim, dim7, aug, sus2, sus4, 6, m6, 9, add9)" : $"\"{token}\" is not a chord symbol: it must start with a root (C, C#, Db ... B)", start, start + token.Length));
+                    string why = rootOk ? $"\"{token}\" is not a chord symbol (qualities: " + NoteTheory.QualityList + ")"
+                        : $"\"{token}\" is not a chord symbol: it must start with a root (C, C#, Db ... B)";
+                    issues.Add(new PipeIssue("type-mismatch", why, start, start + token.Length));
                 }
 
                 offset += token.Length + 1;

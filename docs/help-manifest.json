@@ -26,6 +26,8 @@
     { "file": "workflow.md", "title": "Workflows: AMPLE and Nectar" },
     { "file": "piano-roll.md", "title": "Piano roll guide" },
     { "file": "midi-loop-studio.md", "title": "AMPLE Jam (Lite piano roll)" },
+    { "file": "sound-sets.md", "title": "Playing an instrument of another song" },
+    { "file": "studio-themes.md", "title": "Themes of the Studio" },
     { "file": "studio-ui-integration.md" },
     { "file": "lsp.md" },
     { "file": "instance-registry.md" },

@@ -149,7 +149,7 @@ public static class ProjectTemplates
         JsonObject? t;
         try
         {
-            t = JsonNode.Parse(json ?? string.Empty) as JsonObject;
+            t = Ample.Core.Abstractions.StrictJson.Parse(json ?? string.Empty) as JsonObject;
         }
         catch (System.Text.Json.JsonException)
         {

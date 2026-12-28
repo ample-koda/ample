@@ -1,4 +1,6 @@
+using System.Collections.Concurrent;
 using Ample.Audio.Streaming;
+using Ample.Core.Abstractions;
 using Ample.Engine.Pulse;
 using Ample.Language;
 
@@ -14,18 +16,23 @@ public sealed class PluginEffectPulseTwinTests
 {
     private const int Rate = 16000;
 
-    private sealed class PassThrough : IStreamingEffect
+    private sealed class PassThrough : IFloatStreamingEffect
     {
+        public static int Frames { get; set; }
+
+        public bool GivesFloat => true;
+
+        public bool TakesFloat(bool inputFloat) => inputFloat;
+
+        public void ProcessFloat(Span<float> interleaved, int frames, long takeFrame) => Frames += frames;
+
         public string BlockType => "plugin-effect";
 
         public bool Exact => false;
 
         public int LatencyFrames => 768;
 
-        public void Process(Span<int> interleaved, int frames)
-        {
-            // the sound passes by
-        }
+        public void Process(Span<int> interleaved, int frames) => Frames += frames;   // the sound passes by
 
         public void Reset()
         {
@@ -104,5 +111,42 @@ public sealed class PluginEffectPulseTwinTests
             Assert.Null(without.EffectTwinOf(without.Block("verb")));
             Assert.Empty(seen);
         }, seen);
+    }
+
+    private const string PluginSong = "composition \"x\" { ample 4  tempo 120 }\n\nsynth s at 1 for 2 {\n  wave sine\n}\n\n"
+        + "plugin-effect verb {\n  plugin \"vendor.verb\"\n  from s.audio -> audio\n}\n\nmaster m {\n  from verb.audio -> audio\n}\n";
+
+    // the plugin runs in real time beside the sound: quick works ahead of it, so the block plays its take, as it did when quick built every take of a float song
+    [Fact]
+    public void Quick_does_not_play_a_plugin_live_in_a_song_that_is_float_everywhere()
+    {
+        PassThrough.Frames = 0;
+        ConcurrentQueue<string> log = new();
+        WithHook(() =>
+        {
+            using EngineRig rig = EngineRig.CreateAsync().GetAwaiter().GetResult();
+            // no plugin is installed here, so the take itself cannot be made and the open says so: what counts is that the block asked for its take
+            AmpleException said = Assert.Throws<AmpleException>(() => PulseSession.OpenAsync(
+                rig.Engine, rig.Bank, EngineRig.Spec, EngineRig.Parse(PluginSong), rig.ProjectRoot, PulseOptions.Default with { Mode = PulseMode.Quick }, log.Enqueue)
+                .GetAwaiter().GetResult());
+            Assert.Contains("verb: ", said.Message, StringComparison.Ordinal);
+            Assert.Contains("Pulse: 1 of 2 float blocks play live, 0 have their take", log);   // the synth, not the plugin
+            Assert.Equal(0, PassThrough.Frames);
+        }, []);
+    }
+
+    [Fact]
+    public void A_planner_knows_when_a_plugin_plays_live_in_it()
+    {
+        AmpleDocument doc = EngineRig.Parse(PluginSong), plain = EngineRig.Parse(PluginSong.Replace("plugin-effect verb {\n  plugin \"vendor.verb\"", "reverb verb {", StringComparison.Ordinal));
+        Dictionary<string, byte[]> notes = new(StringComparer.Ordinal);
+        WithHook(() =>
+        {
+            Assert.True(new SegmentPlanner(EngineRig.Spec, doc, notes, 2, long.MaxValue / 4).HasLivePlugins);
+            Assert.False(new SegmentPlanner(EngineRig.Spec, plain, notes, 2, long.MaxValue / 4).HasLivePlugins);
+            Dictionary<string, short[][]> takes = new(StringComparer.Ordinal) { ["verb"] = [new short[1]] };
+            Assert.False(new SegmentPlanner(EngineRig.Spec, doc, notes, 2, long.MaxValue / 4) { Takes = takes }.HasLivePlugins);
+        }, []);
+        Assert.False(new SegmentPlanner(EngineRig.Spec, doc, notes, 2, long.MaxValue / 4).HasLivePlugins);   // no program gives it a live form
     }
 }

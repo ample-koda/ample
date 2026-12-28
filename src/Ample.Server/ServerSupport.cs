@@ -36,6 +36,9 @@ public sealed record ServerOptions(string ProjectRoot, string AmpleRoot, int Por
     /// <summary>Gets whether this is the public Lite (<c>--lite-only</c>): only the Lite routes and files exist (everything else is a 404), no sign-in or token is asked, the limits of the public profile hold and builds run in a process of their own.</summary>
     public bool LiteOnly { get; init; }
 
+    /// <summary>Gets a value indicating whether Remix may build in the process of the server when no build program is found. Only for tests: a public server refuses the build then.</summary>
+    public bool LiteBuildsInProcess { get; init; }
+
     /// <summary>Gets whether this server lets a project switch on experimental features (<c>--allow-experimental</c>); see <see cref="ExperimentalAllowed"/>.</summary>
     public bool AllowExperimental { get; init; }
 

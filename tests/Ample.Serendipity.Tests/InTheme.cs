@@ -19,7 +19,10 @@ internal sealed class InTheme : IDisposable
         Assert.True(Chrome(StudioTheme.Dark) == Chrome(all), "an earlier check left the colours of another theme");
         Keep(all);
         StudioTheme.Apply(all, theme);
-        Assert.Equal(Chrome(theme), Chrome(all));
+        if (Chrome(theme) == Chrome(all)) return;
+        Color got = Chrome(all);
+        Dispose();   // the next check has the dark colours again
+        Assert.Fail($"The theme {theme} has the chrome {got}, not {Chrome(theme)}.");
     }
 
     /// <inheritdoc/>

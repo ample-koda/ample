@@ -19,21 +19,47 @@ public sealed partial class SongDocument
     /// <param name="before">What the same take wrote before, or null.</param>
     /// <param name="sounds">What sounded, so the clips get it in the same change; null for the clips only.</param>
     /// <param name="knobs">The knobs that were turned, in the same change; null for none.</param>
+    /// <param name="chosen">The chosen block when Keep was pressed; null for the one that is chosen now.</param>
+    /// <param name="looked">Whether the files that this project has already were looked at just now, beside the window.</param>
     /// <returns>What was written; no text when the song refused it.</returns>
-    internal TakeWritten KeepTake(IReadOnlyList<KeptPart> parts, bool replace, double bendRange, IReadOnlyList<WrittenClip>? before, TakeSounds? sounds, KeptKnobs? knobs = null)
+    internal TakeWritten KeepTake(
+        IReadOnlyList<KeptPart> parts, bool replace, double bendRange, IReadOnlyList<WrittenClip>? before, TakeSounds? sounds, KeptKnobs? knobs = null, string? chosen = null, bool looked = false)
     {
         TakeWritten written = new(null, "The song is read-only.", [], []);
+        string was = editor.Text;
+        // the files first, all of them or none; then the one change of the text
+        (IReadOnlyList<BlockFileCopy> copies, IReadOnlyList<BlockFileUse> uses) = sounds is null || editor.IsReadOnly ? ([], []) : Takes.FilesOf(session.Parse(was), parts, before, sounds);
+        if (looked) uses = [];
+        (IReadOnlyList<string> made, string? error) = copies.Count + uses.Count == 0 ? ([], null) : MidiLive.TakeFiles.Write(copies, uses, ProjectRoot);
+        if (error is not null) return written with { Error = error };
         ApplyEdit(
             (_, text) =>
             {
-                written = Takes.Write(text, parts, ChosenBlock, replace, bendRange, before, sounds);
+                written = Takes.Write(text, parts, chosen ?? ChosenBlock, replace, bendRange, before, sounds);
                 if (knobs is not null) written = knobs.Into(written, text, new SongEditContext(session.Spec, session.Parse), sounds, parts.Count == 0);
                 if (written is { Text: { } next, Clips.Count: > 0 }) ShowAdded(text, next, written.Clips[0].Clip);
                 return (written.Text, written.Error);
             },
             parts.Count > 0 ? $"Recorded {parts.Sum(p => p.Notes.Count)} notes from the keyboard." : "Recorded knob moves.");
+        if (editor.Text == was) BlockFileScan.TakeBack(made);
+        else if (made.Count > 0) FilesCame(copies);
         return written;
     }
+
+    /// <summary>Gets a value indicating whether files can be copied into the project of this song: not when it is on a server.</summary>
+    internal bool TakesFiles => session.Upstream is null;
+
+    /// <summary>The files that the instruments of a take need: those this project does not have, and those it has already.</summary>
+    /// <param name="parts">What is kept.</param>
+    /// <param name="before">What the same take wrote before, or null.</param>
+    /// <param name="sounds">What sounded.</param>
+    /// <returns>The files.</returns>
+    internal (IReadOnlyList<BlockFileCopy> Copies, IReadOnlyList<BlockFileUse> Uses) FilesOfTake(IReadOnlyList<KeptPart> parts, IReadOnlyList<WrittenClip>? before, TakeSounds sounds) =>
+        !editor.IsReadOnly && Parsed is { } doc ? Takes.FilesOf(doc, parts, before, sounds) : ([], []);
+
+    /// <summary>Notes in the history of the project that files came with a take. Undo takes the text back; the files stay, as after a paste.</summary>
+    /// <param name="copies">The files.</param>
+    internal void FilesCame(IReadOnlyList<BlockFileCopy> copies) => session.RecordProject($"Copied {BlockFileScan.Count(copies)} with a take");
 
     /// <summary>The parts of a take as they go into the song: the pads in two where two sounds were heard.</summary>
     /// <param name="parts">What is kept.</param>
@@ -57,6 +83,9 @@ public sealed partial class SongDocument
     internal string? StuckOnTake(IReadOnlyList<KeptPart> parts, IReadOnlyList<WrittenClip>? before, TakeSounds sounds) =>
         Parsed is { } doc ? Takes.StuckOn(doc, parts, ChosenBlock, before, sounds) : null;
 
+    /// <summary>Gets what reads a text the way this song does: a song that is a sound set is read with it.</summary>
+    internal Func<string, AmpleDocument> ParseText => session.Parse;
+
     /// <summary>The song as it is now, for a take that is played on it.</summary>
     /// <returns>The song.</returns>
     internal TakeOrigin AsOrigin() => new(Path, editor.Text, session.Parse);
@@ -66,7 +95,7 @@ public sealed partial class SongDocument
     /// <returns>The song, or null when it cannot be read or lies outside the project.</returns>
     internal TakeOrigin? OriginOf(string path) => ProjectFileAccess.ReadText(ProjectRoot, path) is { } text ? new(System.IO.Path.Combine(ProjectRoot, path), text, session.Parse) : null;
 
-    private TakeWriter Takes => new(session.Parse, session.Spec);
+    private TakeWriter Takes => new(session.Parse, session.Spec) { ParseWith = session.ParseWith };
 
     /// <summary>The clip a part of a take would go into, or null when it gets a new one.</summary>
     /// <param name="part">The part.</param>

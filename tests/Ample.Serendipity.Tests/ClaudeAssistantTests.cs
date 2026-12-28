@@ -143,8 +143,40 @@ public sealed class ClaudeAssistantTests : IDisposable
         Assert.Equal("ready", task.Status);
         Assert.Equal("a.amplet", Assert.Single(task.Changes).Path);
         Assert.Contains("\"behavior\":\"deny\"", heard[1], StringComparison.Ordinal);
-        await backend.AcceptAsync(task.Id, null, default);
+        await backend.AcceptAsync(task.Id, task.Changes, default);
         Assert.Equal("two\n", File.ReadAllText(Path.Combine(Project, "a.amplet")));
+    }
+
+    [Fact]
+    public async Task A_question_that_ends_after_its_answer_is_answered_and_not_thrown_away()
+    {
+        AssistantJournal journal = new(Path.Combine(temp, "journal"), Project);
+        BlockingCollection<string?> says = [];
+        int ended = 0;
+        await using ClaudeAssistantBackend backend = new(Project, Path.Combine(temp, "work"), () => new ClaudeOptions(Accepted: true),
+            start: (_, _) => new ClaudeProcess(new Writer(_ => { }), new Reader(says), () =>
+            {
+                Interlocked.Increment(ref ended);
+                says.Add(null);
+            }))
+        { Journal = journal.For(AssistantRecord.FromKoda, "claude") };
+        AssistantTask task = await backend.StartAsync(new AssistantRequest("long prompt", string.Empty, Said: new AssistantSaid("Is it loud?")), default);
+        says.Add("""{"type":"user","isReplay":true}""");
+        says.Add("""{"type":"result","subtype":"success","is_error":false,"result":"No."}""");
+        for (int i = 0; i < 200 && task.Active; i++)
+        {
+            await Task.Delay(25);
+            task = await backend.GetAsync(task.Id, 0, default);
+        }
+
+        Assert.Equal("ready", task.Status);
+        await backend.PauseAsync(task.Id);
+        Assert.Equal((1, "interrupted"), (ended, Assert.Single(backend.Standing()).Status));
+        await backend.RejectAsync(task.Id, default);   // what Koda does when a new question begins
+        AssistantRecord kept = Assert.Single(journal.Load());
+        Assert.Equal(("Is it loud?", "claude", true), (kept.Title, kept.Provider, kept.Koda));
+        Assert.Equal("answered", kept.State);
+        Assert.DoesNotContain(kept.Lines, l => l.Text.Contains("thrown away", StringComparison.Ordinal));
     }
 
     [Fact]
@@ -247,9 +279,14 @@ public sealed class ClaudeAssistantTests : IDisposable
         says.Add("""{"type":"stream_event","event":{"type":"content_block_delta","delta":{"type":"text_delta","text":"half a sen"}}}""");
         await Until(t => t.Live == "half a sen");
         Assert.Equal("running", task.Status);
+        says.Add("""{"type":"assistant","message":{"content":[{"type":"thinking","thinking":"The lead first."},{"type":"tool_use","id":"u1","name":"Read","input":{"file_path":"a.amplet"}}]}}""");
+        says.Add("""{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"u1","content":[{"type":"text","text":"tempo 120"}]}]}}""");
         says.Add("""{"type":"user","isReplay":true}""");
         says.Add("""{"type":"result","subtype":"success","result":"both done"}""");
         await Until(t => t.Status == "ready");
+        Assert.Contains(task.Lines, l => l is { Kind: "thinking", Text: "The lead first." });
+        Assert.Contains(task.Lines, l => l is { Kind: "tool", Step: "u1", Detail: "file_path: a.amplet" });
+        Assert.Contains(task.Lines, l => l is { Kind: "result", Step: "u1", Text: "done", Detail: "tempo 120" });
 
         await backend.DisposeAsync();
         await using ClaudeAssistantBackend again = new(Project, work, () => new ClaudeOptions(Accepted: true), start: Start);
@@ -285,7 +322,7 @@ public sealed class ClaudeAssistantTests : IDisposable
         if (Environment.GetEnvironmentVariable("AMPLE_CLAUDE_REPORT") is { Length: > 0 } report) File.WriteAllText(report, task.Status + "\n" + said + "\n----\n" + song);
         Assert.True(task.Status == "ready", task.Status + " " + task.Error);
         Assert.NotEmpty(song);
-        await backend.AcceptAsync(task.Id, null, default);
+        await backend.AcceptAsync(task.Id, task.Changes, default);
         using StudioSession session = await StudioSession.OpenAsync(Project, StudioSession.FindAmpleRoot());
         BuildOutcome built = await session.BuildAsync(Path.Combine(Project, "beat.amplet"), song);
         Assert.True(built.Audio is not null, built.Message);
@@ -320,7 +357,105 @@ public sealed class ClaudeAssistantTests : IDisposable
         Assert.True(task.Status == "ready", said);
     }
 
-    private sealed class Writer(Action<string> line) : TextWriter
+    [Theory]
+    [InlineData("browser", false)]
+    [InlineData("browser", true)]
+    [InlineData("accepted", false)]
+    [InlineData("accepted", true)]
+    [InlineData("manual", true)]
+    public async Task What_is_taken_back_ends_the_program_that_has_it(string what, bool told)
+    {
+        List<IReadOnlyList<string>> started = [];
+        List<bool> ended = [];
+        BlockingCollection<string?> says = [];
+        ClaudeProcess Start(IReadOnlyList<string> args, string cwd)
+        {
+            int nr = started.Count;
+            started.Add(args);
+            ended.Add(false);
+            BlockingCollection<string?> mine = says = [];
+            return new ClaudeProcess(new Writer(_ => { }), new Reader(mine), () => { ended[nr] = true; mine.Add(null); });
+        }
+
+        ClaudeOptions chosen = new(Manual: what == "manual", Accepted: true, ManualAccepted: true, Browser: what == "browser");
+        await using ClaudeAssistantBackend backend = new(Project, Path.Combine(temp, "work"), () => chosen, start: Start);
+        AssistantTask task = await backend.StartAsync(new AssistantRequest("change it", string.Empty), default);
+        async Task Until(string status)
+        {
+            for (int i = 0; i < 200 && task.Status != status; i++)
+            {
+                await Task.Delay(25);
+                task = await backend.GetAsync(task.Id, 0, default);
+            }
+
+            Assert.Equal(status, task.Status);
+        }
+
+        await Until("running");
+        Assert.Equal(what == "browser", started[0].Contains("--chrome"));
+        backend.TakeBack();   // nothing was taken back
+        Assert.False(ended[0]);
+        chosen = what switch
+        {
+            "browser" => chosen with { Browser = false },
+            "manual" => chosen with { ManualAccepted = false },
+            _ => chosen with { Accepted = false },
+        };
+        if (told)
+        {
+            backend.TakeBack();   // the settings window does this, also in the middle of a turn
+            Assert.True(ended[0]);
+            await Until("interrupted");
+        }
+
+        if (what != "browser")
+        {
+            await Assert.ThrowsAsync<AssistantException>(() => backend.MessageAsync(task.Id, "go on", default));
+            Assert.True(ended[0]);
+            Assert.Single(started);
+            return;
+        }
+
+        chosen = chosen with { Browser = told };   // on again does not give it back to a conversation that lost it
+        await backend.MessageAsync(task.Id, "go on", default);
+        Assert.True(ended[0]);
+        Assert.Equal(2, started.Count);
+        Assert.Contains("--resume", started[1]);
+        Assert.DoesNotContain("--chrome", started[1]);
+        says.Add("""{"type":"user","isReplay":true}""");
+        says.Add("""{"type":"result","subtype":"success","result":"done"}""");
+        await Until("ready");
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_conversation_that_is_resumed_has_the_browser_only_when_it_had_it(bool before)
+    {
+        List<IReadOnlyList<string>> started = [];
+        ClaudeProcess Start(IReadOnlyList<string> args, string cwd)
+        {
+            started.Add(args);
+            BlockingCollection<string?> mine = [];
+            return new ClaudeProcess(new Writer(_ => { }), new Reader(mine), () => mine.Add(null));
+        }
+
+        string work = Path.Combine(temp, "work");
+        ClaudeAssistantBackend backend = new(Project, work, () => new ClaudeOptions(Accepted: true, Browser: before), start: Start);
+        AssistantTask task = await backend.StartAsync(new AssistantRequest("change it", string.Empty), default);
+        for (int i = 0; i < 200 && task.Status != "running"; i++)
+        {
+            await Task.Delay(25);
+            task = await backend.GetAsync(task.Id, 0, default);
+        }
+
+        await backend.DisposeAsync();
+        await using ClaudeAssistantBackend again = new(Project, work, () => new ClaudeOptions(Accepted: true, Browser: true), start: Start);
+        await again.ResumeAsync(Assert.Single(again.Saved()).Id, default);
+        Assert.Equal(before, started[1].Contains("--chrome"));
+    }
+
+    internal sealed class Writer(Action<string> line) : TextWriter
     {
         public override Encoding Encoding => Encoding.UTF8;
 
@@ -333,7 +468,7 @@ public sealed class ClaudeAssistantTests : IDisposable
         public override Task FlushAsync() => Task.CompletedTask;
     }
 
-    private sealed class Reader(BlockingCollection<string?> lines) : TextReader
+    internal sealed class Reader(BlockingCollection<string?> lines) : TextReader
     {
         public override Task<string?> ReadLineAsync() => Task.Run(() => lines.Take());
     }

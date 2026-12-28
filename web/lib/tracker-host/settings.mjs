@@ -8,6 +8,7 @@ import { TrackerTicks } from '../tracker/playing/options.mjs';
 import { normalizeUnit } from '../unit-values.mjs';
 import { CONTROL, isCurve } from './controls.mjs';
 import { byInstruments, digits, isInstrument, parseRouting, withoutTrailing } from './routing.mjs';
+import { steadyFrom, tempoMapOf } from './tempo-map.mjs';
 import { bpmOf, factorInRange, fitRational, showBpm, TEMPO_UNIT } from './tempo.mjs';
 
 /** The most frames of a module that ends by itself. */
@@ -152,15 +153,15 @@ class Reader {
     return false;
   }
 
-  factors(options) {
+  factors(options, clock = this.clock) {
     const tempo = this.text('tempo', 'original'), speed = this.number('speed', '%', 10_000, 2_500, 40_000);
-    const [first, under] = this.firstTempo(options);
+    const [first, under] = this.rowTempo ??= this.firstTempo(options);   // the same for every placement
     let up = BigInt(speed), down = 10_000n;
     if (tempo !== 'original') {
       const bpm = tempo === 'song' ? null : hundredthsOf(tempo, 'bpm');
       if (tempo !== 'song' && bpm === null) this.wrong('AMP5371', 'tempo', tempo, `tempo "${tempo}" is not original, song or a number of bpm.`);
       else {
-        up *= BigInt(tempo === 'song' ? this.clock.tempoMilli * 10 : clamp(bpm, 2_000, 99_900) * 100) * under;
+        up *= BigInt(tempo === 'song' ? clock.tempoMilli * 10 : clamp(bpm, 2_000, 99_900) * 100) * under;
         down *= first;
       }
     }
@@ -172,19 +173,23 @@ class Reader {
     }
     const factor = fitRational(up, down);
     options.tempoFactor = factor;
-    options.pitchFactor = this.text('varispeed', 'off') === 'on' ? factor : rational(1, 1);
-    if (tempo !== 'original' && this.changesTempo(options)) {
+    const pitchToo = this.text('varispeed', 'off') === 'on';
+    options.pitchFactor = pitchToo ? factor : rational(1, 1);
+    options.tempoMap = tempo === 'song' ? tempoMapOf(clock.song) : [];
+    options.tempoMapMovesPitch = pitchToo && options.tempoMap.length > 0;
+    if (tempo !== 'original' && clock === this.clock && this.changesTempo(options)) {
       this.warnings.push({ code: 'AMP7112', parameter: 'tempo', text: tempo, message: 'The module changes its tempo while it plays; those changes move along in the same ratio.' });
     }
     if (tempo === 'song') this.runsAhead(options);
     return showBpm(first * BigInt(factor.numerator), under * BigInt(factor.denominator));
   }
 
-  // ticks of whole frames do not keep the tempo of the song: how much the module runs ahead of it. The modern tempo loses nothing.
+  // ticks of whole frames do not keep the tempo of the song: how much the module runs ahead of it. The modern tempo loses nothing. A tick is cut at the first tempo and then
+  // follows the later ones of the song (OuterClock), so this share holds for the whole placement. Said once, for the first placement that loses something.
   runsAhead(options) {
     const { tempo } = this.module.profile;
     if (options.ticks !== TrackerTicks.OpenMpt || !options.playPatterns || tempo === TempoMode.Modern || this.problems.length > 0
-      || this.module.sequences.length === 0) return;
+      || this.module.sequences.length === 0 || this.warnings.some((w) => w.code === 'AMP7117')) return;
     const over = BigInt(options.sampleRate) * (tempo === TempoMode.Alternative ? 10_000n : 25_000n) * BigInt(options.tempoFactor.denominator);
     const down = BigInt(Math.max(1, this.tempoNow)) * BigInt(options.tempoFactor.numerator), whole = over / down * down, lost = over - whole;
     if (whole === 0n || (lost === 0n && !this.changesTempo(options))) return;
@@ -231,7 +236,19 @@ class Reader {
     return lines;
   }
 
-  read(frames) {
+  // the options of every placement when each begins the module again and the tempo of the song changes; none when one holds for all
+  each(bare, options, places) {
+    const song = this.clock.song;
+    if (!places?.restart || places.parts.length < 2 || steadyFrom(song) <= 0) return [];
+    return places.parts.map(({ start }, i) => {
+      if (i === 0 || this.problems.length > 0) return options;
+      const own = song.from(song.barAt(start)), there = { ...bare };
+      this.factors(there, { ...this.clock, song: own, tempoMilli: Math.round(own.tempoAt(0) * 1000) });
+      return there;
+    });
+  }
+
+  read(frames, places = null) {
     const routing = parseRouting((p) => this.block.params?.[p] ?? null, this.loaded.names, this.problems), channels = this.module.channels.length;
     const sequence = this.sequence();
     this.sequenceNow = sequence;
@@ -255,9 +272,9 @@ class Reader {
       silentInstruments: bitWords(silent, this.instruments), mutedChannels: bitWords(mutedChannels, channels), soloChannels: bitWords(soloChannels, channels),
       tempoFactor: rational(1, 1), pitchFactor: rational(1, 1),
     };
-    const firstTempo = this.factors(options), gain = this.value('gain'), moves = isCurve(gain);
+    const bare = { ...options }, firstTempo = this.factors(options), each = this.each(bare, options, places), gain = this.value('gain'), moves = isCurve(gain);
     return {
-      options, routing, clock: this.clock, gainText: moves ? normalizeUnit(gain, 'dB') : null, gain: moves ? 0 : this.number('gain', 'dB', 0, LEAST_GAIN, MOST_GAIN),
+      options, each, routing, clock: this.clock, gainText: moves ? normalizeUnit(gain, 'dB') : null, gain: moves ? 0 : this.number('gain', 'dB', 0, LEAST_GAIN, MOST_GAIN),
       controls: this.controls(), placement: this.text('placements', 'continue') === 'restart' ? 'restart' : 'continue', firstTempo,
       instrument: this.noteInstrument(notes), silentWhenMissing: this.text('missing', 'stop') === 'silent', pluginsOn: this.text('plugins', 'on') !== 'off',
       plugins: this.plugins(), mono: this.text('channels', 'auto') === 'mono', problems: this.problems, warnings: this.warnings,
@@ -267,9 +284,10 @@ class Reader {
 
 /**
  * Reads a block. block: { params: name -> text, sections: [{ kind, label, params }], notes: whether the notes input is connected, written: the texts with their quotes };
- * loaded: { module, names: { channels, instruments } }; clock: { rate, samplesPerBar, beatsPerBar, tempoMilli }; frames: the frames of the block, for a module that loops.
+ * loaded: { module, names: { channels, instruments } }; clock: { rate, samplesPerBar, beatsPerBar, tempoMilli, song }, song: the SongClock from the first
+ * bar of the block when the song has later tempos; frames: the frames of the block, for a module that loops; places: where it sounds, for "placements restart".
  */
-export const readTrackerSettings = (block, loaded, clock, frames, limits, token = null) => new Reader(block, loaded, clock, limits, token).read(frames);
+export const readTrackerSettings = (block, loaded, clock, frames, limits, token = null, places = null) => new Reader(block, loaded, clock, limits, token).read(frames, places);
 
 /** The names a song may use for the channels and instruments of a module (TrackerLoaded.Names). */
 export const namesOf = (module) => ({

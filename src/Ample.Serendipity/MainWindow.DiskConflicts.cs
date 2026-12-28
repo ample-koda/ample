@@ -19,7 +19,12 @@ public partial class MainWindow
         if (doc is IBinaryViewer) return;   // V5: a binary file shown read-only is never read as text
         try { if (File.Exists(doc.Path)) diskKnown.AddOrUpdate(doc, File.ReadAllText(doc.Path)); }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return; }
-        doc.DirtyChanged += () => { if (!doc.Dirty) diskKnown.AddOrUpdate(doc, doc.Text); };
+        doc.DirtyChanged += () =>
+        {
+            if (doc.Dirty) return;
+            _ = session?.Writes.Take(doc.Path);   // that save is what makes it clean
+            diskKnown.AddOrUpdate(doc, doc.Text);
+        };
     }
 
     private void CheckDiskConflicts()
@@ -31,6 +36,7 @@ public partial class MainWindow
             foreach (IStudioDocument doc in OpenDocuments().ToList())
             {
                 if (doc is IBinaryViewer) continue;   // V5: no text to compare
+                if (session?.Writes.Writing(doc.Path) == true) continue;   // the Studio writes it now: the next look finds it whole
                 string disk;
                 try
                 {
@@ -38,6 +44,7 @@ public partial class MainWindow
                     disk = File.ReadAllText(doc.Path);
                 }
                 catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { continue; }
+                if (session?.Writes.Take(doc.Path) is { } own) diskKnown.AddOrUpdate(doc, own);   // a save of the Studio, also when the text went on since
                 diskKnown.TryGetValue(doc, out string? known);
                 diskIgnored.TryGetValue(doc, out string? ignored);
                 DiskState state = DiskConflicts.Decide(disk, known ?? doc.Text, doc.Text, doc.Dirty, ignored);

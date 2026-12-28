@@ -7,7 +7,8 @@ namespace Ample.Serendipity;
 
 /// <summary>
 /// A new sound is heard at once (issues 2, 5 and 32): the block, its file, its bars and its cable to the mixer are one change of the text, and a few words beside the card say where it
-/// plays, with Undo. Alt while it is dropped, and the behaviour <c>sound.connect</c>, leave the cable out. The rules of the cable are <see cref="RouteEdits"/>, the same as in the web.
+/// plays, with Undo. Alt while it is dropped, and the behaviour <c>sound.connect</c>, leave the cable out; a sound that is dropped on the Playlist
+/// gets it whatever the behaviour is, because only a connected sound has a line there. The rules of the cable are <see cref="RouteEdits"/>, the same as in the web.
 /// </summary>
 public sealed partial class SongDocument
 {
@@ -18,9 +19,9 @@ public sealed partial class SongDocument
 
     // the text with a cable from a new block to the mixer, and where it plays; the text as it is for a block that makes no sound, and with the setting off.
     // The value "files" (the AMPLE workflow) is about the web, where a dropped file always got its cable; the Studio leaves the cable to the person then, as it always did
-    private (string Text, string? Note) Routed(string text, string block, bool alone)
+    private (string Text, string? Note) Routed(string text, string block, bool alone, bool always = false)
     {
-        if (alone || StudioBehaviour.Of("sound.connect") != "on") return (text, null);
+        if (alone || (!always && StudioBehaviour.Of("sound.connect") != "on")) return (text, null);
         AmpleDocument doc = session.Parse(text);
         SpecData spec = doc.Spec ?? session.Spec;
         if (doc.Blocks.FirstOrDefault(b => b.Name == block) is not { } node || !RouteEdits.IsSound(BlockTemplates.Of(doc, node, spec))) return (text, null);
@@ -35,7 +36,7 @@ public sealed partial class SongDocument
         Point centre = board.ViewCentre;
         BlockGraph graph = BlockGraph.From(doc, spec);
         int ports = spec.Templates.TryGetValue(type, out TemplateSpec? kind) ? Math.Max(1, Math.Max(kind.Inputs.Count, kind.Outputs.Count)) : 1;
-        Size size = new(BlockGraph.NodeWidth, BlockGraph.PortsTop + (ports * BlockGraph.PortRow) + BlockGraph.FooterHeight + 40);
+        Size size = new(BlockGraph.NodeWidth, BlockGraph.PortsTop + (ports * BlockGraph.PortRow) + BlockGraph.WaveRow + 40);
         List<Rect> cards = [.. graph.Nodes.Select(n => new Rect(n.X, n.Y, BlockGraph.NodeWidth, n.Height))];
         return BoardSpots.Free(cards, new Point(centre.X - (BlockGraph.NodeWidth / 2), centre.Y - 30), size);
     }
@@ -85,9 +86,9 @@ public sealed partial class SongDocument
     }
 
     // a file that is dropped on the Playlist: on the line that plays the same file it is played once more, anywhere else it gets a line of its own
-    private async Task DropOnPlaylistAsync(string path, int bar, PlaylistLine? line, bool alone)
+    internal async Task DropOnPlaylistAsync(string path, int bar, PlaylistLine? line, bool alone)
     {
-        string? relative = FileKinds.ProjectPath(session.ProjectRoot, path);
+        string? relative = PathInSong(path);
         if (relative is not null && line is not null && Parsed is { } doc
             && line.Clips.FirstOrDefault(c => doc.Blocks.FirstOrDefault(b => b.Name == c.Block) is { Type: "import-audio" } b && PlaylistEditors.FileOf(b) == relative) is { } same)
         {
@@ -95,7 +96,14 @@ public sealed partial class SongDocument
             return;
         }
 
-        await DropFileAsync(path, FreeSpot(Parsed ?? session.Parse(editor.Text), "import-audio") + new Vector(BlockGraph.NodeWidth / 2, 14), null, bar, alone);
+        await DropFileAsync(path, FreeSpot(Parsed ?? session.Parse(editor.Text), "import-audio") + new Vector(BlockGraph.NodeWidth / 2, 14), null, bar, alone, connect: true);
+    }
+
+    // the cable from a loose sound to the mixer, as one change; the status line says where it plays, or why it cannot
+    internal void ConnectSound(string block)
+    {
+        SongEditResult? made = EditSong((t, context) => RouteEdits.Auto(t, context, block), $"Connected {block}.");
+        if (made?.Summary is { } note) Say(note);
     }
 
     /// <summary>Plays a clip again on other bars, so that the copy sounds (<see cref="ClipRepeats"/>): one change, and the status line says whether the copy has notes of its own.</summary>
@@ -106,22 +114,34 @@ public sealed partial class SongDocument
     /// <returns>True when it was made.</returns>
     internal bool Repeat(string block, int part, int at, int? bars)
     {
-        SongEditResult? made = EditSong((t, context) => ClipRepeats.Repeat(t, context, block, at, bars, part, restart: true), $"{block} plays again at bar {at}.");
+        bool all = FileWaveFresh(block) && playlist.OnlyFirstClipSounds(block);   // never on a waveform of another file or another reading
+        SongEditResult? made = EditSong((t, context) => RepeatClip(t, context, block, at, bars, part, all), $"{block} plays again at bar {at}.");
         if (made?.Summary is { } note) StatusChanged?.Invoke(note);
         return made is not null;
+    }
+
+    // with `all` the sound file begins again in every clip first, so the clips that were silent sound too and the new one stays on the line
+    internal static SongEditResult RepeatClip(string text, SongEditContext context, string block, int at, int? bars, int part, bool all)
+    {
+        if (!all) return ClipRepeats.Repeat(text, context, block, at, bars, part, restart: true);
+        SongEditResult again = ClipRepeats.RestartFile(text, context, block);
+        if (!again.Ok) return again;
+        SongEditResult made = ClipRepeats.Repeat(again.Text!, context, block, at, bars, part, restart: true);
+        return made.Ok ? made with { Summary = $"{block} begins again in every clip: the silent ones sound now too." } : made;
     }
 
     // clips that were drawn on a line: they play the pattern again, or go on in the notes, as the behaviour clip.place says; all of them are one change
     private void PlaceClips(string block, IReadOnlyList<int> places, int length)
     {
-        bool repeat = StudioBehaviour.Of("clip.place") == "repeat";
+        bool repeat = StudioBehaviour.Of("clip.place") == "repeat" || PlaysFile(block);   // to go on in a sound file that is over is silence
+        bool all = repeat && FileWaveFresh(block) && playlist.OnlyFirstClipSounds(block);
         SongEditResult? made = EditSong(
             (t, context) =>
             {
                 SongEditResult last = SongEditResult.Of(t);
                 foreach (int at in places)
                 {
-                    last = repeat ? ClipRepeats.Repeat(last.Text!, context, block, at, length, restart: true) : ClipEdits.Add(last.Text!, context, block, at, length, playlist.Layout.SongBars);
+                    last = repeat ? RepeatClip(last.Text!, context, block, at, length, 0, all) : ClipEdits.Add(last.Text!, context, block, at, length, playlist.Layout.SongBars);
                     if (!last.Ok) return last;
                 }
 
@@ -153,22 +173,8 @@ public sealed partial class SongDocument
                 SongEditResult last = SongEditResult.Of(text);
                 foreach (IGrouping<string, int> block in gone.Where(g => !stay.Contains(g.Key)))
                 {
-                    if (all.Any(c => c.Block == block.Key && c.Fine))
-                    {
-                        AmpleDocument doc = context.Parse(last.Text!);
-                        if (doc.Blocks.FirstOrDefault(b => b.Name == block.Key) is not { } node
-                            || PlacedClips.Of(doc, node) is not { } spots) return SongEditResult.Refuse($"{block.Key} changed: try again.");
-                        last = ClipRepeats.Layout(last.Text!, context, block.Key, [.. spots.Clips.Select((c, i) => new ClipWish(i, c.At, c.Length)).Where(w => !block.Contains(w.Clip))]);
-                        if (!last.Ok) return last;
-                        continue;
-                    }
-
-                    foreach (int part in block.Distinct().OrderDescending())
-                    {
-                        (string? next, string? error) = TimelineEdits.WithoutPart(context.Parse(last.Text!), last.Text!, block.Key, part);
-                        if (next is null) return SongEditResult.Refuse(error ?? "The clip could not be removed.");
-                        last = SongEditResult.Of(next);
-                    }
+                    last = TrackPreview.WithoutParts(last.Text!, context, block.Key, [.. block], all.Any(c => c.Block == block.Key && c.Fine));
+                    if (!last.Ok) return last;
                 }
 
                 return last;
@@ -182,10 +188,17 @@ public sealed partial class SongDocument
     {
         playlist.FileBars = BarsOfFileAsync;
         playlist.AllowDrop = true;
+        playlist.ConnectRequested += ConnectSound;
         playlist.FileDropped += (path, bar, line, alone) => _ = DropOnPlaylistAsync(path, bar, line, alone);
         playlist.ClipRepeatRequested += (block, part, at, length) => Repeat(block, part, at, length);
         playlist.ClipFillRequested += (block, part) =>
         {
+            if (PlaysFile(block))
+            {
+                EditSong((t, context) => ClipRepeats.RestartFile(t, context, block), $"{block} begins again in every clip.");
+                return;
+            }
+
             SongEditResult? made = EditSong((t, context) => ClipRepeats.Repeat(t, context, block, 0, into: part, restart: true), $"Gave clip {part + 1} of {block} the notes of the first one.");
             if (made?.Summary is { } note) StatusChanged?.Invoke(note);
         };

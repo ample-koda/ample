@@ -155,6 +155,7 @@ public static class ControlMenu
 
         menu.Opened += (_, _) => Fill();
         Fill();
+        ThingMenu.Keep(menu, "control");
     }
 
     /// <summary>Gives a control the menu; the menu key and Shift+F10 open it too.</summary>

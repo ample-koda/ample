@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.IO;
 using System.Windows;
+using System.Windows.Input;
 using System.Windows.Media;
 
 namespace Ample.Serendipity;
@@ -88,7 +89,34 @@ public sealed partial class PlaylistView
         e.Handled = true;
         Point at = e.GetPosition(this);
         PlaylistLine? line = RowAt(at.Y) is { Kind: RowKind.Line, Line: { } under } ? under : null;
-        FileDropped?.Invoke(files[0], DropBar(at.X), line, (e.KeyStates & DragDropKeyStates.AltKey) != 0);
+        bool alone = (e.KeyStates & DragDropKeyStates.AltKey) != 0;
+        TakeTheKeyboard(alone);
+        FileDropped?.Invoke(files[0], DropBar(at.X), line, alone);
+    }
+
+    // The window of the drop is the one that is worked in from here. When Alt was held, letting it go would open the menu bar (of this window, or of the one the file came from), and an open menu
+    // takes the wheel: that one Alt is left out.
+    private void TakeTheKeyboard(bool altHeld)
+    {
+        if (Window.GetWindow(this) is not { } window) return;
+        window.Activate();
+        if (!altHeld) return;
+        void Done()
+        {
+            window.PreviewKeyUp -= Up;
+            window.PreviewMouseDown -= Down;
+        }
+
+        void Up(object sender, KeyEventArgs key)
+        {
+            if ((key.Key == Key.System ? key.SystemKey : key.Key) is not (Key.LeftAlt or Key.RightAlt)) return;
+            key.Handled = true;
+            Done();
+        }
+
+        void Down(object sender, MouseButtonEventArgs button) => Done();
+        window.PreviewKeyUp += Up;
+        window.PreviewMouseDown += Down;
     }
 
     private void EndDrop()
@@ -106,7 +134,7 @@ public sealed partial class PlaylistView
             : string.Create(CultureInfo.InvariantCulture, $"{name}: new line, bar {spot.Bar}{(spot.Alone ? ", not connected" : string.Empty)}");
         if (spot.Why is null)
         {
-            Row? last = rows.LastOrDefault(r => r.Kind == RowKind.Line);
+            Row? last = rows.LastOrDefault(r => r.Kind is RowKind.Line or RowKind.Part);
             double top = last is null ? RulerHeight + 4 : RowTop(last) + last.Height;
             double left = BarX(spot.Bar - 1) + 1, right = BarX(spot.Bar - 1 + spot.Bars) - 1;
             Rect box = new(left, top + 3, Math.Max(4, right - left), LineHeight - 6);

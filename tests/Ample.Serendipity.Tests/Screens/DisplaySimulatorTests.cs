@@ -188,6 +188,7 @@ public sealed class DisplaySimulatorTests
                 Feed = new FakeFeed(),
                 PortsChanged = () => PortsAsked++,
                 Now = () => Clock,
+                Clock = () => new DateTime(2027, 3, 4, 12, 0, 0),
                 Owner = () => owner,
                 Run = pump =>
                 {

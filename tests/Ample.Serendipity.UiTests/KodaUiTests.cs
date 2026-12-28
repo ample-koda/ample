@@ -95,7 +95,7 @@ public sealed class KodaUiTests
             studio.WaitForTab("song.amplet");
             string song = Path.Combine(studio.ProjectFolder, "song.amplet");
             string before = File.ReadAllText(song);
-            studio.Menu("View", "Koda");
+            studio.Menu("Assistance", "Koda", "Show Koda");
             studio.WaitFor("Koda helper").Patterns.Invoke.Pattern.Invoke();
             AutomationElement Pill() => FlaUI.Core.Tools.Retry.WhileNull(
                 () => studio.Main.FindFirstDescendant(studio.By.ByAutomationId("KodaRiskPill")), TimeSpan.FromSeconds(10), TimeSpan.FromMilliseconds(200)).Result!;
@@ -115,6 +115,7 @@ public sealed class KodaUiTests
             UiAssert.True(FlaUI.Core.Tools.Retry.WhileFalse(() => File.ReadAllText(song) == before, TimeSpan.FromSeconds(10)).Result);
             studio.WaitFor("Thanks").Patterns.Invoke.Pattern.Invoke();
             studio.WaitFor("Koda helper").Patterns.Invoke.Pattern.Invoke();
+            studio.WaitFor("New conversation").Patterns.Invoke.Pattern.Invoke();   // what Koda may do is fixed while a conversation goes on
             Pill().Patterns.Invoke.Pattern.Invoke();   // the acknowledgement is asked once only
             UiAssert.True(FlaUI.Core.Tools.Retry.WhileFalse(() => Pill().Name == "Koda mode: bare metal", TimeSpan.FromSeconds(10)).Result);
             Assert.Null(studio.FindAnywhere("I understand, turn it on"));
@@ -143,12 +144,15 @@ public sealed class KodaUiTests
             studio.WaitForTab("song.amplet");
             AutomationElement? before = studio.Main.FindFirstDescendant(studio.By.ByName("Koda helper"));
             UiAssert.True(before is null || before.IsOffscreen);   // off by default: nothing is drawn
-            studio.Menu("View", "Koda");
+            studio.Menu("Assistance", "Koda", "Show Koda");
             studio.WaitFor("Koda helper").Patterns.Invoke.Pattern.Invoke();
             AutomationElement question = studio.WaitFor("Ask Koda");
             question.AsTextBox().Text = "What is this?";
             studio.WaitFor("Ask").Patterns.Invoke.Pattern.Invoke();
-            studio.Need(studio.WaitFor("That is the tempo of your song.", TimeSpan.FromSeconds(30)));
+            string? said = null;
+            UiAssert.True(FlaUI.Core.Tools.Retry.WhileFalse(
+                () => (said = studio.FindAnywhere("Koda's answer")?.Patterns.Text.PatternOrDefault?.DocumentRange.GetText(-1).Trim()) == "That is the tempo of your song.",
+                TimeSpan.FromSeconds(30), TimeSpan.FromMilliseconds(200)).Result, "Koda says: " + said);
             studio.Need(studio.FindAnywhere("Thanks"));
             studio.WaitFor("Thanks").Patterns.Invoke.Pattern.Invoke();
         }

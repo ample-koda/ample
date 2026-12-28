@@ -39,29 +39,32 @@ public sealed record AutoCheckpointSettings(bool Enabled, int Minutes)
     public static AutoCheckpointSettings Default { get; } = new(false, 10);
 }
 
-/// <summary>The AI assistant of a project: which Codex identity it uses, how much freedom Codex has while it works, and what the user has acknowledged. Secrets are never stored here.</summary>
+/// <summary>
+/// The AI assistant of a project: which Codex identity it uses and how careful Codex is while it works. Secrets are never stored here, and neither is a yes of the person (the accepted risks, the
+/// unsafe mode, the web without asking): a project can come from anywhere, so the server keeps those in this user's own folder and a value in the file is not read (finding 231).
+/// </summary>
 /// <param name="Assistant"><c>none</c>, <c>codex-server</c> (the Codex account of the user the server runs as) or <c>codex-device</c> (a Codex identity of this project, linked with the device flow).</param>
-/// <param name="Mode"><c>manual</c>, <c>auto</c> or <c>unsafe</c>: Codex action approval while it prepares a proposal.</param>
-/// <param name="Acknowledged">When the risks of an AI coding agent were acknowledged for this project.</param>
-/// <param name="UnsafeAcknowledged">When the extra risks of the unsafe mode were acknowledged.</param>
+/// <param name="Mode"><c>manual</c> or <c>auto</c>: Codex action approval while it prepares a proposal.</param>
 /// <param name="LinkedAccount">A label of the linked Codex account (not a secret), for the device identity.</param>
 /// <param name="LinkedAt">When the device identity was linked.</param>
-public sealed record AiAssistantSettings(string Assistant, string Mode, DateTimeOffset? Acknowledged, DateTimeOffset? UnsafeAcknowledged, string? LinkedAccount, DateTimeOffset? LinkedAt)
+public sealed record AiAssistantSettings(string Assistant, string Mode, string? LinkedAccount, DateTimeOffset? LinkedAt)
 {
     /// <summary>Whether AI proposal builds may reuse exact-plan audio from the active project's takebank through a read-only cache view.</summary>
     public bool ExposeTakebankCache { get; init; } = true;
 
-    /// <summary>Opt-in (off by default): the assistant and Koda may search the web and download a link without asking for each one.</summary>
-    public bool WebWithoutApproval { get; init; }
-
     /// <summary>Gets the assistants a project can choose.</summary>
     public static IReadOnlyList<string> Assistants { get; } = ["none", "codex-server", "codex-device"];
 
-    /// <summary>Gets the execution modes a project can choose.</summary>
+    /// <summary>Gets the execution modes a person can choose; <c>unsafe</c> is never kept in the project.</summary>
     public static IReadOnlyList<string> Modes { get; } = ["manual", "auto", "unsafe"];
 
     /// <summary>Gets the default: no assistant, and automatic mode once one is chosen.</summary>
-    public static AiAssistantSettings Default { get; } = new("none", "auto", null, null, null, null);
+    public static AiAssistantSettings Default { get; } = new("none", "auto", null, null);
+
+    /// <summary>The mode a project file may hold: anything but manual is auto, the unsafe mode too.</summary>
+    /// <param name="mode">The word.</param>
+    /// <returns>manual or auto.</returns>
+    public static string StoredMode(string? mode) => mode == "manual" ? "manual" : "auto";
 }
 
 /// <summary>Koda, the helper of the project: the language they speak ("en" or "nl"). In Dutch Koda gives the English term of AMPLE next to the Dutch one, to learn the terms.</summary>
@@ -157,6 +160,14 @@ public sealed record ProjectSettings(BlackBoxSettings BlackBox, CleanupSettings 
     /// <summary>Gets how the keys play a plugin of the song (<see cref="ProjectPluginKeys"/>): written only when it is not the default. It is about live playing only and is in no
     /// plan, build or export.</summary>
     public string PluginKeys { get; init; } = ProjectPluginKeys.Shared;
+    /// <summary>Gets how the Playlist and the mixer show a song with many lines (<see cref="ProjectManyLines"/>): written only when it is not the default. It is a matter of the view and is in no
+    /// plan, build or export.</summary>
+    public string ManyLines { get; init; } = ProjectManyLines.Auto;
+    /// <summary>Gets from how many lines on <see cref="ProjectManyLines.Auto"/> folds them; written only when it is not the default.</summary>
+    public int ManyLinesFrom { get; init; } = ProjectManyLines.DefaultFrom;
+    /// <summary>Gets how the blocks on the board show their waveform (<see cref="ProjectBlockWaves"/>): written only when it is not the default. It is a matter of the view and is
+    /// in no plan, build or export.</summary>
+    public string BlockWaves { get; init; } = ProjectBlockWaves.Head;
     /// <summary>The project defaults of the logging and assertion options (logging.level, diagnostics.assertions ...): the layer between the server and the song (plan/diagnostics). The song, an instance and the session win over it; a value that is not valid is reported where it is used and not applied.</summary>
     public IReadOnlyDictionary<string, string> Observation { get; init; } = new Dictionary<string, string>();
 
@@ -170,6 +181,65 @@ public sealed record ProjectSettings(BlackBoxSettings BlackBox, CleanupSettings 
     public FirstRunSettings FirstRun { get; init; } = FirstRunSettings.Default;
     /// <summary>Gets the default settings (10 GiB budget, 90 days full detail, a year thinned, no automatic cleanup).</summary>
     public static ProjectSettings Default { get; } = new(new BlackBoxSettings(10L * 1024 * 1024 * 1024, 90, 365), new CleanupSettings(null), [], null, ProjectPanelSettings.Default, AutoCheckpointSettings.Default, AiAssistantSettings.Default);
+}
+
+/// <summary>How the Playlist and the mixer show a song with many lines (<c>settings.manyLines</c> and <c>settings.manyLinesFrom</c>).</summary>
+public static class ProjectManyLines
+{
+    /// <summary>From <see cref="ProjectSettings.ManyLinesFrom"/> lines on the groups are closed, and the lines without a group stand in blocks.</summary>
+    public const string Auto = "auto";
+
+    /// <summary>Every line is in view.</summary>
+    public const string Open = "open";
+
+    /// <summary>Only the lines that sound at the playhead are in view.</summary>
+    public const string Sounding = "sounding";
+
+    /// <summary>The number of lines from which <see cref="Auto"/> folds them, when the project says nothing.</summary>
+    public const int DefaultFrom = 17;
+
+    /// <summary>The least and the most of that number.</summary>
+    public const int LeastFrom = 2, MostFrom = 512;
+
+    /// <summary>Gets the values, the default first.</summary>
+    public static IReadOnlyList<string> All { get; } = [Auto, Open, Sounding];
+
+    /// <summary>Holds a value from a file to a known one.</summary>
+    /// <param name="value">The value.</param>
+    /// <returns>The value, or <see cref="Auto"/>.</returns>
+    public static string Known(string? value) => value is not null && All.Contains(value) ? value : Auto;
+
+    /// <summary>Holds a number from a file to one that can be used.</summary>
+    /// <param name="value">The number, or null when the file has none.</param>
+    /// <returns>The number, or <see cref="DefaultFrom"/>.</returns>
+    public static int KnownFrom(int? value) => value is >= LeastFrom and <= MostFrom ? value.Value : DefaultFrom;
+}
+
+/// <summary>How the blocks on the board show their waveform (<c>settings.blockWaves</c>).</summary>
+public static class ProjectBlockWaves
+{
+    /// <summary>Behind the name of the block.</summary>
+    public const string Head = "head";
+
+    /// <summary>Bars over the whole block.</summary>
+    public const string Bars = "bars";
+
+    /// <summary>A filled wave over the whole block.</summary>
+    public const string Hills = "hills";
+
+    /// <summary>Rows of small lights over the whole block.</summary>
+    public const string Leds = "leds";
+
+    /// <summary>In a row of its own under the ports, beside the play button.</summary>
+    public const string Row = "row";
+
+    /// <summary>Gets the values, the default first.</summary>
+    public static IReadOnlyList<string> All { get; } = [Head, Bars, Hills, Leds, Row];
+
+    /// <summary>Holds a value from a file to a known one.</summary>
+    /// <param name="value">The value.</param>
+    /// <returns>The value, or <see cref="Head"/>.</returns>
+    public static string Known(string? value) => value is not null && All.Contains(value) ? value : Head;
 }
 
 /// <summary>How the keys play a plugin of the song (<c>settings.pluginKeys</c>).</summary>
@@ -237,6 +307,17 @@ public static class ProjectLayout
     /// <summary>The project file inside <see cref="AmpleFolder"/>.</summary>
     public const string ProjectFile = "project.json";
 
+    /// <summary>The project folder at or above a folder: the first one with <c>.ample/project.json</c>, or null. A <c>.ample</c> folder alone (a cache) is no project (#3154).</summary>
+    public static string? ProjectAbove(string folder)
+    {
+        for (string? up = folder; up is not null; up = Path.GetDirectoryName(up))
+        {
+            if (File.Exists(Path.Combine(up, AmpleFolder, ProjectFile))) return up;
+        }
+
+        return null;
+    }
+
     /// <summary>The file inside <see cref="AmpleFolder"/> that says whether source control is on in Serendipity; it goes along with the folder.</summary>
     public const string SourceControlFile = "source-control.json";
 
@@ -248,7 +329,8 @@ public static class ProjectLayout
     [
         ProjectFile, SourceControlFile, "history.db", "history.db-wal", "history.db-shm", .. RequiredFolders,
         "ai", "analysis", "credits", "credits.json", "encryption.json", "finals.json", "history-archive", "imports", "logs", "peaks", "played-takes.json",
-        "plugin-settings.json", "plugin-toolprints", "previews", "pulse-float", "pulse-state", "quality", "quality.json", "signatures.jsonl", "storage.json", "transcriptions",
+        "plugin-repro", "plugin-rules.json", "plugin-settings.json", "plugin-sounds", "plugin-toolprints",
+        "previews", "pulse-float", "pulse-state", "quality", "quality.json", "signatures.jsonl", "storage.json", "transcriptions",
         "ui-state.json", "vault",
     ];
 }
@@ -261,7 +343,7 @@ public static class ProjectFile
     private static readonly HashSet<string> KnownSettings = new(StringComparer.Ordinal)
     {
         "blackBox", "cleanup", "mounts", "defaultEngine", "projectPanel", "autoCheckpoint", "ai", "faer", "capabilities", "limits", "experimental",
-        "strict", "observation", "build", "koda", "firstRun", "pulse", "look", "parameterUi", "safePluginMode", "pluginKeys", "workflow",
+        "strict", "observation", "build", "koda", "firstRun", "pulse", "look", "parameterUi", "safePluginMode", "pluginKeys", "workflow", "manyLines", "manyLinesFrom", "blockWaves",
     };
 
     /// <summary>Whether a name is a key of <c>settings</c> that this AMPLE reads (the CLI refuses any other with --set).</summary>
@@ -353,9 +435,7 @@ public static class ProjectFile
 
             w.WriteStartObject("ai");
             w.WriteString("assistant", m.Settings.Ai.Assistant);
-            w.WriteString("mode", m.Settings.Ai.Mode);
-            WriteOptional(w, "acknowledged", m.Settings.Ai.Acknowledged);
-            WriteOptional(w, "unsafeAcknowledged", m.Settings.Ai.UnsafeAcknowledged);
+            w.WriteString("mode", AiAssistantSettings.StoredMode(m.Settings.Ai.Mode));
             if (m.Settings.Ai.LinkedAccount is string account)
             {
                 w.WriteString("linkedAccount", account);
@@ -363,7 +443,6 @@ public static class ProjectFile
 
             WriteOptional(w, "linkedAt", m.Settings.Ai.LinkedAt);
             if (!m.Settings.Ai.ExposeTakebankCache) w.WriteBoolean("exposeTakebankCache", false);
-            if (m.Settings.Ai.WebWithoutApproval) w.WriteBoolean("webWithoutApproval", true);
             w.WriteEndObject();
 
             w.WriteStartObject("faer");
@@ -386,6 +465,9 @@ public static class ProjectFile
             if (m.Settings.SafePluginMode) w.WriteBoolean("safePluginMode", true);
             if (m.Settings.PluginKeys != ProjectPluginKeys.Shared) w.WriteString("pluginKeys", m.Settings.PluginKeys);
             if (m.Settings.Workflow is { } workflow) w.WriteString("workflow", workflow);
+            if (m.Settings.ManyLines != ProjectManyLines.Auto) w.WriteString("manyLines", m.Settings.ManyLines);
+            if (m.Settings.ManyLinesFrom != ProjectManyLines.DefaultFrom) w.WriteNumber("manyLinesFrom", m.Settings.ManyLinesFrom);
+            if (m.Settings.BlockWaves != ProjectBlockWaves.Head) w.WriteString("blockWaves", m.Settings.BlockWaves);
 
             if (m.Settings.Experimental.Count > 0)
             {
@@ -549,7 +631,14 @@ public static class ProjectFile
                 ? new AutoCheckpointSettings(auto.GetProperty("enabled").GetBoolean(), auto.GetProperty("minutes").GetInt32())
                 : AutoCheckpointSettings.Default;
             AiAssistantSettings ai = settings.TryGetProperty("ai", out JsonElement aiJson)
-                ? new AiAssistantSettings(aiJson.GetProperty("assistant").GetString()!, aiJson.GetProperty("mode").GetString()!, ReadOptional(aiJson, "acknowledged"), ReadOptional(aiJson, "unsafeAcknowledged"), aiJson.TryGetProperty("linkedAccount", out JsonElement account) ? account.GetString() : null, ReadOptional(aiJson, "linkedAt")) { ExposeTakebankCache = !aiJson.TryGetProperty("exposeTakebankCache", out JsonElement expose) || expose.GetBoolean(), WebWithoutApproval = aiJson.TryGetProperty("webWithoutApproval", out JsonElement webFree) && webFree.ValueKind == JsonValueKind.True }
+                ? new AiAssistantSettings(
+                    aiJson.GetProperty("assistant").GetString()!,
+                    AiAssistantSettings.StoredMode(aiJson.GetProperty("mode").GetString()),
+                    aiJson.TryGetProperty("linkedAccount", out JsonElement account) ? account.GetString() : null,
+                    ReadOptional(aiJson, "linkedAt"))
+                {
+                    ExposeTakebankCache = !aiJson.TryGetProperty("exposeTakebankCache", out JsonElement expose) || expose.GetBoolean(),
+                }
                 : AiAssistantSettings.Default;
             FaerRoutes faer = settings.TryGetProperty("faer", out JsonElement faerJson)
                 ? new FaerRoutes(faerJson.GetProperty("song").GetString()!, faerJson.GetProperty("voice").GetString()!, faerJson.GetProperty("separation").GetString()!)
@@ -609,6 +698,12 @@ public static class ProjectFile
                     SafePluginMode = settings.TryGetProperty("safePluginMode", out JsonElement safeJson) && safeJson.ValueKind == JsonValueKind.True,
                     PluginKeys = ProjectPluginKeys.Known(
                         settings.TryGetProperty("pluginKeys", out JsonElement keysJson) && keysJson.ValueKind == JsonValueKind.String ? keysJson.GetString() : null),
+                    ManyLines = ProjectManyLines.Known(
+                        settings.TryGetProperty("manyLines", out JsonElement manyJson) && manyJson.ValueKind == JsonValueKind.String ? manyJson.GetString() : null),
+                    BlockWaves = ProjectBlockWaves.Known(
+                        settings.TryGetProperty("blockWaves", out JsonElement wavesJson) && wavesJson.ValueKind == JsonValueKind.String ? wavesJson.GetString() : null),
+                    ManyLinesFrom = ProjectManyLines.KnownFrom(
+                        settings.TryGetProperty("manyLinesFrom", out JsonElement fromJson) && fromJson.ValueKind == JsonValueKind.Number && fromJson.TryGetInt32(out int from) ? from : null),
                     Unknown = UnknownOf(settings, KnownSettings),
                     BuildParallelism = buildParallelism,
                 })

@@ -14,7 +14,7 @@ public sealed partial class SongDocument
 
     // a view with the lane on top of it
     private DockPanel WithTempoLane<TView>(TView view)
-        where TView : FrameworkElement, IBarView
+        where TView : FrameworkElement, IBarView, IRowScroll
     {
         TempoLane lane = new(view)
         {
@@ -31,7 +31,7 @@ public sealed partial class SongDocument
         DockPanel page = new() { LastChildFill = true };
         DockPanel.SetDock(lane, Dock.Top);
         page.Children.Add(lane);
-        page.Children.Add(view);
+        page.Children.Add(RowScrollBar.Beside(view));
         return page;
     }
 
@@ -41,6 +41,22 @@ public sealed partial class SongDocument
     private void ShowTempoLanes(AmpleDocument doc)
     {
         foreach (TempoLane lane in tempoLanes) lane.Show(doc.Project, doc.Spec ?? session.Spec);
+        ShowTempoRow();
+    }
+
+    private bool tempoAsked;
+
+    /// <summary>Shows the tempo changes above the arrangement, as the menu of the tempo asks. AMPLE Metal keeps the row away from a song that has none.</summary>
+    internal void AskTempoRow()
+    {
+        tempoAsked = true;
+        ShowTempoRow();
+    }
+
+    private void ShowTempoRow()
+    {
+        if (!StudioMaterials.On || tempoLanes.Count == 0) return;
+        tempoLanes[0].Visibility = tempoAsked || tempoLanes[0].Chips.Any(c => c.Item.Entry is not null) ? Visibility.Visible : Visibility.Collapsed;
     }
 
     private void FollowTempoLanes()

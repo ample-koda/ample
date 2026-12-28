@@ -11,7 +11,6 @@ namespace Ample.Serendipity.Tests;
 /// The fader knob of a bus and a mixer in the native mixer (after #2174): it writes <c>fader 42.19 %</c> through the mixer's write, a wheel turn is one write,
 /// a reset writes the default, the hover text gives the level from the build's rule, and a curve or a control makes it read-only.
 /// </summary>
-[Collection(FlakyUnderLoad.Name)]
 public sealed class MixerFaderKnobTests
 {
     private const string Song = """
@@ -222,6 +221,33 @@ public sealed class MixerFaderKnobTests
             win.PreviewKeyDown -= global;
         }
     }
+
+    [Fact]
+    public void Escape_with_a_list_open_closes_the_list_and_is_not_the_global_stop() => OnSta(() =>
+    {
+        System.Windows.Controls.ComboBox list = new() { Items = { "one", "two" }, SelectedIndex = 0, Width = 120 };
+        System.Windows.Window win = new() { Content = list, SizeToContent = System.Windows.SizeToContent.WidthAndHeight, ShowActivated = false };
+        win.Show();
+        try
+        {
+            win.UpdateLayout();
+            int stops = 0;
+            bool Stop() { stops++; return true; }
+            list.IsDropDownOpen = true;
+            Assert.True(list.IsDropDownOpen);
+            Assert.False(DragEscape.Route(System.Windows.Input.Key.Escape, list, Stop));
+            Assert.Equal(0, stops);
+            Assert.True(DragEscape.Route(System.Windows.Input.Key.F5, list, Stop));   // other keys go on as before
+            list.IsDropDownOpen = false;
+            Assert.True(DragEscape.Route(System.Windows.Input.Key.Escape, list, Stop));
+            Assert.Equal(2, stops);
+            Assert.False(DragEscape.Route(System.Windows.Input.Key.Escape, new System.Windows.Controls.Menu(), Stop));
+        }
+        finally
+        {
+            win.Close();
+        }
+    });
 
     [Theory]
     [InlineData("knob", 88 + 22, 54)]   // the Fader knob of the bus strip (second strip)

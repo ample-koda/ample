@@ -76,9 +76,18 @@ internal static class SideTabs
 
     private static void Apply(DockingManager dock, ResourceDictionary look)
     {
+        if (StudioMaterials.On) DressEdges(dock);
         foreach (LayoutAnchorablePaneControl pane in Panes(dock))
         {
             if (pane.Model is not { } model) continue;
+            if (StudioMaterials.On)
+            {
+                // AMPLE Metal has the names of the panels under them, at the left and at the right as in the middle
+                if (!ReferenceEquals(pane.ItemContainerStyle, look["UnderTab"])) pane.ItemContainerStyle = (Style)look["UnderTab"];
+                if (Inside<AnchorablePaneTabPanel>(pane) is { } names) names.Background = StudioMaterials.TabStrip;
+                continue;
+            }
+
             bool left = IsLeft(model);
             if (left == (pane.TabStripPlacement == Dock.Left)) continue;
             if (left)
@@ -95,6 +104,29 @@ internal static class SideTabs
                 pane.ClearValue(TabControl.TabStripPlacementProperty);
             }
         }
+    }
+
+    // the strips of the hidden panels along the edges; a strip without a panel has no size
+    private static void DressEdges(DockingManager dock)
+    {
+        foreach (LayoutAnchorSideControl? side in new[] { dock.LeftSidePanel, dock.RightSidePanel, dock.TopSidePanel, dock.BottomSidePanel })
+        {
+            if (side is null || Inside<StackPanel>(side) is not { } names) continue;
+            // the plate is made for a low strip: a tall one would show it again and again
+            names.Background = side == dock.TopSidePanel || side == dock.BottomSidePanel ? StudioMaterials.TabStrip : StudioMaterials.QuietBack;
+        }
+    }
+
+    private static T? Inside<T>(DependencyObject root)
+        where T : DependencyObject
+    {
+        for (int i = 0; i < VisualTreeHelper.GetChildrenCount(root); i++)
+        {
+            DependencyObject child = VisualTreeHelper.GetChild(root, i);
+            if ((child as T ?? Inside<T>(child)) is { } found) return found;
+        }
+
+        return null;
     }
 
     // the panes under the docking manager; what is inside a pane (a big board) is not walked

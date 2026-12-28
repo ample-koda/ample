@@ -26,6 +26,7 @@ public static partial class SettingsCatalog
                 (s, v) => WorkflowRules.Set(s, text.Key, (string)v, StudioBehaviour.Current))
             {
                 Choices = () => [.. text.Values],
+                Behaviour = text.Key,
             };
         }
     }

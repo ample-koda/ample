@@ -7,6 +7,7 @@ import {
   numberOf, exactOf,
 } from './stk-core.mjs';
 import { MANDOLIN_RAW } from './stk-rawwaves.mjs';
+import { SOUND_LEGACY } from '../sound-words.mjs';
 
 const inRange = (v) => v >= 0.0 && v <= 128.0;
 
@@ -14,6 +15,9 @@ const inRange = (v) => v >= 0.0 && v <= 128.0;
 // the jet of the flute pulls the note 24 cents and a quarter sample up (2^(-24/1200) as a literal, so both runtimes read the same double); the open tonehole
 // of blowhole (the default) takes 7.56 samples off the period.
 export const FLUTE_RATIO = 0.9833884619739165, FLUTE_SAMPLES = 0.3, BLOWHOLE_OPEN = 7.56;
+
+// how far a note is on the way from g5 to e6, 0 to 1 (StkFlute.HighOf)
+const highOf = (f) => Math.min(1.0, Math.max(0.0, (f - 783.991) / (1318.510 - 783.991)));
 
 export class Flute {
   constructor(rate, random, lowest = 8.0) {
@@ -35,6 +39,7 @@ export class Flute {
     this.tuneTable = null; this.attackSamples = 0; this.noiseDelaySamples = 0; this.noiseAge = 0;
     this.speakReflection = 0.0; this.speakSamples = 0; this.speakAge = 0; this.dampNow = 1.0; this.blowToSustain = false;
     this.primeLevel = 0.0; this.primePeriod = 1.0; this.primeAge = 0; this.primeLength = 0;
+    this.highBreath = 1.0; this.highReflection = 0.0; this.highTo = 0.0; this.highNow = 0.0;   // HighNotes: from g5 to e6
     this.legato = false; this.glideSamples = 0; this.glideLeft = 0; this.boreNow = 0; this.jetNow = 0; this.boreTo = 0; this.jetTo = 0; this.boreStep = 0; this.jetStep = 0;
     this.jetDelay.clear(); this.boreDelay.clear(); this.filter.clear(); this.dcBlock.clear();
     this.setFrequency(220.0);
@@ -78,8 +83,8 @@ export class Flute {
   stopBlowing(rate) { if (rate < 0.0) return; this.adsr.setReleaseRate(rate); this.adsr.keyOff(); }
   setPressure(v) { this.adsr.setTarget(v); }
   setVibratoFrequency(hz) { this.vibrato.setFrequency(hz); }
-  noteOn(f, amplitude) { this.setFrequency(f); this.released = false; if (this.legato && this.adsr.value > 0.0) { this.adsr.hold(); return; }
-    this.noiseAge = 0; this.speakAge = 0;
+  noteOn(f, amplitude) { this.setFrequency(f); this.highTo = highOf(f); this.released = false; if (this.legato && this.adsr.value > 0.0) { this.adsr.hold(); return; }
+    this.highNow = this.highTo; this.noiseAge = 0; this.speakAge = 0;
     // a triangle wave at the note's period goes into the bore over two bore lengths, so a weak setting starts at once (primeLevel; 0: none)
     if (this.primeLevel > 0.0) { this.primePeriod = this.sampleRate / f; this.primeLength = Math.ceil(2.0 * this.boreDelayValue); this.primeAge = 0; }
     this.startBlowing(1.1 + (amplitude * 0.20), this.attackSamples > 0 ? 1.0 / this.attackSamples : amplitude * 0.02);
@@ -112,16 +117,21 @@ export class Flute {
       if (this.noiseAge < Math.max(2 * this.noiseDelaySamples, this.noiseFadeSamples)) this.noiseAge++;
     }
     let breath = this.maxPressure * (this.adsr.run(), this.adsr.out);
+    this.highNow += (this.highTo - this.highNow) * 0.005;   // a legato step moves there in about 5 ms
+    breath *= 1.0 + (this.highNow * (this.highBreath - 1.0));
     breath += breath * ((this.noiseGain * noiseWeight * (this.random.noiseRun(), this.random.out)) + (this.vibratoGain * (this.vibrato.run(), this.vibrato.out)));
     let temp = -(this.filter.in = this.boreDelay.last, this.filter.run(), this.filter.out);
     if (this.chuckLoop) temp = (this.dcBlock.in = temp, this.dcBlock.run(), this.dcBlock.out);
     // the factor on the reflections moves to releaseDamp after a note-off by 0.005 of the way per sample (about 5 ms), so a note-off one sample before
     // the next note-on (rounded note ends) puts no step into the loop
     this.dampNow += ((this.released ? this.releaseDamp : 1.0) - this.dampNow) * 0.005;
-    const damp = this.dampNow;
-    let reflection = this.jetReflection;
+    let damp = this.dampNow;
+    const jetNow = this.jetReflection + (this.highNow * this.highReflection);
+    let reflection = jetNow;
+    // after a note-off the two reflections add up to what they do on a low note
+    if (this.released && this.highReflection > 0.0) damp *= (this.jetReflection + this.endReflection) / (jetNow + this.endReflection);
     if (this.speakAge < this.speakSamples) {
-      reflection += (this.speakReflection - this.jetReflection) * (1.0 - (this.speakAge / this.speakSamples));
+      reflection += (this.speakReflection - jetNow) * (1.0 - (this.speakAge / this.speakSamples));
       this.speakAge++;
     }
     let pd = breath - (reflection * damp * temp);
@@ -1016,6 +1026,8 @@ const TUNING_9 = [
   466.164, -20.0, 523.251, -17.0, 587.330, -13.0, 659.255, -10.0, 739.989, -7.0,
   830.609, -5.0, 932.328, -2.0, 1046.502, 0.0, 1174.659, 3.0, 1318.510, -30.0,
 ];
+// from ample 4 on (HighNotes): the -30 cents at e6 were measured on a note without a tone
+const TUNING_9_HELD = [...TUNING_9.slice(0, -1), 0.0];
 const TUNING_3 = [
   261.626, 8.0, 293.665, 9.0, 329.628, 13.0, 369.994, 16.0, 415.305, 18.0,
   466.164, 21.0, 523.251, 23.0, 587.330, 24.0, 659.255, 25.0, 739.989, 26.0,
@@ -1035,11 +1047,12 @@ export const FLUTE_PRESETS = {
 };
 
 // true when the name is a flute preset (then set on the flute)
-function flutePreset(name, f, rate) {
+function flutePreset(name, f, rate, highNotes) {
   const p = Object.hasOwn(FLUTE_PRESETS, name) ? FLUTE_PRESETS[name] : null;
   if (!p) return false;
   f.setJetDelay(p[0]); f.setJetReflection(p[1]); f.setEndReflection(p[2]); f.noiseGain = p[3] * 0.4 * p[7]; f.setVibratoFrequency(p[4]); f.vibratoGain = p[5] * 0.4;
-  f.setBreathSustain(p[6]); f.noiseFadeSamples = Math.round(p[8] * rate / 1000.0); f.tuneTable = p[9]; f.outputTrim = p[10];
+  if (highNotes && (name === 'velvet' || name === 'velvet-pure')) { f.highBreath = 1.25; f.highReflection = 0.3; }   // measured (HighNotes)
+  f.setBreathSustain(p[6]); f.noiseFadeSamples = Math.round(p[8] * rate / 1000.0); f.tuneTable = highNotes && p[9] === TUNING_9 ? TUNING_9_HELD : p[9]; f.outputTrim = p[10];
   if (p[11] > 0.0) {
     f.speakReflection = p[11]; f.speakSamples = Math.round(60.0 * rate / 1000.0); f.blowToSustain = true; f.primeLevel = 0.4;
   }
@@ -1091,7 +1104,7 @@ export function addGroup1(models) {
   add('flute', (text, rate, random) => {
     const f = new Flute(rate, random);
     // with a preset every written value is applied, its default and 0 ms too; without one a written default leaves the STK flute (ample 1 and 2)
-    const all = flutePreset(text('preset'), f, rate);
+    const all = flutePreset(text('preset'), f, rate, text('high-notes') !== SOUND_LEGACY);
     jet(text, f, all);
     cc(text, 'jet-reflection', D['jet-reflection'], (v) => f.setJetReflection(v), all);
     cc(text, 'end-reflection', D['end-reflection'], (v) => f.setEndReflection(v), all);

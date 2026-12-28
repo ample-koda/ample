@@ -83,7 +83,8 @@ internal sealed class PreciseWait : IDisposable
         nint handle = CreateWaitableTimerExW(0, 0, HighResolutionFlag, TimerAllAccess);
         if (handle == 0) return false;
         using TimerHandle probe = new(handle);
-        using ManualResetEventSlim never = new(false);
+        // the wait it falls back to (WaitOne in Wait), not one that looks like it: ManualResetEventSlim.Wait(1) can end at once, or take 200 ms on a busy machine (#2570)
+        using AutoResetEvent never = new(false);
         double[] timed = new double[Probes];
         double[] plain = new double[Probes];
         for (int i = 0; i < Probes; i++)
@@ -94,7 +95,7 @@ internal sealed class PreciseWait : IDisposable
             probe.WaitOne();
             timed[i] = Stopwatch.GetElapsedTime(began).TotalMilliseconds;
             began = Stopwatch.GetTimestamp();
-            never.Wait(1);
+            never.WaitOne(1);
             plain[i] = Stopwatch.GetElapsedTime(began).TotalMilliseconds;
         }
 

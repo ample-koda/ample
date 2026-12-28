@@ -40,7 +40,7 @@ internal static class AudioCut
 
     /// <summary>The weight of the incoming side at fraction t (0..1) of the overlap; the outgoing side is the matching mirror (equal-power: sin and cos, the others: one minus).
     /// The maths follow the block's math word (#2515).</summary>
-    private static (double In, double Out) Weights(FadeCurve curve, double t, SampleMath m) => curve switch
+    internal static (double In, double Out) Weights(FadeCurve curve, double t, SampleMath m) => curve switch
     {
         FadeCurve.Linear => (t, 1 - t),
         FadeCurve.Cosine => ((1 - m.Cos(Math.PI * t)) / 2, (1 + m.Cos(Math.PI * t)) / 2),
@@ -65,7 +65,7 @@ internal static class AudioCut
         return samples < 0 ? null : (int)Math.Round(samples);
     }
 
-    private static short Blend(short outgoing, short incoming, (double In, double Out) w) => (short)Math.Clamp((int)Math.Round(outgoing * w.Out + incoming * w.In), short.MinValue, short.MaxValue);
+    internal static short Blend(short outgoing, short incoming, (double In, double Out) w) => (short)Math.Clamp((int)Math.Round(outgoing * w.Out + incoming * w.In), short.MinValue, short.MaxValue);
 
     /// <summary>
     /// Samples at the places offset, offset + 1 and so on (relative to the start of the stretch): silence beyond its end, or repeating it when loop is set. Looping: the first pass plays plain (nothing came before it);

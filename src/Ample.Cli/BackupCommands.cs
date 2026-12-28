@@ -53,6 +53,7 @@ internal static class BackupCommands
             using (project)
             {
                 BackupReport r = new BackupStore(parse.GetValue(createTarget)!, Clock).Create(path, project.Manifest.Id, project.Manifest.Name, !parse.GetValue(noTakes), token);
+                BackupPolicy.Choose(Ample.Storage.Library.Library.DefaultHome(), parse.GetValue(createTarget)!);
                 BackupPolicy.Remember(path, Path.GetFullPath(parse.GetValue(createTarget)!), r.Id, Clock.UtcNow);
                 output.WriteLine($"Backup {r.Id}: {r.Files} files, {r.TotalBytes.ToString(CultureInfo.InvariantCulture)} bytes, {r.NewObjects} new stored file(s) ({r.NewBytes.ToString(CultureInfo.InvariantCulture)} bytes), {r.Milliseconds} ms");
                 foreach (string link in r.LinksLeftOut) output.WriteLine($"Not in the backup (a link that leads out of the project): {link}");
@@ -140,6 +141,7 @@ internal static class BackupCommands
             (OpenProject project, string path) = await OpenAsync(parse.GetValue(policyProject), false, token);
             using (project)
             {
+                BackupPolicy.Choose(Ample.Storage.Library.Library.DefaultHome(), parse.GetValue(policyTarget)!);
                 BackupPolicy.SetAuto(path, Path.GetFullPath(parse.GetValue(policyTarget)!), string.Equals(parse.GetValue(auto), "on", StringComparison.OrdinalIgnoreCase));
                 output.WriteLine($"Backup before dangerous acts: {parse.GetValue(auto)}; target {Path.GetFullPath(parse.GetValue(policyTarget)!)}");
             }
@@ -195,6 +197,8 @@ internal static class BackupCommands
         {
             BackupManifest m = Archive.Import(parse.GetValue(file)!, parse.GetValue(folder)!, parse.GetValue(newId));
             output.WriteLine($"Imported {Archive.Describe(m)} into {Path.GetFullPath(parse.GetValue(folder)!)}");
+            int git = m.Entries.Count(e => Ample.Audio.IO.SteeringFiles.IsGit(e.Path));
+            if (git > 0) output.WriteLine($"Left out: {git.ToString(CultureInfo.InvariantCulture)} file(s) of .git. The settings and hooks of git can start programs, so an import never brings them.");
             return Task.FromResult(0);
         }));
         return import;

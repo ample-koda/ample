@@ -75,7 +75,7 @@ test('delay 2.0: a frozen echo is held without fading, also with a count and wit
   }
 });
 
-// the taps section (laws L1-L3 of plan/flp-import/knowledge.md), twin of DelayTwoTests
+// the taps section (laws L1-L3), twin of DelayTwoTests
 test('delay 2.0 taps: exactly count echoes, each gain-step below the one before', async () => {
   const out = await run({ sampleRate: 1000, channels: impulse(60, 0) }, { time: '10 ms', mix: '100', $sections: 'taps { count 3  gain-step -6.3 dB }' });
   const g = 10 ** (-6.3 / 20), left = [...out.channels[0]].map((v, i) => [i, v]).filter(([, v]) => v !== 0);

@@ -5,6 +5,15 @@ namespace Ample.Serendipity.Tests;
 public sealed class MelodyTextTests
 {
     [Fact]
+    public void A_bar_line_takes_no_time_and_a_typo_is_still_a_problem()
+    {
+        Melody m = MelodyText.ParseMelody("c4:4 | d4:4");
+        Assert.True(m.Ok);
+        Assert.Equal(4, m.Notes[1].At);
+        Assert.False(MelodyText.ParseMelody("c4:1 c:1").Ok);
+    }
+
+    [Fact]
     public void A_melody_is_read_with_its_rests_marks_and_velocities_and_written_back_the_same()
     {
         const string Text = "\"mp c4:1 d4:1 e4:2 r:1 g4:0.5 a4:0.5 ff c5:4:110 r:2\"";

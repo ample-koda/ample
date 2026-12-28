@@ -112,6 +112,20 @@ public static class AmpleVersions
     /// </summary>
     public const int CurveCallSpaceFrom = 4;
 
+    /// <summary>
+    /// The first version where the note language counts bars of the song's meter in a helper, a constant or a sum: 3 beats in 3/4 and 6/8, for a length (<c>4bars</c>), a step
+    /// and the span of notes. Ample 3 and older counted every such bar as 4 beats, while <c>shift(4bars)</c> written in a clip already used the meter; they keep that, and
+    /// <c>helper-bars ample-legacy-v0.3.2</c> keeps it in a clip of ample 4 (<see cref="HelperBars"/>).
+    /// </summary>
+    public const int HelperBarsMeterFrom = 4;
+
+    /// <summary>
+    /// The first version where a lone <c>|</c> in the melody of a midi-clip is a bar line that takes no time, and any other word that is not a note, a rest or a dynamic
+    /// marker is the error <c>AMP1158</c>. Ample 3 and older read such a word as a rest of one beat without a message; they keep that sound and get the warning <c>AMP1160</c>.
+    /// <see cref="ClipShorthand.WordKind"/> holds the rule.
+    /// </summary>
+    public const int BarLineFrom = 4;
+
     /// <summary>The word after takes float that keeps the float takes of ample 2 (four blocks) in an ample 3 song; the last release that had them is v0.2.2.</summary>
     public const string LegacyFloat = "ample-legacy-v0.2.2";
 
@@ -323,6 +337,18 @@ public static class AmpleVersions
             LoopCount.KeepLegacy) { Choice = true, Key = "LoopCount.ExactFrom", InText = LoopCount.MayBeIn },
         new UpgradeStep(
             3,
+            "The offset of an import-audio block waits before the sound for every file in ample 4, and the file begins at the first written placement; for a WAV of 24 bits or more ample 3 "
+            + "counted both the other way, so offset 1 s cut a second off the file: the step writes " + FileStart.Parameter + " " + FileStart.Legacy + " into every such block that says nothing",
+            FileStart.Types,
+            FileStart.KeepLegacy) { Choice = true, Key = "FileStart.ExactFrom", InText = FileStart.MayBeIn },
+        new UpgradeStep(
+            3,
+            "A delay, reverb, convolution or galactic without a placement rings out after the sound that feeds it ends in ample 4; the build of ample 3 cut it off at the last bar of "
+            + "that sound: the step writes " + EchoRing.Parameter + " " + EchoRing.Legacy + " into every such block that says nothing",
+            EchoRing.Types,
+            EchoRing.KeepLegacy) { Song = EchoRing.KeepLegacy, Choice = true, Key = "EchoRing.RingsFrom", InText = EchoRing.MayBeIn },
+        new UpgradeStep(
+            3,
             "The bend of a note over a bar line (tied pieces with the same ;bend=) is one glide over the whole note in ample 4; ample 3 began it again at the bar line. The bend "
             + "of a note of a midi-clip lies on its note in every meter in ample 4; ample 3 counted four quarters in every bar for it: the step writes " + TiedBends.Parameter + " "
             + TiedBends.Legacy + " into every midi-clip and sequencer that may hold a tied note with a bend, and outside 4/4 into every midi-clip that may hold a bend, and says nothing",
@@ -356,7 +382,124 @@ public static class AmpleVersions
             InText = ClipLevels.MayHaveDrawn,
             NewSoundSong = ClipLevels.WithoutUnusable,
         },
+        new UpgradeStep(
+            3,
+            "The notes of a midi-clip that a helper, a constant or a sum works out (shift(2 * 4bars), a helper with bars(2..=2)) are counted in bars of the song's meter in ample 4; "
+            + "ample 3 counted four beats a bar there in every meter: outside 4/4 the step writes " + HelperBars.Parameter + " " + HelperBars.Legacy + " into every such clip that says nothing",
+            HelperBars.Types,
+            HelperBars.KeepLegacy) { Song = HelperBars.KeepLegacy, Choice = true, Key = "AmpleVersions.HelperBarsMeterFrom", InText = HelperBars.MayBeIn },
+        new UpgradeStep(
+            3,
+            "A chord symbol of a midi-clip builds its whole chord in ample 4 (Cmaj9, Gm11, D7sus4, C13, Ab5); ample 3 knew the qualities up to 9 and played any other "
+            + "as a triad, and a quality that starts with m as minor (Cmaj9 played C Eb G): the step writes " + ClipChords.Parameter + " " + ClipChords.Legacy
+            + " into every midi-clip whose chords the two readings play differently",
+            ClipChords.Types,
+            ClipChords.KeepLegacy)
+        {
+            Song = ClipChords.KeepLegacy,
+            Choice = true,
+            Key = "ClipChords.FullFrom",
+            Question = ClipChords.Question,
+            InText = ClipChords.MayBeIn,
+        },
+        new UpgradeStep(
+            3,
+            "A lone | in a melody is a bar line that takes no time in ample 4; ample 3 read it as a rest of one beat: the step writes r for it",
+            ClipType,
+            KeepBarLineRest) { Choice = true, Key = "AmpleVersions.BarLineFrom", InText = MayHaveBarLine },
+        new UpgradeStep(
+            3,
+            "A delay with sections keeps a long time in ample 4; ample 3 worked a time above 486.95 ms out wrongly and echoed after another time: "
+            + "the step writes " + DelayTime.Parameter + " " + DelayTime.Legacy + " into every such block that says nothing",
+            DelayTime.Word.Types,
+            DelayTime.Word.KeepLegacy) { Song = DelayTime.Word.KeepLegacy, Choice = true, Key = "DelayTime.ExactFrom", InText = DelayTime.Word.MayBeIn },
+        new UpgradeStep(
+            3,
+            "A block without a placement and without bars lasts as long as what it holds in ample 4 when that is more than 8 bars; ample 3 cut it at 8 bars: "
+            + "the step writes " + OpenLength.Parameter + " " + OpenLength.Legacy + " into every such block that says nothing",
+            OpenLength.Word.Types,
+            OpenLength.Word.KeepLegacy) { Song = OpenLength.Word.KeepLegacy, Choice = true, Key = "OpenLength.FollowsFrom", InText = OpenLength.Word.MayBeIn },
+        new UpgradeStep(
+            3,
+            "The note steps repeat, shift and bars keep to the bar lines of a song that changes its meter in ample 4, and every pass of a repeat strikes its tied notes again; "
+            + "ample 3 took every bar as long as the first: the step writes " + NoteSteps.Parameter + " " + NoteSteps.Legacy + " into every clip where that is heard",
+            NoteSteps.Word.Types,
+            NoteSteps.Word.KeepLegacy) { Song = NoteSteps.Word.KeepLegacy, Choice = true, Key = "NoteSteps.ExactFrom", InText = NoteSteps.Word.MayBeIn },
+        new UpgradeStep(
+            3,
+            "A gate and a limiter without sections listen to the sound on their key in ample 4; ample 3 left it out: "
+            + "the step writes " + KeyInput.Parameter + " " + KeyInput.Legacy + " into every such block with a key",
+            KeyInput.Word.Types,
+            KeyInput.Word.KeepLegacy) { Song = KeyInput.Word.KeepLegacy, Choice = true, Key = "KeyInput.UsedFrom", InText = KeyInput.Word.MayBeIn },
+        new UpgradeStep(
+            3,
+            "The steps of a chop lie on the beats of the song in ample 4, also where the tempo or the meter changes; in ample 3 all steps were as long as the first: "
+            + "the step writes " + StepGrid.Parameter + " " + StepGrid.Legacy + " into every chop where that is heard",
+            StepGrid.Word.Types,
+            StepGrid.Word.KeepLegacy) { Song = StepGrid.Word.KeepLegacy, Choice = true, Key = "StepGrid.BeatFrom", InText = StepGrid.Word.MayBeIn },
+        new UpgradeStep(
+            3,
+            "A width with an expression over a control follows it in ample 4; ample 3 played the first number of the text: "
+            + "the step writes " + WidthControl.Parameter + " " + WidthControl.Legacy + " into every such block",
+            WidthControl.Word.Types,
+            WidthControl.Word.KeepLegacy) { Song = WidthControl.Word.KeepLegacy, Choice = true, Key = "WidthControl.FollowsFrom", InText = WidthControl.Word.MayBeIn },
+        new UpgradeStep(
+            3,
+            "A note of a melody that is longer than what is left of its bar sounds as long as it says in ample 4; ample 3 stopped it at the bar line: "
+            + "the step writes " + LongNotes.Parameter + " " + LongNotes.Legacy + " into every clip with such a note",
+            LongNotes.Word.Types,
+            LongNotes.Word.KeepLegacy) { Song = LongNotes.Word.KeepLegacy, Choice = true, Key = "LongNotes.FullFrom", InText = LongNotes.Word.MayBeIn },
+        new UpgradeStep(
+            3,
+            "Every note of a modal block dies out in ample 4; in ample 3 a few high notes with a few geometries kept a tone near 10 kHz: "
+            + "the step writes " + BowLoop.Parameter + " " + BowLoop.Legacy + " into every block of the modal model that says nothing",
+            BowLoop.Word.Types,
+            BowLoop.Word.KeepLegacy) { Song = BowLoop.Word.KeepLegacy, Choice = true, Key = "BowLoop.SteadyFrom", InText = BowLoop.Word.MayBeIn },
+        new UpgradeStep(
+            3,
+            "The flute presets velvet and velvet-pure hold their notes above g5 in ample 4; in ample 3 a held note there lost its tone: "
+            + "the step writes " + HighNotes.Parameter + " " + HighNotes.Legacy + " into every such block that says nothing",
+            HighNotes.Word.Types,
+            HighNotes.Word.KeepLegacy) { Song = HighNotes.Word.KeepLegacy, Choice = true, Key = "HighNotes.HeldFrom", InText = HighNotes.Word.MayBeIn },
+        new UpgradeStep(
+            3,
+            "The built-in tones of a sequencer are 6 dB softer in ample 4, so a loud note stays below full scale: "
+            + "the step writes " + ToneLevel.Parameter + " " + ToneLevel.Legacy + " into every sequencer that may have such a channel",
+            ToneLevel.Word.Types,
+            ToneLevel.Word.KeepLegacy) { Song = ToneLevel.Word.KeepLegacy, Choice = true, Key = "ToneLevel.HeadroomFrom", InText = ToneLevel.Word.MayBeIn },
+        new UpgradeStep(
+            3,
+            "An instrument that plays to the last bar of a song with tail on sounds on with its release in ample 4; ample 3 stopped it at the bar line: "
+            + "the step writes " + LastNotes.Parameter + " " + LastNotes.Legacy + " into the master",
+            LastNotes.Word.Types,
+            LastNotes.Word.KeepLegacy) { Song = LastNotes.Word.KeepLegacy, Choice = true, Key = "LastNotes.RingsFrom", InText = LastNotes.Word.MayBeIn },
+        new UpgradeStep(
+            3,
+            "The free LFOs, oscillators and operators of a synth and a sampler count from bar 1 of the song in ample 4; ample 3 counted from the first bar of the block: "
+            + "the step writes " + FreePhase.Parameter + " " + FreePhase.Legacy + " into every such block that does not begin in bar 1",
+            FreePhase.Word.Types,
+            FreePhase.Word.KeepLegacy) { Song = FreePhase.Word.KeepLegacy, Choice = true, Key = "FreePhase.SongFrom", InText = FreePhase.Word.MayBeIn },
+        new UpgradeStep(
+            3,
+            "A build of ample 4 tells a CLAP plugin that it renders, and the plugin may take the time for a better sound; ample 3 told it nothing: "
+            + "the step writes " + ClapRender.Parameter + " " + ClapRender.Legacy + " into every block with a CLAP plugin",
+            ClapRender.Word.Types,
+            ClapRender.Word.KeepLegacy) { Song = ClapRender.Word.KeepLegacy, Choice = true, Key = "ClapRender.OfflineFrom", InText = ClapRender.Word.MayBeIn },
+        new UpgradeStep(
+            3,
+            "The note_offset and octave_offset in the <control> of an SFZ file move its keys in ample 4; ample 3 left the keys where they are written: "
+            + "the step writes " + SfzKeys.Parameter + " " + SfzKeys.Legacy + " into every block that plays a file with such an offset",
+            SfzKeys.Word.Types,
+            SfzKeys.Word.KeepLegacy) { Song = SfzKeys.Word.KeepLegacy, Choice = true, Key = "SfzKeys.ControlFrom", InText = SfzKeys.MayBeIn },
     ];
+
+    // a melody line with a | that is not the pipe of a note pipeline (|>)
+    private static bool MayHaveBarLine(IReadOnlyList<string> lines) =>
+        lines.Any(l => l.Contains("melody", StringComparison.Ordinal) && l.Replace("|>", string.Empty, StringComparison.Ordinal).Contains('|', StringComparison.Ordinal));
+
+    // ample 3 -> 4: a | in a melody sounded as a rest of one beat; it is a bar line now, so the old song gets the rest it played
+    private static BlockNode KeepBarLineRest(BlockNode b) =>
+        b.Type != "midi-clip" ? b : WithValues(b, p => p.Name == "melody" && ClipShorthand.MelodyWords(p.Value).Contains("|") ? ClipShorthand.BarLinesAsRests(p.Value) : p.Value);
 
     // ample 3 -> 4: a block of FloatInputTypes without sections and without its own takes keeps the v0.3.0 rule (a sectioned block was float by type already)
     private static BlockNode KeepFloatByInput(BlockNode b) =>
@@ -648,9 +791,10 @@ public static class AmpleVersions
     /// <param name="setShift">What a host that knows the project says about a set value (see <see cref="SongFacts.SetShift"/>).</param>
     /// <param name="newSound">The blocks whose author took the new sound of a sound choice (the migration reads the old song as it writes it); null for none: every block keeps its sound.</param>
     /// <param name="sequenceBends">What a host that knows the project says about the notes of a sequencer (see <see cref="SongFacts.SequenceBends"/>).</param>
+    /// <param name="sfzOffsets">What a host that knows the project says about the SFZ files of a block (see <see cref="SongFacts.SfzOffsets"/>).</param>
     /// <param name="asWritten">True for the check of a migration: the blocks as its text has them (<see cref="SongFacts.WritesText"/>). A build leaves it false.</param>
     public static AmpleDocument ForBuild(AmpleDocument doc, IReadOnlyList<UpgradeStep>? steps = null, Func<string, int, int>? setShift = null, Func<BlockNode, bool>? newSound = null,
-        Func<BlockNode, SongFacts, bool?>? sequenceBends = null, bool asWritten = false)
+        Func<BlockNode, SongFacts, bool?>? sequenceBends = null, Func<BlockNode, bool?>? sfzOffsets = null, bool asWritten = false)
     {
         ArgumentNullException.ThrowIfNull(doc);
         if (doc.BlocksVersion is not null) return doc;   // carried already
@@ -665,6 +809,7 @@ public static class AmpleVersions
             SetShift = setShift,
             NewSound = newSound,
             SequenceBends = sequenceBends,
+            SfzOffsets = sfzOffsets,
             WritesText = asWritten,
         };
         bool changed = false;

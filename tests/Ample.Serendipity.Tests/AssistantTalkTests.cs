@@ -9,7 +9,7 @@ public sealed class AssistantTalkTests
     [Fact]
     public void The_talking_tools_become_lines_and_a_folder_is_asked_for()
     {
-        Assert.Equal(("info", "hm"), AssistantTools.Line("ample_thinking", new() { ["thinking"] = "hm" }));
+        Assert.Equal(("thinking", "hm"), AssistantTools.Line("ample_thinking", new() { ["thinking"] = "hm" }));
         Assert.Equal(("assistant", "T\nA"), AssistantTools.Line("ample_answer", new() { ["title"] = "T", ["answer"] = "A" }));
         Assert.Null(AssistantTools.Line("ample_check", []));
 

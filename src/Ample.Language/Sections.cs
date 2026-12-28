@@ -75,6 +75,9 @@ public sealed record SectionOption(
 {
     /// <summary>Gets the units the option takes when it takes more than one kind (<c>"units"</c>, as <see cref="TemplateParameterSpec.Units"/>), or null.</summary>
     public IReadOnlyList<string>? Units { get; init; }
+
+    /// <summary>Gets a value indicating whether a number option also takes a start and an end (<c>"range"</c>: <c>cutoff 2200Hz..190Hz</c>).</summary>
+    public bool Range { get; init; }
 }
 
 /// <summary>One problem found while reading a section: the place (0-based) and an id (the corpus compares ids, the parser turns them into diagnostics).</summary>
@@ -137,21 +140,30 @@ public static partial class Sections
 
     private static SectionNode ReadSection(Cursor at, List<SectionProblem> problems, string parent, int depth)
     {
-        Match header = HeaderPattern().Match(at.Text[at.Column..]);
+        EvaluationAllowance.Read(1 + (parent.Length / 16));
+        (int Length, string Kind, string? Label) header = HeaderAt(at.Text, at.Column);
         SectionNode node = new() { Line = at.Line, Column = at.Column, CloseLine = at.Line, CloseColumn = at.Column };
-        if (!header.Success)
+        if (header.Length == 0)
         {
             problems.Add(new SectionProblem(at.Line, at.Column, "bad-header", "a section starts with its kind, an optional name or number and {, like voice kick {"));
             at.NextLine();
             return node;
         }
 
-        node.Kind = header.Groups[1].Value;
-        node.Label = header.Groups[2].Success ? header.Groups[2].Value : null;
+        node.Kind = header.Kind;
+        node.Label = header.Label;
         string segment = SectionNode.Segment(node.Kind, node.Label);
         node.Path = parent.Length == 0 ? segment : parent + "." + segment;
         at.Column += header.Length;
-        if (depth > MaxDepth) problems.Add(new SectionProblem(node.Line, node.Column, "too-deep", $"sections may be at most {MaxDepth} deep"));
+        if (depth > MaxDepth)
+        {
+            // what is in it is not read: text from outside must never decide how deep this calls itself (the stack of the process ends the whole server)
+            problems.Add(new SectionProblem(node.Line, node.Column, "too-deep", $"sections may be at most {MaxDepth} deep"));
+            SkipToClose(at, node, problems);
+            return node;
+        }
+
+        HashSet<string> sections = new(StringComparer.Ordinal), options = new(StringComparer.Ordinal);
         while (true)
         {
             // between items: spaces, a comment, the end of a line
@@ -163,9 +175,7 @@ public static partial class Sections
 
             if (at.End)
             {
-                problems.Add(new SectionProblem(node.Line, node.Column, "not-closed", $"the section {node.Path} is not closed with }}"));
-                node.CloseLine = at.Line - 1;
-                node.CloseColumn = 0;
+                NotClosed(at, node, problems);
                 return node;
             }
 
@@ -177,11 +187,10 @@ public static partial class Sections
                 return node;
             }
 
-            string rest = at.Text[at.Column..];
-            if (HeaderPattern().IsMatch(rest))
+            if (HeaderAt(at.Text, at.Column).Length > 0)
             {
                 SectionNode child = ReadSection(at, problems, node.Path, depth + 1);
-                if (node.Sections.Any(s => s.Path == child.Path))
+                if (!sections.Add(child.Path))
                 {
                     problems.Add(new SectionProblem(child.Line, child.Column, "duplicate", $"the section {child.Path} is written twice"));
                 }
@@ -190,15 +199,78 @@ public static partial class Sections
                 continue;
             }
 
-            ReadItem(at, node, problems);
+            ReadItem(at, node, problems, options);
         }
     }
+
+    private static void NotClosed(Cursor at, SectionNode node, List<SectionProblem> problems)
+    {
+        problems.Add(new SectionProblem(node.Line, node.Column, "not-closed", $"the section {node.Path} is not closed with }}"));
+        node.CloseLine = at.Line - 1;
+        node.CloseColumn = 0;
+    }
+
+    // from just after the { of a section to just after its }, by counting braces; text in quotes (to the end of its line) and comments do not count
+    private static void SkipToClose(Cursor at, SectionNode node, List<SectionProblem> problems)
+    {
+        int open = 1;
+        for (; !at.End; at.NextLine())
+        {
+            EvaluationAllowance.Read();
+            string text = at.Text;
+            bool quoted = false;
+            for (int i = at.Column; i < text.Length; i++)
+            {
+                char c = text[i];
+                if (c == '"') quoted = !quoted;
+                else if (quoted) continue;
+                else if (c == '#' && (i == 0 || text[i - 1] is ' ' or '\t')) break;
+                else if (c == '{') open++;
+                else if (c == '}' && --open == 0)
+                {
+                    node.CloseLine = at.Line;
+                    node.CloseColumn = i;
+                    at.Column = i + 1;
+                    return;
+                }
+            }
+        }
+
+        NotClosed(at, node, problems);
+    }
+
+    // the header (kind, an optional label and {) that starts at a column, or a length of 0. It is HeaderPattern read by hand: the pattern needs a copy of the rest of the
+    // line for every item, and a long line with many items made that quadratic (issue 3269)
+    private static (int Length, string Kind, string? Label) HeaderAt(string text, int column)
+    {
+        if (column >= text.Length || !char.IsAsciiLetter(text[column])) return default;
+        int i = column + 1;
+        while (i < text.Length && (WordCharacter(text[i]) || text[i] == '-')) i++;
+        int kindEnd = i;
+        while (i < text.Length && text[i] is ' ' or '\t') i++;
+        string? label = null;
+        if (i > kindEnd && i < text.Length && char.IsAsciiLetterOrDigit(text[i]))
+        {
+            int from = i++;
+            while (i < text.Length && (WordCharacter(text[i]) || text[i] is '-' or '.')) i++;
+            label = text[from..i];
+            while (i < text.Length && text[i] is ' ' or '\t') i++;
+        }
+
+        return i < text.Length && text[i] == '{' ? (i + 1 - column, text[column..kindEnd], label) : default;
+    }
+
+    private static bool WordCharacter(char c) => char.IsAscii(c) ? char.IsAsciiLetterOrDigit(c) || c == '_' : WordPattern().IsMatch(c.ToString());
+
+    [GeneratedRegex(@"\A\w\z", RegexOptions.None, matchTimeoutMilliseconds: 1000)]
+    private static partial Regex WordPattern();
 
     // a ; followed by a space, a tab, } or the end of the line ends an option (as it ends a statement of a block); 60:100;tie=1 keeps its ;
     private static bool EndsItem(string text, int i) => text[i] == ';' && (i + 1 >= text.Length || text[i + 1] is ' ' or '\t' or '}' or ';');
 
-    private static void ReadItem(Cursor at, SectionNode node, List<SectionProblem> problems)
+    private static void ReadItem(Cursor at, SectionNode node, List<SectionProblem> problems, HashSet<string> options)
     {
+        EvaluationAllowance.Read();
         string text = at.Text;
         int start = at.Column, i = start;
         while (i < text.Length && (char.IsAsciiLetterOrDigit(text[i]) || text[i] is '-' or '_')) i++;
@@ -240,7 +312,7 @@ public static partial class Sections
             return;
         }
 
-        if (node.Parameters.Any(p => p.Name == name))
+        if (!options.Add(name))
         {
             problems.Add(new SectionProblem(at.Line, start, "duplicate", $"the option {name} of {node.Path} is written twice"));
             return;
@@ -260,6 +332,7 @@ public static partial class Sections
         HashSet<string> seen = new(StringComparer.Ordinal);
         foreach (SectionNode s in sections)
         {
+            EvaluationAllowance.Read(1 + s.Parameters.Count);
             if (!seen.Add(s.Path)) problems.Add(new SectionProblem(s.Line, s.Column, "duplicate", $"the section {s.Path} is written twice"));
             SectionSpec? spec = specs?.FirstOrDefault(x => x.Kind == s.Kind);
             if (spec is null)
@@ -313,6 +386,29 @@ public static partial class Sections
             SectionNode[] same = [.. (sections ?? []).Where(s => s.Kind == spec.Kind)];
             if (spec.Limit is not null && VoiceLimits.Over(spec.Limit, same.Length, project, where) is { } message) over.Add((same[VoiceLimits.Max(spec.Limit, project)], message));
             foreach (SectionNode s in same) over.AddRange(OverLimits(s.Sections, spec.Sections, project, s.Path));
+        }
+
+        return over;
+    }
+
+    /// <summary>
+    /// The sections over a limit of the project when one section more is written in a block: what <see cref="OverLimits(IReadOnlyList{SectionNode}, IReadOnlyList{SectionSpec},
+    /// IReadOnlyDictionary{string, string}?, string)"/> finds in and at that section, without going over the ones before it again.
+    /// </summary>
+    /// <param name="section">The section.</param>
+    /// <param name="place">How many sections of its kind the block has with it.</param>
+    /// <param name="specs">What the template takes.</param>
+    /// <param name="project">The <c>limits</c> of the project settings, or null.</param>
+    /// <param name="where">The block, for the message.</param>
+    /// <returns>The first section past each limit and the sentence.</returns>
+    internal static IReadOnlyList<(SectionNode Section, string Message)> OverLimits(
+        SectionNode section, int place, IReadOnlyList<SectionSpec> specs, IReadOnlyDictionary<string, string>? project, string where)
+    {
+        List<(SectionNode, string)> over = [];
+        foreach (SectionSpec spec in specs.Where(s => s.Kind == section.Kind))
+        {
+            if (spec.Limit is not null && VoiceLimits.Max(spec.Limit, project) == place - 1 && VoiceLimits.Over(spec.Limit, place, project, where) is { } message) over.Add((section, message));
+            over.AddRange(OverLimits(section.Sections, spec.Sections, project, section.Path));
         }
 
         return over;
@@ -460,6 +556,7 @@ public static partial class Sections
                 Text(e, "name"), Text(e, "doc"), kind.Length > 0 ? kind : "text", choices, Text(e, "unit") is { Length: > 0 } unit ? unit : null, Number("min"), Number("max"), defaultText)
             {
                 Units = e.TryGetProperty("units", out System.Text.Json.JsonElement u) && u.ValueKind == System.Text.Json.JsonValueKind.Array ? [.. u.EnumerateArray().Select(x => x.ToString())] : null,
+                Range = e.TryGetProperty("range", out System.Text.Json.JsonElement r) && r.ValueKind == System.Text.Json.JsonValueKind.True,
             });
         }
 

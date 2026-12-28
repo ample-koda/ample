@@ -156,12 +156,16 @@ export class NoteTimeline {
 
   // How high a voice sounds, in cents above MIDI note 0, as if its sample were in tune.
   centsOf(c, v) {
-    let note = this.engine.vi[v + V.Note], c5 = this.engine.vi[v + V.C5], written = (note - this.engine.vi[v + V.Shift] - 1) * 100;
+    // a fade without instruments takes the note of a voice away while it goes on sounding: the last written note is kept beside it
+    let kept = this.engine.vi[v + V.Note], note = kept === 0 ? this.engine.vi[v + V.PanNote] : kept;
+    let c5 = this.engine.vi[v + V.C5], written = (note - this.engine.vi[v + V.Shift] - 1) * 100;
     let now = this.engine.vd[c * W.Size + W.Frequency];
     if (this.engine.vi[v + V.Length] === 0 || this.engine.vi[v + V.Period] === 0 || now <= 0) return Math.min(NoteTimeline.highestCents, Math.max(0,
       written));
     let home = this.engine.score.tuningOf(this.engine.vi[v + V.Instr]) === null ? this.engine.frequencyOf(this.engine.periodOf(note,
       this.engine.vi[v + V.Fine], c5), 0, c5) / 16 : c5 * Engine.centsToRatio((note - 61) * 100);
-    return Math.min(NoteTimeline.highestCents, Math.max(0, written + (Math.floor(1200 * logsLog2(now / home) + 0.5) | 0)));
+    let ratio = now / home;
+    if (!(ratio > 0) || !Number.isFinite(ratio)) return Math.min(NoteTimeline.highestCents, Math.max(0, written));
+    return Math.min(NoteTimeline.highestCents, Math.max(0, written + (Math.floor(1200 * logsLog2(ratio) + 0.5) | 0)));
   }
 }

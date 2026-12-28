@@ -9,7 +9,7 @@ namespace Ample.Serendipity.Playback;
 /// </summary>
 public sealed partial class FuseChainVoice : IAudioVoice
 {
-    private readonly IFuseInput input;
+    private IFuseInput input;   // set when the chain is made, and once more by LastUntil before it plays
     private readonly int channels;
     private readonly int[] ints;
     private readonly int[] outInts;
@@ -129,11 +129,19 @@ public sealed partial class FuseChainVoice : IAudioVoice
     public IReadOnlyList<string> AllSources()
     {
         List<string> all = [];
+        foreach (FuseChainVoice v in Everything()) if (v.SourceBlock is { } source) all.Add(source);
+        return all;
+    }
+
+    // this chain and every chain under it, each once
+    private List<FuseChainVoice> Everything()
+    {
+        List<FuseChainVoice> all = [];
         HashSet<FuseChainVoice> seen = [];
         void Walk(FuseChainVoice v)
         {
             if (!seen.Add(v)) return;
-            if (v.SourceBlock is { } source) all.Add(source);
+            all.Add(v);
             IReadOnlyList<FuseChainVoice> under = v.input switch { IBranched b => b.Voices, SwapInput w => [w.Current], _ => [] };
             foreach (FuseChainVoice u in under) Walk(u);
             if (SharedBranch.Under(v) is { } shared) Walk(shared.Branch);
@@ -303,12 +311,14 @@ public sealed partial class FuseChainVoice : IAudioVoice
         IReadOnlyList<FuseBranch> all = Branches();
         while (true)
         {
-            // the deepest first; a ring above pulls from the rings under it, so a second pass fills those again (Z106: none says RENDER once it plays)
+            // the deepest first; a ring above pulls from the rings under it, so another pass fills those again until a pass finds every ring full
+            // (#2570: it was content with half, so with a late worker a ring was heard half empty after "full")
             bool full = true;
             for (int i = all.Count - 1; i >= 0; i--) full &= all[i].FillUp((int)Math.Max(1, timeoutMs - clock.ElapsedMilliseconds));
             bool still = false;
-            for (int i = 0; i < all.Count; i++) still |= all[i].Filling;
-            if (!full || !still || clock.ElapsedMilliseconds >= timeoutMs) return full;
+            for (int i = 0; i < all.Count; i++) still |= !all[i].IsFull;
+            if (!full || !still) return full;
+            if (clock.ElapsedMilliseconds >= timeoutMs) return false;
         }
     }
 
@@ -403,8 +413,7 @@ public sealed partial class FuseChainVoice : IAudioVoice
 
     private SongRateResampler? resampler;
 
-    /// <inheritdoc/>
-    public bool Render(Span<float> interleaved, int frames)
+    private bool RenderOn(Span<float> interleaved, int frames)
     {
         if (!Playing)
         {
@@ -524,10 +533,11 @@ public sealed partial class FuseChainVoice : IAudioVoice
             Span<int> s = ints.AsSpan(0, got * channels);
             long ahead = 0;   // the latency of the stages before this one: their output is that much behind the take
             bool isFloat = inputFloat;   // ample 2: the run holds float bit patterns (FloatBits) until a block that reads 16 bits reads it
+            float peak = now.Length > 0 ? Peak(Steps(s, isFloat)) : 0;   // what goes into a stage is what came out of the one before it: measured once
             foreach (Stage held in now)
             {
                 Stage stage = Turned(held, isFloat);
-                float inPeak = Peak(Steps(s, isFloat));
+                float inPeak = peak;
                 long began = System.Diagnostics.Stopwatch.GetTimestamp();
                 if (stage.Effect is IFloatStreamingEffect floating && floating.TakesFloat(isFloat))
                 {
@@ -568,7 +578,8 @@ public sealed partial class FuseChainVoice : IAudioVoice
                 ahead += stage.Effect.LatencyFrames;
                 stage.Meter.Spent(System.Diagnostics.Stopwatch.GetTimestamp() - began, got);
                 Span<int> heard = Steps(s, isFloat);
-                stage.Meter.Set(inPeak, Peak(heard));
+                peak = Peak(heard);
+                stage.Meter.Set(inPeak, peak);
                 stage.Meter.Capture(heard, got, Channels, Input.SampleRate, stage.Effect is IGainReductionMeter cut ? cut.LastGainQ15 : -1);   // the panel's live row (F4)
             }
 
@@ -796,18 +807,42 @@ public sealed partial class FuseChainVoice : IAudioVoice
     // a song frame as a frame of this voice's loop (Z67)
     private long Loop(long frame) => LoopFrames is var length and > 0 ? ((frame % length) + length) % length : Math.Max(0, frame);
 
-    /// <summary>Gets the length of the loop the chain plays (the take's length; a live instrument's; a sum's first input's), for a recording (Z46).</summary>
+    /// <summary>Gets the length of the loop the chain plays (the take's length; a live instrument's; the longest of a sum's inputs), for a recording (Z46).</summary>
     public long LoopFrames => input switch
     {
         TakeInput t => t.FirstTake?.LengthFrames ?? 0,
         TailedInput t => t.TotalFrames,   // Z99: the lap is the target's length, its tail included
         InstrumentInput i => i.Instrument.LengthFrames,
         MixSource m => m.LoopFrames,   // the target's length when it rings on past the sum (the master's tail)
-        SendSource s => s.Voices.Count > 0 ? s.Voices[0].LoopFrames : 0,
+        SendSource s => LongestLap(s.Voices),
         AheadInput a => a.Voices[0].LoopFrames,
+        PlacedInput p => p.Lap,   // the song's
         JoinSource j => j.TotalFrames,   // every part and the gaps: longer than the song
         _ => 0,
     };
+
+    /// <summary>
+    /// Lets a chain that is shorter than the sum it goes into be silent after its end, until the sum begins again. Called before the chain is in a ring or plays.
+    /// </summary>
+    /// <param name="lap">The frames of the longest input of the sum.</param>
+    internal void LastUntil(long lap)
+    {
+        if (input is not (TakeInput or TailedInput or InstrumentInput) || LoopFrames is not (var own and > 0) || own >= lap) return;
+        input = new PlacedInput(input, 0, own, lap);
+    }
+
+    /// <summary>
+    /// The lap of a sum: the longest of its inputs. A short sound does not set the length of the song, whichever input it is on. A plain loop: a jump asks for it on
+    /// the audio thread.
+    /// </summary>
+    /// <param name="voices">The chains of the inputs.</param>
+    /// <returns>The frames, 0 when no input knows its lap.</returns>
+    internal static long LongestLap(IReadOnlyList<FuseChainVoice> voices)
+    {
+        long most = 0;
+        for (int k = 0; k < voices.Count; k++) most = Math.Max(most, voices[k].LoopFrames);
+        return most;
+    }
 
     /// <summary>Gets the latency of the chain in frames: the take runs this far ahead of what is heard (W6).</summary>
     public int LatencyFrames => Latency(Volatile.Read(ref stages));
@@ -889,12 +924,7 @@ public sealed partial class FuseChainVoice : IAudioVoice
         return givesFloat = kind;
     }
 
-    private static float Peak(Span<int> s)
-    {
-        int max = 0;
-        foreach (int v in s) max = Math.Max(max, Math.Abs(v));
-        return Math.Min(1f, max / 32768f);
-    }
+    private static float Peak(Span<int> s) => Math.Min(1f, LineSum.Peak(s));
 
     /// <summary>
     /// Gets the look-ahead of the whole tree under this voice, in frames (W6): the chain's own latency plus the largest of the voices under it (the inputs

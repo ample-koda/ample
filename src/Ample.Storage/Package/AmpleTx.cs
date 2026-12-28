@@ -3,6 +3,7 @@ using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Ample.Core.Abstractions;
+using Ample.Storage.Takes;
 
 namespace Ample.Storage.Package;
 
@@ -32,6 +33,9 @@ public static class AmpleTx
 
         /// <summary>Project settings that influence the sound (plugin defaults).</summary>
         public const string Settings = "settings";
+
+        /// <summary>What a plugin of the computer that made the package gave for a block. An AMPLE that does not know this role writes it as a file that nothing uses.</summary>
+        public const string PluginSound = "plugin-sound";
     }
 
     /// <summary>The bytes of 57 binary bytes become one line of 76 Base64 characters.</summary>
@@ -48,7 +52,10 @@ public static class AmpleTx
 /// <param name="Bytes">The bytes, when held in memory.</param>
 /// <param name="File">A file on disk to read, when the content is big.</param>
 /// <param name="Info">Extra facts for this entry (how it was made, what it replaced), shown when the package is inspected.</param>
-public sealed record TxSource(string Path, string Role, string MediaType, string OriginalName, string OriginalPath, string? Text = null, byte[]? Bytes = null, string? File = null, JsonObject? Info = null);
+/// <param name="ExpectedSha256">The SHA-256 the content had when the export looked at it, or null when nobody did: a file that has another one by now stops the writer.</param>
+public sealed record TxSource(
+    string Path, string Role, string MediaType, string OriginalName, string OriginalPath, string? Text = null, byte[]? Bytes = null, string? File = null, JsonObject? Info = null,
+    string? ExpectedSha256 = null);
 
 /// <summary>An entry of a package as it is read back.</summary>
 public sealed class TxEntry
@@ -96,20 +103,33 @@ public static class TxWriter
     private static readonly UTF8Encoding Utf8 = new(false);
 
     /// <summary>Writes the package file. The entries come in a fixed order (role, then path), so the same project gives the same file.</summary>
+    /// <param name="outputPath">The package file; it must not be there yet.</param>
+    /// <param name="kind"><c>full</c> or <c>derived</c>.</param>
+    /// <param name="manifest">The manifest.</param>
+    /// <param name="sources">The files.</param>
+    /// <param name="cancellationToken">Stops the writing; nothing is left then.</param>
     /// <returns>The SHA-256 of the written package file.</returns>
-    public static string Write(string outputPath, string kind, JsonObject manifest, IReadOnlyList<TxSource> sources)
+    /// <exception cref="AmpleException">AMP5420 for files that cannot be in one package, AMP5435 when the package is there already, AMP5436 when a file changed.</exception>
+    public static string Write(string outputPath, string kind, JsonObject manifest, IReadOnlyList<TxSource> sources, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(manifest);
         ArgumentNullException.ThrowIfNull(sources);
+        if (sources.Count > TxPackage.MaxEntries)
+        {
+            throw new AmpleException("AMP5420", $"A package holds at most {TxPackage.MaxEntries} files, and this one would have {sources.Count}: no AMPLE could open it.");
+        }
+
         List<(TxSource Source, TxEntry Entry, byte[]? Held)> prepared = [];
         foreach (TxSource s in sources.OrderBy(x => RoleOrder(x.Role)).ThenBy(x => x.Path, StringComparer.Ordinal))
         {
+            cancellationToken.ThrowIfCancellationRequested();
             prepared.Add(Prepare(s));
         }
 
-        if (prepared.Select(p => p.Entry.Path).Distinct(StringComparer.Ordinal).Count() != prepared.Count)
+        // without case, as every reader compares them: a package is opened on computers that do not tell A.wav from a.wav
+        if (prepared.GroupBy(p => p.Entry.Path, StringComparer.OrdinalIgnoreCase).FirstOrDefault(g => g.Count() > 1) is { } twice)
         {
-            throw new AmpleException("AMP5420", "A package cannot hold two files with the same path.");
+            throw new AmpleException("AMP5420", $"A package cannot hold two files with the same path ({twice.Key}).");
         }
 
         JsonObject head = (JsonObject)manifest.DeepClone();
@@ -145,10 +165,13 @@ public static class TxWriter
                         else
                         {
                             using Stream content = held is not null ? new MemoryStream(held) : new FileStream(source.File!, FileMode.Open, FileAccess.Read, FileShare.Read, 1 << 20);
+                            using IncrementalHash again = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
                             byte[] buffer = new byte[AmpleTx.LineBytes * 1024];
                             int read;
                             while ((read = ReadFull(content, buffer)) > 0)
                             {
+                                cancellationToken.ThrowIfCancellationRequested();
+                                again.AppendData(buffer, 0, read);
                                 StringBuilder chunk = new(read / 3 * 4 + read / AmpleTx.LineBytes * 2 + 8);
                                 for (int at = 0; at < read; at += AmpleTx.LineBytes)
                                 {
@@ -158,6 +181,9 @@ public static class TxWriter
                                 byte[] bytes = Utf8.GetBytes(chunk.ToString());
                                 crypto.Write(bytes, 0, bytes.Length);
                             }
+
+                            // the head above has the hash of the first reading; a file that changed since then would make a package no reader takes
+                            if (Convert.ToHexStringLower(again.GetHashAndReset()) != entry.Sha256) throw Changed(source);
                         }
 
                         Line("#end");
@@ -177,9 +203,19 @@ public static class TxWriter
             throw;
         }
 
-        Ample.Audio.IO.AtomicFile.MoveOrDelete(temporary!, outputPath, overwrite: true);
+        try
+        {
+            Ample.Audio.IO.AtomicFile.MoveOrDelete(temporary!, outputPath, overwrite: false);
+        }
+        catch (IOException) when (File.Exists(outputPath))
+        {
+            throw new AmpleException("AMP5435", $"There is already a file called {Path.GetFileName(outputPath)}. Choose another name: an existing package is never overwritten.");
+        }
+
         return result;
     }
+
+    private static AmpleException Changed(TxSource s) => new("AMP5436", $"The file {s.OriginalPath} changed while the package was made. Nothing was written; export again.");
 
     private static int RoleOrder(string role) => role switch { AmpleTx.Roles.Song => 0, AmpleTx.Roles.Settings => 1, AmpleTx.Roles.Source => 2, AmpleTx.Roles.Derived => 3, AmpleTx.Roles.Master => 4, _ => 5 };
 
@@ -245,6 +281,7 @@ public static class TxWriter
             sha = Convert.ToHexStringLower(SHA256.HashData(stream));
         }
 
+        if (s.ExpectedSha256 is { } expected && expected != sha) throw Changed(s);
         bool asText = held is not null && IsPlainText(held);
         long body;
         bool trailing = false;
@@ -312,13 +349,64 @@ public static class TxWriter
 }
 
 /// <summary>A package that was read: its head, its manifest and its entries (the bodies are read on demand).</summary>
-public sealed class TxPackage
+/// <remarks>A package from <see cref="OpenAny"/> may own a temporary folder: dispose it when nothing of it is read any more.</remarks>
+public sealed class TxPackage : IDisposable
 {
+    /// <summary>The most entries a package may hold, for every reader and for the writer (a project AMPLE exports has some hundreds).</summary>
+    public const int MaxEntries = 20_000;
+
+    /// <summary>The most bytes a package in a zip may unpack to. A bigger package is shared without the zip: nothing is unpacked then.</summary>
+    public const long MaxUnwrappedBytes = 4L << 30;
+
     private static readonly UTF8Encoding Utf8 = new(false);
+
+    private string? temporary;
 
     private TxPackage(string path)
     {
         FilePath = path;
+    }
+
+    /// <summary>Removes the temporary folder of a package that came out of a zip.</summary>
+    public void Dispose()
+    {
+        if (Interlocked.Exchange(ref temporary, null) is { } folder) DeleteQuietly(folder);
+    }
+
+    /// <summary>
+    /// Opens a package, also one in a zip: that one is unpacked into a folder of its own below <paramref name="tmpFolder"/>, which is gone when the
+    /// opening fails and when the package is disposed (security finding 213).
+    /// </summary>
+    /// <param name="path">The .ampletx or .ampletx.zip file.</param>
+    /// <param name="tmpFolder">Where a zip may be unpacked.</param>
+    /// <returns>The package.</returns>
+    public static TxPackage OpenAny(string path, string tmpFolder)
+    {
+        string own = Path.Combine(tmpFolder, "unzip-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            string plain = Unwrap(path, own);
+            TxPackage package = Open(plain);
+            if (plain != path) package.temporary = own;
+            return package;
+        }
+        catch
+        {
+            DeleteQuietly(own);
+            throw;
+        }
+    }
+
+    private static void DeleteQuietly(string folder)
+    {
+        try
+        {
+            if (Directory.Exists(folder)) Directory.Delete(folder, true);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // another program looks at the file: it stays in the project's own tmp folder
+        }
     }
 
     /// <summary>Gets the package file.</summary>
@@ -337,16 +425,21 @@ public sealed class TxPackage
     public IReadOnlyList<TxEntry> Entries { get; private set; } = [];
 
     /// <summary>Opens a package and reads its index (the bodies are skipped, so this is fast for big packages).</summary>
-    public static TxPackage Open(string path) => Open(path, int.MaxValue);
+    public static TxPackage Open(string path) => Open(path, MaxEntries);
 
-    /// <summary>The longest head line (#manifest, #entry) a package may have: a file without line breaks is refused before it fills the memory.</summary>
+    /// <summary>
+    /// The longest head line (#manifest, #entry) a package may have, and the most of all #entry lines together: a file without line breaks, or with long heads,
+    /// is refused before it fills the memory.
+    /// </summary>
     public const int MaxHeadBytes = 64 << 20;
 
     /// <summary>Opens a package and reads its index, refusing it as soon as it has more than <paramref name="maxEntries"/> entries (counted while reading).</summary>
     /// <param name="path">The .ampletx file.</param>
     /// <param name="maxEntries">The most entries the caller takes.</param>
     /// <returns>The package.</returns>
-    public static TxPackage Open(string path, int maxEntries)
+    public static TxPackage Open(string path, int maxEntries) => Open(path, maxEntries, MaxHeadBytes);
+
+    internal static TxPackage Open(string path, int maxEntries, long maxHeads)
     {
         TxPackage package = new(path);
         using FileStream stream = new(path, FileMode.Open, FileAccess.Read, FileShare.Read, 1 << 20);
@@ -379,6 +472,11 @@ public sealed class TxPackage
             throw new AmpleException("AMP5421", "This is not an .ampletx file (it does not start with #AMPLETX).");
         }
 
+        if (version < 1)
+        {
+            throw new AmpleException("AMP5421", $"The package says it has format {version}, which does not exist: it is damaged.");
+        }
+
         package.Version = version;
         if (version > AmpleTx.FormatVersion)
         {
@@ -400,11 +498,16 @@ public sealed class TxPackage
 
         package.Manifest = HeadObject(manifestLine[10..]) ?? throw new AmpleException("AMP5421", "The manifest of the package is not valid.");
         List<TxEntry> entries = [];
+        HashSet<string> paths = new(StringComparer.OrdinalIgnoreCase);
+        bool song = false;
+        long heads = 0;
         while (true)
         {
+            long lineStart = position;
             string line = Read();
             if (line == "#endpackage")
             {
+                if (position != stream.Length) throw new AmpleException("AMP5421", "The package goes on after its end: it is damaged.");
                 break;
             }
 
@@ -418,7 +521,20 @@ public sealed class TxPackage
                 throw new AmpleException("AMP5421", $"The package holds more than {maxEntries} entries.");
             }
 
+            heads += position - lineStart;
+            if (heads > maxHeads)
+            {
+                throw new AmpleException("AMP5421", $"The entry heads of the package are longer than {maxHeads} bytes together: it is not a package AMPLE made.");
+            }
+
             TxEntry entry = HeadObject(line[7..]) is { } head ? ReadHead(head, position) : throw DamagedHead();
+            if (!paths.Add(entry.Path))
+            {
+                throw new AmpleException("AMP5421", $"The package holds {entry.Path} twice: it is damaged.");
+            }
+
+            if (entry.Role == AmpleTx.Roles.Song && song) throw new AmpleException("AMP5421", "The package holds more than one song: it is damaged.");
+            song |= entry.Role == AmpleTx.Roles.Song;
             // the size is what the file says about itself: a negative one jumps back and the same head is read again for ever, a long one jumps past the end
             if (entry.BodyBytes < 0 || entry.BodyBytes > stream.Length - position)
             {
@@ -465,8 +581,8 @@ public sealed class TxPackage
         {
             Path = Need<string>("path"),
             Role = Need<string>("role"),
-            Encoding = Need<string>("encoding"),
-            Sha256 = Need<string>("sha256"),
+            Encoding = Need<string>("encoding") is ("text" or "base64") and var encoding ? encoding : throw DamagedHead(),
+            Sha256 = Hash(Need<string>("sha256")),
             Size = Need<long>("size"),
             MediaType = Optional("mediaType", string.Empty),
             OriginalName = Optional("originalName", string.Empty),
@@ -477,6 +593,9 @@ public sealed class TxPackage
             BodyOffset = bodyOffset,
         };
     }
+
+    // a file is kept under the hash of its entry, so the hash is a hash and never the text of a path (security finding 262)
+    private static string Hash(string text) => Takebank.IsId("sha256:" + text) ? text : throw DamagedHead();
 
     /// <summary>Finds an entry by its path.</summary>
     public TxEntry? Find(string path) => Entries.FirstOrDefault(e => string.Equals(e.Path, path, StringComparison.Ordinal));
@@ -611,7 +730,9 @@ public sealed class TxPackage
     }
 
     /// <summary>Makes the plain package file out of a <c>.ampletx.zip</c> (the package that is inside it is written to <paramref name="folder"/>); a plain package is returned as it is.</summary>
-    public static string Unwrap(string path, string folder)
+    public static string Unwrap(string path, string folder) => Unwrap(path, folder, MaxUnwrappedBytes);
+
+    internal static string Unwrap(string path, string folder, long maxBytes)
     {
         if (!path.EndsWith(".zip", StringComparison.OrdinalIgnoreCase))
         {
@@ -625,7 +746,7 @@ public sealed class TxPackage
                 ?? throw new AmpleException("AMP5421", "The zip does not contain an .ampletx file.");
             Directory.CreateDirectory(folder);
             string target = Path.Combine(folder, "inner.ampletx");   // a fixed name: the name inside the zip is text from outside
-            Ample.Audio.IO.SafeZip.ExtractEntry(inner, target, 8L << 30);
+            Ample.Audio.IO.SafeZip.ExtractEntry(inner, target, maxBytes);
             return target;
         }
         catch (InvalidDataException ex)
@@ -635,16 +756,40 @@ public sealed class TxPackage
     }
 
     /// <summary>Puts the package in a normal zip next to it, with the highest compression (the package itself stays exactly as it is).</summary>
-    public static string Compress(string packagePath)
+    public static string Compress(string packagePath) => Compress(packagePath, MaxUnwrappedBytes);
+
+    internal static string Compress(string packagePath, long maxBytes)
     {
-        string zipPath = packagePath + ".zip";
-        if (File.Exists(zipPath))
+        if (new FileInfo(packagePath).Length > maxBytes)
         {
-            File.Delete(zipPath);
+            throw new AmpleException("AMP5420", $"The package is larger than {maxBytes >> 30} GB, and no AMPLE would open it from a zip. Export it without the zip.");
         }
 
-        using System.IO.Compression.ZipArchive zip = System.IO.Compression.ZipFile.Open(zipPath, System.IO.Compression.ZipArchiveMode.Create);
-        System.IO.Compression.ZipFileExtensions.CreateEntryFromFile(zip, packagePath, Path.GetFileName(packagePath), System.IO.Compression.CompressionLevel.SmallestSize);
+        string zipPath = packagePath + ".zip";
+        FileStream file = Ample.Audio.IO.AtomicFile.CreateTemp(zipPath, out string temporary);
+        try
+        {
+            using (file)
+            using (System.IO.Compression.ZipArchive zip = new(file, System.IO.Compression.ZipArchiveMode.Create))
+            {
+                System.IO.Compression.ZipFileExtensions.CreateEntryFromFile(zip, packagePath, Path.GetFileName(packagePath), System.IO.Compression.CompressionLevel.SmallestSize);
+            }
+        }
+        catch
+        {
+            Ample.Audio.IO.AtomicFile.TryDelete(temporary);
+            throw;
+        }
+
+        try
+        {
+            Ample.Audio.IO.AtomicFile.MoveOrDelete(temporary, zipPath, overwrite: false);
+        }
+        catch (IOException) when (File.Exists(zipPath))
+        {
+            throw new AmpleException("AMP5435", $"There is already a file called {Path.GetFileName(zipPath)}. Choose another name: an existing package is never overwritten.");
+        }
+
         return zipPath;
     }
 }

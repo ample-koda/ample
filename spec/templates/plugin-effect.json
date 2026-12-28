@@ -140,6 +140,17 @@
       "doc": "How a VST3 plugin is hosted; it means nothing for another plugin. fixed: the plugin is the instrument or the effect it says it is (the default from ample 4). ample-legacy-v0.3.1: as ample 3 and older hosted it, with notes and sound the wrong way round. A block without the line gets the host of its song's version."
     },
     {
+      "name": "clap-render",
+      "type": "text",
+      "default": "offline",
+      "kind": "choice",
+      "options": [
+        "offline",
+        "ample-legacy-v0.3.2"
+      ],
+      "doc": "What a build tells a CLAP plugin; it means nothing for another plugin. offline: that it renders, so the plugin may take the time for a better sound (the default from ample 4). ample-legacy-v0.3.2: nothing, as in ample 3 and older. Live play is the same with both."
+    },
+    {
       "name": "gain",
       "type": "text",
       "default": "0 dB",

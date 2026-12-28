@@ -10,7 +10,9 @@ test.beforeEach(async ({ page }) => { await openApp(page); await page.click('#vs
 test('right click gives cut, copy, paste, select all and an AI submenu', async ({ page }) => {
   await page.locator('#se-cm .cm-content').click({ button: 'right', position: { x: 60, y: 20 } });
   const menu = page.locator('#menu');
-  for (const label of ['Cut', 'Copy', 'Paste', 'Select all']) await expect(menu.getByText(label, { exact: true })).toBeVisible();
+  // Cut, Copy and Paste are the buttons of one row (the plan source-editor); Select all and the AI list are rows
+  for (const label of ['Cut', 'Copy', 'Paste']) await expect(menu.getByRole('menuitem', { name: label, exact: true })).toBeVisible();
+  await expect(menu.getByText('Select all', { exact: true })).toBeVisible();
   await expect(menu.getByText('AI ›')).toBeVisible();
 });
 
@@ -65,14 +67,14 @@ test('Copy, Cut and Paste of the menu work on the text of the editor (the textar
   const select = (from: number, to: number) => page.locator('#se-ta').evaluate((e: HTMLTextAreaElement, [a, b]: number[]) => { e.focus(); e.setSelectionRange(a, b); }, [from, to]);
   await select(0, first.length);
   await menu();
-  await page.locator('#menu div', { hasText: /^Copy$/ }).first().click();
+  await page.locator('#menu').getByRole('menuitem', { name: 'Copy', exact: true }).click();
   expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(first);
   await select(0, first.length);
   await menu();
-  await page.locator('#menu div', { hasText: /^Cut$/ }).first().click();
+  await page.locator('#menu').getByRole('menuitem', { name: 'Cut', exact: true }).click();
   await expect.poll(() => srcText(page)).toBe(before.slice(first.length));
   await select(0, 0);
   await menu();
-  await page.locator('#menu div', { hasText: /^Paste$/ }).first().click();
+  await page.locator('#menu').getByRole('menuitem', { name: 'Paste', exact: true }).click();
   await expect.poll(() => srcText(page)).toBe(before);
 });

@@ -31,6 +31,7 @@ internal static class OptionRules
         Need(o.Ticks is TrackerTicks.Exact or TrackerTicks.OpenMpt, $"Ticks {(int)o.Ticks} is no choice.");
         Need(IsFactor(o.TempoFactor), "TempoFactor is outside 1/4 to 4.");
         Need(IsFactor(o.PitchFactor), "PitchFactor is outside 1/4 to 4.");
+        Need(OuterClock.IsPossible(o.TempoMap), "TempoMap has fewer than two points, does not begin at 0 or before it, does not rise or has a stretch that is too long.");
         foreach (int lane in o.LaneOfChannel) Need(lane >= 0 && lane <= Mixer.Lanes, $"LaneOfChannel {lane} is outside 0 to {Mixer.Lanes}.");
         foreach (int lane in o.LaneOfInstrument) Need(lane >= 0 && lane <= Mixer.Lanes, $"LaneOfInstrument {lane} is outside 0 to {Mixer.Lanes}.");
         long frame = 0;
@@ -70,6 +71,7 @@ internal static class OptionRules
         // only when it is chosen: every song from before the choice keeps its text
         if (o.Ticks != TrackerTicks.Exact) parts.Add($"ticks {(int)o.Ticks}");
         parts.Add(notes.Count == 0 ? "notes none" : $"notes {Hashing.OfText(string.Join("\n", notes))}");
+        if (!o.TempoMap.IsDefaultOrEmpty) parts.Add($"map {Hashing.OfText(string.Join("\n", o.TempoMap.Select(p => $"{p.Steady} {p.Frame}")))}{(o.TempoMapMovesPitch ? " pitch" : "")}");
         return string.Join("; ", parts);
     }
 

@@ -26,7 +26,10 @@ public sealed class KnobTakeWriterTwin : TwinAdapter
     private static double Beat(long at) => at / 250.0;
 
     private static List<KnobTurn> Turns(JsonObject a) =>
-        a.Items("turns", t => new KnobTurn("pad", t["name"] is { } name ? name.GetValue<string>() : "cutoff", (long)t.Num("at"), t.Num("value"), string.Empty));
+        a.Items("turns", t => new KnobTurn("pad", t["name"] is { } name ? name.GetValue<string>() : "cutoff", (long)t.Num("at"), t.Num("value"), string.Empty)
+        {
+            From = t["from"]?.GetValue<double>(),
+        });
 
     private static JsonObject Written(JsonObject a)
     {

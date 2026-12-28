@@ -62,6 +62,16 @@ public sealed class DrumSongTests
     }
 
     [Fact]
+    public void Rest_is_a_bar_without_a_hit_and_a_pattern_of_that_name_goes_before_it()
+    {
+        DrumSong song = DrumSong.Parse("verse=kick:x...", "verse*2 rest*3", BuiltIn);
+        Assert.Equal(["verse", "verse", "rest", "rest", "rest"], song.Expand());
+        Assert.True(song.IsRest("rest"));
+        Assert.False(song.IsRest("verse"));
+        Assert.False(DrumSong.Parse("rest=kick:x...", "rest", BuiltIn).IsRest("rest"));
+    }
+
+    [Fact]
     public void Quotes_around_the_parameters_are_ignored()
     {
         DrumSong song = DrumSong.Parse("\"verse=kick:x...\"", "\"verse*2\"", BuiltIn);

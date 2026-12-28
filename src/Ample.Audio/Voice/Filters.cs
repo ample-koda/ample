@@ -349,7 +349,7 @@ public sealed class Filters
     {
         double v = (x - pole[i]) * g / (1 + g);
         double y = v + pole[i];
-        pole[i] = y + v;
+        pole[i] = Engine.Vanishing.Settled(y + v);
         return y;
     }
 
@@ -381,8 +381,8 @@ public sealed class Filters
             double v3 = y - ic2[s];
             double v1 = (a1 * ic1[s]) + (a2 * v3);
             double v2 = ic2[s] + (a2 * ic1[s]) + (a3 * v3);
-            ic1[s] = (2 * v1) - ic1[s];
-            ic2[s] = (2 * v2) - ic2[s];
+            ic1[s] = Engine.Vanishing.Settled((2 * v1) - ic1[s]);
+            ic2[s] = Engine.Vanishing.Settled((2 * v2) - ic2[s]);
             double low = v2, band = v1, high = y - (k * v1) - v2;
             if (gainDb != gainFor) { gainFor = gainDb; gainValue = EngineMath.Exp10(gainDb / 40); }
             double gain = gainValue;   // the square root of the gain
@@ -472,8 +472,8 @@ public sealed class Filters
             double g = EngineMath.Tan(Math.PI * Math.Min(hz, 0.45 * sampleRate) / sampleRate), k = 0.1 + (0.4 * (1 - res));
             double a1 = 1 / (1 + (g * (g + k))), a2 = g * a1, a3 = g * a2;
             double v3 = x - f2[i], v1 = (a1 * f1[i]) + (a2 * v3), v2 = f2[i] + (a2 * f1[i]) + (a3 * v3);
-            f1[i] = (2 * v1) - f1[i];
-            f2[i] = (2 * v2) - f2[i];
+            f1[i] = Engine.Vanishing.Settled((2 * v1) - f1[i]);
+            f2[i] = Engine.Vanishing.Settled((2 * v2) - f2[i]);
             sum += v1 * k * gain;
         }
 

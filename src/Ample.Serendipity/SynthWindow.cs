@@ -67,21 +67,21 @@ public sealed partial class SynthWindow : Window
         // Checked and Unchecked, not Click: the toggle pattern of UI Automation (and a screen reader) sets IsChecked without a click
         list.Checked += (_, _) => { listView = true; Refresh(); };
         list.Unchecked += (_, _) => { listView = false; Refresh(); };
-        Button undo = Act("Undo", "Undo (Ctrl+Z)", song.Undo), redo = Act("Redo", "Redo (Ctrl+Y)", song.Redo);
+        Button undo = Act("Undo", "Undo" + KeyMap.Hint("undo"), song.Undo), redo = Act("Redo", "Redo" + KeyMap.Hint("redo"), song.Redo);
         foreach (UIElement e in type == "sampler" ? new UIElement[] { add, undo, redo, list, advanced } : [display, apply, add, undo, redo, list, advanced]) bar.Children.Add(e);
         sectionPresets.AddRange([display, apply]);
         DockPanel root = new();
         // the bar as a panel strip: a gradient with a dark edge under it, like the head of a rack
-        Border strip = new()
-        {
-            Child = bar,
-            Background = new LinearGradientBrush(Color.FromRgb(0x2B, 0x23, 0x33), Color.FromRgb(0x1D, 0x17, 0x24), 90),
-            BorderBrush = Brushes.Black,
-            BorderThickness = new Thickness(0, 0, 0, 1),
-            Margin = new Thickness(0, 0, 0, 10),
-        };
+        strip.Child = bar;
+        strip.Background = new LinearGradientBrush(Color.FromRgb(0x2B, 0x23, 0x33), Color.FromRgb(0x1D, 0x17, 0x24), 90);
+        strip.BorderBrush = Brushes.Black;
+        strip.BorderThickness = new Thickness(0, 0, 0, 1);
+        strip.Margin = new Thickness(0, 0, 0, 10);
         DockPanel.SetDock(strip, Dock.Top);
         root.Children.Add(strip);
+        MakeKeys();   // SynthWindow.Compact.cs
+        DockPanel.SetDock(keysRow, Dock.Bottom);
+        root.Children.Add(keysRow);
         if (type == "sampler") AddSamplerHeader(root);
         root.Children.Add(new ScrollViewer { Content = body, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Margin = new Thickness(12, 0, 12, 12) });
         body.SetResourceReference(System.Windows.Documents.TextElement.ForegroundProperty, "Text");   // labels and group titles in the theme text colour
@@ -173,6 +173,7 @@ public sealed partial class SynthWindow : Window
         if (type == "sampler") RefreshSamplerHeader();
         bool plain = Node is { Sections.Count: 0 };
         foreach (UIElement tool in sectionPresets) tool.Visibility = plain ? Visibility.Collapsed : Visibility.Visible;   // those would replace a plain sound by sections
+        if (Node is not null) UseSize(plain && type == "synth");
         if (plain && AddPlainPanel(Node!)) return;
         if (Node is not { Sections.Count: > 0 } node)
         {

@@ -179,20 +179,30 @@ public static class TrackerModuleCache
         }
     }
 
-    // the main file is in the key; a sample that was there must have the same bytes, one that was missing must still be missing
+    // the main file is in the key; a sample that was there must have the same bytes, and a place where none could be read must still have none
     private static bool StillTrue(TrackerLoadResult result, TrackerFileReader reader, TrackerLimits limits)
     {
         if (result.Loaded is not { } loaded) return false;
         try
         {
             if (loaded.Files.Any(f => reader.Find(f.Path) != f.Full || reader.Hash(f.Path, limits.MaxFileBytes) != f.Sha256)) return false;
-            return !loaded.Missing.Any(m => m.Why is not null
-                || (TrackerPaths.Beside(m.Folder, m.Name) is { } near && reader.Find(near) is not null)
-                || (TrackerPaths.Beside(string.Empty, m.Name) is { } far && m.Sample == 0 && reader.Find(far) is not null));
+            return !loaded.Missing.Any(m => m.Why is not null) && !loaded.Passed.Any(p => Readable(reader, p, limits));
         }
         catch (Exception ex) when (ex is Ample.Core.Abstractions.AmpleException or IOException or UnauthorizedAccessException)
         {
             return false;   // a path that is refused now: the load says so
+        }
+    }
+
+    private static bool Readable(TrackerFileReader reader, string path, TrackerLimits limits)
+    {
+        try
+        {
+            return reader.Hash(path, limits.MaxFileBytes) is not null;
+        }
+        catch (Ample.Core.Abstractions.AmpleException)
+        {
+            return false;   // refused, or over the limit: a load passes it over too
         }
     }
 

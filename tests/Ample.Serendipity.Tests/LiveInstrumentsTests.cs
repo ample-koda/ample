@@ -324,6 +324,30 @@ public sealed class LiveInstrumentsTests : IDisposable
     }
 
     [Fact]
+    public async Task Silence_at_once_puts_a_new_sound_under_the_same_keys()
+    {
+        (StudioAudioOutput output, IWaveProvider device) = Opened();
+        using (output)
+        using (LiveInstruments live = new(output, Spec))
+        {
+            ILiveInstrument keys = live.ForSong(LiveTarget.Melody, Parse(Song), Spec, project, "lead", 0)!;
+            keys.NoteOn(1, 60, 100, Stopwatch.GetTimestamp());
+            Pull(device);
+            Pull(device);
+            Assert.True(output.Peak > 0);
+            keys.AllSoundOff();
+            await live.Effects;
+            for (int i = 0; i < 4; i++) Pull(device);
+            Assert.Equal(0f, output.Peak);
+            Assert.Equal("lead", live.SoundOf(LiveTarget.Melody));
+            keys.NoteOn(1, 60, 100, Stopwatch.GetTimestamp());
+            Pull(device);
+            Pull(device);
+            Assert.True(output.Peak > 0);
+        }
+    }
+
+    [Fact]
     public void Another_block_comes_behind_the_same_instrument_and_the_note_of_the_old_one_ends()
     {
         AmpleDocument doc = Parse("gm one {\n  file plain.sf2\n  program 5\n}\n\ngm two {\n  file rich.sf2\n  program 5\n}\n");

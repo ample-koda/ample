@@ -110,7 +110,13 @@ function voiceGains(plan, buffers) {
   return gains;
 }
 
-const signatureOf = (plan) => JSON.stringify(plan.items.map((i) => [i.id, i.kind, i.kind === 'local' ? '' : i.take || '', i.role || '', i.inputs, i.midi || null, i.key || null]));
+const signatureOf = (plan) => JSON.stringify([plan.items.map((i) => [i.id, i.kind, i.kind === 'local' ? '' : i.take || '', i.role || '', i.inputs, i.midi || null, i.key || null]), songOf(plan)]);
+// a built sound is another take when a later tempo or meter moves; what is made here says it itself, because the loop then has another length
+const songOf = (plan) => {
+  if (!songChanges() || !plan.items.some((i) => i.kind === 'local')) return null;
+  const { tempo, meterNumerator, meterDenominator, timeline } = S.doc.project;
+  return [tempo, meterNumerator, meterDenominator, timeline];
+};
 
 const blockLatency = () => [...session.built.values()].reduce((sum, entry) => sum + (entry.graph.latency || 0), 0);
 const contextLatency = () => { try { return outputLatency(); } catch { return { base: 0, output: 0 }; } };
@@ -139,6 +145,7 @@ export function loopBars() { try { const n = Number(localStorage.getItem(LOOP_KE
 const barSeconds = (s) => 60 / s.tempo * barBeats();
 // in a song with later tempos or meters a bar is as long as the song has it there: the window starts at its first bar, and a place in it is asked of the song
 const windowStartSeconds = (s) => (songChanges() ? songPlaces().secondsAt(liveFirstBar()) : (liveFirstBar() - 1) * barSeconds(s));
+const windowSeconds = (s) => (songChanges() ? songPlaces().lengthOf(liveFirstBar(), liveBars()) : liveBars() * barSeconds(s));
 /** The bar of the song (with a fraction) at a number of seconds into the window. */
 const songBarAt = (s, seconds) => (songChanges() ? songPlaces().barsAt(windowStartSeconds(s) + seconds) : liveFirstBar() + seconds / barSeconds(s));
 const songSecondsAt = (s, seconds) => (songChanges() ? windowStartSeconds(s) + seconds : songSeconds(liveFirstBar(), seconds, barSeconds(s)));
@@ -605,7 +612,7 @@ async function addTracker(s, item, buffers) {
   const { context } = s;
   s.trackers ||= new LiveTrackers(context, {
     span: () => (s.region ? { start: s.region.start, length: s.region.length } : { start: 0, length: s.loop }),
-    positionAt: (time) => loopPosition(s, time), first: () => (liveFirstBar() - 1) * barSeconds(s),
+    positionAt: (time) => loopPosition(s, time), first: () => windowStartSeconds(s),
   }, (id, error) => { if (session === s) toast(`${baseId(id)}: ${error.message}`); });
   try {
     if (!s.trackers.has(item.base)) {   // one player for all outputs of the block that the chain hears
@@ -619,7 +626,7 @@ async function addTracker(s, item, buffers) {
     buffers.set(item.id, windowBuffer(context, await rawSource({ take: item.take, ...(item.port === 'mix' ? {} : { role: item.port }) })));
     (s.trackerTakes ||= new Set()).add(item.id);
   }
-  if (s.trackers.has(item.base)) buffers.set(item.id, context.createBuffer(1, Math.max(1, Math.round(liveBars() * barSeconds(s) * context.sampleRate)), context.sampleRate));   // only its length
+  if (s.trackers.has(item.base)) buffers.set(item.id, context.createBuffer(1, Math.max(1, Math.round(windowSeconds(s) * context.sampleRate)), context.sampleRate));   // only its length
   s.localKeys.set(item.id, localKey(item, s));
   s.watch.add(item.base); item.midi?.transforms.forEach((t) => s.watch.add(t.id)); if (item.midi) s.watch.add(item.midi.clip);
   return true;

@@ -45,6 +45,10 @@ public sealed class FileDurationTests
         // without files the answer is the default and never an exception: a planner may have no folder
         Assert.Equal(8, BuildEngine.EffectiveBars(block, doc, BuildFiles.None, EngineRig.Spec));
         Assert.Equal(8, BuildEngine.EffectiveBars(block, doc, BuildFiles.Of(string.Empty, null), EngineRig.Spec));
+
+        // without the templates it once answered 8 bars too, and Fuse passed those of a document that has none
+        Assert.Null(doc.Spec);
+        Assert.Throws<ArgumentNullException>(() => BuildEngine.EffectiveBars(block, doc, BuildFiles.Of(rig.ProjectRoot, null), doc.Spec!));
         Assert.Equal(8L * Bar, Planner(doc, string.Empty, 8).Length("s"));
     }
 

@@ -10,7 +10,8 @@ namespace Ample.Core.Tests;
 /// <summary>SA-14: a broken package or take is refused by its reader in the reader's own words, never with a stray exception.</summary>
 public sealed class BrokenPackageAndTakeTests : IDisposable
 {
-    private const string Head = "{\"path\":\"a.txt\",\"role\":\"source\",\"encoding\":\"text\",\"sha256\":\"x\",\"size\":2,\"bodyBytes\":3,\"trailingNewline\":true}";
+    private const string Head = "{\"path\":\"a.txt\",\"role\":\"source\",\"encoding\":\"text\",\"sha256\":"
+        + "\"87428fc522803d31065e7bce3cf03fe475096631e5e07bbd7a0fde60c4cf25c7\",\"size\":2,\"bodyBytes\":3,\"trailingNewline\":true}";
 
     private readonly string folder = Directory.CreateTempSubdirectory("ample-broken-tx-").FullName;
 

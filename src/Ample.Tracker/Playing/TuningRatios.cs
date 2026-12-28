@@ -16,7 +16,8 @@ internal static class TuningRatios
         int whole = tuning.FineSteps + 1, steps = (int)Math.Floor((double)fine / whole), rest = fine - steps * whole;
         double ratio = Plain(tuning, note + steps);
         if (rest == 0) return ratio;
-        return ratio * Logs.Pow(Plain(tuning, note + steps + 1) / ratio, (double)rest / whole);
+        double step = Plain(tuning, note + steps + 1) / ratio;
+        return step > 0 && double.IsFinite(step) ? ratio * Logs.Pow(step, (double)rest / whole) : ratio;
     }
 
     /// <summary>The ratio of a note. A free tuning has 1 outside its list; the others go on for ever.</summary>

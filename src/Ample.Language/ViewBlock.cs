@@ -36,9 +36,15 @@ public static partial class ViewBlock
                 "size" when words.Count == 3 && double.TryParse(words[2], NumberStyles.Float, CultureInfo.InvariantCulture, out double scale) && scale > 0 => (false, string.Empty),
                 "pin" when words.Count == 2 => (false, string.Empty),
                 "section" when TryParseSection(trimmed, out _, out _, out _) => (false, string.Empty),
+                "marker" when words.Count == 4 && words[2] == "at" && SongMarkers.BarOf(words[3]) is not null => (false, string.Empty),
                 "line" when words.Count == 3 => (false, string.Empty),
                 "order" when words.Count >= 2 => (false, string.Empty),
-                _ => (false, "Expected: group <id> {  |  size <block> <scale>  |  pin <block>  |  section \"<name>\" at <bar> for <bars>  |  line <block> \"<name>\"  |  order <block> ...  |  }"),
+                "color" when words.Count == 4 && ViewTracks.IsColour(Parser.Unquote(words[3])) => (false, string.Empty),
+                "track" when words.Count == 3 && ViewTracks.TrackNumber(words[1]) is not null => (false, string.Empty),
+                "on" when ViewTracks.PlaceOf(words) is not null => (false, string.Empty),
+                _ => (false, "Expected: group <id> {  |  size <block> <scale>  |  pin <block>  |  section \"<name>\" at <bar> for <bars>  |  "
+                    + "marker \"<name>\" at <bar>  |  line <block> \"<name>\"  |  order <block> ...  |  "
+                    + "color <block> <voice> <colour>  |  track <number> \"<name>\"  |  on <track> <block> <bar>  |  }"),
             };
         }
 
@@ -151,7 +157,7 @@ public static partial class ViewBlock
         JsonObject? group;
         try
         {
-            group = JsonNode.Parse(json) as JsonObject;
+            group = Ample.Core.Abstractions.StrictJson.Parse(json) as JsonObject;
         }
         catch (JsonException)
         {

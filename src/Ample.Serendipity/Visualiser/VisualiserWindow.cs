@@ -260,6 +260,7 @@ public sealed class VisualiserWindow : Window
     private ContextMenu TrailsMenu()
     {
         ContextMenu menu = new();
+        ThingMenu.Keep(menu, "plain");
         MenuItem Choice(string header, string value)
         {
             MenuItem item = new() { Header = header };

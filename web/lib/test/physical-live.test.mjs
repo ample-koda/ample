@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { PHYSICAL_DEFAULTS, PhysicalLive, blockText, gainOf } from '../physical-stream.mjs';
+import { PHYSICAL_DEFAULTS, PhysicalLive, blockText, gainOf, withTuning } from '../physical-stream.mjs';
 import { knobsOf, MODELS, PhysicalPlayer } from '../stk/stk-models.mjs';
 import { sameSamples } from './sample-compare.mjs';
 
@@ -63,4 +63,29 @@ test('a block that is off is silent, and all-off ends every note', () => {
   let last = 0;
   for (let t = 40; t < 400; t++) { core.render(out, out, 128, (t * 128) / RATE); last = Math.max(...out.map(Math.abs)); }
   assert.ok(last < 1e-3, `still ${last} after all-off`);
+});
+
+test('a flute of an ample 3 song keeps its high notes as they were, a written word goes first (HighNotes)', () => {
+  assert.equal(withTuning({}, 3)['high-notes'], 'ample-legacy-v0.3.2');
+  assert.equal(withTuning({}, 4)['high-notes'], undefined);
+  assert.equal(withTuning({ 'high-notes': 'held' }, 3)['high-notes'], 'held');
+});
+
+test('a held velvet note from g5 to b6 keeps its tone, in tune, at every velocity (HighNotes)', () => {
+  const rate = 44100, length = rate * 2, from = rate, window = 8192;
+  for (const preset of ['velvet', 'velvet-pure']) for (const velocity of [60, 120]) for (let pitch = 79; pitch <= 95; pitch++) {
+    const text = blockText({ model: 'flute', preset }), out = new Float64Array(length);
+    const player = new PhysicalPlayer(knobsOf(text), text, [{ start: 0, held: length, pitch, velocity }], rate, 1n, length, null, 1);
+    for (let i = 0; i < length; i++) out[i] = player.next();
+    const power = (cents) => {
+      const w = 2 * Math.PI * 440 * 2 ** ((pitch - 69 + cents / 100) / 12) / rate;
+      let re = 0, im = 0;
+      for (let i = 0; i < window; i++) { const h = 0.5 - 0.5 * Math.cos(2 * Math.PI * i / window); re += h * out[from + i] * Math.cos(w * i); im += h * out[from + i] * Math.sin(w * i); }
+      return (re * re + im * im) * 8 / (window * window);
+    };
+    let best = 0, at = 0, total = 0;
+    for (let cents = -60; cents <= 60; cents += 2) { const p = power(cents); if (p > best) { best = p; at = cents; } }
+    for (let i = 0; i < window; i++) total += out[from + i] ** 2 / window;
+    assert.ok(best > 0.8 * total && Math.abs(at) <= 6, `${preset} v${velocity} note ${pitch}: ${(best / total).toFixed(2)} of the sound is the tone, ${at} cents off`);
+  }
 });

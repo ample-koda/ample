@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { TrackerReader } from '../tracker-host/reader.mjs';
+import { corpus } from './tracker-songs.mjs';
 
 const FIXTURES = new URL('../../../spec-tests/tracker-block/fixtures/', import.meta.url);
 const bytesOf = (path) => new Uint8Array(readFileSync(fileURLToPath(new URL(path, FIXTURES))));
@@ -55,3 +56,30 @@ test('I-01 a module that was read says which program made it', async () => {
   assert.equal(typeof load.sniff.dialect, 'string');
   assert.equal(typeof load.sniff.certain, 'boolean');
 });
+
+// a 16-bit mono WAV that holds one value
+function wavOf(value, frames = 100) {
+  const wav = Buffer.alloc(44 + frames * 2);
+  wav.write('RIFF', 0); wav.writeUInt32LE(wav.length - 8, 4); wav.write('WAVEfmt ', 8); wav.writeUInt32LE(16, 16); wav.writeUInt16LE(1, 20); wav.writeUInt16LE(1, 22);
+  wav.writeUInt32LE(44100, 24); wav.writeUInt32LE(88200, 28); wav.writeUInt16LE(2, 32); wav.writeUInt16LE(16, 34); wav.write('data', 36); wav.writeUInt32LE(frames * 2, 40);
+  for (let i = 0; i < frames; i++) wav.writeInt16LE(value, 44 + i * 2);
+  return new Uint8Array(wav);
+}
+
+const ONE = 'tracker 1\nformat it\nchannel 1 pan 128\nsample 1 "a" file "samples/a.wav" rate 44100\npattern 0 rows 4 {\n  0  1 C-5 01\n}\nsequence 1 { 0 }\n';
+for (const { name, steps } of corpus('sample-places.json').cases) {
+  // a change on the disk makes the page forget every file; an edit in the page only the files that it wrote
+  for (const all of [true, false]) {
+    test(`F-02 ${name} (${all ? 'every file' : 'the changed files'} read again)`, async () => {
+      const files = new Map(), reader = new TrackerReader(async (path) => files.get(path) ?? null);
+      for (const { put = {}, drop = [], hears } of steps) {
+        for (const [path, value] of Object.entries(put)) files.set(path, wavOf(value));
+        for (const path of drop) files.delete(path);
+        if (all) reader.forget(); else for (const path of [...Object.keys(put), ...drop]) reader.forget(path);
+        const load = await reader.text(ONE, { folder: 'trackers' });
+        assert.equal(load.message, null);
+        assert.equal(load.missing.length > 0 ? null : load.module.samples[0].data[50], hears);
+      }
+    });
+  }
+}

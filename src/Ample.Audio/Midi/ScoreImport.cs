@@ -50,6 +50,15 @@ public static class ScoreImport
 
     private const int MaxRowTicks = 960_000;
 
+    /// <summary>
+    /// The most controllers and pitch bends the parts of a score may hold together. A part is a channel with one program, and every part of a channel gets the controllers of that
+    /// channel. As many as a MIDI file may have events, so a file whose channels each play one program is never refused for this.
+    /// </summary>
+    public const int MaxControllers = 2_000_000;
+
+    private static FormatException TooManyControllers() =>
+        new($"The parts of the score hold more than {MaxControllers} controllers (a channel that changes program is a part for every program, each with all the controllers of the channel).");
+
     private static FormatException TooManyBars() => new($"The score has more than {MaxBars} bars, or a note that lies or lasts that far: it is damaged, or no music.");
 
     private static FormatException TooManyNotes() => new($"The score has more than {MaxNotes} notes (repeats count): it is damaged, or no music.");
@@ -105,6 +114,7 @@ public static class ScoreImport
         long barTicks = (long)Math.Round(beatsPerBar * outPpq);
         if (barTicks <= 0) throw new FormatException($"The meter of the file ({meterText}) is no meter.");
         int pieces = 0;
+        long controllers = 0;
         double warpedPpq = outPpq;
         List<PartNotes> parts = [];
         for (int t = 0; t < file.Tracks.Count; t++)
@@ -138,11 +148,15 @@ public static class ScoreImport
                 parts.Add(part);
             }
 
+            ILookup<int, PartNotes> ofChannel = parts.Where(x => x.Track == t).ToLookup(x => x.Channel);
             foreach (SmfEvent e in file.Tracks[t].Events.Where(e => e.Kind is SmfEventKind.ControlChange or SmfEventKind.PitchBend))
             {
                 long tick = Warp(e.Tick);
                 if (tick / barTicks >= MaxBars) continue;   // after the last bar a note can have
-                foreach (PartNotes part in parts.Where(x => x.Track == t && x.Channel == e.Channel)) part.Events.Add(((int)(tick / barTicks) + 1, tick % barTicks, e.Kind == SmfEventKind.PitchBend ? 'p' : 'c', e.Data1, e.Data2));
+                IReadOnlyCollection<PartNotes> of = [.. ofChannel[e.Channel]];
+                // every part of the channel gets the event, so 1,000 program changes make 1,000 copies of it: counted before they are made (security finding 205)
+                if ((controllers += of.Count) > MaxControllers) throw TooManyControllers();
+                foreach (PartNotes part in of) part.Events.Add(((int)(tick / barTicks) + 1, tick % barTicks, e.Kind == SmfEventKind.PitchBend ? 'p' : 'c', e.Data1, e.Data2));
             }
         }
 

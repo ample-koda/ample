@@ -208,7 +208,7 @@ public sealed class NoteExpressionLaneTests
         {
             PianoRollView roll = Laid(Notes, 760, out _);
             double start = roll.LaneHeight;
-            Assert.Equal(112, start);
+            Assert.Equal(PianoRollView.LaneHeightDefault, start);
             List<double> saved = [];
             void Remember(double h) => saved.Add(h);
             PianoRollView.LaneHeightChanged += Remember;

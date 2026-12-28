@@ -128,7 +128,7 @@ export function mountSounds(host) {
       ...(!locked && (item.block || (own && !item.isDir)) ? [{ label: item.block ? 'Add to the song' : 'Add as a block',
         fn: () => (item.block ? addToSong(item) : addAsBlock(item)).catch(say) }] : []),
       ...(own && item.path ? ['-', { label: 'Show in the Project panel', fn: () => document.dispatchEvent(new CustomEvent('ample:reveal-file', { detail: item.path })) }] : []),
-    ]);
+    ], { plan: 'plain' });
   }
 
   function draw() {

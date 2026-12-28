@@ -45,7 +45,7 @@ public sealed class RemixPermanentSharesTests : IAsyncLifetime, IDisposable
         {
         }
 
-        server = await AmpleServer.StartAsync(new ServerOptions(folder, FindAmpleRoot(), LibraryHome: home) { LiteOnly = true });
+        server = await AmpleServer.StartAsync(new ServerOptions(folder, FindAmpleRoot(), LibraryHome: home) { LiteOnly = true, LiteBuildsInProcess = true });
         http = new HttpClient { BaseAddress = new Uri(server.Url) };
     }
 

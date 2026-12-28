@@ -1,12 +1,9 @@
 // The twin of src/Ample.Tracker/Playing/TrackerDependencies.cs: the same names, the same order of work, the same bits.
-import { sampleCodingFit } from '../formats/sample-coding.mjs';
-import { hashingOfSamples } from '../model/hashing.mjs';
+import { trackerLimits } from '../model/limits.mjs';
 import { TrackerPluginK } from '../model/plugin.mjs';
-import { SampleEncoding } from '../model/sample.mjs';
 import { BuiltIn, BuiltInKind } from './built-in.mjs';
 import { trackerExternalSample, trackerPluginNeed } from './plugin-contract.mjs';
-import { trackerSampleBytesOf } from '../text/options.mjs';
-import { wavFileRead } from '../text/wav-file.mjs';
+import { TrackerOutsideSamples } from './outside-samples.mjs';
 
 export function trackerDependenciesSamples(module) {
   let found = [];
@@ -19,7 +16,7 @@ export function trackerDependenciesSamples(module) {
 }
 
 export function trackerDependenciesPlugins(module) {
-  let found = [];
+  let found = [], known = new Map();
   for (const p of module.plugins) {
     if (p.id === 0 && p.magic === 0) continue;
     let kind = BuiltIn.kindOf(p);
@@ -28,36 +25,24 @@ export function trackerDependenciesPlugins(module) {
     let plays = false;
     for (const i of module.instruments) plays = plays || i.plugin === p.slot;
     found.push(trackerPluginNeed(p.slot, format, trackerDependenciesLetters(p.magic), p.id, p.name, p.library, plays,
-      trackerDependenciesUses(module, p.slot)));
+      trackerDependenciesUses(module, p.slot, known)));
   }
 
   return found;
 }
 
 export function trackerDependenciesWithSample(module, sample, bytes) {
-  if (sample < 1 || sample > module.samples.length) throw new RangeError(`There is no sample ${sample}.`);
-  let old = module.samples[sample - 1];
-  let wav = wavFileRead(trackerSampleBytesOf(bytes).wav.slice());
-  if (wav.error.length > 0) throw new RangeError(`The file cannot be used: ${wav.error}.`);
-  let frames = Math.trunc(wav.data.length / wav.channels);
-  if (old.frames > 0 && old.frames < frames) frames = old.frames;
-  let data = wav.data.subarray(0, frames * wav.channels).slice();
-  let made = ({ ...old, encoding: wav.wide ? SampleEncoding.Pcm16 : SampleEncoding.Pcm8, channels: wav.channels, frames, data,
-    sha256: hashingOfSamples(data), missing: false, loop: trackerDependenciesInside(old.loop, frames),
-    sustain: trackerDependenciesInside(old.sustain, frames) });
-  let all = module.samples.with(sample - 1, made);
-  return ({ ...module, samples: all });
-}
-
-export function trackerDependenciesInside(loop, frames) {
-  if (loop === null) return null;
-  let l = loop;
-  return sampleCodingFit(l.start, l.end, frames, l.kind);
+  let samples = new TrackerOutsideSamples(module, trackerLimits({ maxSampleBytes: Number.MAX_SAFE_INTEGER }));
+  samples.put(sample, '', bytes);
+  return samples.module;
 }
 
 // The places that lead sound or notes to a slot: channels, instruments, the sum, and slots before it that are used themselves.
-export function trackerDependenciesUses(module, slot) {
-  let uses = 0;
+// Each slot is worked out once and kept in known: a file can have more ways through its slots than anyone can walk (issue 3272).
+export function trackerDependenciesUses(module, slot, known) {
+  let uses = known.get(slot) ?? -1;
+  if (uses >= 0) return uses;
+  uses = 0;
   for (const c of module.channels) {
     if (c.plugin === slot) uses++;
   }
@@ -68,8 +53,10 @@ export function trackerDependenciesUses(module, slot) {
 
   for (const p of module.plugins) {
     if (p.slot === slot && (p.routing & 1) !== 0) uses++;
-    if (p.output === slot && p.slot < slot && trackerDependenciesUses(module, p.slot) > 0) uses++;
+    if (p.output === slot && p.slot < slot && trackerDependenciesUses(module, p.slot, known) > 0) uses++;
   }
+
+  known.set(slot, uses);
 
   return uses;
 }

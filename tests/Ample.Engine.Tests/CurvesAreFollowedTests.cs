@@ -113,6 +113,7 @@ public sealed class CurvesAreFollowedTests
         ["ShowProjectPaths"] = "not a path: the text of an error",
         ["ForceRender"] = "not a path: skips the take cache, renders the same",
         ["FloatMode"] = "not a path of its own: worked out from FloatTakes, FloatAll and the block's takes word",
+        ["FreeOnSong"] = "not a path: where a free LFO counts from, in the same render (FreePhaseTests)",
         ["FloatRuleVersion"] = "not a path of its own: worked out from AmpleVersion and the block",
     };
 

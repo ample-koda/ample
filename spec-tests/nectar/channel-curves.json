@@ -206,6 +206,55 @@
    ]
   },
   {
+   "name": "an input far beyond the sixteen of the template has its own curves (gain300, pan300)",
+   "params": {
+    "gain300": "auto(1:0 dB, 3:-6 dB)",
+    "pan300": "auto(1:-32, 3:32)"
+   },
+   "input": 300,
+   "firstBar": 1,
+   "at": [
+    0,
+    1,
+    500,
+    1000,
+    1999,
+    2000,
+    2500,
+    5000
+   ],
+   "gain": [
+    32768,
+    32760,
+    28682,
+    24596,
+    16432,
+    16423,
+    16423,
+    16423
+   ],
+   "left": [
+    32768,
+    32752,
+    24576,
+    16384,
+    17,
+    0,
+    0,
+    0
+   ],
+   "right": [
+    0,
+    16,
+    8192,
+    16384,
+    32751,
+    32768,
+    32768,
+    32768
+   ]
+  },
+  {
    "name": "a pan with decimals, and a level with it",
    "params": {
     "gain2": "auto(1:-6, 2:0)",
@@ -323,6 +372,26 @@
   ],
   [
    "gain17",
+   "gain",
+   17
+  ],
+  [
+   "pan300",
+   "pan",
+   300
+  ],
+  [
+   "gain512",
+   "gain",
+   512
+  ],
+  [
+   "gain513",
+   null,
+   0
+  ],
+  [
+   "gain1000",
    null,
    0
   ],

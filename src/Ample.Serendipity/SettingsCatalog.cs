@@ -54,8 +54,17 @@ public sealed class EditorSettings
 /// <summary>The appearance settings the person can change.</summary>
 public sealed class AppearanceSettings
 {
-    /// <summary>Gets or sets the colour theme (<see cref="StudioTheme.Neon"/> or <see cref="StudioTheme.Dark"/>); it applies at the next start.</summary>
-    public string Theme { get; set; } = StudioTheme.Neon;
+    /// <summary>Gets or sets the colour theme (<see cref="StudioTheme.Neon"/>, <see cref="StudioTheme.Dark"/> or <see cref="StudioTheme.Metal"/>); it applies at the next start.</summary>
+    [System.Text.Json.Serialization.JsonPropertyName("Look")]
+    public string Theme { get; set; } = StudioTheme.Metal;
+
+    /// <summary>
+    /// Gets or sets the theme as a Studio from before AMPLE Metal wrote it; null after it is read. That Studio always wrote its default, AMPLE Neon, so a file cannot say whether a
+    /// person chose it: Neon becomes the default of now, once, and AMPLE Dark, which was chosen, stays.
+    /// </summary>
+    [System.Text.Json.Serialization.JsonPropertyName("Theme")]
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? OldTheme { get; set; }
 
     /// <summary>Gets or sets whether the window of a plugin of another maker sits in a frame drawn by the Studio (false: the plugin's own window with a Windows title bar).</summary>
     public bool PluginWindowsInStudio { get; set; } = true;
@@ -183,7 +192,7 @@ public sealed class PlaybackSettings
     /// <summary>Gets or sets the id of the headphone device of Perform (PF15; empty: no headphone cue). Never the master's device (<see cref="Playback.CueOutput.WhyNot"/>).</summary>
     public string CueDeviceId { get; set; } = string.Empty;
 
-    /// <summary>Gets or sets the listening volume (0 to 1): how loud the Studio plays, whatever the song's own levels are. The song and its master are not changed.</summary>
+    /// <summary>Gets or sets the listening volume (0 to 2, 1 is the level of the song): how loud the Studio plays. The song and its master are not changed.</summary>
     public double ListenVolume { get; set; } = 1;
 
     /// <summary>Gets or sets the volume of the keys, the pads and Play take in dB, -36 to 12 (<see cref="MidiLive.StudioLevel.Keys"/>).</summary>
@@ -197,6 +206,9 @@ public sealed class PlaybackSettings
 
     /// <summary>Gets or sets the smallest buffer of live playing in milliseconds (<see cref="Playback.LiveLatencyChoices.Sizes"/>); 0 is the smallest the device takes.</summary>
     public int LiveBufferMs { get; set; }
+
+    /// <summary>Gets or sets how far ahead a plugin on the keys runs (<see cref="MidiLive.PluginDelayChoices"/>).</summary>
+    public string PluginDelay { get; set; } = MidiLive.PluginDelayChoices.Normal;
 
     /// <summary>Gets or sets how the keys play a plugin in a new project (<see cref="Ample.Storage.Projects.ProjectPluginKeys"/>); each project keeps its own choice.</summary>
     public string NewProjectPluginKeys { get; set; } = Ample.Storage.Projects.ProjectPluginKeys.Shared;
@@ -271,22 +283,31 @@ public sealed class PlaybackSettings
     /// <summary>Gets or sets the mode the person chose last (<c>build</c>, <c>fuse</c>, <c>pulse</c>), empty before the first choice. A demo or a picture never writes it.</summary>
     public string LastMode { get; set; } = string.Empty;
 
-    /// <summary>Gets or sets how loud the click of the metronome is, in dB.</summary>
-    public double ClickDb { get; set; } = -12;
+    /// <summary>The softest and the loudest click of the metronome, in dB.</summary>
+    public const double MinClickDb = -40, MaxClickDb = 0;
+
+    private double clickDb = -12;
+
+    /// <summary>Gets or sets how loud the click of the metronome is, in dB; held inside its limits, whoever writes it.</summary>
+    public double ClickDb
+    {
+        get => clickDb;
+        set => clickDb = double.IsFinite(value) ? Math.Clamp(value, MinClickDb, MaxClickDb) : -12;
+    }
 
     /// <summary>Holds the volume inside its limits (a value from a file may be anything).</summary>
     public void Normalize()
     {
         StartMode = PlayModeChoice.Known(StartMode, PlayModeChoice.Last);
         LastMode = PlayModeChoice.Known(LastMode);
-        ClickDb = double.IsFinite(ClickDb) ? Math.Clamp(ClickDb, -40, 0) : -12;
-        ListenVolume = double.IsFinite(ListenVolume) ? Math.Clamp(ListenVolume, 0, 1) : 1;
+        ListenVolume = double.IsFinite(ListenVolume) ? Math.Clamp(ListenVolume, 0, Playback.ListeningVolume.Most) : 1;
         KeysVolumeDb = double.IsFinite(KeysVolumeDb) ? Math.Clamp(KeysVolumeDb, MidiLive.StudioLevel.Keys.Lowest, MidiLive.StudioLevel.Keys.Highest) : 0;
         BackgroundBuildThreads = Math.Clamp(BackgroundBuildThreads, 0, MaxBackgroundThreads);
         WhenTooSlow = SlowChoices.Known(WhenTooSlow);
         LiveLatency = Playback.LiveLatencyChoices.Known(LiveLatency);
         LiveEffects = MidiLive.LiveEffectChoices.Known(LiveEffects);
         LiveBufferMs = Playback.LiveLatencyChoices.KnownSize(LiveBufferMs);
+        PluginDelay = MidiLive.PluginDelayChoices.Known(PluginDelay);
         NewProjectPluginKeys = Ample.Storage.Projects.ProjectPluginKeys.Known(NewProjectPluginKeys);
         if (LastLoopback?.IsValid == false) LastLoopback = null;
         KeysPressure = PressureOf(KeysPressure, Ample.Audio.Live.LivePressure.Sound).ToString();
@@ -416,11 +437,33 @@ public enum SettingKind
 /// <param name="Set">Writes the value (a bool or a double); the settings hold it inside their limits.</param>
 public sealed record SettingItem(string Category, string Title, string Description, SettingKind Kind, double Min, double Max, Func<StudioSettings, object> Get, Action<StudioSettings, object> Set)
 {
+    /// <summary>Gets what writes the value. A number is held between <see cref="Min"/> and <see cref="Max"/> here, for every setting, and one that is no number changes nothing.</summary>
+    public Action<StudioSettings, object> Set { get; init; } = Kind != SettingKind.Number ? Set : (settings, value) =>
+    {
+        double number = Convert.ToDouble(value, System.Globalization.CultureInfo.InvariantCulture);
+        if (!double.IsNaN(number)) Set(settings, Math.Clamp(number, Min, Max));
+    };
+
     /// <summary>Gets the choices of a <see cref="SettingKind.Choice"/> setting (value and label), read when the window opens; null for the other kinds.</summary>
     public Func<IReadOnlyList<(string Value, string Label)>>? Choices { get; init; }
 
     /// <summary>Gets why the last <see cref="Set"/> of a <see cref="SettingKind.Choice"/> setting was not kept, or null; null when the setting has nothing to say.</summary>
     public Func<string?>? Problem { get; init; }
+
+    /// <summary>Gets the id of the setting: it never changes, whatever the title and the category become.</summary>
+    public string Id { get; init; } = string.Empty;
+
+    /// <summary>Gets other words the search finds the setting by.</summary>
+    public string Words { get; init; } = string.Empty;
+
+    /// <summary>Gets the tracker command whose keys this <see cref="SettingKind.Text"/> setting holds; null for the other settings.</summary>
+    public string? TrackerKey { get; init; }
+
+    /// <summary>Gets the behaviour of the workflow this <see cref="SettingKind.Choice"/> sets; null when no workflow has it.</summary>
+    public string? Behaviour { get; init; }
+
+    /// <summary>Gets what is asked before a <see cref="SettingKind.Action"/> runs; null runs it at once.</summary>
+    public string? Confirm { get; init; }
 
     /// <summary>Gets the command of a <see cref="SettingKind.Shortcut"/> setting; null for the other kinds.</summary>
     public string? CommandId { get; init; }
@@ -519,6 +562,15 @@ public sealed class AssistantSettings
     /// <summary>Gets or sets the vertical offset of Koda from the corner spot.</summary>
     public double KodaY { get; set; }
 
+    /// <summary>Gets or sets the width the person gave Koda's bubble (0: the usual width).</summary>
+    public double KodaBubbleWidth { get; set; }
+
+    /// <summary>Gets or sets the height the person gave the answer in Koda's bubble (0: as high as the window lets it be).</summary>
+    public double KodaBubbleHeight { get; set; }
+
+    /// <summary>Gets or sets the width of the list of conversations in the Assistant panel.</summary>
+    public double ListWidth { get; set; } = AssistantPanel.UsualListWidth;
+
     /// <summary>Gets or sets draft, live or bare metal (<see cref="KodaRisk"/>): remembered until it is switched back, as the web remembers it.</summary>
     public string Risk { get; set; } = KodaRisk.Safe;
 
@@ -544,6 +596,9 @@ public sealed class AssistantSettings
         if (!LiveAcknowledged) Risk = KodaRisk.Safe;   // a file cannot skip the acknowledgement
         KodaX = double.IsFinite(KodaX) ? Math.Clamp(KodaX, -20000, 0) : 0;
         KodaY = double.IsFinite(KodaY) ? Math.Clamp(KodaY, -20000, 0) : 0;
+        KodaBubbleWidth = double.IsFinite(KodaBubbleWidth) && KodaBubbleWidth > 0 ? KodaBubblePlace.Width(KodaBubbleWidth) : 0;
+        KodaBubbleHeight = KodaBubblePlace.Height(KodaBubbleHeight);
+        ListWidth = double.IsFinite(ListWidth) ? Math.Clamp(ListWidth, 180, 600) : AssistantPanel.UsualListWidth;
         KnownModels ??= [];
         KnownModels = [.. KnownModels.Where(IsModelName).Distinct(StringComparer.Ordinal).Take(MaxKnownModels)];
         Model = IsModelName(Model) ? Model : string.Empty;
@@ -595,7 +650,7 @@ public static partial class SettingsCatalog
             s => (double)s.Editor.ExpandAskAbove,
             (s, v) => { s.Editor.ExpandAskAbove = (int)Math.Round(Convert.ToDouble(v, System.Globalization.CultureInfo.InvariantCulture)); s.Editor.Normalize(); }),
         new("Appearance & layout", "Theme",
-            "The colours of the Studio: AMPLE Neon (an 80s neon night, the default) or AMPLE Dark (the dark colours of Visual Studio). A change applies at the next start.",
+            "The colours of the Studio: AMPLE Metal (metal plates, turned knobs and a colour for each group, the default), AMPLE Neon (an 80s neon night) or AMPLE Dark (the dark colours of Visual Studio). A change applies at the next start.",
             SettingKind.Choice, 0, 0,
             s => s.Appearance.Theme, (s, v) => s.Appearance.Theme = StudioTheme.Known((string)v))
         {
@@ -613,9 +668,11 @@ public static partial class SettingsCatalog
         {
             Choices = () => FloatingHeaders.Choices,
         },
-        new("Appearance & layout", "Reopen the last song on start",
-            "Open the project that was open when the Studio closed, with its tabs, the active one and where you were in each.", SettingKind.Toggle, 0, 0,
+        new("Appearance & layout", "Always reopen the last project",
+            "Open the project that was open when the Studio closed, with its tabs and where you were in each. Off: choose a project at start.", SettingKind.Toggle, 0, 0,
             s => s.Documents.ReopenLast, (s, v) => s.Documents.ReopenLast = (bool)v),
+        new("Appearance & layout", "Splash at start", "The word AMPLE while the Studio starts, and the steps of the project that loads.", SettingKind.Toggle, 0, 0,
+            s => s.Start.Splash, (s, v) => s.Start.Splash = (bool)v),
         new("Appearance & layout", "New songs open in",
             "The view a new song opens in. In the Nectar layout, the board opens the lanes. A song you worked on before opens the way you left it.",
             SettingKind.Choice, 0, 0,
@@ -646,9 +703,10 @@ public static partial class SettingsCatalog
                 (ControlSettings.WebScheme, "Web: drag moves the view, Shift and drag selects"),
                 (ControlSettings.NectarScheme, "Nectar: click to draw, right-click to delete"),
             ],
+            Behaviour = WorkflowRules.Mouse,
         },
         new("Controls", "Quantize strength",
-            "How far Quantize (Ctrl+Q) in the piano roll moves a note towards the grid, in percent: 100 puts it on the grid, 50 half way.",
+            "How far Quantize in the piano roll moves a note towards the grid, in percent: 100 puts it on the grid, 50 half way.",
             SettingKind.Number, 10, 100,
             s => s.Controls.QuantizeStrength, (s, v) => { s.Controls.QuantizeStrength = Convert.ToDouble(v, System.Globalization.CultureInfo.InvariantCulture); s.Controls.Normalize(); }),
         new("Editor", "Indentation size", "How many spaces wide one indentation step and a tab are.", SettingKind.Number, EditorSettings.MinIndent, EditorSettings.MaxIndent,
@@ -696,6 +754,14 @@ public static partial class SettingsCatalog
         {
             Choices = () => MidiLive.LiveEffectChoices.Labels,
         },
+        new("Audio & playback", "Plugin delay on the keys",
+            "Short: less delay between a key and the sound of a plugin, more risk of gaps. A plugin that also plays in the song has the delay of the song while that plays. "
+            + "Safe plugin mode of a project keeps its long buffer.",
+            SettingKind.Choice, 0, 0,
+            s => s.Playback.PluginDelay, (s, v) => s.Playback.PluginDelay = MidiLive.PluginDelayChoices.Known((string)v))
+        {
+            Choices = () => MidiLive.PluginDelayChoices.Labels,
+        },
         new("MIDI", "Plugins on the keys, new projects",
             "Shared with the song: one plugin plays the song and the keys. Own copy: the keys do not cut notes of a plugin that plays one note at a time; the plugin is loaded twice. "
             + "Project settings has the choice of the open project.",
@@ -729,11 +795,13 @@ public static partial class SettingsCatalog
         },
         new("Audio & playback", "Click level (dB)",
             "How loud the metronome clicks. The clicks are not exported. They are in a recording of the computer's output.",
-            SettingKind.Number, -40, 0, s => s.Playback.ClickDb, (s, v) => s.Playback.ClickDb = Convert.ToDouble(v, System.Globalization.CultureInfo.InvariantCulture)),
+            SettingKind.Number, PlaybackSettings.MinClickDb, PlaybackSettings.MaxClickDb,
+            s => s.Playback.ClickDb,
+            (s, v) => s.Playback.ClickDb = Convert.ToDouble(v, System.Globalization.CultureInfo.InvariantCulture)),
         new("Audio & playback", "Background build threads",
             "How many blocks Pulse builds in the background at the same time (0: automatic, a quarter of the cores). "
             + "More threads finish sooner but make the window and the sound compete for the machine. A change applies at the next start.",
-            SettingKind.Number, 0, 64,
+            SettingKind.Number, 0, PlaybackSettings.MaxBackgroundThreads,
             s => (double)s.Playback.BackgroundBuildThreads,
             (s, v) =>
             {
@@ -909,7 +977,7 @@ public static partial class SettingsCatalog
             s => s.Assistant.ClaudeAccepted ? "yes" : "no", (s, v) =>
             {
                 s.Assistant.ClaudeAccepted = (string)v == "yes" && (s.Assistant.ClaudeAccepted || AssistantSettingsLists.AcknowledgeClaude?.Invoke(false) == true);
-                if (!s.Assistant.ClaudeAccepted) s.Assistant.ClaudeManualAccepted = false;
+                if (!s.Assistant.ClaudeAccepted) s.Assistant.ClaudeManualAccepted = s.Assistant.ClaudeBrowser = false;   // what was allowed on top of it goes too
                 s.Assistant.Normalize();
             })
         {
@@ -924,14 +992,14 @@ public static partial class SettingsCatalog
             Choices = () => [("no", "No"), ("yes", "Yes, I accept that")],
         },
         new("Assistant", "Writing outside its copy",
-            "Ask: the assistant asks when it needs to, and only your answer allows it. Never: it is refused without a question. Take permissions back with View > Assistant permissions.",
+            "Ask: the assistant asks when it needs to, and only your answer allows it. Never: it is refused without a question. Take permissions back with Assistance > Assistant permissions.",
             SettingKind.Choice, 0, 0,
             s => s.Assistant.WriteOutside, (s, v) => { s.Assistant.WriteOutside = (string)v; s.Assistant.Normalize(); })
         {
             Choices = () => [(AssistantSettings.OutsideAsk, "Ask me"), (AssistantSettings.OutsideNever, "Never")],
         },
         new("Assistant", "Koda's sign-in",
-            "Koda can use a Codex account of its own, apart from the assistant. Sign it in with View > Sign Koda in. A change applies to the next question.",
+            "Koda can use a Codex account of its own, apart from the assistant. Sign it in with Assistance > Koda > Sign in. A change applies to the next question.",
             SettingKind.Choice, 0, 0,
             s => s.Assistant.KodaIdentity, (s, v) => { s.Assistant.KodaIdentity = (string)v; s.Assistant.Normalize(); })
         {
@@ -976,6 +1044,7 @@ public static partial class SettingsCatalog
             "Tracker", "Tracker: " + row.Title, "Keys such as Ctrl+Up or F7, with a space between two; empty for none.", SettingKind.Text, 0, 0,
             s => Tracker.TrackerKeys.KeysOf(row, s.Tracker.Scheme, s.Tracker.Keys), (s, v) => s.Tracker.TrySet(row.Id, (string)v))
         {
+            TrackerKey = row.Id,
             Refuse = (s, text) => new Tracker.TrackerEditorSettings { Scheme = s.Tracker.Scheme, Keys = new(s.Tracker.Keys) }.TrySet(row.Id, text),
         }),
         new("Shortcuts", "Key profile", "Which keys the Studio starts with. Your own keys below win over the profile.", SettingKind.Choice, 0, 0,
@@ -983,9 +1052,13 @@ public static partial class SettingsCatalog
             (s, v) => WorkflowRules.Set(s, WorkflowRules.Keys, (string)v == KeyMap.ProfileFlStudio ? Workflow.Nectar : Workflow.Ample, StudioBehaviour.Current))
         {
             Choices = () => [.. KeyMap.Profiles.Select(p => (p.Id, p.Title))],
+            Behaviour = WorkflowRules.Keys,
         },
         new("Shortcuts", "Reset all keys", "Gives every command the keys of the chosen profile again.", SettingKind.Action, 0, 0,
-            _ => string.Empty, (s, _) => s.Shortcuts.ResetAll()),
+            _ => string.Empty, (s, _) => s.Shortcuts.ResetAll())
+        {
+            Confirm = "Every key you chose yourself goes. This cannot be undone.",
+        },
         .. KeyMap.Commands.Select(command => new SettingItem(
             "Shortcuts", command.Title, "The keys of the chosen profile, or your own. Press the keys; Backspace for none.", SettingKind.Shortcut, 0, 0,
             s => KeyMap.KeysOf(s.Shortcuts.Keys, command.Id, WorkflowRules.ProfileNow(s)),
@@ -995,26 +1068,26 @@ public static partial class SettingsCatalog
         }),
     ]);
 
-    // a category is listed once, in the order it first appears, with its settings together
+    // the settings of a category together, in the order of the categories
     // (a build without Perform does not list its settings)
     private static List<SettingItem> ByCategory(IEnumerable<SettingItem> given)
     {
         List<SettingItem> items = [.. given];
         AddPluginItems(items);
         AddRollItems(items);
-        return [.. items.Where(i => Experimental.Perform || !Experimental.PerformSettingTitles.Contains(i.Title)).GroupBy(i => i.Category).SelectMany(g => g)];
+        return [.. items.Where(i => Experimental.Perform || !Experimental.PerformSettingTitles.Contains(i.Title)).Select(Placed).OrderBy(i => Array.IndexOf(Table.Order, i.Category))];
     }
 
     /// <summary>Gets the categories in order, each once.</summary>
     public static IReadOnlyList<string> Categories { get; } = [.. Items.Select(i => i.Category).Distinct()];
 
-    /// <summary>Finds the settings that match a search: every word has to be in the category, the title or the description (any letter case).</summary>
+    /// <summary>Finds the settings that match a search: every word has to be in the category, the title, the description or the other words (any letter case).</summary>
     /// <param name="query">The words typed; empty gives every setting.</param>
     /// <returns>The matching settings in catalog order.</returns>
     public static IReadOnlyList<SettingItem> Search(string? query)
     {
         string[] words = (query ?? string.Empty).Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
-        return [.. Items.Where(i => words.All(w => i.Category.Contains(w, StringComparison.OrdinalIgnoreCase)
+        return [.. Items.Where(i => words.All(w => i.Category.Contains(w, StringComparison.OrdinalIgnoreCase) || i.Words.Contains(w, StringComparison.OrdinalIgnoreCase)
             || i.Title.Contains(w, StringComparison.OrdinalIgnoreCase) || i.Description.Contains(w, StringComparison.OrdinalIgnoreCase)))];
     }
 }

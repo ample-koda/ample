@@ -71,7 +71,7 @@ test('song edits: a section that is chosen in a menu is not another one when the
   await page.locator('#arr .arr-section', { hasText: 'Two' }).first().click({ button: 'right' });
   await other((t) => t.replace('  section "One" at 1 for 4\n', ''));
   await expect.poll(async () => names(await text(page))).toBe('Two Three');
-  await page.locator('#menu .menu-item-with-icon', { hasText: 'Remove section' }).evaluate((e) => (e as HTMLElement).click());
+  await page.locator('#menu .menu-item-with-icon', { hasText: 'Delete' }).evaluate((e) => (e as HTMLElement).click());
   await expect(page.getByText('The song changed while this change was on its way').first()).toBeVisible();
   expect(names(await text(page))).toBe('Two Three');
 });

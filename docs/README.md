@@ -35,6 +35,7 @@ The original goal was a clean, standalone tool (C#) for writing songs as text: i
 | MIDI support | Bounded SMF handling, note rendering, generated modules and nested module navigation. |
 | AMPLE Lite | The small code-first playground at `/lite/`: files, editor, demos, build and play, browser-local storage, Reset Lite, the safety boundary and the licences of its sounds. |
 | [Local server and API](api.md) | `ample serve`, the safety rules (loopback, host, origin, token), document concurrency, two-step dangerous acts, events. |
+| [Themes of the Studio](studio-themes.md) | Desktop Studio: the three themes, how to choose one, and the colours of the groups in AMPLE Metal |
 | [Copy and paste blocks](copy-paste.md) | Desktop Studio: what goes along with copied blocks in the same song, another song and another project, and the window Paste special. |
 | [Edits of the song text](song-edits.md) | The one place that decides what an editor writes in a song: the edit functions, the routes the web Studio uses and the shared cases. |
 | [Recording your voice](recording.md) | The microphone recorder: record locally, listen, trim, set the latency, then upload one take as an import-audio block. |

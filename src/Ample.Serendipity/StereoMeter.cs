@@ -4,7 +4,7 @@ using System.Windows.Media;
 namespace Ample.Serendipity;
 
 /// <summary>Two thin bars, left over right, of what is played now (plan/native-studio-gaps.md E8). A bar is drawn on a scale of -60 to 0 dB and is red close to full scale.</summary>
-public sealed class StereoMeter : FrameworkElement
+public sealed partial class StereoMeter : FrameworkElement
 {
     private static readonly Brush Back = Frozen(0x1B, 0x1B, 0x1C);
     private static readonly Brush Level = Frozen(0x00, 0x7A, 0xCC);
@@ -12,6 +12,9 @@ public sealed class StereoMeter : FrameworkElement
     private float left;
     private float right;
     private readonly List<StereoMeter> followers = [];
+
+    /// <summary>Initializes a new instance of the <see cref="StereoMeter"/> class.</summary>
+    public StereoMeter() => KodaTargets.SetItem(this, () => KodaLevel);
 
     /// <summary>Makes another meter show what this one shows, until <see cref="Unfollow"/>.</summary>
     /// <param name="meter">The other meter.</param>
@@ -49,6 +52,12 @@ public sealed class StereoMeter : FrameworkElement
 
     private void Draw(DrawingContext dc, double top, double height, float peak)
     {
+        if (StudioMaterials.On)
+        {
+            StudioMaterials.Meter(dc, new Rect(0, top, ActualWidth, Math.Max(0, height)), Fraction(peak), upright: false);
+            return;
+        }
+
         dc.DrawRectangle(Back, null, new Rect(0, top, ActualWidth, height));
         double width = ActualWidth * Fraction(peak);
         if (width > 0) dc.DrawRectangle(peak > 0.89f ? Hot : Level, null, new Rect(0, top, width, height));

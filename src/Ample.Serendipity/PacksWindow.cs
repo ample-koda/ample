@@ -8,7 +8,7 @@ using Ample.Engine.Library;
 namespace Ample.Serendipity;
 
 /// <summary>
-/// M8: Tools &gt; Sound packs: the pack folders and the SoundFont, and a way to point the Studio at an existing audio-packs folder (it is never copied or changed). Below them the packs
+/// M8: Tools &gt; Get sound packs: the pack folders and the SoundFont, and a way to point the Studio at an existing audio-packs folder (it is never copied or changed). Below them the packs
 /// of AMPLE's own list (issue 60), each with its size and licence before anything is fetched. Fetching is the one download of the program (<see cref="PackDownloads"/>), the same as on
 /// the Studio page and of <c>ample packs install</c>; this window only shows it.
 /// </summary>

@@ -103,6 +103,14 @@ public readonly record struct LaunchkeyVolume(string Name, double Db, double Low
 /// <param name="Beat">Where it begins, in beats from the start of the song.</param>
 public sealed record LaunchkeySection(string Name, double Beat);
 
+/// <summary>The sound the keys play, as its choice is shown.</summary>
+/// <param name="Name">Its name.</param>
+/// <param name="From">The song it is of, or General MIDI.</param>
+/// <param name="List">Which list the buttons go through now: "Song", "Set" or "GM".</param>
+/// <param name="Place">Its place in that list, from 1.</param>
+/// <param name="Count">The sounds of the list.</param>
+public sealed record LaunchkeyChosen(string Name, string From, string List, int Place, int Count);
+
 /// <summary>Everything the Launchkey needs from the Studio besides <see cref="IStudioTransport"/>. Every member is called on the window's thread.</summary>
 public interface ILaunchkeyStudio
 {
@@ -114,6 +122,9 @@ public interface ILaunchkeyStudio
 
     /// <summary>Gets the name of the own sound of the keys while they play it, or null.</summary>
     string? Sound => null;
+
+    /// <summary>Gets the scale of the song, or null without one.</summary>
+    RollScale? Scale => null;
 
     /// <summary>Gets the beats of a bar.</summary>
     double BeatsPerBar { get; }
@@ -173,6 +184,9 @@ public interface ILaunchkeyStudio
     /// <param name="step">-1 or 1.</param>
     /// <returns>Its name, or null when the song has no instrument.</returns>
     string? ChooseBlock(int step);
+
+    /// <summary>Gets the sound that is chosen now, for the display; null: only its name is known.</summary>
+    LaunchkeyChosen? Chosen => null;
 
     /// <summary>Gets a value indicating whether the keys play their own sound, or null when the song has no instrument to go back to.</summary>
     bool? PlaysOwn => null;

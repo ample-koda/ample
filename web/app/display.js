@@ -7,6 +7,7 @@ import { countInNow, transport } from './midi-commands.js';
 import { padSet } from './performance-view.js';
 import { barBeats } from '../lib/meter.mjs';
 import { createDisplayCenter } from '../lib/display-center.mjs';
+import { createSplashChooser, knownSplash } from '../lib/splash-chooser.mjs';
 import { isReadable } from '../lib/pixel-font.mjs';
 import { runFramePump } from '../lib/frame-pump.mjs';
 import { SCREENS, choiceFor, withChoice } from '../lib/launchkey-profiles.mjs';
@@ -19,6 +20,9 @@ const saved = read(), before = saved.simulator ?? {};
 const settings = {
   mode: ['graphics', 'text', 'mixed'].includes(saved.mode) ? saved.mode : 'graphics',
   onDevice: saved.onDevice !== false,
+  scrollText: saved.scrollText !== false,
+  splash: knownSplash(saved.splash), easterEggs: saved.easterEggs !== false,
+  starts: whole(saved.starts, 0, 2 ** 31 - 1, 0), lastSplash: String(saved.lastSplash ?? ''), lastNight: String(saved.lastNight ?? ''),
   profiles: Object.fromEntries(Object.entries(saved.profiles ?? {}).filter(([port, id]) => port.length <= 200 && typeof id === 'string').slice(0, MOST_CHOICES)),
   simulator: {
     open: before.open === true, step: whole(before.step, 2, 10, 3), profile: SCREENS.some((s) => s.id === before.profile) ? before.profile : 'follow',
@@ -78,7 +82,11 @@ export const center = createDisplayCenter({
     tell();
   },
 });
-center.mode = settings.mode; center.onDevice = settings.onDevice;
+center.mode = settings.mode; center.onDevice = settings.onDevice; center.director.scrolls = settings.scrollText;
+const chooser = createSplashChooser({ settings, clock: () => new Date(), random: (n) => Math.floor(Math.random() * n) });
+chooser.countStart(); keep();
+center.director.eggs = settings.easterEggs;
+center.director.splashes = (arrives, busy) => { const next = chooser.next(arrives, busy); keep(); return next; };
 
 /** The choices, for the panel of a device and for the simulator. */
 export const display = {
@@ -86,6 +94,9 @@ export const display = {
   setMode(mode) { settings.mode = mode; keep(); if (center.mode === mode) tell(); else center.mode = mode; },
   get onDevice() { return center.onDevice; },
   setOnDevice(on) { settings.onDevice = on; keep(); center.onDevice = on; },
+  /** Whether a text that is too wide for its place moves; else it ends in three dots. */
+  get scrollText() { return settings.scrollText; },
+  setScrollText(on) { settings.scrollText = on; center.director.scrolls = on; keep(); tell(); },
   /** The profile chosen for each port, by its name. */
   get profiles() { return settings.profiles; },
   profileOf: (port) => choiceFor(settings.profiles, port),
@@ -95,7 +106,18 @@ export const display = {
   setSimulator(patch) { Object.assign(settings.simulator, patch); keep(); tell(); },
   /** What the simulator is: the chosen profile, the device that is connected, or the first one. */
   screen: () => SCREENS.find((s) => s.id === settings.simulator.profile) ?? center.device ?? SCREENS[0],
-  splash() { ampleVersion(); center.director.splash(version ? `Version ${version}` : '', center.device ? 'Connected' : '', (center.device ?? display.screen()).name); },
+  /** Shows a splash: a look, also an easter egg, or without one the chosen one. */
+  splash(look = null) {
+    ampleVersion();
+    const asked = look ? { look, count: look === 'hundredth' ? 100 : 0 } : null;
+    center.director.splash(version ? `Version ${version}` : '', center.device ? 'Connected' : '', (center.device ?? display.screen()).name, { asked });
+  },
+  /** Which splash the display shows: an id of SPLASHES, or RANDOM (splash-chooser.mjs). */
+  get splashChoice() { return settings.splash; },
+  setSplashChoice(id) { settings.splash = knownSplash(id); keep(); tell(); },
+  /** Whether an easter egg can take the place of the splash. */
+  get easterEggs() { return settings.easterEggs; },
+  setEasterEggs(on) { settings.easterEggs = on; center.director.eggs = on; keep(); tell(); },
   onChange(listener) { listeners.add(listener); return () => listeners.delete(listener); },
   /** Whether the timer runs: only while there is a screen. */
   get runs() { return timer !== 0; },

@@ -384,6 +384,17 @@
       "since": "1.0",
       "retired": false,
       "stage": "runtime"
+    },
+    {
+      "code": "AMPL950",
+      "severity": "error",
+      "title": "This takes too long to read",
+      "explanation": "A text, or the modules of a project, took more time or memory to read than Remix gives. Make it smaller, or split it over files. (HTTP 413)",
+      "wrongExample": "A song of 500 KB that is one line.",
+      "rightExample": "The same music as a loop, or in components.",
+      "since": "1.0",
+      "retired": false,
+      "stage": "runtime"
     }
   ]
 }

@@ -29,7 +29,7 @@ something. AMPLE does not write over a file it cannot read: it says so, and you 
 
 | Name | Values | Starts as | May a project choose it? | Where in Serendipity |
 |---|---|---|---|---|
-| `assistant.codexOwnTools` | `off`, `on` | `off` | no: it gives access to your computer | *Settings > Defaults for my projects*, and *Project settings > Tools of my own Codex* |
+| `assistant.codexOwnTools` | `off`, `on` | `off` | no: it gives access to your computer | *Settings > Assistant and Koda*, and *Project settings > Tools of my own Codex* |
 | `sourceControl.checkpointOnSaveAll` | `off`, `on` | `on` | no | *Project settings > Source control* |
 | `sourceControl.newProjects` (only a default) | `off`, or the name of a source control system | `off` | no | the wizard *Turn on source control*, and *Project settings > Source control* |
 | `sourceControl.confirmed` (only per project) | `off`, or the name of a source control system | `off` | no | kept when you turn source control on |

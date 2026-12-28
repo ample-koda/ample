@@ -2,8 +2,6 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Input;
-using System.Windows.Media;
-using System.Windows.Shapes;
 using Ample.Language;
 
 namespace Ample.Serendipity;
@@ -11,6 +9,7 @@ namespace Ample.Serendipity;
 /// <summary>The menus of the mixer (issues 1, 77): that of a fader, a pan or a fader knob, and that of a strip with its name, its colour and its effects.</summary>
 public sealed partial class MixerView
 {
+    private string? wantedIn;   // the mixer that the input is of, or null for the first one
     private string? wanted;   // a strip that was asked for before the song was shown here
 
     /// <summary>Gets or sets the song the mixer writes.</summary>
@@ -21,9 +20,11 @@ public sealed partial class MixerView
 
     /// <summary>Chooses the strip of a block and brings it into view: its own, or the input it plays into.</summary>
     /// <param name="name">The block.</param>
-    public void ShowStrip(string name)
+    /// <param name="into">The mixer whose input it is, or null for its own strip or the first input it plays into.</param>
+    public void ShowStrip(string name, string? into = null)
     {
         wanted = name;
+        wantedIn = into;
         FindWanted();
         Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Input, new Action(() => Focus()));
     }
@@ -39,8 +40,10 @@ public sealed partial class MixerView
     private void FindWanted()
     {
         if (wanted is not { } name) return;
-        int at = strips.FindIndex(s => s.Kind is StripKind.Bus or StripKind.Mixer && s.Block == name);
-        if (at < 0) at = strips.FindIndex(s => s.Kind == StripKind.Lane && s.Title == name);
+        Strip? strip = wantedIn is { } into ? every.Find(s => s.Kind == StripKind.Lane && s.Title == name && s.Block == into)
+            : every.Find(s => s.Kind is StripKind.Bus or StripKind.Mixer && s.Block == name) ?? every.Find(s => s.Kind == StripKind.Lane && s.Title == name);
+        if (strip is not null && !strips.Contains(strip)) OpenMixer(strip.Block);   // it is in a mixer that is not in view
+        int at = strip is null ? -1 : strips.IndexOf(strip);
         if (at < 0 && Song?.Parsed?.Blocks.Any(b => b.Name == name && b.Type == "master") == true) at = strips.FindIndex(s => s.Kind == StripKind.Master);
         if (at < 0) return;
         wanted = null;
@@ -80,6 +83,25 @@ public sealed partial class MixerView
         return true;
     }
 
+    /// <summary>Whether a key moves the chosen strip here, before it goes back or forward in the window.</summary>
+    /// <param name="key">The key.</param>
+    /// <param name="mods">What is held.</param>
+    /// <returns>True when it does.</returns>
+    internal bool Owns(Key key, ModifierKeys mods) =>
+        mods == ModifierKeys.Alt && (key is Key.Left or Key.Right) && StudioBehaviour.Is(WorkflowRules.Keys, Workflow.Nectar)
+        && chosen >= 0 && chosen < strips.Count && strips[chosen].Kind == StripKind.Lane;
+
+    // the strip changes places with the one beside it, in the same mixer
+    private void MoveStrip(Strip s, int by)
+    {
+        int at = strips.IndexOf(s) + by;
+        if (at < 0 || at >= strips.Count || strips[at] is not { Kind: StripKind.Lane } other || other.Block != s.Block) return;
+        FlushWheel();
+        wanted = s.Title.Length > 0 ? s.Title : null;
+        wantedIn = s.Block;
+        Song?.MoveStrip(s.Block, s.Index, other.Index, s.Title);
+    }
+
     /// <summary>Opens the menu of the chosen strip from the keyboard.</summary>
     /// <returns>True when a strip is chosen.</returns>
     internal bool KeyMenu()
@@ -113,15 +135,27 @@ public sealed partial class MixerView
     // only this strip is heard; again: everything is
     private void SoloOnly(Strip s)
     {
-        bool alone = s.Solo && strips.Count(x => x.Solo) == 1;
+        bool alone = s.Solo && every.Count(x => x.Solo) == 1;
+        Together(
+            () =>
+            {
+                foreach (Strip other in every.Where(x => HasLevel(x) && x.Solo != (!alone && x == s)).ToList())
+                {
+                    other.Solo = !other.Solo;
+                    Commit(other, "solo");
+                }
+            },
+            alone ? "Every input is heard again" : $"Only {(s.Title.Length > 0 ? s.Title : s.Block)} is heard");
+        if (Narrowed) ShowStrips();
+    }
+
+    // the writes of a change to many strips, in one step of Undo
+    private void Together(Action change, string said)
+    {
         List<(string Block, string Name, string Value)> writes = gathered = [];
         try
         {
-            foreach (Strip other in strips.Where(x => HasLevel(x) && x.Solo != (!alone && x == s)).ToList())
-            {
-                other.Solo = !other.Solo;
-                Commit(other, "solo");
-            }
+            change();
         }
         finally
         {
@@ -144,13 +178,13 @@ public sealed partial class MixerView
                 {
                     (string? next, string? error) = Edits.WithParameters(context.Parse(text), text, own.Key,
                         [.. own.GroupBy(w => w.Name).Select(n => (n.Key, n.Last().Value))], context.Parse, context.Spec);
-                    if (next is null) return SongEditResult.Refuse(error ?? "The solos could not be written.");
+                    if (next is null) return SongEditResult.Refuse(error ?? "The mutes and solos could not be written.");
                     text = next;
                 }
 
                 return SongEditResult.Of(text);
             },
-            alone ? "Every input is heard again" : $"Only {(s.Title.Length > 0 ? s.Title : s.Block)} is heard");
+            said);
     }
 
     private string? PartAt(Strip s, double left, Point at) =>
@@ -164,7 +198,7 @@ public sealed partial class MixerView
     {
         ContextMenu menu = new() { PlacementTarget = this, Placement = PlacementMode.MousePoint };
         foreach (MenuItem item in BlockItems(string.Empty, -1).Skip(1)) menu.Items.Add(item);
-        menu.IsOpen = true;
+        ThingMenu.Open(menu, "plain");
     }
 
     // the switch: M or S under the pointer, which has the menu of the strip and can be learned
@@ -183,9 +217,11 @@ public sealed partial class MixerView
         {
             foreach (Control item in StripItems(s, left)) menu.Items.Add(item);
             if (onSwitch is not null) MenuExtras?.Invoke(menu, s.Block, Written(onSwitch));
+            ThingMenu.Open(menu, "mixer-strip");
+            return;
         }
 
-        menu.IsOpen = menu.Items.Count > 0;
+        menu.IsOpen = true;
     }
 
     /// <summary>What a control of a strip is, for its menu.</summary>
@@ -236,7 +272,8 @@ public sealed partial class MixerView
         if (block is not null && Song is { } song)
         {
             foreach (Control item in ControlMenu.Items([new("Rename…", () => Rename(s), !off, "F2")])) yield return item;
-            yield return Colours(song, block, off);
+            if (song.ColourItem(block) is { } colour) yield return colour;
+            if (s.Kind == StripKind.Lane) foreach (Control item in ControlMenu.Items([new("Play on its own", () => song.PlayAlone(block))])) yield return item;
             if (s.Kind is StripKind.Lane or StripKind.Master && (song.Parsed?.Spec ?? Spec) is { } spec)
             {
                 MenuItem add = new() { Header = "Add effect", IsEnabled = !off };
@@ -255,8 +292,26 @@ public sealed partial class MixerView
 
         if (block is not null && Song is { } owner)
         {
+            if (s.Kind == StripKind.Lane && owner.RoutingOf(block) is { Count: > 0 } routes)
+            {
+                foreach (Control item in ControlMenu.Items(lines)) yield return item;
+                lines.Clear();
+                yield return new Separator();
+                foreach (MenuItem item in routes)
+                {
+                    item.IsEnabled &= !off;
+                    yield return item;
+                }
+            }
+
             lines.Add(new(null));
+            if (Opens(s) is { } behind) lines.Add(new("Open this mixer", () => OpenMixer(behind)));
             lines.Add(new("Open the block", () => owner.OpenBlock(block)));
+            foreach ((string header, _, Action run) in owner.ShowItems(block, "Mixer").Where(i => s.Kind == StripKind.Lane || i.Header == "Board"))
+            {
+                lines.Add(new(header == "Rack" ? "Show in the rack" : header, run));
+            }
+
             lines.Add(new("Go to its line in Source", () => owner.ShowBlockSource(block)));
         }
 
@@ -280,24 +335,6 @@ public sealed partial class MixerView
         else Song?.AddMasterEffect(type);
     }
 
-    private static MenuItem Colours(SongDocument song, string block, bool off)
-    {
-        string now = BlockTints.NameOf(song.Parsed?.Blocks.FirstOrDefault(b => b.Name == block)?.Parameters.LastOrDefault(p => p.Name == "tint")?.Value);
-        MenuItem menu = new() { Header = "Colour", IsEnabled = !off };
-        foreach ((string name, Color colour) in BlockTints.All)
-        {
-            MenuItem item = new() { Header = char.ToUpperInvariant(name[0]) + name[1..], IsChecked = name == now, Icon = new Ellipse { Width = 10, Height = 10, Fill = new SolidColorBrush(colour) } };
-            item.Click += (_, _) => song.SetTint(block, name);
-            menu.Items.Add(item);
-        }
-
-        menu.Items.Add(new Separator());
-        MenuItem none = new() { Header = "No colour", IsEnabled = now.Length > 0 };
-        none.Click += (_, _) => song.SetTint(block, null);
-        menu.Items.Add(none);
-        return menu;
-    }
-
     /// <summary>Opens a field over the name of the chosen strip; Enter gives its block the new name everywhere in the song.</summary>
     /// <returns>True when a strip with a block is chosen.</returns>
     internal bool RenameChosen()
@@ -317,6 +354,7 @@ public sealed partial class MixerView
             string next = typed.Trim();
             if (next == block) return null;
             if (next.Length == 0) return "Type a name.";
+            wantedIn = null;
             wanted = next;   // the strip stays chosen under its new name
             string? refused = song.RenameBlock(block, next);
             if (refused is not null) wanted = null;

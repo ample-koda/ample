@@ -23,6 +23,9 @@ public enum RackRowKind
 
     /// <summary>What cannot be shown as steps; <see cref="RackRow.Why"/> says why.</summary>
     Closed,
+
+    /// <summary>The head of a group: only the view of AMPLE Metal puts it between the rows, <see cref="ChannelRackSong.Rows"/> gives none.</summary>
+    Group,
 }
 
 /// <summary>A step of a row: the bar of the pattern and the step in it, both from 0, and what is written there.</summary>
@@ -65,6 +68,9 @@ public sealed record RackRow(RackRowKind Kind, string Block, string Name, string
     /// <summary>Gets the swing of the voice or the channel itself in percent; null when it has that of its block, or none (a loop).</summary>
     public double? Swing { get; init; }
 
+    /// <summary>Gets the colour of the channel itself (<c>#rrggbb</c>) or of the voice (a name of a tint), or null when it has that of its block.</summary>
+    public string? Colour { get; init; }
+
     /// <summary>Gets the steps of one bar.</summary>
     public int Width { get; init; } = 16;
 
@@ -89,7 +95,7 @@ public sealed record RackRow(RackRowKind Kind, string Block, string Name, string
 
 /// <summary>The pattern that is open in the rack: what the Pattern button and L play.</summary>
 /// <param name="Block">The block.</param>
-/// <param name="Pattern">The pattern; <c>main</c> for the pattern line of a drums block.</param>
+/// <param name="Pattern">The pattern; <see cref="DrumPatternSet.Main"/> for the pattern line of a drums block, as a song of patterns names it.</param>
 /// <param name="At">The first bar of the song that plays it, or null when the song never does.</param>
 /// <param name="Bars">How long it is.</param>
 public sealed record OpenPattern(string Block, string Pattern, int? At, int Bars);
@@ -138,6 +144,19 @@ public static class ChannelRackSong
         return rows;
     }
 
+    /// <summary>The rows with the colours that the view block of the song gives to voices.</summary>
+    /// <param name="rows">The rows.</param>
+    /// <param name="view">The view block.</param>
+    /// <returns>The rows; the same ones when no voice has a colour.</returns>
+    public static IReadOnlyList<RackRow> Coloured(IReadOnlyList<RackRow> rows, ViewData view)
+    {
+        ArgumentNullException.ThrowIfNull(rows);
+        ArgumentNullException.ThrowIfNull(view);
+        if (view.Colors.Count == 0) return rows;
+        string? Own(RackRow row) => row.Kind == RackRowKind.Voice && view.Colors.TryGetValue(row.Block, out var voices) ? voices.GetValueOrDefault(row.Name) : null;
+        return [.. rows.Select(r => Own(r) is { } colour ? r with { Colour = colour } : r)];
+    }
+
     /// <summary>Where the pattern that is open in the rack plays: its first bar in the song, null when the song never plays it.</summary>
     /// <param name="node">The block.</param>
     /// <param name="pattern">The pattern (<c>main</c> for the pattern line of a drums block).</param>
@@ -182,6 +201,29 @@ public static class ChannelRackSong
             if (i != index) return v;
             char[] steps = StepPatterns.Full(v.Steps, width).ToCharArray();
             foreach (int at in cells.Where(c => c >= 0 && c < steps.Length)) steps[at] = value;
+            return v with { Steps = new string(steps), Length = steps.Length };
+        })];
+    }
+
+    /// <summary>The voices with other strengths on steps that sound; an empty step stays empty.</summary>
+    /// <param name="voices">The voices.</param>
+    /// <param name="index">The voice.</param>
+    /// <param name="strengths">The steps, counted from the first one of the pattern, and the strength 1 to 9.</param>
+    /// <param name="width">The steps of the pattern.</param>
+    /// <returns>The voices.</returns>
+    public static IReadOnlyList<DrumVoice> WithStrengths(IReadOnlyList<DrumVoice> voices, int index, IEnumerable<(int At, int Strength)> strengths, int width)
+    {
+        ArgumentNullException.ThrowIfNull(voices);
+        ArgumentNullException.ThrowIfNull(strengths);
+        return [.. voices.Select((v, i) =>
+        {
+            if (i != index) return v;
+            char[] steps = StepPatterns.Full(v.Steps, width).ToCharArray();
+            foreach ((int at, int strength) in strengths)
+            {
+                if (at >= 0 && at < steps.Length && SequenceSteps.IsHit(steps[at])) steps[at] = (char)('0' + Math.Clamp(strength, 1, 9));
+            }
+
             return v with { Steps = new string(steps), Length = steps.Length };
         })];
     }
@@ -340,6 +382,7 @@ public static class ChannelRackSong
                 Mute = SequenceReads.IsMuted(c),
                 Swing = c.Get(SequencerSwing.Word).Length > 0 && SequencerSwing.Of(null, c.Get(SequencerSwing.Word)) is { } own ? own / 100.0 : null,
                 Loop = c.Type == "loop",
+                Colour = c.Get("color") is { Length: > 0 } colour ? colour : null,
                 NoSound = SequencerChannels.NoSound(c)?.Tip,
                 Width = width,
                 BarSizes = [.. bars.Select(b => b.Length)],

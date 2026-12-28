@@ -186,36 +186,3 @@ export class TrackerFind {
   }
 }
 
-/** A menu for a page that has none: items as ui.js showMenu takes them. */
-export function openMenu(x, y, items) {
-  document.querySelector('.tkmenu')?.remove();
-  const opener = document.activeElement, menu = el('div', { className: 'tkmenu', role: 'menu', tabIndex: -1 });
-  const shut = () => { menu.remove(); removeEventListener('pointerdown', outside, true); if (opener?.isConnected) opener.focus(); };
-  const outside = (e) => { if (!menu.contains(e.target)) shut(); };
-  const show = (list, back) => {
-    menu.replaceChildren(...(back ? [button({ label: '‹ Back', fn: () => show(back, null) }, true)] : []), ...list.map((it) => {
-      if (it === '-') return el('hr');
-      if (it.head) return el('div', { className: 'hd', textContent: it.head });
-      return it.children ? button({ label: `${it.label} ›`, fn: () => show(it.children, list) }, true) : button(it, false);
-    }));
-    menu.querySelector('button')?.focus();
-  };
-  const button = (it, stays) => el('button', {
-    type: 'button', role: 'menuitem', textContent: it.label, title: it.title ?? '', className: it.danger ? 'danger' : '', onclick: () => { if (!stays) shut(); it.fn(); },
-  });
-  menu.addEventListener('keydown', (e) => {
-    const all = [...menu.querySelectorAll('button')], at = all.indexOf(document.activeElement), to = { ArrowDown: at + 1, ArrowUp: at - 1, Home: 0, End: all.length - 1 }[e.key];
-    if (to !== undefined) all[(to + all.length) % all.length]?.focus();
-    else if (e.key === 'Escape') shut();
-    else return;
-    e.preventDefault();
-    e.stopPropagation();
-  });
-  document.body.append(menu);
-  show(items, null);
-  menu.style.left = `${Math.max(4, Math.min(x, innerWidth - menu.offsetWidth - 4))}px`;
-  menu.style.top = `${Math.max(4, Math.min(y, innerHeight - menu.offsetHeight - 4))}px`;
-  addEventListener('pointerdown', outside, true);
-  return shut;
-}
-

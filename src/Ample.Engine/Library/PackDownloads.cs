@@ -46,4 +46,14 @@ public static class PackDownloads
     /// <returns>Why it was not installed, or null.</returns>
     public static Task<string?> InstallAsync(string pack, string home, Action<int, string> progress, CancellationToken cancellationToken) =>
         SamplePacks.InstallOneOfListAsync(pack, home, progress, cancellationToken);
+
+    /// <summary>Removes one pack of the list from the audio-packs folder of the home; a folder that is a link is left alone.</summary>
+    /// <param name="pack">The name of the pack.</param>
+    /// <param name="home">The AMPLE home.</param>
+    /// <returns>Why it was not removed, or null (also when it was not there).</returns>
+    public static string? Remove(string pack, string home)
+    {
+        using StringWriter said = new(System.Globalization.CultureInfo.InvariantCulture);
+        return SamplePacks.Remove(said, home, pack) == 0 ? null : said.ToString().Trim();
+    }
 }

@@ -313,7 +313,12 @@ public static class CurveParameters
     /// <summary>Whether a parameter of a block type can take a curve.</summary>
     /// <param name="type">The block type.</param>
     /// <param name="name">The parameter.</param>
-    public static bool IsParameter(string type, string name) => Flat.TryGetValue(type, out IReadOnlySet<string>? names) && names.Contains(name);
+    public static bool IsParameter(string type, string name) => Flat.TryGetValue(type, out IReadOnlySet<string>? names) && (names.Contains(name) || IsWide(type, name));
+
+    // the inputs a mixer or bus takes beyond the ones its template lists (gain17 and up, pan17 and up)
+    private static bool IsWide(string type, string name) =>
+        type == "bus" && MixChannels.Of(name) is { Kind: "gain" or "pan" }
+        || type == "mixer" && MixChannels.Of(name) is { Kind: "gain" or "pan" };
 
     /// <summary>Whether an option of a section (by the kind of the section) of a block type can take a curve.</summary>
     /// <param name="type">The block type.</param>

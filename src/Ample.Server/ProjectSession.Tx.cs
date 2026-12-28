@@ -13,21 +13,21 @@ namespace Ample.Server;
 /// <summary>The project session as .ampletx export and import see it (the same code runs in the native Studio).</summary>
 public sealed partial class ProjectSession : ITxProject
 {
-    string ITxProject.Root => Root;
+    string ITxTarget.Root => Root;
 
-    string ITxProject.AmpleRoot => AmpleRoot;
+    string ITxTarget.AmpleRoot => AmpleRoot;
 
     Takebank ITxProject.Bank => Bank;
 
-    SpecData ITxProject.Spec => Spec;
+    SpecData ITxTarget.Spec => Spec;
 
     BuildEngine ITxProject.Engine => Engine;
 
     ProjectManifest ITxProject.Manifest => Manifest;
 
-    PhysicalFileSystem ITxProject.Fs => Fs;
+    PhysicalFileSystem ITxTarget.Fs => Fs;
 
-    SystemClock ITxProject.Clock => Clock;
+    SystemClock ITxTarget.Clock => Clock;
 
     async Task<TxDoc> ITxProject.TxDocAsync(string relative, CancellationToken cancellationToken)
     {

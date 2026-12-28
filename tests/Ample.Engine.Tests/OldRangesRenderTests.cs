@@ -23,4 +23,32 @@ public sealed class OldRangesRenderTests
         BuildReport refused = await rig.Engine.BuildAsync(EngineRig.Parse(Song(2, "  ratio 30\n  attack 600 ms\n")));
         Assert.Contains(refused.Blocks, b => b.Block == "c" && b.Status == "failed" && (b.Message ?? string.Empty).Contains("AMP5351", StringComparison.Ordinal));
     }
+
+    private static string Effect(string type, string line) =>
+        "composition \"r\" { ample 4  tempo 120  master-seed 7 }\nmidi-clip chords at 1 for 1 {\n  chords Am\n}\nbass bass at 1 for 1 {\n  from chords.notes -> notes\n}\n"
+        + $"{type} fx {{\n  {line}\n  from bass.audio -> audio\n}}\nmaster master {{\n  from fx.audio -> audio\n}}\n";
+
+    [Fact]
+    public async Task The_check_refuses_exactly_what_the_build_refuses()
+    {
+        using EngineRig rig = await EngineRig.CreateAsync();
+        foreach (string type in OldRanges.Types)
+        {
+            foreach ((string name, double min, double max) in OldRanges.Of(type))
+            {
+                string[] values = [Fmt(max), Fmt(max + 1), Fmt(min), Fmt(min - 0.5)];
+                foreach (string value in values)
+                {
+                    string song = Effect(type, $"{name} {value}");
+                    AmpleDocument doc = EngineRig.Parse(song);
+                    bool checkRefuses = doc.Diagnostics.Any(d => d.Code == "AMP2291");
+                    BuildReport report = await rig.Engine.BuildAsync(doc);
+                    bool buildRefuses = report.Blocks.Any(b => b.Block == "fx" && (b.Message ?? string.Empty).Contains("AMP5351", StringComparison.Ordinal));
+                    Assert.True(checkRefuses == buildRefuses, $"{type} {name} {value}: check {checkRefuses}, build {buildRefuses}");
+                }
+            }
+        }
+    }
+
+    private static string Fmt(double v) => v.ToString(System.Globalization.CultureInfo.InvariantCulture);
 }

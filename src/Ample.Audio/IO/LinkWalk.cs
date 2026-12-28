@@ -49,6 +49,21 @@ public static class LinkWalk
         return [.. links.OrderByDescending(l => l.Length)];
     }
 
+    /// <summary>
+    /// Deletes a folder that may hold folder links, and never what they lead to: each link goes first, then the rest. On Windows a recursive delete that meets
+    /// a junction takes the link away, says that it failed all the same, and leaves the folder of the link.
+    /// </summary>
+    /// <param name="root">The folder.</param>
+    public static void DeleteTree(string root)
+    {
+        foreach (string link in FolderLinks(root))
+        {
+            if (Directory.Exists(link)) Directory.Delete(link, false);
+        }
+
+        Directory.Delete(root, true);
+    }
+
     private static IEnumerable<(string Path, bool IsFolder)> Entries(string root, List<string>? left)
     {
         EnumerationOptions every = new() { AttributesToSkip = 0, IgnoreInaccessible = false };

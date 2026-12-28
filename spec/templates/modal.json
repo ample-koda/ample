@@ -317,6 +317,17 @@
         "ample-legacy-v0.2.2"
       ],
       "doc": "Which maths the samples are made with. exact: the engine's own functions, the same bits on every machine (the default from ample 3). ample-legacy-v0.2.2: the functions of the platform's C library, as ample 1 and 2 played them (they may differ in the last bit between machines). The renderer of this block uses fixed maths on every machine, so the word only steers the pitch-bend step (a bend that comes with its notes bends the sound with the chosen maths)."
+    },
+    {
+      "name": "bow-loop",
+      "type": "text",
+      "default": "steady",
+      "kind": "choice",
+      "options": [
+        "steady",
+        "ample-legacy-v0.3.2"
+      ],
+      "doc": "The bowed part of the modal model. steady: every note dies out (the default from ample 4). ample-legacy-v0.3.2: the loop of ample 3, where a few pitches with a few geometries kept a tone near 10 kHz that never stopped. A block without the line plays the reading of its song's version."
     }
   ],
   "innerGraph": null,

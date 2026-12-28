@@ -11,7 +11,7 @@ public sealed record DangerBackup(string Age, string? Folder, bool Auto, bool Au
 {
     /// <summary>The line about the automatic backup, or null.</summary>
     public string? AutoLine => Auto ? $"A backup into {Folder} is made first."
-        : AutoElsewhere ? "This project asks for an automatic backup first, but its backup folder was not chosen on this computer: choose it in Tools > Backups." : null;
+        : AutoElsewhere ? "This project asks for an automatic backup first, but its backup folder was not chosen on this computer: choose it in Project > Backups." : null;
 }
 
 /// <summary>

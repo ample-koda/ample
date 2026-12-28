@@ -1,5 +1,6 @@
 import { pause } from './yield-slice.mjs';
 import { GateCore } from './dynamics-core.mjs';
+import { listensToKey } from './sound-words.mjs';
 import { curvePerSample } from './curve-reader.mjs';
 import { barBeats } from './meter.mjs';
 import { AmpleError } from './voice-synth-patch.mjs';
@@ -25,7 +26,7 @@ export async function gateAudio(audio, params, signal, keyAudio = null, tempo = 
   const output = audio.channels.map(() => new Float32Array(length));
   for (let start = 0; start < length; start += 0x10000) {
     signal?.throwIfAborted(); await pause();
-    core.process(audio.channels, output, start, Math.min(length, start + 0x10000));
+    core.process(audio.channels, output, start, Math.min(length, start + 0x10000), listensToKey(params) ? keyAudio?.channels ?? null : null);
   }
   return { sampleRate: rate, channels: output };
 }

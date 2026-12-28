@@ -43,3 +43,34 @@ export function renderBassFrames(notes, { sampleRate, firstBar, bars, samplesPer
   for (let i = 0; i < frames; i++) output[i] = (factor ? clip16(Math.trunc(take[i] * factor / 32768)) : take[i]) / 32768;
   return output;
 }
+
+/**
+ * The same bass on the bars of a song with later tempos or meters (Bass.HitsOf with a Span): every bar has the beats the clock gives it, a beat lasts from its place to the next
+ * (the last one to the bar line), and a bar sounds at its own place of the take. notes: their bars counted from the clock; clock: SongClock from the bar where the block starts.
+ */
+export function renderBassOnClock(notes, { sampleRate, clock, bars, gain = '', float = false }) {
+  const frames = clock.frames(1, bars), take = float ? new Float64Array(frames) : new Int16Array(frames);
+  const byBar = new Map();
+  for (const note of notes) if (note.bar >= 1 && note.bar <= bars) byBar.set(note.bar, Math.min(byBar.get(note.bar) ?? 128, note.pitch));
+  for (const bar of [...byBar.keys()].sort((a, b) => a - b)) {
+    const inc = phaseIncrement(byBar.get(bar) - 12, sampleRate), end = clock.barStart(bar + 1), place = (b) => Math.min(end, clock.frameOf(bar, b * 1_000_000));
+    let phase = 0;
+    for (let b = 0; b < Math.ceil(clock.beatsInBar(bar)); b++) {
+      const from = place(b), beat = Math.max(1, place(b + 1) - from), count = Math.max(0, Math.min(beat, end - from));
+      let p = phase;
+      for (let step = 0; step < count && from + step < frames; step++) {
+        p = (p + inc) % 4294967296;
+        const env = float ? 20000 * (beat - step) / beat : Math.trunc(20000 * (beat - step) / beat);
+        take[from + step] = float ? take[from + step] + (p < 0x80000000 ? env : -env) : clip16(take[from + step] + (p < 0x80000000 ? env : -env));
+      }
+      phase = (phase + inc * count) % 4294967296;
+    }
+  }
+  const factor = bassToneGain(gain), output = new Float32Array(frames);
+  if (float) {
+    for (let i = 0; i < frames; i++) output[i] = instrumentSum(take[i], factor);
+    return output;
+  }
+  for (let i = 0; i < frames; i++) output[i] = (factor ? clip16(Math.trunc(take[i] * factor / 32768)) : take[i]) / 32768;
+  return output;
+}

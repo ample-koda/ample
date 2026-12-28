@@ -20,6 +20,9 @@ internal sealed class FakeFeed : IScreenFeed
     public string? Sound { get; set; }
 
     /// <inheritdoc/>
+    public Ample.Serendipity.MidiLive.LiveStage Stage { get; set; }
+
+    /// <inheritdoc/>
     public double BeatsPerBar { get; set; } = 4;
 
     /// <inheritdoc/>

@@ -11,10 +11,12 @@ public sealed class PluginManagerWindow : Window
 {
     private readonly TextBox folders = new() { AcceptsReturn = true, Height = 90, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
     private readonly ListBox found = new();
-    private readonly TextBox problems = new() { IsReadOnly = true, TextWrapping = TextWrapping.Wrap, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, MinHeight = 80 };
+    private readonly TextBox problems = new() { IsReadOnly = true, TextWrapping = TextWrapping.Wrap, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Height = 80 };
     private readonly TextBlock status = new() { Margin = new Thickness(8, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center, Foreground = Brushes.Gray };
+    private readonly Button add = new() { Content = "Add folder…", Padding = new Thickness(10, 2, 10, 2), Margin = new Thickness(0, 0, 6, 0) };
     private readonly Button scan = new() { Content = "Scan", Padding = new Thickness(10, 2, 10, 2) };
-    private readonly ListBox files = new() { MinHeight = 90, MaxHeight = 190, SelectionMode = SelectionMode.Extended };
+    private readonly Button project = new() { Content = "Settings in this project…", Padding = new Thickness(10, 2, 10, 2), Visibility = Visibility.Collapsed };
+    private readonly ListBox files = new() { SelectionMode = SelectionMode.Extended };
     private readonly Button approve = new() { Content = "Approve", Padding = new Thickness(10, 2, 10, 2), IsEnabled = false };
     private readonly Button revoke = new() { Content = "Revoke", Padding = new Thickness(10, 2, 10, 2), IsEnabled = false };
 
@@ -29,51 +31,75 @@ public sealed class PluginManagerWindow : Window
     {
         Title = "Plugins";
         Width = 640;
-        Height = 560;
+        Height = 700;
+        MinWidth = 480;
+        MinHeight = 520;
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
         SetResourceReference(BackgroundProperty, "Back");
         folders.Text = string.Join(Environment.NewLine, ForeignPlugins.Folders());
         System.Windows.Automation.AutomationProperties.SetName(folders, "Scan folders");
         System.Windows.Automation.AutomationProperties.SetName(found, "Plugins");
         System.Windows.Automation.AutomationProperties.SetName(scan, "Scan");
+        System.Windows.Automation.AutomationProperties.SetName(add, "Add folder");
         System.Windows.Automation.AutomationProperties.SetName(files, "Plugin files");
         System.Windows.Automation.AutomationProperties.SetName(approve, "Approve");
         System.Windows.Automation.AutomationProperties.SetName(revoke, "Revoke");
         StyleFiles();
         StackPanel buttons = new() { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 6, 0, 6) };
+        buttons.Children.Add(add);
         buttons.Children.Add(scan);
         buttons.Children.Add(approve);
         buttons.Children.Add(revoke);
+        buttons.Children.Add(project);
         buttons.Children.Add(status);
+        System.Windows.Automation.AutomationProperties.SetName(project, "Settings in this project");
+        project.Margin = new Thickness(6, 0, 0, 0);
+        project.Click += (_, _) => ProjectSettings?.Invoke();
         approve.Margin = new Thickness(6, 0, 0, 0);
         revoke.Margin = new Thickness(6, 0, 0, 0);
         files.SelectionChanged += (_, _) => ShowSelection();
         approve.Click += (_, _) => Decide(approving: true);
         revoke.Click += (_, _) => Decide(approving: false);
+        add.Click += async (_, _) => await PickFoldersAsync().ConfigureAwait(true);
         scan.Click += async (_, _) => await ScanAsync().ConfigureAwait(true);
-        DockPanel root = new() { Margin = new Thickness(8) };
-        Label("Scan folders, one per line", root);
-        DockPanel.SetDock(folders, Dock.Top);
-        root.Children.Add(folders);
-        DockPanel.SetDock(buttons, Dock.Top);
-        root.Children.Add(buttons);
-        Label("Plugin files (a file runs only while its hash is approved; select several with Ctrl or Shift)", root);
-        DockPanel.SetDock(files, Dock.Top);
-        root.Children.Add(files);
-        Label("Not usable", root, bottom: false);
-        DockPanel.SetDock(problems, Dock.Bottom);
-        root.Children.Add(problems);
-        root.Children.Add(found);
+        // the two lists share the room that is left, so a larger window shows more of both; each has its own title, so that one does not seem to lie over the other
+        Grid root = new() { Margin = new Thickness(8) };
+        Put(root, Label("Scan folders, one per line"));
+        Put(root, folders);
+        Put(root, buttons);
+        Put(root, Label("Plugin files (a file runs only while its hash is approved; select several with Ctrl or Shift)"));
+        Put(root, Label("An approval covers the file itself, not the libraries it loads from its own folder"));
+        Put(root, files, share: 3);
+        Put(root, Label("Plugins"));
+        Put(root, found, share: 2);
+        Put(root, Label("Not usable"));
+        Put(root, problems);
         Content = root;
         if (rows is null) Fill();
         else ShowRows(rows);
     }
 
-    private static void Label(string text, DockPanel root, bool bottom = true)
+    private Action? projectSettings;
+
+    /// <summary>Gets or sets what opens the settings that the plugins have in the open project; null hides the button.</summary>
+    internal Action? ProjectSettings
     {
-        TextBlock label = new() { Text = text, Foreground = Brushes.Gainsboro, Margin = new Thickness(0, 4, 0, 2) };
-        DockPanel.SetDock(label, bottom ? Dock.Top : Dock.Bottom);
-        root.Children.Add(label);
+        get => projectSettings;
+        set
+        {
+            projectSettings = value;
+            project.Visibility = value is null ? Visibility.Collapsed : Visibility.Visible;
+        }
+    }
+
+    private static TextBlock Label(string text) => new() { Text = text, Foreground = Brushes.Gainsboro, Margin = new Thickness(0, 6, 0, 2), TextWrapping = TextWrapping.Wrap };
+
+    // the next row of the window: as high as what is in it, or a share of what is left
+    private static void Put(Grid root, UIElement part, double share = 0)
+    {
+        Grid.SetRow(part, root.RowDefinitions.Count);
+        root.RowDefinitions.Add(new RowDefinition { Height = share > 0 ? new GridLength(share, GridUnitType.Star) : GridLength.Auto });
+        root.Children.Add(part);
     }
 
     private void Fill()
@@ -81,7 +107,7 @@ public sealed class PluginManagerWindow : Window
         found.ItemsSource = PluginCatalog.Plugins.Select(p =>
             $"{p.Name} {p.Version}  ·  {p.Id}  ·  {(p.Foreign is { } f ? f.Format + " " + f.Bits + "-bit" : "Standard")}  ·  {p.Kind}  ·  {p.Params.Count} parameters").ToList();
         problems.Text = string.Join(Environment.NewLine, PluginCatalog.Problems);
-        PluginAside.Start(FillWaitingAsync, "list of the plugin files");
+        WindowAside.Start(this, FillWaitingAsync, "list of the plugin files", ex => status.Text = "The plugin files could not be listed: " + ex.Message);
     }
 
     // hashing a big file takes a while: off the UI thread
@@ -143,8 +169,8 @@ public sealed class PluginManagerWindow : Window
             return;
         }
 
-        PluginAside.Start(FillWaitingAsync, "list of the plugin files");
-        PluginAside.Start(ScanAsync, "scan of the plugins");
+        WindowAside.Start(this, FillWaitingAsync, "list of the plugin files", ex => status.Text = "The plugin files could not be listed: " + ex.Message);
+        WindowAside.Start(this, ScanAsync, "scan of the plugins", ex => status.Text = "The scan failed: " + ex.Message);
     }
 
     private static readonly Brush WaitingColour = Freeze(new SolidColorBrush(Color.FromRgb(0xF2, 0xA9, 0x2E)));
@@ -210,9 +236,35 @@ public sealed class PluginManagerWindow : Window
             throw new NotSupportedException();
     }
 
+    // the chosen folders come under the ones that are there, and are searched at once
+    private async Task PickFoldersAsync()
+    {
+        Microsoft.Win32.OpenFolderDialog dialog = new() { Title = "Plugin folders", Multiselect = true };
+        if (dialog.ShowDialog(this) != true) return;
+        folders.Text = WithFolders(folders.Text, dialog.FolderNames);
+        await ScanAsync().ConfigureAwait(true);
+    }
+
+    /// <summary>Adds folders to a list with one on each line; one that is there already is not added again.</summary>
+    /// <param name="text">The list.</param>
+    /// <param name="chosen">The folders to add; one without a full path is left out.</param>
+    /// <returns>The new list.</returns>
+    internal static string WithFolders(string text, IEnumerable<string> chosen)
+    {
+        List<string> all = [.. text.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)];
+        foreach (string folder in chosen.Where(Path.IsPathFullyQualified))
+        {
+            if (!all.Any(a => Same(a, folder))) all.Add(folder);
+        }
+
+        return string.Join(Environment.NewLine, all);
+
+        static bool Same(string a, string b) => string.Equals(Path.TrimEndingDirectorySeparator(a), Path.TrimEndingDirectorySeparator(b), StringComparison.OrdinalIgnoreCase);
+    }
+
     private async Task ScanAsync()
     {
-        scan.IsEnabled = false;
+        scan.IsEnabled = add.IsEnabled = false;
         status.Text = "Scanning…";
         try
         {
@@ -227,7 +279,7 @@ public sealed class PluginManagerWindow : Window
         }
         finally
         {
-            scan.IsEnabled = true;
+            scan.IsEnabled = add.IsEnabled = true;
         }
     }
 }

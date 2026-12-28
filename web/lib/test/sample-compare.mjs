@@ -6,6 +6,8 @@ const equal = (a, b) => a === b || (Number.isNaN(a) && Number.isNaN(b));
 
 /** Fails with the first index where `actual` and `expected` differ (length first), and both values there. */
 export function sameSamples(actual, expected, what = 'samples') {
+  // a number has no length: two of them would compare nothing and pass
+  assert.ok(typeof actual?.length === 'number' && typeof expected?.length === 'number', `${what}: not a list of samples; use sameSamples for one channel`);
   assert.equal(actual.length, expected.length, `${what}: length ${actual.length}, expected ${expected.length}`);
   for (let i = 0; i < actual.length; i++) {
     if (typeof actual[i] === 'object' || typeof expected[i] === 'object') {

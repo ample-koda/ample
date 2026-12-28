@@ -15,9 +15,10 @@ internal static class RollSnapButton
     {
         Button button = new()
         {
-            Margin = new Thickness(0, 3, 8, 3),
+            Margin = new Thickness(0, 0, 4, 0),
+            Height = 22,
+            VerticalAlignment = VerticalAlignment.Center,
             Padding = new Thickness(10, 1, 10, 1),
-            MinWidth = 108,
             ToolTip = "The lines notes go to. The wheel over this button goes one step further or back; hold Alt while you drag to place a note freely",
             Focusable = false,
         };

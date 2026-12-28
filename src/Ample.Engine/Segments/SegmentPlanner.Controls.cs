@@ -120,6 +120,7 @@ internal sealed partial class SegmentPlanner
     // input (SegmentPlanner.Channels.cs)
     private IStreamingEffect? Twin(BlockNode block, bool keyed = false, PlanContext? ctx = null)
     {
+        RefusePlay(block);
         if (IsMeasuredEffect(block)) return MeasuredTwin(block, ctx);   // a normalize's gain and a denoise's floor come from its whole input (SegmentPlanner.Measured.cs)
 
         // a talkbox with level matched: its voice gets the level of the whole modulator, measured once on the modulator's take (exact, as Build)

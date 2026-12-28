@@ -49,7 +49,7 @@ Lint rules find things that compile but are probably not what you meant. Each ru
 | L001 | unused-output | info | a block whose outputs nothing reads |
 | L002 | missing-input | warning | a required input without a source |
 | L003 | lock-and-refresh | warning | a block that is locked and also always-refetch |
-| L004 | overlapping-parts | warning | two parts of one block overlap in time |
+| L004 | overlapping-parts | warning | two parts of one block overlap in time (not the crossfade of two parts of an `import-audio` with `placements restart`) |
 | L005 | dynamic-not-fixed | off | a dynamic block neither baked nor locked (results can change) |
 | L006 | pinned-outdated | warning | a pinned block older than its template (the fix changes the sound, so it is `risky`) |
 | L007 | no-path-to-master | warning | a block that makes audio but never reaches the master |

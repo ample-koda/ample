@@ -67,6 +67,22 @@ internal static class TrackerSongs
     internal static string Inline(string name) =>
         "  source {\n" + string.Concat(Text(name).Replace("samples/", "trackers/samples/", StringComparison.Ordinal).TrimEnd('\n').Split('\n').Select(l => "    " + l + "\n")) + "  }\n";
 
+    /// <summary>A text with two songs that play another note and lose the same in a MOD.</summary>
+    internal const string TwoThatLoseTheSame = """
+        tracker 1
+        format it
+        channel 1 pan 0
+        sample 1 "tick" file "samples/tick.wav" rate 8287 volume 64
+        pattern 0 rows 64 {
+          0  1 C-5 01
+        }
+        pattern 1 rows 64 {
+          0  1 E-5 01
+        }
+        sequence 1 { 0 }
+        sequence 2 { 1 }
+        """;
+
     /// <summary>The first module file of the core's corpus (spec-tests/tracker/files.json) that is what a test asks for.</summary>
     internal static byte[] ModuleFile(Func<TrackerSniff, bool> wanted) => ModuleFiles().First(b => TrackerFormats.Sniff(b) is { } sniff && wanted(sniff));
 

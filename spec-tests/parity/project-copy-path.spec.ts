@@ -4,7 +4,7 @@ import { api, freshServer, openApp } from '../../web/tests/support';
 // The right-click menu of a project file has Copy with the name, the path in the project and the full path on disk; the preview window copies its path too.
 freshServer({ files: { 'samples/storm.wav': 'RIFFfake' } });
 
-const menuItem = (page: Page, text: string) => page.locator('#menu div', { hasText: text }).filter({ hasNot: page.locator('div', { hasText: text }) }).first();
+const menuItem = (page: Page, text: string | RegExp) => page.locator('#menu div', { hasText: text }).filter({ hasNot: page.locator('div', { hasText: text }) }).first();
 const clipboard = (page: Page) => page.evaluate(() => navigator.clipboard.readText());
 
 test('Copy gives the name, the path in the project and the full path', async ({ page, context }) => {
@@ -17,7 +17,7 @@ test('Copy gives the name, the path in the project and the full path', async ({ 
   const copy = async (label: string) => {
     await tile.click({ button: 'right' });
     await menuItem(page, 'Copy').hover();
-    await menuItem(page, label).click();
+    await menuItem(page, new RegExp(`^${label}$`)).click();   // the whole name: Rename… has "name" in it too and now stands above Copy
   };
   await copy('Name');
   await expect.poll(() => clipboard(page)).toBe('storm.wav');

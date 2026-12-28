@@ -14,6 +14,7 @@ internal sealed class LowLatencyOutput : IWavePlayer
     private const int EventCallback = 0x00040000;
     private const int NotAligned = unchecked((int)0x88890019);
     private const int ClassContextAll = 23;
+    private static readonly Guid EnumeratorClass = new("BCDE0395-E52F-467C-8E3D-C4579291692E");
     private static readonly TimeSpan OpenLimit = TimeSpan.FromSeconds(5);
 
     private readonly string deviceId;
@@ -118,6 +119,7 @@ internal sealed class LowLatencyOutput : IWavePlayer
     private void Run()
     {
         IAudioClient3? client = null;
+        object? service = null, found = null;
         nint task = 0;
         bool started = false;
         try
@@ -125,9 +127,9 @@ internal sealed class LowLatencyOutput : IWavePlayer
             uint index = 0;
             task = NativeMethods.AvSetMmThreadCharacteristics("Pro Audio", ref index);
             client = Open(out DeviceSampleFormat format, out int bufferFrames);
-            Check(client.GetService(typeof(IAudioRenderClient).GUID, out object service));
+            Check(client.GetService(typeof(IAudioRenderClient).GUID, out service));
             IAudioRenderClient render = (IAudioRenderClient)service;
-            IAudioClock? clock = client.GetService(typeof(IAudioClock).GUID, out object found) >= 0 ? found as IAudioClock : null;
+            IAudioClock? clock = client.GetService(typeof(IAudioClock).GUID, out found) >= 0 ? found as IAudioClock : null;
             opened.Set();
             go.Wait();
             if (!stop)
@@ -146,7 +148,12 @@ internal sealed class LowLatencyOutput : IWavePlayer
             bool ran = opened.IsSet;
             playing = false;
             if (started) client?.Stop();
-            if (client is not null) Marshal.FinalReleaseComObject(client);
+            // each of the three holds the device: one that waits for the garbage collector keeps exclusive mode, and nothing can open the device
+            foreach (object? held in new[] { found, service, client })
+            {
+                if (held is not null) Marshal.FinalReleaseComObject(held);
+            }
+
             if (task != 0) NativeMethods.AvRevertMmThreadCharacteristics(task);
             opened.Set();
             if (ran && !stop) PlaybackStopped?.Invoke(this, new StoppedEventArgs(failure));
@@ -248,7 +255,7 @@ internal sealed class LowLatencyOutput : IWavePlayer
 
     private IAudioClient3 Activate()
     {
-        IMMDeviceEnumerator devices = (IMMDeviceEnumerator)(object)new DeviceEnumerator();
+        IMMDeviceEnumerator devices = Enumerator();
         try
         {
             Check(devices.GetDevice(deviceId, out IMMDevice device));
@@ -265,6 +272,21 @@ internal sealed class LowLatencyOutput : IWavePlayer
         finally
         {
             Marshal.FinalReleaseComObject(devices);
+        }
+    }
+
+    // Windows gives every caller in the program the same enumerator, and .NET one object for it, with the type of who asked first. NAudio lists the devices with a type
+    // of its own, so a plain "new" fails while such a list is open; an object of our own does not, and letting it go does not take it from another reader
+    private static IMMDeviceEnumerator Enumerator()
+    {
+        Check(NativeMethods.CoCreateInstance(EnumeratorClass, 0, ClassContextAll, typeof(IMMDeviceEnumerator).GUID, out nint made));
+        try
+        {
+            return (IMMDeviceEnumerator)Marshal.GetUniqueObjectForIUnknown(made);
+        }
+        finally
+        {
+            Marshal.Release(made);
         }
     }
 
@@ -355,12 +377,10 @@ internal sealed class LowLatencyOutput : IWavePlayer
         [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
         [return: MarshalAs(UnmanagedType.Bool)]
         internal static extern bool AvRevertMmThreadCharacteristics(nint handle);
-    }
 
-    [ComImport]
-    [Guid("BCDE0395-E52F-467C-8E3D-C4579291692E")]
-    private sealed class DeviceEnumerator
-    {
+        [DllImport("ole32.dll")]
+        [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+        internal static extern int CoCreateInstance(in Guid type, nint outer, int context, in Guid wanted, out nint made);
     }
 
     [ComImport]

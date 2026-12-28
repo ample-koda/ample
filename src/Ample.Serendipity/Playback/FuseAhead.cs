@@ -21,6 +21,8 @@ public sealed class FuseWorkers : IDisposable
     private readonly AutoResetEvent wake = new(false);
     private readonly AutoResetEvent wakeInteractive = new(false);
     private readonly List<Thread> threads = [];
+    private int asked;   // 1 when a worker was woken that did not look yet
+    private int askedInteractive;   // the same for the interactive worker
     private int turn;   // where the workers start to look for the emptiest ring, one further each turn
     private FuseBranch[] branches = [];
     private int stopped;
@@ -179,7 +181,9 @@ public sealed class FuseWorkers : IDisposable
     internal void Wake(bool interactive)
     {
         if (Volatile.Read(ref stopped) == 1) return;
-        (interactive && Count > 0 ? wakeInteractive : wake).Set();
+        bool own = interactive && Count > 0;
+        // asked once until a worker wakes: every ring calls this in every buffer, and a mixer can have hundreds of them
+        if (Interlocked.Exchange(ref own ? ref askedInteractive : ref asked, 1) == 0) (own ? wakeInteractive : wake).Set();
     }
 
     internal void Register(FuseBranch branch)
@@ -209,6 +213,7 @@ public sealed class FuseWorkers : IDisposable
         using PreciseWait pause = new(signal);
         while (Volatile.Read(ref stopped) == 0)
         {
+            Interlocked.Exchange(ref interactive ? ref askedInteractive : ref asked, 0);   // before the rings are looked at: who asks from here on wakes one again
             FuseBranch[] now = Volatile.Read(ref branches);
             FuseBranch? best = null;
             double least = double.MaxValue;
@@ -333,6 +338,9 @@ public sealed class FuseBranch
 
     /// <summary>Gets the length of an interactive ring in milliseconds.</summary>
     public static int InteractiveMs { get; set; } = 30;
+
+    /// <summary>Gets the length of a ring in a mixer with many inputs (<see cref="CrowdInputs"/>), in milliseconds: deep enough for a late worker, and half the memory.</summary>
+    public static int CrowdMs { get; set; } = 100;
 
     /// <summary>Gets the chain of the branch.</summary>
     public FuseChainVoice Voice => voice;
@@ -489,15 +497,26 @@ public sealed class FuseBranch
     /// <returns>True when it is worth a worker.</returns>
     public static bool Heavy(FuseChainVoice voice) => voice is not null && (voice.StageCount > 0 || voice.Input is IBranched || voice.WorkerOnly);
 
+    /// <summary>
+    /// The inputs of one mixer from which a live instrument without blocks gets a ring too. One instrument is cheap enough for the audio thread; hundreds of
+    /// them are not, and the workers have the other cores.
+    /// </summary>
+    public const int CrowdInputs = 32;
+
     /// <summary>Makes the ring of a heavy branch, or null for a light one or without a pool.</summary>
     /// <param name="voice">The chain.</param>
     /// <param name="workers">The pool, or null (no rings).</param>
+    /// <param name="beside">How many inputs the sum above it has (<see cref="CrowdInputs"/>).</param>
     /// <returns>The branch, or null.</returns>
-    public static FuseBranch? For(FuseChainVoice voice, FuseWorkers? workers)
+    public static FuseBranch? For(FuseChainVoice voice, FuseWorkers? workers, int beside = 1)
     {
-        if (workers is null || !Heavy(voice)) return null;
-        bool interactive = voice.Instruments().Any();   // a live instrument takes live notes: a short ring
-        int ms = interactive ? InteractiveMs : BackgroundMs;
+        if (workers is null || !(Heavy(voice) || (beside >= CrowdInputs && voice?.Input is InstrumentInput))) return null;
+        bool crowd = beside >= CrowdInputs;
+        // a live instrument takes live notes: a short ring. Not in a crowd: hundreds of short rings all wait for the one interactive worker, and a short ring has
+        // no room for a late one; there the block that is edited gets the short ring (MarkHot), as every other branch does,
+        // and a plugin keeps it: the keys can play the plugin of the song
+        bool interactive = voice.Instruments().Any() && (!crowd || voice.WorkerOnly);
+        int ms = interactive ? InteractiveMs : crowd ? CrowdMs : BackgroundMs;
         return new FuseBranch(voice, workers, (int)Math.Min(int.MaxValue, (long)voice.Input.SampleRate * ms / 1000), interactive);
     }
 
@@ -529,6 +548,25 @@ public sealed class FuseBranch
     /// <param name="frames">How many frames.</param>
     /// <returns>The frames (always all of them).</returns>
     public int Read(Span<int> into, int frames)
+    {
+        ReadQuietly(into, frames);
+        AskForMore();
+        return frames;
+    }
+
+    /// <summary>Wakes a worker when the ring has room for a chunk (the reader, after its read).</summary>
+    /// <returns>True when it did: one worker that looks finds every ring that wants frames, so a sum with many rings asks once.</returns>
+    internal bool AskForMore()
+    {
+        if (FillShare >= 1 - ((double)ChunkFrames / CapacityFrames) + 1e-9) return false;
+        workers.Wake(Interactive);
+        return true;
+    }
+
+    /// <summary>The same read without waking a worker: a sum reads all its rings first and then asks for more (<see cref="AskForMore"/>).</summary>
+    /// <param name="into">The samples, interleaved.</param>
+    /// <param name="frames">How many frames.</param>
+    internal void ReadQuietly(Span<int> into, int frames)
     {
         int done = 0;
         Waiting wait = default;
@@ -603,9 +641,6 @@ public sealed class FuseBranch
         // a branch that fell behind by more than twice its ring and fills at real time would pay the debt with every chunk for good (a silent bus, Forever
         // Electric 2026-12-17): it stutters instead (the owner's default): it moves to a ring ahead of the reader, a short gap, and is heard in time again
         if (debt > 2L * CapacityFrames && heardAt >= 0 && !align) Resync();
-
-        if (FillShare < 1 - ((double)ChunkFrames / CapacityFrames) + 1e-9) workers.Wake(Interactive);
-        return frames;
     }
 
     /// <summary>Asks the branch to play from a take frame (the reader's thread, or before anything reads): the worker moves the chain, the old frames are dropped.</summary>
@@ -658,11 +693,11 @@ public sealed class FuseBranch
             {
                 if (Volatile.Read(ref retired) == 1) return false;
                 DropStale();   // Z111: before Play this thread is the reader: the chunks of before a seek make room
-                if (Full()) return true;
+                if (IsFull) return true;
                 if (!TryFill()) Thread.Yield();
             }
 
-            return Full();
+            return IsFull;
         }
         finally
         {
@@ -670,7 +705,8 @@ public sealed class FuseBranch
         }
     }
 
-    private bool Full() => CapacityFrames - FreshFrames() < Math.Min(ChunkFrames, CapacityFrames) && Volatile.Read(ref doneGen) == Volatile.Read(ref wantedGen);
+    /// <summary>Gets whether the ring has no room for another chunk and stands at the place asked for last.</summary>
+    internal bool IsFull => CapacityFrames - FreshFrames() < Math.Min(ChunkFrames, CapacityFrames) && Volatile.Read(ref doneGen) == Volatile.Read(ref wantedGen);
 
     /// <summary>Gets whether the ring wants frames now and no worker fills it.</summary>
     /// <returns>True when a worker should take it.</returns>

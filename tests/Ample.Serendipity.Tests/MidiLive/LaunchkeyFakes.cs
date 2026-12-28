@@ -16,6 +16,9 @@ internal sealed class FakeLaunchkeyStudio : ILaunchkeyStudio, IStudioTransport
     public string? Block { get; set; } = "bass";
 
     /// <inheritdoc/>
+    public RollScale? Scale { get; set; }
+
+    /// <inheritdoc/>
     public double BeatsPerBar { get; set; } = 4;
 
     /// <inheritdoc/>

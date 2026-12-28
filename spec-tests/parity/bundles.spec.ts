@@ -13,7 +13,7 @@ test('a block is saved as a bundle, listed in the library and placed under a pre
   await openApp(page, { reset: false });
   await page.getByRole('button', { name: 'Fit', exact: true }).click();
   await node(page, 'drums').click({ button: 'right', position: { x: 20, y: 36 } });
-  await chooseMenu(page, 'Build & export', 'Save as bundle...');
+  await chooseMenu(page, 'Build & export', 'Save as bundle…');
   await page.locator('dialog[open] button', { hasText: 'Save' }).first().click();
   await expect.poll(async () => (await api('/api/bundles')).bundles.length).toBe(1);
   const saved = (await api('/api/bundles')).bundles[0];
@@ -51,11 +51,13 @@ test('a name the song already has is refused and the library can delete a bundle
 test('the add-block menu lists categories A to Z, and effect groups contain alphabetized blocks', async ({ page }) => {
   await page.getByRole('button', { name: 'Fit', exact: true }).click();
   await page.mouse.click(900, 560, { button: 'right' });
-  const subs = page.locator('#menu > .sub');
+  const add = page.locator('#menu > .sub', { hasText: /^Add block ›/ });
+  await add.hover();
+  const subs = add.locator(':scope > .flyout > .sub');
   const names = (await subs.allInnerTexts()).map((t) => t.split('\n')[0].replace(/ ›$/, '').trim());
   expect(names.length).toBeGreaterThan(4);
-  // Koda's own menu stands first, the categories after it run A to Z
-  const categories = names.filter((n) => n !== 'Koda');
+  // the categories run A to Z
+  const categories = names;
   expect(categories).toEqual([...categories].sort((a, b) => a.localeCompare(b, 'en', { sensitivity: 'base' })));
   // no click: pointing at a category is enough
   await subs.filter({ hasText: /^Effects/ }).hover();
@@ -124,7 +126,7 @@ test('Auto format arranges the selected blocks by signal flow', async ({ page })
   const ids = await page.evaluate(async () => { const store = await import('/app/store.js'); return store.flat().nodes.filter((n: { proxy?: boolean }) => !n.proxy).map((n: { id: string }) => n.id); });
   await page.evaluate(async (all) => { const store = await import('/app/store.js'); all.forEach((id: string) => store.S.selSet.add(id)); store.notify(); }, ids);
   await node(page, ids[0]).click({ button: 'right', position: { x: 20, y: 36 } });
-  await chooseMenu(page, 'Layout', `Auto format ${ids.length} blocks`);
+  await chooseMenu(page, 'Arrange…');
   await expect(page.locator('#toast')).toContainText('Arranged');
   const xs = await page.evaluate(async () => { const store = await import('/app/store.js'); return store.flat().links.map((l: { from: string; to: string }) => { const nodes = store.flat().nodes; return nodes.find((n: { id: string }) => n.id === l.from)!.x < nodes.find((n: { id: string }) => n.id === l.to)!.x; }); });
   expect(xs.length).toBeGreaterThan(0);
@@ -194,7 +196,7 @@ test('a group with a sound line has a play button, and its lines can be given a 
   await expect(block.getByRole('button', { name: /^Play / })).toBeVisible();
   // name the line: right click > Name the output
   await block.click({ button: 'right', position: { x: 20, y: 36 } });
-  await page.locator('#menu > .sub', { hasText: /^Block tools ›/ }).hover();
+  await page.locator('#menu > .sub', { hasText: /^Lines of the group ›/ }).hover();
   await page.locator('#menu > .sub > .flyout > .menu-item-with-icon', { hasText: /^Name the output/ }).first().click();
   await page.locator('#dlg-extra input[aria-label="Name of the line"]').fill('Beat');
   await page.locator('#dlg-btns').getByRole('button', { name: 'Save' }).click();
@@ -274,7 +276,8 @@ test('the canvas Add > Effects menu groups blocks into labeled submenus', async 
   await page.getByRole('button', { name: 'Fit', exact: true }).click();
   const spot = await emptySpot(page);
   await page.mouse.click(spot.x, spot.y, { button: 'right' });
-  const sub = page.locator('#menu > .sub', { hasText: /^Effects/ });
+  await page.locator('#menu > .sub', { hasText: /^Add block ›/ }).hover();
+  const sub = page.locator('#menu > .sub > .flyout > .sub', { hasText: /^Effects/ });
   await sub.hover();
   const eq = sub.locator('.flyout > .sub', { hasText: /^EQ & filters/ });
   await eq.hover();

@@ -32,7 +32,7 @@ test('a file and a folder can be duplicated from the right-click menu', async ({
   await page.locator('.project-panel-tree [role=treeitem]', { hasText: 'samples' }).first().click();
   const tile = page.locator('.project-tile, tr[data-path]').filter({ hasText: 'storm.wav' }).first();
   await tile.click({ button: 'right' });
-  await menuItem(page, 'Duplicate...').click();
+  await menuItem(page, 'Duplicate').click();
   expect(await dialogInput(page).inputValue()).toBe('storm copy.wav');
   await dialogButton(page, 'Duplicate').click();
   await expect.poll(async () => JSON.stringify(await api('/api/project/tree?path=samples&depth=0'))).toContain('samples/storm copy.wav');
@@ -41,7 +41,7 @@ test('a file and a folder can be duplicated from the right-click menu', async ({
   // a folder goes with everything in it
   const folder = page.locator('.project-tile, tr[data-path]').filter({ hasText: /^kit$|\bkit\b/ }).first();
   await folder.click({ button: 'right' });
-  await menuItem(page, 'Duplicate...').click();
+  await menuItem(page, 'Duplicate').click();
   await dialogButton(page, 'Duplicate').click();
   await expect.poll(async () => JSON.stringify(await api('/api/project/tree?path=' + encodeURIComponent('samples/kit copy') + '&depth=0'))).toContain('kick.wav');
 });
@@ -65,7 +65,13 @@ test('an audio file put in the song gets a place on the timeline and a way to th
   const take = await page.evaluate(async () => { const store = await import('/app/store.js'); await store.build('rain2'); return store.S.build?.takes?.rain2; });
   expect(take).toBeTruthy();
   const dataId = (await api(`/api/takes/${encodeURIComponent(take)}`)).audioDataId;
-  const peak = await page.evaluate(async (id) => { const b = new Uint8Array(await (await fetch(`/api/data/${id}`)).arrayBuffer()); const v = new DataView(b.buffer); let at = 12; while (at + 8 < b.length && String.fromCharCode(...b.slice(at, at + 4)) !== 'data') at += 8 + v.getUint32(at + 4, true); let m = 0; for (let i = at + 8; i + 1 < b.length; i += 2) m = Math.max(m, Math.abs(v.getInt16(i, true))); return m / 32768; }, dataId);
+  const peak = await page.evaluate(async (id) => {
+    const { readSound } = await import('/app/sound-source.js');
+    const b = new Uint8Array(await (await readSound(`/api/data/${id}`)).arrayBuffer()), v = new DataView(b.buffer);
+    let at = 12; while (at + 8 < b.length && String.fromCharCode(...b.slice(at, at + 4)) !== 'data') at += 8 + v.getUint32(at + 4, true);
+    let m = 0; for (let i = at + 8; i + 1 < b.length; i += 2) m = Math.max(m, Math.abs(v.getInt16(i, true)));
+    return m / 32768;
+  }, dataId);
   expect(peak).toBeGreaterThan(0.05);
 });
 

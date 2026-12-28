@@ -1,6 +1,7 @@
 // The twin of src/Ample.Tracker/Formats/MptmContainer.cs: the same names, the same order of work, the same bits.
 // After OpenMPT soundlib/Load_it.cpp, pattern.cpp, ModSequence.cpp, tuning.cpp and common/serialization_utils.cpp
 // (BSD-3-Clause, see LICENSES/OpenMPT.txt).
+import { checkToken } from '../base.mjs';
 import { ModuleDraft } from './module-draft.mjs';
 import { openMptExtensionsSwing } from './open-mpt-extensions.mjs';
 import { CodePage, textCodecDecode } from './text-codec.mjs';
@@ -268,10 +269,13 @@ export function mptmContainerPatterns(r, d, part) {
   let b = r.file;
   let box = Box.open(b, part.at, part.size, 'mptPc');
   if (box === null) return;
+  let seen = new Set();
   for (const e of box.entries) {
+    checkToken(r.token);
     if (e.id === 'num' || e.id.length !== 2) continue;
     let number = e.id[0].charCodeAt(0) + e.id[1].charCodeAt(0) * 256;
-    if (number >= d.patterns.length) continue;
+    if (number >= d.patterns.length || seen.has(number)) continue;
+    seen.add(number);
     let own = Box.open(b, e.at, e.size, 'mptP');
     if (own === null) continue;
     // a channel with nothing but parameters is not in the pattern itself

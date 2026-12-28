@@ -307,7 +307,7 @@ test('W-UI-48 notes of a clip become cells, and a fill line is baked', async ({ 
   await at(page, 0, 4);
   const before = await fileText(file);
   await tool(page, 'Pattern menu').click();
-  await chooseMenu(page, 'Pattern', 'Paste the notes of a clip...');
+  await chooseMenu(page, 'Pattern', 'Paste the notes of a clip…');
   await window_(page, 'Notes from a clip or a formula').getByRole('button', { name: 'OK' }).click();
   await becomes(() => fileText(file), /fill/);
   const filled = await fileText(file);
@@ -335,11 +335,11 @@ test('W-UI-50 the text of a block goes to a file and comes back as it was', asyn
   await startSong(page, songOf(`samples "${folder}"\nsource {\n${music}\n}`));
   const before = await songText();
   await node(page, 't').click({ button: 'right' });
-  await chooseMenu(page, 'Block tools', 'Extract the music to a file');
+  await chooseMenu(page, 'Tracker', 'Extract the music to a file');
   await becomes(songText, /file "?trackers\/[^"\n]+\.ampletracker/);
   expect(await songText()).not.toContain('source {');
   await node(page, 't').click({ button: 'right' });
-  await chooseMenu(page, 'Block tools', 'Keep the music in the song');
+  await chooseMenu(page, 'Tracker', 'Keep the music in the song');
   await becomes(songText, 'source {');
   // the rows and the samples are the same words again; only the line of the folder may stand elsewhere
   const rows = (text: string) => text.split('\n').filter((l) => /^\s+\d+ {2}/.test(l));

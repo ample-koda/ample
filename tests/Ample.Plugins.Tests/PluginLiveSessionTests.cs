@@ -47,6 +47,22 @@ public sealed class PluginLiveSessionTests
         Assert.Equal(1, sessions.Count);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task What_the_song_says_after_an_undo_reaches_the_plugin_once_also_while_no_block_is_asked_for(bool takes)
+    {
+        FakePluginEffectBlocks plugin = new(0) { TakesParams = takes };
+        using PluginLiveSession session = new(KeyOf(), plugin);
+        await session.TakeAsync(new PluginTaken([1, 2, 3], new Dictionary<string, double> { ["7"] = 0.25 }), CancellationToken.None);
+        Assert.Equal([1, 2, 3], plugin.LoadedState);
+        (string, double)[] now = takes ? [("7", 0.25)] : [];
+        Assert.Equal(now, plugin.Taken);
+        await session.ProcessAsync(16, [], null, null, CancellationToken.None);
+        // a glue that takes no value without a block gets it with the next block
+        Assert.Equal(takes ? 0 : 1, Assert.Single(plugin.Events).Count);
+    }
+
     [Fact]
     public async Task A_failed_session_is_replaced_by_the_next_ask()
     {
@@ -108,7 +124,7 @@ public sealed class PluginLiveSessionTests
     {
         FakePluginEffectBlocks fake = new(0, sharedEditor: false);
         using PluginLiveSession session = new(KeyOf(), fake);
-        List<(string Key, double Value, string Gesture)> told = [];
+        List<(string Key, double? Value, string Gesture)> told = [];
         session.Edited += (k, v, g) => told.Add((k, v, g));
 
         session.WindowEdited("mix", 0.4, "change");
@@ -129,9 +145,10 @@ public sealed class PluginLiveSessionTests
         session.Edited += (_, _, _) => told++;
         Assert.True(await session.OpenEditorAsync("verb", 0, false, CancellationToken.None));
 
-        session.WindowEdited("mix", 0.4, "end");
+        session.WindowEdited("mix", 0.4, "change");
+        session.WindowEdited("mix", null, "end");   // let go: no other value
 
-        Assert.Equal(1, told);
+        Assert.Equal(2, told);
         Assert.False(session.Changes.TryRead(out _, out _));
     }
 
@@ -188,7 +205,7 @@ public sealed class PluginLiveSessionTests
     {
         FakePluginEffectBlocks fake = new(0, sharedEditor: true);
         using PluginLiveSession session = new(KeyOf(), fake);
-        List<(string, double, string)> told = [];
+        List<(string, double?, string)> told = [];
         int closed = 0;
         session.Edited += (k, v, g) => told.Add((k, v, g));
         session.EditorClosed += () => closed++;
@@ -201,6 +218,35 @@ public sealed class PluginLiveSessionTests
         fake.Say(new JsonObject { ["type"] = "gui.closed" });
         Assert.Equal(1, closed);
         Assert.False(session.EditorInProcess);
+    }
+
+    [Fact]
+    public async Task A_frame_that_listens_after_the_window_told_its_size_has_it_and_the_next_window_does_not_get_that_one()
+    {
+        FakePluginEffectBlocks fake = new(0, sharedEditor: true);
+        using PluginLiveSession session = new(KeyOf(), fake);
+        await session.OpenEditorAsync("verb", 0, true, CancellationToken.None);
+        fake.Say(new JsonObject { ["type"] = "gui.size", ["width"] = 880.0, ["height"] = 600.0 });
+        Assert.Equal((880, 600), PluginEditorHandle.OfShared(session).Size);
+
+        fake.Say(new JsonObject { ["type"] = "gui.closed" });
+        await session.OpenEditorAsync("verb", 0, true, CancellationToken.None);
+        Assert.Null(PluginEditorHandle.OfShared(session).Size);
+    }
+
+    [Fact]
+    public async Task A_window_that_opens_again_waits_for_the_end_of_the_one_before()
+    {
+        FakePluginEffectBlocks fake = new(0, sharedEditor: true);
+        using PluginLiveSession session = new(KeyOf(), fake);
+        await session.OpenEditorAsync("verb", 0, true, CancellationToken.None);
+        await session.CloseEditorAsync(CancellationToken.None);
+
+        Task<bool> again = session.OpenEditorAsync("verb", 0, true, CancellationToken.None);
+        Assert.False(again.IsCompleted);
+        fake.Say(new JsonObject { ["type"] = "gui.closed" });
+        Assert.True(await again);
+        Assert.True(session.EditorInProcess);   // the last word of the first window did not end the second
     }
 
     [Fact]

@@ -1,6 +1,12 @@
 # Fetch the General MIDI SoundFont
 
-This helper installs the MuseScore General SF2 bank and its license/provenance files into `%LOCALAPPDATA%\ample\audio-packs\licensed\musescore-general\` by default (or `AMPLE_HOME\audio-packs` when `AMPLE_HOME` is set). The 206 MB bank is ignored by git; only provenance and the downloader are tracked.
+This helper installs the MuseScore General SF2 bank and its license/provenance files into the pack folder that AMPLE reads. The 206 MB bank is ignored by git;
+only provenance and the downloader are tracked. The folder is `licensed/musescore-general/` in:
+
+- `AMPLE_HOME/audio-packs/` when `AMPLE_HOME` is set, else
+- Windows: `%LOCALAPPDATA%\ample\audio-packs\`
+- Linux: `~/.local/share/ample/audio-packs/` (or `$XDG_DATA_HOME/ample/audio-packs/`)
+- Mac: `~/Library/Application Support/ample/audio-packs/`
 
 ## Steps
 
@@ -23,7 +29,7 @@ node tools/fetch-gm-soundfont.mjs --verify
 node tools/fetch-gm-soundfont.mjs --download --into
 ```
 
-Requires Node.js with built-in `fetch`, `Readable.fromWeb`, and HTTPS access to `ftp.osuosl.org`. `--into` retains the repository `audio-packs` layout; `AMPLE_PACK_OUT` selects a specific pack folder for automation.
+Requires Node.js with built-in `fetch`, `Readable.fromWeb`, and HTTPS access to `ftp.osuosl.org`. Behind a proxy, Node 22.21 or newer uses `HTTPS_PROXY` only with `NODE_USE_ENV_PROXY=1`. `--into` retains the repository `audio-packs` layout; `AMPLE_PACK_OUT` selects a specific pack folder for automation.
 
 ## Demo packs
 

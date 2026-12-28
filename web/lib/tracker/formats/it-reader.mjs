@@ -13,7 +13,6 @@ import { SampleFit } from './sample-fit.mjs';
 import { CodePage, textCodecField, textCodecMessage, textCodecStop, textCodecUtf8 } from './text-codec.mjs';
 import { writerMarkItProfile } from './writer-mark.mjs';
 import { numFixed, numText } from '../foundations/num.mjs';
-import { oplPatch } from '../foundations/opl-patch.mjs';
 import { TrackerEffect, TrackerNote, VolumeCommand, emptyCell, trackerCell } from '../model/cell.mjs';
 import { TrackerFormat, TrackerPlaceK, trackerPlace } from '../model/enums.mjs';
 import { hashingOfSamples } from '../model/hashing.mjs';
@@ -111,6 +110,9 @@ export function itReaderRead(r) {
   for (let i = 0; i < samples; i++) {
     checkToken(r.token);
     d.samples.push(itReaderSample(r, i + 1, b.u32(sampleTable + i * 4), strict, made >= 0x0214, page));
+    if (r.packedBytes > r.packedLimit) {
+      return r.refuse('AMP7047', `The packed samples read the same data again and again: more than ${r.packedLimit} bytes.`);
+    }
   }
 
   // The settings of channels that no pattern uses are all alike in most files: only the ones before them count as channels.
@@ -127,6 +129,7 @@ export function itReaderRead(r) {
   for (let i = 0; i < d.instruments.length; i++) d.instruments[i] = openMptExtensionsChecked(d.instruments[i]);
   for (let i = before; i < 64 && i < d.channels.length; i++) d.channels[i] = openMptExtensionsStrip(d.channels[i], b.u8(0x40 + i),
     b.u8(0x80 + i));
+  if (!d.fits(r)) return null;   // the extensions can ask for more channels than the patterns have, and every pattern gets them
   if (mptm) mptmContainerRead(r, d);
   if (r.issues.errors > 0) return null;
   oldOpenMptUpgrade(r, d);
@@ -137,7 +140,7 @@ export function itReaderRead(r) {
   // before version 2.14 Impulse Tracker had no filters, and neither had the first versions of ModPlug
   if ((made < 0x0214 && needs < 0x0214) || (d.version !== 0 && d.version <= 0x010000A6)) d.macros = ModuleDraft.quiet(d.macros,
     d.patterns);
-  return d.build();
+  return d.buildWithin(r);
 }
 
 export function itReaderHasUnusedPan(b) {
@@ -457,8 +460,8 @@ export function itReaderSample(r, number, at, strict, stereo, page) {
     c5Rate: rate === 0 ? 8363 : Math.min(ModelLimits.Rate, Math.max(SampleFit.lowestRate(TrackerFormat.It), rate)),
     vibrato: autoVibrato((b.u8(at + 0x4C) & 255), ((b.u8(at + 0x4D) & 127) & 255), (b.u8(at + 0x4E) & 255), shape) });
   if (convert === 0x40) {
-    r.reach(from + 12);
-    return ({ ...s, encoding: SampleEncoding.Opl, opl: oplPatch([...b.take(from, 12)]) });
+    r.reach(Math.min(from + 12, b.length));
+    return ({ ...s, encoding: SampleEncoding.Opl, opl: r.opl(number, from) });
   }
 
   if (convert === 0x80) {
@@ -481,7 +484,7 @@ export function itReaderSample(r, number, at, strict, stereo, page) {
   let storage = packed ? (convert & 4) !== 0 ? SampleStorage.It215
     : SampleStorage.It214 : adpcm ? SampleStorage.Adpcm4 : (convert & 4) !== 0 ? SampleStorage.Delta : SampleStorage.Raw;
   let source = sampleSource(storage, !packed && !adpcm && (convert & 1) === 0, !packed && !adpcm && (convert & 2) !== 0);
-  let data = packed ? itCompressionUnpack(b, from, frames, channels, wide,
+  let data = packed ? itCompressionUnpack(r, from, frames, channels, wide,
     storage === SampleStorage.It215) : adpcm ? sampleCodingReadAdpcm(b, from, frames, channels) : sampleCodingRead(b, from, frames,
     channels, wide, source, wide && (convert & 8) !== 0);
   if (!packed && !adpcm && wide && (convert & 8) !== 0) source = sampleSource(SampleStorage.Raw);

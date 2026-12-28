@@ -51,6 +51,7 @@ public sealed class BuildMemoryBudgetTests
         Assert.Equal((long)(15 * Gb * BuildParallelism.MemoryShare), BuildParallelism.FreeBudget(34 * Gb, 19 * Gb, Gb, 0));
         Assert.Equal((long)(34 * Gb / 10 * BuildParallelism.MemoryShare), BuildParallelism.FreeBudget(34 * Gb, 33 * Gb, Gb, 0));
         Assert.Equal(0, BuildParallelism.FreeBudget(0, 0, 0, 0));
+        Assert.Equal((long)(7.5 * Gb), BuildParallelism.FreeBudget(34 * Gb, 19 * Gb, Gb, 0, BuildParallelism.StudioMemoryShare));   // half of the 15 GB that are free
     }
 
     [Theory]

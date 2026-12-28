@@ -399,6 +399,89 @@
         ]
       },
       "without": "drums a at 1 for 2 {\n}\ndrums b at 1 for 2 {\n}"
+    },
+    {
+      "name": "free tracks, clips on them and colours of voices",
+      "text": "composition \"x\" { ample 4  tempo 100  master-seed 1 }\ndrums beat at 1 for 2 {\n}\n\nview {\n  color beat kick lightcoral\n  color beat \"closed hat\" \"royalblue\"\n  track 2 \"Ideas\"\n  track 10 Drums\n  track 0 \"No track\"\n  track 501 \"Too far\"\n  on 2 beat\n  on 1 beat 5.5\n  on 3 \"my block\" 1\n  on 3 beat 0\n  on x beat 1\n  color beat kick\n}\n",
+      "parsed": {
+        "found": true,
+        "groups": {},
+        "sizes": {},
+        "pins": [],
+        "sections": [],
+        "lineNames": {},
+        "order": [],
+        "unread": [
+          "track 0 \"No track\"",
+          "track 501 \"Too far\"",
+          "on 3 beat 0",
+          "on x beat 1",
+          "color beat kick"
+        ],
+        "colors": {
+          "beat": {
+            "kick": "lightcoral",
+            "closed hat": "royalblue"
+          }
+        },
+        "tracks": {
+          "2": "Ideas",
+          "10": "Drums"
+        },
+        "places": [
+          {
+            "track": 2,
+            "block": "beat"
+          },
+          {
+            "track": 1,
+            "block": "beat",
+            "at": 5.5
+          },
+          {
+            "track": 3,
+            "block": "my block",
+            "at": 1
+          }
+        ]
+      },
+      "without": "composition \"x\" { ample 4  tempo 100  master-seed 1 }\ndrums beat at 1 for 2 {\n}"
+    },
+    {
+      "name": "markers on the ruler",
+      "text": "composition \"x\" { ample 4  tempo 100  master-seed 1 }\n\nview {\n  marker \"Big drop\" at 33\n  marker Intro at 1\n  marker \"Late\" at 99999\n  marker \"No bar\" at 0\n  marker \"Too far\" at 100000\n  marker \"Half\" at 2.5\n  marker \"Sign\" at +3\n  marker \"Long\" at 4 for 2\n  marker \"Nowhere\"\n}\n",
+      "parsed": {
+        "found": true,
+        "groups": {},
+        "sizes": {},
+        "pins": [],
+        "sections": [],
+        "lineNames": {},
+        "order": [],
+        "unread": [
+          "marker \"No bar\" at 0",
+          "marker \"Too far\" at 100000",
+          "marker \"Half\" at 2.5",
+          "marker \"Sign\" at +3",
+          "marker \"Long\" at 4 for 2",
+          "marker \"Nowhere\""
+        ],
+        "markers": [
+          {
+            "name": "Big drop",
+            "at": 33
+          },
+          {
+            "name": "Intro",
+            "at": 1
+          },
+          {
+            "name": "Late",
+            "at": 99999
+          }
+        ]
+      },
+      "without": "composition \"x\" { ample 4  tempo 100  master-seed 1 }"
     }
   ]
 }

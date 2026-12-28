@@ -21,14 +21,22 @@ internal sealed class LiteIsolation(string workerPath, string ampleRoot, TimeSpa
     /// <summary>Gets the work after the answers: a worker that answered goes on with the block cache, and its folder is deleted once it ended.</summary>
     internal LiteBuildTail Tail { get; } = new(limit: tailLimit ?? LiteBuildTail.DefaultLimit + TimeSpan.FromMinutes(1));
 
-    /// <summary>The program to start as a worker: this very program when it is Ample.Cli, else the one named by <c>AMPLE_LITE_WORKER</c>, else null (no isolation possible).</summary>
+    /// <summary>The program to start as a worker: the one named by <c>AMPLE_LITE_WORKER</c>, else this very program when it is Ample.Cli, else the Ample.Cli next to it (run through
+    /// <c>dotnet Ample.Cli.dll</c>), else null (no isolation possible).</summary>
     /// <returns>The path, or null.</returns>
     public static string? FindWorker()
     {
         if (Environment.GetEnvironmentVariable("AMPLE_LITE_WORKER") is { Length: > 0 } configured && File.Exists(configured)) return configured;
-        string? current = Environment.ProcessPath;
-        return current is not null && Path.GetFileNameWithoutExtension(current).Equals("Ample.Cli", StringComparison.OrdinalIgnoreCase) ? current : null;
+        if (Environment.ProcessPath is { } current && IsWorker(current)) return current;
+        string beside = Path.Combine(AppContext.BaseDirectory, OperatingSystem.IsWindows() ? "Ample.Cli.exe" : "Ample.Cli");
+        return File.Exists(beside) ? beside : null;
     }
+
+    /// <summary>Whether a program is Ample.Cli. Its name is compared whole: on Linux the program has no extension, and the ".Cli" of its name is not one.</summary>
+    /// <param name="program">The path of the program.</param>
+    internal static bool IsWorker(string program) =>
+        Path.GetFileName(program) is { } name
+        && (name.Equals("Ample.Cli", StringComparison.OrdinalIgnoreCase) || name.Equals("Ample.Cli.exe", StringComparison.OrdinalIgnoreCase));
 
     /// <summary>
     /// Takes the secrets out of the environment the worker gets (it would inherit the whole environment of the server: the admin key of Remix, API keys). The worker runs what a visitor
@@ -43,6 +51,14 @@ internal sealed class LiteIsolation(string workerPath, string ampleRoot, TimeSpa
     }
 
     private static readonly string[] SecretWords = ["KEY", "TOKEN", "SECRET", "PASSWORD", "PASSPHRASE", "CREDENTIAL"];
+
+    /// <summary>
+    /// The heap a worker may use: four fifths of the memory at which it is stopped. The runtime cleans up hard only near its own limit, so with the two at one
+    /// number a build was stopped while it still held memory it could give back (2026-12-27: a song that fits in 2500 MB was stopped at 2500 MB).
+    /// </summary>
+    /// <param name="limits">The limits.</param>
+    /// <returns>The bytes.</returns>
+    internal static long HeapBytes(LiteLimits limits) => limits.MaxBuildMemoryMegabytes * 1024L * 1024 / 5 * 4;
 
     /// <summary>Builds in a worker process.</summary>
     /// <param name="libraryHome">The AMPLE library home (the private folders live in it).</param>
@@ -73,7 +89,7 @@ internal sealed class LiteIsolation(string workerPath, string ampleRoot, TimeSpa
             CreateNoWindow = true,
         };
         foreach (string argument in new[] { "lite-worker", "--root", ampleRoot, "--work", work }) info.ArgumentList.Add(argument);
-        info.Environment["DOTNET_GCHeapHardLimit"] = "0x" + (limits.MaxBuildMemoryMegabytes * 1024L * 1024).ToString("x", System.Globalization.CultureInfo.InvariantCulture);
+        info.Environment["DOTNET_GCHeapHardLimit"] = "0x" + HeapBytes(limits).ToString("x", System.Globalization.CultureInfo.InvariantCulture);
         info.Environment["DOTNET_gcServer"] = "0";
         info.Environment["DOTNET_CLI_TELEMETRY_OPTOUT"] = "1";
         RemoveSecrets(info.Environment);
@@ -84,7 +100,7 @@ internal sealed class LiteIsolation(string workerPath, string ampleRoot, TimeSpa
         CancellationTokenSource watching = new();
         bool handedOver = false;
         limit.CancelAfter(TimeSpan.FromSeconds(limits.BuildSeconds + 25));
-        bool memoryExceeded = false;
+        bool memoryExceeded = false, asked = false;
         LiteBuildResult? result = null;
         LiteRejectedException? refused = null;
         try
@@ -103,6 +119,7 @@ internal sealed class LiteIsolation(string workerPath, string ampleRoot, TimeSpa
                 try
                 {
                     await LiteWorker.WriteRequestAsync(process.StandardInput.BaseStream, entry, files, limits, limit.Token, options, cacheFolder).ConfigureAwait(false);
+                    asked = true;
                 }
                 catch (IOException)
                 {
@@ -173,6 +190,13 @@ internal sealed class LiteIsolation(string workerPath, string ampleRoot, TimeSpa
             handedOver = HandOver(process, work, limit, watching);
             // the time of the build is the time until this answer, as the page sees it (the worker's own clock misses its start and the copy of the master)
             return result with { OutputId = id, Seconds = Math.Round(clock.Elapsed.TotalSeconds, 2) };
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested && asked && !memoryExceeded)
+        {
+            // the page cancelled: the worker is told to stop (the end of its input) and keeps the blocks that are done, as after an answer
+            process.StandardInput.Close();
+            handedOver = HandOver(process, work, limit, watching);
+            throw;
         }
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
         {

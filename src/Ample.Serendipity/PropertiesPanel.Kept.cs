@@ -27,6 +27,7 @@ public sealed partial class PropertiesPanel
             && KeepKey.Of(this, node, found, document) is { } now && now.Same(before))
         {
             stamp.Revision = document.Revision;
+            ShowHead(node, document);   // the block may have come into another group
             return;
         }
 

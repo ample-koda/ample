@@ -41,6 +41,10 @@ internal static partial class Native
 
     internal const uint WsChild = 0x40000000;
 
+    /// <summary>The window does not draw over the window of the plugin that lies in it.</summary>
+    internal const uint WsClipChildren = 0x02000000;
+
+
     // a plugin window has a title bar to move and close it, but no frame to drag and no maximize button: its size is the plugin's
     internal const uint WsPluginFrame = 0x00CA0000;
     internal const uint PmRemove = 1;

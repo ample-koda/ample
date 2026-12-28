@@ -38,6 +38,7 @@ public static class StorageFoldersInfo
             "takes" => "Takes",
             "archive" => "Archive",
             "extra" => "Extra room for takes",
+            StorageFolders.Own => "The project's own folder",
             _ => "Unfinished move",
         }));
     }
@@ -52,6 +53,15 @@ public static class StorageFoldersInfo
             : folder.Network ? "AMPLE has not opened it. Opening it signs you in on that computer, so only do this when you know it."
             : folder.Exists == true ? "Only choose this when you know this folder."
             : "It is not there now. Choose this when it is on a drive you still connect.";
+        if (folder.For.Contains(StorageFolders.Own))
+        {
+            return
+            [
+                new(StorageFolderUse.Project, "Do not use this link", "AMPLE does not open the project. Remove the link and it makes a folder of its own there."),
+                new(StorageFolderUse.Accept, "Use this folder", folder.Refused is null && !folder.Network ? "Only choose this when you made the link yourself." : accept, folder.Refused is null),
+            ];
+        }
+
         Answer inside = folder.For.All(use => use == "archive")
             ? new(StorageFolderUse.Project, "Do not archive", "A clean-up then deletes what it frees.")
             : new(StorageFolderUse.Project, "Keep the takes in the project", "Safe for a project from someone else. What is missing renders again.");
@@ -127,6 +137,24 @@ public sealed class StorageFoldersWindow : Window
     {
         IReadOnlyList<StorageFolder> folders = [.. StorageFolders.List(projectRoot).Where(f => !pendingOnly || f.Use == StorageFolderUse.Pending)];
         return folders.Count > 0 && new StorageFoldersWindow(projectRoot, folders) { Owner = owner }.ShowDialog() == true;
+    }
+
+    /// <summary>
+    /// Asks about the links a project has in the place of its own <c>.ample</c> or of a folder in it, before it opens (security finding 185). An accepted <c>.ample</c> can hold others.
+    /// </summary>
+    /// <param name="owner">The window it belongs to.</param>
+    /// <param name="projectRoot">The project folder.</param>
+    /// <returns>False when a link was not accepted: the project does not open then.</returns>
+    public static bool AskOwn(Window owner, string projectRoot)
+    {
+        while (StorageFolders.HasOwnToAccept(projectRoot))
+        {
+            IReadOnlyList<StorageFolder> links = [.. StorageFolders.List(projectRoot).Where(f => f.Use != StorageFolderUse.Accept && f.For.Contains(StorageFolders.Own))];
+            if (links.Count == 0 || new StorageFoldersWindow(projectRoot, links) { Owner = owner }.ShowDialog() != true) return false;
+            if (StorageFolders.List(projectRoot).Any(f => f.Use == StorageFolderUse.Project && links.Any(l => l.Path == f.Path))) return false;
+        }
+
+        return true;
     }
 
     private Border Card(StorageFolder folder)

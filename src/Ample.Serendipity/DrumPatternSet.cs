@@ -23,6 +23,9 @@ public static class DrumPatternSet
     /// <summary>The word that stands for the plain <c>pattern</c> (or <c>strum</c>) parameter of the block.</summary>
     public const string Main = "pattern";
 
+    /// <summary>The word for bars without a hit; a pattern of the block that is called rest goes before it.</summary>
+    public const string Rest = "rest";
+
     /// <summary>The names the engine knows without a definition.</summary>
     public static readonly IReadOnlyList<string> BuiltIn = ["beat-A", "beat-B"];
 
@@ -157,7 +160,7 @@ public static class DrumPatternSet
 
         string clean = safe.ToString().Trim('-');
         if (clean.Length == 0) clean = "pattern";
-        HashSet<string> used = new(taken ?? [], StringComparer.Ordinal) { Main };
+        HashSet<string> used = new(taken ?? [], StringComparer.Ordinal) { Main, Rest };
         foreach (string b in BuiltIn) used.Add(b);
         if (!used.Contains(clean)) return clean;
         for (int i = 2; ; i++)
@@ -174,6 +177,7 @@ public static class DrumPatternSet
     {
         List<string> names = [Main, .. (patterns ?? []).Select(p => p.Name)];
         if (builtIns) names.AddRange(BuiltIn);
+        if (!names.Contains(Rest)) names.Add(Rest);
         return names;
     }
 
@@ -213,7 +217,7 @@ public static class DrumPatternSet
     {
         ArgumentNullException.ThrowIfNull(patterns);
         ArgumentNullException.ThrowIfNull(sections);
-        if (!IsName(to) || to == Main || BuiltIn.Contains(to, StringComparer.Ordinal) || patterns.Any(p => p.Name == to)) return null;
+        if (!IsName(to) || to is Main or Rest || BuiltIn.Contains(to, StringComparer.Ordinal) || patterns.Any(p => p.Name == to)) return null;
         if (patterns.All(p => p.Name != from)) return null;
         return ([.. patterns.Select(p => p.Name == from ? p with { Name = to } : p)], [.. sections.Select(s => s.Name == from ? s with { Name = to } : s)]);
     }

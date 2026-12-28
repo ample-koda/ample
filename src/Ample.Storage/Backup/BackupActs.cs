@@ -91,6 +91,56 @@ public static class BackupPolicy
         Ample.Audio.IO.RawFiles.WriteText(Path.Combine(Folder(projectRoot), "last.json"), JsonSerializer.Serialize(new { target, id = last?.Id ?? string.Empty, created = last?.Created ?? DateTimeOffset.MinValue, auto = on }, Indented) + "\n");
     }
 
+    /// <summary>
+    /// The folder the automatic backup before a dangerous act goes to: only a folder the person chose, and only when the project's note says "auto" for that same
+    /// folder. The note is a file inside the project (whoever made the project could write it), so it never names a folder by itself.
+    /// </summary>
+    /// <param name="status">What the project remembers, or null.</param>
+    /// <param name="chosen">The folder the person chose.</param>
+    /// <returns>The folder, or null for no automatic backup.</returns>
+    public static string? AutoTarget(BackupStatus? status, string? chosen) => status is { Auto: true } ? SameFolder(status.Target, chosen) : null;
+
+    // the second folder when both are the same whole path, else null
+    private static string? SameFolder(string? noted, string? chosen)
+    {
+        if (string.IsNullOrWhiteSpace(noted) || !Path.IsPathFullyQualified(noted) || string.IsNullOrWhiteSpace(chosen) || !Path.IsPathFullyQualified(chosen)) return null;
+        string a = Path.TrimEndingDirectorySeparator(Path.GetFullPath(noted)), b = Path.TrimEndingDirectorySeparator(Path.GetFullPath(chosen));
+        return string.Equals(a, b, OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal) ? b : null;
+    }
+
+    private const int MaxChosen = 200;
+
+    private static string ChosenFile(string home) => Path.Combine(home, "backup-folders.json");
+
+    /// <summary>Remembers, for this person and outside every project, a folder they chose for backups.</summary>
+    /// <param name="home">The AMPLE user data folder.</param>
+    /// <param name="target">The folder.</param>
+    public static void Choose(string home, string target)
+    {
+        string full = Path.GetFullPath(target);
+        if (Chosen(home, full) is not null) return;
+        Directory.CreateDirectory(home);
+        Ample.Audio.IO.AtomicFile.ReplaceText(ChosenFile(home), JsonSerializer.Serialize(ChosenFolders(home).Prepend(full).Take(MaxChosen), Indented) + "\n");
+    }
+
+    /// <summary>The folder a project's note names, when the person chose it for backups before.</summary>
+    /// <param name="home">The AMPLE user data folder.</param>
+    /// <param name="target">The folder of the note.</param>
+    /// <returns>The folder, or null.</returns>
+    public static string? Chosen(string home, string? target) => ChosenFolders(home).Select(c => SameFolder(target, c)).FirstOrDefault(c => c is not null);
+
+    private static List<string> ChosenFolders(string home)
+    {
+        try
+        {
+            return File.Exists(ChosenFile(home)) ? JsonSerializer.Deserialize<List<string>>(File.ReadAllText(ChosenFile(home))) ?? [] : [];
+        }
+        catch (Exception ex) when (ex is JsonException or IOException or UnauthorizedAccessException)
+        {
+            return [];
+        }
+    }
+
     /// <summary>Reads the status, or null when there is none.</summary>
     public static BackupStatus? Read(string projectRoot, IClock? clock = null)
     {

@@ -129,10 +129,12 @@ public sealed partial class FuseChainHost
         System.Windows.Threading.Dispatcher ui = System.Windows.Threading.Dispatcher.CurrentDispatcher;
         PulseSession? made = null;
         string? failed = null;
-        string opened = song.Text;
+        string opened = song.Text, playing = segmentText;
+        Func<long, long>? placeOf = null;   // at another tempo the same bar is another frame
         try
         {
             made = await studio.OpenPulseAsync(opened, options, line => ui.BeginInvoke(() => Log("info", line, null, "pulse", line)), racks: LiveRacksOf(song.Path));
+            placeOf = await Task.Run(() => PlaceAfter(studio.Parse(playing), studio.Parse(opened), made.SampleRate));
         }
         catch (Exception e) when (e is not OutOfMemoryException)
         {
@@ -165,7 +167,7 @@ public sealed partial class FuseChainHost
             return;
         }
 
-        long at = was.Input.Position;
+        long at = placeOf?.Invoke(was.Input.Position) ?? was.Input.Position;
         (int deviceRate, int channels) = StudioAudioOutput.Shared.ProbeFormat();
         int rate = deviceRate > 0 ? deviceRate : made.SampleRate;
         SegmentVoice sound = new(made.Input, made.SampleRate, rate, channels > 0 ? channels : 2, options.BufferMilliseconds)
@@ -173,7 +175,7 @@ public sealed partial class FuseChainHost
             Paused = old.Paused,
         };
         sound.Seek(at);
-        SegmentHandOver handOver = new(heard, was.Input, sound, channels > 0 ? channels : 2, fadeFrames: rate / 100, patienceFrames: 15L * rate);
+        SegmentHandOver handOver = new(heard, was.Input, sound, channels > 0 ? channels : 2, fadeFrames: rate / 100, patienceFrames: 15L * rate, placeOf);
         if (!StudioAudioOutput.Shared.Replace(heard, handOver))
         {
             _ = Task.Run(made.Dispose);
@@ -189,6 +191,18 @@ public sealed partial class FuseChainHost
         _ = LetGoAfterAsync(handOver, was);
         StatusChanged?.Invoke($"Pulse ({mode}): the edit is heard from {SegmentEdits.Place(at, made.SampleRate)} in {name}.");
         if (segmentEdits.Newer(ticket)) _ = ReopenSegmentsAsync();
+    }
+
+    /// <summary>Where a frame of the song lies after an edit of its tempo or meter.</summary>
+    /// <param name="was">The song before.</param>
+    /// <param name="now">The song after.</param>
+    /// <param name="rate">The rate of the frames.</param>
+    /// <returns>The place, or null when the bar lines did not move.</returns>
+    internal static Func<long, long>? PlaceAfter(AmpleDocument was, AmpleDocument now, int rate)
+    {
+        if (!TempoChanged(was, now)) return null;
+        SongClock before = SongClock.Of(was.Project, rate), after = SongClock.Of(now.Project, rate);
+        return frame => Math.Max(0, (long)Math.Round(after.FrameAt(before.BarsAt(frame))));
     }
 
     // UI thread: a hand-over that is done leaves the output for its new voice in one step, so an edit never wraps the one before it (review round 2)

@@ -52,6 +52,18 @@ export const songOf = (doc, beatsPerBar) => ({
   beatsPerBar: beatsPerBar ?? doc.project?.beatsPerBar ?? 4, tempo: Number(doc.project?.tempo) || 120, even: ClipBars.of(doc.project, 1).even,
 });
 
+// the first block that names each block in an option (`riff.notes`) or as a voice (`synth:bell`)
+function readersOf(blocks) {
+  const readers = new Map();
+  for (const b of blocks.values()) {
+    for (const p of [...(b.parameters || []), ...(b.sections || []).flatMap((s) => s.parameters || [])]) {
+      const found = String(p.value).matchAll(/(?<![\w./\\:-])([A-Za-z_][\w-]*)\.[A-Za-z][\w-]*(?![\w.-])|(?<![\w-])synth:([\w-]+)/g);
+      for (const m of found) if ((m[1] ?? m[2]) !== b.name && !readers.has(m[1] ?? m[2])) readers.set(m[1] ?? m[2], b.name);
+    }
+  }
+  return readers;
+}
+
 /** Derives the lines. */
 export function derivePlaylist(doc, templates, view = {}, options = {}) {
   const song = songOf(doc, options.beatsPerBar);
@@ -203,14 +215,17 @@ export function derivePlaylist(doc, templates, view = {}, options = {}) {
   }
 
   // 6. everything else is loose, with the reason
+  const readers = readersOf(blocks);
   for (const name of blocks.keys()) {
     if (lineOfBlock.has(name) || claimed.has(name)) continue;
     const k = kind.get(name);
+    const reader = readers.get(name);
     const alone = !consumersOf(name).length && !inputsOf(name).length;
     const reason = k === 'unknown' ? 'the template of this block type is not known'
       : disabledBlock(blocks.get(name)) ? 'the block is switched off'
-        : alone ? 'it is not connected to anything' : 'it does not reach the mix';
-    loose.push({ block: name, reason });
+        : reader ? `read by ${reader}`
+          : alone ? 'it is not connected to anything' : 'it does not reach the mix';
+    loose.push(reader ? { block: name, reason, reader } : { block: name, reason });
   }
 
   // 7. sends: an edge whose source belongs to a line, whose target is not on that line and is not the next step of its chain

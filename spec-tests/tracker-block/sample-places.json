@@ -1,0 +1,27 @@
+{
+  "$comment": "Which file a sample of a text is, while the files of the project change: next to the text first, then from the project. Read by TrackerFilesTests.cs (src/Ample.Audio/Tracker/TrackerFiles.cs, with what it keeps in memory) and tracker-music-reader.test.mjs (web/lib/tracker-host/reader.mjs). The text is trackers/song.ampletracker, its sample is \"samples/a.wav\". put: a path and the value that every frame of the WAV gets, drop: files that go; hears: the value that is played, or null for a sample that is missing.",
+  "cases": [
+    {"name": "a file that comes next to the text goes before the one of the project", "steps": [
+      {"put": {"samples/a.wav": 2000}, "hears": 2000},
+      {"put": {"trackers/samples/a.wav": 1000}, "hears": 1000},
+      {"drop": ["trackers/samples/a.wav"], "hears": 2000},
+      {"put": {"trackers/samples/a.wav": 3000}, "hears": 3000}
+    ]},
+    {"name": "a file that was nowhere comes in the project and then next to the text", "steps": [
+      {"hears": null},
+      {"put": {"samples/a.wav": 2000}, "hears": 2000},
+      {"put": {"trackers/samples/a.wav": 1000}, "hears": 1000},
+      {"drop": ["trackers/samples/a.wav", "samples/a.wav"], "hears": null}
+    ]},
+    {"name": "a file that was nowhere comes next to the text", "steps": [
+      {"hears": null},
+      {"put": {"trackers/samples/a.wav": 1000}, "hears": 1000}
+    ]},
+    {"name": "the file of the project does not count while there is one next to the text", "steps": [
+      {"put": {"trackers/samples/a.wav": 1000}, "hears": 1000},
+      {"put": {"samples/a.wav": 2000}, "hears": 1000},
+      {"put": {"samples/a.wav": 2500}, "drop": ["trackers/samples/a.wav"], "hears": 2500},
+      {"put": {"samples/a.wav": 2600}, "hears": 2600}
+    ]}
+  ]
+}

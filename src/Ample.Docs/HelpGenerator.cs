@@ -16,8 +16,8 @@ public sealed record HelpResult(string Html, IReadOnlyList<DocPage> Pages, IRead
 /// <summary>Builds the offline <c>help.html</c> and the terminal help from the spec data and docs of the repository.</summary>
 public static partial class HelpGenerator
 {
-    /// <summary>Soft size limit of the generated page, in bytes.</summary>
-    public const int SizeWarningBytes = 3 * 1024 * 1024;
+    /// <summary>Soft size limit of the generated page, in bytes: a page that grows past it is looked at once. It was 3 MB until 76 pages filled it (2026-12-28).</summary>
+    public const int SizeWarningBytes = 4 * 1024 * 1024;
 
     /// <summary>Generates the help for the AMPLE folder.</summary>
     /// <param name="root">The AMPLE folder.</param>

@@ -52,6 +52,57 @@ public sealed class DisplayCenterTests
         Assert.True(want.Same(window.Frames[^1]));
     }
 
+    private void Turn(DisplayCenter center)
+    {
+        clock += 50;
+        center.Poll();
+        foreach (FramePump pump in pumps) pump.Tick();
+    }
+
+    // the simulator at 20 pictures a second and a device that says nothing at 10: at the same moment the same picture, also of a name on its way
+    [Fact]
+    public void The_simulator_and_the_device_show_the_same_pixels_of_a_name_that_moves()
+    {
+        using DisplayCenter center = Make();
+        FakeScreen window = new(128, 64), device = new(128, 64) { Answers = true, OwnText = true };
+        center.Add(window);
+        center.Add(device);
+        feed.Stage = Ample.Serendipity.MidiLive.LiveStage.Playable;
+        center.Director.Choice("Instrument", "Overdriven Guitar with a long name", from: "A song title that is too wide", place: "Song 3 / 12");
+        HashSet<uint> seen = [];
+        for (int i = 0; i < 160; i++)
+        {
+            int before = device.Frames.Count;
+            Turn(center);
+            if (device.Frames.Count == before) continue;
+            Assert.True(window.Frames[^1].Same(device.Frames[^1]), $"another picture at {clock} ms");
+            seen.Add(device.Frames[^1].Hash());
+        }
+
+        Assert.True(seen.Count > 30, $"{seen.Count} pictures");   // it moved
+    }
+
+    // a device that comes back gets the name that is shown now, not a picture of before
+    [Fact]
+    public void A_device_that_comes_back_shows_the_choice_of_now()
+    {
+        using DisplayCenter center = Make();
+        FakeScreen first = new(128, 64), second = new(128, 64);
+        FramePump gone = center.Add(first);
+        center.Director.Choice("Instrument", "lead");
+        Turn(center);
+        center.Remove(gone);
+        center.Director.Choice("Instrument", "nobody sees this");
+        pumps.Clear();
+        center.Add(second);
+        center.Director.Choice("Instrument", "bass");
+        Turn(center);
+        PixelCanvas want = new(128, 64);
+        new ScreenPainter().Draw(want, center.Director.Model, 0);
+        Assert.Equal("bass", center.Director.Model.Name);
+        Assert.True(want.Same(second.Frames[^1]));
+    }
+
     [Fact]
     public void The_logo_waits_for_the_device_and_not_for_the_simulator()
     {

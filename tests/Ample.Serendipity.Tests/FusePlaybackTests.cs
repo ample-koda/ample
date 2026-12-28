@@ -166,6 +166,8 @@ public sealed class FusePlaybackTests
     [Theory]
     [InlineData(9_600)]   // the lead after the position (4,800 + 150 ms) lies past the end of the loop: the old take wraps before it
     [InlineData(48_000)]  // a long loop: the new take must still come in at the loop return, not 150 ms after the request
+    [InlineData(48_100)]  // the end of the loop lies inside a buffer, as with most tempos
+    [InlineData(91_241)]  // a bar at 116 BPM
     public void A_swap_at_the_loop_return_waits_for_the_loop_to_come_round(int loopEnd)
     {
         using TakeStream first = new(Ramp(96_000), Rate, 1);

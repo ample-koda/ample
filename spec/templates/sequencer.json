@@ -157,6 +157,29 @@
         "ample-legacy-v0.2.2"
       ],
       "doc": "Which maths the samples are made with. exact: the engine's own functions, the same bits on every machine (the default from ample 3). ample-legacy-v0.2.2: the functions of the platform's C library, as ample 1 and 2 played them (they may differ in the last bit between machines)."
+    },
+    {
+      "name": "tone-level",
+      "type": "text",
+      "default": "headroom",
+      "kind": "choice",
+      "options": [
+        "headroom",
+        "ample-legacy-v0.3.2"
+      ],
+      "doc": "The level of the built-in tones (a notes, bass or piano channel without a set). headroom: 6 dB softer than in ample 3, so a note at velocity 127 stays below full scale (the default from ample 4). ample-legacy-v0.3.2: the level of ample 3, where one note above velocity 91 was louder than full scale. A bass channel plays an octave below its notes unless shift says otherwise. A block without the line plays the reading of its song's version."
+    },
+    {
+      "name": "sfz-keys",
+      "type": "text",
+      "default": "control",
+      "kind": "choice",
+      "options": [
+        "control",
+        "linuxsampler",
+        "ample-legacy-v0.3.2"
+      ],
+      "doc": "The keys of an SFZ file (the set of a channel) with a note_offset or octave_offset in its <control>. control: the offset is added to the keys that are written in the file, and it holds until a later <control> writes another value (the default from ample 4; so in sfizz, and in ARIA by the description on sfzformat.com). linuxsampler: the same, but a new <control> begins without offsets, as in LinuxSampler. ample-legacy-v0.3.2: the keys as they are written, as ample 3 played them. A file with one <control> sounds the same in the first two, and an SFZ file without such an offset in all three. A block without the line plays the reading of its song's version."
     }
   ],
   "innerGraph": null,

@@ -47,7 +47,7 @@ public sealed class StudioSmokeTests
     {
         using StudioApp studio = StudioApp.Start();
         studio.WaitForTab("song.amplet");
-        studio.Menu("Edit", "Settings…");
+        studio.Menu("Options", "Settings…");
         Window settings = FlaUI.Core.Tools.Retry.WhileNull(
             () => studio.Main.ModalWindows.FirstOrDefault(w => w.Title == "Settings"), TimeSpan.FromSeconds(10), TimeSpan.FromMilliseconds(200)).Result
             ?? throw new TimeoutException("the settings window did not open");
@@ -78,7 +78,7 @@ public sealed class StudioSmokeTests
     private static void SetTheReduxShortcut(StudioApp studio)
     {
         studio.WaitForTab("song.amplet");
-        studio.Menu("Edit", "Settings…");
+        studio.Menu("Options", "Settings…");
         Window settings = FlaUI.Core.Tools.Retry.WhileNull(
             () => studio.Main.ModalWindows.FirstOrDefault(w => w.Title == "Settings"), TimeSpan.FromSeconds(10), TimeSpan.FromMilliseconds(200)).Result
             ?? throw new TimeoutException("the settings window did not open");
@@ -93,9 +93,13 @@ public sealed class StudioSmokeTests
         // the menu shows the new keys: a menu item reports its InputGestureText as its AcceleratorKey (Z11)
         MenuItem view = studio.WaitFor("View").AsMenuItem();
         view.Expand();
+        MenuItem panels = FlaUI.Core.Tools.Retry.WhileNull(
+            () => view.Items.FirstOrDefault(i => i.Name == "Panels"), TimeSpan.FromSeconds(5), TimeSpan.FromMilliseconds(100)).Result
+            ?? throw new TimeoutException("the View menu has no item 'Panels'");
+        panels.Expand();
         MenuItem redux = FlaUI.Core.Tools.Retry.WhileNull(
-            () => view.Items.FirstOrDefault(i => i.Name == "AMPLE Redux"), TimeSpan.FromSeconds(5), TimeSpan.FromMilliseconds(100)).Result
-            ?? throw new TimeoutException("the View menu has no item 'AMPLE Redux'");
+            () => panels.Items.FirstOrDefault(i => i.Name == "AMPLE Redux"), TimeSpan.FromSeconds(5), TimeSpan.FromMilliseconds(100)).Result
+            ?? throw new TimeoutException("View, Panels has no item 'AMPLE Redux'");
         UiAssert.True(FlaUI.Core.Tools.Retry.WhileFalse(
             () => redux.Properties.AcceleratorKey.ValueOrDefault == "Ctrl+Alt+J", TimeSpan.FromSeconds(5), TimeSpan.FromMilliseconds(100)).Result,
             $"the menu item says '{redux.Properties.AcceleratorKey.ValueOrDefault}'");
@@ -238,7 +242,7 @@ public sealed class StudioSmokeTests
     {
         using StudioApp studio = StudioApp.Start();
         studio.WaitForTab("song.amplet");
-        studio.Menu("View", "AMPLE Redux");
+        studio.Menu("View", "Panels", "AMPLE Redux");
         AutomationElement list = studio.WaitFor("Redux records");
         AutomationElement? opened = FlaUI.Core.Tools.Retry.WhileNull(
             () => list.FindFirstDescendant(studio.By.ByName("Opened the project")), TimeSpan.FromSeconds(10), TimeSpan.FromMilliseconds(200)).Result;
@@ -284,7 +288,7 @@ public sealed class StudioSmokeTests
     {
         using StudioApp studio = StudioApp.Start();
         studio.WaitForTab("song.amplet");
-        studio.Menu("View", "AMPLE Redux");
+        studio.Menu("View", "Panels", "AMPLE Redux");
         studio.WaitFor("Clean up Redux").Patterns.Invoke.Pattern.Invoke();
         Window preview = FlaUI.Core.Tools.Retry.WhileNull(
             () => studio.Main.ModalWindows.FirstOrDefault(w => w.Title == "Clean up AMPLE Redux"), TimeSpan.FromSeconds(10), TimeSpan.FromMilliseconds(200)).Result

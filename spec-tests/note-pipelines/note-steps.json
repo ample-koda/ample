@@ -1,0 +1,64 @@
+{
+ "$comment": "The reading of repeat in ample 4 (NoteSteps, \"exactSteps\" true, the default) and the one of ample 3 (false): every pass has ties of its own, so a tied note that fills the part is struck again. Run by web/lib/test/note-pipeline.test.mjs and tests/Ample.Language.Tests/NotePipelineCorpusTests.cs.",
+ "defaults": {
+  "tempo": 120,
+  "master": "424242",
+  "sources": {
+   "held": "1:0:4:60:100;tie=1 2:0:4:60:100;tie=1",
+   "two": "1:0:4:60:100;tie=1 1:0:4:64:100;tie=2 2:0:4:60:100;tie=1 2:0:4:64:100;tie=2",
+   "plain": "1:0:1:60:100"
+  }
+ },
+ "cases": [
+  {
+   "id": "repeat gives every pass ties of its own",
+   "expr": "held.notes |> repeat(2)",
+   "expect": {
+    "notes": "1:0:4:60:100;tie=1 2:0:4:60:100;tie=1 3:0:4:60:100;tie=2 4:0:4:60:100;tie=2",
+    "span": 16000000
+   }
+  },
+  {
+   "id": "repeat in the reading of ample 3 keeps the ties of the first pass",
+   "exactSteps": false,
+   "expr": "held.notes |> repeat(2)",
+   "expect": {
+    "notes": "1:0:4:60:100;tie=1 2:0:4:60:100;tie=1 3:0:4:60:100;tie=1 4:0:4:60:100;tie=1",
+    "span": 16000000
+   }
+  },
+  {
+   "id": "a pass counts on from the highest tie",
+   "expr": "two.notes |> repeat(2)",
+   "expect": {
+    "notes": "1:0:4:60:100;chord=1;tie=1 1:0:4:64:100;chord=1;tie=2 2:0:4:60:100;chord=2;tie=1 2:0:4:64:100;chord=2;tie=2 3:0:4:60:100;chord=3;tie=3 3:0:4:64:100;chord=3;tie=4 4:0:4:60:100;chord=4;tie=3 4:0:4:64:100;chord=4;tie=4",
+    "span": 16000000
+   }
+  },
+  {
+   "id": "notes without ties are the same in both readings",
+   "expr": "plain.notes |> repeat(2)",
+   "expect": {
+    "notes": "1:0:1:60:100 2:0:1:60:100",
+    "span": 8000000
+   }
+  },
+  {
+   "id": "notes without ties, the reading of ample 3",
+   "exactSteps": false,
+   "expr": "plain.notes |> repeat(2)",
+   "expect": {
+    "notes": "1:0:1:60:100 2:0:1:60:100",
+    "span": 8000000
+   }
+  },
+  {
+   "id": "a pass of baked ties takes the lowest free numbers",
+   "expr": "1:2:2:60:100;tie=1000000 2:0:2:60:100;tie=1000000 |> repeat(3)",
+   "expect": {
+    "notes": "1:2:2:60:100;tie=1000000 2:0:2:60:100;tie=1000000 3:2:2:60:100;tie=1 4:0:2:60:100;tie=1 5:2:2:60:100;tie=2 6:0:2:60:100;tie=2",
+    "span": 24000000
+   }
+  }
+ ]
+}

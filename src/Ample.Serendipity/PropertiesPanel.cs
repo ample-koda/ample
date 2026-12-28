@@ -134,6 +134,7 @@ public sealed partial class PropertiesPanel : UserControl
     private static readonly SolidColorBrush EditorBack = Frozen(0x1E, 0x1E, 0x1E);
     private static readonly SolidColorBrush ChromeBack = Frozen(0x2D, 0x2D, 0x30);
     private static readonly SolidColorBrush GridLine = Frozen(0x3F, 0x3F, 0x46);
+    private static readonly Brush CategoryPlate = StudioMaterials.PanelHead();
     private static readonly SolidColorBrush CategoryBack = Frozen(0x2D, 0x2D, 0x30);
     private static readonly SolidColorBrush TextBrush = Frozen(0xF1, 0xF1, 0xF1);
     private static readonly SolidColorBrush Muted = Frozen(0x9D, 0x9D, 0x9D);
@@ -155,9 +156,10 @@ public sealed partial class PropertiesPanel : UserControl
     private readonly Style itemStyle = ItemStyle();
     private readonly TextBlock objectText;
     private readonly Button editorButton = new() { Margin = new Thickness(2), Padding = new Thickness(8, 0, 8, 0), Visibility = Visibility.Collapsed };
+    private readonly Border nameHead;
     private readonly Border categorizedButton;
     private readonly Border alphabeticalButton;
-    private readonly TextBox search;
+    private readonly FindField search;
     private readonly TextBlock searchHint;
     private readonly ScrollViewer scroller;
     private readonly TextBlock descriptionTitle;
@@ -221,11 +223,12 @@ public sealed partial class PropertiesPanel : UserControl
         {
             Margin = new Thickness(4, 4, 4, 2),
             Height = RowHeight,
-            Background = FieldBack,
+            Background = StudioMaterials.On ? StudioMaterials.PanelHead() : FieldBack,
             BorderBrush = GridLine,
             BorderThickness = new Thickness(1),
             Child = headerLine,
         };
+        nameHead = header;
         Grid.SetRow(header, 0);
         root.Children.Add(header);
 
@@ -236,7 +239,7 @@ public sealed partial class PropertiesPanel : UserControl
         alphabeticalButton.MouseLeftButtonUp += (_, _) => SetAlphabetical(true);
         DockPanel.SetDock(categorizedButton, Dock.Left);
         DockPanel.SetDock(alphabeticalButton, Dock.Left);
-        search = new TextBox
+        search = new FindField
         {
             Height = RowHeight,
             Background = FieldBack,
@@ -299,6 +302,7 @@ public sealed partial class PropertiesPanel : UserControl
         Border gridFrame = new() { BorderBrush = GridLine, BorderThickness = new Thickness(0, 1, 0, 1), Child = scroller };
         Grid.SetRow(gridFrame, 2);
         root.Children.Add(gridFrame);
+        if (StudioMaterials.On) scroller.ScrollChanged += (_, _) => ShowWholeRows(gridFrame);
 
         // The splitter above the description pane.
         GridSplitter descriptionSplitter = new()
@@ -375,9 +379,7 @@ public sealed partial class PropertiesPanel : UserControl
         layout = component is null ? [] : ComponentUiReader.Effective(component).Panel;
         if (!ComponentLayout.UsesLayout(layout)) layout = [];
         written = node.Parameters.GroupBy(p => p.Name).ToDictionary(g => g.Key, g => g.Last().Value, StringComparer.Ordinal);
-        objectText.Inlines.Clear();
-        objectText.Inlines.Add(new System.Windows.Documents.Run(node.Name) { Foreground = TextBrush });
-        objectText.Inlines.Add(new System.Windows.Documents.Run("  " + node.Type) { Foreground = Muted });
+        ShowHead(node, document);
         ShowEditorButton(document, node.Name, found.Id);
         Render();
         kept = KeepKey.Of(this, node, found, document);
@@ -401,6 +403,37 @@ public sealed partial class PropertiesPanel : UserControl
         }
     }
 
+    // the name and the type of the block; in AMPLE Metal the head takes the colour of its group
+    private void ShowHead(BlockNode node, SongDocument? document)
+    {
+        Color? colour = document?.GroupColours.OfBlock(node.Name);
+        ShowGroupColour(colour);
+        Brush quiet = StudioMaterials.On ? StudioMaterials.DimInkBrush : Muted;
+        objectText.Inlines.Clear();
+        if (StudioMaterials.On)
+        {
+            string? group = document is null ? null : BlockGroups.Of(document.Groups, node.Name)?.Shown;
+            objectText.Inlines.Add(new System.Windows.Documents.Run(node.Name) { Foreground = StudioMaterials.LightInkBrush, FontWeight = FontWeights.SemiBold });
+            objectText.Inlines.Add(new System.Windows.Documents.LineBreak());
+            objectText.Inlines.Add(new System.Windows.Documents.Run(group is null ? node.Type : $"{node.Type}, {group}") { Foreground = StudioMaterials.DimInkBrush });
+            return;
+        }
+
+        objectText.Inlines.Add(new System.Windows.Documents.Run(node.Name) { Foreground = colour is null ? TextBrush : StudioMaterials.DarkInkBrush });
+        objectText.Inlines.Add(new System.Windows.Documents.Run("  " + node.Type) { Foreground = colour is null ? quiet : StudioMaterials.DarkInkBrush });
+    }
+
+    private void ShowGroupColour(Color? colour)
+    {
+        if (!StudioMaterials.On) return;
+        // the name on a dark ground, with the colour of the group along its edge
+        nameHead.Height = 46;
+        nameHead.Background = StudioMaterials.GroupBack;
+        nameHead.BorderThickness = new Thickness(5, 0, 0, 0);
+        nameHead.BorderBrush = StudioMaterials.Solid(colour ?? StudioMaterials.Pink);
+        knobColour = colour ?? StudioMaterials.Pink;
+    }
+
     /// <summary>
     /// With no block selected the panel tells about the song itself: its project line and what it holds. The tempo and the meter can be typed there (plan F3): Enter or
     /// leaving the field writes them into the composition line as one change that Undo takes back; Escape reverts.
@@ -410,6 +443,7 @@ public sealed partial class PropertiesPanel : UserControl
         AmpleDocument? song = document?.Parsed;
         IReadOnlyList<(string Label, string Value)> rows = SongSummary.Rows(song, document?.Diagnostics ?? []);   // counted as the Error List counts (Z16)
         if (rows.Count == 0) return;
+        ShowGroupColour(null);
         objectText.Inlines.Clear();
         objectText.Inlines.Add(new System.Windows.Documents.Run("Song") { Foreground = TextBrush });
         StackPanel list = new() { Margin = new Thickness(6) };
@@ -482,6 +516,7 @@ public sealed partial class PropertiesPanel : UserControl
         kept = null;
         selected = null;
         rowParts.Clear();
+        ShowGroupColour(null);
         objectText.Inlines.Clear();
         objectText.Inlines.Add(new System.Windows.Documents.Run("(no selection)") { Foreground = Muted });
         scroller.Content = new TextBlock { Text = hint, Foreground = Muted, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(6) };
@@ -537,6 +572,7 @@ public sealed partial class PropertiesPanel : UserControl
     private void Render()
     {
         rowParts.Clear();
+        turns.Clear();
         if (template is null || block is null) return;
         string filter = search.Text.Trim();
         sectionSearch = filter;
@@ -559,14 +595,20 @@ public sealed partial class PropertiesPanel : UserControl
         table.ColumnDefinitions.Add(nameColumn);
         table.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star), MinWidth = 40 });
         int row = 0;
-        AddNameRow(table, row++);   // (Name) first, as in Visual Studio: a rename here is a refactor of every use
-        if (filter.Length == 0 || "tint".Contains(filter, StringComparison.OrdinalIgnoreCase)) AddTintRow(table, row++);
-        if (KeyEdits.Has(template) && owner?.Parsed is not null && (filter.Length == 0 || "sidechain".Contains(filter, StringComparison.OrdinalIgnoreCase)))
+        if (owner is not null && filter.Length == 0) AddPluginStatusRow(table, ref row);
+        bool valuesFirst = StudioMaterials.On && filter.Length == 0 && owner is not null;   // under the knobs come the values; the name, the colour and the automation follow them
+        if (!valuesFirst) AddFacts();
+        void AddFacts()
         {
-            AddSidechainRow(table, row++);
-        }
+            AddNameRow(table, row++);   // (Name) first, as in Visual Studio: a rename here is a refactor of every use
+            if (filter.Length == 0 || "tint".Contains(filter, StringComparison.OrdinalIgnoreCase)) AddTintRow(table, row++);
+            if (KeyEdits.Has(template) && owner?.Parsed is not null && (filter.Length == 0 || "sidechain".Contains(filter, StringComparison.OrdinalIgnoreCase)))
+            {
+                AddSidechainRow(table, row++);
+            }
 
-        if (HasTrack(template) && owner?.Parsed is not null && (filter.Length == 0 || "mixer track".Contains(filter, StringComparison.OrdinalIgnoreCase))) AddTrackRow(table, row++);
+            if (HasTrack(template) && owner?.Parsed is not null && (filter.Length == 0 || "mixer track".Contains(filter, StringComparison.OrdinalIgnoreCase))) AddTrackRow(table, row++);
+        }
 
         bool cards = CardLook;   // a block with sections: main card, section cards, then the panel and over time
         if (filter.Length == 0 && owner is not null && EffectPanels.Has(blockType) && !cards) row = AddEffectPanel(table, row);
@@ -578,7 +620,7 @@ public sealed partial class PropertiesPanel : UserControl
 
         if (filter.Length == 0 && owner is not null && EngineChoice.Types.Contains(blockType) && template.ParameterSpecs.ContainsKey("engine")) row = AddEngineField(table, row);
         if (filter.Length == 0 && owner is not null && template.Dynamic) row = AddSeeds(table, row);
-        if (filter.Length == 0 && owner is not null && !cards && (AutomationModel.Targets(template).Count > 0 || FadeModel.FadeableParameter(blockType) is not null))
+        if (!valuesFirst && filter.Length == 0 && owner is not null && !cards && (AutomationModel.Targets(template).Count > 0 || FadeModel.FadeableParameter(blockType) is not null))
         {
             row = AddAutomationRow(table, row);
         }
@@ -617,6 +659,18 @@ public sealed partial class PropertiesPanel : UserControl
         }
 
         row = AddSectionRows(table, row);   // the sections of the block (plan instrument-depth D1), a category each; a search shows the options that match
+        if (valuesFirst)
+        {
+            bool open = !collapsed.Contains("Block");
+            List<UIElement> members = [];
+            AddCategory(table, row++, "Block", open, true, members);
+            int before = table.Children.Count;
+            AddFacts();
+            members.AddRange(table.Children.Cast<UIElement>().Skip(before));
+            if (!open) foreach (UIElement member in members) member.Visibility = Visibility.Collapsed;
+            if (!cards && (AutomationModel.Targets(template).Count > 0 || FadeModel.FadeableParameter(blockType) is not null)) row = AddAutomationRow(table, row);
+        }
+
         if (cards && filter.Length == 0 && owner is not null)
         {
             if (EffectPanels.Has(blockType)) row = AddEffectPanel(table, row);
@@ -644,7 +698,8 @@ public sealed partial class PropertiesPanel : UserControl
         splitter.DragCompleted += (_, _) => { if (nameColumn.ActualWidth > 0) nameWidth = nameColumn.ActualWidth; };
         table.Children.Add(splitter);
 
-        scroller.Content = table;
+        rowsTable = table;
+        scroller.Content = filter.Length == 0 && KnobPlate() is { } plate ? new StackPanel { Children = { plate, table } } : table;
         ApplySelection();
     }
 
@@ -672,7 +727,7 @@ public sealed partial class PropertiesPanel : UserControl
         line.Children.Add(title);
         Border header = new()
         {
-            Background = CategoryBack,
+            Background = StudioMaterials.On ? CategoryPlate : CategoryBack,
             Height = RowHeight,
             BorderBrush = GridLine,
             BorderThickness = new Thickness(0, 0, 0, 1),
@@ -720,21 +775,29 @@ public sealed partial class PropertiesPanel : UserControl
         nameLine.Children.Add(gutter);
         nameLine.Children.Add(new Border { Background = Back, Child = label });
         Border nameCell = new() { MinHeight = RowHeight, BorderBrush = GridLine, BorderThickness = new Thickness(0, 0, 1, 1), Child = nameLine };
-        StackPanel dots = new() { Orientation = Orientation.Horizontal, Margin = new Thickness(2, 2, 2, 2), VerticalAlignment = VerticalAlignment.Center };
-        System.Windows.Automation.AutomationProperties.SetName(dots, "Block tint");
-        foreach ((string tint, Color colour) in BlockTints.All)
+        System.Windows.Controls.Primitives.UniformGrid dots = new()
         {
-            bool on = tint == current;
+            Columns = 8,
+            Margin = new Thickness(2),
+            HorizontalAlignment = HorizontalAlignment.Left,
+            VerticalAlignment = VerticalAlignment.Center,
+        };
+        System.Windows.Automation.AutomationProperties.SetName(dots, "Block tint");
+        foreach ((string tint, Color colour) in BlockTints.All.Append((Name: "#", Colour: Colors.Transparent)).Append((Name: string.Empty, Colour: Colors.Transparent)))
+        {
+            bool reset = tint.Length == 0, custom = tint == "#", on = custom ? current.StartsWith('#') : tint == current && !reset;   // the last two: a colour of one's own, the default one
+            string says = reset ? "default" : custom ? "custom" : tint;
             Border dot = new()
             {
                 Width = 12,
                 Height = 12,
                 CornerRadius = new CornerRadius(6),
-                Margin = new Thickness(1, 0, 1, 0),   // eight on one line (Z19)
-                Background = new SolidColorBrush(colour),
-                BorderThickness = new Thickness(2),
-                BorderBrush = on ? TextBrush : Brushes.Transparent,
+                Margin = new Thickness(1, 1, 1, 1),   // eight on one line (Z19)
+                Background = !custom ? new SolidColorBrush(colour) : on && BlockTints.ColourOf(current) is { } own ? new SolidColorBrush(own) : ColourPicker.Hues(),
+                BorderThickness = new Thickness(reset ? 1 : 2),
+                BorderBrush = on || reset ? TextBrush : Brushes.Transparent,
             };
+            if (reset) dot.Child = new System.Windows.Shapes.Line { X1 = 2, Y1 = 8, X2 = 8, Y2 = 2, Stroke = TextBrush, StrokeThickness = 1 };
             Button button = new()
             {
                 Content = dot,
@@ -742,11 +805,20 @@ public sealed partial class PropertiesPanel : UserControl
                 BorderThickness = new Thickness(0),
                 Background = Brushes.Transparent,
                 Cursor = Cursors.Hand,
-                ToolTip = on ? tint + " (click to take it away)" : tint,
+                ToolTip = custom ? (on ? "Custom colour " + BlockTints.LabelOf(current) : "Custom colour") : on ? tint + " (click to take it away)" : reset ? "Default colour" : tint,
                 IsEnabled = target is not null,
             };
-            System.Windows.Automation.AutomationProperties.SetName(button, on ? tint + " tint, chosen" : tint + " tint");
-            button.Click += (_, _) => { if (target is not null && name is not null) target.SetTint(name, BlockTints.Toggle(current, tint)); };
+            System.Windows.Automation.AutomationProperties.SetName(button, on ? says + " tint, chosen" : says + " tint");
+            button.Click += (_, _) =>
+            {
+                if (target is null || name is null) return;
+                if (custom)
+                {
+                    if (ColourPickerWindow.Ask(Window.GetWindow(this), BlockTints.ColourOf(current)) is { } made && made != current) target.SetTint(name, made);
+                }
+                else if (!reset) target.SetTint(name, BlockTints.Toggle(current, tint));
+                else if (current.Length > 0) target.SetTint(name, null);
+            };
             dots.Children.Add(button);
         }
 
@@ -989,6 +1061,7 @@ public sealed partial class PropertiesPanel : UserControl
         bool drums = blockType == "drums";
         StepEditorContext context = new(target.Path + "\n" + name, Current, width, beats, Commit)
         {
+            Lit = StudioMaterials.On ? target.GroupColours.OfBlock(name) : null,
             Kit = drums ? DrumKitVoices.Of(target.ProjectRoot, Current("kit")) : null,
             Listen = target.ListenToSample,
             ListenVoice = drums ? voice => target.ListenToVoice(name, voice) : null,
@@ -1087,6 +1160,9 @@ public sealed partial class PropertiesPanel : UserControl
     partial void PluginLaidOut(ref ISet<string> laidOut);
 
     partial void AddPluginRow(Grid table, ref int row);
+
+    // the state or notice of a plugin block, at the top of the panel
+    partial void AddPluginStatusRow(Grid table, ref int row);
 
     // a folding category with one element over both columns
     private bool CardLook => owner?.Parsed?.Blocks.FirstOrDefault(b => b.Name == block) is { Sections.Count: > 0 };
@@ -1269,6 +1345,7 @@ public sealed partial class PropertiesPanel : UserControl
         Border nameCell = new() { MinHeight = RowHeight, BorderBrush = GridLine, BorderThickness = new Thickness(0, 0, 1, 1), Child = nameLine };
 
         FrameworkElement editor = Editor(p, value, isWritten, out Control focus);
+        if (System.Windows.Automation.AutomationProperties.GetName(focus).Length == 0) System.Windows.Automation.AutomationProperties.SetName(focus, p.Name + " value");
         if (IsJam(p.Name) && owner is { } jamSong && block is { } jamBlock) editor = WithJamButton(editor, jamSong, jamBlock, p.Name);
         if (blockType == "midi-clip" && p.Name == "loop" && owner is { } loopSong && block is { } loopBlock) editor = WithLoopSwitch(editor, loopSong, loopBlock, value);
         if (p.Automatable && owner is { } song && block is { } steered) editor = WithSteerButton(editor, song, steered, p.Name);   // plan C1: steer it with a control
@@ -1279,6 +1356,13 @@ public sealed partial class PropertiesPanel : UserControl
             Select(p.Name);
             if (e.ClickCount == 2) focus.Focus();
         };
+        if (block is { } asked)
+        {
+            // Koda can be pointed at the row: the field of this block, with the value it has now
+            Func<KodaItem?> field = () => KodaItems.Field(asked, blockType, p.Name, written.TryGetValue(p.Name, out string? now) && now is not null ? now : p.Default);
+            KodaTargets.SetItem(nameCell, field);
+            KodaTargets.SetItem(valueCell, field);
+        }
         valueCell.PreviewMouseLeftButtonDown += (_, _) => Select(p.Name);
         valueCell.GotKeyboardFocus += (_, _) => Select(p.Name);
 
@@ -1365,7 +1449,8 @@ public sealed partial class PropertiesPanel : UserControl
             int decimals = OptionValues.Decimals(limits, Decimals(type, p));
             OptionFade fade = OptionFade.Of(limits, isWritten ? value : string.Empty, p.Default, decimals);
             double current = fade.Start;
-            string shown = fade.Faded ? fade.Raw : OptionValues.NearestText(limits, current, decimals);
+            bool unset = !isWritten && string.IsNullOrEmpty(p.Default);   // the block works it out: no number stands for that
+            string shown = unset ? string.Empty : fade.Faded ? fade.Raw : OptionValues.NearestText(limits, current, decimals);
             string? sent = null;
             TextBox number = ValueBox(shown, weight);
             TextBlock unit = new() { Text = p.Unit ?? string.Empty, Foreground = Muted, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(2, 0, 6, 0) };
@@ -1423,7 +1508,12 @@ public sealed partial class PropertiesPanel : UserControl
 
             void Revert()
             {
-                if (heard.Cancelled() is { } back) FuseChainHost.Preview(blockName, p.Name, back);
+                if (heard.Cancelled() is { } back)
+                {
+                    FuseChainHost.Preview(blockName, p.Name, back);
+                    KnobTape.Cancel(blockName, p.Name);   // a recording forgets the movement that was taken back
+                }
+
                 heard.Begin(startText);
                 slider.Value = current;
                 number.Text = shown;
@@ -1471,7 +1561,9 @@ public sealed partial class PropertiesPanel : UserControl
                     FuseChainHost.Preview(blockName, p.Name, now);   // heard while it is dragged when the block runs live (written on release)
                 }
             };
-            SongLearn.For(target, blockName)?.Invoke(slider, p.Name, (_, text) => slider.Value = OptionValues.Judge(limits, text).Number ?? slider.Value);
+            LearnHook? learn = SongLearn.For(target, blockName);
+            void ShowLearned(double place, string text) => slider.Value = OptionValues.Judge(limits, text).Number ?? slider.Value;
+            learn?.Invoke(slider, p.Name, ShowLearned);
             slider.PreviewMouseUp += (_, _) => Commit(slider.Value);
             slider.KeyUp += (_, e) =>
             {
@@ -1503,6 +1595,11 @@ public sealed partial class PropertiesPanel : UserControl
             line.Children.Add(unit);
             line.Children.Add(slider);
             focus = number;
+            bool turned = !gm && !unset && max - min <= MostTurned;
+            if (StudioMaterials.On && target is not null && turned) turns.Add(new Turn(
+                p.Name, isWritten, slider, () => Commit(slider.Value), v => heard.Moved(TextOf(OptionValues.NearestText(limits, v, decimals))), blockName,
+                v => TextOf(OptionValues.NearestText(limits, v, decimals)), OptionValues.RangeText(limits),
+                knob => learn?.Invoke(knob, p.Name, ShowLearned)));
             return line;
         }
 
@@ -1952,7 +2049,7 @@ public sealed partial class PropertiesPanel : UserControl
     {
         try
         {
-            return XamlReader.Parse(xaml) as ControlTemplate;
+            return XamlReader.Parse(StudioTheme.InTheme(xaml)) as ControlTemplate;
         }
         catch (XamlParseException)
         {

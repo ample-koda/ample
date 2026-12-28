@@ -18,6 +18,18 @@ public sealed class ProjectSettingsRulesTests
         Assert.Equal(3, settings.BuildParallelism);   // what the form does not ask stays
     }
 
+    [Theory]
+    [InlineData(1_572_864_000L)]
+    [InlineData(3L * 1024 * 1024)]
+    [InlineData(123_456_789_012L)]
+    public void A_budget_that_is_left_as_it_is_keeps_its_bytes(long bytes)
+    {
+        ProjectSettings old = Start with { BlackBox = Start.BlackBox with { BudgetBytes = bytes } };
+        (ProjectSettings? settings, string? error) = ProjectSettingsRules.Apply(old, ProjectSettingsRules.ToForm(old));
+        Assert.Null(error);
+        Assert.Equal(bytes, settings!.BlackBox.BudgetBytes);
+    }
+
     [Fact]
     public void A_change_reaches_the_settings_and_an_empty_leaf_or_engine_clears_them()
     {

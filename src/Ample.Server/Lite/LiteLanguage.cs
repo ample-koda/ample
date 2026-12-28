@@ -51,6 +51,7 @@ public static class LiteLanguage
         ArgumentNullException.ThrowIfNull(spec);
         LiteLimits lim = limits ?? LiteLimits.Default;
         LiteChecks checks = turns ?? new(lim);
+        LiteTextMemory memory = new(lim);
         app.Map("/lsp/remix", async (HttpContext context) =>
         {
             if (!context.WebSockets.IsWebSocketRequest) return Results.Json(new { error = new { code = "AMP5285", message = "The language server is a WebSocket: connect with ws://." } }, Json, statusCode: 426);
@@ -72,7 +73,8 @@ public static class LiteLanguage
             using System.Net.WebSockets.WebSocket socket = await context.WebSockets.AcceptWebSocketAsync().ConfigureAwait(false);
             using WebSocketChannel channel = new(socket, lim.BytesAccepted + (1L * 1024 * 1024));
             ConcurrentDictionary<string, string> files = new(StringComparer.Ordinal);
-            LiteChannel lite = new(channel, files, lim);
+            using LiteTextMemory.Share share = memory.Open(keys);
+            LiteChannel lite = new(channel, files, share, lim);
             Func<string, string?> read = Reader(files);
             LspHostLimits host = new(cancellation => checks.EnterAsync(keys, cancellation), checks.Allowance, MaxQueuedMessages, lim.MaxTextBytes, lim.MaxTextBytes * 8, "AMPL905");
             await new LspServer(spec, "/help", parseOptions: text => ModuleService.EditorOptions(text, spec, read), hostLimits: host)
@@ -134,6 +136,11 @@ public static class LiteLanguage
         {
             return Refused(context, rejected);
         }
+        catch (ReadingStoppedException stopped)
+        {
+            // only reading the text took this long (the parser says it in its diagnostics; other readers of a text end here)
+            return Refused(context, new LiteRejectedException("AMPL950", 413, stopped.Message + "."));
+        }
     }
 
     // the text of the request keeps to the size of a text file, like every file that comes with it
@@ -182,7 +189,11 @@ public static class LiteLanguage
     }
 
     /// <summary>Puts text files into a dictionary the way the language tooling accepts them: a valid path, a text size within the limit, no more files than allowed. The rest is left out without a word (the build says what is wrong).</summary>
-    internal static void Apply(IDictionary<string, string> files, IEnumerable<(string Path, string Text)> incoming, LiteLimits limits)
+    /// <param name="files">The files.</param>
+    /// <param name="incoming">What comes in.</param>
+    /// <param name="limits">The limits.</param>
+    /// <param name="share">The memory of a connection that keeps the files; null for a request, whose body is limited as a whole.</param>
+    internal static void Apply(IDictionary<string, string> files, IEnumerable<(string Path, string Text)> incoming, LiteLimits limits, LiteTextMemory.Share? share = null)
     {
         foreach ((string path, string text) in incoming)
         {
@@ -196,12 +207,12 @@ public static class LiteLanguage
                 continue;
             }
 
-            files[path] = text;
+            if (share?.Put(path, text) != false) files[path] = text;
         }
     }
 
     /// <summary>Sits between the socket and the language server and takes the two Lite notifications out of the stream: <c>ample/lite/files</c> (the whole snapshot of the text files) and <c>ample/lite/file</c> (one file).</summary>
-    private sealed class LiteChannel(ILspChannel inner, ConcurrentDictionary<string, string> files, LiteLimits limits) : ILspChannel
+    private sealed class LiteChannel(ILspChannel inner, ConcurrentDictionary<string, string> files, LiteTextMemory.Share share, LiteLimits limits) : ILspChannel
     {
         public async ValueTask<string?> ReadAsync(CancellationToken cancellationToken)
         {
@@ -223,12 +234,21 @@ public static class LiteLanguage
                     if (method == "ample/lite/files" && parameters?["files"] is JsonArray all)
                     {
                         files.Clear();
-                        Apply(files, all.Select(f => ((string?)f?["path"] ?? string.Empty, (string?)f?["text"] ?? string.Empty)), limits);
+                        share.Clear();
+                        Apply(files, all.Select(f => ((string?)f?["path"] ?? string.Empty, (string?)f?["text"] ?? string.Empty)), limits, share);
                     }
                     else if (method == "ample/lite/file" && parameters is not null)
                     {
-                        Apply(files, [((string?)parameters["path"] ?? string.Empty, (string?)parameters["text"] ?? string.Empty)], limits);
-                        if (parameters["deleted"]?.GetValue<bool>() == true) files.TryRemove((string?)parameters["path"] ?? string.Empty, out _);
+                        string path = (string?)parameters["path"] ?? string.Empty;
+                        if (parameters["deleted"]?.GetValue<bool>() == true)
+                        {
+                            files.TryRemove(path, out _);
+                            share.Remove(path);
+                        }
+                        else
+                        {
+                            Apply(files, [(path, (string?)parameters["text"] ?? string.Empty)], limits, share);
+                        }
                     }
                 }
                 catch (JsonException)

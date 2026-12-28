@@ -2,6 +2,7 @@
 // pattern, the right edge changes the bars, dragging the block moves it, a right click (or the keyboard) opens the rest. It only calls back with the new list of sections; the text is
 // written by the caller, as before. @ample:patterns
 import { ask, el, showMenu } from './ui.js';
+import { markThing, wireThings } from '../lib/view-menu.mjs';
 import { addSection, moveSection, removeSection, sectionRanges, setBars } from '../lib/pattern-model.mjs';
 import { barsFromDrag, colourOf, dropIndex, dropLineX, duplicateSection, pxPerBar, rects, rulerMarks, tipOf } from '../lib/section-timeline-model.mjs';
 
@@ -49,21 +50,18 @@ export function sectionTimeline({ entries, current, names, locked, onSelect, onC
     rects(entries, px).forEach((rect, i) => { const block = blocks[i]; block.style.left = `${rect.x}px`; block.style.width = `${rect.width - 2}px`; block.classList.toggle('narrow', rect.width < 30); });
   }
 
-  const menuFor = (range, x, y) => {
-    if (locked) return;
-    showMenu(x, y, [
-      { head: `${nameOf(range)} · ${range.bars} bar${range.bars === 1 ? '' : 's'}` },
-      { label: 'Edit this pattern', fn: () => onSelect(range.name) },
-      { label: 'Duplicate', fn: () => onChange(duplicateSection(entries, range.index)) },
-      { label: 'Set the bars...', fn: async () => {
-        const input = el('input', { type: 'number', min: 1, max: 999, value: range.bars, 'aria-label': 'Bars' });
-        const ok = await ask('Bars of this section', `How many bars does ${nameOf(range)} last?`, [{ label: 'OK', value: true, primary: true }, { label: 'Cancel', value: false }], [input]);
-        if (ok && Number(input.value) >= 1) onChange(setBars(entries, range.index, Number(input.value)));
-      } },
-      '-',
-      { label: 'Remove', fn: () => onChange(removeSection(entries, range.index)) },
-    ]);
-  };
+  // the items of the menu of a section of the pattern timeline; the plan `sections` puts them in place (a locked block: the rows that change it are grey)
+  const itemsFor = (range) => [
+    { label: 'Edit this pattern', fn: () => onSelect(range.name) },
+    { label: 'Duplicate', edits: true, fn: () => onChange(duplicateSection(entries, range.index)) },
+    { label: 'Set the bars…', edits: true, fn: async () => {
+      const input = el('input', { type: 'number', min: 1, max: 999, value: range.bars, 'aria-label': 'Bars' });
+      const ok = await ask('Bars of this section', `How many bars does ${nameOf(range)} last?`, [{ label: 'OK', value: true, primary: true }, { label: 'Cancel', value: false }], [input]);
+      if (ok && Number(input.value) >= 1) onChange(setBars(entries, range.index, Number(input.value)));
+    } },
+    { label: 'Delete', edits: true, danger: true, fn: () => onChange(removeSection(entries, range.index)) },
+  ];
+  wireThings(root, ['sections'], { readOnly: locked });
 
   blocks = ranges.map((range) => {
     const block = el('div', { className: `sectl-block c${colourOf(range.name)}${range.name === current ? ' on' : ''}`, role: 'button', tabIndex: 0, title: tipOf(range), 'aria-label': `${tipOf(range)}. Enter edits the pattern.${locked ? '' : ' Alt+Left and Alt+Right move it, plus and minus change the bars, Delete removes it.'}` }, [
@@ -75,7 +73,6 @@ export function sectionTimeline({ entries, current, names, locked, onSelect, onC
     block.onkeydown = (event) => {
       const key = event.key;
       if (key === 'Enter' || key === ' ') { event.preventDefault(); onSelect(range.name); return; }
-      if (key === 'ContextMenu' || (key === 'F10' && event.shiftKey)) { event.preventDefault(); const r = block.getBoundingClientRect(); menuFor(range, r.left, r.bottom); return; }
       if (locked) return;
       if (event.altKey && key === 'ArrowLeft' && range.index > 0) { event.preventDefault(); onChange(moveSection(entries, range.index, range.index - 1)); }
       else if (event.altKey && key === 'ArrowRight' && range.index < entries.length - 1) { event.preventDefault(); onChange(moveSection(entries, range.index, range.index + 1)); }
@@ -83,7 +80,7 @@ export function sectionTimeline({ entries, current, names, locked, onSelect, onC
       else if (key === '-' && range.bars > 1) { event.preventDefault(); onChange(setBars(entries, range.index, range.bars - 1)); }
       else if (key === 'Delete' || key === 'Backspace') { event.preventDefault(); onChange(removeSection(entries, range.index)); }
     };
-    block.oncontextmenu = (event) => { event.preventDefault(); menuFor(range, event.clientX, event.clientY); };
+    markThing(block, 'sections', () => itemsFor(range));
     block.onpointerdown = (event) => {
       if (event.button !== 0) return;
       const onEdge = event.target.classList?.contains('sectl-edge');

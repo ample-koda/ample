@@ -132,12 +132,6 @@ textarea.tkmono{min-height:220px;resize:vertical}
 .tkeffect{display:grid;grid-template-columns:34px 1fr;gap:6px;padding:4px 0;border-bottom:1px solid var(--line)}
 .tklosses{max-height:40vh;overflow:auto;display:grid;gap:4px}
 .tkprogress{width:100%}
-.tkmenu{position:fixed;z-index:70;min-width:190px;max-width:min(340px,96vw);max-height:80vh;overflow:auto;padding:4px;
-  border:1px solid var(--line-strong);border-radius:var(--r-m);background:var(--panel);
-  color:var(--text);box-shadow:var(--shadow-2)}
-.tkmenu button{display:block;width:100%;min-height:28px;padding:4px 10px;border:0;border-radius:var(--r-s);background:none;color:inherit;font:inherit;text-align:left}
-.tkmenu button:is(:hover,:focus-visible){background:var(--panel2);outline:none;box-shadow:inset 3px 0 var(--acc)}
-.tkmenu .hd{padding:4px 10px;color:var(--dim)}
 
 .tkpads{flex:none;display:grid;gap:4px;padding:4px;border-top:1px solid var(--line);background:var(--panel)}
 .tktracker .tkpads .tkpad{min-width:44px;min-height:44px;padding:0 2px;font-size:14px;touch-action:manipulation}

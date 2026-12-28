@@ -8,7 +8,7 @@ import { moveSongLoop } from './song-loop.js';
 import { toast } from './ui.js';
 import { chainPreview } from './live-chain.js';
 import { injectMidi, midiActive, midiOutputs, midiPortNames, midiSysex, onMidiDevice, onMidiNote, onMidiState, onMidiSysex, setMidiParts, setMidiSysex } from './midi-hub.js';
-import { chooseBlock, playsOwn, swapSound, takeReview, transport } from './midi-commands.js';
+import { chooseBlock, chosenSound, playsOwn, swapSound, takeReview, transport } from './midi-commands.js';
 import { mappings, setChosenKnobs, setNamedDevices } from './midi-learn.js';
 import { padActions, padSet } from './performance-view.js';
 import { SCREEN, SCREEN_HEIGHT, SCREEN_WIDTH, bitmap, drumNote, isBitmapAnswer, readLaunchkey, send as message } from '../lib/launchkey.mjs';
@@ -21,6 +21,7 @@ import { blockParameters, sends, volumes } from '../lib/launchkey-parameters.mjs
 import { DRUM_CHANNEL } from '../lib/midi-input.mjs';
 import { ccKey, toControl } from '../lib/midi-learn-model.mjs';
 import { barBeats } from '../lib/meter.mjs';
+import { songScale } from '../lib/scales.mjs';
 import { playbackVolume, setPlaybackVolume } from './playback-volume.js';
 
 const LOW_DB = -60, HIGH_DB = 3.5;   // of the listening volume of the page (it goes to 1.5 times)
@@ -50,6 +51,15 @@ function knobs(page) {
     for (const parameter of lists[page]) known.set(parameter.key, parameter);
   }
   return lists[page];
+}
+let scaleOf = null, scaleFor = null, scaleNow = null;
+function scale() {
+  const graph = flat();
+  if (scaleOf !== graph || scaleFor !== S.sel) {   // asked ten times a second
+    scaleOf = graph; scaleFor = S.sel;
+    scaleNow = songScale(graph.nodes.filter((n) => n.tpl === 'midi-clip').map((n) => ({ id: n.id, scale: n.params?.scale })), S.sel);
+  }
+  return scaleNow;
 }
 function turn(key, norm, final) {
   const now = ownSound.state.program, program = turnedProgram(key, norm, now);
@@ -87,6 +97,7 @@ const studio = {
   song: songName,
   sound: soundName,
   beatsPerBar: barBeats,
+  scale,
   knobs,
   turn,
   clips() {
@@ -101,6 +112,7 @@ const studio = {
   scene: padActions.scene,
   stopClips: padActions.stop,
   chooseBlock, playsOwn, swapSound,
+  chosen: () => chosenSound(songName()),
   moveLoop: moveSongLoop,
   zoom: zoomArrangement,
   drumOf: (note) => drumOf(note),
@@ -167,7 +179,7 @@ function prove() {
   const at = link, device = at.part.device || at.keyboard;
   ampleVersion().then((version) => {   // known after the first time; a device that comes with the page waits for it
     if (link !== at) return;
-    center.director.splash(version ? `Version ${version}` : '', 'Connected', device);
+    center.director.splash(version ? `Version ${version}` : '', 'Connected', device, { arrives: true });
     guard(() => at.surface.welcome(version, device));
   });
 }
@@ -255,7 +267,7 @@ export function initLaunchkey() {
   setMidiParts(launchkeyPort);
   setNamedDevices((device) => Boolean(device && launchkeyPort(device)));   // a mapping can be for any device
   display.onChange(followDisplay);
-  onMidiNote((type) => { if (type === 'on') center.director.touch(); });   // a key makes the logo go
+  onMidiNote((type, pitch) => { if (type === 'on') center.director.key(pitch); });   // a key makes the logo go
   onMidiSysex((name, bytes) => {
     if (!link || (name !== link.control && name !== link.keyboard)) return;   // the guide does not say on which port the answer to a picture comes
     if (!link.proven && name === link.control) prove();

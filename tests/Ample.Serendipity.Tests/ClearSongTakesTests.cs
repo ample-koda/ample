@@ -84,6 +84,13 @@ public sealed class ClearSongTakesTests
         (BuildOutcome first, byte[] master) = await Build(session);
         session.WavePeaksFor(first.Waves!, CancellationToken.None);   // warm memory: the waveforms of the takes
         Assert.True(session.TakesInMemory > 0);
+        LaneSource[] lanes = [.. first.Waves!.Select((w, i) => new LaneSource("mix", i, w.DataId))];
+        Assert.NotEmpty(lanes);
+        List<string> given = [];
+        Dictionary<(string Mixer, int Index), float[]> read = session.LaneEnvelopes(lanes, CancellationToken.None, (lane, _) => { lock (given) given.Add(lane.Mixer + lane.Index); });
+        Assert.Equal(lanes.Select(l => l.Mixer + l.Index).Order(), given.Order());   // each lane by itself
+        Dictionary<(string Mixer, int Index), float[]> known = session.LaneEnvelopes(lanes, CancellationToken.None);
+        Assert.All(read, lane => Assert.Same(lane.Value, known[lane.Key]));   // the second time from memory
 
         (StorageCleanPlan plan, IReadOnlySet<string> blocks) = await session.PlanSongClearAsync(Outer, true, CancellationToken.None);
         Assert.NotEmpty(plan.TakeIds);

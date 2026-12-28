@@ -2,6 +2,7 @@
 // LICENSE.txt and SOURCE.md of the pack next to them, and writes assets/index.json (pack, source, licence, files, sizes). Nothing is copied from a pack that is not CC0 or public domain.
 // Usage: node tools/lite-demos/make-assets.mjs   (needs the packs fetched: node tools/fetch-audio-packs.mjs big-rusty-drums meatbass emilyguitar)
 
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -38,8 +39,20 @@ for (const p of PACKS) {
 // sounds that AMPLE made itself (no third-party material): their provenance is in their own folder, written by the script that made them (make-sounds.mjs)
 for (const own of fs.existsSync(target) ? fs.readdirSync(target).filter((d) => fs.existsSync(path.join(target, d, 'OWN.json'))) : []) {
   const info = JSON.parse(fs.readFileSync(path.join(target, own, 'OWN.json'), 'utf8'));
-  index.push({ pack: own, what: info.what, source: info.source, licence: info.licence, files: fs.readdirSync(path.join(target, own)).filter((f) => /[.](wav|sf2)$/.test(f)).map((file) => ({ file, bytes: fs.statSync(path.join(target, own, file)).size })) });
+  const sounds = fs.readdirSync(path.join(target, own)).filter((f) => /[.](wav|sf2)$/.test(f));
+  index.push({
+    pack: own,
+    what: info.what,
+    source: info.source,
+    licence: info.licence,
+    files: sounds.map((file) => fileEntry(path.join(target, own), file)),
+  });
 }
 
+// the size and the SHA-256 of a file: the app checks both when it downloads a pack
+function fileEntry(dir, file) {
+  const bytes = fs.readFileSync(path.join(dir, file));
+  return { file, bytes: bytes.length, sha256: crypto.createHash('sha256').update(bytes).digest('hex') };
+}
 fs.writeFileSync(path.join(target, 'index.json'), JSON.stringify(index, null, 2) + '\n');
 console.log(`${index.length} packs, ${index.reduce((n, p) => n + p.files.length, 0)} files, ${(index.reduce((n, p) => n + p.files.reduce((m, f) => m + f.bytes, 0), 0) / 1024 / 1024).toFixed(1)} MB`);

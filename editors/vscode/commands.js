@@ -22,4 +22,31 @@ function invocation(kind, exe, file) {
   }
 }
 
-module.exports = { invocation };
+/**
+ * The full path of a program: a full path stays as it is, a bare name is looked up in the absolute folders of PATH only (never in the
+ * current folder, which Windows may search first), a relative path is refused (same rule as ProgramSearch.Full in the server, finding 157).
+ * @param {string} exe
+ * @param {{ path?: string, pathExt?: string, platform?: string, exists?: (p: string) => boolean }} [env]
+ * @returns {string} the full path, or throws when the program is not found
+ */
+function resolveProgram(exe, env = {}) {
+  const nodePath = require('node:path');
+  const win = (env.platform || process.platform) === 'win32';
+  const p = win ? nodePath.win32 : nodePath.posix;
+  const exists = env.exists || ((f) => { try { return require('node:fs').statSync(f).isFile(); } catch { return false; } });
+  if (typeof exe !== 'string' || exe.trim() === '') { throw new Error('ample.server.command is empty'); }
+  if (p.isAbsolute(exe)) { return exe; }
+  if (/[\\/]/.test(exe)) { throw new Error(`ample.server.command must be a program name or a full path, not a relative path: ${exe}`); }
+  const exts = win ? (env.pathExt || '.COM;.EXE;.BAT;.CMD').split(';').filter(Boolean) : [''];
+  const names = win && /\.[^.\\/]+$/.test(exe) ? [exe] : exts.map((x) => exe + x);
+  for (const dir of (env.path !== undefined ? env.path : process.env.PATH || '').split(win ? ';' : ':')) {
+    if (!dir || !p.isAbsolute(dir)) { continue; }
+    for (const name of names) {
+      const full = p.join(dir, name);
+      if (exists(full)) { return full; }
+    }
+  }
+  throw new Error(`The program "${exe}" was not found in PATH. Set ample.server.command to its full path.`);
+}
+
+module.exports = { invocation, resolveProgram };

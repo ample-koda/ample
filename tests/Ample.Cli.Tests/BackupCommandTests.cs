@@ -1,11 +1,17 @@
 namespace Ample.Cli.Tests;
 
+[Collection("AMPLE_HOME env")]
 public sealed class BackupCommandTests : IDisposable
 {
     private readonly string folder = Directory.CreateTempSubdirectory("ample-cli-backup-").FullName;
+    private readonly string? homeBefore = Environment.GetEnvironmentVariable("AMPLE_HOME");
+
+    /// <summary>The folders a person chose for backups are kept in the user data folder: these tests have their own.</summary>
+    public BackupCommandTests() => Environment.SetEnvironmentVariable("AMPLE_HOME", Path.Combine(folder, "home"));
 
     public void Dispose()
     {
+        Environment.SetEnvironmentVariable("AMPLE_HOME", homeBefore);
         Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
         try
         {

@@ -582,14 +582,7 @@
                     "path": "a.b.c.d.e.f.g.h.i",
                     "line": 0,
                     "closeLine": 0,
-                    "params": [
-                     [
-                      "x",
-                      "1",
-                      0,
-                      40
-                     ]
-                    ],
+                    "params": [],
                     "sections": []
                    }
                   ]
@@ -609,6 +602,109 @@
     ]
    },
    "endLine": 0,
+   "problems": [
+    "too-deep"
+   ]
+  },
+  {
+   "id": "what is deeper than eight levels is skipped to its own }",
+   "lines": [
+    "  a { b { c { d { e { f { g { h { i { x \"}\" # }",
+    "    j { k { y 1 } }  z \"} not closed",
+    "    # }",
+    "  }",
+    "  } } } } } } } }"
+   ],
+   "tree": {
+    "kind": "a",
+    "label": null,
+    "path": "a",
+    "line": 0,
+    "closeLine": 4,
+    "params": [],
+    "sections": [
+     {
+      "kind": "b",
+      "label": null,
+      "path": "a.b",
+      "line": 0,
+      "closeLine": 4,
+      "params": [],
+      "sections": [
+       {
+        "kind": "c",
+        "label": null,
+        "path": "a.b.c",
+        "line": 0,
+        "closeLine": 4,
+        "params": [],
+        "sections": [
+         {
+          "kind": "d",
+          "label": null,
+          "path": "a.b.c.d",
+          "line": 0,
+          "closeLine": 4,
+          "params": [],
+          "sections": [
+           {
+            "kind": "e",
+            "label": null,
+            "path": "a.b.c.d.e",
+            "line": 0,
+            "closeLine": 4,
+            "params": [],
+            "sections": [
+             {
+              "kind": "f",
+              "label": null,
+              "path": "a.b.c.d.e.f",
+              "line": 0,
+              "closeLine": 4,
+              "params": [],
+              "sections": [
+               {
+                "kind": "g",
+                "label": null,
+                "path": "a.b.c.d.e.f.g",
+                "line": 0,
+                "closeLine": 4,
+                "params": [],
+                "sections": [
+                 {
+                  "kind": "h",
+                  "label": null,
+                  "path": "a.b.c.d.e.f.g.h",
+                  "line": 0,
+                  "closeLine": 4,
+                  "params": [],
+                  "sections": [
+                   {
+                    "kind": "i",
+                    "label": null,
+                    "path": "a.b.c.d.e.f.g.h.i",
+                    "line": 0,
+                    "closeLine": 3,
+                    "params": [],
+                    "sections": []
+                   }
+                  ]
+                 }
+                ]
+               }
+              ]
+             }
+            ]
+           }
+          ]
+         }
+        ]
+       }
+      ]
+     }
+    ]
+   },
+   "endLine": 4,
    "problems": [
     "too-deep"
    ]

@@ -18,6 +18,9 @@ public sealed partial class DrumSong
     /// <summary>The word that stands for the <c>pattern</c> parameter of the block inside a song.</summary>
     public const string MainName = "pattern";
 
+    /// <summary>The word for bars without a hit. A block with a pattern of its own that is called rest plays that one, as it always did.</summary>
+    public const string RestName = "rest";
+
     private DrumSong(IReadOnlyDictionary<string, string> patterns, IReadOnlyList<DrumSongEntry> entries)
     {
         Patterns = patterns;
@@ -63,6 +66,7 @@ public sealed partial class DrumSong
             HashSet<string> known = new(patterns.Keys, StringComparer.Ordinal);
             foreach (string b in builtIn) known.Add(b);
             known.Add(MainName);
+            known.Add(RestName);
             foreach (string token in s.Split([' ', '\t', ','], StringSplitOptions.RemoveEmptyEntries))
             {
                 int star = token.IndexOf('*', StringComparison.Ordinal);
@@ -82,6 +86,11 @@ public sealed partial class DrumSong
 
         return new DrumSong(patterns, entries);
     }
+
+    /// <summary>Whether a name of the sequence is a bar without a hit.</summary>
+    /// <param name="name">The name.</param>
+    /// <returns>True for a rest.</returns>
+    public bool IsRest(string name) => name == RestName && !Patterns.ContainsKey(RestName);
 
     /// <summary>The pattern name of every bar of the sequence, one entry per bar (an empty list when there is no song).</summary>
     public IReadOnlyList<string> Expand() => [.. Entries.SelectMany(e => Enumerable.Repeat(e.Name, e.Bars))];

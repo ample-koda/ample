@@ -22,7 +22,7 @@ public sealed class ArrangementZoomTests
 
     [Theory]
     [InlineData(239, 5, 240)]
-    [InlineData(3.2, -5, 3)]
+    [InlineData(1.2, -5, 1)]
     [InlineData(double.NaN, 0, 28)]
     [InlineData(28, double.NaN, 28)]
     public void The_width_is_held_between_the_limits(double width, double steps, double expected) =>

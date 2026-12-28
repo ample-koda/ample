@@ -28,7 +28,7 @@ public sealed class TypingKeysUiTests
         first.ChooseOwn("typing.layout", "two-rows");   // Z plays in the layout with two rows only
         using StudioApp studio = StudioApp.Start(first.ScratchFolder);
         studio.WaitForTab("song.amplet");
-        studio.Menu("View", "Play notes with the computer keyboard");
+        studio.Menu("Play", "Play notes with the computer keyboard");
         work(studio);
     }
 
@@ -98,7 +98,7 @@ public sealed class TypingKeysUiTests
     {
         FocusPlaylist(studio);
         studio.Keys(VirtualKeyShort.ALT, VirtualKeyShort.KEY_V);
-        studio.Need(Retry.WhileNull(() => studio.FindAnywhere("Piano roll in a window"), Patience, Poll).Result);   // the menu is open
+        studio.Need(Retry.WhileNull(() => studio.FindMenuItem("Fit board"), Patience, Poll).Result);   // the menu is open
         studio.WhileHeld(VirtualKeyShort.KEY_B, () => Assert.Equal(string.Empty, Held(studio)));
         bool chosen = Retry.WhileFalse(() => studio.ViewTab("Blocks").IsSelected, Patience, Poll).Result;
         UiAssert.True(chosen, "the menu did not go to the blocks");

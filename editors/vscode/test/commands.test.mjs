@@ -62,3 +62,32 @@ test('the program and its arguments can only come from the user settings, and un
   assert.equal(manifest.capabilities.untrustedWorkspaces.supported, 'limited');
   assert.ok(manifest.capabilities.untrustedWorkspaces.description.length > 20);
 });
+
+test('a setting that names a program or an address that is opened is only set by the person', () => {
+  const settings = manifest.contributes.configuration.properties;
+  for (const name of ['ample.server.command', 'ample.server.args', 'ample.help.base']) assert.equal(settings[name].scope, 'machine', name);
+});
+
+// finding 248: the program is looked up in PATH and started by its full path, never by a bare name that may be found in the opened folder
+const { resolveProgram } = createRequire(import.meta.url)(path.join(root, 'commands.js'));
+
+test('a bare name is looked up in the absolute folders of PATH, never in the current folder', () => {
+  const has = new Set(['relative\\ample.exe', '.\\ample.exe', 'C:\\tools\\ample.exe']);
+  const env = { platform: 'win32', path: '.;;relative;C:\\tools', pathExt: '.exe;.cmd', exists: (f) => has.has(f) };
+  assert.equal(resolveProgram('ample', env), 'C:\\tools\\ample.exe');
+  assert.throws(() => resolveProgram('ample', { ...env, path: '.;C:\\nowhere' }), /not found in PATH/);
+  assert.equal(resolveProgram('ample.exe', env), 'C:\\tools\\ample.exe');
+});
+
+test('a full path stays, a relative path is refused', () => {
+  assert.equal(resolveProgram('C:\\x\\ample.exe', { platform: 'win32' }), 'C:\\x\\ample.exe');
+  assert.equal(resolveProgram('/opt/ample', { platform: 'linux' }), '/opt/ample');
+  for (const bad of ['.\\ample.exe', './ample', '..\\x\\ample', 'bin/ample']) assert.throws(() => resolveProgram(bad, { platform: 'win32', path: '' }), /relative/);
+});
+
+test('the extension starts the server by the resolved path with a current folder outside the workspace', () => {
+  const code = source.replace(/\/\/.*$/gm, '');
+  assert.match(code, /resolveProgram\(cfg\.get\('server\.command'/);
+  assert.match(code, /cwd: os\.homedir\(\)/);
+  assert.doesNotMatch(code, /\{ command, args \},/);
+});

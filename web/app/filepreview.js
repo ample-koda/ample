@@ -6,8 +6,9 @@ import { registerPlaybackAudio } from './playback-volume.js';
 import { beginFileDrag } from './dragfile.js';
 import { stop as stopPlayer } from './player.js';
 import { el, showMenu, toast } from './ui.js';
-import { copyMenuItem, copyText } from './copy-path.js';
+import { copyItems, copyText } from './copy-path.js';
 import { clockText as clock } from '../lib/display-text.mjs';
+import { clearSound, setSound } from './sound-source.js';
 
 const WIDTH = 460, HEIGHT = 96;
 const open = new Map();   // path -> its window
@@ -20,8 +21,10 @@ export async function openFilePreview(item) {
   if (existing) { existing.element.style.zIndex = String(nextLayer()); existing.play(); return; }
   stopPlayer();
   const name = item.name || item.path.split('/').pop();
-  const audio = registerPlaybackAudio(new Audio(`/api/project/audio?path=${encodeURIComponent(item.path)}`));
+  const audio = registerPlaybackAudio(new Audio());
   audio.preload = 'auto';
+  const ready = setSound(audio, `/api/project/audio?path=${encodeURIComponent(item.path)}`);   // one read: the element and the waveform use the same bytes
+  ready.catch(() => { /* play says it */ });
   const canvas = el('canvas', { width: WIDTH, height: HEIGHT, className: 'fp-wave', title: 'Click to play from there' });
   const playButton = el('button', { type: 'button', className: 'primary fp-play', textContent: '▶ Play', title: 'Play (and stop)' });
   const time = el('span', { className: 'fp-time', textContent: '0:00.0' });
@@ -31,7 +34,7 @@ export async function openFilePreview(item) {
   // the path: a click copies it, a right-click offers the name, the path in the project and the full path
   const pathText = el('button', { type: 'button', className: 'note fp-path', textContent: item.path, title: 'Click to copy the path; right-click to copy the name or the full path' });
   pathText.onclick = () => copyText(item.path, 'path');
-  pathText.oncontextmenu = (event) => { event.preventDefault(); showMenu(event.clientX, event.clientY, copyMenuItem(item.path).children); };
+  pathText.oncontextmenu = (event) => { event.preventDefault(); showMenu(event.clientX, event.clientY, copyItems(item.path), { plan: 'plain' }); };
   const box = el('div', { className: 'float-preview', role: 'dialog', 'aria-label': `Preview of ${name}` }, [
     el('div', { className: 'fp-head' }, [el('b', { textContent: name, title: item.path }), el('span', { className: 'sp' }), close]),
     canvas,
@@ -60,7 +63,7 @@ export async function openFilePreview(item) {
     if (playing && playing !== api) playing.pause();
     playing = api;
     stopPlayer();
-    audio.play().catch((error) => toast(error.message || String(error)));
+    ready.then((mine) => { if (mine && playing === api) return audio.play().then(() => { frame = requestAnimationFrame(draw); }); }).catch((error) => toast(error.message || String(error)));
     frame = requestAnimationFrame(draw);
   };
   const api = { element: box, play, pause: () => { audio.pause(); draw(); } };
@@ -69,7 +72,7 @@ export async function openFilePreview(item) {
   audio.onended = () => { if (loop.checked) { audio.currentTime = 0; audio.play(); } else { audio.currentTime = 0; draw(); } };
   canvas.onpointerdown = (event) => { const r = canvas.getBoundingClientRect(); if (audio.duration) audio.currentTime = ((event.clientX - r.left) / r.width) * audio.duration; if (audio.paused) play(); else draw(); };
   chip.ondragstart = (event) => beginFileDrag(event, { path: item.path, name, isDir: false });
-  const dispose = () => { cancelAnimationFrame(frame); audio.pause(); audio.removeAttribute('src'); open.delete(item.path); if (playing === api) playing = null; box.remove(); };
+  const dispose = () => { cancelAnimationFrame(frame); audio.pause(); clearSound(audio); open.delete(item.path); if (playing === api) playing = null; box.remove(); };
   close.onclick = dispose;
   box.onkeydown = (event) => { if (event.key === 'Escape') dispose(); };
 
@@ -85,7 +88,8 @@ export async function openFilePreview(item) {
 
   // the waveform
   try {
-    const buffer = await new OfflineAudioContext(1, 1, 44100).decodeAudioData(await (await fetch(`/api/project/audio?path=${encodeURIComponent(item.path)}`)).arrayBuffer());
+    await ready;
+    const buffer = await new OfflineAudioContext(1, 1, 44100).decodeAudioData(await (await fetch(audio.src)).arrayBuffer());
     const data = buffer.getChannelData(0), step = Math.max(1, Math.floor(data.length / WIDTH));
     peaks = Array.from({ length: WIDTH }, (_, x) => { let lo = 0, hi = 0; for (let i = x * step, end = Math.min(data.length, i + step); i < end; i += Math.max(1, step >> 6)) { if (data[i] < lo) lo = data[i]; if (data[i] > hi) hi = data[i]; } return [lo, hi]; });
   } catch { /* the file cannot be decoded: the window still plays it when the browser can */ }

@@ -36,6 +36,7 @@ public partial class MainWindow
     // before a layout is read: the layout can hold these panels
     private void WirePanels()
     {
+        if (StudioMaterials.On) AddPanelMaker(MixerId, MakeMixerPanel);
         AddPanelMaker("keyboard", MakeKeyboard);
         AddPanelMaker("midi-mappings", () => new MappingsPanel(new MappingsHost
         {
@@ -78,6 +79,7 @@ public partial class MainWindow
         LaunchkeyStudio studio = new(() => ActiveSong ?? lastSong, OpenPerform, SetShownLoop, () => transport.PositionBeats)
         {
             OwnSound = OwnSoundOfKeys,
+            Sets = () => soundSets,
             OwnProgram = () => settings.Midi.OwnProgram,
             Looks = note => padLooks.GetValueOrDefault(note),
         };
@@ -93,7 +95,10 @@ public partial class MainWindow
                 studio,
                 transport,
                 () => audio.Playing ? (audio.PeakLeft, audio.PeakRight) : (StudioAudioOutput.Shared.PeakLeft, StudioAudioOutput.Shared.PeakRight),
-                () => takes.CountIn?.Beats ?? 0),
+                () => takes.CountIn?.Beats ?? 0)
+            {
+                StageNow = () => LiveInstruments.Shared.StageOf(LiveTarget.Melody),
+            },
             PortsChanged = () =>
             {
                 LiveMidi.Ports.Refresh();
@@ -101,7 +106,9 @@ public partial class MainWindow
             },
             Owner = () => this,
         });
-        if (!PictureRun) Dispatcher.BeginInvoke(displays.Restore);
+        if (PictureRun) return;
+        displays.CountStart();
+        Dispatcher.BeginInvoke(displays.Restore);
     }
 
     private void SimulatorClick(object sender, RoutedEventArgs e) => displays?.ShowSimulator(sender is MenuItem { IsChecked: true });
@@ -146,7 +153,15 @@ public partial class MainWindow
             shows.Margin = new Thickness(0, 0, 8, 0);
             row.Children.Add(shows);
             row.Children.Add(DisplayControls.Simulator(d));
-            return new FieldRow("Display", row);
+            StackPanel splash = new() { Orientation = Orientation.Horizontal };
+            ComboBox which = DisplayControls.Splash(d);
+            which.Margin = new Thickness(0, 0, 8, 0);
+            splash.Children.Add(which);
+            splash.Children.Add(DisplayControls.EasterEggs(d));
+            StackPanel rows = new();
+            rows.Children.Add(new FieldRow("Display", row));
+            rows.Children.Add(new FieldRow("Splash", splash));
+            return rows;
         },
         Retry = () =>
         {

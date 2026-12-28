@@ -59,6 +59,12 @@ public sealed record TrackerSettingsResult(
     IReadOnlyList<TrackerRoutingProblem> Problems,
     IReadOnlyList<TrackerRoutingProblem> Warnings)
 {
+    /// <summary>
+    /// Gets the options of every placement when each begins the module again and the tempo of the song changes: the first tempo and the later ones at its own place. Empty when
+    /// <see cref="Options"/> hold for all of them. The notes of the notes input are not in them.
+    /// </summary>
+    public IReadOnlyList<TrackerPlayOptions> Each { get; init; } = [];
+
     /// <summary>Stops at the first problem.</summary>
     /// <exception cref="AmpleException">AMP5813 for a tempo out of reach, else AMP5810 with the code of the problem behind the sentence.</exception>
     public void ThrowIfWrong()
@@ -122,6 +128,7 @@ public static class TrackerSettings
         private readonly List<TrackerRoutingProblem> problems = [];
         private readonly List<TrackerRoutingProblem> warnings = [];
         private readonly TrackerModule module = loaded.Module;
+        private (BigInteger Numerator, BigInteger Denominator)? rowTempo;   // the same for every placement
         private int sequenceNow;   // start and stop are places in this one
         private int tempoNow;      // the tempo of the first row, in ten-thousandths
 
@@ -167,11 +174,29 @@ public static class TrackerSettings
                 TempoFactor = Rational.One,
                 PitchFactor = Rational.One,
             };
-            string firstTempo = Factors(ref options);
+            TrackerPlayOptions bare = options;
+            string firstTempo = Factors(ref options, clock);
+            bool restart = Text("placements", "continue") == "restart";
+            List<TrackerPlayOptions> each = [];
+            if (restart && block.Parts.Count > 1 && clock.Song is { SteadyFrom: > 0 } song && problems.Count == 0)
+            {
+                foreach ((long start, _) in TrackerPlaces.Of(block, clock, 1).Parts)
+                {
+                    SongClock own = song.From(song.BarAt(start));
+                    TrackerPlayOptions there = bare;
+                    if (each.Count > 0) Factors(ref there, clock with { Song = own, TempoMilli = (long)Math.Round(own.TempoAt(0) * 1000) });
+                    each.Add(each.Count == 0 ? options : there);
+                    if (problems.Count > 0) break;
+                }
+            }
+
             (string? gainText, int gain) = Gain();
             return new TrackerSettingsResult(
-                options, routing, clock, Controls(), gainText, gain, Text("placements", "continue") == "restart" ? TrackerPlacement.Restart : TrackerPlacement.Continue,
-                firstTempo, NoteInstrument(notes), Text("missing", "stop") == "silent", Text("plugins", "on") != "off", PluginLines(), Text("channels", "auto") == "mono", problems, warnings);
+                options, routing, clock, Controls(), gainText, gain, restart ? TrackerPlacement.Restart : TrackerPlacement.Continue,
+                firstTempo, NoteInstrument(notes), Text("missing", "stop") == "silent", Text("plugins", "on") != "off", PluginLines(), Text("channels", "auto") == "mono", problems, warnings)
+            {
+                Each = each,
+            };
         }
 
         private string Text(string name, string otherwise)
@@ -295,15 +320,15 @@ public static class TrackerSettings
         }
 
         // tempo and speed together: the factor on time, and on pitch with varispeed
-        private string Factors(ref TrackerPlayOptions options)
+        private string Factors(ref TrackerPlayOptions options, BlockClock there)
         {
             string tempo = Text("tempo", "original");
             int speed = Number("speed", "%", 10_000, 2_500, 40_000);
-            (BigInteger first, BigInteger under) = FirstTempo(options);
+            (BigInteger first, BigInteger under) = rowTempo ??= FirstTempo(options);
             BigInteger up = speed, down = 10_000;
             if (tempo != "original")
             {
-                long? wanted = tempo == "song" ? clock.TempoMilli * 10 : Hundredths(tempo, "bpm") is { } bpm ? Math.Clamp(bpm, 2_000, 99_900) * 100L : null;
+                long? wanted = tempo == "song" ? there.TempoMilli * 10 : Hundredths(tempo, "bpm") is { } bpm ? Math.Clamp(bpm, 2_000, 99_900) * 100L : null;
                 if (wanted is not { } to)
                 {
                     Wrong("AMP5371", "tempo", tempo, $"tempo \"{tempo}\" is not original, song or a number of bpm.");
@@ -325,8 +350,11 @@ public static class TrackerSettings
             }
 
             Rational factor = TrackerTempo.Fit(up, down);
-            options = options with { TempoFactor = factor, PitchFactor = Text("varispeed", "off") == "on" ? factor : Rational.One };
-            if (tempo != "original" && ChangesTempo(options))
+            if (tempo == "song") options = options with { TempoMap = TrackerTempoMap.Of(there.Song) };
+
+            bool pitchToo = Text("varispeed", "off") == "on";
+            options = options with { TempoFactor = factor, PitchFactor = pitchToo ? factor : Rational.One, TempoMapMovesPitch = pitchToo && !options.TempoMap.IsDefaultOrEmpty };
+            if (tempo != "original" && ReferenceEquals(there, clock) && ChangesTempo(options))
             {
                 warnings.Add(new TrackerRoutingProblem("AMP7112", "tempo", tempo, "The module changes its tempo while it plays; those changes move along in the same ratio."));
             }
@@ -335,10 +363,12 @@ public static class TrackerSettings
             return TrackerTempo.Show(first * factor.Numerator, under * factor.Denominator);
         }
 
-        // ticks of whole frames do not keep the tempo of the song: how much the module runs ahead of it. The modern tempo loses nothing.
+        // ticks of whole frames do not keep the tempo of the song: how much the module runs ahead of it. The modern tempo loses nothing. A tick is cut at the first tempo and then
+        // follows the later ones of the song (OuterClock), so this share holds for the whole placement. Said once, for the first placement that loses something.
         private void RunsAhead(TrackerPlayOptions options)
         {
             if (options.Ticks != TrackerTicks.OpenMpt || !options.PlayPatterns || module.Profile.Tempo == TempoMode.Modern || problems.Count > 0 || module.Sequences.IsEmpty) return;
+            if (warnings.Any(w => w.Code == "AMP7117")) return;
             BigInteger over = (BigInteger)options.SampleRate * (module.Profile.Tempo == TempoMode.Alternative ? 10_000 : 25_000) * options.TempoFactor.Denominator;
             BigInteger down = (BigInteger)Math.Max(1, tempoNow) * options.TempoFactor.Numerator, whole = over / down * down, lost = over - whole;
             if (whole == 0 || (lost == 0 && !ChangesTempo(options))) return;

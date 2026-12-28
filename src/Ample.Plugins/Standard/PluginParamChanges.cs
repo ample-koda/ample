@@ -2,7 +2,8 @@ namespace Ample.Plugins.Standard;
 
 /// <summary>
 /// A bounded queue of parameter changes (wire key and value) from any number of writer threads (the UI, a MIDI thread) to the one pump thread of a live plugin.
-/// A full queue drops the new change and counts it (<see cref="Dropped"/>); the order of the accepted changes is kept. Reading takes no lock and allocates nothing.
+/// The order of the changes is kept. When the queue is full the newest value of each parameter waits behind it: values in between are lost, where a knob ends is not.
+/// Reading takes a lock only for those.
 /// </summary>
 public sealed class PluginParamChanges
 {
@@ -11,6 +12,9 @@ public sealed class PluginParamChanges
     private readonly object writers = new();
     private long written;
     private long read;
+    private readonly LinkedList<(string Key, double Value)> late = new();   // what came while the queue was full: one value per parameter
+    private readonly Dictionary<string, LinkedListNode<(string Key, double Value)>> latePlaces = new(StringComparer.Ordinal);
+    private int lateCount;
     private long dropped;
 
     /// <summary>Initializes a new instance of the <see cref="PluginParamChanges"/> class.</summary>
@@ -22,33 +26,42 @@ public sealed class PluginParamChanges
         values = new double[size];
     }
 
-    /// <summary>Gets how many changes were dropped because the queue was full.</summary>
+    /// <summary>Gets or sets what a test does after the reader saw the queue empty and before it looks behind it.</summary>
+    internal Action? SeenEmpty { get; set; }
+
+    /// <summary>Gets how many values were lost because the queue was full; a newer value of the same parameter came after each of them.</summary>
     public long Dropped => Interlocked.Read(ref dropped);
 
     /// <summary>Gets a value indicating whether nothing waits.</summary>
-    public bool IsEmpty => Volatile.Read(ref read) >= Volatile.Read(ref written);
+    public bool IsEmpty => Volatile.Read(ref read) >= Volatile.Read(ref written) && Volatile.Read(ref lateCount) == 0;
 
     /// <summary>Adds a change (any thread; the writers wait for each other, never for the reader).</summary>
     /// <param name="key">The key the plugin knows the parameter by.</param>
     /// <param name="value">The value.</param>
-    /// <returns>False when the queue was full and the change was dropped.</returns>
-    public bool TryWrite(string key, double value)
+    public void Write(string key, double value)
     {
         ArgumentNullException.ThrowIfNull(key);
         lock (writers)
         {
             long w = Volatile.Read(ref written);
-            if (w - Volatile.Read(ref read) >= keys.Length)
+            // once something waits behind the queue all that follows does too, or an older value would come out after a newer one
+            if (lateCount > 0 || w - Volatile.Read(ref read) >= keys.Length)
             {
-                Interlocked.Increment(ref dropped);
-                return false;
+                if (latePlaces.Remove(key, out LinkedListNode<(string Key, double Value)>? older))
+                {
+                    late.Remove(older);
+                    Interlocked.Increment(ref dropped);
+                }
+
+                latePlaces[key] = late.AddLast((key, value));
+                Volatile.Write(ref lateCount, late.Count);
+                return;
             }
 
             int at = (int)(w % keys.Length);
             keys[at] = key;
             values[at] = value;
             Volatile.Write(ref written, w + 1);
-            return true;
         }
     }
 
@@ -60,6 +73,7 @@ public sealed class PluginParamChanges
         {
             HashSet<string> waiting = new(StringComparer.Ordinal);
             for (long at = Volatile.Read(ref read); at < Volatile.Read(ref written); at++) waiting.Add(keys[(int)(at % keys.Length)]);
+            waiting.UnionWith(latePlaces.Keys);
             return waiting;
         }
     }
@@ -73,15 +87,43 @@ public sealed class PluginParamChanges
         long r = Volatile.Read(ref read);
         if (r >= Volatile.Read(ref written))
         {
-            key = string.Empty;
-            value = 0;
-            return false;
+            SeenEmpty?.Invoke();
+            return TryReadLate(out key, out value);
         }
 
+        Take(r, out key, out value);
+        return true;
+    }
+
+    private void Take(long r, out string key, out double value)
+    {
         int at = (int)(r % keys.Length);
         key = keys[at];
         value = values[at];
         Volatile.Write(ref read, r + 1);
-        return true;
+    }
+
+    // the queue was empty a moment ago. Writers can have filled it since, and what is in it is older than what waits here: look again where no writer can add
+    private bool TryReadLate(out string key, out double value)
+    {
+        key = string.Empty;
+        value = 0;
+        if (Volatile.Read(ref lateCount) == 0) return false;
+        lock (writers)
+        {
+            long r = Volatile.Read(ref read);
+            if (r < Volatile.Read(ref written))
+            {
+                Take(r, out key, out value);
+                return true;
+            }
+
+            if (late.First is not { } first) return false;
+            (key, value) = first.Value;
+            late.RemoveFirst();
+            latePlaces.Remove(key);
+            Volatile.Write(ref lateCount, late.Count);
+            return true;
+        }
     }
 }

@@ -126,26 +126,26 @@ internal sealed partial class TrackerTiles
     }
 
     private readonly Lock shared = new();
-    private readonly List<(TrackerPrepared From, TrackerPrepared To, long Until)> differences = [];
+    private readonly List<(TrackerPlan From, TrackerPlan To, long Until)> differences = [];
 
     // whether a state of one version at a frame of the block is a state of another version too
     private bool Shares(TrackerPrepared? of, TrackerPrepared now, long frame)
     {
         if (of is null || ReferenceEquals(of, now)) return true;
         if (of.Places.Restart != now.Places.Restart || !of.Places.Parts.SequenceEqual(now.Places.Parts)) return false;
-        return ModuleFrame(now.Places, frame) <= SameUntil(of, now);
+        return ModuleFrame(now.Places, frame) <= SameUntil(of.PlanAt(frame), now.PlanAt(frame));
     }
 
-    private long SameUntil(TrackerPrepared from, TrackerPrepared to)
+    private long SameUntil(TrackerPlan from, TrackerPlan to)
     {
         lock (shared)
         {
-            foreach ((TrackerPrepared From, TrackerPrepared To, long Until) known in differences)
+            foreach ((TrackerPlan From, TrackerPlan To, long Until) known in differences)
             {
                 if (ReferenceEquals(known.From, from) && ReferenceEquals(known.To, to)) return known.Until;
             }
 
-            long until = TrackerPlan.SameUntil(from.Plan, to.Plan);
+            long until = TrackerPlan.SameUntil(from, to);
             if (differences.Count >= 64) differences.RemoveRange(0, 32);
             differences.Add((from, to, until));
             return until;
@@ -359,7 +359,8 @@ internal sealed partial class TrackerTiles
             long start = near ? plays.Places.Parts[0].Start : 0, end = near ? plays.Places.Parts[0].End : long.MaxValue;
             if (near && !whole.Places.Parts.Any(p => p.Start >= end)) end = long.MaxValue;
             TrackerGrip grip = plugins.Grip(whole, near ? ModuleFrame(whole.Places, start) : 0);
-            return (new TrackerRun(plays, grip), grip, end);
+            grip.Plan = whole.PlanAt(start);
+            return (new TrackerRun(plays, grip) { Turns = plan => grip.Plan = plan }, grip, end);
         }
 
         // the player of the new music begins at the row where the one that plays began, and hears the plugins without having them

@@ -101,6 +101,34 @@ public sealed class PluginSharedKeysTests : IDisposable
         }
     }
 
+    // Failed before: a plugin was asked for blocks only while a key sounded, so what was played in its own window was never heard.
+    [Fact]
+    public async Task An_open_window_gets_blocks_without_a_key_and_that_alone_does_not_count_as_playing()
+    {
+        PluginLiveSession session = Session();
+        Assert.Null(await session.KeysBlockAsync(64, CancellationToken.None));
+        session.Notes.Window = true;
+        Assert.Equal(128, (await session.KeysBlockAsync(64, CancellationToken.None))!.Length);
+        Assert.False(session.Notes.Used);   // its process ends with the window
+        session.Notes.Window = false;
+        Assert.Null(await session.KeysBlockAsync(64, CancellationToken.None));
+    }
+
+    [Fact]
+    public void One_asks_for_the_blocks_and_the_keys_go_before_the_window()
+    {
+        PluginNotes notes = new();
+        object window = new(), keys = new(), other = new();
+        Assert.True(notes.Speaks(window, true));
+        Assert.True(notes.Speaks(keys, false));
+        Assert.False(notes.Speaks(window, true));
+        Assert.False(notes.Speaks(other, false));
+        notes.Leaves(window);   // not the one that has it
+        Assert.False(notes.Speaks(window, true));
+        notes.Leaves(keys);
+        Assert.True(notes.Speaks(window, true));
+    }
+
     // the notes of one plugin with a clock of the test: a tick is a frame
     private static (PluginNotes Notes, long[] Now) Notes()
     {
@@ -212,6 +240,25 @@ public sealed class PluginSharedKeysTests : IDisposable
         JsonArray rest = notes.Merge([], PluginDriver.Song, 128);
         Assert.Equal(["0 cc 1", "0 off 60", "0 bend"], Said(rest));
         Assert.Equal((40, 0.0), ((int)rest[0]!["value"]!, (double)rest[2]!["value"]!));
+    }
+
+    // one key comes 300 frames late; the keys after it are all early enough
+    [Theory]
+    [InlineData(false, 300)]
+    [InlineData(true, 0)]
+    public void The_delay_of_one_late_key_goes_away_with_the_short_delay_only(bool small, int left)
+    {
+        PluginNotes notes = new(Rate) { Rate = Rate, Clock = () => 0, Short = small };
+        List<int> at = [];
+        for (int press = 0; press < 40; press++)
+        {
+            long asked = press * 1000;   // the frame of the block, and the moment it is asked for
+            notes.Play(On(60, asked - (press == 1 ? 300 : 0)));
+            at.Add((int)notes.Merge([], PluginDriver.Keys, 1000).First(e => (string?)e!["type"] == "on")!["at"]!);
+        }
+
+        Assert.Equal((0, 0, 300), (at[0], at[1], at[2]));
+        Assert.Equal((left, left), (at[^1], notes.Late));
     }
 
     [Fact]

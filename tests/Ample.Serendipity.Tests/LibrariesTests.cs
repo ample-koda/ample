@@ -76,6 +76,21 @@ public sealed class LibrariesTests : IAsyncLifetime
         await session.SavePluginSettingsAsync(plugin, new Dictionary<string, string> { ["steps"] = "12" });
         Assert.Contains("12", session.PluginSettings(plugin).Filled);
         await Assert.ThrowsAnyAsync<Exception>(() => session.SavePluginSettingsAsync(plugin, new Dictionary<string, string> { ["steps"] = "many" }));
-        Assert.Contains("\"probe\"", File.ReadAllText(Path.Combine(session.ProjectRoot, ".ample", "plugin-settings.json")));
+        string file = Path.Combine(session.ProjectRoot, ".ample", "plugin-settings.json");
+        Assert.Contains("\"probe\"", File.ReadAllText(file));
+
+        // a doubled key is a damaged file: no settings, and it is not written over (finding 215)
+        const string Doubled = "{\"probe\":{\"steps\":3},\"probe\":{\"steps\":4}}";
+        File.WriteAllText(file, Doubled);
+        Assert.Contains("8", session.PluginSettings(plugin).Filled);
+        await Assert.ThrowsAsync<Ample.Core.Abstractions.AmpleException>(() => session.SavePluginSettingsAsync(plugin, new Dictionary<string, string> { ["steps"] = "12" }));
+        Assert.Equal(Doubled, File.ReadAllText(file));
+
+        // the same for the state of the Studio in the project: no value, and a save says why it did not write
+        string state = Path.Combine(session.ProjectRoot, ".ample", "ui-state.json");
+        File.WriteAllText(state, "{\"learn\":1,\"learn\":2}");
+        Assert.Null(ProjectUiState.LoadKey(session.ProjectRoot, "learn"));
+        Assert.False(ProjectUiState.SaveKey(session.ProjectRoot, "other", 1).Ok);
+        Assert.Equal("{\"learn\":1,\"learn\":2}", File.ReadAllText(state));
     }
 }

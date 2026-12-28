@@ -57,4 +57,31 @@ public sealed class TxPluginSettingsTests
             Assert.Null(Share(all.ToJsonString(), plugin.Id).Text);
         }
     }
+
+    // finding 215: a doubled key threw an ArgumentException at the first read of the object, which no reader caught
+    [Theory]
+    [InlineData("""{"voice-clone":{"speed":1},"voice-clone":{"speed":2}}""")]
+    [InlineData("""{"voice-clone":{"speed":1,"speed":2}}""")]
+    [InlineData("""{"voice-clone":{"speed":1},"other":[{"a":{"b":1,"b":2}}]}""")]
+    public void A_doubled_key_is_a_file_that_cannot_be_read(string json)
+    {
+        (string? text, List<string> left) = Share(json, "voice-clone");
+        Assert.Null(text);
+        Assert.Equal(["plugin-settings.json (it cannot be read)"], left);
+
+        // the approval of a program and the render read the same: nothing, never one the first value and the other the last
+        string root = Directory.CreateTempSubdirectory("ample-doubled-").FullName;
+        try
+        {
+            Directory.CreateDirectory(Path.Combine(root, ".ample"));
+            File.WriteAllText(Path.Combine(root, ".ample", "plugin-settings.json"), json);
+            Assert.Equal("{}", MachineSettings.ProjectSettings(root, "voice-clone"));
+            File.WriteAllText(Path.Combine(root, ".ample", "plugin-settings.json"), """{"voice-clone":{"speed":2},"other":{"speed":2}}""");
+            Assert.Equal("""{"speed":2}""", MachineSettings.ProjectSettings(root, "voice-clone"));
+        }
+        finally
+        {
+            Directory.Delete(root, true);
+        }
+    }
 }

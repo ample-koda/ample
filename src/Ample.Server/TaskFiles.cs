@@ -185,13 +185,26 @@ internal static class TaskFiles
     /// <param name="budget">What all texts together may take.</param>
     /// <returns>The text or null.</returns>
     /// <exception cref="AmpleException">AMP5458: it cannot be read, or the texts are too large together.</exception>
-    public static string? ListedText(AiTask task, string full, Budget budget)
+    public static string? ListedText(AiTask task, string full, Budget budget) =>
+        ReadListed(task, full, (file, shown) => PlainText(file, budget, shown));
+
+    /// <summary>
+    /// Reads a listed file of the proposal, as <see cref="Open"/> gives it. A file that cannot be read (another program holds it, it changed
+    /// or went) is never taken for a file that is not there: every reader of the list of the proposal goes through here (issue 3438).
+    /// </summary>
+    /// <typeparam name="T">What is read.</typeparam>
+    /// <param name="task">The task.</param>
+    /// <param name="full">A path of <see cref="ProjectFiles"/>.</param>
+    /// <param name="read">Reads the open file; it gets the path as the proposal shows it.</param>
+    /// <returns>What was read.</returns>
+    /// <exception cref="AmpleException">AMP5458: it cannot be read.</exception>
+    internal static T ReadListed<T>(AiTask task, string full, Func<FileStream, string, T> read)
     {
         string shown = Path.GetRelativePath(task.ProjectDir, full).Replace('\\', '/');
         try
         {
             using FileStream file = Open(task, full);
-            return PlainText(file, budget, shown);
+            return read(file, shown);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {

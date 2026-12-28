@@ -28,13 +28,19 @@ public static class BlockFiles
             try
             {
                 string full = SampleSet.ResolveFolder(projectRoot, ampleRoot, folder);
+                if (SampleSet.IsSfz(folder))
+                {
+                    foreach (string used in SampleSet.SfzFiles(projectRoot, ampleRoot, folder, asDrumKit: block.Type == "drums")) Add(used);
+                    return;
+                }
+
                 if (!Directory.Exists(full)) return;
                 foreach (string wav in EngineFiles.FilesIn(full, "*.wav")) { Add(wav); setFiles?.Add(wav); }
                 Add(Path.Combine(full, SampleSet.SettingsFile));
             }
-            catch (AmpleException)
+            catch (Exception ex) when (ex is AmpleException or IOException)
             {
-                // A folder that cannot be found is reported by the renderer.
+                // A folder or .sfz that cannot be found or read is reported by the renderer.
             }
         }
 
@@ -60,18 +66,11 @@ public static class BlockFiles
             foreach (string name in Ample.Audio.Voice.SynthFiles.Of(block)) Add(EngineFiles.Resolve(projectRoot, name));
             if (block.Type == "sampler" && block.Sections.Count > 0 && spec is not null && spec.Templates.TryGetValue("sampler", out TemplateSpec? samplerTemplate))
                 foreach ((string samplerPath, _) in Ample.Audio.Voice.SamplerFiles.Of(projectRoot, block, samplerTemplate.Sections)) Add(EngineFiles.Resolve(projectRoot, samplerPath));
+            // the state that the window of a plugin made, when it is a file of the project and not a blob in the song
+            if (block.Type is "plugin-instrument" or "plugin-effect" && PluginBlobs.HexOf(Value("state")) is { } state) Add(EngineFiles.Resolve(projectRoot, AmpleBin.PathOf(state)));
             if (block.Type == "voice-clone") Add(EngineFiles.Resolve(projectRoot, Value("file")));
             if (block.Type == "drum-voice" && Value("file").Length > 0) Add(EngineFiles.Resolve(projectRoot, Value("file")));   // its .ampledrum voices (NT9)
             if (block.Type == "drums" && DrumVoiceFile.IsPath(Value("kit"))) Add(EngineFiles.Resolve(projectRoot, Value("kit")));   // a .ampledrum file as the kit
-            // the user data files of a macro block
-            if (block.Type == "macro")
-            {
-                foreach (string option in new[] { "wavetable-bank", "terrain", "six-op-bank" })
-                {
-                    if (Value(option).Length > 0) Add(EngineFiles.Resolve(projectRoot, Value(option)));
-                }
-            }
-
             if (block.Type == "midi") Add(BuiltInRenderers.MidiFile(projectRoot, block));
             if (block.Type is "gm" or "midi-render" or "midi")
             {

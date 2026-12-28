@@ -26,8 +26,10 @@ public static class AudioEffects
             "9",
             (p, rate, key, thresholds, channels) => Compress(p, rate, key, thresholds, channels)),
         new Effect("filter", Filter, null, "7"),
-        new Effect("limiter", (p, x, rate) => Limit(p, rate, x)[0], (p, rate, l, rt) => { int[][] both = Limit(p, rate, l, rt); return (both[0], both[1]); }, "3"),
-        new Effect("gate", (p, x, rate) => Gate(p, rate, x)[0], (p, rate, l, rt) => { int[][] both = Gate(p, rate, l, rt); return (both[0], both[1]); }, "4"),
+        new Effect("limiter", (p, x, rate) => Limit(p, rate, null, [x])[0], (p, rate, l, rt) => { int[][] both = Limit(p, rate, null, [l, rt]); return (both[0], both[1]); }, "3",
+            keyedProcess: (p, rate, key, _, channels) => Limit(p, rate, key, channels)),
+        new Effect("gate", (p, x, rate) => Gate(p, rate, null, [x])[0], (p, rate, l, rt) => { int[][] both = Gate(p, rate, null, [l, rt]); return (both[0], both[1]); }, "4",
+            keyedProcess: (p, rate, key, _, channels) => Gate(p, rate, key, channels)),
         new Effect("deesser", (p, x, rate) => DeEss(p, rate, x)[0], (p, rate, l, rt) => { int[][] both = DeEss(p, rate, l, rt); return (both[0], both[1]); }, "5"),
         new Effect("chorus", (p, x, rate) => Chorus(p, x, rate, 0), (p, rate, l, rt) => (Chorus(p, l, rate, 0), Chorus(p, rt, rate, 1)), "4"),
         new Effect("flanger", (p, x, rate) => ModDelay(x, rate, 3,
@@ -215,7 +217,7 @@ public static class AudioEffects
             else
             {
                 timeCurve = CurveReader.PerSample(text("time"), r.SamplesPerBar, rate, r.FirstBar, left.Length, 1, 2000);
-                shared = Math.Round(Math.Clamp(Decibels.Hundredths(text("time"), 25000), 100, 200000) * rate / 100000.0);
+                shared = DelayTime.Samples(text("time"), rate, DelayTime.Word.IsLegacy(r.Block));
             }
 
             if (patch.Taps is { } taps)
@@ -1010,7 +1012,8 @@ public static class AudioEffects
                 return ValueTask.FromResult<IReadOnlyList<RenderOutput>>([new RenderOutput("out", StereoWav.Encode(new StereoBuffer(sweptLeft, sweptRight), filterRate))]);
             }
 
-            bool hasKey = r.Inputs.TryGetValue("key", out byte[]? keyAudio);
+            bool hasKey = r.Inputs.TryGetValue("key", out byte[]? keyAudio)
+                && !(KeyInput.Word.Types.Contains(blockType) && KeyInput.Word.IsLegacy(r.Block));   // ample 3: a gate and a limiter did not listen to it
             if (input is not null && FloatTake.Makes(blockType, false, r.FloatMode) && FloatProcessors.TryGetValue(blockType, out var floatProcess))
             {
                 if (Text("enabled") == "off") return ValueTask.FromResult<IReadOnlyList<RenderOutput>>([new RenderOutput("out", input)]);
@@ -1182,7 +1185,7 @@ public static class AudioEffects
                 if (Text("enabled") == "off" || !new FloatTake.FloatView(input).Stereo) return ValueTask.FromResult<IReadOnlyList<RenderOutput>>([new RenderOutput("out", input)]);
                 (double[] left, double[] right, _, int floatRate) = FloatTake.DecodeScaled(input);
                 (double[] wideLeft, double[] wideRight) = WidthD(Number, left, right);
-                if (CurveReader.PerSample(Text("width"), r.SamplesPerBar, floatRate, r.FirstBar, left.Length, 0, 200) is { } widths)
+                if (Widths(Text("width"), r, floatRate, left.Length) is { } widths)
                 {
                     for (int i = 0; i < left.Length; i++)
                     {
@@ -1210,7 +1213,7 @@ public static class AudioEffects
                 int[] left = [.. channels.Left.Select(s => (int)s)];
                 int[] right = [.. channels.Right.Select(s => (int)s)];
                 (int[] wideLeft, int[] wideRight) = stereoProcess is not null ? stereoProcess(Number, rate, left, right) : (Run(Number, left, rate), Run(Number, right, rate));
-                if (blockType == "width" && CurveReader.PerSample(Text("width"), r.SamplesPerBar, rate, r.FirstBar, left.Length, 0, 200) is { } widths)
+                if (blockType == "width" && Widths(Text("width"), r, rate, left.Length) is { } widths)
                 {
                     // a curve on the width (percent): mid and side per sample, 100 leaves the image, 0 folds to mono
                     for (int i = 0; i < left.Length; i++)
@@ -2581,7 +2584,7 @@ public static class AudioEffects
     /// A look-ahead peak limiter over one or two channels (linked: one gain for both). The gain needed to keep each sample under the ceiling is released slowly, the minimum over the
     /// look-ahead window is taken and averaged over the window, and the signal is delayed by that window, so no sample passes the ceiling and the gain never jumps.
     /// </summary>
-    private static int[][] Limit(Func<string, int, int> p, int rate, params int[][] channels)
+    private static int[][] Limit(Func<string, int, int> p, int rate, int[]? key, int[][] channels)
     {
         long ceiling = (long)FixedAudio.GainFromCentiDb(Math.Clamp(p("ceiling", -100), -2400, 0)) * 32767 >> 15;
         int look = Math.Max(1, Fine.Samples(Math.Clamp(p("lookahead", 500), 100, 2000), rate));
@@ -2601,7 +2604,11 @@ public static class AudioEffects
             for (int i = 0; i < total; i++)
             {
                 long level = 0;
-                if (i < length)
+                if (i < length && key is not null)
+                {
+                    level = key[i];
+                }
+                else if (i < length)
                 {
                     foreach (int[] channel in channels)
                     {
@@ -2675,7 +2682,7 @@ public static class AudioEffects
     internal static int[][] LimitSamples(int[][] channels, int rate, int ceilingCentiDb, int releaseMs = 100, int lookaheadMs = 5)
     {
         int Settings(string name, int fallback) => name switch { "ceiling" => ceilingCentiDb, "release" => releaseMs * 100, "lookahead" => lookaheadMs * 100, _ => fallback };
-        return Limit(Settings, rate, channels);
+        return Limit(Settings, rate, key: null, channels);
     }
 
     /// <summary>Limits a whole audio file (mono or stereo) to a ceiling in dB with the look-ahead limiter; used by the master block.</summary>
@@ -2687,12 +2694,17 @@ public static class AudioEffects
         int[] left = [.. channels.Left.Select(v => (int)v)];
         if (!stereo)
         {
-            return Wav.Encode([.. Limit(Settings, rate, left)[0].Select(v => FixedAudio.Clip(v))], rate);
+            return Wav.Encode([.. Limit(Settings, rate, key: null, [left])[0].Select(v => FixedAudio.Clip(v))], rate);
         }
 
-        int[][] limited = Limit(Settings, rate, left, [.. channels.Right.Select(v => (int)v)]);
+        int[][] limited = Limit(Settings, rate, key: null, [left, [.. channels.Right.Select(v => (int)v)]]);
         return StereoWav.Encode(new StereoBuffer([.. limited[0].Select(v => FixedAudio.Clip(v))], [.. limited[1].Select(v => FixedAudio.Clip(v))]), rate);
     }
+
+    // the width of every sample in percent: a curve or a control (WidthControl); null for a fixed width
+    private static double[]? Widths(string text, RenderRequest r, int rate, int length) => ControlBinding.Is(text)
+        ? [.. Automation.CurveCenti(text, r.SamplesPerBar, rate, r.FirstBar, length, 0, 200).Select(v => v / 100.0)]
+        : CurveReader.PerSample(text, r.SamplesPerBar, rate, r.FirstBar, length, 0, 200);
 
     /// <summary>Mid/side width: 100 percent leaves the image, 0 folds to mono, 200 doubles the side signal.</summary>
     private static (int[] Left, int[] Right) Width(Func<string, int, int> p, int[] left, int[] right)
@@ -2880,7 +2892,7 @@ public static class AudioEffects
     }
 
     /// <summary>A noise gate over one or two channels (linked): below the threshold the sound is faded out after the hold time, above it faded in.</summary>
-    private static int[][] Gate(Func<string, int, int> p, int rate, params int[][] channels)
+    private static int[][] Gate(Func<string, int, int> p, int rate, int[]? key, int[][] channels)
     {
         long threshold = (long)FixedAudio.GainFromCentiDb(Math.Clamp(p("threshold", -5000), -8000, 0)) * 32767 >> 15;
         int attack = Math.Max(1, Fine.Samples(Math.Clamp(p("attack", 500), 100, 20000), rate));
@@ -2919,10 +2931,13 @@ public static class AudioEffects
                 }
             }
 
-            long level = 0;
-            foreach (int[] channel in channels)
+            long level = key?[i] ?? 0;
+            if (key is null)
             {
-                level = Math.Max(level, Math.Abs((long)channel[i]));
+                foreach (int[] channel in channels)
+                {
+                    level = Math.Max(level, Math.Abs((long)channel[i]));
+                }
             }
 
             long raised = level << fine;
@@ -3208,8 +3223,8 @@ public static class AudioEffects
                 kHigh = CutoffCoefficientCenti(highHz, rate) / 32768.0;
             }
 
-            lowState += kLow * (x[i] - lowState);
-            highState += kHigh * (x[i] - highState);
+            lowState = Vanishing.Settled(lowState + (kLow * (x[i] - lowState)));
+            highState = Vanishing.Settled(highState + (kHigh * (x[i] - highState)));
             double low = FixedAudio.GainFromCentiDb(Math.Clamp(Centi(s.Low, i, s.FixedLow), -1200, 1200)) / 32768.0;
             double mid = FixedAudio.GainFromCentiDb(Math.Clamp(Centi(s.Mid, i, s.FixedMid), -1200, 1200)) / 32768.0;
             double high = FixedAudio.GainFromCentiDb(Math.Clamp(Centi(s.High, i, s.FixedHigh), -1200, 1200)) / 32768.0;
@@ -3247,7 +3262,7 @@ public static class AudioEffects
     }
 
     /// <summary><see cref="Gate"/> in double at the 16-bit scale: the same follower, hold and attack/release, the gain not stepped to integers (ample 3).</summary>
-    private static double[][] GateD(Func<string, int, int> p, int rate, double[][] channels)
+    private static double[][] GateD(Func<string, int, int> p, int rate, double[]? key, double[][] channels)
     {
         double Level(int centi) => (long)FixedAudio.GainFromCentiDb(centi) * 32767 >> 15;
         double threshold = Level(Math.Clamp(p("threshold", -5000), -8000, 0));
@@ -3269,8 +3284,8 @@ public static class AudioEffects
                 if (curves.ReleaseMs is not null) release = Math.Max(1, Fine.Samples(Math.Clamp((int)Math.Round(curves.ReleaseMs[i] * 100), 500, 200000), rate));
             }
 
-            double level = 0;
-            foreach (double[] channel in channels) level = Math.Max(level, Math.Abs(channel[i]));
+            double level = key?[i] ?? 0;
+            if (key is null) foreach (double[] channel in channels) level = Math.Max(level, Math.Abs(channel[i]));
             follow = level > follow ? level : follow - (follow / Math.Max(1, release / 4));
             if (follow > threshold) open = hold;
             else if (open > 0) open--;
@@ -3284,7 +3299,7 @@ public static class AudioEffects
     }
 
     /// <summary><see cref="Limit"/> in double at the 16-bit scale: the same look-ahead minimum and running mean, the gain not stepped to integers (ample 3).</summary>
-    private static double[][] LimitD(Func<string, int, int> p, int rate, double[][] channels)
+    private static double[][] LimitD(Func<string, int, int> p, int rate, double[]? key, double[][] channels)
     {
         double ceiling = (long)FixedAudio.GainFromCentiDb(Math.Clamp(p("ceiling", -100), -2400, 0)) * 32767 >> 15;
         int look = Math.Max(1, Fine.Samples(Math.Clamp(p("lookahead", 500), 100, 2000), rate));
@@ -3297,8 +3312,8 @@ public static class AudioEffects
         double previous = 1, smallest = 1.0 / 32768.0;
         for (int i = 0; i < total; i++)
         {
-            double level = 0;
-            if (i < length) foreach (double[] channel in channels) level = Math.Max(level, Math.Abs(channel[i]));
+            double level = key is not null && i < length ? key[i] : 0;
+            if (i < length && key is null) foreach (double[] channel in channels) level = Math.Max(level, Math.Abs(channel[i]));
             double wanted = level > ceiling ? ceiling / level : 1;
             if (releaseCurve is not null && length > 0)
             {
@@ -3333,8 +3348,8 @@ public static class AudioEffects
     // the effects of this class with a float form on the whole take (ample 3); the key is the sound itself here, a keyed or sectioned block goes its own way
     private static readonly Dictionary<string, Func<Func<string, int, int>, int, double[]?, double[]?, double[][], double[][]>> FloatProcessors = new(StringComparer.Ordinal)
     {
-        ["gate"] = (p, rate, _, _, channels) => GateD(p, rate, channels),
-        ["limiter"] = (p, rate, _, _, channels) => LimitD(p, rate, channels),
+        ["gate"] = (p, rate, key, _, channels) => GateD(p, rate, key, channels),
+        ["limiter"] = (p, rate, key, _, channels) => LimitD(p, rate, key, channels),
         ["compressor"] = CompressD,
         ["distortion"] = (p, rate, _, _, channels) => [.. channels.Select(c => DistortionD(p, c, rate, null, null, null))],
         ["filter"] = (p, rate, _, _, channels) => [.. channels.Select(c => FilterD(p, c, rate))],
@@ -3453,14 +3468,14 @@ public static class AudioEffects
 
         public double Step(double x)
         {
-            low += lowCoefficient * (x - low);
+            low = Vanishing.Settled(low + (lowCoefficient * (x - low)));
             double feed = (x - low) * gain, wet = 0;
             for (int c = 0; c < combRings.Length; c++)
             {
                 double[] ring = combRings[c];
                 int at = combAt[c];
                 double delayed = ring[at];
-                stores[c] = (delayed * (1 - damping)) + (stores[c] * damping);
+                stores[c] = Vanishing.Settled((delayed * (1 - damping)) + (stores[c] * damping));
                 ring[at] = feed + (stores[c] * feedback);
                 wet += delayed;
                 combAt[c] = at + 1 == ring.Length ? 0 : at + 1;
@@ -3472,7 +3487,7 @@ public static class AudioEffects
                 int at = passAt[a];
                 double delayed = ring[at], input = wet;
                 wet = delayed - input;
-                ring[at] = input + (delayed * 0.5);
+                ring[at] = Vanishing.Settled(input + (delayed * 0.5));
                 passAt[a] = at + 1 == ring.Length ? 0 : at + 1;
             }
 
@@ -3519,7 +3534,7 @@ public static class AudioEffects
                 fade = 0;
             }
 
-            low += lowCoefficient * (x[i] - low);
+            low = Vanishing.Settled(low + (lowCoefficient * (x[i] - low)));
             double feed = (x[i] - low) * gain, wet = 0;
             for (int k = 0; k < CombLengths.Length; k++)
             {
@@ -3532,7 +3547,7 @@ public static class AudioEffects
                     delayed += (target - delayed) * fade / (double)RoomFade;
                 }
 
-                stores[k] = (delayed * (1 - damping)) + (stores[k] * damping);
+                stores[k] = Vanishing.Settled((delayed * (1 - damping)) + (stores[k] * damping));
                 ring[(int)(write % n)] = feed + (stores[k] * feedback);
                 wet += delayed;
             }
@@ -3544,7 +3559,7 @@ public static class AudioEffects
                 double[] ring = passes[k];
                 double delayed = ring[passAt[k]], input = wet;
                 wet = delayed - input;
-                ring[passAt[k]] = input + (delayed * 0.5);
+                ring[passAt[k]] = Vanishing.Settled(input + (delayed * 0.5));
                 passAt[k] = passAt[k] + 1 == ring.Length ? 0 : passAt[k] + 1;
             }
 
@@ -3687,7 +3702,7 @@ public static class AudioEffects
         double state = 0;
         for (int i = 0; i < x.Length; i++)
         {
-            state += k(i) * (x[i] - state);
+            state = Vanishing.Settled(state + (k(i) * (x[i] - state)));
             y[i] = state;
         }
 
@@ -3702,7 +3717,7 @@ public static class AudioEffects
         for (int i = 0; i < x.Length; i++)
         {
             long b = 32768 - a(i), g = (32768 + b) >> 1;
-            double o = ((g * (x[i] - previousIn)) + (b * previousOut)) / 32768.0;
+            double o = Vanishing.Settled(((g * (x[i] - previousIn)) + (b * previousOut)) / 32768.0);
             previousIn = x[i];
             previousOut = o;
             y[i] = o;
@@ -3740,7 +3755,7 @@ public static class AudioEffects
         double state = 0, k = a / 32768.0;
         for (int i = 0; i < x.Length; i++)
         {
-            state += k * (x[i] - state);
+            state = Vanishing.Settled(state + (k * (x[i] - state)));
             y[i] = state;
         }
 

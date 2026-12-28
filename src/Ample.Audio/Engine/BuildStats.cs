@@ -46,7 +46,7 @@ public sealed class BuildStats
         BuildStats stats = new(Path.Combine(projectRoot, ".ample", "analysis", "build-stats.json"));
         try
         {
-            if (File.Exists(stats.path) && JsonNode.Parse(File.ReadAllText(stats.path)) is JsonObject root)
+            if (File.Exists(stats.path) && Ample.Core.Abstractions.StrictJson.Parse(File.ReadAllText(stats.path)) is JsonObject root)
             {
                 stats.builds = (int?)root["builds"] ?? 0;
                 stats.lightPace = (double?)root["lightPace"] ?? stats.lightPace;

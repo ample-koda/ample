@@ -104,7 +104,7 @@ Distance in dB below the server render (more negative is closer; at or below -60
 | filter~highpass | -75.5 dB (exact) | -57.3 dB (close) |
 | filter~resonant | -89.4 dB (exact) | -89.4 dB (exact) |
 | filter~slope24 | -89.1 dB (exact) | -89.1 dB (exact) |
-| filter~sweep | -82.7 dB (exact) | -69.9 dB (exact) |
+| filter~sweep | -232.5 dB (exact) | -69.9 dB (exact) |
 | filter~vowel | -84.7 dB (exact) | - |
 | flanger | -73.2 dB (exact) | -55.2 dB (close) |
 | flanger~curves | -77.9 dB (exact) | - |
@@ -177,12 +177,12 @@ Distance in dB below the server render (more negative is closer; at or below -60
 | normalize | -88.6 dB (exact) | - |
 | normalize~limit-max-gain | -235.8 dB (exact) | - |
 | normalize~limit-on | -238.1 dB (exact) | - |
-| opl | -209.2 dB (exact) | - |
-| opl~bend-notes | -207.6 dB (exact) | - |
-| opl~bytes-few-voices | -216.5 dB (exact) | - |
+| opl | -229.2 dB (exact) | - |
+| opl~bend-notes | -227.5 dB (exact) | - |
+| opl~bytes-few-voices | -236.5 dB (exact) | - |
 | opl~off | -Infinity dB (unknown) | - |
-| opl~operators | -205.2 dB (exact) | - |
-| opl~organ-depths | -211.8 dB (exact) | - |
+| opl~operators | -225.2 dB (exact) | - |
+| opl~organ-depths | -231.8 dB (exact) | - |
 | orbitkick | -228.5 dB (exact) | -228.5 dB (exact) |
 | orbitkick~brief | -232.5 dB (exact) | -232.5 dB (exact) |
 | pan | -84.5 dB (exact) | -84.5 dB (exact) |

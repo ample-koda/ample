@@ -7,6 +7,7 @@ import { toast } from './ui.js';
 import { takeCache } from '../lib/take-cache.mjs';
 import { playbackOutput } from './playback-volume.js';
 import { audioDataId, notifyPlayer, setExternalPlayer, stop as stopPlayer } from './player.js';
+import { readSound } from './sound-source.js';
 
 export const preview = { muted: new Set(), solo: new Set() };
 export const previewActive = () => preview.muted.size > 0 || preview.solo.size > 0;
@@ -48,7 +49,7 @@ document.addEventListener('ample:song-opened', () => stopMix());
 const bufferOf = (takeId) => takeCache.getDecoded(`chain:${takeId}`, async () => {
   context ||= getContext();
   const dataId = await audioDataId(takeId);
-  const response = await fetch(`/api/data/${dataId}`);
+  const response = await readSound(`/api/data/${dataId}`);
   if (!response.ok) throw new Error('A take could not be loaded.');
   return context.decodeAudioData(await response.arrayBuffer());
 });

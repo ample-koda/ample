@@ -15,7 +15,7 @@ namespace Ample.Serendipity;
 public sealed class BranchesView : DockPanel
 {
     private readonly HistoryHost host;
-    private readonly TextBox search;
+    private readonly FindField search;
     private readonly CheckBox dropped = new() { Content = "Show dropped", VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 10, 0) };
     private readonly Button fork = NeonParts.Small(string.Empty, "New branch under the chosen branch", "A new branch that starts at the tip of the chosen branch; you stay where you are");
     private readonly TextBlock status = NeonParts.Label(string.Empty, "Muted", 11.5);
@@ -220,6 +220,7 @@ public sealed class BranchesView : DockPanel
         Border face = new() { Width = BranchTree.BoxWidth, Height = BranchTree.BoxHeight, Padding = new Thickness(9, 6, 9, 6), CornerRadius = new CornerRadius(6), Child = content };
         ListBoxItem item = new() { Content = face, Tag = line.Name, ToolTip = message.Length > 0 ? message : null };
         AutomationProperties.SetName(item, $"Branch {line.Name}: {message}");
+        KodaTargets.SetItem(item, () => KodaHistory.Branch(line.Name, model?.History.Current ?? string.Empty));
         AutomationProperties.SetItemStatus(item, string.Join(", ", new[] { here ? "current" : null, line.Archived ? "dropped" : null, box.Folded ? "folded" : null }.OfType<string>()));
         Canvas.SetLeft(item, box.X - 1);   // the container has an edge of one for the keyboard focus
         Canvas.SetTop(item, box.Y - 1);
@@ -240,6 +241,7 @@ public sealed class BranchesView : DockPanel
         dot.SetResourceReference(Shape.FillProperty, model.LineOf(node.NodeId) == "studio" ? "Warning" : "Accent");
         dot.SetResourceReference(Shape.StrokeProperty, here ? "Text" : "Line");
         dot.ToolTip = $"{HistoryModel.ShortId(node.NodeId)} {node.Message}{(here ? " (you are here)" : string.Empty)}. Click: show it in History";
+        KodaTargets.SetItem(dot, () => KodaHistory.Revision(node, model?.LineOf(node.NodeId)));
         dot.MouseLeftButtonUp += (_, e) =>
         {
             e.Handled = true;

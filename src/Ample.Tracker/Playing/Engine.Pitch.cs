@@ -92,8 +92,9 @@ internal sealed partial class Engine
         }
 
         if (Score.IsMod) return Math.Floor(3546895.0 * 4 * 16 / period);
-        double fine = period * 256.0 + part;
-        if (Score.Hertz) return Math.Min(MostFrequency, Math.Floor(fine / 16));
+        // a period has 24 bits there, which in hertz is the highest pitch (GetFreqFromPeriod)
+        double fine = Math.Min(period, 0xFFFFFF) * 256.0 + part;
+        if (Score.Hertz) return Math.Floor(fine / 16);
         double top = Score.Linear ? c5 : 8363.0;
         return Math.Min(MostFrequency, Math.Floor(top * 1712 * 256 * 16 / fine));
     }

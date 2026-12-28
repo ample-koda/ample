@@ -1,6 +1,7 @@
 using System.Windows;
 using System.Windows.Controls;
 using Ample.Language;
+using Ample.Serendipity.Playback;
 
 namespace Ample.Serendipity;
 
@@ -16,6 +17,41 @@ public sealed partial class SongDocument
     /// </summary>
     public event Action<string, string>? PreviewPlayRequested;
 
+    /// <summary>The M and S marks of the Playlist changed: by hand (true), or because the song was read again (false).</summary>
+    public event Action<bool>? LineMarksChanged;
+
+    /// <summary>The inputs of the buses that are silent with the marks of the Playlist; empty when every line is heard.</summary>
+    /// <returns>Per bus the silent inputs, one bit each.</returns>
+    public IReadOnlyDictionary<string, SilentSet> SilentInputs()
+    {
+        IReadOnlySet<string> tracks = MutedByTracks().Lines;
+        if (Parsed is not { } doc || (!playlist.PreviewOn && tracks.Count == 0)) return new Dictionary<string, SilentSet>();
+        IReadOnlySet<string> muted = tracks.Count == 0 ? playlist.MutedLines : new HashSet<string>([.. playlist.MutedLines, .. tracks], StringComparer.Ordinal);
+        return Playback.SilentLines.PortsOf(doc, playlist.Layout, muted, playlist.SoloedLines);
+    }
+
+    /// <summary>Changes the lines that play in the preview (Hear) to the marks as they are now.</summary>
+    public void PreviewLinesAgain() => HearPlaylistPreview(playlist.MutedLines, playlist.SoloedLines);
+
+    /// <summary>Gets what the marks say: "2 muted, 1 solo", or that every line is heard.</summary>
+    public string LineMarksText
+    {
+        get
+        {
+            int mutes = playlist.MutedLines.Count, solos = playlist.SoloedLines.Count;
+            string[] said = [mutes > 0 ? $"{mutes} muted" : string.Empty, solos > 0 ? $"{solos} solo" : string.Empty];
+            if (tracksMode && tracksView is { Muted.Count: > 0 and var tracks })
+            {
+                int partly = MutedByTracks().Partly;
+                string left = partly == 0 ? string.Empty
+                    : $", {partly} sound{(partly == 1 ? " goes" : "s go")} on because of a clip on a track that is heard";
+                return $"{tracks} track{(tracks == 1 ? string.Empty : "s")} muted{left}";
+            }
+
+            return mutes + solos == 0 ? "Every line is heard" : string.Join(", ", said.Where(s => s.Length > 0));
+        }
+    }
+
     /// <summary>
     /// Asks the window to play the lines live with this mute and solo (line id and the block that feeds the mixer): true when it does (a fitting build exists),
     /// false to build the preview instead (L1.6, W60).
@@ -27,14 +63,20 @@ public sealed partial class SongDocument
 
     /// <summary>Moves the playhead of the Playlist while its preview plays (the other views show the song, which does not play), or takes it away.</summary>
     /// <param name="seconds">The time of the preview, or null.</param>
-    public void ShowPreviewPosition(double? seconds) => playlist.SetPlayBar(
-        seconds is { } at ? SongPlaces.BarsAt(Parsed?.Project, at) : null);
+    public void ShowPreviewPosition(double? seconds)
+    {
+        double? bar = seconds is { } at ? SongPlaces.BarsAt(Parsed?.Project, at) : null;
+        playlist.SetPlayBar(bar);
+        tracksView?.SetPlayBar(bar);
+    }
 
     /// <summary>Gets the Playlist view (for a test and a picture).</summary>
     internal PlaylistView Playlist => playlist;
 
     private void WirePlaylist()
     {
+        playlist.LevelOf = mixer.LevelOfLane;
+        playlist.TextRevision = () => Revision;
         playlist.PartChanged += (block, part, at, length) =>
             ApplyEdit((doc, t) => TimelineEdits.WithPart(doc, t, block, part, at, length), $"{block} now plays from bar {at} for {length} bar(s).");
         playlist.PartRemoveRequested += (block, part) =>
@@ -44,7 +86,7 @@ public sealed partial class SongDocument
             ApplyEdit((doc, t) => TimelineClipEdits.Split(doc, t, block, part, bar), $"Split clip {part + 1} of {block} at bar {bar}.");
         playlist.ClipCopyRequested += (block, part) =>
         {
-            if (StudioBehaviour.Of("clip.place") != "repeat")
+            if (StudioBehaviour.Of("clip.place") != "repeat" && !PlaysFile(block))
             {
                 ApplyEdit((doc, t) => TimelineClipEdits.CopyAfter(doc, t, block, part), $"Copied clip {part + 1} of {block} to the bars after it.");
                 return;
@@ -60,10 +102,12 @@ public sealed partial class SongDocument
         playlist.LineNameChanged += (block, name) => EditSong(
             (t, _) => ViewEdits.LineName(t, block, name),
             name is null ? $"The line of {block} has its own name again." : $"Renamed the line of {block} to \"{name}\".");
+        playlist.LineStyled += NameAndTintLine;
         playlist.SeekRequested += bar => SeekRequested?.Invoke(bar);
         playlist.LoopChanged += range =>
         {
             timeline.SetLoop(range);   // one loop for the song in every view
+            tracksView?.SetLoop(range);
             roll.SetLoop(range);
             floatRoll?.SetLoop(range);
             FollowTempoLanes();
@@ -72,6 +116,7 @@ public sealed partial class SongDocument
         playlist.BlockOpened += OpenBlock;   // its editor or its line in the source, as the person works (block.open)
         playlist.SelectionChanged += name => { if (name is not null) board.SelectBlock(name); };
         playlist.PreviewRequested += HearPlaylistPreview;
+        playlist.MarksChanged += byHand => LineMarksChanged?.Invoke(byHand);
         // the chain of a line (PV05): an effect in, out, up or down, a block on or off; each is one change of the text
         playlist.ChainInsertRequested += (after, type) => EditSong(
             (t, context) => LineEdits.AddEffect(t, context, after, type), $"Put {Grammar.A(type)} after {after}.");
@@ -137,13 +182,29 @@ public sealed partial class SongDocument
         board.SelectionChanged += block => playlist.SelectBlock(block);
     }
 
+    /// <summary>Gives a sound another strip of its mixer; what stood there comes to the old one.</summary>
+    /// <param name="mixer">The mixer.</param>
+    /// <param name="from">Its input, 0 for audio1.</param>
+    /// <param name="to">The input it goes to.</param>
+    /// <param name="name">What the person sees it as.</param>
+    internal void MoveStrip(string mixer, int from, int to, string name) =>
+        EditSong((t, context) => RouteEdits.Input(t, context, mixer, from, to), $"{name} is on strip {to + 1} of {mixer}.");
+
+    /// <summary>The routing of a block, for the menu of its strip.</summary>
+    /// <param name="block">The block.</param>
+    /// <returns>The items.</returns>
+    internal IReadOnlyList<System.Windows.Controls.MenuItem> RoutingOf(string block) => playlist.RoutingOf(block);
+
     // the blocks of a line into a group of the board, a new one, or out of every group: written into the view block of the song, one step of Undo
     private void GroupLine(string lineId, string? groupId, string? title)
     {
         if (playlist.Layout.Lines.FirstOrDefault(l => l.Id == lineId) is not { } line) return;
         string done = groupId is null && title is null ? $"{line.Name} is in no group now." : $"{line.Name} is in the group now.";
         EditGroups(t => ViewEdits.Regroup(t, [.. line.Blocks], groupId, title), done);
-        if (Parsed is { } doc) playlist.Show(doc, doc.Spec ?? session.Spec, LoadGroups());
+        ShowGroupColours();
+        if (Parsed is not { } doc) return;
+        playlist.Show(doc, doc.Spec ?? session.Spec, LoadGroups());
+        ShowTracks(doc);
     }
 
     private TabItem? playlistTab;
@@ -253,7 +314,7 @@ public sealed partial class SongDocument
         if (session.ReadOnly) return session.RevisionText(relative);   // the sequence as it was in that state
         (string? full, _) = PlaylistEditors.ResolveFile(new Ample.Audio.IO.PhysicalFileSystem(), session.ProjectRoot, relative);
         if (full is null) return null;
-        if (writing.TryGetValue(full, out string? newest)) return newest;
+        if (session.Sequences.TextOf(full) is { } newest) return newest;   // not on the disk yet, whatever song changed it
         if (OpenText?.Invoke(full) is { } open) return open;
         try
         {
@@ -314,6 +375,9 @@ public sealed partial class SongDocument
             switch (parts[0])
             {
                 case "open": playlist.OpenAllChains(); break;
+                case "pick" when id is null && int.TryParse(parts[^1], out int until):
+                    foreach (TrackClip clip in (tracksView?.Clips ?? []).Where(c => c.Track <= until).ToList()) tracksView!.TogglePick(clip);   // the clips of the first tracks
+                    break;
                 case "routing": playlist.ShowRouting(true); break;
                 case "mute" when id is not null: playlist.ToggleMute(id); break;
                 case "solo" when id is not null: playlist.ToggleSolo(id); break;

@@ -105,11 +105,16 @@ public sealed class TakeHomeTests
     }
 
     [Fact]
-    public async Task The_own_sound_is_as_loud_in_the_song_as_under_the_keys()
+    public async Task The_own_sound_is_as_loud_in_the_song_as_under_the_keys() => await OwnSoundIsAsLoud(even: false);
+
+    [Fact]
+    public async Task The_even_own_sound_is_as_loud_in_the_song_as_under_the_keys() => await OwnSoundIsAsLoud(even: true);
+
+    private static async Task OwnSoundIsAsLoud(bool even)
     {
         using EngineRig rig = await RigAsync();
         long time = 0;
-        LiveSoundFont live = LiveSoundFont.Load(new LiveSoundFontChoice("font.sf2", 0, 5, false), EngineRig.Spec.Templates["gm"], rig.ProjectRoot, 48000, 48000)!;
+        LiveSoundFont live = LiveSoundFont.Load(new LiveSoundFontChoice("font.sf2", 0, 5, false, Even: even), EngineRig.Spec.Templates["gm"], rig.ProjectRoot, 48000, 48000)!;
         live.NoteOn(1, 60, 100, 0);
         float[] buffer = new float[960];
         double heard = 0;

@@ -56,6 +56,38 @@ public sealed class BoardLightsLayerTests
         return false;
     }
 
+    [Fact]
+    public void Live_is_a_red_lamp_on_the_card() => WpfThread.Run(() =>
+    {
+        BlockGraph graph = BlockGraph.From(
+            Ample.Language.Parser.Parse(
+                "composition \"t\" { ample 4  tempo 100  master-seed 1 }\n\nsynth lead at 1 for 4 {\n  notes 1:0:1:60:100\n}\n\nmaster main {\n  from lead.audio -> audio\n}\n",
+                Spec), Spec);
+        BlockGraphView board = new() { Width = 700, Height = 400 };
+        board.Show(graph);
+        board.SetFuseStates(new Dictionary<string, FuseKind> { ["lead"] = FuseKind.Realtime, ["main"] = FuseKind.Approximation });
+        board.Measure(new Size(700, 400));
+        board.Arrange(new Rect(0, 0, 700, 400));
+        board.UpdateLayout();
+        System.Windows.Media.Imaging.RenderTargetBitmap picture = new(1400, 800, 192, 192, PixelFormats.Pbgra32);
+        picture.Render(board);
+        if (Environment.GetEnvironmentVariable("KODA_SHOTS") is { } folder)
+        {
+            System.Windows.Media.Imaging.PngBitmapEncoder png = new();
+            png.Frames.Add(System.Windows.Media.Imaging.BitmapFrame.Create(picture));
+            using System.IO.FileStream file = System.IO.File.Create(System.IO.Path.Combine(folder, "live-lamp.png"));
+            png.Save(file);
+        }
+
+        byte[] pixels = new byte[1400 * 800 * 4];
+        picture.CopyPixels(pixels, 1400 * 4, 0);
+        int red = 0;
+        for (int i = 0; i < pixels.Length; i += 4) if (pixels[i + 2] > 130 && pixels[i + 1] < 60 && pixels[i] < 60) red++;
+        Assert.True(red > 200, $"{red} red pixels");
+    });
+
+    private static readonly Ample.Language.SpecData Spec = Ample.Docs.SpecRoot.At(global::Ample.Testing.RepoRoot.Folder).LoadSpecData();
+
     private static bool Near(double a, double b) => Math.Abs(a - b) < 6.05;
 
     [Fact]

@@ -2,10 +2,16 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { ModulePacker } from '../tracker-host/module-pack.mjs';
+import { prepareTracker } from '../tracker-host/prepared.mjs';
+import { renderTracker } from '../tracker-host/render.mjs';
 import { namesOf } from '../tracker-host/settings.mjs';
+import { sentClock } from '../tracker-host/song-time.mjs';
 import { WalkMaker } from '../tracker-host/walk-maker.mjs';
+import { SongClock } from '../song-clock.mjs';
+import { TrackerLimitsK } from '../tracker/model/limits.mjs';
 import { TrackerEffect, TrackerNote, trackerCell, VolumeCommand } from '../tracker/model/cell.mjs';
 import { loadSong } from './tracker-songs.mjs';
+import { tempoSongs } from './tracker-tempo-songs.mjs';
 
 const RATE = 44100, clock = { rate: RATE, samplesPerBar: 84672, beatsPerBar: 4, tempoMilli: 125000 };
 const toPage = [], turns = [];
@@ -30,9 +36,9 @@ function player(kind, module) {
   let version = 0, back = 0;
   return {
     walks, pieces,
-    give(now, message, extra = {}) {
+    give(now, message, extra = {}, time = clock) {
       const block = { params: {}, written: {}, sections: [], notes: false, parts: [], ...extra };
-      const v = ++version, state = { block: kind === 'chain' ? block : null, names: namesOf(now), missing: [], clock, bars: 2, notes: null };
+      const v = ++version, state = { block: kind === 'chain' ? block : null, names: namesOf(now), missing: [], clock: sentClock(time), bars: 2, notes: null };
       walker.take(v, structuredClone({ ...state, packed: packers[1].pack(now) }));
       worker({ id, v, ...message, state: structuredClone({ ...state, packed: packers[0].pack(now) }) });
       settle();
@@ -275,5 +281,33 @@ test('a walk that is there before the way to a start in the middle was gone take
     assert.ok(both.length > 60);
     for (const place of both) assert.equal(now.get(place).findIndex((v, i) => v !== then.get(place)[i]), -1, `another sound at frame ${place}`);
   }
+  assert.ok(toPage.every((m) => !m.failed), JSON.stringify(toPage.filter((m) => m.failed)));
+});
+
+test('in a song whose tempo changes every placement that begins again has a walk of its own, and the chain plays on while they are made', () => {
+  const { module } = loadSong('seven'), song = SongClock.ofText(tempoSongs()[0].song, RATE), time = { rate: RATE, samplesPerBar: song.barFrames(1), beatsPerBar: 4, tempoMilli: 120_000, song };
+  const block = { params: { tempo: 'song', end: 'loop', placements: 'restart' }, parts: [[1, 2], [3, 1], [4, 2]].map(([at, length]) => ({ at, length })) };
+  const heard = (now) => {
+    const prepared = prepareTracker({ ...block, sections: [], notes: false }, { module: now, names: namesOf(now), missing: [] }, time, 2, null, TrackerLimitsK.Server);
+    return renderTracker(prepared, { frames: prepared.places.frames }).mix[0];
+  };
+  const p = player('chain', module), length = song.barStart(6), first = heard(module), other = typed(module, 1), second = heard(other);
+  const same = (pieces, sound) => pieces.forEach(({ at, sounds: [both] }) => {
+    for (let i = 0; i < both.length / 2; i++) if (both[2 * i] !== sound[(at + i) % length]) assert.fail(`frame ${at + i}: ${both[2 * i]} and not ${sound[(at + i) % length]}`);
+  });
+  p.give(module, { do: 'begin', loop: { from: 0, length: length / RATE }, at: 0, now: 0 }, block, time);
+  const seen = p.play(Math.ceil(length / 256) + 200);          // round the loop, with whatever is asked still waiting
+  assert.ok(loud(seen));
+  // the way to the first sound has some milliseconds a turn, so on a busy machine the first pieces are silent; what sounds is at its own place
+  const start = seen.findIndex((m) => m.sounds[0].some((v) => v !== 0));
+  assert.ok(start < 100, `silent for ${start} pieces`);
+  same(seen.slice(start + 1), first);
+  while (p.walks.length > 0) p.answer();
+  p.give(other, { do: 'state' }, block, time);
+  assert.equal(p.walks.length, 1);
+  same(p.play(100), first);
+  p.answer();
+  const pieces = p.play(300);                                  // the new music comes in at a frame of its own a little later
+  same(pieces.slice(-200), second);
   assert.ok(toPage.every((m) => !m.failed), JSON.stringify(toPage.filter((m) => m.failed)));
 });

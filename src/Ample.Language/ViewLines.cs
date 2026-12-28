@@ -126,6 +126,18 @@ public sealed class ViewData
     /// <summary>Gets or sets the order of the lines (the Playlist).</summary>
     public List<string> Order { get; set; } = [];
 
+    /// <summary>Gets the colours of the voices of drums blocks, by block and voice (<c>color beat kick lightcoral</c>).</summary>
+    public OrderedDictionary<string, OrderedDictionary<string, string>> Colors { get; } = new(StringComparer.Ordinal);
+
+    /// <summary>Gets the names of the free tracks of the Playlist, by number (<c>track 2 "Ideas"</c>).</summary>
+    public OrderedDictionary<string, string> Tracks { get; } = new(StringComparer.Ordinal);
+
+    /// <summary>Gets the clips and blocks that lie on a free track (<c>on 2 bass 5</c>).</summary>
+    public List<ViewPlace> Places { get; } = [];
+
+    /// <summary>Gets the markers: the names of bars on the ruler of the Playlist (<c>marker "Drop" at 33</c>).</summary>
+    public List<SongMarker> Markers { get; } = [];
+
     /// <summary>Gets the lines of the block that are not understood (kept as they are).</summary>
     public List<string> Unread { get; } = [];
 
@@ -140,7 +152,7 @@ public sealed class ViewData
         foreach ((string id, ViewGroup g) in ViewLines.JsOrder(Groups)) groups[id] = g.ToJson();
         foreach ((string block, double scale) in ViewLines.JsOrder(Sizes)) sizes[block] = scale;
         foreach ((string block, string name) in ViewLines.JsOrder(LineNames)) lineNames[block] = name;
-        return new JsonObject
+        JsonObject view = new()
         {
             ["found"] = Found,
             ["groups"] = groups,
@@ -151,6 +163,37 @@ public sealed class ViewData
             ["order"] = new JsonArray([.. Order.Select(o => (JsonNode?)JsonValue.Create(o))]),
             ["unread"] = new JsonArray([.. Unread.Select(u => (JsonNode?)JsonValue.Create(u))]),
         };
+        // only when there are any, as the web
+        if (Colors.Count > 0)
+        {
+            JsonObject colors = [];
+            foreach ((string block, OrderedDictionary<string, string> voices) in ViewLines.JsOrder(Colors))
+            {
+                JsonObject own = [];
+                foreach ((string voice, string colour) in ViewLines.JsOrder(voices)) own[voice] = colour;
+                colors[block] = own;
+            }
+
+            view["colors"] = colors;
+        }
+
+        if (Tracks.Count > 0)
+        {
+            JsonObject tracks = [];
+            foreach ((string track, string name) in ViewLines.JsOrder(Tracks)) tracks[track] = name;
+            view["tracks"] = tracks;
+        }
+
+        if (Places.Count > 0)
+        {
+            view["places"] = new JsonArray([.. Places.Select(p => (JsonNode?)(p.At is { } at
+                ? new JsonObject { ["track"] = p.Track, ["block"] = p.Block, ["at"] = at }
+                : new JsonObject { ["track"] = p.Track, ["block"] = p.Block }))]);
+        }
+
+        if (Markers.Count > 0) view["markers"] = new JsonArray([.. Markers.Select(m => (JsonNode?)new JsonObject { ["name"] = m.Name, ["at"] = m.At })]);
+
+        return view;
     }
 }
 
@@ -317,6 +360,11 @@ public static partial class ViewLines
             data.Sections.Add(new ViewSection(Unword(w[1]), JsToNumber(w[3]), JsToNumber(w[5])));
             data.Found = true;
         }
+        else if (At(0) == "marker" && w.Count == 4 && w[2] == "at" && SongMarkers.BarOf(w[3]) is { } bar)
+        {
+            data.Markers.Add(new SongMarker(Unword(w[1]), bar));
+            data.Found = true;
+        }
         else if (At(0) == "line" && w.Count == 3)
         {
             data.LineNames[Unword(w[1])] = Unword(w[2]);
@@ -325,6 +373,23 @@ public static partial class ViewLines
         else if (At(0) == "order" && w.Count >= 2)
         {
             data.Order = [.. w.Skip(1).Select(Unword)];
+            data.Found = true;
+        }
+        else if (At(0) == "color" && w.Count == 4)
+        {
+            string block = Unword(w[1]), voice = Unword(w[2]), colour = Unword(w[3]);
+            if (!data.Colors.TryGetValue(block, out OrderedDictionary<string, string>? voices)) data.Colors[block] = voices = new(StringComparer.Ordinal);
+            voices[voice] = colour;
+            data.Found = true;
+        }
+        else if (At(0) == "track" && w.Count == 3 && ViewTracks.TrackNumber(w[1]) is { } track)
+        {
+            data.Tracks[track.ToString(CultureInfo.InvariantCulture)] = Unword(w[2]);
+            data.Found = true;
+        }
+        else if (At(0) == "on" && ViewTracks.PlaceOf(w) is { } place)
+        {
+            data.Places.Add(place with { Block = Unword(place.Block) });
             data.Found = true;
         }
         else

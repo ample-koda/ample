@@ -43,6 +43,9 @@ public static partial class NotePipeline
             public VariableDetail Detail() => new(Name, Kind, Declared ?? (Types.Count == 0 ? "unknown" : string.Join(" | ", Types)), Declared is null && Types.Count > 1 ? Types : [], Declared is null ? Origin : "the declared type", ValueText);
         }
 
+        // constants that read each other in a row: past this many the type of the next one is left unknown (every constant is followed inside the one that reads it)
+        private const int MaxConstantChain = 200;
+
         private static readonly string[] Quantities = ["Length", "Time", "Interval", "Gain", "Percent"];
 
         private readonly Dictionary<string, List<string>> inferredReturns = new(StringComparer.OrdinalIgnoreCase);
@@ -94,7 +97,7 @@ public static partial class NotePipeline
                 ConstDeclNode node = (ConstDeclNode)d.Node;
                 info.ValueText = Shorten(d.Text[node.Value.Start..Math.Min(d.Text.Length, node.Value.End)]);
                 if (node.Type is not null) info.Declared = node.Type;
-                else if (busy.Add(name))
+                else if (busy.Count < MaxConstantChain && System.Runtime.CompilerServices.RuntimeHelpers.TryEnsureSufficientExecutionStack() && busy.Add(name))
                 {
                     (List<string> types, string origin) = Infer(node.Value, [], d);
                     info.Types.AddRange(types);

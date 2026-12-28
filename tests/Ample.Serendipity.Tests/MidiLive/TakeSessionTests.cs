@@ -252,7 +252,7 @@ public sealed class TakeSessionTests
         };
         s.Normalize();
         Assert.Equal((4, 0, 9, 0), (s.CountInBars, s.LoopBars, s.PunchInBar, s.PunchOutBar));
-        Assert.Equal((0.0, 0.25, 100, 60), (s.LatencyOffsetMs, s.Grid, s.StrengthPercent, s.SwingPercent));
+        Assert.Equal((0.0, 0.0, 100, 60), (s.LatencyOffsetMs, s.Grid, s.StrengthPercent, s.SwingPercent));
     }
 
     [Fact]

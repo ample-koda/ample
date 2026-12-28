@@ -4,7 +4,7 @@
   "type": "module",
   "description": "Dev tooling for the AMPLE web UI: Playwright parity tests (npm install, then npm run test:web; needs dotnet build ample/Ample.sln first).",
   "scripts": {
-    "test:web": "playwright test --project=chromium --grep-invert @quarantine",
+    "test:web": "playwright test --project=chromium --project=phone --grep-invert @quarantine",
     "test:web:quarantine": "playwright test --project=chromium --grep @quarantine --workers=1",
     "test:audio:ac": "node tools/vectors-sync.mjs && playwright test --project=chromium --workers=2 --grep @audio \"spec-tests/parity/(live|dsp)-[a-c]\"",
     "test:audio:dm": "node tools/vectors-sync.mjs && playwright test --project=chromium --workers=2 --grep @audio \"spec-tests/parity/(live|dsp)-[d-m]\"",

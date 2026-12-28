@@ -3,6 +3,7 @@ import { pause } from './yield-slice.mjs';
 import { barBeats } from './meter.mjs';
 import { cutoffAlpha, cutoffCoefficientCenti, pairCenti, highPairCenti, swungCenti } from './one-pole.mjs';
 import { floatAll } from './float-all.mjs';
+import { applyFilterOnClock, filterOnClock } from './filter-on-clock.mjs';
 import { panPoints } from './live-pan-auto.mjs';
 import { curveAt } from './clientside-control-curves.mjs';
 import { createFilter } from './voice-filters.mjs';
@@ -24,6 +25,9 @@ export async function filterAudio(audio, params, tempo, firstBar, signal) {
   // the note value is a part of a whole note in any meter (filter 5): the number per bar is that times the beats of a bar over four
   const cycles = (cyclesPerBar[params.lfo_rate] || 0) * barBeats() / 4, barsamples = Math.floor((barBeats() * 60) * rate / (Number(tempo) || 120)), origin = (Math.max(1, firstBar) - 1) * barsamples;
   const shape = params.lfo_shape || 'sine';
+  // the plain wobble of a 16-bit take (1.x filter: lowpass or highpass, a fixed cutoff, a note value for the rate): the integer sweep of the build, which the float code below is -63 dB off
+  // (2026-12-23); the float take (ample 3) was exact and keeps its code
+  if (!floatAll() && filterOnClock(params)) return applyFilterOnClock(audio, params, null, 0, { samplesPerBar: barsamples, beats: barBeats(), firstBar: Math.max(1, firstBar) });
   // an automated cutoff or resonance (auto/lfo/env, or the points of a control): one value per sample, joined by straight lines as the server (Automation.CurveAt)
   const perSample = (value, lo, hi) => {
     const points = panPoints(value, barsamples, rate, true);

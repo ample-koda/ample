@@ -171,6 +171,7 @@ public sealed partial class TrackerView
         all.Children.Add(dials);
         all.Children.Add(level);
         Border card = new() { BorderThickness = new Thickness(1), Child = all, AllowDrop = true, Height = 66 };
+        if (StudioMaterials.On) card.SetResourceReference(Border.BackgroundProperty, "HeadBack");
         card.Drop += (_, e) =>
         {
             if (e.Data.GetData("ample-tracker-channel") is not int from || from == channel || !Allowed()) return;
@@ -361,7 +362,7 @@ public sealed partial class TrackerView
                 "Another block can follow the volume of this channel"));
         }
 
-        menu.IsOpen = true;
+        ThingMenu.Open(menu, "plain");
     }
 
     /// <summary>The next free output of a list of the block gets a channel or an instrument.</summary>

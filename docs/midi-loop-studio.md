@@ -60,8 +60,8 @@ always-on velocity strip.
 | Space, Ctrl+Space | start/stop (stop returns to where play began), play/pause |
 | Ctrl+T, `[` `]`, Alt+NumPad 2-6 | typing keyboard on/off, octave |
 | Paint tool, Shift held | monophonic: each step column keeps one note, moving to another pitch in the column replaces it |
-| Playback tool (Y) | a click starts playing from the snapped position (a playing roll jumps there); right-click stops |
-| Zoom tool (Z) | drag a box to fill the view with it, click to zoom in around the pointer, right-click to zoom out; edits nothing |
+| Playback tool (Y) | a click starts playing from the snapped position (a playing roll jumps there); right-click stops; it changes no notes |
+| Zoom tool (Z) | drag a box to fill the view with it, click to zoom in around the pointer, right-click shows the whole clip and a second one the view of before; edits nothing |
 | `?` | shortcut card (Esc closes only the card) |
 
 **Following the song** (2026-11-12): while the song plays in the Studio (Build and play, with nothing edited since), AMPLE Jam shows a second playhead in the brand colour, with a marker in the ruler, at the place of the clip that sounds now, and the roll scrolls with it when **Follow** is on. It is gone when the song stops or when the clip is not sounding at that bar; the Jam's own player (the green playhead) is a separate transport and is not started by it. The read-only view of a pipeline clip follows it too; clips opened from a sequencer row do not.

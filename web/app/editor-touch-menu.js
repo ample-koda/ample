@@ -20,7 +20,22 @@ function addStyle() {
 }
 
 /**
- * Puts the touch menu on an editor.
+ * The Studio draws its editor menu itself (ui.js, one long press for every menu); what is left of the touch handling is that the long press must not drag
+ * the selected text away.
+ * @param {{ dom: HTMLElement }} view the CodeMirror view
+ * @returns {() => void} removes it again
+ */
+export function installDragGuard(view) {
+  let lastTouch = 0;
+  const onDown = (event) => { if (event.pointerType === 'touch') lastTouch = Date.now(); };
+  const onDragStart = (event) => { if (Date.now() - lastTouch < 1500) event.preventDefault(); };
+  view.dom.addEventListener('pointerdown', onDown, true);
+  view.dom.addEventListener('dragstart', onDragStart, true);
+  return () => { view.dom.removeEventListener('pointerdown', onDown, true); view.dom.removeEventListener('dragstart', onDragStart, true); };
+}
+
+/**
+ * Puts the touch menu on an editor (Remix; the Studio uses its own menu).
  * @param {{ state: any, dispatch: Function, dom: HTMLElement, focus: Function }} view the CodeMirror view
  * @returns {() => void} removes it again
  */

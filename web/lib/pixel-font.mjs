@@ -4,7 +4,7 @@
 
 /** The sizes, by the height of a capital: 7, 10 (strokes of two), 14 and 28 (for a number). */
 export const SIZE = { small: 0, medium: 1, large: 2, huge: 3 };
-export const MOST_LETTERS = 64;
+export const MOST_LETTERS = 200;
 const ORIGIN = 3, RING = 0x30a, DOTS = 0x2026;
 
 // code:width:rows, two hexadecimal digits a row from the top of a capital; rows 8 and 9 are below the line. 300 to 328 are the accents (their three rows are above it).
@@ -137,26 +137,42 @@ export function textWidth(text, size) {
   return Math.max(0, width - gap);
 }
 
-function paint(canvas, x, y, letter, on) {
+function paint(canvas, x, y, letter, on, left = -Infinity, right = Infinity) {
   for (let row = 0; row < letter.rows.length; row++) {
     let bits = letter.rows[row];
-    for (let column = letter.width - 1; bits !== 0; column--, bits >>>= 1) if (bits & 1) canvas.set(x + column, y + row, on);
+    for (let column = letter.width - 1; bits !== 0; column--, bits >>>= 1) {
+      if ((bits & 1) && x + column >= left && x + column < right) canvas.set(x + column, y + row, on);
+    }
+  }
+}
+
+// a letter and its accent; the columns outside left and right are left out
+function putLetter(canvas, x, y, { letters, origin, lowMark, lowRing }, letter, accent, on, left, right) {
+  paint(canvas, x, y, letter, on, left, right);
+  if (accent < 0) return;
+  const mark = letters[accent], up = mark.below ? 0 : -origin + (letter.tall ? 0 : mark.ring ? lowRing : lowMark);
+  paint(canvas, x + Math.trunc((letter.width - mark.width) / 2), y + up, mark, on, left, right);
+}
+/** Draws the part of a shaped text that is in a window of `room` pixels from x, after the text went `offset` to the left; nothing falls beside the window. */
+export function drawTextPart(canvas, x, y, text, size, room, offset) {
+  const face = FACES[size], right = x + room, beside = 4 * face.gap;   // an accent can stick out of a narrow letter
+  let at = x - offset;
+  for (let i = 0; i < text.letters.length && at < right + beside; i++) {
+    const letter = face.letters[text.letters[i]];
+    if (at + letter.width + beside > x) putLetter(canvas, at, y, face, letter, text.marks[i], true, x, right);
+    at += letter.width + face.gap;
   }
 }
 
 /** Draws a shaped text with the top of its capitals at y (accents are above it); one wider than `most` is shortened and ends in three dots. Returns the pixels it took. */
 export function drawText(canvas, x, y, text, size, most = Infinity, on = true) {
-  const { letters, gap, origin, lowMark, lowRing } = FACES[size], dots = letters[ELLIPSIS], cut = textWidth(text, size) > most, room = cut ? most - dots.width : Infinity;
+  const face = FACES[size], { letters, gap } = face, dots = letters[ELLIPSIS], cut = textWidth(text, size) > most, room = cut ? most - dots.width : Infinity;
   if (room < 0) return 0;
   let at = 0;
   for (let i = 0; i < text.letters.length; i++) {
     const letter = letters[text.letters[i]];
     if (cut && at + letter.width + gap > room) break;
-    paint(canvas, x + at, y, letter, on);
-    if (text.marks[i] >= 0) {
-      const mark = letters[text.marks[i]], up = mark.below ? 0 : -origin + (letter.tall ? 0 : mark.ring ? lowRing : lowMark);
-      paint(canvas, x + at + Math.trunc((letter.width - mark.width) / 2), y + up, mark, on);
-    }
+    putLetter(canvas, x + at, y, face, letter, text.marks[i], on);
     at += letter.width + gap;
   }
   if (!cut) return Math.max(0, at - gap);

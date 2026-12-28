@@ -34,9 +34,7 @@ public static class OutlineModel
         if (!File.Exists(file)) return OutlineHistory.Empty;
         try
         {
-            string connect = new SqliteConnectionStringBuilder { DataSource = file, Mode = SqliteOpenMode.ReadOnly, Pooling = false }.ToString();
-            using SqliteConnection c = new(connect);
-            c.Open();
+            using SqliteConnection c = Ample.Storage.History.HistoryPeek.OpenReadOnly(file);
             List<T> Query<T>(string sql, Func<SqliteDataReader, T> row)
             {
                 using SqliteCommand command = c.CreateCommand();
@@ -55,9 +53,9 @@ public static class OutlineModel
                 r => new OutlineNode(r.GetString(0), r.IsDBNull(1) ? null : r.GetString(1), r.GetString(2), r.GetString(3), r.GetString(4)));
             return new OutlineHistory(current, lines, tags, nodes);
         }
-        catch (SqliteException)
+        catch (Exception ex) when (ex is SqliteException or Ample.Core.Abstractions.AmpleException)
         {
-            return OutlineHistory.Empty;   // a history that is being made or is locked: the Outline shows none for now
+            return OutlineHistory.Empty;   // a history that is being made, is locked or is refused (AMP5217, said when the project opens): the Outline shows none for now
         }
     }
 
@@ -109,8 +107,7 @@ public static class OutlineModel
         if (!File.Exists(file)) return new Dictionary<string, string>();
         try
         {
-            using SqliteConnection c = new(new SqliteConnectionStringBuilder { DataSource = file, Mode = SqliteOpenMode.ReadOnly, Pooling = false }.ToString());
-            c.Open();
+            using SqliteConnection c = Ample.Storage.History.HistoryPeek.OpenReadOnly(file);
             using SqliteCommand command = c.CreateCommand();
             command.CommandText = "SELECT files_json FROM h_nodes WHERE node_id = $id";
             command.Parameters.AddWithValue("$id", nodeId ?? string.Empty);
@@ -119,7 +116,7 @@ public static class OutlineModel
                 ? new SortedDictionary<string, string>(files, StringComparer.Ordinal)
                 : new Dictionary<string, string>();
         }
-        catch (Exception ex) when (ex is SqliteException or System.Text.Json.JsonException)
+        catch (Exception ex) when (ex is SqliteException or System.Text.Json.JsonException or Ample.Core.Abstractions.AmpleException)
         {
             return new Dictionary<string, string>();
         }

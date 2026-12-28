@@ -122,7 +122,7 @@ public static class Chop
     /// <param name="rate">Samples per second.</param>
     /// <param name="samplesPerBeat">The samples of a beat.</param>
     /// <param name="s">The settings.</param>
-    /// <param name="place">The frame of a number of beats in a song whose tempo changes, or null: every step is as long as the first.</param>
+    /// <param name="place">The frame of a number of beats, or null: every step is as long as the first (ample 3, in a song with one tempo).</param>
     /// <returns>The sound.</returns>
     public static double[] Process(
         double[] source, IReadOnlyList<int> starts, IReadOnlyList<(int Slice, int Times)> pattern, int rate, double samplesPerBeat, Settings s, Func<double, long>? place)
@@ -131,7 +131,9 @@ public static class Chop
         int stepLength = Math.Max(1, (int)Math.Round(samplesPerBeat * beats));
         int repeats = Math.Clamp(s.Repeat, 1, 64);
         long StepAt(int step) => place is null ? (long)step * stepLength : place(step * beats);
-        double[] result = new double[checked((int)StepAt(checked(pattern.Count * repeats)))];
+        // the length is a product of the settings, not of the song around the block: worked out in a long and checked before the array is made (finding 207)
+        long total = place is null ? (long)pattern.Count * repeats * stepLength : StepAt(checked(pattern.Count * repeats));
+        double[] result = new double[RenderLimits.CheckLength(total, "chop", "Use fewer or shorter steps, or fewer repeats.")];
         int fade = Math.Max(1, (int)(0.004 * rate));
         for (int round = 0; round < repeats; round++)
         {
@@ -210,7 +212,8 @@ internal sealed class ChopRenderer : ExtraEffect
         IReadOnlyList<(int Slice, int Times)> pattern = Chop.ParsePattern(Text(r, "pattern"), starts.Count);
         Chop.Settings settings = new(Step: Num(r, "step", 1), Gate: Num(r, "gate", 90) / 100, Fit: Num(r, "fit", 0) / 100, Repeat: (int)Math.Round(Num(r, "repeat", 1)));
         double beat = r.SamplesPerBar / r.BeatsPerBar;
-        Func<double, long>? place = r.Span is { } span ? beats => BarSteps.Quarter(span, beats) : null;
+        Func<double, long>? place = r.Span is { } span ? beats => BarSteps.Quarter(span, beats)
+            : Ample.Language.StepGrid.Word.IsLegacy(r.Block) ? null : beats => (long)Math.Round(beats * beat);   // every step on its own beat (StepGrid)
         double[] a = Chop.Process(l, starts, pattern, rate, beat, settings, place), b = stereo ? Chop.Process(rr, starts, pattern, rate, beat, settings, place) : a;
         return (a, b);
     }

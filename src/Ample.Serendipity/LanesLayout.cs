@@ -43,6 +43,14 @@ public sealed class LanesLayout
     /// <summary>Gets or sets the share of the height the mixer has.</summary>
     public double MixerShare { get; set; } = StartMixerShare;
 
+    /// <summary>Gets or sets the share of the width the channel rack has beside the Playlist in AMPLE Metal; null until a grip was moved.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public double? RackWide { get; set; }
+
+    /// <summary>Gets or sets the share of the height the mixer has under the views in AMPLE Metal; null until a grip was moved.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public double? MixerUnder { get; set; }
+
     /// <summary>Gets whether the heights are the ones of the start: nobody moved a grip. Then <see cref="Start"/> gives them.</summary>
     [System.Text.Json.Serialization.JsonIgnore]
     public bool IsStart => RackShare == StartRackShare && MixerShare == StartMixerShare;
@@ -54,10 +62,11 @@ public sealed class LanesLayout
     /// <param name="room">The height of the three parts together, without the grips.</param>
     /// <param name="rackRow">The height of a row of the rack.</param>
     /// <param name="rackRest">What the rack needs beside its rows (its foot and frame).</param>
+    /// <param name="mixerRow">The height of the row with the choice of the mixer, 0 for a song with one mixer.</param>
     /// <returns>The heights; 0 for a part that is not shown.</returns>
-    internal (double Playlist, double Rack, double Mixer) Start(double room, double rackRow, double rackRest)
+    internal (double Playlist, double Rack, double Mixer) Start(double room, double rackRow, double rackRest, double mixerRow = 0)
     {
-        double[] need = [Playlist ? PlaylistNeed : 0, Rack ? (StartRackRows * rackRow) + rackRest : 0, Mixer ? MixerNeed : 0];
+        double[] need = [Playlist ? PlaylistNeed : 0, Rack ? (StartRackRows * rackRow) + rackRest : 0, Mixer ? MixerNeed + mixerRow : 0];
         double[] share = [Playlist ? 1 - RackShare - MixerShare : 0, Rack ? RackShare : 0, Mixer ? MixerShare : 0];
         for (int rows = StartRackRows; Rack && rows > 2 && need.Sum() > room; rows--) need[1] -= rackRow;
         if (need.Sum() > room) need[0] = Math.Max(Math.Min(need[0], LeastPart), need[0] - (need.Sum() - room));
@@ -122,6 +131,8 @@ public sealed class LanesLayout
         RackShare = double.IsFinite(RackShare) ? Math.Clamp(RackShare, MinShare, MaxShare) : StartRackShare;
         MixerShare = double.IsFinite(MixerShare) ? Math.Clamp(MixerShare, MinShare, MaxShare) : StartMixerShare;
         if (RackShare + MixerShare > 0.9) (RackShare, MixerShare) = (StartRackShare, StartMixerShare);
+        if (RackWide is { } wide) RackWide = double.IsFinite(wide) ? Math.Clamp(wide, MinShare, MaxShare) : null;
+        if (MixerUnder is { } under) MixerUnder = double.IsFinite(under) ? Math.Clamp(under, MinShare, MaxShare) : null;
         if (!Playlist && !Rack && !Mixer) Playlist = Rack = Mixer = true;
         if (!Enum.IsDefined(Active) || !Shows(Active)) Active = Enum.GetValues<LanePart>().First(Shows);
     }

@@ -197,13 +197,51 @@ public sealed partial class ClaudeAssistantBackend : IAssistantBackend, IAssista
         return lookup.Wait(TimeSpan.FromSeconds(5)) ? lookup.Result : throw new TimeoutException("The name could not be looked up in time.");
     }
 
+    /// <summary>Gets what writes the list of conversations of the panel, or null for none.</summary>
+    public AssistantJournalPen? Journal
+    {
+        get => journal;
+        init
+        {
+            journal = value;
+            if (value is not null) Adopted = Task.Run(() => value.Adopt(runs.Values.Where(r => r.Status == "interrupted").Select(Counted)));
+        }
+    }
+
+    /// <summary>Gets the reading in of what was saved before (for a test).</summary>
+    internal Task Adopted { get; private init; } = Task.CompletedTask;
+
+    private readonly AssistantJournalPen? journal;
+
+    private static AssistantRecord Counted(Run run)
+    {
+        run.Past.Proposed = run.Workspace?.Changes().Count ?? 0;
+        return run.Record();
+    }
+
+    // the conversation as it is now, for the list
+    private void Note(Run run)
+    {
+        lock (run.Past)   // taken and written as one step: an older state never lands after a newer one
+        {
+            if (run.Status == "ready") run.Past.Proposed = run.Workspace?.Changes().Count ?? 0;
+            journal?.Write(run.Record());
+        }
+    }
+
+    private void Persist(Run run)
+    {
+        Persist();
+        Note(run);
+    }
+
     /// <inheritdoc/>
     public async Task<AssistantStatus> StatusAsync(CancellationToken cancellationToken)
     {
         IReadOnlyList<string> models = ["sonnet", "opus", "haiku"];
         ClaudeOptions chosen = options();
         NeedsSignIn = false;
-        if (!chosen.Accepted) return new AssistantStatus(true, false, "Claude has no real sandbox: accept that in Settings > Assistant before it starts.", models);
+        if (!chosen.Accepted) return new AssistantStatus(true, false, "Claude has no real sandbox: accept that in Settings > Assistant and Koda before it starts.", models);
         string ready = $"Claude · no sandbox · {chosen.Model}" + (chosen.UsesManual ? ", the Studio approves for you" : string.Empty) + limit + lastUse;
         if (start is not null) return new AssistantStatus(true, true, ready, models);
         if (Find() is not { } exe) return new AssistantStatus(false, false, "Claude Code is not installed: install it from https://code.claude.com and run 'claude auth login'.", models);
@@ -231,15 +269,16 @@ public sealed partial class ClaudeAssistantBackend : IAssistantBackend, IAssista
     {
         ArgumentNullException.ThrowIfNull(request);
         ClaudeOptions chosen = options();
-        if (!chosen.Accepted) throw new AssistantException("Claude has no real sandbox: accept that in Settings > Assistant first.");
-        if (chosen.UsesManual && !chosen.ManualAccepted) throw new AssistantException("In manual mode the Studio approves for you: accept that in Settings > Assistant first.");
+        if (!chosen.Accepted) throw new AssistantException("Claude has no real sandbox: accept that in Settings > Assistant and Koda first.");
+        if (chosen.UsesManual && !chosen.ManualAccepted) throw new AssistantException("In manual mode the Studio approves for you: accept that in Settings > Assistant and Koda first.");
         if (string.IsNullOrWhiteSpace(request.Prompt)) throw new AssistantException("Write a message first.");
         if (request.Attachments is { Count: > 0 } attached && AssistantAttachments.Problem(attached) is { } problem) throw new AssistantException(problem);
         if (runs.Values.Any(r => r.Active)) throw new AssistantException("The assistant is busy with another task: stop it or wait for it.");
-        Run run = new(Guid.NewGuid().ToString("N")[..12], request.Prompt.Trim()) { Kind = request.Kind };
+        Run run = new(Guid.NewGuid().ToString("N")[..12], request.Shown) { Kind = request.Kind, Past = new AssistantPast { Said = request.Said } };
         runs[run.Id] = run;
         run.Add("user", run.Prompt);
         run.SetStatus("preparing");
+        Note(run);
         _ = Task.Run(() => RunAsync(run, request, chosen), CancellationToken.None);
         return Task.FromResult(run.Snapshot(0));
     }
@@ -248,18 +287,44 @@ public sealed partial class ClaudeAssistantBackend : IAssistantBackend, IAssista
     public Task<AssistantTask> GetAsync(string id, long since, CancellationToken cancellationToken) => Task.FromResult(Find(id).Snapshot(since));
 
     /// <inheritdoc/>
-    public async Task<AssistantTask> MessageAsync(string id, string text, CancellationToken cancellationToken)
+    public async Task<AssistantTask> MessageAsync(string id, string text, CancellationToken cancellationToken, IReadOnlyList<AssistantEditor>? editors = null, AssistantSaid? said = null)
     {
         Run run = Find(id);
         if (string.IsNullOrWhiteSpace(text)) throw new AssistantException("Write a message first.");
+        TakeBack(run);
         if (run.Status == "interrupted") await ResumeAsync(id, cancellationToken).ConfigureAwait(false);
         if (run.Process is null || run.Status is not ("running" or "ready")) throw new AssistantException("This conversation has ended: start a new task.");
-        run.Add("user", text.Trim());
+        AssistantRefresh news = editors is null || run.Status != "ready" || run.Workspace is null ? AssistantRefresh.None : run.Workspace.Refresh(editors);
+        if (news.Lines.Length > 0) run.Add("info", news.Lines);
+        run.Add("user", said?.Text ?? text.Trim());
         run.SetStatus("running");
         Interlocked.Increment(ref run.Sent);
-        Persist();
-        await SendAsync(run, User(run.Names.With(text.Trim()))).ConfigureAwait(false);
+        Persist(run);
+        await SendAsync(run, User(run.Names.With(text.Trim() + news.NoteForModel))).ConfigureAwait(false);
         return run.Snapshot(long.MaxValue);
+    }
+
+    /// <summary>Stops every conversation that was started with a right the person took back since. One that is kept goes on without it when it is resumed.</summary>
+    public void TakeBack()
+    {
+        foreach (Run run in runs.Values) TakeBack(run);
+    }
+
+    // a program holds what it was started with, so it has to end
+    private void TakeBack(Run run)
+    {
+        if (run.Process is null || run.Given is not { } given) return;
+        ClaudeOptions now = options();
+        string? gone = !now.Accepted ? "Claude without a sandbox is not accepted any more"
+            : given.UsesManual && !now.ManualAccepted ? "The approving by the Studio is not accepted any more"
+            : given.Browser && !now.Browser ? "Claude may not use your Chrome any more" : null;
+        if (gone is null) return;
+        run.Given = given with { Browser = given.Browser && now.Browser };   // on again later does not give it back to this conversation
+        bool kept = Resumable(run);
+        run.SetStatus(kept ? "interrupted" : "cancelled");   // before the end: the reader does not call it a failure
+        End(run);
+        run.Add("info", gone + (kept ? ": the conversation stopped. It goes on without that at your next message." : ": the task stopped."));
+        Persist(run);
     }
 
     /// <inheritdoc/>
@@ -270,48 +335,50 @@ public sealed partial class ClaudeAssistantBackend : IAssistantBackend, IAssista
     public Task<AssistantTask> StopAsync(string id, CancellationToken cancellationToken)
     {
         Run run = Find(id);
+        run.Past.Ends(run.Status, "cancelled");
         if (run.Active || run.Status == "ready") run.SetStatus("cancelled");
         End(run);
         Persist();
         run.Add("info", "Stopped. Nothing in the project changed.");
+        Note(run);
         return Task.FromResult(run.Snapshot(long.MaxValue));
     }
 
     /// <inheritdoc/>
-    public Task<AssistantAccepted> AcceptAsync(string id, IReadOnlyList<string>? paths, CancellationToken cancellationToken)
+    public Task<AssistantAccepted> AcceptAsync(
+        string id, IReadOnlyList<AssistantChange> shown, CancellationToken cancellationToken, IReadOnlyList<AssistantEditor>? editors = null)
     {
         Run run = Find(id);
         if (run.Status != "ready" || run.Workspace is null) throw new AssistantException("There is no proposal to accept.");
         IReadOnlyList<string> proposed = [.. run.Workspace.Changes().Select(c => c.Path)];
-        IReadOnlyList<string> chosen = paths is null ? proposed : [.. paths.Where(p => proposed.Contains(p, StringComparer.Ordinal))];
+        IReadOnlyList<AssistantChange> chosen = [.. shown.Where(c => proposed.Contains(c.Path, StringComparer.Ordinal))];
         if (chosen.Count == 0) throw new AssistantException("There is nothing chosen to take over.");
-        (IReadOnlyList<string> written, IReadOnlyList<string> skipped) = run.Workspace.Apply(chosen);
+        AssistantApplied applied = run.Workspace.Apply(chosen, editors);
         int left = run.Workspace.Changes().Count;
-        string message = written.Count == 0 && skipped.Count > 0 ? "Nothing was taken over: " + string.Join("; ", skipped)
-            : skipped.Count > 0 ? $"Took over {written.Count} file(s). Not taken over: {string.Join("; ", skipped)}"
-            : $"Took over {written.Count} file(s).";
-        if (skipped.Count == 0 && left > 0) message += $" {left} file(s) are still proposed.";
-        run.Add(skipped.Count > 0 ? "error" : "info", message);
-        if (skipped.Count == 0 && left == 0)
+        AssistantAccepted done = AssistantAccepted.From(applied, left);
+        run.Add(applied.Skipped.Count > 0 ? "error" : "info", done.Message);
+        if (applied.Skipped.Count == 0 && left == 0)
         {
             run.SetStatus("accepted");
             End(run);
             run.Workspace.Delete();
         }
 
-        Persist();
-        return Task.FromResult(new AssistantAccepted(written, message));
+        Persist(run);
+        return Task.FromResult(done);
     }
 
     /// <inheritdoc/>
     public Task<AssistantTask> RejectAsync(string id, CancellationToken cancellationToken)
     {
         Run run = Find(id);
+        run.Past.Ends(run.Status, "rejected");
         run.SetStatus("rejected");
         End(run);
         run.Workspace?.Delete();
         Persist();
-        run.Add("info", "Proposal thrown away. The project is as it was.");
+        if (run.Past.Outcome.Length == 0) run.Add("info", "Proposal thrown away. The project is as it was.");
+        Note(run);
         return Task.FromResult(run.Snapshot(long.MaxValue));
     }
 
@@ -321,10 +388,14 @@ public sealed partial class ClaudeAssistantBackend : IAssistantBackend, IAssista
         Persist();
         foreach (Run run in runs.Values)
         {
+            if (run.Status == "interrupted") continue;   // it waited already
             bool kept = Resumable(run);
+            if (!kept) run.Past.Ends(run.Status, "cancelled");
             if (kept) run.SetStatus("interrupted");
+            else if (run.Active || run.Status == "ready") run.SetStatus("cancelled");
             End(run);
             if (!kept) run.Workspace?.Delete();
+            Note(run);
         }
 
         return ValueTask.CompletedTask;
@@ -338,13 +409,15 @@ public sealed partial class ClaudeAssistantBackend : IAssistantBackend, IAssista
     {
         Run run = Find(id);
         ClaudeOptions chosen = options();
+        chosen = chosen with { Browser = chosen.Browser && run.Given?.Browser == true };   // it can lose the browser, never get it later
         if (run.Status != "interrupted" || run.Workspace is null) throw new AssistantException("This conversation is not waiting to be resumed.");
-        if (!chosen.Accepted || (chosen.UsesManual && !chosen.ManualAccepted)) throw new AssistantException("Accept Claude's risk in Settings > Assistant first.");
+        if (!chosen.Accepted || (chosen.UsesManual && !chosen.ManualAccepted)) throw new AssistantException("Accept Claude's risk in Settings > Assistant and Koda first.");
         if (runs.Values.Any(r => r.Active)) throw new AssistantException("The assistant is busy with another task: stop it or wait for it.");
         try
         {
             string? tools = toolConfig?.Invoke(run.Workspace.CopyRoot);
             string instructions = CodexAssistantBackend.InstructionsFor(run.Kind, tools is not null);
+            run.Given = chosen;
             run.Process = (start ?? StartReal)(Arguments(chosen, run.Kind, tools, instructions, run.Session, resume: true), run.Workspace.Root);
         }
         catch (Exception exception) when (exception is IOException or System.ComponentModel.Win32Exception)
@@ -354,11 +427,26 @@ public sealed partial class ClaudeAssistantBackend : IAssistantBackend, IAssista
 
         run.Sent = run.Taken = 0;
         run.SetStatus("ready");
+        Note(run);
         int count = run.Workspace.Changes().Count;
-        run.Add("info", "The conversation goes on after the restart." + (count > 0 ? $" {count} file(s) are still proposed." : string.Empty));
+        run.Add("info", "The conversation goes on." + (count > 0 ? $" {count} file(s) are still proposed." : string.Empty));
         _ = Task.Run(() => ReadAsync(run), CancellationToken.None);
         return Task.FromResult(run.Snapshot(0));
     }
+
+    /// <inheritdoc/>
+    public Task PauseAsync(string id)
+    {
+        Run run = Find(id);
+        if (run.Status != "ready" || !Resumable(run)) return Task.CompletedTask;
+        run.SetStatus("interrupted");   // before the end: the reader does not call it a failure
+        End(run);
+        Persist(run);
+        return Task.CompletedTask;
+    }
+
+    /// <inheritdoc/>
+    public IReadOnlyList<AssistantStanding> Standing() => [.. runs.Values.Select(r => new AssistantStanding(r.Id, r.Status, r.Past.Proposed))];
 
     private static bool Resumable(Run run) => run.Kind is "do" or "koda" && run.Workspace is not null && run.Status is "running" or "ready" or "interrupted";
 
@@ -381,8 +469,16 @@ public sealed partial class ClaudeAssistantBackend : IAssistantBackend, IAssista
             if (!Guid.TryParseExact(s.ThreadId, "D", out _) || s.ThreadId.Length != 36) continue;   // it goes to claude as an argument
             try
             {
-                Run run = new(s.Id, s.Prompt) { Kind = s.Kind, Session = s.ThreadId, Summary = s.Summary, Workspace = AssistantWorkspace.Open(projectRoot, Path.Combine(workFolder, s.Id)) };
-                foreach (AssistantLine line in s.Lines) run.Add(line.Kind, line.Text);
+                Run run = new(s.Id, s.Prompt)
+                {
+                    Kind = s.Kind,
+                    Session = s.ThreadId,
+                    Summary = s.Summary,
+                    Given = new ClaudeOptions(Browser: s.Browser),
+                    Workspace = AssistantWorkspace.Open(projectRoot, Path.Combine(workFolder, s.Id)),
+                };
+                run.Restore(s.Lines);
+                run.Past.Created = run.Past.Updated = s.SavedUtc;
                 run.Add("info", "The Studio was closed while this conversation was open. Resume goes on with it; its proposal is kept.");
                 run.SetStatus("interrupted");
                 runs[run.Id] = run;
@@ -487,8 +583,10 @@ public sealed partial class ClaudeAssistantBackend : IAssistantBackend, IAssista
     {
         try
         {
-            run.Workspace = AssistantWorkspace.Create(projectRoot, Path.Combine(workFolder, run.Id));
+            run.Workspace = AssistantWorkspace.Create(projectRoot, Path.Combine(workFolder, run.Id), request.Editors, request.Path);
             if (run.Workspace.Skipped > 0) run.Add("info", $"{run.Workspace.Skipped} file(s) are not in the copy (too big, binary or past the limits).");
+            if (run.Workspace.Unsaved.Count > 0) run.Add("info", "With what is not saved yet: " + string.Join(", ", run.Workspace.Unsaved) + ".");
+            if (run.Workspace.Omitted.Count > 0) run.Add("info", run.Workspace.OmittedForPerson());
             string attachedNote = string.Empty;
             if (request.Attachments is { Count: > 0 } files)
             {
@@ -499,6 +597,7 @@ public sealed partial class ClaudeAssistantBackend : IAssistantBackend, IAssista
 
             string? tools = toolConfig?.Invoke(run.Workspace.CopyRoot);
             string instructions = CodexAssistantBackend.InstructionsFor(request.Kind, tools is not null);
+            run.Given = chosen;
             run.Process = (start ?? StartReal)(Arguments(chosen, request.Kind, tools, instructions, run.Session), run.Workspace.Root);
             if (run.Status == "cancelled")
             {
@@ -507,10 +606,12 @@ public sealed partial class ClaudeAssistantBackend : IAssistantBackend, IAssista
             }
 
             run.SetStatus("running");
+            TakeBack(run);   // it may have been taken back while the copy was made
+            if (run.Status != "running") return;
             run.Add("info", "Claude started.");
             string where = string.IsNullOrWhiteSpace(request.Path) ? string.Empty : $"\n(The person is looking at ./project/{request.Path.Replace('\\', '/')}.)";
             Interlocked.Increment(ref run.Sent);
-            await SendAsync(run, User(run.Names.With(run.Prompt + where + attachedNote))).ConfigureAwait(false);
+            await SendAsync(run, User(run.Names.With(request.Prompt.Trim() + where + run.Workspace.NoteForModel() + attachedNote))).ConfigureAwait(false);
             await ReadAsync(run).ConfigureAwait(false);
         }
         catch (Exception exception) when (exception is AssistantException or IOException or UnauthorizedAccessException or ObjectDisposedException or System.ComponentModel.Win32Exception)
@@ -522,27 +623,32 @@ public sealed partial class ClaudeAssistantBackend : IAssistantBackend, IAssista
     // reads what claude says until it ends
     private async Task ReadAsync(Run run)
     {
+        // the program this reader belongs to: a conversation that is resumed has another one, with a reader of its own
+        ClaudeProcess? mine = run.Process;
         try
         {
-            while (run.Process is { } process && await process.Output.ReadLineAsync().ConfigureAwait(false) is { } line)
+            while (mine is not null && ReferenceEquals(run.Process, mine) && await mine.Output.ReadLineAsync().ConfigureAwait(false) is { } line)
             {
-                await HandleAsync(run, line).ConfigureAwait(false);
+                if (ReferenceEquals(run.Process, mine)) await HandleAsync(run, line).ConfigureAwait(false);
             }
 
-            if (run.Status == "running") Fail(run, "Claude stopped before it was done.");
+            if (run.Status == "running" && Last()) Fail(run, "Claude stopped before it was done.");
         }
         catch (Exception exception) when (exception is IOException or ObjectDisposedException)
         {
-            if (run.Status == "running") Fail(run, exception.Message);
+            if (run.Status == "running" && Last()) Fail(run, exception.Message);
         }
+
+        bool Last() => run.Process is null || ReferenceEquals(run.Process, mine);
     }
 
-    private static void Fail(Run run, string why)
+    private void Fail(Run run, string why)
     {
         run.Error = why;
         run.Add("error", why);
         run.SetStatus("failed");
         End(run);
+        Note(run);
     }
 
     private async Task HandleAsync(Run run, string line)
@@ -567,6 +673,15 @@ public sealed partial class ClaudeAssistantBackend : IAssistantBackend, IAssista
                 break;
             case "user" when message!["isReplay"] is JsonValue replay && replay.TryGetValue(out bool taken) && taken:
                 Interlocked.Increment(ref run.Taken);   // claude took one of our messages in
+                break;
+            case "user" when message!["message"] is JsonObject given && given["content"] is JsonArray answers:
+                foreach (JsonObject back in answers.OfType<JsonObject>().Where(b => Text(b, "type") == "tool_result"))
+                {
+                    if (Text(back, "tool_use_id") is not { Length: > 0 } step) continue;
+                    bool failed = back["is_error"] is JsonValue wrong && wrong.TryGetValue(out bool isWrong) && isWrong;
+                    run.Add(AssistantSteps.Result, AssistantSteps.Ended(failed, 0), step, AssistantSteps.Answer(back["content"]));
+                }
+
                 break;
             case "control_request" when message!["request"] is JsonObject asked && Text(message, "request_id") is { } requestId:
                 JsonObject input = asked["input"] as JsonObject ?? [];
@@ -596,7 +711,12 @@ public sealed partial class ClaudeAssistantBackend : IAssistantBackend, IAssista
                     {
                         string called = (Text(block, "name") ?? "a tool").Replace("mcp__ample__", string.Empty, StringComparison.Ordinal);
                         (string Kind, string Text)? shown = AssistantTools.Line(called, block!["input"] as JsonObject);
-                        run.Add(shown?.Kind ?? "tool", shown?.Text ?? called + ": running");
+                        if (shown is { } talk) run.Add(talk.Kind, talk.Text);
+                        else run.Add("tool", called + ": running", Text(block, "id") ?? string.Empty, AssistantSteps.Asked(block!["input"] as JsonObject));
+                    }
+                    else if (Text(block, "type") == "thinking" && Text(block, "thinking") is { } thought && !string.IsNullOrWhiteSpace(thought))
+                    {
+                        run.Add("thinking", AssistantSteps.Clean(thought));
                     }
                 }
 
@@ -622,6 +742,7 @@ public sealed partial class ClaudeAssistantBackend : IAssistantBackend, IAssista
                 Persist();
                 int count = run.Workspace?.Changes().Count ?? 0;
                 run.Add("info", count == 0 ? "Claude has answered; no files changed." : $"Claude proposes changes to {count} file(s). Nothing is changed in the project before you accept.");
+                Note(run);
                 break;
         }
     }
@@ -644,6 +765,9 @@ public sealed partial class ClaudeAssistantBackend : IAssistantBackend, IAssista
 
         public string Prompt { get; } = prompt;
 
+        /// <summary>Gets what the list of conversations keeps of it.</summary>
+        public AssistantPast Past { get; init; } = new();
+
         public AssistantNoteNames Names { get; } = new();
 
         public string Kind { get; set; } = "do";
@@ -659,6 +783,8 @@ public sealed partial class ClaudeAssistantBackend : IAssistantBackend, IAssista
         public AssistantWorkspace? Workspace { get; set; }
 
         public ClaudeProcess? Process { get; set; }
+
+        public ClaudeOptions? Given { get; set; }   // what the program was started with
 
         public SemaphoreSlim Writing { get; } = new(1, 1);
 
@@ -680,8 +806,8 @@ public sealed partial class ClaudeAssistantBackend : IAssistantBackend, IAssista
             lock (gate)
             {
                 return new SavedAssistantSession(
-                    Id, Prompt, Session, Kind == "koda" ? "koda" : "do", Summary, DateTime.UtcNow, [.. lines.TakeLast(AssistantSessionStore.MaxLines)],
-                    Path.TrimEndingDirectorySeparator(project));
+                    Id, Prompt, Session, Kind == "koda" ? "koda" : "do", Summary, Past.Updated, [.. lines.TakeLast(AssistantSessionStore.MaxLines)],
+                    Path.TrimEndingDirectorySeparator(project), Browser: Given?.Browser == true);
             }
         }
 
@@ -689,15 +815,32 @@ public sealed partial class ClaudeAssistantBackend : IAssistantBackend, IAssista
 
         public void SetStatus(string status) => Status = status;
 
-        public void Add(string kind, string text)
+        public void Add(string kind, string text, string step = "", string detail = "")
         {
-            lock (gate) lines.Add(new AssistantLine(++seq, kind, text));
+            lock (gate)
+            {
+                lines.Add(new AssistantLine(++seq, kind, text) { At = DateTime.UtcNow, Step = step, Detail = detail });
+                Past.Heard(lines[^1]);
+            }
+        }
+
+        public void Restore(IEnumerable<AssistantLine> saved)
+        {
+            lock (gate)
+            {
+                foreach (AssistantLine line in saved) lines.Add(line with { Seq = ++seq });
+            }
+        }
+
+        public AssistantRecord Record()
+        {
+            lock (gate) return Past.Record(Id, Prompt, Status, [.. lines.TakeLast(AssistantSessionStore.MaxLines)]);
         }
 
         public AssistantTask Snapshot(long since)
         {
             string status = Status;
-            IReadOnlyList<AssistantChange> changes = status == "ready" && Workspace is { } copy ? copy.Changes() : [];
+            IReadOnlyList<AssistantChange> changes = status is "ready" or "interrupted" && Workspace is { } copy ? copy.Changes() : [];
             lock (gate)
             {
                 return new AssistantTask(

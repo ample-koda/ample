@@ -1,4 +1,6 @@
 using System.Security.Cryptography;
+using System.Text.Json;
+using Ample.Audio.Engine;
 using Ample.Audio.IO;
 using Ample.Playback.Host.Protocol;
 using Ample.Storage.Package;
@@ -65,7 +67,7 @@ public sealed class PreparedSong : IDisposable
 public static partial class PlaybackOpener
 {
     /// <summary>The most entries a package may hold.</summary>
-    public const int MaxEntries = 20000;
+    public const int MaxEntries = TxPackage.MaxEntries;
 
     /// <summary>The most bytes of one entry.</summary>
     public const long MaxEntryBytes = 4L << 30;
@@ -167,6 +169,12 @@ public static partial class PlaybackOpener
             {
                 token.ThrowIfCancellationRequested();
                 if (entry.Role == AmpleTx.Roles.Master) continue;   // never played in place of Pulse
+                if (entry.Role == AmpleTx.Roles.PluginSound)
+                {
+                    total += ExtractPluginSound(package, entry, root, seen, MaxTotalBytes - total);
+                    continue;
+                }
+
                 bool isSong = ReferenceEquals(entry, song);
                 if (!isSong && IsLeftOut(entry))
                 {
@@ -191,6 +199,20 @@ public static partial class PlaybackOpener
             DeleteQuietly(stage);
             throw;
         }
+    }
+
+    // the sound of a plugin block goes where the build looks for it (PluginSounds.Find plays it only for the block it was made for); no plugin is started for it. The place
+    // is made from the checked facts of the entry, never from its path
+    private static long ExtractPluginSound(TxPackage package, TxEntry entry, string root, HashSet<string> seen, long totalLeft)
+    {
+        if (PluginSounds.Entry(entry.Info) is not { } said) throw new PlaybackException(WireError.InvalidPackage, $"entry '{entry.Path}' is not a plugin sound as AMPLE writes one");
+        string place = PluginSounds.PathOf(said.Key, said.Role), about = PluginSounds.PrintPathOf(said.PrintName);
+        if (!seen.Add(place)) throw new PlaybackException(WireError.InvalidPackage, $"entry '{entry.Path}' appears twice");
+        string sound = ProjectPath.Resolve(new PhysicalFileSystem(), root, place), print = ProjectPath.Resolve(new PhysicalFileSystem(), root, about);
+        Directory.CreateDirectory(Path.GetDirectoryName(sound)!);
+        long written = Extract(package, entry, sound, totalLeft);
+        if (seen.Add(about)) File.WriteAllText(print, JsonSerializer.Serialize(said.Print));
+        return written;
     }
 
     // packs, external files, plugin settings and compressed entries need the importer; they are not unpacked here

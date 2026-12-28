@@ -1,7 +1,6 @@
 using System.Text.Json.Nodes;
 using Ample.Audio.IO;
 using Ample.Core.Abstractions;
-using Ample.Storage.Projects;
 
 namespace Ample.Server;
 
@@ -38,7 +37,7 @@ internal sealed partial class AiService
     private string? HomeOfLane(string lane) => lane switch { "koda" => KodaHome, "project" => DeviceHome, _ => null };
 
     // which sign-in sits in that home: linking again gives another one in the same folder
-    private string LinkOf(string lane, AiAssistantSettings settings) => lane switch
+    private string LinkOf(string lane, AiProjectSettings settings) => lane switch
     {
         "project" => settings.LinkedAccount + "|" + settings.LinkedAt?.UtcDateTime.Ticks,
         "koda" => KodaLinked ? "linked" : string.Empty,
@@ -51,8 +50,13 @@ internal sealed partial class AiService
     /// </summary>
     private AiPolicy StillAllowed(AiTask task)
     {
-        AiAssistantSettings settings = Settings();
+        AiProjectSettings settings = Settings();
         AiPolicy policy = AiPolicy.Read();
+        if (settings.Acknowledged is null || (task.Mode == "unsafe" && settings.UnsafeAcknowledged is null))
+        {
+            throw new AmpleException("AMP5451", "The risks of the AI assistant have not been acknowledged for this project on this computer.");
+        }
+
         if (settings.Assistant != task.Identity || !policy.CodexEnabled || !policy.AllowsAssistant(task.Identity) || !policy.AllowsMode(task.Mode))
         {
             throw new AmpleException("AMP5450", "The current server policy or project identity no longer allows this assistant session.");

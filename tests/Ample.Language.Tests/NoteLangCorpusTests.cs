@@ -45,6 +45,8 @@ public sealed class NoteLangCorpusTests
         NotePipeline.Context Context(bool lang) => new()
         {
             Tempo = defaults.GetProperty("tempo").GetRawText(),
+            BeatsPerBar = c.TryGetProperty("beatsPerBar", out JsonElement beats) ? beats.GetDecimal() : 4m,
+            AmpleVersion = c.TryGetProperty("version", out JsonElement version) ? version.GetInt32() : AmpleVersions.Current,
             Helpers = lang ? table : null,
             Observations = lang && c.TryGetProperty("features", out _) ? new ObservationSink(level: LogLevel.Trace) : null,
             Clock = () => clock,
@@ -66,6 +68,8 @@ public sealed class NoteLangCorpusTests
             Assert.Equal(plain.Span, result.Span);
         }
 
+        if (c.TryGetProperty("notes", out JsonElement notes)) Assert.Equal(notes.GetString(), result.Notes);
+        if (c.TryGetProperty("span", out JsonElement span)) Assert.Equal(span.GetDecimal() * NotePipeline.Beat, result.Span);
         if (c.TryGetProperty("count", out JsonElement count)) Assert.Equal(count.GetInt32(), result.Notes!.Split(' ').Length);
         if (c.TryGetProperty("dynamic", out JsonElement dynamic)) Assert.Equal(dynamic.GetBoolean(), result.Dynamic);
         if (c.TryGetProperty("tainted", out JsonElement tainted)) Assert.Equal(tainted.GetBoolean(), result.Tainted);

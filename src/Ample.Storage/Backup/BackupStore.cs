@@ -4,6 +4,7 @@ using System.Security.Cryptography;
 using System.Text.Json;
 using Ample.Core.Abstractions;
 using Ample.Storage.Security;
+using Ample.Storage.Takes;
 using Microsoft.Data.Sqlite;
 
 namespace Ample.Storage.Backup;
@@ -25,7 +26,7 @@ public sealed class BackupStore
     private readonly IClock clock;
     private readonly Func<string, long> freeSpace;
 
-    /// <summary>Opens (creating the folders) a store.</summary>
+    /// <summary>Opens a store. Nothing is written: the folders are made by the first backup.</summary>
     /// <param name="targetFolder">The folder.</param>
     /// <param name="clock">The clock.</param>
     /// <param name="freeSpace">Gives the free bytes at a path (the default asks the drive; tests inject their own).</param>
@@ -34,8 +35,6 @@ public sealed class BackupStore
         target = Path.GetFullPath(targetFolder);
         this.clock = clock;
         this.freeSpace = freeSpace ?? (p => new DriveInfo(Path.GetPathRoot(p)!).AvailableFreeSpace);
-        Directory.CreateDirectory(Path.Combine(target, "objects"));
-        Directory.CreateDirectory(Path.Combine(target, "backups"));
     }
 
     /// <summary>Gets the folder of the store.</summary>
@@ -101,6 +100,9 @@ public sealed class BackupStore
 
     private BackupReport CreateCore(string projectRoot, Guid projectId, string projectName, bool includeTakes, bool encrypt, CancellationToken cancellationToken)
     {
+        StorageFolders.EnsureOwn(projectRoot);
+        Directory.CreateDirectory(Path.Combine(target, "objects"));
+        Directory.CreateDirectory(Path.Combine(target, "backups"));
         DataCipher? cipher = encrypt ? ProjectEncryption.CipherFor(projectRoot) : null;
         if (cipher is not null)
         {
@@ -206,10 +208,24 @@ public sealed class BackupStore
     }
 
     /// <summary>Lists the backups, newest first.</summary>
-    public IReadOnlyList<BackupManifest> List() =>
+    public IReadOnlyList<BackupManifest> List() => !Directory.Exists(Path.Combine(target, "backups")) ? [] :
     [
         .. Directory.GetFiles(Path.Combine(target, "backups"), "*.json").Select(f => Read(f)).OrderByDescending(m => m.Created).ThenByDescending(m => m.Id, StringComparer.Ordinal),
     ];
+
+    // the stored files, by the only shape a store gives them: objects/ab/<64 hex digits that begin with ab>. Whatever else stands in the folder is not ours
+    private IEnumerable<(string Hash, FileInfo File)> Objects()
+    {
+        DirectoryInfo objects = new(Path.Combine(target, "objects"));
+        if (!objects.Exists || objects.LinkTarget is not null) yield break;
+        foreach (DirectoryInfo folder in objects.EnumerateDirectories("??").Where(d => d.LinkTarget is null))
+        {
+            foreach (FileInfo file in folder.EnumerateFiles())
+            {
+                if (file.Name.Length == 64 && file.Name.All(char.IsAsciiHexDigitLower) && file.Name.StartsWith(folder.Name, StringComparison.Ordinal)) yield return ("sha256:" + file.Name, file);
+            }
+        }
+    }
 
     /// <summary>Gets a backup by id or unique prefix (or the newest one with <c>latest</c>).</summary>
     /// <exception cref="AmpleException">AMP5303 when there is none.</exception>
@@ -264,9 +280,11 @@ public sealed class BackupStore
     }
 
     /// <summary>Works out what a prune would remove. The last good backup (or, when none was verified, the newest) is never removed.</summary>
+    /// <exception cref="AmpleException">AMP5303 for a folder without a backup: it may be any folder with an "objects" of its own.</exception>
     public PrunePlan PlanPrune(PruneRules rules)
     {
         IReadOnlyList<BackupManifest> all = List();
+        if (all.Count == 0) throw new AmpleException("AMP5303", $"There is no backup in {target}, so there is nothing to prune.");
         HashSet<string> keep = [.. all.Take(Math.Max(1, rules.KeepLast)).Select(m => m.Id)];
         foreach (IGrouping<DateTime, BackupManifest> day in all.GroupBy(m => m.Created.UtcDateTime.Date).OrderByDescending(g => g.Key).Take(rules.KeepDaily))
         {
@@ -276,8 +294,8 @@ public sealed class BackupStore
         keep.Add((LastGood() ?? (all.Count > 0 ? all[0] : null))?.Id ?? string.Empty);
         List<string> remove = [.. all.Where(m => !keep.Contains(m.Id)).Select(m => m.Id)];
         HashSet<string> stillUsed = [.. all.Where(m => keep.Contains(m.Id)).SelectMany(m => m.Entries.Select(e => e.Hash))];
-        List<BackupEntry> freed = [.. all.Where(m => remove.Contains(m.Id)).SelectMany(m => m.Entries).Where(e => !stillUsed.Contains(e.Hash)).DistinctBy(e => e.Hash)];
-        return new PrunePlan(remove, [.. all.Where(m => keep.Contains(m.Id)).Select(m => m.Id)], freed.Count, freed.Sum(e => e.Size));
+        long[] freed = [.. Objects().Where(o => !stillUsed.Contains(o.Hash)).Select(o => o.File.Length)];   // what Prune deletes, also what an interrupted backup left
+        return new PrunePlan(remove, [.. all.Where(m => keep.Contains(m.Id)).Select(m => m.Id)], freed.Length, freed.Sum());
     }
 
     /// <summary>Removes the backups of a plan and the objects nothing else uses.</summary>
@@ -288,17 +306,11 @@ public sealed class BackupStore
             File.Delete(Path.Combine(target, "backups", id + ".json"));
         }
 
+        // a half-written object (.part, a temp file) has another name than an object, so it is never swept
         HashSet<string> used = [.. List().SelectMany(m => m.Entries.Select(e => e.Hash))];
-        // .part and AtomicFile temp files are half-written objects, never garbage to sweep.
-        static bool HalfWritten(string f) => f.EndsWith(".part", StringComparison.Ordinal)
-            || f.EndsWith(Ample.Audio.IO.AtomicFile.TempSuffix, StringComparison.Ordinal);
-        string objects = Path.Combine(target, "objects");
-        foreach (string obj in Directory.EnumerateFiles(objects, "*", SearchOption.AllDirectories).Where(f => !HalfWritten(f)))
+        foreach ((string hash, FileInfo file) in Objects().ToList())
         {
-            if (!used.Contains("sha256:" + Path.GetFileName(obj)))
-            {
-                File.Delete(obj);
-            }
+            if (!used.Contains(hash)) file.Delete();
         }
 
         Dictionary<string, DateTimeOffset> good = Verified();
@@ -331,6 +343,7 @@ public sealed class BackupStore
     /// <summary>Lists what restoring a backup into an existing project would change.</summary>
     public RestorePlan PlanRestoreInPlace(string idOrPrefix, string projectRoot)
     {
+        StorageFolders.EnsureOwn(projectRoot);   // what is not in the backup is moved to a folder in .ample
         BackupManifest m = Get(idOrPrefix);
         List<string> replace = [];
         List<string> add = [];
@@ -461,7 +474,9 @@ public sealed class BackupStore
 
     private static void SnapshotDatabase(string source, string destination)
     {
+        // security-ok: the pages are copied as they are, no query runs, so nothing of the schema does either
         using SqliteConnection from = new(new SqliteConnectionStringBuilder { DataSource = source, Mode = SqliteOpenMode.ReadOnly, Pooling = false }.ToString());
+        // security-ok: a new file of our own
         using SqliteConnection to = new(new SqliteConnectionStringBuilder { DataSource = destination, Mode = SqliteOpenMode.ReadWriteCreate, Pooling = false }.ToString());
         from.Open();
         to.Open();

@@ -26,6 +26,23 @@ public static class BlockTemplates
             }
         }
 
-        return spec.Templates.GetValueOrDefault(block.Type);
+        return Wider(spec.Templates.GetValueOrDefault(block.Type), block);
+    }
+
+    /// <summary>The template of the spec for a block of this type: the one with room for the inputs of a mixer or bus that has more than the template lists.</summary>
+    /// <param name="template">The template of the spec, or null.</param>
+    /// <param name="block">The block.</param>
+    /// <returns>The template.</returns>
+    public static TemplateSpec? Wider(TemplateSpec? template, BlockNode block) => Wider(template, block, 0);
+
+    /// <summary>The template of the spec for a block, with room for at least some inputs more than the block has now (an input that is going to be connected).</summary>
+    /// <param name="template">The template of the spec, or null.</param>
+    /// <param name="block">The block.</param>
+    /// <param name="atLeast">The inputs it needs at least, 1 for audio1.</param>
+    /// <returns>The template.</returns>
+    public static TemplateSpec? Wider(TemplateSpec? template, BlockNode block, int atLeast)
+    {
+        ArgumentNullException.ThrowIfNull(block);
+        return template is { Id: "mixer" or "bus" } && !template.Component ? template.Wide(Math.Max(atLeast, MixChannels.Reach(block))) : template;
     }
 }

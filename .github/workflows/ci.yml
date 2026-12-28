@@ -73,11 +73,15 @@ jobs:
             rest) projects=$(ls tests/*.Tests/*.csproj | grep -v -e Ample.Server.Tests -e Ample.Engine.Tests -e Ample.Audio.Tests -e Ample.Plugins.Tests -e Ample.Serendipity.Tests) ;;
             *) echo "unknown group $GROUP"; exit 2 ;;
           esac
+          red=""
           for project in $projects; do
             [ -f "$project" ] || continue
-            # a .trx per project, so the skip report below can count what did not run and why (#2523)
-            dotnet test "$project" -c Release --nologo --logger trx --results-directory "test-results/$(basename "$project" .csproj)"
+            name="$(basename "$project" .csproj)"
+            # a .trx per project, so the skip report below can count what did not run and why (#2523). A red project does not hide the ones behind it:
+            # the retest note of a release (red_retest in release.yml) can only name what was seen
+            dotnet test "$project" -c Release --nologo --logger trx --results-directory "test-results/$name" || red="$red $name"
           done
+          if [ -n "$red" ]; then echo "::error::Red test projects:$red"; exit 1; fi
       - name: Report the skipped tests
         # a skipped test says why (a Windows-only test here on Linux, a tool that is missing, a measurement that is off); the counts go to the run summary
         if: always() && hashFiles('tools/test-skips.mjs') != ''

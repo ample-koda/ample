@@ -11,6 +11,7 @@ function fadeLength(text, length, rate) {
 
 import { curvePerSample } from './curve-reader.mjs';
 import { barBeats } from './meter.mjs';
+import { renderLength } from './render-limits.mjs';
 import { mathOf } from './sample-math.mjs';
 
 /** tempo and firstBar place a threshold curve (curves step 8) on the song's bars. */
@@ -55,5 +56,5 @@ export function trimAudio(audio, params, tempo = 120, firstBar = 1) {
 export function silenceAudio(params, autoSamples, rate) {
   const text = String(params.length ?? 'auto').replace(/^"|"$/g, '').trim();
   const samples = text && text.toLowerCase() !== 'auto' ? Math.trunc(ms(text, 0) * rate / 1000) : autoSamples;
-  return { sampleRate: rate, channels: [new Float32Array(Math.max(0, samples))] };
+  return { sampleRate: rate, channels: [new Float32Array(renderLength(Math.max(0, samples), 'silence'))] };
 }

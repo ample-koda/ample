@@ -112,7 +112,7 @@ public sealed class ProjectSettingsLayoutTests : IAsyncLifetime
     [Fact]
     public void The_window_has_the_colour_of_its_theme_and_follows_a_change_of_theme_while_it_is_open() => WpfThread.Run(() =>
     {
-        // a theme is applied once at the start (Neon is made from Dark in place and cannot be undone), so a change goes from Dark to Neon only
+        // a change goes from Dark to Neon only: Neon is made from Dark in place
         ProjectSettingsWindow window = Opened(small: false);
         try
         {
@@ -120,7 +120,7 @@ public sealed class ProjectSettingsLayoutTests : IAsyncLifetime
             Assert.Equal(ChromeOf(StudioTheme.Current), ColourOf(window.ButtonBar is Border bar ? bar.Background : null));
             Assert.Equal(ColourOf(window.Background), ColourOf((Brush)Application.Current.Resources["Chrome"]));
             if (StudioTheme.Current != StudioTheme.Dark) return;
-            StudioTheme.Apply(Application.Current.Resources, StudioTheme.Neon);
+            using InTheme neon = new(StudioTheme.Neon);   // and back to the dark colours for the checks after this one
             window.UpdateLayout();
             Assert.Equal(ChromeOf(StudioTheme.Neon), ColourOf(window.Background));   // the open window took the new colour
             Assert.Equal(ChromeOf(StudioTheme.Neon), ColourOf(((Border)window.ButtonBar).Background));
@@ -360,16 +360,10 @@ public sealed class ProjectSettingsLayoutTests : IAsyncLifetime
     {
         string dir = Environment.GetEnvironmentVariable("AMPLE_SHOTS_DIR")!;   // ShotFact skips the test when it is not set
         Directory.CreateDirectory(dir);
-        string was = StudioTheme.Current;
-        try
+        foreach (string theme in Themes)
         {
-            foreach (string theme in Themes)
+            using (new InTheme(theme))   // Apply alone does not go back from another theme
             {
-                StudioTheme.Apply(Application.Current.Resources, theme);
-                // Neon is made from Dark in place and cannot be undone: a picture of Dark after Neon would be Neon with a dark title bar
-                Assert.True(
-                    ChromeOf(theme) == ColourOf((Brush)Application.Current.Resources["Chrome"]),
-                    $"This process already holds another theme than {theme}: run this picture test alone (--filter The_window_is_drawn_in_each_theme_scale_and_state).");
                 foreach (double scale in Scales)
                 {
                     foreach (bool open in OpenOrFolded)
@@ -405,10 +399,6 @@ public sealed class ProjectSettingsLayoutTests : IAsyncLifetime
                     }
                 }
             }
-        }
-        finally
-        {
-            StudioTheme.Apply(Application.Current.Resources, was);
         }
     });
 

@@ -55,7 +55,9 @@ test('@audio the window of a long song follows the step buttons and the loop ran
     const { sequencePreviewPlan, renderSequenceChannels } = await import('/lib/clientside-sequencer.mjs');
     const first = chain.chainState().window.first, buffer = chain.chainBuffer('sq:lane1'), per = 176400;
     if (!buffer || buffer.length !== 28 * per) return { ready: false };
-    const params = flat().nodes.find((n: any) => n.id === 'sq').params;
+    const node = flat().nodes.find((n: any) => n.id === 'sq');
+    const { playedParams } = await import('/lib/ample-steps.mjs');
+    const params = { ...node.params, 'tone-level': playedParams(node, {}, 1)['tone-level'] };   // the level an ample 1 song keeps
     const other = (await renderSequenceChannels(sequencePreviewPlan(params.sequence, params.lanes, 31, 28, 4), params, 44100, 31, 28, per, new AbortController().signal)).lane1.channels[0];
     const got = buffer.getChannelData(0).subarray(0, 26 * per), want = other.subarray((first - 31) * per, (first - 31 + 26) * per);
     let worst = 0, peak = 0;

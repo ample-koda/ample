@@ -14,7 +14,7 @@ internal sealed class ConvolutionRenderer : ExtraEffect
     protected override IReadOnlyList<RenderOutput> Process(RenderRequest r, CancellationToken cancellationToken)
     {
         (short[] left, short[] right, int rate, bool stereo) = Input(r);
-        ConvolutionImpulse impulse = ConvolutionImpulse.Load(r.ProjectRoot, r.Block, r.AmpleRoot, name => Text(r, name), rate, SampleMath.Of(r), ProjectFileWhere.Of(r));
+        ConvolutionImpulse impulse = ConvolutionImpulse.Load(r.ProjectRoot, r.Block, r.AmpleRoot, name => Text(r, name), rate, SampleMath.Of(r), ProjectFileWhere.Of(r), cancellationToken);
         if (impulse.Passes)
         {
             return Out(Encode(left, right, rate, stereo));
@@ -34,7 +34,7 @@ internal sealed class ConvolutionRenderer : ExtraEffect
     protected override IReadOnlyList<RenderOutput> ProcessFloat(RenderRequest r, CancellationToken cancellationToken)
     {
         (double[] left, double[] right, int rate, bool stereo) = ScaledInput(r);
-        ConvolutionImpulse impulse = ConvolutionImpulse.Load(r.ProjectRoot, r.Block, r.AmpleRoot, name => Text(r, name), rate, SampleMath.Of(r), ProjectFileWhere.Of(r));
+        ConvolutionImpulse impulse = ConvolutionImpulse.Load(r.ProjectRoot, r.Block, r.AmpleRoot, name => Text(r, name), rate, SampleMath.Of(r), ProjectFileWhere.Of(r), cancellationToken);
         if (impulse.Passes)
         {
             return Out(EncodeScaled(left, right, rate, stereo));
@@ -178,9 +178,11 @@ public sealed class ConvolutionImpulse
     /// <param name="rate">The rate of the input.</param>
     /// <param name="math">The maths of the block (#2707): its level and the FFTs of the response and of every block.</param>
     /// <param name="where">Whether the AMP5350 text may name folders, and the song's folder.</param>
+    /// <param name="token">Ends the decoder of a file that is no WAV.</param>
     /// <returns>The impulse.</returns>
     /// <exception cref="AmpleException">AMP5350 when the response is missing or cannot be read.</exception>
-    public static ConvolutionImpulse Load(string? projectRoot, BlockNode block, string? ampleRoot, Func<string, string> text, int rate, SampleMath math, ProjectFileWhere? where = null)
+    public static ConvolutionImpulse Load(string? projectRoot, BlockNode block, string? ampleRoot, Func<string, string> text, int rate, SampleMath math, ProjectFileWhere? where = null,
+        CancellationToken token = default)
     {
         ArgumentNullException.ThrowIfNull(block);
         ArgumentNullException.ThrowIfNull(text);
@@ -199,7 +201,7 @@ public sealed class ConvolutionImpulse
         short[] impulse;
         try
         {
-            impulse = SampleSet.ReadWav(AudioFile.ReadWav(path), readRate);
+            impulse = SampleSet.ReadWav(AudioFile.ReadWav(path, token), readRate);
         }
         catch (InvalidDataException ex)
         {

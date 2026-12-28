@@ -25,12 +25,12 @@ public sealed class ReleaseBuildUiTests(ReleaseBuild release) : IClassFixture<Re
         UiAssert.True(!pulse.IsOffscreen && pulse.BoundingRectangle.Width > 0, "the Pulse segment is hidden" + studio.Dump());
         UiAssert.True(pulse.IsEnabled, "the Pulse segment is greyed");
 
-        studio.Menu("Play", "Mode: Pulse");   // as a click on the segment (the Toggle pattern raises no Click)
+        studio.Menu("Play", "Play mode", "Pulse");   // as a click on the segment (the Toggle pattern raises no Click)
         PulseIsOn(studio, pulse);
 
-        studio.Menu("Play", "Mode: Build");
-        studio.Menu("Play", "Next mode");
-        studio.Menu("Play", "Next mode");   // Build, Fuse, Pulse
+        studio.Menu("Play", "Play mode", "Build");
+        studio.Menu("Play", "Play mode", "Next mode");
+        studio.Menu("Play", "Play mode", "Next mode");   // Build, Fuse, Pulse
         PulseIsOn(studio, pulse);
 
         MenuItem play = studio.WaitFor("Play").AsMenuItem();

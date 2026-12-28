@@ -165,12 +165,16 @@ internal sealed class NoteTimeline
     /// <summary>How high a voice sounds, in cents above MIDI note 0, as if its sample were in tune.</summary>
     private int CentsOf(int c, int v)
     {
-        int note = engine.Vi[v + V.Note], c5 = engine.Vi[v + V.C5], written = (note - engine.Vi[v + V.Shift] - 1) * 100;
+        // a fade without instruments takes the note of a voice away while it goes on sounding: the last written note is kept beside it
+        int kept = engine.Vi[v + V.Note], note = kept == 0 ? engine.Vi[v + V.PanNote] : kept;
+        int c5 = engine.Vi[v + V.C5], written = (note - engine.Vi[v + V.Shift] - 1) * 100;
         double now = engine.Vd[c * W.Size + W.Frequency];
         if (engine.Vi[v + V.Length] == 0 || engine.Vi[v + V.Period] == 0 || now <= 0) return Math.Clamp(written, 0, HighestCents);
         double home = engine.Score.TuningOf(engine.Vi[v + V.Instr]) is null
             ? engine.FrequencyOf(engine.PeriodOf(note, engine.Vi[v + V.Fine], c5), 0, c5) / 16
             : c5 * Engine.CentsToRatio((note - 61) * 100);
-        return Math.Clamp(written + (int)Math.Floor(1200 * Logs.Log2(now / home) + 0.5), 0, HighestCents);
+        double ratio = now / home;
+        if (!(ratio > 0) || !double.IsFinite(ratio)) return Math.Clamp(written, 0, HighestCents);
+        return Math.Clamp(written + (int)Math.Floor(1200 * Logs.Log2(ratio) + 0.5), 0, HighestCents);
     }
 }

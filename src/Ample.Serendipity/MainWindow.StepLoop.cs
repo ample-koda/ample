@@ -14,6 +14,7 @@ public partial class MainWindow
 {
     private (SongDocument Doc, string Block)? stepLoop;
     private PatternChoice.Draft? patternLoop;   // PAT: the pattern alone, and the bars that go round; null: the block of a step editor, all of it
+    private bool loopOfWindow;   // the pattern that goes round is the one of the Patterns window, not the one of the rack
     private DispatcherTimer? stepLoopWatch;
     private DispatcherTimer? stepLoopPause;
     private CancellationTokenSource? stepLoopBuild;
@@ -22,14 +23,26 @@ public partial class MainWindow
     private void WireStepLoop(SongDocument doc)
     {
         doc.BlockLoopRequested += block => _ = ToggleStepLoopAsync(doc, block);
-        doc.TextChanged += () =>
+        doc.PatternLoopRequested += block =>
         {
-            if (stepLoop is not { } now || !ReferenceEquals(now.Doc, doc)) return;
-            stepLoopPause ??= NewStepLoopPause();
-            stepLoopPause.Stop();   // a row of quick clicks is built once, after the last
-            stepLoopPause.Start();
+            // fire-and-forget-ok: both say in the status line why a pattern could not be made or played
+            _ = StepLoopIs(doc, block) ? ToggleStepLoopAsync(doc, block) : LoopPatternAsync(doc, block, window: true);
         };
+        doc.PatternShown += _ => { if (ReferenceEquals(doc, ActiveDocument)) ShowPatternSwitch(); };
+        doc.PatternShown += block => { if (patternLoop is not null && StepLoopIs(doc, block)) SwapSoon(); };   // the pattern that is shown is the one that is heard
+        doc.TextChanged += () => { if (stepLoop is { } now && ReferenceEquals(now.Doc, doc)) SwapSoon(); };
     }
+
+    private void SwapSoon()
+    {
+        stepLoopPause ??= NewStepLoopPause();
+        stepLoopPause.Stop();   // a row of quick clicks is built once, after the last
+        stepLoopPause.Start();
+    }
+
+    // the pattern of a block that goes round alone, or null when the block plays what it has in the song
+    private string? PatternAlone(SongDocument doc, string block) =>
+        patternLoop is { } draft && StepLoopIs(doc, block) ? (draft.Pattern.Length > 0 ? draft.Pattern : DrumPatternSet.Main) : null;
 
     private DispatcherTimer NewStepLoopPause()
     {
@@ -71,12 +84,13 @@ public partial class MainWindow
         stepLoopWatch ??= NewStepLoopWatch();
         stepLoopWatch.Start();
         Status.Text = "Playing " + block + " in a loop. A change plays next loop. Loop again or Esc stops it.";
+        _ = SwapStepLoopAsync(doc, block);   // fire-and-forget-ok: it says itself what fails. A change made while the sound was made comes in now
     }
 
     /// <summary>PAT: the pattern of a block goes round. Only that block is made, with that pattern alone, so it plays at once; a step that changes is heard when it comes round.</summary>
-    private async Task LoopPatternAsync(SongDocument doc, string block)
+    private async Task LoopPatternAsync(SongDocument doc, string block, bool window = false)
     {
-        (PatternChoice.Draft? draft, string? why) = PatternDraft(doc, block);
+        (PatternChoice.Draft? draft, string? why) = PatternDraft(doc, block, window);
         if (draft is null)
         {
             Say(why + (why?.EndsWith('.') == true ? string.Empty : "."));
@@ -86,12 +100,20 @@ public partial class MainWindow
         EndStepLoop();
         stepLoop = (doc, block);
         patternLoop = draft;
+        loopOfWindow = window;
         MarkStepLoop(doc, block);
         RefreshTransport();
+        string asked = doc.Text;
         await PlayBlockAsync(doc, block, null, draft.Text);
         if (!StepLoopIs(doc, block)) return;   // stopped or replaced while it was made
         if (!SoloIs(doc, block))
         {
+            if (doc.Text != asked)
+            {
+                await LoopPatternAsync(doc, block, window);   // a step was changed while the first sound was made: that sound is of the pattern before it
+                return;
+            }
+
             EndStepLoop();   // it could not be made or played: the status line says why
             RefreshTransport();
             return;
@@ -103,16 +125,17 @@ public partial class MainWindow
         FollowWithMetronome();
         RefreshTransport();
         Status.Text = $"Playing {(draft.Pattern.Length > 0 ? $"pattern {draft.Pattern} of {block}" : $"the pattern of {block}")} in a loop. You hear a change the next time it repeats.";
+        _ = SwapStepLoopAsync(doc, block);   // fire-and-forget-ok: it says itself what fails. A change made while the sound was opened comes in now
     }
 
     // the pattern alone, from the song as it is now
-    private (PatternChoice.Draft? Made, string? Why) PatternDraft(SongDocument doc, string block)
+    private (PatternChoice.Draft? Made, string? Why) PatternDraft(SongDocument doc, string block, bool window)
     {
         if (session is not { } current) return (null, "Open a song first");
         try
         {
             // the pattern that is open in the rack or the sequencer (Nectar 2), when it is one of this block
-            OpenPattern? open = doc.PatternInRack() is { } shown && shown.Block == block ? shown : null;
+            OpenPattern? open = window ? doc.PatternInWindow(block) : doc.PatternInRack() is { } shown && shown.Block == block ? shown : null;
             return PatternChoice.Of(doc.Text, current.Parse, block, SequenceTextOf(doc, block), open?.Pattern, open?.Bars);
         }
         catch (Exception e) when (e is Ample.Core.Abstractions.AmpleException or IOException or UnauthorizedAccessException)
@@ -160,7 +183,7 @@ public partial class MainWindow
         int bars = 0;
         if (patternLoop is not null)
         {
-            if (PatternDraft(doc, block).Made is not { } draft) return;   // half a line while somebody types: the loop plays on
+            if (PatternDraft(doc, block, loopOfWindow).Made is not { } draft) return;   // half a line while somebody types: the loop plays on
             (patternLoop, text, bars) = (draft, draft.Text, draft.Bars);
         }
 
@@ -233,6 +256,7 @@ public partial class MainWindow
         if (stepLoop is not { } was) return;
         stepLoop = null;
         patternLoop = null;
+        loopOfWindow = false;
         soloAudio.SetLoop(null);
         MarkStepLoop(was.Doc, null);
         RefreshTransport();   // PAT: the Play button stops showing a loop

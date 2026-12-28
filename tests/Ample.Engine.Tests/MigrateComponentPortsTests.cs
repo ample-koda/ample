@@ -65,4 +65,53 @@ public sealed class MigrateComponentPortsTests
             }
         }
     }
+
+    private const string Warm = "ample 4\n\ncomponent koda.fx.warm version 1.0.0 current {\n  input audio: Audio\n  output audio: Audio\n  process {\n    emit audio |> eq(low=3dB)\n  }\n}\n";
+    private const string Head = "composition \"x\" { ample 3  tempo 100  master-seed 1 }\n\nimport \"warm.amplec\"\n\n";
+    private const string Clip = "midi-clip a at 1 for 2 {\n  notes 1:0:1:60:100\n}\n\n";
+    private const string Synth = "synth s at 1 for 2 {\n  from a.notes -> notes\n}\n\n";
+    private const string Use = "koda.fx.warm g {\n  from s.audio -> audio\n}\n\nmaster master {\n  from g.audio -> audio\n}\n";
+
+    // what `ample migrate` writes with the project's files at hand is what the fix of an editor gives once it is chosen: the check knows the imported components
+    [Theory]
+    [InlineData("an instance", Clip + Synth + Use)]
+    [InlineData("a step that asks whether the import ties notes", Clip + "midi-clip b at 1 for 2 {\n  notes a.notes |> repeat(2)\n}\n\n" + Synth + Use)]
+    [InlineData("a step that asks whether the import bends notes", Clip + "bass b at 1 for 2 {\n  from a.notes -> notes\n}\n\n" + Synth + Use)]
+    [InlineData("an old port name on the instance", Clip + "synth s at 1 for 2 {\n  from a.notes -> notes\n}\n\nkoda.fx.warm g {\n  from s.out -> audio\n}\n")]
+    [InlineData("a block with an old reading", Clip + Synth + "eq e {\n  from s.audio -> audio\n  low 3\n}\n\n" + Use)]
+    public void The_fix_of_an_editor_is_the_migration_of_the_command_line_when_a_song_imports_components(string form, string body)
+    {
+        string folder = Directory.CreateTempSubdirectory("ample-migrate-").FullName;
+        try
+        {
+            File.WriteAllText(Path.Combine(folder, "warm.amplec"), Warm);
+            string old = Head + body;
+            using ModuleService service = new(folder, (Ample.Storage.Library.Library?)null);
+            (IReadOnlyList<ComponentDefinition> imported, _) = service.ComponentsForEditors(old, EngineRig.Spec);
+            Assert.NotEmpty(imported);
+            string plan = AmpleMigration.Plan(old, EngineRig.Spec, components: imported).Text;
+            (Fix? fix, string? reason) = AmpleMigration.CheckFix(old, EngineRig.Spec, service.EditorOptions(old, EngineRig.Spec));
+            Assert.True(fix is not null, $"{form}: {reason}");
+            // the replacement of an editor: whole lines, up to the end of the last one it names
+            string[] lines = old.Split('\n');
+            int last = fix.EndLine == 0 ? fix.Line : fix.EndLine;
+            Assert.Equal(plan, string.Join('\n', [.. lines.Take(fix.Line - 1), fix.Text, .. lines.Skip(last)]));
+            Assert.DoesNotContain(Parser.Parse(plan, EngineRig.Spec, service.EditorOptions(plan, EngineRig.Spec)).Diagnostics, d => d.Severity == Severity.Error);
+        }
+        finally
+        {
+            Directory.Delete(folder, true);
+        }
+    }
+
+    // the project's own limits belong to how a song reads: the check of the fix keeps them, so a problem the song had is no new one
+    [Fact]
+    public void The_checked_fix_reads_the_migrated_song_with_the_rules_of_the_project()
+    {
+        ParseOptions options = new() { ProjectCapabilities = new Dictionary<string, string> { ["clock"] = "off" }, ProjectStrict = true };
+        string old = Head.Replace("import \"warm.amplec\"\n\n", string.Empty, StringComparison.Ordinal) + Clip
+            + "midi-clip c at 1 for 1 {\n  notes a.notes |> transpose(currentTime().hour)\n}\n\neq e {\n  low 3\n}\n";
+        (Fix? fix, string? reason) = AmpleMigration.CheckFix(old, EngineRig.Spec, options);
+        Assert.True(fix is not null, reason);
+    }
 }

@@ -1,12 +1,12 @@
 # 11 Versioning and compatibility
 
 ## Spec version
-`../../spec/version.json` holds `specVersion` (`major.minor`) and `status` (`provisional` or `settled`). A song states the language version it was written for on its `composition` line (`ample 3`, the current one); it is required (a song without it has the error `AMP1118`), and `ample migrate` moves an older song to the current version.
+`../../spec/version.json` holds `specVersion` (`major.minor`) and `status` (`provisional` or `settled`). A song states the language version it was written for on its `composition` line (`ample 4`, the current one); it is required (a song without it has the error `AMP1118`), and `ample migrate` moves an older song to the current version.
 
-- **Patch-level** wording fixes do not change the version.
-- **Minor** versions add things in a backward-compatible way (a new template, a new optional parameter, a new diagnostic code).
-- **Major** versions break compatibility and come with a migration note in [CHANGELOG.md](CHANGELOG.md).
-- **Before 1.0** a minor version may break; every break has a migration note and the tool offers `ample migrate` once real songs exist.
+- **The first number is the current `ample N`**: `4.0` belongs to `ample 4`. A new `ample N` comes with a migration note in [CHANGELOG.md](CHANGELOG.md), and `tools/validate-spec.mjs` checks that the two agree.
+- **The second number** goes up for additions that keep every song as it is (a new template, a new optional parameter, a new diagnostic code). It starts at 0 again with a new `ample N`.
+- **Wording** fixes do not change the version.
+- Before `4.0` the two were counted apart: spec `1.1` was used up to and including `ample 3`.
 
 ## What the `ample N` line is for
 Every song (in its composition line), every component file and every module file (on a line of its own) states it; without it the file has the error `AMP1118`.

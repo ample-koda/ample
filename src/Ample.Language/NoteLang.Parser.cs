@@ -40,7 +40,7 @@ public static partial class NotePipeline
             Tok name = Expect(T.Ident, "a type");
             if (Peek()?.Kind != T.Lt) return name.Text;
             p++;
-            string inner = TypeText();
+            string inner = Link(TypeText);
             Expect(T.Gt, "\">\"");
             return name.Text + "<" + inner + ">";
         }

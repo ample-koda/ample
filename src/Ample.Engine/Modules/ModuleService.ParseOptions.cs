@@ -22,7 +22,9 @@ public sealed partial class ModuleService
         ParseOptions options = ProjectOptions(ParseOptions.Editor);
         if (SavedState is null) options.SetShift = SetShifts.Resolver(projectRoot);   // a project folder that is no copy of a pack gets no migration word (SetTuning)
         if (SavedState is null) options.SequenceBends = SequencerBends.Resolver(projectRoot);   // a sequence file without a bent note over a bar line gets none either (TiedBends)
-        options.Preflight = FileChecks(options);
+        if (SavedState is null) options.SfzOffsets = SfzOffsets.Resolver(projectRoot);   // nor a block whose SFZ file moves no key (SfzKeys)
+        options.Preflight = FileChecks(options, spec);
+        options.SongPreflight = CurveChecks(options);
         return WithComponents(options, ComponentsForEditors(songText, spec));
     }
 
@@ -122,12 +124,13 @@ public sealed partial class ModuleService
     public static ParseOptions NoteOptions(Func<string, string?> read) => new() { ReadFile = read, NoteLimit = NotePipeline.HardCap };
 
     // a build: the notes of a pipeline replace the expression, with the limit of a build; ParseExpanded is the only way in
-    private ParseOptions BuildOptions()
+    private ParseOptions BuildOptions(SpecData spec)
     {
         ParseOptions options = ProjectOptions(new ParseOptions());
         options.NoteFlowCache = NoteFlowCache;
         options.MigrationCheck = MigrationCheck;
-        options.Preflight = FileChecks(options);
+        options.Preflight = FileChecks(options, ReadsBlocks ? spec : null);
+        options.SongPreflight = CurveChecks(options);
         options.ApplyNoteFlow = true;
         options.NoteLimit = NotePipeline.DefaultBuildLimit;
         options.MidiSource = ReadMidiNotes;
@@ -160,8 +163,12 @@ public sealed partial class ModuleService
     }
 
     // the checks of the files a block names; none for a saved state, since the files on disk are of another moment
-    private Func<IReadOnlyList<BlockNode>, IReadOnlyList<string>, IReadOnlyList<Diagnostic>>? FileChecks(ParseOptions options) =>
-        SavedState is null ? (blocks, lines) => BlockPreflight.Check(projectRoot, blocks, lines, FilesBehind, options.Cancel) : null;
+    private Func<IReadOnlyList<BlockNode>, IReadOnlyList<string>, IReadOnlyList<Diagnostic>>? FileChecks(ParseOptions options, SpecData? spec = null) =>
+        SavedState is null ? (blocks, lines) => BlockPreflight.Check(projectRoot, blocks, lines, FilesBehind, spec, options.Cancel) : null;
+
+    // the curves the build refuses, asked of the renderers of the build; they may read files too, so none for a saved state
+    private Func<AmpleDocument, SpecData, IReadOnlyList<Diagnostic>>? CurveChecks(ParseOptions options) =>
+        SavedState is null ? (song, spec) => Engine.CurvePreflight.Check(projectRoot, song, spec, options.Cancel) : null;
 
     // a file of the project as text, or null when it is not there or its path leaves the project or names its private folder
     private string? ReadProjectFile(string relative) => FullPath(relative) is { } full ? ProjectText(relative, full) : null;

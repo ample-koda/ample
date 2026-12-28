@@ -125,11 +125,14 @@ public static class Routes
         try
         {
             await File.WriteAllBytesAsync(input, data, cancellationToken).ConfigureAwait(false);
+            long most = PackedAudio.MostBytes(data.LongLength);
+            string limit = most.ToString(System.Globalization.CultureInfo.InvariantCulture);
             // the arguments one by one, no shell and no command line text: the paths are ours (a new temp folder, a fixed file name, an allowed extension)
             string[] arguments =
             [
                 "-y", "-hide_banner", "-loglevel", "error", "-protocol_whitelist", "file", "-i", input,
-                "-vn", "-map_metadata", "-1", "-fflags", "+bitexact", "-flags:a", "+bitexact", "-c:a", "pcm_s16le", output,
+                "-vn", "-map_metadata", "-1", "-fflags", "+bitexact", "-flags:a", "+bitexact", "-c:a", "pcm_s16le", "-fs", limit,
+                output,
             ];
             const string Missing = "Converting this file to WAV needs ffmpeg. Install ffmpeg or set AMPLE_FFMPEG to its executable path.";
             (int exit, _, _) = await Ffmpeg.RunAsync(Ffmpeg.Program(), arguments, Ffmpeg.Limit, "AMP5290", Missing, null, cancellationToken).ConfigureAwait(false);
@@ -138,6 +141,7 @@ public static class Routes
                 throw new AmpleException("AMP5290", "ffmpeg could not decode this audio file.");
             }
 
+            if (new FileInfo(output).Length >= most) throw new AmpleException("AMP5290", PackedAudio.TooMuch("input" + extension, data.LongLength));
             return await File.ReadAllBytesAsync(output, cancellationToken).ConfigureAwait(false);
         }
         finally
@@ -586,6 +590,7 @@ public static class Routes
                 sections = b.Sections.Select(x => new { x.Kind, x.Label, x.Path, parameters = x.Parameters.Select(p => new { p.Name, p.Value, p.Line }) }),
                 b.AmpleVersion,   // a block written in a module or component file: that file's version
                 saturationModel = DistortionVersions.ModelOf(b),   // the 2 -> 3 step leaves a distortion with a model as it is (ample-steps.mjs)
+                openBars = OpenLength.Word.Types.Contains(b.Type) ? b.AutoBars : null,   // a clip or a drum song that says no length and is longer than 8 bars
                 controlRefs = b.ControlRefs.Select(c => new { c.Block, c.Output, c.Parameter }),
                 layout = parsed.Layout.TryGetValue(b.Name, out (int X, int Y) pos) ? new { x = pos.X, y = pos.Y } : null,
             }),
@@ -598,6 +603,8 @@ public static class Routes
                 parsed.Project.MeterNumerator,
                 parsed.Project.MeterDenominator,
                 parsed.Project.BeatsPerBar,
+                parsed.Project.FloatTakes,   // the takes of the song (TakePrecision): the preview of the browser makes its sound in the same precision (web/lib/take-precision.mjs)
+                parsed.Project.FloatAll,
                 timeline = TimelineView(parsed.Project),   // the later tempos and meters, for the clock of the browser (web/lib/song-clock.mjs)
                 timelineBlock = parsed.Project.Timeline?.Block is { } block ? new { open = block.Open, close = block.Close } : null,
                 line = parsed.Project.Line,
@@ -1229,6 +1236,10 @@ public static class Routes
         add("POST", "/api/tx/import/apply", "package", "Makes an editable project of a package: into a project (anyway or convert) or as a new project with a new "
             + "identity. The package is only read; nothing existing is overwritten.",
             true, s is null ? null : async (HttpContext c) => await PackageApi.ImportApply(s, c));
+        add("GET", "/api/tx/import/pending", "package", "The imports of this project that stopped halfway (the program or the computer went down), with whether each can still be finished.",
+            false, s is null ? null : () => PackageApi.ImportPending(s));
+        add("POST", "/api/tx/import/resolve", "package", "Finishes an import that stopped halfway, or takes it back: the files it put in the project go, unless somebody changed them.",
+            true, s is null ? null : async (HttpContext c) => await PackageApi.ImportResolve(s, c));
         add("GET", "/api/ai/context/project", "ai", "Read-only context for an AI task: what the project is, its linked sample-pack catalogs, and a searchable, filterable, paged list of its files.",
             false, s is null ? null : (HttpContext c) => AiApi.ContextProject(s, c));
         add("GET", "/api/ai/context/faer", "ai", "Read-only context for an AI task: independent project Faer routes, aggregate capability "
@@ -1881,7 +1892,10 @@ public static class Routes
 
         List<string> pairs = [];
         string defaults = Path.Combine(s.Root, ".ample", "plugin-settings.json");
-        if (File.Exists(defaults) && JsonNode.Parse(File.ReadAllText(defaults)) is JsonObject all)
+        JsonObject? all = null;
+        try { all = File.Exists(defaults) ? StrictJson.Parse(File.ReadAllText(defaults)) as JsonObject : null; }
+        catch (JsonException) { /* a damaged file: no defaults, as for every other reader */ }
+        if (all is not null)
         {
             foreach ((string plugin, JsonNode? values) in all.OrderBy(p => p.Key, StringComparer.Ordinal))
             {

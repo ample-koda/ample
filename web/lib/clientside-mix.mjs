@@ -10,8 +10,10 @@ import { panGainsQ15 } from './live-pan-auto.mjs';
 import { floatMaster, floatMasterRender } from './float-take.mjs';
 import { floatAll } from './float-all.mjs';
 import { cutTail } from './master-tail.mjs';
-import { channelCurves, channelList, panMoves, sendLevel } from './mix-channels.mjs';
+import { LISTED_INPUTS, channelCurves, channelList, panMoves, sendLevel } from './mix-channels.mjs';
 
+/** The lanes to look at for mutes and solos: the 16 of the template, or more when an input is on a later lane. */
+const lanesOf = (inputs) => inputs.reduce((most, item) => Math.max(most, item.index + 1), LISTED_INPUTS);
 const gain = (text, fallback) => {
   const value = Number.parseInt(String(text ?? '').replace(/dB/gi, '').trim(), 10);
   return Number.isFinite(value) ? Math.max(-60, Math.min(48, value)) : fallback;
@@ -39,7 +41,7 @@ const softLimit = (value) => {
  */
 function floatMixAudio(inputs, options, sampleRate, length, stereo) {
   const levels = channelList(options, 'gain'), pans = channelList(options, 'pan');   // gain2 and pan2 go before the items of the lists
-  const audible = audibleLanes(options, 16), sum = new Float64Array(length), rightSum = stereo ? new Float64Array(length) : null;
+  const audible = audibleLanes(options, lanesOf(inputs)), sum = new Float64Array(length), rightSum = stereo ? new Float64Array(length) : null;
   for (const { audio, index } of inputs) {
     const gain = audible[index] === false ? 0 : gainFromCentiDb(hundredths(levels[index] ?? '0', 0));
     const left = audio.channels[0], right = audio.channels[1] ?? left, n = Math.min(length, left.length);
@@ -91,7 +93,7 @@ export async function mixAudioBuffers(inputs, options, signal) {
     return floatMixAudio(inputs, options, sampleRate, length, sumStereo);
   }
   const count = stereo ? 2 : 1, channels = Array.from({ length: count }, () => new Float32Array(length));
-  const audible = audibleLanes(options, 16);   // mutes and solos of a mixer (a bus has none): silent inputs add nothing, as on the server
+  const audible = audibleLanes(options, lanesOf(inputs));   // mutes and solos of a mixer (a bus has none): silent inputs add nothing, as on the server
   for (let lane = 0; lane < inputs.length; lane++) {
     const { audio, index } = inputs[lane];
     if (audible[index] === false) continue;

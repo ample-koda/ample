@@ -57,18 +57,21 @@ public sealed class PluginInstrumentTests
         using IDisposable open = Ample.Plugins.Standard.PluginApprovals.AllowAllHere();   // these tests are about the sound, not about the approval
         StudioSession? none = null;
         Assert.Null(none);
+        // never the temp root: the render writes .ample/plugin-toolprints into it, and a .ample there made every song below it a project (#3154)
+        string folder = Directory.CreateTempSubdirectory("ample-cat-twice-").FullName;
         BlockNode block = new() { Type = "plugin-instrument", Name = "cat" };
         block.Parameters.Add(new Parameter("preset", "Meow", 0));
         byte[] notes = System.Text.Encoding.UTF8.GetBytes("{\"notes\":[{\"bar\":1,\"pitch\":69,\"beat\":0,\"beats\":2,\"velocity\":100}]}");
         SpecData spec = Ample.Docs.SpecRoot.At(StudioSession.FindAmpleRoot()).LoadSpecData();
         RenderRequest request = new(block, spec.Templates["plugin-instrument"], 44_100, 88_200, 1, 1, new HashSet<int> { 1 },
-            new Dictionary<string, byte[]> { ["notes"] = notes }, 5, Path.GetTempPath());
+            new Dictionary<string, byte[]> { ["notes"] = notes }, 5, folder);
         StandardRenderer renderer = new(cat);
         byte[] first = (await renderer.RenderAsync(request, CancellationToken.None)).Single(o => o.Role == "audio").Data;
         byte[] second = (await renderer.RenderAsync(request, CancellationToken.None)).Single(o => o.Role == "audio").Data;
         Assert.Equal(first, second);
         short[] sound = first.Length > 22 && first[22] == 2 ? StereoWav.Decode(first).Item1.Left : Wav.Decode(first).Item1;
         Assert.InRange(sound.Max(), (short)2000, short.MaxValue);
+        Directory.Delete(folder, recursive: true);
     }
 }
 

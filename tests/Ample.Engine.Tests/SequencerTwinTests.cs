@@ -102,7 +102,7 @@ public sealed class SequencerTwinTests
 
     private static IStreamingInstrument? TwinOf(Built built, string output)
     {
-        BlockNode node = built.Doc.Blocks.Single(b => b.Name == "sq");
+        BlockNode node = AmpleVersions.ForBuild(built.Doc).Blocks.Single(b => b.Name == "sq");   // an older song is played as the build reads it
         int bar = PulseSegmentPlannerTests.Bar, rate = PulseSegmentPlannerTests.Rate;
         StreamTiming timing = new(1, bar, rate, rate, 4, AmpleVersions.Of(built.Doc), false, FloatTake.Is(built.Takes["mix"]));
         return StreamingInstruments.Create(node, EngineRig.Spec.Templates[node.Type], null, timing, Bars, BuildEngine.RenderSeed(built.Doc, node), built.Rig.ProjectRoot, output: output);

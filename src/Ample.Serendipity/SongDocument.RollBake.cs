@@ -35,7 +35,17 @@ public sealed partial class SongDocument
         Button snap = SnapButton();
         DockPanel.SetDock(snap, Dock.Left);
         top.Children.Insert(0, snap);
+        StackPanel strip = RollToolStrip.Make();
+        DockPanel.SetDock(strip, Dock.Left);
+        top.Children.Add(strip);
+        Button tools = ToolsButton(() => view);
+        tools.Margin = new Thickness(8, 0, 0, 0);
+        DockPanel.SetDock(tools, Dock.Left);
+        top.Children.Add(tools);
         host.Children.Add(top);
+        RollOverview overview = new(view) { Margin = new Thickness(0, 0, RowScrollBar.BarWidth, 0) };
+        DockPanel.SetDock(overview, Dock.Top);
+        host.Children.Add(overview);
         DockPanel.SetDock(floatBake, Dock.Top);
         host.Children.Add(floatBake);
         host.Children.Add(DressRoll(view));

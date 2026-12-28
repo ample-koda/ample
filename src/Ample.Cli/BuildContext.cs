@@ -350,7 +350,7 @@ internal sealed class BuildContext : IDisposable
         {
             try
             {
-                JsonNode? root = JsonNode.Parse(File.ReadAllText(r.SettingsFile));
+                JsonNode? root = StrictJson.Parse(File.ReadAllText(r.SettingsFile));
                 if (root is not JsonObject o || o.Any(p => p.Key is not ("files" or "settings"))) throw new AmpleException("AMP5494", "A settings file holds only \"files\" and \"settings\".");
                 if (o["files"] is JsonObject f) foreach (KeyValuePair<string, JsonNode?> p in f) AddFile(p.Key, p.Value?.GetValue<string>() ?? string.Empty);
                 if (o["settings"] is JsonObject s) foreach (KeyValuePair<string, JsonNode?> p in s) AddSetting(p.Key, p.Value?.DeepClone());
@@ -371,7 +371,9 @@ internal sealed class BuildContext : IDisposable
     /// <summary>The project file text with the overrides put in its settings; refused when this AMPLE cannot read the result.</summary>
     public static string Apply(string projectJson, JsonObject overrides)
     {
-        JsonObject root = JsonNode.Parse(projectJson) as JsonObject ?? throw new AmpleException("AMP5494", "project.json is not an object.");
+        JsonObject root;
+        try { root = StrictJson.Parse(projectJson) as JsonObject ?? throw new AmpleException("AMP5494", "project.json is not an object."); }
+        catch (JsonException ex) { throw new AmpleException("AMP5494", $"project.json cannot be read: {ex.Message}"); }
         if (overrides.Count > 0)
         {
             JsonObject settings = root["settings"] as JsonObject ?? [];
@@ -492,8 +494,8 @@ internal sealed class BuildContext : IDisposable
         using (OpenProject created = await ProjectStore.CreateAsync(Fs, new SystemClock(), new GuidV7Generator(), saveTo, Path.GetFileName(saveTo.TrimEnd('/', '\\')), null, token)) { }
         string projectFile = Path.Combine(saveTo, ProjectLayout.AmpleFolder, ProjectLayout.ProjectFile);
         string settingsJson = Ample.Audio.IO.AtomicFile.ReadShared(Path.Combine(stage, ProjectLayout.AmpleFolder, ProjectLayout.ProjectFile));
-        JsonObject made = (JsonObject)JsonNode.Parse(Ample.Audio.IO.AtomicFile.ReadShared(projectFile))!;
-        made["settings"] = (JsonNode.Parse(settingsJson) as JsonObject)?["settings"]?.DeepClone();
+        JsonObject made = (JsonObject)StrictJson.Parse(Ample.Audio.IO.AtomicFile.ReadShared(projectFile))!;
+        made["settings"] = (StrictJson.Parse(settingsJson) as JsonObject)?["settings"]?.DeepClone();
         File.WriteAllText(projectFile, made.ToJsonString(new JsonSerializerOptions { WriteIndented = true }), new UTF8Encoding(false));
         string songTarget = Path.Combine(saveTo, Path.GetFileName(Song));
         File.Copy(Song, songTarget, false);

@@ -43,7 +43,7 @@ test('right-click on a lane name: name it, move it to a free sound, never onto a
   const panel = await openGrid(page, 'rk2', '1:0:1:36:96 1:1:1:38:90');
   const { keys, y } = await rowY(panel, 36);
   await page.mouse.click(keys.x + 160, y, { button: 'right' });
-  await page.locator('#menu').getByText('Name this lane...').click();
+  await page.locator('#menu').getByText('Name this lane…').click();
   await page.locator('dialog[open] input[aria-label="Name of the lane"]').fill('Thump');
   await page.locator('dialog[open] button', { hasText: 'OK' }).click();
   await expect.poll(() => panel.evaluate((d: any) => d.mlsDebug.state.laneNames.get(36))).toBe('Thump');

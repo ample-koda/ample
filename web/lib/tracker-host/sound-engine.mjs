@@ -3,7 +3,8 @@
 import { TrackerPlayer } from '../tracker/index.mjs';
 import { samenessUntil } from '../tracker/playing/sameness.mjs';
 import { placeInNew } from './music.mjs';
-import { OUTPUTS, TrackerRun } from './run.mjs';
+import { SongClock } from '../song-clock.mjs';
+import { OUTPUTS, plansOf, TrackerRun } from './run.mjs';
 
 export const PIECE = 256;
 /** The virtual channels of the keys; those below them are for the notes of a song. */
@@ -186,7 +187,7 @@ const KEEP_EVERY = 60, MOST_KEPT = 32;
  * lead: its first frame is that much after the start of the song, and it is silent before.
  */
 export class TrackerLoopEngine {
-  #rate; #prepared; #run; #loop; #t0; #at; #start = null; #coming = null; #outputs; #piece; #view = new Array(OUTPUTS).fill(null); #lead; #under = false; #kept = []; #farthest = 0;
+  #rate; #prepared; #run; #loop; #t0; #at; #start = null; #coming = null; #outputs; #piece; #view = new Array(OUTPUTS).fill(null); #lead; #under = false; #kept = []; #farthest = new Map();
 
   /** prepared: of prepareTracker; outputs: the numbers of the outputs that are heard (0 the mix, 1 to 8). */
   constructor(rate, prepared, outputs, { from, length, lead = 0 }, t0) {
@@ -198,7 +199,7 @@ export class TrackerLoopEngine {
     this.#at = t0;
     this.#prepared = prepared;
     this.#run = null;
-    if (prepared.plan.open) this.#under = true;
+    if (this.#open) this.#under = true;
     else this.#run = this.#ready(prepared, this.#first);
     this.#piece = outputs.map(() => new Float32Array(2 * PIECE));
   }
@@ -212,6 +213,12 @@ export class TrackerLoopEngine {
     this.#start = { frame, state: run.saveState() };
     return run;
   }
+
+  /** Whether the walk of a plan is not done yet; a block has more than one plan when its placements begin again at other tempos of the song. */
+  get #open() { const { plan, plans } = this.prepared; return Boolean(plan.open) || (plans?.some((p) => p.open) ?? false); }
+
+  // walks the plans that are open so far ahead of a place that it can sound; false when that takes more than so many ticks
+  #ahead(position, ticks) { return this.#run.needsAt(position).every(({ plan, frame }) => !plan.open || plan.open.reach(frame, ticks)); }
 
   /** The place where the loop begins. */
   get #first() { return Math.max(0, this.#loop.from - this.#lead); }
@@ -231,8 +238,8 @@ export class TrackerLoopEngine {
 
   // first to the begin of the loop, whose state is kept, then to where the song is by now
   #step() {
-    const { open } = this.prepared.plan, position = this.#run?.position ?? 0;
-    if (open && !open.stands) { open.reach(0, STEP_TICKS); return; }
+    const open = plansOf(this.prepared).filter((plan) => plan.open), position = this.#run?.position ?? 0, first = open.find((plan) => !plan.open.stands);
+    if (first) { first.open.reach(0, STEP_TICKS); return; }
     this.#run ??= new TrackerRun(this.#prepared);
     const goal = this.#start ? Math.max(0, this.placeAt(this.#at)) : this.#first;
     if (position > goal) this.#back(goal);
@@ -240,26 +247,26 @@ export class TrackerLoopEngine {
       if (position - (this.#kept.at(-1)?.frame ?? 0) >= KEEP_EVERY * this.#rate && this.#kept.length < MOST_KEPT) this.#kept.push({ frame: position, state: this.#run.saveState() });
       // it does not wait for the walk, which another thread does meanwhile; planGrew goes back when the song turns out to end before
       this.#run.advance(Math.min(CATCH_UP, goal - position));
-      this.#farthest = Math.max(this.#farthest, this.#run.player.position);
+      const { player } = this.#run;
+      this.#farthest.set(player.plan, Math.max(this.#farthest.get(player.plan) ?? 0, player.position));
     } else if (!this.#start) this.#start = { frame: goal, state: goal > 0 ? this.#run.saveState() : null };
-    else if (open && !open.reach(position, STEP_TICKS)) return;
-    else if (open && !this.prepared.plan.open) this.planGrew();
+    else if (open.length > 0 && !this.#ahead(position, STEP_TICKS)) return;
+    else if (open.some((plan) => !plan.open)) this.planGrew();
     else {
       this.#under = false;
       this.#seek(this.placeAt(this.#at));
     }
   }
 
-  /** The whole walk of what plays is done. */
+  /** The whole walk of what plays is done, or that of one of its plans. */
   planGrew() {
-    const { plan } = this.prepared;
-    if (this.#run && this.#under && this.#farthest > plan.songFrames) {
+    if (this.#run && this.#under && [...this.#farthest].some(([plan, frame]) => !plan.open && frame > plan.songFrames)) {
       this.#prepared = this.#run.prepared;
       this.#run = this.#start = null;
       this.#kept = [];
-      this.#farthest = 0;
+      this.#farthest.clear();
     }
-    this.#run?.player.planGrew();
+    this.#run?.planGrew();
   }
 
   /** The first frame of the context of a pass through the loop. */
@@ -315,7 +322,7 @@ export class TrackerLoopEngine {
   /** Takes over what may change while it sounds; false when anything else differs. */
   changeValues(prepared) {
     if (prepared.module !== this.prepared.module || !sameButValues(prepared, this.prepared)) return false;
-    if (!this.#run) { this.#prepared = { ...prepared, plan: this.#prepared.plan }; return true; }
+    if (!this.#run) { this.#prepared = { ...prepared, plan: this.#prepared.plan, plans: this.#prepared.plans }; return true; }
     if (!this.#run.takeValues(prepared)) return false;
     this.#coming = null;
     return true;
@@ -342,8 +349,11 @@ export class TrackerLoopEngine {
       this.#at += PIECE;
       return begin;
     }
-    const { open } = this.prepared.plan;
-    if (open) { open.reach(this.#run.position); if (!this.prepared.plan.open) this.planGrew(); }
+    if (this.#open) {
+      const open = plansOf(this.prepared).filter((plan) => plan.open);
+      this.#ahead(this.#run.position);
+      if (open.some((plan) => !plan.open)) this.planGrew();
+    }
     if (this.#coming) this.#catchUp();
     for (let done = 0; done < PIECE;) {
       const c = this.#coming;
@@ -382,6 +392,7 @@ const VALUES = new Set(['controls', 'gain', 'gainText', 'problems', 'warnings'])
 /** Whether two versions of a block differ only in what may change while it sounds. */
 export function sameButValues(a, b) {
   const same = (settings) => ({ ...settings, options: { ...settings.options, mutedChannels: [], soloChannels: [] } });
-  const rest = (p) => JSON.stringify([p.places, Object.entries(same(p.settings)).filter(([name]) => !VALUES.has(name))], (_, v) => (typeof v === 'bigint' ? `${v}n` : v instanceof Map ? [...v] : v));
+  const plain = (_, v) => (typeof v === 'bigint' ? `${v}n` : v instanceof Map ? [...v] : v instanceof SongClock ? v.identity : v);
+  const rest = (p) => JSON.stringify([p.places, Object.entries(same(p.settings)).filter(([name]) => !VALUES.has(name))], plain);
   return rest(a) === rest(b);
 }

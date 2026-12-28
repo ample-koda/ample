@@ -3,7 +3,7 @@
 // The twin of LaunchkeySurface (src/Ample.Serendipity/MidiLive/LaunchkeySurface.cs); both are held to spec-tests/twins/launchkey-surface.json.
 import { drumLook } from './drum-looks.mjs';
 import { restingLines } from './screen-director.mjs';
-import { KNOB_MODE, KNOBS, PADS, PAD_MODE, SCREEN, drumNote, nearestColour, send as message } from './launchkey.mjs';
+import { KNOB_MODE, KNOBS, PADS, PAD_MODE, SCREEN, drumNote, nearestColour, scaleNumber, send as message } from './launchkey.mjs';
 
 const MIDDLE = 64, EDGE = 8;   // where the encoder of a list stands, and how near to its end it goes back there
 export const REST_MS = 400;   // a turn is one change of the song, written when the encoder rests
@@ -25,9 +25,11 @@ const LIGHTS = ['play', 'record', 'up', 'down', 'scene', 'func'];
  * studio: { block(), beatsPerBar(), knobs(page) -> [{ key, title, name, norm, text, steps }] (steps: the choices of a list)
  *   with the pages plugin, mixer and sends, turn(key, norm, final) -> text,
  *   volume(keys) -> null | { name, db, low, high } (of the keys, or of the page), setVolume(keys, db) (the lowest level is silent),
+ *   scale() -> null | { root, scaleId } (of the song; may be left out),
  *   take() -> null | { bars, playing } (a take that waits in the review: Play of the device plays it), toggleTake() -> false when there is nothing to hear,
  *   clips() -> null (the pads are drums) | { lanes: [{ name, clips: [{ id, colour (0xRRGGBB), state }] }], scenes: [{ id, name, state }] } (state: idle, queued, playing, wait, off),
  *   playsOwn() -> whether the keys play their own sound, null without an instrument in the song, swapSound() -> the name of what they play now,
+ *   chosen() -> { name, from, list, place, count } | null (what they play now, in the list the buttons go through; may be left out),
  *   launch(lane, clip), scene(id), stopClips(), chooseBlock(step), moveLoop(edge, steps) -> text | null, setTempo(bpm),
  *   lookOf(note) -> { cell, name, lit, dim } of a pad with a sound or a colour of its own, or null for that of its drum,
  *   mapped(encoder) -> the parameter it has there ({ key, title, name, norm, text }) or null,
@@ -35,7 +37,7 @@ const LIGHTS = ['play', 'record', 'up', 'down', 'scene', 'func'];
  * transport: { playing(), recording(), tempo(), position() in beats, play(), stop(), record(), seek(beats) }
  */
 export function createLaunchkeySurface({ send, now, mini = true, display: first = 'off', screens = null, studio, transport }) {
-  let display = first, connected = false;
+  let display = first, connected = false, sentScale = '';
   let padMode = PAD_MODE.daw, knobMode = KNOB_MODE.plugin;   // what the device chooses when DAW mode starts (p10)
   let shift = false, scenesShown = false, row = 0, firstLane = 0, bank = 0, moment = false;
   let sentDrums = [];   // the lights of the Drum mode; those of the mode for clips are in sentPads
@@ -71,7 +73,8 @@ export function createLaunchkeySurface({ send, now, mini = true, display: first 
   /** A chosen sound; the device covers it while Shift is down, so it comes once more when Shift goes up. */
   function sayChosen(name, again = false) {
     saidInShift = shift;
-    screens?.choice('Instrument', name, again);
+    const chosen = screens?.on ? studio.chosen?.() ?? null : null;
+    screens?.choice('Instrument', chosen?.name ?? name, again, chosen?.from ?? '', chosen ? `${chosen.list} ${chosen.place} / ${chosen.count}` : '');
     if (display === 'text') lines('Instrument', name, '');
   }
   function goOn() {
@@ -317,11 +320,20 @@ export function createLaunchkeySurface({ send, now, mini = true, display: first 
     if (clip) studio.launch(lane.name, clip.id);
   }
 
+  // The scale button and the chords of the device follow the song. Only a change goes out: what the person chooses on the device stays until then, and the scale is never turned on here
+  function tellScale() {
+    const scale = studio.scale?.(), key = scale && `${scale.root}:${scale.scaleId}`;
+    if (!key || key === sentScale) return;
+    sentScale = key;
+    const number = scaleNumber(scale.scaleId);
+    if (number !== null) { send(message.scaleRoot(scale.root)); send(message.scaleType(number)); }
+  }
+
   return {
     /** Takes the device over: DAW mode off and on again (it may still be on after a crash), the Drum mode to this port, and every light. */
     connect() {
       send(message.daw(false)); send(message.daw(true)); send(message.drums(true));
-      padMode = PAD_MODE.daw; knobMode = KNOB_MODE.plugin; saidInShift = false; setShift(false); going = null; held.clear();
+      padMode = PAD_MODE.daw; knobMode = KNOB_MODE.plugin; saidInShift = false; sentScale = ''; setShift(false); going = null; held.clear();
       clips = hasSet(studio.clips()); modeSetAt = null; askAgain = false; repaintAt = null; refreshedAt = now();
       if (!clips) setPadMode(PAD_MODE.drum);
       forgetPads(); sentKnobs = []; mappedAt = []; sentLights = {}; sentText = new Map(); moment = false;
@@ -330,6 +342,7 @@ export function createLaunchkeySurface({ send, now, mini = true, display: first 
       refresh();
       if (stillText()) send(message.show(mini, SCREEN.still));
       send(message.askPadMode()); send(message.askKnobMode());   // the first answer says that the device listens
+      tellScale();
     },
     /** Gives the device back as a plain keyboard; a turn that was not written yet is written. */
     close() {
@@ -361,7 +374,7 @@ export function createLaunchkeySurface({ send, now, mini = true, display: first 
     handle({ type, index = 0, name, value }) {
       if (type === 'pad' && !clips) type = 'drum';   // no clip to start: a hit is never dead
       const answers = (type === 'padMode' && confirms(value)) || (type === 'knobMode' && value === knobMode);   // the device says what it has: nobody touched it
-      if (!answers && (value !== 0 || type === 'knob')) screens?.touch();
+      if (!answers && type !== 'drum' && (value !== 0 || type === 'knob')) screens?.touch();   // a drum says so itself, below
       if (type === 'drum') screens?.strike(index, value > 0, lookAt(index).name);
       if (type === 'drum') { if (value > 0) held.add(index); else held.delete(index); paintDrum(index); return; }
       if (type === 'padMode') { if (!answers) { padMode = value; modeSetAt = null; paintAgain(); if (value === PAD_MODE.drum) screens?.drums(); } }
@@ -393,6 +406,7 @@ export function createLaunchkeySurface({ send, now, mini = true, display: first 
       }
       if (tempo && now() - tempo.at >= REST_MS) { studio.setTempo(tempo.bpm); tempo = null; }
       if (askAgain && now() - (modeSetAt ?? 0) >= MODE_MS) { askAgain = false; modeSetAt = null; send(message.askPadMode()); }
+      tellScale();
       goOn();
       refreshOne();
       refresh();

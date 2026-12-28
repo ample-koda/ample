@@ -83,7 +83,7 @@ public static partial class Formatter
                         viewDepth--;
                     }
 
-                    output.Add(new string(' ', viewDepth * 2) + line);
+                    output.Add(Pad(viewDepth) + line);
                     if (line.EndsWith('{'))
                     {
                         viewDepth++;
@@ -134,7 +134,7 @@ public static partial class Formatter
 
                 if (line[0] == '#')
                 {
-                    output.Add((inBlock ? new string(' ', 2 + (notesDepth + scratchDepth) * 2) : string.Empty) + line);
+                    output.Add((inBlock ? Pad(1 + notesDepth + scratchDepth) : string.Empty) + line);
                     continue;
                 }
 
@@ -150,7 +150,7 @@ public static partial class Formatter
                     if (scratchDepth > 0)
                     {
                         if (line.StartsWith('}')) scratchDepth--;
-                        output.Add(new string(' ', 2 + scratchDepth * 2) + line);
+                        output.Add(Pad(1 + scratchDepth) + line);
                         if (line.EndsWith('{')) scratchDepth++;
                         continue;
                     }
@@ -163,7 +163,7 @@ public static partial class Formatter
                     if (notesDepth > 0)
                     {
                         if (line == "}") notesDepth--;
-                        output.Add(new string(' ', 2 + notesDepth * 2) + line);
+                        output.Add(Pad(1 + notesDepth) + line);
                         if (line == "note {") notesDepth++;
                         continue;
                     }
@@ -195,7 +195,7 @@ public static partial class Formatter
                     if (takesSections && (sectionDepth > 0 || Sections.StartOf(line) is not null))
                     {
                         int depth = sectionDepth - (line.StartsWith('}') ? 1 : 0);
-                        output.Add(new string(' ', 2 + (Math.Max(0, depth) * 2)) + line);
+                        output.Add(Pad(1 + Math.Max(0, depth)) + line);
                         sectionDepth = Math.Max(0, sectionDepth + Braces(line));
                         continue;
                     }
@@ -264,7 +264,11 @@ public static partial class Formatter
     [GeneratedRegex("^(?:helper|component)\\b", RegexOptions.None, matchTimeoutMilliseconds: 2000)]
     private static partial Regex CodeStart();
 
-    private static string Pad(int level) => new(' ', Math.Max(0, level) * 2);
+    // deeper than the note parser lets blocks go (64 levels): the lines stay in order there, only their indent stops growing. Without an end the text grew with
+    // the square of the depth, and a song of 48 KB took gigabytes
+    private const int MaxIndentLevel = 64;
+
+    private static string Pad(int level) => new(' ', Math.Clamp(level, 0, MaxIndentLevel) * 2);
 
     /// <summary>Splits a line of code from its comment: a # that does not stand in a string and does not follow a letter, a digit or an underscore (a
     /// hash of a bake is not a comment).</summary>
@@ -329,7 +333,7 @@ public static partial class Formatter
         }
 
         string text = ConditionSyntax.Parse(code) is { Problem: null } head ? ConditionSyntax.Format(head) : code;
-        if (parens == 0 && !pipeCarry && NotePipeline.FormatObservation(text, Math.Max(0, depth) * 2) is { } observed)
+        if (parens == 0 && !pipeCarry && NotePipeline.FormatObservation(text, Pad(depth).Length) is { } observed)
         {
             for (int i = 0; i < observed.Count; i++)
             {

@@ -151,7 +151,7 @@ public sealed partial class KeyboardPanel
     private readonly DockPanel firstRow = new() { Margin = new Thickness(0, 4, 0, 0) };
     private readonly StackPanel reviewRow = new() { Visibility = Visibility.Collapsed };
     private readonly WrapPanel choices = new() { Margin = new Thickness(0, 4, 0, 0) };
-    private readonly Grid answers = new() { Margin = new Thickness(0, 0, 16, 4) };   // Play take, Keep, Discard take
+    private readonly Grid answers = new() { Margin = new Thickness(0, 4, 16, 4) };   // Play take, Keep, Discard take
     private readonly TakeStrip review = new();
     private readonly TextBlock chosenBars = NeonParts.Label(string.Empty, "Muted", 11);
     private readonly ComboBox quantize = new() { MinWidth = 64, ToolTip = "The grid the notes go to; Off is as played" };
@@ -161,6 +161,7 @@ public sealed partial class KeyboardPanel
     private readonly ComboBox layer = new() { MinWidth = 90, ToolTip = "The laps of the loop: all of them, or one" };
     private readonly ComboBox sound = new() { MinWidth = 110, ToolTip = "With its sound: the clip plays what the keys played. Clip only: the notes" };
     private readonly WrapPanel askRow = new() { Margin = new Thickness(0, 4, 0, 0), Visibility = Visibility.Collapsed };
+    private readonly Flyout moreButton;
     private string? connect;   // what was chosen for the take in the review; null: the setting decides, or asks
     private readonly TextBlock playedOn = NeonParts.Label(string.Empty, "Muted", 11);
     private readonly TextBlock willDo = NeonParts.Label(string.Empty, "Text", 12);
@@ -171,6 +172,7 @@ public sealed partial class KeyboardPanel
     private readonly InlineMessage message = new();
     private readonly DispatcherTimer listenTimer = new(DispatcherPriority.Send) { Interval = TimeSpan.FromMilliseconds(5) };
     private TakeListen listen = new((_, _, _) => { });
+    private readonly HeardInputs heardInputs = new();
     private long listenFrom;
     private TakeSession takes = new();
     private bool ownTakes = true;   // the recorder of this panel alone: it stops with the panel
@@ -208,9 +210,15 @@ public sealed partial class KeyboardPanel
     /// <summary>Gets what the review says Keep will do, and what will sound different.</summary>
     internal (string Does, string Differs) KeepLines => (willDo.Text, differs.Text);
 
+    /// <summary>Gets the tips of those lines: their whole text, where they are one row each.</summary>
+    internal string KeepTips => $"{willDo.ToolTip}{Environment.NewLine}{differs.ToolTip}";
+
     /// <summary>Chooses what Keep writes, as the list beside it does.</summary>
     /// <param name="only">True for the clip only.</param>
     internal void ChooseClipOnly(bool only) => sound.SelectedIndex = only ? 1 : 0;
+
+    /// <summary>Gets what the panel says now.</summary>
+    internal string Said => message.Text;
 
     /// <summary>Gets a value indicating whether Keep asked what to write and has no answer yet.</summary>
     internal bool IsAsking => askRow.Visibility == Visibility.Visible;
@@ -300,15 +308,36 @@ public sealed partial class KeyboardPanel
             return string.Empty;
         }
 
-        KeptKnobs turned = new(knobs, takes.CurvesBefore(take, doc)) { Elsewhere = takes.OtherSong(doc) is not null };
-        TakeWritten written = doc.KeepTake(parts, takes.Settings.Replace, WheelRange, takes.WrittenBefore(take, doc), sounds, turned);
+        KeepAsk ask = new(take, doc, doc.Text, parts, knobs, sounds, takes.Settings.Replace, WheelRange, doc.ChosenBlock);
+        if (sounds is not null && doc.FilesOfTake(parts, takes.WrittenBefore(take, doc), sounds) is { } files && (files.Copies.Count > 0 || files.Uses.Count > 0))
+        {
+            // fire-and-forget-ok: it says every failure itself
+            if (!copying) _ = CopyThenKeepAsync(ask, files.Copies, files.Uses);
+            return string.Empty;
+        }
+
+        return Commit(ask);
+    }
+
+    // what Keep was asked to do. The files of another project take a while, and the panel stays usable: what is written is what stood there when Keep was pressed, not what is chosen since
+    private sealed record KeepAsk(
+        Take Take, SongDocument Doc, string Text, IReadOnlyList<KeptPart> Parts, IReadOnlyList<KnobLane> Knobs, TakeSounds? Sounds, bool Replace, double WheelRange, string? Chosen)
+    {
+        public bool Looked { get; init; }   // its files were written and looked at a moment ago
+    }
+
+    private string Commit(KeepAsk ask)
+    {
+        (Take take, SongDocument doc, IReadOnlyList<KeptPart> parts) = (ask.Take, ask.Doc, ask.Parts);
+        KeptKnobs turned = new(ask.Knobs, takes.CurvesBefore(take, doc)) { Elsewhere = takes.OtherSong(doc) is not null };
+        TakeWritten written = doc.KeepTake(parts, ask.Replace, ask.WheelRange, takes.WrittenBefore(take, doc), ask.Sounds, turned, ask.Chosen, looked: ask.Looked);
         if (written.Text is null)
         {
             Say(MessageKind.Error, "The take was not kept: " + (written.Error ?? "the song did not take it.").TrimEnd('.') + ". It is still here.");
             return string.Empty;
         }
 
-        takes.Keep(take, written.Clips, doc, written.Brought, written.Curves);
+        takes.Keep(take, written.Clips, doc, written.Brought, written.Curves, written.Origins);
         CloseReview();
         string clips = string.Join(" and ", written.Clips.Select(c => c.Clip));
         int notes = parts.Sum(p => p.Notes.Count);
@@ -325,6 +354,62 @@ public sealed partial class KeyboardPanel
 
         Say(written.Remarks.Count > 0 ? MessageKind.Warning : MessageKind.Done, text, "Undo", TakeBack, written.Remarks.Count > 0 ? null : UndoTime);
         return written.Clips.Count > 0 ? written.Clips[0].Clip : written.Curves[0].Block;
+    }
+
+    private bool copying;
+
+    /// <summary>Gets the work of a Keep that waits for the files of another project (for a test).</summary>
+    internal Task Copying { get; private set; } = Task.CompletedTask;
+
+    /// <summary>Gets or sets what runs after the files were written and looked at, before the song is (for a test).</summary>
+    internal Action? AfterCopy { get; set; }
+
+    // the files of an instrument of another project, beside the window; then Keep as it was asked
+    private Task CopyThenKeepAsync(KeepAsk ask, IReadOnlyList<BlockFileCopy> copies, IReadOnlyList<BlockFileUse> uses) => Copying = CopyThenCommitAsync(ask, copies, uses);
+
+    private async Task CopyThenCommitAsync(KeepAsk ask, IReadOnlyList<BlockFileCopy> copies, IReadOnlyList<BlockFileUse> uses)
+    {
+        copying = true;
+        IReadOnlyList<string> made = [];
+        bool kept = false;
+        try
+        {
+            if (copies.Count > 0) Say(MessageKind.Info, $"Copying {BlockFileScan.Count(copies)}…");
+            string root = ask.Doc.ProjectRoot;
+            (made, string? error) = await Task.Run(() => TakeFiles.Write(copies, uses, root)).ConfigureAwait(true);
+            AfterCopy?.Invoke();
+            if (error is not null)
+            {
+                Say(MessageKind.Error, $"The take was not kept: {error.TrimEnd('.')}. It is still here.");
+                return;
+            }
+
+            if (!ReferenceEquals(takes.Pending, ask.Take)) return;   // thrown away, or another take is reviewed
+            if (!ReferenceEquals(host.Song(), ask.Doc) || ask.Doc.Text != ask.Text)
+            {
+                string why = ReferenceEquals(host.Song(), ask.Doc) ? "the song changed" : "another song was opened";
+                Say(MessageKind.Warning, $"The take was not kept: {why} while its files were read. It is still here.");
+                return;
+            }
+
+            takes.Files.Wrote(copies);
+            kept = Commit(ask with { Looked = true }).Length > 0;
+            if (kept && copies.Count > 0) ask.Doc.FilesCame(copies);
+        }
+        catch (Exception ex) when (ex is System.IO.IOException or UnauthorizedAccessException or InvalidOperationException or ArgumentException or Ample.Core.Abstractions.AmpleException)
+        {
+            Say(MessageKind.Error, $"The take was not kept: {ex.Message.TrimEnd('.')}. It is still here.");
+        }
+        finally
+        {
+            if (!kept)
+            {
+                BlockFileScan.TakeBack(made);
+                takes.Files.Forget();   // the disk is read again for the next Keep
+            }
+
+            copying = false;
+        }
     }
 
     /// <summary>Throws the take away; for a while, and from the list of takes, it can be taken back.</summary>
@@ -466,8 +551,9 @@ public sealed partial class KeyboardPanel
         choices.Children.Add(Group(NeonParts.Label("Quantize", "Muted", 11), quantize));
         choices.Children.Add(grid);
         choices.Children.Add(Group(sound));
-        // always the three of them on one line: Keep, with the name of a song in it, takes what is left
-        foreach ((StateButton button, GridLength wide) in new[] { (listenButton, GridLength.Auto), (keep, new GridLength(1, GridUnitType.Star)), (discard, GridLength.Auto) })
+        // always the four of them on one line: Keep, with the name of a song in it, takes what is left
+        foreach ((Control button, GridLength wide) in new (Control, GridLength)[]
+            { (listenButton, GridLength.Auto), (keep, new GridLength(1, GridUnitType.Star)), (moreButton, GridLength.Auto), (discard, GridLength.Auto) })
         {
             button.Margin = new Thickness(0, 0, 4, 0);
             Grid.SetColumn(button, answers.ColumnDefinitions.Count);
@@ -475,10 +561,7 @@ public sealed partial class KeyboardPanel
             answers.Children.Add(button);
         }
 
-        choices.Children.Add(answers);
         reviewRow.Margin = new Thickness(0, 4, 0, 0);
-        reviewRow.Children.Add(review);
-        reviewRow.Children.Add(choices);
         askRow.Children.Add(NeonParts.Label(TakeWords.Ask, "Text", 12));
         foreach (string way in TakeWords.Ways)
         {
@@ -488,24 +571,31 @@ public sealed partial class KeyboardPanel
             askRow.Children.Add(answer);
         }
 
-        reviewRow.Children.Add(playedOn);
-        reviewRow.Children.Add(askRow);
-        reviewRow.Children.Add(willDo);
-        reviewRow.Children.Add(differs);
+        // what Keep will do stands right under Keep: it is read before the choices, which may need scrolling
+        foreach (UIElement part in new UIElement[] { review, answers, askRow, willDo, differs, choices, playedOn }) reviewRow.Children.Add(part);
     }
 
-    // in a low panel Keep stands right under the notes, before the choices; what Keep does is read by scrolling
-    private void OrderReview(bool low)
+    // where room is short each line of the plan is one row, with the whole text in its tip
+    private void PlanLines(bool one)
     {
-        int wanted = low ? 0 : choices.Children.Count - 1;
-        if (choices.Children.IndexOf(answers) == wanted) return;
-        choices.Children.Remove(answers);
-        choices.Children.Insert(wanted, answers);
+        foreach (TextBlock line in (ReadOnlySpan<TextBlock>)[willDo, differs])
+        {
+            line.TextWrapping = one ? TextWrapping.NoWrap : TextWrapping.Wrap;
+            line.TextTrimming = one ? TextTrimming.CharacterEllipsis : TextTrimming.None;
+            line.ToolTip = one && line.Text.Length > 0 ? line.Text : null;
+        }
     }
 
-    // the notes whole and the row with Keep, which is right under them in a low panel
-    private double LeastReview(bool low) => !IsReviewing ? 0
-        : low && top.Content is FrameworkElement content ? answers.TranslatePoint(new Point(0, answers.ActualHeight), content).Y : review.ActualHeight + answers.ActualHeight + 16;
+    // the notes, the row with Keep and the lines that say what Keep does
+    private double LeastReview()
+    {
+        if (!IsReviewing || top.Content is not FrameworkElement content) return 0;
+        FrameworkElement last = new FrameworkElement[] { differs, willDo, askRow }.FirstOrDefault(p => p.Visibility == Visibility.Visible) ?? answers;
+        return last.TranslatePoint(new Point(0, last.ActualHeight), content).Y;
+    }
+
+    /// <summary>Gets a value indicating whether what Keep will do, and what will sound different, is on the screen without scrolling.</summary>
+    internal bool PlanIsInView => IsReviewing && LeastReview() <= top.VerticalOffset + top.ViewportHeight + 0.5;
 
     private void Hook()
     {
@@ -709,6 +799,7 @@ public sealed partial class KeyboardPanel
             : TakeWords.Keep([.. parts.Select(p => doc?.PlaceOfTake(p, before, takes.SoundsFor(Connecting(), doc)))], other ? song : null);
         if (keep.Text != words) keep.Text = words;
         keep.IsEnabled = listenButton.IsEnabled = parts.Count + knobs.Count > 0;
+        moreButton.IsEnabled = parts.Count > 0;
         keep.ToolTip = parts.Count + knobs.Count > 0 ? $"{words}{Environment.NewLine}Write the chosen bars into {song}; Undo takes it back" : "Nothing was played in the chosen bars";
         ToolTipService.SetShowOnDisabled(keep, true);
         ShowPlan(doc, parts, before, knobs);
@@ -739,6 +830,7 @@ public sealed partial class KeyboardPanel
         differs.Text = string.Join(" ", plans.Select(p => p.Plan.Differs).OfType<string>().Concat(lost).Distinct());
         willDo.Visibility = willDo.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
         differs.Visibility = differs.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+        Fit();
     }
 
     private static bool CanCurve(Ample.Language.AmpleDocument song, Ample.Language.SpecData spec, KnobLane knob) =>
@@ -770,6 +862,8 @@ public sealed partial class KeyboardPanel
         if (takes.Pending is not { } take) return;
         TakeChoice choice = Choice(whole: false);
         double from = (take.FirstBar + choice.FromBar) * take.BeatsPerBar;
+        listen.Stop();
+        heardInputs.Clear();
         listen.Start(TakeEdit.Keep(take, choice), SongTime.Here(host.Song()?.Parsed, host.Song()?.ChosenBlock)?.Tempo ?? 120, TakeEdit.KeepKnobs(take, choice), from);
         listenFrom = Stopwatch.GetTimestamp();
         StepListening();
@@ -782,10 +876,8 @@ public sealed partial class KeyboardPanel
         Ample.Language.TemplateSpec? template = Ample.Language.BlockTemplates.Of(doc, node, song.Spec);
         if (KnobValues.ListedInput(node, parameter) is { } input)
         {
-            string list = Ample.Language.MixChannels.List(input.Kind);
-            string? all = value is { } level
-                ? KnobValues.ListWith(node, input, level).Value
-                : Ample.Language.CurveTargets.Written(node, list) ?? template?.ParameterSpecs.GetValueOrDefault(list)?.Default;
+            (string list, string? turnedTo) = heardInputs.Hear(node, input, value);
+            string? all = turnedTo ?? Ample.Language.CurveTargets.Written(node, list) ?? template?.ParameterSpecs.GetValueOrDefault(list)?.Default;
             if (all is { Length: > 0 }) chain.PreviewValue(block, list, all);
             return;
         }
@@ -878,7 +970,7 @@ public sealed partial class KeyboardPanel
         return new FieldRow(name, both, tip);
     }
 
-    internal const string KnobMovesTip = "With the song: a knob that is turned during a take becomes a curve";
+    internal const string KnobMovesTip = "With the song: a knob that is turned during a take, or before Capture, becomes a curve";
 
     private static string Latency((double Ms, bool Measured)? known) => known is { } l
         ? string.Create(CultureInfo.InvariantCulture, $"Output latency {l.Ms:0.#} ms ({(l.Measured ? "measured" : "estimated")})") : "Output latency not known";
@@ -907,6 +999,53 @@ public sealed partial class KeyboardPanel
         (button.HorizontalContentAlignment, button.Margin) = (HorizontalAlignment.Left, new Thickness(0, 0, 0, 4));
         button.Click += (_, _) => OpenTake(take);
         return button;
+    }
+
+    // what else can be done with the chosen bars than Keep
+    private StackPanel MakeMore()
+    {
+        StackPanel more = new();
+        void Way(string name, string tip, Action<Take, IReadOnlyList<KeptPart>> run)
+        {
+            Button way = NeonParts.Small(name, name.TrimEnd('…'), tip);
+            (way.HorizontalContentAlignment, way.Margin) = (HorizontalAlignment.Left, new Thickness(0, 0, 0, 4));
+            way.Click += (_, _) =>
+            {
+                moreButton.Shut();
+                if (takes.Pending is { } take) run(take, TakeEdit.Keep(take, Choice(whole: false)));
+            };
+            more.Children.Add(way);
+        }
+
+        if (host.AskMidiFile is not null) Way("Export to MIDI…", "Writes the chosen bars in a MIDI file; the take stays here", ExportMidi);
+        Way("Copy as clip", "Puts the chosen bars on the clipboard as a midi-clip; the take stays here", Copy);
+        return more;
+    }
+
+    /// <summary>Writes the chosen bars of the take in the review in a MIDI file.</summary>
+    internal void ExportMidi()
+    {
+        if (takes.Pending is { } take) ExportMidi(take, TakeEdit.Keep(take, Choice(whole: false)));
+    }
+
+    private void ExportMidi(Take take, IReadOnlyList<KeptPart> parts)
+    {
+        if (parts.Count == 0 || host.AskMidiFile?.Invoke("take.mid") is not { } file) return;
+        Ample.Language.ProjectInfo? line = host.Song()?.Parsed?.Project;
+        if (take.InSong && line is not null) line = Ample.Language.SongPlaces.From(line, take.FirstBar + Choice(whole: false).FromBar + 1);
+        try
+        {
+            Ample.Audio.IO.AtomicFile.WriteNew(file, MidiExport.Write(MidiExport.Tracks(parts), line, WheelRange), overwrite: true);
+        }
+        catch (Exception exception) when (exception is System.IO.IOException or UnauthorizedAccessException or Ample.Audio.Midi.SmfFormatException)
+        {
+            Say(MessageKind.Error, "Not exported: " + exception.Message.TrimEnd('.') + ". The take is still here.");
+            return;
+        }
+
+        bool pressed = parts.Any(p => p.Notes.Any(n => n.Marks.Length > 0));
+        string left = pressed ? " The pressure is not in the file." : string.Empty;
+        Say(MessageKind.Done, $"{parts.Sum(p => p.Notes.Count)} notes in {System.IO.Path.GetFileName(file)}.{left}", until: UndoTime);
     }
 
     // the notes of a take as a clip, for a song that is not open

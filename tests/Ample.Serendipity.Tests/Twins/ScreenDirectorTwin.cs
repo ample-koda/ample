@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text.Json.Nodes;
+using Ample.Serendipity.MidiLive;
 using Ample.Serendipity.Screens;
 using Ample.Serendipity.Tests.Screens;
 
@@ -16,13 +17,15 @@ public sealed class ScreenDirectorTwin : TwinAdapter
     {
         ["director"] = Director,
         ["pump"] = Pump,
+        ["splashes"] = Splashes,
     };
 
     private static JsonArray Director(JsonObject a)
     {
         long clock = 0;
         FakeFeed feed = new();
-        ScreenDirector director = new(feed, () => clock) { On = !a.Flag("off") };
+        ScreenDirector director = new(feed, () => clock) { On = !a.Flag("off"), Eggs = a.Flag("eggs") };
+        if (a["look"] is { } look) director.Splashes = (_, _) => new(Enum.Parse<SplashLook>(look.GetValue<string>(), true), 0);
         return Play(a, step =>
         {
             string W(int i) => step[i]!.GetValue<string>();
@@ -38,10 +41,20 @@ public sealed class ScreenDirectorTwin : TwinAdapter
                 case "splash": director.Splash(W(1), W(2), W(3)); break;
                 case "taken": director.Taken(step[1]!.GetValue<int>()); break;
                 case "touch": director.Touch(); break;
+                case "key": director.Key(step[1]!.GetValue<int>()); break;
                 case "held":
                     director.Held = step[1]!.GetValue<bool>();
                     return string.Create(CultureInfo.InvariantCulture, $"{LaunchkeyTwin.Small(director.Model.Kind)} {director.Model.Fresh} {director.Model.Over}");
-                case "choice": director.Choice(W(1), W(2), step.Count > 3 && step[3]!.GetValue<bool>()); break;
+                case "choice":
+                    director.Choice(W(1), W(2), step.Count > 3 && step[3]!.GetValue<bool>(), step.Count > 4 ? W(4) : string.Empty, step.Count > 5 ? W(5) : string.Empty);
+                    break;
+                case "scrolls":
+                    director.Scrolls = step[1]!.GetValue<bool>();
+                    return string.Empty;
+                case "since":
+                    ScreenModel seen = director.Model;
+                    string stage = seen.Stage == LiveStage.NoEffects ? "noEffects" : LaunchkeyTwin.Small(seen.Stage), place = seen.Place.Length > 0 ? " " + seen.Place : string.Empty;
+                    return string.Create(CultureInfo.InvariantCulture, $"{seen.TitleSince} {seen.NameSince} {seen.ValueSince} {stage}{place}");
                 case "knob": director.Knob(W(1), W(2), W(3), TwinVectors.Number(step[4]!), [], string.Empty); break;
                 case "place": director.Place(W(1), W(2), W(3)); break;
                 case "message": director.Message(W(1), W(2), W(3)); break;
@@ -52,6 +65,7 @@ public sealed class ScreenDirectorTwin : TwinAdapter
             ScreenModel m = director.Model;
             string more = m.Kind switch
             {
+                ScreenKind.Splash when m.Look != SplashLook.Logo => " " + SplashLooks.IdOf(m.Look),
                 ScreenKind.Count => " " + m.Count.ToString(CultureInfo.InvariantCulture),
                 ScreenKind.Record => " " + Math.Round(m.Length, 2).ToString(CultureInfo.InvariantCulture),
                 ScreenKind.Drums => string.Create(CultureInfo.InvariantCulture, $" {m.Name} {m.Lit}"),
@@ -69,6 +83,7 @@ public sealed class ScreenDirectorTwin : TwinAdapter
             case "block": feed.Block = value?.GetValue<string>(); break;
             case "song": feed.Song = value?.GetValue<string>(); break;
             case "sound": feed.Sound = value?.GetValue<string>(); break;
+            case "stage": feed.Stage = Enum.Parse<LiveStage>(value!.GetValue<string>(), true); break;
             case "tempo": feed.Tempo = TwinVectors.Number(value!); break;
             case "playing": feed.Playing = value!.GetValue<bool>(); break;
             case "recording": feed.Recording = value!.GetValue<bool>(); break;
@@ -77,6 +92,42 @@ public sealed class ScreenDirectorTwin : TwinAdapter
             case "plays": feed.Plays = [.. value!.AsArray().Select(v => v!.GetValue<string>())]; break;
             default: throw new ArgumentException("no field " + name);
         }
+    }
+
+    private static JsonArray Splashes(JsonObject a)
+    {
+        DateTime clock = default;
+        int dice = 0;
+        DisplaySettings settings = new();
+        foreach ((string name, JsonNode? value) in a["settings"]?.AsObject() ?? [])
+        {
+            switch (name)
+            {
+                case "splash": settings.Splash = value!.GetValue<string>(); break;
+                case "easterEggs": settings.EasterEggs = value!.GetValue<bool>(); break;
+                case "starts": settings.Starts = value!.GetValue<int>(); break;
+                case "lastSplash": settings.LastSplash = value!.GetValue<string>(); break;
+                default: throw new ArgumentException("no setting " + name);
+            }
+        }
+
+        SplashChooser chooser = new(settings, () => clock, _ => dice);
+        return Play(a, step =>
+        {
+            string shown = string.Empty;
+            switch (step[0]!.GetValue<string>())
+            {
+                case "start": chooser.CountStart(); break;
+                case "at": clock = DateTime.Parse(step[1]!.GetValue<string>(), CultureInfo.InvariantCulture); break;
+                default:
+                    dice = step.Count > 3 ? step[3]!.GetValue<int>() : 0;
+                    (SplashLook look, int count) = chooser.Next(step[1]!.GetValue<bool>(), step[2]!.GetValue<bool>());
+                    shown = string.Create(CultureInfo.InvariantCulture, $"{SplashLooks.IdOf(look)} {count} ");
+                    break;
+            }
+
+            return string.Create(CultureInfo.InvariantCulture, $"{shown}{settings.Starts} {settings.LastSplash}|{settings.LastNight}");
+        });
     }
 
     private static JsonArray Pump(JsonObject a)
@@ -95,6 +146,7 @@ public sealed class ScreenDirectorTwin : TwinAdapter
                     if (step.Count > 2) (named.Fresh, named.Over) = (step[2]!.GetValue<int>(), step[3]!.GetValue<int>());
                     pump.Show(named, ScreenContent.Picture, default);
                     return string.Empty;
+                case "scroll": pump.Show(new() { Kind = ScreenKind.Choice, Name = step[1]!.GetValue<string>(), Scrolls = true }, ScreenContent.Picture, default); return string.Empty;
                 case "none": pump.Show(new(), ScreenContent.None, default); return string.Empty;
                 case "ready": screen.Answer(); return string.Empty;
                 case "gone": screen.Gone = true; return string.Empty;

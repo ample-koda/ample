@@ -1,5 +1,10 @@
 <Project DefaultTargets="Build">
   <!-- The MSBuild base that the Visual Studio project system (CPS) expects; AMPLE's own Build, Clean and Rebuild come last (Ample.targets). -->
+  <!-- an AMPLE project has no build files of its own: a Directory.Build.props or Directory.Build.targets that came with the songs is not read -->
+  <PropertyGroup>
+    <ImportDirectoryBuildProps>false</ImportDirectoryBuildProps>
+    <ImportDirectoryBuildTargets>false</ImportDirectoryBuildTargets>
+  </PropertyGroup>
   <Import Project="$(MSBuildExtensionsPath)\$(MSBuildToolsVersion)\Microsoft.Common.props" Condition="Exists('$(MSBuildExtensionsPath)\$(MSBuildToolsVersion)\Microsoft.Common.props')" />
   <ItemGroup Label="ProjectConfigurations">
     <ProjectConfiguration Include="Debug|AnyCPU">

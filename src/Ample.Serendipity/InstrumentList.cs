@@ -63,11 +63,12 @@ internal sealed class InstrumentList : ScrollViewer
     /// <param name="blocks">The blocks, in the order of the song.</param>
     /// <param name="current">The block that plays, or null for the own sound.</param>
     /// <param name="own">The name of the own sound.</param>
-    public void Show(IReadOnlyList<KeysInstrument> blocks, string? current, string own)
+    /// <param name="isMarked">False while the keys play from a sound set: none of these rows is the one of now.</param>
+    public void Show(IReadOnlyList<KeysInstrument> blocks, string? current, string own, bool isMarked = true)
     {
         ArgumentNullException.ThrowIfNull(blocks);
         bool isBlock = blocks.Any(b => b.Name == current && b.Why is null);   // for one that cannot be played the own sound is heard
-        string now = string.Join('\n', blocks.Select(b => b.Name + " " + b.Type + " " + b.Why)) + "\n\n" + (isBlock ? current : string.Empty) + "\n" + own;
+        string now = string.Join('\n', blocks.Select(b => b.Name + " " + b.Type + " " + b.Why)) + "\n\n" + (isBlock ? current : string.Empty) + "\n" + own + "\n" + isMarked;
         if (now == shown) return;
         shown = now;
         object? focused = Buttons.FirstOrDefault(b => b.IsFocused)?.Tag, before = Buttons.FirstOrDefault(IsCurrent)?.Tag;
@@ -79,8 +80,8 @@ internal sealed class InstrumentList : ScrollViewer
             rows.Children.Add(none);
         }
 
-        foreach (KeysInstrument b in blocks) rows.Children.Add(Row(b.Name, $"{b.Name} ({b.Type})", $"{b.Name} ({b.Type})", isBlock && b.Name == current, b.Why));
-        rows.Children.Add(Row(string.Empty, Own, "General MIDI: " + own, !isBlock));
+        foreach (KeysInstrument b in blocks) rows.Children.Add(Row(b.Name, $"{b.Name} ({b.Type})", $"{b.Name} ({b.Type})", isMarked && isBlock && b.Name == current, b.Why));
+        rows.Children.Add(Row(string.Empty, Own, "General MIDI: " + own, isMarked && !isBlock));
         Button? marked = Buttons.FirstOrDefault(IsCurrent);
         // a button of a device goes through the list: it is followed, unless somebody walked to another row with the arrow keys
         bool moved = !Equals(marked?.Tag, before) && (focused is null || Equals(focused, before));
@@ -96,7 +97,7 @@ internal sealed class InstrumentList : ScrollViewer
     }
 
     /// <summary>Gives the row of now the focus.</summary>
-    public void FocusCurrent() => Give(Buttons.First(IsCurrent));
+    public void FocusCurrent() => Give(Buttons.FirstOrDefault(IsCurrent) ?? Buttons.First());
 
     private void Give(Button row)
     {

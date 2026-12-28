@@ -72,7 +72,8 @@ public static class LineEdits
     /// <param name="context">The language data and the parser.</param>
     /// <param name="source">The type of the source.</param>
     /// <param name="bus">
-    /// The bus it plays into, or null for the mixer of the song (the Playlist names no bus while a mixer has one sound). In a song without a mixer the line is made and not connected.
+    /// The bus it plays into, or null for the mixer nearest to the master, else the bus nearest to it (the Playlist names no bus while a mixer has one sound). Without either the
+    /// line is made; the summary says that it is silent, and why.
     /// </param>
     /// <param name="bars">How many bars the song has.</param>
     /// <returns>The result; the new source is chosen.</returns>
@@ -82,7 +83,9 @@ public static class LineEdits
         if (!steps.Spec.Templates.TryGetValue(source, out TemplateSpec? kind)) return SongEditResult.Refuse($"There is no block type \"{source}\".");
         if (EffectBlocks.AudioOut(kind) is not { } output) return SongEditResult.Refuse($"A {source} has no audio output.");
         (string Name, int Grow)? free = null;
-        bus ??= Console(steps.Doc)?.Name;
+        bool named = bus is not null;
+        (BlockNode? way, bool heard) = named ? (null, true) : WayOut(steps.Doc);
+        bus ??= way?.Name;
         if (bus is not null)
         {
             if (Bus(steps, bus, "bus", "mixer") is not { } target) return SongEditResult.Refuse($"There is no bus \"{bus}\".");
@@ -111,12 +114,22 @@ public static class LineEdits
         steps.Do(d => Edits.Connect(d, steps.Spec, name, output.Name, own, SendEdits.Input(0)));
         if (free is { } input) Plug(steps, own, "audio", bus!, input);
         SongEditResult made = steps.Result(SongSelection.Block(name));
-        return made.Ok && bus is null ? made with { Summary = $"Made {name}. It is not connected yet: the song has no bus for it." } : made;
+        if (!made.Ok || (bus is not null && heard)) return made;
+        string why = bus is not null ? $"It plays into {bus}, but {bus} does not lead to the master yet: connect it to hear the line."
+            : steps.Doc.Blocks.Any(b => b.Type == "bus" && b.Name != own && !b.Skipped)
+                ? "It is not connected yet: no bus of the song leads to the master. Connect one, then route the line to it."
+                : "It is not connected yet: the song has no bus for it.";
+        return made with { Summary = $"Made {name}. {why}" };
     }
 
-    // the mixer a line goes on when nobody names one: the nearest to the master; in a song without a way to the master one that nothing hears comes first
-    private static BlockNode? Console(AmpleDocument doc) => RouteEdits.Targets(doc).FirstOrDefault(b => b.Type == "mixer")
-        ?? doc.Blocks.Where(b => b.Type == "mixer" && !b.Skipped).OrderBy(b => doc.Blocks.Any(r => r.Froms.Any(f => f.Block == b.Name))).FirstOrDefault();
+    // where a line goes when nobody names a bus, and whether the master hears it there: the mixer nearest to the master, else the bus nearest to it (#3227). In a song
+    // without a way to the master a mixer that nothing hears comes first, since that is the outer one (#3229); a loose bus may be the own bus of another line, so it is not taken
+    private static (BlockNode? Block, bool Heard) WayOut(AmpleDocument doc)
+    {
+        IReadOnlyList<BlockNode> heard = RouteEdits.Targets(doc);
+        if (heard.Count > 0) return (heard.FirstOrDefault(b => b.Type == "mixer") ?? heard[0], true);
+        return (doc.Blocks.Where(b => b.Type == "mixer" && !b.Skipped).OrderBy(b => doc.Blocks.Any(r => r.Froms.Any(f => f.Block == b.Name))).FirstOrDefault(), false);
+    }
 
     /// <summary>
     /// Takes a line out of the song: its cables into the buses, mixers, sends and joins of other lines go, then its blocks, each after the blocks that hear it. A block that
@@ -235,7 +248,7 @@ public static class LineEdits
     /// <summary>The free input of a bus, mixer or send: its name, and how many inputs the block must get for it (0: it has them).</summary>
     /// <param name="steps">The edit.</param>
     /// <param name="bus">The bus.</param>
-    /// <returns>The input, or null when every input is taken (16 of a bus or mixer, those of its type for a send).</returns>
+    /// <returns>The input, or null when every input is taken (the most of a bus or mixer, those of its type for a send).</returns>
     internal static (string Name, int Grow)? Free(EditSteps steps, BlockNode bus)
     {
         bool grows = bus.Type is "bus" or "mixer";

@@ -20,6 +20,12 @@ public static class ComponentNesting
     /// <summary>The most components that can be nested below the first one.</summary>
     public const int MaxDepth = 4;
 
+    // calls written inside the arguments of calls: as deep as the brackets of an expression may be (MaxNesting of the note parser)
+    private const int MaxCallNesting = 64;
+
+    // the names of a circle that a message writes out
+    private const int MaxNamed = 32;
+
     private static readonly Regex NamedArg = new(@"^\s*([A-Za-z_][\w-]*)\s*=(?!=)\s*(.*)$", RegexOptions.Singleline, TimeSpan.FromSeconds(1));
 
     /// <summary>The Notes components that a component calls (by the names it writes in its process), each with the default version of the family.</summary>
@@ -30,11 +36,14 @@ public static class ComponentNesting
     {
         ArgumentNullException.ThrowIfNull(d);
         ArgumentNullException.ThrowIfNull(all);
-        Dictionary<string, ComponentDefinition> byName = Families(all);
+        return Callees(d, all, Families(all));
+    }
+
+    private static List<ComponentDefinition> Callees(ComponentDefinition d, IReadOnlyList<ComponentDefinition> all, Dictionary<string, ComponentDefinition> byName)
+    {
         if (byName.Count == 0) return [];
-        Regex call = CallPattern(byName.Keys);
         List<ComponentDefinition> found = [];
-        foreach (Match m in call.Matches(Mask(string.Join('\n', d.ProcessBody))).Cast<Match>())
+        foreach (Match m in Calls(Mask(string.Join('\n', d.ProcessBody)), byName))
         {
             ComponentDefinition target = PickVersion(m, byName, all, d, null);
             if (!found.Contains(target)) found.Add(target);
@@ -50,31 +59,45 @@ public static class ComponentNesting
     {
         ArgumentNullException.ThrowIfNull(all);
         // the same list is asked again for every component that has a call: read it once
-        return Analyses.GetValue(all, list => Read(list));
+        return Analyses.GetValue(all, list => Read(list)).Issues;
     }
 
-    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<IReadOnlyList<ComponentDefinition>, IReadOnlyList<NestIssue>> Analyses = [];
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<IReadOnlyList<ComponentDefinition>, Analysis> Analyses = [];
 
-    private static List<NestIssue> Read(IReadOnlyList<ComponentDefinition> all)
+    // what a list of components says: who calls whom, and the problems with it
+    private sealed record Analysis(Dictionary<ComponentDefinition, IReadOnlyList<ComponentDefinition>> Graph, IReadOnlyList<NestIssue> Issues)
+    {
+        /// <summary>Gets the names of the components that stand in a circle.</summary>
+        public HashSet<string> InCircles { get; } = [.. Issues.Where(i => i.Code == "AMP2247").Select(i => i.Component.Name)];
+
+        /// <summary>Gets who calls a component.</summary>
+        public ILookup<ComponentDefinition, ComponentDefinition> Callers { get; } =
+            Graph.SelectMany(g => g.Value, (g, callee) => (Caller: g.Key, Callee: callee)).ToLookup(c => c.Callee, c => c.Caller);
+    }
+
+    private static Analysis Read(IReadOnlyList<ComponentDefinition> all)
     {
         List<NestIssue> issues = [];
-        Dictionary<ComponentDefinition, IReadOnlyList<ComponentDefinition>> graph = [];
-        foreach (ComponentDefinition d in all.Where(c => !c.IsAudio && c.ProcessLine >= 0)) graph[d] = Callees(d, all);
-        HashSet<ComponentDefinition> reported = [];
-        foreach (ComponentDefinition start in graph.Keys)
+        Dictionary<string, ComponentDefinition> byName = Families(all);
+        Dictionary<ComponentDefinition, IReadOnlyList<ComponentDefinition>> graph = new(ReferenceEqualityComparer.Instance);
+        foreach (ComponentDefinition d in all.Where(c => !c.IsAudio && c.ProcessLine >= 0)) graph[d] = Callees(d, all, byName);
+        HashSet<ComponentDefinition> reported = new(ReferenceEqualityComparer.Instance);
+        // a walk looks at every call once, so a circle through a component it had finished can stay unseen: walk again without the reported ones until none is found.
+        // What is left has no circle, which is what the rewriting of the calls relies on.
+        while (Circles(graph, issues, reported))
         {
-            List<ComponentDefinition> path = [];
-            Walk(start, graph, path, issues, reported);
         }
 
-        foreach (ComponentDefinition d in graph.Keys) issues.AddRange(Unpinned(d, all));
+        HashSet<string> several = SeveralVersions(all);
+        foreach (ComponentDefinition d in graph.Keys) issues.AddRange(Unpinned(d, several, byName));
+        Dictionary<ComponentDefinition, int> depths = Depths(graph, reported);
         foreach (ComponentDefinition d in graph.Keys.Where(k => !reported.Contains(k)))
         {
-            int depth = Depth(d, graph, []);
+            int depth = depths[d];
             if (depth > MaxDepth) issues.Add(new NestIssue(d, "AMP2233", $"{d.Name} calls components that are nested {depth} deep: components are nested at most four deep and never call themselves."));
         }
 
-        return issues;
+        return new Analysis(graph, issues);
     }
 
     /// <summary>The process of a component with every call of another Notes component written as the call of its helper.</summary>
@@ -97,10 +120,9 @@ public static class ComponentNesting
                 issues.Add(new NestIssue(d, "AMP2248", $"{unknown.Groups[1].Value} is not a component that can be called here: is its file imported? The components in sight: {string.Join(", ", byName.Keys.Order(StringComparer.Ordinal).Take(8))}."));
         }
 
-        Regex call = CallPattern(byName.Keys);
-        if (!call.IsMatch(masked)) return d.ProcessBody;
+        if (!Calls(masked, byName).Any()) return d.ProcessBody;
         HashSet<ComponentDefinition> circle = InCircle(d, all);
-        string rewritten = RewriteText(text, d, all, byName, call, circle, issues);
+        string rewritten = RewriteText(text, d, all, byName, circle, issues, 0);
         return [.. rewritten.Split('\n')];
     }
 
@@ -155,15 +177,20 @@ public static class ComponentNesting
         return new string(masked);
     }
 
-    private static string RewriteText(string text, ComponentDefinition owner, IReadOnlyList<ComponentDefinition> all, Dictionary<string, ComponentDefinition> byName, Regex call, HashSet<ComponentDefinition> circle, List<NestIssue>? issues)
+    private static string RewriteText(
+        string text, ComponentDefinition owner, IReadOnlyList<ComponentDefinition> all,
+        Dictionary<string, ComponentDefinition> byName, HashSet<ComponentDefinition> circle, List<NestIssue>? issues, int depth)
     {
+        // calls inside calls deeper than an expression may be: left as they are, the parser of the process then says that it is nested too deeply
+        if (depth > MaxCallNesting) return text;
         StringBuilder sb = new();
         string masked = Mask(text);
         int pos = 0;
         while (true)
         {
-            Match m = call.Match(masked, pos);
-            if (!m.Success)
+            EvaluationAllowance.Read(1 + ((text.Length + sb.Length) / 256));
+            Match? m = Calls(masked, byName, pos).FirstOrDefault();
+            if (m is null)
             {
                 sb.Append(text, pos, text.Length - pos);
                 break;
@@ -181,7 +208,7 @@ public static class ComponentNesting
 
             sb.Append(text, pos, m.Index - pos);
             ComponentDefinition callee = PickVersion(m, byName, all, owner, issues);
-            List<string> args = [.. SplitArgs(masked[(open + 1)..close]).Select(r => RewriteText(text[(open + 1 + r.Start)..(open + 1 + r.End)], owner, all, byName, call, circle, issues))];
+            List<string> args = [.. SplitArgs(masked[(open + 1)..close]).Select(r => RewriteText(text[(open + 1 + r.Start)..(open + 1 + r.End)], owner, all, byName, circle, issues, depth + 1))];
             int original = text[m.Index..(close + 1)].Count(c => c == '\n');
             if (m.Groups["pipe"].Success)
             {
@@ -255,7 +282,12 @@ public static class ComponentNesting
         return text.Length == 0 ? "0" : text;
     }
 
-    private static Dictionary<string, ComponentDefinition> Families(IReadOnlyList<ComponentDefinition> all)
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<IReadOnlyList<ComponentDefinition>, Dictionary<string, ComponentDefinition>> Names = [];
+
+    // asked for every component of the list and for every text that calls one: read once, like the analysis
+    private static Dictionary<string, ComponentDefinition> Families(IReadOnlyList<ComponentDefinition> all) => Names.GetValue(all, list => ReadFamilies(list));
+
+    private static Dictionary<string, ComponentDefinition> ReadFamilies(IReadOnlyList<ComponentDefinition> all)
     {
         Dictionary<string, ComponentDefinition> byName = new(StringComparer.Ordinal);
         foreach (IGrouping<string, ComponentDefinition> family in all.Where(c => !c.IsAudio && c.Name.Length > 0).GroupBy(c => c.Name, StringComparer.Ordinal))
@@ -293,24 +325,49 @@ public static class ComponentNesting
         return pick ?? fallback;
     }
 
+    // the names (as written, or as declared) that have more than one version
+    private static HashSet<string> SeveralVersions(IReadOnlyList<ComponentDefinition> all)
+    {
+        Dictionary<string, string> first = new(StringComparer.Ordinal);
+        HashSet<string> several = new(StringComparer.Ordinal);
+        foreach (ComponentDefinition c in all.Where(c => !c.IsAudio))
+        {
+            string version = c.Version.ToString();
+            foreach (string name in new[] { c.Name, c.DeclaredName })
+                if (!first.TryAdd(name, version) && first[name] != version) several.Add(name);
+        }
+
+        return several;
+    }
+
     /// <summary>The calls of a component that name no version while their family has more than one: a newer version that becomes the default changes what the caller makes.</summary>
-    private static List<NestIssue> Unpinned(ComponentDefinition d, IReadOnlyList<ComponentDefinition> all)
+    private static List<NestIssue> Unpinned(ComponentDefinition d, HashSet<string> several, Dictionary<string, ComponentDefinition> byName)
     {
         List<NestIssue> issues = [];
-        if (d.Seal is not null) return issues;
-        Dictionary<string, ComponentDefinition> byName = Families(all);
-        if (byName.Count == 0) return issues;
-        foreach (Match m in CallPattern(byName.Keys).Matches(Mask(string.Join('\n', d.ProcessBody))).Cast<Match>().Where(x => !x.Groups["ver"].Success))
+        if (d.Seal is not null || byName.Count == 0) return issues;
+        foreach (Match m in Calls(Mask(string.Join('\n', d.ProcessBody)), byName).Where(x => !x.Groups["ver"].Success))
         {
             string name = m.Groups["name"].Value;
-            if (all.Where(c => !c.IsAudio && (c.Name == name || c.DeclaredName == name)).Select(c => c.Version.ToString()).Distinct(StringComparer.Ordinal).Count() > 1)
+            if (several.Contains(name))
                 issues.Add(new NestIssue(d, "AMP2249", $"{d.Name} calls {name} without a version while {name} has more than one: the default version ({byName[name].Version}) is used, and another default later changes what this component makes. Write {name}@{byName[name].Version}(...) to keep it.", Severity.Info));
         }
 
         return issues;
     }
 
-    private static Regex CallPattern(IEnumerable<string> names) => new(@"(?<pipe>\|>\s*)?(?<![\w.\-])(?<name>" + string.Join("|", names.OrderByDescending(n => n.Length).Select(Regex.Escape)) + @")(?:@(?<ver>[0-9^~][\w.\-]*))?\s*\(", RegexOptions.None, TimeSpan.FromSeconds(1));
+    // a call by any name; whether the name is a component is looked up. A pattern with every name in it has to try them all at every place, for every component
+    // (atomic groups: a long word that is no call is given up at once)
+    private static readonly Regex CallShape = new(
+        @"(?<pipe>\|>\s*)?(?<![\w.\-])(?<name>(?>[\w.\-]+))(?:@(?<ver>[0-9^~](?>[\w.\-]*)))?\s*\(", RegexOptions.None, TimeSpan.FromSeconds(1));
+
+    private static IEnumerable<Match> Calls(string masked, Dictionary<string, ComponentDefinition> byName, int from = 0)
+    {
+        for (Match m = CallShape.Match(masked, from); m.Success; m = m.NextMatch())
+        {
+            EvaluationAllowance.Read();
+            if (byName.ContainsKey(m.Groups["name"].Value)) yield return m;
+        }
+    }
 
     private static readonly Regex Starts = new(@"(\bemit\s+|\blet\s+[A-Za-z_][\w-]*\s*=(?!=)\s*)", RegexOptions.None, TimeSpan.FromSeconds(1));
 
@@ -395,61 +452,113 @@ public static class ComponentNesting
         return args;
     }
 
-    private static void Walk(ComponentDefinition node, Dictionary<ComponentDefinition, IReadOnlyList<ComponentDefinition>> graph, List<ComponentDefinition> path, List<NestIssue> issues, HashSet<ComponentDefinition> reported)
+    // one walk over the calls, every component once: a call of a component that is still being walked closes a circle. Says whether it reported one.
+    private static bool Circles(Dictionary<ComponentDefinition, IReadOnlyList<ComponentDefinition>> graph, List<NestIssue> issues, HashSet<ComponentDefinition> reported)
     {
-        int at = path.IndexOf(node);
-        if (at >= 0)
+        int before = reported.Count;
+        HashSet<ComponentDefinition> gone = new(reported, ReferenceEqualityComparer.Instance);
+        Dictionary<ComponentDefinition, int> place = new(ReferenceEqualityComparer.Instance);   // where a component stands on the path, or -1 when it is finished
+        foreach (ComponentDefinition start in graph.Keys.Where(k => !gone.Contains(k)))
         {
-            List<ComponentDefinition> circle = [.. path.Skip(at)];
-            if (circle.Any(reported.Contains)) return;
-            string way = string.Join(" -> ", circle.Append(node).Select(c => c.Name));
-            string text = circle.Count == 1
-                ? $"{node.Name} calls itself ({way}): a component never calls itself."
-                : circle.Count == 2
-                    ? $"{circle[0].Name} calls {circle[1].Name} and {circle[1].Name} calls {circle[0].Name} ({way}): components never call each other in a circle."
-                    : $"These components call each other in a circle: {way}. A component never calls itself, directly or through other components.";
-            foreach (ComponentDefinition c in circle)
+            if (place.ContainsKey(start)) continue;
+            List<(ComponentDefinition Node, int Next)> path = [(start, 0)];
+            place[start] = 0;
+            while (path.Count > 0)
             {
-                reported.Add(c);
-                issues.Add(new NestIssue(c, "AMP2247", text));
-            }
+                EvaluationAllowance.Read();
+                (ComponentDefinition node, int next) = path[^1];
+                if (next >= graph[node].Count)
+                {
+                    place[node] = -1;
+                    path.RemoveAt(path.Count - 1);
+                    continue;
+                }
 
-            return;
+                path[^1] = (node, next + 1);
+                ComponentDefinition callee = graph[node][next];
+                if (gone.Contains(callee) || !graph.ContainsKey(callee)) continue;
+                if (!place.TryGetValue(callee, out int at))
+                {
+                    place[callee] = path.Count;
+                    path.Add((callee, 0));
+                }
+                else if (at >= 0)
+                {
+                    Report([.. path.Skip(at).Select(p => p.Node)], issues, reported);
+                }
+            }
         }
 
-        if (!graph.TryGetValue(node, out IReadOnlyList<ComponentDefinition>? calls)) return;
-        path.Add(node);
-        foreach (ComponentDefinition next in calls) Walk(next, graph, path, issues, reported);
-        path.RemoveAt(path.Count - 1);
+        return reported.Count > before;
     }
 
-    private static int Depth(ComponentDefinition node, Dictionary<ComponentDefinition, IReadOnlyList<ComponentDefinition>> graph, HashSet<ComponentDefinition> seen)
+    private static void Report(List<ComponentDefinition> circle, List<NestIssue> issues, HashSet<ComponentDefinition> reported)
     {
-        if (!seen.Add(node) || !graph.TryGetValue(node, out IReadOnlyList<ComponentDefinition>? calls)) return 0;
-        int deepest = 0;
-        foreach (ComponentDefinition next in calls) deepest = Math.Max(deepest, 1 + Depth(next, graph, seen));
-        seen.Remove(node);
-        return deepest;
+        EvaluationAllowance.Read(circle.Count);
+        if (circle.Any(reported.Contains)) return;
+        // a circle of hundreds is not written out for each of its components
+        IEnumerable<string> names = circle.Count <= MaxNamed
+            ? circle.Append(circle[0]).Select(c => c.Name)
+            : [.. circle.Take(MaxNamed).Select(c => c.Name), $"... ({circle.Count} components)", circle[0].Name];
+        string way = string.Join(" -> ", names);
+        string text = circle.Count == 1
+            ? $"{circle[0].Name} calls itself ({way}): a component never calls itself."
+            : circle.Count == 2
+                ? $"{circle[0].Name} calls {circle[1].Name} and {circle[1].Name} calls {circle[0].Name} ({way}): components never call each other in a circle."
+                : $"These components call each other in a circle: {way}. A component never calls itself, directly or through other components.";
+        foreach (ComponentDefinition c in circle)
+        {
+            reported.Add(c);
+            issues.Add(new NestIssue(c, "AMP2247", text));
+        }
+    }
+
+    // how deep the calls below every component go, each worked out once from the ones it calls (issue 3295); a component in a circle has no depth and counts as one that calls nothing
+    private static Dictionary<ComponentDefinition, int> Depths(Dictionary<ComponentDefinition, IReadOnlyList<ComponentDefinition>> graph, HashSet<ComponentDefinition> circles)
+    {
+        Dictionary<ComponentDefinition, int> depths = new(ReferenceEqualityComparer.Instance);
+        IReadOnlyList<ComponentDefinition> Below(ComponentDefinition d) => !circles.Contains(d) && graph.TryGetValue(d, out IReadOnlyList<ComponentDefinition>? calls) ? calls : [];
+        foreach (ComponentDefinition start in graph.Keys)
+        {
+            Stack<(ComponentDefinition Node, bool Ready)> pending = new([(start, false)]);
+            while (pending.Count > 0)
+            {
+                EvaluationAllowance.Read();
+                (ComponentDefinition node, bool ready) = pending.Pop();
+                if (depths.ContainsKey(node)) continue;
+                IReadOnlyList<ComponentDefinition> calls = Below(node);
+                if (ready || calls.Count == 0)
+                {
+                    depths[node] = calls.Count == 0 ? 0 : 1 + calls.Max(c => depths[c]);
+                    continue;
+                }
+
+                pending.Push((node, true));
+                foreach (ComponentDefinition next in calls.Where(c => !depths.ContainsKey(c))) pending.Push((next, false));
+            }
+        }
+
+        return depths;
     }
 
     /// <summary>The components that stand in a circle with a component, calls to which are left out of its helper (the circle is reported, not run).</summary>
     private static HashSet<ComponentDefinition> InCircle(ComponentDefinition d, IReadOnlyList<ComponentDefinition> all)
     {
+        Analysis analysis = Analyses.GetValue(all, list => Read(list));
         HashSet<ComponentDefinition> circle = [];
-        foreach (NestIssue issue in Analyze(all).Where(i => i.Code == "AMP2247" && (ReferenceEquals(i.Component, d) || i.Component.Name == d.Name)))
+        if (!analysis.InCircles.Contains(d.Name)) return circle;
+        // everything that comes back to d, or to another version of it, through its calls
+        HashSet<ComponentDefinition> back = new(ReferenceEqualityComparer.Instance);
+        Stack<ComponentDefinition> pending = new(all.Where(c => c.Name == d.Name));
+        while (pending.Count > 0)
         {
-            foreach (ComponentDefinition callee in Callees(d, all)) if (Reaches(callee, d, all, [])) circle.Add(callee);
-            _ = issue;
+            ComponentDefinition at = pending.Pop();
+            EvaluationAllowance.Read();
+            if (!back.Add(at)) continue;
+            foreach (ComponentDefinition caller in analysis.Callers[at]) pending.Push(caller);
         }
 
+        circle.UnionWith(Callees(d, all).Where(back.Contains));
         return circle;
-    }
-
-    private static bool Reaches(ComponentDefinition from, ComponentDefinition target, IReadOnlyList<ComponentDefinition> all, HashSet<ComponentDefinition> seen)
-    {
-        if (from.Name == target.Name) return true;
-        if (!seen.Add(from)) return false;
-        foreach (ComponentDefinition next in Callees(from, all)) if (Reaches(next, target, all, seen)) return true;
-        return false;
     }
 }

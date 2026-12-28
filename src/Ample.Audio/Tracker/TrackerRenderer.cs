@@ -55,7 +55,7 @@ internal sealed class TrackerRenderer : IFileDurationPlanner
         List<RenderOutput> outputs = [];
         using (TrackerPluginRack? rack = TrackerPluginHost.Start(r.ProjectRoot, prepared.Loaded, prepared.Settings, live: false, prepared.Plan, warnings, cancellationToken))
         {
-            Sound(r, prepared, rack?.Plugins, wanted, outputs, cancellationToken);
+            Sound(r, prepared, rack, wanted, outputs, cancellationToken);
         }
 
         outputs.AddRange(TrackerOutputs.Data(prepared, wanted, r.FirstBar, LastBar(r) - r.FirstBar + 1, warnings, cancellationToken));
@@ -67,7 +67,7 @@ internal sealed class TrackerRenderer : IFileDurationPlanner
     internal static int LastBar(RenderRequest r) => r.Span?.Bars ?? (r.FirstBar + r.BarCount - 1);
 
     private static void Sound(
-        RenderRequest r, TrackerPrepared prepared, ITrackerPlugins? plugins, IReadOnlySet<string> wanted, List<RenderOutput> outputs, CancellationToken token)
+        RenderRequest r, TrackerPrepared prepared, TrackerPluginRack? rack, IReadOnlySet<string> wanted, List<RenderOutput> outputs, CancellationToken token)
     {
         string[] names = [.. TrackerOutputs.Sounds(prepared.Settings.Routing).Where(wanted.Contains)];
         if (names.Length == 0) return;
@@ -75,7 +75,7 @@ internal sealed class TrackerRenderer : IFileDurationPlanner
         bool floats = InstrumentOut.Floats("tracker", r);
         RenderLimits.CheckOutputs(length, names.Length, floats ? 8 : 4);   // before anything is allocated
         int frames = (int)length;
-        TrackerRun run = new(prepared, plugins);
+        TrackerRun run = new(prepared, rack?.Plugins) { Turns = rack?.Place is { } place ? plan => place(plan.Module, plan, 0) : null };
         long before = (long)(r.FirstBar - 1) * r.SamplesPerBar;
         if (before > 0)
         {
@@ -173,7 +173,7 @@ public static class TrackerOutputs
         if (wanted.Contains("notes") || lanes.Length > 0)
         {
             IReadOnlyList<TrackerNoteEvent> events = TrackerNotes.Events(prepared.Plan, token);
-            IReadOnlyList<TrackerNoteTake.Note> notes = TrackerNoteTake.Of(events, prepared.Places);
+            IReadOnlyList<TrackerNoteTake.Note> notes = TrackerNoteTake.Of(prepared, events, token);
             long from = clock.StartOf(firstBar), to = clock.StartOf(firstBar + bars);
             TrackerNoteTake.Note[] here = [.. notes.Where(n => n.Frame >= from && n.Frame < to)];
             if (wanted.Contains("notes")) outputs.Add(new RenderOutput("notes", TrackerNoteTake.Encode(here, clock, routing.MidiChannelOf)));
@@ -206,7 +206,8 @@ public static class TrackerOutputs
     {
         ArgumentNullException.ThrowIfNull(prepared);
         BlockClock clock = prepared.Settings.Clock;
-        IReadOnlyList<(long Frame, int Value)> steps = TrackerNotes.Controls(prepared.Plan, new TrackerControlSource(Kind(line.Kind), line.A, line.B), token);
+        TrackerControlSource source = new(Kind(line.Kind), line.A, line.B);
+        IReadOnlyList<(long Frame, int Value)> steps = TrackerNotes.Controls(prepared.Plan, source, token);
         long first = clock.StartOf(firstBar);
         int[] values = new int[(int)(((clock.StartOf(firstBar + bars) - first) * ControlCurve.Rate / clock.Rate) + 1)];
         int part = 0, step = -1;
@@ -218,6 +219,7 @@ public static class TrackerOutputs
             {
                 part++;
                 if (prepared.Places.Restart) step = -1;
+                if (prepared.Plans.Count > 0 && part < parts.Count) steps = TrackerNotes.Controls(prepared.PlanOf(part), source, token);
             }
 
             if (part >= parts.Count || frame < parts[part].Start) continue;   // 0 where the block is silent

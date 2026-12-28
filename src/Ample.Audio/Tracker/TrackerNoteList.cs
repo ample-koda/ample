@@ -34,7 +34,7 @@ public static class TrackerNoteList
         long Beats(long frame) => clock.Song is { } song ? (long)Math.Round(song.QuartersAt(frame) * Micro) : (long)((((Int128)frame * quarters * Micro) + (bar / 2)) / bar);
         return
         [
-            .. TrackerNoteTake.Of(TrackerNotes.Events(prepared.Plan, token), prepared.Places)
+            .. TrackerNoteTake.Of(prepared, TrackerNotes.Events(prepared.Plan, token), token)
                 .Where(n => only == 0 || n.First.Channel == only)
                 .Select(n => new SemNote(
                     Beats(n.Frame), Math.Max(1, Beats(n.Frame + n.Frames) - Beats(n.Frame)), n.First.Pitch, n.First.Velocity, -1, 0, 0, n.First.Pan, n.First.Cents, -1, 100, 0, 0, 0)),

@@ -27,10 +27,11 @@ export const BEHAVIOURS = Object.freeze({
   'keys.typing': { values: ['off', 'on'], ample: 'off', nectar: 'on' },
   'take.connect': { values: ['auto', 'ask', 'off'], ample: 'auto', nectar: 'auto' },
   'roll.letters': { values: ['all', 'selection'], ample: 'all', nectar: 'selection' },
-  'roll.gestures': { values: ['plain', 'full'], ample: 'plain', nectar: 'full' },
+  'roll.gestures': { values: ['plain', 'full'], ample: 'full', nectar: 'full' },
   'sound.connect': { values: ['on', 'files', 'off'], ample: 'files', nectar: 'on' },
   'sound.play': { values: ['on', 'off', 'window'], ample: 'window', nectar: 'on' },
   'mixer.mute-right': { values: ['menu', 'solo'], ample: 'menu', nectar: 'solo' },
+  'playlist.view': { values: ['lines', 'tracks'], ample: 'lines', nectar: 'tracks' },
 });
 
 export const knownWorkflow = (id) => (WORKFLOWS.includes(id) ? id : DEFAULT_WORKFLOW);

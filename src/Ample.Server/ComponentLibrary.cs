@@ -30,7 +30,7 @@ internal static partial class ComponentLibrary
 
     private static readonly ConcurrentDictionary<string, Cached> Cache = new(StringComparer.OrdinalIgnoreCase);
 
-    [GeneratedRegex(@"^\s*import\s+""([^""]+)""", RegexOptions.Multiline, matchTimeoutMilliseconds: 1000)]
+    [GeneratedRegex(@"^[ \t]*import\s+""([^""]+)""", RegexOptions.Multiline, matchTimeoutMilliseconds: 1000)]
     private static partial Regex ImportLine();
 
     /// <summary>The .amplec files under a folder, in order, without the folders that start with a dot (.ample, .git, ...): a project can be large and those never hold components.</summary>

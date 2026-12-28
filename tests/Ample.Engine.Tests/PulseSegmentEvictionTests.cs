@@ -9,6 +9,7 @@ namespace Ample.Core.Tests;
 /// bit for bit with Build's take; the frames that had to be made again, the hits and the evictions are printed. Only exactness and the budget are asserted: which policy wins
 /// is a measurement of this song, not a rule.
 /// </summary>
+[Collection("Performance")]   // alone: it takes gigabytes
 public sealed class PulseSegmentEvictionTests(ITestOutputHelper output)
 {
     private const int Bars = 32;

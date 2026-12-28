@@ -41,3 +41,13 @@ export function copyMenuItem(path) {
     ],
   };
 }
+
+/** The same three rows flat, with the names of the plan of a file or folder menu (Copy name, Copy path in the project, Copy full path). */
+export function copyItems(path) {
+  const name = String(path).split('/').filter(Boolean).pop() || path;
+  return [
+    { label: 'Copy name', title: name, fn: () => copyText(name, 'name') },
+    { label: 'Copy path in the project', title: path, fn: () => copyText(path, 'path') },
+    { label: 'Copy full path', title: fullPath(path), fn: () => copyText(fullPath(path), 'full path') },
+  ];
+}

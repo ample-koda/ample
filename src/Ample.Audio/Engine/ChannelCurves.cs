@@ -10,12 +10,16 @@ namespace Ample.Audio.Engine;
 /// </summary>
 public sealed class ChannelCurves
 {
-    private readonly Curve?[] gains = new Curve?[MixChannels.Most + 1];
-    private readonly Curve?[] lefts = new Curve?[MixChannels.Most + 1];
-    private readonly Curve?[] rights = new Curve?[MixChannels.Most + 1];
+    private readonly Curve?[] gains;
+    private readonly Curve?[] lefts;
+    private readonly Curve?[] rights;
 
-    private ChannelCurves()
+    // the arrays are as long as the inputs that are looked at (a mixer of 4 does not hold 512 places)
+    private ChannelCurves(int top)
     {
+        gains = new Curve?[top + 1];
+        lefts = new Curve?[top + 1];
+        rights = new Curve?[top + 1];
     }
 
     /// <summary>Gets a value indicating whether a pan moves: then the mix is stereo.</summary>
@@ -28,21 +32,24 @@ public sealed class ChannelCurves
 
     /// <summary>Whether an input of a block follows a curve.</summary>
     /// <param name="value">Gives a parameter of the block as written, or null.</param>
+    /// <param name="top">The highest input to look at, 1 for audio1; every input a mixer can have by default.</param>
     /// <returns>True when one does.</returns>
-    public static bool Any(Func<string, string?> value) =>
-        Enumerable.Range(1, MixChannels.Most).Any(k => IsCurve(MixChannels.Own(value, "gain", k)) || IsCurve(MixChannels.Own(value, "pan", k)));
+    public static bool Any(Func<string, string?> value, int top = MixChannels.Most) =>
+        Enumerable.Range(1, Math.Min(top, MixChannels.Most)).Any(k => IsCurve(MixChannels.Own(value, "gain", k)) || IsCurve(MixChannels.Own(value, "pan", k)));
 
     /// <summary>Reads the curves of a block; null when no input follows one.</summary>
     /// <param name="value">Gives a parameter of the block as written, or null.</param>
     /// <param name="samplesPerBar">The samples of a bar of the song.</param>
     /// <param name="sampleRate">The rate of the song.</param>
     /// <param name="silent">Whether an input is silent (a mute, or a solo elsewhere): its level curve is left out, so its gain stays 0.</param>
+    /// <param name="top">The highest input to look at (<see cref="MixChannels.Top(BlockNode)"/> of the block); every input a mixer can have by default.</param>
     /// <returns>The curves.</returns>
-    public static ChannelCurves? Of(Func<string, string?> value, int samplesPerBar, int sampleRate, Func<int, bool>? silent = null)
+    public static ChannelCurves? Of(Func<string, string?> value, int samplesPerBar, int sampleRate, Func<int, bool>? silent = null, int top = MixChannels.Most)
     {
-        if (!Any(value)) return null;
-        ChannelCurves made = new() { Placed = Enumerable.Range(1, MixChannels.Most).Any(k => IsCurve(MixChannels.Own(value, "pan", k))) };
-        for (int k = 1; k <= MixChannels.Most; k++)
+        top = Math.Min(top, MixChannels.Most);
+        if (!Any(value, top)) return null;
+        ChannelCurves made = new(top) { Placed = Enumerable.Range(1, top).Any(k => IsCurve(MixChannels.Own(value, "pan", k))) };
+        for (int k = 1; k <= top; k++)
         {
             if (Read(value, "gain", k, samplesPerBar, sampleRate) is { } levels && silent?.Invoke(k) != true) made.gains[k] = new Curve(levels, FixedAudio.GainFromCentiDb);
             if (Read(value, "pan", k, samplesPerBar, sampleRate) is not { } places) continue;
@@ -61,7 +68,7 @@ public sealed class ChannelCurves
     public static ChannelCurves? OfSend(Func<string, string?> value, int samplesPerBar, int sampleRate)
     {
         if (!AnySend(value)) return null;
-        ChannelCurves made = new();
+        ChannelCurves made = new(SendInputs);
         for (int k = 1; k <= SendInputs; k++)
         {
             if (Read(value, "level", k, samplesPerBar, sampleRate) is { } levels) made.gains[k] = new Curve(levels, SendLevel);
@@ -98,38 +105,38 @@ public sealed class ChannelCurves
     /// <summary>Whether the level of an input follows a curve.</summary>
     /// <param name="input">The input, 1 for audio1.</param>
     /// <returns>True when it does.</returns>
-    public bool LevelMoves(int input) => gains[input] is not null;
+    public bool LevelMoves(int input) => input < gains.Length && gains[input] is not null;
 
     /// <summary>Whether the pan of an input follows a curve.</summary>
     /// <param name="input">The input, 1 for audio1.</param>
     /// <returns>True when it does.</returns>
-    public bool PanMoves(int input) => lefts[input] is not null;
+    public bool PanMoves(int input) => input < lefts.Length && lefts[input] is not null;
 
     /// <summary>Whether an input follows a curve.</summary>
     /// <param name="input">The input, 1 for audio1.</param>
     /// <returns>True when it does.</returns>
-    public bool Moves(int input) => gains[input] is not null || lefts[input] is not null;
+    public bool Moves(int input) => input < gains.Length && (gains[input] is not null || lefts[input] is not null);
 
     /// <summary>The Q15 gain of an input at a sample of the song.</summary>
     /// <param name="input">The input, 1 for audio1.</param>
     /// <param name="absolute">The sample, counted from bar 1.</param>
     /// <param name="still">The gain of an input whose level does not move.</param>
     /// <returns>The gain.</returns>
-    public int Gain(int input, long absolute, int still) => gains[input]?.At(absolute) ?? still;
+    public int Gain(int input, long absolute, int still) => (input < gains.Length ? gains[input]?.At(absolute) : null) ?? still;
 
     /// <summary>The Q15 scale of the left side of an input at a sample of the song.</summary>
     /// <param name="input">The input, 1 for audio1.</param>
     /// <param name="absolute">The sample, counted from bar 1.</param>
     /// <param name="still">The scale of an input whose pan does not move.</param>
     /// <returns>The scale.</returns>
-    public int Left(int input, long absolute, int still) => lefts[input]?.At(absolute) ?? still;
+    public int Left(int input, long absolute, int still) => (input < lefts.Length ? lefts[input]?.At(absolute) : null) ?? still;
 
     /// <summary>The Q15 scale of the right side, see <see cref="Left"/>.</summary>
     /// <param name="input">The input, 1 for audio1.</param>
     /// <param name="absolute">The sample, counted from bar 1.</param>
     /// <param name="still">The scale of an input whose pan does not move.</param>
     /// <returns>The scale.</returns>
-    public int Right(int input, long absolute, int still) => rights[input]?.At(absolute) ?? still;
+    public int Right(int input, long absolute, int still) => (input < rights.Length ? rights[input]?.At(absolute) : null) ?? still;
 
     /// <summary>The level of an input that does not move, in hundredths of a decibel; an input that follows a curve gives 0 dB here.</summary>
     /// <param name="value">Gives a parameter of the block as written, or null.</param>

@@ -98,7 +98,7 @@ public static partial class NotePipeline
         public AudioObservation? AudioObservation(ObserveStmt statement, IReadOnlyDictionary<string, string> scope, IReadOnlySet<string> sensitive, out string? problem)
         {
             string? why = null;
-            AudioObservation? made = EvaluationStack.Run(() => AudioObservationHere(statement, scope, sensitive, out why));
+            AudioObservation? made = OnStack(() => AudioObservationHere(statement, scope, sensitive, out why));
             problem = why;
             return made;
         }
@@ -131,7 +131,7 @@ public static partial class NotePipeline
         public string? AudioCheck(ObserveStmt statement, IReadOnlyDictionary<string, string> scope, IReadOnlySet<string> sensitive, out string? problem)
         {
             string? why = null;
-            string? made = EvaluationStack.Run(() => AudioCheckHere(statement, scope, sensitive, out why));
+            string? made = OnStack(() => AudioCheckHere(statement, scope, sensitive, out why));
             problem = why;
             return made;
         }
@@ -159,7 +159,7 @@ public static partial class NotePipeline
         public AudioRecord? AudioRecord(Node node, IReadOnlyDictionary<string, string> scope, IReadOnlySet<string> sensitive, out string? problem)
         {
             string? why = null;
-            AudioRecord? made = EvaluationStack.Run(() => AudioRecordHere(node, scope, sensitive, out why));
+            AudioRecord? made = OnStack(() => AudioRecordHere(node, scope, sensitive, out why));
             problem = why;
             return made;
         }

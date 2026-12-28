@@ -23,7 +23,8 @@ public sealed class SyncResult
     /// <summary>Gets the files over the size limit that were not fetched.</summary>
     public List<string> Skipped { get; } = [];
 
-    /// <summary>Gets the files the server listed that were refused: a path that leaves the cache or names a file the cache keeps for itself, or bytes that do not match the listed hash.</summary>
+    /// <summary>Gets the files the server listed that were refused: a path that leaves the cache, a file that is
+    /// no part of an AMPLE project (<see cref="SyncedFiles"/>) or one the cache keeps for itself, or bytes that do not match the listed hash. A push lists the local files it leaves here.</summary>
     public List<string> Refused { get; } = [];
 
     /// <summary>Gets the id of the conflict folder (null when nothing conflicted).</summary>
@@ -99,7 +100,18 @@ public sealed class RemoteSync
                 result.Conflicts.Add(relative);
             }
 
-            byte[] bytes = await client.GetBytesAsync("/api/project/export?path=" + System.Uri.EscapeDataString(relative), cancellationToken).ConfigureAwait(false);
+            byte[] bytes;
+            try
+            {
+                // read with the size the server listed as the limit (security finding 258)
+                bytes = await client.GetBytesAsync("/api/project/export?path=" + System.Uri.EscapeDataString(relative), entry.Size, cancellationToken).ConfigureAwait(false);
+            }
+            catch (System.IO.InvalidDataException)
+            {
+                result.Refused.Add(relative);   // the server sent more than it listed
+                continue;
+            }
+
             if (!string.Equals(Hex(SHA256Of(bytes)), entry.Sha256, System.StringComparison.OrdinalIgnoreCase))
             {
                 result.Refused.Add(relative);   // changed on the server while it was being fetched, or not what it was listed as: nothing is written
@@ -126,6 +138,12 @@ public sealed class RemoteSync
         foreach (string full in LocalFiles())
         {
             string relative = full.Substring(root.Length).TrimStart('\\', '/').Replace('\\', '/');
+            if (!SyncedFiles.Takes(relative))
+            {
+                result.Refused.Add(relative);   // a pull would not take it back either
+                continue;
+            }
+
             byte[] content = System.IO.File.ReadAllBytes(full);
             string sha = Hex(SHA256Of(content));
             manifest.TryGetValue(relative, out string? baseSha);
@@ -196,6 +214,8 @@ public sealed class RemoteSync
             {
                 string name = System.IO.Path.GetFileName(file);
                 if (folder == root && KeptForItself(name)) continue;
+                // a link to a file elsewhere would send that file's content to the server (security finding 259)
+                if ((System.IO.File.GetAttributes(file) & System.IO.FileAttributes.ReparsePoint) != 0) continue;
                 yield return file;
             }
         }
@@ -207,8 +227,8 @@ public sealed class RemoteSync
         || name.EndsWith(".ampleproj.user", System.StringComparison.OrdinalIgnoreCase) || name.EndsWith(".sln", System.StringComparison.OrdinalIgnoreCase);
 
     /// <summary>
-    /// The local file for a path the server listed, or null when the path is not safe: empty, rooted, with a drive or stream colon, a "..", a hidden or
-    /// reserved first folder, an empty or dotted/spaced segment, a name the cache keeps for itself, or when it would end outside the cache folder.
+    /// The local file for a path the server listed, or null when the path is not safe: empty, rooted, with a drive or stream colon, a "..", a
+    /// reserved first folder, an empty or dotted/spaced segment, a file that is no part of an AMPLE project, a name the cache keeps for itself, or when it would end outside the cache folder.
     /// The server is not trusted with where a file goes (it could otherwise replace the project file that names the program to run, or the connection settings).
     /// </summary>
     private string? SafeLocal(string relative)
@@ -222,7 +242,7 @@ public sealed class RemoteSync
             if (part.IndexOfAny(System.IO.Path.GetInvalidFileNameChars()) >= 0) return null;
         }
 
-        if (parts[0].Length > 0 && parts[0][0] == '.') return null;
+        if (!SyncedFiles.Takes(relative)) return null;
         if (parts.Length > 1 && SkipFolders.Contains(parts[0], System.StringComparer.OrdinalIgnoreCase)) return null;
         if (parts.Length == 1 && KeptForItself(parts[0])) return null;
         string full = System.IO.Path.GetFullPath(System.IO.Path.Combine(root, relative.Replace('/', System.IO.Path.DirectorySeparatorChar)));

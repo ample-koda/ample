@@ -3,6 +3,7 @@
 import { el } from './ui.js';
 import { center, display } from './display.js';
 import { MODES } from '../lib/display-center.mjs';
+import { EGGS, RANDOM, SPLASHES } from '../lib/splash-chooser.mjs';
 import { SCREENS } from '../lib/launchkey-profiles.mjs';
 import { PixelCanvas } from '../lib/pixel-canvas.mjs';
 import { LEAST_STEP, MOST_STEP, clampPlace, fittingStep, stepOf } from '../lib/simulator-size.mjs';
@@ -32,6 +33,13 @@ function build() {
   const profile = el('select', { 'aria-label': 'Profile', title: 'Which display this is' });
   const mode = el('select', { 'aria-label': 'Display', title: 'Graphics: AMPLE draws. Text: the letters of the device. Mixed: text at rest, drawings for what changes.' });
   const also = el('input', { type: 'checkbox', 'aria-label': 'Also on the device' });
+  const scroll = el('input', { type: 'checkbox', 'aria-label': 'Scroll long text' });
+  const optionOf = ([value, textContent]) => el('option', { value, textContent });
+  const splash = el('select', { 'aria-label': 'Splash', title: 'What the display shows when the device is connected' }, [...SPLASHES, [RANDOM, 'Random']].map(optionOf));
+  const eggs = el('input', { type: 'checkbox', 'aria-label': 'Easter eggs' });
+  const show = el('select', { 'aria-label': 'Show splash', title: 'Show one now' }, [
+    optionOf(['', 'Show splash']), el('optgroup', { label: 'Splash' }, SPLASHES.map(optionOf)), el('optgroup', { label: 'Easter eggs' }, EGGS.map(optionOf)),
+  ]);
   const button = (text, tip, act) => el('button', { type: 'button', className: 'vkb-btn', textContent: text, title: tip, onclick: act });
   const grip = el('button', { type: 'button', className: 'display-sim-grip', 'aria-label': 'Size', title: 'Drag to resize; + and - change the size' });
   const element = el('section', { className: 'display-sim', 'aria-label': 'Display Simulator' }, [
@@ -39,7 +47,9 @@ function build() {
     el('div', { className: 'display-sim-frame' }, [picture]),
     el('div', { className: 'display-sim-tools' }, [
       profile, mode, el('label', { title: 'Off: the device shows its own display. Its pads, knobs and lights go on.' }, [also, ' Also on the device']),
-      button('Splash', 'Show the logo again', display.splash), button('Save picture', 'Save the picture as a PNG file', save),
+      el('label', {}, [scroll, ' Scroll long text']),
+      el('label', {}, ['Splash ', splash]), el('label', {}, [eggs, ' Easter eggs']), show,
+      button('Show again', 'Show the splash again', () => display.splash()), button('Save picture', 'Save the picture as a PNG file', save),
     ]),
     grip,
   ]);
@@ -76,6 +86,8 @@ function build() {
     profile.value = display.simulator.profile;
     mode.replaceChildren(...MODES.map(([value, textContent]) => el('option', { value, textContent }))); mode.value = display.mode;
     also.checked = display.onDevice;
+    scroll.checked = display.scrollText;
+    splash.value = display.splashChoice; eggs.checked = display.easterEggs;
     size(fittingStep(display.simulator.step, screen.width, innerWidth, scale()));
     place();
   }
@@ -110,6 +122,10 @@ function build() {
     if (by) { e.preventDefault(); display.setSimulator({ step: Math.max(LEAST_STEP, Math.min(MOST_STEP, display.simulator.step + by)) }); }
   });
   profile.onchange = () => display.setSimulator({ profile: profile.value });
+  splash.onchange = () => display.setSplashChoice(splash.value);
+  eggs.onchange = () => display.setEasterEggs(eggs.checked);
+  show.onchange = () => { if (show.value) display.splash(show.value); show.value = ''; };
+  scroll.onchange = () => display.setScrollText(scroll.checked);
   mode.onchange = () => display.setMode(mode.value);
   also.onchange = () => display.setOnDevice(also.checked);
   document.body.append(element);

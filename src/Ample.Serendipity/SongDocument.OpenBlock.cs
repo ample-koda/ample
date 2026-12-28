@@ -40,12 +40,46 @@ public sealed partial class SongDocument
         else if (Parsed?.Uses.FirstOrDefault(u => u.Instance == name) is { } use) GoToLine(use.Line + 1, 1);
     }
 
+    // a block of the row above the mixer: its window, or its place in the mixer that stands under the row
+    private void OpenStep(SoundStep step, string? before)
+    {
+        if (Parsed?.Blocks.FirstOrDefault(b => b.Name == step.Name) is not { } block) return;
+        if (EditorOf(block) != BlockEditor.Mixer)
+        {
+            OpenBlockEditor(block);
+            return;
+        }
+
+        bool input = before is not null && block.Type != "master";
+        if (input) board.SelectBlock(before);   // the row shows the way of the sound again, not that of the mixer
+        mixer.ShowStrip(input ? before! : step.Name, input ? step.Name : null);
+    }
+
+    private string OpensOf(SoundStep step, string? before) => Parsed?.Blocks.FirstOrDefault(b => b.Name == step.Name) is not { } block ? string.Empty
+        : EditorOf(block) switch
+        {
+            BlockEditor.Mixer when block.Type == "master" => "master strip",
+            BlockEditor.Mixer => before is null ? "its strip" : "input of " + before,
+            BlockEditor.Melody when StudioBehaviour.Of("block.open") != "editor" => "melody editor",
+            BlockEditor.Melody or BlockEditor.Roll => "piano roll",
+            BlockEditor.Patterns => "patterns",
+            BlockEditor.Rack => "steps",
+            BlockEditor.Tracker => "tracker",
+            BlockEditor.Lyrics => "lyrics",
+            BlockEditor.Plugin => "plugin window",
+            BlockEditor.Controls => "controls",
+            BlockEditor.Properties => "properties",
+            _ => "instrument",
+        };
+
+    private BlockEditor EditorOf(BlockNode block) =>
+        BlockOpening.Of(block, ComponentTemplates.For(Parsed!, block, session.Spec), InstalledFor(block)?.Foreign is { HasWindow: true });
+
     private void OpenBlockEditor(BlockNode block)
     {
         string name = block.Name;
         board.SelectBlock(name);   // Properties and the piano roll follow the chosen block
-        bool plugin = InstalledFor(block)?.Foreign is { HasWindow: true };
-        switch (BlockOpening.Of(block, ComponentTemplates.For(Parsed!, block, session.Spec), plugin))
+        switch (EditorOf(block))
         {
             case BlockEditor.Synth: OpenSynthEditor(name); break;
             case BlockEditor.Sampler: OpenSamplerEditor(name); break;

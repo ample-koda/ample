@@ -19,7 +19,7 @@ public sealed class MixChannelsTests
     }
 
     [Theory]
-    [InlineData("mixer m {\n  gain17 0\n}\n")]
+    [InlineData("mixer m {\n  gain513 0\n}\n")]
     [InlineData("send m {\n  level5 0\n}\n")]
     [InlineData("send m {\n  gain1 0\n}\n")]
     public void A_name_that_no_input_has_is_unknown_and_the_hint_stays_short(string mixer)

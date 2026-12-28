@@ -20,7 +20,7 @@ public sealed class SongLogUiTests
             () => studio.Main.FindAllDescendants(studio.By.ByName("Song Log")).FirstOrDefault(e => e.Parent?.ControlType == ControlType.TabItem),
             TimeSpan.FromSeconds(10), TimeSpan.FromMilliseconds(200)).Result;
         Assert.NotNull(tab);   // the default layout has the tab next to the Error List and the Build Log
-        studio.Menu("View", "Song Log");
+        studio.Menu("View", "Panels", "Song Log");
         AutomationElement panel = Retry.WhileNull(
             () => studio.Main.FindAllDescendants(studio.By.ByName("Song Log")).FirstOrDefault(e => e.ControlType != ControlType.TabItem && e.ControlType != ControlType.MenuItem && !e.IsOffscreen),
             TimeSpan.FromSeconds(10), TimeSpan.FromMilliseconds(200)).Result

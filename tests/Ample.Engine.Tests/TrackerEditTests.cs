@@ -329,6 +329,19 @@ public sealed class TrackerEditTests
 
     [Fact]
     [Trait("Tracker", "V-28")]
+    public async Task A_sample_that_comes_next_to_the_text_concerns_the_music_that_plays_the_one_of_the_project()
+    {
+        using TrackerRig rig = await TrackerRig.CreateAsync("two");
+        Directory.CreateDirectory(Path.Combine(rig.Root, "samples"));
+        File.Move(Path.Combine(rig.Root, "trackers", "samples", "saw.wav"), Path.Combine(rig.Root, "samples", "saw.wav"));
+        TrackerStream playing = Twin(rig, TrackerRig.Song("two"), new TrackerTileTable(keepStates: true));
+        Assert.True(TrackerLiveEdit.Reads(playing, "samples/saw.wav"));
+        Assert.True(TrackerLiveEdit.Reads(playing, "trackers/samples/saw.wav"));   // it goes before the other one when it is there
+        Assert.False(TrackerLiveEdit.Reads(playing, "trackers/saw.wav"));
+    }
+
+    [Fact]
+    [Trait("Tracker", "V-28")]
     public async Task A_file_that_turns_to_garbage_plays_on_and_then_only_its_block_fails()
     {
         using TrackerRig rig = await TrackerRig.CreateAsync("two");

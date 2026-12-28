@@ -129,7 +129,8 @@ public sealed class HistoryViewsTests
         Shown(view);
         view.Show(new HistoryModel(new("studio", [new("studio", "n59", false)], [], nodes)));
         Assert.True(view.Choose(chosen));
-        WpfThread.PumpUntil(() => true, 100);
+        // the view goes to it after its layout, which takes longer than any fixed time on a busy machine
+        WpfThread.PumpUntil(() => All<ListBoxItem>(view).Any(i => i.IsSelected && i.DataContext is GraphSlot), 100, what: chosen + " in the list");
         view.UpdateLayout();
         ListBoxItem place = All<ListBoxItem>(view).Single(i => i.IsSelected && i.DataContext is GraphSlot);
         ScrollViewer around = All<ScrollViewer>(view).First(s => s.IsAncestorOf(place));

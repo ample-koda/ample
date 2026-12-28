@@ -496,11 +496,21 @@ public static class BlockGroups
             PortsCollapsed = shut,
             BundledTypes = bundledTypes,
             GroupMembers = [.. members.Select(n => n.Name)],
+            Heard = HeardOf(members, p),
             Expanded = g.Expanded,
             PreviewBoxes = boxes,
             PreviewLinks = lines,
             ExtraHeight = g.Expanded ? PreviewHeight : 0,
         };
+    }
+
+    // the blocks that make the sound of a group: whose audio leaves it, or, when none does, whose audio goes to no other block inside
+    private static List<string> HeardOf(IReadOnlyList<GraphNode> members, Ports p)
+    {
+        HashSet<string> leaves = new(p.Outs.Where(q => q.Type == "audio").SelectMany(q => q.BoundBlock is { } own ? [own] : q.Inner), StringComparer.Ordinal);
+        if (leaves.Count > 0) return [.. members.Where(n => n.HasAudio && leaves.Contains(n.Name)).Select(n => n.Name)];
+        HashSet<string> feeds = new(p.Inner.Where(l => l.From != l.To).Select(l => l.From), StringComparer.Ordinal);
+        return [.. members.Where(n => n.HasAudio && !feeds.Contains(n.Name)).Select(n => n.Name)];
     }
 
     // the inside of a group: its blocks, the inputs card at their left and the outputs card at their right (or where they were moved), and the links to them

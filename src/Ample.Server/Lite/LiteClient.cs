@@ -15,7 +15,7 @@ public static class LiteClient
 
     /// <summary>Gets the keys of the client of a request (and gives the browser its cookie when it has none).</summary>
     /// <param name="context">The request.</param>
-    /// <returns>The keys: <c>c:&lt;cookie&gt;</c> and <c>ip:&lt;address&gt;</c>.</returns>
+    /// <returns>The keys: <c>c:&lt;cookie&gt;</c> and <c>ip:&lt;address&gt;</c>, an IPv6 address by its /64 (one connection has all of it).</returns>
     public static IReadOnlyList<string> Keys(HttpContext context)
     {
         ArgumentNullException.ThrowIfNull(context);
@@ -27,10 +27,13 @@ public static class LiteClient
             context.Response.Cookies.Append(CookieName, id, new CookieOptions { HttpOnly = true, SameSite = SameSiteMode.Strict, Secure = secure, MaxAge = TimeSpan.FromDays(30), Path = "/" });
         }
 
-        return [$"c:{id}", $"ip:{AddressOf(context)}"];
+        return [$"c:{id}", $"ip:{LiteShares.IpKey(AddressOf(context))}"];
     }
 
-    private static string AddressOf(HttpContext context)
+    /// <summary>The address of the visitor of a request, whole.</summary>
+    /// <param name="context">The request.</param>
+    /// <returns>The address, or <c>unknown</c>.</returns>
+    internal static string AddressOf(HttpContext context)
     {
         IPAddress? remote = context.Connection.RemoteIpAddress;
         if (remote is null) return "unknown";

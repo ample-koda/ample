@@ -9,7 +9,9 @@ A VLC 3.x demux module for `.amplet`, `.ampletx` and `.ampletx.zip`. It does not
 - `src/amplet_demux.c`: the VLC module.
 - `tests/native_test.c`: tests that need no VLC.
 
-Status: written, not compiled, not run. Build and test steps: `plan/vlc/PHASE2.md`.
+Status: alpha. Run in VLC 3.0.24 (x64 and x86) and in one VLC 4.0 nightly on Windows, with `.amplet` songs and without a sound card (`plan/vlc/PLAN.md`).
+Packages: a Full package with its samples in the project and a Derived package with WAV stems play. The master in a package, FLAC stems and the packs inside a
+package are not used yet (`plan/vlc/TX-INTEGRATION-REVIEW-2026-12-27.md`).
 
 Only local files are opened: the module uses the file path VLC gives it and hands it to the host in an OPEN message. The host program is taken from the folder of the plugin DLL.
 

@@ -71,6 +71,13 @@ internal sealed partial class StudioApp : IDisposable
     public AutomationElement? FindAnywhere(string name) =>
         automation.GetDesktop().FindAllChildren(By.ByProcessId(app.ProcessId)).Select(w => w.Name == name ? w : w.FindFirstDescendant(By.ByName(name))).FirstOrDefault(e => e is not null);
 
+    /// <summary>Finds an item of an open menu by name; a tab or a button with the same name is not one.</summary>
+    /// <param name="name">The name of the item.</param>
+    /// <returns>The item, or null.</returns>
+    public AutomationElement? FindMenuItem(string name) =>
+        automation.GetDesktop().FindAllChildren(By.ByProcessId(app.ProcessId))
+            .Select(w => w.FindFirstDescendant(By.ByName(name).And(By.ByControlType(ControlType.MenuItem)))).FirstOrDefault(e => e is not null);
+
     /// <summary>Gets the scratch project the Studio opened (it stays until the app object is disposed).</summary>
     public string ProjectFolder => Path.Combine(scratch, "project");
 
@@ -153,6 +160,7 @@ internal sealed partial class StudioApp : IDisposable
         start.Environment["AMPLE_STUDIO_PROJECT"] = Path.Combine(scratch, "project");
         start.Environment["AMPLE_STUDIO_SETTINGS"] = Path.Combine(scratch, "settings.json");
         start.Environment["AMPLE_STUDIO_UITEST_LAYOUT"] = "1";   // lays the windows out by itself: a session without an active desktop holds WPF layout back
+        start.Environment["AMPLE_STUDIO_UITEST_THEME"] = "neon";   // these tests were written for the arrangement of AMPLE Neon and AMPLE Dark; MetalThemeUiTests asks for AMPLE Metal
         foreach ((string name, string value) in environment ?? new Dictionary<string, string>()) start.Environment[name] = value;   // a test hook of one test
         Application app = Application.Launch(start);
         UIA3Automation probe = new();
@@ -356,13 +364,34 @@ internal sealed partial class StudioApp : IDisposable
     }
 
     /// <summary>Opens a menu and runs one of its items (by patterns: no mouse).</summary>
-    public void Menu(string menu, string item)
+    public void Menu(string menu, params string[] path)
     {
-        MenuItem top = WaitFor(menu).AsMenuItem();
-        top.Expand();
-        MenuItem entry = Retry.WhileNull(() => top.Items.FirstOrDefault(i => i.Name == item), TimeSpan.FromSeconds(5), TimeSpan.FromMilliseconds(100)).Result
-            ?? throw new TimeoutException($"menu {menu} has no item '{item}'");
-        entry.Invoke();
+        ArgumentNullException.ThrowIfNull(path);
+        MenuItem at = WaitFor(menu).AsMenuItem();
+        foreach (string item in path)
+        {
+            at.Expand();
+            MenuItem open = at;
+            at = Retry.WhileNull(() => open.Items.FirstOrDefault(i => i.Name == item), TimeSpan.FromSeconds(5), TimeSpan.FromMilliseconds(100)).Result
+                ?? throw new TimeoutException($"menu {menu} has no item '{string.Join(" > ", path)}'");
+        }
+
+        at.Invoke();
+    }
+
+    /// <summary>Runs a command of the command palette, by its full title.</summary>
+    /// <param name="title">The title, such as "Project > Delete a.txt".</param>
+    public void Command(string title)
+    {
+        Menu("View", "Command palette…");
+        AutomationElement box = Retry.WhileNull(() => FindAnywhere("Type a command"), TimeSpan.FromSeconds(5), TimeSpan.FromMilliseconds(100)).Result
+            ?? throw new TimeoutException("the command palette did not open");
+        box.Patterns.Value.Pattern.SetValue(title);
+        AutomationElement row = Retry.WhileNull(
+            () => FindAnywhere("Commands")?.FindAllDescendants().FirstOrDefault(r => r.Patterns.SelectionItem.IsSupported && r.Name.StartsWith(title, StringComparison.Ordinal)),
+            TimeSpan.FromSeconds(5),
+            TimeSpan.FromMilliseconds(100)).Result ?? throw new TimeoutException("the command palette has no " + title);
+        row.Patterns.Invoke.Pattern.Invoke();
     }
 
     /// <summary>
@@ -398,6 +427,18 @@ internal sealed partial class StudioApp : IDisposable
                 throw new TimeoutException($"no '{expectMenuItem}' after {tries} right-click(s) (Studio in front: {front}; windows: {open})");
             }
         }
+    }
+
+    /// <summary>Opens a submenu of the open context menu and gives an item in it.</summary>
+    /// <param name="submenu">The name of the submenu.</param>
+    /// <param name="item">The name of the item.</param>
+    /// <returns>The item.</returns>
+    public AutomationElement SubmenuItem(string submenu, string item)
+    {
+        AutomationElement parent = FindAnywhere(submenu) ?? throw new TimeoutException($"no submenu '{submenu}'");
+        parent.Patterns.ExpandCollapse.Pattern.Expand();
+        return Retry.WhileNull(() => FindAnywhere(item), TimeSpan.FromSeconds(5), TimeSpan.FromMilliseconds(200)).Result
+            ?? throw new TimeoutException($"no '{item}' in '{submenu}'");
     }
 
     /// <summary>Gets whether the window in front belongs to the Studio (nothing is changed).</summary>

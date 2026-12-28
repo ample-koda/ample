@@ -77,7 +77,7 @@ public static class FuseBudget
         policy ??= FusePolicy.Default;
         if (doc.Blocks.FirstOrDefault(b => b.Name == block) is not { } node) return [FuseStrategy.Take];
         Func<string, string> values = FusePlan.Reader(node, spec, null, AmpleVersions.Of(doc));
-        StreamTiming timing = FusePlan.From(FusePlan.TimingOf(doc, rate), node, doc);
+        StreamTiming timing = FusePlan.From(FusePlan.TimingOf(doc, rate), node, doc, spec);
         if (StreamingEffects.Measured(node.Type))
         {
             // the look-ahead before it is made: a denoise's frame, a convolution's longest block (its file may be shorter); the rest has none

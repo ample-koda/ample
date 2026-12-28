@@ -14,7 +14,7 @@ namespace Ample.Audio.Engine;
 public static class RandomCurves
 {
     /// <summary>The most values (draws) a random curve may have; random(...) writes two points per value.</summary>
-    public const int MaxPoints = 8192;
+    public const int MaxPoints = RandomCurveText.MaxValues;
 
     /// <summary>Gets a value indicating whether the text is a random curve expression.</summary>
     /// <param name="text">The text of the curve.</param>

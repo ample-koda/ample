@@ -7,7 +7,7 @@ public static class WholeParameters
     /// <param name="blockType">The type of the block.</param>
     /// <param name="name">The name of the parameter.</param>
     public static bool Is(string blockType, string name) => (blockType, name) is ("arpeggiator", "octaves") or ("bitcrusher", "bits" or "downsample")
-        or ("phaser", "stages") or ("chord", "inversion") or ("transpose", "semitones") or ("midi-humanize", "velocity" or "timing") or ("strum", "spread")
+        or ("import-audio", "tail-bars") or ("phaser", "stages") or ("chord", "inversion") or ("transpose", "semitones") or ("midi-humanize", "velocity" or "timing") or ("strum", "spread")
         or ("delay-llama", "unison") or ("drums", "steps") or ("gm", "bank" or "program" or "channel") or ("chop", "repeat")
         or ("marbles", "t-bias" or "jitter" or "deja-vu" or "length" or "spread" or "x-bias" or "steps" or "root" or "gate" or "velocity")
         or ("sampler", "root") or ("vocoder", "bands") or ("follow", "baseline_window")

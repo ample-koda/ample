@@ -6,6 +6,7 @@ import { Part, MODAL, STRING, STRINGS, OMINOUS, SAMPLE_RATE, BLOCK_SIZE } from '
 import { toInt } from './modal-exciter.mjs';
 import { resample, HALF_WIDTH } from './mutable-resampler.mjs';
 import { exp10, sin, cos } from './deterministic-math.mjs';
+import { SOUND_LEGACY } from './sound-words.mjs';
 
 export { loadNodeSamples, setSamples } from './modal-exciter.mjs';
 export const MODULE_RATE = SAMPLE_RATE;
@@ -30,7 +31,7 @@ const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
 export const DEFAULT_KNOBS = Object.freeze({
   model: MODAL, voices: 1, legato: false, velocity: 1, contour: 1, bow: 0, bowTimbre: 0.5, blow: 0, flow: 0.5, blowTimbre: 0.5, strike: f(0.8),
   mallet: 0.5, strikeTimbre: 0.5, geometry: f(0.2), brightness: 0.5, damping: 0.25, position: f(0.3), space: 0.5, fm: 0, serial: 0, bowSpeak: 0,
-  lowCut: 0,
+  lowCut: 0, steadyBow: true,
 });
 
 /** Knobs.Of: the knobs of a block from `text(name)` (the written value or the template default), clamped as the module clamps its knobs. */
@@ -49,6 +50,7 @@ export function knobsOf(text) {
     position: p('position', 0.3, 0.9995), space: p('space', 0.5, 2.0),
     fm: f(clamp(number(text('fm'), 0) / 100.0, -1.0, 1.0)),
     bowSpeak: p('bow-speak', 0, 1),
+    steadyBow: text('bow-loop') !== SOUND_LEGACY,
     lowCut: clamp(number(text('low-cut'), 0), 0, 200),
     serial: clamp(Math.floor(number(text('serial'), 0)), 0, 4294967295),
   };
@@ -107,7 +109,7 @@ export class ModalModule {
     const random = new StmRandom();
     const s = BigInt.asUintN(64, BigInt(seed));
     random.seed(s === 0n ? 0x21 : Number(BigInt.asUintN(32, s ^ (s >> 32n))));
-    this.part = new Part(k.voices, random);
+    this.part = new Part(k.voices, random, k.steadyBow);
     this.part.init(k.model);
     if (k.serial !== 0) this.part.seed([k.serial >>> 0]);
     this.setPatch();

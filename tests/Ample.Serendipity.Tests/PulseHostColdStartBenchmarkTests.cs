@@ -10,6 +10,7 @@ namespace Ample.Serendipity.Tests;
 /// stall of the UI thread, and what the transport time does before there is sound. Set AMPLE_PULSE_SONG; the song is copied into a temp folder first.
 /// </summary>
 [Trait("Category", "Benchmark")]
+[Collection(SharedChainAlone.Name)]
 public sealed class PulseHostColdStartBenchmarkTests(Xunit.Abstractions.ITestOutputHelper output)
 {
     [SongFileFact("AMPLE_PULSE_SONG")]

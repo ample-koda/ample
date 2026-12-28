@@ -169,13 +169,13 @@ public sealed class TrackerPluginPanel : TrackerPanel
         {
             byte[]? before = await Task.Run(() => TrackerPluginHosting.StateOf(root, module, match));
             double tempo = module.Sequences.Length > 0 ? module.Sequences[0].Tempo / 10000.0 : 125;
-            PluginSetup setup = new(44100, TrackerPluginSlots.Quantum, tempo, 0UL, new Dictionary<string, double>(StringComparer.Ordinal), before);
+            PluginSetup setup = new(44100, TrackerPluginSlots.Quantum, tempo, 0UL, new Dictionary<string, double>(StringComparer.Ordinal), before) { Live = true };
             long owner = Window.GetWindow(View) is { } main ? new WindowInteropHelper(main).Handle.ToInt64() : 0;
             string title = $"{plugin.Name} · {Controller.Host.Name}, slot {slot}";
             PluginWindowSession session = await Task.Run(() => PluginWindowSession.OpenAsync(plugin, setup, title, owner, false, CancellationToken.None));
             windows[slot] = session;
             // what the hand does in the window is kept when it rests
-            DispatcherTimer rest = new() { Interval = TimeSpan.FromSeconds(1) };
+            DispatcherTimer rest = UiTurn.Rest(TimeSpan.FromSeconds(1));
             rest.Tick += async (_, _) =>
             {
                 rest.Stop();

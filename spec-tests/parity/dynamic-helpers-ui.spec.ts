@@ -105,7 +105,7 @@ test('a block can bake its own clock values from its menu and the helpers stay d
   await built(page);
   await page.getByRole('button', { name: 'Fit', exact: true }).click();
   await node(page, 'live').click({ button: 'right' });
-  await chooseMenu(page, 'Edit', 'Bake clock values of this block…');
+  await chooseMenu(page, 'Bake the clock values…');
   await page.locator('#dlg').getByRole('button', { name: 'In this song' }).click();
   await expect.poll(async () => (await state(page)).text).toMatch(/transpose\(bake phase\(\) as [0-3]\)/);
   expect((await state(page)).text).toMatch(/dynamic helper phase\(\) -> Int \{/);

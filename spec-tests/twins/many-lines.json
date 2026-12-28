@@ -1,0 +1,50 @@
+{
+  "about": "A song with many lines in the Playlist and the mixer: when the lines fold, the groups and the blocks of sixteen, what stays in view, the search and the small clips of a closed group.",
+  "twins": [
+    {
+      "csharp": "src/Ample.Serendipity/ManyLines.cs",
+      "js": "web/lib/many-lines.mjs"
+    }
+  ],
+  "cases": [
+    {"fn":"folds","name":"one line below the number","in":{"choice":"auto","count":16,"from":17},"out":false,"rule":"Lines fold from the number of the project on, only with the automatic choice."},
+    {"fn":"folds","name":"at the number","in":{"choice":"auto","count":17,"from":17},"out":true,"rule":"Lines fold from the number of the project on, only with the automatic choice."},
+    {"fn":"folds","name":"all open","in":{"choice":"open","count":512,"from":17},"out":false,"rule":"Lines fold from the number of the project on, only with the automatic choice."},
+    {"fn":"folds","name":"only what sounds","in":{"choice":"sounding","count":512,"from":17},"out":false,"rule":"Lines fold from the number of the project on, only with the automatic choice."},
+    {"fn":"folds","name":"another number","in":{"choice":"auto","count":40,"from":41},"out":false,"rule":"Lines fold from the number of the project on, only with the automatic choice."},
+    {"fn":"parts","name":"none","in":{"lines":[]},"out":[],"rule":"Groups of the song keep their title; the rest is in blocks of sixteen by number, and the last block ends at its last number."},
+    {"fn":"parts","name":"blocks of sixteen","in":{"lines":[{"number":1},{"number":2},{"number":3},{"number":4},{"number":5},{"number":6},{"number":7},{"number":8},{"number":9},{"number":10},{"number":11},{"number":12},{"number":13},{"number":14},{"number":15},{"number":16},{"number":17},{"number":18},{"number":19},{"number":20},{"number":21},{"number":22},{"number":23},{"number":24},{"number":25},{"number":26},{"number":27},{"number":28},{"number":29},{"number":30},{"number":31},{"number":32},{"number":33},{"number":34}]},"out":[{"title":"1–16","block":true,"lines":[0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15]},{"title":"17–32","block":true,"lines":[16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31]},{"title":"33–34","block":true,"lines":[32,33]}],"rule":"Groups of the song keep their title; the rest is in blocks of sixteen by number, and the last block ends at its last number."},
+    {"fn":"parts","name":"the last block has one line","in":{"lines":[{"number":1},{"number":2},{"number":3},{"number":4},{"number":5},{"number":6},{"number":7},{"number":8},{"number":9},{"number":10},{"number":11},{"number":12},{"number":13},{"number":14},{"number":15},{"number":16},{"number":17}]},"out":[{"title":"1–16","block":true,"lines":[0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15]},{"title":"17","block":true,"lines":[16]}],"rule":"Groups of the song keep their title; the rest is in blocks of sixteen by number, and the last block ends at its last number."},
+    {"fn":"parts","name":"groups between lines","in":{"lines":[{"group":"Drums","number":1},{"number":2},{"group":"Drums","number":3},{"number":20},{"group":"Keys","number":21},{"number":4}]},"out":[{"title":"Drums","block":false,"lines":[0,2]},{"title":"1–4","block":true,"lines":[1,5]},{"title":"17–20","block":true,"lines":[3]},{"title":"Keys","block":false,"lines":[4]}],"rule":"Groups of the song keep their title; the rest is in blocks of sixteen by number, and the last block ends at its last number."},
+    {"fn":"parts","name":"a group with the name of a block","in":{"lines":[{"group":"1–2","number":1},{"number":1},{"number":2}]},"out":[{"title":"1–2","block":false,"lines":[0]},{"title":"1–2","block":true,"lines":[1,2]}],"rule":"Groups of the song keep their title; the rest is in blocks of sixteen by number, and the last block ends at its last number."},
+    {"fn":"shows","name":"closed","in":{"folds":true},"out":false,"rule":"A filter decides on its own; else a line shows in an open group, and in a closed one when the lines are folded and it is chosen or soloed."},
+    {"fn":"shows","name":"open","in":{"folds":true,"open":true},"out":true,"rule":"A filter decides on its own; else a line shows in an open group, and in a closed one when the lines are folded and it is chosen or soloed."},
+    {"fn":"shows","name":"chosen in a closed group","in":{"folds":true,"kept":true},"out":true,"rule":"A filter decides on its own; else a line shows in an open group, and in a closed one when the lines are folded and it is chosen or soloed."},
+    {"fn":"shows","name":"chosen in a group closed by hand in a small song","in":{"kept":true},"out":false,"rule":"A filter decides on its own; else a line shows in an open group, and in a closed one when the lines are folded and it is chosen or soloed."},
+    {"fn":"shows","name":"found in a closed group","in":{"folds":true,"only":true},"out":true,"rule":"A filter decides on its own; else a line shows in an open group, and in a closed one when the lines are folded and it is chosen or soloed."},
+    {"fn":"shows","name":"not found in an open group","in":{"open":true,"kept":true,"only":false},"out":false,"rule":"A filter decides on its own; else a line shows in an open group, and in a closed one when the lines are folded and it is chosen or soloed."},
+    {"fn":"matches","name":"empty","in":{"search":"","names":["Kick"]},"out":true,"rule":"Every word that was typed is in one of the names, in capitals or not."},
+    {"fn":"matches","name":"part of a name","in":{"search":"ic","names":["Kick"]},"out":true,"rule":"Every word that was typed is in one of the names, in capitals or not."},
+    {"fn":"matches","name":"capitals","in":{"search":"KICK","names":["kick"]},"out":true,"rule":"Every word that was typed is in one of the names, in capitals or not."},
+    {"fn":"matches","name":"a block of the line","in":{"search":"sat","names":["Bass","bassSaturate"]},"out":true,"rule":"Every word that was typed is in one of the names, in capitals or not."},
+    {"fn":"matches","name":"two words in two names","in":{"search":"bass sat","names":["Bass","saturate"]},"out":true,"rule":"Every word that was typed is in one of the names, in capitals or not."},
+    {"fn":"matches","name":"one word is nowhere","in":{"search":"bass kick","names":["Bass"]},"out":false,"rule":"Every word that was typed is in one of the names, in capitals or not."},
+    {"fn":"matches","name":"two spaces","in":{"search":" bass  ","names":["Bass"]},"out":true,"rule":"Every word that was typed is in one of the names, in capitals or not."},
+    {"fn":"sounds","name":"before","in":{"clips":[{"start":5,"length":4}],"bar":4.99},"out":false,"rule":"A clip sounds from its first bar up to, not including, its end."},
+    {"fn":"sounds","name":"at its start","in":{"clips":[{"start":5,"length":4}],"bar":5},"out":true,"rule":"A clip sounds from its first bar up to, not including, its end."},
+    {"fn":"sounds","name":"inside","in":{"clips":[{"start":5,"length":4}],"bar":8.99},"out":true,"rule":"A clip sounds from its first bar up to, not including, its end."},
+    {"fn":"sounds","name":"at its end","in":{"clips":[{"start":5,"length":4}],"bar":9},"out":false,"rule":"A clip sounds from its first bar up to, not including, its end."},
+    {"fn":"sounds","name":"no clips","in":{"clips":[],"bar":1},"out":false,"rule":"A clip sounds from its first bar up to, not including, its end."},
+    {"fn":"small","name":"fewer lines than bands","in":{"lines":[[{"start":1,"length":4}],[{"start":5,"length":4}]]},"out":[{"band":0,"start":1,"length":4},{"band":1,"start":5,"length":4}],"rule":"Line i of n is in band floor(i * bands / n); clips that touch or overlap in a band are one."},
+    {"fn":"small","name":"lines share a band","in":{"lines":[[{"start":1,"length":4}],[{"start":3,"length":4}],[{"start":9,"length":2}],[{"start":12,"length":1}]],"bands":2},"out":[{"band":0,"start":1,"length":6},{"band":1,"start":9,"length":2},{"band":1,"start":12,"length":1}],"rule":"Line i of n is in band floor(i * bands / n); clips that touch or overlap in a band are one."},
+    {"fn":"small","name":"touching, inside and empty","in":{"lines":[[{"start":5,"length":4},{"start":1,"length":4},{"start":2,"length":1},{"start":20,"length":0}]]},"out":[{"band":0,"start":1,"length":8}],"rule":"Line i of n is in band floor(i * bands / n); clips that touch or overlap in a band are one."},
+    {"fn":"small","name":"no lines","in":{"lines":[]},"out":[],"rule":"Line i of n is in band floor(i * bands / n); clips that touch or overlap in a band are one."},
+    {"fn":"open","name":"folded","in":{"folds":true,"ask":"A"},"out":false,"rule":"Folded, a group is closed until it is opened; otherwise it is open until it is closed. The two are kept apart."},
+    {"fn":"open","name":"opened","in":{"folds":true,"opened":["A"],"ask":"A"},"out":true,"rule":"Folded, a group is closed until it is opened; otherwise it is open until it is closed. The two are kept apart."},
+    {"fn":"open","name":"opened and closed again","in":{"folds":true,"opened":["A"],"closed":["A"],"ask":"A"},"out":false,"rule":"Folded, a group is closed until it is opened; otherwise it is open until it is closed. The two are kept apart."},
+    {"fn":"open","name":"not folded","in":{"ask":"A"},"out":true,"rule":"Folded, a group is closed until it is opened; otherwise it is open until it is closed. The two are kept apart."},
+    {"fn":"open","name":"closed by hand","in":{"closed":["A"],"ask":"A"},"out":false,"rule":"Folded, a group is closed until it is opened; otherwise it is open until it is closed. The two are kept apart."},
+    {"fn":"open","name":"closed by hand, then folded and back open","in":{"folds":true,"opened":["A"],"then":false,"ask":"A"},"out":true,"rule":"Folded, a group is closed until it is opened; otherwise it is open until it is closed. The two are kept apart."},
+    {"fn":"open","name":"another group","in":{"folds":true,"opened":["B"],"ask":"A"},"out":false,"rule":"Folded, a group is closed until it is opened; otherwise it is open until it is closed. The two are kept apart."}
+  ]
+}

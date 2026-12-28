@@ -46,12 +46,20 @@ public static partial class UnitValues
         foreach (string point in trimmed[5..^1].Split(','))
         {
             int colon = point.IndexOf(':', StringComparison.Ordinal);
-            string? fixedValue = colon < 0 ? null : NormalizeScalar(point[(colon + 1)..].Trim(), unit, point: true);
+            // 4:0.5 s of a time is half a second; in 5:25 % exp 40 the words after the value are the way to the next point
+            string whole = point[(colon + 1)..].Trim(), shape = string.Empty;
+            string? fixedValue = colon < 0 ? null : NormalizeScalar(whole, unit, point: true);
+            if (colon >= 0 && fixedValue is null)
+            {
+                AutomationShapeHelp.Split(whole, out string written, out shape);
+                fixedValue = NormalizeScalar(written, unit, point: true);
+            }
+
             if (fixedValue is null) points.Add(point.Trim());
             else
             {
                 changed = true;
-                points.Add(point[..colon].Trim() + ":" + fixedValue);
+                points.Add(point[..colon].Trim() + ":" + fixedValue + (shape.Length > 0 ? " " + shape : string.Empty));
             }
         }
 
@@ -63,8 +71,8 @@ public static partial class UnitValues
     {
         Match m = NumberAndSuffix().Match(text);
         if (!m.Success) return null;
-        // a point of a curve is a bare number: the declared unit written after it (200 Hz for Hz, 500 ms) is dropped; dB points keep their unit as they are
-        if (point && unit is "Hz" or "ms" or "s" && m.Groups[2].Value.Equals(unit, StringComparison.OrdinalIgnoreCase)) return m.Groups[1].Value;
+        // a point of a curve is a bare number: the declared unit written after it (200 Hz for Hz, 500 ms, 25 %) is dropped; dB points keep their unit as they are
+        if (point && unit is "Hz" or "ms" or "s" or "%" && m.Groups[2].Value.Equals(unit, StringComparison.OrdinalIgnoreCase)) return m.Groups[1].Value;
         decimal? factor = (m.Groups[2].Value.ToLowerInvariant(), unit) switch
         {
             ("khz", "Hz") => 1000m,
@@ -96,8 +104,7 @@ public static partial class UnitValues
     public static BlockNode Normalize(BlockNode block, IReadOnlyList<SectionSpec>? sectionSpecs)
     {
         ArgumentNullException.ThrowIfNull(block);
-        IReadOnlyDictionary<string, string>? units = BlockUnits.All.GetValueOrDefault(block.Type);
-        bool flat = units is not null && block.Parameters.Any(p => units.TryGetValue(p.Name, out string? u) && Normalize(p.Value, u) != p.Value);
+        bool flat = BlockUnits.All.ContainsKey(block.Type) && block.Parameters.Any(p => BlockUnits.UnitOf(block.Type, p.Name) is { } u && Normalize(p.Value, u) != p.Value);
         bool sections = sectionSpecs is { Count: > 0 } && block.Sections.Count > 0 && Changes(block.Sections, sectionSpecs);
         if (!flat && !sections) return block;
         BlockNode copy = sections ? block.CopyHeader(NormalizeSections(block.Sections, sectionSpecs!)) : block.CopyHeader();
@@ -115,7 +122,7 @@ public static partial class UnitValues
         copy.Flags.AddRange(block.Flags);
         copy.Froms.AddRange(block.Froms);
         copy.ControlRefs.AddRange(block.ControlRefs);
-        copy.Parameters.AddRange(block.Parameters.Select(p => units!.TryGetValue(p.Name, out string? u) ? p with { Value = Normalize(p.Value, u) } : p));
+        copy.Parameters.AddRange(block.Parameters.Select(p => BlockUnits.UnitOf(block.Type, p.Name) is { } u ? p with { Value = Normalize(p.Value, u) } : p));
         return copy;
     }
 
@@ -360,6 +367,19 @@ public static partial class UnitValues
         if (!m.Success) return null;
         string rest = m.Groups["rest"].Value.Trim();
         return rest.Length == 0 || rest.StartsWith('/') ? null : rest;
+    }
+
+    /// <summary>
+    /// The start and the end of a value written as a range (<c>2200Hz..190Hz</c>), for an option that takes one (<see cref="SectionOption.Range"/>). Null when the
+    /// value is not two parts that each start with a number: the renderer refuses those, and the rules of one number then report them.
+    /// </summary>
+    /// <param name="value">The value as written.</param>
+    /// <returns>The two parts, or null.</returns>
+    public static (string Start, string End)? RangeParts(string value)
+    {
+        ArgumentNullException.ThrowIfNull(value);
+        string[] parts = value.Trim().Trim('"').Split("..", StringSplitOptions.TrimEntries);
+        return parts.Length == 2 && parts.All(p => NumberThenRest().IsMatch(p)) ? (parts[0], parts[1]) : null;
     }
 
     /// <summary>The unit written right after the number of a value that <see cref="Trailing"/> finds text after (empty when none).</summary>

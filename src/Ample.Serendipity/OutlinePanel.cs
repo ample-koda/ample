@@ -28,7 +28,7 @@ public sealed class OutlinePanel : DockPanel
     private readonly StackPanel blocks = new();
     private readonly TextBlock tagsHeading = NeonParts.Heading("Tags (locked)");
     private readonly TextBlock empty;
-    private readonly TextBox search;
+    private readonly FindField search;
     private SongDocument? song;
     private string query = string.Empty;
     private OutlineHistory history = OutlineHistory.Empty;
@@ -274,8 +274,34 @@ public sealed class OutlinePanel : DockPanel
 
             e.Handled = true;
         };
+        ListMenu.Attach(row, _ => MenuFor(b), "project-block");
         return row;
     }
+
+    // the menu of a block, the same as under its song in the Project panel
+    internal IReadOnlyList<ListMenuLine> MenuFor(OutlineBlock b)
+    {
+        if (song is not { } doc) return [];
+        if (b.Group) return [new("Open", () => doc.OpenGroup(b.Name))];
+        ListMenuLine Ask(string text, string action, bool enabled = true) => new(text, () => BlockActionRequested?.Invoke(doc.Path, b.Name, action), enabled);
+        return
+        [
+            Ask("Open", "open"),
+            new("Show in the text", () => doc.GoToLine(b.Line + 1, 1)),
+            Ask("Show in the rack", "rack"),
+            Ask("Board", "Board"),
+            Ask("Playlist", "Playlist"),
+            Ask("Mixer", "Mixer"),
+            Ask("Play on its own", "play"),
+            new(string.Empty, () => { }),
+            new("Copy name", () => ListMenu.Copy(b.Name)),
+            Ask("Duplicate", "duplicate", !doc.IsReadOnly),
+            Ask("Delete", "delete", !doc.IsReadOnly),
+        ];
+    }
+
+    /// <summary>Raised by the menu of a block: the song's full path, the block and what is asked (<c>open</c>, <c>rack</c>, <c>duplicate</c>, <c>delete</c>).</summary>
+    public event Action<string, string, string>? BlockActionRequested;
 
     // stable is green, pinned the accent, live the warm colour (the web's .cls.stable/.pinned/.live)
     private Brush? ClassBrush(string cls) => cls switch

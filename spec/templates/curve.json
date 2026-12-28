@@ -44,7 +44,7 @@
         "st",
         "cents"
       ],
-      "doc": "The unit of the control this block makes. none: a general control (a level from 0 to 1) that is scaled to the range of the parameter it steers. Hz, dB, ...: a typed control that only steers a parameter in that unit; the range is then written in that unit."
+      "doc": "The unit of the control this block makes. none: a general control, written from 0 to 1000 (per mille), that is scaled to the range of the parameter it steers. Hz, dB, ...: a typed control that only steers a parameter in that unit; the range is then written in that unit."
     }
   ],
   "innerGraph": null,

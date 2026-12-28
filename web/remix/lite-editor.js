@@ -21,7 +21,8 @@ const offsetAt = (view, { line, character }) => { const l = view.state.doc.line(
  * offered after `file`), hover({line, character}) -> markdown|null, definition({line, character}) -> {path?, line, character}|null, openAt(target).
  */
 import { installKeyboardGuard, installTouchMenu } from '../app/editor-touch-menu.js';
-import { attachNoteView, placeQuickList, showQuickList } from '../app/note-view.js';
+import { attachNoteView } from '../app/note-view.js';
+import { openThingMenu } from '../lib/menu-shell.mjs';
 import { diagnosticsAt, tipClass, tipText } from './lite-diagnostic-tip.mjs';
 import { blockCard } from './lite-block-tip.mjs';
 import { fileChoices, fileValueContext } from './lite-missing-files.mjs';
@@ -202,7 +203,7 @@ export async function createLiteEditor(host, { isCurrent = () => true, text = ''
   function applyFix(d) {
     const from = offsetAt(view, { line: d.line - 1, character: d.col - 1 }), to = offsetAt(view, { line: d.line - 1, character: (d.endCol || d.col) - 1 });
     view.dispatch({ changes: { from, to, insert: d.fix.text }, userEvent: 'input.fix', scrollIntoView: true });
-    hideTip(); closeFixMenu();
+    hideTip();
     view.focus();
   }
 
@@ -259,38 +260,32 @@ export async function createLiteEditor(host, { isCurrent = () => true, text = ''
     if (grow) { const delay = hoverDetailsDelay(); if (delay <= 0) grow(); else detailsTimer = setTimeout(() => grow?.(), delay * 1000); }
   }
 
-  /** The menu of the right mouse button over a marked place that has a quick fix: one entry for each fix. A place without a fix keeps the menu of the browser. */
-  let fixMenu = null;
-  const closeFixMenu = () => { fixMenu?.remove(); fixMenu = null; };
+  /** The menu of the right mouse button in the text: a fix for each marked place under it, the quick actions of the line, and Cut, Copy and Paste. The plan `source-editor` puts them in place. */
   view.dom.addEventListener('contextmenu', async (event) => {
     const offset = view.posAtCoords({ x: event.clientX, y: event.clientY });
     if (offset === null) return;
     event.preventDefault();
-    closeFixMenu(); hideTip();
+    hideTip();
     const at = position(view, offset);
-    const fixes = readOnly ? [] : diagnosticsAt(diagnostics, at).filter((d) => d.fix).map((d) => ({ label: d.fix.label, run: () => applyFix(d) }));
-    const quick = await noteView.quickItems(at.line, at.character);
+    const fixes = readOnly ? [] : diagnosticsAt(diagnostics, at).filter((d) => d.fix).map((d) => ({ label: d.fix.label, edits: true, fn: () => applyFix(d) }));
+    const quick = (await noteView.quickItems(at.line, at.character)).map((q) => ({ label: q.label, fn: q.run }));
     const seen = new Set(fixes.map((x) => x.label));
-    const items = [...fixes, ...quick.filter((x) => !seen.has(x.label))];
     const { from, to } = view.state.selection.main;
     const selected = view.state.sliceDoc(from, to);
+    const none = selected ? '' : 'Select some text first', locked = readOnly ? 'This file is read-only' : '';
     const clipboard = [
-      { label: 'Cut', run: async () => { await navigator.clipboard.writeText(selected); view.dispatch({ changes: { from, to, insert: '' } }); }, off: readOnly || !selected },
-      { label: 'Copy', run: () => navigator.clipboard.writeText(selected), off: !selected },
-      { label: 'Paste', run: async () => { view.dispatch({ changes: { from, to, insert: await navigator.clipboard.readText() } }); }, off: readOnly },
-    ].filter((x) => !x.off);
-    const row = view.coordsAtPos(view.lineBlockAt(offset).from);   // the list opens under the line, never over it
-    const box = { top: row ? row.top : event.clientY, bottom: row ? row.bottom : event.clientY, left: event.clientX, right: event.clientX };
-    fixMenu = showQuickList([...items, ...clipboard], box, () => view.focus());
-    fixMenu.classList.add('lite-fixmenu');
-    const head = document.createElement('div');
-    head.className = 'qa-empty';
-    head.textContent = items.length ? 'Quick actions' : 'No quick actions';
-    fixMenu.prepend(head);
-    if (clipboard.length && items.length) fixMenu.children[items.length].after(document.createElement('hr'));
-    placeQuickList(fixMenu, box);   // taller now: placed again, so it never lies over the line
+      { label: 'Cut', disabled: readOnly || !selected, reason: locked || none, fn: async () => {
+        await navigator.clipboard.writeText(selected);
+        view.dispatch({ changes: { from, to, insert: '' } });
+      } },
+      { label: 'Copy', disabled: !selected, reason: none, fn: () => navigator.clipboard.writeText(selected) },
+      { label: 'Paste', disabled: readOnly, reason: locked, fn: async () => { view.dispatch({ changes: { from, to, insert: await navigator.clipboard.readText() } }); } },
+    ];
+    const row = view.coordsAtPos(view.lineBlockAt(offset).from);   // the menu opens under the line, never over it
+    const point = { clientX: event.clientX, clientY: row ? row.bottom + 2 : event.clientY, detail: 1, type: 'contextmenu' };
+    openThingMenu('source-editor', null, point, [...fixes, ...quick.filter((x) => !seen.has(x.label)), ...clipboard], { opener: view.contentDOM, label: 'Editor' });
   });
-  view.dom.addEventListener('keydown', (event) => { if (event.key === 'Escape') { closeFixMenu(); pinned = false; hideTip(); } });
+  view.dom.addEventListener('keydown', (event) => { if (event.key === 'Escape') { pinned = false; hideTip(); } });
   // a click or a key in the text lets go of a tip that was opened on a problem
   view.dom.addEventListener('pointerdown', () => { if (pinned) { pinned = false; hideTip(); } });
 

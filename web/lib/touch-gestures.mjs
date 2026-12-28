@@ -47,3 +47,28 @@ export function redirectToPort(point, buttonRect, ports, reachX = 12, reachY = 6
   if (inside(buttonRect, 0, 0) && dist(buttonRect) <= bestDistance) return -1;
   return best;
 }
+
+/**
+ * One long press for every thing that has a menu (the menu shell wires it; the board and the editor had a timer of their own).
+ * `down(point)` starts it, `move(point)` follows the finger, `cancel()` stops it (a second finger, the finger lifted). `onPress(point)` runs when the finger stayed
+ * within the slop for `ms`. The timer and the clock are given in, so a test needs no real time.
+ */
+export function createLongPress({ onPress, ms = LONG_PRESS_MS, slop = SLOP, setTimer = setTimeout, clearTimer = clearTimeout, now = () => performance.now() }) {
+  let press = null;
+  const cancel = () => { if (press) clearTimer(press.timer); press = null; };
+  return {
+    down(point) {
+      cancel();
+      const made = { start: point, now: point, downAt: now(), timer: 0 };
+      press = made;
+      made.timer = setTimer(() => {
+        if (press !== made) return;
+        press = null;
+        if (isLongPress({ start: made.start, now: made.now, downAt: made.downAt, at: now() }, ms, slop)) onPress(made.now);
+      }, ms);
+    },
+    move(point) { if (press) press.now = point; },
+    cancel,
+    get active() { return press !== null; },
+  };
+}

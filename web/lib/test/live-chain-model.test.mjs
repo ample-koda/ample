@@ -109,6 +109,13 @@ test('a compressor key is built into the chain as a source that drives the detec
   assert.equal(withKey.ok, true); assert.deepEqual(withKey.items.map((i) => i.id), ['piano', 'bass', 'c']); assert.equal(withKey.items[2].key, 'bass'); assert.deepEqual(withKey.items[2].inputs, [{ from: 'piano', lane: 0 }]);
   const gateKey = planChain({ nodes: [node('piano', 'piano'), node('bass', 'bass'), node('g', 'gate')], links: [link('piano', 'g'), link('bass', 'g', 'key')], target: 'g', takeOf });
   assert.equal(gateKey.items.length, 2); assert.match(gateKey.notes[0], /key input/);
+  for (const type of ['gate', 'limiter']) {   // from ample 4 on they listen to their key (KeyInput)
+    const plan = (songVersion, params = {}) => planChain({ nodes: [node('piano', 'piano'), node('bass', 'bass'), { ...node('g', type), params }],
+      links: [link('piano', 'g'), link('bass', 'g', 'key')], target: 'g', takeOf, songVersion });
+    assert.equal(plan(4).items.at(-1).key, 'bass', type);
+    assert.equal(plan(3).items.at(-1).key, undefined, type);
+    assert.equal(plan(4, { 'key-input': 'ample-legacy-v0.3.2' }).items.at(-1).key, undefined, type);
+  }
   assert.match(planChain({ nodes: [node('piano', 'piano'), node('c', 'compressor')], links: [link('piano', 'c'), link('c', 'c', 'key')], target: 'c', takeOf }).reason, /loop/);
   const planned = planChain({ nodes, links: [link('pitch', 'rev')], target: 'rev', takeOf: (id) => (id === 'pitch' ? 't9' : null) });
   assert.deepEqual(planned.items.map((i) => i.kind), ['source', 'effect']);

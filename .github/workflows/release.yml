@@ -33,6 +33,7 @@ jobs:
     # Nothing is retried, no time-out is lengthened.
     name: Check the sources (Ubuntu)
     runs-on: ubuntu-24.04
+    timeout-minutes: 60   # the draft waits for this result: a hung check must not hold it for the default six hours
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6
@@ -80,10 +81,16 @@ jobs:
           api="repos/$REPO/actions/workflows/ci.yml/runs?head_sha=$SHA&per_page=20"
           state=$(gh api "$api" --jq "$last | if . == null then \"missing\" elif .status == \"completed\" then .conclusion else .status end")
           url=$(gh api "$api" --jq "$last | if . == null then \"none\" else .html_url end")
+          # the long runs (ui-tests.yml) never hold a release back (owner, 2026-12-10): the summary only says how they stood on this commit
+          ui_runs="repos/$REPO/actions/workflows/ui-tests.yml/runs?head_sha=$SHA&per_page=20"
+          ui_last='[.workflow_runs[] | select(.event != "pull_request")] | sort_by(.created_at) | last'
+          ui_text='if . == null then "missing" elif .status == "completed" then "\(.conclusion) (\(.html_url))" else "\(.status) (\(.html_url))" end'
+          ui=$(gh api "$ui_runs" --jq "$ui_last | $ui_text") || ui="unknown (not read)"
           {
             echo "## Build and test of $SHA"
             echo ""
             echo "- result: **$state** ($url)"
+            echo "- UI tests, web libraries and Serendipity tests, for information: $ui"
           } >> "$GITHUB_STEP_SUMMARY"
           if [ "$state" = "success" ]; then exit 0; fi
           if [ -z "${RETEST// }" ]; then
@@ -377,13 +384,20 @@ jobs:
 
   draft:
     name: Draft the release
-    needs: [ci-state, build, msi, manifest, linux-test]
+    needs: [ci-state, check, build, msi, manifest, linux-test]
+    # "check" is waited for, so that its result (also a stale hash of the DSP vectors) stands in the summary; it is no condition.
     # the draft is made when everything that is BUILT and INSTALLED is fine; the test run of the sources (check) is reported but does not hold the draft back (owner, 2026-11-06: it is a beta, and the draft is only read by the owner and signed by hand before anything is public)
     if: ${{ !cancelled() && needs.ci-state.result == 'success' && needs.build.result == 'success' && needs.msi.result == 'success' && needs.manifest.result == 'success' && needs.linux-test.result == 'success' }}
     runs-on: ubuntu-24.04
     permissions:
       contents: write
     steps:
+      - name: Say how the check of the sources stood
+        env:
+          CHECK: ${{ needs.check.result }}
+        run: |
+          echo "- drafted with Check the sources (check-all --skip-tests and the audit): **$CHECK**" >> "$GITHUB_STEP_SUMMARY"
+          if [ "$CHECK" != "success" ]; then echo "::warning::Check the sources is '$CHECK' on this commit: read that job before the draft is signed."; fi
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           name: dist

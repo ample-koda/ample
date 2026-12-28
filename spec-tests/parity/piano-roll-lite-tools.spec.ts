@@ -77,7 +77,7 @@ test('the Playback tool (Y) starts playing from the clicked position; right-clic
   expect(await notesOf('pya')).toBe('1:0:1:60:96');
 });
 
-test('the Zoom tool (Z): a dragged box fills the view, a click zooms in, right-click zooms out, no edit', async ({ page }) => {
+test('the Zoom tool (Z): a dragged box fills the view, a click zooms in, no edit', async ({ page }) => {
   const panel = await openLite(page, 'zma', '1:0:1:60:96');
   await panel.locator('canvas.mls-grid').focus();
   await page.keyboard.press('z');
@@ -85,13 +85,43 @@ test('the Zoom tool (Z): a dragged box fills the view, a click zooms in, right-c
   const before = await versionOf(), v0 = await view(panel), c = await at(panel, 1, 62);
   await page.mouse.click(c.x, c.y);
   await expect.poll(async () => (await view(panel)).pxBeat).toBeGreaterThan(v0.pxBeat * 1.5);
-  const v1 = await view(panel), c1 = await at(panel, 1, 62);
-  await page.mouse.click(c1.x, c1.y, { button: 'right' });
-  await expect.poll(async () => (await view(panel)).pxBeat).toBeLessThan(v1.pxBeat * 0.7);
+  await panel.getByRole('button', { name: 'Zoom out' }).click(); await panel.getByRole('button', { name: 'Zoom out' }).click();   // room to zoom in again
   const a = await at(panel, 0.5, 64, 0), b = await at(panel, 1.5, 58, 0), vBefore = await view(panel);
   await page.mouse.move(a.x, a.y); await page.mouse.down(); await page.mouse.move(b.x, b.y, { steps: 6 }); await page.mouse.up();
   await expect.poll(async () => (await view(panel)).pxBeat).toBeGreaterThan(vBefore.pxBeat * 2);
   expect((await view(panel)).rowH).toBeGreaterThan(vBefore.rowH);
+  expect(await versionOf()).toBe(before);
+});
+
+test('the Zoom tool: a right click shows the whole clip, a second one the view of before, and after a move the whole clip again', async ({ page }) => {
+  const panel = await openLite(page, 'zmb', '1:0:1:60:96 8:0:1:67:96');
+  await panel.locator('canvas.mls-grid').focus();
+  await page.keyboard.press('z');
+  await expect(panel).toHaveAttribute('data-tool', 'zoom');
+  const before = await versionOf(), c = await at(panel, 1, 62);
+  await page.mouse.click(c.x, c.y);   // zoom in once
+  await expect.poll(async () => (await view(panel)).pxBeat).toBeGreaterThan(0);
+  const zoomed = await view(panel);
+  const full = async () => panel.evaluate((d: HTMLElement & { mlsDebug: { state: { pxBeat: number; rowH: number; scrollX: number; scrollY: number } } }) => ({ ...d.mlsDebug.state }));
+  const v1 = await full();
+  const right = async () => { const b = (await panel.locator('canvas.mls-grid').boundingBox())!; await page.mouse.click(b.x + b.width / 2, b.y + 60, { button: 'right' }); };
+  await right();   // the whole clip
+  await expect.poll(async () => (await full()).pxBeat).toBeLessThan(v1.pxBeat * 0.9);
+  const whole = await full();
+  await right();   // back to the view of before
+  await expect.poll(async () => (await full()).pxBeat).toBe(v1.pxBeat);
+  expect(await full()).toMatchObject({ rowH: v1.rowH, scrollX: v1.scrollX, scrollY: v1.scrollY });
+  await right();   // the whole clip again, as at the first time
+  await expect.poll(async () => (await full()).pxBeat).toBe(whole.pxBeat);
+  // moving the view in between: the next right click shows the whole clip again and does not go back
+  await panel.locator('canvas.mls-grid').hover();
+  await page.keyboard.down('Control'); await page.mouse.wheel(0, -300); await page.keyboard.up('Control');
+  await expect.poll(async () => (await full()).pxBeat).toBeGreaterThan(whole.pxBeat);
+  await page.waitForTimeout(400);   // let the wheel come to rest
+  expect((await full()).pxBeat).not.toBe(v1.pxBeat);
+  await right();
+  await expect.poll(async () => (await full()).pxBeat).toBe(whole.pxBeat);
+  expect(zoomed.pxBeat).toBeGreaterThan(whole.pxBeat);
   expect(await versionOf()).toBe(before);
 });
 

@@ -64,9 +64,13 @@ public sealed class AssistantUiTests
             studio.WaitForTab("song.amplet");
             string song = Path.Combine(studio.ScratchFolder, "project", "song.amplet");
             string before = File.ReadAllText(song);
-            studio.Menu("View", "Assistant");
+            studio.Menu("Assistance", "Assistant");
             AutomationElement message = studio.WaitFor("Assistant message");
-            studio.WaitFor("Codex · person@example.org");   // the status, asked when the tab is looked at
+            // the status, asked when the tab is looked at: the button that says which assistant has it as its help text, and shows a line only when something is wrong
+            UiAssert.True(Retry.WhileFalse(
+                () => studio.Main.FindAllDescendants().Any(e => e.Properties.HelpText.ValueOrDefault == "Codex · person@example.org"),
+                TimeSpan.FromSeconds(20),
+                TimeSpan.FromMilliseconds(250)).Result, "the assistant did not say who is signed in");
             message.AsTextBox().Text = "Add a comment.";
             studio.WaitFor("Send to assistant").Patterns.Invoke.Pattern.Invoke();
             AutomationElement accept = studio.WaitFor("Accept proposal", TimeSpan.FromSeconds(30));

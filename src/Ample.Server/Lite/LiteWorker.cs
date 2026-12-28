@@ -49,8 +49,7 @@ public static class LiteWorker
 
         buffer.Position = 0;
         await buffer.CopyToAsync(output, cancellationToken).ConfigureAwait(false);
-        await output.FlushAsync(cancellationToken).ConfigureAwait(false);
-        output.Close();
+        await output.FlushAsync(cancellationToken).ConfigureAwait(false);   // it stays open: its end tells the worker to stop (stopAtEnd)
     }
 
     /// <summary>Reads one request, builds it and reports.</summary>
@@ -60,7 +59,11 @@ public static class LiteWorker
     /// <param name="work">The private folder of this build; <c>out.wav</c> is written into it.</param>
     /// <param name="cancellationToken">Cancelled when the worker has to stop.</param>
     /// <returns>0 when it ran to the end (also when the song was refused), 2 for a request that is not one.</returns>
-    public static async Task<int> RunAsync(Stream input, Stream output, string ampleRoot, string work, CancellationToken cancellationToken)
+    /// <param name="stopAtEnd">
+    /// Whether the end of <paramref name="input"/> after the request stops the build (the server closes it when the page cancels, and it ends with the server): the
+    /// blocks that are done still go to the block cache, so the next build of the song goes on from there.
+    /// </param>
+    public static async Task<int> RunAsync(Stream input, Stream output, string ampleRoot, string work, CancellationToken cancellationToken, bool stopAtEnd = false)
     {
         ArgumentNullException.ThrowIfNull(input);
         ArgumentNullException.ThrowIfNull(output);
@@ -68,6 +71,7 @@ public static class LiteWorker
         if (reader.ReadInt32() != Magic) return 2;
         string entry = reader.ReadString();
         LiteLimits limits = JsonSerializer.Deserialize<LiteLimits>(reader.ReadString(), Json) ?? LiteLimits.Default;
+        Ample.Engine.Engine.BuildEngine.KeepAtMost(limits.MaxBuildMemoryMegabytes * 1024L * 1024 / 8);
         Dictionary<string, string> options = JsonSerializer.Deserialize<Dictionary<string, string>>(reader.ReadString(), Json) ?? [];
         string cacheFolder = reader.ReadString();
         if (cacheFolder.Length > 0 && !LiteBuildCache.IsCacheFolder(cacheFolder)) return 2;
@@ -84,6 +88,8 @@ public static class LiteWorker
             files.Add(new LiteFile(path, reader.ReadBytes(length)));
         }
 
+        using CancellationTokenSource stopping = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        if (stopAtEnd) _ = StopAtEndAsync(input, stopping);
         StreamWriter lines = new(output, new UTF8Encoding(false), 4096, leaveOpen: true) { AutoFlush = true, NewLine = "\n" };
         object gate = new();
         void Send(object message)
@@ -96,7 +102,11 @@ public static class LiteWorker
         LiteBuildTail tail = new(line => Send(new { t = "tail", text = line }));
         try
         {
-            await AnswerAsync(spec, work, entry, files, limits, options, cacheFolder, tail, Send, cancellationToken).ConfigureAwait(false);
+            await AnswerAsync(spec, work, entry, files, limits, options, cacheFolder, tail, Send, stopping.Token).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (stopping.IsCancellationRequested)
+        {
+            // the page went away or cancelled: there is no one to answer; the blocks that are done are kept below
         }
         catch (LiteRejectedException rejected)
         {
@@ -112,6 +122,24 @@ public static class LiteWorker
         }
 
         return 0;
+    }
+
+    private static async Task StopAtEndAsync(Stream input, CancellationTokenSource stopping)
+    {
+        try
+        {
+            byte[] more = new byte[1];
+            while (await input.ReadAsync(more).ConfigureAwait(false) > 0)
+            {
+                // nothing more is said on this stream: only its end counts
+            }
+
+            await stopping.CancelAsync().ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is IOException or ObjectDisposedException)
+        {
+            // the worker has ended in the meantime
+        }
     }
 
     // builds, writes out.wav and sends the result; everything it holds (the master, the files) is gone when it returns

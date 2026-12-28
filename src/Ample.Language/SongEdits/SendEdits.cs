@@ -12,7 +12,7 @@ public static partial class SendEdits
     /// <summary>The level of a send that is off, in dB.</summary>
     public const int OffDb = -60;
 
-    internal const int MostInputs = 16;
+    internal const int MostInputs = MixChannels.Most;
 
     /// <summary>Gets the edits of this family by type.</summary>
     internal static IEnumerable<KeyValuePair<string, SongEditRule>> Rules { get; } =
@@ -92,7 +92,7 @@ public static partial class SendEdits
         if (shared is null)
         {
             int slot = FreeInput(steps.Doc.Blocks.First(b => b.Name == mixer));
-            if (slot >= MostInputs) return SongEditResult.Refuse("The mixer has no free input for the return of the bus (16 at most).");
+            if (slot >= MostInputs) return SongEditResult.Refuse($"The mixer has no free input for the return of the bus ({MostInputs} at most).");
             string effect = Free(names, kind + "-return");
             Grow(steps, mixer, slot + 1);
             steps.Do(d => Edits.AddBlock(d, steps.Spec, "bus", bus));
@@ -104,7 +104,7 @@ public static partial class SendEdits
         }
 
         int busSlot = FreeInput(steps.Doc.Blocks.First(b => b.Name == bus));
-        if (busSlot >= MostInputs) return SongEditResult.Refuse("The bus has no free input (16 at most).");
+        if (busSlot >= MostInputs) return SongEditResult.Refuse($"The bus has no free input ({MostInputs} at most).");
         Grow(steps, bus, busSlot + 1);
         string send = Free(names, $"{at.Source}-send-{kind}");
         FromLine into = steps.Doc.Blocks.First(b => b.Name == mixer).Froms.First(f => !f.Disabled && f.RawInput == at.Input);

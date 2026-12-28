@@ -23,24 +23,17 @@ export function initToken() {
     token = m ? m[1] : '';
   }
   document.cookie = 'ample-token=; path=/; max-age=0; SameSite=Strict';   // the name of an older version: it would only confuse which session a tab belongs to
-  // over https the cookie is marked Secure: it is never sent to the http address of the same host (a link to http:// would put the session in plain text)
-  const secure = location.protocol === 'https:' ? '; Secure' : '';
-  if (token) document.cookie = `ample-token-${location.port || (location.protocol === 'https:' ? '443' : '80')}-${token.slice(0, 16)}=${token}; path=/; max-age=604800; SameSite=Strict${secure}`;
-  forgetOldTokenCookies(token ? `ample-token-${location.port || (location.protocol === 'https:' ? '443' : '80')}-${token.slice(0, 16)}` : '');
+  // no cookie holds the token any more: the browser sends the cookies of 127.0.0.1 to every port. The server sets an HttpOnly key for the event stream (security finding 254)
+  forgetOldTokenCookies();
   if (!token) goToSignInIfAvailable();
   return token;
 }
 
-/**
- * Every sign-in makes a cookie with a new name (the name holds the start of the token), and none of them ever expired: after many sign-ins the Cookie header of a request
- * grew past what nginx reads over HTTP/1.1 (8 KB), and the language-server WebSocket was answered with a 400. Only the cookie of this session is kept.
- */
-const KEEP_OTHER_TOKEN_COOKIES = 4;
-function forgetOldTokenCookies(current) {
+/** Older versions kept the whole token in a cookie named `ample-token-<port>-<start of the token>`; every one of them is removed. */
+function forgetOldTokenCookies() {
   try {
-    // the cookies of other sessions may still be in use by another tab (the server takes any valid one), so the newest few stay and only the pile of old ones goes
-    const others = document.cookie.split(';').map((pair) => pair.split('=')[0].trim()).filter((name) => name.startsWith('ample-token-') && name !== current);
-    for (const name of others.slice(0, Math.max(0, others.length - KEEP_OTHER_TOKEN_COOKIES))) document.cookie = `${name}=; path=/; max-age=0; SameSite=Strict`;
+    const old = document.cookie.split(';').map((pair) => pair.split('=')[0].trim()).filter((name) => name.startsWith('ample-token-'));
+    for (const name of old) document.cookie = `${name}=; path=/; max-age=0; SameSite=Strict`;
   } catch { /* cookies may be blocked: nothing to clean then */ }
 }
 
@@ -195,8 +188,11 @@ export function connectEvents(handlers, { hideGraceMs = 3 * 60 * 1000 } = {}) {
   let delay = 500;
   let stopped = false;
   let reconnect = 0;
-  const open = () => {
+  let primed = false;
+  const open = async () => {
     if (stopped || authLost || document.hidden) return;
+    // the server sets the cookie of the stream in the answer to a call with the token: one call first, so the first stream has it
+    if (!primed) { primed = true; try { await call('GET', '/api/health'); } catch { /* the stream below reports the failure */ } if (stopped || authLost) return; }
     es = new EventSource('/api/events');
     for (const [name, fn] of Object.entries(handlers)) {
       if (name !== 'open') es.addEventListener(name, (e) => fn(JSON.parse(e.data)));

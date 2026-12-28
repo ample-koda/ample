@@ -32,7 +32,8 @@ function approximate(o) {
 }
 
 export class Resonator {
-  constructor() {
+  constructor(steady = false) {
+    this.steady = steady; this.loopGain = new Float32Array(MAX_BOWED_MODES);
     this.f = Array.from({ length: MAX_MODES }, () => new Svf());
     this.fBow = Array.from({ length: MAX_BOWED_MODES }, () => new Svf());
     this.dBow = Array.from({ length: MAX_BOWED_MODES }, () => new DelayLine(MAX_DELAY_LINE_SIZE));
@@ -82,6 +83,7 @@ export class Resonator {
           let period = reciprocal !== reciprocal ? 0 : reciprocal >= 2147483647 ? 2147483647 : reciprocal <= -2147483648 ? -2147483648 : Math.trunc(reciprocal);
           while (period >= MAX_DELAY_LINE_SIZE) period >>= 1;
           this.dBow[i].setDelay(period);
+          this.loopGain[i] = this.steady && period < 9 ? 0.75 : 0.99;   // BowLoop: a short whole delay could give the loop a gain above 1
           const bowed = this.fBow[i];   // setGQ(g, 1 + partialFrequency * 1500)
           bowed.g = g; bowed.r = f(1 / f(1 + f(partialFrequency * 1500))); bowed.h = f(1 / f(f(1 + f(bowed.r * g)) + f(g * g)));
         }
@@ -134,7 +136,7 @@ export class Resonator {
       a0 = amp.initialAmplitude; a1 = 0.5;   // amplitudes.start(): y1 = initialAmplitude, y0 = 0.5
       for (let i = 0; i < banded; i++) {
         const line = this.dBow[i], sv = this.fBow[i], g = sv.g;
-        let s = f(f(0.99) * line.line[(line.writePtr + line.delay) % line.maxDelay]);
+        let s = f(this.loopGain[i] * line.line[(line.writePtr + line.delay) % line.maxDelay]);
         bow = f(bow + s);
         const input = f(x + s), s1 = sv.s1, s2 = sv.s2;
         const hp = f(f(f(f(input - f(sv.r * s1)) - f(g * s1)) - s2) * sv.h);

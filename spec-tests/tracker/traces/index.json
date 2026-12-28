@@ -1815,6 +1815,12 @@
    "trace": 1169
   },
   {
+   "name": "it/after-long-slide-up",
+   "ticks": 36,
+   "module": 4001775,
+   "trace": 2420
+  },
+  {
    "name": "it/after-older-ping-pong",
    "ticks": 6,
    "module": 4001761,
@@ -3121,6 +3127,12 @@
    "ticks": 14,
    "module": 401058,
    "trace": 963
+  },
+  {
+   "name": "mptm/after-off-number-carry",
+   "ticks": 15,
+   "module": 801694,
+   "trace": 933
   },
   {
    "name": "mptm/effect-A-speed",

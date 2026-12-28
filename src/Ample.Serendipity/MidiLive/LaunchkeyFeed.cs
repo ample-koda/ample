@@ -20,6 +20,12 @@ public sealed class LaunchkeyFeed(ILaunchkeyStudio studio, IStudioTransport tran
     /// <inheritdoc/>
     public string? Sound => studio.Sound;
 
+    /// <summary>Gets what tells how far the sound of the keys is.</summary>
+    public Func<LiveStage> StageNow { get; init; } = () => LiveStage.None;
+
+    /// <inheritdoc/>
+    public LiveStage Stage => StageNow();
+
     /// <inheritdoc/>
     public double BeatsPerBar => studio.BeatsPerBar;
 

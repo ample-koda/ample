@@ -72,7 +72,7 @@ public sealed partial class PianoRollView
     /// <summary>Gets where the clip ends, in beats.</summary>
     public double ClipEnd => grid.Start(bars + 1);
 
-    private bool IsFree => snapId == RollSnap.None || (Keyboard.Modifiers & ModifierKeys.Alt) != 0;
+    private bool IsFree => snapId == RollSnap.None || (Mods & ModifierKeys.Alt) != 0;
 
     /// <summary>Chooses the snap by its name. It works in a read-only roll too: it changes nothing in the song.</summary>
     /// <param name="id">A name of <see cref="RollSnap"/>; an unknown one is the sixteenth.</param>
@@ -113,14 +113,7 @@ public sealed partial class PianoRollView
             return;
         }
 
-        beforeErase = [.. notes];
-        downAt = mouseAt = eraseAt = at;
-        mode = Mode.Erase;
-        ShowSpot(null);
-        Cursor = Cursors.None;   // a small eraser is drawn at the mouse
-        CaptureMouse();
-        EraseTo(at);
-        InvalidateVisual();
+        BeginWipe(at, MouseButton.Right);
     }
 
     /// <summary>The middle of the row of a pitch at a beat (for the tests, which press and drag there).</summary>
@@ -242,15 +235,21 @@ public sealed partial class PianoRollView
             length = Math.Round(ClipEnd - start, 6);
         }
 
-        return length <= 1e-6 ? null : new Spot(start, length, PitchAt(at.Y), cut);
+        return length <= 1e-6 ? null : new Spot(start, length, DrawnPitch(at.Y), cut);
     }
+
+    /// <summary>Gets or sets the scale whose tones are the only ones that are drawn, or null for every key.</summary>
+    internal RollScale? DrawIn { get; set; }
+
+    // the pitch of a new note
+    private int DrawnPitch(double y) => DrawIn is { } tones ? tones.Nearest(PitchAt(y)) : PitchAt(y);
 
     // the outline of the note a click would draw, and the tip of what is under the mouse
     private void HoverAt(Point at)
     {
         bool inGrid = at.X >= GridLeft && at.Y >= GridTop && at.Y < GridBottom - 3;
         EditNote? own = inGrid ? HitNote(at) : null;
-        bool draws = inGrid && own is null && !ReadOnly && StampAt is null && (Keyboard.Modifiers & (ModifierKeys.Control | ModifierKeys.Shift)) == 0;
+        bool draws = inGrid && own is null && !ReadOnly && StampAt is null && tool is RollTool.Draw or RollTool.Paint && (Mods & (ModifierKeys.Control | ModifierKeys.Shift)) == 0;
         ShowSpot(draws ? SpotAt(at) : null);
         if (Steps is not null) return;   // a pipeline has a tip of its own
         string? tip = own is not null ? (PitchNames.Style() == PitchNames.C5 ? PitchNames.Tip(own.Pitch) : null)
@@ -299,6 +298,9 @@ public sealed partial class PianoRollView
             dc.DrawText(length, new Point(tag.Left + 4, tag.Top + 2));
         }
 
+        if (mode == Mode.Slice) dc.DrawLine(SlicePen, downAt, mouseAt);
+        if (mode == Mode.ZoomBox) dc.DrawRectangle(ZoomFill, ZoomPen, new Rect(downAt, mouseAt));
+        if (mode == Mode.Scrub) dc.DrawLine(ScrubPen, new Point(mouseAt.X, GridTop), new Point(mouseAt.X, GridBottom));
         if (mode == Mode.Erase) dc.DrawRoundedRectangle(EraserFill, EraserPen, new Rect(mouseAt.X - 6, mouseAt.Y - 4, 12, 8), 2, 2);
         if (mode == Mode.Move && copied.Count > 0) dc.DrawText(Text("+", 14, RulerText, dpi), new Point(mouseAt.X + 10, mouseAt.Y - 18));
     }

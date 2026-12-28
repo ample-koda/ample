@@ -61,7 +61,9 @@ test('a demo is copied into an editable project and the demo itself never change
   // the demo as the server serves it is the same, and using it again gives the original text
   expect(await (await fetch(new URL('/remix/demos/hello-melody/song.amplet', launchUrl()).toString())).text()).toBe(original);
   await useDemo(page, 'hello-melody');
-  expect(await editorText(page)).not.toContain('my own change');
+  // asks again: the name of the file is there already, so the text of the first copy can still stand in the editor for a moment
+  await expect(page.locator('#lite-editor .cm-content')).not.toContainText('my own change');
+  await expect(page.locator('#lite-editor .cm-content')).toContainText('midi-clip tune');
   await expect(page.locator('#lite-projects option')).toHaveCount(3);   // the AMPLE demo song of an empty workspace, and the two copies
 });
 
@@ -180,7 +182,7 @@ test('a missing file with one similar name in the project has a quick fix: in th
   // 2. the right mouse button on a mark
   await insertAtEnd(page, block('b', 'my_kick.wav'));
   await page.locator('#lite-editor .lite-diag-error', { hasText: 'my_kick.wav' }).first().click({ button: 'right' });
-  await page.locator('.lite-fixmenu button', { hasText: 'samples/my kick.wav' }).click();
+  await page.locator('#menu [role=menuitem]', { hasText: 'samples/my kick.wav' }).click();
   await expect(text).not.toContainText('my_kick.wav');
   // 3. a double click on the problem in the list puts it in focus with its tip open
   await insertAtEnd(page, block('c', 'mykick.wav'));
@@ -711,12 +713,25 @@ test('Share says visibly when copying did not work, and what to do', async ({ pa
 });
 
 test('the word ample in the composition line has a colour of its own (a gradient), and no other word has', async ({ page }) => {
+  // every frame in which the composition line is on the screen without the colour of its word, from the first one of the page on
+  await page.addInitScript(() => {
+    const plain: string[] = [], look = () => {
+      const line = [...document.querySelectorAll('#lite-editor .cm-line')].find((l) => /^composition .*\bample \d/.test(l.textContent ?? ''));
+      const word = line?.querySelector('.cm-ample-word');
+      if (line && !(word && getComputedStyle(word).backgroundImage.includes('linear-gradient'))) plain.push(line.innerHTML);
+      requestAnimationFrame(look);
+    };
+    Object.assign(window, { plainFrames: plain });
+    requestAnimationFrame(look);
+  });
   await fresh(page);
   await useDemo(page, 'hello-melody');
   const egg = page.locator('#lite-editor .cm-ample-word');
   await expect(egg).toHaveCount(1);
   await expect(egg).toHaveText('ample');
-  await expect(egg).toHaveCSS('background-image', /linear-gradient/);   // asks again: the editor may draw the line once more after the check of the text
+  // the editor draws its lines again when the demo opens: a word that was found just before is then no longer in the page and has no style at all (#3203), so it is looked up again
+  await expect(egg).toHaveCSS('background-image', /linear-gradient/);
+  expect(await page.evaluate(() => (window as Window & { plainFrames?: string[] }).plainFrames), 'the word is never drawn without its colour').toEqual([]);
 });
 
 test('a link that was opened before and whose copy holds changes asks what to do: your copy or a fresh one', async ({ page }) => {

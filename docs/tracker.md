@@ -167,7 +167,8 @@ Pick a scheme in the settings of the tracker: AMPLE, OpenMPT, FastTracker 2 or I
 - **As long as in OpenMPT:** `ticks openmpt`. A tick is often no whole number of frames. AMPLE gives what is left over to the next tick (`ticks exact`, the default), so the module stays in time. OpenMPT cuts it off
   in its classic and alternative tempo modes. With `ticks openmpt` the module is as long as there, to the frame, but beside other blocks it slowly runs ahead. How much depends on the tempo and the sample rate: at
   137 bpm and 44100 Hz 0.09 %, which is 0.1 s after 112 s; at 125 bpm and 44100 Hz nothing. A module with the modern tempo mode has the same length either way. It works with `tempo`, `speed` and
-  `varispeed`: every tick is cut after they have changed it. With `tempo song` AMP7117 says how far the module runs ahead. `placements restart` begins in time again at every placement.
+  `varispeed`: every tick is cut after they have changed it. With `tempo song` AMP7117 says how far the module runs ahead; when the tempo of the song changes later, a tick is cut at the first tempo
+  and then follows the song, so that share stays the same. `placements restart` begins in time again at every placement.
 - **Start and end:** `subsong` (from 0), `start 4:0` and `stop 12:0` (order and row), `repeats`, `end loop` with a length, `tail` for notes that ring on.
 - **Notes out:** `notes` gives every note the module plays, `note-lanes notes1=ins:4` a part of them. Connect it to any instrument. With `outside ins:4` the tracker itself does not sound that instrument.
 - **Notes in:** connect a clip to `notes` and the instruments of the module play it (`instrument 4`, or by MIDI channel with `note-channels`).
@@ -227,7 +228,8 @@ you can pick a profile. One habit can be switched on or off in the text (`profil
 - **A plugin that does not give its state** cannot be started exactly in the middle. Exact playback uses the built take; live playback starts it at the row there, approximate, and says so.
 - **Module files opened in VLC** are played by VLC itself, not by AMPLE. Songs and packages with a tracker do play through AMPLE there.
 - **A VST3 plugin** gets notes, parameters and pitch from the module, but no program changes and no system messages: AMPLE has no way to hand those to VST3. VST2 and CLAP plugins get them.
-- **A song with later tempos** (`tempo 140 at 17`) plays built takes while you listen, also of its trackers. Performance pads and decks take the tempo of the first bar of such a song.
+- **A song with later tempos** (`tempo 140 at 17`) plays its trackers live in the native Studio, and `tempo song` follows every change. In a browser it plays built takes.
+  Performance pads and decks take the tempo of the first bar of such a song.
 - **A slice of a sample** has no pitch of its own, so a Scala tuning does not move it.
 - **A module has no audio input.** Mix other sound with a mixer after the block.
 

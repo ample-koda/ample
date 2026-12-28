@@ -31,7 +31,9 @@ public sealed partial class AssistantTools
             "ample_edit",
             "Change a song with structured operations, all or nothing. ops is a JSON list of objects: {op:set_parameter,block,name,value,form?}, {op:add_block,type,name},"
                 + " {op:remove_block,block}, {op:connect,from,output,to,input}, {op:disconnect,to,input}, {op:set_parts,block,parts:[{at,length,name}]},"
-                + " {op:set_form,block,name,form}. Notes and drum patterns have two forms: one line (notes 1:0:1:45:100 ..., pattern kick:x...) or expanded"
+                + " {op:set_form,block,name,form},"
+                + " {op:set_tempo,tempo,at?}, {op:set_meter,top,bottom,at?} (the one in force in bar at, from 1; left out: the start of the song)."
+                + " Notes and drum patterns have two forms: one line (notes 1:0:1:45:100 ..., pattern kick:x...) or expanded"
                 + " (notes { note A2  at 1:0  len 1  vel 100 }, pattern { kick x... }, ample 2). An edit keeps the form the block has; give form expanded or"
                 + " compact only when the user asks for the other form. "
                 + Ample.Engine.Tracker.TrackerAssist.EditHelp
@@ -171,9 +173,21 @@ public sealed partial class AssistantTools
             "connect" => Edits.Connect(doc, spec, Arg("from"), Arg("output"), Arg("to"), Arg("input")),
             "disconnect" => Edits.Disconnect(doc, Arg("to"), Arg("input")),
             "set_parts" => Edits.SetParts(doc, Arg("block"), Parts(op["parts"])),
+            "set_tempo" => Ample.Language.TimelineEdits.TempoAt(doc, spec, FromBar(op), Number(op, "tempo")),
+            "set_meter" => Ample.Language.TimelineEdits.MeterAt(doc, spec, FromBar(op), Whole(op, "top"), Whole(op, "bottom")),
             string other => throw new ArgumentException($"There is no operation '{other}'."),
         };
     }
+
+    private static double FromBar(JsonObject op) => op["at"] is null ? 1
+        : Number(op, "at") is >= 1 and <= TimelineEdits.MaxBar and var bar ? bar
+        : throw new ArgumentException($"'at' is a bar from 1 to {TimelineEdits.MaxBar}.");
+
+    private static double Number(JsonObject op, string name) => op[name] is JsonValue value && value.TryGetValue(out double number) && double.IsFinite(number)
+        ? number : throw new ArgumentException($"The operation {op["op"]} needs '{name}' as a number.");
+
+    private static int Whole(JsonObject op, string name) => Number(op, name) is >= 1 and <= 1000 and var number && number == Math.Floor(number)
+        ? (int)number : throw new ArgumentException($"The operation {op["op"]} needs '{name}' as a whole number.");
 
     // parts from the JSON of an operation: whole bars from 1, a length of at least 1, a name of plain text; numbers are read with TryGetValue, never parsed from text
     private static List<Part> Parts(JsonNode? node)

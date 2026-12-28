@@ -63,6 +63,7 @@ internal sealed class PluginNotes
 
     private const double Silent = 1e-6;
     private const int Pitches = 128;
+    private const int SpareActs = 16;   // so many notes in a row had time to spare: that time goes off the short delay
 
     private readonly LiveMessages<KeyStep> queue = new(1024);
     private readonly int[] keys = new int[Pitches];
@@ -76,6 +77,8 @@ internal sealed class PluginNotes
     private PluginDriver driver;
     private long frame;   // the frames this driver has asked for
     private double offset;
+    private double spare = double.MaxValue;
+    private int spared;
     private bool placed;
     private long lastSong;
     private long quiet;
@@ -86,6 +89,10 @@ internal sealed class PluginNotes
     private int used;
     private int replace;   // nobody asked for blocks for a while: the next act sets the delay again
     private bool fresh;
+    private volatile bool window;
+    private readonly Lock speakers = new();
+    private object? speaker;
+    private bool speakerForWindow;
 
     /// <summary>Initializes a new instance of the <see cref="PluginNotes"/> class.</summary>
     /// <param name="ticksPerSecond">The ticks of a second; 0 for the clock of the machine.</param>
@@ -107,6 +114,9 @@ internal sealed class PluginNotes
     /// <summary>Gets or sets a value indicating whether the keys or the song have it in hand.</summary>
     public bool Wanted { get; set; }
 
+    /// <summary>Gets or sets a value indicating whether the keys want the short delay (<see cref="PluginSharedKeys.ShortDelay"/>): the delay a late key gave goes away again.</summary>
+    public bool Short { get; set; }
+
     /// <summary>Gets a value indicating whether the plugin was asked for a block since it started.</summary>
     public bool Used => Volatile.Read(ref used) != 0;
 
@@ -115,6 +125,39 @@ internal sealed class PluginNotes
 
     /// <summary>Gets a value indicating whether the keys need blocks of their own when the song asks for none.</summary>
     public bool KeysNeed => Held > 0 || Volatile.Read(ref ringing) != 0 || queue.TryPeek(out _) || Volatile.Read(ref lost) != 0;
+
+    /// <summary>
+    /// Gets or sets a value indicating whether the window of the plugin is open: it can be played there (the keys, the teeth it draws), which only sounds in a block
+    /// that is asked for.
+    /// </summary>
+    public bool Window
+    {
+        get => window;
+        set => window = value;
+    }
+
+    /// <summary>Whether this one asks for the blocks when the song does not. Two that ask would each get half of the sound; the keys go before the window.</summary>
+    /// <param name="who">Who asks.</param>
+    /// <param name="forWindow">Whether it is there for the window.</param>
+    /// <returns>True when it does.</returns>
+    public bool Speaks(object who, bool forWindow)
+    {
+        lock (speakers)
+        {
+            if (speaker is null || (speakerForWindow && !forWindow)) (speaker, speakerForWindow) = (who, forWindow);
+            return ReferenceEquals(speaker, who);
+        }
+    }
+
+    /// <summary>This one asks for no more blocks.</summary>
+    /// <param name="who">Who asked.</param>
+    public void Leaves(object who)
+    {
+        lock (speakers)
+        {
+            if (ReferenceEquals(speaker, who)) speaker = null;
+        }
+    }
 
     /// <summary>Gets the frames the last key came after the first place it could have had: how uneven the blocks are asked for.</summary>
     public int Late { get; private set; }
@@ -169,7 +212,7 @@ internal sealed class PluginNotes
     /// <returns>The events; the same list when the keys do nothing.</returns>
     public JsonArray Merge(JsonArray events, PluginDriver who, int frames)
     {
-        Volatile.Write(ref used, 1);
+        if (who == PluginDriver.Song || KeysNeed) Volatile.Write(ref used, 1);   // not by a window that is only open
         bool letGo = fresh && who == PluginDriver.Song;
         if (letGo) fresh = false;
         if (Interlocked.Exchange(ref replace, 0) != 0) placed = false;
@@ -264,9 +307,22 @@ internal sealed class PluginNotes
             offset = frame - at;
             placed = true;
             Late = 0;
+            (spare, spared) = (double.MaxValue, 0);
         }
 
         double inside = at + offset - frame;
+        if (Short && note && driver == PluginDriver.Keys)
+        {
+            spare = Math.Min(spare, Math.Max(0, inside));
+            if (++spared == SpareActs)
+            {
+                offset -= spare;
+                inside -= spare;
+                Late = Math.Max(0, Late - (int)spare);
+                (spare, spared) = (double.MaxValue, 0);
+            }
+        }
+
         if (inside >= 0) return (int)Math.Min(int.MaxValue, inside + 1e-6);
         if (!note) return 0;   // a movement that comes late is taken at once
         offset -= inside;

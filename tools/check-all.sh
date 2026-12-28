@@ -23,6 +23,25 @@ source_revision="${GITHUB_SHA:-unknown}"
 
 # dotnet picks its SDK from the folder it runs in: run inside the repository, where global.json pins the SDK (see check-all.ps1)
 cd "$repository_root"
+
+# A run is evidence only for the tree it ran on, so the first and the last line name the commit and say whether the files are the ones of that commit. The last line
+# also names what this run left out; without that line the run did not pass.
+tree_state() {
+  local commit changed
+  if ! commit="$(git rev-parse HEAD 2>/dev/null)"; then echo 'no commit (not a git checkout)'; return; fi
+  changed="$(git status --porcelain | wc -l | tr -d ' ')"
+  if [[ "$changed" -eq 0 ]]; then echo "commit $commit, clean"; else echo "commit $commit with $changed changed or new file(s)"; fi
+}
+# What the files hold, not only how many are changed: a file that was changed already and changes again gives the same number.
+tree_content() {
+  git rev-parse HEAD 2>/dev/null || return 0
+  { git diff HEAD --binary --no-ext-diff; git ls-files --others --exclude-standard; git ls-files --others --exclude-standard -z | xargs -0 -r git hash-object --no-filters --; } | git hash-object --stdin
+}
+left_out=''
+leave_out() { echo "$1 skipped$2."; left_out="$left_out; $1"; }
+tree_at_start="$(tree_state)"
+content_at_start="$(tree_content)"
+echo "check-all: $tree_at_start"
 dotnet restore "$solution"
 dotnet build "$solution" --no-restore -warnaserror -p:SourceRevisionId="$source_revision"
 # Serendipity (the native Studio) is in the solution without Experimental (since 2026-12-15): build it with warnings as errors too (Experimental, so Perform and the demos
@@ -31,17 +50,24 @@ if [[ -f "$repository_root/src/Ample.Serendipity/Ample.Serendipity.csproj" ]]; t
   dotnet build "$repository_root/src/Ample.Serendipity/Ample.Serendipity.csproj" -warnaserror -p:Experimental=true -p:EnableWindowsTargeting=true -p:SourceRevisionId="$source_revision"
 fi
 if [[ "$skip_tests" -eq 1 ]]; then
-  echo 'Test projects skipped (--skip-tests).'
+  leave_out 'test projects' ' (--skip-tests)'
 elif [[ "$full" -eq 1 ]]; then
   dotnet test "$solution" --no-build -p:SourceRevisionId="$source_revision"
 else
   dotnet test "$solution" --no-build --filter '(Category!=Performance)&(Category!=Chaos)' -p:SourceRevisionId="$source_revision"
-  echo 'Slow performance and chaos suites skipped (rerun with --full when needed).'
+  leave_out 'performance and chaos suites' ' (rerun with --full when needed)'
 fi
+leave_out 'Studio tests (Serendipity)' ' (tools/check-all.ps1 runs them on Windows)'
 dotnet format "$solution" --no-restore --verify-no-changes
-# #2832: the WPF projects are checked for whitespace only (style needs the XAML-generated code that Linux lacks).
-EnableWindowsTargeting=true dotnet format whitespace "$repository_root/src/Ample.Serendipity/Ample.Serendipity.csproj" --no-restore --verify-no-changes
-EnableWindowsTargeting=true dotnet format whitespace "$repository_root/tests/Ample.Serendipity.Tests/Ample.Serendipity.Tests.csproj" --no-restore --verify-no-changes
+# #2832: the solution-wide check misses the WPF projects on Linux and their tests everywhere, so each is checked here. Experimental, as the tests build the
+# Studio: without it Performance/ is not compiled, and a using of it looks unnecessary while the tests need it. The build above made the code of the XAML.
+for wpf_project in src/Ample.Serendipity tests/Ample.Serendipity.Tests tests/Ample.Serendipity.UiTests; do
+  wpf_file="$repository_root/$wpf_project/$(basename "$wpf_project").csproj"
+  [[ -f "$wpf_file" ]] || continue
+  for part in whitespace style; do   # the analyzers already ran in the build
+    EnableWindowsTargeting=true Experimental=true dotnet format "$part" "$wpf_file" --verify-no-changes
+  done
+done
 # The parity matrix and its sketch are internal documents: the public tree has neither the tool nor the matrix, so this check runs only where they are.
 if [[ -f "$repository_root/tools/parity-report.mjs" && -f "$repository_root/docs/parity-matrix.md" ]]; then
   node --test ${node_isolation[@]+"${node_isolation[@]}"} "$repository_root/tools/parity-report.test.mjs"
@@ -55,6 +81,7 @@ if [[ -d "$repository_root/metrics/test" ]]; then
     dotnet build "$repository_root/metrics/runner/AmpleBench.Tests/AmpleBench.Tests.csproj" -warnaserror
     # the probe is in no solution and no test project: only this build says that it still fits the engine
     dotnet build "$repository_root/metrics/runner/PulseProbe/PulseProbe.csproj" -warnaserror
+    dotnet build "$repository_root/metrics/runner/JamProbe/JamProbe.csproj" -warnaserror
     if [[ "$skip_tests" -eq 0 ]]; then
       dotnet test "$repository_root/metrics/runner/AmpleBench.Tests/AmpleBench.Tests.csproj" --no-build
     fi
@@ -63,6 +90,7 @@ if [[ -d "$repository_root/metrics/test" ]]; then
 fi
 node --test ${node_isolation[@]+"${node_isolation[@]}"} "$repository_root/tools/validate-spec.test.mjs"
 node --test ${node_isolation[@]+"${node_isolation[@]}"} "$repository_root/tools/check-all.test.mjs"
+node --test ${node_isolation[@]+"${node_isolation[@]}"} "$repository_root/tools/quick-checks.test.mjs"
 node --test ${node_isolation[@]+"${node_isolation[@]}"} "$repository_root/tools/quarantine-failed.test.mjs"
 # #2522: every container job that runs fetch-gm-soundfont.mjs installs the programs it starts (unzip); the guard ships with the tool (release-paths.txt)
 if [[ -f "$repository_root/tools/fetch-gm-soundfont.test.mjs" ]]; then
@@ -84,7 +112,9 @@ node --test ${node_isolation[@]+"${node_isolation[@]}"} "$repository_root/tools/
 # finding 180: the nginx sites find a route as AMPLE does, whatever its capitals (the scripts are not in a public tree)
 if [[ -f "$repository_root/tools/remote/nginx-routes.test.mjs" ]]; then
   node --test ${node_isolation[@]+"${node_isolation[@]}"} "$repository_root/tools/remote/nginx-routes.test.mjs"
+  node --test ${node_isolation[@]+"${node_isolation[@]}"} "$repository_root/tools/remote/launcher-bind.test.mjs"
 fi
+node --test ${node_isolation[@]+"${node_isolation[@]}"} "$repository_root/install/install-claims.test.mjs"
 node --test ${node_isolation[@]+"${node_isolation[@]}"} "$repository_root/faer/server.test.mjs" "$repository_root/faer/gpu-manager.test.mjs"
 node "$repository_root/tools/validate-spec.mjs"
 node "$repository_root/tools/spec-marker.mjs" --check
@@ -111,10 +141,19 @@ if [[ -f "$repository_root/tools/check-twin-vectors.mjs" ]]; then
   node --test ${node_isolation[@]+"${node_isolation[@]}"} "$repository_root/tools/check-twin-vectors.test.mjs"
   node "$repository_root/tools/check-twin-vectors.mjs"
 fi
-# #2515: a lesson in CLAUDE.md names its guard; a named guard that is gone, or a new lesson without a Guard: sentence, fails
+# #2515: an older lesson (plan/lessons-older.md) names its guard; a named guard that is gone, or a new lesson without a Guard: sentence, fails
 if [[ -f "$repository_root/tools/check-lesson-guards.mjs" ]]; then
   node --test ${node_isolation[@]+"${node_isolation[@]}"} "$repository_root/tools/check-lesson-guards.test.mjs"
   node "$repository_root/tools/check-lesson-guards.mjs"
+fi
+# what is not in every tree has a guard of its own; a tree without them has no such file
+for private_guard in "$repository_root"/tools/*-private.test.mjs; do
+  if [[ -f "$private_guard" ]]; then node --test ${node_isolation[@]+"${node_isolation[@]}"} "$private_guard"; fi
+done
+# CLAUDE.md is read whole into every session: at most 40,000 characters, and no lesson in it (owner, 2026-12-28)
+if [[ -f "$repository_root/tools/check-claude-md.mjs" ]]; then
+  node --test ${node_isolation[@]+"${node_isolation[@]}"} "$repository_root/tools/check-claude-md.test.mjs"
+  node "$repository_root/tools/check-claude-md.mjs"
 fi
 # the lessons of plan/lessons: each one complete, with a guard that exists; it also prints the lessons that belong to the changed files
 if [[ -f "$repository_root/tools/lessons.mjs" ]]; then
@@ -163,10 +202,15 @@ fi
 if [[ -f "$repository_root/tools/publish/verify-tree.test.mjs" ]]; then
   node --test ${node_isolation[@]+"${node_isolation[@]}"} "$repository_root/tools/publish/verify-tree.test.mjs"
 fi
+# a private word or path in a file that goes public stops the next release sync: it shows here first (2026-12-27)
+if [[ -f "$repository_root/tools/publish/promote.mjs" ]]; then
+  node "$repository_root/tools/publish/promote.mjs" scan
+fi
 # every generator that has a --check (spec-marker above, gen-editor-assets and the guide below): a merge that takes one side of a generated
 # file does not make it again (7851ebaf0, #2485), so check-all is where a stale one shows. tools/check-all.test.mjs keeps this list complete.
 for generator in gen-prng-vectors gen-drum-kits gen-effect-sections gen-synth-sections gen-block-units gen-curve-parameters gen-builtin-components \
-    gen-highlighting gen-instrument-tables gen-live-coverage gen-marbles-corpus gen-note-catalog gen-parameter-coverage gen-sbom gen-tracker-tables; do
+    gen-highlighting gen-instrument-tables gen-live-coverage gen-marbles-corpus gen-note-catalog gen-parameter-coverage gen-sbom gen-tracker-tables gen-tracker-tempo-vectors \
+    gen-float-take-vectors gen-menu-plan; do
   if [[ -f "$repository_root/tools/$generator.mjs" ]]; then node "$repository_root/tools/$generator.mjs" --check; fi
 done
 # a stale hash of the vectors is a note in the private repository (vectors.yml renews them after the merge) and a failure in the public tree
@@ -199,31 +243,44 @@ elif [[ "$full" -eq 1 ]]; then
   echo 'Full check requires npm ci in the repository for the CodeMirror bundle check.' >&2
   exit 1
 else
-  echo 'CodeMirror bundle check skipped (run npm ci in the repository to enable it).'
+  leave_out 'CodeMirror bundle and highlighting checks' ' (run npm ci in the repository to enable them)'
 fi
 if [ -f "$repository_root/tools/guide/build.mjs" ]; then node "$repository_root/tools/guide/build.mjs" --check; fi
+node --test ${node_isolation[@]+"${node_isolation[@]}"} "$repository_root/editors/vscode/test/commands.test.mjs"
 if [[ -d "$repository_root/node_modules/vscode-textmate" ]]; then
   node --test ${node_isolation[@]+"${node_isolation[@]}"} "$repository_root/editors/vscode/test/grammar.test.mjs"
 elif [[ "$full" -eq 1 ]]; then
   echo 'Full check requires npm install in the repository for the VS Code grammar tests.' >&2
   exit 1
+else
+  leave_out 'VS Code grammar tests' ' (run npm ci in the repository to enable them)'
 fi
 
 # Browser parity tests need "npm install" in ample/ and "npx playwright install chromium"; they run when installed.
 if [[ "$skip_tests" -eq 1 ]]; then
-  echo 'Playwright parity tests skipped (--skip-tests).'
+  leave_out 'Playwright parity tests' ' (--skip-tests)'
 elif [[ -d "$repository_root/node_modules/@playwright" ]]; then
-  (cd "$repository_root" && npx playwright test --project=chromium)
+  (cd "$repository_root" && npx playwright test --project=chromium --project=phone)
 elif [[ "$full" -eq 1 ]]; then
   echo 'Full check requires npm install in the repository and a Playwright browser for browser parity tests.' >&2
   exit 1
 else
-  echo 'Playwright parity tests skipped (run npm install in the repository to enable them).'
+  leave_out 'Playwright parity tests' ' (run npm ci in the repository to enable them)'
+fi
+
+# the mobile app (mobile/ is not in the solution and not in a public tree): its builds, its tests and its engine probe, without an Android SDK
+if [[ -f "$repository_root/mobile/tools/check.mjs" ]]; then
+  mobile_args=()
+  if [[ "$skip_tests" -eq 1 ]]; then
+    mobile_args=(--skip-tests)
+    leave_out 'mobile app tests' ' (--skip-tests)'
+  fi
+  node "$repository_root/mobile/tools/check.mjs" ${mobile_args[@]+"${mobile_args[@]}"}
 fi
 
 # the old-song corpus (#2518): every song renders as the release that read it (the solution was built above)
 if [[ "$skip_tests" -eq 1 ]]; then
-  echo 'Old-song corpus skipped (--skip-tests).'
+  leave_out 'old-song corpus' ' (--skip-tests)'
 else
   node "$repository_root/tools/old-songs.mjs" --check
 fi
@@ -232,7 +289,7 @@ node --test ${node_isolation[@]+"${node_isolation[@]}"} "$repository_root/plugin
 # the exact-song corpus (#2519): every `math exact` song gives the one recorded PCM, on every platform (about 20 s: 36 renders, four at a time)
 node --test ${node_isolation[@]+"${node_isolation[@]}"} "$repository_root/tools/exact-songs.test.mjs"
 if [[ "$skip_tests" -eq 1 ]]; then
-  echo 'Exact-song corpus skipped (--skip-tests).'
+  leave_out 'exact-song corpus' ' (--skip-tests)'
 else
   node "$repository_root/tools/exact-songs.mjs" --check
 fi
@@ -243,3 +300,10 @@ if [[ -f "$repository_root/spec/.docs-check-enabled" ]]; then
 else
   echo 'AMPLE docs check is not available until chunk 12.'
 fi
+
+tree_at_end="$(tree_state)"
+if [[ "$tree_at_end" != "$tree_at_start" || "$(tree_content)" != "$content_at_start" ]]; then
+  echo "check-all: the files changed during the run, so this is no result for them. It started on $tree_at_start and ended on $tree_at_end; run it again" >&2
+  exit 1
+fi
+echo "check-all: passed on $tree_at_end; left out: ${left_out:2}"

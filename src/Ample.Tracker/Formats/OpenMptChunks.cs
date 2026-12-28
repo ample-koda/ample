@@ -133,6 +133,13 @@ internal static class OpenMptChunks
         long magic = b.U32(at), id = b.U32(at + 4);
         string name = TextCodec.Stop(b, at + 32, 32, CodePage.Windows), library = TextCodec.Stop(b, at + 64, 64, CodePage.Windows);
         if (magic == 0 && id == 0) return;
+        foreach (TrackerPlugin have in d.Plugins)
+        {
+            if (have.Slot != slot) continue;
+            r.Issues.Warn("AMP7046", $"Plugin {slot} is there twice; the first one counts.", new TrackerPlace(ByteOffset: at, Chunk: NameOf(slot)));
+            return;
+        }
+
         d.Plugins.Add(new TrackerPlugin(slot, (uint)magic, (uint)id)
         {
             Routing = (byte)b.U8(at + 8),

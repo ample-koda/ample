@@ -1,7 +1,7 @@
 #!/bin/sh
 # Builds the Debian package `ample-serendipity`: Serendipity, the native Windows Studio of AMPLE, for Ubuntu 24.04 and later through Wine.
 #
-#   sh tools/build-serendipity-deb.sh --version 0.3.0 --out <folder> [--cache <folder>] [--studio <publish folder>] [--licence <LICENSE>]
+#   sh tools/build-serendipity-deb.sh --version 0.4.0 --out <folder> [--cache <folder>] [--studio <publish folder>] [--licence <LICENSE>]
 #
 # It runs on Linux and needs the .NET SDK (the Studio is cross-compiled for Windows), curl, unzip and dpkg-deb.
 # --cache keeps the downloads between builds; --studio takes a finished `dotnet publish` of src/Ample.Serendipity and builds nothing.

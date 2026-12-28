@@ -11,6 +11,7 @@ public sealed partial class SongDocument
     private string? chosen;
     private IReadOnlyList<string> arriving = [];   // blocks a take added, until the song was read again
     private string? arrivingPlayer;
+    private string? arrivingClip;   // the clip a take went into, until the view that is open showed it
     private string? onlyShown;   // the card the board has chosen beside the chosen block, to show what was added
     private bool settling;   // the board is being shown again: what it does to its selection is no choice of a person
 
@@ -86,15 +87,57 @@ public sealed partial class SongDocument
         ShowHolder();
     }
 
+    // the clip a take went into, once every view has the song: the views get it one after another, the playlist last
+    private void ShowArrived()
+    {
+        if (arrivingClip is not { } came || !HasBlock(came)) return;
+        arrivingClip = null;
+        ShowInThisView(came);
+    }
+
     // the blocks a take adds are chosen on the board and in view. The keys go to a new instrument, for it is the sound that was played; else they stay where they are
     private void ShowAdded(string before, string after, string clip)
     {
+        arrivingClip = clip;
         AmpleDocument now = session.Parse(after);
         HashSet<string> had = [.. session.Parse(before).Blocks.Select(b => b.Name)];
         string? player = MidiLive.LiveSounds.PlayerOf(now, clip)?.Name;
         arrivingPlayer = player is not null && !had.Contains(player) ? player : null;
         arriving = [.. now.Blocks.Select(b => b.Name).Where(n => !had.Contains(n))];
         if (arriving.Count > 0) board.SelectWhenShown([.. arriving, .. (arrivingPlayer ?? chosen) is { } last ? [last] : Array.Empty<string>()]);
+    }
+
+    /// <summary>Gets the line of the text the caret is on (for a test).</summary>
+    internal string SourceLine => editor.Text[editor.CaretIndex..].Split('\n')[0];
+
+    /// <summary>Gets the block whose notes the piano roll shows (for a test).</summary>
+    internal string? RollShows => rollBlock ?? rollWritten;
+
+    /// <summary>Brings a block into view in the view that is open, and leaves the keys where they are.</summary>
+    /// <param name="block">The block.</param>
+    internal void ShowInThisView(string block)
+    {
+        if (Parsed?.Blocks.FirstOrDefault(b => b.Name == block) is not { } node) return;
+        switch (ViewIndex)
+        {
+            case 0:
+                board.BringIntoView([block]);
+                break;
+            case 1:
+                int line = Math.Clamp(node.Line, 0, Math.Max(0, editor.LineCount - 1));
+                editor.CaretIndex = Math.Max(0, editor.GetCharacterIndexFromLineIndex(line));
+                editor.ScrollToLine(line);
+                break;
+            case 3:
+                if (rollBlock == block || rollWritten == block) break;
+                pinnedRoll = block;   // the keys stay on their instrument, so the roll is kept on the clip
+                ShowRoll();
+                break;
+            case PlaylistIndex or LanesIndex or MixerIndex:   // the playlist can stand beside the rack and the mixer
+                if (tracksMode) tracksView?.ShowClip(block);
+                else playlist.ShowClip(block);
+                break;
+        }
     }
 
     private void Quietly(Action act)

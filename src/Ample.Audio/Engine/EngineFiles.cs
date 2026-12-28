@@ -63,6 +63,36 @@ public static class EngineFiles
         ReadRoots.TryRemove(Key(buildRoot), out _);
     }
 
+    /// <summary>
+    /// The names under which a song built in a folder reads a file that is not in it (<see cref="RegisterVirtual"/>, <see cref="RegisterVirtualFolders"/>): a package puts the
+    /// file at those names, so the song finds it there again. A name that stands for another file by now is not given.
+    /// </summary>
+    /// <param name="buildRoot">The folder the build reads its files from.</param>
+    /// <param name="file">The full path of the file.</param>
+    /// <returns>The names (with /), in a fixed order; empty for a file that is no virtual file.</returns>
+    public static IReadOnlyList<string> VirtualNamesOf(string buildRoot, string file)
+    {
+        ArgumentNullException.ThrowIfNull(buildRoot);
+        ArgumentNullException.ThrowIfNull(file);
+        string full = Path.GetFullPath(file), key = Key(buildRoot);
+        SortedSet<string> names = new(StringComparer.Ordinal);
+        IReadOnlyDictionary<string, string>? files = Virtuals.GetValueOrDefault(key);
+        foreach (KeyValuePair<string, string> one in files ?? new Dictionary<string, string>())
+        {
+            if (PathComparer.Equals(Path.GetFullPath(one.Value), full)) names.Add(one.Key);
+        }
+
+        foreach (KeyValuePair<string, string> folder in VirtualFolders.GetValueOrDefault(key) ?? new Dictionary<string, string>())
+        {
+            string below = Path.TrimEndingDirectorySeparator(Path.GetFullPath(folder.Value)) + Path.DirectorySeparatorChar;
+            if (full.Length <= below.Length || !PathComparer.Equals(full[..below.Length], below)) continue;
+            string name = folder.Key + "/" + full[below.Length..].Replace(Path.DirectorySeparatorChar, '/');
+            if (files?.ContainsKey(name) != true) names.Add(name);   // a --file at this name stands before the folder
+        }
+
+        return [.. names];
+    }
+
     private static string? InVirtualFolder(string projectRoot, string relative)
     {
         if (!VirtualFolders.TryGetValue(Key(projectRoot), out IReadOnlyDictionary<string, string>? folders)) return null;

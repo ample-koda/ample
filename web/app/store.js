@@ -568,8 +568,16 @@ export async function loadProject() {
   learnCurveTargets(tpl.templates);   // which parameters can follow a curve
   S.files = files;
   S.plugins = plugins.plugins || [];
-  if (files.length) await openDoc(S.path && files.includes(S.path) ? S.path : project.lastSong && files.includes(project.lastSong) ? project.lastSong : files[0]);
-  else notify();
+  if (files.length) {
+    const wanted = S.path && files.includes(S.path) ? S.path : project.lastSong;
+    const first = files.includes(wanted) ? wanted : files[0];
+    // a song that will not open must not leave the Studio empty: the next one is tried (security finding 252)
+    let opened = false;
+    for (const path of [first, ...files.filter((f) => f !== first)].slice(0, 20)) {
+      try { await openDoc(path); opened = true; break; } catch { /* the next song */ }
+    }
+    if (!opened) notify();
+  } else notify();
 }
 
 let openGeneration = 0;

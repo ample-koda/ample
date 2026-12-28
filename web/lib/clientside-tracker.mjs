@@ -2,6 +2,7 @@
 import { checkPreviewCost, trackerCost } from './preview-cost.mjs';
 import { ModulePacker } from './tracker-host/module-pack.mjs';
 import { trackerWorkingSetBytes } from './tracker-host/render.mjs';
+import { sentClock } from './tracker-host/song-time.mjs';
 
 export const TRACKER_WORKING_SET = 128 * 1024 * 1024;
 
@@ -30,7 +31,7 @@ export async function renderTrackerBlock(state, range, signal = null) {
       signal?.addEventListener('abort', () => reject(signal.reason ?? new DOMException('Stopped', 'AbortError')), { once: true });
       worker.onerror = (event) => reject(new Error(event.message || 'The tracker could not be made.'));
       worker.onmessage = ({ data }) => (data.failed ? reject(new Error(data.failed)) : resolve({ sampleRate: clock.rate, outputs: data.sounds, warnings: data.warnings }));
-      worker.postMessage({ block, packed: new ModulePacker().pack(loaded.module), names: loaded.names, missing: loaded.missing, clock, bars, notes, range });
+      worker.postMessage({ block, packed: new ModulePacker().pack(loaded.module), names: loaded.names, missing: loaded.missing, clock: sentClock(clock), bars, notes, range });
     });
   } finally {
     worker.terminate();

@@ -30,6 +30,7 @@ public sealed class NotePipelineCorpusTests
         {
             Tempo = tempo,
             Limit = c.TryGetProperty("limit", out JsonElement l) ? l.GetInt32() : NotePipeline.MaxEvents,
+            ExactSteps = !c.TryGetProperty("exactSteps", out JsonElement exact) || exact.GetBoolean(),
             AmpleVersion = c.TryGetProperty("version", out JsonElement version) ? version.GetInt32() : AmpleVersions.Current,
             MasterSeed = ulong.Parse(c.TryGetProperty("master", out JsonElement master) ? master.GetString()! : defaults.TryGetProperty("master", out JsonElement defaultMaster) ? defaultMaster.GetString()! : "0", System.Globalization.CultureInfo.InvariantCulture),
             Streams = c.TryGetProperty("streams", out JsonElement streams) ? streams.EnumerateObject().ToDictionary(p => p.Name, p => p.Value.GetString()!) : null,

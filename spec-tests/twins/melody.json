@@ -262,6 +262,14 @@
     {"fn":"roman","name":"DmMaj7 in G minor","in":{"chord":"DmMaj7","key":7,"minor":true},"out":"v"},
     {"fn":"roman","name":"D11 in G minor","in":{"chord":"D11","key":7,"minor":true},"out":"v"},
     {"fn":"roman","name":"D13 in G minor","in":{"chord":"D13","key":7,"minor":true},"out":"v"},
-    {"fn":"roman","name":"not a chord","in":{"chord":"N.C","key":0,"minor":false},"out":""}
+    {"fn":"roman","name":"not a chord","in":{"chord":"N.C","key":0,"minor":false},"out":""},
+    {"fn":"parseMelody","name":"bar line, ample 4","rule":"A lone | is a bar line without time from ample 4 and a rest of one beat before it (ClipShorthand.WordKind)","in":{"text":"c4:1 | d4:1","ample":4},"out":{"notes":[{"midi":60,"at":0,"len":1},{"midi":62,"at":1,"len":1}],"marks":[],"total":2,"trailingRest":0}},
+    {"fn":"parseMelody","name":"bar line, ample 3","rule":"A lone | is a bar line without time from ample 4 and a rest of one beat before it (ClipShorthand.WordKind)","in":{"text":"c4:1 | d4:1","ample":3},"out":{"notes":[{"midi":60,"at":0,"len":1},{"midi":62,"at":2,"len":1}],"marks":[],"total":3,"trailingRest":0}},
+    {"fn":"parseMelody","name":"bar line, ample 1","rule":"A lone | is a bar line without time from ample 4 and a rest of one beat before it (ClipShorthand.WordKind)","in":{"text":"c4:4 | d4:4","ample":1},"out":{"notes":[{"midi":60,"at":0,"len":4},{"midi":62,"at":5,"len":4}],"marks":[],"total":9,"trailingRest":0}},
+    {"fn":"parseMelody","name":"closing bar line, ample 4","rule":"A lone | is a bar line without time from ample 4 and a rest of one beat before it (ClipShorthand.WordKind)","in":{"text":"c4:2 |","ample":4},"out":{"notes":[{"midi":60,"at":0,"len":2}],"marks":[],"total":2,"trailingRest":0}},
+    {"fn":"parseMelody","name":"closing bar line, ample 3","rule":"A lone | is a bar line without time from ample 4 and a rest of one beat before it (ClipShorthand.WordKind)","in":{"text":"c4:2 |","ample":3},"out":{"notes":[{"midi":60,"at":0,"len":2}],"marks":[],"total":3,"trailingRest":1}},
+    {"fn":"parseMelody","name":"opening bar line, ample 4","rule":"A lone | is a bar line without time from ample 4 and a rest of one beat before it (ClipShorthand.WordKind)","in":{"text":"| c4:1","ample":4},"out":{"notes":[{"midi":60,"at":0,"len":1}],"marks":[],"total":1,"trailingRest":0}},
+    {"fn":"parseMelody","name":"opening bar line, ample 3","rule":"A lone | is a bar line without time from ample 4 and a rest of one beat before it (ClipShorthand.WordKind)","in":{"text":"| c4:1","ample":3},"out":{"notes":[{"midi":60,"at":1,"len":1}],"marks":[],"total":2,"trailingRest":0}},
+    {"fn":"parseMelody","name":"bar line with a length is no bar line, ample 4","rule":"A lone | is a bar line without time from ample 4 and a rest of one beat before it (ClipShorthand.WordKind)","in":{"text":"c4:1 |:2","ample":4},"out":{"problem":"\"|:2\" is not a note, a rest or a dynamics marker"}}
   ]
 }

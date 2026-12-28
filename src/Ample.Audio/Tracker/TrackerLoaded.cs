@@ -50,6 +50,10 @@ public sealed record TrackerLoaded(
     /// <summary>Gets whether it was made from files that a page sent, in place of a project of this machine.</summary>
     internal bool Sent { get; init; }
 
+    /// <summary>Gets the places where a sample was looked for and none could be read, with <c>/</c>. One that comes there later is heard in place of what was found
+    /// behind it, or of the silence.</summary>
+    internal IReadOnlyList<string> Passed { get; init; } = [];
+
     /// <summary>Gets whether the music was read from a text.</summary>
     public bool IsText => Parse is not null;
 

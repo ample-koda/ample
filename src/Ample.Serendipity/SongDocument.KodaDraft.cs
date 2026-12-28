@@ -1,5 +1,6 @@
 using System.Windows;
 using System.Windows.Controls;
+using Ample.Language;
 
 namespace Ample.Serendipity;
 
@@ -15,6 +16,44 @@ public sealed partial class SongDocument
 
     /// <summary>Raised when the person answers the draft in the source: "keep", "not-quite" or "no".</summary>
     public event Action<string>? KodaDraftAnswered;
+
+    /// <summary>What AMPLE knows about this song at this moment, for a question to Koda.</summary>
+    /// <param name="file">The file, relative to the project.</param>
+    /// <returns>The facts.</returns>
+    internal KodaFacts FactsForKoda(string file)
+    {
+        string text = editor.Text;
+        IReadOnlyList<string> names = [.. (Parsed?.Blocks ?? []).Select(b => b.Name)];
+        return new KodaFacts
+        {
+            File = file,
+            Version = Parsed?.Project?.Ample,
+            Unsaved = Dirty,
+            Problems = Diagnostics,
+            ProblemsAreOlder = !ViewsAreCurrent,
+            Failed = [.. names.Select(n => (Block: n, State: BuildStates.StateOf(n, text))).Where(s => s.State.Kind == CardBuildKind.Failed)
+                .Select(s => (s.Block, s.State.Tip ?? s.State.Text))],
+            PlayingBar = lastPlayBar,
+            Muted = [.. playlist.MutedLines],
+            Soloed = [.. playlist.SoloedLines],
+        };
+    }
+
+    private (Ample.Language.AmpleDocument Song, IReadOnlyList<PlaylistClip> Clips)? kodaClips;   // of the song as it is parsed now: worked out once
+
+    /// <summary>What Koda says about a stretch of bars of this song.</summary>
+    /// <param name="range">The bars.</param>
+    internal KodaItem? KodaBars(LoopRange range)
+    {
+        if (Parsed is not { } song) return null;
+        if (kodaClips is not { } known || !ReferenceEquals(known.Song, song))
+        {
+            PlaylistLayout layout = PlaylistModel.Derive(song, song.Spec ?? session.Spec, LoadGroups(), PlaylistViewLines.Read(song.Lines));
+            kodaClips = known = (song, [.. layout.Lines.SelectMany(l => l.Clips)]);
+        }
+
+        return KodaSpan.Of(song, known.Clips, range);
+    }
 
     /// <summary>Gets the text of the draft that is shown, or null.</summary>
     public string? KodaDraftText => kodaProposed;

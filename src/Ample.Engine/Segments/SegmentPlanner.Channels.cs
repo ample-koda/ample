@@ -31,6 +31,8 @@ internal sealed partial class SegmentPlanner
     internal bool MonoOf(string name) => shared.Mono.GetOrCompute(name, () =>
     {
         BlockNode block = Block(name);
+        if (shared.PluginNames.Contains(name)) return false;   // a running plugin gives two channels
+        if (IsPluginBlock(block.Type) && Takes is not null && Takes.TryGetValue(name, out short[][]? made)) return made.Length == 1;   // asking its live form would start the plugin
         if (InstrumentLike(block)) return Channels(block) == 1;
         if (PlaysTake(name)) return Takes![name].Length == 1;   // the take is what plays: its own channels, nothing under it is made to find out
         if (block.Type is "crossfade" or "vocoder") return false;   // not a chain of one input: stereo, as Fuse takes a block it does not follow

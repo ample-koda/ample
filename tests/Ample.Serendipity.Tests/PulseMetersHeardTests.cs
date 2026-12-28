@@ -167,6 +167,24 @@ public sealed class PulseMetersHeardTests : IAsyncLifetime
         gate.Open();
     }
 
+    // issue 3309: the strips of the mixer stood still while a song played live
+    [AudioDeviceFact]
+    public async Task A_strip_of_the_mixer_is_metered_as_it_is_heard_also_when_its_sound_comes_late()
+    {
+        Gate gate = await GateFor(Deep);
+        Play(Deep, gate, (host, watch) =>
+        {
+            watch.Strip = ("inner", 0);
+            List<Sample> before = watch.For(1000);
+            Assert.All(before, s => Assert.True(s.Meter is null or < Quiet, $"the strip shows sound that is not heard ({s})"));
+            gate.Hand("melody.notes");
+            Agrees(watch.For(9000), "strip 1 of inner");
+            Assert.NotNull(FuseChainHost.LaneMeter("outer", 0));
+            Assert.Null(FuseChainHost.LaneMeter("outer", 1));   // nothing plays into it
+        });
+        gate.Open();
+    }
+
     [AudioDeviceFact]
     public async Task A_first_branch_made_after_the_start_deadline_is_metered_once_it_comes_in()
     {
@@ -230,6 +248,39 @@ public sealed class PulseMetersHeardTests : IAsyncLifetime
             List<Sample> after = watch.For(9000);
             Agrees(after, "comp");
             Assert.True(Longest(swapping, s => !s.InTree) <= 200, "while the tree was made again the meter was of no tree that plays\n" + Table(swapping));
+        });
+    }
+
+    // another tempo was heard only after a stop and a new Play (2026-12-27): the tree is made again, at the bar that is heard
+    [AudioDeviceFact]
+    public async Task Another_tempo_is_heard_while_the_song_plays_and_the_bar_goes_on()
+    {
+        Gate gate = await GateFor(Solo);
+        gate.Open();
+        Play(Solo, gate, (host, watch) =>
+        {
+            watch.For(3000);
+            FuseChainVoice old = watch.Voice!;
+            double before = 1 + (host.PositionSeconds / 2);   // 120 bpm: a bar of 2 s
+            Stopwatch took = Stopwatch.StartNew();
+            Assert.True(host.PlayingSong!.SetSongTempo("60"));
+            watch.Until(() => watch.Voice is not null && !ReferenceEquals(watch.Voice, old), 20_000);
+            double after = 1 + (host.PositionSeconds / 4), most = before + (took.Elapsed.TotalSeconds / 2) + 0.15;   // 60 bpm: a bar of 4 s
+            Assert.InRange(after, before, most);
+            double at = host.PositionSeconds;
+            watch.For(1000);
+            Assert.InRange(host.PositionSeconds, at + 0.7, at + 1.5);
+            Assert.Contains(watch.For(4000), s => s.Output > Loud);
+
+            // paused: it stays paused, at its bar
+            Assert.True(host.TogglePause());
+            watch.For(500);
+            double held = 1 + (host.PositionSeconds / 4);
+            old = watch.Voice!;
+            Assert.True(host.PlayingSong!.SetSongTempo("120"));
+            watch.Until(() => watch.Voice is not null && !ReferenceEquals(watch.Voice, old), 20_000);
+            Assert.False(watch.Voice!.Playing);
+            Assert.InRange(1 + (host.PositionSeconds / 2), held - 0.05, held + 0.05);
         });
     }
 
@@ -492,6 +543,8 @@ public sealed class PulseMetersHeardTests : IAsyncLifetime
 
         public string Block { get; set; } = "comp";
 
+        public (string Mixer, int Lane)? Strip { get; set; }   // looked at in place of the block
+
         public List<Sample> For(int ms)
         {
             double end = clock.Elapsed.TotalMilliseconds + ms;
@@ -514,7 +567,7 @@ public sealed class PulseMetersHeardTests : IAsyncLifetime
                 };
                 timer.Start();
                 Dispatcher.PushFrame(frame);
-                BlockMeter? meter = FuseChainHost.Meter(Block);
+                BlockMeter? meter = Strip is { } strip ? FuseChainHost.LaneMeter(strip.Mixer, strip.Lane) : FuseChainHost.Meter(Block);
                 bool inTree = meter is not null && Voice is { } v && MetersOf(v).Contains(meter);
                 seen.Add(new Sample(clock.Elapsed.TotalMilliseconds, meter?.PeakOut, StudioAudioOutput.Shared.Peak, meter is null || inTree));
             }
@@ -531,6 +584,7 @@ public sealed class PulseMetersHeardTests : IAsyncLifetime
             {
                 if (!seen.Add(v)) return;
                 foreach ((_, BlockMeter m) in v.AllMeters()) all.Add(m);
+                foreach ((_, BlockMeter m) in (v.Input as MixSource)?.Lanes ?? []) all.Add(m);
                 IReadOnlyList<FuseChainVoice> under = v.Input switch { MixSource mix => mix.Voices, SendSource send => send.Voices, _ => [] };
                 foreach (FuseChainVoice u in under) Walk(u);
                 if (v.Input is SwapInput swap) Walk(swap.Current);

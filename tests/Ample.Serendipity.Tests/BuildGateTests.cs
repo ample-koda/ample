@@ -82,8 +82,8 @@ public sealed partial class BuildGateTests
             string heavy = PulseGateBenchmarkTests.Song(8, 64, 5);
             AmpleDocument parsed = session.Parse(heavy);
             BlockBuildStates states = new();
-            Task<BuildOutcome> building = Task.Run(() => session.BuildAsync(session.FirstSong, heavy, states: states));
-            Assert.True(SpinWait.SpinUntil(() => states.Version > 0 || building.IsCompleted, 60_000), "the build did not start");
+            Task<BuildOutcome> building = Task.Run(() => session.BuildAsync(session.FirstSong, heavy, states: states.Start(string.Empty)));
+            Assert.True(SpinWait.SpinUntil(() => states.Version > 1 || building.IsCompleted, 60_000), "the build did not start");
             PulsePass? pass = await session.PulsePassAsync(session.FirstSong, heavy, FuseChainHost.NotesOf(parsed));
             bool passBeforeBuild = !building.IsCompleted;
             await session.SaveFileAsync(Path.Combine(session.ProjectRoot, "other.amplet"), "composition \"other\" { ample 1 }\n");
@@ -171,8 +171,8 @@ public sealed partial class BuildGateTests
             BlockBuildStates states = new();
             // called here and not on the pool: a build counts as running from its call on, and on a busy machine a pool thread came after the close
             Task<(WaveSource?, string)> block = session.BuildBlockAsync(session.FirstSong, song, "r2");
-            Task<BuildOutcome> full = Task.Run(() => session.BuildAsync(session.FirstSong, song, states: states));
-            Assert.True(SpinWait.SpinUntil(() => states.Version > 0 || full.IsCompleted, 60_000), "the build did not start");
+            Task<BuildOutcome> full = Task.Run(() => session.BuildAsync(session.FirstSong, song, states: states.Start(string.Empty)));
+            Assert.True(SpinWait.SpinUntil(() => states.Version > 1 || full.IsCompleted, 60_000), "the build did not start");
             session.Dispose();
             await Assert.ThrowsAsync<ObjectDisposedException>(() => session.BuildBlockAsync(session.FirstSong, song, "r1"));
             BuildOutcome outcome = await full;

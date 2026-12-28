@@ -37,10 +37,10 @@ public sealed partial class FuseChainHost
     }
 
     // B2: a change that is only plugin parameters goes to the plugin that runs (a parameter event in its next block); the twin is not made again
-    private bool TurnPlugin(FuseChainVoice v, string block, BlockNode after, int songVersion)
+    private bool TurnPlugin(FuseChainVoice v, string block, BlockNode after, int songVersion, string projectRoot)
     {
         if (!pluginHeard.TryGetValue(block, out BlockNode? before)) return false;
-        if (Ample.Plugins.Standard.PluginCatalog.Find(after, songVersion) is not { } plugin) return false;
+        if (Ample.Plugins.Standard.PluginCatalog.Find(after, songVersion, projectRoot) is not { } plugin) return false;
         if (!FusePluginKnobs.Turn(v, plugin, before, after)) return false;
         pluginHeard[block] = after;
         return true;
@@ -121,7 +121,7 @@ public sealed partial class FuseChainHost
         if (node.Type == "plugin-instrument" && pluginHeard.TryGetValue(block, out BlockNode? playing))
         {
             // the values are plugin lines, which the template does not list: they are laid over the block the running plugin has the values of
-            if (Drafted(playing, template, values, plugin: true) is { } turned && TurnPlugin(v, block, turned, AmpleVersions.Of(song)))
+            if (Drafted(playing, template, values, plugin: true) is { } turned && TurnPlugin(v, block, turned, AmpleVersions.Of(song), current.ProjectRoot))
             {
                 instrumentPrints[block] = Fingerprint(turned);
                 return true;
@@ -142,7 +142,7 @@ public sealed partial class FuseChainHost
             if (parsed.Blocks.FirstOrDefault(b => b.Name == name) is not { } node) continue;
             string print = Fingerprint(node);
             if (instrumentPrints.GetValueOrDefault(name) == print) continue;
-            if (node.Type == "plugin-instrument" && TurnPlugin(v, name, node, AmpleVersions.Of(parsed)))
+            if (node.Type == "plugin-instrument" && TurnPlugin(v, name, node, AmpleVersions.Of(parsed), current.ProjectRoot))
             {
                 instrumentPrints[name] = print;   // only plugin parameters changed: the running plugin has them
                 continue;

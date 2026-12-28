@@ -9,7 +9,8 @@ namespace Ample.Serendipity;
 /// <param name="Velocity">The velocity (1 to 127).</param>
 /// <param name="Marks">Its marks as written (<c>;pan=20</c>), without a tie.</param>
 /// <param name="Voice">Its channel, bank and program as written, or empty.</param>
-public readonly record struct RollItem(double Start, double Length, int Pitch, int Velocity, string Marks = "", string Voice = "");
+/// <param name="Tied">Whether it is a note of tied pieces (it stays whole in the tools that cut).</param>
+public readonly record struct RollItem(double Start, double Length, int Pitch, int Velocity, string Marks = "", string Voice = "", bool Tied = false);
 
 /// <summary>
 /// The note edits of the piano roll that are not a drag: copy, paste, duplicate, quantize, split, a velocity ramp and the loop bars of a ruler drag (plan/native-studio-gaps.md D1 to

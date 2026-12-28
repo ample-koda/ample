@@ -309,6 +309,42 @@ public sealed class LibraryTests
         Assert.Equal("AMP5296", Assert.Throws<AmpleException>(() => LockFile.Verify(r.Folder("empty-project"), r.Lib)).DiagnosticCode);
     }
 
+    [Theory]
+    [InlineData("1/../../../../outside")]
+    [InlineData("1\\\\..\\\\..\\\\outside")]
+    [InlineData("../outside")]
+    [InlineData("..")]
+    [InlineData("/outside")]
+    [InlineData("C:outside")]
+    [InlineData("1:stream")]
+    [InlineData("1\\n2")]
+    public void The_version_of_a_pack_is_no_path(string version)
+    {
+        using LibraryRig r = new();
+        string pack = r.Folder("drums");
+        LibraryRig.Put(pack, "pack.json", "{\"name\":\"drums\",\"version\":\"" + version + "\"}");
+        LibraryRig.Put(pack, "__init__.py", "print(1)");
+        string[] before = Directory.GetFileSystemEntries(Path.GetDirectoryName(r.Lib.Home)!, "*", SearchOption.AllDirectories);
+        Assert.Equal("AMP5295", Assert.Throws<AmpleException>(() => r.Lib.InstallPack(pack, link: false)).DiagnosticCode);
+        Assert.Equal(before.Order(), Directory.GetFileSystemEntries(Path.GetDirectoryName(r.Lib.Home)!, "*", SearchOption.AllDirectories).Order());
+    }
+
+    [Theory]
+    [InlineData("1")]
+    [InlineData("1.4.2-beta.1+build_7")]
+    public void An_ordinary_version_installs(string version)
+    {
+        using LibraryRig r = new();
+        string pack = r.Folder("drums");
+        LibraryRig.Put(pack, "pack.json", "{\"name\":\"drums\",\"version\":\"" + version + "\"}");
+        LibraryRig.Put(pack, ".git/config", "not part of the pack");
+        LibraryRig.Put(pack, "a/b/kick.wav", "kick");
+        Mount made = r.Lib.InstallPack(pack, link: false);
+        Assert.Equal("drums@" + version, Path.GetFileName(made.Path));
+        Assert.True(File.Exists(Path.Combine(made.Path, "a", "b", "kick.wav")));
+        Assert.False(Directory.Exists(Path.Combine(made.Path, ".git")));
+    }
+
     [Fact]
     public void Packs_are_validated_and_installed_by_copy_or_by_link()
     {

@@ -3,32 +3,57 @@ using System.IO;
 namespace Ample.Serendipity.Tests;
 
 /// <summary>
-/// <c>Ample.sln</c> does not hold the native Studio (it builds on Windows only), so <c>dotnet build Ample.sln</c> followed by <c>dotnet test --no-build</c> here
-/// tests old code (2026-11-28: three tests failed unnoticed). This test fails when a source is newer than the assembly the run loaded for its project.
+/// A run on old code is refused (<see cref="StaleBuild"/>): <c>dotnet build Ample.sln</c> followed by <c>dotnet test --no-build</c> tested old code here on 2026-11-28 and
+/// 2026-12-28, and the second time the filter had left the check out. The refusal itself comes before any test; these are the rules it goes by.
 /// </summary>
-public sealed class StaleBuildTests
+public sealed class StaleBuildTests : IDisposable
 {
-    [Theory]
-    [InlineData("Ample.Serendipity")]
-    [InlineData("Ample.Audio")]
-    [InlineData("Ample.Language")]
-    [InlineData("Ample.Engine")]
-    [InlineData("Ample.Storage")]
-    public void The_tested_assembly_is_newer_than_its_sources(string project)
+    private static readonly DateTime Built = new(2026, 12, 28, 3, 44, 0, DateTimeKind.Utc);
+    private readonly string root = Path.Combine(Path.GetTempPath(), "ample-stale-" + Guid.NewGuid().ToString("N"));
+
+    private string Binaries => Path.Combine(root, "run");
+
+    public void Dispose()
     {
-        string root = global::Ample.Testing.RepoRoot.Folder;
+        if (Directory.Exists(root)) Directory.Delete(root, recursive: true);
+    }
 
-        string folder = Path.Combine(root, "src", project);
-        string separator = Path.DirectorySeparatorChar.ToString();
-        FileInfo newest = new DirectoryInfo(folder).EnumerateFiles("*", SearchOption.AllDirectories)
-            .Where(f => f.Extension is ".cs" or ".xaml" or ".csproj")
-            .Where(f => !f.FullName.Contains(separator + "obj" + separator, StringComparison.Ordinal))
-            .Where(f => !f.FullName.Contains(separator + "bin" + separator, StringComparison.Ordinal))
-            .MaxBy(f => f.LastWriteTimeUtc)!;
-        DateTime built = File.GetLastWriteTimeUtc(Path.Combine(AppContext.BaseDirectory, project + ".dll"));
+    private void Write(string path, int minutes)
+    {
+        string full = Path.Combine(root, path);
+        Directory.CreateDirectory(Path.GetDirectoryName(full)!);
+        File.WriteAllText(full, string.Empty);
+        File.SetLastWriteTimeUtc(full, Built.AddMinutes(minutes));
+    }
 
-        Assert.True(
-            newest.LastWriteTimeUtc <= built,
-            $"{project}.dll is older than {newest.Name}: this run tests old code. Run dotnet test tests/Ample.Serendipity.Tests without --no-build.");
+    [Fact]
+    public void The_assemblies_of_this_run_are_newer_than_their_sources() =>
+        Assert.Empty(StaleBuild.Older(global::Ample.Testing.RepoRoot.Folder, AppContext.BaseDirectory));
+
+    [Theory]
+    [InlineData("src/Ample.Plugins/Standard/PluginRendering.cs", "Ample.Plugins")]
+    [InlineData("src/Ample.Plugins/Ample.Plugins.csproj", "Ample.Plugins")]
+    [InlineData("src/Ample.Serendipity/MainWindow.xaml", "Ample.Serendipity")]
+    [InlineData("src/Ample.Serendipity/Menus/ThingMenus.txt", "Ample.Serendipity")]
+    [InlineData("tests/Ample.Serendipity.UiTests/StudioSmokeTests.cs", "Ample.Serendipity.UiTests")]
+    public void An_assembly_older_than_a_source_of_its_project_is_named(string source, string project)
+    {
+        Write($"run/{project}.dll", 0);
+        Write(source, -1);
+        Assert.Empty(StaleBuild.Older(root, Binaries));
+        Write(source, 1);
+        Assert.Equal($"{project}.dll is older than {Path.GetFileName(source)}", Assert.Single(StaleBuild.Older(root, Binaries)));
+    }
+
+    [Theory]
+    [InlineData("src/Ample.Audio/obj/Debug/Made.cs", "Ample.Audio")]
+    [InlineData("src/Ample.Audio/bin/Debug/Copy.cs", "Ample.Audio")]
+    [InlineData("src/Ample.Audio/README.md", "Ample.Audio")]
+    [InlineData("tests/Ample.Testing/Linked/Requires.cs", "Ample.Testing")]
+    public void What_is_not_compiled_into_an_assembly_does_not_count(string file, string project)
+    {
+        Write($"run/{project}.dll", 0);
+        Write(file, 1);
+        Assert.Empty(StaleBuild.Older(root, Binaries));
     }
 }

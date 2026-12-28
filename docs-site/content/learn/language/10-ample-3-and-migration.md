@@ -5,7 +5,7 @@ lead: What ample 3 changes, how an older song keeps its sound, and what ample mi
 ---
 ## The version
 
-New songs write `ample 3` on the composition line. A song states its version: a song without `ample N` is the error `AMP1118` and does not build. A song of `ample 2` plays as before: the build, Pulse, the live chain and the browser carry its blocks to ample 3 in memory with the steps below. Where a block reads differently in ample 3, the song gets the note `AMP1150`.
+`ample 3` came with AMPLE 0.3.0. New songs write `ample 4`, see [Ample 4 and migration](#/learn/ample/language/ample-4-and-migration). A song states its version: a song without `ample N` is the error `AMP1118` and does not build. A song of `ample 2` plays as before: the build, Pulse, the live chain and the browser carry its blocks to ample 3 in memory with the steps below. Where a block reads differently in ample 3, the song gets the note `AMP1150`.
 
 ## What ample 3 changes
 
@@ -50,7 +50,7 @@ ample migrate song.amplet            shows the steps and the changed lines
 ample migrate song.amplet --write    writes them
 ```
 
-Migrating writes the old reading into every block it changes, so the song sounds the same before and after, then writes `ample 3`. The editors offer the same as the quick fix "Migrate to ample 3". A component file has a migration too (`ample migrate file.amplec`); it writes the changes into the calls of the process, checks that the file builds to the same graph, never seals again and never removes the seal block.
+Migrating writes the old reading into every block it changes, so the song sounds the same before and after, then writes the current version. The editors offer the same as a quick fix. A component file has a migration too (`ample migrate file.amplec`); it writes the changes into the calls of the process, checks that the file builds to the same graph, never seals again and never removes the seal block.
 
 ## AMP1118: a file without a version
 

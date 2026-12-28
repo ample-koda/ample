@@ -49,6 +49,9 @@ public sealed record KeyboardHost(Func<SongDocument?> Song)
     /// <summary>Gets or sets what is done after another own sound was chosen.</summary>
     public Action<int>? OwnProgramChanged { get; set; }
 
+    /// <summary>Gets or sets what asks where a MIDI file is saved, with the name it proposes; null when nothing can be saved.</summary>
+    public Func<string, string?>? AskMidiFile { get; set; }
+
     /// <summary>Gets or sets what opens another panel ("midi-devices", "midi-mappings", "audio-setup").</summary>
     public Action<string>? Open { get; set; }
 
@@ -78,6 +81,9 @@ public sealed record KeyboardHost(Func<SongDocument?> Song)
 
     /// <summary>Gets or sets what remembers that the person was told.</summary>
     public Action? RememberPluginShare { get; set; }
+
+    /// <summary>Gets or sets what the sound sets need (the choice of the keys, the favourites, the songs), or null: the Instrument menu has no sets.</summary>
+    public SoundSetHost? Sets { get; set; }
 
     /// <summary>Gets or sets what gives the output latency for the recording options: the milliseconds, and whether they were measured.</summary>
     public Func<(double Ms, bool Measured)?>? OutputLatency { get; set; }

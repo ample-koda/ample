@@ -64,7 +64,7 @@ public static class SequencerBends
     }
 
     // a sequence in the song itself is used before a file, as the renderer does
-    private static string? TextOf(string? projectRoot, BlockNode block)
+    internal static string? TextOf(string? projectRoot, BlockNode block)
     {
         string? embedded = block.Parameters.FirstOrDefault(p => p.Name == "sequence")?.Value;
         if (!string.IsNullOrWhiteSpace(embedded)) return embedded;

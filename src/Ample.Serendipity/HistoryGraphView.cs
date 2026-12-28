@@ -14,7 +14,7 @@ namespace Ample.Serendipity;
 /// branches as a graph with a lane per branch, or as a list with the newest first; the recent ones, or all of them with their ids (Advanced view); and beside it
 /// what the chosen revision is, its files and what can be done with it. Only the places in view are drawn, so a long history stays quick.
 /// </summary>
-public sealed class HistoryGraphView : DockPanel
+public sealed partial class HistoryGraphView : DockPanel
 {
     private readonly HistoryHost host;
     private readonly ToggleButton asList = Toggle("List view", "The revisions below each other, the newest first");

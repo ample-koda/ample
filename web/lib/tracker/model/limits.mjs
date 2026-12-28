@@ -12,8 +12,9 @@ export function trackerLimits(init = {}) {
     maxCells: 16_777_216,
     // Voices that sound at once, 1 to 1024.
     maxVoices: 256,
-    // Ticks of one scan or render.
-    maxTicks: 50_000_000,
+    // Ticks of one scan or render. A module of a few KB can ask for tens of millions of them. A million is 5.5 hours at 125 bpm
+    // and 2.7 hours at 255 bpm, the fastest tempo of MOD, S3M and XM: longer than the frames that a block plays.
+    maxTicks: 1_000_000,
     // One saved state, in bytes.
     maxStateBytes: 64 * 2 ** 20,
     // Copied sample pages of one player (inverted loops), in bytes.

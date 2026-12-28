@@ -42,6 +42,7 @@ public sealed class TempoBox : UserControl, IBarCompact
     private double? playing;
     private bool later;
     private string? closed = "Open a song first.";
+    private bool flat;
     private double pressY;
     private double pressTempo;
     private bool dragging;
@@ -54,7 +55,7 @@ public sealed class TempoBox : UserControl, IBarCompact
         get => face.Width < Wide;
         set
         {
-            if (value == Compact) return;
+            if (value == Compact || flat) return;
             (face.Width, Margin) = value ? (Narrow, default) : (Wide, new Thickness(Beside, 0, 0, 0));
             // the bar measures again at once: everything between the face and this has to know
             for (DependencyObject? at = face; at is UIElement element && !ReferenceEquals(at, this); at = VisualTreeHelper.GetParent(at)) element.InvalidateMeasure();
@@ -75,7 +76,7 @@ public sealed class TempoBox : UserControl, IBarCompact
         IsTabStop = true;
         Margin = new Thickness(Beside, 0, 0, 0);
         AutomationProperties.SetName(this, "Tempo");
-        rest = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(300) };
+        rest = UiTurn.Rest(TimeSpan.FromMilliseconds(300));
         rest.Tick += (_, _) => Land();
         typing.KeyDown += TypingKey;
         typing.LostKeyboardFocus += (_, _) => EndTyping();
@@ -84,6 +85,29 @@ public sealed class TempoBox : UserControl, IBarCompact
         ContextMenu.Opened += (_, _) => FillMenu();
         FillMenu();
         Render();
+    }
+
+    /// <summary>Gets or sets whether the tempo is a line of the song display (AMPLE Metal): the number and BPM beside each other, without a box; it is changed in the same ways.</summary>
+    internal bool Flat
+    {
+        get => flat;
+        set
+        {
+            flat = value;
+            if (!value) return;
+            face.Width = double.NaN;
+            (face.Background, face.BorderThickness, Margin) = (Brushes.Transparent, default, default);
+            Grid inside = (Grid)face.Child;
+            Border inner = (Border)inside.Children[0];
+            (inner.BorderThickness, inner.Padding) = (default, default);
+            inside.Children[1].Visibility = Visibility.Collapsed;   // the shade of the well
+            lines.Orientation = Orientation.Horizontal;
+            number.FontFamily = unit.FontFamily = new FontFamily("Consolas");
+            (number.FontSize, unit.FontSize, number.FontWeight) = (11, 11, FontWeights.Normal);
+            unit.Margin = new Thickness(3, 0, 0, 0);
+            unit.SetResourceReference(TextBlock.ForegroundProperty, "BarDigits");
+            (typing.FontSize, typing.MinWidth, typing.Padding) = (11, 52, default);
+        }
     }
 
     /// <summary>Raised once for a drag, a turn of the wheel, a typed number or a row of taps: the new tempo of the song.</summary>

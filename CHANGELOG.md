@@ -4,107 +4,170 @@ What reached this repository, release by release, newest first. Version
 numbers match the release tags (`ample-v<version>`). For how to migrate a song
 from an older `ample N` version, see `ample migrate` and the guide.
 
-## Unreleased
+## 0.4.0 (not released yet)
+
+The first release with `ample 4`. The Windows Studio has new menus, settings
+and a start window, songs can be played live from a keyboard, and trackers,
+packages and plugins do much more. Many repairs make it safer to open songs
+and projects of other people: update when you do that, or when you run
+`ample serve`, Lite or Remix where others can reach it.
+
+A song of `ample 1`, `2` or `3` keeps its sound; it changes only when you
+migrate it and take the new sound. A song you made as `ample 4` with an
+earlier state of this repository can sound different, because `ample 4` is
+fixed only from this release on.
 
 ### Added
 
-- **Live everything, part 1.** `import-amplet`, `miauw` and the
-  `sequencer` (every channel kind, lanes, 16-bit and float) play live in Fuse
-  and Pulse. A `join` plays its inputs one after the other live. `speech` in
-  words mode is rendered on a background thread when the song opens and plays
-  as soon as it is ready; until then it is silent.
-- **Plugins live: turn a knob, hear it.** Plugin effects and instruments run
-  live in Fuse and Pulse, so a knob change is heard at once. `out2` to `out5`
-  of a plugin effect and of a plugin instrument play live from the one running
-  plugin; a link to an output the plugin does not give live plays its take and
-  names that output in its reason. The project setting Safe plugin mode
-  (`settings.safePluginMode` in `.ample/project.json`) uses a fixed look-ahead
-  instead of the adaptive one.
-- **Float twins (`ample 3`).** fade, crossfade, cut, shift, splitter, send,
-  delay-llama, macro, import-audio and drum-voice play live in float;
-  `normalize` and `denoise` play live from a measurement of their whole input.
-- **Pulse.** `pulse.come-in` (`bar`, `direct` or `fade`) says how a part that
-  was not ready comes in. On a slow computer a take setting, a window of rings
-  and voices spread over threads keep the live tree going; a branch that cannot
-  keep real time stutters instead of going silent, and the time display turns
-  red while it is behind.
-- **Studio.** An export window per part, a piano roll from the code with Play,
-  editable computed notes and a channel rack. Every setting has a tooltip, and
-  plugin settings can be edited in the Studio editor.
+- **`ample 4`, the version of new songs.** Float takes by default in every
+  block with a float path, later tempos and meters in one song (`tempo 140 at
+  17`, `meter 7/8 at 9`), bars that count in the meter of the song everywhere,
+  echoes that ring out, whole chord symbols and bends over a bar line.
+  "Migrate to ample 4" (`ample migrate <file> --write`) keeps every sound and
+  writes the old word into each block that would change. You can take the new
+  sound per block (`--new-sound a,b`) or for all of them (`--new-sound`).
+- **Play and record from the keys.** Every instrument block, a SoundFont, a
+  drum kit, the FM chip, a tracker instrument and a plugin play live, with the
+  effects of the song after them. Recording has a count-in, punch in and out,
+  loop layers, quantize and knob moves as curves. Sounds of another song can
+  be played and brought along with *Keep*.
+- **MIDI devices.** MIDI Learn on every control, mappings, Pad Mapping, MIDI
+  clock, and the Novation Launchkey MK4 with its pads, encoders and display,
+  in the Studio and in the browser.
+- **Audio Setup** (Windows Studio) shows the way from key to sound step by
+  step with its milliseconds, and says so where a step has a problem.
+- **The Nectar workflow**, a second way of working beside AMPLE: the channel
+  rack, the Playlist, the mixer and the sounds in one view, patterns, swing, a
+  Beat to start from and keys of its own. In the Studio and on the web; the
+  choice is asked once and can be changed.
+- **Tracker.** The block `tracker` plays MOD, S3M, XM, IT and MPTM modules and
+  tracker text, live and in a build, with eight lanes, notes in and out and an
+  editor of its own. The block `opl` is the FM chip of old sound cards.
+- **A song in a song.** `import-amplet` builds another song of the project as
+  that song builds alone, or a part of it, and plays live.
+- **Live everywhere.** The `sequencer`, `miauw`, `join`, `import-amplet`,
+  plugin effects and plugin instruments play live in Fuse and Pulse. A knob is
+  heard at once. Quick begins at once, also with plugins, and a jump back to a
+  place that was played is heard at once.
+- **Windows Studio, new look and menus.** A start window with a project
+  chooser, a new menu bar and right-click menus in one order, a command
+  palette that knows the chosen file, settings with a search and pages for the
+  keys, and the theme AMPLE Metal with turned knobs, displays and meters.
+- **Playlist.** Free tracks, time markers, patterns with a colour and a name,
+  crossfades between clips of a sound file, clips that begin again
+  (`placements restart`), M and S that are heard at once, and closed groups for
+  songs with many lines.
+- **Mixer.** Up to 512 inputs (it was 16), effects and a menu on every strip,
+  and curves on the level and the pan of one input.
+- **Piano roll.** A strip of tools, notes over a bar line, triplets, notes of
+  other clips in grey, and the same keys in both Studios.
+- **Packages.** `ample tx export`, `info`, `check` and `import` work without a
+  server, and Remix opens an `.ampletx`. A package brings its `.sfz` maps, its
+  samples and the settings of its plugins. An import goes in whole or not at
+  all.
+- **Copy and paste of blocks** in a song and between songs and projects, with
+  *Paste special*, and colours of your own for a block.
+- **Sound packs in the Studio.** *Get sound packs* shows the size and the
+  licence before a download.
 - **Source control in Serendipity, when you want it.** It is off in every
-  project until you turn it on; a short wizard shows what will be kept first.
-  Then a panel lists the changed files, makes a checkpoint with a message and
-  shows the latest revisions, and the status bar shows the branch. Undo and
-  AMPLE Redux work the same with or without it. On or off goes
-  along when you move or copy the project folder.
-- **Undo in Serendipity takes the first keys too.** Text you type right after
-  opening a song or right after an Undo is a step of its own, and a Redo no
-  longer throws it away.
-- **Project history in Serendipity.** The menu Source Control opens the branches as a
-  tree (Ctrl+Alt+B), every revision as a graph or a list (Ctrl+Alt+H) and a
-  comparison of any two states (Ctrl+Alt+D). Checkpoint, go, new branch, tag,
-  promote, drop and clean up work without a server, and *Look only* shows an
-  older state read-only while your open files wait exactly as they are.
-- **Editors.** Every keyword of the code language (helpers, types, control
-  flow, components) is coloured in the Windows Studio and on the web, from one
-  list in `spec/tokens.json`.
-- **Tools.** `tools/test-skips.mjs` (the skipped-test report of CI),
-  `tools/check-pack-mirror.mjs` and `tools/build-sample-pack-zips.mjs`.
+  project until you turn it on. Then it has checkpoints, branches as a tree,
+  the revisions as a graph and a comparison of two states.
+- **The assistant** can use Claude or Codex. A change is taken over only as it
+  was shown, and what you take back in Settings holds at once.
+- **VLC plugin (alpha)** that plays songs and packages in VLC.
 
 ### Changed
 
-- **`ample 4` is the current version.** New songs write it; an `ample 3` song
-  plays as before. "Migrate to ample 4" (`ample migrate <file> --write`) keeps
-  every sound by default and writes the old word into each block that would
-  sound different. Per block the author may take the new sound instead
-  (`ample migrate <file> --new-sound` for every block, `--new-sound a,b` for
-  some).
-- From ample 4 the old drum kit spellings `kit builtin` and `kit kit/tape`
-  give the warning AMP1156 (an error under `strict on`); the fix writes
-  `kit ample-circuit`. Ample 1 to 3 songs are not warned.
+- `ample check` and the editors say more of what stops a build, with the line:
+  options in sections, drum grids, sequences, curve points and chord names.
+- `.sfz` files: `default_path`, `note_offset` and `octave_offset` are read. The
+  offsets move the keys from `ample 4` on. `sfz-keys linuxsampler` reads a new
+  `<control>` as LinuxSampler does.
+- A VST3 plugin is hosted right from `ample 4` on; an older song keeps its
+  sound. A build tells CLAP and VST3 plugins that it renders.
 - From ample 4 a `fail` is never caught: a `try` in the process of an audio
-  component no longer handles it, and the build stops with AMP6002. Ample 3
-  and older songs still catch it, with the new warning AMP6023 (an error
-  under `strict on`). Migrating to ample 4 writes `require false, ...` for
-  such a `fail`.
-- The `variants` block is deprecated: in `ample 3` and older it gets the
-  warning AMP2117 (it builds nothing; use the variants window or
-  `ample variants`). In `ample 4` it is the error AMP2118, and migrating to
-  ample 4 deletes it and links what read its pick to what fed it.
-- Build: eq, bitcrusher, filter, deesser, width and duck keep the take
-  precision of 0.3.0 in `ample 3` songs (float only after a float input; a
-  16-bit input gives a 16-bit take). In ample 4 they are float by type, and
-  the live twins now follow Build. The block word `takes ample-legacy-v0.3.0`
-  keeps the rule of ample 3 in an ample 4 song.
-- The pack set `vsco-2-ce/violin-pizzicato` sounds one octave above its file
-  names (g2 to d5 hold G3 to D6). `ample 3` songs keep playing the names as
-  written; in ample 4 a `bass`, `piano` or `guitar` block plays the written
-  note. The new word `tuning ample-legacy-v0.3.0` keeps the reading of ample 3.
-- SoundFont voices keep their envelope gain and sum one block at a time.
-- Documentation: every page reads its spec version from `spec/version.json`;
-  the examples of the docs, the demo songs of the docs and the Lite demos, the
-  welcome song and the components of the demos are written in `ample 3` (the
-  Remix demo songs and the demo projects stay `ample 2`); the grammar now covers
-  helpers, types, control flow and components; the release and security pages
-  describe the current state, and every status line has a date.
-- **Serendipity:** the check of a song goes on when the screen has no quiet moment, and the lights on the board no longer keep the window drawing after a song that played is closed.
-- **VLC:** a jump in a song always starts at the place you chose. Now and then the first tenth of a second after the jump was missing.
-- **Sequencer, a channel without a sound yet:** a new drum channel without a sample, or a loop without a file, is silent and says so on its card and in the channel rack. It stopped the
-  build of the whole sequence before.
-- The Studio stays quick with large songs: a knob write parses the song once
-  instead of many times, and board text and note marks no longer make the UI
-  lag.
+  component no longer handles it, and the build stops with AMP6002.
+- The `variants` block is gone in ample 4 (AMP2118); it built nothing.
+  Migrating takes it out.
+- The version of the language definition is `4.0`: its first number is now the
+  `ample N` of the songs.
+- Builds of songs with silence are faster, two Studios no longer write over
+  each other's settings, and a damaged settings file costs one value and not
+  all of them.
+- A build plans its memory by what is free, and gives it back while you work.
+
+### Security
+
+- **Songs.** Text that nests too deep, very long lists and very large numbers
+  stop with an error and no longer fill the memory or end the program. Tracker
+  files, SoundFonts, compressed audio and `.sfz` files have limits too.
+- **Remix and Lite.** One visitor or one network can no longer take all the
+  room, and a song cannot leave the process that has the limits.
+- **Projects of others.** A project cannot give itself consent, delete or write
+  a folder outside itself, start a program at a build, or use saved assistant
+  conversations against you. A project whose database holds foreign code is
+  refused.
+- **Packages and packs.** Files that steer git, an assistant or an editor are
+  refused, a pack writes only in its own folder, and a master is known by its
+  hash.
+- **Plugins.** An approved plugin file is read again each time it starts, and
+  taking back an approval ends a plugin that is running.
+- **Sign-in.** `ample auth set-password` counts at once in a running server and
+  ends the open sessions. An opened page can no longer reach more addresses
+  than it needs.
 
 ### Fixed
 
-- Pulse: a cold start parses the song once and says honestly what it waits
-  for; notes are made on open; a jump starts at once and is kept while a tree
-  is made; Stop stops; a take whose data is gone is not used; a shared branch
-  that lies far behind or ahead plays again.
-- A plugin effect places the blocks of each loop of a take correctly, also
-  after the second loop.
-- The Studio checks the migration fix when you choose it.
-- The Explorer no longer floods the UI Automation tree.
+- Fuse and Pulse play the volume, the expression, the pan and the bends of a
+  clip as the build does, for every instrument.
+- A sound file that starts later in a song plays on time while you listen, and
+  the limiter of the master is right after a jump.
+- Another tempo or meter is heard at once while a song plays live.
+- The channel rack, the sequencer and the piano roll no longer lose steps,
+  bends, pan or ties when a note is drawn or a page is loaded again.
+- Undo and Redo show at once, and Escape and the F keys do what the menu says
+  in every window.
+- The web Studio fits a phone again, with one row of buttons at the top.
+
+## 0.3.2 (24 December 2026)
+
+A security update of 0.3.1. Update when you use the AI assistant, or build songs and open sound banks of other people.
+
+### Fixed
+
+- The file tools of the AI assistant follow no link out of the working folder of a task, also when a folder is replaced by a link while a
+  file is read or written.
+- A project can no longer give Codex settings of its own. The server and Serendipity start it in the same way.
+- The browser of the AI assistant reaches public addresses only, also after a redirect.
+- Helper programs are started from the folders of the PATH, never from the folder AMPLE was started in.
+- Big numbers and nested lists in the note language count by their size, so a small song can no longer take all the memory.
+- The compressed samples of an SF3 sound bank are checked before they are decoded, and all samples of a bank share one limit.
+- A folder outside the project that a project names for its takes is used only after you accept it on this computer. Both Studios ask when the
+  project opens; `ample storage folders` does the same. A project of your own with its takes on another drive asks once after this update.
+- An accepted folder outside the project, and a folder given in its place, is asked about again when a link is put there later, also while AMPLE runs.
+- A proposal of the AI assistant removes a file only when the file is certainly gone. A file that is held by another program stops the proposal with a
+  message; a file that became too large, no text, or a link keeps what the project has.
+- Saving the assistant's policy on Windows no longer fails when the server reads it at that moment.
+- The files of an assistant task have limits per file and together, counted before and while they are read or copied.
+- Serendipity: a delay whose time is changed while a 16-bit song plays fades to the new sound in 10 ms. Before, it changed at once.
+- Storage options that another program holds for a moment (a virus scanner, a backup) no longer fall back to the defaults, where takes in another folder
+  looked lost. A change of an option while the file is held or damaged says so and changes nothing.
+- The decisions about folders outside a project are no longer lost for all other projects when their file is held just while a new one is saved.
+- Speech: on a computer that stands still for a moment, a sentence of a Flite voice no longer comes out with a wrong number in it, which changed the sound.
+- Stop ends a build while the notes of a block are added up, also in a long note. A gm block with many notes rendered on until it was done.
+- After a Stop the blocks that waited for a stopped one are cancelled and not failed, and the last line of the Build Log counts them apart.
+
+## 0.3.1 (22 December 2026)
+
+A security update of 0.3.0. Update when you run `ample serve` where others can reach it.
+
+### Fixed
+
+- `ample serve` asks for the token on `/api` and `/lsp` whatever the letter case of the path. Before, a path such as `/API/...` was served without it.
+- ffmpeg is taken from the folders of the PATH or from `AMPLE_FFMPEG`, never from the current folder.
+- A package inside a zip is unpacked under a fixed file name; the name inside the zip is no longer used as a path.
+- A package with a head line over 64 MB is refused while it is read.
+- The editor, the language server and `ample check` of a component file never read a project's private `.ample` folder.
 
 ## 0.3.0 (16 December 2026)
 

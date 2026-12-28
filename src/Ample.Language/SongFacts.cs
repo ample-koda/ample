@@ -18,9 +18,9 @@ public sealed record SongFacts(double BeatsPerBar, IReadOnlyList<BlockNode> Bloc
     /// <returns>The facts.</returns>
     public static SongFacts Of(ProjectInfo? project, IReadOnlyList<BlockNode> blocks) => new(project?.BeatsPerBar ?? 4.0, blocks)   // song-clock-ok: as above, of the composition line
     {
+        Bars = clip => ClipBars.Of(project, clip),
         Tempo = project?.Tempo ?? 120,   // song-clock-ok: the facts are those of the composition line
-        OneTempo = SongClock.Of(project, 44100).IsConstant,
-        SecondsPerBar = (project?.BeatsPerBar ?? 4.0) * 60 / (project?.Tempo is > 0 and double tempo ? tempo : 92),   // song-clock-ok: the same
+        Clock = SongClock.Of(project, 44100),
     };
 
     /// <summary>The facts of a parsed song with its helpers.</summary>
@@ -35,6 +35,7 @@ public sealed record SongFacts(double BeatsPerBar, IReadOnlyList<BlockNode> Bloc
     {
         Helpers = new HashSet<string>(helpers.Where(h => h.Kind == "helper").Select(h => h.Name), StringComparer.OrdinalIgnoreCase),
         DeclarationsMayBend = helpers.Any(h => h.MayBend),
+        DeclarationsMayTie = helpers.Any(h => h.MayTie),
     };
 
     /// <summary>
@@ -43,6 +44,9 @@ public sealed record SongFacts(double BeatsPerBar, IReadOnlyList<BlockNode> Bloc
     /// changes (from ample 3); without it (a browser, a plain parse) it writes the word for every project folder.
     /// </summary>
     public Func<string, int, int>? SetShift { get; init; }
+
+    /// <summary>Gets the bars of a clip in the meters of the song; null when only the first meter is known (<see cref="BeatsPerBar"/>).</summary>
+    public Func<BlockNode, ClipBars>? Bars { get; init; }
 
     /// <summary>Gets the tempo of the song.</summary>
     public double Tempo { get; init; } = 120;
@@ -54,13 +58,19 @@ public sealed record SongFacts(double BeatsPerBar, IReadOnlyList<BlockNode> Bloc
     public Func<BlockNode, SongFacts, bool?>? SequenceBends { get; init; }
 
     /// <summary>
+    /// Gets what a host that knows the project says about a block that names SFZ files: whether a <c>&lt;control&gt;</c> of one of them moves its keys (<see cref="SfzKeys"/>); null when
+    /// one cannot be read. Without it every such block may have one.
+    /// </summary>
+    public Func<BlockNode, bool?>? SfzOffsets { get; init; }
+
+    /// <summary>
     /// Gets the blocks whose author takes the new sound in a migration (the dialog's "new sound" per block, <c>ample migrate --new-sound</c>): a step that is a
     /// sound choice (<see cref="UpgradeStep.Choice"/>) writes no old word into them. Null: every block keeps its sound. Never set for a build.
     /// </summary>
     public Func<BlockNode, bool>? NewSound { get; init; }
 
     /// <summary>
-    /// Gets a value indicating whether a project folder is left out of the tuning step, and a sequence file or an import that is not read out of the step of the bends (used to see whether a
+    /// Gets a value indicating whether a project folder is left out of the tuning step, and a sequence file, an import or an SFZ file that is not read out of its step (used to see whether a
     /// song has any other change that is audible).
     /// </summary>
     public bool QuietFolders { get; init; }
@@ -89,12 +99,30 @@ public sealed record SongFacts(double BeatsPerBar, IReadOnlyList<BlockNode> Bloc
         return facts with
         {
             DeclarationsMayBend = facts.DeclarationsMayBend || components.Any(c => c.Text.Contains("bend", StringComparison.OrdinalIgnoreCase)),
+            DeclarationsMayTie = facts.DeclarationsMayTie || components.Any(c => c.Text.Contains("tie", StringComparison.OrdinalIgnoreCase)),
+            UnseenMayTie = doc.Uses.Count > 0 || (doc.ComponentImports.Count > 0 && doc.ImportedComponents.Count == 0),
+            Declarations = doc.HelperTable,
             ReadsElsewhere = doc.ComponentImports.Count > 0 || doc.Uses.Count > 0,
         };
     }
 
+    /// <summary>
+    /// Gets a value indicating whether tied notes can come from outside the blocks: a helper, a constant or a component with the word tie in it, an import that is not read, or a module
+    /// instance (its notes are not in the text of the song). What is not seen counts, but that alone is nothing to tell about (<see cref="QuietFolders"/>).
+    /// </summary>
+    public bool ElsewhereMayTie => DeclarationsMayTie || (UnseenMayTie && !QuietFolders);
+
+    /// <summary>Gets a value indicating whether a declaration the song shows (a helper, a constant, a component, also one that is imported) has the word tie in it.</summary>
+    public bool DeclarationsMayTie { get; init; }
+
+    /// <summary>Gets a value indicating whether the song has a module instance or an import that was not read: its notes may be tied.</summary>
+    public bool UnseenMayTie { get; init; }
+
     /// <summary>Gets a value indicating whether a declaration the song shows (a helper, a constant, a component, also one that is imported) has the word bend in it.</summary>
     public bool DeclarationsMayBend { get; init; }
+
+    /// <summary>Gets the helpers and constants the notes of the song are worked out with, or null when they are not known.</summary>
+    internal NotePipeline.HelperTable? Declarations { get; init; }
 
     /// <summary>Gets a value indicating whether the song reads something its text does not show: an import, a module instance. What that does with notes is not known.</summary>
     public bool ReadsElsewhere { get; init; }
@@ -116,10 +144,10 @@ public sealed record SongFacts(double BeatsPerBar, IReadOnlyList<BlockNode> Bloc
     public bool WritesText { get; init; }
 
     /// <summary>Gets a value indicating whether the song has one tempo and one meter from start to end.</summary>
-    public bool OneTempo { get; init; } = true;
+    public bool OneTempo => Clock.IsConstant;
 
-    /// <summary>Gets the seconds of a bar at the tempo of the composition line.</summary>
-    public double SecondsPerBar { get; init; } = 2;
+    /// <summary>Gets the clock of the song, with its later tempos and meters, at 44,100 frames a second.</summary>
+    public SongClock Clock { get; init; } = SongClock.Of(null, 44100);
 
     /// <summary>Gets the blocks that a module instance of the song reads, with the name of the (first) instance: what it does with the notes is not known here.</summary>
     public IReadOnlyDictionary<string, string> ReadByUses { get; init; } = new Dictionary<string, string>(StringComparer.Ordinal);
@@ -156,22 +184,29 @@ public sealed record SongFacts(double BeatsPerBar, IReadOnlyList<BlockNode> Bloc
 
     private bool MayTie(BlockNode block, bool legacyLengths, bool offBeat, HashSet<string> seen)
     {
-        if (!seen.Add(block.Name)) return true;
-        foreach (FromLine from in block.Froms.Where(f => f.Input == "notes"))
+        // every block on the way has to say no, so the order does not matter and the ones still to ask can wait in a list
+        Stack<BlockNode> pending = new([block]);
+        while (pending.Count > 0)
         {
-            BlockNode? source = Blocks.FirstOrDefault(b => b.Name == from.Block);
-            if (source is null) return true;
-            if (source.Type == "midi-clip")
+            BlockNode at = pending.Pop();
+            EvaluationAllowance.Read();
+            if (!seen.Add(at.Name)) return true;
+            foreach (FromLine from in at.Froms.Where(f => f.Input == "notes"))
             {
-                if (ClipMayTie(source, legacyLengths, offBeat)) return true;
-            }
-            else if (source.Type is "transpose" or "chord")
-            {
-                if (MayTie(source, legacyLengths, offBeat, seen)) return true;
-            }
-            else
-            {
-                return true;
+                BlockNode? source = Blocks.FirstOrDefault(b => b.Name == from.Block);
+                if (source is null) return true;
+                if (source.Type == "midi-clip")
+                {
+                    if (ClipMayTie(source, legacyLengths, offBeat)) return true;
+                }
+                else if (source.Type is "transpose" or "chord")
+                {
+                    pending.Push(source);
+                }
+                else
+                {
+                    return true;
+                }
             }
         }
 
@@ -195,7 +230,9 @@ public sealed record SongFacts(double BeatsPerBar, IReadOnlyList<BlockNode> Bloc
         {
             int? bars = int.TryParse(Value("bars")?.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out int b) ? b : null;
             bool legacy = Value("melody-lengths") is { } written ? ClipShorthand.IsLegacyLengths(written) : legacyLengths;
-            notes = ClipShorthand.ClipNotes(Value("melody"), Value("chords"), bars, BeatsPerBar, null, legacy);
+            // the steps ask it of songs whose melodies stop at the bar line (LongNotes): no note of one is tied
+            notes = ClipShorthand.ClipNotes(Value("melody"), Value("chords"), bars, ClipBars.Of(BeatsPerBar), null, legacy, longNotes: false,
+                legacyChords: ClipChords.IsLegacy(Value(ClipChords.Parameter)));
             if (notes is null) return Value("melody") is not null || Value("chords") is not null;
         }
 

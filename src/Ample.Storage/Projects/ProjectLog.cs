@@ -1,6 +1,8 @@
 using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using Ample.Audio.IO;
+using Ample.Core.Abstractions;
 
 namespace Ample.Storage.Projects;
 
@@ -33,10 +35,16 @@ public static class ProjectLog
             }
 
             string file = FileOf(projectRoot);
-            Directory.CreateDirectory(Path.GetDirectoryName(file)!);
             JsonObject line = new() { ["at"] = DateTimeOffset.UtcNow.ToString("O", CultureInfo.InvariantCulture), ["kind"] = kind, ["what"] = what, ["hint"] = hint };
-            File.AppendAllText(file, line.ToJsonString() + "\n");
-            return true;
+            try
+            {
+                PrivateFile.AppendText(projectRoot, file, line.ToJsonString() + "\n");
+                return true;
+            }
+            catch (AmpleException)
+            {
+                return false;   // a link in the place of the log: the log is a help only, the tool that writes to it goes on
+            }
         }
     }
 
@@ -52,10 +60,21 @@ public static class ProjectLog
                 return 0;
             }
 
-            File.WriteAllText(FileOf(projectRoot), string.Concat(kept.Select(e => new JsonObject { ["at"] = e.At.ToString("O", CultureInfo.InvariantCulture), ["kind"] = e.Kind, ["what"] = e.What, ["hint"] = e.Hint }.ToJsonString() + "\n")));
+            try
+            {
+                PrivateFile.ReplaceText(projectRoot, FileOf(projectRoot), string.Concat(kept.Select(Line)));
+            }
+            catch (AmpleException)
+            {
+                return 0;
+            }
+
             return all.Count - kept.Count;
         }
     }
+
+    private static string Line(ProjectLogEntry e) =>
+        new JsonObject { ["at"] = e.At.ToString("O", CultureInfo.InvariantCulture), ["kind"] = e.Kind, ["what"] = e.What, ["hint"] = e.Hint }.ToJsonString() + "\n";
 
     /// <summary>Lists the newest entries first.</summary>
     public static List<ProjectLogEntry> List(string projectRoot, int limit = 100)
@@ -73,7 +92,7 @@ public static class ProjectLog
             {
                 try
                 {
-                    if (JsonNode.Parse(line) is JsonObject o && (string?)o["what"] is { } what)
+                    if (Ample.Core.Abstractions.StrictJson.Parse(line) is JsonObject o && (string?)o["what"] is { } what)
                     {
                         list.Add(new ProjectLogEntry(DateTimeOffset.TryParse((string?)o["at"], CultureInfo.InvariantCulture, DateTimeStyles.None, out DateTimeOffset at) ? at : DateTimeOffset.MinValue, (string?)o["kind"] ?? "note", what, (string?)o["hint"] ?? string.Empty));
                     }

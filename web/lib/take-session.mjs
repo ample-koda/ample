@@ -3,8 +3,11 @@
 // @ample:virtual-keyboard
 import { buildTake } from './live-take.mjs';
 import { createTakeClock } from './take-clock.mjs';
+import { knobLanes } from './knob-take-writer.mjs';
+import { besideKnobs } from './take-knobs.mjs';
 
 const CAPTURE_MS = 120_000, MOST_HISTORY = 20_000, MOST_MESSAGES = 200_000, SAMPLE_MS = 40;
+const NO_KNOBS = { open() {}, close: () => [], played: () => [], beside() {} };
 const isStrike = (m) => m.kind === 'on' && m.value > 0;
 const stands = (m) => m.kind === 'control' || m.kind === 'bend' || m.kind === 'channel-pressure';
 
@@ -12,9 +15,11 @@ const stands = (m) => m.kind === 'control' || m.kind === 'bend' || m.kind === 'c
  * settings(): { click, countIn (bars), playSong, loopBars (a take without the song goes round in them), punchIn, punchOut (bars of the song, 0 is none) };
  * song(): { playing, beat, tempo, song (what plays), loop: { from, to } in beats or null }; playSong(): starts it; latency(): ms until a sound is heard;
  * metronome: { start({ tempo, beatsPerBar, from, until }) -> ms of beat 0, stop(), left() }; later(fn, ms) -> cancel;
+ * knobs: the tape (web/app/knob-tape.js): open() when a take begins with the song, close() -> [{ block, name, ms, value }], played() -> what was turned without recording, beside([{ block, name,
+ *   value }]): turned while the take listened, but not in its bars;
  * onChange(): the state changed; onFinish(take or null): a take ended, by Stop or because the song stopped, jumped or is another one.
  */
-export function createTakeSession({ now, meter, settings, song, playSong, latency, metronome, later, onChange = () => {}, onFinish = () => {} }) {
+export function createTakeSession({ now, meter, settings, song, playSong, latency, metronome, later, knobs = NO_KNOBS, onChange = () => {}, onFinish = () => {} }) {
   let state = 'off', messages = [], history = [], startMs = 0, free = null, frame = {}, stretch = 0, played = null, cancelCount = null, began = 0, sampled = -Infinity;
   const clock = createTakeClock(), stood = new Map();   // the clock of the song; where every controller stands: a take begins with them
   const spot = () => ({ ...meter(), ...settings() });
@@ -26,9 +31,15 @@ export function createTakeSession({ now, meter, settings, song, playSong, latenc
     const earlier = clock.lapsAt(at), from = Math.max(0, clock.beatAt(at) - earlier), goes = loop && loop.to > loop.from && from < loop.to;
     return { from, inSong: true, earlier, latency: latency(), ...(goes ? { loopFrom: loop.from, loopTo: loop.to } : {}) };
   };
-  const build = (list, end, by, of) => {
-    const { tempo, beatsPerBar } = meter(), take = buildTake(list, { tempo, beatsPerBar, end, clock: by, frame: of });
-    return take.parts.some((part) => part.notes.length) ? take : null;
+  // the knobs on the beats of the notes: a knob is heard at once, and the person hears the song late by the output (TakeBuilder.Knobs)
+  const turnedIn = (turns, end, by, { from = 0, loopFrom = 0, loopTo = 0, punchIn = null, punchOut = null, earlier = 0, latency: late = 0 }) => {
+    const beatOf = (ms) => by.beatAt(ms - late) - earlier, last = Math.max(from, beatOf(end)), loops = loopTo > loopFrom && last > loopTo;
+    return knobLanes(turns, beatOf, { first: Math.max(from, punchIn ?? from), last: Math.min(last, punchOut ?? last), loopFrom, loopTo: loops ? loopTo : 0 });
+  };
+  const build = (list, end, by, of, turns = []) => {
+    const { tempo, beatsPerBar } = meter(), take = buildTake(list, { tempo, beatsPerBar, end, clock: by, frame: of }), turned = turns.length ? turnedIn(turns, end, by, of) : [];
+    if (turned.length) take.knobs = turned;
+    return turned.length || take.parts.some((part) => part.notes.length) ? take : null;
   };
   const beginFree = (ms, { tempo, beatsPerBar, loopBars }) => {
     free = createTakeClock({ ms, beat: 0, tempo });
@@ -43,15 +54,18 @@ export function createTakeSession({ now, meter, settings, song, playSong, latenc
     if (punchOut > 0) frame.punchOut = (punchOut - 1) * beatsPerBar;
     messages = [...before(at - 1e6), ...messages.filter((m) => m.ms >= at - 1000)];   // a note just ahead of the song counts
     if (click) metronome.start({ tempo, beatsPerBar, from: frame.from }); else metronome.stop();
+    knobs.open();
     go('recording');
   }
   function reset() {
     cancelCount?.(); cancelCount = null;
-    metronome.stop();
+    metronome.stop(); knobs.close();   // a take that is cancelled drops them
     state = 'off'; messages = []; free = null; played = null;
   }
   function end(at) {
-    const take = state === 'recording' ? build(messages, at, free ?? clock, frame) : null, recorded = state === 'recording';
+    const recorded = state === 'recording', turns = recorded ? knobs.close() : [], take = recorded ? build(messages, at, free ?? clock, frame, turns) : null;
+    // a knob that was turned outside the punch only is in no curve: its value is written as without a take
+    if (turns.length) knobs.beside(besideKnobs(turns, take?.knobs ?? []));
     reset(); onChange();
     if (recorded) onFinish(take);
   }
@@ -72,6 +86,8 @@ export function createTakeSession({ now, meter, settings, song, playSong, latenc
     get state() { return state; },
     get active() { return state !== 'off'; },
     get waiting() { return state === 'waiting'; },
+    /** Whether a take is recorded on its own, without the song: a knob has no bars to stand on then. */
+    get loose() { return state === 'recording' && free !== null; },
     get waitsForSong() { return state === 'song'; },
     /** The beats that are left of the count-in, 0 without one. */
     get countLeft() { return state === 'counting' ? Math.max(1, metronome.left()) : 0; },
@@ -157,7 +173,12 @@ export function createTakeSession({ now, meter, settings, song, playSong, latenc
       const { tempo } = meter(), late = latency(), list = history.slice(last.first), from = last.from - late;
       const early = before(last.from - 1e6, [...stood.values()].filter((m) => !list.includes(m)));
       const withSong = clock.known && clock.covers(from, last.to);
-      const take = withSong ? build([...early, ...list], last.to, clock, inSong(from, song().loop)) : build([...early, ...list], last.to, createTakeClock({ ms: last.from, beat: 0, tempo }), {});
+      // a turn after the last note counts too, as long as the song played; the song has the last value of each knob already: Keep makes a curve of the turns that were heard with the song
+      const turns = withSong ? knobs.played().filter((t) => t.ms >= last.from && clock.covers(from, t.ms - late)) : [];
+      // the bars and the laps of the take go on to the last turn
+      const end = Math.max(last.to, ...turns.slice(-1).map((t) => t.ms + 1));
+      const take = withSong ? build([...early, ...list], end, clock, inSong(from, song().loop), turns) :
+        build([...early, ...list], last.to, createTakeClock({ ms: last.from, beat: 0, tempo }), {});
       history = [];
       onChange();
       return take;

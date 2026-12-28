@@ -157,6 +157,11 @@ public interface ILiveInstrument
 
     /// <summary>Lets go of every note and puts bend, controllers and pressure back.</summary>
     void AllNotesOff();
+
+    /// <summary>
+    /// Silence at once: also what still rings, the release of a note and the tail of its effects. A person presses it: it may start work beside the caller.
+    /// </summary>
+    void AllSoundOff() => AllNotesOff();
 }
 
 /// <summary>

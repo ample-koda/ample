@@ -445,6 +445,7 @@ public static class OptionCard
         Button open = new() { Content = "+ option", Padding = new Thickness(10, 3, 10, 3), Margin = new Thickness(0, 0, 6, 0), IsEnabled = candidates.Count > 0 };
         AutomationProperties.SetName(open, "Add option");
         Popup popup = new() { PlacementTarget = open, Placement = PlacementMode.Bottom, StaysOpen = false, AllowsTransparency = false };
+        MenuToggle.Of(popup);
         TextBox search = new() { Margin = new Thickness(0, 0, 0, 4) };
         ListBox list = new() { MaxHeight = 300, Width = 360 };
         AutomationProperties.SetName(search, "Search options");

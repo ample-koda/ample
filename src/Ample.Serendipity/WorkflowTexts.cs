@@ -18,7 +18,7 @@ public static class WorkflowTexts
 
     /// <summary>What stands under the same choice in the settings.</summary>
     public const string SettingsNote =
-        "This changes the layout, the keys, the mouse and the settings below. Your song stays the same, and so do the shortcut keys you changed yourself.";
+        "This changes the layout, the keys, the mouse and the settings below. Your song stays the same, and so does everything you changed yourself.";
 
     /// <summary>Gets the words of every behaviour, in the order the settings show them.</summary>
     public static IReadOnlyList<BehaviourText> Behaviours { get; } =
@@ -39,6 +39,7 @@ public static class WorkflowTexts
             [("on", "On"), ("off", "Off"), ("window", "Open the preview window")]),
         new("mixer.mute-right", "Right click on M in the mixer",
             [("menu", "Opens the menu of the channel"), ("solo", "Plays only that channel")]),
+        new("playlist.view", "The Playlist opens with", [("lines", "A line for each sound"), ("tracks", "Free tracks")]),
         new("transport.modes", "Choices beside Play", [("engines", "Build, Fuse and Pulse"), ("pattern-song", "Pattern and song")]),
         new("transport.start", "Play starts with",
             [("last", "The mode that was used last"), ("build", "Build"), ("fuse", "Fuse"), ("pulse", "Pulse")]),

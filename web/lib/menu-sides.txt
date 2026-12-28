@@ -1,0 +1,65 @@
+# What the right-click menus of the web and of the Studio on Windows do not have in common, row by row (read by web/lib/test/menu-sides.test.mjs).
+#   plan | row as the plan names it (right of =>) | native only or web only | why, in one line
+# A row of a plan that no web view gives must stand here as native only; a row that only the web gives needs a line in ThingMenus.txt and stands here as web only.
+board-block | Window… | native only | the plug-in window of a native host does not exist in a browser
+project-file | Show in File Explorer | native only | a page cannot open the file manager
+project-folder | Show in File Explorer | native only | a page cannot open the file manager
+file-tab | File Explorer | native only | a page cannot open the file manager
+file-tab | Header of the window | native only | a browser tab has no header of its own to hide
+# Rows that only the web has. Each has a line in its plan (ThingMenus.txt) that native skips, because native makes no such item.
+source-editor | AI | web only | the AI assistant is a part of the web page
+source-editor | Migrate to ample * | web only | the web shows the quick fix of the language as a row; native has it in the quick actions list
+board-block | Properties | web only | the web has a side panel with the settings of the block
+board-block | Add | web only | the web hangs a new block on the output of this one
+board-block | Build & export | web only | the web builds and writes a block from its menu
+board-block | Block tools | web only | lock, disable, bypass and compare are in one list on the web
+board-block | AI | web only | the AI assistant is a part of the web page
+board-block | Koda | web only | the web lets Koda look at a block from here
+board-group-card | Properties | web only | the web has a side panel with the settings of the block
+board-group-card | Lines of the group | web only | the web names the lines of a group here
+board-group-card | Add | web only | the web hangs a new block on the output of this one
+board-group-card | Build & export | web only | the web builds and writes a block from its menu
+board-group-card | Ask Koda about this block | web only | the web asks about a group from its card
+board-group-card | Koda | web only | the web lets Koda look at a block from here
+board-group-card | AI | web only | the AI assistant is a part of the web page
+board-empty | Koda | web only | the web lets Koda look at a block from here
+board-empty | Import MIDI file… | web only | the web makes a block from a MIDI file here
+board-empty | Bundle library… | web only | the bundle library is opened from the board on the web
+board-empty | Bake clock values of this song… | web only | the web writes out the values that follow the clock from here
+board-empty | AI | web only | the AI assistant is a part of the web page
+rack-row | Swing: * | web only | the web sets swing and length of a block row in its menu
+rack-row | Length: * | web only | the web sets swing and length of a block row in its menu
+sequencer-channel | Colour… | web only | the web has no colour row in a channel menu of the Sequencer
+sequencer-channel | Clear the row | web only | the web clears the steps of a drum row from its menu
+sequencer-pattern | Play pattern | web only | the web plays the pattern from its tab menu
+track-clip | Move to track | web only | the web moves a clip to another track from its menu
+file-tab | Close saved | web only | the web closes every tab without changes at once
+file-tab | Bring the window to the front | web only | a file in its own browser window is brought forward from its tab
+messages | Disable * for this block | web only | the web turns a check off for one block from its message
+project-file | Open as text | web only | the web opens any listed file in the text editor
+project-file | Import… | web only | the web imports a package from its file
+project-file | Reveal | web only | the web finds a file in the folder tree
+project-file | Download | web only | a page saves a file to the computer of the person
+project-file | Download as | web only | a page saves a file to the computer in another format
+project-file | Advanced | web only | the web renames and moves without changing other files
+project-file | Clear selection | web only | the web clears the chosen files from this menu
+project-folder | Bundle library… | web only | the bundle library is opened from the Project panel on the web
+project-folder | New folder… | web only | the web makes a folder from its menu
+project-folder | Reveal | web only | the web finds a folder in the folder tree
+project-folder | Download as | web only | a page saves a folder to the computer as an archive
+project-folder | Advanced | web only | the web renames and moves without changing other files
+playlist-line | Board | web only | the web shows the block of a line on the board from here
+playlist-clip | Board | web only | the web shows the block of a clip on the board from here
+playlist-clip | Select the block | web only | the web chooses the block of a clip from its menu
+playlist-clip | Paste clip* | web only | the web pastes a clip from the menu of a clip
+playlist-clip | Copy as a new block | web only | the web makes a block from a clip
+playlist-clip | Repeat the notes here | web only | the web repeats the notes of an empty clip
+playlist-clip | Repeat: add another part after this one | web only | the web adds another part to the notes after a clip
+playlist-chain | Board | web only | the web shows the block of a step on the board from here
+playlist-chain | Automate a parameter | web only | the web automates a parameter of a step from its menu
+playlist-chain | Sidechain from line | web only | the web sets the sidechain of an effect from its menu
+playlist-chain | Clear the sidechain | web only | the web clears the sidechain of an effect from its menu
+sections | Repeat this section | web only | the web repeats a section in a loop of the Sequencer
+sections | Edit this pattern | web only | the web opens the pattern of a section of a drums block
+sections | Duplicate | web only | the web copies a section of a drums block
+sections | Set the bars… | web only | the web sets the length of a section of a drums block

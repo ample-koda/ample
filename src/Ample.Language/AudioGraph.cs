@@ -60,6 +60,9 @@ public static partial class AudioGraphBuilder
     /// <summary>The most processors one audio component can have.</summary>
     public const int MaxNodes = 64;
 
+    /// <summary>The most brackets and calls inside each other in one expression of an audio process: each is read inside the one around it, so the text never decides how deep.</summary>
+    public const int MaxNesting = 128;
+
     [GeneratedRegex(@"^[A-Za-z_][\w-]*$", RegexOptions.None, matchTimeoutMilliseconds: 1000)]
     private static partial Regex Word();
 
@@ -90,6 +93,12 @@ public static partial class AudioGraphBuilder
         public List<AudioWarning> Warnings { get; } = [];
         public int SuppressedWarnings { get; set; }
         public int Line { get; set; }
+
+        /// <summary>Gets or sets how many brackets and calls are being read inside each other.</summary>
+        public int Nesting { get; set; }
+
+        /// <summary>Gets the graphs of the called components, shared by every component that is built inside the same one.</summary>
+        public required Dictionary<ComponentDefinition, Dictionary<string, AudioGraph>> Built { get; init; }
 
         /// <summary>Gets the value lets whose value comes from a secret-named property (their fields too): they stay redacted in every message.</summary>
         public HashSet<string> Sensitive { get; } = new(StringComparer.Ordinal);
@@ -218,14 +227,32 @@ public static partial class AudioGraphBuilder
     /// <param name="tempo">The tempo of the song, to turn beats and bars into milliseconds.</param>
     /// <returns>The graph and the problems.</returns>
     /// <param name="visible">The components that can be called as a processor (nested components), or null.</param>
-    /// <param name="depth">How deep this graph is nested (the outermost is 0).</param>
-    /// <param name="chain">The names of the components that are being built around this one, outermost first (a component that calls one of them is a circle).</param>
-    public static AudioGraph Build(ComponentDefinition d, SpecData spec, IReadOnlyDictionary<string, string> values, double tempo, IReadOnlyList<ComponentDefinition>? visible = null, int depth = 0, IReadOnlyList<string>? chain = null)
+    public static AudioGraph Build(
+        ComponentDefinition d, SpecData spec, IReadOnlyDictionary<string, string> values, double tempo, IReadOnlyList<ComponentDefinition>? visible = null) =>
+        Build(d, spec, values, tempo, visible, 0, [], new(ReferenceEqualityComparer.Instance));
+
+    // depth: how deep this graph is nested; chain: the names of the components that are being built around this one, outermost first (a component that calls one of them is a circle)
+    private static AudioGraph Build(
+        ComponentDefinition d, SpecData spec, IReadOnlyDictionary<string, string> values, double tempo, IReadOnlyList<ComponentDefinition>? visible, int depth,
+        IReadOnlyList<string> chain, Dictionary<ComponentDefinition, Dictionary<string, AudioGraph>> built)
     {
         ArgumentNullException.ThrowIfNull(d);
         ArgumentNullException.ThrowIfNull(spec);
         ArgumentNullException.ThrowIfNull(values);
-        State st = new() { Definition = d, Catalog = AudioProcessors.Catalog(spec), Instruments = AudioProcessors.Instruments(spec), Spec = spec, Scope = new Dictionary<string, string>(values, StringComparer.Ordinal), Tempo = tempo > 0 ? tempo : 120, Visible = visible ?? [], Depth = depth, Chain = [.. chain ?? [], d.Name] };
+        EvaluationAllowance.Read(8);   // a component that calls another builds its graph once per call
+        State st = new()
+        {
+            Definition = d,
+            Catalog = AudioProcessors.Catalog(spec),
+            Instruments = AudioProcessors.Instruments(spec),
+            Spec = spec,
+            Scope = new Dictionary<string, string>(values, StringComparer.Ordinal),
+            Tempo = tempo > 0 ? tempo : 120,
+            Visible = visible ?? [],
+            Depth = depth,
+            Chain = [.. chain, d.Name],
+            Built = built,
+        };
         foreach (ComponentPort input in d.Inputs.Where(i => i.Type.TrimEnd('?') == "Audio")) st.AudioNames[input.Name] = "in:" + input.Name;
         // a Notes input is a value of its own kind: only an instrument turns it into audio
         foreach (ComponentPort input in d.Inputs.Where(i => i.Type.TrimEnd('?') == "Notes")) { st.AudioNames[input.Name] = "in:" + input.Name; st.NotesSources.Add("in:" + input.Name); }
@@ -560,7 +587,28 @@ public static partial class AudioGraphBuilder
         return current;
     }
 
+    // every way back into an expression goes through here
     private static string? Primary(State st, string text)
+    {
+        if (st.Nesting >= MaxNesting)
+        {
+            string message = $"This is nested too deeply (more than {MaxNesting} brackets and calls).";
+            st.Issues.Add(new ComponentIssue(st.Line, 0, 1, "AMP2233", Severity.Error, message, "Give the inner part a name with let."));
+            return null;
+        }
+
+        st.Nesting++;
+        try
+        {
+            return PrimaryHere(st, text);
+        }
+        finally
+        {
+            st.Nesting--;
+        }
+    }
+
+    private static string? PrimaryHere(State st, string text)
     {
         string t = text.Trim();
         if (t.StartsWith('(') && t.EndsWith(')') && SplitTop(t[1..^1], "|>").Count >= 1 && Balanced(t)) return Pipe(st, t[1..^1]);
@@ -589,6 +637,7 @@ public static partial class AudioGraphBuilder
 
     private static string? Call(State st, string text, string? receiver)
     {
+        EvaluationAllowance.Read(1 + (text.Length / 64));
         Match m = Regex.Match(text.Trim(), @"^([A-Za-z_][\w.-]*)(?:@([0-9^~][\w.\-]*))?\s*\((.*)\)$", RegexOptions.Singleline, TimeSpan.FromSeconds(1));
         if (!m.Success)
         {
@@ -660,6 +709,13 @@ public static partial class AudioGraphBuilder
                 continue;
             }
 
+            // the take rule of an older version, which a migration writes (AmpleVersions.FloatInputLegacy); a block takes the same word, and no template lists it
+            if (argName == "takes" && AmpleVersions.FloatInputTypes.Contains(processor.Template) && AmpleVersions.IsFloatInputLegacy(argText))
+            {
+                parameters.Add((argName, AmpleVersions.FloatInputLegacy));
+                continue;
+            }
+
             AudioProcessorParameter? parameter = processor.Parameter(argName);
             if (parameter is null)
             {
@@ -713,6 +769,15 @@ public static partial class AudioGraphBuilder
         return "node:" + id;
     }
 
+    // the graph of a component that is called, built once for the same values in the same place: with many calls on every level the last was built once per way to it
+    private static AudioGraph Inside(State st, ComponentDefinition inner, Dictionary<string, string> values)
+    {
+        if (!st.Built.TryGetValue(inner, out Dictionary<string, AudioGraph>? known)) st.Built[inner] = known = new(StringComparer.Ordinal);
+        string key = string.Join('\0', st.Chain) + "\0\0" + string.Join('\0', values.OrderBy(v => v.Key, StringComparer.Ordinal).Select(v => v.Key + "=" + v.Value));
+        if (known.TryGetValue(key, out AudioGraph? made)) return made;
+        return known[key] = Build(inner, st.Spec, values, st.Tempo, st.Visible, st.Depth + 1, st.Chain, st.Built);
+    }
+
     /// <summary>A call of another audio component: its graph is built with the arguments as its properties and spliced into this one (the nodes are named <c>name1_delay1</c>), so the engine still sees ordinary blocks.</summary>
     private static string? Nest(State st, string name, ComponentDefinition inner, List<string> args, string? receiver)
     {
@@ -752,7 +817,7 @@ public static partial class AudioGraphBuilder
 
         ComponentPort? output = inner.Outputs.FirstOrDefault(o => o.Type.TrimEnd('?') == "Audio");
         if (output is null) { st.Issues.Add(Issue(st, "AMP2234", $"{name} has no Audio output.", name)); return null; }
-        AudioGraph g = Build(inner, st.Spec, values, st.Tempo, st.Visible, st.Depth + 1, st.Chain);
+        AudioGraph g = Inside(st, inner, values);
         foreach (ComponentIssue issue in g.Issues) st.Issues.Add(Issue(st, issue.Code, $"In {name}: {issue.Message}", name));
         if (g.Issues.Count > 0 || !g.Outputs.TryGetValue(output.Name, out string? inside)) return null;
         string prefix = name[(name.LastIndexOf('.') + 1)..] + (st.Counts[name] = st.Counts.GetValueOrDefault(name) + 1).ToString(CultureInfo.InvariantCulture);

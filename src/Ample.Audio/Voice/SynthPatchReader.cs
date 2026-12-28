@@ -22,6 +22,12 @@ public static partial class SynthPatchReader
     [GeneratedRegex(@"^([+-]?(?:\d+(?:\.\d+)?|\.\d+))\s*([A-Za-z%/]*)$", RegexOptions.None, matchTimeoutMilliseconds: 1000)]
     private static partial Regex NumberPattern();
 
+    /// <summary>The place of a vowel written as its letter: a, e, i, o, u are 0 to 4. Any other text stays as it is.</summary>
+    internal static string VowelNumber(string option, string text) =>
+        option == "vowel" && text.Length == 1 && "aeiou".IndexOf(char.ToLowerInvariant(text[0]), StringComparison.Ordinal) is >= 0 and int place
+            ? place.ToString(CultureInfo.InvariantCulture)
+            : text;
+
     // the voice settings that only a polyphonic mode can use
     private static readonly string[] NoteRuleWords = ["new-note", "duplicate"];
 
@@ -53,7 +59,7 @@ public static partial class SynthPatchReader
         public double Num(string name)
         {
             SectionOption o = Option(name);
-            string text = UnitValues.Normalize(Text(name), o.Unit).Trim();
+            string text = VowelNumber(name, UnitValues.Normalize(Text(name), o.Unit).Trim());
             Match m = NumberPattern().Match(text);
             string suffix = m.Success ? m.Groups[2].Value : string.Empty;
             bool unitOk = suffix.Length == 0 || (o.Unit is not null && suffix.Equals(o.Unit, StringComparison.OrdinalIgnoreCase));
@@ -114,6 +120,7 @@ public static partial class SynthPatchReader
             if (part.Length is < 2 or > 4) throw r.Fail($"the point {token} is time:level[:curve[:tension]]");
             double Number(string t, string what)
             {
+                if (what == "time") t = UnitValues.Normalize(t, "ms").Replace(" ", string.Empty, StringComparison.Ordinal);   // 1s is 1000 ms
                 string bare = t.EndsWith("ms", StringComparison.OrdinalIgnoreCase) ? t[..^2] : t.EndsWith('%') ? t[..^1] : t;
                 if (!double.TryParse(bare, NumberStyles.Float, CultureInfo.InvariantCulture, out double v) || !double.IsFinite(v)) throw r.Fail($"the {what} of the point {token} is not a number");
                 return t.EndsWith('%') ? v / 100 : v;

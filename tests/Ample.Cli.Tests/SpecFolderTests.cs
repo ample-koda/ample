@@ -78,7 +78,7 @@ public sealed class SpecFolderTests : IDisposable
         Assert.Contains("scales.json", SpecMarker.Verify(spec), StringComparison.Ordinal);
         File.Copy(Path.Combine(Repo, "spec", "scales.json"), Path.Combine(spec, "scales.json"));
         string marker = Path.Combine(spec, SpecMarker.FileName);
-        File.WriteAllText(marker, File.ReadAllText(marker).Replace("\"specVersion\": \"1.1\"", "\"specVersion\": \"9.9\"", StringComparison.Ordinal));
+        File.WriteAllText(marker, File.ReadAllText(marker).Replace($"\"specVersion\": \"{SpecMarker.ExpectedSpecVersion}\"", "\"specVersion\": \"9.9\"", StringComparison.Ordinal));
         string? problem = SpecMarker.Verify(spec);
         Assert.Contains("9.9", problem, StringComparison.Ordinal);
         Assert.Contains(SpecMarker.ExpectedSpecVersion, problem, StringComparison.Ordinal);

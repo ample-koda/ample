@@ -88,11 +88,20 @@ public static class ProjectEncryption
         WriteFile(FileOf(projectRoot), Wrap(cipher.Key, newPassphrase, config.Created, iterations));
     }
 
+    /// <summary>The most key rounds a received <c>encryption.json</c> may ask for: more than ten times the default of <see cref="Crypto.DefaultIterations"/>.</summary>
+    public const int MaxIterations = 10_000_000;
+
     /// <summary>Unwraps the data key with the passphrase.</summary>
     /// <exception cref="AmpleException">AMP5310 when the passphrase is wrong.</exception>
     public static DataCipher Unwrap(EncryptionConfig config, string passphrase)
     {
         ArgumentNullException.ThrowIfNull(config);
+        // the file comes with the project: a count of two billion rounds kept a core busy for good (security finding 257)
+        if (config.Iterations is < 1 or > MaxIterations)
+        {
+            throw new AmpleException("AMP5310", $"The key file of this project asks for {config.Iterations} rounds; between 1 and {MaxIterations} are taken. The settings file is damaged.");
+        }
+
         byte[] kek = Crypto.Derive(passphrase, Convert.FromBase64String(config.Salt), config.Iterations);
         byte[] dataKey;
         try

@@ -120,6 +120,7 @@ internal sealed partial class Engine
             Vi[v + V.Fading] = 2;
         }
 
+        if (Score.IsIt && Score.ByInstruments && Vi[v + V.Sample] == 0) Vi[v + V.Length] = 0;
         SetKernel(v, mine);
         SetGoals(c);
 
@@ -703,6 +704,7 @@ internal sealed partial class Engine
         }
 
         double frequency = FrequencyOf(pitch, pitchPart, Vi[v + V.C5]) / 16, factor = Score.PitchFactor * sway;
+        if (Score.Options.TempoMapMovesPitch) factor *= Outer.RatioAt(Frame);
         TrackerTuning? tuning = Score.TuningOf(ins);
         if (tuning is not null)
         {

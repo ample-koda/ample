@@ -19,13 +19,13 @@ public static class NativeTitleBar
     private static bool registered;
 
     /// <summary>The caption colour of a theme as a Windows COLORREF (0x00BBGGRR), the colour the title bar starts with.</summary>
-    public static int CaptionRef(string theme) => theme == StudioTheme.Dark ? Ref(0x2D, 0x2D, 0x30) : Ref(0x1A, 0x0B, 0x33);
+    public static int CaptionRef(string theme) => theme == StudioTheme.Dark ? Ref(0x2D, 0x2D, 0x30) : theme == StudioTheme.Metal ? Ref(0x3F, 0x3B, 0x47) : Ref(0x1A, 0x0B, 0x33);
 
     /// <summary>The caption text colour of a theme as a COLORREF.</summary>
-    public static int TextRef(string theme) => theme == StudioTheme.Dark ? Ref(0xF1, 0xF1, 0xF1) : Ref(0xF4, 0xE9, 0xFF);
+    public static int TextRef(string theme) => theme == StudioTheme.Dark ? Ref(0xF1, 0xF1, 0xF1) : theme == StudioTheme.Metal ? Ref(0xF1, 0xEE, 0xF6) : Ref(0xF4, 0xE9, 0xFF);
 
     /// <summary>The window border colour of a theme as a COLORREF (the neon line colour in AMPLE Neon).</summary>
-    public static int BorderRef(string theme) => theme == StudioTheme.Dark ? Ref(0x3F, 0x3F, 0x46) : Ref(0xB1, 0x4C, 0xFF);
+    public static int BorderRef(string theme) => theme == StudioTheme.Dark ? Ref(0x3F, 0x3F, 0x46) : theme == StudioTheme.Metal ? Ref(0x0A, 0x09, 0x0C) : Ref(0xB1, 0x4C, 0xFF);
 
     private static int Ref(int r, int g, int b) => r | (g << 8) | (b << 16);
 

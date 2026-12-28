@@ -10,24 +10,25 @@ import { dangerousAct } from './dangerous.js';
 import { focusNode } from './canvas.js';
 import { registerPlaybackAudio } from './playback-volume.js';
 import { stop as stopPlayer } from './player.js';
+import { clearSound, setSound } from './sound-source.js';
 
 const LB = { data: null, lock: null, uses: [], sel: { kind: 'all' }, asset: null, q: '', open: new Set() };
 // one sound at a time can be tried out in the table: the play button of a row, or the same button again to stop it
 const AUDIO_FILE = /.(wav|mp3|ogg|flac|aiff?)$/i;
 let tryOut = null;   // { uuid, audio }
-function stopTryOut() { if (tryOut) { tryOut.audio.pause(); tryOut = null; } }
+function stopTryOut() { if (tryOut) { tryOut.audio.pause(); clearSound(tryOut.audio); tryOut = null; } }
 document.addEventListener('ample:view', (event) => { if (event.detail !== 'lib') stopTryOut(); });   // leaving the Library stops the sound
 function toggleTryOut(a) {
   const same = tryOut?.uuid === a.uuid;
   stopTryOut();
   if (same) { render(); return; }
   stopPlayer();   // the song player and a sound try-out do not play over each other
-  const audio = registerPlaybackAudio(new Audio(`/api/library/audio?asset=${encodeURIComponent(a.uuid)}`));
+  const audio = registerPlaybackAudio(new Audio());
   const entry = { uuid: a.uuid, audio };
   tryOut = entry;
   audio.onended = () => { if (tryOut === entry) { tryOut = null; render(); } };
   audio.onerror = () => { if (tryOut === entry) { tryOut = null; render(); } toast('This sound could not be played.'); };
-  audio.play().catch(() => { if (tryOut === entry) { tryOut = null; render(); } });
+  setSound(audio, `/api/library/audio?asset=${encodeURIComponent(a.uuid)}`).then((mine) => { if (mine) return audio.play(); }).catch(() => { if (tryOut === entry) { tryOut = null; render(); } });
   render();
 }
 const kb = (n) => (n < 1024 ? `${n} B` : n < 1048576 ? `${(n / 1024).toFixed(1)} KB` : `${(n / 1048576).toFixed(1)} MB`);
@@ -181,7 +182,13 @@ async function post(path, body, done) {
 }
 
 function mountMenu(e, m) {
-  showMenu(e.clientX, e.clientY, [{ head: m.name }, { label: 'Scan', fn: () => post('/api/library/scan', { mount: m.id }, 'Scanned.') }, { label: 'Relocate...', fn: () => relocateDialog(m) }, { label: m.readOnly ? 'Make read-write' : 'Make read-only', fn: () => post('/api/library/access', { mount: m.id, readOnly: !m.readOnly }, 'Changed.') }, { label: 'Unlink...', danger: true, fn: () => unlink(m) }]);
+  showMenu(e.clientX, e.clientY, [
+    { head: m.name },
+    { label: 'Scan', fn: () => post('/api/library/scan', { mount: m.id }, 'Scanned.') },
+    { label: 'Relocate…', fn: () => relocateDialog(m) },
+    { label: m.readOnly ? 'Make read-write' : 'Make read-only', fn: () => post('/api/library/access', { mount: m.id, readOnly: !m.readOnly }, 'Changed.') },
+    { label: 'Unlink…', danger: true, fn: () => unlink(m) },
+  ], { plan: 'plain' });
 }
 
 async function linkDialog() {

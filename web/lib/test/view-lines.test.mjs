@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { parseView, withoutViewText } from '../view-lines.mjs';
+import { parseView, trackOf, withoutViewText } from '../view-lines.mjs';
 
 // how the block is written is a rule of the language: tests/Ample.Language.Tests/ViewLinesTests.cs and the cases of spec-tests/song-edits/view.json
 const song = 'composition "x" { ample 1  tempo 100  master-seed 1 }\ndrums a at 1 for 2 {\n}\nlayout a 10 20\n';
@@ -62,4 +62,13 @@ const corpus = JSON.parse(readFileSync(new URL('../../../spec-tests/view-lines/c
 test('every case of the shared view corpus is read as the corpus says', () => {
   for (const c of corpus.cases) assert.deepEqual(JSON.parse(JSON.stringify(parseView(c.text))), c.parsed, c.name);
   for (const c of corpus.cases) assert.equal(withoutViewText(c.text), c.without, c.name);
+});
+
+test('a clip lies on the track of its own line, and else on that of its block', () => {
+  const places = [{ track: 2, block: 'bass', at: 5 }, { track: 1, block: 'bass' }, { track: 3, block: 'lead', at: 9 }];
+  assert.equal(trackOf(places, 'bass', 5), 2);
+  assert.equal(trackOf(places, 'bass', 1), 1);
+  assert.equal(trackOf(places, 'lead', 9), 3);
+  assert.equal(trackOf(places, 'lead', 1), null);
+  assert.equal(trackOf(undefined, 'bass', 1), null);
 });

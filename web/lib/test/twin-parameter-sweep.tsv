@@ -16,7 +16,7 @@ bus	gain6	value -6 dB changes nothing	the sweep plays one input; input 6 has no 
 bus	gain7	value -6 dB changes nothing	the sweep plays one input; input 7 has no sound to change
 bus	gain8	value -6 dB changes nothing	the sweep plays one input; input 8 has no sound to change
 bus	gain9	value -6 dB changes nothing	the sweep plays one input; input 9 has no sound to change
-bus	inputs	value 7.5 changes nothing	the reference mixes one lane; lanes without a connection add nothing; the C# sweep does not cover this block
+bus	inputs	value 131.5 changes nothing	the reference mixes one lane; lanes without a connection add nothing; the C# sweep does not cover this block
 bus	pan1	value 0 changes nothing	the value the sweep takes is the middle, which is the default; a pan and a curve per input are in web/lib/test/mix-channels.test.mjs
 bus	pan10	value 0 changes nothing	the sweep plays one input; input 10 has no sound to change
 bus	pan11	value 0 changes nothing	the sweep plays one input; input 11 has no sound to change
@@ -35,16 +35,20 @@ bus	pan8	value 0 changes nothing	the sweep plays one input; input 8 has no sound
 bus	pan9	value 0 changes nothing	the sweep plays one input; input 9 has no sound to change
 chop	gap	value 395 ms changes nothing	as the C# sweep: the probe never gets quiet: Chop.AutoSlices finds one slice at 0 with gap 150 and 395 ms alike (worked out on the probe), so nothing moves
 chop	sensitivity	value 75 % changes nothing	as the C# sweep: the probe never gets quiet: Chop.AutoSlices finds one slice at 0 with sensitivity 50 and 75 % alike (worked out on the probe)
+chop	step-grid	value ample-legacy-v0.3.2 changes nothing	a step of the probe is a whole number of samples, so both grids are the same; sound-words.test.mjs hears one that is not
 compressor	makeup	value 15 dB does not render	as the C# sweep: the template range is the one with sections; a block without sections keeps 0 to 12 dB and refuses 15 dB on purpose
 convolution	ir	value room changes nothing	the reference always feeds the fixture impulse; the preview fetches the built-in impulse (fetchConvolutionImpulse), not the reference
 convolution	length	value 8 s changes nothing	as the C# sweep: the impulse response (probe.wav) is 0.25 s, shorter than the default 3 s and the swept 8 s: both use all of it
 convolution	math	value ample-legacy-v0.2.2 changes nothing	the platform's maths and the engine's differ in the last bit at most, below what the sweep can see (#2515); the vectors and SampleMath tests hold the choice
+convolution	ring-out	value ample-legacy-v0.3.2 changes nothing	the word sets how many bars the build gives the block (EchoRing, EchoRingTests); the browser has no twin of it and plays one block over the bars it is given
 deesser	drive	value 10 dB changes nothing	as the C# sweep: acts with model mda only (template); the sweep renders the default model
 deesser	envelope	value legacy changes nothing	as the C# sweep: the probe (sines of 220 and 330 Hz, peak -7.4 dBFS, 16 kHz) never makes the de-esser reduce, so how its follower counts does not show
 deesser	frequency	value 8500 Hz changes nothing	as the C# sweep: the probe (sines of 220 and 330 Hz, peak -7.4 dBFS, 16 kHz) has nothing near the split (6 kHz and up): there is no sibilance to reduce
 deesser	ratio	value 8.75 changes nothing	as the C# sweep: the probe (sines of 220 and 330 Hz, peak -7.4 dBFS, 16 kHz) has nothing above the split: the high band never passes the threshold
 deesser	threshold	value -15 dB changes nothing	as the C# sweep: the probe (sines of 220 and 330 Hz, peak -7.4 dBFS, 16 kHz) has nothing above the split: the high band never passes the threshold
 delay	curves	value ample-legacy-v0.3.0 changes nothing	the probe writes no curve on time, feedback, size or decay; the word only chooses how such a curve is read on a float take (RoomCurves, CurvesAreFollowedTests)
+delay	long-time	value ample-legacy-v0.3.2 changes nothing	only a delay with sections and a time above 486.95 ms has the old reading; sound-words.test.mjs hears it
+delay	ring-out	value ample-legacy-v0.3.2 changes nothing	the word sets how many bars the build gives the block (EchoRing, EchoRingTests); the browser has no twin of it and plays one block over the bars it is given
 distortion	curves	value ample-legacy-v0.3.0 changes nothing	the probe writes no curve on the mix; the word only chooses how such a curve is read on a float take (RoomCurves, CurvesAreFollowedTests)
 distortion	tone	value 11875 Hz changes nothing	as the C# sweep: the default 8000 Hz and the swept 11875 Hz are both at or above Nyquist of the 16 kHz probe, so both are capped the same
 eq	rounding	value legacy changes nothing	as the C# sweep: with all band gains at 0 dB the three bands add up to the input exactly (Effects.Eq: low + (mid - low) + (x - mid)), whatever the low passes round
@@ -56,12 +60,16 @@ filter	lfo_shape	value triangle changes nothing	as the C# sweep: acts only while
 filter	rounding	value legacy changes nothing	the twin counts in floats and is precise only; the preview sends a legacy filter (written, or pinned at 1.0) to the build (roundingOf, #2625)
 filter	slope	value 6 changes nothing	as the C# sweep: 6 dB is a slope of filter 2.0 (a model) only; the 1.x filter does not take it
 filter	vowel	value 1 changes nothing	as the C# sweep: filter 2.0 type formant only; the sweep renders the 1.x low-pass
+galactic	ring-out	value ample-legacy-v0.3.2 changes nothing	the word sets how many bars the build gives the block (EchoRing, EchoRingTests); the browser has no twin of it and plays one block over the bars it is given
 gate	hold	value 1080 ms does not render	as the C# sweep: the template range is the one with sections; a block without sections keeps 0 to 1000 ms and refuses 1080 ms on purpose
+gate	key-input	value ample-legacy-v0.3.2 changes nothing	the sweep has no key; sound-words.test.mjs hears one
 gate	release	value 1149.75 ms changes nothing	as the C# sweep: the probe stays above the -50 dB threshold except about 1 ms around each swell zero, far shorter than the 80 ms hold: the gate never closes
 granular	math	value ample-legacy-v0.2.2 changes nothing	the platform's maths and the engine's differ in the last bit at most, below what the sweep can see (#2515); the vectors and SampleMath tests hold the choice
 limiter	ceiling	value -7 dB changes nothing	as the C# sweep: the probe (sines of 220 and 330 Hz, peak -7.4 dBFS, 16 kHz) peaks at -7.4 dBFS, below the swept ceiling of -7 dB: nothing to limit
+limiter	key-input	value ample-legacy-v0.3.2 changes nothing	the sweep has no key; sound-words.test.mjs hears one
 limiter	lookahead	value 30 ms does not render	as the C# sweep: the template range is the one with sections; a block without sections keeps 1 to 20 ms and refuses 30 ms on purpose
 limiter	release	value 1099.75 ms does not render	as the C# sweep: the template range is the one with sections; a block without sections keeps 10 to 1000 ms and refuses 1099.75 ms on purpose
+master	last-notes	value ample-legacy-v0.3.2 changes nothing	the word moves the end of the instruments, which are not in the sweep; sound-words.test.mjs checks it
 master	limiter	value -4 dB changes nothing	the probe peaks at -7.4 dBFS, under a -4 dB ceiling, so the limiter does not act; the C# sweep does not cover this block
 mda-subsynth	release	value 514.75 ms changes nothing	as the C# sweep: acts for the oscillator type only (template: "The other types ignore it"); the sweep renders the default type
 mixer	fader-curve	value nectar changes nothing	the fader stays at its default 0 dB, where every curve gives the same gain; the C# sweep does not cover this block
@@ -80,7 +88,7 @@ mixer	gain6	value -6 dB changes nothing	the sweep plays one input; input 6 has n
 mixer	gain7	value -6 dB changes nothing	the sweep plays one input; input 7 has no sound to change
 mixer	gain8	value -6 dB changes nothing	the sweep plays one input; input 8 has no sound to change
 mixer	gain9	value -6 dB changes nothing	the sweep plays one input; input 9 has no sound to change
-mixer	inputs	value 7.5 changes nothing	the reference mixes one lane; lanes without a connection add nothing; the C# sweep does not cover this block
+mixer	inputs	value 131.5 changes nothing	the reference mixes one lane; lanes without a connection add nothing; the C# sweep does not cover this block
 mixer	pan1	value 0 changes nothing	the value the sweep takes is the middle, which is the default; a pan and a curve per input are in web/lib/test/mix-channels.test.mjs
 mixer	pan10	value 0 changes nothing	the sweep plays one input; input 10 has no sound to change
 mixer	pan11	value 0 changes nothing	the sweep plays one input; input 11 has no sound to change
@@ -138,6 +146,7 @@ pitch	quality	value low changes nothing	as the C# sweep: method repsycho only (t
 pitch	range	value 24 changes nothing	as the C# sweep: acts only on a curve value (template: "Only for a curve"); the sweep writes plain numbers
 pitch	threshold	value -4.5 dB changes nothing	as the C# sweep: method repsycho only (template); the sweep renders the default method
 reverb	curves	value ample-legacy-v0.3.0 changes nothing	the probe writes no curve on time, feedback, size or decay; the word only chooses how such a curve is read on a float take (RoomCurves, CurvesAreFollowedTests)
+reverb	ring-out	value ample-legacy-v0.3.2 changes nothing	the word sets how many bars the build gives the block (EchoRing, EchoRingTests); the browser has no twin of it and plays one block over the bars it is given
 rewind	blend	value 245 ms changes nothing	as the C# sweep: acts only during a scratch, and events is empty by default: nothing is scratched
 rewind	brake	value 500 ms changes nothing	as the C# sweep: acts only during a scratch, and events is empty by default: nothing is scratched
 rewind	curve	value linear changes nothing	as the C# sweep: acts only during a scratch, and events is empty by default: nothing is scratched
@@ -164,3 +173,4 @@ trim	threshold	value -24 dB changes nothing	as the C# sweep: the probe has sound
 vocoder	*	does not render: Cannot read properties of undefined (reading 'split')	needs a carrier and a song; the reference renders a vector song, not an audio input
 volume	fader-curve	value nectar changes nothing	as the C# sweep: fader is 100 % by default, 0 dB under both curves
 volume	linked	value off changes nothing	as the C# sweep: moves the channel faders together in the editors; it does not change audio by itself (template)
+width	width-control	value ample-legacy-v0.3.2 changes nothing	the sweep has a plain number, no control; sound-words.test.mjs hears one

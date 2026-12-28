@@ -198,8 +198,9 @@ public sealed partial class CodeEditor
 
         int line = editor.TextArea.Caret.Line;
         if (view.GetVisualLine(line) is null) editor.ScrollToLine(line);
-        FillContextMenu(menu);
         menu.IsOpen = false;
+        FillContextMenu(menu);
+        ThingMenu.Arrange(menu, "source-editor");
         PlaceContextMenu(menu, line, click);
         menu.IsOpen = true;
     }
@@ -418,7 +419,9 @@ public sealed partial class CodeEditor
         DocumentLine line = editor.Document.GetLineByNumber(Math.Min(at.Line, editor.Document.LineCount));
         int startOffset = line.Offset + Math.Clamp(found.wordStart - 1, 0, line.Length);
         if (editor.Document.GetLineByOffset(editor.CaretOffset).LineNumber != at.Line || editor.CaretOffset < startOffset) return;   // the caret left the place meanwhile
-        if (found.items.Count == 0)
+        List<ICompletionData> first = [];
+        if (explicitly) AddFirstLines(startOffset, first);
+        if (found.items.Count == 0 && first.Count == 0)
         {
             if (explicitly) AssistStatus?.Invoke("No suggestions here.");
             return;
@@ -440,6 +443,7 @@ public sealed partial class CodeEditor
         box.Foreground = TextBrush;
         box.BorderThickness = new Thickness(0);
         System.Windows.Automation.AutomationProperties.SetName(box, "Suggestions list");
+        foreach (ICompletionData top in first) window.CompletionList.CompletionData.Add(top);
         foreach (CodeCompletion item in found.items) window.CompletionList.CompletionData.Add(new CompletionData(item));
         completion = window;
         window.Closed += (_, _) => { if (ReferenceEquals(completion, window)) completion = null; };
@@ -448,6 +452,9 @@ public sealed partial class CodeEditor
         if (typedSoFar.Length > 0) window.CompletionList.SelectItem(typedSoFar);
         if (!explicitly && box.Items.Count == 0) window.Close();
     }
+
+    /// <summary>Gives lines that stand at the top of the list of Ctrl+Space. Does nothing where no part of the editor has one.</summary>
+    partial void AddFirstLines(int startOffset, List<ICompletionData> lines);
 
     /// <summary>One line of the completion list: the label, a muted kind on the right, and the detail as its tooltip.</summary>
     private sealed class CompletionData(CodeCompletion item) : ICompletionData
@@ -875,7 +882,7 @@ public sealed partial class CodeEditor
 
         quickMenu = menu;
         FocusFirstWhenOpen(menu);
-        menu.IsOpen = true;
+        ThingMenu.Open(menu, "plain");
     }
 
     /// <summary>

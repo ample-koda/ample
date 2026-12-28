@@ -18,8 +18,8 @@
 #     repository with the key id that `ample verify --file <manifest> --release` prints.
 #
 # Per user:  ~/.local/share/ample/<version>, link ~/.local/share/ample/current, command ~/.local/bin/ample
-# System:    /opt/ample/<version>, link /opt/ample/current, command /usr/local/bin/ample (root only for the copy; AMPLE
-#            itself is never run as root by this script)
+# System:    /opt/ample/<version>, link /opt/ample/current, command /usr/local/bin/ample (root for the copy; with --system the
+#            installed program is started as root too: `ample verify` for the signature and `ample --version`)
 # Testing:   AMPLE_RELEASE_BASE=<url or file:// url> reads <base>/ample-<version>.manifest.json and the zip from there.
 set -eu
 
@@ -217,7 +217,7 @@ esac
 
 # 6. the SoundFont (required). A person's own install fetches it with the program, as that person. A system install puts ONE
 # copy in the machine-wide folder, read-only for users and searched after each person's own folder (so anyone can still
-# override it with `ample packs install soundfont`). Root only downloads and verifies data here; it never runs AMPLE.
+# override it with `ample packs install soundfont`). This step only downloads and verifies data; AMPLE is started as root only by the checks above.
 install_system_soundfont() {
   SFDIR="/usr/share/ample/packs/licensed/musescore-general"
   SFNAME="MuseScore_General.sf2"

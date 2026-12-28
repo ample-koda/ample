@@ -44,7 +44,7 @@ test('contrast ratio rejects malformed colors', () => {
 // A chosen state (.on, aria-pressed, aria-selected) must keep its text readable in every theme: the text colour comes from a theme token,
 // never a fixed colour chosen against one theme (the Source tab of the view switch was pale green on pale green in the light theme).
 const styleDir = new URL('../../styles/', import.meta.url);
-const sheetNames = ['app.css', 'extra.css', 'studio.css', 'nectar-1.css', 'nectar-2.css', 'nectar-3.css', 'nectar-4.css'];
+const sheetNames = ['app.css', 'extra.css', 'studio.css', 'nectar-1.css', 'nectar-2.css', 'nectar-3.css', 'nectar-4.css', 'menu.css'];
 const sheets = sheetNames.map((name) => readFileSync(new URL(name, styleDir), 'utf8'));
 const chosenSelector = /\.on\b|aria-pressed="true"|aria-selected=true|aria-selected="true"/;
 const chosenRules = sheets.flatMap((sheet) => [...sheet.matchAll(/([^{}]+)\{([^{}]*)\}/g)]

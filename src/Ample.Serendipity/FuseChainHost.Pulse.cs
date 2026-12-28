@@ -111,6 +111,7 @@ public sealed partial class FuseChainHost
 
     private async Task ListenPreparedAsync(SongDocument song, string block, string? limitReason, long startFrame, int cut, bool soon, bool seek)
     {
+        SetLineMarks(song, block);
         PulseProject? held = pulse ? Project() as PulseProject : null;
         int cancels = playCancels;
         if (held is not null)
@@ -121,8 +122,9 @@ public sealed partial class FuseChainHost
             Trace?.Invoke("prepared: parsed");   // Z115: a parse of a big song is 0.3 to 0.5 s, off the UI thread
             preparsed = (pulseText, parsed);   // the tree below uses this parse: a second one cost 1.5 s of a cold start
             StreamTiming timing0 = FusePlan.TimingOf(parsed, 1);
+            held.UseTiming(timing0);
             held.SilentRate = timing0.SongRate;
-            held.SilentFrames = (long)SongBars(parsed) * timing0.SamplesPerBar;   // as long as a block take that is not placed
+            held.SilentFrames = timing0.Song?.Frames(1, SongBars(parsed)) ?? (long)SongBars(parsed) * timing0.SamplesPerBar;   // as long as a block take that is not placed
             held.Playhead = () => voice?.Position ?? startFrame;
             int songRate = timing0.SongRate;
             int deviceRate = StudioAudioOutput.Shared.ProbeFormat().Rate is var d and > 0 ? d : songRate;
@@ -131,10 +133,11 @@ public sealed partial class FuseChainHost
                 StudioTransport.TakeFrameAt(StudioTransport.NextBarLine(StudioAudioOutput.Shared.FramesPlayed + (deviceRate / 2))), songRate, deviceRate);
             // at the song's very start a bar line is a whole bar of silence away: in the first bar a branch that is ready comes in at once, where it is;
             // later on the first bar line after the frame the branch plays now (its rings read ahead of what is heard, more than the half second)
-            long firstBar = timing0.SamplesPerBar;
+            SongClock? clock0 = timing0.Song;
+            long firstBar = clock0?.BarFrames(1) ?? timing0.SamplesPerBar;
             bool fromStart = startFrame == 0;
             PulseComeIn comeIn = session() is StudioSession open ? (await open.PulseOptionsAsync(parsed)).ComeIn : PulseComeIn.Bar;   // a remote project: on the bar
-            held.BranchLine = frame => ComeInLine(comeIn, frame, held.NextLine(), firstBar, fromStart, songRate);
+            held.BranchLine = frame => ComeInLine(comeIn, frame, held.NextLine(), firstBar, fromStart, songRate, clock0);
             held.FadeInFrames = comeIn == PulseComeIn.Fade ? songRate * FadeInMs / 1000 : 0;
             held.BeginTree();
             held.Hold(true);
@@ -259,27 +262,72 @@ public sealed partial class FuseChainHost
         StatusChanged?.Invoke(line);
     }
 
+    /// <summary>The frames of some bars of the song at the rate of a tree: on the clock of the song when its tempo or meter changes later.</summary>
+    /// <param name="timing">The timing of the song.</param>
+    /// <param name="bar">The first bar, from 1.</param>
+    /// <param name="bars">How many.</param>
+    /// <returns>The frames.</returns>
+    internal static long FramesOf(StreamTiming timing, int bar, int bars)
+    {
+        if (timing.Song is not { } song) return (long)bars * timing.SamplesPerBar;
+        long frames = song.Frames(bar, bars);
+        return timing.DeviceRate == timing.SongRate ? frames : frames * timing.DeviceRate / timing.SongRate;
+    }
+
     /// <summary>
     /// The placement of a branch the build places at a bar (an input of a mixer or bus, <see cref="FusePlan.PlacedBar"/>): its bottom is wrapped in a
-    /// <see cref="PlacedInput"/> that is silent before that song frame and after its own length; the song frame, or 0 when it plays as it is.
+    /// <see cref="PlacedInput"/> that is silent before that song frame and after its own length; the song frame, or 0 when it starts with the song.
     /// </summary>
+    /// <param name="current">The project, for the files a song takes its length from.</param>
     /// <param name="parsed">The song.</param>
     /// <param name="plan">The branch.</param>
     /// <param name="rate">The rate of the tree.</param>
     /// <param name="bottom">Its bottom, wrapped when placed.</param>
     /// <returns>The song frame it is placed at.</returns>
-    internal static long Placed(AmpleDocument parsed, FusePlan plan, int rate, ref IFuseInput bottom)
+    internal static long Placed(IFuseProject current, AmpleDocument parsed, FusePlan plan, int rate, ref IFuseInput bottom)
     {
         ArgumentNullException.ThrowIfNull(plan);
-        if (plan.PlacedBar <= 1) return 0;
-        long at = (long)(plan.PlacedBar - 1) * FusePlan.TimingOf(parsed, rate).SamplesPerBar;   // the build's range starts at bar 1
-        int spb = FusePlan.TimingOf(parsed, rate).SamplesPerBar;
+        if (plan.PlacedBar < 1) return 0;
+        StreamTiming timing = FusePlan.TimingOf(parsed, rate);
+        long at = FramesOf(timing, 1, plan.PlacedBar - 1);   // the build's range starts at bar 1
         long length = bottom is TailedInput tailed ? tailed.TotalFrames   // Z99: the tail is part of what is placed
             : bottom is JoinSource joined ? joined.TotalFrames   // every part of a join and the gaps
+            : bottom is SendSource sent && FuseChainVoice.LongestLap(sent.Voices) is var longest and > 0 ? longest   // all of its inputs, not the first
             : bottom.FirstTake?.LengthFrames ?? (bottom as InstrumentInput)?.Instrument.LengthFrames ?? long.MaxValue;
-        if (parsed.Blocks.FirstOrDefault(b => b.Name == plan.Source) is { Parts: [var part] }) length = Math.Min(length, (long)part.Length * spb);   // its own bars
-        bottom = new PlacedInput(bottom, at, length);
+        if (parsed.Blocks.FirstOrDefault(b => b.Name == plan.Source) is { Parts: [var part] }) length = Math.Min(length, FramesOf(timing, plan.PlacedBar, part.Length));   // its own bars
+        // the lap: the song, and what rings on after it when the build has a tail; Pulse goes round with the song, and the echo rings on into the next lap
+        long song = FramesOf(timing, 1, BuildSongBars(parsed, current));
+        if (bottom is TakeInput { FirstTake: { } take } && length > song - at && song > at && Ample.Engine.Engine.BuildEngine.EchoEnds(parsed).Any(b => b.Name == plan.Source))
+        {
+            length = song - at;   // the take of an echo that the song cuts off: it goes round there too
+            take.SetLoop(0, length);
+            bottom = new PlacedInput(bottom, at, length, song);
+            return at;
+        }
+
+        // an instrument whose last notes sound on into the tail of the build (LastNotes): it goes round with the song too
+        if (bottom is InstrumentInput && length > song - at && song > at && Ample.Engine.Engine.BuildEngine.EchoEnds(parsed).Any(b => b.Name == plan.Source))
+        {
+            length = song - at;
+            bottom = new PlacedInput(bottom, at, length, song);
+            return at;
+        }
+
+        if (at == 0 && length >= song) return 0;   // the whole song: it goes round with it by itself; a shorter one is silent after its end, as in the build
+        bottom = new PlacedInput(bottom, at, length, song);
         return at;
+    }
+
+    // the bars of the song as the build counts them, once per parsed song: a tracker or a sequencer without a placement takes its bars from its file
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<AmpleDocument, object> BuildBars = new();
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<AmpleDocument, object> RingingBars = new();
+
+    private static int BuildSongBars(AmpleDocument parsed, IFuseProject current)
+    {
+        Ample.Audio.Engine.BuildFiles Files() => Ample.Audio.Engine.BuildFiles.Of(current.ProjectRoot, StudioSession.FindAmpleRoot());
+        return (int)(current is PulseProject
+            ? BuildBars.GetValue(parsed, p => Ample.Engine.Engine.BuildEngine.SongBars(p, Files(), current.Spec))
+            : RingingBars.GetValue(parsed, p => Ample.Engine.Engine.BuildEngine.SoundingBars(p, Files(), current.Spec)));
     }
 
     // the branches of a live sum, made side by side (each with its own list of streams and its own reasons, joined after in the order of the ports);
@@ -495,9 +543,15 @@ public sealed partial class FuseChainHost
 
     /// <summary>Files of the project changed on the disk (a sample, an imported song): Pulse makes its pass and controls again at the next ask.</summary>
     /// <param name="paths">The files, from the project, with <c>/</c>; null: not known.</param>
-    public void FilesChanged(IReadOnlyCollection<string>? paths = null)
+    /// <param name="untold">Those of them Pulse was not told about yet (a file the Studio wrote itself was told at the write); null: all.</param>
+    public void FilesChanged(IReadOnlyCollection<string>? paths = null, IReadOnlyCollection<string>? untold = null)
     {
-        pulseProject?.FilesChanged();
+        preparsed = null;
+        if (pulseProject is { } p)
+        {
+            p.FilesChanged(untold ?? paths);   // one rule (PulseProject.FilesChanged): a song nothing reads is no reason to make the pass again
+        }
+
         TrackerFilesChanged(paths);
     }
 
@@ -534,7 +588,7 @@ public sealed partial class FuseChainHost
             if (notesSaid == asked) return;
             notesSaid = asked;
             Log("info", $"Pulse: the notes of {name} are made ({count} blocks, {levels} SoundFont levels, {seconds:0.0} s).", null);
-            if (!Sounding) StatusChanged?.Invoke($"Notes ready: {name} ({count} blocks, {levels} SoundFont levels, {seconds:0.0} s)");
+            if (!Sounding) StatusChanged?.Invoke($"Notes ready: {name}");
         }));
         if (work is not null) StatusChanged?.Invoke($"Notes: {name}…");
         return work;
@@ -659,14 +713,15 @@ public sealed partial class FuseChainHost
     /// <param name="barFrames">Frames per bar.</param>
     /// <param name="fromStart">Whether the tree started at the song's start.</param>
     /// <param name="rate">The song's rate.</param>
+    /// <param name="clock">The clock of a song whose bars differ in length, or null.</param>
     /// <returns>The song frame.</returns>
-    internal static long ComeInLine(PulseComeIn comeIn, long frame, long heardLine, long barFrames, bool fromStart, int rate) =>
-        comeIn == PulseComeIn.Bar ? PulseLine(frame, heardLine, barFrames, fromStart, rate) : frame + (rate / 20);   // 50 ms: time to move the branch there
+    internal static long ComeInLine(PulseComeIn comeIn, long frame, long heardLine, long barFrames, bool fromStart, int rate, SongClock? clock = null) =>
+        comeIn == PulseComeIn.Bar ? PulseLine(frame, heardLine, barFrames, fromStart, rate, clock) : frame + (rate / 20);   // 50 ms: time to move the branch there
 
-    internal static long PulseLine(long frame, long heardLine, long barFrames, bool fromStart, int rate)
+    internal static long PulseLine(long frame, long heardLine, long barFrames, bool fromStart, int rate, SongClock? clock = null)
     {
         if (fromStart && frame < barFrames) return frame + (rate / 20);
-        long after = barFrames > 0 ? ((frame / barFrames) + 1) * barFrames : frame + (rate / 20);   // a line the swap has not played yet
+        long after = clock is not null ? clock.BarStart(clock.BarAt(frame) + 1) : barFrames > 0 ? ((frame / barFrames) + 1) * barFrames : frame + (rate / 20);   // a line the swap has not played yet
         return Math.Max(heardLine, after);
     }
 

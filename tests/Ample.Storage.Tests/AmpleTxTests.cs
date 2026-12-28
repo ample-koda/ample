@@ -9,6 +9,8 @@ public sealed class AmpleTxTests : IDisposable
 {
     private readonly string folder = Path.Combine(Path.GetTempPath(), "ample-tx-" + Guid.NewGuid().ToString("N"));
 
+    private const string Sha = "87428fc522803d31065e7bce3cf03fe475096631e5e07bbd7a0fde60c4cf25c7";   // of the text a and a line feed
+
     public AmpleTxTests() => Directory.CreateDirectory(folder);
 
     public void Dispose() => Directory.Delete(folder, true);
@@ -23,7 +25,7 @@ public sealed class AmpleTxTests : IDisposable
     /// <summary>A package whose second entry says its body is "minus N bytes": the reader jumped back to the "#end" of the first one and read the second head again, for ever.</summary>
     private static string LoopingPackage(string bodyBytes)
     {
-        string Head(string size) => "#entry {\"path\":\"b\",\"role\":\"source\",\"encoding\":\"binary\",\"sha256\":\"x\",\"size\":0,\"bodyBytes\":" + size + "}\n";
+        string Head(string size) => "#entry {\"path\":\"b\",\"role\":\"source\",\"encoding\":\"binary\",\"sha256\":\"" + Sha + "\",\"size\":0,\"bodyBytes\":" + size + "}\n";
         int back = 0;
         for (int i = 0; i < 10 && bodyBytes.Length == 0; i++)
         {
@@ -33,8 +35,30 @@ public sealed class AmpleTxTests : IDisposable
         }
 
         string size = bodyBytes.Length > 0 ? bodyBytes : "-" + back.ToString(System.Globalization.CultureInfo.InvariantCulture);
-        string first = "#entry {\"path\":\"a\",\"role\":\"source\",\"encoding\":\"binary\",\"sha256\":\"x\",\"size\":0,\"bodyBytes\":0}\n";
+        string first = "#entry {\"path\":\"a\",\"role\":\"source\",\"encoding\":\"binary\",\"sha256\":\"" + Sha + "\",\"size\":0,\"bodyBytes\":0}\n";
         return "#AMPLETX 1\n#kind full\n#manifest {}\n" + first + "#end\n" + Head(size) + "#end\n#endpackage\n";
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("x")]
+    [InlineData("../../x")]
+    [InlineData("//host/share/x")]
+    [InlineData("\\\\host\\share\\x")]
+    [InlineData("C:\\x")]
+    [InlineData("87428FC522803D31065E7BCE3CF03FE475096631E5E07BBD7A0FDE60C4CF25C7")]
+    [InlineData(Sha + "\n")]
+    [InlineData(Sha + "/x")]
+    public void A_hash_of_an_entry_that_is_no_hash_is_refused(string hash)
+    {
+        // readers keep a file under its hash, so the hash must never be a path (security finding 262)
+        string path = Path.Combine(folder, "hash.ampletx");
+        string head = new JsonObject { ["path"] = "a", ["role"] = "source", ["encoding"] = "base64", ["sha256"] = hash, ["size"] = 0, ["bodyBytes"] = 0 }.ToJsonString();
+        File.WriteAllText(path, "#AMPLETX 1\n#kind full\n#manifest {}\n#entry " + head + "\n#end\n#endpackage\n");
+        Assert.Equal("AMP5421", Assert.Throws<AmpleException>(() => TxPackage.Open(path)).DiagnosticCode);
+        File.WriteAllText(path, File.ReadAllText(path).Replace(head, head.Replace(JsonValue.Create(hash).ToJsonString(), '"' + Sha + '"', StringComparison.Ordinal), StringComparison.Ordinal));
+        using TxPackage good = TxPackage.Open(path);
+        Assert.Single(good.Entries);
     }
 
     [Theory]
@@ -143,6 +167,76 @@ public sealed class AmpleTxTests : IDisposable
         string path = Write(three);
         Assert.Equal(3, TxPackage.Open(path, 3).Entries.Count);
         Assert.Equal("AMP5421", Assert.Throws<AmpleException>(() => TxPackage.Open(path, 2)).DiagnosticCode);
+    }
+
+    // finding 213: the text of a package with this many small entries, as AMPLE writes it
+    private string Many(string name, int entries)
+    {
+        string path = Path.Combine(folder, name);
+        using StreamWriter file = new(path) { NewLine = "\n" };
+        file.WriteLine("#AMPLETX 1\n#kind full\n#manifest {}");
+        for (int i = 0; i < entries; i++)
+        {
+            file.WriteLine($"#entry {{\"path\":\"f{i}.txt\",\"role\":\"source\",\"encoding\":\"text\",\"sha256\":\"{Sha}\","
+                + "\"size\":2,\"bodyBytes\":3,\"trailingNewline\":true}");
+            file.WriteLine("|a\n#end");
+        }
+
+        file.WriteLine("#endpackage");
+        return path;
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Every_reader_takes_the_most_entries_and_refuses_one_more_and_a_zip_leaves_nothing_behind(bool zipped)
+    {
+        string tmp = Path.Combine(folder, "tmp");
+        string Made(string name, int entries) => zipped ? TxPackage.Compress(Many(name, entries)) : Many(name, entries);
+        using (TxPackage package = TxPackage.OpenAny(Made("most.ampletx", TxPackage.MaxEntries), tmp))
+        {
+            Assert.Equal(TxPackage.MaxEntries, package.Entries.Count);
+            Assert.Equal("a\n", package.ReadText(package.Entries[^1]));   // the body is read from the unpacked file, which is still there
+            Assert.Equal(zipped ? 1 : 0, Left(tmp));
+        }
+
+        Assert.Equal(0, Left(tmp));
+        string over = Made("over.ampletx", TxPackage.MaxEntries + 1);
+        Assert.Equal("AMP5421", Assert.Throws<AmpleException>(() => TxPackage.OpenAny(over, tmp)).DiagnosticCode);
+        Assert.Equal(0, Left(tmp));
+    }
+
+    private static int Left(string tmp) => Directory.Exists(tmp) ? Directory.GetFileSystemEntries(tmp).Length : 0;
+
+    [Fact]
+    public void A_package_that_unpacks_to_too_much_is_refused_and_not_made_either()
+    {
+        string path = Many("a.ampletx", 100);
+        long size = new FileInfo(path).Length;
+        string zip = TxPackage.Compress(path, size);
+        string target = Path.Combine(folder, "unwrap");
+        Assert.Equal(size, new FileInfo(TxPackage.Unwrap(zip, target, size)).Length);
+        Assert.Throws<AmpleException>(() => TxPackage.Unwrap(zip, target, size - 1));
+        Assert.Empty(Directory.GetFiles(target));
+        Assert.Equal("AMP5420", Assert.Throws<AmpleException>(() => TxPackage.Compress(path, size - 1)).DiagnosticCode);
+    }
+
+    [Fact]
+    public void The_heads_of_the_entries_are_counted_together()
+    {
+        string path = Many("a.ampletx", 100);
+        long heads = File.ReadLines(path).Where(l => l.StartsWith("#entry ", StringComparison.Ordinal)).Sum(l => l.Length + 1);
+        Assert.Equal(100, TxPackage.Open(path, 100, heads).Entries.Count);
+        Assert.Equal("AMP5421", Assert.Throws<AmpleException>(() => TxPackage.Open(path, 100, heads - 1)).DiagnosticCode);
+    }
+
+    [Fact]
+    public void A_package_that_nobody_could_open_is_not_written()
+    {
+        string path = Path.Combine(folder, "over.ampletx");
+        TxSource[] sources = [.. Enumerable.Range(0, TxPackage.MaxEntries + 1).Select(i => new TxSource($"f{i}", AmpleTx.Roles.Source, "text/plain", "f", "f", Text: "x\n"))];
+        Assert.Equal("AMP5420", Assert.Throws<AmpleException>(() => TxWriter.Write(path, "full", new JsonObject(), sources)).DiagnosticCode);
+        Assert.False(File.Exists(path));
     }
 
     [Fact]

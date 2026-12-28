@@ -1,7 +1,6 @@
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
-using System.Windows.Threading;
 
 namespace Ample.Serendipity;
 
@@ -16,7 +15,10 @@ public sealed class PatternsViewWindow : Window
     private readonly string block;
     private readonly Border host = new();
     private readonly SectionTimeline timeline = new();
-    private readonly DispatcherTimer pause = new() { Interval = TimeSpan.FromMilliseconds(150) };
+    private ChannelRackView? rack;
+    private string shown = DrumPatternSet.Main;
+    private int barSteps = 16;
+    private bool looping, waiting;
     private bool arrange;   // the sections of the song shown under the bar of the rack
 
     /// <summary>Initializes a new instance of the <see cref="PatternsViewWindow"/> class.</summary>
@@ -38,19 +40,14 @@ public sealed class PatternsViewWindow : Window
         root.Children.Add(timeline);
         root.Children.Add(host);
         Content = root;
-        pause.Tick += (_, _) =>
+        void Checked(IReadOnlyList<Ample.Language.Diagnostic> problems) => Draw();
+        song.Checked += Checked;   // a change is seen at once in the rack itself, and drawn again when the song was read
+        song.HeardMoved += ShowPlace;
+        Closed += (_, _) =>
         {
-            pause.Stop();
-            Draw();
+            song.Checked -= Checked;
+            song.HeardMoved -= ShowPlace;
         };
-        void Changed()
-        {
-            pause.Stop();
-            pause.Start();   // the song is checked after a change; the view is drawn from the newest parse a moment later
-        }
-
-        song.TextChanged += Changed;
-        Closed += (_, _) => song.TextChanged -= Changed;
         timeline.SectionChosen += name =>
         {
             song.ChoosePattern(block, name);
@@ -59,19 +56,64 @@ public sealed class PatternsViewWindow : Window
         Loaded += (_, _) => Draw();
     }
 
-    private void Draw()
+    // the line of the sound in the rack, and the button that says what plays
+    private void ShowPlace()
     {
+        if (looping != (song.LoopingBlock == block)) Draw();
+        rack?.ShowPlace(song.PlaceIn(block, shown, Math.Max(1, rack.Steps / barSteps)) * barSteps);
+    }
+
+    private void Commit(Action<IReadOnlyList<(string Name, string Value)>> write, IReadOnlyList<(string Name, string Value)> changes)
+    {
+        long before = song.Revision;
+        write(changes);
+        if (song.Revision == before) Draw();   // refused, or nothing to change: what the song has comes back
+    }
+
+    /// <summary>Draws the window from the song as it was read last.</summary>
+    internal void Draw()
+    {
+        if (rack is { Dragging: true })
+        {
+            waiting = true;   // a button is down on a step: the rack stays until it comes up
+            return;
+        }
+
+        waiting = false;
+        rack = null;
+        looping = song.LoopingBlock == block;
         if (song.StepContext(block) is not { } made)
         {
             host.Child = new TextBlock { Text = $"{block} is not a drums or guitar block of the song any more.", Margin = new Thickness(12) };
             return;
         }
 
+        barSteps = Math.Max(1, made.Context.Width);
+        StepEditorContext context = made.Context with
+        {
+            Commit = changes => Commit(made.Context.Commit, changes),
+            Loop = made.Drums ? () => { song.RequestPatternLoop(block); Draw(); }
+            : made.Context.Loop,
+            LoopTip = made.Drums ? "Loop this pattern; changes play next loop" : null,
+            Made = view =>
+            {
+                rack = view;
+                view.DragEnded += () => { if (waiting) Draw(); };
+            },
+        };
         host.Child = made.Drums
-            ? StepEditors.Rack(made.Context, Draw, arrange, () => { arrange = !arrange; Draw(); })
-            : new ScrollViewer { Content = StepEditors.Strum(made.Context), HorizontalScrollBarVisibility = ScrollBarVisibility.Auto, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
+            ? StepEditors.Rack(context, Draw, arrange, () => { arrange = !arrange; Draw(); })
+            : new ScrollViewer { Content = StepEditors.Strum(context), HorizontalScrollBarVisibility = ScrollBarVisibility.Auto, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
         (IReadOnlyList<PatternSection> sections, _) = DrumPatternSet.ParseSong(made.Context.Value("song"));
-        timeline.Show(sections, StepEditors.ChosenPattern(made.Context.Key), made.Bars);
+        string now = StepEditors.ChosenPattern(made.Context.Key);
+        timeline.Show(sections, now, made.Bars);
+        if (now != shown)
+        {
+            shown = now;
+            song.TellPatternShown(block);
+        }
+
+        ShowPlace();
     }
 }
 

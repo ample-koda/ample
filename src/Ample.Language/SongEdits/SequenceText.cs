@@ -79,6 +79,7 @@ internal static class SequenceText
 
         LinkedListNode<string> header = Of(SeqLineKind.Header)[0];
         List<LinkedListNode<string>> channels = Items(SeqLineKind.Channel, was.Channels, next.Channels, c => c.Name, x => SequenceFile.LineOf(x), c => c.Notes, header);
+        Order(lines, [.. channels.Select(c => (c, c))], Match(was.Channels, next.Channels, c => c.Name));
         List<LinkedListNode<string>> patterns = Patterns(lines, was, read, at, next, channels.Count > 0 ? channels[^1] : header);
         LinkedListNode<string>? playlist = Of(SeqLineKind.Playlist).LastOrDefault();
         if (playlist is null)
@@ -179,7 +180,7 @@ internal static class SequenceText
         return rows.Count > 0 ? rows[^1].Line : head;
     }
 
-    // puts patterns that changed places in each other's places, each with its rows and the comments on it; the lines between them stay
+    // puts patterns or channels that changed places in each other's places, each with its rows and the comments on it; the lines between them stay
     private static void Order(LinkedList<string> lines, List<(LinkedListNode<string> Head, LinkedListNode<string> Last)> have, int[] from)
     {
         int[] stay = [.. Enumerable.Range(0, have.Count).Where(i => from[i] >= 0)], sorted = [.. stay.OrderBy(i => from[i])];

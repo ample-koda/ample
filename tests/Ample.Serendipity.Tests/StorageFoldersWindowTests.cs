@@ -94,7 +94,7 @@ public sealed class StorageFoldersWindowTests : IDisposable
     {
         string dir = Environment.GetEnvironmentVariable("AMPLE_SHOTS_DIR")!;   // ShotFact skips the test when it is not set
         Directory.CreateDirectory(dir);
-        foreach (string theme in new[] { "dark", "light" })
+        foreach (string theme in new[] { StudioTheme.Dark, StudioTheme.Neon })
         {
             Show(
                 window =>

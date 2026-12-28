@@ -1592,6 +1592,61 @@
    }
   },
   {
+   "name": "a sound file begins again in one block",
+   "op": {
+    "type": "clip.repeat",
+    "block": "riser",
+    "at": 9,
+    "restart": true
+   },
+   "text": [
+    "composition \"n\" { ample 4  tempo 120  master-seed 1 }",
+    "",
+    "import-audio riser at 1 for 2 {",
+    "  file sounds/riser.wav",
+    "}",
+    "",
+    "mixer console {",
+    "  inputs 2",
+    "  gains \"-3 0\"",
+    "  from riser.audio -> audio1",
+    "}",
+    "",
+    "master out {",
+    "  from console.audio -> audio",
+    "}",
+    ""
+   ],
+   "result": {
+    "text": [
+     "composition \"n\" { ample 4  tempo 120  master-seed 1 }",
+     "",
+     "import-audio riser at 1 for 2, 9 for 2 {",
+     "  file sounds/riser.wav",
+     "  placements restart",
+     "}",
+     "",
+     "mixer console {",
+     "  inputs 2",
+     "  gains \"-3 0\"",
+     "  from riser.audio -> audio1",
+     "}",
+     "",
+     "master out {",
+     "  from console.audio -> audio",
+     "}",
+     ""
+    ],
+    "selection": {
+     "kind": "clip",
+     "names": [
+      "riser"
+     ],
+     "index": 1
+    }
+   }
+  },
+  {
    "name": "one clip gets notes of its own, on a line of its own",
    "op": {
     "type": "clip.unique",

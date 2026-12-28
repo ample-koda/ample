@@ -55,9 +55,12 @@ namespace Ample.Server.Lite;
 /// <param name="MaxModuleBytes">The largest module of another tracker (mod, s3m, xm, it, mptm and the old names of a mod).</param>
 /// <param name="ConcurrentChecks">How many language checks run at the same time (a component check, a completion, note origins, a message of the language server).</param>
 /// <param name="CheckWaitSeconds">How long the request of a check waits for its turn before it is refused.</param>
-/// <param name="CheckSeconds">The wall clock time that the evaluations of one check may take together.</param>
+/// <param name="CheckSeconds">The wall clock time that the evaluations of one check may take together; with reading the text it is at most twice this.</param>
 /// <param name="CheckSteps">The evaluation steps of one check (one evaluation may take 2,000,000 by default).</param>
-/// <param name="CheckMegabytes">The megabytes that the evaluations of one check may allocate together.</param>
+/// <param name="CheckMegabytes">The megabytes that the evaluations of one check may allocate together; with reading the text it is at most twice this.</param>
+/// <param name="ShareCheckSeconds">The wall clock time of reading the files of a share (the modules of other trackers).</param>
+/// <param name="LanguageClientMegabytes">The megabytes of project text that the language connections of one client hold together (one connection: <see cref="BytesAccepted"/>).</param>
+/// <param name="LanguageServerMegabytes">The megabytes of project text that all language connections hold together.</param>
 public sealed record LiteLimits(
     int MaxFiles = 200,
     int MaxDepth = 6,
@@ -112,7 +115,10 @@ public sealed record LiteLimits(
     int CheckWaitSeconds = 10,
     double CheckSeconds = 3,
     long CheckSteps = 10_000_000,
-    int CheckMegabytes = 1024)
+    int CheckMegabytes = 1024,
+    double ShareCheckSeconds = 10,
+    int LanguageClientMegabytes = 128,
+    int LanguageServerMegabytes = 512)
 {
     /// <summary>The most files a build still accepts: <see cref="MaxFiles"/>, or <see cref="BuildMaxFiles"/> when that is higher. Lower MaxFiles later and set BuildMaxFiles to the old value: projects that exist keep building, new files cannot be added past MaxFiles.</summary>
     public int FilesAccepted => Math.Max(MaxFiles, BuildMaxFiles);
@@ -153,7 +159,7 @@ public sealed record LiteLimits(
         MaxSockets: 6,
         BlobCacheMegabytes: 96,
         BlobCacheMinutes: 60,
-        MaxBuildMemoryMegabytes: 2500,
+        MaxBuildMemoryMegabytes: 4096,   // owner 2026-12-27: 4096 MB (was 2500 MB)
         CacheMinutes: 15,
         CacheTotalMegabytes: 8192);   // owner 2026-11-29: 8 GB (was 2 GB)
 

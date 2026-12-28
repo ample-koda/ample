@@ -39,6 +39,18 @@ export const defuse = (text) => String(text ?? '').replace(/<!--(?=\s*sync:)/gi,
 const stripMarkers = (text) => String(text ?? '').replace(/\n*<!-- sync:[^>]*-->/g, '').trimEnd();
 const neutral = (text) => defuse(text).replace(/@(?=[A-Za-z0-9])/g, '@​');   // a mention in mirrored text notifies nobody
 const quote = (text) => String(text ?? '').split(/\r?\n/).map((l) => `> ${l}`).join('\n');
+// The limits of GitHub: a longer title or text is refused with a 422 (security finding 211). It counts characters; the length here is never less than that.
+export const TITLE_LIMIT = 256, BODY_LIMIT = 65536;
+/** The first `max` units of a text, never half a character. */
+const cut = (text, max) => (text.length <= max ? text : text.slice(0, max).replace(/[\ud800-\udbff]$/, ''));
+const fitTitle = (title) => (title.length <= TITLE_LIMIT ? title : `${cut(title, TITLE_LIMIT - 3)}...`);
+/** A text with what must stay at its end (the marker): the text is cut when both are longer than GitHub takes, and `where` says where the whole text is. */
+export function fitBody(text, tail, where = '') {
+  const end = `\n\n${tail}`;
+  if (text.length + end.length <= BODY_LIMIT) return text + end;
+  const note = `\n\n_This text is too long for GitHub and was cut here${where ? `; the whole text: ${where}` : ''}._`;
+  return cut(text, BODY_LIMIT - end.length - note.length) + note + end;
+}
 const labelsOf = (issue) => (issue.labels ?? []).map((l) => (typeof l === 'string' ? l : l.name));
 const isIssue = (issue) => !issue.pull_request;
 
@@ -60,6 +72,15 @@ export function scanText(text, rules) {
 export async function reconcile(api, { pub, priv, bot, rules = [], dryRun = false, log = () => {} }) {
   const count = { created: 0, updated: 0, comments: 0, blocked: 0 };
   const side = (repo) => (repo === pub ? 'public' : 'private');   // the log is public: never the name of the private repository
+  let failed = 0;
+  /** One issue or comment that GitHub refuses does not stop the others. What is wrong for all of them (the token, a limit on calls, no answer) does stop the run. */
+  const alone = async (what, fn) => {
+    try { await fn(); } catch (e) {
+      if (!e?.status || [401, 403, 429].includes(e.status)) throw e;
+      failed++;
+      log(`failed (${e.status}), skipped: ${what}`);
+    }
+  };
   const act = async (what, fn) => { log(`${dryRun ? '[dry-run] ' : ''}${what}`); if (!dryRun) await fn(); };
   const pubIssues = (await api.issues(pub)).filter(isIssue);
   const privIssues = (await api.issues(priv)).filter(isIssue);
@@ -75,74 +96,92 @@ export async function reconcile(api, { pub, priv, bot, rules = [], dryRun = fals
   }
 
   /** Comments of one issue become comments of another (the author named, mentions silenced); `filter` says which ones; `format` makes the text. */
-  async function mirrorComments(srcRepo, src, dstRepo, dst, { take, format }) {
+  async function mirrorComments(srcRepo, src, dstRepo, dst, { take, format, link = () => '' }) {
     const from = await api.comments(srcRepo, src.number), have = await api.comments(dstRepo, dst.number);
     const seen = new Map();
     for (const c of have) { const m = ownMarker(c, 'c', bot); if (m) seen.set(m.id, { c, hash: m.hash }); }
     for (const c of from) {
       if (isLogin(c.user?.login, bot) || !take(c)) continue;
       const text = format(c), h = hash(text), old = seen.get(c.id);
-      const body = `${text}\n\n${marker('c', c.id, h)}`;
-      if (!old) { await act(`comment ${side(srcRepo)}#${src.number}/${c.id} -> ${side(dstRepo)}#${dst.number}`, () => api.createComment(dstRepo, dst.number, body)); count.comments++; }
-      else if (old.hash !== h) { await act(`edit comment ${side(dstRepo)}#${dst.number}/${old.c.id}`, () => api.updateComment(dstRepo, old.c.id, body)); count.comments++; }
+      const body = fitBody(text, marker('c', c.id, h), link(c));
+      const from1 = `${side(srcRepo)}#${src.number}/${c.id}`;
+      await alone(`comment ${from1}`, async () => {
+        if (!old) await act(`comment ${from1} -> ${side(dstRepo)}#${dst.number}`, () => api.createComment(dstRepo, dst.number, body));
+        else if (old.hash !== h) await act(`edit comment ${side(dstRepo)}#${dst.number}/${old.c.id}`, () => api.updateComment(dstRepo, old.c.id, body));
+        else return;
+        count.comments++;
+      });
     }
   }
 
   // ---- public -> private ----
-  for (const p of pubIssues) {
+  const publicLink = (c) => c.html_url ?? 'see the public issue';
+  async function toPrivate(p) {
     const made = ownMarker(p, 'priv', bot);
     if (made) {   // an issue that the sync made from a private one: only what people write there comes back
       const q = privIssues.find((x) => x.number === made.id);
-      if (q) await mirrorComments(pub, p, priv, q, { take: () => true, format: (c) => `**${neutral(c.user?.login ?? 'someone')}** wrote in the public issue:\n\n${quote(neutral(c.body))}` });
-      continue;
+      if (q) await mirrorComments(pub, p, priv, q, {
+        take: () => true,
+        link: publicLink,
+        format: (c) => `**${neutral(c.user?.login ?? 'someone')}** wrote in the public issue:\n\n${quote(neutral(c.body))}`,
+      });
+      return;
     }
-    if (isLogin(p.user?.login, bot)) continue;
+    if (isLogin(p.user?.login, bot)) return;
     const state = { title: p.title, body: p.body ?? '', labels: labelsOf(p).sort(), state: p.state };
     const h = hash(state), mirror = mirrorOf.get(p.number);
-    const text = `Public issue by **${neutral(p.user?.login ?? 'someone')}**: ${p.html_url ?? `#${p.number}`}\n\n${quote(neutral(p.body))}\n\n${marker('pub', p.number, h)}`;
+    const where = p.html_url ?? `#${p.number}`, title = fitTitle(`[public #${p.number}] ${p.title}`);
+    const text = fitBody(`Public issue by **${neutral(p.user?.login ?? 'someone')}**: ${where}\n\n${quote(neutral(p.body))}`, marker('pub', p.number, h), where);
     let target = mirror;
     if (!mirror) {
       await act(`create private mirror of public #${p.number}`, async () => {
-        target = await create(priv, { title: `[public #${p.number}] ${p.title}`, body: text, labels: [...labelsOf(p), MIRROR] });
+        target = await create(priv, { title, body: text, labels: [...labelsOf(p), MIRROR] });
         if (p.state === 'closed') await api.updateIssue(priv, target.number, { state: 'closed' });
       });
       count.created++;
     } else if (readMarker(mirror.body, 'pub')?.hash !== h) {
       const labels = [...new Set([...labelsOf(mirror), ...labelsOf(p), MIRROR])];
-      await act(`update private mirror #${mirror.number} of public #${p.number}`, () => api.updateIssue(priv, mirror.number, { title: `[public #${p.number}] ${p.title}`, body: text, labels, state: p.state }));
+      await act(`update private mirror #${mirror.number} of public #${p.number}`, () => api.updateIssue(priv, mirror.number, { title, body: text, labels, state: p.state }));
       count.updated++;
     }
-    if (target) await mirrorComments(pub, p, priv, target, { take: () => true, format: (c) => `**${neutral(c.user?.login ?? 'someone')}** wrote:\n\n${quote(neutral(c.body))}` });
+    if (target) await mirrorComments(pub, p, priv, target, {
+      take: () => true,
+      link: publicLink,
+      format: (c) => `**${neutral(c.user?.login ?? 'someone')}** wrote:\n\n${quote(neutral(c.body))}`,
+    });
   }
+  for (const p of pubIssues) await alone(`public #${p.number}`, () => toPrivate(p));
 
   // ---- private -> public: only what carries the label ----
-  for (const q of privIssues) {
+  async function toPublic(q) {
     const labels = labelsOf(q);
-    if (!labels.includes(PUBLISH) || labels.includes(MIRROR) || ownMarker(q, 'pub', bot)) continue;
-    if (!rules.length) { log('no scan rules (SYNC_SCAN_RULES): nothing is published'); break; }
     const body = defuse(stripMarkers(q.body)), existing = madeFrom.get(q.number);
     const hits = [...scanText(q.title, rules).map((h) => ({ ...h, line: 'title' })), ...scanText(body, rules)];
     if (hits.length) {
       if (!labels.includes(BLOCKED)) {
-        const list = [...new Set(hits.map((h) => `${h.rule} (${h.line === 'title' ? 'title' : `line ${h.line}`})`))].join(', ');
+        const places = [...new Set(hits.map((h) => `${h.rule} (${h.line === 'title' ? 'title' : `line ${h.line}`})`))];
+        const list = places.slice(0, 100).join(', ') + (places.length > 100 ? ' and more' : '');
         await act(`block private #${q.number}: ${hits.length} hit(s)`, async () => { await api.updateIssue(priv, q.number, { labels: [...labels, BLOCKED] }); await api.createComment(priv, q.number, `Not published: the scan found ${hits.length} hit(s): ${list}. Fix the title or the text, then it is tried again on the next run.`); });
         count.blocked++;
       }
-      continue;
+      return;
     }
     const publicLabels = labels.filter((l) => !INTERNAL.has(l));
     const h = hash({ title: q.title, body, labels: publicLabels.sort(), state: q.state });
-    const text = `${body}\n\n${marker('priv', q.number, h)}`;
+    const text = fitBody(body, marker('priv', q.number, h));   // no link: the private issue is not named in public
     let target = existing;
     if (!existing) {
       await act(`publish private #${q.number}`, async () => {
-        target = await create(pub, { title: q.title, body: text, labels: publicLabels });
+        target = await create(pub, { title: fitTitle(q.title), body: text, labels: publicLabels });
         if (q.state === 'closed') await api.updateIssue(pub, target.number, { state: 'closed' });
         await api.createComment(priv, q.number, `Published as public issue #${target.number}${target.html_url ? `: ${target.html_url}` : ''}. A comment that starts with \`/public \` is posted there too.`);
       });
       count.created++;
     } else if (readMarker(existing.body, 'priv')?.hash !== h) {
-      await act(`update public #${existing.number} from private #${q.number}`, () => api.updateIssue(pub, existing.number, { title: q.title, body: text, labels: publicLabels, state: q.state }));
+      await act(`update public #${existing.number} from private #${q.number}`, () => {
+        const change = { title: fitTitle(q.title), body: text, labels: publicLabels, state: q.state };
+        return api.updateIssue(pub, existing.number, change);
+      });
       count.updated++;
     }
     if (labels.includes(BLOCKED)) await act(`unblock private #${q.number}`, () => api.updateIssue(priv, q.number, { labels: labels.filter((l) => l !== BLOCKED) }));
@@ -152,14 +191,20 @@ export async function reconcile(api, { pub, priv, bot, rules = [], dryRun = fals
       await mirrorComments(priv, q, pub, target, { take: ok, format: (c) => defuse(c.body.replace(/^\/public\s+/, '')) });
     }
   }
-  return count;
+  for (const q of privIssues) {
+    const labels = labelsOf(q);
+    if (!labels.includes(PUBLISH) || labels.includes(MIRROR) || ownMarker(q, 'pub', bot)) continue;
+    if (!rules.length) { log('no scan rules (SYNC_SCAN_RULES): nothing is published'); break; }
+    await alone(`private #${q.number}`, () => toPublic(q));
+  }
+  return failed ? { ...count, failed } : count;
 }
 
 // ---- GitHub ----
 export function githubApi(token, fetchFn = fetch) {
   const call = async (method, path, body) => {
     const response = await fetchFn(`https://api.github.com${path}`, { method, headers: { Authorization: `Bearer ${token}`, Accept: 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28', 'User-Agent': 'ample-issue-sync', ...(body ? { 'Content-Type': 'application/json' } : {}) }, body: body ? JSON.stringify(body) : undefined });
-    if (!response.ok) throw new Error(`${method} ${path.replace(/\?.*/, '')}: ${response.status}`);
+    if (!response.ok) throw Object.assign(new Error(`${method} ${path.replace(/\?.*/, '')}: ${response.status}`), { status: response.status });
     return response.status === 204 ? null : response.json();
   };
   const all = async (path) => { const out = []; for (let page = 1; ; page++) { const part = await call('GET', `${path}${path.includes('?') ? '&' : '?'}per_page=100&page=${page}`); out.push(...part); if (part.length < 100) return out; } };
@@ -185,4 +230,5 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   if (me && !isLogin(me, bot)) { console.error('SYNC_BOT_LOGIN is not the account of SYNC_TOKEN'); process.exit(2); }
   const result = await reconcile(api, { pub: need('GITHUB_REPOSITORY'), priv: need('SYNC_PRIVATE_REPO'), bot, rules: compileRules(env.SYNC_SCAN_RULES), dryRun: process.argv.includes('--dry-run'), log: (line) => console.log(line.replace(/[\r\n]/g, ' ')) });
   console.log(JSON.stringify(result));
+  if (result.failed) process.exitCode = 1;   // the others are done, but a refused one is still seen as a red run
 }

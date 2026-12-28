@@ -120,6 +120,7 @@ public partial class MainWindow : IHistoryActions
         public async Task<IReadOnlyList<string>> ReloadAsync(string description)
         {
             IReadOnlyList<string> closed = await files.ReloadAsync(description);
+            mine.FilesTouched();
             FuseChainHost.Shared?.FilesChanged();   // Pulse keeps a pass and controls per text: files under the same text can be other ones now
             return closed;
         }

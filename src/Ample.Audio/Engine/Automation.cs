@@ -273,7 +273,7 @@ public static class Automation
     // one value of a point: a whole number, or with a scale of 100 a level in decibels with decimals
     private static bool Point(string text, int scale, out int value)
     {
-        string number = text.Replace("dB", string.Empty, StringComparison.Ordinal).Trim();
+        string number = Ample.Language.CurveUnits.Number(text);
         if (scale == 1) return int.TryParse(number, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out value);
         bool ok = decimal.TryParse(number, NumberStyles.AllowLeadingSign | NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out decimal level) && Math.Abs(level) < 1000000m;
         value = ok ? (int)Math.Round(level * scale, MidpointRounding.AwayFromZero) : 0;

@@ -1,6 +1,7 @@
 // Makes the sound pack "rainy-cars" of the Lite demo "Cars passing the music" from two CC0 recordings (Freesound):
 // a stretch of rain (BonnyOrbit, "Light rain on street") and a car that passes on a wet road (Breviceps, "Passing Car (Wet road)").
 // Usage: node tools/lite-demos/make-rainy-assets.mjs <folder with rain-light.wav and car-pass.wav (16 bit stereo 44.1 kHz)>
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -40,6 +41,9 @@ fs.writeFileSync(path.join(target, 'SOURCE.md'), `# Rainy cars
 `);
 const indexFile = path.join(root, 'web/remix/assets/index.json');
 const index = JSON.parse(fs.readFileSync(indexFile, 'utf8')).filter((p) => p.pack !== 'rainy-cars');
-index.push({ pack: 'rainy-cars', what: 'rain and a car that passes on a wet road (two public domain recordings)', source: 'https://freesound.org/people/Breviceps/sounds/462862/', licence: 'CC0 1.0 (public domain dedication)', files: ['rain.wav', 'car.wav'].map((file) => ({ file, bytes: fs.statSync(path.join(target, file)).size })) });
+index.push({ pack: 'rainy-cars', what: 'rain and a car that passes on a wet road (two public domain recordings)', source: 'https://freesound.org/people/Breviceps/sounds/462862/', licence: 'CC0 1.0 (public domain dedication)', files: ['rain.wav', 'car.wav'].map((file) => {
+  const bytes = fs.readFileSync(path.join(target, file));
+  return { file, bytes: bytes.length, sha256: crypto.createHash('sha256').update(bytes).digest('hex') };
+}) });
 fs.writeFileSync(indexFile, JSON.stringify(index, null, 2) + '\n');
 console.log('rainy-cars:', index.at(-1).files.map((f) => `${f.file} ${f.bytes}`).join(', '));

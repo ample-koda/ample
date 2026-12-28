@@ -40,7 +40,7 @@ public sealed class ToolboxPanel : DockPanel
     private static readonly FontFamily IconFont = new("Segoe MDL2 Assets");
     private const double RowHeight = 22;
 
-    private readonly TextBox search;
+    private readonly FindField search;
     private readonly TextBlock placeholder;
     private readonly StackPanel list = new();
     private readonly ScrollViewer scroller;
@@ -55,7 +55,7 @@ public sealed class ToolboxPanel : DockPanel
         Background = Back;
         LastChildFill = true;
 
-        search = new TextBox
+        search = new FindField
         {
             Background = FieldBack,
             Foreground = TextBrush,
@@ -116,11 +116,18 @@ public sealed class ToolboxPanel : DockPanel
         search.PreviewKeyDown += OnSearchKey;
         host.PreviewKeyDown += OnListKey;
         host.MouseLeftButtonDown += (_, _) => host.Focus();
+        ListMenu.Attach(host, MenuFor);
         Rebuild();
     }
 
     /// <summary>A block type should be added (double click or Enter); gives the type.</summary>
     public event Action<string>? AddRequested;
+
+    /// <summary>A block type should play the notes of the chosen block as well; gives the type.</summary>
+    public event Action<string>? LayerRequested;
+
+    /// <summary>Gets or sets what says of which block a type can be a layer now, or null for none.</summary>
+    internal Func<string, string?>? LayerOf { get; set; }
 
     /// <summary>Shows the block types; the search text, the open categories and the selection stay.</summary>
     public void Show(IEnumerable<ToolboxItem> items)
@@ -287,7 +294,7 @@ public sealed class ToolboxPanel : DockPanel
         grid.Children.Add(glyph);
         grid.Children.Add(title);
         grid.Children.Add(typeText);
-        return new Border
+        Border row = new()
         {
             Height = RowHeight,
             Padding = new Thickness(20, 0, 6, 0),
@@ -295,6 +302,8 @@ public sealed class ToolboxPanel : DockPanel
             Child = grid,
             ToolTip = Tip(item),
         };
+        KodaTargets.SetItem(row, () => KodaItems.Type(type, item.Title ?? string.Empty));   // Koda can be pointed at a block type of the library
+        return row;
     }
 
     private static ToolTip Tip(ToolboxItem item)
@@ -343,6 +352,30 @@ public sealed class ToolboxPanel : DockPanel
     {
         if (rows.Count == 0) return;
         Select(rows[Math.Clamp(index, 0, rows.Count - 1)]);
+    }
+
+    // the menu of the row that was clicked, which becomes the chosen one
+    internal IReadOnlyList<ListMenuLine> MenuFor(DependencyObject? clicked)
+    {
+        if (rows.Find(r => ListMenu.Holds(r.Element, clicked)) is { } under) Select(under);
+        List<ListMenuLine> lines = [];
+        if (rows.Find(r => r.Key == selectedKey)?.Item is { } item)
+        {
+            lines.Add(new("Add to the song", () => AddRequested?.Invoke(item.Type)));
+            if (LayerOf?.Invoke(item.Type) is { } block) lines.Add(new($"Add as a layer of {block}", () => LayerRequested?.Invoke(item.Type)));
+            lines.Add(new(string.Empty, () => { }));
+        }
+
+        lines.Add(new("Open all groups", () => Fold(open: true), !Searching));
+        lines.Add(new("Close all groups", () => Fold(open: false), !Searching));
+        return lines;
+    }
+
+    private void Fold(bool open)
+    {
+        collapsed.Clear();
+        if (!open) collapsed.UnionWith(all.Select(i => i.Category ?? string.Empty));
+        Rebuild();
     }
 
     private void Toggle(string category)

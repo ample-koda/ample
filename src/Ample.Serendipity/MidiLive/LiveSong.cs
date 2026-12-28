@@ -116,6 +116,58 @@ public static class LiveSong
         return (doc.WithBlocksOf(kept), target);
     }
 
+    /// <summary>
+    /// The blocks of the way of a sound as far as the first mixer, bus, send or join after the instrument, the instrument first: the one rule of
+    /// <see cref="UpToFirstMixer"/> and of the values a sound set changes.
+    /// </summary>
+    /// <param name="way">The way (<see cref="Of"/>) or the whole song.</param>
+    /// <param name="player">The instrument.</param>
+    /// <param name="end">The block that is listened to, or null when no effect follows.</param>
+    /// <returns>The names.</returns>
+    internal static IReadOnlyList<string> ChainOf(AmpleDocument way, string player, out string? end)
+    {
+        ArgumentNullException.ThrowIfNull(way);
+        // every reader of the instrument and of each effect after it (two readers are two branches), as Keep brings them (BlockNeeds): a mixer, a bus or
+        // a join ends a branch; a send is the end of its branch and comes along
+        List<string> chain = [player];
+        end = null;
+        for (int at = 0; at < chain.Count; at++)
+        {
+            if (at > 0 && way.Blocks.First(b => b.Name == chain[at]).Type == "send") continue;
+            string from = chain[at];
+            IEnumerable<BlockNode> readers = way.Blocks.Where(b => b.Name != Silence && !chain.Contains(b.Name) && b.Type is not ("mixer" or "bus" or "join" or "master"));
+            foreach (BlockNode next in readers.Where(b => b.Froms.Any(f => f.Block == from)).ToList())
+            {
+                chain.Add(next.Name);
+                end = next.Type == "send" && end is not null ? end : next.Name;
+            }
+        }
+
+        return chain;
+    }
+
+    /// <summary>The way of a sound as far as the first mixer, bus, send or join after the instrument: what Keep brings along with a block (a sound set, plan question B).</summary>
+    /// <param name="way">The way (<see cref="Of"/>).</param>
+    /// <param name="player">The instrument.</param>
+    /// <returns>The shorter way and the block that is listened to; null when no effect comes before the first sum.</returns>
+    public static (AmpleDocument Song, string Target)? UpToFirstMixer(AmpleDocument way, string player)
+    {
+        ArgumentNullException.ThrowIfNull(way);
+        List<string> chain = [.. ChainOf(way, player, out string? end)];
+        if (chain.Count < 2) return null;
+        // a block keeps the links that stay inside the chain; a key of a sidechain that was left out stays silent
+        List<BlockNode> kept = [];
+        foreach (BlockNode b in way.Blocks.Where(b => chain.Contains(b.Name)))
+        {
+            BlockNode copy = Copy(b, b.Parameters, b.Sections);
+            copy.Froms.AddRange(b.Froms.Where(f => chain.Contains(f.Block) || f.Block == Silence));
+            kept.Add(copy);
+        }
+
+        if (kept.Any(b => b.Froms.Any(f => f.Block == Silence)) && way.Blocks.FirstOrDefault(b => b.Name == Silence) is { } silence) kept.Add(silence);
+        return (way.WithBlocksOf(kept), end ?? chain[^1]);
+    }
+
     /// <summary>The rings between an instrument and the end of its way while the song plays: each branch with effects that goes into a sum renders a little ahead.</summary>
     /// <param name="way">The way (<see cref="Of"/>).</param>
     /// <param name="player">The instrument.</param>

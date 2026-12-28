@@ -113,6 +113,17 @@
         "ample-legacy-v0.2.2"
       ],
       "doc": "Which bars the effect plays when it has at/for and reads a mixer, a bus, the master or a block they feed. own: only its own bars, silent elsewhere (the default from ample 3). ample-legacy-v0.2.2: the whole input, as ample 1 and 2 played it. A block without the line plays the reading of its song's version."
+    },
+    {
+      "name": "step-grid",
+      "type": "text",
+      "default": "beat",
+      "kind": "choice",
+      "options": [
+        "beat",
+        "ample-legacy-v0.3.2"
+      ],
+      "doc": "Where the steps start in a song with one tempo. beat: every step on its own place on the beat (the default from ample 4). ample-legacy-v0.3.2: every step as long as the first in whole samples, as ample 3 played it. A block without the line plays the reading of its song's version."
     }
   ],
   "innerGraph": null,

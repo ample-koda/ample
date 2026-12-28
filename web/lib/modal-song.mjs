@@ -5,6 +5,8 @@ import { songNotes, songMasterSeed, songTempo } from './dsp-song-render.mjs';
 import { synthOneVoices } from './synth-one.mjs';
 import { renderSeed } from './stable-rng.mjs';
 import { f } from './macro-stmlib.mjs';
+import { stepParams } from './ample-steps.mjs';
+import { songVersionOf } from './statements.mjs';
 import { knobsOf, renderModal, gainFactor, toInt16, loadNodeSamples } from './modal-core.mjs';
 
 const fs = globalThis.process?.getBuiltinModule?.('node:fs');
@@ -28,7 +30,7 @@ function blockOf(lines, header) {
 export async function renderSongModal(song, template = null, rate = 44100, bars = 1) {
   const lines = song.split(/\r?\n/), header = lines.findIndex((l) => /^modal fx\b.*\{/.test(l));
   if (header < 0) throw new Error('the song has no modal block fx');
-  const { written, inputs } = blockOf(lines, header);
+  const { written: own, inputs } = blockOf(lines, header), written = stepParams('modal', own, { version: songVersionOf(lines) });
   const audio = inputs.filter((name) => INPUTS.includes(name));
   if (audio.length) throw new Error(`the song reference does not read the inputs (${audio.join(', ')}); spec-tests/modal/render-cases.json checks them`);
   const defaults = Object.fromEntries((template ?? templateHere()).parameters.map((p) => [p.name, String(p.default ?? '')]));

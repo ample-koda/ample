@@ -1,4 +1,5 @@
 using System.Buffers.Binary;
+using System.Net.Sockets;
 using System.Text;
 using System.Text.Json.Nodes;
 
@@ -58,7 +59,16 @@ internal sealed class Wire(Stream input, Stream output)
         int done = 0;
         while (done < count)
         {
-            int n = input.Read(buffer, done, count - done);
+            int n;
+            try
+            {
+                n = input.Read(buffer, done, count - done);
+            }
+            catch (IOException e) when (e.InnerException is SocketException { SocketErrorCode: SocketError.Interrupted })
+            {
+                continue;   // Linux: a signal broke the read off before anything was read
+            }
+
             if (n <= 0) return false;
             done += n;
         }

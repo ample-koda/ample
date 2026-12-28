@@ -1,3 +1,4 @@
+using Ample.Audio.Engine;
 using Ample.Audio.IO;
 using Ample.Core.Abstractions;
 using Ample.Engine.Engine;
@@ -135,6 +136,7 @@ public sealed partial class PlaybackSession
             // the takebank lives in the temporary stage and goes with it: it is written without waiting for the disk
             Takebank bank = Takebank.OpenScratch(fs, clock, song.Root);
             Takebank? kept = HostTakes.Open(request.CacheFolder, log);
+            bool carried = Directory.Exists(Path.Combine(song.Root, ProjectLayout.AmpleFolder, PluginSounds.Folder));
             CancellationTokenSource closing = new();   // disposed when the song is let go
             Task keeping = Task.CompletedTask;
             song.Releasing = () =>
@@ -164,8 +166,12 @@ public sealed partial class PlaybackSession
             }
             catch (OperationCanceledException) when (kept is not null)
             {
-                await KeepOfStoppedOpen(bank, kept, takesCap, log).ConfigureAwait(false);
+                await KeepOfStoppedOpen(bank, kept, takesCap, carried, log).ConfigureAwait(false);
                 throw;
+            }
+            catch (AmpleException e) when (problems.Count == 0)
+            {
+                throw new PlaybackException(WireError.OpenFailed, e.Message);
             }
             catch (Exception e) when (problems.Count > 0 && e is (InvalidOperationException or AmpleException))
             {
@@ -174,7 +180,7 @@ public sealed partial class PlaybackSession
             }
 
             phases.Mark("session");   // the plan, the twins and what they load (packs, SoundFonts) are in here
-            if (kept is not null) keeping = KeepAfterFirstSound(pulse, bank, kept, takesCap, log, closing.Token);
+            if (kept is not null) keeping = KeepAfterFirstSound(pulse, bank, kept, takesCap, carried, log, closing.Token);
             bool isFloat = pulse.Input.HasFloat;
             List<string> warnings = [.. song.Warnings, .. without, .. problems];
             if (defaulted) warnings.Add("the song sets no Pulse mode: exact is used");
@@ -197,10 +203,10 @@ public sealed partial class PlaybackSession
 
     // the open was stopped (the player gave up, or the person did): the takes that were finished stay, so the next try goes on where this one was instead of rendering
     // them again. It has a short limit of its own, because the player's connection waits for the end of the open; a failure is told
-    private static async Task KeepOfStoppedOpen(Takebank stage, Takebank kept, long cap, Action<string>? log)
+    private static async Task KeepOfStoppedOpen(Takebank stage, Takebank kept, long cap, bool carried, Action<string>? log)
     {
         using CancellationTokenSource limit = new(TimeSpan.FromSeconds(10));
-        await CopyKept(stage, kept, cap, log, limit.Token).ConfigureAwait(false);
+        await CopyKept(stage, kept, cap, carried, log, limit.Token).ConfigureAwait(false);
     }
 
     /// <summary>The errors of a song in the words of the other hosts (a limit or a capability of the project, a mistake in the text), the first ones only.</summary>
@@ -212,7 +218,8 @@ public sealed partial class PlaybackSession
     private const int MaxProblems = 8;
 
     // after the first sound (the copy reads and writes whole takes, and must not slow the start), the takes of the stage go to the kept takes; a failure is told
-    private static Task KeepAfterFirstSound(PulseSession pulse, Takebank stage, Takebank kept, long cap, Action<string>? log, CancellationToken token) =>
+    private static Task KeepAfterFirstSound(
+        PulseSession pulse, Takebank stage, Takebank kept, long cap, bool carried, Action<string>? log, CancellationToken token) =>
         Task.Run(
             async () =>
             {
@@ -225,15 +232,15 @@ public sealed partial class PlaybackSession
                     return;
                 }
 
-                await CopyKept(stage, kept, cap, log, token).ConfigureAwait(false);
+                await CopyKept(stage, kept, cap, carried, log, token).ConfigureAwait(false);
             },
             token);
 
-    private static async Task CopyKept(Takebank stage, Takebank kept, long cap, Action<string>? log, CancellationToken token)
+    private static async Task CopyKept(Takebank stage, Takebank kept, long cap, bool carried, Action<string>? log, CancellationToken token)
     {
         try
         {
-            (int copied, int dropped) = await HostTakes.KeepAsync(stage, kept, cap, token).ConfigureAwait(false);
+            (int copied, int dropped) = await HostTakes.KeepAsync(stage, kept, cap, carried, token).ConfigureAwait(false);
             log?.Invoke($"kept takes: {copied} copied, {dropped} dropped (cap {cap >> 20} MB)");
         }
         catch (OperationCanceledException)

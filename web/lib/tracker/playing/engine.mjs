@@ -32,6 +32,7 @@ import { TrackerPluginEventKind } from './plugin-contract.mjs';
 import { Rests } from './rests.mjs';
 import { Score } from './score.mjs';
 import { Tables } from './tables.mjs';
+import { OuterClock } from './outer-clock.mjs';
 import { TickClock } from './tick-clock.mjs';
 import { tuningRatiosOf } from './tuning-ratios.mjs';
 import { TurnedLoops } from './turned-loops.mjs';
@@ -1125,7 +1126,8 @@ export class Engine {
     if (this.score.noSample(sample) && (ins === 0 || !mine.midi)) {
       this.vi[v + V.Sample] = 0;
       this.vi[v + V.InstVolume] = 0;
-      this.vi[v + V.Length] = 0;
+      // OpenMPT forgets the sound here and its length a tick later, so the envelopes go on for one more tick, and a carried one with them
+      if (!this.score.isIt || !this.score.byInstruments) this.vi[v + V.Length] = 0;
       return;
     }
 
@@ -1885,8 +1887,9 @@ export class Engine {
     }
 
     if (this.score.isMod) return Math.floor(3546895.0 * 4 * 16 / period);
-    let fine = period * 256.0 + part;
-    if (this.score.hertz) return Math.min(Engine.mostFrequency, Math.floor(fine / 16));
+    // a period has 24 bits there, which in hertz is the highest pitch (GetFreqFromPeriod)
+    let fine = Math.min(period, 0xFFFFFF) * 256.0 + part;
+    if (this.score.hertz) return Math.floor(fine / 16);
     let top = this.score.linear ? c5 : 8363.0;
     return Math.min(Engine.mostFrequency, Math.floor(top * 1712 * 256 * 16 / fine));
   }
@@ -3047,6 +3050,7 @@ export class Engine {
     to.put(this.frame);
     to.put(this.lost);
     to.putInts(this.clock.state);
+    if (this.outer.runs) to.put(this.outer.steady);
     to.putInts(this.gi);
     let count = 0;
     for (let c = 0; c < this.score.voices; c++) count += this.isKept(c) ? 1 : 0;
@@ -3101,6 +3105,7 @@ export class Engine {
     this.lost = from.takeInt(0, 2147483647);
     from.takeInts(this.clock.state);
     if (!this.clock.isPossible) from.good = false;
+    if (this.outer.runs) this.outer.steady = from.take(0, 1 * 2 ** 52);
     from.takeInts(this.gi);
     if (this.gi[G.Left] < 0 || this.gi[G.Outside] < 0 || this.gi[G.Outside] > this.options.notes.length
       || this.gi[G.Speed] < 1 || this.gi[G.Tempo] < 1) from.good = false;
@@ -3271,6 +3276,7 @@ export class Engine {
       this.vi[v + V.Fading] = 2;
     }
 
+    if (this.score.isIt && this.score.byInstruments && this.vi[v + V.Sample] === 0) this.vi[v + V.Length] = 0;
     this.setKernel(v, mine);
     this.setGoals(c);
 
@@ -3784,6 +3790,7 @@ export class Engine {
     }
 
     let frequency = this.frequencyOf(this.pitch, this.pitchPart, this.vi[v + V.C5]) / 16, factor = this.score.pitchFactor * this.sway;
+    if (this.options.tempoMapMovesPitch) factor *= this.outer.ratioAt(this.frame);
     let tuning = this.score.tuningOf(ins);
     if (tuning !== null) {
       // a sixteenth of a Hz counts (ModChannel.cpp, UpdatePeriodFromTuning)
@@ -4002,6 +4009,7 @@ export class Engine {
     this.vi = new Int32Array(score.voices * V.Size);
     this.vd = new Float64Array(score.voices * W.Size);
     this.clock = new TickClock(score.rate, score.profile.tempo, this.options.tempoFactor, this.options.ticks);
+    this.outer = new OuterClock(this.options.tempoMap);
     this.opl = score.hasOpl ? new OplBank(score.rate, this.quirks.bits[Quirk.OplBeatingOscillators] !== 0, score.voices) : null;
     this.paula = score.hasPaula && sounds ? new PaulaBank(score) : null;
     this.turned = new TurnedLoops(score);
@@ -4017,6 +4025,7 @@ export class Engine {
     this.vd.fill(0);
     this.gi.fill(0);
     this.clock.reset();
+    this.outer.steady = 0;
     this.frame = 0;
     this.rowBegan = false;
     this.songOver = false;
@@ -4170,6 +4179,7 @@ export class Engine {
     this.strikeOutside();
     let frames = this.clock.next(this.gi[G.Tempo], Math.max(1, this.gi[G.Speed]), this.score.beatOf(this.gi[G.Pattern]),
       this.score.weightOf(this.gi[G.Pattern], this.gi[G.Row]));
+    frames = this.outer.next(frames, this.frame);
     this.gi[G.Left] = frames;
     this.aimMaster();
     this.plugins?.tick(frames, this.gi[G.Tempo]);

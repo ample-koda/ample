@@ -2,7 +2,8 @@ using Ample.Plugins.Standard;
 
 namespace Ample.Plugins.Tests;
 
-/// <summary>Where the Studio looks for the glue programs: the variable, then plugin-glue next to the program (the installed place), then the user's data folder.</summary>
+/// <summary>Where the Studio looks for the glue programs: plugin-glue next to the program (the installed place) and nothing else when it is there,
+/// then the variable, then the user's data folder.</summary>
 [Collection("ProcessWide")]
 public sealed class GlueRootTests : IDisposable
 {
@@ -31,18 +32,24 @@ public sealed class GlueRootTests : IDisposable
     }
 
     [Fact]
-    public void The_glue_is_looked_for_next_to_the_program_before_the_data_folder()
+    public void An_installed_glue_is_the_only_one_and_a_build_from_source_takes_the_variable()
     {
         Assert.False(Directory.Exists(nextToProgram), "the test folder must not hold a plugin-glue folder before the test");
         string dataFolder = Path.Combine(folder, "plugin-glue");
         Assert.Equal(dataFolder, ForeignPlugins.GlueRoot);
 
-        Directory.CreateDirectory(Path.Combine(nextToProgram, "x64"));
-        Assert.Equal(nextToProgram, ForeignPlugins.GlueRoot);
-
         string custom = Path.Combine(folder, "custom");
         Environment.SetEnvironmentVariable("AMPLE_PLUGIN_GLUE", custom);
         Assert.Equal(custom, ForeignPlugins.GlueRoot);
-        Directory.Delete(nextToProgram, true);
+
+        Directory.CreateDirectory(Path.Combine(nextToProgram, "x64"));
+        try
+        {
+            Assert.Equal(nextToProgram, ForeignPlugins.GlueRoot);
+        }
+        finally
+        {
+            Directory.Delete(nextToProgram, true);   // left behind it takes the glue away from every other test
+        }
     }
 }

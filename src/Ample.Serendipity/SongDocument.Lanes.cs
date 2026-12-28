@@ -45,7 +45,7 @@ public sealed partial class SongDocument
     /// <summary>Follows the behaviour <c>layout</c>: makes the lanes view, or puts the playlist and the mixer back in their tabs. The text of the song is not touched.</summary>
     public void ApplyLayout()
     {
-        bool on = StudioBehaviour.Is("layout", Workflow.Nectar);
+        bool on = StudioBehaviour.Is("layout", Workflow.Nectar) || StudioMaterials.On;   // AMPLE Metal has the lanes in every workflow
         if (on == HasLanes) return;
         if (on) EnterLanes();
         else LeaveLanes();
@@ -59,7 +59,7 @@ public sealed partial class SongDocument
         if (!HasLanes) return false;
         Lanes.Set(part, true);
         Lanes.Active = part;
-        views.SelectedItem = lanesTab;
+        if (!(Beside && part == LanePart.Mixer)) views.SelectedItem = lanesTab;   // the mixer stands under every view there
         LanesMoved();
         FocusLane();
         return true;
@@ -71,7 +71,7 @@ public sealed partial class SongDocument
     public bool ToggleLane(LanePart part)
     {
         if (!HasLanes) return false;
-        if (!ReferenceEquals(views.SelectedItem, lanesTab)) return ShowLane(part);
+        if (!ReferenceEquals(views.SelectedItem, lanesTab) && !(Beside && part == LanePart.Mixer)) return ShowLane(part);
         Lanes.Toggle(part);
         LanesMoved();
         FocusLane();
@@ -82,12 +82,18 @@ public sealed partial class SongDocument
     internal void ShowLanes()
     {
         if (!HasLanes) return;
+        if (Beside)
+        {
+            ShowBeside();
+            return;
+        }
+
         double top = Math.Max(LanesLayout.MinShare, 1 - Lanes.RackShare - Lanes.MixerShare);
         (double Playlist, double Rack, double Mixer) high = (top, Lanes.RackShare, Lanes.MixerShare);
         // a grip stands between two parts that are shown
         double grip1 = Lanes.Playlist && (Lanes.Rack || Lanes.Mixer) ? 5 : 0, grip2 = Lanes.Rack && Lanes.Mixer ? 5 : 0;
         // heights that nobody chose follow the room, so that whole strips, rows and lines are in view; the ones of a person stay as they are
-        if (Lanes.IsStart && lanesGrid.ActualHeight > grip1 + grip2) high = Lanes.Start(lanesGrid.ActualHeight - grip1 - grip2, SongRackView.RowHeight, RackRest);
+        if (Lanes.IsStart && lanesGrid.ActualHeight > grip1 + grip2) high = Lanes.Start(lanesGrid.ActualHeight - grip1 - grip2, SongRackView.RowHeight, RackRest, mixer.ChoiceHeight);
         SetRow(0, LanePart.Playlist, high.Playlist);
         SetRow(2, LanePart.Rack, high.Rack);
         SetRow(4, LanePart.Mixer, high.Mixer);
@@ -123,6 +129,12 @@ public sealed partial class SongDocument
 
     private void MakeLanes()
     {
+        if (Beside)
+        {
+            MakeBeside();
+            return;
+        }
+
         for (int i = 0; i < 5; i++) lanesGrid.RowDefinitions.Add(new RowDefinition());
         foreach ((LanePart part, int row, string name) in new[] { (LanePart.Playlist, 0, "Playlist"), (LanePart.Rack, 2, "Channel rack"), (LanePart.Mixer, 4, "Mixer") })
         {
@@ -148,6 +160,7 @@ public sealed partial class SongDocument
 
         lanesGrid.SizeChanged += (_, e) => { if (e.HeightChanged && Lanes.IsStart) ShowLanes(); };
         lanesTab = new TabItem { Header = "Lanes", Content = lanesGrid, Visibility = Visibility.Collapsed };
+        TellKoda(lanesTab);
         views.Items.Add(lanesTab);
     }
 
@@ -179,7 +192,7 @@ public sealed partial class SongDocument
     private void FocusLane()
     {
         if (ActiveLane is not { } part) return;
-        IInputElement? to = part switch { LanePart.Playlist => playlist, LanePart.Mixer => mixer, _ => HostOf(LanePart.Rack) };
+        IInputElement? to = part switch { LanePart.Playlist => tracksMode ? tracksView : playlist, LanePart.Mixer => mixer, _ => HostOf(LanePart.Rack) };
         Dispatcher.BeginInvoke(
             () =>
             {
@@ -199,6 +212,7 @@ public sealed partial class SongDocument
         Move((TabItem)views.Items[PlaylistIndex], HostOf(LanePart.Playlist));
         Move((TabItem)views.Items[MixerIndex], HostOf(LanePart.Mixer));
         lanesTab!.Visibility = Visibility.Visible;
+        if (Beside) EnterBeside();
         if (!rackMounted)
         {
             rackMounted = true;

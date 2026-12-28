@@ -25,6 +25,12 @@ public sealed record DisplayParts
     /// <summary>Gets the time in milliseconds.</summary>
     public Func<long> Now { get; init; } = () => Environment.TickCount64;
 
+    /// <summary>Gets the date and the time on this computer.</summary>
+    public Func<DateTime> Clock { get; init; } = () => DateTime.Now;
+
+    /// <summary>Gets what gives a number from 0 up to, and without, the number it gets.</summary>
+    public Func<int, int> Random { get; init; } = System.Random.Shared.Next;
+
     /// <summary>Gets what runs a pump: a thread of its own.</summary>
     public Func<FramePump, IDisposable> Run { get; init; } = pump => new ScreenThread(pump);
 }
@@ -37,6 +43,7 @@ public sealed class DisplayHost : IDisposable
 {
     private readonly DisplayParts parts;
     private readonly DispatcherTimer timer;
+    private readonly SplashChooser chooser;
     private LaunchkeyHost? device;
     private DisplaySimulator? simulator;
     private bool leaving;
@@ -48,6 +55,10 @@ public sealed class DisplayHost : IDisposable
         this.parts = parts ?? throw new ArgumentNullException(nameof(parts));
         parts.Settings.Normalize();
         Center = new DisplayCenter(parts.Feed, parts.Now, parts.Run) { Mode = parts.Settings.ReadMode(), OnDevice = parts.Settings.OnDevice };
+        Center.Director.Scrolls = parts.Settings.ScrollText;
+        chooser = new SplashChooser(parts.Settings, parts.Clock, parts.Random);
+        Center.Director.Eggs = parts.Settings.EasterEggs;
+        Center.Director.Splashes = NextSplash;
         timer = new DispatcherTimer(DispatcherPriority.Background) { Interval = TimeSpan.FromMilliseconds(50) };
         timer.Tick += (_, _) => Center.Poll();
         Center.Changed += Follow;
@@ -97,6 +108,48 @@ public sealed class DisplayHost : IDisposable
             Center.OnDevice = value;
             parts.Save();
         }
+    }
+
+    /// <summary>Gets or sets a value indicating whether a text that is too wide for its place moves.</summary>
+    public bool ScrollText
+    {
+        get => Center.Director.Scrolls;
+        set
+        {
+            parts.Settings.ScrollText = Center.Director.Scrolls = value;
+            parts.Save();
+        }
+    }
+
+    /// <summary>Gets or sets which splash the display shows: a name of <see cref="SplashLooks"/>, or <see cref="SplashLooks.Random"/>.</summary>
+    public string SplashChoice
+    {
+        get => parts.Settings.Splash;
+        set
+        {
+            parts.Settings.Splash = SplashLooks.Known(value);
+            parts.Save();
+            Changed?.Invoke();
+        }
+    }
+
+    /// <summary>Gets or sets a value indicating whether an easter egg can take the place of the splash.</summary>
+    public bool EasterEggs
+    {
+        get => parts.Settings.EasterEggs;
+        set
+        {
+            parts.Settings.EasterEggs = Center.Director.Eggs = value;
+            parts.Save();
+            Changed?.Invoke();
+        }
+    }
+
+    /// <summary>AMPLE started. Call it once.</summary>
+    public void CountStart()
+    {
+        chooser.CountStart();
+        parts.Save();
     }
 
     /// <summary>Gives a device profile the screens and the choices; call it when the profile is made, with null when it ended.</summary>
@@ -169,11 +222,14 @@ public sealed class DisplayHost : IDisposable
         Changed?.Invoke();
     }
 
-    /// <summary>Shows the logo again.</summary>
-    public void Splash()
+    /// <summary>Shows a splash.</summary>
+    /// <param name="look">Which one, also an easter egg, or null for the chosen one.</param>
+    public void Splash(SplashLook? look = null)
     {
         ScreenProfile? shown = Center.Device ?? simulator?.Profile;
-        Center.Director.Splash("Version " + Product.AmpleVersion, Center.Device is null ? string.Empty : "Connected", shown?.Name ?? string.Empty);
+        SplashPick? asked = look is { } one ? new(one, one == SplashLook.Hundredth ? 100 : 0) : null;
+        string line = Center.Device is null ? string.Empty : "Connected";
+        Center.Director.Splash("Version " + Product.AmpleVersion, line, shown?.Name ?? string.Empty, asked: asked);
     }
 
     /// <inheritdoc/>
@@ -183,6 +239,14 @@ public sealed class DisplayHost : IDisposable
         timer.Stop();
         simulator?.Close();
         Center.Dispose();
+    }
+
+    private SplashPick NextSplash(bool arrives, bool busy)
+    {
+        (string last, string night) = (parts.Settings.LastSplash, parts.Settings.LastNight);
+        SplashPick next = chooser.Next(arrives, busy);
+        if (last != parts.Settings.LastSplash || night != parts.Settings.LastNight) parts.Save();
+        return next;
     }
 
     private LaunchkeyProfiles Names() => new(new Dictionary<string, string>(parts.Settings.Profiles));   // a copy: it is read on the thread of the driver

@@ -285,6 +285,24 @@ public sealed class InputRouterTests
     }
 
     [Fact]
+    public void The_wheel_on_the_screen_bends_the_keys_of_a_device_on_another_channel_and_not_the_drums()
+    {
+        router.Hear(Of(Keys, 0x92, 60, 100));   // a key on channel 3
+        router.Hear(Of(Keys, 0x99, 36, 100));
+        router.Hear(Of(LivePorts.Screen, 0xE0, 127, 127));
+        Assert.Contains("bend 1 2", bass.Heard);
+        Assert.Contains("bend 3 2", bass.Heard);
+        Assert.DoesNotContain("bend 16 2", bass.Heard);   // a take that is listened to
+        Assert.Equal(["on 10 36 100"], kit.Heard);
+        Assert.Equal(["bend 1 2"], chain.Heard);
+        Sound lead = new();
+        router.SetSounds(lead, "lead", kit, "beat");
+        router.Hear(Of(LivePorts.Screen, 0xE0, 0, 64));   // it springs back, also for the key that still sounds on the block before
+        Assert.Equal("bend 3 0", bass.Heard[^1]);
+        Assert.Contains("bend 3 0", lead.Heard);
+    }
+
+    [Fact]
     public void Pressure_on_a_pad_reaches_the_drum_that_sounds()
     {
         router.SetOptions(new RouterOptions { Pads = new Dictionary<int, int> { [40] = 49 } });
@@ -442,6 +460,15 @@ public sealed class InputRouterTests
         public void AllNotesOff()
         {
         }
+    }
+
+    [Fact]
+    public void The_panic_button_ends_the_notes_and_silences_what_still_rings()
+    {
+        router.Hear(Of(Keys, 0x90, 60, 100));
+        router.AllSoundOff();
+        Assert.Equal(0, router.Sounding);
+        Assert.Equal(["on 1 60 100", "off 1 60", "all sound off"], bass.Heard);
     }
 
     private sealed class Pattern : ILiveFront

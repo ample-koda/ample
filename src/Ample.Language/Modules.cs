@@ -269,7 +269,8 @@ public static class ModuleExpander
             expanded.Used)
         {
             Directives = expanded.Directives,
-            BlockVersions = modules.BlockVersions.Concat(expanded.BlockVersions).ToDictionary(StringComparer.Ordinal),
+            // an instance of a component inside a module is in both: the file of the component is the nearest one
+            BlockVersions = expanded.BlockVersions.Concat(modules.BlockVersions).DistinctBy(v => v.Key).ToDictionary(StringComparer.Ordinal),
             ObservationHelperSites = expanded.ObservationHelperSites,
             Observations = expanded.Observations,
         };
@@ -324,7 +325,7 @@ public static class ModuleExpander
         List<string> output = [];
         List<int> origin = [];
         HashSet<int> skip = [];
-        Dictionary<int, UseNode> useAt = doc.Uses.ToDictionary(u => u.Line);
+        ILookup<int, UseNode> useAt = doc.Uses.ToLookup(u => u.Line);
         foreach (UseNode u in doc.Uses)
         {
             for (int l = u.Line; l <= (u.CloseLine < 0 ? lines.Length - 1 : u.CloseLine); l++)
@@ -333,19 +334,23 @@ public static class ModuleExpander
             }
         }
 
-        Dictionary<int, FromLine> songFroms = doc.Blocks.SelectMany(b => b.Froms).Where(f => topUses.ContainsKey(f.Block)).ToDictionary(f => f.Line);
+        ILookup<int, FromLine> songFroms = doc.Blocks.SelectMany(b => b.Froms).Where(f => topUses.ContainsKey(f.Block)).ToLookup(f => f.Line);
         for (int i = 0; i < lines.Length; i++)
         {
-            if (useAt.TryGetValue(i, out UseNode? u))
+            foreach (UseNode u in useAt[i])
             {
-                if (done.TryGetValue(u.Instance, out Expansion? e) && ReferenceEquals(topUses[u.Instance], u))
+                if (!ReferenceEquals(topUses[u.Instance], u))
+                {
+                    run.Diagnostics.Add(new ModuleDiagnostic("AMP2002", $"Two blocks are called \"{u.Instance}\".", i, u.Module));
+                }
+                else if (done.TryGetValue(u.Instance, out Expansion? e))
                 {
                     output.AddRange(e.Lines);
                     origin.AddRange(e.Lines.Select(_ => u.Line));
                 }
-
-                continue;
             }
+
+            if (useAt.Contains(i)) continue;
 
             if (skip.Contains(i))
             {
@@ -353,13 +358,13 @@ public static class ModuleExpander
             }
 
             string line = lines[i];
-            if (songFroms.TryGetValue(i, out FromLine? f))
+            List<(FromLine From, string Text)> made = [];
+            foreach (FromLine f in songFroms[i])
             {
                 Expansion? e = Top(f.Block);
                 if (e is not null && e.Outputs.TryGetValue(f.Output, out (string Block, string Port) target))
                 {
-                    int indent = line.Length - line.TrimStart().Length;
-                    line = new string(' ', indent) + $"from {Q(target.Block)}.{Q(target.Port)} -> {f.RawInput}";
+                    made.Add((f, $"from {Q(target.Block)}.{Q(target.Port)} -> {f.RawInput}"));
                 }
                 else if (e is not null)
                 {
@@ -367,7 +372,7 @@ public static class ModuleExpander
                 }
             }
 
-            output.Add(line);
+            output.Add(ConnectionRewrite.Line(line, made));
             origin.Add(i);
         }
 
@@ -510,8 +515,17 @@ public static class ModuleExpander
                     else lines.Add($"  {p.Name} {value}");
                 }
 
-                // the channel and plugin sections of a tracker, as the module writes them
-                foreach (SectionNode section in b.Type == "tracker" ? b.Sections : [])
+                // the sections of a block, as the module writes them; an older module file played without them (ModuleSections)
+                bool kept = ModuleSections.Kept(b.Type, def.Ample);
+                if (!kept && b.Sections.Count > 0)
+                {
+                    string kinds = string.Join(", ", b.Sections.Select(s => s.Kind).Distinct(StringComparer.Ordinal));
+                    string left = $"The module \"{def.Name}\" says ample {def.Ample}, so the sections of its block \"{b.Name}\" ({kinds}) are left out. "
+                        + $"With ample {ModuleSections.KeptFrom} they play.";
+                    if (!Diagnostics.Any(d => d.Code == "AMP2294" && d.Message == left)) Diagnostics.Add(new ModuleDiagnostic("AMP2294", left, reportLine, def.Name, Severity.Warning));
+                }
+
+                foreach (SectionNode section in kept ? b.Sections : [])
                 {
                     foreach (string written in SectionText(bodyLines, section)) lines.Add("  " + Substitute(written, values, reportLine, def.Name, true));
                 }

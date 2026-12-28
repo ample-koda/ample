@@ -2,6 +2,7 @@
 // After OpenMPT soundlib/InstrumentExtensions.cpp and Load_it.cpp (BSD-3-Clause, see LICENSES/OpenMPT.txt).
 import { CodePage, textCodecDecode } from './text-codec.mjs';
 import { WriterMark } from './writer-mark.mjs';
+import { checkToken } from '../base.mjs';
 import { numInt, numToHex } from '../foundations/num.mjs';
 import { TrackerFormat } from '../model/enums.mjs';
 import { FilterMode, PluginVelocity, PluginVolume, envelopePoint, envelopeRange } from '../model/instrument.mjs';
@@ -13,12 +14,17 @@ import { Quirk } from '../model/quirk.mjs';
 
 // What OpenMPT adds behind an XM, IT or MPTM file: properties of the instruments and of the song.
 
+// The most parts of one list that are read, known or not: OpenMPT writes about forty names, each once.
+// The rest of a longer list stays in the file as one piece.
+export const openMptExtensionsMostParts = 1024;
+
 // Reads both lists, when they are there.
 export function openMptExtensionsRead(r, d) {
   let b = r.file;
   if (b.is(r.end, 'XTPM')) {
     let at = r.end + 4;
-    while (b.left(at, 6) === 6 && !b.is(at, 'STPM') && !b.is(at, '228\u0004')) {
+    for (let parts = 0; parts < openMptExtensionsMostParts && b.left(at, 6) === 6 && !b.is(at, 'STPM') && !b.is(at, '228\u0004'); parts++) {
+      checkToken(r.token);
       let id = b.ascii(at, 4);
       let size = b.u16(at + 4);
       let total = size * d.instruments.length, from = at + 6;
@@ -43,7 +49,8 @@ export function openMptExtensionsRead(r, d) {
 
   // the list of behaviours is not written when none is on
   d.profile = ({ ...d.profile, quirks: profilesFromBits([]) });
-  while (b.left(p, 6) === 6 && !b.is(p, '228\u0004')) {
+  for (let parts = 0; parts < openMptExtensionsMostParts && b.left(p, 6) === 6 && !b.is(p, '228\u0004'); parts++) {
+    checkToken(r.token);
     let id = b.ascii(p, 4);
     let size = b.u16(p + 4);
     if (!openMptExtensionsIsName(id) || b.left(p + 6, size) < size) break;

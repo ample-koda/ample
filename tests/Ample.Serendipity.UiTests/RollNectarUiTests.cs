@@ -10,7 +10,7 @@ namespace Ample.Serendipity.UiTests;
 /// <summary>The piano roll with a real mouse and keyboard: a note over the bar line, the wipe, the copy with Shift, the snap button and the question over chords.</summary>
 public sealed class RollNectarUiTests
 {
-    private const double KeysWidth = 56, RulerHeight = 22, RowHeight = 12, PixelsPerBeat = 40;
+    private const double KeysWidth = 68, RulerHeight = 22, RowHeight = 16, PixelsPerBeat = 40;
     private static readonly double[] Thirds = [4.1, 4.5, 4.8];   // a place inside each third of the first beat of bar 2
 
     private const string Song = "composition \"nectar roll\" { ample 4  tempo 120  master-seed 3 }\n\n"
@@ -45,7 +45,7 @@ public sealed class RollNectarUiTests
     private static Point Spot(AutomationElement roll, double beat, int pitch, int middle = 66)
     {
         Rectangle r = roll.BoundingRectangle;
-        double scale = 1, laneHeight = 112, grid = r.Height - RulerHeight - laneHeight;
+        double scale = 1, laneHeight = 80, grid = r.Height - RulerHeight - laneHeight;
         double y = RulerHeight + ((127 - pitch) * RowHeight) - (((127 - middle) * RowHeight) - (grid / 2)) + (RowHeight / 2);
         return new Point((int)(r.Left + ((KeysWidth + (beat * PixelsPerBeat)) * scale)), (int)(r.Top + (y * scale)));
     }
@@ -95,7 +95,7 @@ public sealed class RollNectarUiTests
         AutomationElement roll = Roll(studio, "tune");
         studio.WhileHeld(VirtualKeyShort.SHIFT, () =>
         {
-            studio.Click(Spot(roll, 0.4, 66), MouseButton.Left);
+            studio.Click(Spot(roll, 0.65, 66), MouseButton.Left);   // not where the drag starts: that would be a double click, which opens the window of the note
             studio.Drag(Spot(roll, 0.4, 66), Spot(roll, 1.4, 68));
         });
         Saved(studio, "tune", With("1:0:1:66:96 1:1:1:68:96 1:2:1:66:96"));

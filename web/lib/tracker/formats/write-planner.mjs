@@ -63,24 +63,26 @@ export function writePlannerMake(module, options, spoil, token) {
   let rules = FlavourRules.of(options.target, flavour);
   if (rules === null) {
     losses.refuse(`${FormatRules.of(options.target).name} has no flavour ${flavour}.`, TrackerPlaceK.None);
-    return writePlannerFinish(module, options.target, flavour, losses, []);
+    return writePlannerFinish(module, options, flavour, losses, []);
   }
 
   if (auto && own && options.sequence === 0 && spoil < 0 && writePlannerIsUnedited(module, token)) {
-    return writePlannerFinish(module, options.target, flavour, losses, module.original.slice());
+    let kept = module.original.slice();
+    let id = writePlannerPlanId(module, options, flavour, [], true);
+    return new WrittenFile(trackerWritePlan(options.target, flavour, [], [], kept.length, id), kept);
   }
   if (!own) source = FormatConversion.convert(module, rules.profile, losses, token);
   let fitted = TargetFit.fit(module, source, rules, options.sequence, losses, token);
-  if (losses.refusals.length > 0) return writePlannerFinish(module, options.target, flavour, losses, []);
+  if (losses.refusals.length > 0) return writePlannerFinish(module, options, flavour, losses, []);
   let bytes = (options.target === TrackerFormat.Mod ? modWriterWrite(fitted.module)
     : options.target === TrackerFormat.S3m ? s3mWriterWrite(fitted.module, losses,
     token) : options.target === TrackerFormat.Xm ? xmWriterWrite(fitted.module, fitted.owned, rules, losses,
     token) : itWriterWrite(fitted.module, rules, losses, token));
-  if (losses.refusals.length > 0) return writePlannerFinish(module, options.target, flavour, losses, []);
+  if (losses.refusals.length > 0) return writePlannerFinish(module, options, flavour, losses, []);
   if (spoil >= 0) bytes[spoil] = ((bytes[spoil] ^ 1) & 255);
   let wrong = writePlannerCheck(fitted.module, bytes, `${FormatRules.of(options.target).name} (${flavour})`, losses, token);
-  return wrong === null ? writePlannerFinish(module, options.target, flavour, losses, bytes) : writePlannerFailed(module,
-    options.target, flavour, losses, wrong);
+  return wrong === null ? writePlannerFinish(module, options, flavour, losses, bytes) : writePlannerFailed(module,
+    options, flavour, losses, wrong);
 }
 
 export function writePlannerLimits() { return trackerLimits({ maxFileBytes: 1 * 2 ** 31, maxSampleBytes: 1 * 2 ** 31,
@@ -115,18 +117,22 @@ export function writePlannerCheck(meant, bytes, dialect, losses, token) {
     `The written file is not the song: ${found[0].what}${more}. This is an error in AMPLE, and no file is made.`, found[0].place);
 }
 
-export function writePlannerFailed(module, target, flavour, losses, wrong) { return new WrittenFile(trackerWritePlan(target, flavour,
-  losses.losses(), [wrong], 0, writePlannerPlanId(module, target, flavour, losses.losses())), []); }
-
-export function writePlannerFinish(module, target, flavour, losses, bytes) {
-  let lost = losses.losses();
-  return new WrittenFile(trackerWritePlan(target, flavour, lost, losses.refusals, bytes.length, writePlannerPlanId(module, target,
-    flavour, lost)), bytes);
+export function writePlannerFailed(module, options, flavour, losses, wrong) {
+  let lost = losses.losses(), id = writePlannerPlanId(module, options, flavour, lost, false);
+  return new WrittenFile(trackerWritePlan(options.target, flavour, lost, [wrong], 0, id), []);
 }
 
-// The same song, format and losses give the same name, so that a person accepts what is written.
-export function writePlannerPlanId(module, target, flavour, losses) {
-  let text = `${moduleFactsContentHash(module)}\n${FormatRules.of(target).name}\n${flavour}\n`;
+export function writePlannerFinish(module, options, flavour, losses, bytes) {
+  let lost = losses.losses();
+  return new WrittenFile(trackerWritePlan(options.target, flavour, lost, losses.refusals, bytes.length,
+    writePlannerPlanId(module, options, flavour, lost, false)), bytes);
+}
+
+// The same song, format, sequence and losses give the same name, so that a person accepts what is written. Two sequences of one song can
+// lose the same, and the untouched file is another one than a file that is written again.
+export function writePlannerPlanId(module, options, flavour, losses, untouched) {
+  let text = `${moduleFactsContentHash(module)}\n${FormatRules.of(options.target).name}\n${flavour}\n`;
+  text += `sequence ${numText(options.sequence)}\n${(untouched ? 'untouched' : 'written')}\n`;
   for (const l of losses) text += `${l.what}\n${numText(l.count)}\n${(l.changesSound ? 'sound' : '')}\n`;
   return hashingOfText(text).slice(0, 16);
 }

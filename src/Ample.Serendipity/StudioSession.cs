@@ -1,4 +1,6 @@
+using System.Collections.Concurrent;
 using System.IO;
+using System.Runtime.ExceptionServices;
 using Ample.Audio.IO;
 using Ample.Docs;
 using Ample.Engine.Engine;
@@ -76,6 +78,7 @@ public sealed partial class StudioSession : IDisposable, IFuseProject
     {
         projectRoot = Path.GetFullPath(projectRoot);
         Directory.CreateDirectory(projectRoot);
+        Ample.Storage.Takes.StorageFolders.EnsureOwn(projectRoot);   // a project that exists is not opened through ProjectStore here (finding 185)
         bool isNew = !File.Exists(Path.Combine(projectRoot, ProjectLayout.AmpleFolder, ProjectLayout.ProjectFile));
         if (isNew)
         {
@@ -106,9 +109,23 @@ public sealed partial class StudioSession : IDisposable, IFuseProject
     public async Task SaveFileAsync(string fullPath, string text, CancellationToken cancellationToken = default)
     {
         RefuseInRevision();
-        await WriteThroughJournalAsync(ProjectRoot, fullPath, text, cancellationToken).ConfigureAwait(false);
+        string? inFile = null;
+        Writes.Begin(fullPath);
+        try
+        {
+            await WriteThroughJournalAsync(ProjectRoot, fullPath, text, cancellationToken).ConfigureAwait(false);
+            inFile = text;
+        }
+        finally
+        {
+            Writes.End(fullPath, inFile);
+        }
+
         if (Upstream is { } push) await push(fullPath, text, cancellationToken).ConfigureAwait(false);   // W41: the mirror of a server saves there too
     }
+
+    /// <summary>Gets what the Studio itself wrote to the files, so that its own save is not taken for the work of another program (M13).</summary>
+    public DiskWrites Writes { get; } = new();
 
     /// <summary>Gets or sets where a saved file also goes (W41, Z95): for the mirror of a remote AMPLE the server's document API
     /// (<see cref="Remote.RemoteDocuments.SaveAsync"/>); null for a local project. A failure there fails the save (the person sees it).</summary>
@@ -232,7 +249,9 @@ public sealed partial class StudioSession : IDisposable, IFuseProject
     private async Task WriteThroughJournalAsync(string projectRoot, string fullPath, string text, CancellationToken cancellationToken)
     {
         using IDisposable slot = await LockProjectAsync(cancellationToken).ConfigureAwait(false);
+        bool changed = !HoldsNow(fullPath, text);
         await WriteFileThroughJournalAsync(projectRoot, fullPath, text, cancellationToken).ConfigureAwait(false);
+        Wrote(fullPath, changed);
     }
 
     // the write itself; the starter song of a new project goes through here before the session (and its slot) exists
@@ -308,6 +327,9 @@ public sealed partial class StudioSession : IDisposable, IFuseProject
 
     /// <summary>Gets or sets what a test holds a shared parse with: the text, and the token that ends it.</summary>
     internal Action<string, CancellationToken>? BeforeExpanded { get; set; }
+
+    /// <summary>Gets or sets what a test counts the parses of the song with: called on the thread that parses, before it starts.</summary>
+    internal Action? BeforeParse { get; set; }
 
     /// <summary>Gets how many wait for the shared parse now, for a test.</summary>
     internal int ExpandedWaiting
@@ -446,6 +468,7 @@ public sealed partial class StudioSession : IDisposable, IFuseProject
 
     private AmpleDocument Parse(string text, ComingComponents? coming, CancellationToken token)
     {
+        BeforeParse?.Invoke();
         // the components the song can see (its own, imported files, built-in ones it names) are block types too, so the board, the properties and an added
         // instance know them
         using Ample.Engine.Modules.ModuleService modules = Modules(noteCache: true);
@@ -478,7 +501,7 @@ public sealed partial class StudioSession : IDisposable, IFuseProject
         try
         {
             return AmpleMigration.ChoiceDiffs(text, Spec, components.Count > 0 ? components : null, Ample.Audio.Engine.SetShifts.Resolver(ProjectRoot),
-                Ample.Audio.Engine.SequencerBends.Resolver(ProjectRoot));
+                Ample.Audio.Engine.SequencerBends.Resolver(ProjectRoot), Ample.Audio.Engine.SfzOffsets.Resolver(ProjectRoot));
         }
         catch (Exception ex) when (ex is InvalidOperationException or Ample.Core.Abstractions.AmpleException)
         {
@@ -501,7 +524,8 @@ public sealed partial class StudioSession : IDisposable, IFuseProject
         try
         {
             return AmpleMigration.Plan(text, Spec, components: components.Count > 0 ? components : null, setShift: Ample.Audio.Engine.SetShifts.Resolver(ProjectRoot),
-                newSound: b => blocks.Contains(b.Name), sequenceBends: Ample.Audio.Engine.SequencerBends.Resolver(ProjectRoot)).Text;
+                newSound: b => blocks.Contains(b.Name), sequenceBends: Ample.Audio.Engine.SequencerBends.Resolver(ProjectRoot),
+                sfzOffsets: Ample.Audio.Engine.SfzOffsets.Resolver(ProjectRoot)).Text;
         }
         catch (Exception ex) when (ex is InvalidOperationException or Ample.Core.Abstractions.AmpleException)
         {
@@ -695,7 +719,7 @@ public sealed partial class StudioSession : IDisposable, IFuseProject
     /// <param name="cancellationToken">Cancels the build.</param>
     /// <param name="states">Gets the build state of every block while it runs and when it ends (the cards of the board show it); null for none.</param>
     /// <param name="run">Gets the lines of the build log and its progress; null for none.</param>
-    public async Task<BuildOutcome> BuildAsync(string songPath, string text, CancellationToken cancellationToken = default, BlockBuildStates? states = null, BuildRun? run = null)
+    public async Task<BuildOutcome> BuildAsync(string songPath, string text, CancellationToken cancellationToken = default, BlockBuildRun? states = null, BuildRun? run = null)
     {
         if (ReadOnly) return new BuildOutcome(null, LookOnlyRefusal);
         string? song = InProject(songPath);
@@ -706,6 +730,12 @@ public sealed partial class StudioSession : IDisposable, IFuseProject
         }
 
         using IDisposable lease = buildLifetime.Acquire();
+        if (await Sequences.SettleAsync(cancellationToken).ConfigureAwait(false) is { } unwritten)
+        {
+            run?.Fail("Not built: " + unwritten);
+            return new BuildOutcome(null, "Not built: " + unwritten);
+        }
+
         IDisposable share = await buildGate.SharedAsync(cancellationToken).ConfigureAwait(false);
         try
         {
@@ -784,6 +814,11 @@ public sealed partial class StudioSession : IDisposable, IFuseProject
     {
         if (InProject(songPath) is null) return new SoundCheckResult(false, "The song is not inside the project folder.", [], null, 0);
         using IDisposable lease = buildLifetime.Acquire();
+        if (await Sequences.SettleAsync(cancellationToken).ConfigureAwait(false) is { } unwritten)
+        {
+            return new SoundCheckResult(false, unwritten, [], null, 0);
+        }
+
         IDisposable share = await buildGate.SharedAsync(cancellationToken).ConfigureAwait(false);
         try
         {
@@ -815,6 +850,7 @@ public sealed partial class StudioSession : IDisposable, IFuseProject
     public async Task<IReadOnlyList<(string Block, string Status, string? Message)>?> BuiltStatesAsync(string songPath, string text, CancellationToken cancellationToken = default)
     {
         if (InProject(songPath) is null) return null;
+        if (await Sequences.SettleAsync(cancellationToken).ConfigureAwait(false) is not null) return null;
         if (buildGate.TrySharedWhenIdle() is not { } share) return null;   // a build runs: it reports its own states
         try
         {
@@ -969,6 +1005,12 @@ public sealed partial class StudioSession : IDisposable, IFuseProject
         }
 
         using IDisposable lease = buildLifetime.Acquire();
+        if (await Sequences.SettleAsync(cancellationToken).ConfigureAwait(false) is { } unwritten)
+        {
+            run?.Fail("Not built: " + unwritten);
+            return (null, "Not built: " + unwritten);
+        }
+
         IDisposable share = await buildGate.SharedAsync(cancellationToken).ConfigureAwait(false);
         try
         {
@@ -1035,6 +1077,7 @@ public sealed partial class StudioSession : IDisposable, IFuseProject
     {
         if (InProject(songPath) is null) return null;
         using IDisposable lease = buildLifetime.Acquire();
+        if (await Sequences.SettleAsync(cancellationToken).ConfigureAwait(false) is not null) return null;
         IDisposable share = await buildGate.SharedAsync(cancellationToken).ConfigureAwait(false);
         try
         {
@@ -1078,6 +1121,7 @@ public sealed partial class StudioSession : IDisposable, IFuseProject
         ArgumentNullException.ThrowIfNull(notes);
         if (InProject(songPath) is null) return null;
         using IDisposable lease = buildLifetime.Acquire();
+        if (await Sequences.SettleAsync(cancellationToken).ConfigureAwait(false) is not null) return null;
         IDisposable share = await buildGate.SharedAsync(cancellationToken).ConfigureAwait(false);
         try
         {
@@ -1312,6 +1356,7 @@ public sealed partial class StudioSession : IDisposable, IFuseProject
         if (ReadOnly) return (null, 0, LookOnlyRefusal);
         if (InProject(songPath) is null) return (null, 0, "Not built: the song is not inside the project folder.");
         using IDisposable lease = buildLifetime.Acquire();
+        if (await Sequences.SettleAsync(cancellationToken).ConfigureAwait(false) is { } unwritten) return (null, 0, "Not built: " + unwritten);
         IDisposable share = await buildGate.SharedAsync(cancellationToken).ConfigureAwait(false);
         try
         {
@@ -1432,6 +1477,7 @@ public sealed partial class StudioSession : IDisposable, IFuseProject
         lock (controlCache) controlCache.Clear();
         lock (measureCache) measureCache.Clear();
         lock (fineCache) fineCache.Clear();
+        lock (envelopeCache) envelopeCache.Clear();
     }
 
     /// <summary>Gets how many takes have something kept in memory (waveforms, controls, measures, fine waveforms), for tests.</summary>
@@ -1444,6 +1490,7 @@ public sealed partial class StudioSession : IDisposable, IFuseProject
             lock (controlCache) n += controlCache.Count;
             lock (measureCache) n += measureCache.Count;
             lock (fineCache) n += fineCache.Count;
+            lock (envelopeCache) n += envelopeCache.Count;
             return n;
         }
     }
@@ -1474,20 +1521,46 @@ public sealed partial class StudioSession : IDisposable, IFuseProject
         return measured;
     }
 
-    /// <summary>Reads the level envelope of each lane of a built song (the song's takes stay in the take bank; this opens it again).</summary>
-    /// <param name="lanes">The lanes of <see cref="BuildOutcome.Lanes"/>.</param>
+    private readonly Dictionary<string, float[]> envelopeCache = new(StringComparer.Ordinal);
+
+    /// <summary>
+    /// Reads the level envelope of each lane of a built song (the song's takes stay in the take bank; this opens it again). A song has a lane for almost every block and each is
+    /// as long as the song, so a few are read beside each other, a take that was read before comes from memory, and each lane is given as soon as it is there.
+    /// </summary>
+    /// <param name="lanes">The lanes of <see cref="BuildOutcome.Lanes"/>, the ones that are in view first.</param>
     /// <param name="cancellationToken">Stops the read.</param>
+    /// <param name="each">Gets each lane when it is read, on the thread that read it; null for none.</param>
     /// <returns>The peaks per (mixer, lane).</returns>
-    public Dictionary<(string Mixer, int Index), float[]> LaneEnvelopes(IReadOnlyList<LaneSource> lanes, CancellationToken cancellationToken)
+    public Dictionary<(string Mixer, int Index), float[]> LaneEnvelopes(
+        IReadOnlyList<LaneSource> lanes, CancellationToken cancellationToken, Action<LaneSource, float[]>? each = null)
     {
         ArgumentNullException.ThrowIfNull(lanes);
-        Takebank bank = Takebank.Open(Fs, Clock, ProjectRoot);
         Dictionary<(string, int), float[]> result = [];
-        foreach (LaneSource lane in lanes)
+        ParallelOptions beside = new() { CancellationToken = cancellationToken, MaxDegreeOfParallelism = Math.Clamp(Environment.ProcessorCount / 4, 1, 4) };
+        try
         {
-            cancellationToken.ThrowIfCancellationRequested();
-            using Stream data = bank.OpenDataSeekable(lane.DataId, CreateScratch, cancellationToken);
-            result[(lane.Mixer, lane.Index)] = LaneLevels.Envelope(data, cancellationToken);
+            Parallel.ForEach(Partitioner.Create(lanes, EnumerablePartitionerOptions.NoBuffering), beside, lane =>
+            {
+                float[]? envelope;
+                lock (envelopeCache) envelopeCache.TryGetValue(lane.DataId, out envelope);
+                if (envelope is null)
+                {
+                    using Stream data = Takebank.Open(Fs, Clock, ProjectRoot).OpenDataSeekable(lane.DataId, CreateScratch, cancellationToken);
+                    envelope = LaneLevels.Envelope(data, cancellationToken);
+                    lock (envelopeCache)
+                    {
+                        if (envelopeCache.Count > 1024) envelopeCache.Clear();   // a long session: start again instead of growing
+                        if (!envelopeCache.TryAdd(lane.DataId, envelope)) envelope = envelopeCache[lane.DataId];   // another lane with the same take was first
+                    }
+                }
+
+                lock (result) result[(lane.Mixer, lane.Index)] = envelope;
+                each?.Invoke(lane, envelope);
+            });
+        }
+        catch (AggregateException ex) when (ex.InnerException is { } first)
+        {
+            ExceptionDispatchInfo.Throw(first);   // the callers know the faults of a read by their own type
         }
 
         return result;

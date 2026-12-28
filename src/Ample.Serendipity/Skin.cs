@@ -213,6 +213,12 @@ public static class Skin
     /// <param name="r">The rectangle.</param>
     public static void DrawInset(DrawingContext dc, Rect r)
     {
+        if (StudioMaterials.On)
+        {
+            StudioMaterials.Display(dc, r);
+            return;
+        }
+
         dc.DrawRoundedRectangle(InsetFill, new Pen(InsetEdge, 1), r, 5, 5);
         dc.DrawLine(InsetTop, new Point(r.Left + 4, r.Top + 1.5), new Point(r.Right - 4, r.Top + 1.5));
     }

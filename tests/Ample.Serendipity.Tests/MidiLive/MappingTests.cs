@@ -1,6 +1,6 @@
 using System.IO;
-using System.Windows;
 using System.Text.Json.Nodes;
+using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using Ample.Serendipity.Controls;
@@ -21,12 +21,14 @@ public sealed class MappingTests
         (Func<long> now, Action<string>? save, Action<string>? run) = (KnobLearn.Now, KnobLearn.Save, KnobLearn.RunCommand);
         Func<string, string>? device = KnobLearn.DeviceOf;
         Action? ensure = KnobLearn.EnsureMidiOn;
+        SongKnobs? song = KnobLearn.Song;
         (Func<bool>? isOn, Func<bool>? has, Func<string?, string, string?>? names) = (KnobLearn.MidiIsOn, KnobLearn.HasDevice, KnobLearn.NameOf);
         Rig rig = new();
         try
         {
             KnobLearn.DropKnobs();
             (KnobLearn.MidiIsOn, KnobLearn.HasDevice, KnobLearn.NameOf, KnobLearn.EnsureMidiOn) = (null, null, null, null);
+            KnobLearn.Song = null;   // a main window of a check before this one leaves its song here
             KnobLearn.Now = () => rig.Ms;
             KnobLearn.DeviceOf = port => port;
             KnobLearn.Save = text => rig.Saved = text;
@@ -43,6 +45,7 @@ public sealed class MappingTests
             KnobLearn.UseGlobal(null, null);
             KnobLearn.UseDevices([]);
             KnobLearn.Use(null);
+            KnobLearn.Song = song;
         }
     });
 

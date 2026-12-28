@@ -156,7 +156,11 @@ public sealed partial class CodeEditor : ContentControl
         InstallAssist();
         InstallBreakpoints();   // the breakpoint gutter, the waiting line of a Debug build and drops of project files (CodeEditor.Breakpoints.cs)
         InstallNoteLines();   // the gutter of the line actions, the note hints and the folded notes lines (CodeEditor.NoteLines.cs)
+        InstallSuggestions();
     }
+
+    /// <summary>Adds suggestions in the text of the editor. Does nothing where no part of the editor has them.</summary>
+    partial void InstallSuggestions();
 
     /// <summary>Raised after every change of the text (typing, undo, or a set of <see cref="Text"/>).</summary>
     public event EventHandler? TextChanged;
@@ -187,8 +191,8 @@ public sealed partial class CodeEditor : ContentControl
         Dispatcher.BeginInvoke(() => pendingStep = null, System.Windows.Threading.DispatcherPriority.Background);
     }
 
-    private TextBox findBox = new();
-    private TextBox replaceBox = new();
+    private FindField findBox = new();
+    private FindField replaceBox = new();
     private CheckBox caseBox = new();
     private TextBlock replaceCount = new();
     private Border replaceBar = new();
@@ -211,8 +215,8 @@ public sealed partial class CodeEditor : ContentControl
 
     private Border BuildReplaceBar()
     {
-        findBox = new TextBox { Width = 190, Margin = new Thickness(0, 0, 6, 0), ToolTip = "Find" };
-        replaceBox = new TextBox { Width = 190, Margin = new Thickness(0, 0, 6, 0), ToolTip = "Replace with" };
+        findBox = new FindField { Escaped = HideReplace, Width = 190, Margin = new Thickness(0, 0, 6, 0), ToolTip = "Find" };
+        replaceBox = new FindField { Escaped = HideReplace, Width = 190, Margin = new Thickness(0, 0, 6, 0), ToolTip = "Replace with" };
         caseBox = new CheckBox { Content = "Match case", VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 8, 0) };
         replaceCount = new TextBlock { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(8, 0, 0, 0), Opacity = 0.7 };
         System.Windows.Automation.AutomationProperties.SetName(findBox, "Find");
@@ -235,12 +239,10 @@ public sealed partial class CodeEditor : ContentControl
         findBox.KeyDown += (_, e) =>
         {
             if (e.Key == Key.Enter) { FindNextMatch(); e.Handled = true; }
-            else if (e.Key == Key.Escape) { HideReplace(); e.Handled = true; }
         };
         replaceBox.KeyDown += (_, e) =>
         {
             if (e.Key == Key.Enter) { ReplaceOne(); e.Handled = true; }
-            else if (e.Key == Key.Escape) { HideReplace(); e.Handled = true; }
         };
         replaceBar = new Border { Child = row, Visibility = Visibility.Collapsed, BorderThickness = new Thickness(0, 0, 0, 1) };
         replaceBar.SetResourceReference(Border.BackgroundProperty, "Chrome");

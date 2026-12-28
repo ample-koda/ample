@@ -219,7 +219,7 @@ public sealed partial class TrackerView
             GoToOrder(first);
             Start(PlayHereAsync());
         }));
-        menu.IsOpen = true;
+        ThingMenu.Open(menu, "plain");
     }
 
     private int OrderAt(object? source)

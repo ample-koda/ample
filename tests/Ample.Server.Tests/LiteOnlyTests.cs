@@ -41,7 +41,7 @@ public sealed class LiteOnlyTests : IAsyncLifetime, IDisposable
         {
         }
 
-        server = await AmpleServer.StartAsync(new ServerOptions(folder, FindAmpleRoot(), LibraryHome: home) { LiteOnly = true });
+        server = await AmpleServer.StartAsync(new ServerOptions(folder, FindAmpleRoot(), LibraryHome: home) { LiteOnly = true, LiteBuildsInProcess = true });
         http = new HttpClient(new HttpClientHandler { UseCookies = true }) { BaseAddress = new Uri(server.Url) };   // no token, no sign-in
     }
 
@@ -84,6 +84,7 @@ public sealed class LiteOnlyTests : IAsyncLifetime, IDisposable
         Assert.Contains("lite.js", await page.Content.ReadAsStringAsync(), StringComparison.Ordinal);
         Assert.Equal(HttpStatusCode.OK, (await http.GetAsync("/remix/")).StatusCode);
         Assert.Equal(HttpStatusCode.OK, (await http.GetAsync("/styles/tokens.css")).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await http.GetAsync("/styles/menu.css")).StatusCode);   // the right-click menus of the editor
     }
 
     [Theory]
@@ -124,6 +125,8 @@ public sealed class LiteOnlyTests : IAsyncLifetime, IDisposable
         }
 
         Assert.Contains("/lib/notes-model.mjs", seen);
+        Assert.Contains("/lib/menu-shell.mjs", seen);   // the editor menu of the Lite is the shell of the Studio
+        Assert.Contains("/lib/menu-plan.gen.mjs", seen);
     }
 
     [Fact]
@@ -360,6 +363,27 @@ public sealed class LiteOnlyTests : IAsyncLifetime, IDisposable
             Assert.Equal("result", last.GetProperty("t").GetString());
             Assert.True(last.GetProperty("result").GetProperty("ok").GetBoolean());
             Assert.True(File.Exists(Path.Combine(work, "out.wav")));
+        }
+        finally
+        {
+            Directory.Delete(work, true);
+        }
+    }
+
+    /// <summary>A cancelled build was killed at once, so nothing of it was in the block cache and the next build began again (2026-12-27).</summary>
+    [Fact]
+    public async Task A_worker_whose_input_ends_stops_without_an_answer_and_ends_by_itself()
+    {
+        using MemoryStream request = new();
+        await LiteWorker.WriteRequestAsync(request, "song.amplet", [new LiteFile("song.amplet", Encoding.UTF8.GetBytes(Song))], LiteLimits.Public, CancellationToken.None);
+        string work = Path.Combine(Path.GetTempPath(), "ample-worker-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(work);
+        try
+        {
+            using MemoryStream output = new();
+            await LiteWorker.RunAsync(new MemoryStream(request.ToArray()), output, FindAmpleRoot(), work, CancellationToken.None, stopAtEnd: true);
+            Assert.DoesNotContain("\"t\":\"result\"", Encoding.UTF8.GetString(output.ToArray()), StringComparison.Ordinal);
+            Assert.False(File.Exists(Path.Combine(work, "out.wav")));
         }
         finally
         {

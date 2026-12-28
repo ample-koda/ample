@@ -59,8 +59,8 @@ public sealed class StepEditorModelTests
         Assert.Equal(1, DrumPatternSet.SetBars(song, 1, 0)[1].Bars);
         Assert.Equal(["b"], DrumPatternSet.RemoveSection(song, 0).Select(s => s.Name));
         Assert.Equal("z", DrumPatternSet.SetSectionName(song, 0, "z")[0].Name);
-        Assert.Equal(["pattern", "v", "beat-A", "beat-B"], DrumPatternSet.SectionNames([new NamedPattern("v", "kick:x")]));
-        Assert.Equal(["pattern", "v"], DrumPatternSet.SectionNames([new NamedPattern("v", "D...")], builtIns: false));
+        Assert.Equal(["pattern", "v", "beat-A", "beat-B", "rest"], DrumPatternSet.SectionNames([new NamedPattern("v", "kick:x")]));
+        Assert.Equal(["pattern", "v", "rest"], DrumPatternSet.SectionNames([new NamedPattern("v", "D...")], builtIns: false));
     }
 
     [Fact]

@@ -81,7 +81,9 @@ public sealed class BoardPlayheadLayer : Canvas
         SetLeft(head, x - 1);
         SetTop(head, well.Y - 2);
         head.Height = well.Height + 4;
-        played.Visibility = head.Visibility = Visibility.Visible;
+        head.Visibility = Visibility.Visible;
+        board.SoloPart = fraction;
+        played.Visibility = BlockWaves.InRow ? Visibility.Visible : Visibility.Collapsed;   // the board colours a waveform behind the text itself
     }
 
     private static T Freeze<T>(T freezable)

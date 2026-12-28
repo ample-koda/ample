@@ -89,6 +89,21 @@ public sealed class ClipLevelCurvesTests
         }
     }
 
+    // #3229: the values run to bar 257 on the clock of the song, from the bar the clip starts in, not at the length of the first bar. 0.1 s is 15,360 values at 40 bpm and 3,072 at 200
+    [Theory]
+    [InlineData("tempo 200  tempo 40 at 2", 1, "random(0.1s, -12, -6, seed=3)", false)]
+    [InlineData("tempo 40  tempo 200 at 2", 1, "random(0.1s, -12, -6, seed=3)", true)]
+    [InlineData("tempo 40  tempo 200 at 257", 1, "random(0.1s, -12, -6, seed=3)", false)]
+    [InlineData("tempo 40  tempo 200 at 257", 257, "random(0.1s, -12, -6, seed=3)", true)]
+    [InlineData("tempo 200  tempo 40 at 2", 1, "walk(0.1, -12, -6, 2, seed=3)", false)]    // the first tenth of a bar is short, the song is long: more than 8192 of them
+    [InlineData("tempo 40", 1, "random(0.1s, -12, -6, seed=3)", false)]
+    [InlineData("tempo 200", 1, "random(0.1s, -12, -6, seed=3)", true)]
+    public void How_many_values_a_random_curve_has_is_counted_on_the_clock_of_the_song(string tempo, int bar, string curve, bool plays)
+    {
+        string song = Song($"  volume {curve}\n", Piano).Replace("tempo 100", tempo, StringComparison.Ordinal).Replace("tune at 1", $"tune at {bar}", StringComparison.Ordinal);
+        Assert.Equal(plays ? curve : "0", Param(Plan(song, asWritten: true).Text, "volume"));
+    }
+
     [Theory]
     [InlineData(Gm)]
     [InlineData(Synth)]    // its sections read the controllers, so it refused the text too

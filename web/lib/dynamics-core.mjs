@@ -43,15 +43,17 @@ export class GateCore {
     this.release = Math.max(1, Math.trunc(clamp(readNumber(params.release, 150), 5, 2000) * rate / 1000));
   }
 
-  process(ins, outs, from, to) {
-    if (this.legacy) { this.processWhole(ins, outs, from, to); return; }
+  /** keys: the channels of a connected key, which then decides instead of the sound itself (KeyInput), or null. */
+  process(ins, outs, from, to, keys = null) {
+    if (this.legacy) { this.processWhole(ins, outs, from, to, keys); return; }
     let { gain, envelope, open } = this;
     const c = this.curves;
     let { threshold, attack, hold, release } = this;
+    const heard = keys ?? ins;
     for (let i = from; i < to; i++) {
       if (c) ({ threshold, attack, hold, release } = this.valuesAt(i, threshold, attack, hold, release));
       let level = 0;
-      for (const channel of ins) level = Math.max(level, Math.abs(channel[i]));
+      for (let k = 0; k < heard.length; k++) level = Math.max(level, Math.abs(heard[k][i] ?? 0));
       envelope = followPeak(envelope, level, release);
       if (envelope > threshold) open = hold;
       else if (open > 0) open--;
@@ -75,17 +77,18 @@ export class GateCore {
   }
 
   // legacy: envelope and gain in whole steps with truncating division, so a small step is lost (the envelope stays above a quiet sound, the gate does not close)
-  processWhole(ins, outs, from, to) {
+  processWhole(ins, outs, from, to, keys = null) {
     const c = this.curves;
     let { attack, hold, release } = this, threshold = wholeThreshold(this.threshold), fall = Math.max(1, Math.trunc(release / 4));
     let envelope = Math.trunc(this.envelope), gain = Math.trunc(this.gain * 32768), { open } = this;
+    const heard = keys ?? ins;
     for (let i = from; i < to; i++) {
       if (c) {
         const v = this.valuesAt(i, threshold / 32768, attack, hold, release);
         threshold = wholeThreshold(v.threshold); attack = v.attack; hold = v.hold; release = v.release; fall = Math.max(1, Math.trunc(release / 4));
       }
       let level = 0;
-      for (const channel of ins) level = Math.max(level, Math.abs(Math.round(channel[i] * 32768)));
+      for (let k = 0; k < heard.length; k++) level = Math.max(level, Math.abs(Math.round((heard[k][i] ?? 0) * 32768)));
       envelope = level > envelope ? level : envelope - Math.trunc(envelope / fall);
       if (envelope > threshold) open = hold;
       else if (open > 0) open--;
@@ -194,13 +197,14 @@ export class LimiterCore {
   /** Samples between a sound going in and coming out. */
   get latency() { return this.look; }
 
-  process(ins, outs, from, to) {
+  process(ins, outs, from, to, keys = null) {
     const { look, capacity, queueIndex, queueValue, floorRing } = this, ceilingPcm = this.ceiling * 32768;
     while (this.delay.length < ins.length) this.delay.push(new Float64Array(look));
     let { head, tail, previous, floorSum } = this, i = this.index;
+    const heard = keys ?? ins;
     for (let n = from; n < to; n++, i++) {
       let level = 0;
-      for (const channel of ins) level = Math.max(level, Math.abs(step16(channel[n] * 32768)));
+      for (let k = 0; k < heard.length; k++) level = Math.max(level, Math.abs(step16((heard[k][n] ?? 0) * 32768)));
       const wanted = level > ceilingPcm ? (floatAll() ? ceilingPcm * 32768 / level : Math.floor(ceilingPcm * 32768 / level)) : 32768;
       previous = wanted < previous ? wanted : Math.min(wanted, previous + Math.max(1, floatAll() ? (32768 - previous) / this.release : Math.floor((32768 - previous) / this.release)));
       while (tail > head) {

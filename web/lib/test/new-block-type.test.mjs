@@ -8,7 +8,7 @@ const WEB = new URL('../../', import.meta.url), NEAR = 4;
 // the file, how many lines of it name the sequencer alone, and why the tracker does not belong there
 const ALONE = {
   'app/clientside-preview.js': [1, 'the branch of the sequencer; the tracker has its own a few lines further'],
-  'app/live-local.js': [1, 'the branch of the sequencer; the tracker has its own a few lines further'],
+  'app/live-local.js': [3, 'the branch of the sequencer, and its form on the clock of a song with later tempos; the tracker has its own a few lines further and plays that clock in the tracker host'],
   'app/panels.js': [1, 'the button of the sequencer; that of the tracker comes next'],
   'app/performance-view.js': [1, 'the patterns of a sequence; those of a tracker come next'],
   'app/pattern-player.js': [1, 'PAT plays one pattern of a sequence; a tracker plays from its own window'],
@@ -17,14 +17,18 @@ const ALONE = {
   'app/roll-views.js': [1, 'the roll of a channel of a sequence; the notes of a tracker are cells'],
   'app/sequencer-gestures.js': [1, 'the gestures of the editor of the sequencer'],
   'app/sequencer.js': [6, 'the editor of the sequencer itself'],
-  'lib/ample-steps.mjs': [3, 'old readings and the math word: a tracker is ample 4 only and always exact'],
+  'lib/ample-steps.mjs': [5, 'old readings and the math word: a tracker is ample 4 only, always exact, and plays no SFZ file'],
   'lib/block-activity.mjs': [1, 'the tracker is with the instruments of the same table'],
+  'lib/clock-instruments.mjs': [1, 'the sequencer on the clock of a song with later tempos or meters; the tracker is made on that clock by the tracker host (plan/tracker/LIVE-TEMPO.md)'],
+  'lib/clock-preview.mjs': [2, 'the sequencer on the clock of a song with later tempos or meters, and the level of its tones; the tracker is made on that clock by the tracker host'],
   'lib/clientside-sequencer.mjs': [1, 'the renderer of the sequencer itself'],
+  'lib/dsp-song-render.mjs': [1, 'a conformance song of the sequencer, with the older words of its version; the tracker has its own vectors'],
   'lib/curve-parameters.mjs': [1, 'a generated table in alphabetical order; the tracker has its own row'],
   'lib/pattern-choice.mjs': [1, 'the blocks PAT plays; a tracker plays from its own window'],
   'lib/rack-model.mjs': [3, 'the channels of a sequence; a tracker is a row that opens its own window'],
   'lib/roll-target.mjs': [1, 'F7 on a sequencer opens its channel; the notes of a tracker are cells'],
   'lib/sequencer-lanes.mjs': [1, 'words of the text of a sequence'],
+  'lib/tempo-map-references.mjs': [6, 'the conformance songs of the sequencer on that clock; the tracker has its own vectors in the tracker host'],
   'lib/tied-bends.mjs': [1, 'the notes of a sequence; a tracker has slides, no tied notes'],
 };
 

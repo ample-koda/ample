@@ -8,6 +8,10 @@ import { S, reloadDoc } from './store.js';
 import { saveEverything } from './savecontrol.js';
 import { el, toast } from './ui.js';
 import { fileSize as mb } from '../lib/display-text.mjs';
+import { setSound } from './sound-source.js';
+
+/** An element that reads its sound at once; when it cannot be read the element says so by its own error event. */
+const withSound = (audio, address) => { setSound(audio, address).catch(() => {}); return audio; };
 
 const short = (sha) => (sha ? String(sha).replace('sha256:', '').slice(0, 8) : '');
 const say = (error) => toast(`${error.code ? `${error.code}: ` : ''}${error.message || error}`);
@@ -129,9 +133,10 @@ export function openExportDialog() {
   body.append(aside, main);
   foot.append(exportButton, el('button', { type: 'button', textContent: 'Close', onclick: () => box.close() }), el('span', { className: 'note', textContent: 'A package is made from the saved song only. Nothing in the project is changed.' }));
 
-  let loadSeq = 0;
+  let loadSeq = 0, listenSeq = 0;
   async function load() {
     const seq = ++loadSeq;
+    listenSeq++;   // a listening test that is still made is not for these choices
     state.flacApproval = null;
     if (state.mode !== 'derived') { state.flac = false; flacOption.querySelector('input').checked = false; }
     flacOption.style.display = state.mode === 'derived' ? '' : 'none';
@@ -164,11 +169,16 @@ export function openExportDialog() {
   }
 
   async function listenTest() {
+    const seq = ++listenSeq;
     exportButton.disabled = true;
     result.replaceChildren(el('p', { className: 'tx-busy', textContent: 'Rendering the result twice, with the original audio inputs and with the audio inputs that went through FLAC...' }));
     try {
       const t = await api.post('/api/tx/flac/preview', { path: S.path, wholeSets: state.whole });
-      const player = (label, which) => el('div', { className: 'tx-listen' }, [el('b', { textContent: label }), el('audio', { controls: true, preload: 'metadata', id: `tx-flac-${which}`, src: `/api/tx/flac/audio?id=${t.id}&which=${which}` })]);
+      if (seq !== listenSeq) return;
+      const player = (label, which) => el('div', { className: 'tx-listen' }, [
+        el('b', { textContent: label }),
+        withSound(el('audio', { controls: true, preload: 'metadata', id: `tx-flac-${which}` }), `/api/tx/flac/audio?id=${t.id}&which=${which}`),
+      ]);
       const lossy = t.stems.filter((x) => x.supported && !x.identicalFile);
       result.replaceChildren(el('div', { className: 'tx-flac', id: 'tx-flac-test' }, [
         el('b', { textContent: t.mastersIdentical ? 'The two results are byte for byte the same' : 'The two results are not byte for byte the same: listen' }),
@@ -176,7 +186,13 @@ export function openExportDialog() {
         player('Before (WAV)', 'before'), player('After (FLAC)', 'after'),
         el('div', { className: 'tx-buttons' }, [el('button', { id: 'tx-flac-approve', type: 'button', className: 'primary', textContent: 'I listened: use FLAC and write the package', onclick: async () => { await api.post('/api/tx/flac/approve', { id: t.id }); state.flacApproval = t.id; await doExport(); } }), el('button', { type: 'button', textContent: 'No, keep WAV', onclick: () => { state.flac = false; flacOption.querySelector('input').checked = false; result.textContent = ''; load(); } })]),
       ]));
-    } catch (error) { result.replaceChildren(el('div', { className: 'tx-error' }, [el('b', { textContent: 'The listening test did not finish' }), el('p', { textContent: `${error.code ? `${error.code}: ` : ''}${error.message}` })])); exportButton.disabled = false; }
+    } catch (error) {
+      if (seq !== listenSeq) return;
+      const why = `${error.code ? `${error.code}: ` : ''}${error.message}`;
+      result.replaceChildren(el('div', { className: 'tx-error' }, [
+        el('b', { textContent: 'The listening test did not finish' }), el('p', { textContent: why })]));
+      exportButton.disabled = false;
+    }
   }
 
   exportButton.onclick = async () => {
@@ -269,7 +285,7 @@ export async function openPackageViewer(path) {
   const area = el('div', { className: 'tx-pane' });
   const master = info.masterAvailable ? el('div', { className: 'tx-master', id: 'tx-master' }, [
     el('b', { textContent: 'Final master preview' }),
-    el('audio', { controls: true, preload: 'metadata', src: `/api/tx/master?path=${encodeURIComponent(path)}`, id: 'tx-master-audio' }),
+    withSound(el('audio', { controls: true, preload: 'metadata', id: 'tx-master-audio' }), `/api/tx/master?path=${encodeURIComponent(path)}`),
     el('small', { textContent: `${info.master.durationSeconds} s · ${info.master.sampleRate} Hz · ${info.master.channelLayout} · ${info.master.bitDepth} bit · rendered ${info.master.renderedAt?.slice(0, 19).replace('T', ' ')} from the saved state of this package. It plays straight from the package; nothing is built.` }),
   ]) : el('p', { className: 'tx-hint', textContent: 'This package has no master preview (it was made without one). Import it and build to hear it.' });
   const sourceFiles = info.entries.filter((e) => e.role === 'source').length;
@@ -297,10 +313,38 @@ export async function openPackageViewer(path) {
 
 // ---- import ----
 
+/** At the start of a project: an import that stopped halfway is finished or taken back, and the person chooses which. */
+export async function askStoppedImports() {
+  const { pending } = await api.get('/api/tx/import/pending');
+  if (!pending.length) return;
+  const { box, body, foot } = dialogBox('An import stopped halfway', 'tx-stopped-dialog');
+  const row = (p) => {
+    const line = el('div', { className: 'tx-warn', 'data-import': p.id });
+    const resolve = async (choice) => {
+      try {
+        await api.post('/api/tx/import/resolve', { id: p.id, choice });
+        line.replaceChildren(el('p', { textContent: choice === 'finish' ? `${p.song} is imported.` : `The import of ${p.song} was taken back.` }));
+        await refreshFiles();
+      } catch (error) { say(error); }
+    };
+    line.append(
+      el('b', { textContent: `${p.package || 'A package'}: ${p.song}` }),
+      el('p', { textContent: p.canFinish ? 'All its files are still there, so it can be finished.' : 'It cannot be finished any more: a file of it is gone, or its place has another file now.' }),
+      el('div', { className: 'tx-buttons' }, [
+        el('button', { type: 'button', className: 'primary', textContent: 'Finish the import', disabled: !p.canFinish, onclick: () => resolve('finish') }),
+        el('button', { type: 'button', textContent: 'Take it back',
+          title: 'Removes the files this import put in the project; a file you changed since stays', onclick: () => resolve('take-back') })]));
+    return line;
+  };
+  body.append(el('p', { className: 'tx-lead', textContent: 'AMPLE stopped while a package was imported. Nothing happens until you choose.' }), ...pending.map(row));
+  foot.append(el('button', { type: 'button', textContent: 'Later', onclick: () => box.close() }));
+}
+
 export function openImportDialog(path) {
   const { box, body, foot } = dialogBox('Import a package', 'tx-import-dialog');
-  const state = { newFolder: `${S.project?.folder || ''}-imported`, embedded: false, projectName: '', overrides: {} };
+  const state = { newFolder: `${S.project?.folder || ''}-imported`, embedded: false, projectName: '', overrides: {}, samplesFolder: null };
   const plan = el('div', { id: 'tx-plan' });
+  const place = el('div', { id: 'tx-samples' });   // the question where the samples go, once the package turns out to have some; it stays when an answer is refused
   const result = el('div', { id: 'tx-import-result' });
   const folder = el('input', { id: 'tx-new-folder', type: 'text', value: state.newFolder, 'aria-label': 'Folder of the new project', oninput: (e) => { state.newFolder = e.target.value.trim(); } });
   const embedded = el('input', { id: 'tx-prefer-embedded', type: 'checkbox', onchange: (e) => { state.embedded = e.target.checked; load(); } });
@@ -309,12 +353,25 @@ export function openImportDialog(path) {
   body.append(
     el('p', { className: 'tx-lead', textContent: `${path} is only read. Nothing is written until you choose below, and nothing that exists is overwritten.` }),
     el('label', { className: 'tx-opt wide' }, [embedded, el('span', {}, [el('b', { textContent: 'Use the files in the package' }), el('small', { textContent: 'Even when an installed pack has the same content.' })])]),
-    plan, section('Folder for "Create new project from package"', folder), result);
+    place, plan, section('Folder for "Create new project from package"', folder), result);
 
-  let current = null;
+  let current = null, asked = 0;
+  const choices = () => ({ preferEmbedded: state.embedded, overrides: state.overrides, samplesFolder: state.samplesFolder || undefined });
   async function load() {
+    const mine = ++asked;
+    for (const b of buttons.querySelectorAll('button:not(#tx-cancel)')) b.disabled = true;   // what is imported is what the plan on the screen says
     plan.replaceChildren(el('p', { className: 'tx-busy', textContent: 'Comparing the package with this AMPLE and with the files of the project...' }));
-    try { current = await api.post('/api/tx/import/plan', { path, mode: 'anyway', preferEmbedded: state.embedded, overrides: state.overrides }); } catch (error) { plan.replaceChildren(el('div', { className: 'tx-error' }, [el('b', { textContent: 'The package cannot be read' }), el('p', { textContent: error.message })])); return; }
+    try {
+      const got = await api.post('/api/tx/import/plan', { path, mode: 'anyway', ...choices() });
+      if (mine !== asked) return;
+      current = got;
+    } catch (error) {
+      if (mine !== asked) return;
+      const what = state.samplesFolder ? 'The samples cannot go there' : 'The package cannot be read';
+      plan.replaceChildren(el('div', { className: 'tx-error' }, [el('b', { textContent: what }), el('p', { textContent: error.message })]));
+      return;
+    }
+    if (current.samples?.count && !place.firstChild) place.append(askSamples(current.samples, state, load));
     plan.replaceChildren(...renderPlan(current, (file, value) => { state.overrides[file] = value; load(); }));
     drawButtons();
   }
@@ -322,10 +379,14 @@ export function openImportDialog(path) {
   const apply = async (mode) => {
     result.replaceChildren(el('p', { className: 'tx-busy', textContent: 'Importing...' }));
     try {
-      const r = await api.post('/api/tx/import/apply', { path, mode, newFolder: mode === 'new-project' ? state.newFolder : undefined, preferEmbedded: state.embedded, projectName: state.projectName || undefined, overrides: state.overrides });
+      const newFolder = mode === 'new-project' ? state.newFolder : undefined;
+      const r = await api.post('/api/tx/import/apply', { path, mode, newFolder, projectName: state.projectName || undefined, ...choices() });
       result.replaceChildren(el('div', { className: 'tx-done', id: 'tx-imported' }, [
         el('b', { textContent: r.newProject ? 'A new project was made' : 'Imported into this project' }),
-        facts([['Project', r.project], ['Song', r.song], ['Files written', r.writtenCount], ['Relinked by SHA-256', r.relinked.length], ['Identical, already there', r.identicalAlreadyThere], ...(r.flacDifferingFromOriginal?.length ? [['FLAC audio that differs from the original', r.flacDifferingFromOriginal.join(', ')]] : []), ['Import record', r.record]]),
+        facts([['Project', r.project], ['Song', r.song], ['Files written', r.writtenCount], ['Relinked by SHA-256', r.relinked.length],
+          ['Identical, already there', r.identicalAlreadyThere], ...(r.kept.length ? [['Not used: the project keeps its own', r.kept.join(', ')]]
+          : []), ...(r.flacDifferingFromOriginal?.length ? [['FLAC audio that differs from the original', r.flacDifferingFromOriginal.join(', ')]]
+          : []), ['Import record', r.record]]),
         r.referenceChanges.length ? el('div', {}, [el('b', { textContent: 'Changed in the song' }), el('ul', {}, r.referenceChanges.map((c) => el('li', { textContent: `${c.from} → ${c.to}` })))]) : el('span'),
         r.differences.length ? el('div', { className: 'tx-warn' }, [el('b', { textContent: 'Differences that remain (kept in the import record)' }), el('ul', {}, r.differences.map((d) => el('li', { textContent: `${d.severity}: ${d.message}` })))]) : el('span'),
         r.newProject ? el('button', { type: 'button', className: 'primary', textContent: 'Open the new project', onclick: async () => { try { const o = await api.post('/api/projects/open', { folder: r.project }); window.open(o.url, '_blank'); } catch (error) { say(error); } } }) : el('button', { type: 'button', className: 'primary', textContent: 'Reload the project files', onclick: refreshFiles }),
@@ -349,12 +410,44 @@ export function openImportDialog(path) {
     };
     buttons.replaceChildren(
       el('button', { id: 'tx-new', type: 'button', className: 'primary', textContent: 'Create new project from package', title: 'A new project with a new identity; the package and this project are not changed', onclick: () => (remaining.length ? best() : apply('new-project')) }),
-      el('button', { id: 'tx-anyway', type: 'button', textContent: 'Import anyway', disabled: !o.anyway, title: o.anyway ? 'Use this environment as it is and keep a record of the differences' : 'A file of the package would overwrite a different file: choose Try to convert or a new project', onclick: () => apply('anyway') }),
+      el('button', { id: 'tx-anyway', type: 'button', textContent: 'Import anyway', disabled: !o.anyway, title: o.anyway
+        ? 'Use this environment as it is and keep a record of the differences'
+        : 'A file of the package gets another place, so the song has to change: choose Try to convert or a new project',
+        onclick: () => apply('anyway') }),
       el('button', { id: 'tx-convert', type: 'button', textContent: 'Try to convert', disabled: !o.convert, title: o.convert ? 'Apply the changes listed under "What would change in the song"' : 'There is nothing to convert: the package fits as it is', onclick: () => apply('convert') }),
       el('button', { id: 'tx-cancel', type: 'button', textContent: 'Do not import', onclick: () => box.close() }),
       el('span', { className: 'note', textContent: o.convert ? 'Try to convert applies only the listed changes.' : 'Nothing to convert: the package fits as it is.' }));
   }
   load();
+}
+
+// where the samples of a package go: the places the package gives them, or a folder of the person's choice; the plan below follows at once
+function askSamples(samples, state, load) {
+  const go = (folder) => {
+    if (folder === '') folder = name.value = samples.suggested;
+    state.samplesFolder = folder;
+    state.overrides = {};
+    load();
+  };
+  const radio = (value, checked, onchange) => el('input', { type: 'radio', name: 'tx-samples', value, checked, onchange });
+  const option = (input, title, text) => el('label', { className: 'tx-opt' }, [input, el('span', {}, [el('b', { textContent: title }), el('small', { textContent: text })])]);
+  const own = radio('folder', false, () => go(name.value.trim()));
+  const name = el('input', { id: 'tx-samples-folder', type: 'text', value: samples.suggested, 'aria-label': 'Folder for the samples',
+    onchange: () => { own.checked = true; go(name.value.trim()); } });
+  const has = `The package has ${plural(samples.count, 'sample', 'samples')} (${mb(samples.bytes)}).`;
+  return section('Where do the samples go?',
+    el('p', { className: 'tx-hint', textContent: `${has} A sample this project already has, with the same content, is used where it is.` }),
+    option(radio('package', true, () => go(null)), 'The same folders as in the package', 'The song stays as it is when those places are free.'),
+    option(own, 'A folder in this project', 'The song is changed to read its samples there.'), name);
+}
+
+// the lines of the song and its modules as they are and as they will be
+function changedLines(files) {
+  return el('div', { id: 'tx-changes' }, files.map((f) => el('details', { className: 'tx-change', open: true }, [
+    el('summary', { textContent: `${f.to}: ${plural(f.count, 'line changes', 'lines change')}` }),
+    ...f.lines.map((l) => el('div', { className: 'tx-line' }, [el('span', { textContent: String(l.line) }), el('del', { textContent: l.before }), el('ins', { textContent: l.after })])),
+    ...(f.count > f.lines.length ? [el('p', { className: 'tx-hint', textContent: `And ${f.count - f.lines.length} more.` })] : []),
+  ])));
 }
 
 function renderPlan(p, onOverride) {
@@ -367,9 +460,13 @@ function renderPlan(p, onOverride) {
     tile('Extracted', String(s.extract), mb(s.extractBytes)),
   ]));
   out.push(section('Compared with this AMPLE', p.differences.length ? el('ul', { className: 'tx-diffs', id: 'tx-differences' }, p.differences.map((d) => el('li', { className: d.severity }, [chip(d.severity, d.severity), el('span', { textContent: d.message }), el('small', { textContent: d.impact })]))) : el('p', { className: 'tx-hint', textContent: 'No differences found: the formats, block versions, renderers and plugins of the package are the ones of this AMPLE.' })));
-  if (p.conversions.length) out.push(section('What would change in the song (Try to convert)', el('ul', { id: 'tx-conversions' }, p.conversions.map((c) => el('li', { textContent: c.description })))));
+  if (p.changes?.length) out.push(section('What would change in the song (Try to convert)', changedLines(p.changes)));
+  else if (p.conversions.length) out.push(section('What would change in the song (Try to convert)',
+    el('ul', { id: 'tx-conversions' }, p.conversions.map((c) => el('li', { textContent: c.description })))));
   out.push(section(`Files (${p.assets.length})`, grid([{ label: 'File in the package', width: 'auto' }, { label: 'Stored original', width: '210px', title: 'The file name and path the package remembers' }, { label: 'What happens', width: '190px' }, { label: 'Where it will be', width: '270px', title: 'You can change the place of an extraction before anything is written' }, { label: 'SHA-256', width: '84px', cls: 'mono' }, { label: 'Size', width: '78px', cls: 'num' }], p.assets.map((a) => [a.path, `${a.originalName} · ${a.originalPath}`, actionLabel(a), a.action === 'extract' || a.action === 'relocate' ? el('input', { type: 'text', className: 'tx-dest', value: a.destination, title: a.destination, 'aria-label': `Where to extract ${a.path}`, onchange: (e) => onOverride(a.path, e.target.value.trim()) }) : a.action === 'pack-installed' ? a.originalPath : a.action === 'relink' ? a.foundAt : a.destination, short(a.sha256), mb(a.size)]), 'tx-files')));
   return out;
 }
 
-const actionLabel = (a) => ({ same: 'identical file already there', relink: 'relinked (same SHA-256 elsewhere)', 'pack-installed': 'relinked to the installed pack', extract: 'extracted', relocate: 'extracted elsewhere (place taken)' })[a.action] || a.action;
+const actionLabel = (a) => ({ same: 'identical file already there',
+  relink: 'relinked (same SHA-256 elsewhere)', 'pack-installed': 'relinked to the installed pack', extract: 'extracted',
+    relocate: 'extracted elsewhere (place taken)', kept: 'not used: the project keeps its own' })[a.action] || a.action;

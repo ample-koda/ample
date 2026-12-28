@@ -27,4 +27,15 @@ public sealed class StorageFoldersInfoTests
         Assert.Equal("Not on this computer", StorageFoldersInfo.State(Folder(exists: false)).Text);
         Assert.Equal("On this computer", StorageFoldersInfo.State(Folder()).Text);
     }
+
+    [Fact]
+    public void A_link_of_the_project_itself_is_used_or_not_and_never_replaced()
+    {
+        IReadOnlyList<StorageFoldersInfo.Answer> answers = StorageFoldersInfo.Answers(Folder(use: StorageFolders.Own));
+        Assert.Equal([StorageFolderUse.Project, StorageFolderUse.Accept], answers.Select(a => a.Use));
+        Assert.Contains("does not open", answers[0].Note, StringComparison.Ordinal);
+        Assert.Contains("made the link yourself", answers[1].Note, StringComparison.Ordinal);
+        Assert.False(StorageFoldersInfo.Answers(Folder(refused: "is a system folder", use: StorageFolders.Own))[1].Enabled);
+        Assert.Equal("The project's own folder", StorageFoldersInfo.Purpose(Folder(use: StorageFolders.Own)));
+    }
 }

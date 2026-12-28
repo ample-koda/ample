@@ -1,3 +1,6 @@
+using System.Windows;
+using System.Windows.Controls.Primitives;
+using System.Windows.Input;
 using Ample.Serendipity.Tracker;
 using Ample.Tracker;
 
@@ -295,6 +298,49 @@ public sealed class TrackerGridUiTests
         for (int i = 0; i < 50; i++) rig.View.Do("down");
         rig.Idle();
         Assert.InRange(rig.View.Controller.Grid.Row, 0, 15);
+    });
+
+    [Theory]
+    [InlineData("Play song")]
+    [InlineData("Play pattern")]
+    [InlineData("Play from here")]
+    [InlineData("Stop")]
+    [InlineData("Record")]
+    [InlineData("Follow")]
+    public void After_a_click_on_the_transport_the_note_keys_go_to_the_pattern_and_after_a_key_they_stay(string name) => TrackerStudioRig.File("tiny", rig =>
+    {
+        Window window = new() { Content = rig.View, Width = 900, Height = 600, ShowInTaskbar = false };
+        try
+        {
+            window.Show();
+            window.Activate();
+            ButtonBase button = TrackerStudioRig.Named<ButtonBase>(rig.View, name);
+            Assert.True(button.Focus());
+
+            // the end of a click with the mouse; the button took the focus at its begin
+            button.RaiseEvent(new MouseButtonEventArgs(Mouse.PrimaryDevice, Environment.TickCount, MouseButton.Left) { RoutedEvent = UIElement.MouseLeftButtonUpEvent });
+            Assert.Same(rig.View.Grid, Keyboard.FocusedElement);
+
+            // Space on a button is a click too, but whoever is there with the keyboard goes on from there
+            Assert.True(button.Focus());
+            int clicks = 0;
+            button.Click += (_, _) => clicks++;
+            foreach (RoutedEvent way in (RoutedEvent[])[Keyboard.KeyDownEvent, Keyboard.KeyUpEvent])
+            {
+                InputManager.Current.ProcessInput(new KeyEventArgs(Keyboard.PrimaryDevice, PresentationSource.FromVisual(button)!, Environment.TickCount, Key.Space)
+                {
+                    RoutedEvent = way,
+                });
+            }
+
+            Assert.Equal(1, clicks);
+            Assert.Same(button, Keyboard.FocusedElement);
+            rig.Idle();
+        }
+        finally
+        {
+            window.Close();
+        }
     });
 
     private static void Select(TrackerStudioRig rig, int from, int to, int channel, TrackerColumn column = TrackerColumn.Note)

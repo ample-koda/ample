@@ -24,7 +24,7 @@ internal static class TakeDatabase
         ["take_codec"] = 2,   // written by the takebank with its first take of more than two planes (TakeCodec)
     };
 
-    private const string Schema = """
+    internal const string Schema = """
         CREATE TABLE IF NOT EXISTS schema_parts (part TEXT PRIMARY KEY, version INTEGER NOT NULL);
         CREATE TABLE IF NOT EXISTS plans (
           plan_id TEXT PRIMARY KEY,
@@ -94,14 +94,30 @@ internal static class TakeDatabase
     // its connections are kept open between calls (a build of a big song opens one per take: about 0.9 s of Transcendence) until Release lets them go
     internal static SqliteConnection Open(string path, bool scratch)
     {
-        SqliteConnection connection = new(Connection(path, scratch));
-        connection.Open();
-        using SqliteCommand pragma = connection.CreateCommand();
-        pragma.CommandText = scratch
-            ? "PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000; PRAGMA synchronous = OFF;"
-            : "PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000;";
-        pragma.ExecuteNonQuery();
-        return connection;
+        // a scratch database is made by this process; its schema is looked at when the takebank is opened (Initialize), not for every take of a build
+        return Start(
+            new SqliteConnection(Connection(path, scratch)),
+            scratch ? "PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000; PRAGMA synchronous = OFF;" : "PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000;",
+            check: !scratch);
+    }
+
+    // trusted_schema off: an expression in the schema may only call functions that are harmless; check: nothing of a schema AMPLE did not make runs at all
+    private static SqliteConnection Start(SqliteConnection connection, string pragmas, bool check)
+    {
+        try
+        {
+            connection.Open();
+            using SqliteCommand pragma = connection.CreateCommand();
+            pragma.CommandText = "PRAGMA trusted_schema = OFF; " + pragmas;
+            pragma.ExecuteNonQuery();
+            if (check) SchemaGuard.Check(connection);
+            return connection;
+        }
+        catch
+        {
+            connection.Dispose();
+            throw;
+        }
     }
 
     // closes the kept connections of a scratch database, so its folder can be deleted
@@ -114,15 +130,10 @@ internal static class TakeDatabase
     private static string Connection(string path, bool scratch) =>
         new SqliteConnectionStringBuilder { DataSource = path, Pooling = scratch, Mode = SqliteOpenMode.ReadWriteCreate }.ToString();
 
-    internal static SqliteConnection OpenReadOnly(string path)
-    {
-        SqliteConnection connection = new(new SqliteConnectionStringBuilder { DataSource = path, Pooling = false, Mode = SqliteOpenMode.ReadOnly }.ToString());
-        connection.Open();
-        using SqliteCommand pragma = connection.CreateCommand();
-        pragma.CommandText = "PRAGMA query_only = ON; PRAGMA busy_timeout = 5000;";
-        pragma.ExecuteNonQuery();
-        return connection;
-    }
+    internal static SqliteConnection OpenReadOnly(string path) => Start(
+        new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = path, Pooling = false, Mode = SqliteOpenMode.ReadOnly }.ToString()),
+        "PRAGMA query_only = ON; PRAGMA busy_timeout = 5000;",
+        check: true);
 
     /// <summary>Refuses a database that a newer AMPLE wrote: a part of <c>schema_parts</c> with a newer version than <see cref="KnownParts"/> names, or a part
     /// it does not know. A database without the table yet (a new one) passes.</summary>
@@ -149,6 +160,7 @@ internal static class TakeDatabase
 
     internal static void Initialize(SqliteConnection connection)
     {
+        SchemaGuard.Check(connection);
         CheckParts(connection);
         using SqliteCommand wal = connection.CreateCommand();
         wal.CommandText = "PRAGMA journal_mode = WAL;";

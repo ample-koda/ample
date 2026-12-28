@@ -371,6 +371,8 @@ public sealed class UiNamesTests
                 // the transport bar, the menu of the mixer, the views and the window of the synth
                 CheckNames(session, "NectarTransportUiTests.cs", "lead", null, "lead", "Tempo", "Tempo in beats per minute", "Metronome", "Blocks", "Lanes",
                     "Arrangement", "Play this block", "Create automation clip", "Rename…");
+                // Koda belongs to the window
+                CheckNames(session, "KodaAimUiTests.cs", "lead", null, "Koda helper");
                 NoPanelNames("CardMeterUiTests.cs");
                 NoPanelNames("PulseQuickPlayUiTests.cs");
                 // a UI test file with a Song constant needs a CheckNames call above (its block, editor and names after an action differ per file, so

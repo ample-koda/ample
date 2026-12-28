@@ -2,6 +2,7 @@
 // master, a routing gutter, lanes and the transport. It reads the parsed song through web/lib/playlist-model.mjs and writes only through the commands every view uses
 // (playlist-actions.js). Switching it off, or never opening it, changes nothing. Plan: plan/playlist-view/. @ample:playlist
 import { $, el, showMenu, toast } from './ui.js';
+import { markThing, wireOnce } from '../lib/view-menu.mjs';
 import { api } from './api.js';
 import { barsFromStart, songBarAt, takeSecondsOf } from '../lib/take-bars.mjs';
 import { S, activeDoc, enterModule, flat, notify, readOnly, select, setModuleLevel, viewOf, sectionsOf } from './store.js';
@@ -13,7 +14,7 @@ import { openMidiNotesForBlock } from './midi-editors.js';
 import { addClipWave } from './wave-draw.js';
 import { download, drawPeaks, onPlayer, peaksOf, playerState, seekFraction, setLoopRegion, stop } from './player.js';
 import { previewSong } from './arrangement.js';
-import { drawSections, sectionMenu } from './view-sections.js';
+import { barOfRuler, drawSections, markSection } from './view-sections.js';
 import { sectionAt } from '../lib/view-sections.mjs';
 import { derivePlaylist } from '../lib/playlist-model.mjs';
 import { effectTypes, sourceTypes, targetsOf } from '../lib/playlist-edits.mjs';
@@ -48,6 +49,7 @@ import { asWav, undoAction } from './new-sound.js';
 import { uploadProjectFiles } from './filepicker.js';
 import { behaviour } from './workflow.js';
 import { parseSeq } from '../lib/seq-model.mjs';
+import { BANDS, FoldState, folds as foldsAt, many, matches, onMany, parts, shows, smallClips, soundsAt, useSounding } from '../lib/many-lines.mjs';
 
 export const playlistEnabled = playlistOn;
 export function setPlaylistEnabled(on) {
@@ -57,7 +59,7 @@ export function setPlaylistEnabled(on) {
 }
 
 // lengths: how long the clip of a line was that was touched last
-const view = { bw: 24, open: new Set(), folded: new Set(), routing: false, snap: 1, picked: new Set(), focus: null, clipboard: null, lengths: new Map() };
+const view = { bw: 24, open: new Set(), groups: new FoldState(), known: new Set(), search: '', soundingAt: null, routing: false, snap: 1, picked: new Set(), focus: null, clipboard: null, lengths: new Map() };
 let silent = new Map();   // the clips without a note (L015), by block and first bar
 let model = null, songBars = 16, axis = new BarAxis(null, 24), built = false, unlisten = null;
 const phone = () => matchMedia('(max-width: 700px)').matches;
@@ -188,6 +190,7 @@ export function renderPlaylist() {
   const startedAt = performance.now();
   const scroller = box.querySelector('.pl-scroll');
   const scroll = scroller ? { x: scroller.scrollLeft, y: scroller.scrollTop } : { x: 0, y: 0 };
+  wireOnce(box, ['playlist-clip', 'playlist-chain', 'playlist-line', 'sections'], { get readOnly() { return readOnly(); } });   // right click, Shift+F10, the menu key and a long press
   const giveBack = keepFocus(box, '.pl-clip');   // a clip that is moved with the arrows keeps them for the next step
   box.textContent = '';
   if (!S.doc) { box.append(el('p', { className: 'note', textContent: 'Open a song to see its lines.' })); return; }
@@ -206,15 +209,17 @@ export function renderPlaylist() {
   rows.addEventListener('pointerdown', wipe, true);
   rows.addEventListener('contextmenu', (e) => { if (wiped) { e.preventDefault(); e.stopPropagation(); } }, true);
   rows.append(tempoRow(), rulerRow(W));
-  for (const g of model.groups) {
+  followMany();
+  for (const g of shownGroups()) {
+    const seen = g.lines.map(lineOfId).filter((line) => line && showsLine(g.title, line));
+    if (!seen.length && (view.search || many.choice === 'sounding')) continue;
     rows.append(groupRow(g, W));
-    if (view.folded.has(g.title)) continue;
-    for (const id of g.lines) { const line = lineOfId(id); if (line) appendLine(rows, line, W); }
+    for (const line of seen) appendLine(rows, line, W);
   }
   for (const t of model.terminals) rows.append(blockRow(t, W, 'terminal'));   // the bus the lines play into, then what comes after it
   for (const t of model.tail) rows.append(blockRow(t.block, W, 'tail'));
   rows.append(masterRow(W));
-  if (model.loose.length) rows.append(...looseRows(W));
+  if (model.loose.some((l) => !l.reader)) rows.append(...looseRows(W));
   if (view.routing) rows.append(cables());
   emptyPlace(scrollEl, rows, W);
   box.append(minimap(scrollEl), scrollEl, dock());
@@ -223,7 +228,7 @@ export function renderPlaylist() {
   scrollEl.scrollTop = scroll.y;
   giveBack();
   if (!unlisten) {
-    const ends = [onStartBar(() => renderPlaylist()), onPlayer(updatePlayhead)];
+    const ends = [onStartBar(() => renderPlaylist()), onPlayer(updatePlayhead), onMany(() => { if (!telling) renderPlaylist(); })];
     unlisten = () => { for (const end of ends) end?.(); };   // both, or every time the Playlist is switched on again it would be drawn once more
   }
   updatePlayhead(playerState());
@@ -298,6 +303,7 @@ function toolbar() {
       return s;
     })()]),
   );
+  bar.append(searchField());
   if (behaviour('layout') === 'nectar') bar.append(button('Arrangement', 'Open the Arrangement view of the same song', async () => (await import('./panels.js')).setBottomTab('arr')));
   if (phone()) bar.append(el('span', { className: 'note', textContent: 'Read-only on a phone; edit in the Arrangement.' }));
   if (view.routing) bar.append(el('span', { className: 'note', textContent: 'Cables: solid is the route into a bus, dashed is a send or a sidechain key.' }));
@@ -395,16 +401,10 @@ function rulerRow(W) {
   const loop = el('div', { className: 'pl-loop', id: 'pl-loop' });
   const head = el('div', { className: 'pl-playhead', id: 'pl-playhead' });
   ruler.append(range, loop, head, ...[startMark((bar) => axis.x(bar))].filter(Boolean));
-  ruler.oncontextmenu = (e) => { e.preventDefault(); const bar = axis.barIn(e.clientX - ruler.getBoundingClientRect().left); sectionMenu(e, bar, sectionAt(sectionsOf(), bar)); };
+  markSection(ruler, (e) => barOfRuler(axis, ruler, e), (e) => sectionAt(sectionsOf(), barOfRuler(axis, ruler, e)));
   ruler.tabIndex = 0;
   ruler.setAttribute('role', 'group');
   ruler.setAttribute('aria-label', 'Ruler of the song in bars. The context menu key opens the menu for sections.');
-  ruler.onkeydown = (e) => {
-    if (e.key !== 'ContextMenu' && !(e.shiftKey && e.key === 'F10')) return;
-    e.preventDefault();
-    const r = ruler.getBoundingClientRect(), bar = S.range?.firstBar || 1;
-    sectionMenu({ clientX: r.left + axis.x(bar), clientY: r.bottom }, bar, sectionAt(sectionsOf(), bar));
-  };
   ruler.onpointerdown = (e) => {
     if (e.button !== 0) return;
     const rect = ruler.getBoundingClientRect();
@@ -438,26 +438,115 @@ function rulerRow(W) {
   return row;
 }
 
+// ---- a song with many lines (web/lib/many-lines.mjs): closed groups, blocks of 16, the search, only what sounds ----
+
+let telling = false;   // this view itself says what sounds: it is being drawn already
+const clipsOf = (line) => line.clips.map((c) => ({ start: c.at, length: c.length || songBars - c.at + 1 }));
+
+// before the rows are drawn: whether the song folds, and the group of a new sound opens
+function followMany() {
+  view.groups.folds = foldsAt(many.choice, model.lines.length, many.from);
+  const ids = model.lines.map((l) => l.id), added = new Set(ids.filter((id) => !view.known.has(id)));
+  if (view.groups.folds && added.size && added.size < ids.length) for (const g of shownGroups()) if (g.lines.some((id) => added.has(id))) view.groups.set(g.title, true);
+  view.known = new Set(ids);
+  readSounding(view.soundingAt === null ? 1 : view.soundingAt / 4);
+}
+
+// tells the mixer too which blocks have a clip at a bar; true when it is something else than before
+function readSounding(bar) {
+  view.soundingAt = Math.floor(bar * 4);
+  const lines = many.choice === 'sounding' ? model.lines.filter((l) => soundsAt(clipsOf(l), bar)) : null;
+  const blocks = lines && new Set(lines.flatMap(blocksOf));
+  const same = blocks === null ? many.sounding === null : many.sounding !== null && blocks.size === many.sounding.size && [...blocks].every((b) => many.sounding.has(b));
+  if (same) return false;
+  telling = true;
+  try { useSounding(blocks); } finally { telling = false; }
+  return true;
+}
+const blocksOf = (line) => [...line.chain, ...line.sources.map((s) => s.block)].filter(Boolean);
+
+// the groups as they are shown: while the lines are folded, lines that are in no group of the song stand in blocks
+function shownGroups() {
+  if (!view.groups.folds) return model.groups;
+  const own = new Map(), groupOf = new Map();
+  for (const g of model.groups.filter((x) => x.custom)) { if (!own.has(g.title)) own.set(g.title, g); for (const id of g.lines) if (!groupOf.has(id)) groupOf.set(id, g.title); }
+  let number = 0;
+  const lines = model.lines.map((l) => (groupOf.has(l.id) ? { group: groupOf.get(l.id), number: 0 } : { number: ++number }));
+  return parts(lines).map((p) => (p.block ? { title: p.title, custom: false, partial: false, block: true, lines: p.lines.map((i) => model.lines[i].id) } : own.get(p.title)));
+}
+
+function showsLine(title, line) {
+  const kept = view.focus === line.id || preview.solo.has(line.id);
+  const only = view.search ? matches(view.search, [line.name, ...blocksOf(line)]) : many.choice === 'sounding' ? kept || blocksOf(line).some((b) => many.sounding?.has(b)) : null;
+  return shows(view.groups.folds, view.groups.isOpen(title), kept, only);
+}
+
+// M or S of a group: all of its lines
+function groupMark(kind, lines) {
+  const set = kind === 'solo' ? preview.solo : preview.muted, all = lines.every((l) => set.has(l.id));
+  for (const line of lines) if (set.has(line.id) === all) togglePreview(kind, line.id);
+  renderPlaylist();
+}
+
+function groupKeys(g, lines) {
+  return [['mute', 'M', preview.muted], ['solo', 'S', preview.solo]].map(([kind, text, set]) => {
+    const on = lines.every((l) => set.has(l.id));
+    const key = el('button', { type: 'button', className: `pl-ms${on ? ' on' : ''}`, textContent: text, title: `${kind === 'mute' ? 'Mute' : 'Solo'} all lines of the group, in the preview only`,
+      'aria-label': `${kind === 'mute' ? 'Mute' : 'Solo'} group ${g.title}`, 'aria-pressed': String(on), onclick: (e) => { e.stopPropagation(); groupMark(kind, lines); } });
+    key.dataset.focusName = `${kind} group ${g.title}`;
+    return key;
+  });
+}
+
+const smallBars = (lines) => smallClips(lines.map(clipsOf)).map((c) => {
+  const left = axis.x(c.start);
+  return el('i', { className: 'pl-small', style: `left:${left}px;width:${Math.max(1, axis.x(c.start + c.length) - left - 0.5)}px;top:${(c.band * 100) / BANDS}%` });
+});
+
+// the field that finds a line by its name or by one of its blocks; Esc empties it
+function searchField() {
+  const find = el('input', { type: 'search', className: 'pl-find', value: view.search, placeholder: 'Find a line', 'aria-label': 'Find a line' });
+  find.dataset.focusName = 'find a line';
+  find.oninput = () => {
+    view.search = find.value.trim();
+    const [from, to] = [find.selectionStart, find.selectionEnd], typed = find.value;
+    renderPlaylist();
+    const next = document.querySelector('#b-playlist .pl-find');
+    if (next) { next.value = typed; next.focus(); next.setSelectionRange(from, to); }
+  };
+  find.onkeydown = (e) => { e.stopPropagation(); if (e.key === 'Escape' && find.value) { e.preventDefault(); find.value = ''; find.oninput(); } };
+  return find;
+}
+
 function groupRow(g, W) {
-  const folded = view.folded.has(g.title);
+  const folded = !view.groups.isOpen(g.title), lines = g.lines.map(lineOfId).filter(Boolean);
   const row = el('div', { className: 'pl-row pl-group' });
   const label = el('div', { className: 'pl-label', title: g.custom ? 'A group of the song (the same group as in Nodes)' : 'A group computed from the song' });
-  const tg = el('button', { type: 'button', className: 'pl-fold', textContent: folded ? '▸' : '▾', 'aria-expanded': String(!folded), 'aria-label': `${g.title}: ${folded ? 'show' : 'hide'} its lines`, onclick: () => { if (folded) view.folded.delete(g.title); else view.folded.add(g.title); renderPlaylist(); } });
+  const tg = el('button', { type: 'button', className: 'pl-fold', textContent: folded ? '▸' : '▾', 'aria-expanded': String(!folded), 'aria-label': `${g.title}: ${folded ? 'show' : 'hide'} its lines`, onclick: () => { view.groups.set(g.title, folded); renderPlaylist(); } });
   tg.dataset.focusName = `group ${g.title}`;
   label.append(tg, el('span', { className: 'pl-name', textContent: g.title }), el('span', { className: 'pl-count', textContent: `${g.lines.length}${g.partial ? ' *' : ''}` }));
+  if (lines.length && !g.partial && (folded || view.groups.folds)) label.append(...groupKeys(g, lines));
   label.oncontextmenu = (e) => { e.preventDefault(); groupMenu(e, g); };
   row.append(label);
   if (view.routing) row.append(el('div', { className: 'pl-gutter' }));
-  row.append(el('div', { className: 'pl-track', style: `width:${W}px` }));
+  row.append(el('div', { className: 'pl-track', style: `width:${W}px` }, folded && !g.partial ? smallBars(lines) : []));
   return row;
 }
 
 function groupMenu(e, g) {
   if (!editable()) return;
-  const items = [{ label: 'Rename group...', fn: async () => { const name = await askName('Rename group', g.title); if (name) { if (g.custom && g.id) act.renameGroup(g.id, name); else toast('This group is computed; select its lines and use Group to make it one of the song.'); } } }];
+  const items = [{
+    label: 'Rename group…',
+    fn: async () => {
+      const name = await askName('Rename group', g.title);
+      if (!name) return;
+      if (g.custom && g.id) act.renameGroup(g.id, name);
+      else toast('This group is computed; select its lines and use Group to make it one of the song.');
+    },
+  }];
   if (g.custom && g.id) items.push({ label: 'Ungroup', danger: true, fn: () => act.ungroup(g.id) });
   else items.push({ label: 'Make this a group of the song', fn: () => { act.groupLines(g.lines.map(lineOfId).filter(Boolean), g.title); } });
-  showMenu(e.clientX, e.clientY, items);
+  showMenu(e.clientX, e.clientY, items, { plan: 'plain' });
 }
 
 async function askName(title, value) {
@@ -529,7 +618,7 @@ function lineRow(line, W) {
   label.append(mute, solo);
   label.onclick = () => selectLine(line);
   label.ondblclick = async () => { if (!editable()) return; const v = await askName('Name of the line', line.name); if (v !== null) act.renameLine(line, v); };
-  label.oncontextmenu = (e) => { e.preventDefault(); lineMenu(e, line); };
+  markThing(label, 'playlist-line', (e, hit) => lineItems(e, line, hit));
   label.tabIndex = 0;
   label.setAttribute('role', 'button');
   label.dataset.focusName = `line ${line.id}`;
@@ -556,30 +645,44 @@ function selectLine(line, additive = false) {
   notify();
 }
 
-function lineMenu(e, line) {
-  const items = [
-    { label: line.chain.length || line.sources.length ? 'Open in Nodes' : 'Open', fn: () => { const n = nodeOf(lineHead(line)); if (n) focusNode(n); } },
-    { label: 'Open in Source', fn: () => { const n = nodeOf(lineHead(line)); if (n) gotoSource(n); } },
+/** Where a menu opens when the event has no pointer (a key or a long press): the pointer, else the corner of the thing. */
+function placeOf(e, hit) {
+  const x = e?.clientX ?? e?.x, y = e?.clientY ?? e?.y;
+  if (typeof x === 'number' && typeof y === 'number') return { clientX: x, clientY: y };
+  const r = hit?.getBoundingClientRect?.();
+  return { clientX: r ? r.left : 40, clientY: r ? r.bottom : 40 };
+}
+/** A row that changes the song is grey when the song cannot be edited (read-only, or the small screen of a phone), with the reason. */
+const ed = (item) => (editable() ? item : { ...item, disabled: true, reason: readOnly() ? 'The song is read-only' : 'The Playlist is not edited on a small screen' });
+const toggleChain = (line) => { if (view.open.has(line.id)) view.open.delete(line.id); else view.open.add(line.id); renderPlaylist(); };
+
+/** The items of the menu of a line of the Playlist, in any order: the plan `playlist-line` puts them in place. */
+function lineItems(e, line, hit) {
+  const at = placeOf(e, hit), head = lineHead(line);
+  const muted = preview.muted.has(line.id), soloed = preview.solo.has(line.id);
+  const buses = (sends) => busTargets(line, sends);
+  return [
+    { label: view.open.has(line.id) ? 'Close the chain' : 'Open the chain', fn: () => toggleChain(line) },
+    { label: 'Show on the board', fn: () => { const n = nodeOf(head); if (n) focusNode(n); } },
+    { label: 'Show in the source editor', fn: () => { const n = nodeOf(head); if (n) gotoSource(n); } },
+    { label: muted ? 'Unmute (preview)' : 'Mute (preview)', fn: () => { togglePreview('mute', line.id); renderPlaylist(); } },
+    { label: soloed ? 'Take the solo away (preview)' : 'Solo (preview)', fn: () => { togglePreview('solo', line.id); renderPlaylist(); } },
+    ed({ label: 'Rename…', fn: async () => { const v = await askName('Name of the line', line.name); if (v !== null) act.renameLine(line, v); } }),
+    ed({ label: 'Move up', fn: () => act.moveLine(model.lines, line, -1) }),
+    ed({ label: 'Move down', fn: () => act.moveLine(model.lines, line, 1) }),
+    ed({ label: 'Add effect', fn: () => effectMenu(at, head) }),
+    ...(buses(false).length ? [{ label: 'Route into', children: buses(false).map((b) => ed({ label: b, fn: () => act.rerouteLine(line, b) })) }] : []),
+    ...(buses(true).length ? [{ label: 'Add a send to', children: buses(true).map((b) => ed({ label: b, fn: () => act.addSend(line, b) })) }] : []),
+    ed({ label: 'Group', fn: () => act.groupLines([...new Set([line, ...[...view.picked].map((id) => lineOfId(id)).filter(Boolean)])], '') }),
+    ed({ label: 'Paste clip', disabled: !view.clipboard, reason: view.clipboard ? '' : 'Nothing copied yet: pick a clip and press Ctrl+C', fn: () => pasteHere(S.range?.firstBar || 1) }),
+    ed({ label: 'Delete…', danger: true, fn: () => act.removeLine(line) }),
   ];
-  if (editable()) {
-    items.push(
-      { label: 'Rename line...', fn: async () => { const v = await askName('Name of the line', line.name); if (v !== null) act.renameLine(line, v); } },
-      { label: 'Move up', fn: () => act.moveLine(model.lines, line, -1) },
-      { label: 'Move down', fn: () => act.moveLine(model.lines, line, 1) },
-      { label: 'Add an effect at the end of the chain...', fn: () => effectMenu(e, lineHead(line)) },
-      { label: 'Route to another bus', children: busTargets(line).map((b) => ({ label: b, fn: () => act.rerouteLine(line, b) })) },
-      { label: 'Add a send to...', children: busTargets(line, true).map((b) => ({ label: b, fn: () => act.addSend(line, b) })) },
-      { label: 'Group with the selected lines', fn: () => act.groupLines([...new Set([line, ...[...view.picked].map((id) => lineOfId(id)).filter(Boolean)])], '') },
-      { label: 'Remove the line...', danger: true, fn: () => act.removeLine(line) },
-    );
-  }
-  showMenu(e.clientX, e.clientY, items);
 }
 
 const busTargets = (line, sends = false) => targetsOf(flat(), line, sends);
 
 function effectMenu(e, after) {
-  const x = e.clientX ?? e.currentTarget?.getBoundingClientRect().left, y = e.clientY ?? e.currentTarget?.getBoundingClientRect().bottom;
+  const x = e.clientX, y = e.clientY;
   const types = effectTypes(Object.values(S.tpl || {})).map((t) => S.tpl[t]).sort((a, b) => a.title.localeCompare(b.title));
   showMenu(x, y, types.map((t) => ({ label: t.title || t.id, fn: () => act.insertEffect(after, t.id) })));
 }
@@ -607,7 +710,7 @@ function blockRow(block, W, role, line = null, shared = false, index = 0) {
   if (status) label.append(el('span', { className: `pl-badge st-${status.replace(/\s/g, '-')}`, textContent: status }));
   if ((n?.flags || []).includes('disabled')) label.classList.add('off');
   label.onclick = () => { view.focus = `block:${block}`; select(block); notify(); };
-  label.oncontextmenu = (e) => { e.preventDefault(); blockMenu(e, block, role, line, index); };
+  markThing(label, 'playlist-chain', (e, hit) => blockItems(e, block, role, line, hit));
   label.tabIndex = 0;
   label.setAttribute('role', 'button');
   label.dataset.focusName = `${role} ${block}`;
@@ -911,7 +1014,7 @@ function laneClipMenu(e, n, parsed, clip, first) {
       { pattern: clip.pattern, track: clip.track || 1, at: barInside(clip.at - first + 1 + clip.length), bars: clip.length }) },
     { label: 'Change the pattern', children: patterns.map((name) => ({ label: name, fn: () => act.editSequencerClip(n.id, 'set', { index: clip.index, pattern: name }) })) },
     { label: 'Delete this clip', danger: true, fn: () => act.editSequencerClip(n.id, 'remove', { index: clip.index }) },
-  ]);
+  ], { plan: 'plain' });
 }
 
 function rangeBar(parts, status) {
@@ -922,39 +1025,43 @@ function rangeBar(parts, status) {
   return bar;
 }
 
-function blockMenu(e, block, role, line, index) {
-  const n = nodeOf(block);
+/** The items of the menu of a block row of a line (a source, a chain step, a note step), in any order: the plan `playlist-chain` puts them in place. */
+function blockItems(e, block, role, line, hit) {
+  const n = nodeOf(block), at = placeOf(e, hit);
   const items = [
-    { label: 'Open in Nodes', fn: () => n && focusNode(n) },
-    { label: 'Open in Source', fn: () => n && gotoSource(n) },
+    { label: 'Show on the board', fn: () => n && focusNode(n) },
+    { label: 'Show in the source editor', fn: () => n && gotoSource(n) },
   ];
   if (n?.isModule) items.push({ label: 'Open the module', fn: () => enterModule(n) });
-  if (n && editable() && addableParams(n).length) items.push({ label: 'Automate a parameter', children: addableParams(n).map((p) => ({ label: p.name + (p.range?.unit ? ' (' + p.range.unit + ')' : ''), fn: () => editAutomation(n, p.name, n.params[p.name] ?? '') })) });
-  if (n && (n.tpl === 'midi-clip' || role === 'note')) items.push({ label: 'Edit the notes...', fn: () => openMidiNotesForBlock(n) });
-  if (editable() && line) {
+  const params = n ? addableParams(n) : [];
+  const nameOfParam = (p) => p.name + (p.range?.unit ? ' (' + p.range.unit + ')' : '');
+  if (params.length) items.push({ label: 'Automate a parameter', children: params.map((p) => ed({ label: nameOfParam(p), fn: () => editAutomation(n, p.name, n.params[p.name] ?? '') })) });
+  if (n && (n.tpl === 'midi-clip' || role === 'note')) items.push({ label: 'Notes in the piano roll', fn: () => openMidiNotesForBlock(n) });
+  if (line) {
     if (role === 'chain' && !['bus', 'mixer', 'send', 'join', 'master'].includes(n?.tpl)) {
       const chain = line.chain;
-      const at = chain.indexOf(block);
+      const place = chain.indexOf(block);
       const isStep = (id) => id && !['bus', 'mixer'].includes(nodeOf(id)?.tpl);
+      const off = (n.flags || []).includes('disabled');
       items.push(
-        { label: 'Add an effect after...', fn: () => effectMenu(e, block) },
-        { label: (n.flags || []).includes('disabled') ? 'Switch on' : 'Switch off', fn: () => act.setBlockDisabled(block, !(n.flags || []).includes('disabled')) },
-        { label: 'Move up (towards the source)', fn: () => (isStep(chain[at - 1]) ? act.moveEffect(line, block, -1) : toast('It is already first.')) },
-        { label: 'Move down (towards the bus)', fn: () => (isStep(chain[at + 1]) ? act.moveEffect(line, block, 1) : toast('It is last before the bus.')) },
-        { label: 'Take out of the chain', danger: true, fn: () => act.bypassEffect(block) },
+        ed({ label: 'Add effect after it', fn: () => effectMenu(at, block) }),
+        ed({ label: off ? 'Switch on' : 'Bypass', fn: () => act.setBlockDisabled(block, !off) }),
+        ed({ label: 'Earlier', ...(isStep(chain[place - 1]) ? {} : { disabled: true, reason: 'It is already first.' }), fn: () => act.moveEffect(line, block, -1) }),
+        ed({ label: 'Later', ...(isStep(chain[place + 1]) ? {} : { disabled: true, reason: 'It is last before the bus.' }), fn: () => act.moveEffect(line, block, 1) }),
+        ed({ label: 'Delete', danger: true, fn: () => act.bypassEffect(block) }),
       );
       if ((n.ins || []).some((i) => i[0] === 'key')) {
         const others = model.lines.filter((l) => l !== line);
         items.push(
-          { label: 'Sidechain from line', children: others.map((l) => ({ label: l.name, fn: () => act.setKey(l, block) })) },
-          { label: 'Clear the sidechain', fn: () => act.setKey(null, block) },
+          { label: 'Sidechain from line', children: others.map((l) => ed({ label: l.name, fn: () => act.setKey(l, block) })) },
+          ed({ label: 'Clear the sidechain', fn: () => act.setKey(null, block) }),
         );
       }
     } else if (role === 'chain' || role === 'source') {
-      items.push({ label: 'Add an effect after...', fn: () => effectMenu(e, block) });
+      items.push(ed({ label: 'Add effect after it', fn: () => effectMenu(at, block) }));
     }
   }
-  showMenu(e.clientX, e.clientY, items);
+  return items;
 }
 
 function masterRow(W) {
@@ -973,8 +1080,13 @@ function masterRow(W) {
 }
 
 function looseRows(W) {
-  const out = [el('div', { className: 'pl-row pl-group' }, [el('div', { className: 'pl-label' }, [el('span', { className: 'pl-name', textContent: 'Loose blocks' }), el('span', { className: 'pl-count', textContent: String(model.loose.length) })]), el('div', { className: 'pl-track', style: `width:${W}px` })])];
-  for (const l of model.loose) {
+  const unheard = model.loose.filter((l) => !l.reader);   // a block that another one reads by its name is used
+  const head = el('div', { className: 'pl-label' }, [
+    el('span', { className: 'pl-name', textContent: 'Loose blocks' }),
+    el('span', { className: 'pl-count', textContent: String(unheard.length) }),
+  ]);
+  const out = [el('div', { className: 'pl-row pl-group' }, [head, el('div', { className: 'pl-track', style: `width:${W}px` })])];
+  for (const l of unheard) {
     const row = blockRow(l.block, W, 'loose');
     // the reason ends in dots where there is no room for it; the name never does before it
     const label = row.querySelector('.pl-label');
@@ -1091,10 +1203,10 @@ function clipEl(clip, line, role = 'source') {
     const noteBlock = written || (n?.tpl === 'midi-clip' ? clip.block : null);
     if (noteBlock) openMidiNotesForBlock(nodeOf(noteBlock)); else if (n) gotoSource(n);
   };
+  markThing(b, 'playlist-clip', (e, hit) => clipItems(e, clip, line, hit));
+  // the right button deletes in one mouse scheme; otherwise the event goes on to the menu of the Playlist (wireOnce in renderPlaylist)
   b.oncontextmenu = (e) => {
-    e.preventDefault(); e.stopPropagation();
-    if (line && clipRightClick(e, b, !editable(), touched) === 'delete') act.deleteClip(clip, line, songBars);
-    else clipMenu(e, clip, line);
+    if (line && clipRightClick(e, b, !editable(), touched) === 'delete') { e.preventDefault(); e.stopPropagation(); act.deleteClip(clip, line, songBars); }
   };
   b.onkeydown = (e) => clipKeys(e, clip, line, length);
   b.onpointerdown = (e) => clipDrag(e, b, clip, line, length);
@@ -1278,7 +1390,6 @@ function clipKeys(e, clip, line, length) {
     act.moveClip(clip, e.key === 'Home' ? s.at : Math.max(s.at, s.at + s.length - length), songBars);
   }
   else if (e.key === 'Enter') { e.preventDefault(); e.currentTarget.ondblclick?.(e); }
-  else if (e.key === 'ContextMenu' || (e.shiftKey && e.key === 'F10')) { e.preventDefault(); const r = e.currentTarget.getBoundingClientRect(); clipMenu({ clientX: r.left, clientY: r.bottom }, clip, line); }
 }
 
 /** Copy and paste of clips: the copied part is kept in the page (not in the song); a paste adds a part of the same block at the chosen bars, or after the clip that has the focus. */
@@ -1299,39 +1410,42 @@ function splitHere(clip) {
   act.splitClip(clip, bar, songBars);
 }
 
-function clipMenu(e, clip, line) {
-  const empty = reasonOf(clip), nth = (clip.index ?? 0) + 1;
+/** The items of the menu of a clip of the Playlist, in any order: the plan `playlist-clip` puts them in place. */
+function clipItems(e, clip, line, hit) {
+  const empty = reasonOf(clip);
   // where the mouse is in the clip, on the grid: a cut inside a bar needs a place that can be pointed at
-  const box = e.currentTarget?.getBoundingClientRect?.(), under = box && act.finePlaces() ? onGrid(axis.barAt(axis.x(clip.at) + e.clientX - box.left)) : null;
+  const box = hit?.getBoundingClientRect?.(), under = box && typeof e?.clientX === 'number' && act.finePlaces() ? onGrid(axis.barAt(axis.x(clip.at) + e.clientX - box.left)) : null;
   const cutAt = under !== null && under > clip.at + 1e-6 && under < clip.at + (clip.length || 1) - 1e-6 ? under : null;
+  const written = line?.noteSides.find((x) => x.instrument === (clip.source || clip.block))?.steps.find((x) => nodeOf(x)?.tpl === 'midi-clip');
+  const noteBlock = written || (nodeOf(clip.block)?.tpl === 'midi-clip' ? clip.block : null);
   const items = [
-    { head: `${clip.block}, clip ${nth}, ${saidBars(clip.at, clip.length || 1)}` },
-    ...(empty && editable() ? [{ label: 'Repeat the notes here', title: empty, fn: () => act.fillClip(clip) }] : []),
+    ...(noteBlock ? [{ label: 'Notes in the piano roll', fn: () => openMidiNotesForBlock(nodeOf(noteBlock)) }] : []),
     { label: 'Select the block', fn: () => { select(clip.block); notify(); } },
-    { label: 'Open in Nodes', fn: () => nodeOf(clip.block) && focusNode(nodeOf(clip.block)) },
-    { label: 'Open in Source', fn: () => nodeOf(clip.block) && gotoSource(nodeOf(clip.block)) },
+    { label: 'Show on the board', fn: () => nodeOf(clip.block) && focusNode(nodeOf(clip.block)) },
+    { label: 'Show in the source editor', fn: () => nodeOf(clip.block) && gotoSource(nodeOf(clip.block)) },
   ];
-  if (editable() && line) {
+  const others = model.lines.filter((l) => l !== line);
+  if (line) {
     items.push(
-      ...(cutAt ? [{ label: `Split at ${saidSpot(cutAt, barBeats())}`, title: 'The second clip goes on where the first one stops', fn: () => act.splitClip(clip, cutAt, songBars) }] : []),
-      { label: 'Split at the playhead or chosen bars', title: 'The second part starts its source again from its beginning', fn: () => splitHere(clip) },
+      ...(empty ? [ed({ label: 'Repeat the notes here', title: empty, fn: () => act.fillClip(clip) })] : []),
+      ...(cutAt ? [ed({ label: `Split at ${saidSpot(cutAt, barBeats())}`, title: 'The second clip goes on where the first one stops', fn: () => act.splitClip(clip, cutAt, songBars) })] : []),
+      ed({ label: 'Split at the playhead or chosen bars', title: 'The second part starts its source again from its beginning', fn: () => splitHere(clip) }),
       ...(act.placesRepeat() ? [
-        { label: 'Repeat the pattern after this clip', title: 'Repeats this clip', fn: () => duplicateClips(clip) },
-        { label: 'Go on in the notes after this clip', title: 'Plays the notes that come after this clip. Without notes it is silent', fn: () => act.continueClip(clip, songBars) },
-        { label: 'Make unique: notes of its own', title: 'Gives this clip its own copy of the notes and the instrument, on a new line',
-          fn: () => act.makeUnique(clip, line) },
+        ed({ label: 'Repeat the pattern after it', title: 'Repeats this clip', fn: () => duplicateClips(clip) }),
+        ed({ label: 'Go on in the notes after it', title: 'Plays the notes that come after this clip. Without notes it is silent', fn: () => act.continueClip(clip, songBars) }),
+        ed({ label: 'Make unique: notes of its own', title: 'Gives this clip its own copy of the notes and the instrument, on a new line', fn: () => act.makeUnique(clip, line) }),
       ] : [
-        { label: 'Repeat: add another part after this one', title: 'A second part goes on in the notes', fn: () => act.continueClip(clip, songBars) },
-        { label: 'Repeat with the same notes', title: 'Repeats this clip', fn: () => duplicateClips(clip) },
-        { label: 'Copy as a new block', fn: () => act.copyClipAsBlock(clip, line) },
+        ed({ label: 'Repeat: add another part after this one', title: 'A second part goes on in the notes', fn: () => act.continueClip(clip, songBars) }),
+        ed({ label: 'Repeat with the same notes', title: 'Repeats this clip', fn: () => duplicateClips(clip) }),
+        ed({ label: 'Copy as a new block', fn: () => act.copyClipAsBlock(clip, line) }),
       ]),
-      { label: 'Copy the clip (Ctrl+C)', fn: () => copyClip(clip, clip.length || songBars - clip.at + 1) },
-      { label: 'Paste the copied clip (Ctrl+V)', fn: () => pasteHere(clip.at + (clip.length || 1)) },
-      { label: 'Move to line', children: model.lines.filter((l) => l !== line).map((l) => ({ label: l.name, fn: () => act.moveClipToLine(clip, line, l, songBars) })) },
-      { label: 'Delete this clip', danger: true, fn: () => act.deleteClip(clip, line, songBars) },
+      { label: 'Copy', hint: 'Ctrl+C', fn: () => copyClip(clip, clip.length || songBars - clip.at + 1) },
+      ed({ label: 'Paste clip', hint: 'Ctrl+V', disabled: !view.clipboard, reason: view.clipboard ? '' : 'Nothing copied yet', fn: () => pasteHere(clip.at + (clip.length || 1)) }),
+      ...(model.lines.length > 1 ? [{ label: 'Move to line', children: others.map((l) => ed({ label: l.name, fn: () => act.moveClipToLine(clip, line, l, songBars) })) }] : []),
+      ed({ label: 'Delete', danger: true, fn: () => act.deleteClip(clip, line, songBars) }),
     );
   }
-  showMenu(e.clientX, e.clientY, items);
+  return items;
 }
 
 // ------------------------------------------------------------------------------------------------ routing
@@ -1474,6 +1588,11 @@ function updatePlayhead(st) {
   const head = $('#pl-playhead');
   if (!head || !model) return;
   const show = st.take && st.take === masterTake() && st.duration > 0;
+  if (many.choice === 'sounding') {
+    const bar = show ? 1 + barsFromStart(st.time, songPlaces(), firstBarOf(st.take)) : 1;
+    // looked at four times a bar, and not while something in the rows is held
+    if (Math.floor(bar * 4) !== view.soundingAt && !document.querySelector('#b-playlist :active') && readSounding(bar)) { renderPlaylist(); return; }
+  }
   head.style.display = show ? 'block' : 'none';
   if (show) head.style.left = leftOf(1 + barsFromStart(st.time, songPlaces(), firstBarOf(st.take)));
   const loop = $('#pl-loop');

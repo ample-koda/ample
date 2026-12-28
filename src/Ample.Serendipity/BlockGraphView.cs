@@ -45,6 +45,8 @@ public sealed partial class BlockGraphView : FrameworkElement
     private static readonly Brush PortHole = Frozen(new SolidColorBrush(StudioTheme.Rgb(0x1E, 0x1E, 0x1E)));
     private static readonly Brush TipFill = Frozen(new SolidColorBrush(StudioTheme.Argb(0xF2, 0x25, 0x25, 0x26)));
     private static readonly Brush OverlayFill = Frozen(new SolidColorBrush(StudioTheme.Argb(0xE6, 0x2D, 0x2D, 0x30)));
+    private static readonly Brush OverlayOn = Frozen(new SolidColorBrush(StudioTheme.Argb(0x60, 0x00, 0x7A, 0xCC)));
+    private static readonly Brush OverlayOnLine = Frozen(new SolidColorBrush(StudioTheme.Rgb(0x00, 0x7A, 0xCC)));
     private static readonly Brush OverlayHover = Frozen(new SolidColorBrush(StudioTheme.Rgb(0x3E, 0x3E, 0x40)));
     private static readonly Brush MarqueeFill = Frozen(new SolidColorBrush(StudioTheme.Argb(0x22, 0x00, 0x7A, 0xCC)));
     private static readonly Brush MenuBack = Frozen(new SolidColorBrush(StudioTheme.Rgb(0x1B, 0x1B, 0x1C)));
@@ -64,12 +66,14 @@ public sealed partial class BlockGraphView : FrameworkElement
     private static readonly Brush BadgeText = Frozen(new SolidColorBrush(StudioTheme.Rgb(0x1E, 0x1E, 0x1E)));
     private static readonly Pen BadgeHalo = Frozen(new Pen(new SolidColorBrush(StudioTheme.Argb(0x60, 0xCC, 0xA7, 0x00)), 3));
 
+    private static readonly Brush Quiet = StudioMaterials.On ? StudioMaterials.DimInkBrush : Muted;   // the small text on a card
+
     // Text styles for the FormattedText cache: (face, size, brush)
     private static readonly (Typeface Face, double Size, Brush Brush)[] Styles =
     [
         (Face, 13.5, Frozen(new SolidColorBrush(StudioTheme.Rgb(0x5F, 0xB3, 0xFF)))),   // 0 block name, in the accent blue of the web
-        (SmallFace, 10.5, Muted),     // 1 block type
-        (SmallFace, 10, Muted),       // 2 port label
+        (SmallFace, 10.5, Quiet),     // 1 block type
+        (SmallFace, 10, Quiet),       // 2 port label
         (SmallFace, 11, TextBrush),   // 3 overlay and tip text
         (SmallFace, 11, Muted),       // 4 tip type
         (SmallFace, 13, Muted),       // 5 empty board hint
@@ -78,13 +82,22 @@ public sealed partial class BlockGraphView : FrameworkElement
         (BadgeFace, 10.5, TextBrush),   // 8 the source button
         (new Typeface(new FontFamily("Segoe MDL2 Assets"), FontStyles.Normal, FontWeights.Normal, FontStretches.Normal), 11, Muted),   // 9 the pin of a pinned block
         (BadgeFace, 11, Frozen(new SolidColorBrush(StudioTheme.Rgb(0xF1, 0xF1, 0xF1)))),   // 10 the mark of an information or error badge
-        (SmallFace, 8, Frozen(new SolidColorBrush(StudioTheme.Rgb(0x9D, 0x9D, 0x9D)))),   // 11 the value under a dial of a card's face
-        (SmallFace, 9, Frozen(new SolidColorBrush(StudioTheme.Rgb(0x76, 0x80, 0x8B)))),   // 12 the block a port of a group card belongs to, dimmed
+        (SmallFace, 8, Quiet),   // 11 the value under a dial of a card's face
+        (SmallFace, 9, StudioMaterials.On ? StudioMaterials.DimInkBrush : Frozen(new SolidColorBrush(StudioTheme.Rgb(0x76, 0x80, 0x8B)))),   // 12 the block a port of a group card belongs to, dimmed
+        (Face, 13.5, StudioMaterials.DarkInkBrush),    // 13 the name on a head in the colour of a group
+        (Face, 13.5, StudioMaterials.LightInkBrush),   // 14 the name on a head of metal
+        (new Typeface(new FontFamily("Segoe MDL2 Assets"), FontStyles.Normal, FontWeights.Normal, FontStretches.Normal), 11, StudioMaterials.DarkInkBrush),   // 15 the pin on a head in a colour
+        (BadgeFace, 10.5, StudioMaterials.DarkInkBrush),   // 16 the arrow on a head in a colour
+        (SmallFace, 10.5, StudioMaterials.LightInkBrush),   // 17 the type and the version over a waveform
+        (SmallFace, 10, StudioMaterials.LightInkBrush),     // 18 a port label over a waveform
+        (BadgeFace, 10.5, Brushes.White),     // 19 LIVE on its red lamp
+        (BadgeFace, 10, Brushes.Black),       // 20 APPROX on amber
     ];
 
     private const int TitleStyle = 0, TypeStyle = 1, PortStyle = 2, TipStyle = 3, TipMutedStyle = 4, HintStyle = 5, BadgeStyle = 6, VersionStyle = 7, ButtonStyle = 8, PinStyle = 9;
     private const int PortBlockStyle = 12;
-    private const int InfoBadgeStyle = 10;
+    private const int InkTitleStyle = 13, MetalTitleStyle = 14, InkPinStyle = 15, InkButtonStyle = 16;
+    private const int InfoBadgeStyle = 10, WaveTypeStyle = 17, WavePortStyle = 18, LampStyle = 19, AmberStyle = 20;
 
     // Port and link colours by port family (audio, midi, control, unknown)
     private static readonly Ink AudioInk = MakeInk(StudioTheme.Rgb(0x5F, 0xB3, 0xFF));     // --audio of the web
@@ -99,7 +112,6 @@ public sealed partial class BlockGraphView : FrameworkElement
     private static readonly Role MidiRole = MakeRole(StudioTheme.Rgb(0xC5, 0x86, 0xC0));
     private static readonly Role OtherRole = MakeRole(StudioTheme.Rgb(0x86, 0x86, 0x8C));
 
-    private static ControlTemplate? menuTemplate, itemTemplate;
 
     private const double PortRadius = 5;
     private const double Corner = 6;
@@ -178,6 +190,28 @@ public sealed partial class BlockGraphView : FrameworkElement
     private sealed class Derived(BlockGraph graph)
     {
         public Dictionary<string, GraphNode> ByName { get; } = graph.Nodes.ToDictionary(n => n.Name, StringComparer.Ordinal);
+
+        private (string Block, HashSet<string> Names)? way;
+
+        /// <summary>The blocks before and after a block, with itself: all that its sound comes from and goes to.</summary>
+        public HashSet<string> WayOf(string block)
+        {
+            if (way is { } kept && kept.Block == block) return kept.Names;
+            HashSet<string> names = new(StringComparer.Ordinal) { block };
+            Follow(l => l.From, l => l.To);
+            Follow(l => l.To, l => l.From);
+            way = (block, names);
+            return names;
+
+            void Follow(Func<GraphLink, string> from, Func<GraphLink, string> to)
+            {
+                ILookup<string, string> next = graph.Links.ToLookup(from, to, StringComparer.Ordinal);
+                HashSet<string> seen = new(StringComparer.Ordinal) { block };
+                Stack<string> open = new([block]);
+                while (open.TryPop(out string? at)) foreach (string n in next[at]) if (seen.Add(n)) open.Push(n);
+                names.UnionWith(seen);
+            }
+        }
 
         public HashSet<string> UsedIn { get; } = [.. graph.Links.Select(l => l.To + "\n" + l.Input)];
 
@@ -265,6 +299,9 @@ public sealed partial class BlockGraphView : FrameworkElement
 
     /// <summary>The selection changed (the primary selected block name, or null).</summary>
     public event Action<string?>? SelectionChanged;
+
+    /// <summary>The block that was chosen already was clicked again: no change of the selection, but a person points at it.</summary>
+    public event Action<string>? ChosenAgain;
 
     /// <summary>A link was drawn from an output to an input.</summary>
     public event Action<GraphLink>? LinkRequested;
@@ -500,6 +537,27 @@ public sealed partial class BlockGraphView : FrameworkElement
         InvalidateVisual();
     }
 
+    /// <summary>The first look at a board: as <see cref="Fit"/>. AMPLE Metal puts it in the middle and keeps the names readable: a board that is too large
+    /// then starts at the chosen block, or else at its last one, the master.</summary>
+    internal void FitToRead()
+    {
+        Fit();
+        if (!StudioMaterials.On || graph.Nodes.Count == 0 || ActualWidth <= 0) return;
+        zoom = Math.Max(zoom, Math.Min(StudioSizes.LeastZoom, ZoomLimits.Max));
+        double left = graph.Nodes.Min(n => n.X), top = graph.Nodes.Min(n => n.Y);
+        double right = graph.Nodes.Max(n => n.X) + BlockGraph.NodeWidth, bottom = graph.Nodes.Max(n => n.Y + n.Height);
+        double wide = (right - left) * zoom, high = (bottom - top) * zoom;
+        GraphNode at = graph.Nodes.FirstOrDefault(n => n.Name == SelectedBlock) ?? graph.Nodes.MaxBy(n => n.X)!;
+        panX = Side(ActualWidth, wide, left, right, at.X + (BlockGraph.NodeWidth / 2));
+        panY = Side(ActualHeight, high, top, bottom, at.Y + (at.Height / 2));
+
+        // one direction: all of it in the middle, or the block in the middle with no more than 40 units of room past the ends of the board
+        double Side(double room, double size, double from, double to, double middle) => size <= room - 80
+            ? ((room - size) / 2) - (from * zoom)
+            : Math.Clamp((room / 2) - (middle * zoom), room - 40 - (to * zoom), 40 - (from * zoom));
+        InvalidateVisual();
+    }
+
     /// <summary>For a picture: every block in view, also below the smallest zoom a person can choose.</summary>
     public void FitForPicture()
     {
@@ -582,9 +640,12 @@ public sealed partial class BlockGraphView : FrameworkElement
         Rect visible = new(ToBoard(new Point(0, 0)), ToBoard(new Point(ActualWidth, ActualHeight)));   // in board coordinates: what is outside it is not drawn
 
         long linksStart = System.Diagnostics.Stopwatch.GetTimestamp();
-        // links, under the blocks
+        // links, under the blocks. AMPLE Metal dims what is not on the way of the chosen block, and draws the links between two groups as one cable
+        HashSet<string>? way = StudioMaterials.On && ChosenCard(byName) is { } one ? derived.WayOf(one) : null;
+        if (StudioMaterials.On) DrawCables(dc, byName, visible, way, dpi);
         foreach (GraphLink link in graph.Links)
         {
+            if (StudioMaterials.On && link != SelectedLink && IsCable(link, byName)) continue;
             if (LinkEnds(link, byName) is not { } ends) continue;
             double reach = Math.Max(40, Math.Abs(ends.End.X - ends.Start.X) / 2);   // a curve bends outwards by this much at most
             Point low = new(Math.Min(ends.Start.X, ends.End.X) - reach, Math.Min(ends.Start.Y, ends.End.Y) - 4);
@@ -601,7 +662,10 @@ public sealed partial class BlockGraphView : FrameworkElement
             else
             {
                 bool hot = hoverBlock is not null && (link.To == hoverBlock || link.From == hoverBlock);
+                bool aside = !hot && way is not null && !(way.Contains(link.From) && way.Contains(link.To));
+                if (aside) dc.PushOpacity(StudioSizes.OffTheWay);
                 dc.DrawGeometry(null, hot ? ink.Hot : ink.Link, curve);
+                if (aside) dc.Pop();
             }
         }
 
@@ -646,7 +710,10 @@ public sealed partial class BlockGraphView : FrameworkElement
         {
             Point at = Where(node);
             if (!new Rect(at.X - 12, at.Y - 12, BlockGraph.NodeWidth + 24, node.Height + 24).IntersectsWith(visible)) continue;   // outside the view: not drawn
+            bool aside = way is not null && !way.Contains(node.Name) && linking is null;
+            if (aside) dc.PushOpacity(StudioSizes.OffTheWay);
             DrawNode(dc, node, derived.UsedIn, derived.UsedOut, draftType, dpi);
+            if (aside) dc.Pop();
         }
 
         RenderTrace.Note("board cards", nodesStart);
@@ -715,6 +782,37 @@ public sealed partial class BlockGraphView : FrameworkElement
         RenderTrace.Note("overlay", overlay);
     }
 
+    /// <summary>Gets or sets the colours of the groups of the song (AMPLE Metal).</summary>
+    internal GroupColours Groups
+    {
+        get => groupColours;
+        set
+        {
+            if (ReferenceEquals(value, groupColours)) return;
+            groupColours = value;
+            InvalidateVisual();
+        }
+    }
+
+    private GroupColours groupColours = GroupColours.None;
+
+    // the colour of the head of a card in AMPLE Metal: the tint the person gave it, else that of its group
+    private Color? HeadColour(GraphNode node) => TintPen(node.Tint)?.Brush is SolidColorBrush own ? own.Color
+        : node.IsGroupPart ? groupColours.OfGroup(node.Name) : groupColours.OfBlock(node.Name);
+
+    // a button of a card: a key in AMPLE Metal
+    private static void DrawCardButton(DrawingContext dc, Rect box, bool hover, double corner)
+    {
+        if (!StudioMaterials.On)
+        {
+            dc.DrawRoundedRectangle(hover ? ButtonHover : ButtonFill, WellPen, box, corner, corner);
+            return;
+        }
+
+        StudioMaterials.Key(dc, box, null);
+        if (hover) dc.DrawRoundedRectangle(null, StudioMaterials.Mark, box, 3, 3);
+    }
+
     private void DrawNode(DrawingContext dc, GraphNode node, HashSet<string> usedIn, HashSet<string> usedOut, string? draftType, double dpi)
     {
         if (node.IsGroupPart)
@@ -749,30 +847,24 @@ public sealed partial class BlockGraphView : FrameworkElement
         }
 
         dc.PushClip(clip);
-        dc.DrawRectangle(CardFill, null, box);
-        dc.DrawRectangle(HeadFill, null, head);
-        if (TintBrush(node.Tint) is { } tintFill) dc.DrawRectangle(tintFill, null, new Rect(p.X, p.Y, w, 3));   // the tint: a strip on top, as on the web
-        if (Plays(node)) dc.DrawRectangle(LitTint, null, head);
-        if (FuseSettings.Current.ShowBadges && fuseStates.TryGetValue(node.Name, out FuseKind fuse) && zoom >= 0.45)
+        bool metal = StudioMaterials.On;
+        Color? colour = metal ? HeadColour(node) : null;
+        if (metal)
         {
-            // W64: a block that runs live in the Fuse playback, or plays from its take, says so in the corner of its header
-            // W11: an approximation runs live too, close to the build but not equal to it
-            // W64: a take being made while the chain is prepared (RENDER), and a take older than the text while the tree is made again (STALE)
-            FormattedText badge = Text(FuseBadge(fuse), PortStyle, 48, dpi);
-            Rect chip = new(p.X + w - badge.Width - 12, p.Y + 3, badge.Width + 8, badge.Height + 1);
-            Brush fill = fuse switch
-            {
-                FuseKind.Realtime => FuseLiveFill,
-                FuseKind.Approximation => FuseApproxFill,
-                FuseKind.Rendering => FuseRenderFill,
-                FuseKind.Stale => FuseStaleFill,
-                _ => FuseTakeFill,
-            };
-            dc.DrawRoundedRectangle(fill, null, chip, 3, 3);
-            DrawText(dc, badge, new Point(chip.X + 4, chip.Y));
+            StudioMaterials.Plate(dc, box, StudioMaterials.StripFace(colour), grain: zoom >= 0.7);
+            StudioMaterials.Head(dc, head, colour);
+        }
+        else
+        {
+            dc.DrawRectangle(CardFill, null, box);
+            dc.DrawRectangle(HeadFill, null, head);
         }
 
-        dc.DrawRectangle(ToolFill, null, tools);
+        if (!metal && TintBrush(node.Tint) is { } tintFill) dc.DrawRectangle(tintFill, null, new Rect(p.X, p.Y, w, 3));   // the tint: a strip on top, as on the web
+        if (Plays(node) && !metal) dc.DrawRectangle(LitTint, null, head);   // the metal head shows it with its light
+
+        dc.DrawRectangle(metal ? StudioMaterials.Shade : ToolFill, null, tools);
+        if (node.HasAudio) DrawWaveOnCard(dc, node, p, colour is not null);
         dc.DrawRectangle(HeadLine, null, new Rect(p.X, tools.Bottom - 1, w, 1));
         dc.DrawRectangle(HeadLine, null, new Rect(p.X, p.Y + BlockGraph.HeadHeight - 1, w, 1));
         if (build?.Kind == CardBuildKind.Running) dc.DrawRectangle(BuildBarBrush, null, new Rect(p.X, box.Bottom - 3, w * Math.Max(0.04, build.Fraction), 3));   // how far it is
@@ -782,14 +874,14 @@ public sealed partial class BlockGraphView : FrameworkElement
         bool failed = build?.Kind is CardBuildKind.Failed or CardBuildKind.Blocked || problems?.Errors > 0;   // an error in the block's lines: a red frame
         Pen frame = failed ? FailedPen : TintPen(node.Tint) ?? role.Frame;
         dc.DrawRoundedRectangle(null, isSelected || node.Name == holder ? SelectedPen : node.Name == hoverBlock ? HoverPen : frame, box, Corner, Corner);
-        if (node.HasAudio && zoom >= 0.3) DrawFooter(dc, node, p, w);
+        if (node.HasAudio && zoom >= 0.3 && BlockWaves.InRow) DrawFooter(dc, node, p, w);
         if (off) dc.Pop();
 
         DrawPorts(dc, node, p, usedIn, usedOut, draftType, dpi);
 
         if (zoom >= 0.55 && FaceOf(node) is { Count: > 0 } face)
         {
-            DrawFace(dc, face, box, dpi);   // F5: the dials of a component's layout; a dial being turned shows where the hand has it
+            DrawFace(dc, face, box, colour ?? StudioMaterials.Pink, dpi);   // F5: the dials of a component's layout; a dial being turned shows where the hand has it
         }
 
         // a block with errors or warnings in its lines, or whose sound goes nowhere: a badge at the right end of the header with the count
@@ -800,27 +892,32 @@ public sealed partial class BlockGraphView : FrameworkElement
         if (zoom < 0.3) return;   // far out a block is a card without text
         if (!node.Enabled) dc.PushOpacity(0.55);
         // header: a status light on the left (lit while its part plays), the name in the middle, the power ring on the right
-        dc.DrawEllipse(Plays(node) ? LedOn : LedOf(buildStates.GetValueOrDefault(node.Name)), null, new Point(p.X + 14, p.Y + (BlockGraph.HeadHeight / 2)), 3.5, 3.5);
+        if (node.HasAudio && !BlockWaves.InRow) DrawHeadPlay(dc, node, p);
+        else
+        {
+            Brush light = Plays(node) ? LedOn : LedOf(buildStates.GetValueOrDefault(node.Name));
+            dc.DrawEllipse(light, metal ? StudioMaterials.Edge : null, new Point(p.X + 14, p.Y + (BlockGraph.HeadHeight / 2)), 3.5, 3.5);
+        }
+
         Rect power = PowerRect(p);
         if (pins.Contains(node.Name))
         {
-            FormattedText pin = Text("\uE718", PinStyle, 20, dpi);   // the pin of Segoe MDL2 Assets: this block stays where it is
+            FormattedText pin = Text("\uE718", colour is null ? PinStyle : InkPinStyle, 20, dpi);   // the pin of Segoe MDL2 Assets: this block stays where it is
             DrawText(dc, pin, new Point(power.X - 4 - pin.WidthIncludingTrailingWhitespace, p.Y + ((BlockGraph.HeadHeight - pin.Height) / 2)));
         }
 
-        dc.DrawEllipse(null, node.Enabled ? PowerOn : PowerOff, new Point(power.X + (power.Width / 2), power.Y + (power.Height / 2)), 7, 7);
-        if (!node.Enabled) dc.DrawLine(PowerOff, new Point(power.Left + 4, power.Bottom - 4), new Point(power.Right - 4, power.Top + 4));
-        double room = w - 60 - (badged ? (BadgeRadius * 2) + 6 : 0);
-        FormattedText title = Text(node.Title.Length > 0 ? node.Title : node.Name, TitleStyle, Math.Max(20, room), dpi);
-        DrawText(dc, title, new Point(p.X + ((w - title.WidthIncludingTrailingWhitespace) / 2), p.Y + ((BlockGraph.HeadHeight - title.Height) / 2)));
+        if (metal) StudioMaterials.Led(dc, new Point(power.X + (power.Width / 2), power.Y + (power.Height / 2)), 5.5, node.Enabled ? StudioMaterials.Green : null);
+        else dc.DrawEllipse(null, node.Enabled ? PowerOn : PowerOff, new Point(power.X + (power.Width / 2), power.Y + (power.Height / 2)), 7, 7);
+        if (!node.Enabled && !metal) dc.DrawLine(PowerOff, new Point(power.Left + 4, power.Bottom - 4), new Point(power.Right - 4, power.Top + 4));
         // tool row: the type and the version on the left, the source button on the right
         double ty = p.Y + BlockGraph.HeadHeight + (BlockGraph.ToolbarHeight / 2);
-        FormattedText kind = Text(node.Type, TypeStyle, 110, dpi);
+        bool overWave = TextOverWave(node.Name);
+        FormattedText kind = Text(node.Type, overWave ? WaveTypeStyle : TypeStyle, 110, dpi);
         DrawText(dc, kind, new Point(p.X + 10, ty - (kind.Height / 2)));
         double used = p.X + 10 + kind.WidthIncludingTrailingWhitespace;   // the right end of what the tool row shows on its left
         if (node.Version.Length > 0)
         {
-            FormattedText version = Text("v" + node.Version.TrimStart('v'), VersionStyle, 60, dpi);
+            FormattedText version = Text("v" + node.Version.TrimStart('v'), overWave ? WaveTypeStyle : VersionStyle, 60, dpi);
             Rect pill = new(p.X + 18 + kind.WidthIncludingTrailingWhitespace, ty - 8, version.WidthIncludingTrailingWhitespace + 12, 16);
             dc.DrawRoundedRectangle(null, VersionPen, pill, 8, 8);
             DrawText(dc, version, new Point(pill.X + 6, ty - (version.Height / 2)));
@@ -829,7 +926,7 @@ public sealed partial class BlockGraphView : FrameworkElement
 
         if (node.Baked)
         {
-            FormattedText baked = Text("baked", VersionStyle, 60, dpi);
+            FormattedText baked = Text("baked", overWave ? WaveTypeStyle : VersionStyle, 60, dpi);
             double bx = used + 6;
             Rect bakedPill = new(bx, ty - 8, baked.WidthIncludingTrailingWhitespace + 12, 16);
             dc.DrawRoundedRectangle(null, VersionPen, bakedPill, 8, 8);
@@ -844,20 +941,38 @@ public sealed partial class BlockGraphView : FrameworkElement
             Rect avatar = AvatarRect(p);
             leftmost = avatar;
             bool outNow = AvatarOut?.Invoke(node.Name) == true;
-            dc.DrawRoundedRectangle(hoverButton2 == (node.Name, "avatar") || outNow ? ButtonHover : ButtonFill, WellPen, avatar, 4, 4);
+            DrawCardButton(dc, avatar, hoverButton2 == (node.Name, "avatar") || outNow, 4);
             FormattedText glyph = Text(node.Type == "miauw" ? "🐱" : "🦙", ButtonStyle, 40, dpi);
             DrawText(dc, glyph, new Point(avatar.X + ((avatar.Width - glyph.WidthIncludingTrailingWhitespace) / 2), avatar.Y + ((avatar.Height - glyph.Height) / 2)));
         }
 
-        // the build state in the room left between the pills and the buttons (the light of the card still shows it when there is none)
-        double stateRoom = Math.Min(90, leftmost.X - 6 - used - 8);
-        if (buildStates.GetValueOrDefault(node.Name) is { Text.Length: > 0 } said && stateRoom >= 28)
+        // how the block plays: a chip beside the buttons, or in the head when the row is full
+        double right = leftmost.X - 6, headLeft = 0;
+        if (FuseSettings.Current.ShowBadges && fuseStates.TryGetValue(node.Name, out FuseKind fuse) && zoom >= 0.45)
         {
-            FormattedText state = Text(said.Text, TypeStyle, stateRoom, dpi);
-            DrawText(dc, state, new Point(leftmost.X - 6 - state.WidthIncludingTrailingWhitespace, ty - (state.Height / 2)));
+            FormattedText word = Text(FuseBadge(fuse), fuse == FuseKind.Realtime ? LampStyle : fuse == FuseKind.Approximation ? AmberStyle : PortStyle, 48, dpi);
+            (Rect chip, bool inHead) = FuseChip(p, used + 6, right, node.HasAudio && !BlockWaves.InRow ? 30 : 22, new Size(word.WidthIncludingTrailingWhitespace, word.Height));
+            if (fuse == FuseKind.Realtime) DrawLamp(dc, chip);
+            else dc.DrawRoundedRectangle(FuseFill(fuse), null, chip, 3, 3);
+            DrawText(dc, word, new Point(chip.X + 4, chip.Y + (fuse == FuseKind.Realtime ? -0.5 : 0.5)));   // the capitals in the middle of the lamp
+            if (inHead) headLeft = chip.Right + 4 - p.X;
+            else right = chip.X - 6;
         }
 
-        dc.DrawRoundedRectangle(hoverButton2 == (node.Name, "source") ? ButtonHover : ButtonFill, WellPen, source, 4, 4);
+        // the name in the middle of the head, clear of what stands at both ends
+        double room = Math.Min(w - (badged ? 114 : 60), w - (2 * headLeft));
+        FormattedText title = Text(node.Title.Length > 0 ? node.Title : node.Name, !metal ? TitleStyle : colour is null ? MetalTitleStyle : InkTitleStyle, Math.Max(20, room), dpi);
+        DrawText(dc, title, new Point(p.X + ((w - title.WidthIncludingTrailingWhitespace) / 2), p.Y + ((BlockGraph.HeadHeight - title.Height) / 2)));
+
+        // the build state in the room left between the pills and the buttons (the light of the card still shows it when there is none)
+        double stateRoom = Math.Min(90, right - used - 8);
+        if (buildStates.GetValueOrDefault(node.Name) is { Text.Length: > 0 } said && stateRoom >= 28)
+        {
+            FormattedText state = Text(said.Text, overWave ? WaveTypeStyle : TypeStyle, stateRoom, dpi);
+            DrawText(dc, state, new Point(right - state.WidthIncludingTrailingWhitespace, ty - (state.Height / 2)));
+        }
+
+        DrawCardButton(dc, source, hoverButton2 == (node.Name, "source"), 4);
         FormattedText code = Text("</>", ButtonStyle, 40, dpi);
         DrawText(dc, code, new Point(source.X + ((source.Width - code.WidthIncludingTrailingWhitespace) / 2), source.Y + ((source.Height - code.Height) / 2)));
         if (!node.Enabled) dc.Pop();
@@ -880,7 +995,7 @@ public sealed partial class BlockGraphView : FrameworkElement
             if (dim) dc.PushOpacity(0.3);
             bool usedPoint = node.PortsCollapsed && UsesPoint(usedIn, node.Name, port);   // a collapsed point with links
             DrawPort(dc, new Point(x, y), type, usedIn.Contains(node.Name + "\n" + port) || usedPoint || ownInput, hot || ownInput, accept);
-            if (labels) DrawPortLabel(dc, node.InputLabel(port), node.InputBlock(port), x + Strip + 7, y - 7, input: true, dpi);
+            if (labels) DrawPortLabel(dc, node.InputLabel(port), node.InputBlock(port), x + Strip + 7, y - 7, input: true, dpi, TextOverWave(node.Name));
             if (dim) dc.Pop();
         }
 
@@ -897,7 +1012,7 @@ public sealed partial class BlockGraphView : FrameworkElement
             if (dim) dc.PushOpacity(0.3);
             bool usedPoint = node.PortsCollapsed && UsesPoint(usedOut, node.Name, port);   // a collapsed point with links
             DrawPort(dc, new Point(x, y), type, usedOut.Contains(node.Name + "\n" + port) || usedPoint || own, hot || own, take);
-            if (labels) DrawPortLabel(dc, node.OutputLabel(port), node.OutputBlock(port), x - 9, y - 7, input: false, dpi);
+            if (labels) DrawPortLabel(dc, node.OutputLabel(port), node.OutputBlock(port), x - 9, y - 7, input: false, dpi, TextOverWave(node.Name));
 
             if (dim) dc.Pop();
         }
@@ -1002,7 +1117,7 @@ public sealed partial class BlockGraphView : FrameworkElement
     public Func<GraphNode, IReadOnlyList<CardFaceItem>>? CardFace { get; set; }
 
     // F5: the face of a card: small dials in a row in the middle of the body, under the toolbar, each with its value
-    private void DrawFace(DrawingContext dc, IReadOnlyList<CardFaceItem> face, Rect box, double dpi)
+    private void DrawFace(DrawingContext dc, IReadOnlyList<CardFaceItem> face, Rect box, Color colour, double dpi)
     {
         const double Dial = 9, Step = 34;
         double width = face.Count * Step;
@@ -1012,9 +1127,17 @@ public sealed partial class BlockGraphView : FrameworkElement
         for (int i = 0; i < face.Count; i++)
         {
             Point c = new(left + (i * Step), y);
-            dc.DrawEllipse(FaceFill, ring, c, Dial, Dial);
-            double angle = (-225 + (270 * face[i].Part)) * Math.PI / 180;
-            dc.DrawLine(arc, c, new Point(c.X + (Math.Cos(angle) * (Dial - 2)), c.Y + (Math.Sin(angle) * (Dial - 2))));
+            if (StudioMaterials.On)
+            {
+                StudioMaterials.Knob(dc, c, Dial, face[i].Part, 0, colour, marks: false);
+            }
+            else
+            {
+                dc.DrawEllipse(FaceFill, ring, c, Dial, Dial);
+                double angle = (-225 + (270 * face[i].Part)) * Math.PI / 180;
+                dc.DrawLine(arc, c, new Point(c.X + (Math.Cos(angle) * (Dial - 2)), c.Y + (Math.Sin(angle) * (Dial - 2))));
+            }
+
             FormattedText value = Text(face[i].Value, 11, Step - 2, dpi);   // the cached text: a card is drawn at every frame
             DrawText(dc, value, new Point(c.X - (value.WidthIncludingTrailingWhitespace / 2), c.Y + Dial + 1));
         }
@@ -1028,9 +1151,11 @@ public sealed partial class BlockGraphView : FrameworkElement
     private void DrawFooter(DrawingContext dc, GraphNode node, Point p, double w)
     {
         Rect play = PlayRect(node, p);
-        dc.DrawRoundedRectangle(hoverButton2 == (node.Name, "play") ? ButtonHover : ButtonFill, WellPen, play, 5, 5);
+        bool metal = StudioMaterials.On, sounds = node.Name == soloBlock;
+        if (metal && sounds) StudioMaterials.Key(dc, play, StudioMaterials.Green);
+        else DrawCardButton(dc, play, hoverButton2 == (node.Name, "play"), 5);
         double cx = play.X + (play.Width / 2) + 1, cy = play.Y + (play.Height / 2);
-        if (node.Name == soloBlock) dc.DrawRectangle(PlayGlyph, null, new Rect(cx - 6, cy - 5, 10, 10));   // it plays on its own: the button stops it
+        if (sounds) dc.DrawRectangle(metal ? StudioMaterials.DarkInkBrush : PlayGlyph, null, new Rect(cx - 6, cy - 5, 10, 10));   // it plays on its own: the button stops it
         else
         {
             dc.PushTransform(new TranslateTransform(cx, cy));
@@ -1038,7 +1163,8 @@ public sealed partial class BlockGraphView : FrameworkElement
             dc.Pop();
         }
         Rect well = WellRect(node, p);
-        dc.DrawRoundedRectangle(WellFill, WellPen, well, 5, 5);
+        if (metal) StudioMaterials.Display(dc, well);
+        else dc.DrawRoundedRectangle(WellFill, WellPen, well, 5, 5);
         DrawWave(dc, node.Name, new Rect(well.X + 2, well.Y + 1, well.Width - 4, well.Height - 2));
     }
 
@@ -1060,16 +1186,22 @@ public sealed partial class BlockGraphView : FrameworkElement
         _ => LedOff,
     };
 
-    private static readonly Dictionary<string, (Brush Fill, Pen Frame)> Tints = BlockTints.All.ToDictionary(
-        t => t.Name,
-        t => ((Brush)Frozen(new SolidColorBrush(t.Colour)), (Pen)Frozen(new Pen(new SolidColorBrush(Color.FromArgb(0xA6, t.Colour.R, t.Colour.G, t.Colour.B)), 1.5))),
-        StringComparer.Ordinal);
+    // made when a colour is first seen; the UI thread only
+    private readonly Dictionary<string, (Brush? Fill, Pen? Frame)> tintsSeen = new(StringComparer.Ordinal);
 
-    private static Brush? TintBrush(string tint) => Tints.TryGetValue(tint, out var t) ? t.Fill : null;
+    private (Brush? Fill, Pen? Frame) TintOf(string tint)
+    {
+        if (tintsSeen.TryGetValue(tint, out (Brush? Fill, Pen? Frame) seen)) return seen;
+        return tintsSeen[tint] = BlockTints.ColourOf(tint) is { } c
+            ? (Frozen(new SolidColorBrush(c)), Frozen(new Pen(new SolidColorBrush(Color.FromArgb(0xA6, c.R, c.G, c.B)), 1.5)))
+            : (null, null);
+    }
 
-    private static Pen? TintPen(string tint) => Tints.TryGetValue(tint, out var t) ? t.Frame : null;
+    private Brush? TintBrush(string tint) => TintOf(tint).Fill;
 
-    private static Rect PowerRect(Point p) => new(p.X + BlockGraph.NodeWidth - 25, p.Y + 6, 18, 18);
+    private Pen? TintPen(string tint) => TintOf(tint).Frame;
+
+    internal static Rect PowerRect(Point p) => new(p.X + BlockGraph.NodeWidth - 25, p.Y + 6, 18, 18);
 
     private static Rect SourceRect(Point p) => new(p.X + BlockGraph.NodeWidth - 40, p.Y + BlockGraph.HeadHeight + 4, 32, BlockGraph.ToolbarHeight - 8);
 
@@ -1088,6 +1220,7 @@ public sealed partial class BlockGraphView : FrameworkElement
     // the waveform well of the footer of a card (board coordinates)
     private static Rect WellRect(GraphNode node, Point p)
     {
+        if (ChoiceOf(node) is var choice && choice != Ample.Storage.Projects.ProjectBlockWaves.Row) return BlockWaves.Area(choice, new Rect(p.X, p.Y, BlockGraph.NodeWidth, node.Height));
         Rect play = PlayRect(node, p);
         return new Rect(play.Right + 8, play.Y, (p.X + BlockGraph.NodeWidth - 10) - (play.Right + 8), play.Height);
     }
@@ -1131,8 +1264,9 @@ public sealed partial class BlockGraphView : FrameworkElement
         return null;
     }
 
-    private static Rect PlayRect(GraphNode node, Point p) =>
-        new(p.X + 10, p.Y + node.Height - BlockGraph.FooterHeight + 6, 30, BlockGraph.FooterHeight - 12);
+    internal static Rect PlayRect(GraphNode node, Point p) => BlockWaves.InRow
+        ? new(p.X + 10, p.Y + node.Height - BlockGraph.FooterHeight + 6, 30, BlockGraph.FooterHeight - 12)
+        : new(p.X + 6, p.Y + 6, 19, 18);
 
     private (string Block, string Button)? hoverButton2;
 
@@ -1161,7 +1295,8 @@ public sealed partial class BlockGraphView : FrameworkElement
             if (SourceRect(p).Contains(b)) return (node, "source");
             if (HasAvatar(node.Type) && AvatarRect(p).Contains(b)) return (node, "avatar");
             if (node.HasAudio && PlayRect(node, p).Contains(b)) return (node, "play");
-            if (buildStates.GetValueOrDefault(node.Name)?.Kind is CardBuildKind.Failed or CardBuildKind.Blocked && LedRect(p).Contains(b)) return (node, "led");
+            if (buildStates.GetValueOrDefault(node.Name)?.Kind is CardBuildKind.Failed or CardBuildKind.Blocked
+                && (node.HasAudio && !BlockWaves.InRow ? FailedRect(node, p) : LedRect(p)).Contains(b)) return (node, "led");
             return null;
         }
 
@@ -1302,6 +1437,10 @@ public sealed partial class BlockGraphView : FrameworkElement
         _ => BadgeInfoFill,
     };
 
+    private static readonly Pen IconOn = IconPen(TextBrush), IconOff = IconPen(Muted);
+
+    private static Pen IconPen(Brush ink) => Frozen(new Pen(ink, 1.3) { StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round, LineJoin = PenLineJoin.Round });
+
     private void DrawZoomButtons(DrawingContext dc, double dpi)
     {
         (Rect Box, string Act)[] buttons = ZoomButtons();
@@ -1312,29 +1451,43 @@ public sealed partial class BlockGraphView : FrameworkElement
         for (int i = 0; i < buttons.Length; i++)
         {
             (Rect box, string act) = buttons[i];
-            if (i == hoverButton || (act == "map" && ShowMiniMap) || (act == "lights" && LightsOn)) dc.DrawRectangle(OverlayHover, null, new Rect(box.X + 1, box.Y + 1, box.Width - 2, box.Height - 2));
+            bool? on = act switch { "map" => ShowMiniMap, "lights" => LightsOn, "waves" => ShowWaveforms, _ => null };   // null: a button that is no switch
+            Rect face = new(box.X + 1, box.Y + 1, box.Width - 2, box.Height - 2);
+            if (i == hoverButton) dc.DrawRectangle(OverlayHover, null, face);
+            if (on == true)
+            {
+                // over the hover: a switch that is on looks different from one that is off also while the mouse is on it
+                dc.DrawRectangle(OverlayOn, null, face);
+                dc.DrawRectangle(OverlayOnLine, null, new Rect(face.X, face.Bottom - 2, face.Width, 2));
+            }
+
             if (i > 0) dc.DrawRectangle(HeadLine, null, new Rect(box.X, box.Y + 4, 1, box.Height - 8));
+            if (BoardIcons.Of(act) is { } icon)
+            {
+                dc.PushTransform(new TranslateTransform(box.X + ((box.Width - BoardIcons.Size) / 2), box.Y + ((box.Height - BoardIcons.Size) / 2)));
+                dc.DrawGeometry(null, on == false ? IconOff : IconOn, icon);
+                dc.Pop();
+                continue;
+            }
+
             string label = act switch
             {
                 "-" or "+" => act,
-                "fit" => "Fit",
-                "map" => "Map",
-                "lights" => "Lights",
                 _ => (zoom * 100).ToString("0", CultureInfo.InvariantCulture) + "%",
             };
-            FormattedText text = Text(label, TipStyle, box.Width, dpi);
+            FormattedText text = Text(label, on == false ? TipMutedStyle : TipStyle, box.Width, dpi);
             DrawText(dc, text, new Point(box.X + ((box.Width - text.WidthIncludingTrailingWhitespace) / 2), box.Y + ((box.Height - text.Height) / 2)));
         }
     }
 
     private (Rect Box, string Act)[] ZoomButtons() => ZoomBar(ActualWidth, ActualHeight);
 
-    /// <summary>The buttons of the zoom bar at the lower right of a board of this size, in the order of the web (Map, Lights, Fit).</summary>
+    /// <summary>The buttons of the zoom bar at the lower right of a board of this size, in the order of the web, with the waveforms after the lights.</summary>
     internal static (Rect Box, string Act)[] ZoomBar(double width, double height)
     {
         if (width < 200 || height < 80) return [];
-        double[] widths = [28, 52, 28, 44, 52, 40];
-        string[] acts = ["-", "100", "+", "map", "lights", "fit"];
+        double[] widths = [28, 52, 28, 32, 32, 32, 32];
+        string[] acts = ["-", "100", "+", "map", "lights", "waves", "fit"];
         double h = 24, y = height - 12 - h, x = width - 12 - widths.Sum();
         (Rect, string)[] result = new (Rect, string)[widths.Length];
         for (int i = 0; i < widths.Length; i++)
@@ -1373,6 +1526,9 @@ public sealed partial class BlockGraphView : FrameworkElement
     /// <summary>Raised when the person switches the play lights with the Lights button (so the setting is kept).</summary>
     public static event Action<bool>? LightsSwitched;
 
+    /// <summary>Raised when the person switches the waveforms with the button of the zoom bar (so the setting is kept).</summary>
+    public static event Action<bool>? WavesSwitched;
+
     /// <summary>Gets or sets whether the minimap shows at the lower right of the board, above the zoom bar (as on the web).</summary>
     public bool ShowMiniMap
     {
@@ -1400,10 +1556,20 @@ public sealed partial class BlockGraphView : FrameworkElement
     /// <summary>Gets the breadcrumb as it shows (for a test).</summary>
     public IReadOnlyList<string> Crumbs => crumbs;
 
+    /// <summary>Gets whether the map is drawn now.</summary>
+    internal bool MapSeen => MiniRect() is not null;
+
+    private bool AllInView()
+    {
+        Rect view = MiniMap.Visible(panX, panY, zoom, ActualWidth, ActualHeight);
+        return graph.Nodes.All(n => view.Contains(new Rect(Where(n), new Size(BlockGraph.NodeWidth, n.Height))));
+    }
+
     // the minimap box: lower right, right above the zoom bar and as wide as it (as on the web)
     private Rect? MiniRect()
     {
         if (!ShowMiniMap || graph.Nodes.Count == 0 || ActualWidth <= 260 || ActualHeight <= 200 || ZoomButtons() is not { Length: > 0 } bar) return null;
+        if (StudioMaterials.On && AllInView()) return null;   // it would only cover blocks
         Rect all = Rect.Union(bar[0].Box, bar[^1].Box);
         return new Rect(all.Right - Math.Max(180, all.Width), all.Top - 8 - 120, Math.Max(180, all.Width), 120);
     }
@@ -1428,7 +1594,8 @@ public sealed partial class BlockGraphView : FrameworkElement
 
         foreach (GraphNode n in graph.Nodes)
         {
-            dc.DrawRectangle(selected.Contains(n.Name) ? MiniChosen : MiniCard, null, f.ToMini(new Rect(Where(n), new Size(BlockGraph.NodeWidth, n.Height))));
+            Brush card = StudioMaterials.On && HeadColour(n) is { } own ? StudioMaterials.Solid(own) : MiniCard;
+            dc.DrawRectangle(selected.Contains(n.Name) ? MiniChosen : card, null, f.ToMini(new Rect(Where(n), new Size(BlockGraph.NodeWidth, n.Height))));
         }
 
         dc.DrawRectangle(null, MiniView, f.ToMini(MiniMap.Visible(panX, panY, zoom, ActualWidth, ActualHeight)));
@@ -1449,7 +1616,7 @@ public sealed partial class BlockGraphView : FrameworkElement
     private void DrawCrumbs(DrawingContext dc, double dpi)
     {
         crumbBoxes.Clear();
-        if (crumbs.Count == 0) return;
+        if (crumbs.Count == 0 || (StudioMaterials.On && crumbs.Count == 1)) return;   // the bar of the window has the name of the song; the names come back inside a group
         double x = 10;
         for (int i = 0; i < crumbs.Count; i++)
         {
@@ -1491,6 +1658,7 @@ public sealed partial class BlockGraphView : FrameworkElement
         "fit" => "Fit the board (F)",
         "map" => "Mini map",
         "lights" => "Play lights",
+        "waves" => KeyMap.KeysOf(KeyMap.OwnKeys(), "view-waveforms") is { Length: > 0 } keys ? $"Waveforms ({keys})" : "Waveforms",
         _ => "Zoom to 100%",
     };
 
@@ -1571,6 +1739,11 @@ public sealed partial class BlockGraphView : FrameworkElement
                 InvalidateVisual();
                 LightsSwitched?.Invoke(LightsOn);
                 break;
+            case "waves":
+                ShowWaveforms = !ShowWaveforms;
+                InvalidateVisual();
+                WavesSwitched?.Invoke(ShowWaveforms);
+                break;
             default: ZoomTo(1, centre); break;
         }
     }
@@ -1635,7 +1808,7 @@ public sealed partial class BlockGraphView : FrameworkElement
             return;
         }
 
-        if (e.ChangedButton == MouseButton.Left && WaveAt(at) is { } wave)
+        if (e.ChangedButton == MouseButton.Left && (BlockWaves.InRow ? WaveAt(at) : CardButtonAt(at) is null ? PlayLineAt(at) : null) is { } wave)
         {
             ChooseBlock(wave.Node.Name);
             scrubbing = wave.Node.Name;   // a drag in the waveform keeps scrubbing
@@ -1735,7 +1908,8 @@ public sealed partial class BlockGraphView : FrameworkElement
 
             if (!ctrl && !shift && !selected.Contains(hit.Name)) selected.Clear();
             selected.Add(hit.Name);
-            Select(hit.Name);
+            if (SelectedBlock == hit.Name) ChosenAgain?.Invoke(hit.Name);
+            else Select(hit.Name);
             Dictionary<string, Point> starts = new(StringComparer.Ordinal);
             foreach (GraphNode node in graph.Nodes.Where(n => selected.Contains(n.Name) && !pins.Contains(n.Name))) starts[node.Name] = Where(node);   // a pinned block stays
             dragging = new DragState(ToBoard(at), at, hit.Name, starts) { Additive = ctrl || shift };
@@ -1950,6 +2124,10 @@ public sealed partial class BlockGraphView : FrameworkElement
             if (changes.Count > 1) BlocksMoved?.Invoke([.. changes.Select(c => (c.Name, c.Place.X, c.Place.Y))]);   // one change, one step of Undo
             else foreach ((string name, Point place) in changes) BlockMoved?.Invoke(name, place.X, place.Y);
         }
+        else if (drag is { Started: false, Additive: false } && JumpAt(drag.Primary, at) is { } jump)
+        {
+            BlockScrubbed?.Invoke(jump.Node, jump.Part);   // a click in the block that plays on its own goes on from there; a drag moves the block
+        }
         else if (drag is { Started: false, Additive: false } && selected.Count > 1)
         {
             // a plain click (no drag) on one of several selected blocks keeps only that block
@@ -2067,9 +2245,7 @@ public sealed partial class BlockGraphView : FrameworkElement
             InvalidateVisual();
             e.Handled = true;
         }
-        else if (e.Key is Key.Delete or Key.Back && SelectedLink is { } link) { LinkRemoveRequested?.Invoke(link); e.Handled = true; }
-        else if (e.Key is Key.Delete or Key.Back && selected.Count > 0) { RemoveSelected(); e.Handled = true; }
-        else if (e.Key is Key.Delete or Key.Back && SelectedBlock is { } chosen) { BlockRemoveRequested?.Invoke(chosen); e.Handled = true; }
+        else if (e.Key is Key.Delete or Key.Back && DeleteChosen()) e.Handled = true;
     }
 
     private void SelectAll()
@@ -2148,32 +2324,12 @@ public sealed partial class BlockGraphView : FrameworkElement
             InvalidateVisual();
             if (node.Type == BlockGraph.GroupCardType)
             {
-                ShowMenu([.. GroupCardItems?.Invoke(node) ?? []]);   // B4: a collapsed group has its own menu, no block commands
+                ShowMenu("board-group-card", [.. GroupCardItems?.Invoke(node) ?? []]);   // B4: a collapsed group has its own menu, no block commands
                 return;
             }
 
-            int count = selected.Count;
-            (string Header, string Gesture, Action Run)[] items =
-            [
-                .. OpenItems(node),
-                ("Rename", "F2", () => RequestRename(node.Name)),
-                (count > 1 ? $"Duplicate {count} blocks" : "Duplicate", KeyMap.KeysOf(KeyMap.OwnKeys(), "board-duplicate"), () => BoardCommandRequested?.Invoke("board-duplicate")),
-                ("Copy", KeyMap.KeysOf(KeyMap.OwnKeys(), "board-copy"), () => BoardCommandRequested?.Invoke("board-copy")),
-                ("Cut", KeyMap.KeysOf(KeyMap.OwnKeys(), "board-cut"), () => BoardCommandRequested?.Invoke("board-cut")),
-                ("Paste special…", KeyMap.KeysOf(KeyMap.OwnKeys(), "board-paste-special"), () => BoardCommandRequested?.Invoke("board-paste-special")),
-                ("Delete and disconnect", KeyMap.KeysOf(KeyMap.OwnKeys(), "board-delete-disconnect"), () => BoardCommandRequested?.Invoke("board-delete-disconnect")),
-                ("Save selection as template…", string.Empty, () => BoardCommandRequested?.Invoke("board-save-template")),
-                ("Show all controls in a window", KeyMap.KeysOf(KeyMap.OwnKeys(), "board-controls-window"), () => BoardCommandRequested?.Invoke("board-controls-window")),
-                ("Ask Koda about this block", string.Empty, () => AskKodaRequested?.Invoke()),
-                (count > 1 ? $"Delete {count} blocks" : "Delete", "Del", () =>
-                {
-                    if (count > 1) RemoveSelected();
-                    else BlockRemoveRequested?.Invoke(node.Name);
-                }),
-                .. PinAndArrangeItems(),
-                .. MoreBlockItems?.Invoke(node) ?? [],
-            ];
-            ShowMenu(items);
+            shown = BlockMenu(node);
+            ThingMenu.Open(shown, "board-block");
         }
         else if (LinkHit(at) is { } link)
         {
@@ -2181,19 +2337,65 @@ public sealed partial class BlockGraphView : FrameworkElement
             Select(null);
             SelectedLink = link;
             InvalidateVisual();
-            ShowMenu(("Delete link", "Del", () => LinkRemoveRequested?.Invoke(link)));
+            ShowMenu("plain", ("Delete link", "Del", () => LinkRemoveRequested?.Invoke(link)));
         }
         else
         {
             Point centre = new(ActualWidth / 2, ActualHeight / 2);
-            ShowMenu(
+            shown = MakeMenu(
                 ("Paste", KeyMap.KeysOf(KeyMap.OwnKeys(), "board-paste"), () => BoardCommandRequested?.Invoke("board-paste")),
                 ("Paste special…", KeyMap.KeysOf(KeyMap.OwnKeys(), "board-paste-special"), () => BoardCommandRequested?.Invoke("board-paste-special")),
                 ("Fit to view", "F", Fit),
                 ("Zoom to 100%", "0", () => ZoomTo(1, centre)),
                 ("Select all", "Ctrl+A", SelectAll),
                 ("Auto format…", string.Empty, () => ArrangeBoardRequested?.Invoke()));
+            if (AddMenu?.Invoke(ToBoard(at)) is { } add) shown.Items.Insert(0, add);
+            ThingMenu.Open(shown, "board-empty");
         }
+    }
+
+    /// <summary>The menu of a block, not arranged yet.</summary>
+    /// <param name="block">The block.</param>
+    /// <returns>The menu, or null when the board has no such block.</returns>
+    internal ContextMenu? MenuOf(string block)
+    {
+        if (graph.Nodes.FirstOrDefault(n => n.Name == block) is not { } node) return null;
+        if (!selected.Contains(block))
+        {
+            selected.Clear();
+            selected.Add(block);
+        }
+
+        return BlockMenu(node);
+    }
+
+    private ContextMenu BlockMenu(GraphNode node)
+    {
+        int count = selected.Count;
+        (string Header, string Gesture, Action Run)[] items =
+        [
+            .. OpenItems(node),
+            ("Rename…", "F2", () => RequestRename(node.Name)),
+            (count > 1 ? $"Duplicate {count} blocks" : "Duplicate", KeyMap.KeysOf(KeyMap.OwnKeys(), "board-duplicate"), () => BoardCommandRequested?.Invoke("board-duplicate")),
+            ("Copy", KeyMap.KeysOf(KeyMap.OwnKeys(), "board-copy"), () => BoardCommandRequested?.Invoke("board-copy")),
+            ("Cut", KeyMap.KeysOf(KeyMap.OwnKeys(), "board-cut"), () => BoardCommandRequested?.Invoke("board-cut")),
+            ("Paste", KeyMap.KeysOf(KeyMap.OwnKeys(), "board-paste"), () => BoardCommandRequested?.Invoke("board-paste")),
+            ("Paste special…", KeyMap.KeysOf(KeyMap.OwnKeys(), "board-paste-special"), () => BoardCommandRequested?.Invoke("board-paste-special")),
+            ("Delete and disconnect", KeyMap.KeysOf(KeyMap.OwnKeys(), "board-delete-disconnect"), () => BoardCommandRequested?.Invoke("board-delete-disconnect")),
+            ("Save selection as template…", string.Empty, () => BoardCommandRequested?.Invoke("board-save-template")),
+            ("Show all controls in a window", KeyMap.KeysOf(KeyMap.OwnKeys(), "board-controls-window"), () => BoardCommandRequested?.Invoke("board-controls-window")),
+            ("Ask Koda about this block", string.Empty, () => AskKodaRequested?.Invoke()),
+            (count > 1 ? $"Delete {count} blocks" : "Delete", "Del", () =>
+            {
+                if (count > 1) RemoveSelected();
+                else BlockRemoveRequested?.Invoke(node.Name);
+            }),
+            .. PinAndArrangeItems(),
+            .. MoreBlockItems?.Invoke(node) ?? [],
+        ];
+        ContextMenu menu = MakeMenu(items);
+        if (ColourItem?.Invoke([.. selected]) is { } colour) menu.Items.Add(colour);
+        return menu;
     }
 
     // the two ways into a block: the one a double click takes stands first
@@ -2212,7 +2414,12 @@ public sealed partial class BlockGraphView : FrameworkElement
     public Func<bool> OpensEditor { get; set; } = () => false;
 
     private readonly HashSet<string> pins = new(StringComparer.Ordinal);
-    private static readonly Brush FuseLiveFill = Frozen(new SolidColorBrush(StudioTheme.Argb(0xCC, 0x2D, 0xE2, 0xFF)));
+    private static readonly Brush LampGlass = Frozen(new LinearGradientBrush(
+        [new(Color.FromRgb(0xE0, 0x30, 0x34), 0), new(Color.FromRgb(0xC4, 0x16, 0x1C), 0.5), new(Color.FromRgb(0x8E, 0x0E, 0x14), 1)], 90));
+
+    private static readonly Brush LampShine = Frozen(new LinearGradientBrush(Color.FromArgb(0x70, 0xFF, 0xFF, 0xFF), Color.FromArgb(0x08, 0xFF, 0xFF, 0xFF), 90));
+    private static readonly Brush LampGlow = Frozen(new SolidColorBrush(Color.FromArgb(0x30, 0xFF, 0x30, 0x34)));
+    private static readonly Pen LampRim = Frozen(new Pen(new SolidColorBrush(Color.FromRgb(0x4A, 0x06, 0x0A)), 1));
     private static readonly Brush FuseApproxFill = Frozen(new SolidColorBrush(StudioTheme.Argb(0xCC, 0xFF, 0xB0, 0x2D)));
     private static readonly Brush FuseTakeFill = Frozen(new SolidColorBrush(StudioTheme.Argb(0x99, 0x55, 0x55, 0x66)));
     private static readonly Brush FuseRenderFill = Frozen(new SolidColorBrush(StudioTheme.Argb(0xCC, 0x9B, 0x6B, 0xFF)));
@@ -2229,6 +2436,41 @@ public sealed partial class BlockGraphView : FrameworkElement
         FuseKind.Stale => "STALE",
         _ => "TAKE",
     };
+
+    // a block that runs live or plays from its take; an approximation is live too but not equal to the build; a take being made; a take older than the text
+    private static Brush FuseFill(FuseKind kind) => kind switch
+    {
+        FuseKind.Realtime => LampGlass,
+        FuseKind.Approximation => FuseApproxFill,
+        FuseKind.Rendering => FuseRenderFill,
+        FuseKind.Stale => FuseStaleFill,
+        _ => FuseTakeFill,
+    };
+
+    // LIVE is the red lamp of a studio door: glass with a shine at the top, a dark rim and a glow around it
+    private static void DrawLamp(DrawingContext dc, Rect chip)
+    {
+        dc.DrawRoundedRectangle(LampGlow, null, Rect.Inflate(chip, 4, 4), 7, 7);
+        dc.DrawRoundedRectangle(LampGlow, null, Rect.Inflate(chip, 2, 2), 5, 5);
+        dc.DrawRoundedRectangle(LampGlass, LampRim, chip, 3.5, 3.5);
+        dc.DrawRoundedRectangle(LampShine, null, new Rect(chip.X + 1.5, chip.Y + 1, Math.Max(1, chip.Width - 3), chip.Height * 0.3), 2.5, 2.5);
+    }
+
+    /// <summary>The place of the Fuse chip: at the right of the tool row, before the buttons, or after the light in the head when the row has no room.</summary>
+    /// <param name="card">The left top of the card.</param>
+    /// <param name="left">Where the room in the tool row begins.</param>
+    /// <param name="right">Where it ends.</param>
+    /// <param name="head">Where the room in the head begins, from the left of the card.</param>
+    /// <param name="word">The size of the word.</param>
+    /// <returns>The chip, and whether it is in the head.</returns>
+    internal static (Rect Chip, bool InHead) FuseChip(Point card, double left, double right, double head, Size word)
+    {
+        double width = word.Width + 8, height = word.Height + 1;
+        bool inHead = right - left < width;
+        double middle = card.Y + (inHead ? BlockGraph.HeadHeight / 2 : BlockGraph.HeadHeight + (BlockGraph.ToolbarHeight / 2));
+        return (new Rect(inHead ? card.X + head : right - width, middle - (height / 2), width, height), inHead);
+    }
+
     private IReadOnlyDictionary<string, FuseKind> fuseStates = new Dictionary<string, FuseKind>();
     private IReadOnlyDictionary<string, CardBuildState> buildStates = new Dictionary<string, CardBuildState>();
 
@@ -2308,7 +2550,19 @@ public sealed partial class BlockGraphView : FrameworkElement
         if (chosen.Count > 1) yield return ("Auto format…", string.Empty, () => ArrangeRequested?.Invoke(chosen));
     }
 
-    private void ShowMenu(params (string Header, string Gesture, Action Run)[] items) => MakeMenu(items).IsOpen = true;
+    private void ShowMenu(string plan, params (string Header, string Gesture, Action Run)[] items)
+    {
+        shown = MakeMenu(items);
+        ThingMenu.Open(shown, plan);
+    }
+
+    /// <summary>Gets or sets what gives the colour item of blocks, or null.</summary>
+    internal Func<IReadOnlyList<string>, MenuItem?>? ColourItem { get; set; }
+
+    private ContextMenu? shown;
+
+    /// <summary>Gets or sets what gives the list of blocks that can be added at a point of the board, or null.</summary>
+    internal Func<Point, MenuItem?>? AddMenu { get; set; }
 
     /// <summary>For a picture: the menu of a group card as a right-click opens it (made, not opened, so no window comes up), and where it opens on the board.</summary>
     /// <param name="card">The group card.</param>
@@ -2320,68 +2574,29 @@ public sealed partial class BlockGraphView : FrameworkElement
         selected.Add(card);
         Select(card);
         InvalidateVisual();
-        return (MakeMenu([.. GroupCardItems?.Invoke(node) ?? []]), new Point(box.Left + (box.Width * 0.6), box.Top + 24));
+        ContextMenu menu = MakeMenu([.. GroupCardItems?.Invoke(node) ?? []]);
+        ThingMenu.Arrange(menu, "board-group-card");
+        return (menu, new Point(box.Left + (box.Width * 0.6), box.Top + 24));
     }
 
-    private ContextMenu MakeMenu((string Header, string Gesture, Action Run)[] items)
+    private ContextMenu MakeMenu(params (string Header, string Gesture, Action Run)[] items)
     {
-        menuTemplate ??= MakeMenuTemplate();
-        itemTemplate ??= MakeItemTemplate();
         ContextMenu menu = new()
         {
-            Template = menuTemplate,
             PlacementTarget = this,
             Placement = PlacementMode.MousePoint,
-            Foreground = TextBrush,
             FontFamily = new FontFamily("Segoe UI"),
             FontSize = 12,
             HasDropShadow = true,
         };
         foreach ((string header, string gesture, Action run) in items)
         {
-            MenuItem item = new() { Header = header, InputGestureText = gesture, Template = itemTemplate, Foreground = TextBrush };
+            MenuItem item = new() { Header = header, InputGestureText = gesture };
             item.Click += (_, _) => run();
             menu.Items.Add(item);
         }
 
         return menu;
-    }
-
-    private static ControlTemplate MakeMenuTemplate()
-    {
-        FrameworkElementFactory border = new(typeof(System.Windows.Controls.Border));
-        border.SetValue(System.Windows.Controls.Border.BackgroundProperty, MenuBack);
-        border.SetValue(System.Windows.Controls.Border.BorderBrushProperty, MenuEdge);
-        border.SetValue(System.Windows.Controls.Border.BorderThicknessProperty, new Thickness(1));
-        border.SetValue(System.Windows.Controls.Border.PaddingProperty, new Thickness(2));
-        border.AppendChild(new FrameworkElementFactory(typeof(ItemsPresenter)));
-        ControlTemplate template = new(typeof(ContextMenu)) { VisualTree = border };
-        template.Seal();
-        return template;
-    }
-
-    private static ControlTemplate MakeItemTemplate()
-    {
-        FrameworkElementFactory border = new(typeof(System.Windows.Controls.Border));
-        border.SetValue(System.Windows.Controls.Border.BackgroundProperty, new TemplateBindingExtension(Control.BackgroundProperty));
-        border.SetValue(System.Windows.Controls.Border.PaddingProperty, new Thickness(12, 5, 12, 5));
-        border.SetValue(FrameworkElement.MinWidthProperty, 180.0);
-        FrameworkElementFactory dock = new(typeof(DockPanel));
-        FrameworkElementFactory gesture = new(typeof(TextBlock));
-        gesture.SetValue(DockPanel.DockProperty, Dock.Right);
-        gesture.SetValue(TextBlock.TextProperty, new TemplateBindingExtension(MenuItem.InputGestureTextProperty));
-        gesture.SetValue(TextBlock.ForegroundProperty, Muted);
-        gesture.SetValue(FrameworkElement.MarginProperty, new Thickness(24, 0, 0, 0));
-        FrameworkElementFactory header = new(typeof(ContentPresenter));
-        header.SetValue(ContentPresenter.ContentSourceProperty, "Header");
-        header.SetValue(ContentPresenter.RecognizesAccessKeyProperty, true);
-        dock.AppendChild(gesture);
-        dock.AppendChild(header);
-        border.AppendChild(dock);
-        ControlTemplate template = new(typeof(MenuItem)) { VisualTree = border };
-        template.Triggers.Add(new Trigger { Property = MenuItem.IsHighlightedProperty, Value = true, Setters = { new Setter(Control.BackgroundProperty, OverlayHover) } });
-        template.Seal();
-        return template;
     }
 
     private void Select(string? block)
@@ -2540,9 +2755,11 @@ public sealed partial class BlockGraphView : FrameworkElement
         GraphLink? found = null;
         foreach (GraphLink l in among)
         {
-            if (LinkEnds(l, derived.ByName) is not { } ends || !CurveBox(ends.Start, ends.End, width / 2).Contains(b)) continue;
+            if (LinkEnds(l, derived.ByName) is not { } ends) continue;
+            bool cable = StudioMaterials.On && IsCable(l, derived.ByName);
+            if (!cable && !CurveBox(ends.Start, ends.End, width / 2).Contains(b)) continue;
             LinkCurveTests++;
-            if (Curve(ends.Start, ends.End).StrokeContains(hitPen, b)) found = l;
+            if ((cable ? CableCurve(ends.Start, ends.End).Curve : Curve(ends.Start, ends.End)).StrokeContains(hitPen, b)) found = l;
         }
 
         return found;
@@ -2704,5 +2921,6 @@ public sealed partial class BlockGraphView : FrameworkElement
     /// <param name="input">Its input.</param>
     /// <returns>The curve.</returns>
     public Geometry? LinkCurve(string from, string output, string to, string input) =>
-        LinkEnds(new GraphLink(from, output, to, input), derived.ByName) is { } ends ? Curve(ends.Start, ends.End) : null;
+        LinkEnds(new GraphLink(from, output, to, input), derived.ByName) is not { } ends ? null
+        : StudioMaterials.On && IsCable(new GraphLink(from, output, to, input), derived.ByName) ? CableCurve(ends.Start, ends.End).Curve : Curve(ends.Start, ends.End);
 }

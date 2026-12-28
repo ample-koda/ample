@@ -116,6 +116,9 @@ internal sealed class ModalRenderer : IBlockRenderer
         /// <summary>Gets the bow speak, 0..1 (AMPLE addition): a burst of bow noise at the start of a note so a bowed note speaks sooner.</summary>
         public float BowSpeak { get; init; }
 
+        /// <summary>Gets a value indicating whether the bowed part always dies out (<see cref="Ample.Language.BowLoop"/>).</summary>
+        public bool SteadyBow { get; init; } = true;
+
         /// <summary>Gets the low cut in Hz (AMPLE addition, 0 = off): a 24 dB per octave high-pass on the output.</summary>
         public double LowCut { get; init; }
 
@@ -148,6 +151,7 @@ internal sealed class ModalRenderer : IBlockRenderer
                 Space = P("space", 0.5f, 2.0f),
                 Fm = (float)Math.Clamp(Number(text("fm"), 0) / 100.0, -1.0, 1.0),
                 BowSpeak = P("bow-speak", 0.0f, 1.0f),
+                SteadyBow = text(Ample.Language.BowLoop.Parameter) != Ample.Language.BowLoop.Legacy,
                 LowCut = Math.Clamp(Number(text("low-cut"), 0), 0, 200),
                 Serial = (uint)Math.Clamp(Math.Floor(Number(text("serial"), 0)), 0, uint.MaxValue),
             };
@@ -229,7 +233,7 @@ internal sealed class ModalRenderer : IBlockRenderer
         double x1 = 0, x2 = 0, y1 = 0, y2 = 0;
         for (int i = 0; i < x.Length; i++)
         {
-            double y = (b0 * x[i]) + (b1 * x1) + (b0 * x2) - (a1 * y1) - (a2 * y2);
+            double y = Vanishing.Settled((b0 * x[i]) + (b1 * x1) + (b0 * x2) - (a1 * y1) - (a2 * y2));
             x2 = x1;
             x1 = x[i];
             y2 = y1;

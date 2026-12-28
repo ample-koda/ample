@@ -15,7 +15,18 @@ import { execFileSync } from 'node:child_process';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-export const defaultPacksFolder = (env) => env.AMPLE_HOME ? path.join(env.AMPLE_HOME, 'audio-packs') : path.join(env.LOCALAPPDATA || path.join(env.HOME || env.USERPROFILE || '.', 'AppData', 'Local'), 'ample', 'audio-packs');
+/**
+ * The folder of the user's packs, where AMPLE looks for them (AmpleHome.DefaultPath in C#): AMPLE_HOME, or `ample` in the local application data of the
+ * platform as .NET names it: %LOCALAPPDATA% on Windows, ~/Library/Application Support on a Mac, $XDG_DATA_HOME or ~/.local/share elsewhere.
+ */
+export function defaultPacksFolder(env, platform = process.platform) {
+  if (env.AMPLE_HOME) return path.join(env.AMPLE_HOME, 'audio-packs');
+  const home = env.HOME || env.USERPROFILE || '.';
+  let data = path.isAbsolute(env.XDG_DATA_HOME ?? '') ? env.XDG_DATA_HOME : path.join(home, '.local', 'share');
+  if (platform === 'win32') data = env.LOCALAPPDATA || path.join(env.USERPROFILE || home, 'AppData', 'Local');
+  else if (platform === 'darwin') data = path.join(home, 'Library', 'Application Support');
+  return path.join(data, 'ample', 'audio-packs');
+}
 
 const NOTES = ['c', 'c#', 'd', 'd#', 'e', 'f', 'f#', 'g', 'g#', 'a', 'a#', 'b'];
 export const noteName = (midi) => `${NOTES[midi % 12]}${Math.floor(midi / 12) - 1}`;

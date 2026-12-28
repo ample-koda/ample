@@ -34,25 +34,12 @@ public partial class MainWindow
         }
     }
 
-    // Ctrl+R and Ctrl+Shift+R of the Nectar keys: the export window of Build > Export, with the format chosen
+    // Ctrl+R and Ctrl+Shift+R of the Nectar keys: the export window of File > Export, with the format chosen
     private Task ExportSongAsAsync(string format) => ExportSongAsync(ActiveSong ?? lastSong, format == "mp3" ? ExportFormat.Mp3 : ExportFormat.Wav);
 
     private void SaveNewVersionClick(object sender, RoutedEventArgs e) => _ = Run("save-new-version");
 
     private void NewSongTemplateClick(object sender, RoutedEventArgs e) => _ = Run("new-song-template");
-
-    private void DuplicateClick(object sender, RoutedEventArgs e) => OnTheBoard("board-duplicate", "Duplicate");
-
-    private void DeselectClick(object sender, RoutedEventArgs e) => OnTheBoard("board-deselect", "Deselect");
-
-    // the Edit menu acts on the board; the piano roll, the playlist and the rack have the same key on their own selection, and the line says so
-    private void OnTheBoard(string command, string name)
-    {
-        if (RefusedInLook(name)) return;
-        if (ActiveSong is not { } song) Status.Text = "Open a song first.";
-        else if (song.ViewIndex == 0) _ = song.RunBoardCommand(command);
-        else if (KeyMap.Now(command) is { } keys) Status.Text = name + " in this view: " + keys + ".";
-    }
 
     private void CloseLooseWindowsClick(object sender, RoutedEventArgs e) => _ = Run("close-windows");
 

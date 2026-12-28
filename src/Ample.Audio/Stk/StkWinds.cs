@@ -349,7 +349,7 @@ internal sealed class StkFlute : IStkInstrument, IStkBreath, IStkTuned
     private readonly StkSineWave vibrato;
     private double maxPressure, jetReflection, endReflection, outputGain, jetRatio, boreDelayValue, jetBase, boreNow, jetNow, boreTo, jetTo, boreStep, jetStep;
     private int glideLeft, noiseAge, speakAge, primeAge, primeLength;
-    private double primePeriod = 1.0;
+    private double primePeriod = 1.0, highNow, highTo;
 
     // the factor on the reflections now: it moves to ReleaseDamp after a note-off and back to 1 at a note-on by 0.005 of the way per sample (about 5 ms),
     // so that a note-off one sample before the next note-on (rounded note ends) does not put a step into the loop
@@ -469,6 +469,16 @@ internal sealed class StkFlute : IStkInstrument, IStkBreath, IStkTuned
     /// <summary>Gets or sets a factor on the output (a preset's level; 1: none).</summary>
     public double OutputTrim { get; set; } = 1.0;
 
+    /// <summary>Gets or sets what the breath is multiplied by at the top of the range (<see cref="Ample.Language.HighNotes"/>):
+    /// from 1 at g5 to this at e6 and above; 1 leaves every note as it is.</summary>
+    public double HighBreath { get; set; } = 1.0;
+
+    /// <summary>Gets or sets what the jet reflection gains at the top of the range, over the same notes.</summary>
+    public double HighReflection { get; set; }
+
+    // how far a note is on the way from g5 to e6, 0 to 1
+    private static double HighOf(double frequency) => Math.Clamp((frequency - 783.991) / (1318.510 - 783.991), 0.0, 1.0);
+
     /// <summary>Gets or sets ChucK's loop (STK 4, the flute of ChucK's flute.ck): the bore is sr / f - 2 and the DC blocker sits on the reflection
     /// instead of after the jet.</summary>
     public bool ChuckLoop { get; set; }
@@ -536,6 +546,7 @@ internal sealed class StkFlute : IStkInstrument, IStkBreath, IStkTuned
     public void NoteOn(double frequency, double amplitude)
     {
         SetFrequency(frequency);
+        highTo = HighOf(frequency);
         released = false;
         if (Legato && adsr.Value > 0.0)
         {
@@ -543,6 +554,7 @@ internal sealed class StkFlute : IStkInstrument, IStkBreath, IStkTuned
             return;
         }
 
+        highNow = highTo;
         noiseAge = 0;
         speakAge = 0;
         if (PrimeLevel > 0.0)
@@ -601,15 +613,19 @@ internal sealed class StkFlute : IStkInstrument, IStkBreath, IStkTuned
         }
 
         double breathPressure = maxPressure * adsr.Tick();
+        highNow += (highTo - highNow) * 0.005;   // a legato step moves there in about 5 ms, as the damping does
+        breathPressure *= 1.0 + (highNow * (HighBreath - 1.0));
         breathPressure += breathPressure * ((NoiseGain * noiseWeight * random.Noise()) + (VibratoGain * vibrato.Tick()));
         double temp = -filter.Tick(boreDelay.Last);
         if (ChuckLoop) temp = dcBlock.Tick(temp);
         dampNow += ((released ? ReleaseDamp : 1.0) - dampNow) * 0.005;
         double damp = dampNow;
-        double reflection = jetReflection;
+        double jet = jetReflection + (highNow * HighReflection), reflection = jet;
+        // after a note-off the two reflections add up to what they do on a low note
+        if (released && HighReflection > 0.0) damp *= (jetReflection + endReflection) / (jet + endReflection);
         if (speakAge < SpeakSamples)
         {
-            reflection += (SpeakReflection - jetReflection) * (1.0 - (speakAge / (double)SpeakSamples));
+            reflection += (SpeakReflection - jet) * (1.0 - (speakAge / (double)SpeakSamples));
             speakAge++;
         }
 

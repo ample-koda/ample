@@ -18,7 +18,7 @@ public static class NectarReverb
 }
 
 /// <summary>
-/// The measured reverb <c>room { model nectar }</c> (plan/flp-import/reverb-nectar-spec.md): a pre-delay, an onset that grows with the size and starts with a
+/// The measured reverb <c>room { model nectar }</c>: a pre-delay, an onset that grows with the size and starts with a
 /// negative tap, four input diffusers, a feedback delay network of eight lines with a decay per band (the lows ring longer), damping and colour inside the loop,
 /// and a first-order low cut and high cut outside it. The two sides have their own lines and signs, so a mono source gives two tails that do not correlate, and
 /// the right one starts later. Linear and deterministic; powers, sines and tangents come from <see cref="EngineMath"/>. JavaScript twin:

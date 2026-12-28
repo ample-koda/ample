@@ -22,4 +22,21 @@ public static class TestLinks
         System.IO.Directory.CreateSymbolicLink(link, target);
         Assert.True(System.IO.Directory.Exists(link), $"the symbolic link {link} does not lead to a folder");
     }
+
+    /// <summary>
+    /// Deletes a test folder that may hold folder links: each link is taken away first, without going into it, then the rest. A recursive delete that meets a
+    /// junction is refused on Windows ("access denied"), while the junction alone can be deleted.
+    /// </summary>
+    /// <param name="folder">The folder to delete.</param>
+    public static void DeleteTree(string folder)
+    {
+        if (!System.IO.Directory.Exists(folder)) return;
+        foreach (string dir in System.IO.Directory.EnumerateDirectories(folder))
+        {
+            if (new System.IO.DirectoryInfo(dir).Attributes.HasFlag(System.IO.FileAttributes.ReparsePoint)) System.IO.Directory.Delete(dir, recursive: false);
+            else DeleteTree(dir);
+        }
+
+        System.IO.Directory.Delete(folder, recursive: true);
+    }
 }

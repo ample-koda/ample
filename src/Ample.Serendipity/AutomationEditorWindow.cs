@@ -360,7 +360,7 @@ public sealed class AutoPlot : FrameworkElement
         ContextMenu menu = BuildShapeMenu(index);
         menu.PlacementTarget = this;
         menu.Placement = System.Windows.Controls.Primitives.PlacementMode.MousePoint;
-        menu.IsOpen = true;
+        ThingMenu.Open(menu, "plain");
     }
 
     /// <summary>The menu of the shapes for the segment after a point.</summary>

@@ -90,6 +90,7 @@ internal static class ItReader
         {
             r.Token.ThrowIfCancellationRequested();
             d.Samples.Add(Sample(r, i + 1, b.U32(sampleTable + i * 4L), strict, made >= 0x0214, page));
+            if (r.PackedBytes > r.PackedLimit) return r.Refuse("AMP7047", $"The packed samples read the same data again and again: more than {r.PackedLimit} bytes.");
         }
 
         // The settings of channels that no pattern uses are all alike in most files: only the ones before them count as channels.
@@ -104,6 +105,7 @@ internal static class ItReader
         OpenMptExtensions.Read(r, d);
         for (int i = 0; i < d.Instruments.Count; i++) d.Instruments[i] = OpenMptExtensions.Checked(d.Instruments[i]);
         for (int i = before; i < 64 && i < d.Channels.Count; i++) d.Channels[i] = OpenMptExtensions.Strip(d.Channels[i], b.U8(0x40 + i), b.U8(0x80 + i));
+        if (!d.Fits(r)) return null;   // the extensions can ask for more channels than the patterns have, and every pattern gets them
         if (mptm) MptmContainer.Read(r, d);
         if (r.Issues.Errors > 0) return null;
         OldOpenMpt.Upgrade(r, d);
@@ -111,7 +113,7 @@ internal static class ItReader
         if (!r.Sniff.Certain) r.Issues.Note("AMP7049", $"It is not certain which program wrote this file; it is played as {r.Dialect}.", TrackerPlace.None);
         // before version 2.14 Impulse Tracker had no filters, and neither had the first versions of ModPlug
         if ((made < 0x0214 && needs < 0x0214) || (d.Version != 0 && d.Version <= 0x010000A6)) d.Macros = ModuleDraft.Quiet(d.Macros, d.Patterns);
-        return d.Build();
+        return d.Build(r);
     }
 
     private static bool HasUnusedPan(Bytes b)
@@ -506,8 +508,8 @@ internal static class ItReader
         };
         if (convert == 0x40)
         {
-            r.Reach(from + 12);
-            return s with { Encoding = SampleEncoding.Opl, Opl = new OplPatch([.. b.Take(from, 12)]) };
+            r.Reach(Math.Min(from + 12, b.Length));
+            return s with { Encoding = SampleEncoding.Opl, Opl = r.Opl(number, from) };
         }
 
         if (convert == 0x80)
@@ -531,7 +533,7 @@ internal static class ItReader
         SampleStorage storage = packed ? (convert & 4) != 0 ? SampleStorage.It215 : SampleStorage.It214
             : adpcm ? SampleStorage.Adpcm4 : (convert & 4) != 0 ? SampleStorage.Delta : SampleStorage.Raw;
         SampleSource source = new(storage, !packed && !adpcm && (convert & 1) == 0, !packed && !adpcm && (convert & 2) != 0);
-        DecodedSample data = packed ? ItCompression.Unpack(b, from, frames, channels, wide, storage == SampleStorage.It215)
+        DecodedSample data = packed ? ItCompression.Unpack(r, from, frames, channels, wide, storage == SampleStorage.It215)
             : adpcm ? SampleCoding.ReadAdpcm(b, from, frames, channels) : SampleCoding.Read(b, from, frames, channels, wide, source, wide && (convert & 8) != 0);
         if (!packed && !adpcm && wide && (convert & 8) != 0) source = new SampleSource(SampleStorage.Raw);
         r.Reach(Math.Min(from + data.Used, b.Length));

@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text;
 using System.Text.Json.Nodes;
+using Ample.Audio.IO;
 using Ample.Core.Abstractions;
 
 namespace Ample.Storage.Projects;
@@ -52,6 +53,7 @@ public static class AiMemory
     public static JsonObject Read(string projectRoot, string scope, string song)
     {
         string file = FileOf(projectRoot, scope, song);
+        PrivateFile.Refuse(projectRoot, file);   // the text goes to the assistant: never that of a file a link leads to (finding 221)
         string text = File.Exists(file) ? File.ReadAllText(file, Encoding.UTF8) : string.Empty;
         return new JsonObject
         {
@@ -83,6 +85,7 @@ public static class AiMemory
             throw new AmpleException("AMP5458", $"One write may be at most {MaxWrite} characters; keep notes short and durable.");
         }
 
+        PrivateFile.Refuse(projectRoot, file);
         string current = File.Exists(file) ? File.ReadAllText(file, Encoding.UTF8) : string.Empty;
         string next;
         if (how == "replace")
@@ -114,8 +117,7 @@ public static class AiMemory
         }
         else
         {
-            Directory.CreateDirectory(Path.GetDirectoryName(file)!);
-            File.WriteAllText(file, next, new UTF8Encoding(false));
+            PrivateFile.ReplaceText(projectRoot, file, next);
         }
 
         return new JsonObject { ["ok"] = true, ["scope"] = scope, ["mode"] = how, ["chars"] = next.Length, ["limit"] = MaxFile };

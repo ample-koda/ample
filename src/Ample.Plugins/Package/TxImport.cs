@@ -20,18 +20,29 @@ namespace Ample.Plugins.Package;
 /// <param name="SongName">The file name of the imported song (without extension).</param>
 /// <param name="PreferEmbedded">Use the files in the package even when an installed pack has the same content.</param>
 /// <param name="Overrides">Where the user wants a file extracted instead of the suggestion (package path to project path).</param>
-internal sealed record TxImportRequest(string Package, string Mode, string? TargetFolder, string? NewFolder, string? ProjectName, string? SongName, bool PreferEmbedded, IReadOnlyDictionary<string, string>? Overrides);
+internal sealed record TxImportRequest(string Package, string Mode, string? TargetFolder, string? NewFolder, string? ProjectName, string? SongName,
+    bool PreferEmbedded, IReadOnlyDictionary<string, string>? Overrides)
+{
+    /// <summary>Gets the folder of the project where the sounds of the package go (null: the places they have in the package). A sound the project has already is used where it is.</summary>
+    public string? SamplesFolder { get; init; }
+}
 
 /// <summary>What an import does with one file of the package.</summary>
 internal sealed class TxImportItem
 {
     public TxEntry Entry { get; init; } = null!;
 
-    /// <summary><c>same</c>, <c>relink</c>, <c>pack-installed</c>, <c>extract</c> or <c>relocate</c> (the wanted place is taken by another file).</summary>
+    /// <summary>
+    /// <c>same</c>, <c>relink</c>, <c>pack-installed</c>, <c>extract</c>, <c>relocate</c> (the wanted place is taken by another file) or <c>kept</c> (the project has its own
+    /// plugin settings; those of the package are not used).
+    /// </summary>
     public string Action { get; set; } = "extract";
 
     /// <summary>Gets the project-relative place the song will use afterwards.</summary>
     public string Destination { get; set; } = string.Empty;
+
+    /// <summary>Gets the place in the project the file has when nothing is in the way.</summary>
+    public string Wanted { get; init; } = string.Empty;
 
     public string? FoundAt { get; set; }
 
@@ -42,13 +53,16 @@ internal sealed class TxImportItem
 
     /// <summary>Whether the folder of the file moves with it in the song. False for a file that the song names by itself: its neighbours may stay where they are.</summary>
     public bool MapsFolder { get; set; } = true;
+
+    /// <summary>Gets a value indicating whether the person chooses the folder of this file: a sound the song names, so the song can follow it.</summary>
+    public bool Sound { get; init; }
 }
 
 /// <summary>The import side of <c>.ampletx</c>: opening a package read-only, comparing it with this environment, matching its files by SHA-256 and making an editable project of it.</summary>
-internal static class TxImport
+internal static partial class TxImport
 {
-    /// <summary>Opens a package (a plain <c>.ampletx</c> or one in a zip) without changing it.</summary>
-    public static TxPackage Open(ITxProject s, string path)
+    /// <summary>Opens a package (a plain <c>.ampletx</c> or one in a zip) without changing it. Dispose it: a zip leaves a temporary file until then.</summary>
+    public static TxPackage Open(ITxTarget s, string path)
     {
         string full = Path.IsPathRooted(path) ? Path.GetFullPath(path) : ProjectPath.Resolve(s.Fs, s.Root, path);
         if (!File.Exists(full))
@@ -57,7 +71,7 @@ internal static class TxImport
         }
 
         string folder = Path.Combine(s.Root, ProjectLayout.AmpleFolder, "tmp", "tx-open-" + Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(full)))[..10]);
-        return TxPackage.Open(TxPackage.Unwrap(full, folder));
+        return TxPackage.OpenAny(full, folder);
     }
 
     /// <summary>The read-only view of a package: what it is, what is in it, whether it has a master.</summary>
@@ -91,16 +105,17 @@ internal static class TxImport
     }
 
     /// <summary>Takes the embedded master out of the package into a temporary file, so it can be played without building anything.</summary>
-    public static string MasterFile(ITxProject s, TxPackage p)
+    public static string MasterFile(ITxTarget s, TxPackage p)
     {
         TxEntry master = p.Entries.FirstOrDefault(e => e.Role == AmpleTx.Roles.Master) ?? throw new AmpleException("AMP5442", "This package has no master preview.");
         string folder = Path.Combine(s.Root, ProjectLayout.AmpleFolder, "tmp", "tx-master");
         Directory.CreateDirectory(folder);
         string file = Path.Combine(folder, master.Sha256 + ".wav");
-        if (!File.Exists(file))
+        foreach (string old in Directory.EnumerateFiles(folder).Where(f => f != file)) AtomicFile.TryDelete(old);   // masters of packages that were looked at before
+        if (!File.Exists(file) || TxFiles.Sha(file) != master.Sha256)
         {
             string part;
-            using (FileStream target = Ample.Audio.IO.AtomicFile.CreateTemp(file, out part))   // a random name made exclusively (issue #2546)
+            using (FileStream target = AtomicFile.CreateTemp(file, out part))   // a random name made exclusively (issue #2546)
             {
                 try
                 {
@@ -109,12 +124,12 @@ internal static class TxImport
                 catch
                 {
                     target.Dispose();
-                    Ample.Audio.IO.AtomicFile.TryDelete(part);
+                    AtomicFile.TryDelete(part);
                     throw;
                 }
             }
 
-            Ample.Audio.IO.AtomicFile.MoveOrDelete(part, file, overwrite: true);
+            AtomicFile.MoveOrDelete(part, file, overwrite: true);
         }
 
         return file;
@@ -125,7 +140,7 @@ internal static class TxImport
     private static JsonObject Diff(string code, string severity, string category, string message, string impact) => new() { ["code"] = code, ["severity"] = severity, ["category"] = category, ["message"] = message, ["impact"] = impact };
 
     /// <summary>What differs between the package and this environment, in plain words, with what it can mean for the result.</summary>
-    public static JsonArray Compare(ITxProject s, TxPackage p, string targetRoot)
+    public static JsonArray Compare(ITxTarget s, TxPackage p, string targetRoot)
     {
         JsonArray list = [];
         JsonObject m = p.Manifest;
@@ -138,62 +153,63 @@ internal static class TxImport
             list.Add(Diff("format-older", "info", "format", $"The package uses the older .ampletx format {p.Version}.", "It is read as it is."));
         }
 
-        int amplet = m["format"]?["amplet"]?.GetValue<int>() ?? 0;
+        long amplet = m.Field("format").Number("amplet") ?? 0;
         if (amplet != ProjectLayout.CurrentFormatVersion)
         {
             list.Add(Diff("amplet-format", amplet > ProjectLayout.CurrentFormatVersion ? "error" : "warning", "format", $"The song format of the package is {amplet}, this AMPLE uses {ProjectLayout.CurrentFormatVersion}.", "The song text may use things this version does not understand."));
         }
 
-        string spec = m["format"]?["spec"]?.GetValue<string>() ?? string.Empty;
+        string spec = m.Field("format").Text("spec") ?? string.Empty;
         if (spec.Length > 0 && spec != s.Spec.Version)
         {
             list.Add(Diff("spec-version", "warning", "language", $"The language data of the package is version {spec}, this AMPLE has {s.Spec.Version}.", "Block parameters or ports may have been added or changed."));
         }
 
-        if (m["dependencies"]?["blocks"] is JsonArray blocks)
+        JsonNode? needs = m.Field("dependencies");
+        foreach (IGrouping<string, JsonNode?> group in needs.List("blocks").GroupBy(b => b.Need("type"), StringComparer.Ordinal))
         {
-            foreach (IGrouping<string, JsonNode?> group in blocks.GroupBy(b => b!["type"]!.GetValue<string>(), StringComparer.Ordinal))
+            string recorded = group.First().Text("templateVersion") ?? string.Empty;
+            if (!s.Spec.Templates.TryGetValue(group.Key, out TemplateSpec? current))
             {
-                string recorded = group.First()!["templateVersion"]?.GetValue<string>() ?? string.Empty;
-                if (!s.Spec.Templates.TryGetValue(group.Key, out TemplateSpec? current))
-                {
-                    list.Add(Diff("block-missing", "error", "blocks", $"The block type {group.Key} (used by {string.Join(", ", group.Select(b => b!["name"]!.GetValue<string>()))}) does not exist in this AMPLE.", "Those blocks cannot be built."));
-                }
-                else if (recorded.Length > 0 && recorded != current.Class + "@" + current.Version)
-                {
-                    list.Add(Diff("template-version", "warning", "blocks", $"The block type {group.Key} was {recorded} in the package and is {current.Class}@{current.Version} here.", "Its parameters or behaviour may have changed."));
-                }
+                list.Add(Diff("block-missing", "error", "blocks",
+                    $"The block type {group.Key} (used by {string.Join(", ", group.Select(b => b.Need("name")))}) does not exist in this AMPLE.",
+                    "Those blocks cannot be built."));
+            }
+            else if (recorded.Length > 0 && recorded != current.Class + "@" + current.Version)
+            {
+                list.Add(Diff("template-version", "warning", "blocks",
+                    $"The block type {group.Key} was {recorded} in the package and is {current.Class}@{current.Version} here.",
+                    "Its parameters or behaviour may have changed."));
             }
         }
 
-        if (m["dependencies"]?["renderers"] is JsonArray renderers)
+        foreach (JsonNode? r in needs.List("renderers"))
         {
-            foreach (JsonNode? r in renderers)
+            string id = r.Need("id"), version = r.Text("version") ?? string.Empty;
+            IBlockRenderer? current = BuiltInRenderers.All.FirstOrDefault(x => x.Id == id);
+            if (current is null && !id.StartsWith("builtin.", StringComparison.Ordinal))
             {
-                string id = r!["id"]!.GetValue<string>(), version = r["version"]?.GetValue<string>() ?? string.Empty;
-                IBlockRenderer? current = BuiltInRenderers.All.FirstOrDefault(x => x.Id == id);
-                if (current is null && !id.StartsWith("builtin.", StringComparison.Ordinal))
-                {
-                    continue;
-                }
+                continue;
+            }
 
-                if (current is null)
-                {
-                    list.Add(Diff("renderer-missing", "warning", "renderer", $"The renderer {id} {version} of the package is not part of this AMPLE.", "Blocks that used it will not render the same."));
-                }
-                else if (current.Version != version)
-                {
-                    list.Add(Diff("renderer-version", "warning", "renderer", $"The renderer {id} was version {version} in the package and is version {current.Version} here.", "The audio of the blocks that use it can differ from the package."));
-                }
+            if (current is null)
+            {
+                list.Add(Diff("renderer-missing", "warning", "renderer", $"The renderer {id} {version} of the package is not part of this AMPLE.", "Blocks that used it will not render the same."));
+            }
+            else if (current.Version != version)
+            {
+                list.Add(Diff("renderer-version", "warning", "renderer",
+                    $"The renderer {id} was version {version} in the package and is version {current.Version} here.",
+                    "The audio of the blocks that use it can differ from the package."));
             }
         }
 
-        if (m["dependencies"]?["plugins"] is JsonArray plugins && plugins.Count > 0)
+        if (needs.List("plugins") is { Count: > 0 } plugins)
         {
             (IReadOnlyList<Ample.Plugins.DiscoveredPlugin> found, _) = Ample.Plugins.PluginHost.Discover(Ample.Plugins.Analysis.AudioTranscriptionJob.InstalledPluginFolders(s.AmpleRoot));
             foreach (JsonNode? pl in plugins)
             {
-                string id = pl!["id"]!.GetValue<string>(), version = pl["version"]?.GetValue<string>() ?? string.Empty;
+                string id = pl.Need("id"), version = pl.Text("version") ?? string.Empty;
                 Ample.Plugins.DiscoveredPlugin? have = found.FirstOrDefault(x => x.Manifest.Id == id);
                 if (have is null)
                 {
@@ -206,7 +222,7 @@ internal static class TxImport
             }
         }
 
-        int rate = m["settings"]?["render"]?["sampleRate"]?.GetValue<int>() ?? 44100;
+        long rate = m.Field("settings").Field("render").Number("sampleRate") ?? 44100;
         if (rate != 44100)
         {
             list.Add(Diff("sample-rate", "warning", "settings", $"The package was rendered at {rate} Hz; this AMPLE renders at 44100 Hz.", "Timing and pitch of resampled material can differ slightly."));
@@ -217,24 +233,23 @@ internal static class TxImport
         if (File.Exists(targetSettings))
         {
             ProjectManifest pm = ProjectFile.Load(targetSettings);
-            string packageSeed = m["settings"]?["project"]?["masterSeed"]?.GetValue<string>() ?? string.Empty;
+            string packageSeed = m.Field("settings").Field("project").Text("masterSeed") ?? string.Empty;
             if (packageSeed.Length > 0 && packageSeed != pm.MasterSeed.ToString(System.Globalization.CultureInfo.InvariantCulture))
             {
                 list.Add(Diff("project-seed", "info", "settings", "The master seed of the target project is not the one of the project the package came from.", "Blocks without a seed of their own follow the master seed written in the song itself, which the package keeps."));
             }
         }
 
-        if (m["dependencies"]?["models"] is JsonArray models)
+        foreach (JsonNode? model in needs.List("models"))
         {
-            foreach (JsonNode? model in models)
+            string reference = model.Text("reference") ?? string.Empty;
+            string sha = model.Text("subsetOf") ?? model.Need("sha256");
+            string? installed = reference.StartsWith("pack:", StringComparison.Ordinal) ? FindPack(s, targetRoot, reference["pack:".Length..], model.Need("file")) : null;
+            if (installed is not null && Sha(installed) != sha)
             {
-                string reference = model!["reference"]?.GetValue<string>() ?? string.Empty;
-                string sha = model["subsetOf"]?.GetValue<string>() ?? model["sha256"]!.GetValue<string>();
-                string? installed = reference.StartsWith("pack:", StringComparison.Ordinal) ? FindPack(s, targetRoot, reference["pack:".Length..], model["file"]!.GetValue<string>()) : null;
-                if (installed is not null && Sha(installed) != sha)
-                {
-                    list.Add(Diff("model-differs", "warning", "models", $"The installed {reference} is not the same file as the one in the package (the SHA-256 differs).", "Sounds made with it will not be identical. The package has its own copy, which can be extracted."));
-                }
+                list.Add(Diff("model-differs", "warning", "models",
+                    $"The installed {reference} is not the same file as the one in the package (the SHA-256 differs).",
+                    "Sounds made with it will not be identical. The package has its own copy, which can be extracted."));
             }
         }
 
@@ -243,12 +258,20 @@ internal static class TxImport
             list.Add(Diff("AMP5817", "warning", "package", lacks, "The tracker cannot play until the file is in the project."));
         }
 
-        foreach (IGrouping<string, JsonNode?> tracker in (m["dependencies"]?["trackerPlugins"] as JsonArray ?? []).GroupBy(x => x?["block"]?.ToString() ?? string.Empty, StringComparer.Ordinal))
+        foreach (IGrouping<string, JsonNode?> tracker in needs.List("trackerPlugins").GroupBy(x => x.Field("block")?.ToString() ?? string.Empty, StringComparer.Ordinal))
         {
-            string wanted = string.Join(", ", tracker.Select(x => $"{x?["name"]} (slot {x?["slot"]}, {x?["library"]})"));
+            string wanted = string.Join(", ", tracker.Select(x => $"{x.Field("name")} (slot {x.Field("slot")}, {x.Field("library")})"));
             list.Add(Diff(
                 "tracker-plugins", "info", "plugins", $"The tracker {tracker.Key} plays plugins of the computer it was made on: {wanted}.",
                 "A slot without its plugin stops the build, unless the block says missing silent or names another plugin for the slot."));
+        }
+
+        foreach (JsonNode? block in needs.List("blockPlugins"))
+        {
+            bool sound = block.Field("sound")?.ToString() == "true";
+            list.Add(Diff(
+                "block-plugin", sound ? "info" : "warning", "plugins", $"The block {block.Field("block")} plays the plugin {block.Field("plugin")} {block.Field("version")}.",
+                sound ? "Its sound is in the package; to change the block the plugin must be installed." : "Its sound is not in the package: without the plugin the song does not build."));
         }
 
         if (p.Kind == "derived")
@@ -259,23 +282,19 @@ internal static class TxImport
         return list;
     }
 
-    private static string? FindPack(ITxProject s, string targetRoot, string reference, string entryPath)
+    private static string? FindPack(ITxTarget s, string targetRoot, string reference, string entryPath)
     {
         string rel = entryPath.StartsWith("packs/", StringComparison.Ordinal) ? entryPath["packs/".Length..] : reference;
         PackLookup lookup = AmpleHome.LookupPackFile(AmpleHome.DefaultPath(), s.AmpleRoot, targetRoot, rel);
         return lookup.Path;
     }
 
-    private static string Sha(string file)
-    {
-        using FileStream stream = new(file, FileMode.Open, FileAccess.Read, FileShare.Read, 1 << 20);
-        return Convert.ToHexStringLower(SHA256.HashData(stream));
-    }
+    private static string Sha(string file) => TxFiles.Sha(file);
 
     // ---- matching the files ----
 
     /// <summary>Works out what to do with every file of the package: nothing (identical file in the same place), relink (identical file elsewhere or in an installed pack), or extract (to a place that is free).</summary>
-    public static List<TxImportItem> PlanItems(ITxProject s, TxPackage p, string targetRoot, bool targetExists, TxImportRequest r)
+    public static List<TxImportItem> PlanItems(ITxTarget s, TxPackage p, string targetRoot, bool targetExists, TxImportRequest r)
     {
         Dictionary<long, List<string>> bySize = [];
         if (targetExists)
@@ -301,53 +320,82 @@ internal static class TxImport
 
         Dictionary<string, string> shaCache = new(StringComparer.OrdinalIgnoreCase);
         string HashOf(string file) => shaCache.TryGetValue(file, out string? v) ? v : shaCache[file] = Sha(file);
-        string baseName = Path.GetFileNameWithoutExtension(p.FilePath).Replace(".ampletx", string.Empty, StringComparison.Ordinal);
-        List<TxImportItem> items = [];
-        HashSet<string> taken = new(StringComparer.OrdinalIgnoreCase);
-        foreach (TxEntry e in p.Entries.Where(x => x.Role is not (AmpleTx.Roles.Song or AmpleTx.Roles.Master)))
+        TxEntry[] files = [.. p.Entries.Where(x => x.Role is not (AmpleTx.Roles.Song or AmpleTx.Roles.Master) && !TxPlugins.IsSound(x))];
+        string baseName = BaseName(p);
+        string? chosenFolder = SamplesFolder(targetRoot, r.SamplesFolder);
+        (HashSet<TxEntry> sounds, string shared) = Sounds(p, files, s.Spec);
+        // security-ok: the places are those of SafeDestination, or below the folder of the import
+        string At(string place) => Path.Combine(targetRoot, place.Replace('/', Path.DirectorySeparatorChar));
+        bool Same(string place, string sha) => targetExists && File.Exists(At(place)) && HashOf(At(place)) == sha;
+        bool Busy(string place, string sha) => targetExists && (File.Exists(At(place)) || Directory.Exists(At(place))) && !Same(place, sha);
+
+        // the folder for what cannot have its own place: one where every file is free, or there already because this package was imported before
+        string Aside(string above)
         {
-            TxImportItem item = new() { Entry = e };
-            string logical = e.Info?["decodedPath"]?.GetValue<string>() ?? e.Path;   // a FLAC entry becomes the WAV the song refers to
-            string logicalSha = e.Info?["wavSha256"]?.GetValue<string>() ?? e.Sha256;
-            long logicalSize = e.Info?["wavSize"]?.GetValue<long>() ?? e.Size;
-            string kind = e.Info?["kind"]?.GetValue<string>() ?? (e.Path.StartsWith("packs/", StringComparison.Ordinal) ? "pack" : e.Path.StartsWith("external/", StringComparison.Ordinal) ? "external" : "project");
-            bool pack = kind == "pack";
-            string wanted = e.Role == AmpleTx.Roles.Settings ? ProjectLayout.AmpleFolder + "/plugin-settings.json" : pack ? PackDestination(e) : logical;
+            string free = $"{above}/{baseName}";
+            for (int n = 2; files.Any(e => Busy($"{free}/{TxTrackers.Logical(e)}", TxTrackers.Sha(e))); n++) free = $"{above}/{baseName}-{n}";
+            return free;
+        }
+
+        string aside = Aside("imported"), asideOfSounds = chosenFolder is null ? aside : Aside(chosenFolder);
+
+        List<TxImportItem> items = [];
+        HashSet<string> taken = new(StringComparer.OrdinalIgnoreCase) { SongPlace(targetRoot, targetExists, p, r) };
+        foreach (TxEntry e in files)
+        {
+            string logical = TxTrackers.Logical(e);   // a FLAC entry becomes the WAV the song refers to
+            string logicalSha = TxTrackers.Sha(e);
+            long logicalSize = e.Info.Number("wavSize") ?? e.Size;
+            string kind = e.Info.Text("kind") ?? (e.Path.StartsWith("packs/", StringComparison.Ordinal) ? "pack" : e.Path.StartsWith("external/", StringComparison.Ordinal) ? "external" : "project");
+            bool pack = kind == "pack", settings = e.Role == AmpleTx.Roles.Settings;
+            string wanted = settings ? ProjectLayout.AmpleFolder + "/plugin-settings.json" : pack ? PackDestination(e) : logical;
+            if (chosenFolder is not null && sounds.Contains(e)) wanted = $"{chosenFolder}/{(pack || !wanted.StartsWith(shared, StringComparison.Ordinal) ? wanted : wanted[shared.Length..])}";
             if (r.Overrides is not null && r.Overrides.TryGetValue(e.Path, out string? chosen))
             {
                 wanted = chosen;
             }
 
             // the path comes from the package (anyone can make one), or from an override: it must stay inside the project and out of its private folder
-            wanted = SafeDestination(targetRoot, wanted, e.Role == AmpleTx.Roles.Settings && wanted == ProjectLayout.AmpleFolder + "/plugin-settings.json");
-            item.Destination = wanted;
-            item.OldReference = pack ? e.OriginalPath : logical;
+            wanted = SafeDestination(targetRoot, wanted, settings && wanted == ProjectLayout.AmpleFolder + "/plugin-settings.json");
+            string says = settings ? string.Empty : pack ? e.OriginalPath : logical;   // how the song names it; it never names the settings of plugins
+            TxImportItem item = new() { Entry = e, Wanted = wanted, Destination = wanted, OldReference = says, Sound = sounds.Contains(e) };
             string? installed = pack && !r.PreferEmbedded ? FindPack(s, targetRoot, e.OriginalPath.StartsWith("pack:", StringComparison.Ordinal) ? e.OriginalPath["pack:".Length..] : e.OriginalPath, logical) : null;
-            // security-ok: the destination was checked by SafeDestination (planning) before it comes here
-            string full = targetExists ? Path.Combine(targetRoot, wanted.Replace('/', Path.DirectorySeparatorChar)) : Path.Combine(targetRoot, "x", wanted);
-            if (installed is not null && HashOf(installed) == (e.Info?["subsetOf"]?.GetValue<string>() ?? logicalSha))
+            string? subsetOf = e.Info.Text("subsetOf");
+            bool free = !taken.Contains(wanted) && !Busy(wanted, logicalSha);
+            if (installed is not null && HashOf(installed) == (subsetOf ?? logicalSha))
             {
                 item.Action = "pack-installed";
                 item.Destination = e.OriginalPath;
                 item.FoundAt = "an installed pack";
-                item.Note = e.Info?["subsetOf"] is not null ? "The SoundFont this subset was made from is installed as a pack; the song keeps using the pack, nothing is written." : "The same file is installed as a pack; the song keeps using the pack, nothing is written.";
+                item.Note = subsetOf is not null ? "The SoundFont this subset was made from is installed as a pack; the song keeps using the "
+                    + "pack, nothing is written." : "The same file is installed as a pack; the song keeps using the pack, nothing is written.";
                 item.OldReference = string.Empty;
             }
-            else if (targetExists && File.Exists(full) && HashOf(full) == logicalSha)
+            else if (free && Same(wanted, logicalSha))
             {
                 item.Action = "same";
                 item.FoundAt = wanted;
                 item.Note = "The identical file is already in the project at this path.";
-                item.OldReference = pack ? e.OriginalPath : (wanted != logical ? logical : string.Empty);
             }
-            else if (targetExists && File.Exists(full))
+            else if (settings && !free)
             {
-                string alternative = $"imported/{baseName}/{logical}";
-                item.Action = "relocate";
-                item.Destination = alternative;
-                item.Note = $"There is another file at {wanted}; the file of the package goes to {alternative} and the song is changed to use it. Nothing is overwritten.";
+                item.Action = "kept";
+                item.FoundAt = wanted;
+                item.Note = "The project keeps its own settings of plugins; those of the package are not used.";
             }
-            else if (targetExists && bySize.TryGetValue(logicalSize, out List<string>? same) && same.FirstOrDefault(f => HashOf(f) == logicalSha) is { } match)
+            else if (!free)
+            {
+                string beside = item.Sound ? asideOfSounds : aside, place = $"{beside}/{logical}";
+                for (int n = 2; taken.Contains(place); n++) place = $"{beside}/{n}/{logical}";
+                bool there = Same(place, logicalSha);
+                item.Action = there ? "same" : "relocate";
+                item.Destination = place;
+                item.FoundAt = there ? place : null;
+                item.Note = there ? $"There is another file at {wanted}; the identical file is already at {place} and the song is changed to use it."
+                    : $"There is another file at {wanted}; the file of the package goes to {place} and the song is changed to use it. Nothing is overwritten.";
+            }
+            else if (!settings && targetExists && bySize.TryGetValue(logicalSize, out List<string>? same)
+                && same.OrderBy(f => f == At(logical) ? 0 : 1).FirstOrDefault(f => HashOf(f) == logicalSha) is { } match)   // where the song looks for it already, when it is there
             {
                 item.Action = "relink";
                 item.FoundAt = Path.GetRelativePath(targetRoot, match).Replace('\\', '/');
@@ -360,69 +408,198 @@ internal static class TxImport
                 item.Note = pack ? $"Not installed as a pack: extracted to {wanted} and the song is changed to use it." : "Extracted from the package.";
             }
 
-            if (item.Action is "extract" or "relocate")
-            {
-                taken.Add(item.Destination);
-            }
-
-            if (item.Action == "extract")
-            {
-                item.OldReference = pack ? e.OriginalPath : (wanted != e.Path ? e.Path : string.Empty);
-            }
-
+            if (item.OldReference == item.Destination) item.OldReference = string.Empty;
+            if (item.Action is "extract" or "relocate" or "same") taken.Add(item.Destination);
             items.Add(item);
         }
 
-        // security-ok: the places are those of SafeDestination, or below the folder of the import
-        bool Same(string place, string sha) => targetExists && Path.Combine(targetRoot, place.Replace('/', Path.DirectorySeparatorChar)) is var at && File.Exists(at) && HashOf(at) == sha;
-        TxTrackers.KeepTogether(p, items, s.Spec, $"imported/{baseName}", Same);
+        TxTrackers.KeepTogether(p, items, s.Spec, asideOfSounds, Same);
+        KeepFolders(p, items, asideOfSounds, Same);
+        MoveTexts(p, items, aside, Same);
         return items;
     }
 
-    private static string PackDestination(TxEntry e) => (e.Path.EndsWith(".sf2", StringComparison.OrdinalIgnoreCase) || e.Path.EndsWith(".sf3", StringComparison.OrdinalIgnoreCase)) ? "soundfonts/" + Path.GetFileName(e.Path) : e.Path;
+    private static string BaseName(TxPackage p)
+    {
+        string name = NotInName().Replace(Path.GetFileNameWithoutExtension(p.FilePath).Replace(".ampletx", string.Empty, StringComparison.Ordinal), "-").Trim('.', '-');
+        return name.Length > 0 ? name : "package";
+    }
+
+    /// <summary>The folder a person chose for the sounds, as a clean path in the project, or null when none was chosen.</summary>
+    /// <param name="targetRoot">The project.</param>
+    /// <param name="folder">The folder as written.</param>
+    /// <returns>The path with '/'.</returns>
+    /// <exception cref="AmpleException">AMP5285 for a name the song cannot write or a folder AMPLE itself fills; AMP5201 for a place outside the project.</exception>
+    private static string? SamplesFolder(string targetRoot, string? folder)
+    {
+        if (string.IsNullOrWhiteSpace(folder)) return null;
+        string clean = folder.Trim().Replace('\\', '/');
+        if (!Path.IsPathRooted(clean) && !FolderName().IsMatch(clean))
+        {
+            throw new AmpleException("AMP5285", $"The folder for the samples '{folder}': use letters, digits, - _ . and / only, because the song writes this name without quotes.");
+        }
+
+        if (ProjectPath.IsPrivate(clean) || SteeringFiles.Steers(clean + "/x"))
+        {
+            throw new AmpleException("AMP5201", $"The samples cannot go to '{folder}': AMPLE, git, an assistant or an editor keeps its own files there. Choose another folder.");
+        }
+
+        string place = SafeDestination(targetRoot, clean, false).TrimEnd('/');
+        if (place is "" or ".") throw new AmpleException("AMP5285", "Give a folder in the project for the samples, for example samples/song.");
+        if (place.Split('/')[0].ToLowerInvariant() is "out" or "exports")
+        {
+            throw new AmpleException("AMP5285", $"The folder for the samples cannot be in {place.Split('/')[0]}: AMPLE writes its own files there.");
+        }
+
+        return place;
+    }
+
+    // the sounds that can go to another folder: what a text of the package names, by itself or through its folder, and what a tracker or an .sfz among them finds next to it. The
+    // second value is the folder they share, that does not have to come along; a folder the song names keeps its files under it.
+    private static (HashSet<TxEntry> Sounds, string Shared) Sounds(TxPackage p, TxEntry[] files, SpecData spec)
+    {
+        static string Said(TxEntry e) => e.OriginalPath.StartsWith("pack:", StringComparison.Ordinal) ? e.OriginalPath : TxTrackers.Logical(e);
+        static IEnumerable<string> Above(string path)
+        {
+            for (int at = path.LastIndexOf('/'); at > 0; at = path.LastIndexOf('/', at - 1)) yield return path[..at];
+        }
+
+        IReadOnlyList<string> own = TxTrackers.OwnFolders(p, spec);
+        TxEntry[] can = [.. files.Where(e => e.Role != AmpleTx.Roles.Settings && !TxReferences.NamesFiles(e.Path) && !own.Any(f => Said(e).StartsWith(f + "/", StringComparison.Ordinal)))];
+        HashSet<string> paths = [.. can.Select(Said)], named = new(StringComparer.Ordinal);
+        paths.UnionWith(can.SelectMany(e => Above(Said(e))));
+        foreach (string text in Texts(p)) named.UnionWith(TxReferences.Named(text, paths));
+        HashSet<TxEntry> sounds = [.. can.Where(e => named.Contains(Said(e)) || Above(Said(e)).Any(named.Contains))];
+        if (sounds.Any(e => TxTrackers.FindsOthers(e.Path))) sounds.UnionWith(can);
+        string[] places = [.. sounds.Select(Said).Where(x => !x.StartsWith("pack:", StringComparison.Ordinal))];
+        if (places.Length == 0) return (sounds, string.Empty);
+        string? shared = Above(places[0]).FirstOrDefault(f => places.All(x => x.StartsWith(f + "/", StringComparison.Ordinal)));
+        if (shared is not null) shared = Above(shared + "/x").LastOrDefault(named.Contains) ?? shared;
+        return (sounds, shared is null ? string.Empty : shared + "/");
+    }
+
+    // every folder above a file of the package, as the song names it, with the folder it has after the import
+    private static IEnumerable<(string Old, string New)> Folders(TxImportItem item)
+    {
+        string old = Says(item), now = item.OldReference.Length > 0 ? item.Destination : old;
+        while (old.LastIndexOf('/') is > 0 and var a && now.LastIndexOf('/') is > 0 and var b && old[(a + 1)..] == now[(b + 1)..])
+        {
+            (old, now) = (old[..a], now[..b]);
+            yield return (old, now);
+        }
+
+        // the names differ here: whatever is above has no one place any more
+        while (old.LastIndexOf('/') is > 0 and var up)
+        {
+            old = old[..up];
+            yield return (old, string.Empty);
+        }
+    }
+
+    private static string Says(TxImportItem item) => item.Entry.OriginalPath.StartsWith("pack:", StringComparison.Ordinal) ? item.Entry.OriginalPath : TxTrackers.Logical(item.Entry);
+
+    private static IEnumerable<string> Texts(TxPackage p) => p.Entries
+        .Where(e => e.Role == AmpleTx.Roles.Song || (e.MediaType == "text/plain" && e.Encoding == "text" && TxReferences.NamesFiles(e.Path))).Select(p.ReadText);
+
+    // a folder of sounds the song names (a kit, a set) has all its files in one place: when one cannot be where the others are, all go to the folder of the import
+    private static void KeepFolders(TxPackage p, List<TxImportItem> items, string aside, Func<string, string, bool> same)
+    {
+        TxImportItem[] files = [.. items.Where(i => i.MapsFolder && i.Entry.Role != AmpleTx.Roles.Settings)];
+        string[] split = [.. files.SelectMany(Folders).Distinct().GroupBy(f => f.Old, StringComparer.Ordinal).Where(g => g.Count() > 1 || g.First().New.Length == 0).Select(g => g.Key)];
+        if (split.Length == 0) return;
+        HashSet<string> named = new(StringComparer.Ordinal);
+        string[] folders = [.. files.SelectMany(Folders).Select(f => f.Old).Distinct()];   // all of them: samples/kit names that folder, not the one above it
+        foreach (string text in Texts(p)) named.UnionWith(TxReferences.Named(text, folders));
+        named.IntersectWith(split);
+        foreach (string folder in named.OrderBy(f => f.Length).ThenBy(f => f, StringComparer.Ordinal))
+        {
+            TxImportItem[] all = [.. files.Where(i => Says(i).StartsWith(folder + "/", StringComparison.Ordinal))];
+            bool own = all.All(i => i.Action is not "relocate" && (i.Destination == i.Wanted || i.Action is "relink"))
+                && all.All(i => i.Wanted.EndsWith(Says(i)[folder.Length..], StringComparison.Ordinal));
+            foreach (TxImportItem item in all)
+            {
+                string place = own ? item.Wanted : $"{aside}/{TxTrackers.Logical(item.Entry)}";
+                if (item.Destination == place && item.Action != "relink") continue;
+                item.Destination = place;
+                item.Action = same(place, TxTrackers.Sha(item.Entry)) ? "same" : own ? "extract" : "relocate";
+                item.FoundAt = item.Action == "same" ? place : null;
+                item.OldReference = Says(item) == place ? string.Empty : Says(item);
+                item.Note = $"Goes to {place} with the other sounds of its folder. Nothing is overwritten.";
+            }
+        }
+    }
+
+    // a module, a sequence or an imported song that is in the project already names the files of the project: when a file it names has another place now, it needs a copy of its own
+    private static void MoveTexts(TxPackage p, List<TxImportItem> items, string aside, Func<string, string, bool> same)
+    {
+        TxImportItem[] texts = [.. items.Where(i => i.Entry.MediaType == "text/plain" && i.Entry.Encoding == "text" && TxReferences.NamesFiles(i.Entry.Path))];
+        for (bool moved = true; moved;)
+        {
+            moved = false;
+            List<(string Old, string New)> references = References(items);
+            if (references.Count == 0) return;
+            foreach (TxImportItem item in texts.Where(i => i.Action is "same" or "relink"))
+            {
+                if (TxReferences.Named(p.ReadText(item.Entry), references.Select(c => c.Old)).Count == 0) continue;
+                string logical = TxTrackers.Logical(item.Entry), place = $"{aside}/{logical}";
+                for (int n = 2; same(place, item.Entry.Sha256) || items.Any(i => i != item && string.Equals(i.Destination, place,
+                    StringComparison.OrdinalIgnoreCase)); n++) place = $"{aside}/{n}/{logical}";
+                item.Action = "relocate";
+                item.Destination = place;
+                item.OldReference = logical;
+                item.FoundAt = null;
+                item.Note = $"It names a file that has another place now, so the song uses a changed copy at {place}. The file of the project stays as it is.";
+                moved = true;
+            }
+        }
+    }
+
+    [GeneratedRegex(@"^[\w.-]+(?:/[\w.-]+)*/?\z", RegexOptions.CultureInvariant)]
+    private static partial Regex FolderName();
+
+    [GeneratedRegex(@"[^\w.-]+", RegexOptions.CultureInvariant)]
+    private static partial Regex NotInName();
+
+    private static string PackDestination(TxEntry e) => (e.Path.EndsWith(".sf2", StringComparison.OrdinalIgnoreCase) || e.Path.EndsWith(".sf3",
+        StringComparison.OrdinalIgnoreCase)) ? "soundfonts/" + Path.GetFileName(e.Path) : e.Path;
 
     /// <summary>The changes to the song text that follow from relinking and relocating files: what the song said, and what it must say now.</summary>
     public static List<(string Old, string New)> References(IEnumerable<TxImportItem> items)
     {
-        List<(string Old, string New)> map = [];
-        foreach (TxImportItem i in items.Where(x => x.OldReference.Length > 0 && x.OldReference != x.Destination && x.Action is "relink" or "relocate" or "extract"))
-        {
-            map.Add((i.OldReference, i.Destination));
-            string? oldDir = i.OldReference.Contains('/', StringComparison.Ordinal) ? i.OldReference[..i.OldReference.LastIndexOf('/')] : null;
-            string? newDir = i.Destination.Contains('/', StringComparison.Ordinal) ? i.Destination[..i.Destination.LastIndexOf('/')] : null;
-            if (i.MapsFolder && oldDir is not null && newDir is not null && Path.GetFileName(i.OldReference) == Path.GetFileName(i.Destination))
-            {
-                map.Add((oldDir, newDir));
-            }
-        }
-
-        return [.. map.Distinct().OrderByDescending(x => x.Old.Length)];
+        TxImportItem[] all = [.. items];
+        IEnumerable<(string Old, string New)> files = all
+            .Where(x => x.OldReference.Length > 0 && x.OldReference != x.Destination && x.Action is not ("pack-installed" or "kept")).Select(i => (i.OldReference, i.Destination));
+        // a folder has another place only when all its files went there together
+        IEnumerable<(string Old, string New)> folders = all.Where(i => i.MapsFolder && i.Entry.Role != AmpleTx.Roles.Settings).SelectMany(Folders).Distinct()
+            .GroupBy(f => f.Old, StringComparer.Ordinal).Where(g => g.Count() == 1).Select(g => g.First()).Where(f => f.New.Length > 0 && f.New != f.Old);
+        return [.. files.Concat(folders).Distinct().OrderByDescending(x => x.Old.Length)];
     }
 
-    /// <summary>Applies the reference changes to a text. Comment lines (starting with #) are left as they are: a comment is not a reference.</summary>
-    public static string Rewrite(string text, IReadOnlyList<(string Old, string New)> changes)
+    /// <summary>The most characters <see cref="Rewrite"/> adds to a text: as much as the largest text file of a project that is read whole.</summary>
+    internal const long MaxGrowth = ProjectPath.MaxTextBytes;
+
+    /// <summary>
+    /// Applies the reference changes to a text, in one pass: a reference that was changed is not changed again. Only what names a file is changed
+    /// (<see cref="TxReferences"/>): a comment, a text and a connection are not references. The new reference comes from the package and
+    /// is taken as it is written: in a replacement pattern <c>$_</c> stands for the whole
+    /// line, and four files named with it made a song of 32 MB (security finding 219).
+    /// </summary>
+    /// <param name="text">The text.</param>
+    /// <param name="changes">What the text says and what it must say, the longest first.</param>
+    /// <param name="maxGrowth">The most characters that are added in all.</param>
+    /// <returns>The text with the changes.</returns>
+    /// <exception cref="AmpleException">AMP5421 when the text would grow by more than <paramref name="maxGrowth"/>.</exception>
+    public static string Rewrite(string text, IReadOnlyList<(string Old, string New)> changes, long maxGrowth = MaxGrowth)
     {
-        string[] lines = text.Split('\n');
-        for (int i = 0; i < lines.Length; i++)
-        {
-            if (lines[i].TrimStart().StartsWith('#'))
-            {
-                continue;
-            }
-
-            foreach ((string old, string now) in changes)
-            {
-                lines[i] = Regex.Replace(lines[i], "(?<![A-Za-z0-9_./:-])" + Regex.Escape(old) + "(?![A-Za-z0-9_-])", now.Replace("$", "$", StringComparison.Ordinal), RegexOptions.CultureInvariant);
-            }
-        }
-
-        return string.Join('\n', lines);
+        ArgumentNullException.ThrowIfNull(text);
+        ArgumentNullException.ThrowIfNull(changes);
+        return TxReferences.Rewrite(text, changes, maxGrowth);
     }
 
     // ---- the plan ----
 
     /// <summary>The impact of an import, before anything is written.</summary>
-    public static JsonObject Plan(ITxProject s, TxPackage p, TxImportRequest r)
+    public static JsonObject Plan(ITxTarget s, TxPackage p, TxImportRequest r)
     {
         (string targetRoot, bool exists) = Target(s, r);
         JsonArray differences = exists ? Compare(s, p, targetRoot) : Compare(s, p, s.Root);
@@ -430,8 +607,8 @@ internal static class TxImport
         List<(string Old, string New)> references = References(items);
         bool blocked = differences.Any(d => d!["severity"]!.GetValue<string>() == "error");
         JsonArray conversions = new([.. references.Select(c => (JsonNode)new JsonObject { ["kind"] = "reference", ["description"] = $"{c.Old} becomes {c.New} in the song" })]);
-        TxEntry? song = p.Entries.First(e => e.Role == AmpleTx.Roles.Song);
-        string songName = SafeDestination(targetRoot, r.SongName ?? SongTarget(targetRoot, exists, song.Path, r.Mode == "new-project"), false);
+        TxEntry song = SongOf(p);
+        string songName = SongPlace(targetRoot, exists, p, r);
         JsonObject o = new()
         {
             ["package"] = Path.GetFileName(p.FilePath),
@@ -454,9 +631,18 @@ internal static class TxImport
                 ["note"] = i.Note,
             })]),
             ["conversions"] = conversions,
+            ["changes"] = ChangedLines(p, items, references, songName),
+            ["samples"] = new JsonObject
+            {
+                ["count"] = items.Count(i => i.Sound),
+                ["bytes"] = items.Where(i => i.Sound).Sum(i => i.Entry.Size),
+                ["reused"] = items.Count(i => i.Sound && i.Action is "same" or "relink" or "pack-installed"),
+                ["folder"] = SamplesFolder(targetRoot, r.SamplesFolder),
+                ["suggested"] = "samples/" + BaseName(p),
+            },
             ["options"] = new JsonObject
             {
-                ["anyway"] = !blocked && !items.Any(i => i.Action == "relocate"),
+                ["anyway"] = !blocked && references.Count == 0,   // it changes no text, so every file must be where the text looks for it
                 ["convert"] = !blocked && references.Count > 0,
                 ["newProject"] = true,
                 ["doNotImport"] = true,
@@ -464,6 +650,7 @@ internal static class TxImport
             ["summary"] = new JsonObject
             {
                 ["same"] = items.Count(i => i.Action == "same"),
+                ["kept"] = items.Count(i => i.Action == "kept"),
                 ["relink"] = items.Count(i => i.Action is "relink" or "pack-installed"),
                 ["extract"] = items.Count(i => i.Action is "extract" or "relocate"),
                 ["extractBytes"] = items.Where(i => i.Action is "extract" or "relocate").Sum(i => i.Entry.Size),
@@ -472,10 +659,61 @@ internal static class TxImport
         return o;
     }
 
+    /// <summary>The most changed lines of one file a plan shows; it says how many there are.</summary>
+    internal const int MaxShownLines = 200;
+
+    // every text the import changes, line by line: what the package says and what will be written
+    private static JsonArray ChangedLines(TxPackage p, List<TxImportItem> items, List<(string Old, string New)> references, string songName)
+    {
+        JsonArray files = [];
+        if (references.Count == 0) return files;
+        Add(SongOf(p), songName);
+        foreach (TxImportItem item in items.Where(i => IsRewritten(i, references))) Add(item.Entry, item.Destination);
+        return files;
+
+        void Add(TxEntry entry, string to)
+        {
+            string text = p.ReadText(entry);
+            string[] before = text.Split('\n'), after = Rewrite(text, references).Split('\n');   // a change stays on its line
+            int[] at = [.. Enumerable.Range(0, before.Length).Where(i => before[i] != after[i])];
+            if (at.Length == 0) return;
+            files.Add(new JsonObject
+            {
+                ["file"] = entry.Path,
+                ["to"] = to,
+                ["count"] = at.Length,
+                ["lines"] = new JsonArray([.. at.Take(MaxShownLines).Select(i => (JsonNode)new JsonObject
+                {
+                    ["line"] = i + 1,
+                    ["before"] = Shown(before[i], after[i]),
+                    ["after"] = Shown(after[i], before[i]),
+                })]),
+            });
+        }
+
+        // a long line from the place where the two begin to differ
+        static string Shown(string line, string other)
+        {
+            const int Most = 240;
+            line = line.TrimEnd('\r');
+            if (line.Length <= Most) return line.Trim();
+            int from = 0;
+            while (from < line.Length && from < other.Length && line[from] == other[from]) from++;
+            from = Math.Max(0, from - 40);
+            return $"{(from > 0 ? "…" : string.Empty)}{line.AsSpan(from, Math.Min(Most, line.Length - from))}{(from + Most < line.Length ? "…" : string.Empty)}";
+        }
+    }
+
+    private static TxEntry SongOf(TxPackage p) =>
+        p.Entries.FirstOrDefault(e => e.Role == AmpleTx.Roles.Song) ?? throw new AmpleException("AMP5421", "The package has no song: it is damaged.");
+
+    private static string SongPlace(string targetRoot, bool exists, TxPackage p, TxImportRequest r) =>
+        SafeDestination(targetRoot, r.SongName ?? SongTarget(targetRoot, exists, SongOf(p).Path, r.Mode == "new-project"), false);
+
     /// <summary>
     /// A project-relative place for a file of a package, as a clean path with '/', or an exception. A package is made by anyone: its paths may be absolute, climb out with "..", name a
-    /// drive or a stream, or point into the private folder (.ample) of the project; none of that is written. <paramref name="allowPrivate"/> is only for the one file the import makes in
-    /// the private folder itself (the plugin settings).
+    /// drive or a stream, or point into the private folder (.ample) of the project; none of that is written. <paramref name="allowPrivate"/> is only for the files the import makes in
+    /// the private folder itself (the plugin settings, the sounds of plugins).
     /// </summary>
     internal static string SafeDestination(string targetRoot, string path, bool allowPrivate)
     {
@@ -485,9 +723,18 @@ internal static class TxImport
             throw new AmpleException("AMP5201", $"The package has a file for the private folder of the project ('{path}'); it is not imported.");
         }
 
+        if (SteeringFiles.Steers(normalized))
+        {
+            throw new AmpleException("AMP5201", $"The package has a file that would steer git, an assistant or an editor that opens the project folder ('{path}'); it is not imported.");
+        }
+
         string full = ProjectPath.Resolve(new PhysicalFileSystem(), targetRoot, normalized);
         return Path.GetRelativePath(Path.GetFullPath(targetRoot), full).Replace('\\', '/');
     }
+
+    // a tracker file is written as it is: its samples keep their place next to it (TxTrackers.KeepTogether)
+    private static bool IsRewritten(TxImportItem item, List<(string Old, string New)> references) => references.Count > 0 && item.Action is "extract" or "relocate"
+        && TxReferences.NamesFiles(item.Entry.Path) && item.Entry.MediaType == "text/plain" && item.Entry.Encoding == "text";
 
     /// <summary>
     /// Writes one file of the package to <paramref name="target"/> through a temporary file next to it, made exclusively under a random name
@@ -500,15 +747,14 @@ internal static class TxImport
         string? flacTemp = null;
         try
         {
-            // a tracker file is written as it is: its samples keep their place next to it (TxTrackers.KeepTogether)
-            bool text = rewrite && references.Count > 0 && !TxTrackers.IsText(item.Entry.Path) && item.Entry.MediaType == "text/plain" && item.Entry.Encoding == "text";
+            bool text = rewrite && IsRewritten(item, references);
             if (text)
             {
                 byte[] bytes = new UTF8Encoding(false).GetBytes(Rewrite(p.ReadText(item.Entry), references));
                 await stream.WriteAsync(bytes, ct).ConfigureAwait(false);
                 stream.Dispose();
             }
-            else if (item.Entry.Info?["codec"]?.GetValue<string>() == "flac")
+            else if (item.Entry.Info.Text("codec") == "flac")
             {
                 // FLAC audio input: decoded back to the WAV the song refers to; whether it equals the original is checked, not assumed. ffmpeg writes the temporary
                 // file that was made exclusively above, and reads a second one made the same way.
@@ -519,10 +765,10 @@ internal static class TxImport
                     p.CopyTo(item.Entry, flac);
                 }
 
-                await TxFlac.DecodeAsync(flacTemp, part, item.Entry.Info?["bitDepth"]?.GetValue<int>() ?? 16, ct).ConfigureAwait(false);
-                if (Sha(part) != item.Entry.Info?["wavSha256"]?.GetValue<string>())
+                await TxFlac.DecodeFromPackageAsync(flacTemp, part, (int)(item.Entry.Info.Number("bitDepth") ?? 16), item.Destination, ct).ConfigureAwait(false);
+                if (Sha(part) != item.Entry.Info.Text("wavSha256"))
                 {
-                    differing.Add(item.Destination + (TxFlac.DataSha(part) == item.Entry.Info?["samplesSha256"]?.GetValue<string>() ? " (only the file header differs)" : string.Empty));
+                    differing.Add(item.Destination + (TxFlac.DataSha(part) == item.Entry.Info.Text("samplesSha256") ? " (only the file header differs)" : string.Empty));
                 }
             }
             else
@@ -546,7 +792,7 @@ internal static class TxImport
         }
     }
 
-    private static (string Root, bool Exists) Target(ITxProject s, TxImportRequest r)
+    private static (string Root, bool Exists) Target(ITxTarget s, TxImportRequest r)
     {
         if (r.Mode == "new-project")
         {
@@ -584,14 +830,14 @@ internal static class TxImport
     // ---- the import ----
 
     /// <summary>Does the import. The package is only read.</summary>
-    public static async Task<JsonObject> ApplyAsync(ITxProject s, TxPackage p, TxImportRequest r, CancellationToken ct)
+    public static async Task<JsonObject> ApplyAsync(ITxTarget s, TxPackage p, TxImportRequest r, CancellationToken ct)
     {
         if (r.Mode is not ("anyway" or "convert" or "new-project"))
         {
             throw new AmpleException("AMP5285", "The import mode must be anyway, convert or new-project.");
         }
 
-        if (p.Entries.Any(e => e.Info?["codec"]?.GetValue<string>() == "flac"))
+        if (p.Entries.Any(e => e.Info.Text("codec") == "flac"))
         {
             await TxFlac.EnsureAvailableAsync(ct).ConfigureAwait(false);   // before anything is written
         }
@@ -604,110 +850,132 @@ internal static class TxImport
 
         (string targetRoot, bool exists) = Target(s, r);
         List<TxImportItem> items = PlanItems(s, p, targetRoot, exists, r);
-        if (r.Mode == "anyway" && items.Any(i => i.Action == "relocate"))
+        List<(string Old, string New)> references = References(items);
+        if (r.Mode == "anyway" && references.Count > 0)
         {
-            throw new AmpleException("AMP5445", "A file of the package would overwrite a different file of the project. Use Try to convert (the package file goes to another place) or Create a new project.");
+            throw new AmpleException(
+                "AMP5445", $"Import anyway changes nothing in the song, but {references[0].Old} is at {references[0].New} after the import. Use "
+                    + $"Try to convert (the song is changed) or Create a new project.");
         }
 
-        bool rewrite = r.Mode is "convert" or "new-project";
-        List<(string Old, string New)> references = rewrite ? References(items) : [];
-        if (!exists)
+        string songText = p.ReadText(SongOf(p)), songTarget = plan["song"]!["to"]!.GetValue<string>();
+        if (references.Count > 0)
         {
-            using OpenProject created = await ProjectStore.CreateAsync(s.Fs, s.Clock, new GuidV7Generator(), targetRoot, r.ProjectName ?? ((p.Manifest["project"]?["name"]?.GetValue<string>() ?? "Imported") + " (imported)"), ulong.TryParse(p.Manifest["settings"]?["project"]?["masterSeed"]?.GetValue<string>(), out ulong seed) ? seed : null, ct).ConfigureAwait(false);
+            string changed = Rewrite(songText, references);
+            Unhurt(s, songText, changed);
+            songText = changed;
         }
 
-        List<string> written = [], relinked = [], same = [], differing = [];
-        foreach (TxImportItem item in items)
+        string id = s.Clock.UtcNow.UtcDateTime.ToString("yyyyMMdd-HHmmss", System.Globalization.CultureInfo.InvariantCulture) + "-" + Guid.NewGuid().ToString("N")[..6];
+        // a new project gets its name when it is whole: until then it is a folder next to it, that goes when something fails
+        string root = exists ? targetRoot : targetRoot + ".importing-" + id;
+        if (!exists && Directory.Exists(targetRoot) && Directory.EnumerateFileSystemEntries(targetRoot).Any())
         {
-            if (item.Action is "same")
-            {
-                same.Add(item.Destination);
-                continue;
-            }
-
-            if (item.Action is "pack-installed" or "relink")
-            {
-                relinked.Add($"{item.Entry.Path} -> {item.FoundAt}");
-                continue;
-            }
-
-            // security-ok: the destination was checked by SafeDestination (planning) before it comes here
-            if (item.Entry.Role == AmpleTx.Roles.Settings && exists && File.Exists(Path.Combine(targetRoot, item.Destination)))
-            {
-                continue;
-            }
-
-            bool settingsFile = item.Entry.Role == AmpleTx.Roles.Settings && item.Destination == ProjectLayout.AmpleFolder + "/plugin-settings.json";
-            string target = ProjectPath.Resolve(new PhysicalFileSystem(), targetRoot, SafeDestination(targetRoot, item.Destination, settingsFile));
-            if (File.Exists(target))
-            {
-                throw new AmpleException("AMP5445", $"{item.Destination} already exists and is not the file of the package; nothing was overwritten.");
-            }
-
-            Directory.CreateDirectory(Path.GetDirectoryName(target)!);
-            await WriteItemAsync(p, item, target, rewrite, references, differing, ct).ConfigureAwait(false);
-            written.Add(item.Destination);
+            throw new AmpleException("AMP5445", $"{targetRoot} is not empty. Choose a new folder for the new project; nothing was written.");
         }
 
-        TxEntry songEntry = p.Entries.First(e => e.Role == AmpleTx.Roles.Song);
-        string songTarget = plan["song"]!["to"]!.GetValue<string>();
-        string songText = p.ReadText(songEntry);
-        if (rewrite && references.Count > 0)
-        {
-            songText = Rewrite(songText, references);
-        }
-
-        string songFile = ProjectPath.Resolve(new PhysicalFileSystem(), targetRoot, SafeDestination(targetRoot, songTarget, false));
-        if (File.Exists(songFile))
-        {
-            throw new AmpleException("AMP5445", $"{songTarget} already exists; nothing was overwritten.");
-        }
-
-        Directory.CreateDirectory(Path.GetDirectoryName(songFile)!);
+        List<string> written = [], differing = [];
+        string[] relinked = [.. items.Where(i => i.Action is "pack-installed" or "relink").Select(i => $"{i.Entry.Path} -> {i.FoundAt}")];
+        string[] same = [.. items.Where(i => i.Action == "same").Select(i => i.Destination)], kept = [.. items.Where(i => i.Action == "kept").Select(i => i.Destination)];
+        string recordFile = $"{ProjectLayout.AmpleFolder}/imports/{id}-{Path.GetFileNameWithoutExtension(songTarget)}.json";
         try
         {
-            AtomicFile.WriteNew(songFile, new UTF8Encoding(false).GetBytes(songText), overwrite: false);   // a song that appeared meanwhile is never replaced
+            if (!exists)
+            {
+                string name = r.ProjectName ?? ((p.Manifest.Field("project").Text("name") ?? "Imported") + " (imported)");
+                ulong? seed = ulong.TryParse(p.Manifest.Field("settings").Field("project").Text("masterSeed"), out ulong of) ? of : null;
+                using OpenProject created = await ProjectStore.CreateAsync(s.Fs, s.Clock, new GuidV7Generator(), root, name, seed, ct).ConfigureAwait(false);
+            }
+
+            TxImportJournal journal = new(root, id);
+            try
+            {
+                foreach (TxImportItem item in items.Where(i => i.Action is "extract" or "relocate"))
+                {
+                    ct.ThrowIfCancellationRequested();
+                    bool settingsFile = item.Entry.Role == AmpleTx.Roles.Settings && item.Destination == ProjectLayout.AmpleFolder + "/plugin-settings.json";
+                    string place = SafeDestination(root, item.Destination, settingsFile);
+                    await WriteItemAsync(p, item, journal.Stage(place), references.Count > 0, references, differing, ct).ConfigureAwait(false);
+                    written.Add(place);
+                }
+
+                written.AddRange(TxPlugins.Import(p, root, journal.Stage));
+                string song = SafeDestination(root, songTarget, false);
+                await File.WriteAllBytesAsync(journal.Stage(song), new UTF8Encoding(false).GetBytes(songText), ct).ConfigureAwait(false);
+                written.Add(song);
+                JsonObject record = new()
+                {
+                    ["importedFrom"] = new JsonObject
+                    {
+                        ["file"] = Path.GetFileName(p.FilePath),
+                        ["sha256"] = p.FileSha256(),
+                        ["kind"] = p.Kind,
+                        ["created"] = p.Manifest["created"]?.DeepClone(),
+                        ["application"] = p.Manifest.Field("application").Field("version")?.DeepClone()
+                    },
+                    ["importedAt"] = s.Clock.UtcNow.UtcDateTime.ToString("O", System.Globalization.CultureInfo.InvariantCulture),
+                    ["mode"] = r.Mode,
+                    ["song"] = songTarget,
+                    ["differences"] = plan["differences"]!.DeepClone(),
+                    ["written"] = Strings(written),
+                    ["relinked"] = Strings(relinked),
+                    ["identicalAlreadyThere"] = Strings(same),
+                    ["kept"] = Strings(kept),
+                    ["flacDifferingFromOriginal"] = Strings(differing),
+                    ["referenceChanges"] = Changes(references),
+                    ["derivedNote"] = p.Kind == "derived" ? "The graph before the audio inputs was baked when the package was made; it is not in this project." : null,
+                };
+                journal.Commit(recordFile, record, ct);
+            }
+            finally
+            {
+                journal.Dispose();
+            }
+
+            if (!exists)
+            {
+                if (Directory.Exists(targetRoot)) Directory.Delete(targetRoot);   // it is empty, and only an empty folder goes this way
+                Directory.Move(root, targetRoot);
+            }
         }
-        catch (IOException) when (File.Exists(songFile) || Directory.Exists(songFile))
+        catch when (!exists)
         {
-            throw new AmpleException("AMP5445", $"{songTarget} already exists; nothing was overwritten.");
+            // security-ok: the folder this import made itself, under a new name
+            if (Directory.Exists(root)) Directory.Delete(root, recursive: true);
+            throw;
         }
 
-        written.Add(songTarget);
-        string stamp = s.Clock.UtcNow.UtcDateTime.ToString("yyyyMMdd-HHmmss", System.Globalization.CultureInfo.InvariantCulture);
-        JsonObject record = new()
-        {
-            ["importedFrom"] = new JsonObject { ["file"] = Path.GetFileName(p.FilePath), ["sha256"] = p.FileSha256(), ["kind"] = p.Kind, ["created"] = p.Manifest["created"]?.DeepClone(), ["application"] = p.Manifest["application"]?["version"]?.DeepClone() },
-            ["importedAt"] = s.Clock.UtcNow.UtcDateTime.ToString("O", System.Globalization.CultureInfo.InvariantCulture),
-            ["mode"] = r.Mode,
-            ["song"] = songTarget,
-            ["differences"] = plan["differences"]!.DeepClone(),
-            ["written"] = new JsonArray([.. written.Select(x => (JsonNode)x)]),
-            ["relinked"] = new JsonArray([.. relinked.Select(x => (JsonNode)x)]),
-            ["identicalAlreadyThere"] = new JsonArray([.. same.Select(x => (JsonNode)x)]),
-            ["flacDifferingFromOriginal"] = new JsonArray([.. differing.Select(x => (JsonNode)x)]),
-            ["referenceChanges"] = new JsonArray([.. references.Select(c => (JsonNode)new JsonObject { ["from"] = c.Old, ["to"] = c.New })]),
-            ["derivedNote"] = p.Kind == "derived" ? "The graph before the audio inputs was baked when the package was made; it is not in this project." : null,
-        };
-        // security-ok: the destination was checked by SafeDestination (planning) before it comes here
-        string recordFolder = Path.Combine(targetRoot, ProjectLayout.AmpleFolder, "imports");
-        Directory.CreateDirectory(recordFolder);
-        string recordFile = Path.Combine(recordFolder, $"{stamp}-{Path.GetFileNameWithoutExtension(songTarget)}.json");
-        await File.WriteAllTextAsync(recordFile, record.ToJsonString(new System.Text.Json.JsonSerializerOptions { WriteIndented = true }) + "\n", new UTF8Encoding(false), ct).ConfigureAwait(false);
         return new JsonObject
         {
+            ["state"] = "completed",
             ["project"] = targetRoot,
             ["newProject"] = !exists,
             ["song"] = songTarget,
             ["mode"] = r.Mode,
-            ["written"] = new JsonArray([.. written.Select(x => (JsonNode)x)]),
+            ["written"] = Strings(written),
             ["writtenCount"] = written.Count,
-            ["relinked"] = new JsonArray([.. relinked.Select(x => (JsonNode)x)]),
-            ["identicalAlreadyThere"] = same.Count,
-            ["flacDifferingFromOriginal"] = new JsonArray([.. differing.Select(x => (JsonNode)x)]),
-            ["referenceChanges"] = new JsonArray([.. references.Select(c => (JsonNode)new JsonObject { ["from"] = c.Old, ["to"] = c.New })]),
+            ["relinked"] = Strings(relinked),
+            ["identicalAlreadyThere"] = same.Length,
+            ["kept"] = Strings(kept),
+            ["flacDifferingFromOriginal"] = Strings(differing),
+            ["referenceChanges"] = Changes(references),
             ["differences"] = plan["differences"]!.DeepClone(),
-            ["record"] = Path.GetRelativePath(targetRoot, recordFile).Replace('\\', '/'),
+            ["record"] = recordFile,
         };
+    }
+
+    private static JsonArray Strings(IEnumerable<string> of) => new([.. of.Select(x => (JsonNode)x)]);
+
+    private static JsonArray Changes(List<(string Old, string New)> references) =>
+        new([.. references.Select(c => (JsonNode)new JsonObject { ["from"] = c.Old, ["to"] = c.New })]);
+
+    // the song reads as well after the change as before it: a change that breaks it is not written
+    private static void Unhurt(ITxTarget s, string before, string after)
+    {
+        static Diagnostic[] Errors(ITxTarget s, string text) => [.. Parser.Parse(text, s.Spec).Diagnostics.Where(d => d.Severity == Severity.Error)];
+        HashSet<string> had = [.. Errors(s, before).Select(d => d.Code + d.Message)];
+        Diagnostic[] now = [.. Errors(s, after).Where(d => !had.Contains(d.Code + d.Message))];
+        if (now.Length == 0) return;
+        throw new AmpleException("AMP5444", $"The song cannot be changed to use the new places of its files (line {now[0].Line + 1}: {now[0].Message}). Nothing was written.");
     }
 }

@@ -114,6 +114,13 @@ export function openMptChunksPlugin(r, d, slot, at, size) {
   let magic = b.u32(at), id = b.u32(at + 4);
   let name = textCodecStop(b, at + 32, 32, CodePage.Windows), library = textCodecStop(b, at + 64, 64, CodePage.Windows);
   if (magic === 0 && id === 0) return;
+  for (const have of d.plugins) {
+    if (have.slot !== slot) continue;
+    r.issues.warn('AMP7046', `Plugin ${slot} is there twice; the first one counts.`, trackerPlace(undefined, undefined, undefined, at,
+      openMptChunksNameOf(slot)));
+    return;
+  }
+
   d.plugins.push(trackerPlugin(slot, (magic >>> 0), (id >>> 0), { routing: (b.u8(at + 8) & 255), mixMode: (b.u8(at + 9) & 255),
     gain: (b.u8(at + 10) & 255), output: output >= 128 ? output - 127 : 0, name, library, dryWet: Math.fround(dry), program,
     data: b.take(at + 132, data), reserved: any ? reserved : new Uint8Array(0) }));

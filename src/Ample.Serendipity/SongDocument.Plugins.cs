@@ -55,7 +55,7 @@ public sealed partial class SongDocument
     /// <summary>The installed plugin a block asks for, the description of the built-in cat for a miauw block, or null.</summary>
     internal InstalledPlugin? InstalledFor(BlockNode block) => block.Type == MiauwPlugin.BlockType
         ? MiauwPlugin.Description
-        : PluginCatalog.Find(block, AmpleVersions.Of(Parsed?.Project));
+        : PluginCatalog.Find(block, AmpleVersions.Of(Parsed?.Project), ProjectRoot);
 
     private readonly Dictionary<string, CatWindow> catWindows = new(StringComparer.Ordinal);
 
@@ -135,13 +135,17 @@ public sealed partial class SongDocument
             string json = Ample.Storage.Projects.ProjectFile.Serialize(manifest with { Settings = manifest.Settings with { ParameterUi = map } });
             Ample.Audio.IO.AtomicFile.ReplaceText(file, json);
             StatusChanged?.Invoke("Written in the project.");
-            PluginAside.Start(RecheckAfterScanAsync, "check after the write");
+            WindowAside.Start(this, RecheckAfterScanAsync, "check after the write");
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or Ample.Core.Abstractions.AmpleException)
         {
             StatusChanged?.Invoke("The project file could not be written: " + ex.Message);
         }
     }
+
+    // with two versions of the plugin here the new block names the one it is added with: the blocks that have takes keep the other one
+    private static string VersionLine(InstalledPlugin plugin) =>
+        PluginCatalog.Plugins.Any(p => p.Id == plugin.Id && p.Version != plugin.Version) ? plugin.Version : plugin.Version.Split('.')[0];
 
     /// <summary>Adds a block for an installed plugin: its id and its major version written, selected; one change.</summary>
     internal void AddPlugin(InstalledPlugin plugin, Point? where = null)
@@ -155,7 +159,7 @@ public sealed partial class SongDocument
                     BlockGraph.Added(doc, doc.Spec ?? session.Spec, text, plugin.Kind == "effect" ? "plugin-effect" : "plugin-instrument", at.X - (BlockGraph.NodeWidth / 2), at.Y - 30);
                 if (next is null || name is null) return (null, error ?? "The block could not be added.");
                 made = name;
-                List<(string Line, string Value)> lines = [("plugin", "\"" + plugin.Id + "\""), ("version", "\"" + plugin.Version.Split('.')[0] + "\"")];
+                List<(string Line, string Value)> lines = [("plugin", "\"" + plugin.Id + "\""), ("version", "\"" + VersionLine(plugin) + "\"")];
                 // a new block has the host the plugin was picked with, also in a song whose version has the other one
                 if (Vst3Host.IsLegacy(plugin.Id, null, AmpleVersions.Of(doc)) != plugin.OldHost)
                 {

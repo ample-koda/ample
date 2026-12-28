@@ -12,7 +12,7 @@ import { headOf, ownBlocks } from '../lib/playlist-edits.mjs';
 import { blockLines } from '../lib/sequencer-lanes.mjs';
 import { movePart, movePartsBy, removePart, repeatPart, resizePart, splitPart } from '../lib/part-editing.mjs';
 import { clipLayout, cut, listOf, moved, needsSpots, placedClips, barOfSpot, saidSpot, sized, spotsProblem, without } from '../lib/clip-spots.mjs';
-import { restarts } from '../lib/clip-places.mjs';
+import { flowsOver, restarts } from '../lib/clip-places.mjs';
 import { songOf } from '../lib/playlist-model.mjs';
 import { api } from './api.js';
 import { behaviour } from './workflow.js';
@@ -20,6 +20,7 @@ import { placeSoundFile, undoAction } from './new-sound.js';
 
 const nodeOf = (id) => flat().nodes.find((n) => n.id === id);
 const textOfBlock = (n) => (n ? blockLines(activeDoc().text, n.line).join('\n') : '');
+const flows = (id) => { const node = nodeOf(id); return !!node && flowsOver(node.tpl, node.params); };   // its clips may overlap
 const take = (result) => { if (result.problem) { toast(result.problem); return null; } return result.parts; };
 
 /** The parts of a block as the Arrangement sees them: its own, or one that spans `bars` or the song when it has none. */
@@ -94,7 +95,7 @@ export async function moveClip(clip, at, songBars) {
   if (!guard()) return false;
   const fine = await spotted(one(clip.block, (list) => list.map((c) => (c.clip === clip.index ? { ...c, at } : c))), songBars);
   if (fine !== null) return fine;
-  const parts = take(movePart(partsOf(clip.block, songBars), clip.index, at));
+  const parts = take(movePart(partsOf(clip.block, songBars), clip.index, at, flows(clip.block)));
   return parts ? writeParts(nodeOf(clip.block), parts, false) : false;
 }
 
@@ -105,7 +106,7 @@ export async function moveClips(clips, delta, songBars) {
   if (fine !== null) return fine;
   const ops = [];
   for (const [block, indexes] of byBlock) {
-    const parts = take(movePartsBy(partsOf(block, songBars), indexes, delta));
+    const parts = take(movePartsBy(partsOf(block, songBars), indexes, delta, flows(block)));
     if (!parts) return false;
     ops.push({ type: 'setParts', block, parts });
   }
@@ -117,12 +118,14 @@ export async function resizeClip(clip, length, songBars) {
   const fine = await spotted(one(clip.block, (list) => sized(list, clip.index, length)), songBars);
   if (fine !== null) return fine;
   const before = partsOf(clip.block, songBars);
-  const parts = take(resizePart(before, clip.index, length));
+  const parts = take(resizePart(before, clip.index, length, flows(clip.block)));
   return parts ? commitParts(nodeOf(clip.block), parts, before[clip.index].length, length) : false;
 }
 
 /** Whether a clip that is placed plays the pattern again (clip.place), or goes on in the notes as a second part does in the text. */
 export const placesRepeat = () => behaviour('clip.place') === 'repeat';
+// a copy of a clip of a sound file always plays the file again: to go on in a file that is over is silence
+const repeats = (block) => placesRepeat() || nodeOf(block)?.tpl === 'import-audio';
 
 /**
  * Plays clips again on other bars, as one step of Undo: every copy sounds as the clip it is a copy of (clip.repeat). The message says whether a copy has notes of its own.
@@ -154,7 +157,7 @@ export async function fillClip(clip) {
 export async function newClip(line, at, length, songBars) {
   const block = line.clips[0]?.block;
   if (!block) { toast('This line has no source to place a clip of.'); return false; }
-  return placesRepeat() ? repeatClips([{ block, index: 0, length }], () => at) : made([{ type: 'clip.add', block, at, length, bars: songBars }]);
+  return repeats(block) ? repeatClips([{ block, index: 0, length }], () => at) : made([{ type: 'clip.add', block, at, length, bars: songBars }]);
 }
 
 /** A sound file that is dropped on the Playlist: a clip on a line of its own, on that bar, connected to the mixer. On a line that plays the same file it is played there once more. */
@@ -173,7 +176,7 @@ export async function deleteClip(clip, line, songBars) {
     return spotted(one(clip.block, (list) => without(list, [clip.index])), songBars, `Clip ${clip.block} deleted (${saidSpot(clip.at, songOf(activeDoc()).beatsPerBar)}).`);
   }
   const before = partsOf(clip.block, songBars);
-  const result = removePart(before, clip.index);
+  const result = removePart(before, clip.index, flows(clip.block));
   if (result === null) {
     toast('This is the only clip of the block. Remove the line (or the block) to take it out of the song.', { label: 'Remove the line', run: () => removeLine(line) });
     return false;
@@ -223,7 +226,7 @@ export async function splitClip(clip, bar, songBars) {
     return pieces;
   }), songBars, 'Split in two clips. The second one goes on where the first one stops.', beginsAgain(clip.block));   // a second part of notes that begin again would not go on
   if (fine !== null) return fine;
-  const parts = take(splitPart(partsOf(clip.block, songBars), clip.index, bar));
+  const parts = take(splitPart(partsOf(clip.block, songBars), clip.index, bar, flows(clip.block)));
   if (!parts) return false;
   const ok = await writeParts(nodeOf(clip.block), parts, false);
   if (ok) toast('Split in two parts. The second part plays the block from its start again; build and listen to check it.');
@@ -233,7 +236,7 @@ export async function splitClip(clip, bar, songBars) {
 /** Paste: the copied clip is played again at a bar (it is refused when it would overlap or end after bar 256). */
 export async function pasteClip(copied, bar, songBars) {
   if (!nodeOf(copied.block)) { toast('The block of the copied clip is not in the song any more.'); return false; }
-  if (!placesRepeat() && !clipsNow(copied.block, songBars).fine) return made([{ type: 'clip.add', block: copied.block, at: bar, length: copied.length, bars: songBars }]);
+  if (!repeats(copied.block) && !clipsNow(copied.block, songBars).fine) return made([{ type: 'clip.add', block: copied.block, at: bar, length: copied.length, bars: songBars }]);
   return repeatClips([{ block: copied.block, index: copied.index ?? 0, length: copied.length }], () => bar);
 }
 
@@ -241,7 +244,7 @@ export async function pasteClip(copied, bar, songBars) {
 export async function continueClip(clip, songBars) {
   if (!guard()) return false;
   if (clipsNow(clip.block, songBars).fine) return repeatClips([clip], (c) => c.at + c.length);   // clips with places of their own each say what they play
-  const parts = take(repeatPart(partsOf(clip.block, songBars), clip.index));
+  const parts = take(repeatPart(partsOf(clip.block, songBars), clip.index, flows(clip.block)));
   return parts ? writeParts(nodeOf(clip.block), parts, false) : false;
 }
 
@@ -428,7 +431,8 @@ export const editSequenceText = (path, ops) => editSequenceFile(path, ops).catch
 /** Takes several clips of one sequencer away in one step of Undo, in the song or in its file. */
 export async function removeSequencerClips(block, indexes) {
   if (!guard() || !indexes.length) return false;
-  const n = nodeOf(block), path = sequenceFile(n), kept = /^\s*sequence \{\s*$/m.test(textOfBlock(n)), last = [...indexes].sort((a, b) => b - a);   // the last one first: the numbers before it stay
+  const n = nodeOf(block), path = sequenceFile(n), kept = /^[ \t]*sequence \{[ \t\r]*$/m.test(textOfBlock(n));
+  const last = [...indexes].sort((a, b) => b - a);   // the last one first: the numbers before it stay
   if (path && !kept) return editSequenceText(path, last.map((index) => ({ type: FILE_EDITS.remove, index })));
   const made = !!(await songEdits(last.map((index) => ({ type: CLIP_EDITS.remove, block, index }))));
   if (made) toast(`${last.length} clip${last.length === 1 ? '' : 's'} deleted.`, undoAction());
@@ -441,7 +445,7 @@ export async function removeSequencerClips(block, indexes) {
  */
 export async function editSequencerClip(block, what, clip) {
   if (!guard()) return false;
-  const n = nodeOf(block), path = sequenceFile(n), kept = /^\s*sequence \{\s*$/m.test(textOfBlock(n));
+  const n = nodeOf(block), path = sequenceFile(n), kept = /^[ \t]*sequence \{[ \t\r]*$/m.test(textOfBlock(n));
   if (path && !kept) {
     try { return await editSequenceFile(path, [{ type: FILE_EDITS[what], ...clip }]); } catch (error) { return refuse({ error: error.message || String(error) }); }
   }

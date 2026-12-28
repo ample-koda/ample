@@ -26,6 +26,10 @@ master output {
 }
 {{/amplet}}
 
+## Echoes
+
+A `delay`, `reverb`, `convolution` or `galactic` without `at` and `for` needs no `tail`. From ample 4 it rings out after the sound that feeds it, until it is 60 dB down (at most 20 seconds). `ring-out ample-legacy-v0.3.2` stops it at the last bar of that sound, as ample 3 did. With `at` and `for` it ends with its placement.
+
 ## AMP2049
 
 `AMP2049` is an info message: a block says `for N`, but the notes that feed it, plus the tail of the block, have another length. When the block runs past its notes on purpose, the quick fix adds `tail` with the exact difference (or corrects the one there is). The other suggestion, "Use auto span", writes `for auto` so the block follows the notes; it drops the ring-out.

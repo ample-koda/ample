@@ -177,6 +177,21 @@ public sealed class PluginLiveHardeningTests
     }
 
     [Fact]
+    public async Task A_state_that_a_busy_plugin_did_not_give_is_asked_for_again_and_a_block_plays_in_between()
+    {
+        FakePluginEffectBlocks fake = new(Latency) { State = [1, 2, 3], BusyAnswers = 1 };
+        using PluginLiveSession session = SessionOf(fake);
+
+        Task<byte[]?> asked = session.GetStateAsync(CancellationToken.None);
+        WaitFor(() => fake.BusyAnswers == 0);
+        await session.ProcessAsync(64, [], new float[128], null, CancellationToken.None);
+
+        Assert.Equal(new byte[] { 1, 2, 3 }, await asked);
+        Assert.Single(fake.Events);
+        Assert.False(session.StateIsNew);
+    }
+
+    [Fact]
     public async Task A_file_that_is_not_a_program_is_an_AmpleException()
     {
         string folder = Directory.CreateDirectory(Path.Combine(Path.GetTempPath(), "ample-hard-" + Guid.NewGuid().ToString("N"))).FullName;

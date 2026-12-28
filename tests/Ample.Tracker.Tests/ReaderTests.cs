@@ -121,7 +121,7 @@ public class ReaderTests
             List<byte> packed = [];
             for (int c = 0; c < channels; c++) packed.AddRange(ItCompression.Pack(data, c, channels, frames, is16, twice, CancellationToken.None));
             Assert.InRange(packed.Count, 1, data.Length * (is16 ? 2 : 1));
-            DecodedSample back = ItCompression.Unpack(new Bytes([.. packed], packed.Count), 0, frames, channels, is16, twice);
+            DecodedSample back = ItCompression.Unpack(TrackerFixtures.Context([.. packed]), 0, frames, channels, is16, twice);
             Assert.False(back.Cut);
             Assert.Equal(packed.Count, back.Used);
             Assert.True(data.AsSpan(0, frames * channels).SequenceEqual(back.Data), $"kind {kind}");

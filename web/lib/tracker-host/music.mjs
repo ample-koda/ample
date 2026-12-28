@@ -7,6 +7,7 @@ import { trackerPattern, trackerSequence } from '../tracker/model/pattern.mjs';
 import { samenessUntil } from '../tracker/playing/sameness.mjs';
 import { TrackerTail, trackerPlayOptions } from '../tracker/playing/options.mjs';
 import { rowIndexAt } from './follow.mjs';
+import { SongClock } from '../song-clock.mjs';
 import { readTrackerSettings } from './settings.mjs';
 
 const TEMPO = 1_250_000, SPEED = 6, QUIET_ROWS = 64;
@@ -28,6 +29,7 @@ export class TrackerMusicMaker {
     const plain = trackerPlayOptions({ sampleRate: this.rate });
     if (!block) return plain;
     const own = { ...clock, rate: this.rate, samplesPerBar: Math.max(1, Math.floor(clock.samplesPerBar * this.rate / clock.rate)) };
+    if (clock.song) own.song = SongClock.of(clock.song.project, this.rate).from(clock.song.first + 1);
     const settings = readTrackerSettings(block, loaded, own, 0, LIMITS, signal);
     if (settings.problems.length > 0) {
       this.said.push(settings.problems[0].message);

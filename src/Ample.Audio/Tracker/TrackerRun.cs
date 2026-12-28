@@ -14,7 +14,29 @@ namespace Ample.Audio.Tracker;
 public sealed record TrackerPrepared(TrackerLoaded Loaded, TrackerSettingsResult Settings, TrackerPlan Plan, TrackerPlaces Places, IReadOnlyList<string> Warnings)
 {
     /// <summary>Gets the key of the sound: the music and every option of the core.</summary>
-    public string Key => TrackerPlanCache.Key(Loaded, Plan.Options);
+    public string Key => TrackerPlanCache.Key(Loaded, Plan.Options) + LaterKey(static o => o);
+
+    /// <summary>
+    /// Gets the plan of every placement when the module begins again at each and the song has another tempo there; empty when <see cref="Plan"/> holds for all of them.
+    /// Placements that play the same share one plan, and the first is always <see cref="Plan"/>.
+    /// </summary>
+    public IReadOnlyList<TrackerPlan> Plans { get; init; } = [];
+
+    /// <summary>The plan of a placement.</summary>
+    /// <param name="part">Its place in <see cref="TrackerPlaces.Parts"/>.</param>
+    /// <returns>The plan.</returns>
+    public TrackerPlan PlanOf(int part) => part > 0 && part < Plans.Count ? Plans[part] : Plan;
+
+    /// <summary>The plan that plays at a frame of the block; between two placements that of the one before.</summary>
+    /// <param name="frame">The frame.</param>
+    /// <returns>The plan.</returns>
+    public TrackerPlan PlanAt(long frame) => Plans.Count == 0 ? Plan : PlanOf(Places.LastPart(frame));
+
+    /// <summary>What the later placements add to a key: nothing when they play the plan of the first.</summary>
+    /// <param name="read">What of the options counts.</param>
+    /// <returns>The text.</returns>
+    internal string LaterKey(Func<TrackerPlayOptions, TrackerPlayOptions> read) =>
+        string.Concat(Plans.Skip(1).Select((p, i) => FormattableString.Invariant($"\n+{i + 2}:{read(p.Options).Identity}")));
 
     /// <summary>Makes a block ready: the one way for Build, the live twins and Pulse.</summary>
     /// <param name="files">The files of the project.</param>
@@ -54,8 +76,28 @@ public sealed record TrackerPrepared(TrackerLoaded Loaded, TrackerSettingsResult
         }
 
         TrackerPlan plan = TrackerPlanCache.Get(loaded, options, limits, token);
+        TrackerPlan[] plans = Later(loaded, settings, options, plan, places, clock, limits, token);
         warnings.AddRange(plan.Issues.Where(i => i.Severity != TrackerSeverity.Info).Select(i => $"{i.Message} ({i.Code})"));
-        return new TrackerPrepared(loaded, settings with { Options = options }, plan, places, warnings);
+        return new TrackerPrepared(loaded, settings with { Options = options }, plan, places, warnings) { Plans = plans };
+    }
+
+    // a placement that begins the module again follows the tempos at its own place: a first tempo, a map and notes of its own, so a plan of its own
+    private static TrackerPlan[] Later(
+        TrackerLoaded loaded, TrackerSettingsResult settings, TrackerPlayOptions first, TrackerPlan plan, TrackerPlaces places, BlockClock clock, TrackerLimits limits, CancellationToken token)
+    {
+        if (settings.Each.Count == 0 || clock.Song is not { } song) return [];
+        Dictionary<string, TrackerPlan> made = new(StringComparer.Ordinal) { [first.Identity] = plan };
+        TrackerPlan[] plans = new TrackerPlan[places.Parts.Count];
+        plans[0] = plan;
+        for (int i = 1; i < plans.Length; i++)
+        {
+            token.ThrowIfCancellationRequested();
+            TrackerPlayOptions own = settings.Each[i] with { Notes = TrackerTempoMap.Moved(first.Notes, song, song.From(song.BarAt(places.Parts[i].Start))) };
+            if (!made.TryGetValue(own.Identity, out TrackerPlan? known)) made[own.Identity] = known = TrackerPlanCache.Get(loaded, own, limits, token);
+            plans[i] = known;
+        }
+
+        return made.Count == 1 ? [] : plans;
     }
 }
 
@@ -72,10 +114,11 @@ internal sealed class TrackerValues
         Controls = TrackerControlSet.Of(s.Controls, prepared.Loaded.Module.Channels.Length, s.Clock);
         Gain = s.GainText is { } text ? TrackerCurve.Of(text, s.Clock, TrackerSettings.LeastGain, TrackerSettings.MostGain) : TrackerCurve.Fixed(s.Gain);
         Factor = Gain.Moves ? 1 : TrackerControls.Factor(Gain.At(0));
-        TrackerPlayOptions same = s.Options with { MutedChannels = [], SoloChannels = [] };
+        static TrackerPlayOptions Unmuted(TrackerPlayOptions o) => o with { MutedChannels = [], SoloChannels = [] };
+        TrackerPlayOptions same = Unmuted(s.Options);
         string places = string.Join(' ', prepared.Places.Parts.Select(p => FormattableString.Invariant($"{p.Start}-{p.End}"))) + (prepared.Places.Restart ? "r" : string.Empty);
         string plugins = TrackerLiveRack.KeyOf(prepared);
-        Rest = TrackerPlanCache.Key(prepared.Loaded, same) + "\n" + places + plugins;
+        Rest = TrackerPlanCache.Key(prepared.Loaded, same) + prepared.LaterKey(Unmuted) + "\n" + places + plugins;
         string steered = string.Join('|', s.Controls.Select(c => FormattableString.Invariant($"{c.Channel} {c.What} {c.Value} {c.Text}")));
         Key = FormattableString.Invariant($"{prepared.Key}\n{places}\n{s.Gain} {s.GainText}\n{steered}\n{s.Clock}{plugins}");
     }
@@ -148,15 +191,16 @@ public sealed class TrackerRun
     private const int Chunk = 1024;
     private const int StateHead = 2;
 
-    private readonly TrackerPlayer player;
+    private readonly TrackerPlayer[] players;   // one for all placements, or one for each that has a plan of its own (TrackerPrepared.Plans)
     private readonly IReadOnlyList<(long Start, long End)> parts;
     private readonly bool restart;
-    private readonly bool goesOn;
     private readonly float[] mix = new float[2 * Chunk];
     private readonly float[]?[] lanes = new float[]?[TrackerRouting.Lanes];
     private readonly bool[] whole = new bool[Outputs];
     private readonly TrackerControls controls;
     private readonly int glide;
+    private TrackerPlayer player;   // the one that plays now, and its plan
+    private TrackerPlan plan;
     private TrackerCurve gain;
     private double fixedGain;
     private TrackerCurve? oldGain;   // a gain that was replaced while it played glides to the new one over glide frames from glideAt
@@ -178,11 +222,18 @@ public sealed class TrackerRun
         gain = GainOf(s);
         fixedGain = gain.Moves ? 1 : TrackerControls.Factor(gain.At(0));
         glide = Math.Max(1, s.Clock.Rate / 100);
-        player = new TrackerPlayer(prepared.Plan, plugins, events, controls);
+        Dictionary<TrackerPlan, TrackerPlayer> made = new(ReferenceEqualityComparer.Instance);
+        players = new TrackerPlayer[Math.Max(1, prepared.Plans.Count)];
+        for (int i = 0; i < players.Length; i++)
+        {
+            if (!made.TryGetValue(prepared.PlanOf(i), out TrackerPlayer? known)) made[prepared.PlanOf(i)] = known = new TrackerPlayer(prepared.PlanOf(i), plugins, events, controls);
+            players[i] = known;
+        }
+
+        player = players[0];
+        plan = prepared.Plan;
         parts = prepared.Places.Parts;
         restart = prepared.Places.Restart;
-        // a module that was still going when its frames were up: the last placement cuts it, however long it is
-        goesOn = prepared.Plan.End == TrackerEnd.LimitReached;
         foreach (int lane in prepared.Settings.Routing.LaneItems.Keys)
         {
             whole[lane] = prepared.Settings.Routing.IsWhole(lane);
@@ -193,7 +244,10 @@ public sealed class TrackerRun
     /// <summary>Gets what it plays.</summary>
     public TrackerPrepared Prepared { get; }
 
-    /// <summary>Gets the player, for the meters and the keys of a live twin.</summary>
+    /// <summary>Gets what is told which plan plays from a placement on, when the placements have several: plugins are told its tempos.</summary>
+    internal Action<TrackerPlan>? Turns { get; init; }
+
+    /// <summary>Gets the player of the placement that plays, for the meters and the keys of a live twin.</summary>
     public TrackerPlayer Player => player;
 
     /// <summary>Gets the frames from the first to the last that sounds.</summary>
@@ -203,7 +257,7 @@ public sealed class TrackerRun
     public long Position { get; private set; }
 
     /// <summary>Gets the length of <see cref="SaveState"/>.</summary>
-    public int StateWords => StateHead + player.StateWords;
+    public int StateWords => StateHead + PlayerAt(Position).StateWords;
 
     /// <summary>Writes the next frames.</summary>
     /// <param name="outputs">The mix, then lane 1 to 8, interleaved stereo; null for one that is not wanted. A lane the block does not have is silent.</param>
@@ -245,7 +299,7 @@ public sealed class TrackerRun
     /// <returns>The words.</returns>
     public long[] SaveState()
     {
-        long[] inner = player.SaveState();
+        long[] inner = PlayerAt(Position).SaveState();
         long[] state = new long[StateHead + inner.Length];
         state[0] = Revision;
         state[1] = Position;
@@ -260,7 +314,7 @@ public sealed class TrackerRun
     {
         ArgumentNullException.ThrowIfNull(state);
         Check(state);
-        player.RestoreState(state[StateHead..]);
+        PlayerAt(state[1]).RestoreState(state[StateHead..]);
         Stand(state[1]);
     }
 
@@ -274,7 +328,7 @@ public sealed class TrackerRun
         ArgumentNullException.ThrowIfNull(from);
         Check(state);
         if (from.Places.Restart != restart || !from.Places.Parts.SequenceEqual(parts)) throw new AmpleException("AMP5802", "The block sounds in other bars than the state it is given.");
-        player.AdoptState(state[StateHead..], from.Plan);
+        PlayerAt(state[1]).AdoptState(state[StateHead..], from.PlanAt(state[1]));
         Stand(state[1]);
     }
 
@@ -341,7 +395,11 @@ public sealed class TrackerRun
         glideAt = Position;
         gain = next.Gain;
         fixedGain = next.Factor;
-        for (int channel = 1; channel <= next.Controls.Channels; channel++) player.SetMute(channel, next.Silent(channel));
+        foreach (TrackerPlayer each in players)
+        {
+            for (int channel = 1; channel <= next.Controls.Channels; channel++) each.SetMute(channel, next.Silent(channel));
+        }
+
         return true;
     }
 
@@ -356,6 +414,8 @@ public sealed class TrackerRun
     private void Stand(long position)
     {
         Position = position;
+        player = PlayerAt(position);
+        plan = Prepared.PlanAt(position);
         int part = restart ? PartAt(position) : -1;
         controls.Offset = part >= 0 ? parts[part].Start : 0;
     }
@@ -363,9 +423,14 @@ public sealed class TrackerRun
     // the module at its first frame, at the start of a placement
     private void Begin(int part)
     {
+        player = players[part > 0 && part < players.Length ? part : 0];
+        plan = Prepared.PlanOf(part);
+        if (players.Length > 1) Turns?.Invoke(plan);
         player.Restart();
         controls.Offset = part >= 0 && restart ? parts[part].Start : 0;
     }
+
+    private TrackerPlayer PlayerAt(long frame) => players.Length == 1 ? player : players[Prepared.Places.LastPart(frame)];
 
     private int PartAt(long frame)
     {
@@ -395,7 +460,8 @@ public sealed class TrackerRun
         (long start, long end) = parts[part];
         if (restart && Position == start) Begin(part);
         player.Render(mix.AsSpan(0, 2 * count), lanes, count);
-        bool cut = goesOn || end - (restart ? start : 0) < player.LengthFrames;
+        // a module that was still going when its frames were up: the last placement cuts it, however long it is
+        bool cut = plan.End == TrackerEnd.LimitReached || end - (restart ? start : 0) < player.LengthFrames;
         bool from = !restart && start > 0;   // the module is in the middle of something where a later placement begins
         if (glideAt >= 0 && (Position < glideAt || Position >= glideAt + glide)) glideAt = -1;
         bool even = !gain.Moves && fixedGain == 1 && glideAt < 0;

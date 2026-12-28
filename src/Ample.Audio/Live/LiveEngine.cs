@@ -39,6 +39,12 @@ public abstract class LiveEngine
 
     /// <summary>Gets a value indicating whether the song plays the same instrument now, so the keys are heard in the song and not here.</summary>
     public virtual bool InSong => false;
+
+    /// <summary>Gets a value indicating whether a key sounds now: a plugin that still starts is silent.</summary>
+    public virtual bool IsReady => true;
+
+    /// <summary>Gets a value indicating whether it did not start: a plugin that is missing or stopped.</summary>
+    public virtual bool HasFailed => false;
     private const int ForNotes = Capacity / 2;   // the places movements leave free
     private const int WholeChannel = 128;   // the place of the pressure of a channel, after its keys
     private const int PerChannel = 129;

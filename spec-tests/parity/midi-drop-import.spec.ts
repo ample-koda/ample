@@ -65,7 +65,7 @@ test('MIDI comparison uses one dialog with recent build take suggestions', async
   await page.waitForTimeout(1000);   // the dry-run status of the song has arrived; the fake takes below come after it
   await page.evaluate(() => Object.assign((window as any).AMPLE_STATE.build.takes, { source: 'a'.repeat(32), convertedMix: 'b'.repeat(32), convertedClip: 'c'.repeat(32) }));
   await node(page, 'source').click({ button: 'right' });
-  await chooseMenu(page, 'Block tools', 'Compare A/B...');
+  await chooseMenu(page, 'Block tools', 'Compare A/B…');
   const dialog = page.locator('#dlg');
   await expect(dialog).toHaveJSProperty('open', true);
   await expect(dialog.locator('#dlg-t')).toHaveText('Compare MIDI playback');
@@ -89,7 +89,7 @@ test('MIDI conversion name conflicts are rejected before creating another module
   let conversionCalls = 0;
   await page.route('**/api/midi/module', async route => { conversionCalls++; await route.continue(); });
   await node(page, 'source').click({ button: 'right' });
-  await chooseMenu(page, 'Block tools', 'Convert to song...');
+  await chooseMenu(page, 'Block tools', 'Convert to song…');
   const dialog = page.locator('#dlg');
   await dialog.locator('#dlg-extra input').nth(0).fill('existing-midi');
   await dialog.getByRole('button', { name: 'Current song' }).click();
@@ -107,7 +107,7 @@ test('project MIDI picker shows bounded file metadata and track controls', async
   }, midiHex);
   const spot = await emptySpot(page);
   await page.mouse.click(spot.x, spot.y, { button: 'right' });
-  await page.locator('#menu').getByText('Import MIDI file...').click();
+  await page.locator('#menu').getByText('Import MIDI file…').click();
   const dialog = page.locator('#dlg');
   await expect(dialog).toHaveJSProperty('open', true);
   await expect(dialog.locator('#dlg-extra p')).toContainText('1 track ·');

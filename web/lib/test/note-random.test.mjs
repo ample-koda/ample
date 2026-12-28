@@ -75,3 +75,18 @@ test('chanceHit gives the golden pattern and the edges (the C# twin has the same
   assert.equal(half, '1100110011000010');
   for (let i = 0; i < 64; i++) { assert.ok(chanceHit(key, 'x', `a${i}`, 1, 1)); assert.ok(!chanceHit(key, 'x', `a${i}`, 0, 1)); }
 });
+
+test('the chord qualities are the ones of the C# twin (NoteTheory.Qualities), in the same order', async () => {
+  const { QUALITIES, chordTones } = await import('../note-random.mjs');
+  const here = path.dirname(fileURLToPath(import.meta.url));
+  const cs = fs.readFileSync(path.join(here, '..', '..', '..', 'src', 'Ample.Language', 'NoteRandom.cs'), 'utf8');
+  const table = cs.slice(cs.indexOf('Qualities ='), cs.indexOf('];', cs.indexOf('Qualities =')));
+  const fromCs = [...table.matchAll(/\((string\.Empty|"[^"]*"), \[([\d, ]+)\]\)/g)]
+    .map((m) => [m[1] === 'string.Empty' ? '' : m[1].slice(1, -1), m[2].split(',').map((x) => Number(x.trim()))]);
+  assert.ok(fromCs.length >= 40, `read ${fromCs.length} qualities from the C# table`);
+  assert.deepEqual(QUALITIES, fromCs);
+  assert.deepEqual(chordTones('Cmaj9', 48).tones, [48, 52, 55, 59, 62]);
+  assert.deepEqual(chordTones('Gm11', 48).tones, [55, 58, 62, 65, 69, 72]);
+  assert.deepEqual(chordTones('D7sus4', 48).tones, [50, 55, 57, 60]);
+  assert.deepEqual(chordTones('Ab5', 48).tones, [56, 63]);
+});

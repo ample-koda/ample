@@ -479,9 +479,14 @@ export function liveEffectGraph(context, source, output, type, initial, tempo, i
     // The pitch block with method repsycho (the mda RePsycho!) runs its exact twin there too (kind repsycho).
     if (!workletReady(context)) throw new Error(`The live ${type}: ${whyNot('worklet') || 'the audio worklets are not ready yet, try again in a moment.'}`);
     const kind = type === 'pitch' ? 'repsycho' : type;
-    const options = { numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [2], channelCount: 2, channelCountMode: 'explicit', processorOptions: { kind, params: initial } };
+    const keyable = type === 'gate' || type === 'limiter', shape = { numberOfInputs: keyable ? 2 : 1, numberOfOutputs: 1, outputChannelCount: [2] };
+    const options = { ...shape, channelCount: 2, channelCountMode: 'explicit', processorOptions: { kind, params: initial } };
     const dynamics = node(new AudioWorkletNode(context, 'ample-dynamics', options));
     input.connect(dynamics).connect(wet);
+    if (keyable) {   // the key of a gate and a limiter, as of the compressor above
+      const key = node(context.createGain()); key.connect(dynamics, 0, 1);
+      keyInput = key; setKey = (on) => dynamics.port.postMessage({ key: Boolean(on) });
+    }
     updateEffect = (params) => dynamics.port.postMessage({ params });
     if (type === 'limiter') latency = Math.max(1, Math.trunc(clamp(number(initial, 'lookahead', 5), 1, 20) * context.sampleRate / 1000)) / context.sampleRate;
   } else if (type === 'reverb nectar' && workletReady(context)) {

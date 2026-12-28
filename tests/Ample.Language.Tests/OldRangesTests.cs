@@ -39,6 +39,33 @@ public sealed class OldRangesTests
     }
 
     [Fact]
+    public void An_ample_2_song_is_told_before_the_build_refuses_it()
+    {
+        Diagnostic refused = Assert.Single(Parser.Parse(Song(2, "  ratio 30\n"), Corpus.Spec).Diagnostics, d => d.Code == "AMP2291");
+        Assert.Equal(Severity.Error, refused.Severity);
+        Assert.Contains("1 to 20", refused.Message, StringComparison.Ordinal);
+        Assert.Single(Parser.Parse(Song(4, "  attack 600 ms\n"), Corpus.Spec).Diagnostics, d => d.Code == "AMP2291");
+        string chorus = "composition \"r\" { ample 4  tempo 120  master-seed 1 }\n\nchorus c {\n  depth 25\n}\n";
+        Assert.Single(Parser.Parse(chorus, Corpus.Spec).Diagnostics, d => d.Code == "AMP2291");
+        Assert.DoesNotContain(Parser.Parse(chorus.Replace("25", "15", StringComparison.Ordinal), Corpus.Spec).Diagnostics, d => d.Code == "AMP2291");
+        Assert.DoesNotContain(Parser.Parse(Song(1, "  ratio 30\n"), Corpus.Spec).Diagnostics, d => d.Code == "AMP2291");   // ample 1 plays the cut
+        Assert.DoesNotContain(Parser.Parse(Song(2, "  enabled off\n  ratio 30\n"), Corpus.Spec).Diagnostics, d => d.Code == "AMP2291");
+        Assert.DoesNotContain(Parser.Parse(Song(2, "  ratio auto(1:30, 2:2)\n"), Corpus.Spec).Diagnostics, d => d.Code == "AMP2291");   // a curve is not refused
+    }
+
+    /// <summary>A block of a component or module file follows the version of that file, for the build and so for the check.</summary>
+    [Theory]
+    [InlineData(4, 1, false)]   // an old file in a new song: the build cuts the value
+    [InlineData(4, 2, true)]
+    [InlineData(1, 2, true)]    // a newer file in an old song: the build refuses it
+    [InlineData(1, 1, false)]
+    public void The_check_follows_the_version_of_the_file_a_block_came_from(int song, int file, bool refused)
+    {
+        ParseOptions options = new() { BlockVersions = new Dictionary<string, int> { ["c"] = file } };
+        Assert.Equal(refused, Parser.Parse(Song(song, "  ratio 30\n"), Corpus.Spec, options).Diagnostics.Any(d => d.Code == "AMP2291"));
+    }
+
+    [Fact]
     public void The_cut_is_left_alone_in_ample_2_with_sections_or_when_the_block_is_off()
     {
         Assert.DoesNotContain(Parser.Parse(Song(2, "  ratio 30\n"), Corpus.Spec).Diagnostics, d => d.Code == "AMP2021");   // ample 2: the build refuses it

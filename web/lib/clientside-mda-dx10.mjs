@@ -1,6 +1,7 @@
 // The mda-dx10 block in the browser preview: the same twin as the conformance vectors (mda-dx10-core.mjs), run as MdaDX10Renderer.RenderAsync runs it,
 // from bar 1 to the end of the range (the voices and the LFO carry their state, so the build's take from bar 1 is cut to the range), in a worker. The DX10
 // needs no data file. @ample:mda-dx10
+import { instrumentFloatOut } from './instrument-float.mjs';
 import { knobsOfText, DX10Engine, gainFactor, toInt16 } from './mda-dx10-core.mjs';
 import { synthOneVoices } from './synth-one.mjs';
 import { renderFramesFromBarOne } from './twin-data.mjs';
@@ -37,6 +38,8 @@ export function renderDX10Range(job) {
   const engine = new DX10Engine(knobsOfText(read, writtenOf(params)), voices, rate, barCount * samplesPerBar);
   const out = new Float32Array(total);
   engine.render(out, total);
+  // ample 3 (job.float): the floats of the take, nothing clipped or rounded (InstrumentFloat)
+  if (job.float === true) { const [take] = instrumentFloatOut(out.subarray(from, from + length), null, gainFactor(read('gain'))); return { sampleRate: rate, channels: [take, take.slice()] }; }
   const cut = Float32Array.from(toInt16(out.subarray(from, from + length), gainFactor(read('gain'))), (v) => v / 32768);
   return { sampleRate: rate, channels: [cut, cut.slice()] };
 }

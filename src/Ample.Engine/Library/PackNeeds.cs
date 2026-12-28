@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using Ample.Audio.Engine;
@@ -82,6 +83,40 @@ public static partial class PackNeeds
                 return k.Id is null ? new PackNeed(f.Id, f.Id, 0, false, f.Blocks) : new PackNeed(f.Id, k.Title, k.Bytes, true, f.Blocks, k.License);
             }),
         ];
+    }
+
+    /// <summary>
+    /// What the installed sample packs of a song are, as text: another pack, another version of it, or a file of it that was replaced gives
+    /// another text. Blocks that are switched off do not count.
+    /// </summary>
+    /// <param name="doc">The parsed song.</param>
+    /// <param name="spec">The language data.</param>
+    /// <param name="ampleRoot">The AMPLE folder, or null.</param>
+    /// <param name="projectRoot">The project folder.</param>
+    /// <returns>A line per pack with the hash it was installed from, and a line per file of it with its size and time.</returns>
+    public static string Stamp(AmpleDocument doc, SpecData spec, string? ampleRoot, string projectRoot)
+    {
+        ArgumentNullException.ThrowIfNull(doc);
+        ArgumentNullException.ThrowIfNull(spec);
+        IReadOnlyList<string> folders = AmpleHome.PackFolders(AmpleHome.DefaultPath(), ampleRoot, projectRoot);
+        IEnumerable<string> packs = doc.Blocks.Where(b => !b.Skipped && !b.Flags.Contains("disabled"))
+            .SelectMany(b => PacksOf(doc, b, spec, projectRoot)).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal);
+        List<string> lines = [];
+        foreach (string id in packs)
+        {
+            lines.Add("pack " + id);
+            foreach (string place in folders.SelectMany(f => new[] { Path.Combine(f, "free", id), Path.Combine(f, "licensed", id) }))
+            {
+                if (!Directory.Exists(place)) continue;
+                string marker = place + ".sha256";
+                lines.Add(place + "|" + (File.Exists(marker) ? File.ReadAllText(marker).Trim() : "no marker"));
+                lines.AddRange(new DirectoryInfo(place).EnumerateFiles("*", SearchOption.AllDirectories)
+                    .Select(f => string.Create(CultureInfo.InvariantCulture, $"{Path.GetRelativePath(place, f.FullName)}|{f.Length}|{f.LastWriteTimeUtc.Ticks}"))
+                    .Order(StringComparer.Ordinal));
+            }
+        }
+
+        return string.Join('\n', lines);
     }
 
     /// <summary>Gives the text of the song with these blocks switched off, to hear the rest. It is played as a draft and never written.</summary>

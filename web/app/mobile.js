@@ -85,6 +85,7 @@ function initMoreMenu() {
     menuItem('Play preview', proxy('#btn-build-play-preview')),
     menuItem('Bake clock values…', proxy('#btn-bake-dyn')),
     menuItem('Volume...', openVolume),
+    menuItem('Transport…', () => setTimeout(() => $('#tb-more')?.click(), 0)),   // after this tap: a menu closes at the tap that opened it
     heading('View'),
     menuItem('Block library', proxy('#tg-left')),
     menuItem('Properties', proxy('#tg-right')),
@@ -247,7 +248,7 @@ export function initMobileCanvas() {
   // the minimap is on demand on a phone: hidden until the Map button is pressed
   if (mq.matches && map && mini && mini.style.display !== 'none') map.click();
 
-  // long press on a block or on the background opens the existing context menu; on a button or dot it shows what its tooltip says
+  // long press on a button or dot shows what its tooltip says (a block or the background opens its menu: the menu shell does that)
   let press = null;
   const clear = () => { if (press) clearTimeout(press.timer); press = null; };
   cv.addEventListener('pointerdown', (event) => {
@@ -265,7 +266,7 @@ export function initMobileCanvas() {
       window.addEventListener('click', swallow, { capture: true, once: true });
       setTimeout(() => window.removeEventListener('click', swallow, true), 800);
       if (tip) { toast(tip.title); return; }
-      target.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: now.x, clientY: now.y, view: window }));
+      // the menu of a block or of the board opens from the one long press of the menu shell (wireThings in canvas.js)
     }, LONG_PRESS_MS);
   }, { capture: true });
   cv.addEventListener('pointermove', (event) => { if (press && event.isPrimary) press.now = { x: event.clientX, y: event.clientY }; }, { capture: true });

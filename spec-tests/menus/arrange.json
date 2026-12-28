@@ -1,0 +1,1446 @@
+{
+ "_about": "Cases that both readers of the plan of the right-click menus must give the same rows for (web/lib/test/thing-menu.test.mjs and tests/Ample.Serendipity.Tests/ThingMenuArrangeTests.cs). items: a name, \"-\", {\"name\",\"children\"} or {\"colour\":true} or {\"head\":\"text\"} (a caption; web only). rows: one string per row as ThingMenuTests.Rows writes it. side \"web\": only the web reader takes the case.",
+ "cases": [
+  {
+   "name": "a long rack row menu: order, icon rows, colour row, a submenu of one, the rest before help, a search field",
+   "plan": "rack-row",
+   "items": [
+    "Delete",
+    "Odd one",
+    "Help for synth",
+    "Mixer",
+    "Board",
+    "Show in the text",
+    "Add a layer",
+    {
+     "colour": true
+    },
+    "Rename...",
+    "Piano roll",
+    "Duplicate",
+    "Mute",
+    "Hear it",
+    "Open"
+   ],
+   "rows": [
+    "(find)",
+    "Open",
+    "Play on its own Mute Duplicate",
+    "Piano roll",
+    "-",
+    "Rename…",
+    "Colour: Colour… Reset colour",
+    "Add a layer",
+    "-",
+    "Show in > Source, Board, Mixer",
+    "Odd one",
+    "Help for synth",
+    "-",
+    "Delete"
+   ]
+  },
+  {
+   "name": "a short menu has no search field and no empty lines",
+   "plan": "rack-row",
+   "items": [
+    "Delete",
+    "Open",
+    "Rename…"
+   ],
+   "rows": [
+    "Open",
+    "-",
+    "Rename…",
+    "-",
+    "Delete"
+   ]
+  },
+  {
+   "name": "one button of a row is an ordinary item",
+   "plan": "rack-row",
+   "items": [
+    "Mute",
+    "Open"
+   ],
+   "rows": [
+    "Open",
+    "Mute"
+   ]
+  },
+  {
+   "name": "items of a list of the code are named by their path",
+   "plan": "rack-row",
+   "items": [
+    "Open",
+    {
+     "name": "Fill steps",
+     "children": [
+      "Every 2 steps",
+      "Every 4 steps",
+      "None"
+     ]
+    },
+    {
+     "name": "Steps",
+     "children": [
+      "Rotate left",
+      "Rotate right"
+     ]
+    },
+    "Delete"
+   ],
+   "rows": [
+    "Open",
+    "-",
+    "Fill steps: Every 2 steps Every 4 steps No steps",
+    "-",
+    "Steps > Rotate left, Rotate right",
+    "-",
+    "Delete"
+   ]
+  },
+  {
+   "name": "a list of the code keeps what no line took, and the one item taken is an ordinary item",
+   "plan": "rack-row",
+   "items": [
+    "Open",
+    {
+     "name": "Fill steps",
+     "children": [
+      "Every 2 steps",
+      "Mystery"
+     ]
+    }
+   ],
+   "rows": [
+    "Open",
+    "-",
+    "Every 2 steps",
+    "-",
+    "Fill steps > Mystery"
+   ]
+  },
+  {
+   "name": "a name with its keys and three dots is tidied",
+   "plan": "rack-row",
+   "items": [
+    "Rename... (F2)",
+    "Open (Ctrl+O)",
+    "Delete"
+   ],
+   "rows": [
+    "Open",
+    "-",
+    "Rename…",
+    "-",
+    "Delete"
+   ]
+  },
+  {
+   "name": "new names are found as they are",
+   "side": "web",
+   "plan": "rack-row",
+   "items": [
+    "Play on its own",
+    "Source",
+    "Delete",
+    "Open"
+   ],
+   "rows": [
+    "Open",
+    "Play on its own",
+    "-",
+    "Show in Source",
+    "-",
+    "Delete"
+   ]
+  },
+  {
+   "name": "a plan with a star keeps what the star stood for",
+   "plan": "control",
+   "items": [
+    "Volume: 3 dB",
+    "Type value...",
+    "Copy value",
+    "Paste value",
+    "Reset to default",
+    "Show in the song text"
+   ],
+   "rows": [
+    "Volume: 3 dB",
+    "Type value…",
+    "Copy value Paste value Reset to default",
+    "-",
+    "Show in Source"
+   ]
+  },
+  {
+   "name": "the plain plan keeps the order of the code",
+   "plan": "plain",
+   "items": [
+    "Zebra",
+    "-",
+    "Apple...",
+    {
+     "name": "List",
+     "children": [
+      "One",
+      "Two"
+     ]
+    },
+    "-",
+    "-",
+    "Mango"
+   ],
+   "rows": [
+    "Zebra",
+    "-",
+    "Apple…",
+    "List > One, Two",
+    "-",
+    "Mango"
+   ]
+  },
+  {
+   "name": "step 6, a synth row: the menu of the rack row",
+   "plan": "rack-row",
+   "items": [
+    "Open",
+    "Piano roll",
+    "Show in the text",
+    {
+     "name": "Strip of the mixer",
+     "children": [
+      "Strip 1 (now)",
+      "Strip 2"
+     ]
+    },
+    "Rename…",
+    "Duplicate",
+    "Delete"
+   ],
+   "rows": [
+    "Open",
+    "Duplicate",
+    "Piano roll",
+    "-",
+    "Rename…",
+    "-",
+    "Mixer strip > Strip 1 (now), Strip 2",
+    "-",
+    "Show in Source",
+    "-",
+    "Delete"
+   ]
+  },
+  {
+   "name": "step 6, a block row with a pattern: New and Clear go in one submenu; Swing and Length are rows only the web has",
+   "plan": "rack-row",
+   "items": [
+    "Open",
+    "Show in the text",
+    "New pattern...",
+    {
+     "name": "Swing: 0%",
+     "children": [
+      "0%",
+      "10%"
+     ]
+    },
+    {
+     "name": "Length: 16 steps",
+     "children": [
+      "16 steps",
+      "32 steps"
+     ]
+    },
+    "Clear the pattern",
+    "Rename…",
+    "Duplicate",
+    "Delete"
+   ],
+   "rows": [
+    "(find)",
+    "Open",
+    "Duplicate",
+    "-",
+    "Rename…",
+    "Swing: 0% > 0%, 10%",
+    "Length: 16 steps > 16 steps, 32 steps",
+    "Pattern > New…, Clear",
+    "-",
+    "Show in Source",
+    "-",
+    "Delete"
+   ],
+   "side": "web"
+  },
+  {
+   "name": "step 6, a row of a drum: steps are filled from a row of buttons, a voice has no Rename or Duplicate",
+   "plan": "rack-row",
+   "items": [
+    "Open",
+    "Show in the text",
+    {
+     "name": "Fill steps",
+     "children": [
+      "Every 2 steps",
+      "Every 4 steps",
+      "Every 8 steps"
+     ]
+    },
+    "Delete"
+   ],
+   "rows": [
+    "Open",
+    "-",
+    "Fill steps: Every 2 steps Every 4 steps Every 8 steps",
+    "-",
+    "Show in Source",
+    "-",
+    "Delete"
+   ]
+  },
+  {
+   "name": "step 8, a knob: caption, value, automation to create, copy, paste and reset in a row, Show in",
+   "plan": "control",
+   "items": [
+    "Volume: -3 dB",
+    "Type value…",
+    "Create automation clip",
+    "MIDI Learn",
+    "Copy value",
+    "Paste value",
+    "Reset to default",
+    "Show in the song text"
+   ],
+   "rows": [
+    "Volume: -3 dB",
+    "Type value…",
+    "Copy value Paste value Reset to default",
+    "-",
+    "Create automation clip",
+    "MIDI Learn",
+    "-",
+    "Show in Source"
+   ]
+  },
+  {
+   "name": "step 8, a knob with a curve and a mapping: Automation and MIDI are submenus",
+   "plan": "control",
+   "items": [
+    {
+     "head": "Volume: -3 dB"
+    },
+    "Type value…",
+    "Edit automation…",
+    "Remove automation",
+    "Edit mapping…",
+    "MIDI Learn: another control",
+    "Remove mapping",
+    "Copy value",
+    "Paste value",
+    "Reset to default",
+    "Show in the song text"
+   ],
+   "rows": [
+    "(find)",
+    "Volume: -3 dB",
+    "Type value…",
+    "Copy value Paste value Reset to default",
+    "-",
+    "Automation > Edit…, Remove",
+    "MIDI > MIDI Learn: another control, Edit mapping…, Remove mapping",
+    "-",
+    "Show in Source"
+   ],
+   "side": "web"
+  },
+  {
+   "name": "step 8, a strip of the mixer: Mute and Solo in a row, the colour row, Add effect, Show in Source alone",
+   "plan": "mixer-strip",
+   "items": [
+    "Rename…",
+    {
+     "colour": true
+    },
+    {
+     "name": "Add effect",
+     "children": [
+      "Reverb",
+      "All effects…"
+     ]
+    },
+    "Mute",
+    "Solo",
+    "Fader back to 0 dB",
+    "Open the block",
+    "Go to its line in Source"
+   ],
+   "rows": [
+    "(find)",
+    "Open",
+    "Mute Solo",
+    "-",
+    "Rename…",
+    "Colour: Colour… Reset colour",
+    "Add effect > Reverb, All effects…",
+    "Fader back to 0 dB",
+    "-",
+    "Show in Source"
+   ]
+  },
+  {
+   "name": "step 8, the strip of a master: no source line, so no Mute and Solo",
+   "plan": "mixer-strip",
+   "items": [
+    "Rename…",
+    {
+     "colour": true
+    },
+    "Open the block",
+    "Go to its line in Source"
+   ],
+   "rows": [
+    "Open",
+    "-",
+    "Rename…",
+    "Colour: Colour… Reset colour",
+    "-",
+    "Show in Source"
+   ]
+  },
+  {
+   "name": "step 8, an effect of a mixer: Open, Bypass, Earlier and Later in a row, Show in Source, Delete",
+   "plan": "mixer-effect",
+   "items": [
+    "Open",
+    "Bypass",
+    "Earlier",
+    "Later",
+    "Go to its line in Source",
+    "Remove"
+   ],
+   "rows": [
+    "Open",
+    "Bypass",
+    "-",
+    "Move: Earlier Later",
+    "-",
+    "Show in Source",
+    "-",
+    "Delete"
+   ]
+  },
+  {
+   "name": "step 8, an effect that is bypassed has Switch on",
+   "plan": "mixer-effect",
+   "items": [
+    "Open",
+    "Switch on",
+    "Earlier",
+    "Go to its line in Source",
+    "Remove"
+   ],
+   "rows": [
+    "Open",
+    "Switch on",
+    "-",
+    "Earlier",
+    "-",
+    "Show in Source",
+    "-",
+    "Delete"
+   ]
+  },
+  {
+   "name": "step 10, a channel of the sequencer with drum steps: Colour and Clear the row are only the web's",
+   "plan": "sequencer-channel",
+   "items": [
+    "Open",
+    "Rename…",
+    "Colour…",
+    {
+     "name": "Fill steps",
+     "children": [
+      "Every 2 steps",
+      "Every 4 steps",
+      "Every 8 steps"
+     ]
+    },
+    "Clear the row",
+    "Duplicate",
+    "Delete"
+   ],
+   "rows": [
+    "(find)",
+    "Open",
+    "Duplicate",
+    "-",
+    "Rename…",
+    "Colour…",
+    "Fill steps: Every 2 steps Every 4 steps Every 8 steps",
+    "Clear the row",
+    "-",
+    "Delete"
+   ],
+   "side": "web"
+  },
+  {
+   "name": "step 10, a channel with notes has the Piano roll after Open",
+   "side": "web",
+   "plan": "sequencer-channel",
+   "items": [
+    "Open",
+    "Piano roll",
+    "Rename…",
+    "Duplicate",
+    "Delete"
+   ],
+   "rows": [
+    "Open",
+    "Duplicate",
+    "Piano roll",
+    "-",
+    "Rename…",
+    "-",
+    "Delete"
+   ]
+  },
+  {
+   "name": "step 10, a pattern tab: Rename, Duplicate, Variation, Delete; Play pattern is only the web's",
+   "plan": "sequencer-pattern",
+   "items": [
+    "Rename…",
+    "Duplicate",
+    "Variation",
+    "Play pattern",
+    "Delete…"
+   ],
+   "rows": [
+    "Rename…",
+    "Duplicate",
+    "Variation",
+    "Play pattern",
+    "-",
+    "Delete…"
+   ],
+   "side": "web"
+  },
+  {
+   "name": "step 10, an empty part of a track: a pattern is placed at the bar that was pressed",
+   "plan": "track",
+   "items": [
+    "Place Verse at bar 5",
+    {
+     "name": "Place a pattern at bar 5",
+     "children": [
+      "Verse",
+      "Chorus"
+     ]
+    }
+   ],
+   "rows": [
+    "Place Verse at bar 5",
+    "Place a pattern at bar 5 > Verse, Chorus"
+   ]
+  },
+  {
+   "name": "step 10, a clip of a track",
+   "plan": "track-clip",
+   "items": [
+    "Open",
+    "Duplicate",
+    {
+     "name": "Pattern",
+     "children": [
+      "Chorus"
+     ]
+    },
+    {
+     "name": "Move to track",
+     "children": [
+      "Track 2"
+     ]
+    },
+    "Delete"
+   ],
+   "rows": [
+    "Open",
+    "Duplicate",
+    "-",
+    "Pattern > Chorus",
+    "Move to track > Track 2",
+    "-",
+    "Delete"
+   ],
+   "side": "web"
+  },
+  {
+   "name": "source editor: the buttons Cut, Copy and Paste come after the quick actions, Select all after the rest",
+   "side": "web",
+   "plan": "source-editor",
+   "items": [
+    "Select all",
+    "Paste",
+    "Ask Koda about this",
+    "Cut",
+    "Expand pattern",
+    "Copy",
+    "Rename…"
+   ],
+   "rows": [
+    "Cut Copy Paste",
+    "Expand pattern",
+    "-",
+    "Select all",
+    "-",
+    "Rename…",
+    "-",
+    "Ask Koda about this"
+   ]
+  },
+  {
+   "name": "source editor: the AI list of the web is no row of the plan and stands before the end",
+   "side": "web",
+   "plan": "source-editor",
+   "items": [
+    "Select all",
+    "Paste",
+    "Cut",
+    "Copy",
+    {
+     "name": "AI",
+     "children": [
+      "Modify selection",
+      "Explain"
+     ]
+    }
+   ],
+   "rows": [
+    "Cut Copy Paste",
+    "-",
+    "Select all",
+    "-",
+    "AI > Modify selection, Explain"
+   ]
+  },
+  {
+   "name": "messages: where it is, then the copies",
+   "plan": "messages",
+   "items": [
+    "Copy all",
+    "Copy",
+    "Show in Source"
+   ],
+   "rows": [
+    "Show in Source",
+    "-",
+    "Copy",
+    "Copy all"
+   ]
+  },
+  {
+   "name": "messages: the fix that writes into the source is a web row, before the end",
+   "side": "web",
+   "plan": "messages",
+   "items": [
+    "Copy",
+    "Disable L009 for this block",
+    "Show in Source"
+   ],
+   "rows": [
+    "Show in Source",
+    "Disable L009 for this block",
+    "-",
+    "Copy"
+   ]
+  },
+  {
+   "name": "project file: open, a button alone is a row, move, copy list, delete last",
+   "plan": "project-file",
+   "items": [
+    "Delete",
+    "Rename…",
+    "Copy full path",
+    "Open",
+    "Duplicate",
+    "Copy name",
+    "Show where used",
+    "Move to folder…"
+   ],
+   "rows": [
+    "Open",
+    "Duplicate",
+    "-",
+    "Rename…",
+    "Move to folder…",
+    "Copy > Name, Full path",
+    "-",
+    "Show where used",
+    "-",
+    "Delete"
+   ]
+  },
+  {
+   "name": "project files, several selected: the count is in the names",
+   "plan": "project-file",
+   "items": [
+    "Delete 3 items",
+    "Move 3 items to folder…",
+    "Duplicate"
+   ],
+   "rows": [
+    "Duplicate",
+    "-",
+    "Move 3 items to folder…",
+    "-",
+    "Delete 3 items"
+   ]
+  },
+  {
+   "name": "project folder: Add, Upload, Record, then the file actions, Delete last",
+   "plan": "project-folder",
+   "items": [
+    "Delete",
+    {
+     "name": "Add",
+     "children": [
+      "Folder",
+      "Song"
+     ]
+    },
+    "Rename…",
+    "Record audio here…",
+    "Upload files…",
+    "Duplicate",
+    "Copy name",
+    "Copy path in the project",
+    "Copy full path"
+   ],
+   "rows": [
+    "(find)",
+    "Add > Folder, Song",
+    "Upload files…",
+    "Record audio here…",
+    "-",
+    "Rename…",
+    "Duplicate",
+    "Copy > Name, Path in the project, Full path",
+    "-",
+    "Delete"
+   ]
+  },
+  {
+   "name": "file tab: the closing rows, the windows and Show in",
+   "side": "web",
+   "plan": "file-tab",
+   "items": [
+    "Close others",
+    "Save",
+    "Close",
+    "Revert",
+    "Close all",
+    "In its own window",
+    "Copy full path",
+    "Project panel"
+   ],
+   "rows": [
+    "Close",
+    "Close others",
+    "Close all",
+    "-",
+    "Save",
+    "Revert…",
+    "-",
+    "Copy full path",
+    "Show in the Project panel",
+    "-",
+    "In its own window"
+   ]
+  },
+  {
+   "name": "step 7: a synth block on the board, with the rows only the web has",
+   "plan": "board-block",
+   "items": [
+    "Delete and disconnect",
+    "Delete",
+    {
+     "name": "Build & export",
+     "children": [
+      "Build only this block"
+     ]
+    },
+    {
+     "name": "AI",
+     "children": [
+      "New Assistant session..."
+     ]
+    },
+    {
+     "name": "Koda",
+     "children": [
+      "Look at this"
+     ]
+    },
+    "Properties",
+    "Ask Koda about this block",
+    "Save selection as template…",
+    "Duplicate",
+    "Pin in place",
+    "Show source",
+    "Open",
+    {
+     "name": "Add",
+     "children": [
+      "Reverb"
+     ]
+    },
+    {
+     "name": "Block tools",
+     "children": [
+      "Lock (freeze parameters)",
+      "Disable block"
+     ]
+    },
+    "Bake (freeze the result into the project)",
+    "Variants…"
+   ],
+   "rows": [
+    "(find)",
+    "Open",
+    "Duplicate",
+    "-",
+    "Pin in place",
+    "-",
+    "Save as template…",
+    "Properties",
+    "-",
+    "Bake > Bake the result, Variants…",
+    "Block tools > Lock (freeze parameters), Disable block",
+    "-",
+    "Add > Reverb",
+    "Build & export > Build only this block",
+    "Show in Source",
+    "Ask Koda about this block",
+    "Koda > Look at this",
+    "AI > New Assistant session…",
+    "-",
+    "Delete",
+    "Delete and disconnect"
+   ]
+  },
+  {
+   "name": "step 7: a tracker block of three that are chosen",
+   "side": "web",
+   "plan": "board-block",
+   "items": [
+    "Open",
+    "Show source",
+    "Tracker…",
+    "Make it editable",
+    "Keep the music in the song",
+    "Export the module…",
+    "Pin 3 blocks in place",
+    "Duplicate 3 blocks",
+    "Group 3 blocks",
+    "Auto format…",
+    "Delete 3 blocks",
+    "Delete and disconnect",
+    "Ask Koda about this block",
+    "Properties"
+   ],
+   "rows": [
+    "(find)",
+    "Open",
+    "Duplicate 3 blocks",
+    "Group 3 blocks",
+    "-",
+    "Pin 3 blocks in place",
+    "-",
+    "Arrange…",
+    "Properties",
+    "-",
+    "Open the tracker…",
+    "Tracker > Make it editable, Keep the music in the song, Export the module…",
+    "-",
+    "Show in Source",
+    "Ask Koda about this block",
+    "-",
+    "Delete 3 blocks",
+    "Delete and disconnect"
+   ]
+  },
+  {
+   "name": "step 7: a MIDI block: notes, editors and versions of a component",
+   "side": "web",
+   "plan": "board-block",
+   "items": [
+    "Delete",
+    "Edit MIDI variant…",
+    "Use original MIDI",
+    "Sequencer…",
+    "Patterns…",
+    "Migrate to version 1.2",
+    "Embed dependencies in song…",
+    "Show internal graph…",
+    "Open",
+    "Show source"
+   ],
+   "rows": [
+    "(find)",
+    "Open",
+    "-",
+    "Editors > Patterns…, Sequencer…",
+    "Notes > Edit MIDI variant…, Use original MIDI",
+    "Component > Show internal graph…, Migrate to version 1.2, Embed dependencies in song…",
+    "-",
+    "Show in Source",
+    "-",
+    "Delete"
+   ]
+  },
+  {
+   "name": "step 7: a group card",
+   "plan": "board-group-card",
+   "items": [
+    "Properties",
+    "Ungroup",
+    {
+     "name": "Add",
+     "children": [
+      "Reverb"
+     ]
+    },
+    "Show contents",
+    "Open",
+    {
+     "name": "Lines of the group",
+     "children": [
+      "Name the output \"a\"..."
+     ]
+    },
+    "Ask Koda about this block"
+   ],
+   "rows": [
+    "Open",
+    "Show contents",
+    "Properties",
+    "-",
+    "Lines of the group > Name the output \"a\"…",
+    "-",
+    "Add > Reverb",
+    "Ask Koda about this block",
+    "-",
+    "Ungroup"
+   ]
+  },
+  {
+   "name": "step 7: the empty board",
+   "plan": "board-empty",
+   "items": [
+    {
+     "name": "AI",
+     "children": [
+      "New Assistant session (no block focus)..."
+     ]
+    },
+    "Bundle library…",
+    "Import MIDI file…",
+    {
+     "name": "Koda",
+     "children": [
+      "Show or hide Koda"
+     ]
+    },
+    "Fit to view",
+    "Select all",
+    {
+     "name": "Add block",
+     "children": [
+      {
+       "name": "Synths",
+       "children": [
+        "Synth"
+       ]
+      },
+      {
+       "name": "Effects",
+       "children": [
+        "Reverb"
+       ]
+      }
+     ]
+    }
+   ],
+   "rows": [
+    "Add block > Synths > Synth, Effects > Reverb",
+    "Select all",
+    "-",
+    "Fit to view",
+    "-",
+    "Koda > Show or hide Koda",
+    "Import MIDI file…",
+    "Bundle library…",
+    "AI > New Assistant session (no block focus)…"
+   ]
+  },
+  {
+   "name": "step 9: a line of the Playlist with its chain closed",
+   "side": "web",
+   "plan": "playlist-line",
+   "items": [
+    "Delete…",
+    "Paste clip",
+    "Group",
+    {
+     "name": "Add a send to",
+     "children": [
+      "bus"
+     ]
+    },
+    {
+     "name": "Route into",
+     "children": [
+      "bus"
+     ]
+    },
+    "Add effect",
+    "Move down",
+    "Move up",
+    "Rename…",
+    "Solo (preview)",
+    "Mute (preview)",
+    "Show in the source editor",
+    "Show on the board",
+    "Open the chain"
+   ],
+   "rows": [
+    "(find)",
+    "Open the chain",
+    "Preview > Mute, Solo",
+    "-",
+    "Rename…",
+    "Add effect",
+    "Routing > Route into > bus, Add a send to > bus",
+    "Group",
+    "Move: Move up Move down",
+    "-",
+    "Paste clip",
+    "Show in > Source, Board",
+    "-",
+    "Delete…"
+   ]
+  },
+  {
+   "name": "step 9: a clip of the Playlist",
+   "side": "web",
+   "plan": "playlist-clip",
+   "items": [
+    "Delete",
+    {
+     "name": "Move to line",
+     "children": [
+      "drums"
+     ]
+    },
+    "Paste clip",
+    "Copy",
+    "Make unique: notes of its own",
+    "Go on in the notes after it",
+    "Repeat the pattern after it",
+    "Split at the playhead or chosen bars",
+    "Show in the source editor",
+    "Show on the board",
+    "Select the block",
+    "Notes in the piano roll"
+   ],
+   "rows": [
+    "(find)",
+    "Open the piano roll",
+    "Select the block",
+    "Copy",
+    "Repeat the pattern after it",
+    "Go on in the notes after it",
+    "Paste clip",
+    "-",
+    "Split at the playhead or chosen bars",
+    "Make the notes unique",
+    "Move to line > drums",
+    "-",
+    "Show in > Source, Board",
+    "-",
+    "Delete"
+   ]
+  },
+  {
+   "name": "step 9: a step of a chain of the Playlist",
+   "side": "web",
+   "plan": "playlist-chain",
+   "items": [
+    "Delete",
+    "Later",
+    "Earlier",
+    "Bypass",
+    "Add effect after it",
+    "Show in the source editor",
+    "Show on the board",
+    {
+     "name": "Automate a parameter",
+     "children": [
+      "Cutoff"
+     ]
+    },
+    {
+     "name": "Sidechain from line",
+     "children": [
+      "bass"
+     ]
+    }
+   ],
+   "rows": [
+    "(find)",
+    "Bypass",
+    "-",
+    "Automate a parameter > Cutoff",
+    "Sidechain from line > bass",
+    "Add effect after it",
+    "Move: Earlier Later",
+    "-",
+    "Show in > Source, Board",
+    "-",
+    "Delete"
+   ]
+  },
+  {
+   "name": "step 9: a section band",
+   "side": "web",
+   "plan": "sections",
+   "items": [
+    "Delete",
+    "Set to bars 5 to 12",
+    "Rename…"
+   ],
+   "rows": [
+    "Rename…",
+    "Set to bars 5 to 12",
+    "-",
+    "Delete"
+   ]
+  },
+  {
+   "name": "step 9: the empty ruler",
+   "plan": "sections",
+   "items": [
+    "New section at bars 1 to 8…"
+   ],
+   "rows": [
+    "New section at bars 1 to 8…"
+   ]
+  },
+  {
+   "name": "step 9: a marker",
+   "side": "web",
+   "plan": "marker",
+   "items": [
+    "Delete",
+    "Rename…"
+   ],
+   "rows": [
+    "Rename…",
+    "-",
+    "Delete"
+   ]
+  },
+  {
+   "name": "step 9: a marker, with the names of the Studio",
+   "plan": "marker",
+   "items": [
+    "Remove marker",
+    "Rename marker…"
+   ],
+   "rows": [
+    "Rename…",
+    "-",
+    "Delete"
+   ]
+  },
+  {
+   "name": "step 9: a section band, with the names of the Studio",
+   "plan": "sections",
+   "items": [
+    "Remove section",
+    "Set to bars 5 to 12",
+    "Rename section…"
+   ],
+   "rows": [
+    "Rename…",
+    "Set to bars 5 to 12",
+    "-",
+    "Delete"
+   ]
+  },
+  {
+   "name": "step 9: a clip of the Playlist, with the names of the Studio",
+   "plan": "playlist-clip",
+   "items": [
+    "Delete clip",
+    {
+     "name": "Move to line",
+     "children": [
+      "drums"
+     ]
+    },
+    "Paste clip",
+    "Copy clip",
+    "Make unique: notes of its own",
+    "Go on in the notes after it",
+    "Repeat the pattern after it",
+    "Split at the playhead or chosen bars",
+    "Show in the source editor",
+    "Show on the board",
+    "Select the block",
+    "Notes in the piano roll"
+   ],
+   "rows": [
+    "(find)",
+    "Open the piano roll",
+    "Select the block",
+    "Copy",
+    "Repeat the pattern after it",
+    "Go on in the notes after it",
+    "Paste clip",
+    "-",
+    "Split at the playhead or chosen bars",
+    "Make the notes unique",
+    "Move to line > drums",
+    "-",
+    "Show in > Source, Board",
+    "-",
+    "Delete"
+   ]
+  },
+  {
+   "name": "step 9: a step of a chain of the Playlist, with the names of the Studio",
+   "plan": "playlist-chain",
+   "items": [
+    "Take it out of the chain",
+    "Move down (towards the bus)",
+    "Move up (towards the source)",
+    "Switch off",
+    "Insert an effect after it",
+    "Show in the source editor",
+    "Show on the board",
+    {
+     "name": "Automate a parameter",
+     "children": [
+      "Cutoff"
+     ]
+    },
+    {
+     "name": "Sidechain from line",
+     "children": [
+      "bass"
+     ]
+    }
+   ],
+   "rows": [
+    "(find)",
+    "Bypass",
+    "-",
+    "Automate a parameter > Cutoff",
+    "Sidechain from line > bass",
+    "Add effect after it",
+    "Move: Earlier Later",
+    "-",
+    "Show in > Source, Board",
+    "-",
+    "Delete"
+   ]
+  },
+  {
+   "name": "step 9: a line of the Playlist with its chain closed, with the names of the Studio",
+   "plan": "playlist-line",
+   "items": [
+    "Remove line…",
+    "Paste clip",
+    "Group",
+    {
+     "name": "Add a send to",
+     "children": [
+      "bus"
+     ]
+    },
+    {
+     "name": "Route into",
+     "children": [
+      "bus"
+     ]
+    },
+    "Add an effect at the end of the chain",
+    "Move line down",
+    "Move line up",
+    "Rename…",
+    "Solo (preview)",
+    "Mute (preview)",
+    "Show in the source editor",
+    "Show on the board",
+    "Open the chain"
+   ],
+   "rows": [
+    "(find)",
+    "Open the chain",
+    "Preview > Mute, Solo",
+    "-",
+    "Rename…",
+    "Add effect",
+    "Routing > Route into > bus, Add a send to > bus",
+    "Group",
+    "Move: Move up Move down",
+    "-",
+    "Paste clip",
+    "Show in > Source, Board",
+    "-",
+    "Delete…"
+   ]
+  },
+  {
+   "name": "step 10, a channel with notes has the Piano roll after Open, with the names of the Studio",
+   "plan": "sequencer-channel",
+   "items": [
+    "Settings…",
+    "Open the roll…",
+    "Rename…",
+    "Duplicate",
+    "Remove the channel"
+   ],
+   "rows": [
+    "Open",
+    "Duplicate",
+    "Piano roll",
+    "-",
+    "Rename…",
+    "-",
+    "Delete"
+   ]
+  },
+  {
+   "name": "step 7: a MIDI block: notes, editors and versions of a component, with the names of the Studio",
+   "plan": "board-block",
+   "items": [
+    "Delete",
+    "Edit MIDI variant…",
+    "Use original MIDI",
+    "Open the sequencer…",
+    "Patterns view…",
+    "Migrate to version 1.2",
+    "Embed dependencies in song…",
+    "Show internal graph…",
+    "Open",
+    "Show source"
+   ],
+   "rows": [
+    "(find)",
+    "Open",
+    "-",
+    "Editors > Patterns…, Sequencer…",
+    "Notes > Edit MIDI variant…, Use original MIDI",
+    "Component > Show internal graph…, Migrate to version 1.2, Embed dependencies in song…",
+    "-",
+    "Show in Source",
+    "-",
+    "Delete"
+   ]
+  },
+  {
+   "name": "step 7: a tracker block of three that are chosen, with the names of the Studio",
+   "plan": "board-block",
+   "items": [
+    "Open",
+    "Show source",
+    "Open the tracker…",
+    "Make it editable",
+    "Keep the music in the song",
+    "Export the module…",
+    "Pin 3 blocks in place",
+    "Duplicate 3 blocks",
+    "Group 3 blocks",
+    "Auto format…",
+    "Delete 3 blocks",
+    "Delete and disconnect",
+    "Ask Koda about this block",
+    "Properties"
+   ],
+   "rows": [
+    "(find)",
+    "Open",
+    "Duplicate 3 blocks",
+    "Group 3 blocks",
+    "-",
+    "Pin 3 blocks in place",
+    "-",
+    "Arrange…",
+    "Properties",
+    "-",
+    "Open the tracker…",
+    "Tracker > Make it editable, Keep the music in the song, Export the module…",
+    "-",
+    "Show in Source",
+    "Ask Koda about this block",
+    "-",
+    "Delete 3 blocks",
+    "Delete and disconnect"
+   ]
+  },
+  {
+   "name": "file tab: the closing rows, the windows and Show in, with the names of the Studio",
+   "plan": "file-tab",
+   "items": [
+    "Close all but this",
+    "Save",
+    "Close",
+    "Revert",
+    "Close all",
+    "Float",
+    "Copy full path",
+    "Show in Project"
+   ],
+   "rows": [
+    "Close",
+    "Close others",
+    "Close all",
+    "-",
+    "Save",
+    "Revert…",
+    "-",
+    "Copy full path",
+    "Show in the Project panel",
+    "-",
+    "In its own window"
+   ]
+  },
+  {
+   "name": "source editor: the buttons Cut, Copy and Paste come after the quick actions, Select all after the rest, with the names of the Studio",
+   "plan": "source-editor",
+   "items": [
+    "Select All",
+    "Paste",
+    "Ask Koda about this",
+    "Cut",
+    "Expand pattern",
+    "Copy",
+    "Rename…"
+   ],
+   "rows": [
+    "Cut Copy Paste",
+    "Expand pattern",
+    "-",
+    "Select all",
+    "-",
+    "Rename…",
+    "-",
+    "Ask Koda about this"
+   ]
+  }
+ ]
+}

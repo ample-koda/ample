@@ -1,5 +1,6 @@
 using System.IO;
 using NAudio.CoreAudioApi;
+using NAudio.Wave;
 
 namespace Ample.Serendipity.Tests;
 
@@ -34,6 +35,34 @@ public sealed class AudioDeviceFactAttribute : FactAttribute
         catch (Exception ex) when (ex is System.Runtime.InteropServices.COMException or InvalidOperationException)
         {
             return false;
+        }
+    }
+}
+
+/// <summary>A test that takes the sound device for itself: skipped without a device with exclusive mode, and while something sounds on it (the test would silence it).</summary>
+public sealed class ExclusiveDeviceFactAttribute : FactAttribute
+{
+    /// <summary>Initializes a new instance of the <see cref="ExclusiveDeviceFactAttribute"/> class.</summary>
+    public ExclusiveDeviceFactAttribute()
+    {
+        try
+        {
+            using MMDeviceEnumerator enumerator = new();
+            if (!enumerator.HasDefaultAudioEndpoint(DataFlow.Render, Role.Multimedia))
+            {
+                Skip = "no sound device on this machine";
+                return;
+            }
+
+            using MMDevice device = enumerator.GetDefaultAudioEndpoint(DataFlow.Render, Role.Multimedia);
+            using AudioClient client = device.AudioClient;
+            WaveFormat mix = client.MixFormat;
+            if (device.AudioMeterInformation.MasterPeakValue > 0) Skip = "something sounds on the device";
+            else if (!client.IsFormatSupported(AudioClientShareMode.Exclusive, new WaveFormat(mix.SampleRate, 16, mix.Channels))) Skip = "the sound device has no exclusive mode";
+        }
+        catch (Exception ex) when (ex is System.Runtime.InteropServices.COMException or InvalidOperationException)
+        {
+            Skip = "the sound device does not answer";
         }
     }
 }

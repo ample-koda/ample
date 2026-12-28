@@ -197,7 +197,7 @@ async function render(cli, type, params, signal, work, context = null, ample = C
   const head = context ? `tempo ${context.tempo}  meter ${context.meter.join('/')}` : `tempo ${CONFORMANCE_TEMPO}`;
   const at = context?.firstBar ?? 1;
   writeFileSync(join(work, 'vec.amplet'), `composition "vec" { ample ${ample}${takes16(ample)}  ${head}  master-seed 17 }\n\nimport-audio src at ${at} for 1 {\n  file recordings/in.wav\n}\n\n`
-    + `${type} fx {\n${lines}\n  from src.audio -> ${CASE_INPUTS[type] ?? 'audio'}\n}\n\nmaster master {\n  from fx.audio -> audio\n}\n`);
+    + `${type} fx {\n${lines}\n  from src.audio -> ${CASE_INPUTS[type] ?? 'audio'}\n}\n\nmaster master {\n  tail off\n  from fx.audio -> audio\n}\n`);
   const out = join(work, 'out.wav');
   await cli(['build', 'vec.amplet', '--block', 'fx', ...(context?.preview ? ['--preview', 'all'] : []), '--out', out, '--spec', join(root, 'spec'), '--docs', join(root, 'docs')], work);
   return readWav(readFileSync(out), signal.ints[0].length);
@@ -209,6 +209,7 @@ const drumsSong = (body) => `composition "vec" { ample ${CURRENT_AMPLE}${takes16
 
 ${body}
 master master {
+  tail off
   from fx.audio -> audio
 }
 `;

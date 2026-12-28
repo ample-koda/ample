@@ -55,7 +55,7 @@ public sealed class Knob : FrameworkElement
         Cursor = Cursors.SizeNS;
         ToolTip = $"{label}: drag up or down (Shift: fine), the wheel or the arrow keys";
         AutomationProperties.SetName(this, label);
-        wheelCommit = new DispatcherTimer(DispatcherPriority.Background, Dispatcher) { Interval = TimeSpan.FromMilliseconds(450) };
+        wheelCommit = UiTurn.Rest(TimeSpan.FromMilliseconds(450));
         wheelCommit.Tick += (_, _) =>
         {
             wheelCommit.Stop();
@@ -213,7 +213,7 @@ public sealed class Knob : FrameworkElement
         double lcdWidth = Math.Min(ActualWidth - 2, 62), lcdTop = 18 + Dial + 8;
         Rect lcd = new((ActualWidth - lcdWidth) / 2, lcdTop, lcdWidth, 17);
         Skin.DrawInset(dc, lcd);
-        Brush lcdText = new SolidColorBrush(Color.FromRgb((byte)Math.Min(255, glow.R + 70), (byte)Math.Min(255, glow.G + 70), (byte)Math.Min(255, glow.B + 70)));
+        Brush lcdText = StudioMaterials.On ? StudioMaterials.CyanBrush : new SolidColorBrush(Color.FromRgb((byte)Math.Min(255, glow.R + 70), (byte)Math.Min(255, glow.G + 70), (byte)Math.Min(255, glow.B + 70)));
         // one line in the box: a value wider than the box is drawn smaller (down to 8), never wrapped onto a second line under the box
         FormattedText shown = new(Text, CultureInfo.CurrentCulture, FlowDirection.LeftToRight, new Typeface("Consolas"), 11, lcdText, pixels);
         double room = Math.Max(10, lcd.Width - 4);
@@ -830,7 +830,7 @@ public sealed class StepRow : UniformGrid
     {
         try
         {
-            return System.Windows.Markup.XamlReader.Parse(StepXaml) as ControlTemplate;
+            return System.Windows.Markup.XamlReader.Parse(StudioTheme.InTheme(StepXaml)) as ControlTemplate;
         }
         catch (System.Windows.Markup.XamlParseException)
         {

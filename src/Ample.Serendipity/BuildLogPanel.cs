@@ -35,7 +35,7 @@ public sealed class BuildLogPanel : DockPanel
 
     private readonly Dictionary<string, bool> shown = new(StringComparer.Ordinal) { ["error"] = true, ["warning"] = true, ["info"] = true };
     private readonly Dictionary<string, Border> filters = new(StringComparer.Ordinal);
-    private readonly TextBox search;
+    private readonly FindField search;
     private readonly StackPanel list = new();
     private readonly ScrollViewer scroller;
     private readonly List<BuildLogLine> lines = [];
@@ -54,7 +54,7 @@ public sealed class BuildLogPanel : DockPanel
         chips.Children.Add(Action("Copy", "Copy the shown lines", Copy));
         chips.Children.Add(Action("Clear", "Remove every line", Clear));
 
-        search = new TextBox
+        search = new FindField
         {
             Background = FieldBack,
             Foreground = TextBrush,
@@ -222,6 +222,7 @@ public sealed class BuildLogPanel : DockPanel
     private ContextMenu RowMenu(BuildLogLine line)
     {
         ContextMenu menu = new();
+        ThingMenu.Keep(menu, "messages");
         void Add(string header, Action run)
         {
             MenuItem item = new() { Header = header };

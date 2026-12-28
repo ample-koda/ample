@@ -98,6 +98,10 @@ public sealed partial record TrackerPlayOptions
     public ulong Seed { get; init; }
     /// <summary>1/4 to 4: changes time and not pitch.</summary>
     public Rational TempoFactor { get; init; } = Rational.One;
+    /// <summary>Where the ticks of the steady clock (TempoFactor) really fall when the tempo of the song around it changes; empty: nowhere else.</summary>
+    public ImmutableArray<TrackerTempoPoint> TempoMap { get; init; } = [];
+    /// <summary>Whether the pitch goes along with TempoMap, as on a tape: at twice the first tempo an octave higher.</summary>
+    public bool TempoMapMovesPitch { get; init; }
     /// <summary>1/4 to 4: changes pitch and not time.</summary>
     public Rational PitchFactor { get; init; } = Rational.One;
     /// <summary>Per channel 0 (none) or lane 1 to 8; empty is no lanes.</summary>
@@ -118,6 +122,11 @@ public sealed partial record TrackerPlayOptions
     /// <summary>The canonical text of everything above that changes a sample; part of a cache key.</summary>
     public partial string Identity { get; }
 }
+
+/// <summary>A point of a tempo that changes from outside. Between two points time runs in a straight line, and after the last as before it.</summary>
+/// <param name="Steady">The frame at the tempo that play begins with; the first point is at 0 or before it.</param>
+/// <param name="Frame">The frame where that place is played.</param>
+public readonly record struct TrackerTempoPoint(long Steady, long Frame);
 
 /// <summary>What AMPLE can steer while a module plays.</summary>
 public enum TrackerControl

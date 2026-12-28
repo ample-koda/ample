@@ -82,7 +82,7 @@ export function renderBranchManager() {
     const act = el('div', { className: 'row' });
     act.append(el('button', { textContent: 'Go', title: 'Go to the tip of this branch', onclick: (e) => { e.stopPropagation(); goToLine(l.name); } }), el('button', { textContent: 'Look only', title: 'Look at the tip of this branch without changing anything', onclick: (e) => { e.stopPropagation(); enterPeek(l.head); } }));
     if (l.archived) act.append(el('button', { textContent: 'Bring back', onclick: (e) => { e.stopPropagation(); bringBack(l.name); } }));
-    else if (l.name !== 'studio') act.append(el('button', { textContent: 'Drop...', onclick: (e) => { e.stopPropagation(); dropLine(l.name); } }));
+    else if (l.name !== 'studio') act.append(el('button', { textContent: 'Drop…', onclick: (e) => { e.stopPropagation(); dropLine(l.name); } }));
     box.append(title, el('div', { className: 'note', style: 'margin:0', textContent: tip ? tip.message : '' }), dots, act);
     box.onclick = () => { B.focus = l.name; B.refocus = `box:${l.name}`; renderBranchManager(); };
     box.ondblclick = () => goToLine(l.name);
@@ -100,14 +100,14 @@ export function renderBranchManager() {
       showMenu(e.clientX, e.clientY, [
         { head: l.name },
         { label: 'Go to tip', fn: () => goToLine(l.name) },
-        { label: 'Look only (read-only)', fn: () => enterPeek(l.head) },
-        { label: 'Compare with current...', fn: () => compareDialog(l.head, m.h.current) },
+        { label: 'Look only', fn: () => enterPeek(l.head) },
+        { label: 'Compare with current…', fn: () => compareDialog(l.head, m.h.current) },
         '-',
-        { label: 'New branch from tip...', fn: () => forkFrom(l.head, false) },
-        { label: 'Tag tip...', fn: () => tagNode(l.head) },
+        { label: 'New branch from tip…', fn: () => forkFrom(l.head, false) },
+        { label: 'Tag tip…', fn: () => tagNode(l.head) },
         ...(p.hasChildren ? [{ label: shut ? 'Unfold children' : 'Fold children', fn: turn }] : []),
-        ...(l.archived ? [{ label: 'Bring back', fn: () => bringBack(l.name) }] : l.name !== 'studio' ? [{ label: 'Drop...', danger: true, fn: () => dropLine(l.name) }] : []),
-      ]);
+        ...(l.archived ? [{ label: 'Bring back', fn: () => bringBack(l.name) }] : l.name !== 'studio' ? [{ label: 'Drop…', danger: true, fn: () => dropLine(l.name) }] : []),
+      ], { plan: 'plain' });
     };
     stage.append(box);
   });

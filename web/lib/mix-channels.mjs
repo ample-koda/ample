@@ -7,13 +7,15 @@ import { panGainsQ15, panPoints } from './live-pan-auto.mjs';
 import { looksLikeExpression } from './control-expression.mjs';
 import { faderGain, volumeCurve } from './volume-auto.mjs';
 
-export const MOST_INPUTS = 16;
+/** The most inputs a mixer or bus has (MixChannels.Most); the templates list the first LISTED_INPUTS (MixChannels.Listed). */
+export const MOST_INPUTS = 512;
+export const LISTED_INPUTS = 16;
 const bare = (text) => String(text ?? '').trim().replace(/^"(.*)"$/s, '$1').trim();
 const CURVE = /^(auto|lfo|env|fadein|fadeout)\(/;
 
 /** What a parameter name says: { kind: 'gain' | 'pan' | 'level', input } (1 for audio1), or null for any other name. */
 export function channelOf(name) {
-  const m = /^(gain|pan|level)([1-9]\d?)$/.exec(String(name ?? ''));
+  const m = /^(gain|pan|level)([1-9]\d{0,2})$/.exec(String(name ?? ''));
   return m && Number(m[2]) <= MOST_INPUTS ? { kind: m[1], input: Number(m[2]) } : null;
 }
 /**
@@ -45,12 +47,32 @@ export function channelText(params, kind, input) {
   return channelOwn(params, kind, input) ?? channelItems(params?.[LIST[kind]])[input - 1] ?? STILL[kind];
 }
 /**
+ * What a knob writes: { name, value }. An input of a mixer without a parameter of its own changes its item in the list; every other knob is its own parameter. The Studio: KnobValues.ListWith.
+ */
+export function knobWrite(params, name, number, unit = '') {
+  const channel = channelOf(name), text = String(Number(number.toFixed(4)));
+  if (!channel || channelOwn(params, channel.kind, channel.input) !== null) return { name, value: unit ? `${text} ${unit}` : text };
+  const list = LIST[channel.kind], items = channelItems(params?.[list]);
+  while (items.length < channel.input) items.push(STILL[channel.kind]);
+  items[channel.input - 1] = text;
+  return { name: list, value: `"${items.join(' ')}"` };
+}
+/** The names a knob may have been heard under: its own, and the list of an input of a mixer. */
+export const heardNames = (name) => [name, ...(channelOf(name) ? [LIST[channelOf(name).kind]] : [])];
+/**
  * The items of a list with the plain own parameters in their places: what a mix that stands still reads. An input that follows a curve gives 0 dB or the centre here.
  * Without own parameters it is the list as it is written.
  */
 export function channelList(params, kind) {
   const items = channelItems(params?.[LIST[kind]]), still = STILL[kind];
-  for (let input = 1; input <= MOST_INPUTS; input++) {
+  // the own parameters of this kind, by input (the keys that are there, not every input a mixer could have)
+  const owns = [];
+  for (const name of Object.keys(params ?? {})) {
+    const channel = channelOf(name);
+    if (channel?.kind === kind) owns.push(channel.input);
+  }
+  owns.sort((a, b) => a - b);
+  for (const input of owns) {
     const own = channelOwn(params, kind, input);
     if (own === null) continue;
     while (items.length < input) items.push(still);

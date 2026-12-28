@@ -1,5 +1,6 @@
 import { pause } from './yield-slice.mjs';
 import { LimiterCore } from './dynamics-core.mjs';
+import { listensToKey } from './sound-words.mjs';
 import { refuseRange } from './effect-sections.mjs';
 import { limiterWithSections } from './clientside-limiter-two.mjs';
 import { curvePerSample } from './curve-reader.mjs';
@@ -22,6 +23,8 @@ export async function limiterAudio(audio, params, signal, keyAudio = null, tempo
   const out = audio.channels.map(() => new Float(total));
   // a release curve ("follows": "block"; twin of Limit in Effects.cs): read at the start of each block of 512 samples; after the take the last block's value holds
   const releaseCurve = curvePerSample(params.release, samplesPerBarOf(tempo, rate), rate, firstBar, length, 10, 1000);
+  // a key as long as the sound at most: what follows is silence, as in the build
+  const key = keyAudio && listensToKey(params) ? keyAudio.channels.map((channel) => channel.subarray(0, length)) : null;
   const step = releaseCurve && length > 0 ? 512 : 0x10000;
   for (let start = 0; start < total; start += step) {
     if (start % 0x10000 === 0) { signal?.throwIfAborted(); await pause(); }
@@ -29,7 +32,7 @@ export async function limiterAudio(audio, params, signal, keyAudio = null, tempo
       const at = Math.min(start, length - 1);
       core.release = Math.max(1, Math.trunc(Math.max(1000, Math.min(100000, Math.round(releaseCurve[at - (at % 512)] * 100))) * rate / 100000));
     }
-    core.process(padded, out, start, Math.min(total, start + step));
+    core.process(padded, out, start, Math.min(total, start + step), key);
   }
   return { sampleRate: rate, channels: out.map((channel) => channel.slice(core.latency)) };
 }

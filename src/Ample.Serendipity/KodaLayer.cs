@@ -11,7 +11,7 @@ namespace Ample.Serendipity;
 /// <param name="File">The file in view, relative to the project (empty when none is open).</param>
 /// <param name="Block">The selected block, or empty.</param>
 /// <param name="Selection">The selected source text, or empty (capped when the question is made).</param>
-public sealed record KodaSubject(string File, string Block, string Selection)
+public sealed partial record KodaSubject(string File, string Block, string Selection)
 {
     /// <summary>The longest piece of selected text that goes along with a question.</summary>
     public const int MaxSelection = 4000;
@@ -20,7 +20,7 @@ public sealed record KodaSubject(string File, string Block, string Selection)
     public string Place { get; init; } = string.Empty;
 
     /// <summary>The line that names the subject in the bubble, so it is never a surprise what Koda looks at.</summary>
-    public string Label => Place.Length > 0 ? $"Looking at {Place} in {(Block.Length > 0 ? Block : File)}"
+    public string Label => Items.Count > 0 ? ItemsLabel : Place.Length > 0 ? $"Looking at {Place} in {(Block.Length > 0 ? Block : File)}"
         : Block.Length > 0 ? $"Looking at the block {Block} in {File}"
         : Selection.Length > 0 ? $"Looking at the selected text in {File}"
         : File.Length > 0 ? $"Looking at {File}" : "No song is open";
@@ -29,6 +29,7 @@ public sealed record KodaSubject(string File, string Block, string Selection)
     public string Ask(string question)
     {
         string text = question.Trim();
+        if (Items.Count > 0) return AskItems(text);
         if (Place.Length > 0)
         {
             text += $"\n\n(The person is looking at {Place} of {(Block.Length > 0 ? $"the tracker block `{Block}` in " : "the tracker file ")}./project/{File}. "
@@ -92,28 +93,10 @@ public sealed partial class KodaLayer : StackPanel
     private readonly KodaView face = new();
     private readonly Border bubble;
     private readonly TextBlock subjectText = new() { Foreground = MutedBrush, FontFamily = UiFont, FontSize = 11.5, TextWrapping = TextWrapping.Wrap };
-    private readonly TextBlock titleText = new()
-    {
-        Foreground = TextBrush,
-        FontFamily = UiFont,
-        FontSize = 13.5,
-        FontWeight = FontWeights.SemiBold,
-        TextWrapping = TextWrapping.Wrap,
-        Margin = new Thickness(0, 6, 0, 0),
-        Visibility = Visibility.Collapsed,
-    };
+    private readonly TextBox titleText = Readable(TextBrush, 13.5, new Thickness(0, 6, 0, 0), FontWeights.SemiBold);
+    private readonly MarkdownBox moreText = Drawn(MutedBrush, 12, new Thickness(0, 0, 0, 6));
 
-    private readonly TextBlock moreText = new()
-    {
-        Foreground = MutedBrush,
-        FontFamily = UiFont,
-        FontSize = 12,
-        TextWrapping = TextWrapping.Wrap,
-        Margin = new Thickness(0, 0, 0, 6),
-        Visibility = Visibility.Collapsed,
-    };
-
-    // where an answer comes from: a small "i" next to the title, its text on hover (or on a tap, for touch), never a line in the way
+    // where an answer comes from: a small "i" next to the button that asks, its text on hover (or on a tap, for touch), never a line in the way
     private readonly TextBlock sourceText = new()
     {
         Text = "\uE946",
@@ -122,8 +105,8 @@ public sealed partial class KodaLayer : StackPanel
         Foreground = MutedBrush,
         Background = Brushes.Transparent,
         Cursor = Cursors.Hand,
-        VerticalAlignment = VerticalAlignment.Top,
-        Margin = new Thickness(8, 9, 0, 0),
+        VerticalAlignment = VerticalAlignment.Center,
+        Margin = new Thickness(4, 0, 0, 0),
         Padding = new Thickness(2),
         Visibility = Visibility.Collapsed,
     };
@@ -131,9 +114,9 @@ public sealed partial class KodaLayer : StackPanel
     private readonly ToolTip sourceTip = new() { MaxWidth = 260 };
     private readonly Button detailsButton;
     private string said = string.Empty;
-    private readonly TextBlock answerText = new() { Foreground = TextBrush, FontFamily = UiFont, FontSize = 13, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 6, 0, 6) };
+    private readonly MarkdownBox answerText = Drawn(TextBrush, 13, new Thickness(0, 6, 0, 6));
     private readonly TextBox question;
-    private readonly StackPanel answerButtons = new() { Orientation = Orientation.Horizontal };
+    private readonly WrapPanel answerButtons = new();
     private readonly DispatcherTimer timer = new() { Interval = TimeSpan.FromMilliseconds(400) };
     private readonly TranslateTransform shift = new();
     private Point? dragFrom;
@@ -183,6 +166,7 @@ public sealed partial class KodaLayer : StackPanel
     };
 
     private readonly Button undoButton;
+    private readonly Button doButton;   // after an answer: what was asked is done
     private string risk = KodaRisk.Safe;
     private string askedRisk = KodaRisk.Safe;
     private LiveChange? liveChange;
@@ -217,7 +201,7 @@ public sealed partial class KodaLayer : StackPanel
         {
             if (e.Key == Key.Enter && !Keyboard.Modifiers.HasFlag(ModifierKeys.Shift))
             {
-                Send();
+                Follow(SendAsync());
                 e.Handled = true;
             }
             else if (e.Key == Key.Escape)
@@ -227,7 +211,7 @@ public sealed partial class KodaLayer : StackPanel
             }
         };
 
-        Button ask = Chip("Ask", "Send the question to Koda", Send, primary: true);
+        Button ask = Chip("Ask", "Send the question to Koda", () => Follow(SendAsync()), primary: true);
         Button explain = Chip("What does this do?", "Koda tells what the documentation and the song say about it (no assistant needed)", Explain);
         Button doThis = Chip("Do this…", "Koda makes a draft of what you wrote: you see it first and decide (in live mode it is done at once)", AskForDraft);
         detailsButton = Chip(
@@ -235,24 +219,26 @@ public sealed partial class KodaLayer : StackPanel
             "Show or hide the parameters and their documentation",
             () => moreText.Visibility = moreText.Visibility == Visibility.Visible ? Visibility.Collapsed : Visibility.Visible);
         detailsButton.Visibility = Visibility.Collapsed;
-        Button hide = Chip("Hide Koda", "Put Koda away (View > Koda brings them back)", () => HideRequested?.Invoke());
-        Button toEdge = Chip("To the edge", "Koda slides to the edge of the window; a press brings Koda back", HideToEdge);
+        Button hide = Chip("Hide Koda", "Koda waves and sinks into the nearest edge of the window; the note that stays there brings Koda back", HideToEdge);
         Button mute = Chip("Mute", "Koda keeps quiet (a tape over the mouth); press Koda twice to take it off", () => SetMuted(true));
         undoButton = Chip("Nevermind, and undo", "Put the files back as they were before Koda changed them", UndoLive, primary: true);
         undoButton.Visibility = Visibility.Collapsed;
         answerButtons.Children.Add(undoButton);
+        doButton = Chip("Do it", "Koda makes a draft of what you asked: you see it first and decide", DoAsked);
+        doButton.Visibility = Visibility.Collapsed;
+        answerButtons.Children.Add(doButton);
         answerButtons.Children.Add(Chip("Thanks", "Close the answer", CloseBubble));
         answerButtons.Children.Add(detailsButton);
-        answerButtons.Children.Add(Chip("Tell me more", "Ask Koda to say more about the same", More));
+        answerButtons.Children.Add(Chip("Tell me more", "Ask Koda to say more about the same", () => { if (!Busy && !deciding) Follow(AskAsync(MoreOfIt)); }));
         answerButtons.Visibility = Visibility.Collapsed;
-        StackPanel buttons = new() { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 6, 0, 0) };
+        WrapPanel buttons = new() { Margin = new Thickness(0, 6, 0, 0) };   // what does not fit goes to a second row
         buttons.Children.Add(ask);
         buttons.Children.Add(doThis);
         buttons.Children.Add(hide);
-        buttons.Children.Add(toEdge);
         buttons.Children.Add(mute);
         StackPanel first = new() { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 6, 0, 2) };
         first.Children.Add(explain);
+        first.Children.Add(sourceText);
         StackPanel pillContent = new() { Orientation = Orientation.Horizontal };
         pillContent.Children.Add(pillDot);
         pillContent.Children.Add(pillText);
@@ -275,28 +261,17 @@ public sealed partial class KodaLayer : StackPanel
         DockPanel.SetDock(pill, Dock.Right);
         head.Children.Add(pill);
         head.Children.Add(subjectText);
-        StackPanel inner = new() { Width = 300 };
-        inner.Children.Add(head);
-        inner.Children.Add(first);
         sourceText.ToolTip = sourceTip;
         ToolTipService.SetInitialShowDelay(sourceText, 150);
         ToolTipService.SetShowDuration(sourceText, 20000);
         sourceText.MouseLeftButtonUp += (_, e) => { sourceTip.IsOpen = !sourceTip.IsOpen; e.Handled = true; };   // a click or a tap also shows it
         sourceText.TouchUp += (_, e) => { sourceTip.IsOpen = !sourceTip.IsOpen; e.Handled = true; };
         System.Windows.Automation.AutomationProperties.SetName(sourceText, "Where this answer comes from");
-        DockPanel titleRow = new() { LastChildFill = true };
-        DockPanel.SetDock(sourceText, Dock.Right);
-        titleRow.Children.Add(sourceText);
-        titleRow.Children.Add(titleText);
-        inner.Children.Add(titleRow);
-        inner.Children.Add(answerText);
-        inner.Children.Add(moreText);
-        inner.Children.Add(answerButtons);
-        inner.Children.Add(question);
-        inner.Children.Add(buttons);
+        titleText.Visibility = Visibility.Collapsed;
+        moreText.Visibility = Visibility.Collapsed;
         bubble = new Border
         {
-            Child = inner,
+            Child = LayOutBubble(head, first, titleText, question, buttons),
             Background = Back,
             BorderBrush = Accent,
             BorderThickness = new Thickness(1.5),
@@ -306,41 +281,38 @@ public sealed partial class KodaLayer : StackPanel
             Visibility = Visibility.Collapsed,
         };
         System.Windows.Automation.AutomationProperties.SetName(bubble, "Koda bubble");
-        Children.Add(bubble);
+        Children.Add(HoldBubble());
+        InitBubble();
         face.HorizontalAlignment = HorizontalAlignment.Right;
         face.Invoked += Pressed;   // R3: the edge and the tape of a muted Koda come first
+        InitAsking();
         InitPresence();
         InitVibe();
         face.MouseLeftButtonDown += (_, e) =>
         {
-            dragFrom = e.GetPosition(Application.Current.MainWindow);
-            dragOrigin = new Point(shift.X, shift.Y);
-            dragged = false;
-            bool quick = (DateTime.UtcNow - lastTap).TotalMilliseconds < 450 && (dragFrom.Value - lastTapAt).Length < 48;
+            Point at = e.GetPosition(Application.Current.MainWindow);
+            bool quick = (DateTime.UtcNow - lastTap).TotalMilliseconds < 450 && (at - lastTapAt).Length < 48;
             tapChain = quick ? tapChain + 1 : 1;
-            (aiming, adding) = AimOf(Keyboard.Modifiers, tapChain);
+            (bool aim, adding) = AimOf(Keyboard.Modifiers, tapChain);
+            DragStart(at, aim);
             face.CaptureMouse();
         };
         face.MouseMove += (_, e) =>
         {
-            if (!face.IsMouseCaptured || dragFrom is not { } start) return;
-            Point now = e.GetPosition(Application.Current.MainWindow);
-            if (!dragged && Math.Abs(now.X - start.X) + Math.Abs(now.Y - start.Y) < 5) return;   // a click is not a drag
-            dragged = true;
-            if (aiming)
-            {
-                Aiming?.Invoke(now);   // a look: Koda stays where it is, a line follows the pointer
-                return;
-            }
-
-            MoveTo(dragOrigin.X + now.X - start.X, dragOrigin.Y + now.Y - start.Y);
+            if (!face.IsMouseCaptured) return;
+            AlsoWhen(Keyboard.Modifiers);
+            if (e.LeftButton == MouseButtonState.Pressed) DragTo(e.GetPosition(Application.Current.MainWindow));
+            else face.ReleaseMouseCapture();   // the button came up where the Studio did not see it
         };
+        face.LostMouseCapture += (_, _) => DragLost();
         face.MouseLeftButtonUp += (_, e) =>
         {
             bool wasDrag = dragged;
             Point? from = dragFrom;
+            if (from is null) return;   // the drag was over before the button came up
+            AlsoWhen(Keyboard.Modifiers);
+            dragFrom = null;   // before the mouse is let go of: this is an end of the drag, not a loss
             face.ReleaseMouseCapture();
-            dragFrom = null;
             if (wasDrag && aiming)
             {
                 tapChain = 0;
@@ -362,6 +334,7 @@ public sealed partial class KodaLayer : StackPanel
         body.Children.Add(face);
         body.Children.Add(dot);
         Children.Add(body);
+        AttachPresence(body);
         PaintRisk();
         timer.Tick += async (_, _) => await PollAsync();
         Unloaded += (_, _) => timer.Stop();
@@ -383,14 +356,52 @@ public sealed partial class KodaLayer : StackPanel
     {
         FrameworkElement? area = Parent as FrameworkElement;
         (double cx, double cy) = area is { ActualWidth: > 0 }
-            ? KodaPlacement.Clamp(x, y, area.ActualWidth, area.ActualHeight, Math.Max(ActualWidth, 150), Math.Max(ActualHeight, 139), Margin.Right, Margin.Bottom)
+            ? KodaPlacement.Clamp(x, y, area.ActualWidth, area.ActualHeight, 150, 139, Margin.Right, Margin.Bottom)   // Koda itself: the bubble finds its own place
             : (x, y);
         shift.X = cx;
         shift.Y = cy;
+        PlaceBubble();
     }
 
     /// <summary>Koda looks at something (the bubble opened on it, or a question about it was asked).</summary>
     public event Action<KodaSubject>? LookAt;
+
+    /// <summary>The button goes down on Koda.</summary>
+    /// <param name="at">Where, in the main window.</param>
+    /// <param name="aim">Whether a drag points Koda at something, instead of moving it.</param>
+    internal void DragStart(Point at, bool aim)
+    {
+        (dragFrom, dragOrigin, dragged, aiming) = (at, new Point(shift.X, shift.Y), false, aim);
+    }
+
+    /// <summary>Shift that comes during the aim, or that Windows tells a moment after the press, still adds the thing to what Koda looks at.</summary>
+    /// <param name="modifiers">The modifier keys held now.</param>
+    internal void AlsoWhen(ModifierKeys modifiers) => adding |= aiming && modifiers.HasFlag(ModifierKeys.Shift);
+
+    /// <summary>Gets whether the aim adds (for a test).</summary>
+    internal bool Adds => adding;
+
+    /// <summary>The pointer moves while the button is down on Koda.</summary>
+    /// <param name="now">Where it is, in the main window.</param>
+    internal void DragTo(Point now)
+    {
+        if (dragFrom is not { } start || presence.Place != KodaPlace.Visible) return;   // away, Koda is not dragged
+        if (!dragged && Math.Abs(now.X - start.X) + Math.Abs(now.Y - start.Y) < 5) return;   // a click is not a drag
+        dragged = true;
+        if (aiming) Aiming?.Invoke(now);   // a look: Koda stays where it is, a line follows the pointer
+        else MoveTo(dragOrigin.X + now.X - start.X, dragOrigin.Y + now.Y - start.Y);
+    }
+
+    // another program took the mouse (the screenshot of Windows, a dialog, Alt+Tab): the drag is over and points at nothing
+    private void DragLost()
+    {
+        if (dragFrom is null) return;
+        dragFrom = null;
+        if (!dragged) return;
+        tapChain = 0;
+        if (aiming) Aiming?.Invoke(null);
+        else Moved?.Invoke(shift.X, shift.Y);
+    }
 
     /// <summary>A new line of the assistant's work while Koda thinks (a tool, a command, a sentence): the window glances at the blocks it names.</summary>
     public event Action<string>? WorkLine;
@@ -411,12 +422,6 @@ public sealed partial class KodaLayer : StackPanel
             return null;
         }
     }
-
-    /// <summary>The person put Koda away.</summary>
-    public event Action? HideRequested;
-
-    /// <summary>Gets or sets the way to the assistant Koda asks (its own, so Koda and the assistant can work at the same time).</summary>
-    public IAssistantBackend? Backend { get; set; }
 
     /// <summary>Gets or sets what Koda is looking at now (read when the bubble opens and when a question is sent).</summary>
     public Func<KodaSubject>? Subject { get; set; }
@@ -444,16 +449,18 @@ public sealed partial class KodaLayer : StackPanel
     public void AskAbout(KodaSubject subject, string text, bool changes)
     {
         if (Visibility != Visibility.Visible) return;
-        if (task is { Active: true })
+        if (Busy || deciding || draft is not null)
         {
-            question.Text = text;   // one question at a time: this one waits in the box
+            bubble.Visibility = Visibility.Visible;
+            ConversationOpened(open: true);
+            question.Text = text;   // one question at a time, and a draft is decided first: this one waits in the box
             question.Focus();
             return;
         }
 
         OpenBubble(subject);
         doNext = changes && Backend is not null;
-        Ask(text);
+        Follow(AskAsync(text));
     }
 
     // what the bubble was opened on, or else what is in view
@@ -468,11 +475,23 @@ public sealed partial class KodaLayer : StackPanel
     /// <summary>The person pressed the draft / live pill: the state it asks for (the window decides, asks the acknowledgement once, and calls <see cref="SetRisk"/>).</summary>
     public event Action<string>? RiskRequested;
 
-    /// <summary>A live change was taken over into the project: these files changed on disk.</summary>
-    public event Action<IReadOnlyList<string>>? Applied;
+    /// <summary>A change was taken over: files on the disk changed, and some changes belong in an open editor.</summary>
+    public event Action<AssistantAccepted>? Applied;
 
-    /// <summary>A live change was undone: these files are back as they were.</summary>
-    public event Action<IReadOnlyList<string>>? Reverted;
+    /// <summary>Gets or sets what AMPLE knows about the song in view (<see cref="KodaFacts.Text"/>); it goes along with every question.</summary>
+    public Func<string>? Facts { get; set; }
+
+    /// <summary>Gets or sets AMPLE's own check of a proposal; it may be called from any thread. Null when it cannot check.</summary>
+    public Func<IReadOnlyList<AssistantChange>, KodaCheck?>? Check { get; set; }
+
+    /// <summary>Gets or sets the open files as their editors show them now.</summary>
+    public Func<IReadOnlyList<AssistantEditor>>? Editors { get; set; }
+
+    /// <summary>Gets or sets the question which text stays when the person and Koda changed the same lines (true: the proposal).</summary>
+    public Func<AssistantConflict, bool>? ChooseText { get; set; }
+
+    /// <summary>A live change was undone: these files are back as they were, and these edits take the open editors back.</summary>
+    public event Action<IReadOnlyList<string>, IReadOnlyList<AssistantEdit>>? Reverted;
 
     /// <summary>Gets or sets the project folder (a live change is captured there before it is taken over, so Undo can bring it back).</summary>
     public Func<string?>? ProjectRoot { get; set; }
@@ -511,6 +530,7 @@ public sealed partial class KodaLayer : StackPanel
         dot.Fill = pillDot.Fill;
         dot.Visibility = liveOn ? Visibility.Visible : Visibility.Collapsed;
         System.Windows.Automation.AutomationProperties.SetName(pill, "Koda mode: " + pillText.Text);
+        Hint.Now(pill, KodaRisk.HintOf(risk));
         pill.Visibility = task is null ? Visibility.Visible : Visibility.Collapsed;   // the choice counts from the moment Koda starts to think
         bubble.BorderBrush = bareOn ? Solid(0xFF, 0x2D, 0x6F) : Accent;
         bubble.Background = bareOn ? BareBack : Back;
@@ -526,13 +546,17 @@ public sealed partial class KodaLayer : StackPanel
             timer.Stop();
             bubble.Visibility = Visibility.Collapsed;
         }
+        else if (task is { Active: true })
+        {
+            timer.Start();   // the work went on while Koda was away
+        }
     }
 
     /// <summary>Shows Koda with an open bubble, a subject and an answer, without any question asked (for a picture).</summary>
     public void ShowForPicture(KodaSubject subject, string answer, KodaEmotion emotion)
     {
         Visibility = Visibility.Visible;
-        subjectText.Text = subject.Label;
+        ShowSubject(subject);
         answerText.Text = answer;
         answerButtons.Visibility = Visibility.Visible;
         bubble.Visibility = Visibility.Visible;
@@ -658,7 +682,7 @@ public sealed partial class KodaLayer : StackPanel
         if (Visibility == Visibility.Visible) OpenBubble();
     }
 
-    private void ToggleBubble()
+    internal void ToggleBubble()
     {
         if (bubble.Visibility == Visibility.Visible) CloseBubble();
         else OpenBubble();
@@ -666,10 +690,13 @@ public sealed partial class KodaLayer : StackPanel
 
     private void OpenBubble(KodaSubject? about = null)
     {
+        BackToAnswer();   // asked while away: Koda comes back first
         asked = about;
         KodaSubject now = SubjectNow();
-        subjectText.Text = now.Label;
+        RememberFocus();
+        ShowSubject(now);
         bubble.Visibility = Visibility.Visible;
+        ConversationOpened(open: true);
         face.Emotion = KodaMood.For(task, AssistantBusy?.Invoke() == true);
         LookAt?.Invoke(now);
         question.Focus();
@@ -679,15 +706,18 @@ public sealed partial class KodaLayer : StackPanel
     {
         asked = null;
         bubble.Visibility = Visibility.Collapsed;
-        if (task is { Active: false }) Forget();
+        GiveFocusBack();
+        if (!Busy && draft is null) ClearAnswer();   // work in progress and a draft that waits are still there when it opens again
+        ConversationOpened(open: false);
     }
 
     /// <summary>What Koda says by itself, from the documentation of the block types and the state of the song; nothing is asked of a model.</summary>
     private void Explain()
     {
+        BackToAnswer();
         KodaSubject now = SubjectNow();
         (Ample.Language.AmpleDocument? song, Ample.Language.SpecData? spec) = Knowledge?.Invoke() ?? (null, null);
-        subjectText.Text = now.Label;
+        ShowSubject(now);
         bubble.Visibility = Visibility.Visible;
         if (KodaExplain.Local(now, song, spec, Problems?.Invoke()) is not { } local)
         {
@@ -705,7 +735,9 @@ public sealed partial class KodaLayer : StackPanel
         }
 
         said = (local.Title + "\n" + local.Text + "\n" + local.More).Trim();
-        Show(local.Title, local.Text, local.More, fromDocs: true);
+        // the chips say already what it is: a title that only says it again is left out
+        bool again = now.Items.Count == 1 && now.Items[0].Name.Contains(local.Title, StringComparison.OrdinalIgnoreCase);
+        Show(again ? string.Empty : local.Title, local.Text, local.More, fromDocs: true);
         face.Emotion = KodaEmotion.Happy;
     }
 
@@ -716,31 +748,16 @@ public sealed partial class KodaLayer : StackPanel
         titleText.Visibility = title.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
         answerText.Foreground = TextBrush;
         answerText.Text = text;
+        answerText.Visibility = text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;   // a question that was cleared had hidden it
         moreText.Text = more;
         moreText.Visibility = Visibility.Collapsed;
         detailsButton.Visibility = more.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+        doButton.Visibility = Visibility.Collapsed;
         sourceTip.Content = fromDocs ? "This comes from the AMPLE documentation and the song itself: no assistant was asked." : string.Empty;
         sourceTip.IsOpen = false;
         System.Windows.Automation.AutomationProperties.SetHelpText(sourceText, sourceTip.Content as string ?? string.Empty);
         sourceText.Visibility = fromDocs ? Visibility.Visible : Visibility.Collapsed;
         answerButtons.Visibility = Visibility.Visible;
-    }
-
-    private void Forget()
-    {
-        if (task is { } old && Backend is { } backend) _ = EndAsync(backend, old.Id);   // the finished question lets go of its copy and of its Codex process
-        task = null;
-        said = string.Empty;
-        titleText.Visibility = Visibility.Collapsed;
-        moreText.Visibility = Visibility.Collapsed;
-        sourceText.Visibility = Visibility.Collapsed;
-        detailsButton.Visibility = Visibility.Collapsed;
-        answerText.Text = string.Empty;
-        answerButtons.Visibility = Visibility.Collapsed;
-        undoButton.Visibility = Visibility.Collapsed;
-        liveChange = null;   // a closed bubble lets go of the way back (the editors' own Undo still has the old text of the files that are open)
-        face.Emotion = KodaEmotion.Rest;
-        UpdatePill();
     }
 
     private static async System.Threading.Tasks.Task EndAsync(IAssistantBackend backend, string id)
@@ -753,131 +770,6 @@ public sealed partial class KodaLayer : StackPanel
         {
             // it is gone already
         }
-    }
-
-    private async void More()
-    {
-        if (Backend is null || task is not { CanMessage: true } current)
-        {
-            Ask("Tell me more about the same, in a few short sentences.");
-            return;
-        }
-
-        answerText.Foreground = TextBrush;
-        answerText.Text = "One moment, I am looking…";
-        answerButtons.Visibility = Visibility.Collapsed;
-        try
-        {
-            task = await System.Threading.Tasks.Task.Run(() => Backend.MessageAsync(current.Id, "Tell me more about the same, in a few short sentences.", CancellationToken.None));
-            face.Emotion = KodaMood.For(task, false);
-            timer.Start();
-        }
-        catch (AssistantException exception)
-        {
-            Fail(exception.Message);
-        }
-    }
-
-    private void Send()
-    {
-        string text = question.Text.Trim();
-        if (text.Length == 0) return;
-        question.Clear();
-        if (SendRemark(text)) return;   // R3: "Not quite" and a choice go on in the same conversation
-        Ask(text);
-    }
-
-    private async void Ask(string text)
-    {
-        if (task is { Active: true }) return;
-        if (Backend is null)
-        {
-            Show(string.Empty, "There is no assistant here, so I can only tell what the documentation says: press \"What does this do?\".", string.Empty, fromDocs: false);
-            return;
-        }
-
-        if (task is { } earlier) _ = EndAsync(Backend, earlier.Id);
-        KodaSubject now = SubjectNow();
-        subjectText.Text = now.Label;
-        answerText.Foreground = TextBrush;
-        answerText.Text = "One moment, I am looking…";
-        answerButtons.Visibility = Visibility.Collapsed;
-        try
-        {
-            string prompt = now.Ask(text) + (said.Length > 0 ? "\n\n(Koda already told the person, from the documentation: " + (said.Length > 1500 ? said[..1500] : said) + ")" : string.Empty);
-            titleText.Visibility = Visibility.Collapsed;
-            sourceText.Visibility = Visibility.Collapsed;
-            detailsButton.Visibility = Visibility.Collapsed;
-            // draft: Koda only reads and answers; live and bare metal: Koda may change its copy, and the change is taken over at once
-            string kind = NextKind();   // R3: "do" after Do this… (a draft), "koda" in live, otherwise only an answer
-            askedRisk = risk;
-            liveChange = null;
-            undoButton.Visibility = Visibility.Collapsed;
-            AssistantRequest request = new(prompt, now.File, "file", null, kind);
-            AssistantTask started = await System.Threading.Tasks.Task.Run(() => Backend.StartAsync(request, CancellationToken.None));
-            task = started;
-            UpdatePill();
-            seen = 0;
-            LookAt?.Invoke(now);
-            face.Emotion = KodaMood.For(started, false);
-            timer.Start();
-        }
-        catch (AssistantException exception)
-        {
-            Fail(exception.Message);
-        }
-    }
-
-    private async System.Threading.Tasks.Task PollAsync()
-    {
-        if (polling || Backend is null || task is null) return;
-        polling = true;
-        try
-        {
-            string id = task.Id;
-            long since = seen;
-            AssistantTask next = await System.Threading.Tasks.Task.Run(() => Backend.GetAsync(id, since, CancellationToken.None));
-            foreach (AssistantLine line in next.Lines.Where(l => l.Seq > seen))
-            {
-                if (line.Kind is "tool" or "command" or "assistant") WorkLine?.Invoke(line.Text);
-            }
-
-            if (next.Lines.Count > 0) seen = Math.Max(seen, next.Lines[^1].Seq);
-            task = next;
-            face.Emotion = KodaMood.For(next, false);
-            if (next.Active) return;
-            timer.Stop();
-            if (KodaRisk.ShouldAutoApply(askedRisk, next) && !applying)
-            {
-                await ApplyLiveAsync(next);
-                return;
-            }
-
-            if (OfferDraft(next)) return;   // R3: a draft waits for Yes keep it, Not quite or No
-            string said = next.Answer.Length > 0 ? next.Answer : next.Summary;
-            if (next.Status == "failed") Fail(next.Error.Length > 0 ? next.Error : "That did not work.");
-            else answerText.Text = said.Length > 0 ? said : "I have nothing to add.";
-            if (next.Status != "failed") answerButtons.Visibility = Visibility.Visible;
-            if (next.Status != "failed") OfferChoices(said);
-        }
-        catch (AssistantException exception)
-        {
-            timer.Stop();
-            Fail(exception.Message);
-        }
-        finally
-        {
-            polling = false;
-        }
-    }
-
-    private void Fail(string message)
-    {
-        answerText.Foreground = ErrorBrush;
-        answerText.Text = message;
-        face.Emotion = KodaEmotion.Confused;
-        task = null;
-        UpdatePill();
     }
 
     private void UpdatePill() => pill.Visibility = task is null ? Visibility.Visible : Visibility.Collapsed;
@@ -893,14 +785,21 @@ public sealed partial class KodaLayer : StackPanel
             return;
         }
 
+        int mine = era;
         applying = true;
         try
         {
-            (AssistantAccepted done, LiveChange change) = await System.Threading.Tasks.Task.Run(() => LiveApply.AcceptAllAsync(backend, ready, root, CancellationToken.None));
-            liveChange = change.Paths.Count > 0 ? change : null;
-            if (done.Paths.Count > 0) Applied?.Invoke(done.Paths);
+            IReadOnlyList<AssistantEditor> open = Editors?.Invoke() ?? [];
+            (AssistantAccepted done, LiveChange change) = await System.Threading.Tasks.Task.Run(() => LiveApply.AcceptAllAsync(backend, ready, root, CancellationToken.None, open));
+            if (mine != era) return;   // another project is open now: its editors have nothing to do with this
+            liveChange = change.Count > 0 ? change : null;
+            if (done.Count > 0) Applied?.Invoke(done);
+            // what is taken over ends the conversation there: the next question begins a new one that knows what was said
+            AssistantTask after = await System.Threading.Tasks.Task.Run(() => backend.GetAsync(ready.Id, long.MaxValue, CancellationToken.None));
+            if (mine != era) return;
+            task = after;
             string note = (ready.Answer.Length > 0 ? ready.Answer : ready.Summary).Trim();
-            bool all = done.Paths.Count == ready.Changes.Count;
+            bool all = done.Count == ready.Changes.Count;
             Show("Done at once", string.Join(" ", new[] { note, liveChange is null ? done.Message : "Koda changed it directly.", all ? string.Empty : done.Message }
                 .Where(s => s.Length > 0)), string.Empty, fromDocs: false);
             undoButton.Visibility = liveChange is null ? Visibility.Collapsed : Visibility.Visible;
@@ -908,11 +807,11 @@ public sealed partial class KodaLayer : StackPanel
         }
         catch (AssistantException exception)
         {
-            Fail(exception.Message);
+            if (mine == era) Fail(exception.Message);
         }
         finally
         {
-            applying = false;
+            if (mine == era) applying = false;
         }
     }
 
@@ -921,8 +820,8 @@ public sealed partial class KodaLayer : StackPanel
         if (liveChange is not { } change) return;
         liveChange = null;
         (IReadOnlyList<string> restored, IReadOnlyList<string> skipped) = change.Undo();
-        if (restored.Count > 0) Reverted?.Invoke(restored);
-        Show("Undone", LiveApply.UndoMessage(restored, skipped), string.Empty, fromDocs: false);
+        if (restored.Count + change.Edits.Count > 0) Reverted?.Invoke(restored, change.Back());
+        Show("Undone", LiveApply.UndoMessage([.. restored, .. change.Edits.Select(e => e.Path)], skipped), string.Empty, fromDocs: false);
         undoButton.Visibility = Visibility.Collapsed;
         face.Emotion = skipped.Count == 0 ? KodaEmotion.Rest : KodaEmotion.Confused;
     }
@@ -933,7 +832,7 @@ public sealed partial class KodaLayer : StackPanel
         {
             Content = label,
             Padding = new Thickness(10, 3, 10, 3),
-            Margin = new Thickness(0, 0, 4, 0),
+            Margin = new Thickness(0, 0, 4, 4),
             Foreground = TextBrush,
             Background = primary ? Solid(0x1F, 0x8F, 0x7F) : Field,
             BorderThickness = new Thickness(0),

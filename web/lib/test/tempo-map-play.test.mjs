@@ -24,8 +24,9 @@ test('T-27 an effect plays live when nothing of it is counted in bars, beats or 
   assert.equal(playsOnTempoMap({ tpl: 'reverb', params: {}, hasSections: true }), false);
 });
 
-test('T-26 the chain of such a song loops the built sound of twelve instruments and runs its effects live', () => {
-  for (const tpl of ['synth', 'piano', 'bass', 'guitar', 'sampler', 'drums', 'gm', 'sequencer', 'tracker', 'midi', 'physical', 'opl']) {
+// the synth, the bass and the plain sampler are made on the clock: tempo-map-clock.test.mjs
+test('T-26 the chain of such a song loops the built sound of eight instruments and runs its effects live', () => {
+  for (const tpl of ['piano', 'guitar', 'drums', 'gm', 'sequencer', 'midi', 'physical', 'opl']) {
     const nodes = [{ id: 'clip', tpl: 'midi-clip', params: {} }, { id: 'one', tpl, params: { file: 'a.wav' } }, { id: 'fx', tpl: 'eq', params: {} }];
     const links = [{ from: 'clip', to: 'one', type: 'midi', inName: 'notes' }, { from: 'one', to: 'fx', type: 'audio', inName: 'in' }];
     const plan = planChain({ nodes, links, target: 'fx', takeOf: () => 't', mapped: true });
@@ -35,11 +36,24 @@ test('T-26 the chain of such a song loops the built sound of twelve instruments 
   }
 });
 
-test('T-27 a synced effect plays its built sound, and one that is not built is asked for', () => {
+test('T-26 a tracker follows the tempos itself, with the notes of a clip as they are; behind a block that changes them it plays its built sound', () => {
+  const nodes = [{ id: 'clip', tpl: 'midi-clip', params: {} }, { id: 'up', tpl: 'transpose', params: {} }, { id: 'one', tpl: 'tracker', params: { file: 'a.it' } },
+    { id: 'steer', tpl: 'curve', params: {} }, { id: 'fx', tpl: 'eq', params: {} }];
+  const sound = { from: 'one', to: 'fx', type: 'audio', inName: 'in' }, notes = (from, to) => ({ from, to, type: 'midi', inName: 'notes' });
+  const kinds = (links, mapped = true) => planChain({ nodes, links: [...links, sound], target: 'fx', takeOf: () => 't', mapped }).items.map((i) => i.kind);
+  assert.deepEqual(kinds([]), ['local', 'effect']);
+  assert.deepEqual(kinds([notes('clip', 'one')]), ['local', 'effect']);
+  assert.deepEqual(kinds([notes('clip', 'up'), notes('up', 'one')]), ['source', 'effect']);
+  assert.deepEqual(kinds([notes('clip', 'up'), notes('up', 'one')], false), ['local', 'effect'], 'in a song of one tempo it is as it was');
+  assert.deepEqual(kinds([{ from: 'steer', to: 'one', type: 'control', inName: 'gain' }]), ['source', 'effect']);
+});
+
+test('T-27 a synced delay is made on the clock from the built sound that comes in, and a sound that is not built is asked for', () => {
   const nodes = [{ id: 'one', tpl: 'synth', params: {} }, { id: 'echo', tpl: 'delay', params: { sync: '1/8' } }], links = [{ from: 'one', to: 'echo', type: 'audio', inName: 'in' }];
-  assert.deepEqual(planChain({ nodes, links, target: 'echo', takeOf: () => 't', mapped: true }).items.map((i) => [i.id, i.kind]), [['echo', 'source']]);
+  // the synth has no clip here: its take comes in
+  assert.deepEqual(planChain({ nodes, links, target: 'echo', takeOf: () => 't', mapped: true }).items.map((i) => [i.id, i.kind]), [['one', 'source'], ['echo', 'local']]);
   const plan = planChain({ nodes, links, target: 'echo', takeOf: () => undefined, mapped: true });
-  assert.deepEqual([plan.ok, plan.reason], [false, 'Build echo first.']);
+  assert.deepEqual([plan.ok, plan.reason], [false, 'Build one first.']);
 });
 
 test('T-27 the loop range goes from a bar line to a bar line over a change', () => {

@@ -11,7 +11,7 @@ public sealed class BuildLogUiTests
     {
         using StudioApp studio = StudioApp.Start();
         studio.WaitForTab("song.amplet");
-        studio.Menu("View", "Build Log");
+        studio.Menu("View", "Panels", "Build Log");
         studio.WaitFor("Search Build Log");
         studio.Menu("Build", "Build and play");
         AutomationElement? summary = Retry.WhileNull(

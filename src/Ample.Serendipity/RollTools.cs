@@ -27,7 +27,7 @@ public sealed record ChordVoicing(int Inversion = 0, bool Spread = false, bool D
 /// The generators of the AMPLE Jam roll, ported from web/lib/roll-tools.mjs (arpeggiate), web/lib/riff.mjs (riff machine) and web/lib/chords.mjs (chord stamp), in beats instead of ticks.
 /// They only make new notes; the roll writes them as one edit.
 /// </summary>
-public static class RollTools
+public static partial class RollTools
 {
     /// <summary>Gets the chords of the stamp, in the order of the web.</summary>
     public static IReadOnlyList<ChordShape> Chords { get; } =

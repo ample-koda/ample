@@ -144,7 +144,7 @@ internal static class XmReader
         r.CheckOrders(d.Orders, patterns, "it plays as 64 empty rows");
         OldOpenMpt.Upgrade(r, d);
         if (!r.Sniff.Certain) r.Issues.Note("AMP7049", $"It is not certain which program wrote this file; it is played as {r.Dialect}.", TrackerPlace.None);
-        return d.Build();
+        return d.Build(r);
     }
 
     // The profile with the behaviours of the program that really wrote the file: many write the name of FastTracker 2.

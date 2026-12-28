@@ -111,7 +111,7 @@
       "type": "text",
       "default": "",
       "kind": "text",
-      "doc": "The sections in order: a strum name with an optional number of bars, for example verse*4 fill chorus*8. The word pattern is the plain strum of the block. The sequence repeats when the block is longer. Empty: the plain strum plays.",
+      "doc": "The sections in order: a strum name with an optional number of bars, for example verse*4 fill chorus*8. The word pattern is the plain strum of the block, and rest is a bar without a strum (pattern*4 rest*2). The sequence repeats when the block is longer. Empty: the plain strum plays.",
       "placeholder": "verse*4 fill chorus*8"
     },
     {
@@ -147,6 +147,18 @@
         "ample-legacy-v0.2.2"
       ],
       "doc": "Which maths the samples are made with. exact: the engine's own functions, the same bits on every machine (the default from ample 3). ample-legacy-v0.2.2: the functions of the platform's C library, as ample 1 and 2 played them (they may differ in the last bit between machines)."
+    },
+    {
+      "name": "sfz-keys",
+      "type": "text",
+      "default": "control",
+      "kind": "choice",
+      "options": [
+        "control",
+        "linuxsampler",
+        "ample-legacy-v0.3.2"
+      ],
+      "doc": "The keys of an SFZ file (set) with a note_offset or octave_offset in its <control>. control: the offset is added to the keys that are written in the file, and it holds until a later <control> writes another value (the default from ample 4; so in sfizz, and in ARIA by the description on sfzformat.com). linuxsampler: the same, but a new <control> begins without offsets, as in LinuxSampler. ample-legacy-v0.3.2: the keys as they are written, as ample 3 played them. A file with one <control> sounds the same in the first two, and an SFZ file without such an offset in all three. A block without the line plays the reading of its song's version."
     }
   ],
   "innerGraph": null,

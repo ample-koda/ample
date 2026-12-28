@@ -4,7 +4,10 @@ using System.Net.WebSockets;
 using System.Text;
 using System.Text.Json;
 using Ample.Audio.IO;
+using Ample.Server.Lite;
 using Ample.Storage.Projects;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Hosting;
 
 namespace Ample.Server.Tests;
 
@@ -245,6 +248,71 @@ public sealed class LiteLanguageTests : IAsyncLifetime, IDisposable
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         Assert.Empty((await response.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("origins").EnumerateObject());
         await The_note_origins_of_lite_come_from_the_song_the_page_sends();
+    }
+
+    // issues 3266, 3267: each of these ended the whole server, for everybody on it
+    [Theory]
+    [InlineData("sections")]
+    [InlineData("chain")]
+    [InlineData("calls")]
+    public async Task A_text_that_is_nested_without_end_is_answered_and_the_server_stays(string shape)
+    {
+        const string head = "composition \"t\" { ample 4  tempo 120  master-seed 1 }\n";
+        string text = shape switch
+        {
+            "sections" => head + "synth s at 1 for 1 {\n  " + string.Concat(Enumerable.Repeat("a {", 20_000)),
+            "chain" => head + string.Concat(Enumerable.Range(0, 5000).Select(i => $"midi-clip b{i} at 1 for 1 {{\n  notes b{i + 1}.notes |> transpose(0st)\n}}\n")),
+            _ => "component koda.notes.a version 1.0.0 {\n  input source: Notes\n  output notes: Notes\n  process {\n    emit "
+                + string.Concat(Enumerable.Repeat("koda.notes.a(", 6000)) + "source" + new string(')', 6000) + "\n  }\n}\n",
+        };
+        foreach (string route in new[] { "components/check", "components/complete", "notes/origins" })
+        {
+            using HttpResponseMessage response = await http.PostAsJsonAsync(
+                "/api/remix/" + route, new { files = Array.Empty<object>(), text, line = 0, character = 0, blocks = SlowBlock });
+            Assert.True(response.StatusCode is HttpStatusCode.OK or HttpStatusCode.RequestEntityTooLarge, $"{route}: {response.StatusCode}");
+        }
+
+        await The_note_origins_of_lite_come_from_the_song_the_page_sends();
+    }
+
+    [Fact]
+    public async Task A_text_that_takes_too_long_to_read_is_refused_with_a_reason()
+    {
+        WebApplicationBuilder builder = WebApplication.CreateSlimBuilder();
+        builder.WebHost.UseUrls("http://127.0.0.1:0");
+        await using WebApplication app = builder.Build();
+        long looks = 0, late = long.MaxValue;   // a clock that stands still, and jumps an hour at one of its readings
+        LiteChecks turns = new(LiteLimits.Default, () => ++looks > late ? System.Diagnostics.Stopwatch.Frequency * 3600 : 0);
+        LiteLanguage.Map(app, Ample.Docs.SpecRoot.At(FindAmpleRoot()).LoadSpecData(), turns: turns);
+        await app.StartAsync();
+        using HttpClient own = new() { BaseAddress = new Uri(app.Urls.First()) };
+        string text = "composition \"t\" { ample 4  tempo 120  master-seed 1 }\nmidi-clip theme at 1 for 1 {\n  notes 1:0:1:60:100\n}\n"
+            + "midi-clip slow at 1 for 1 {\n  notes c0.notes |> transpose(+12st)\n}\n"
+            + string.Concat(Enumerable.Range(0, 200).Select(i => $"midi-clip c{i} at 1 for 1 {{\n  notes {(i < 199 ? $"c{i + 1}" : "theme")}.notes |> transpose(0st) |> transpose(0st)\n}}\n"));
+        async Task<(HttpStatusCode Status, JsonElement Answer)> Ask(long jump)
+        {
+            (looks, late) = (0, jump);
+            using HttpResponseMessage response = await own.PostAsJsonAsync("/api/remix/notes/origins", new { files = Array.Empty<object>(), text, blocks = SlowBlock });
+            return (response.StatusCode, await response.Content.ReadFromJsonAsync<JsonElement>());
+        }
+
+        (HttpStatusCode status, JsonElement whole) = await Ask(long.MaxValue);
+        Assert.Equal(HttpStatusCode.OK, status);
+        Assert.True(whole.GetProperty("origins").TryGetProperty("slow", out _));
+
+        // the last looks of the check are in the notes that are worked out after the parser, which tells such a stop in its own diagnostics
+        long all = looks;
+        JsonElement? refused = null;
+        for (long jump = all - 1; jump > all / 2 && refused is null; jump--)
+        {
+            (status, JsonElement answer) = await Ask(jump);
+            if (status == HttpStatusCode.OK) continue;
+            Assert.Equal(HttpStatusCode.RequestEntityTooLarge, status);
+            refused = answer.GetProperty("error");
+        }
+
+        Assert.Equal("AMPL950", refused?.GetProperty("code").GetString());
+        Assert.Contains("not read further", refused?.GetProperty("message").GetString(), StringComparison.Ordinal);
     }
 
     [Fact]

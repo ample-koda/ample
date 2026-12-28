@@ -14,6 +14,7 @@ namespace Ample.Core.Tests;
 /// (delay and reverb: L, a warm-up before the range; reverse: G, the mirrored range of its whole input), and compared bit for bit with Build's take.
 /// A checkpoint is emulated by running a twin from the start of its input (phase 3 adds a saved state); a shorter warm-up shows the residual.
 /// </summary>
+[Collection("Performance")]   // alone: it takes gigabytes
 public sealed class PulseSegmentPocTests(ITestOutputHelper output)
 {
     private const int Rate = 44100;

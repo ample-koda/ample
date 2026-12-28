@@ -60,6 +60,13 @@ public sealed partial class SongDocument
         CopyBlocks([at.Source, .. at.Effects, .. at.Sends]);
     }
 
+    /// <summary>Gets or sets what gives the list of the Toolbox for a point of the board, or null.</summary>
+    internal Func<System.Windows.Point, System.Windows.Controls.MenuItem?>? AddMenu { get; set; }
+
+    /// <summary>Makes a copy of one block.</summary>
+    /// <param name="block">The block.</param>
+    internal void DuplicateBlock(string block) => DuplicateBlocks([block]);
+
     // the same paste as Ctrl+V, of the chosen blocks; the clipboard keeps what it has
     private void DuplicateBlocks(IReadOnlyList<string> chosen)
     {
@@ -163,13 +170,13 @@ public sealed partial class SongDocument
         }
 
         IReadOnlyList<string> made = [];
-        if (result.Copies.Count > 0)
+        if (result.Copies.Count > 0 || result.Uses.Count > 0)
         {
             string root = session.ProjectRoot;
             try
             {
-                StatusChanged?.Invoke($"Copying {BlockFileScan.Count(result.Copies)}…");
-                made = await Task.Run(() => BlockFileScan.Write(result.Copies, root, CancellationToken.None)).ConfigureAwait(true);
+                if (result.Copies.Count > 0) StatusChanged?.Invoke($"Copying {BlockFileScan.Count(result.Copies)}…");
+                made = await Task.Run(() => BlockFileScan.WriteAndCheck(result.Copies, result.Uses, root, CancellationToken.None)).ConfigureAwait(true);
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or Ample.Core.Abstractions.AmpleException)
             {

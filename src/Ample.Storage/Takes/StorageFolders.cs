@@ -25,7 +25,8 @@ public enum StorageFolderUse
 
 /// <summary>A folder outside the project that its <c>.ample/storage.json</c> names.</summary>
 /// <param name="Path">The folder as the project writes it.</param>
-/// <param name="For">What it is for: <c>takes</c>, <c>archive</c>, <c>extra</c> (more room for takes), <c>moving</c> (a move that did not finish).</param>
+/// <param name="For">What it is for: <c>takes</c>, <c>archive</c>, <c>extra</c> (more room for takes), <c>moving</c> (a move that did not finish),
+/// <see cref="StorageFolders.Own"/> (a link in the place of <c>.ample</c> or of something in it).</param>
 /// <param name="Use">What the person decided.</param>
 /// <param name="Target">The folder that is really used (accepted or replaced), or null.</param>
 /// <param name="Network">Whether it is on another computer. It is never looked at before the person accepts it: Windows signs in there by looking.</param>
@@ -87,8 +88,7 @@ public static class StorageFolders
     {
         Dictionary<string, Decision> decisions = Read(projectRoot);
         List<StorageFolder> folders = [];
-        foreach (IGrouping<string, (string Path, string For)> g in Named(StorageSettings.LoadProject(projectRoot))
-            .Where(x => IsOutside(projectRoot, x.Path)).GroupBy(x => x.Path, PathOrder))
+        foreach (IGrouping<string, (string Path, string For)> g in Outside(projectRoot, decisions).GroupBy(x => x.Path, PathOrder))
         {
             Decision? made = Made(decisions, projectRoot, g.Key);
             string? end = EndOf(projectRoot, g.Key);
@@ -107,9 +107,8 @@ public static class StorageFolders
     /// <returns>True when a question is open.</returns>
     public static bool HasPending(string projectRoot)
     {
-        List<(string Path, string For)> outside = [.. Named(StorageSettings.LoadProject(projectRoot)).Where(x => IsOutside(projectRoot, x.Path))];
-        if (outside.Count == 0) return false;
         Dictionary<string, Decision> decisions = Read(projectRoot);
+        List<(string Path, string For)> outside = Outside(projectRoot, decisions);
         return outside.Any(x => Made(decisions, projectRoot, x.Path) is null);
     }
 
@@ -126,6 +125,36 @@ public static class StorageFolders
             + "Nothing was moved or removed. Decide in the Studio (Storage), or with: ample storage folders");
     }
 
+    /// <summary>
+    /// Refuses a project whose own <c>.ample</c>, or a folder or the database in it, is a link that leads out of the project, until the person said yes to that place
+    /// on this computer (security finding 185): a received project would else let AMPLE read and write wherever the link leads. Called before anything there is read or made.
+    /// </summary>
+    /// <param name="projectRoot">The project folder.</param>
+    /// <param name="deep">Also the folders in <c>data</c>, <c>takes</c> and <c>blackbox</c>; false for a caller that comes by for every read.</param>
+    /// <exception cref="AmpleException">AMP5613 with the link, where it leads and what to do.</exception>
+    public static void EnsureOwn(string projectRoot, bool deep = true)
+    {
+        if (OwnLinks(projectRoot, null, deep).FirstOrDefault() is null) return;   // almost every project: no link, and no decision to read
+        Dictionary<string, Decision> decisions = Read(projectRoot);
+        foreach (string link in OwnLinks(projectRoot, decisions, deep))
+        {
+            if (IsAccepted(decisions, projectRoot, link)) continue;
+            string where = EndOf(projectRoot, link) is { } end ? "a link to " + Shown(end) : "a link that cannot be followed";
+            throw new AmpleException("AMP5613", $"{Shown(link)} of this project is {where}, and nobody accepted that place on this computer. Nothing was read or written there. "
+                + $"Did you make the link yourself? Then run: ample storage folders --project \"{Shown(Path.GetFullPath(projectRoot))}\" --accept {Shown(link)} "
+                + "Otherwise remove the link: the project came with it.");
+        }
+    }
+
+    /// <summary>Whether <see cref="EnsureOwn"/> would refuse the project now.</summary>
+    /// <param name="projectRoot">The project folder.</param>
+    /// <returns>True when a link of the project waits for an answer.</returns>
+    public static bool HasOwnToAccept(string projectRoot)
+    {
+        Dictionary<string, Decision> decisions = Read(projectRoot);
+        return OwnLinks(projectRoot, decisions, deep: true).Any(l => !IsAccepted(decisions, projectRoot, l));
+    }
+
     /// <summary>Keeps the decisions of the person about folders the project names. All are checked before the first is kept.</summary>
     /// <param name="projectRoot">The project folder.</param>
     /// <param name="choices">The decisions.</param>
@@ -133,13 +162,19 @@ public static class StorageFolders
     public static void Decide(string projectRoot, IReadOnlyList<StorageFolderChoice> choices)
     {
         ArgumentNullException.ThrowIfNull(choices);
-        HashSet<string> named = new(Named(StorageSettings.LoadProject(projectRoot)).Select(x => x.Path).Where(p => IsOutside(projectRoot, p)), PathOrder);
+        List<(string Path, string For)> outside = Outside(projectRoot, Read(projectRoot));
+        HashSet<string> named = new(outside.Select(x => x.Path), PathOrder), own = new(outside.Where(x => x.For == Own).Select(x => x.Path), PathOrder);
         Dictionary<string, Decision> made = new(PathOrder);
         foreach (StorageFolderChoice choice in choices)
         {
             if (!named.Contains(choice.Path))
             {
                 throw new AmpleException("AMP5613", $"The project does not name the folder {Shown(choice.Path)} (any more): read the folders again.");
+            }
+
+            if (own.Contains(choice.Path) && choice.Use == StorageFolderUse.Replace)
+            {
+                throw new AmpleException("AMP5603", $"{Shown(choice.Path)} is a link of the project itself: use it, or remove the link. Nothing was changed.");
             }
 
             made[choice.Path] = Checked(projectRoot, choice);
@@ -272,6 +307,73 @@ public static class StorageFolders
         foreach (string from in s.MovingFrom) yield return (from, "moving");
     }
 
+    /// <summary>What a <see cref="StorageFolder"/> is for when it is a link in the place of <c>.ample</c> or of something in it.</summary>
+    public const string Own = "own";
+
+    private static readonly string[] OwnDatabase = ["history.db", "history.db-wal", "history.db-shm"];
+    private static readonly string[] OwnDeep = ["data", "takes", "blackbox"];
+
+    // every place outside the project that it leads to: its own links first. While .ample itself waits for an answer its options are not read, for they lie behind the link
+    private static List<(string Path, string For)> Outside(string projectRoot, Dictionary<string, Decision> decisions)
+    {
+        List<(string Path, string For)> found = [.. OwnLinks(projectRoot, decisions, deep: true).Select(l => (l, Own))];
+        if (found.Any(x => x.Path == ProjectLayout.AmpleFolder && !IsAccepted(decisions, projectRoot, x.Path))) return found;
+        HashSet<string> own = new(found.Select(x => Full(projectRoot, x.Path)), PathOrder);
+        found.AddRange(Named(StorageSettings.LoadProject(projectRoot)).Where(x => IsOutside(projectRoot, x.Path) && !(OwnPath(projectRoot, x.Path) is { } full && own.Contains(full))));
+        return found;
+    }
+
+    private static string? OwnPath(string projectRoot, string path) => IsNetwork(path) || IsForeign(path) || path.Contains('\0') ? null : Path.TrimEndingDirectorySeparator(Full(projectRoot, path));
+
+    private static bool IsAccepted(Dictionary<string, Decision> decisions, string projectRoot, string link) =>
+        Made(decisions, projectRoot, link) is { Use: StorageFolderUse.Accept };
+
+    // .ample, what lies in it and the folders of its large folders, as far as they are links that lead out of the project (and out of an accepted .ample). A link is read, never followed:
+    // what is behind one is only looked at when it was accepted (no decisions: it is not)
+    private static IEnumerable<string> OwnLinks(string projectRoot, Dictionary<string, Decision>? decisions, bool deep)
+    {
+        string root = Path.GetFullPath(projectRoot), folder = Path.Combine(root, ProjectLayout.AmpleFolder);
+        List<string> homes = [ProjectPath.Physical(root)];
+        bool LeadsOut(string link) => EndOf(root, link) is not { } end || !homes.Any(h => PathOrder.Equals(h, end) || ProjectPath.IsInside(h, end));
+        if (new DirectoryInfo(folder).LinkTarget is not null && LeadsOut(ProjectLayout.AmpleFolder))
+        {
+            yield return ProjectLayout.AmpleFolder;
+            if (decisions is null || !IsAccepted(decisions, projectRoot, ProjectLayout.AmpleFolder)) yield break;
+            homes.Add(EndOf(root, ProjectLayout.AmpleFolder)!);
+        }
+
+        if (!Directory.Exists(folder)) yield break;
+        foreach (FileSystemInfo entry in Entries(folder))
+        {
+            string name = ProjectLayout.AmpleFolder + "/" + entry.Name;
+            if (entry.LinkTarget is not null)
+            {
+                // a small file is replaced or refused where it is written (PrivateFile); the database is opened by SQLite, which follows a link
+                bool watched = entry.Attributes.HasFlag(FileAttributes.Directory) || OwnDatabase.Contains(entry.Name, StringComparer.OrdinalIgnoreCase) || IsFolder(root, name);
+                if (watched && LeadsOut(name)) yield return name;
+                continue;   // what is behind a link belongs to the place that was accepted
+            }
+
+            if (!deep || !OwnDeep.Contains(entry.Name, StringComparer.OrdinalIgnoreCase)) continue;
+            foreach (FileSystemInfo inner in Entries(entry.FullName).Where(e => e.LinkTarget is not null && LeadsOut(name + "/" + e.Name))) yield return name + "/" + inner.Name;
+        }
+    }
+
+    // a link whose end says nothing about its kind (a folder that is not there yet, another computer): only a file that is really there is a file
+    private static bool IsFolder(string root, string link) => EndOf(root, link) is not { } end || IsNetwork(end) || !File.Exists(end);
+
+    private static IEnumerable<FileSystemInfo> Entries(string folder)
+    {
+        try
+        {
+            return [.. new DirectoryInfo(folder).EnumerateFileSystemInfos("*", new EnumerationOptions { AttributesToSkip = FileAttributes.None, IgnoreInaccessible = true })];
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return [];   // a folder that cannot be read cannot be opened as a project either
+        }
+    }
+
     // text first: a network path is never handed to the file system
     private static bool IsOutside(string projectRoot, string path)
     {
@@ -354,6 +456,12 @@ public static class StorageFolders
         try
         {
             string full = Full(projectRoot, path);
+            if (ProjectPath.IsInside(Path.Combine(Path.GetFullPath(projectRoot), ProjectLayout.AmpleFolder), full) && EndOf(projectRoot, path) is { } own && !PathOrder.Equals(own, full))
+            {
+                // a link of the project itself: it may lead to the .ample of another copy of the project, as somebody makes it for a second worktree
+                return IsShare(own) || SystemFolders.Refusal(own) is not { } bad ? null : $"leads through a link to {Shown(own)}, which {bad}";
+            }
+
             if (RefusalOf(full) is { } why) return why;
             if (EndOf(projectRoot, path) is not { } end) return "leads through links that cannot be followed";
             return RefusalOf(end) is { } there ? $"leads through a link to {Shown(end)}, which {there}" : null;

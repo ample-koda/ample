@@ -159,7 +159,7 @@ public sealed class SourceControlPanel : DockPanel
             : shown.Problem ?? (count == 0 ? "No changes since the newest revision." : string.Empty);
         note.Visibility = note.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
         latest.Items.Clear();
-        foreach (OutlineNode node in shown?.Latest ?? []) latest.Items.Add(RevisionRow(node));
+        foreach (OutlineNode node in shown?.Latest ?? []) latest.Items.Add(RevisionRow(node, shown!.Branch));
         andTag.Visibility = shown?.Features.HasFlag(SourceControlFeatures.Tags) == true ? Visibility.Visible : Visibility.Collapsed;
         Enable();
     }
@@ -370,6 +370,7 @@ public sealed class SourceControlPanel : DockPanel
         line.Children.Add(name);
         ListBoxItem item = new() { Content = line, Tag = row, ToolTip = row.Title };
         AutomationProperties.SetName(item, row.Title);
+        KodaTargets.SetItem(item, () => KodaItems.File(row.Path));
         return item;
     }
 
@@ -378,13 +379,14 @@ public sealed class SourceControlPanel : DockPanel
     /// <returns>The key of the brush.</returns>
     internal static string LetterBrush(string letter) => letter switch { "A" => "TabActiveText", "D" => "Error", _ => "Warning" };
 
-    private static ListBoxItem RevisionRow(OutlineNode node)
+    private static ListBoxItem RevisionRow(OutlineNode node, string branch)
     {
         StackPanel line = new() { Margin = new Thickness(8, 2, 8, 2) };
         line.Children.Add(NeonParts.Label(node.Message));
         line.Children.Add(NeonParts.Label($"{HistoryModel.ShortId(node.NodeId)}  {HistoryModel.TimeText(node.At)}", "Muted", 11));
         ListBoxItem item = new() { Content = line, Tag = node, ToolTip = "Double-click: show it in the History tab" };
         AutomationProperties.SetName(item, $"{node.Message}, {HistoryModel.TimeText(node.At)}");
+        KodaTargets.SetItem(item, () => KodaHistory.Revision(node, branch));
         return item;
     }
 

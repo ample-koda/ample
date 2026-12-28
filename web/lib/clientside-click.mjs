@@ -17,6 +17,25 @@ const burst = (samples, start, sampleRate, accent, step) => {
   }
 };
 
+/**
+ * The clicks of a block on the clock of a song with later tempos or meters (ClickTake with a span): one at every beat the clock has, as many in a bar as its meter has
+ * (the last one of a 7/8 bar is cut at the bar line), and every burst as long as the shortest gap between two clicks allows (25 ms at most). `clock` runs from the first bar.
+ */
+export function clickOnClock(params, clock, bars, sampleRate) {
+  const text = (name) => String(params[name] ?? '').trim().replace(/^"+|"+$/g, '');
+  const accent = text('accent').toLowerCase() !== 'off';
+  const written = text('per_beat'), requested = /^\s*[+-]?\d+\s*$/.test(written) ? Number(written) : 1;
+  const perBeat = [1, 2, 4].includes(requested) ? requested : 1;
+  const samples = new Float32Array(Math.max(0, clock.frames(1, bars))), at = [], loud = [];
+  for (let bar = 1; bar <= bars; bar++) {
+    for (let j = 0; j < Math.ceil(clock.beatsInBar(bar) * perBeat - 1e-9); j++) { at.push(clock.frameOf(bar, Math.trunc(j * 1_000_000 / perBeat))); loud.push(accent && j === 0); }
+  }
+  let length = Math.max(1, Math.trunc(sampleRate * 25 / 1000));
+  for (let i = 1; i < at.length; i++) length = Math.min(length, Math.max(1, at[i] - at[i - 1]));
+  at.forEach((start, i) => burst(samples, start, sampleRate, loud[i], length));
+  return samples;
+}
+
 /** The clicks of a block over `bars` bars (what the server renders for one placement), as a mono Float32Array. */
 export function clickBars(params, bars, samplesPerBar, sampleRate) {
   // ControlBlocks.Text: trimmed, quotes off; per_beat is a whole number (int.TryParse), so "4x" is not 4

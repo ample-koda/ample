@@ -33,11 +33,11 @@ public static class KodaRisk
         + "Bare metal: live, and quick and rough: assumptions instead of questions, only a quick compile check. Click to switch.";
 
     /// <summary>The text of the first-use acknowledgement (asked once, before the first live or bare metal use).</summary>
-    public const string AcknowledgeText = "Live and bare metal let Codex act without asking you first.\n\n"
-        + "- Codex runs commands and changes files in its temporary copy of the project without a question (its sandbox still keeps it inside that copy).\n"
+    public const string AcknowledgeText = "Live and bare metal let the assistant (Codex or Claude) act without asking you first.\n\n"
+        + "- It works in a temporary copy of the project without a question, and may not write outside that copy.\n"
         + "- What it changed is taken over into the project at once, without a review; a file you changed meanwhile is not overwritten.\n"
         + "- Undo (in Koda's bubble or the Assistant panel) brings the files back as they were.\n"
-        + "- It can use up your Codex limit quickly, because nothing slows it down.\n\n"
+        + "- It can use up the limit of your account quickly, because nothing slows it down.\n\n"
         + "This is asked once. You can switch back to draft at any time.";
 
     /// <summary>Holds a value from a file or a button to a known one (anything else is draft).</summary>
@@ -68,6 +68,16 @@ public static class KodaRisk
         Unsafe => "live",
         Bare => "bare metal",
         _ => "draft",
+    };
+
+    /// <summary>The two lines of the hint at the top right: what holds now, and what a click on the switch chooses.</summary>
+    public static string HintOf(string? risk) => char.ToUpperInvariant(Says(risk)[0]) + Says(risk)[1..] + "\nClick for " + Says(Next(risk));
+
+    private static string Says(string? risk) => Normalize(risk) switch
+    {
+        Unsafe => "live: changes go into the song at once",
+        Bare => "bare metal: live, quicker, fewer checks",
+        _ => "draft: Koda proposes, you decide",
     };
 
     /// <summary>The line that says what a request will do (the web's <c>do.mode.*</c>).</summary>
@@ -130,6 +140,16 @@ public sealed class LiveChange
     /// <summary>Gets the files the accept wrote.</summary>
     public IReadOnlyList<string> Paths => [.. after.Keys];
 
+    /// <summary>Gets what the accept put into open editors; the window takes that back there, on top of what was typed since.</summary>
+    public IReadOnlyList<AssistantEdit> Edits { get; private set; } = [];
+
+    /// <summary>Gets how many files the live change touched.</summary>
+    public int Count => after.Count + Edits.Count;
+
+    /// <summary>The edits that take the editor part back.</summary>
+    /// <returns>The edits, each from the changed text to the one of before.</returns>
+    public IReadOnlyList<AssistantEdit> Back() => [.. Edits.Select(e => new AssistantEdit(e.Path, e.Text, e.Before))];
+
     /// <summary>Gets whether Undo has run.</summary>
     public bool Undone { get; private set; }
 
@@ -149,6 +169,15 @@ public sealed class LiveChange
     }
 
     /// <summary>Remembers what the accept wrote (only the files that were captured before).</summary>
+    /// <param name="done">What was taken over.</param>
+    public void Taken(AssistantAccepted done)
+    {
+        ArgumentNullException.ThrowIfNull(done);
+        Taken(done.Paths);
+        Edits = done.Edits;
+    }
+
+    /// <summary>Remembers the files the accept wrote.</summary>
     public void Taken(IEnumerable<string> written)
     {
         ArgumentNullException.ThrowIfNull(written);
@@ -220,13 +249,13 @@ public static class LiveApply
 {
     /// <summary>Captures the proposed files, accepts every one of them and remembers what was written.</summary>
     public static async Task<(AssistantAccepted Done, LiveChange Change)> AcceptAllAsync(
-        IAssistantBackend backend, AssistantTask task, string projectRoot, CancellationToken cancellationToken)
+        IAssistantBackend backend, AssistantTask task, string projectRoot, CancellationToken cancellationToken, IReadOnlyList<AssistantEditor>? editors = null)
     {
         ArgumentNullException.ThrowIfNull(backend);
         ArgumentNullException.ThrowIfNull(task);
         LiveChange change = LiveChange.Capture(projectRoot, task.Changes.Select(c => c.Path));
-        AssistantAccepted done = await backend.AcceptAsync(task.Id, null, cancellationToken).ConfigureAwait(false);
-        change.Taken(done.Paths);
+        AssistantAccepted done = await backend.AcceptAsync(task.Id, task.Changes, cancellationToken, editors).ConfigureAwait(false);
+        change.Taken(done);
         return (done, change);
     }
 

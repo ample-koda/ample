@@ -1,5 +1,4 @@
 using System.Text.Json;
-using Ample.Audio.IO;
 
 namespace Ample.Storage.BlackBox;
 
@@ -35,7 +34,7 @@ public sealed class DeleteFileCommand(string relativePath) : ICommand
     public ValueTask ExecuteAsync(CommandContext context, CancellationToken cancellationToken)
     {
         if (Ample.Storage.Projects.DemoSongRules.IsDemo(relativePath) && Ample.Storage.Projects.DemoSongRules.IsProtected(context.ProjectRoot)) throw new Ample.Core.Abstractions.AmpleException("AMP5285", Ample.Storage.Projects.DemoSongRules.Refusal);
-        context.Fs.DeleteFile(ProjectPath.Resolve(context.Fs, context.ProjectRoot, relativePath));
+        context.Fs.DeleteFile(CommandPath.Resolve(context, relativePath));
         return ValueTask.CompletedTask;
     }
 }
@@ -52,7 +51,7 @@ public sealed class CreateFolderCommand(string relativePath) : ICommand
     /// <inheritdoc />
     public ValueTask ExecuteAsync(CommandContext context, CancellationToken cancellationToken)
     {
-        context.Fs.CreateDirectory(ProjectPath.Resolve(context.Fs, context.ProjectRoot, relativePath));
+        context.Fs.CreateDirectory(CommandPath.Resolve(context, relativePath));
         return ValueTask.CompletedTask;
     }
 }
@@ -69,7 +68,7 @@ public sealed class DeleteFolderCommand(string relativePath) : ICommand
     /// <inheritdoc />
     public ValueTask ExecuteAsync(CommandContext context, CancellationToken cancellationToken)
     {
-        string full = ProjectPath.Resolve(context.Fs, context.ProjectRoot, relativePath);
+        string full = CommandPath.Resolve(context, relativePath);
         if (context.Fs.GetFiles(full).Count != 0 || context.Fs.GetDirectories(full).Count != 0) throw new IOException("Only empty project folders can be deleted.");
         context.Fs.DeleteDirectory(full, recursive: false);
         return ValueTask.CompletedTask;
@@ -89,7 +88,7 @@ public sealed class MoveProjectPathCommand(string source, string destination, bo
     public ValueTask ExecuteAsync(CommandContext context, CancellationToken cancellationToken)
     {
         if (!directory && Ample.Storage.Projects.DemoSongRules.IsDemo(source) && Ample.Storage.Projects.DemoSongRules.IsProtected(context.ProjectRoot)) throw new Ample.Core.Abstractions.AmpleException("AMP5285", Ample.Storage.Projects.DemoSongRules.Refusal);
-        string from = ProjectPath.Resolve(context.Fs, context.ProjectRoot, source), to = ProjectPath.Resolve(context.Fs, context.ProjectRoot, destination);
+        string from = CommandPath.Resolve(context, source), to = CommandPath.Resolve(context, destination);
         string parent = Path.GetDirectoryName(to)!;
         if (!context.Fs.DirectoryExists(parent)) throw new DirectoryNotFoundException(parent);
         if (directory) context.Fs.MoveDirectory(from, to); else context.Fs.Move(from, to, overwrite: false);

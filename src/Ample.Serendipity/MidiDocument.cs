@@ -83,7 +83,7 @@ public sealed class MidiDocument : UserControl, IStudioDocument, IBinaryViewer
         };
         System.Windows.Automation.AutomationProperties.SetName(details, "Details of the file");
         TabControl tabs = new();
-        tabs.Items.Add(new TabItem { Header = "Notes", Content = roll });
+        tabs.Items.Add(new TabItem { Header = "Notes", Content = RowScrollBar.Beside(roll) });
         tabs.Items.Add(new TabItem { Header = "Details", Content = details });
         roll.NotesChanged += _ =>
         {

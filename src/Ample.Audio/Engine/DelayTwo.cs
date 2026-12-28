@@ -23,7 +23,7 @@ internal static class DelayTwo
     internal const double TapWindowSeconds = 0.05;
 
     /// <summary>
-    /// The taps section (laws L1-L3 of plan/flp-import/knowledge.md): exactly <see cref="DelayTaps.Count"/> echoes, each a copy of the sound. Echo k (1 to count)
+    /// The taps section (laws L1-L3): exactly <see cref="DelayTaps.Count"/> echoes, each a copy of the sound. Echo k (1 to count)
     /// comes k x the time later at k x gain-step dB, sits at pan + k x pan-step (clamped to the sides, equal power: left sqrt2 cos t, right sqrt2 sin t,
     /// t = (pan + 1) / 2 x pi / 2) and k x pitch-step cents higher. The sound itself sits at pan. No feedback: what the echoes play does not go round again,
     /// and they go on after the sound ends, to the end of the block.

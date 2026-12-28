@@ -41,6 +41,9 @@ public sealed class SongClock
     // a stretch of the song: its first frame, the quarter notes before it, and the quarter notes of a frame at its start and how much that grows per frame
     private readonly record struct Stretch(double Frame, double Quarter, double PerFrame, double Growth);
 
+    /// <summary>Gets the frame after which the tempo does not change any more: 0 with one tempo, or when the last change is before this clock starts.</summary>
+    public long SteadyFrom => map is null ? 0 : Math.Max(0, (long)Math.Ceiling(stretches[^1].Frame) - zero);
+
     /// <summary>Gets the frames per second.</summary>
     public int Rate { get; }
 
@@ -87,6 +90,15 @@ public sealed class SongClock
         if (map is null || bar == 1) return this;
         ProjectInfo line = new(string.Empty, tempo, 0, 0, null, numerator, denominator);
         return new SongClock(line, Rate, timeline, map, stretches, first + bar - 1, map.BarStart(first + bar));
+    }
+
+    /// <summary>The clock from the first bar of the song, whatever bar this clock starts at: what a free phase counts on.</summary>
+    /// <returns>The clock; the same one when it starts with the song or is constant.</returns>
+    public SongClock Root()
+    {
+        if (map is null || first == 0) return this;
+        ProjectInfo line = new(string.Empty, tempo, 0, 0, null, numerator, denominator);
+        return new SongClock(line, Rate, timeline, map, stretches, 0, 0);
     }
 
     /// <summary>The first frame of a bar.</summary>

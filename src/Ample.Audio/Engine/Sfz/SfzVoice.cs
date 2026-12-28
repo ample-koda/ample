@@ -74,11 +74,12 @@ public sealed record SfzVoice(SamplerVoiceSpec? Voice, EnvelopeSpec? Amp, int[]?
         "pitch", "cutoff", "cutoff2", "resonance", "resonance2", "volume", "pan", "amplitude", "eq1freq", "eq1bw", "eq1gain", "eq2freq", "eq2bw", "eq2gain", "eq3freq", "eq3bw", "eq3gain",
     ];
 
-    // the numbers N of the opcodes head + N + tail (lfo01_freq: "lfo", "_freq"), ascending
+    // the numbers N of the opcodes head + N + tail (lfo01_freq: "lfo", "_freq"), ascending; a number that fits no int is no such opcode (finding 216)
     private static IEnumerable<int> Numbered(IEnumerable<string> keys, string head, string tail) => keys
         .Where(k => k.Length > head.Length + tail.Length && k.StartsWith(head, StringComparison.Ordinal) && k.EndsWith(tail, StringComparison.Ordinal)
             && k[head.Length..^tail.Length].All(char.IsAsciiDigit))
-        .Select(k => int.Parse(k[head.Length..^tail.Length], CultureInfo.InvariantCulture)).Distinct().Order();
+        .Select(k => int.TryParse(k[head.Length..^tail.Length], NumberStyles.None, CultureInfo.InvariantCulture, out int n) ? n : -1)
+        .Where(n => n >= 0).Distinct().Order();
 
     /// <summary>The voice of a region, or null when it writes nothing of the above.</summary>
     /// <param name="opcodes">The opcodes of the region (with its group, master and global ones).</param>

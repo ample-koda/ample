@@ -24,9 +24,9 @@ test('right-clicking a branch opens actions for its tip', async ({ page }) => {
   await expect(page.locator('#menu')).toContainText('Look only');
   await expect(page.locator('#menu')).toContainText('New branch from tip');
   await expect(page.locator('#menu')).toContainText('Tag tip');
-  await expect(page.locator('#menu')).not.toContainText('Drop...');
+  await expect(page.locator('#menu')).not.toContainText('Drop…');
   await page.locator('.bmbox[data-line="garage"]').click({ button: 'right' });
-  await expect(page.locator('#menu')).toContainText('Drop...');
+  await expect(page.locator('#menu')).toContainText('Drop…');
 });
 
 // the graph of this project with a dropped branch, a branch that was forked from it, and a revision that no branch reaches any more

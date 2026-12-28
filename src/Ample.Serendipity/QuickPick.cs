@@ -1,5 +1,7 @@
 using System.Windows;
 using System.Windows.Automation;
+using System.Windows.Automation.Peers;
+using System.Windows.Automation.Provider;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Input;
@@ -10,7 +12,11 @@ namespace Ample.Serendipity;
 /// <param name="Text">The text people read.</param>
 /// <param name="Detail">The text at the right, or empty.</param>
 /// <param name="Value">What is given back when the row is chosen.</param>
-public sealed record QuickPickItem(string Text, string Detail, object Value);
+public sealed record QuickPickItem(string Text, string Detail, object Value)
+{
+    /// <summary>Gets what the row does, for the hint panel; empty for none.</summary>
+    public string Hint { get; init; } = string.Empty;
+}
 
 /// <summary>
 /// A small box at the top of the window with a list under it (as the file switcher, Ctrl+P): typing filters the list, the arrows choose, Enter runs the row and Esc
@@ -24,15 +30,39 @@ public static class QuickPick
     /// <param name="listName">The UI Automation name of the list.</param>
     /// <param name="rows">Gives the rows for what was typed.</param>
     /// <param name="chosen">Runs the chosen row (after the box closed).</param>
+    /// <param name="pointed">Told what the hint is of now: the box, with the hint of the chosen row on it, and null when it closes.</param>
     /// <returns>The popup.</returns>
-    public static Popup Show(FrameworkElement owner, string boxName, string listName, Func<string, IReadOnlyList<QuickPickItem>> rows, Action<QuickPickItem> chosen)
+    public static Popup Show(
+        FrameworkElement owner,
+        string boxName,
+        string listName,
+        Func<string, IReadOnlyList<QuickPickItem>> rows,
+        Action<QuickPickItem> chosen,
+        Action<DependencyObject?>? pointed = null)
+    {
+        (Popup popup, TextBox box, Action point) = Make(owner, boxName, listName, rows, chosen, pointed);
+        popup.IsOpen = true;
+        box.Focus();
+        point();   // last: the menu that opened the box lets go of the focus first
+        return popup;
+    }
+
+    /// <summary>Makes the box without opening it; the parameters are those of <see cref="Show"/>.</summary>
+    /// <returns>The popup, its text box, and what tells the hint of the chosen row again.</returns>
+    internal static (Popup Popup, TextBox Box, Action Point) Make(
+        FrameworkElement owner,
+        string boxName,
+        string listName,
+        Func<string, IReadOnlyList<QuickPickItem>> rows,
+        Action<QuickPickItem> chosen,
+        Action<DependencyObject?>? pointed)
     {
         ArgumentNullException.ThrowIfNull(owner);
         ArgumentNullException.ThrowIfNull(rows);
         ArgumentNullException.ThrowIfNull(chosen);
         TextBox box = new() { MinWidth = 560, Padding = new Thickness(6, 4, 6, 4), FontSize = 13 };
         AutomationProperties.SetName(box, boxName);
-        ListBox list = new() { MaxHeight = 420, BorderThickness = new Thickness(0), Background = System.Windows.Media.Brushes.Transparent };
+        PickList list = new() { MaxHeight = 420, BorderThickness = new Thickness(0), Background = System.Windows.Media.Brushes.Transparent };
         list.SetResourceReference(Control.ForegroundProperty, "Text");
         AutomationProperties.SetName(list, listName);
         TextBlock hint = new() { Margin = new Thickness(6, 4, 6, 4), Opacity = 0.7, Visibility = Visibility.Collapsed };
@@ -53,6 +83,15 @@ public static class QuickPick
             StaysOpen = false,
             AllowsTransparency = true,
         };
+
+        void Point()
+        {
+            Hint.SetText(popup, ((list.SelectedItem as ListBoxItem)?.Tag as QuickPickItem)?.Hint);
+            pointed?.Invoke(popup);
+        }
+
+        list.SelectionChanged += (_, _) => Point();
+        popup.Closed += (_, _) => pointed?.Invoke(null);
 
         void Refresh()
         {
@@ -91,10 +130,13 @@ public static class QuickPick
             }
         };
         list.MouseDoubleClick += (_, _) => Choose();
+        list.Pressed = item =>
+        {
+            list.SelectedItem = item;
+            Choose();
+        };
         Refresh();
-        popup.IsOpen = true;
-        box.Focus();
-        return popup;
+        return (popup, box, Point);
     }
 
     // a row: the text at the left, the detail at the right; UI Automation reads the text (a test finds the row by it)
@@ -109,7 +151,29 @@ public static class QuickPick
         grid.Children.Add(text);
         grid.Children.Add(detail);
         ListBoxItem item = new() { Content = grid, Tag = row };
+        Hint.SetText(item, row.Hint);
         AutomationProperties.SetName(item, row.Detail.Length > 0 ? row.Text + " (" + row.Detail + ")" : row.Text);
         return item;
+    }
+
+    // a list whose rows a screen reader can press, as Enter does
+    private sealed class PickList : ListBox
+    {
+        public Action<object>? Pressed { get; set; }
+
+        protected override AutomationPeer OnCreateAutomationPeer() => new Peer(this);
+
+        private sealed class Peer(PickList list) : ListBoxAutomationPeer(list)
+        {
+            protected override ItemAutomationPeer CreateItemAutomationPeer(object item) => new RowPeer(item, this, list);
+        }
+
+        private sealed class RowPeer(object item, Peer of, PickList list) : ListBoxItemAutomationPeer(item, of), IInvokeProvider
+        {
+            public override object? GetPattern(PatternInterface patternInterface) =>
+                patternInterface == PatternInterface.Invoke ? this : base.GetPattern(patternInterface);
+
+            public void Invoke() => list.Dispatcher.InvokeAsync(() => list.Pressed?.Invoke(Item));   // the caller does not wait for what the row opens
+        }
     }
 }

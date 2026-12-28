@@ -3,7 +3,7 @@ using Ample.Language;
 namespace Ample.Audio.Voice;
 
 /// <summary>The files of the project that a block names in or beside its sections and that decide its sound: the WAVs of a synth 2.0 (sample and wavetable of an
-/// oscillator or operator), the instrument file of an opl block, and the Scala file of <c>voice { tuning }</c>. They are part of its plan.</summary>
+/// oscillator or operator), the instrument file of an opl block, the data files of a macro block, and the Scala file of <c>voice { tuning }</c>. They are part of its plan.</summary>
 public static class SynthFiles
 {
     /// <summary>The names as written, each once.</summary>
@@ -12,6 +12,7 @@ public static class SynthFiles
     public static IReadOnlyList<string> Of(BlockNode block)
     {
         ArgumentNullException.ThrowIfNull(block);
+        if (block.Type == "macro") return [.. Ample.Audio.Engine.MacroUserData.Files(block).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal)];
         if (block.Type is not ("synth" or "sampler" or "opl")) return [];
         string tuning = Plain(block.Sections.LastOrDefault(s => s.Kind == "voice")?.Parameters.LastOrDefault(p => p.Name == "tuning"));
         IEnumerable<string> more = tuning.Length > 0 ? [tuning] : [];
@@ -32,5 +33,5 @@ public static class SynthFiles
         ];
     }
 
-    private static string Plain(Parameter? p) => p is null ? string.Empty : Comments.WithoutTrailing(p.Value).Trim().Trim('"').Trim();
+    internal static string Plain(Parameter? p) => p is null ? string.Empty : Comments.WithoutTrailing(p.Value).Trim().Trim('"').Trim();
 }

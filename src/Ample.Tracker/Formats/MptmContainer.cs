@@ -291,11 +291,13 @@ internal static class MptmContainer
         Bytes b = r.File;
         Box? box = Box.Open(b, part.At, part.Size, "mptPc");
         if (box is null) return;
+        HashSet<int> seen = [];
         foreach (BoxEntry e in box.Entries)
         {
+            r.Token.ThrowIfCancellationRequested();
             if (e.Id == "num" || e.Id.Length != 2) continue;
             int number = e.Id[0] + e.Id[1] * 256;
-            if (number >= d.Patterns.Count) continue;
+            if (number >= d.Patterns.Count || !seen.Add(number)) continue;
             Box? own = Box.Open(b, e.At, e.Size, "mptP");
             if (own is null) continue;
             // a channel with nothing but parameters is not in the pattern itself

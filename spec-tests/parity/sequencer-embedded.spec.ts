@@ -33,7 +33,7 @@ test('a sequencer block with the sequence in the song has no errors and builds s
     const take = store.S.build?.takes?.sq;
     const { api } = await import('/app/api.js');
     const id = (await api.get(`/api/takes/${encodeURIComponent(take)}`)).audioDataId;
-    const b = new Uint8Array(await (await fetch(`/api/data/${id}`)).arrayBuffer());
+    const b = new Uint8Array(await (await (await import('/app/sound-source.js')).readSound(`/api/data/${id}`)).arrayBuffer());
     const v = new DataView(b.buffer);
     let at = 12; while (at + 8 < b.length && String.fromCharCode(...b.slice(at, at + 4)) !== 'data') at += 8 + v.getUint32(at + 4, true);
     let m = 0; for (let i = at + 8; i + 1 < b.length; i += 2) m = Math.max(m, Math.abs(v.getInt16(i, true)));

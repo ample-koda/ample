@@ -139,6 +139,7 @@ internal static class LearnMenu
         ContextMenu menu = new();
         AutomationProperties.SetName(menu, "MIDI of " + target().Label);
         Into(menu, target);
+        ThingMenu.Keep(menu, "control");
         return menu;
     }
 

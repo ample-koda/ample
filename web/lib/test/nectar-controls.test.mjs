@@ -75,3 +75,12 @@ test('a sampler without sections has its file first, then its envelope', () => {
   assert.deepEqual(groups[0].definitions.map((d) => d.name), ['file', 'root', 'mode', 'gain']);
   assert.deepEqual(groups[1].definitions.map((d) => d.name), ['release']);
 });
+test('a setting that only keeps the sound of an older version stands under advanced, never between the knobs of the sound', () => {
+  for (const [type, template] of Object.entries(templates)) {
+    const groups = controlGroups(template.parameters ?? [], {});
+    for (const { group, definitions } of groups ?? []) {
+      const old = definitions.filter((d) => d.options?.some((o) => String(o).startsWith('ample-legacy')));
+      if (group !== 'advanced') assert.deepEqual(old.map((d) => `${type} ${d.name}`), []);
+    }
+  }
+});

@@ -13,6 +13,8 @@ It is switched off until you want it. Open the **?** menu at the top right and t
 
 Each line has a name on the left, the clips of its sound on the right, and a small status that says whether it is built. A line that has two sources, such as a kick that changes halfway, shows both as clips on one line. Lines that belong together sit under a group heading; a group you made in the node editor is the same group here.
 
+A song with 17 lines or more opens with its groups closed. Lines without a group stand in blocks of 16, such as **17–32**. Click a group to open it. A closed group shows how many lines it has, their clips small, and **M** and **S** for all of them. The line you chose, the lines on solo and the groups you opened stay in view. Type in **Find a line** to see only the lines with that name. In the project settings, **Many lines** can show every line, or only the lines that sound at the playhead.
+
 Under the lines are the blocks that every sound passes through at the end (the mix bus and the master), and the waveform of the built song. Blocks that do not reach the mix are listed under **Loose blocks**, with the reason, so nothing is ever hidden.
 
 A thin strip above the rows shows the whole song with its sections; click or drag in it to move around, or use the arrow keys when it has the focus. The ruler counts bars and seconds. It follows the meter of your song, so a song in 3/4 has shorter bars. Drag over the ruler to choose some bars, hold Shift to loop them, and click once to move the playhead.

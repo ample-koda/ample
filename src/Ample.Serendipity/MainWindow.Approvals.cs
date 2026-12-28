@@ -13,9 +13,17 @@ public partial class MainWindow
         Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.ApplicationIdle, () =>
         {
             if (!ReferenceEquals(opened, session)) return;
+            stage?.Finish();   // the question belongs to this window
             bool kept = StorageFoldersWindow.Ask(this, opened.ProjectRoot, pendingOnly: true);
             Status.Text = kept ? "Your folders are saved for this computer." : "Folders not decided: the takes stay in the project.";
         });
+    }
+
+    // the links of a project that is about to open: this window has to be on the screen
+    private bool AskOwnFolders(string folder)
+    {
+        stage?.Finish();
+        return StorageFoldersWindow.AskOwn(this, folder);
     }
 
     // not in a picture run: no one would answer
@@ -35,6 +43,7 @@ public partial class MainWindow
         _ = Dispatcher.InvokeAsync(() =>
         {
             if (!ReferenceEquals(opened, session)) return;
+            stage?.Finish();
             foreach (MachineRequest request in pending)
             {
                 string question = MachineSettings.Describe(request) + "\nOnly say yes when you know this project and these programs. Allow it on this computer?";

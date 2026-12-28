@@ -2,13 +2,14 @@
 // its light, pan, level and mixer strip. It is another way to write the same song: every change is an edit of the text, one drag is one step of Undo. Only the rows in view are drawn.
 // mountRack draws it in any container; the window of F6 is one of them. @ample:rack
 import { api } from './api.js';
-import { ask, el, showMenu, toast } from './ui.js';
+import { ask, el, showMenu, toast, wireThingMenu } from './ui.js';
 import { S, activeDoc, build, edit, flat, notify, readOnly, select, songEdits, subscribe, viewOf } from './store.js';
 import { barBeats, stepsPerBar } from '../lib/meter.mjs';
 import { beatsOfBlock } from './song-time.js';
 import { derivePlaylist, kindOf } from '../lib/playlist-model.mjs';
 import { sourceTypes } from '../lib/playlist-edits.mjs';
 import { laneWords, stripCount } from '../lib/mixer-strips.mjs';
+import { MOST_INPUTS } from '../lib/mix-channels.mjs';
 import { drumPattern, patternPlace, rackRows, visibleRows, withLength, withSteps } from '../lib/rack-model.mjs';
 import { blockVersion, songVersion } from '../lib/drum-grid.mjs';
 import { beatOf, formatDrums, gridWidth, parseDrums, stepsOfBlock } from '../lib/stepseq-model.js';
@@ -234,22 +235,24 @@ export function mountRack(host) {
     ]);
   }
   const moveStrip = (row, to) => songEdits([{ type: 'route.input', mixer: row.mixer.id, lane: row.mixer.lane, to }]);
-  function stripMenu(button, row) {
-    const node = nodeOf(row.mixer.id), at = button.getBoundingClientRect(), used = new Map();
+  /** The strips of the mixer a row can move to, as the items of a list (the strip button and the menu of the row both use it). */
+  function stripItems(row) {
+    const node = nodeOf(row.mixer.id), used = new Map();
     for (const l of flat().links) if (l.to === node.id) used.set(Number(/(\d+)$/.exec(l.inName ?? '')?.[1] ?? 0) - 1, l.from);
-    const count = Math.min(16, stripCount(node.params) + 1);
-    showMenu(at.left, at.bottom, [
-      { head: `${row.name} on ${row.mixer.id}` },
-      ...Array.from({ length: count }, (_, i) => ({ label: `Strip ${i + 1}${i === row.mixer.lane ? ' (now)' : used.has(i) ? `: changes places with ${used.get(i)}` : ''}`,
-        fn: () => { if (i !== row.mixer.lane) moveStrip(row, i); } })),
-    ]);
+    const count = Math.min(MOST_INPUTS, stripCount(node.params) + 1);
+    return Array.from({ length: count }, (_, i) => ({ label: `Strip ${i + 1}${i === row.mixer.lane ? ' (now)' : used.has(i) ? `: changes places with ${used.get(i)}` : ''}`,
+      edits: true, fn: () => { if (i !== row.mixer.lane) moveStrip(row, i); } }));
+  }
+  function stripMenu(button, row) {
+    const at = button.getBoundingClientRect();
+    showMenu(at.left, at.bottom, [{ head: `${row.name} on ${row.mixer.id}` }, ...stripItems(row)]);
   }
 
   function nameOf(row, locked) {
     const about = row.kind === 'closed' ? row.why : `${row.noSound ?? `${row.name}.`} Click opens it, right click gives the menu.`;
     const name = el('button', { className: `rack-name${row.noSound ? ' nosound' : ''}`, textContent: row.name, title: about });
     name.onclick = () => openRow(row, name);
-    name.oncontextmenu = (event) => { event.preventDefault(); rowMenu(event, row, locked); };
+    wireThingMenu(name, 'rack-row', () => name, () => rowItems(row), { readOnly: locked, label: `Actions of ${row.name}` });
     name.onkeydown = (event) => {
       if (event.key === 'F2' && !locked) { event.preventDefault(); renameRow(row); }
       if (event.key === 'Delete' && !locked) { event.preventDefault(); removeRow(row); }
@@ -482,32 +485,32 @@ export function mountRack(host) {
     const made = await songEdits([{ type: 'clip.copy-block', block: row.block, bus: row.mixer?.id ?? null }]);
     if (made?.summary) toast(made.summary, undoAction());
   }
-  function rowMenu(event, row, locked) {
-    const at = event.currentTarget.getBoundingClientRect(), steps = !!row.steps;
+  /** The items of the menu of a row; the plan (rack-row in ThingMenus.txt) puts them in order and the shell greys the ones that change the song while it is locked. */
+  function rowItems(row) {
+    const steps = !!row.steps;
     const cells = (every) => (row.kind === 'voice' ? row.steps.map((_, i) => i) : []).filter((i) => i % every === 0);
-    const fill = (every) => ({ label: `Every ${every} steps`, fn: async () => {
+    const fill = (every) => ({ label: `Every ${every} steps`, edits: true, fn: async () => {
       if (row.kind === 'channel') { await sequenceEdit(row.block, [{ type: 'seq.row-fill', pattern: row.pattern, channel: row.name, every, sixteenths: row.width }]); return; }
       await changeVoices(row, (voices) => withSteps(withSteps(voices, row.index, row.steps.map((_, i) => i), '.'), row.index, cells(every), 'x'));
     } });
     const long = row.kind === 'block' ? lengthsOf(row) : null;
-    showMenu(event.clientX || at.left + 10, event.clientY || at.bottom, [
-      { head: `${row.name}${row.kind === 'voice' || row.kind === 'channel' ? ` of ${row.block}` : ''}` },
+    return [
       { label: 'Open', fn: () => openRow(row) },
       ...(row.clip ? [{ label: 'Piano roll', fn: () => openNotes(row.clip) }] : []),
       { label: 'Show in the text', fn: () => import('./panels.js').then((m) => m.gotoSource(nodeOf(row.block))).catch(say) },
-      ...(locked ? [] : [
-        ...(steps ? [{ label: 'Fill steps', children: [2, 4, 8].map(fill) }] : []),
-        // what the head has no room for in a narrow rack is here at every width
-        ...(row.kind === 'block' ? [
-          { label: 'New pattern...', fn: () => newPattern(row.block).catch(say) },
-          { label: `Swing: ${blockSwing(nodeOf(row.block))}%`, children: [0, 10, 20, 30, 40, 50, 60].map((v) => ({ label: `${v}%`, fn: () => setSwing(row, v) })) },
-          ...(long ? [{ label: `Length: ${long.bars * long.bar} steps`, children: long.choices.map((n) => ({ label: `${n * long.bar} steps`, fn: () => long.set(n).catch(say) })) }] : []),
-          { label: 'Clear the pattern', fn: () => clearPattern(row).catch(say) },
-        ] : []),
-        ...(row.kind === 'voice' || row.kind === 'closed' ? [] : [{ label: 'Rename (F2)', fn: () => renameRow(row).catch(say) }, { label: 'Duplicate', fn: () => copyRow(row).catch(say) }]),
-        '-', { label: 'Delete', danger: true, fn: () => removeRow(row).catch(say) },
-      ]),
-    ]);
+      ...(steps ? [{ label: 'Fill steps', children: [2, 4, 8].map(fill) }] : []),
+      ...(row.mixer && row.kind !== 'voice' && row.kind !== 'channel' && row.kind !== 'closed' ? [{ label: 'Strip of the mixer', children: stripItems(row) }] : []),
+      // what the head has no room for in a narrow rack is here at every width
+      ...(row.kind === 'block' ? [
+        { label: 'New pattern...', edits: true, fn: () => newPattern(row.block).catch(say) },
+        { label: `Swing: ${blockSwing(nodeOf(row.block))}%`, children: [0, 10, 20, 30, 40, 50, 60].map((v) => ({ label: `${v}%`, edits: true, fn: () => setSwing(row, v) })) },
+        ...(long ? [{ label: `Length: ${long.bars * long.bar} steps`, children: long.choices.map((n) => ({ label: `${n * long.bar} steps`, edits: true, fn: () => long.set(n).catch(say) })) }] : []),
+        { label: 'Clear the pattern', edits: true, fn: () => clearPattern(row).catch(say) },
+      ] : []),
+      ...(row.kind === 'voice' || row.kind === 'closed' ? [] : [{ label: 'Rename…', hint: 'F2', edits: true, fn: () => renameRow(row).catch(say) },
+        { label: 'Duplicate', edits: true, fn: () => copyRow(row).catch(say) }]),
+      { label: 'Delete', danger: true, edits: true, fn: () => removeRow(row).catch(say) },
+    ];
   }
 
   /** Draws the rows that are in view. A drag over the steps holds the drawing until it is done. */

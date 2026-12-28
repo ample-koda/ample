@@ -423,6 +423,8 @@ internal sealed partial class AiService
             if (decision is "accept30" or "acceptForSession" or "acceptForProject")
             {
                 BrowserSafety.Grant(task, decision, s.Clock.UtcNow);
+                // the newest hundred: a task that ended long ago needs no right
+                ProjectAccessStore.Update(s.Root, r => r with { BrowserTasks = [.. r.BrowserTasks.Where(x => x != task.Id).Append(task.Id).TakeLast(100)] });
                 if (decision == "acceptForProject") sessionStore.SetBrowserAllowedForProject(true);
                 sessionStore.SaveTask(task);
             }

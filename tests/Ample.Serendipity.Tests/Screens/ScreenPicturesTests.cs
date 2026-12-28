@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Globalization;
 using System.IO;
 using System.Text.Json.Nodes;
@@ -17,6 +18,8 @@ namespace Ample.Serendipity.Tests.Screens;
 public sealed class ScreenPicturesTests
 {
     private static readonly int[] Widths = [128, 160];
+
+    private static readonly int[] Moments = [150, 350, 600, 850, 1100, 1300, 1500, 1800, 2950];
 
     private const int Step = 6;
 
@@ -42,6 +45,45 @@ public sealed class ScreenPicturesTests
         Assert.NotEmpty(all);
         foreach (int width in Widths) Save(Sheet([.. all.Where(p => p.Canvas.Width == width)]), Path.Combine(folder, $"overview-{width}.png"));
         Splash(Path.Combine(folder, "splash.gif"));
+    });
+
+    [PicturesFact]
+    public void Every_splash_as_a_strip() => WpfThread.Run(() =>
+    {
+        string folder = Path.Combine(PicturesFactAttribute.Folder!, "splashes");
+        Directory.CreateDirectory(folder);
+        ScreenPainter painter = new();
+        List<string> cost = [];
+        foreach (int width in Widths)
+        {
+            foreach (SplashLook look in Enum.GetValues<SplashLook>())
+            {
+                ScreenModel model = new()
+                {
+                    Kind = ScreenKind.Splash,
+                    Look = look,
+                    Count = 100,
+                    Title = "Version " + Product.AmpleVersion,
+                    Name = "Connected",
+                    Value = "Launchkey Mini MK4 37",
+                };
+                List<(string Name, PixelCanvas Canvas)> strip = [];
+                double most = 0;
+                for (int age = 0; age <= 3000; age += 50)
+                {
+                    PixelCanvas canvas = new(width, width / 2);
+                    long from = Stopwatch.GetTimestamp();
+                    painter.Draw(canvas, model, age);
+                    if (age > 0) most = Math.Max(most, Stopwatch.GetElapsedTime(from).TotalMilliseconds);
+                    if (Moments.Contains(age)) strip.Add(($"{SplashLooks.NameOf(look)}, {age} ms", canvas));
+                }
+
+                Save(Sheet(strip), Path.Combine(folder, $"{(int)look + 1:00}-{SplashLooks.IdOf(look)}-{width}.png"));
+                cost.Add(string.Create(CultureInfo.InvariantCulture, $"{SplashLooks.IdOf(look)} {width} x {width / 2}: {most:0.00} ms for the slowest frame"));
+            }
+        }
+
+        File.WriteAllLines(Path.Combine(folder, "cost.txt"), cost);
     });
 
     [PicturesFact]

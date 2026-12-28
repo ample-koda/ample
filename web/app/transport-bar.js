@@ -99,8 +99,8 @@ export function initTransportBar() {
     import('./ai.js').then((m) => m.setPreviewLoop?.(playerState().loop)); }); repeat.innerHTML = icon('<path d="M7 7h10v3l4-4-4-4v3H5v6h2zM17 17H7v-3l-4 4 4 4v-3h12v-6h-2z"/>');
   const more = button('tb-more', 'More of the transport', 'More transport options', (event) => {
     event.stopPropagation();   // a click that reaches the page closes the menu
-    const r = event.currentTarget.getBoundingClientRect();
-    showMenu(r.left, r.bottom, moreItems()); }); more.textContent = '…';
+    const r = (more.offsetParent ? more : document.querySelector('#btn-more') ?? more).getBoundingClientRect();   // on a phone it is a line of the menu of the header
+    showMenu(r.left, r.bottom, moreItems(), { plan: 'plain' }); }); more.textContent = '…';
   const bar = el('span', { id: 'transport-bar', className: 'transport-bar', role: 'group', 'aria-label': 'Transport' });
   preview.before(bar);
   bar.append(preview, stopButton, record, mode, previewNote, place, tempo.box, tempo.tap, meter, click, repeat, more);   // Play and Stop keep their ids: the same buttons, in one place
@@ -166,11 +166,11 @@ const clickItems = () => [
   '-', { head: `Click level: ${clickDb()} dB` }, ...[-24, -18, -12, -6].map((db) => ({ label: `${clickDb() === db ? '✓ ' : ''}${db} dB`, fn: () => setClickDb(db) })),
 ];
 const countInItem = () => ({ label: `${countInOn() ? '✓ ' : ''}Count in before recording`, hint: 'Ctrl+P', fn: toggleCountIn });
-const clickMenu = (x, y) => showMenu(x, y, clickItems());
+const clickMenu = (x, y) => showMenu(x, y, clickItems(), { plan: 'plain' });
 const recordMenu = (x, y) => showMenu(x, y, [
   { label: 'Record', hint: 'R', fn: armRecord }, countInItem(), '-',
   { label: 'Record a microphone…', fn: () => import('./recorder.js').then((m) => m.openRecorder()) },
-]);
+], { plan: 'plain' });
 
 // ------------------------------------------------------------------------------------------------ the commands (keymap.js)
 /** Switches between the pattern and the whole song. */

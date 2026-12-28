@@ -23,6 +23,38 @@ public static class DisplayControls
         return box;
     }
 
+    /// <summary>Splash: which one the display shows when the device is connected.</summary>
+    /// <param name="host">The displays.</param>
+    /// <returns>The control.</returns>
+    public static ComboBox Splash(DisplayHost host)
+    {
+        ArgumentNullException.ThrowIfNull(host);
+        List<(string Id, string Name)> choices = [.. SplashLooks.Choices.Select(look => (SplashLooks.IdOf(look), SplashLooks.NameOf(look))), (SplashLooks.Random, "Random")];
+        ComboBox box = Choice("Splash", "What the display shows when the device is connected", [.. choices.Select(c => c.Name)]);
+        Follow(host, box, () => choices.FindIndex(c => c.Id == host.SplashChoice), i => host.SplashChoice = choices[i].Id);
+        return box;
+    }
+
+    /// <summary>Easter eggs: on or off.</summary>
+    /// <param name="host">The displays.</param>
+    /// <returns>The control.</returns>
+    public static CheckBox EasterEggs(DisplayHost host)
+    {
+        ArgumentNullException.ThrowIfNull(host);
+        CheckBox box = new() { Content = "Easter eggs", VerticalAlignment = VerticalAlignment.Center };
+        void Show() => box.IsChecked = host.EasterEggs;
+        Show();
+        box.Click += (_, _) => host.EasterEggs = box.IsChecked == true;
+        box.Loaded += (_, _) =>
+        {
+            host.Changed -= Show;
+            host.Changed += Show;
+            Show();
+        };
+        box.Unloaded += (_, _) => host.Changed -= Show;
+        return box;
+    }
+
     /// <summary>Profile: which device this is. Automatic says behind it what the name was recognised as.</summary>
     /// <param name="host">The displays.</param>
     /// <param name="port">The name of a port of the device.</param>

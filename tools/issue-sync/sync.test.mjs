@@ -1,7 +1,7 @@
 // Tests of the issue sync with an in-memory GitHub: no network. node --test tools/issue-sync/sync.test.mjs
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { BLOCKED, MIRROR, PUBLISH, compileRules, defuse, readMarker, reconcile, scanText } from './sync.mjs';
+import { BLOCKED, BODY_LIMIT, MIRROR, PUBLISH, TITLE_LIMIT, compileRules, defuse, fitBody, githubApi, readMarker, reconcile, scanText } from './sync.mjs';
 
 const PUB = 'org/pub', PRIV = 'org/priv', BOT = 'sync-bot';
 function fake() {
@@ -194,4 +194,79 @@ test('the login of the sync account has no case, and another account stops the r
   other.add(PUB, { title: 'B' });
   await assert.rejects(run(other, { bot: 'somebody-else' }), /SYNC_BOT_LOGIN/);
   assert.equal(other.repos[PRIV].issues.length, 1);
+});
+
+// ---- finding 211: what GitHub refuses does not stop the sync ----
+/** The stand-in with the limits of GitHub: a title of more than 256 characters or a text of more than 65,536 is a 422. */
+function strict() {
+  const g = fake(), base = { ...g.api };
+  const refuse = (status, what) => { throw Object.assign(new Error(what), { status }); };
+  const check = ({ title = 'x', body = '' }) => { if ([...title].length > 256 || [...body].length > 65536) refuse(422, 'too long'); };
+  g.api.createIssue = async (r, d) => { check(d); return base.createIssue(r, d); };
+  g.api.updateIssue = async (r, n, d) => { check(d); return base.updateIssue(r, n, d); };
+  g.api.createComment = async (r, n, body) => { check({ body }); return base.createComment(r, n, body); };
+  g.api.updateComment = async (r, id, body) => { check({ body }); return base.updateComment(r, id, body); };
+  return { ...g, base, refuse };
+}
+
+test('a title, a text and a comment that get longer than GitHub takes are cut, with a link to the whole text, and older issues still follow', async () => {
+  const g = strict();
+  g.add(PUB, { title: 'T'.repeat(250), body: 'short', html_url: 'https://x/pub/1' });
+  g.add(PUB, { title: 'Lines', body: 'a\n'.repeat(30000), html_url: 'https://x/pub/2' });
+  g.add(PUB, { title: 'Comment', body: 'b', html_url: 'https://x/pub/3' });
+  g.comment(PUB, 3, 'c'.repeat(65530));
+  g.add(PUB, { title: 'Older', body: 'honest' });
+  g.add(PRIV, { title: 'News', body: 'n'.repeat(65530), labels: [PUBLISH] });
+  const first = await run(g);
+  assert.deepEqual(first, { created: 5, updated: 0, comments: 1, blocked: 0 });
+  const mirrors = g.repos[PRIV].issues.slice(1);
+  assert.equal(mirrors[0].title.length, TITLE_LIMIT);
+  assert.match(mirrors[0].title, /^\[public #1\] T+\.\.\.$/);
+  assert.equal(mirrors[1].body.length, BODY_LIMIT);
+  assert.match(mirrors[1].body, /the whole text: https:\/\/x\/pub\/2\._\n\n<!-- sync:pub#2 h:[0-9a-f]+ -->$/);
+  assert.match(g.repos[PRIV].comments.get(4)[0].body, /was cut here; the whole text: see the public issue/);
+  assert.match(mirrors[3].body, /honest/);
+  const news = g.repos[PUB].issues.at(-1).body;
+  assert.match(news, /too long for GitHub and was cut here\._\n\n<!-- sync:priv#1 h:[0-9a-f]+ -->$/);   // the private side is not named
+  assert.deepEqual(await run(g), NOTHING);   // a cut text is not seen as a change
+});
+
+test('a text that just fits is not touched, and a cut never leaves half a character', () => {
+  const tail = '<!-- end -->', room = BODY_LIMIT - tail.length - 2;
+  assert.equal(fitBody('x'.repeat(room), tail), `${'x'.repeat(room)}\n\n${tail}`);
+  assert.equal(fitBody('x'.repeat(room + 1), tail).length, BODY_LIMIT);
+  for (const start of ['', 'x']) assert.ok(fitBody(start + '\u{1F600}'.repeat(BODY_LIMIT), tail).isWellFormed());
+});
+
+test('an issue or a comment that GitHub refuses is counted and skipped, the others go on, also from private to public', async () => {
+  const g = strict();
+  g.add(PUB, { title: 'refused', body: 'one' });
+  g.add(PUB, { title: 'fine', body: 'two' });
+  g.comment(PUB, 2, 'refused comment');
+  g.comment(PUB, 2, 'fine comment');
+  g.add(PRIV, { title: 'News', body: 'three', labels: [PUBLISH] });
+  const { createIssue, createComment } = g.api;
+  g.api.createIssue = async (r, d) => (d.title.includes('refused') ? g.refuse(422, 'no') : createIssue(r, d));
+  g.api.createComment = async (r, n, body) => (body.includes('refused') ? g.refuse(422, 'no') : createComment(r, n, body));
+  const lines = [];
+  assert.deepEqual(await run(g, { log: (l) => lines.push(l) }), { created: 2, updated: 0, comments: 1, blocked: 0, failed: 2 });
+  assert.ok(lines.includes('failed (422), skipped: public #1'));
+  assert.ok(g.repos[PUB].issues.some((i) => i.title === 'News'));
+});
+
+test('what is wrong for every issue stops the run: the token, the limit on calls, no answer', async () => {
+  for (const status of [401, 403, 429, undefined]) {
+    const g = strict();
+    let calls = 0;
+    g.add(PUB, { title: 'A' });
+    g.add(PUB, { title: 'B' });
+    g.api.createIssue = async () => { calls++; g.refuse(status, 'stop'); };
+    await assert.rejects(run(g), /stop/);
+    assert.equal(calls, 1);
+  }
+});
+
+test('the GitHub adapter tells which answer it got', async () => {
+  const api = githubApi('t', async () => ({ ok: false, status: 422 }));
+  await assert.rejects(api.createIssue('a/b', { title: 'x' }), (e) => e.status === 422);
 });

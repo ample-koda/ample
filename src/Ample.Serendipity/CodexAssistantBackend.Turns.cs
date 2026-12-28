@@ -87,7 +87,7 @@ public sealed partial class CodexAssistantBackend
     /// Takes a message: it steers the turn that runs, or it is kept. A kept message starts a new turn when nothing is going on; else the turn that waits, or the one that is
     /// just beginning or ending, takes it along. The decision and the change of the status are one step, so two messages never start two turns.
     /// </summary>
-    private async Task TakeAsync(Run run, string text, CancellationToken cancellationToken)
+    private async Task TakeAsync(Run run, string text, string shown, string news, CancellationToken cancellationToken)
     {
         bool steer, start;
         lock (run.Kept)
@@ -95,8 +95,8 @@ public sealed partial class CodexAssistantBackend
             bool waits = run.Status is "queued" or "preparing" && run.FollowUp is not null;
             if (run.Status is not ("running" or "ready") && !waits) throw new AssistantException("The assistant cannot take a message now.");
             if (run.Rpc is null) throw new AssistantException("This conversation has ended: start a new task.");
-            run.Add("user", text);
-            text = run.Names.With(text);
+            run.Add("user", shown);
+            text = run.Names.With(text + news);
             steer = run.Status == "running" && run.TurnId.Length > 0;
             if (!steer) run.Kept.Add(text);
             start = !steer && Claim(run);
@@ -105,6 +105,7 @@ public sealed partial class CodexAssistantBackend
         if (steer) await SteerAsync(run, text, cancellationToken).ConfigureAwait(false);
         // fire-and-forget-ok: FollowUpAsync ends in a status and a line the panel shows, also when it fails
         else if (start) _ = Task.Run(() => FollowUpAsync(run), CancellationToken.None);
+        Note(run);
     }
 
     // under the lock of the kept messages: a conversation that is ready becomes one that waits for its turn
@@ -170,7 +171,7 @@ public sealed partial class CodexAssistantBackend
             if (!run.TryMove("preparing", "running")) throw new OperationCanceledException(own.Token);
             run.FollowUp = null;
             await TurnAsync(run, TakeKept(run)).ConfigureAwait(false);
-            Persist();
+            Persist(run);
         }
         catch (Exception exception) when (exception is AssistantException or TimeoutException or OperationCanceledException or System.ComponentModel.Win32Exception or IOException
             or UnauthorizedAccessException)
@@ -218,7 +219,7 @@ public sealed partial class CodexAssistantBackend
             JsonArray input = Input(run.Bare ? text + KodaRisk.BareText : text);
             foreach (string image in run.PendingImages) input.Add(new JsonObject { ["type"] = "localImage", ["path"] = image });
             run.PendingImages.Clear();
-            JsonObject turn = new() { ["threadId"] = run.ThreadId, ["input"] = input };
+            JsonObject turn = new() { ["threadId"] = run.ThreadId, ["input"] = input, ["summary"] = "auto" };   // it says what it is thinking about
             if (!string.IsNullOrEmpty(run.Effort)) turn["effort"] = run.Effort;
             JsonNode? started = await rpc.RequestAsync("turn/start", turn, TimeSpan.FromSeconds(60), run.Cancel.Token).ConfigureAwait(false);
             string kept;

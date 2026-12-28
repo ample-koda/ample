@@ -529,6 +529,8 @@ public sealed class SendSource : IFuseInput, IBranched
     private readonly bool[] inputFloats = [];
     private readonly float[] floatSum = [];
     private bool givesFloat;
+    private readonly SilentPorts? silent;   // the lines of the Playlist that are silent now
+    private SilentSet off = SilentSet.None;   // of the pull before
 
     /// <summary>Initializes a new instance of the <see cref="SendSource"/> class.</summary>
     /// <param name="send">The send block.</param>
@@ -540,6 +542,7 @@ public sealed class SendSource : IFuseInput, IBranched
     /// The build writes a float take for this send (ample 3, <see cref="TakePrecision.MakesFloat(BlockNode, FloatMode)"/>): the sums are float, as <c>SendRenderer.RenderFloat</c>.
     /// </param>
     /// <param name="timing">Where the take of the block sits in the song: its curves are read on that clock; null: nothing moves.</param>
+    /// <param name="silent">The inputs that are silent now (the M and S of the Playlist); null: none ever is.</param>
     public SendSource(
         BlockNode send,
         IReadOnlyDictionary<string, FuseChainVoice> inputs,
@@ -547,7 +550,8 @@ public sealed class SendSource : IFuseInput, IBranched
         int maxFrames = 16384,
         FuseWorkers? workers = null,
         bool floats = false,
-        StreamTiming? timing = null)
+        StreamTiming? timing = null,
+        SilentPorts? silent = null)
     {
         ArgumentNullException.ThrowIfNull(send);
         ArgumentNullException.ThrowIfNull(inputs);
@@ -561,6 +565,8 @@ public sealed class SendSource : IFuseInput, IBranched
         Name = send.Name;
         sends = sendOutput;
         this.timing = timing;
+        this.silent = silent;
+        off = silent?.Now ?? SilentSet.None;
         motion = timing is null || !sendOutput ? null : SendMotion.Of(Value, timing, out _);
         this.inputs = [.. list.Select(l => l.Item1)];
         this.floats = floats;
@@ -607,6 +613,9 @@ public sealed class SendSource : IFuseInput, IBranched
         int from = was.Moves[k] ? motion!.Level(ports[k], at) : was.Inputs[k];
         return (int)(from + ((to - (long)from) * (f + 1L) / n));
     }
+
+    // how much of an input is heard at a frame of a pull in which its line went silent or came back: a ramp, no click
+    private static float Heard(bool was, bool now, int f, int n) => was == now ? (now ? 1f : 0f) : now ? (f + 1f) / n : 1f - ((f + 1f) / n);
 
     // the levels of this pull and the take frame it starts at, before the inputs move on
     private (Levels Was, Levels Now, long Start) Begin(int frames)
@@ -661,6 +670,7 @@ public sealed class SendSource : IFuseInput, IBranched
         Span<float> acc = floatSum.AsSpan(0, n * c);
         acc.Clear();
         (Levels was, Levels now, long start) = Begin(n);
+        SilentSet wasOff = off, nowOff = off = silent?.Now ?? SilentSet.None;   // read once per pull
         for (int k = 0; k < inputs.Length; k++)
         {
             Span<int> s = scratch.AsSpan(0, n * c);
@@ -670,6 +680,8 @@ public sealed class SendSource : IFuseInput, IBranched
             Span<float> asFloat = FloatBits.As(s);
             bool isFloat = inputFloats[k];
             bool still = ReferenceEquals(was, now) && !now.Moves[k];
+            bool wasOn = !wasOff.Has(ports[k]), nowOn = !nowOff.Has(ports[k]);
+            if (!wasOn && !nowOn) continue;   // pulled, so it keeps its place
             float level = now.Inputs[k] / 32768f;
             for (int f = 0; f < n; f++)
             {
@@ -677,6 +689,7 @@ public sealed class SendSource : IFuseInput, IBranched
                 for (int i = f * c; i < (f + 1) * c; i++)
                 {
                     float x = isFloat ? asFloat[i] : s[i] / 32768f;
+                    if (wasOn != nowOn) x *= Heard(wasOn, nowOn, f, n);
                     acc[i] += sends ? x * level : x;
                 }
             }
@@ -700,6 +713,7 @@ public sealed class SendSource : IFuseInput, IBranched
         Span<int> acc = sum.AsSpan(0, n * Channels);
         acc.Clear();
         (Levels was, Levels now, long start) = Begin(n);
+        SilentSet wasOff = off, nowOff = off = silent?.Now ?? SilentSet.None;   // read once per pull
         for (int k = 0; k < inputs.Length; k++)
         {
             Span<int> s = scratch.AsSpan(0, n * Channels);
@@ -707,11 +721,18 @@ public sealed class SendSource : IFuseInput, IBranched
             if (rings[k] is { } ring) ring.Read(s, n);   // W10: rendered ahead on a worker; only copied here
             else inputs[k].Pull(s, n);
             bool still = ReferenceEquals(was, now) && !now.Moves[k];
+            bool wasOn = !wasOff.Has(ports[k]), nowOn = !nowOff.Has(ports[k]);
+            if (!wasOn && !nowOn) continue;   // pulled, so it keeps its place
             int level = now.Inputs[k];
             for (int f = 0; f < n; f++)
             {
                 if (sends && !still) level = LevelAt(was, now, k, start + f, f, n);
-                for (int i = f * Channels; i < (f + 1) * Channels; i++) acc[i] += sends ? (int)((long)s[i] * level >> 15) : s[i];
+                float heard = Heard(wasOn, nowOn, f, n);
+                for (int i = f * Channels; i < (f + 1) * Channels; i++)
+                {
+                    int x = wasOn == nowOn ? s[i] : (int)(s[i] * heard);
+                    acc[i] += sends ? (int)((long)x * level >> 15) : x;
+                }
             }
         }
 
@@ -781,6 +802,9 @@ public sealed class MixSource : IFuseInput, IBranched
     private long lap;   // the lap of the inputs when the target rings on past it (RingOn), else 0
     private long ringTo;   // the target's take length: silence after the lap up to here, then the next lap; 0: none
     private long at;   // the audio thread's frame in the lap and its tail
+    private readonly SilentPorts? silent;   // the lines of the Playlist that are silent now
+    private SilentSet off = SilentSet.None;   // of the pull before
+    private readonly BlockMeter[] meters;   // of each input after its fader: what its strip in the mixer shows
 
     /// <summary>
     /// What a mixer or bus block says now for the ports that play: per input its Q15 gain (0 when it is silent) and scales, or that it follows its curve; and the whole mix. A value that is turned
@@ -797,7 +821,7 @@ public sealed class MixSource : IFuseInput, IBranched
         string[] Words(string? text, string fallback) => (text ?? fallback).Trim('"').Split(' ', StringSplitOptions.RemoveEmptyEntries);
         string[] gainWords = Words(Value("gains"), "0 0 0 0"), pans = Words(Value("pan"), "c"), mutes = Words(Value("mutes"), string.Empty), solos = Words(Value("solos"), string.Empty);
         bool On(string[] list, int k) => k - 1 < list.Length && list[k - 1].Equals("on", StringComparison.OrdinalIgnoreCase);
-        bool anySolo = Enumerable.Range(1, 16).Any(k => On(solos, k));
+        bool anySolo = Enumerable.Range(1, MixChannels.SoloTop(ports.Length == 0 ? 0 : ports.Max())).Any(k => On(solos, k));
         bool Silent(int k) => On(mutes, k) || (anySolo && !On(solos, k));
         bool Curve(string kind, int k) => MixCurves.IsCurve(MixChannels.Own(Value, kind, k));
         int[] each = [.. ports.Select(k => Silent(k)
@@ -839,12 +863,17 @@ public sealed class MixSource : IFuseInput, IBranched
     private long WholeAt(Levels at, long sample) => at.WholeMoves ? motion!.Whole(sample, at.StillGain, at.StillFader) : at.Bus;
 
     // an input at a take frame: what holds now, or on the way to it from what held before the turn
-    private (long Gain, long Left, long Right) At(Levels was, Levels now, int k, long frame, int f, int n)
+    private (long Gain, long Left, long Right) At(Levels was, Levels now, int k, long frame, int f, int n, bool wasOn, bool nowOn)
     {
         long at = Sample(frame);
-        (long gain, long left, long right) = (GainAt(now, k, at), LeftAt(now, k, at), RightAt(now, k, at));
-        return ReferenceEquals(was, now) ? (gain, left, right) : (Ramp(GainAt(was, k, at), gain, f, n), Ramp(LeftAt(was, k, at), left, f, n), Ramp(RightAt(was, k, at), right, f, n));
+        (long gain, long left, long right) = (nowOn ? GainAt(now, k, at) : 0, LeftAt(now, k, at), RightAt(now, k, at));
+        return ReferenceEquals(was, now) && wasOn == nowOn
+            ? (gain, left, right)
+            : (Ramp(wasOn ? GainAt(was, k, at) : 0, gain, f, n), Ramp(LeftAt(was, k, at), left, f, n), Ramp(RightAt(was, k, at), right, f, n));
     }
+
+    // whether the line of an input is heard, before and in this pull
+    private bool On(SilentSet silentThen, int k) => !silentThen.Has(ports[k]);
 
     private long Bus(Levels was, Levels now, long frame, int f, int n)
     {
@@ -898,12 +927,13 @@ public sealed class MixSource : IFuseInput, IBranched
 
     /// <summary>Initializes a new instance of the <see cref="MixSource"/> class.</summary>
     /// <param name="mixer">The mixer or bus block (its gains, pans, mutes, solos, channels, and a bus's gain and mute).</param>
-    /// <param name="inputs">The chain of each input, by its port (in1 to in16).</param>
+    /// <param name="inputs">The chain of each input, by its port (in1 up to in512).</param>
     /// <param name="maxFrames">The largest pull.</param>
     /// <param name="workers">The pool that renders the heavy inputs ahead (W10), or null: every input is pulled here.</param>
     /// <param name="floatTakes">The song asks for float takes (<c>takes float</c>): a mixer or bus sums in float (<see cref="FloatTake.Makes(string, bool, FloatMode)"/>).</param>
     /// <param name="timing">Where the take of the block sits in the song: its curves are read on that clock; null: nothing moves.</param>
     /// <param name="turnsPans">Whether a pan that is turned is heard: false for a tree that gives one side for both, where only a new tree can place an input.</param>
+    /// <param name="silent">The inputs that are silent now (the M and S of the Playlist); null: none ever is.</param>
     public MixSource(
         BlockNode mixer,
         IReadOnlyDictionary<string, FuseChainVoice> inputs,
@@ -911,20 +941,24 @@ public sealed class MixSource : IFuseInput, IBranched
         FuseWorkers? workers = null,
         bool floatTakes = false,
         StreamTiming? timing = null,
-        bool turnsPans = true)
+        bool turnsPans = true,
+        SilentPorts? silent = null)
     {
         ArgumentNullException.ThrowIfNull(mixer);
         ArgumentNullException.ThrowIfNull(inputs);
         string? Value(string name) => mixer.Parameters.FirstOrDefault(p => p.Name == name)?.Value;
         List<(FuseChainVoice, int)> list = [];
-        for (int k = 1; k <= 16; k++)
+        int top = MixChannels.Top(mixer);   // the inputs that exist: 16, or more when the block has more
+        for (int k = 1; k <= top; k++)
         {
             if (inputs.TryGetValue("in" + k, out FuseChainVoice? voice)) list.Add((voice, k));
         }
 
         this.timing = timing;
         this.turnsPans = turnsPans;
-        motion = timing is null ? null : MixMotion.Of(mixer.Type, Value, timing, out _);   // what it cannot follow never comes here (FuseChain.MixInputs plays the take)
+        this.silent = silent;
+        off = silent?.Now ?? SilentSet.None;
+        motion = timing is null ? null : MixMotion.Of(mixer.Type, Value, timing, out _, top);   // what it cannot follow never comes here (FuseChain.MixInputs plays the take)
         this.inputs = [.. list.Select(l => l.Item1)];
         floats = FloatTake.Makes(mixer.Type, false, floatTakes);
         if (floats)
@@ -933,9 +967,10 @@ public sealed class MixSource : IFuseInput, IBranched
             floatSum = new double[maxFrames * (this.inputs.Length > 0 ? this.inputs[0].Channels : 2)];
         }
 
-        rings = [.. this.inputs.Select(v => FuseBranch.For(v, workers))];
+        rings = [.. this.inputs.Select(v => FuseBranch.For(v, workers, this.inputs.Length))];
         Name = mixer.Name;
         ports = [.. list.Select(l => l.Item2)];
+        meters = [.. ports.Select(_ => new BlockMeter())];   // made with the sum: the audio thread only writes its peaks
         levels = LevelsOf(mixer.Type, Value);
         first = levels;
         mono = Value("channels")?.Trim().Trim('"') == "mono";
@@ -980,8 +1015,8 @@ public sealed class MixSource : IFuseInput, IBranched
     /// <inheritdoc/>
     public bool GiveFloat() => givesFloat = floats;
 
-    /// <summary>Gets the lap of the sum: the target's take length when it rings on past the inputs (<see cref="RingOn"/>), else the first input's lap.</summary>
-    public long LoopFrames => ringTo > 0 ? ringTo : inputs.Length > 0 ? inputs[0].LoopFrames : 0;
+    /// <summary>Gets the lap of the sum: the target's take length when it rings on past the inputs (<see cref="RingOn"/>), else the longest lap of its inputs.</summary>
+    public long LoopFrames => ringTo > 0 ? ringTo : FuseChainVoice.LongestLap(inputs);
 
     /// <summary>
     /// The sum under a target whose take is longer than the inputs' lap (Z99 for a sum: the master's tail with <c>tail on</c>, made over the song and the tail
@@ -992,7 +1027,7 @@ public sealed class MixSource : IFuseInput, IBranched
     /// <returns>True when the sum rings on.</returns>
     public bool RingOn(long targetFrames)
     {
-        long own = inputs.Length > 0 ? inputs[0].LoopFrames : 0;
+        long own = FuseChainVoice.LongestLap(inputs);
         if (own <= 0 || targetFrames <= own) return false;
         lap = own;
         ringTo = targetFrames;
@@ -1020,32 +1055,59 @@ public sealed class MixSource : IFuseInput, IBranched
         acc.Clear();
         Levels was = levels, now = Interlocked.Exchange(ref turned, null) ?? was;
         levels = now;
+        SilentSet wasOff = off, nowOff = off = silent?.Now ?? SilentSet.None;   // read once per pull
         long start = Here();   // before the inputs move on
         expected = start + n;
         for (int k = 0; k < inputs.Length; k++)
         {
             Span<int> s = scratch.AsSpan(0, n * c);
             s.Clear();
-            if (rings[k] is { } ring) ring.Read(s, n);
+            if (rings[k] is { } ring) ring.ReadQuietly(s, n);
             else inputs[k].Pull(s, n);
             Span<float> asFloat = FloatBits.As(s);
             bool isFloat = inputFloats[k];
-            bool still = ReferenceEquals(was, now) && !now.LevelMoves[k] && !now.PanMoves[k];
+            bool wasOn = On(wasOff, k), nowOn = On(nowOff, k);
+            if (!wasOn && !nowOn)
+            {
+                Metered(k, n, 0, 0);
+                continue;   // pulled, so it keeps its place
+            }
+
+            bool still = ReferenceEquals(was, now) && wasOn == nowOn && !now.LevelMoves[k] && !now.PanMoves[k];
+            float peakIn = 0, peak = 0;
+            double fader = now.Inputs[k] / 32768.0;
             double leftFactor = (double)now.Lefts[k] * now.Inputs[k] / (32768.0 * 32768.0), rightFactor = (double)now.Rights[k] * now.Inputs[k] / (32768.0 * 32768.0);
+            if (still && c == 2)
+            {
+                if (!isFloat) FloatBits.Widen(s);   // sample / 32768, exact
+                LineSum.AddStereo(acc, asFloat, leftFactor, rightFactor);
+                peakIn = LineSum.Peak(asFloat);
+                Metered(k, n, peakIn, (float)(peakIn * fader));
+                continue;
+            }
+
             for (int f = 0; f < n; f++)
             {
                 if (!still)
                 {
-                    (long gain, long left, long right) = At(was, now, k, start + f, f, n);
+                    (long gain, long left, long right) = At(was, now, k, start + f, f, n, wasOn, nowOn);
                     leftFactor = (double)left * gain / (32768.0 * 32768.0);
                     rightFactor = (double)right * gain / (32768.0 * 32768.0);
+                    fader = gain / 32768.0;
                 }
 
+                float high = isFloat ? Math.Abs(asFloat[f * c]) : Math.Abs((long)s[f * c]) / 32768f;
+                if (c > 1) high = Math.Max(high, isFloat ? Math.Abs(asFloat[(f * c) + 1]) : Math.Abs((long)s[(f * c) + 1]) / 32768f);
+                if (high > peakIn) peakIn = high;
+                if (high * fader > peak) peak = (float)(high * fader);
                 acc[f * c] += (isFloat ? asFloat[f * c] : s[f * c] / 32768f) * leftFactor;
                 if (c > 1) acc[(f * c) + 1] += (isFloat ? asFloat[(f * c) + 1] : s[(f * c) + 1] / 32768f) * rightFactor;
             }
+
+            Metered(k, n, peakIn, peak);
         }
 
+        AskRings();
         Span<float> output = FloatBits.As(into);
         for (int f = 0; f < n; f++)
         {
@@ -1076,6 +1138,7 @@ public sealed class MixSource : IFuseInput, IBranched
         {
             int quiet = Math.Min(room, scratch.Length / Channels);
             into[..(quiet * Channels)].Clear();   // the tail: the inputs wait at the start of their next lap (0 is also 0.0f)
+            for (int k = 0; k < meters.Length; k++) Metered(k, quiet, 0, 0);
             Moved(quiet);
             return quiet;
         }
@@ -1085,6 +1148,18 @@ public sealed class MixSource : IFuseInput, IBranched
         return got;
     }
 
+    // one call to the workers per pull, and one more when a ring has a worker of its own kind (a live instrument) and another does not
+    private void AskRings()
+    {
+        bool background = false, interactive = false;
+        for (int k = 0; k < rings.Length && !(background && interactive); k++)
+        {
+            if (rings[k] is not { } ring || (ring.Interactive ? interactive : background) || !ring.AskForMore()) continue;
+            if (ring.Interactive) interactive = true;
+            else background = true;
+        }
+    }
+
     private int PullInts(Span<int> into, int frames)
     {
         int n = Math.Min(frames, scratch.Length / Channels), c = Channels;
@@ -1092,24 +1167,39 @@ public sealed class MixSource : IFuseInput, IBranched
         acc.Clear();
         Levels was = levels, now = Interlocked.Exchange(ref turned, null) ?? was;
         levels = now;
+        SilentSet wasOff = off, nowOff = off = silent?.Now ?? SilentSet.None;   // read once per pull
         long start = Here();   // before the inputs move on
         expected = start + n;
         for (int k = 0; k < inputs.Length; k++)
         {
             Span<int> s = scratch.AsSpan(0, n * c);
             s.Clear();
-            if (rings[k] is { } ring) ring.Read(s, n);   // W10: rendered ahead on a worker; an empty ring is silence and a miss
+            if (rings[k] is { } ring) ring.ReadQuietly(s, n);   // W10: rendered ahead on a worker; an empty ring is silence and a miss
             else inputs[k].Pull(s, n);   // an input that cannot give its frames in time adds silence
-            bool still = ReferenceEquals(was, now) && !now.LevelMoves[k] && !now.PanMoves[k];
+            bool wasOn = On(wasOff, k), nowOn = On(nowOff, k);
+            if (!wasOn && !nowOn)
+            {
+                Metered(k, n, 0, 0);
+                continue;   // pulled, so it keeps its place
+            }
+
+            long peakIn = 0, peak = 0;
+            bool still = ReferenceEquals(was, now) && wasOn == nowOn && !now.LevelMoves[k] && !now.PanMoves[k];
             (long gain, long left, long right) = (now.Inputs[k], now.Lefts[k], now.Rights[k]);
             for (int f = 0; f < n; f++)
             {
-                if (!still) (gain, left, right) = At(was, now, k, start + f, f, n);
+                if (!still) (gain, left, right) = At(was, now, k, start + f, f, n, wasOn, nowOn);
+                long high = Math.Max(Math.Abs((long)s[f * c]), c > 1 ? Math.Abs((long)s[(f * c) + 1]) : 0);
+                if (high > peakIn) peakIn = high;
+                if (high * gain > peak) peak = high * gain;
                 acc[f * c] += (long)PanTable.Apply(s[f * c], (int)left) * gain / 32768;
                 if (c > 1) acc[(f * c) + 1] += (long)PanTable.Apply(s[(f * c) + 1], (int)right) * gain / 32768;
             }
+
+            Metered(k, n, peakIn / 32768f, peak / (32768f * 32768f));
         }
 
+        AskRings();
         for (int f = 0; f < n; f++)
         {
             long busGain = Bus(was, now, start + f, f, n);
@@ -1162,4 +1252,29 @@ public sealed class MixSource : IFuseInput, IBranched
 
     /// <summary>Gets the chains of the inputs.</summary>
     public IReadOnlyList<FuseChainVoice> Voices => inputs;
+
+    /// <summary>
+    /// Gets the meter of each input that plays: the highest side after its fader, before its pan, as the strip of a song that was built shows it (<see cref="LaneLevels"/>).
+    /// </summary>
+    internal IReadOnlyList<(string Key, BlockMeter Meter)> Lanes => [.. ports.Select((port, k) => (LaneKey(Name, port - 1), meters[k]))];
+
+    /// <summary>The name a strip has among the meters of a tree; no block can have it.</summary>
+    /// <param name="mixer">The mixer or bus.</param>
+    /// <param name="lane">Its input, 0 for audio1.</param>
+    /// <returns>The key.</returns>
+    internal static string LaneKey(string mixer, int lane) => string.Create(System.Globalization.CultureInfo.InvariantCulture, $"{mixer} -> {lane}");
+
+    /// <summary>Says which chain this sum is the bottom of: its meters show what is heard of it.</summary>
+    /// <param name="chain">The chain.</param>
+    internal void MeteredBy(FuseChainVoice chain)
+    {
+        foreach (BlockMeter meter in meters) meter.Chain = chain;
+    }
+
+    // the thread that pulls: only numbers, nothing is made and nothing waits
+    private void Metered(int k, int frames, float peakIn, float peak)
+    {
+        meters[k].Spent(0, frames);
+        meters[k].Set(peakIn, peak);
+    }
 }

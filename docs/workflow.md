@@ -11,6 +11,8 @@ A workflow gives a group of settings their first value. You can change each sett
 - AMPLE Studio for Windows: the AMPLE menu, **Workflow**, or Settings, **Workflow**.
 - A project can set a workflow in its project settings. Switch off **Projects may choose the workflow** to use your own in every project.
 
+In the Windows Studio, a setting with your own value says so in Settings, with a button to use the workflow's value again.
+
 Shortcut keys you changed yourself stay the same. If you already used the second key profile of the Windows Studio, you keep those keys. Your other settings are those of AMPLE.
 
 ## What differs

@@ -52,16 +52,24 @@ public static class CurveBars
 
     private static bool OnSongTime(AmpleDocument document, BlockNode block, HashSet<string> seen)
     {
-        if (block.Type is "mixer" or "bus" or "master") return true;
-        if (!seen.Add(block.Name) || EffectWindow.Of(block, document.Blocks, AmpleVersions.Of(document.Project)) is not null) return false;
-        return Feeding(document, block, "in", "render_in") is { } parent && OnSongTime(document, parent, seen);
+        for (BlockNode? at = block; at is not null; at = Feeding(document, at, "in", "render_in"))
+        {
+            if (at.Type is "mixer" or "bus" or "master") return true;
+            if (!seen.Add(at.Name) || EffectWindow.Of(at, document.Blocks, AmpleVersions.Of(document.Project)) is not null) return false;
+        }
+
+        return false;
     }
 
     private static int Origin(AmpleDocument document, BlockNode block, HashSet<string> seen)
     {
-        if (block.Type is "mixer" or "bus" or "master" || !seen.Add(block.Name)) return 1;
-        if (block.Parts.Count > 0) return block.Parts.Min(p => p.At);
-        return Feeding(document, block, "in", "render_in", "notes") is { } parent ? Origin(document, parent, seen) : 1;
+        for (BlockNode? at = block; at is not null; at = Feeding(document, at, "in", "render_in", "notes"))
+        {
+            if (at.Type is "mixer" or "bus" or "master" || !seen.Add(at.Name)) return 1;
+            if (at.Parts.Count > 0) return at.Parts.Min(p => p.At);
+        }
+
+        return 1;
     }
 
     private static BlockNode? Feeding(AmpleDocument document, BlockNode block, params string[] inputs)

@@ -16,7 +16,10 @@ namespace Ample.Language;
 /// </summary>
 public static partial class ClipRepeats
 {
-    private static readonly HashSet<string> NoteSettings = new(StringComparer.Ordinal) { "notes", "melody", "chords", "melody-lengths", "loop", LoopCount.Parameter, "bars", ClipPlaces.Parameter };
+    private static readonly HashSet<string> NoteSettings = new(StringComparer.Ordinal)
+    {
+        "notes", "melody", "chords", "melody-lengths", "loop", LoopCount.Parameter, HelperBars.Parameter, "bars", ClipPlaces.Parameter,
+    };
 
     /// <summary>Plays the bars of a part of a block again on other bars.</summary>
     /// <param name="text">The song.</param>
@@ -56,7 +59,10 @@ public static partial class ClipRepeats
         if (part < 0 || part >= parts.Count) return SongEditResult.Refuse(string.Create(CultureInfo.InvariantCulture, $"{block} has no part {part + 1}."));
         int length = bars ?? parts[part].Length;
         if (!ClipEdits.Fits(at, length)) return SongEditResult.Refuse($"A clip starts at bar 1 or later and ends by bar {ClipEdits.LastBar}.");
-        if (ClipEdits.Overlaps(parts, at, length))
+        // a sound file that begins again in every clip: the copy may lie over a part of the clip beside it, and one flows into the other
+        bool flows = restart && placed.Type == "import-audio" && (ClipPlaces.Restarts(placed) || placed.Parts.Count == 1)
+            && ClipPlaces.InTurn(parts.Append(new Part(at, length, string.Empty)).Select(p => ((double)p.At, (double)p.At + p.Length)));
+        if (!flows && ClipEdits.Overlaps(parts, at, length))
         {
             return placed.Parts.Count > 0
                 ? ClipEdits.Taken(placed, at, length)
@@ -306,7 +312,7 @@ public static partial class ClipRepeats
     // a block that makes its own sound: its pattern begins again on that bar, or it gets a copy of the block on a lane of its own
     private static SongEditResult Sound(EditSteps steps, BlockNode node, int at, Copy copy, List<Part> parts, bool restart)
     {
-        // a sequencer and a tracker have a timeline of their own, and the word that begins it again
+        // a sequencer, a tracker and a sound file have a timeline of their own, and the word that begins it again
         bool on = ClipPlaces.Restarts(node);
         if (restart && File(steps, node) is { } file)
         {
@@ -326,12 +332,12 @@ public static partial class ClipRepeats
 
         // a drum song, or a grid of several bars, that does not begin again there by itself
         bool song = node.Type == "drums" && !node.Parameters.Any(Curved) && !Begins(steps.Doc, node, copy);
-        if (restart && (song || node.Type is "sequencer" or "tracker") && node.Parts.Count > 0 && (on || (node.Parts.Count == 1 && copy.From == 0)))
+        if (restart && (song || node.Type is "sequencer" or "tracker" or "import-audio") && node.Parts.Count > 0 && (on || (node.Parts.Count == 1 && copy.From == 0)))
         {
             List<Part> all = [.. parts];
             for (int bar = 0; bar < copy.Bars; bar += copy.Length) all.Add(new Part(at + bar, Math.Min(copy.Length, copy.Bars - bar), string.Empty));
             steps.Do(d => Edits.SetParts(d, node.Name, ClipEdits.Sorted(all)));
-            if (!on) steps.Do(d => Edits.SetParameter(d, node.Name, ClipPlaces.Parameter, ClipPlaces.Restart));
+            if (!on) Restart(steps, node);
             SongEditResult again = steps.Result(Chosen(steps, node.Name, at));
             return again.Ok ? again with { Summary = $"{Bars(at, copy.Bars)} play {node.Name} from its beginning: a change in it is heard in every clip." } : again;
         }
@@ -351,6 +357,28 @@ public static partial class ClipRepeats
         string root = copies[0];
         SongEditResult made = steps.Result(new SongSelection("clip", [root], 0));
         return made.Ok ? made with { Summary = $"{Bars(at, copy.Bars)} play {root}, a copy of {node.Name}: a change in {node.Name} does not change it." } : made;
+    }
+
+    // the word that begins again; a sound file of ample 3 whose offset the word would turn round keeps it with the old word (FileStart)
+    private static void Restart(EditSteps steps, BlockNode node)
+    {
+        if (FileStart.Types.Contains(node.Type) && FileStart.MovesWithRestart(node, AmpleVersions.Of(steps.Doc.Project)))
+            steps.Do(d => Edits.SetParameter(d, node.Name, FileStart.Parameter, FileStart.Legacy));
+        steps.Do(d => Edits.SetParameter(d, node.Name, ClipPlaces.Parameter, ClipPlaces.Restart));
+    }
+
+    /// <summary>Lets a sound file begin again at every clip that is there; its first clip sounds as before.</summary>
+    /// <param name="text">The song.</param>
+    /// <param name="context">The language data and the parser.</param>
+    /// <param name="block">The block that plays the file.</param>
+    /// <returns>The result.</returns>
+    public static SongEditResult RestartFile(string text, SongEditContext context, string block)
+    {
+        EditSteps steps = new(text, context);
+        if (steps.Doc.Blocks.FirstOrDefault(b => b.Name == block) is not { } node) return ClipEdits.NoBlock(block);
+        if (!FileStart.Types.Contains(node.Type)) return SongEditResult.Refuse($"{block} plays no sound file.");
+        Restart(steps, node);
+        return steps.Result();
     }
 
     // the MIDI file that only this block plays, or the block itself when it is one; null when there is none or another block hears it too
@@ -521,6 +549,7 @@ public static partial class ClipRepeats
     private static string? Sung(string melody, Copy copy, double beatsPerBar, bool legacy)
     {
         string[] words = melody.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        if (words.Any(w => ClipShorthand.WordKind(w) is ClipShorthand.MelodyWordKind.BarLine or ClipShorthand.MelodyWordKind.Unknown)) return null;
         if (words.Any(w => w is "<" or ">" || ClipShorthand.DynamicMarkers.ContainsKey(w.ToLowerInvariant()))) return null;
         double beats = ClipShorthand.MelodyBeats(melody, legacy);
         if (copy.From != 0 || beats > copy.Length * beatsPerBar || copy.Bars % copy.Length != 0) return null;

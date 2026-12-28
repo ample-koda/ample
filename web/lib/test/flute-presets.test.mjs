@@ -2,6 +2,7 @@
 // first 16 hex digits of the SHA-256 of the 16-bit samples, seed 7), and every preset in tune note by note from C4 to C6 (within 10 cents).
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { sameSamples } from './sample-compare.mjs';
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { blockText, withTuning } from '../physical-stream.mjs';
@@ -15,7 +16,10 @@ const RATE = 44100, BAR = 2 * RATE;
 const template = JSON.parse(readFileSync(new URL('../../../spec/templates/physical.json', import.meta.url), 'utf8'));
 const defaults = Object.fromEntries(template.parameters.map((p) => [p.name, String(p.default ?? '')]));
 const OPTIONS = 'jet 150 %|jet-reflection 30 %|end-reflection 70 %|breath-sustain 60 %|legato on|voices 1|glide 20 ms|breath-attack 30 ms|noise-delay 50 ms|noise-fade 200 ms';
-const PINS = { 'preset velvet': 'da83a17a472f005b', 'preset velvet-pure': '823bdedbed449872', 'preset crystal': 'd25d86b855ecf4ab', [OPTIONS]: '79c1fb973b119524' };
+const PINS = {
+  'preset velvet|high-notes ample-legacy-v0.3.2': 'da83a17a472f005b', 'preset velvet-pure|high-notes ample-legacy-v0.3.2': '823bdedbed449872',
+  'preset crystal': 'd25d86b855ecf4ab', [OPTIONS]: '79c1fb973b119524',
+};
 
 // touching notes (bar:beat:beats:pitch:velocity), rendered through the block's player as the build does
 function render(lines, pitches, beats = 1) {
@@ -106,5 +110,23 @@ test('an option at its STK value overrides a preset, and leaves the flute alone 
     assert.ok(same(written, melody(flute({ preset: 'velvet' }), set)), `${name} ${value}: not the setter's samples`);
     assert.ok(!same(written, melody(flute({ preset: 'velvet' }))), `${name} ${value}: the preset's samples`);
     assert.ok(same(melody(flute({ [name]: value })), melody(flute({}))), `${name} ${value}: changes the flute without a preset`);
+  }
+});
+
+test('a velvet flute holds the tone of its high notes from ample 4 on', () => {
+  // how much of a held note is its tone: the normalized autocorrelation at one period, in the last half second of a note of two seconds
+  const toneOf = (lines, pitch) => {
+    const x = render(lines, [pitch], 4), from = Math.round(1.4 * RATE), W = Math.round(0.4 * RATE), L0 = RATE / (440 * 2 ** ((pitch - 69) / 12));
+    let best = 0;
+    for (let L = Math.floor(L0) - 1; L <= Math.ceil(L0) + 1; L++) {
+      let ac = 0, e = 0;
+      for (let i = 0; i + L < W; i++) { ac += x[from + i] * x[from + i + L]; e += x[from + i] ** 2 + x[from + i + L] ** 2; }
+      best = Math.max(best, 2 * ac / (e + 1e-20));
+    }
+    return best;
+  };
+  for (const preset of ['velvet', 'velvet-pure']) {
+    for (const pitch of [84, 86, 88]) assert.ok(toneOf(`preset ${preset}`, pitch) > 0.8, `${preset} ${pitch}: ${toneOf(`preset ${preset}`, pitch)}`);
+    sameSamples(render(`preset ${preset}`, [72, 79]), render(`preset ${preset}|high-notes ample-legacy-v0.3.2`, [72, 79]), 'up to g5 the two readings are one');
   }
 });

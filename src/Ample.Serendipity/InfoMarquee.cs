@@ -118,7 +118,7 @@ public sealed class MarqueeMachine
 
 /// <summary>
 /// One line of text in a clipping host: a line that is too wide scrolls to its end and back (<see cref="MarqueeMachine"/>), with a 12 px fade on the side
-/// where text is hidden. The frame callback runs only while the text overflows. With animations off in Windows the text stays put with an ellipsis.
+/// where text is hidden. The frame callback runs only while the text overflows in a window. With animations off in Windows the text stays put with an ellipsis.
 /// </summary>
 public sealed class InfoMarquee : Border
 {
@@ -129,6 +129,7 @@ public sealed class InfoMarquee : Border
     private bool running;
     private long lastTicks;
     private double overflow;
+    private double room;   // the width of the last arrange: ActualWidth still has the one before it there
     private (bool Left, bool Right, double Width) fade = (false, false, -1);
 
     /// <summary>Initializes a new instance of the <see cref="InfoMarquee"/> class.</summary>
@@ -137,6 +138,7 @@ public sealed class InfoMarquee : Border
         text.RenderTransform = move;
         Child = text;
         ClipToBounds = true;   // the text box is as tall as its line plus padding, so no descender is cut; only the sides clip
+        Loaded += (_, _) => Update();
         Unloaded += (_, _) => Stop();
     }
 
@@ -175,22 +177,36 @@ public sealed class InfoMarquee : Border
         return formatted.WidthIncludingTrailingWhitespace;
     }
 
+    /// <summary>Gets or sets whether the text scrolls; null follows the animations of Windows. A test sets it.</summary>
+    internal bool? Moves { get; set; }
+
+    private bool StandsStill => !(Moves ?? SystemParameters.ClientAreaAnimation);
+
+    /// <inheritdoc/>
+    protected override Size MeasureOverride(Size constraint)
+    {
+        text.Measure(StandsStill ? constraint : new Size(double.PositiveInfinity, constraint.Height));
+        return new Size(Math.Min(text.DesiredSize.Width, constraint.Width), text.DesiredSize.Height);
+    }
+
     /// <inheritdoc/>
     protected override Size ArrangeOverride(Size finalSize)
     {
-        Size size = base.ArrangeOverride(finalSize);
+        // the text gets its whole width: in a smaller place WPF cuts it there, and the cut moves along with the text, so its end never came into view
+        text.Arrange(new Rect(0, 0, StandsStill ? finalSize.Width : Math.Max(finalSize.Width, text.DesiredSize.Width), finalSize.Height));
+        room = finalSize.Width;
         Update();
-        return size;
+        return finalSize;
     }
 
     private void Update()
     {
-        bool still = !SystemParameters.ClientAreaAnimation;
+        bool still = StandsStill;
         text.TextTrimming = still ? TextTrimming.CharacterEllipsis : TextTrimming.None;
-        overflow = still || ActualWidth <= 0 ? 0 : Math.Max(0, TextWidth() - ActualWidth);
+        overflow = still || room <= 0 ? 0 : Math.Max(0, Math.Ceiling(TextWidth()) - room);
         if (overflow > 0.5)
         {
-            if (!running)
+            if (!running && IsLoaded)   // laid out without a window it would follow the frames for good: nothing unloads it
             {
                 running = true;
                 lastTicks = System.Diagnostics.Stopwatch.GetTimestamp();
@@ -218,28 +234,35 @@ public sealed class InfoMarquee : Border
         long now = System.Diagnostics.Stopwatch.GetTimestamp();
         double ms = System.Diagnostics.Stopwatch.GetElapsedTime(lastTicks, now).TotalMilliseconds;
         lastTicks = now;
-        machine.Advance(Math.Min(ms, 100), overflow);
+        Step(Math.Min(ms, 100));
+    }
+
+    /// <summary>Moves the text on.</summary>
+    /// <param name="ms">The milliseconds.</param>
+    internal void Step(double ms)
+    {
+        machine.Advance(ms, overflow);
         move.X = -machine.Offset;
         Fade(machine.Offset > 0.5, machine.Offset < overflow - 0.5);
     }
 
     private void Fade(bool left, bool right)
     {
-        if (fade == (left, right, ActualWidth)) return;
-        fade = (left, right, ActualWidth);
-        if (!left && !right || ActualWidth <= 2 * FadeWidth)
+        if (fade == (left, right, room)) return;
+        fade = (left, right, room);
+        if (!left && !right || room <= 2 * FadeWidth)
         {
             OpacityMask = null;
             return;
         }
 
-        double edge = FadeWidth / ActualWidth;
+        double edge = FadeWidth / room;
         GradientStopCollection stops = [];
         stops.Add(new GradientStop(left ? Colors.Transparent : Colors.Black, 0));
         stops.Add(new GradientStop(Colors.Black, left ? edge : 0));
         stops.Add(new GradientStop(Colors.Black, right ? 1 - edge : 1));
         stops.Add(new GradientStop(right ? Colors.Transparent : Colors.Black, 1));
-        LinearGradientBrush mask = new(stops, new Point(0, 0), new Point(1, 0));
+        LinearGradientBrush mask = new(stops, new Point(0, 0), new Point(room, 0)) { MappingMode = BrushMappingMode.Absolute };   // over the box, not over the part of the text that is in it
         mask.Freeze();
         OpacityMask = mask;
     }

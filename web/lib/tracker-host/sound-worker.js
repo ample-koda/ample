@@ -8,6 +8,8 @@ import { ModuleUnpacker } from './module-pack.mjs';
 import { TrackerMusicMaker } from './music.mjs';
 import { INFO, prepareTracker } from './prepared.mjs';
 import { openPlan } from './open-plan.mjs';
+import { plansOf } from './run.mjs';
+import { openClock } from './song-time.mjs';
 import { PIECE, STEP_TICKS, TrackerLoopEngine, TrackerSoundEngine } from './sound-engine.mjs';
 import { planOfWalk, plugChaseOf, samenessKnown } from './walked.mjs';
 
@@ -136,7 +138,7 @@ class EditorSource extends Source {
   /** The text changed: what plays goes over to the new music, the keys play the new instruments. */
   state = null;
   take(v, state) {
-    this.state = { v, loaded: this.loaded(state), block: state.block, clock: state.clock };
+    this.state = { v, loaded: this.loaded(state), block: state.block, clock: openClock(state.clock) };
     const on = this.what && (this.opening || (this.engine.playing && !(this.what.rows > 0)));   // a row by itself is not changed while it plays
     const { module } = this.state.loaded;
     if (on && (this.what.pattern >= module.patterns.length || (this.what.pattern < 0 && Math.max(0, this.what.sequence) >= module.sequences.length))) this.stop();
@@ -237,7 +239,7 @@ class ChainSource extends Source {
   get warming() { return this.engine?.underway === true; }
   warm() { this.engine.warm(WARM); }
 
-  #own(v, state) { this.state = { ...state, v, loaded: this.loaded(state) }; return this.state; }
+  #own(v, state) { this.state = { ...state, clock: openClock(state.clock), v, loaded: this.loaded(state) }; return this.state; }
 
   begin(v, state, loop, at, now) {
     if (this.asked) this.asked.off = true;
@@ -247,7 +249,7 @@ class ChainSource extends Source {
     this.engine = new TrackerLoopEngine(this.rate, this.prepare(this.opened, openPlan), this.outputs, loop, at);
     if (now > at) this.engine.goTo(now);
     this.warm();
-    if (this.engine.prepared.plan.open) this.ask({ chain: true });
+    if (plansOf(this.engine.prepared).some((plan) => plan.open)) this.ask({ chain: true });
   }
 
   take(v, state) {
@@ -261,18 +263,20 @@ class ChainSource extends Source {
     } else this.ask({ chain: true });
   }
 
-  answered(asked, { walk, failed }) {
+  // walks: one for each plan of the block, in the order prepareTracker makes them
+  answered(asked, { walks, failed }) {
     if (asked.off || !this.engine) return;
     if (failed) throw new Error(failed);
-    const { plan } = this.engine.prepared;
     if (asked.state === this.opened) {
-      if (!plan.open) return;
-      plan.open.settle(settled(walk), walk.rows);
+      const plans = plansOf(this.engine.prepared);
+      if (!plans.some((plan) => plan.open)) return;
+      plans.forEach((plan, i) => plan.open?.settle(settled(walks[i]), walks[i].rows));
       this.engine.planGrew();
-      this.#say(plan.issues.filter((i) => i.severity !== INFO).map((i) => `${i.message} (${i.code})`));
+      this.#say(plans[0].issues.filter((i) => i.severity !== INFO).map((i) => `${i.message} (${i.code})`));
       return;
     }
-    this.engine.change(this.prepare(asked.state, (module, options, limits) => planOfWalk(module, options, limits, walk)));
+    let made = 0;
+    this.engine.change(this.prepare(asked.state, (module, options, limits) => planOfWalk(module, options, limits, walks[made++])));
   }
 
   move({ from, length, at, position }) { this.send({ cut: at }); this.engine.moveLoop(from, length, at, position); }

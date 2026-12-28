@@ -4,6 +4,8 @@
 
 export const MAX_DEPTH = 8;
 const HEADER = /^([A-Za-z][\w-]*)(?:[ \t]+([A-Za-z0-9][\w.-]*))?[ \t]*\{/;
+const HEADER_AT = new RegExp(HEADER.source.slice(1), 'y');   // the same at a place in a line, without a copy of the rest of it
+const headerAt = (t, column) => { HEADER_AT.lastIndex = column; return HEADER_AT.exec(t); };
 const isSpace = (c) => c === ' ' || c === '\t';
 // a ; followed by a space, a tab, } or the end of the line ends an option (as it ends a statement of a block); 60:100;tie=1 keeps its ;
 const endsItem = (t, i) => t[i] === ';' && (i + 1 >= t.length || isSpace(t[i + 1]) || t[i + 1] === '}' || t[i + 1] === ';');
@@ -22,7 +24,31 @@ export function readSection(lines, line, column, parent = '') {
   const peek = () => (end() || at.column >= text().length ? '\n' : text()[at.column]);
   const nextLine = () => { at.line++; at.column = 0; };
 
-  const item = (node) => {
+  const notClosed = (node) => {
+    problems.push({ line: node.line, column: node.column, id: 'not-closed', message: `the section ${node.path} is not closed with }` });
+    node.closeLine = at.line - 1;
+    node.closeColumn = 0;
+    return node;
+  };
+
+  // from just after the { of a section to just after its }, by counting braces; text in quotes (to the end of its line) and comments do not count
+  const skipToClose = (node) => {
+    for (let open = 1; !end(); nextLine()) {
+      const t = text();
+      let quoted = false;
+      for (let i = at.column; i < t.length; i++) {
+        const c = t[i];
+        if (c === '"') quoted = !quoted;
+        else if (quoted) continue;
+        else if (c === '#' && (i === 0 || isSpace(t[i - 1]))) break;
+        else if (c === '{') open++;
+        else if (c === '}' && --open === 0) { node.closeLine = at.line; node.closeColumn = i; at.column = i + 1; return node; }
+      }
+    }
+    return notClosed(node);
+  };
+
+  const item = (node, options) => {
     const t = text(), start = at.column;
     let i = start;
     while (i < t.length && /[A-Za-z0-9_-]/.test(t[i])) i++;
@@ -49,12 +75,13 @@ export function readSection(lines, line, column, parent = '') {
       return;
     }
     if (!value.length) { problems.push({ line: at.line, column: start, id: 'missing-value', message: `the option ${name} of ${node.path} has no value` }); return; }
-    if (node.params.some((p) => p.name === name)) { problems.push({ line: at.line, column: start, id: 'duplicate', message: `the option ${name} of ${node.path} is written twice` }); return; }
+    if (options.has(name)) { problems.push({ line: at.line, column: start, id: 'duplicate', message: `the option ${name} of ${node.path} is written twice` }); return; }
+    options.add(name);
     node.params.push({ name, value, line: at.line, valueColumn: valueStart });
   };
 
   const section = (parentPath, depth) => {
-    const header = HEADER.exec(text().slice(at.column));
+    const header = headerAt(text(), at.column);
     const node = { kind: '', label: null, path: '', params: [], sections: [], line: at.line, column: at.column, closeLine: at.line, closeColumn: at.column };
     if (!header) {
       problems.push({ line: at.line, column: at.column, id: 'bad-header', message: 'a section starts with its kind, an optional name or number and {, like voice kick {' });
@@ -65,25 +92,26 @@ export function readSection(lines, line, column, parent = '') {
     node.label = header[2] ?? null;
     node.path = parentPath ? `${parentPath}.${segment(node.kind, node.label)}` : segment(node.kind, node.label);
     at.column += header[0].length;
-    if (depth > MAX_DEPTH) problems.push({ line: node.line, column: node.column, id: 'too-deep', message: `sections may be at most ${MAX_DEPTH} deep` });
+    if (depth > MAX_DEPTH) {
+      // what is in it is not read: text from outside must never decide how deep this calls itself
+      problems.push({ line: node.line, column: node.column, id: 'too-deep', message: `sections may be at most ${MAX_DEPTH} deep` });
+      return skipToClose(node);
+    }
+    const paths = new Set(), options = new Set();
     for (;;) {
       while (!end() && (isSpace(peek()) || peek() === ';' || peek() === '\n' || (peek() === '#' && (at.column === 0 || isSpace(text()[at.column - 1]))))) {
         if (peek() === '\n' || peek() === '#') nextLine(); else at.column++;
       }
-      if (end()) {
-        problems.push({ line: node.line, column: node.column, id: 'not-closed', message: `the section ${node.path} is not closed with }` });
-        node.closeLine = at.line - 1;
-        node.closeColumn = 0;
-        return node;
-      }
+      if (end()) return notClosed(node);
       if (peek() === '}') { node.closeLine = at.line; node.closeColumn = at.column; at.column++; return node; }
-      if (HEADER.test(text().slice(at.column))) {
+      if (headerAt(text(), at.column)) {
         const child = section(node.path, depth + 1);
-        if (node.sections.some((s) => s.path === child.path)) problems.push({ line: child.line, column: child.column, id: 'duplicate', message: `the section ${child.path} is written twice` });
+        if (paths.has(child.path)) problems.push({ line: child.line, column: child.column, id: 'duplicate', message: `the section ${child.path} is written twice` });
+        paths.add(child.path);
         node.sections.push(child);
         continue;
       }
-      item(node);
+      item(node, options);
     }
   };
 

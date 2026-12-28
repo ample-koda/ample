@@ -204,6 +204,26 @@ test('the display draws once the browser allows it, and the simulator needs no d
   await expect.poll(async () => (await bitmaps()).length).toBeGreaterThan(before + 1);   // the same picture goes again every second
 });
 
+test('the simulator shows every splash, and the choice is kept', async ({ page }) => {
+  await openApp(page);
+  await page.evaluate(() => import('/app/display-simulator.js').then((m) => m.showSimulator(true)));
+  const simulator = page.getByRole('region', { name: 'Display Simulator' }), choice = simulator.getByLabel('Splash', { exact: true }), show = simulator.getByLabel('Show splash');
+  const look = () => page.evaluate(() => import('/app/display.js').then((m) => m.center.director.model.look));
+  await expect(choice).toHaveValue('random');
+  await expect(show.locator('option')).toHaveCount(20);   // the ten splashes, the nine easter eggs and the line that asks
+  for (const id of ['cassette', 'run']) {
+    await show.selectOption(id);
+    expect(await look()).toBe(id);
+    await expect(show).toHaveValue('');
+  }
+  await choice.selectOption('hop');
+  await simulator.getByLabel('Easter eggs').uncheck();
+  await simulator.getByRole('button', { name: 'Show again' }).click();
+  expect(await look()).toBe('hop');
+  const kept = await page.evaluate(() => JSON.parse(localStorage.getItem('ample.display')!));
+  expect([kept.splash, kept.easterEggs, kept.starts > 0]).toEqual(['hop', false, true]);
+});
+
 test('after a take the Play button of the device plays the take and not the song', async ({ page }) => {
   await plug(page);
   await openApp(page, { reset: false });

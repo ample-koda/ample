@@ -63,9 +63,16 @@ public sealed class PulseSampleFingerprintTests : IDisposable
     [InlineData("folder swapped")]
     public void A_file_replaced_with_the_same_size_and_time_is_noticed_while_watched(string how)
     {
+        string bell = Path.Combine(Project, "bell.wav");
         Write(1);
+        Write(1, bell);
         using SampleFingerprints memory = Open();
-        string first = memory.Identity(Wav);
+        int reads = 0;
+        memory.AfterRead = full =>
+        {
+            if (Path.GetFileName(full) == "one.wav") reads++;
+        };
+        string first = memory.Identity(Wav), quiet = memory.Identity(bell);
         if (how == "written in place") Write(2);
         else if (how == "renamed over it")
         {
@@ -81,8 +88,35 @@ public sealed class PulseSampleFingerprintTests : IDisposable
             Directory.Move(spare, Path.GetDirectoryName(Wav)!);
         }
 
-        Assert.NotEqual(first, Until(() => memory.Identity(Wav), first));
-        Assert.Equal(2, memory.Hashed);
+        // Windows tells one write in place more than once (the size, the bytes, the time), and one told while the file is read again makes one more read.
+        // So the file is asked for only when all of it was told: a file changed after it, in the same watched folder, is noticed then.
+        Write(2, bell);
+        Assert.NotEqual(quiet, Until(() => memory.Identity(bell), quiet));
+        Assert.Equal(1, reads);   // nobody asked for it yet
+        string second = memory.Identity(Wav);
+        Assert.NotEqual(first, second);
+        Assert.Equal(second, memory.Identity(Wav));
+        Assert.Equal(2, reads);
+    }
+
+    [Fact]
+    public void A_write_that_is_told_again_while_the_file_is_read_costs_one_more_read_and_names_the_new_bytes()
+    {
+        // outside the project: no watcher of its own, so only the test tells the change
+        string outside = Path.Combine(root, "elsewhere", "twice.wav");
+        Write(1, outside);
+        using SampleFingerprints memory = Open();
+        string first = memory.Identity(outside);
+        Write(2, outside);
+        int reads = 0;
+        memory.AfterRead = full =>
+        {
+            if (++reads == 1) memory.Changed(full);   // the late word about the same write
+        };
+        string second = memory.Identity(outside);
+        Assert.NotEqual(first, second);
+        Assert.Equal(Sha(outside), second);
+        Assert.Equal(2, reads);
     }
 
     [Fact]

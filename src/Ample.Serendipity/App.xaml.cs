@@ -1,5 +1,6 @@
 using System.IO;
 using System.Windows;
+using Ample.Serendipity.Startup;
 
 namespace Ample.Serendipity;
 
@@ -31,7 +32,9 @@ public partial class App : Application
             }
         }
 
+        BeginStart(e.Args);   // the window of the start, before the work that takes long
         using (StartupTrace.Phase("plugins")) InstallPlugins();
+        stage?.Done(StartStep.Plugins);
 
         // an error that nothing caught is written to a log next to the settings and shown in a short message, never lost (plan section 26)
         ErrorNotice notice = new();
@@ -41,6 +44,7 @@ public partial class App : Application
             Directory.CreateDirectory(folder);
             File.AppendAllText(Path.Combine(folder, "errors.log"), DateTime.Now.ToString("s") + " " + ex.Exception + Environment.NewLine + Environment.NewLine);
             ex.Handled = true;
+            stage?.Finish();   // never behind the window of the start
             if (e.Args.Length >= 1 && e.Args[0] == "--shot") { Shutdown(3); return; }
             // the one allowed Windows message box: when the theme or the main window is what broke, a themed box could fail too
             // without a window that is seen it belongs to no window, so that it has a taskbar button (it would take the hidden main window for its owner)
@@ -120,12 +124,20 @@ public partial class App : Application
         }
 
         base.OnStartup(e);
-        // before any window or view: they read the colours once; a picture run (--shot) may name the theme with AMPLE_STUDIO_SHOT_THEME=dark or neon
+        // before any window or view: they read the colours once; a picture run (--shot) may name the theme with AMPLE_STUDIO_SHOT_THEME=dark, neon or metal
         string? shotTheme = ShotWindows.IsShot(e.Args) ? Environment.GetEnvironmentVariable("AMPLE_STUDIO_SHOT_THEME") : null;
-        using (StartupTrace.Phase("theme (settings read + theme apply)")) StudioTheme.Apply(Resources, shotTheme ?? StudioSettings.Load(StudioSettings.DefaultPath).Appearance.Theme);
+        using (StartupTrace.Phase("theme (settings read + theme apply)"))
+        {
+            StudioTheme.Apply(
+                Resources,
+                shotTheme ?? UiTestLayout.Theme ?? (startSettings ?? StudioSettings.Load(StudioSettings.DefaultPath)).Appearance.Theme);
+        }
+
+        stage?.Done(StartStep.Theme);
         StartupTrace.WatchDispatcher(Dispatcher);
         MainWindow window;
-        using (StartupTrace.Phase("MainWindow constructor")) window = new() { StartFile = StudioStart.Of(e.Args) };
+        using (StartupTrace.Phase("MainWindow constructor")) window = new(stage) { StartFile = StudioStart.Of(e.Args) };
+        stage?.Hide(window);
         UiTestLayout.StartIfRequested(this);
         // --shot <png> [project folder]: draws the window into a picture once the board is shown, and ends (to look at a change without a person)
         if (e.Args.Length >= 2 && e.Args[0] == "--shot") window.ShotWhenReady(e.Args[1], e.Args.Length >= 3 ? e.Args[2] : null, e.Args.Length >= 4 ? e.Args[3] : null);
@@ -139,7 +151,8 @@ public partial class App : Application
         }
         else
         {
-            startQuestions = StartQuestions.Watch(() => StartQuestions.IsSeen(window));   // a question before the window is there has a taskbar button of its own
+            // a question before the window is there has a taskbar button of its own
+            startQuestions = StartQuestions.Watch(() => StartQuestions.IsSeen(window) && stage is not { HidesMain: true });
         }
 
         using (StartupTrace.Phase("Show()")) window.Show();
@@ -147,6 +160,61 @@ public partial class App : Application
         UiTestLayout.HoldAfterShowIfRequested(this);
     }
 
+    // shows the window of the start on its own thread, when this run has one and the person wants it
+    private void BeginStart(string[] args)
+    {
+        SplashPlace place = StartRun.Of(args, Environment.GetEnvironmentVariable);
+        if (place == SplashPlace.None) return;
+        using (StartupTrace.Phase("settings (before the splash)")) startSettings = StudioSettings.Load(StudioSettings.DefaultPath);
+        if (!startSettings.Start.Splash) return;
+        bool still = !SystemParameters.ClientAreaAnimation;
+        StartLook look = StartLooks.Next(startSettings.Start.LastLook, Random.Shared.NextDouble());
+        startSettings.Layout.Normalize(
+            SystemParameters.VirtualScreenLeft, SystemParameters.VirtualScreenTop, SystemParameters.VirtualScreenWidth, SystemParameters.VirtualScreenHeight);
+        StartOptions options = new(
+            ContrastPalette.IsOn ? StartColours.OfWindows() : StartColours.Of(startSettings.Appearance.Theme),
+            look,
+            StartLooks.NextLoad(look, startSettings.Start.LastLoads, Random.Shared.NextDouble(), still),
+            still,
+            Aside: place == SplashPlace.Aside,
+            StartScreen.Of(startSettings.Layout));
+        stage = new StartStage(
+            options,
+            fault => Log("the window of the start: " + fault),
+            () =>
+            {
+                StartupTrace.Mark("splash first frame");
+                splashAt = StartupTrace.Now;
+            },
+            folder => ToMain(w => w.ForgetProject(folder)),
+            on => ToMain(w => w.KeepReopen(on)));
+        stage.Done(StartStep.Settings);
+        stage.Finished += () => ShotWindows.Trace(
+            FormattableString.Invariant($"main seen; the splash had its first frame {splashAt:0} ms after the process started"));
+    }
+
+    private void ToMain(Action<MainWindow> act) => Dispatcher.BeginInvoke(() =>
+    {
+        if (MainWindow is MainWindow window) act(window);
+    });
+
+    private static void Log(string what)
+    {
+        try
+        {
+            string folder = Path.GetDirectoryName(StudioSettings.DefaultPath)!;
+            Directory.CreateDirectory(folder);
+            File.AppendAllText(Path.Combine(folder, "errors.log"), DateTime.Now.ToString("s") + " " + what + Environment.NewLine + Environment.NewLine);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // the log cannot be written: nothing more to do here
+        }
+    }
+
+    private StartStage? stage;   // the window of the start; null in every run without one
+    private double splashAt;
+    private StudioSettings? startSettings;
     private IDisposable? shotQuiet;   // held for the whole picture run
     private IDisposable? shotRules;   // the same
     private IDisposable? startQuestions;   // held as long as the Studio runs

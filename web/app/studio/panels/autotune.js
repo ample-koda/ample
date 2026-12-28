@@ -417,7 +417,7 @@ function autotunePanel(context) {
     items.push({ label: 'Fit the view', fn: () => { fit(); draw(); } });
     if (inFix >= 0 && !context.readOnly) items.push('-', { label: 'Remove the fix here', fn: () => { fixes.splice(inFix, 1); commit(); } });
     if (fixes.length && !context.readOnly) items.push({ label: 'Remove all fixes', fn: () => { fixes = []; commit(); } });
-    showMenu(event.clientX, event.clientY, items);
+    showMenu(event.clientX, event.clientY, items, { plan: 'plain' });
   };
 
   // ---- the rack: the settings of the block, like the front of an autotune; turning a knob is heard at once in the preview, letting go writes it into the song

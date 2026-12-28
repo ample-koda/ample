@@ -7,6 +7,9 @@ export const MAIN = 'pattern';
 /** The names the engine knows without a definition. */
 export const BUILT_IN = ['beat-A', 'beat-B'];
 
+/** The word for bars without a hit; a pattern of the block that is called rest goes before it. */
+export const REST = 'rest';
+
 export const NAME = /^[A-Za-z0-9_-]+$/;
 const unquote = (text) => String(text ?? '').trim().replace(/^"|"$/g, '').trim();
 
@@ -62,13 +65,13 @@ export function sectionRanges(entries) {
 /** A name that is not taken yet: base, base-2, base-3... */
 export function uniqueName(base, taken) {
   const clean = String(base || 'pattern').replace(/[^A-Za-z0-9_-]+/g, '-').replace(/^-+|-+$/g, '') || 'pattern';
-  const used = new Set([...taken, MAIN, ...BUILT_IN]);
+  const used = new Set([...taken, MAIN, REST, ...BUILT_IN]);
   if (!used.has(clean)) return clean;
   for (let i = 2; ; i++) if (!used.has(`${clean}-${i}`)) return `${clean}-${i}`;
 }
 
 /** The names a section can point at: the plain pattern, the defined ones and the built-in ones. */
-export const sectionNames = (patterns) => [MAIN, ...patterns.map((p) => p.name), ...BUILT_IN];
+export const sectionNames = (patterns) => [MAIN, ...patterns.map((p) => p.name), ...BUILT_IN, ...(patterns.some((p) => p.name === REST) ? [] : [REST])];
 
 /** Problems that would stop the engine: a section that names no pattern. */
 export function check(patterns, entries) {
@@ -88,7 +91,7 @@ export function duplicatePattern(patterns, entries, from, grid) {
 }
 
 export function renamePattern(patterns, entries, from, to) {
-  if (!NAME.test(to) || to === MAIN || BUILT_IN.includes(to) || patterns.some((p) => p.name === to)) return null;
+  if (!NAME.test(to) || to === MAIN || to === REST || BUILT_IN.includes(to) || patterns.some((p) => p.name === to)) return null;
   return { patterns: patterns.map((p) => (p.name === from ? { ...p, name: to } : p)), entries: entries.map((e) => (e.name === from ? { ...e, name: to } : e)), name: to };
 }
 

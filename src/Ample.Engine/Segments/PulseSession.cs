@@ -50,6 +50,8 @@ public sealed partial class PulseSession : IDisposable
         (int threads, string? warning) = options.Threads(PulseCores.Physical, PulseCores.Logical);
         if (warning is not null) log?.Invoke(warning);
         jobs.AdaptiveLive = RoughSound(options, threads);
+        // a plugin that plays live can be turned while the song plays: what was heard before is then not what it gives now
+        if (planner.HasLivePlugins && jobs.AdaptiveLive is { } rough) jobs.AdaptiveLive = rough with { KeepPlayedBytes = 0 };
         jobs.FeederFailed += (block, e) => log?.Invoke(jobs.AdaptiveLive is null
             ? $"Pulse: {block} cannot be played: {e.Message}"
             : $"Pulse: the exact sound of {block} cannot be made, so the approximation plays on: {e.Message}");
@@ -61,6 +63,13 @@ public sealed partial class PulseSession : IDisposable
         TaskCompletionSource exactStart = new(TaskCreationOptions.RunContinuationsAsynchronously);
         if (options.Mode is not (PulseMode.Dynamic or PulseMode.Quick)) exactStart.SetResult();
         jobs.ExactStart = exactStart.Task;
+        // where a plugin plays live the end of what rings on is not worked out ahead: the plugin would be sent to the end of the song and back. It is found in the frames that play
+        if (planner.PluginPlays.Count > 0 && songEnd is { } bars && jobs.AdaptiveLive is { } live)
+        {
+            PlayedTail tail = new(bars, Length, SampleRate);
+            jobs.AdaptiveLive = live with { Made = (from, steps, floats) => { if (tail.Heard(from, steps, floats) is { } cut) EndAt(cut); } };
+        }
+
         attachment = jobs.Attach(master, Input, [master], SegmentClass.Interactive, 0);
 
         // the follows, the checkpoint walk and the whole gm measures take seconds on a big song: play does not wait for them, and they start only once the first start
@@ -72,7 +81,7 @@ public sealed partial class PulseSession : IDisposable
             await exactStart.Task.ConfigureAwait(false);
             bool shortSong = end <= (long)ShortSongSeconds * SampleRate;
             await TailWait(shortSong, options.Mode, jobs.Pool is not null, Input.FirstPrimed, quickMeasured.Task, LongestHold, closing.Token).ConfigureAwait(false);
-            Guarded(() => FindTail(end), log);
+            if (planner.PluginPlays.Count == 0) Guarded(() => FindTail(end), log);
         }) : Task.CompletedTask;
 
         void FindTail(long end)
@@ -81,6 +90,11 @@ public sealed partial class PulseSession : IDisposable
             SegmentPlanner fork = planner.Fork();
             // the first piece makes the master up to the end of the song: the close stops it inside that work, not only between pieces
             long cut = FindTailEnd((a, b) => fork.RangeAsBuilt(master, a, b, closing.Token), end, Length, SampleRate, closing.Token);
+            EndAt(cut);
+        }
+
+        void EndAt(long cut)
+        {
             Interlocked.Exchange(ref tailEnd, cut);
             Input.CutAt(cut);
         }
@@ -122,7 +136,7 @@ public sealed partial class PulseSession : IDisposable
         AdaptiveLiveOptions.From(options) is not { } rough ? null : threads > 1 ? rough with { Parallelism = threads } : rough;
 
     // the longest the exact path stands aside for an approximation that does not start
-    private static readonly TimeSpan LongestHold = TimeSpan.FromSeconds(15);
+    internal static readonly TimeSpan LongestHold = TimeSpan.FromSeconds(15);
 
     // the threads that measure behind a song that plays: a quarter of the machine, so the approximation keeps the rest
     private static int BehindThreads => Math.Max(1, Environment.ProcessorCount / 4);
@@ -329,9 +343,9 @@ public sealed partial class PulseSession : IDisposable
         HashSet<string> heard = HeardFrom(doc, master);
         IReadOnlyDictionary<string, BlockNode> voiceBlocks = Ample.Audio.Engine.DrumKitSources.VoiceBlocks(doc.Blocks);
         Dictionary<string, string> fromTake = doc.Blocks.Where(b => !b.Skipped && heard.Contains(b.Name))
-            .Select(b => (b.Name, Why: options.Mode == PulseMode.Exact
+            .Select(b => (b.Name, Why: SegmentPlanner.PluginTakeReason(b, options.Mode == PulseMode.Exact) ?? (options.Mode == PulseMode.Exact
                 ? SegmentPlanner.TakeReason(b, projectRoot, voiceBlocks, doc.Blocks)
-                : Ample.Audio.Streaming.StreamingInstruments.TakeReason(b, projectRoot, voiceBlocks, doc.Blocks)))
+                : Ample.Audio.Streaming.StreamingInstruments.TakeReason(b, projectRoot, voiceBlocks, doc.Blocks))))
             .Where(x => x.Why is not null).ToDictionary(x => x.Name, x => x.Why!, StringComparer.Ordinal);
         // takes float / ample 3: a block that keeps a float take plays that take (float samples do not fit the 16-bit steps of the planner); the master reads the float take of its input
         HashSet<string> floatBlocks = FloatBlocks(doc, heard, master);
@@ -343,9 +357,13 @@ public sealed partial class PulseSession : IDisposable
             floatBlocks.RemoveWhere(n => HeardFrom(doc, n).Overlaps(liveTrackers));
         }
 
-        foreach (string name in floatBlocks) fromTake.TryAdd(name, "keeps a float take");
+        // quick is an approximation: in a song that is float everywhere a block that can play live does, and only the others wait for their take (LiveInsteadOfTakes).
+        // With pulse.keep on the exact frames are made after Stop, which needs the takes
+        bool chooses = options.Mode == PulseMode.Quick && !options.Keep && doc.Blocks.Any(b => floatBlocks.Contains(b.Name) && FloatEverywhere(doc, b));
+        if (!chooses) foreach (string name in floatBlocks) fromTake.TryAdd(name, "keeps a float take");
         HashSet<string> floatPlays = new(floatBlocks, StringComparer.Ordinal);   // with the names of the lanes of a block that is read on more than one output
-        string[] masterInputs = [.. doc.Blocks.First(b => b.Name == master).Froms.Where(f => !f.Disabled).Select(f => f.Block).Where(floatBlocks.Contains)];
+        Dictionary<string, PluginPlay> plays = new(StringComparer.Ordinal);
+        HashSet<string> floatFeeds = [.. doc.Blocks.First(b => b.Name == master).Froms.Where(f => !f.Disabled).Select(f => f.Block).Where(floatBlocks.Contains)];
         // the takes the session reads: a take that the master reaches only through a block that plays its own take is never read, so it is not decoded (in ample 3
         // every block keeps a float take, and decoding all of them took 0.2 s and about 180 MB each on a song of 127 blocks)
         HashSet<string> shown = HeardFrom(doc, master, fromTake);
@@ -360,15 +378,31 @@ public sealed partial class PulseSession : IDisposable
         // the host's own folder (never one a song names) when it gave one; the project's private folder otherwise
         CheckpointDisk disk = new(options.CheckpointFolder ?? Path.Combine(projectRoot, ".ample", "pulse-state"), options.CheckpointBytes ?? 8L << 30);
 
+        PluginPlay.Start[] canPlay = [];
         // exact and dynamic: the bake in two, the notes and curves first (about a second on Transcendence), the takes after them (Plaits, STK: 6 s on one thread); the
         // follows with no take under them are measured while the takes are made (EarlyFollows). Not with a float block: a float take is read where the planner's own
         // frames would sum otherwise, and a follow must not be measured from frames the session does not play
         string[] takeBlocks = [.. fromTake.Keys.Where(k => !wanted.Contains(k, StringComparer.Ordinal))];
         bool split = options.Mode != PulseMode.Quick && floatBlocks.Count == 0 && wanted.Length > 0 && takeBlocks.Length > 0;
         Early? early = null;
+        // from the start of the first plugin until the session is there, every way out of here ends the plugins: nobody else knows of them
         try
         {
-            if (wanted.Length > 0 || fromTake.Count > 0)
+            if (options.Mode == PulseMode.Quick && !chooses)
+            {
+                string[] plugins = [.. doc.Blocks.Where(b => !b.Skipped && SegmentPlanner.IsPluginBlock(b.Type) && heard.Contains(b.Name)).Select(b => b.Name)];
+                PluginsThatCan(await MadeAsync(plugins).ConfigureAwait(false));
+                await StartPlugins().ConfigureAwait(false);
+            }
+
+            if (chooses)
+            {
+                if (wanted.Length > 0) Read(await engine.BuildAsync(doc, new BuildOptions("bake") { OnlyBlocks = wanted }, token).ConfigureAwait(false));
+                await LiveInsteadOfTakes().ConfigureAwait(false);
+                string[] rest = [.. fromTake.Keys.Where(shown.Contains)];   // a take under a take that plays is not needed
+                if (rest.Length > 0) Read(await engine.BuildAsync(doc, new BuildOptions("bake") { OnlyBlocks = rest }, token).ConfigureAwait(false));
+            }
+            else if (wanted.Length > 0 || fromTake.Count > 0)
             {
                 string[] first = split ? wanted : [.. wanted.Union(fromTake.Keys)];
                 Read(await engine.BuildAsync(doc, new BuildOptions("bake") { OnlyBlocks = first }, token).ConfigureAwait(false));
@@ -381,11 +415,60 @@ public sealed partial class PulseSession : IDisposable
             }
 
             token.ThrowIfCancellationRequested();
+            return Opened();
         }
         catch
         {
             early?.Dispose();   // stops and waits for the early follows
+            foreach (PluginPlay play in plays.Values) play.Dispose();
             throw;
+        }
+
+        // which blocks play their take in quick: those whose take is made already (the exact sound, for nothing) and those that cannot play live
+        async Task LiveInsteadOfTakes()
+        {
+            string[] floats = [.. floatBlocks];
+            HashSet<string> made = await MadeAsync(floats).ConfigureAwait(false);
+            foreach (string name in floats.Where(made.Contains)) fromTake.TryAdd(name, "its take is made already");
+            PluginsThatCan(made);
+            HashSet<string> plugins = [.. canPlay.Select(p => p.Block.Name)];
+            foreach ((string name, string why) in KeepsItsTake(spec, doc, heard, floatBlocks, fromTake, plugins, liveTrackers, notes, controls, bars, projectRoot, token))
+            {
+                fromTake.TryAdd(name, why);
+            }
+
+            await StartPlugins().ConfigureAwait(false);
+            shown = HeardFrom(doc, master, fromTake);
+            floatPlays.Clear();
+            floatPlays.UnionWith(fromTake.Keys.Where(k => !Ample.Audio.Streaming.StreamingInstruments.Types.Contains(doc.Blocks.First(b => b.Name == k).Type) || floatBlocks.Contains(k)));
+            floatFeeds = [.. floatBlocks.Where(fromTake.ContainsKey)];   // here a take also plays under a live block, which reads its floats
+            log?.Invoke($"Pulse: {floats.Count(f => !fromTake.ContainsKey(f))} of {floats.Length} float blocks play live, {made.Count(floatBlocks.Contains)} have their take");
+        }
+
+        // the blocks whose take is made already: a dry run looks and renders nothing
+        async Task<HashSet<string>> MadeAsync(string[] names)
+        {
+            if (names.Length == 0) return [];
+            BuildReport looked = await engine.BuildAsync(doc, new BuildOptions("bake") { OnlyBlocks = names, PlanOnly = true }, token).ConfigureAwait(false);
+            return [.. looked.Blocks.Where(b => b.Status == "cached" && b.TakeId is not null).Select(b => b.Block)];
+        }
+
+        // quick: a plugin block plays with its plugin when that can be, and from its take when it cannot. It never plays with the live form of Jam, which does not wait
+        void PluginsThatCan(HashSet<string> made) => canPlay = PluginsToStart(
+            spec, doc, heard, fromTake, made, bars, projectRoot, options.Keep ? null : racks, PlaysItsTake);
+
+        void PlaysItsTake(string name, string why)
+        {
+            if (fromTake.TryAdd(name, why)) floatPlays.Add(name);
+        }
+
+        async Task StartPlugins()
+        {
+            // one under a block that plays its take is not started: nobody hears it
+            shown = HeardFrom(doc, master, fromTake);
+            await StartPluginsAsync([.. canPlay.Where(p => shown.Contains(p.Block.Name))], racks, plays, PlaysItsTake, log, token)
+                .ConfigureAwait(false);
+            shown = HeardFrom(doc, master, fromTake);
         }
 
         void Read(BuildReport made)
@@ -394,6 +477,16 @@ public sealed partial class PulseSession : IDisposable
             if (made.Blocks.FirstOrDefault(b => b.Status is "failed" or "skipped" or "cancelled" && !fromTake.ContainsKey(b.Block)) is { } no)
             {
                 throw new InvalidOperationException($"{no.Block}: its notes could not be made");
+            }
+
+            // a plugin that is not here, and no sound of it that fits: said now with the reason of the build, not later as a take that is missing. In quick too, where
+            // other plugins may play live: a song with such a block opens and then waits for it without a word
+            foreach (BlockResult failed in made.Blocks.Where(b => b.Status == "failed"))
+            {
+                if (doc.Blocks.FirstOrDefault(b => b.Name == failed.Block) is { } plugin && SegmentPlanner.IsPluginBlock(plugin.Type))
+                {
+                    throw new Ample.Core.Abstractions.AmpleException("AMP5001", $"{failed.Block}: {failed.Message}");
+                }
             }
 
             // a take found made (in the takebank, or in a cache the engine reads) was not rendered: the open is that much shorter
@@ -407,7 +500,9 @@ public sealed partial class PulseSession : IDisposable
                 // the sound of the block as the twin names it: a click's and a silence's audio is "out" inside (StreamingInstruments.PlaysOutput)
                 string type = doc.Blocks.FirstOrDefault(x => x.Name == b.Block)?.Type ?? string.Empty;
                 TakeDataRef? sound = take.Data.FirstOrDefault(d => Ample.Audio.Streaming.StreamingInstruments.PlaysOutput(type, d.Role))
-                    ?? (floatBlocks.Contains(b.Block) ? take.Data.FirstOrDefault(d => d.Role is "mix" or "out") : null);
+                    ?? (floatPlays.Contains(b.Block) ? take.Data.FirstOrDefault(d => d.Role is "mix" or "out") : null)
+                    ?? (chooses && doc.Blocks.FirstOrDefault(x => x.Name == b.Block) is { } giving && SegmentPlanner.OutputsRead(doc, giving) is [{ } read]
+                        ? take.Data.FirstOrDefault(d => d.Role == read) : null);   // a sound with a name of its own (the vocal of an ai-voice)
                 if (fromTake.ContainsKey(b.Block) && !shown.Contains(b.Block)) hidden++;
                 if (fromTake.TryGetValue(b.Block, out string? why) && shown.Contains(b.Block) && sound is { } audio)
                 {
@@ -432,7 +527,7 @@ public sealed partial class PulseSession : IDisposable
                         byte[] wav = ReadAll(bank, data.DataId);
                         (Ample.Audio.Engine.StereoBuffer both, _) = Ample.Audio.Engine.ChannelAudio.Decode(wav);
                         takes[name] = Ample.Audio.Engine.ChannelAudio.IsStereo(wav) ? [both.Left, both.Right] : [both.Left];
-                        if (masterInputs.Contains(b.Block) && Ample.Audio.Engine.FloatTake.Is(wav))
+                        if (floatFeeds.Contains(b.Block) && Ample.Audio.Engine.FloatTake.Is(wav))
                         {
                             (float[] fl, float[] fr, bool isStereo, int _) = Ample.Audio.Engine.FloatTake.Decode(wav);
                             floatMixes[name] = isStereo ? [fl, fr] : [fl];
@@ -457,6 +552,12 @@ public sealed partial class PulseSession : IDisposable
                     }
                 }
 
+                if (chooses && type == "follow")
+                {
+                    // the block it moves plays its take, and the planner still reads what moves it: from the take it was made with, so no sound is measured for it
+                    foreach (TakeDataRef control in take.Data.Where(d => d.Role is "level" or "gate")) controls["~" + b.Block + "." + control.Role] = ReadAll(bank, control.DataId);
+                }
+
                 if (doc.Blocks.Any(x => x.Name == b.Block && x.Type == "curve"))
                 {
                     foreach (TakeDataRef level in take.Data.Where(d => d.Role == "level")) controls["~" + b.Block + ".level"] = ReadAll(bank, level.DataId);
@@ -466,31 +567,126 @@ public sealed partial class PulseSession : IDisposable
             if (hidden > 0) log?.Invoke($"Pulse: {hidden} takes are not read (under a take the session plays)");
         }
 
-        TakebankSegmentDisk? kept = options.Keep ? new TakebankSegmentDisk(bank, SegmentPlanner.Rate, options.CacheBytes) : null;
-        SegmentStore store = new(2L << 30, bar, maxSegmentBars: 1, disk: kept);
-        SegmentPlanner planner = new(spec, doc, notes, bars, long.MaxValue / 4, PlannerStart.Checkpoint, new PlannerCheckpoints(), store, new StateLedger())
+        PulseSession Opened()
         {
-            ProjectRoot = projectRoot,
-            PortableKeys = options.CheckpointFolder is not null,
-            TwinGuessFrames = options.Mode == PulseMode.Quick ? GuessSeconds * SegmentPlanner.Rate : 0,   // quick: a never-measured gm level is guessed, measured whole later
-            LearnStates = true,
-            AheadThreads = options.Threads(PulseCores.Physical, PulseCores.Logical) is { Threads: > 1 } ahead ? ahead.Threads : 0,
-            Controls = controls,
-            Disk = disk,
-            MeasureMissingFollows = true,
-            StreamLog = log,
-            GivenFollows = early?.Given,
-            SharedMeasures = early?.Measures,
-            ApproximateGuessFrames = options.Mode == PulseMode.Dynamic ? GuessSeconds * SegmentPlanner.Rate : 0,   // after SharedMeasures: it guesses beside those
-            Fingerprints = fingerprints,
-            Takes = takes,
-            FloatPlays = floatPlays,
-            FloatMixes = floatMixes,
-            LivePlugins = liveTrackers.Count > 0 ? (liveTrackers, racks!) : null,
-            FloatDiskBytes = options.CacheBytes,
-            FloatDisk = options.Keep ? Path.Combine(projectRoot, ".ample", "pulse-float") : null,   // the folder only where the 16-bit disk is used, with its limit
-        };
-        return new PulseSession(planner, store, disk, master, heard, options, songEnd, early, log);
+            TakebankSegmentDisk? kept = options.Keep ? new TakebankSegmentDisk(bank, SegmentPlanner.Rate, options.CacheBytes) : null;
+            SegmentStore store = new(2L << 30, bar, maxSegmentBars: 1, disk: kept);
+            SegmentPlanner planner = new(spec, doc, notes, bars, long.MaxValue / 4, PlannerStart.Checkpoint, new PlannerCheckpoints(), store, new StateLedger())
+            {
+                ProjectRoot = projectRoot,
+                PortableKeys = options.CheckpointFolder is not null,
+                TwinGuessFrames = options.Mode == PulseMode.Quick ? GuessSeconds * SegmentPlanner.Rate : 0,   // quick: a never-measured gm level is guessed, measured whole later
+                LearnStates = true,
+                AheadThreads = options.Threads(PulseCores.Physical, PulseCores.Logical) is { Threads: > 1 } ahead ? ahead.Threads : 0,
+                Controls = controls,
+                Disk = disk,
+                MeasureMissingFollows = true,
+                StreamLog = log,
+                GivenFollows = early?.Given,
+                SharedMeasures = early?.Measures,
+                ApproximateGuessFrames = options.Mode == PulseMode.Dynamic ? GuessSeconds * SegmentPlanner.Rate : 0,   // after SharedMeasures: it guesses beside those
+                Fingerprints = fingerprints,
+                Takes = takes,
+                FloatPlays = floatPlays,
+                FloatMixes = floatMixes,
+                FloatInstruments = chooses,
+                LivePlugins = liveTrackers.Count > 0 ? (liveTrackers, racks!) : null,
+                PluginPlays = plays,
+                FloatDiskBytes = options.CacheBytes,
+                FloatDisk = options.Keep ? Path.Combine(projectRoot, ".ample", "pulse-float") : null,   // the folder only where the 16-bit disk is used, with its limit
+            };
+            return new PulseSession(planner, store, disk, master, heard, options, songEnd, early, log);
+        }
+    }
+
+    // whether a block of the song keeps float in every type (ample 3), by the song or by its own takes word; the older takes float (four types) needs its takes: the
+    // planner runs those blocks in 16 bits, where a hot bus is cut
+    private static bool FloatEverywhere(AmpleDocument doc, BlockNode block) => Ample.Audio.Engine.TakePrecision.BlockMode(
+        Ample.Audio.Engine.TakePrecision.ModeOf(doc.Project?.FloatTakes == true, doc.Project?.FloatAll == true),
+        block.Parameters.FirstOrDefault(p => p.Name == "takes")?.Value) == Ample.Audio.Engine.FloatMode.All;
+
+    /// <summary>
+    /// The blocks of a float song that play their take in quick, with the reason: a block the planner refuses would be silent there, and one that reads its whole input
+    /// first (<see cref="ReadsAll"/>, a control from a follow) would play a guess. Every other block plays live. The planner itself is asked, with a silent take in the
+    /// place of every other block, so nothing is rendered for the question.
+    /// </summary>
+    private static Dictionary<string, string> KeepsItsTake(
+        SpecData spec, AmpleDocument doc, HashSet<string> heard, HashSet<string> floatBlocks, Dictionary<string, string> fromTake, HashSet<string> livePlugins, HashSet<string> liveTrackers,
+        Dictionary<string, byte[]> notes, Dictionary<string, byte[]> controls, int bars, string projectRoot, CancellationToken token)
+    {
+        short[] none = new short[BuildEngine.Clock(doc).SamplesPerBar];
+        BlockNode[] audio = [.. doc.Blocks.Where(b => !b.Skipped && heard.Contains(b.Name) && b.Type != "master"
+            && spec.Templates.TryGetValue(b.Type, out TemplateSpec? t) && t.Outputs.Any(IsSound))];
+        Dictionary<string, string[]> names = audio.ToDictionary(b => b.Name, b => (string[])[.. NamesOf(b)], StringComparer.Ordinal);
+        Dictionary<string, string> kept = new(StringComparer.Ordinal);
+        foreach (BlockNode block in audio)
+        {
+            token.ThrowIfCancellationRequested();
+            if (fromTake.ContainsKey(block.Name) || livePlugins.Contains(block.Name) || liveTrackers.Contains(block.Name) || HeardFrom(doc, block.Name).Overlaps(liveTrackers)) continue;
+            string? why = null;
+            if (floatBlocks.Contains(block.Name) && !FloatEverywhere(doc, block)) why = "keeps a float take";
+            else if (SegmentPlanner.PlaysThroughPlugin(block.Type)) why = "its plugin plays in real time and cannot be worked out ahead";
+            else if (Ample.Audio.Streaming.StreamingInstruments.Types.Contains(block.Type)) continue;   // its live form is known (TakeReason)
+            else if (ReadsAll.Contains(block.Type)) why = "it needs all of its sound first";
+            else if (block.ControlRefs.Any(c => doc.Blocks.Any(b => b.Name == c.Block && b.Type == "follow"))) why = "it is moved by a follow, which needs all of its sound first";
+            why ??= Refusal(block);
+            if (why is not null) kept[block.Name] = why;
+        }
+
+        // a take gives a live reader its main sound only: a block that reads another output of it plays its own take too
+        bool more = true;
+        while (more)
+        {
+            more = false;
+            foreach (BlockNode reader in audio.Where(b => !fromTake.ContainsKey(b.Name) && !kept.ContainsKey(b.Name)))
+            {
+                if (reader.Froms.FirstOrDefault(f => !f.Disabled && OtherOutput(f)) is not { } line) continue;
+                kept[reader.Name] = $"it reads {line.Block}.{line.Output}, which plays from its take";
+                more = true;
+            }
+        }
+
+        return kept;
+
+        // a block with one sound has no other output, whatever the song or its template calls it
+        bool OtherOutput(FromLine f) => (kept.ContainsKey(f.Block) || fromTake.ContainsKey(f.Block)) && f.Output is not ("audio" or "mix" or "mixed" or "out")
+            && audio.FirstOrDefault(b => b.Name == f.Block) is { } from && spec.Templates[from.Type].Outputs.Count(IsSound) > 1
+            && !Ample.Audio.Streaming.StreamingInstruments.PlaysOutput(from.Type, f.Output);
+
+        static bool IsSound(PortSpec port) => port.Type == "audio" || port.Stream == "audio";
+
+        IEnumerable<string> NamesOf(BlockNode block)
+        {
+            IReadOnlyList<string> read = SegmentPlanner.OutputsRead(doc, block);
+            return read.Count == 0 ? [block.Name] : read.Select(o => SegmentPlanner.OutputName(doc, block, o)).Distinct(StringComparer.Ordinal);
+        }
+
+        string? Refusal(BlockNode block)
+        {
+            Dictionary<string, short[][]> others = audio.Where(b => b != block).SelectMany(b => names[b.Name]).ToDictionary(n => n, _ => (short[][])[none, none], StringComparer.Ordinal);
+            SegmentPlanner planner = new(spec, doc, notes, bars, long.MaxValue / 4)
+            {
+                ProjectRoot = projectRoot,
+                Controls = controls,
+                MeasureMissingFollows = true,   // over the silent takes: a follow above is not what is asked
+                Takes = others,
+                FloatPlays = new HashSet<string>(others.Keys, StringComparer.Ordinal),
+            };
+            try
+            {
+                foreach (string name in names[block.Name])
+                {
+                    ApproximateResult made = planner.ApproxRange(name, 0, Math.Min(64, planner.Length(name)), 0, 1, null, token);
+                    if (floatBlocks.Contains(block.Name) && made.FloatFrames is null) return "it has no live form with floats";
+                }
+
+                return null;
+            }
+            catch (Exception e) when (e is NotSupportedException or InvalidOperationException or ArgumentException)
+            {
+                return "no live form: " + e.Message;
+            }
+        }
     }
 
     // blocks that are worked out from the whole of their input before the first frame is heard: a sound that is only there while it plays cannot give that
@@ -751,6 +947,7 @@ public sealed partial class PulseSession : IDisposable
         scheduler.Dispose();
         disk.Flush();
         closing.Dispose();
+        foreach (PluginPlay play in planner.PluginPlays.Values) play.Dispose();   // last: nobody asks for a range any more. The next session can go on with the plugin
     }
 
     // the lines meant for a person; the per-unit ones stay inside

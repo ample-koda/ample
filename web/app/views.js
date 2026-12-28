@@ -44,7 +44,7 @@ export function updateBanner() {
   const n = errors().length;
   const features = unsupportedFeatures();
   // the module source stays one click away for modules that carry retained MIDI events; the warning (info icon) only shows what the node view cannot display
-  const retained = V.mode === 'blocks' && (features.length > 0 || (S.moduleStack.length > 0 && /^\s*# source-event /m.test(S.moduleDoc?.text || '')));
+  const retained = V.mode === 'blocks' && (features.length > 0 || (S.moduleStack.length > 0 && /^[ \t]*# source-event /m.test(S.moduleDoc?.text || '')));
   const broken = graphBroken();
   $('#robanner').style.display = V.mode === 'blocks' && (broken || retained) ? 'flex' : 'none';
   $('#ro-midi-info').style.display = features.length ? '' : 'none';

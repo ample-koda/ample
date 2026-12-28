@@ -1,0 +1,630 @@
+# The right-click menus: the order, the names, the submenus and the rows of buttons (MenuPlan.cs reads this).
+#   [name]                   a menu; more names share it. One without lines keeps the order of the code.
+#   Old name => New name     an item of the code; * is any text, a/b an item in a submenu of the code
+#   Name ~ Longer name       the name when it is the only item left of its submenu
+#   > Name                   a submenu, its items are indented
+#   : Label | Item @icon     a row of buttons; "8" is a text in the place of an icon
+#   colour                   the colour, with a button that puts it back
+#   = Name                   what the menu is about
+# An item that no line names stands before the help.
+
+[source-editor]
+Quick actions
+: | Cut @cut | Copy @copy | Paste @paste
+Quick Actions… => Quick actions…
+Migrate to ample *
+Auto fixes available*
+Expand pattern
+> Notes on this line
+  Show note hints
+  Make * editable (plain notes) => Turn into plain notes ~ Turn the notes into plain notes
+  Bake the resulting notes of * => Bake the notes
+  Write * as notes
+> Fix the result
+  Bake * (freeze the result into the project) => Bake *
+  Lock * (freeze its parameters) => Lock *
+Fold line
+-
+Select All => Select all
+-
+Go to Definition => Go to definition
+Find All References => Find all references
+Rename…
+> Show in
+  Show Block on the Board => Board ~ Show on the board
+  Open in Piano Roll => Piano roll ~ Show in the piano roll
+-
+> Problem
+  Suppress*
+  Ignore*
+  Show ignored* ~ Show ignored problems
+  What ample check would print… => Output of ample check…
+> Breakpoint
+  Insert Breakpoint => On this line ~ Breakpoint on this line
+  Remove Breakpoint => Remove from this line ~ Remove the breakpoint
+  Breakpoint Condition… => Condition…
+> Insert
+  Insert File… => File… ~ Insert a file…
+  Show Suggestions => Suggestion ~ Show suggestions
+Find and Replace => Find and replace…
+Format Document => Format document
+AI
+-
+Help for *
+Ask Koda about this
+
+[board-block]
+Open editor => Open
+Open
+: | Play on its own @play | Cut @cut | Copy @copy | Paste @paste | Duplicate @duplicate
+Duplicate * blocks
+Group * blocks
+> Listen
+  Listen live (Fuse) => Live ~ Listen live
+  Listen to audio => Audio output ~ Listen to its output
+  Listen to the joins (*) => Joins of the *
+  Listen to * => Output *
+-
+Rename…
+colour
+Pin*
+Unpin*
+> Automate
+  Automate… => Choose a parameter… ~ Automate…
+  Automate *
+  Fade * => Fade *
+  Show all controls in a window => All controls in a window ~ All controls in a window
+-
+Paste special…
+Save selection as template… => Save as template…
+Auto format… => Arrange…
+Properties
+-
+> Editors
+  Synth editor… => Synth… ~ Synth editor…
+  Sampler editor… => Sampler… ~ Sampler editor…
+  Drum voice editor… => Drum voice… ~ Drum voice editor…
+  Melody editor… => Melody… ~ Melody editor…
+  Patterns view… => Patterns… ~ Patterns view…
+  Open the sequencer… => Sequencer… ~ Open the sequencer…
+  Open the tracker… => Tracker… ~ Open the tracker…
+  OPL sound…
+  Miauw…
+  Edit lyrics… => Lyrics… ~ Edit lyrics…
+  Choose the part of the file… => Part of the file… ~ Choose the part of the file…
+> Avatar
+  Delay Llama window…
+  Call the * out
+  Put the * away
+  Resize the *
+> Plugin
+  Plugin editor… => Editor… ~ Plugin editor…
+  Plugin window… => Window… ~ Plugin window…
+  Render again with this version
+  Move state to a file
+  Put state in the song
+  Plugins… => All plugins… ~ Plugins…
+> Notes
+  Edit MIDI variant…
+  Track events…
+  Use original MIDI
+  Use edited MIDI variant
+  Turn into plain notes
+  Send to a tracker pattern…
+  Export to MIDI…
+> Tracker
+  Make it editable
+  Keep the music in the song
+  Extract the music to a file
+  Take the tempo of the module
+  Send its notes to another tracker…
+  Export the module…
+> Component
+  Show internal graph…
+  AMPLE Jam · *
+  Migrate to version *
+  Embed dependencies in song…
+  Embed source module in song…
+  Use template source
+  Extract to template…
+  Detach for editing
+> Bake
+  Bake (freeze the result into the project) => Bake the result
+  Unbake (back to recipe only) => Unbake, back to the recipe
+  Bake clock values of this block… => Bake the clock values…
+  Variants…
+Block tools
+> Group
+  Back to * ~ Back to *
+  Ungroup *
+-
+Add
+Build & export
+> Show in
+  Show source => Source ~ Show in Source
+  Rack ~ Show in the rack
+  Playlist ~ Show in the Playlist
+  Mixer ~ Show in the mixer
+Help for *
+Ask Koda about this block
+Koda
+AI
+-
+Delete
+Delete * blocks
+Delete and disconnect
+
+[board-group-card]
+Open
+Show contents
+Hide contents
+Collapse ports
+Show all ports
+Properties
+-
+Rename => Rename…
+Lines of the group
+Auto format… => Arrange…
+-
+Add
+Build & export
+Ask Koda about this block
+Koda
+AI
+-
+Ungroup
+
+[board-empty]
+Add block
+Paste
+Paste special…
+Select all
+-
+Auto format… => Arrange…
+Fit to view
+Zoom to 100%
+-
+Koda
+Import MIDI file…
+Bundle library…
+Bake clock values of this song…
+AI
+
+[rack-row]
+Open
+: | Hear it => Play on its own @play | Mute @mute | Unmute @unmute | Solo @solo | Duplicate @duplicate
+Piano roll
+-
+Rename…
+colour
+Add a layer
+Add a sound
+Swing: *
+Length: *
+> Pattern
+  New pattern… => New… ~ New pattern…
+  Loop the pattern => Loop
+  Clear the pattern => Clear
+> Channels
+  Give each channel its own line
+  Join the sequencers of this mixer
+-
+: Fill steps | Fill steps/Every 2 steps => Every 2 steps @"2" | Fill steps/Every 4 steps => Every 4 steps @"4" | Fill steps/Every 8 steps => Every 8 steps @"8" | Fill steps/None => No steps @none
+: Steps | Rotate left @left | Rotate right @right | Cut steps @cut | Copy steps @copy | Paste steps @paste
+Replace the sound…
+: Move | Move up @up | Move down @down
+Strip of the mixer => Mixer strip
+-
+> Show in
+  Show in the text => Source ~ Show in Source
+  Board ~ Show on the board
+  Playlist ~ Show in the Playlist
+  Mixer ~ Show in the mixer
+Help for *
+-
+Delete
+
+[rack-rows]
+: | Mute @mute | Unmute @unmute | Duplicate @duplicate
+-
+: Steps | Rotate left @left | Rotate right @right
+Swing
+Clear steps
+-
+Delete * rows
+
+[control]
+= *: *
+Type value…
+: | Copy value @copy | Paste value @paste | Reset to default @reset
+Remove option
+Reset to * dB
+Raw value
+Back to the preset
+Control…
+-
+> Automation
+  Create automation clip => Create… ~ Create automation clip
+  Edit automation… => Edit…
+  Remove automation => Remove
+> MIDI
+  MIDI Learn*
+  Edit mapping…
+  Remove mapping
+  Remove * mappings
+-
+Show in the song text => Show in Source
+
+[pattern]
+Open
+: | Play * on its own => Play on its own @play | Duplicate @duplicate
+-
+Name… => Rename…
+Rename…
+colour
+New pattern…
+Convert to audio
+Back to *
+> Channels
+  Give each channel its own line
+  Join the sequencers of this mixer
+-
+Delete
+Delete, with its *
+
+[step-editor-row]
+: | Mute @mute | Unmute @unmute | Solo @solo
+-
+Tune (*)…
+Length (*)…
+Swing (*)…
+Closed by*
+-
+Remove => Delete
+
+[step-editor-section]
+Pattern
+: Move | Earlier @up | Later @down
+-
+Remove section => Delete
+
+[playlist-line]
+Open the chain
+Close the chain
+: | Play this line on its own => Play on its own @play | Paste blocks @paste | Copy the blocks of the line => Copy the blocks @copy
+> Preview
+  Mute (preview) => Mute
+  Unmute (preview) => Unmute
+  Solo (preview) => Solo
+  Take the solo away (preview) => End solo
+  Hear the preview => Play the preview
+-
+Rename…
+colour
+Use its own name again => Use its own name
+Its own name => Use its own name
+Add an effect at the end of the chain => Add effect
+> Routing
+  Route into
+  Add a send to
+  Sidechain*
+  Show the routing
+Group
+: Move | Move line up => Move up @up | Move line down => Move down @down
+New line
+Grid
+-
+Paste clip*
+Paste special…
+> Show in
+  Show in the source editor => Source ~ Show in Source
+  Show on the board => Board ~ Show on the board
+  Open the module of * => Module of *
+Game score states…
+-
+Remove line… => Delete…
+
+[playlist-clip]
+> Open
+  Notes in the piano roll => Piano roll ~ Open the piano roll
+  The melody editor… => Melody… ~ Open the melody editor…
+  Open the sequencer => Sequencer ~ Open the sequencer
+  Open the sequence file => Sequence file ~ Open the sequence file
+  Open the tracker… => Tracker… ~ Open the tracker…
+  Open the module => Module ~ Open the module
+  Parameters… ~ Parameters…
+Select the block
+: | Play this block on its own => Play on its own @play | Stop playing this block => Stop playing @none | Copy clip => Copy @copy | Copy after it => Duplicate @duplicate
+Repeat the * after it
+Go on in the * after it
+Repeat the notes here
+Repeat: add another part after this one
+Copy as a new block
+Paste clip*
+-
+Edit timing · * => Timing · *…
+Split*
+> Notes
+  Repeat it with the same notes => Repeat with the same notes
+  Put the notes of the first clip here
+  Make unique: notes of its own => Make unique ~ Make the notes unique
+Play the file from its start in every clip
+Move to line
+Grid
+-
+> Sequence
+  Keep the sequence in the song => Keep in the song ~ Keep the sequence in the song
+  Extract the sequence to a file => Extract to a file ~ Extract the sequence to a file
+> Show in
+  Show in the source editor => Source ~ Show in Source
+  Show on the board => Board ~ Show on the board
+-
+Delete clip => Delete
+
+[playlist-chain]
+Parameters… => Open
+: | Play it on its own => Play on its own @play | Switch off => Bypass @bypass | Switch on @bypass
+-
+Automate a parameter
+Sidechain from line
+Clear the sidechain
+Insert an effect after it => Add effect after it
+: Move | Move up (towards the source) => Earlier @up | Move down (towards the bus) => Later @down
+> Notes and patterns
+  Notes in the piano roll => Piano roll ~ Open the piano roll
+  The melody editor… => Melody… ~ Open the melody editor…
+  Open the sequencer => Sequencer ~ Open the sequencer
+  Open the sequence file => Sequence file ~ Open the sequence file
+  Open the tracker… => Tracker… ~ Open the tracker…
+  Open the module => Module ~ Open the module
+  -
+  Keep the sequence in the song
+  Extract the sequence to a file
+-
+> Show in
+  Show in the source editor => Source ~ Show in Source
+  Show on the board => Board ~ Show on the board
+-
+Take it out of the chain => Delete
+
+[sections]
+Play this section => Play
+Loop this section => Loop
+Loop off
+Repeat this section
+Edit this pattern
+Duplicate
+-
+Rename section… => Rename…
+Split at *
+Set to bars *
+Set the bars…
+-
+New section at *
+New marker at *
+-
+Remove section => Delete
+
+[marker]
+Play from here
+-
+Rename marker… => Rename…
+-
+Remove marker => Delete
+
+[track]
+Place * at bar *
+New pattern…
+Record audio at *
+-
+Name… => Rename…
+: | Mute for listening => Mute @mute | Unmute @unmute | Only this track (right-click on the light) => Solo @solo
+Unmute all tracks
+: Move | Move up @up | Move down @down
+Insert an empty track
+-
+Remove the empty track => Delete the empty track
+Delete the clips on this track
+
+[track-clip]
+Open
+Edit the curve… => Open
+: | Play it on its own => Play on its own @play | Duplicate @duplicate
+Give it bars…
+-
+Rename…
+colour
+Split at *
+Pattern
+Move to track
+Convert to audio
+Back to *
+Hide the curves
+> Channels
+  Give each channel its own line
+  Join the sequencers of this mixer
+-
+> Show in
+  Show in the text => Source ~ Show in Source
+  Show in the rack => Rack ~ Show in the rack
+  Board ~ Show on the board
+  Mixer ~ Show in the mixer
+-
+Delete
+
+[track-clips]
+Zoom to them
+Duplicate * clips
+Join them where they touch
+colour
+Each sound its own colour
+Deselect
+-
+Delete * clips
+
+[sequencer-pattern]
+Rename…
+Duplicate
+Variation
+Play pattern
+Flatten its variations
+Place at the end of the playlist
+-
+Delete…
+
+[sequencer-channel]
+Settings… => Open
+: | Hear it => Play on its own @play | Mute @mute | Unmute @unmute | Solo @solo | Duplicate @duplicate
+Open the roll… => Piano roll
+-
+Rename…
+Colour…
+: Fill steps | Fill steps/Every 2 steps => Every 2 steps @"2" | Fill steps/Every 4 steps => Every 4 steps @"4" | Fill steps/Every 8 steps => Every 8 steps @"8"
+Edit the row as text… => As text…
+Clear the row
+-
+Remove the channel => Delete
+
+[mixer-strip]
+Open the block => Open
+: | Play on its own @play | Mute @mute | Unmute @unmute | Solo @solo | End solo @solo | Copy the blocks of this input => Copy the blocks @copy | Paste blocks @paste
+Open this mixer
+-
+Rename…
+colour
+Add effect
+> Routing
+  Route into
+  Add a send to
+  Sidechain*
+Fader back to 0 dB
+-
+Paste special…
+> Show in
+  Go to its line in Source => Source ~ Show in Source
+  Show in the rack => Rack ~ Show in the rack
+  Board ~ Show on the board
+  Playlist ~ Show in the Playlist
+
+[mixer-effect]
+Open
+: | Play on its own @play | Bypass @bypass | Switch on @bypass
+-
+: Move | Earlier @up | Later @down
+-
+> Show in
+  Go to its line in Source => Source ~ Show in Source
+  Board ~ Show on the board
+-
+Remove => Delete
+
+[project-file]
+Open
+: | Play @play | Duplicate @duplicate
+Open preview
+Open as text
+Use in song
+Import…
+Point a block at it
+-
+Rename…
+Move to folder…
+Move * items to folder…
+Advanced
+Clear selection
+> Copy
+  Copy name => Name
+  Copy path in the project => Path in the project
+  Copy full path => Full path ~ Copy full path
+-
+MIDI file details
+Show where used
+Reveal
+Download
+Download as
+Reveal in File Explorer => Show in File Explorer
+> Panel
+  Search Project… => Search the project…
+  Collapse all
+-
+Delete
+Delete * items
+
+[project-folder]
+Add
+Bundle library…
+New folder…
+Upload files…
+Record audio here…
+-
+Rename…
+Duplicate
+Reveal
+Download as
+Move to folder…
+Advanced
+> Copy
+  Copy name => Name
+  Copy path in the project => Path in the project
+  Copy full path => Full path ~ Copy full path
+-
+Open folder in File Explorer => Show in File Explorer
+> Panel
+  Search Project… => Search the project…
+  Collapse all
+  Refresh ~ Refresh
+-
+Delete
+
+[project-block]
+Open
+: | Play on its own @play | Duplicate @duplicate
+-
+Copy name
+-
+> Show in
+  Show in the text => Source ~ Show in Source
+  Show in the rack => Rack ~ Show in the rack
+  Board ~ Show on the board
+  Playlist ~ Show in the Playlist
+  Mixer ~ Show in the mixer
+-
+Delete
+
+[messages]
+Go to line => Show in Source
+> Show in
+  Go to * in the source => Source ~ Show in Source
+  Go to line * => Source, line * ~ Show line * in Source
+  Show * on the board => Board ~ Show on the board
+Help for *
+Ask Koda about this
+Disable * for this block
+-
+Copy this line => Copy
+Copy
+Copy all
+
+[file-tab]
+Close
+Close all but this => Close others
+Close all
+Close saved
+-
+Save
+Revert => Revert…
+-
+Copy full path
+Bring the window to the front
+> Show in
+  Show in Project => Project panel ~ Show in the Project panel
+  File Explorer ~ Show in File Explorer
+-
+Float => In its own window
+Dock as document => Back as a tab
+> Header of the window
+  Compact header
+  Compact header with menus
+  Full header
+
+[plain]

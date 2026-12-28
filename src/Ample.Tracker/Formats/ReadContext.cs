@@ -1,3 +1,5 @@
+using Ample.Tracker.Foundations;
+
 namespace Ample.Tracker.Formats;
 
 /// <summary>What every reader works with: the file, what it seems to be, the limits, the list of issues and the token.</summary>
@@ -45,6 +47,12 @@ internal sealed class ReadContext
     /// <summary>The bytes of the samples that were read, as 16 bits.</summary>
     internal long SampleBytes { get; set; }
 
+    /// <summary>The bytes of packed samples that were read, those that more than one sample reads counted each time.</summary>
+    internal long PackedBytes { get; set; }
+
+    /// <summary>The most of them: samples may share data, but a file cannot ask for much more work than it has bytes.</summary>
+    internal long PackedLimit => File.Length * 16L + 65536;
+
     /// <summary>Where the data that the reader knows ends; what comes after it is kept.</summary>
     internal long End { get; set; }
 
@@ -83,6 +91,16 @@ internal sealed class ReadContext
     /// <summary>Reports a sample that is cut off.</summary>
     internal void CutSample(int number, long at) =>
         Issues.Warn("AMP7044", $"Sample {number} is cut off: the file ends before it does, and the rest is silence.", new TrackerPlace(ByteOffset: at, Field: $"sample {number}"));
+
+    /// <summary>The FM sound of a sample: always whole. The registers behind the end of the file are zero, and the sample is reported as one that is cut off.</summary>
+    internal OplPatch Opl(int number, long at)
+    {
+        ReadOnlySpan<byte> bytes = File.Take(at, 12);
+        if (bytes.Length < 12) CutSample(number, at);
+        byte[] whole = new byte[12];
+        bytes.CopyTo(whole);
+        return new OplPatch([.. whole]);
+    }
 
     /// <summary>The loop of a sample, with a report when it had to be repaired.</summary>
     internal TrackerLoop? Loop(int number, long start, long end, int frames, LoopKind kind)

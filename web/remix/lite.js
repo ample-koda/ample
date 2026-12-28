@@ -360,7 +360,7 @@ async function openFile(path) {
   $('#lite-filename').textContent = path;
   for (const id of ['#lite-rename', '#lite-delete']) $(id).hidden = false;
   $('#lite-notes').hidden = !isSong(path);
-  $('#lite-tracker-open').hidden = !isTracker(path) && !(isSong(path) && /^\s*tracker\s/m.test(app.texts.get(path) ?? ''));
+  $('#lite-tracker-open').hidden = !isTracker(path) && !(isSong(path) && /^[ \t]*tracker\s/m.test(app.texts.get(path) ?? ''));
   const content = await app.store.readFile(projectId, path);
   if (!mine()) return;   // another file was asked for meanwhile: this answer is old
   const kept = content.kind === 'text' ? saver.get(projectId, path) : undefined;
@@ -410,6 +410,8 @@ async function openText(path, text, mine = () => true) {
   await language.open(path, text);
 }
 
+const audioType = (path) => (extensionOf(path) === '.flac' ? 'audio/flac' : 'audio/wav');
+
 function openBinary(path, content) {
   $('#lite-editor').hidden = true;
   const box = $('#lite-binary');
@@ -427,7 +429,8 @@ function openBinary(path, content) {
     box.append(open);
   }
   if (isAudio(path)) {
-    app.binaryUrl = URL.createObjectURL(content.blob);
+    // with the kind of sound: a file out of a package or a zip has none, and then a browser may not play it and downloads it as text
+    app.binaryUrl = URL.createObjectURL(new Blob([content.blob], { type: audioType(path) }));
     const audio = document.createElement('audio');
     audio.controls = true; audio.src = app.binaryUrl;
     box.append(audio);
@@ -772,7 +775,7 @@ async function build(options = {}) {
     }
   } catch (error) {
     app.lastBuildError = error?.name === 'AbortError' ? 'The build was cancelled.' : errorText(error);
-    if (error?.name === 'AbortError') { status('Build cancelled.'); logLine('Build cancelled. The server stops and removes its temporary files.', started); tour?.fail('Cancelled.'); }
+    if (error?.name === 'AbortError') { status('Build cancelled.'); logLine('Build cancelled. The blocks that are done are kept for the next build.', started); tour?.fail('Cancelled.'); }
     else if (error?.message === 'Your sign-in has ended.') logLine('Stopped: your sign-in has ended; going to the sign-in page.', started);
     else if (error?.retryAfter > 0) {
       logLine(`Stopped: ${errorText(error)}`, started);
@@ -1278,10 +1281,10 @@ async function start() {
       await refreshFiles();
       await askAboutModules(entries.map((entry) => entry.path).filter(isModule));
     },
-    openAsProject: async (name, files) => {
+    openAsProject: async (name, files, entry = null) => {
       const project = await app.store.createProject({ name, files });
       await openProject(project.id);
-      const song = pickEntry(files.map((f) => f.path), null, null);
+      const song = pickEntry(files.map((f) => f.path), entry, null);
       if (song) await openFile(song);
     },
   });

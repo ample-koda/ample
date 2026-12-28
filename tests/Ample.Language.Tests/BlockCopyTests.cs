@@ -23,6 +23,7 @@ public sealed class BlockCopyTests
             Line = 4,
             CloseLine = 9,
             Skipped = true,
+            ContentBars = 3,
             Sections = [new SectionNode { Kind = "voice" }]
         };
         BlockNode copy = block.CopyHeader();

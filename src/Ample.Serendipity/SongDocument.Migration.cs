@@ -22,7 +22,8 @@ public sealed partial class SongDocument
         int to = AmpleVersions.OfText(after);
         if (to < SoundChanges.ReportedSince) return Task.FromResult<string?>(after);
         AmpleDocument old = session.Parse(before);
-        IReadOnlyList<(SoundChange Change, SoundChangeHit Hit)> rows = SoundChanges.Rows(old, to, SequencerBends.Resolver(session.ProjectRoot));
+        IReadOnlyList<(SoundChange Change, SoundChangeHit Hit)> rows = SoundChanges.Rows(old, to, SequencerBends.Resolver(session.ProjectRoot),
+            SfzOffsets.Resolver(session.ProjectRoot));
         Func<string, IReadOnlySet<string>, string?>? withNew = rows.Any(r => r.Change.Kind == SoundChangeKind.Choice) ? NewSoundMigration : null;
         MigrationSoundActions? actions = withNew is null ? null : new(
             FuseChainHost.SongBars(old),

@@ -17,7 +17,9 @@ namespace Ample.Serendipity;
 public sealed partial class PianoRollView : FrameworkElement
 {
     private static readonly Brush Back = Frozen(new SolidColorBrush(StudioTheme.Rgb(0x1E, 0x1E, 0x1E)));
-    private static readonly Brush BlackRow = Frozen(new SolidColorBrush(StudioTheme.Rgb(0x19, 0x19, 0x19)));
+    private static readonly Brush BlackRow = RowBrush(0x16, 0x30);
+    private static readonly Brush WhiteRow = RowBrush(0x26, 0x00);
+    private static readonly Brush KeyHover = Frozen(new SolidColorBrush(StudioTheme.Rgb(0x5A, 0x8C, 0xB8)));
     private static readonly Brush OutsideBars = Frozen(new SolidColorBrush(StudioTheme.Argb(0x60, 0x00, 0x00, 0x00)));
     private static readonly Brush KeysBack = Frozen(new SolidColorBrush(StudioTheme.Rgb(0x25, 0x25, 0x26)));
     private static readonly Brush WhiteKey = Frozen(new SolidColorBrush(StudioTheme.Rgb(0x3C, 0x3C, 0x3F)));
@@ -31,6 +33,12 @@ public sealed partial class PianoRollView : FrameworkElement
     private static readonly Pen BeatPen = Frozen(new Pen(new SolidColorBrush(StudioTheme.Rgb(0x2D, 0x2D, 0x30)), 1));
     private static readonly Pen StepPen = Frozen(new Pen(new SolidColorBrush(StudioTheme.Rgb(0x26, 0x26, 0x28)), 1));
     private static readonly Pen OctavePen = Frozen(new Pen(new SolidColorBrush(StudioTheme.Rgb(0x33, 0x33, 0x37)), 1));
+
+    // the lines of the grid: four strengths that stay apart in every theme and in high contrast (there a grey of the palette would all become one colour)
+    private static readonly Pen GridStep = GridLine(0x30, 0.22, 1, true);
+    private static readonly Pen GridBeat = GridLine(0x50, 0.42, 1);
+    private static readonly Pen GridOctave = GridLine(0x5C, 0.62, 1);
+    private static readonly Pen GridBar = GridLine(0x70, 0.85, 1.5);
     private static readonly Pen KeySplit = Frozen(new Pen(new SolidColorBrush(StudioTheme.Rgb(0x2D, 0x2D, 0x30)), 1));
     private static readonly Pen NoteBorder = Frozen(new Pen(new SolidColorBrush(StudioTheme.Rgb(0x5C, 0xB8, 0xFF)), 1));
     private static readonly Pen SelectedBorder = Frozen(new Pen(new SolidColorBrush(StudioTheme.Rgb(0xE0, 0xF0, 0xFF)), 1.5));
@@ -38,14 +46,56 @@ public sealed partial class PianoRollView : FrameworkElement
     private static readonly Brush LaneBack = Frozen(new SolidColorBrush(StudioTheme.Rgb(0x1B, 0x1B, 0x1C)));
     private static readonly Brush[] NoteFill = Fills(0x00, 0x7A, 0xCC);
     private static readonly Brush[] SelectedFill = Fills(0x37, 0x94, 0xFF);
-    private static readonly Typeface Face = new(new FontFamily("Segoe UI"), FontStyles.Normal, FontWeights.Normal, FontStretches.Normal);
+    private static readonly Pen MetalNoteBorder = StudioMaterials.Edge;
+    private static readonly Dictionary<Color, (Brush[] Fill, Brush[] Selected)> TintedFills = [];
+    private Brush[] noteFill = NoteFill, selectedFill = SelectedFill;
+    private Color? tint;
 
-    private const double KeysWidth = 56;
+    /// <summary>Gets or sets the colour of the notes: that of the group of the block (AMPLE Metal), or null for the colour of the view.</summary>
+    internal Color? Tint
+    {
+        get => tint;
+        set
+        {
+            if (tint == value) return;
+            tint = value;
+            (noteFill, selectedFill) = value is { } c ? FillsOf(c) : (NoteFill, SelectedFill);
+            InvalidateVisual();
+        }
+    }
+
+    private static (Brush[] Fill, Brush[] Selected) FillsOf(Color c)
+    {
+        if (TintedFills.TryGetValue(c, out (Brush[], Brush[]) made)) return made;
+        Color light = StudioMaterials.Mix(c, Colors.White, 0.45);
+        return TintedFills[c] = (Fills(c.R, c.G, c.B), Fills(light.R, light.G, light.B));
+    }
+
+    private static readonly Typeface Face = new(new FontFamily("Segoe UI"), FontStyles.Normal, FontWeights.Normal, FontStretches.Normal);
+    private static readonly Typeface BoldFace = new(new FontFamily("Segoe UI"), FontStyles.Normal, FontWeights.Bold, FontStretches.Normal);
+
+    private static Color ContrastLine(double part)
+    {
+        ContrastPalette palette = ContrastPalette.OfWindows();
+        return StudioMaterials.Mix(palette.Window, palette.Text, part);
+    }
+
+    private static Brush RowBrush(byte grey, byte contrastAlpha) => Frozen(new SolidColorBrush(StudioTheme.HighContrast ? Color.FromArgb(contrastAlpha, ContrastLine(1).R, ContrastLine(1).G, ContrastLine(1).B) : StudioTheme.Rgb(grey, grey, grey)));
+
+    private static Pen GridLine(byte grey, double contrast, double width, bool dotted = false)
+    {
+        Pen pen = new(new SolidColorBrush(StudioTheme.HighContrast ? ContrastLine(contrast) : StudioTheme.Rgb(grey, grey, grey)), width);
+        if (dotted && StudioTheme.HighContrast) pen.DashStyle = DashStyles.Dot;
+        return Frozen(pen);
+    }
+
+    /// <summary>The width of the column of keys at the left of the roll.</summary>
+    internal const double KeysWidth = 68;
     private const double RulerHeight = 22;
-    private const double RowHeight = 12;
+    private double RowHeight => rowHeight;
     private const double MinLaneHeight = 80;
     private double laneHeight = LaneHeightDefault;
-    private const double LaneTabHeight = 40;
+    private double LaneTabHeight => SecondRow().Length > 0 ? 40 : 22;   // two rows of tabs for a field with a curve, one for the others
     private const double CurveGrab = 7;
     private const double LaneGrab = 4;
     private const double EdgeGrab = 6;
@@ -81,7 +131,7 @@ public sealed partial class PianoRollView : FrameworkElement
     private HashSet<EditNote> bandBase = [];
     private int lastPreviewPitch = -1;
 
-    private enum Mode { None, Pending, Band, Move, Resize, Key, Velocity, Pan, Ruler, Ramp, Curve, LaneSize, Erase }
+    private enum Mode { None, Pending, Band, Move, Resize, Key, Velocity, Pan, Ruler, Ramp, Curve, LaneSize, Erase, ResizeLeft, Paint, Slice, ZoomBox, Scrub, RowZoom }
 
     /// <summary>
     /// Gets or sets whether the web mouse scheme is on (the setting "Mouse in the editors"): a drag on an empty spot moves the view and Shift and a drag selects.
@@ -112,7 +162,7 @@ public sealed partial class PianoRollView : FrameworkElement
 
     /// <summary>Gets or sets the person's own keys (the window sets it): the roll runs its keys (copy, paste, duplicate, quantize, split) from the key map with them.</summary>
     /// <summary>Gets or sets the height a new roll gives its lower lane (the Studio sets the saved one).</summary>
-    public static double LaneHeightDefault { get; set; } = 112;
+    public static double LaneHeightDefault { get; set; } = 80;
 
     /// <summary>Raised when the user has dragged the lane to a new height (the Studio saves it in its layout).</summary>
     public static event Action<double>? LaneHeightChanged;
@@ -145,6 +195,9 @@ public sealed partial class PianoRollView : FrameworkElement
 
     /// <summary>Raised with a bar (1-based, with a fraction) when the ruler is clicked: the song plays from there.</summary>
     public event Action<double>? SeekRequested;
+
+    /// <summary>Raised when a right click with the Play tool asks to stop playing.</summary>
+    public event Action? StopRequested;
 
     /// <summary>Shows the loop of the song as a bracket on the ruler (null: none).</summary>
     /// <param name="range">The bars.</param>
@@ -294,6 +347,13 @@ public sealed partial class PianoRollView : FrameworkElement
     {
         whyTip.IsOpen = false;
         ShowSpot(null);
+        if (hoverKey is not null)
+        {
+            hoverKey = null;
+            InvalidateVisual();
+        }
+
+        if (mode == Mode.None) Say(null);
         base.OnMouseLeave(e);
     }
 
@@ -414,6 +474,7 @@ public sealed partial class PianoRollView : FrameworkElement
     protected override void OnRender(DrawingContext dc)
     {
         FullRenders++;
+        TellRows();
         DrawHead();   // the scroll, zoom or size may have changed: the playhead layer follows
         if (lastView != (pixelsPerBeat, scrollX))
         {
@@ -421,6 +482,7 @@ public sealed partial class PianoRollView : FrameworkElement
             Dispatcher.BeginInvoke(() => ViewChanged?.Invoke());   // after this draw: the lanes draw again with the new zoom or scroll
         }
 
+        Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Background, () => Rendered?.Invoke());
         double w = ActualWidth, h = ActualHeight;
         dc.DrawRectangle(Back, null, new Rect(0, 0, w, h));
         if (w <= KeysWidth || h <= RulerHeight + laneHeight) return;
@@ -430,12 +492,13 @@ public sealed partial class PianoRollView : FrameworkElement
         int top = PitchAt(GridTop), bottom = PitchAt(gb - 0.01);
 
         dc.PushClip(new RectangleGeometry(gridArea));
+        dc.DrawRectangle(WhiteRow, null, gridArea);
         for (int p = bottom; p <= top; p++)
         {
             double y = YOf(p);
             if (IsBlack(p)) dc.DrawRectangle(BlackRow, null, new Rect(GridLeft, y, GridWidth, RowHeight));
             DrawScaleRow(dc, p, y, w);
-            if (p % 12 == 0) dc.DrawLine(OctavePen, new Point(GridLeft, y + RowHeight - 0.5), new Point(w, y + RowHeight - 0.5));
+            if (p % 12 == 0) dc.DrawLine(GridOctave, new Point(GridLeft, y + RowHeight - 0.5), new Point(w, y + RowHeight - 0.5));
         }
 
         double firstBeat = Math.Max(0, BeatAt(GridLeft)), lastBeat = BeatAt(w);
@@ -449,7 +512,9 @@ public sealed partial class PianoRollView : FrameworkElement
             Rect r = NoteRect(n);
             if (r.Right < GridLeft || r.Left > w || r.Bottom < GridTop || r.Top > gb) continue;
             int v = Math.Clamp(n.Velocity, 0, 127);
-            dc.DrawRectangle(n.Selected ? SelectedFill[v] : NoteFill[v], n.Selected ? SelectedBorder : NoteBorder, r);
+            dc.DrawRectangle(n.Selected ? selectedFill[v] : noteFill[v], n.Selected ? SelectedBorder : tint is null ? NoteBorder : MetalNoteBorder, r);
+            if (RollTools.IsSlide(n.Marks)) DrawSlide(dc, r);
+            DrawNoteName(dc, n, r, dpi);
         }
 
         if (mode == Mode.Band)
@@ -474,14 +539,23 @@ public sealed partial class PianoRollView : FrameworkElement
         for (int p = bottom; p <= top; p++)
         {
             double y = YOf(p);
-            bool black = IsBlack(p);
-            Brush key = litKey == p ? KeyLit : black ? BlackKey : WhiteKey;
-            dc.DrawRectangle(key, null, new Rect(0, y, black ? KeysWidth * 0.6 : KeysWidth - 1, RowHeight - 1));
-            if (!black) dc.DrawLine(KeySplit, new Point(0, y + RowHeight - 0.5), new Point(KeysWidth, y + RowHeight - 0.5));
-            if (p % 12 == 0)
+            bool black = IsBlack(p), lit = litKey == p || soundingKey == p || hoverKey == p;
+            Rect whole = new(0, y, KeysWidth - 1, RowHeight - 1);
+            // a black key stands on the white one behind it; it is shorter than the white keys
+            Rect keyBox = black ? new Rect(0, y + 0.5, KeysWidth * 0.55, Math.Max(1, RowHeight - 2)) : whole;
+            if (black && !StudioMaterials.On) dc.DrawRectangle(WhiteKey, null, whole);
+            if (StudioMaterials.On)
             {
-                FormattedText label = Text(PitchNames.Shown(p), 9, LabelBrush, dpi);
-                dc.DrawText(label, new Point(KeysWidth - label.Width - 4, y + ((RowHeight - label.Height) / 2)));
+                if (black) StudioMaterials.PianoKey(dc, whole, false, false);
+                StudioMaterials.PianoKey(dc, keyBox, black, lit);
+            }
+            else dc.DrawRectangle(lit ? (litKey == p || soundingKey == p ? KeyLit : KeyHover) : black ? BlackKey : WhiteKey, null, keyBox);
+            if (!black) dc.DrawLine(KeySplit, new Point(0, y + RowHeight - 0.5), new Point(KeysWidth, y + RowHeight - 0.5));
+            if (!black && (p % 12 == 0 || RowHeight >= 11))
+            {
+                bool c = p % 12 == 0;
+                FormattedText label = KeyLabel(p, c, lit, dpi);
+                dc.DrawText(label, new Point(KeysWidth - label.Width - 5, y + ((RowHeight - label.Height) / 2)));
             }
 
             DrawScaleRoot(dc, p, y);
@@ -490,7 +564,8 @@ public sealed partial class PianoRollView : FrameworkElement
         dc.Pop();
 
         // the bar ruler
-        dc.DrawRectangle(KeysBack, null, new Rect(0, 0, w, RulerHeight));
+        if (StudioMaterials.On) StudioMaterials.Plate(dc, new Rect(0, 0, w, RulerHeight), StudioMaterials.StripFace(null));
+        else dc.DrawRectangle(KeysBack, null, new Rect(0, 0, w, RulerHeight));
         dc.PushClip(new RectangleGeometry(new Rect(GridLeft, 0, GridWidth, RulerHeight)));
         int firstBar = Math.Max(0, grid.BarOf(firstBeat) - 1);
         int lastBarShown = grid.BarOf(lastBeat);
@@ -503,7 +578,7 @@ public sealed partial class PianoRollView : FrameworkElement
             dc.DrawLine(BarPen, new Point(x + 0.5, RulerHeight * 0.45), new Point(x + 0.5, RulerHeight));
             if (b % every == 0)
             {
-                FormattedText number = Text((b + 1).ToString(CultureInfo.InvariantCulture), 10, b < bars ? RulerText : LabelBrush, dpi);
+                FormattedText number = Text((b + 1).ToString(CultureInfo.InvariantCulture), 10, b < bars ? RulerText : StudioMaterials.On ? StudioMaterials.DimInkBrush : LabelBrush, dpi);
                 dc.DrawText(number, new Point(x + 4, 3));
             }
         }
@@ -556,7 +631,7 @@ public sealed partial class PianoRollView : FrameworkElement
             Rect bar = VelocityRect(n);
             if (bar.Right < GridLeft || bar.Left > w || bar.Height < 0.5) continue;
             int v = Math.Clamp((int)Math.Round((LaneValue(n) - laneMin) * 127.0 / (laneMax - laneMin)), 0, 127);
-            dc.DrawRectangle(n.Selected ? SelectedFill[v] : NoteFill[v], n.Selected ? SelectedBorder : NoteBorder, bar);
+            dc.DrawRectangle(n.Selected ? selectedFill[v] : noteFill[v], n.Selected ? SelectedBorder : tint is null ? NoteBorder : MetalNoteBorder, bar);
         }
 
         dc.Pop();
@@ -566,7 +641,8 @@ public sealed partial class PianoRollView : FrameworkElement
         foreach ((Rect tab, string id) in LaneTabs())
         {
             bool on = TabIsOn(id), usable = TabIsUsable(id);
-            dc.DrawRectangle(on ? SelectedBorder.Brush : null, StepPen, tab);   // the frozen pen: a new pen per tab per draw is garbage
+            bool metal = StudioMaterials.On;   // the chosen tab has the colour of every switch that is on there
+            dc.DrawRectangle(!on ? null : metal ? StudioMaterials.PinkBrush : SelectedBorder.Brush, StepPen, tab);   // the frozen pen: no garbage
             dc.DrawText(Text(TabLabel(id), 9, on ? Brushes.Black : usable ? LabelBrush : DimBrush, dpi), new Point(tab.Left + 4, tab.Top + 2));
         }
     }
@@ -1058,7 +1134,7 @@ public sealed partial class PianoRollView : FrameworkElement
     internal void LaneUp(Point at)
     {
         if (mode == Mode.None) return;
-        if (mode is Mode.Move or Mode.Resize or Mode.Band or Mode.Velocity or Mode.Ruler or Mode.Ramp or Mode.Curve or Mode.LaneSize or Mode.Erase) Drag(at);
+        if (mode is not (Mode.Pending or Mode.Key or Mode.Pan)) Drag(at);
         Finish(at);
     }
 
@@ -1097,8 +1173,8 @@ public sealed partial class PianoRollView : FrameworkElement
         {
             double beat = i * step;
             double x = Math.Round(XOf(beat)) + 0.5;
-            Pen pen = grid.IsLine(beat) ? BarPen : IsMultiple(beat, 1) ? BeatPen : StepPen;
-            if (pen == StepPen && step >= 1) continue;
+            Pen pen = grid.IsLine(beat) ? GridBar : IsMultiple(beat, 1) ? GridBeat : GridStep;
+            if (pen == GridStep && step >= 1) continue;
             dc.DrawLine(pen, new Point(x, top), new Point(x, bottom));
         }
 
@@ -1108,7 +1184,7 @@ public sealed partial class PianoRollView : FrameworkElement
             for (int b = grid.BarOf(firstBeat); grid.Start(b) <= lastBeat; b++)
             {
                 double x = Math.Round(XOf(grid.Start(b))) + 0.5;
-                dc.DrawLine(BarPen, new Point(x, top), new Point(x, bottom));
+                dc.DrawLine(GridBar, new Point(x, top), new Point(x, bottom));
             }
         }
     }
@@ -1122,8 +1198,8 @@ public sealed partial class PianoRollView : FrameworkElement
             for (int i = 0; i * step < length - 1e-9; i++)
             {
                 double beat = i * step, x = Math.Round(XOf(from + beat)) + 0.5;
-                Pen pen = i == 0 ? BarPen : IsMultiple(beat, 1) ? BeatPen : StepPen;
-                if (pen == StepPen && step >= 1) continue;
+                Pen pen = i == 0 ? GridBar : IsMultiple(beat, 1) ? GridBeat : GridStep;
+                if (pen == GridStep && step >= 1) continue;
                 dc.DrawLine(pen, new Point(x, top), new Point(x, bottom));
             }
         }
@@ -1142,7 +1218,7 @@ public sealed partial class PianoRollView : FrameworkElement
     {
         Point at = e.GetPosition(this);
         double notches = e.Delta / 120.0;
-        ModifierKeys mods = Keyboard.Modifiers;
+        ModifierKeys mods = Mods;
         if ((mods & ModifierKeys.Alt) != 0 && mode == Mode.None && at.X >= GridLeft && at.Y >= GridTop && at.Y < GridBottom && HitNote(at) is { } over)
         {
             int step = Math.Sign(notches) * ((mods & ModifierKeys.Shift) != 0 ? 5 : 1);
@@ -1166,7 +1242,13 @@ public sealed partial class PianoRollView : FrameworkElement
             return;
         }
 
-        if ((mods & ModifierKeys.Control) != 0)
+        if ((mods & ModifierKeys.Control) != 0 && (mods & ModifierKeys.Shift) != 0)
+        {
+            // Ctrl+Shift+wheel: the rows get higher or lower, the pitch under the mouse stays where it is
+            SetRowHeight(rowHeight * Math.Pow(1.12, notches), at.Y);
+            RowHeightKept();
+        }
+        else if ((mods & ModifierKeys.Control) != 0)
         {
             double beat = BeatAt(Math.Max(at.X, GridLeft));
             pixelsPerBeat = Math.Clamp(pixelsPerBeat * Math.Pow(1.2, notches), 4, 600);
@@ -1192,53 +1274,80 @@ public sealed partial class PianoRollView : FrameworkElement
     protected override void OnMouseDown(MouseButtonEventArgs e)
     {
         Focus();
-        Point at = e.GetPosition(this);
-        if (mode != Mode.None) { e.Handled = true; return; }
-        if (e.ClickCount == 1) drawn = null;
+        if (Press(e.GetPosition(this), e.ChangedButton, e.ClickCount)) e.Handled = true;
+    }
+
+    /// <summary>Presses a mouse button on the roll (the mouse handler and the tests do this).</summary>
+    /// <param name="at">The place.</param>
+    /// <param name="button">The button.</param>
+    /// <param name="clicks">The click count.</param>
+    /// <returns>True when the roll took the press.</returns>
+    internal bool Press(Point at, MouseButton button, int clicks)
+    {
+        if (mode != Mode.None) return true;
+        if (clicks == 1) drawn = null;
         ShowSpot(null);
         if (Steps is null) ShowWhyTip(null);
-        if (e.ChangedButton == MouseButton.Middle && at.Y >= GridTop && at.Y < GridBottom)
+        if (button == MouseButton.Middle && at.Y >= GridTop && at.Y < GridBottom)
         {
+            if (at.X < GridLeft)
+            {
+                // a middle drag on the keys: up makes the rows higher, down lower
+                downAt = mouseAt = at;
+                rowZoomFrom = rowHeight;
+                mode = Mode.RowZoom;
+                CaptureMouse();
+                return true;
+            }
+
             StartPan(at, MouseButton.Middle);   // the middle button moves the view in both schemes
-            e.Handled = true;
-            return;
+            return true;
         }
 
         if (at.Y < GridTop && at.X >= GridLeft)
         {
-            if (e.ChangedButton == MouseButton.Right)
+            if (button == MouseButton.Right)
             {
                 LoopRequested?.Invoke(null);   // right-click on the ruler clears the loop
-                e.Handled = true;
-                return;
+                return true;
             }
 
-            if (e.ChangedButton == MouseButton.Left)
+            if (button == MouseButton.Left)
             {
+                if (tool == RollTool.Play && (Mods & ModifierKeys.Control) == 0)
+                {
+                    BeginScrub(at);   // the Play tool: a drag on the ruler plays from there and sounds what it passes
+                    return true;
+                }
+
                 downAt = mouseAt = at;
                 rulerFrom = Math.Max(0, BeatAt(at.X));
                 rulerDraft = null;
+                rulerSelects = (Mods & ModifierKeys.Control) != 0;
                 mode = Mode.Ruler;
                 CaptureMouse();
-                e.Handled = true;
-                return;
+                return true;
             }
         }
 
-        if (e.ChangedButton == MouseButton.Right)
+        if (button == MouseButton.Right)
         {
-            if (at.X >= GridLeft && at.Y >= GridTop && at.Y < GridBottom) StartErase(at);
-            e.Handled = true;
-            return;
+            if (at.X >= GridLeft && at.Y >= GridTop && at.Y < GridBottom)
+            {
+                if (tool == RollTool.Zoom) ZoomWholeOrBack();   // the Zoom tool: the whole clip, and again the view of before
+                else if (tool == RollTool.Play) StopRequested?.Invoke();   // the Play tool changes no notes
+                else StartErase(at);
+            }
+
+            return true;
         }
 
-        if (e.ChangedButton != MouseButton.Left || at.Y < GridTop) return;
+        if (button != MouseButton.Left || at.Y < GridTop) return false;
         downAt = mouseAt = at;
         if (at.Y >= GridBottom - 3)
         {
-            LaneDown(at, Keyboard.Modifiers, e.ClickCount);
-            e.Handled = true;
-            return;
+            LaneDown(at, Mods, clicks);
+            return true;
         }
 
         if (at.X < GridLeft)
@@ -1246,40 +1355,48 @@ public sealed partial class PianoRollView : FrameworkElement
             mode = Mode.Key;
             litKey = PitchAt(at.Y);
             Preview(litKey.Value);
+            Say(PitchNames.Tip(litKey.Value));
             CaptureMouse();
             InvalidateVisual();
-            e.Handled = true;
-            return;
+            return true;
         }
 
         if (StampAt is { } stamp && at.Y >= GridTop && at.Y < GridBottom && HitNote(at) is null
             && stamp(Math.Max(0, grid.Down(BeatAt(at.X), gridBeats)), PitchAt(at.Y)))
         {
-            e.Handled = true;   // the chord stamp took the click
-            return;
+            return true;   // the chord stamp took the click
         }
 
-        bool ctrl = (Keyboard.Modifiers & ModifierKeys.Control) != 0;
-        if (e.ClickCount == 2 && OpenGhost(at))
+        bool ctrl = (Mods & ModifierKeys.Control) != 0;
+        if (clicks == 2 && OpenGhost(at))
         {
-            e.Handled = true;
-            return;
+            return true;
         }
 
-        if ((Keyboard.Modifiers & ModifierKeys.Alt) != 0 && !ctrl && HitNote(at) is { } cut)
+        if ((Mods & ModifierKeys.Alt) != 0 && !ctrl && HitNote(at) is { } cut)
         {
             if (ReadOnly)
             {
                 AskToEdit();
-                e.Handled = true;
-                return;
+                return true;
             }
 
             // Alt+click splits the note at the click (on the grid; the web's slice)
             double atBeat = grid.Snap(BeatAt(at.X), gridBeats);
             if (SplitNote(cut, atBeat)) RaiseChanged();
-            e.Handled = true;
-            return;
+            return true;
+        }
+
+        if (clicks == 2 && !ctrl && tool is RollTool.Draw or RollTool.Select && HitNote(at) is { } twice && !ReferenceEquals(twice, drawn))
+        {
+            // a double click on a note opens its window (the note that the first click of the two drew does not count)
+            OpenNoteWindow(twice);
+            return true;
+        }
+
+        if (ToolPress(at, ctrl, (Mods & ModifierKeys.Shift) != 0))
+        {
+            return true;
         }
 
         if (HitNote(at) is { } hit)
@@ -1288,8 +1405,7 @@ public sealed partial class PianoRollView : FrameworkElement
             {
                 hit.Selected = !hit.Selected;
                 InvalidateVisual();
-                e.Handled = true;
-                return;
+                return true;
             }
 
             if (!hit.Selected)
@@ -1305,24 +1421,25 @@ public sealed partial class PianoRollView : FrameworkElement
                 Preview(hit.Pitch);
                 readOnlyPress = at;   // a drag from here asks whether the notes may be edited (OnMouseMove)
                 InvalidateVisual();
-                e.Handled = true;
-                return;
+                return true;
             }
 
             grabbed = hit;
             lastVelocity = hit.Velocity;
             lastLength = hit.Length;
             Rect r = NoteRect(hit);
-            mode = at.X >= r.Right - EdgeGrab && r.Width > EdgeGrab * 2 ? Mode.Resize : Mode.Move;
+            NoteEdge edge = RollGesture.EdgeAt(at.X, r.Left, r.Right);
+            mode = edge == NoteEdge.Right ? Mode.Resize : edge == NoteEdge.Left ? Mode.ResizeLeft : Mode.Move;
             origin = notes.Where(n => n.Selected).ToDictionary(n => n, n => (n.Start, n.Length, n.Pitch));
-            copyOnDrag = FullGestures && mode == Mode.Move && (Keyboard.Modifiers & ModifierKeys.Shift) != 0;
+            copyOnDrag = FullGestures && mode == Mode.Move && (Mods & ModifierKeys.Shift) != 0;
             lastPreviewPitch = hit.Pitch;
             Preview(hit.Pitch);
         }
         else
         {
             mode = Mode.Pending;
-            pressShift = (Keyboard.Modifiers & ModifierKeys.Shift) != 0;
+            pressShift = (Mods & ModifierKeys.Shift) != 0;
+            pendingDraw = !ctrl && tool == RollTool.Draw;
             panX0 = scrollX;
             panY0 = scrollY;
             panButton = MouseButton.Left;
@@ -1331,7 +1448,7 @@ public sealed partial class PianoRollView : FrameworkElement
 
         CaptureMouse();
         InvalidateVisual();
-        e.Handled = true;
+        return true;
     }
 
     /// <inheritdoc/>
@@ -1350,6 +1467,17 @@ public sealed partial class PianoRollView : FrameworkElement
         {
             WatchReadOnlyDrag(at, e.LeftButton);
             HoverAt(at);
+            int? keyOver = at.X < GridLeft && at.Y >= GridTop && at.Y < GridBottom ? PitchAt(at.Y) : null;
+            if (keyOver != hoverKey)
+            {
+                hoverKey = keyOver;
+                InvalidateVisual();
+            }
+
+            if (at.Y >= GridTop && at.Y < GridBottom - 3 && at.X >= GridLeft && tool is RollTool.Draw or RollTool.Paint && !ReadOnly) SayPlace(at);
+            else if (keyOver is { } named) Say(PitchNames.Tip(named));
+            else Say(null);
+            if (at.Y < GridTop || at.X < GridLeft) Cursor = CursorAt(at);
             if (at.Y >= GridBottom - 3)
             {
                 if (at.Y < GridBottom + 2)
@@ -1362,10 +1490,7 @@ public sealed partial class PianoRollView : FrameworkElement
                 return;
             }
 
-            EditNote? under = at.X >= GridLeft && at.Y >= GridTop ? HitNote(at) : null;
-            bool edge = under is not null && at.X >= NoteRect(under).Right - EdgeGrab && NoteRect(under).Width > EdgeGrab * 2;
-            bool copies = FullGestures && under is not null && !ReadOnly && (Keyboard.Modifiers & ModifierKeys.Shift) != 0;
-            Cursor = edge ? Cursors.SizeWE : copies ? Cursors.Cross : null;
+            Cursor = CursorAt(at);
             return;
         }
 
@@ -1383,13 +1508,17 @@ public sealed partial class PianoRollView : FrameworkElement
                 {
                     litKey = key;
                     Preview(key);
+                    Say(PitchNames.Tip(key));
                 }
 
+                break;
+            case Mode.ResizeLeft or Mode.Paint or Mode.Scrub or Mode.Slice or Mode.ZoomBox or Mode.RowZoom:
+                DragTool(at);
                 break;
             case Mode.Pending:
                 if (Math.Abs(at.X - downAt.X) > DragStart || Math.Abs(at.Y - downAt.Y) > DragStart)
                 {
-                    if (WebControls && !pressShift) mode = Mode.Pan;   // the web scheme: the empty grid is dragged along
+                    if (WebControls && !pressShift && !pressCtrl && tool != RollTool.Select) mode = Mode.Pan;   // the web scheme: the empty grid is dragged along
                     else
                     {
                         mode = Mode.Band;
@@ -1405,12 +1534,16 @@ public sealed partial class PianoRollView : FrameworkElement
                 break;
             case Mode.Band:
                 UpdateBand();
+                int picked = notes.Count(n => n.Selected);
+                Say(picked == 1 ? "1 note selected" : $"{picked} notes selected");
                 break;
             case Mode.Move:
                 MoveTo(at);
+                if (grabbed is not null) Say(RollGesture.Place(grabbed.Pitch, grabbed.Start, grid, SnapText));
                 break;
             case Mode.Resize:
                 ResizeTo(at);
+                SayLength();
                 break;
             case Mode.Velocity:
                 VelocityTo(at);
@@ -1422,7 +1555,12 @@ public sealed partial class PianoRollView : FrameworkElement
                 LaneHeight = ActualHeight - at.Y;
                 break;
             case Mode.Ruler:
-                rulerDraft = Math.Abs(at.X - downAt.X) > DragStart ? RollEdits.LoopBars(rulerFrom, Math.Max(0, BeatAt(at.X)), grid) : null;
+                if (rulerSelects)
+                {
+                    if (Math.Abs(at.X - downAt.X) > DragStart) SelectInTime(rulerFrom, Math.Max(0, BeatAt(at.X)));
+                    Say("Select the notes in this time");
+                }
+                else rulerDraft = Math.Abs(at.X - downAt.X) > DragStart ? RollEdits.LoopBars(rulerFrom, Math.Max(0, BeatAt(at.X)), grid) : null;
                 break;
             case Mode.Ramp:
                 RampTo(at);
@@ -1448,9 +1586,9 @@ public sealed partial class PianoRollView : FrameworkElement
     protected override void OnMouseUp(MouseButtonEventArgs e)
     {
         readOnlyPress = null;
-        if (mode == Mode.None || e.ChangedButton != (mode == Mode.Pan ? panButton : mode == Mode.Erase ? MouseButton.Right : MouseButton.Left)) return;
+        if (mode == Mode.None || e.ChangedButton != (mode == Mode.Pan ? panButton : mode == Mode.Erase ? eraseButton : mode == Mode.RowZoom ? MouseButton.Middle : MouseButton.Left)) return;
         Point at = e.GetPosition(this);
-        if (mode is Mode.Move or Mode.Resize or Mode.Band or Mode.Velocity or Mode.Ruler or Mode.Ramp or Mode.Curve or Mode.LaneSize or Mode.Erase) Drag(at);
+        if (mode is not (Mode.Pending or Mode.Key or Mode.Pan)) Drag(at);
         Finish(at);
         e.Handled = true;
     }
@@ -1478,8 +1616,9 @@ public sealed partial class PianoRollView : FrameworkElement
         mode = Mode.None;   // first, so the capture release below does not finish twice
         litKey = null;
         if (IsMouseCaptured) ReleaseMouseCapture();
-        if (ended == Mode.LaneSize) LaneHeightChanged?.Invoke(laneHeight);
-        else if (ended == Mode.Pending && at is { } spot) AddAt(spot);
+        if (FinishTool(ended, at)) { /* a tool took the end of the gesture */ }
+        else if (ended == Mode.LaneSize) LaneHeightChanged?.Invoke(laneHeight);
+        else if (ended == Mode.Pending && at is { } spot) ClickEmpty(spot);
         else if (ended == Mode.Erase) FinishErase();
         else if (ended == Mode.Move && DropCopies()) InvalidateVisual();   // the copies ended on their notes: nothing changed
         else if (ended is Mode.Move or Mode.Resize && origin.Any(o => o.Key.Start != o.Value.Start || o.Key.Length != o.Value.Length || o.Key.Pitch != o.Value.Pitch))
@@ -1489,9 +1628,11 @@ public sealed partial class PianoRollView : FrameworkElement
         }
         else if (ended == Mode.Ruler)
         {
-            if (rulerDraft is { } range) LoopRequested?.Invoke(range);
-            else if (at is not null) SeekRequested?.Invoke(grid.BarsAt(rulerFrom));   // a click on the ruler: the song plays from there
+            if (rulerSelects) { /* Ctrl and a drag selected notes: no loop, no seek */ }
+            else if (rulerDraft is { } range) LoopRequested?.Invoke(range);
+            else if (at is not null) SeekRequested?.Invoke(grid.BarsAt(IsFree ? rulerFrom : Math.Max(0, grid.Snap(rulerFrom, gridBeats))));   // a click on the ruler: the song plays from the nearest snap place
             rulerDraft = null;
+            rulerSelects = false;
         }
         else if (ended == Mode.Ramp && velocityOrigin.Any(o => LaneValue(o.Key) != o.Value))
         {
@@ -1513,12 +1654,17 @@ public sealed partial class PianoRollView : FrameworkElement
         origin = [];
         velocityOrigin = [];
         bandBase = [];
+        drawnNew = null;
+        rulerSelects = false;
+        painted.Clear();
+        Say(null);
         EndGesture(true);
         InvalidateVisual();
     }
 
     private void CancelGesture()
     {
+        Mode cancelled = mode;
         mode = Mode.None;
         foreach ((EditNote n, var o) in origin)
         {
@@ -1529,6 +1675,7 @@ public sealed partial class PianoRollView : FrameworkElement
 
         foreach ((EditNote n, int v) in velocityOrigin) SetLaneValue(n, v);
         foreach ((EditNote n, string marks) in markOrigin) n.Marks = marks;
+        CancelTool(cancelled);
         PutBack();   // the wiped notes come back, the copies of this gesture go
         markOrigin = [];
         curveGrab = null;
@@ -1540,6 +1687,20 @@ public sealed partial class PianoRollView : FrameworkElement
         bandBase = [];
         EndGesture(false);
         if (IsMouseCaptured) ReleaseMouseCapture();
+    }
+
+    // a click on an empty spot that was not a drag: the Draw tool draws a note, the others only let go of the selection
+    private void ClickEmpty(Point at)
+    {
+        if (pendingDraw)
+        {
+            AddAt(at);
+            return;
+        }
+
+        if (pressCtrl) return;
+        foreach (EditNote n in notes) n.Selected = false;
+        InvalidateVisual();
     }
 
     private void AddAt(Point at)
@@ -1651,7 +1812,7 @@ public sealed partial class PianoRollView : FrameworkElement
     /// <inheritdoc/>
     protected override void OnKeyDown(KeyEventArgs e)
     {
-        bool ctrl = (Keyboard.Modifiers & ModifierKeys.Control) != 0, shift = (Keyboard.Modifiers & ModifierKeys.Shift) != 0;
+        bool ctrl = (Mods & ModifierKeys.Control) != 0, shift = (Mods & ModifierKeys.Shift) != 0;
         if (mode != Mode.None)
         {
             if (e.Key == Key.Escape)
@@ -1665,7 +1826,7 @@ public sealed partial class PianoRollView : FrameworkElement
         }
 
         List<EditNote> chosen = [.. notes.Where(n => n.Selected)];
-        if (KeyMap.FromPress(e.Key, e.SystemKey, Keyboard.Modifiers) is { } chord && KeyMap.ViewCommandFor(OwnKeys(), "roll", chord) is { } command)
+        if (KeyMap.FromPress(e.Key, e.SystemKey, Mods) is { } chord && KeyMap.ViewCommandFor(OwnKeys(), "roll", chord) is { } command)
         {
             if (RunCommand(command.Id, chosen)) e.Handled = true;
             return;
@@ -1701,9 +1862,8 @@ public sealed partial class PianoRollView : FrameworkElement
                 InvalidateVisual();
                 e.Handled = true;
                 break;
-            case Key.Delete or Key.Back when chosen.Count > 0:
-                foreach (EditNote n in chosen) notes.Remove(n);
-                RaiseChanged();
+            case Key.Delete or Key.Back when chosen.Count > 0 && !(ctrl && e.Key == Key.Back):   // Ctrl+Backspace takes only their curves away, below
+                DeleteNotes(chosen);
                 e.Handled = true;
                 break;
             case Key.OemOpenBrackets or Key.OemCloseBrackets:
@@ -1719,20 +1879,9 @@ public sealed partial class PianoRollView : FrameworkElement
                 ClearCurves();
                 e.Handled = true;
                 break;
-            case Key.Up or Key.Down when ctrl && chosen.Count > 0:
-                // Ctrl+Up and Ctrl+Down change the value of the lane for the selected notes by 1 (Shift: 10)
-                NudgeLane((e.Key == Key.Up ? 1 : -1) * (shift ? 10 : 1));
-                e.Handled = true;
-                break;
-            case Key.Up or Key.Down when chosen.Count > 0:
-                int step = (e.Key == Key.Up ? 1 : -1) * (shift ? 12 : 1);
-                if (chosen.All(n => n.Pitch + step is >= 0 and <= 127))
-                {
-                    foreach (EditNote n in chosen) n.Pitch += step;
-                    if (chosen.Count == 1) Preview(chosen[0].Pitch);
-                    RaiseChanged();
-                }
-
+            case Key.Up or Key.Down when chosen.Count > 0 && !ctrl:
+                // Up and Down move a semitone, Shift an octave (Ctrl+Up and Ctrl+Down are an octave too, as a command of the key map)
+                MoveSelectedPitch(chosen, (e.Key == Key.Up ? 1 : -1) * (shift ? 12 : 1));
                 e.Handled = true;
                 break;
             case Key.Left or Key.Right when chosen.Count > 0:
@@ -1804,11 +1953,11 @@ public sealed partial class PianoRollView : FrameworkElement
             case "roll-chord-inversion-up" or "roll-chord-inversion-down" or "roll-chord-drop2" or "roll-chord-open" or "roll-chord-close":
                 return chosen.Count > 0 && VoiceChords(id["roll-chord-".Length..]);
             default:
-                return false;
+                return RunViewCommand(id, chosen);
         }
     }
 
-    private static RollItem Item(EditNote n) => new(n.Start, n.Length, n.Pitch, n.Velocity, n.Marks, n.Voice);
+    private static RollItem Item(EditNote n) => new(n.Start, n.Length, n.Pitch, n.Velocity, n.Marks, n.Voice, n.Tie is not null);
 
     private static EditNote NoteOf(RollItem item) => new(item.Start, item.Length, item.Pitch, item.Velocity) { Marks = item.Marks, Voice = item.Voice };
 
@@ -1914,7 +2063,11 @@ public sealed partial class PianoRollView : FrameworkElement
 
     private static double R(double value) => Math.Round(value, 6);
 
-    private void Preview(int pitch) => NotePreviewRequested?.Invoke(pitch);
+    private void Preview(int pitch)
+    {
+        Sound(pitch);
+        NotePreviewRequested?.Invoke(pitch);
+    }
 
     /// <summary>Gets or sets what the last audition played (the pitch, then the instrument or "tone"), set by the host; the value of the roll's automation peer.</summary>
     public string AuditionHeard { get; set; } = string.Empty;

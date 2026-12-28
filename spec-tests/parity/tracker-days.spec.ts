@@ -12,11 +12,11 @@ trackerServer();
 test.describe.configure({ timeout: 180_000 });
 
 const hash = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex');
-/** The card menu of a block: what a tracker can do stands under Block tools. */
+/** The card menu of a block: what a tracker can do stands under Tracker. */
 async function cardMenu(page: Page, block: string, ...labels: string[]) {
   await page.keyboard.press('Escape');
   await node(page, block).click({ button: 'right', position: { x: 20, y: 10 } });
-  await chooseMenu(page, 'Block tools', ...labels);
+  await chooseMenu(page, 'Tracker', ...labels);
 }
 /** Writes a whole new text of the song that is open, as the source editor does. */
 async function writeSong(page: Page, change: (text: string) => string) {
@@ -105,7 +105,7 @@ test('W-UI-62 the new tune', async ({ page }) => {
     await becomes(() => fileText(file), new RegExp(`^sample \\d+ "${name}`, 'm'));
   }
   // a pattern of 32 rows and one more, by the keyboard: a lead and a bass
-  await command(page, 'Pattern', 'Change the length...');
+  await command(page, 'Pattern', 'Change the length…');
   await window_(page, 'Change the length').getByLabel('Rows').fill('32');
   await window_(page, 'Change the length').getByRole('button', { name: 'OK' }).click();
   await becomes(() => fileText(file), /^pattern 0 [^\n]*rows 32/m);
@@ -169,7 +169,7 @@ async function writeOrders(page: Page, file: string) {
   }
   await list.focus();
   await keys(page, 'End', 'Shift+F10');
-  await chooseMenu(page, 'Insert an order...');
+  await chooseMenu(page, 'Insert an order…');
   await answer(page, 'Insert an order', { 'Pattern (-1 skip, -2 end)': '1' });
   await becomes(() => fileText(file), /^sequence[^\n]*\{ 0 0 1 0 \}/m);
 }

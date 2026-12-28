@@ -9,8 +9,11 @@ namespace Ample.Language;
 /// </summary>
 public static partial class MixChannels
 {
-    /// <summary>The most inputs a mixer has.</summary>
-    public const int Most = 16;
+    /// <summary>The most inputs a mixer or bus has. The template lists the first <see cref="Listed"/>; a block that takes more gets a wider template (<see cref="TemplateSpec.Wide"/>).</summary>
+    public const int Most = 512;
+
+    /// <summary>The inputs the templates of the mixer and the bus list by name (audio1 to audio16, gain1 to gain16, pan1 to pan16).</summary>
+    public const int Listed = 16;
 
     /// <summary>Whether a block has such parameters.</summary>
     /// <param name="type">The block type.</param>
@@ -29,20 +32,73 @@ public static partial class MixChannels
         return Math.Max(says, block.Froms.Where(f => !f.Disabled).Select(f => PortNames.LaneOf(f.Input) + 1).DefaultIfEmpty(0).Max());
     }
 
-    /// <summary>The names of these parameters in short, for a list of what a block takes: ", gain1 to gain16, pan1 to pan16".</summary>
+    /// <summary>The names of these parameters in short, for a list of what a block takes: ", gain1 to gain16, pan1 to pan16 (up to gain512 and pan512)".</summary>
     /// <param name="type">The block type.</param>
     /// <returns>The text, empty for a block without them.</returns>
-    public static string Range(string type) => type switch { "mixer" or "bus" => ", gain1 to gain16, pan1 to pan16", "send" => ", level1 to level4", _ => string.Empty };
+    public static string Range(string type) => type switch { "mixer" or "bus" => ", gain1 to gain16, pan1 to pan16 (up to gain512 and pan512)", "send" => ", level1 to level4", _ => string.Empty };
 
-    /// <summary>The names of all these parameters of a block type; empty for a block without them.</summary>
+    /// <summary>The names of the parameters of a block type that its template lists; empty for a block without them. A mixer or bus lists 16 inputs, a send 4.</summary>
     /// <param name="type">The block type.</param>
     /// <returns>The names.</returns>
     public static IEnumerable<string> Names(string type) => type switch
     {
-        "mixer" or "bus" => Enumerable.Range(1, Most).SelectMany(k => new[] { Name("gain", k), Name("pan", k) }),
+        "mixer" or "bus" => Enumerable.Range(1, Listed).SelectMany(k => new[] { Name("gain", k), Name("pan", k) }),
         "send" => Enumerable.Range(1, 4).Select(k => Name("level", k)),
         _ => [],
     };
+
+    /// <summary>The names of the parameters of a block type up to an input: the 16 the template lists, and any more up to <paramref name="top"/> for a mixer or bus.</summary>
+    /// <param name="type">The block type.</param>
+    /// <param name="top">The highest input.</param>
+    /// <returns>The names.</returns>
+    public static IEnumerable<string> Names(string type, int top) => type is "mixer" or "bus"
+        ? Enumerable.Range(1, Math.Clamp(top, Listed, Most)).SelectMany(k => new[] { Name("gain", k), Name("pan", k) })
+        : Names(type);
+
+    /// <summary>The names of the parameters of the inputs of one block: every gain and pan up to its inputs, those of the template and any that are written beyond them.</summary>
+    /// <param name="block">The block.</param>
+    /// <returns>The names, empty for a block without them.</returns>
+    public static IEnumerable<string> NamesOf(BlockNode block)
+    {
+        ArgumentNullException.ThrowIfNull(block);
+        return Names(block.Type, Top(block));
+    }
+
+    /// <summary>The highest input to look at for the level, pan, mute and solo of a block: the 16 of the template, or more when the block has more.</summary>
+    /// <param name="block">The block.</param>
+    /// <returns>The input, 1 for audio1.</returns>
+    public static int Top(BlockNode block) => Math.Max(Listed, Reach(block));
+
+    /// <summary>The highest input whose solo counts: the 16 of the template, or the highest one with a cable. A solo written past that silences nothing, so a song from before a mixer
+    /// had more than 16 inputs sounds as it did.</summary>
+    /// <param name="block">The block.</param>
+    /// <returns>The input, 1 for audio1.</returns>
+    public static int SoloTop(BlockNode block)
+    {
+        ArgumentNullException.ThrowIfNull(block);
+        return SoloTop(block.Froms.Where(f => !f.Disabled).Select(f => PortNames.LaneOf(f.Input) + 1).DefaultIfEmpty(0).Max());
+    }
+
+    /// <summary>The highest input whose solo counts, for a block of which the inputs that play are known.</summary>
+    /// <param name="highest">The highest input that has a cable, 1 for audio1; 0 when none has.</param>
+    /// <returns>The input, 1 for audio1.</returns>
+    public static int SoloTop(int highest) => Math.Clamp(highest, Listed, Most);
+
+    /// <summary>The highest input a block reads: its inputs, or a later one that a gain or pan names.</summary>
+    /// <param name="block">The block.</param>
+    /// <returns>The input, 1 for audio1; 0 for a block that has none.</returns>
+    public static int Reach(BlockNode block)
+    {
+        ArgumentNullException.ThrowIfNull(block);
+        if (block.Type is not ("mixer" or "bus")) return block.Type == "send" ? 4 : 0;
+        int reach = Inputs(block);
+        foreach (Parameter p in block.Parameters)
+        {
+            if (p.Name.Length > 3 && Of(p.Name) is { Kind: "gain" or "pan" } channel) reach = Math.Max(reach, channel.Input);
+        }
+
+        return reach;
+    }
 
     /// <summary>Whether a control moves a parameter of a block: an expression that reads one (<c>gain2 -6 + 12 * sweep.level</c>), or a cable into it
     /// (<c>from sweep.level -> gain2</c>). Nobody can turn it by hand then.</summary>

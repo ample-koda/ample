@@ -292,7 +292,12 @@ public static class EditorButtons
     /// <returns>The style.</returns>
     public static Style Primary(string look) => Make("Button", Colours(Main, look));
 
-    private static string[] Colours(Dictionary<string, string[]> table, string look) => table.TryGetValue(look, out string[]? c) ? c : table[ProjectLooks.Default];
+    // AMPLE Metal has keys of its own metal, whatever the look of the project is
+    private static readonly string[] StudioPlain = ["#FF706A7B", "#FF332F3A", "#FF24212A", "#FF3B3743", "#FF0A090C", "#FFF4F1F8", "#FFFF9CC0", "#59FFFFFF"];
+    private static readonly string[] StudioMain = ["#FFC23069", "#FF7F1C43", "#FF5E1431", "#FF8E2850", "#FF0A090C", "#FFFFFFFF", "#FFFFFFFF", "#66FFFFFF"];
+
+    private static string[] Colours(Dictionary<string, string[]> table, string look) =>
+        StudioMaterials.On ? ReferenceEquals(table, Main) ? StudioMain : StudioPlain : table.TryGetValue(look, out string[]? c) ? c : table[ProjectLooks.Default];
 
     private static Style Make(string target, string[] c, Style? under = null)
     {
@@ -310,7 +315,7 @@ public static class EditorButtons
               <Setter Property="Template">
                 <Setter.Value>
                   <ControlTemplate TargetType="TARGET">
-                    <Grid x:Name="Key">
+                    <Grid x:Name="Key" UseLayoutRounding="True">
                       <Border x:Name="Body" CornerRadius="6" BorderThickness="{TemplateBinding BorderThickness}" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}">
                         <Border.Effect><DropShadowEffect ShadowDepth="2" BlurRadius="5" Opacity="0.65" Color="Black" /></Border.Effect>
                       </Border>
@@ -362,8 +367,10 @@ public static class EditorButtons
             .Replace("ON", c[6], StringComparison.Ordinal).Replace("SHINE", c[7], StringComparison.Ordinal);
         // an editor's bar gets roomier keys; across the app the padding of the app's own style stays, so dense rows keep their size
         xaml = xaml.Replace("SIZE", under is null ? """<Setter Property="Padding" Value="12,4,12,4" /><Setter Property="MinHeight" Value="28" />""" : string.Empty, StringComparison.Ordinal);
+        if (StudioMaterials.On) xaml = xaml.Replace("CornerRadius=\"6\"", "CornerRadius=\"4\"", StringComparison.Ordinal).Replace("Value=\"0.45\"", "Value=\"0.7\"", StringComparison.Ordinal);
         Style style = (Style)XamlReader.Parse(xaml);
         if (under is not null) style.BasedOn = under;
+        style.Setters.Add(new Setter(ContentControl.ContentTemplateSelectorProperty, KeySigns.Selector));
         style.Seal();
         return style;
     }

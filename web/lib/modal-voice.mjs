@@ -29,10 +29,10 @@ export const makePatch = () => ({
 });
 
 export class Voice {
-  constructor(random) {
+  constructor(random, steadyBow = false) {
     this.envelope = new Envelope(); this.tube = new Tube();
     this.bow = new Exciter(random); this.blow = new Exciter(random); this.strike = new Exciter(random);
-    this.diffuser = new Diffuser(); this.resonator = new Resonator();
+    this.diffuser = new Diffuser(); this.resonator = new Resonator(steadyBow);
     this.strings = Array.from({ length: N_STRINGS }, () => new KarplusString(random));
     this.dcBlocker = new DcBlocker();
     this.bowBuffer = new Float32Array(BLOCK_SIZE); this.bowStrength = new Float32Array(BLOCK_SIZE);
@@ -204,8 +204,8 @@ function frequencyCore() {
 }
 
 export class Part {
-  constructor(voiceCount, random) {
-    this.voices = Array.from({ length: voiceCount }, () => new Voice(random));
+  constructor(voiceCount, random, steadyBow = false) {
+    this.voices = Array.from({ length: voiceCount }, () => new Voice(random, steadyBow));
     this.ominous = Array.from({ length: voiceCount }, () => new OminousVoice());
     this.voicePeak = new Float32Array(voiceCount);
     this.silence = new Float32Array(BLOCK_SIZE);

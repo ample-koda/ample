@@ -144,6 +144,18 @@ public sealed class LspTests
         Assert.Equal(1, (int)sig["activeParameter"]!);
     }
 
+    /// <summary>The public Remix formats what a visitor sends: 160 KB of braces used up all memory (issue 3342).</summary>
+    [Fact]
+    public async Task Formatting_a_deep_song_answers_with_a_small_text()
+    {
+        await using LspClient c = await LspClient.StartAsync();
+        string deep = "composition \"demo\" { ample 3  tempo 92  master-seed 1 }\nhelper h(Int x) -> Int {\n" + string.Concat(Enumerable.Repeat("{\n", 40_000)) + "let a = 1\n"
+            + string.Concat(Enumerable.Repeat("}\n", 40_000)) + "return 2\n}\n";
+        await c.DiagnosticsAfterOpenAsync(Uri, deep);
+        JsonArray edits = (JsonArray)(await c.RequestAsync("textDocument/formatting", new { textDocument = new { uri = Uri }, options = new { tabSize = 2, insertSpaces = true } }))!;
+        Assert.InRange(((string)Assert.Single(edits)!["newText"]!).Length, deep.Length, 11_000_000);
+    }
+
     [Fact]
     public async Task Formatting_returns_one_edit_only_when_the_text_changes()
     {

@@ -33,6 +33,9 @@ internal static class TakeStore
     private const int MostPoints = 50_000;
     private const int MostEntries = 40_000;
     private const int LongestText = 600;
+
+    /// <summary>The song of a sound set whose path in the file cannot be one.</summary>
+    internal const string UnknownSet = "a song that is not known";
     private const int MostKnobs = 256;
     private const int LongestCurve = 200_000;
     private const double MostValue = 1e9;
@@ -161,6 +164,7 @@ internal static class TakeStore
             json.WriteStartObject();
             json.WriteString("block", lane.Block);
             json.WriteString("parameter", lane.Parameter);
+            if (lane.From is { } from) json.WriteNumber("from", from);
             json.WriteStartArray("points");
             foreach (KnobPoint p in lane.Points)
             {
@@ -202,12 +206,14 @@ internal static class TakeStore
             json.WriteStartObject("sound");
             json.WriteString("name", sound.Name);
             if (sound.Block is { } played) json.WriteString("block", played);
+            if (sound.Block is not null && sound.SetSong is { } setPath) json.WriteString("set", setPath);
             if (sound.Font is { } font)
             {
                 json.WriteString("file", font.File);
                 json.WriteNumber("bank", font.Bank);
                 json.WriteNumber("program", font.Program);
                 json.WriteBoolean("drum", font.Drum);
+                if (font.Even) json.WriteBoolean("even", true);
             }
 
             json.WriteEndObject();
@@ -330,7 +336,9 @@ internal static class TakeStore
         List<KnobPoint> made = [];
         for (int i = 0; i + 2 < n.Count; i += 3) made.Add(new KnobPoint(Math.Clamp(n[i], 0, LastBeat), Math.Clamp(n[i + 1], -MostValue, MostValue), Whole(n[i + 2], 0, laps - 1)));
         points -= made.Count;
-        return made.Count > 0 ? new KnobLane(block, parameter, made) : null;
+        double? from = row.TryGetProperty("from", out JsonElement stood) && stood.ValueKind == JsonValueKind.Number && stood.TryGetDouble(out double value) && double.IsFinite(value)
+            ? Math.Clamp(value, -MostValue, MostValue) : null;
+        return made.Count > 0 ? new KnobLane(block, parameter, made) { From = from } : null;
     }
 
     private static WrittenCurve? ReadCurve(JsonElement row)
@@ -352,9 +360,12 @@ internal static class TakeStore
         string? block = Word(item, "block"), file = Word(item, "file");
         if (item.TryGetProperty("file", out _) && file is null) return null;
         bool drum = item.TryGetProperty("drum", out JsonElement flag) && flag.ValueKind == JsonValueKind.True;
+        bool even = item.TryGetProperty("even", out JsonElement level) && level.ValueKind == JsonValueKind.True;   // a take of before 2026-12-24 keeps the level it was played at
         int bank = (int)Number(item, "bank", 0, 16383, 0), program = (int)Number(item, "program", 0, 127, 0);
-        Ample.Audio.Live.LiveSoundFontChoice? font = file is null ? null : new(file, bank, program, drum);
-        return new TakenSound(block, name, font);
+        Ample.Audio.Live.LiveSoundFontChoice? font = file is null ? null : new(file, bank, program, drum, Even: even);
+        // the song of a sound set; an old file has none and reads as before. A text that is no song path stays a set that cannot be found: the block is never one of the song
+        string? set = !item.TryGetProperty("set", out _) ? null : Text(item, "set") is { } path && SoundSets.IsSongPath(path) ? path : UnknownSet;
+        return new TakenSound(block, name, font) { SetPath = set };
     }
 
     // a name from the file can come in a song: one word or one line of words, never a quote, a brace or a line break

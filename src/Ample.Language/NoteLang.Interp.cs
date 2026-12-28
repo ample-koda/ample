@@ -9,6 +9,12 @@ namespace Ample.Language;
 
 public static partial class NotePipeline
 {
+    /// <summary>
+    /// How many constants may read each other in a row (<c>let a = b</c>, <c>let b = c</c>): far more than a song needs, and it fits
+    /// the evaluation thread, also with a deep expression in each.
+    /// </summary>
+    internal const int MaxConstantDepth = 1000;
+
     /// <summary>The interpreter of the language layer (docs/language/14): it evaluates helpers, variables, arithmetic and control flow, and hands every operator of a pipeline to the evaluator of the note pipelines, so there is one set of operators.</summary>
     private sealed partial class Interp
     {
@@ -117,7 +123,15 @@ public static partial class NotePipeline
 
         public Evaluation Legacy { get; }
 
-        public string? EvalText(Node ast) => EvaluationStack.Run(() => EvalTextHere(ast));
+        public string? EvalText(Node ast) => OnStack(() => EvalTextHere(ast));
+
+        // The evaluation runs on a thread of its own, where the meter of the caller is not set: from ample 4 the bars of the clip go along, for its steps, its note literals, its bakes
+        // and the span of Note(). An older song, and a clip that keeps its word, goes on with what the thread has: 4 beats, or the meter of the clip that reads it (HelperBars).
+        private T OnStack<T>(Func<T> work) => EvaluationStack.Run(() =>
+        {
+            using IDisposable? meter = !context.HelperBarsInMeter ? null : context.Bars is { } bars ? UseMeter(bars) : UseMeter(context.BeatsPerBar);
+            return work();
+        });
 
         private string? EvalTextHere(Node ast)
         {
@@ -147,7 +161,7 @@ public static partial class NotePipeline
         public PipeValue? Run(Node ast, out string? recipe)
         {
             string? made = null;
-            PipeValue? value = EvaluationStack.Run(() => RunHere(ast, out made));
+            PipeValue? value = OnStack(() => RunHere(ast, out made));
             recipe = made;
             return value;
         }
@@ -189,7 +203,7 @@ public static partial class NotePipeline
         public string? RunValue(Node ast, PropertyShape shape, out string? failure)
         {
             string? failed = null;
-            string? value = EvaluationStack.Run(() => RunValueHere(ast, shape, out failed));
+            string? value = OnStack(() => RunValueHere(ast, shape, out failed));
             failure = failed;
             return value;
         }
@@ -322,7 +336,8 @@ public static partial class NotePipeline
         private string DebugText(Val v)
         {
             if (v is not NotesV notes || IsSensitive(v)) return SafeText(v);
-            string text = NotePipeline.WriteNotes(notes.V.Events.Take(16));
+            PipeNote[] first = [.. notes.V.Events.Take(16)];
+            string text = NotePipeline.TooManyPieces(first) ? "too long to show" : NotePipeline.WriteNotes(first);
             int count = notes.V.Events.Count;
             return $"{count} note{(count == 1 ? string.Empty : "s")}: {text}{(count > 16 ? " ..." : string.Empty)}";
         }
@@ -385,13 +400,19 @@ public static partial class NotePipeline
 
         // ---------- values from and to the syntax tree
 
-        private static Val FromQuantity(QuantityNode q)
+        // a bar is the bar of the song's meter (3 beats in 3/4) from ample 4; an older song, and a clip that keeps its word, counts 4 beats here, as 4/4 (HelperBars).
+        // The meter comes from the context: the evaluation runs on a thread of its own (EvaluationStack), where the thread-static meter of the caller is not set.
+        private Rat BarBeats => context.HelperBarsInMeter
+            ? Rat.Of(context.Bars?.First ?? (long)(context.BeatsPerBar * Beat), Beat)
+            : Rat.Of(4);
+
+        private Val FromQuantity(QuantityNode q)
         {
             Rat v = q.Value;
             switch (q.Unit)
             {
                 case null: return v.IsInt ? new IntV(v.N) : new FloatV(DoubleOfRat(v), v);
-                case "bar" or "bars": return new QuantV(v * Rat.Of(4), "length");
+                case "bar" or "bars": return new QuantV(v * BarBeats, "length");
                 case "beat" or "beats": return new QuantV(v, "length");
                 case "tick" or "ticks": return new QuantV(Rat.Of(v.N, v.D * 1_000_000), "length");
                 case "s": return new QuantV(v, "time");
@@ -429,7 +450,7 @@ public static partial class NotePipeline
             _ => throw new LangFailure("type-mismatch", "This value cannot be given to an operator here", at),
         };
 
-        private static Val FromNode(Node n) => n switch
+        private Val FromNode(Node n) => n switch
         {
             QuantityNode q => FromQuantity(q),
             StringNode s => new StrV(s.Value),
@@ -498,6 +519,9 @@ public static partial class NotePipeline
                 if (!constantsBusy.Add(w.Text)) throw new LangFailure("cycle", $"\"{w.Text}\" is defined in terms of itself", w);
                 try
                 {
+                    // counted, not left to the real stack: how much of that a constant takes differs with how far .NET has optimized this code
+                    if (constantsBusy.Count > MaxConstantDepth)
+                        throw new LangFailure("stack-depth", $"More than {MaxConstantDepth} constants read each other in a row (\"let a = b\", \"let b = c\" and so on)", w);
                     Val v = Eval(decl.Value, new Env(null));
                     if (decl.Type is not null) v = Coerce(v, decl.Type, decl.Value, w.Text);
                     closure.Add(hash);

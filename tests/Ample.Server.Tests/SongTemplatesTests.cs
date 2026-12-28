@@ -27,7 +27,7 @@ public sealed class SongTemplatesTests
     public void The_blank_song_has_no_block_and_the_others_end_in_a_mixer_and_a_master()
     {
         Assert.Empty(Parser.Parse(SongTemplates.Text("blank", "x", 100, 1), Spec).Blocks);
-        foreach (string id in new[] { "loop", "beat", "demo", "full", "advanced" })
+        foreach (string id in new[] { "loop", "beat", "patterns", "demo", "full", "advanced" })
         {
             string text = SongTemplates.Text(id, "x", 100, 1);
             Assert.Contains("\nmixer console {", text, StringComparison.Ordinal);

@@ -28,6 +28,12 @@ const coefficients = (centre, q, rate, m) => {
   return { b0: alpha / a0, a1: -2 * m.cos(w) / a0, a2: (1 - alpha) / a0 };
 };
 
+// What rings down for ever becomes so small that a processor is many times slower with it, so a number that is as good as nothing is made 0 (Vanishing.Settled of
+// the engine, #3448). Here in a round over the memories every so many frames: a test at every step made ordinary sound 40 % slower.
+const SETTLE_FRAMES = 256;
+const settled = (value) => (value < 1e-75 && value > -1e-75 ? 0 : value);
+const settle = (memory) => { for (let i = 0; i < memory.length; i++) memory[i] = settled(memory[i]); };
+
 /** A bank of cascaded band-pass pairs: step(x, out) writes the output of every band into out; step.tune(centres, q) tunes it again and keeps its state. */
 function bank(centres, q, rate, m) {
   let k = centres.map((c) => coefficients(c, q, rate, m));
@@ -43,6 +49,7 @@ function bank(centres, q, rate, m) {
       out[b] = y2;
     }
   };
+  step.settle = () => settle(state);
   step.tune = (newCentres, newQ) => { k = newCentres.map((c) => coefficients(c, newQ, rate, m)); };
   return step;
 }
@@ -105,6 +112,12 @@ export async function vocodeAudio(modulator, carrier, params, signal, timing = n
   const noise = () => { rng = (Math.imul(rng, 1103515245) + 12345) >>> 0; return (((rng >>> 16) & 0x7fff) / 16384) - 1; };
   for (let i = 0; i < frames; i++) {
     if ((i & 32767) === 0) { signal?.throwIfAborted(); await pause(); }
+    if (i % SETTLE_FRAMES === 0) {
+      voiceBank.settle();
+      for (const b of carrierBanks) b.settle();
+      for (const memory of [voiceHigh, noiseHigh, envelope, carrierLevel]) settle(memory);
+      highPower1 = settled(highPower1); highPower = settled(highPower); fullPower1 = settled(fullPower1); fullPower = settled(fullPower);
+    }
     if (retunes && i % VOCODER_CURVE_BLOCK === 0) {
       const t = tuning(bands, at(curves.low, i, s.low), at(curves.high, i, s.high), at(curves.width, i, s.width * 100) / 100, at(curves.shift, i, s.shift), rate, sm);
       voiceBank.tune(t.centres, t.q);

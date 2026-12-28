@@ -298,7 +298,7 @@ test('the language of Koda is a project setting in the project settings: Dutch w
   await page.locator('#open-settings').click();
   await page.locator('#ps-koda-language').selectOption('nl');
   await page.locator('#ps-save').click();
-  await expect.poll(async () => page.evaluate(async () => (await (await fetch('/api/project/settings')).json()).koda.language), { timeout: 60000 }).toBe('nl');
+  await expect.poll(async () => page.evaluate(async () => (await (await import('/app/api.js')).api.get('/api/project/settings')).koda.language), { timeout: 60000 }).toBe('nl');
   await page.reload();
   await expect.poll(async () => (await state(page)).presence).toBe('visible');
   await page.locator('.node').first().click();

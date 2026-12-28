@@ -1,3 +1,4 @@
+using Ample.Audio.IO;
 using Ample.Storage.Projects;
 
 namespace Ample.Storage.Takes;
@@ -10,6 +11,9 @@ namespace Ample.Storage.Takes;
 public static class StorageTemp
 {
     private static readonly string[] AiParts = ["work", "validate", "audio"];
+
+    // what is in a folder itself: a link in it (a build has them, to the folders of the project) is neither followed nor counted
+    private static readonly EnumerationOptions Inside = new() { RecurseSubdirectories = true, AttributesToSkip = FileAttributes.ReparsePoint, IgnoreInaccessible = false };
 
     private static IEnumerable<string> Roots(string projectRoot)
     {
@@ -63,7 +67,7 @@ public static class StorageTemp
         DateTime newest = File.GetLastWriteTimeUtc(entry);
         if (Directory.Exists(entry))
         {
-            foreach (string f in Directory.EnumerateFileSystemEntries(entry, "*", SearchOption.AllDirectories))
+            foreach (string f in Directory.EnumerateFileSystemEntries(entry, "*", Inside))
             {
                 DateTime t = File.GetLastWriteTimeUtc(f);
                 if (t > newest)
@@ -105,7 +109,7 @@ public static class StorageTemp
                     }
 
                     long bytes = Directory.Exists(entry)
-                        ? Directory.EnumerateFiles(entry, "*", SearchOption.AllDirectories).Sum(f => new FileInfo(f).Length)
+                        ? Directory.EnumerateFiles(entry, "*", Inside).Sum(f => new FileInfo(f).Length)
                         : new FileInfo(entry).Length;
                     list.Add((entry, bytes));
                 }
@@ -141,7 +145,7 @@ public static class StorageTemp
         {
             if (Directory.Exists(full))
             {
-                Directory.Delete(full, true);
+                LinkWalk.DeleteTree(full);
             }
             else
             {

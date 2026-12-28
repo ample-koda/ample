@@ -34,7 +34,7 @@ public sealed record MonitorFilter(string? Device = null, int Channel = 0, strin
 }
 
 /// <summary>
-/// View > MIDI Monitor (the design contract of M25, section 8): every message in a table. While it is paused the messages go on into the memory; the memory, the table
+/// View > MIDI panels > MIDI Monitor (the design contract of M25, section 8): every message in a table. While it is paused the messages go on into the memory; the memory, the table
 /// and the log are bounded, and the table is filled at most ten times a second.
 /// </summary>
 public sealed class MidiMonitorPanel : UserControl, IStudioPanel
@@ -60,7 +60,7 @@ public sealed class MidiMonitorPanel : UserControl, IStudioPanel
     private readonly ComboBox types = new() { MinWidth = 90 };
     private readonly CheckBox clock = new() { Content = "Clock and display", ToolTip = "The clock, 24 in a quarter note, and what is sent to the display of a device" };
     private readonly CheckBox follow = new() { Content = "Follow", IsChecked = true, ToolTip = "Scroll to the newest message" };
-    private readonly TextBox search;
+    private readonly FindField search;
     private readonly TextBlock counts = NeonParts.Label(string.Empty, "Muted", 11);
     private readonly TextBlock logText = NeonParts.Label(string.Empty, "Muted", 11);
     private readonly TextBlock empty = NeonParts.Label("Play a key or turn a knob.", "Muted");

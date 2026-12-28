@@ -203,3 +203,30 @@ test('sf2 twin: the kept filter values are the direct formula, for both maths, e
     }
   }
 });
+
+test('sf2 twin: a table whose numbers go up and down is refused before its records are made (issue 3275)', () => {
+  // 400 zones that name record 0 and record 2000 in turn: 400,000 records from a file of 40 KB
+  const zones = 400, records = 2000;
+  const upAndDown = (font, kind, column) => {
+    const bag = Buffer.alloc((zones + 1) * 4);
+    for (let z = 0; z <= zones; z++) bag.writeUInt16LE(z % 2 === 0 ? 0 : records, z * 4 + column);
+    const [heads, size, at] = kind === 'i' ? ['inst', 22, 20] : ['phdr', 38, 24];
+    const where = font.indexOf(heads), head = Buffer.from(font.subarray(where + 8, where + 8 + font.readUInt32LE(where + 4)));
+    for (let i = 1; i * size < head.length; i++) head.writeUInt16LE(zones, i * size + at);
+    const tables = [[`${kind}bag`, bag], [`${kind}mod`, Buffer.alloc((records + 1) * 10)], [`${kind}gen`, Buffer.alloc((records + 1) * 4)], [heads, head]];
+    return tables.reduce(withTable, font);
+  };
+  const withTable = (font, [id, data]) => {
+    const list = font.lastIndexOf('pdta') - 8, at = font.indexOf(id, list), old = font.readUInt32LE(at + 4);
+    const made = Buffer.concat([font.subarray(0, at + 8), data, font.subarray(at + 8 + old)]);
+    made.writeUInt32LE(data.length, at + 4);
+    for (const size of [4, list + 4]) made.writeUInt32LE(made.readUInt32LE(size) + data.length - old, size);
+    return made;
+  };
+  const plain = readFileSync(join(corpusDir, 'fonts', 'plain.sf2'));
+  assert.ok(readSf2(new Uint8Array(withTable(plain, ['shdr', Buffer.alloc(46)]))).presets.length > 0, 'the font with an own table is a font');
+  for (const kind of ['i', 'p']) {
+    assert.throws(() => readSf2(new Uint8Array(upAndDown(plain, kind, 0))), /generator index not ascending/);
+    assert.throws(() => readSf2(new Uint8Array(upAndDown(plain, kind, 2))), /modulator index not ascending/);
+  }
+});

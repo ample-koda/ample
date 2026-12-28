@@ -105,53 +105,105 @@ public static partial class AmpleMigration
     /// <param name="setShift">What a host that knows the project says about a set value (see <see cref="SongFacts.SetShift"/>).</param>
     /// <param name="newSound">The blocks whose author takes the new sound of a sound choice (<see cref="SongFacts.NewSound"/>); null keeps every sound.</param>
     /// <param name="sequenceBends">What a host that knows the project says about the notes of a sequencer (see <see cref="SongFacts.SequenceBends"/>).</param>
+    /// <param name="sfzOffsets">What a host that knows the project says about the SFZ files of a block (see <see cref="SongFacts.SfzOffsets"/>).</param>
     public static SongMigrationPlan Plan(string text, SpecData spec, IReadOnlyList<UpgradeStep>? steps = null, IReadOnlyList<ComponentDefinition>? components = null, int? to = null,
-        Func<string, int, int>? setShift = null, Func<BlockNode, bool>? newSound = null, Func<BlockNode, SongFacts, bool?>? sequenceBends = null)
+        Func<string, int, int>? setShift = null, Func<BlockNode, bool>? newSound = null, Func<BlockNode, SongFacts, bool?>? sequenceBends = null,
+        Func<BlockNode, bool?>? sfzOffsets = null)
     {
         ArgumentNullException.ThrowIfNull(text);
         ArgumentNullException.ThrowIfNull(spec);
         int target = to ?? AmpleVersions.Current;
         if (!AmpleVersions.IsKnown(target)) throw new ArgumentOutOfRangeException(nameof(to), target, "not a version this AMPLE knows");
+        using Inner inside = Inner.Enter();
+        ParseOptions context = Context(components, setShift, sequenceBends, sfzOffsets);
         string normal = text.Replace("\r\n", "\n", StringComparison.Ordinal);
-        AmpleDocument doc = Parser.Parse(normal, spec, new ParseOptions { RequireProjectLine = false });
+        AmpleDocument doc = Parser.Parse(normal, spec, context);
         RefuseUnknownVersion(doc);
         int from = AmpleVersions.Of(doc.Project);
-        string converted = Converted(normal, spec, components, from, target);
-        string v1 = converted;   // the v1 form: its own conversion renames, the variants removal links past the block; the sound stays
         List<UpgradeStep> applied = [.. (steps ?? AmpleVersions.Steps).Where(s => s.From >= from && s.From < target).OrderBy(s => s.From)];
+        Migrated song = Migrate(doc, normal, from, target, applied, spec, context, newSound, quietFolders: false);
+        if (applied.Count > 0) Verify(doc, song, spec, context, from);
+        return new SongMigrationPlan(from, Math.Max(from, target), applied, song.Text, Diff(normal, song.Text)) { Choices = song.Choices };
+    }
+
+    // what the options of a parse say about the meaning of the song, for the parses of a migration (ParseOptions.ForMigration)
+    private static ParseOptions Context(IReadOnlyList<ComponentDefinition>? components, Func<string, int, int>? setShift, Func<BlockNode, SongFacts, bool?>? sequenceBends,
+        Func<BlockNode, bool?>? sfzOffsets) =>
+        new ParseOptions { Components = components, SetShift = setShift, SequenceBends = sequenceBends, SfzOffsets = sfzOffsets }.ForMigration();
+
+    // a migrated song: its text, the song the steps were written into (Converted, read as Read), the choices, and the old words written into its own components
+    private sealed record Migrated(string Text, string Converted, AmpleDocument Read, List<SoundChoice> Choices, IReadOnlySet<ComponentWord> Words)
+    {
+        /// <summary>Gets a value indicating whether the steps changed a line below the composition line: some blocks read differently (a conversion alone is no other reading).</summary>
+        public bool Reads { get; init; }
+    }
+
+    // the one migration of a song, for every entry point: `ample migrate`, the dialog, the quick fix of the parser and its check. doc is normal as parsed with context
+    // (or with the options of the host it was made from)
+    private static Migrated Migrate(AmpleDocument doc, string normal, int from, int target, List<UpgradeStep> applied, SpecData spec, ParseOptions context,
+        Func<BlockNode, bool>? newSound, bool quietFolders)
+    {
+        (string converted, AmpleDocument read) = Converted(doc, normal, spec, context, from, target);
+        string text = converted;
         List<SoundChoice> choices = [];
-        HashSet<string> takenNew = new(StringComparer.Ordinal);
+        HashSet<ComponentWord> words = [];
         if (applied.Count > 0 || from < Statements.BraceEndsFrom)
         {
-            AmpleDocument read = ReferenceEquals(converted, normal) || converted == normal ? doc : Parser.Parse(converted, spec, new ParseOptions { RequireProjectLine = false });
-            SongFacts facts = SongFacts.Of(read) with { SetShift = setShift, SequenceBends = sequenceBends, WritesText = true };
+            SongFacts facts = SongFacts.Of(read) with
+            {
+                SetShift = context.SetShift,
+                SequenceBends = context.SequenceBends,
+                SfzOffsets = context.SfzOffsets,
+                WritesText = true,
+                QuietFolders = quietFolders,
+            };
             choices = Choices(read.Blocks, from, applied, facts, newSound);
-            takenNew.UnionWith(choices.Where(c => c.NewSound).Select(c => c.Block));
-            converted = Write(converted, read.Blocks, from, applied, facts with { NewSound = newSound is null ? null : b => takenNew.Contains(b.Name) }, spec);
-            converted = RenameReserved(converted, spec, from);   // last: it parses the text again
+            HashSet<string> takenNew = [.. choices.Where(c => c.NewSound).Select(c => c.Block)];
+            text = WriteComponents(converted, read, from, applied, spec, context, words);   // first: it moves no line
+            text = Write(text, read.Blocks, from, applied, facts with { NewSound = newSound is null ? null : b => takenNew.Contains(b.Name) }, spec);
+            text = RenameReserved(text, spec, from, context);   // last: it parses the text again
         }
 
-        string stamped = Stamp(converted, Math.Max(from, target));
-        if (from < AmpleVersions.FloatAllFrom && target >= AmpleVersions.FloatAllFrom) stamped = KeepThreeReading(stamped, NeedsPluginsOff(doc.Features, doc.Blocks));
-        if (applied.Count > 0)
-        {
-            ParseOptions options = components is null ? new() { RequireProjectLine = false } : new() { RequireProjectLine = false, Components = components };
-            AmpleDocument baseline = v1 == normal && components is null ? doc : Parser.Parse(v1, spec, options);
-            Verify(Renamed(baseline, v1, spec, from), stamped, spec, components, setShift, choices.Where(c => c.NewSound).ToList(), sequenceBends);
-        }
-        return new SongMigrationPlan(from, Math.Max(from, target), applied, stamped, Diff(normal, stamped)) { Choices = choices };
+        bool reads = Audible(converted.Split('\n'), text.Split('\n'), -1);
+        text = Stamp(text, Math.Max(from, target));
+        if (from < AmpleVersions.FloatAllFrom && target >= AmpleVersions.FloatAllFrom) text = KeepThreeReading(text, NeedsPluginsOff(doc.Features, doc.Blocks));
+        return new Migrated(text, converted, read, choices, words) { Reads = reads };
     }
 
-    // the song text the steps are written into: a pre-release spelling converted, the variants block removed (ample 4), a caught fail written as a require (ample 4)
-    private static string Converted(string normal, SpecData spec, IReadOnlyList<ComponentDefinition>? components, int from, int target)
+    // whether the lines differ, but for the one at line. A migration that only adds math lines (#2515: the platform's maths and the engine's differ in the last bit, which
+    // nobody hears) is no change of sound to tell about
+    private static bool Audible(IReadOnlyList<string> was, IReadOnlyList<string> now, int line)
     {
-        string converted = ConvertPreRelease(normal, spec, components);
-        // ample 4 has no variants block (it built nothing): what read its pick reads what fed it, the same sound (VariantsBlockRemoval)
-        if (from < VariantsGoneFrom && target >= VariantsGoneFrom) converted = VariantsBlockRemoval.RemoveVariantsBlocks(converted).Text;
-        // from ample 4 a fail is not caught in the process of an audio component: a caught one is written as a require (the same sound)
-        if (from < AmpleVersions.FailUncaughtFrom && target >= AmpleVersions.FailUncaughtFrom) converted = FailMigration.Rewrite(converted, spec);
-        return converted;
+        IReadOnlyList<string> heard = was.Any(IsMathLine) ? now : [.. now.Where(l => !IsMathLine(l))];
+        return heard.Count != was.Count || Enumerable.Range(0, was.Count).Any(i => i != line && heard[i] != was[i]);
     }
+
+    // the song text the steps are written into: a pre-release spelling converted, the variants block removed (ample 4), a caught fail written as a require (ample 4).
+    // The song is parsed again only where it holds such a form
+    private static (string Text, AmpleDocument Read) Converted(AmpleDocument doc, string normal, SpecData spec, ParseOptions context, int from, int target)
+    {
+        string converted = ConvertPreRelease(doc, normal, spec, context);
+        AmpleDocument read = ReferenceEquals(converted, normal) || converted == normal ? doc : Parser.Parse(converted, spec, context);
+        // ample 4 has no variants block (it built nothing): what read its pick reads what fed it, the same sound (VariantsBlockRemoval)
+        if (from < VariantsGoneFrom && target >= VariantsGoneFrom && read.Blocks.Any(b => b.Type == VariantsType))
+        {
+            converted = VariantsBlockRemoval.RemoveVariantsBlocks(converted).Text;
+            AmpleDocument without = Parser.Parse(converted, spec, context);
+            RefuseNewErrors(read, without, spec, context, b => b.Type == VariantsType);   // a link that nothing feeds, a spelling the removal does not know
+            read = without;
+        }
+
+        // from ample 4 a fail is not caught in the process of an audio component: a caught one is written as a require (the same sound)
+        if (from < AmpleVersions.FailUncaughtFrom && target >= AmpleVersions.FailUncaughtFrom && read.Components.Count > 0)
+        {
+            string required = FailMigration.Rewrite(converted, spec);
+            if (required != converted) (converted, read) = (required, Parser.Parse(required, spec, context));
+        }
+
+        return (converted, read);
+    }
+
+    private const string VariantsType = "variants";
 
     /// <summary>
     /// The text change of every sound choice of the migration of <paramref name="text"/>, per block and for both choices: each step is migrated alone, once keeping the
@@ -162,24 +214,26 @@ public static partial class AmpleMigration
     /// <param name="components">The components the song imports (see <see cref="Plan"/>).</param>
     /// <param name="setShift">What a host that knows the project says about a set value (see <see cref="Plan"/>).</param>
     /// <param name="sequenceBends">What a host that knows the project says about the notes of a sequencer (see <see cref="SongFacts.SequenceBends"/>).</param>
+    /// <param name="sfzOffsets">What a host that knows the project says about the SFZ files of a block (see <see cref="SongFacts.SfzOffsets"/>).</param>
     /// <returns>One entry per block and sound choice; none when no block meets a sound choice.</returns>
     public static IReadOnlyList<ChoiceDiff> ChoiceDiffs(string text, SpecData spec, IReadOnlyList<ComponentDefinition>? components = null, Func<string, int, int>? setShift = null,
-        Func<BlockNode, SongFacts, bool?>? sequenceBends = null)
+        Func<BlockNode, SongFacts, bool?>? sequenceBends = null, Func<BlockNode, bool?>? sfzOffsets = null)
     {
         ArgumentNullException.ThrowIfNull(text);
         ArgumentNullException.ThrowIfNull(spec);
-        SongMigrationPlan whole = Plan(text, spec, null, components, null, setShift, sequenceBends: sequenceBends);
+        SongMigrationPlan whole = Plan(text, spec, null, components, null, setShift, sequenceBends: sequenceBends, sfzOffsets: sfzOffsets);
         if (whole.Choices.Count == 0) return [];
         string normal = text.Replace("\r\n", "\n", StringComparison.Ordinal);
-        AmpleDocument doc = Parser.Parse(normal, spec, new ParseOptions { RequireProjectLine = false });
+        using Inner inside = Inner.Enter();
+        ParseOptions context = Context(components, setShift, sequenceBends, sfzOffsets);
+        AmpleDocument doc = Parser.Parse(normal, spec, context);
         int from = AmpleVersions.Of(doc.Project);
         // the steps are applied as Plan applies them, to the same blocks, in their order: a step reads the block as the steps before it left it. What a choice does to a block
         // is the difference between the block with the whole run and the block with the run without that step (the other steps as they are), so two steps on one block, and
         // a step that depends on an earlier one, show true. The lines are those Write writes (a value on its own line, a parameter after the header); the line numbers are
         // those of the text the steps are written into (the song as it is, unless a pre-release spelling, a variants block or a caught fail is converted first)
-        string converted = Converted(normal, spec, components, from, whole.To);
-        AmpleDocument read = converted == normal ? doc : Parser.Parse(converted, spec, new ParseOptions { RequireProjectLine = false });
-        SongFacts facts = SongFacts.Of(read) with { SetShift = setShift, SequenceBends = sequenceBends, WritesText = true };
+        (string converted, AmpleDocument read) = Converted(doc, normal, spec, context, from, whole.To);
+        SongFacts facts = SongFacts.Of(read) with { SetShift = setShift, SequenceBends = sequenceBends, SfzOffsets = sfzOffsets, WritesText = true };
         List<string> lines = [.. converted.Split('\n')];
         IReadOnlyList<UpgradeStep> applied = whole.Steps;
         List<ChoiceDiff> diffs = [];
@@ -251,11 +305,11 @@ public static partial class AmpleMigration
         return list;
     }
 
-    // the old song with a block or section named default renamed as the migration renames it (a name changes no sound), so the two read alike
-    private static AmpleDocument Renamed(AmpleDocument doc, string text, SpecData spec, int from)
+    // the old song with a block or section named default renamed as the migration renames it (only where the name is no part of the sound: RefuseNewSeed), so the two read alike
+    private static (string Text, AmpleDocument Doc) Renamed(AmpleDocument doc, string text, SpecData spec, int from, ParseOptions context)
     {
-        string renamed = RenameReserved(text, spec, from);
-        return renamed == text ? doc : Parser.Parse(renamed, spec, new ParseOptions { RequireProjectLine = false });
+        string renamed = RenameReserved(text, spec, from, context);
+        return renamed == text ? (text, doc) : (renamed, Parser.Parse(renamed, spec, context));
     }
 
     // a version this AMPLE does not know (AMP1119) is never moved: a newer song would be stamped down to the current version
@@ -270,24 +324,64 @@ public static partial class AmpleMigration
     // the migrated text must parse without a new error and read as the build reads the old song (AmpleVersions.ForBuild): the song line, settings and uses,
     // every block in the same order with its flags, parts, parameters, links and sections; anything else is refused
     // a block whose author took the new sound of a sound choice reads without the old word that step adds (and only that differs)
-    private static void Verify(AmpleDocument before, string migrated, SpecData spec, IReadOnlyList<ComponentDefinition>? components, Func<string, int, int>? setShift,
-        IReadOnlyList<SoundChoice>? takenNew = null, Func<BlockNode, SongFacts, bool?>? sequenceBends = null)
+    private static void Verify(AmpleDocument doc, Migrated song, SpecData spec, ParseOptions context, int from)
     {
-        ParseOptions options = components is null ? new() { RequireProjectLine = false } : new() { RequireProjectLine = false, Components = components };
-        AmpleDocument after = Parser.Parse(migrated, spec, options);
-        List<string> old = [.. before.Diagnostics.Where(d => d.Severity == Severity.Error).Select(d => d.Code)];
-        foreach (Diagnostic added in after.Diagnostics.Where(d => d.Severity == Severity.Error))
+        (string beforeText, AmpleDocument before) = Renamed(song.Read, song.Converted, spec, from, context);
+        AmpleDocument after = Parser.Parse(song.Text, spec, context);
+        if (after.Project is { Ample: null }) throw new InvalidOperationException("Not migrated: the version cannot be written into the composition line; write the line in full first.");
+        RefuseNewErrors(before, after, spec, context);
+        // a conversion may show an error that the song did not have; the variants block is looked at on its own (Converted)
+        if (!ReferenceEquals(doc, song.Read) && doc.Blocks.All(b => b.Type != VariantsType)) RefuseNewErrors(doc, song.Read, spec, context);
+        SameReading(before, after, spec, context, song.Choices);
+        VerifyComponents(before, beforeText, after, song.Text, spec, context, song.Words);
+    }
+
+    // an error of the migrated song that the old one does not have at the same place refuses the migration. An error the song had stays allowed, also on another line:
+    // the place is the block (or component) and the setting or link, not the line. gone: blocks that were removed, whose errors move to what read them
+    private static void RefuseNewErrors(AmpleDocument before, AmpleDocument after, SpecData spec, ParseOptions context, Func<BlockNode, bool>? gone = null)
+    {
+        List<(string Code, string Place, string Message)> known = [.. Errors(before, spec, context).Select(d => (d.Code, Place(before, d.Line - 1), d.Message))];
+        HashSet<string> removed = gone is null ? [] : [.. before.Blocks.Where(gone).Select(b => BlockPlace(b))];
+        foreach (Diagnostic added in Errors(after, spec, context))
         {
-            if (old.Remove(added.Code)) continue;
-            throw new InvalidOperationException($"Not migrated: the migrated song would have the error {added.Code} on line {added.Line}: {added.Message}");
+            string place = Place(after, added.Line - 1);
+            int same = known.FindIndex(k => k.Code == added.Code && k.Place == place);
+            if (same < 0) same = known.FindIndex(k => k.Code == added.Code && k.Message == added.Message && removed.Any(r => k.Place.StartsWith(r, StringComparison.Ordinal)));
+            if (same < 0) throw new InvalidOperationException($"Not migrated: the migrated song would have the error {added.Code} on line {added.Line}: {added.Message}");
+            known.RemoveAt(same);
+        }
+    }
+
+    // the errors as the check directives and strict of the song make them: the same on both sides, whichever parse made the document (they are left to this: ForMigration)
+    private static IEnumerable<Diagnostic> Errors(AmpleDocument doc, SpecData spec, ParseOptions context) =>
+        CheckDirectives.Apply(doc.Diagnostics, doc.Text, doc.Project?.Strict ?? context.ProjectStrict, doc.Spec ?? spec, doc.Lint).Where(d => d.Severity == Severity.Error);
+
+    private static string BlockPlace(BlockNode b) => $"block {b.Name}\n";
+
+    // what a 0-based line belongs to: its block and the settings or links on it, a component, or the song
+    private static string Place(AmpleDocument doc, int line)
+    {
+        // a block that is never closed ends where the next one starts
+        if (doc.Blocks.LastOrDefault(b => b.Line <= line) is { } block && (block.CloseLine < 0 || line <= block.CloseLine))
+        {
+            IEnumerable<string> settings = block.Parameters.Where(p => p.Line <= line && line <= p.EndLine).Select(p => p.Name);
+            IEnumerable<string> links = block.Froms.Where(f => f.Line == line).Select(f => "-> " + f.Input);
+            IEnumerable<string> sections = block.Sections.SelectMany(s => s.All().Prepend(s))
+                .SelectMany(s => s.Parameters.Where(p => p.Line <= line && line <= p.EndLine).Select(p => s.Path + "." + p.Name));
+            return BlockPlace(block) + string.Join(' ', settings.Concat(links).Concat(sections).Order(StringComparer.Ordinal));
         }
 
+        return doc.Components.FirstOrDefault(c => c.StartLine <= line && line <= c.EndLine) is { } component ? $"component {component.Name} {component.Version}" : "the song";
+    }
+
+    private static void SameReading(AmpleDocument before, AmpleDocument after, SpecData spec, ParseOptions context, IReadOnlyList<SoundChoice> choices)
+    {
         // the old song as the migration writes it: a block whose author took the new sound is carried by the steps in their order with the new sound (no old word,
         // and the text a step rewrites for it), so a step reads the block as the earlier steps left it, as the writer does
-        HashSet<string> names = [.. (takenNew ?? []).Select(c => c.Block)];
+        HashSet<string> names = [.. choices.Where(c => c.NewSound).Select(c => c.Block)];
         Func<BlockNode, bool>? takesNew = names.Count == 0 ? null : b => names.Contains(b.Name);
-        List<(string Where, string Line)> want = Reading(AmpleVersions.ForBuild(before, null, setShift, takesNew, sequenceBends, asWritten: true), spec),
-            got = Reading(AmpleVersions.ForBuild(after, null, setShift, sequenceBends: sequenceBends));
+        List<(string Where, string Line)> want = Reading(AmpleVersions.ForBuild(before, null, context.SetShift, takesNew, context.SequenceBends, context.SfzOffsets, asWritten: true), spec),
+            got = Reading(AmpleVersions.ForBuild(after, null, context.SetShift, sequenceBends: context.SequenceBends, sfzOffsets: context.SfzOffsets));
         for (int i = 0; i < Math.Max(want.Count, got.Count); i++)
         {
             if (i < want.Count && i < got.Count && want[i] == got[i]) continue;
@@ -318,25 +412,30 @@ public static partial class AmpleMigration
             foreach (FromLine f in u.Froms) lines.Add((where, From(f)));
         }
 
-        foreach (BlockNode b in d.Blocks)
-        {
-            string where = $"block \"{b.Name}\"";
-            lines.Add((where, $"{b.Type} {b.Name} {b.Version}{(b.Skipped ? " skipped" : string.Empty)} {string.Join(' ', b.Flags)} {b.Freeze}".TrimEnd()));
-            foreach (Part part in b.Parts) lines.Add((where, $"part at {part.At} for {part.Length} {part.Name} {part.Auto}".TrimEnd()));
-            TemplateSpec? template = null;
-            spec?.Templates.TryGetValue(b.Type, out template);
-            foreach (Parameter x in Named(b.Parameters))
-            {
-                string? played = template is null ? null : PlayedNumber(template, x);
-                lines.Add((where, $"{x.Name} {played ?? Value(x)}"));
-            }
+        foreach (BlockNode b in d.Blocks) lines.AddRange(BlockReading(b, spec));
+        return lines;
+    }
 
-            foreach (FromLine f in b.Froms) lines.Add((where, From(f)));
-            foreach (SectionNode s in b.Sections.SelectMany(s => s.All().Prepend(s)))
-            {
-                lines.Add((where, $"section {s.Path} {s.Kind} {s.Label}".TrimEnd()));
-                foreach (Parameter x in Named(s.Parameters)) lines.Add((where, $"{s.Path}.{x.Name} {Value(x)}"));
-            }
+    // what the build reads from one block
+    private static List<(string Where, string Line)> BlockReading(BlockNode b, SpecData? spec = null)
+    {
+        List<(string, string)> lines = [];
+        string where = $"block \"{b.Name}\"";
+        lines.Add((where, $"{b.Type} {b.Name} {b.Version}{(b.Skipped ? " skipped" : string.Empty)} {string.Join(' ', b.Flags)} {b.Freeze}".TrimEnd()));
+        foreach (Part part in b.Parts) lines.Add((where, $"part at {part.At} for {part.Length} {part.Name} {part.Auto}".TrimEnd()));
+        TemplateSpec? template = null;
+        spec?.Templates.TryGetValue(b.Type, out template);
+        foreach (Parameter x in Named(b.Parameters))
+        {
+            string? played = template is null ? null : PlayedNumber(template, x);
+            lines.Add((where, $"{x.Name} {played ?? Value(x)}"));
+        }
+
+        foreach (FromLine f in b.Froms) lines.Add((where, From(f)));
+        foreach (SectionNode s in b.Sections.SelectMany(s => s.All().Prepend(s)))
+        {
+            lines.Add((where, $"section {s.Path} {s.Kind} {s.Label}".TrimEnd()));
+            foreach (Parameter x in Named(s.Parameters)) lines.Add((where, $"{s.Path}.{x.Name} {Value(x)}"));
         }
 
         return lines;
@@ -491,9 +590,11 @@ public static partial class AmpleMigration
     /// <param name="setShift">What a host that knows the project says about a set value (see <see cref="SongFacts.SetShift"/>).</param>
     /// <param name="quietFolders">Leaves the project folders out of the tuning step (to see whether the song has another audible change).</param>
     /// <param name="sequenceBends">What a host that knows the project says about the notes of a sequencer (see <see cref="SongFacts.SequenceBends"/>).</param>
+    /// <param name="sfzOffsets">What a host that knows the project says about the SFZ files of a block (see <see cref="SongFacts.SfzOffsets"/>).</param>
     public static Fix? MigrateFix(IReadOnlyList<string> lines, ProjectInfo project, IReadOnlyList<BlockNode> blocks, SpecData? spec = null, AmpleDocument? read = null,
-        Func<string, int, int>? setShift = null, bool quietFolders = false, Func<BlockNode, SongFacts, bool?>? sequenceBends = null) =>
-        MigrateFix(lines, project, blocks, spec, read, setShift, sequenceBends, quietFolders, verify: true, out _);
+        Func<string, int, int>? setShift = null, bool quietFolders = false, Func<BlockNode, SongFacts, bool?>? sequenceBends = null,
+        Func<BlockNode, bool?>? sfzOffsets = null) =>
+        MigrateFix(lines, project, blocks, spec, read, Context(read?.ImportedComponents, setShift, sequenceBends, sfzOffsets), quietFolders, verify: true, out _, out _);
 
     /// <summary>
     /// The migration fix of a song with its check (the check of <c>ample migrate</c>: one more parse, of the migrated song), for a host whose parses leave the
@@ -507,66 +608,66 @@ public static partial class AmpleMigration
     {
         ArgumentNullException.ThrowIfNull(text);
         ArgumentNullException.ThrowIfNull(spec);
-        options ??= new ParseOptions();
-        options.MigrationCheck = false;   // the check is made once, below
-        AmpleDocument read = Parser.Parse(text, spec, options);
+        ParseOptions context = (options ?? new ParseOptions()).ForMigration();   // a copy: the options stay the host's own
+        AmpleDocument read;
+        using (Inner.Enter()) read = Parser.Parse(text, spec, context);
         if (read.Project is not { } song) return (null, "No composition line: nothing to migrate.");
         if (AmpleVersions.Of(song) >= AmpleVersions.Current) return (null, $"Already ample {AmpleVersions.Current}: nothing to migrate.");
         ParseWork.MigrationCheck();
-        Fix? fix = MigrateFix(read.Lines, song, read.Blocks, spec, read, options.SetShift, options.SequenceBends, quietFolders: false, verify: true, out string? reason);
+        Fix? fix = MigrateFix(read.Lines, song, read.Blocks, spec, read, context, quietFolders: false, verify: true, out string? reason, out _);
         return fix is null ? (null, reason ?? "No migration for this text.") : (fix, null);
     }
 
-    // verify: whether the migrated song is parsed and checked; without it the fix is marked Unchecked. reason: why there is no fix
+    // context: the options of the parse that read the song, as a migration takes them (ParseOptions.ForMigration), so what is offered is what `ample migrate` writes for
+    // the same project. verify: whether the migrated song is parsed and checked; without it the fix is marked Unchecked. reason: why there is no fix.
+    // reads: whether blocks read differently in the current version, so the steps wrote more than the composition line
     internal static Fix? MigrateFix(IReadOnlyList<string> lines, ProjectInfo project, IReadOnlyList<BlockNode> blocks, SpecData? spec, AmpleDocument? read,
-        Func<string, int, int>? setShift, Func<BlockNode, SongFacts, bool?>? sequenceBends, bool quietFolders, bool verify, out string? reason)
+        ParseOptions context, bool quietFolders, bool verify, out string? reason, out bool reads)
     {
         reason = null;
+        reads = false;
         ArgumentNullException.ThrowIfNull(lines);
         ArgumentNullException.ThrowIfNull(project);
         ArgumentNullException.ThrowIfNull(blocks);
         int from = AmpleVersions.Of(project);
         if (from >= AmpleVersions.Current) return null;
+        using Inner inside = Inner.Enter();
         string text = string.Join('\n', lines);
+        List<UpgradeStep> applied = [.. AmpleVersions.Steps.Where(s => s.From >= from).OrderBy(s => s.From)];
         string migrated;
         try
         {
-            SongFacts facts = (read is null ? SongFacts.Of(project, blocks) with { ReadsElsewhere = true } : SongFacts.Of(read) with { Blocks = blocks }) with
+            if (spec is null)
             {
-                SetShift = setShift,
-                SequenceBends = sequenceBends,
-                QuietFolders = quietFolders,
-            };
-            migrated = Write(text, blocks, from, [.. AmpleVersions.Steps.Where(s => s.From >= from).OrderBy(s => s.From)], facts, spec);
-            migrated = Stamp(spec is null ? migrated : RenameReserved(migrated, spec, from));
-            if (from < AmpleVersions.FloatAllFrom) migrated = KeepThreeReading(migrated, NeedsPluginsOff(read?.Features ?? new Dictionary<string, bool>(), blocks));
+                SongFacts facts = SongFacts.Of(project, blocks) with
+                {
+                    ReadsElsewhere = true,
+                    SetShift = context.SetShift,
+                    SequenceBends = context.SequenceBends,
+                    SfzOffsets = context.SfzOffsets,
+                    QuietFolders = quietFolders,
+                };
+                migrated = Stamp(Write(text, blocks, from, applied, facts, null));
+                if (from < AmpleVersions.FloatAllFrom) migrated = KeepThreeReading(migrated, NeedsPluginsOff(read?.Features ?? new Dictionary<string, bool>(), blocks));
+            }
+            else
+            {
+                AmpleDocument doc = read ?? Parser.Parse(text, spec, context);
+                RefuseUnknownVersion(doc);
+                Migrated song = Migrate(doc, text, from, AmpleVersions.Current, applied, spec, context, null, quietFolders);
+                // the check of `ample migrate`: the quick fix is offered only when the migrated song reads as the build reads the old one
+                if (verify && !quietFolders) Verify(doc, song, spec, context, from);
+                migrated = song.Text;
+                reads = song.Reads;
+            }
         }
         catch (InvalidOperationException e)
         {
             reason = e.Message;
-            return null;   // a value the steps cannot write back (it spans lines)
+            return null;   // a value the steps cannot write back (it spans lines), or a song that would not read the same
         }
 
-        // the same contract as `ample migrate`: the quick fix is offered only when the migrated song reads as the build reads the old one
         bool marked = spec is not null && !quietFolders && !verify;
-        if (spec is not null && verify && !verifying && !quietFolders)
-        {
-            verifying = true;   // the parses below offer a migration of their own, which is not checked again
-            try
-            {
-                Verify(Renamed(read ?? Parser.Parse(text, spec, new ParseOptions { RequireProjectLine = false }), text, spec, from), migrated, spec, null, setShift, null, sequenceBends);
-            }
-            catch (InvalidOperationException e)
-            {
-                reason = e.Message;
-                return null;
-            }
-            finally
-            {
-                verifying = false;
-            }
-        }
-
         string[] after = migrated.Split('\n');
         string label = $"Migrate to ample {AmpleVersions.Current}";
         if (after.Length == lines.Count && Enumerable.Range(0, lines.Count).All(i => i == project.Line || after[i] == lines[i]))
@@ -575,14 +676,13 @@ public static partial class AmpleMigration
             return new Fix(label, "replace", after[project.Line], project.Line + 1, 1, CodePoints(line) + 1, false) { Unchecked = marked };
         }
 
-        // from the composition line to the end: one replacement that the editors apply as it is. A migration that only adds math lines (#2515: the platform's maths
-        // and the engine's differ in the last bit, which nobody hears) is no change of sound to tell about
-        int last = lines.Count - 1;
-        string tail = string.Join('\n', after.Skip(project.Line));
-        bool hadMath = lines.Any(IsMathLine);
-        string[] heard = hadMath ? after : [.. after.Where(line => !IsMathLine(line))];
-        bool risky = !(heard.Length == lines.Count && Enumerable.Range(0, lines.Count).All(i => i == project.Line || heard[i] == lines[i]));
-        return new Fix(label, "replace", tail, project.Line + 1, 1, CodePoints(lines[last]) + 1, risky, last + 1) { Unchecked = marked };
+        // from the composition line to the end: one replacement that the editors apply as it is
+        // (or from the first change before it: a component may be declared above the composition line)
+        int last = lines.Count - 1, first = Enumerable.Range(0, project.Line).FirstOrDefault(i => i >= after.Length || after[i] != lines[i], project.Line);
+        string tail = string.Join('\n', after.Skip(first));
+        bool risky = Audible(lines, after, project.Line);
+        if (spec is null) reads = risky;
+        return new Fix(label, "replace", tail, first + 1, 1, CodePoints(lines[last]) + 1, risky, last + 1) { Unchecked = marked };
     }
 
     // a line "math ample-legacy-v0.2.2" (when the song had one already, every change counts: the plain comparison above decides)
@@ -593,8 +693,30 @@ public static partial class AmpleMigration
 
     private const string MathLine = "math " + MathReading.Legacy;
 
+    /// <summary>
+    /// Whether this thread is inside a migration: the parses it makes offer no migration of their own (nobody reads it, and it would migrate again without end).
+    /// A parse is one call on one thread, and the word is put back when the migration ends, also when it throws.
+    /// </summary>
+    internal static bool Running => running;
+
     [ThreadStatic]
-    private static bool verifying;
+    private static bool running;
+
+    private readonly struct Inner : IDisposable
+    {
+        private readonly bool before;
+
+        private Inner(bool before) => this.before = before;
+
+        public static Inner Enter()
+        {
+            Inner entered = new(running);
+            running = true;
+            return entered;
+        }
+
+        public void Dispose() => running = before;
+    }
 
     private static int CodePoints(string s) => s.EnumerateRunes().Count();
 
@@ -621,12 +743,13 @@ public static partial class AmpleMigration
         {
             string trimmed = lines[i].Trim();
             if (trimmed.Length == 0 || trimmed[0] == '#') continue;
-            if (CompositionLine.Read(trimmed) is not { } parts) return text;
+            string code = Comments.WithoutTrailing(trimmed);   // a comment after the line stays
+            if (CompositionLine.Read(code) is not { } parts) return text;
             string? takes = parts.Takes is null ? "16" : parts.Takes == "float" ? "float " + AmpleVersions.LegacyFloat : parts.Takes;
             string? features = parts.Features;
             if (addPluginsOff) features = string.IsNullOrWhiteSpace(features) ? "plugins off" : features.Trim() + " plugins off";
             string indent = lines[i][..(lines[i].Length - lines[i].TrimStart().Length)];
-            lines[i] = indent + CompositionLine.Format(parts with { Takes = takes, Features = features });
+            lines[i] = indent + CompositionLine.Format(parts with { Takes = takes, Features = features }) + trimmed[code.Length..];
             break;
         }
 
@@ -676,7 +799,12 @@ public static partial class AmpleMigration
     {
         ArgumentNullException.ThrowIfNull(text);
         ArgumentNullException.ThrowIfNull(spec);
-        AmpleDocument doc = Parser.Parse(text, spec, new ParseOptions { RequireProjectLine = false });
+        ParseOptions context = Context(components, null, null, null);
+        return ConvertPreRelease(Parser.Parse(text, spec, context), text, spec, context);
+    }
+
+    private static string ConvertPreRelease(AmpleDocument doc, string text, SpecData spec, ParseOptions context)
+    {
         string[] lines = text.Split('\n');
         foreach (BlockNode b in doc.Blocks)
         {
@@ -689,7 +817,16 @@ public static partial class AmpleMigration
             lines[b.Line] = string.Concat(m.Groups["head"].Value, keep, lines[b.Line].AsSpan(m.Length));
         }
 
-        return RenamePorts(OldSongWord().Replace(string.Join('\n', lines), "composition", 1), spec, components);
+        string converted = OldSongWord().Replace(string.Join('\n', lines), "composition", 1);
+        // the ports are looked at with a parse of their own, so only when the text changed or a link is written with an internal name
+        return converted == text && !doc.Blocks.Any(b => b.Froms.Any(f => IsOldPort(f.RawOutput) || IsOldPort(f.RawInput))) ? text : RenamePorts(converted, spec, context);
+    }
+
+    // the internal names a port can have (PortNames): in, out, mix, mixed, master, in3, render_in, region_in. More names than lint L010 finds do no harm
+    private static bool IsOldPort(string written)
+    {
+        string name = written.Trim('"');
+        return name is "out" or "mix" or "mixed" or "master" or "render_in" or "region_in" || name.StartsWith("in", StringComparison.Ordinal);
     }
 
     /// <summary>
@@ -700,6 +837,12 @@ public static partial class AmpleMigration
     {
         ArgumentNullException.ThrowIfNull(text);
         ArgumentNullException.ThrowIfNull(spec);
+        return RenamePorts(text, spec, Context(components, null, null, null));
+    }
+
+    private static string RenamePorts(string text, SpecData spec, ParseOptions context)
+    {
+        using Inner inside = Inner.Enter();
         const string Probe = "lint { L010 warning }";
         for (int round = 0; round < 500; round++)
         {
@@ -707,7 +850,7 @@ public static partial class AmpleMigration
             int song = lines.FindIndex(l => SongLine().IsMatch(l) || OldSongLine().IsMatch(l));
             int probeAt = song + 1;
             lines.Insert(probeAt, Probe);
-            AmpleDocument doc = Parser.Parse(string.Join('\n', lines), spec, components is null ? new ParseOptions { RequireProjectLine = false } : new ParseOptions { RequireProjectLine = false, Components = components });
+            AmpleDocument doc = Parser.Parse(string.Join('\n', lines), spec, context);
             // one fix per line and round (a block reports its first old name only); the lines do not move, so all of them are applied together
             List<Fix> fixes = [.. doc.Diagnostics.Where(d => d.Code == "L010" && d.Fix is { Kind: "replace" } f && f.Line - 1 != probeAt).Select(d => d.Fix!).GroupBy(f => f.Line).Select(g => g.First())];
             bool changed = false;

@@ -27,7 +27,7 @@ test('the song log switches assertions and the log level for this session, in th
   await log.locator('select[data-session="logging.level"]').selectOption('info');
   await expect(log.locator('.song-event', { hasText: 'checking' }).first()).toBeVisible();
 
-  const stored = await page.evaluate(async () => (await (await fetch('/api/diagnostics/session')).json()).values);
+  const stored = await page.evaluate(async () => (await (await import('/app/api.js')).api.get('/api/diagnostics/session')).values);
   expect(stored).toEqual({ 'diagnostics.assertions': 'on', 'logging.level': 'info' });
   expect(await page.evaluate(() => (window as any).AMPLE_STATE.doc.text)).not.toContain('logging.level');   // the song is not changed
 
@@ -54,7 +54,7 @@ test('two quick choices end in the state of the last one, even when the first an
   armed = true;
   await log.locator('select[data-session="logging.level"]').selectOption('info');
   await log.locator('select[data-session="logging.level"]').selectOption('');
-  await expect.poll(async () => page.evaluate(async () => (await (await fetch('/api/diagnostics/session')).json()).values)).toEqual({});
+  await expect.poll(async () => page.evaluate(async () => (await (await import('/app/api.js')).api.get('/api/diagnostics/session')).values)).toEqual({});
   await page.waitForTimeout(2000);   // past the slow answer
   await expect(log.locator('.song-event')).toHaveCount(0);
   await expect(log.locator('select[data-session="logging.level"]')).toHaveValue('');

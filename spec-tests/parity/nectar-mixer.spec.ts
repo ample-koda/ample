@@ -22,9 +22,9 @@ test('a strip is renamed in its place and gets a colour from its menu', async ({
   await expect(lane(page, 1).locator('.mixsrc')).toHaveText('low-end');
   expect((await blocks()).some((b) => b.name === 'low-end')).toBe(true);
   await lane(page, 1).locator('.mixsrc').click({ button: 'right' });
-  await menu(page).locator('.sub', { hasText: 'Colour ›' }).hover();
-  await page.getByText('Teal', { exact: true }).click();
-  await expect.poll(() => value('low-end', 'tint')).toBe('teal');
+  await menu(page).getByRole('menuitem', { name: 'Colour…' }).click();
+  await menu(page).locator('input[type=color]').fill('#008080');
+  await expect.poll(() => value('low-end', 'tint')).toMatch(/#008080/i);
   // back, for the tests after this one
   await page.locator('#btn-undo').click();
   await page.locator('#btn-undo').click();

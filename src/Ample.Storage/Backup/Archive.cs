@@ -201,7 +201,15 @@ public static class Archive
         }
     }
 
-    /// <summary>Extracts an archive into a new (empty or missing) folder after checking every hash; optionally gives the project a new id.</summary>
+    /// <summary>
+    /// Whether an import leaves a file of an archive out: a stored permission of the assistant, or the folder of git (its settings and hooks start programs, and an archive
+    /// comes from somebody else; security finding 220). A backup of a person's own (<see cref="BackupStore.RestoreToFolder"/>) does put <c>.git</c> back.
+    /// </summary>
+    /// <param name="path">The path in the archive.</param>
+    /// <returns>True when it is not written.</returns>
+    public static bool IsLeftOut(string path) => BackupStore.IsPermissionFile(path.Replace('\\', '/')) || Ample.Audio.IO.SteeringFiles.IsGit(path);
+
+    /// <summary>Extracts an archive into a new (empty or missing) folder after checking every hash; optionally gives the project a new id. See <see cref="IsLeftOut"/>.</summary>
     /// <exception cref="AmpleException">AMP5302 when a file does not match its hash or size or a limit is passed, AMP5301 when the folder is not empty.</exception>
     public static BackupManifest Import(string file, string folder, bool newId)
     {
@@ -223,7 +231,7 @@ public static class Archive
         try
         {
             using ZipArchive zip = ZipFile.OpenRead(file);
-            foreach (BackupEntry e in manifest.Entries.Where(x => !BackupStore.IsPermissionFile(x.Path.Replace('\\', '/'))))
+            foreach (BackupEntry e in manifest.Entries.Where(x => !IsLeftOut(x.Path)))
             {
                 ZipArchiveEntry entry = zip.GetEntry("files/" + e.Path) ?? throw new AmpleException("AMP5302", $"The archive is missing '{e.Path}'.");
                 string dest = Ample.Audio.Engine.EngineFiles.ResolveWithPrivate(staging, e.Path);   // a backup holds files of .ample

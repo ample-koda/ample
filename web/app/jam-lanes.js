@@ -89,7 +89,13 @@ export function createJamLanes(ctx) {
     if (!lane?.bend || locked) return;
     e.preventDefault();
     const current = Number.parseInt(String(liveNode().params.bend_range ?? '').replace(/"/g, ''), 10) || 2;
-    showMenu(e.clientX, e.clientY, [{ head: 'Pitch bend range' }, ...[1, 2, 5, 7, 12, 24].map((st) => ({ label: `${st === current ? '● ' : ''}±${st} semitone${st === 1 ? '' : 's'}${st === 2 ? ' (the usual pitch wheel)' : st === 12 ? ' (an octave)' : ''}`, fn: async () => { await edit([{ type: 'setParameter', block: node.id, name: 'bend_range', value: String(st) }]); setup(); ctx.requestDraw(); } }))]);
+    showMenu(e.clientX, e.clientY, [
+      { head: 'Pitch bend range' },
+      ...[1, 2, 5, 7, 12, 24].map((st) => ({
+        label: `${st === current ? '● ' : ''}±${st} semitone${st === 1 ? '' : 's'}${st === 2 ? ' (the usual pitch wheel)' : st === 12 ? ' (an octave)' : ''}`,
+        fn: async () => { await edit([{ type: 'setParameter', block: node.id, name: 'bend_range', value: String(st) }]); setup(); ctx.requestDraw(); },
+      })),
+    ], { plan: 'plain' });
   };
   automation.onclick = async (e) => {
     if (locked) return;

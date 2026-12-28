@@ -21,6 +21,6 @@ test('BUG-01 (fixed by 0381c83): clearing a multiline text parameter must remove
 
   await expect.poll(async () => (await state(page)).text).not.toContain('pattern');
   await expect(field.locator('input, textarea')).toBeEditable();
-  const doc = await page.evaluate(async () => (await (await fetch('/api/doc?path=song.amplet')).json()));
+  const doc = await page.evaluate(async () => (await (await import('/app/api.js')).api.get('/api/doc?path=song.amplet')));
   expect(doc.diagnostics.filter((d) => d.severity === 'error' || d.severity === 1)).toEqual([]);
 });

@@ -70,6 +70,33 @@ public sealed class ScoreImportAndLogTests
         Assert.Equal(2, notes.Count);
     }
 
+    // one channel that plays a note with each of a number of programs, and a number of controllers: every program is a part
+    private static byte[] ProgramsAndControllers(int programs, int controllers)
+    {
+        List<byte> track = [];
+        for (int i = 0; i < programs; i++) track.AddRange([0x00, 0xC0, (byte)(i % 128), 0x00, 0x90, (byte)(24 + (i / 128)), 0x64, 0x01, 0x80, (byte)(24 + (i / 128)), 0x40]);
+        for (int i = 0; i < controllers; i++) track.AddRange([0x00, 0xB0, 0x07, (byte)(i % 128)]);
+        track.AddRange([0x00, 0xFF, 0x2F, 0x00]);
+        int n = track.Count;
+        return [.. "MThd"u8, 0, 0, 0, 6, 0, 0, 0, 1, 0x01, 0xE0, .. "MTrk"u8, (byte)(n >> 24), (byte)(n >> 16), (byte)(n >> 8), (byte)n, .. track];
+    }
+
+    [Fact]
+    public void Controllers_that_every_program_of_a_channel_copies_are_counted_together()
+    {
+        // 128 parts of 16,000 controllers: 2,048,000 from a file of 65 KB (security finding 205)
+        FormatException refused = Assert.Throws<FormatException>(() => ScoreImport.FromMidi(ProgramsAndControllers(128, 16_000), "x", 4));
+        Assert.Contains("2000000 controllers", refused.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void A_channel_that_changes_program_often_still_gets_its_controllers_in_every_part()
+    {
+        ScoreImportResult made = ScoreImport.FromMidi(ProgramsAndControllers(16, 500), "x", 4);
+        Assert.Equal(16, made.Parts);
+        Assert.Equal(16, made.SequenceText.Split('\n').Count(line => line.Contains(".events ", StringComparison.Ordinal)));
+    }
+
     private static string MusicXmlWithPercussion() => """
         <?xml version="1.0" encoding="UTF-8"?>
         <score-partwise version="3.1">

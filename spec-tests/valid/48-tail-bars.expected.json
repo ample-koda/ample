@@ -1,0 +1,29 @@
+{
+  "description": "A sound file that sounds on after its placement: tail-bars gives it a bar more, into the tail of the master, and the song stays two bars long.",
+  "project": {
+    "name": "demo",
+    "tempo": 120,
+    "masterSeed": 424242
+  },
+  "blocks": [
+    {
+      "type": "import-audio",
+      "name": "ring",
+      "class": "stable",
+      "version": "1.0"
+    },
+    {
+      "type": "mixer",
+      "name": "mix",
+      "class": "stable",
+      "version": "1.0"
+    },
+    {
+      "type": "master",
+      "name": "out",
+      "class": "live",
+      "version": "1.0"
+    }
+  ],
+  "diagnostics": []
+}

@@ -147,7 +147,37 @@ public sealed class KnobMovesTests
     }
 
     [Fact]
+    public void Two_inputs_of_a_mixer_are_heard_together_and_the_song_has_its_list_back_at_the_end()
+    {
+        BlockNode mix = Context.Parse(Head + "mixer mix {\n  inputs 3\n  pan \"0 0 5\"\n}\n").Blocks.Single(b => b.Name == "mix");
+        HeardInputs heard = new();
+        Assert.Equal(("pan", "\"20 0 5\""), heard.Hear(mix, ("pan", 1), 20));
+        Assert.Equal(("pan", "\"20 -20 5\""), heard.Hear(mix, ("pan", 2), -20));
+        Assert.Equal(("gains", "\"0 -3\""), heard.Hear(mix, ("gain", 2), -3));   // another list
+        Assert.Equal(("pan", "\"0 -20 5\""), heard.Hear(mix, ("pan", 1), null));
+        Assert.Equal(("pan", null), heard.Hear(mix, ("pan", 2), null));
+    }
+
+    // the bars with only a knob are kept after the whole take: its clip is still in the song, and the next Keep takes those notes out first
+    [Fact]
+    public void A_take_that_is_kept_again_with_only_a_knob_still_knows_its_clip()
+    {
+        TakeSession session = new(() => 0, 1000);
+        Take take = new([], 0, 8, 4, 0, 0, 1, true);
+        WrittenClip clip = new(LiveTarget.Melody, "line", ["1:0:1:60"]);
+        session.Keep(take, [clip], "a.amplet");
+        session.Keep(take, [], "a.amplet", curves: [new WrittenCurve("lead", "cutoff", null, "auto(1:800)")]);
+        Assert.Equal([clip], session.WrittenBefore(take, "a.amplet"));
+        Assert.Single(session.CurvesBefore(take, "a.amplet")!);
+        session.Keep(take, [], "b.amplet", curves: [new WrittenCurve("lead", "cutoff", null, "auto(1:800)")]);
+        Assert.Empty(session.WrittenBefore(take, "b.amplet")!);   // another song has no clip of it
+    }
+
+    [Fact]
     public void Knob_moves_are_recorded_unless_the_person_switched_it_off() => Assert.True(new TakeSettings().KnobMoves);
+
+    [Fact]
+    public void Notes_are_kept_as_played_until_the_person_chooses_a_grid() => Assert.Equal(0, new TakeSettings().Grid);
 
     [Fact]
     public void A_parameter_with_a_curve_can_be_turned_and_starts_at_the_value_of_the_curve()

@@ -19,6 +19,7 @@ internal sealed partial class Engine
         to.Put(Frame);
         to.Put(Lost);
         to.PutInts(Clock.State);
+        if (Outer.Runs) to.Put(Outer.Steady);
         to.PutInts(Gi);
         int count = 0;
         for (int c = 0; c < Score.Voices; c++) count += IsKept(c) ? 1 : 0;
@@ -81,6 +82,7 @@ internal sealed partial class Engine
         Lost = from.TakeInt(0, int.MaxValue);
         from.TakeInts(Clock.State);
         if (!Clock.IsPossible) from.Good = false;
+        if (Outer.Runs) Outer.Steady = from.Take(0, 1L << 52);
         from.TakeInts(Gi);
         if (Gi[G.Left] < 0 || Gi[G.Outside] < 0 || Gi[G.Outside] > options.Notes.Length || Gi[G.Speed] < 1 || Gi[G.Tempo] < 1) from.Good = false;
         if (Gi[G.Pattern] < -1 || Gi[G.Pattern] >= Score.Module.Patterns.Length || Gi[G.Row] < 0 || Gi[G.Order] < 0) from.Good = false;

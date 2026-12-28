@@ -93,10 +93,10 @@ internal static class NeonParts
     /// <param name="changed">Gets the text.</param>
     /// <param name="box">The text box itself.</param>
     /// <returns>The box with its hint.</returns>
-    public static Grid SearchBox(string hint, string name, Action<string> changed, out TextBox box)
+    public static Grid SearchBox(string hint, string name, Action<string> changed, out FindField box)
     {
         ArgumentNullException.ThrowIfNull(changed);
-        TextBox field = new() { Padding = new Thickness(4, 2, 4, 2), FontSize = 12, BorderThickness = new Thickness(1), VerticalContentAlignment = VerticalAlignment.Center };
+        FindField field = new() { Padding = new Thickness(4, 2, 4, 2), FontSize = 12, BorderThickness = new Thickness(1), VerticalContentAlignment = VerticalAlignment.Center };
         field.SetResourceReference(Control.BackgroundProperty, "Field");
         field.SetResourceReference(Control.ForegroundProperty, "Text");
         field.SetResourceReference(Control.BorderBrushProperty, "Line");

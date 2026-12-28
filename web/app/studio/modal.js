@@ -197,7 +197,8 @@ function renderBodyNow(state) {
     const controlOptions = { label: definition.label || definition.name, disabled: panel.readOnly, onPreview: (preview) => { if (panel.preview) panel.preview(definition.name, preview); }, onCommit: (next) => panel.commit(definition.name, next) };
     let control;
     if (definition.kind === 'choice' && definition.options?.length) {
-      control = selector({ ...controlOptions, value, choices: definition.options.map((option) => ({ value: option, label: option })) });
+      const none = definition.default === null ? [{ value: '', label: '(not set)' }] : [];   // without it the box shows the first word as if the song has it (#3209)
+      control = selector({ ...controlOptions, value, choices: [...none, ...definition.options.map((option) => ({ value: option, label: option }))] });
     } else if (definition.kind === 'number' && numericValue(value, definition.unit) !== null) {
       const number = numericValue(value, definition.unit);
       const min = Number.isFinite(definition.min) ? definition.min : 0;

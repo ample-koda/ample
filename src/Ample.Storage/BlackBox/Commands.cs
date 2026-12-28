@@ -92,7 +92,7 @@ public sealed class WriteFileCommand(string relativePath, string text) : IComman
     /// <inheritdoc />
     public async ValueTask<string?> PreImageAsync(CommandContext context, CancellationToken cancellationToken)
     {
-        string full = ProjectPath.Resolve(context.Fs, context.ProjectRoot, relativePath);
+        string full = CommandPath.Resolve(context, relativePath);
         if (!context.Fs.FileExists(full))
         {
             return JsonSerializer.Serialize(new { path = relativePath, existed = false });
@@ -107,7 +107,7 @@ public sealed class WriteFileCommand(string relativePath, string text) : IComman
     /// <inheritdoc />
     public async ValueTask ExecuteAsync(CommandContext context, CancellationToken cancellationToken)
     {
-        string full = ProjectPath.Resolve(context.Fs, context.ProjectRoot, relativePath);
+        string full = CommandPath.Resolve(context, relativePath);
         context.Fs.CreateDirectory(Path.GetDirectoryName(full)!);
         await AtomicFile.WriteTextAsync(context.Fs, full, text, cancellationToken).ConfigureAwait(false);
     }
@@ -125,7 +125,7 @@ public sealed class ImportFileCommand(string relativePath, byte[] contents) : IC
     /// <inheritdoc />
     public async ValueTask<string?> PreImageAsync(CommandContext context, CancellationToken cancellationToken)
     {
-        string full = ProjectPath.Resolve(context.Fs, context.ProjectRoot, relativePath);
+        string full = CommandPath.Resolve(context, relativePath);
         if (!context.Fs.FileExists(full)) return JsonSerializer.Serialize(new { path = relativePath, existed = false });
         byte[] old = await context.Fs.ReadAllBytesAsync(full, cancellationToken).ConfigureAwait(false);
         return JsonSerializer.Serialize(new { path = relativePath, existed = true, bytes = Convert.ToBase64String(old) });
@@ -134,7 +134,7 @@ public sealed class ImportFileCommand(string relativePath, byte[] contents) : IC
     /// <inheritdoc />
     public async ValueTask ExecuteAsync(CommandContext context, CancellationToken cancellationToken)
     {
-        string full = ProjectPath.Resolve(context.Fs, context.ProjectRoot, relativePath);
+        string full = CommandPath.Resolve(context, relativePath);
         string directory = Path.GetDirectoryName(full)!;
         context.Fs.CreateDirectory(directory);
         string temporary = Path.Combine(directory, Path.GetFileName(full) + "." + Guid.NewGuid().ToString("N")[..8] + AtomicFile.TempSuffix);
@@ -183,7 +183,7 @@ public sealed class RestorePreImageCommand(JournalRecord source) : ICommand
         {
             if (operation.GetString() == "folder.create")
             {
-                string folder = ProjectPath.Resolve(context.Fs, context.ProjectRoot, r.GetProperty("path").GetString()!);
+                string folder = CommandPath.Resolve(context, r.GetProperty("path").GetString()!);
                 if (context.Fs.GetFiles(folder).Count != 0 || context.Fs.GetDirectories(folder).Count != 0) throw new AmpleException("AMP5231", "The created folder is no longer empty and cannot be restored safely.");
                 context.Fs.DeleteDirectory(folder, recursive: false);
                 return ValueTask.CompletedTask;
@@ -191,7 +191,7 @@ public sealed class RestorePreImageCommand(JournalRecord source) : ICommand
 
             if (operation.GetString() == "folder.delete")
             {
-                context.Fs.CreateDirectory(ProjectPath.Resolve(context.Fs, context.ProjectRoot, r.GetProperty("path").GetString()!));
+                context.Fs.CreateDirectory(CommandPath.Resolve(context, r.GetProperty("path").GetString()!));
                 return ValueTask.CompletedTask;
             }
 
@@ -203,7 +203,7 @@ public sealed class RestorePreImageCommand(JournalRecord source) : ICommand
 
         if (!r.GetProperty("existed").GetBoolean())
         {
-            context.Fs.DeleteFile(ProjectPath.Resolve(context.Fs, context.ProjectRoot, r.GetProperty("path").GetString()!));
+            context.Fs.DeleteFile(CommandPath.Resolve(context, r.GetProperty("path").GetString()!));
             return ValueTask.CompletedTask;
         }
 
@@ -253,6 +253,9 @@ public sealed class SetSettingsCommand(ProjectSettings settings, ProjectSettings
             Look = settings.Look == was.Look ? current.Look : settings.Look,
             PluginKeys = settings.PluginKeys == was.PluginKeys ? current.PluginKeys : settings.PluginKeys,
             Workflow = settings.Workflow == was.Workflow ? current.Workflow : settings.Workflow,
+            ManyLines = settings.ManyLines == was.ManyLines ? current.ManyLines : settings.ManyLines,
+            BlockWaves = settings.BlockWaves == was.BlockWaves ? current.BlockWaves : settings.BlockWaves,
+            ManyLinesFrom = settings.ManyLinesFrom == was.ManyLinesFrom ? current.ManyLinesFrom : settings.ManyLinesFrom,
             SafePluginMode = settings.SafePluginMode == was.SafePluginMode ? current.SafePluginMode : settings.SafePluginMode,
             Observation = Equals(settings.Observation, was.Observation) ? current.Observation : settings.Observation,
             Pulse = Equals(settings.Pulse, was.Pulse) ? current.Pulse : settings.Pulse,

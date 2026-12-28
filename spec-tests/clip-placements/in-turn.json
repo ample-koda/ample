@@ -1,0 +1,95 @@
+{
+  "about": "Whether the clips of a sound file follow each other: each begins and ends later than the one before it, and no three play at once. Read by ClipPlaceTests (C#) and clip-places.test.mjs.",
+  "cases": [
+    {
+      "name": "one",
+      "clips": [
+        [1, 4]
+      ],
+      "follow": true
+    },
+    {
+      "name": "side by side",
+      "clips": [
+        [1, 4],
+        [5, 4]
+      ],
+      "follow": true
+    },
+    {
+      "name": "a gap",
+      "clips": [
+        [1, 2],
+        [9, 2]
+      ],
+      "follow": true
+    },
+    {
+      "name": "two overlap by a bar",
+      "clips": [
+        [1, 4],
+        [4, 4]
+      ],
+      "follow": true
+    },
+    {
+      "name": "written out of order",
+      "clips": [
+        [4, 4],
+        [1, 4]
+      ],
+      "follow": true
+    },
+    {
+      "name": "each overlaps the next",
+      "clips": [
+        [1, 4],
+        [4, 4],
+        [7, 4]
+      ],
+      "follow": true
+    },
+    {
+      "name": "the third begins where the first ends",
+      "clips": [
+        [1, 4],
+        [3, 4],
+        [5, 4]
+      ],
+      "follow": true
+    },
+    {
+      "name": "three at once",
+      "clips": [
+        [1, 4],
+        [2, 4],
+        [3, 4]
+      ],
+      "follow": false
+    },
+    {
+      "name": "one inside another",
+      "clips": [
+        [1, 8],
+        [3, 2]
+      ],
+      "follow": false
+    },
+    {
+      "name": "both end together",
+      "clips": [
+        [1, 4],
+        [3, 2]
+      ],
+      "follow": false
+    },
+    {
+      "name": "both begin together",
+      "clips": [
+        [1, 2],
+        [1, 4]
+      ],
+      "follow": false
+    }
+  ]
+}

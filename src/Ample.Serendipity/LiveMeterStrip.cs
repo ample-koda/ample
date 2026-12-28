@@ -41,7 +41,7 @@ public static class LiveLevels
 /// peaks going in and coming out (and, for a compressor or a duck, the reduction between them), read from the chain's <see cref="BlockMeter"/> twenty times a second; while it
 /// does not, a note and a Live button that starts its chain. The values are also the item status for UI Automation.
 /// </summary>
-public sealed class LiveMeterStrip : Border
+public sealed partial class LiveMeterStrip : Border
 {
     private static readonly Brush Muted = EffectPlot.Paint(0x9D, 0x9D, 0x9D);
     private static readonly Brush Level = EffectPlot.Paint(0x4E, 0xC9, 0xB0);
@@ -71,6 +71,7 @@ public sealed class LiveMeterStrip : Border
         this.reduction = reduction;
         Margin = new Thickness(6, 4, 6, 0);
         AutomationProperties.SetName(this, "Live meter");
+        KodaTargets.SetItem(this, () => KodaLevel(key ?? string.Empty));
         WrapPanel row = new() { Orientation = Orientation.Horizontal };
         row.Children.Add(state);
         row.Children.Add(inBar);
@@ -204,6 +205,12 @@ public sealed class LiveMeterStrip : Border
             drawingContext.DrawRectangle(Track, null, new Rect(0, 0, Width, Height));
             for (int i = 0; i < b.Count; i++)
             {
+                if (StudioMaterials.On)
+                {
+                    StudioMaterials.Meter(drawingContext, new Rect(i * w, 0, Math.Max(1, w - 1), Height), LiveLevels.Fill(b[i]), upright: true);
+                    continue;
+                }
+
                 double h = Height * LiveLevels.Fill(b[i]);
                 if (h > 0) drawingContext.DrawRectangle(Level, null, new Rect(i * w, Height - h, Math.Max(1, w - 1), h));
             }
@@ -215,6 +222,7 @@ public sealed class LiveMeterStrip : Border
     {
         private readonly Border fill = new() { Background = Level, Width = 0, HorizontalAlignment = HorizontalAlignment.Left };
         private readonly TextBlock number = new() { Foreground = Muted, FontSize = 10, MinWidth = 52, Margin = new Thickness(3, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
+        private readonly Lights lights = new() { Width = Width0, Height = 8 };
         private const double Width0 = 70;
 
         public Bar(string name)
@@ -222,15 +230,31 @@ public sealed class LiveMeterStrip : Border
             Orientation = Orientation.Horizontal;
             Margin = new Thickness(4, 0, 4, 0);
             Children.Add(new TextBlock { Text = name, Foreground = Muted, FontSize = 10, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 3, 0) });
-            Children.Add(new Border { Background = Track, Width = Width0, Height = 8, VerticalAlignment = VerticalAlignment.Center, Child = fill });
+            Children.Add(new Border { Background = Track, Width = Width0, Height = 8, VerticalAlignment = VerticalAlignment.Center, Child = StudioMaterials.On ? lights : fill });
             Children.Add(number);
         }
 
         public void Show(double db, string text)
         {
+            lights.Show(LiveLevels.Fill(db));
             fill.Width = Width0 * LiveLevels.Fill(db);
             fill.Background = db > -1 ? Hot : Level;
             number.Text = text;
         }
+    }
+
+    // the bar in AMPLE Metal: separate lights
+    private sealed class Lights : FrameworkElement
+    {
+        private double lit;
+
+        public void Show(double fraction)
+        {
+            if (fraction == lit) return;
+            lit = fraction;
+            InvalidateVisual();
+        }
+
+        protected override void OnRender(DrawingContext drawingContext) => StudioMaterials.Meter(drawingContext, new Rect(0, 0, ActualWidth, ActualHeight), lit, upright: false);
     }
 }

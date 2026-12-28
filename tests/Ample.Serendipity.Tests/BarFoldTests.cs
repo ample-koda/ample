@@ -299,6 +299,33 @@ public sealed partial class BarFoldTests
     }
 
     [Fact]
+    public void A_folded_menu_shows_no_hidden_item_and_runs_none_that_the_Studio_switched_off() => WpfThread.Run(() =>
+    {
+        RoutedUICommand act = new();
+        int ran = 0;
+        MenuItem hidden = new() { Header = "Hidden", Visibility = Visibility.Collapsed };
+        MenuItem off = new() { Header = "Off", Command = act, IsEnabled = false };   // as a look at an older state does
+        MenuItem on = new() { Header = "On", Command = act };
+        MenuItem menu = new() { Header = "Menu", Items = { hidden, off, on } };
+        hidden.Click += (_, _) => ran += 100;
+        Window win = new() { Content = new Menu { Items = { menu } }, ShowActivated = false, Left = -9000, Top = -9000, Width = 200, Height = 80 };
+        win.CommandBindings.Add(new CommandBinding(act, (_, _) => ran++));
+        win.Show();
+        try
+        {
+            MenuItem[] copies = [.. MenuMirror.Mirror(menu).Items.OfType<MenuItem>()];
+            Assert.Equal([Visibility.Collapsed, Visibility.Visible, Visibility.Visible], copies.Select(c => c.Visibility));
+            Assert.Equal([false, true], copies.Skip(1).Select(c => c.IsEnabled));
+            foreach (MenuItem item in new[] { hidden, off, on }) MenuMirror.Press(item);
+            Assert.Equal(1, ran);
+        }
+        finally
+        {
+            win.Close();
+        }
+    });
+
+    [Fact]
     public void Menus_fold_from_the_right_and_the_badge_never_folds()
     {
         double[] widths = [40, 40, 42, 45, 55, 40, 45, 50, 50, 45];   // the badge, File, Edit, View, Project, Play, Build, Tools, Debug, Help
@@ -351,10 +378,10 @@ public sealed partial class BarFoldTests
                 if (pixels == 600) Assert.NotEmpty(row.Folded);
                 if (row.Folded.Count > 0)
                 {
-                    Assert.Same(tops[^2], row.Folded[^1]);   // Help is the first to go
+                    Assert.Same(tops[^2], row.Folded[^1]);   // Assistance is the first to go
                     MenuMirror.Fill(more, row.Folded);
                     Assert.Equal(row.Folded.Count, more.Items.Count);
-                    Assert.Equal("_Help", ((MenuItem)more.Items[^1]!).Header);
+                    Assert.Equal("A_ssistance", ((MenuItem)more.Items[^1]!).Header);
                 }
             }
             catch (Exception exception) { failure = exception; }
@@ -442,4 +469,55 @@ public sealed partial class BarFoldTests
 
     [GeneratedRegex("\\s(Click|ContextMenuOpening|SubmenuOpened|PreviewMouseDown|PreviewMouseUp|MouseMove|ValueChanged|Checked|Unchecked)=\"[^\"]*\"")]
     private static partial Regex Handler();
+
+    [Theory]
+    [InlineData(-50, 220)]
+    [InlineData(0, 220)]
+    [InlineData(100, 270)]
+    [InlineData(400, 420)]
+    [InlineData(5000, 420)]
+    [InlineData(double.PositiveInfinity, 220)]
+    public void A_zone_grows_with_half_of_the_room_that_is_left_up_to_its_most(double left, double wide) => Assert.Equal(wide, BarFold.Grown(220, 420, left));
+
+    [Fact]
+    public void The_hint_of_the_display_stands_on_one_line_where_there_is_room_and_nothing_folds_for_it() => WpfThread.Run(() =>
+    {
+        const string text = "Build · 0:00.000 · drag to seek, click switches the view";
+        HintPanel hints = new() { MinWidth = StudioSizes.HintDisplay, Height = StudioSizes.Display, RestText = text };
+        hints.MakeLow();
+        BarFold.SetMostWidth(hints, StudioSizes.HintMost);
+        BarFold.SetDockRight(hints, true);
+        BarFold.SetFoldOrder(hints, 1);
+        Border keys = new() { Width = 500 };
+        BarFold row = new() { Children = { keys, hints } };
+        double[] Lay(double width)
+        {
+            for (int pass = 0; pass < 2; pass++)
+            {
+                row.Measure(new Size(width, 40));
+                row.Arrange(new Rect(0, 0, width, 40));
+                row.UpdateLayout();
+            }
+
+            TextBlock low = Texts(hints).Single(t => t.Text == text && t.TextWrapping == TextWrapping.Wrap);
+            return [hints.ActualWidth, Math.Round(low.ActualHeight / 14), hints.TranslatePoint(new Point(hints.ActualWidth, 0), row).X];
+        }
+
+        Assert.Equal([420, 1, 1400], Lay(1400));
+        Assert.Equal([220, 2, 728], Lay(728));   // 500, a gap of 8 and 220: no room left
+        Assert.Empty(row.Folded);
+        Lay(700);
+        Assert.Equal([hints], row.Folded);
+        Assert.Equal([420, 1, 1400], Lay(1400));
+    });
+
+    private static IEnumerable<TextBlock> Texts(DependencyObject at)
+    {
+        for (int i = 0; i < System.Windows.Media.VisualTreeHelper.GetChildrenCount(at); i++)
+        {
+            DependencyObject child = System.Windows.Media.VisualTreeHelper.GetChild(at, i);
+            if (child is TextBlock text) yield return text;
+            foreach (TextBlock inside in Texts(child)) yield return inside;
+        }
+    }
 }

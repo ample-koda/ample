@@ -46,234 +46,376 @@
             <local:MenuFold />
           </ItemsPanelTemplate>
         </Menu.ItemsPanel>
-        <!-- the AMPLE badge: a second way to the app's own commands and settings -->
-        <MenuItem x:Name="AmpleMenu" AutomationProperties.Name="AMPLE" local:Hint.Text="AMPLE: settings, themes, about" SubmenuOpened="AmpleMenuOpened" Padding="8,0,6,0">
+        <!-- the badge: About AMPLE -->
+        <MenuItem x:Name="AmpleMenu" AutomationProperties.Name="AMPLE" local:Hint.Text="About AMPLE" Padding="8,0,6,0" Click="AboutClick">
           <MenuItem.Header>
             <Image Source="{StaticResource AmpleLogo}" Height="28" Stretch="Uniform" />
           </MenuItem.Header>
-          <MenuItem Header="_About AMPLE" Click="AboutClick" />
-          <Separator />
-          <MenuItem Header="_Settings…" Click="SettingsClick" Tag="keys:settings" />
-          <MenuItem Header="Workflow: _AMPLE" x:Name="WorkflowAmpleItem" Click="WorkflowMenuClick" Tag="ample" IsCheckable="True" ToolTip="Make music with blocks and code" />
-          <MenuItem Header="Workflow: Ne_ctar" x:Name="WorkflowNectarItem" Click="WorkflowMenuClick" Tag="nectar" IsCheckable="True"
-                    ToolTip="Make music with a channel rack, a playlist and a mixer" />
-          <MenuItem Header="Theme: AMPLE _Neon" x:Name="ThemeNeonItem" Click="ThemeMenuClick" Tag="neon" IsCheckable="True" ToolTip="Applies at the next start" />
-          <MenuItem Header="Theme: AMPLE _Dark" x:Name="ThemeDarkItem" Click="ThemeMenuClick" Tag="dark" IsCheckable="True" ToolTip="Applies at the next start" />
-          <MenuItem Header="Audio _output…" Click="AudioOutputClick" />
-          <MenuItem Header="Show _labels" x:Name="ShowLabelsItem" Click="ShowLabelsMenuClick" IsCheckable="True" />
-          <MenuItem Header="Play li_ghts" x:Name="AmplePlayLightsItem" Click="PlayLightsMenuClick" IsCheckable="True" />
-          <Separator />
-          <MenuItem Header="_Keyboard shortcuts…" Click="KeyboardShortcutsClick" Tag="keys:keyboard-shortcuts" />
-          <MenuItem Header="_Guide" Click="GuideClick" />
-          <MenuItem Header="_Report a problem" Click="ReportProblemClick" />
-          <Separator />
-          <MenuItem Header="E_xit" Click="ExitClick" InputGestureText="Alt+F4" />
         </MenuItem>
-        <MenuItem Header="_File">
-          <MenuItem x:Name="NewSongItem" Header="_New song…" Click="NewSongClick" Tag="keys:new-song" />
-          <MenuItem Header="New song from _template…" Click="NewSongTemplateClick" Tag="keys:new-song-template" />
-          <MenuItem Header="_New project…" Click="NewProjectClick" />
-          <MenuItem Header="_Open project…" Click="OpenProjectClick" Tag="keys:open-project" />
-          <MenuItem Header="_Go to file…" Click="GoToFileClick" Tag="keys:file-switcher" />
-          <MenuItem Header="Open _files…" Click="OpenFilesClick" Tag="keys:open-files" />
-          <MenuItem Header="Reopen c_losed tab" Click="ReopenClosedClick" Tag="keys:reopen-closed" />
-          <MenuItem Header="Connect to an AMPLE _server…" Click="ConnectServerClick" AutomationProperties.AutomationId="ConnectServer" />
-          <MenuItem Header="_Disconnect from the server" Click="DisconnectServerClick" />
-          <MenuItem Header="Re_vert" Click="RevertClick" Tag="keys:revert" />
-          <MenuItem x:Name="RecentMenu" Header="Open _recent" SubmenuOpened="RecentOpened">
+        <MenuItem Header="_File" local:Hint.Text="New, open, save, import and export">
+          <MenuItem x:Name="NewSongItem" Header="_New song…" Click="NewSongClick" Tag="keys:new-song"
+                    local:Hint.Text="Start an empty song in this project" />
+          <MenuItem Header="New song from _template…" Click="NewSongTemplateClick" Tag="keys:new-song-template"
+                    local:Hint.Text="Start a song from a ready-made one" />
+          <MenuItem Header="New _project…" Click="NewProjectClick" local:Hint.Text="Make a folder for new songs" />
+          <Separator />
+          <MenuItem Header="_Open project…" Click="OpenProjectClick" Tag="keys:open-project" local:Hint.Text="Open a project folder" />
+          <MenuItem x:Name="RecentMenu" Header="Open _recent" SubmenuOpened="RecentOpened" local:Hint.Text="Projects you opened before">
             <MenuItem Header="(none yet)" IsEnabled="False" />
           </MenuItem>
+          <MenuItem Header="Project c_hooser…" Click="ProjectChooserClick" local:Hint.Text="The recent projects, with the date and the folder" />
+          <MenuItem Header="Connect to an A_MPLE server…" Click="ConnectServerClick" AutomationProperties.AutomationId="ConnectServer"
+                    local:Hint.Text="Work on a project that is on a server" />
+          <MenuItem Header="_Disconnect from the server" Click="DisconnectServerClick" local:Hint.Text="Stop working on the server" />
           <Separator />
-          <MenuItem Header="_Save" Command="{x:Static ApplicationCommands.Save}" Tag="keys:save" />
-          <MenuItem Header="Save _as…" Click="SaveAsClick" />
-          <MenuItem Header="Save a cop_y…" Click="SaveCopyClick" />
-          <MenuItem Header="Save a new _version" Click="SaveNewVersionClick" Tag="keys:save-new-version" />
-          <MenuItem Header="Save _all" Command="{x:Static local:MainWindow.SaveAllCommand}" Tag="keys:save-all" />
-          <MenuItem Header="_Bring a song from another program…" Click="ImportProjectClick" Tag="keys:import-project" AutomationProperties.AutomationId="ImportProject" />
-          <MenuItem Header="_Import MIDI…" Click="ImportMidiClick" AutomationProperties.AutomationId="ImportMidi" />
-          <MenuItem Header="Import _tracker module…" Click="ImportTrackerClick" AutomationProperties.AutomationId="ImportTracker" />
-          <MenuItem Header="Export as .ample_tx…" Click="ExportTxClick" AutomationProperties.AutomationId="ExportTx" />
-          <MenuItem Header="Import .amplet_x…" Click="ImportTxClick" AutomationProperties.AutomationId="ImportTx" />
-          <MenuItem Header="_Close" Command="{x:Static ApplicationCommands.Close}" Tag="keys:close" />
+          <MenuItem Header="_Go to file…" Click="GoToFileClick" Tag="keys:file-switcher" local:Hint.Text="Find a file of the project by name" />
+          <MenuItem Header="Open _files…" Click="OpenFilesClick" Tag="keys:open-files" local:Hint.Text="Switch to another open file" />
+          <MenuItem Header="Reopen c_losed tab" Click="ReopenClosedClick" Tag="keys:reopen-closed" local:Hint.Text="Open the tab you closed last" />
           <Separator />
-          <MenuItem Header="E_xit" Click="ExitClick" InputGestureText="Alt+F4" />
+          <MenuItem Header="_Save" Command="{x:Static ApplicationCommands.Save}" Tag="keys:save" local:Hint.Text="Save this file" />
+          <MenuItem Header="Save _as…" Click="SaveAsClick" local:Hint.Text="Save under a new name and go on in the new file" />
+          <MenuItem Header="Save a cop_y…" Click="SaveCopyClick" local:Hint.Text="Save a copy under another name; this file stays open" />
+          <MenuItem Header="Save a new _version" Click="SaveNewVersionClick" Tag="keys:save-new-version"
+                    local:Hint.Text="Save as song_2, song_3 and so on, and go on there" />
+          <MenuItem Header="Save all" Command="{x:Static local:MainWindow.SaveAllCommand}" Tag="keys:save-all"
+                    local:Hint.Text="Save every file with changes" />
+          <MenuItem Header="Revert" Click="RevertClick" Tag="keys:revert" local:Hint.Text="Go back to the saved version of this file" />
+          <Separator />
+          <MenuItem Header="_Import" local:Hint.Text="Bring in a song, notes or a tracker module">
+            <MenuItem x:Name="ImportProjectItem" Header="_Song from another program…" Click="ImportProjectClick" Tag="keys:import-project"
+                      AutomationProperties.AutomationId="ImportProject" local:Hint.Text="Make a song from MIDI and audio exported elsewhere" />
+            <MenuItem Header="_MIDI…" Click="ImportMidiClick" AutomationProperties.AutomationId="ImportMidi"
+                      local:Hint.Text="Add the tracks of a MIDI file to this song" />
+            <MenuItem Header="_Tracker module…" Click="ImportTrackerClick" AutomationProperties.AutomationId="ImportTracker"
+                      local:Hint.Text="Add a tracker module to the project" />
+            <MenuItem Header="Shared song (._ampletx)…" Click="ImportTxClick" AutomationProperties.AutomationId="ImportTx"
+                      local:Hint.Text="Unpack a shared song into this project" />
+          </MenuItem>
+          <MenuItem Header="_Export" local:Hint.Text="Save the song as audio or as one file to share">
+            <MenuItem Header="_Song audio…" Click="ExportSongClick" Tag="keys:export-audio" local:Hint.Text="Save the song as WAV, FLAC or MP3" />
+            <MenuItem Header="Shared song (._ampletx)…" Click="ExportTxClick" AutomationProperties.AutomationId="ExportTx"
+                      local:Hint.Text="Pack this song into one file to share" />
+          </MenuItem>
+          <Separator />
+          <MenuItem Header="_Close" Command="{x:Static ApplicationCommands.Close}" Tag="keys:close" local:Hint.Text="Close this file" />
+          <MenuItem Header="E_xit" Click="ExitClick" InputGestureText="Alt+F4" local:Hint.Text="Close the Studio" />
         </MenuItem>
-        <MenuItem Header="_Edit">
-          <MenuItem Header="_Undo" Click="UndoClick" Tag="keys:undo" />
-          <MenuItem Header="_Redo" Click="RedoClick" Tag="keys:redo" />
-          <MenuItem Header="_Paste special (blocks)…" Click="PasteSpecialClick" Tag="keys:board-paste-special" />
-          <MenuItem Header="_Duplicate" Click="DuplicateClick" Tag="keys:board-duplicate" />
-          <MenuItem Header="D_eselect" Click="DeselectClick" Tag="keys:board-deselect" />
-          <MenuItem Header="_Find and replace…" Click="ReplaceClick" Tag="keys:find-replace" />
-          <MenuItem Header="_History of this file" Click="HistoryClick" Tag="keys:history" />
+        <MenuItem x:Name="EditMenu" Header="_Edit" SubmenuOpened="EditMenuOpened" local:Hint.Text="Undo, copy, find and history">
+          <MenuItem Header="_Undo" Click="UndoClick" Tag="keys:undo" local:Hint.Text="Take back the last change" />
+          <MenuItem Header="_Redo" Click="RedoClick" Tag="keys:redo" local:Hint.Text="Put back the change you took back" />
+          <MenuItem Header="_History of this file" Click="HistoryClick" Tag="keys:history"
+                    local:Hint.Text="Every change to this file, to look at or bring back" />
           <Separator />
-          <MenuItem Header="_Settings…" Click="SettingsClick" Tag="keys:settings" />
+          <MenuItem Header="Cu_t" Click="EditActClick" Tag="edit:Cut" InputGestureText="Ctrl+X"
+                    local:Hint.Text="Take out what is chosen, to paste it elsewhere" />
+          <MenuItem Header="_Copy" Click="EditActClick" Tag="edit:Copy" InputGestureText="Ctrl+C" local:Hint.Text="Copy what is chosen" />
+          <MenuItem Header="_Paste" Click="EditActClick" Tag="edit:Paste" InputGestureText="Ctrl+V"
+                    local:Hint.Text="Put in what you cut or copied" />
+          <MenuItem Header="Paste _special (blocks)…" Click="PasteSpecialClick" Tag="keys:board-paste-special"
+                    local:Hint.Text="Paste blocks and choose what comes along" />
+          <MenuItem x:Name="DuplicateItem" Header="_Duplicate" Click="EditActClick" Tag="edit:Duplicate"
+                    local:Hint.Text="Copy what is chosen next to itself" />
+          <MenuItem Header="De_lete" Click="EditActClick" Tag="edit:Delete" InputGestureText="Del" local:Hint.Text="Delete what is chosen" />
+          <Separator />
+          <MenuItem Header="Select _all" Click="EditActClick" Tag="edit:SelectAll" InputGestureText="Ctrl+A"
+                    local:Hint.Text="Choose everything in this view" />
+          <MenuItem Header="D_eselect" Click="EditActClick" Tag="edit:Deselect" local:Hint.Text="Choose nothing" />
+          <Separator />
+          <MenuItem Header="_Find and replace…" Click="ReplaceClick" Tag="keys:find-replace"
+                    local:Hint.Text="Find text in this file and replace it" />
         </MenuItem>
-        <MenuItem x:Name="ViewMenu" Header="_View" SubmenuOpened="ViewMenuOpened">
-          <MenuItem Header="Command _palette…" Click="CommandPaletteClick" Tag="keys:command-palette" />
+        <MenuItem x:Name="ViewMenu" Header="_View" SubmenuOpened="ViewMenuOpened" local:Hint.Text="Views, panels and windows">
+          <MenuItem Header="_Command palette…" Click="CommandPaletteClick" Tag="keys:command-palette" local:Hint.Text="Find any command by typing" />
+          <MenuItem Header="Bac_k" Click="GoBackClick" Tag="keys:go-back" local:Hint.Text="Go back to the view you were in" />
+          <MenuItem Header="F_orward" Click="GoForwardClick" Tag="keys:go-forward" local:Hint.Text="Go to the next view again" />
           <Separator />
-          <MenuItem Header="_Blocks" Click="ViewBlocksClick" Tag="keys:view-blocks">
+          <MenuItem Header="_Blocks" Click="ViewBlocksClick" Tag="keys:view-blocks" local:Hint.Text="The song as blocks and lines">
             <MenuItem.Icon><local:BarGlyph Data="{StaticResource IconBlocks}" /></MenuItem.Icon>
           </MenuItem>
-          <MenuItem Header="_Source" Click="ViewSourceClick" Tag="keys:view-source">
+          <MenuItem Header="_Source" Click="ViewSourceClick" Tag="keys:view-source" local:Hint.Text="The song as text">
             <MenuItem.Icon><local:BarGlyph Data="{StaticResource IconSource}" /></MenuItem.Icon>
           </MenuItem>
-          <MenuItem Header="_Arrangement" Click="ViewArrangementClick" Tag="keys:view-arrangement">
+          <MenuItem Header="_Arrangement" Click="ViewArrangementClick" Tag="keys:view-arrangement" local:Hint.Text="What plays in which bar">
             <MenuItem.Icon><local:BarGlyph Data="{StaticResource IconArrangement}" /></MenuItem.Icon>
           </MenuItem>
-          <MenuItem Header="_Piano roll" Click="ViewRollClick" Tag="keys:view-roll">
+          <MenuItem Header="_Piano roll" Click="ViewRollClick" Tag="keys:view-roll" local:Hint.Text="Draw and edit notes">
             <MenuItem.Icon><local:BarGlyph Data="{StaticResource IconPianoRoll}" /></MenuItem.Icon>
           </MenuItem>
-          <MenuItem Header="Piano roll in a _window" Click="RollWindowClick" Tag="keys:roll-window" />
-          <MenuItem Header="Tracker of the c_hosen block" Click="TrackerWindowClick" Tag="keys:tracker-window" />
-          <MenuItem Header="_Mixer" Click="ViewMixerClick" Tag="keys:view-mixer">
+          <MenuItem Header="_Mixer" Click="ViewMixerClick" Tag="keys:view-mixer" local:Hint.Text="Volume, pan and effects per channel">
             <MenuItem.Icon><local:BarGlyph Data="{StaticResource IconMixer}" /></MenuItem.Icon>
           </MenuItem>
-          <MenuItem Header="Co_ntrols of the chosen block" Click="ViewControlsWindowClick" Tag="keys:board-controls-window" />
-          <MenuItem Header="P_laylist" Click="ViewPlaylistClick" Tag="keys:view-playlist">
+          <MenuItem Header="P_laylist" Click="ViewPlaylistClick" Tag="keys:view-playlist" local:Hint.Text="Place patterns and clips on tracks">
             <MenuItem.Icon><local:BarGlyph Data="{StaticResource IconPlaylist}" /></MenuItem.Icon>
           </MenuItem>
-          <MenuItem x:Name="TypingKeysItem" Header="Play notes with the computer ke_yboard" IsCheckable="True" Click="TypingKeysClick" Tag="keys:typing-keyboard" />
+          <MenuItem Header="C_hannel rack" Click="RunMenuClick" Tag="keys:view-rack" local:Hint.Text="Sounds and their step patterns" />
           <Separator />
-          <MenuItem Header="Pro_ject" Click="ViewExplorerClick" Tag="keys:view-explorer" />
-          <MenuItem Header="_Toolbox" Click="ViewToolboxClick" Tag="keys:view-toolbox" />
-          <MenuItem Header="Source _Control" Click="SourceControlPanelClick" Tag="keys:source-control" />
-          <MenuItem Header="AMPLE _Redux" Click="ViewReduxClick" Tag="keys:redux" />
-          <MenuItem x:Name="ShowRightItem" Header="_Properties" IsCheckable="True" IsChecked="True" Click="TogglePropertiesClick" Tag="keys:view-properties" />
-          <MenuItem x:Name="ShowBottomItem" Header="_Error List" IsCheckable="True" IsChecked="True" Click="ToggleErrorListClick" />
-          <MenuItem Header="Build _Log" Click="ViewBuildLogClick" />
-          <MenuItem Header="Song L_og" Click="ViewSongLogClick" />
-          <MenuItem Header="_Assistant" Click="ViewAssistantClick" />
+          <MenuItem Header="Pa_nels" local:Hint.Text="The panels around the song">
+            <MenuItem Header="Pro_ject" Click="ViewExplorerClick" Tag="keys:view-explorer" local:Hint.Text="The files of this project" />
+            <MenuItem Header="So_unds" Click="ViewSoundsClick" local:Hint.Text="Sounds of the project and the packs: click to hear, drag to use" />
+            <MenuItem Header="_Toolbox" Click="ViewToolboxClick" Tag="keys:view-toolbox" local:Hint.Text="Every kind of block you can add" />
+            <MenuItem Header="Te_mplates" IsCheckable="True" Click="PanelMenuClick" Tag="panel:templates"
+                      AutomationProperties.AutomationId="TemplatesAndBeats"
+                      local:Hint.Text="Ready-made drum beats, chords and other blocks for your song" />
+            <MenuItem Header="_Outline" IsCheckable="True" Click="PanelMenuClick" Tag="panel:outline"
+                      AutomationProperties.AutomationId="OutlinePanel" local:Hint.Text="Branches, tags and blocks of the song, as a list" />
+            <MenuItem x:Name="ShowRightItem" Header="_Properties" IsCheckable="True" IsChecked="True" Click="TogglePropertiesClick"
+                      Tag="keys:view-properties" local:Hint.Text="The settings of the chosen block" />
+            <Separator />
+            <MenuItem Header="Source _Control" Click="SourceControlPanelClick" Tag="keys:source-control"
+                      local:Hint.Text="Changes and checkpoints of this project" />
+            <MenuItem Header="AMPLE _Redux" Click="ViewReduxClick" Tag="keys:redux"
+                      local:Hint.Text="Every change in the project, to look at or bring back" />
+            <Separator />
+            <MenuItem x:Name="ShowBottomItem" Header="_Error List" IsCheckable="True" IsChecked="True" Click="ToggleErrorListClick"
+                      local:Hint.Text="Problems in the song" />
+            <MenuItem Header="Build _Log" Click="ViewBuildLogClick" local:Hint.Text="What the last build did" />
+            <MenuItem Header="_Song Log" Click="ViewSongLogClick" local:Hint.Text="What the song itself reported in the last build" />
+            <MenuItem Header="_Debug" Click="DebugWindowClick" local:Hint.Text="Values and calls where the build stopped" />
+            <Separator />
+            <MenuItem Header="Ke_yboard" IsCheckable="True" Click="PanelMenuClick" Tag="panel:keyboard"
+                      AutomationProperties.AutomationId="ViewKeyboard" local:Hint.Text="Piano keys to click, and recording what you play" />
+            <Separator />
+            <MenuItem Header="_Assistant" Click="ViewAssistantClick" local:Hint.Text="Ask the assistant to change or explain the song" />
+          </MenuItem>
+          <MenuItem Header="MIDI pan_els" local:Hint.Text="Your MIDI devices and what they do">
+            <MenuItem Header="MIDI _Devices" IsCheckable="True" Click="PanelMenuClick" Tag="panel:midi-devices"
+                      AutomationProperties.AutomationId="MidiDevices" local:Hint.Text="Your keyboards and controllers, and what they do" />
+            <MenuItem Header="M_IDI Mappings" IsCheckable="True" Click="PanelMenuClick" Tag="panel:midi-mappings"
+                      AutomationProperties.AutomationId="MidiMappings" local:Hint.Text="Which knob or key controls what" />
+            <MenuItem Header="Pad Mappin_g" IsCheckable="True" Click="PanelMenuClick" Tag="panel:pad-mapping"
+                      AutomationProperties.AutomationId="PadMapping" local:Hint.Text="Choose which drum each pad plays" />
+            <MenuItem Header="MIDI Mo_nitor" IsCheckable="True" Click="PanelMenuClick" Tag="panel:midi-monitor"
+                      AutomationProperties.AutomationId="MidiMonitor" local:Hint.Text="See every message your MIDI devices send" />
+            <MenuItem x:Name="SimulatorItem" Header="Display Sim_ulator" IsCheckable="True" Click="SimulatorClick"
+                      AutomationProperties.AutomationId="DisplaySimulatorItem"
+                      local:Hint.Text="See on screen what the display of a controller shows" />
+          </MenuItem>
+          <MenuItem Header="_Windows" local:Hint.Text="Views in a window of their own">
+            <MenuItem Header="_Piano roll" Click="RollWindowClick" Tag="keys:roll-window"
+                      local:Hint.Text="Keep the piano roll next to another view" />
+            <MenuItem Header="_Tracker of the chosen block" Click="TrackerWindowClick" Tag="keys:tracker-window"
+                      local:Hint.Text="Edit the chosen block as a tracker" />
+            <MenuItem Header="Co_ntrols of the chosen block" Click="ViewControlsWindowClick" Tag="keys:board-controls-window"
+                      local:Hint.Text="Every knob of the chosen block, in a window" />
+            <MenuItem Header="_Visualiser" Click="VisualiserMenuClick" Tag="keys:visualiser" AutomationProperties.AutomationId="Visualiser"
+                      local:Hint.Text="Moving pictures with the music, in a window" />
+            <Separator />
+            <MenuItem Header="Close the _loose windows" Click="CloseLooseWindowsClick" Tag="keys:close-windows"
+                      local:Hint.Text="Close piano rolls, controls and plugins that float" />
+          </MenuItem>
           <Separator />
-          <MenuItem Header="Ke_yboard" IsCheckable="True" Click="PanelMenuClick" Tag="panel:keyboard" AutomationProperties.AutomationId="ViewKeyboard" />
-          <MenuItem Header="MIDI _Devices" IsCheckable="True" Click="PanelMenuClick" Tag="panel:midi-devices" AutomationProperties.AutomationId="MidiDevices" />
-          <MenuItem Header="Pad Mappin_g" IsCheckable="True" Click="PanelMenuClick" Tag="panel:pad-mapping" AutomationProperties.AutomationId="PadMapping" />
-          <MenuItem Header="M_IDI Mappings" IsCheckable="True" Click="PanelMenuClick" Tag="panel:midi-mappings" AutomationProperties.AutomationId="MidiMappings" />
-          <MenuItem Header="MIDI Mo_nitor" IsCheckable="True" Click="PanelMenuClick" Tag="panel:midi-monitor" AutomationProperties.AutomationId="MidiMonitor" />
-          <MenuItem x:Name="SimulatorItem" Header="Display Sim_ulator" IsCheckable="True" Click="SimulatorClick" AutomationProperties.AutomationId="DisplaySimulatorItem" />
+          <MenuItem Header="_Fit board" Click="FitBoardClick" local:Hint.Text="Zoom until every block is in view" />
+          <MenuItem x:Name="PlayLightsItem" Header="Play li_ghts" IsCheckable="True" Click="PlayLightsMenuClick"
+                    local:Hint.Text="Blocks that sound light up on the board" />
+          <MenuItem x:Name="WaveformsItem" Header="Wa_veforms on the blocks" IsCheckable="True" Click="WaveformsMenuClick"
+                    Tag="keys:view-waveforms" local:Hint.Text="Show on each block what it sounds like" />
+          <MenuItem x:Name="WaveStyleItem" Header="Waveform st_yle" local:Hint.Text="How the waveforms on the blocks look, in this project" />
+          <MenuItem x:Name="PlayWaveItem" Header="Waveform of _the song" IsCheckable="True" Click="PlayToggleMenuClick" Tag="toggle:WaveToggle"
+                    local:Hint.Text="The waveform of the whole song under the transport bar" />
+          <MenuItem Header="Labels on the toolbar" x:Name="ShowLabelsItem" Click="ShowLabelsMenuClick" IsCheckable="True"
+                    local:Hint.Text="Show the names of Play, Stop and Rec next to their icons" />
           <Separator />
-          <MenuItem x:Name="ShowKodaItem" Header="_Koda" IsCheckable="True" Click="ToggleKodaClick" />
-          <MenuItem Header="Sign Koda _in…" Click="SignKodaInClick" />
-          <MenuItem Header="Assistant per_missions…" Click="AssistantPermissionsClick" />
-          <MenuItem Header="_Reset window layout" Click="ResetLayoutClick" />
-          <Separator />
-          <MenuItem Header="Close the loose _windows" Click="CloseLooseWindowsClick" Tag="keys:close-windows" />
-          <MenuItem Header="_Fit board" Click="FitBoardClick" />
-          <MenuItem x:Name="PlayLightsItem" Header="Play li_ghts" IsCheckable="True" Click="PlayLightsMenuClick" />
-        </MenuItem>
-        <!-- source control: it follows the state of the project (MainWindow.SourceControl.cs, MainWindow.Branches.cs, MainWindow.LookOnly.cs) -->
-        <MenuItem x:Name="HistoryMenu" Header="_Source Control">
-          <MenuItem x:Name="TurnOnItem" Header="_Turn on source control…" Click="TurnOnClick" Tag="keys:source-control-on" />
-          <MenuItem x:Name="SourceControlWhy" IsEnabled="False" />
-          <MenuItem Header="_Source Control panel" Click="SourceControlPanelClick" Tag="keys:source-control" />
-          <Separator />
-          <MenuItem Header="_Branches" Click="BranchesClick" Tag="keys:branches" />
-          <MenuItem Header="_History graph" Click="HistoryGraphClick" Tag="keys:history-graph" />
-          <MenuItem Header="_Compare two states" Click="CompareClick" Tag="keys:compare" />
-          <Separator />
-          <MenuItem Header="Check_point…" Click="CheckpointClick" Tag="keys:checkpoint" />
-          <MenuItem Header="_New branch from here…" Click="NewBranchClick" Tag="keys:new-branch" />
-          <MenuItem Header="_Tag this state…" Click="TagHereClick" Tag="keys:tag-here" />
-          <MenuItem Header="Make garage the _main branch…" Click="PromoteClick" Tag="keys:promote" />
-          <MenuItem Header="Clean _up unreachable revisions…" Click="CleanHistoryClick" Tag="keys:clean-history" />
-          <Separator />
-          <MenuItem Header="_Look at an older state…" Click="LookOnlyClick" Tag="keys:look-only" />
-          <MenuItem x:Name="ExitPreviewItem" Header="E_xit preview" IsEnabled="False" Click="ExitPreviewClick" Tag="keys:exit-preview" />
-          <Separator />
-          <MenuItem Header="Turn _off source control…" Click="TurnOffClick" Tag="keys:source-control-off" />
-        </MenuItem>
-        <!-- the file actions of the Project panel on its chosen rows (MainWindow.Project.cs); the tree's right-click menu runs the same -->
-        <MenuItem Header="_Project">
-          <MenuItem Header="New _folder…" Click="ProjectMenuClick" Tag="new-folder" />
-          <MenuItem Header="_Rename…" Click="ProjectMenuClick" Tag="rename" InputGestureText="F2" />
-          <MenuItem Header="D_uplicate" Click="ProjectMenuClick" Tag="duplicate" />
-          <MenuItem Header="_Move to folder…" Click="ProjectMenuClick" Tag="move" />
-          <MenuItem Header="_Delete" Click="ProjectMenuClick" Tag="delete" InputGestureText="Del" />
-          <Separator />
-          <MenuItem Header="Use in _song" Click="ProjectMenuClick" Tag="use" />
-          <MenuItem Header="Show _where used" Click="ProjectMenuClick" Tag="where-used" />
-          <MenuItem Header="_Play" Click="ProjectMenuClick" Tag="play" />
-          <Separator />
-          <MenuItem Header="Copy _name" Click="ProjectMenuClick" Tag="copy-name" />
-          <MenuItem Header="Copy path in the _project" Click="ProjectMenuClick" Tag="copy-relative" />
-          <MenuItem Header="Copy _full path" Click="ProjectMenuClick" Tag="copy-full" />
+          <MenuItem Header="_Reset window layout" Click="ResetLayoutClick" local:Hint.Text="Put all panels back where they were at first" />
         </MenuItem>
         <!-- the play controls of the toolbar, with their keys (owner, 2026-11-27; MainWindow.PlayMenu.cs) -->
-        <MenuItem x:Name="PlayMenu" Header="Pl_ay" SubmenuOpened="PlayMenuOpened">
-          <MenuItem Header="_Play or pause" Click="PlayPauseMenuClick" Tag="keys:play-pause" />
-          <MenuItem Header="_Stop" Click="StopClick" Tag="keys:stop" />
+        <MenuItem x:Name="PlayMenu" Header="Pl_ay" SubmenuOpened="PlayMenuOpened" local:Hint.Text="Play and record">
+          <MenuItem Header="_Play or pause" Click="PlayPauseMenuClick" Tag="keys:play-pause"
+                    local:Hint.Text="Start the song, or hold it where it is" />
+          <MenuItem Header="_Stop" Click="StopClick" Tag="keys:stop" local:Hint.Text="Stop everything that plays" />
           <Separator />
-          <MenuItem x:Name="PlayModeBuildItem" Header="Mode: B_uild" IsCheckable="True" Click="PlayModeMenuClick" Tag="mode:build" />
-          <MenuItem x:Name="PlayModeFuseItem" Header="Mode: _Fuse" IsCheckable="True" Click="PlayModeMenuClick" Tag="mode:fuse" />
-          <MenuItem x:Name="PlayModePulseItem" Header="Mode: Pu_lse" IsCheckable="True" Click="PlayModeMenuClick" Tag="mode:pulse" />
-          <MenuItem Header="Next mode" Click="NextPlayModeClick" Tag="keys:play-mode" />
-          <Separator />
-          <MenuItem x:Name="PlayLoopItem" Header="Loo_p" IsCheckable="True" Click="PlayToggleMenuClick" Tag="toggle:LoopToggle" />
-          <MenuItem x:Name="PlayLiveItem" Header="L_ive" IsCheckable="True" Click="PlayToggleMenuClick" Tag="toggle:LiveToggle" />
-          <MenuItem x:Name="PlayWaveItem" Header="_Wave" IsCheckable="True" Click="PlayToggleMenuClick" Tag="toggle:WaveToggle" />
-          <MenuItem x:Name="PlayMidiInItem" Header="_MIDI in" IsCheckable="True" Click="PlayToggleMenuClick" Tag="toggle:MidiInButton" />
-          <MenuItem Header="_All notes off" Click="AllNotesOffClick" AutomationProperties.AutomationId="AllNotesOff" />
-          <MenuItem x:Name="PluginsOnKeysMenu" Header="Plu_gins on the keys" ToolTipService.ShowOnDisabled="True" AutomationProperties.AutomationId="PluginsOnKeys">
-            <MenuItem x:Name="PluginsSharedItem" Header="_Shared with the song" IsCheckable="True" Click="PluginsOnKeysClick" Tag="shared" />
-            <MenuItem x:Name="PluginsOwnItem" Header="_Own copy" IsCheckable="True" Click="PluginsOnKeysClick" Tag="own" />
+          <MenuItem Header="Play m_ode" local:Hint.Text="How Play makes the sound">
+            <MenuItem x:Name="PlayModeBuildItem" Header="_Build" IsCheckable="True" Click="PlayModeMenuClick" Tag="mode:build"
+                      local:Hint.Text="Build the whole song first, then play it" />
+            <MenuItem x:Name="PlayModeFuseItem" Header="_Fuse" IsCheckable="True" Click="PlayModeMenuClick" Tag="mode:fuse"
+                      local:Hint.Text="Play live while the changed blocks build" />
+            <MenuItem x:Name="PlayModePulseItem" Header="_Pulse" IsCheckable="True" Click="PlayModeMenuClick" Tag="mode:pulse"
+                      local:Hint.Text="Play at once; blocks that still build come in later" />
+            <Separator />
+            <MenuItem Header="_Next mode" Click="NextPlayModeClick" Tag="keys:play-mode" local:Hint.Text="Switch between Build, Fuse and Pulse" />
           </MenuItem>
-          <MenuItem x:Name="PlayMonitorItem" Header="Mo_nitor" IsCheckable="True" Click="PlayToggleMenuClick" Tag="toggle:MonitorButton" />
-          <MenuItem x:Name="PlayRecordItem" Header="_Record" IsCheckable="True" Click="PlayToggleMenuClick" Tag="toggle:RecordButton" />
-          <MenuItem Header="_Capture" Click="CaptureClick" AutomationProperties.AutomationId="Capture" ToolTip="Makes a take of what was just played" />
-          <MenuItem x:Name="PlayMetronomeItem" Header="M_etronome" IsCheckable="True" Click="MetronomeClick" AutomationProperties.AutomationId="Metronome" />
-          <MenuItem x:Name="PlayKnobMovesItem" Header="Record _knob moves" IsCheckable="True" Click="KnobMovesClick" AutomationProperties.AutomationId="RecordKnobMoves" ToolTip="With the song: a knob that is turned during a take becomes a curve" />
+          <MenuItem x:Name="PlayPatternItem" Header="Pla_y the pattern, not the song" IsCheckable="True" Click="RunMenuClick"
+                    Tag="keys:pattern-song" local:Hint.Text="Loop the chosen pattern on its own" />
+          <MenuItem x:Name="PlayLoopItem" Header="_Loop" IsCheckable="True" Click="PlayToggleMenuClick" Tag="toggle:LoopToggle"
+                    local:Hint.Text="Start again when the song ends" />
+          <MenuItem x:Name="PlayLiveItem" Header="L_ive" IsCheckable="True" Click="PlayToggleMenuClick" Tag="toggle:LiveToggle"
+                    local:Hint.Text="Hear your changes while the song plays" />
           <Separator />
-          <MenuItem Header="_Visualiser" Click="VisualiserMenuClick" Tag="keys:visualiser" AutomationProperties.AutomationId="Visualiser" />
-        </MenuItem>
-        <MenuItem Header="_Build">
-          <MenuItem Header="_Build and play" Click="BuildAndPlayClick" Tag="keys:build-play" />
-          <MenuItem Header="B_uild" Click="BuildOnlyMenuClick" Tag="keys:build" />
-          <MenuItem Header="E_xport the song audio…" Click="ExportSongClick" Tag="keys:export-audio" />
-          <MenuItem Header="_Stop" Click="StopClick" Tag="keys:stop" />
-          <MenuItem Header="Sound c_heck…" Click="SoundCheckClick" />
-          <MenuItem Header="_Analyse the master…" Click="AnalyseMasterClick" />
+          <MenuItem x:Name="PlayRecordItem" Header="_Record" IsCheckable="True" Click="PlayToggleMenuClick" Tag="keys:record" />
+          <MenuItem Header="Cap_ture" Click="CaptureClick" AutomationProperties.AutomationId="Capture"
+                    ToolTip="Makes a take of what was just played" />
+          <MenuItem x:Name="PlayKnobMovesItem" Header="Record _knob moves" IsCheckable="True" Click="KnobMovesClick"
+                    AutomationProperties.AutomationId="RecordKnobMoves"
+                    ToolTip="With the song: a knob that is turned during a take becomes a curve" />
+          <MenuItem Header="M_etronome" local:Hint.Text="The click, the count-in and how loud">
+            <MenuItem x:Name="PlayMetronomeItem" Header="_Click on every beat" IsCheckable="True" Click="MetronomeClick" Tag="keys:metronome"
+                      AutomationProperties.AutomationId="Metronome" local:Hint.Text="Click on every beat; not in the export" />
+            <MenuItem x:Name="PlayCountInItem" Header="Co_unt-in" IsCheckable="True" Click="RunMenuClick" Tag="keys:count-in"
+                      local:Hint.Text="Click before a recording starts" />
+            <Separator />
+            <MenuItem Header="Click level -24 dB" IsCheckable="True" Click="ClickLevelClick" Tag="click:-24"
+                      local:Hint.Text="How loud the click is" />
+            <MenuItem Header="Click level -18 dB" IsCheckable="True" Click="ClickLevelClick" Tag="click:-18"
+                      local:Hint.Text="How loud the click is" />
+            <MenuItem Header="Click level -12 dB" IsCheckable="True" Click="ClickLevelClick" Tag="click:-12"
+                      local:Hint.Text="How loud the click is" />
+            <MenuItem Header="Click level -6 dB" IsCheckable="True" Click="ClickLevelClick" Tag="click:-6" local:Hint.Text="How loud the click is" />
+          </MenuItem>
           <Separator />
-          <MenuItem Header="Bake _clock values of this song…" Click="BakeClockClick" />
+          <MenuItem x:Name="PlayMidiInItem" Header="_MIDI in" IsCheckable="True" Click="PlayToggleMenuClick" Tag="toggle:MidiInButton"
+                    local:Hint.Text="Play with a MIDI keyboard" />
+          <MenuItem x:Name="PlayMonitorItem" Header="Mo_nitor" IsCheckable="True" Click="PlayToggleMenuClick" Tag="toggle:MonitorButton"
+                    local:Hint.Text="Hear your microphone or line in" />
+          <MenuItem x:Name="TypingKeysItem" Header="Play notes _with the computer keyboard" IsCheckable="True" Click="TypingKeysClick"
+                    Tag="keys:typing-keyboard" local:Hint.Text="Letter keys play notes while this is on" />
+          <MenuItem x:Name="PluginsOnKeysMenu" Header="Plu_gins on the keys" ToolTipService.ShowOnDisabled="True"
+                    AutomationProperties.AutomationId="PluginsOnKeys">
+            <MenuItem x:Name="PluginsSharedItem" Header="_Shared with the song" IsCheckable="True" Click="PluginsOnKeysClick" Tag="shared"
+                      local:Hint.Text="One plugin plays the song and your keys" />
+            <MenuItem x:Name="PluginsOwnItem" Header="_Own copy" IsCheckable="True" Click="PluginsOnKeysClick" Tag="own"
+                      local:Hint.Text="Your keys get a plugin of their own; it loads twice" />
+          </MenuItem>
+          <MenuItem Header="_All notes off" Click="AllNotesOffClick" AutomationProperties.AutomationId="AllNotesOff"
+                    local:Hint.Text="Stop notes that hang" />
         </MenuItem>
-        <!-- tools: clearing the takes of the open song (owner, 2026-11-27; MainWindow.Tools.cs) -->
-        <MenuItem Header="_Tools" SubmenuOpened="ToolsMenuOpened">
-          <MenuItem Header="Sound _packs…" Click="PacksClick" />
-          <MenuItem Header="Project _storage…" Click="StorageClick" />
-          <MenuItem Header="_Backups…" Click="BackupsClick" />
-          <MenuItem Header="_Libraries and plugins…" Click="LibrariesClick" />
-          <MenuItem Header="Project se_ttings…" Click="ProjectSettingsClick" />
-          <MenuItem x:Name="ClearSongTakesItem" Header="Clear the _takes of this song…" Click="ClearSongTakesClick" />
-          <MenuItem Header="_Hum to notes…" Click="HumClick" />
-          <MenuItem Header="A_udio Setup…" Click="AudioLatencyClick" AutomationProperties.AutomationId="AudioSetup" />
-          <MenuItem Header="_Separate audio and transcribe…" Click="TranscribeClick" AutomationProperties.AutomationId="Transcribe" />
-        </MenuItem>
-        <!-- debugging the build of a song: breakpoints on helper code, steps, the call stack (plan/native-studio-build-log.md BL6; MainWindow.Debug.cs) -->
-        <MenuItem x:Name="DebugMenu" Header="_Debug">
-          <MenuItem Header="_Debug build" Click="DebugBuildClick" Tag="keys:debug-build" />
-          <MenuItem Header="_Continue" Click="DebugContinueClick" Tag="keys:build-play" />
-          <MenuItem Header="Step _over" Click="DebugStepOverClick" Tag="keys:debug-step-over" />
-          <MenuItem Header="Step _into" Click="DebugStepIntoClick" Tag="keys:debug-step-into" />
-          <MenuItem Header="Step o_ut" Click="DebugStepOutClick" Tag="keys:debug-step-out" />
-          <MenuItem Header="_Stop debugging" Click="DebugStopClick" Tag="keys:debug-stop" />
+        <MenuItem Header="_Build" SubmenuOpened="BuildMenuOpened" local:Hint.Text="Render the song to audio">
+          <MenuItem Header="_Build and play" Click="BuildAndPlayClick" Tag="keys:build-play" local:Hint.Text="Build what changed, then play" />
+          <MenuItem Header="B_uild" Click="BuildOnlyMenuClick" Tag="keys:build" local:Hint.Text="Build what changed, without playing" />
           <Separator />
-          <MenuItem Header="Toggle _breakpoint" Click="DebugToggleBreakpointClick" Tag="keys:debug-breakpoint" />
-          <MenuItem Header="Breakpoint _condition…" Click="DebugBreakpointConditionClick" />
-          <MenuItem Header="Delete _all breakpoints" Click="DebugClearBreakpointsClick" />
-          <MenuItem Header="Debug _window" Click="DebugWindowClick" />
-          <MenuItem Header="Live _rings" Click="LiveRingsClick" />
-        </MenuItem>
-        <MenuItem Header="_Help">
-          <MenuItem Header="_Guide" Click="GuideClick" AutomationProperties.AutomationId="HelpGuide" />
-          <MenuItem Header="Guide for this _view" Click="GuideForViewClick" />
-          <MenuItem Header="_Help page" Click="HelpPageClick" AutomationProperties.AutomationId="HelpPage" />
-          <MenuItem Header="_Language reference" Click="LanguageReferenceClick" />
-          <MenuItem Header="Help for this _problem" Click="HelpForProblemClick" />
+          <MenuItem Header="Bake _clock values of this song…" Click="BakeClockClick"
+                    local:Hint.Text="Write the clock values of the last build into the song" />
+          <MenuItem x:Name="ClearSongTakesItem" Header="Clear the _takes of this song…" Click="ClearSongTakesClick"
+                    local:Hint.Text="Throw away the built audio; the next build makes it again" />
           <Separator />
-          <MenuItem Header="Help for this _block" Click="HelpForBlockClick" />
-          <MenuItem Header="_Keyboard shortcuts…" Click="KeyboardShortcutsClick" Tag="keys:keyboard-shortcuts" />
-          <MenuItem Header="Show the _tips again" Click="ResetTipsClick" />
-          <MenuItem Header="_Doctor…" Click="DoctorClick" />
-          <MenuItem Header="_About" Click="AboutClick" />
+          <MenuItem x:Name="DebugMenu" Header="_Debug" local:Hint.Text="Find out what a song does while it builds">
+            <MenuItem Header="_Debug build" Click="DebugBuildClick" Tag="keys:debug-build" local:Hint.Text="Build and stop at the breakpoints" />
+            <MenuItem Header="_Continue" Click="DebugContinueClick" Tag="keys:build-play" local:Hint.Text="Go on to the next breakpoint" />
+            <MenuItem Header="Step _over" Click="DebugStepOverClick" Tag="keys:debug-step-over"
+                      local:Hint.Text="Run this line and stop at the next" />
+            <MenuItem Header="Step _into" Click="DebugStepIntoClick" Tag="keys:debug-step-into" local:Hint.Text="Go into the helper on this line" />
+            <MenuItem Header="Step o_ut" Click="DebugStepOutClick" Tag="keys:debug-step-out" local:Hint.Text="Run to the end of this helper" />
+            <MenuItem Header="_Stop debugging" Click="DebugStopClick" Tag="keys:debug-stop" local:Hint.Text="End the debug build" />
+            <Separator />
+            <MenuItem Header="Toggle _breakpoint" Click="DebugToggleBreakpointClick" Tag="keys:debug-breakpoint"
+                      local:Hint.Text="Set or remove a breakpoint on this line" />
+            <MenuItem Header="Br_eakpoint condition…" Click="DebugBreakpointConditionClick"
+                      local:Hint.Text="Stop here only when something is true" />
+            <MenuItem Header="Delete _all breakpoints" Click="DebugClearBreakpointsClick" local:Hint.Text="Remove every breakpoint" />
+            <Separator />
+            <MenuItem Header="Live _rings" Click="LiveRingsClick" local:Hint.Text="What each live block costs to play" />
+          </MenuItem>
+        </MenuItem>
+        <!-- the file actions are in the right-click menu of the Project panel, and in the command palette for the chosen file (MainWindow.Project.cs) -->
+        <MenuItem Header="_Project" local:Hint.Text="Settings, storage and history of this project">
+          <MenuItem Header="Project se_ttings…" Click="ProjectSettingsClick" local:Hint.Text="Settings for this project only" />
+          <MenuItem Header="Project _storage…" Click="StorageClick" local:Hint.Text="See what the project takes on disk and clean up" />
+          <MenuItem Header="_Backups…" Click="BackupsClick" local:Hint.Text="Make, check and restore backups" />
+          <Separator />
+          <MenuItem Header="New _folder…" Click="ProjectMenuClick" Tag="new-folder" local:Hint.Text="Make a folder in the project" />
+          <MenuItem Header="Open folder in File E_xplorer" Click="ProjectMenuClick" Tag="open-folder"
+                    local:Hint.Text="The project folder in the File Explorer of Windows" />
+          <Separator />
+          <MenuItem x:Name="HistoryMenu" Header="Source _control" local:Hint.Text="Checkpoints and branches of this project">
+            <MenuItem Header="Check_point…" Click="CheckpointClick" Tag="keys:checkpoint"
+                      local:Hint.Text="Keep the project as it is now, with a note" />
+            <MenuItem Header="_Look at an older state…" Click="LookOnlyClick" Tag="keys:look-only"
+                      local:Hint.Text="Open an older checkpoint, read-only" />
+            <MenuItem x:Name="ExitPreviewItem" Header="E_xit preview" IsEnabled="False" Click="ExitPreviewClick" Tag="keys:exit-preview"
+                      local:Hint.Text="Go back to the current state" />
+            <Separator />
+            <MenuItem Header="_Source Control panel" Click="SourceControlPanelClick" Tag="keys:source-control"
+                      local:Hint.Text="Changes and checkpoints of this project" />
+            <MenuItem Header="_Branches" Click="BranchesClick" Tag="keys:branches" local:Hint.Text="Every branch of this project, as a tree" />
+            <MenuItem Header="_History graph" Click="HistoryGraphClick" Tag="keys:history-graph"
+                      local:Hint.Text="Every checkpoint and how they follow each other" />
+            <MenuItem Header="_Compare two states" Click="CompareClick" Tag="keys:compare"
+                      local:Hint.Text="See what differs between two checkpoints" />
+            <Separator />
+            <MenuItem Header="_New branch from here…" Click="NewBranchClick" Tag="keys:new-branch"
+                      local:Hint.Text="Try something without touching this branch" />
+            <MenuItem Header="_Tag this state…" Click="TagHereClick" Tag="keys:tag-here" local:Hint.Text="Give this checkpoint a name" />
+            <MenuItem Header="Make garage the _main branch…" Click="PromoteClick" Tag="keys:promote"
+                      local:Hint.Text="Let the work in garage become studio" />
+            <MenuItem Header="Clean _up unreachable revisions…" Click="CleanHistoryClick" Tag="keys:clean-history"
+                      local:Hint.Text="Delete old versions that no branch uses" />
+            <Separator />
+            <MenuItem x:Name="TurnOnItem" Header="Tu_rn on source control…" Click="TurnOnClick" Tag="keys:source-control-on"
+                      local:Hint.Text="Start keeping checkpoints of this project" />
+            <MenuItem x:Name="SourceControlWhy" IsEnabled="False" local:Hint.Text="Why source control is off here" />
+            <MenuItem Header="Turn _off source control…" Click="TurnOffClick" Tag="keys:source-control-off"
+                      local:Hint.Text="Stop keeping checkpoints of this project" />
+          </MenuItem>
+        </MenuItem>
+        <MenuItem x:Name="ToolsMenu" Header="_Tools" local:Hint.Text="Make notes from sound, check the song, samples and plugins">
+          <MenuItem Header="_Hum to notes…" Click="HumClick" local:Hint.Text="Hum a tune and get notes" />
+          <MenuItem Header="_Separate audio and transcribe…" Click="TranscribeClick" AutomationProperties.AutomationId="Transcribe"
+                    local:Hint.Text="Split a recording into parts and get its notes" />
+          <Separator />
+          <MenuItem Header="Sound _check…" Click="SoundCheckClick" local:Hint.Text="Find blocks that are silent, too quiet or clipping" />
+          <MenuItem Header="_Analyse the master…" Click="AnalyseMasterClick" local:Hint.Text="Tempo, key, loudness and spectrum of the last build" />
+          <Separator />
+          <MenuItem Header="_Get sound packs…" Click="PacksClick" local:Hint.Text="See which sound packs you have and download more" />
+          <MenuItem Header="Choose a sam_ple…" Click="SamplesClick" AutomationProperties.AutomationId="SamplesAndPacks"
+                    local:Hint.Text="Hear samples and give one to the chosen block" />
+          <MenuItem Header="_Linked folders and bundles…" Click="LibrariesClick"
+                    local:Hint.Text="Your own sample folders and saved groups of blocks" />
+        </MenuItem>
+        <MenuItem Header="_Options" SubmenuOpened="OptionsMenuOpened" local:Hint.Text="Settings, keys, themes and devices">
+          <MenuItem Header="_Settings…" Click="SettingsClick" Tag="keys:settings" local:Hint.Text="All settings of the Studio, with a search" />
+          <MenuItem Header="_Keyboard shortcuts…" Click="KeyboardShortcutsClick" Tag="keys:keyboard-shortcuts"
+                    local:Hint.Text="Every shortcut, with a search" />
+          <Separator />
+          <MenuItem Header="_Workflow" local:Hint.Text="The way of working the Studio is set up for">
+            <MenuItem Header="_AMPLE" x:Name="WorkflowAmpleItem" Click="WorkflowMenuClick" Tag="ample" IsCheckable="True"
+                      ToolTip="Make music with blocks and code" />
+            <MenuItem Header="_Nectar" x:Name="WorkflowNectarItem" Click="WorkflowMenuClick" Tag="nectar" IsCheckable="True"
+                      ToolTip="Make music with a channel rack, a playlist and a mixer" />
+          </MenuItem>
+          <MenuItem Header="_Theme" local:Hint.Text="The colours of the Studio">
+            <MenuItem Header="AMPLE _Metal" x:Name="ThemeMetalItem" Click="ThemeMenuClick" Tag="metal" IsCheckable="True"
+                      ToolTip="Applies at the next start" />
+            <MenuItem Header="AMPLE _Neon" x:Name="ThemeNeonItem" Click="ThemeMenuClick" Tag="neon" IsCheckable="True"
+                      ToolTip="Applies at the next start" />
+            <MenuItem Header="AMPLE _Dark" x:Name="ThemeDarkItem" Click="ThemeMenuClick" Tag="dark" IsCheckable="True"
+                      ToolTip="Applies at the next start" />
+          </MenuItem>
+          <Separator />
+          <MenuItem Header="_Audio setup…" Click="AudioLatencyClick" AutomationProperties.AutomationId="AudioSetup"
+                    local:Hint.Text="Where the sound comes out, the buffer and the delay" />
+          <MenuItem Header="_MIDI devices" Click="MidiDevicesClick" AutomationProperties.AutomationId="OptionsMidiDevices"
+                    local:Hint.Text="Your keyboards and controllers, and what they do" />
+        </MenuItem>
+        <MenuItem x:Name="AssistanceMenu" Header="A_ssistance" SubmenuOpened="AssistanceMenuOpened" local:Hint.Text="The assistant, Koda and help">
+          <MenuItem Header="_Assistant" Click="ViewAssistantClick" local:Hint.Text="Ask the assistant to change or explain the song" />
+          <MenuItem Header="_Koda" local:Hint.Text="Koda, the small helper">
+            <MenuItem x:Name="ShowKodaItem" Header="_Show Koda" IsCheckable="True" Click="ToggleKodaClick"
+                      local:Hint.Text="Show or hide Koda, the small helper" />
+            <MenuItem Header="_Ask Koda…" Click="AskKodaClick" local:Hint.Text="Ask Koda about what is chosen" />
+            <Separator />
+            <MenuItem x:Name="KodaMuteItem" Header="_Mute" IsCheckable="True" Click="KodaMuteClick" local:Hint.Text="Koda keeps quiet" />
+            <MenuItem x:Name="KodaEdgeItem" Header="To the _edge" IsCheckable="True" Click="KodaEdgeClick"
+                      local:Hint.Text="Koda waits at the edge of the window" />
+            <MenuItem x:Name="KodaCornerItem" Header="Back to the _corner" Click="KodaCornerClick"
+                      local:Hint.Text="Put Koda back in the corner at the bottom right" />
+            <Separator />
+            <MenuItem Header="S_ign in…" Click="SignKodaInClick" local:Hint.Text="Give Koda an account of its own" />
+          </MenuItem>
+          <MenuItem Header="Assistant per_missions…" Click="AssistantPermissionsClick"
+                    local:Hint.Text="See and take back what you allowed the assistant" />
+          <MenuItem Header="Show the _tips again" Click="ResetTipsClick" local:Hint.Text="Show the tips you already closed" />
+          <Separator />
+          <MenuItem Header="_Help" local:Hint.Text="The guide and the reference">
+            <MenuItem Header="_Guide" Click="GuideClick" AutomationProperties.AutomationId="HelpGuide" local:Hint.Text="The guide, in the browser" />
+            <MenuItem Header="Guide for this _view" Click="GuideForViewClick" local:Hint.Text="The page of the guide about the view you are in"
+                      x:Name="GuideForViewItem" />
+            <MenuItem Header="_Help page" Click="HelpPageClick" AutomationProperties.AutomationId="HelpPage"
+                      local:Hint.Text="Every block, setting and error explained" />
+            <MenuItem Header="_Language reference" Click="LanguageReferenceClick" local:Hint.Text="How to write a song as text" />
+          </MenuItem>
+          <Separator />
+          <MenuItem Header="_Doctor…" Click="DoctorClick" local:Hint.Text="Check that this computer and the project are in order" />
+          <MenuItem Header="_Report a problem" Click="ReportProblemClick" local:Hint.Text="Open a new issue on GitHub, in the browser" />
+          <Separator />
+          <MenuItem Header="A_bout" Click="AboutClick" local:Hint.Text="The version, the licences and who made it" />
         </MenuItem>
         <MenuItem x:Name="MenuMore" Header="»" local:BarFold.IsOverflow="True" AutomationProperties.Name="More menus" ToolTip="The menus that do not fit"
                   SubmenuOpened="MenuMoreOpened">
@@ -311,8 +453,8 @@
           <Border Style="{StaticResource BarZoneInner}" Padding="6,4">
             <StackPanel Width="66" VerticalAlignment="Center">
               <local:StereoMeter x:Name="ListenMeter" local:BarFold.Compact="True" Height="12" Margin="0,0,0,3" ToolTip="What you hear, left and right (the song is not changed)" />
-              <Slider x:Name="ListenVolume" Minimum="0" Maximum="1" Value="1" SmallChange="0.05" LargeChange="0.1" VerticalAlignment="Center"
-                      ToolTip="Listening volume: how loud this Studio plays; the song itself is not changed" AutomationProperties.Name="Listening volume"
+              <Slider x:Name="ListenVolume" Minimum="0" Maximum="2" Value="1" SmallChange="0.05" LargeChange="0.1" TickFrequency="0.05" IsSnapToTickEnabled="True" VerticalAlignment="Center"
+                      ToolTip="Listening volume, up to 200 %; the song itself is not changed" AutomationProperties.Name="Listening volume"
                       ValueChanged="ListenVolumeChanged" />
             </StackPanel>
           </Border>
@@ -595,6 +737,9 @@
             </avalon:LayoutAnchorable>
             <avalon:LayoutAnchorable x:Name="SourceControlPanelItem" ContentId="source-control" Title="Source Control" CanClose="True">
               <local:SourceControlPanel x:Name="SourceControlView" />
+            </avalon:LayoutAnchorable>
+            <avalon:LayoutAnchorable x:Name="SoundsItem" ContentId="sounds" Title="Sounds" CanClose="True">
+              <local:SoundsPanel x:Name="SoundsView" />
             </avalon:LayoutAnchorable>
             <avalon:LayoutAnchorable x:Name="ToolboxItem" ContentId="toolbox" Title="Toolbox" CanClose="True">
               <local:ToolboxPanel x:Name="Toolbox" />

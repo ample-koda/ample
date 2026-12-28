@@ -70,7 +70,7 @@ test('a long press on the background opens the add-block menu and it stays open'
   await c.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
   await page.waitForTimeout(300);
   await expect(page.locator('#menu')).toBeVisible();
-  await expect(page.locator('#menu .hd').first()).toContainText('Add block here');
+  await expect(page.locator('#menu > .sub').first()).toContainText('Add block');
 });
 
 test('a long press on a block opens its block menu', async ({ page }) => {
@@ -81,7 +81,7 @@ test('a long press on a block opens its block menu', async ({ page }) => {
   await c.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: pts([at]) });
   await expect(page.locator('#menu')).toBeVisible({ timeout: 3000 });
   await c.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
-  await expect(page.locator('#menu .hd').first()).toContainText(/v\d/);
+  await expect(page.locator('#menu')).toContainText('Open');
 });
 
 test('a short tap does not open the menu', async ({ page }) => {

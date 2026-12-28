@@ -15,12 +15,12 @@ public sealed class ControlsWindowUiTests
         using StudioApp studio = StudioApp.Start();
         studio.WaitForTab("song.amplet");
         string name = studio.ChooseBlock();
-        studio.Menu("View", "Controls of the chosen block");
+        studio.Menu("View", "Windows", "Controls of the chosen block");
         AutomationElement? window = Retry.WhileNull(() => studio.FindAnywhere("Controls of " + name), TimeSpan.FromSeconds(10), TimeSpan.FromMilliseconds(200)).Result;
         Assert.NotNull(window);
         Assert.Contains("Opened the controls of " + name, studio.StatusText(), StringComparison.Ordinal);
         // a second request does not open a second window for the same block
-        studio.Menu("View", "Controls of the chosen block");
+        studio.Menu("View", "Windows", "Controls of the chosen block");
         Thread.Sleep(500);
         // a window owned by the Studio is a child of the main window for UI Automation, not of the desktop: count both places
         int count = studio.Automation.GetDesktop().FindAllChildren(studio.By.ByProcessId(studio.ProcessId)).Count(w => w.Name == "Controls of " + name)
