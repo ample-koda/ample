@@ -14,7 +14,7 @@ const REGISTERED = FILES
 
 test('every processor a worklet of web/lib registers is played by the gates', () => {
   const gated = new Set(SPECS.map((s) => `${s.file} ${s.name}`));
-  assert.equal(REGISTERED.length, 32, 'the processors of web/lib (change this count with the catalogue)');
+  assert.equal(REGISTERED.length, 33, 'the processors of web/lib (change this count with the catalogue)');
   assert.deepEqual(REGISTERED.map(([f, name]) => `${f} ${name}`).filter((pair) => !gated.has(pair)), []);
 });
 
