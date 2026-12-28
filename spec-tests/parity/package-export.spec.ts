@@ -141,6 +141,49 @@ test('the import asks where the samples go, shows the lines that change, and use
   expect(fs.readFileSync(path.join(root, 'sampled.amplet'), 'utf8')).toContain('file mine/first.wav');
 });
 
+test('a new project shows its own plan first, what changed since is shown again, and one click is one import', async ({ page }) => {
+  const root = ownServer()!.folder, fresh = `${root}-fresh`, file = path.join(root, 'one.ampletx');
+  const sha = (text: string) => createHash('sha256').update(text).digest('hex');
+  const write = (note: string, manifest = '{}') => {
+    const entry = (name: string, role: string, text: string) => `#entry ${JSON.stringify({ path: name, role, encoding: 'text', sha256: sha(text), size: text.length, mediaType: 'text/plain',
+      originalName: name, originalPath: name, trailingNewline: true, bodyBytes: text.length + 1 })}\n|${text}#end\n`;
+    fs.writeFileSync(file, `#AMPLETX 1\n#kind full\n#manifest ${manifest}\n${entry('in.amplet', 'song', 'composition "x" { ample 4  tempo 100  master-seed 1 }\n')}${entry('notes/a.txt', 'source', note)}#endpackage\n`);
+  };
+  const applied: string[] = [];
+  page.on('request', (r) => { if (r.url().includes('/api/tx/import/apply')) applied.push(r.postData() ?? ''); });
+  const open = () => page.evaluate(() => import('/app/package.js').then((m) => { m.openImportDialog('one.ampletx'); }));
+  fs.mkdirSync(path.join(root, 'notes'), { recursive: true });
+  fs.writeFileSync(path.join(root, 'notes', 'a.txt'), 'one\n');
+  try {
+    write('one\n');
+    await open();
+    await expect(page.locator('#tx-plan')).toContainText('identical file already there');
+    await page.locator('#tx-new-folder').fill(fresh);
+    await page.click('#tx-new');
+    await expect(page.locator('#tx-new-plan')).toContainText(fresh);
+    await expect(page.locator('#tx-plan')).not.toContainText('identical file already there');   // nothing is there yet
+    expect(applied).toHaveLength(0);
+    await page.click('#tx-back');
+    await expect(page.locator('#tx-plan')).toContainText('identical file already there');
+    await page.click('#tx-new');
+    await expect(page.locator('#tx-proceed')).toBeEnabled();
+    write('two\n');   // the package changes after its plan was shown
+    await page.click('#tx-proceed');
+    await expect(page.locator('#tx-import-result .tx-error')).toContainText('AMP5447');
+    await expect(page.locator('#tx-proceed')).toBeEnabled();   // the new plan is there
+    expect(fs.existsSync(fresh)).toBe(false);
+    await page.evaluate(() => { const b = document.querySelector<HTMLButtonElement>('#tx-proceed')!; b.click(); b.click(); });
+    await expect(page.locator('#tx-imported')).toBeVisible();
+    expect(applied).toHaveLength(2);
+    expect(fs.readFileSync(path.join(fresh, 'notes', 'a.txt'), 'utf8')).toBe('two\n');
+    await page.locator('#tx-import-dialog').getByRole('button', { name: 'Close', exact: true }).last().click();
+    write('two\n', '{"dependencies":{"blocks":[{"type":"no-such-block","name":"x"}]}}');
+    await open();
+    for (const way of ['#tx-new', '#tx-anyway', '#tx-convert']) await expect(page.locator(way)).toBeDisabled();
+    await expect(page.locator('#tx-import-buttons')).toContainText('cannot be imported with this AMPLE');
+  } finally { fs.rmSync(fresh, { recursive: true, force: true }); }
+});
+
 test('an import that stopped halfway is offered at the start, and finished or taken back', async ({ page }) => {
   // what AMPLE leaves when it stops after the first of two files: the journal, one file in place and the song still in the stage
   const root = ownServer()!.folder;

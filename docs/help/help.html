@@ -11768,6 +11768,7 @@ duplicate or conflicting tie identities are rejected. Expanded <code>tie-id</cod
 <tr><td><a href="#AMP5444"><code>AMP5444</code></a></td><td>error</td><td>Package cannot be imported in this environment</td></tr>
 <tr><td><a href="#AMP5445"><code>AMP5445</code></a></td><td>error</td><td>Package import would overwrite different project content</td></tr>
 <tr><td><a href="#AMP5446"><code>AMP5446</code></a></td><td>error</td><td>A package import stopped halfway</td></tr>
+<tr><td><a href="#AMP5447"><code>AMP5447</code></a></td><td>error</td><td>The import is not the one that was shown</td></tr>
 <tr><td><a href="#AMP5450"><code>AMP5450</code></a></td><td>error</td><td>Codex identity is not allowed by this server</td></tr>
 <tr><td><a href="#AMP5451"><code>AMP5451</code></a></td><td>error</td><td>Acknowledge AI agent risks first</td></tr>
 <tr><td><a href="#AMP5452"><code>AMP5452</code></a></td><td>error</td><td>Project Codex identity is not linked</td></tr>
@@ -13858,6 +13859,10 @@ helper up(Notes source<span class="tk-p">,</span> Duration <span class="tk-t">de
 <article class="card" id="AMP5446"><h2><code>AMP5446</code> A package import stopped halfway</h2>
 <p><span class="badge bad">error</span> <span class="badge">runtime</span> <span class="badge">since 1.0</span></p>
 <p>Some files of the import are in the project and others are not. Finish the import or take it back in the import window; a file you changed since stays.</p>
+</article>
+<article class="card" id="AMP5447"><h2><code>AMP5447</code> The import is not the one that was shown</h2>
+<p><span class="badge bad">error</span> <span class="badge">runtime</span> <span class="badge">since 4.0</span></p>
+<p>The package or the project changed after the check, so the import would write other files than the plan on the screen says. Nothing was imported: check again and look at the new plan.</p>
 </article>
 <article class="card" id="AMP5450"><h2><code>AMP5450</code> Codex identity is not allowed by this server</h2>
 <p><span class="badge bad">error</span> <span class="badge">runtime</span> <span class="badge">since 1.0</span></p>

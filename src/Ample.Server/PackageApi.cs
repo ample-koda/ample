@@ -182,6 +182,6 @@ internal static class PackageApi
             Str(b, "path"), Opt(b, "mode") ?? "anyway", ServerPaths.OptionalFolder(b, "targetFolder", "project folder"),
             ServerPaths.OptionalFolder(b, "newFolder", "folder of the new project"),
             Opt(b, "projectName"), Opt(b, "songName"), preferEmbedded, overrides)
-        { SamplesFolder = Opt(b, "samplesFolder") };
+        { SamplesFolder = Opt(b, "samplesFolder"), Shown = Opt(b, "shown") };
     }
 }

@@ -2741,6 +2741,17 @@
       "stage": "runtime"
     },
     {
+      "code": "AMP5447",
+      "severity": "error",
+      "title": "The import is not the one that was shown",
+      "explanation": "The package or the project changed after the check, so the import would write other files than the plan on the screen says. Nothing was imported: check again and look at the new plan.",
+      "wrongExample": "",
+      "rightExample": "",
+      "since": "4.0",
+      "retired": false,
+      "stage": "runtime"
+    },
+    {
       "code": "AMP5450",
       "severity": "error",
       "title": "Codex identity is not allowed by this server",

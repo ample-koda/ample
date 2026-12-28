@@ -25,6 +25,9 @@ internal sealed record TxImportRequest(string Package, string Mode, string? Targ
 {
     /// <summary>Gets the folder of the project where the sounds of the package go (null: the places they have in the package). A sound the project has already is used where it is.</summary>
     public string? SamplesFolder { get; init; }
+
+    /// <summary>Gets the <c>fingerprint</c> of the plan the person looked at: the import stops when the plan is another one by now (null: nobody looked at a plan).</summary>
+    public string? Shown { get; init; }
 }
 
 /// <summary>What an import does with one file of the package.</summary>
@@ -599,7 +602,9 @@ internal static partial class TxImport
     // ---- the plan ----
 
     /// <summary>The impact of an import, before anything is written.</summary>
-    public static JsonObject Plan(ITxTarget s, TxPackage p, TxImportRequest r)
+    public static JsonObject Plan(ITxTarget s, TxPackage p, TxImportRequest r) => Look(s, p, r).Plan;
+
+    private static (JsonObject Plan, List<TxImportItem> Items, List<(string Old, string New)> References) Look(ITxTarget s, TxPackage p, TxImportRequest r)
     {
         (string targetRoot, bool exists) = Target(s, r);
         JsonArray differences = exists ? Compare(s, p, targetRoot) : Compare(s, p, s.Root);
@@ -644,7 +649,7 @@ internal static partial class TxImport
             {
                 ["anyway"] = !blocked && references.Count == 0,   // it changes no text, so every file must be where the text looks for it
                 ["convert"] = !blocked && references.Count > 0,
-                ["newProject"] = true,
+                ["newProject"] = !blocked,   // a new project is of this AMPLE too, so what is missing here is missing there
                 ["doNotImport"] = true,
             },
             ["summary"] = new JsonObject
@@ -656,7 +661,19 @@ internal static partial class TxImport
                 ["extractBytes"] = items.Where(i => i.Action is "extract" or "relocate").Sum(i => i.Entry.Size),
             },
         };
-        return o;
+        o["fingerprint"] = Fingerprint(p, o);
+        return (o, items, references);
+    }
+
+    // of everything the plan says and everything in the package. The way of importing is not in it (anyway and convert have one plan); a new project has another target and so another plan
+    private static string Fingerprint(TxPackage p, JsonObject plan)
+    {
+        using IncrementalHash hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        void Add(string text) => hash.AppendData(Encoding.UTF8.GetBytes(text + "\n"));
+        Add(plan.ToJsonString());
+        Add(p.Manifest.ToJsonString());
+        foreach (TxEntry e in p.Entries) Add($"{e.Path}\t{e.Role}\t{e.Encoding}\t{e.Sha256}\t{e.OriginalPath}\t{e.Info?.ToJsonString()}");
+        return Convert.ToHexStringLower(hash.GetHashAndReset());
     }
 
     /// <summary>The most changed lines of one file a plan shows; it says how many there are.</summary>
@@ -842,15 +859,18 @@ internal static partial class TxImport
             await TxFlac.EnsureAvailableAsync(ct).ConfigureAwait(false);   // before anything is written
         }
 
-        JsonObject plan = Plan(s, p, r);
+        (JsonObject plan, List<TxImportItem> items, List<(string Old, string New)> references) = Look(s, p, r);
+        if (r.Shown is not null && r.Shown != plan["fingerprint"]!.GetValue<string>())
+        {
+            throw new AmpleException("AMP5447", "The package or the project changed after the check, so the import would do something else than what was shown. Nothing was imported: look at the plan again.");
+        }
+
         if (!plan["compatible"]!.GetValue<bool>())
         {
             throw new AmpleException("AMP5444", "The package cannot be imported into this environment: " + string.Join("; ", plan["differences"]!.AsArray().Where(d => d!["severity"]!.GetValue<string>() == "error").Select(d => d!["message"]!.GetValue<string>())));
         }
 
         (string targetRoot, bool exists) = Target(s, r);
-        List<TxImportItem> items = PlanItems(s, p, targetRoot, exists, r);
-        List<(string Old, string New)> references = References(items);
         if (r.Mode == "anyway" && references.Count > 0)
         {
             throw new AmpleException(

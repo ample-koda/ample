@@ -342,11 +342,12 @@ export async function askStoppedImports() {
 
 export function openImportDialog(path) {
   const { box, body, foot } = dialogBox('Import a package', 'tx-import-dialog');
-  const state = { newFolder: `${S.project?.folder || ''}-imported`, embedded: false, projectName: '', overrides: {}, samplesFolder: null };
+  const state = { newFolder: `${S.project?.folder || ''}-imported`, embedded: false, projectName: '', overrides: {}, samplesFolder: null, fresh: false };
   const plan = el('div', { id: 'tx-plan' });
   const place = el('div', { id: 'tx-samples' });   // the question where the samples go, once the package turns out to have some; it stays when an answer is refused
   const result = el('div', { id: 'tx-import-result' });
-  const folder = el('input', { id: 'tx-new-folder', type: 'text', value: state.newFolder, 'aria-label': 'Folder of the new project', oninput: (e) => { state.newFolder = e.target.value.trim(); } });
+  const folder = el('input', { id: 'tx-new-folder', type: 'text', value: state.newFolder, 'aria-label': 'Folder of the new project', 
+    oninput: (e) => { state.newFolder = e.target.value.trim(); if (state.fresh) lock(); }, onchange: () => { if (state.fresh) load(); } });
   const embedded = el('input', { id: 'tx-prefer-embedded', type: 'checkbox', onchange: (e) => { state.embedded = e.target.checked; load(); } });
   const buttons = foot;
   foot.id = 'tx-import-buttons';
@@ -355,20 +356,23 @@ export function openImportDialog(path) {
     el('label', { className: 'tx-opt wide' }, [embedded, el('span', {}, [el('b', { textContent: 'Use the files in the package' }), el('small', { textContent: 'Even when an installed pack has the same content.' })])]),
     place, plan, section('Folder for "Create new project from package"', folder), result);
 
-  let current = null, asked = 0;
+  let current = null, asked = 0, busy = false;
   const choices = () => ({ preferEmbedded: state.embedded, overrides: state.overrides, samplesFolder: state.samplesFolder || undefined });
+  const lock = () => { asked++; for (const b of buttons.querySelectorAll('button:not(#tx-cancel)')) b.disabled = true; };
+  const target = () => (state.fresh ? { mode: 'new-project', newFolder: state.newFolder } : { mode: 'anyway' });   // "anyway" and "convert" have one plan
   async function load() {
-    const mine = ++asked;
-    for (const b of buttons.querySelectorAll('button:not(#tx-cancel)')) b.disabled = true;   // what is imported is what the plan on the screen says
+    lock();   // what is imported is what the plan on the screen says
+    const mine = asked;
     plan.replaceChildren(el('p', { className: 'tx-busy', textContent: 'Comparing the package with this AMPLE and with the files of the project...' }));
     try {
-      const got = await api.post('/api/tx/import/plan', { path, mode: 'anyway', ...choices() });
+      const got = await api.post('/api/tx/import/plan', { path, ...target(), ...choices() });
       if (mine !== asked) return;
       current = got;
     } catch (error) {
       if (mine !== asked) return;
-      const what = state.samplesFolder ? 'The samples cannot go there' : 'The package cannot be read';
+      const what = state.samplesFolder ? 'The samples cannot go there' : state.fresh ? 'A new project cannot be made there' : 'The package cannot be read';
       plan.replaceChildren(el('div', { className: 'tx-error' }, [el('b', { textContent: what }), el('p', { textContent: error.message })]));
+      if (state.fresh) buttons.replaceChildren(backButton(), cancelButton());
       return;
     }
     if (current.samples?.count && !place.firstChild) place.append(askSamples(current.samples, state, load));
@@ -377,10 +381,13 @@ export function openImportDialog(path) {
   }
 
   const apply = async (mode) => {
+    if (busy) return;
+    busy = true;
+    const open = [...box.querySelectorAll('button:not(:disabled), input:not(:disabled)')];   // one import at a time, of what is on the screen
+    for (const control of open) control.disabled = true;
     result.replaceChildren(el('p', { className: 'tx-busy', textContent: 'Importing...' }));
     try {
-      const newFolder = mode === 'new-project' ? state.newFolder : undefined;
-      const r = await api.post('/api/tx/import/apply', { path, mode, newFolder, projectName: state.projectName || undefined, ...choices() });
+      const r = await api.post('/api/tx/import/apply', { path, ...target(), mode, shown: current.fingerprint, projectName: state.projectName || undefined, ...choices() });
       result.replaceChildren(el('div', { className: 'tx-done', id: 'tx-imported' }, [
         el('b', { textContent: r.newProject ? 'A new project was made' : 'Imported into this project' }),
         facts([['Project', r.project], ['Song', r.song], ['Files written', r.writtenCount], ['Relinked by SHA-256', r.relinked.length],
@@ -393,30 +400,43 @@ export function openImportDialog(path) {
       ]));
       result.scrollIntoView({ block: 'nearest' });
       buttons.replaceChildren(el('button', { type: 'button', textContent: 'Close', onclick: () => box.close() }));
-    } catch (error) { result.replaceChildren(el('div', { className: 'tx-error' }, [el('b', { textContent: 'The import did not happen' }), el('p', { textContent: `${error.code ? `${error.code}: ` : ''}${error.message}` })])); }
+    } catch (error) {
+      for (const control of open) control.disabled = false;
+      result.replaceChildren(el('div', { className: 'tx-error' }, [el('b', { textContent: 'The import did not happen' }), el('p', { textContent: `${error.code ? `${error.code}: ` : ''}${error.message}` })]));
+      if (error.code === 'AMP5447') load();   // the new plan, for the person to look at
+    } finally { busy = false; }
   };
 
+  // a new project gets other files than this one, so its own plan comes on the screen before it is made
+  const go = (fresh) => { state.fresh = fresh; state.overrides = {}; result.replaceChildren(); load(); };
+  const cancelButton = () => el('button', { id: 'tx-cancel', type: 'button', textContent: 'Do not import', onclick: () => box.close() });
+  const backButton = () => el('button', { id: 'tx-back', type: 'button', textContent: 'Back', onclick: () => go(false) });
+
   function drawButtons() {
-    const o = current.options;
-    const remaining = current.differences.filter((d) => d.severity !== 'info');
-    const best = () => {
-      result.replaceChildren(el('div', { className: 'tx-warn', id: 'tx-best-effort' }, [
-        el('b', { textContent: 'Best-effort compatible project' }),
-        el('p', { textContent: 'The package is not exactly what this AMPLE would make, so the new project is a best effort: exact where the files are identical, converted where AMPLE has an explicit rule, and the differences below stay. It is not presented as exact.' }),
-        el('ul', {}, remaining.map((d) => el('li', { textContent: `${d.severity}: ${d.message} — ${d.impact}` }))),
-        el('div', { className: 'tx-buttons' }, [el('button', { id: 'tx-proceed', type: 'button', className: 'primary', textContent: 'Proceed with best-effort compatible project', onclick: () => apply('new-project') }), el('button', { type: 'button', textContent: 'Cancel', onclick: () => result.replaceChildren() })]),
-      ]));
-      result.scrollIntoView({ block: 'nearest' });
-    };
+    const o = current.options, remaining = current.differences.filter((d) => d.severity !== 'info');
+    const missing = 'The package cannot be imported with this AMPLE: see the errors above';
+    if (state.fresh) {
+      plan.prepend(el('div', { className: o.newProject && remaining.length ? 'tx-warn' : 'tx-hint', id: 'tx-new-plan' }, [
+        el('b', { textContent: remaining.length ? 'Best-effort compatible project' : 'The new project' }),
+        el('p', { textContent: `Below is what goes into the new project in ${state.newFolder}. This project is not changed.` }),
+        ...(remaining.length ? [el('p', { textContent: 'The package is not exactly what this AMPLE would make, so the new project is a best effort: exact where the files are identical, converted where AMPLE has an explicit rule, and the differences below stay.' }),
+          el('ul', {}, remaining.map((d) => el('li', { textContent: `${d.severity}: ${d.message} — ${d.impact}` })))] : [])]));
+      buttons.replaceChildren(
+        el('button', { id: 'tx-proceed', type: 'button', className: 'primary', textContent: remaining.length ? 'Proceed with best-effort compatible project' : 'Create the project',
+          disabled: !o.newProject, title: o.newProject ? '' : missing, onclick: () => apply('new-project') }), backButton(), cancelButton());
+      return;
+    }
     buttons.replaceChildren(
-      el('button', { id: 'tx-new', type: 'button', className: 'primary', textContent: 'Create new project from package', title: 'A new project with a new identity; the package and this project are not changed', onclick: () => (remaining.length ? best() : apply('new-project')) }),
+      el('button', { id: 'tx-new', type: 'button', className: 'primary', textContent: 'Create new project from package...', disabled: !o.newProject,
+        title: o.newProject ? 'A new project with a new identity; the package and this project are not changed. You see first what goes into it' : missing, onclick: () => go(true) }),
       el('button', { id: 'tx-anyway', type: 'button', textContent: 'Import anyway', disabled: !o.anyway, title: o.anyway
         ? 'Use this environment as it is and keep a record of the differences'
-        : 'A file of the package gets another place, so the song has to change: choose Try to convert or a new project',
+        : o.convert ? 'A file of the package gets another place, so the song has to change: choose Try to convert or a new project' : missing,
         onclick: () => apply('anyway') }),
-      el('button', { id: 'tx-convert', type: 'button', textContent: 'Try to convert', disabled: !o.convert, title: o.convert ? 'Apply the changes listed under "What would change in the song"' : 'There is nothing to convert: the package fits as it is', onclick: () => apply('convert') }),
-      el('button', { id: 'tx-cancel', type: 'button', textContent: 'Do not import', onclick: () => box.close() }),
-      el('span', { className: 'note', textContent: o.convert ? 'Try to convert applies only the listed changes.' : 'Nothing to convert: the package fits as it is.' }));
+      el('button', { id: 'tx-convert', type: 'button', textContent: 'Try to convert', disabled: !o.convert, title: o.convert ? 'Apply the changes listed under "What would change in the song"'
+        : o.anyway ? 'There is nothing to convert: the package fits as it is' : missing, onclick: () => apply('convert') }),
+      cancelButton(),
+      el('span', { className: 'note', textContent: o.convert ? 'Try to convert applies only the listed changes.' : o.anyway ? 'Nothing to convert: the package fits as it is.' : `${missing}.` }));
   }
   load();
 }

@@ -82,6 +82,60 @@ public sealed class TxImportWindowTests
         }
     }
 
+    // the plan on the screen is what is imported: a choice or a package that changes meanwhile is checked again first
+    [Fact]
+    public async Task What_changed_since_the_plan_is_not_imported_before_it_was_shown()
+    {
+        string folder = Path.Combine(Path.GetTempPath(), "ample-tximport-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            using StudioSession session = await StudioSession.OpenAsync(Path.Combine(folder, "project"), global::Ample.Testing.RepoRoot.Folder);
+            string package = Package(folder);
+            WpfThread.Run(() =>
+            {
+                SynchronizationContext.SetSynchronizationContext(new System.Windows.Threading.DispatcherSynchronizationContext());
+                TxImportWindow window = new(session, package, _ => { }) { WindowStartupLocation = WindowStartupLocation.Manual, Left = 0, Top = 0 };
+                window.Show();
+                try
+                {
+                    TextBlock status = Of<TextBlock>(window, "status");
+                    Button check = Of<Button>(window, "check"), import = Of<Button>(window, "import");
+                    StackPanel body = Of<StackPanel>(window, "body");
+                    Wait(() => check.IsEnabled && import.IsEnabled);
+                    Press(check);
+                    Assert.False(body.IsEnabled);   // nothing can be chosen while it reads
+                    Of<TextBox>(window, "songName").Text = "other.amplet";   // and what changes all the same is not taken for what was checked
+                    Wait(() => check.IsEnabled);
+                    Assert.False(import.IsEnabled);
+                    Assert.Contains("Check again", status.Text, StringComparison.Ordinal);
+                    Press(check);
+                    Wait(() => check.IsEnabled && import.IsEnabled);
+                    Assert.True(body.IsEnabled);
+                    File.Delete(package);
+                    Package(folder, 7);   // another package with the same name
+                    Press(import);
+                    Wait(() => check.IsEnabled);
+                    Assert.Contains("changed after the check", status.Text, StringComparison.Ordinal);
+                    Assert.False(import.IsEnabled);
+                    Assert.False(File.Exists(Path.Combine(session.ProjectRoot, "other.amplet")));
+                    Press(check);
+                    Wait(() => check.IsEnabled && import.IsEnabled);
+                    Press(import);
+                    Wait(() => status.Text.StartsWith("Imported into", StringComparison.Ordinal));
+                }
+                finally
+                {
+                    window.Close();
+                }
+            });
+            Assert.Equal(Bytes(7), await File.ReadAllBytesAsync(Path.Combine(session.ProjectRoot, "takes", "one.wav")));
+        }
+        finally
+        {
+            if (Directory.Exists(folder)) Directory.Delete(folder, true);
+        }
+    }
+
     private static T Of<T>(TxImportWindow window, string field) => (T)typeof(TxImportWindow).GetField(field, BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(window)!;
 
     private static IEnumerable<T> Find<T>(DependencyObject root)
@@ -117,11 +171,11 @@ public sealed class TxImportWindowTests
         0x44, 0xAC, 0, 0, 0x88, 0x58, 1, 0, 2, 0, 16, 0, .. "data"u8, 4, 0, 0, 0, value, 0, value, 0,
     ];
 
-    private static string Package(string folder)
+    private static string Package(string folder, byte first = 1)
     {
         string song = "composition \"x\" { ample 4  tempo 100  master-seed 1 }\n"
             + string.Concat(Names.Select(n => $"import-audio {n} at 1 for 1 {{\n  file takes/{n}.wav\n}}\n"));
-        TxSource[] files = [.. Names.Select((n, i) => new TxSource($"takes/{n}.wav", AmpleTx.Roles.Source, "audio/wav", n + ".wav", $"takes/{n}.wav", Bytes: Bytes((byte)(i + 1))))];
+        TxSource[] files = [.. Names.Select((n, i) => new TxSource($"takes/{n}.wav", AmpleTx.Roles.Source, "audio/wav", n + ".wav", $"takes/{n}.wav", Bytes: Bytes((byte)(i + first))))];
         string path = Path.Combine(folder, "pkg.ampletx");
         TxWriter.Write(path, "full", (JsonObject)JsonNode.Parse("{}")!, [new TxSource("in.amplet", AmpleTx.Roles.Song, "text/plain", "in.amplet", "in.amplet", Text: song), .. files]);
         return path;
