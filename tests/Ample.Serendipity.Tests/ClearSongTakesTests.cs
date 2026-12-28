@@ -78,6 +78,47 @@ public sealed class ClearSongTakesTests
         return Task.FromResult(0);
     });
 
+    // tempo 120: bar 3 is second 4
+    [Fact]
+    public Task The_meter_of_a_block_with_a_place_moves_where_the_block_plays() => InProject(async session =>
+    {
+        const string placed = """
+            composition "placed" { ample 3  tempo 120  master-seed 7 }
+
+            midi-clip melody {
+              notes 1:0:4:60:110
+              bars 1
+            }
+
+            synth late at 3 for 1 {
+              from melody.notes -> notes
+            }
+
+            synth first at 1 for 1 {
+              from melody.notes -> notes
+            }
+
+            mixer mix {
+              from late.audio -> audio1
+              from first.audio -> audio2
+            }
+
+            master out {
+              from mix.audio -> audio
+            }
+            """;
+        BuildOutcome outcome = await session.BuildAsync(session.FirstSong, placed);
+        Assert.True(outcome.Audio is not null, outcome.Message);
+        await outcome.Audio!.DisposeAsync();
+        Assert.Equal([("late", 4.0), ("first", 0.0)], outcome.Lanes!.Select(l => (l.Source, l.Start)));
+        Dictionary<(string Mixer, int Index), float[]> read = session.LaneEnvelopes(outcome.Lanes!, CancellationToken.None);
+        float At(int lane, double second) => LaneLevels.PeakAt(read[("mix", lane)], TimeSpan.FromSeconds(second));
+        Assert.Equal(0f, At(0, 1));
+        Assert.True(At(0, 5) > 0.01f, "no level at bar 3");
+        Assert.True(At(1, 1) > 0.01f, "no level at bar 1");
+        return 0;
+    });
+
     [Fact]
     public Task Clearing_empties_the_disk_and_the_memory_and_the_next_build_sounds_the_same() => InProject(async session =>
     {

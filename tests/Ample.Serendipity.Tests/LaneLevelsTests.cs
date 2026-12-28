@@ -54,6 +54,21 @@ public sealed class LaneLevelsTests
         Assert.Equal(0f, LaneLevels.PeakAt(envelope, TimeSpan.FromMilliseconds(-10)));
     }
 
+    // a synth at bar 9 has a take from bar 9 on, and the meters ask by the time of the song
+    [Fact]
+    public void A_take_that_begins_later_is_silent_until_its_start()
+    {
+        float[] take = [0.5f, 0.25f];
+        float[] song = LaneLevels.InSong(take, 16);
+        Assert.Equal(0f, LaneLevels.PeakAt(song, TimeSpan.Zero));
+        Assert.Equal(0f, LaneLevels.PeakAt(song, TimeSpan.FromSeconds(15.9)));
+        Assert.Equal(0.5f, LaneLevels.PeakAt(song, TimeSpan.FromSeconds(16.01)));
+        Assert.Equal(0.25f, LaneLevels.PeakAt(song, TimeSpan.FromSeconds(16.06)));
+        Assert.Same(take, LaneLevels.InSong(take, 0));
+        Assert.Same(take, LaneLevels.InSong(take, double.NaN));
+        Assert.Empty(LaneLevels.InSong([], 16));
+    }
+
     [Fact]
     public void Something_that_is_not_a_wav_gives_an_empty_envelope()
     {

@@ -63,6 +63,25 @@ public sealed class MixerChoiceTests
         Assert.True(mixer.LaneLevel("premix", 0) > 0.1f);
     });
 
+    // the board shows a new block, and chooses it, before the mixer reads the song
+    [Fact]
+    public void A_mixer_that_is_followed_before_it_is_read_opens_when_it_is_there() => WpfThread.Run(() =>
+    {
+        MixerView mixer = Of(Song);
+        MixerChoice choice = new(mixer);
+        mixer.FollowTo("both");
+        Assert.Equal("premix", mixer.OpenedMixer);
+        mixer.Show(Parser.Parse(Song.Replace("bus drums {", "mixer both {\n  from a.audio -> audio1\n}\n\nbus drums {", StringComparison.Ordinal), Spec));
+        Assert.Equal("both", mixer.OpenedMixer);
+        Assert.Equal("both", (choice.List.SelectedItem as ComboBoxItem)?.Tag);
+
+        // a mixer the person opens meanwhile stays
+        mixer.FollowTo("never");
+        mixer.OpenMixer("drums");
+        mixer.Show(Parser.Parse(Song.Replace("bus drums {", "mixer never {\n  from a.audio -> audio1\n}\n\nbus drums {", StringComparison.Ordinal), Spec));
+        Assert.Equal("drums", mixer.OpenedMixer);
+    });
+
     [Fact]
     public void The_tree_has_the_last_mixer_first_and_each_mixer_under_the_one_it_goes_into()
     {

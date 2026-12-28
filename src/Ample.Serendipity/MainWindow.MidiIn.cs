@@ -505,7 +505,7 @@ public partial class MainWindow
             await work();
         }
         catch (Exception ex) when (ex is InvalidOperationException or IOException or UnauthorizedAccessException or NAudio.MmException
-            or System.Runtime.InteropServices.COMException or Ample.Core.Abstractions.AmpleException)
+            or System.Runtime.InteropServices.COMException or System.Runtime.InteropServices.InvalidComObjectException or Ample.Core.Abstractions.AmpleException)
         {
             Say("Live MIDI: " + ex.Message, ToastKind.Error);
         }

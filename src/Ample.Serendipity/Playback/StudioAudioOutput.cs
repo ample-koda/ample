@@ -189,7 +189,7 @@ public sealed partial class StudioAudioOutput : IDisposable, ISoundDevice
             WaveFormat f = probe.AudioClient.MixFormat;
             return (f.SampleRate > 0 ? f.SampleRate : 48000, Math.Clamp(f.Channels, 1, 8));
         }
-        catch (Exception ex) when (ex is COMException or InvalidOperationException or ArgumentException)
+        catch (Exception ex) when (ex is COMException or InvalidComObjectException or InvalidOperationException or ArgumentException)
         {
             return (48000, 2);
         }
@@ -243,6 +243,29 @@ public sealed partial class StudioAudioOutput : IDisposable, ISoundDevice
 
     private bool Open()
     {
+        for (int tries = 1; ; tries++)
+        {
+            try
+            {
+                return OpenOnce();
+            }
+            catch (InvalidComObjectException)
+            {
+                // seen under Wine, probably because another reader of the device let go of the same object: asked again
+                Close(wait: true);
+                if (tries == MostTries) return false;
+            }
+        }
+    }
+
+    private const int MostTries = 3;
+
+    /// <summary>Runs at each try to open the device (a test).</summary>
+    internal Action? Opening { get; set; }
+
+    private bool OpenOnce()
+    {
+        Opening?.Invoke();
         try
         {
             device = AudioDevices.Open(DeviceId);
