@@ -371,6 +371,8 @@ public sealed class UiNamesTests
                 // the transport bar, the menu of the mixer, the views and the window of the synth
                 CheckNames(session, "NectarTransportUiTests.cs", "lead", null, "lead", "Tempo", "Tempo in beats per minute", "Metronome", "Blocks", "Lanes",
                     "Arrangement", "Play this block", "Create automation clip", "Rename…");
+                // the Patterns panel stands beside the mixer; its keys are there once a guitar is chosen, and the message after a wrong number
+                CheckNames(session, "StrumPanelUiTests.cs", "parts", null, "Patterns panel", "Stroke Down", "Loop the guitar", "Stop the loop of the guitar", "OK");
                 // Koda belongs to the window
                 CheckNames(session, "KodaAimUiTests.cs", "lead", null, "Koda helper");
                 NoPanelNames("CardMeterUiTests.cs");
