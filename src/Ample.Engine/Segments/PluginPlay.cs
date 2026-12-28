@@ -5,7 +5,7 @@ using Ample.Language;
 namespace Ample.Engine.Segments;
 
 /// <summary>
-/// One plugin block that plays live in quick, on a run of its own (<see cref="IContinuousRun"/>). The run only goes forward: each range adds its own stretch to what is kept, so
+/// One plugin block that plays live in quick and dynamic, on a run of its own (<see cref="IContinuousRun"/>). The run only goes forward: each range adds its own stretch to what is kept, so
 /// what rings in the plugin rings on. A range that does not follow begins the run again, some bars before it. Several threads may ask; one at a time is served.
 /// </summary>
 /// <param name="block">The name of the block.</param>

@@ -388,7 +388,7 @@ public sealed partial class PulseSession : IDisposable
         // from the start of the first plugin until the session is there, every way out of here ends the plugins: nobody else knows of them
         try
         {
-            if (options.Mode == PulseMode.Quick && !chooses)
+            if (options.Mode != PulseMode.Exact && !chooses)
             {
                 string[] plugins = [.. doc.Blocks.Where(b => !b.Skipped && SegmentPlanner.IsPluginBlock(b.Type) && heard.Contains(b.Name)).Select(b => b.Name)];
                 PluginsThatCan(await MadeAsync(plugins).ConfigureAwait(false));
@@ -453,7 +453,7 @@ public sealed partial class PulseSession : IDisposable
             return [.. looked.Blocks.Where(b => b.Status == "cached" && b.TakeId is not null).Select(b => b.Block)];
         }
 
-        // quick: a plugin block plays with its plugin when that can be, and from its take when it cannot. It never plays with the live form of Jam, which does not wait
+        // quick and dynamic: a plugin block plays with its plugin when that can be, and from its take when it cannot. It never plays with the live form of Jam, which does not wait
         void PluginsThatCan(HashSet<string> made) => canPlay = PluginsToStart(
             spec, doc, heard, fromTake, made, bars, projectRoot, options.Keep ? null : racks, PlaysItsTake);
 
