@@ -163,11 +163,3 @@ export function projectFiles(pack) {
   }
   return { files, names };
 }
-
-/** A text with the new names of its files. Only a whole name counts (between spaces, quotes, brackets, commas or an equals sign), never a part of a longer one, and comments stay as they are. */
-export function renamed(text, names) {
-  if (names.size === 0) return text;
-  return text.split('\n').map((line) => (line.trimStart().startsWith('#') ? line
-    : line.replace(/"[^"]*"|[^\s"'=(),[\]{}]+/g, (word) => (word.length > 1 && word.startsWith('"')
-      ? `"${names.get(word.slice(1, -1)) ?? word.slice(1, -1)}"` : names.get(word) ?? word)))).join('\n');
-}

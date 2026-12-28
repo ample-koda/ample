@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { test } from 'node:test';
-import { projectFiles, readPackage, renamed } from '../lite-ampletx.mjs';
+import { projectFiles, readPackage } from '../lite-ampletx.mjs';
+import { renamed } from '../lite-references.mjs';
 import { createImporter } from '../lite-import.js';
 import { DEFAULT_LIMITS } from '../lite-paths.mjs';
 
@@ -121,4 +122,17 @@ test('a file that Remix cannot hold is named, and a package that is too big make
   await big.importer.pick([big.file('Big.ampletx', pack([song('composition "x" { ample 4 }\n'), ...['a', 'b', 'c'].map((n) => entry(`${n}.txt`, n))]))]);
   assert.equal(big.opened.length, 0);
   assert.match(big.toasts[0][0], /at most 3 files/);
+});
+
+test('a text that the new names make too long is refused, also when it was short enough in the package', async () => {
+  const long = `packs/${'x'.repeat(70)}/${'y'.repeat(60)}.wav`, renames = entry(long, noise, { head: { originalPath: 'pack:s' } });
+  const many = `sfx a {\n  files ${'pack:s '.repeat(8000)}\n}\n`;   // 56 KB, and more than a megabyte with the new name
+  const main = rig();
+  await main.importer.pick([main.file('Long.ampletx', pack([song(many), renames]))]);
+  assert.equal(main.opened.length, 0);
+  assert.match(main.toasts[0][0], /far longer than it was/);
+  const other = rig();
+  await other.importer.pick([other.file('Long.ampletx', pack([song('composition "x" { ample 4 }\n'), entry('b.amplet', many), renames]))]);
+  assert.deepEqual(other.opened[0].files.map((f) => f.path), ['songs/x.amplet', long]);
+  assert.match(other.toasts[0][0], /far longer than it was/);
 });

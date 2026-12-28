@@ -8,7 +8,8 @@ namespace Ample.Plugins.Package;
 
 /// <summary>
 /// Changes the files a text names, and nothing else. A word is a file only where the language reads a file: the value of a setting that names one, an import, a
-/// module after <c>use</c>, or a value that is exactly the path. A comment, a text in quotes and a connection (<c>-&gt; audio</c>) stay as they are.
+/// module after <c>use</c>, or a value that is exactly the path. A comment, a title, a text in quotes and a connection (<c>-&gt; audio</c>) stay as they are.
+/// Remix has a twin, <c>web/remix/lite-references.mjs</c>; both read the examples of <c>spec-tests/package-names/cases.json</c>.
 /// </summary>
 internal static partial class TxReferences
 {
@@ -20,6 +21,9 @@ internal static partial class TxReferences
         "file", "files", "set", "kit", "fallback", "source", "sample", "samples", "table", "tuning", "map", "voice_sample", "wavetable-bank", "terrain", "six-op-bank",
         "source-file", "variant-file",
     };
+
+    /// <summary>The words before a title or a text of the person, which is never a file, also not when it reads like one.</summary>
+    internal static readonly IReadOnlySet<string> Titles = new HashSet<string>(StringComparer.Ordinal) { "composition", "project", "title", "section", "label", "text" };
 
     /// <summary>Whether a file of a package is a text that names files: a song, a module, a component file, a sequence or a drum voice.</summary>
     /// <param name="path">The path.</param>
@@ -102,7 +106,7 @@ internal static partial class TxReferences
             }
 
             Match first = FirstWord().Match(statement);
-            if (!first.Success) return;
+            if (!first.Success || (!inMap && Titles.Contains(first.Groups[1].Value))) return;
             int from = inMap ? 0 : first.Length;
             bool names = inMap || Settings.Contains(first.Groups[1].Value);
             string value = statement[from..];

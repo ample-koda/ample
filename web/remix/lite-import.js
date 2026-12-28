@@ -4,7 +4,8 @@
 
 import { checkFile } from './lite-paths.mjs';
 import { readZip, stripCommonRoot } from './lite-unzip.mjs';
-import { isPackage, projectFiles, readPackage, renamed } from './lite-ampletx.mjs';
+import { isPackage, projectFiles, readPackage } from './lite-ampletx.mjs';
+import { namesFiles, renamed } from './lite-references.mjs';
 import { downloadZip } from './lite-share.js';
 
 const isZip = (name) => /\.zip$/i.test(name);
@@ -146,13 +147,26 @@ export function createImporter(deps) {
       }
 
       const made = [];
+      let longer = 0;
       for (let i = 0; i < usable.length; i++) {
         if (bar.cancelled) { deps.toast('Cancelled: no project was made.'); return; }
         const { path } = usable[i];
         bar.step(i, usable.length, `${i + 1} of ${usable.length}: ${path} (${size(usable[i].size)})`);
         const bytes = await usable[i].read();
-        made.push(deps.isText(path) ? { path, text: renamed(new TextDecoder().decode(bytes), names) } : { path, blob: new Blob([bytes]) });
+        if (!deps.isText(path)) { made.push({ path, blob: new Blob([bytes]) }); continue; }
+        // the new names can make a text longer than the package says, so its size counts again
+        try {
+          const said = new TextDecoder().decode(bytes), text = namesFiles(path) ? renamed(said, names, limits.maxTextBytes) : said, now = new Blob([text]).size;
+          checkFile(path, now, limits);
+          longer += now - usable[i].size;
+          made.push({ path, text });
+        } catch (error) {
+          if (path === pack.song) throw error;
+          left.push({ path, why: String(error?.message ?? error) });
+        }
       }
+
+      if (total + longer > limits.maxProjectBytes) throw new Error(`this package needs ${size(total + longer)} with the new names of its files; a Remix project holds at most ${size(limits.maxProjectBytes)}.`);
 
       if (bar.cancelled) { deps.toast('Cancelled: no project was made.'); return; }
       bar.step(usable.length, usable.length, 'Opening the project...');
