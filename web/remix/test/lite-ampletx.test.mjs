@@ -46,10 +46,23 @@ test('what cannot be right is refused before a file is read', async () => {
     'a body past the end': pack([song(), entry('a.txt', 'a', { head: { bodyBytes: 1e9 } })]),
     'a negative body': pack([song(), entry('a.txt', 'a', { head: { bodyBytes: -40 } })]),
     'a small body that says it is big': pack([song(), entry('a.wav', noise.subarray(0, 9), { head: { size: 1e9 } })]),
+    'a text body that is far longer than the file': pack([song(), entry('a.txt', 'a'.repeat(5000), { head: { size: 1 } })]),
     'a hash that is no hash': pack([song(), entry('a.txt', 'a', { head: { sha256: '../x' } })]),
     'another encoding': pack([song(), entry('a.txt', 'a', { head: { encoding: 'rot13' } })]),
   };
   for (const [what, blob] of Object.entries(bad)) await assert.rejects(readPackage(blob), Error, what);
+});
+
+test('a text of many short lines is as long as it can be, and a body is only read for the size that it says', async () => {
+  const files = { 'a.txt': '\n'.repeat(3000), 'b.txt': `${'\n'.repeat(3000)}a`, 'c.txt': 'a', 'd.txt': '\n', 'e.txt': '' };
+  const p = await readPackage(pack([song(), ...Object.entries(files).map(([path, content]) => entry(path, content))]));
+  for (const [path, content] of Object.entries(files)) assert.equal(Buffer.from(await p.entries.find((e) => e.path === path).read()).toString(), content, path);
+});
+
+test('the descriptions of the files have a limit together', async () => {
+  const many = pack([song(), ...Array.from({ length: 50 }, (_, i) => entry(`${i}.txt`, 'a', { head: { info: { note: 'x'.repeat(1000) } } }))]);
+  assert.equal((await readPackage(many)).entries.length, 51);
+  await assert.rejects(readPackage(many, 40_000), /descriptions/);
 });
 
 test('a file that is not the one that was put in is refused when it is read', async () => {
