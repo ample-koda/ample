@@ -124,7 +124,8 @@ internal sealed class PluginNotes
     public bool InSong => Interlocked.Read(ref lastSong) is var last && last != 0 && Clock() - last < SongRests.TotalSeconds * frequency;
 
     /// <summary>Gets a value indicating whether the keys need blocks of their own when the song asks for none.</summary>
-    public bool KeysNeed => Held > 0 || Volatile.Read(ref ringing) != 0 || queue.TryPeek(out _) || Volatile.Read(ref lost) != 0;
+    /// <remarks>The queue is read first: a key that left it rings already (<see cref="Merge"/>), so there is no moment in which it counts nowhere.</remarks>
+    public bool KeysNeed => queue.TryPeek(out _) || Held > 0 || Volatile.Read(ref ringing) != 0 || Volatile.Read(ref lost) != 0;
 
     /// <summary>
     /// Gets or sets a value indicating whether the window of the plugin is open: it can be played there (the keys, the teeth it draws), which only sounds in a block
@@ -255,6 +256,7 @@ internal sealed class PluginNotes
             int at = Math.Max(last, Place(step));
             if (at >= frames) break;
             last = at;
+            if (step.Act == KeyAct.On) Volatile.Write(ref ringing, 1);   // before it leaves the queue: KeysNeed is asked on other threads
             queue.Skip();
             steps.Add((at, step));
         }
