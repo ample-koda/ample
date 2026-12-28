@@ -772,6 +772,7 @@ internal sealed partial class SegmentPlanner : ISegmentPlanner
         {
             if (name == "envelope" && block.Type is "compressor" or "gate" or "deesser") return Envelopes.Of(block);
             if (name == "rounding" && block.Type is "eq" or "filter" or "reverb") return Rounding.Of(block);
+            if (name == "model" && block.Type == "filter") return FilterVersions.ModelOf(block);
             // a distortion's oversample: the block's word, else its block's version (a component file's own), never the template's word
             if (name == "oversample" && block.Type == "distortion") return DistortionVersions.OversampleOf(block, AmpleVersions.Of(doc));
             if (name == "math") return MathReading.WordOf(block, AmpleVersions.Of(doc));   // the block's word, else its version's: never the template's

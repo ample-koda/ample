@@ -43,6 +43,7 @@ public static class FuseParameters
             if (draft is { } d && d.Name == name) return d.Value;
             if (name == "envelope" && block.Type is "compressor" or "gate" or "deesser") return Envelopes.Of(block);   // also a pin
             if (name == "rounding" && block.Type is "eq" or "filter" or "reverb") return Rounding.Of(block);   // also a pin
+            if (name == "model" && block.Type == "filter") return FilterVersions.ModelOf(block);   // also a pin: a filter kept at 1.x ignores its model
             // a distortion's oversample: the block's word, else its block's version (a component file's own), never the template's word
             if (name == "oversample" && block.Type == "distortion") return DistortionVersions.OversampleOf(block, songVersion);
             if (name == "math") return MathReading.WordOf(block, songVersion);   // the block's word, else its version's: never the template's

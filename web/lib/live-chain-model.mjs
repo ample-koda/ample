@@ -178,7 +178,7 @@ export function planChain({ nodes, links, target: requested, takeOf, songVersion
   links = renderLinksAsAudio(nodes, links);   // an effect on the render port of another works on the sound of that one
   // the effects 2.0 (delay, reverb, width) have no live graph: they play from their take, as a type without one
   const withSections = ['delay', 'reverb', 'width', 'compressor', 'chorus', 'peq', 'eq', 'limiter', 'gate', 'distortion', 'bitcrusher'];
-  // a filter 2.0 is a filter with a written model (FilterVersions.IsTwo): its live graph is the 1.x filter, so it plays its take too
+  // a filter 2.0 is a filter with a written model (FilterVersions.IsTwo): its live graph is the 1.x filter, so it plays its take too (the native Studio runs it live)
   const filterTwo = (node) => node.tpl === 'filter' && String(node.params?.model ?? '').replace(/^"|"$/g, '').trim() !== '';
   // a reverb with room { model nectar } has a live form (the knobs read from the song text by the chain: node.nectar); another reverb 2.0 plays its take
   nodes = nodes.map((node) => (node.tpl === 'reverb' && node.hasSections && node.nectar ? { ...node, tpl: 'reverb nectar' } : node));
