@@ -116,7 +116,10 @@ internal static class Program
         reader.Start();
         int sampleRate = 44100, maxFrames = 2048;
         double tempo = 120;
-        playsLive = rendersBuild = getsKey = false;
+        playsLive = rendersBuild = getsKey = soundsOn = false;
+        told = null;
+        held.Clear();
+        pedals.Clear();
         try
         {
             while (true)
@@ -172,14 +175,10 @@ internal static class Program
                         applied[Text(message, "id")] = Num(message, "value", 0);
                         break;
                     case "reset":
-                        // a seek or a stop: what rings is cleared by starting the plugin again with the same setup, state and values. A plugin that has its window
-                        // open keeps it (the window belongs to the instance); the host then hears the tail until it dies away. No answer: the host does not wait for one.
-                        // the format's own reset (CLAP reset, VST2 suspend and resume) is tried first and keeps the window; the reopen is the fallback
-                        if (backend is not null && ResetInPlace())
-                        {
-                            // cleared in place
-                        }
-                        else if (backend is not null && !windowOpen)
+                        // a seek or a stop. No answer: the host does not wait for one. The plugin is cleared where it stands; one that does not get silent is started again
+                        // with the same setup, state and values, which took Surge XT half a second at every jump. A plugin that has its window open keeps it (the window
+                        // belongs to the instance); the host then hears what still rings until it dies away
+                        if (backend is not null && !Cleared(sampleRate, maxFrames) && !windowOpen)
                         {
                             backend.StopRendering();
                             OnMain(backend.Dispose);
@@ -187,6 +186,8 @@ internal static class Program
                             foreach ((string id, double value) in applied) backend.SetParam(id, value);
                         }
 
+                        held.Clear();
+                        pedals.Clear();
                         break;
                     case "state.set":
                         // the state a window made, for a plugin that started again: kept so that a reset loads it too
@@ -194,6 +195,7 @@ internal static class Program
                         {
                             byte[] given = Convert.FromBase64String(setText);
                             initialState = given;
+                            soundsOn = false;   // another sound, which may well end
                             // a menu of the plugin holds its main thread: the state then waits there, and the blocks go on
                             TryOnMain(() => backend?.SetState(given), later: true);
                         }
@@ -315,6 +317,60 @@ internal static class Program
 
     // and how long once it was found busy: a menu can stay open for minutes and the host asks for the state every second, while the sound waits
     private const int HeldMs = 10;
+
+    private static readonly HashSet<(int Channel, int Note)> held = [];   // the notes the host holds down
+    private static readonly HashSet<(int Channel, int Number)> pedals = [];   // and the pedals
+    private static Transport? told;   // the last place in the song, when the host says one
+    private static bool soundsOn;   // it did not get silent at an earlier reset: a drone, a long echo. It is started again at once
+
+    // how soft counts as silent (-70 dB: a plugin can hiss by itself, Speldosa does at -78), how long it must stay so (the time between two echoes), and how
+    // long the plugin may take to get there
+    private const float Silent = 3e-4f;
+    private const double SilentSeconds = 1;
+    private static readonly TimeSpan SilentWithin = TimeSpan.FromMilliseconds(250);
+
+    // clears the plugin where it stands: lets go of what is held (the reset of a format says nothing of notes, and Surge XT plays them on), resets it, and lets what still
+    // rings run out unheard. False: it still sounds, or its format has no reset
+    private static bool Cleared(int sampleRate, int maxFrames)
+    {
+        if (soundsOn && !windowOpen) return false;
+        float[] output = new float[maxFrames * 2];
+        float[]? nothing = backend!.Info.Kind == "effect" ? new float[maxFrames * 2] : null;
+        if (told is { } last) backend.SetTransport(last with { Playing = false });   // a sequencer or an arpeggio of the plugin stands still
+        List<Ev> letGo = [.. pedals.Select(p => new Ev(0, "cc", p.Number, 0, string.Empty, 0) { Channel = p.Channel }),
+            .. held.Select(h => new Ev(0, "off", h.Note, 0, string.Empty, 0) { Channel = h.Channel })];
+        if (letGo.Count > 0) backend.Process(maxFrames, letGo, nothing, null, output);
+        if (!ResetInPlace()) return false;
+
+        long since = System.Diagnostics.Stopwatch.GetTimestamp(), quiet = 0;
+        bool silent;
+        do
+        {
+            backend.Process(maxFrames, [], nothing, null, output);
+            silent = IsSilent(output) && backend.Aux.All(IsSilent);
+            quiet = silent ? quiet + maxFrames : 0;
+        }
+        while (quiet < SilentSeconds * sampleRate && System.Diagnostics.Stopwatch.GetElapsedTime(since) < SilentWithin);
+
+        if (told is { } place) backend.SetTransport(place);
+        soundsOn = !silent;
+        return silent;
+    }
+
+    // a value that is no number is not silent
+    private static bool IsSilent(float[] sound) => Array.TrueForAll(sound, v => Math.Abs(v) < Silent);
+
+    // what the host holds down after an event: the pedals that keep a note sounding are hold, sostenuto and the second hold
+    private static void Remember(Ev e)
+    {
+        if (e.Type == "on" && e.Velocity > 0) held.Add((e.Channel, e.Note));
+        else if (e.Type is "on" or "off") held.Remove((e.Channel, e.Note));
+        else if (e.Type == "cc" && (e.Note is 64 or 66 or 69))
+        {
+            if (e.Value > 0) pedals.Add((e.Channel, e.Note));
+            else pedals.Remove((e.Channel, e.Note));
+        }
+    }
 
     // clears what rings with the call of the format. A plugin that wants it on its main thread and has a menu open keeps ringing
     private static bool ResetInPlace()
@@ -475,8 +531,9 @@ internal static class Program
                 if (type == "transport")
                 {
                     // the tempo, the meter and the place in the song of this block: not an event of the plugin
-                    backend.SetTransport(new Transport(
-                        Num(e, "tempo", 120), (int)Num(e, "num", 4), (int)Num(e, "den", 4), (long)Num(e, "frame", 0), Num(e, "beats", 0), Num(e, "playing", 1) != 0));
+                    told = new Transport(
+                        Num(e, "tempo", 120), (int)Num(e, "num", 4), (int)Num(e, "den", 4), (long)Num(e, "frame", 0), Num(e, "beats", 0), Num(e, "playing", 1) != 0);
+                    backend.SetTransport(told.Value);
                     continue;
                 }
 
@@ -499,6 +556,7 @@ internal static class Program
 
         RestartWhenAsked();
         events = [.. events.OrderBy(e => e.At)];   // stable: at one frame a note off the host sent first stays before a note on
+        events.ForEach(Remember);
         float[] output = new float[frames * 2];
         backend.Process(frames, events, input, key, output);
         wire!.SendAudio(output, frames);

@@ -142,6 +142,9 @@ fixed only from this release on.
   clip as the build does, for every instrument.
 - A sound file that starts later in a song plays on time while you listen, and
   the limiter of the master is right after a jump.
+- Quick is silent for a shorter time after a jump in a song with a plugin. A note
+  that was held at the jump no longer plays on, and a VST3 plugin that ends gives
+  its memory back.
 - Another tempo or meter is heard at once while a song plays live.
 - The first recording of a song begins in the bar where the song begins. In a
   song that is not at 120 BPM it could land on another bar.

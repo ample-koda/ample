@@ -48,6 +48,8 @@ public sealed class PulseOptionsTests(ITestOutputHelper output)
         Assert.Equal(2, quick.PreRollBars);
         Assert.True(quick.KeepPlayedBytes > 0);
         Assert.Equal(0, AdaptiveLiveOptions.From(PulseOptions.Resolve(project, song))!.KeepPlayedBytes);   // dynamic: the exact segments take over
+        Assert.Equal(TimeSpan.Zero, quick.Grace);   // nothing exact comes, so a jump does not wait for it
+        Assert.Equal(new AdaptiveLiveOptions().Grace, AdaptiveLiveOptions.From(PulseOptions.Resolve(project, song))!.Grace);
     }
 
     [Theory]

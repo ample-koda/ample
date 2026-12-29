@@ -30,24 +30,25 @@ internal static unsafe class FakeVst3Plugin
             return (nint)self;
         }
 
+        nint letGo = (nint)(delegate* unmanaged[Cdecl]<nint, uint>)&LetGo;
         nint nothing = (nint)(delegate* unmanaged[Cdecl]<nint, byte*, nint*, int>)&QueryNothing;
         Factory = made(
             4, nothing, (4, unknown), (5, (nint)(delegate* unmanaged[Cdecl]<nint, int, byte*, int>)&ClassInfo),
             (6, (nint)(delegate* unmanaged[Cdecl]<nint, byte*, byte*, nint*, int>)&Create));
         Component = made(
             11, (nint)(delegate* unmanaged[Cdecl]<nint, byte*, nint*, int>)&QueryComponent,
-            (4, (nint)(delegate* unmanaged[Cdecl]<nint, int>)&Terminate), (5, (nint)(delegate* unmanaged[Cdecl]<nint, byte*, int>)&ControllerId),
+            (2, letGo), (4, (nint)(delegate* unmanaged[Cdecl]<nint, int>)&Terminate), (5, (nint)(delegate* unmanaged[Cdecl]<nint, byte*, int>)&ControllerId),
             (7, (nint)(delegate* unmanaged[Cdecl]<nint, int, int, int>)&BusCount),
             (8, (nint)(delegate* unmanaged[Cdecl]<nint, int, int, int, int*, int>)&BusOf),
             (10, (nint)(delegate* unmanaged[Cdecl]<nint, int, int, int, byte, int>)&ActivateBus), (11, (nint)(delegate* unmanaged[Cdecl]<nint, byte, int>)&SetActive),
             (12, (nint)(delegate* unmanaged[Cdecl]<nint, nint, int>)&LoadState), (13, (nint)(delegate* unmanaged[Cdecl]<nint, nint, int>)&SaveState));
         Processor = made(
-            8, nothing, (3, (nint)(delegate* unmanaged[Cdecl]<nint, ulong*, int, ulong*, int, int>)&Arrange),
+            8, nothing, (2, letGo), (3, (nint)(delegate* unmanaged[Cdecl]<nint, ulong*, int, ulong*, int, int>)&Arrange),
             (4, (nint)(delegate* unmanaged[Cdecl]<nint, int, int, ulong*, int>)&Arrangement),
             (6, (nint)(delegate* unmanaged[Cdecl]<nint, uint>)&GetLatency), (7, (nint)(delegate* unmanaged[Cdecl]<nint, int*, int>)&SetUp),
             (9, (nint)(delegate* unmanaged[Cdecl]<nint, nint, int>)&Process), (10, (nint)(delegate* unmanaged[Cdecl]<nint, uint>)&Zero));
         Controller = made(
-            15, nothing, (4, (nint)(delegate* unmanaged[Cdecl]<nint, int>)&Fine0), (6, (nint)(delegate* unmanaged[Cdecl]<nint, nint, int>)&LoadPage),
+            15, nothing, (2, letGo), (4, (nint)(delegate* unmanaged[Cdecl]<nint, int>)&Fine0), (6, (nint)(delegate* unmanaged[Cdecl]<nint, nint, int>)&LoadPage),
             (7, (nint)(delegate* unmanaged[Cdecl]<nint, nint, int>)&SavePage), (8, unknown), (9, (nint)(delegate* unmanaged[Cdecl]<nint, int, byte*, int>)&ParamInfo),
             (14, (nint)(delegate* unmanaged[Cdecl]<nint, uint, double>)&GetValue), (15, (nint)(delegate* unmanaged[Cdecl]<nint, uint, double, int>)&SetValue),
             (16, (nint)(delegate* unmanaged[Cdecl]<nint, nint, int>)&SetHandler), (17, (nint)(delegate* unmanaged[Cdecl]<nint, byte*, nint>)&CreateView));
@@ -96,8 +97,17 @@ internal static unsafe class FakeVst3Plugin
     /// <summary>Gets the sound of every input in every block: the input, the channel, the frame.</summary>
     public static ConcurrentQueue<float[][][]> Heard { get; } = new();
 
+    /// <summary>Gets the sound of the plugin.</summary>
+    public static FakeVoice Voice { get; } = new();
+
+    /// <summary>Gets how often the plugin was made.</summary>
+    public static int Made => Volatile.Read(ref made);
+
+    /// <summary>Gets how many references of the plugin the host still has: what it was given minus what it let go.</summary>
+    public static int References => Volatile.Read(ref references);
+
     private static double shown;
-    private static int started;
+    private static int started, made, references;
     private static nint handler;
     private static volatile bool windowOpen;
 
@@ -118,7 +128,8 @@ internal static unsafe class FakeVst3Plugin
         Sound = [1, 2, 3];
         Page = [9];
         shown = 0;
-        started = 0;
+        started = made = references = 0;
+        Voice.Fresh();
         handler = 0;
         windowOpen = false;
         return Factory;
@@ -170,6 +181,9 @@ internal static unsafe class FakeVst3Plugin
     private static uint One(nint self) => 1;
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static uint LetGo(nint self) => (uint)Interlocked.Decrement(ref references);
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     private static uint Zero(nint self) => 0;
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
@@ -190,6 +204,7 @@ internal static unsafe class FakeVst3Plugin
     private static int QueryComponent(nint self, byte* iid, nint* made)
     {
         *made = *(uint*)iid == 0x42043F99 ? Processor : 0;
+        if (*made != 0) Interlocked.Increment(ref references);
         return *made != 0 ? 0 : No;
     }
 
@@ -209,6 +224,13 @@ internal static unsafe class FakeVst3Plugin
     {
         ByMain("create");
         *made = cid[0] == 1 ? Component : Controller;
+        Interlocked.Increment(ref references);
+        if (cid[0] == 1)
+        {
+            Interlocked.Increment(ref FakeVst3Plugin.made);
+            Voice.Made();
+        }
+
         return 0;
     }
 
@@ -339,6 +361,8 @@ internal static unsafe class FakeVst3Plugin
         }
 
         Heard.Enqueue(heard);
+        Play(pointers[4]);
+        Voice.Fill(new Span<float>((void*)(*(nint**)((byte*)pointers[1] + 16))[0], frames));
         nint changes = pointers[2], own = pointers[3];
         int count = ((delegate* unmanaged[Cdecl]<nint, int>)(*(nint**)changes)[3])(changes);
         var got = new (uint, double)[count];
@@ -361,6 +385,20 @@ internal static unsafe class FakeVst3Plugin
         }
 
         return 0;
+    }
+
+    // IEventList: getEventCount, getEvent; Event: the kind (0 on, 1 off) at 18, the note after the channel at 26
+    private static void Play(nint list)
+    {
+        byte* e = stackalloc byte[64];
+        int count = ((delegate* unmanaged[Cdecl]<nint, int>)(*(nint**)list)[3])(list);
+        for (int i = 0; i < count; i++)
+        {
+            new Span<byte>(e, 64).Clear();
+            if (((delegate* unmanaged[Cdecl]<nint, int, byte*, int>)(*(nint**)list)[4])(list, i, e) != 0) continue;
+            int kind = *(ushort*)(e + 18);
+            if (kind is 0 or 1) Voice.Note(*(short*)(e + 26), kind == 0);
+        }
     }
 
     // ParameterInfo: id, title (128 characters of two bytes), short title, units, steps, the default at 776, the unit, the flags at 788

@@ -21,6 +21,8 @@ public sealed record AdaptiveLiveOptions
             TailBars = options.TailBars,
             StayApproximate = stay,
             Check = !stay,
+            // quick asks for nothing exact, so there is nothing to wait for: the wait was 0.1 s of silence at every jump
+            Grace = stay ? TimeSpan.Zero : new AdaptiveLiveOptions().Grace,
             FirstUnitBars = 1,
             KeepPlayedBytes = stay ? 128L << 20 : 0,
         };

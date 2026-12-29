@@ -111,6 +111,9 @@ internal static unsafe class FakeClapPlugin
     /// <summary>Gets or sets a value indicating whether the plugin says that it must run in real time.</summary>
     public static bool NeedsRealTime { get; set; }
 
+    /// <summary>Gets the sound of the plugin.</summary>
+    public static FakeVoice Voice { get; } = new();
+
     private static int asked, turns, atOnce;
     private static nint hostOf;
 
@@ -128,6 +131,7 @@ internal static unsafe class FakeClapPlugin
         ClosesAtTheEnd = NeedsRealTime = false;
         Order.Clear();
         asked = turns = atOnce = 0;
+        Voice.Fresh();
         return Entry;
     }
 
@@ -157,6 +161,7 @@ internal static unsafe class FakeClapPlugin
     private static nint Create(nint factory, nint host, nint id)
     {
         ByMain("create");
+        Voice.Made();
         hostOf = host;
         return Plugin;
     }
@@ -273,6 +278,12 @@ internal static unsafe class FakeClapPlugin
             };
         }
 
+        foreach ((int type, int number, _) in got) if (type is NoteOn or NoteOff) Voice.Note(number, type == NoteOn);
+        // clap_audio_buffer begins with the table of its channels
+        nint* channels = *(nint**)at[2];
+        Span<float> left = new((void*)channels[0], (int)*(uint*)(process + 8));
+        Voice.Fill(left);
+        left.CopyTo(new Span<float>((void*)channels[1], left.Length));
         Blocks.Enqueue(got);
         Tell(outEvents);
         Interlocked.Decrement(ref inside);

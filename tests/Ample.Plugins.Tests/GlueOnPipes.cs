@@ -57,10 +57,11 @@ internal sealed class GlueOnPipes : IDisposable
 
     /// <summary>Asks for a block and waits for its sound.</summary>
     /// <param name="events">The events.</param>
-    public void Block(JsonArray events)
+    /// <returns>The sound, interleaved.</returns>
+    public float[] Block(JsonArray events)
     {
         Send(new JsonObject { ["type"] = "process", ["frames"] = 64, ["events"] = events });
-        Next(a => a.Kind == 2);
+        return Wire.Floats(Next(a => a.Kind == 2).Payload);
     }
 
     /// <summary>Waits for a message; what comes before it is left out.</summary>
