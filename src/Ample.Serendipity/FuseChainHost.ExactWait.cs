@@ -61,7 +61,7 @@ public sealed partial class FuseChainHost
         if (segmentSession is not { Options.Mode: Ample.Language.PulseMode.Exact } open || segmentSong is not { } song) return;
         ExactWait? before = exactWait;
         bool stillWaiting = before is not null && !ExactWaitOver(before);
-        double? from = stillWaiting ? before!.From : (double)open.Input.Position / open.SampleRate;
+        double? from = stillWaiting ? before!.From : (double)SegmentPlace / open.SampleRate;
         BeginExactWait(song, segmentMaster, jump: true, from);
     }
 

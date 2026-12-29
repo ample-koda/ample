@@ -123,6 +123,9 @@ public sealed partial class FuseChainHost
         segmentEditWait.Start();
     }
 
+    // the frame that is heard: while an edit takes over, the new session has no place of its own yet
+    private long SegmentPlace => segmentHandOver?.Place ?? segmentSession?.Input.Place ?? 0;
+
     // UI thread: opens the session again on the newest text and hands the sound over at the place that is heard; the old sound plays on meanwhile
     private async Task ReopenSegmentsAsync()
     {
@@ -131,7 +134,7 @@ public sealed partial class FuseChainHost
         long mine = version;
         string mode = options.Mode.ToString().ToLowerInvariant();
         string name = Path.GetFileName(song.Path);
-        StatusChanged?.Invoke($"Pulse ({mode}): applying the edit at {SegmentEdits.Place(segmentSession?.Input.Position ?? 0, segmentRate)}…");
+        StatusChanged?.Invoke($"Pulse ({mode}): applying the edit at {SegmentEdits.Place(SegmentPlace, segmentRate)}…");
         System.Windows.Threading.Dispatcher ui = System.Windows.Threading.Dispatcher.CurrentDispatcher;
         PulseSession? made = null;
         string? failed = null;
@@ -173,7 +176,7 @@ public sealed partial class FuseChainHost
             return;
         }
 
-        long at = placeOf?.Invoke(was.Input.Position) ?? was.Input.Position;
+        long at = placeOf?.Invoke(was.Input.Place) ?? was.Input.Place;
         (int deviceRate, int channels) = StudioAudioOutput.Shared.ProbeFormat();
         int rate = deviceRate > 0 ? deviceRate : made.SampleRate;
         SegmentVoice sound = new(made.Input, made.SampleRate, rate, channels > 0 ? channels : 2, options.BufferMilliseconds)

@@ -53,6 +53,7 @@ internal static unsafe class FakeClapPlugin
         nint* parameters = table(6);
         parameters[0] = (nint)(delegate* unmanaged[Cdecl]<nint, uint>)&One;
         parameters[1] = (nint)(delegate* unmanaged[Cdecl]<nint, uint, nint, byte>)&ParamInfo;
+        parameters[2] = (nint)(delegate* unmanaged[Cdecl]<nint, uint, double*, byte>)&ValueOf;
         parameters[5] = (nint)(delegate* unmanaged[Cdecl]<nint, nint, nint, void>)&Flush;
         Params = (nint)parameters;
 
@@ -123,6 +124,18 @@ internal static unsafe class FakeClapPlugin
     private static int asked, turns, atOnce;
     private static nint hostOf;
 
+    /// <summary>The plugin asks the host to read its values again (clap_host_params.rescan).</summary>
+    public static void Rescan()
+    {
+        nint id = Marshal.StringToCoTaskMemUTF8("clap.params");
+        nint ext = ((delegate* unmanaged[Cdecl]<nint, nint, nint>)((nint*)hostOf)[((12 + nint.Size - 1) / nint.Size) + 5])(hostOf, id);
+        Marshal.FreeCoTaskMem(id);
+        ((delegate* unmanaged[Cdecl]<nint, uint, void>)((nint*)ext)[0])(hostOf, 1);
+    }
+
+    /// <summary>Gets or sets what the plugin says its parameter is.</summary>
+    public static double Has { get; set; }
+
     /// <summary>Forgets what it wrote down and gives the entry of the plugin.</summary>
     /// <returns>The address of its <c>clap_entry</c>.</returns>
     public static nint Fresh()
@@ -136,6 +149,7 @@ internal static unsafe class FakeClapPlugin
         Menu = null;
         ClosesAtTheEnd = NeedsRealTime = false;
         Embeds = default;
+        Has = 0;
         Order.Clear();
         asked = turns = atOnce = 0;
         Voice.Fresh();
@@ -144,6 +158,13 @@ internal static unsafe class FakeClapPlugin
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     private static byte Yes(nint self) => 1;
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static byte ValueOf(nint self, uint id, double* value)
+    {
+        *value = Has;
+        return 1;
+    }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     private static void Nothing()

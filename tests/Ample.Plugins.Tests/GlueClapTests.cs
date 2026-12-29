@@ -42,6 +42,43 @@ public sealed class GlueClapTests
         Assert.Equal([("7", 0.25)], told);
     }
 
+    // Pins: Odin 2 tells all its 256 parameters again after a state was loaded, with the values they have; each became a line in the song
+    [Fact]
+    public void A_value_the_host_has_already_is_no_move_and_a_knob_that_comes_back_is()
+    {
+        using ClapBackend glue = Opened();
+        List<double> told = [];
+        FakeClapPlugin.Has = 0.3;
+        glue.OpenWindow("Test", 0, false, (_, value, _) => told.Add(value!.Value), () => { });
+        Tells(0.3);
+        FakeClapPlugin.Has = 0.4;
+        glue.SetState([1]);
+        Tells(0.4);
+        Tells(0.4f);   // a plugin keeps it as a float
+        Assert.Empty(told);
+        glue.Process(64, [new Ev(0, "param", 0, 100, "7", 0.6)], null, null, new float[128]);
+        Tells(0.6);
+        Assert.Empty(told);
+        Tells(0.7);
+        Tells(0.6);
+        Assert.Equal([0.7, 0.6], told);
+        FakeClapPlugin.Has = 0.6;
+        FakeClapPlugin.Rescan();   // CHOW Tape Model asks for it when its window opens
+        Tells(0.6);
+        Assert.Equal([0.7, 0.6], told);
+        FakeClapPlugin.Has = 0.2;   // a preset changed it without a word
+        FakeClapPlugin.Rescan();
+        Tells(0.6);
+        Assert.Equal([0.7, 0.6, 0.6], told);
+
+        void Tells(double value)
+        {
+            FakeClapPlugin.Moves.Enqueue((7, value));
+            glue.Process(64, [], null, null, new float[128]);
+            glue.Idle();
+        }
+    }
+
     [Fact]
     public void The_last_move_before_the_window_closes_reaches_the_host_and_none_comes_back_in_the_next_window()
     {

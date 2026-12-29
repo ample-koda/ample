@@ -140,6 +140,7 @@ internal sealed unsafe class ClapBackend : IBackend
     private readonly List<nint> strings = [];
     private readonly nint extParams, extState, extGui, extLatency, extTail;
     private readonly WaitingValues edits = new();   // what the plugin told of its window and the host did not hear yet; under its own lock
+    private readonly Dictionary<string, double> known = new(StringComparer.Ordinal);   // what the host and the plugin both have; under the lock of edits
     private readonly Dictionary<string, (uint Id, nint Cookie)> keys = [];
     private readonly WaitingValues pending = new();
     private readonly byte[] stateBuffer = [];
@@ -394,7 +395,22 @@ internal sealed unsafe class ClapBackend : IBackend
         Stream stream = new() { Ctx = 0, Io = (nint)(delegate* unmanaged[Cdecl]<nint, nint, ulong, long>)&ReadState };
         bool ok = ((delegate* unmanaged[Cdecl]<nint, Stream*, byte>)((nint*)ext)[1])(plugin, &stream) != 0;
         stateStream = null;
+        KnowValues();
         return ok;
+    }
+
+    // a plugin keeps a value as a float
+    private static bool Same(double one, double other) => Math.Abs(one - other) <= 1e-6 * Math.Max(1, Math.Abs(one));
+
+    // some plugins (Odin 2) tell every parameter again after a state was loaded, with the value it has: that is no move of the hand
+    private void KnowValues()
+    {
+        IReadOnlyList<(string Key, double Value)> now = Values();
+        lock (edits)
+        {
+            known.Clear();
+            foreach ((string key, double value) in now) known[key] = value;
+        }
     }
 
     public void Process(int frames, IReadOnlyList<Ev> events, float[]? input, float[]? key, float[] output)
@@ -484,6 +500,7 @@ internal sealed unsafe class ClapBackend : IBackend
         nint* g = (nint*)extGui;
         nint api = Alloc("win32");
         lock (edits) edits.Take();   // nothing of an earlier window
+        KnowValues();
         editedCallback = edited;
         closedCallback = closed;
         if (!embedded
@@ -653,6 +670,16 @@ internal sealed unsafe class ClapBackend : IBackend
     [UnmanagedCallersOnly(CallConvs = [typeof(System.Runtime.CompilerServices.CallConvCdecl)])]
     private static void Rescan(nint x, uint flags)
     {
+        // a value the plugin changed itself (a preset) is not what the host has, so the next word about it counts; CHOW Tape Model asks for this when its window opens
+        if (active is not { } a) return;
+        IReadOnlyList<(string Key, double Value)> now = a.Values();
+        lock (a.edits)
+        {
+            foreach ((string key, double value) in now)
+            {
+                if (a.known.TryGetValue(key, out double has) && !Same(has, value)) a.known.Remove(key);
+            }
+        }
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(System.Runtime.CompilerServices.CallConvCdecl)])]
@@ -691,7 +718,10 @@ internal sealed unsafe class ClapBackend : IBackend
             string key = p->ParamId.ToString(CultureInfo.InvariantCulture);
             lock (a.edits)
             {
-                if (a.keys.ContainsKey(key)) a.edits.Set(key, p->Value);   // not a meter or a hidden one: the host does not know those
+                if (!a.keys.ContainsKey(key)) return 1;   // a meter or a hidden one: the host does not know those
+                if (a.known.TryGetValue(key, out double has) && Same(has, p->Value)) return 1;
+                a.known[key] = p->Value;
+                a.edits.Set(key, p->Value);
             }
         }
 
@@ -809,15 +839,16 @@ internal sealed unsafe class ClapBackend : IBackend
 
     private void AddParam(uint at, string key, double value)
     {
-        if (!keys.TryGetValue(key, out (uint Id, nint Cookie) known)) return;
+        if (!keys.TryGetValue(key, out (uint Id, nint Cookie) of)) return;
+        lock (edits) known[key] = value;
         *(EventParam*)EventsNow.Add() = new EventParam
         {
             Size = (uint)sizeof(EventParam),
             Time = at,
             Space = 0,
             Type = EventParamValue,
-            ParamId = known.Id,
-            Cookie = known.Cookie,
+            ParamId = of.Id,
+            Cookie = of.Cookie,
             NoteId = -1,
             Port = -1,
             Channel = -1,

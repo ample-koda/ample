@@ -43,6 +43,7 @@ internal sealed class PluginWindowText
     private byte[]? before;
     private bool steady;
     private bool touched;
+    private bool compared;   // the window said what it opened with
 
     /// <summary>Initializes a new instance of the <see cref="PluginWindowText"/> class.</summary>
     /// <param name="plugin">The plugin.</param>
@@ -53,6 +54,7 @@ internal sealed class PluginWindowText
         this.plugin = plugin ?? throw new ArgumentNullException(nameof(plugin));
         this.time = time ?? TimeProvider.System;
         known = Read(line);
+        loadedAt = this.time.GetTimestamp();
     }
 
     // what the song says of the plugin: the id of its state, every value, and which of them are written
@@ -86,10 +88,11 @@ internal sealed class PluginWindowText
     }
 
     /// <summary>The plugin says that its state changed.</summary>
-    /// <returns>False when it is the echo of the state it was just given.</returns>
+    /// <returns>False when it is the echo of the state it was just given, or of the opening.</returns>
     public bool StateChanged()
     {
-        if (loaded && time.GetElapsedTime(loadedAt) < Echo) return false;
+        // also when it opens: Odin 2 as VST3 says it before anyone could touch it
+        if ((loaded || !(compared || touched)) && time.GetElapsedTime(loadedAt) < Echo) return false;
         touched = true;
         StateDue = true;
         return true;
@@ -102,6 +105,7 @@ internal sealed class PluginWindowText
     {
         ArgumentNullException.ThrowIfNull(one);
         ArgumentNullException.ThrowIfNull(two);
+        compared = true;
         if (touched) return;   // a knob moved before the answer came
         first = before = two.State;
         steady = one.State is not null && two.State is not null && one.State.AsSpan().SequenceEqual(two.State);
