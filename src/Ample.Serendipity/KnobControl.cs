@@ -228,6 +228,16 @@ public sealed class KnobControl : FrameworkElement
         Committed?.Invoke(position);
     }
 
+    /// <summary>Something else took the mouse (a menu, another window): the turn ends here, and what was turned is written.</summary>
+    /// <inheritdoc />
+    protected override void OnLostMouseCapture(MouseEventArgs e)
+    {
+        base.OnLostMouseCapture(e);
+        if (!dragging) return;
+        dragging = false;
+        if (position != dragStartPosition) Committed?.Invoke(position);
+    }
+
     /// <summary>
     /// The wheel over the knob turns it where the person works that way (<c>knob.wheel</c>): 2 % a notch, a tenth of that with Shift. It is written
     /// once, when the wheel rests. Else the page scrolls, as it always did.

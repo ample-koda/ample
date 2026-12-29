@@ -132,6 +132,11 @@ fixed only from this release on.
 - A sound file that starts later in a song plays on time while you listen, and
   the limiter of the master is right after a jump.
 - Another tempo or meter is heard at once while a song plays live.
+- The first recording of a song begins in the bar where the song begins. In a
+  song that is not at 120 BPM it could land on another bar.
+- A knob that is turned slowly is no longer let go by itself. The menu of an
+  option and of a segment in the automation editor opens with the right mouse
+  button, and no longer when the left one is held.
 - The values of an effect follow each other while a knob is turned: the knob, the
   list and the curve, also for the bands of an `eq` or a `peq`. A long value
   under a small knob is readable in full, and in

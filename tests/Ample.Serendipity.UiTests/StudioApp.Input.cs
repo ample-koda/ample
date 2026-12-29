@@ -147,7 +147,8 @@ internal sealed partial class StudioApp
     /// <param name="points">The points: the first is where the button goes down.</param>
     /// <param name="beforeUp">What happens at the last point, before the button goes up.</param>
     /// <param name="jump">Whether the mouse jumps from point to point, as a fast hand does.</param>
-    public void Hold(IReadOnlyList<Point> points, Action? beforeUp = null, bool jump = false)
+    /// <param name="paceMs">How long the mouse stays at each point: a slow hand.</param>
+    public void Hold(IReadOnlyList<Point> points, Action? beforeUp = null, bool jump = false, int paceMs = 0)
     {
         ArgumentNullException.ThrowIfNull(points);
         RequireFront("a drag");
@@ -161,6 +162,7 @@ internal sealed partial class StudioApp
                 if (jump) FlaUI.Core.Input.Mouse.Position = point;
                 else FlaUI.Core.Input.Mouse.MoveTo(point);
                 FlaUI.Core.Input.Wait.UntilInputIsProcessed();
+                if (paceMs > 0) Thread.Sleep(paceMs);   // test-pattern-ok: the slow hand is what is tested
             }
 
             beforeUp?.Invoke();

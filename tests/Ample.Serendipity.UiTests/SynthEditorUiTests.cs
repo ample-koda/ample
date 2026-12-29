@@ -87,6 +87,49 @@ public sealed class SynthEditorUiTests
         studio.Picture(window, "synth-native-list-mod");
     }
 
+    /// <summary>
+    /// A knob that is turned slowly keeps the mouse to the end and the value is written. A left button that is held still opens no menu; the right one opens it, with
+    /// the lines of the option.
+    /// </summary>
+    [RealInputUiFact]
+    public void A_knob_that_is_turned_slowly_is_not_let_go()
+    {
+        using StudioApp first = StudioApp.Start();
+        first.WaitForTab("song.amplet");
+        string scratch = first.ScratchFolder;
+        first.CloseApp();
+        File.WriteAllText(Path.Combine(scratch, "project", "song.amplet"), Song);
+
+        using StudioApp studio = StudioApp.Start(scratch, new Dictionary<string, string> { ["AMPLE_EXPERIMENTAL"] = "sections" });
+        studio.WaitForTab("song.amplet");
+        studio.ChooseBlock("lead");
+        studio.WaitFor("Synth editor").Patterns.Invoke.Pattern.Invoke();
+        AutomationElement window = Retry.WhileNull(() => studio.FindAnywhere("Synth lead"), Wait, Poll).Result ?? throw new TimeoutException("the editor did not open");
+        AutomationElement Find(string name) => studio.Need(Retry.WhileNull(() => window.FindFirstDescendant(studio.By.ByName(name)), Wait, Poll).Result);
+        string Shown() => Find("cutoff of filter1").AsTextBox().Text;
+        System.Drawing.Rectangle place = studio.PlaceOf(Find("cutoff of filter1 knob"));
+        System.Drawing.Point middle = new(place.X + (place.Width / 2), place.Y + (place.Height / 2));
+        studio.Hold([middle, middle], () => Assert.Null(studio.FindMenuItem("Raw value")), jump: true, paceMs: 1200);
+        Assert.Null(studio.FindMenuItem("Raw value"));
+        string held = string.Empty;
+        studio.Hold([.. Enumerable.Range(0, 25).Select(i => new System.Drawing.Point(middle.X, middle.Y - i))], () => held = Shown(), jump: true, paceMs: 90);
+        Assert.Null(studio.FindMenuItem("Raw value"));
+        Assert.Equal(2, held.Split(' ').Length);   // a number and its unit
+        Assert.True(double.Parse(held.Split(' ')[0], System.Globalization.CultureInfo.InvariantCulture) > 1000, held);   // 24 pixels from 800 Hz
+        studio.MoveTo(new System.Drawing.Point(middle.X, middle.Y + 20));   // the button is up: nothing turns
+        Assert.Equal(held, Shown());
+        studio.Click(middle, FlaUI.Core.Input.MouseButton.Right);   // the editor is in front: a save brings the main window there
+        foreach (string line in new[] { "Remove option", "Raw value" })
+        {
+            studio.Need(Retry.WhileNull(() => studio.FindMenuItem(line), Wait, Poll).Result);
+        }
+
+        studio.Keys(FlaUI.Core.WindowsAPI.VirtualKeyShort.ESCAPE);
+        studio.Menu("File", "Save");
+        string file = Path.Combine(scratch, "project", "song.amplet");
+        UiAssert.True(Retry.WhileFalse(() => File.ReadAllText(file).Contains("cutoff " + held, StringComparison.Ordinal), Wait, Poll).Result);
+    }
+
     /// <summary>The project's look "metal" (settings.look) gives the editor's buttons the brushed-metal style; the picture shows it.</summary>
     [UiFact]
     public void The_metal_look_of_the_project_reaches_the_synth_editor()

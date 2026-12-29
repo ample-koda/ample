@@ -45,7 +45,7 @@ public sealed class AutomationEditorWindow : Window
         source.Text = AutomationModel.Format(plot.Points);
         StackPanel root = new() { Margin = new Thickness(12) };
         const string Hint = "Click to add a point, drag to move, double-click to remove. Right-click a segment for its shape.";
-        const string Help = "Tab to the curve: arrows move the chosen point, Enter adds one, the menu key opens the shape menu of the segment after it. Long press on a segment also opens it.";
+        const string Help = "Tab to the curve: arrows move the chosen point, Enter adds one, the menu key opens the shape menu of the segment after it.";
         Color accent = Skin.Accent("env", Skin.ThemeAccent(this));
         StackPanel body = new();
         TextBlock hint = new() { Text = Hint, TextWrapping = TextWrapping.Wrap, ToolTip = Help, Margin = new Thickness(0, 0, 0, 2) };
@@ -266,7 +266,6 @@ public sealed class AutoPlot : FrameworkElement
     private static readonly string[] MenuShapes = ["linear", "hold", "exp 50", "exp -50", "s 30", "sine 2", "sine 4", "square 4", "saw 4", "pulse 4 25", "stairs 4", "stairs 8"];
     private int tensionDrag = -1;
     private Point pressAt;
-    private System.Windows.Threading.DispatcherTimer? longPress;
 
     private double W => ActualWidth > 40 ? ActualWidth : 700;
 
@@ -486,22 +485,12 @@ public sealed class AutoPlot : FrameworkElement
         int segment = hit < 0 ? SegmentAt(at) : -1;
         if (segment >= 0)
         {
-            // on the line of a segment: a drag bends it when it is an exp or s segment, a long press (touch) or a right click opens its menu, a click without a move adds a point
+            // on the line of a segment: a drag bends it when it is an exp or s segment, a right click opens its menu,
+            // a press without a move adds a point
             chosen = segment;
             tensionDrag = segment;
             pressAt = at;
             CaptureMouse();
-            longPress?.Stop();
-            longPress = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(600) };
-            longPress.Tick += (_, _) =>
-            {
-                longPress?.Stop();
-                longPress = null;
-                tensionDrag = -1;
-                if (IsMouseCaptured) ReleaseMouseCapture();
-                OpenShapeMenu(segment);
-            };
-            longPress.Start();
             e.Handled = true;
             return;
         }
@@ -526,7 +515,6 @@ public sealed class AutoPlot : FrameworkElement
         ArgumentNullException.ThrowIfNull(e);
         base.OnMouseMove(e);
         Point here = e.GetPosition(this);
-        if (longPress is not null && (here - pressAt).Length > 4) { longPress.Stop(); longPress = null; }
         if (tensionDrag >= 0 && IsMouseCaptured)
         {
             if ((here - pressAt).Length > 3 && points[tensionDrag].Shape.Split(' ')[0] is "exp" or "s") DragTension(tensionDrag, here);
@@ -547,8 +535,6 @@ public sealed class AutoPlot : FrameworkElement
     protected override void OnMouseLeftButtonUp(MouseButtonEventArgs e)
     {
         base.OnMouseLeftButtonUp(e);
-        longPress?.Stop();
-        longPress = null;
         if (tensionDrag >= 0)
         {
             bool moved = (e.GetPosition(this) - pressAt).Length > 3;
