@@ -97,12 +97,18 @@ public sealed class HistoryModel
         return bare.Length > 8 ? bare[..8] : bare;
     }
 
-    /// <summary>A time as the history writes it, cut to minutes ("2026-12-22 10:16"), or "-".</summary>
+    /// <summary>A time of the history in the time of this computer, cut to minutes ("2026-12-22 10:16"), or "-". The history itself keeps UTC.</summary>
     /// <param name="at">The time.</param>
+    /// <param name="zone">The time zone, or null for the one of this computer.</param>
     /// <returns>The text.</returns>
-    public static string TimeText(string? at)
+    public static string TimeText(string? at, TimeZoneInfo? zone = null)
     {
         if (string.IsNullOrEmpty(at)) return "-";
+        if (at.Contains('T', StringComparison.Ordinal) && DateTimeOffset.TryParse(at, CultureInfo.InvariantCulture, DateTimeStyles.AssumeLocal, out DateTimeOffset moment))
+        {
+            return TimeZoneInfo.ConvertTime(moment, zone ?? TimeZoneInfo.Local).ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture);
+        }
+
         string cut = at.Length > 16 ? at[..16] : at;
         int t = cut.IndexOf('T', StringComparison.Ordinal);
         return t < 0 ? cut : $"{cut[..t]} {cut[(t + 1)..]}";

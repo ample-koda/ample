@@ -148,7 +148,7 @@ keeps its history there: Serendipity says so and does nothing here. Every act is
 | Go here, go to a branch | Puts the files of that branch into the project. A revision where no branch ends gets a new branch. | What to do with work that is not saved, and which branch when several end there. |
 | New branch from here | A new branch at that revision, with or without going there. | The name. |
 | Tag | A locked name on a revision. | The name and, if you like, why. |
-| Make garage the main branch | studio gets a new revision with the files of garage. | Shows what changes first. If garage got another revision in the meantime, it stops and nothing changes. |
+| Make garage the main branch | studio gets a new revision with the files of garage. | Shows what changes first, the checkpoints that only studio has (their work leaves the song; Enter then cancels) and the files that are not saved. If garage got another revision in the meantime, it stops and nothing changes. A dropped garage is refused, and nothing is made when both hold the same files. |
 | Bring back | Undoes the drop of a branch. | Nothing. |
 | Drop a branch, move or remove a tag, clean up the history | Dangerous acts. | The dialog below. |
 

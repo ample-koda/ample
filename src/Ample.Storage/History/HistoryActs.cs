@@ -32,7 +32,7 @@ public sealed class DropLineAct(HistoryService history, string line) : Dangerous
             throw new AmpleException("AMP5242", $"You are working on '{line}'. Go to another line first.");
         }
 
-        int own = history.Log(line, 1000).Count(n => !history.Tags().Any(t => t.NodeId == n.NodeId));
+        int own = history.OnlyOn(line).Count;
         return ValueTask.FromResult(new DryRunResult([$"The line '{line}' is archived; nothing is deleted (cleanup is a separate act).", $"{own.ToString(CultureInfo.InvariantCulture)} node(s) are only reachable from it and become cleanup candidates."], "Nothing is lost by dropping; make a backup before the later cleanup."));
     }
 

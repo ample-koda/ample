@@ -163,6 +163,15 @@ fixed only from this release on.
   while a tooltip was open, seen under Wine.
 - A control lane that is chosen in the arrangement stays chosen when the song
   changes.
+- Checkpoint and tag, and a new branch, use the newest checkpoint. A tag could
+  land on the one before it.
+- Before garage becomes the main branch, the Windows Studio and `ample history promote`
+  name the checkpoints that only studio has, because their work leaves the song.
+  Enter then cancels in the Studio. The Studio also names the files of garage
+  that are not saved.
+- When garage and studio hold the same files, making garage the main branch adds
+  no empty checkpoint, and a branch that was dropped is refused.
+- The history shows times in the time of your computer.
 
 ## 0.3.2 (24 December 2026)
 

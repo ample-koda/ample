@@ -119,6 +119,23 @@ public sealed class HistoryViewsTests
         Assert.Contains("id: g", view.Facts);
     });
 
+    [Fact]
+    public void The_name_of_a_branch_stands_beside_its_dots_in_a_high_window() => Check((_, host) =>
+    {
+        HistoryGraphView view = new(host);
+        Shown(view);
+        Window.GetWindow(view).Height = 900;
+        view.Show(Model);
+        view.UpdateLayout();
+        foreach (string lane in view.Shown.Select(s => s.Branch!).Distinct())
+        {
+            TextBlock name = All<TextBlock>(view).First(t => t.Text == lane && t.ToolTip is string);
+            RevisionCell cell = All<RevisionCell>(view).First(c => c.Slot?.Branch == lane);
+            double dot = cell.TranslatePoint(new Point(0, RevisionCell.Top + (cell.Slot!.Lane * RevisionCell.LaneHeight)), view).Y;
+            Assert.InRange(name.TranslatePoint(new Point(0, name.ActualHeight / 2), view).Y - dot, -12, 12);
+        }
+    });
+
     [Theory]
     [InlineData("n30")]
     [InlineData("n59")]   // the last one has room of its own
@@ -413,6 +430,10 @@ public sealed class HistoryViewsTests
             asked.Add($"fork {nodeId} {andGo}");
             return Task.FromResult(true);
         }
+
+        public Task<bool> ForkHereAsync() => throw new InvalidOperationException("no view asks for it");
+
+        public Task TagHereAsync() => throw new InvalidOperationException("no view asks for it");
 
         public Task TagAsync(string nodeId) => Note("tag " + nodeId);
 

@@ -112,6 +112,11 @@ internal static class HistoryCliCommands
             }
 
             output.WriteLine($"{changes.Count.ToString(CultureInfo.InvariantCulture)} change(s) if {p.GetValue(source)} replaces {p.GetValue(to)}.");
+            foreach (NodeInfo own in changes.Count == 0 ? [] : h.OnlyOnPromoted(p.GetValue(source)!, p.GetValue(to)!))
+            {
+                output.WriteLine($"  only on {p.GetValue(to)}: {Short(own.NodeId)} {own.Message}");
+            }
+
             if (p.GetValue(yes))
             {
                 NodeInfo n = await h.PromoteAsync(p.GetValue(source)!, p.GetValue(to)!, cancellationToken: t);

@@ -230,7 +230,7 @@ public sealed class HistoryFlows(IHistoryStore store, IHistoryDesk desk) : IHist
                 if (desk.AskBranch(target.Names) is { } picked) await GoAsync(picked);
                 return;
             default:
-                if (await ForkAsync(nodeId, true)) desk.Say("A new branch was made here and you are on it.");
+                if (await ForkAsync(_ => nodeId, true)) desk.Say("A new branch was made here and you are on it.");
                 return;
         }
     });
@@ -239,12 +239,25 @@ public sealed class HistoryFlows(IHistoryStore store, IHistoryDesk desk) : IHist
     public Task GoToLineAsync(string line) => RunAsync(() => GoAsync(line));
 
     /// <inheritdoc/>
-    public async Task<bool> ForkFromAsync(string nodeId, bool andGo)
+    public Task<bool> ForkFromAsync(string nodeId, bool andGo) => ForkAtAsync(_ => nodeId, andGo);
+
+    /// <inheritdoc/>
+    public Task<bool> ForkHereAsync() => ForkAtAsync(NewestHere, true);
+
+    // the newest revision of the open branch comes from the history as it is now: what a view shows can be from before the last checkpoint
+    private string? NewestHere(HistorySnapshot history)
+    {
+        string? head = history.Lines.FirstOrDefault(l => l.Name == history.Current)?.Head;
+        if (head is null) desk.Say("There is no history yet: make a checkpoint first.");
+        return head;
+    }
+
+    private async Task<bool> ForkAtAsync(Func<HistorySnapshot, string?> at, bool andGo)
     {
         bool made = false;
         Func<Task> fork = async () =>
         {
-            made = await ForkAsync(nodeId, andGo);
+            made = await ForkAsync(at, andGo);
             if (made) desk.Say(andGo ? "A new branch was made here and you are on it." : "The new branch was made. You are still where you were.");
         };
         await (andGo ? RunAsync(fork) : WriteAsync(fork));
@@ -252,9 +265,15 @@ public sealed class HistoryFlows(IHistoryStore store, IHistoryDesk desk) : IHist
     }
 
     /// <inheritdoc/>
-    public Task TagAsync(string nodeId) => WriteAsync(async () =>
+    public Task TagAsync(string nodeId) => TagAtAsync(_ => nodeId);
+
+    /// <inheritdoc/>
+    public Task TagHereAsync() => TagAtAsync(NewestHere);
+
+    private Task TagAtAsync(Func<HistorySnapshot, string?> at) => WriteAsync(async () =>
     {
         HistorySnapshot history = await store.ReadHistoryAsync();
+        if (at(history) is not { } nodeId) return;
         NodeInfo? node = history.Nodes.FirstOrDefault(n => n.NodeId == nodeId);
         string shown = node is null ? HistoryModel.ShortId(nodeId) : $"{HistoryModel.ShortId(nodeId)} \"{node.Message}\"";
         if (desk.AskTag(shown, [.. history.Tags.Select(t => t.Name)]) is not { } tag || !desk.Current) return;
@@ -281,7 +300,13 @@ public sealed class HistoryFlows(IHistoryStore store, IHistoryDesk desk) : IHist
     public Task PromoteAsync() => WriteAsync(async () =>
     {
         PromotePreview preview = await store.PreviewPromoteAsync();
-        if (!desk.AskPromote(preview) || !desk.Current) return;
+        if (preview.Changes.Count == 0)
+        {
+            desk.Say("garage and studio hold the same files already.");
+            return;
+        }
+
+        if (!desk.AskPromote(preview with { Unsaved = [.. desk.Unsaved().Select(u => u.Path)] }) || !desk.Current) return;
         // the revision that was shown is the one that is promoted
         if (preview.Current != "studio")
         {
@@ -421,9 +446,10 @@ public sealed class HistoryFlows(IHistoryStore store, IHistoryDesk desk) : IHist
         foreach (RecoveryDraft draft in left.Drafts) desk.DiscardDraft(draft);
     }
 
-    private async Task<bool> ForkAsync(string nodeId, bool andGo)
+    private async Task<bool> ForkAsync(Func<HistorySnapshot, string?> at, bool andGo)
     {
         HistorySnapshot history = await store.ReadHistoryAsync();
+        if (at(history) is not { } nodeId) return false;
         string? name = desk.AskFork(HistoryNames.NextBranch(history.Lines), [.. history.Lines.Select(l => l.Name)]);
         if (name is null || !desk.Current) return false;
         // a plain fork leaves the open work alone; going to the new branch deals with it, before the branch is made (a cancel then leaves nothing behind)

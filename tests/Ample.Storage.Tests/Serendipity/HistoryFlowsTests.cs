@@ -249,10 +249,34 @@ public sealed class HistoryFlowsTests
         desk.Open.Add("song.amplet");
         await flows.PromoteAsync();
         Assert.Equal(["ask promote g2", "busy", "promote g2", "free", "say studio is now what garage was."], log);
+        Assert.Equal(["song.amplet"], desk.Promoted!.Unsaved);
         log.Clear();
         desk.Promote = false;
         await flows.PromoteAsync();
         Assert.Equal(["ask promote g2"], log);
+    }
+
+    [Fact]
+    public async Task A_promote_of_the_same_files_asks_nothing_and_makes_nothing()
+    {
+        store.Changes = [];
+        await flows.PromoteAsync();
+        Assert.Equal(["say garage and studio hold the same files already."], log);
+    }
+
+    [Fact]
+    public async Task A_tag_or_a_branch_from_here_starts_at_the_newest_revision_of_the_open_branch()
+    {
+        await flows.TagHereAsync();
+        Assert.Equal(["ask tag g2 \"second\"", "tag v2 g2 (why not)", "say Tagged v2."], log);
+        log.Clear();
+        store.Current = "studio";   // the branch is read when it is asked for, not remembered
+        Assert.True(await flows.ForkHereAsync());
+        Assert.Contains("fork new s1", log);
+        log.Clear();
+        store.Current = "nowhere";
+        await flows.TagHereAsync();
+        Assert.Equal(["say There is no history yet: make a checkpoint first."], log);
     }
 
     [Fact]
@@ -410,7 +434,9 @@ public sealed class HistoryFlowsTests
 
         public Task TagAsync(string name, string reference, string reason, CancellationToken cancellationToken = default) => Done($"tag {name} {reference} ({reason})");
 
-        public Task<PromotePreview> PreviewPromoteAsync(CancellationToken cancellationToken = default) => Task.FromResult(new PromotePreview("g2", Current, false, []));
+        public Task<PromotePreview> PreviewPromoteAsync(CancellationToken cancellationToken = default) => Task.FromResult(new PromotePreview("g2", Current, false, Changes));
+
+        public IReadOnlyList<FileChange> Changes { get; set; } = [new("song.amplet", "changed")];
 
         public Task<NodeInfo> PromoteAsync(string expectedHead, CancellationToken cancellationToken = default)
         {
@@ -545,7 +571,13 @@ public sealed class HistoryFlowsTests
 
         public string? AskTagTarget(HistoryTag tag, HistorySnapshot history) => Ask("tag target " + tag.Name, "s1");
 
-        public bool AskPromote(PromotePreview preview) => Ask("promote " + preview.Head, Promote);
+        public bool AskPromote(PromotePreview preview)
+        {
+            Promoted = preview;
+            return Ask("promote " + preview.Head, Promote);
+        }
+
+        public PromotePreview? Promoted { get; private set; }
 
         public Task<bool> DangerAsync(DangerRequest request)
         {

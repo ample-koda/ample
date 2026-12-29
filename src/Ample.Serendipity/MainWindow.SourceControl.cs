@@ -335,9 +335,7 @@ public partial class MainWindow
         try
         {
             if (!await HistoryActs.CheckpointWithAsync(message)) return false;
-            if (!tag) return true;
-            await RefreshHistoryAsync();
-            if (historyModel?.HereId is { } here) await HistoryActs.TagAsync(here);
+            if (tag) await HistoryActs.TagHereAsync();
             return true;
         }
         catch (Exception ex) when (ex is AmpleException or IOException or UnauthorizedAccessException or InvalidOperationException or InvalidDataException or TimeoutException)

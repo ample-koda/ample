@@ -36,6 +36,14 @@ public interface IHistoryActions
     /// <returns>When it is done or given up.</returns>
     Task TagAsync(string nodeId);
 
+    /// <summary>Asks for a name and makes a branch at the newest revision of the branch that is open, and goes there.</summary>
+    /// <returns>True when the branch was made and gone to.</returns>
+    Task<bool> ForkHereAsync();
+
+    /// <summary>Asks for a name and tags the newest revision of the branch that is open.</summary>
+    /// <returns>When it is done or given up.</returns>
+    Task TagHereAsync();
+
     /// <summary>Asks where a tag goes and moves it (a dangerous act).</summary>
     /// <param name="tag">The tag.</param>
     /// <returns>When it is done or given up.</returns>

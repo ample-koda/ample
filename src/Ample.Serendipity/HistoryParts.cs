@@ -168,6 +168,7 @@ public sealed class RevisionCell : HistoryDrawing
         cell.SetValue(HeightProperty, row ? RowHeight : Top + (lanes * LaneHeight));
         if (!row)
         {
+            cell.SetValue(VerticalAlignmentProperty, VerticalAlignment.Top);   // the names of the branches beside the graph count from the top too
             DataTemplate place = new() { VisualTree = cell };
             DataTrigger last = new() { Binding = new Binding(nameof(GraphSlot.Last)), Value = true };
             last.Setters.Add(new Setter(WidthProperty, Step + End, "Cell"));

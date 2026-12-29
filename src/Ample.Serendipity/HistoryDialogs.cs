@@ -58,14 +58,14 @@ public class HistoryDialog : Window
         return field;
     }
 
-    // the answers in order; the last one is Cancel. check refuses an answer and says why
-    private protected void Answers(IReadOnlyList<string> texts, Func<string?>? check = null)
+    // the answers in order; the last one is Cancel. check refuses an answer and says why; Enter gives the first one, or Cancel when that is asked for
+    private protected void Answers(IReadOnlyList<string> texts, Func<string?>? check = null, bool enterCancels = false)
     {
         for (int i = 0; i < texts.Count; i++)
         {
             int index = i;
             bool last = i == texts.Count - 1;
-            Button button = new() { Content = texts[i], Padding = new Thickness(14, 4, 14, 4), Margin = new Thickness(8, 0, 0, 0), IsDefault = i == 0, IsCancel = last };
+            Button button = new() { Content = texts[i], Padding = new Thickness(14, 4, 14, 4), Margin = new Thickness(8, 0, 0, 0), IsDefault = enterCancels ? last : i == 0, IsCancel = last };
             AutomationProperties.SetName(button, texts[i]);
             button.Click += (_, _) => Choose(index, last ? null : check);
             buttons.Children.Add(button);
@@ -240,9 +240,20 @@ public sealed class PromoteDialog : HistoryDialog
     {
         ArgumentNullException.ThrowIfNull(preview);
         StackPanel lines = new();
-        foreach (string line in Lines(preview)) lines.Children.Add(new TextBlock { Text = line, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 2) });
+        foreach (string line in Lines(preview).Concat(Lost(preview))) lines.Children.Add(new TextBlock { Text = line, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 2) });
         Add(new ScrollViewer { Content = lines, MaxHeight = 320, VerticalScrollBarVisibility = ScrollBarVisibility.Auto }, "Files that change");
-        Answers(["Make garage the main branch", "Cancel"]);
+        Answers(["Make garage the main branch", "Cancel"], enterCancels: Lost(preview).Count > 0);
+    }
+
+    /// <summary>The work on studio that garage does not have, a heading and one line each; nothing when there is none.</summary>
+    /// <param name="preview">The preview.</param>
+    /// <returns>The lines.</returns>
+    public static IReadOnlyList<string> Lost(PromotePreview preview)
+    {
+        ArgumentNullException.ThrowIfNull(preview);
+        List<string> lost = [.. preview.OnlyOnStudio.Select(name => "• " + name)];
+        if (preview.Current == "studio" && preview.Dirty) lost.Insert(0, "• saved changes that are not in a checkpoint yet");
+        return lost.Count == 0 ? [] : ["Only on studio, so it leaves the song (the checkpoints stay in the history):", .. lost];
     }
 
     /// <summary>The files that change, one line each.</summary>
@@ -262,10 +273,10 @@ public sealed class PromoteDialog : HistoryDialog
     private static string Intro(PromotePreview preview)
     {
         ArgumentNullException.ThrowIfNull(preview);
-        string about = $"studio gets a new revision with the files of garage at revision {HistoryModel.ShortId(preview.Head)}. Nothing is lost: the studio of now stays in the history.";
+        string about = $"studio gets a new revision with the files of garage at revision {HistoryModel.ShortId(preview.Head)}. The studio of now stays in the history.";
         return preview.Current == "garage"
             ? about + (preview.Dirty ? " garage has saved changes that are not in a checkpoint yet: they do not go along. Make a checkpoint first to include them." : string.Empty)
-                + " Changes that are not saved do not go along either."
+                + (preview.Unsaved.Count > 0 ? $" Not saved, so not included: {string.Join(", ", preview.Unsaved)}." : string.Empty)
             : about;
     }
 }

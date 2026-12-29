@@ -44,6 +44,12 @@ public partial class MainWindow : IHistoryActions
     Task<bool> IHistoryActions.ForkFromAsync(string nodeId, bool andGo) => Flows?.ForkFromAsync(nodeId, andGo) ?? Task.FromResult(false);
 
     /// <inheritdoc/>
+    Task<bool> IHistoryActions.ForkHereAsync() => Flows?.ForkHereAsync() ?? Task.FromResult(false);
+
+    /// <inheritdoc/>
+    Task IHistoryActions.TagHereAsync() => Flows?.TagHereAsync() ?? Task.CompletedTask;
+
+    /// <inheritdoc/>
     Task IHistoryActions.TagAsync(string nodeId) => Flows?.TagAsync(nodeId) ?? Task.CompletedTask;
 
     /// <inheritdoc/>

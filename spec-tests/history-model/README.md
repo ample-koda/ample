@@ -5,7 +5,7 @@ What the history views draw is worked out twice: in `web/app/history-model.js` (
 
 - `histories.json`: a project history and what follows from it: the order of the lines, the line of every revision, the parent, path and children of
   every line, the revisions of the recent and the advanced view, the choices of Compare, and where "Go here" leads.
-- `texts.json`: the short id, the time, and the songs Look only offers.
+- `texts.json`: the short id, the time in a time zone, and the songs Look only offers.
 - `diff-counts.json`: the added and removed lines of two texts.
 
 Read by `web/lib/test/history-model.test.mjs` and by `HistoryModelTests` (`tests/Ample.Storage.Tests` on every system,

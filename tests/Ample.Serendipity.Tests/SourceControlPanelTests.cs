@@ -11,7 +11,7 @@ namespace Ample.Serendipity.Tests;
 /// <summary>The Source Control panel drawn in a window: the start page while it is off, and what its parts ask of the window while it is on.</summary>
 public sealed class SourceControlPanelTests
 {
-    private static readonly OutlineNode Newest = new("node:12345678abc", null, "bass", "2026-12-22T10:16:00Z", "checkpoint", 1);
+    private static readonly OutlineNode Newest = new("node:12345678abc", null, "bass", "2026-12-22T10:16:00", "checkpoint", 1);
 
     private static readonly SourceControlFacts Facts = new(
         "garage",

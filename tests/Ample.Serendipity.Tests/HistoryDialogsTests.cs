@@ -198,10 +198,22 @@ public sealed class HistoryDialogsTests
             Assert.Contains("• extra.amplet: added", shown);
             Assert.Contains("01234567", shown);
             Assert.Contains("not in a checkpoint yet", shown);
+            Assert.DoesNotContain("Not saved", shown);   // said only when there is something
             Picture(window, "promote");
             Invoke(Named<Button>(window, "Make garage the main branch"));
         }));
         Assert.Equal(["garage and studio hold the same files."], PromoteDialog.Lines(preview with { Changes = [] }));
+        Assert.Empty(PromoteDialog.Lost(preview));
+        Ask(owner => Task.FromResult(new PromoteDialog(preview with { OnlyOnStudio = ["Better snare"], Unsaved = ["song.amplet"] }).Ask(owner)), window =>
+        {
+            Assert.Contains("• Better snare", All<TextBlock>(window).Select(t => t.Text));
+            Assert.Contains(All<TextBlock>(window), t => t.Text.Contains("Not saved, so not included: song.amplet.", StringComparison.Ordinal));
+            Assert.True(Named<Button>(window, "Cancel").IsDefault);   // Enter does not take the work out of the song
+            Assert.False(Named<Button>(window, "Make garage the main branch").IsDefault);
+            Picture(window, "promote-lost");
+            Invoke(Named<Button>(window, "Cancel"));
+        });
+        Assert.Contains("• saved changes that are not in a checkpoint yet", PromoteDialog.Lost(preview with { Current = "studio" }));
     });
 
     // shows a dialog over a small owner, lets the check use it once it is up, and gives what it answered

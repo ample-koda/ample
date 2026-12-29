@@ -283,20 +283,14 @@ public partial class MainWindow
 
     private void CleanHistoryClick(object sender, RoutedEventArgs e) => RunHistory(HistoryActs.CleanupAsync);
 
-    private void NewBranchClick(object sender, RoutedEventArgs e) => FromHere(id => HistoryActs.ForkFromAsync(id, andGo: true));
+    private void NewBranchClick(object sender, RoutedEventArgs e) => FromHere(HistoryActs.ForkHereAsync);
 
-    private void TagHereClick(object sender, RoutedEventArgs e) => FromHere(HistoryActs.TagAsync);
+    private void TagHereClick(object sender, RoutedEventArgs e) => FromHere(HistoryActs.TagHereAsync);
 
     private void LookOnlyClick(object sender, RoutedEventArgs e) => RunHistory(ChooseLookOnlyAsync);
 
     private void ExitPreviewClick(object sender, RoutedEventArgs e) => LeaveLookOnly();
 
     // a new branch or a tag from the menu starts at the newest revision of the branch that is open
-    private void FromHere(Func<string, Task> act) => RunHistory(async () =>
-    {
-        if (NoHistoryHere()) return;
-        await RefreshHistoryAsync();
-        if (historyModel?.HereId is { } here) await act(here);
-        else Say(historyWhy ?? "There is no history yet: make a checkpoint first.");
-    });
+    private void FromHere(Func<Task> act) => RunHistory(() => NoHistoryHere() ? Task.CompletedTask : act());
 }

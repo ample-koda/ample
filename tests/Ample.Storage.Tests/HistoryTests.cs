@@ -1,5 +1,6 @@
 using Ample.Audio.Random;
 using Ample.Core.Abstractions;
+using Ample.Storage.BlackBox;
 using Ample.Storage.History;
 
 namespace Ample.Core.Tests;
@@ -412,6 +413,69 @@ public sealed class HistoryTests
 
         Assert.Equal(promoted.NodeId, r.History.LineOf("studio").Head);
         Assert.Equal("garage v2", (await r.History.PeekAsync("studio"))["song.amplet"]);
+    }
+
+    [Fact]
+    public async Task Promote_names_the_work_that_only_the_replaced_line_has_and_not_what_an_earlier_promote_brought()
+    {
+        using HistoryRig r = await HistoryRig.CreateAsync(("song.amplet", "v1"));
+        r.Write("song.amplet", "garage v2");
+        await r.History.CheckpointAsync("garage work");
+        Assert.Empty(r.History.OnlyOnPromoted());
+        await r.History.PromoteAsync();
+        r.Write("song.amplet", "garage v3");
+        await r.History.CheckpointAsync("more garage work");
+        Assert.Empty(r.History.OnlyOnPromoted());   // studio has a revision of its own (the promote), and no work of its own
+
+        await r.History.GoAsync("studio");
+        r.Write("song.amplet", "better snare");
+        await r.History.CheckpointAsync("better snare");
+        r.Write("song.amplet", "better snare and hat");
+        await r.History.CheckpointAsync("better hat");
+        Assert.Equal(["better hat", "better snare"], r.History.OnlyOnPromoted().Select(n => n.Message));
+
+        await r.History.PromoteAsync();
+        Assert.Empty(r.History.OnlyOnPromoted());
+    }
+
+    [Fact]
+    public async Task Promote_refuses_a_dropped_line_and_makes_nothing_when_both_hold_the_same_files()
+    {
+        using HistoryRig r = await HistoryRig.CreateAsync(("song.amplet", "v1"));
+        string studio = r.History.LineOf("studio").Head;
+        Assert.Equal(studio, (await r.History.PromoteAsync()).NodeId);
+        Assert.Single(r.History.AllNodes());
+
+        r.Write("song.amplet", "v2");
+        await r.History.CheckpointAsync("garage work");
+        await r.History.GoAsync("studio");
+        DropLineAct drop = new(r.History, "garage");
+        await drop.RunAsync(r.Journal, r.Context, "user", drop.Acceptance, "not needed");
+        Assert.Equal("AMP5242", Assert.Throws<AmpleException>(() => r.History.PreviewPromote()).DiagnosticCode);
+        Assert.Equal("AMP5242", (await Assert.ThrowsAsync<AmpleException>(async () => await r.History.PromoteAsync())).DiagnosticCode);
+        Assert.Equal(studio, r.History.LineOf("studio").Head);
+    }
+
+    [Fact]
+    public async Task Dropping_a_line_counts_only_the_revisions_that_nothing_else_reaches()
+    {
+        using HistoryRig r = await HistoryRig.CreateAsync(("song.amplet", "v1"));
+        r.Write("song.amplet", "v2");
+        await r.History.CheckpointAsync("garage work");
+        await r.History.ForkAsync("idea");
+        await r.History.GoAsync("idea");
+        foreach (string text in new[] { "a", "b", "c" })
+        {
+            r.Write("song.amplet", text);
+            await r.History.CheckpointAsync(text);
+        }
+
+        await r.History.GoAsync("garage");
+        DryRunResult plan = await new DropLineAct(r.History, "idea").DryRunAsync(r.Context, CancellationToken.None);
+        Assert.StartsWith("3 ", plan.Impact[1], StringComparison.Ordinal);
+        await r.History.TagAsync("keep", r.History.Log("idea")[1].NodeId, "x");
+        plan = await new DropLineAct(r.History, "idea").DryRunAsync(r.Context, CancellationToken.None);
+        Assert.StartsWith("1 ", plan.Impact[1], StringComparison.Ordinal);   // the tag keeps the two before it
     }
 
     [Fact]

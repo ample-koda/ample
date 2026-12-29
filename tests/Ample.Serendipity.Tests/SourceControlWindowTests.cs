@@ -136,6 +136,27 @@ public sealed class SourceControlWindowTests
     });
 
     [Fact]
+    public void Checkpoint_and_tag_tags_the_checkpoint_it_made() => Check(rig =>
+    {
+        // another view reads the history again while the checkpoint is being tagged: what the window knows is then from before the checkpoint
+        rig.Session.HistoryChanged += () => rig.Window.Dispatcher.BeginInvoke(() => rig.Window.ShowBranches(), System.Windows.Threading.DispatcherPriority.Background);
+        for (int i = 1; i <= 3; i++)
+        {
+            rig.Song.RestoreText(Edited + "// " + i, "typed");
+            string name = "t" + i;
+            rig.Expect("Tag a revision", d =>
+            {
+                DialogParts.All<TextBox>(d).First(b => System.Windows.Automation.AutomationProperties.GetName(b) == "Tag name").Text = name;
+                Answer(d, "Tag it");
+            });
+            Assert.True(Do(rig.Window.SourceControlView.Host!.Checkpoint("step " + i, true)));
+            HistorySnapshot now = Do(Task.Run(() => rig.Session.ReadHistoryAsync()));
+            string tagged = now.Tags.Single(t => t.Name == name).NodeId;
+            Assert.Equal("step " + i, now.Nodes.Single(n => n.NodeId == tagged).Message);
+        }
+    });
+
+    [Fact]
     public void The_line_about_it_comes_at_every_opening_until_it_is_clicked_away() => Check(
         rig =>
         {

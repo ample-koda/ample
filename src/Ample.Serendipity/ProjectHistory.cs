@@ -27,7 +27,14 @@ public sealed record HistoryTag(string Name, string NodeId, string Reason);
 /// <param name="Current">The branch that is open.</param>
 /// <param name="Dirty">Whether the files on the disk differ from the newest revision of the open branch.</param>
 /// <param name="Changes">The files that differ, seen from studio.</param>
-public sealed record PromotePreview(string Head, string Current, bool Dirty, IReadOnlyList<FileChange> Changes);
+public sealed record PromotePreview(string Head, string Current, bool Dirty, IReadOnlyList<FileChange> Changes)
+{
+    /// <summary>Gets the names of the checkpoints on studio whose work garage does not have, newest first: it leaves the song.</summary>
+    public IReadOnlyList<string> OnlyOnStudio { get; init; } = [];
+
+    /// <summary>Gets the files with changes that are not saved: those do not go along.</summary>
+    public IReadOnlyList<string> Unsaved { get; init; } = [];
+}
 
 /// <summary>Which dangerous act of the history is asked for.</summary>
 /// <param name="Kind">The act.</param>
@@ -249,7 +256,10 @@ public sealed class ProjectHistory(IFileSystem fs, IClock clock, string root, Fu
         async history =>
         {
             bool dirty = await history.IsDirtyAsync(cancellationToken).ConfigureAwait(false);
-            return new PromotePreview(history.LineOf("garage").Head, history.CurrentLine, dirty, history.PreviewPromote());
+            return new PromotePreview(history.LineOf("garage").Head, history.CurrentLine, dirty, history.PreviewPromote())
+            {
+                OnlyOnStudio = [.. history.OnlyOnPromoted().Select(n => n.Message)],
+            };
         },
         null,
         cancellationToken);

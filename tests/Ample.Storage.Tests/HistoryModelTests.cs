@@ -64,7 +64,11 @@ public sealed class HistoryModelTests
         foreach (JsonElement x in texts.GetProperty("shortId").EnumerateArray())
             Assert.Equal(x.GetProperty("text").GetString(), HistoryModel.ShortId(x.GetProperty("id").GetString()));
         foreach (JsonElement x in texts.GetProperty("time").EnumerateArray())
-            Assert.Equal(x.GetProperty("text").GetString(), HistoryModel.TimeText(x.GetProperty("at").GetString()));
+        {
+            TimeZoneInfo zone = TimeZoneInfo.FindSystemTimeZoneById(x.TryGetProperty("zone", out JsonElement named) ? named.GetString()! : "UTC");
+            Assert.Equal(x.GetProperty("text").GetString(), HistoryModel.TimeText(x.GetProperty("at").GetString(), zone));
+        }
+
         foreach (JsonElement x in texts.GetProperty("peekSongs").EnumerateArray())
             Assert.Equal(Strings(x.GetProperty("songs")), HistoryModel.PeekSongs(Strings(x.GetProperty("paths")), x.GetProperty("current").GetString()));
         Assert.Empty(HistoryModel.PeekSongs(null, "x.amplet"));

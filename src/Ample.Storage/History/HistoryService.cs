@@ -337,12 +337,7 @@ public sealed class HistoryService
     /// <summary>Switches the working files to a line. Unsaved work is checkpointed first (kind <c>auto</c>), so switching never loses anything.</summary>
     public async ValueTask GoAsync(string line, CancellationToken cancellationToken = default)
     {
-        LineInfo target = LineOf(line);
-        if (target.Archived)
-        {
-            throw new AmpleException("AMP5242", $"The line '{line}' is dropped. Restore it first.");
-        }
-
+        LineInfo target = ActiveLine(line);
         Places(Node(target.Head).Files);   // refused before anything is saved or written
         if (await IsDirtyAsync(cancellationToken).ConfigureAwait(false))
         {
@@ -418,19 +413,57 @@ public sealed class HistoryService
     }
 
     /// <summary>Shows what promoting one line into another would change.</summary>
-    public IReadOnlyList<FileChange> PreviewPromote(string from = "garage", string to = "studio") => Diff(to, from);
+    public IReadOnlyList<FileChange> PreviewPromote(string from = "garage", string to = "studio")
+    {
+        LineInfo source = ActiveLine(from), target = ActiveLine(to);
+        return Differences(Node(target.Head).Files, Node(source.Head).Files);
+    }
 
-    /// <summary>Makes the head of <paramref name="from"/> the new head of <paramref name="to"/> (default garage into studio). The old head stays in the history. Promote is replace-with-preview, not a merge.</summary>
+    /// <summary>
+    /// Lists the revisions of <paramref name="to"/> whose work is not in <paramref name="from"/>, newest first: promoting takes it out of the working version. The list
+    /// ends at a state that <paramref name="from"/> has had itself, so what an earlier promote brought over does not count.
+    /// </summary>
+    /// <param name="from">The line that is promoted.</param>
+    /// <param name="to">The line that is replaced.</param>
+    /// <returns>The revisions.</returns>
+    public IReadOnlyList<NodeInfo> OnlyOnPromoted(string from = "garage", string to = "studio")
+    {
+        LineInfo source = LineOf(from), target = LineOf(to);
+        Dictionary<string, NodeInfo> all = AllNodes().ToDictionary(n => n.NodeId, StringComparer.Ordinal);
+        HashSet<string> known = [.. Up(all, source.Head).Select(StateOf)];
+        return [.. Up(all, target.Head).TakeWhile(n => !known.Contains(StateOf(n)))];
+    }
+
+    // a revision and the ones before it, newest first; a damaged history (a parent that is gone, or that is one of its own children) ends the walk
+    private static IEnumerable<NodeInfo> Up(Dictionary<string, NodeInfo> all, string head)
+    {
+        HashSet<string> seen = new(StringComparer.Ordinal);
+        for (string? id = head; id is not null && seen.Add(id) && all.TryGetValue(id, out NodeInfo? node); id = node.ParentId) yield return node;
+    }
+
+    // the files of a revision as one text: two revisions with the same files are the same state
+    private static string StateOf(NodeInfo n) => string.Join('\n', n.Files.OrderBy(f => f.Key, StringComparer.Ordinal).Select(f => f.Key + "=" + f.Value));
+
+    private LineInfo ActiveLine(string name)
+    {
+        LineInfo line = LineOf(name);
+        return line.Archived ? throw new AmpleException("AMP5242", $"The line '{name}' is dropped. Restore it first.") : line;
+    }
+
+    /// <summary>
+    /// Makes the head of <paramref name="from"/> the new head of <paramref name="to"/> (default garage into studio). The old head stays in the history. Promote is
+    /// replace-with-preview, not a merge. When both hold the same files nothing is made and the head of <paramref name="to"/> comes back.
+    /// </summary>
     public async ValueTask<NodeInfo> PromoteAsync(string from = "garage", string to = "studio", string? expectedHead = null, CancellationToken cancellationToken = default)
     {
-        LineInfo source = LineOf(from);
-        LineOf(to);
+        LineInfo source = ActiveLine(from), target = ActiveLine(to);
         // what was shown in the preview is what is promoted: a revision that arrived on the branch meanwhile makes the person look again (issue 152)
         if (expectedHead is { Length: > 0 } && !string.Equals(source.Head, expectedHead, StringComparison.Ordinal))
         {
             throw new AmpleException("AMP5244", $"The branch {from} has a newer revision than the one that was shown. Look at the preview again, then make it the main branch.");
         }
 
+        if (PreviewPromote(from, to).Count == 0) return Node(target.Head);
         Quality.QualityService.Enforce(root, bank, clock, "promote");
         if (CurrentLine == to) Places(Node(source.Head).Files);   // refused before the head of the line moves
         if (CurrentLine == to && await IsDirtyAsync(cancellationToken).ConfigureAwait(false))
@@ -614,10 +647,19 @@ public sealed class HistoryService
     /// <summary>Gets a line by name.</summary>
     public LineInfo LineOf(string name) => Lines().FirstOrDefault(l => l.Name == name) ?? throw new AmpleException("AMP5243", $"There is no line '{name}'.");
 
-    private HashSet<string> ReachableNodes()
+    /// <summary>Lists the revisions that only this line reaches: no other active line and no tag does.</summary>
+    /// <param name="line">The line.</param>
+    /// <returns>The revisions, newest first.</returns>
+    internal IReadOnlyList<NodeInfo> OnlyOn(string line)
+    {
+        HashSet<string> others = ReachableNodes(line);
+        return [.. Up(AllNodes().ToDictionary(n => n.NodeId, StringComparer.Ordinal), LineOf(line).Head).TakeWhile(n => !others.Contains(n.NodeId))];
+    }
+
+    private HashSet<string> ReachableNodes(string? without = null)
     {
         HashSet<string> seen = [];
-        Queue<string> todo = new([.. Lines().Where(l => !l.Archived).Select(l => l.Head), .. Tags().Select(t => t.NodeId)]);
+        Queue<string> todo = new([.. Lines().Where(l => !l.Archived && l.Name != without).Select(l => l.Head), .. Tags().Select(t => t.NodeId)]);
         while (todo.Count > 0)
         {
             string id = todo.Dequeue();

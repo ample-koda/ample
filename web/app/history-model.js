@@ -62,7 +62,14 @@ export function lineChildren(m, name, withArchived) {
 }
 
 export const shortId = (id) => (id ? id.replace(/^node:/, '').slice(0, 8) : '-');
-export const fmtTime = (t) => (t ? String(t).slice(0, 16).replace('T', ' ') : '-');
+/** A time of the history (UTC) in the time of this computer, cut to minutes; a text that is no time is cut only. */
+export function fmtTime(t) {
+  if (!t) return '-';
+  const at = String(t).includes('T') ? new Date(t) : null;
+  if (!at || Number.isNaN(at.getTime())) return String(t).slice(0, 16).replace('T', ' ');
+  const two = (n) => String(n).padStart(2, '0');
+  return `${at.getFullYear()}-${two(at.getMonth() + 1)}-${two(at.getDate())} ${two(at.getHours())}:${two(at.getMinutes())}`;
+}
 
 /** Recent compare choices plus any older revision supplied by the action that opened Compare. */
 /** A reference the way the server wants it when a line and a tag may share a name: line:NAME or tag:NAME. A revision id stays as it is. */
