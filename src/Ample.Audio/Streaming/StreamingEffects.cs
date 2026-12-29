@@ -585,7 +585,7 @@ public static partial class StreamingEffects
                     string[] names = ["time", "feedback"];
                     if (names.Any(n => Automation.Is(T(n)))) return null;
                     int length = Math.Max(1, Ample.Language.Fine.Samples(Math.Clamp(Ample.Language.Decibels.Hundredths(T("time"), 25000), 100, 200000), sampleRate));
-                    double cycles = AudioEffects.FilterLfoCycles(AudioEffects.DelaySync(T("sync")).Note);
+                    double cycles = AudioEffects.DelayCycles(AudioEffects.DelaySync(T("sync")).Note);
                     if (cycles > 0)
                     {
                         // on the beat (W58): a whole number of samples of the bar at the song's rate, as the engine (exact when the device plays at that rate)

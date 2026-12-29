@@ -9,14 +9,14 @@ public sealed class DelaySyncTests
 {
     private const int Bar = 88200;   // a bar at 120 BPM and 44100 Hz
 
-    private static async Task<StereoBuffer> RenderAsync(string delayLines, string meter = "")
+    private static async Task<StereoBuffer> RenderAsync(string delayLines, string meter = "", int ample = 1)
     {
         using EngineRig rig = await EngineRig.CreateAsync();
         Directory.CreateDirectory(Path.Combine(rig.ProjectRoot, "samples"));
         File.WriteAllBytes(Path.Combine(rig.ProjectRoot, "samples", "kick.wav"), Wav.Encode(new short[] { 30000, 20000, 10000 }, 44100));
         Directory.CreateDirectory(Path.Combine(rig.ProjectRoot, "sequences"));
         File.WriteAllText(Path.Combine(rig.ProjectRoot, "sequences", "a.seq"), "sequencer 1\nchannel kick drum sample=samples/kick.wav vol=0\npattern p bars=1\n  kick x...............\nplaylist\n  clip p track=1 at=1 for=1\n");
-        string song = "composition \"s\" { ample 1  tempo 120" + meter + "  master-seed 1 }\n"
+        string song = $"composition \"s\" {{ ample {ample}  tempo 120" + meter + "  master-seed 1 }\n"
             + "sequencer sq at 1 for 1 {\n  file sequences/a.seq\n}\ndelay d {\n" + delayLines + "  from sq.audio -> audio\n}\n";
         BuildReport report = await rig.Engine.BuildAsync(EngineRig.Parse(song));
         TakeRecord take = rig.Bank.GetTake(report.Blocks.Single(b => b.Block == "d").TakeId!);
@@ -25,6 +25,9 @@ public sealed class DelaySyncTests
         data.CopyTo(ms);
         return StereoWav.Decode(ms.ToArray()).Buffer;
     }
+
+    // the sound itself is the first three samples
+    private static int FirstEcho(StereoBuffer heard) => Enumerable.Range(100, heard.Left.Length - 100).First(i => heard.Left[i] != 0);
 
     [Fact]
     public async Task Sync_puts_the_echo_one_note_value_after_the_sound()
@@ -47,6 +50,26 @@ public sealed class DelaySyncTests
     {
         StereoBuffer echoed = await RenderAsync("  sync 1/8t\n  feedback 0 %\n  mix 100 %\n");
         Assert.NotEqual(0, echoed.Left[Bar / 12]);
+    }
+
+    [Theory]
+    [InlineData("1/2d", 66150)]   // three quarter notes of 22050 samples
+    [InlineData("1/4d", 33075)]
+    [InlineData("1/8d", 16538)]   // 16537.5
+    [InlineData("1/16d", 8269)]   // 8268.75
+    [InlineData("1/8d step", 16538)]
+    public async Task A_dotted_note_is_one_and_a_half_times_as_long(string sync, int samples)
+    {
+        StereoBuffer echoed = await RenderAsync($"  sync {sync}\n  feedback 0 %\n  mix 100 %\n", ample: 4);
+        Assert.Equal(samples, FirstEcho(echoed));
+    }
+
+    // ample 1 read a word it did not know as off, and still does
+    [Fact]
+    public async Task In_an_ample_1_song_a_dotted_note_plays_the_time_as_before()
+    {
+        StereoBuffer echoed = await RenderAsync("  time 250 ms\n  sync 1/8d\n  feedback 0 %\n  mix 100 %\n");
+        Assert.Equal(11025, FirstEcho(echoed));
     }
 
     [Fact]

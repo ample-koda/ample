@@ -491,6 +491,12 @@ public static class AmpleVersions
             + "the step writes " + SfzKeys.Parameter + " " + SfzKeys.Legacy + " into every block that plays a file with such an offset",
             SfzKeys.Word.Types,
             SfzKeys.Word.KeepLegacy) { Song = SfzKeys.Word.KeepLegacy, Choice = true, Key = "SfzKeys.ControlFrom", InText = SfzKeys.MayBeIn },
+        new UpgradeStep(
+            3,
+            "A pulse of a synth that is not 50 % wide lies around zero in ample 4; in ample 3 its offset gave every note a low thump at its start and end: "
+            + "the step writes " + PulseOffset.Parameter + " " + PulseOffset.Legacy + " into every such block",
+            PulseOffset.Word.Types,
+            PulseOffset.Word.KeepLegacy) { Song = PulseOffset.Word.KeepLegacy, Choice = true, Key = "PulseOffset.NoneFrom", InText = PulseOffset.Word.MayBeIn },
     ];
 
     // a melody line with a | that is not the pipe of a note pipeline (|>)

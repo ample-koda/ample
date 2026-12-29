@@ -6,7 +6,7 @@ import { blockSectionsAsRead as blockSections } from './synth-editing.mjs';
 import { readSynthPatch } from './voice-synth-patch.mjs';
 import { mathOf } from './sample-math.mjs';
 import { songVersionOf } from './statements.mjs';
-import { freePhaseBar } from './sound-words.mjs';
+import { freePhaseBar, pulseIsCentred } from './sound-words.mjs';
 import { voiceVersion } from './drum-grid.mjs';
 import { blockParameters } from './clientside-sampler-two.mjs';
 import { renderSynth, mixSynthChains } from './voice-synth.mjs';
@@ -115,7 +115,8 @@ function renderRange({ lines, header, block, specs, notes, rate, firstBar, bars,
   const sections = blockSections(lines, header);
   // the block's maths (#2515): the voice, its filters and its wavetables
   const maths = mathOf(blockParameters(lines, header), voiceVersion('synth', sections, songVersionOf(lines)));
-  const { patch, files } = readSynthPatch(block, sections, specs, rate, gainDb, false, maths);
+  const centred = pulseIsCentred(blockParameters(lines, header), songVersionOf(lines));
+  const { patch, files } = readSynthPatch(block, sections, specs, rate, gainDb, false, maths, centred);
   // the wavetables and samples the patch names come from the caller (previewSynth2 loads them); without them the caller keeps the built take
   const loaded = synthFileNames(files).length ? loadedSynthFiles(files, given, block, maths) : { tables: null, samples: null, operatorSamples: null, tuning: null };
   // a curve on the cutoff or the resonance of a filter is read over the song (twin of CurveReader.PerSample)

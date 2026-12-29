@@ -92,7 +92,9 @@ midi-clip m at 1 for 2 {
     |> transpose(+7.5)
     |> humanize(timing=20, velocity=300, seed=stable("melody"))
 }
-gm m-play at 1 for 4 { from m.notes -> notes }
+gm m-play at 1 for 4 {
+  from m.notes -> notes
+}
 
 # after: five precise diagnostics at the exact ranges, each with a fix
 #  walk(123 ...)           AMP2044  123 is not a PitchClass (C, C#, Db ... B)              fix: C, D, E ...
@@ -109,7 +111,9 @@ midi-clip m at 1 for auto {
     |> transpose(+7st)
     |> humanize(timing=20ms, velocity=8, seed=stable("melody"))
 }
-gm m-play at 1 for auto { from m.notes -> notes }
+gm m-play at 1 for auto {
+  from m.notes -> notes
+}
 ```
 
 ```

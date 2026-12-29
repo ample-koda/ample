@@ -43,7 +43,7 @@ public static partial class StreamingEffects
     private static ClockedDelayStream? ClockedDelay(string sync, int feedback, int mix, LiveCurve? mixes, int channels, StreamTiming timing)
     {
         (string note, bool step) = AudioEffects.DelaySync(sync);
-        double cycles = AudioEffects.FilterLfoCycles(note);
+        double cycles = AudioEffects.DelayCycles(note);
         return timing.Span is { } span && cycles > 0
             ? new ClockedDelayStream(new SyncedDelay(span.Clock, 4 / cycles, step, timing.SongRate, double.PositiveInfinity), feedback, mix, channels)
             {

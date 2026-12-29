@@ -29,7 +29,7 @@ internal sealed partial class SynthRenderer
     {
         double gainDb = Decibels.Hundredths(text("gain"), -600) / 100.0;
         SynthPatch patch = SynthPatchReader.Read(r.Block.Name, r.Block.Sections, r.Template.Sections, rate, gainDb, out SynthPatchReader.Files files, SampleMath.Of(r),
-            allowFollow: r.Inputs.ContainsKey("key"));
+            allowFollow: r.Inputs.ContainsKey("key"), centredPulse: !PulseOffset.Word.IsLegacy(r.Block));
         patch = patch with { Tuning = VoiceTuning.Load(r.ProjectRoot, r.Block.Name, patch.TuningFile, patch.TuningRoot) };
         if (r.Span is not null) patch = patch with { Lfos = RenderClock.OnClock(patch.Lfos, r.Span, r.FreeOnSong) };
         (List<SynthNote> voices, Dictionary<int, List<(int Start, int End, int Pitch)>> slidePaths) = VoicesOf(

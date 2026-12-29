@@ -339,6 +339,18 @@ public static class SoundChanges
         new("FreePhase.Legacy", 4, SoundChangeKind.Kept,
             "free-phase ample-legacy-v0.3.2 keeps the count from the first bar of the block, as in ample 3.",
             "The word the migration writes for a block that keeps its old sound."),
+        new("PulseOffset.NoneFrom", 4, SoundChangeKind.Choice,
+            "A pulse of a synth (wave pulse) that is not 50 % wide lies around zero, so its notes begin and end without a low thump. Its peaks are up to 6 dB "
+            + "higher at the same loudness (4 dB at 22 %), so a limiter, a compressor or a distortion after it can do more. "
+            + "In ample 3 the wave had an offset that grew as the pulse got narrower or wider.",
+            "The offset was never taken off; a dc-block in the voice only made the thump shorter.")
+        {
+            Find = doc => WordHits(doc, PulseOffset.Word, false, "It has a pulse that is not 50 % wide: ample 4 takes its offset off, and with it the low thump of every note. Its peaks get higher."),
+            Headline = "a pulse has no low thump at the start and end of a note",
+        },
+        new("PulseOffset.Legacy", 4, SoundChangeKind.Kept,
+            "pulse-offset ample-legacy-v0.3.2 keeps the offset of ample 3 for one synth.",
+            "The word the migration writes for a block that keeps its old sound."),
         new("ClapRender.OfflineFrom", 4, SoundChangeKind.Choice,
             "A build tells a CLAP plugin that it renders. A plugin that knows this may take the time for a better sound, so it can sound a little different from ample 3 and from live play.",
             "The host of ample 3 told a CLAP plugin nothing, so it worked as if it played live.")

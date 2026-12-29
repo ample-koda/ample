@@ -156,7 +156,7 @@ docs/examples/sfz-feature-showcase/afterglow.amplet	753166FD59AE7B7D
 docs/examples/sfz-feature-showcase/hats-dont-lie.amplet	147C788A0EF5F7A1
 docs/examples/sfz-feature-showcase/overdrive-bends.amplet	BFADFAC4D53AA3B7
 docs/examples/sfz-feature-showcase/wobble-and-wood.amplet	F1D47BFDEB0BB412
-docs/examples/synth-2/song.amplet	BDAD8764D882F1DE
+docs/examples/synth-2/song.amplet	D78BCAFEE6D3802F
 docs/examples/waveshaper/song.amplet	06C9422A8C12F0BD
 parity/demos/PAR-COMP-0049/built-in-voice-components-check/demo.amplet	7886BB69E1E5B3A7
 parity/demos/PAR-COMP-0049/built-in-voice-components/demo.amplet	7886BB69E1E5B3A7
@@ -253,6 +253,7 @@ parity/site/demos/PAR-TIME-0011/delay-sync-three-four.amplet	FC35C93B77B19493
 spec-tests/components/triple-notes.amplet	7FBACD76867AF2CD
 spec-tests/exact-songs/drums-exact.amplet	B717F89CB57113A8
 spec-tests/exact-songs/free-phase-exact.amplet	E0A940B356AFEBE0
+spec-tests/exact-songs/pulse-offset-exact.amplet	69D3739039A30890
 spec-tests/format/01-trailing-whitespace.in.amplet	2AFDD230ECAA2323
 spec-tests/format/01-trailing-whitespace.out.amplet	2AFDD230ECAA2323
 spec-tests/format/02-tabs-to-two-spaces.in.amplet	549C70C215B84083
@@ -477,6 +478,7 @@ spec-tests/old-songs/pitch-a1.amplet	EC43208F1505B8B5
 spec-tests/old-songs/pitch-a2.amplet	CEEA89883B51A40E
 spec-tests/old-songs/pitch-bend-a1.amplet	A8D79FF89970ECD4
 spec-tests/old-songs/pitch-bend-a2.amplet	E917B27E596FA0B2
+spec-tests/old-songs/pulse-offset-a3.amplet	C7B59999034A84EF
 spec-tests/old-songs/quantize-a1.amplet	69079D67C3802EC9
 spec-tests/old-songs/rewind-a1.amplet	3E978A722844F271
 spec-tests/old-songs/rewind-a2.amplet	ABEED586F432478C

@@ -82,6 +82,12 @@ fixed only from this release on.
 
 ### Changed
 
+- **A narrow pulse has no low thump in `ample 4`.** A `pulse` of a synth that
+  is not 50 % wide lies around zero, so its notes begin and end clean. Its
+  peaks are up to 6 dB higher at the same loudness. Older songs keep their
+  sound, and migrating writes `pulse-offset ample-legacy-v0.3.2` where you
+  keep it.
+- **`delay sync` takes dotted notes** (`1/2d`, `1/4d`, `1/8d`, `1/16d`).
 - `ample check` and the editors say more of what stops a build, with the line:
   options in sections, drum grids, sequences, curve points and chord names.
 - `.sfz` files: `default_path`, `note_offset` and `octave_offset` are read. The
@@ -127,6 +133,11 @@ fixed only from this release on.
 
 ### Fixed
 
+- A block written on one line gets a message that says so, and a quick fix
+  that writes it over several lines.
+- `ample build --cache` takes a folder inside the folder of the song.
+- A word of a choice, as in `scale(E, major, snap=down)`, gives no warning
+  inside a helper.
 - Fuse and Pulse play the volume, the expression, the pan and the bends of a
   clip as the build does, for every instrument.
 - A sound file that starts later in a song plays on time while you listen, and

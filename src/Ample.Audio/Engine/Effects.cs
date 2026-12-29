@@ -891,7 +891,7 @@ public static class AudioEffects
             }
 
             double PerBar(double perWholeNote) => perWholeNote * r.BeatsPerBar / 4.0;
-            int SyncSamples() => FilterLfoCycles(DelaySync(Text("sync")).Note) is not (> 0 and double cycles) ? 0
+            int SyncSamples() => DelayCycles(DelaySync(Text("sync")).Note) is not (> 0 and double cycles) ? 0
                 : r.Span is null ? Math.Max(1, (int)Math.Round(r.SamplesPerBar / PerBar(cycles)))
                 : Math.Max(1, (int)Math.Round(r.Span.Clock.FramesPerQuarterAt(0) * 4 / cycles));   // the start; the echo follows the tempo (RoomCurves.Synced)
             int Semitones() => double.TryParse(Text("semitones"), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out double semitones)
@@ -4243,6 +4243,18 @@ public static class AudioEffects
         _ => 0,
     };
 
+    /// <summary>How many of the note value of a delay fit in a whole note: those of <see cref="FilterLfoCycles"/>, and the dotted ones (a d after it: one and a half times as long).</summary>
+    /// <param name="note">The note value, without the word step.</param>
+    /// <returns>The number, or 0 when it is no note value.</returns>
+    internal static double DelayCycles(string note) => note switch
+    {
+        "1/2d" => 2 / 1.5,
+        "1/4d" => 4 / 1.5,
+        "1/8d" => 8 / 1.5,
+        "1/16d" => 16 / 1.5,
+        _ => FilterLfoCycles(note),
+    };
+
     /// <summary>The <c>sync</c> of a delay: its note value, and whether it holds for a whole bar (<c>1/8 step</c>) in a song whose tempo changes.</summary>
     /// <param name="text">The value as written.</param>
     /// <returns>The note value without the word step, and the word.</returns>
@@ -4256,7 +4268,7 @@ public static class AudioEffects
     private static SyncedDelay? SyncedOf(string sync, RenderRequest r, int rate)
     {
         (string note, bool step) = DelaySync(sync);
-        double cycles = FilterLfoCycles(note);
+        double cycles = DelayCycles(note);
         return r.Span is { } span && cycles > 0 ? new SyncedDelay(span.Clock, 4 / cycles, step, rate, double.PositiveInfinity) : null;
     }
 

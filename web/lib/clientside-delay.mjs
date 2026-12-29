@@ -5,8 +5,8 @@ import { barBeats } from './meter.mjs';
 import { curvePerSample } from './curve-reader.mjs';
 import { roomParams } from './room-curves.mjs';
 import { delayWithSections } from './clientside-delay-two.mjs';
+import { DELAY_CYCLES } from './delay-on-clock.mjs';
 
-const CYCLES = { '1/1': 1, '1/2': 2, '1/4': 4, '1/8': 8, '1/16': 16, '1/32': 32, '1/4t': 6, '1/8t': 12, '1/16t': 24 };   // note values per bar, as the server's FilterLfoCycles
 /** The `sync` of a delay: its note value, and whether it holds for a whole bar (`1/8 step`) in a song whose tempo changes (twin of AudioEffects.DelaySync). */
 export function delaySync(text) {
   const t = String(text ?? 'off').trim(), step = t.endsWith(' step');
@@ -15,7 +15,7 @@ export function delaySync(text) {
 
 /** The echo time in samples when `sync` locks it to the tempo (a whole number of samples of the bar, as the server), or 0 when sync is off. */
 export function syncSamples(params, rate, tempo = 120) {
-  const cycles = CYCLES[delaySync(params?.sync).note];
+  const cycles = DELAY_CYCLES[delaySync(params?.sync).note];
   if (!cycles) return 0;
   const samplesPerBar = Math.floor(barBeats() * 60 * rate * 1000 / Math.round((Number(tempo) || 120) * 1000));
   // a note value is a part of a whole note (four beats) in any meter, as the server (delay 2): 1/8 is an eighth note in 3/4 too

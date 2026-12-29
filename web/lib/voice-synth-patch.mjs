@@ -152,7 +152,7 @@ export function readVoiceRules(block, r, mode) {
  * Reads a patch (twin of SynthPatchReader.Read). sections are the nodes of web/lib/sections.mjs (kind, label, params, sections), specs the "sections" of the
  * template. Returns { patch, files: { tables, samples } }.
  */
-export function readSynthPatch(block, sections, specs, rate, gainDb = -6, allowFollow = false, maths = undefined) {
+export function readSynthPatch(block, sections, specs, rate, gainDb = -6, allowFollow = false, maths = undefined, centred = false) {
   // the block's maths (#2515): kept on the patch for the voice (renderSynth) and on every filter. A reader that only wants names or costs leaves it out: what it
   // reads is worked out in the platform's maths, and renderSynth refuses its patch (#2707)
   const M = requireMath(maths ?? PLATFORM);
@@ -195,10 +195,10 @@ export function readSynthPatch(block, sections, specs, rate, gainDb = -6, allowF
       ratio: r.num('ratio'), levelDb: r.num('level'), pan: r.num('pan'), invert: r.flag('invert'), phase: r.num('phase'), phaseMode: r.choice('phase-mode'),
       syncTo: reference(r, 'sync', i), ringWith: reference(r, 'ring', i), ringMix: r.num('ring-mix'), amWith: reference(r, 'am', i), amDepth: r.num('am-depth'),
       quality: r.choice('quality'), table, tablePosition: r.num('position') / 100, rootNote: Math.trunc(r.num('root')), unison,
-      rightPhase: r.num('right-phase'), rightDetune: r.num('right-detune'), rightRandom: r.num('right-random'), amMode: r.choice('am-mode'), mute: r.flag('mute'),
+      rightPhase: r.num('right-phase'), rightDetune: r.num('right-detune'), rightRandom: r.num('right-random'), amMode: r.choice('am-mode'), mute: r.flag('mute'), centred,
     });
   });
-  const operatorTables = {}, operatorSamples = {}, fm = readFm(block, sections, specs, operatorTables, operatorSamples, M);
+  const operatorTables = {}, operatorSamples = {}, fm = readFm(block, sections, specs, operatorTables, operatorSamples, M, centred);
   if (!oscillators.length && !fm) { oscillators.push({}); oscillatorFilter.push(1); }
   // the work of the patch: the voices times the work of one note (noteWork), as SynthPatchReader.NoteWork
   if (voice.polyphony * noteWork(oscillators, fm) > MAX_PRODUCT) {
@@ -333,7 +333,7 @@ function applyAlgorithm(a, ops, heardWritten, links) {
 }
 
 /** The FM operators (op N) and their matrix (link N, algorithm); null when the block writes neither (twin of SynthPatchReader.ReadFm). */
-export function readFm(block, sections, specs, operatorTables, operatorSamples, M) {
+export function readFm(block, sections, specs, operatorTables, operatorSamples, M, centred = false) {
   requireMath(M);
   const wrong = (message) => new AmpleError(`${block}: ${message}`);
   const opNodes = sections.filter((s) => s.kind === 'op'), linkNodes = sections.filter((s) => s.kind === 'link');
@@ -369,7 +369,7 @@ export function readFm(block, sections, specs, operatorTables, operatorSamples, 
       ratio, fixedHz, level: percent(r, 'level'), feedback: r.num('feedback'), env, output, filter: r.choice('filter'), wave, pulseWidth: r.num('pulse-width'), table,
       tablePosition: r.num('position') / 100, rootNote: Math.trunc(r.num('root')), quality: r.choice('quality'), phase: r.num('phase'), phaseMode: r.choice('phase-mode'),
       keyBreak: Math.trunc(r.num('key-break')), keyLow: r.num('key-low'), keyHigh: r.num('key-high'), keyLowCurve: r.choice('key-low-curve'), keyHighCurve: r.choice('key-high-curve'),
-      drawn,
+      drawn, centred,
     };
   }
   const links = [], algorithms = sections.filter((s) => s.kind === 'algorithm');

@@ -12,7 +12,7 @@ export const WAVES = ['sine', 'triangle', 'saw', 'saw-down', 'square', 'pulse', 
 export const DEFAULT_OSCILLATOR = {
   wave: 'saw', pulseWidth: 50, octave: 0, semitones: 0, cents: 0, keyTracking: 100, fixedHz: 0, ratio: 1, levelDb: 0, pan: 0, invert: false, phase: 0,
   phaseMode: 'reset', syncTo: -1, ringWith: -1, ringMix: 100, amWith: -1, amDepth: 100, quality: 'normal', table: 'basic', tablePosition: 0, rootNote: 60, unison: null,
-  rightPhase: 0, rightDetune: 0, rightRandom: 0, amMode: 'unipolar', mute: false,
+  rightPhase: 0, rightDetune: 0, rightRandom: 0, amMode: 'unipolar', mute: false, centred: false,
 };
 export const DEFAULT_UNISON = { voices: 1, detune: 0, curve: 'linear', spread: 0, blend: 100, pitchSpread: 0, phase: 'random' };
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
@@ -162,6 +162,9 @@ export function decimation(M) {
   return taps;
 }
 const read = (frame, phase) => { const at = phase * frame.length, i = Math.floor(at) % frame.length, frac = at - Math.floor(at); return frame[i] + (frame[(i + 1) % frame.length] - frame[i]) * frac; };
+
+/** The average of a pulse over a cycle (Oscillators.PulseOffset). */
+export const pulseOffset = (width) => (2 * clamp(width, 1, 99) / 100) - 1;
 
 export function wave(o, phase, dt, table, bandLimit, pulseWidth, tablePosition, M) {
   switch (o.wave) {
@@ -331,9 +334,10 @@ export function renderOscillators(oscillators, pitch, frames, rate, seed, startF
           gainL = M.cos((placeNow + 1) * Math.PI / 4) * Math.sqrt(2);
           gainR = M.sin((placeNow + 1) * Math.PI / 4) * Math.sqrt(2);
         }
+        if (centreVoice) centre[outAt] += value;
+        if (o.centred && o.wave === 'pulse') { const average = pulseOffset(laneWidth?.[outAt] ?? o.pulseWidth); value -= average; valueR -= average; }
         l[outAt] += value * norm * sideNow * gainL;
         r[outAt] += valueR * norm * sideNow * gainR;
-        if (centreVoice) centre[outAt] += value;
       }
     }
     const level = M.exp10(o.levelDb / 20) * (o.invert ? -1 : 1);

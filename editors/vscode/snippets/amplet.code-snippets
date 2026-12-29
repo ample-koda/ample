@@ -1833,6 +1833,7 @@
       "  channels ${12:auto}",
       "  math ${13:exact}",
       "  free-phase ${14:song}",
+      "  pulse-offset ${15:none}",
       "}",
       "$0"
     ]

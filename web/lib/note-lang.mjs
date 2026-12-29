@@ -118,6 +118,10 @@ function checkBody(decl, ctx, issues) {
   const knownWord = (w) => VOCABULARY.has(w.toLowerCase()) || /^[A-G][#b]?(-?[0-9])?$/.test(w) || ctx.constants.has(w.toLowerCase()) || ctx.helpers.has(w.toLowerCase()) || ctx.types.has(w.toLowerCase())
     || [...ctx.types.values()].some((t) => (t.members || []).some((m) => String(m).toLowerCase() === w.toLowerCase()))
     || !!ctx.errorTypes?.has(w.toLowerCase()) || BUILTIN_TYPE_NAMES.includes(w) || !!NOTE_TYPES[w] || w === 'true' || w === 'false';
+  // snap=down: a word of the choice that this argument takes. A variable of that name comes first, as in the evaluation
+  const isChoice = (call, argument) => argument.kind === 'named' && argument.value?.kind === 'word' && !find(argument.value.text) && !ctx.helpers.has(call.name.toLowerCase())
+    && Object.hasOwn(NOTE_SIGNATURES, call.name)
+    && (NOTE_SIGNATURES[call.name].params ?? []).some((p) => p.name === argument.name && p.options?.includes(argument.value.text));
   const undefinedName = (w, arithmetic) => {
     const near = nearest(w.text, [...variableNames(), ...VOCABULARY]);
     push('undefined-name', `"${w.text}" is not defined here: it is not a parameter or a variable of "${h.name}", a constant, or a word the language knows (a plain word would be a symbol).${near ? ` Did you mean "${near}"?` : ''}`, w.start, w.end, { suggestion: near, strict: arithmetic });
@@ -132,7 +136,9 @@ function checkBody(decl, ctx, issues) {
         return;
       }
       case 'reference': { const holder = find(n.block); if (holder) holder.used = true; return; }   // r.steps: a field of a variable
-      case 'call': for (const a of n.args) expr(a.kind === 'named' ? a.value : a); return;
+      case 'call':
+        for (const a of n.args) if (!isChoice(n, a)) expr(a.kind === 'named' ? a.value : a);
+        return;
       case 'binary': {
         if (n.op === 'is') { expr(n.left); return; }
         const arith = ['+', '-', '*', '/', '%', '<', '>', '<=', '>='].includes(n.op);

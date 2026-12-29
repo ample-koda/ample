@@ -352,8 +352,12 @@ helper voice(Notes theme, Int n, Number interval, Duration delay) -> Notes {
 helper buildCanon(Notes theme, Int voices = 4, Number interval = +7, Duration delay = 2bars) -> Notes {
   for n in 0..voices { emit voice(theme, n, interval, delay) }
 }
-midi-clip theme at 1 for 4 { notes "1:0:1:60:100 1:1:1:62:100 1:2:1:64:100 1:3:1:65:100" }
-midi-clip canon at 1 for auto { notes buildCanon(theme.notes, voices=4) |> humanize(timing=20ms, seed=stable("canon")) }
+midi-clip theme at 1 for 4 {
+  notes "1:0:1:60:100 1:1:1:62:100 1:2:1:64:100 1:3:1:65:100"
+}
+midi-clip canon at 1 for auto {
+  notes buildCanon(theme.notes, voices=4) |> humanize(timing=20ms, seed=stable("canon"))
+}
 ```
 
 ### UI sketches
