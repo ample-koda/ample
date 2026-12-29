@@ -376,8 +376,12 @@ public sealed class SourceControlPanel : DockPanel
     {
         CheckBox box = new()
         {
-            IsChecked = !leftOut.Contains(row.Path), IsEnabled = !locked, Focusable = false, ToolTip = "In the checkpoint",
-            VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 6, 0),
+            IsChecked = !leftOut.Contains(row.Path),
+            IsEnabled = !locked,
+            Focusable = false,
+            ToolTip = "In the checkpoint",
+            VerticalAlignment = VerticalAlignment.Center,
+            Margin = new Thickness(0, 0, 6, 0),
         };
         AutomationProperties.SetName(box, $"{row.Path} in the checkpoint");
         HistoryLists.OnToggled(box, () =>
