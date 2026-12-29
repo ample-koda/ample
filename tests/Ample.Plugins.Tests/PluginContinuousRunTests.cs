@@ -178,6 +178,151 @@ public sealed class PluginContinuousRunTests : IDisposable
         Assert.Equal([60], again.Where(e => e["type"]!.GetValue<string>() == "on").Select(e => e["note"]!.GetValue<int>()));
     }
 
+    // Pins: a knob of the window of the plugin reaches the copy that Quick plays with its next piece, in front of the notes, and only the copy of that block
+    [Fact]
+    public async Task A_knob_that_is_turned_reaches_the_running_plugin_with_its_next_piece()
+    {
+        FakePluginEffectBlocks blocks = new(0);
+        RenderRequest request = Request("plugin-instrument", string.Empty);
+        IContinuousRun run = await PluginContinuousRun.StartAsync(Knobs("instrument"), request, _ => Task.FromResult<IPluginEffectBlocks>(blocks));
+        run.Begin(request, Bars * Bar, 0);
+        run.Play(new float[4096], null);
+        PluginFollow.Turned(root, "p", "7", 0.2);
+        PluginFollow.Turned(root + Path.DirectorySeparatorChar, "p", "7", 0.6);
+        PluginFollow.Turned(root, "other", "7", 0.9);
+        run.Play(new float[4096], null);
+        run.Play(new float[4096], null);
+
+        Assert.Empty(Params(blocks.Events[0]));
+        Assert.Equal([("7", 0.6)], Params(blocks.Events[1]));
+        Assert.Empty(Params(blocks.Events[2]));
+        Assert.True(PluginTurns.AnyFor(root, "p"));
+        Assert.False(PluginTurns.AnyFor(root, "other"));
+        run.Dispose();
+        Assert.False(PluginTurns.AnyFor(root, "p"));
+    }
+
+    // Pins: an instrument whose values or state changed in the song plays on in the program that runs, with exactly what the song says now
+    [Fact]
+    public async Task Other_values_of_an_instrument_start_no_second_program_and_another_state_does()
+    {
+        string state = PluginState.WriteFile(root, [1, 2, 3], "x.y");   // first: the folder is the one of the plugin too, and its files are in the key
+        List<FakePluginEffectBlocks> started = [];
+        Renderer renderer = new(Knobs("instrument"), started);
+        using ContinuousRuns runs = new();
+        RenderRequest one = Knob("0.5"), two = Knob("0.8"), none = Request("plugin-instrument", string.Empty);
+        PlayOnce(await runs.BorrowAsync(renderer, one, CancellationToken.None), one);
+        PluginFollow.Turned(root, "p", "8", 0.3);   // turned and undone: the text does not have it
+        PlayOnce(await runs.BorrowAsync(renderer, two, CancellationToken.None), two);
+        PlayOnce(await runs.BorrowAsync(renderer, two, CancellationToken.None), two);
+        PlayOnce(await runs.BorrowAsync(renderer, none, CancellationToken.None), none);
+
+        FakePluginEffectBlocks only = Assert.Single(started);
+        Assert.False(only.Disposed);
+        Assert.Equal([[], [("7", 0.8)], [], [("7", 0.1)]], only.Events.Select(Params));   // no line: the value the plugin has of its own
+        Assert.Equal(3, only.Resets);
+
+        RenderRequest stated = Request("plugin-instrument", string.Empty);
+        stated.Block.Parameters.Add(new Parameter("state", state, 0));
+        PlayOnce(await runs.BorrowAsync(renderer, stated, CancellationToken.None), stated);
+        // another state only goes in at a start
+        Assert.Equal(2, started.Count);
+        Assert.True(only.Disposed);
+        // the same state with a value over it goes on; without that value only the state knows it, so it starts again
+        RenderRequest over = Request("plugin-instrument", string.Empty);
+        over.Block.Parameters.AddRange([new Parameter("state", state, 0), new Parameter("cutoff", "0.8", 0)]);
+        PlayOnce(await runs.BorrowAsync(renderer, over, CancellationToken.None), over);
+        Assert.Equal(2, started.Count);
+        Assert.Equal([("7", 0.8)], Params(started[1].Events[1]));
+        PlayOnce(await runs.BorrowAsync(renderer, stated, CancellationToken.None), stated);
+        Assert.Equal(3, started.Count);
+        PlayOnce(await runs.BorrowAsync(renderer, none, CancellationToken.None), none);
+        Assert.Equal(4, started.Count);
+        Assert.All(started, s => Assert.Null(s.LoadedState));
+
+        void PlayOnce(IContinuousRun run, RenderRequest request)
+        {
+            run.Begin(request, Bars * Bar, 0);
+            run.Play(new float[4096], null);
+            runs.Return("p", renderer.RunKey(request), run);
+        }
+    }
+
+    // Pins: a run that took a turn does not count as one with the settings of its key: an Undo gives those back
+    [Fact]
+    public async Task After_an_undo_the_running_plugin_has_the_values_of_the_song_again()
+    {
+        List<FakePluginEffectBlocks> started = [];
+        Renderer renderer = new(Knobs("instrument"), started);
+        using ContinuousRuns runs = new();
+        RenderRequest one = Knob("0.5");
+        IContinuousRun run = await runs.BorrowAsync(renderer, one, CancellationToken.None);
+        run.Begin(one, Bars * Bar, 0);
+        PluginFollow.Turned(root, "p", "7", 0.9);
+        PluginFollow.Turned(root, "p", "8", 0.3);
+        run.Play(new float[4096], null);
+        runs.Return("p", renderer.RunKey(one), run);
+        run = await runs.BorrowAsync(renderer, one, CancellationToken.None);
+        run.Begin(one, Bars * Bar, 0);
+        run.Play(new float[4096], null);
+        Assert.Equal([("7", 0.5), ("8", 0)], Params(Assert.Single(started).Events[1]).Order());
+        run.Dispose();
+    }
+
+    // Pins: a run that is lent twice without a piece in between forgets the turns of before both times. The second time they stayed, and went over the values of the song
+    [Fact]
+    public async Task A_run_that_is_lent_again_before_it_played_has_only_the_values_of_the_song()
+    {
+        FakePluginEffectBlocks blocks = new(0);
+        RenderRequest one = Knob("0.5"), two = Knob("0.8"), three = Knob("0.2");
+        using IContinuousRun run = await PluginContinuousRun.StartAsync(Knobs("instrument"), one, _ => Task.FromResult<IPluginEffectBlocks>(blocks));
+        Assert.True(run.Retune(two, same: false));
+        PluginFollow.Turned(root, "p", "7", 0.9);
+        Assert.True(run.Retune(three, same: false));
+        run.Begin(three, Bars * Bar, 0);
+        run.Play(new float[4096], null);
+        Assert.Equal([("7", 0.2)], Params(blocks.Events[0]));
+    }
+
+    // Pins: the delay of an effect can change with its values, and it is read at the start only
+    [Fact]
+    public async Task Other_values_of_an_effect_start_it_again()
+    {
+        List<FakePluginEffectBlocks> started = [];
+        Renderer renderer = new(Knobs("effect"), started);
+        using ContinuousRuns runs = new();
+        RenderRequest one = Knob("0.5", "plugin-effect"), two = Knob("0.8", "plugin-effect");
+        runs.Return("p", renderer.RunKey(one), await runs.BorrowAsync(renderer, one, CancellationToken.None));
+        (await runs.BorrowAsync(renderer, two, CancellationToken.None)).Dispose();
+        Assert.Equal(2, started.Count);
+    }
+
+    private InstalledPlugin Knobs(string kind) => Plugin(kind) with
+    {
+        Params = [new PluginParam("cutoff", "Cutoff", 0, 1, 0.1) { Key = "7" }, new PluginParam("mix", "Mix", 0, 1, 0) { Key = "8" }],
+    };
+
+    private RenderRequest Knob(string cutoff, string type = "plugin-instrument")
+    {
+        RenderRequest request = Request(type, string.Empty);
+        request.Block.Parameters.Add(new Parameter("cutoff", cutoff, 0));
+        return request;
+    }
+
+    private static (string, double)[] Params(JsonArray events) =>
+        [.. events.Where(e => e!["type"]!.GetValue<string>() == "param").Select(e => (e!["id"]!.GetValue<string>(), e["value"]!.GetValue<double>()))];
+
+    private sealed class Renderer(InstalledPlugin plugin, List<FakePluginEffectBlocks> started) : IContinuousRenderer
+    {
+        public string RunKey(RenderRequest request) => PluginContinuousRun.KeyOf(plugin, request);
+
+        public Task<IContinuousRun> StartRunAsync(RenderRequest request, CancellationToken cancellationToken) => PluginContinuousRun.StartAsync(plugin, request, _ =>
+        {
+            started.Add(new FakePluginEffectBlocks(0));
+            return Task.FromResult<IPluginEffectBlocks>(started[^1]);
+        });
+    }
+
     [Fact]
     public void A_plugin_that_does_not_answer_or_has_gone_is_an_error_of_AMPLE()
     {

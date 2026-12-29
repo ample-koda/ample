@@ -8,7 +8,8 @@ namespace Ample.Plugins.Standard;
 
 /// <summary>
 /// The plugin of one block that plays on, a piece at a time (Pulse quick). It is told what a render tells it (<see cref="PluginRecipe"/>, <see cref="PluginRender.EventsAt"/>), in
-/// pieces of the same length at the same places, and every piece waits for the answer, as a render does and as the plugins of a tracker do.
+/// pieces of the same length at the same places, and every piece waits for the answer, as a render does and as the plugins of a tracker do. What is turned in the window of the
+/// plugin goes in with the next piece (<see cref="PluginTurns"/>).
 /// </summary>
 /// <param name="plugin">The plugin.</param>
 /// <param name="blocks">The running plugin.</param>
@@ -19,6 +20,12 @@ internal sealed class PluginContinuousRun(InstalledPlugin plugin, IPluginEffectB
     internal static readonly TimeSpan Hang = TimeSpan.FromSeconds(5);
 
     private readonly HashSet<int> moved = [];   // the controllers the plugin was given
+    private readonly HashSet<string> told = new(StringComparer.Ordinal);   // the parameters the plugin was given, at its start or later
+    private readonly Dictionary<string, double> waiting = new(StringComparer.Ordinal);   // parameters for the next piece
+    private PluginTurns? turns;
+    private string? kind;   // what it was started with, without its values and its state
+    private byte[]? state;   // the state it was started with
+    private bool turned;   // it has other values than the ones of its key
     private JsonArray first = [];
     private PluginRecipe? recipe;
     private double gain = 1;
@@ -41,18 +48,80 @@ internal sealed class PluginContinuousRun(InstalledPlugin plugin, IPluginEffectB
         PluginSetup setup = PluginRecipe.Of(plugin, request, 0).Setup;
         string values = JsonSerializer.Serialize(setup.Values.OrderBy(v => v.Key, StringComparer.Ordinal));
         string state = setup.State is { } bytes ? Convert.ToHexString(SHA256.HashData(bytes)) : "none";
-        // the whole set-up as a record writes itself: a word that is added to it later counts without a change here
-        return $"{PluginRender.Toolprint(plugin)} {setup with { State = null, Values = new Dictionary<string, double>() }} {state} {values}";
+        return $"{KindOf(plugin, setup)} {state} {values}";
     }
+
+    // the whole set-up as a record writes itself: a word that is added to it later counts without a change here
+    private static string KindOf(InstalledPlugin plugin, PluginSetup setup) =>
+        $"{PluginRender.Toolprint(plugin)} {setup with { State = null, Values = new Dictionary<string, double>() }}";
 
     /// <summary>Starts the plugin of a block as a render does.</summary>
     /// <param name="plugin">The plugin.</param>
     /// <param name="request">The block.</param>
     /// <param name="cancellationToken">Stops the start.</param>
     /// <returns>The run.</returns>
-    public static async Task<IContinuousRun> StartAsync(InstalledPlugin plugin, RenderRequest request, CancellationToken cancellationToken) =>
-        new PluginContinuousRun(plugin, new ProcessBlocks(
-            await PluginProcess.StartAsync(plugin, PluginRecipe.Of(plugin, request, 0).Setup, TimeSpan.FromSeconds(20), cancellationToken).ConfigureAwait(false)), Hang);
+    public static Task<IContinuousRun> StartAsync(InstalledPlugin plugin, RenderRequest request, CancellationToken cancellationToken) =>
+        StartAsync(
+            plugin,
+            request,
+            async setup => new ProcessBlocks(await PluginProcess.StartAsync(plugin, setup, TimeSpan.FromSeconds(20), cancellationToken).ConfigureAwait(false)));
+
+    /// <summary>As the one above, with what starts the program.</summary>
+    /// <param name="plugin">The plugin.</param>
+    /// <param name="request">The block.</param>
+    /// <param name="start">Starts it.</param>
+    /// <returns>The run.</returns>
+    internal static async Task<IContinuousRun> StartAsync(InstalledPlugin plugin, RenderRequest request, Func<PluginSetup, Task<IPluginEffectBlocks>> start)
+    {
+        PluginSetup setup = PluginRecipe.Of(plugin, request, 0).Setup;
+        PluginTurns turns = PluginTurns.Start(request.ProjectRoot, request.Block.Name);   // before the start: what is turned while it starts is newer than the song
+        try
+        {
+            PluginContinuousRun run = new(plugin, await start(setup).ConfigureAwait(false), Hang)
+            {
+                turns = turns,
+                kind = KindOf(plugin, setup),
+                state = setup.State,
+            };
+            run.told.UnionWith(setup.Values.Keys);
+            return run;
+        }
+        catch
+        {
+            turns.Dispose();
+            throw;
+        }
+    }
+
+    /// <inheritdoc/>
+    public bool Retune(RenderRequest request, bool same)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        // both are older than the text of the song that is asked for now, so both go
+        turned |= turns?.Take().Count > 0;
+        turned |= waiting.Count > 0;
+        waiting.Clear();
+        if (same && !turned) return true;
+        // the delay of an effect can change with its values, and it is only read at the start
+        PluginSetup setup = PluginRecipe.Of(plugin, request, 0).Setup;
+        if (plugin.Kind != "instrument" || kind != KindOf(plugin, setup)) return false;
+        // another state only goes in at a start: a running plugin can load it after the values that go over it, for example while a menu of it is open
+        if (!(state ?? []).AsSpan().SequenceEqual(setup.State ?? [])) return false;
+        if (state is null)
+        {
+            foreach (PluginParam p in plugin.Params.Where(p => told.Contains(p.WireKey))) waiting[p.WireKey] = p.Default;   // the song says it no more
+        }
+        else if (!told.IsSubsetOf(setup.Values.Keys))
+        {
+            return false;   // only the state knows the value of a parameter that the song says no more
+        }
+
+        foreach ((string key, double value) in setup.Values) waiting[key] = value;
+        told.UnionWith(setup.Values.Keys);
+        turned = false;
+        used = true;   // what rings of before is forgotten at the next place
+        return true;
+    }
 
     /// <inheritdoc/>
     public void Begin(RenderRequest request, int length, long frame)
@@ -87,6 +156,16 @@ internal sealed class PluginContinuousRun(InstalledPlugin plugin, IPluginEffectB
     {
         PluginRecipe plays = recipe ?? throw new InvalidOperationException("Begin comes first");
         used = true;
+        foreach ((string id, double value) in turns?.Take() ?? [])
+        {
+            waiting[id] = value;
+            told.Add(id);
+            turned = true;
+        }
+
+        int place = 0;
+        foreach ((string id, double value) in waiting) first.Insert(place++, new JsonObject { ["at"] = 0, ["type"] = "param", ["id"] = id, ["value"] = value });
+        waiting.Clear();
         int before = controller;
         JsonArray events = PluginRender.EventsAt(plays, at, BlockFrames, ref note, ref controller, first);
         first = [];
@@ -102,7 +181,11 @@ internal sealed class PluginContinuousRun(InstalledPlugin plugin, IPluginEffectB
     }
 
     /// <inheritdoc/>
-    public void Dispose() => blocks.Dispose();
+    public void Dispose()
+    {
+        turns?.Dispose();
+        blocks.Dispose();
+    }
 
     private static async Task<bool> Nothing(Task work)
     {

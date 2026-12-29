@@ -504,24 +504,38 @@ internal static class Program
         if (backend is null) return;
         nint owner = (nint)(long)Num(message, "owner", 0);
         lastSize = default;   // a window that opens again tells its size again, also when it is the same
-        windowOpen = backend.OpenWindow(
-            Text(message, "title"),
-            owner,
-            Num(message, "embed", 0) != 0,
-            (id, place, gesture) =>
-            {
-                JsonObject edited = new() { ["type"] = "edited", ["id"] = id, ["gesture"] = gesture };
-                if (place is { } known) edited["value"] = known;   // none when the hand took the knob or let it go: that says nothing about its place
-                wire!.Send(edited);
-                if (place is { } value && uiWork is not null && gesture != "begin" && pendingEdits.Count < 4096) pendingEdits.Enqueue((id, value));   // no blocks come in a window process: capped
-            },
-            () =>
-            {
-                windowOpen = false;
-                wire!.Send(new JsonObject { ["type"] = "gui.closed" });
-            });
-        if (!windowOpen) wire!.Send(new JsonObject { ["type"] = "gui.closed" });
-        else TellSize();
+        try
+        {
+            windowOpen = backend.OpenWindow(
+                Text(message, "title"),
+                owner,
+                Num(message, "embed", 0) != 0,
+                (id, place, gesture) =>
+                {
+                    JsonObject edited = new() { ["type"] = "edited", ["id"] = id, ["gesture"] = gesture };
+                    if (place is { } known) edited["value"] = known;   // none when the hand took the knob or let it go: that says nothing about its place
+                    wire!.Send(edited);
+                    if (place is { } value && uiWork is not null && gesture != "begin" && pendingEdits.Count < 4096) pendingEdits.Enqueue((id, value));   // no blocks come in a window process: capped
+                },
+                () =>
+                {
+                    windowOpen = false;
+                    wire!.Send(new JsonObject { ["type"] = "gui.closed" });
+                });
+        }
+        catch (InvalidOperationException)
+        {
+            windowOpen = false;   // the host hears it below
+        }
+
+        if (!windowOpen)
+        {
+            wire!.Send(new JsonObject { ["type"] = "gui.closed" });
+            return;
+        }
+
+        wire!.Send(new JsonObject { ["type"] = "gui.opened" });   // a window that floats tells no size
+        TellSize();
     }
 
     private static void DoProcess(JsonObject message)

@@ -155,6 +155,8 @@ fixed only from this release on.
 - Quick is silent for a shorter time after a jump in a song with a plugin. A note
   that was held at the jump no longer plays on, and a VST3 plugin that ends gives
   its memory back.
+- A knob in the window of a plugin is heard sooner while Quick plays. When a
+  plugin gives no window the Studio says so, and Odin 2 as CLAP has its window.
 - Another tempo or meter is heard at once while a song plays live.
 - The first recording of a song begins in the bar where the song begins. In a
   song that is not at 120 BPM it could land on another bar.

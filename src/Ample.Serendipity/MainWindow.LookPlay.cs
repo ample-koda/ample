@@ -23,6 +23,7 @@ internal enum LookSide
 public partial class MainWindow
 {
     private readonly Dictionary<LookSide, (string Take, ProjectInfo? Project)> lookSounds = [];   // what was built since this song is shown
+    private (BuildTicket Ticket, LookSide Side)? lookMaking;   // the version that is made now, and plays when it is ready
     private double? lookPlace;   // the bar where the next Play starts, after a switch while the sound was paused
 
     /// <summary>Gets where the loaded song is, in seconds; 0 when none is loaded.</summary>
@@ -69,8 +70,9 @@ public partial class MainWindow
 
     private void ShowLookSide()
     {
-        LookHearThen.IsChecked = LookHears == LookSide.Then;
-        LookHearNow.IsChecked = LookHears == LookSide.Now;
+        LookSide side = lookMaking?.Side ?? LookHears;
+        LookHearThen.IsChecked = side == LookSide.Then;
+        LookHearNow.IsChecked = side == LookSide.Now;
     }
 
     private void LookHearClick(object sender, RoutedEventArgs e)
@@ -79,14 +81,18 @@ public partial class MainWindow
         RunHistory(() => HearAsync(ReferenceEquals(sender, LookHearNow) ? LookSide.Now : LookSide.Then));
     }
 
-    /// <summary>Switches to the other version: at once and at the same bar while a sound plays, else for the next Play.</summary>
+    /// <summary>
+    /// Switches to the other version: at once and at the same bar while a sound plays, else for the next Play. While a version is made, the other one is made and
+    /// played in its place.
+    /// </summary>
     /// <param name="side">The version.</param>
     /// <returns>When it is switched.</returns>
     internal async Task HearAsync(LookSide side)
     {
-        if (look is null || side == LookHears) return;
-        if (TransportLoaded && !transportPaused)
+        if (look is null || side == (lookMaking?.Side ?? LookHears)) return;
+        if (lookMaking is not null || (TransportLoaded && !transportPaused))
         {
+            if (!TransportLoaded) LookHears = side;   // the choice stays when the build is stopped
             await PlayLookAsync(side);
             return;
         }
@@ -126,6 +132,8 @@ public partial class MainWindow
             return;
         }
 
+        lookMaking = (ticket, side);
+        ShowLookSide();
         ShowBuildBusy();
         BuildRun? run = null;
         Stream? candidate = null;
@@ -177,6 +185,7 @@ public partial class MainWindow
         {
             if (candidate is not null) await candidate.DisposeAsync();
             builds.Finish(ticket);
+            if (ReferenceEquals(lookMaking?.Ticket, ticket)) lookMaking = null;
             if (!windowClosed)
             {
                 ShowBuildBusy();

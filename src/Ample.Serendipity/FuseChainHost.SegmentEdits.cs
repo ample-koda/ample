@@ -99,6 +99,11 @@ public sealed partial class FuseChainHost
         segmentOptions = null;
     }
 
+    /// <summary>How long the text rests before an edit is taken.</summary>
+    /// <param name="whole">Whether the edit is finished: a plugin window waited for the hand before it wrote.</param>
+    /// <returns>The wait.</returns>
+    internal static TimeSpan EditWait(bool whole) => whole ? TimeSpan.FromMilliseconds(1) : SegmentEditDelay;
+
     private void SegmentTextChanged()
     {
         if (segmentVoice is null || segmentSession is null) return;
@@ -114,6 +119,7 @@ public sealed partial class FuseChainHost
         }
 
         segmentEditWait.Stop();
+        segmentEditWait.Interval = EditWait(segmentSong?.EditIsWhole == true);
         segmentEditWait.Start();
     }
 

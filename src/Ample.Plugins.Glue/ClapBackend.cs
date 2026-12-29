@@ -527,10 +527,12 @@ internal sealed unsafe class ClapBackend : IBackend
         }
 
         WindowRef parent = new() { Api = api, Handle = hostWindow };
-        ((delegate* unmanaged[Cdecl]<nint, WindowRef*, byte>)g[10])(plugin, &parent);
-        guiOpen = ((delegate* unmanaged[Cdecl]<nint, byte>)g[13])(plugin) != 0;
+        bool inside = ((delegate* unmanaged[Cdecl]<nint, WindowRef*, byte>)g[10])(plugin, &parent) != 0;
+        bool shown = ((delegate* unmanaged[Cdecl]<nint, byte>)g[13])(plugin) != 0;
+        // a plugin that took the frame has its window in it: some (Odin 2) say no to show, because there is nothing left to do
+        guiOpen = inside || shown;
         openSize = ((int)width, (int)height);
-        Native.Trace($"open: get_size {width}x{height}, host {Native.RectSize(hostWindow)}, child {Native.FirstChildSize(hostWindow)}");
+        Native.Trace($"open: get_size {width}x{height}, host {Native.RectSize(hostWindow)}, child {Native.FirstChildSize(hostWindow)}, set_parent {inside}, show {shown}");
         if (!guiOpen)
         {
             ((delegate* unmanaged[Cdecl]<nint, void>)g[3])(plugin);

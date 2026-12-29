@@ -27,7 +27,7 @@ public sealed class StandardSession(Stream toPlugin, Stream fromPlugin, TimeSpan
     private Channel<(byte Kind, byte[] Payload)>? pump;
     private volatile bool reading;   // a reader has the pipe; the queue of the one before can still be there when nothing was asked since
 
-    private static readonly string[] NoticeTypes = ["stateDirty", "edited", "gui.size", "gui.closed", "latency"];
+    private static readonly string[] NoticeTypes = ["stateDirty", "edited", "gui.opened", "gui.size", "gui.closed", "latency"];
 
     /// <summary>Raised for each notice read while an answer is waited for, in the order they came, once each. Not on the UI thread.</summary>
     public event Action<JsonObject>? Notice;

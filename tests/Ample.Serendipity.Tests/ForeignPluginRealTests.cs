@@ -174,7 +174,7 @@ public sealed partial class ForeignPluginRealTests(ITestOutputHelper output)
     // #3425: Surge XT as VST3 asks the state stream for another interface than IBStream; answering "yes" for every interface crashed the glue (0xC0000005)
     [RealPluginFact]
     public Task Surge_XT_as_VST3_loads_its_own_state_and_renders() => WithPluginAsync(
-        "surge",
+        "surge-xt",
         async plugin =>
         {
             byte[]? state;
@@ -192,7 +192,7 @@ public sealed partial class ForeignPluginRealTests(ITestOutputHelper output)
         kind: "vst3");
 
     [RealPluginFact]
-    public Task Surge_XT_state_goes_into_the_song_and_plays_the_same_from_a_file() => StateRoundTripAsync("surge", sameBytes: false);
+    public Task Surge_XT_state_goes_into_the_song_and_plays_the_same_from_a_file() => StateRoundTripAsync("surge-xt", sameBytes: false);
 
     // #3562: both print at their start, on the output that the answers went over; they were not found
     [RealPluginFact]
@@ -213,11 +213,11 @@ public sealed partial class ForeignPluginRealTests(ITestOutputHelper output)
 
     [RealPluginFact]
     [Trait("Tracker", "G-09")]
-    public Task A_tracker_plays_Surge_XT_as_VST3_live() => TrackerPlaysAsync("surge", "vst3");
+    public Task A_tracker_plays_Surge_XT_as_VST3_live() => TrackerPlaysAsync("surge-xt", "vst3");
 
     [RealPluginFact]
     [Trait("Tracker", "G-09")]
-    public Task A_tracker_plays_Surge_XT_as_CLAP_live() => TrackerPlaysAsync("surge", "clap");
+    public Task A_tracker_plays_Surge_XT_as_CLAP_live() => TrackerPlaysAsync("surge-xt", "clap");
 
     // the slot of a module is given a plugin of this computer; the channels with samples are silent, so what sounds is the plugin
     private static Task TrackerPlaysAsync(string idPart, string format) => WithPluginAsync(
@@ -287,7 +287,7 @@ public sealed partial class ForeignPluginRealTests(ITestOutputHelper output)
 
     [RealPluginFact]
     public Task Surge_XT_as_VST3_is_an_instrument_with_knobs_that_work() => WithPluginAsync(
-        "surge",
+        "surge-xt",
         async plugin =>
         {
             Assert.Equal("Surge XT", plugin.Name);   // not its effects, which are a file next to it
@@ -315,7 +315,7 @@ public sealed partial class ForeignPluginRealTests(ITestOutputHelper output)
     public Task Surge_XT_Effects_as_CLAP_hears_its_sidechain() => SidechainAsync("clap");
 
     private static Task SidechainAsync(string format) => WithPluginAsync(
-        "surge",
+        "surge-xt",
         async plugin =>
         {
             const int Length = 88_200;
@@ -360,7 +360,7 @@ public sealed partial class ForeignPluginRealTests(ITestOutputHelper output)
     [RealPluginFact]
     public async Task Surge_XT_clap_plays()
     {
-        float peak = await RenderPeakAsync("surge", "clap", null);
+        float peak = await RenderPeakAsync("surge-xt", "clap", null);
         Assert.True(peak > 0.01f, "peak " + peak);
     }
 }

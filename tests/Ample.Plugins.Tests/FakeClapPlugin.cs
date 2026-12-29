@@ -63,9 +63,12 @@ internal static unsafe class FakeClapPlugin
 
         nint* gui = table(15);
         gui[0] = gui[2] = (nint)(delegate* unmanaged[Cdecl]<nint, nint, byte, byte>)&Floats;
+        gui[5] = (nint)(delegate* unmanaged[Cdecl]<nint, uint*, uint*, byte>)&SizeOfGui;
+        gui[10] = (nint)(delegate* unmanaged[Cdecl]<nint, nint, byte>)&TakeFrame;
         gui[3] = (nint)(delegate* unmanaged[Cdecl]<nint, void>)&CloseGui;
         gui[12] = (nint)(delegate* unmanaged[Cdecl]<nint, nint, void>)&Title;
-        gui[13] = gui[14] = (nint)(delegate* unmanaged[Cdecl]<nint, byte>)&Yes;
+        gui[13] = (nint)(delegate* unmanaged[Cdecl]<nint, byte>)&ShowGui;
+        gui[14] = (nint)(delegate* unmanaged[Cdecl]<nint, byte>)&Yes;
         Gui = (nint)gui;
         nint* state = table(2);
         state[0] = state[1] = (nint)(delegate* unmanaged[Cdecl]<nint, nint, byte>)&SaveOrLoad;
@@ -111,6 +114,9 @@ internal static unsafe class FakeClapPlugin
     /// <summary>Gets or sets a value indicating whether the plugin says that it must run in real time.</summary>
     public static bool NeedsRealTime { get; set; }
 
+    /// <summary>Gets or sets what the plugin says when its window must live in a frame of the host: whether it can, whether it takes the frame, and what it answers to show.</summary>
+    public static (bool Can, bool Takes, bool Shows) Embeds { get; set; }
+
     /// <summary>Gets the sound of the plugin.</summary>
     public static FakeVoice Voice { get; } = new();
 
@@ -129,6 +135,7 @@ internal static unsafe class FakeClapPlugin
         StartStop.Clear();
         Menu = null;
         ClosesAtTheEnd = NeedsRealTime = false;
+        Embeds = default;
         Order.Clear();
         asked = turns = atOnce = 0;
         Voice.Fresh();
@@ -210,8 +217,21 @@ internal static unsafe class FakeClapPlugin
     private static byte Floats(nint self, nint api, byte floating)
     {
         ByMain("open window");
-        return floating;
+        return floating != 0 || Embeds.Can ? (byte)1 : (byte)0;
     }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static byte SizeOfGui(nint self, uint* width, uint* height)
+    {
+        (*width, *height) = (320, 200);
+        return 1;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static byte TakeFrame(nint self, nint window) => Embeds.Takes ? (byte)1 : (byte)0;
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static byte ShowGui(nint self) => !Embeds.Can || Embeds.Shows ? (byte)1 : (byte)0;
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     private static void Title(nint self, nint title)

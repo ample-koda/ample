@@ -198,6 +198,20 @@ public sealed class PluginNoticeTests
         Assert.True(await session.StartListeningAsync(CancellationToken.None));   // a new editor can start a reader again
     }
 
+    // Pins: the word that the window is there is read at once, also when nothing is asked of the plugin (the song stands still)
+    [Fact]
+    public async Task The_word_that_the_window_is_there_is_read_while_nothing_is_asked()
+    {
+        using AnonymousPipeServerStream server = new(PipeDirection.Out);
+        using AnonymousPipeClientStream client = new(PipeDirection.In, server.ClientSafePipeHandle);
+        StandardSession session = new(Stream.Null, client, TimeSpan.FromSeconds(10));
+        PluginWindowAnswer answer = new();
+        session.Notice += notice => answer.Hear((string?)notice["type"] ?? string.Empty);
+        await session.StartListeningAsync(CancellationToken.None);
+        Put(server, Json("{\"type\":\"gui.opened\"}"));
+        Assert.Equal(PluginWindowOutcome.Opened, await answer.WaitAsync(TimeSpan.FromSeconds(20)));
+    }
+
     // Failed before: the queue of the first window was still there, so nobody read the pipe and the frame of the second window never heard its size.
     [Fact]
     public async Task A_window_that_opens_again_with_no_call_in_between_is_listened_to()
