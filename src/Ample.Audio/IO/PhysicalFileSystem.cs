@@ -77,15 +77,7 @@ public sealed class PhysicalFileSystem : IFileSystem
             return;
         }
 
-        try
-        {
-            using Microsoft.Win32.SafeHandles.SafeFileHandle handle = File.OpenHandle(directory, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
-            RandomAccess.FlushToDisk(handle);
-        }
-        catch (Exception ex) when (ex is UnauthorizedAccessException or IOException or NotSupportedException)
-        {
-            // Directory flushing is best effort on platforms that do not allow opening directories.
-        }
+        _ = FolderFlush.Try(directory, out _);   // best effort: who needs to know that it was done uses FolderFlush.Need
     }
 
     /// <inheritdoc />

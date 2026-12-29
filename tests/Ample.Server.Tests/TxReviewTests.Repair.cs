@@ -18,7 +18,7 @@ public sealed partial class TxReviewTests
     [InlineData("moved data/a.txt")]
     [InlineData("moved data/sub/b.txt")]
     [InlineData("moved in.amplet")]
-    [InlineData("record")]
+    [InlineData("flushed folders")]   // with its record it is complete and not offered any more: TxPowerCutTests
     public async Task An_import_that_stops_after_any_step_is_finished_or_taken_back_whole(string step)
     {
         foreach (bool finish in (bool[])[false, true])
@@ -86,7 +86,7 @@ public sealed partial class TxReviewTests
     [InlineData("journal")]
     [InlineData("moving data/a.txt")]
     [InlineData("moved data/a.txt")]
-    [InlineData("record")]
+    [InlineData("flushed folders")]
     public async Task A_storage_clean_up_leaves_the_files_of_an_import_that_stopped(string step)
     {
         foreach (bool finish in (bool[])[false, true])

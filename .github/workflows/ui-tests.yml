@@ -51,6 +51,15 @@ jobs:
         if: always() && hashFiles('tools/test-skips.mjs') != ''
         shell: bash
         run: node tools/test-skips.mjs test-results --summary "$GITHUB_STEP_SUMMARY"
+      - name: Keep the stacks of a check that did not end
+        # WpfThread.Dump writes them; read them with dotnet-dump analyze and clrstack -all. Also when the time of the job is over, which is no failure() but a cancelled()
+        if: failure() || cancelled()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: serendipity-stuck-checks
+          path: tests/Ample.Serendipity.Tests/bin/**/stuck-*.dmp
+          if-no-files-found: ignore
+          retention-days: 7
 
   studio-plan:
     # How the browser tests are divided. The normal tests go in shards of about 100, one worker each (counted from the suite, so the number grows with it). A test whose title carries

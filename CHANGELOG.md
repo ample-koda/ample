@@ -137,7 +137,11 @@ fixed only from this release on.
 - Notes that only the pedal held end in a recording where you heard them end, also
   when the device is unplugged or you use All notes off.
 - The tracker editor on the web does not close over a change that could not be
-  saved, and it goes on saving after a conflict.
+  saved, and it goes on saving after a conflict. It tries again by itself, also
+  when the connection comes back, and the browser asks before you close the page.
+- An import of a package puts its files on the disk step by step, so that a power
+  cut should leave it whole, gone, or ready to finish. A package with a broken
+  character in a name is called damaged instead of stopping AMPLE.
 - A file that you removed while a proposal of the assistant was accepted does not
   come back when that fails, and an import stops when a file of the project that
   it uses again changes meanwhile.
@@ -155,6 +159,8 @@ fixed only from this release on.
 - The web Studio fits a phone again, with one row of buttons at the top.
 - The Windows Studio under Wine sounds when you play the keys, also with small
   buffers or exclusive mode chosen, which Wine does not have.
+- The meters of the Studio, and what it does by itself after a moment, could stop
+  while a tooltip was open, seen under Wine.
 - A control lane that is chosen in the arrangement stays chosen when the song
   changes.
 

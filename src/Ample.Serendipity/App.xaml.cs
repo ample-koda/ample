@@ -1,5 +1,6 @@
 using System.IO;
 using System.Windows;
+using System.Windows.Controls;
 using Ample.Serendipity.Startup;
 
 namespace Ample.Serendipity;
@@ -7,6 +8,18 @@ namespace Ample.Serendipity;
 /// <summary>The native Studio (experiment).</summary>
 public partial class App : Application
 {
+    /// <summary>
+    /// The longest a tooltip shows, in milliseconds: a day. WPF's own default is int.MaxValue. It keeps a timer of that length for every tooltip and compares timers by
+    /// subtracting two ints, so next to a timer that is a moment late the difference wraps: WPF then waits 24 days, and no timer of the Studio ticks until another starts.
+    /// </summary>
+    internal const int TooltipShows = 24 * 60 * 60 * 1000;
+
+    static App()
+    {
+        ToolTipService.ShowDurationProperty.OverrideMetadata(typeof(FrameworkElement), new FrameworkPropertyMetadata(TooltipShows));
+        ToolTipService.ShowDurationProperty.OverrideMetadata(typeof(FrameworkContentElement), new FrameworkPropertyMetadata(TooltipShows));
+    }
+
     /// <inheritdoc/>
     protected override void OnStartup(StartupEventArgs e)
     {
