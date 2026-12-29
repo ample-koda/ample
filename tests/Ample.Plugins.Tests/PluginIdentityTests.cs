@@ -54,6 +54,16 @@ public sealed class PluginIdentityTests : IDisposable
     }
 
     [Fact]
+    public void A_kept_scan_with_the_text_of_a_plugin_in_it_is_made_again()
+    {
+        string at = File_("a", "aa");
+        string record = Path.Combine(ForeignPlugins.CacheFolder, ForeignPlugins.HashFile(Path.Combine(at, "echo.vst3")) + ".2.json");
+        File.WriteAllText(record, "OB-Xf startup, version 1.1.2\r\n" + File.ReadAllText(record));
+        Found(at);
+        Assert.False(File.Exists(record));   // the glue of this test is no program: it was asked, and made no new one
+    }
+
+    [Fact]
     public void Two_plugins_with_one_name_keep_their_ids_when_the_folders_change()
     {
         string a = File_("a", "aa"), b = File_("b", "bb");

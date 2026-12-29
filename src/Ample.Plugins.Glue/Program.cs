@@ -31,24 +31,36 @@ internal static class Program
 
     private static int Main(string[] args)
     {
+        using OwnPipes pipes = OwnPipes.Take();
+        return Launch(args, pipes);
+    }
+
+    /// <summary>Does what the command line asks.</summary>
+    /// <param name="args">The words of the command line.</param>
+    /// <param name="pipes">The pipes to the host.</param>
+    /// <param name="standIn">Makes the plugin of a test in place of the one in the file.</param>
+    /// <returns>The exit code.</returns>
+    internal static int Launch(string[] args, OwnPipes pipes, Func<string, IBackend>? standIn = null)
+    {
         Native.BeDpiAware();
         try
         {
             bool old = args.Length > 2 && args[^1] == OldVst3;
             if (old) args = args[..^1];
-            if (args.Length == 2 && args[0] == "--scan") return Scan(args[1], old);
+            if (args.Length == 2 && args[0] == "--scan") return Scan(args[1], old, pipes.Output, standIn);
             if (args.Length is 3 or 4 && args[0] == "--run")
             {
                 int index = args.Length == 4 && int.TryParse(args[3], NumberStyles.None, CultureInfo.InvariantCulture, out int i) ? i : 0;
-                return Run(args[1], args[2], index, old);
+                return Serve(args[1], () => standIn?.Invoke(args[1]) ?? Open(args[1], args[2], index, old), pipes.Input, pipes.Output, oneThread: old);
             }
 
-            Console.Error.WriteLine("usage: ample-plugin-glue --scan <file> | --run <clap|legacy|vst3> <file> [index], and at the end " + OldVst3 + " for the VST3 host of ample 3");
+            OwnPipes.Line(
+                pipes.Errors, "usage: ample-plugin-glue --scan <file> | --run <clap|legacy|vst3> <file> [index], and at the end " + OldVst3 + " for the VST3 host of ample 3");
             return 2;
         }
         catch (Exception ex)
         {
-            Console.Error.WriteLine(ex.Message);
+            OwnPipes.Line(pipes.Errors, ex.Message);
             return 1;
         }
     }
@@ -61,17 +73,18 @@ internal static class Program
         _ => string.Empty,
     };
 
-    private static int Scan(string path, bool old)
+    private static int Scan(string path, bool old, Stream output, Func<string, IBackend>? standIn)
     {
         string format = FormatOf(path);
         List<ScanInfo> found = format switch
         {
+            { Length: > 0 } when standIn is not null => OneOf(standIn(format)),
             "clap" => ClapBackend.ScanFile(path),
             "vst3" => Vst3Backend.ScanFile(path, old),
             "legacy" => OneOf(LegacyBackend.Open(path)),
             _ => throw new InvalidOperationException("The file is not a plugin file."),
         };
-        Console.Out.WriteLine(JsonSerializer.Serialize(found));
+        OwnPipes.Line(output, JsonSerializer.Serialize(found));
         return 0;
     }
 
@@ -87,9 +100,6 @@ internal static class Program
         "legacy" => LegacyBackend.Open(path),
         _ => throw new InvalidOperationException("Unknown format."),
     };
-
-    private static int Run(string format, string path, int index, bool old) =>
-        Serve(format, () => Open(format, path, index, old), Console.OpenStandardInput(), Console.OpenStandardOutput(), oneThread: old);
 
     /// <summary>Serves one plugin on two streams until the host ends it. One at a time in a process.</summary>
     /// <param name="format">The format.</param>

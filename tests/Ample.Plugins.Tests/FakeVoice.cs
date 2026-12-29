@@ -14,9 +14,13 @@ internal sealed class FakeVoice
     /// <summary>Gets or sets a value indicating whether it sounds without a note and never stops.</summary>
     public bool Drones { get; set; }
 
+    /// <summary>Gets or sets what the plugin does beside its work, when it is made, when it plays and when it ends.</summary>
+    public Action? Does { get; set; }
+
     /// <summary>Forgets everything.</summary>
     public void Fresh()
     {
+        Does = null;
         down.Clear();
         (left, Tail, Drones) = (0, 0, false);
     }
@@ -24,6 +28,7 @@ internal sealed class FakeVoice
     /// <summary>A plugin that is made again knows no note and no echo; what it is like stays.</summary>
     public void Made()
     {
+        Does?.Invoke();
         down.Clear();
         left = 0;
     }
@@ -41,6 +46,7 @@ internal sealed class FakeVoice
     /// <param name="channel">The channel.</param>
     public void Fill(Span<float> channel)
     {
+        Does?.Invoke();
         for (int i = 0; i < channel.Length; i++) channel[i] = down.Count > 0 || Drones ? 0.5f : left-- > 0 ? 0.1f : 0;
     }
 }

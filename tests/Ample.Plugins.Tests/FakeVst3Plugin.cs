@@ -246,6 +246,7 @@ internal static unsafe class FakeVst3Plugin
     private static int Terminate(nint self)
     {
         ByMain("destroy");
+        Voice.Does?.Invoke();
         return 0;
     }
 

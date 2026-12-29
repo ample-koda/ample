@@ -23,16 +23,22 @@ public sealed partial class ForeignPluginRealTests
     [QuickFact(Format = "clap", Instrument = true)]
     public Task A_held_note_ends_at_a_jump_in_a_long_song_as_CLAP() => LongSongAsync("clap");
 
+    // the instrument of the jumps, as its file is called
+    private static readonly string Tried = Environment.GetEnvironmentVariable("AMPLE_PLUGIN_TEST_INSTRUMENT") ?? "Surge XT";
+
+    // a sound can lie an octave off its note: the first one of Dexed has nearly nothing at the note itself
+    private static double Heard(float[] sound, long bar, int note) => Tone(sound, bar, note - 12) + Tone(sound, bar, note) + Tone(sound, bar, note + 12);
+
     // the first 20 bars hold a high note, the bars after them a low one
     private Task LongSongAsync(string format) => WithPluginsAsync(async (plugins, problems) =>
     {
-        InstalledPlugin surge = plugins.FirstOrDefault(p => p.Kind == "instrument" && p.Foreign?.Format == format && p.Id.Contains("surge", StringComparison.Ordinal))
-            ?? throw new InvalidOperationException($"no Surge XT as {format}: {string.Join(" | ", problems)}");
+        InstalledPlugin tone = plugins.FirstOrDefault(p => p.Kind == "instrument" && p.Foreign?.Format == format && p.Id.Contains(ForeignPlugins.Slug(Tried), StringComparison.Ordinal))
+            ?? throw new InvalidOperationException($"no {Tried} as {format}: {string.Join(" | ", problems)}");
         const int Long = 330;
         string notes = string.Join(' ', Enumerable.Range(1, Long).Select(b => FormattableString.Invariant($"{b}:0:4:{(b <= 20 ? HighNote : LowNote)}:100")));
         string song = "composition \"jumps\" { ample 4  tempo 120  master-seed 7  features { plugins on } }\n"
             + $"midi-clip line at 1 for {Long} {{\n  notes \"{notes}\"\n}}\n"
-            + $"plugin-instrument tone at 1 for {Long} {{\n  plugin \"{surge.Id}\"\n  from line.notes -> notes\n}}\nmaster final {{\n  from tone.audio -> audio\n}}\n";
+            + $"plugin-instrument tone at 1 for {Long} {{\n  plugin \"{tone.Id}\"\n  from line.notes -> notes\n}}\nmaster final {{\n  from tone.audio -> audio\n}}\n";
         string folder = Path.Combine(Path.GetTempPath(), "ample-jump-real-" + Guid.NewGuid().ToString("N"));
         IPluginInstrumentHost? host = PluginInstrumentRenderer.Host;
         TrackerLiveRacks racks = new();
@@ -46,12 +52,12 @@ public sealed partial class ForeignPluginRealTests
             lock (log) Assert.Contains(log, l => l.Contains("tone plays live with its plugin", StringComparison.Ordinal));
             Ear ear = new(session, options.BufferMilliseconds);
             ear.Play(8 * Bar, 2 * Bar);
-            double played = Tone(ear.Sound, 8 * Bar, HighNote);
-            Assert.True(played > 0.001, "the high note is not heard");
+            double played = Heard(ear.Sound, 8 * Bar, HighNote);
+            Assert.True(played > 0.001, $"the high note is not heard; peak {ear.Sound.Max(Math.Abs):0.00000}");
             foreach (int bar in Jumps)
             {
                 long ms = ear.Play(bar * Bar, 2 * Bar);
-                double high = Tone(ear.Sound, bar * Bar, HighNote), low = Tone(ear.Sound, bar * Bar, LowNote);
+                double high = Heard(ear.Sound, bar * Bar, HighNote), low = Heard(ear.Sound, bar * Bar, LowNote);
                 Say($"jump as {format} to bar {bar + 1}: sound after {ms} ms; high note {high:0.00000} (was {played:0.00000}), low {low:0.00000}; {ear.Missing} frames too late");
                 Assert.True(high < played / 100, "the note from before the jump plays on");
                 Assert.True(low > 0.001, "the new place is silent");

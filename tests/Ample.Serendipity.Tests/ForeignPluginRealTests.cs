@@ -92,7 +92,7 @@ public sealed partial class ForeignPluginRealTests(ITestOutputHelper output)
 
     // the real state round trip without the window: the plugin's own state goes into the song as a blob, is read back from the parsed song and
     // plays the same as when it sits in a file of the project (bin/) instead
-    private static async Task StateRoundTripAsync(string idPart, bool sameBytes)
+    private static async Task StateRoundTripAsync(string idPart, bool sameBytes, string? kind = null)
     {
         await WithPluginAsync(idPart, async plugin =>
         {
@@ -135,7 +135,7 @@ public sealed partial class ForeignPluginRealTests(ITestOutputHelper output)
             {
                 Directory.Delete(project, true);
             }
-        });
+        }, kind);
     }
 
     // a folder of its own: a render writes .ample/plugin-toolprints into the project folder, and in the temp root that made every song below it a project (#3154)
@@ -193,6 +193,16 @@ public sealed partial class ForeignPluginRealTests(ITestOutputHelper output)
 
     [RealPluginFact]
     public Task Surge_XT_state_goes_into_the_song_and_plays_the_same_from_a_file() => StateRoundTripAsync("surge", sameBytes: false);
+
+    // #3562: both print at their start, on the output that the answers went over; they were not found
+    [RealPluginFact]
+    public async Task Dexed_and_OB_Xf_print_text_and_are_found_play_and_keep_their_state()
+    {
+        foreach (string plugin in new[] { "dexed", "ob-xf" })
+        {
+            foreach (string format in new[] { "clap", "vst3" }) await StateRoundTripAsync(plugin, sameBytes: false, format);
+        }
+    }
 
     [RealPluginFact]
     public Task Delay_Lama_state_goes_into_the_song_and_plays_the_same_from_a_file() => StateRoundTripAsync("delay-lama", sameBytes: true);

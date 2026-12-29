@@ -142,6 +142,8 @@ fixed only from this release on.
   clip as the build does, for every instrument.
 - A sound file that starts later in a song plays on time while you listen, and
   the limiter of the master is right after a jump.
+- Plugins that print text at their start, such as Dexed and OB-Xf, are found and
+  play.
 - Quick is silent for a shorter time after a jump in a song with a plugin. A note
   that was held at the jump no longer plays on, and a VST3 plugin that ends gives
   its memory back.

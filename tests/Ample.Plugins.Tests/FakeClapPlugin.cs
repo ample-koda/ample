@@ -170,6 +170,7 @@ internal static unsafe class FakeClapPlugin
     private static void Destroy(nint self)
     {
         ByMain("destroy");
+        Voice.Does?.Invoke();
         if (!ClosesAtTheEnd) return;
         // clap_host.get_extension comes after the version, the data and four texts; clap_host_gui.closed is the fifth of its table
         nint name = Marshal.StringToCoTaskMemUTF8("clap.gui");
