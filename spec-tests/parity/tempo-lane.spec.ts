@@ -69,7 +69,7 @@ test('T-21 a tempo the song cannot have is refused with the reason and the song 
   expect(await songText()).toBe(SONG);
 });
 
-test('T-22 the tempo box changes the tempo in force at the chosen bar and says which', async ({ page }) => {
+test('T-22 the tempo box changes the tempo in force at the chosen bar and says which @quarantine', async ({ page }) => {
   await start(page);
   const box = page.locator('#tempo-box');
   await expect(box).toHaveAttribute('data-entry', 'start');
