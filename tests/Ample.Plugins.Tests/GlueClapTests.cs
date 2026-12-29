@@ -253,6 +253,27 @@ public sealed class GlueClapTests
         Assert.Empty(Assert.Single(FakeClapPlugin.Blocks));
     }
 
+    // Pins: a window that draws without a rest (CHOW Tape Model) kept the thread of the window for itself: its moves were never told and its state was never given
+    [WindowsTheory("the messages are those of Windows")]
+    [InlineData(0.6)]
+    public void A_window_that_never_rests_still_tells_its_moves_and_gives_its_state(double value)
+    {
+        using GlueOnPipes glue = Started();
+        FakeClapPlugin.Restless = true;
+        try
+        {
+            Show(glue);
+            FakeClapPlugin.Moves.Enqueue((7, value));
+            Assert.Equal(value, (double)glue.Wait("edited")["value"]!);
+            glue.Send(new JsonObject { ["type"] = "state.get" });
+            Assert.Null(glue.Wait("state")["busy"]);
+        }
+        finally
+        {
+            FakeClapPlugin.Restless = false;
+        }
+    }
+
     // Pins: the host hears whether the window is there. A plugin that is in the frame and says no to show (Odin 2) has its window; one that does neither has none
     [WindowsTheory("the frame is a window of Windows")]
     [InlineData(true, false, "gui.opened")]

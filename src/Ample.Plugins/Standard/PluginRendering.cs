@@ -147,7 +147,7 @@ internal static class PluginRender
     /// <summary>The identity of the instrument the take was made with: the Standard, the plugin, its files, and for a foreign file the file and the glue.</summary>
     public static string Toolprint(InstalledPlugin plugin)
     {
-        string files = StandardPlugins.Hash(plugin.Folder);
+        string files = StandardPlugins.HashOnce(plugin.Folder);
         return plugin.Foreign is { } f
             ? JsonSerializer.Serialize(new
             {

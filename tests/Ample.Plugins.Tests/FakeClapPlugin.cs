@@ -133,6 +133,11 @@ internal static unsafe class FakeClapPlugin
         ((delegate* unmanaged[Cdecl]<nint, uint, void>)((nint*)ext)[0])(hostOf, 1);
     }
 
+    /// <summary>Gets or sets a value indicating whether the window always has a next message, as one that draws without a rest.</summary>
+    public static bool Restless { get => Volatile.Read(ref restless); set => Volatile.Write(ref restless, value); }
+
+    private static bool restless;
+
     /// <summary>Gets or sets what the plugin says its parameter is.</summary>
     public static double Has { get; set; }
 
@@ -150,6 +155,7 @@ internal static unsafe class FakeClapPlugin
         ClosesAtTheEnd = NeedsRealTime = false;
         Embeds = default;
         Has = 0;
+        Restless = false;
         Order.Clear();
         asked = turns = atOnce = 0;
         Voice.Fresh();
@@ -252,7 +258,42 @@ internal static unsafe class FakeClapPlugin
     private static byte TakeFrame(nint self, nint window) => Embeds.Takes ? (byte)1 : (byte)0;
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
-    private static byte ShowGui(nint self) => !Embeds.Can || Embeds.Shows ? (byte)1 : (byte)0;
+    private static byte ShowGui(nint self)
+    {
+        if (Restless)
+        {
+            // a window nobody sees (under the parent of message windows), whose every message sends the next one
+            nint window = CreateWindowExW(0, "STATIC", null, 0, 0, 0, 0, 0, -3, 0, 0, 0);
+            SetWindowLongPtrW(window, -4, (nint)(delegate* unmanaged[Stdcall]<nint, uint, nint, nint, nint>)&Again);
+            PostMessageW(window, 0x8000, 0, 0);
+        }
+
+        return !Embeds.Can || Embeds.Shows ? (byte)1 : (byte)0;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]
+    private static nint Again(nint window, uint message, nint w, nint l)
+    {
+        if (message != 0x8000) return DefWindowProcW(window, message, w, l);
+        if (Restless) PostMessageW(window, message, 0, 0);
+        else DestroyWindow(window);
+        return 0;
+    }
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    private static extern nint CreateWindowExW(uint ex, string name, string? title, uint style, int x, int y, int w, int h, nint parent, nint menu, nint instance, nint param);
+
+    [DllImport("user32.dll")]
+    private static extern nint SetWindowLongPtrW(nint window, int index, nint value);
+
+    [DllImport("user32.dll")]
+    private static extern void PostMessageW(nint window, uint message, nint w, nint l);
+
+    [DllImport("user32.dll")]
+    private static extern nint DefWindowProcW(nint window, uint message, nint w, nint l);
+
+    [DllImport("user32.dll")]
+    private static extern void DestroyWindow(nint window);
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     private static void Title(nint self, nint title)
