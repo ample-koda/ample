@@ -83,6 +83,18 @@ public sealed record ParameterAlias(string Name, string? Convert);
 /// <param name="Description">One-line description.</param>
 public sealed record TemplateSpec(string Id, string Title, string Class, string Version, bool Dynamic, string? Plugin, IReadOnlyList<PortSpec> Inputs, IReadOnlyList<PortSpec> Outputs, IReadOnlyDictionary<string, string> Parameters, IReadOnlyDictionary<string, TemplateParameterSpec> ParameterSpecs, string Description)
 {
+    /// <summary>
+    /// The template with room for a number of inputs, for a mixer or bus that has more than the 16 the template lists: the ports audio17 and up and the parameters gain17 and up, pan17 and up.
+    /// The template itself for any other block and for 16 inputs or fewer. Use <see cref="BlockTemplates.Of"/> to get the template of a block.
+    /// </summary>
+    /// <param name="inputs">The inputs the block needs.</param>
+    /// <returns>The template.</returns>
+    public TemplateSpec Wide(int inputs) => WideTemplates.Of(this, inputs);
+
+    /// <summary>The ports a cable can go into: the inputs and the control inputs that are not among them. Made once per template: a mixer of 512 inputs has more than 1500, and the check asks for them per cable.</summary>
+    /// <returns>The ports.</returns>
+    public IReadOnlyList<PortSpec> CableInputs() => CablePorts.Of(this);
+
     /// <summary>Gets whether the template comes from a component (a reusable typed block of Notes code) and not from the catalogue of the spec.</summary>
     public bool Component { get; init; }
 

@@ -65,6 +65,50 @@ public sealed class LaunchkeyDisplayTests
     }
 
     [Fact]
+    public void The_tune_and_the_two_pads_call_an_easter_egg_and_every_note_goes_on_to_the_music()
+    {
+        using Desk d = new();
+        d.Center.Director.Eggs = true;
+        d.Plug();
+        d.Prove();
+        d.Run(1);
+        foreach (int note in new[] { 60, 64, 67, 72 })
+        {
+            Assert.False(d.Profile.Handle(new(Keys, LiveMidiKind.NoteOn, 1, note, 90, 0)));   // false: nobody took it, it plays
+            Assert.False(d.Profile.Handle(new(Keys, LiveMidiKind.NoteOff, 1, note, 0, 0)));
+        }
+
+        d.RunPosted();
+        Assert.Equal(SplashLook.Dance, d.Center.Director.Model.Look);
+        d.Center.Director.Splash("Version 1", "Connected", "Mini");
+        d.Played.Clear();
+        d.Hear(LiveMidiKind.NoteOn, 10, 40, 90);   // the pad at the top left
+        d.Hear(LiveMidiKind.NoteOn, 10, 47, 90);   // and at the bottom right
+        Assert.Equal([40, 47], d.Played);   // before the window looked
+        d.RunPosted();
+        Assert.Equal(SplashLook.Run, d.Center.Director.Model.Look);
+        Assert.Contains(d.Sent, m => m.StartsWith("9928", StringComparison.Ordinal));   // the light of the pad goes on as well
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Only_a_device_that_was_connected_just_now_arrives(bool connected)
+    {
+        using Desk d = new();
+        bool? arrives = null;
+        d.Center.Director.Splashes = (now, _) =>
+        {
+            arrives = now;
+            return default;
+        };
+        d.Plug();
+        d.Prove();
+        if (!connected) d.Center.Director.Splash("Version 1", "Connected", "Mini");
+        Assert.Equal(connected, arrives);
+    }
+
+    [Fact]
     public void The_logo_has_the_version_and_its_time_starts_when_the_display_took_it()
     {
         using Desk d = new();
@@ -235,7 +279,7 @@ public sealed class LaunchkeyDisplayTests
         d.Hear(LiveMidiKind.Control, 7, 63, 0);
         d.RunPosted();
         d.Pass(1999);
-        Assert.Equal((ScreenKind.Place, "bass1"), (d.Center.Director.Model.Kind, d.Center.Director.Model.Name));
+        Assert.Equal((ScreenKind.Choice, "bass1"), (d.Center.Director.Model.Kind, d.Center.Director.Model.Name));
         d.Pass(1);
         Assert.Equal(ScreenKind.Rest, d.Center.Director.Model.Kind);
         Assert.StartsWith("Shift: picture to display 21h and show; 0 answers", Assert.Single(noted, n => n.StartsWith("Shift", StringComparison.Ordinal)), StringComparison.Ordinal);
@@ -478,7 +522,7 @@ public sealed class LaunchkeyDisplayTests
                 return new ByHand();
             });
             Studio.Pages[LaunchkeyKnobPage.Plugin].Add(new("parameter\nbass\ndrive", "bass", "Drive", 0, "0"));
-            Profile = new LaunchkeyProfile(Ports, Studio, Studio, _ => { }, posted.Enqueue, () => clock) { Center = Center };
+            Profile = new LaunchkeyProfile(Ports, Studio, Studio, m => Played.Add(m.Number), posted.Enqueue, () => clock) { Center = Center };
         }
 
         public DisplayPorts Ports { get; } = new();
@@ -490,6 +534,9 @@ public sealed class LaunchkeyDisplayTests
         public LaunchkeyProfile Profile { get; }
 
         public List<string> Sent => Ports.Sent;
+
+        // the drums that were played
+        public List<int> Played { get; } = [];
 
         public int Bitmaps { get; private set; }
 

@@ -74,7 +74,9 @@ public sealed class StoredTakeRenderer(string blockType, StoredToolprint stored,
 
     /// <inheritdoc/>
     public ValueTask<IReadOnlyList<RenderOutput>> RenderAsync(RenderRequest request, CancellationToken cancellationToken) =>
-        throw new AmpleException("AMP5001", why + " The stored take is kept, but this block changed since it was made, so it needs the plugin to be rendered again.");
+        request is not null && PluginSounds.Find(request) is { } carried
+            ? ValueTask.FromResult(carried)
+            : throw new AmpleException("AMP5001", why + " The stored take is kept, but this block changed since it was made, so it needs the plugin to be rendered again.");
 }
 
 /// <summary>
@@ -102,7 +104,9 @@ public sealed class PluginInstrumentRenderer : IBlockRenderer, IBlockRouter
         // no host here (web, server, command line, Android): a take that was made on a computer with the plugin is played, with the block's own plugin named
         string id = block.Parameters.LastOrDefault(p => p.Name == "plugin")?.Value.Trim().Trim('"') ?? string.Empty;
         // a built block is carried to the current version: an older song says the old host of a VST3 plugin in the line
-        StoredToolprint? stored = PluginToolprints.Read(root, Vst3Host.PrintName(id, Vst3Host.IsLegacy(block, AmpleVersions.Current)));
+        StoredToolprint? stored = PluginToolprints.ReadAny(
+            root, Vst3Host.PrintName(id, Vst3Host.IsLegacy(block, AmpleVersions.Current)),
+            block.Parameters.LastOrDefault(p => p.Name == "version")?.Value.Trim().Trim('"') ?? string.Empty);
         IBlockRenderer chosen = stored is null
             ? this
             : new StoredTakeRenderer(block.Type, stored, $"AMP5001: the plugin '{id}' is not available here (plugins run in the native AMPLE Studio).");

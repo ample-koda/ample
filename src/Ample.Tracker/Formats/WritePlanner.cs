@@ -57,13 +57,18 @@ internal static class WritePlanner
         if (rules is null)
         {
             losses.Refuse($"{FormatRules.Of(options.Target).Name} has no flavour {flavour}.", TrackerPlace.None);
-            return Finish(module, options.Target, flavour, losses, []);
+            return Finish(module, options, flavour, losses, []);
         }
 
-        if (auto && own && options.Sequence == 0 && spoil < 0 && IsUnedited(module, token)) return Finish(module, options.Target, flavour, losses, module.Original.ToArray());
+        if (auto && own && options.Sequence == 0 && spoil < 0 && IsUnedited(module, token))
+        {
+            byte[] kept = module.Original.ToArray();
+            return new WrittenFile(new TrackerWritePlan(options.Target, flavour, [], [], kept.Length, PlanId(module, options, flavour, [], true)), kept);
+        }
+
         if (!own) source = FormatConversion.Convert(module, rules.Profile, losses, token);
         FittedModule fitted = TargetFit.Fit(module, source, rules, options.Sequence, losses, token);
-        if (losses.Refusals.Count > 0) return Finish(module, options.Target, flavour, losses, []);
+        if (losses.Refusals.Count > 0) return Finish(module, options, flavour, losses, []);
         byte[] bytes = options.Target switch
         {
             TrackerFormat.Mod => ModWriter.Write(fitted.Module),
@@ -71,10 +76,10 @@ internal static class WritePlanner
             TrackerFormat.Xm => XmWriter.Write(fitted.Module, fitted.Owned, rules, losses, token),
             _ => ItWriter.Write(fitted.Module, rules, losses, token),
         };
-        if (losses.Refusals.Count > 0) return Finish(module, options.Target, flavour, losses, []);
+        if (losses.Refusals.Count > 0) return Finish(module, options, flavour, losses, []);
         if (spoil >= 0) bytes[spoil] = (byte)(bytes[spoil] ^ 1);
         TrackerIssue? wrong = Check(fitted.Module, bytes, $"{FormatRules.Of(options.Target).Name} ({flavour})", losses, token);
-        return wrong is null ? Finish(module, options.Target, flavour, losses, bytes) : Failed(module, options.Target, flavour, losses, wrong);
+        return wrong is null ? Finish(module, options, flavour, losses, bytes) : Failed(module, options, flavour, losses, wrong);
     }
 
     private static TrackerLimits Limits => new TrackerLimits { MaxFileBytes = 1L << 31, MaxSampleBytes = 1L << 31, MaxCells = 1L << 31 };
@@ -111,19 +116,24 @@ internal static class WritePlanner
         return new TrackerIssue("AMP7079", TrackerSeverity.Error, $"The written file is not the song: {found[0].What}{more}. This is an error in AMPLE, and no file is made.", found[0].Place);
     }
 
-    private static WrittenFile Failed(TrackerModule module, TrackerFormat target, string flavour, LossList losses, TrackerIssue wrong) =>
-        new WrittenFile(new TrackerWritePlan(target, flavour, losses.Losses(), [wrong], 0, PlanId(module, target, flavour, losses.Losses())), []);
-
-    private static WrittenFile Finish(TrackerModule module, TrackerFormat target, string flavour, LossList losses, byte[] bytes)
+    private static WrittenFile Failed(TrackerModule module, TrackerWriteOptions options, string flavour, LossList losses, TrackerIssue wrong)
     {
         List<TrackerLoss> lost = losses.Losses();
-        return new WrittenFile(new TrackerWritePlan(target, flavour, lost, losses.Refusals, bytes.Length, PlanId(module, target, flavour, lost)), bytes);
+        return new WrittenFile(new TrackerWritePlan(options.Target, flavour, lost, [wrong], 0, PlanId(module, options, flavour, lost, false)), []);
     }
 
-    // The same song, format and losses give the same name, so that a person accepts what is written.
-    private static string PlanId(TrackerModule module, TrackerFormat target, string flavour, List<TrackerLoss> losses)
+    private static WrittenFile Finish(TrackerModule module, TrackerWriteOptions options, string flavour, LossList losses, byte[] bytes)
     {
-        string text = $"{ModuleFacts.ContentHash(module)}\n{FormatRules.Of(target).Name}\n{flavour}\n";
+        List<TrackerLoss> lost = losses.Losses();
+        return new WrittenFile(new TrackerWritePlan(options.Target, flavour, lost, losses.Refusals, bytes.Length, PlanId(module, options, flavour, lost, false)), bytes);
+    }
+
+    // The same song, format, sequence and losses give the same name, so that a person accepts what is written. Two sequences of one song can
+    // lose the same, and the untouched file is another one than a file that is written again.
+    private static string PlanId(TrackerModule module, TrackerWriteOptions options, string flavour, List<TrackerLoss> losses, bool untouched)
+    {
+        string text = $"{ModuleFacts.ContentHash(module)}\n{FormatRules.Of(options.Target).Name}\n{flavour}\n";
+        text += $"sequence {Foundations.Num.Text(options.Sequence)}\n{(untouched ? "untouched" : "written")}\n";
         foreach (TrackerLoss l in losses) text += $"{l.What}\n{Foundations.Num.Text(l.Count)}\n{(l.ChangesSound ? "sound" : "")}\n";
         return Hashing.OfText(text).Substring(0, 16);
     }

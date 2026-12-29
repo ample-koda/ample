@@ -433,7 +433,8 @@ public static partial class Queries
         }
 
         BlockNode? owner = doc.Blocks.FirstOrDefault(b => b.Line < line - 1 && (b.CloseLine < 0 || b.CloseLine >= line - 1));
-        if (owner is not null && spec.Templates.TryGetValue(owner.Type, out TemplateSpec? ot) && ot.Parameters.TryGetValue(word, out string? def) && raw.TrimStart().StartsWith(word, StringComparison.Ordinal))
+        TemplateSpec? ot = owner is null ? null : BlockTemplates.Wider(spec.Templates.GetValueOrDefault(owner.Type), owner);   // gain17 of a mixer with more inputs
+        if (owner is not null && ot is not null && ot.Parameters.TryGetValue(word, out string? def) && raw.TrimStart().StartsWith(word, StringComparison.Ordinal))
         {
             return ParameterHover(ot, owner.Type, word, def);
         }
@@ -945,6 +946,7 @@ public static partial class Queries
                 :
                 [
                     new("section", "keyword", "A named stretch of bars: section \"Drop\" at 33 for 32 (bars 1 to 256, no overlap)."),
+                    new("marker", "keyword", "A named bar on the ruler of the Playlist: marker \"Drop\" at 33."),
                     new("line", "keyword", "A name for the line that holds a block: line <block> \"Name\""),
                     new("order", "keyword", "The order of the lines, by a block of each: order <block> ..."),
                     new("group", "keyword", "A group of blocks: group <id> {"),
@@ -963,6 +965,7 @@ public static partial class Queries
             "line" or "size" or "pin" when words.Length == 1 || (words.Length == 2 && !space) => blocks,
             "order" => blocks,
             "section" when words.Length == 2 && space => [new("at", "keyword", "The first bar of the section.")],
+            "marker" when words.Length == 2 && space => [new("at", "keyword", "The bar of the marker.")],
             "section" when words.Length == 4 && space => [new("for", "keyword", "How many bars the section lasts.")],
             _ => [],
         };

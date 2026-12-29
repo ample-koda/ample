@@ -91,7 +91,7 @@ public sealed partial class SequencerView
             Point at = e.GetPosition(this);
             int channel = (int)(at.Y / RowHeight);
             if (!RackGestures.Nectar || at.X < CardWidth || owner.Sequence is not { } seq || channel < 0 || channel >= seq.Channels.Count || seq.Channels[channel].Type != "drum") return;
-            Focus();
+            MouseFocus.Take(this);
             BeginPaint(channel, at, right: true);
             if (paint is null) return;
             painted = true;

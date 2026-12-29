@@ -96,11 +96,19 @@ public sealed class FuseClipLevelsTests : IAsyncLifetime
     private static int[] Pull(FuseChainVoice voice, int frames)
     {
         int[] got = new int[frames * 2];
-        for (int at = 0; at < frames; at += 441)
+        bool waiting = FuseWorkers.BeginWait();   // for this thread only: after an await a test may be on another one
+        try
         {
-            Assert.True(SpinWait.SpinUntil(voice.Ready, 5000), "the takes did not read ahead");
-            int n = Math.Min(441, frames - at);
-            Assert.Equal(n, voice.Pull(got.AsSpan(at * 2, n * 2), n));
+            for (int at = 0; at < frames; at += 441)
+            {
+                Assert.True(SpinWait.SpinUntil(voice.Ready, 5000), "the takes did not read ahead");
+                int n = Math.Min(441, frames - at);
+                Assert.Equal(n, voice.Pull(got.AsSpan(at * 2, n * 2), n));
+            }
+        }
+        finally
+        {
+            FuseWorkers.EndWait(waiting);
         }
 
         return got;
@@ -141,7 +149,6 @@ public sealed class FuseClipLevelsTests : IAsyncLifetime
         short[][] after = await TakeOf(softer, "keys");
         int rate = FuseChainHost.ChainRate(session!.Parse(song));
         (FuseChainVoice voice, FusePlan plan, List<Stream> opened) = await LiveAsync(song, "keys", rate);
-        bool waiting = FuseWorkers.BeginWait();
         try
         {
             const int At = 441 * 60;
@@ -156,7 +163,6 @@ public sealed class FuseClipLevelsTests : IAsyncLifetime
         }
         finally
         {
-            FuseWorkers.EndWait(waiting);
             voice.RetireAll();
             foreach (Stream s in opened) s.Dispose();
         }

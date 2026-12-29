@@ -88,7 +88,7 @@ export function padsTab() {
   const colour = el('select', { className: 'vkb-mode', 'aria-label': 'Colour of the pad' }, COLOURS.map(([id, name]) => el('option', { value: id, textContent: name })));
   colour.onchange = () => colourPad(grid.selected, colour.value);
   const soundButton = button('Choose sound…', () => chooseSound(grid.selected), 'A sound file for the chosen pad; or drop one on a pad');
-  const removeButton = button('Remove own sound', () => removeSound(grid.selected));
+  const removeButton = button('Back to the standard sound', () => removeSound(grid.selected));
   const listen = (i) => { const note = padNote(map(), all()[i].note); player.on(note, 100, 10); setTimeout(() => player.off(note, 10), 200); };
 
   let grid = null;
@@ -99,10 +99,10 @@ export function padsTab() {
       onPick(i) { if (picked !== null) give(i, picked); paint(); }, onDrop: give, onFiles: useFiles,
       onMenu: (i, event) => showMenu(event.clientX, event.clientY, [
         { label: 'Listen', fn: () => listen(i) }, { label: 'Choose sound…', fn: () => chooseSound(i) },
-        ...(ownPitch(all()[i].note) === null ? [] : [{ label: 'Remove own sound', fn: () => removeSound(i) }]),
+        ...(ownPitch(all()[i].note) === null ? [] : [{ label: 'Back to the standard sound', fn: () => removeSound(i) }]),
         { label: 'Colour', children: COLOURS.map(([id, name]) => ({ label: name, fn: () => colourPad(i, id) })) },
         { label: 'MIDI Learn: next block', fn: () => mappings.learn({ command: 'nextBlock' }) }, { label: 'Reset this pad', fn: () => reset(i) },
-      ]),
+      ], { plan: 'plain' }),
     });
     grid.selected = Math.min(chosen, all().length - 1);
     grid.addEventListener('keydown', (event) => { if (event.key === 'Delete') { event.preventDefault(); reset(grid.selected); } });

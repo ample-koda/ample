@@ -342,4 +342,13 @@ public sealed partial class KeysVolumeTests : IDisposable
         Assert.True(heard.Peak < -6 + 0.05);
         if (heard.Peak < -6.05) Assert.Equal(LiveSoundFont.EvenLufs, heard.Lufs!.Value, 1);   // else the peak holds it
     }
+
+    [Fact]
+    public void The_own_sound_and_the_kit_are_even_by_default_and_a_block_of_the_song_is_not()
+    {
+        Assert.True(LiveSounds.Own(5).Font!.Even);
+        Assert.True(LiveSounds.Kit().Font!.Even);
+        AmpleDocument doc = Parser.Parse("gm lead {\n  program 5\n}\n", Spec, new ParseOptions());
+        Assert.False(LiveSounds.Choose(LiveTarget.Melody, doc, "lead", 0).Font!.Even);   // an instrument block of a song plays as it is written
+    }
 }

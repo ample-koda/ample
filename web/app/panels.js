@@ -39,7 +39,7 @@ import { automatable } from './automation-editor.js';
 import { editCurve, hasCurve } from './automation-actions.js';
 import { openMidiFileRoll, openRoll } from './roll-views.js';
 import { V } from './views.js';
-import { TINTS, tintOf } from '../lib/tint.mjs';
+import { TINTS, tintColour, tintOf, tintWritten } from '../lib/tint.mjs';
 import { readTempo } from '../lib/tempo-line.mjs';
 import { writeTempo } from './tempo-box.js';
 
@@ -190,7 +190,16 @@ export function renderLib() {
         const versionItems = t.component && t.componentVersions.length > 1
           ? [{ label: 'Add version', children: t.componentVersions.map((v) => ({ label: `${v.version}${v.current ? ' (current)' : ''}${v.prerelease ? ' (pre-release)' : ''} — ${sealLabel(v)}`, fn: () => place(v.version) })) }]
           : [];
-        showMenu(e.clientX, e.clientY, [{ head: t.title }, { label: 'Add to canvas', fn: () => it.ondblclick() }, ...versionItems, { label: 'Template info', fn: () => ask(t.title, `${t.description}\nclass: ${t.class}  version: ${t.version}\nports in: ${t.inputs.map((x) => x.name).join(', ') || '-'}\nports out: ${t.outputs.map((x) => x.name).join(', ') || '-'}${t.plugin ? `\nneeds plugin: ${t.plugin}` : ''}`, [{ label: 'Close', value: true, primary: true }]) }]);
+        showMenu(e.clientX, e.clientY, [
+          { head: t.title },
+          { label: 'Add to canvas', fn: () => it.ondblclick() },
+          ...versionItems,
+          {
+            label: 'Template info',
+            fn: () => ask(t.title, `${t.description}\nclass: ${t.class}  version: ${t.version}\nports in: ${t.inputs.map((x) => x.name).join(', ') || '-'}\n`
+              + `ports out: ${t.outputs.map((x) => x.name).join(', ') || '-'}${t.plugin ? `\nneeds plugin: ${t.plugin}` : ''}`, [{ label: 'Close', value: true, primary: true }]),
+          },
+        ], { plan: 'plain' });
       };
       d.append(it);
     });
@@ -402,6 +411,11 @@ export function renderProps() {
       type: 'button', className: `tint-dot${name === current ? ' on' : ''}`, title: name, disabled: ro, role: 'radio', 'aria-checked': String(name === current), 'aria-label': name, style: `--tint:${colour}`,
       onclick: () => edit([name === current ? { type: 'removeParameter', block: n.id, name: 'tint' } : { type: 'setParameter', block: n.id, name: 'tint', value: name }]),
     })));
+    const own = current.startsWith('#');
+    swatches.append(el('input', { type: 'color', className: `tint-dot tint-own${own ? ' on' : ''}`, title: 'Custom colour', 'aria-label': 'Custom colour', disabled: ro,
+      value: current ? tintColour(current) : TINTS.pink, onchange: (event) => edit([{ type: 'setParameter', block: n.id, name: 'tint', value: tintWritten(event.target.value) }]) }));
+    swatches.append(el('button', { type: 'button', className: 'tint-dot tint-reset', title: 'Default colour', 'aria-label': 'Default colour',
+      disabled: ro || !current, onclick: () => edit([{ type: 'removeParameter', block: n.id, name: 'tint' }]) }));
     row('tint', swatches);
   }
   if (n.isGroup) {

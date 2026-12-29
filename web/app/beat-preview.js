@@ -3,12 +3,13 @@
 import { liveAudioContext } from './live-play.js';
 import { stepGain } from '../lib/beat-model.mjs';
 import { barBeats } from '../lib/meter.mjs';
+import { readSound } from './sound-source.js';
 
 const buffers = new Map();   // the samples that were loaded, by their path
 
 async function loadSample(ctx, path) {
   if (!buffers.has(path)) {
-    const response = await fetch(`/api/project/audio?path=${encodeURIComponent(path)}`);
+    const response = await readSound(`/api/project/audio?path=${encodeURIComponent(path)}`);
     if (!response.ok) throw new Error(`The sample ${path} could not be read.`);
     buffers.set(path, await ctx.decodeAudioData(await response.arrayBuffer()));
   }

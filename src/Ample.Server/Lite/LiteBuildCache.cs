@@ -151,23 +151,13 @@ internal sealed class LiteBuildCache
             bank ??= Takebank.Open(new PhysicalFileSystem(), new SystemClock(), folder);
             PlanRecord plan = source.GetPlan(take.PlanId).Plan;
             TakeTicket ticket = await bank.BeginAsync(plan, cancellationToken).ConfigureAwait(false);
-            List<(string Role, Stream Data)> data = [];
-            try
-            {
-                foreach (TakeDataRef item in take.Data) data.Add((item.Role, source.OpenData(item.DataId)));
-                TakeRecord kept = await ticket.CommitAsync(data, take.MetaJson, cancellationToken).ConfigureAwait(false);
-                if (kept.Tombstoned) bank.Revive(kept.TakeId);   // made again after an eviction: the same take id
-                long actual = kept.Data.Select(d => d.DataId).Distinct(StringComparer.Ordinal).Sum(bank.DiskSizeOfData);
-                index.Entries.Add(new Entry { Plan = take.PlanId, Take = kept.TakeId, Used = now().Ticks, Bytes = Math.Max(bytes, actual) });
-                added++;
-                wrote = true;
-                MakeRoom(index, 0, totalCap);   // the real size may be a little above the estimate: the cap holds all the same
-            }
-            finally
-            {
-                foreach ((_, Stream stream) in data) await stream.DisposeAsync().ConfigureAwait(false);
-            }
-
+            if (await ticket.CommitCopyAsync(source, take, TakeStore.AsConfigured, cancellationToken).ConfigureAwait(false) is not { } kept) continue;
+            if (kept.Tombstoned) bank.Revive(kept.TakeId);   // made again after an eviction: the same take id
+            long actual = kept.Data.Select(d => d.DataId).Distinct(StringComparer.Ordinal).Sum(bank.DiskSizeOfData);
+            index.Entries.Add(new Entry { Plan = take.PlanId, Take = kept.TakeId, Used = now().Ticks, Bytes = Math.Max(bytes, actual) });
+            added++;
+            wrote = true;
+            MakeRoom(index, 0, totalCap);   // the real size may be a little above the estimate: the cap holds all the same
             Save(index);
         }
 

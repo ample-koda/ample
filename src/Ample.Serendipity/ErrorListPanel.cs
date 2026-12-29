@@ -42,7 +42,7 @@ public sealed class ErrorListPanel : DockPanel
     private readonly Chip errors;
     private readonly Chip warnings;
     private readonly Chip messages;
-    private readonly TextBox search;
+    private readonly FindField search;
     private readonly TextBlock placeholder;
     private readonly Border header;
     private readonly StackPanel list = new();
@@ -61,7 +61,7 @@ public sealed class ErrorListPanel : DockPanel
         warnings = new Chip(WarningGlyph, WarningBrush, true, Refresh);
         messages = new Chip(InfoGlyph, InfoBrush, true, Refresh);
 
-        search = new TextBox
+        search = new FindField
         {
             Background = FieldBack,
             Foreground = TextBrush,
@@ -157,16 +157,20 @@ public sealed class ErrorListPanel : DockPanel
         search.PreviewKeyDown += OnSearchKey;
         host.PreviewKeyDown += OnListKey;
         host.MouseLeftButtonDown += (_, _) => host.Focus();
+        ListMenu.Attach(host, MenuFor, "messages");
         Refresh();
     }
 
     /// <summary>A diagnostic was opened (double click or Enter): line and column, 1-based.</summary>
     public event Action<int, int>? GoToRequested;
 
+    /// <summary>Raised to open the help of the problem that is selected.</summary>
+    public event Action? HelpRequested;
+
     /// <summary>Raised after <see cref="GoToRequested"/> with the problem itself, to show what is wrong next to its line.</summary>
     public event Action<Diagnostic>? DetailsRequested;
 
-    /// <summary>Gets the problem that is selected in the list, or null (Q1: Help > Help for this problem).</summary>
+    /// <summary>Gets the problem that is selected in the list, or null (Q1: the palette offers the help for it).</summary>
     public Diagnostic? SelectedDiagnostic => SelectedIndex() is int at && at >= 0 && at < rows.Count ? rows[at].Diagnostic : null;
 
     /// <summary>Shows the diagnostics; the filters, the search text and the selection (when the same diagnostic is still there) stay.</summary>
@@ -323,13 +327,21 @@ public sealed class ErrorListPanel : DockPanel
         AddCell(grid, 1, Cell(d.Code ?? "", TextBrush));
         AddCell(grid, 2, Cell(d.Message ?? "", TextBrush));
         AddCell(grid, 3, Cell(d.Line > 0 ? d.Line.ToString(CultureInfo.InvariantCulture) : "", TextBrush));
-        return new Border
+        Border row = new()
         {
             Height = RowHeight,
             Background = Back,
             Child = grid,
             ToolTip = Tip(d),
         };
+        // Koda can be pointed at a message: its code, what it says and where it is
+        KodaTargets.SetItem(row, () => KodaItems.Part(
+            "the Error List",
+            d.Code ?? "a message",
+            hint: (d.Message ?? string.Empty) + (string.IsNullOrEmpty(d.Hint) ? string.Empty : " " + d.Hint),
+            context: d.Line > 0 ? "line " + d.Line.ToString(CultureInfo.InvariantCulture) : string.Empty,
+            id: d.Line.ToString(CultureInfo.InvariantCulture) + ":" + d.Col.ToString(CultureInfo.InvariantCulture)));
+        return row;
     }
 
     private static TextBlock Cell(string text, Brush foreground) => new()
@@ -373,6 +385,26 @@ public sealed class ErrorListPanel : DockPanel
         Margin = new Thickness(3, 0, 3, 0),
         VerticalAlignment = VerticalAlignment.Center,
     };
+
+    // the menu of the row that was clicked, which becomes the chosen one
+    internal IReadOnlyList<ListMenuLine> MenuFor(DependencyObject? clicked)
+    {
+        if (rows.Find(r => ListMenu.Holds(r.Element, clicked)) is { } under) Select(under);
+        else if (clicked is not null) selectedKey = null;
+        foreach (Row r in rows) Paint(r);
+        List<ListMenuLine> lines = [];
+        if (SelectedDiagnostic is { } d)
+        {
+            lines.Add(new("Go to line", () => GoTo(d), d.Line > 0));
+            lines.Add(new($"Help for {d.Code}", () => HelpRequested?.Invoke(), HelpAnchors.ForCode(d.Code) is not null));
+            lines.Add(new("Copy", () => ListMenu.Copy(TextOf(d))));
+        }
+
+        lines.Add(new("Copy all", () => ListMenu.Copy(string.Join(Environment.NewLine, rows.Select(r => TextOf(r.Diagnostic)))), rows.Count > 0));
+        return lines;
+    }
+
+    private static string TextOf(Diagnostic d) => string.Create(CultureInfo.InvariantCulture, $"{d.Code} line {d.Line}: {d.Message}");
 
     private void GoTo(Diagnostic d)
     {

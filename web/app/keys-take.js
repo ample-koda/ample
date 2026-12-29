@@ -18,6 +18,11 @@ import { barBeats } from '../lib/meter.mjs';
 import { audioLatencyInfo } from './live-play.js';
 import { transport } from './midi-commands.js';
 import { onPlayer, playerState } from './player.js';
+import { chainPreview, chainRevert } from './live-chain.js';
+import { closeTape, knobPlace, knobTakeEdits, knobUnit, openTape, playedKnobs, writeBeside } from './knob-tape.js';
+import { automationRange } from '../lib/automation-model.mjs';
+import { paramsWith } from './section-values.js';
+import { curveWords, heardAs, keepCurves, keepKnobs } from '../lib/take-knobs.mjs';
 
 export const TAKE_PPQ = 1_000_000;   // the resolution a clip without its own ppq has: its notes text then reads as beats with decimals
 const tempo = () => Number(S.doc?.project?.tempo) || 120;
@@ -31,12 +36,17 @@ function songNow() {
   return { playing: true, beat: begins + st.time * perSecond, tempo: tempo(), song: st.take, loop: part && st.duration > 0 ? { from: at(part[0]), to: at(part[1]) } : null };
 }
 
+/** A take as the list keeps it, with the song its knobs were turned in. */
+export const finishedTake = (take, turnedIn = knobPlace()) => ({ take, ...(take.knobs ? { turnedIn } : {}) });
+
 /** The recorder of the page. settings: see take-session.mjs; onFinish gets { take } or null when nothing was played. */
 export function createAdhocTake({ settings, onChange, onFinish }) {
+  let turnedIn = '';   // the song or module the knobs of the tape belong to
+  const knobs = { open() { turnedIn = knobPlace(); openTape(); }, close: closeTape, played: playedKnobs, beside(list) { if (turnedIn === knobPlace()) writeBeside(list); } };
   const session = createTakeSession({
     now: () => performance.now(), meter: () => ({ tempo: tempo(), beatsPerBar: barBeats() }), settings, song: songNow, playSong: () => transport.play(), metronome: createMetronome(),
     latency: () => { const { base, output } = audioLatencyInfo(); return base + output; },
-    later: (fn, ms) => { const timer = setTimeout(fn, ms); return () => clearTimeout(timer); }, onChange, onFinish: (take) => onFinish(take && { take }),
+    later: (fn, ms) => { const timer = setTimeout(fn, ms); return () => clearTimeout(timer); }, knobs, onChange, onFinish: (take) => onFinish(take && finishedTake(take, turnedIn)),
   });
   player.messages((message) => session.hear(message));
   onPlayer(() => session.follow());
@@ -91,8 +101,46 @@ function planned({ take, place }, choice, { had = null, withSound = false } = {}
     return { part, kind, clip, before: before ? had[kind] : null, sound };
   });
 }
-/** What Keep says for a take: the clips it goes into. */
-export const keepWords = (finished, options) => keepText(planned(finished, {}, options).map((one) => one.clip?.id ?? null));
+/** What Keep says for a take: the clips it goes into, or the curves when only knobs were turned. */
+export function keepWords(finished, options) {
+  const parts = planned(finished, {}, options), knobs = finished.take.knobs?.length ?? 0;
+  return !parts.length && knobs ? keepCurves(knobs) : keepText(parts.map((one) => one.clip?.id ?? null));
+}
+// a take is kept in the project; its knobs only have a place in the song they were turned in
+const knobsHere = (finished) => finished.turnedIn === knobPlace();
+const knobName = ({ block, name }) => `${name} of ${block}`;
+/** What Keep will do with the knobs, in the words of the Studio. */
+function knobPlan(finished, choice) {
+  const knobs = keepKnobs(finished.take, choice), names = (list) => list.map(knobName).join(', ');
+  if (!knobs.length) return [];
+  if (!knobsHere(finished)) return [`Not kept: ${names(knobs)}`];
+  const nodes = flat().nodes, plain = knobs.filter((one) => {
+    const node = nodes.find((n) => n.id === one.block);
+    return node && !automationRange(node.tpl, one.name, paramsWith(node, one.name));
+  });
+  const turned = knobs.filter((one) => !plain.includes(one));
+  return [...(turned.length ? [curveWords(turned.map(knobName))] : []), ...(plain.length ? [`Last value: ${names(plain)}`] : [])];
+}
+
+/** Plays the knobs of the chosen bars at their time where the blocks play live; nothing is written. Returns the way to stop, which gives the song its values back. */
+export function previewKnobs(finished, choice) {
+  if (!knobsHere(finished)) return () => {};
+  const { take } = finished, begins = ((take.firstBar ?? 0) + (choice.fromBar ?? 0)) * take.beatsPerBar, timers = [], back = new Map(), turned = new Map();
+  const turn = (block, name, value) => {
+    const node = flat().nodes.find((n) => n.id === block);
+    if (!node) return;
+    if (!turned.has(block)) turned.set(block, new Map());
+    turned.get(block).set(name, { value, unit: knobUnit(node, name) });
+    const now = heardAs(node.params, turned.get(block), name);
+    back.set(`${block}.${now.name}`, [block, now.name]);
+    chainPreview(block, now.name, now.value);
+  };
+  for (const { block, name, points } of keepKnobs(take, choice)) {
+    const lap = points.at(-1).lap;
+    for (const { beat, value } of points.filter((p) => p.lap === lap)) timers.push(setTimeout(() => turn(block, name, value), (beat - begins) * 60000 / tempo()));
+  }
+  return () => { for (const timer of timers) clearTimeout(timer); for (const [block, name] of back.values()) chainRevert(block, name); };
+}
 
 // where a clip is in the song: { start (the beat its notes count from), at, placed, offset (the beat of the part in it), long (the bars of the part) }
 function spotOf({ part, clip }) {
@@ -121,22 +169,23 @@ async function levelOf({ part, sound }) {
 
 /** What keeping a take will do, in the words of the Studio, before it is done: { line, differs }; nothing changes. Null when the server does not say it. */
 export async function keepPlan(finished, choice, { had = null, withSound = false } = {}) {
-  const parts = planned(finished, choice, { had, withSound }), clips = parts.map((one) => one.clip?.id ?? null);
-  if (!parts.length) return { line: '', differs: '' };
-  if (!withSound) return { line: clipLine(clips), differs: '' };
+  const parts = planned(finished, choice, { had, withSound }), clips = parts.map((one) => one.clip?.id ?? null), knobs = knobPlan(finished, choice);
+  const and = (line) => [line, ...knobs].filter(Boolean).join('; ');
+  if (!parts.length) return { line: and(''), differs: '' };
+  if (!withSound) return { line: and(clipLine(clips)), differs: '' };
   const takes = parts.map((one, i) => { const spot = spotOf(one); return { ...(clips[i] ? { clip: clips[i] } : {}), ...connected(one, spot, spot.long) }; });
   try {
     const { plans } = await api.post('/api/text/take-plan', { text: S.moduleStack.length ? S.moduleDoc?.text : S.doc?.text, takes });
-    return { line: planLine(plans.map((plan, i) => ({ ...plan, clip: clips[i] }))), differs: plans.map((plan) => plan.differs).filter(Boolean).join(' ') };
+    return { line: and(planLine(plans.map((plan, i) => ({ ...plan, clip: clips[i] })))), differs: plans.map((plan) => plan.differs).filter(Boolean).join(' ') };
   } catch { return null; }
 }
 
 /**
  * Writes the chosen bars and layer of a take into MIDI clips of the song: the clip it wrote before (`had`, { melody, drums }: { name, keys, entries, made }), the chosen clip that plays the same
  * kind of sound, or a new one (played-notes, drums-notes). The pressure is on the notes; the wheel, the pedal and the controllers are curves. replace: the notes in those bars make room;
- * withSound: the clips play what the keys played. One step of Undo. Returns { names, clips, remarks }, or null.
+ * withSound: the clips play what the keys played. curves: what the take wrote before on knobs. One step of Undo. Returns { names, clips, curves, turned (the curves in words), remarks }, or null.
  */
-export async function saveTakeAsClip(finished, choice, { had = null, replace = false, withSound = false } = {}) {
+export async function saveTakeAsClip(finished, choice, { had = null, curves = [], replace = false, withSound = false } = {}) {
   // what is kept where is decided now; measuring the level takes a moment, so the clips are read again after it
   const parts = planned(finished, choice, { had, withSound }), song = S.path;
   const gains = withSound ? await Promise.all(parts.map(levelOf)) : [];
@@ -172,7 +221,14 @@ export async function saveTakeAsClip(finished, choice, { had = null, replace = f
   // a part that is not in the chosen bars any more: the clip it was in goes
   const unused = Object.entries(had ?? {}).filter(([kind, old]) => old && !clips[kind] && (old.made ?? true) && taken.has(old.name));
   if (names.length) edits.push(...unused.map(([, old]) => ({ type: 'removeBlock', block: old.name })));
-  const ok = names.length > 0 && await editWithSound(edits, sounds);
-  if (ok) { select(names[0]); notify(); }
-  return ok ? { names, clips, remarks: [...new Set(remarks)] } : remarks.length ? { names: [], remarks } : null;
+  const lanes = keepKnobs(finished.take, choice), here = knobsHere(finished), refused = (why) => ({ names: [], remarks: [...new Set(why)] });
+  // nothing in these bars: what the take wrote before stays
+  if (!names.length && (parts.length || !lanes.length)) return refused(remarks.length ? remarks : ['Nothing was played in those bars.']);
+  const knobs = here && (lanes.length || curves.length) ? knobTakeEdits(lanes, curves) : { edits: [], curves, kept: [], remarks: [] };
+  if (!here && lanes.length) remarks.push(`Not kept: ${lanes.map(knobName).join(', ')}.`);
+  edits.push(...knobs.edits); remarks.push(...knobs.remarks);
+  const ok = names.length + (knobs.curves.length && knobs.edits.length) > 0 && await editWithSound(edits, sounds);
+  if (ok) { if (names.length) select(names[0]); notify(); }
+  // only curves were written: the clip of an earlier Keep is still there, and the next Keep has to know it
+  return ok ? { names, clips: names.length ? clips : had ?? {}, curves: knobs.curves, turned: knobs.kept, remarks: [...new Set(remarks)] } : remarks.length ? refused(remarks) : null;
 }

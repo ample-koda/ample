@@ -25,7 +25,7 @@ internal static class PackageApi
             null, null, q["whole"].ToString() == "true");
         TxPrepared prepared = await TxExport.PrepareAsync(s, request, c.RequestAborted);
         try { return Ok(TxExport.Impact(s, prepared)); }
-        finally { try { if (Directory.Exists(prepared.TempFolder)) Directory.Delete(prepared.TempFolder, true); } catch (IOException) { /* removed with .ample/tmp later */ } }
+        finally { TxExport.DropTemp(prepared); }
     }
 
     /// <summary>The route /api/tx/export. (POST /api/tx/export)</summary>
@@ -54,11 +54,15 @@ internal static class PackageApi
     /// <returns>The answer.</returns>
     internal static async Task<IResult> FlacPreview(ProjectSession s, HttpContext c)
     {
+        long asked = TxFlac.Ask();   // before anything that takes time
         JsonElement b = await Body(c);
         await TxFlac.EnsureAvailableAsync(c.RequestAborted);
         bool wholeSets = b.TryGetProperty("wholeSets", out JsonElement w2) && w2.ValueKind == JsonValueKind.True;
         TxPrepared prepared = await TxExport.PrepareAsync(s, TxRequest(Str(b, "path"), "derived", true, false, null, null, wholeSets), c.RequestAborted);
-        FlacPreview test = await TxFlac.PreviewAsync(s, prepared, c.RequestAborted);
+        FlacPreview test;
+        try { test = await TxFlac.PreviewAsync(s, prepared, asked, c.RequestAborted); }
+        finally { TxExport.DropTemp(prepared); }
+
         return Ok(new { test.Id, test.MastersIdentical, stems = test.Stems.Select(x => new { x.File, x.Supported, x.IdenticalFile, x.IdenticalSamples, x.WavSize, x.FlacSize }) });
     }
 
@@ -68,7 +72,7 @@ internal static class PackageApi
     /// <returns>The answer.</returns>
     internal static IResult FlacAudio(ProjectSession s, HttpContext c)
     {
-        FlacPreview test = TxFlac.Get(c.Request.Query["id"].ToString());
+        FlacPreview test = TxFlac.Get(s, c.Request.Query["id"].ToString());
         return Results.File(c.Request.Query["which"].ToString() == "after" ? test.After : test.Before, "audio/wav", enableRangeProcessing: true);
     }
 
@@ -79,7 +83,7 @@ internal static class PackageApi
     internal static async Task<IResult> FlacApprove(ProjectSession s, HttpContext c)
     {
         JsonElement b = await Body(c);
-        return Ok(new { id = TxFlac.Approve(Str(b, "id")).Id, approved = true });
+        return Ok(new { id = TxFlac.Approve(s, Str(b, "id")).Id, approved = true });
     }
 
     /// <summary>The route /api/tx/inspect. (GET /api/tx/inspect)</summary>
@@ -88,7 +92,8 @@ internal static class PackageApi
     /// <returns>The answer.</returns>
     internal static IResult Inspect(ProjectSession s, HttpContext c)
     {
-        return Ok(TxImport.Inspect(TxImport.Open(s, c.Request.Query["path"].ToString())));
+        using Ample.Storage.Package.TxPackage package = TxImport.Open(s, c.Request.Query["path"].ToString());
+        return Ok(TxImport.Inspect(package));
     }
 
     /// <summary>The route /api/tx/master. (GET /api/tx/master)</summary>
@@ -97,7 +102,7 @@ internal static class PackageApi
     /// <returns>The answer.</returns>
     internal static IResult Master(ProjectSession s, HttpContext c)
     {
-        Ample.Storage.Package.TxPackage package = TxImport.Open(s, c.Request.Query["path"].ToString());
+        using Ample.Storage.Package.TxPackage package = TxImport.Open(s, c.Request.Query["path"].ToString());
         return Results.File(TxImport.MasterFile(s, package), "audio/wav", enableRangeProcessing: true);
     }
 
@@ -109,7 +114,8 @@ internal static class PackageApi
     {
         JsonElement b = await Body(c);
         TxImportRequest request = TxImportRequestOf(b);   // its folders are checked before the package is opened
-        return Ok(TxImport.Plan(s, TxImport.Open(s, request.Package), request));
+        using Ample.Storage.Package.TxPackage package = TxImport.Open(s, request.Package);
+        return Ok(TxImport.Plan(s, package, request));
     }
 
     /// <summary>The route /api/tx/import/apply. (POST /api/tx/import/apply)</summary>
@@ -120,7 +126,28 @@ internal static class PackageApi
     {
         JsonElement b = await Body(c);
         TxImportRequest request = TxImportRequestOf(b);   // its folders are checked before the package is opened
-        return Ok(await TxImport.ApplyAsync(s, TxImport.Open(s, request.Package), request, c.RequestAborted));
+        using Ample.Storage.Package.TxPackage package = TxImport.Open(s, request.Package);
+        return Ok(await TxImport.ApplyAsync(s, package, request, c.RequestAborted));
+    }
+
+    /// <summary>The route /api/tx/import/pending. (GET /api/tx/import/pending)</summary>
+    /// <param name="s">The project.</param>
+    /// <returns>The imports that stopped halfway.</returns>
+    internal static IResult ImportPending(ProjectSession s) => Ok(new JsonObject { ["pending"] = TxImportJournal.Pending(s.Root) });
+
+    /// <summary>The route /api/tx/import/resolve. (POST /api/tx/import/resolve)</summary>
+    /// <param name="s">The project.</param>
+    /// <param name="c">The request.</param>
+    /// <returns>The answer.</returns>
+    internal static async Task<IResult> ImportResolve(ProjectSession s, HttpContext c)
+    {
+        JsonElement b = await Body(c);
+        return Str(b, "choice") switch
+        {
+            "finish" => Ok(TxImportJournal.Finish(s.Root, Str(b, "id"))),
+            "take-back" => Ok(TxImportJournal.TakeBack(s.Root, Str(b, "id"))),
+            _ => throw new AmpleException("AMP5285", "The choice must be finish or take-back."),
+        };
     }
 
     /// <summary>The route /api/tx/mark. (POST /api/tx/mark)</summary>
@@ -154,6 +181,7 @@ internal static class PackageApi
         return new(
             Str(b, "path"), Opt(b, "mode") ?? "anyway", ServerPaths.OptionalFolder(b, "targetFolder", "project folder"),
             ServerPaths.OptionalFolder(b, "newFolder", "folder of the new project"),
-            Opt(b, "projectName"), Opt(b, "songName"), preferEmbedded, overrides);
+            Opt(b, "projectName"), Opt(b, "songName"), preferEmbedded, overrides)
+        { SamplesFolder = Opt(b, "samplesFolder"), Shown = Opt(b, "shown") };
     }
 }

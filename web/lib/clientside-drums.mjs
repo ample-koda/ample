@@ -57,7 +57,7 @@ export function builtinDrumSongSupported(params) {
   const sequence = unquote(params.song).split(/[\s,]+/).filter(Boolean);
   return sequence.every((entry) => {
     const [name, count, ...extra] = entry.split('*');
-    return extra.length === 0 && ['pattern', 'beat-A', 'beat-B'].includes(name) && (count === undefined || /^\d+$/.test(count) && Number(count) >= 1 && Number(count) <= 999);
+    return extra.length === 0 && ['pattern', 'beat-A', 'beat-B', 'rest'].includes(name) && (count === undefined || /^\d+$/.test(count) && Number(count) >= 1 && Number(count) <= 999);
   });
 }
 

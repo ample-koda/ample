@@ -49,11 +49,16 @@ public static class EffectWindow
         ArgumentNullException.ThrowIfNull(block);
         ArgumentNullException.ThrowIfNull(blocks);
         ArgumentNullException.ThrowIfNull(visited);
-        if (IsTimeline(block)) return true;
-        if (!visited.Add(block.Name)) return false;
-        FromLine? input = block.Froms.Where(f => !f.Disabled).FirstOrDefault(f => f.Input is "in" or "render_in");
-        BlockNode? parent = blocks.FirstOrDefault(b => b.Name == input?.Block);
-        return parent is not null && IsArranged(parent, blocks, visited);
+        for (BlockNode? at = block; at is not null;)
+        {
+            EvaluationAllowance.Read();
+            if (IsTimeline(at)) return true;
+            if (!visited.Add(at.Name)) return false;
+            FromLine? input = at.Froms.Where(f => !f.Disabled).FirstOrDefault(f => f.Input is "in" or "render_in");
+            at = blocks.FirstOrDefault(b => b.Name == input?.Block);
+        }
+
+        return false;
     }
 
     /// <summary>Whether an effect has a window of its own and reads an arranged sound (the case the window is about, whatever its version).</summary>

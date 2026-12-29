@@ -144,7 +144,7 @@ internal sealed class AiClip
 
     public string? ObsoleteReason { get; set; }
 
-    public string File { get; init; } = string.Empty;
+    public string File { get; set; } = string.Empty;
 
     public string AudioHash { get; set; } = string.Empty;
 
@@ -248,6 +248,9 @@ internal sealed class AiTask
 
     public string Workspace { get; set; } = string.Empty;
 
+    /// <summary>Gets a value indicating whether the task is only shown: its record was not written by this AMPLE for this project (<see cref="OwnTaskStore"/>).</summary>
+    public bool ReadOnly { get; init; }
+
     public string ProjectDir => System.IO.Path.Combine(Workspace, "project");
 
     public Dictionary<string, string?> Baseline { get; } = new(StringComparer.Ordinal);
@@ -314,6 +317,13 @@ internal sealed class AiTask
             Moves.Add(move);
             return true;
         }
+    }
+
+    /// <summary>The proposed moves as they are now: one can be added while the task is saved.</summary>
+    /// <returns>A copy of the list.</returns>
+    public AiMove[] MovesNow()
+    {
+        lock (Moves) return [.. Moves];
     }
 
     public bool BrowserAllowedForTask { get; set; }
@@ -418,6 +428,18 @@ internal sealed class AiTask
 
     /// <summary>The files an accepted proposal copied into the project (to take them away again on Undo).</summary>
     public List<string> IncludedPaths { get; } = [];
+
+    /// <summary>What the Accept that is busy now writes, saved before its first write; empty when no Accept is busy.</summary>
+    public List<AcceptWrite> Writing { get; } = [];
+
+    /// <summary>The moves that the Accept that is busy now makes, each saved before it is made; empty when no Accept is busy.</summary>
+    public List<AcceptMove> Moving { get; } = [];
+
+    /// <summary>The sounds and pictures of this proposal that are settled, by path with their SHA-256: they were accepted, and what the person does with them in the project is theirs.</summary>
+    public Dictionary<string, string> Settled { get; } = new(StringComparer.Ordinal);
+
+    /// <summary>The files that are no text, as the last check of the proposal found them: what the review shows and the only ones Accept writes (finding 229).</summary>
+    public IReadOnlyList<StagedFile> StagedFiles { get; set; } = [];
 
     public List<string> AcceptedPaths { get; } = [];
 
@@ -657,6 +679,9 @@ internal sealed partial class AiService(ProjectSession s) : IAsyncDisposable
 
     /// <summary>Gets or sets what a test does between the check of the files and their write in <see cref="AcceptAsync"/>.</summary>
     internal Func<Task>? AcceptChecked { get; set; }
+
+    /// <summary>Gets or sets what a test does right before a file of an Accept is written (its path), and once after the last one (an empty path).</summary>
+    internal Action<string>? AcceptWrites { get; set; }
 
     private bool pruned;
     private static readonly string[] TextExtensions = [".amplet", ".ampleseq", ".seq", ".lyr", ".lrc", ".amplelrc", ".chordpro", ".chords", ".module", ".amplec", ".ampletracker",
@@ -921,9 +946,21 @@ internal sealed partial class AiService(ProjectSession s) : IAsyncDisposable
                 continue;
             }
 
+            // saved before anything moves, so that a stop halfway can be taken back
+            List<AcceptWrite> follow = [];
+            foreach ((string path, string text) in plan.Texts.Where(t => t.Key != task.Request.Song))
+            {
+                follow.Add(new AcceptWrite(path, await TextNowAsync(path, ct).ConfigureAwait(false), AcceptRecovery.HashOfText(text), false));
+            }
+
+            task.Moving.Add(new AcceptMove(move.Id, move.From, move.To, move.IsDir, [.. follow]));
+            task.Applying = true;
+            sessionStore.SaveTask(task);
+            AcceptWrites?.Invoke("before the move of " + move.From);
             string parent = move.To.Contains('/', StringComparison.Ordinal) ? move.To[..move.To.LastIndexOf('/')] : string.Empty;
             if (parent.Length > 0 && !Directory.Exists(ProjectPath.Resolve(s.Fs, s.Root, parent))) await s.Bus.ExecuteAsync(new CreateFolderCommand(parent), ct).ConfigureAwait(false);
             await s.Bus.ExecuteAsync(new MoveProjectPathCommand(move.From, move.To, move.IsDir), ct).ConfigureAwait(false);
+            AcceptWrites?.Invoke("after the move of " + move.From);
             foreach ((string path, string text) in plan.Texts)
             {
                 if (path == task.Request.Song) { songText = text; continue; }
@@ -931,6 +968,7 @@ internal sealed partial class AiService(ProjectSession s) : IAsyncDisposable
                 await s.Bus.ExecuteAsync(new WriteFileCommand(target, text), ct).ConfigureAwait(false);
                 s.ForgetDoc(path);
                 s.ForgetDoc(target);
+                AcceptWrites?.Invoke("after the references in " + path);
             }
 
             move.Applied = true;
@@ -940,10 +978,59 @@ internal sealed partial class AiService(ProjectSession s) : IAsyncDisposable
         return songText;
     }
 
-    /// <summary>Puts the moves of an accepted proposal back (newest first), the references following again; the open song is restored from its text before the accept.</summary>
-    private async Task UndoMovesAsync(AiTask task, CancellationToken ct)
+    /// <summary>
+    /// Takes back the moves of an Accept that did not end, newest first, also one that was made for a part: the texts get what they had and the file goes back to its place. A text that
+    /// somebody worked in since keeps that work, and only its references go back.
+    /// </summary>
+    /// <param name="task">The task.</param>
+    /// <param name="write">Writes a text of the project.</param>
+    /// <param name="move">Moves a file or folder of the project.</param>
+    /// <returns>A task that ends when all moves were looked at.</returns>
+    private async Task TakeBackMovesAsync(AiTask task, Func<string, string, Task> write, Func<string, string, bool, Task> move)
     {
-        foreach (AiMove move in task.Moves.Where(m => m.Applied).Reverse().ToList())
+        foreach (AcceptMove made in Enumerable.Reverse(task.Moving).ToList())
+        {
+            AiMove? proposed = task.Moves.Find(m => m.Id == made.Id);
+            string from = ProjectPath.Resolve(s.Fs, s.Root, made.From), to = ProjectPath.Resolve(s.Fs, s.Root, made.To);
+            bool atFrom = File.Exists(from) || Directory.Exists(from), atTo = File.Exists(to) || Directory.Exists(to);
+            if (atFrom == atTo)
+            {
+                // the references go on pointing at the place where the file is
+                if (proposed is not null) proposed.Applied = atTo;
+                task.Add("warn", $"The move of {made.From} to {made.To} was not taken back: {(atTo ? "both places have a file now" : "neither place has the file now")}. Look which one is right.");
+                continue;
+            }
+
+            try
+            {
+                if (atTo) await move(made.To, made.From, made.IsDir).ConfigureAwait(false);
+                foreach (AcceptWrite text in made.Texts)
+                {
+                    string? now = await TextNowAsync(text.Path, CancellationToken.None).ConfigureAwait(false);
+                    if (now is null || now == text.Before) continue;
+                    string back = AcceptRecovery.HashOfText(now) == text.After
+                        ? text.Before!
+                        : ProjectRefactor.Plan([(ProjectRefactor.PathAfterMove(text.Path, made.From, made.To, made.IsDir), now)], made.To, made.From, made.IsDir).Texts.Values.FirstOrDefault(now);
+                    if (back != now) await write(text.Path, back).ConfigureAwait(false);
+                    s.ForgetDoc(text.Path);
+                    s.ForgetDoc(ProjectRefactor.PathAfterMove(text.Path, made.From, made.To, made.IsDir));
+                }
+
+                if (proposed is not null) proposed.Applied = false;
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                task.Add("warn", $"The move of {made.From} to {made.To} was not taken back in full: {ex.Message}");
+            }
+        }
+
+        task.Moving.Clear();
+    }
+
+    /// <summary>Puts the moves of an accepted proposal back (newest first), the references following again; the open song is restored from its text before the accept.</summary>
+    private async Task UndoMovesAsync(AiTask task, IEnumerable<AiMove> moves, CancellationToken ct)
+    {
+        foreach (AiMove move in moves.Where(m => m.Applied).Reverse().ToList())
         {
             string fullFrom = ProjectPath.Resolve(s.Fs, s.Root, move.From), fullTo = ProjectPath.Resolve(s.Fs, s.Root, move.To);
             if ((!File.Exists(fullTo) && !Directory.Exists(fullTo)) || File.Exists(fullFrom) || Directory.Exists(fullFrom))
@@ -1190,8 +1277,9 @@ internal sealed partial class AiService(ProjectSession s) : IAsyncDisposable
     /// <summary>The reasoning effort for a turn: the one chosen for this request, else the one of the server settings, else Codex's own default (null).</summary>
     private static string? EffortOf(AiTask task, AiPolicy policy) => task.EffortNow is { Length: > 0 } now ? (string.Equals(now, "default", StringComparison.OrdinalIgnoreCase) ? null : now) : task.Request.Effort is { Length: > 0 } own ? (string.Equals(own, "default", StringComparison.OrdinalIgnoreCase) ? null : own) : policy.EffortToUse;
 
-    /// <summary>The AI settings of the project, read from <c>project.json</c>.</summary>
-    public AiAssistantSettings Settings() => ProjectFile.Load(Path.Combine(s.Root, ProjectLayout.AmpleFolder, ProjectLayout.ProjectFile)).Settings.Ai;
+    /// <summary>The AI settings that count for the project: the choices of <c>project.json</c> and what the person accepted on this computer.</summary>
+    internal AiProjectSettings Settings() =>
+        AiProjectSettings.Of(ProjectFile.Load(Path.Combine(s.Root, ProjectLayout.AmpleFolder, ProjectLayout.ProjectFile)).Settings.Ai, s.Root);
 
     // ---- the status ----
 
@@ -1209,7 +1297,7 @@ internal sealed partial class AiService(ProjectSession s) : IAsyncDisposable
     public async Task<JsonObject> ModelsAsync(CancellationToken ct, bool koda = false)
     {
         AiPolicy policy = AiPolicy.Read();
-        AiAssistantSettings ai = Settings();
+        AiProjectSettings ai = Settings();
         string? home = koda && KodaLinked ? KodaHome : ai.Assistant == "codex-device" ? DeviceHome : null;
         string cacheKey = policy.CodexPath + "|" + (home ?? "server-account");
         JsonObject usage = new();
@@ -1271,7 +1359,7 @@ internal sealed partial class AiService(ProjectSession s) : IAsyncDisposable
     public async Task<JsonObject> StatusAsync(bool checkAuth, CancellationToken ct)
     {
         AiPolicy policy = AiPolicy.Read();
-        AiAssistantSettings ai = Settings();
+        AiProjectSettings ai = Settings();
         string? version = CodexVersion(policy.CodexPath);
         List<string> problems = [];
         if (ai.Assistant != "none")
@@ -1283,6 +1371,11 @@ internal sealed partial class AiService(ProjectSession s) : IAsyncDisposable
             else if (!policy.AllowsAssistant(ai.Assistant))
             {
                 problems.Add(ai.Assistant == "codex-device" ? "This server no longer allows project Device ID identities." : "This server no longer allows the Codex account of the server user.");
+            }
+
+            if (ai.Acknowledged is null)
+            {
+                problems.Add("The risks of an AI coding agent have not been accepted for this project on this computer: accept them in the Assistant settings.");
             }
 
             if (!policy.AllowsMode(ai.Mode))
@@ -1335,11 +1428,16 @@ internal sealed partial class AiService(ProjectSession s) : IAsyncDisposable
         return o;
     }
 
-    private static string IdentityLabel(AiAssistantSettings ai) => ai.Assistant switch { "codex-server" => "Codex · Server account", "codex-device" => "Codex · Project Device ID", _ => "No AI assistant" };
+    private static string IdentityLabel(AiProjectSettings ai) => ai.Assistant switch
+    {
+        "codex-server" => "Codex · Server account",
+        "codex-device" => "Codex · Project Device ID",
+        _ => "No AI assistant",
+    };
 
     private static string ModeLabel(string mode) => mode switch { "manual" => "Manual", "unsafe" => "Unsafe / Auto-all", _ => "Auto" };
 
-    private async Task<JsonObject> AuthAsync(AiAssistantSettings ai, AiPolicy policy, CancellationToken ct)
+    private async Task<JsonObject> AuthAsync(AiProjectSettings ai, AiPolicy policy, CancellationToken ct)
     {
         string? home = ai.Assistant == "codex-device" ? DeviceHome : null;
         if (home is not null && !Directory.Exists(home))
@@ -1401,7 +1499,7 @@ internal sealed partial class AiService(ProjectSession s) : IAsyncDisposable
     {
         AiPolicy policy = AiPolicy.Read();
         ProjectManifest m = await ProjectFile.LoadAsync(Path.Combine(s.Root, ProjectLayout.AmpleFolder, ProjectLayout.ProjectFile), ct).ConfigureAwait(false);
-        AiAssistantSettings old = m.Settings.Ai;
+        AiProjectSettings old = AiProjectSettings.Of(m.Settings.Ai, s.Root);
         string assistant = b.TryGetProperty("assistant", out JsonElement a) && a.ValueKind == JsonValueKind.String ? a.GetString()! : old.Assistant;
         string mode = b.TryGetProperty("mode", out JsonElement md) && md.ValueKind == JsonValueKind.String ? md.GetString()! : old.Mode;
         if (!AiAssistantSettings.Assistants.Contains(assistant) || !AiAssistantSettings.Modes.Contains(mode))
@@ -1439,7 +1537,7 @@ internal sealed partial class AiService(ProjectSession s) : IAsyncDisposable
         if (assistant == "codex-device" && linked is null && Directory.Exists(DeviceHome))
         {
             // a login that is still in the Codex home of this project is taken over instead of asking for the device flow again
-            JsonObject auth = await AuthAsync(new AiAssistantSettings(assistant, mode, acknowledged, unsafeAck, null, null), AiPolicy.Read(), ct).ConfigureAwait(false);
+            JsonObject auth = await AuthAsync(new AiProjectSettings(assistant, mode, acknowledged, unsafeAck, null, null), AiPolicy.Read(), ct).ConfigureAwait(false);
             if (auth["state"]?.GetValue<string>() == "linked")
             {
                 linked = auth["detail"]?.GetValue<string>();
@@ -1447,7 +1545,9 @@ internal sealed partial class AiService(ProjectSession s) : IAsyncDisposable
             }
         }
 
-        AiAssistantSettings next = new(assistant, mode, acknowledged, unsafeAck, linked, linkedAt);
+        // the yes of the person goes to this computer, never into the project: a project that is copied or received brings none
+        ProjectAccessStore.Update(s.Root, r => r with { Acknowledged = acknowledged, UnsafeAcknowledged = unsafeAck, Unsafe = mode == "unsafe" });
+        AiAssistantSettings next = m.Settings.Ai with { Assistant = assistant, Mode = AiAssistantSettings.StoredMode(mode), LinkedAccount = linked, LinkedAt = linkedAt };
         await s.Bus.ExecuteAsync(new SetSettingsCommand(m.Settings with { Ai = next }), ct).ConfigureAwait(false);
         return await StatusAsync(false, ct).ConfigureAwait(false);
     }
@@ -1591,7 +1691,7 @@ Answer in English, whatever language the question is in, unless the user asks fo
     /// <summary>Starts the real Codex device flow in the Codex home of this project and returns the address and code the user has to enter.</summary>
     public async Task<JsonObject> StartDeviceLoginAsync(CancellationToken ct)
     {
-        AiAssistantSettings ai = Settings();
+        AiProjectSettings ai = Settings();
         AiPolicy policy = AiPolicy.Read();
         if (ai.Assistant != "codex-device" || !policy.AllowsAssistant("codex-device"))
         {
@@ -1715,7 +1815,7 @@ Answer in English, whatever language the question is in, unless the user asks fo
         RestoreSavedTasks();
         PruneLeftovers();
         _ = sessionStore.Get(sessionId);
-        AiAssistantSettings ai = Settings();
+        AiProjectSettings ai = Settings();
         AiPolicy policy = AiPolicy.Read();
         if (ai.Assistant == "none")
         {
@@ -1833,7 +1933,7 @@ Answer in English, whatever language the question is in, unless the user asks fo
         foreach (string old in new[] { "attachments", "hums" })
         {
             string folder = Path.Combine(Work, old);
-            if (Directory.Exists(folder))
+            if (Directory.Exists(folder) && !HasLink(PrivateFolder, folder))
             {
                 foreach (string f in Directory.EnumerateFiles(folder).Where(f => File.GetLastWriteTimeUtc(f) < DateTime.UtcNow.AddDays(-3)))
                 {
@@ -1847,14 +1947,15 @@ Answer in English, whatever language the question is in, unless the user asks fo
             string folder = Path.Combine(Work, part);
             try
             {
-                if (Directory.Exists(folder))
+                if (Directory.Exists(folder) && !HasLink(PrivateFolder, folder))
                 {
                     foreach (string d in Directory.EnumerateDirectories(folder))
                     {
                         string name = Path.GetFileName(d);
-                        if (!tasks.ContainsKey(name))
+                        // AMPLE makes no folder in "audio" and no link in any of them: such a one stays, and does not stop the clean-up of the rest
+                        if (part != "audio" && !tasks.ContainsKey(name) && !HasLink(PrivateFolder, d))
                         {
-                            DeleteTree(d);
+                            DeleteWork(d);
                         }
                     }
 
@@ -1867,7 +1968,7 @@ Answer in English, whatever language the question is in, unless the user asks fo
                     }
                 }
             }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or AmpleException)
             {
                 // what cannot be removed now stays for the next start
             }
@@ -1884,13 +1985,16 @@ Answer in English, whatever language the question is in, unless the user asks fo
         return tasks.TryGetValue(id, out AiTask? task) ? task : throw new AmpleException("AMP5458", "There is no such AI task.");
     }
 
+    // every action on a task asks for it here: a task that is only shown takes none
+    private AiTask OwnTask(string id) => GetTask(id) is { ReadOnly: false } task ? task : throw new AmpleException("AMP5458", ReadOnlyNote);
+
     /// <summary>
     /// Reattaches Codex to a project-local session: after a server restart (interrupted), or after the session of a proposal ended for being idle. With <paramref name="fresh"/> a new
     /// Codex thread is started in the same working copy and told what was asked and what is already changed, instead of resuming the old thread.
     /// </summary>
     public async Task<AiTask> ResumeTaskAsync(string id, string baseUrl, bool fresh, CancellationToken ct)
     {
-        AiTask task = GetTask(id);
+        AiTask task = OwnTask(id);
         task.BaseUrl = baseUrl;
         bool ended = task.Rpc is null && task.Status == "ready" && !task.Applied;
         bool finished = task.Rpc is null && task.Status is "accepted" or "rejected" && task.ThreadId.Length > 0;   // accepted or rejected, the copy and the conversation are kept for a day
@@ -2068,14 +2172,24 @@ Answer in English, whatever language the question is in, unless the user asks fo
         {
             if (restoredTasks) return;
             restoredTasks = true;
-            foreach (AssistantSession session in sessionStore.List())
+            IReadOnlyList<string> browserTasks = ProjectAccessStore.Read(s.Root).BrowserTasks;
+            // our own tasks first: a record from elsewhere with the same id does not take the place of one
+            var records = sessionStore.List().SelectMany(session => sessionStore.SavedTasksWithOrigin(session.Id).Select(x => (Session: session, x.Saved, x.Own)));
+            foreach (var group in records.ToList().GroupBy(x => x.Own).OrderByDescending(g => g.Key))
             {
-                foreach (AssistantTaskSnapshot saved in sessionStore.SavedTasks(session.Id))
+                foreach ((AssistantSession session, AssistantTaskSnapshot saved, bool own) in group)
                 {
-                    if (tasks.ContainsKey(saved.Id)) continue;
+                    if (tasks.ContainsKey(saved.Id) || saved.Request is null) continue;
+                    if (!own)
+                    {
+                        tasks[saved.Id] = ReadOnlyTask(session, saved);
+                        continue;
+                    }
+
                     bool interrupted = !saved.Applied && saved.ThreadId.Length > 0 && saved.Status is ("queued" or "preparing" or "running" or "waiting-approval" or "validating" or "ready" or "interrupted");
                     // an older record names no sign-in: the one it would get now; it is a word, the record can come from anywhere the project does
                     string lane = saved.Lane is "user" or "project" or "koda" ? saved.Lane : LaneOf(saved.Request.Kind, saved.Identity);
+                    AiProjectSettings here = Settings();
                     AiTask task = new()
                     {
                         Id = saved.Id,
@@ -2085,10 +2199,11 @@ Answer in English, whatever language the question is in, unless the user asks fo
                         Status = interrupted ? "interrupted" : saved.Status,
                         Created = saved.Created,
                         Identity = saved.Identity,
-                        Mode = saved.Mode,
+                        // the record lies in the project and can come from anywhere: more freedom than this computer gives now is not taken from it
+                        Mode = saved.Mode == "unsafe" ? here.Mode : saved.Mode,
                         Lane = lane,
                         CodexHome = HomeOfLane(lane),
-                        Workspace = saved.Workspace,
+                        Workspace = WorkFolderOf(saved),
                         ThreadId = saved.ThreadId,
                         Summary = saved.Summary,
                         Error = saved.Error,
@@ -2101,12 +2216,12 @@ Answer in English, whatever language the question is in, unless the user asks fo
                         SkipBuildRequested = saved.SkipBuildRequested,
                         SkipBuildReason = saved.SkipBuildReason,
                         Archived = saved.Archived,
-                        BrowserAllowedForTask = saved.BrowserAllowedForTask,
-                        BrowserAccessUntil = saved.BrowserAccessUntil,
+                        BrowserAllowedForTask = saved.BrowserAllowedForTask && browserTasks.Contains(saved.Id),
+                        BrowserAccessUntil = browserTasks.Contains(saved.Id) ? saved.BrowserAccessUntil : null,
                     };
                     foreach ((string path, string? text) in saved.Baseline) task.Baseline[path] = text;
                     task.Changes.AddRange(saved.Changes);
-                    foreach (AiClip restored in saved.Clips)
+                    foreach (AiClip restored in OwnClips(task, saved.Clips))
                     {
                         if (restored.AudioHash.Length == 0 && File.Exists(restored.File))
                         {
@@ -2122,6 +2237,10 @@ Answer in English, whatever language the question is in, unless the user asks fo
                     foreach ((string path, string? before) in saved.Undo ?? []) task.Undo[path] = before;
                     foreach ((string path, string? hash) in saved.Written ?? []) task.Written[path] = hash;
                     task.IncludedPaths.AddRange(saved.IncludedPaths ?? []);
+                    task.Writing.AddRange(saved.Writing ?? []);
+                    foreach ((string path, string hash) in saved.Settled ?? []) task.Settled[path] = hash;
+                    task.Moves.AddRange(saved.Moves ?? []);
+                    task.Moving.AddRange(saved.Moving ?? []);
                     task.Applying = saved.Applying;
                     task.SongBefore = saved.SongBefore;
                     if (saved.QueuedMessages is { Length: > 0 })
@@ -2150,7 +2269,11 @@ Answer in English, whatever language the question is in, unless the user asks fo
     {
         // Koda hanging around: the question goes on in the working copy of the last one (its song is brought up to date below), so the Codex conversation and the folder agree
         task.Workspace = KeptKodaCopy(task)?.Workspace ?? Path.Combine(Work, "work", task.Id);
+        // a link in the place of a work folder leads the copy, and later its clean-up, to another place (finding 233)
+        foreach (string part in new[] { "work", "validate", "clips", "audio" }) PrivateFile.Refuse(s.Root, Path.Combine(Work, part));
         Directory.CreateDirectory(task.ProjectDir);
+        // a copy that is used again still has the sounds of the question before: the ones that are in the project are no part of this proposal
+        foreach (StagedFile there in ListStaged(task).Where(f => f.Taken)) task.Settled[there.Path] = there.Sha256;
         DocSession song = await s.DocAsync(task.Request.Song, ct).ConfigureAwait(false);
         AmpleDocument parsed = s.ParseExpanded(song, ct);
         Dictionary<string, string> files = new(StringComparer.Ordinal);
@@ -3619,28 +3742,25 @@ Answer in English, whatever language the question is in, unless the user asks fo
                 ["offered"] = new JsonArray([.. task.Offered.Select(o => (JsonNode)ReduxTaskArchive.Redact(o.Name))]),
                 ["clips"] = new JsonArray([.. task.ClipsNow().Select(c => (JsonNode)ClipJson(c))]),
             };
-            Directory.CreateDirectory(Work);
             lock (HistoryLock)
             {
-                File.AppendAllText(HistoryFile, record.ToJsonString() + "\n");
+                PrivateFile.AppendText(s.Root, HistoryFile, record.ToJsonString() + "\n");
                 string[] lines = File.ReadAllLines(HistoryFile);
                 if (lines.Length > 600)
                 {
-                    File.WriteAllLines(HistoryFile, lines.Skip(lines.Length - 400));
+                    PrivateFile.ReplaceText(s.Root, HistoryFile, string.Concat(lines.Skip(lines.Length - 400).Select(line => line + "\n")));
                 }
             }
 
             if (task.Changes.Count > 0 && status is "ready" or "accepted")
             {
-                string folder = Path.Combine(Work, "history");
-                Directory.CreateDirectory(folder);
                 string diff = string.Join("\n", task.Changes.Select(c => AiDiff.Unified(c.Before ?? string.Empty, c.After ?? string.Empty, c.Path)));
-                File.WriteAllText(Path.Combine(folder, task.Id + ".diff"), diff.Length > 14000 ? diff[..14000] + "\n… (cut)" : diff);
+                PrivateFile.ReplaceText(s.Root, Path.Combine(Work, "history", task.Id + ".diff"), diff.Length > 14000 ? diff[..14000] + "\n… (cut)" : diff);
             }
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or AmpleException)
         {
-            // the memory is a help: a disk problem must not stop the work
+            // the memory is a help: a disk problem, or a link in its place, must not stop the work
         }
     }
 
@@ -3663,7 +3783,7 @@ Answer in English, whatever language the question is in, unless the user asks fo
         {
             try
             {
-                if (JsonNode.Parse(line) is JsonObject o && o["id"]?.GetValue<string>() is { } id)
+                if (StrictJson.Parse(line) is JsonObject o && o["id"]?.GetValue<string>() is { } id)
                 {
                     latest[id] = o;
                 }
@@ -3707,6 +3827,12 @@ Answer in English, whatever language the question is in, unless the user asks fo
     {
         JsonObject? record = History(40, null, null).OfType<JsonObject>().FirstOrDefault(o => o["id"]?.GetValue<string>() == id);
         if (record is null)
+        {
+            return new JsonObject { ["found"] = false, ["note"] = $"There is no earlier request '{id}'." };
+        }
+
+        // the ids of this list stand in a file of the project, and become the name of a file here (finding 233)
+        if (!OwnTaskStore.IsId(id) || HasLink(PrivateFolder, Path.Combine(Work, "history", id + ".diff")))
         {
             return new JsonObject { ["found"] = false, ["note"] = $"There is no earlier request '{id}'." };
         }
@@ -3893,10 +4019,16 @@ Answer in English, whatever language the question is in, unless the user asks fo
     }
 
     /// <summary>The binary files the proposal added to the working copy, such as the samples of a sample set. Only text files are part of the changes, so the temporary projects and Accept carry these separately; a file the real project already has is not one of them.</summary>
-    internal List<string> StagedBinaries(AiTask task)
+    internal List<StagedFile> StagedBinaries(AiTask task) => [.. ListStaged(task).Where(f => f.Kind.Length > 0)];
+
+    /// <summary>
+    /// Every file of the proposal that is no text and that the project does not have, also the ones Accept leaves out (they have no kind), in the order of their paths. A path where
+    /// the project has a file with another content is in it as taken; the same content, or what an earlier Accept settled, is not.
+    /// </summary>
+    internal List<StagedFile> ListStaged(AiTask task)
     {
         HashSet<string> offered = new(task.Offered.Select(o => o.ProjectPath), StringComparer.Ordinal);
-        List<string> found = [];
+        List<StagedFile> found = [];
         if (!Directory.Exists(task.ProjectDir))
         {
             return found;   // a task that has no working copy has nothing staged
@@ -3905,31 +4037,73 @@ Answer in English, whatever language the question is in, unless the user asks fo
         foreach (string f in TaskFiles.ProjectFiles(task))
         {
             string rel = Path.GetRelativePath(task.ProjectDir, f).Replace('\\', '/');
-            if (ProjectPath.IsPrivate(rel) || rel.StartsWith("samples/offered/", StringComparison.Ordinal) || offered.Contains(rel) || File.Exists(ProjectPath.Resolve(s.Fs, s.Root, rel))) continue;
+            if (ProjectPath.IsPrivate(rel) || rel.StartsWith("samples/offered/", StringComparison.Ordinal) || offered.Contains(rel)) continue;
             // the assistant writes in this folder: a link in it (to a file or a folder elsewhere) is not a file of the proposal, Accept would copy what it points at into the project
             if (HasLink(task.Workspace, f)) continue;
-            using FileStream stream = TaskFiles.Open(task, f);
-            bool binary = stream.Length > 2_000_000;
-            if (!binary && stream.Length > 0)
+            // a file that another program holds is AMP5458, as for the texts: never an error without a code, and never a file that is gone
+            StagedFile? file = TaskFiles.ReadListed(task, f, (stream, _) =>
             {
-                byte[] head = new byte[(int)Math.Min(8192, stream.Length)];
+                // what is text and what is not is the rule of TaskFiles.ListedText, so every file is either a change or in this list
+                byte[] head = new byte[(int)Math.Min(TaskFiles.MaxTextBytes, stream.Length)];
                 stream.ReadExactly(head);
-                binary = Array.IndexOf(head, (byte)0) >= 0;
-            }
-
-            if (binary) found.Add(rel);
+                if (stream.Length <= TaskFiles.MaxTextBytes && !head.Contains((byte)0)) return null;
+                stream.Position = 0;
+                return new StagedFile(rel, StagedFile.KindOf(rel, head), stream.Length, Convert.ToHexStringLower(SHA256.HashData(stream)));
+            });
+            if (file is null) continue;
+            bool there = File.Exists(ProjectPath.Resolve(s.Fs, s.Root, rel));
+            if (!there || !IsInProject(task, rel, file.Sha256)) found.Add(file with { Taken = there });
         }
 
-        found.Sort(StringComparer.Ordinal);
+        found.Sort((a, b) => string.CompareOrdinal(a.Path, b.Path));
         return found;
+    }
+
+    // whether the file of the proposal is in the project: with the same content, or because an earlier Accept brought it (a later change of it in the project is the person's)
+    private bool IsInProject(AiTask task, string rel, string sha) =>
+        AcceptRecovery.HashOfFile(ProjectPath.Resolve(s.Fs, s.Root, rel)) is { } now && (now == sha || task.Settled.GetValueOrDefault(rel) == sha);
+
+    /// <summary>
+    /// Before Accept writes anything: the files that come along must be the ones the review showed, byte for byte. When they are not (Codex wrote on after the check), the
+    /// review gets the new list, what was built and heard of the old one goes, and the person decides again.
+    /// </summary>
+    private void CheckStaged(AiTask task)
+    {
+        List<StagedFile> now = ListStaged(task);
+        HashSet<string> names = [.. now.Select(f => f.Path)];
+        Dictionary<string, StagedFile> seen = task.StagedFiles.ToDictionary(f => f.Path, StringComparer.Ordinal);
+        // whether the project took the place of a file is no change of the proposal: that is said when the file has to be written
+        if (now.All(f => seen.TryGetValue(f.Path, out StagedFile? was) && was with { Taken = f.Taken } == f)
+            && seen.Values.All(f => names.Contains(f.Path) || IsInProject(task, f.Path, f.Sha256))) return;
+        task.StagedFiles = now;
+        if (task.BuildStatus is "ok" or "failed")
+        {
+            ClearBuildOutput(task);
+            task.BuildStatus = "pending";
+            task.BuildMessage = string.Empty;
+            // fire-and-forget-ok: BuildCheckAsync keeps what goes wrong as the state of the proposal
+            _ = Task.Run(async () => { await BuildCheckAsync(task).ConfigureAwait(false); });
+        }
+
+        throw new AmpleException("AMP5458", "The sounds or pictures of the proposal changed after it was checked. Look at the files that come along once more and accept again.");
+    }
+
+    // writes a file that comes along; what was written is compared with what the review showed, so a change since the check is not kept
+    private static void CopyReviewed(AiTask task, StagedFile file, string target, TaskFiles.Budget budget)
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+        CopyOut(task, file.Path, target, budget);
+        if (AcceptRecovery.HashOfFile(target) == file.Sha256) return;
+        File.Delete(target);
+        throw new AmpleException("AMP5458", $"{file.Path} changed while it was copied. Nothing was kept; try again.");
     }
 
     /// <summary>The project paths that accepting the proposal removes: what a build or a listen of the proposal must not see.</summary>
     private static HashSet<string> DeletedPaths(AiTask task) =>
         [.. task.Changes.Where(c => c.After is null || c.Status == "deleted").Select(c => c.Path)];
 
-    private static string StagedSignature(AiTask task, IEnumerable<string> staged) =>
-        string.Concat(staged.Select(r => "|" + r + ":" + new FileInfo(TaskFiles.InProject(task, r)).Length));
+    // the content decides, not the length: another sound can be just as long
+    private static string StagedSignature(IEnumerable<StagedFile> staged) => string.Concat(staged.Select(f => "|" + f.Path + ":" + f.Sha256));
 
     /// <summary>Makes the folders of the staged binaries real folders of the stage (like the audio of a clip), so that copying a file never writes into a linked folder of the real project.</summary>
     private static void AddStagedBinaryFolders(Dictionary<string, string> proposed, IEnumerable<string> staged)
@@ -3941,15 +4115,14 @@ Answer in English, whatever language the question is in, unless the user asks fo
         }
     }
 
-    private static void CopyStagedBinariesToStage(AiTask task, string stage, IEnumerable<string> staged)
+    private static void CopyStagedBinariesToStage(AiTask task, string stage, IEnumerable<StagedFile> staged)
     {
         TaskFiles.Budget budget = new(TaskFiles.MaxCopyBytes);
-        foreach (string rel in staged)
+        foreach (StagedFile file in staged)
         {
-            string to = Path.Combine(stage, rel.Replace('/', Path.DirectorySeparatorChar));
-            if (File.Exists(to)) continue;
-            Directory.CreateDirectory(Path.GetDirectoryName(to)!);
-            CopyOut(task, rel, to, budget);
+            string to = Ample.Audio.Engine.EngineFiles.Resolve(stage, file.Path);
+            File.Delete(to);   // a copy of a file of the project with the same name: what is heard is the proposal
+            CopyReviewed(task, file, to, budget);
         }
     }
 
@@ -4354,14 +4527,14 @@ Answer in English, whatever language the question is in, unless the user asks fo
             }
 
             string root = Path.Combine(Work, "validate", task.Id + "-listen");
-            List<string> stagedBinaries = StagedBinaries(task);
+            List<StagedFile> stagedBinaries = StagedBinaries(task);
             string key = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(string.Join('\u0001', proposed.OrderBy(x => x.Key, StringComparer.Ordinal).Select(x => x.Key + '\u0002' + x.Value)))));
-            key += StagedSignature(task, stagedBinaries) + string.Concat(trialSounds.Select(t => "|" + t.Path + ":" + Convert.ToHexStringLower(SHA256.HashData(t.Bytes))));
+            key += StagedSignature(stagedBinaries) + string.Concat(trialSounds.Select(t => "|" + t.Path + ":" + Convert.ToHexStringLower(SHA256.HashData(t.Bytes))));
             if (task.ListenKey != key || !Directory.Exists(root))
             {
                 if (Directory.Exists(root))
                 {
-                    DeleteStage(root);
+                    DeleteWork(root);
                 }
 
                 using (OpenProject created = await ProjectStore.CreateAsync(s.Fs, s.Clock, new GuidV7Generator(), root, "ai-listen", null, ct).ConfigureAwait(false))
@@ -4372,7 +4545,7 @@ Answer in English, whatever language the question is in, unless the user asks fo
                 try
                 {
                     AddOfferedPlaceholders(task, proposed);
-                    AddStagedBinaryFolders(proposed, stagedBinaries);
+                    AddStagedBinaryFolders(proposed, stagedBinaries.Select(f => f.Path));
                     StageProject(s.Root, root, proposed, DeletedPaths(task));
                     CopyOfferedToStage(task, root);
                     CopyStagedBinariesToStage(task, root, stagedBinaries);
@@ -4485,7 +4658,7 @@ Answer in English, whatever language the question is in, unless the user asks fo
         return MarkClipObsolete(task, clipId, reason);
     }
 
-    public JsonObject MarkClipObsolete(string taskId, string clipId, string reason) => MarkClipObsolete(GetTask(taskId), clipId, reason);
+    public JsonObject MarkClipObsolete(string taskId, string clipId, string reason) => MarkClipObsolete(OwnTask(taskId), clipId, reason);
 
     private JsonObject MarkClipObsolete(AiTask task, string clipId, string reason)
     {
@@ -4553,7 +4726,7 @@ Answer in English, whatever language the question is in, unless the user asks fo
                 string key = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(song + "\u0001" + d.Text)));
                 if (task.CurrentListenKey != key || !Directory.Exists(root))
                 {
-                    if (Directory.Exists(root)) DeleteStage(root);
+                    if (Directory.Exists(root)) DeleteWork(root);
                     using (OpenProject created = await ProjectStore.CreateAsync(s.Fs, s.Clock, new GuidV7Generator(), root, "ai-current-listen", null, ct).ConfigureAwait(false)) { _ = created; }
                     StageProject(s.Root, root, new Dictionary<string, string>(StringComparer.Ordinal) { [song] = d.Text });
                     task.CurrentListenKey = key;
@@ -4707,7 +4880,8 @@ Answer in English, whatever language the question is in, unless the user asks fo
         return (Ample.Audio.Engine.StereoWav.Encode(new Ample.Audio.Engine.StereoBuffer(left, right), rate), Math.Round(a, 3), Math.Round(z, 3), Math.Round(n / (double)rate, 3));
     }
 
-    public string ClipFile(string taskId, string clipId) => GetTask(taskId).ClipsNow().FirstOrDefault(c => c.Id == clipId) is { } c && File.Exists(c.File) ? c.File : throw new AmpleException("AMP5470", "There is no such clip (it may have been removed).");
+    public string ClipFile(string taskId, string clipId) =>
+        ClipOf(GetTask(taskId), clipId) is { } c ? c.File : throw new AmpleException("AMP5470", "There is no such clip (it may have been removed).");
 
     public string ClipMediaType(string taskId, string clipId) => GetTask(taskId).ClipsNow().FirstOrDefault(c => c.Id == clipId)?.MediaType ?? throw new AmpleException("AMP5470", "There is no such clip (it may have been removed).");
 
@@ -4768,7 +4942,7 @@ Answer in English, whatever language the question is in, unless the user asks fo
     private AiTask SendMessageCore(string id, string text, IEnumerable<string>? hums, IEnumerable<string>? offered, bool continuation, IEnumerable<string>? attachments = null,
         string? noteNames = null)
     {
-        AiTask task = GetTask(id);
+        AiTask task = OwnTask(id);
         string clean = text.Trim();
         if (clean.Length == 0)
         {
@@ -4952,7 +5126,7 @@ Answer in English, whatever language the question is in, unless the user asks fo
     /// <summary>The answer of the user to an approval request of Codex: <c>accept</c>, <c>acceptForSession</c>, <c>decline</c> or <c>cancel</c>.</summary>
     public void Answer(string taskId, string approvalId, string decision)
     {
-        AiTask task = GetTask(taskId);
+        AiTask task = OwnTask(taskId);
         if (decision is not ("accept" or "acceptForSession" or "accept30" or "acceptForProject" or "decline" or "cancel"))
         {
             throw new AmpleException("AMP5285", "The decision must be accept, acceptForSession, accept30, acceptForProject, decline or cancel.");
@@ -4983,7 +5157,7 @@ Answer in English, whatever language the question is in, unless the user asks fo
     /// <returns>The task.</returns>
     public AiTask InterruptTask(string id)
     {
-        AiTask task = GetTask(id);
+        AiTask task = OwnTask(id);
         // a request that waits in the queue or is being prepared has no turn to interrupt: Stop ends it before it starts (issue 231)
         if (task.Status is "queued" or "preparing")
         {
@@ -5032,7 +5206,7 @@ Answer in English, whatever language the question is in, unless the user asks fo
     /// <returns>The task.</returns>
     public AiTask ArchiveTask(string id)
     {
-        AiTask task = GetTask(id);
+        AiTask task = OwnTask(id);
         task.Archived = true;
         if (task.Status is "queued" or "preparing" or "running" or "waiting-approval" or "validating")
         {
@@ -5057,7 +5231,7 @@ Answer in English, whatever language the question is in, unless the user asks fo
 
     public void CancelTask(string id)
     {
-        AiTask task = GetTask(id);
+        AiTask task = OwnTask(id);
         if (task.Status is not ("queued" or "preparing" or "running" or "waiting-approval" or "validating"))
         {
             return;
@@ -5106,6 +5280,8 @@ Answer in English, whatever language the question is in, unless the user asks fo
         List<AiChange> fresh = [];
         Dictionary<string, string> now = new(StringComparer.Ordinal);
         HashSet<string> ignored = new(StringComparer.Ordinal);
+        task.StagedFiles = ListStaged(task);
+        Dictionary<string, StagedFile> staged = task.StagedFiles.Where(f => f.Kind.Length > 0).ToDictionary(f => f.Path, StringComparer.Ordinal);
         TaskFiles.Budget budget = new(TaskFiles.MaxProposalBytes);
         foreach (string f in TaskFiles.ProjectFiles(task))
         {
@@ -5123,7 +5299,9 @@ Answer in English, whatever language the question is in, unless the user asks fo
 
             if (TaskFiles.ListedText(task, f, budget) is not { } text)
             {
-                task.Add("warn", $"{rel} was ignored: it is not a text file of a reasonable size.");
+                if (staged.TryGetValue(rel, out StagedFile? along) && along.Taken) task.Add("warn", $"{rel}: the project has another file with this name. The proposal cannot be accepted until one of the two has another name.");
+                else if (along is not null) task.Add("info", $"{rel} comes along when you accept: a new {along.Kind} file of {along.Bytes / 1000.0:0.#} kB.");
+                else task.Add("warn", $"{rel} was ignored: it is not a text file of a reasonable size, and not a sound or picture that can come along.");
                 ignored.Add(rel);
                 continue;
             }
@@ -5194,7 +5372,13 @@ Answer in English, whatever language the question is in, unless the user asks fo
     internal Task ValidateAsync(AiTask task)
     {
         Dictionary<string, string?> proposedFiles = ProposedFiles(task);
-        Ample.Engine.Modules.ModuleService Checker() => s.Modules(s.Root, proposedFiles);
+        Ample.Engine.Modules.ModuleService Checker()
+        {
+            Ample.Engine.Modules.ModuleService modules = s.Modules(s.Root, proposedFiles);
+            modules.ReadsBlocks = true;
+            return modules;
+        }
+
         List<string> found = [];
         task.PolicyViolation = null;
         foreach (AiChange c in task.Changes.Where(c => c.After is not null && c.Path.EndsWith(".amplet", StringComparison.OrdinalIgnoreCase)))
@@ -5259,13 +5443,13 @@ Answer in English, whatever language the question is in, unless the user asks fo
 
             // the temporary project is kept while the proposal does not change, so that what was built earlier (and can be listened to) stays, and a new build only does what is missing
             string key = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(string.Join('', proposed.OrderBy(x => x.Key, StringComparer.Ordinal).Select(x => x.Key + '' + x.Value)))));
-            List<string> stagedBinaries = StagedBinaries(task);
-            key += StagedSignature(task, stagedBinaries);
+            List<StagedFile> stagedBinaries = StagedBinaries(task);
+            key += StagedSignature(stagedBinaries);
             if (task.StagedKey != key || !Directory.Exists(root))
             {
                 if (Directory.Exists(root))
                 {
-                    DeleteStage(root);
+                    DeleteWork(root);
                 }
 
                 task.BuildTakes.Clear();
@@ -5278,7 +5462,7 @@ Answer in English, whatever language the question is in, unless the user asks fo
                 try
                 {
                     AddOfferedPlaceholders(task, proposed);
-                    AddStagedBinaryFolders(proposed, stagedBinaries);
+                    AddStagedBinaryFolders(proposed, stagedBinaries.Select(f => f.Path));
                     StageProject(s.Root, root, proposed, DeletedPaths(task));
                     CopyOfferedToStage(task, root);
                     CopyStagedBinariesToStage(task, root, stagedBinaries);
@@ -5415,6 +5599,7 @@ Answer in English, whatever language the question is in, unless the user asks fo
     {
         if (Directory.Exists(stage))
         {
+            // security-ok: the caller made this folder itself, under a new name
             DeleteStage(stage);
         }
 
@@ -5578,21 +5763,29 @@ Answer in English, whatever language the question is in, unless the user asks fo
         }
     }
 
-    /// <summary>Deletes a folder tree without following links into other folders.</summary>
-    private static void DeleteTree(string root)
+    private string PrivateFolder => Path.Combine(s.Root, ProjectLayout.AmpleFolder);
+
+    /// <summary>
+    /// Deletes one folder of the work of the assistant, without following links into other folders. Whatever the caller says, only a folder directly in <c>.ample/ai/work</c> or
+    /// <c>.ample/ai/validate</c> of this project is deleted, and never through a link (finding 233).
+    /// </summary>
+    /// <param name="folder">The working copy or the temporary project.</param>
+    /// <exception cref="AmpleException">AMP5203: the folder is not one of these, and nothing was deleted.</exception>
+    internal void DeleteWork(string folder)
     {
-        DeleteStage(root);
+        string full = Path.TrimEndingDirectorySeparator(Path.GetFullPath(folder));
+        string? parent = Path.GetDirectoryName(full);
+        bool ours = parent == Path.GetFullPath(Path.Combine(Work, "work")) || parent == Path.GetFullPath(Path.Combine(Work, "validate"));
+        if (!ours || HasLink(PrivateFolder, full)) throw new AmpleException("AMP5203", $"'{folder}' is not a work folder of the assistant of this project, so it was not deleted.");
+        // security-ok: the folder is one of ours and no link leads to it, checked above
+        DeleteStage(full);
     }
 
+    // removes the links into the project first, never what they lead to; what comes from a saved task goes through DeleteWork
     internal static void DeleteStage(string root)
     {
         Ample.Audio.Engine.EngineFiles.ForgetLinks(root);
-        foreach (string d in Ample.Audio.IO.LinkWalk.FolderLinks(root))
-        {
-            if (Directory.Exists(d)) Directory.Delete(d, false);
-        }
-
-        Directory.Delete(root, true);
+        Ample.Audio.IO.LinkWalk.DeleteTree(root);
     }
 
     // ---- accept, reject, rebase, undo ----
@@ -5724,7 +5917,7 @@ Answer in English, whatever language the question is in, unless the user asks fo
     /// <summary>Brings the proposal up to date with a project that changed in the meantime, where the changes do not overlap. Conflicts are reported, nothing is guessed.</summary>
     public async Task<JsonObject> RebaseAsync(string id)
     {
-        AiTask task = GetTask(id);
+        AiTask task = OwnTask(id);
         // the review, the preview and the next turn start from the same files: the working copy of the assistant is rebased together with the diff (issue 206)
         if (task.Status is "running" or "preparing")
         {
@@ -5818,7 +6011,7 @@ Answer in English, whatever language the question is in, unless the user asks fo
         IEnumerable<string>? moves = null, string? activeSong = null)
     {
         // one review action at a time: a second press of Accept (or of Reject while it is applied) says so instead of racing the first
-        AiTask gated = GetTask(id);
+        AiTask gated = OwnTask(id);
         if (!await gated.ReviewGate.WaitAsync(0, ct).ConfigureAwait(false)) throw new AmpleException("AMP5458", "This proposal is being applied already: wait a moment.");
         try { return await AloneAsync(() => AcceptCoreAsync(id, anyway, include, ct, moves, activeSong), ct).ConfigureAwait(false); }
         finally { gated.ReviewGate.Release(); }
@@ -5839,7 +6032,7 @@ Answer in English, whatever language the question is in, unless the user asks fo
         string id, bool anyway, IEnumerable<string>? include, CancellationToken ct,
         IEnumerable<string>? moves = null, string? activeSong = null)
     {
-        AiTask task = GetTask(id);
+        AiTask task = OwnTask(id);
         if (task.PolicyViolation is not null) throw new AmpleException("AMP5481", "This proposal is refused for good: it would widen the policy of the song (" + task.PolicyViolation + "). Capabilities and limits can only be widened by the owner, by hand.");
         string[] chosen = [.. (include ?? []).Distinct(StringComparer.Ordinal)];
         string[] missing = [.. task.Offered.Where(o => ProposalUses(task, o) && !chosen.Contains(o.Id)).Select(o => o.ProjectPath)];
@@ -5873,33 +6066,8 @@ Answer in English, whatever language the question is in, unless the user asks fo
         if (AcceptChecked is { } check) await check().ConfigureAwait(false);
         NodeInfo? checkpoint = await s.History.CheckpointAsync("Before AI change: " + (task.Request.Prompt.Length > 60 ? task.Request.Prompt[..60] + "…" : task.Request.Prompt), ct).ConfigureAwait(false);
         string historyRevision = (checkpoint ?? s.History.Node(s.History.LineOf(s.History.CurrentLine).Head)).NodeId;
-        string? songText;
-        bool songWritten;
-        try
-        {
-            await BeginApplyAsync(task, chosen, ct).ConfigureAwait(false);
-            songText = await WriteAcceptedFilesAsync(task, chosen, moves, ct).ConfigureAwait(false);
-            try
-            {
-                songWritten = await WriteSongNotOpenAsync(task, songText, activeSong, ct).ConfigureAwait(false);
-            }
-            catch
-            {
-                await RollbackWrittenAsync(task, CancellationToken.None).ConfigureAwait(false);
-                throw;
-            }
-        }
-        catch
-        {
-            task.Applying = false;   // everything is back as it was (or nothing was written): the proposal can be accepted again
-            sessionStore.SaveTask(task);
-            throw;
-        }
-
-        task.Applying = false;
-
+        (string? songText, bool songWritten) = await ApplyAsync(task, [.. task.Changes], chosen, task.StagedFiles, moves, activeSong, ct).ConfigureAwait(false);
         if (songWritten) songText = null;
-        RecordWritten(task);
         task.Applied = true;
         task.Status = "accepted";
         RecordHistory(task, "accepted", historyRevision);
@@ -5920,221 +6088,257 @@ Answer in English, whatever language the question is in, unless the user asks fo
     }
 
     /// <summary>
-    /// The first step of Accept, before anything is written: everything that can be known is checked (the paths, the audio that comes along), the text every file has now is
-    /// kept as its preimage, the files that will be new are listed, and the task is saved as "applying". A crash after this point is recovered when the task is read back (issue 197).
+    /// Writes a proposal, or the chosen part of it, all of it or nothing. First everything that can be known is checked and what will be written is saved with the task (the text a file
+    /// has, and the content it gets), so that a stop halfway can be taken back when the task is read again (issue 197). When a write fails, only what this call wrote is put back.
     /// </summary>
-    private async Task BeginApplyAsync(AiTask task, string[] chosen, CancellationToken ct)
+    /// <returns>The text of the song, and whether it was written here because another song is open.</returns>
+    private async Task<(string? SongText, bool SongWritten)> ApplyAsync(
+        AiTask task, AiChange[] changes, string[] chosen, IReadOnlyList<StagedFile> staged, IEnumerable<string>? moves, string? activeSong, CancellationToken ct)
     {
-        Dictionary<string, string?> preimages = new(StringComparer.Ordinal);
-        foreach (AiChange c in task.Changes.Where(c => !(c.Path == task.Request.Song && c.After is not null)))
-        {
-            string full = ProjectPath.Resolve(s.Fs, s.Root, c.Path);
-            preimages[c.Path] = File.Exists(full) ? await File.ReadAllTextAsync(full, ct).ConfigureAwait(false) : null;
-        }
-
-        List<string> comingAlong = [];
-        foreach (OfferedFile o in task.Offered.Where(o => chosen.Contains(o.Id)))
-        {
-            if (!File.Exists(ProjectPath.Resolve(s.Fs, s.Root, o.ProjectPath)))
-            {
-                _ = AttachmentFile(o.Id);   // the audio that comes along must still be there: this says so before anything is written
-                comingAlong.Add(o.ProjectPath);
-            }
-        }
-
-        foreach (string rel in StagedBinaries(task))
-        {
-            if (!File.Exists(ProjectPath.Resolve(s.Fs, s.Root, rel)) && !comingAlong.Contains(rel))
-            {
-                comingAlong.Add(rel);
-            }
-        }
-
-        foreach ((string path, string? before) in preimages)
-        {
-            task.Undo[path] = before;
-        }
-
-        foreach (string rel in comingAlong.Where(rel => !task.IncludedPaths.Contains(rel)))
-        {
-            task.IncludedPaths.Add(rel);
-        }
-
-        task.Applying = true;
-        sessionStore.SaveTask(task);
-    }
-
-    /// <summary>
-    /// A task that was read back with <see cref="AiTask.Applying"/> set: the server stopped while Accept was writing. The files are put back from the saved preimages (new files are removed),
-    /// and the proposal is ready to be reviewed again (issue 197).
-    /// </summary>
-    private void RecoverInterruptedAccept(AiTask task)
-    {
-        foreach ((string path, string? before) in task.Undo.ToList())
-        {
-            string full = ProjectPath.Resolve(s.Fs, s.Root, path);
-            if (before is null)
-            {
-                if (File.Exists(full))
-                {
-                    File.Delete(full);
-                }
-            }
-            else
-            {
-                Directory.CreateDirectory(Path.GetDirectoryName(full)!);
-                File.WriteAllText(full, before, new UTF8Encoding(false));
-            }
-
-            s.ForgetDoc(path);
-        }
-
-        foreach (string path in task.IncludedPaths)
-        {
-            string file = ProjectPath.Resolve(s.Fs, s.Root, path);
-            if (File.Exists(file))
-            {
-                File.Delete(file);
-            }
-        }
-
-        task.Undo.Clear();
-        task.IncludedPaths.Clear();
-        task.Applying = false;
-        task.Add("warn", "The server stopped while this proposal was being applied. The files were put back as they were, so you can review and accept it again.");
-        sessionStore.SaveTask(task);
-    }
-
-    /// <summary>
-    /// The accepted text of the song goes to the editor of the browser, which only works when that song is the one that is open there.
-    /// When the browser says another song is open (<c>activeSong</c>), the text is written to the song itself, so the accepted edit is not lost,
-    /// and the previous text is kept for Undo. When that write fails, the caller puts back what it had written.
-    /// Returns true when the song was written.
-    /// </summary>
-    private async Task<bool> WriteSongNotOpenAsync(AiTask task, string? songText, string? activeSong, CancellationToken ct)
-    {
-        if (songText is null || string.IsNullOrEmpty(activeSong) || string.Equals(activeSong, task.Request.Song, StringComparison.Ordinal))
-        {
-            return false;
-        }
-
-        string full = ProjectPath.Resolve(s.Fs, s.Root, task.Request.Song);
-        task.Undo[task.Request.Song] = File.Exists(full) ? await File.ReadAllTextAsync(full, ct).ConfigureAwait(false) : null;
-        await s.Bus.ExecuteAsync(new WriteFileCommand(task.Request.Song, songText), ct).ConfigureAwait(false);
-        s.ForgetDoc(task.Request.Song);
-        return true;
-    }
-
-    /// <summary>
-    /// Writes the files of an accepted proposal. When one of the writes fails, the files that were already written are put back
-    /// (the earlier text, or removed when they were new), so a failed Accept leaves the project as it was.
-    /// </summary>
-    private async Task<string?> WriteAcceptedFilesAsync(AiTask task, string[] chosen, IEnumerable<string>? moves, CancellationToken ct)
-    {
+        CheckStaged(task);
+        List<AcceptWrite> done = [];
+        Dictionary<string, string> sources = new(StringComparer.Ordinal);   // the audio the person offered, by its place
+        AiChange? songChange = changes.FirstOrDefault(c => c.Path == task.Request.Song && c.After is not null);
+        string? songText = songChange?.After;
+        bool songWritten = false;
         try
         {
-            string? songText = null;
-            foreach (AiChange c in task.Changes)
+            foreach (AiChange change in changes.Where(c => c != songChange))
             {
-                if (c.Path == task.Request.Song && c.After is not null)
-                {
-                    task.SongBefore = c.Before;
-                    songText = c.After;
-                    continue;
-                }
-
-                string full = ProjectPath.Resolve(s.Fs, s.Root, c.Path);
-                task.Undo[c.Path] = File.Exists(full) ? await File.ReadAllTextAsync(full, ct).ConfigureAwait(false) : null;
-                if (c.After is null)
-                {
-                    if (File.Exists(full))
-                    {
-                        File.Delete(full);
-                    }
-                }
-                else
-                {
-                    await s.Bus.ExecuteAsync(new WriteFileCommand(c.Path, c.After), ct).ConfigureAwait(false);
-                }
-
-                s.ForgetDoc(c.Path);
+                string? before = await TextNowAsync(change.Path, ct).ConfigureAwait(false);
+                task.Writing.Add(new AcceptWrite(change.Path, before, change.After is null ? null : AcceptRecovery.HashOfText(change.After), false));
             }
 
             foreach (OfferedFile o in task.Offered.Where(o => chosen.Contains(o.Id)))
             {
-                string target = ProjectPath.Resolve(s.Fs, s.Root, o.ProjectPath);
-                if (!File.Exists(target))
-                {
-                    Directory.CreateDirectory(Path.GetDirectoryName(target)!);
-                    File.Copy(AttachmentFile(o.Id), target, false);
-                    task.IncludedPaths.Add(o.ProjectPath);
-                }
+                string source = AttachmentFile(o.Id);   // the audio that comes along must still be there: this says so before anything is written
+                sources[o.ProjectPath] = source;
+                Bring(o.ProjectPath, AcceptRecovery.HashOfFile(source)!);
             }
 
+            foreach (StagedFile file in staged.Where(f => f.Kind.Length > 0)) Bring(file.Path, file.Sha256);
+            // the text of the song goes to the editor of the browser, which only works when that song is the one that is open there
+            bool elsewhere = songText is not null && !string.IsNullOrEmpty(activeSong) && !string.Equals(activeSong, task.Request.Song, StringComparison.Ordinal);
+            task.Applying = task.Writing.Count > 0;
+            sessionStore.SaveTask(task);
+
             TaskFiles.Budget budget = new(TaskFiles.MaxCopyBytes);
-            foreach (string rel in StagedBinaries(task))
+            foreach (AcceptWrite write in task.Writing.ToArray())
             {
-                string target = ProjectPath.Resolve(s.Fs, s.Root, rel);
-                if (File.Exists(target)) continue;
-                Directory.CreateDirectory(Path.GetDirectoryName(target)!);
-                CopyOut(task, rel, target, budget);
-                // a sample the proposal added (such as a sample of a sample set) comes along with the text changes
-                task.IncludedPaths.Add(rel);
+                AcceptWrites?.Invoke(write.Path);
+                ct.ThrowIfCancellationRequested();
+                if (!write.Included)
+                {
+                    await WriteTextAsync(write, changes.First(c => c.Path == write.Path).After, done, ct).ConfigureAwait(false);
+                    continue;
+                }
+
+                string target = ProjectPath.Resolve(s.Fs, s.Root, write.Path);
+                if (File.Exists(target)) throw Taken(write.Path);
+                if (sources.TryGetValue(write.Path, out string? from)) CopyNew(from, target, write.After!);
+                else CopyReviewed(task, staged.First(f => f.Path == write.Path), target, budget);
+                done.Add(write);
             }
 
             songText = await ApplyMovesAsync(task, moves, songText, ct).ConfigureAwait(false);
-            return songText;
+            if (elsewhere)
+            {
+                // so the accepted edit is not lost when another song is open
+                AcceptWrite song = new(task.Request.Song, await TextNowAsync(task.Request.Song, ct).ConfigureAwait(false), AcceptRecovery.HashOfText(songText!), false);
+                task.Writing.Add(song);
+                task.Applying = true;
+                sessionStore.SaveTask(task);
+                await WriteTextAsync(song, songText, done, ct).ConfigureAwait(false);
+                songWritten = true;
+            }
+
+            AcceptWrites?.Invoke(string.Empty);
         }
         catch
         {
-            await RollbackWrittenAsync(task, CancellationToken.None).ConfigureAwait(false);
+            await TakeBackMovesAsync(
+                task,
+                async (path, text) => await s.Bus.ExecuteAsync(new WriteFileCommand(path, text), CancellationToken.None).ConfigureAwait(false),
+                async (from, to, folder) => await s.Bus.ExecuteAsync(new MoveProjectPathCommand(from, to, folder), CancellationToken.None).ConfigureAwait(false)).ConfigureAwait(false);
+            foreach ((string path, string text) in TakeBackWrites(task, done)) await s.Bus.ExecuteAsync(new WriteFileCommand(path, text), CancellationToken.None).ConfigureAwait(false);
+            task.Writing.Clear();
+            task.Applying = false;   // everything is back as it was (or nothing was written): the proposal can be accepted again
+            sessionStore.SaveTask(task);
+            throw;
+        }
+
+        if (songChange is not null) task.SongBefore = songChange.Before;
+        foreach (AcceptWrite write in done)
+        {
+            if (!write.Included) task.Undo[write.Path] = write.Before;
+            else
+            {
+                task.Settled[write.Path] = write.After!;
+                if (!task.IncludedPaths.Contains(write.Path)) task.IncludedPaths.Add(write.Path);
+            }
+
+            task.Written.Remove(write.Path);
+        }
+
+        RecordWritten(task);
+        task.Writing.Clear();
+        task.Moving.Clear();
+        task.Applying = false;
+        return (songText, songWritten);
+
+        void Bring(string rel, string sha)
+        {
+            string target = ProjectPath.Resolve(s.Fs, s.Root, rel);
+            if (File.Exists(target) && !IsInProject(task, rel, sha)) throw Taken(rel);
+            if (!File.Exists(target) && task.Writing.All(w => w.Path != rel)) task.Writing.Add(new AcceptWrite(rel, null, sha, true));
+        }
+    }
+
+    private static AmpleException Taken(string rel) => new(
+        "AMP5458", $"The project has another file at {rel} than the one of the proposal. Nothing was written: give one of the two another name, or ask the assistant for another name, and accept again.");
+
+    private async Task<string?> TextNowAsync(string rel, CancellationToken ct)
+    {
+        string full = ProjectPath.Resolve(s.Fs, s.Root, rel);
+        return File.Exists(full) ? await File.ReadAllTextAsync(full, ct).ConfigureAwait(false) : null;
+    }
+
+    // writes or removes one text, when it still is the text that was looked at
+    private async Task WriteTextAsync(AcceptWrite write, string? text, List<AcceptWrite> done, CancellationToken ct)
+    {
+        if (await TextNowAsync(write.Path, ct).ConfigureAwait(false) != write.Before)
+        {
+            throw new AmpleException("AMP5456", $"{write.Path} changed while the proposal was accepted. Nothing of the proposal was kept; look at the file and accept again.");
+        }
+
+        done.Add(write);   // before the write: one that fails halfway is looked at too, and only what it wrote goes back
+        if (text is null) File.Delete(ProjectPath.Resolve(s.Fs, s.Root, write.Path));
+        else await s.Bus.ExecuteAsync(new WriteFileCommand(write.Path, text), ct).ConfigureAwait(false);
+        s.ForgetDoc(write.Path);
+    }
+
+    // copies a file to a place where nothing is; what is not whole does not stay
+    private static void CopyNew(string from, string to, string sha)
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(to)!);
+        using FileStream output = new(to, FileMode.CreateNew, FileAccess.Write, FileShare.None);
+        try
+        {
+            using (output)
+            using (FileStream input = File.OpenRead(from)) input.CopyTo(output);
+            if (AcceptRecovery.HashOfFile(to) != sha) throw new AmpleException("AMP5458", $"{Path.GetFileName(to)} changed while it was copied. Nothing was kept; try again.");
+        }
+        catch
+        {
+            File.Delete(to);
             throw;
         }
     }
 
     /// <summary>
-    /// Puts back the files that Accept wrote (the text they had, or removes them when they were new)
-    /// and the files it brought along.
+    /// Takes back what an Accept wrote: new files go here, and the texts that have to be written again are given back. A file that is no longer what Accept wrote stays, and the
+    /// person is told: somebody else made it or worked in it.
     /// </summary>
-    internal async Task RollbackWrittenAsync(
-        AiTask task, CancellationToken ct, IReadOnlySet<string>? keptUndo = null, int keptIncluded = 0)
+    private List<(string Path, string Text)> TakeBackWrites(AiTask task, IReadOnlyList<AcceptWrite> writes)
     {
-        // keptUndo and keptIncluded name what an earlier partial Accept of the same proposal wrote: that stays, only the rest is put back
-        List<string> undoPaths = [.. task.Undo.Keys.Where(p => keptUndo is null || !keptUndo.Contains(p))];
-        foreach (string path in undoPaths)
+        List<(string Path, string Text)> restore = [];
+        List<string> kept = [];
+        foreach (AcceptWrite write in writes.Reverse())
         {
-            string? before = task.Undo[path];
-            string full = ProjectPath.Resolve(s.Fs, s.Root, path);
-            if (before is null)
+            string full = ProjectPath.Resolve(s.Fs, s.Root, write.Path);
+            switch (AcceptRecovery.Fate(write, AcceptRecovery.HashOfFile(full)))
             {
-                if (File.Exists(full))
-                {
-                    File.Delete(full);
-                }
-            }
-            else
-            {
-                await s.Bus.ExecuteAsync(new WriteFileCommand(path, before), ct).ConfigureAwait(false);
+                case TakeBack.Remove: File.Delete(full); break;
+                case TakeBack.Restore: restore.Add((write.Path, write.Before!)); break;
+                case TakeBack.Keep: kept.Add(write.Path); break;
+                default: break;
             }
 
+            s.ForgetDoc(write.Path);
+        }
+
+        if (kept.Count > 0) task.Add("warn", $"Not put back, because somebody else wrote these files after the proposal did: {string.Join(", ", kept)}. Look whether they are right.");
+        return restore;
+    }
+
+    /// <summary>
+    /// A task that was read back with <see cref="AiTask.Applying"/> set: the server stopped while Accept was writing. What it wrote is taken back, and the proposal is ready to be
+    /// reviewed again (issue 197).
+    /// </summary>
+    private void RecoverInterruptedAccept(AiTask task)
+    {
+        if (task.Writing.Count == 0 && task.Moving.Count == 0)
+        {
+            // the record of an older version has no hashes: the proposal says what its texts became, and what cannot be told stays
+            task.Writing.AddRange(task.Undo.Select(u => new AcceptWrite(
+                u.Key, u.Value, task.Changes.FirstOrDefault(c => c.Path == u.Key) is { } c ? c.After is null ? null : AcceptRecovery.HashOfText(c.After) : string.Empty, false)));
+            task.Writing.AddRange(task.IncludedPaths.Select(path => new AcceptWrite(path, null, OwnCopyHash(task, path), true)));
+            task.Undo.Clear();
+            task.IncludedPaths.Clear();
+        }
+
+        // the moves first: they came after the writes, and the writes are looked for at the places from before. Nothing in it comes back to this thread.
+        TakeBackMovesAsync(task, Write, Move).GetAwaiter().GetResult();
+        foreach ((string path, string text) in TakeBackWrites(task, task.Writing)) _ = Write(path, text);
+
+        Task Write(string path, string text)
+        {
+            string full = ProjectPath.Resolve(s.Fs, s.Root, path);
+            Directory.CreateDirectory(Path.GetDirectoryName(full)!);
+            File.WriteAllText(full, text, new UTF8Encoding(false));
+            return Task.CompletedTask;
+        }
+
+        Task Move(string from, string to, bool folder)
+        {
+            string source = ProjectPath.Resolve(s.Fs, s.Root, from), target = ProjectPath.Resolve(s.Fs, s.Root, to);
+            Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+            if (folder) s.Fs.MoveDirectory(source, target);
+            else s.Fs.Move(source, target, overwrite: false);
+            return Task.CompletedTask;
+        }
+
+        task.Writing.Clear();
+        task.Applying = false;
+        task.Add("warn", "The server stopped while this proposal was being applied. What it had written was put back as it was, so you can review and accept it again.");
+        sessionStore.SaveTask(task);
+    }
+
+    // the content of a file in the working copy of the proposal; empty when it is not there any more
+    private static string OwnCopyHash(AiTask task, string rel)
+    {
+        try
+        {
+            using FileStream copy = TaskFiles.Open(task, TaskFiles.InProject(task, rel));
+            return Convert.ToHexStringLower(SHA256.HashData(copy));
+        }
+        catch (Exception ex) when (ex is AmpleException or IOException or UnauthorizedAccessException)
+        {
+            return string.Empty;
+        }
+    }
+
+    /// <summary>
+    /// Undo of an accepted proposal: puts back the text the files had, or removes them when they were new, and removes the files that came along. The caller has checked that they
+    /// still are what Accept left.
+    /// </summary>
+    internal async Task RollbackWrittenAsync(AiTask task, CancellationToken ct)
+    {
+        foreach ((string path, string? before) in task.Undo)
+        {
+            if (before is null) File.Delete(ProjectPath.Resolve(s.Fs, s.Root, path));
+            else await s.Bus.ExecuteAsync(new WriteFileCommand(path, before), ct).ConfigureAwait(false);
             s.ForgetDoc(path);
         }
 
-        foreach (string path in task.IncludedPaths.Skip(keptIncluded))
+        foreach (string path in task.IncludedPaths)
         {
-            string file = ProjectPath.Resolve(s.Fs, s.Root, path);
-            if (File.Exists(file))
-            {
-                File.Delete(file);
-            }
+            File.Delete(ProjectPath.Resolve(s.Fs, s.Root, path));
+            task.Settled.Remove(path);
         }
 
-        foreach (string path in undoPaths)
-        {
-            task.Undo.Remove(path);
-        }
-
-        task.IncludedPaths.RemoveRange(keptIncluded, task.IncludedPaths.Count - keptIncluded);
+        task.Undo.Clear();
+        task.IncludedPaths.Clear();
     }
 
     /// <summary>Remembers the files as Accept left them, so that Undo can tell later work from the accepted state.</summary>
@@ -6157,7 +6361,7 @@ Answer in English, whatever language the question is in, unless the user asks fo
         string id, IEnumerable<string> paths, string message, IEnumerable<string>? include, bool continuation, CancellationToken ct,
         IEnumerable<string>? moves = null, string? activeSong = null)
     {
-        AiTask task = GetTask(id);
+        AiTask task = OwnTask(id);
         if (!await task.ReviewGate.WaitAsync(0, ct).ConfigureAwait(false)) throw new AmpleException("AMP5458", "A review action is already running.");
         try { return await AloneAsync(() => AcceptSelectedCoreAsync(id, paths, message, include, continuation, ct, moves, activeSong), ct).ConfigureAwait(false); }
         finally { task.ReviewGate.Release(); }
@@ -6167,13 +6371,14 @@ Answer in English, whatever language the question is in, unless the user asks fo
         string id, IEnumerable<string> paths, string message, IEnumerable<string>? include, bool continuation, CancellationToken ct,
         IEnumerable<string>? moves = null, string? activeSong = null)
     {
-        AiTask task = GetTask(id);
+        AiTask task = OwnTask(id);
         if (task.PolicyViolation is not null) throw new AmpleException("AMP5481", "This proposal is refused for good: it would widen the policy of the song (" + task.PolicyViolation + "). Capabilities and limits can only be widened by the owner, by hand.");
         string[] selected = [.. paths.Distinct(StringComparer.Ordinal)];
         if (selected.Length == 0 || selected.Any(path => task.Changes.All(change => change.Path != path))) throw new AmpleException("AMP5458", "Choose one or more files from the current proposal.");
         if (task.Status != "ready" || task.Applied || (continuation && task.Rpc is null) || task.BuildStatus is "pending" or "running" || (task.BuildStatus != "ok" && !task.SkipBuildRequested) || task.Diagnostics.Any(d => d.Contains(" error ", StringComparison.Ordinal)) || task.Stale) throw new AmpleException("AMP5455", "Accept selected needs a current, ready proposal with no source errors and either a successful build or an explicit no-build request.");
         await CheckStaleAsync(task).ConfigureAwait(false);
         if (task.Stale) throw new AmpleException("AMP5456", "The project changed while Codex was working: " + string.Join(", ", task.StaleFiles) + ". Rebase before accepting any part.");
+        CheckStaged(task);
         string[] chosen = [.. (include ?? []).Distinct(StringComparer.Ordinal)];
         string[] missing = [.. task.Offered.Where(offered => ProposalUses(task, offered) && !chosen.Contains(offered.Id)).Select(offered => offered.ProjectPath)];
         if (missing.Length > 0) throw new AmpleException("AMP5463", "The proposal uses offered audio that must be included: " + string.Join(", ", missing) + ".");
@@ -6199,81 +6404,17 @@ Answer in English, whatever language the question is in, unless the user asks fo
         }
         if (invalid) throw new AmpleException("AMP5455", "The selected files introduce song errors on their own. Ask Codex to adjust them before accepting.");
         await s.History.CheckpointAsync("Before partial AI change", ct).ConfigureAwait(false);
-        // what an earlier Accept selected of this proposal wrote stays; when a write of this call fails, only this call is put back
-        HashSet<string> undoBefore = new(task.Undo.Keys, StringComparer.Ordinal);
-        int includedBefore = task.IncludedPaths.Count, acceptedBefore = task.AcceptedPaths.Count;
-        Dictionary<string, string?> baselineBefore = new(task.Baseline, StringComparer.Ordinal);
-        string? songBeforeThis = task.SongBefore;
-        string? songText = null;
-        bool songWritten;
-        try
+        AiChange[] accepted = [.. original.Where(change => selected.Contains(change.Path, StringComparer.Ordinal))];
+        // the samples that the accepted files use come along (a sample of the proposal is a binary file, not one of the changes)
+        IReadOnlyList<string> needed = AcceptAssets.RequiredBinaries(task.StagedFiles.Where(f => f.Kind.Length > 0).Select(f => f.Path), accepted.Select(change => change.After ?? string.Empty));
+        (string? songText, bool songWritten) = await ApplyAsync(task, accepted, chosen, [.. task.StagedFiles.Where(f => needed.Contains(f.Path))], moves, activeSong, ct).ConfigureAwait(false);
+        if (songWritten) songText = null;
+        foreach (AiChange change in accepted)
         {
-            foreach (AiChange change in original.Where(change => selected.Contains(change.Path, StringComparer.Ordinal)))
-            {
-                if (change.Path == task.Request.Song && change.After is not null)
-                {
-                    task.SongBefore = change.Before;
-                    songText = change.After;
-                }
-                else
-                {
-                    string full = ProjectPath.Resolve(s.Fs, s.Root, change.Path);
-                    task.Undo[change.Path] = File.Exists(full) ? await File.ReadAllTextAsync(full, ct).ConfigureAwait(false) : null;
-                    if (change.After is null) { if (File.Exists(full)) File.Delete(full); }
-                    else await s.Bus.ExecuteAsync(new WriteFileCommand(change.Path, change.After), ct).ConfigureAwait(false);
-                    s.ForgetDoc(change.Path);
-                }
-                task.Baseline[change.Path] = change.After;
-                task.AcceptedPaths.Add(change.Path);
-            }
-            foreach (OfferedFile offered in task.Offered.Where(offered => chosen.Contains(offered.Id)))
-            {
-                string target = ProjectPath.Resolve(s.Fs, s.Root, offered.ProjectPath);
-                if (!File.Exists(target))
-                {
-                    Directory.CreateDirectory(Path.GetDirectoryName(target)!);
-                    File.Copy(AttachmentFile(offered.Id), target, false);
-                    task.IncludedPaths.Add(offered.ProjectPath);
-                }
-            }
-            // the samples that the accepted files use come along (a sample of the proposal is a binary file, not one of the changes)
-            IEnumerable<string> usedTexts = original
-                .Where(change => selected.Contains(change.Path, StringComparer.Ordinal))
-                .Select(change => change.After ?? string.Empty);
-            TaskFiles.Budget budget = new(TaskFiles.MaxCopyBytes);
-            foreach (string rel in AcceptAssets.RequiredBinaries(StagedBinaries(task), usedTexts))
-            {
-                string target = ProjectPath.Resolve(s.Fs, s.Root, rel);
-                if (File.Exists(target)) continue;
-                Directory.CreateDirectory(Path.GetDirectoryName(target)!);
-                CopyOut(task, rel, target, budget);
-                task.IncludedPaths.Add(rel);
-            }
-
-            songText = await ApplyMovesAsync(task, moves, songText, ct).ConfigureAwait(false);
-            songWritten = await WriteSongNotOpenAsync(task, songText, activeSong, ct).ConfigureAwait(false);
-            if (songWritten) songText = null;
+            task.Baseline[change.Path] = change.After;
+            task.AcceptedPaths.Add(change.Path);
         }
-        catch
-        {
-            await RollbackWrittenAsync(task, CancellationToken.None, undoBefore, includedBefore).ConfigureAwait(false);
-            foreach (string path in selected)
-            {
-                if (baselineBefore.TryGetValue(path, out string? was))
-                {
-                    task.Baseline[path] = was;
-                }
-                else
-                {
-                    task.Baseline.Remove(path);
-                }
-            }
 
-            task.AcceptedPaths.RemoveRange(acceptedBefore, task.AcceptedPaths.Count - acceptedBefore);
-            task.SongBefore = songBeforeThis;
-            throw;
-        }
-        RecordWritten(task);
         task.AcceptedChanges.AddRange(original.Where(change => selected.Contains(change.Path, StringComparer.Ordinal)));
         task.Changes.RemoveAll(change => selected.Contains(change.Path, StringComparer.Ordinal));
         task.Add("info", "Accepted selected files: " + string.Join(", ", selected) + ". The remaining proposal stays in review; accepting does not start another turn.");
@@ -6295,7 +6436,7 @@ Answer in English, whatever language the question is in, unless the user asks fo
     /// <summary>Continues only unfinished work; duplicate review requests never steer a running turn.</summary>
     public async Task<JsonObject> ContinueRemainingAsync(string id, string message, CancellationToken ct)
     {
-        AiTask task = GetTask(id);
+        AiTask task = OwnTask(id);
         if (!await task.ReviewGate.WaitAsync(0, ct).ConfigureAwait(false)) throw new AmpleException("AMP5458", "A review action is already running.");
         try { return ContinueRemainingCore(task, message); }
         finally { task.ReviewGate.Release(); }
@@ -6323,7 +6464,7 @@ Answer in English, whatever language the question is in, unless the user asks fo
     /// <summary>Puts back the files other than the open song that an accepted proposal changed (the song itself is undone in the editor).</summary>
     public async Task<JsonObject> UndoAsync(string id, CancellationToken ct)
     {
-        AiTask task = GetTask(id);
+        AiTask task = OwnTask(id);
         // a proposal of which some files were accepted can be undone too: those files are put back and come back into the proposal (issue 216)
         bool partial = !task.Applied && task.AcceptedChanges.Count > 0 && (task.Undo.Count > 0 || task.IncludedPaths.Count > 0 || task.SongBefore is not null);
         if (!task.Applied && !partial)
@@ -6352,7 +6493,7 @@ Answer in English, whatever language the question is in, unless the user asks fo
                 + string.Join(", ", changed) + ". Nothing was changed. Put them back by hand or restore a checkpoint.");
         }
 
-        await UndoMovesAsync(task, ct).ConfigureAwait(false);
+        await UndoMovesAsync(task, task.Moves, ct).ConfigureAwait(false);
         await RollbackWrittenAsync(task, ct).ConfigureAwait(false);
         task.Written.Clear();
         if (partial)
@@ -6379,7 +6520,7 @@ Answer in English, whatever language the question is in, unless the user asks fo
     /// <summary>Throws the proposal away; the project stays as it is.</summary>
     public void Reject(string id)
     {
-        AiTask task = GetTask(id);
+        AiTask task = OwnTask(id);
         if (task.Applied)
         {
             throw new AmpleException("AMP5458", "This proposal was applied. Undo it instead.");
@@ -6452,8 +6593,8 @@ Answer in English, whatever language the question is in, unless the user asks fo
                 }
 
                 kodaTouched.TryRemove(workspace, out _);
-                try { if (Directory.Exists(workspace)) DeleteTree(workspace); }
-                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { /* removed with .ample/ai later */ }
+                try { if (Directory.Exists(workspace)) DeleteWork(workspace); }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or AmpleException) { /* removed with .ample/ai later */ }
                 return;
             }
         });
@@ -6463,10 +6604,11 @@ Answer in English, whatever language the question is in, unless the user asks fo
     private void DropKeptKodaCopies(string? except)
     {
         string? keep = !string.IsNullOrWhiteSpace(except) && tasks.TryGetValue(except, out AiTask? b) ? b.Workspace : null;
-        foreach (AiTask old in tasks.Values.Where(x => x.Request.Kind == "koda" && x.Rpc is null && x.Workspace.Length > 0 && x.Workspace != keep && x.Status is not ("queued" or "preparing" or "running" or "waiting-approval" or "validating")).ToList())
+        IEnumerable<AiTask> done = tasks.Values.Where(x => !x.ReadOnly && x.Request.Kind == "koda" && x.Rpc is null && x.Workspace.Length > 0 && x.Workspace != keep);
+        foreach (AiTask old in done.Where(x => x.Status is not ("queued" or "preparing" or "running" or "waiting-approval" or "validating")).ToList())
         {
-            try { if (Directory.Exists(old.Workspace)) DeleteTree(old.Workspace); }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { /* removed with .ample/ai later */ }
+            try { if (Directory.Exists(old.Workspace)) DeleteWork(old.Workspace); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or AmpleException) { /* removed with .ample/ai later */ }
         }
     }
 
@@ -6477,7 +6619,7 @@ Answer in English, whatever language the question is in, unless the user asks fo
         {
             if (task.ValidateRoot is not null && Directory.Exists(task.ValidateRoot))
             {
-                DeleteStage(task.ValidateRoot);
+                DeleteWork(task.ValidateRoot);
             }
 
             if (Directory.Exists(task.Workspace) && task.ThreadId.Length > 0 && (task.Request.Kind == "koda" || SmallEnough(task.Workspace)))
@@ -6486,7 +6628,7 @@ Answer in English, whatever language the question is in, unless the user asks fo
             }
             else if (Directory.Exists(task.Workspace))
             {
-                DeleteTree(task.Workspace);
+                DeleteWork(task.Workspace);
             }
 
             if (task.AudioFile is not null && File.Exists(task.AudioFile))
@@ -6495,7 +6637,7 @@ Answer in English, whatever language the question is in, unless the user asks fo
                 task.AudioFile = null;
             }
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or AmpleException)
         {
             // what could not be removed now is removed with .ample/ai later
         }
@@ -6548,7 +6690,7 @@ Answer in English, whatever language the question is in, unless the user asks fo
             ["path"] = task.Request.Path,
             ["song"] = task.Request.Song,
             ["outputSong"] = task.OutputSong,
-            ["identity"] = IdentityLabel(new AiAssistantSettings(task.Identity, task.Mode, null, null, null, null)),
+            ["identity"] = IdentityLabel(new AiProjectSettings(task.Identity, task.Mode, null, null, null, null)),
             ["compacting"] = task.Compacting,
             ["compactions"] = task.Compactions,
             ["context"] = new JsonObject { ["used"] = task.ContextUsed, ["window"] = task.ContextWindow, ["percent"] = task.ContextWindow > 0 ? (int)Math.Min(100, task.ContextUsed * 100 / task.ContextWindow) : null },
@@ -6561,6 +6703,8 @@ Answer in English, whatever language the question is in, unless the user asks fo
             ["log"] = new JsonArray([.. task.Log.Where(l => since is null || l.Seq > since).Select(l => (JsonNode)new JsonObject { ["seq"] = l.Seq, ["at"] = l.At.UtcDateTime.ToString("O", CultureInfo.InvariantCulture), ["kind"] = l.Kind, ["text"] = l.Text, ["path"] = l.Path, ["why"] = l.Why, ["hasDetails"] = l.Details is not null, ["details"] = details ? l.Details?.DeepClone() : null })]),
             ["approvals"] = new JsonArray([.. task.Approvals.Values.Where(a => a.Answered is null).Select(a => (JsonNode)new JsonObject { ["id"] = a.Id, ["kind"] = a.Kind, ["summary"] = a.Summary, ["detail"] = a.Detail })]),
             ["changes"] = changes,
+            // the files that are no text: the ones with a kind are written by Accept, the others are not
+            ["staged"] = new JsonArray([.. task.StagedFiles.Select(f => (JsonNode)new JsonObject { ["path"] = f.Path, ["kind"] = f.Kind, ["bytes"] = f.Bytes, ["taken"] = f.Taken })]),
             ["diagnostics"] = new JsonArray([.. task.Diagnostics.Select(x => (JsonNode)x)]),
             ["build"] = new JsonObject { ["status"] = task.BuildStatus, ["message"] = task.BuildMessage, ["song"] = SongForBuild(task), ["skipRequested"] = task.SkipBuildRequested, ["only"] = task.BuildOnly, ["version"] = task.BuildVersion, ["details"] = task.BuildDetails.DeepClone(), ["progress"] = new JsonObject { ["done"] = task.BuildDone, ["total"] = task.BuildTotal, ["running"] = new JsonArray([.. task.BuildLive.Values.Where(x => x.State == "running").Take(6).Select(x => (JsonNode)new JsonObject { ["block"] = x.Block, ["fraction"] = x.Fraction, ["steps"] = new JsonArray([.. x.Steps.Select(st => (JsonNode)new JsonObject { ["name"] = st.Name, ["fraction"] = st.Fraction })]) })]) }, ["blocks"] = new JsonArray([.. task.BuildBlocks.Select(x => (JsonNode)new JsonObject { ["block"] = x.Key, ["status"] = x.Value.Status, ["audio"] = x.Value.Audio })]), ["failures"] = new JsonArray([.. task.BuildFailures.Select(x => (JsonNode)x)]), ["audio"] = task.AudioFile is not null },
             ["stale"] = task.Stale,
@@ -6581,7 +6725,7 @@ Answer in English, whatever language the question is in, unless the user asks fo
     /// <summary>Builds the proposal again (a fresh check in the temporary project), the whole song or one block with what it needs, so it can be listened to.</summary>
     public AiTask RebuildTask(string id, string? block)
     {
-        AiTask task = GetTask(id);
+        AiTask task = OwnTask(id);
         if (task.Status != "ready" || task.BuildStatus is "running" or "pending")
         {
             throw new AmpleException("AMP5458", "The proposal is not ready to be built, or it is being built already.");

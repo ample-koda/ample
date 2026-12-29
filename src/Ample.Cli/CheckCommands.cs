@@ -142,7 +142,7 @@ internal static class CheckCommands
                 }
 
                 plan = AmpleMigration.Plan(migrateText, migrateSpec, null, imported, null, Ample.Audio.Engine.SetShifts.Resolver(ProjectFolderOf(path)), takesNew,
-                    Ample.Audio.Engine.SequencerBends.Resolver(ProjectFolderOf(path)));
+                    Ample.Audio.Engine.SequencerBends.Resolver(ProjectFolderOf(path)), Ample.Audio.Engine.SfzOffsets.Resolver(ProjectFolderOf(path)));
             }
             catch (InvalidOperationException refused)
             {
@@ -162,7 +162,7 @@ internal static class CheckCommands
             // what each choice writes into its block, exactly, for both: the lines of the text that change
             Func<string, int, int> shifts = Ample.Audio.Engine.SetShifts.Resolver(ProjectFolderOf(path));
             IReadOnlyList<ChoiceDiff> edits = plan.Choices.Count == 0 ? [] : AmpleMigration.ChoiceDiffs(migrateText, migrateSpec, imported, shifts,
-                Ample.Audio.Engine.SequencerBends.Resolver(ProjectFolderOf(path)));
+                Ample.Audio.Engine.SequencerBends.Resolver(ProjectFolderOf(path)), Ample.Audio.Engine.SfzOffsets.Resolver(ProjectFolderOf(path)));
             foreach (SoundChoice choice in plan.Choices)
             {
                 string how = choice.NewSound ? "takes the new sound" : "keeps its sound (--new-sound " + choice.Block + " takes the new one)";
@@ -249,12 +249,7 @@ internal static class CheckCommands
     internal static string ProjectFolderOf(string path)
     {
         string folder = Path.GetDirectoryName(Path.GetFullPath(path))!;
-        for (string? up = folder; up is not null; up = Path.GetDirectoryName(up))
-        {
-            if (Directory.Exists(Path.Combine(up, ".ample"))) return up;
-        }
-
-        return folder;
+        return Ample.Storage.Projects.ProjectLayout.ProjectAbove(folder) ?? folder;
     }
 
     private static SpecData Load(string? root) => (root is null ? SpecRoot.Find() : SpecRoot.At(root)).LoadSpecData();
@@ -281,6 +276,7 @@ internal static class CheckCommands
         {
             using Ample.Engine.Modules.ModuleService modules = Ample.Engine.Modules.ModuleService.WithUserLibrary(folder, new Ample.Audio.IO.SystemClock());
             modules.ObservationSession = session;
+            modules.ReadsBlocks = true;
             doc = modules.ParseExpanded(File.ReadAllText(path), Load(root));
         }
 

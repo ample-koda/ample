@@ -49,7 +49,7 @@ function reader(block, node, spec, where) {
     },
     flag: (name) => r.choice(name) === 'on',
     num(name) {
-      const o = option(name), text = normalizeUnit(r.text(name), o.unit).trim(), m = NUMBER.exec(text);
+      const o = option(name), text = vowelNumber(name, normalizeUnit(r.text(name), o.unit).trim()), m = NUMBER.exec(text);
       const suffix = m ? m[2] : '';
       const unitOk = suffix.length === 0 || (o.unit != null && suffix.toLowerCase() === o.unit.toLowerCase());
       const v = m ? Number(m[1]) : NaN;
@@ -59,6 +59,12 @@ function reader(block, node, spec, where) {
     },
   };
   return r;
+}
+
+// a vowel written as its letter: a, e, i, o, u are 0 to 4 (SynthPatchReader.VowelNumber)
+function vowelNumber(option, text) {
+  const place = option === 'vowel' && text.length === 1 ? 'aeiou'.indexOf(text.toLowerCase()) : -1;
+  return place >= 0 ? String(place) : text;
 }
 
 export const specOf = (specs, kind) => specs.find((s) => s.kind === kind);
@@ -94,7 +100,8 @@ export function points(r, text) {
   for (const token of text.split(/\s+/).filter(Boolean)) {
     const part = token.split(':');
     if (part.length < 2 || part.length > 4) throw r.fail(`the point ${token} is time:level[:curve[:tension]]`);
-    const number = (t, what) => {
+    const number = (written, what) => {
+      const t = what === 'time' ? normalizeUnit(written, 'ms').replace(/ /g, '') : written;   // 1s is 1000 ms
       const bare = /ms$/i.test(t) ? t.slice(0, -2) : t.endsWith('%') ? t.slice(0, -1) : t, v = /^[+-]?(\d+(\.\d+)?|\.\d+)([eE][+-]?\d+)?$/.test(bare) ? Number(bare) : NaN;
       if (!Number.isFinite(v)) throw r.fail(`the ${what} of the point ${token} is not a number`);
       return t.endsWith('%') ? v / 100 : v;

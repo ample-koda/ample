@@ -6,6 +6,7 @@ import { api } from './api.js';
 import { S, edit, flat, notify } from './store.js';
 import { $, el, showMenu, toast } from './ui.js';
 import { drawPeaks, download, peaksOf, stop, toggle } from './player.js';
+import { setSound } from './sound-source.js';
 
 const KINDS = { both: 'variant', performance: 'resing', melody: 'rewrite' };
 const enc = encodeURIComponent;
@@ -208,7 +209,7 @@ function abBar() {
 async function abLoad(slot, takeId) {
   const r = await api.get(`/api/takes/${enc(takeId)}`);
   if (!r.audioDataId) throw new Error('A take has no audio.');
-  ab[slot].src = `/api/data/${r.audioDataId}`;
+  await setSound(ab[slot], `/api/data/${r.audioDataId}`);
   ab.rms[slot] = (await peaksOf(takeId, 64)).rms || 0;
 }
 

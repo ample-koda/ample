@@ -34,7 +34,7 @@ public sealed class TakeSettings
     public double LatencyOffsetMs { get; set; }
 
     /// <summary>Gets or sets the grid of the quantize in beats; 0 is off.</summary>
-    public double Grid { get; set; } = 0.25;
+    public double Grid { get; set; }
 
     /// <summary>Gets or sets how far quantize goes, in percent: 0 to 100.</summary>
     public int StrengthPercent { get; set; } = 100;
@@ -80,7 +80,7 @@ public sealed class TakeSettings
         PunchInBar = Math.Clamp(PunchInBar, 0, 9999);
         PunchOutBar = PunchOutBar > PunchInBar ? Math.Min(PunchOutBar, 9999) : 0;
         LatencyOffsetMs = double.IsFinite(LatencyOffsetMs) ? Math.Clamp(LatencyOffsetMs, -500, 500) : 0;
-        Grid = VirtualKeys.Grids.Any(g => g.Beats == Grid) ? Grid : 0.25;
+        Grid = VirtualKeys.Grids.Any(g => g.Beats == Grid) ? Grid : 0;
         StrengthPercent = Math.Clamp(StrengthPercent, 0, 100);
         SwingPercent = Math.Clamp(SwingPercent, 0, 60);
         Connect = Connect is ConnectAuto or ConnectOff or ConnectAsk ? Connect : ConnectStart;
@@ -185,6 +185,7 @@ public sealed class TakeSession : ILiveTake
     private const int MostHistory = 50_000;
     private const int MostSongs = 64;
     private readonly List<BroughtBlock> brought = [];
+    private readonly TakeFiles files = new();
 
     private readonly LiveEventRing ring = new();
     private readonly List<RoutedMidi> history = [];
@@ -233,6 +234,7 @@ public sealed class TakeSession : ILiveTake
     {
         this.now = now;
         this.frequency = frequency;
+        files.Ready += () => Changed?.Invoke();
         song = new TakeClock(frequency);
     }
 
@@ -386,8 +388,19 @@ public sealed class TakeSession : ILiveTake
         string? from = into is null ? null : OtherSong(into);
         TakeOrigin? origin = Pending?.Origin ?? (from is null ? null : OriginNow(into as SongDocument));
         string? there = origin is null ? null : KeyOf(origin.Song), here = (into as SongDocument)?.Path is { } path ? KeyOf(path) : null;
-        return sounds with { From = from, Origin = origin, Brought = [.. brought.Where(b => b.From == there && b.Into == here)] };
+        return sounds with
+        {
+            From = from,
+            Origin = origin,
+            Brought = [.. brought.Where(b => b.From == there && b.Into == here)],
+            BroughtFrom = set => [.. brought.Where(b => b.From == KeyOf(set) && b.Into == here)],
+            SetOrigin = path => SetOriginOf(path, into as SongDocument ?? playedFor as SongDocument),
+            Files = (into ?? playedFor) is SongDocument { TakesFiles: true } gets ? (far, block) => files.Of(far, block, gets.ProjectRoot, gets.Spec) : null,
+        };
     }
+
+    /// <summary>Gets the files of instruments of another project.</summary>
+    internal TakeFiles Files => files;
 
     /// <summary>A block that came along with a take got another name.</summary>
     /// <param name="song">The song.</param>
@@ -419,6 +432,18 @@ public sealed class TakeSession : ILiveTake
         if (project is null) return song;
         string path = System.IO.Path.GetRelativePath(project, song).Replace('\\', '/');
         return path.StartsWith("../", StringComparison.Ordinal) || System.IO.Path.IsPathRooted(path) ? song : path;
+    }
+
+    // the song of a sound set, read again for a take that was kept from before a restart (once per song while the take is open)
+    private readonly Dictionary<string, TakeOrigin> setOrigins = new(StringComparer.OrdinalIgnoreCase);
+
+    private TakeOrigin? SetOriginOf(string path, SongDocument? song)
+    {
+        if (song is null) return null;
+        if (setOrigins.TryGetValue(path, out TakeOrigin? known)) return known;
+        TakeOrigin? origin = SoundSets.Load(path, song.ProjectRoot, song.ParseText).Set?.AsOrigin();
+        if (origin is not null) setOrigins[path] = origin;   // a song that could not be read is asked for again: it can come back
+        return origin;
     }
 
     // a take of an earlier run: its song as it is now
@@ -725,9 +750,23 @@ public sealed class TakeSession : ILiveTake
         PutAside();
         playedFor = played.Exists(p => p.Ticks <= first) ? PlayedAt(first).Song : ShownSong?.Invoke();   // another song may be shown by now
         long latency = LatencyTicks();
-        Take take = song.Known && song.Covers(first - latency, Math.Min(last, end))
-            ? TakeBuilder.Build(heard, song, InSong(new TakeFrame(bar, 0, true) { LatencyTicks = latency }, first - latency), last)
-            : TakeBuilder.Build(heard, TakeClock.Fixed(frequency, first, 0, tempo), new TakeFrame(bar, 0, false), last);
+        Take take;
+        if (song.Known && song.Covers(first - latency, Math.Min(last, end)))
+        {
+            TakeFrame inSong = InSong(new TakeFrame(bar, 0, true) { LatencyTicks = latency }, first - latency);
+            take = TakeBuilder.Build(heard, song, inSong, last);
+            if (Settings.KnobMoves && playedFor is SongDocument turnedIn)
+            {
+                // the song has the last value of each knob already; Keep makes a curve of the turns that were heard with the song
+                List<KnobTurn> turned = [.. KnobTape.Played(turnedIn).Where(t => t.Ticks >= first && song.Covers(first - latency, t.Ticks - latency))];
+                take = take with { Knobs = TakeBuilder.Knobs(turned, song, inSong, last) };
+            }
+        }
+        else
+        {
+            take = TakeBuilder.Build(heard, TakeClock.Fixed(frequency, first, 0, tempo), new TakeFrame(bar, 0, false), last);
+        }
+
         IsCaptured = true;
         Offer(take, first);
         return Pending is not null;
@@ -756,6 +795,7 @@ public sealed class TakeSession : ILiveTake
         if (IsOn || (!discarded.Contains(take) && !kept.Exists(k => ReferenceEquals(k.Take, take)))) return false;
         if (!ReferenceEquals(Pending, take)) PutAside();
         (Pending, IsNew) = (take, false);
+        files.Forget();
         playedFor = kept.Find(k => ReferenceEquals(k.Take, take))?.Song ?? ShownSong?.Invoke();
         return true;
     }
@@ -766,14 +806,21 @@ public sealed class TakeSession : ILiveTake
     /// <param name="into">The song it went into.</param>
     /// <param name="came">The blocks that came along.</param>
     /// <param name="curves">The curves it wrote.</param>
+    /// <param name="cameFrom">The sound set each block that came along came from, by its name here; none for the song of the take.</param>
     internal void Keep(
-        Take take, IReadOnlyList<WrittenClip> clips, object into, IReadOnlyList<(string Block, string Name, string Type)>? came = null, IReadOnlyList<WrittenCurve>? curves = null)
+        Take take, IReadOnlyList<WrittenClip> clips, object into, IReadOnlyList<(string Block, string Name, string Type)>? came = null, IReadOnlyList<WrittenCurve>? curves = null,
+        IReadOnlyDictionary<string, string>? cameFrom = null)
     {
-        if (came is { Count: > 0 } && into is SongDocument song && (take.Origin ?? OriginNow(song)) is { } origin)
+        if (came is { Count: > 0 } && into is SongDocument song)
         {
-            Remember(came.Select(c => new BroughtBlock(KeyOf(origin.Song), c.Block, KeyOf(song.Path), c.Name, c.Type)));
+            string? usual = (take.Origin ?? OriginNow(song))?.Song;   // a block of a sound set came from that set
+            Remember([.. came.Select(c => (From: cameFrom?.GetValueOrDefault(c.Name) ?? usual, Block: c))
+                .Where(c => c.From is not null).Select(c => new BroughtBlock(KeyOf(c.From!), c.Block.Block, KeyOf(song.Path), c.Block.Name, c.Block.Type))]);
         }
 
+        // bars with only a knob write no clip: the one of an earlier Keep is still in the song, and the next Keep has to know it
+        if (clips.Count == 0) clips = WrittenBefore(take, into) ?? clips;
+        files.Forget();
         kept.RemoveAll(k => ReferenceEquals(k.Take, take));
         discarded.RemoveAll(d => ReferenceEquals(d, take));
         Hold(new KeptTake(take, clips, into, PathOf(into)) { Curves = curves ?? [] });

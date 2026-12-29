@@ -1,0 +1,49 @@
+composition "Old song key-input a3" { ample 3  takes 16  tempo 240  master-seed 2515 }
+
+# A gate and a limiter that are given a key (KeyInput).
+
+midi-clip pad at 1 for 2 {
+  notes 1:0:4:57:100 2:0:4:60:100
+}
+
+midi-clip pulse at 1 for 2 {
+  notes 1:0:0.5:36:120 1:2:0.5:36:120 2:1:0.5:36:120
+}
+
+synth source {
+  wave saw
+  gain -9 dB
+  from pad.notes -> notes
+}
+
+synth key {
+  wave square
+  gain 0 dB
+  from pulse.notes -> notes
+}
+
+gate opened {
+  threshold -20 dB
+  attack 2 ms
+  hold 20 ms
+  release 60 ms
+  from source.audio -> audio
+  from key.audio -> key
+}
+
+limiter held {
+  ceiling -20 dB
+  release 60 ms
+  from source.audio -> audio
+  from key.audio -> key
+}
+
+mixer sum {
+  from opened.audio -> audio1
+  from held.audio -> audio2
+}
+
+master master {
+  tail off
+  from sum.audio -> audio
+}

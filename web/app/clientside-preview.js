@@ -5,6 +5,7 @@ import { api, getToken } from './api.js';
 import { soloInPlan } from '../lib/live-chain-model.mjs';
 import { flat, S, build, notify, stopBuild, logProject } from './store.js';
 import { nodeBarBeats, playsNotesIn } from '../lib/midi-meter.mjs';
+import { exactNoteSteps, saysOldReading } from '../lib/sound-words.mjs';
 import { evaluate as evaluateNotePipeline, isExpression as isNotePipeline } from '../lib/note-pipeline.mjs';
 import { playTransient } from './player.js';
 import { soundPeaks } from '../lib/block-activity.mjs';
@@ -46,6 +47,7 @@ import { loadEPianoWaves, ePianoAudio, ePianoCost } from '../lib/clientside-mda-
 import { dx10Audio, dx10Cost } from '../lib/clientside-mda-dx10.mjs';
 import { oplAudio, oplCost } from '../lib/tracker-host/opl-block.mjs';
 import { readOplBlock } from './opl-live.js';
+import { samplerForClock } from './sampler-clock.js';
 import { chopAudio } from '../lib/clientside-chop.mjs';
 import { distortionAudio } from '../lib/clientside-distortion.mjs';
 import { saturationAudio, saturationPatch } from '../lib/clientside-saturation.mjs';
@@ -95,6 +97,7 @@ import { strumMidiEvents } from '../lib/clientside-midi-strum.mjs';
 import { arpeggiateMidiEvents } from '../lib/clientside-midi-arpeggiator.mjs';
 import { marblesMidiEvents } from '../lib/clientside-midi-marbles.mjs';
 import { midiSourceEvents } from '../lib/clientside-midi-source.mjs';
+import { buildChannels } from '../lib/dsp-song-sources.mjs';
 import { ambienceWorkingSetBytes, processAmbienceChannels } from '../lib/clientside-ambience.mjs';
 import { keepsStereo } from '../lib/voice-sampler.mjs';
 import { builtinDrumSongSupported, drumWorkingSetBytes, renderBuiltinDrumChannels } from '../lib/clientside-drums.mjs';
@@ -102,16 +105,23 @@ import { resolveDrums } from './drum-folders.js';
 import { blockVersion, playParams, songVersion } from '../lib/drum-grid.mjs';
 import { floatAll, keepFloatMode, setFloatAll, setFloatForBlock } from '../lib/float-all.mjs';
 import { blockMode, floatModeOf, makesFloat, needsFloatInput } from '../lib/take-precision.mjs';
+import { isDeepWav } from '../lib/float-wav.mjs';
 import { mathIsExact, playedParams, restrikesTies, stepParams } from '../lib/ample-steps.mjs';
 import { sampleMath } from '../lib/sample-math.mjs';
 
 import { drumSong, onlyVoiceSections } from './drum-song.js';
 import { renderTrackerBlock } from '../lib/clientside-tracker.mjs';
-import { notesAreElsewhere, trackerOrigin, trackerState } from './tracker-source.js';
+import { barsOf } from '../lib/tracker-host/arrangement.mjs';
+import { notesAreElsewhere, trackerRange, trackerState } from './tracker-source.js';
 import { guitarSampleNotes, renderGuitarChannels } from '../lib/clientside-guitar.mjs';
 import { pitchedSampleNotes, pitchedSampleWorkingSetBytes, renderPitchedSamples } from '../lib/clientside-pitched-samples.mjs';
 import { barBeats } from '../lib/meter.mjs';
 import { MAP_REASON } from '../lib/tempo-map-play.mjs';
+import { previewOnClock } from '../lib/clock-preview.mjs';
+import { setWaves as setEPianoWaves } from '../lib/mda-epiano-core.mjs';
+import { setTables as setMacroTables } from '../lib/macro-tables.mjs';
+import { setSamples as setModalSamples } from '../lib/modal-core.mjs';
+import { SongClock } from '../lib/song-clock.mjs';
 import { songChanges, songPlaces } from './song-time.js';
 import { clipLevelProblem, clipNoteEvents, hasTiedNotes, midiFileMeterProblem, noteSourceProblem } from '../lib/preview-note-sources.mjs';
 import { PREVIEW_RATE } from '../lib/preview-rate.mjs';
@@ -201,11 +211,11 @@ const MIX_BLENDED = new Set(['delay', 'reverb', 'chorus', 'flanger', 'phaser', '
 // the parameters that follow the points of a control here (a gain that follows a curve or a control stays with the build when its sound is an approximate local instrument, see the volume branch)
 const FOLLOWS_POINTS = {
   delay: ['mix'], reverb: ['mix'], chorus: ['mix'], flanger: ['mix'], phaser: ['mix'], bitcrusher: ['mix'],
-  filter: ['cutoff', 'resonance'], pan: ['pan'], compressor: ['threshold'], pitch: ['semitones'], stretch: ['speed'], volume: ['gain', 'fader'], bus: ['fader'], mixer: ['fader'],
+  filter: ['cutoff', 'resonance'], pan: ['pan'], compressor: ['threshold'], width: ['width'], pitch: ['semitones'], stretch: ['speed'], volume: ['gain', 'fader'], bus: ['fader'], mixer: ['fader'],
 };
 // the range of an automatable parameter that the automation editor does not list (a connected control is scaled to it; the template says the same)
 const CONTROL_BLOCKS = new Set(['curve', 'map', 'follow']);
-const OTHER_RANGES = { stretch: { speed: { min: 25, max: 400 } } };
+const OTHER_RANGES = { stretch: { speed: { min: 25, max: 400 } }, width: { width: { min: 0, max: 200 } } };
 const REUSABLE = new Set(['volume', 'eq', 'peq', 'filter', 'compressor', 'duck', 'distortion', 'delay', 'reverb', 'convolution', 'chorus', 'tremolo', 'pan', 'width', 'phaser', 'flanger', 'gate', 'limiter', 'deesser', 'bitcrusher', 'mixer', 'bus', 'master']);
 const reusableTake = (node, output) => REUSABLE.has(node.tpl) && ['', 'audio', 'out', 'mix', 'master'].includes(output || '') && Boolean(plannedTakes?.has(node.id));
 
@@ -275,6 +285,7 @@ async function fetchClipNotes(node, signal, cache) {
       sources: pipelineSources(), tempo: Number(S.doc?.project?.tempo) || 120, beatsPerBar: Number(S.doc?.project?.beatsPerBar) || 4,
       limit: 20000, master: masterSeedOfSong(), streams: streamsOf(node), assertions: songAssertions(node),
       version: blockVersion(node, songVersion(S.doc?.project)),   // strum and humanize read ties from ample 2 on
+      exactSteps: exactNoteSteps(node.params, blockVersion(node, songVersion(S.doc?.project))),
     });
     const places = clipPlaces(node.parts, node.params), events = made.notes === null ? null : clipNoteEvents(made.notes, { beatsPerBar: barBeats() });
     const notes = events ? placeNotes(pipelineLoop(events, playedParams(node, {}, songVersion(S.doc?.project)), node.parts, places), places) : null;
@@ -322,16 +333,42 @@ export /** The sound of an import-audio block, or one of its ports: `audio` (the
 async function importAudio(node, context, signal, cache, range, totalBars, port = 'audio') {
   const key = port === 'audio' ? node.id : `${node.id}:${port}`;
   if (cache.has(key)) return cache.get(key);
+  const audio = await projectFileAudio(node, context, signal, [...cache.values()].reduce((total, item) => total + item.channels.reduce((sum, channel) => sum + channel.byteLength, 0), 0));
+  const sampleRate = audio.sampleRate, tempoMilli = Math.round((Number(S.doc?.project?.tempo) || 92) * 1000),
+    samplesPerBar = Math.floor(barBeats() * 60 * sampleRate * 1000 / tempoMilli), placement = placementOf(node.parts, node.params);
+  const firstAt = node.parts.length ? Math.min(...node.parts.map((p) => p.at)) : 1, partAt = placement?.places ? placement.origin : node.parts[0]?.at || 1;
+  const params = playedParams(node, {}, songVersion(S.doc?.project));   // the words that keep the reading of an older song
+  return cacheAudio(key, importedPort(placeImportedPorts(audio, params, samplesPerBar, totalBars, range, partAt, sampleRate, barBeats(), null, placement?.places, firstAt), port), cache);
+}
+
+/**
+ * The recording of a block (import-audio, ambience) as the build reads it, for a song with later tempos or meters (file-source-on-clock.mjs): the WAV is read by the twin of the
+ * build's reader (buildChannels: a 16-bit stereo file at the rate keeps both channels, anything else is mixed and resampled in whole numbers), not by the browser's decoder, so the
+ * samples are the build's. Null for a file that is not a WAV the twin reads.
+ */
+export async function projectFileOnClock(node, signal, rate) {
+  const response = await fetch(`/api/project/audio?path=${encodeURIComponent(String(node.params.file || ''))}`, { headers: { 'X-Ample-Token': getToken() }, signal });
+  if (!response.ok) return null;
+  const bytes = await response.arrayBuffer();
+  if (bytes.byteLength > decodedMemoryLimit) return null;
+  try { return { sampleRate: rate, deep: playsDeep(node, bytes, rate), channels: buildChannels(new Uint8Array(bytes), rate) }; } catch { return null; }
+}
+
+/** Whether the build plays the file of an import-audio block at its full depth (ImportAudioRenderer.FloatPlaced): a WAV of 24 bits or more at the rate, in a song or a block with float takes. */
+const playsDeep = (node, bytes, rate) => node.tpl === 'import-audio'
+  && makesFloat('import-audio', false, blockMode(floatModeOf(S.doc?.project), node.params.takes)) && isDeepWav(new Uint8Array(bytes), rate);
+
+/** The recording of a block (import-audio, ambience) decoded at the preview rate: stereo when the build keeps it so, else mono. `used`: the bytes of the sounds already held. */
+export async function projectFileAudio(node, context, signal, used = 0, rate = PREVIEW_RATE) {
   const path = String(node.params.file || '');
   const response = await fetch(`/api/project/audio?path=${encodeURIComponent(path)}`, { headers: { 'X-Ample-Token': getToken() }, signal });
   if (!response.ok) throw new Error(`Could not read project audio for “${node.id}” (${response.status}).`);
   const bytes = await response.arrayBuffer();
   if (bytes.byteLength > decodedMemoryLimit) throw new Error('This project audio is too large for a local preview.');
-  const stereo = keepsStereo(new Uint8Array(bytes), PREVIEW_RATE);   // read before decoding, which detaches the bytes
+  const stereo = keepsStereo(new Uint8Array(bytes), rate), deep = playsDeep(node, bytes, rate);   // read before decoding, which detaches the bytes
   const decoded = await context.decodeAudioData(bytes);
-  const sampleRate = PREVIEW_RATE, Offline = window.OfflineAudioContext || window.webkitOfflineAudioContext;
+  const sampleRate = rate, Offline = window.OfflineAudioContext || window.webkitOfflineAudioContext;
   const projectedFrames = Math.ceil(decoded.duration * sampleRate), projectedBytes = projectedFrames * Float32Array.BYTES_PER_ELEMENT;
-  const used = [...cache.values()].reduce((total, item) => total + item.channels.reduce((sum, channel) => sum + channel.byteLength, 0), 0);
   if (used + projectedBytes > decodedMemoryLimit) throw new Error('This project audio is too large for a local preview.');
   let mono = decoded;
   if (decoded.numberOfChannels > 1 && !stereo) {
@@ -345,9 +382,7 @@ async function importAudio(node, context, signal, cache, range, totalBars, port 
     const resampler = new Offline(mono.numberOfChannels, projectedFrames, sampleRate), player = resampler.createBufferSource();
     player.buffer = mono; player.connect(resampler.destination); player.start(); source = await resampler.startRendering();
   }
-  const audio = { sampleRate, channels: Array.from({ length: source.numberOfChannels }, (_, channel) => source.getChannelData(channel).slice()) };
-  const tempoMilli = Math.round((Number(S.doc?.project?.tempo) || 92) * 1000), samplesPerBar = Math.floor(barBeats() * 60 * sampleRate * 1000 / tempoMilli), partAt = node.parts[0]?.at || 1;
-  return cacheAudio(key, importedPort(placeImportedPorts(audio, node.params, samplesPerBar, totalBars, range, partAt, sampleRate, barBeats()), port), cache);
+  return { sampleRate, deep, channels: Array.from({ length: source.numberOfChannels }, (_, channel) => source.getChannelData(channel).slice()) };
 }
 
 export async function previewAmbience(node, context, signal, range, totalBars) {
@@ -698,7 +733,8 @@ async function runClientPreview(from = 0) {
       prepared.add(id);
       const node = nodes.get(id);
       if (!node || isDisabled(node)) return;
-      const names = FOLLOWS_POINTS[node.tpl] || [];
+      const names = (FOLLOWS_POINTS[node.tpl] || []);
+      if (saysOldReading('width-control', node.params)) return;   // ample 3: a width keeps the first number (WidthControl)
       const wires = graph.links.filter((l) => l.to === id && l.type === 'control' && !l.disabled && names.includes(l.inName));
       const expressions = names.filter((name) => looksLikeExpression(String(node.params[name] ?? '').trim().replace(/^"|"$/g, '')));
       if (!wires.length && !expressions.length) return;
@@ -1375,7 +1411,7 @@ async function runClientPreview(from = 0) {
           node.params.swing) : null;
         if (plan && plan.channels.every(({ channel }) => ['square', 'saw', 'triangle'].includes(channel.settings.wave || (channel.type === 'bass' ? 'saw' : channel.type === 'piano' ? 'triangle' : 'square'))) && sequencerWorkingSetBytes(bars * samplesPerBar, plan.lanes.length) <= 128 * 1024 * 1024) {
           try {
-            const result = await renderSequenceChannels(plan, node.params, sampleRate, firstBar, bars, samplesPerBar, controller.signal, playedMath(node));
+            const result = await renderSequenceChannels(plan, playedParams(node, {}, songVersion(S.doc?.project)), sampleRate, firstBar, bars, samplesPerBar, controller.signal, playedMath(node));
             for (const [port, audio] of Object.entries(result)) memo.set(`${id}:${port}`, audio);
             localApproximationSources.add(node.id);
             return result[output] || null;
@@ -1388,7 +1424,7 @@ async function runClientPreview(from = 0) {
       }
       if (node.tpl === 'tracker') {
         // every output that the song hears comes from one render in the browser; a module with plugins, or one that costs too much, plays its built take
-        const firstBar = S.range?.firstBar || 1, bars = S.range?.bars || totalBars, rate = 44100, per = barSamples(rate);
+        const firstBar = S.range?.firstBar || 1, bars = S.range?.bars || totalBars, rate = 44100;
         const link = graph.links.find((item) => item.to === id && item.type === 'midi' && item.inName === 'notes' && !item.disabled && !isDisabled(nodes.get(item.from) || {}));
         try {
           const notes = link ? await resolveMidiNotes(nodes.get(link.from), { ties: true }) : null;
@@ -1396,7 +1432,7 @@ async function runClientPreview(from = 0) {
           if (link && notesAreElsewhere(node, nodes.get(link.from))) throw new Error('its notes stand in other bars of the song than the tracker');
           const heard = graph.links.filter((l) => l.from === id && l.type === 'audio' && !l.disabled).map((l) => laneRole(l.outName) || 'mix'), port = laneRole(output) || 'mix';
           const state = await trackerState(node, node.params, { rate, bars: firstBar - 1 + bars, notes, signal: controller.signal });
-          const range = { lead: (trackerOrigin(node) - 1) * per, from: (firstBar - 1) * per, frames: bars * per, outputs: [...new Set([...heard, port])] };
+          const range = trackerRange(node, state, firstBar, bars, [...new Set([...heard, port])]);
           const made = await renderTrackerBlock(state, range, controller.signal);
           for (const [name, channels] of Object.entries(made.outputs)) {
             const audio = { sampleRate: rate, channels };
@@ -1465,6 +1501,7 @@ async function runClientPreview(from = 0) {
                 load, lines, header, block: node.title, specs: S.tpl.synth.sections, notes, rate, firstBar, bars, samplesPerBar, beatsPerBar: barBeats(), bpm,
                 gainDb: Number.isFinite(gainDb) ? gainDb : -6, maxPreRollBars: SYNTH2_PRE_ROLL_BARS, signal: controller.signal, costLimit: PREVIEW_COST_LIMIT_S,
                 tieFrames: tieFramesOf(node.params),   // ties ample-legacy-v0.1.32: the exact frame (TieJoin.FramesOf)
+                origin: blockOrigin(S.doc?.blocks || [], node.id),   // where its take starts: a free phase counts from the song (FreePhase)
               });
               const mono = node.params.channels === 'mono';
               const mixed = Float32Array.from(out.left, (value, index) => (value + out.right[index]) * 0.5);
@@ -1565,12 +1602,12 @@ async function runClientPreview(from = 0) {
             const samplesPerBar = Math.floor(barBeats() * 60 * rate * 1000 / Math.round(bpm * 1000));
             const load = async (name) => {
               const response = await fetch(`/api/project/audio?path=${encodeURIComponent(name)}`, { headers: { 'X-Ample-Token': getToken() }, signal: controller.signal });
-              if (!response.ok || Number(response.headers.get('content-length')) > 32 * 1024 * 1024) throw new Error(`the file ${name} cannot be loaded`);
+              if (!response.ok || Number(response.headers.get('content-length')) > 32 * 1024 * 1024) throw Object.assign(new Error(`the file ${name} cannot be loaded`), { status: response.status });
               return new Uint8Array(await response.arrayBuffer());
             };
             const out = await previewSampler2({
               load, lines: String(S.doc.text).split(/\r?\n/), header, block: node.title, specs: S.tpl.sampler.sections, notes, chokeNotes, rate, firstBar, bars, samplesPerBar,
-              beatsPerBar: barBeats(), maxPreRollBars: SAMPLER2_PRE_ROLL_BARS, costLimit: PREVIEW_COST_LIMIT_S,
+              beatsPerBar: barBeats(), maxPreRollBars: SAMPLER2_PRE_ROLL_BARS, costLimit: PREVIEW_COST_LIMIT_S, origin: blockOrigin(S.doc?.blocks || [], node.id),
             });
             const audio = node.params.channels === 'mono' ? { sampleRate: rate, channels: [Float32Array.from(out.left, (value, index) => (value + out.right[index]) * 0.5)] }
               : { sampleRate: rate, channels: [out.left, out.right] };
@@ -1636,7 +1673,7 @@ async function runClientPreview(from = 0) {
               const samplesPerBar = Math.floor(barBeats() * 60 * rate * 1000 / Math.round(bpm * 1000));
               const job = { params: node.params, notes, rate, firstBar, bars, samplesPerBar, beatsPerBar: barBeats(), songBars: totalBars, tieFrames: tieFramesOf(node.params) };
               checkPreviewCost(dx10Cost(job));
-              const audio = await dx10Audio(job, controller.signal);
+              const audio = await dx10Audio({ ...job, float: floatAll() }, controller.signal);
               localExactSources.add(node.id);
               memo.set(key, audio);
               return audio;
@@ -1693,7 +1730,7 @@ async function runClientPreview(from = 0) {
               const job = { params: node.params, notes, rate, firstBar, bars, samplesPerBar, beatsPerBar: barBeats(), songBars: totalBars, tieFrames: tieFramesOf(node.params) };
               checkPreviewCost(ePianoCost(job));
               const waves = await loadEPianoWaves(getToken(), fetch, controller.signal);
-              const audio = await ePianoAudio(job, waves, controller.signal);
+              const audio = await ePianoAudio({ ...job, float: floatAll() }, waves, controller.signal);
               localExactSources.add(node.id);
               memo.set(key, audio);
               return audio;
@@ -1854,8 +1891,9 @@ async function runClientPreview(from = 0) {
         const source = inputs.find((item) => item.index === 0)?.audio;
         if (!source) throw new Error(`Master “${id}” has no enabled mix input.`);
         const tempo = Number(S.doc?.project?.tempo) || 120;
-        // takes float: the float limiter and one dithered rounding, keyed by the frame of the song (the first bar of the range)
-        const params = { ...(S.range ? { ...node.params, slice_from: '', slice_to: '' } : node.params), floatTakes: modeOfBlock(node) !== 'none',
+        // floats in (a mixer of an ample 2 song with takes float): the float limiter and one dithered rounding, keyed by the frame of the song (the first bar of the range);
+        // from ample 3 on the master keeps the floats; a 16-bit take goes through the limiter of 16 bits, as in the build
+        const params = { ...(S.range ? { ...node.params, slice_from: '', slice_to: '' } : node.params), floatTakes: modeOfBlock(node) === 'all' || takeIsFloat(audioInput(id)?.from ?? ''),
           firstBar: S.range?.firstBar || 1, tailEnd: tailMaster?.id === id ? totalBars * barFrames(source.sampleRate, tempo) : undefined };
         result = { master: await masterAudioBuffer(source, params, tempo, controller.signal) };
       }
@@ -1865,10 +1903,64 @@ async function runClientPreview(from = 0) {
         active.delete(key);
       }
     };
+    // the preview on the clock of the song, or null when a block behind the target needs the take of the build
+    const clockPreview = async () => {
+      if (S.range || !['master', 'mixer'].includes(target.tpl)) return null;
+      const mode = floatModeOf(S.doc?.project);
+      if (mode === 'legacy' || [...nodes.values()].some((node) => blockMode(mode, node.params?.takes) !== mode)) return null;   // one precision for the whole preview
+      setFloatAll(mode === 'all');
+      const played = new Map([...nodes].map(([key, node]) => [key,
+        node.tpl === 'synth' ? { ...node, params: { ...node.params, ties: playedParams(node, {}, songVersion(S.doc?.project)).ties } } : node]));
+      // a tracker without a placement is as long as its module, and the song at least as long as that
+      for (const [key, node] of played) {
+        if (node.tpl !== 'tracker' || node.parts?.length || isDisabled(node)) continue;
+        const fed = graph.links.some((l) => l.to === key && l.type === 'midi' && l.inName === 'notes' && !l.disabled);
+        try {
+          const { block, loaded, clock } = await trackerState(node, node.params, { rate: 44100, bars: 1, signal: controller.signal }), { bars, end, play = 'auto' } = block.params;
+          // a loop, or a tracker that only plays the notes it gets, has the length of what feeds it
+          if (!/^\d+$/.test(bars ?? '') && (end === 'loop' || play === 'notes' || (play === 'auto' && fed))) return null;
+          played.set(key, { ...node, parts: [{ at: 1, length: barsOf(block, loaded, clock) }] });
+        } catch (error) { controller.signal.throwIfAborted(); return null; }
+      }
+      const notesOf = async (clip) => {
+        if (isNotePipeline(String(clip.params.notes || '').trim())) return null;   // a pipeline counts bars of one length: the build's take
+        const notes = await fetchClipNotes(clip, controller.signal, midiCache);
+        return notes && !hasTiedNotes(notes) ? notes : null;
+      };
+      if ([...nodes.values()].some((node) => node.tpl === 'mda-epiano')) {
+        try { setEPianoWaves(await loadEPianoWaves(getToken(), fetch, controller.signal)); } catch (error) { controller.signal.throwIfAborted(); return null; }
+      }
+      if ([...nodes.values()].some((node) => node.tpl === 'macro')) {
+        try { setMacroTables(await loadMacroTables(getToken(), fetch, controller.signal)); } catch (error) { controller.signal.throwIfAborted(); return null; }
+      }
+      if ([...nodes.values()].some((node) => node.tpl === 'modal')) {
+        try { setModalSamples(await loadModalSamples(getToken(), fetch, controller.signal)); } catch (error) { controller.signal.throwIfAborted(); return null; }
+      }
+      return previewOnClock({ target, nodes: played, links: graph.links, notesOf, seedOf: (node) => effectiveSeed(node.id, controller.signal),
+        soundOf: async (node) => { try { return await readOplBlock(node, node.params, controller.signal); } catch (error) { controller.signal.throwIfAborted(); return null; } },
+        samplerOf: async (node) => { try { return await samplerForClock(node, controller.signal); } catch (error) { controller.signal.throwIfAborted(); return null; } },
+        versionOf: (node) => blockVersion(node, songVersion(S.doc?.project)),
+        fileOf: async (node) => { try { return await projectFileOnClock(node, controller.signal, 44100); } catch (error) { controller.signal.throwIfAborted(); return null; } },
+        trackerOf: async (node, { bars, ports, notes }) => {
+          try {
+            const state = await trackerState(node, node.params, { rate: 44100, bars, notes, signal: controller.signal });
+            return (await renderTrackerBlock(state, { lead: 0, from: 0, frames: state.clock.song.frames(1, bars), outputs: ports }, controller.signal)).outputs;
+          } catch (error) { controller.signal.throwIfAborted(); localInstrumentFallbackReasons.add(`${node.id}: ${error.message}`); return null; }
+        },
+        clock: SongClock.of(S.doc.project, 44100), rate: 44100, songBars: previewSongBars([...played.values()]), tail: Boolean(tailMaster), signal: controller.signal });
+    };
     const outputName = target.tpl === 'master' ? 'master' : target.tpl === 'send' ? 'through' : 'mix';
-    // a song with later tempos or meters: the twins here count bars of one length, so the preview is the sound of the build, which follows the clock of the song
-    if (songChanges()) localFallbackReasons.add(`${target.id}: ${MAP_REASON}`);
-    const result = songChanges() ? await buildAudio(nodes.get(target.id), context, controller.signal, audioCache, serverSources) : await resolve(target.id, outputName);
+    // a song with later tempos or meters: the twins here count bars of one length. A master or mixer with the plain synth and the bass behind it is made on the clock of the song
+    // (clock-preview.mjs: sample for sample the build); anything else is the sound of the build, which follows the clock of the song
+    let result;
+    if (songChanges()) {
+      result = await keepFloatMode(clockPreview);
+      if (result) localExactSources.add(target.id);
+      else {
+        localFallbackReasons.add(`${target.id}: ${MAP_REASON}`);
+        result = await buildAudio(nodes.get(target.id), context, controller.signal, audioCache, serverSources);
+      }
+    } else result = await resolve(target.id, outputName);
     progress.phase = 'mixing down'; touch();
     if (!result?.channels?.[0]?.length) throw new Error('The client preview produced no audio. Check the enabled inputs.');
     controller.signal.throwIfAborted();

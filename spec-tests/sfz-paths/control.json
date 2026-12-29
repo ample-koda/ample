@@ -1,0 +1,30 @@
+{
+  "doc": "The default_path of a <control> in an SFZ file. The SFZ file is prog/kit.sfz of the project; 'files' are the samples that are there. 'plays' is the path in the project of the sample of every region, 'refused' says the file is an error. Read by web/lib/test/sfz-control-path.test.mjs and tests/Ample.Audio.Tests/SfzControlPathTests.cs.",
+  "cases": [
+    { "name": "a folder", "sfz": "<control> default_path=wav/ <region> sample=a.wav key=60", "files": ["prog/wav/a.wav"], "plays": ["prog/wav/a.wav"] },
+    { "name": "a folder beside the one of the file", "sfz": "<control>\ndefault_path=../Samples/\n<region> sample=a.wav key=60", "files": ["Samples/a.wav"], "plays": ["Samples/a.wav"] },
+    { "name": "backslashes", "sfz": "<control> default_path=..\\Samples\\ <region> sample=a.wav key=60", "files": ["Samples/a.wav"], "plays": ["Samples/a.wav"] },
+    { "name": "text before the name, not only a folder", "sfz": "<control> default_path=wav/soft_ <region> sample=a.wav key=60", "files": ["prog/wav/soft_a.wav"], "plays": ["prog/wav/soft_a.wav"] },
+    {
+      "name": "every sample is found without it, as AMPLE read it before: nothing changes", "sfz": "<control> default_path=wav/ <region> sample=a.wav key=60",
+      "files": ["prog/a.wav", "prog/wav/a.wav"], "plays": ["prog/a.wav"]
+    },
+    {
+      "name": "one sample is not found without it: the file did not play before, so all follow the control", "files": ["prog/a.wav", "prog/wav/a.wav", "prog/wav/b.wav"],
+      "sfz": "<control> default_path=wav/ <region> sample=a.wav key=60 <region> sample=b.wav key=62", "plays": ["prog/wav/a.wav", "prog/wav/b.wav"]
+    },
+    {
+      "name": "a second control replaces the first, and one without a path takes it away", "files": ["prog/x/a.wav", "prog/y/b.wav", "prog/c.wav"],
+      "sfz": "<control> default_path=x/ <region> sample=a.wav key=60 <control> default_path=y/ <region> sample=b.wav key=62 <control> <region> sample=c.wav key=64",
+      "plays": ["prog/x/a.wav", "prog/y/b.wav", "prog/c.wav"]
+    },
+    {
+      "name": "the path of a header or a region goes before the one of the control", "files": ["prog/x/a.wav", "prog/y/b.wav"],
+      "sfz": "<control> default_path=x/ <region> sample=a.wav key=60 <group> default_path=y <region> sample=b.wav key=62", "plays": ["prog/x/a.wav", "prog/y/b.wav"]
+    },
+    { "name": "out of the project", "sfz": "<control> default_path=../../x/ <region> sample=a.wav key=60", "files": [], "refused": true },
+    { "name": "an absolute path", "sfz": "<control> default_path=/abs/ <region> sample=a.wav key=60", "files": [], "refused": true },
+    { "name": "a drive", "sfz": "<control> default_path=C:\\Samples\\ <region> sample=a.wav key=60", "files": [], "refused": true },
+    { "name": "the control does not make a refused sample allowed", "sfz": "<control> default_path=wav/ <region> sample=../../../a.wav key=60", "files": [], "refused": true }
+  ]
+}

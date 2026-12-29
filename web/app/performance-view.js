@@ -45,6 +45,7 @@ import { attachPerformanceInput, bindingsList, clearBinding, detachPerformanceIn
 import { performanceMixerPanel } from './performance-mixer.js';
 import { trackerPadBuffer, trackerPadKey, trackerPads } from './tracker-lanes.js';
 import { actionText, clipActionId, parseClipActionId } from '../lib/performance-actions.mjs';
+import { readSound } from './sound-source.js';
 
 const UI_KEY = 'performanceLayout';
 let layout = emptyLayout();
@@ -206,7 +207,7 @@ bindLaneMix();
 
 const bufferOfTake = (take) => takeCache.getDecoded(`chain:${take}`, async () => {
   const dataId = await audioDataId(take);
-  const response = await fetch(`/api/data/${dataId}`);
+  const response = await readSound(`/api/data/${dataId}`);
   if (!response.ok) throw new Error('A take could not be loaded.');
   return getContext().decodeAudioData(await response.arrayBuffer());
 });
@@ -740,7 +741,7 @@ async function compareWithHeard(path, model, kept) {
   const block = (report.blocks || []).find((b) => (b.block ?? b.Block) === 'set');
   const take = block?.takeId ?? block?.TakeId;
   if (!take) throw new Error('the saved song has no render of its set bus');
-  const response = await fetch(`/api/data/${await audioDataId(take)}`);
+  const response = await readSound(`/api/data/${await audioDataId(take)}`);
   if (!response.ok) throw new Error('the render of the saved song could not be loaded');
   const saved = await getContext().decodeAudioData(await response.arrayBuffer());
   const rate = heard.sampleRate, barSec = model.beatsPerBar * kept.beatSec;

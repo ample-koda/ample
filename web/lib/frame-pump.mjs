@@ -2,7 +2,7 @@
 // one after that. Until its first answer, and after one that stayed away, the frames go on a clock: no answer does not mean that it does not draw.
 // The twin of FramePump (src/Ample.Serendipity/Screens/FramePump.cs); both are held to spec-tests/twins/screen-director.json.
 import { PixelCanvas } from './pixel-canvas.mjs';
-import { drawScreen, drawTextScreen, moves } from './device-screens.mjs';
+import { drawScreen, drawTextScreen } from './device-screens.mjs';
 
 /** The most frames in a second (how many a device can take is only known from its answers), and how long a screen may take to say that it is ready (ms). */
 export const MOST_PER_SECOND = 20, ANSWER_MS = 500;
@@ -50,9 +50,12 @@ export function createFramePump({ output, now, wake = () => {} }) {
       const { model, paint, text } = next;
       if (paint === 'none') { resend = false; takeAway(); return -1; }
       const age = Math.max(0, at - model.since);
-      if (paint === 'text') drawTextScreen(canvas, text.title, text.name, text.value); else drawScreen(canvas, model, age);
+      let change = -1;   // a text or a sign that moves: the picture changes without a new state
+      if (paint === 'text') drawTextScreen(canvas, text.title, text.name, text.value); else change = drawScreen(canvas, model, age);
       const rest = refreshMs > 0 ? refreshMs - (at - sentAt) : -1;   // until the same picture goes again
-      if (shown && !resend && (model.fresh ?? 0) === freshSent && canvas.same(sent) && (refreshMs === 0 || rest > 0)) return paint === 'picture' && moves(model, age) ? pace : rest;
+      if (shown && !resend && (model.fresh ?? 0) === freshSent && canvas.same(sent) && (refreshMs === 0 || rest > 0)) {
+        return change === 0 ? pace : change < 0 ? rest : rest < 0 ? change : Math.min(change, rest);
+      }
       resend = false;
       [canvas, sent] = [sent, canvas];
       sentAt = at; everSent = true; freshSent = model.fresh ?? 0; splashSent = paint === 'picture' && model.kind === 'splash' ? model.since : -1;

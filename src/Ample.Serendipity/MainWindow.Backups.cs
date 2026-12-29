@@ -2,7 +2,7 @@ using System.Windows;
 
 namespace Ample.Serendipity;
 
-/// <summary>M6: Tools > Backups.</summary>
+/// <summary>M6: Project > Backups.</summary>
 public partial class MainWindow
 {
     private void BackupsClick(object sender, RoutedEventArgs e)

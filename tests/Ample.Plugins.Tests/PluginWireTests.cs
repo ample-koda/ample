@@ -1,3 +1,4 @@
+using Ample.Core.Abstractions;
 using Ample.Language;
 using Ample.Plugins.Standard;
 
@@ -63,7 +64,8 @@ public sealed class PluginWireTests : IDisposable
             Arguments = [script, outs.ToString(System.Globalization.CultureInfo.InvariantCulture), stateSize.ToString(System.Globalization.CultureInfo.InvariantCulture), dirty ? "dirty" : "clean"],
         };
         using IDisposable open = PluginApprovals.AllowAllHere();
-        return await PluginProcess.StartAsync(plugin, new PluginSetup(44100, 512, 120, 0UL, new Dictionary<string, double>(), null), TimeSpan.FromSeconds(30), CancellationToken.None);
+        PluginSetup setup = new(44100, 512, 120, 0UL, new Dictionary<string, double>(), null);
+        return await PluginProcess.StartAsync(plugin, setup, TimeSpan.FromSeconds(30), CancellationToken.None);
     }
 
     [Theory]
@@ -84,6 +86,61 @@ public sealed class PluginWireTests : IDisposable
         {
             Assert.Equal(state, PluginState.Read(root, Parser.Parse(PluginBlobs.Put(song, state), Paths.Spec).Blocks.Single()));
         }
+    }
+
+    // a plugin takes the thread that made it for the one with the message loop: made elsewhere, its window waits for ever and stays empty
+    [Fact]
+    public void The_glue_makes_a_plugin_on_the_thread_its_window_comes_on()
+    {
+        string sources = Path.Combine(Ample.Testing.RepoRoot.Folder, "src");
+        string glue = File.ReadAllText(Path.Combine(sources, "Ample.Plugins.Glue", "Program.cs"));
+        // the part the plugin window lies in must not draw over it (a plugin was a grey box after the frame grew), and a new frame hears the size again
+        foreach (string file in new[] { "LegacyBackend.cs", "ClapBackend.cs", "Vst3Backend.cs" })
+        {
+            string[] parts = [.. File.ReadAllLines(Path.Combine(sources, "Ample.Plugins.Glue", file)).Where(l => l.Contains("Native.WsChild |", StringComparison.Ordinal))];
+            Assert.Contains("Native.WsClipChildren", Assert.Single(parts), StringComparison.Ordinal);
+        }
+
+        Assert.Contains("lastSize = default;", glue[glue.IndexOf("static void OpenWindow(", StringComparison.Ordinal)..], StringComparison.Ordinal);
+        Assert.Contains("mainApart = !oneThread && uiWork is not null;", glue, StringComparison.Ordinal);
+        Assert.Equal(2, glue.Split("                Make(open, ").Length - 1);   // the setup and the start again of a reset
+        string before = Assert.Single(glue.Split("backend = open();").SkipLast(1));
+        Assert.Contains("OnMain(() =>", before[^Math.Min(before.Length, 80)..], StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Taking_an_approval_back_ends_the_plugin_that_runs_from_that_file_and_no_other()
+    {
+        // a plugin of the Standard is approved by the files of its folder: each has a folder of its own
+        InstalledPlugin Plugin(string name)
+        {
+            string folder = Directory.CreateDirectory(Path.Combine(root, name)).FullName, script = Path.Combine(folder, "fake.js");
+            File.WriteAllText(script, Fake + "\n// " + name);
+            return new InstalledPlugin("x." + name, name, "1.0.0", string.Empty, folder, Node(), [], new Dictionary<string, IReadOnlyDictionary<string, double>>(), null)
+            {
+                Arguments = [script, "1", "0", "clean"],
+            };
+        }
+
+        InstalledPlugin first = Plugin("first"), second = Plugin("second");
+        PluginApprovals list = new(Path.Combine(root, "approvals.json"));
+        list.Approve(first);
+        list.Approve(second);
+        using IDisposable use = PluginApprovals.Use(list);
+        PluginSetup setup = new(44100, 512, 120, 0UL, new Dictionary<string, double>(), null);
+        using PluginProcess goes = await PluginProcess.StartAsync(first, setup, TimeSpan.FromSeconds(30), CancellationToken.None);
+        using PluginProcess stays = await PluginProcess.StartAsync(second, setup, TimeSpan.FromSeconds(30), CancellationToken.None);
+        PluginLiveSession session = new(
+            new PluginSessionKey("song", "p", first.PrintName, "1.0.0", "1"), new ProcessBlocks(goes),
+            () => new ProcessBlocks(PluginProcess.StartAsync(first, setup, TimeSpan.FromSeconds(30), CancellationToken.None).GetAwaiter().GetResult()));
+        Assert.Equal(128, (await session.ProcessAsync(64, [], null, null, CancellationToken.None)).Length);
+
+        list.Revoke(PluginApprovals.FormatOf(first), PluginApprovals.HashOf(first));
+        await Assert.ThrowsAsync<AmpleException>(() => session.ProcessAsync(64, [], null, null, CancellationToken.None));
+        Assert.Equal(PluginSessionState.Failed, session.State);
+        Assert.False(await session.TryRestartAsync(CancellationToken.None));   // the live twin tries again: refused
+        Assert.Contains("not approved", session.Failure, StringComparison.Ordinal);
+        Assert.Equal(128, (await stays.ProcessAsync(64, [], null, null, CancellationToken.None)).Length);
     }
 
     [Fact]

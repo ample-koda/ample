@@ -55,6 +55,10 @@ The **server** says what a project MAY choose (`%LOCALAPPDATA%\ample\ai-policy.j
 
 The **project** chooses (`project.json`, `settings.ai`): the assistant (*No AI assistant*, *Codex - Server account*, *Codex - Project Device ID*) and the execution mode. The default of a new assistant is **Auto**. The first use needs an acknowledgement of the risks, and the first time for Unsafe another one. The settings never contain a secret.
 
+What you accept (the risks, the Unsafe mode, the web without asking) is kept on this computer, in your own AMPLE folder, for this project in this
+place. It is never in the project, and a project file that says so is not believed. A project that you copy, receive, import or restore somewhere
+else therefore asks once more: *Accept the risks for this project...* in the Assistant settings.
+
 | Mode | Codex's own approval and sandbox | What it means |
 |---|---|---|
 | Manual | `approvalPolicy untrusted`, `workspace-write` | reads freely, asks before it writes or changes anything; each request is shown to you |
@@ -77,7 +81,7 @@ A denied request is respected; modes are never raised by themselves. Lowering th
 
 **Your own Codex tools.** A task normally gets the tools of AMPLE only: the tool servers, apps, plugins, browser and computer use from your own Codex setup are off. You can keep them on:
 
-- *Serendipity*: a default for all your projects in *Settings > Defaults for my projects*, and a choice per project in *Project settings > Tools of my own Codex* (my default,
+- *Serendipity*: a default for all your projects in *Settings > Assistant and Koda*, and a choice per project in *Project settings > Tools of my own Codex* (my default,
   on or off). Both are [system-user settings](system-user-settings.md): kept on this computer, never in the project, so a project you download cannot switch it on by itself. A
   default that is on does count for a project you download; set that project to off when you do not trust it.
 - *Web server*: `allowOwnTools` in the policy file, by the administrator of the machine. The page of a project can switch it off, not on.
@@ -86,7 +90,7 @@ AMPLE cannot check what such a tool does: a tool server runs outside the sandbox
 
 **More than one task on one Codex account.** Either the tasks wait for each other, or they run at the same time in separate sessions, each with its own copy of the project:
 
-- *Serendipity*: *Settings > Assistant > More than one Codex task*. At the same time is the default, so Koda can answer while the assistant works.
+- *Serendipity*: *Settings > Assistant and Koda > More than one Codex task*. At the same time is the default, so Koda can answer while the assistant works.
 - *Web server*: *Server capabilities > More than one Codex task* (`sessionsTogether` in the policy file). Waiting is the default.
 
 **How AMPLE knows that your own tools are off.** AMPLE asks Codex itself which tool servers and features are on in the configuration it really uses (your own file, the one of the
@@ -126,6 +130,10 @@ The `ample_project` response lists the installed sets of AMPLE's own audio packs
 For every `.amplet` containing `ace-music` or `ai-voice`, Codex must write `settings { acestep.backend server }` in that song, including baselines and every standalone variant. A project default is insufficient; missing it produces AMP2013 and prevents the ACE block from building with AMP5370. Apply the setting identically across seed-comparison files before rendering. This selects the ACE server backend; the project's separate local/Faer capability route decides where the request is sent. Resolve this preflight error before investigating Faer readiness, model loading or VRAM. Submit Faer renders sequentially so one GPU job owns the model load/render/release cycle at a time, and call `ample_present` immediately after each successful render before starting the next. This makes each playable sample available while later variants are still rendering; do not wait for the whole batch before presenting the first one.
 
 When Codex is done, AMPLE compares the copy with the baseline and shows: what Codex says, the changed files with a diff, the diagnostics, the build result (the proposal is built in a staged copy of the project, so you can listen to it) and warnings. The fixed tab row stays above each tab's scrollable content: the written summary appears in Output, Changes and Checks, while the newest presented sample is first in Output. The preview target follows the song Codex actually rendered or measured, including when a proposal adds multiple songs; the proposal window names that target, and **Look at it in the block view** opens that proposed song read-only while the project keeps its active song. A failed or refreshed proposal clears the prior build audio, and a lost task connection pauses playback and hides output until the newest task result is confirmed. If the user explicitly asks for no build or render, Codex calls `ample_skip_build`: AMPLE still checks source errors and warnings, labels the proposal **Build not run (as requested)** with the reason, and allows Accept without waiting for a build. The user can still choose **Build and test again**. **Accept** is refused when source errors exist or a build fails; **Accept anyway** applies a failed build (unsaved, undoable) after a clear warning. Accepting makes a checkpoint first, writes other files through the journal (undoable from the wizard) and applies the song as one undo step in the editor. If the project changed while Codex worked, the proposal is not applied blindly: *Try to rebase* (a three-way merge, conflicts are reported), *Regenerate*, or *Review anyway* (view only).
+
+Files that are no text are listed under **Other files of the proposal**. Accept writes the ones that are a sound, notes, a score or a picture by
+their content, and it writes exactly the bytes that were there at the check. Anything else, and everything in a folder or file whose name begins
+with a dot, is shown as left out. When such a file changes after the check, Accept stops and shows the new list first.
 
 ### Sampling ACE/Faer seeds
 
@@ -305,6 +313,13 @@ The bottom **Assistant** tab stores named conversations in the open project's `.
 Assistant task outcomes are also written to AMPLE Redux, including redacted request/summary metadata, proposal change counts and hashes for content-addressed before/after text, plus presented audio clip hashes and render settings. Full conversation capture is **off by default**. When creating a session or from its archive control, it can be enabled for new messages; an additional explicit choice can import earlier messages still available for that session. Captured text is redacted for common credential patterns before it enters Redux. Existing task-log files may contain earlier conversation text, but the Assistant view hides those messages while capture is off.
 
 The Health page shows aggregate AMPLE Redux storage use. The default 10 GiB budget warns at one fifth (2 GiB); changing the project budget changes both thresholds proportionally. **Preview compaction** shows the exact segment, record, summary and byte impact; compaction then requires a separate confirmation. Records are never pruned automatically.
+
+The records travel with a project, so AMPLE uses only the ones it wrote itself. For each record it keeps a hash in your own AMPLE folder
+(`ai-own-tasks/`, next to `ai-project-access/`), by project id and folder. A conversation without a matching hash can be read and deleted,
+and nothing else: it cannot be resumed, accepted, rejected or undone, and no file is changed for it. That is so for a project from
+somebody else, a copy, a project folder that was moved, an older record from a backup, and a conversation from before this rule
+(2026-12-25). The conversation says so itself. When AMPLE stopped in the middle of an Accept before that date, the checkpoint in the
+history of the project has the files from before it.
 
 Starting from the tab opens the same full prompt and proposal interface as other Codex entry points. The task keeps the session ID, while existing task APIs remain usable; callers that omit it receive an automatically named session. The session list opens its newest task and exposes earlier requests in the same conversation.
 

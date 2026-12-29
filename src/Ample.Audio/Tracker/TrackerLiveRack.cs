@@ -24,6 +24,9 @@ public sealed class TrackerLiveRacks : IDisposable
     /// <summary>Gets what says whether a block may be an approximation (a setting of the person), or null: every block may.</summary>
     public Func<string, bool>? Allows { get; init; }
 
+    /// <summary>Gets the running plugins of the plugin blocks of the song (<c>plugin-instrument</c>, <c>plugin-effect</c>), which quick plays with instead of their takes.</summary>
+    public Ample.Audio.Engine.ContinuousRuns Blocks { get; } = new();
+
     /// <summary>Gets how many blocks have a set of plugins (a test).</summary>
     public int Count
     {
@@ -41,7 +44,10 @@ public sealed class TrackerLiveRacks : IDisposable
         lock (gate) return stopped.TryGetValue(block, out (string Key, string Why) at) ? at.Why : null;
     }
 
-    /// <summary>Stops every plugin. A player that still has one plays on without it.</summary>
+    /// <summary>
+    /// Stops every plugin. A player that still has one plays on without it. Called on the UI thread of the Studio (Stop, another song), so it does not wait: a plugin that does not
+    /// end takes more than a second.
+    /// </summary>
     public void Dispose()
     {
         TrackerLiveRack[] all;
@@ -53,7 +59,8 @@ public sealed class TrackerLiveRacks : IDisposable
             racks.Clear();
         }
 
-        foreach (TrackerLiveRack rack in all) rack.Dispose();
+        foreach (TrackerLiveRack rack in all) _ = Task.Run(rack.Dispose);
+        Blocks.Dispose();
     }
 
     /// <summary>The plugins of a block; they start in the background. Another plugin, state or mix is another set, and the one before it stops when the new one is played.</summary>
@@ -260,7 +267,7 @@ internal sealed class TrackerLiveRack : IDisposable
                 if (from.ValueOf(slot, value) is not { } had || had with { Frame = 0 } != value with { Frame = 0 }) live.Plugins.Send(slot, value with { Frame = 0 });
             }
 
-            live.Place?.Invoke(to.Whole.Loaded.Module, to.Whole.Plan, to.Frame);
+            live.Place?.Invoke(to.Whole.Loaded.Module, to.Plan, to.Frame);
         }
     }
 
@@ -345,7 +352,7 @@ internal sealed class TrackerLiveRack : IDisposable
     {
         if (closed || rack is not { } live) return;
         live.Plugins.Reset(slot);
-        live.Place?.Invoke(grip.Whole.Loaded.Module, grip.Whole.Plan, grip.Origin);
+        live.Place?.Invoke(grip.Whole.Loaded.Module, grip.Plan, grip.Origin);
         if (tapes.TryGetValue(slot, out Tape? tape)) tape.Clear();
     }
 
@@ -439,6 +446,9 @@ internal sealed class TrackerGrip(TrackerLiveRack rack, TrackerPrepared whole, l
 
     /// <summary>Gets the block from its start: the tempo and the place that the plugins are told.</summary>
     public TrackerPrepared Whole => whole;
+
+    /// <summary>Gets or sets the plan that is played: that of the placement, when the placements have several.</summary>
+    public TrackerPlan Plan { get; set; } = whole.Plan;
 
     /// <summary>Gets the frame of the module that the player began at.</summary>
     public long Origin => origin;

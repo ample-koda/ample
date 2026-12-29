@@ -26,9 +26,9 @@
   "it F": {
    "params": ["a digit F", "both digits", "middle", "with a note", "with a number", "without a note", "without a number", "zero"],
    "songs": [
-    "effect-F-up", "effect-F-fine", "effect-J-while-sliding", "muted-channel", "amiga-slides", "goal-forgotten", "goal-reached",
-    "shared-slides", "slides-at-speed-1", "DoubleSlide", "DoubleSlideCompatGxx", "LinearSlides", "PatternDelaysRetrig",
-    "PortaResetAfterRetrigger", "SCx-Reset"
+    "after-long-slide-up", "effect-F-up", "effect-F-fine", "effect-J-while-sliding", "muted-channel", "amiga-slides",
+    "goal-forgotten", "goal-reached", "shared-slides", "slides-at-speed-1", "DoubleSlide", "DoubleSlideCompatGxx", "LinearSlides",
+    "PatternDelaysRetrig", "PortaResetAfterRetrigger", "SCx-Reset"
    ]
   },
   "it G": {

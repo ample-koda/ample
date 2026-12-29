@@ -2,6 +2,7 @@ using System.IO;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using System.Windows;
+using System.Windows.Controls;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 
@@ -52,10 +53,41 @@ public sealed class KodaRiskTests : IDisposable
         Assert.Equal((approval, sandbox), KodaRisk.ThreadPolicy(kind, mode, risk));
 
     [Fact]
+    public void Every_button_of_the_bubble_is_whole() => WpfThread.Run(() =>
+    {
+        KodaLayer layer = new();
+        layer.SetShown(true);
+        layer.ToggleBubble();
+        layer.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+        layer.Arrange(new Rect(layer.DesiredSize));
+        layer.UpdateLayout();
+        List<Button> buttons = [.. All(layer).OfType<Button>().Where(b => b is { ActualWidth: > 0 } && b.Visibility == Visibility.Visible)];
+        Assert.Contains(buttons, b => b.Content as string == "Mute" || (b.Content as TextBlock)?.Text == "Mute");
+        Assert.All(buttons, b => Assert.Null(System.Windows.Controls.Primitives.LayoutInformation.GetLayoutClip(b)));
+        foreach (Button button in buttons)
+        {
+            Panel row = (Panel)VisualTreeHelper.GetParent(button);
+            Assert.True(button.TranslatePoint(new Point(button.ActualWidth, 0), row).X <= row.ActualWidth + 0.5, $"{button.Content} sticks out");
+        }
+
+        layer.SetShown(false);
+
+        static IEnumerable<DependencyObject> All(DependencyObject from) =>
+            Enumerable.Range(0, VisualTreeHelper.GetChildrenCount(from)).Select(i => VisualTreeHelper.GetChild(from, i)).SelectMany(c => All(c).Prepend(c));
+    });
+
+    [Fact]
     public void The_switch_cycles_draft_live_bare_metal_and_holds_anything_else_to_draft()
     {
         Assert.Equal(["unsafe", "bare", "safe", "unsafe"], States.Select(KodaRisk.Next));
         Assert.Equal(["draft", "live", "bare metal", "draft"], States.Select(KodaRisk.Label));
+        foreach (string? state in States)
+        {
+            string[] lines = KodaRisk.HintOf(state).Split('\n');   // what holds now, and under it what a click chooses
+            Assert.Equal(2, lines.Length);
+            Assert.StartsWith(KodaRisk.Label(state) + ":", lines[0], StringComparison.OrdinalIgnoreCase);
+            Assert.StartsWith("Click for " + KodaRisk.Label(KodaRisk.Next(state)) + ":", lines[1], StringComparison.Ordinal);
+        }
         Assert.Equal((false, true, true), (KodaRisk.IsLive("safe"), KodaRisk.IsLive("unsafe"), KodaRisk.IsLive("bare")));
         Assert.Equal((false, false, true), (KodaRisk.IsBare("safe"), KodaRisk.IsBare("unsafe"), KodaRisk.IsBare("bare")));
         Assert.StartsWith("live, bare metal", KodaRisk.ModeLine("bare"), StringComparison.Ordinal);
@@ -89,7 +121,7 @@ public sealed class KodaRiskTests : IDisposable
         Assert.True(settings.Save(file));
         StudioSettings again = StudioSettings.Load(file);
         Assert.Equal(("bare", true), (again.Assistant.Risk, again.Assistant.LiveAcknowledged));
-        SettingItem item = SettingsCatalog.Items.Single(i => i.Category == "Assistant" && i.Title == "Changes");
+        SettingItem item = SettingsCatalog.Items.Single(i => i.Id == "assistant.changes");
         Assert.Equal(["safe", "unsafe", "bare"], item.Choices!().Select(c => c.Value));
         StudioSettings fresh = new();
         item.Set(fresh, "unsafe");   // the window has not given the settings a way to ask: refused
@@ -308,6 +340,48 @@ public sealed class KodaRiskTests : IDisposable
         panel.RiskRequested += panelAsked.Add;
         panel.SetRisk("unsafe");
         Assert.Equal("unsafe", panel.Risk);
+    });
+
+    [Fact]
+    public void The_assistant_and_its_settings_are_chosen_in_the_panel() => WpfThread.Run(() =>
+    {
+        AssistantPanel panel = new();
+        List<string> asked = [];
+        int settings = 0;
+        panel.WhoRequested += asked.Add;
+        panel.SettingsRequested += () => settings++;
+        MenuItem Item(string header) => panel.WhoMenu().Items.OfType<MenuItem>().Single(i => (string)i.Header == header);
+        void Press(string header) => Item(header).RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+        Press("Codex");   // it is that one already
+        Assert.Empty(asked);
+        Press("Claude");
+        Assert.Equal(["claude"], asked);
+        Assert.True(Item("Codex").IsChecked);   // the window decides: Claude is accepted first
+        panel.SetWho("claude");
+        Assert.True(Item("Claude").IsChecked);
+        Press("Assistant settings…");
+        Assert.Equal(1, settings);
+    });
+
+    // the menu of the panel in the real window: it writes the setting, and the panel shows the choice
+    [Fact]
+    public void Claude_is_chosen_in_the_panel_of_the_window() => MainWindowRig.Check(rig =>
+    {
+        Func<bool, bool>? before = AssistantSettingsLists.AcknowledgeClaude;
+        AssistantSettingsLists.AcknowledgeClaude = _ => true;
+        try
+        {
+            MenuItem Item(string header) => rig.Window.AssistantView.WhoMenu().Items.OfType<MenuItem>().Single(i => (string)i.Header == header);
+            Assert.True(Item("Codex").IsChecked);
+            Item("Claude").RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+            Assert.True(Item("Claude").IsChecked);
+            Item("Codex").RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+            Assert.True(Item("Codex").IsChecked);
+        }
+        finally
+        {
+            AssistantSettingsLists.AcknowledgeClaude = before;
+        }
     });
 
     // draws Koda in a state; gives the pixels of the red headband and the pinkish ones (much red and blue, little green)

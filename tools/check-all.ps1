@@ -12,8 +12,30 @@ $sourceRevision = if ($env:GITHUB_SHA) { $env:GITHUB_SHA } else { 'unknown' }
 # a machine with a newer SDK, such as a GitHub runner, builds with that one (newer compiler and analyzers than the ones this repository is written for).
 # Older Node versions (the CI runner's) do not know --test-isolation: pass it only when this Node lists it.
 [string[]]$nodeIsolation = if ((node --help | Out-String) -match '--test-isolation') { @('--test-isolation=none') } else { @() }
+# A run is evidence only for the tree it ran on: the first and the last line name the commit, whether the files are the ones of that commit and what was left out
+# (see check-all.sh). Without the last line the run did not pass.
+function Get-TreeState {
+  $commit = git rev-parse HEAD 2>$null
+  if ($LASTEXITCODE -ne 0) { $global:LASTEXITCODE = 0; return 'no commit (not a git checkout)' }
+  $changed = @(git status --porcelain).Count
+  if ($changed -eq 0) { "commit $commit, clean" } else { "commit $commit with $changed changed or new file(s)" }
+}
+# What the files hold, not only how many are changed (see check-all.sh). Each file gets its hash from git, so no text goes through PowerShell.
+function Get-TreeContent {
+  $commit = git rev-parse HEAD 2>$null
+  if ($LASTEXITCODE -ne 0) { $global:LASTEXITCODE = 0; return '' }
+  $names = @(git -c core.quotePath=false diff HEAD --name-only --no-renames) + @(git -c core.quotePath=false ls-files --others --exclude-standard)
+  $hashes = foreach ($name in $names) { if (Test-Path -LiteralPath $name -PathType Leaf) { "$name $(git hash-object --no-filters -- $name)" } else { "$name gone" } }
+  $global:LASTEXITCODE = 0
+  (@($commit) + @(git diff HEAD --raw --no-renames --no-abbrev) + @($hashes)) -join "`n"
+}
+$leftOut = [Collections.Generic.List[string]]::new()
+function Skip-Part([string]$What, [string]$Why) { Write-Host "$What skipped$Why."; $leftOut.Add($What) }
 Push-Location -LiteralPath $repositoryRoot
 try {
+  $treeAtStart = Get-TreeState
+  $contentAtStart = Get-TreeContent
+  Write-Host "check-all: $treeAtStart"
   dotnet restore $solution
   if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
@@ -31,7 +53,7 @@ try {
     dotnet test $solution --no-build -p:SourceRevisionId=$sourceRevision
   } else {
     dotnet test $solution --no-build --filter '(Category!=Performance)&(Category!=Chaos)' -p:SourceRevisionId=$sourceRevision
-    Write-Host 'Slow performance and chaos suites skipped (rerun with -Full when needed).'
+    Skip-Part 'performance and chaos suites' ' (rerun with -Full when needed)'
   }
   if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
@@ -52,10 +74,33 @@ try {
       $bytes = [Text.Encoding]::ASCII.GetString([IO.File]::ReadAllBytes((Join-Path $plain 'Ample.Serendipity.dll')))
       if ($bytes.Contains('PerformanceWindow')) { Write-Error 'Serendipity still holds Perform.'; exit 1 }
     } finally { Remove-Item -LiteralPath $plain -Recurse -Force -ErrorAction SilentlyContinue }
+    Skip-Part 'window tests of the Studio' ' (they need a desktop)'
+  } else {
+    Skip-Part 'Studio tests (Serendipity)' ' (Windows only)'
   }
 
   dotnet format $solution --no-restore --verify-no-changes
   if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+  # #2832: the solution has the Studio without Experimental and not its tests, so each of these projects is checked here, as the tests build the Studio
+  $experimentalBefore = $env:Experimental
+  $targetingBefore = $env:EnableWindowsTargeting
+  try {
+    $env:Experimental = 'true'
+    $env:EnableWindowsTargeting = 'true'
+    foreach ($wpfProject in 'src/Ample.Serendipity', 'tests/Ample.Serendipity.Tests', 'tests/Ample.Serendipity.UiTests') {
+      $wpfFile = Join-Path $repositoryRoot "$wpfProject/$(Split-Path $wpfProject -Leaf).csproj"
+      if (Test-Path -LiteralPath $wpfFile) {
+        foreach ($part in 'whitespace', 'style') {   # the analyzers already ran in the build
+          dotnet format $part $wpfFile --verify-no-changes
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+        }
+      }
+    }
+  } finally {
+    $env:Experimental = $experimentalBefore
+    $env:EnableWindowsTargeting = $targetingBefore
+  }
 
   # The parity matrix and its sketch are internal documents: the public tree has neither the tool nor the matrix, so this check runs only where they are.
   if ((Test-Path -LiteralPath (Join-Path $repositoryRoot 'tools\parity-report.mjs')) -and (Test-Path -LiteralPath (Join-Path $repositoryRoot 'docs\parity-matrix.md'))) {
@@ -75,13 +120,20 @@ try {
   }
 
   node --test @nodeIsolation (Join-Path $repositoryRoot 'tools\validate-spec.test.mjs')
+  if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
   node --test @nodeIsolation (Join-Path $repositoryRoot 'tools\check-all.test.mjs')
+  if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+  node --test @nodeIsolation (Join-Path $repositoryRoot 'tools\quick-checks.test.mjs')
+  if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
   node --test @nodeIsolation (Join-Path $repositoryRoot 'tools\quarantine-failed.test.mjs')
+  if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
   node --test @nodeIsolation (Join-Path $repositoryRoot 'tools\issue-sync\sync.test.mjs')
   if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
   # finding 180: the nginx sites find a route as AMPLE does, whatever its capitals (the scripts are not in a public tree)
   if (Test-Path (Join-Path $repositoryRoot 'tools\remote\nginx-routes.test.mjs')) {
     node --test @nodeIsolation (Join-Path $repositoryRoot 'tools\remote\nginx-routes.test.mjs')
+    if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+    node --test @nodeIsolation (Join-Path $repositoryRoot 'tools\remote\launcher-bind.test.mjs')
     if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
   }
 
@@ -152,11 +204,25 @@ try {
     if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
   }
 
-  # #2515: a lesson in CLAUDE.md names its guard; a named guard that is gone, or a new lesson without a Guard: sentence, fails
+  # #2515: an older lesson (plan/lessons-older.md) names its guard; a named guard that is gone, or a new lesson without a Guard: sentence, fails
   if (Test-Path (Join-Path $repositoryRoot 'tools\check-lesson-guards.mjs')) {
     node --test @nodeIsolation (Join-Path $repositoryRoot 'tools\check-lesson-guards.test.mjs')
     if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
     node (Join-Path $repositoryRoot 'tools\check-lesson-guards.mjs')
+    if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+  }
+
+  # what is not in every tree has a guard of its own; a tree without them has no such file
+  foreach ($privateGuard in Get-ChildItem (Join-Path $repositoryRoot 'tools') -Filter '*-private.test.mjs' -File) {
+    node --test @nodeIsolation $privateGuard.FullName
+    if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+  }
+
+  # CLAUDE.md is read whole into every session: at most 40,000 characters, and no lesson in it (owner, 2026-12-28)
+  if (Test-Path (Join-Path $repositoryRoot 'tools\check-claude-md.mjs')) {
+    node --test @nodeIsolation (Join-Path $repositoryRoot 'tools\check-claude-md.test.mjs')
+    if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+    node (Join-Path $repositoryRoot 'tools\check-claude-md.mjs')
     if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
   }
 
@@ -234,11 +300,17 @@ try {
     if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
   }
 
+  # a private word or path in a file that goes public stops the next release sync: it shows here first (2026-12-27)
+  if (Test-Path (Join-Path $repositoryRoot 'tools\publish\promote.mjs')) {
+    node (Join-Path $repositoryRoot 'tools\publish\promote.mjs') scan
+    if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+  }
+
   # every generator that has a --check (gen-editor-assets below): a merge that takes one side of a generated file does not make it again
   # (7851ebaf0, #2485). tools/check-all.test.mjs keeps this list complete and equal to the one of check-all.sh.
   $generators = @('spec-marker', 'gen-prng-vectors', 'gen-drum-kits', 'gen-effect-sections', 'gen-synth-sections', 'gen-block-units', 'gen-curve-parameters',
     'gen-builtin-components', 'gen-highlighting', 'gen-instrument-tables', 'gen-live-coverage', 'gen-marbles-corpus', 'gen-note-catalog', 'gen-parameter-coverage',
-    'gen-sbom', 'gen-tracker-tables', 'guide\build')
+    'gen-sbom', 'gen-tracker-tables', 'gen-tracker-tempo-vectors', 'gen-float-take-vectors', 'gen-menu-plan', 'guide\build')
   foreach ($generator in $generators) {
     $script = Join-Path $repositoryRoot "tools\$generator.mjs"
     if (Test-Path -LiteralPath $script) {
@@ -287,15 +359,19 @@ try {
   } elseif ($Full) {
     throw 'Full check requires npm ci in ample/ for the CodeMirror bundle check.'
   } else {
-    Write-Host 'CodeMirror bundle check skipped (run npm ci in the repository to enable it).'
+    Skip-Part 'CodeMirror bundle and highlighting checks' ' (run npm ci in the repository to enable them)'
   }
 
+  node --test @nodeIsolation (Join-Path $repositoryRoot 'editors\vscode\test\commands.test.mjs')
+  if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
   $textMate = Join-Path $repositoryRoot 'node_modules\vscode-textmate'
   if (Test-Path -LiteralPath $textMate) {
     node --test @nodeIsolation (Join-Path $repositoryRoot 'editors\vscode\test\grammar.test.mjs')
     if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
   } elseif ($Full) {
     throw 'Full check requires npm install in ample/ for the VS Code grammar tests.'
+  } else {
+    Skip-Part 'VS Code grammar tests' ' (run npm ci in the repository to enable them)'
   }
 
   # Browser parity tests need "npm install" in ample/ and the browser ("npx playwright install chromium"); they run when installed.
@@ -303,7 +379,7 @@ try {
   if (Test-Path -LiteralPath $playwright) {
     Push-Location -LiteralPath $repositoryRoot
     try {
-      npx playwright test --project=chromium
+      npx playwright test --project=chromium --project=phone
       if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
     } finally {
       Pop-Location
@@ -311,7 +387,13 @@ try {
   } elseif ($Full) {
     throw 'Full check requires npm install in ample/ and a Playwright browser for browser parity tests.'
   } else {
-    Write-Host 'Playwright parity tests skipped (run npm install in ample/ to enable them).'
+    Skip-Part 'Playwright parity tests' ' (run npm ci in the repository to enable them)'
+  }
+
+  # the mobile app (mobile/ is not in the solution and not in a public tree): its builds, its tests and its engine probe, without an Android SDK
+  if (Test-Path (Join-Path $repositoryRoot 'mobile\tools\check.mjs')) {
+    node (Join-Path $repositoryRoot 'mobile\tools\check.mjs')
+    if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
   }
 
   # the old-song corpus (#2518): every song renders as the release that read it (the solution was built above). check-all.sh skips it under --skip-tests;
@@ -335,6 +417,13 @@ try {
   } else {
     Write-Host 'AMPLE docs check is not available until chunk 12.'
   }
+
+  $treeAtEnd = Get-TreeState
+  if ($treeAtEnd -ne $treeAtStart -or (Get-TreeContent) -cne $contentAtStart) {
+    Write-Host "check-all: the files changed during the run, so this is no result for them. It started on $treeAtStart and ended on $treeAtEnd; run it again"
+    exit 1
+  }
+  Write-Host "check-all: passed on $treeAtEnd; left out: $(if ($leftOut.Count) { $leftOut -join '; ' } else { 'nothing' })"
 } finally {
   Pop-Location
 }

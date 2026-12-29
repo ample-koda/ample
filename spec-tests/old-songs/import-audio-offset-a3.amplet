@@ -1,0 +1,34 @@
+composition "Old song import-audio-offset a3" { ample 3  tempo 240  master-seed 2515 }
+
+# A WAV of 24 bits (FileStart): ample 3 counted an offset the other way, and began further on in the file when the first written placement is not the earliest. One block after another.
+# Sound file: files/steps-24.wav (1.5 s, 44.1 kHz, mono: twelve steps of an eighth of a second, each higher and louder; computed, no recording).
+
+import-audio later at 1 for 2 {
+  file files/steps-24.wav
+  offset 0.25 s
+}
+
+import-audio cut at 3 for 2 {
+  file files/steps-24.wav
+  offset -1 beat
+}
+
+import-audio turned at 6 for 1, 5 for 1 {
+  file files/steps-24.wav
+}
+
+import-audio plain at 7 for 2 {
+  file files/steps-24.wav
+}
+
+mixer mix {
+  from later.audio -> audio1
+  from cut.audio -> audio2
+  from turned.audio -> audio3
+  from plain.audio -> audio4
+}
+
+master master {
+  tail off
+  from mix.audio -> audio
+}

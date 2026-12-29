@@ -190,10 +190,11 @@ export function createStudio(host) {
   new ResizeObserver(fit).observe(bar);
   phone.addEventListener('change', fit);
   document.fonts?.ready.then(fit);
-  fit();
-  placeListen();
-  phoneQuery.addEventListener('change', placeListen);
-  new MutationObserver(placeListen).observe(listenRow, { attributes: true, attributeFilter: ['hidden'] });
+  // the Listen controls move into the bar on a phone: count again what fits, the width of the bar itself does not change by it
+  const placeAndFit = () => { placeListen(); fit(); };
+  placeAndFit();
+  phoneQuery.addEventListener('change', placeAndFit);
+  new MutationObserver(placeAndFit).observe(listenRow, { attributes: true, attributeFilter: ['hidden'] });
   new MutationObserver(render).observe(listenStatus, { childList: true, characterData: true, subtree: true });
   render();
 

@@ -665,6 +665,24 @@
         "mods": 1,
         "mod0": "cc5>filter1.cutoff:0.125"
       }
+    },
+    {
+      "name": "a number in an opcode name that fits no int is left out, the opcodes around it count",
+      "opcodes": {
+        "lfo99999999999_freq": 1,
+        "lfo99999999999_pitch": 1200,
+        "eg99999999999_time0": 1,
+        "set_cc99999999999": 64,
+        "set_hdcc2147483648": 1,
+        "cutoff_oncc99999999999": 1200,
+        "lfo01_freq": 5,
+        "lfo01_pitch": 1200
+      },
+      "expect": {
+        "lfo4.rateHz": 5,
+        "mods": 1,
+        "mod0": "lfo4>amp.pitch:0.25"
+      }
     }
   ]
 }

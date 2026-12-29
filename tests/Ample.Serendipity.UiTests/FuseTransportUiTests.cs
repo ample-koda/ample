@@ -41,10 +41,10 @@ public sealed class FuseTransportUiTests
     {
         using StudioApp studio = StudioApp.Start();
         studio.WaitForTab("song.amplet");
-        studio.Menu("View", "Build Log");
+        studio.Menu("View", "Panels", "Build Log");
         studio.WaitFor("Search Build Log");
         AutomationElement fuse = Retry.WhileNull(() => studio.Main.FindFirstDescendant(c => c.ByAutomationId("FuseModeButton")), TimeSpan.FromSeconds(10)).Result!;
-        studio.Menu("Play", "Mode: Fuse");   // as a click on the button (the Toggle pattern raises no Click)
+        studio.Menu("Play", "Play mode", "Fuse");   // as a click on the button (the Toggle pattern raises no Click)
         Assert.Equal(ToggleState.On, fuse.Patterns.Toggle.Pattern.ToggleState.Value);
         studio.Menu("Build", "Build and play");
         // with Fuse on, Build and play goes through the master's live chain: its run is in the Build log, or the status says why it built instead

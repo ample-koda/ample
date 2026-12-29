@@ -1,4 +1,3 @@
-using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -331,34 +330,7 @@ public static partial class StandardPlugins
     /// <param name="version">The version of a plugin.</param>
     /// <param name="requirement">What a song asks for.</param>
     /// <returns>True when it fits.</returns>
-    public static bool Satisfies(string version, string? requirement)
-    {
-        string wanted = (requirement ?? string.Empty).Trim();
-        if (wanted.Length == 0) return true;
-        bool atLeast = wanted.StartsWith(">=", StringComparison.Ordinal);
-        if (atLeast) wanted = wanted[2..].Trim();
-        if (Numbers(wanted) is not { Length: > 0 and <= 3 } want || Numbers(version) is not { Length: 3 } have) return false;
-        if (!atLeast) return !want.Where((n, i) => have[i] != n).Any();
-        for (int i = 0; i < 3; i++)
-        {
-            int n = i < want.Length ? want[i] : 0;
-            if (have[i] != n) return have[i] > n;
-        }
-
-        return true;
-
-        static int[]? Numbers(string text)
-        {
-            string[] parts = text.Split('.');
-            int[] values = new int[parts.Length];
-            for (int i = 0; i < parts.Length; i++)
-            {
-                if (!int.TryParse(parts[i], NumberStyles.None, CultureInfo.InvariantCulture, out values[i])) return null;
-            }
-
-            return values;
-        }
-    }
+    public static bool Satisfies(string version, string? requirement) => Ample.Language.PluginVersions.Satisfies(version, requirement);
 
     /// <summary>The newest installed version of a plugin that satisfies the requirement.</summary>
     /// <param name="plugins">The installed plugins.</param>

@@ -87,6 +87,24 @@ public partial class MainWindow
         return true;
     }
 
+    // M or S of a line in the Playlist: heard at once in what plays now
+    private void HearLineMarks(SongDocument doc, bool byHand)
+    {
+        if (liveLines is not null && ReferenceEquals(liveLinesDoc, doc))
+        {
+            if (byHand) doc.PreviewLinesAgain();
+            return;
+        }
+
+        LineMarksHeard heard = FuseChainHost.Shared?.HearLines(doc) ?? LineMarksHeard.NotPlaying;
+        if (!byHand) return;
+        bool plays = heard == LineMarksHeard.FromTake || (ReferenceEquals(doc, playingSong) && audio.Playing);
+        Status.Text = doc.LineMarksText + (doc.SilentInputs().Count == 0 ? "."
+            : heard == LineMarksHeard.Heard ? " (the song is not changed)."
+            : plays ? ", but not in what plays now. Hear plays the lines."
+            : ". Hear plays the lines.");
+    }
+
     // Z48: an edit of the song stops the preview at once (the takes no longer match the text); Hear again builds it
     private void LiveLinesTextChanged()
     {

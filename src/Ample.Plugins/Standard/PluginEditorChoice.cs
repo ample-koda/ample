@@ -25,17 +25,19 @@ internal static class PluginEditorChoice
 /// <summary>The window of a plugin as the Studio uses it, whichever process holds it: the edits, the size, the state and the close.</summary>
 internal sealed class PluginEditorHandle : IDisposable
 {
-    private readonly Func<CancellationToken, Task<byte[]?>> readState;
+    private readonly Func<CancellationToken, Task<PluginAnswer>> read;
+    private readonly Func<PluginTaken, CancellationToken, Task> take;
     private readonly Action end;
 
-    private PluginEditorHandle(Func<CancellationToken, Task<byte[]?>> readState, Action end)
+    private PluginEditorHandle(Func<CancellationToken, Task<PluginAnswer>> read, Func<PluginTaken, CancellationToken, Task> take, Action end)
     {
-        this.readState = readState;
+        this.read = read;
+        this.take = take;
         this.end = end;
     }
 
     /// <summary>Raised when a parameter was moved in the window: the key, the value and begin, change or end of the gesture. Not on the UI thread.</summary>
-    public event Action<string, double, string>? Edited;
+    public event Action<string, double?, string>? Edited;
 
     /// <summary>Raised when the plugin says its state changed. Not on the UI thread.</summary>
     public event Action? StateChanged;
@@ -54,7 +56,7 @@ internal sealed class PluginEditorHandle : IDisposable
     /// <returns>The handle.</returns>
     public static PluginEditorHandle OfWindow(PluginWindowSession window)
     {
-        PluginEditorHandle handle = new(window.GetStateAsync, window.Dispose) { Size = window.Size };
+        PluginEditorHandle handle = new(window.AnswerAsync, window.TakeAsync, window.Dispose) { Size = window.Size };
         window.Edited += (k, v, g) => handle.Edited?.Invoke(k, v, g);
         window.StateChanged += () => handle.StateChanged?.Invoke();
         window.SizeChanged += (w, h) =>
@@ -71,7 +73,7 @@ internal sealed class PluginEditorHandle : IDisposable
     /// <returns>The handle.</returns>
     public static PluginEditorHandle OfShared(PluginLiveSession live)
     {
-        PluginEditorHandle handle = new(live.GetStateAsync, () => PluginAside.Start(() => live.CloseEditorAsync(CancellationToken.None), "close editor"));
+        PluginEditorHandle handle = new(live.AnswerAsync, live.TakeAsync, () => PluginAside.Start(() => live.CloseEditorAsync(CancellationToken.None), "close editor"));
         live.Edited += (k, v, g) => handle.Edited?.Invoke(k, v, g);
         live.EditorStateChanged += () => handle.StateChanged?.Invoke();
         live.EditorSized += (w, h) =>
@@ -80,13 +82,25 @@ internal sealed class PluginEditorHandle : IDisposable
             handle.SizeChanged?.Invoke(w, h);
         };
         live.EditorClosed += () => handle.Closed?.Invoke();
+        handle.Size ??= live.EditorSize;   // it can come before this handle listens
         return handle;
     }
 
     /// <summary>Asks the plugin for its state (what the window made).</summary>
     /// <param name="cancellationToken">Cancels it.</param>
     /// <returns>The state, or null when it has none.</returns>
-    public Task<byte[]?> GetStateAsync(CancellationToken cancellationToken) => readState(cancellationToken);
+    public async Task<byte[]?> GetStateAsync(CancellationToken cancellationToken) => (await read(cancellationToken).ConfigureAwait(false)).State;
+
+    /// <summary>Asks the plugin for its state and what every knob says.</summary>
+    /// <param name="cancellationToken">Cancels it.</param>
+    /// <returns>The answer.</returns>
+    public Task<PluginAnswer> AnswerAsync(CancellationToken cancellationToken) => read(cancellationToken);
+
+    /// <summary>Gives the window what the song says after an Undo or a typed line.</summary>
+    /// <param name="taken">The state and the values.</param>
+    /// <param name="cancellationToken">Cancels it.</param>
+    /// <returns>A task.</returns>
+    public Task TakeAsync(PluginTaken taken, CancellationToken cancellationToken) => take(taken, cancellationToken);
 
     /// <summary>Closes the window.</summary>
     public void Dispose() => end();

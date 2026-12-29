@@ -7,6 +7,11 @@ import { LEGACY_OVERSAMPLE } from './distortion-core.mjs';
 import { tiesRestrike } from './note-frames.mjs';
 import { hasRoomCurve, ROOM_LEGACY, takesRoomLine } from './room-curves.mjs';
 import { keepLoopCountLegacy } from './clip-loop.mjs';
+import { keepFileStartLegacy } from './file-start.mjs';
+import { keepDelayTimeLegacy } from './delay-time.mjs';
+import { serverDb } from './server-int.mjs';
+import { SOUND_LEGACY } from './sound-words.mjs';
+import { keepHelperBarsLegacy } from './helper-bars.mjs';
 import { keepTiedBendsLegacy } from './tied-bends.mjs';
 import { canonicalParams, CURVE_CALL_SPACE_FROM, keepCurveCallsLegacy } from './curve-calls.mjs';
 
@@ -81,6 +86,8 @@ export function stepParams(type, params, { sections = false, version = CURRENT_V
 
 /** The blocks of AmpleVersions.FloatInputTypes: their take rule changed in ample 4. */
 export const FLOAT_INPUT_TYPES = new Set(['eq', 'bitcrusher', 'filter', 'deesser', 'width', 'duck', 'stretch', 'pitch']);
+/** The blocks of SfzKeys.Word: they can play an SFZ file. */
+const SFZ_TYPES = new Set(['sampler', 'drums', 'bass', 'piano', 'guitar', 'sequencer']);
 /** The packs whose shift starts at ample 4 (SetTuning.PacksShiftedFrom(4)). */
 const SHIFTED_FROM_4 = new Set(['pack:free/vsco-2-ce/violin-pizzicato']);
 /** SetTuning.Legacy030 and AmpleVersions.FloatInputLegacy: the words that keep the reading of ample 3 (v0.3.0). */
@@ -101,6 +108,24 @@ function threeToFour(type, params, sections) {
   if (type === 'sequencer' && out.meter === undefined) out = { ...out, meter: LEGACY_030 };
   // a clip with a pipeline and loop N played N times N in ample 3: loop-count ample-legacy-v0.3.1 (LoopCount.KeepLegacy)
   out = keepLoopCountLegacy(type, out);
+  // a length in bars that the note language works out was four beats a bar in ample 3: helper-bars ample-legacy-v0.3.2 (HelperBars.KeepLegacy; the build writes it outside 4/4 only)
+  out = keepHelperBarsLegacy(type, out);
+  // the offset of a WAV of 24 bits or more was counted the other way in ample 3: file-start ample-legacy-v0.3.2 (FileStart.KeepLegacy)
+  out = keepFileStartLegacy(type, out);
+  // a long time of a delay with sections did not fit in ample 3: long-time ample-legacy-v0.3.2 (DelayTime.Word)
+  out = keepDelayTimeLegacy(type, out, sections, (time) => Math.min(200000, Math.max(100, Math.round(serverDb(time, 250) * 100))));
+  // a gate and a limiter without sections did not listen to their key in ample 3: key-input ample-legacy-v0.3.2 (KeyInput.Word; the build writes it only where a key is connected)
+  if ((type === 'gate' || type === 'limiter') && !sections && out['key-input'] === undefined) out = { ...out, 'key-input': SOUND_LEGACY };
+  // the steps of a chop were all as long as the first in ample 3 (StepGrid.Word), and a width kept the first number of an expression over a control (WidthControl.Word)
+  if (type === 'chop' && out['step-grid'] === undefined) out = { ...out, 'step-grid': SOUND_LEGACY };
+  if (type === 'width' && !sections && out['width-control'] === undefined) out = { ...out, 'width-control': SOUND_LEGACY };
+  // a bowed modal grew without end on some notes in ample 3 (BowLoop.Word), a velvet flute fell away above g5 (HighNotes.Word) and the built-in tones of a
+  // sequencer were twice as loud (ToneLevel.Word)
+  if (type === 'modal' && out['bow-loop'] === undefined) out = { ...out, 'bow-loop': SOUND_LEGACY };
+  if (type === 'physical' && out['high-notes'] === undefined) out = { ...out, 'high-notes': SOUND_LEGACY };
+  if (type === 'sequencer' && out['tone-level'] === undefined) out = { ...out, 'tone-level': SOUND_LEGACY };
+  // the <control> of an SFZ file did not move its keys in ample 3 (SfzKeys.Word; the build reads the file and writes the word only where it does)
+  if (SFZ_TYPES.has(type) && out['sfz-keys'] === undefined && Object.values(out).some((v) => /\.sfz/i.test(String(v)))) out = { ...out, 'sfz-keys': SOUND_LEGACY };
   // the bend of a tied note began again in every piece in ample 3, and outside 4/4 the bends of a clip did not lie on their notes: bends ample-legacy-v0.3.1
   // (TiedBends.KeepLegacy; the build knows the song and leaves out a pipeline that cannot bend)
   out = keepTiedBendsLegacy(type, out);

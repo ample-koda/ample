@@ -23,6 +23,8 @@ internal sealed partial class Engine
     /// <summary>The numbers of the song, by <see cref="G"/>.</summary>
     internal readonly int[] Gi = new int[G.Size];
     internal readonly TickClock Clock;
+    /// <summary>The tempo of the song around it, when that changes.</summary>
+    internal readonly OuterClock Outer;
 
     /// <summary>The FM chip, or null when no sample needs it.</summary>
     internal readonly OplBank? Opl;
@@ -77,6 +79,7 @@ internal sealed partial class Engine
         Vi = new int[score.Voices * V.Size];
         Vd = new double[score.Voices * W.Size];
         Clock = new TickClock(score.Rate, score.Profile.Tempo, options.TempoFactor, options.Ticks);
+        Outer = new OuterClock(options.TempoMap);
         Opl = score.HasOpl ? new OplBank(score.Rate, quirks.Has(Quirk.OplBeatingOscillators), score.Voices) : null;
         Paula = score.HasPaula && sounds ? new PaulaBank(score) : null;
         Turned = new TurnedLoops(score);
@@ -92,6 +95,7 @@ internal sealed partial class Engine
         Array.Clear(Vd);
         Array.Clear(Gi);
         Clock.Reset();
+        Outer.Steady = 0;
         Frame = 0;
         RowBegan = false;
         SongOver = false;
@@ -269,6 +273,7 @@ internal sealed partial class Engine
         for (int c = Score.Channels; c < Score.Spare; c++) RunOutside(c);
         StrikeOutside();
         int frames = Clock.Next(Gi[G.Tempo], Math.Max(1, Gi[G.Speed]), Score.BeatOf(Gi[G.Pattern]), Score.WeightOf(Gi[G.Pattern], Gi[G.Row]));
+        frames = Outer.Next(frames, Frame);
         Gi[G.Left] = frames;
         AimMaster();
         Plugins?.Tick(frames, Gi[G.Tempo]);

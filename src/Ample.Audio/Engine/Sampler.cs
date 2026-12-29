@@ -329,14 +329,31 @@ public sealed class SampleSet
         return [.. EngineFiles.FilesIn(full, "*.wav").Order(StringComparer.Ordinal).Select(f => (Path.GetFileNameWithoutExtension(f).ToLowerInvariant(), "sha256:" + FileHashCache.Sha256Hex(f)))];
     }
 
+    /// <summary>The full paths of every file an <c>.sfz</c> set reads: the <c>.sfz</c> itself, its <c>#include</c>s and the samples of its regions.</summary>
+    /// <param name="projectRoot">The project folder.</param>
+    /// <param name="ampleRoot">The AMPLE folder.</param>
+    /// <param name="sfz">The set as the block names it.</param>
+    /// <param name="asDrumKit">Whether a drums block reads it as its kit.</param>
+    /// <returns>The paths.</returns>
+    /// <exception cref="AmpleException">AMP5395 for a file that cannot be used.</exception>
+    internal static IReadOnlyList<string> SfzFiles(string projectRoot, string? ampleRoot, string sfz, bool asDrumKit)
+    {
+        string full = ResolveFolder(projectRoot, ampleRoot, sfz), folder = Path.GetDirectoryName(full)!;
+        bool project = !sfz.StartsWith("pack:", StringComparison.Ordinal);
+        // security-ok: UsedFiles gives only names it has found inside the jail
+        return [.. Sfz.SfzReader.UsedFiles(full, JailRoot(projectRoot, ampleRoot, sfz), asDrumKit, project).Select(f => Path.GetFullPath(Path.Combine(folder, f.RelativePath)))];
+    }
+
     /// <summary>Loads the folder at a sample rate.</summary>
     /// <exception cref="AmpleException">AMP5350 when the folder or a file cannot be used.</exception>
     public static SampleSet Load(string projectRoot, string folder, int sampleRate) => Load(projectRoot, null, folder, sampleRate);
 
     /// <summary>Loads a project-relative or installed-pack sample folder, or an <c>.sfz</c> file, at a sample rate. <paramref name="asDrumKit"/>
     /// is true for a <c>drums</c> block's <c>kit</c> (an <c>.sfz</c> region then becomes an unpitched, voice-named region via the General MIDI
-    /// drum map instead of a pitched one) and false for a <c>set</c> (guitar/bass/piano); it is ignored for a plain WAV folder.</summary>
-    public static SampleSet Load(string projectRoot, string? ampleRoot, string folder, int sampleRate, int channel = 0, bool asDrumKit = false, bool sfzStereo = false, ProjectFileWhere? where = null)
+    /// drum map instead of a pitched one) and false for a <c>set</c> (guitar/bass/piano); it is ignored for a plain WAV folder.
+    /// <paramref name="sfzKeys"/>: what the offsets of a <c>&lt;control&gt;</c> do with the keys (<see cref="SfzKeys"/>).</summary>
+    public static SampleSet Load(string projectRoot, string? ampleRoot, string folder, int sampleRate, int channel = 0, bool asDrumKit = false, bool sfzStereo = false, ProjectFileWhere? where = null,
+        SfzKeyReading sfzKeys = SfzKeyReading.Written)
     {
         string full = ResolveFolder(projectRoot, ampleRoot, folder);
         if (IsSfz(folder))
@@ -349,7 +366,7 @@ public sealed class SampleSet
             Sfz.SfzReader.Result sfz;
             try
             {
-                sfz = Sfz.SfzReader.Read(full, sampleRate, channel, asDrumKit, JailRoot(projectRoot, ampleRoot, folder), !folder.StartsWith("pack:", StringComparison.Ordinal));
+                sfz = Sfz.SfzReader.Read(full, sampleRate, channel, asDrumKit, JailRoot(projectRoot, ampleRoot, folder), !folder.StartsWith("pack:", StringComparison.Ordinal), sfzKeys);
             }
             catch (AmpleException ex)
             {

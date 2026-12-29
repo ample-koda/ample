@@ -382,6 +382,19 @@ public sealed partial class LspServer(SpecData spec, string helpBase = "/help",
         ];
     }
 
+    /// <summary>Whether an address may stand behind the code of a problem. The editor opens it on a click, and its settings can come from the folder that is open, so only
+    /// a page or a file of this computer: never a scheme that does something (<c>command:</c>).</summary>
+    /// <param name="address">The address.</param>
+    /// <returns>True for http, https, a file of this computer and a path of the site.</returns>
+    internal static bool IsHelpAddress(string address)
+    {
+        if (string.IsNullOrWhiteSpace(address) || address.Any(char.IsControl)) return false;
+        // security-ok: the start of a web address, not a path of a file
+        if (address.StartsWith('/')) return !address.StartsWith("//", StringComparison.Ordinal) && !address.StartsWith("/\\", StringComparison.Ordinal);
+        return System.Uri.TryCreate(address, UriKind.Absolute, out System.Uri? uri)
+            && (uri.Scheme == System.Uri.UriSchemeHttps || uri.Scheme == System.Uri.UriSchemeHttp || (uri.Scheme == System.Uri.UriSchemeFile && !uri.IsUnc && uri.Host.Length == 0));
+    }
+
     /* ---------- requests ---------- */
     private (bool Known, object? Result) Request(string method, JsonNode? p)
     {
@@ -389,7 +402,7 @@ public sealed partial class LspServer(SpecData spec, string helpBase = "/help",
         switch (method)
         {
             case "initialize":
-                if ((string?)p?["initializationOptions"]?["helpBase"] is string hb && hb.Length > 0)
+                if ((string?)p?["initializationOptions"]?["helpBase"] is string hb && IsHelpAddress(hb))
                 {
                     help = hb;
                 }

@@ -1,6 +1,7 @@
 using System.IO;
 using System.Reflection;
 using System.Windows;
+using System.Windows.Controls;
 using System.Windows.Threading;
 using Ample.Serendipity.Playback;
 
@@ -162,6 +163,49 @@ public sealed class RollPreviewTests : IAsyncLifetime
         });
         Assert.Equal(before + 1, open);
         Assert.Equal(before, closed);
+    }
+
+    [Fact]
+    public void The_tools_of_the_roll_window_work_on_the_roll_of_the_window()
+    {
+        bool inTab = false, inWindow = false, items = false;
+        WpfThread.Run(() =>
+        {
+            SongDocument doc = new(session!, songPath, Song);
+            Window owner = new() { Width = 300, Height = 200, ShowInTaskbar = false, ShowActivated = false, WindowStartupLocation = WindowStartupLocation.Manual, Left = -2000 };
+            owner.Content = doc;
+            owner.Show();
+            try
+            {
+                Until(() => doc.Parsed is not null, TimeSpan.FromSeconds(30));
+                doc.OpenRollAt(LineOf("midi-clip melody"));
+                doc.OpenRollWindow(owner, activate: false);
+                Pump();
+                inTab = ReferenceEquals(doc.ToolRoll, RollOf(doc));
+                Button tools = ToolsIn((DependencyObject)RollWindowOf(doc)!.Content)!;
+                tools.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+                inWindow = !ReferenceEquals(doc.ToolRoll, RollOf(doc));
+                items = doc.RollToolsMenu!.Items.OfType<MenuItem>().Any(i => i is { Header: "Chord progression…", IsEnabled: true });
+                doc.RollToolsMenu.IsOpen = false;
+                RollWindowOf(doc)!.Close();
+                Pump();
+                inTab &= ReferenceEquals(doc.ToolRoll, RollOf(doc));   // the window is gone: the tools are for the tab again
+            }
+            finally
+            {
+                doc.Close();
+                owner.Close();
+            }
+        });
+        Assert.True(inTab);
+        Assert.True(inWindow);
+        Assert.True(items);
+    }
+
+    private static Button? ToolsIn(DependencyObject at)
+    {
+        if (at is Button b && System.Windows.Automation.AutomationProperties.GetName(b) == "Roll tools") return b;
+        return LogicalTreeHelper.GetChildren(at).OfType<DependencyObject>().Select(ToolsIn).FirstOrDefault(x => x is not null);
     }
 
     private static bool StartPreview(SongDocument doc)

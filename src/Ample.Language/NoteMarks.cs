@@ -155,6 +155,38 @@ public static class NoteMarks
     public static List<PipeNote> Shift(IEnumerable<PipeNote> notes, int offset) =>
         [.. notes.Select(n => ChordOf(n) is var id and > 0 && offset != 0 ? n with { Ext = With(n.Ext, "chord", (id + offset).ToString(CultureInfo.InvariantCulture)) } : n)];
 
+    // a tie has a number of at most 2000000 (StructuredMidiNotes); the ones from 1000000 on are for the pieces that WriteNotes and a bake make
+    private const int OwnTies = 1_000_000;
+
+    /// <summary>Gives every pass of a repeat tie numbers of its own, so that a pass does not go on with the notes of the pass before it. The first pass keeps its numbers; the next ones
+    /// count on from the highest, or take the lowest free numbers when that would go too high (notes of a bake).</summary>
+    /// <param name="notes">The notes of one pass.</param>
+    /// <param name="times">How often they are played.</param>
+    /// <returns>The notes of a pass, counted from 0.</returns>
+    public static Func<int, IEnumerable<PipeNote>> TiesPerPass(IReadOnlyList<PipeNote> notes, int times)
+    {
+        ArgumentNullException.ThrowIfNull(notes);
+        int[] ids = [.. notes.Select(TieOf).Where(id => id > 0).Distinct().Order()];
+        if (ids.Length == 0) return _ => notes;
+        int highest = ids[^1];
+        if ((long)highest * times < OwnTies) return pass => Renumber(pass, id => id + (pass * highest));
+        Dictionary<int, int> places = ids.Select((id, place) => (id, place)).ToDictionary(x => x.id, x => x.place);
+        List<int> free = [];
+        for (int id = 1; free.Count < (long)ids.Length * (times - 1); id++)
+        {
+            if (!places.ContainsKey(id)) free.Add(id);
+        }
+
+        return pass => Renumber(pass, id => free[((pass - 1) * ids.Length) + places[id]]);
+
+        IEnumerable<PipeNote> Renumber(int pass, Func<int, int> to) => pass == 0 ? notes
+            : notes.Select(n => TieOf(n) is var id and > 0 ? n with { Ext = With(n.Ext, "tie", to(id).ToString(CultureInfo.InvariantCulture)) } : n);
+    }
+
+    private static int TieOf(PipeNote note) =>
+        Find(note.Ext, "tie", out int start, out int length)
+        && int.TryParse(note.Ext.AsSpan(start, length), NumberStyles.None, CultureInfo.InvariantCulture, out int id) ? id : 0;
+
     /// <summary>
     /// The chord number of copy number <paramref name="copy"/> (1 or more) of a chord: the copies of all chords come after the highest number there was, copy by copy, each copy in the order of the
     /// chords (so the numbers are the same in both languages and do not depend on the order of the notes).

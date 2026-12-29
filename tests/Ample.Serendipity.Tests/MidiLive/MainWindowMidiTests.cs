@@ -68,7 +68,7 @@ public sealed class MainWindowMidiTests
         LiveMidi.Ports.Refresh();
         machine.Live("Keys").Send(0x90, 62, 100);
         Item(rig.Window, "AllNotesOff").RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
-        Assert.Equal(["off 1 62", "all off"], keys.Heard[^2..]);
+        Assert.Equal(["off 1 62", "all sound off"], keys.Heard[^2..]);
 
         Assert.Equal(0, stops);
         Switch(rig, false);

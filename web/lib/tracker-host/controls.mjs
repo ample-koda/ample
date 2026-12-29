@@ -1,6 +1,7 @@
 // The values of a tracker block and its channel sections for the core while it plays: the twin of src/Ample.Audio/Tracker/TrackerControls.cs.
 import { exp10 } from '../deterministic-math.mjs';
 import { panPoints } from '../live-pan-auto.mjs';
+import { curveOnSong } from './song-time.mjs';
 
 /** The controls, with the numbers of the C# enum TrackerControl. */
 export const CONTROL = Object.freeze({ Gain: 0, Pan: 1, Pitch: 2, Cutoff: 3 });
@@ -17,7 +18,7 @@ export class TrackerCurve {
   }
 
   static of(text, clock, min, max) {
-    const points = panPoints(text, clock.samplesPerBar, clock.rate, true);
+    const points = panPoints(curveOnSong(text, clock.song), clock.samplesPerBar, clock.rate, true);
     if (!points) throw bad(text);
     const values = points.map((p) => Math.max(min, Math.min(max, Math.round(p.value * 100))));
     const raw = points.map((p) => Math.round(p.value * 100));

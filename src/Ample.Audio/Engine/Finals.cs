@@ -228,7 +228,7 @@ public sealed class FinalsStore(string projectRoot)
         List<(string, FinalInfo)> list = [];
         try
         {
-            if (!File.Exists(FilePath) || JsonNode.Parse(File.ReadAllText(FilePath)) is not JsonObject root)
+            if (!File.Exists(FilePath) || Ample.Core.Abstractions.StrictJson.Parse(File.ReadAllText(FilePath)) is not JsonObject root)
             {
                 return list;
             }

@@ -106,7 +106,7 @@ public sealed partial class PlaylistView
         {
             Rect box = new(BarX(piece.At - 1) + 1, top + 3, Math.Max(2, BarX(piece.At - 1 + piece.Bars) - BarX(piece.At - 1) - 2), row.Height - 6);
             if (box.Right < HeaderWidth || box.Left > w) continue;
-            (Brush fill, _) = ClipColours(types.GetValueOrDefault(d.Block) ?? string.Empty);
+            Brush fill = BarFill(d.Block, row.Line);
             bool marked = IsChosen(row) && (d.Kind == PlaylistDetailKind.Drums ? piece.Index == chosenItem : d.Clips.ElementAtOrDefault(chosenItem) == piece);
             dc.DrawRoundedRectangle(fill, marked ? SendPen : null, box, 3, 3);
             double left = Math.Max(box.Left, HeaderWidth) + 4, room = box.Right - 4 - left;

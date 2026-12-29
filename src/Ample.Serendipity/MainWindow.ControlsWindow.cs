@@ -11,7 +11,7 @@ public partial class MainWindow
 {
     private readonly List<(Window Window, PropertiesPanel Panel, SongDocument Doc, string Block)> controlsWindows = [];
 
-    // View > Controls of the chosen block: the board's Shift+F4 from the menu (reachable without the board's focus, and for UI Automation, Z29)
+    // View > Windows > Controls of the chosen block: the board's Shift+F4 from the menu (reachable without the board's focus, and for UI Automation, Z29)
     private void ViewControlsWindowClick(object sender, RoutedEventArgs e)
     {
         if (ActiveSong is { } song) song.RunBoardCommand("board-controls-window");

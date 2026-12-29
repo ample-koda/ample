@@ -35,11 +35,14 @@ test('a rejected event-stream session is checked once without an endless reconne
       addEventListener() {}
       close() {}
     } as any;
-    window.fetch = async () => new Response(JSON.stringify({ code: 'AMP5284', detail: 'session rejected' }), { status: 401 });
+    let calls = 0;   // the call before the first stream is accepted (its answer sets the cookie of the stream), every later one is refused
+    window.fetch = async () => (calls++ === 0 ? new Response('{}', { status: 200 })
+      : new Response(JSON.stringify({ code: 'AMP5284', detail: 'session rejected' }), { status: 401 }));
     let lost = 0;
     document.addEventListener('ample:session-lost', () => lost++);
     const { connectEvents } = await import('/app/api.js');
     const stop = connectEvents({});
+    for (let i = 0; i < 100 && !instances.length; i++) await new Promise((resolve) => setTimeout(resolve, 20));
     instances[0].onerror();
     await new Promise(resolve => setTimeout(resolve, 100));
     stop();

@@ -52,8 +52,29 @@ test('licence guard and batching', () => {
 
 test('the default destination is the user-level AMPLE audio-packs folder', () => {
   const localAppData = ['C:', 'Users', 'Test', 'AppData', 'Local'].join('\\');   // a Windows-style example folder, written in parts
-  assert.equal(defaultPacksFolder({ LOCALAPPDATA: localAppData }), path.join(localAppData, 'ample', 'audio-packs'));
-  assert.equal(defaultPacksFolder({ AMPLE_HOME: 'custom-home', LOCALAPPDATA: 'C:\\ignored' }), path.join('custom-home', 'audio-packs'));
+  assert.equal(defaultPacksFolder({ LOCALAPPDATA: localAppData }, 'win32'), path.join(localAppData, 'ample', 'audio-packs'));
+  for (const platform of ['win32', 'linux', 'darwin']) {
+    assert.equal(defaultPacksFolder({ AMPLE_HOME: 'custom-home', LOCALAPPDATA: 'C:\\ignored', HOME: '/srv/t' }, platform), path.join('custom-home', 'audio-packs'));
+  }
+});
+
+test('on Linux and a Mac the destination is the folder where .NET, and so AMPLE, looks', () => {
+  const tail = path.join('ample', 'audio-packs');
+  assert.equal(defaultPacksFolder({ HOME: '/srv/t' }, 'linux'), path.join('/srv/t', '.local', 'share', tail));
+  assert.equal(defaultPacksFolder({ HOME: '/srv/t', XDG_DATA_HOME: '/data' }, 'linux'), path.join('/data', tail));
+  assert.equal(defaultPacksFolder({ HOME: '/srv/t', XDG_DATA_HOME: 'relative' }, 'linux'), path.join('/srv/t', '.local', 'share', tail));
+  assert.equal(defaultPacksFolder({ HOME: '/srv/t' }, 'darwin'), path.join('/srv/t', 'Library', 'Application Support', tail));
+});
+
+test('the SoundFont goes to the same folder as the packs', () => {
+  const env = { PATH: process.env.PATH, SystemRoot: process.env.SystemRoot, HOME: '/nowhere', AMPLE_HOME: fs.mkdtempSync(path.join(os.tmpdir(), 'ample-home-')) };
+  try {
+    const script = path.join(path.dirname(tool), 'fetch-gm-soundfont.mjs');
+    assert.throws(() => execFileSync(process.execPath, [script, '--verify'], { env, stdio: 'pipe' }), /required asset is missing/);
+    assert.ok(fs.existsSync(path.join(env.AMPLE_HOME, 'audio-packs', 'licensed', 'musescore-general', 'fetch-gm-soundfont-metrics.tsv')));
+  } finally {
+    fs.rmSync(env.AMPLE_HOME, { recursive: true, force: true });
+  }
 });
 
 test('every entry of the real packs.json is structurally sound (no network: catches typos before a fetch attempt)', () => {

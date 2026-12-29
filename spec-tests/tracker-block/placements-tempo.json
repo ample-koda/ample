@@ -1,0 +1,141 @@
+{
+  "about": "The options of the plan of every placement (placements restart) in a song with later tempos: C# and JavaScript work out the same text.",
+  "composition": "composition \"t\" { ample 4  tempo 120  meter 4/4  tempo 151.3 at 2  tempo 90 at 4 over 1  master-seed 1 }",
+  "cases": [
+    {
+      "name": "tempo song",
+      "params": {
+        "tempo": "song",
+        "end": "loop",
+        "placements": "restart"
+      },
+      "parts": [
+        [
+          1,
+          2
+        ],
+        [
+          3,
+          1
+        ],
+        [
+          4,
+          2
+        ],
+        [
+          7,
+          1
+        ],
+        [
+          9,
+          1
+        ]
+      ],
+      "plans": [
+        "rate 44100; sequence 0; from 0/0; to -1/0; repeats -1; most 205325; tail 0/0; profile auto; read 0; width 100; ramp 0; seed 0; tempo 24/25; pitch 1/1; patterns 1; silent ; muted ; solo ; lanes /; notes none; map e89ce3f22661e0ccf590bd286f92d1dda0ffb388d3b2636fbf0ea0054af4fbd1",
+        "rate 44100; sequence 0; from 0/0; to -1/0; repeats -1; most 205325; tail 0/0; profile auto; read 0; width 100; ramp 0; seed 0; tempo 1513/1250; pitch 1/1; patterns 1; silent ; muted ; solo ; lanes /; notes none; map 252f898ce9f2d800812bccda87987639945d82d4ac88bafaf27b1e9f4df1252a",
+        "rate 44100; sequence 0; from 0/0; to -1/0; repeats -1; most 205325; tail 0/0; profile auto; read 0; width 100; ramp 0; seed 0; tempo 1513/1250; pitch 1/1; patterns 1; silent ; muted ; solo ; lanes /; notes none; map ce6110335778f8d30c546ba7495ac1fb5869b448707e327a9ce9616b1fd7221b",
+        "rate 44100; sequence 0; from 0/0; to -1/0; repeats -1; most 205325; tail 0/0; profile auto; read 0; width 100; ramp 0; seed 0; tempo 18/25; pitch 1/1; patterns 1; silent ; muted ; solo ; lanes /; notes none",
+        "rate 44100; sequence 0; from 0/0; to -1/0; repeats -1; most 205325; tail 0/0; profile auto; read 0; width 100; ramp 0; seed 0; tempo 18/25; pitch 1/1; patterns 1; silent ; muted ; solo ; lanes /; notes none"
+      ]
+    },
+    {
+      "name": "varispeed",
+      "params": {
+        "tempo": "song",
+        "varispeed": "on",
+        "speed": "110 %",
+        "end": "loop",
+        "placements": "restart"
+      },
+      "parts": [
+        [
+          1,
+          2
+        ],
+        [
+          3,
+          1
+        ],
+        [
+          4,
+          2
+        ],
+        [
+          7,
+          1
+        ],
+        [
+          9,
+          1
+        ]
+      ],
+      "plans": [
+        "rate 44100; sequence 0; from 0/0; to -1/0; repeats -1; most 205325; tail 0/0; profile auto; read 0; width 100; ramp 0; seed 0; tempo 132/125; pitch 132/125; patterns 1; silent ; muted ; solo ; lanes /; notes none; map e89ce3f22661e0ccf590bd286f92d1dda0ffb388d3b2636fbf0ea0054af4fbd1 pitch",
+        "rate 44100; sequence 0; from 0/0; to -1/0; repeats -1; most 205325; tail 0/0; profile auto; read 0; width 100; ramp 0; seed 0; tempo 16643/12500; pitch 16643/12500; patterns 1; silent ; muted ; solo ; lanes /; notes none; map 252f898ce9f2d800812bccda87987639945d82d4ac88bafaf27b1e9f4df1252a pitch",
+        "rate 44100; sequence 0; from 0/0; to -1/0; repeats -1; most 205325; tail 0/0; profile auto; read 0; width 100; ramp 0; seed 0; tempo 16643/12500; pitch 16643/12500; patterns 1; silent ; muted ; solo ; lanes /; notes none; map ce6110335778f8d30c546ba7495ac1fb5869b448707e327a9ce9616b1fd7221b pitch",
+        "rate 44100; sequence 0; from 0/0; to -1/0; repeats -1; most 205325; tail 0/0; profile auto; read 0; width 100; ramp 0; seed 0; tempo 99/125; pitch 99/125; patterns 1; silent ; muted ; solo ; lanes /; notes none",
+        "rate 44100; sequence 0; from 0/0; to -1/0; repeats -1; most 205325; tail 0/0; profile auto; read 0; width 100; ramp 0; seed 0; tempo 99/125; pitch 99/125; patterns 1; silent ; muted ; solo ; lanes /; notes none"
+      ]
+    },
+    {
+      "name": "its own tempo",
+      "params": {
+        "end": "loop",
+        "placements": "restart"
+      },
+      "parts": [
+        [
+          1,
+          1
+        ],
+        [
+          4,
+          1
+        ]
+      ],
+      "plans": [
+        "rate 44100; sequence 0; from 0/0; to -1/0; repeats -1; most 88200; tail 0/0; profile auto; read 0; width 100; ramp 0; seed 0; tempo 1/1; pitch 1/1; patterns 1; silent ; muted ; solo ; lanes /; notes none",
+        "rate 44100; sequence 0; from 0/0; to -1/0; repeats -1; most 88200; tail 0/0; profile auto; read 0; width 100; ramp 0; seed 0; tempo 1/1; pitch 1/1; patterns 1; silent ; muted ; solo ; lanes /; notes none"
+      ]
+    },
+    {
+      "name": "ticks openmpt",
+      "params": {
+        "tempo": "song",
+        "ticks": "openmpt",
+        "end": "loop",
+        "placements": "restart"
+      },
+      "parts": [
+        [
+          1,
+          2
+        ],
+        [
+          3,
+          1
+        ],
+        [
+          4,
+          2
+        ],
+        [
+          7,
+          1
+        ],
+        [
+          9,
+          1
+        ]
+      ],
+      "plans": [
+        "rate 44100; sequence 0; from 0/0; to -1/0; repeats -1; most 205325; tail 0/0; profile auto; read 0; width 100; ramp 0; seed 0; tempo 24/25; pitch 1/1; patterns 1; silent ; muted ; solo ; lanes /; ticks 1; notes none; map e89ce3f22661e0ccf590bd286f92d1dda0ffb388d3b2636fbf0ea0054af4fbd1",
+        "rate 44100; sequence 0; from 0/0; to -1/0; repeats -1; most 205325; tail 0/0; profile auto; read 0; width 100; ramp 0; seed 0; tempo 1513/1250; pitch 1/1; patterns 1; silent ; muted ; solo ; lanes /; ticks 1; notes none; map 252f898ce9f2d800812bccda87987639945d82d4ac88bafaf27b1e9f4df1252a",
+        "rate 44100; sequence 0; from 0/0; to -1/0; repeats -1; most 205325; tail 0/0; profile auto; read 0; width 100; ramp 0; seed 0; tempo 1513/1250; pitch 1/1; patterns 1; silent ; muted ; solo ; lanes /; ticks 1; notes none; map ce6110335778f8d30c546ba7495ac1fb5869b448707e327a9ce9616b1fd7221b",
+        "rate 44100; sequence 0; from 0/0; to -1/0; repeats -1; most 205325; tail 0/0; profile auto; read 0; width 100; ramp 0; seed 0; tempo 18/25; pitch 1/1; patterns 1; silent ; muted ; solo ; lanes /; ticks 1; notes none",
+        "rate 44100; sequence 0; from 0/0; to -1/0; repeats -1; most 205325; tail 0/0; profile auto; read 0; width 100; ramp 0; seed 0; tempo 18/25; pitch 1/1; patterns 1; silent ; muted ; solo ; lanes /; ticks 1; notes none"
+      ]
+    }
+  ]
+}

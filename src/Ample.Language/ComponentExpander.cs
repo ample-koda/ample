@@ -64,7 +64,12 @@ public static partial class ComponentExpander
     /// <param name="session">The session layer of the observation options, or null.</param>
     /// <returns>The expansion.</returns>
     /// <param name="project">The project layer of the observation options, or null.</param>
-    public static ComponentExpansion Expand(string songText, SpecData spec, IReadOnlyList<ComponentSource>? sources = null, ConfigLayerInput? session = null, ConfigLayerInput? project = null)
+    public static ComponentExpansion Expand(string songText, SpecData spec, IReadOnlyList<ComponentSource>? sources = null, ConfigLayerInput? session = null, ConfigLayerInput? project = null) =>
+        Expand(songText, spec, sources, null, session, project);
+
+    // read: the song as it was already parsed with the components of the sources (a migration), or null to read it here
+    internal static ComponentExpansion Expand(string songText, SpecData spec, IReadOnlyList<ComponentSource>? sources, AmpleDocument? read, ConfigLayerInput? session = null,
+        ConfigLayerInput? project = null)
     {
         ArgumentNullException.ThrowIfNull(songText);
         ArgumentNullException.ThrowIfNull(spec);
@@ -72,7 +77,7 @@ public static partial class ComponentExpander
         // a song that declares or imports no component has no instance: no need to read it again
         if ((sources is null || sources.Count == 0) && !Declares().IsMatch(songText)) return new ComponentExpansion(songText, [], [], [.. Enumerable.Range(0, lines.Length)]);
         IReadOnlyList<ComponentDefinition> external = [.. (sources ?? []).SelectMany(s => s.Definitions)];
-        AmpleDocument doc = Parser.Parse(songText, spec, new ParseOptions { RequireProjectLine = false, Components = external });
+        AmpleDocument doc = read ?? Parser.Parse(songText, spec, new ParseOptions { RequireProjectLine = false, Components = external });
         SpecData effective = doc.Spec ?? spec;
         List<BlockNode> instances = [.. doc.Blocks.Where(b => !b.Skipped && b.CloseLine >= 0 && effective.Templates.TryGetValue(b.Type, out TemplateSpec? t) && t.Component)];
         if (instances.Count == 0) return new ComponentExpansion(songText, [], [], [.. Enumerable.Range(0, lines.Length)]);
@@ -145,6 +150,14 @@ public static partial class ComponentExpander
             diagnostics.Add(new ModuleDiagnostic(d.Code, d.Message + (d.Hint.Length > 0 ? " " + d.Hint : string.Empty), d.Line - 1, owner.Type, d.Severity));
         }
 
+        // a setting or a source that an instance has twice is gone in the expanded text too. A warning and no error: such a song was built until now
+        foreach (Diagnostic d in doc.Diagnostics.Where(d => d.Code is "AMP1109" or "AMP2008"))
+        {
+            if (instances.FirstOrDefault(b => d.Line - 1 >= b.Line && d.Line - 1 <= b.CloseLine) is not { } owner) continue;
+            string counts = d.Code == "AMP2008" ? " The first one counts." : " The last one counts.";
+            diagnostics.Add(new ModuleDiagnostic(d.Code, d.Message + counts, d.Line - 1, owner.Type, Severity.Warning));
+        }
+
         // the files of the components that these components call (and so on) are needed too: the helper of the caller calls their helpers
         Queue<ComponentDefinition> toVisit = new(home.Keys);
         HashSet<ComponentDefinition> visited = [];
@@ -172,7 +185,7 @@ public static partial class ComponentExpander
 
         // an audio instance becomes the blocks of its processors; they are written once every plan is known, because instances can feed each other
         foreach (BlockNode b in instances.Where(b => audioPlans.ContainsKey(b.Name))) replacement[b.Line] = LowerAudio(b, audioPlans[b.Name], audioPlans, lines[b.Line], diagnostics, name => doc.Blocks.FirstOrDefault(x => x.Name == name) is { } source ? PlacementOf(lines[source.Line]) : string.Empty);
-        Dictionary<int, string> audioRewrite = AudioConsumers(doc, audioPlans, replacement, diagnostics);
+        List<(FromLine From, string Text)> rewrites = AudioConsumers(doc, audioPlans, replacement, diagnostics);
 
         // the song may write an imported component with the alias of its import; the expanded text has no alias any more, so the calls in the components of the song itself are written with the declared name
         Dictionary<string, string> aliasCalls = external.Where(c => !c.IsAudio && c.Name != c.DeclaredName).GroupBy(c => c.Name, StringComparer.Ordinal).ToDictionary(g => g.Key, g => g.First().DeclaredName, StringComparer.Ordinal);
@@ -182,7 +195,10 @@ public static partial class ComponentExpander
 
         HashSet<int> skip = [];
         foreach (BlockNode b in instances.Where(b => replacement.ContainsKey(b.Line))) for (int l = b.Line + 1; l <= b.CloseLine; l++) skip.Add(l);
-        Dictionary<int, FromLine> rewrite = doc.Blocks.Where(b => !instanceNames.Contains(b.Name) || !replacement.ContainsKey(b.Line)).SelectMany(b => b.Froms).Where(f => instanceNames.Contains(f.Block) && resolved.TryGetValue(f.Block, out ComponentDefinition? d) && d.Output is { } o && f.Output != "notes").ToDictionary(f => f.Line);
+        rewrites.AddRange(doc.Blocks.Where(b => !instanceNames.Contains(b.Name) || !replacement.ContainsKey(b.Line)).SelectMany(b => b.Froms)
+            .Where(f => instanceNames.Contains(f.Block) && !audioPlans.ContainsKey(f.Block) && resolved.TryGetValue(f.Block, out ComponentDefinition? d) && d.Output is not null && f.Output != "notes")
+            .Select(f => (f, $"from {f.RawBlock}.notes -> {f.RawInput}")));
+        ILookup<int, (FromLine From, string Text)> rewrite = rewrites.ToLookup(r => r.From.Line);
         List<string> output = [];
         List<int> origin = [];
         for (int i = 0; i < lines.Length; i++)
@@ -197,20 +213,7 @@ public static partial class ComponentExpander
             if (skip.Contains(i)) continue;
             string line = lines[i];
             if (aliasPattern is not null) line = ComponentNesting.ReplaceInCode(line, aliasPattern, v => aliasCalls[v]);
-            if (audioRewrite.TryGetValue(i, out string? audioLine))
-            {
-                output.Add(new string(' ', line.Length - line.TrimStart().Length) + audioLine);
-                origin.Add(i);
-                continue;
-            }
-
-            if (rewrite.TryGetValue(i, out FromLine? f))
-            {
-                int indent = line.Length - line.TrimStart().Length;
-                line = new string(' ', indent) + $"from {f.RawBlock}.notes -> {f.RawInput}";
-            }
-
-            output.Add(line);
+            output.Add(rewrite.Contains(i) ? ConnectionRewrite.Line(line, rewrite[i]) : line);
             origin.Add(i);
         }
 
@@ -230,7 +233,7 @@ public static partial class ComponentExpander
             }
         }
 
-        Dictionary<string, IReadOnlyList<BlockDirective>> directives = instances.Where(b => b.Directives.Count > 0).ToDictionary(b => b.Name,
+        Dictionary<string, IReadOnlyList<BlockDirective>> directives = instances.Where(b => b.Directives.Count > 0).DistinctBy(b => b.Name).ToDictionary(b => b.Name,
             b => (IReadOnlyList<BlockDirective>)[.. b.Directives], StringComparer.Ordinal);
         return new ComponentExpansion(string.Join('\n', output), diagnostics, [.. used.Values.OrderBy(u => u.Name,
             StringComparer.Ordinal).ThenBy(u => u.Version, StringComparer.Ordinal)], origin)

@@ -9,13 +9,6 @@ namespace Ample.Cli.Tests;
 [CollectionDefinition("AMPLE_FFMPEG env", DisableParallelization = true)]
 public sealed class FfmpegSettingRunsAlone;
 
-/// <summary>A test that encodes: skipped with the reason where there is no ffmpeg.</summary>
-public sealed class FfmpegTheoryAttribute : TheoryAttribute
-{
-    /// <inheritdoc/>
-    public override string? Skip { get => base.Skip ?? (ProgramSearch.Ffmpeg() is null ? "ffmpeg is not on the PATH of this computer" : null); set => base.Skip = value; }
-}
-
 /// <summary><c>ample tracker render</c> to mp3 and flac on every path that the core renders itself (TEST-MATRIX-product.md, C-16).</summary>
 [Collection("AMPLE_FFMPEG env")]
 public sealed class TrackerEncodeTests : IDisposable

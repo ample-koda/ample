@@ -156,7 +156,9 @@ test('the transport bar never overflows at 900, 1280 and 1600 px, and zones fold
     expect(hidden, `the folded zones at ${width} are the first ones in the order`).toEqual([count > 0, count > 1, count > 2]);
     expect(count, `a narrower window never unfolds (${width})`).toBeGreaterThanOrEqual(last);
     last = count;
-    expect((await overflow(page)).bar, `the bar at ${width}`).toBeLessThanOrEqual(0);
+    const over = await overflow(page);
+    expect(over.bar, `the bar at ${width}`).toBeLessThanOrEqual(0);
+    expect(over.page, `the page at ${width}`).toBeLessThanOrEqual(0);   // a row that cannot fold may not make the page wider than the window (#3187)
   }
   expect(last, 'at 761 px something has folded').toBeGreaterThan(0);
   // the » menu holds what folded

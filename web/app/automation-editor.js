@@ -110,7 +110,10 @@ export async function openAutomationEditor({ type, name, title, text, bars, temp
       };
       dot.oncontextmenu = (event) => {
         event.preventDefault(); event.stopPropagation();
-        showMenu(event.clientX, event.clientY, [{ head: `Point at bar ${p.bar}` }, { label: 'Delete point', fn: () => { if (points.length > 1) { points.splice(points.indexOf(p), 1); draw(); } else toast('The last point stays: a line needs one.'); } }]);
+        showMenu(event.clientX, event.clientY, [
+          { head: `Point at bar ${p.bar}` },
+          { label: 'Delete point', fn: () => { if (points.length > 1) { points.splice(points.indexOf(p), 1); draw(); } else toast('The last point stays: a line needs one.'); } },
+        ], { plan: 'plain' });
       };
       dot.onmouseenter = () => showTip(p); dot.onmouseleave = hideTip; dot.onfocus = () => showTip(p); dot.onblur = hideTip;
       dot.ondblclick = (event) => { event.stopPropagation(); if (points.length > 1) { points.splice(points.indexOf(p), 1); draw(); } };

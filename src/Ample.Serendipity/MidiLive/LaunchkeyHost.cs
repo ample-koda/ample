@@ -70,6 +70,13 @@ public sealed class LaunchkeyHost : IDeviceProfile
         remove => profile.DisplayNoted -= value;
     }
 
+    /// <summary>Gets or sets what gives the sound sets of the keys, or null.</summary>
+    public Func<SoundSetState?> Sets
+    {
+        get => studio.Sets;
+        set => studio.Sets = value ?? throw new ArgumentNullException(nameof(value));
+    }
+
     /// <summary>Gets or sets what gives the name of the own sound while the keys play it, or null.</summary>
     public Func<string?> OwnSound
     {

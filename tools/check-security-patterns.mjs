@@ -110,6 +110,43 @@ export const RULES = [
     use: 'ProgramSearch.Full(name), ProgramSearch.OfWindows(file) for a program of Windows, or Ffmpeg.Program() (never the working folder)',
   },
   {
+    id: 'vscode-program-by-bare-name',
+    // finding 248: the VS Code extension started "ample" by its bare name with the opened folder as current folder; Windows may look in that folder first
+    pattern: /(?<!resolveProgram\()cfg\.get\('server\.command'/,
+    only: /(^|\/)editors\/vscode\/extension\.js$/,
+    use: "resolveProgram(cfg.get('server.command', 'ample')) from commands.js: the full path from PATH, never a bare name",
+  },
+  {
+    id: 'private-file-plain-write',
+    // finding 221: File.WriteAllText and AppendAllText on a file of .ample follow a link that a received project holds there. In the storage and the engine every such
+    // call counts; in the server and the plugins the ones that name a place of the private folder (their other writes go to folders of their own)
+    pattern: /\bFile\.(?:WriteAll|AppendAll)\w+\(/,
+    only: /(^|\/)src\/Ample\.(Storage|Engine)\//,
+    use: 'PrivateFile.ReplaceText / AppendText for a file of .ample, AtomicFile.ReplaceText elsewhere',
+  },
+  {
+    id: 'private-file-plain-write-by-name',
+    pattern: /\bFile\.(?:WriteAll|AppendAll)\w+\([^;]*(?:\bHistoryFile\b|"\.ample"|\bAmpleFolder\b|\bTaskPath\(|\bFileOf\(|\bLogOf\(|\.log"|"ui-state\.json"|"history")/,
+    only: /(^|\/)src\/Ample\.(Server|Plugins)\//,
+    skip: /(^|\/)Lite\//,
+    use: 'PrivateFile.ReplaceText / AppendText: a link in .ample is not followed (finding 221)',
+  },
+  {
+    id: 'text-as-regex-replacement',
+    // finding 219: "$_" in a replacement is the whole line, "$1" a group. The text of a package, a path or a name in its place is not taken as it is written;
+    // Replace("$", "$") does nothing, "$$" was meant
+    pattern: /\.Replace\(\s*"\$"\s*,\s*"\$"|Regex\.Replace\((?=.*Regex\.Escape\()(?!.*(?:=>|"\$\$"))/,
+    only: /(^|\/)src\//,
+    use: 'a MatchEvaluator: Regex.Replace(text, pattern, _ => now)',
+  },
+  {
+    id: 'line-start-with-any-space',
+    // finding 208: with the m flag "^\\s*" starts at every line and \\s* reads the line ends too, so a run of empty lines is read again from each of its lines
+    pattern: /\/\^(?:\(\?:)?\\s[*+](?:\\.|\[(?:\\.|[^\]\\])*\]|[^/\\[])*\/[a-z]*m|@"\^\\s[*+].*RegexOptions\.Multiline/,
+    only: /(^|\/)(web|src)\//,
+    use: '^[ \\t]* : the space of one line',
+  },
+  {
     id: 'vorbis-outside-its-reader',
     // NVorbis reserves tables from the sizes in a file's headers: they are checked first (finding 162)
     pattern: /\bNVorbis\./,
@@ -165,6 +202,13 @@ export const RULES = [
     pattern: /^(?!.*protocol_whitelist).*"-i",\s+(?!"pipe:0")/,
     only: /(^|\/)src\//,
     use: '"-protocol_whitelist", "file" before "-i"',
+  },
+  {
+    id: 'json-file-with-doubled-key',
+    // finding 215: a key that is there twice is an ArgumentException at the first read of a JsonNode, and the readers catch only a JsonException
+    pattern: /\bJsonNode\.Parse\(\s*(?:[\w.]+\.)?(?:File|AtomicFile)\.Read/,
+    only: /(^|\/)src\//,
+    use: 'StrictJson.Parse (Ample.Core.Abstractions): a doubled key is a damaged file (JsonException)',
   },
   {
     id: 'optional-digits-before-optional-dot',
@@ -246,17 +290,68 @@ export const RULES = [
     use: 'Route(...) in LiteLanguage.Map for a request, and LspHostLimits for the language server: a turn of LiteChecks and its allowance',
   },
   {
+    id: 'consent-in-the-project',
+    // finding 231: the yes of the person (the risks of the assistant, the unsafe mode, the web without asking) stood in project.json, so a received project brought its own
+    pattern: /"(?:acknowledged|unsafeAcknowledged|webWithoutApproval)"/,
+    only: /(^|\/)src\/Ample\.Storage\//,
+    use: 'ProjectAccessStore (this user\'s own folder, by project id and path), read through AiProjectSettings.Of',
+  },
+  {
+    id: 'saved-task-believed',
+    // finding 233: the record of a task lies in the project, so its paths can be planted: a rejected proposal deleted any folder of the person
+    pattern: /\bWorkspace = saved\.|\bAudioFile = saved\.|\bFile = saved\.|(?<!static void )\bDeleteStage\(/,
+    only: /(^|\/)src\/Ample\.Server\//,
+    use: 'WorkFolderOf(saved) for the working copy, OwnClips for the clips, and DeleteWork(folder), which refuses everything that is no work folder of this project',
+  },
+  {
     id: 'windows-message-box',
     // plan/native-studio-dialogs.md SD3: the Windows message box is grey and unthemed; the Studio has one styled box
     pattern: /\bMessageBox\.Show\(/,
     only: /(^|\/)src\/Ample\.Serendipity\//,
     use: 'StudioMessage.Ask, Confirm or Tell (only the crash handler may keep the Windows box, with "// security-ok: <reason>")',
   },
+  {
+    id: 'decode-without-limit',
+    // finding 226: a few megabytes of packed silence unpack to gigabytes, so whatever unpacks a file of somebody else says where it stops
+    pattern: /^(?!.*(?:"-fs"|\.\. limit\b)).*"-c:a",[^,]*"pcm_s\d+le"|\b(?:Decoded|DecodeWav|ReadWavWithin)\([^;]*long\.MaxValue/,
+    only: /(^|\/)src\//,
+    use: '"-fs" with PackedAudio.MostBytes(size of the file) on the same line, and a refusal when the result is that long',
+  },
+  {
+    id: 'opl-patch-from-a-short-read',
+    // finding 227: Take gives what is left of the file, and an FM sound of fewer than 12 bytes ends its player
+    pattern: /new OplPatch\(\[\.\. \w+\.Take\(/,
+    only: /(^|\/)src\/Ample\.Tracker\//,
+    use: 'ReadContext.Opl(number, at): it fills the sound and reports the sample that is cut off',
+  },
+  {
+    id: 'remote-answer-without-limit',
+    // finding 258: a server can send more than it listed; the answer is read with a counted limit (RemoteClient.GetBytesAsync(path, maxBytes))
+    pattern: /\.ReadAsByteArrayAsync\(/,
+    only: /(^|\/)(editors\/visualstudio\/src\/Ample\.ProjectSystem\/Remote|src\/Ample\.Serendipity\/Remote)\//,
+    use: 'RemoteClient.GetBytesAsync(path, maxBytes): it stops reading at the limit',
+  },
+  {
+    id: 'received-rounds-without-limit',
+    // finding 257: the rounds of a key come from a file that travels with the project
+    pattern: /Crypto\.Derive\([^;]*\bconfig\.Iterations\b/,
+    only: /(^|\/)src\//,
+    skip: /(^|\/)ProjectEncryption\.cs$/,
+    use: 'ProjectEncryption.Unwrap: it refuses a count above MaxIterations before any round runs',
+  },
+  {
+    id: 'database-opened-aside',
+    // finding 261: SQLite runs the triggers, views and expressions of a database that came with a project, and six readers opened it without the check
+    pattern: /\bSqliteConnectionStringBuilder\b|\bnew SqliteConnection\(|\bSqliteConnection\??\s+\w+\s*=\s*new\(/,
+    only: /(^|\/)src\//,
+    skip: /(^|\/)Takes\/TakeDatabase\.cs$/,
+    use: 'TakeDatabase.Open / OpenReadOnly, or HistoryPeek.OpenReadOnly(file): they refuse a schema AMPLE did not write (SchemaGuard)',
+  },
 ];
 
 function files() {
-  const out = execFileSync('git', ['ls-files', '*.cs', 'tools/remote/*.sh'], { cwd: root, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
-  return out.split('\n').filter((f) => f && !/(^|\/)(bin|obj)\//.test(f) && !/(^|\/)tests\//.test(f));
+  const out = execFileSync('git', ['ls-files', '*.cs', 'tools/remote/*.sh', 'web/*.js', 'web/*.mjs', 'editors/vscode/extension.js'], { cwd: root, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
+  return out.split('\n').filter((f) => f && !/(^|\/)(bin|obj|tests|vendor)\//.test(f) && !/^web\/.*(^|\/)test\//.test(f));
 }
 
 export function check(listAll = false) {

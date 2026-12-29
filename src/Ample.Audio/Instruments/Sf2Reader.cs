@@ -424,12 +424,15 @@ internal static class Sf2Reader
         var starts = new List<int>();
         var genCount = genData.Length / 4;
         var modTotal = modData.Length / 10;
-        var prev = -1;
+        int prev = -1, prevMod = -1;
         foreach (var b in bags)
         {
             if (b.Gen < prev) throw new Sf2FormatException("AMP5311: generator index not ascending");
+            // each zone makes its own list of modulators: with numbers that go up and down every other zone names all of them again (issue 3275)
+            if (b.Mod < prevMod) throw new Sf2FormatException("AMP5311: modulator index not ascending");
             if (b.Gen > genCount || b.Mod > modTotal) throw new Sf2FormatException("AMP5311: bag index out of range");
             prev = b.Gen;
+            prevMod = b.Mod;
             starts.Add(b.Gen);
         }
         for (var i = 0; i + 1 < bags.Count; i++) modCounts.Add(Math.Max(0, bags[i + 1].Mod - bags[i].Mod));

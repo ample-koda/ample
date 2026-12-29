@@ -125,7 +125,7 @@ export const GROUPS = {
   ]),
   // Words that start a line of the view.
   viewWords: new Set([
-    'group', 'label', 'line', 'member', 'order', 'pin', 'section', 'size', 'title', 'x', 'y',
+    'group', 'label', 'line', 'marker', 'member', 'order', 'pin', 'section', 'size', 'title', 'x', 'y',
   ]),
   // Parameters and sections that hold drum grids.
   gridSections: new Set([

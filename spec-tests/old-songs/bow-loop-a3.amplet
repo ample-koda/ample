@@ -1,0 +1,18 @@
+composition "Old song bow-loop a3" { ample 3  takes 16  tempo 240  master-seed 2515 }
+
+# A modal block without a bow, on high notes (BowLoop).
+
+midi-clip tune at 1 for 2 {
+  notes 1:0:1:60:100 1:1:1:84:100 1:2:1:91:110
+}
+
+modal bell {
+  geometry 45 %
+  gain -6 dB
+  from tune.notes -> notes
+}
+
+master master {
+  tail off
+  from bell.audio -> audio
+}

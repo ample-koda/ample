@@ -53,6 +53,24 @@ public sealed class TxTextTests
     }
 
     [Fact]
+    public void An_import_plan_asks_where_the_samples_go_and_shows_the_lines_that_change()
+    {
+        JsonObject plan = JsonNode.Parse("""
+            {"package":"p.ampletx","kind":"full","target":"C:/x","song":{"to":"s.amplet"},"summary":{"same":0,"relink":0,"extract":2,"extractBytes":2048},
+             "samples":{"count":2,"bytes":2048,"reused":0,"folder":null,"suggested":"samples/p"},
+             "changes":[{"file":"s.amplet","to":"s.amplet","count":3,"lines":[{"line":7,"before":"file a.wav","after":"file samples/p/a.wav"}]}],"options":{}}
+            """)!.AsObject();
+        (string question, string suggested) = TxText.Samples(plan)!.Value;
+        Assert.StartsWith("The package has 2 samples (2 KB).", question, StringComparison.Ordinal);
+        Assert.Equal("samples/p", suggested);
+        IReadOnlyList<string> lines = TxText.Plan(plan);
+        int at = lines.ToList().IndexOf("What changes in s.amplet (3 line(s)):");
+        Assert.Equal(["  line 7  - file a.wav", "  line 7  + file samples/p/a.wav", "  and 2 more"], lines.Skip(at + 1).Take(3));
+        plan["samples"]!["count"] = 0;
+        Assert.Null(TxText.Samples(plan));
+    }
+
+    [Fact]
     public void An_import_result_names_the_song_and_the_reference_changes()
     {
         JsonObject result = JsonNode.Parse("""

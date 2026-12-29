@@ -55,17 +55,20 @@ public static class WorkflowRules
         Follow(settings, TakeConnect, settings.Midi.Take.Connect, pinned: false);
     }
 
-    /// <summary>Chooses a workflow: the values the person set themselves go, so they get the workflow as it is. The own shortcut keys always stay.</summary>
+    /// <summary>
+    /// Chooses a workflow. The values the person set themselves stay, and so do the own shortcut keys; <see cref="GiveBack"/> takes one away. The web mouse scheme makes room for
+    /// that of Nectar and comes back with AMPLE (<see cref="WorkflowSettings.MouseBefore"/>).
+    /// </summary>
     /// <param name="settings">The settings.</param>
     /// <param name="id">The workflow.</param>
-    /// <param name="keepOwn">True to keep the own values.</param>
-    public static void Choose(StudioSettings settings, string id, bool keepOwn = false)
+    public static void Choose(StudioSettings settings, string id)
     {
         ArgumentNullException.ThrowIfNull(settings);
+        Reconcile(settings);
         WorkflowSettings kept = settings.WorkflowChoice;
         kept.Chosen = Workflow.Known(id);
         kept.Asked = true;
-        if (!keepOwn) kept.Own = [];
+        if (settings.Controls.IsWeb) kept.Own.Remove(Mouse);
         foreach (string key in new[] { Keys, Mouse })
         {
             if (!kept.Own.ContainsKey(key)) Store(settings, key, Workflow.FirstValue(key, kept.Chosen));
@@ -91,6 +94,27 @@ public static class WorkflowRules
         if (value is null || (value == persons && value == Workflow.FirstValue(key, holding))) own.Remove(key);
         else own[key] = value;
         Store(settings, key, value ?? persons);
+    }
+
+    /// <summary>Gives the value the workflow has for a behaviour, when the person has another one.</summary>
+    /// <param name="settings">The settings.</param>
+    /// <param name="key">The behaviour.</param>
+    /// <returns>The value of the workflow, or null when the person has no value of their own.</returns>
+    public static string? WorkflowValue(StudioSettings settings, string key)
+    {
+        string now = Holding(settings, key);
+        string first = Workflow.FirstValue(key, StudioBehaviour.Project is null ? settings.WorkflowChoice.Chosen : StudioBehaviour.Current);
+        return settings.WorkflowChoice.Own.ContainsKey(key) && now != first ? first : null;
+    }
+
+    /// <summary>Takes the own value of a behaviour away: that of the workflow holds.</summary>
+    /// <param name="settings">The settings.</param>
+    /// <param name="key">The behaviour.</param>
+    public static void GiveBack(StudioSettings settings, string key)
+    {
+        ArgumentNullException.ThrowIfNull(settings);
+        if (key == Mouse && settings.Controls.IsWeb) settings.Controls.BoardScheme = ControlSettings.StudioScheme;   // no workflow has the web scheme
+        Set(settings, key, null, StudioBehaviour.Current);
     }
 
     /// <summary>Gives the mouse scheme that holds now for the editors: the stored one, or that of the workflow of the project.</summary>
@@ -224,11 +248,10 @@ public static class StudioBehaviour
 
     /// <summary>Chooses a workflow for the person, see <see cref="WorkflowRules.Choose"/>. The caller saves the settings.</summary>
     /// <param name="id">The workflow.</param>
-    /// <param name="keepOwn">True to keep the own values.</param>
-    internal static void Choose(string id, bool keepOwn = false)
+    internal static void Choose(string id)
     {
         if (settings is not { } mine) return;
-        WorkflowRules.Choose(mine, id, keepOwn);
+        WorkflowRules.Choose(mine, id);
         Refresh();
     }
 

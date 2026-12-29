@@ -40,6 +40,19 @@ export function fitRange(from, to, ppq, viewW, margin = 24) {
   return { pxBeat, scrollX: Math.max(0, (from / ppq) * pxBeat - margin) };
 }
 
+const sameView = (a, b) => a.pxBeat === b.pxBeat && a.rowH === b.rowH && a.scrollX === b.scrollX && a.scrollY === b.scrollY;
+
+/**
+ * The right click of the Zoom tool: the whole clip, and at the next click the view of before. `memory` is what the last call returned (null at the start),
+ * `now` the view as it is, `showWhole()` shows the whole clip and returns that view. When the view was moved or zoomed since, the next click shows the whole clip again.
+ * Returns `{ view, memory }`: the view to show and what to keep for the next click.
+ */
+export function zoomWholeOrBack(memory, now, showWhole) {
+  if (memory && sameView(memory.whole, now)) return { view: { ...memory.before }, memory: null };
+  const whole = { ...showWhole() };
+  return { view: whole, memory: sameView(now, whole) ? null : { before: { ...now }, whole } };
+}
+
 /**
  * Where Ctrl+V lands (decision 17, option C): the snapped pointer position while the pointer is over the grid, else the playhead. `tickAtPointer` is null when the
  * pointer is not over the grid.

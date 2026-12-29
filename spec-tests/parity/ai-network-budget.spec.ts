@@ -48,7 +48,7 @@ test('a read request can be aborted while waiting instead of blocking forever', 
 });
 
 test('hidden tabs release their event stream and reconnect on return', async ({ page }) => {
-  await page.goto(new URL('/app/api.js', launchUrl()).toString());
+  await page.goto(new URL(`/app/api.js${new URL(launchUrl()).hash}`, launchUrl()).toString());
   const result = await page.evaluate(async () => {
     const original = window.EventSource;
     let opened = 0, closed = 0, hidden = false;
@@ -59,8 +59,10 @@ test('hidden tabs release their event stream and reconnect on return', async ({ 
       close() { closed++; }
     } as any;
     try {
-      const { connectEvents } = await import('/app/api.js');
+      const { connectEvents, initToken } = await import('/app/api.js');
+      initToken();   // the first stream waits for one call with the token: its answer sets the cookie of the stream
       const stop = connectEvents({}, { hideGraceMs: 0 });
+      for (let i = 0; i < 100 && opened === 0; i++) await new Promise((resolve) => setTimeout(resolve, 50));
       hidden = true; document.dispatchEvent(new Event('visibilitychange'));
       const whileHidden = { opened, closed };
       hidden = false; document.dispatchEvent(new Event('visibilitychange'));

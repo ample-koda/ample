@@ -30,6 +30,27 @@ public sealed class SequenceEditsTests
     }
 
     [Fact]
+    public void A_channel_moves_in_the_list_and_keeps_its_rows()
+    {
+        SequenceFile moved = Seq(SequenceEdits.MoveChannel(Groove, "lead", 0));
+        Assert.Equal(["lead", "kick"], moved.Channels.Select(c => c.Name));
+        Assert.Equal("x...x...x...x...", moved.Patterns[0].Rows["kick"]);
+        Assert.Equal(["lead", "kick"], Seq(SequenceEdits.MoveChannel(Groove, "kick", 9)).Channels.Select(c => c.Name));
+        Assert.NotNull(SequenceEdits.MoveChannel(Groove, "gone", 0).Error);
+    }
+
+    [Fact]
+    public void The_strength_of_a_step_changes_only_where_there_is_a_hit()
+    {
+        string text = SequenceEdits.SetStrengths(Groove, "verse", "kick", [(0, 0, 4), (0, 1, 9), (1, 4, 2)]).Text!;
+        string row = SequenceFile.Parse(text).Patterns[0].Rows["kick"].Replace(" ", string.Empty, StringComparison.Ordinal);
+        Assert.Equal("4...x...x...x...|x...2...x...x...", row);
+        Assert.NotNull(SequenceEdits.SetStrengths(Groove, "verse", "kick", [(0, 0, 10)]).Error);
+        Assert.NotNull(SequenceEdits.SetStrengths(Groove, "verse", "kick", [(9, 0, 5)]).Error);
+        Assert.Equal(Groove, SequenceEdits.SetStrengths(Groove, "verse", "kick", [(0, 1, 5)]).Text);
+    }
+
+    [Fact]
     public void Four_clicks_on_a_step_give_a_hit_an_accent_an_open_hit_and_silence_again()
     {
         List<char> cycle = [];

@@ -104,14 +104,14 @@ export async function openProjectFilePicker(current, accept, mode, options = {})
   const selectFolder = async (folder) => { activeFolder = folder.path; if (mode === 'folder') { selected = folder.path; choose.disabled = false; detail.textContent = `Selected folder: ${folder.path}`; } renderTree(); await refresh(); };
   const renderTree = () => renderProjectTree(tree, roots, selectFolder, async (folder) => { folder.children ||= await loadChildren(folder); return folder.children; }, mode === 'folder' ? selected : activeFolder, showItemMenu);
   const showItemMenu = (event, item) => showMenu(event.clientX, event.clientY, [
-    { label: 'Rename or move...', fn: () => moveItem(item) },
+    { label: 'Rename or move…', fn: () => moveItem(item) },
     { label: 'Delete', danger: true, fn: () => deleteItem(item) },
-  ]);
+  ], { plan: 'plain' });
   /** Right click in the list: on a folder, or on an empty spot, it can get a new folder; on an item it can also be renamed, moved or deleted. */
   const showListMenu = (event, item) => showMenu(event.clientX, event.clientY, [
     { label: 'Add', children: [{ label: 'Folder', fn: () => createFolderIn(item?.isDir ? item.path : activeFolder) }] },
-    ...(item ? ['-', { label: 'Rename or move...', fn: () => moveItem(item) }, { label: 'Delete', danger: true, fn: () => deleteItem(item) }] : []),
-  ]);
+    ...(item ? ['-', { label: 'Rename or move…', fn: () => moveItem(item) }, { label: 'Delete', danger: true, fn: () => deleteItem(item) }] : []),
+  ], { plan: 'plain' });
   const moveItem = async (item) => {
     const destination = el('input', { type: 'text', 'aria-label': 'New project path', value: item.path, maxLength: 256 });
     const accepted = await ask('Rename or move', `Enter a new project-relative path for ${item.name}.`, [{ label: 'Move', value: true, primary: true }, { label: 'Cancel', value: false }], [destination]);

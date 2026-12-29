@@ -1,6 +1,6 @@
 // #2523: the skip report counts skipped tests by reason, and fails when a run wrote no results.
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -80,4 +80,93 @@ test('the command runs from a folder whose path has a space', () => {
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
+});
+
+// ---- what a run of the public CI says (ci.yml, release.yml): the scripts of the steps run here with a stand-in dotnet and gh ----
+
+const has = (program) => spawnSync(program, ['--version']).status === 0;
+const noShell = process.platform === 'win32' || !has('bash') ? 'needs bash with Unix programs' : false;
+
+/** The text of a workflow: under public-root/ in the private repository, in its own place in the public one. */
+const workflow = (name) => fs.readFileSync([path.join(here, '..', 'public-root', '.github', 'workflows', name), path.join(here, '..', '.github', 'workflows', name)]
+  .find((f) => fs.existsSync(f)), 'utf8').replaceAll('\r\n', '\n');
+
+/** The script of the `run: |` of the step with this name. */
+function stepScript(text, step) {
+  const lines = text.split('\n');
+  const at = lines.findIndex((l) => l.trim() === `- name: ${step}`);
+  assert.ok(at >= 0, `there is a step "${step}"`);
+  const run = lines.findIndex((l, i) => i > at && l.trim() === 'run: |');
+  const indent = lines[run].search(/\S/) + 2;
+  const end = lines.findIndex((l, i) => i > run && l.trim() && l.search(/\S/) < indent);
+  return lines.slice(run + 1, end < 0 ? undefined : end).map((l) => l.slice(indent)).join('\n');
+}
+
+/** Runs a script in a new folder with these stand-in programs first in the path; gives the exit code, the output and the run summary. */
+function runStep(script, programs, env, prepare = () => {}) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ci-step-'));
+  try {
+    const bin = path.join(dir, 'bin');
+    fs.mkdirSync(bin);
+    for (const [name, text] of Object.entries(programs)) fs.writeFileSync(path.join(bin, name), `#!/bin/bash\n${text}\n`, { mode: 0o755 });
+    prepare(dir);
+    const summary = path.join(dir, 'summary.md');
+    const run = spawnSync('bash', ['-e', '-c', script], {
+      cwd: dir, encoding: 'utf8', timeout: 60000, env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, GITHUB_STEP_SUMMARY: summary, ...env },
+    });
+    return { code: run.status, out: run.stdout + run.stderr, summary: fs.existsSync(summary) ? fs.readFileSync(summary, 'utf8') : '' };
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+test('a red test project does not hide the projects behind it: all run, and the job names the red ones', { skip: noShell }, () => {
+  const script = stepScript(workflow('ci.yml'), 'Test this group of test projects');
+  const projects = ['Engine', 'Audio', 'Plugins'].map((p) => `Ample.${p}.Tests`);
+  const prepare = (dir) => projects.forEach((p) => {
+    fs.mkdirSync(path.join(dir, 'tests', p), { recursive: true });
+    fs.writeFileSync(path.join(dir, 'tests', p, `${p}.csproj`), '');
+  });
+  const dotnet = 'echo "ran $2"; for r in $RED; do [[ "$2" == *"/$r.csproj" ]] && exit 1; done; exit 0';
+  const red = runStep(script, { dotnet }, { GROUP: 'engine', RED: 'Ample.Engine.Tests Ample.Plugins.Tests' }, prepare);
+  for (const p of projects) assert.match(red.out, new RegExp(`ran tests/${p}/`), `${p} ran`);
+  assert.match(red.out, /::error::Red test projects: Ample\.Engine\.Tests Ample\.Plugins\.Tests\n/);
+  assert.equal(red.code, 1);
+  const green = runStep(script, { dotnet }, { GROUP: 'engine', RED: '' }, prepare);
+  assert.equal(green.code, 0);
+  assert.doesNotMatch(green.out, /::error::/);
+});
+
+test('a release says how the UI tests and the check of the sources stood, and neither decides', { skip: noShell || (has('jq') ? false : 'needs jq') }, () => {
+  const text = workflow('release.yml');
+  const script = stepScript(text, 'Read the result and record it');
+  // gh api <address> --jq <expression>: the answer of the workflow in the address, through jq
+  const gh = '[[ "$2" == *ui-tests.yml* ]] && data="$UI" || data="$CI_RUNS"; [[ -z "$data" ]] && exit 1; jq -r "$4" <<< "$data"';
+  const runs = (...list) => JSON.stringify({ workflow_runs: list.map(([event, status, conclusion], i) => ({ event, status, conclusion, created_at: `2026-01-0${i + 1}`, html_url: `run${i + 1}` })) });
+  const state = (ci, ui, note = '') => runStep(script, { gh }, { REPO: 'a/b', SHA: 'abc', RETEST: note, CI_RUNS: ci, UI: ui });
+  const green = runs(['push', 'completed', 'success']);
+  const redUi = state(green, runs(['push', 'completed', 'failure'], ['pull_request', 'completed', 'success']));
+  assert.equal(redUi.code, 0, redUi.out);
+  assert.match(redUi.summary, /result: \*\*success\*\* \(run1\)\n- UI tests, .*: failure \(run1\)/);
+  assert.match(state(green, runs(['schedule', 'in_progress', null])).summary, /UI tests, .*: in_progress \(run1\)/);
+  assert.match(state(green, runs()).summary, /UI tests, .*: missing/);
+  const unread = state(green, '');   // a question that fails is no reason to stop
+  assert.equal(unread.code, 0, unread.out);
+  assert.match(unread.summary, /UI tests, .*: unknown \(not read\)/);
+  // what decides is as it was: a red "Build and test" stops without a note, and goes on with one
+  const redCi = runs(['push', 'completed', 'failure']);
+  assert.equal(state(redCi, green).code, 1);
+  const noted = state(redCi, green, 'ran it again: 5 of 5; ok by the owner');
+  assert.equal(noted.code, 0);
+  assert.match(noted.summary, /> ran it again: 5 of 5/);
+
+  const say = stepScript(text, 'Say how the check of the sources stood');
+  const failed = runStep(say, {}, { CHECK: 'failure' });
+  assert.equal(failed.code, 0);
+  assert.match(failed.summary, /\*\*failure\*\*/);
+  assert.match(failed.out, /::warning::Check the sources is 'failure'/);
+  assert.doesNotMatch(runStep(say, {}, { CHECK: 'success' }).out, /::warning::/);
+  const draft = text.slice(text.indexOf('\n  draft:'));
+  assert.match(draft, /\n    needs: \[[^\]]*\bcheck\b/, 'the draft waits for the check, or its result is empty');
+  assert.doesNotMatch(draft.match(/\n    if: .*/)[0], /needs\.check\b/, 'and is not held back by it (owner, 2026-11-06)');
 });

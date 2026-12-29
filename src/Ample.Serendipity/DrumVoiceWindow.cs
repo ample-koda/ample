@@ -39,6 +39,7 @@ public sealed class DrumVoiceWindow : Window
     {
         this.song = song ?? throw new ArgumentNullException(nameof(song));
         this.block = block;
+        held = new HeldRefresh(song, voicesPanel, Refresh);
         Title = "Drum voices: " + block;
         Width = 760;
         Height = 720;
@@ -78,6 +79,11 @@ public sealed class DrumVoiceWindow : Window
         return button;
     }
 
+    private readonly HeldRefresh held;
+
+    /// <summary>Gets what waits with drawing again while a control is held.</summary>
+    internal HeldRefresh Held => held;
+
     private BlockNode? Node => song.Parsed?.Blocks.FirstOrDefault(b => b.Name == block && b.Type == "drum-voice");
 
     private List<SectionNode> Voices => Node is { } node ? [.. node.Sections.Where(s => s.Kind == "voice" && s.Label is not null)] : [];
@@ -111,6 +117,7 @@ public sealed class DrumVoiceWindow : Window
     /// <summary>Builds the groups again from the song text (after an edit, and when the window comes to the front).</summary>
     public void Refresh()
     {
+        if (held.Waits()) return;
         voicesPanel.Children.Clear();
         if (Node is not { } node)
         {

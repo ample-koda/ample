@@ -17,7 +17,7 @@ test('a pinned block cannot be dragged, is kept in the song, and Auto format arr
   await node(page, 'drums').getByRole('button', { name: 'Unpin drums' }).click();
   const place = (id: string) => page.evaluate(async (blockId) => { const n = (await import('/app/store.js')).flat().nodes.find((x: { id: string }) => x.id === blockId)!; return { x: n.x, y: n.y }; }, id);
   await node(page, 'drums').click({ button: 'right', position: { x: 20, y: 36 } });
-  await chooseMenu(page, 'Layout', 'Pin in place');
+  await chooseMenu(page, 'Pin in place');
   await expect(node(page, 'drums')).toHaveClass(/pinned/);
   await expect.poll(async () => ((await api('/api/doc?path=song.amplet')).text as string)).toContain('  pin drums');
   // by hand: the drag does nothing
@@ -29,7 +29,7 @@ test('a pinned block cannot be dragged, is kept in the song, and Auto format arr
   // Auto format with everything selected: the pinned block stays, the others do not lie on it
   const ids = await page.evaluate(async () => { const store = await import('/app/store.js'); const all = store.flat().nodes.filter((n: { proxy?: boolean }) => !n.proxy).map((n: { id: string }) => n.id); all.forEach((id: string) => store.S.selSet.add(id)); store.notify(); return all; });
   await node(page, ids.find((id: string) => id !== 'drums')!).click({ button: 'right', position: { x: 20, y: 36 } });
-  await chooseMenu(page, 'Layout', `Auto format ${ids.length} blocks`);
+  await chooseMenu(page, 'Arrange…');
   await expect(page.locator('#toast')).toContainText('Arranged');
   expect(await place('drums')).toEqual(before);
   const boxes = await page.evaluate(async () => { const store = await import('/app/store.js'); const g = await import('/app/geometry.js'); return store.flat().nodes.map((n: any) => ({ id: n.id, x: n.x, y: n.y, w: g.nodeWidth(n), h: g.nodeHeight(n) })); });
@@ -41,6 +41,6 @@ test('a pinned block cannot be dragged, is kept in the song, and Auto format arr
   // and unpinned again, it moves
   await page.evaluate(async () => { const store = await import('/app/store.js'); store.S.selSet.clear(); store.notify(); });
   await node(page, 'drums').click({ button: 'right', position: { x: 20, y: 36 } });
-  await chooseMenu(page, 'Layout', 'Unpin');
+  await chooseMenu(page, 'Unpin');
   await expect(node(page, 'drums')).not.toHaveClass(/pinned/);
 });

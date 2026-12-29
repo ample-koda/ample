@@ -178,6 +178,12 @@ public sealed partial class Library
                 throw new AmpleException("AMP5295", "The pack name may only use letters, digits, '-', '_' and '.'.");
             }
 
+            // the version names a folder too ("name@version"): text such as "1/../../x" wrote the pack anywhere
+            if (version.Length > 64 || !char.IsAsciiLetterOrDigit(version[0]) || version.Any(c => !(char.IsAsciiLetterOrDigit(c) || c is '-' or '_' or '.' or '+')))
+            {
+                throw new AmpleException("AMP5295", "The pack version may only use letters, digits, '-', '_', '.' and '+', begins with a letter or a digit and has at most 64 characters.");
+            }
+
             return new PackManifest(name, version, r.TryGetProperty("license", out JsonElement l) && l.ValueKind == JsonValueKind.String ? l.GetString()! : string.Empty, r.TryGetProperty("format", out JsonElement f) && f.ValueKind == JsonValueKind.String ? f.GetString()! : string.Empty);
         }
         catch (JsonException ex)
@@ -193,7 +199,9 @@ public sealed partial class Library
         string target = folder;
         if (!link)
         {
-            target = Path.Combine(Home, "packs", $"{manifest.Name}@{manifest.Version}");
+            string packs = Path.GetFullPath(Path.Combine(Home, "packs"));
+            target = Path.GetFullPath(Path.Combine(packs, $"{manifest.Name}@{manifest.Version}"));
+            if (Path.GetDirectoryName(target) != packs) throw new AmpleException("AMP5295", "The name of this pack leads out of the library.");
             if (Directory.Exists(target))
             {
                 throw new AmpleException("AMP5295", $"The pack {manifest.Name}@{manifest.Version} is already installed.");
@@ -207,17 +215,18 @@ public sealed partial class Library
         return m;
     }
 
+    // a pack comes from someone else: a link that leads out of it is not followed, and a folder with a name that begins with a dot stays behind
     private static void CopyDirectory(string from, string to)
     {
         Directory.CreateDirectory(to);
-        foreach (string f in Directory.EnumerateFiles(from))
+        string root = Path.GetFullPath(from);
+        foreach (string file in Ample.Audio.IO.LinkWalk.Files(root))
         {
-            File.Copy(f, Path.Combine(to, Path.GetFileName(f)));
-        }
-
-        foreach (string d in Directory.EnumerateDirectories(from).Where(d => !Path.GetFileName(d).StartsWith('.')))
-        {
-            CopyDirectory(d, Path.Combine(to, Path.GetFileName(d)));
+            string inside = Path.GetRelativePath(root, file);
+            if (Path.GetDirectoryName(inside)!.Split(Path.DirectorySeparatorChar).Any(part => part.StartsWith('.'))) continue;
+            string copy = Path.Combine(to, inside);
+            Directory.CreateDirectory(Path.GetDirectoryName(copy)!);
+            File.Copy(file, copy);
         }
     }
 

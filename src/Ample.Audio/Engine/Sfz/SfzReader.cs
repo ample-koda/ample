@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Security.Cryptography;
 using Ample.Core.Abstractions;
+using Ample.Language;
 
 namespace Ample.Audio.Engine.Sfz;
 
@@ -12,7 +13,7 @@ namespace Ample.Audio.Engine.Sfz;
 /// <see cref="RegionResolver.Pick"/> — this type only ever produces another <c>Instrument</c>, never a second
 /// playback path. Drum-kit (unpitched, voice-named) regions are not read yet; see <c>docs/samples.md</c> "SFZ sets".
 /// </summary>
-public static class SfzReader
+public static partial class SfzReader
 {
     /// <summary>The result of reading an <c>.sfz</c> file: the instrument, the files that must be hashed into the take's plan, any warnings, and
     /// (SFZ03, drum kits only) the choke rules derived from <c>group</c>/<c>off_by</c>, in the same <c>voice:closer1,closer2</c> text form a
@@ -21,7 +22,11 @@ public static class SfzReader
     /// since the mixing pass has one fade for the whole block, not per rule); null keeps the existing fixed fade.</summary>
     public sealed record Result(
         Instrument Instrument, IReadOnlyList<(string RelativePath, string Hash)> UsedFiles, IReadOnlyList<string> Warnings, IReadOnlyList<string> ChokeRules,
-        int? ChokeFadeMs = null, bool Stereo = false);
+        int? ChokeFadeMs = null, bool Stereo = false)
+    {
+        /// <summary>Gets the warnings about the <c>&lt;control&gt;</c> alone, which are in <see cref="Warnings"/> too: the sampler 2.0 says these and no others.</summary>
+        public IReadOnlyList<string> ControlWarnings { get; init; } = [];
+    }
 
     // Opcodes SFZ02 gives meaning to. Anything else found on a region is kept (never dropped) and reported as a
     // warning instead, per plan/sfz-import/README.md SFZ05's "unknown opcode" principle, brought forward to SFZ02
@@ -56,13 +61,24 @@ public static class SfzReader
     /// </summary>
     /// <remarks><c>projectJail</c> says that <paramref name="jailRoot"/> is the project folder: then every path also goes through
     /// <see cref="EngineFiles.Resolve"/> (no link out of the project, nothing of .ample, also through a link). A pack keeps its own rule.</remarks>
+    /// <param name="sfzPath">The file.</param>
+    /// <param name="sampleRate">The rate of the samples.</param>
+    /// <param name="channel">The channel of the samples (0: both mixed).</param>
+    /// <param name="asDrumKit">Whether a drums block reads it as its kit.</param>
+    /// <param name="jailRoot">The furthest-out folder.</param>
+    /// <param name="projectJail">Whether that is the project folder.</param>
+    /// <param name="keys">What the <c>note_offset</c> and <c>octave_offset</c> of a <c>&lt;control&gt;</c> do with the keys (<see cref="Ample.Language.SfzKeys"/>); without a word of
+    /// the caller it is the reading of ample 3, which left them where they are written.</param>
+    /// <returns>The instrument.</returns>
     /// <exception cref="AmpleException">AMP5395 when the file or one of its includes/samples cannot be read or used.</exception>
-    public static Result Read(string sfzPath, int sampleRate, int channel = 0, bool asDrumKit = false, string? jailRoot = null, bool projectJail = false)
+    public static Result Read(
+        string sfzPath, int sampleRate, int channel = 0, bool asDrumKit = false, string? jailRoot = null, bool projectJail = false,
+        SfzKeyReading keys = SfzKeyReading.Written)
     {
         ArgumentNullException.ThrowIfNull(sfzPath);
         // a load is kept while every file it read has the same hash (FileHashCache: same size and time); any error takes the full read below,
         // so a refusal says what it always said
-        string key = string.Join('|', Path.GetFullPath(sfzPath), sampleRate, channel, asDrumKit, jailRoot is null ? string.Empty : Path.GetFullPath(jailRoot), projectJail);
+        string key = string.Join('|', Path.GetFullPath(sfzPath), sampleRate, channel, asDrumKit, jailRoot is null ? string.Empty : Path.GetFullPath(jailRoot), projectJail, keys);
         IReadOnlyList<(string RelativePath, string Hash)>? files = null;
         try
         {
@@ -77,7 +93,7 @@ public static class SfzReader
             files = null;
         }
 
-        Result result = ReadFiles(sfzPath, sampleRate, channel, asDrumKit, jailRoot, projectJail);
+        Result result = ReadFiles(sfzPath, sampleRate, channel, asDrumKit, jailRoot, projectJail, keys);
         if (files is not null && result.UsedFiles.SequenceEqual(files)) Keep(key, result);
         return result;
     }
@@ -88,7 +104,7 @@ public static class SfzReader
     private static long loadedSamples;
     private const long MaxKeptSamples = 64L * 1024 * 1024;
 
-    private static long SamplesOf(Result result) => result.Instrument.Regions.Select(r => r.Sample).Distinct().Sum(s => (long)s.Samples.Length);
+    private static long SamplesOf(Result result) => result.Instrument.Regions.Select(r => r.Sample.Samples).Distinct().Sum(s => (long)s.Length);
 
     private static void Keep(string key, Result result)
     {
@@ -118,7 +134,8 @@ public static class SfzReader
     /// <summary>
     /// The files a <see cref="Read"/> of the same file uses (the <c>.sfz</c>, its <c>#include</c>s and the samples of its regions), as
     /// (path relative to the <c>.sfz</c> folder, <c>sha256:</c> hash), sorted by path: the same list as <see cref="Result.UsedFiles"/>, without
-    /// decoding a sample. The samples are hashed through <see cref="FileHashCache"/>. A sample the decoder would refuse is still listed here.
+    /// decoding a sample. The samples are hashed through <see cref="FileHashCache"/>. A sample the decoder would refuse is still listed here, and so is one whose keys a
+    /// <c>&lt;control&gt;</c> moves off the keyboard: the files are the same whether the keys move or not.
     /// </summary>
     /// <exception cref="AmpleException">AMP5395 for a missing file, an include or sample outside the allowed folder, or no usable region, as Read.</exception>
     public static IReadOnlyList<(string RelativePath, string Hash)> UsedFiles(string sfzPath, string? jailRoot = null, bool asDrumKit = false, bool projectJail = false)
@@ -145,12 +162,9 @@ public static class SfzReader
         }
 
         bool usable = false;
-        foreach (SfzDocument.SfzRegion region in regions)
+        foreach ((SfzDocument.SfzRegion region, string? samplePath) in regions.Zip(SfzDocument.SamplePaths(regions, path => IsThere(rootDir, boundary, projectJail, path))))
         {
-            if (!region.Opcodes.TryGetValue("sample", out string? sampleValue) || sampleValue.Length == 0) continue;
-            string samplePath = region.Opcodes.TryGetValue("default_path", out string? defaultPath) && defaultPath.Length > 0
-                ? defaultPath.TrimEnd('/', '\\') + "/" + sampleValue
-                : sampleValue;
+            if (samplePath is null) continue;
             AddUsedFile(usedFiles, rootDir, Locate(rootDir, boundary, projectJail, samplePath));
             // the rule of Read for a region it keeps: a drum region needs a key, a pitched one a low key and a root
             int? key = Int(region, "key");
@@ -169,8 +183,92 @@ public static class SfzReader
         return [.. usedFiles.Select(kv => (kv.Key, kv.Value)).OrderBy(x => x.Item1, StringComparer.Ordinal)];
     }
 
+    /// <summary>
+    /// The most samples the sounds of one instrument may take in memory, every file counted once: 2^30 (2 GB of 16 bit, over six hours of one channel at 44.1 kHz). The largest
+    /// sets that people play from one SFZ file, a grand piano with 16 layers a key, need about a third of it.
+    /// </summary>
+    internal const long MaxDecodedSamples = 1L << 30;
+
+    private static AmpleException TooMuchSound() =>
+        new("AMP5395", $"The samples of the SFZ file are more than {MaxDecodedSamples} samples of sound together; that is too much for one instrument.");
+
+    // a sample file as the regions use it
+    private sealed record DecodedSample(short[] Samples, string Hash, bool Stereo, int NativeRate);
+
+    private static DecodedSample Decode(byte[] bytes, int sampleRate, int channel, string samplePath, string sfzPath)
+    {
+        try
+        {
+            short[] samples = SampleSet.ReadWav(bytes, sampleRate, channel);
+            return new(samples, "sha256:" + Convert.ToHexStringLower(SHA256.HashData(bytes)), ChannelAudio.IsStereo(bytes), SampleSet.NativeRateOf(bytes));
+        }
+        catch (InvalidDataException ex)
+        {
+            throw new AmpleException("AMP5395", $"The sample '{samplePath}' of '{sfzPath}' cannot be used: {ex.Message}");
+        }
+    }
+
+    // what a <control> asks and does not get. label_ and hint_ opcodes only name things in the window of a player: nobody hears that they are skipped
+    private static List<string> ControlWarningsOf(IReadOnlyList<SfzDocument.SfzRegion> regions, Func<string, bool> isThere, SfzKeyReading keys)
+    {
+        List<string> warnings = [];
+        IEnumerable<string> skipped = regions.Select(r => r.ControlSkipped).Distinct(ReferenceEqualityComparer.Instance).Cast<IReadOnlyList<string>>().SelectMany(names => names)
+            .Where(name => !name.StartsWith("label_", StringComparison.Ordinal) && !name.StartsWith("hint_", StringComparison.Ordinal))
+            .Select(name => ControllerNumber().Replace(name, "ccN")).Distinct(StringComparer.Ordinal);
+        foreach (string name in skipped.Where(name => keys == SfzKeyReading.Written || name is not ("note_offset" or "octave_offset")))
+        {
+            warnings.Add(name is "note_offset" or "octave_offset"
+                ? $"AMP5394: '{name}' in <control> is not read yet: the regions keep the keys that are written in them, another player moves them."
+                : $"AMP5394: the opcode '{name}' in <control> is not read yet; its value is kept in the SFZ file but has no effect.");
+        }
+
+        foreach (string name in regions.SelectMany(r => r.ShiftIn(keys).Bad).Distinct(StringComparer.Ordinal))
+        {
+            warnings.Add($"AMP5394: '{name}' in <control> is not a whole number, so it moves no key.");
+        }
+
+        if (SfzDocument.HiddenByOldPlace(regions, isThere) is { } hidden)
+        {
+            warnings.Add($"AMP5394: the samples are found without the default_path of <control>, and '{hidden}' is there too. The ones without it play, as before; "
+                + "to play the others, take the first ones away.");
+        }
+
+        return warnings;
+    }
+
+    /// <summary>Whether the <c>note_offset</c> and <c>octave_offset</c> of the file move a key of a region in one of the new readings:
+    /// then a song of ample 3 may sound different. Reads no sample.</summary>
+    /// <param name="sfzPath">The file.</param>
+    /// <param name="jailRoot">The furthest-out folder an include may come from.</param>
+    /// <param name="projectJail">Whether that is the project folder.</param>
+    /// <returns>True when they do.</returns>
+    /// <exception cref="AmpleException">AMP5395 when the file or an include cannot be read.</exception>
+    internal static bool MovesKeys(string sfzPath, string jailRoot, bool projectJail)
+    {
+        string full = Path.GetFullPath(sfzPath), rootDir = Path.GetDirectoryName(full)!, boundary = Path.GetFullPath(jailRoot);
+        Dictionary<string, string> used = [];
+        return SfzDocument.Parse(File.ReadAllText(full), path => AsText(ReadUnder(rootDir, boundary, projectJail, path, used)))
+            .Any(r => r.KeptShift.Semitones != 0 || r.OwnShift.Semitones != 0);
+    }
+
+    // The key a region writes, moved by its <control> (the offset is added, as in sfizz and LinuxSampler). Below 0 is no key and stays that; a moved key may lie off the keyboard.
+    private static int Moved(int key, int offset) => key < 0 || offset == 0 ? key : (int)Math.Clamp((long)key + offset, int.MinValue, int.MaxValue);
+
+    // Moves the keys of a pitched region and keeps them on the keyboard; false when no key is left
+    private static bool MoveKeys(int offset, ref int lokey, ref int hikey, ref int root)
+    {
+        if (offset == 0) return true;
+        int lo = Moved(lokey, offset), hi = Moved(hikey, offset);
+        if (lo > 127 || (hikey >= 0 && hi < 0)) return false;
+        (lokey, hikey, root) = (Math.Max(lo, 0), Math.Min(hi, 127), Math.Clamp(Moved(root, offset), 0, 127));
+        return true;
+    }
+
+    [System.Text.RegularExpressions.GeneratedRegex("cc[0-9]+\\z")]
+    private static partial System.Text.RegularExpressions.Regex ControllerNumber();
+
     // the read itself: every file decoded and hashed from its bytes
-    private static Result ReadFiles(string sfzPath, int sampleRate, int channel, bool asDrumKit, string? jailRoot, bool projectJail)
+    private static Result ReadFiles(string sfzPath, int sampleRate, int channel, bool asDrumKit, string? jailRoot, bool projectJail, SfzKeyReading keys)
     {
         string fullSfzPath = Path.GetFullPath(sfzPath);
         if (!File.Exists(fullSfzPath))
@@ -197,11 +295,16 @@ public static class SfzReader
         List<string> warnings = [];
         HashSet<string> warnedOpcodes = [];
         List<Region> built = [];
+        Dictionary<string, DecodedSample> decoded = new(StringComparer.Ordinal);   // by full path
+        long decodedSamples = 0;
         // SFZ03: group -> the voice names that belong to it; offBy -> the voice names whose hit should choke that group.
         Dictionary<int, HashSet<string>> groupVoices = [];
         Dictionary<int, HashSet<string>> offByClosers = [];
         int? maxOffTimeMs = null;
-        foreach (SfzDocument.SfzRegion region in regions)
+        List<string> controlWarnings = ControlWarningsOf(regions, path => IsThere(rootDir, boundary, projectJail, path), keys);
+        warnings.AddRange(controlWarnings);
+        int offKeyboard = 0;   // the regions a <control> moves off the keyboard
+        foreach ((SfzDocument.SfzRegion region, string? samplePath) in regions.Zip(SfzDocument.SamplePaths(regions, path => IsThere(rootDir, boundary, projectJail, path))))
         {
             foreach (string opcode in region.Opcodes.Keys)
             {
@@ -211,35 +314,32 @@ public static class SfzReader
                 }
             }
 
-            if (!region.Opcodes.TryGetValue("sample", out string? sampleValue) || sampleValue.Length == 0)
+            if (samplePath is null)
             {
                 warnings.Add("AMP5394: a <region> with no 'sample' opcode was skipped.");
                 continue;
             }
 
-            string samplePath = region.Opcodes.TryGetValue("default_path", out string? defaultPath) && defaultPath.Length > 0
-                ? defaultPath.TrimEnd('/', '\\') + "/" + sampleValue
-                : sampleValue;
-            byte[] sampleBytes = ReadUnder(rootDir, boundary, projectJail, samplePath, usedFiles);
-            stereo |= ChannelAudio.IsStereo(sampleBytes);
-            short[] samples;
-            try
+            // one file is read and decoded once, however many regions play it (security finding 206: 3,000 regions of one file of 512 KB took 2 GB)
+            string fullSample = Locate(rootDir, boundary, projectJail, samplePath);
+            if (!decoded.TryGetValue(fullSample, out DecodedSample? sound))
             {
-                samples = SampleSet.ReadWav(sampleBytes, sampleRate, channel);
-            }
-            catch (InvalidDataException ex)
-            {
-                throw new AmpleException("AMP5395", $"The sample '{samplePath}' of '{sfzPath}' cannot be used: {ex.Message}");
+                sound = Decode(ReadUnder(rootDir, boundary, projectJail, samplePath, usedFiles), sampleRate, channel, samplePath, sfzPath);
+                if ((decodedSamples += sound.Samples.Length) > MaxDecodedSamples) throw TooMuchSound();
+                decoded[fullSample] = sound;
             }
 
+            stereo |= sound.Stereo;
+            short[] samples = sound.Samples;
             string sampleName = Path.GetFileNameWithoutExtension(samplePath).ToLowerInvariant();
-            string sampleHash = "sha256:" + Convert.ToHexStringLower(SHA256.HashData(sampleBytes));
+            string sampleHash = sound.Hash;
             SampleFile sampleFile = new(sampleName, sampleHash, samples);
 
             int? key = Int(region, "key");
             int lokey = Int(region, "lokey") ?? key ?? -1;
             int hikey = Int(region, "hikey") ?? key ?? lokey;
             int root = Int(region, "pitch_keycenter") ?? key ?? lokey;
+            int offset = region.ShiftIn(keys).Semitones;
             string regionName;
             if (asDrumKit)
             {
@@ -247,6 +347,13 @@ public static class SfzReader
                 if (midiKey is null)
                 {
                     warnings.Add($"AMP5394: a <region> for sample '{sampleName}' has no key/pitch_keycenter/lokey and was skipped (a drum-kit SFZ region needs one to pick a voice name).");
+                    continue;
+                }
+
+                midiKey = Moved(midiKey.Value, offset);
+                if (offset != 0 && midiKey is < 0 or > 127)
+                {
+                    offKeyboard++;
                     continue;
                 }
 
@@ -265,6 +372,12 @@ public static class SfzReader
                 if (lokey < 0 || root < 0)
                 {
                     warnings.Add($"AMP5394: a <region> for sample '{sampleName}' has no key/lokey/pitch_keycenter and was skipped.");
+                    continue;
+                }
+
+                if (!MoveKeys(offset, ref lokey, ref hikey, ref root))
+                {
+                    offKeyboard++;
                     continue;
                 }
 
@@ -294,7 +407,7 @@ public static class SfzReader
             int group = Int(region, "group") ?? 0;
             int[]? velCurve = BuildVelCurve(region);
             (int cutoffHz, int poles, int velTrackCents, int resonanceDb) = ReadFilter(region, sampleName, warnings);
-            (string loopMode, int loopStart, int loopEnd, int loopCrossfade) = ReadLoop(region, sampleBytes, sampleRate, samples.Length);
+            (string loopMode, int loopStart, int loopEnd, int loopCrossfade) = ReadLoop(region, sound.NativeRate, sampleRate, samples.Length);
             IntegerEnvelope? envelope = ReadEnvelope(region, sampleName, sampleRate, warnings);
             (int lfoFreqMilliHz, int lfoDepthCents, int lfoDelaySamples) = ReadLfo(region, sampleName, sampleRate, warnings);
             (IntegerEnvelope? filterEnvelope, int filterEnvelopeDepthCents) = ReadFilterEnvelope(region, sampleRate);
@@ -351,6 +464,13 @@ public static class SfzReader
                 Math.Clamp((Real(region, "pan") ?? 0) / 100, -1, 1), SfzVoice.Of(region.Opcodes, velCurve, warnings, region.Curves)));
         }
 
+        if (offKeyboard > 0)
+        {
+            string said = $"AMP5394: the note_offset or octave_offset in <control> moves the keys of {offKeyboard} <region>(s) outside 0-127; they are skipped.";
+            controlWarnings.Add(said);
+            warnings.Add(said);
+        }
+
         if (built.Count == 0)
         {
             throw new AmpleException("AMP5395", asDrumKit
@@ -370,7 +490,10 @@ public static class SfzReader
             }
         }
 
-        return new Result(new Instrument(built), [.. usedFiles.Select(kv => (kv.Key, kv.Value)).OrderBy(x => x.Item1, StringComparer.Ordinal)], warnings, chokeRules, maxOffTimeMs, stereo);
+        return new Result(new Instrument(built), [.. usedFiles.Select(kv => (kv.Key, kv.Value)).OrderBy(x => x.Item1, StringComparer.Ordinal)], warnings, chokeRules, maxOffTimeMs, stereo)
+        {
+            ControlWarnings = controlWarnings,
+        };
     }
 
     private static double? Real(SfzDocument.SfzRegion region, string opcode) =>
@@ -414,7 +537,7 @@ public static class SfzReader
     /// in the sample's own native frames; they are rescaled here to the build rate <see cref="SampleSet.ReadWav"/>
     /// already resampled the audio to, so a point from a 48 kHz file is still correct once AMPLE builds at 44.1 kHz.
     /// </summary>
-    private static (string LoopMode, int LoopStart, int LoopEnd, int LoopCrossfade) ReadLoop(SfzDocument.SfzRegion region, byte[] sampleBytes, int targetRate, int decodedLength)
+    private static (string LoopMode, int LoopStart, int LoopEnd, int LoopCrossfade) ReadLoop(SfzDocument.SfzRegion region, int nativeRate, int targetRate, int decodedLength)
     {
         string loopMode = region.Opcodes.GetValueOrDefault("loop_mode", "no_loop");
         if (loopMode is not ("loop_continuous" or "loop_sustain"))
@@ -422,7 +545,6 @@ public static class SfzReader
             return ("none", 0, 0, 0);
         }
 
-        int nativeRate = SampleSet.NativeRateOf(sampleBytes);
         double ratio = nativeRate > 0 ? (double)targetRate / nativeRate : 1.0;
         int Rescale(int nativeFrame) => Math.Clamp((int)Math.Round(nativeFrame * ratio, MidpointRounding.AwayFromZero), 0, decodedLength);
 
@@ -633,6 +755,19 @@ public static class SfzReader
         }
 
         return full;
+    }
+
+    private static bool IsThere(string rootDir, string boundary, bool projectJail, string relativeToRoot)
+    {
+        try
+        {
+            _ = Locate(rootDir, boundary, projectJail, relativeToRoot);
+            return true;
+        }
+        catch (AmpleException)
+        {
+            return false;   // not there, or a place it may not read
+        }
     }
 
     private static string AsText(byte[] bytes) => System.Text.Encoding.UTF8.GetString(bytes);

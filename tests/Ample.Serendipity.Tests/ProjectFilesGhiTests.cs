@@ -85,7 +85,9 @@ public sealed class ProjectFilesGhiTests : IDisposable
     [Theory]
     [InlineData("samples/kick.wav", true)]
     [InlineData("midi/a.mid", true)]
-    [InlineData("song.amplet", false)]
+    [InlineData("song.amplet", true)]
+    [InlineData("sequences/a.ampleseq", true)]
+    [InlineData("components/lead.amplec", true)]
     [InlineData(".ample/takes/x.wav", false)]
     [InlineData("./.ample/x.wav", false)]
     [InlineData("notes.txt.part", false)]
@@ -110,13 +112,11 @@ public sealed class ProjectFilesGhiTests : IDisposable
     public void A_file_change_shows_out_of_date_on_a_built_block_until_the_next_build()
     {
         BlockBuildStates states = new();
-        states.Start("text");
-        states.End([("k", "cached", null), ("s", "rendered", null)]);
+        states.Start("text").End([("k", "cached", null), ("s", "rendered", null)]);
         states.MarkFileChanged(["k"]);
         Assert.Equal(CardBuildKind.Stale, states.StateOf("k", "text").Kind);
         Assert.Equal(CardBuildKind.Done, states.StateOf("s", "text").Kind);
-        states.Start("text");
-        states.End([("k", "rendered", null)]);
+        states.Start("text").End([("k", "rendered", null)]);
         Assert.Equal(CardBuildKind.Done, states.StateOf("k", "text").Kind);
     }
 

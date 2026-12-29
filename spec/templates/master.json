@@ -86,7 +86,18 @@
         "off",
         "on"
       ],
-      "doc": "on (ample 2): the song runs on after its last bar until the sound stays below -90 dBFS for 0.3 s (at most 30 s more), so a reverb or a delay on the master bus dies out. off: the song ends at its last bar, as in ample 1 (migrating an ample 1 song writes it). Not with a slice."
+      "doc": "on (ample 2): the song runs on after its last bar until the sound stays below -90 dBFS for 0.3 s (at most 30 s more), so the release of the last notes and a reverb or a delay on the master bus die out. A block or a send with a placement of its own still ends where that ends: give it a bar more to let it ring. off: the song ends at its last bar, as in ample 1 (migrating an ample 1 song writes it). Not with a slice."
+    },
+    {
+      "name": "last-notes",
+      "type": "text",
+      "default": "ring",
+      "kind": "choice",
+      "options": [
+        "ring",
+        "ample-legacy-v0.3.2"
+      ],
+      "doc": "The end of an instrument that plays to the last bar of the song, with tail on. ring: its release sounds on into the tail (the default from ample 4). ample-legacy-v0.3.2: it stops at the last bar line, as in ample 3. A block with a placement or bars of its own stops where those end. A block without the line plays the reading of its song's version."
     }
   ],
   "innerGraph": "master",

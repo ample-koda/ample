@@ -1,6 +1,6 @@
 // The measured reverb `room { model nectar }` in the browser: twin of ReverbNectar.Wet (src/Ample.Audio/Engine/ReverbNectar.cs), sample for sample. Pre-delay, a
 // size-scaled onset with a negative first tap, four input diffusers, a feedback delay network of eight lines with a decay per band (the lows ring longer),
-// damping and colour inside the loop, a low cut and a high cut outside it. The law is plan/flp-import/reverb-nectar-spec.md. @ample:reverb-nectar
+// damping and colour inside the loop, a low cut and a high cut outside it. A measured law. @ample:reverb-nectar
 import { exp10, log, pow, sinCos, tan, roundEven } from './engine-math.mjs';
 
 const N = 8, LOG10_E = 0.4342944819032518;

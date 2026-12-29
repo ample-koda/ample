@@ -29,7 +29,7 @@ async function peakAtStart(page: Page, block: string, ms: number, from = 0): Pro
     const take = store.S.build?.takes?.[block];
     const { api } = await import('/app/api.js');
     const id = (await api.get(`/api/takes/${encodeURIComponent(take)}`)).audioDataId;
-    const b = new Uint8Array(await (await fetch(`/api/data/${id}`)).arrayBuffer());
+    const b = new Uint8Array(await (await (await import('/app/sound-source.js')).readSound(`/api/data/${id}`)).arrayBuffer());
     const v = new DataView(b.buffer);
     let at = 12; while (at + 8 < b.length && String.fromCharCode(...b.slice(at, at + 4)) !== 'data') at += 8 + v.getUint32(at + 4, true);
     const channels = v.getUint16(22, true), rate = v.getUint32(24, true);
@@ -128,7 +128,7 @@ async function risingCrossings(page: Page, block: string): Promise<number> {
     const take = store.S.build?.takes?.[block];
     const { api } = await import('/app/api.js');
     const id = (await api.get(`/api/takes/${encodeURIComponent(take)}`)).audioDataId;
-    const b = new Uint8Array(await (await fetch(`/api/data/${id}`)).arrayBuffer());
+    const b = new Uint8Array(await (await (await import('/app/sound-source.js')).readSound(`/api/data/${id}`)).arrayBuffer());
     const v = new DataView(b.buffer);
     let at = 12; while (at + 8 < b.length && String.fromCharCode(...b.slice(at, at + 4)) !== 'data') at += 8 + v.getUint32(at + 4, true);
     const channels = v.getUint16(22, true), rate = v.getUint32(24, true);
@@ -190,7 +190,7 @@ test('the master slice cuts a part of the song out: only those bars come out, st
     const take = store.S.build?.takes?.[b];
     const { api } = await import('/app/api.js');
     const id = (await api.get(`/api/takes/${encodeURIComponent(take)}`)).audioDataId;
-    const bytes = new Uint8Array(await (await fetch(`/api/data/${id}`)).arrayBuffer());
+    const bytes = new Uint8Array(await (await (await import('/app/sound-source.js')).readSound(`/api/data/${id}`)).arrayBuffer());
     const v = new DataView(bytes.buffer);
     let at = 12; while (at + 8 < bytes.length && String.fromCharCode(...bytes.slice(at, at + 4)) !== 'data') at += 8 + v.getUint32(at + 4, true);
     return { seconds: v.getUint32(at + 4, true) / v.getUint32(28, true) };

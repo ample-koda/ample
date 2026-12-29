@@ -220,7 +220,7 @@ public static class HighlightTable
     /// <summary>Words that start a line of the view.</summary>
     public static readonly HashSet<string> ViewWords = new(StringComparer.Ordinal)
     {
-        "group", "label", "line", "member", "order", "pin", "section", "size", "title", "x", "y",
+        "group", "label", "line", "marker", "member", "order", "pin", "section", "size", "title", "x", "y",
     };
 
     /// <summary>Parameters and sections that hold drum grids.</summary>

@@ -52,8 +52,8 @@ test('applying exact timing edits the song source and a context menu exposes tim
   await page.locator('#dlg-btns button', { hasText: 'Keep block scope' }).click({ timeout: 3000 }).catch(() => {});   // the clip got shorter than the configured bars
   await expect.poll(async () => (await state(page)).text).toContain('at 3 for 4 as verse');
   await page.locator('#arr .bar[data-block="piano"]').first().click({ button: 'right' });
-  await expect(page.locator('#menu')).toContainText('Edit timing');
-  await expect(page.locator('#menu')).toContainText('Show in the source editor');
+  await expect(page.locator('#menu')).toContainText('Timing');
+  await expect(page.locator('#menu')).toContainText('Show in Source');
 });
 
 test('dragging a part moves its source placement', async ({ page }) => {

@@ -39,25 +39,20 @@ public sealed class LiveTwinIgnoredOptionsTests
     [InlineData("model=diode;type=bandpass;cutoff=500 Hz")]
     [InlineData("model=clean;type=formant;vowel=2.5;resonance=50 %")]
     [InlineData("model=clean;type=peak;cutoff=1000 Hz;gain=6 dB;resonance=30 %")]
-    public async Task A_filter_2_0_has_no_1x_twin_and_says_why(string settings)
+    public async Task A_filter_2_0_is_live_as_the_build_makes_it(string settings)
     {
         BlockNode block = Block("filter", settings);
         short[] input = Signal(Rate);
         short[] built = await Build(block, input);
-        IStreamingEffect? twin = StreamingEffects.Create("filter", Reader(block, "filter"), Rate, 1);
-        if (twin is not null && twin.Exact)
-        {
-            int[] live = [.. input.Select(v => (int)v)];
-            twin.Process(live, live.Length);
-            Assert.Equal(built, live.Select(v => (short)Math.Clamp(v, short.MinValue, short.MaxValue)).ToArray());   // an exact twin must be the build
-        }
-
-        Assert.Null(twin);
-        Assert.Null(StreamingEffects.Create("filter", Reader(block, "filter"), Rate, 1, approximate: true));
-        Assert.Contains("model", StreamingEffects.TakeReason("filter", Reader(block, "filter")), StringComparison.Ordinal);
+        IStreamingEffect twin = StreamingEffects.Create("filter", Reader(block, "filter"), Rate, 1)!;
+        Assert.True(twin.Exact);
+        int[] live = [.. input.Select(v => (int)v)];
+        twin.Process(live, live.Length);
+        Assert.Equal(built, live.Select(v => (short)Math.Clamp(v, short.MinValue, short.MaxValue)).ToArray());   // an exact twin must be the build
+        Assert.Null(StreamingEffects.TakeReason("filter", Reader(block, "filter")));
         TwinFact fact = new StreamingBlockFacts(Rate).TwinOf(block, EngineRig.Spec.Templates["filter"])!;
-        Assert.False(fact.Exists);
-        Assert.NotNull(fact.Why);
+        Assert.True(fact.Exists);
+        Assert.True(fact.Exact);
     }
 
     [Fact]

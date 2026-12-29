@@ -11,9 +11,23 @@
     <UseSharedCompilation>false</UseSharedCompilation>
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
     <IsPackable>false</IsPackable>
-    <Version>0.3.0</Version>
+    <Version>0.4.0</Version>
     <SourceRevisionId Condition="'$(SourceRevisionId)' == ''">unknown</SourceRevisionId>
     <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
+  </PropertyGroup>
+  <!-- "Debug (Fast)" in Visual Studio: for trying things out. The checks of a pull request run in Debug and Release, which stay as they are. -->
+  <PropertyGroup>
+    <Configurations>Debug;Release;DebugFast</Configurations>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(Configuration)' == 'DebugFast'">
+    <DefineConstants>$(DefineConstants);DEBUG</DefineConstants>
+    <DebugSymbols>true</DebugSymbols>
+    <Optimize>false</Optimize>
+    <RunAnalyzers>false</RunAnalyzers>
+    <EnforceCodeStyleInBuild>false</EnforceCodeStyleInBuild>
+    <TreatWarningsAsErrors>false</TreatWarningsAsErrors>
+    <GenerateDocumentationFile>false</GenerateDocumentationFile>
+    <UseSharedCompilation>true</UseSharedCompilation>
   </PropertyGroup>
   <ItemGroup>
     <AssemblyMetadata Include="Commit" Value="$(SourceRevisionId)" />

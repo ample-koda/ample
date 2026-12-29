@@ -17,8 +17,14 @@ public static class SpecMarker
     /// <summary>The version of the marker format.</summary>
     public const int FormatVersion = 1;
 
-    /// <summary>The language definition version (spec/version.json) this program is built for; a test keeps it equal to the committed file.</summary>
-    public const string ExpectedSpecVersion = "1.1";
+    /// <summary>Counts the additions to the language definition since its `ample N`; back to 0 with a new N.</summary>
+    public const int SpecAdditions = 0;
+
+    /// <summary>
+    /// The language definition version (spec/version.json) this program is built for: the `ample N` it writes, and the additions since. A test keeps it equal to the committed file.
+    /// </summary>
+    public static string ExpectedSpecVersion { get; } = string.Create(
+        System.Globalization.CultureInfo.InvariantCulture, $"{Ample.Language.AmpleVersions.Current}.{SpecAdditions}");
 
     /// <summary>The hex SHA-256 of a file with CRLF read as LF.</summary>
     public static string HashOf(string file)

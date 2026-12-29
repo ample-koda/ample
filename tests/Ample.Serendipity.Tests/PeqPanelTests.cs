@@ -72,6 +72,7 @@ public sealed class PeqPanelTests
                     Peq = patch,
                 };
                 EffectPlot plot = Descendants<EffectPlot>(EffectPanels.Build(context)!).Single();
+                Action<string, string> show = context.Show!;   // of this panel: the next line makes another one
                 Assert.Equal(8, plot.Handles.Count);
                 Assert.Contains(Descendants<TextBlock>(EffectPanels.Build(context)!), n => n.Text.Contains("43 filter redesigns per second", StringComparison.Ordinal));
                 PlotHandle seven = plot.Handles.Single(h => h.Name == "Band 7");
@@ -82,6 +83,10 @@ public sealed class PeqPanelTests
                 two.Nudge(0, 2);
                 two.Commit();
                 Assert.Equal("band2_gain", writes[1][1].Name);
+                double before = seven.At().X;
+                show("band7.hz", "9000 Hz");   // turned in the list: the curve and its handle follow, and nothing is written
+                Assert.True(seven.At().X > before);
+                Assert.Equal(2, writes.Count);
             }
         }
     }

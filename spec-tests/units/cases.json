@@ -147,6 +147,30 @@
   },
   {
    "kind": "curve",
+   "value": "auto(1:25%, 3:80 %)",
+   "unit": "%",
+   "expected": "auto(1:25, 3:80)"
+  },
+  {
+   "kind": "curve",
+   "value": "auto(1:25 % exp 40, 3:80)",
+   "unit": "%",
+   "expected": "auto(1:25 exp 40, 3:80)"
+  },
+  {
+   "kind": "curve",
+   "value": "auto(1:1 kHz hold, 3:200 Hz)",
+   "unit": "Hz",
+   "expected": "auto(1:1000 hold, 3:200)"
+  },
+  {
+   "kind": "curve",
+   "value": "auto(1:25 %, 3:80)",
+   "unit": "Hz",
+   "expected": "auto(1:25 %, 3:80)"
+  },
+  {
+   "kind": "curve",
    "value": "auto(1:250 ms, 4:1 s)",
    "unit": "ms",
    "expected": "auto(1:250, 4:1000)"

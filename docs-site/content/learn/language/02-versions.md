@@ -5,7 +5,7 @@ lead: A song says which AMPLE it was written for, and a newer AMPLE builds an ol
 ---
 ## The language version
 
-The `ample 1` on the composition line is the language version the song was written for. It is optional. When AMPLE is newer, the song still builds as it was written, and the text only changes when you ask it to (`ample migrate`), with a preview of what will change.
+The `ample 4` on the composition line is the language version the song was written for. Every song has one: a song without it is the error `AMP1118`. When AMPLE is newer, the song still builds as it was written, and the text only changes when you ask it to (`ample migrate`), with a preview of what will change.
 
 ## What a version number promises
 
@@ -14,7 +14,7 @@ The `ample 1` on the composition line is the language version the song was writt
 - A **major** version may break compatibility and comes with a migration note.
 - Before the specification is settled, a minor version may break; every break has a migration note.
 
-The specification is at version 1.0 with the status **provisional**. When it becomes settled, a song that is valid in 1.x stays valid in every later 1.y and builds to the same sound; a feature that is retired keeps working with a warning for at least one minor version.
+The specification is at version 4.0 with the status **provisional**; its first number is the `ample N` of the songs. When it becomes settled, a song that is valid in 4.x stays valid in every later 4.y and builds to the same sound; a feature that is retired keeps working with a warning for at least one minor version.
 
 ## Blocks have versions too
 

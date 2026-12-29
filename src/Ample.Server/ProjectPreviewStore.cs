@@ -84,7 +84,7 @@ internal sealed class ProjectPreviewStore
                 return null;
             }
 
-            JsonNode? node = JsonNode.Parse(File.ReadAllText(file));
+            JsonNode? node = Ample.Core.Abstractions.StrictJson.Parse(File.ReadAllText(file));
             if (node is not JsonObject o || (int?)o["v"] != Version || (string?)o["path"] != relative || (string?)o["kind"] != kind || o["value"] is null)
             {
                 return null;
@@ -138,7 +138,7 @@ internal sealed class ProjectPreviewStore
             foreach (string file in Directory.EnumerateFiles(folder, "*.json").Take(5000))
             {
                 string? path = null;
-                try { path = (string?)JsonNode.Parse(File.ReadAllText(file))?["path"]; }
+                try { path = (string?)Ample.Core.Abstractions.StrictJson.Parse(File.ReadAllText(file))?["path"]; }
                 catch (Exception ex) when (ex is IOException or JsonException) { /* an unreadable entry goes too */ }
                 if (path is null || !File.Exists(Path.Combine(root, path.Replace('/', Path.DirectorySeparatorChar))))
                 {

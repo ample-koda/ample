@@ -14,7 +14,7 @@ public sealed class MelodyTwin : TwinAdapter
         ["midiOf"] = a => MelodyText.MidiOf(a.Word("name")),
         ["nameOf"] = a => MelodyText.NameOf(a.Whole("midi")),
         ["number"] = a => MelodyText.Short(a.Num("n")),
-        ["parseMelody"] = a => Read(MelodyText.ParseMelody(a.Text("text"))),
+        ["parseMelody"] = a => Read(a["ample"] is null ? MelodyText.ParseMelody(a.Text("text")) : MelodyText.ParseMelody(a.Text("text"), a.Whole("ample"))),
         ["effectiveVelocity"] = a => MelodyText.EffectiveVelocity(Note(a["note"]!), Marks(a)),
         ["writeMelody"] = a => MelodyText.Melody(a.Items("notes", Note), Marks(a), a.Num("trailingRest")),
         ["overlaps"] = a => a.Items("notes", Note) is var n && MelodyText.Overlaps(n, a.Num("at"), a.Num("len"), Except(n, a)),

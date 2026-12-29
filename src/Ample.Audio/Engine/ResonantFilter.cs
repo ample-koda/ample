@@ -78,8 +78,8 @@ internal static class ResonantFilter
             if (resonances is not null) k = c.K(resonances[i]);
             (double a1, double a2, double a3) = c.At(cutoffs[i], k);
             double v3 = x[i] - ic2, v1 = (a1 * ic1) + (a2 * v3), v2 = ic2 + (a2 * ic1) + (a3 * v3);
-            ic1 = (2 * v1) - ic1;
-            ic2 = (2 * v2) - ic2;
+            ic1 = Vanishing.Settled((2 * v1) - ic1);
+            ic2 = Vanishing.Settled((2 * v2) - ic2);
             double o = shape switch { HighPass => x[i] - (k * v1) - v2, BandPass => k * v1, Notch => x[i] - (k * v1), _ => v2 };
             y[i] = (int)Math.Clamp(Math.Round(o), int.MinValue / 2, int.MaxValue / 2);
         }
@@ -114,8 +114,8 @@ internal static class ResonantFilter
             if (resonances is not null) k = c.K(resonances[i]);
             (double a1, double a2, double a3) = c.At(cutoffs[i], k);
             double v3 = x[i] - ic2, v1 = (a1 * ic1) + (a2 * v3), v2 = ic2 + (a2 * ic1) + (a3 * v3);
-            ic1 = (2 * v1) - ic1;
-            ic2 = (2 * v2) - ic2;
+            ic1 = Vanishing.Settled((2 * v1) - ic1);
+            ic2 = Vanishing.Settled((2 * v2) - ic2);
             y[i] = shape switch { HighPass => x[i] - (k * v1) - v2, BandPass => k * v1, Notch => x[i] - (k * v1), _ => v2 };
         }
 

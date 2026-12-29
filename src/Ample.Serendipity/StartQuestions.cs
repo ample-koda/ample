@@ -45,16 +45,37 @@ internal static class StartQuestions
         window.Dispatcher.BeginInvoke(() => Bring(window), DispatcherPriority.Loaded);
     }
 
+    /// <summary>
+    /// For the question that comes the moment the window of the start is gone: the main window is seen by then, but the program lost the front with the start window, so the
+    /// question would open behind another program without a button. It gets a button, the middle of the screen and the front.
+    /// </summary>
+    /// <param name="window">The question; call it when the window is shown (ContentRendered).</param>
+    internal static void BringToFront(Window window)
+    {
+        ArgumentNullException.ThrowIfNull(window);
+        if (!window.IsVisible) return;
+        Place(window);
+        // Windows gives the front to a window that is topmost for a moment; Activate alone is refused when another program has it
+        window.Topmost = true;
+        window.Activate();
+        window.Topmost = false;
+    }
+
     private static void Bring(Window window)
     {
         if (mainIsSeen is not { } seen || seen() || !ComponentDispatcher.IsThreadModal || !window.IsVisible) return;
         // ShowDialog disables every other window of the thread: only the enabled one waits
         if (!IsWindowEnabled(new WindowInteropHelper(window).Handle)) return;
+        Place(window);
+        window.Activate();
+    }
+
+    private static void Place(Window window)
+    {
         window.ShowInTaskbar = true;
         Rect area = SystemParameters.WorkArea;
         window.Left = area.Left + Math.Max(0, (area.Width - window.ActualWidth) / 2);
         window.Top = area.Top + Math.Max(0, (area.Height - window.ActualHeight) / 2);
-        window.Activate();
     }
 
     [DllImport("user32.dll")]

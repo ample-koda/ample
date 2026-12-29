@@ -38,6 +38,40 @@ public sealed class AuthServiceTests : IDisposable
     }
 
     [Fact]
+    public void A_changed_password_counts_at_once_and_ends_the_sessions_of_before()
+    {
+        AuthService.SetPassword(home, "koda", "the-old-password");
+        AuthService auth = AuthService.Load(home)!;
+        string before = auth.TryLogin("c1", "koda", "the-old-password", out _)!;
+        Assert.True(auth.IsSession(before));
+
+        AuthService.SetPassword(home, "koda", "a-new-password-of-another-length");
+        File.SetLastWriteTimeUtc(AuthService.FilePath(home), DateTime.UtcNow.AddSeconds(5));   // a clock with coarse steps gives both files one time
+        Assert.False(auth.IsSession(before));
+        Assert.Null(auth.TryLogin("c1", "koda", "the-old-password", out _));
+        string after = auth.TryLogin("c1", "koda", "a-new-password-of-another-length", out _)!;
+        Assert.True(auth.IsSession(after));
+        Assert.False(auth.IsSession(before));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void A_password_file_that_is_gone_or_damaged_lets_nobody_in(bool damaged)
+    {
+        AuthService.SetPassword(home, "koda", "a-long-password");
+        AuthService auth = AuthService.Load(home)!;
+        string token = auth.TryLogin("c1", "koda", "a-long-password", out _)!;
+        if (damaged) File.WriteAllText(AuthService.FilePath(home), "{");
+        else File.Delete(AuthService.FilePath(home));
+        Assert.False(auth.IsSession(token));
+        Assert.Null(auth.TryLogin("c1", "koda", "a-long-password", out _));
+        AuthService.SetPassword(home, "koda", "a-long-password");
+        Assert.NotNull(auth.TryLogin("c1", "koda", "a-long-password", out _));
+        Assert.False(auth.IsSession(token));
+    }
+
+    [Fact]
     public void Wrong_credentials_fail_and_five_failures_lock_the_caller_out()
     {
         AuthService.SetPassword(home, "koda", "a-long-password");
@@ -48,5 +82,21 @@ public sealed class AuthServiceTests : IDisposable
         Assert.Null(auth.TryLogin("c1", "koda", "a-long-password", out bool locked));
         Assert.True(locked);
         Assert.NotNull(auth.TryLogin("c2", "koda", "a-long-password", out _));
+    }
+
+    [Fact]
+    public void Guesses_from_a_fresh_address_each_time_are_stopped_in_total()
+    {
+        AuthService.SetPassword(home, "koda", "a-long-password");
+        AuthService auth = AuthService.Load(home)!;
+        for (int i = 0; i < AuthService.MaxAttemptsInTotal; i++)
+        {
+            Assert.Null(auth.TryLogin("198.51.100." + i, "koda", "wrong-password-" + i, out bool each));
+            Assert.False(each);
+        }
+
+        // every address is new, yet the total is spent: even the right password waits
+        Assert.Null(auth.TryLogin("198.51.100.250", "koda", "a-long-password", out bool locked));
+        Assert.True(locked);
     }
 }

@@ -229,6 +229,28 @@ public static partial class LaunchkeyProtocol
     /// <returns>The message.</returns>
     public static byte[] AskKnobMode() => [0xB7, 0x1E, 0x00];
 
+    // The scales as the device lists them (user guide of the Mini 37, version 3, p34), with the names of the language. The guides print no numbers: they are the places in that list
+    private static readonly string?[] DeviceScales =
+    [
+        "major", "minor", "dorian", "mixolydian", "lydian", "phrygian", "locrian", "whole-tone", "diminished-hw", "diminished-wh", "blues", "pentatonic-minor", "pentatonic-major",
+        "harmonic-minor", null, null, null, "melodic-minor",
+    ];
+
+    /// <summary>The number of a scale on the device, or null for one that it does not have.</summary>
+    /// <param name="id">The scale as the song text has it.</param>
+    /// <returns>The number.</returns>
+    public static int? ScaleNumber(string id) => Array.IndexOf(DeviceScales, id) is >= 0 and int at ? at : null;
+
+    /// <summary>The root of the scale of the keys (feature controls, p21). It does not turn the scale on: that is the button of the person.</summary>
+    /// <param name="root">The root, 0 for C.</param>
+    /// <returns>The message.</returns>
+    public static byte[] ScaleRoot(int root) => [0xB6, 0x3D, (byte)Math.Clamp(root, 0, 11)];
+
+    /// <summary>The scale of the keys (feature controls, p21).</summary>
+    /// <param name="number">A number of <see cref="ScaleNumber"/>.</param>
+    /// <returns>The message.</returns>
+    public static byte[] ScaleType(int number) => [0xB6, 0x3E, Byte(number)];
+
     /// <summary>The light of a pad in DAW mode (p11, p14).</summary>
     /// <param name="index">The pad, 0 to 15 from the top left.</param>
     /// <param name="colour">The palette number; 0 is off.</param>

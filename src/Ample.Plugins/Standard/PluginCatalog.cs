@@ -66,9 +66,10 @@ public static class PluginCatalog
     /// <summary>The plugin of a block, with the host the block gets (a VST3 plugin in an older song keeps the old one), or null.</summary>
     /// <param name="block">The block.</param>
     /// <param name="songVersion">The version of the song.</param>
+    /// <param name="projectRoot">The project: with two versions of the plugin here, the one that made its takes.</param>
     /// <returns>The plugin.</returns>
-    public static InstalledPlugin? Find(BlockNode block, int songVersion) =>
-        Find(StandardHost.Value(block, "plugin"), StandardHost.Value(block, "version"))?.With(Vst3Host.IsLegacy(block, songVersion));
+    public static InstalledPlugin? Find(BlockNode block, int songVersion, string? projectRoot = null) =>
+        PluginPick.For(Plugins, block, projectRoot ?? string.Empty, Vst3Host.IsLegacy(block, songVersion)).Plugin;
 
     /// <summary>What the block of a plugin accepts, for the checks of the language.</summary>
     /// <param name="id">The plugin.</param>

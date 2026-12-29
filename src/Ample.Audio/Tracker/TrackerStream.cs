@@ -45,7 +45,7 @@ internal sealed class TrackerStream : IRetunableInstrument, IFloatInstrument, IT
     public bool GivesFloat => floats;
 
     /// <inheritdoc/>
-    public TrackerPlan Plan => reader.Tiles.Prepared.Plan;
+    public TrackerPlan Plan => reader.Tiles.Prepared.PlanAt(reader.Position);
 
     /// <inheritdoc/>
     public TrackerPlaces Places => reader.Tiles.Prepared.Places;

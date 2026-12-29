@@ -162,7 +162,6 @@ internal static class ProjectSettingsApi
         AiAssistantSettings ai = old.Ai with
         {
             ExposeTakebankCache = b.TryGetProperty("exposeTakebankCache", out JsonElement exposeCache) ? exposeCache.GetBoolean() : old.Ai.ExposeTakebankCache,
-            WebWithoutApproval = b.TryGetProperty("webWithoutApproval", out JsonElement webFree) ? webFree.ValueKind == JsonValueKind.True : old.Ai.WebWithoutApproval,
         };
         int? parallelism = old.BuildParallelism;
         if (b.TryGetProperty("buildParallelism", out JsonElement parallelismJson))
@@ -206,8 +205,36 @@ internal static class ProjectSettingsApi
             workflow = workflowJson.ValueKind == JsonValueKind.Null ? null : workflowJson.GetString();
         }
 
+        string manyLines = old.ManyLines;
+        if (b.TryGetProperty("manyLines", out JsonElement manyJson))
+        {
+            // how the Playlist and the mixer show a song with many lines
+            if (manyJson.ValueKind != JsonValueKind.String || !ProjectManyLines.All.Contains(manyJson.GetString()!)) throw new AmpleException("AMP5285", "Many lines is auto, open or sounding.");
+            manyLines = manyJson.GetString()!;
+        }
+
+        string blockWaves = old.BlockWaves;
+        if (b.TryGetProperty("blockWaves", out JsonElement wavesJson))
+        {
+            if (wavesJson.ValueKind != JsonValueKind.String || !ProjectBlockWaves.All.Contains(wavesJson.GetString()!))
+                throw new AmpleException("AMP5285", "Block waves is " + string.Join(", ", ProjectBlockWaves.All) + ".");
+            blockWaves = wavesJson.GetString()!;
+        }
+
+        int manyFrom = old.ManyLinesFrom;
+        if (b.TryGetProperty("manyLinesFrom", out JsonElement fromJson))
+        {
+            if (fromJson.ValueKind != JsonValueKind.Number || !fromJson.TryGetInt32(out manyFrom) || manyFrom is < ProjectManyLines.LeastFrom or > ProjectManyLines.MostFrom)
+            {
+                throw new AmpleException("AMP5285", $"Many lines begins at {ProjectManyLines.LeastFrom} to {ProjectManyLines.MostFrom} lines.");
+            }
+        }
+
         ProjectSettings next = old with
         {
+            ManyLines = manyLines,
+            ManyLinesFrom = manyFrom,
+            BlockWaves = blockWaves,
             Workflow = workflow,
             SafePluginMode = safePlugins,
             BuildParallelism = parallelism,
@@ -221,6 +248,11 @@ internal static class ProjectSettingsApi
             Ai = ai,
         };
         await s.Bus.ExecuteAsync(new SetSettingsCommand(next, old), c.RequestAborted);
+        if (b.TryGetProperty("webWithoutApproval", out JsonElement webFree))
+        {
+            ProjectAccessStore.Update(s.Root, r => r with { WebWithoutApproval = webFree.ValueKind == JsonValueKind.True });
+        }
+
         return Ok(new { saved = true });
     }
 
@@ -245,7 +277,7 @@ internal static class ProjectSettingsApi
         string text = b.GetRawText();
         if (text.Length > 262144) throw new AmpleException("AMP5243", "The Studio state is larger than 256 KB.");
         string file = Path.Combine(s.Root, ProjectLayout.AmpleFolder, "ui-state.json");
-        await File.WriteAllTextAsync(file, text, c.RequestAborted).ConfigureAwait(false);
+        PrivateFile.ReplaceText(s.Root, file, text);   // a link in its place is replaced, not followed (finding 221)
         return Ok(new { saved = true });
     }
 
@@ -288,9 +320,12 @@ internal static class ProjectSettingsApi
             buildParallelism = m.Settings.BuildParallelism,
             parallelismLimit = Ample.Engine.Engine.BuildParallelism.ServerLimit,
             cores = Ample.Engine.Engine.BuildParallelism.Cores,
-            ai = m.Settings.Ai,
+            ai = AiProjectSettings.Of(m.Settings.Ai, s.Root),
             safePluginMode = m.Settings.SafePluginMode,
             workflow = m.Settings.Workflow,
+            manyLines = m.Settings.ManyLines,
+            manyLinesFrom = m.Settings.ManyLinesFrom,
+            blockWaves = m.Settings.BlockWaves,
             language = new   // the layers a parse of a song of this project reads, for a Studio that has only a mirror of the project
             {
                 capabilities = m.Settings.Capabilities,

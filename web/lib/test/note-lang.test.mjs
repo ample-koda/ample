@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { evaluate, helperTableFrom, parseDeclaration } from '../note-pipeline.mjs';
-import { limitsFrom } from '../note-lang.mjs';
+import { limitsFrom, MAX_CONSTANT_DEPTH } from '../note-lang.mjs';
 
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
 const corpus = JSON.parse(fs.readFileSync(path.join(root, 'spec-tests', 'note-lang', 'core.json'), 'utf8'));
@@ -18,7 +18,7 @@ const run = (c, expr) => {
   const clock = new Date(c.clock ?? corpus.defaults.clock);
   const sources = { theme: { events: evaluate(theme).value.events, span: 4 * 1_000_000 } };
   const assertions = !!c.assertions;
-  return evaluate(expr, { sources, tempo: corpus.defaults.tempo, helpers: table, clock: () => clock, assertions,
+  return evaluate(expr, { sources, tempo: corpus.defaults.tempo, helpers: table, clock: () => clock, assertions, beatsPerBar: c.beatsPerBar, version: c.version,
     capabilities: c.denied || c.envAllow ? { allowed: (name) => !(name in (c.denied ?? {})),
       why: (name) => (c.denied ?? {})[name],
       allowLists: () => (c.envAllow ? [c.envAllow] : []),
@@ -35,11 +35,15 @@ for (const c of corpus.cases) {
     assert.deepEqual(result.warnings.map((w) => w.id), c.jsWarnings ?? c.warnings ?? [], c.id + ': warnings');
     if ((c.errors ?? []).length) { assert.equal(result.notes, null); return; }
     if (c.sameAs !== undefined) {
-      const plain = evaluate(fill(c.sameAs), { sources: { theme: { events: evaluate(theme).value.events, span: 4 * 1_000_000 } }, tempo: corpus.defaults.tempo });
+      const plain = evaluate(fill(c.sameAs), {
+        sources: { theme: { events: evaluate(theme).value.events, span: 4 * 1_000_000 } }, tempo: corpus.defaults.tempo, beatsPerBar: c.beatsPerBar, version: c.version,
+      });
       assert.deepEqual(plain.errors, [], c.id + ': the plain expression is fine');
       assert.equal(result.notes, plain.notes, c.id + ': notes');
       assert.equal(result.span, plain.span, c.id + ': span');
     }
+    if (c.notes !== undefined) assert.equal(result.notes, c.notes, c.id + ': the exact notes');
+    if (c.span !== undefined) assert.equal(result.span, c.span * 1_000_000, c.id + ': the exact span');
     if (c.count !== undefined) assert.equal(result.notes.split(' ').length, c.count, c.id + ': note count');
     if (c.dynamic !== undefined) assert.equal(result.dynamic, c.dynamic, c.id + ': dynamic');
     if (c.tainted !== undefined) assert.equal(result.tainted, c.tainted, c.id + ': tainted');
@@ -149,6 +153,18 @@ const deepRecursion = (nesting, depth) => {
 };
 const runDeep = (table) => evaluate(`${theme} |> transpose(rec(${theme}, 0) % 12)`, {
   tempo: corpus.defaults.tempo, helpers: table, clock: () => new Date(0), limits: { ...limitsFrom({}), stackDepth: 256 },
+});
+
+// The twin of ReadingLimitsTests.Constants_that_read_each_other_in_a_row_have_a_counted_limit: a count, not how much stack the engine happens to use.
+test('constants that read each other in a row have a counted limit', () => {
+  const row = (count) => evaluate(`${theme} |> transpose(k0)`, {
+    tempo: corpus.defaults.tempo, limits: limitsFrom({}),
+    helpers: helperTableFrom(Array.from({ length: count }, (_, i) => ({ text: i < count - 1 ? `let k${i} = k${i + 1}` : `let k${i} = 1st`, line: i }))),
+  });
+  assert.deepEqual(row(MAX_CONSTANT_DEPTH).errors, []);
+  const { errors } = row(MAX_CONSTANT_DEPTH + 1);
+  assert.deepEqual(errors.map((e) => e.id), ['stack-depth']);
+  assert.match(errors[0].message, /^More than 1000 constants/);
 });
 
 test('running out of the real stack is a stack-depth error, not a thrown RangeError', () => {

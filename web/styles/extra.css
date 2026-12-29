@@ -84,7 +84,6 @@ button[data-later]:disabled{opacity:.4}
 .seqc.beyond{opacity:.25;cursor:not-allowed}
 .seqlanerow{margin-top:-1px}.seqlane{grid-column:2 / span 16;display:grid;grid-template-columns:repeat(16,minmax(0,1fr));column-gap:1px;height:26px;cursor:ns-resize;touch-action:none}
 .seqv{position:relative;display:block;background:var(--bg);border:1px solid var(--line);border-radius:2px;overflow:hidden}.seqv i{position:absolute;left:0;right:0;bottom:0;background:var(--acc);opacity:.8}.seqv.beyond{opacity:.3}
-#menu .sub{color:inherit}#menu .back{color:var(--dim)}
 /* files dragged over the code editor: the places where they fit (plan project-panel PP04) */
 #se-drop{position:absolute;inset:0;pointer-events:none;z-index:2;overflow:hidden}
 #se-drop .dt{position:absolute;left:0;right:0}
@@ -309,12 +308,6 @@ dialog.automation-dialog #dlg-b:empty{display:none}
 .sqruler{cursor:col-resize}
 .sqsecloop{position:absolute;top:2px;width:22px;height:20px;padding:0;border:0;border-radius:4px;background:rgba(0,0,0,.25);color:#fff;font-size:13px;line-height:20px}
 
-#menu .sub{position:relative}
-#menu>div:not(.flyout),#menu .flyout>div{padding:7px 10px;min-height:30px;box-sizing:border-box}#menu .menu-item-with-icon{display:flex;align-items:center;gap:10px}#menu .menu-item-with-icon .project-item-icon,#menu .menu-icon{width:17px;height:17px;flex:none}#menu .menu-icon{opacity:.82}#menu hr{margin:6px 0}
-#menu .flyout{display:none;position:absolute;left:100%;top:-5px;margin-left:-2px;min-width:210px;overflow:visible;padding:4px;background:var(--panel);border:1px solid var(--line);border-radius:8px;box-shadow:var(--shadow-2);z-index:2;cursor:default}
-#menu .flyout.left{left:auto;right:100%;margin-left:0;margin-right:-2px}
-#menu .sub:hover>.flyout,#menu .sub.open>.flyout{display:block}
-#menu .flyout:hover{background:var(--panel)}
 
 dialog.ask-dialog{width:min(380px,calc(100vw - 32px));box-sizing:border-box;padding:16px}dialog.ask-dialog form{margin:0}dialog.ask-dialog h3{margin:0 0 9px;font-size:15px}dialog.ask-dialog p{margin:0 0 12px;line-height:1.4}dialog.ask-dialog #dlg-extra{display:flex;flex-direction:column;align-items:stretch;gap:8px;margin:0 0 12px}dialog.ask-dialog #dlg-extra input:not([type=checkbox]):not([type=radio]){width:100%;min-width:0;box-sizing:border-box}dialog.ask-dialog #dlg-btns{justify-content:flex-end;gap:8px;margin:0}
 dialog.ask-dialog.multiline-parameter-dialog{width:min(760px,calc(100vw - 32px));max-width:calc(100vw - 32px);max-height:calc(100vh - 32px)}dialog.ask-dialog.multiline-parameter-dialog #dlg-extra{min-width:0}dialog.ask-dialog.multiline-parameter-dialog textarea.parameter-modal-editor{display:block;width:100%;height:min(55vh,560px);min-height:min(320px,45vh);min-width:0;resize:vertical;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere}
@@ -425,6 +418,11 @@ dialog.volume-dialog h3{margin:0 0 8px;font-size:13px}
 .tx-pre{white-space:pre-wrap;word-break:break-word;font:11px/1.45 ui-monospace,Consolas,monospace;background:var(--bg);padding:10px;border-radius:6px;margin:0}
 .tx-badges{display:flex;gap:6px;margin:0 0 4px}
 .tx-master{margin:6px 0 12px;padding:8px 12px;background:var(--panel2);border-radius:8px}.tx-master audio{display:block;width:100%;margin:6px 0}.tx-master small{color:var(--dim)}
+.tx-change{margin:4px 0;font-size:12px}.tx-change summary{cursor:pointer}
+.tx-line{display:grid;grid-template-columns:44px minmax(0,1fr);gap:0 10px;font:11px/1.45 ui-monospace,Consolas,monospace;margin:4px 0;word-break:break-word}
+.tx-line span{grid-row:1/3;color:var(--dim);text-align:right}.tx-line del{color:var(--dim)}.tx-line ins{text-decoration:none}
+.tx-line del::before{content:"- "}.tx-line ins::before{content:"+ "}
+#tx-samples-folder{width:100%;box-sizing:border-box}
 .tx-diffs{list-style:none;padding:0;margin:4px 0}.tx-diffs li{display:grid;grid-template-columns:auto 1fr;gap:2px 10px;margin:6px 0;font-size:12px}.tx-diffs small{grid-column:2;color:var(--dim)}
 .tx-mark{font-size:10px;padding:0 6px;border-radius:7px;margin-left:4px;background:color-mix(in srgb,var(--acc) 45%,var(--panel2))}.tx-mark.asis{background:color-mix(in srgb,#79c 50%,var(--panel2))}
 @media (max-width:900px){.tx-body.two{grid-template-columns:1fr;overflow:auto}.tx-aside{border-right:0}.tx-tiles{grid-template-columns:repeat(2,minmax(0,1fr))}.tx-path summary{grid-template-columns:1fr}.tx-sum{grid-template-columns:1fr 1fr}}
@@ -461,7 +459,14 @@ dialog.volume-dialog h3{margin:0 0 8px;font-size:13px}
 .project-export-dialog{width:min(520px,94vw);height:auto;max-height:80vh}.project-export-dialog progress{width:100%;height:14px;accent-color:var(--acc)}.project-export-dialog .tx-body>p{overflow-wrap:anywhere}
 /* the transport keeps one width while a build starts and ends (Build and play <-> the play glyph, Stop <-> Cancel build): the header used to wrap differently
    and its rows changed height by a few pixels, so the page shook at every build (owner report, 2026-11-17) */
-@media (min-width:900px){.transport-combo{min-width:158px}.transport-combo>#btn-preview{flex:1 1 auto}#btn-stop{min-width:110px}}
+/* each button is as wide as its longest label in the font of this machine: an unseen line of no height, never a number of pixels (#3187) */
+@media (min-width:900px){
+  .transport-combo>#btn-preview{flex:1 1 auto}
+  .transport-combo>#btn-preview,#btn-stop{white-space:nowrap}
+  .transport-combo>#btn-preview::after,#btn-stop::after{display:block;height:0;overflow:hidden;visibility:hidden}
+  .transport-combo>#btn-preview::after{content:'▶ Build and play'}
+  #btn-stop::after{content:'■ Cancel preview';font-weight:650}
+}
 .transport-combo,.transport-volume{position:relative;display:inline-flex;align-items:stretch}.transport-combo>#btn-preview{border-radius:6px 0 0 6px}.transport-combo>#btn-play-options{border-radius:0 6px 6px 0;border-left:1px solid color-mix(in srgb,var(--fg) 20%,transparent);padding-inline:6px}.transport-popup{position:absolute;top:calc(100% + 7px);right:0;z-index:1500;min-width:110px;padding:8px;border:1px solid var(--line);border-radius:7px;background:var(--panel);box-shadow:0 6px 24px #0008}.transport-popup[hidden]{display:none}.transport-popup>#btn-loop{width:100%;white-space:nowrap;text-align:left}.volume-adjusted{color:var(--warn)!important;border-color:var(--warn)!important;background:color-mix(in srgb,var(--warn) 15%,var(--panel))!important}
 .node-status{width:15px;height:15px;min-width:15px;flex:none;border-radius:50%;padding:0;border:2px solid var(--dim);background:transparent;color:var(--dim);font:bold 10px/11px sans-serif;cursor:pointer}.node-status.ok{background:#70cf72;border-color:#70cf72}.node-status.hit{border-color:#70cf72}.node-status.invalid{background:var(--bad);border-color:var(--bad);color:white}.node-status.blocked{background:var(--warn);border-color:var(--warn);color:var(--on-warn)}.node-status.run{background:var(--acc);border-color:var(--acc);animation:node-status-pulse 1.2s ease-in-out infinite}.node-status:focus-visible{outline:2px solid var(--acc);outline-offset:3px}@keyframes node-status-pulse{50%{box-shadow:0 0 0 5px color-mix(in srgb,var(--acc) 25%,transparent);opacity:.55}}.log-focus{outline:2px solid var(--acc);background:color-mix(in srgb,var(--acc) 15%,var(--panel))!important}@media(prefers-reduced-motion:reduce){.node-status.run{animation:none}}
 .ai-tool-summary{display:flex;align-items:baseline;gap:6px;min-width:0}.ai-tool-summary>span{color:inherit!important;overflow-wrap:anywhere}.ai-tool-link{padding:0 4px;border:0;background:transparent;color:var(--acc);font:inherit;cursor:pointer;flex-shrink:0}.ai-tool-link:hover{background:var(--panel2);border-radius:3px}.ai-tool-link:focus-visible{outline:2px solid var(--acc)}
@@ -1015,6 +1020,10 @@ dialog.defrag::backdrop { background: color-mix(in srgb, var(--bg, #000) 70%, tr
 .node.tinted{background-image:linear-gradient(var(--tint),var(--tint));background-size:100% 3px;background-repeat:no-repeat}
 .tint-row{display:flex;flex-wrap:wrap;gap:6px}
 .tint-dot{width:22px;height:22px;min-width:22px;padding:0;border-radius:50%;border:2px solid transparent;background:var(--tint);cursor:pointer}
+.tint-dot.tint-reset{border:1px solid var(--text);background:linear-gradient(135deg,transparent 46%,var(--text) 46% 54%,transparent 54%)}
+.tint-dot.tint-own{appearance:none;background:conic-gradient(#ff4d4d,#ffd24d,#4ddb7a,#4da3ff,#c44dff,#ff4d4d);padding:5px}
+.tint-dot.tint-own::-webkit-color-swatch-wrapper{padding:0}
+.tint-dot.tint-own::-webkit-color-swatch,.tint-dot.tint-own::-moz-color-swatch{border:0;border-radius:50%}
 .tint-dot.on{border-color:var(--text);box-shadow:0 0 0 2px var(--panel)}
 .tint-dot:hover:not(:disabled),.tint-dot:focus-visible{border-color:var(--text)}
 
@@ -1546,3 +1555,12 @@ dialog.folder-consent[open]{display:flex;flex-direction:column}
 .folder-consent .fc-answers .fc-error{margin:0 8px 8px 31px}
 .folder-consent [hidden]{display:none}
 .folder-consent .fc-buttons{display:flex;justify-content:flex-end;gap:8px;margin-top:16px}
+
+/* A song with many lines: the bar of a closed group in the Playlist and its strip in the mixer (web/lib/many-lines.mjs) */
+.pl-group .pl-track{position:relative}
+.pl-small{position:absolute;height:20%;min-height:2px;border-radius:1px;background:var(--acc);opacity:.7;pointer-events:none}
+.pl-find{width:130px}
+.mixview .mixfoldstrip{width:76px;background:var(--panel2)}
+.mixfold{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding:2px 4px;font-size:11px}
+
+@media (pointer:coarse){.thing-menu-target{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}}

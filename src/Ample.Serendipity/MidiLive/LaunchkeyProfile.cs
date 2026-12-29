@@ -30,7 +30,6 @@ public sealed class LaunchkeyProfile : IDeviceProfile
     private readonly Action<Action> post;
     private readonly Func<long> now;
     private readonly Action drain;
-    private readonly Action wakeUp;
     private readonly bool threaded;
     private readonly ConcurrentQueue<(LaunchkeyEvent Event, long At)> waiting = new();
     private readonly int[] places = new int[LaunchkeyProtocol.Knobs];   // where each encoder is, or how far it turned: one event waits per encoder
@@ -78,7 +77,6 @@ public sealed class LaunchkeyProfile : IDeviceProfile
         this.now = now ?? throw new ArgumentNullException(nameof(now));
         this.threaded = threaded;
         drain = Drain;
-        wakeUp = () => link?.Surface.Screens?.Touch();
         ports.Changed += PortsChanged;
         ports.SysExReceived += HearSysEx;
     }
@@ -168,7 +166,11 @@ public sealed class LaunchkeyProfile : IDeviceProfile
         if (message.Port != at.Control)
         {
             // a key of the keyboard ends the logo; the note itself goes on to the music
-            if (at.Splashes && message is { Kind: LiveMidiKind.NoteOn, Value: > 0 } && message.Port == at.Keyboard) post(wakeUp);
+            if (at.Splashes && message is { Kind: LiveMidiKind.NoteOn, Value: > 0 } && message.Port == at.Keyboard)
+            {
+                int key = message.Number;
+                post(() => link?.Surface.Screens?.Key(key));
+            }
 
             return false;
         }
@@ -306,7 +308,7 @@ public sealed class LaunchkeyProfile : IDeviceProfile
 
         LookAtDisplay(at);
         LookAtTry(at);
-        if (at.Splashes && center?.Director.Model.Kind != ScreenKind.Splash) at.Splashes = false;
+        at.Splashes = at.Proven && center?.Director.Model.Kind == ScreenKind.Splash;   // also one that was asked for in the simulator
 
         Try(at.Surface.Poll);
         if (now() - notedAt < NoteMs) return;
@@ -374,7 +376,7 @@ public sealed class LaunchkeyProfile : IDeviceProfile
         if (center is null) return;
         at.Splashes = true;
         string device = at.Name.Device.Length > 0 ? at.Name.Device : at.Keyboard;
-        center.Director.Splash(Version.Length > 0 ? "Version " + Version : string.Empty, "Connected", device);
+        center.Director.Splash(Version.Length > 0 ? "Version " + Version : string.Empty, "Connected", device, arrives: true);
         Try(() => at.Surface.Welcome(Version, device));
     }
 

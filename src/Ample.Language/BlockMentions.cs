@@ -171,6 +171,23 @@ public static partial class BlockMentions
     [GeneratedRegex(@"(?<![\w./\\:-])([A-Za-z_][\w-]*)\.([A-Za-z][\w-]*)(?![\w.-])", RegexOptions.None, matchTimeoutMilliseconds: 1000)]
     private static partial Regex OutputOf();
 
+    /// <summary>The blocks whose sound a block plays by their name (<c>source synth:bell</c>, <c>kit synth:snap</c>), in its options and in those of its sections.</summary>
+    /// <param name="block">The block.</param>
+    /// <returns>The names.</returns>
+    internal static IEnumerable<string> VoicesOf(BlockNode block) => block.Parameters.Concat(block.Sections.SelectMany(s => s.Parameters))
+        .Where(p => p.Value.Contains("synth:", StringComparison.Ordinal))
+        .SelectMany(p => VoiceOf().Matches(Comments.WithoutTrailing(p.Value)).Select(m => m.Groups[1].Value));
+
+    /// <summary>The words in the options of a block and of its sections that can name another block: before a dot (<c>riff.notes</c>), or as a voice (<c>synth:bell</c>).</summary>
+    /// <param name="block">The block.</param>
+    /// <returns>The words; the caller asks which of them is a block.</returns>
+    public static IEnumerable<string> Named(BlockNode block)
+    {
+        ArgumentNullException.ThrowIfNull(block);
+        return block.Parameters.Concat(block.Sections.SelectMany(s => s.Parameters)).Select(p => Comments.WithoutTrailing(p.Value))
+            .SelectMany(v => OutputOf().Matches(v).Concat(VoiceOf().Matches(v)).Select(m => m.Groups[1].Value));
+    }
+
     [GeneratedRegex(@"(?<![\w-])synth:([A-Za-z_][\w-]*)(?!\.ampledrum)(?![\w-])", RegexOptions.None, matchTimeoutMilliseconds: 1000)]
     private static partial Regex VoiceOf();
 

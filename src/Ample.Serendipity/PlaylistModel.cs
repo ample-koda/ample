@@ -77,7 +77,11 @@ public sealed record PlaylistLink(string Kind, string From, string? To, string? 
 /// <summary>A block that is on no line, with the reason.</summary>
 /// <param name="Block">The block.</param>
 /// <param name="Reason">Why it is loose.</param>
-public sealed record PlaylistLoose(string Block, string Reason);
+public sealed record PlaylistLoose(string Block, string Reason)
+{
+    /// <summary>Gets the block that reads this one by its name, or null when none does: then nothing hears it.</summary>
+    public string? Reader { get; init; }
+}
 
 /// <summary>A group of lines: a board group that holds the line, or a computed one (never written to the song).</summary>
 /// <param name="Title">The title.</param>
@@ -468,14 +472,17 @@ public static class PlaylistModel
 
         // 6. everything else is loose, with the reason
         List<PlaylistLoose> loose = [];
+        ILookup<string, string> readers = doc.Blocks.SelectMany(b => BlockMentions.Named(b).Where(n => n != b.Name).Select(n => (Name: n, By: b.Name)))
+            .ToLookup(r => r.Name, r => r.By, StringComparer.Ordinal);
         foreach ((string name, Node b) in blocks)
         {
             if (claimed.Contains(name)) continue;
             string reason = kind[name] == PlaylistKind.Unknown ? "the template of this block type is not known"
                 : b.Disabled ? "the block is switched off"
+                : readers[name].FirstOrDefault() is { } by ? "read by " + by
                 : consumersOf[name].Count == 0 && inputsOf[name].Count == 0 ? "it is not connected to anything"
                 : "it does not reach the mix";
-            loose.Add(new PlaylistLoose(name, reason));
+            loose.Add(new PlaylistLoose(name, reason) { Reader = readers[name].FirstOrDefault() });
         }
 
         // 7. sends: an edge from a line to a block of another line that is not the route into a terminal; and the lines whose head was already on a line

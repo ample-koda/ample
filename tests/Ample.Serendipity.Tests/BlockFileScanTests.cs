@@ -137,6 +137,41 @@ public sealed class BlockFileScanTests : IDisposable
     }
 
     [Fact]
+    public void Every_file_that_is_used_as_it_is_is_looked_at_again_also_the_copy_of_an_earlier_paste_and_a_folder_of_samples()
+    {
+        void Refused(BlockPasteResult result) => Assert.Throws<IOException>(() => BlockFileScan.WriteAndCheck(result.Copies, result.Uses, To, CancellationToken.None));
+
+        // the same file at the same place
+        Put(From, "samples/hit.wav", "one");
+        Put(To, "samples/hit.wav", "one");
+        BlockPasteResult same = Paste(Hit("samples/hit.wav"), "hit");
+        Assert.Empty(same.Copies);
+        Assert.Equal("samples/hit.wav", Assert.Single(same.Uses).Destination);
+        Assert.Empty(BlockFileScan.WriteAndCheck(same.Copies, same.Uses, To, CancellationToken.None));
+        Put(To, "samples/hit.wav", "two");
+        Refused(same);
+
+        // the copy that an earlier paste made under a free name
+        BlockPasteResult first = Paste(Hit("samples/hit.wav"), "hit");
+        BlockFileScan.WriteAndCheck(first.Copies, first.Uses, To, CancellationToken.None);
+        BlockPasteResult again = Paste(Hit("samples/hit.wav"), "hit");
+        Assert.Empty(again.Copies);
+        Assert.Equal("samples/hit-2.wav", Assert.Single(again.Uses).Destination);
+        Put(To, "samples/hit-2.wav", "six");
+        Refused(again);
+
+        // a folder that is played as a whole gets another sound; what was written for it goes again
+        string song = Head + "drums kit {\n  kit samples/kit\n  pattern kick x...x...\n}\n";
+        foreach (string root in new[] { From, To }) Put(root, "samples/kit/kick.wav", "k");
+        Put(From, "samples/kit/snare.wav", "s");
+        BlockPasteResult folder = Paste(song, "kit");
+        Assert.Equal("samples/kit/snare.wav", Assert.Single(folder.Copies).Destination);
+        Put(To, "samples/kit/clap.wav", "c");
+        Refused(folder);
+        Assert.False(File.Exists(Path.Combine(To, "samples", "kit", "snare.wav")));
+    }
+
+    [Fact]
     public void When_a_file_cannot_be_written_the_ones_before_it_go_again()
     {
         Put(From, "a/one.wav", "1");

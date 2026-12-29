@@ -6,7 +6,7 @@ using Ample.Language;
 namespace Ample.Core.Tests;
 
 /// <summary>
-/// The old songs that hold what the steps from ample 3 to 4 change (<c>bends</c>, <c>loop-count</c>), in every released language version. tools/old-songs.mjs compares them with
+/// The old songs that hold what the steps from ample 3 to 4 change (<c>bends</c>, <c>loop-count</c>, <c>helper-bars</c>), in every released language version. tools/old-songs.mjs compares them with
 /// the release that read them; this says that the migration keeps that sound too, and that the song would sound otherwise without the words, so the comparison has something to hear.
 /// The levels with decimals need a sound pack: ClipLevelsRenderTests has them.
 /// </summary>
@@ -40,7 +40,9 @@ public sealed partial class OldSongReadingTests
     {
         string old = await File.ReadAllTextAsync(Path.Combine(Corpus, song)), migrated = AmpleMigration.Plan(old, EngineRig.Spec).Text;
         Assert.Contains(AmpleVersions.Stated, migrated, StringComparison.Ordinal);
-        string word = song.Contains("loop", StringComparison.Ordinal) ? LoopCount.Parameter + " " + LoopCount.Legacy : TiedBends.Parameter + " " + TiedBends.Legacy;
+        string word = song.Contains("loop", StringComparison.Ordinal) ? LoopCount.Parameter + " " + LoopCount.Legacy
+            : song.StartsWith("helper-bars", StringComparison.Ordinal) ? HelperBars.Parameter + " " + HelperBars.Legacy
+            : TiedBends.Parameter + " " + TiedBends.Legacy;
         Assert.Contains(word, migrated, StringComparison.Ordinal);
         string heard = await SoundOf(old);
         Assert.Equal(heard, await SoundOf(migrated));
@@ -57,6 +59,6 @@ public sealed partial class OldSongReadingTests
         for (int version = 1; version <= 3; version++) Assert.Contains(names, n => n.Contains(string.Create(CultureInfo.InvariantCulture, $"-a{version}"), StringComparison.Ordinal));
     }
 
-    [GeneratedRegex(@"^(bend-tie|bend|sequencer-bend|loop-count)-a\d", RegexOptions.CultureInvariant)]
+    [GeneratedRegex(@"^(bend-tie|bend|sequencer-bend|loop-count|helper-bars)-a\d", RegexOptions.CultureInvariant)]
     private static partial Regex Kinds();
 }

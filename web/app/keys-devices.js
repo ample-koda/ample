@@ -10,6 +10,7 @@ import { midiActive, midiAgain, midiCan, midiElsewhere, setMidi } from './midi-h
 import { transport } from './midi-commands.js';
 import { PAD_PRESSURES, TOUCHES, USES } from '../lib/midi-devices.mjs';
 import { PROFILES, recognised } from '../lib/launchkey-profiles.mjs';
+import { RANDOM, SPLASHES } from '../lib/splash-chooser.mjs';
 import { MODES } from '../lib/display-center.mjs';
 import { statusMark } from './controls/status-mark.js';
 import { sectionHead } from './controls/section-head.js';
@@ -48,7 +49,9 @@ export function devicesTab({ openPads, setPressure }) {
       fieldRow('Lights, buttons and display', switchBox('Lights, buttons and display', on, (next) => launchkey.setOn(next)), 'Off: a plain keyboard', [state]),
       ...(on ? [fieldRow('Encoders', el('span', { className: 'mc-note', textContent: SOUND_HINT }))] : []),
       ...(on ? [fieldRow('Display', choiceBox('Display', MODES, display.mode, display.setMode, DISPLAY_TIP), '',
-        [...allow, button(simulatorOpen() ? 'Close simulator' : 'Simulator', () => { showSimulator(!simulatorOpen()); paint(true); }, 'The display in a panel of the page')])] : []),
+        [...allow, button(simulatorOpen() ? 'Close simulator' : 'Simulator', () => { showSimulator(!simulatorOpen()); paint(true); }, 'The display in a panel of the page')]),
+      fieldRow('Splash', choiceBox('Splash', [...SPLASHES, [RANDOM, 'Random']], display.splashChoice, display.setSplashChoice, 'What the display shows when the device is connected')),
+      fieldRow('Easter eggs', switchBox('Easter eggs', display.easterEggs, display.setEasterEggs))] : []),
       ...(port ? [] : [el('p', { className: 'mc-note', textContent: 'The keys are not connected.' })]),
     ];
   }
@@ -110,7 +113,8 @@ export function devicesTab({ openPads, setPressure }) {
   function paint(force = false) {
     const all = devices.list();
     if (!all.some((device) => device.key === chosen)) chosen = all.find((device) => device.there)?.key ?? all[0]?.key ?? null;
-    const now = JSON.stringify([midiActive(), midiElsewhere(), launchkey.on, launchkey.status, launchkey.displayAllowed, display.mode, display.profiles, devices.source, chosen,
+    const now = JSON.stringify([midiActive(), midiElsewhere(), launchkey.on, launchkey.status, launchkey.displayAllowed, display.mode, display.splashChoice, display.easterEggs, display.profiles,
+      devices.source, chosen,
       all.map(({ status, ...rest }) => [rest, status === 'active' || status === 'sending' ? 'connected' : status])]);
     if (now !== drawn || force) {
       drawn = now; marks.clear(); banner(all);

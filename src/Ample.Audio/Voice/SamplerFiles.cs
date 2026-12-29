@@ -7,6 +7,23 @@ namespace Ample.Audio.Voice;
 /// <summary>The files a sampler 2.0 names in its sections (zone, release-sample, sfz), so a change in one of them is a new take.</summary>
 public static class SamplerFiles
 {
+    /// <summary>The files as they are written in the sections: the WAVs, and the SFZ file (null: none, or one of a pack, which does not change). For a key that is made
+    /// without the template; what the files hold is up to the caller.</summary>
+    /// <param name="block">The block.</param>
+    /// <returns>The names.</returns>
+    public static (IReadOnlyList<string> Wavs, string? Sfz) Names(BlockNode block)
+    {
+        ArgumentNullException.ThrowIfNull(block);
+        if (block.Type != "sampler") return ([], null);
+        string[] Of(params string[] kinds) =>
+        [
+            .. block.Sections.Where(s => kinds.Contains(s.Kind)).Select(s => SynthFiles.Plain(s.Parameters.LastOrDefault(p => p.Name == "file")))
+                .Where(v => v.Length > 0).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal),
+        ];
+        string? sfz = Of("sfz").FirstOrDefault(v => !v.StartsWith("pack:", StringComparison.Ordinal));
+        return (Of("zone", "release-sample"), sfz);
+    }
+
     /// <summary>The files as (plan path, content hash): the WAV of each zone and of the release sample, and for an SFZ file the file itself
     /// with everything it pulls in (#include, default_path, samples).</summary>
     /// <param name="projectRoot">The project folder.</param>

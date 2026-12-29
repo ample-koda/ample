@@ -97,6 +97,7 @@ It is the Debug Adapter Protocol (`ample dap`) behind Visual Studio's Debug Adap
 - **Address and way**: straight to `https://host` (sign-in with the user and password of that AMPLE), or through an SSH tunnel (`ssh -L`, with your own keys, never a password prompt).
 - **The password** goes to the Windows credential store; the rest of the settings to `.amplerm/remote.txt` in the folder of the copy.
 - **Pull from server** / **Push to server** keep the copy in step. A manifest of SHA-256 per file tells what changed here and what changed there. A file changed on both sides is never overwritten: a pull moves your version to `_conflicts/<id>/`, a push does not send it, and the server itself refuses a write over a changed file (`ifMatch`).
+- **Only the files of an AMPLE project go across**: songs, components, notes, samples, MIDI, texts and pictures. Build files (`Directory.Build.targets`, `*.props`), programs, hidden folders and other kinds stay where they are; the message says how many.
 - **F5 and Build current AMPLET** send what changed, build on the server and play the master here. **Debugging** runs on the local copy.
 - A lost connection gets retries with messages in the status bar; the copy stays usable offline (plain files).
 

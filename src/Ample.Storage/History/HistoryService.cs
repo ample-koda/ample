@@ -45,6 +45,13 @@ public sealed record CleanupPlan(IReadOnlyList<string> Nodes, IReadOnlyList<stri
 /// <summary>History: lines, checkpoints, tags, fork, go, peek, promote, drop and cleanup. Snapshots store file contents in the takebank (deduplicated); every change goes through the command bus, so the black box sees it. Nothing reachable from a tag or an active line is ever removed.</summary>
 public sealed class HistoryService
 {
+    /// <summary>The triggers of the history; <see cref="SchemaGuard"/> knows them by this text.</summary>
+    internal const string Triggers =
+        "CREATE TRIGGER IF NOT EXISTS h_nodes_immutable BEFORE UPDATE OF node_id, parent_id, kind, message, at, files_json ON h_nodes" +
+        " BEGIN SELECT RAISE(ABORT, 'AMP5244: history nodes are immutable'); END;" +
+        "CREATE TRIGGER IF NOT EXISTS h_nodes_no_delete BEFORE DELETE ON h_nodes" +
+        " BEGIN SELECT RAISE(ABORT, 'AMP5244: history nodes are never deleted'); END;";
+
     private static readonly string[] SourcePatterns =
     [
         ".amplet",
@@ -112,8 +119,7 @@ public sealed class HistoryService
                 "CREATE TABLE IF NOT EXISTS h_tags (name TEXT PRIMARY KEY, node_id TEXT NOT NULL REFERENCES h_nodes(node_id), reason TEXT NOT NULL, created_at TEXT NOT NULL);" +
                 "CREATE TABLE IF NOT EXISTS h_state (key TEXT PRIMARY KEY, value TEXT NOT NULL);" +
                 "CREATE TABLE IF NOT EXISTS h_tombstones (id INTEGER PRIMARY KEY AUTOINCREMENT, kind TEXT NOT NULL, name TEXT NOT NULL, reason TEXT NOT NULL, at TEXT NOT NULL, detail TEXT NOT NULL);" +
-                "CREATE TRIGGER IF NOT EXISTS h_nodes_immutable BEFORE UPDATE OF node_id, parent_id, kind, message, at, files_json ON h_nodes BEGIN SELECT RAISE(ABORT, 'AMP5244: history nodes are immutable'); END;" +
-                "CREATE TRIGGER IF NOT EXISTS h_nodes_no_delete BEFORE DELETE ON h_nodes BEGIN SELECT RAISE(ABORT, 'AMP5244: history nodes are never deleted'); END;" +
+                Triggers +
                 "INSERT OR IGNORE INTO schema_parts (part, version) VALUES ('history', 1);");
         }
 
@@ -337,6 +343,7 @@ public sealed class HistoryService
             throw new AmpleException("AMP5242", $"The line '{line}' is dropped. Restore it first.");
         }
 
+        Places(Node(target.Head).Files);   // refused before anything is saved or written
         if (await IsDirtyAsync(cancellationToken).ConfigureAwait(false))
         {
             string message = "automatic checkpoint before go " + line;
@@ -425,6 +432,7 @@ public sealed class HistoryService
         }
 
         Quality.QualityService.Enforce(root, bank, clock, "promote");
+        if (CurrentLine == to) Places(Node(source.Head).Files);   // refused before the head of the line moves
         if (CurrentLine == to && await IsDirtyAsync(cancellationToken).ConfigureAwait(false))
         {
             // the line that is replaced is the one that is open: its files are overwritten below,
@@ -691,7 +699,8 @@ public sealed class HistoryService
             yield return file;
         }
 
-        foreach (string dir in fs.GetDirectories(folder).Where(d => !string.Equals(Path.GetFileName(d), ProjectLayout.AmpleFolder, StringComparison.Ordinal)))
+        foreach (string dir in fs.GetDirectories(folder).Where(d => !string.Equals(Path.GetFileName(d), ProjectLayout.AmpleFolder, StringComparison.Ordinal)
+            && !Ample.Audio.IO.SteeringFiles.IsGit(Path.GetFileName(d))))
         {
             foreach (string file in ListSources(fs, dir))
             {
@@ -700,10 +709,24 @@ public sealed class HistoryService
         }
     }
 
+    /// <summary>
+    /// The files of a revision that going to it may write. The history of a received project can name any file (security finding 220). What lies in .git is left alone: a branch
+    /// or a tool of git can have a file there with an extension of the sources, so a snapshot of before that rule can hold one. Any other place that a command does not write to
+    /// refuses the whole revision, before the first file changes.
+    /// </summary>
+    /// <exception cref="AmpleException">AMP5201, AMP5202 or AMP5203.</exception>
+    private Dictionary<string, string> Places(IReadOnlyDictionary<string, string> files)
+    {
+        CommandContext context = new(fs, root, clock);
+        Dictionary<string, string> places = files.Where(f => !Ample.Audio.IO.SteeringFiles.IsGit(f.Key)).ToDictionary(StringComparer.Ordinal);
+        foreach (string path in places.Keys) CommandPath.Resolve(context, path, ownFiles: false);
+        return places;
+    }
+
     private async ValueTask RestoreAsync(IReadOnlyDictionary<string, string> target, CancellationToken cancellationToken)
     {
         Dictionary<string, (string Id, string Text)> working = await WorkingFilesAsync(cancellationToken).ConfigureAwait(false);
-        CommandContext context = new(fs, root, clock);
+        target = Places(target);
 
         // check that everything needed is still there before touching a single working file (a clean-up may have reclaimed the content of a dropped line)
         foreach ((string path, string id) in target)
@@ -746,8 +769,6 @@ public sealed class HistoryService
             await PutBackAsync(changed).ConfigureAwait(false);
             throw;
         }
-
-        _ = context;
     }
 
     /// <summary>

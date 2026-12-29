@@ -25,7 +25,7 @@ public sealed class LiteBlobsTests : IAsyncLifetime, IDisposable
         {
         }
 
-        server = await AmpleServer.StartAsync(new ServerOptions(folder, FindAmpleRoot(), LibraryHome: home) { LiteOnly = true });
+        server = await AmpleServer.StartAsync(new ServerOptions(folder, FindAmpleRoot(), LibraryHome: home) { LiteOnly = true, LiteBuildsInProcess = true });
         http = new HttpClient(new HttpClientHandler { UseCookies = true }) { BaseAddress = new Uri(server.Url) };
     }
 

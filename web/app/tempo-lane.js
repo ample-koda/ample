@@ -76,7 +76,7 @@ function chipOf(view, item, axis) {
   };
   chip.oncontextmenu = (event) => {
     event.preventDefault(); event.stopPropagation();
-    showMenu(event.clientX, event.clientY, [{ label: 'Change...', fn: () => open(view, item) }, { label: 'Delete', fn: () => write(entryText(entry), '') }]);
+    showMenu(event.clientX, event.clientY, [{ label: 'Change…', fn: () => open(view, item) }, { label: 'Delete', fn: () => write(entryText(entry), '') }], { plan: 'plain' });
   };
   chip.onpointerdown = (event) => {
     if (event.button !== 0) return;
@@ -118,9 +118,9 @@ export function tempoLane(axis, bars, view = 'tempo-lane') {
     track.append(chipOf(view, item, axis));
   }
   const add = (event, bar) => showMenu(event.clientX, event.clientY, [
-    { label: `Tempo from bar ${bar}...`, fn: () => tempoDialog(view, null, bar) },
-    { label: `Meter from bar ${bar}...`, fn: () => meterDialog(view, null, bar) },
-  ]);
+    { label: `Tempo from bar ${bar}…`, fn: () => tempoDialog(view, null, bar) },
+    { label: `Meter from bar ${bar}…`, fn: () => meterDialog(view, null, bar) },
+  ], { plan: 'plain' });
   const offer = (event) => {
     if (event.target !== track || closed()) return;
     event.preventDefault();

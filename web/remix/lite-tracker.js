@@ -48,7 +48,7 @@ function filesOf(page) {
 const songOf = (text) => () => {
   const song = text();
   setBarBeatsFromText(song);
-  return { helpers: helpersOfText(song), tempo: tempoOf(song), beatsPerBar: barBeats(), master: BigInt(/^\s*(?:seed|master-seed)\s+(\d+)/m.exec(song)?.[1] ?? '0'), clock: null };
+  return { helpers: helpersOfText(song), tempo: tempoOf(song), beatsPerBar: barBeats(), master: BigInt(/^[ \t]*(?:seed|master-seed)\s+(\d+)/m.exec(song)?.[1] ?? '0'), clock: null };
 };
 
 /** Writes a module as a text with its samples next to it; gives the path of the text. */

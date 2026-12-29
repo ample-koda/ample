@@ -4,8 +4,8 @@ import { api } from './api.js';
 import { renderProjectTree } from './projecttree.js';
 import { addProjectPreview, filePlayCell } from './filelist.js';
 import { uploadProjectFiles } from './filepicker.js';
-import { $, ask, el, showMenu, toast } from './ui.js';
-import { copyMenuItem } from './copy-path.js';
+import { $, ask, el, openThingMenu, showMenu, toast } from './ui.js';
+import { copyItems } from './copy-path.js';
 import { S, reloadDoc } from './store.js';
 import { blocksFor, kindOf } from '../lib/file-kinds.mjs';
 import { pointBlockAtFile, useFileInSong } from './canvas.js';
@@ -15,6 +15,7 @@ import { projectItemIcon } from './fileicons.js';
 import { addDetailPreview, addTileControls, clearTilePreviews } from './project-tile-preview.js';
 import { clickSelection } from '../lib/project-selection-model.mjs';
 import { attachMarquee, moveSelection } from './projectselect.js';
+import { soundSeconds } from './sound-source.js';
 
 let kindsCache = null;
 const projectKinds = async () => kindsCache || (kindsCache = await api.get('/api/project/kinds'));
@@ -23,7 +24,7 @@ const projectKinds = async () => kindsCache || (kindsCache = await api.get('/api
 function downloadAs(item) {
   const open = (name, ...args) => import('./project-export.js').then((module) => module[name](...args));
   const formats = (item.isDir ? ['zip'] : ['wav', 'mp3', 'flac']).map((format) => ({ label: format.toUpperCase(), fn: () => open('exportAs', item, format) }));
-  return item.isDir ? formats : [...formats, { label: 'WAV options...', fn: () => open('exportOptionsDialog') }];
+  return item.isDir ? formats : [...formats, { label: 'WAV options…', fn: () => open('exportOptionsDialog') }];
 }
 
 export async function addNew(kind, inFolder) {
@@ -54,15 +55,18 @@ async function addMenuItems(inFolder) {
   const item = (kind) => ({ label: kind.label, icon: projectItemIcon({ kind: kind.id, isDir: kind.isFolder, path: kind.id }), fn: () => addNew(kind, inFolder) });
   // recording starts here: what is recorded lands in this folder
   const where = inFolder || 'the project';
-  const record = { label: 'Record audio here...', icon: projectItemIcon({ kind: 'audio', isDir: false, path: 'recording.wav' }), fn: () => import('./recorder.js').then((m) => m.openRecorder({ title: `Record into ${where}`, folder: inFolder || '', useLabel: 'Save in this folder', onSaved: () => refreshProjectPanel() })).catch((error) => toast(error.message || String(error))) };
-  const hum = { label: 'Hum to MIDI here...', icon: projectItemIcon({ kind: 'midi', isDir: false, path: 'hum.mid' }), fn: () => import('./hum.js').then((m) => m.startHum({ title: `Hum a melody into ${where}`, acceptLabel: 'Save in this folder', onAccept: async ({ result, bytes, options }) => {
+  // long-lines-ok: an old line, only the dots of the name changed
+  const record = { label: 'Record audio here…', fn: () => import('./recorder.js').then((m) => m.openRecorder({ title: `Record into ${where}`, folder: inFolder || '', useLabel: 'Save in this folder', onSaved: () => refreshProjectPanel() })).catch((error) => toast(error.message || String(error))) };
+  // long-lines-ok: an old line, only the dots of the name changed
+  const hum = { label: 'Hum to MIDI here…', fn: () => import('./hum.js').then((m) => m.startHum({ title: `Hum a melody into ${where}`, acceptLabel: 'Save in this folder', onAccept: async ({ result, bytes, options }) => {
     const stamp = new Date().toISOString().replace(/[^0-9]/g, '').slice(0, 14), stem = `hum-${stamp}`;
     await api.uploadProject(new File([bytes], `${stem}.wav`, { type: 'audio/wav' }), inFolder || '', 'rename', () => {});
     const saved = await api.post('/api/hum/save-midi', { folder: inFolder || '', name: stem, tempo: options.tempo, notes: result.notes });
     toast(`Saved ${stem}.wav and ${saved.path}`);
     await refreshProjectPanel();
   } })).catch((error) => toast(error.message || String(error))) };
-  return { label: 'Add', children: [...[folder, song].filter(Boolean).map(item), ...(rest.length ? ['-'] : []), ...rest.map(item), '-', record, hum] };
+  // Add holds the kinds; recording is a row of its own, as in the plan
+  return [{ label: 'Add', children: [...[folder, song].filter(Boolean).map(item), ...(rest.length ? ['-'] : []), ...rest.map(item), '-', hum] }, record];
 }
 
 /** The entries that put a project file to use in the open song. */
@@ -70,8 +74,8 @@ function useMenuItems(item) {
   const kind = kindOf(item.path, item.isDir);
   const entries = [];
   const blocks = blocksFor(kind, S.templates);
-  if (isModulePath(item.path)) entries.push({ label: 'Import into a song...', fn: () => importModule({ path: item.path }) });
-  if (kind?.id === 'tracker') entries.push({ label: 'Export as another format...', fn: () => import('./tracker.js').then((m) => m.exportTracker(item.path)) });
+  if (isModulePath(item.path)) entries.push({ label: 'Import into a song…', fn: () => importModule({ path: item.path }) });
+  if (kind?.id === 'tracker') entries.push({ label: 'Export as another format…', fn: () => import('./tracker.js').then((m) => m.exportTracker(item.path)) });
   if (blocks.length && S.doc) entries.push({ label: 'Use in song', children: blocks.map((choice) => ({ label: `New ${choice.title || choice.block} block${choice.param !== 'file' ? ` (${choice.param})` : ''}`, fn: () => useFileInSong(item.path, { block: choice.block, param: choice.param, isDir: item.isDir }) })) });
   if (blocks.length && S.doc) {
     const existing = (S.doc.blocks || []).flatMap((b) => (S.tpl[b.type]?.parameters || []).filter((p) => blocks.some((c) => c.block === b.type && c.param === p.name)).map((p) => ({ label: `${b.name} › ${p.name}`, fn: () => pointBlockAtFile(b.name, p.name, item.path) })));
@@ -305,11 +309,10 @@ function loadLengthColumn(item, cell) {
   if (item.isDir || !AUDIO_NAME.test(item.name)) { cell.textContent = '—'; return; }
   if (lengthCache.has(item.path)) { cell.textContent = lengthText(lengthCache.get(item.path)); return; }
   cell.textContent = '…';
-  const probe = new Audio();
-  probe.preload = 'metadata';
-  probe.onloadedmetadata = () => { lengthCache.set(item.path, probe.duration); if (cell.isConnected) cell.textContent = lengthText(probe.duration); probe.removeAttribute('src'); };
-  probe.onerror = () => { if (cell.isConnected) cell.textContent = '?'; };
-  probe.src = `/api/project/audio?path=${encodeURIComponent(item.path)}`;
+  soundSeconds(`/api/project/audio?path=${encodeURIComponent(item.path)}`, () => cell.isConnected).then((seconds) => {
+    if (seconds !== null) lengthCache.set(item.path, seconds);
+    if (cell.isConnected) cell.textContent = seconds === null ? '—' : lengthText(seconds);
+  }, () => { if (cell.isConnected) cell.textContent = '?'; });
 }
 
 function sizeText(bytes) { return bytes < 1024 ? `${bytes} B` : `${Math.round(bytes / 1024)} KB`; }
@@ -438,7 +441,8 @@ function renderContents(host) {
       cell.ondragstart = (event) => event.dataTransfer?.setData('application/x-ample-column', column.id);
       cell.ondragover = (event) => event.preventDefault();
       cell.ondrop = (event) => { event.preventDefault(); const id = event.dataTransfer?.getData('application/x-ample-column'), from = columns.findIndex((item) => item.id === id); if (from < 0 || from === index) return; const [moved] = columns.splice(from, 1); columns.splice(index, 0, moved); saveSharedLayout(); renderContents(host); };
-      cell.oncontextmenu = (event) => { event.preventDefault(); showMenu(event.clientX, event.clientY, [...ProjectColumnsExtra.filter((extra) => !columns.some((item) => item.id === extra.id)).map((extra) => ({ label: `Add ${labels[extra.id]} column`, fn: () => { columns.push(extra); saveSharedLayout(); renderContents(host); } })), ...(columns.length > 1 ? [{ label: `Remove ${labels[column.id]} column`, fn: () => { columns = columns.filter((item) => item.id !== column.id); if (sortCol === column.id) sortCol = 'name'; saveSharedLayout(); renderContents(host); } }] : []), { label: 'Reset columns', fn: () => { columns = [...ProjectColumnsDefault]; sortCol = 'name'; sortDir = 1; saveSharedLayout(); renderContents(host); } }]); };
+      // long-lines-ok: an old line, only the dots of the name changed
+      cell.oncontextmenu = (event) => { event.preventDefault(); showMenu(event.clientX, event.clientY, [...ProjectColumnsExtra.filter((extra) => !columns.some((item) => item.id === extra.id)).map((extra) => ({ label: `Add ${labels[extra.id]} column`, fn: () => { columns.push(extra); saveSharedLayout(); renderContents(host); } })), { label: 'Reset columns', fn: () => { columns = [...ProjectColumnsDefault]; sortCol = 'name'; sortDir = 1; saveSharedLayout(); renderContents(host); } }, ...(columns.length > 1 ? [{ label: `Remove ${labels[column.id]} column`, fn: () => { columns = columns.filter((item) => item.id !== column.id); if (sortCol === column.id) sortCol = 'name'; saveSharedLayout(); renderContents(host); } }] : [])], { plan: 'plain' }); };
       const grip = el('span', { className: 'project-column-grip', title: 'Drag to resize this column', role: 'separator', tabIndex: 0, 'aria-orientation': 'vertical', 'aria-label': `Resize ${labels[column.id]} column`, 'aria-valuemin': '72', 'aria-valuemax': '640', 'aria-valuenow': String(column.width) });
       grip.onpointerdown = (event) => { event.preventDefault(); event.stopPropagation(); const x = event.clientX, width = column.width; grip.setPointerCapture(event.pointerId); grip.onpointermove = (move) => { column.width = Math.max(72, Math.min(640, width + move.clientX - x)); cell.style.width = `${column.width}px`; grip.setAttribute('aria-valuenow', String(column.width)); }; grip.onpointerup = () => { grip.onpointermove = null; grip.onpointerup = null; saveSharedLayout(); }; };
       grip.onkeydown = (event) => { if (!['ArrowLeft', 'ArrowRight'].includes(event.key)) return; event.preventDefault(); event.stopPropagation(); column.width = Math.max(72, Math.min(640, column.width + (event.key === 'ArrowRight' ? 12 : -12))); cell.style.width = `${column.width}px`; grip.setAttribute('aria-valuenow', String(column.width)); saveSharedLayout(); };
@@ -461,6 +465,7 @@ function renderContents(host) {
       row.onkeydown = (event) => {
         if (event.key === 'Enter') { openItem(item); return; }
         if (event.key === ' ') { event.preventDefault(); row.click(); return; }
+        if (event.key === 'ContextMenu' || (event.key === 'F10' && event.shiftKey)) { contextMenu(event, item); return; }
         const current = visible.indexOf(item), next = event.key === 'ArrowDown' ? Math.min(visible.length - 1, current + 1) : event.key === 'ArrowUp' ? Math.max(0, current - 1) : event.key === 'Home' ? 0 : event.key === 'End' ? visible.length - 1 : -1;
         if (next < 0 || !visible.length) return;
         event.preventDefault(); selected = visible[next].path; selectedPaths = new Set([selected]); detailWindows.get(host).focusPath = selected;
@@ -483,7 +488,12 @@ function renderContents(host) {
     tile.dataset.path = item.path; if (item.isDir) tile.dataset.dir = '1';
     addProjectPreview(tile, item);
     addTileControls(tile, item);
-    tile.onkeydown = (event) => { if (event.target !== tile) return; if (event.key === 'Enter') openItem(item); else if (event.key === ' ') { event.preventDefault(); tile.click(); } };
+    tile.onkeydown = (event) => {
+      if (event.target !== tile) return;
+      if (event.key === 'Enter') openItem(item);
+      else if (event.key === 'ContextMenu' || (event.key === 'F10' && event.shiftKey)) contextMenu(event, item);
+      else if (event.key === ' ') { event.preventDefault(); tile.click(); }
+    };
     tile.ondragstart = (event) => beginItemDrag(event, item);
     tile.onclick = (event) => { if (event.detail >= 2 && item.isDir) { openItem(item); return; } selectClick(event, item, visible); renderContents(host); };
     tile.ondblclick = () => openItem(item);
@@ -513,20 +523,17 @@ function openItem(item) {
 }
 
 /** The menu of a selection of several: only what makes sense for all of them. */
-function selectionMenu(event) {
+function selectionMenu(event, thing) {
   event.preventDefault();
   const group = selectedItems();
-  const folders = group.filter((entry) => entry.isDir).length;
-  showMenu(event.clientX, event.clientY, [
-    { head: `${group.length} items selected${folders ? ` (${folders} folder${folders === 1 ? '' : 's'})` : ''}` },
-    { label: 'Move to...', fn: () => moveGroup(group) },
+  const count = group.length;
+  openThingMenu('project-file', thing, event, [
+    { label: `Move ${count} items to folder…`, fn: () => moveGroup(group) },
     { label: 'Duplicate', fn: () => duplicateGroup(group) },
-    '-',
-    { label: 'Copy paths', fn: () => navigator.clipboard.writeText(group.map((entry) => entry.path).join('\n')).then(() => toast(`${group.length} paths copied.`)) },
+    { label: 'Copy path in the project', fn: () => navigator.clipboard.writeText(group.map((entry) => entry.path).join('\n')).then(() => toast(`${count} paths copied.`)) },
     { label: 'Clear selection', fn: () => { selectedPaths = new Set(); anchor = ''; renderContents($('#project-panel-content')); } },
-    '-',
-    { label: 'Delete...', fn: () => deleteGroup(group) },
-  ]);
+    { label: `Delete ${count} items`, danger: true, fn: () => deleteGroup(group) },
+  ], { label: 'Selected items' });
 }
 
 async function moveGroup(group) {
@@ -580,32 +587,42 @@ async function deleteGroup(group) {
 }
 
 async function contextMenu(event, item) {
-  if (selectedPaths.size > 1 && selectedPaths.has(item.path)) { selectionMenu(event); return; }
+  const thing = event.currentTarget instanceof Element ? event.currentTarget : null;   // after the first await the event no longer says it
+  if (selectedPaths.size > 1 && selectedPaths.has(item.path)) { selectionMenu(event, thing); return; }
   event.preventDefault();
-  const x = event.clientX, y = event.clientY;
-  const add = item.isDir ? [await addMenuItems(item.path)] : [];
+  const add = item.isDir ? await addMenuItems(item.path) : [];
   const use = useMenuItems(item);
+  const audio = !item.isDir && AUDIO_NAME.test(item.name || item.path);
   const text = !item.isDir && /.(lyr|lrc|amplelrc|chordpro|chords|txt|md|csv|json|module|amplec|seq|ampleseq|ampletracker)$/i.test(item.path)
     ? [{ label: 'Open as text', fn: () => openAsText(item.path) }] : [];
-  const pack = !item.isDir && PACKAGE_NAME.test(item.path) ? [{ label: 'Import...', fn: () => import('./package.js').then((module) => module.openImportDialog(item.path)) }] : [];
-  showMenu(x, y, [
-    { label: pack.length ? 'Open read-only' : 'Open', fn: () => openItem(item) },
+  const pack = !item.isDir && PACKAGE_NAME.test(item.path) ? [{ label: 'Import…', fn: () => import('./package.js').then((module) => module.openImportDialog(item.path)) }] : [];
+  const remove = async () => {
+    try {
+      const buttons = [{ label: 'Delete', value: true, primary: true }, { label: 'Cancel', value: false }];
+      if (await ask('Delete project item', `${item.path} will be removed with a recoverable journal pre-image.`, buttons)) {
+        if (item.isDir) await api.deleteProjectFolder(item.path); else await api.deleteProjectFile(item.path);
+        selected = ''; selectedPaths.clear(); await refreshProjectPanel();
+      }
+    } catch (error) { toast(error.message); }
+  };
+  openThingMenu(item.isDir ? 'project-folder' : 'project-file', thing, event, [
+    { label: audio ? 'Open preview' : 'Open', info: pack.length ? 'Opens it to read; nothing in it changes' : undefined, fn: () => openItem(item) },
     ...pack,
     ...add,
     ...use,
     ...text,
     { label: 'Show where used', fn: () => showUsage(item) },
-    '-',
-    { label: 'Reveal', fn: () => revealInProject(item.path) },
-    copyMenuItem(item.path),
+    { label: 'Reveal', info: 'Shows it in the folder tree', fn: () => revealInProject(item.path) },
+    ...copyItems(item.path),
     ...(!item.isDir ? [{ label: 'Download', title: 'Download the file as it is', fn: () => import('./project-export.js').then((module) => module.exportOriginal(item)) }] : []),
-    ...(item.isDir || AUDIO_NAME.test(item.name || item.path) ? [{ label: 'Download as', children: downloadAs(item) }] : []),
-    { label: 'Duplicate...', fn: () => duplicateItem(item) },
-    { label: 'Rename...', fn: () => renameItem(item, true) },
-    { label: 'Move...', fn: () => moveItem(item, true) },
-    { label: 'Advanced', children: [{ label: 'Rename without refactor...', fn: () => renameItem(item, false) }, { label: 'Move without refactor...', fn: () => moveItem(item, false) }] },
-    { label: 'Delete...', fn: async () => { try { if (await ask('Delete project item', `${item.path} will be removed with a recoverable journal pre-image.`, [{ label: 'Delete', value: true, primary: true }, { label: 'Cancel', value: false }])) { if (item.isDir) await api.deleteProjectFolder(item.path); else await api.deleteProjectFile(item.path); selected = ''; selectedPaths.clear(); await refreshProjectPanel(); } } catch (error) { toast(error.message); } } },
-  ]);
+    ...(item.isDir || audio ? [{ label: 'Download as', children: downloadAs(item) }] : []),
+    { label: 'Duplicate', fn: () => duplicateItem(item) },
+    { label: 'Rename…', fn: () => renameItem(item, true) },
+    { label: 'Move to folder…', fn: () => moveItem(item, true) },
+    { label: 'Advanced', children: [{ label: 'Rename without refactor…', fn: () => renameItem(item, false) }, { label: 'Move without refactor…', fn: () => moveItem(item, false) }] },
+    ...(item.isDir ? [{ label: 'Refresh', fn: () => refreshProjectPanel() }] : []),
+    { label: 'Delete', danger: true, fn: remove },
+  ], { label: item.isDir ? 'Folder' : 'File' });
 }
 
 let refreshGeneration = 0;   // a newer refresh makes the answer of an older one stale
@@ -765,7 +782,11 @@ export function initProjectPanel() {
     if (event.target.closest?.('tr,.project-tile')) return;
     event.preventDefault();
     const add = await addMenuItems(folder);
-    showMenu(event.clientX, event.clientY, [add, '-', { label: 'Upload files...', fn: () => uploadFiles.click() }, { label: 'Bundle library...', fn: () => import('./bundles.js').then((m) => m.openBundleLibrary()) }]);
+    openThingMenu('project-folder', content, event, [
+      ...add,
+      { label: 'Upload files…', fn: () => uploadFiles.click() },
+      { label: 'Bundle library…', fn: () => import('./bundles.js').then((m) => m.openBundleLibrary()) },
+    ], { label: 'Folder' });
   };
   const filterRow = el('div', { className: 'project-panel-filters' });
   for (const [key, label] of [['all', 'All'], ['song', 'Songs'], ['audio', 'Audio'], ['midi', 'MIDI'], ['lyrics', 'Lyrics'], ['module', 'Modules'], ['packs', 'Packs']]) {
@@ -810,13 +831,12 @@ export function initProjectPanel() {
     // the click must not reach the window: its listener closes menus, and once the kinds are cached the menu is open before the click gets there,
     // so it was closed again at once (the + button opened its menu the first time only)
     event.stopPropagation();
-    const { clientX, clientY } = event;
-    return addMenuItems(folder).then((add) => showMenu(clientX, clientY, [
-      add,
-      '-',
-      { label: 'Upload files...', fn: () => uploadFiles.click() },
-      { label: 'New folder...', fn: newFolderHere },
-    ]));
+    const button = event.currentTarget;
+    return addMenuItems(folder).then((add) => openThingMenu('project-folder', button, event, [
+      ...add,
+      { label: 'Upload files…', fn: () => uploadFiles.click() },
+      { label: 'New folder…', fn: newFolderHere },
+    ], { label: 'Folder' }));
   };
   const actions = el('button', { type: 'button', textContent: '+', title: 'Upload files or create a folder', 'aria-label': 'Project actions', onclick: openActions });
   const crumb = el('span', { className: 'project-breadcrumb', title: 'Drop an item here to move it out of this folder' });

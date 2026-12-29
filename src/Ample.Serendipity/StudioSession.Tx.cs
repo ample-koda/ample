@@ -40,7 +40,7 @@ public sealed partial class StudioSession
         }
         finally
         {
-            DropTemp(prepared);
+            TxExport.DropTemp(prepared);
         }
     }
 
@@ -77,7 +77,8 @@ public sealed partial class StudioSession
     internal async Task<JsonObject> TxImportPlanAsync(TxImportRequest request, CancellationToken cancellationToken)
     {
         using TxProject project = await TxProjectAsync([], cancellationToken).ConfigureAwait(false);
-        return TxImport.Plan(project, TxImport.Open(project, request.Package), request);
+        using Ample.Storage.Package.TxPackage package = TxImport.Open(project, request.Package);
+        return TxImport.Plan(project, package, request);
     }
 
     /// <summary>Carries out an import.</summary>
@@ -87,21 +88,18 @@ public sealed partial class StudioSession
     internal async Task<JsonObject> TxImportAsync(TxImportRequest request, CancellationToken cancellationToken)
     {
         using TxProject project = await TxProjectAsync([], cancellationToken).ConfigureAwait(false);
-        return await TxImport.ApplyAsync(project, TxImport.Open(project, request.Package), request, cancellationToken).ConfigureAwait(false);
+        using Ample.Storage.Package.TxPackage package = TxImport.Open(project, request.Package);
+        return await TxImport.ApplyAsync(project, package, request, cancellationToken).ConfigureAwait(false);
     }
 
-    // the preview leaves its temporary folder (inside .ample/tmp of the project, made by the export itself) behind: it goes at once, as on the server
-    private static void DropTemp(TxPrepared prepared)
-    {
-        try
-        {
-            if (Directory.Exists(prepared.TempFolder)) Directory.Delete(prepared.TempFolder, true);
-        }
-        catch (IOException)
-        {
-            // removed with .ample/tmp later
-        }
-    }
+    /// <summary>The imports of this project that stopped halfway.</summary>
+    /// <returns>Their id, song, package and whether they can be finished.</returns>
+    internal JsonArray TxStoppedImports() => TxImportJournal.Pending(ProjectRoot);
+
+    /// <summary>Finishes an import that stopped halfway, or takes it back.</summary>
+    /// <param name="id">The import.</param>
+    /// <param name="finish">Whether it is finished.</param>
+    internal void TxResolveImport(string id, bool finish) => _ = finish ? TxImportJournal.Finish(ProjectRoot, id) : TxImportJournal.TakeBack(ProjectRoot, id);
 
     private async Task<TxProject> TxProjectAsync(IReadOnlyList<OpenText> open, CancellationToken cancellationToken)
     {
@@ -130,9 +128,9 @@ public sealed partial class StudioSession
 
         public ProjectManifest Manifest => manifest;
 
-        PhysicalFileSystem ITxProject.Fs => StudioSession.Fs;
+        PhysicalFileSystem ITxTarget.Fs => StudioSession.Fs;
 
-        SystemClock ITxProject.Clock => StudioSession.Clock;
+        SystemClock ITxTarget.Clock => StudioSession.Clock;
 
         public async Task<TxDoc> TxDocAsync(string relative, CancellationToken cancellationToken)
         {

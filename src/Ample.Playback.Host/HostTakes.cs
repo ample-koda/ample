@@ -39,14 +39,16 @@ public static class HostTakes
 
     /// <summary>
     /// Copies every take of <paramref name="stage"/> that <paramref name="kept"/> does not have yet, then drops the oldest takes of <paramref name="kept"/> until it
-    /// fits in <paramref name="capBytes"/>.
+    /// fits in <paramref name="capBytes"/>. The take of a plugin block whose sound came with a package is not kept: its plan says which plugin made it, which is only the word of
+    /// that package, and another song with the same block would play it.
     /// </summary>
     /// <param name="stage">The takebank of the open song.</param>
     /// <param name="kept">The kept takes.</param>
     /// <param name="capBytes">The most bytes the kept takes may hold.</param>
+    /// <param name="carried">Whether sounds of plugins came with the song.</param>
     /// <param name="token">Stops the copy (the song is closed).</param>
     /// <returns>How many takes were copied and how many dropped.</returns>
-    public static async Task<(int Copied, int Dropped)> KeepAsync(Takebank stage, Takebank kept, long capBytes, CancellationToken token)
+    public static async Task<(int Copied, int Dropped)> KeepAsync(Takebank stage, Takebank kept, long capBytes, bool carried, CancellationToken token)
     {
         ArgumentNullException.ThrowIfNull(stage);
         ArgumentNullException.ThrowIfNull(kept);
@@ -56,6 +58,7 @@ public static class HostTakes
             token.ThrowIfCancellationRequested();
             if (kept.FindTakeForPlan(take.PlanId) is not null) continue;
             PlanRecord plan = stage.GetPlan(take.PlanId).Plan;
+            if (carried && plan.PluginId.StartsWith("plugin.", StringComparison.Ordinal)) continue;
             if (plan.ParentPlanId is not null) continue;   // a take made from another plan (a proposal): never one a player builds
             TakeTicket ticket = await kept.BeginAsync(plan, token).ConfigureAwait(false);
             List<(string Role, Stream Data)> data = [];

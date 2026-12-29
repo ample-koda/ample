@@ -23,6 +23,7 @@ public sealed class PulseStateConvergenceTests(ITestOutputHelper output)
         { "reverb", "" },
         { "reverb", "size=90;decay=90" },
         { "filter", "cutoff=800;resonance=60" },
+        { "filter", "model=ladder;cutoff=800;resonance=60" },
         { "eq", "low=6;mid=-4;high=3" },
         { "peq", "band1_gain=6;band1_hz=200;band2_gain=-5;band2_hz=3000" },
         { "compressor", "threshold=-24;ratio=4" },

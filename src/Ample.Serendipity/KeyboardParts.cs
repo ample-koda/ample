@@ -168,7 +168,7 @@ public sealed class KeysSurface : FrameworkElement
         foreach (VirtualKey key in whiteKeys)
         {
             Rect r = new(key.White * width, 0, width, height);
-            drawingContext.DrawRoundedRectangle(lit.Contains(key.Pitch) ? accent : KeysInk.White, edge, r, 3, 3);
+            drawingContext.DrawRoundedRectangle(lit.Contains(key.Pitch) ? accent : StudioMaterials.On ? StudioMaterials.WhiteKeyDown : KeysInk.White, edge, r, 3, 3);
             Mark(r, key.Pitch);
             Cap(r, key.Pitch, black: false, 20);   // above the name of the C
             if (key.Pitch % 12 != 0) continue;
@@ -179,7 +179,7 @@ public sealed class KeysSurface : FrameworkElement
         foreach (VirtualKey key in blackKeys)
         {
             Rect r = new(((key.White + 1) * width) - (width * 0.3), 0, width * 0.6, blackHeight);
-            drawingContext.DrawRoundedRectangle(lit.Contains(key.Pitch) ? accent : KeysInk.Black, edge, r, 2, 2);
+            drawingContext.DrawRoundedRectangle(lit.Contains(key.Pitch) ? accent : StudioMaterials.On ? StudioMaterials.BlackKeyDown : KeysInk.Black, edge, r, 2, 2);
             Mark(r, key.Pitch);
             Cap(r, key.Pitch, black: true, 5);
         }
@@ -361,6 +361,14 @@ public sealed class BendWheel : FrameworkElement
     {
         ArgumentNullException.ThrowIfNull(drawingContext);
         double w = ActualWidth, h = ActualHeight;
+        if (StudioMaterials.On && w > 4 && h > 14)
+        {
+            StudioMaterials.Groove(drawingContext, new Rect(0, 0, w, h));
+            double at = Math.Clamp(((1 - ((Value + 1) / 2)) * h) - 7, 0, Math.Max(0, h - 14));
+            StudioMaterials.FaderCap(drawingContext, new Rect(1, at, w - 2, 14), Value != 0);
+            return;
+        }
+
         drawingContext.DrawRoundedRectangle(NeonParts.Brush(this, "Field"), ink.LineOf(NeonParts.Brush(this, "Line")), new Rect(0, 0, w, h), 4, 4);
         drawingContext.DrawLine(ink.LineOf(NeonParts.Brush(this, "Line")), new Point(3, h / 2), new Point(w - 3, h / 2));
         double y = (1 - ((Value + 1) / 2)) * h;
@@ -497,7 +505,8 @@ public sealed class TakeStrip : FrameworkElement
     {
         ArgumentNullException.ThrowIfNull(drawingContext);
         double w = ActualWidth, h = ActualHeight, barWidth = w / Math.Max(1, Bars);
-        drawingContext.DrawRoundedRectangle(NeonParts.Brush(this, "Field"), null, new Rect(0, 0, w, h), 3, 3);
+        if (StudioMaterials.On) StudioMaterials.Display(drawingContext, new Rect(0, 0, w, h));
+        else drawingContext.DrawRoundedRectangle(NeonParts.Brush(this, "Field"), null, new Rect(0, 0, w, h), 3, 3);
         Brush chosen = NeonParts.Brush(this, "Selection");
         drawingContext.DrawRectangle(chosen, null, new Rect(From * barWidth, 0, (To - From) * barWidth, h));
         Pen line = new(NeonParts.Brush(this, "Line"), 1);
@@ -525,7 +534,7 @@ public sealed class TakeStrip : FrameworkElement
         if (notes.Count == 0) return;
         int low = notes.Min(n => n.Pitch), high = Math.Max(low + 1, notes.Max(n => n.Pitch));
         double total = Bars * beatsPerBar;
-        Brush mark = NeonParts.Brush(this, "Accent");
+        Brush mark = StudioMaterials.On ? StudioMaterials.CyanBrush : NeonParts.Brush(this, "Accent");
         foreach (ToolNote n in notes)
         {
             double y = top + ((1 - ((n.Pitch - low) / (double)(high - low))) * Math.Max(0, h - top - 5));

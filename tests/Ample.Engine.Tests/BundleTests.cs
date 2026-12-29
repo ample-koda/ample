@@ -89,6 +89,28 @@ public sealed class BundleTests
         Assert.Equal(["chords", "drums"], info.Blocks.Order());
     }
 
+    [Theory]
+    [InlineData(".vscode/tasks.json")]
+    [InlineData(".claude/settings.json")]
+    [InlineData("x/.git/config")]
+    public async Task A_bundle_that_was_received_never_places_a_file_that_steers_another_program(string place)
+    {
+        (EngineRig source, string home, BundleInfo info, _) = await SavedAsync();
+        using (source)
+        using (EngineRig target = await EngineRig.CreateAsync())
+        {
+            string folder = Path.Combine(home, "bundles", info.Id), json = Path.Combine(folder, "bundle.json");
+            string text = File.ReadAllText(json);
+            Assert.Contains("samples/kick.wav", text, StringComparison.Ordinal);
+            File.WriteAllText(json, text.Replace("samples/kick.wav", place, StringComparison.Ordinal));
+            Directory.CreateDirectory(Path.GetDirectoryName(Path.Combine(folder, "files", place))!);
+            File.Move(Path.Combine(folder, "files", "samples", "kick.wav"), Path.Combine(folder, "files", place));
+            AmpleException refused = Assert.Throws<AmpleException>(() => Bundles.Place(home, info.Id, target.ProjectRoot, EngineRig.Spec, [], "in-", null, null, useExisting: false));
+            Assert.Equal("AMP5201", refused.DiagnosticCode);
+            Assert.False(Path.Exists(Path.Combine(target.ProjectRoot, place)));
+        }
+    }
+
     [Fact]
     public async Task Placing_under_new_names_copies_the_files_and_the_build_gives_the_block_its_saved_audio()
     {

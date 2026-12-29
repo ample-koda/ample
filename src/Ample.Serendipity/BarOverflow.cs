@@ -47,11 +47,11 @@ public static class BarOverflow
     public static MenuItem Volume(Slider slider, string title)
     {
         ArgumentNullException.ThrowIfNull(slider);
-        MenuItem item = new() { Header = title + ": " + Percent(slider.Value, slider) };
-        foreach (double part in VolumeSteps)
+        MenuItem item = new() { Header = title + ": " + Playback.ListeningVolume.Percent(slider.Value) };
+        foreach (double value in VolumeSteps)
         {
-            double value = slider.Minimum + (part * (slider.Maximum - slider.Minimum));
-            MenuItem step = new() { Header = Percent(value, slider), IsCheckable = true, IsChecked = Math.Abs(slider.Value - value) < 1e-6 };
+            if (value > slider.Maximum) continue;
+            MenuItem step = new() { Header = Playback.ListeningVolume.Percent(value), IsCheckable = true, IsChecked = Math.Abs(slider.Value - value) < 1e-6 };
             step.Click += (_, _) => slider.Value = value;
             item.Items.Add(step);
         }
@@ -69,10 +69,7 @@ public static class BarOverflow
         button.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent, button));
     }
 
-    private static readonly double[] VolumeSteps = [1, 0.75, 0.5, 0.25, 0];
-
-    private static string Percent(double value, Slider slider) =>
-        (100 * (value - slider.Minimum) / Math.Max(1e-9, slider.Maximum - slider.Minimum)).ToString("0", System.Globalization.CultureInfo.InvariantCulture) + " %";
+    private static readonly double[] VolumeSteps = [2, 1.5, 1, 0.75, 0.5, 0.25, 0];
 
     // the buttons inside a zone, in the order they are drawn
     private static IEnumerable<ButtonBase> Buttons(DependencyObject root)

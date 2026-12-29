@@ -25,7 +25,7 @@ internal static class BuildCommands
         {
             if (File.Exists(file))
             {
-                using System.Text.Json.JsonDocument d = System.Text.Json.JsonDocument.Parse(File.ReadAllText(file));
+                using System.Text.Json.JsonDocument d = StrictJson.ParseDocument(File.ReadAllText(file));
                 if (d.RootElement.TryGetProperty(pluginId, out System.Text.Json.JsonElement v))
                 {
                     return v.GetRawText();
@@ -100,6 +100,25 @@ internal static class BuildCommands
         List<string> rendering = [.. plan.Blocks.Where(b => Ample.Audio.Engine.BuildStats.WillRender(b.Status)).Select(b => types.GetValueOrDefault(b.Block, "mixer"))];
         long need = Ample.Audio.Engine.BuildStats.Load(stateRoot).Estimate(rendering, planner.SongSeconds(doc), doc.Project?.FloatTakes == true).Bytes;
         TempStores.CheckSpace(Path.GetTempPath(), stateRoot, need, claim, FreeBytes);
+    }
+
+    /// <summary>The renderers of the plugins for a build of the command line; none, with a note, when they do not start.</summary>
+    internal static async Task<IReadOnlyList<IBlockRenderer>> RenderersAsync(TextWriter output, Ample.Plugins.PluginHost host,
+        IReadOnlyList<Ample.Plugins.DiscoveredPlugin> plugins, ProjectManifest manifest, string projectRoot, string stateRoot, CancellationToken token)
+    {
+        try
+        {
+            string jobsFolder = Path.Combine(stateRoot, ".ample", "tmp", "jobs");
+            IReadOnlyList<IBlockRenderer> local = await Ample.Plugins.PluginRenderer.CreateAsync(
+                host, plugins.Where(p => p.Manifest.Id is not ("flaky" or "echo" or "analysis-fake")), jobsFolder,
+                projectRoot: projectRoot, settingsFor: id => ProjectPluginSettings(projectRoot, id), cancellationToken: token);
+            return Ample.Plugins.FaerRouting.Apply(local, manifest.Settings.Faer, jobsFolder);
+        }
+        catch (AmpleException ex)
+        {
+            output.WriteLine($"Note: the plugins could not be started ({ex.DiagnosticCode}: {ex.Message}); blocks that need one are skipped.");
+            return [];
+        }
     }
 
     private static long FreeBytes(string folder)
@@ -196,19 +215,7 @@ internal static class BuildCommands
 
             using Ample.Plugins.PluginHost host = new(Ample.Plugins.VaultSecretProvider.FromEnvironment(Ample.Storage.Library.Library.DefaultHome()));
             (IReadOnlyList<Ample.Plugins.DiscoveredPlugin> plugins, _) = PluginCommands.Find(rootFolder, null);
-            IReadOnlyList<IBlockRenderer> renderers = [];
-            try
-            {
-                string jobsFolder = Path.Combine(stateRoot, ".ample", "tmp", "jobs");
-                IReadOnlyList<IBlockRenderer> local = await Ample.Plugins.PluginRenderer.CreateAsync(
-                    host, plugins.Where(p => p.Manifest.Id is not ("flaky" or "echo" or "analysis-fake")), jobsFolder,
-                    projectRoot: projectRoot, settingsFor: id => ProjectPluginSettings(projectRoot, id), cancellationToken: token);
-                renderers = Ample.Plugins.FaerRouting.Apply(local, manifest.Settings.Faer, jobsFolder);
-            }
-            catch (AmpleException ex)
-            {
-                output.WriteLine($"Note: the plugins could not be started ({ex.DiagnosticCode}: {ex.Message}); blocks that need one are skipped.");
-            }
+            IReadOnlyList<IBlockRenderer> renderers = await RenderersAsync(output, host, plugins, manifest, projectRoot, stateRoot, token);
 
             // the song folder lets AMP5350 say when a file is next to the song in a folder that is not the project
             // a temp store is deleted after the build: its takes are written plain, never packed and not flushed to the device (owner, 2026-12-19)

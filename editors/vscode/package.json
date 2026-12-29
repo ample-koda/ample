@@ -2,7 +2,7 @@
   "name": "ample-vscode",
   "displayName": "AMPLE",
   "description": "Language support for AMPLE songs (.amplet) and tracker modules (.ampletracker): diagnostics, completion, hover, rename, formatting and more from the AMPLE language server.",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "publisher": "ample",
   "license": "MIT",
   "private": true,
@@ -36,7 +36,7 @@
       "properties": {
         "ample.server.command": { "type": "string", "default": "ample", "scope": "machine", "description": "The command that starts the AMPLE command line tool. Machine scope: it can only be set in your user settings, never by a folder, because it names a program that is run." },
         "ample.server.args": { "type": "array", "items": { "type": "string" }, "default": ["lsp"], "scope": "machine", "description": "Arguments that make the tool run the language server on stdio. Machine scope, like the command." },
-        "ample.help.base": { "type": "string", "default": "", "description": "Address or file of the generated help (diagnostic codes link to it). Empty uses the default of the server." },
+        "ample.help.base": { "type": "string", "default": "", "scope": "machine", "description": "Address or file of the generated help (diagnostic codes link to it). Empty uses the default of the server. Machine scope: only your user settings set it, never a folder, because a click opens it." },
         "ample.trace.server": { "type": "string", "enum": ["off", "messages", "verbose"], "default": "off", "description": "Traces the messages between VS Code and the AMPLE language server." }
       }
     },

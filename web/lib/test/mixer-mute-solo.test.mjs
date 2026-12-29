@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { audibleLanes, balanceGains, laneSettings, mixerGraph, roundedDb } from '../live-mixer.mjs';
 import { mixAudioBuffers } from '../clientside-mix.mjs';
+import { mixOnClock, mixesOnClock } from '../mix-on-clock.mjs';
 
 // The same cases as tests/Ample.Engine.Tests/MixerMuteSoloTests.cs (the server): the per-input mutes and solos of a mixer block.
 const VECTORS = [
@@ -70,4 +71,27 @@ test('pan follows the square-root table of the server, also as a number and as l
     assert.equal(mixed.channels.length, 2, `pan ${pan} makes the mix stereo, as on the server`);
     assert.ok(Math.abs(mixed.channels[0][0] - left) < 0.002 && Math.abs(mixed.channels[1][0] - right) < 0.002, `pan ${pan}`);
   }
+});
+
+test('a solo or a mute beyond the sixteenth lane counts', () => {
+  const list = (on) => `"${Array.from({ length: 300 }, (_, k) => (on.includes(k) ? 'on' : 'off')).join(' ')}"`;
+  const audible = audibleLanes({ solos: list([299]) }, 300);
+  assert.equal(audible.length, 300);
+  assert.deepEqual([audible[0], audible[298], audible[299]], [false, false, true]);
+  assert.equal(audibleLanes({ mutes: list([100]) }, 300).filter((on) => !on).length, 1);
+  assert.equal(audibleLanes({ solos: list([299]) }, 3).every((on) => on === true), true);   // a solo on a lane that does not exist counts for nothing: the build looks at the lanes it has
+});
+
+test('a mix on the clock reads the level, the mute and the solo of every input, also past the sixteenth', () => {
+  const inputs = Array.from({ length: 20 }, (_, index) => ({ audio: { sampleRate: 48000, channels: [Float32Array.from([(index + 1) / 1024])] }, index }));
+  const list = (on, count = 20) => Array.from({ length: count }, (_, k) => (on.includes(k + 1) ? 'on' : 'off')).join(' ');
+  const sum = (params) => Math.round(mixOnClock(inputs, params, 1).channels[0][0] * 1024 * 100) / 100, all = 210;
+  assert.equal(sum({}), all);
+  assert.equal(sum({ mutes: list([18]) }), all - 18);
+  assert.equal(sum({ solos: list([19]) }), 19);
+  assert.equal(sum({ solos: list([30], 32) }), all);   // no cable there: nothing is silent, as in the build
+  assert.equal(sum({ gain20: '-60 dB' }) < all - 19, true);
+  assert.equal(sum({ gains: '0 0', gain2: '-60 dB' }) < all - 1, true);
+  assert.equal(mixesOnClock('mixer', { gain2: '-3 dB', pan2: 'c' }), true);
+  assert.equal(mixesOnClock('mixer', { pan2: 'l' }), false);
 });

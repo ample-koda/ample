@@ -32,7 +32,7 @@ public static partial class HelpAnchors
     /// <returns>The anchor without the hash.</returns>
     public static string? ForSection(string? section) => section is not null && SectionShape().IsMatch(section) ? section : null;
 
-    /// <summary>The address of the help page without an anchor (Help > Help), or null when it is not installed.</summary>
+    /// <summary>The address of the help page without an anchor (Assistance > Help > Help page), or null when it is not installed.</summary>
     /// <param name="ampleRoot">The AMPLE folder of this installation.</param>
     /// <returns>A file address, or null.</returns>
     public static string? PageUrl(string? ampleRoot)

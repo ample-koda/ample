@@ -17,11 +17,14 @@ public sealed partial class SongDocument
 {
     private readonly Dictionary<string, PluginEditorHandle> pluginWindows = new(StringComparer.Ordinal);
 
+    private static readonly TimeSpan KnobRest = TimeSpan.FromMilliseconds(400);
+    private static readonly TimeSpan StateRest = TimeSpan.FromSeconds(3);   // reading a state can hold the sound of a big plugin
+
     private IEnumerable<(string Header, string Gesture, Action Run)> PluginWindowItems(BlockNode block)
     {
         InstalledPlugin? plugin = InstalledFor(block);
         if (plugin?.Foreign is { HasWindow: true }) yield return ("Plugin window…", string.Empty, () => _ = OpenPluginWindowAsync(block.Name));
-        if (plugin is not null && new StandardHost().Status(block, ProjectRoot, AmpleVersions.Of(Parsed?.Project)).State == "outdated")
+        if (plugin is not null && new StandardHost().Status(block, ProjectRoot, AmpleVersions.Of(Parsed?.Project)).State is "outdated" or "newer")
         {
             yield return ("Render again with this version", string.Empty, () => AcceptPluginVersion(block));
         }
@@ -35,7 +38,8 @@ public sealed partial class SongDocument
     internal void AcceptPluginVersion(BlockNode block)
     {
         string plugin = StandardHost.Value(block, "plugin");
-        PluginToolprints.Accept(ProjectRoot, Vst3Host.PrintName(plugin, Vst3Host.IsLegacy(block, AmpleVersions.Of(Parsed?.Project))));
+        string name = Vst3Host.PrintName(plugin, Vst3Host.IsLegacy(block, AmpleVersions.Of(Parsed?.Project)));
+        PluginToolprints.Accept(ProjectRoot, PluginToolprints.NameFor(ProjectRoot, name, StandardHost.Value(block, "version")));
         StatusChanged?.Invoke("The next build renders the blocks of " + plugin + " with the installed version.");
     }
 
@@ -53,7 +57,7 @@ public sealed partial class SongDocument
     {
         if (Refused("Open the plugin window, whose knobs write into the song")) return;
         if (pluginWindows.ContainsKey(block)) return;
-        if (Parsed?.Blocks.FirstOrDefault(b => b.Name == block) is not { } node || InstalledFor(node) is not { } plugin)
+        if (BlockNow(block) is not { } node || InstalledFor(node) is not { } plugin)
         {
             StatusChanged?.Invoke("The block has no plugin on this computer.");
             return;
@@ -67,7 +71,7 @@ public sealed partial class SongDocument
             Dictionary<string, double> sent = PluginValues.Sent(plugin, values, written, state is not null);
             Window? main = Window.GetWindow(this);
             long owner = main is not null ? new WindowInteropHelper(main).Handle.ToInt64() : 0;
-            PluginSetup setup = new(44100, 2048, Parsed?.Project?.Tempo ?? 120, 0, sent, state);
+            PluginSetup setup = new(44100, 2048, Parsed?.Project?.Tempo ?? 120, 0, sent, state) { Live = true };
             // no strip with the project and song under the window for now (the frame can show one: the footer)
             string footer = string.Empty;
             string title = plugin.Name + " · " + block;
@@ -116,40 +120,119 @@ public sealed partial class SongDocument
             }
 
             pluginWindows[block] = session;
-            Dictionary<string, double> moved = [];
-            DispatcherTimer pause = new() { Interval = TimeSpan.FromMilliseconds(400) };
-            DispatcherTimer keep = new() { Interval = TimeSpan.FromSeconds(3) };
-            pause.Tick += (_, _) =>
+            // what is played in the window itself (its keys, its teeth) is heard while the song stands still
+            PluginWindowSound? sound = PluginLiveSessions.FindFor(ProjectRoot, block) is { EditorInProcess: true } heard && plugin.Kind == "instrument"
+                ? new PluginWindowSound(Playback.StudioAudioOutput.Shared, ProjectRoot, block, heard, Playback.FusePlan.TimingOf(Parsed!, 1).SongRate)
+                : null;
+            PluginWindowText text = new(plugin, name => StandardHost.Value(node, name));
+            string named = block;   // the name of the block now: a rename closes the window, and what it still has goes to the new name
+            bool ended = false;
+            Task turn = Task.CompletedTask;   // one thing at a time with the plugin, in order
+            DispatcherTimer rest = UiTurn.Rest(KnobRest);
+            void Wait(TimeSpan time)
             {
-                pause.Stop();
-                WriteMoved(block, plugin, moved);
+                rest.Stop();
+                rest.Interval = time;
+                rest.Start();
+            }
+
+            // everything the window has goes into the song as one change. The state is only asked for when the plugin said that it changed, or at the end
+            async Task KeepAsync(bool atEnd)
+            {
+                PluginAnswer? answer = null;
+                if (text.StateDue || atEnd)
+                {
+                    answer = await AnswerOfAsync(session).ConfigureAwait(true);
+                    if (answer is null || (atEnd && !text.StateDue && !text.KeepsAtEnd(answer))) answer = null;
+                }
+
+                if (answer is null && !text.HasMoves) return;
+                if (BlockNow(named) is not { } now) return;
+                if (!WriteWindow(named, plugin, text.Write(name => StandardHost.Value(now, name), answer), answer?.State)) text.NotWritten();
+            }
+
+            Task InTurn(Func<Task> what) => turn = AfterAsync(turn, what);
+            rest.Tick += (_, _) =>
+            {
+                rest.Stop();
+                if (text.Held) Wait(KnobRest);
+                else _ = InTurn(() => KeepAsync(atEnd: false));
             };
-            keep.Tick += (_, _) =>
+            session.Edited += (key, value, gesture) => Dispatcher.BeginInvoke(() =>
             {
-                keep.Stop();
-                PluginAside.Start(() => KeepStateAsync(block, session), "state of " + block);
-            };
-            session.Edited += (key, value, _) => Dispatcher.BeginInvoke(() =>
-            {
-                moved[key] = value;
-                pause.Stop();
-                pause.Start();
+                if (ended) return;
+                text.Moved(key, value, gesture);
+                Wait(KnobRest);
             });
             session.StateChanged += () => Dispatcher.BeginInvoke(() =>
             {
-                keep.Stop();
-                keep.Start();
+                if (ended || !text.StateChanged()) return;
+                if (!text.HasMoves) Wait(StateRest);
             });
-            bool ended = false;
+
+            // what the song says that the window does not have (an Undo, a typed line) goes to the plugin, or closing the window would write it back
+            void SongChecked(IReadOnlyList<Diagnostic> problems)
+            {
+                if (ended || checkedText != editor.Text) return;
+                if (Parsed?.Blocks.FirstOrDefault(b => b.Name == named) is not { } now || StandardHost.Value(now, "plugin") != StandardHost.Value(node, "plugin"))
+                {
+                    _ = End();   // the block is gone, has another name or another plugin
+                    return;
+                }
+
+                if (text.HasMoves) return;
+                try
+                {
+                    if (text.Take(name => StandardHost.Value(now, name), () => PluginState.Read(ProjectRoot, now)) is not { } taken) return;
+                    _ = InTurn(async () =>
+                    {
+                        await session.TakeAsync(taken, CancellationToken.None).ConfigureAwait(true);
+                        if (await AnswerOfAsync(session).ConfigureAwait(true) is { } after) text.Settled(after);
+                    });
+                }
+                catch (AmpleException)
+                {
+                    // a value that is no value of the parameter: the check says so, and the window stays as it is
+                }
+            }
+
+            void Renamed(string from, string to)
+            {
+                if (from != named || ended) return;
+                named = to;
+                // the song plays the block under its new name, in another process: the window moves there
+                _ = ReopenAsync(to);   // fire-and-forget-ok: it ends in a window or in a line of the status bar
+            }
+
+            async Task ReopenAsync(string to)
+            {
+                try
+                {
+                    await End().ConfigureAwait(true);
+                    await OpenPluginWindowAsync(to).ConfigureAwait(true);
+                }
+                catch (Exception ex) when (ex is AmpleException or IOException or InvalidOperationException or ObjectDisposedException)
+                {
+                    StatusChanged?.Invoke("The plugin window did not open: " + ex.Message);
+                }
+            }
+
+            Checked += SongChecked;
+            BlockRenamed += Renamed;
+            _ = InTurn(async () =>
+            {
+                if (await AnswerOfAsync(session).ConfigureAwait(true) is { } one && await AnswerOfAsync(session).ConfigureAwait(true) is { } two) text.Opened(one, two);
+            });
             async Task End()
             {
                 if (ended) return;
                 ended = true;
-                pause.Stop();
-                keep.Stop();
-                WriteMoved(block, plugin, moved);
-                await KeepStateAsync(block, session).ConfigureAwait(true);
+                rest.Stop();
+                Checked -= SongChecked;
+                BlockRenamed -= Renamed;
+                await InTurn(() => KeepAsync(atEnd: true)).ConfigureAwait(true);
                 pluginWindows.Remove(block);
+                sound?.Dispose();
                 session.Dispose();
                 // nobody played it
                 bool unused = forWindow && PluginLiveSessions.FindFor(ProjectRoot, block) is { Notes: { Used: false, Wanted: false } };
@@ -191,19 +274,64 @@ public sealed partial class SongDocument
         }
     }
 
-    // the parameters the person moved in the window become lines of the block (the ones that were not moved stay in the state)
-    private void WriteMoved(string block, InstalledPlugin plugin, Dictionary<string, double> moved)
+    private static async Task AfterAsync(Task before, Func<Task> what)
     {
-        if (moved.Count == 0) return;
-        List<(string, string)> lines = [];
-        foreach ((string key, double value) in moved)
+        await before.ConfigureAwait(true);
+        await what().ConfigureAwait(true);
+    }
+
+    // null when the plugin went away or does not answer: then there is nothing to keep
+    private async Task<PluginAnswer?> AnswerOfAsync(PluginEditorHandle session)
+    {
+        try
         {
-            if (plugin.Params.FirstOrDefault(p => p.WireKey == key) is not { } param) continue;
-            lines.Add((plugin.LineOf(param.Id), PluginSchema.Text(param.ToSchema(), Math.Clamp(value, param.Min, param.Max))));
+            return await session.AnswerAsync(CancellationToken.None).ConfigureAwait(true);
+        }
+        catch (Exception ex) when (ex is AmpleException or IOException or TimeoutException or InvalidOperationException)
+        {
+            StatusChanged?.Invoke("The state of the plugin was not kept: " + ex.Message);
+            return null;
+        }
+    }
+
+    // the block as the text says it now: a check can be behind the last edit
+    private BlockNode? BlockNow(string block) => ParsedNow().Blocks.FirstOrDefault(b => b.Name == block);
+
+    // the knobs that moved and the state in one change; a state that is too big for the song goes to a file of the project, named by the same id
+    private bool WriteWindow(string block, InstalledPlugin plugin, IReadOnlyList<(string Name, string Value)> lines, byte[]? state)
+    {
+        if (lines.Count == 0) return true;
+        bool named = lines[^1].Name == "state";
+        IReadOnlyList<(string Name, string Value)> knobs = named ? [.. lines.SkipLast(1)] : lines;
+        if (knobs.Count > 0 && HoldsKnob(block, knobs))
+        {
+            if (!named) return false;
+            lines = [lines[^1]];
         }
 
-        moved.Clear();
-        if (lines.Count > 0) SetParameters(block, lines, "Moved in the window of " + plugin.Name + ".");
+        string done = named ? "Kept the state of the plugin window." : "Moved in the window of " + plugin.Name + ".";
+        if (named && state!.Length > PluginBlobs.MaxBytes)
+        {
+            try
+            {
+                PluginState.WriteFile(ProjectRoot, state, StandardHost.Value(BlockNow(block)!, "plugin"));
+            }
+            catch (Exception ex) when (ex is AmpleException or IOException or UnauthorizedAccessException)
+            {
+                StatusChanged?.Invoke("The state of the plugin was not kept: " + ex.Message);
+                return false;
+            }
+
+            done = "Kept the state of the plugin window (in bin/, it is too big for the song).";
+            named = false;
+        }
+
+        ApplyEdit(
+            (doc, text) => Edits.WithParameters(doc, text, block, lines, session.Parse, session.Spec) is ({ } changed, null)
+                ? (named ? PluginBlobs.Put(changed, state!) : changed, null)
+                : (null, "The change of the plugin window was refused."),
+            done);
+        return true;
     }
 
     /// <summary>Moves the state of a block out of the song into <c>bin/&lt;id&gt;.amplebin</c>; the block keeps naming it.</summary>
@@ -243,36 +371,6 @@ public sealed partial class SongDocument
         catch (Exception ex) when (ex is AmpleException or IOException or UnauthorizedAccessException)
         {
             StatusChanged?.Invoke("The state was not put in the song: " + ex.Message);
-        }
-    }
-
-    private async Task KeepStateAsync(string block, PluginEditorHandle session)
-    {
-        try
-        {
-            byte[]? state = await session.GetStateAsync(CancellationToken.None).ConfigureAwait(true);
-            if (state is null) return;
-            string id = PluginState.IdOf(state);
-            if (Parsed?.Blocks.FirstOrDefault(b => b.Name == block) is { } node && StandardHost.Value(node, "state") == id) return;
-            if (state.Length > PluginBlobs.MaxBytes)
-            {
-                // too big for the song: a file of the project, named by the same id
-                string plugin = Parsed?.Blocks.FirstOrDefault(b => b.Name == block) is { } named ? StandardHost.Value(named, "plugin") : string.Empty;
-                PluginState.WriteFile(ProjectRoot, state, plugin);
-                SetParameters(block, [("state", "\"" + id + "\"")], "Kept the state of the plugin window (in bin/, it is too big for the song).");
-                return;
-            }
-
-            // the bytes go into the song as a blob block, and the block names them
-            ApplyEdit(
-                (doc, text) => Edits.WithParameters(doc, text, block, [("state", "\"" + id + "\"")], this.session.Parse, this.session.Spec) is ({ } changed, null)
-                    ? (PluginBlobs.Put(changed, state), null)
-                    : (null, "The state was not kept."),
-                "Kept the state of the plugin window.");
-        }
-        catch (Exception ex) when (ex is AmpleException or IOException or TimeoutException or InvalidOperationException)
-        {
-            StatusChanged?.Invoke("The state of the plugin was not kept: " + ex.Message);
         }
     }
 }

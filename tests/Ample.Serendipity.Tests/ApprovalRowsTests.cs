@@ -60,7 +60,7 @@ public sealed class ApprovalRowsTests : IDisposable
             {
                 WpfThread.Run(() =>
                 {
-                    StudioTheme.Apply(Application.Current.Resources, Environment.GetEnvironmentVariable("AMPLE_SHOT_THEME"));
+                    using InTheme colours = new(Environment.GetEnvironmentVariable("AMPLE_SHOT_THEME") ?? StudioTheme.Dark);
                     EditorButtons.ApplyApp(look);
                     PluginManagerWindow window = new(rows);
                     window.SelectRows(picked);
@@ -82,4 +82,39 @@ public sealed class ApprovalRowsTests : IDisposable
             }
         }
     }
+
+    [Fact]
+    public void A_picked_folder_is_added_once_and_the_typed_ones_stay()
+    {
+        string list = PluginManagerWindow.WithFolders("C:\\One\n\n  D:\\Two\\ ", ["d:\\two", "E:\\Three", "relative"]);
+        Assert.Equal(["C:\\One", "D:\\Two\\", "E:\\Three"], list.Split(Environment.NewLine));
+        Assert.Equal("E:\\Three", PluginManagerWindow.WithFolders(string.Empty, ["E:\\Three"]));
+    }
+
+    [Fact]
+    public void Every_box_has_its_title_above_it_and_a_larger_window_shows_more_of_both_lists() => WpfThread.Run(() =>
+    {
+        PluginManagerWindow window = new([.. Enumerable.Range(0, 40).Select(i => new ApprovalRow(false, "standard", new string('a', 64), "plugin " + i))]);
+        System.Windows.Controls.Grid root = (System.Windows.Controls.Grid)window.Content;
+        window.Content = null;
+        double[] small = Lists(500), large = Lists(900);
+        Assert.All(small, h => Assert.True(h >= 60, "a list of " + h));
+        Assert.All(large.Zip(small), pair => Assert.True(pair.First > pair.Second + 50));
+        Assert.InRange(large[0] / large[1], 1.4, 1.6);   // the files have three parts of the room and the plugins two: neither stops at a height of its own
+
+        double[] Lists(double height)
+        {
+            root.Measure(new System.Windows.Size(620, height));
+            root.Arrange(new System.Windows.Rect(0, 0, 620, height));
+            root.UpdateLayout();
+            System.Windows.FrameworkElement[] parts = [.. root.Children.OfType<System.Windows.FrameworkElement>()];
+            double Top(System.Windows.FrameworkElement e) => e.TranslatePoint(default, root).Y;
+            foreach ((System.Windows.FrameworkElement above, System.Windows.FrameworkElement below) in parts.Zip(parts.Skip(1)))
+                Assert.True(Top(above) + above.ActualHeight <= Top(below) + 0.5, "one part lies over the next");
+            Assert.True(Top(parts[^1]) + parts[^1].ActualHeight <= height, "the last box is in the window");
+            foreach (System.Windows.FrameworkElement list in parts.OfType<System.Windows.Controls.ListBox>())
+                Assert.IsType<System.Windows.Controls.TextBlock>(parts[Array.IndexOf(parts, list) - 1]);
+            return [.. parts.OfType<System.Windows.Controls.ListBox>().Select(l => l.ActualHeight)];
+        }
+    });
 }

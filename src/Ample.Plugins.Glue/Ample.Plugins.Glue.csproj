@@ -9,6 +9,8 @@
     <RootNamespace>Ample.Plugins.Glue</RootNamespace>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
+    <!-- the Studio builds it with obj folders of its own (obj/studio-x64): what is made in one build is no source of another -->
+    <DefaultItemExcludes>$(DefaultItemExcludes);obj/**;bin/**</DefaultItemExcludes>
     <InvariantGlobalization>true</InvariantGlobalization>
     <!-- calls into foreign code through function pointers: the analyzers for managed code have nothing to say about those -->
     <NoWarn>$(NoWarn);CA1031;CA1051;CA1707;CA1720;CA1815;CA1822;CA2000;CA5392;CA1060;CA1401;SYSLIB1054;CS1591;CA1810;CA1805;CA1859;CA1861;CA1307;CA1309;CA1310</NoWarn>

@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { kindOf } from '../playlist-model.mjs';
-import { isSound, soundTargets, trackOf } from '../route-targets.mjs';
+import { goesToMaster, isSound, soundTargets, trackOf } from '../route-targets.mjs';
 
 const { cases } = JSON.parse(readFileSync(new URL('../../../spec-tests/nectar/route-targets.json', import.meta.url), 'utf8'));
 const template = (id) => JSON.parse(readFileSync(new URL(`../../../spec/templates/${id}.json`, import.meta.url), 'utf8'));
@@ -19,7 +19,10 @@ for (const c of tracks) {
   test(`the mixer track: ${c.name}`, () => {
     const nodes = c.blocks.map(([id, tpl]) => ({ id, tpl })), links = c.cables.map(([from, to, inName]) => ({ from, to, inName }));
     const graph = { nodes, links, isEffect: (tpl) => kindOf(tpl, template(tpl)) === 'chain' };
-    for (const [block, at] of Object.entries(c.tracks)) assert.deepEqual(trackOf(graph, block), at && { mixer: at[0], track: at[1] }, block);
+    for (const [block, at] of Object.entries(c.tracks)) {
+      assert.deepEqual(trackOf(graph, block), at && { mixer: at[0], track: at[1] }, block);
+      assert.equal(goesToMaster(graph, block), (c.master ?? []).includes(block), block);
+    }
   });
 }
 

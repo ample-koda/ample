@@ -65,13 +65,37 @@ internal sealed class FakePluginEffectBlocks(int latency, double gain = 0.5, boo
     public byte[]? LoadedState { get; private set; }
 
     /// <inheritdoc/>
-    public Task<byte[]?> GetStateAsync(CancellationToken cancellationToken) => Task.FromResult(State);
+    public Task<byte[]?> GetStateAsync(CancellationToken cancellationToken)
+    {
+        StateBusy = BusyAnswers > 0;
+        if (StateBusy) BusyAnswers--;
+        return Task.FromResult(StateBusy ? null : State);
+    }
+
+    /// <summary>Gets or sets how many questions for the state still find the plugin busy.</summary>
+    public int BusyAnswers { get; set; }
+
+    /// <inheritdoc/>
+    public bool StateBusy { get; private set; }
 
     /// <inheritdoc/>
     public Task<bool> SetStateAsync(byte[] state, CancellationToken cancellationToken)
     {
         LoadedState = state;
         return Task.FromResult(true);
+    }
+
+    /// <summary>Gets or sets whether the plugin takes a value without a block.</summary>
+    public bool TakesParams { get; set; }
+
+    /// <summary>Gets what it took without a block, in order.</summary>
+    public List<(string Key, double Value)> Taken { get; } = [];
+
+    /// <inheritdoc/>
+    public Task<bool> SetParamAsync(string key, double value, CancellationToken cancellationToken)
+    {
+        if (TakesParams) Taken.Add((key, value));
+        return Task.FromResult(TakesParams);
     }
 
     /// <summary>Gets or sets whether the next block's output holds a NaN.</summary>
@@ -82,6 +106,12 @@ internal sealed class FakePluginEffectBlocks(int latency, double gain = 0.5, boo
 
     /// <summary>Gets or sets a gate: while it is set and not completed, a block waits for it and ignores every cancellation (a plugin that hangs for good).</summary>
     public TaskCompletionSource? HangUntil { get; set; }
+
+    /// <summary>Gets what is done when a block that waits for <see cref="HangUntil"/> is cancelled.</summary>
+    public TaskCompletionSource Cancelled { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+    /// <summary>Gets or sets how often an answer goes through the thread pool, as one of a real plugin does when it is read.</summary>
+    public int Hops { get; set; }
 
     /// <summary>Gets how many resets were asked for.</summary>
     public int Resets => Volatile.Read(ref resets);
@@ -110,6 +140,10 @@ internal sealed class FakePluginEffectBlocks(int latency, double gain = 0.5, boo
         }
     }
 
+    // a block takes a moment, on a thread of its own: on the shared pool a busy test run is late with it, and the session then calls this plugin hung (PLA-1)
+    private static Task MomentAsync(CancellationToken cancellationToken) =>
+        Task.Factory.StartNew(() => Thread.Sleep(1), cancellationToken, TaskCreationOptions.LongRunning, TaskScheduler.Default);   // test-pattern-ok: how long a block takes, not a wait for a result
+
     /// <inheritdoc/>
     public Task<float[]> ProcessAsync(int frames, JsonArray events, CancellationToken cancellationToken) => ProcessAsync(frames, events, null, null, cancellationToken);
 
@@ -137,8 +171,19 @@ internal sealed class FakePluginEffectBlocks(int latency, double gain = 0.5, boo
                 throw boom;
             }
 
-            if (HangUntil is { } gate) await gate.Task;
-            await Task.Delay(1, cancellationToken);   // a block takes a moment: two at once would overlap here
+            if (HangUntil is { } gate)
+            {
+                await using CancellationTokenRegistration told = cancellationToken.Register(() => Cancelled.TrySetResult());
+                await gate.Task;
+            }
+
+            for (int i = 0; i < Hops; i++)
+            {
+                await Task.Yield();
+                cancellationToken.ThrowIfCancellationRequested();
+            }
+
+            await MomentAsync(cancellationToken).ConfigureAwait(false);   // two at once would overlap here
             float[] output = new float[frames * 2];
             float[][] aux = [.. Enumerable.Range(0, AuxCount).Select(_ => new float[frames * 2])];
             for (int i = 0; i < frames * 2; i++)

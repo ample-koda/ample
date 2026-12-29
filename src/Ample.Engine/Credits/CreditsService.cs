@@ -234,9 +234,8 @@ public static class CreditsService
     public static void WriteSheet(string projectRoot, CreditSheet sheet)
     {
         string folder = Path.Combine(projectRoot, ".ample", "credits");
-        Directory.CreateDirectory(folder);
-        File.WriteAllText(Path.Combine(folder, "credits.json"), ToJson(sheet));
-        File.WriteAllText(Path.Combine(folder, "CREDITS.md"), ToMarkdown(sheet));
+        Ample.Audio.IO.PrivateFile.ReplaceText(projectRoot, Path.Combine(folder, "credits.json"), ToJson(sheet));
+        Ample.Audio.IO.PrivateFile.ReplaceText(projectRoot, Path.Combine(folder, "CREDITS.md"), ToMarkdown(sheet));
     }
 
     private static string? VoiceOf(string settingsJson)
@@ -283,8 +282,7 @@ public static class CreditsService
 
         try
         {
-            using SqliteConnection c = new(new SqliteConnectionStringBuilder { DataSource = db, Mode = SqliteOpenMode.ReadOnly, Pooling = false }.ToString());
-            c.Open();
+            using SqliteConnection c = Ample.Storage.History.HistoryPeek.OpenReadOnly(db);
             using SqliteCommand cmd = c.CreateCommand();
             cmd.CommandText = "SELECT COUNT(*) FROM h_tags";
             return Convert.ToInt32(cmd.ExecuteScalar(), CultureInfo.InvariantCulture);

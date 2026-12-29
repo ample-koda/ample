@@ -81,8 +81,10 @@ export function oplSoundOf(block, params, sections, specs, files = {}) {
   return { ...sound, cents: tuningOfBytes(block, sound.tuning, files[sound.tuning], sound.tuningRoot) };
 }
 
+/** OplRenderer.Level: a note of the chip is about 20 dB softer than one of the other instruments. */
+export const OPL_LEVEL = 10;
 /** The gain of a block as a factor on -1..1. */
-export const oplGain = (params) => gainFactor(textOf(params)('gain')) / 32768;
+export const oplGain = (params) => gainFactor(textOf(params)('gain')) * OPL_LEVEL / 32768;
 
 /**
  * Seconds of render per second of the take. The chip works at 49,716 Hz on all its 36 operators, whether they sound or not; the first measurement is to be made at the
@@ -122,7 +124,11 @@ export function renderOplRange(job) {
   const spill = new Float32Array(4096), other = new Float32Array(4096), left = new Float32Array(length), right = new Float32Array(length);
   for (let at = 0; at < from; at += spill.length) engine.render(spill, other, Math.min(spill.length, from - at));
   engine.render(left, right, length);
-  return { sampleRate: rate, channels: instrumentFloatOut(left, right, gainFactor(textOf(params)('gain'))) };
+  const gain = gainFactor(textOf(params)('gain')) * OPL_LEVEL;
+  if (job.float === true) return { sampleRate: rate, channels: instrumentFloatOut(left, right, gain) };
+  // a 16-bit take is rounded here, from the exact product as the build does it: rounding a 32-bit float again is one step off now and then
+  const cut = (channel) => channel.map((v) => { const x = v * gain; return Math.max(-32768, Math.min(32767, Math.sign(x) * Math.floor(Math.abs(x) + 0.5))) / 32768; });
+  return { sampleRate: rate, channels: [cut(left), cut(right)] };
 }
 
 /** The browser path: the job goes to a worker (opl-worker.js), which renders renderOplRange. */

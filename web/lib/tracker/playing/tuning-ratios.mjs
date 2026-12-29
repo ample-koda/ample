@@ -15,7 +15,8 @@ export function tuningRatiosOf(tuning, note, fine) {
   let whole = tuning.fineSteps + 1, steps = (Math.floor(fine / whole) | 0), rest = fine - steps * whole;
   let ratio = tuningRatiosPlain(tuning, note + steps);
   if (rest === 0) return ratio;
-  return ratio * logsPow(tuningRatiosPlain(tuning, note + steps + 1) / ratio, rest / whole);
+  let step = tuningRatiosPlain(tuning, note + steps + 1) / ratio;
+  return step > 0 && Number.isFinite(step) ? ratio * logsPow(step, rest / whole) : ratio;
 }
 
 // The ratio of a note. A free tuning has 1 outside its list; the others go on for ever.

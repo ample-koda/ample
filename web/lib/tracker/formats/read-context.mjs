@@ -1,6 +1,7 @@
 // The twin of src/Ample.Tracker/Formats/ReadContext.cs: the same names, the same order of work, the same bits.
 import { sampleCodingFit } from './sample-coding.mjs';
 import { VorbisSample } from './vorbis-sample.mjs';
+import { oplPatch } from '../foundations/opl-patch.mjs';
 import { TrackerPlaceK, trackerPlace } from '../model/enums.mjs';
 import { IssueList } from '../model/issue-list.mjs';
 import { ModelLimits, modelLimitsOver } from '../model/limits.mjs';
@@ -29,6 +30,12 @@ export class ReadContext {
   end = 0;
   // The bytes of the samples that were read, as 16 bits.
   sampleBytes = 0;
+
+  // The bytes of packed samples that were read, those that more than one sample reads counted each time.
+  packedBytes = 0;
+
+  // The most of them: samples may share data, but a file cannot ask for much more work than it has bytes.
+  get packedLimit() { return this.file.length * 16 + 65536; }
 
   // Makes it.
   constructor(file, sniff, limits, token, codecs) {
@@ -67,6 +74,15 @@ export class ReadContext {
   cutSample(number, at) { this.issues.warn('AMP7044',
     `Sample ${number} is cut off: the file ends before it does, and the rest is silence.`, trackerPlace(undefined, undefined, undefined,
     at, undefined, undefined, undefined, undefined, undefined, undefined, `sample ${number}`)); }
+
+  // The FM sound of a sample: always whole. The registers behind the end of the file are zero, and the sample is reported as one that is cut off.
+  opl(number, at) {
+    let bytes = this.file.take(at, 12);
+    if (bytes.length < 12) this.cutSample(number, at);
+    let whole = new Array(12).fill(0);
+    for (let i = 0; i < bytes.length; i++) whole[i] = bytes[i];
+    return oplPatch(whole);
+  }
 
   // The loop of a sample, with a report when it had to be repaired.
   loop(number, start, end, frames, kind) {

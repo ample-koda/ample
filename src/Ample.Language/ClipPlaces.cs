@@ -29,6 +29,42 @@ public static class ClipPlaces
         return block.Parameters.LastOrDefault(p => p.Name == Parameter)?.Value.Trim().Trim('"').Trim() == Restart;
     }
 
+    /// <summary>
+    /// Whether two placements of a block may overlap: a sound file that begins again at each. The first flows into the second over the bars they share, with the block's
+    /// <c>crossfade_curve</c>. Everywhere else a block plays one placement at a time (lint L004). @ample:clip-crossfade
+    /// </summary>
+    /// <param name="block">The block.</param>
+    /// <returns>True when they may.</returns>
+    public static bool Flows(BlockNode block)
+    {
+        ArgumentNullException.ThrowIfNull(block);
+        return block.Type == "import-audio" && Restarts(block);
+    }
+
+    /// <summary>Whether clips follow each other: each begins and ends later than the one before it, and no three play at the same time. Two may overlap.</summary>
+    /// <param name="clips">Where each begins and ends (the first place after it), in any order.</param>
+    /// <returns>True when they do.</returns>
+    public static bool InTurn(IEnumerable<(double At, double End)> clips)
+    {
+        (double At, double End)[] sorted = [.. clips.OrderBy(c => c.At)];
+        for (int i = 1; i < sorted.Length; i++)
+        {
+            if (sorted[i].At <= sorted[i - 1].At || sorted[i].End <= sorted[i - 1].End || (i > 1 && sorted[i].At < sorted[i - 2].End)) return false;
+        }
+
+        return true;
+    }
+
+    /// <summary>Whether a block has placements that overlap and flow into each other.</summary>
+    /// <param name="block">The block.</param>
+    /// <returns>True when it has.</returns>
+    public static bool HasFade(BlockNode block)
+    {
+        if (!Flows(block)) return false;
+        Part[] sorted = [.. block.Parts.OrderBy(p => p.At)];
+        return sorted.Zip(sorted.Skip(1)).Any(pair => pair.Second.At < pair.First.At + pair.First.Length);
+    }
+
     /// <summary>The placements of a block that begins again at each, or null when what it plays goes on: it says so, or it has one placement and there is nothing to begin again.</summary>
     /// <param name="block">The block, with its placements as they are written or counted from 1.</param>
     /// <param name="autoBars">The bars of a placement that says <c>for auto</c>, or null when its length is known.</param>
@@ -105,16 +141,24 @@ public static class ClipPlaces
     /// <param name="meter">The bars of the clip.</param>
     /// <param name="loop">The loop, or null.</param>
     /// <param name="legacyLengths">Read a fraction as one beat.</param>
+    /// <param name="longNotes">Whether a note sounds over the bar line, to the end of its placement at most (<see cref="LongNotes"/>).</param>
+    /// <param name="legacyBarLine">Read a lone | as a rest of one beat (ample 3 and older).</param>
     /// <returns>The notes, the bar from 1.</returns>
     public static IEnumerable<(int Bar, int Pitch, double Beat, double Beats, int Velocity)> Melody(
-        IReadOnlyList<ClipPlace> places, string melody, ClipBars meter, ClipLoop? loop, bool legacyLengths)
+        IReadOnlyList<ClipPlace> places, string melody, ClipBars meter, ClipLoop? loop, bool legacyLengths, bool longNotes, bool legacyBarLine = false)
     {
         ArgumentNullException.ThrowIfNull(meter);
-        List<(int Bar, int Pitch, double Beat, double Beats, int Velocity)> one = [.. ClipShorthand.MelodyLooped(melody, 1, Longest(places), meter, loop, legacyLengths)];
-        foreach (((int bar, int pitch, double beat, double beats, int velocity), int _, int offset) in Apply(places, one, n => n.Bar - 1))
+        List<(int Bar, int Pitch, double Beat, double Beats, int Velocity)> one = [.. ClipShorthand.MelodyLooped(melody, 1, Longest(places), meter, loop, legacyLengths, longNotes, legacyBarLine)];
+        foreach (((int bar, int pitch, double beat, double beats, int velocity), int place, int offset) in Apply(places, one, n => n.Bar - 1))
         {
             double room = meter.Beats(bar + offset) - beat;
             if (offset > 0 && room <= 0) continue;
+            if (longNotes)
+            {
+                yield return (bar + offset, pitch, beat, LongNotes.Fit(meter, bar + offset, beat, beats, offset + places[place].Bars), velocity);
+                continue;
+            }
+
             yield return (bar + offset, pitch, beat, offset > 0 ? Math.Min(beats, room) : beats, velocity);
         }
     }

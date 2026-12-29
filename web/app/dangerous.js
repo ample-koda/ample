@@ -22,7 +22,7 @@ export async function dangerousAct(path, body) {
   const extras = [typed, reason];
   try {
     const status = await api.get('/api/backup');
-    const where = status.status && status.status.target;
+    const where = status.chosen && status.status && status.status.target;   // a folder that only the project names is not offered
     extras.push(el('div', { className: 'note', textContent: status.suggestion, style: 'width:100%;margin:0' }));
     if (where) {
       extras.push(el('button', { type: 'button', id: 'act-backup', textContent: 'Make a backup now', onclick: async (e) => { e.target.disabled = true; try { const r = await api.post('/api/backup/create', { target: where }); toast(`Backup ${r.id} made.`); } catch (x) { toast(x.message); } e.target.disabled = false; } }));

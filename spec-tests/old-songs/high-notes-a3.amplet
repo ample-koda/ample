@@ -1,0 +1,18 @@
+composition "Old song high-notes a3" { ample 3  takes 16  tempo 120  master-seed 2515 }
+
+# A velvet flute above g5 (HighNotes).
+
+midi-clip tune at 1 for 2 {
+  notes 1:0:2:76:100 1:2:2:84:100 2:0:4:88:90
+}
+
+physical flute {
+  model flute
+  preset velvet
+  from tune.notes -> notes
+}
+
+master master {
+  tail off
+  from flute.audio -> audio
+}

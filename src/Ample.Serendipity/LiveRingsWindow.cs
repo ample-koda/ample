@@ -51,7 +51,21 @@ public sealed class LiveRingsWindow : Window
     internal void Refresh()
     {
         IReadOnlyList<FuseBranch> rings = FuseWorkers.ForStudio?.All ?? [];
-        table.Text = Describe([.. rings.Select(r => new RingRow(r.Block, r.CostPerSecond, r.FillShare, r.Underruns, r.Resyncs, r.Leaf))], FuseWorkers.Pressed, FuseBranch.SlowOnPurpose);
+        table.Text = Describe([.. rings.Select(r => new RingRow(r.Block, r.CostPerSecond, r.FillShare, r.Underruns, r.Resyncs, r.Leaf))], FuseWorkers.Pressed, FuseBranch.SlowOnPurpose)
+            + DescribePlugins(PluginLiveCounts.Now);
+    }
+
+    /// <summary>The plugin blocks that play live, a line each, or nothing when there are none.</summary>
+    /// <param name="rows">The blocks.</param>
+    /// <returns>The text.</returns>
+    public static string DescribePlugins(IReadOnlyList<PluginLiveCount> rows)
+    {
+        ArgumentNullException.ThrowIfNull(rows);
+        if (rows.Count == 0) return string.Empty;
+        StringBuilder text = new("\n\n");
+        text.Append(CultureInfo.InvariantCulture, $"{"Plugin block",-28} {"Underruns",10} {"Restarts",9} {"Missed frames",14} {"Lost changes",13}\n");
+        foreach (PluginLiveCount r in rows) text.Append(CultureInfo.InvariantCulture, $"{r.Block,-28} {r.Underruns,10} {r.Restarts,9} {r.Missed,14} {r.Dropped,13}\n");
+        return text.ToString();
     }
 
     /// <summary>One ring as the window shows it.</summary>

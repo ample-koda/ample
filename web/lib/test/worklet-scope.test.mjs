@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 
 // An AudioWorklet scope has no TextEncoder, TextDecoder, setTimeout, performance or DOM: a module that the worklets import and that uses one while it loads
 // throws there, addModule still answers, and the processor is never registered ("The node name 'ample-fx' is not defined in AudioWorkletGlobalScope").
-const WORKLET_NAMES = ['reverb', 'freeverb', 'kcybercity', 'alien', 'dynamics', 'distortion', 'lufs', 'bitcrusher', 'filter-pair', 'fx', 'macro', 'basskit', 'orbitkick', 'nectar',
+const WORKLET_NAMES = ['reverb', 'freeverb', 'kcybercity', 'alien', 'dynamics', 'distortion', 'lufs', 'bitcrusher', 'filter-pair', 'filter-model', 'fx', 'macro', 'basskit', 'orbitkick', 'nectar',
   'galactic', 'tape', 'ensemble'];
 const WORKLETS = WORKLET_NAMES.map((n) => new URL(`../${n}-worklet.mjs`, import.meta.url));
 const MISSING = /^(?:const|let|var)\s[^=]+=\s*(?:new\s+)?(?:TextEncoder|TextDecoder|AudioContext|OfflineAudioContext|MessageChannel|Worker)\b|^(?:window|document|self|navigator)\./m;

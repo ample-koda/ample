@@ -276,6 +276,8 @@ public sealed class FloatingHeader : UserControl
             Maximum = source.Maximum,
             SmallChange = source.SmallChange,
             LargeChange = source.LargeChange,
+            TickFrequency = source.TickFrequency,
+            IsSnapToTickEnabled = source.IsSnapToTickEnabled,
             VerticalAlignment = VerticalAlignment.Center,
             ToolTip = source.ToolTip,
         };

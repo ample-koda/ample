@@ -20,7 +20,7 @@ test('every song of the corpus has a row with its provenance, one per platform, 
 });
 
 /** The newest language each release reads. */
-const READS = { 'ample-v0.2.2': 2, 'ample-v0.3.1': 3 };
+const READS = { 'ample-v0.2.2': 2, 'ample-v0.3.1': 3, 'ample-v0.3.2': 3 };
 
 test('the songs state their version, and none is newer than the release that rendered it reads', () => {
   const rows = readManifest(readFileSync(MANIFEST, 'utf8'));
@@ -113,6 +113,11 @@ test('the corpus has an old song for each new reading of ample 4 that a clip or 
   holds('bends, a tied note', (t) => /;bend=-?\d+;tie=/.test(t));
   holds('bends, outside 4/4', (t) => /meter (?!4\/4)\d+\/\d+/.test(t) && /midi-clip[^}]*;bend=/.test(t));
   holds('loop-count', (t) => /notes \w+\.notes \|>[^}]*\n {2}loop [2-9]/.test(t));
+  holds('helper-bars', (t) => /meter 3\/4/.test(t) && /helper [^}]*\dbars?/.test(t));
+  // 24 bits: ample 1 and 2 had no float path
+  const deep = (t) => /import-audio[^}]*\n {2}offset [-\d.]/.test(t) && /files\/steps-24\.wav/.test(t);
+  assert.ok(old.some((s) => s.includes('-a3') && deep(text(s))), 'file-start: no song of ample 3');
+  assert.ok(old.some((s) => s.includes('-a3') && /^delay \w+ \{/m.test(text(s)) && /^midi-clip \w+ at 1 for 1 /m.test(text(s))), 'ring-out: no song of ample 3');
   holds('level-decimals', (t) => /^ {2}volume -?\d+\.\d/m.test(t) && /^gm /m.test(t));
 });
 

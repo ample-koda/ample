@@ -296,7 +296,7 @@ public sealed partial class LlamaLayer : FrameworkElement
 
         if (a.Rig is null) menu.Items.Add(posture);
         Item("Put it away", () => Toggle(a.Block));
-        menu.IsOpen = true;
+        ThingMenu.Open(menu, "plain");
     }
 
     /// <inheritdoc/>

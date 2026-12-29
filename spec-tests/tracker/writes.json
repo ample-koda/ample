@@ -108,6 +108,28 @@
    ]
   },
   {
+   "name": "channels with samples and FM instruments from s3m",
+   "target": "s3m",
+   "text": "tracker 1\nformat s3m\nchannel 1 pan 51\nsample 1 file \"s/small.wav\" rate 8287 volume 64\nsample 2 opl 21 31 4F 00 F2 D2 52 73 00 00 0C 00 rate 8363 volume 64\nsample 3 empty\npattern 0 rows 64 {\n  0  1 C-5 01 | 2 C-5 02 | 3 C-5 02\n  1  1 ... 03 | 2 ... 02 | 3 D-5 01\n  2  1 C-5 02 | 3 C-5 02\n}\nsequence 1 { 0 }\n",
+   "has": [
+    [
+     "Channels that play samples and FM instruments: Scream Tracker 3 does not support that. OpenMPT plays them.", 2, false,
+     {"pattern": 0, "row": 1, "channel": 3}
+    ]
+   ]
+  },
+  {
+   "name": "channels with samples and FM instruments from it",
+   "target": "s3m",
+   "text": "tracker 1\nformat it\nchannel 1 pan 51\nsample 1 file \"s/small.wav\" rate 8287 volume 64\nsample 2 opl 21 31 4F 00 F2 D2 52 73 00 00 0C 00 rate 8363 volume 64\nsample 3 empty\npattern 0 rows 64 {\n  0  1 C-5 01 | 2 C-5 02 | 3 C-5 02\n  1  1 ... 03 | 2 ... 02 | 3 D-5 01\n  2  1 C-5 02 | 3 C-5 02\n}\nsequence 1 { 0 }\n",
+   "has": [
+    [
+     "Channels that play samples and FM instruments: Scream Tracker 3 does not support that. OpenMPT plays them.", 2, false,
+     {"pattern": 0, "row": 1, "channel": 3}
+    ]
+   ]
+  },
+  {
    "name": "a rate over 16 bits from it",
    "target": "s3m",
    "text": "tracker 1\nformat it\nchannel 1 pan 51\nsample 1 file \"s/small.wav\" rate 176400 volume 64\nsample 2 file \"s/small.wav\" rate 8363 volume 64\npattern 0 rows 64 {\n  0  1 C-3 01\n  1  1 D-3 ..\n  2  1 E-5 02\n  3  1 ... 01\n  4  1 F-4 .. ... G10\n}\nsequence 1 { 0 }\n",
@@ -241,6 +263,30 @@
     ["The exact gain of the samples of the song: MOD (pt) does not have it.", 1, true, {}]
    ],
    "expect": {"sequences.0.orders": [0, 0]}
+  },
+  {
+   "name": "song 1 of two that lose the same",
+   "target": "mod",
+   "text": "tracker 1\nformat it\nchannel 1 pan 0\nsample 1 file \"s/small.wav\" rate 8287 volume 64\npattern 1 rows 64 {\n  0  1 E-5 01\n}\npattern 0 rows 64 {\n  0  1 C-5 01\n}\nsequence 1 { 0 }\nsequence 2 { 1 }\n",
+   "sequence": 0,
+   "losses": [
+    ["Other sequences: MOD holds one song. Each of them can be written to a file of its own.", 1, false, {"sequence": 1}],
+    ["The exact gain of the samples of the song: MOD (pt) does not have it.", 1, true, {}]
+   ],
+   "not_plan_of": ["song 2 of two that lose the same"],
+   "expect": {"sequences.0.orders": [0], "patterns.0.cells.0": [61, 1, 0, 0, 0, 0]}
+  },
+  {
+   "name": "song 2 of two that lose the same",
+   "target": "mod",
+   "text": "tracker 1\nformat it\nchannel 1 pan 0\nsample 1 file \"s/small.wav\" rate 8287 volume 64\npattern 1 rows 64 {\n  0  1 E-5 01\n}\npattern 0 rows 64 {\n  0  1 C-5 01\n}\nsequence 1 { 0 }\nsequence 2 { 1 }\n",
+   "sequence": 1,
+   "losses": [
+    ["Other sequences: MOD holds one song. Each of them can be written to a file of its own.", 1, false, {"sequence": 0}],
+    ["The exact gain of the samples of the song: MOD (pt) does not have it.", 1, true, {}]
+   ],
+   "not_plan_of": ["song 1 of two that lose the same"],
+   "expect": {"sequences.0.orders": [1], "patterns.1.cells.0": [65, 1, 0, 0, 0, 0]}
   },
   {
    "name": "a sequence that is not there",

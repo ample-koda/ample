@@ -6,7 +6,8 @@ import { beside } from '../../lib/tracker-host/paths.mjs';
 import { wavOf } from '../../lib/tracker-host/take.mjs';
 import { TrackerAround } from './around.js';
 import { TrackerController } from './controller.js';
-import { ask, openMenu } from './dialogs.js';
+import { showMenu } from '../../lib/menu-shell.mjs';
+import { ask } from './dialogs.js';
 import { el, small } from './dom.js';
 import { TrackerGrid } from './grid.js';
 import { TrackerHeads } from './heads.js';
@@ -118,7 +119,7 @@ export class TrackerView {
   get sound() { return this.transport.player; }
   play(what) { return this.transport.play(what); }
   settings() { return openSettings(); }
-  menu(x, y, items) { (this.page.menu ?? openMenu)(x, y, items); }
+  menu(x, y, items) { (this.page.menu ?? showMenu)(x, y, items); }
   commandItems(menu, start = null, at = {}) { return this.commands.items(menu, start, at); }
   askCommand(op, start = null, at = {}) { return this.commands.ask(op, start, at); }
 

@@ -31,6 +31,17 @@ public sealed class OutOfBlockTests
         Assert.DoesNotContain(Check(Filter(cutoff)), x => x.Code == "AMP2264");
     }
 
+    [Theory]
+    [InlineData("auto(1:0, 6:50, 7:0)", "", false)]                       // bar 6 of the clip is bar 10 of the song, in its second placement
+    [InlineData("auto(1:0, 9:50)", "", true)]                             // later than the last placement ends
+    [InlineData("auto(1:0, 6:50, 7:0)", "  placements restart\n", true)]   // begins again at each placement, so bar 6 never comes
+    public void The_bend_of_a_clip_goes_on_over_its_placements_as_its_notes_do(string bend, string more, bool outside)
+    {
+        string blocks = "midi-clip c at 5 for 2, 9 for 2 {\n  notes 1:0:1:60:100\n" + more + "  bend " + bend + "\n}\n";
+        string song = "composition \"x\" { ample 4  tempo 100  master-seed 1 }\n\n" + blocks;
+        Assert.Equal(outside, Parser.Parse(song, Corpus.Spec).Diagnostics.Any(x => x.Code == "AMP2264"));
+    }
+
     [Fact]
     public void A_curve_of_an_effect_that_follows_a_placed_block_counts_from_where_that_block_starts()
     {

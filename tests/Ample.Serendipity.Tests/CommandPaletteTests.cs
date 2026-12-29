@@ -30,14 +30,18 @@ public sealed class CommandPaletteTests
     }
 
     [Fact]
+    public void A_command_whose_menu_item_is_off_is_not_offered_as_a_key() =>
+        Assert.DoesNotContain(CommandPalette.Entries([], _ => string.Empty, ["go-definition"]), e => e.Target is "go-definition");
+
+    [Fact]
     public void Typing_finds_a_command_by_a_few_letters_and_by_its_group()
     {
         PaletteEntry[] entries =
         [
             new("Save a copy…", "File", string.Empty, Item),
             new("Save", "File", "Ctrl+S", Item),
-            new("Project", "View", "Ctrl+Alt+L", Item),
-            new("Settings…", "Edit", "Ctrl+,", Item),
+            new("Project", "View > Panels", "Ctrl+Alt+L", Item),
+            new("Settings…", "Options", "Ctrl+,", Item),
         ];
         Assert.Equal("Save", CommandPalette.Rank(entries, "save")[0].Title);
         Assert.Equal("Project", CommandPalette.Rank(entries, "proj")[0].Title);

@@ -20,7 +20,11 @@ midi-clip melody at 1 for auto {
 }
 ```
 
-The graph keeps its blocks (`transpose`, `quantize`, `midi-humanize`...) for live instrument chains. A pipeline step and the block of the same name use the same operator code (one catalog entry, one implementation per language), so they cannot drift apart.
+The graph keeps its blocks (`transpose`, `quantize`, `midi-humanize`...) for live instrument chains. A pipeline step and the block of the same name do the same job with code of their own, and not every detail is equal:
+- `transpose` gives the same pitches.
+- `quantize(0.25beat)` moves a note that lies exactly between two steps to the even one, and a note near the end of a bar into the next bar; the block moves the first one later and keeps the
+  second one just before the bar line.
+- `humanize` has a seed per note and moves a note over a bar line; `midi-humanize` draws one row of numbers for the whole take and stays in the bar.
 
 ## 2. The `Notes` value
 
@@ -33,6 +37,8 @@ The graph keeps its blocks (`transpose`, `quantize`, `midi-humanize`...) for liv
 ## 3. Time model
 
 - One exact unit: the micro-beat (`1 beat = 1_000_000`; `1 bar` is 4 beats in 4/4 and the beats of the song's `meter` otherwise). No floating point anywhere: literals are exact decimals (BigInt rationals).
+- From ample 4 this holds for every expression, also inside a helper. In ample 3 and older a helper, a constant, a sum or `Note()` counted bars of 4 beats in every meter: for lengths, steps, note
+  literals, bakes and spans. Such a song keeps that; a clip of ample 4 does with `helper-bars ample-legacy-v0.3.2`, which migrating writes outside 4/4.
 - Units on quantities: `bar`/`bars`, `beat`/`beats`, `s`, `ms`, `ticks` (ticks follow the clip's `ppq`). A unitless number is only legal where the operator says so (`transpose(+12)` semitones, bar coordinates inside `bars(...)`).
 - **Coordinates and lengths.** Inside `bars(a..b)` / `beats(a..b)` the numbers are *coordinates*, 1-based like bar numbers (`1` is the start of the first bar, `1.5` the middle of it). Inside `time(a..b)` they are seconds from the origin (0-based). `shift`, `stretch` and other operators take *lengths* with a unit (`shift(+250ms)`).
 - **Ranges are half-open**: `bars(1..5)` is four bars. `bars(1..=4)` is the inclusive spelling for whole bars (`..=` requires an integer end). A fractional position is legal but gives the warning `fractional-bar` (non-fatal, no automatic fix); `..=` with a fraction is read as `..` plus the same warning.

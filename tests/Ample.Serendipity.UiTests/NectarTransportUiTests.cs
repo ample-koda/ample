@@ -45,7 +45,7 @@ public sealed class NectarTransportUiTests
         using (StudioApp first = StudioApp.Start())
         {
             first.WaitForTab("song.amplet");
-            first.Menu("Play", "Mode: Pulse");
+            first.Menu("Play", "Play mode", "Pulse");
             string written = System.IO.Path.Combine(first.ScratchFolder, "settings.json");
             Assert.True(FlaUI.Core.Tools.Retry.WhileFalse(
                 // the whole line: every settings file has a "Pulse": false of something else, so the word alone was there before the choice

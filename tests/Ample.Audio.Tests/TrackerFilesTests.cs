@@ -1,5 +1,6 @@
 using System.Buffers.Binary;
 using System.Text;
+using System.Text.Json;
 using Ample.Audio.Engine;
 using Ample.Audio.Tracker;
 using Ample.Core.Abstractions;
@@ -29,6 +30,16 @@ public sealed class TrackerFilesTests : IDisposable
         TrackerFiles.TryLoadFile(BuildFiles.Of(root, null), path, null, limits ?? TrackerLimits.Default, CancellationToken.None);
 
     private TrackerLoaded Load(string path) => Try(path) is { Loaded: { } loaded } ? loaded : throw new InvalidOperationException(Try(path).Message);
+
+    private const string One = "tracker 1\nformat it\nchannel 1 pan 128\nsample 1 \"a\" file \"samples/a.wav\" rate 44100\npattern 0 rows 4 {\n  0  1 C-5 01\n}\nsequence 1 { 0 }\n";
+
+    private void WriteWav(string path, short value, int frames = 100)
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(At(path))!);
+        File.WriteAllBytes(At(path), Wav(value, frames));
+    }
+
+    private static short Heard(TrackerLoaded loaded) => loaded.Module.Samples[0].Data.Span[50];
 
     // a 16-bit mono WAV that holds one value
     private static byte[] Wav(short value, int frames = 100) => Ample.Audio.Engine.Wav.Encode(Enumerable.Repeat(value, frames).ToArray(), 44100);
@@ -94,6 +105,39 @@ public sealed class TrackerFilesTests : IDisposable
         Assert.Empty(with.Missing);
         Assert.NotEqual(without.Identity, with.Identity);
         Assert.True(with.Module.Samples[2].Frames > 1);
+    }
+
+    // a text whose samples all name one file outside it, and that file (100,000 frames, 200 KB) in the folder for them
+    private string Named(int samples)
+    {
+        string lines = string.Concat(Enumerable.Range(1, samples).Select(n => $"sample {n} \"s\" external \"C:/x/a.wav\"\n"));
+        Write("trackers/many.ampletracker", "tracker 1\nformat mptm\nchannel 1 pan 128\n" + lines + "pattern 0 rows 4 {\n  0 1 C-5 01 .. ...\n}\nsequence 1 { 0 } speed 6\n");
+        string folder = Assert.Single(Load("trackers/many.ampletracker").Missing.Select(m => m.Folder).Distinct());
+        Directory.CreateDirectory(At(folder.Split('/')));
+        File.WriteAllBytes(Path.Combine(At(folder.Split('/')), "a.wav"), Wav(1000, 100_000));
+        return "trackers/many.ampletracker";
+    }
+
+    [Fact]
+    [Trait("Tracker", "F-09")]
+    public void Samples_that_name_one_file_outside_share_its_sound()
+    {
+        TrackerLoaded loaded = Load(Named(30));
+        Assert.Empty(loaded.Missing);
+        Assert.All(loaded.Module.Samples, s => Assert.Equal(100_000, s.Frames));
+        Assert.All(loaded.Module.Samples, s => Assert.True(s.Data.Equals(loaded.Module.Samples[0].Data)));   // the same memory, not a copy
+    }
+
+    [Fact]
+    [Trait("Tracker", "F-09")]
+    public void Samples_outside_the_module_count_for_its_limit_together()
+    {
+        // 30 samples of 200 KB, and room for five of them: the others are silent and say why (security finding 209)
+        TrackerLoaded loaded = Try(Named(30), TrackerLimits.Default with { MaxSampleBytes = 1_000_000 }).Loaded!;
+        Assert.Equal(5, loaded.Module.Samples.Count(s => s.Frames == 100_000));
+        Assert.Equal(25, loaded.Missing.Count);
+        Assert.All(loaded.Missing, m => Assert.Contains("bytes of samples are more than AMPLE reads: at most 1000000", m.Sentence, StringComparison.Ordinal));
+        Assert.Equal(Enumerable.Range(6, 25), loaded.Missing.Select(m => m.Sample));
     }
 
     [Fact]
@@ -218,6 +262,65 @@ public sealed class TrackerFilesTests : IDisposable
         Assert.Null(result.Loaded);
         Assert.Equal(code, result.Code);
         Assert.Equal(code, Assert.Throws<AmpleException>(() => TrackerFiles.Load(root, null, TrackerSongs.Block(("file", path)), TrackerLimits.Default, CancellationToken.None)).DiagnosticCode);
+    }
+
+    /// <summary>The cases that the page reads too.</summary>
+    public static TheoryData<string> Places
+    {
+        get
+        {
+            using JsonDocument all = JsonDocument.Parse(File.ReadAllText(PlacesFile));
+            return [.. all.RootElement.GetProperty("cases").EnumerateArray().Select(c => c.GetProperty("name").GetString()!)];
+        }
+    }
+
+    private static string PlacesFile => Path.Combine(TrackerSongs.Folder, "..", "sample-places.json");
+
+    [Theory]
+    [Trait("Tracker", "F-02")]
+    [MemberData(nameof(Places))]
+    public void What_is_kept_is_what_a_first_load_gives_while_the_files_change(string name)
+    {
+        using JsonDocument all = JsonDocument.Parse(File.ReadAllText(PlacesFile));
+        Write("trackers/song.ampletracker", One);
+        foreach (JsonElement step in all.RootElement.GetProperty("cases").EnumerateArray().First(c => c.GetProperty("name").GetString() == name).GetProperty("steps").EnumerateArray())
+        {
+            if (step.TryGetProperty("put", out JsonElement put)) foreach (JsonProperty p in put.EnumerateObject()) WriteWav(p.Name, p.Value.GetInt16());
+            if (step.TryGetProperty("drop", out JsonElement drop)) foreach (JsonElement p in drop.EnumerateArray()) File.Delete(At(p.GetString()!));
+            JsonElement hears = step.GetProperty("hears");
+            TrackerLoaded loaded = Load("trackers/song.ampletracker");
+            Assert.Equal(hears.ValueKind == JsonValueKind.Null, loaded.Missing.Count > 0);
+            if (loaded.Missing.Count == 0) Assert.Equal(hears.GetInt16(), Heard(loaded));
+            Assert.Same(loaded, Load("trackers/song.ampletracker"));   // nothing changed: from memory
+        }
+    }
+
+    [Fact]
+    public void A_sample_of_a_proposal_goes_before_the_one_of_the_project()
+    {
+        Write("trackers/song.ampletracker", One);
+        WriteWav("samples/a.wav", 2000);
+        Directory.CreateDirectory(At("proposal"));
+        BuildFiles files = BuildFiles.Layered(At("proposal"), root, null);
+        short Proposed() => Heard(TrackerFiles.TryLoadFile(files, "trackers/song.ampletracker", null, TrackerLimits.Default, CancellationToken.None).Loaded!);
+        Assert.Equal(2000, Proposed());
+        WriteWav("proposal/trackers/samples/a.wav", 1000);
+        Assert.Equal(1000, Proposed());
+        Assert.Equal(2000, Heard(Load("trackers/song.ampletracker")));   // the project itself has no such file
+    }
+
+    [Fact]
+    public void A_sample_over_the_limit_is_looked_at_again_when_it_is_replaced()
+    {
+        TrackerLimits limits = new() { MaxFileBytes = 10_000 };
+        Write("trackers/song.ampletracker", One);
+        WriteWav("samples/a.wav", 2000);
+        WriteWav("trackers/samples/a.wav", 1000, 20_000);
+        TrackerLoaded far = Try("trackers/song.ampletracker", limits).Loaded!;
+        Assert.Equal(2000, Heard(far));
+        Assert.Same(far, Try("trackers/song.ampletracker", limits).Loaded);   // still too large: from memory
+        WriteWav("trackers/samples/a.wav", 1000);
+        Assert.Equal(1000, Heard(Try("trackers/song.ampletracker", limits).Loaded!));
     }
 
     [Fact]

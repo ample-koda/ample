@@ -1,12 +1,12 @@
 # Release
 
-Status (2026-12-18): this page is the release process as it is now. The 0.1.0 measurements it once held were taken on 2026-10-03 and are gone; the performance budgets live in `docs/perf-budgets.json`. The program is at version 0.3.0 (`Directory.Build.props`); the releases so far are tagged `ample-v<version>` in the public repository.
+Status (2026-12-28): this page is the release process as it is now. The 0.1.0 measurements it once held were taken on 2026-10-03 and are gone; the performance budgets live in `docs/perf-budgets.json`. The program is at version 0.4.0, which is not released yet (`Directory.Build.props`); the releases so far are tagged `ample-v<version>` in the public repository.
 
 ## Release criteria
 
 | Version | Needs | State |
 | --- | --- | --- |
-| **0.x** | the milestones M1 to M3 done | done; releases 0.1.32 up to 0.3.0 are out and AMPLE is beta (see below) |
+| **0.x** | the milestones M1 to M3 done | done; releases 0.1.32 up to 0.3.2 are out and AMPLE is beta (see below) |
 | **v1.0** | M4 and M5 done, parity complete, no open critical risk, security checklist signed off, Linux suite seen green, release artefacts verified | **not yet**: see "Open items" |
 
 The spec version is in `spec/version.json` (status `provisional`); it is settled only with v1.0.

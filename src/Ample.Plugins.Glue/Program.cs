@@ -17,6 +17,8 @@ internal static class Program
     private static volatile bool windowOpen;
     private static BlockingCollection<Action>? uiWork;   // the jobs of the editor thread; null: the window is served by the main loop (a window process)
     private static readonly ConcurrentQueue<(string Id, double Value)> pendingEdits = new();   // edits of the window that go into the next process call
+    private static bool mainApart;   // the thread of the window is also the one that makes, keeps and ends the plugin (every format asks for one main thread)
+    private static volatile bool mainHeld;   // the main thread did not come to a job in time and had no turn since: a menu of the plugin is open
     private static byte[]? initialState;
     private static readonly Dictionary<string, double> applied = new(StringComparer.Ordinal);   // what the host set since setup (also inside blocks): a reset puts it back
     private static bool dirty;
@@ -86,23 +88,35 @@ internal static class Program
         _ => throw new InvalidOperationException("Unknown format."),
     };
 
-    private static int Run(string format, string path, int index, bool old)
+    private static int Run(string format, string path, int index, bool old) =>
+        Serve(format, () => Open(format, path, index, old), Console.OpenStandardInput(), Console.OpenStandardOutput(), oneThread: old);
+
+    /// <summary>Serves one plugin on two streams until the host ends it. One at a time in a process.</summary>
+    /// <param name="format">The format.</param>
+    /// <param name="open">Makes the plugin.</param>
+    /// <param name="input">What the host sends.</param>
+    /// <param name="output">What the host reads.</param>
+    /// <param name="oneThread">Whether the thread that renders also makes and keeps the plugin: the VST3 host of ample 3, which stays as it was.</param>
+    /// <returns>The exit code.</returns>
+    internal static int Serve(string format, Func<IBackend> open, Stream input, Stream output, bool oneThread = false)
     {
-        Stream input = Console.OpenStandardInput(), output = Console.OpenStandardOutput();
-        wire = new Wire(input, output);
-        queue = [];
+        mainHeld = false;
+        Wire pipe = wire = new Wire(input, output);
+        BlockingCollection<(byte Kind, byte[] Payload)?> frames = queue = [];
         Thread reader = new(() =>
         {
             while (true)
             {
-                (byte, byte[])? frame = wire.Read();
-                queue.Add(frame);
+                (byte, byte[])? frame = pipe.Read();
+                frames.Add(frame);
                 if (frame is null) return;
             }
-        }) { IsBackground = true, Name = "pipe" };
+        })
+        { IsBackground = true, Name = "pipe" };
         reader.Start();
         int sampleRate = 44100, maxFrames = 2048;
         double tempo = 120;
+        playsLive = rendersBuild = getsKey = false;
         try
         {
             while (true)
@@ -115,35 +129,39 @@ internal static class Program
                 {
                     case "hello":
                         wire.Send(new JsonObject { ["type"] = "hello", ["standard"] = "0.2", ["glue"] = format, ["sharedEditor"] = StartEditorThread(format) });
+                        mainApart = !oneThread && uiWork is not null;
                         break;
                     case "setup":
                         sampleRate = (int)Num(message, "sampleRate", 44100);
                         maxFrames = (int)Math.Clamp(Num(message, "maxFrames", 2048), 64, 8192);
                         tempo = Num(message, "tempo", 120);
-                        backend = Open(format, path, index, old);
-                        backend.Setup(sampleRate, maxFrames, tempo);
-                        initialState = null;
+                        playsLive = message["live"] is JsonValue lv && lv.TryGetValue(out bool live) && live;
+                        rendersBuild = message["offline"] is JsonValue ov && ov.TryGetValue(out bool offline) && offline;
+                        getsKey = message["keyed"] is JsonValue kv && kv.TryGetValue(out bool keyed) && keyed;
+                        initialState = message["state"] is JsonValue sv && sv.TryGetValue(out string? state) && !string.IsNullOrEmpty(state)
+                            ? Convert.FromBase64String(state) : null;
+                        Make(open, sampleRate, maxFrames, tempo);
                         applied.Clear();
-                        if (message["state"] is JsonValue sv && sv.TryGetValue(out string? state) && !string.IsNullOrEmpty(state))
-                        {
-                            initialState = Convert.FromBase64String(state);
-                            backend.SetState(initialState);
-                        }
 
                         if (message["params"] is JsonObject values)
                         {
                             foreach ((string key, JsonNode? v) in values)
                             {
                                 if (v is not JsonValue n || !n.TryGetValue(out double d)) continue;
-                                backend.SetParam(key, d);
+                                backend!.SetParam(key, d);
                                 applied[key] = d;
                             }
                         }
 
+                        (int latency, int tail) = (0, 0);
+                        OnMain(() => (latency, tail) = (backend!.Latency, backend.Tail));
+                        toldLatency = latency;
                         wire.Send(new JsonObject
                         {
-                            ["type"] = "ready", ["latency"] = backend.Latency, ["tail"] = backend.Tail,
-                            ["buses"] = new JsonArray([.. backend.Info.Buses.Select(b => (JsonNode)new JsonObject { ["name"] = b.Name, ["direction"] = b.Direction, ["channels"] = b.Channels })]),
+                            ["type"] = "ready",
+                            ["latency"] = latency,
+                            ["tail"] = tail,
+                            ["buses"] = new JsonArray([.. backend!.Info.Buses.Select(b => (JsonNode)new JsonObject { ["name"] = b.Name, ["direction"] = b.Direction, ["channels"] = b.Channels })]),
                         });
                         break;
                     case "process":
@@ -157,16 +175,15 @@ internal static class Program
                         // a seek or a stop: what rings is cleared by starting the plugin again with the same setup, state and values. A plugin that has its window
                         // open keeps it (the window belongs to the instance); the host then hears the tail until it dies away. No answer: the host does not wait for one.
                         // the format's own reset (CLAP reset, VST2 suspend and resume) is tried first and keeps the window; the reopen is the fallback
-                        if (backend is not null && backend.Reset())
+                        if (backend is not null && ResetInPlace())
                         {
                             // cleared in place
                         }
                         else if (backend is not null && !windowOpen)
                         {
-                            backend.Dispose();
-                            backend = Open(format, path, index, old);
-                            backend.Setup(sampleRate, maxFrames, tempo);
-                            if (initialState is not null) backend.SetState(initialState);
+                            backend.StopRendering();
+                            OnMain(backend.Dispose);
+                            Make(open, sampleRate, maxFrames, tempo);
                             foreach ((string id, double value) in applied) backend.SetParam(id, value);
                         }
 
@@ -175,19 +192,35 @@ internal static class Program
                         // the state a window made, for a plugin that started again: kept so that a reset loads it too
                         if (backend is not null && message["data"] is JsonValue setValue && setValue.TryGetValue(out string? setText) && !string.IsNullOrEmpty(setText))
                         {
-                            initialState = Convert.FromBase64String(setText);
-                            backend.SetState(initialState);
+                            byte[] given = Convert.FromBase64String(setText);
+                            initialState = given;
+                            // a menu of the plugin holds its main thread: the state then waits there, and the blocks go on
+                            TryOnMain(() => backend?.SetState(given), later: true);
                         }
 
                         break;
                     case "state.get":
-                        wire.Send(new JsonObject { ["type"] = "state", ["data"] = backend?.GetState() is { } bytes ? Convert.ToBase64String(bytes) : null });
+                        byte[]? bytes = null;
+                        IReadOnlyList<(string Key, double Value)> now = [];
+                        if (TryOnMain(() => (bytes, now) = (backend?.GetState(), backend?.Values() ?? []), later: false))
+                        {
+                            // with what every knob says at this moment: the lines the song has of them follow the state
+                            JsonObject said = [];
+                            foreach ((string key, double value) in now) if (double.IsFinite(value)) said[key] = value;
+                            wire.Send(new JsonObject { ["type"] = "state", ["data"] = bytes is not null ? Convert.ToBase64String(bytes) : null, ["values"] = said });
+                        }
+                        else
+                        {
+                            wire.Send(new JsonObject { ["type"] = "state", ["data"] = null, ["busy"] = true });   // the host asks again
+                        }
+
                         break;
                     case "gui.open":
                         if (uiWork is { } openOn) openOn.Add(() => OpenWindow(message));
                         else OpenWindow(message);
                         break;
                     case "gui.close":
+                        backend?.Flush();   // the last moves, while the window can still tell them
                         if (uiWork is { } closeOn) closeOn.Add(CloseWindow);
                         else CloseWindow();
                         break;
@@ -207,11 +240,132 @@ internal static class Program
         }
         finally
         {
-            // the editor thread ends first: it must not touch a plugin that is being closed
+            // the editor thread ends first: it must not touch a plugin that is being closed. With a main thread apart it closes the plugin itself, as its last work
+            bool apart = mainApart;
+            backend?.StopRendering();
+            if (apart)
+            {
+                uiWork!.Add(() =>
+                {
+                    IBackend? last = backend;
+                    windowOpen = false;   // no turn for the window after this
+                    backend = null;
+                    last?.Dispose();
+                });
+            }
+
             uiWork?.CompleteAdding();
             uiThread?.Join(2000);
-            backend?.Dispose();
+            if (!apart) backend?.Dispose();
+            backend = null;
+            mainApart = false;
+            uiThread = null;
+            uiWork = null;
+            windowOpen = false;
         }
+    }
+
+    // makes the plugin and starts it, with the state it has to begin with
+    private static void Make(Func<IBackend> open, int sampleRate, int maxFrames, double tempo)
+    {
+        OnMain(() =>
+        {
+            backend = open();
+            backend.Live = playsLive;
+            backend.Offline = rendersBuild;
+            backend.Keyed = getsKey;
+            backend.Setup(sampleRate, maxFrames, tempo);
+            if (initialState is not null) backend.SetState(initialState);
+        });
+        backend!.StartRendering();
+    }
+
+    private static bool playsLive, rendersBuild, getsKey;
+    private static int toldLatency;
+
+    // a plugin that got another latency while it plays wants to be switched off and on for it. The host hears the new one and places the block with it from the next
+    // start. Not in a build: what it did before the first block is in the first answer, and a restart would cut its sound
+    private static void RestartWhenAsked()
+    {
+        if (!playsLive || !backend!.WantsRestart || mainHeld) return;   // a menu is open: at a later block
+        int latency = toldLatency;
+        backend.StopRendering();
+        try
+        {
+            TryOnMain(
+                () =>
+                {
+                    backend.Restart();
+                    latency = backend.Latency;
+                },
+                later: false);
+        }
+        finally
+        {
+            backend.StartRendering();
+        }
+
+        if (latency == toldLatency) return;
+        toldLatency = latency;
+        wire!.Send(new JsonObject { ["type"] = "latency", ["latency"] = latency });
+    }
+
+    // how long the thread that renders waits for a busy main thread before it goes on: well under the time after which the host calls a plugin hung
+    private const int BusyMs = 100;
+
+    // and how long once it was found busy: a menu can stay open for minutes and the host asks for the state every second, while the sound waits
+    private const int HeldMs = 10;
+
+    // clears what rings with the call of the format. A plugin that wants it on its main thread and has a menu open keeps ringing
+    private static bool ResetInPlace()
+    {
+        if (!backend!.ResetsOnMain) return backend.Reset();
+        bool cleared = false;
+        return !TryOnMain(() => cleared = backend.Reset(), later: false) || cleared;
+    }
+
+    // does work on the thread the plugin sees as its main thread and waits for it; the thread that renders asks for no block meanwhile
+    private static void OnMain(Action work) => DoOnMain(work, Timeout.Infinite, later: false);
+
+    // as OnMain, but a main thread that is held (a menu of the plugin is open) is not waited for: the work is then left out, or done when that thread is free again
+    private static bool TryOnMain(Action work, bool later) => DoOnMain(work, mainHeld ? HeldMs : BusyMs, later);
+
+    private static bool DoOnMain(Action work, int patience, bool later)
+    {
+        if (!mainApart)
+        {
+            work();
+            return true;
+        }
+
+        const int Waits = 0, Begun = 1, LeftOut = 2;
+        int stage = Waits;
+        System.Runtime.ExceptionServices.ExceptionDispatchInfo? fault = null;
+        ManualResetEventSlim begun = new(), done = new();   // not disposed: work that is done later still sets them
+        uiWork!.Add(() =>
+        {
+            if (Interlocked.CompareExchange(ref stage, Begun, Waits) != Waits) return;
+            begun.Set();
+            try
+            {
+                work();
+            }
+            catch (Exception ex)
+            {
+                fault = System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(ex);
+            }
+
+            done.Set();
+        });
+        if (!begun.Wait(patience) && (later || Interlocked.CompareExchange(ref stage, LeftOut, Waits) == Waits))
+        {
+            mainHeld = true;
+            return false;
+        }
+
+        done.Wait();
+        fault?.Throw();
+        return true;
     }
 
     private static Thread? uiThread;
@@ -244,8 +398,14 @@ internal static class Program
         {
             try
             {
+                mainHeld = false;
                 if (work.TryTake(out Action? job, 15)) job();
-                if (!windowOpen) continue;
+                if (!windowOpen)
+                {
+                    if (mainApart) Pump();   // a plugin can have work for its main thread without a window
+                    continue;
+                }
+
                 if (dirty)
                 {
                     dirty = false;
@@ -277,14 +437,17 @@ internal static class Program
     {
         if (backend is null) return;
         nint owner = (nint)(long)Num(message, "owner", 0);
+        lastSize = default;   // a window that opens again tells its size again, also when it is the same
         windowOpen = backend.OpenWindow(
             Text(message, "title"),
             owner,
             Num(message, "embed", 0) != 0,
-            (id, value, gesture) =>
+            (id, place, gesture) =>
             {
-                wire!.Send(new JsonObject { ["type"] = "edited", ["id"] = id, ["value"] = value, ["gesture"] = gesture });
-                if (uiWork is not null && gesture != "begin" && pendingEdits.Count < 4096) pendingEdits.Enqueue((id, value));   // no blocks come in a window process: capped
+                JsonObject edited = new() { ["type"] = "edited", ["id"] = id, ["gesture"] = gesture };
+                if (place is { } known) edited["value"] = known;   // none when the hand took the knob or let it go: that says nothing about its place
+                wire!.Send(edited);
+                if (place is { } value && uiWork is not null && gesture != "begin" && pendingEdits.Count < 4096) pendingEdits.Enqueue((id, value));   // no blocks come in a window process: capped
             },
             () =>
             {
@@ -330,10 +493,11 @@ internal static class Program
         // what the person moved in the window since the last block goes into this one, as the host's own changes do
         while (pendingEdits.TryDequeue(out (string Id, double Value) edit))
         {
-            events.Add(new Ev(0, "param", 0, 100, edit.Id, edit.Value));
+            if (!backend.HasOwnEdits) events.Add(new Ev(0, "param", 0, 100, edit.Id, edit.Value));
             applied[edit.Id] = edit.Value;
         }
 
+        RestartWhenAsked();
         events = [.. events.OrderBy(e => e.At)];   // stable: at one frame a note off the host sent first stays before a note on
         float[] output = new float[frames * 2];
         backend.Process(frames, events, input, key, output);
@@ -350,12 +514,14 @@ internal static class Program
         return frame is { Kind: 2 } audio ? audio.Payload : throw new InvalidOperationException("audio was expected");
     }
 
-    // waits for the next frame; while a plugin window is open the thread also serves the window and its idle work
+    // waits for the next frame. While a plugin window is open and no frame comes, the plugin is asked for what was moved in it; without a thread of its own the window
+    // is served here too
     private static (byte Kind, byte[] Payload)? Next()
     {
         while (true)
         {
             if (queue!.TryTake(out (byte, byte[])? frame, windowOpen ? 15 : 200)) return frame;
+            if (windowOpen) backend?.Flush();
             if (windowOpen && uiWork is null)
             {
                 if (dirty)

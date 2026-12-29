@@ -36,6 +36,21 @@ public sealed record StreamTiming(
     /// </summary>
     public Ample.Language.SongClock? Song { get; init; }
 
+    /// <summary>Gets how many bars the block has as Build renders it, for a block of a song with later tempos or meters; 0 when the caller does not know it.</summary>
+    public int Bars { get; init; }
+
+    /// <summary>
+    /// Gets the bars of the block when this timing shows them as one long bar (<see cref="RenderClock.Live"/>), or null: a twin that makes its sound with the renderer's own
+    /// plan hands it on, and the plan asks it where a beat or a step lies.
+    /// </summary>
+    internal SongSpan? Span { get; init; }
+
+    /// <summary>
+    /// Gets the song sample where bar 1 of the block lies, at the song's rate: a block that begins in bar 4 has the samples of three bars of the song before it. 0 for a block that starts with the
+    /// song, and for a caller that does not know. A free phase counts from the song with it (<c>FreePhase</c> of the language).
+    /// </summary>
+    public long ClockStart { get; init; }
+
     /// <summary>Gets the song sample the take starts at, from its own bar 1.</summary>
     public long FirstSample => FirstBar == 1 ? 0 : (long)(FirstBar - 1) * SamplesPerBar;
 
@@ -131,6 +146,7 @@ internal sealed class LiveCurve
         {
             if (Fades.Is(text))
             {
+                if (timing.Span is { } bars) text = ClockText.Rewrite(text, bars.Clock);   // a fade a twin wrote itself, with its places in bars
                 return fades ? new LiveCurve(Fades.Parse(timing.Clocked(text).Text), timing) { FadeScale = fadeScale } : null;
             }
 
@@ -158,7 +174,9 @@ internal sealed class LiveCurve
     {
         if (timing is null) return null;
         bool shaped = Automation.HasShapes(text);   // a segment shape (plan ID13) is points between the points: read per sample like a control
-        if (Fades.Is(text) || ControlBinding.Is(text.Trim()) || shaped) return Of(text, timing, v => Math.Clamp(v, 0, 10000), fades: true, fadeScale: 10000, scale: 100);   // hundredths of a percent
+        bool perSample = Fades.Is(text) || ControlBinding.Is(text.Trim()) || shaped || timing.Span is not null;
+        // hundredths of a percent
+        if (perSample) return Of(text, timing, v => Math.Clamp(v, 0, 10000), fades: true, fadeScale: 10000, scale: 100);
         try
         {
             IReadOnlyList<(int Bar, int Value)> points = Automation.Parse(text, 100);

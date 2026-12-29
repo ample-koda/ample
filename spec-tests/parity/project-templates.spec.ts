@@ -23,7 +23,7 @@ test('selected blocks are saved as a template with a setting, added again under 
   await win.locator('input[aria-label="Label of humanize of keys"]').fill('Human feel');
   await win.getByRole('button', { name: 'Save template' }).click();
   await expect(win).toHaveCount(0);
-  const saved = await page.evaluate(async () => (await (await fetch('/api/file?path=templates/chords-and-keys.json')).json()).text);
+  const saved = await page.evaluate(async () => (await (await import('/app/api.js')).api.get('/api/file?path=templates/chords-and-keys.json')).text);
   expect(JSON.parse(saved).source).toContain('humanize {{keys-humanize}}');
   expect(JSON.parse(saved).settings[0]).toMatchObject({ label: 'Human feel', default: '18' });
   // the Project list shows it; a double click adds it again
@@ -71,7 +71,7 @@ test('a block can be saved as a switch (on or off when the template is used), an
   await win.locator('input[aria-label="Label of the switch of keys"]').fill('Keys');
   await win.getByRole('button', { name: 'Save template' }).click();
   await expect(win).toHaveCount(0);
-  const saved = JSON.parse(await page.evaluate(async () => (await (await fetch('/api/file?path=templates/switchable.json')).json()).text));
+  const saved = JSON.parse(await page.evaluate(async () => (await (await import('/app/api.js')).api.get('/api/file?path=templates/switchable.json')).text));
   expect(saved.source).toContain('{{use-keys}} {');
   expect(saved.settings.find((x: any) => x.name === 'use-keys')).toMatchObject({ kind: 'switch', label: 'Keys', default: '' });
   await page.locator('#pane-tpl .tpl-source button[data-source="project"]').click();

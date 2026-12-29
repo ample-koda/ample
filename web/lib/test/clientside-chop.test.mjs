@@ -42,11 +42,19 @@ test('the slices land on the beat in the order of the pattern', async () => {
 
 test('a step of a half sample and a start on a half sample round as the engine does (half to even)', async () => {
   const { chopChannel, parseStarts, chopSettings } = await import('../clientside-chop.mjs');
-  // a quarter of a beat at 120 is 22050 / 4 = 5512.5 samples: the engine makes it 5512 (Math.Round), so four steps are 22048 samples, not 22052
+  // a quarter of a beat at 120 is 22050 / 4 = 5512.5 samples: every step starts on the beat (StepGrid), so four steps are 22050 samples
   const source = new Float32Array(44100).fill(0.25);
-  const out = chopChannel(source, [0], [{ slice: 0, times: 1 }, { slice: 0, times: 1 }, { slice: 0, times: 1 }, { slice: 0, times: 1 }], 44100, 22050,
-    chopSettings({ step: '0.25', gate: '100 %' }));
-  assert.equal(out.length, 4 * 5512);
+  const long = (settings) => chopChannel(source, [0], Array.from({ length: 4 }, () => ({ slice: 0, times: 1 })), 44100, 22050,
+    chopSettings({ step: '0.25', gate: '100 %', ...settings })).length;
+  assert.equal(long({}), 22050);
+  // ample 3 made the step 5512 first (Math.Round) and added that up
+  assert.equal(long({ 'step-grid': 'ample-legacy-v0.3.2' }), 4 * 5512);
   // 0.5 s at 5 samples a second is 2.5: 2, and 1.5 s is 7.5: 8
   assert.deepEqual(parseStarts('0.5 1.5', 5, 20), [2, 8]);
+});
+
+test('a chop longer than a render may be is refused before its array is made (finding 207)', async () => {
+  // nine steps of 16 beats, 64 times, at tempo 60: 9,216 s from a sound of one second
+  const audio = { sampleRate: 44100, channels: [new Float32Array(44100)] }, pattern = Array(9).fill('1').join(' ');
+  await assert.rejects(() => chopAudio(audio, { slices: '0', pattern, step: '16', repeat: '64' }, 60), /too long to render: 406425600 samples/);
 });

@@ -21,7 +21,7 @@ The tests are in `tests/Ample.Serendipity.Tests` (`dotnet test tests/Ample.Seren
 - Components: the Toolbox lists the components a song sees, those of the project's `.amplec` files and the built-in ones, with
   every version; adding one writes the import and `pinned@version` when needed. Instances show the template of their own version.
 - Playback: build and play (F5), live rebuild, loop range (drag on the Arrangement ruler), per-lane meters in the Mixer.
-- Visualiser: Play > Visualiser (Ctrl+Shift+Y) opens a window of its own that draws what plays, one colour per stem. It reads the lane
+- Visualiser: View > Windows > Visualiser (Ctrl+Shift+Y) opens a window of its own that draws what plays, one colour per stem. It reads the lane
   envelopes of the mixer meters (a second ahead of the play position, minus the output latency), the Fuse and Pulse block meters, the
   recent output for the spectrum and the sections of the song text; nothing is rendered again. Eleven scenes that morph into each
   other, on a beat while a song plays: radial spectrum, stem constellation, ribbon, tunnel, and five that live on a feedback
@@ -37,7 +37,7 @@ The tests are in `tests/Ample.Serendipity.Tests` (`dotnet test tests/Ample.Seren
   Video frames: `AMPLE_STUDIO_DEMO_VISUALISER=<folder>` with `--shot` builds the song and writes a PNG per frame
   (1280x720, 30 fps, scenes changing at each section and at the latest after three bars) plus `timeline.txt` (with the time a
   frame took); `AMPLE_STUDIO_DEMO_VISUALISER_SIZE=1920x1080` sets another size and `AMPLE_STUDIO_DEMO_VISUALISER_TRAILS=overlay` turns the trails off; ffmpeg joins the frames with the song's mp3.
-- Settings: Edit > Settings (Ctrl+,), the recent projects (File > Open recent) and the layout live in
+- Settings: Options > Settings (Ctrl+,), the recent projects (File > Open recent) and the layout live in
   `%LOCALAPPDATA%\ample\serendipity\settings.json`. Errors of the app go to `errors.log` in the same folder.
 - Memory: after a build, when nothing has played, recorded, built or been touched for 10 seconds, the Studio gives memory back to Windows (`MemoryRelief`, `AfterBuildRelief`).
   That empties the scratch pool and lets go of the takes that builds kept as input, also those of the open project; the next build reads the ones it needs again.
@@ -62,7 +62,7 @@ The tests are in `tests/Ample.Serendipity.Tests` (`dotnet test tests/Ample.Seren
   catalogue, lane levels and a timing line).
 - `Ample.Serendipity.exe --shot <out.png> [project folder] [block]` draws the window into a PNG and exits. It neither reads nor writes
   the person's settings. Environment variables: `AMPLE_STUDIO_SHOT_TAB` (0 to 4, the song view), `AMPLE_STUDIO_SHOT_TOOLBOX=1`,
-  `AMPLE_STUDIO_SHOT_LOOP=2-3`, `AMPLE_STUDIO_SHOT_HIDE=left,right,bottom`, `AMPLE_STUDIO_SHOT_SCALE=1.25` (drawn as at 125 %), `AMPLE_STUDIO_SHOT_THEME=dark` (the theme of the picture), `AMPLE_STUDIO_SHOT_WIDTH=900` (the window width in units), `AMPLE_STUDIO_SHOT_LABELS=1` (Show labels on), `AMPLE_STUDIO_SHOT_MENU=AMPLE` (also draws that menu into `<png>.menu.png`), `AMPLE_STUDIO_SHOT_FXCOST=5` (UI-thread cost of the mode lights into `<png>.fxcost.txt`), `AMPLE_STUDIO_SHOT_SETTINGS=1` (also writes
+  `AMPLE_STUDIO_SHOT_LOOP=2-3`, `AMPLE_STUDIO_SHOT_MIXER=<mixer>` (opens that mixer; `all` shows every mixer), `AMPLE_STUDIO_SHOT_HIDE=left,right,bottom`, `AMPLE_STUDIO_SHOT_SCALE=1.25` (drawn as at 125 %), `AMPLE_STUDIO_SHOT_THEME=dark` (the theme of the picture), `AMPLE_STUDIO_SHOT_WIDTH=900` (the window width in units), `AMPLE_STUDIO_SHOT_LABELS=1` (Show labels on), `AMPLE_STUDIO_SHOT_MENU=AMPLE` (also draws that menu into `<png>.menu.png`), `AMPLE_STUDIO_SHOT_FXCOST=5` (UI-thread cost of the mode lights into `<png>.fxcost.txt`), `AMPLE_STUDIO_SHOT_SETTINGS=1` (also writes
   `<out.png>.settings.png`) and `AMPLE_STUDIO_SHOT_ROLLWINDOW=1` (also writes `<out.png>.roll.png`).
 
 ## Sound

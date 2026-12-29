@@ -25,8 +25,10 @@ public enum FigureKind
 /// <param name="Note">How it is known when the words of the kind do not say it, or an empty text.</param>
 public sealed record LatencyFigure(string Id, string Label, double? Ms, FigureKind Kind, string Missing = "", string Note = "")
 {
-    /// <summary>Gets the number for a window: "-" when it is not known, "about" when a part is missing.</summary>
-    public string Value => Ms is not { } ms ? "-" : (Missing.Length > 0 ? "about " : string.Empty) + ms.ToString(Missing.Length > 0 ? "0" : "0.0", CultureInfo.InvariantCulture) + " ms";
+    /// <summary>Gets the number for a window: "-" when it is not known, "over" when a part is missing: beside a whole total it must not look like the shorter way.</summary>
+    public string Value => Ms is not { } ms ? "-"
+        : Missing.Length > 0 ? string.Create(CultureInfo.InvariantCulture, $"over {Math.Floor(ms + 1e-6):0} ms")
+        : string.Create(CultureInfo.InvariantCulture, $"{ms:0.0} ms");
 
     /// <summary>Gets how it is known, in words.</summary>
     public string How => Note.Length > 0 ? Note : (Ms, Kind) switch
@@ -35,6 +37,14 @@ public sealed record LatencyFigure(string Id, string Label, double? Ms, FigureKi
         (null, _) => "not known yet",
         (_, FigureKind.Configured) => "set",
         (_, FigureKind.Estimated) => Missing.Length > 0 ? "estimated, without " + Missing : "estimated",
+        _ => "measured",
+    };
+
+    /// <summary>Gets one word for how it is known, for a narrow place next to the number; empty without a number.</summary>
+    public string Word => Ms is null ? string.Empty : Kind switch
+    {
+        FigureKind.Configured => Note.Length > 0 ? "given" : "set",   // "set" is only said when the device gave what was asked
+        FigureKind.Estimated => "estimated",
         _ => "measured",
     };
 

@@ -127,10 +127,12 @@ public sealed class TwinVectorsAgainstTheEngineTests : IDisposable
         foreach (JsonObject c in Cases("melody", "parseMelody").Where(c => c["out"]!["problem"] is null && !Text(c, "text").Contains('\t', StringComparison.Ordinal)))
         {
             string text = Text(c, "text").Trim().Trim('"');
-            List<(int, double, double)> built = [.. ClipShorthand.MelodyWithVelocity(text, 1, 1, wide).Select(n => (n.Pitch, n.Beat, n.Beats))];
+            bool legacy = c["in"]!["ample"] is { } version && (int)Num(version) < 4;   // a lone | is a rest of one beat there
+            List<(int, double, double)> built = [.. ClipShorthand.MelodyWithVelocity(text, 1, 1, wide, legacyBarLine: legacy).Select(n => (n.Pitch, n.Beat, n.Beats))];
             List<(int, double, double)> shown = [.. c["out"]!["notes"]!.AsArray().Select(n => ((int)Num(n!["midi"]), Num(n["at"]), Num(n["len"])))];
-            bool same = built.SequenceEqual(shown) && ClipShorthand.MelodyBeats(text) == Num(c["out"]!["total"]);
-            if (!same) wrong.Add($"{c["name"]}: {string.Join(' ', built)}, {ClipShorthand.MelodyBeats(text)} beats");
+            double beats = ClipShorthand.MelodyBeats(text, legacyBarLine: legacy);
+            bool same = built.SequenceEqual(shown) && beats == Num(c["out"]!["total"]);
+            if (!same) wrong.Add($"{c["name"]}: {string.Join(' ', built)}, {beats} beats");
         }
 
         foreach (JsonObject c in Cases("melody", "effectiveVelocity"))

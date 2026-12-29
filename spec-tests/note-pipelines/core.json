@@ -134,6 +134,7 @@
     { "id":  "set refuses a value out of range", "expr": "a.notes |> set(program=300)", "expect": {"errors":["bad-argument"]} },
     { "id":  "set needs something to set", "expr": "a.notes |> set()", "expect": {"errors":["bad-argument"]} },
     { "id":  "set refuses an unknown name", "expr": "a.notes |> set(colour=1)", "expect": {"errors":["bad-argument"]} },
-    { "id":  "set can take the release and the routing of a note away", "expr": "1:0:1:60:100:9:128:0;rel=300;pan=5 |> set(rel=-1, channel=-1)", "expect": {"notes":"1:0:1:60:100;pan=5","span":4000000} }
+    { "id":  "set can take the release and the routing of a note away", "expr": "1:0:1:60:100:9:128:0;rel=300;pan=5 |> set(rel=-1, channel=-1)", "expect": {"notes":"1:0:1:60:100;pan=5","span":4000000} },
+    { "id":  "a note that crosses more than a million bars", "expr": "1:0:999999999:60:100 |> transpose(1)", "expect": {"errors":["cap-events"]} }
   ]
 }

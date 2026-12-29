@@ -17,6 +17,7 @@ public sealed class BackupSessionTests
         try
         {
             using StudioSession session = await StudioSession.OpenAsync(Path.Combine(folder, "project"), RepoRoot());
+            session.LibraryHome = Path.Combine(folder, "library");
             string target = Path.Combine(folder, "backups");
             Assert.Null(session.LastBackup());
             await session.CreateBackupAsync(target, includeTakes: false);
@@ -44,6 +45,7 @@ public sealed class BackupSessionTests
         {
             string project = Path.Combine(folder, "project");
             using StudioSession session = await StudioSession.OpenAsync(project, RepoRoot());
+            session.LibraryHome = Path.Combine(folder, "library");
             string target = Path.Combine(folder, "backups");
             await session.CreateBackupAsync(target, includeTakes: false);
             string song = Directory.GetFiles(project, "*.amplet", SearchOption.AllDirectories)[0];
@@ -84,6 +86,7 @@ public sealed class BackupSessionTests
         try
         {
             using StudioSession session = await StudioSession.OpenAsync(Path.Combine(folder, "project"), RepoRoot());
+            session.LibraryHome = Path.Combine(folder, "library");
             string chosen = Path.Combine(folder, "chosen"), other = Path.Combine(folder, "other");
             await session.CreateBackupAsync(chosen, includeTakes: false);
             await session.CreateBackupAsync(other, includeTakes: false);

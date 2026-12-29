@@ -1,3 +1,4 @@
+using System.IO;
 using System.Windows;
 
 namespace Ample.Serendipity;
@@ -14,13 +15,55 @@ public partial class MainWindow
         KeyMap.OwnKeys = () => settings.Shortcuts.Keys;
         StudioBehaviour.Attach(settings);
         StudioBehaviour.Changed += WorkflowChanged;
-        Closed += (_, _) => StudioBehaviour.Changed -= WorkflowChanged;
+        BlockWaves.Changed += WaveStyleChanged;
+        Closed += (_, _) =>
+        {
+            StudioBehaviour.Changed -= WorkflowChanged;
+            BlockWaves.Changed -= WaveStyleChanged;
+        };
         AttachMigrationDrop();   // MainWindow.Migration.cs
     }
 
     // the preference of the project that opened; it holds until another project opens
-    private static void UseProjectWorkflow(string projectRoot) =>
-        StudioBehaviour.SetProject(Ample.Engine.Modules.ModuleService.ProjectSettingsAt(projectRoot)?.Workflow);
+    private static void UseProjectWorkflow(string projectRoot)
+    {
+        Ample.Storage.Projects.ProjectSettings? project = Ample.Engine.Modules.ModuleService.ProjectSettingsAt(projectRoot);
+        StudioBehaviour.SetProject(project?.Workflow);
+        ManyLines.Use(project?.ManyLines, project?.ManyLinesFrom);
+        BlockWaves.Use(project?.BlockWaves);
+    }
+
+    // View > Waveform style: a setting of the project
+    private void FillWaveStyles()
+    {
+        WaveStyleItem.Items.Clear();
+        foreach ((string value, string label) in BlockWaves.Choices)
+        {
+            System.Windows.Controls.MenuItem item = new() { Header = label, IsCheckable = true, IsChecked = value == BlockWaves.Choice, IsEnabled = session is { Upstream: null } };
+            item.Click += (_, _) => _ = ChooseWaveStyleAsync(value);
+            WaveStyleItem.Items.Add(item);
+        }
+    }
+
+    private async Task ChooseWaveStyleAsync(string value)
+    {
+        if (session is not { } current || value == BlockWaves.Choice) return;
+        try
+        {
+            Ample.Storage.Projects.ProjectSettings was = Ample.Engine.Modules.ModuleService.ProjectSettingsAt(current.ProjectRoot) ?? Ample.Storage.Projects.ProjectSettings.Default;
+            await current.SaveProjectSettingsAsync(was with { BlockWaves = value }, was);
+            if (ReferenceEquals(session, current)) BlockWaves.Use(value);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException or Ample.Core.Abstractions.AmpleException)
+        {
+            Say("The waveform style is not saved: " + ex.Message, ToastKind.Error);
+        }
+    }
+
+    private void WaveStyleChanged()
+    {
+        foreach (SongDocument song in OpenDocuments().OfType<SongDocument>()) song.RedrawBoard();
+    }
 
     private void WorkflowChanged()
     {
@@ -33,7 +76,7 @@ public partial class MainWindow
 
         ApplyWorkflowLayout();
         SyncViewButtons();
-        SyncAmpleMenu();
+        SyncOptionsMenu();
         if (!PictureRun) _ = settings.Save(StudioSettings.DefaultPath);   // a view that changed a behaviour (StudioBehaviour.Set) need not save it
     }
 
@@ -54,7 +97,7 @@ public partial class MainWindow
     {
         if (!settings.FirstStart || settings.WorkflowChoice.Asked || PictureRun) return;
         if (Environment.GetEnvironmentVariable("AMPLE_STUDIO_PROJECT") is { Length: > 0 } && Environment.GetEnvironmentVariable("AMPLE_STUDIO_FIRST_START") != "1") return;
-        string? chosen = FirstStartWindow.Ask(this);
+        string? chosen = stage is { IsOver: false } ? stage.Ask(() => FirstStartWindow.Ask(null)) : FirstStartWindow.Ask(this);
         settings.WorkflowChoice.Asked = true;
         if (chosen is not null) StudioBehaviour.Choose(chosen);
         _ = settings.Save(StudioSettings.DefaultPath);
@@ -73,7 +116,7 @@ public partial class MainWindow
     {
         StudioBehaviour.Choose(id);
         if (!PictureRun) _ = settings.Save(StudioSettings.DefaultPath);
-        SyncAmpleMenu();
+        SyncOptionsMenu();
         Status.Text = StudioBehaviour.Current == Workflow.Known(id)
             ? WorkflowTexts.Title(id) + " is on. You can change each part in Settings, Workflow."
             : WorkflowTexts.Title(id) + " is on for your other projects. This project uses " + WorkflowTexts.Title(StudioBehaviour.Current) + ".";

@@ -92,7 +92,7 @@ async function run(prepared, wanted, frames, floats, work, signal) {
  */
 export async function trackerSoundFiles({ loaded, block, clock }, { name, stems = 'none', wholeBars = false, floats = true }, work = () => {}, signal = null, warnings = []) {
   const one = alone(block), first = prepareTracker(one, loaded, clock, 1, null, limits.default, signal), exact = first.plan.lengthFrames;
-  const bars = barsFor(exact, clock.samplesPerBar), frames = wholeBars ? bars * clock.samplesPerBar : exact;
+  const bars = barsFor(exact, clock), frames = wholeBars ? (clock.song ? clock.song.barStart(bars + 1) : bars * clock.samplesPerBar) : exact;
   const prepared = bars === 1 ? first : prepareTracker(one, loaded, clock, bars, null, limits.default, signal), stem = safeStem(name);
   warnings.push(...prepared.warnings);
   if (loaded.module.plugins.some((p) => p.library !== '') && prepared.settings.pluginsOn) warnings.push('A browser has no plugins, so their part is not in this sound.');
@@ -124,9 +124,9 @@ export async function trackerPadSound({ loaded, block, clock }, name, signal = n
     const options = { ...settings.options, sequence: 0, startOrder: 0, startRow: 0, endOrder: -1, endRow: 0, repeats: 0, tail: TrackerTail.Cut };
     ready = { ...first, module: alonePattern, plan: TrackerPlayer.prepare(alonePattern, options, limits.default, signal) };
   }
-  const frames = ready.plan.lengthFrames, bars = barsFor(frames, clock.samplesPerBar);
+  const frames = ready.plan.lengthFrames, bars = barsFor(frames, clock);
   if (frames * 8 > MOST_BYTES) throw new Error('This is too long to play from a pad.');
-  if (bars > 1) ready = { ...ready, places: trackerPlaces([], clock.samplesPerBar, bars, false) };
+  if (bars > 1) ready = { ...ready, places: trackerPlaces([], clock.samplesPerBar, bars, false, clock.song) };
   const player = new TrackerRun(ready), outputs = new Array(OUTPUTS).fill(null), piece = new Float32Array(2 * CHUNK), left = new Float32Array(frames), right = new Float32Array(frames);
   outputs[lane] = piece;
   for (let at = 0, pieces = 1; at < frames; at += CHUNK, pieces++) {

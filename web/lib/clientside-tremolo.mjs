@@ -2,6 +2,8 @@ import { unitNumber } from './unit-values.mjs';
 import { pause } from './yield-slice.mjs';
 import { gateLevel } from './trance-gate.mjs';
 import { barBeats } from './meter.mjs';
+import { floatAll } from './float-all.mjs';
+import { spanOf } from './render-clock.mjs';
 import { curvePerSample } from './curve-reader.mjs';
 import { sin } from './engine-math.mjs';   // EngineMath of the build (ExtraTremolo.cs) in every song version (no math word)
 
@@ -38,12 +40,21 @@ export function panGainsOf(depth, wave, equalPower) {
 }
 
 /** Applies AMPLE's tremolo/autopan LFO over decoded buffers; automation is not part of this block. */
-export async function tremoloAudio(audio, params, tempo, firstBar, signal) {
+export async function tremoloAudio(audio, params, tempo, firstBar, signal, onClock = null) {
   if (params.enabled === 'off') return audio;
-  const rate = audio.sampleRate, samplesPerBar = Math.floor(rate * (barBeats() * 60) / tempo);
+  // onClock: { clock, bars } a song with later tempos or meters: the block is its bars as one bar of the beats the clock gives, and a synced wave counts the quarter notes that went by
+  // (RenderRequest.Steady); curves are in seconds there and stay with the build (the caller does not ask for them)
+  const beatsOf = onClock ? spanOf(onClock.clock, onClock.bars).beats : barBeats();
+  const rate = audio.sampleRate, samplesPerBar = onClock ? onClock.clock.frames(1, onClock.bars) : Math.floor(rate * (barBeats() * 60) / tempo);
+  // a 16-bit take of the build rounds each sample to even and clips it (FixedAudio.Clip of Math.Round); on the clock the twin does the same
+  const whole = onClock && !floatAll(), toInt = (x) => {
+    const v = x * 32768, f = Math.floor(v), d = v - f, r = d < 0.5 ? f : d > 0.5 ? f + 1 : (f % 2 === 0 ? f : f + 1);
+    return Math.max(-32768, Math.min(32767, r)) / 32768;
+  };
+  const steady = (i) => (onClock ? onClock.clock.quartersAt(i) * samplesPerBar / beatsOf : i);
   let hz = Math.max(0.05, Math.min(40, unitNumber(params.rate, 'Hz', 4) || 4));
   // a note value is a part of a whole note (four beats) in any meter, as the server: 1/8 is an eighth note in 3/4 too (tremolo 2 for the gate steps)
-  const wholeNote = samplesPerBar * 4 / barBeats(), period = syncedPeriod(params.sync, wholeNote);
+  const wholeNote = samplesPerBar * 4 / beatsOf, period = syncedPeriod(params.sync, wholeNote);
   if (period !== null) hz = rate / period;
   const depth = Math.max(0, Math.min(100, Number.parseFloat(params.depth ?? '50') || 0)) / 100, phase = (Number.parseFloat(params.phase) || 0) / 360, pan = params.mode === 'autopan', shape = params.shape || 'sine';
   const equalPower = params.law === 'equal-power', widthNumber = Number.parseFloat(params.width), width = Math.max(0, Math.min(100, Number.isFinite(widthNumber) ? widthNumber : 100)) / 100;
@@ -63,22 +74,29 @@ export async function tremoloAudio(audio, params, tempo, firstBar, signal) {
     const end = Math.min(channels[0].length, start + 65536);
     for (let i = start; i < end; i++) {
       const phaseNow = phaseCurve ? phaseCurve[i] / 360 : phase, depthNow = depthCurve ? depthCurve[i] / 100 : depth;
-      let t = ((origin + i) * hz / rate) + phaseNow;
+      let t = ((onClock && period !== null ? steady(i) : origin + i) * hz / rate) + phaseNow;
       if (rateCurve) { t = accumulated + phaseNow; accumulated += rateCurve[origin + i] / rate; }
-      const lfo = shape === 'gate' ? gateLevel(pattern, origin + i, stepLength, gateRamp) : tremoloShape(shape, t - Math.floor(t));
+      const lfo = shape === 'gate' ? gateLevel(pattern, onClock ? steady(i) : origin + i, stepLength, gateRamp) : tremoloShape(shape, t - Math.floor(t));
       let left = audio.channels[0][i], right = audio.channels[1]?.[i] ?? left;
       if (pan) {
         const w = widthCurve ? widthCurve[i] / 100 : width;
         if (stereo && w < 1) { const mid = (left + right) / 2, side = (left - right) / 2 * w; left = mid + side; right = mid - side; }
         const [gl, gr] = panGainsOf(depthNow, lfo, equalPower);
-        channels[0][i] = left * gl; channels[1][i] = right * gr;
+        channels[0][i] = whole ? toInt(left * gl) : left * gl; channels[1][i] = whole ? toInt(right * gr) : right * gr;
       } else {
         const up = 1 - (depthNow * (1 - lfo) / 2);
-        channels[0][i] = left * up;
-        if (count === 2) channels[1][i] = right * up;
+        channels[0][i] = whole ? toInt(left * up) : left * up;
+        if (count === 2) channels[1][i] = whole ? toInt(right * up) : right * up;
       }
     }
     await pause();
   }
   return { sampleRate: rate, channels };
+}
+
+/** Whether a tremolo can play on the clock of a song with later tempos: a note value for its rate, and no curve or word that moves a parameter. */
+export function tremoloOnClock(params) {
+  const written = (name) => String(params?.[name] ?? '').trim().replace(/^"|"$/g, '').trim();
+  if (syncedPeriod(written('sync'), 1) === null) return false;
+  return !Object.values(params ?? {}).some((value) => typeof value !== 'string' || value.includes('('));
 }

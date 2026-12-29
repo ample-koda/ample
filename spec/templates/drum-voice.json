@@ -57,7 +57,7 @@
       "name": "pattern",
       "type": "text",
       "default": "beat-A",
-      "doc": "The pattern, written as in drums: a lane per voice, its name and its steps (kick:x...x... snare:....x...). A voice of the pattern must be a voice section of the block. A pattern name (beat-A, beat-B) or voice grids like kick:x...x... snare:....x...: one character per sixteenth note (x hit, X accent, o ghost, . rest). 16 steps fill a 4/4 bar, a shorter grid repeats inside the bar, a longer grid goes on over the next bars (32 steps are two bars). A step can say more (every addition is optional): a strength after the letter (x7, 0 silent to 9 full), < or << earlier and > or >> later (by the nudge parameter), f a flam (a soft grace hit just before), r3 a roll (3 even hits in the step, r2 to r32; r3-10 softer at every hit), ? or ?30% a chance in percent that it plays (the number always with its percent sign) (seeded, the same every build), _ per step the hit lasts longer (the built-in sound; a sample plays in full). Use the expanded editor for longer definitions.",
+      "doc": "The pattern, written as in drums: a lane per voice, its name and its steps (kick:x...x... snare:....x...). A voice of the pattern must be a voice section of the block. A pattern name (beat-A, beat-B) or voice grids like kick:x...x... snare:....x...: one step per sixteenth note: x hit, X accent, o ghost, . rest, f a flam (a soft grace hit just before), r3 a roll (3 even hits in the step, r2 to r32; r3-10 softer at every hit). f and r3 take the place of the x: snare:x...r3.. is 8 steps, xr3 is two. 16 steps fill a 4/4 bar, a shorter grid repeats inside the bar, a longer grid goes on over the next bars (32 steps are two bars). A step can say more (every addition is optional): a strength after the letter (x7, 0 silent to 9 full), < or << earlier and > or >> later (by the nudge parameter), ? or ?30% a chance in percent that it plays (the number always with its percent sign) (seeded, the same every build), _ per step the hit lasts longer (the built-in sound; a sample plays in full). Use the expanded editor for longer definitions.",
       "modalEditor": true,
       "multiline": true,
       "kind": "pattern"
@@ -279,7 +279,8 @@
           "name": "cutoff",
           "doc": "The cutoff of the noise filter (Hz or kHz), or a start and an end (2200Hz..190Hz): the cutoff then moves from the start to the end, as the pitch of the tone.",
           "kind": "number",
-          "unit": "Hz"
+          "unit": "Hz",
+          "range": true
         },
         {
           "name": "cutoff-decay",

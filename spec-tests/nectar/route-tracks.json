@@ -1,5 +1,5 @@
 {
-  "about": "The mixer track a sound lands on, through the effects behind it: web/lib/route-targets.mjs (trackOf) and RouteEdits.TrackOf. blocks: name and type; cables: from, to, input; tracks: the block, and the mixer with its track from 1, or null.",
+  "about": "The mixer track a sound lands on, through the effects behind it: web/lib/route-targets.mjs (trackOf) and RouteEdits.TrackOf. blocks: name and type; cables: from, to, input; tracks: the block, and the mixer with its track from 1, or null; master: the blocks without a track that go straight to the master (goesToMaster, RouteEdits.GoesToMaster).",
   "cases": [
     {
       "name": "straight into the mixer, behind an effect, and nowhere",
@@ -11,7 +11,15 @@
       "name": "into the master without a mixer: no track",
       "blocks": [["beat", "drums"], ["out", "master"]],
       "cables": [["beat", "out", "audio"]],
-      "tracks": { "beat": null }
+      "tracks": { "beat": null },
+      "master": ["beat"]
+    },
+    {
+      "name": "into the master behind effects, side by side too",
+      "blocks": [["beat", "drums"], ["wide", "width"], ["pad", "synth"], ["one", "width"], ["two", "eq"], ["lost", "synth"], ["loose", "width"], ["out", "master"]],
+      "cables": [["beat", "wide", "audio"], ["wide", "out", "audio"], ["pad", "one", "audio"], ["pad", "two", "audio"], ["two", "out", "audio"], ["lost", "loose", "audio"]],
+      "tracks": { "beat": null, "pad": null, "lost": null },
+      "master": ["beat", "pad"]
     },
     {
       "name": "a key is no way to a mixer",

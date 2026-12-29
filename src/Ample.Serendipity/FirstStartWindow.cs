@@ -53,9 +53,9 @@ public sealed class FirstStartWindow : Window
     public string? Chosen => cards.FirstOrDefault(c => c.IsChecked == true)?.Tag as string;
 
     /// <summary>Asks the question.</summary>
-    /// <param name="owner">The main window.</param>
+    /// <param name="owner">The main window, or null while it is not seen.</param>
     /// <returns>The workflow, or null for "Not now".</returns>
-    public static string? Ask(Window owner)
+    public static string? Ask(Window? owner)
     {
         FirstStartWindow window = new() { Owner = owner };
         return window.ShowDialog() == true ? window.Chosen : null;

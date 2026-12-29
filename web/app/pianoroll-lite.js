@@ -33,7 +33,7 @@ import { api } from './api.js';
 import { createJamLanes } from './jam-lanes.js';
 import { generateRiff } from '../lib/riff.mjs';
 import { CHORDS, chordPitches } from '../lib/chords.mjs';
-import { LIMITS, centerOnNotes, fitRange, keysToIndexes, pasteTick, restoreView, serializeView, zoomAnchor, zoomPreset } from '../lib/lite-flow.mjs';
+import { LIMITS, centerOnNotes, fitRange, keysToIndexes, pasteTick, restoreView, serializeView, zoomAnchor, zoomPreset, zoomWholeOrBack } from '../lib/lite-flow.mjs';
 import { cellInfo, cellShade, columnOf, coveringRows, drumChoices, gridPitches, noteLabel as writtenLabel, pitchLabel as drumLabel, rowAt, stepTicks, zoomGridRows } from '../lib/lite-grid.mjs';
 import { chipLabel, chipsSignature, neighbourChips, popBack, pushBack } from '../lib/lite-strip.mjs';
 import { ROOTS, SCALE_DEGREES, detectKey, isRoot, nearestScaleTone, parseScale, scaleSet } from '../lib/scales.mjs';
@@ -720,6 +720,11 @@ export function openPianoRollLite(blockId, options = {}) {
     state.pxBeat = Math.max(MIN_BEAT_PX, Math.min(MAX_BEAT_PX, (gridW() - 24) / (end / ppq)));
     state.scrollX = 0; state.scrollY = centerOnNotes(list, state.rowH, gridH()); clampScroll(); requestDraw();
   }
+  let zoomMemory = null;   // the Zoom tool's right click: the view of before, while the whole clip is shown
+  function zoomWholeToggle() {
+    const r = zoomWholeOrBack(zoomMemory, viewNow(), () => { fitView(); return viewNow(); });
+    zoomMemory = r.memory; applyView(r.view);
+  }
   const viewNow = () => ({ pxBeat: state.pxBeat, rowH: state.rowH, scrollX: state.scrollX, scrollY: state.scrollY });
   function applyView(v) { state.pxBeat = v.pxBeat; state.rowH = v.rowH; state.scrollX = v.scrollX; state.scrollY = v.scrollY; clampScroll(); requestDraw(); }
   const pauseFollow = () => { if (state.player) state.followPaused = true; };
@@ -1164,7 +1169,11 @@ export function openPianoRollLite(blockId, options = {}) {
     if (state.mode === 'grid') { gridDown(event, x, y); return; }
     if (event.button === 1) { event.preventDefault(); state.drag = { kind: 'pan', x0: x, y0: y, sx: state.scrollX, sy: state.scrollY }; grid.dataset.drag = 'pan'; pauseFollow(); grid.setPointerCapture(event.pointerId); return; }
     if (state.tool === 'playback') { if (event.button === 2) stopPlayback(false); else if (event.button === 0) playFrom(atOf(x)); return; }
-    if (state.tool === 'zoom') { if (event.button === 2) zoomBy(1 / 1.6, x, 'both', y); else if (event.button === 0) { grid.setPointerCapture(event.pointerId); state.drag = { kind: 'zoom', x0: x, y0: y, x1: x, y1: y }; grid.dataset.drag = 'zoom'; } return; }
+    if (state.tool === 'zoom') {
+      if (event.button === 2) zoomWholeToggle();
+      else if (event.button === 0) { grid.setPointerCapture(event.pointerId); state.drag = { kind: 'zoom', x0: x, y0: y, x1: x, y1: y }; grid.dataset.drag = 'zoom'; }
+      return;
+    }
     if (locked) {
       // NT18/NT19b: a read-only roll (the result of a pipeline) still selects, so a note can say why it is here and a chord can be selected; nothing is edited
       if (event.button !== 0) { flashWritten(); return; }
@@ -1276,8 +1285,9 @@ export function openPianoRollLite(blockId, options = {}) {
   function duplicateNow() {
     const picked = rowsBySelection(), keys = new Set(picked.map((r) => r.index));
     // with all the gestures the copy goes to the next bar or line, so that a rest at the end goes along (issue 4)
-    const to = wholeClip() ? repeatAt(picked, rows().filter((r) => !keys.has(r.index)), Math.max(0, beats() * ppq), time) : null;
-    const next = duplicateRows(model, picked, endTick(), to);
+    let to = wholeClip() ? repeatAt(picked, rows().filter((r) => !keys.has(r.index)), Math.max(0, beats() * ppq), time) : null;
+    let next = duplicateRows(model, picked, endTick(), to);
+    if (next === model && to !== null) { to = null; next = duplicateRows(model, picked, endTick()); }   // the next bar is outside the clip: right after the notes, when there is room
     if (next === model) { toast('There is no room to the right in this clip.'); return; }
     const first = Math.min(...picked.map((r) => r.at)), after = to ?? Math.max(...picked.map((r) => r.at + r.length));
     model = next; selectKeys(keysOfRows(picked, after - first, 0)); commit(next); requestDraw();
@@ -1894,12 +1904,12 @@ export function openPianoRollLite(blockId, options = {}) {
       notes.map((p) => ({ label: `${noteName(p)} (${pitchLabel(p)})`, hover: () => previewPitch(p), leave: stopPreview, fn: () => remapLane(pitch, p, channelKind ? false : undefined) })) }); }
     showMenu(event.clientX, event.clientY, [
       { head: laneLabel(pitch) },
-      { label: 'Name this lane...', fn: () => renameLane(pitch) },
+      { label: 'Name this lane…', fn: () => renameLane(pitch) },
       ...(!locked && channelKind ? [{ label: 'Sound of this lane', children: [{ label: `${isDrum ? '    ' : '\u2713  '}Instrument of the channel`, fn: () => setLaneKind(pitch, false) }, { label: `${isDrum ? '\u2713  ' : '    '}Drum kit (General MIDI drums)`, fn: () => setLaneKind(pitch, true) }] }] : []),
       ...(locked ? [] : [{ label: channelKind ? (isDrum ? 'Give it another drum sound' : 'Give it another note') : 'Give it another sound or note', children: channelKind ? (isDrum ? drums : octaves) : [...(drums.length ? [{ label: 'Drum sounds', children: drums }] : []), ...octaves] }]),
       ...(state.laneNames.has(pitch) ? [{ label: 'Use the sound\'s own name', fn: () => { state.laneNames.delete(pitch); requestDraw(); markView(true); } }] : []),
       ...(empty && !locked ? ['-', { label: 'Remove this empty lane', danger: true, fn: () => { state.gridPins = state.gridPins.filter((p) => p !== pitch); state.laneNames.delete(pitch); state.muted.delete(pitch); requestDraw(); markView(true); } }] : []),
-    ]);
+    ], { plan: 'plain' });
   }
   keys.addEventListener('contextmenu', async (event) => {
     event.preventDefault();
@@ -1920,7 +1930,7 @@ export function openPianoRollLite(blockId, options = {}) {
       { label: `${isDrum ? '    ' : '✓  '}Instrument sound`, fn: () => setLaneKind(pitch, false) },
       { label: `${isDrum ? '✓  ' : '    '}Drum kit sound`, fn: () => setLaneKind(pitch, true) },
       ...(locked ? [] : ['-', ...(drums.length ? [{ label: 'Give it another drum sound', children: drums }] : []), { label: 'Give it another note', children: octaves }]),
-    ]);
+    ], { plan: 'plain' });
   });
 
   // ---- thin scrollbars over the editor (a horizontal one above the velocity strip, a vertical one at the right edge): they show when the pointer is near them, and drag like any scrollbar ----
@@ -2208,7 +2218,15 @@ Click to add a step, drag to paint several; Alt+drag draws one long note.`;
 ${h.edge ? 'Drag the edge to change the length.' : 'Drag to move, drag the right edge to resize, Shift+drag copies, right-click deletes.'}`;
     const pitch = pitchOf(y);
     return `${noteLabel(pitch)} · ${barBeat(Math.max(0, atOf(x)))}
-${{ draw: 'Click to add a note, drag to stretch it.', paint: 'Drag to paint notes.', delete: 'Click or drag over notes to delete them.', slice: 'Click a note to cut it in two.', select: 'Drag a box to select notes (Ctrl+drag in any tool).', playback: 'Click to move the playhead here.', zoom: 'Drag to zoom into the area.' }[state.tool] || ''}`;
+${{
+    draw: 'Click to add a note, drag to stretch it.',
+    paint: 'Drag to paint notes.',
+    delete: 'Click or drag over notes to delete them.',
+    slice: 'Click a note to cut it in two.',
+    select: 'Drag a box to select notes (Ctrl+drag in any tool).',
+    playback: 'Click to move the playhead here.',
+    zoom: 'Drag to zoom into the area. A right click shows the whole clip, and again the view of before.',
+  }[state.tool] || ''}`;
   }
   // NT18 (owner): a note of a pipeline says on hover which step made it, "E3 · made by echo#1"; shown even when the editor's tips are off
   function whyTipAt(x, y) {

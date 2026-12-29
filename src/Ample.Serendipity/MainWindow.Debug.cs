@@ -57,9 +57,9 @@ public partial class MainWindow
         switch (id)
         {
             case "debug-build": _ = DebugBuildAsync(); return true;
-            case "debug-step-over": return Step(DebugResume.StepOver);
-            case "debug-step-into": return Step(DebugResume.StepInto);
-            case "debug-step-out": return Step(DebugResume.StepOut);
+            case "debug-step-over": return StepOrSay(DebugResume.StepOver);
+            case "debug-step-into": return StepOrSay(DebugResume.StepInto);
+            case "debug-step-out": return StepOrSay(DebugResume.StepOut);
             case "debug-stop":
                 if (debugger is null) return false;
                 StopDebugging();
@@ -81,6 +81,14 @@ public partial class MainWindow
         if (debugger is null) return false;
         if (!Step(DebugResume.Continue)) Status.Text = "The Debug build runs" + StopsIt() + ".";
         return true;
+    }
+
+    // a step that cannot be taken says why
+    private bool StepOrSay(DebugResume how)
+    {
+        if (Step(how)) return true;
+        Status.Text = debugger is null ? "No Debug build waits." : "The Debug build runs" + StopsIt() + ".";
+        return false;
     }
 
     private bool Step(DebugResume how)
@@ -149,6 +157,7 @@ public partial class MainWindow
 
         if ((ActiveSong ?? lastSong) is not { } song) { Status.Text = "Open a song to debug its build."; return; }
         if (breakpointBook is not { } book) return;
+        SaveSequenceTabs();
         song.FlushRedux();
         BuildTicket? ticket = builds.Start(BuildKind.Debug, song);
         if (ticket is null) return;
@@ -180,8 +189,7 @@ public partial class MainWindow
         Status.Text = "Debug build of " + name + "…" + StopsIt();
         try
         {
-            BlockBuildStates states = song.BuildStates;
-            song.BuildStarted(text);
+            BlockBuildRun states = song.BuildStarted(text);
             BuildOutcome outcome;
             try
             {
@@ -196,7 +204,7 @@ public partial class MainWindow
             }
             finally
             {
-                song.BuildEnded();
+                song.BuildEnded(states);
             }
 
             outcome.Audio?.Dispose();   // a Debug build does not play: F5 plays the takes it made from the cache
@@ -300,11 +308,11 @@ public partial class MainWindow
         if (!ContinueDebugging()) Status.Text = "No Debug build waits.";
     }
 
-    private void DebugStepOverClick(object sender, RoutedEventArgs e) => Step(DebugResume.StepOver);
+    private void DebugStepOverClick(object sender, RoutedEventArgs e) => StepOrSay(DebugResume.StepOver);
 
-    private void DebugStepIntoClick(object sender, RoutedEventArgs e) => Step(DebugResume.StepInto);
+    private void DebugStepIntoClick(object sender, RoutedEventArgs e) => StepOrSay(DebugResume.StepInto);
 
-    private void DebugStepOutClick(object sender, RoutedEventArgs e) => Step(DebugResume.StepOut);
+    private void DebugStepOutClick(object sender, RoutedEventArgs e) => StepOrSay(DebugResume.StepOut);
 
     private void DebugStopClick(object sender, RoutedEventArgs e) => StopDebugging();
 
@@ -336,10 +344,11 @@ public partial class MainWindow
     private void LiveRingsClick(object sender, RoutedEventArgs e) => new LiveRingsWindow { Owner = this }.Show();
 
 #if DEBUG
-    // Debug builds only: Debug > Slow down a block plays a slow PC for one block (Playback.FuseBranch.SlowOnPurpose), to hear and test what Pulse does then
+    // Debug builds only: Build > Debug > Slow down a block plays a slow PC for one block (Playback.FuseBranch.SlowOnPurpose), to hear and test what Pulse does then
     private void AddSlowDownMenu()
     {
-        System.Windows.Controls.MenuItem slow = new() { Header = "_Slow down a block" };
+        System.Windows.Controls.MenuItem slow = new() { Header = "Slo_w down a block" };
+        Hint.SetText(slow, "Act as if this computer is too slow for one block");
         slow.Items.Add(new System.Windows.Controls.MenuItem { Header = "Off" });   // a submenu opens only with an item in it
         slow.SubmenuOpened += (_, e) =>
         {
@@ -348,10 +357,10 @@ public partial class MainWindow
         DebugMenu.Items.Add(slow);
     }
 
-    /// <summary>The factors of Debug > Slow down a block, in seconds of work per second of audio.</summary>
+    /// <summary>The factors of Build > Debug > Slow down a block, in seconds of work per second of audio.</summary>
     internal static readonly double[] SlowDownFactors = [0.5, 1.0, 1.5, 2.0];
 
-    /// <summary>Fills Debug > Slow down a block: Off, then each block that has a ring now with its factors; the choice that holds is checked.</summary>
+    /// <summary>Fills Build > Debug > Slow down a block: Off, then each block that has a ring now with its factors; the choice that holds is checked.</summary>
     /// <param name="slow">The menu.</param>
     /// <param name="ringBlocks">The blocks of the rings that play now.</param>
     internal static void FillSlowDown(System.Windows.Controls.MenuItem slow, IEnumerable<string> ringBlocks)

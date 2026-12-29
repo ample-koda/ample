@@ -1,11 +1,13 @@
 // How a midi-clip, a MIDI file and a sequencer channel open in AMPLE Jam, the only piano roll. The Jam view memory (window place, zoom, scroll) lives in the browser's storage per
 // project and song (the same per-project, per-song scope as the block groups in store.js), keyed by block id. @ample:pianoroll-lite
 
+import { helperBarsInMeter } from '../lib/helper-bars.mjs';
 import { S, applyText, edit, flat, readOnly, songClock } from './store.js';
 import { songChanges } from './song-time.js';
 import { api } from './api.js';
 import { ask, showMenu, toast } from './ui.js';
 import { readViews, writeViews } from '../lib/lite-flow.mjs';
+import { exactNoteSteps } from '../lib/sound-words.mjs';
 import { editables, evaluate, isExpression } from '../lib/note-pipeline.mjs';
 import { assertionsForSong, helpersOfText } from './song-helpers.js';
 import { barBeats } from '../lib/meter.mjs';
@@ -52,11 +54,16 @@ export const rollable = (node) => node?.tpl === 'midi-clip' && !isPipeline(node)
 export const streamsOf = (node) => Object.fromEntries(Object.entries(node?.params || {}).filter(([k]) => k.startsWith('random-stream:')).map(([k, v]) => [k.slice('random-stream:'.length), String(v)]));
 
 /** What the evaluator needs to know about the song: the notes of every clip (with its streams when it is a pipeline), the tempo and the master-seed. */
+/** Whether the lengths in bars that a clip works out are in the song's meter (its own word, else its version). */
+const helperBarsOf = (node) => helperBarsInMeter(node.params, blockVersion(node, songVersion(S.doc?.project)));
+
 export function pipelineSources() {
   // a clip written with a melody or chords (no notes) is read by the server, with the renderer's own code (ClipShorthand): never as an empty clip here
   const shorthand = (n) => n.params.notes === undefined && Boolean(String(n.params.melody ?? '').trim() || String(n.params.chords ?? '').trim());
   return Object.fromEntries(flat().nodes.filter((n) => n.tpl === 'midi-clip').map((n) => [n.id, shorthand(n) ? { needsServer: true }
-    : isExpression(n.params.notes ?? '') ? { notes: n.params.notes ?? '', streams: streamsOf(n) } : (n.params.notes ?? '')]));
+    : isExpression(n.params.notes ?? '')
+      ? { notes: n.params.notes ?? '', streams: streamsOf(n), helperBars: helperBarsOf(n), exactSteps: exactNoteSteps(n.params, blockVersion(n, songVersion(S.doc?.project))) }
+      : (n.params.notes ?? '')]));
 }
 export const masterSeedOfSong = () => { try { return BigInt(String(S.doc?.project?.masterSeed ?? '0').replace(/\D/g, '') || '0'); } catch { return 0n; } };
 
@@ -73,7 +80,8 @@ export async function pipelineNotes(node) {
   const result = evaluate(node.params.notes, {
     sources, tempo: Number(S.doc?.project?.tempo) || 120, beatsPerBar: Number(S.doc?.project?.beatsPerBar) || 4,
     master: masterSeedOfSong(), streams: streamsOf(node), helpers: songHelpers(), assertions: songAssertions(node),
-    clock: songClock() ? () => songClock() : null, version: blockVersion(node, songVersion(S.doc?.project)),   // strum and humanize read ties from ample 2 on
+    clock: songClock() ? () => songClock() : null, version: blockVersion(node, songVersion(S.doc?.project)), helperBars: helperBarsOf(node),   // strum and humanize read ties from ample 2 on
+    exactSteps: exactNoteSteps(node.params, blockVersion(node, songVersion(S.doc?.project))),
   });
   if (!result.errors.length) return { text: result.notes, problems: result.warnings, steps: result.noteSteps ?? null };   // NT18: the step of every written note
   if (result.errors.every((e) => e.id === 'needs-server')) {

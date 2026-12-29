@@ -373,8 +373,20 @@ test('Properties has the mixer track of a sound: another one, the first free one
   expect(await songText()).toContain('from bass.audio -> audio2');
   await track.selectOption('new');
   await expect.poll(songText).toContain('from beat.audio -> audio3');
+  await expect(track.locator('option').first()).toHaveText('not connected');
   await track.selectOption('');
   await expect.poll(songText).not.toContain('from beat.audio');
+  // a sound on the master itself is heard: it has a text of its own (issue 3228)
+  const doc = await api('/api/doc?path=song.amplet');
+  const direct = song.replace(/mixer console \{[^}]*\}\n\n/, '').replace('from console.audio -> audio', 'from beat.audio -> audio');
+  await api('/api/doc', { method: 'PUT', body: { path: 'song.amplet', baseVersion: doc.version, text: direct } });
+  await openApp(page, { reset: false });
+  await expect.poll(async () => (await state(page)).text).toBe(direct);
+  await page.evaluate(async () => { const { select, notify } = await import('/app/store.js'); select('beat'); notify(); });
+  if (await panel.getAttribute('aria-pressed') === 'false') await panel.click();
+  await openTab(page, 'parameters');
+  await expect(track.locator('option').first()).toHaveText('straight to the master');
+  await expect(track).toHaveValue('');
 });
 
 test('a clip goes to a place inside a bar with the grid on a beat, and back', async ({ page }) => {
@@ -466,7 +478,7 @@ test('a clip that is moved takes its notes along, and one that is made unique ha
   await expect(page.locator('#b-playlist .pl-clip.silent')).toHaveCount(0);
   const box = await boxOf(clip);
   await page.mouse.click(box!.x + 6, box!.y + 6, { button: 'right' });   // on its name: the menu
-  await page.locator('#menu').getByText('Make unique').click();
+  await page.locator('#menu').getByText('Make the notes unique').click();
   await expect.poll(songText).toContain('midi-clip riff-own at 10 for 4 {');
   expect(await songText()).toContain('synth bass-own at 10 for 4 {');
 });
@@ -560,8 +572,9 @@ for (const width of [1280, 1600]) {
     await look('scrolled');
     // what gave way is in the menu of the name
     await head.locator('.rack-name').click({ button: 'right' });
-    for (const item of ['New pattern...', 'Length: 16 steps', 'Clear the pattern']) await expect(page.locator('#menu')).toContainText(item);
-    await expect(page.locator('#menu')).toContainText('Swing: 0%');
+    for (const item of ['Pattern', 'Length: 16 steps', 'Swing: 0%']) await expect(page.locator('#menu')).toContainText(item);
+    await page.locator('#menu .sub', { hasText: /^Pattern/ }).hover();
+    for (const item of ['New…', 'Clear']) await expect(page.locator('#menu')).toContainText(item);
   });
 }
 

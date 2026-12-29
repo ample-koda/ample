@@ -7,7 +7,8 @@ namespace Ample.Serendipity;
 /// <summary>A rotary knob: radial gradient body with a highlight, tick marks and a value arc in the accent colour with a glow. Drag up or down (a finger too); Shift drags fine.</summary>
 public sealed class KnobControl : FrameworkElement
 {
-    private const double Sweep = 270, StartAngle = 135, DragRange = 160, FineRange = 1100;
+    internal const double Sweep = 270, StartAngle = 135;
+    private const double DragRange = 160, FineRange = 1100;
     private static readonly Brush Body = Radial(Color.FromRgb(0x6A, 0x66, 0x82), Color.FromRgb(0x24, 0x20, 0x38));
     private static readonly Brush Highlight = new LinearGradientBrush(Color.FromArgb(0x90, 255, 255, 255), Color.FromArgb(0x00, 255, 255, 255), 90);
     private static readonly Pen Rim = new(new LinearGradientBrush(Color.FromArgb(0x90, 255, 255, 255), Color.FromArgb(0xC0, 0, 0, 0), 90), 1.5);
@@ -50,6 +51,9 @@ public sealed class KnobControl : FrameworkElement
     /// <summary>Gets or sets the accent colour of the value arc.</summary>
     public Color Accent { get; set; } = Colors.DeepSkyBlue;
 
+    /// <summary>Gets or sets the position with a mark beside the ring (0 to 1), or null: the ring is amber past it, a drag holds there for a moment and a double click goes back to it.</summary>
+    public double? Mark { get; set; }
+
     /// <summary>Gets or sets how far a modulation route moves the value, as a part of the range from -1 to 1; 0 draws no modulation arc.</summary>
     public double ModDepth { get; set; }
 
@@ -86,6 +90,12 @@ public sealed class KnobControl : FrameworkElement
     /// <returns>The new position from 0 to 1.</returns>
     public static double Drag(double start, double pixels, bool fine) => Math.Clamp(start + (pixels / (fine ? FineRange : DragRange)), 0, 1);
 
+    /// <summary>The position held at the mark when it is close to it.</summary>
+    /// <param name="at">The position.</param>
+    /// <param name="mark">The mark, or null.</param>
+    /// <returns>The position.</returns>
+    internal static double AtMark(double at, double? mark) => mark is { } m && Math.Abs(at - m) < 0.015 ? m : at;
+
     /// <inheritdoc />
     protected override void OnRender(DrawingContext dc)
     {
@@ -102,13 +112,24 @@ public sealed class KnobControl : FrameworkElement
 
     private void RenderKnob(DrawingContext dc)
     {
-        double half = ActualWidth / 2;
-        DrawKnob(dc, new Point(half, half), half - 8, position, Accent, ShotFocus.Shows(this));
+        double half = ActualWidth / 2, arc = half - 8;
+        if (StudioMaterials.On && half < 21)
+        {
+            // a small knob has no scale, so the metal takes that room
+            arc = Math.Max(5, half - (Mark is null ? 3 : 4.5));   // the mark stands outside the ring
+            StudioMaterials.Knob(dc, new Point(half, half), arc, position, 0, Accent, ShotFocus.Shows(this), marks: false);
+            if (Mark is { } mark) StudioMaterials.KnobMark(dc, new Point(half, half), arc, mark, position);
+        }
+        else
+        {
+            DrawKnob(dc, new Point(half, half), arc, position, Accent, ShotFocus.Shows(this));
+        }
+
         if (Math.Abs(ModDepth) < 0.001) return;
         // the modulation: a thin arc in the source's colour from the value as far as the route moves it, just inside the value arc
         double end = Math.Clamp(position + ModDepth, 0, 1);
         if (Math.Abs(end - position) < 0.001) return;
-        Geometry modArc = Arc(new Point(half, half), half - 8, Math.Min(position, end), Math.Max(position, end));
+        Geometry modArc = Arc(new Point(half, half), arc, Math.Min(position, end), Math.Max(position, end));
         if (modPens is not { } pens || pens.Color != ModColor)
         {
             Color c = ModColor;
@@ -131,6 +152,12 @@ public sealed class KnobControl : FrameworkElement
     /// <param name="focused">True to draw the focus ring.</param>
     public static void DrawKnob(DrawingContext dc, Point center, double r, double position, Color accent, bool focused)
     {
+        if (StudioMaterials.On)
+        {
+            StudioMaterials.Knob(dc, center, r, position, 0, accent, focused);
+            return;
+        }
+
         double c = center.X, body = r - 4;
         double cy = center.Y;
         for (int i = 0; i <= 10; i++)
@@ -164,6 +191,14 @@ public sealed class KnobControl : FrameworkElement
     {
         base.OnMouseLeftButtonDown(e);
         Focus();
+        if (Mark is { } mark && e.ClickCount == 2)
+        {
+            Position = mark;
+            Committed?.Invoke(position);
+            e.Handled = true;
+            return;
+        }
+
         dragging = true;
         dragStartY = e.GetPosition(this).Y;
         dragStartPosition = position;
@@ -176,7 +211,9 @@ public sealed class KnobControl : FrameworkElement
     {
         base.OnMouseMove(e);
         if (!dragging) return;
-        position = Drag(dragStartPosition, dragStartY - e.GetPosition(this).Y, (Keyboard.Modifiers & ModifierKeys.Shift) != 0);
+        bool fine = (Keyboard.Modifiers & ModifierKeys.Shift) != 0;
+        double at = Drag(dragStartPosition, dragStartY - e.GetPosition(this).Y, fine);
+        position = fine ? at : AtMark(at, Mark);
         InvalidateVisual();
         Moving?.Invoke(position);
     }
@@ -189,6 +226,16 @@ public sealed class KnobControl : FrameworkElement
         dragging = false;
         ReleaseMouseCapture();
         Committed?.Invoke(position);
+    }
+
+    /// <summary>Something else took the mouse (a menu, another window): the turn ends here, and what was turned is written.</summary>
+    /// <inheritdoc />
+    protected override void OnLostMouseCapture(MouseEventArgs e)
+    {
+        base.OnLostMouseCapture(e);
+        if (!dragging) return;
+        dragging = false;
+        if (position != dragStartPosition) Committed?.Invoke(position);
     }
 
     /// <summary>
@@ -242,7 +289,7 @@ public sealed class KnobControl : FrameworkElement
         return b;
     }
 
-    private static StreamGeometry Arc(Point center, double radius, double from, double to)
+    internal static StreamGeometry Arc(Point center, double radius, double from, double to)
     {
         double a0 = (StartAngle + (Sweep * from)) * Math.PI / 180, a1 = (StartAngle + (Sweep * to)) * Math.PI / 180;
         StreamGeometry g = new();

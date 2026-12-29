@@ -24,6 +24,11 @@ public static class Requires
     /// <returns>The skip reason.</returns>
     public static string? WindowsOnly(string what) => OperatingSystem.IsWindows() ? null : "Windows only: " + what;
 
+    /// <summary>The reason a Linux-only test is skipped here, or null on Linux.</summary>
+    /// <param name="what">What the test needs Linux for.</param>
+    /// <returns>The skip reason.</returns>
+    public static string? LinuxOnly(string what) => OperatingSystem.IsLinux() ? null : "Linux only: " + what;
+
     /// <summary>The reason a test that starts PowerShell 7 is skipped here, or null when it can run.</summary>
     /// <param name="what">What the test runs with PowerShell.</param>
     /// <returns>The skip reason.</returns>
@@ -67,6 +72,15 @@ public sealed class WindowsFactAttribute(string what) : FactAttribute
     public override string? Skip { get => base.Skip ?? Requires.WindowsOnly(what); set => base.Skip = value; }
 }
 
+/// <summary>A test of something only Linux has (a file system that keeps upper and lower case apart): Skipped with the reason elsewhere.</summary>
+/// <param name="what">What the test needs Linux for.</param>
+[AttributeUsage(AttributeTargets.Method)]
+public sealed class LinuxFactAttribute(string what) : FactAttribute
+{
+    /// <inheritdoc/>
+    public override string? Skip { get => base.Skip ?? Requires.LinuxOnly(what); set => base.Skip = value; }
+}
+
 /// <summary>A theory of something only Windows has: Skipped with the reason elsewhere.</summary>
 /// <param name="what">What the test needs Windows for.</param>
 [AttributeUsage(AttributeTargets.Method)]
@@ -88,6 +102,14 @@ public sealed class PwshFactAttribute(string what) : FactAttribute
 /// <summary>A test that needs ffmpeg (AMPLE_FFMPEG or ffmpeg on the path): Skipped with the reason where it cannot start.</summary>
 [AttributeUsage(AttributeTargets.Method)]
 public sealed class FfmpegFactAttribute : FactAttribute
+{
+    /// <inheritdoc/>
+    public override string? Skip { get => base.Skip ?? Requires.Ffmpeg; set => base.Skip = value; }
+}
+
+/// <summary>A theory that needs ffmpeg (AMPLE_FFMPEG or ffmpeg on the path): Skipped with the reason where it cannot start.</summary>
+[AttributeUsage(AttributeTargets.Method)]
+public sealed class FfmpegTheoryAttribute : TheoryAttribute
 {
     /// <inheritdoc/>
     public override string? Skip { get => base.Skip ?? Requires.Ffmpeg; set => base.Skip = value; }

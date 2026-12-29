@@ -141,6 +141,17 @@
         "ample-legacy-v0.2.2"
       ],
       "doc": "Which bars the effect plays when it has at/for and reads a mixer, a bus, the master or a block they feed. own: only its own bars, silent elsewhere (the default from ample 3). ample-legacy-v0.2.2: the whole input, as ample 1 and 2 played it. A block without the line plays the reading of its song's version."
+    },
+    {
+      "name": "key-input",
+      "type": "text",
+      "default": "used",
+      "kind": "choice",
+      "options": [
+        "used",
+        "ample-legacy-v0.3.2"
+      ],
+      "doc": "The key of a block without sections. used: the key decides instead of the sound itself (the default from ample 4). ample-legacy-v0.3.2: the key is not listened to, as in ample 3. A block without the line plays the reading of its song's version."
     }
   ],
   "innerGraph": null,

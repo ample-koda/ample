@@ -81,9 +81,9 @@ public sealed class CodexSessionTests : IAsyncLifetime
         JsonObject ai = project["settings"]!["ai"]!.AsObject();
         ai["assistant"] = assistant;
         ai["mode"] = mode;
-        ai["acknowledged"] = DateTimeOffset.UtcNow.ToString("O");
         ai["linkedAccount"] = account;
         AtomicFile.ReplaceText(file, project.ToJsonString());
+        ProjectAccessStore.Update(projectFolder, r => r with { Acknowledged = DateTimeOffset.UtcNow });   // the yes of the person is kept on the computer
     }
 
     private async Task UntilAsync(Func<bool> done, string what)

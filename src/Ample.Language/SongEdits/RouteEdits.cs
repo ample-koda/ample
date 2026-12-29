@@ -45,7 +45,7 @@ public static class RouteEdits
     }
 
     /// <summary>
-    /// Connects the sound of a block to the first free input of a mixer that leads to the master. A mixer without a free input gets one more, 16 at most. A song without a mixer
+    /// Connects the sound of a block to the first free input of a mixer that leads to the master. A mixer without a free input gets one more, up to <see cref="MixChannels.Most"/>. A song without a mixer
     /// connects the block to its master when nothing plays into that yet. A block that something hears already stays as it is.
     /// </summary>
     /// <param name="text">The song.</param>
@@ -117,6 +117,29 @@ public static class RouteEdits
         }
 
         return null;
+    }
+
+    /// <summary>
+    /// Whether a sound without a strip is heard all the same: it goes straight to the master, through the effects behind it. A strip of a mixer comes first (<see cref="TrackOf"/>).
+    /// </summary>
+    /// <param name="doc">The song.</param>
+    /// <param name="spec">The language data.</param>
+    /// <param name="block">The block that makes the sound.</param>
+    /// <returns>True when it reaches a master and is on no strip.</returns>
+    public static bool GoesToMaster(AmpleDocument doc, SpecData spec, string block)
+    {
+        if (TrackOf(doc, spec, block) is not null) return false;
+        List<string> ahead = [block];
+        for (int i = 0; i < ahead.Count; i++)
+        {
+            foreach (BlockNode reader in doc.Blocks.Where(b => b.Froms.Any(f => !f.Disabled && f.Block == ahead[i] && f.Input != "key")))
+            {
+                if (reader.Type == "master") return true;
+                if (EffectBlocks.IsEffect(BlockTemplates.Of(doc, reader, spec)) && !ahead.Contains(reader.Name)) ahead.Add(reader.Name);
+            }
+        }
+
+        return false;
     }
 
     /// <summary>Puts a sound on a strip of the mixer: the one that is asked for (what stood there changes places with it), the first free one, or none.</summary>

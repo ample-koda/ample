@@ -59,7 +59,8 @@ public sealed class PluginApprovals
         return new Restore(() => Local.Value = before);
     }
 
-    /// <summary>The hash of what would run: the file for a plugin of another maker, the folder for a plugin of the Standard. Read again each time.</summary>
+    /// <summary>The hash of what would run: the file for a plugin of another maker, the folder for a plugin of the Standard. For the lists: a file of
+    /// which the size and the time did not change is not read again (<see cref="ForeignPlugins.HashFile"/>).</summary>
     /// <param name="plugin">The plugin.</param>
     /// <returns>The hash as hex, or empty for a built-in instrument.</returns>
     public static string HashOf(InstalledPlugin plugin)
@@ -78,6 +79,9 @@ public sealed class PluginApprovals
         return plugin.Foreign?.Format ?? "standard";
     }
 
+    /// <summary>Gets a value indicating whether every file counts as approved (a test).</summary>
+    internal bool Everything => everything;
+
     /// <summary>Whether this exact file was approved.</summary>
     /// <param name="format">The format word.</param>
     /// <param name="hash">The hash.</param>
@@ -85,7 +89,8 @@ public sealed class PluginApprovals
     public bool Allows(string format, string hash) =>
         everything || (hash.Length > 0 && Read().Any(a => a.Format == format && string.Equals(a.Hash, hash, StringComparison.OrdinalIgnoreCase)));
 
-    /// <summary>Whether a plugin may run: a built-in one always, another one when its file, read now, was approved.</summary>
+    /// <summary>Whether a plugin may run: a built-in one always, another one when its file was approved. It is what the lists show;
+    /// a start asks <see cref="Hold"/>.</summary>
     /// <param name="plugin">The plugin.</param>
     /// <returns>True when it may run.</returns>
     public bool Allows(InstalledPlugin plugin)
@@ -94,12 +99,33 @@ public sealed class PluginApprovals
         return plugin.BuiltIn || everything || Allows(FormatOf(plugin), HashOf(plugin));
     }
 
-    /// <summary>Refuses a plugin that was not approved.</summary>
+    /// <summary>
+    /// Refuses a plugin that was not approved, by the bytes that are there now, and keeps the file of another maker as it is until the caller lets go (after the plugin
+    /// is loaded).
+    /// </summary>
     /// <param name="plugin">The plugin.</param>
-    public void Require(InstalledPlugin plugin)
+    /// <returns>What to dispose once the plugin runs, or null when nothing is held.</returns>
+    /// <exception cref="AmpleException">AMP5006: not approved; AMP5270: the file cannot be read.</exception>
+    public IDisposable? Hold(InstalledPlugin plugin)
     {
         ArgumentNullException.ThrowIfNull(plugin);
-        if (!Allows(plugin)) throw new AmpleException("AMP5006", $"{plugin.Name} is not approved on this computer: {Why(plugin)}");
+        if (plugin.BuiltIn || everything) return null;
+        FileStream? held = null;
+        try
+        {
+            string hash;
+            if (plugin.Foreign is { } foreign) (held, hash) = ForeignPlugins.Hold(foreign.File);
+            else hash = StandardPlugins.Hash(plugin.Folder);
+            if (Allows(FormatOf(plugin), hash)) return held;
+            held?.Dispose();
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            held?.Dispose();
+            throw new AmpleException("AMP5270", $"{plugin.Name} cannot be read: {ex.Message}", ex);
+        }
+
+        throw new AmpleException("AMP5006", $"{plugin.Name} is not approved on this computer: {Why(plugin)}");
     }
 
     /// <summary>What to tell the person about a plugin that is not approved.</summary>
@@ -145,12 +171,13 @@ public sealed class PluginApprovals
         Approve(FormatOf(plugin), HashOf(plugin), Label(plugin));
     }
 
-    /// <summary>Takes an approval away.</summary>
+    /// <summary>Takes an approval away, and ends what runs from that file: a block that plays it stops, and its next start is refused.</summary>
     /// <param name="format">The format word.</param>
     /// <param name="hash">The hash.</param>
     public void Revoke(string format, string hash)
     {
         lock (gate) Write([.. Read().Where(a => !(a.Format == format && string.Equals(a.Hash, hash, StringComparison.OrdinalIgnoreCase)))]);
+        PluginProcess.EndUnapproved(this);
     }
 
     /// <summary>The approved files.</summary>

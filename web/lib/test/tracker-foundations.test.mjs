@@ -3,6 +3,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { logsLog2 } from '../tracker/foundations/logs.mjs';
 import { TempoMeterMap, tempoEntry, meterEntry } from '../tracker/foundations/tempo-meter-map.mjs';
 import { TuningTable } from '../tracker/foundations/tuning-table.mjs';
 import { DualLoopCursor, loopSpec } from '../tracker/foundations/dual-loop-cursor.mjs';
@@ -35,6 +36,14 @@ test('KG-01 a map tells the tempo inside a ramp and refuses a wrong start', () =
   assert.equal(mapOf(data.maps[2]).beatsInBar(8), 3.5);
   assert.throws(() => TempoMeterMap.create([tempoEntry(2, RationalK.One, 1250000)], [meterEntry(1, 4, 4)], 48000), RangeError);
   assert.throws(() => TempoMeterMap.create([tempoEntry(1, RationalK.One, 1250000)], [meterEntry(1, 4, 3)], 48000), RangeError);
+});
+
+// security finding 203: halving and doubling never ended for these
+test('KG-01 the logarithm ends for every number', () => {
+  assert.deepEqual([0, Infinity, -1, -Infinity, NaN].map(logsLog2), [-Infinity, Infinity, NaN, NaN, NaN]);
+  assert.equal(logsLog2(Number.MIN_VALUE), -1074);
+  near(logsLog2(Number.MAX_VALUE), 1024, 1e-9);
+  assert.equal(logsLog2(8), 3);
 });
 
 test('KG-02 a place of a frame gives the frame back', () => {

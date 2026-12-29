@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.IO;
 using System.Windows;
 using System.Windows.Controls;
@@ -22,11 +23,18 @@ public sealed class HumWindow : Window
     private readonly Button add = new() { Content = "Add to the song", Padding = new Thickness(12, 4, 12, 4), Margin = new Thickness(0, 0, 8, 0), IsEnabled = false };
     private readonly ComboBox grid = new() { Width = 110, Margin = new Thickness(0, 0, 8, 0) };
     private readonly ComboBox key = new() { Width = 130 };
-    private readonly TextBlock status = new() { Margin = new Thickness(0, 8, 0, 0), TextWrapping = TextWrapping.Wrap, MaxWidth = 460 };
+    private readonly TextBlock status = new()
+    {
+        Text = "No notes",
+        Margin = new Thickness(0, 8, 0, 0),
+        TextWrapping = TextWrapping.Wrap,
+        MaxWidth = 460,
+        HorizontalAlignment = HorizontalAlignment.Left,
+    };
     private readonly TextBox notes = new()
     {
         Height = 90,
-        Width = 460,
+        HorizontalAlignment = HorizontalAlignment.Stretch,
         IsReadOnly = true,
         TextWrapping = TextWrapping.Wrap,
         Margin = new Thickness(0, 6, 0, 0),
@@ -44,6 +52,8 @@ public sealed class HumWindow : Window
         SizeToContent = SizeToContent.WidthAndHeight;
         ResizeMode = ResizeMode.NoResize;
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
+        SetResourceReference(BackgroundProperty, "Chrome");
+        SetResourceReference(ForegroundProperty, "Text");
         foreach (string g in new[] { "sixteenths", "eighths", "beats", "as sung" }) grid.Items.Add(g);
         grid.SelectedIndex = 0;
         foreach (string k in new[] { "as sung", "auto key", "C major", "G major", "D major", "A minor", "E minor", "D minor" }) key.Items.Add(k);
@@ -51,7 +61,7 @@ public sealed class HumWindow : Window
         System.Windows.Automation.AutomationProperties.SetName(grid, "Snap in time");
         System.Windows.Automation.AutomationProperties.SetName(key, "Snap to a key");
         System.Windows.Automation.AutomationProperties.SetName(notes, "Notes found");
-        StackPanel buttons = new() { Orientation = Orientation.Horizontal };
+        StackPanel buttons = new() { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 14, 0, 0) };
         buttons.Children.Add(record);
         buttons.Children.Add(stop);
         buttons.Children.Add(add);
@@ -61,13 +71,14 @@ public sealed class HumWindow : Window
         options.Children.Add(grid);
         options.Children.Add(key);
         StackPanel body = new() { Margin = new Thickness(14) };
-        body.Children.Add(new TextBlock { Text = $"Hum or sing one line at {tempo:0.#} BPM; it starts on bar 1. The notes are an attempt: listen and correct them." });
+        body.Children.Add(new TextBlock { Text = string.Create(CultureInfo.InvariantCulture, $"One hummed or sung line at {tempo:0.#} BPM, from bar 1") });
         body.Children.Add(options);
-        body.Children.Add(buttons);
         body.Children.Add(status);
         body.Children.Add(notes);
+        body.Children.Add(buttons);
         Content = body;
-        tick = new DispatcherTimer(TimeSpan.FromMilliseconds(200), DispatcherPriority.Background, (_, _) => status.Text = $"Recording… {recorder.Seconds:0.0} s", Dispatcher);
+        tick = new DispatcherTimer(TimeSpan.FromMilliseconds(200), DispatcherPriority.Background, (_, _) => ShowTime(), Dispatcher);
+        tick.Stop();   // a timer made with its handler runs at once
         record.Click += (_, _) => Record();
         stop.Click += async (_, _) => await StopAsync();
         add.Click += (_, _) => DialogResult = found is not null;
@@ -95,6 +106,8 @@ public sealed class HumWindow : Window
         grid.SelectedIndex switch { 1 => 0.5, 2 => 1, 3 => 0, _ => 0.25 },
         key.SelectedIndex switch { 0 => string.Empty, 1 => "auto", _ => key.SelectedItem as string ?? string.Empty },
         1);
+
+    private void ShowTime() => status.Text = string.Create(CultureInfo.InvariantCulture, $"Recording… {recorder.Seconds:0.0} s");
 
     private void Record()
     {

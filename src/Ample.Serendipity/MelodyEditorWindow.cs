@@ -78,8 +78,8 @@ public sealed partial class MelodyEditorWindow : Window
         bar.Children.Add(melodyMode);
         bar.Children.Add(chordsMode);
         bar.Children.Add(playButton);
-        bar.Children.Add(Button("Undo", "Undo the last change of the song (Ctrl+Z)", () => doc.Undo()));
-        bar.Children.Add(Button("Redo", "Redo (Ctrl+Y)", () => doc.Redo()));
+        bar.Children.Add(Button("Undo", "Undo the last change of the song" + KeyMap.Hint("undo"), () => doc.Undo()));
+        bar.Children.Add(Button("Redo", "Redo" + KeyMap.Hint("redo"), () => doc.Redo()));
         hint.SetResourceReference(TextBlock.ForegroundProperty, "Muted");
         AddExtras(bar);
         bar.Children.Add(hint);
@@ -546,7 +546,7 @@ public sealed partial class MelodyEditorWindow : Window
         protected override void OnMouseLeftButtonDown(MouseButtonEventArgs e)
         {
             base.OnMouseLeftButtonDown(e);
-            Focus();
+            MouseFocus.Take(this);
             e.Handled = true;
             if (!owner.Melody.Ok) return;
             Point p = e.GetPosition(this);

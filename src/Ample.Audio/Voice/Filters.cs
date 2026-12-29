@@ -189,6 +189,38 @@ public sealed class Filters
 
     private static int Stages(int slope) => slope switch { <= 6 => 0, <= 12 => 1, <= 18 => 1, <= 24 => 2, <= 36 => 3, _ => 4 };
 
+    /// <summary>Gets how many numbers the memories of this filter are (<see cref="SaveState"/>).</summary>
+    internal int StateLength => (2 * MaxStages) + pole.Length + f1.Length + f2.Length + 1 + comb.Length;
+
+    // every memory in a fixed order; the values that a knob gives (drive, gain, vowel) and the kept results of functions are not in it
+    private double[][] Memories => [ic1, ic2, pole, f1, f2, comb];
+
+    /// <summary>Writes the memories: a filter of the same spec that gets them back makes the same samples from here on.</summary>
+    /// <param name="to">Where they go, <see cref="StateLength"/> numbers.</param>
+    internal void SaveState(Span<double> to)
+    {
+        to[0] = combAt;
+        int at = 1;
+        foreach (double[] memory in Memories)
+        {
+            memory.CopyTo(to[at..]);
+            at += memory.Length;
+        }
+    }
+
+    /// <summary>Puts the memories back; all zero is a filter at rest.</summary>
+    /// <param name="from">What <see cref="SaveState"/> wrote.</param>
+    internal void RestoreState(ReadOnlySpan<double> from)
+    {
+        combAt = (int)from[0];
+        int at = 1;
+        foreach (double[] memory in Memories)
+        {
+            from.Slice(at, memory.Length).CopyTo(memory);
+            at += memory.Length;
+        }
+    }
+
     /// <summary>Filters one sample with the cutoff of this sample.</summary>
     /// <param name="x">The input.</param>
     /// <param name="cutoff">The cutoff in Hz (from <see cref="CutoffFor(FilterSpec, double, int, double, int)"/>, or moved by the modulation matrix).</param>
@@ -349,7 +381,7 @@ public sealed class Filters
     {
         double v = (x - pole[i]) * g / (1 + g);
         double y = v + pole[i];
-        pole[i] = y + v;
+        pole[i] = Engine.Vanishing.Settled(y + v);
         return y;
     }
 
@@ -381,8 +413,8 @@ public sealed class Filters
             double v3 = y - ic2[s];
             double v1 = (a1 * ic1[s]) + (a2 * v3);
             double v2 = ic2[s] + (a2 * ic1[s]) + (a3 * v3);
-            ic1[s] = (2 * v1) - ic1[s];
-            ic2[s] = (2 * v2) - ic2[s];
+            ic1[s] = Engine.Vanishing.Settled((2 * v1) - ic1[s]);
+            ic2[s] = Engine.Vanishing.Settled((2 * v2) - ic2[s]);
             double low = v2, band = v1, high = y - (k * v1) - v2;
             if (gainDb != gainFor) { gainFor = gainDb; gainValue = EngineMath.Exp10(gainDb / 40); }
             double gain = gainValue;   // the square root of the gain
@@ -472,8 +504,8 @@ public sealed class Filters
             double g = EngineMath.Tan(Math.PI * Math.Min(hz, 0.45 * sampleRate) / sampleRate), k = 0.1 + (0.4 * (1 - res));
             double a1 = 1 / (1 + (g * (g + k))), a2 = g * a1, a3 = g * a2;
             double v3 = x - f2[i], v1 = (a1 * f1[i]) + (a2 * v3), v2 = f2[i] + (a2 * f1[i]) + (a3 * v3);
-            f1[i] = (2 * v1) - f1[i];
-            f2[i] = (2 * v2) - f2[i];
+            f1[i] = Engine.Vanishing.Settled((2 * v1) - f1[i]);
+            f2[i] = Engine.Vanishing.Settled((2 * v2) - f2[i]);
             sum += v1 * k * gain;
         }
 

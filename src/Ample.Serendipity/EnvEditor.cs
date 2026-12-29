@@ -11,6 +11,7 @@ public sealed class EnvEditor : FrameworkElement
     private const double Reach = 18;
     private (double A, double D, double S, double R) values = (5, 300, 80, 200);
     private int dragging = -1;
+    private (double A, double D, double S, double R) pressed;   // the values before the press
 
     /// <summary>Initializes a new instance of the <see cref="EnvEditor"/> class.</summary>
     public EnvEditor()
@@ -83,6 +84,7 @@ public sealed class EnvEditor : FrameworkElement
         double top = 20, h = ActualHeight - top - 4;
         (double X, double Y)[] p = EnvShape.Points(ActualWidth, h, values.A, values.D, values.S, values.R);
         dragging = EnvShape.Hit(p, pt.X, pt.Y - top, Reach);
+        pressed = values;
         if (dragging >= 0) CaptureMouse();
         InvalidateVisual();
     }
@@ -106,6 +108,17 @@ public sealed class EnvEditor : FrameworkElement
         dragging = -1;
         ReleaseMouseCapture();
         Commit?.Invoke(values);
+        InvalidateVisual();
+    }
+
+    /// <summary>Something else took the mouse (a menu, another window): the turn ends here, and what was turned is written.</summary>
+    /// <inheritdoc />
+    protected override void OnLostMouseCapture(MouseEventArgs e)
+    {
+        base.OnLostMouseCapture(e);
+        if (dragging < 0) return;
+        dragging = -1;
+        if (values != pressed) Commit?.Invoke(values);
         InvalidateVisual();
     }
 }

@@ -677,8 +677,9 @@ public static partial class ComponentReader
                         List<(int Line, string Text)> bodyLines = [];
                         for (int b = i + 1; b < stmtEnd; b++) bodyLines.Add((b, lines[b]));
                         string bodyText = string.Join('\n', bodyLines.Select(l => l.Text));
-                        string impact = Regex.Match(bodyText, @"^\s*impact\s+(\w+)", RegexOptions.Multiline, TimeSpan.FromSeconds(1)) is { Success: true } im ? im.Groups[1].Value : string.Empty;
-                        string message = Regex.Match(bodyText, @"^\s*message\s+""((?:[^""\\]|\\.)*)""", RegexOptions.Multiline, TimeSpan.FromSeconds(1)) is { Success: true } msg ? msg.Groups[1].Value : string.Empty;
+                        string impact = Regex.Match(bodyText, @"^[ \t]*impact\s+(\w+)", RegexOptions.Multiline, TimeSpan.FromSeconds(1)) is { Success: true } im ? im.Groups[1].Value : string.Empty;
+                        Match said = Regex.Match(bodyText, @"^[ \t]*message\s+""((?:[^""\\]|\\.)*)""", RegexOptions.Multiline, TimeSpan.FromSeconds(1));
+                        string message = said.Success ? said.Groups[1].Value : string.Empty;
                         migrations.Add(new ComponentMigration(mm.Groups[1].Success ? mm.Groups[1].Value : null, mm.Groups[2].Value, impact, message, bodyLines, i));
                         break;
                     }

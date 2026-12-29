@@ -43,6 +43,7 @@ public sealed partial class FuseChainVoice
         IReadOnlyList<FuseBranch?> rings = bottom switch { MixSource m => m.Rings, SendSource s => s.Rings, JoinSource j => j.Rings, _ => [] };
         for (int i = 0; i < under.Count; i++) under[i].ReadBy(this, i < rings.Count ? rings[i] : null);
         SharedBranch.ReadBy(this);
+        (bottom as MixSource)?.MeteredBy(this);
         foreach (Stage stage in stages)
         {
             stage.Meter.Chain = this;

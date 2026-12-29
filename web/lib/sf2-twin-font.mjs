@@ -67,12 +67,13 @@ export function readSf2(bytes) {
       amountSource: mv.getUint16(10 * i + 6, true), transform: mv.getUint16(10 * i + 8, true), linkTarget: -1,
     });
     const genStart = [], modStart = [];
-    let prev = -1;
+    let prev = -1, prevMod = -1;
     for (let i = 0; i < bags; i++) {
       const g = bv.getUint16(4 * i, true), m = bv.getUint16(4 * i + 2, true);
       if (g < prev) fail('generator index not ascending');
+      if (m < prevMod) fail('modulator index not ascending');   // or every zone could name the same thousands of records
       if (g > genCount || m > modTotal) fail('bag index out of range');
-      prev = g; genStart.push(g); modStart.push(m);
+      prev = g; prevMod = m; genStart.push(g); modStart.push(m);
     }
     return (from, to) => {
       if (from < 0 || to < from || to > genStart.length - 1) fail('bag range out of bounds');

@@ -15,6 +15,7 @@ public sealed partial class PlaylistView
     // the strip of the minimap, or null while there is nowhere to move to or the view is too small for it
     private Rect? MinimapRect()
     {
+        if (StudioMaterials.On) return null;   // the sections stand at the top there, and a scroll bar moves the bars (IBarScroll)
         double width = ActualWidth - HeaderWidth, height = ActualHeight;
         return width >= 120 && height > RulerHeight + 100 && MinimapMath.Shown(width, barWidth, axis.Measures(layout.SongBars), scrollBars)
             ? new Rect(HeaderWidth, height - MinimapMath.Height, width, MinimapMath.Height)

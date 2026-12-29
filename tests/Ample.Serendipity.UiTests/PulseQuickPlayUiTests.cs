@@ -40,7 +40,7 @@ public sealed class PulseQuickPlayUiTests(ITestOutputHelper output)
 
         using StudioApp studio = StudioApp.Start(scratch);
         studio.WaitForTab("song.amplet");
-        studio.Menu("Play", "Mode: Pulse");
+        studio.Menu("Play", "Play mode", "Pulse");
         studio.Menu("Play", "Play or pause");
         List<string> seen = [];
         string Now()

@@ -5,13 +5,13 @@ using Ample.Storage.Takes;
 
 namespace Ample.Serendipity;
 
-/// <summary>The Tools menu (owner, 2026-11-27): clearing the takes of the open song.</summary>
+/// <summary>Clearing the takes of the open song (owner, 2026-11-27; Build > Clear the takes of this song).</summary>
 public sealed partial class MainWindow
 {
-    // the song the Tools menu acts on: the active one, or the song a text file was last opened from
+    // the song it acts on: the active one, or the song a text file was last opened from
     private SongDocument? ToolsSong => ActiveSong;
 
-    private void ToolsMenuOpened(object sender, RoutedEventArgs e) => ClearSongTakesItem.IsEnabled = session is not null && ToolsSong is not null;
+    private void BuildMenuOpened(object sender, RoutedEventArgs e) => ClearSongTakesItem.IsEnabled = session is not null && ToolsSong is not null;
 
     private async void ClearSongTakesClick(object sender, RoutedEventArgs e)
     {
@@ -122,7 +122,7 @@ public sealed partial class MainWindow
         }
     }
 
-    // M2: Tools > Project settings: the AMPLE Redux budget and retention, the automatic clean-up and the default engine
+    // M2: Project > Project settings: the AMPLE Redux budget and retention, the automatic clean-up and the default engine
     private void ProjectSettingsClick(object sender, RoutedEventArgs e)
     {
         if (session is not { } current) { Status.Text = "Open a project first."; return; }
@@ -139,7 +139,7 @@ public sealed partial class MainWindow
         SampleSettingsChanged(current);
     }
 
-    // M5: Tools > Project storage: what the takebank uses and a clean-up with a dry run first
+    // M5: Project > Project storage: what the takebank uses and a clean-up with a dry run first
     private void StorageClick(object sender, RoutedEventArgs e)
     {
         if (session is not { } current) { Status.Text = "Open a project first."; return; }
@@ -154,14 +154,14 @@ public sealed partial class MainWindow
         new TranscribeWindow(current) { Owner = this }.Show();
     }
 
-    // M8: Tools > Sound packs: the folders, the SoundFont and the packs of the list
+    // M8: Tools > Get sound packs: the folders, the SoundFont and the packs of the list
     private void PacksClick(object sender, RoutedEventArgs e) => ShowPacks([]);
 
     // needed: the packs the open song misses, which come first in the window
     private void ShowPacks(IReadOnlyList<Ample.Engine.Library.PackNeed> needed) =>
         new PacksWindow(session?.ProjectRoot ?? Directory.GetCurrentDirectory(), needed) { Owner = this }.Show();
 
-    // M9: Help > Doctor looks at what this machine has for the Studio, and at the health of the open project
+    // M9: Assistance > Doctor looks at what this machine has for the Studio, and at the health of the open project
     private void DoctorClick(object sender, RoutedEventArgs e) => ShowDoctor(this);
 
     private DoctorWindow ShowDoctor(Window? owner)
@@ -189,7 +189,7 @@ public sealed partial class MainWindow
         return window;
     }
 
-    // M10: Build > Analyse the master: tempo, key, loudness, spectrum, pitch or melody of the master take of the last build
+    // M10: Tools > Analyse the master: tempo, key, loudness, spectrum, pitch or melody of the master take of the last build
     private void AnalyseMasterClick(object sender, RoutedEventArgs e)
     {
         if (RefusedInLook("Analyse the master")) return;

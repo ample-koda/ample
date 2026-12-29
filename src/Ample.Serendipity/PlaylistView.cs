@@ -17,17 +17,16 @@ namespace Ample.Serendipity;
 /// </summary>
 public sealed partial class PlaylistView : FrameworkElement
 {
-    private const double NameWidth = 232;     // the names of the rows, their buttons and the corner above them
+    private static double NameWidth => StudioMaterials.On ? StudioSizes.PlaylistNames : 232;     // the names of the rows, their buttons and the corner above them
     private const double GutterWidth = 128;   // the routing gutter between the names and the bars, while it is shown
 
     private double HeaderWidth => NameWidth + (routing ? GutterWidth : 0);
 
     private bool routing;
     private const double SectionHeight = 16;
-    private const double RulerHeight = 40;
-    private const double LineHeight = 36;
+    private const double BarsHeight = 40;   // the sections and the bar numbers; under them come the flags of the markers
     private const double SubHeight = 22;
-    private const double GroupHeight = 22;
+    private static double GroupHeight => StudioMaterials.On ? StudioSizes.PlaylistGroup : 22;
     private const double MasterHeight = 44;
 
     private static readonly Brush Back = Frozen(StudioTheme.Rgb(0x1E, 0x1E, 0x1E));
@@ -53,7 +52,7 @@ public sealed partial class PlaylistView : FrameworkElement
     private static readonly Pen Divider = FrozenPen(StudioTheme.Rgb(0x3F, 0x3F, 0x46), 1);
     private static readonly Pen SelectedPen = FrozenPen(StudioTheme.Rgb(0x00, 0x7A, 0xCC), 2);
     private static readonly Pen ImplicitEdge = DashedPen(StudioTheme.Rgb(0x9D, 0x9D, 0x9D));
-    private static readonly Pen PlayheadPen = FrozenPen(StudioTheme.Rgb(0xF1, 0xF1, 0xF1), 1.5);
+    private static readonly Pen PlayheadPen = StudioMaterials.On ? StudioMaterials.Line(StudioMaterials.Pink, 1.5) : FrozenPen(StudioTheme.Rgb(0xF1, 0xF1, 0xF1), 1.5);
     private static readonly Pen BannerPen = FrozenPen(StudioTheme.Rgb(0xE5, 0xA0, 0x00), 1);
     private static readonly Typeface Face = new(new FontFamily("Segoe UI"), FontStyles.Normal, FontWeights.SemiBold, FontStretches.Normal);
     private static readonly Typeface SmallFace = new(new FontFamily("Segoe UI"), FontStyles.Normal, FontWeights.Normal, FontStretches.Normal);
@@ -64,7 +63,8 @@ public sealed partial class PlaylistView : FrameworkElement
         StudioTheme.Rgb(0xB5, 0x65, 0xD9), StudioTheme.Rgb(0xD9, 0xA4, 0x41), StudioTheme.Rgb(0xD9, 0x5F, 0x7A),
     ];
 
-    private static readonly Brush[] SectionFills = [.. SectionColours.Select(c => Frozen(Color.FromArgb(0x55, c.R, c.G, c.B)))];
+    // a block of colour in AMPLE Metal, dark enough for light ink; a veil in the other themes
+    private static readonly Brush[] SectionFills = [.. SectionColours.Select(c => StudioMaterials.On ? StudioMaterials.Solid(StudioMaterials.Darker(c)) : Frozen(Color.FromArgb(0x55, c.R, c.G, c.B)))];
     private static readonly Pen[] SectionPens = [.. SectionColours.Select(c => FrozenPen(c, 1))];
 
     // the clip colours of AMPLE Neon per family of the arrangement (notes, audio, voice, generated, effects, other); AMPLE Dark keeps the arrangement's own
@@ -83,6 +83,72 @@ public sealed partial class PlaylistView : FrameworkElement
     /// <returns>The fill and the edge.</returns>
     internal static (Brush Fill, Pen Edge) ClipColours(string type) =>
         StudioTheme.Current == StudioTheme.Neon ? NeonFamilies[TimelineView.FamilyOf(type)] : TimelineView.ClipColours(type);
+
+    /// <summary>Gets or sets the colours of the groups of the song (AMPLE Metal).</summary>
+    internal GroupColours Groups
+    {
+        get => groupColours;
+        set
+        {
+            if (ReferenceEquals(value, groupColours)) return;
+            groupColours = value;
+            InvalidateVisual();
+        }
+    }
+
+    private GroupColours groupColours = GroupColours.None;
+
+    // the colour of a line in AMPLE Metal: the tint of its take or of its only sound, else that of the group of its take, else of the first of its blocks that is in one
+    private Color? LineColour(PlaylistLine line)
+    {
+        if (groupColours.TintOf(line.TakeBlock) is { } tint) return tint;
+        if (PartsOf(line).Count <= 1)
+        {
+            foreach (string block in line.Blocks) if (groupColours.TintOf(block) is { } own) return own;
+        }
+
+        if (groupColours.OfBlock(line.TakeBlock) is { } take) return take;
+        foreach (string block in line.Blocks) if (groupColours.OfBlock(block) is { } found) return found;
+        return null;
+    }
+
+    // the block whose tint is the colour of a line, as LineColour reads it; the sound itself when none has one
+    private string ColouredBlock(PlaylistLine line)
+    {
+        bool Tinted(string? block) => BlockTints.NameOf(pendingDoc?.Blocks.FirstOrDefault(b => b.Name == block)?.Parameters.LastOrDefault(p => p.Name == "tint")?.Value).Length > 0;
+        if (line.TakeBlock is { } take && (Tinted(take) || PartsOf(line).Count > 1)) return take;
+        return line.Blocks.FirstOrDefault(Tinted) ?? line.NameBlock;
+    }
+
+    // the colour of a block in AMPLE Metal: that of its group or its line, else that of its kind
+    private Color BlockColour(string block, PlaylistLine? line)
+    {
+        if (groupColours.OfBlock(block) is { } own) return own;
+        if (line is not null && LineColour(line) is { } lines) return lines;
+        return TimelineView.FamilyOf(types.GetValueOrDefault(block) ?? string.Empty) switch
+        {
+            0 => GroupColours.At(0),
+            1 => GroupColours.At(6),
+            2 => GroupColours.At(1),
+            3 => GroupColours.At(3),
+            4 => GroupColours.At(8),
+            _ => Color.FromRgb(0x94, 0x8E, 0xA0),
+        };
+    }
+
+    // the colour of a clip in AMPLE Metal: the tint of its block or of the instrument that plays it comes first
+    private Color ClipColour(PlaylistClip clip, PlaylistLine line) => groupColours.TintOf(clip.Block) ?? groupColours.TintOf(clip.Source) ?? BlockColour(clip.Block, line);
+
+    /// <summary>The colour of the clips of a sound, as its line shows it.</summary>
+    /// <param name="block">The block of the clip.</param>
+    /// <param name="source">The block that is heard.</param>
+    /// <returns>The colour.</returns>
+    internal Color ColourOfClip(string block, string source) => groupColours.TintOf(block) ?? groupColours.TintOf(source)
+        ?? BlockColour(block, layout.Lines.FirstOrDefault(l => l.Clips.Any(c => c.Block == block && c.Source == source)));
+
+    // the fill of a bar of a block: in AMPLE Metal the body of a clip in its colour
+    private Brush BarFill(string block, PlaylistLine? line) =>
+        StudioMaterials.On ? StudioMaterials.ClipBody(StudioMaterials.Mix(BlockColour(block, line), Colors.White, 0.1)) : ClipColours(types.GetValueOrDefault(block) ?? string.Empty).Fill;
 
     private static (Brush Fill, Pen Edge) NeonFamily(byte r, byte g, byte b) =>
         (Frozen(Color.FromRgb(r, g, b)), FrozenPen(Color.FromRgb((byte)Math.Min(255, r + 60), (byte)Math.Min(255, g + 60), (byte)Math.Min(255, b + 60)), 1));
@@ -127,11 +193,15 @@ public sealed partial class PlaylistView : FrameworkElement
     /// <summary>Initializes a new instance of the <see cref="PlaylistView"/> class.</summary>
     public PlaylistView()
     {
+        AddVisualChild(groupLevels);
         AddVisualChild(head);
+        Loaded += (_, _) => { ManyLines.Changed += ManyChanged; if (many != (ManyLines.Choice, ManyLines.From)) ManyChanged(); };
+        Unloaded += (_, _) => ManyLines.Changed -= ManyChanged;
         Focusable = true;
         ClipToBounds = true;
         FocusVisualStyle = null;
         IsVisibleChanged += (_, e) => { if (e.NewValue is true && stale) Derive(); };
+        IsVisibleChanged += (_, e) => { if (e.NewValue is true) FollowLineHeight(RulerHeight); };
     }
 
     /// <summary>A part was moved or resized: block, part index, new start bar and new length. Raised once, when the drag ends or a key moved it.</summary>
@@ -163,6 +233,9 @@ public sealed partial class PlaylistView : FrameworkElement
 
     /// <summary>A block is shown in the source (double click on a block of an open chain, Shift+Enter).</summary>
     public event Action<string>? BlockOpened;
+
+    /// <summary>A loose block should play into the mixer: its name.</summary>
+    public event Action<string>? ConnectRequested;
 
     private (string State, IReadOnlyDictionary<string, double> Levels)? stateOverlay;
 
@@ -199,6 +272,12 @@ public sealed partial class PlaylistView : FrameworkElement
 
     /// <summary>A line is renamed: the block the name is kept on and the new name (null: the computed name again).</summary>
     public event Action<string, string?>? LineNameChanged;
+
+    /// <summary>A line gets a name and a colour: the block the name is kept on, the name (null: the computed one), whether the name changed, the block with the colour, and its tint or null.</summary>
+    public event Action<string, string?, bool, string, string?>? LineStyled;
+
+    /// <summary>The marks of the lines (M and S) changed: by hand (true), or because the song was read again and has other lines (false).</summary>
+    public event Action<bool>? MarksChanged;
 
     /// <summary>The mute and solo preview is asked to play: the ids of the muted lines and of the soloed lines.</summary>
     public event Action<IReadOnlySet<string>, IReadOnlySet<string>>? PreviewRequested;
@@ -269,7 +348,7 @@ public sealed partial class PlaylistView : FrameworkElement
 
     private (PlaylistLine Line, Point To)? cableDrag;
 
-    private static Rect RoutingRect => new(NameWidth - 84, SectionHeight + 3, 78, RulerHeight - SectionHeight - 6);
+    private static Rect RoutingRect => new(NameWidth - 84, SectionHeight + 3, 78, BarsHeight - SectionHeight - 6);
 
     private static readonly Pen CablePen = FrozenPen(StudioTheme.Rgb(0x5F, 0xB3, 0xFF), 1.5);
     private static readonly Pen KeyPen = DashedPen(StudioTheme.Rgb(0xE5, 0xA0, 0x00));
@@ -292,7 +371,7 @@ public sealed partial class PlaylistView : FrameworkElement
 
     private double? LineY(string? lineId)
     {
-        Row? row = rows.FirstOrDefault(r => r.Kind == RowKind.Line && r.Line?.Id == lineId);
+        Row? row = rows.FirstOrDefault(r => r.Kind is RowKind.Line or RowKind.Group && r.Line?.Id == lineId);
         return row is null ? null : RowTop(row) + (row.Height / 2);
     }
 
@@ -353,6 +432,15 @@ public sealed partial class PlaylistView : FrameworkElement
     }
 
     // the menu items of the routing of a line: the buses it can play into, and a sidechain key for each step of its chain that has one
+    /// <summary>The routing of the line a block is on, for the menu of its strip in the mixer.</summary>
+    /// <param name="block">The block.</param>
+    /// <returns>The items, or none when it is on no line.</returns>
+    internal IReadOnlyList<MenuItem> RoutingOf(string block)
+    {
+        Derive();   // the lines may be those of an older text while the view is not shown
+        return layout.Lines.FirstOrDefault(l => l.Blocks.Contains(block)) is { } line ? [.. RoutingItems(line).OfType<MenuItem>().SkipLast(1)] : [];
+    }
+
     private IEnumerable<object> RoutingItems(PlaylistLine line)
     {
         MenuItem route = new() { Header = "Route into" };
@@ -431,7 +519,7 @@ public sealed partial class PlaylistView : FrameworkElement
         pendingSpec = spec ?? throw new ArgumentNullException(nameof(spec));
         pendingGroups = groups ?? [];
         stale = true;
-        if (IsVisible) Derive();
+        if (IsVisible || muted.Count + soloed.Count > 0) Derive();   // a line that is silent stays so when the inputs of its bus move
     }
 
     /// <summary>Works the lines out now (the view does this itself when it is shown; a test and a picture call it).</summary>
@@ -445,27 +533,33 @@ public sealed partial class PlaylistView : FrameworkElement
             .Select(b => b.Name).ToHashSet(StringComparer.Ordinal);
         types = doc.Blocks.GroupBy(b => b.Name, StringComparer.Ordinal).ToDictionary(g => g.Key, g => g.First().Type, StringComparer.Ordinal);
         sections = SongSections.Read(doc.Lines);
+        flags.Show(SongMarkers.Read(doc.Lines));
         ReadSilence(doc);
         if (!Equals(axis.Project, doc.Project))
         {
             axis = new BarAxis(doc.Project);
             clipShapes.Clear();   // the same clip can lie on other times now
+            fileShapes.Clear();
             masterShape = null;
         }
 
         tempo = doc.Project?.Tempo is { } t and > 0 ? t : 120;
         HashSet<string> keys = [.. layout.Lines.Select(LineKey)];
         open.IntersectWith(keys);
+        bool marked = muted.Count + soloed.Count > 0;
         muted.IntersectWith(keys);
         soloed.IntersectWith(keys);
         if (selectedLine is not null && !keys.Contains(selectedLine)) selectedLine = null;
         if (selectedClip is { } c && !layout.Lines.Any(l => l.Clips.Any(x => x.Block == c.Block && x.Index == c.Index && !x.Implicit))) selectedClip = null;
         if (dragging is { } d && !layout.Lines.Any(l => l.Clips.Any(x => x.Block == d.Block && x.Index == d.Index))) dragging = null;
+        FitSongOnce();
+        FollowMany(keys);
         BuildRows();
         FindWantedCurve();
         ClampScroll();
         UpdateStatus();
         InvalidateVisual();
+        if (marked) MarksChanged?.Invoke(false);
     }
 
     /// <summary>Gives the master row the waveform of the song that was built (the empty block name), and the tempo it was built at.</summary>
@@ -501,10 +595,10 @@ public sealed partial class PlaylistView : FrameworkElement
     private readonly DrawingVisual head = new();
 
     /// <inheritdoc/>
-    protected override int VisualChildrenCount => 1;
+    protected override int VisualChildrenCount => 2;
 
     /// <inheritdoc/>
-    protected override Visual GetVisualChild(int index) => index == 0 ? head : throw new ArgumentOutOfRangeException(nameof(index));
+    protected override Visual GetVisualChild(int index) => index == 0 ? groupLevels : index == 1 ? head : throw new ArgumentOutOfRangeException(nameof(index));
 
     private void DrawHead()
     {
@@ -513,13 +607,13 @@ public sealed partial class PlaylistView : FrameworkElement
         if (playBar is not { } now || w <= 0 || h <= 0) return;
         double x = BarX(now - 1);
         if (x < HeaderWidth || x > w) return;
-        dc.DrawLine(PlayheadPen, new Point(x, RulerHeight), new Point(x, h));
+        dc.DrawLine(PlayheadPen, new Point(x, BarsHeight), new Point(x, h));
         StreamGeometry mark = new();
         using (StreamGeometryContext g = mark.Open())
         {
-            g.BeginFigure(new Point(x - 5, RulerHeight - 8), true, true);
-            g.LineTo(new Point(x + 5, RulerHeight - 8), true, false);
-            g.LineTo(new Point(x, RulerHeight), true, false);
+            g.BeginFigure(new Point(x - 5, BarsHeight - 8), true, true);
+            g.LineTo(new Point(x + 5, BarsHeight - 8), true, false);
+            g.LineTo(new Point(x, BarsHeight), true, false);
         }
 
         mark.Freeze();
@@ -533,6 +627,8 @@ public sealed partial class PlaylistView : FrameworkElement
         if (playBar is null && bar is null) return;
         playBar = bar;
         DrawHead();   // only the playhead layer: a full render of every row and the waveform on each tick made the Studio lag
+        FollowSounding();
+        if (bar is null) ShowGroupLevels();
     }
 
     /// <summary>Sets or clears the loop range without raising <see cref="LoopChanged"/>.</summary>
@@ -563,10 +659,13 @@ public sealed partial class PlaylistView : FrameworkElement
     /// <summary>Takes every mute and solo away.</summary>
     public void ClearPreview()
     {
+        bool marked = muted.Count + soloed.Count > 0;
         muted.Clear();
         soloed.Clear();
         UpdateStatus();
+        Refold();
         InvalidateVisual();
+        if (marked) MarksChanged?.Invoke(true);
     }
 
     /// <summary>Opens or closes the chain of a line.</summary>
@@ -595,7 +694,9 @@ public sealed partial class PlaylistView : FrameworkElement
         string key = LineKey(line);
         if (!set.Remove(key)) set.Add(key);
         UpdateStatus();
+        if (ReferenceEquals(set, soloed)) Refold();
         InvalidateVisual();
+        MarksChanged?.Invoke(true);
     }
 
     private static string LineKey(PlaylistLine line) => line.NameBlock.Length > 0 ? line.NameBlock : line.Id;
@@ -609,20 +710,25 @@ public sealed partial class PlaylistView : FrameworkElement
     {
         List<Row> list = [];
         Dictionary<string, PlaylistLine> byId = layout.Lines.ToDictionary(l => l.Id, StringComparer.Ordinal);
-        foreach (PlaylistGroup group in layout.Groups)
+        if (StudioMaterials.On) list.AddRange(GroupedRows(byId));
+        smallClips.Clear();
+        foreach (PlaylistGroup group in StudioMaterials.On ? [] : ShownGroups())
         {
             string title = group.Title + (group.Custom ? group.Partial ? "  (board group, holds a part of a line)" : "  (board group)" : string.Empty);
-            list.Add(new Row(RowKind.Group, GroupHeight, null, null, title));
-            foreach (string id in group.Lines)
+            List<PlaylistLine> members = [.. group.Lines.Where(byId.ContainsKey).Select(id => byId[id])], seen = [.. members.Where(l => ShowsLine(group.Title, l))];
+            if (seen.Count == 0 && HidesEmptyGroups) continue;
+            list.Add(new Row(RowKind.Group, GroupHeight, null, null, title)
             {
-                if (!byId.TryGetValue(id, out PlaylistLine? line)) continue;
+                Key = group.Title,
+                Members = members,
+                Group = group.Custom ? pendingGroups.FirstOrDefault(g => g.Title == group.Title)?.Id : null,
+                Count = group.Lines.Count,
+                Partial = group.Partial,
+            });
+            foreach (PlaylistLine line in seen)
+            {
                 list.Add(new Row(RowKind.Line, LineHeight, line, null, line.Name));
-                if (!open.Contains(LineKey(line))) continue;
-                foreach (PlaylistSource s in line.Sources.Where(s => s.Block is not null)) list.Add(new Row(RowKind.Sub, SubHeight, line, s.Block, "source"));
-                foreach (string step in line.NoteSides.SelectMany(n => n.Steps).Distinct(StringComparer.Ordinal)) list.Add(new Row(RowKind.Sub, SubHeight, line, step, "notes"));
-                foreach (string block in line.Sources.SelectMany(s => s.Pre).Concat(line.Chain).Distinct(StringComparer.Ordinal)) list.Add(new Row(RowKind.Sub, SubHeight, line, block, "chain"));
-                foreach (string lane in line.Lanes) list.Add(new Row(RowKind.Sub, SubHeight, line, lane, "lane"));
-                list.AddRange(DetailRowsOf(line));
+                AddChain(list, line);
             }
         }
 
@@ -634,10 +740,11 @@ public sealed partial class PlaylistView : FrameworkElement
 
         list.AddRange(MixRows());
 
-        if (layout.Loose.Count > 0)
+        List<PlaylistLoose> unheard = [.. layout.Loose.Where(l => l.Reader is null)];
+        if (unheard.Count > 0)
         {
-            list.Add(new Row(RowKind.Group, GroupHeight, null, null, $"Loose blocks ({layout.Loose.Count.ToString(CultureInfo.InvariantCulture)})"));
-            foreach (PlaylistLoose l in layout.Loose) list.Add(new Row(RowKind.Loose, SubHeight, null, l.Block, l.Reason));
+            list.Add(new Row(RowKind.Group, GroupHeight, null, null, $"Loose blocks ({unheard.Count.ToString(CultureInfo.InvariantCulture)})"));
+            foreach (PlaylistLoose l in unheard) list.Add(new Row(RowKind.Loose, SubHeight, null, l.Block, l.Reason));
         }
 
         double y = 0;
@@ -648,9 +755,24 @@ public sealed partial class PlaylistView : FrameworkElement
         }
 
         rows = list;
+        builtLine = LineHeight;
+    }
+
+    // the blocks of a line whose chain is open
+    private void AddChain(List<Row> list, PlaylistLine line)
+    {
+        if (!open.Contains(LineKey(line))) return;
+        foreach (PlaylistSource s in line.Sources.Where(s => s.Block is not null)) list.Add(new Row(RowKind.Sub, SubHeight, line, s.Block, "source"));
+        foreach (string step in line.NoteSides.SelectMany(n => n.Steps).Distinct(StringComparer.Ordinal)) list.Add(new Row(RowKind.Sub, SubHeight, line, step, "notes"));
+        foreach (string block in line.Sources.SelectMany(s => s.Pre).Concat(line.Chain).Distinct(StringComparer.Ordinal)) list.Add(new Row(RowKind.Sub, SubHeight, line, block, "chain"));
+        foreach (string lane in line.Lanes) list.Add(new Row(RowKind.Sub, SubHeight, line, lane, "lane"));
+        list.AddRange(DetailRowsOf(line));
     }
 
     private double ContentHeight => rows.Count == 0 ? 0 : rows[^1].Top + rows[^1].Height;
+
+    // under the ruler and above the minimap
+    private double RoomForRows => Math.Max(0, ActualHeight - RulerHeight - (MinimapRect()?.Height ?? 0));
 
     private double RowTop(Row row) => RulerHeight + row.Top - scrollY;
 
@@ -666,7 +788,13 @@ public sealed partial class PlaylistView : FrameworkElement
 
     private double BarAt(double x) => axis.BarAt(scrollBars + ((x - HeaderWidth) / barWidth));
 
-    private int LastBar() => Math.Max(16, Math.Max(layout.SongBars, sections.Select(s => s.Last).DefaultIfEmpty(1).Max()));
+    private int LastBar() => Math.Max(16, SongEnd());
+
+    // the last bar of the song itself: the grid shows 16 bars at least, the master is as long as the song
+    private int SongEnd() => Math.Max(1, Math.Max(layout.SongBars, sections.Select(s => s.Last).DefaultIfEmpty(1).Max()));
+
+    /// <summary>Gets the bars the row of the master covers, for a test.</summary>
+    internal int MasterBars => SongEnd();
 
     // the bars of a clip as drawn: the draft of a drag, else the clip
     private (double At, double Length) Placement(PlaylistClip clip) =>
@@ -675,16 +803,27 @@ public sealed partial class PlaylistView : FrameworkElement
     private Rect ClipRect(Row row, double at, double length)
     {
         double left = BarX(at - 1), right = BarX(at - 1 + length);
+        if (StudioMaterials.On) return new Rect(left + 0.5, RowTop(row) + 1, Math.Max(2, right - left - 1), Math.Max(2, row.Height - 2));
         return new Rect(left + 1, RowTop(row) + 4, Math.Max(2, right - left - 2), row.Height - 8);
     }
 
     // the clip under a point and what a drag of it does
     private (PlaylistLine Line, PlaylistClip Clip, DragMode Mode)? ClipAt(Point p)
     {
-        if (p.X < HeaderWidth || RowAt(p.Y) is not { Kind: RowKind.Line, Line: { } line } row) return null;
+        if (p.X < HeaderWidth || RowAt(p.Y) is not { Kind: RowKind.Line or RowKind.Part, Line: { } line } row) return null;
+        // the end of a clip that flows into the next one lies under that one: it can be held there
+        foreach (PlaylistClip next in line.Clips)
+        {
+            if (!ShowsClip(row, next) || FadeOf(line, next) is not (> 0 and var shared)) continue;
+            Rect both = ClipRect(row, Placement(next).At, shared);
+            if (both.Contains(p) && p.X >= both.Right - Math.Min(6, both.Width / 3)
+                && line.Clips.Where(c => c.Block == next.Block && Placement(c).At < Placement(next).At).MaxBy(c => Placement(c).At) is { } under) return (line, under, DragMode.End);
+        }
+
         for (int i = line.Clips.Count - 1; i >= 0; i--)
         {
             PlaylistClip clip = line.Clips[i];
+            if (!ShowsClip(row, clip)) continue;
             (double at, double length) = Placement(clip);
             Rect box = ClipRect(row, at, length);
             if (!box.Contains(p)) continue;
@@ -696,22 +835,24 @@ public sealed partial class PlaylistView : FrameworkElement
         return null;
     }
 
-    private static Rect ToggleRect(double top) => new(4, top + 9, 16, 18);
+    private static Rect ToggleRect(double top) => StudioMaterials.On ? new(5, top + 4, 14, 16) : new(4, top + 9, 16, 18);
 
-    private static Rect MuteRect(double top) => new(NameWidth - 50, top + 9, 20, 18);
+    private static Rect MuteRect(double top) => StudioMaterials.On ? new(NameWidth - 42, top + 4, 18, 16) : new(NameWidth - 50, top + 9, 20, 18);
 
-    private static Rect SoloRect(double top) => new(NameWidth - 26, top + 9, 20, 18);
+    private static Rect SoloRect(double top) => StudioMaterials.On ? new(NameWidth - 21, top + 4, 18, 16) : new(NameWidth - 26, top + 9, 20, 18);
 
     // the corner above the line names: the preview banner and its buttons (hear it, clear) while a mute or solo is on
-    private static Rect HearRect => new(NameWidth - 84, SectionHeight + 3, 40, RulerHeight - SectionHeight - 6);
+    private static Rect HearRect => new(NameWidth - 84, SectionHeight + 3, 40, BarsHeight - SectionHeight - 6);
 
-    private static Rect ClearRect => new(NameWidth - 40, SectionHeight + 3, 34, RulerHeight - SectionHeight - 6);
+    private static Rect ClearRect => new(NameWidth - 40, SectionHeight + 3, 34, BarsHeight - SectionHeight - 6);
 
     /// <inheritdoc/>
     protected override void OnRender(DrawingContext dc)
     {
         TellBars();
+        TellRows();
         DrawHead();
+        ShowGroupLevels();
         double w = ActualWidth, h = ActualHeight;
         if (w <= 0 || h <= 0) return;
         double dpi = VisualTreeHelper.GetDpi(this).PixelsPerDip;
@@ -729,6 +870,8 @@ public sealed partial class PlaylistView : FrameworkElement
             if (top > h || top + row.Height < RulerHeight) continue;
             Brush? fill = row.Kind switch { RowKind.Group => GroupBack, RowKind.Sub or RowKind.Loose => SubBack, _ => null };
             if (fill is not null) dc.DrawRectangle(fill, null, new Rect(HeaderWidth, top, areaWidth, row.Height));
+            if (StudioMaterials.On && row.Kind == RowKind.Group && GroupColour(row) is { } head) dc.DrawRectangle(StudioMaterials.Solid(head), null, new Rect(HeaderWidth, top, areaWidth, 1));
+            DrawSmallClips(dc, row, w);
         }
 
         int lineStep = barWidth >= 6 ? 1 : label;
@@ -744,13 +887,15 @@ public sealed partial class PlaylistView : FrameworkElement
             if (x2 > x1) dc.DrawRectangle(LoopBand, null, new Rect(x1, RulerHeight, x2 - x1, areaHeight));
         }
 
+        flags.DrawLines(dc, BarX, new Rect(HeaderWidth, RulerHeight, areaWidth, areaHeight));
+
         foreach (Row row in rows)
         {
             double top = RowTop(row);
             if (top > h || top + row.Height < RulerHeight) continue;
             switch (row.Kind)
             {
-                case RowKind.Line when row.Line is { } line:
+                case RowKind.Line or RowKind.Part when row.Line is { } line:
                     DrawClips(dc, row, line, w, dpi);
                     if (!heard.Contains(line.Id)) dc.DrawRectangle(SilentVeil, null, new Rect(HeaderWidth, top, areaWidth, row.Height));
                     if (StateLevel(line) is { } level && stateOverlay is { } shownState)
@@ -795,19 +940,27 @@ public sealed partial class PlaylistView : FrameworkElement
     {
         foreach (PlaylistClip clip in line.Clips)
         {
+            if (!ShowsClip(row, clip)) continue;
             (double at, double length) = Placement(clip);
             Rect box = ClipRect(row, at, length);
             if (box.Right < HeaderWidth || box.Left > w) continue;
             (Brush fill, Pen edge) = ClipColours(types.GetValueOrDefault(clip.Block) ?? string.Empty);
             bool chosen = selectedClip is { } c && c.Block == clip.Block && c.Index == clip.Index;
-            dc.DrawRoundedRectangle(clip.Implicit ? ImplicitFill : fill, chosen ? SelectedPen : clip.Implicit ? ImplicitEdge : edge, box, 4, 4);
-            bool waved = showClipWaves && box.Height >= 24 && clipWaves.TryGetValue(clip.Block, out WavePyramid? wave) && DrawClipWave(dc, line, clip, at, length, box, wave, w);
+            bool metal = StudioMaterials.On, headed = metal && box.Height >= 20;
+            if (metal) StudioMaterials.Clip(dc, box, ClipColour(clip, line), chosen ? StudioMaterials.ChosenClip : clip.Implicit ? ImplicitEdge : null, clip.Implicit);
+            else dc.DrawRoundedRectangle(clip.Implicit ? ImplicitFill : fill, chosen ? SelectedPen : clip.Implicit ? ImplicitEdge : edge, box, 4, 4);
+            if (headed && NoteArtOf?.Invoke(clip.Block) is { } art) clipNotes.Draw(dc, clip.Block, art, (at, length), box, (HeaderWidth, w), barWidth, BarX, ClipColour(clip, line));
+            bool waves = !(headed && NoteArtOf?.Invoke(clip.Block) is not null) && showClipWaves && box.Height >= (metal ? 20 : 24);
+            bool waved = waves && (DrawFileWave(dc, line, clip, at, length, box, w)
+                || (clipWaves.TryGetValue(clip.Block, out WavePyramid? wave) && DrawClipWave(dc, line, clip, at, length, box, wave, w)));
             DrawSilence(dc, clip, box, dpi);
+            DrawFade(dc, row, line, clip, box);
             string name = clip.Name.Length > 0 ? clip.Name : clip.Block;
             if (clip.Implicit) name += " (whole song)";
             else if (clip.Auto && length == clip.Span) name += " (auto)";
             double left = Math.Max(box.Left, HeaderWidth) + 6, room = box.Right - 6 - left;
-            if (room >= 14) dc.DrawText(Text(name, SmallFace, 11.5, TextBrush, dpi, room), new Point(left, waved ? box.Top : box.Top + ((box.Height - 16) / 2)));   // over its wave: at the top
+            if (metal && room >= 14) dc.DrawText(Text(name, SmallFace, 9.5, clip.Implicit ? StudioMaterials.LightInkBrush : StudioMaterials.DarkInkBrush, dpi, room), new Point(left, headed ? box.Top - 1.5 : box.Top + ((box.Height - 15) / 2)));
+            else if (room >= 14) dc.DrawText(Text(name, SmallFace, 11.5, TextBrush, dpi, room), new Point(left, waved ? box.Top : box.Top + ((box.Height - 16) / 2)));   // over its wave: at the top
         }
     }
 
@@ -846,7 +999,8 @@ public sealed partial class PlaylistView : FrameworkElement
 
     private bool DrawClipWave(DrawingContext dc, PlaylistLine line, PlaylistClip clip, double at, double length, Rect box, WavePyramid wave, double width)
     {
-        Rect inner = new(box.Left + 1, box.Top + 14, Math.Max(1, box.Width - 2), Math.Max(4, box.Height - 16));
+        double head = StudioMaterials.On ? StudioSizes.ClipHead + 1 : 14;
+        Rect inner = new(box.Left + 1, box.Top + head, Math.Max(1, box.Width - 2), Math.Max(4, box.Height - head - 2));
         (double from, double to) = axis.Changes
             ? axis.TakeSpan(at, length, TakeStart(line, clip))
             : ClipWaveSeconds(line, clip, at, length, axis.BeatsIn(0) * 60 / waveTempo);
@@ -896,7 +1050,7 @@ public sealed partial class PlaylistView : FrameworkElement
             }
         }
 
-        (Brush fill, _) = ClipColours(types.GetValueOrDefault(block) ?? string.Empty);
+        Brush fill = BarFill(block, line);
         dc.DrawRoundedRectangle(fill, block == SelectedBlock ? SelectedPen : null, bar, 3, 3);
         if (pendingDoc is { } doc && PlaylistEditors.BarLabel(doc, block) is { } label)
         {
@@ -962,10 +1116,10 @@ public sealed partial class PlaylistView : FrameworkElement
     private void DrawMaster(DrawingContext dc, Row row, double w, double dpi)
     {
         double top = RowTop(row);
-        Rect box = new(BarX(0) + 1, top + 4, Math.Max(2, BarX(LastBar()) - BarX(0) - 2), row.Height - 8);
-        dc.DrawRoundedRectangle(MasterFill, row.Block is not null && row.Block == playingBlock ? SelectedPen : null, box, 4, 4);
+        Rect box = new(BarX(0) + 1, top + 4, Math.Max(2, BarX(SongEnd()) - BarX(0) - 2), row.Height - 8);
+        dc.DrawRoundedRectangle(StudioMaterials.On ? StudioMaterials.GroupBack : MasterFill, row.Block is not null && row.Block == playingBlock ? SelectedPen : null, box, 4, 4);
         if (masterWave is not { } wave) return;
-        double seconds = axis.Changes ? axis.SecondsAt(LastBar()) : axis.BeatsIn(0) * 60 / waveTempo * LastBar();
+        double seconds = axis.Changes ? axis.SecondsAt(SongEnd()) : axis.BeatsIn(0) * 60 / waveTempo * SongEnd();
         double left = Math.Max(box.Left, HeaderWidth), right = Math.Min(box.Right, w);
         if (right - left < 2) return;
         int level = wave.LevelFor(seconds, box.Width);
@@ -987,7 +1141,9 @@ public sealed partial class PlaylistView : FrameworkElement
     private void DrawRuler(DrawingContext dc, double w, double dpi, int label, int firstBar, int lastBar)
     {
         double areaWidth = Math.Max(0, w - HeaderWidth);
-        dc.DrawRectangle(RulerBack, null, new Rect(0, 0, w, RulerHeight));
+        Brush quiet = StudioMaterials.On ? StudioMaterials.DimInkBrush : Muted;
+        if (StudioMaterials.On) dc.DrawRectangle(StudioMaterials.RowBack, null, new Rect(0, 0, w, RulerHeight));
+        else dc.DrawRectangle(RulerBack, null, new Rect(0, 0, w, RulerHeight));
         dc.PushClip(new RectangleGeometry(new Rect(HeaderWidth, 0, areaWidth, RulerHeight)));
         for (int i = 0; i < sections.Count; i++)
         {
@@ -995,7 +1151,7 @@ public sealed partial class PlaylistView : FrameworkElement
             double x1 = BarX(s.At - 1), x2 = BarX(s.At - 1 + s.Length);
             if (x2 < HeaderWidth || x1 > w) continue;
             Rect band = new(x1 + 1, 1, Math.Max(2, x2 - x1 - 2), SectionHeight - 2);
-            dc.DrawRoundedRectangle(SectionFills[i % SectionFills.Length], SectionPens[i % SectionPens.Length], band, 3, 3);
+            dc.DrawRoundedRectangle(SectionFills[i % SectionFills.Length], StudioMaterials.On ? null : SectionPens[i % SectionPens.Length], band, 3, 3);
             double left = Math.Max(band.Left, HeaderWidth) + 4, room = band.Right - 4 - left;
             if (room >= 12) dc.DrawText(Text(s.Name, SmallFace, 10, TextBrush, dpi, room), new Point(left, 1));
         }
@@ -1003,38 +1159,48 @@ public sealed partial class PlaylistView : FrameworkElement
         foreach ((double at, double room, string text) in axis.Ruler(this, firstBar - (firstBar % label), lastBar, label))
         {
             double x = Math.Round(at) + 0.5;
-            dc.DrawLine(BarLine, new Point(x, RulerHeight - 8), new Point(x, RulerHeight));
-            if (room >= 10) dc.DrawText(Text(text, SmallFace, 11, Muted, dpi, room), new Point(x + 3, SectionHeight + 4));
+            dc.DrawLine(BarLine, new Point(x, BarsHeight - 8), new Point(x, BarsHeight));
+            if (room >= 10) dc.DrawText(Text(text, SmallFace, 11, quiet, dpi, room), new Point(x + 3, SectionHeight + 4));
         }
 
         if ((loopDraft ?? loop) is { } looped)
         {
             double x1 = Math.Max(HeaderWidth, BarX(looped.Start - 1)), x2 = Math.Min(w, BarX(looped.End));
-            if (x2 > x1) dc.DrawRectangle(LoopBar, null, new Rect(x1, RulerHeight - 6, x2 - x1, 6));
+            if (x2 > x1) dc.DrawRectangle(LoopBar, null, new Rect(x1, BarsHeight - 6, x2 - x1, 6));
         }
 
+        flags.Draw(dc, BarX, new Rect(HeaderWidth, BarsHeight, areaWidth, flags.Height), dpi);
 
         dc.Pop();
-        dc.DrawText(Text("Sections", SmallFace, 10, Muted, dpi, NameWidth - 12), new Point(8, 1));
+        if (!StudioMaterials.On) dc.DrawText(Text("Sections", SmallFace, 10, quiet, dpi, NameWidth - 12), new Point(8, 1));
         if (PreviewOn)
         {
             // honesty: while a mute or solo is on the corner says the build ignores it
-            dc.DrawRectangle(BannerBack, null, new Rect(0, SectionHeight, NameWidth, RulerHeight - SectionHeight));
-            dc.DrawText(Text("Preview, not the song", SmallFace, 10.5, TextBrush, dpi, NameWidth - 96), new Point(6, SectionHeight + 5));
+            dc.DrawRectangle(BannerBack, null, new Rect(0, SectionHeight, NameWidth, BarsHeight - SectionHeight));
+            dc.DrawText(Text(StudioMaterials.On ? "Preview" : "Preview, not the song", SmallFace, 10.5, TextBrush, dpi, NameWidth - 96), new Point(6, SectionHeight + 5));
             DrawButton(dc, HearRect, playingBlock is not null && playingBlock == layout.MixBlock ? "■" : "▶ Hear", dpi, BannerPen);
             DrawButton(dc, ClearRect, "Clear", dpi, BannerPen);
         }
         else
         {
-            string count = $"{layout.Lines.Count.ToString(CultureInfo.InvariantCulture)} line(s), {ArrangementZoom.Label(barWidth)}";
-            dc.DrawText(Text(count, SmallFace, 10.5, Muted, dpi, NameWidth - 96), new Point(8, SectionHeight + 5));
-            DrawButton(dc, RoutingRect, routing ? "Routing \u2713" : "Routing", dpi, routing ? SelectedPen : Divider);
+            string count = StudioMaterials.On ? layout.Lines.Count == 1 ? "1 line" : $"{layout.Lines.Count.ToString(CultureInfo.InvariantCulture)} lines" : $"{layout.Lines.Count.ToString(CultureInfo.InvariantCulture)} line(s), {ArrangementZoom.Label(barWidth)}";
+            dc.DrawText(Text(count, SmallFace, 10.5, quiet, dpi, NameWidth - 96), new Point(8, StudioMaterials.On ? 5 : SectionHeight + 5));
+            if (!StudioMaterials.On) DrawButton(dc, RoutingRect, routing ? "Routing \u2713" : "Routing", dpi, routing ? SelectedPen : Divider);
         }
     }
 
     private static void DrawButton(DrawingContext dc, Rect box, string text, double dpi, Pen edge)
     {
-        dc.DrawRoundedRectangle(ButtonBack, edge, box, 3, 3);
+        if (StudioMaterials.On)
+        {
+            StudioMaterials.Key(dc, box, null);
+            if (!ReferenceEquals(edge, Divider)) dc.DrawRoundedRectangle(null, edge, box, 3, 3);
+        }
+        else
+        {
+            dc.DrawRoundedRectangle(ButtonBack, edge, box, 3, 3);
+        }
+
         FormattedText t = Text(text, SmallFace, 10.5, TextBrush, dpi, box.Width);
         dc.DrawText(t, new Point(box.X + ((box.Width - t.WidthIncludingTrailingWhitespace) / 2), box.Y + ((box.Height - t.Height) / 2)));
     }
@@ -1050,16 +1216,29 @@ public sealed partial class PlaylistView : FrameworkElement
             switch (row.Kind)
             {
                 case RowKind.Group:
-                    dc.DrawRectangle(GroupBack, null, new Rect(0, top, NameWidth, row.Height));
-                    dc.DrawText(Text(row.Text, Face, 11, Muted, dpi, NameWidth - 12), new Point(6, top + 3));
+                    if (StudioMaterials.On)
+                    {
+                        DrawGroupHead(dc, row, top, dpi);
+                        break;
+                    }
+
+                    DrawPlainGroup(dc, row, top, dpi);
                     break;
                 case RowKind.Line when row.Line is { } line:
                     string key = LineKey(line);
+                    Brush quiet = Muted;
+                    Color? lineColour = StudioMaterials.On ? LineColour(line) : null;
+                    if (StudioMaterials.On)
+                    {
+                        DrawLineHead(dc, row, line, key, lineColour, heard.Contains(line.Id), top, dpi);
+                        break;
+                    }
+
                     if (key == selectedLine) dc.DrawRectangle(HeaderSelected, null, new Rect(0, top, NameWidth, row.Height));
-                    dc.DrawText(Text(open.Contains(key) ? "▾" : "▸", Face, 12, Muted, dpi, 16), new Point(6, top + 9));
-                    Brush nameBrush = heard.Contains(line.Id) ? TextBrush : Muted;
+                    dc.DrawText(Text(open.Contains(key) ? "▾" : "▸", Face, 12, quiet, dpi, 16), new Point(6, top + 9));
+                    Brush nameBrush = heard.Contains(line.Id) ? TextBrush : quiet;
                     dc.DrawText(Text(line.Name, Face, 12, nameBrush, dpi, NameWidth - 82), new Point(22, top + 3));
-                    dc.DrawText(Text(Summary(line), SmallFace, 10.5, Muted, dpi, NameWidth - 82), new Point(22, top + 19));
+                    dc.DrawText(Text(Summary(line), SmallFace, 10.5, quiet, dpi, NameWidth - 82), new Point(22, top + 19));
                     if (buildStates.Count > 0 && PlaylistModel.LineState(line, buildStates) is { } state)
                     {
                         dc.DrawEllipse(StateBrush(state.Kind), null, new Point(NameWidth - 60, top + 18), 4, 4);   // the build state of the line, the worst of its blocks
@@ -1068,6 +1247,9 @@ public sealed partial class PlaylistView : FrameworkElement
                     DrawToggle(dc, MuteRect(top), "M", muted.Contains(key) ? MuteOn : null, dpi);
                     DrawToggle(dc, SoloRect(top), "S", soloed.Contains(key) ? SoloOn : null, dpi);
                     if (line.TakeBlock is { } take && take == playingBlock) dc.DrawRectangle(Accent, null, new Rect(0, top, 3, row.Height));
+                    break;
+                case RowKind.Part when row.Line is { } line && row.Block is { } part:
+                    DrawPartHead(dc, row, line, part, heard.Contains(line.Id), top, dpi);
                     break;
                 case RowKind.Sub when row.Block is { } block:
                     if (block == SelectedBlock) dc.DrawRectangle(HeaderSelected, null, new Rect(0, top, NameWidth, row.Height));
@@ -1095,6 +1277,14 @@ public sealed partial class PlaylistView : FrameworkElement
 
     private static void DrawToggle(DrawingContext dc, Rect box, string letter, Brush? on, double dpi)
     {
+        if (StudioMaterials.On)
+        {
+            StudioMaterials.Quiet(dc, box, on is null ? null : ReferenceEquals(on, MuteOn) ? StudioMaterials.Amber : StudioMaterials.Green);
+            FormattedText word = Text(letter, SmallFace, 11, StudioMaterials.QuietInk(on is not null), dpi, box.Width);
+            dc.DrawText(word, new Point(box.X + ((box.Width - word.WidthIncludingTrailingWhitespace) / 2), box.Y + ((box.Height - word.Height) / 2)));
+            return;
+        }
+
         dc.DrawRoundedRectangle(on ?? ButtonBack, null, box, 3, 3);
         FormattedText t = Text(letter, Face, 10.5, on is null ? TextBrush : Back, dpi, box.Width);
         dc.DrawText(t, new Point(box.X + ((box.Width - t.WidthIncludingTrailingWhitespace) / 2), box.Y + ((box.Height - t.Height) / 2)));
@@ -1118,8 +1308,7 @@ public sealed partial class PlaylistView : FrameworkElement
 
     private void ClampScroll()
     {
-        double visible = Math.Max(0, ActualHeight - RulerHeight - (MinimapRect()?.Height ?? 0));
-        scrollY = Math.Clamp(double.IsNaN(scrollY) ? 0 : scrollY, 0, Math.Max(0, ContentHeight - visible));
+        scrollY = Math.Clamp(double.IsNaN(scrollY) ? 0 : scrollY, 0, Math.Max(0, ContentHeight - RoomForRows));
         scrollBars = Math.Clamp(double.IsNaN(scrollBars) ? 0 : scrollBars, 0, axis.Measures(TimelineEdits.MaxBar));
     }
 
@@ -1137,6 +1326,37 @@ public sealed partial class PlaylistView : FrameworkElement
         selectedLine = line is null ? null : LineKey(line);
         selectedClip = line?.Clips.FirstOrDefault(c => c.Block == block && !c.Implicit) is { } clip ? (clip.Block, clip.Index) : null;
         UpdateStatus();
+        Refold();
+        InvalidateVisual();
+    }
+
+    /// <summary>Whether the start of the clip of the chosen block is in view, and which block that is (for a test).</summary>
+    /// <returns>The block, or null.</returns>
+    internal string? ChosenInView()
+    {
+        if (rows.FirstOrDefault(r => r.Line is { } l && LineKey(l) == selectedLine) is not { } row || ClipOf(row.Line!, SelectedBlock) is not { } clip) return null;
+        double x = BarX(clip.At - 1), y = row.Top - scrollY;
+        return x >= HeaderWidth && x < ActualWidth && y >= 0 && y < ActualHeight - RulerHeight ? SelectedBlock : null;
+    }
+
+    // a block without a place plays the whole song: its clip has the name of the instrument
+    private static PlaylistClip? ClipOf(PlaylistLine line, string? block) => line.Clips.FirstOrDefault(c => c.Block == block) ?? line.Clips.FirstOrDefault(c => c.Implicit);
+
+    /// <summary>Chooses the first clip of a block and brings it into view.</summary>
+    /// <param name="block">The block.</param>
+    public void ShowClip(string block)
+    {
+        Derive();   // the lines are read when they are drawn, and the clip can be a new one
+        SelectedBlock = null;   // it can be the chosen block while nothing of it is chosen here
+        SelectBlock(block);
+        Row? row = rows.FirstOrDefault(r => r.Line is { } l && LineKey(l) == selectedLine) ?? rows.FirstOrDefault(r => r.Block == block);   // a clip nothing plays is under Loose blocks
+        if (row is null) return;
+        ScrollIntoView(row);
+        InvalidateVisual();
+        if (row.Line is null || ClipOf(row.Line, block) is not { } clip) return;
+        double at = axis.Measures(clip.At - 1);
+        if (at < scrollBars || at > scrollBars + (Math.Max(0, ActualWidth - HeaderWidth) / barWidth) - 1) scrollBars = Math.Max(0, at - 1);
+        ClampScroll();
         InvalidateVisual();
     }
 
@@ -1150,6 +1370,7 @@ public sealed partial class PlaylistView : FrameworkElement
         bool changed = chosen != SelectedBlock;
         SelectedBlock = chosen;
         UpdateStatus();
+        Refold();
         InvalidateVisual();
         if (changed) SelectionChanged?.Invoke(chosen);
     }
@@ -1195,6 +1416,7 @@ public sealed partial class PlaylistView : FrameworkElement
     protected override void OnRenderSizeChanged(SizeChangedInfo sizeInfo)
     {
         base.OnRenderSizeChanged(sizeInfo);
+        FitSongOnce();
         ClampScroll();
     }
 
@@ -1203,7 +1425,8 @@ public sealed partial class PlaylistView : FrameworkElement
     {
         Point at = e.GetPosition(this);
         double notches = e.Delta / 120.0;
-        if ((Keyboard.Modifiers & ModifierKeys.Control) != 0) (barWidth, scrollBars) = ArrangementZoom.Zoom(barWidth, scrollBars, Math.Max(0, at.X - HeaderWidth), notches);
+        if ((Keyboard.Modifiers & (ModifierKeys.Control | ModifierKeys.Shift)) == (ModifierKeys.Control | ModifierKeys.Shift)) ZoomLines(notches, at.Y);
+        else if ((Keyboard.Modifiers & ModifierKeys.Control) != 0) (barWidth, scrollBars) = ArrangementZoom.Zoom(barWidth, scrollBars, Math.Max(0, at.X - HeaderWidth), notches);
         else if ((Keyboard.Modifiers & ModifierKeys.Shift) != 0) scrollBars -= notches * 60 / barWidth;
         else scrollY -= notches * LineHeight;
         ClampScroll();
@@ -1218,6 +1441,13 @@ public sealed partial class PlaylistView : FrameworkElement
         keyboardUsed = false;
         Point at = e.GetPosition(this);
         e.Handled = true;
+        if (hand.Held) return;
+        if (e.ChangedButton == MouseButton.Middle)
+        {
+            if (!IsMouseCaptured) TakeHand(at);
+            return;
+        }
+
         if (at.Y < RulerHeight)
         {
             RulerDown(e, at);
@@ -1249,12 +1479,18 @@ public sealed partial class PlaylistView : FrameworkElement
         if (ClipAt(at) is not { } hit)
         {
             stepRole = row is { Kind: RowKind.Sub } ? row.Text : null;
-            if (row is { Kind: RowKind.Line or RowKind.Sub, Line: { } l }) Choose(l, null, row.Block);
+            if (row is { Kind: RowKind.Line or RowKind.Sub or RowKind.Part, Line: { } l }) Choose(l, null, row.Block);
+            else if (row is { Kind: RowKind.Loose, Block: { } loose })
+            {
+                Choose(null, null, loose);
+                if (e.ChangedButton == MouseButton.Right) OpenMenu(LooseItems(loose));
+            }
             else Choose(null, null);
+
             int barHere = Math.Max(1, (int)Math.Floor(BarAt(at.X)) + 1);
             if (row is { Kind: RowKind.Line, Line: { } empty } && e.ChangedButton == MouseButton.Left && e.ClickCount == 2 && ClipBlock(empty) is { } placed)
             {
-                ClipsPlaceRequested?.Invoke(placed, [barHere], 4);   // a double click on an empty spot makes a clip of four bars there
+                ClipsPlaceRequested?.Invoke(placed, [barHere], ClickedLength(empty, placed));   // a double click on an empty spot makes a clip there
             }
             else if (row is { Kind: RowKind.Line, Line: { } lineHere } && e.ChangedButton == MouseButton.Right) LineMenu(lineHere, barHere);
             else if (row is null || row.Kind == RowKind.Group) { if (e.ChangedButton == MouseButton.Right) OpenMenu([LinesItem()]); }
@@ -1288,7 +1524,7 @@ public sealed partial class PlaylistView : FrameworkElement
         if (at.X <= HeaderWidth)
         {
             if (e.ChangedButton != MouseButton.Left) return;
-            if (!PreviewOn && RoutingRect.Contains(at)) { ShowRouting(!routing); return; }
+            if (!PreviewOn && !StudioMaterials.On && RoutingRect.Contains(at)) { ShowRouting(!routing); return; }
             if (!PreviewOn) return;
             if (HearRect.Contains(at)) PreviewRequested?.Invoke(MutedLines, SoloedLines);
             else if (ClearRect.Contains(at)) ClearPreview();
@@ -1296,13 +1532,27 @@ public sealed partial class PlaylistView : FrameworkElement
         }
 
         int bar = Math.Max(1, (int)Math.Floor(BarAt(at.X)) + 1);
+        if (flags.At(at) is >= 0 and var flag)
+        {
+            if (MarkersOf?.Invoke() is not { } place) return;
+            if (e.ChangedButton == MouseButton.Right) SectionMenus.Open(this, MarkerMenus.Items(place, flag), "marker");
+            else if (e.ChangedButton == MouseButton.Left && e.ClickCount == 2) MarkerMenus.Rename(place, flag);
+            else if (e.ChangedButton == MouseButton.Left)
+            {
+                flags.Press(flag, at.X);
+                CaptureMouse();
+            }
+
+            return;
+        }
+
         if (at.Y < SectionHeight)
         {
             int index = SongSections.At(sections, bar);
-            if (e.ChangedButton == MouseButton.Right) SectionMenu(bar, index);
+            if (e.ChangedButton == MouseButton.Right) RulerMenu(bar);
             else if (e.ChangedButton == MouseButton.Left && index >= 0)
             {
-                if (e.ClickCount == 2) RenameSection(index);
+                if (e.ClickCount == 2) SectionMenus.Rename(SectionPlace(), index);
                 else SetLoopRange(LoopRange.Of(sections[index].At, sections[index].Last));   // a click on a band chooses its bars
             }
 
@@ -1311,7 +1561,7 @@ public sealed partial class PlaylistView : FrameworkElement
 
         if (e.ChangedButton == MouseButton.Right)
         {
-            if (loop is not null) SetLoopRange(null);
+            RulerMenu(bar);
             return;
         }
 
@@ -1331,6 +1581,12 @@ public sealed partial class PlaylistView : FrameworkElement
     {
         if (row is not { } r || r.Kind == RowKind.Group)
         {
+            if (row is { Kind: RowKind.Group, Key: not null } head)
+            {
+                GroupDown(e, at, head);
+                return;
+            }
+
             Choose(null, null);
             if (e.ChangedButton == MouseButton.Right) OpenMenu([LinesItem()]);
             return;
@@ -1353,6 +1609,7 @@ public sealed partial class PlaylistView : FrameworkElement
             stepRole = r.Kind == RowKind.Sub ? r.Text : null;
             Choose(r.Line, null, block);
             if (e.ChangedButton == MouseButton.Left && e.ClickCount == 2) BlockOpened?.Invoke(block);
+            else if (e.ChangedButton == MouseButton.Right && r.Kind == RowKind.Loose) OpenMenu(LooseItems(block));
             else if (e.ChangedButton == MouseButton.Right && r.Kind == RowKind.Sub && r.Line is { } owner) StepMenu(owner, block, r.Text);
         }
     }
@@ -1361,10 +1618,18 @@ public sealed partial class PlaylistView : FrameworkElement
     protected override void OnMouseMove(MouseEventArgs e)
     {
         Point at = e.GetPosition(this);
-        if (MinimapDrag(at) || DetailMove(at) || NectarMove(at)) return;
+        if (HandTo(at) || MinimapDrag(at) || DetailMove(at) || NectarMove(at)) return;
         if (cableDrag is { } moving)
         {
             cableDrag = (moving.Line, at);   // the loose end of the cable follows the mouse
+            InvalidateVisual();
+            return;
+        }
+
+        if (flags.Held)
+        {
+            flags.DragTo(at.X, Math.Max(1, (int)Math.Floor(BarAt(Math.Max(HeaderWidth, at.X))) + 1), MarkersOf?.Invoke().Locked != false);
+            Cursor = Cursors.SizeWE;
             InvalidateVisual();
             return;
         }
@@ -1392,13 +1657,22 @@ public sealed partial class PlaylistView : FrameworkElement
             return;
         }
 
-        Cursor = ClipAt(at) is { } hover ? hover.Mode switch { DragMode.Start or DragMode.End => Cursors.SizeWE, DragMode.Move => Cursors.SizeAll, _ => null } : null;
+        if (StudioMaterials.On) ToolTip = HeadTip(at);
+        ToolMove(at);
+        Cursor? overClip = ClipAt(at) is not { } hover ? null : hover.Mode switch { DragMode.Start or DragMode.End => Cursors.SizeWE, DragMode.Move => Cursors.SizeAll, _ => null };
+        Cursor = flags.At(at) >= 0 ? Cursors.Hand : ToolCursor(at) ?? overClip;
     }
 
     /// <inheritdoc/>
     protected override void OnMouseUp(MouseButtonEventArgs e)
     {
         Point at = e.GetPosition(this);
+        if (hand.Held)
+        {
+            if (e.ChangedButton == MouseButton.Middle) ReleaseMouseCapture();
+            return;
+        }
+
         if (MinimapUp() || DetailUp() || NectarUp()) return;
         if (cableDrag is { } cable)
         {
@@ -1410,6 +1684,15 @@ public sealed partial class PlaylistView : FrameworkElement
             {
                 ((Keyboard.Modifiers & ModifierKeys.Control) != 0 ? SendRequested : RerouteRequested)?.Invoke(cable.Line.Id, bus);
             }
+            return;
+        }
+
+        if (flags.Held)
+        {
+            if (MarkersOf?.Invoke() is { } place) flags.Release(place);
+            flags.Cancel();
+            ReleaseMouseCapture();
+            InvalidateVisual();
             return;
         }
 
@@ -1448,10 +1731,17 @@ public sealed partial class PlaylistView : FrameworkElement
     protected override void OnLostMouseCapture(MouseEventArgs e)
     {
         base.OnLostMouseCapture(e);
+        if (hand.Drop()) Cursor = null;
         minimapDrag = false;
         if (detailDrag is not null)
         {
             detailDrag = null;
+            InvalidateVisual();
+        }
+
+        if (flags.Held)
+        {
+            flags.Cancel();
             InvalidateVisual();
         }
 
@@ -1483,6 +1773,7 @@ public sealed partial class PlaylistView : FrameworkElement
         ModifierKeys mods = Keyboard.Modifiers;
         Key key = e.Key == Key.System ? e.SystemKey : e.Key;
         if (key == Key.Escape && sweep is not null) { sweep = null; ReleaseMouseCapture(); return true; }
+        if (key == Key.Escape && flags.Held) { ReleaseMouseCapture(); return true; }
         if (key == Key.Escape && dragging is not null) { dragging = null; ReleaseMouseCapture(); return true; }
         if (mods == ModifierKeys.None && key is Key.Up or Key.Down) { StepLine(key == Key.Down ? 1 : -1); return true; }
         if (DetailKey(key, mods)) return true;
@@ -1491,6 +1782,13 @@ public sealed partial class PlaylistView : FrameworkElement
         if (mods == ModifierKeys.None && key is Key.Left or Key.Right) { StepClip(key == Key.Right ? 1 : -1); return true; }
         if (KeyMap.FromPress(e.Key, e.SystemKey, mods) is not { } chord) return false;
         PlaylistLine? line = LineByKey(selectedLine);
+        if (KeyMap.ViewCommandFor(OwnKeys(), "playlist", chord) is { } choice && ToolOf(choice.Id) is { } picked)
+        {
+            Tool = picked;
+            return true;
+        }
+
+        if (KeyMap.ViewCommandFor(OwnKeys(), "playlist", chord) is { } named && MarkersOf?.Invoke() is { } markers && MarkerMenus.Do(markers, named.Id)) return true;
         if (KeyMap.ViewCommandFor(OwnKeys(), "playlist", chord) is { } own && line is not null)
         {
             switch (own.Id)
@@ -1516,22 +1814,26 @@ public sealed partial class PlaylistView : FrameworkElement
                 if (clip.Fine || GridBars < 1)
                 {
                     double to = Math.Clamp(Tidy(clip.Start + (command.Id == "arr-move-later" ? GridBars : -GridBars)), 1, Math.Max(1, TimelineEdits.MaxBar + 1 - clip.Span));
+                    to = Tidy(ClipRoom.Moved(OthersOf(clip.Block, clip.Index), clip.Start, clip.Span, to, Math.Max(TimelineEdits.MaxBar + 1, clip.Start + clip.Span)));
                     if (to != clip.Start) ChangeClip(clip.Block, clip.Index, to, clip.Span, 0);
                     return true;
                 }
 
                 (int movedAt, int movedLength) = ArrangementKeys.Moved(clip.At, clip.Length, command.Id == "arr-move-later" ? 1 : -1);
+                (movedAt, movedLength) = KeyRoom(clip, movedAt, movedLength);
                 if (movedAt != clip.At) PartChanged?.Invoke(clip.Block, clip.Index, movedAt, movedLength);
                 return true;
             case "arr-shorter" or "arr-longer":
                 if (clip.Fine || GridBars < 1)
                 {
                     double size = Tidy(Math.Clamp(clip.Span + (command.Id == "arr-longer" ? GridBars : -GridBars), FreeBars, TimelineEdits.MaxBar + 1 - clip.Start));
+                    size = Tidy(ClipRoom.End(OthersOf(clip.Block, clip.Index), clip.Start, clip.Start + clip.Span, clip.Start + size) - clip.Start);
                     if (size != clip.Span) ChangeClip(clip.Block, clip.Index, clip.Start, size, 0);
                     return true;
                 }
 
                 (int sizedAt, int sizedLength) = ArrangementKeys.Resized(clip.At, clip.Length, command.Id == "arr-longer" ? 1 : -1);
+                (sizedAt, sizedLength) = KeyRoom(clip, sizedAt, sizedLength);
                 if (sizedLength != clip.Length) PartChanged?.Invoke(clip.Block, clip.Index, sizedAt, sizedLength);
                 return true;
             case "arr-split":
@@ -1548,11 +1850,11 @@ public sealed partial class PlaylistView : FrameworkElement
     // Up and Down walk the lines and the rows of the open chains
     private void StepLine(int step)
     {
-        List<Row> shown = [.. rows.Where(r => r.Kind == RowKind.Detail || (r.Kind is RowKind.Line or RowKind.Sub && r.Line is not null))];
+        List<Row> shown = [.. rows.Where(r => r.Kind == RowKind.Detail || (r.Kind is RowKind.Line or RowKind.Sub or RowKind.Group && r.Line is not null))];
         if (shown.Count == 0) return;
         int now = chosenDetail is not null
             ? shown.FindIndex(IsChosen)
-            : shown.FindIndex(r => r.Line is { } line && LineKey(line) == selectedLine && (r.Kind == RowKind.Line ? SelectedStep is null : r.Block == SelectedStep && r.Text == stepRole));
+            : shown.FindIndex(r => r.Line is { } line && LineKey(line) == selectedLine && (r.Kind is RowKind.Line or RowKind.Group ? SelectedStep is null : r.Block == SelectedStep && r.Text == stepRole));
         Row next = shown[now < 0 ? (step > 0 ? 0 : shown.Count - 1) : Math.Clamp(now + step, 0, shown.Count - 1)];
         if (next.Kind == RowKind.Detail)
         {
@@ -1563,7 +1865,7 @@ public sealed partial class PlaylistView : FrameworkElement
 
         stepRole = next.Kind == RowKind.Sub ? next.Text : null;
         Choose(next.Line, null, next.Kind == RowKind.Sub ? next.Block : null);
-        ScrollIntoView(next);
+        ScrollIntoView(rows.Find(r => r.Kind == next.Kind && r.Block == next.Block && r.Text == next.Text && ReferenceEquals(r.Line, next.Line)) ?? next);   // the choice can have made the rows again
     }
 
     // the keys of a chosen line: Alt+Up and Alt+Down move it, Ctrl+C copies the chosen clip, Ctrl+V pastes it on the line at the play position or after its last clip
@@ -1596,7 +1898,8 @@ public sealed partial class PlaylistView : FrameworkElement
         if (copiedClip is not { } copied || ClipBlock(line) is not { } first) return;
         string block = line.Clips.Any(c => c.Block == copied.Block) ? copied.Block : first;   // a line can have several instruments: the copied one when it is on the line
         int to = Math.Max(1, PasteBar(line, bar));
-        if (Repeats || !Whole(copied.Length) || line.Clips.Any(c => c.Fine)) RepeatClip(block, block == copied.Block ? copied.Part : 0, to, copied.Length);   // the pasted clip plays what was copied
+        // the pasted clip plays what was copied
+        if (RepeatsOf(block) || !Whole(copied.Length) || line.Clips.Any(c => c.Fine)) RepeatClip(block, block == copied.Block ? copied.Part : 0, to, copied.Length);
         else ClipAddRequested?.Invoke(block, to, (int)Math.Round(copied.Length));
     }
 
@@ -1660,7 +1963,7 @@ public sealed partial class PlaylistView : FrameworkElement
             .. EditorItems(block),
             Item("Show in the source editor", "Double-click", true, () => BlockOpened?.Invoke(block)),
         ];
-        OpenMenu(items, keyboard);
+        OpenMenu(items, keyboard, "playlist-chain");
     }
 
     // the effects that can go in after a block, as a submenu
@@ -1678,7 +1981,16 @@ public sealed partial class PlaylistView : FrameworkElement
         return item;
     }
 
-    private void OpenMenu(IEnumerable<object> items, bool keyboard = false)
+    /// <summary>The menu of a loose block.</summary>
+    /// <param name="block">The block.</param>
+    /// <returns>The items.</returns>
+    internal IReadOnlyList<MenuItem> LooseItems(string block) =>
+    [
+        Item("Connect to the mixer", string.Empty, true, () => ConnectRequested?.Invoke(block)),
+        Item("Open", string.Empty, true, () => BlockOpened?.Invoke(block)),
+    ];
+
+    private void OpenMenu(IEnumerable<object> items, bool keyboard = false, string plan = "plain")
     {
         ContextMenu menu = new()
         {
@@ -1690,7 +2002,7 @@ public sealed partial class PlaylistView : FrameworkElement
             FontSize = 12,
         };
         foreach (object item in items) menu.Items.Add(item);
-        menu.IsOpen = true;
+        ThingMenu.Open(menu, plan);
     }
 
     private void StepClip(int step)
@@ -1712,14 +2024,23 @@ public sealed partial class PlaylistView : FrameworkElement
         ClampScroll();
     }
 
+    private MenuColourItem? ColourOfLine(PlaylistLine line)
+    {
+        if (line.NameBlock.Length == 0) return null;
+        string coloured = ColouredBlock(line);
+        string tint = BlockTints.NameOf(pendingDoc?.Blocks.FirstOrDefault(b => b.Name == coloured)?.Parameters.LastOrDefault(p => p.Name == "tint")?.Value);
+        return new(BlockTints.ColourOf(tint), tint.Length > 0, to => LineStyled?.Invoke(line.NameBlock, null, false, coloured, to));
+    }
+
     private void RenameLine(PlaylistLine line)
     {
         if (line.NameBlock.Length == 0) return;
-        string? name = ArrangementDialogs.AskName(Window.GetWindow(this), "Rename line (empty: its own name)", line.Name);
-        if (name is null) return;
-        name = name.Trim();
-        if (name == line.Name) return;
-        LineNameChanged?.Invoke(line.NameBlock, name.Length == 0 ? null : name);
+        string coloured = ColouredBlock(line);
+        string? tint = pendingDoc?.Blocks.FirstOrDefault(b => b.Name == coloured)?.Parameters.LastOrDefault(p => p.Name == "tint")?.Value;
+        tint = BlockTints.NameOf(tint) is { Length: > 0 } now ? now : null;
+        if (NameColourWindow.Ask(Window.GetWindow(this), "Line " + line.Name, line.Name, "Empty: its own name.", NameColourWindow.BlockColours, tint) is not { } made) return;
+        bool renamed = made.Name != line.Name;
+        if (renamed || made.Colour != tint) LineStyled?.Invoke(line.NameBlock, made.Name.Length == 0 ? null : made.Name, renamed, coloured, made.Colour);
     }
 
     private void LineMenu(PlaylistLine line, int? bar = null, bool keyboard = false)
@@ -1743,10 +2064,14 @@ public sealed partial class PlaylistView : FrameworkElement
             LinesItem(),
             Item("Remove line...", string.Empty, true, () => LineRemoveRequested?.Invoke(line.Id)),
         ];
+        if (line.TakeBlock is { } last) extra.Add(EffectsItem("Add an effect at the end of the chain", last));   // the effect goes before the bus
+        if (ColourOfLine(line) is { } colour) extra.Add(colour);
         pendingExtra = (extra, keyboard);
         ShowMenu(
+            "playlist-line",
+            null,
             (open.Contains(key) ? "Close the chain" : "Open the chain", Keys("pl-chain"), true, () => ToggleChain(line.Id)),
-            ("Rename line...", Keys("pl-rename"), line.NameBlock.Length > 0, () => RenameLine(line)),
+            ("Rename...", Keys("pl-rename"), line.NameBlock.Length > 0, () => RenameLine(line)),
             (line.CustomName ? "Use its own name again" : "Its own name", string.Empty, line.CustomName, () => LineNameChanged?.Invoke(line.NameBlock, null)),
             (muted.Contains(key) ? "Unmute (preview)" : "Mute (preview)", Keys("pl-mute"), true, () => ToggleMute(line.Id)),
             (soloed.Contains(key) ? "Take the solo away (preview)" : "Solo (preview)", Keys("pl-solo"), true, () => ToggleSolo(line.Id)),
@@ -1755,10 +2080,6 @@ public sealed partial class PlaylistView : FrameworkElement
         ),
             ("Show in the source editor", string.Empty, line.NameBlock.Length > 0, () => BlockOpened?.Invoke(line.NameBlock)),
             ("Game score states...", string.Empty, HasGameScore?.Invoke() == true, () => StatesRequested?.Invoke()));
-        if (line.TakeBlock is { } last && menuOpen is { } menu)
-        {
-            menu.Items.Insert(1, EffectsItem("Add an effect at the end of the chain", last));   // the effect goes before the bus
-        }
     }
 
     private void ClipMenu(PlaylistLine line, PlaylistClip clip, int barUnderMouse)
@@ -1766,6 +2087,8 @@ public sealed partial class PlaylistView : FrameworkElement
         if (clip.Implicit)
         {
             ShowMenu(
+                "plain",
+                null,
                 ($"{clip.Block} has no placement: it plays the whole song", string.Empty, false, () => { }
             ),
                 ("Give it a placement...", string.Empty, true, () => PlaceRequested?.Invoke(clip.Block)),
@@ -1778,82 +2101,62 @@ public sealed partial class PlaylistView : FrameworkElement
         // a cut inside a bar, on the grid under the mouse
         double place = GridBars < 1 || clip.Fine ? OnGrid(BarAt(Mouse.GetPosition(this).X) + 1, GridBars < 1 ? GridBars : FreeBars) : 0;
         double? cutAt = place > clip.Start + 1e-6 && place < clip.Start + clip.Span - 1e-6 ? place : splitAt;
+        MenuItem move = new() { Header = "Move to line" };
+        foreach (PlaylistLine other in layout.Lines)
+        {
+            if (MoveOf(clip.Block, clip.Index, other) is { } to) move.Items.Add(Item(other.Name, string.Empty, true, () => ClipMoveToLineRequested?.Invoke(to)));
+        }
+
+        move.IsEnabled = move.Items.Count > 0 && !clip.Fine;
         ShowMenu(
+            "playlist-clip",
+            [move, GridItem(), .. EditorItems(clip.Block)],   // the notes, the melody, the parameters of the clip's block
             ($"Edit timing · {SaidPlace(clip.Start)}, {SaidLength(clip.Span)}", Keys("arr-timing"), !clip.Fine, () => TimingRequested?.Invoke(clip.Block, clip.Index)),
             (cutAt is { } s ? $"Split at {SaidPlace(s)}" : "Split (the clip is one bar)", Keys("arr-split"), cutAt is not null,
                 () => { if (cutAt is { } bar) CutClip(clip.Block, clip.Index, bar); }
         ),
-            (Repeats ? "Repeat the pattern after it" : "Copy after it", Keys("arr-copy"), true, () => CopyClipAfter(clip.Block, clip.Index)),
-            (Repeats ? "Go on in the notes after it" : "Repeat it with the same notes", string.Empty, true, () =>
+            (IsSoundFile(clip.Block) ? "Repeat the sound after it" : Repeats ? "Repeat the pattern after it" : "Copy after it", Keys("arr-copy"), true, () => CopyClipAfter(clip.Block, clip.Index)),
+            (IsSoundFile(clip.Block) ? "Go on in the file after it" : Repeats ? "Go on in the notes after it" : "Repeat it with the same notes", string.Empty, true, () =>
             {
                 if (clip.Fine) CopyClipAfter(clip.Block, clip.Index);   // clips with places of their own each say what they play
-                else if (Repeats) ClipAddRequested?.Invoke(clip.Block, clip.At + clip.Length, clip.Length);
+                else if (RepeatsOf(clip.Block)) ClipAddRequested?.Invoke(clip.Block, clip.At + clip.Length, clip.Length);
                 else ClipRepeatRequested?.Invoke(clip.Block, clip.Index, clip.At + clip.Length, clip.Length);
             }
         ),
-            ("Put the notes of the first clip here", string.Empty, SilenceOf(clip) is not null, () => ClipFillRequested?.Invoke(clip.Block, clip.Index)),
+            (IsSoundFile(clip.Block) ? "Play the file from its start in every clip" : "Put the notes of the first clip here", string.Empty,
+                SilenceOf(clip) is not null, () => ClipFillRequested?.Invoke(clip.Block, clip.Index)),
             ("Make unique: notes of its own", string.Empty, parts > 1, () => ClipUniqueRequested?.Invoke(clip.Block, clip.Index)),
             ("Play this block on its own", Keys("arr-play-block"), true, () => ClipPlayRequested?.Invoke(clip.Block)),
             ("Show in the source editor", Keys("arr-show-source"), true, () => BlockOpened?.Invoke(clip.Block)),
             ("Copy clip", "Ctrl+C", true, () => { copiedClip = (clip.Block, clip.Index, clip.Span); UpdateStatus(); }
         ),
             ("Delete clip", "Del", parts > 1, () => RemoveClip(clip.Block, clip.Index)));
-        if (menuOpen is { } menu)
-        {
-            MenuItem move = new() { Header = "Move to line" };
-            foreach (PlaylistLine other in layout.Lines)
-            {
-                if (MoveOf(clip.Block, clip.Index, other) is { } to) move.Items.Add(Item(other.Name, string.Empty, true, () => ClipMoveToLineRequested?.Invoke(to)));
-            }
-
-            move.IsEnabled = move.Items.Count > 0 && !clip.Fine;
-            menu.Items.Insert(menu.Items.Count - 1, move);
-            menu.Items.Insert(menu.Items.Count - 1, GridItem());
-            menu.Items.Add(new Separator());
-            foreach (object editor in EditorItems(clip.Block)) menu.Items.Add(editor);   // the notes, the melody, the parameters of the clip's block
-        }
     }
 
-    private void SectionMenu(int bar, int index)
-    {
-        if (index >= 0)
-        {
-            SongSection s = sections[index];
-            List<(string, string, bool, Action)> items = [("Rename section...", "Double-click", true, () => RenameSection(index))];
-            if (loop is { } r && (r.Start != s.At || r.End != s.Last))
-            {
-                items.Add((string.Create(CultureInfo.InvariantCulture, $"Set to bars {r.Start} to {r.End}"), string.Empty, true,
-                    () => SectionsEdited?.Invoke(t => ViewEdits.SectionChange(t, index, null, r.Start, r.End - r.Start + 1))));
-            }
+    private readonly MarkerFlags flags = new();
 
-            items.Add(("Remove section", string.Empty, true, () => SectionsEdited?.Invoke(t => ViewEdits.SectionRemove(t, index))));
-            ShowMenu([.. items]);
-            return;
-        }
+    /// <summary>Gets or sets what the markers of the song need; null: the view shows them only.</summary>
+    internal Func<MarkerPlace>? MarkersOf { get; set; }
 
-        int at = loop?.Start ?? bar, length = loop is { } chosen ? chosen.End - chosen.Start + 1 : 8;
-        ShowMenu((string.Create(CultureInfo.InvariantCulture, $"New section at bars {at} to {at + length - 1}..."), string.Empty, true, () =>
-        {
-            if (ArrangementDialogs.AskName(Window.GetWindow(this), "New section", SongSections.FreshName(sections)) is { Length: > 0 } name)
-            {
-                SectionsEdited?.Invoke(t => ViewEdits.SectionAdd(t, new SongSection(name, at, length)));
-            }
-        }
-        ));
-    }
+    /// <summary>Gets the flags of the markers (for the tests).</summary>
+    internal MarkerFlags Flags => flags;
 
-    private void RenameSection(int index)
-    {
-        if (index < 0 || index >= sections.Count) return;
-        if (ArrangementDialogs.AskName(Window.GetWindow(this), "Rename section", sections[index].Name) is { Length: > 0 } name && name != sections[index].Name)
-        {
-            SectionsEdited?.Invoke(t => ViewEdits.SectionChange(t, index, name, null, null));
-        }
-    }
+    private double RulerHeight => BarsHeight + flags.Height;
+
+    private void RulerMenu(int bar) => SectionMenus.Open(this, SectionMenus.WithMarker(SectionMenus.Items(SectionPlace(), bar), MarkersOf?.Invoke(), bar));
+
+    private SectionPlace SectionPlace() => new(
+        sections,
+        loop,
+        false,   // a song that is only looked at refuses the change itself
+        edit => SectionsEdited?.Invoke(edit),
+        SetLoopRange,
+        bar => SeekRequested?.Invoke(bar),
+        (title, name) => ArrangementDialogs.AskName(Window.GetWindow(this), title, name));
 
     private static string Keys(string id) => KeyMap.KeysOf(id.StartsWith("arr-", StringComparison.Ordinal) ? TimelineView.OwnKeys() : OwnKeys(), id);
 
-    private void ShowMenu(params (string Header, string Keys, bool Enabled, Action Run)[] items)
+    private void ShowMenu(string plan, IEnumerable<object>? then, params (string Header, string Keys, bool Enabled, Action Run)[] items)
     {
         ContextMenu menu = new() { PlacementTarget = this, Placement = System.Windows.Controls.Primitives.PlacementMode.MousePoint, FontFamily = new FontFamily("Segoe UI"), FontSize = 12 };
         foreach ((string header, string keys, bool enabled, Action run) in items)
@@ -1876,12 +2179,15 @@ public sealed partial class PlaylistView : FrameworkElement
             pendingExtra = null;
         }
 
-        menu.IsOpen = true;
-        menuOpen = menu;
+        if (then is not null)
+        {
+            foreach (object item in then) menu.Items.Add(item);
+        }
+
+        ThingMenu.Open(menu, plan);
     }
 
-    private ContextMenu? menuOpen;
-    private (List<object> Items, bool Keyboard)? pendingExtra;   // items the next menu adds after its own (the line menu)   // the menu opened last (an item can be added after it opened)
+    private (List<object> Items, bool Keyboard)? pendingExtra;   // items the next menu adds after its own (the line menu)
 
     private static FormattedText Text(string text, Typeface face, double size, Brush brush, double dpi, double width) =>
         new(text, CultureInfo.InvariantCulture, FlowDirection.LeftToRight, face, size, brush, dpi)
@@ -1916,6 +2222,9 @@ public sealed partial class PlaylistView : FrameworkElement
     {
         Group,
         Line,
+
+        /// <summary>One sound of a line that has more of them (AMPLE Metal).</summary>
+        Part,
         Sub,
         Master,
         Loose,
@@ -1934,7 +2243,25 @@ public sealed partial class PlaylistView : FrameworkElement
     {
         public double Top { get; init; }
 
+        /// <summary>Gets the name a group row opens and closes by, or null for a row that does neither.</summary>
+        public string? Key { get; init; }
+
+        /// <summary>Gets the lines of a group row; none for a group that holds only some sounds of a line.</summary>
+        public IReadOnlyList<PlaylistLine> Members { get; init; } = [];
+
+        /// <summary>Gets the group of the board that a group row stands for, or null.</summary>
+        public string? Group { get; init; }
+
+        /// <summary>Gets how many lines a group row has under it.</summary>
+        public int Count { get; init; }
+
+        /// <summary>Gets a value indicating whether the group of the board holds only a part of a line here.</summary>
+        public bool Partial { get; init; }
+
         public PlaylistDetail? Detail { get; init; }
+
+        /// <summary>Gets a value indicating whether the sounds of the line have rows of their own: the clips are there.</summary>
+        public bool Parts { get; init; }
     }
 
     private readonly record struct Drag(string Block, int Index, DragMode Mode, double GrabBar, double OrigAt, double OrigLength, double At, double Length, bool Copy = false);

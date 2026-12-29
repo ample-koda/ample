@@ -1,3 +1,4 @@
+using System.Buffers.Binary;
 using Ample.Audio.Engine;
 using Ample.Language;
 
@@ -6,7 +7,7 @@ namespace Ample.Engine.Engine;
 /// <summary>Separates local block audio from its placement on the song timeline.</summary>
 internal static class BlockTiming
 {
-    internal static bool IsTimeline(BlockNode block) => block.Type is "mixer" or "bus" or "master";
+    internal static bool IsTimeline(BlockNode block) => BlockOrigin.IsTimeline(block);
 
     /// <summary>
     /// Whether a block is on the song's time (<see cref="EffectWindow.IsArranged"/>) and plays over it as a whole. An effect with a window of its own (ample 3,
@@ -22,36 +23,84 @@ internal static class BlockTiming
         return parent is not null && IsArranged(parent, document, visited);
     }
 
-    internal static int Origin(BlockNode block, AmpleDocument document, HashSet<string> visited)
-    {
-        if (IsTimeline(block) || !visited.Add(block.Name)) return 1;
-        if (block.Parts.Count > 0) return block.Parts.Min(p => p.At);
-        FromLine? input = block.Froms.Where(f => !f.Disabled).FirstOrDefault(f => f.Input is "in" or "render_in" or "notes");
-        BlockNode? parent = document.Blocks.FirstOrDefault(b => b.Name == input?.Block);
-        return parent is null ? 1 : Origin(parent, document, visited);
-    }
+    internal static int Origin(BlockNode block, AmpleDocument document, HashSet<string> visited) => BlockOrigin.Of(block, document.Blocks, visited);
 
     /// <summary>
     /// The length in bars of a block: its placement, its <c>bars</c> parameter, what <paramref name="inferred"/> says about it (an unplaced sequencer is as long as its playlist), else the
-    /// length of the block that feeds it, else 8.
+    /// length of the block that feeds it, else 8; an echo without a placement runs on after that until it is gone (<see cref="EchoRing"/>), and an instrument that plays to the end of the song
+    /// sounds on into the tail of the master (<see cref="LastNotes"/>).
     /// </summary>
-    internal static int Bars(BlockNode block, AmpleDocument document, HashSet<string> visited, Func<BlockNode, int?>? inferred = null)
+    internal static int Bars(BlockNode block, AmpleDocument document, HashSet<string> visited, Func<BlockNode, int?>? inferred = null) =>
+        Bars(block, document, visited, inferred, true);
+
+    /// <summary>The bars an echo rings on after its input ends (<see cref="EchoRing"/>); 0 for every other block.</summary>
+    /// <param name="block">The block.</param>
+    /// <param name="document">The song.</param>
+    /// <param name="inferred">What is known of the length of a block without one (<see cref="Bars(BlockNode, AmpleDocument, HashSet{string}, Func{BlockNode, int?})"/>).</param>
+    /// <returns>The bars.</returns>
+    internal static int RingBars(BlockNode block, AmpleDocument document, Func<BlockNode, int?>? inferred = null) =>
+        EchoRing.Types.Contains(block.Type) && EchoRing.Rings(block, document.Blocks, AmpleVersions.Of(document.Project))
+            ? RingAfter(block, document, FedBars(block, document, [block.Name], inferred, true)) : 0;
+
+    // the whole bars a ring needs after the bars of its input: counted there, for a later bar can be shorter
+    private static int RingAfter(BlockNode block, AmpleDocument document, int fed)
+    {
+        SongClock song = SongClock.Of(document.Project, BuildEngine.FullRate).From(Origin(block, document, []));
+        return BarsAfter(song, fed, EchoRingLength.Seconds(block, song.LongestQuarter() / BuildEngine.FullRate));
+    }
+
+    // the bars for the release of an instrument that plays to the last bar of the song (LastNotes)
+    private static int ReleaseAfter(BlockNode block, AmpleDocument document, int fed, Func<BlockNode, int?>? inferred)
+    {
+        if (!LastNotes.Rings(block, document.Blocks, AmpleVersions.Of(document.Project))) return 0;
+        int origin = Origin(block, document, []);
+        return origin - 1 + fed < BuildEngine.SongBars(document.Blocks, inferred) ? 0
+            : BarsAfter(SongClock.Of(document.Project, BuildEngine.FullRate).From(origin), fed, LastNotes.Seconds);
+    }
+
+    private static int BarsAfter(SongClock song, int fed, double seconds)
+    {
+        if (seconds <= 0) return 0;
+        long end = song.BarStart(fed + 1) + (long)Math.Ceiling(seconds * BuildEngine.FullRate);
+        return song.IsConstant ? (int)((end - song.BarStart(fed + 1) + song.BarFrames(1) - 1) / song.BarFrames(1)) : song.BarAt(end - 1) - fed;
+    }
+
+    private static int Bars(BlockNode block, AmpleDocument document, HashSet<string> visited, Func<BlockNode, int?>? inferred, bool ringing)
     {
         if (!visited.Add(block.Name)) return 8;
-        if (block.Parts.Count > 0) return block.Parts.Max(p => p.At + p.Length) - block.Parts.Min(p => p.At);
+        if (block.Parts.Count > 0) return block.Parts.Max(p => p.At + p.Length) - block.Parts.Min(p => p.At) + (ringing ? TailBars.Of(block) : 0);
         if (block.Parameters.FirstOrDefault(p => p.Name == "bars") is { Number: double bars }) return Math.Max(1, (int)bars);
         if (inferred?.Invoke(block) is int known) return Math.Max(1, known);
-        if (block.AutoBars is int followed) return followed;
+        int fed = FedBars(block, document, visited, inferred, ringing);
+        return ringing && EchoRing.Types.Contains(block.Type) && EchoRing.Rings(block, document.Blocks, AmpleVersions.Of(document.Project)) ? fed + RingAfter(block, document, fed)
+            : ringing ? fed + ReleaseAfter(block, document, fed, inferred) : fed;
+    }
+
+    // the length of a block without one of its own, before its own ring
+    private static int FedBars(BlockNode block, AmpleDocument document, HashSet<string> visited, Func<BlockNode, int?>? inferred, bool ringing)
+    {
+        if (block.AutoBars is int followed)
+        {
+            // the notes say how long it is; an echo between them and this block adds its ring
+            BlockNode? before = document.Blocks.FirstOrDefault(b => b.Name == block.Froms.FirstOrDefault(f => !f.Disabled && f.Input == "in")?.Block);
+            if (!ringing || before is null || IsTimeline(before)) return followed;
+            return followed + Bars(before, document, [.. visited], inferred, true) - Bars(before, document, [.. visited], inferred, false);
+        }
+
         // a curve or a follow that is not placed lasts as long as the song (a control that stops after 8 bars would leave what it steers behind); what reads it (map, fire) follows
         if (block.Type is "curve" or "follow") return Math.Max(8, document.Blocks.Where(b => b.Parts.Count > 0).Select(b => b.Parts.Max(p => p.At + p.Length) - 1).DefaultIfEmpty(8).Max());
         // a send sums up to four inputs, as a mixer does: it lasts as long as the longest of them (Z79), not as the first one or 8 bars
         if (block.Type == "send")
         {
+            bool follows = OpenLength.Word.IsNew(block, AmpleVersions.Of(document.Project));
             List<int> lengths = [];   // every wire into a send is one of its inputs, however the song names the port
             foreach (FromLine from in block.Froms.Where(f => !f.Disabled))
             {
                 BlockNode? source = document.Blocks.FirstOrDefault(b => b.Name == from.Block);
-                if (source is not null && !IsTimeline(source)) lengths.Add(Bars(source, document, [.. visited], inferred));
+                if (source is null) continue;
+                // from ample 4 a sound on the time of the song (a bus, a mixer, an effect behind one) lasts as long as the song (OpenLength); before, a bus did not count
+                if (follows && IsArranged(source, document, [])) lengths.Add(BuildEngine.SongBars(document.Blocks, inferred));
+                else if (!IsTimeline(source)) lengths.Add(Bars(source, document, [.. visited], inferred, ringing));
             }
 
             if (lengths.Count > 0) return lengths.Max();
@@ -59,7 +108,7 @@ internal static class BlockTiming
 
         FromLine? input = block.Froms.Where(f => !f.Disabled).FirstOrDefault(f => f.Input is "in" or "render_in" or "notes");
         BlockNode? parent = document.Blocks.FirstOrDefault(b => b.Name == input?.Block);
-        return parent is null || IsTimeline(parent) ? 8 : Bars(parent, document, visited, inferred);
+        return parent is null || IsTimeline(parent) ? 8 : Bars(parent, document, visited, inferred, ringing);
     }
 
     internal static BlockNode Local(BlockNode block)
@@ -93,23 +142,44 @@ internal static class BlockTiming
     /// <returns>The frames; below 0 when the bar lies before the range.</returns>
     internal static long Offset(int origin, BarRange range, SongClock clock) => clock.BarStart(origin) - clock.BarStart(range.FirstBar);
 
+    /// <summary>
+    /// The samples are moved as bytes, 16-bit and float, so nothing is rounded and no channel is unpacked (MEM-3). A take that has the frames wanted already,
+    /// as every input of a song with a tail, is given back itself: the readers of an input never write into it.
+    /// </summary>
     private static byte[] PlaceAt(byte[] audio, long offset, int wanted)
     {
-        if (FloatTake.Is(audio))
+        bool floats = FloatTake.Is(audio);
+        int rate, frames, start = 44;
+        bool stereo;
+        if (floats)
         {
-            // a float take (ample 2) stays float: placing it moves samples, it does not round them
-            (float[] left, float[] right, bool stereo, int floatRate) = FloatTake.Decode(audio);
-            return FloatTake.Encode(PlaceSamples(left, offset, wanted), stereo ? PlaceSamples(right, offset, wanted) : null, floatRate);
+            FloatTake.FloatView view = new(audio);
+            (stereo, rate, frames, start) = (view.Stereo, view.SampleRate, view.Frames, FloatTake.Data(audio).Start);
+        }
+        else if (ChannelAudio.IsStereo(audio))
+        {
+            (stereo, rate) = (true, StereoWav.SampleRate(audio));
+            (start, frames) = StereoWav.Data(audio);
+        }
+        else
+        {
+            (stereo, rate, frames) = (false, Wav.SampleRate(audio), Wav.Frames(audio));
         }
 
-        if (ChannelAudio.IsStereo(audio))
-        {
-            (StereoBuffer buffer, int sampleRate) = ChannelAudio.Decode(audio);
-            return StereoWav.Encode(new StereoBuffer(PlaceSamples(buffer.Left, offset, wanted), PlaceSamples(buffer.Right, offset, wanted)), sampleRate);
-        }
-        (short[] samples, int rate) = Wav.Decode(audio);
-        return Wav.Encode(PlaceSamples(samples, offset, wanted), rate);
+        byte[] Header(int length) => floats ? FloatTake.Header(length, stereo, rate) : stereo ? StereoWav.Header(length, rate) : Wav.Header(length, rate);
+        int align = (floats ? 4 : 2) * (stereo ? 2 : 1);
+        if (offset == 0 && frames == wanted && start == 44 && audio.Length == 44 + ((long)wanted * align) && HasHeader(audio, Header(0))) return audio;
+        byte[] placed = Header(wanted);
+        int source = (int)Math.Min(frames, Math.Max(0, -offset)), target = (int)Math.Min(wanted, Math.Max(0, offset));
+        int count = Math.Min(frames - source, wanted - target);
+        if (count > 0) audio.AsSpan(start + (source * align), count * align).CopyTo(placed.AsSpan(44 + (target * align)));
+        return placed;
     }
+
+    // whether a take has the header our own writer gives its length: the one of an empty take, with the two sizes of this one
+    private static bool HasHeader(byte[] audio, byte[] empty) =>
+        audio.AsSpan(0, 4).SequenceEqual(empty.AsSpan(0, 4)) && audio.AsSpan(8, 32).SequenceEqual(empty.AsSpan(8, 32))
+        && BinaryPrimitives.ReadInt32LittleEndian(audio.AsSpan(4)) == audio.Length - 8 && BinaryPrimitives.ReadInt32LittleEndian(audio.AsSpan(40)) == audio.Length - 44;
 
     /// <summary>
     /// The same as <see cref="Place(byte[], int, BarRange, int)"/> for a WAV that is read from a stream: only the frames of the range are read and kept,
@@ -204,15 +274,5 @@ internal static class BlockTiming
             if (read == 0) throw new EndOfStreamException();
             bytes -= read;
         }
-    }
-
-    private static T[] PlaceSamples<T>(T[] samples, long offset, int wanted)
-    {
-        T[] placed = new T[wanted];
-        int source = (int)Math.Min(samples.Length, Math.Max(0, -offset));
-        int target = (int)Math.Min(placed.Length, Math.Max(0, offset));
-        int count = Math.Min(samples.Length - source, placed.Length - target);
-        if (count > 0) samples.AsSpan(source, count).CopyTo(placed.AsSpan(target));
-        return placed;
     }
 }

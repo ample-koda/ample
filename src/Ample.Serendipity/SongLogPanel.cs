@@ -155,6 +155,8 @@ public sealed class SongLogPanel : DockPanel
         foreach (SongLogRow row in rows.Take(MaxRows)) list.Children.Add(Row(row));
     }
 
+    private static string TextOf(SongLogRow row) => string.Join(' ', new[] { row.Level, row.Where, row.Text }.Where(t => t.Length > 0));
+
     private Border Row(SongLogRow row)
     {
         Brush level = new SolidColorBrush(row.Level switch
@@ -180,6 +182,12 @@ public sealed class SongLogPanel : DockPanel
             ToolTip = row.Line > 0 ? "Double-click: go to this line" : null,
         };
         System.Windows.Automation.AutomationProperties.SetName(border, $"{row.Level} {row.Where} {row.Text}");
+        ListMenu.Attach(border, _ =>
+        [
+            new("Go to line", () => LineRequested?.Invoke(row.Line), row.Line > 0),
+            new("Copy", () => ListMenu.Copy(TextOf(row))),
+            new("Copy all", () => ListMenu.Copy(string.Join(Environment.NewLine, SongLogModel.Rows(events, shown).Select(TextOf)))),
+        ]);
         border.MouseEnter += (_, _) => border.Background = HoverBack;
         border.MouseLeave += (_, _) => border.Background = Back;
         border.MouseLeftButtonDown += (_, e) =>

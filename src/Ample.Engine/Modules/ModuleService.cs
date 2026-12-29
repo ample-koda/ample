@@ -178,6 +178,46 @@ public sealed partial class ModuleService(string projectRoot, Func<Ample.Storage
         return path is null ? null : new ModuleSource(name, Working(Path.GetRelativePath(projectRoot, path)) ?? File.ReadAllText(path), origin);
     }
 
+    /// <summary>The file a module is read from (as <see cref="Find"/> finds it), for a host that packs or shows it.</summary>
+    /// <param name="name">The module name as written in the song.</param>
+    /// <returns>The full path, or null when there is none.</returns>
+    public string? ModuleFile(string name) => FindPath(name, out _);
+
+    /// <summary>The file a component import is read from (as <see cref="ReadComponentFile"/> finds it), for a host that packs or shows it.</summary>
+    /// <param name="target">The name as written in the import.</param>
+    /// <returns>The full path, or null when there is none or the component ships with AMPLE.</returns>
+    public string? ComponentFile(string target)
+    {
+        ArgumentNullException.ThrowIfNull(target);
+        if (target.StartsWith(BuiltInComponents.Prefix, StringComparison.Ordinal)) return null;
+        foreach (string candidate in ComponentPlaces(target))
+        {
+            try
+            {
+                if (Ample.Audio.Engine.EngineFiles.Resolve(projectRoot, candidate) is var full && File.Exists(full)) return full;
+            }
+            catch (AmpleException)
+            {
+                return null;   // as the build: a name that leads out of the project is not looked for elsewhere
+            }
+        }
+
+        return library() is { } lib ? ComponentPlaces(target).Select(c => LibraryComponent(lib, c)).FirstOrDefault(f => f is not null) : null;
+    }
+
+    private static string[] ComponentPlaces(string target)
+    {
+        string name = target.EndsWith(ComponentExtension, StringComparison.OrdinalIgnoreCase) ? target : target + ComponentExtension;
+        return [name, "components/" + name, "modules/" + name, "templates/" + name];
+    }
+
+    private string? LibraryComponent(Ample.Storage.Library.Library lib, string candidate)
+    {
+        Resolution r = lib.Resolve(new AssetRef(candidate), projectRoot, projectId);
+        bool there = !InProjectNow(r) && r.Status is ("found" or "changed") && r.FullPath is not null;
+        return there && r.FullPath!.EndsWith(ComponentExtension, StringComparison.OrdinalIgnoreCase) ? r.FullPath : null;
+    }
+
     /// <summary>The extension of a file of components.</summary>
     public const string ComponentExtension = ".amplec";
 
@@ -189,8 +229,7 @@ public sealed partial class ModuleService(string projectRoot, Func<Ample.Storage
     {
         if (SavedState is not null && ReadComponentFileFrom(target, SavedState) is { } saved) return saved;
         if (target.StartsWith(BuiltInComponents.Prefix, StringComparison.Ordinal)) return BuiltInComponents.Read(target);   // a component that ships with AMPLE
-        string name = target.EndsWith(ComponentExtension, StringComparison.OrdinalIgnoreCase) ? target : target + ComponentExtension;
-        foreach (string candidate in new[] { name, "components/" + name, "modules/" + name, "templates/" + name })
+        foreach (string candidate in ComponentPlaces(target))
         {
             if (SavedState is not null) break;   // the project folder is not that state; only the library is left
             try
@@ -217,16 +256,14 @@ public sealed partial class ModuleService(string projectRoot, Func<Ample.Storage
 
         Ample.Storage.Library.Library? lib = library();
         if (lib is null) return null;
-        foreach (string candidate in new[] { name, "components/" + name, "modules/" + name, "templates/" + name })
+        foreach (string candidate in ComponentPlaces(target))
         {
             if (Overlay is not null && Overlay.ContainsKey(candidate))
             {
                 continue;   // the proposal deletes it: the library must not find the project file again
             }
 
-            Resolution r = lib.Resolve(new AssetRef(candidate), projectRoot, projectId);
-            if (InProjectNow(r)) continue;
-            if (r.Status is "found" or "changed" && r.FullPath is not null && r.FullPath.EndsWith(ComponentExtension, StringComparison.OrdinalIgnoreCase)) return File.ReadAllText(r.FullPath);
+            if (LibraryComponent(lib, candidate) is { } found) return File.ReadAllText(found);
         }
 
         return null;
@@ -245,8 +282,7 @@ public sealed partial class ModuleService(string projectRoot, Func<Ample.Storage
             return BuiltInComponents.Read(target);   // a component that ships with AMPLE is the same in every state
         }
 
-        string name = target.EndsWith(ComponentExtension, StringComparison.OrdinalIgnoreCase) ? target : target + ComponentExtension;
-        foreach (string candidate in new[] { name, "components/" + name, "modules/" + name, "templates/" + name })
+        foreach (string candidate in ComponentPlaces(target))
         {
             if (files.TryGetValue(candidate.Replace('\\', '/'), out string? text))
             {
@@ -328,12 +364,12 @@ public sealed partial class ModuleService(string projectRoot, Func<Ample.Storage
         ExpandedSong expanded = Expand(text, spec);
         if (expanded.Used.Count == 0 && expanded.Diagnostics.Count == 0 && expanded.Components is not { Count: > 0 } && ReferenceEquals(expanded.Text, text))
         {
-            ParseOptions plain = BuildOptions();
+            ParseOptions plain = BuildOptions(spec);
             plain.Cancel = token;
             return Parser.Parse(text, spec, plain);
         }
 
-        ParseOptions buildOptions = BuildOptions();
+        ParseOptions buildOptions = BuildOptions(spec);
         buildOptions.Cancel = token;
         buildOptions.InstanceDirectives = expanded.Directives;
         buildOptions.BlockVersions = expanded.BlockVersions;
@@ -509,6 +545,10 @@ public sealed partial class ModuleService(string projectRoot, Func<Ample.Storage
     /// the command line or an API call. It wins over the song and the instances, never changes the music, and is not written anywhere.
     /// </summary>
     public IReadOnlyDictionary<string, string>? ObservationSession { get; set; }
+
+    /// <summary>Gets or sets a value indicating whether <see cref="ParseExpanded(string, SpecData)"/> also reads the values of the blocks as the build reads them, as the editor does.
+    /// A build leaves it off: it says these at the block that fails and goes on with the others.</summary>
+    public bool ReadsBlocks { get; set; }
 
     /// <summary>Gets or sets what earlier parses of the song made of its note pipelines (the host keeps one per session), or null for none.</summary>
     public NoteFlowCache? NoteFlowCache { get; set; }

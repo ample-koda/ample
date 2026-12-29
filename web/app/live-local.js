@@ -3,9 +3,16 @@
 // the sampler worker), so what you hear is that preview's sound; when a knob moves the block is made again and swapped in at the same place of the loop (live-chain.js).
 // Advisory: nothing is written or built here. @ample:live-local
 import { getToken } from './api.js';
+import { samplerForClock } from './sampler-clock.js';
 import { previewSongBars } from '../lib/master-tail.mjs';
 import { flat, S } from './store.js';
-import { songChanges, songPlaces } from './song-time.js';
+import { CLOCK_EFFECTS, applyEffectOnClock } from '../lib/clock-effects.mjs';
+import { originOf, songChanges, songPlaces } from './song-time.js';
+import { renderOnClock, renderSourceOnClock } from '../lib/clock-instruments.mjs';
+import { importOnClock, ambienceOnClock } from '../lib/file-source-on-clock.mjs';
+import { liveSpan } from '../lib/render-clock.mjs';
+import { cutToWindow } from '../lib/clock-window.mjs';
+import { SongClock } from '../lib/song-clock.mjs';
 import { crossfadeAudio, cutAudio, fadeAudio, joinAudio, reverseAudio, shiftAudio, splitAudio } from '../lib/clientside-sample-ops.mjs';
 import { clickAudio } from '../lib/clientside-click.mjs';
 import { vocodeAudio } from '../lib/clientside-vocoder.mjs';
@@ -16,11 +23,12 @@ import { pitchWorkingSetBytes, processPitchChannels } from '../lib/clientside-pi
 import { processStretchChannels, stretchWorkingSetBytes } from '../lib/clientside-stretch.mjs';
 import { granularWorkingSetBytes, processGranularChannels } from '../lib/clientside-granular.mjs';
 import { denoiseWorkingSetBytes, processDenoiseChannels } from './studio/preview/denoise.js';
-import { importAudio, previewAmbience, previewGuitar, previewPitchedSampleSet } from './clientside-preview.js';
+import { importAudio, projectFileOnClock, previewAmbience, previewGuitar, previewPitchedSampleSet } from './clientside-preview.js';
 import { renderSynthChannels } from '../lib/clientside-synth.mjs';
 import { renderPianoChannels } from '../lib/clientside-piano.mjs';
 import { joinTiedNotes, tieFramesOf } from '../lib/note-frames.mjs';
 import { previewSynth2, SYNTH2_PRE_ROLL_BARS } from '../lib/clientside-synth2.mjs';
+import { blockOrigin } from '../lib/range-take.mjs';
 import { PREVIEW_COST_LIMIT_S } from '../lib/preview-cost.mjs';
 import { renderBassChannels } from '../lib/clientside-bass.mjs';
 import { clipPlaces, placementOf } from '../lib/clip-places.mjs';
@@ -54,7 +62,8 @@ import { sampleMath } from '../lib/sample-math.mjs';
 import { bendCurveOfNotes, bendWithCurve } from '../lib/pitch-bend.mjs';
 import { drumSong, onlyVoiceSections } from './drum-song.js';
 import { renderTrackerBlock } from '../lib/clientside-tracker.mjs';
-import { notesAreElsewhere, trackerOrigin, trackerState } from './tracker-source.js';
+import { sentClock } from '../lib/tracker-host/song-time.mjs';
+import { notesAreElsewhere, trackerRange, trackerState } from './tracker-source.js';
 
 const RATE = 44100;
 const infos = new Map();
@@ -103,7 +112,7 @@ async function effectiveSeed(block) {
 
 async function clipNotes(clip) {
   // the notes of a clip only change when its text does: the song text is the key
-  const key = `${S.path}#${clip}#${JSON.stringify([flat().nodes.find((n) => n.id === clip)].map((n) => [n?.params, clipPlaces(n?.parts, n?.params)]))}`;
+  const key = `${S.path}#${clip}#${JSON.stringify([flat().nodes.find((n) => n.id === clip)].map((n) => [n?.params, clipPlaces(n?.parts, n?.params)]))}${songChanges() ? JSON.stringify(S.doc.project.timeline) : ''}`;
   if (!cache.clips.has(key)) {
     const response = await fetch('/api/midi/clip-notes', { method: 'POST', headers: { 'X-Ample-Token': getToken(), 'Content-Type': 'application/json' }, body: JSON.stringify({ path: S.path, block: clip }) });
     if (!response.ok) throw new Error(`The notes of ${clip} could not be read.`);
@@ -169,7 +178,7 @@ async function synthTwoAudio(node, notes, firstBar, bars, perBar, signal, params
   const out = await previewSynth2({
     load, lines: String(S.doc.text).split(/\r?\n/), header, block: node.title, specs, notes, rate: RATE, firstBar, bars, samplesPerBar: perBar, beatsPerBar: barBeats(),
     bpm: tempo(), gainDb: Number.isFinite(gainDb) ? gainDb : -6, maxPreRollBars: SYNTH2_PRE_ROLL_BARS, signal, costLimit: PREVIEW_COST_LIMIT_S,
-    tieFrames: tieFramesOf(params),
+    tieFrames: tieFramesOf(params), origin: blockOrigin(S.doc?.blocks || [], node.id),   // a free phase counts from the song (FreePhase)
   });
   if (params.channels === 'mono') return { sampleRate: RATE, channels: [Float32Array.from(out.left, (v, i) => (v + out.right[i]) * 0.5)] };
   return { sampleRate: RATE, channels: [out.left, out.right] };
@@ -272,6 +281,45 @@ function bendLive(item, audio, notes, paramsOf) {
  * Makes one local block. item: a plan item; paramsOf(id): the parameters now (song plus the preview of a knob); inputs: the audio of the blocks it works on ({ sampleRate, channels } by id).
  * Returns { sampleRate, channels }.
  */
+/**
+ * The synth or the bass of a song with later tempos or meters, on the clock of the song (render-clock.mjs): the whole block from the bar where it starts, as the build makes it,
+ * and the part of it that the window covers.
+ */
+async function onClockSource(item, node, params, signal) {
+  const origin = originOf(node), parts = node?.parts ?? [];
+  const bars = Math.max(1, parts.length ? Math.max(...parts.map((p) => p.at + p.length)) - origin : previewSongBars(flat().nodes) - origin + 1);
+  const played = item.tpl === 'sequencer' ? playedParams({ ...node, params }, {}, songVersion(S.doc?.project)) : null, maths = played && sampleMath(mathIsExact(played));
+  const read = played ? { ...params, 'tone-level': played['tone-level'] } : params;
+  const made = await renderSourceOnClock({ tpl: item.tpl, params: read, clock: SongClock.of(S.doc.project, RATE).from(origin), bars, rate: RATE, signal,
+    port: /^lane\d+$/.test(item.port || '') ? item.port : 'mix', M: maths });
+  if (!made) throw new Error(`${item.id}: it cannot be made on the clock of the song.`);
+  return inWindow(made, origin, { ...params, channels: undefined });
+}
+
+async function onClockAudio(item, node, params, notes, signal, extra = {}) {
+  const origin = originOf(node), parts = node?.parts ?? [];
+  const bars = Math.max(1, parts.length ? Math.max(...parts.map((p) => p.at + p.length)) - origin : previewSongBars(flat().nodes) - origin + 1);
+  const clock = SongClock.of(S.doc.project, RATE).from(origin);
+  let made;
+  if (item.tpl === 'synth') {
+    // the synth in its worker, with the span of the block as one bar (the same call as renderOnClock makes)
+    const span = liveSpan(clock, bars, notes);
+    made = span && { sampleRate: RATE, channels: await renderSynthChannels(span.notes, params, RATE, span.firstBar, span.bars, span.samplesPerBar, signal, span.beatsPerBar) };
+  } else made = renderOnClock({ tpl: item.tpl, params, notes, clock, bars, rate: RATE, ...extra });
+  if (!made) throw new Error(`${item.id}: its notes cannot be put on the clock of the song.`);
+  return inWindow(made, origin, params);
+}
+
+/** The part of a block made on the clock that the window covers, with the channels of the block. */
+function inWindow(made, origin, params) {
+  const places = songPlaces(), first = liveFirstBar();
+  const part = cutToWindow(made, { origin: places.secondsAt(origin), window: places.secondsAt(first), end: places.secondsAt(first + liveBars()) });
+  let { channels } = part;
+  if (params.channels === 'mono' && channels.length > 1) channels = [Float32Array.from(channels[0], (v, i) => (v + channels[1][i]) * 0.5)];
+  if (params.channels === 'stereo' && channels.length === 1) channels = [channels[0], channels[0]];
+  return { sampleRate: RATE, channels };
+}
+
 export async function renderLocal(item, { paramsOf, inputs, context, signal }) {
   const params = paramsOf(item.id), bpm = tempo();
   capNote(item);
@@ -290,30 +338,31 @@ export async function renderLocal(item, { paramsOf, inputs, context, signal }) {
     const [l, r] = sf.renderNotes(part, length, { tail: 1.5, maths });
     return { sampleRate: RATE, channels: [l, r] };
   }
+  if (item.onClock && songChanges() && (item.tpl === 'sequencer' || item.tpl === 'click')) return onClockSource(item, flat().nodes.find((n) => n.id === (item.base || item.id)), params, signal);
   if (item.tpl === 'sequencer') {
     // the lanes of an inline sequence, played by the tone renderer of the build preview; every output (mix, lane1..8) comes from one render, kept while the sequence and the song do not change
     const bars = liveBars(), first = liveFirstBar(), per = samplesPerBar(RATE), places = clipPlaces(flat().nodes.find((n) => n.id === item.base)?.parts, params);
-    const key = JSON.stringify([item.base, params.sequence, params.lanes, params.gain, params.channels, params.math, params.meter, params.swing, bars, first, per, places]);
+    const key = JSON.stringify([item.base, params.sequence, params.lanes, params.gain, params.channels, params.math, params.meter, params.swing, params['tone-level'], bars, first, per, places]);
     if (!cache.sequences.has(key)) {
       cache.sequences.clear();
       const plan = sequencePreviewPlan(params.sequence, params.lanes, first, bars,
         sequencerBarBeats({ ...flat().nodes.find((n) => n.id === item.id), params }, S.doc?.project), places, params.swing);
       if (!plan) throw new Error('The browser cannot play this sequence; it is built by the server.');
-      const maths = sampleMath(mathIsExact(playedParams({ ...flat().nodes.find((n) => n.id === item.id), params }, {}, songVersion(S.doc?.project))));   // bends its notes (#2789)
-      cache.sequences.set(key, renderSequenceChannels(plan, params, RATE, first, bars, per, signal || new AbortController().signal, maths));
+      const played = playedParams({ ...flat().nodes.find((n) => n.id === item.id), params }, {}, songVersion(S.doc?.project)), maths = sampleMath(mathIsExact(played));   // bends its notes (#2789)
+      cache.sequences.set(key, renderSequenceChannels(plan, { ...params, 'tone-level': played['tone-level'] }, RATE, first, bars, per, signal || new AbortController().signal, maths));
     }
     const all = await cache.sequences.get(key);
     return all[item.port] || { sampleRate: RATE, channels: [new Float32Array(bars * per)] };
   }
   if (item.tpl === 'tracker') {
     // for a block that works on its sound (cut, reverse …): the bars of the window, every output that is used from one render
-    const node = nodeOf(item.base), clip = item.midi ? nodeOf(item.midi.clip) : null, bars = liveBars(), first = liveFirstBar(), per = samplesPerBar(RATE);
+    const node = nodeOf(item.base), clip = item.midi ? nodeOf(item.midi.clip) : null, bars = liveBars(), first = liveFirstBar();
     if (clip && notesAreElsewhere(node, clip)) throw new Error(`${item.base}: its notes stand in other bars of the song; it is built by the server.`);
     const state = await trackerState(node, params, { rate: RATE, bars: first - 1 + bars, notes: item.midi ? await notesOf(item.midi, paramsOf) : null, signal });
-    const { loaded, ...rest } = state, used = flat().links.filter((l) => l.from === item.base && l.type === 'audio' && !l.disabled).map((l) => (/^lane\d$/.test(l.outName) ? l.outName : 'mix'));
-    const outputs = [...new Set([...used, item.port])].sort(), key = JSON.stringify([rest, bars, first, outputs]);
+    const { loaded, clock, ...rest } = state, used = flat().links.filter((l) => l.from === item.base && l.type === 'audio' && !l.disabled).map((l) => (/^lane\d$/.test(l.outName) ? l.outName : 'mix'));
+    const outputs = [...new Set([...used, item.port])].sort(), key = JSON.stringify([rest, sentClock(clock), bars, first, outputs]);
     if (cache.tracker?.key !== key || cache.tracker.module !== loaded.module) {
-      const range = { lead: (trackerOrigin(node) - 1) * per, from: (first - 1) * per, frames: bars * per, outputs };
+      const range = trackerRange(node, state, first, bars, outputs);
       cache.tracker = { key, module: loaded.module, made: renderTrackerBlock(state, range, signal) };
     }
     const mine = cache.tracker;
@@ -325,6 +374,8 @@ export async function renderLocal(item, { paramsOf, inputs, context, signal }) {
     let channels;
     // the ties word as the build reads it (an ample 1 synth: ties ample-legacy-v0.1.32, an ample 1 piano: restrike)
     const version = songVersion(S.doc?.project), played = { ...node, params };
+    if (item.onClock && songChanges() && notes.some((note) => note.bend)) throw new Error(`${item.id}: a bent note in a song that changes tempo is built by the server.`);
+    if (item.onClock && songChanges()) return onClockAudio(item, node, { ...params, ...(item.voice === 'synth' ? { ties: playedParams(played, {}, version).ties } : {}) }, notes, signal);
     const bent = (audio) => bendLive(item, audio, notes, paramsOf);
     if (item.voice === 'synth2') return bent(await synthTwoAudio(node, notes, first, bars, per, signal, params));
     if (item.voice === 'sf2-twin') {
@@ -349,6 +400,18 @@ export async function renderLocal(item, { paramsOf, inputs, context, signal }) {
     return { sampleRate: RATE, channels };
   }
   if (item.tpl === 'silence') return silenceAudio(params, Math.round(liveBars() * samplesPerBar(RATE) * (context?.sampleRate || RATE) / RATE), context?.sampleRate || RATE);
+  if ((item.tpl === 'import-audio' || item.tpl === 'ambience') && item.onClock && songChanges()) {
+    // a recording of the project on the clock of the song (file-source-on-clock.mjs): the whole block from its bar, and the part of it that the window covers
+    const node = flat().nodes.find((n) => n.id === (item.base || item.id)), parts = node?.parts ?? [];
+    const origin = originOf(node), bars = Math.max(1,
+      parts.length ? Math.max(...parts.map((p) => p.at + p.length)) - origin : previewSongBars(flat().nodes) - origin + 1),
+      clock = SongClock.of(S.doc.project, RATE);
+    const file = await projectFileOnClock(node, signal, RATE);
+    if (!file) throw new Error(`${item.id}: its recording cannot be read on the clock of the song.`);
+    const made = item.tpl === 'ambience' ? ambienceOnClock(file, params, String(await effectiveSeed(item.id)), clock, bars, RATE, origin)
+      : importOnClock(file, playedParams({ ...node, params }, {}, songVersion(S.doc?.project)), clock, bars, RATE, item.port === 'body' || item.port === 'region' ? item.port : 'audio', origin);
+    return inWindow(made, origin, { ...params, channels: undefined });
+  }
   if (item.tpl === 'click' || item.tpl === 'import-audio' || item.tpl === 'ambience') {
     // sources from nothing or from a file of the project, made by the same functions as the "Build and play preview"
     const node = flat().nodes.find((n) => n.id === item.id), bars = liveBars(), first = liveFirstBar(), range = first > 1 ? { firstBar: first, bars } : null;
@@ -362,6 +425,18 @@ export async function renderLocal(item, { paramsOf, inputs, context, signal }) {
     const voice = inputs.get(item.inputs.find((l) => l.lane === 0)?.from), sound = inputs.get(item.inputs.find((l) => l.lane === 1)?.from);
     if (!voice || !sound) throw new Error('The vocoder needs a sound on both its modulator and its carrier.');
     return vocodeAudio(voice, sound, params, signal || new AbortController().signal);
+  }
+  if (CLOCK_EFFECTS.has(item.tpl) && item.onClock && songChanges()) {
+    // a synced tremolo on the clock: the sound that comes in is the window of the song; it is put where it lies from the bar of the block, the wave counts the quarter notes from
+    // there (clientside-tremolo.mjs) and the window is cut out again (the tremolo keeps no state)
+    const node = flat().nodes.find((n) => n.id === (item.base || item.id)), input = inputs.get(item.inputs[0]?.from);
+    if (!input) throw new Error(`${item.id} has no sound to work on.`);
+    const origin = originOf(node), parts = node?.parts ?? [], bars = Math.max(1, parts.length ? Math.max(...parts.map((p) => p.at + p.length)) - origin : previewSongBars(flat().nodes) - origin + 1);
+    const places = songPlaces(), shift = Math.round((places.secondsAt(liveFirstBar()) - places.secondsAt(origin)) * input.sampleRate), length = input.channels[0].length;
+    const pad = Math.max(0, shift), start = Math.max(0, -shift);   // before the block: the window is shifted into the buffer; after it starts: zeros first
+    const whole = { sampleRate: input.sampleRate, channels: input.channels.map((c) => { const out = new Float32Array(pad + length - start); out.set(c.subarray(start), pad); return out; }) };
+    const made = await applyEffectOnClock(item.tpl, whole, params, SongClock.of(S.doc.project, RATE).from(origin), bars, signal);
+    return { sampleRate: made.sampleRate, channels: made.channels.map((c) => { const out = new Float32Array(start + c.length - pad); out.set(c.subarray(pad), start); return out; }) };
   }
   if (item.tpl === 'join' || item.tpl === 'crossfade' || item.tpl === 'splitter') {
     const sounds = item.inputs.map((link) => ({ audio: inputs.get(link.from), lane: link.lane })).filter((entry) => entry.audio);
@@ -379,6 +454,12 @@ export async function renderLocal(item, { paramsOf, inputs, context, signal }) {
     const activeBars = drumBars(node, bars, first);
     const channels = await renderBuiltinDrumChannels(full, await effectiveSeed(item.id), RATE, first, bars, activeBars, signal, [], { placement: placementOf(node?.parts, full) });
     return { sampleRate: RATE, channels };
+  }
+  if (item.tpl === 'sampler' && item.onClock && songChanges()) {
+    // a plain sampler on the clock of the song (the 2.0 twin without a patch is the build's 1.x render, to the sample)
+    const node = nodeOf(item.id), sampler = await samplerForClock(node, signal);
+    if (!sampler) throw new Error(`${item.id}: its file cannot be read for the clock of the song.`);
+    return onClockAudio(item, node, params, await notesOf(item.midi, paramsOf), signal, { sampler });
   }
   if (item.tpl === 'sampler') {
     const bars = liveBars(), first = liveFirstBar(), per = samplesPerBar(RATE), file = String(params.file || '').replace(/^"|"$/g, '').trim();

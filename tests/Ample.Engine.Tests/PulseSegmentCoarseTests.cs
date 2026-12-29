@@ -13,6 +13,7 @@ namespace Ample.Core.Tests;
 /// joined into a coarse segment. The rule for the coarse key, in one sentence: the key of a coarse segment is the planner's key of the whole range (the block, the range, the state the block
 /// starts from and the local key of every bar in it), so an edit in one bar gives that range a new key and leaves the key of every other range alone.
 /// </summary>
+[Collection("Performance")]   // alone: it takes gigabytes
 public sealed class PulseSegmentCoarseTests(ITestOutputHelper output)
 {
     private const long Bar = 30_000;   // 120 KB stereo, above the packing threshold of the bank

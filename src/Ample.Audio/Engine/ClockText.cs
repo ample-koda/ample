@@ -172,7 +172,7 @@ public static class ClockText
     private static bool Changes(IReadOnlyList<SectionNode> sections, SongClock clock) =>
         sections.Any(s => s.Parameters.Any(p => !ReferenceEquals(Rewrite(p.Value, clock), p.Value)) || Changes(s.Sections, clock));
 
-    private static List<SectionNode> Sections(IReadOnlyList<SectionNode> sections, SongClock clock)
+    internal static List<SectionNode> Sections(IReadOnlyList<SectionNode> sections, SongClock clock)
     {
         List<SectionNode> copies = [];
         foreach (SectionNode s in sections)

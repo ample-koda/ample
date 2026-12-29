@@ -175,6 +175,6 @@ public sealed partial class SongDocument
             menu.Items.Add(item);
         }
 
-        menu.IsOpen = true;
+        ThingMenu.Open(menu, "plain");
     }
 }

@@ -38,7 +38,7 @@ public static class DoctorChecks
     }
 }
 
-/// <summary>M9: the Doctor window (Help &gt; Doctor): one row per check, a Check again and a Copy report.</summary>
+/// <summary>M9: the Doctor window (Assistance &gt; Doctor): one row per check, a Check again and a Copy report.</summary>
 public sealed class DoctorWindow : Window
 {
     private readonly StackPanel list = new() { Margin = new Thickness(12) };

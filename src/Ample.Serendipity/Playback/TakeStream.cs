@@ -176,11 +176,18 @@ public sealed class TakeStream : IDisposable
             int i = (int)(Volatile.Read(ref read) % ChunkCount);
             float[] chunk = data[i];
             int c = Channels;
-            for (int f = 0; f < run; f++)
+            if (gainFrom == 1f && gainTo == 1f)
             {
-                float g = frames <= 1 ? gainFrom : gainFrom + ((gainTo - gainFrom) * (done + f) / frames);
-                int src = (offset + f) * c, dst = (done + f) * c;
-                for (int ch = 0; ch < c; ch++) into[dst + ch] += chunk[src + ch] * g;
+                LineSum.Add(into.Slice(done * c, run * c), chunk.AsSpan(offset * c, run * c));   // the usual case: every input of a big mixer
+            }
+            else
+            {
+                for (int f = 0; f < run; f++)
+                {
+                    float g = frames <= 1 ? gainFrom : gainFrom + ((gainTo - gainFrom) * (done + f) / frames);
+                    int src = (offset + f) * c, dst = (done + f) * c;
+                    for (int ch = 0; ch < c; ch++) into[dst + ch] += chunk[src + ch] * g;
+                }
             }
 
             offset += run;
@@ -405,6 +412,7 @@ public sealed class TakeFeeder
     private readonly AutoResetEvent wake = new(false);
     private TakeStream[] streams = [];
     private Thread? thread;
+    private int asked;   // 1 when a pass was asked for that did not begin yet
     private long passes;
     private long busyTicks;
     private long worstPassTicks;
@@ -432,8 +440,14 @@ public sealed class TakeFeeder
         Interlocked.Exchange(ref worstPassTicks, 0);
     }
 
-    /// <summary>Wakes the feeder (any thread).</summary>
-    public void Wake() => wake.Set();
+    /// <summary>
+    /// Wakes the feeder (any thread). It is asked once per pass: every input of a mixer calls this in every buffer, and with hundreds of them the calls to
+    /// the system took most of the time of the audio thread.
+    /// </summary>
+    public void Wake()
+    {
+        if (Interlocked.Exchange(ref asked, 1) == 0) wake.Set();
+    }
 
     internal void Register(TakeStream stream)
     {
@@ -447,7 +461,7 @@ public sealed class TakeFeeder
             }
         }
 
-        wake.Set();
+        Wake();
     }
 
     private void Run()
@@ -455,6 +469,7 @@ public sealed class TakeFeeder
         while (true)
         {
             wake.WaitOne(10);
+            Interlocked.Exchange(ref asked, 0);   // before the streams are looked at: who asks from here on gets a pass of its own
             long began = System.Diagnostics.Stopwatch.GetTimestamp();
             TakeStream[] now = Volatile.Read(ref streams);
             bool retiredAny = false;

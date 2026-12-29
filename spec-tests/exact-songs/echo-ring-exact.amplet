@@ -1,0 +1,61 @@
+composition "Old song echo-ring a3" { ample 3  takes 16  tempo 240  master-seed 2515 }
+
+# exact-songs (#2519): echo-ring-a3.amplet of spec-tests/old-songs with takes 16 and every math word exact. Frozen: never edit; a new reading gets a new file.
+# Echoes after a clip of one bar (EchoRing): the build of ample 3 cut each off at the end of its clip. The last note makes the song eight bars long.
+
+midi-clip hit at 1 for 1 {
+  melody C4:1/2 G4:1/2
+}
+
+midi-clip end at 8 for 1 {
+  melody C3:1/4
+}
+
+synth source {
+  math exact
+  wave triangle
+  gain -12 dB
+  from hit.notes -> notes
+}
+
+synth last {
+  math exact
+  wave sine
+  gain -12 dB
+  from end.notes -> notes
+}
+
+delay echo {
+  time 300 ms
+  feedback 60 %
+  mix 40 %
+  from source.audio -> audio
+}
+
+volume after {
+  gain -2 dB
+  from echo.audio -> audio
+}
+
+reverb room {
+  size 60 %
+  decay 70 %
+  mix 40 %
+  from source.audio -> audio
+}
+
+galactic space {
+  mix 30 %
+  from source.audio -> audio
+}
+
+mixer sum {
+  from after.audio -> audio1
+  from room.audio -> audio2
+  from space.audio -> audio3
+  from last.audio -> audio4
+}
+
+master master {
+  from sum.audio -> audio
+}

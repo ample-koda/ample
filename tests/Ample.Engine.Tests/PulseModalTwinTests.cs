@@ -42,7 +42,7 @@ public sealed class PulseModalTwinTests
             BuildEngine.SongSeed(doc, node), string.Empty);
     }
 
-    private static IStreamingInstrument Twin(Built built) => TwinOf(built.Doc, built.Notes) ?? throw new InvalidOperationException("no twin");
+    private static IStreamingInstrument Twin(Built built) => TwinOf(AmpleVersions.ForBuild(built.Doc), built.Notes) ?? throw new InvalidOperationException("no twin");
 
     // frames [from, to) in buffers of an odd size
     private static short[][] Play(IStreamingInstrument twin, long from, long to, int buffer = 777)

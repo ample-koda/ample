@@ -42,10 +42,12 @@ public sealed class PianoRollGestureTests
     });
 
     [Fact]
-    public void For_a_person_who_never_chose_a_right_click_takes_one_note_and_a_drag_no_more() => Sta(() =>
+    public void For_a_person_who_chose_plain_a_right_click_takes_one_note_and_a_drag_no_more() => Sta(() =>
     {
-        Assert.False(new PianoRollView().FullGestures);
-        Assert.Equal("plain", Workflow.ValueOf("roll.gestures", null, new Dictionary<string, string>()));
+        Assert.False(new PianoRollView().FullGestures);   // the roll alone starts plain; the Studio gives it the behaviour, which is full in both workflows
+        Assert.Equal("full", Workflow.ValueOf("roll.gestures", null, new Dictionary<string, string>()));
+        Assert.Equal("full", Workflow.ValueOf("roll.gestures", Workflow.Nectar, new Dictionary<string, string>()));
+        Assert.Equal("plain", Workflow.ValueOf("roll.gestures", null, new Dictionary<string, string> { ["roll.gestures"] = "plain" }));
         PianoRollView roll = Laid(Four, out List<string> seen, full: false);
         roll.StartErase(roll.GridSpot(0.1, 60));
         Assert.Equal(["1:1:0.5:60:96 1:2:0.5:60:96 1:3:0.5:60:96"], seen);

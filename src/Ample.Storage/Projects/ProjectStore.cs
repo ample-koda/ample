@@ -59,6 +59,7 @@ public static class ProjectStore
             throw new AmpleException("AMP5202", "A project needs a name.");
         }
 
+        Takes.StorageFolders.EnsureOwn(root);   // before anything there is read or made (finding 185)
         string ample = Path.Combine(root, ProjectLayout.AmpleFolder);
         if (fs.FileExists(Path.Combine(ample, ProjectLayout.ProjectFile)))
         {
@@ -82,6 +83,7 @@ public static class ProjectStore
     {
         ArgumentNullException.ThrowIfNull(fs);
         ArgumentNullException.ThrowIfNull(clock);
+        Takes.StorageFolders.EnsureOwn(root);   // before anything there is read or made (finding 185)
         string projectFile = Path.Combine(root, ProjectLayout.AmpleFolder, ProjectLayout.ProjectFile);
         if (!fs.FileExists(projectFile))
         {

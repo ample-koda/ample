@@ -36,7 +36,7 @@ public sealed record DelayPatch(
     public double TapQuarters { get; init; }
 }
 
-/// <summary>The taps section of a delay 2.0: a fixed number of echoes, each a copy of the sound (laws L1-L3 of plan/flp-import/knowledge.md).</summary>
+/// <summary>The taps section of a delay 2.0: a fixed number of echoes, each a copy of the sound (laws L1-L3).</summary>
 /// <param name="Count">The number of echoes, 1 to 32.</param>
 /// <param name="TimeMs">The time between two echoes, or 0 for the block's time or sync.</param>
 /// <param name="GainStepDb">The level of each echo against the one before, in dB.</param>
@@ -157,7 +157,7 @@ public static partial class SynthPatchReader
 /// <param name="ModRateHz">The speed of the movement of the comb times; 0 is still.</param>
 /// <param name="ModDepthMs">How far they move.</param>
 /// <param name="Freeze">off, on, a percent or a curve.</param>
-/// <param name="Model">ample (this room) or nectar (the measured reverb of plan/flp-import/reverb-nectar-spec.md).</param>
+/// <param name="Model">ample (this room) or nectar (the measured reverb).</param>
 /// <param name="Nectar">The knobs of the nectar model.</param>
 /// <param name="Freeverb">The knobs of the freeverb model (Jezar's Freeverb).</param>
 /// <param name="KCyberCity">The knobs of the kcybercity model (Airwindows kCyberCity).</param>

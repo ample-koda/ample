@@ -1,0 +1,45 @@
+composition "Old song long-time a3" { ample 3  takes 16  tempo 120  master-seed 2515 }
+
+# exact-songs (#2519): long-time-a3.amplet of spec-tests/old-songs, every math word exact. Frozen: never edit; a new reading gets a new file.
+
+# A delay with sections and a time that did not fit in ample 3 (DelayTime).
+
+midi-clip hit at 1 for 1 {
+  melody C4:1/8 G4:1/8
+}
+
+midi-clip end at 4 for 1 {
+  melody C3:1/4
+}
+
+synth source {
+  math exact
+  wave triangle
+  gain -12 dB
+  from hit.notes -> notes
+}
+
+synth last {
+  math exact
+  wave sine
+  gain -12 dB
+  from end.notes -> notes
+}
+
+mixer dry {
+  from source.audio -> audio1
+  from last.audio -> audio2
+}
+
+delay echo {
+  time 600 ms
+  feedback 30 %
+  mix 40 %
+  from dry.audio -> audio
+  loop { low-cut 200 Hz }
+}
+
+master master {
+  tail off
+  from echo.audio -> audio
+}

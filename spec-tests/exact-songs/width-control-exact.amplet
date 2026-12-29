@@ -1,0 +1,35 @@
+composition "Old song width-control a3" { ample 3  takes 16  tempo 240  master-seed 2515 }
+
+# exact-songs (#2519): width-control-a3.amplet of spec-tests/old-songs, every math word exact. Frozen: never edit; a new reading gets a new file.
+
+# A width that reads a control (WidthControl).
+
+midi-clip phrase at 1 for 2 {
+  notes 1:0:4:57:100 2:0:4:60:100
+}
+
+synth source {
+  math exact
+  wave saw
+  gain -12 dB
+  from phrase.notes -> notes
+}
+
+pan aside {
+  pan 40
+  from source.audio -> audio
+}
+
+curve sweep {
+  value auto(1:0, 3:1000)
+}
+
+width widen {
+  width 20 + 160 * sweep.level
+  from aside.audio -> audio
+}
+
+master master {
+  tail off
+  from widen.audio -> audio
+}

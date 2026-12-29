@@ -130,7 +130,7 @@ internal sealed class MdaPianoRenderer : IBlockRenderer
             if (t.EndsWith(unit, StringComparison.Ordinal)) { t = t[..^unit.Length].Trim(); break; }
         }
 
-        return double.TryParse(t, NumberStyles.Float, CultureInfo.InvariantCulture, out double value) ? value : fallback;
+        return double.TryParse(t, NumberStyles.Float, CultureInfo.InvariantCulture, out double value) && double.IsFinite(value) ? value : fallback;   // "NaN" is no number here (security finding 255)
     }
 
     /// <summary>The natural logarithm of a positive number by Newton's method on <see cref="DeterministicMath.Exp"/>: only exact IEEE operations, so the same bits everywhere.</summary>

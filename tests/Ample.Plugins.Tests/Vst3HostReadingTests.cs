@@ -42,7 +42,7 @@ public sealed class Vst3HostReadingTests : IDisposable
     }
 
     // the smallest 64-bit library header that exports one name
-    private static byte[] Library(string export)
+    internal static byte[] Library(string export)
     {
         byte[] b = new byte[512];
         void U16(int at, int v) => BinaryPrimitives.WriteUInt16LittleEndian(b.AsSpan(at), (ushort)v);

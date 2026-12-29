@@ -27,6 +27,12 @@ internal sealed record TakeOrigin(string Song, string Text, Func<string, AmpleDo
     private AmpleDocument? document;
     private (string Into, string Block, BlockPasteResult Result)? last;
 
+    /// <summary>Gets the folder of the project the song is in, or null for a song of the project that is open (a sound set from another project says it).</summary>
+    public string? Root { get; init; }
+
+    /// <summary>Gets what gives the files of an instrument of another project, once they were read, or null.</summary>
+    public Func<string, BlockFileScan?>? Files { get; init; }
+
     /// <summary>Gets the name of the song for a sentence.</summary>
     public string Name => System.IO.Path.GetFileNameWithoutExtension(Song);
 
@@ -45,6 +51,7 @@ internal sealed record TakeOrigin(string Song, string Text, Func<string, AmpleDo
     /// <returns>The paste, or why it cannot come along.</returns>
     public BlockPasteResult Bring(string into, SongEditContext context, string block)
     {
+        if (Root is not null) return Made(into, context, block);   // its files are written between two questions
         if (last is { } made && made.Block == block && made.Into == into) return made.Result;
         BlockPasteResult result = Made(into, context, block);
         last = (into, block, result);
@@ -66,7 +73,19 @@ internal sealed record TakeOrigin(string Song, string Text, Func<string, AmpleDo
         if (!plays) return BlockPasteResult.Refuse($"{block} ({node.Type}) plays no clip.");
         SongEditResult ready = TakeHome.WithMaster(into, context);
         if (ready.Text is not { } text) return BlockPasteResult.Refuse(ready.Error);
-        BlockPasteResult result = new BlockPasteWork(text, context, new BlockPasteSource(Document, [block]), BlockPasteSort.OtherSong, null).Plan(Choices);
-        return result.Plan.Ok ? result : BlockPasteResult.Refuse($"{block} of {Name} cannot come along: {result.Plan.Error}");
+        BlockFileScan? files = Root is null ? null : Files?.Invoke(block);
+        if (Root is not null && files is null) return BlockPasteResult.Refuse($"The files of {block} were not read.");
+        BlockPasteSort sort = Root is null ? BlockPasteSort.OtherSong : BlockPasteSort.OtherProject;
+        BlockPasteResult result = new BlockPasteWork(text, context, new BlockPasteSource(Document, [block]), sort, files).Plan(Choices);
+        if (!result.Plan.Ok) return BlockPasteResult.Refuse($"{block} of {Name} cannot come along: {result.Plan.Error}");
+        return Root is not null && Unheard(spec, block) is { } effects ? result with { Plan = result.Plan with { Notes = [effects, .. result.Plan.Notes] } } : result;
+    }
+
+    // the keys play an instrument of another project without its effects (LiveInstruments.ForSetAsync)
+    private BlockPasteNote? Unheard(SpecData spec, string block)
+    {
+        List<string> effects = [.. BlockNeeds.Of(Document, spec, [block]).Needs.Where(n => n.Kind == BlockNeedKind.Effect && Choices.Takes(n)).Select(n => n.Block)];
+        return effects.Count == 0 ? null
+            : new("effect", block, $"The song adds {string.Join(", ", effects)}: the keys left out {(effects.Count == 1 ? "that effect" : "those effects")}.");
     }
 }

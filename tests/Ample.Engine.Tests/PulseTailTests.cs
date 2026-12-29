@@ -111,13 +111,19 @@ public sealed class PulseTailTests(ITestOutputHelper output)
         (StereoBuffer take, _) = ChannelAudio.Decode(built.Master(report));
 
         using EngineRig fresh = await EngineRig.CreateAsync();
+        Stopwatch watch = Stopwatch.StartNew();
         using PulseSession session = await PulseSession.OpenAsync(
             fresh.Engine, fresh.Bank, EngineRig.Spec, EngineRig.Parse(song), fresh.ProjectRoot,
             PulseOptions.Default with { Mode = Enum.Parse<PulseMode>(mode, ignoreCase: true) }, output.WriteLine);
         session.Input.Seek(0);
-        Stopwatch watch = Stopwatch.StartNew();
         while (session.TailEnd is null && watch.Elapsed < TimeSpan.FromSeconds(120)) await Task.Delay(50);
-        Assert.True(session.Input.FirstPrimed.IsCompleted);
+
+        // The search for the end waits for the start, so the start is there when the end is. Two exceptions: exact with the plan pool (8 cores or more) runs the
+        // search beside the start, and after LongestHold (a slow machine) nobody waits any longer. The test above has the rule for every mode
+        bool waits = mode == "quick" || PlanPool.ConfiguredWorkers() == 1;
+        bool held = watch.Elapsed < PulseSession.LongestHold - TimeSpan.FromSeconds(1);
+        if (waits && held) Assert.True(session.Input.FirstPrimed.IsCompleted, "the end was searched before the song had started");
+        await session.Input.FirstPrimed.WaitAsync(TimeSpan.FromSeconds(120));
         Assert.Equal(take.Left.Length, session.TailEnd);
     }
 

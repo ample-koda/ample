@@ -19,7 +19,7 @@ public sealed class TemplatesPanel : DockPanel
 {
     private readonly Button builtIn;
     private readonly Button project;
-    private readonly TextBox search;
+    private readonly FindField search;
     private readonly ComboBox genre = new() { MinWidth = 120, Margin = new Thickness(0, 0, 8, 0) };
     private readonly CheckBox tempo = new() { Content = " fits the tempo", VerticalAlignment = VerticalAlignment.Center };
     private readonly WrapPanel filters = new() { Margin = new Thickness(0, 0, 0, 6) };
@@ -286,7 +286,24 @@ public sealed class TemplatesPanel : DockPanel
             Open(what);
             e.Handled = true;
         };
+        ListMenu.Attach(item, _ => MenuFor(what));
         return item;
+    }
+
+    // the menu of a card: what its double click and its x do
+    internal IReadOnlyList<ListMenuLine> MenuFor(object what)
+    {
+        List<ListMenuLine> lines = [new("Add to the song...", () => Open(what), song is { IsReadOnly: false })];
+        if (what is ProjectTemplate own) lines.Add(new("Delete...", async () => await DeleteAsync(own), song is not null));
+        return lines;
+    }
+
+    private async Task DeleteAsync(ProjectTemplate t)
+    {
+        if (song is not { } owner || Window.GetWindow(this) is not { } window) return;
+        string ask = $"{t.Name} is removed from the templates folder of this project (AMPLE Redux keeps the file).";
+        if (ChoiceDialog.Ask(window, "Delete the template?", ask, ["Delete", "Cancel"]) != 0) return;
+        if (!await owner.DeleteProjectTemplateAsync(t)) LoadProject();   // the list is read again either way (a deleted one says so through its event)
     }
 
     // a press on a card (project or built-in beat) that moves further than the system drag distance drags it onto the board (as the web does)
@@ -390,6 +407,7 @@ public sealed class TemplatesPanel : DockPanel
 
         Border card = Card(body);
         card.ToolTip = "Double-click to add it to the song";
+        KodaTargets.SetItem(card, () => KodaItems.Template(beat.Name, $"a beat, {beat.Form}, {beat.Bpm} bpm"));
         return card;
     }
 
@@ -403,10 +421,7 @@ public sealed class TemplatesPanel : DockPanel
         remove.Click += async (_, e) =>
         {
             e.Handled = true;
-            if (song is not { } owner || Window.GetWindow(this) is not { } window) return;
-            string ask = $"{t.Name} is removed from the templates folder of this project (AMPLE Redux keeps the file).";
-            if (ChoiceDialog.Ask(window, "Delete the template?", ask, ["Delete", "Cancel"]) != 0) return;
-            if (!await owner.DeleteProjectTemplateAsync(t)) LoadProject();   // the list is read again either way (a deleted one says so through its event)
+            await DeleteAsync(t);
         };
         SetDock(remove, Dock.Right);
         head.Children.Add(remove);
@@ -427,6 +442,7 @@ public sealed class TemplatesPanel : DockPanel
         if (ListenRow(t) is { } listen) body.Children.Add(listen);
         Border card = Card(body);
         card.ToolTip = "Double-click to add it to the song";
+        KodaTargets.SetItem(card, () => KodaItems.Template(t.Name, t.Say, project: true));
         return card;
     }
 

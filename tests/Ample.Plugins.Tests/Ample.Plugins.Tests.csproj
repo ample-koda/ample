@@ -1,5 +1,5 @@
 <Project Sdk="Microsoft.NET.Sdk">
-  <PropertyGroup><IsTestProject>true</IsTestProject></PropertyGroup>
+  <PropertyGroup><IsTestProject>true</IsTestProject><AllowUnsafeBlocks>true</AllowUnsafeBlocks></PropertyGroup>
   <ItemGroup>
     <PackageReference Include="Microsoft.NET.Test.Sdk" />
     <PackageReference Include="xunit" />
@@ -11,7 +11,7 @@
     <ProjectReference Include="../../src/Ample.Language/Ample.Language.csproj" />
   </ItemGroup>
   <ItemGroup>
-    <!-- the event kinds and the transport of the glue are plain code in Model.cs: compiled here to test them without starting a plugin -->
-    <Compile Include="../../src/Ample.Plugins.Glue/Model.cs" Link="Glue/Model.cs" />
+    <!-- the glue itself: its CLAP side runs in the tests against a plugin they make (FakeClapPlugin) -->
+    <ProjectReference Include="../../src/Ample.Plugins.Glue/Ample.Plugins.Glue.csproj" />
   </ItemGroup>
 </Project>

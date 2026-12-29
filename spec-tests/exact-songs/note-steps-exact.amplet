@@ -1,0 +1,26 @@
+composition "Old song note-steps a3" { ample 3  takes 16  tempo 240  master-seed 2515 }
+
+# exact-songs (#2519): note-steps-a3.amplet of spec-tests/old-songs, every math word exact. Frozen: never edit; a new reading gets a new file.
+
+# A tied note that fills its part, played again by repeat (NoteSteps).
+
+midi-clip held {
+  bars 2
+  notes 1:0:4:60:100;tie=1 2:0:4:60:100;tie=1
+}
+
+midi-clip again at 1 for 4 {
+  notes held.notes |> repeat(2)
+}
+
+synth lead {
+  math exact
+  wave saw
+  gain -12 dB
+  from again.notes -> notes
+}
+
+master master {
+  tail off
+  from lead.audio -> audio
+}

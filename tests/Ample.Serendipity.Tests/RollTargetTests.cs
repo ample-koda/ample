@@ -58,6 +58,26 @@ public sealed class RollTargetTests
         Assert.Null(RollTarget.Resolve(null, "a", null).Node);
     }
 
+    [Fact]
+    public void An_instrument_shows_the_clip_it_plays_also_behind_a_block_that_changes_notes()
+    {
+        AmpleDocument doc = ParseText(
+            "midi-clip line at 1 for 2 {\n  notes 1:0:1:60:96\n}\n\ntranspose up {\n  from line.notes -> notes\n}\n\n"
+            + "synth near at 1 for 2 {\n  from line.notes -> notes\n}\n\nsynth far at 1 for 2 {\n  from up.notes -> notes\n}\n\n"
+            + "synth none at 1 for 2 {\n}\n\nmixer mix {\n  from near.audio -> audio1\n}\n");
+        foreach (string instrument in new[] { "near", "far", "up" })
+        {
+            RollTarget target = RollTarget.ForSelection(doc, instrument, null);
+            Assert.Equal("line", target.Node?.Name);
+            Assert.NotNull(target.Notes);
+        }
+
+        Assert.Equal("none", RollTarget.ForSelection(doc, "none", null).Node?.Name);
+        Assert.Contains("no notes of its own", RollTarget.ForSelection(doc, "mix", null).Message);   // sound that goes in is no notes
+        Assert.Equal("line", RollTarget.ForSelection(doc, "none", "line").Node?.Name);
+        Assert.True(RollTarget.ForSelection(doc, "near", "removed").PinGone);
+    }
+
     private static AmpleDocument ParseText(string blocks, string head = "composition \"t\" { ample 2 tempo 100 master-seed 1 }\n\n")
     {
         SpecData spec = SpecRoot.At(global::Ample.Testing.RepoRoot.Folder).LoadSpecData();

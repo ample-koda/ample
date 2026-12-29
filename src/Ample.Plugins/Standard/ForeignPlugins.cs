@@ -26,10 +26,12 @@ public static partial class ForeignPlugins
     /// <summary>Gets the folder with the scan records.</summary>
     public static string CacheFolder => Path.Combine(Path.GetDirectoryName(FoldersFile)!, "plugin-scan");
 
-    /// <summary>Gets the folder with the glue programs: a folder per bitness (x64, x86), the variable is for tests.</summary>
-    public static string GlueRoot => Environment.GetEnvironmentVariable("AMPLE_PLUGIN_GLUE") is { Length: > 0 } custom
-        ? Path.GetFullPath(custom)
-        : Directory.Exists(Path.Combine(AppContext.BaseDirectory, "plugin-glue")) ? Path.Combine(AppContext.BaseDirectory, "plugin-glue")
+    /// <summary>
+    /// Gets the folder with the glue programs: a folder per bitness (x64, x86). An installed AMPLE has it beside the program and takes no other: the glue runs every plugin,
+    /// so its place is not for a variable or a folder of the user to say. Without one there (a build from source) the variable counts, then the data folder.
+    /// </summary>
+    public static string GlueRoot => Directory.Exists(Path.Combine(AppContext.BaseDirectory, "plugin-glue")) ? Path.Combine(AppContext.BaseDirectory, "plugin-glue")
+        : Environment.GetEnvironmentVariable("AMPLE_PLUGIN_GLUE") is { Length: > 0 } custom ? Path.GetFullPath(custom)
         : Path.Combine(Path.GetDirectoryName(FoldersFile)!, "plugin-glue");
 
     [GeneratedRegex(@"[^a-z0-9]+")]
@@ -166,22 +168,30 @@ public static partial class ForeignPlugins
         return File.Exists(path) ? path : null;
     }
 
+    /// <summary>Says that the program that hosts plugins of a bitness is missing, and how to get it.</summary>
+    /// <param name="bits">32 or 64.</param>
+    /// <returns>The sentence.</returns>
+    internal static string NoGlue(int bits) =>
+        $"the program that hosts {bits}-bit plugins is missing. Install AMPLE again, or run tools/build-plugin-glue.ps1 when you build it yourself.";
+
     /// <summary>All foreign plugins that can be used from the scan records (scanning files that have no record yet), and why others cannot.</summary>
     /// <param name="scan">Whether a file with no record may be scanned now (it can take seconds: never on a thread that draws).</param>
     /// <returns>The plugins and the problems.</returns>
-    public static (IReadOnlyList<InstalledPlugin> Plugins, IReadOnlyList<string> Problems) Discover(bool scan = false)
+    public static (IReadOnlyList<InstalledPlugin> Plugins, IReadOnlyList<string> Problems) Discover(bool scan = false) =>
+        PluginIds.With(CacheFolder, names => Discover(scan, names));
+
+    private static (IReadOnlyList<InstalledPlugin> Plugins, IReadOnlyList<string> Problems) Discover(bool scan, PluginIds names)
     {
         List<InstalledPlugin> plugins = [];
         List<string> problems = [];
-        HashSet<string> uids = [];
-        Dictionary<string, int> ids = [];
+        HashSet<string> seen = [];
         foreach ((string format, string file, PeFile? header) in Candidates(Folders()))
         {
             int bits = header?.Bits ?? 0;
             string? glue = GlueFor(bits);
             if (glue is null)
             {
-                problems.Add($"{file}: needs the {bits}-bit glue, which is not built.");
+                problems.Add($"{file}: {NoGlue(bits)}");
                 continue;
             }
 
@@ -196,27 +206,28 @@ public static partial class ForeignPlugins
                 if (format == "vst3")
                 {
                     (string? oldJson, string? oldWhy) = Record(glue, file, hash, scan && approved, approved, old: true);
-                    if (oldJson is not null) before = ReadRecord(oldJson, format, file, hash, bits, glue, old: true);
+                    if (oldJson is not null) before = ReadRecord(oldJson, format, file, hash, bits, glue, old: true, names);
                     else if (json is not null) problems.Add($"{file} (for songs of ample 3 and older): {oldWhy}");
                 }
 
                 List<InstalledPlugin> found = json is null
                     ? before
-                    : [.. ReadRecord(json, format, file, hash, bits, glue, old: false)
+                    : [.. ReadRecord(json, format, file, hash, bits, glue, old: false, names)
                         .Select(p => p with { Old = before.FirstOrDefault(o => o.Foreign!.Index == p.Foreign!.Index && o.Foreign.UniqueId == p.Foreign.UniqueId) })];
                 foreach (InstalledPlugin made in found)
                 {
+                    // the same file in two folders is one plugin; another file of it (another version) is one more to pick from
                     string uidKey = made.Foreign!.Format + ":" + made.Foreign.UniqueId;
-                    if (!uids.Add(uidKey)) continue;
-                    int again = ids.TryGetValue(made.Id, out int n) ? n + 1 : 1;
-                    ids[made.Id] = again;
-                    string id = again == 1 ? made.Id : made.Id + "-" + again;
+                    if (!seen.Add(uidKey + ":" + hash)) continue;
+                    string id = names.IdOf(uidKey, made.Id);
+                    if (id != made.Id) problems.Add($"{file}: another plugin has the name {made.Id} too; this one is {id}.");
                     plugins.Add(made with { Id = id, Old = made.Old is { } old ? old with { Id = id } : null });
                 }
             }
             catch (Exception ex) when (ex is IOException or JsonException or InvalidDataException or UnauthorizedAccessException or KeyNotFoundException
-                or InvalidOperationException or FormatException)
+                or InvalidOperationException or FormatException or System.ComponentModel.Win32Exception)
             {
+                // Win32Exception: the glue is there and is no program that starts; the other plugins stay in the list
                 problems.Add(file + ": " + ex.Message);
             }
         }
@@ -245,7 +256,10 @@ public static partial class ForeignPlugins
         return waiting;
     }
 
-    /// <summary>The SHA-256 of a file as hex.</summary>
+    /// <summary>
+    /// The SHA-256 of a file as hex, for the lists: a file whose size and time did not change is not read again. Whoever is about to run the file asks
+    /// <see cref="Hold"/>, as both can be the same while the bytes are not.
+    /// </summary>
     /// <param name="file">The file.</param>
     /// <returns>The hash.</returns>
     public static string HashFile(string file)
@@ -260,6 +274,28 @@ public static partial class ForeignPlugins
         string hash = Convert.ToHexStringLower(SHA256.HashData(stream));
         lock (Hashes) Hashes[file] = (info.Length, info.LastWriteTimeUtc, hash);
         return hash;
+    }
+
+    /// <summary>
+    /// Reads a file that is about to run and keeps it open. On Windows nobody can write, replace or delete it until the handle is closed: what runs is what was read.
+    /// </summary>
+    /// <param name="file">The file.</param>
+    /// <returns>The open file, for the caller to close once the code is loaded, and the SHA-256 of its bytes as hex.</returns>
+    internal static (FileStream Held, string Hash) Hold(string file)
+    {
+        FileInfo info = new(file);
+        FileStream held = new(file, FileMode.Open, FileAccess.Read, FileShare.Read);
+        try
+        {
+            string hash = Convert.ToHexStringLower(SHA256.HashData(held));
+            lock (Hashes) Hashes[file] = (info.Length, info.LastWriteTimeUtc, hash);   // the lists see the new file too
+            return (held, hash);
+        }
+        catch
+        {
+            held.Dispose();
+            throw;
+        }
     }
 
     /// <summary>The slug of a name: lower case, letters and digits, dashes between.</summary>
@@ -291,6 +327,9 @@ public static partial class ForeignPlugins
         if (File.Exists(record)) return (File.ReadAllText(record), null);
         if (!approved) return (null, "waiting for approval.");
         if (!scan) return (null, "not scanned yet.");
+        (FileStream held, string now) = Hold(file);   // a scan loads the file: only the bytes that were approved
+        using FileStream open = held;
+        if (now != hash) return (null, "waiting for approval.");
         Directory.CreateDirectory(CacheFolder);
         ProcessStartInfo info = new(glue) { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true };
         info.ArgumentList.Add("--scan");
@@ -339,13 +378,13 @@ public static partial class ForeignPlugins
         return read > MaxScanBytes ? string.Empty : new string(buffer, 0, read).Trim();
     }
 
-    private static List<InstalledPlugin> ReadRecord(string json, string format, string file, string hash, int bits, string glue, bool old)
+    private static List<InstalledPlugin> ReadRecord(string json, string format, string file, string hash, int bits, string glue, bool old, PluginIds names)
     {
         using JsonDocument doc = JsonDocument.Parse(json);
-        return [.. doc.RootElement.EnumerateArray().Take(64).Select(one => ToPlugin(one, format, file, hash, bits, glue, old))];
+        return [.. doc.RootElement.EnumerateArray().Take(64).Select(one => ToPlugin(one, format, file, hash, bits, glue, old, names))];
     }
 
-    private static InstalledPlugin ToPlugin(JsonElement one, string format, string file, string hash, int bits, string glue, bool old)
+    private static InstalledPlugin ToPlugin(JsonElement one, string format, string file, string hash, int bits, string glue, bool old, PluginIds kept)
     {
         string Text(string name) => one.TryGetProperty(name, out JsonElement e) && e.ValueKind == JsonValueKind.String ? e.GetString() ?? string.Empty : string.Empty;
         bool Flag(string name) => one.TryGetProperty(name, out JsonElement e) && e.ValueKind == JsonValueKind.True;
@@ -356,19 +395,17 @@ public static partial class ForeignPlugins
         string version = format == "legacy" && int.TryParse(Text("version"), NumberStyles.None, CultureInfo.InvariantCulture, out int v) ? $"{v}.0.0" : Normalise(Text("version"));
         List<string> warnings = [];
         List<PluginParam> parameters = [];
-        HashSet<string> taken = new(StringComparer.Ordinal);
         if (one.TryGetProperty("params", out JsonElement list))
         {
             int total = list.GetArrayLength();
             if (total > StandardPlugins.MaxParams) throw new InvalidDataException($"It has {total} parameters; the most that is accepted is {StandardPlugins.MaxParams}.");
+            IReadOnlyList<string> ids = kept.ParamsOf(
+                format + ":" + uid + (old ? ":old" : string.Empty),
+                [.. list.EnumerateArray().Select(p => (p.GetProperty("key").GetString() ?? string.Empty, ParamName(p.GetProperty("name").GetString() ?? string.Empty)))]);
+            int at = 0;
             foreach (JsonElement p in list.EnumerateArray())
             {
-                string title = p.GetProperty("name").GetString() ?? string.Empty;
-                string slug = Slug(title);
-                if (slug.Length == 0 || !char.IsAsciiLetter(slug[0])) slug = "p-" + slug;
-                slug = slug.Length > 56 ? slug[..56] : slug;
-                string unique = slug;
-                for (int n = 2; !taken.Add(unique); n++) unique = slug + "-" + n.ToString(CultureInfo.InvariantCulture);
+                string title = p.GetProperty("name").GetString() ?? string.Empty, unique = ids[at++];
                 double min = p.GetProperty("min").GetDouble(), max = p.GetProperty("max").GetDouble();
                 int steps = p.TryGetProperty("steps", out JsonElement st) && st.TryGetInt32(out int s) ? s : 0;
                 string control = steps == 1 ? "toggle" : steps > 1 ? "choice" : "knob";
@@ -413,6 +450,14 @@ public static partial class ForeignPlugins
             Pages = PluginLayouts.User(id, parameters),
             Foreign = new ForeignPlugin(format, file, hash, index, uid, Text("version"), vendor, bits, Flag("window"), Flag("state"), buses),
         };
+    }
+
+    // the name of a parameter in a song, before two with one title get a number
+    private static string ParamName(string title)
+    {
+        string slug = Slug(title);
+        if (slug.Length == 0 || !char.IsAsciiLetter(slug[0])) slug = "p-" + slug;
+        return slug.Length > 56 ? slug[..56] : slug;
     }
 
     private static string ShortHash(string text) => System.Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(text)))[..12];

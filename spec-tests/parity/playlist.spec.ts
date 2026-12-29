@@ -51,7 +51,7 @@ test('playlist: a clip moves with the keyboard and the text is the same as in th
 test('playlist: a clip is repeated, split and deleted', async ({ page }) => {
   await openPlaylist(page);
   await page.locator('#b-playlist .pl-clip[data-key="piano:1"]').click({ button: 'right' });
-  await chooseMenu(page, 'Delete this clip');
+  await chooseMenu(page, 'Delete');
   await expect.poll(async () => (await state(page)).text).toMatch(/piano piano pinned@2.0 at 1 for 8 as verse \{/);
   await page.locator('#b-playlist .pl-clip[data-key="piano:0"]').click({ button: 'right' });
   await chooseMenu(page, /^Repeat: /);
@@ -72,12 +72,12 @@ test('playlist: an effect is put into a line and taken out again, byte for byte'
   await openPlaylist(page);
   const before = (await state(page)).text;
   await page.locator('#b-playlist .pl-line', { hasText: 'drums' }).locator('.pl-label').click({ button: 'right' });
-  await chooseMenu(page, /^Add an effect at the end/);
+  await chooseMenu(page, 'Add effect');
   await chooseMenu(page, /^Reverb$/);
   await expect.poll(async () => (await state(page)).text).toMatch(/reverb drums-reverb/);
   await page.locator('#b-playlist .pl-line', { hasText: 'drums' }).locator('.pl-fold').click();
   await page.locator('#b-playlist .pl-sub[data-block="drums-reverb"] .pl-label').click({ button: 'right' });
-  await chooseMenu(page, 'Take out of the chain');
+  await chooseMenu(page, 'Delete');
   await expect.poll(async () => (await state(page)).text).toBe(before);
 });
 
@@ -132,12 +132,12 @@ test.describe('arrangement sections', () => {
     expect((await state(page)).text).toMatch(/\nview \{\n/);
 
     await page.locator('#arr .arr-section').click({ button: 'right' });
-    await chooseMenu(page, 'Rename section...');
+    await chooseMenu(page, 'Rename…');
     await dialog(page, 'OK', ['Chorus']);
     await expect(page.locator('#arr .arr-section')).toContainText('Chorus');
 
     await page.locator('#arr .arr-section').click({ button: 'right' });
-    await chooseMenu(page, 'Remove section');
+    await chooseMenu(page, 'Delete');
     await expect(page.locator('#arr .arr-section')).toHaveCount(0);
     expect(await viewLines(page)).toEqual([]);
   });

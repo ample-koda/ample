@@ -12,7 +12,7 @@ using Microsoft.Win32;
 namespace Ample.Serendipity.Screens;
 
 /// <summary>
-/// View > Display Simulator: the display of a device in a window, from the same frames, with or without a device. Every pixel is a whole number of pixels of the monitor.
+/// View > MIDI panels > Display Simulator: the display of a device in a window, from the same frames, with or without a device. Every pixel is a whole number of pixels of the monitor.
 /// It is not activated when it opens, and what it shows never activates it.
 /// </summary>
 public sealed class DisplaySimulator : Window
@@ -177,11 +177,19 @@ public sealed class DisplaySimulator : Window
     }
 
     // every menu is filled when it opens: a device that comes or goes does not close it, and its checks are never old
+    /// <summary>A menu with the items it has now, for a test.</summary>
+    /// <param name="header">Its header.</param>
+    /// <returns>The menu.</returns>
+    internal MenuItem MenuOf(string header)
+    {
+        MenuItem found = menu.Items.OfType<MenuItem>().Single(i => (string)i.Header == header);
+        found.RaiseEvent(new RoutedEventArgs(MenuItem.SubmenuOpenedEvent, found));
+        return found;
+    }
+
     private void BuildMenu()
     {
-        MenuItem splash = new() { Header = "_Splash", Padding = TopPadding };
-        splash.Click += (_, _) => host.Splash();
-        foreach (MenuItem item in new[] { Menu("_Profile", Profiles), Menu("_Display", Displays), Menu("_View", Looks), splash }) menu.Items.Add(item);
+        foreach (MenuItem item in new[] { Menu("_Profile", Profiles), Menu("_Display", Displays), Menu("_View", Looks), Menu("_Splash", Splashes) }) menu.Items.Add(item);
     }
 
     private IEnumerable<Control> Profiles()
@@ -199,9 +207,28 @@ public sealed class DisplaySimulator : Window
         }
 
         yield return new Separator();
+        yield return Choice("Scroll long text", host.ScrollText, () => host.ScrollText = !host.ScrollText);
         MenuItem also = Choice("Also on the device", host.OnDevice, () => host.OnDevice = !host.OnDevice);
         also.ToolTip = "Off: the device shows its own display. Its pads, knobs and lights go on.";
         yield return also;
+        yield return new Separator();
+        MenuItem splash = new() { Header = "S_plash" };
+        foreach (SplashLook look in SplashLooks.Choices) splash.Items.Add(SplashChoice(SplashLooks.NameOf(look), SplashLooks.IdOf(look)));
+        splash.Items.Add(SplashChoice("Random", SplashLooks.Random));
+        yield return splash;
+        yield return Choice("Easter eggs", host.EasterEggs, () => host.EasterEggs = !host.EasterEggs);
+    }
+
+    private MenuItem SplashChoice(string text, string id) => Choice(text, host.SplashChoice == id, () => host.SplashChoice = id);
+
+    // shows one now, without choosing it
+    private IEnumerable<Control> Splashes()
+    {
+        yield return Choice("Show again", false, () => host.Splash());
+        yield return new Separator();
+        foreach (SplashLook look in SplashLooks.Choices) yield return Choice(SplashLooks.NameOf(look), false, () => host.Splash(look));
+        yield return new Separator();
+        foreach (SplashLook look in SplashLooks.Eggs) yield return Choice(SplashLooks.NameOf(look), false, () => host.Splash(look));
     }
 
     private IEnumerable<Control> Looks()

@@ -59,6 +59,9 @@ public sealed class RemoteHardeningTests
                 "../evil.txt", "a/../../evil.txt", "..\\evil2.txt", "C:/Windows/evil3.txt", "/abs/evil4.txt", "d:evil5.txt", "file.txt:stream",
                 ".amplerm/remote.txt", ".amplerm/manifest.txt", ".hidden/x.txt", "Ample.targets", "demo.ampleproj", "demo.ampleproj.user", "Demo.SLN",
                 "_conflicts/x.txt", "dot./x.txt", "space /x.txt", "a//b.txt", "",
+                "Directory.Build.targets", "directory.build.PROPS", "Directory.Build.rsp", "sub/Directory.Build.targets", "a.csproj", "a/b.vcxproj", "msbuild.rsp",
+                "sub/.vs/tasks.vs.json", "tasks.vs.json", "global.json", "sub/CMakeLists.txt", "run.exe", "run.bat", "run.ps1", "lib.dll", "link.lnk", "nuget.config", "noending",
+                "AMPLER~1/remote.txt", "DIRECT~1.TAR", "sub/SONG~2.TXT", "NUL.wav", "sub/con", "song.amplet.targets", "sub/.hidden.txt",
             ];
             Dictionary<string, byte[]> files = refused.Distinct().ToDictionary(p => p, _ => bad);
             files["ok/fine.txt"] = Encoding.UTF8.GetBytes("fine");
@@ -77,6 +80,48 @@ public sealed class RemoteHardeningTests
         {
             try { Directory.Delete(parent, true); }
             catch (IOException) { }
+        }
+    }
+
+    [Fact]
+    public async Task A_push_leaves_the_files_here_that_a_pull_would_not_take()
+    {
+        string cache = NewFolder();
+        Directory.CreateDirectory(cache);
+        try
+        {
+            await File.WriteAllTextAsync(Path.Combine(cache, "Directory.Build.targets"), "<Project/>");
+            await File.WriteAllTextAsync(Path.Combine(cache, "Demo.ampleproj"), "<Project/>");
+            using RemoteClient client = ClientFor(new FakeServer([]));
+            SyncResult result = await new RemoteSync(client, cache).PushAsync();
+            Assert.Equal(["Directory.Build.targets"], result.Refused);   // its own project file is not worth a word
+            Assert.Empty(result.Pushed);
+        }
+        finally
+        {
+            Directory.Delete(cache, true);
+        }
+    }
+
+    [Fact]
+    public void Every_kind_of_file_AMPLE_makes_or_reads_goes_across()
+    {
+        IEnumerable<string> known = Ample.Engine.Doctor.SongHealth.FileExtensions
+            .Concat(Ample.Storage.Projects.NewFileKinds.All.Select(k => k.Extension).Where(e => e.Length > 0))
+            .Concat([".ampledrum", ".seq", ".amplelrc", ".chords", ".txt", ".json", ".csv", ".m4a"]);
+        Assert.All(known, e => Assert.True(SyncedFiles.Takes("sub folder/a file" + e), e));
+        Assert.True(SyncedFiles.Takes("samples/kick/LICENSE"));
+        Assert.True(SyncedFiles.Takes("song~final.v2.amplet"));
+    }
+
+    [Fact]
+    public void The_project_file_reads_no_build_files_that_came_with_the_songs()
+    {
+        string project = File.ReadAllText(Path.Combine(Ample.Testing.RepoRoot.Folder, "editors", "visualstudio", "Templates", "Projects", "Ample", "Ample.ampleproj"));
+        int first = project.IndexOf("<Import ", StringComparison.Ordinal);
+        foreach (string name in new[] { "ImportDirectoryBuildProps", "ImportDirectoryBuildTargets" })
+        {
+            Assert.InRange(project.IndexOf($"<{name}>false</{name}>", StringComparison.Ordinal), 0, first);   // after the import it would be too late
         }
     }
 
@@ -146,6 +191,123 @@ public sealed class RemoteHardeningTests
         {
             onSend();
             return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK));
+        }
+    }
+
+    private sealed class Handler(Func<HttpRequestMessage, Task<HttpResponseMessage>> answer) : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>
+            request.RequestUri!.AbsolutePath == "/api/login"
+                ? Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("{\"token\":\"t\"}", Encoding.UTF8, "application/json") })
+                : answer(request);
+    }
+
+    /// <summary>Security finding 258: the server listed 10 bytes and sends far more; the client stops reading at the listed size and writes nothing.</summary>
+    [Fact]
+    public async Task A_pull_stops_reading_at_the_size_the_server_listed()
+    {
+        string cache = NewFolder();
+        Directory.CreateDirectory(cache);
+        long sent = 0;
+        try
+        {
+            using RemoteClient client = ClientFor(new Handler(request =>
+            {
+                if (request.RequestUri!.AbsolutePath == "/api/project/files")
+                {
+                    string list = "[{\"path\":\"big.txt\",\"size\":10,\"sha256\":\"" + Hash(new byte[10]) + "\"}]";
+                    return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(list, Encoding.UTF8, "application/json") });
+                }
+
+                // no Content-Length and no end: what the client takes is counted
+                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StreamContent(new EndlessStream(n => sent += n)) });
+            }));
+
+            SyncResult result = await new RemoteSync(client, cache).PullAsync();
+
+            Assert.Equal(["big.txt"], result.Refused);
+            Assert.False(File.Exists(Path.Combine(cache, "big.txt")));
+            Assert.True(sent < 8L * 1024 * 1024, "the client read " + sent + " bytes of an answer that was listed as 10");
+        }
+        finally
+        {
+            if (Directory.Exists(cache)) Directory.Delete(cache, true);
+        }
+    }
+
+    // a long answer that cannot seek, so it has no length and nothing reads it ahead: what it counts is what the client took
+    private sealed class EndlessStream(Action<int> counted) : Stream
+    {
+        private long given;
+
+        public override bool CanRead => true;
+
+        public override bool CanSeek => false;
+
+        public override bool CanWrite => false;
+
+        public override long Length => throw new NotSupportedException();
+
+        public override long Position { get => throw new NotSupportedException(); set => throw new NotSupportedException(); }
+
+        public override int Read(byte[] buffer, int offset, int count)
+        {
+            // 64 MB, then the end: a client without a limit takes all of it
+            int n = (int)Math.Min(count, (64L * 1024 * 1024) - given);
+            Array.Clear(buffer, offset, n);
+            given += n;
+            counted(n);
+            return n;
+        }
+
+        public override void Flush()
+        {
+        }
+
+        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+
+        public override void SetLength(long value) => throw new NotSupportedException();
+
+        public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+    }
+
+    /// <summary>Security finding 259: a file in the project folder that is a link to a file elsewhere is not sent to the server.</summary>
+    [Fact]
+    public async Task A_push_does_not_follow_a_link_file_out_of_the_project()
+    {
+        string parent = NewFolder();
+        string cache = Path.Combine(parent, "cache");
+        Directory.CreateDirectory(cache);
+        string outside = Path.Combine(parent, "secret.txt");
+        await File.WriteAllTextAsync(outside, "not part of the project");
+        await File.WriteAllTextAsync(Path.Combine(cache, "own.txt"), "mine");
+        try
+        {
+            try
+            {
+                File.CreateSymbolicLink(Path.Combine(cache, "notes.txt"), outside);
+            }
+            catch (Exception ex) when (OperatingSystem.IsWindows() && ex is UnauthorizedAccessException or IOException)
+            {
+                return;   // not tested here: Windows makes a file link only with the developer mode on or elevated
+            }
+
+            List<string> uploaded = [];
+            using RemoteClient client = ClientFor(new Handler(request =>
+            {
+                string path = request.RequestUri!.AbsolutePath;
+                if (path == "/api/project/upload") uploaded.Add(WebUtility.UrlDecode(request.RequestUri.Query.Split("name=")[1].Split('&')[0]));
+                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(path == "/api/project/files" ? "[]" : "{}", Encoding.UTF8, "application/json") });
+            }));
+
+            await new RemoteSync(client, cache).PushAsync();
+
+            Assert.Contains("own.txt", uploaded);
+            Assert.DoesNotContain("notes.txt", uploaded);
+        }
+        finally
+        {
+            Directory.Delete(parent, true);
         }
     }
 }

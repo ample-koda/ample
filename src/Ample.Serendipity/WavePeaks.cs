@@ -25,6 +25,29 @@ public sealed record WavePeaks(float[] Min, float[] Max, double Seconds)
     /// <summary>Gets how far the take was read, 0 to 1 (1: the whole take; less while it is still being read).</summary>
     public double ReadPart { get; init; } = 1;
 
+    /// <summary>The waveform of sounds that play together, each from the start of the song: the loudest of them in every column.</summary>
+    /// <param name="parts">The waveforms, at least one.</param>
+    /// <returns>The waveform, as long as the longest part.</returns>
+    public static WavePeaks Together(IReadOnlyList<WavePeaks> parts)
+    {
+        ArgumentNullException.ThrowIfNull(parts);
+        if (parts.Count == 1) return parts[0];
+        double seconds = parts.Max(w => w.Seconds);
+        int columns = parts.Max(w => w.Columns);
+        float[] min = new float[columns], max = new float[columns];
+        foreach (WavePeaks part in parts.Where(w => w.Columns > 0 && w.Seconds > 0))
+        {
+            double step = seconds / columns * part.Columns / part.Seconds;   // columns of the part in one column of the whole
+            for (int i = 0; i < columns; i++)
+            {
+                int from = (int)(i * step), to = Math.Min(part.Columns, Math.Max(from + 1, (int)((i + 1) * step)));
+                for (int c = from; c < to; c++) (min[i], max[i]) = (Math.Min(min[i], part.Min[c]), Math.Max(max[i], part.Max[c]));
+            }
+        }
+
+        return new WavePeaks(min, max, seconds);
+    }
+
     /// <summary>Reads a WAV stream into its peaks. A stream that is not a readable WAV gives null (a block can have notes or a report as output, not sound).</summary>
     /// <param name="wav">The seekable WAV stream.</param>
     /// <param name="columns">How many columns the waveform has (at most the number of sample frames).</param>

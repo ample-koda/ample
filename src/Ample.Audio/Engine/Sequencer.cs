@@ -198,6 +198,31 @@ internal sealed partial class SequencerRenderer : IBlockRenderer
             : throw new AmpleException("AMP5351", $"The channel setting {name}={text} must be a whole number.");
     }
 
+    private static string VoicingOf(SeqChannel channel) => channel.Get("voicing", "open") is "open" or "triad" or "power"
+        ? channel.Get("voicing", "open")
+        : throw new AmpleException("AMP5351", $"voicing must be open, triad or power (found '{channel.Get("voicing")}').");
+
+    private static int SwingOf(SeqChannel channel, string? block) => SequencerSwing.Of(block, channel.Get(SequencerSwing.Word))
+        ?? throw new AmpleException("AMP5351", $"The channel setting swing={channel.Get(SequencerSwing.Word)} must be a number from 0 to 60.");
+
+    // the ticks of the notes of a channel: those of an imported file, else decimals
+    private static int PpqOf(SeqChannel channel) =>
+        int.TryParse(channel.Get("ppq"), NumberStyles.None, CultureInfo.InvariantCulture, out int ppq) && ppq is >= 1 and <= 1_000_000 ? ppq : 1_000_000;
+
+    private static string UnknownPattern(string name) => $"A clip names the pattern '{name}', which is not defined.";
+
+    private static AmpleException UnreadableNotes(SeqChannel channel, SeqPattern pattern, string why) =>
+        new("AMP5380", $"The notes of '{channel.Name}' in the pattern '{pattern.Name}': {why}.");
+
+    // the steps of one bar of a drum channel
+    private static string StepsOf(SeqChannel channel, string group)
+    {
+        string grid = group.Replace(" ", string.Empty, StringComparison.Ordinal);
+        return grid.Any(c => c is not ('x' or 'X' or 'o' or '.') and not (>= '1' and <= '9'))
+            ? throw new AmpleException("AMP5380", $"The steps of '{channel.Name}' may only hold x, X, o, the digits 1 to 9 and . (found '{grid}').")
+            : grid;
+    }
+
     private static int Velocity(char c) => c switch { 'X' => 32768, 'x' => 26000, 'o' => 14000, >= '1' and <= '9' => 32768 * (c - '0') / 9, _ => 0 };
 
     private static short[] Load(RenderRequest r, string setting, string value, Dictionary<string, short[]> cache)
@@ -234,7 +259,8 @@ internal sealed partial class SequencerRenderer : IBlockRenderer
         if ((pitchedNotes && channel.Get("set").Contains('/', StringComparison.Ordinal)) || channel.Type == "guitar")
         {
             if (!channel.Get("set").Contains('/', StringComparison.Ordinal)) throw new AmpleException("AMP5350", $"The guitar channel '{channel.Name}' needs a sample folder: set=samples/<folder> (WAV files named by note: e2.wav, a2.wav, c3.wav...).");
-            set = SampleSet.Load(r.ProjectRoot, r.AmpleRoot, channel.Get("set"), r.SampleRate, r.SampleChannel, sfzStereo: SampledInstruments.SfzStereo(r), where: ProjectFileWhere.Of(r));
+            set = SampleSet.Load(r.ProjectRoot, r.AmpleRoot, channel.Get("set"), r.SampleRate, r.SampleChannel, sfzStereo: SampledInstruments.SfzStereo(r), where: ProjectFileWhere.Of(r),
+                sfzKeys: SfzKeys.ReadingOf(r.Block));
             if (set.Stereo && r.Probe is { } setProbe) setProbe.Seen = true;
             // a channel keeps the old pitch until it says tuning=exact (its sequence file is not migrated, as for limit=clean of a llama)
             string tuningWord = channel.Get("tuning");
@@ -255,11 +281,11 @@ internal sealed partial class SequencerRenderer : IBlockRenderer
             instrument = SampledInstruments.Pitched(set, channel.Get("set"));
         }
 
-        string voicing = channel.Get("voicing", "open");
-        if (channel.Type == "guitar" && voicing is not ("open" or "triad" or "power")) throw new AmpleException("AMP5351", $"voicing must be open, triad or power (found '{voicing}').");
+        string voicing = channel.Type == "guitar" ? VoicingOf(channel) : "open";
         int stagger = Fine.Samples(Math.Clamp(Decibels.Hundredths(channel.Get("stagger", "22"), 2200), 0, 8000), r.SampleRate);
         string wave = channel.Get("wave", channel.Type == "bass" ? "saw" : channel.Type == "piano" ? "triangle" : "square");
         int shift = Whole(channel, "shift", channel.Type == "bass" ? -12 : 0);
+        long toneStep = ToneLevel.StepOf(r.Block);
         int counter = 0;
         Dictionary<string, IReadOnlyList<StructuredMidiNote>> parsed = new(StringComparer.Ordinal);
         Dictionary<string, (string[] Strums, string[] Chords)> guitarRows = new(StringComparer.Ordinal);
@@ -267,7 +293,7 @@ internal sealed partial class SequencerRenderer : IBlockRenderer
         List<object> gmNotes = [], gmDrumNotes = [];
         // an imported MIDI writes its rows in the exact ticks of the file (ppq=480): the notes keep their tick and length, a note cut at a bar line is joined again by its tie id,
         // and the controllers and bends of the channel are in a row of their own (<channel>.events: bar:tick:c|p:data1:data2) that the soundfont renderer plays with the notes
-        int rowPpq = int.TryParse(channel.Get("ppq"), NumberStyles.None, CultureInfo.InvariantCulture, out int parsedPpq) && parsedPpq is >= 1 and <= 1_000_000 ? parsedPpq : 1_000_000;
+        int rowPpq = PpqOf(channel);
         Dictionary<int, int> tieBar = [];
         // a formula row (= note pipeline) needs the tempo of the song, for lengths in seconds
         // the bar the notes, bends and controllers count in (SequencerMeter): the song's meter from ample 4 on, four quarters before
@@ -286,8 +312,7 @@ internal sealed partial class SequencerRenderer : IBlockRenderer
         HashSet<int> windowBars = [];
         IReadOnlyList<ClipPlace>? places = ClipPlaces.Of(r.Block);
         // the swing of a drums block for this channel (SequencerSwing): the odd steps of a row, and the notes on them, come later
-        int swing = SequencerSwing.Of(r.Block.Parameters.LastOrDefault(p => p.Name == SequencerSwing.Word)?.Value, channel.Get(SequencerSwing.Word))
-            ?? throw new AmpleException("AMP5351", $"The channel setting swing={channel.Get(SequencerSwing.Word)} must be a number from 0 to 60.");
+        int swing = SwingOf(channel, r.Block.Parameters.LastOrDefault(p => p.Name == SequencerSwing.Word)?.Value);
         int Swung(int bar, int step, int steps) => swing == 0 ? 0 : (int)Swing.Offset(time.Step(bar, step + 1, steps) - time.Step(bar, step, steps), step, swing);
         for (int ob = 0; ob < time.Bars; ob++)
         {
@@ -301,16 +326,15 @@ internal sealed partial class SequencerRenderer : IBlockRenderer
             {
                 if (song < clip.At || song >= clip.At + clip.Bars) continue;
                 int k = song - clip.At;
-                SeqPattern pattern = seq.Patterns.FirstOrDefault(p => p.Name == clip.Pattern) ?? throw new AmpleException("AMP5380", $"A clip names the pattern '{clip.Pattern}', which is not defined.");
+                SeqPattern pattern = seq.Patterns.FirstOrDefault(p => p.Name == clip.Pattern) ?? throw new AmpleException("AMP5380", UnknownPattern(clip.Pattern));
                 IReadOnlyDictionary<string, string> rows = seq.RowsOf(pattern);
                 string row = rows.GetValueOrDefault(channel.Name, string.Empty);
                 int patternBar = k % pattern.Bars;
                 if (drum is not null)
                 {
                     string[] groups = row.Split('|', StringSplitOptions.TrimEntries);
-                    string grid = groups[patternBar % groups.Length].Replace(" ", string.Empty, StringComparison.Ordinal);
+                    string grid = StepsOf(channel, groups[patternBar % groups.Length]);
                     if (grid.Length == 0) continue;
-                    if (grid.Any(c => c is not ('x' or 'X' or 'o' or '.') and not (>= '1' and <= '9'))) throw new AmpleException("AMP5380", $"The steps of '{channel.Name}' may only hold x, X, o, the digits 1 to 9 and . (found '{grid}').");
                     // 16 steps a bar; a bar written with 12 (eighth triplets), 24 (sixteenth triplets) or 32 (thirty-second) characters has that many steps instead
                     int steps = time.Steps(ob, grid.Length is 12 or 24 or 32 ? grid.Length : 0);
                     for (int st2 = 0; st2 < steps; st2++)
@@ -348,7 +372,7 @@ internal sealed partial class SequencerRenderer : IBlockRenderer
                     {
                         if (!SequenceRows.TryRead(row, rowPpq, tempoText, (decimal)barQuarters / over, out notes, out string readError, AmpleVersions.OfBlock(r.Block, r.AmpleVersion)))
                         {
-                            throw new AmpleException("AMP5380", $"The notes of '{channel.Name}' in the pattern '{pattern.Name}': {readError}.");
+                            throw UnreadableNotes(channel, pattern, readError);
                         }
 
                         if (swing > 0) notes = [.. notes.Select(n => SequencerSwing.Note(n, swing, barQuarters * NotePipeline.Beat / over))];
@@ -411,7 +435,7 @@ internal sealed partial class SequencerRenderer : IBlockRenderer
                         if (n.Bend != 0) bends.Add(BendOf(n, start, noteLength));
                         int midi = Math.Clamp(n.Pitch + shift, 0, 127);
                         if (instrument is not null) PlaySet(buf, instrument, shifted, midi, n.Velocity, counter++, start, noteLength, r.SampleRate);
-                        else PlayTone(buf, wave, midi, n.Velocity, start, noteLength, r.SampleRate);
+                        else PlayTone(buf, wave, midi, n.Velocity, start, noteLength, r.SampleRate, toneStep);
                     }
                 }
             }
@@ -674,17 +698,17 @@ internal sealed partial class SequencerRenderer : IBlockRenderer
         }
     }
 
-    private static void PlayTone(ChannelBuf buf, string wave, int midi, int velocity, int start, int length, int rate)
+    private static void PlayTone(ChannelBuf buf, string wave, int midi, int velocity, int start, int length, int rate, long step)
     {
         if (buf.Collected is not null)
         {
-            buf.Collected.Add(new SequenceToneHit(wave, midi, velocity, start, length, rate));
+            buf.Collected.Add(new SequenceToneHit(wave, midi, velocity, start, length, rate, step));
             return;
         }
 
         uint inc = FixedAudio.Increment(midi, rate), phase = 0;
         int attack = Math.Max(1, rate * 4 / 1000), release = Math.Max(1, rate * 50 / 1000), total = length + release;
-        long amp = Math.Clamp(velocity, 1, 127) * 90L;
+        long amp = Math.Clamp(velocity, 1, 127) * step;
         for (int i = 0; i < total && start + i < buf.Length; i++)
         {
             phase += inc;

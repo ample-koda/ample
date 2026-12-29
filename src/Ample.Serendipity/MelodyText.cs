@@ -132,8 +132,9 @@ public static partial class MelodyText
 
     /// <summary>Reads a melody text (with or without its quotes).</summary>
     /// <param name="text">The text.</param>
+    /// <param name="ample">The version of the song: a lone | is a bar line without time from ample 4, a rest of one beat before.</param>
     /// <returns>The melody; a word that is not understood gives a <see cref="Melody.Problem"/>.</returns>
-    public static Melody ParseMelody(string? text)
+    public static Melody ParseMelody(string? text, int ample = AmpleVersions.Current)
     {
         string body = Unquote(text);
         List<MelodyNote> notes = [];
@@ -158,6 +159,16 @@ public static partial class MelodyText
             else if (SafeRegex.IsMatch(MarkWord(), word))
             {
                 marks.Add(new MelodyMark(at, word.ToLowerInvariant()));
+            }
+            else if (ClipShorthand.WordKind(word, ample < AmpleVersions.BarLineFrom) == ClipShorthand.MelodyWordKind.BarLine)
+            {
+                // a bar line takes no time (ample 4, the one reading is ClipShorthand.WordKind); the editor does not keep it when it writes the melody again
+            }
+            else if (word == "|")
+            {
+                // ample 3 and older: a rest of one beat, written back as r:1
+                at += 1;
+                trailing += 1;
             }
             else if (problem.Length == 0)
             {

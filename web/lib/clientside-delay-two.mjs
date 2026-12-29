@@ -6,6 +6,7 @@ import { serverDb } from './server-int.mjs';
 import { curvePerSample } from './curve-reader.mjs';
 import { readDelay, sectionsOfText, roundHalfEven, MAX_ECHO_MS, MAX_TAP_SPAN_MS } from './effect-sections.mjs';
 import { AmpleError } from './voice-synth-patch.mjs';
+import { delayTimeSamples, readsOldDelayTime } from './delay-time.mjs';
 import { syncedSeconds } from './voice-modulators.mjs';
 
 // Effects.DelayWithSections reads `sync` and the echo times with 4 beats a bar in every meter (SyncedSeconds(sync, bpm), ReadDelay without a meter), so "1 bar"
@@ -53,7 +54,7 @@ export async function delayWithSections(audio, params, signal, tempo, firstBar, 
     shared = roundHalfEven(Math.min(MAX_ECHO_MS, syncedSeconds(sync, bpm, ENGINE_DELAY_BEATS) * 1000) * rate / 1000);
   } else {
     timeCurve = isCurve(params.time) ? curvePerSample(params.time, samplesPerBar, rate, firstBar, length, 1, 2000) : null;
-    shared = roundHalfEven(clamp(hundredths(params.time ?? '250 ms', 25000), 100, 200000) * rate / 100000);
+    shared = delayTimeSamples(clamp(hundredths(params.time ?? '250 ms', 25000), 100, 200000), rate, readsOldDelayTime(params));
   }
   if (s.taps) {
     // the taps section: a fixed number of copies, no feedback (DelayTwo.Taps)

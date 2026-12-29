@@ -4,7 +4,7 @@ import { knobEdits, knobLanes } from '../../knob-take-writer.mjs';
 
 const synth = JSON.parse(readFileSync(new URL('../../../../spec/templates/synth.json', import.meta.url), 'utf8'));
 learnCurveTargets([synth]);
-const turnsOf = (turns) => turns.map(({ at, value, name = 'cutoff' }) => ({ block: 'pad', name, ms: at, value }));
+const turnsOf = (turns) => turns.map(({ at, value, name = 'cutoff', from = null }) => ({ block: 'pad', name, ms: at, value, from }));
 
 export default {
   // a turn at `at` is heard at beat at / 250 (240 beats a minute), growing over the laps

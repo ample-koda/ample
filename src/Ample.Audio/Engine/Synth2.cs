@@ -31,7 +31,7 @@ internal sealed partial class SynthRenderer
         SynthPatch patch = SynthPatchReader.Read(r.Block.Name, r.Block.Sections, r.Template.Sections, rate, gainDb, out SynthPatchReader.Files files, SampleMath.Of(r),
             allowFollow: r.Inputs.ContainsKey("key"));
         patch = patch with { Tuning = VoiceTuning.Load(r.ProjectRoot, r.Block.Name, patch.TuningFile, patch.TuningRoot) };
-        if (r.Span is not null) patch = patch with { Lfos = RenderClock.OnClock(patch.Lfos, r.Span) };
+        if (r.Span is not null) patch = patch with { Lfos = RenderClock.OnClock(patch.Lfos, r.Span, r.FreeOnSong) };
         (List<SynthNote> voices, Dictionary<int, List<(int Start, int End, int Pitch)>> slidePaths) = VoicesOf(
             r.Inputs.GetValueOrDefault("notes"), r.FirstBar, r.BarCount, r.SamplesPerBar, r.BeatsPerBarDecimal, rate, TieJoin.FramesOf(r), patch.StartNearest, patch.StartOffset,
             r.ExactSamplesPerBar);
@@ -46,7 +46,7 @@ internal sealed partial class SynthRenderer
             f.ResonanceCurve is null ? null : CurveReader.PerSample(f.ResonanceCurve, r.SamplesPerBar, rate, r.FirstBar, length, 0, 100)))];
         double[]? sidechain = r.Inputs.TryGetValue("key", out byte[]? key) ? KeySamples(key, length) : null;
         double bpm = rate * 60.0 * r.BeatsPerBar / r.SamplesPerBar;
-        return new Setup(patch, notes, tables, samples, operatorSamples, filterCurves, sidechain, bpm, (int)r.BaseBeats, (long)(r.FirstBar - 1) * r.SamplesPerBar,
+        return new Setup(patch, notes, tables, samples, operatorSamples, filterCurves, sidechain, bpm, (int)r.BaseBeats, r.FreeStart((long)(r.FirstBar - 1) * r.SamplesPerBar),
             CcLanes.Read(r.Inputs.GetValueOrDefault("notes"), r.FirstBar, r.SamplesPerBar, rate, length));
     }
 

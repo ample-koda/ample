@@ -27,7 +27,11 @@ internal sealed class MainWindowRig : IDisposable
     private readonly HashSet<Window> answered = [];
     private readonly Queue<(string Title, Action<Window> Act)> expected = new();
 
-    public MainWindowRig(bool sourceControl = true, bool history = true)
+    /// <summary>Initializes a new instance of the <see cref="MainWindowRig"/> class.</summary>
+    /// <param name="sourceControl">False: source control is off for the project.</param>
+    /// <param name="history">False: the project has no history yet.</param>
+    /// <param name="start">A test about the start: gets the rig before there is a window (<see cref="Set"/>, <see cref="Folder"/>) and gives the start; the window is not waited for.</param>
+    public MainWindowRig(bool sourceControl = true, bool history = true, Func<MainWindowRig, Startup.StartStage?>? start = null)
     {
         // the window hands its own functions to static hooks (the keys of the editors, the questions of the assistant): the tests after this one get theirs back
         hooks = [.. typeof(MainWindow).Assembly.GetTypes().Where(t => !t.ContainsGenericParameters && !t.Name.StartsWith('<'))   // not the caches of the compiler
@@ -35,6 +39,7 @@ internal sealed class MainWindowRig : IDisposable
             .Where(f => !f.IsInitOnly && !f.IsLiteral && typeof(Delegate).IsAssignableFrom(f.FieldType))
             .Select(f => (f, f.GetValue(null)))];
         string project = Path.Combine(folder, "project"), home = Path.Combine(folder, "home");
+        WpfThread.Step("make the project of the test");
         using (StudioSession made = Do(StudioSession.OpenAsync(project, global::Ample.Testing.RepoRoot.Folder)).WithSourceControl(home))
         {
             System.IO.File.WriteAllText(Path.Combine(project, "song.amplet"), One);
@@ -50,6 +55,7 @@ internal sealed class MainWindowRig : IDisposable
             if (!sourceControl) made.TurnOffSourceControl();
         }
 
+        WpfThread.Step("read the project before it opens");
         BeforeOpening = Contents();
         HistoryBefore = HistoryRows();
         Set("AMPLE_STUDIO_SETTINGS", Path.Combine(folder, "settings", "settings.json"));
@@ -58,7 +64,11 @@ internal sealed class MainWindowRig : IDisposable
         ringWas = Ample.Serendipity.Playback.FuseBranch.BackgroundMs;   // the window sets the start buffer of the settings for the whole process
         if (machineWas is Ample.Serendipity.MidiLive.WindowsMidiBackend) Ample.Serendipity.MidiLive.LiveMidi.Machine = new PortsFakes.Backend();   // no test asks this PC for its keyboards
         Ample.Serendipity.MidiLive.LiveMidi.OutputThreads = false;   // a test looks at once what was sent
-        Window = new MainWindow { ShowInTaskbar = false, ShowActivated = false };
+        Startup.StartStage? stage = start?.Invoke(this);
+        WpfThread.Step("make the main window");
+        Window = new MainWindow(stage) { ShowInTaskbar = false, ShowActivated = false };
+        stage?.Hide(Window);
+        WpfThread.Step("show the main window");
         Window.Show();
         // a question nobody expects would keep the check waiting: it is closed, and the check fails with its name
         questions = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(500) };
@@ -90,10 +100,15 @@ internal sealed class MainWindowRig : IDisposable
             }
         };
         questions.Start();
+        if (start is not null) return;
+        WpfThread.Step("wait for the song");
         WpfThread.PumpUntil(() => Window.OpenDocuments().OfType<SongDocument>().Any(), 0);
     }
 
     public MainWindow Window { get; }
+
+    /// <summary>Gets the folder of the test, with the project and the settings in it.</summary>
+    public string Folder => folder;
 
     /// <summary>Gets a hash of every file of the project before the window opened it (<see cref="Contents"/>).</summary>
     public IReadOnlyDictionary<string, string> BeforeOpening { get; }
@@ -166,9 +181,34 @@ internal sealed class MainWindowRig : IDisposable
     public static void Check(Action<MainWindowRig> body, bool sourceControl = true, bool history = true) => WpfThread.Run(() =>
     {
         SynchronizationContext.SetSynchronizationContext(new DispatcherSynchronizationContext());
-        using MainWindowRig rig = new(sourceControl, history);
-        body(rig);
+        new MainWindowRig(sourceControl, history).Run(body);
     });
+
+    /// <summary>Runs a check and ends the rig. A fault of the check comes first: what the end of the rig says after it is mostly a consequence.</summary>
+    /// <param name="body">The check.</param>
+    public void Run(Action<MainWindowRig> body)
+    {
+        try
+        {
+            WpfThread.Step("the check itself");
+            body(this);
+        }
+        catch (Exception first)
+        {
+            try
+            {
+                Dispose();
+            }
+            catch (Exception late) when (late is not OutOfMemoryException)
+            {
+                throw new AggregateException("The check failed (the first one), and so did the end of the rig.", first, late);
+            }
+
+            throw;
+        }
+
+        Dispose();
+    }
 
     /// <summary>Runs the message loop until the work is done.</summary>
     /// <param name="work">The work.</param>
@@ -197,6 +237,7 @@ internal sealed class MainWindowRig : IDisposable
     {
         try
         {
+            WpfThread.Step("close the main window");
             Window.LeaveLookOnly();
             foreach (IStudioDocument doc in Window.OpenDocuments()) doc.MarkSaved(doc.Text);   // no question about unsaved work
             Window.Takes.Stop();
@@ -205,6 +246,7 @@ internal sealed class MainWindowRig : IDisposable
         }
         finally
         {
+            WpfThread.Step("put back what the main window changed");
             questions.Stop();
             Ample.Serendipity.MidiLive.LiveMidi.Machine = machineWas;
             Ample.Serendipity.MidiLive.LiveMidi.OutputThreads = true;
@@ -221,9 +263,12 @@ internal sealed class MainWindowRig : IDisposable
         Assert.Empty(expected.Select(e => e.Title));   // a question that did not come is a finding too
     }
 
-    private void Set(string name, string value)
+    /// <summary>Sets an environment variable until the end of the check.</summary>
+    /// <param name="name">Its name.</param>
+    /// <param name="value">Its value.</param>
+    public void Set(string name, string value)
     {
-        environment[name] = Environment.GetEnvironmentVariable(name);
+        if (!environment.ContainsKey(name)) environment[name] = Environment.GetEnvironmentVariable(name);
         // test-pattern-ok: every class that uses this rig is in the collection of the Studio settings, which runs alone; the old value is put back in Dispose
         Environment.SetEnvironmentVariable(name, value);
     }

@@ -54,6 +54,35 @@ public static partial class SequenceEdits
         return changed ? WithBars(seq, pattern, channel, written, played, sixteenths) : seq;
     });
 
+    /// <summary>Sets how hard steps of a drum row sound. A step that is empty stays empty.</summary>
+    /// <param name="text">The sequence.</param>
+    /// <param name="pattern">The pattern.</param>
+    /// <param name="channel">The channel.</param>
+    /// <param name="cells">The steps: the bar of the pattern, the step in that bar, both from 0, and the strength 1 to 9.</param>
+    /// <param name="sixteenths">The sixteenths of a bar of the song.</param>
+    /// <returns>The result.</returns>
+    public static SongEditResult SetStrengths(
+        string text, string pattern, string channel, IReadOnlyList<(int Bar, int Step, int Strength)> cells, int sixteenths = 16) => Change(text, seq =>
+    {
+        ArgumentNullException.ThrowIfNull(cells);
+        if (cells.Any(c => c.Strength is < 1 or > 9)) return "The strength of a step is 1 to 9.";
+        if (Steps(seq, pattern, channel, sixteenths, out string[] written) is { } problem) return problem;
+        Dictionary<int, char[]> played = [];
+        bool changed = false;
+        foreach ((int bar, int step, int strength) in cells)
+        {
+            if (bar < 0 || bar >= written.Length) return NoBar;
+            if (!played.TryGetValue(bar, out char[]? steps)) played[bar] = steps = SequenceSteps.Played(written[bar], sixteenths).ToCharArray();
+            if (step < 0 || step >= steps.Length) return NoStep;
+            char drawn = (char)('0' + strength);
+            if (steps[step] == drawn || !SequenceSteps.IsHit(steps[step])) continue;
+            steps[step] = drawn;
+            changed = true;
+        }
+
+        return changed ? WithBars(seq, pattern, channel, written, played, sixteenths) : seq;
+    });
+
     /// <summary>Fills the whole row of a drum channel in a pattern: a hit every so many steps, counted from the first step of the pattern. What was in the row goes.</summary>
     /// <param name="text">The sequence.</param>
     /// <param name="pattern">The pattern.</param>

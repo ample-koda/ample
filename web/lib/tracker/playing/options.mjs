@@ -103,6 +103,10 @@ export function trackerPlayOptions(init = {}) {
     seed: 0,
     // 1/4 to 4: changes time and not pitch.
     tempoFactor: RationalK.One,
+    // Where the ticks of the steady clock (TempoFactor) really fall when the tempo of the song around it changes: [{ steady, frame }]; empty: nowhere else.
+    tempoMap: [],
+    // Whether the pitch goes along with tempoMap, as on a tape.
+    tempoMapMovesPitch: false,
     // 1/4 to 4: changes pitch and not time.
     pitchFactor: RationalK.One,
     // Per channel 0 (none) or lane 1 to 8; empty is no lanes.

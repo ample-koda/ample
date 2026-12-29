@@ -4,6 +4,7 @@ using System.Windows.Controls;
 using System.Windows.Media;
 using System.Windows.Shapes;
 using Ample.Language;
+using Ample.Serendipity.Controls;
 
 namespace Ample.Serendipity;
 
@@ -19,7 +20,12 @@ public sealed partial class SynthWindow
         if (!song.Spec.Templates.TryGetValue(type, out TemplateSpec? template) || InstrumentPanel.Of(template) is not { Count: > 0 } groups) return false;
         string Current(string name) => node.Parameters.LastOrDefault(p => p.Name == name)?.Value
             ?? (template.ParameterSpecs.TryGetValue(name, out TemplateParameterSpec? p) ? p.Default : string.Empty);
-        if (type == "synth") body.Children.Add(Sounds(Current));
+        if (type == "synth")
+        {
+            AddCompact(node, groups, Current);
+            return true;
+        }
+
         foreach ((string group, IReadOnlyList<TemplateParameterSpec> parameters) in groups)
         {
             WrapPanel row = new() { Margin = new Thickness(0, 4, 0, 8) };
@@ -47,10 +53,7 @@ public sealed partial class SynthWindow
         }
 
         Button hear = Act("Play this block", "Play only this block, as it is in the song", () => song.PlayBlockAlone(block));
-        StackPanel foot = new() { Orientation = Orientation.Horizontal, Children = { hear } };
-        if (SynthSectionEdits.Can(node)) foot.Children.Add(Act("Make it a synth with sections…",
-            "Gives this synth more oscillators and filters. It keeps about the same sound", () => AskForSections(node)));
-        body.Children.Add(foot);
+        body.Children.Add(new StackPanel { Orientation = Orientation.Horizontal, Children = { hear } });
         return true;
     }
 
@@ -80,9 +83,7 @@ public sealed partial class SynthWindow
             MinWidth = 150,
             ItemsSource = sounds.Select(s => s.Name).ToList(),
             SelectedItem = now,
-            Text = "Own sound",
-            ToolTip = now is null
-            ? "The values are none of the sounds of the list" : null
+            ToolTip = now is null ? "The values are none of the sounds of the list" : null,
         };
         AutomationProperties.SetName(list, "Sound");
         list.SelectionChanged += (_, _) =>
@@ -91,7 +92,16 @@ public sealed partial class SynthWindow
         };
         StackPanel row = new() { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 0, 8) };
         row.Children.Add(Act("‹", "Previous sound", () => Use(InstrumentPanel.Next(sounds, now, -1))));
-        row.Children.Add(list);
+        Grid shown = new() { Margin = new Thickness(0, 0, 6, 0), Children = { list } };
+        if (now is null)
+        {
+            // a list that is not typed in shows no text of its own, so the words lie over it
+            TextBlock own = new() { Text = "Own sound", Margin = new Thickness(9, 0, 24, 0), VerticalAlignment = VerticalAlignment.Center, IsHitTestVisible = false };
+            own.SetResourceReference(TextBlock.ForegroundProperty, "Text");
+            shown.Children.Add(own);
+        }
+
+        row.Children.Add(shown);
         row.Children.Add(Act("›", "Next sound", () => Use(InstrumentPanel.Next(sounds, now, 1))));
         Button keep = Act("Save as…", "Keeps these values as a sound of your own, on this computer and not in the song", () => { });
         keep.Click += (_, _) =>
@@ -106,6 +116,7 @@ public sealed partial class SynthWindow
             });
         };
         row.Children.Add(keep);
+        foreach (Button b in row.Children.OfType<Button>()) b.Margin = new Thickness(0, 0, 6, 0);   // as high as the list between them
         return row;
     }
 
@@ -118,7 +129,7 @@ public sealed partial class SynthWindow
             string unit = p.Unit ?? string.Empty;
             int decimals = EffectPanels.Decimals(type, name, unit, min, p.Step);
             OptionLimits limits = OptionLimits.Of(type, p);
-            Knob knob = new(label, Math.Clamp(number, min, max), min, max, unit, decimals, min > 0 && max / min >= 50) { ToolTip = p.Documentation };
+            Knob knob = new(label, Math.Clamp(number, min, max), min, max, unit, decimals, min > 0 && max / min >= 50) { ToolTip = p.Documentation, Tint = song.GroupColours.OfBlock(block) };
             AutomationProperties.SetName(knob, label);
             knob.Previewed += v => FuseChainHost.Preview(block, name, EffectPanels.ValidWritten(limits, v, decimals));
             knob.Committed += v => song.SetParameter(block, name, EffectPanels.ValidWritten(limits, v, decimals));
@@ -151,6 +162,17 @@ public sealed partial class SynthWindow
         string plain = value.Trim().Trim('"');
         if (p.Options is { Count: > 1 } options)
         {
+            if (name == "wave" && Shapes(options) is { } shapes)
+            {
+                int at = options.ToList().IndexOf(plain);
+                WaveSelectControl wave = new() { Shapes = shapes, Index = Math.Max(0, at), Accent = Own, ToolTip = p.Documentation, Opacity = at < 0 ? 0.45 : 1 };
+                AutomationProperties.SetName(wave, label);
+                wave.Changed += i => Dispatcher.BeginInvoke(new Action(() => song.SetParameter(block, name, options[i])));
+                SongLearn.For(song, block)?.Invoke(wave, name, (_, text) => wave.Index = Math.Max(0, options.ToList().IndexOf(text)));
+                cell.Children.Add(wave);
+                return cell;
+            }
+
             ComboBox choice = new() { ItemsSource = options, SelectedItem = plain, ToolTip = p.Documentation };
             AutomationProperties.SetName(choice, label);
             choice.SelectionChanged += (_, _) =>
@@ -220,14 +242,24 @@ public sealed partial class SynthWindow
     internal static double EnvelopeTime(double width) => Math.Round(Math.Pow(10, Math.Clamp((width - 4) / 80, 0, 1) * 4));
 
     // attack, decay, sustain and release as a line with three points to drag; null when one of them is no plain number
-    private Canvas? Envelope(Func<string, string> current)
+    private Border? Envelope(Func<string, string> current)
     {
         double? Of(string name, string unit) => CurveTargets.PlainNumber(current(name), unit);
         if (Of("attack", "ms") is not { } attack || Of("decay", "ms") is not { } decay || Of("sustain", string.Empty) is not { } sustain || Of("release", "ms") is not { } release) return null;
-        const double width = 330, height = 72, hold = 60;
-        Polyline line = new() { StrokeThickness = 2, StrokeLineJoin = PenLineJoin.Round };
-        line.SetResourceReference(Shape.StrokeProperty, "Accent");
-        Canvas canvas = new() { Width = width, Height = height, HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, 4, 0, 4), Children = { line } };
+        const double width = 330, height = 110, hold = 60;
+        Color own = Own;
+        Polyline line = new() { StrokeThickness = 2, StrokeLineJoin = PenLineJoin.Round, Stroke = StudioMaterials.Solid(own) };
+        Polygon under = new() { Fill = StudioMaterials.Solid(Color.FromArgb(0x30, own.R, own.G, own.B)), IsHitTestVisible = false };
+        Canvas canvas = new() { Width = width, Height = height };
+        Brush grid = StudioMaterials.Solid(Color.FromArgb(0x18, 0xFF, 0xFF, 0xFF));
+        for (int i = 0; i <= 4; i++)
+        {
+            double y = 4 + (i * (height - 8) / 4);
+            canvas.Children.Add(new Line { X1 = 0, X2 = width, Y1 = y, Y2 = y, Stroke = grid, StrokeThickness = 1, SnapsToDevicePixels = true, IsHitTestVisible = false });
+        }
+
+        canvas.Children.Add(under);
+        canvas.Children.Add(line);
         AutomationProperties.SetName(canvas, "Envelope");
         double a = 0, d = 0, s = 0;
         List<(Ellipse Dot, Func<Point> Place)> dots = [];
@@ -238,6 +270,7 @@ public sealed partial class SynthWindow
             d = a + EnvelopeWidth(decay);
             s = d + hold;
             line.Points = [new Point(0, height - 4), new Point(a, 4), new Point(d, level), new Point(s, level), new Point(s + EnvelopeWidth(release), height - 4)];
+            under.Points = line.Points.Clone();
             foreach ((Ellipse dot, Func<Point> place) in dots)
             {
                 Point at = place();
@@ -249,7 +282,7 @@ public sealed partial class SynthWindow
         void Handle(string tip, int index, Action<Point> move, Func<IReadOnlyList<(string Name, string Value)>> values)
         {
             Ellipse dot = new() { Width = 10, Height = 10, Cursor = System.Windows.Input.Cursors.SizeAll, ToolTip = tip };
-            dot.SetResourceReference(Shape.FillProperty, "Accent");
+            dot.Fill = StudioMaterials.Solid(own);
             bool moved = false;
             dot.MouseLeftButtonDown += (_, e) =>
             {
@@ -292,6 +325,14 @@ public sealed partial class SynthWindow
             () => [("decay", Ms(decay)), ("sustain", sustain.ToString("0", System.Globalization.CultureInfo.InvariantCulture))]);
         Handle("Release", 4, at => release = Within("release", EnvelopeTime(at.X - s)), () => [("release", Ms(release))]);
         Draw();
-        return canvas;
+        return new Border
+        {
+            Child = canvas,
+            Background = new SolidColorBrush(Color.FromRgb(0x0B, 0x08, 0x10)),
+            CornerRadius = new CornerRadius(4),
+            Padding = new Thickness(12, 6, 12, 6),
+            Margin = new Thickness(0, 0, 0, 10),
+            HorizontalAlignment = HorizontalAlignment.Left,
+        };
     }
 }

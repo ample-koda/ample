@@ -86,4 +86,41 @@
       </DataTrigger>
     </Style.Triggers>
   </Style>
+
+  <!-- the tabs of the panels in AMPLE Metal: a row of names under the panel, the one in front with a line in the colour of the theme -->
+  <Style x:Key="UnderTab" TargetType="{x:Type TabItem}">
+    <Setter Property="AutomationProperties.Name" Value="{Binding Title}" />
+    <Setter Property="Foreground" Value="{DynamicResource Muted}" />
+    <Setter Property="IsSelected" Value="{Binding IsSelected, Mode=TwoWay}" />
+    <Setter Property="ToolTip" Value="{Binding ToolTip}" />
+    <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+    <Setter Property="Template">
+      <Setter.Value>
+        <ControlTemplate TargetType="{x:Type TabItem}">
+          <Border x:Name="Bd" Height="25" Background="Transparent" BorderBrush="Transparent" BorderThickness="0,0,0,2" SnapsToDevicePixels="True">
+            <ContentPresenter x:Name="Content" Margin="9,0" VerticalAlignment="Center" ContentSource="Header" RecognizesAccessKey="True" />
+          </Border>
+          <ControlTemplate.Triggers>
+            <Trigger Property="IsMouseOver" Value="True">
+              <Setter Property="Foreground" Value="{DynamicResource Text}" />
+            </Trigger>
+            <Trigger Property="IsSelected" Value="True">
+              <Setter TargetName="Bd" Property="Background" Value="{DynamicResource Panel}" />
+              <Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource BarSeekLabel}" />
+              <Setter Property="Foreground" Value="{DynamicResource Text}" />
+            </Trigger>
+            <Trigger Property="IsKeyboardFocused" Value="True">
+              <Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource BarFocus}" />
+              <Setter TargetName="Bd" Property="Background" Value="{DynamicResource Hover}" />
+            </Trigger>
+          </ControlTemplate.Triggers>
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
+    <Style.Triggers>
+      <DataTrigger Binding="{Binding RelativeSource={RelativeSource Mode=FindAncestor, AncestorType={x:Type TabControl}}, Path=Items.Count}" Value="1">
+        <Setter Property="Visibility" Value="Collapsed" />
+      </DataTrigger>
+    </Style.Triggers>
+  </Style>
 </ResourceDictionary>

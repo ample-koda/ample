@@ -90,7 +90,7 @@ internal sealed record AiPolicy(
 
         try
         {
-            JsonObject o = JsonNode.Parse(text)?.AsObject() ?? throw new JsonException("the file does not hold a JSON object");
+            JsonObject o = StrictJson.Parse(text)?.AsObject() ?? throw new JsonException("the file does not hold a JSON object");
             List<string> wrong = [];
             bool Flag(string name, bool fallback)
             {

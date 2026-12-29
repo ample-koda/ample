@@ -126,7 +126,7 @@ internal sealed class RowRollWindow : Window
 
         StackPanel bar = new() { Orientation = Orientation.Horizontal, Children = { play, RollSnapButton.Make(PianoRollView.ChooseSnap), line } };
         DockPanel.SetDock(bar, Dock.Top);
-        Content = new DockPanel { Children = { bar, new Grid { Children = { View, prompt } } } };
+        Content = new DockPanel { Children = { bar, new Grid { Children = { RowScrollBar.Beside(View), prompt } } } };
         RollKeys.Wire(this, () => owner.SoundsOrBuilds, () => owner.TogglePattern(pattern), owner.StopPlaying);
         watch.Tick += (_, _) => Follow();
         PianoRollView.SnapChosen += View.UseSnap;

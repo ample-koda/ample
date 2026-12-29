@@ -111,9 +111,9 @@ public sealed class LookOnlyWindowTests
         Assert.True(rig.Window.LookOnly);
         Dictionary<string, bool> items = MenuItems(rig.Window).ToDictionary(i => i.Path, i => i.Item.IsEnabled);
         Assert.False(items["_File/_Save"]);
-        Assert.False(items["_Source Control/Check_point…"]);
-        Assert.True(items["_Source Control/E_xit preview"]);
-        Assert.True(items["_Source Control/_Compare two states"]);
+        Assert.False(items["_Project/Check_point…"]);
+        Assert.True(items["_Project/E_xit preview"]);
+        Assert.True(items["_Project/_Compare two states"]);
         rig.Window.Run("exit-preview");
         Assert.False(rig.Window.LookOnly);
         Assert.Equal(Edited, rig.Song.Text);
@@ -185,6 +185,6 @@ public sealed class LookOnlyWindowTests
     private static List<string> MenuStates(MainWindow window) => [.. MenuItems(window).Select(i => $"{i.Path} {i.Item.IsEnabled}")];
 
     private static IEnumerable<(string Path, MenuItem Item)> MenuItems(MainWindow window) =>
-        window.MainMenu.Items.OfType<MenuItem>().SelectMany(top => top.Items.OfType<MenuItem>().Where(i => i.Header is string).Select(i => ($"{top.Header}/{i.Header}", i)))
+        window.MainMenu.Items.OfType<MenuItem>().SelectMany(top => MainWindow.ItemsUnder(top).Where(i => i.Header is string).Select(i => ($"{top.Header}/{i.Header}", i)))
             .DistinctBy(i => i.Item1);
 }

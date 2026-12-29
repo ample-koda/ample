@@ -7,7 +7,7 @@ using Ample.Language;
 namespace Ample.Serendipity;
 
 /// <summary>
-/// File > Import MIDI and a .mid dropped on the board (owner, 2026-11-27): the file is read (size-capped, bounded parser), the tracks are shown with check boxes,
+/// File > Import > MIDI and a .mid dropped on the board (owner, 2026-11-27): the file is read (size-capped, bounded parser), the tracks are shown with check boxes,
 /// a file from outside is copied into the project only after Import (the person chooses the folder), and the song gets its midi blocks as one change.
 /// </summary>
 public sealed partial class SongDocument

@@ -77,7 +77,7 @@ test('a count-in of a bar, and a take that is put on another grid in the review'
   const review = dock.locator('.mls-review');
   await expect(review.locator('.mls-review-info')).toContainText('1 note');
   await expect(review.getByLabel('Strength (%)')).toHaveValue('100');
-  await review.getByLabel('Quantize').selectOption({ label: 'Off' });
+  await expect(review.getByLabel('Quantize')).toHaveValue('0');   // as played until a grid is chosen
   await expect(review.getByLabel('Strength (%)')).toBeHidden();
   await review.getByLabel('Quantize').selectOption({ label: '1/4' });
   await review.getByLabel('Swing (%)').fill('90');
@@ -194,12 +194,15 @@ test('a take outlives the dock and the page, and keeping it again replaces its c
   await page.locator('#menu').getByText(/Not in a song yet/).click();
   await dock.getByRole('button', { name: 'Keep as new clip' }).click();
   await expect.poll(async () => (await nodes(page)).some((n) => n.id === 'played-notes'), { timeout: 10000 }).toBe(true);
+  await expect(dock.getByText(/^Kept in played-notes\./)).toBeVisible();   // the clip is there before Keep has ended
   await dock.getByRole('button', { name: 'Takes (1)' }).click();
   await page.locator('#menu').getByText(/Kept in played-notes/).click();
   await expect(dock.getByText('Keep replaces what this take wrote before.')).toBeVisible();
   await dock.locator('.mls-review').getByLabel('Quantize').selectOption({ label: '1/4' });
   await dock.getByRole('button', { name: 'Keep', exact: true }).click();
-  await expect.poll(async () => (await nodes(page)).find((n) => n.id === 'played-notes')?.params.notes ?? '', { timeout: 10000 }).toMatch(/^"?1:0:1:60:100/);
+  // how long the key was down depends on the machine
+  const notes = async () => (await nodes(page)).find((n) => n.id === 'played-notes')?.params.notes ?? '';
+  await expect.poll(notes, { timeout: 10000 }).toMatch(/^"?1:0:\d+:60:100/);
   expect((await nodes(page)).filter((n) => n.id.startsWith('played-notes'))).toHaveLength(1);
 });
 

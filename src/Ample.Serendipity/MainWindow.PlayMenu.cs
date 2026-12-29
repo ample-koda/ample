@@ -9,6 +9,12 @@ namespace Ample.Serendipity;
 /// <summary>The Play menu: the play controls of the toolbar again, with the keys of the active profile. The menu holds no state: it reads the toolbar when it opens and after each click.</summary>
 public partial class MainWindow
 {
+    // a menu line that does what its key does
+    private void RunMenuClick(object sender, RoutedEventArgs e)
+    {
+        if (sender is MenuItem { Tag: string tag } && tag.StartsWith("keys:", StringComparison.Ordinal)) Run(tag["keys:".Length..]);
+    }
+
     private void PlayMenuOpened(object sender, RoutedEventArgs e)
     {
         if (ReferenceEquals(e.OriginalSource, PlayMenu)) SyncPlayMenu();
@@ -26,13 +32,17 @@ public partial class MainWindow
         PlayRecordItem.IsEnabled = RecordButton.IsEnabled;
         PlayRecordItem.ToolTip = RecordButton.ToolTip;
         PlayMetronomeItem.IsChecked = settings.Midi.Take.Metronome;
+        PlayCountInItem.IsChecked = LiveAdapter.HasCountIn;
+        PlayPatternItem.IsChecked = playsPattern;
+        PlayPatternItem.IsEnabled = ActiveSong is not null;
         PlayKnobMovesItem.IsChecked = settings.Midi.Take.KnobMoves;
         bool own = pluginsOnKeys?.IsOwn() == true;
         PluginsOnKeysMenu.IsEnabled = PluginsOnKeysCan;
         PluginsOnKeysMenu.ToolTip = PluginsOnKeysCan ? "A choice of this project" : NoProjectForPlugins;
         (PluginsSharedItem.IsChecked, PluginsOwnItem.IsChecked) = (PluginsOnKeysCan && !own, PluginsOnKeysCan && own);
-        foreach (MenuItem item in PlayMenu.Items.OfType<MenuItem>())
+        foreach (MenuItem item in ItemsUnder(PlayMenu))
         {
+            if (item.Tag is string tag && tag.StartsWith("click:", StringComparison.Ordinal)) item.IsChecked = settings.Playback.ClickDb == ClickLevelOf(tag);
             if (ToggleOf(item) is { } toggle) item.IsChecked = toggle.IsChecked == true;
         }
     }
@@ -79,7 +89,7 @@ public partial class MainWindow
         Say(own ? "Plugins on the keys: own copy." : "Plugins on the keys: shared with the song.");
     }
 
-    private ToggleButton? ToggleOf(MenuItem item) =>
+    private ToggleButton? ToggleOf(MenuItem item) => ReferenceEquals(item, PlayRecordItem) ? RecordButton :   // its tag names its keys
         item.Tag is string tag && tag.StartsWith("toggle:", StringComparison.Ordinal) ? FindName(tag[7..]) as ToggleButton : null;
 
     private void PlayPauseMenuClick(object sender, RoutedEventArgs e) => Run("play-pause");
@@ -122,5 +132,6 @@ public partial class MainWindow
         else if (ReferenceEquals(toggle, RecordButton)) RecordClick(toggle, e);
         else if (ReferenceEquals(toggle, LoopToggle) || ReferenceEquals(toggle, LiveToggle)) PlaybackToggleClick(toggle, e);
         SyncPlayMenu();   // a handler may refuse (no Fuse playback for Rec): the menu shows what holds
+        PlayWaveItem.IsChecked = WaveToggle.IsChecked == true;   // in the View menu
     }
 }

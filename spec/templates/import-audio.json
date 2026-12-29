@@ -94,6 +94,36 @@
       "doc": "On repeats the chosen stretch until the block ends."
     },
     {
+      "name": "placements",
+      "type": "text",
+      "default": "continue",
+      "kind": "choice",
+      "options": [
+        "continue",
+        "restart"
+      ],
+      "doc": "What a second placement of the block does (at 1 for 4, 9 for 4). continue: the file goes on, so bar 9 plays what comes 8 bars after its start, and nothing when the file is over. restart: the file begins again at every placement, with its offset and its loop; two that overlap flow into each other with crossfade_curve."
+    },
+    {
+      "name": "tail-bars",
+      "type": "number",
+      "default": 0,
+      "min": 0,
+      "max": 1000,
+      "doc": "How many bars the file sounds on after the last placement of the block, into the tail of the master (master: tail on). They do not make the song longer. AMPLE writes it in a Derived package, for a baked reverb that rings past the last bar. 0: the block stops where its placement ends."
+    },
+    {
+      "name": "file-start",
+      "type": "text",
+      "default": "exact",
+      "kind": "choice",
+      "options": [
+        "exact",
+        "ample-legacy-v0.3.2"
+      ],
+      "doc": "Where a WAV of 24 bits or more begins. exact: at the first written placement, after the offset (the default from ample 4). ample-legacy-v0.3.2: the other way, as ample 3 played it (offset 1 s cut the first second off the file). A 16-bit file and a loop play the same either way."
+    },
+    {
       "name": "loop_start",
       "type": "text",
       "default": "",
@@ -137,7 +167,7 @@
         "cosine",
         "log"
       ],
-      "doc": "The shape of the blend: equal-power keeps the level for unrelated material such as rain (default); linear for related material; cosine is an S-curve; log keeps both sides loud through most of the overlap."
+      "doc": "The shape of the blend, in a loop and between two placements that overlap: equal-power keeps the level for unrelated material such as rain (default); linear for related material; cosine is an S-curve; log keeps both sides loud through most of the overlap."
     },
     {
       "name": "fingerprint",

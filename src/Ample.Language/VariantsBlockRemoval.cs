@@ -11,12 +11,12 @@ public sealed record VariantsLinkReport(string File, int Line, string Text);
 /// <summary>
 /// The step that deletes the <c>variants</c> block (owner, 2026-12-17, plan/open-followups.md V1). The block builds nothing, so a song plays the same
 /// without it once what read its <c>pick</c> reads what fed the block.
-/// NOT REGISTERED until ample 4 exists: it is not in <see cref="AmpleVersions.Steps"/> and nothing calls it. When ample 4 is added, the step from 3
-/// to 4 calls it, and the check of the migration (the same reading before and after) must accept the removed blocks.
+/// It is no step of <see cref="AmpleVersions.Steps"/> (a step changes one block and removes none): every migration from before ample 4 calls it before the steps
+/// (<see cref="AmpleMigration"/>), which refuses the song when a link is left that nothing feeds.
 /// </summary>
 public static class VariantsBlockRemoval
 {
-    private static readonly Regex Header = new(@"^[ \t]*variants[ \t]+(?<name>[^\s{]+)[^{#]*\{", RegexOptions.CultureInvariant, TimeSpan.FromSeconds(2));
+    private static readonly Regex Header = new(@"^[ \t]*variants[ \t]+(?<name>""[^""]*""|[^\s{]+)[^{#]*\{", RegexOptions.CultureInvariant, TimeSpan.FromSeconds(2));
 
     private static readonly Regex Input = new(@"^\s*from\s+(?<source>[^>#]+?)\s*->\s*block\s*(?:#.*)?$", RegexOptions.CultureInvariant, TimeSpan.FromSeconds(2));
 
@@ -35,7 +35,9 @@ public static class VariantsBlockRemoval
         bool changed = false;
         while (true)
         {
-            int start = lines.FindIndex(l => Header.IsMatch(l));
+            // a header inside a block comment is text
+            string[] code = Comments.BlankBlocks(string.Join('\n', lines), out _).Split('\n');
+            int start = Array.FindIndex(code, l => Header.IsMatch(l));
             if (start < 0) break;
             string name = Header.Match(lines[start]).Groups["name"].Value;
             int end = EndOf(lines, start);

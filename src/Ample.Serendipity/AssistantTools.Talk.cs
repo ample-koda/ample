@@ -32,7 +32,7 @@ public sealed partial class AssistantTools
 
         return tool switch
         {
-            "ample_thinking" => ("info", Arg("thinking")),
+            "ample_thinking" => ("thinking", Arg("thinking")),
             "ample_answer" => ("assistant", string.Join("\n", new[] { Arg("title"), Arg("answer"), Arg("details") }.Where(t => t.Length > 0))),
             "ample_skip_build" => ("info", "Build not run: " + Arg("reason")),
             _ => null,

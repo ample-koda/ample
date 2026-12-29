@@ -38,36 +38,33 @@ public enum CardBuildKind
 public sealed record CardBuildState(CardBuildKind Kind, double Fraction, string Text, string? Tip = null);
 
 /// <summary>
-/// The build states of the blocks of one song, the native twin of <c>statOf</c> of the web canvas: what the engine reports while a build runs (queued, running and how far,
-/// <see cref="Ample.Engine.Engine.BuildOptions.Detail"/>), and the result of each block when it ends (rendered, cached, failed, ...). The engine reports from its own threads, so
-/// the reports are kept in a thread-safe way; the window reads a snapshot when it draws. A build of one block (<c>only</c>) touches only that block and what it needs.
+/// The states of one build of a song: what the engine reports while it runs (queued, running and how far, <see cref="Ample.Engine.Engine.BuildOptions.Detail"/>),
+/// and the result of each block when it ends. Every build writes in its own one (<see cref="BlockBuildStates.Start"/>), so a build that a newer one overtook
+/// changes nothing on the cards, however late it reports or ends. The engine reports from its own threads.
 /// </summary>
-public sealed class BlockBuildStates
+public sealed class BlockBuildRun
 {
-    private readonly ConcurrentDictionary<string, (string State, double Fraction)> live = new(StringComparer.Ordinal);
-    private readonly ConcurrentDictionary<string, (string Status, string? Message)> results = new(StringComparer.Ordinal);
-    private readonly ConcurrentDictionary<string, byte> fileChanged = new(StringComparer.Ordinal);   // H9: blocks whose file changed after their build
-    private volatile bool running;
-    private string builtText = string.Empty;
-    private long version;
+    private readonly BlockBuildStates owner;
+    private volatile bool running = true;
 
-    /// <summary>Gets a number that changes with every report, so the window redraws only when something changed.</summary>
-    public long Version => Interlocked.Read(ref version);
+    internal BlockBuildRun(BlockBuildStates owner, string text)
+    {
+        this.owner = owner;
+        Text = text;
+    }
 
-    /// <summary>Gets whether a build runs.</summary>
+    /// <summary>Gets the text that is built.</summary>
+    public string Text { get; }
+
+    /// <summary>Gets whether this build runs.</summary>
     public bool Running => running;
 
-    /// <summary>A build of this text starts: what is known of an older build goes.</summary>
-    /// <param name="text">The text that is built.</param>
-    public void Start(string text)
-    {
-        live.Clear();
-        results.Clear();
-        fileChanged.Clear();
-        builtText = text ?? string.Empty;
-        running = true;
-        Interlocked.Increment(ref version);
-    }
+    internal ConcurrentDictionary<string, (string State, double Fraction)> Live { get; } = new(StringComparer.Ordinal);
+
+    internal ConcurrentDictionary<string, (string Status, string? Message)> Results { get; } = new(StringComparer.Ordinal);
+
+    // H9: blocks whose file changed after their build
+    internal ConcurrentDictionary<string, byte> FileChanged { get; } = new(StringComparer.Ordinal);
 
     /// <summary>The engine says how far a block is (any thread).</summary>
     /// <param name="block">The block.</param>
@@ -75,8 +72,8 @@ public sealed class BlockBuildStates
     /// <param name="fraction">0 to 1.</param>
     public void Report(string block, string state, double fraction)
     {
-        live[block] = (state, Math.Clamp(double.IsFinite(fraction) ? fraction : 0, 0, 1));
-        Interlocked.Increment(ref version);
+        Live[block] = (state, Math.Clamp(double.IsFinite(fraction) ? fraction : 0, 0, 1));
+        owner.Told();
     }
 
     /// <summary>The engine says a block is done, with its status (any thread).</summary>
@@ -85,18 +82,9 @@ public sealed class BlockBuildStates
     /// <param name="message">The message of the engine, or null.</param>
     public void Finish(string block, string status, string? message = null)
     {
-        live.TryRemove(block, out _);
-        results[block] = (status, message ?? (results.TryGetValue(block, out var known) ? known.Message : null));
-        Interlocked.Increment(ref version);
-    }
-
-    /// <summary>A file that some blocks read changed on the disk (H9): those blocks show "out of date" until the next build; the others keep their state.</summary>
-    /// <param name="blocks">The blocks (<see cref="StaleReaders.Of"/>).</param>
-    public void MarkFileChanged(IEnumerable<string> blocks)
-    {
-        ArgumentNullException.ThrowIfNull(blocks);
-        foreach (string block in blocks) fileChanged[block] = 0;
-        Interlocked.Increment(ref version);
+        Live.TryRemove(block, out _);
+        Results[block] = (status, message ?? (Results.TryGetValue(block, out var known) ? known.Message : null));
+        owner.Told();
     }
 
     /// <summary>The build ended (or stopped): the result of every block, when known.</summary>
@@ -105,13 +93,60 @@ public sealed class BlockBuildStates
     {
         if (blocks is not null)
         {
-            foreach ((string block, string status, string? message) in blocks) results[block] = (status, message);
+            foreach ((string block, string status, string? message) in blocks) Results[block] = (status, message);
         }
 
-        live.Clear();
+        Live.Clear();
         running = false;
-        Interlocked.Increment(ref version);
+        owner.Told();
     }
+}
+
+/// <summary>
+/// The build states of the blocks of one song, the native twin of <c>statOf</c> of the web canvas: those of the build that started last. The window reads a
+/// snapshot when it draws. A build of one block (<c>only</c>) touches only that block and what it needs.
+/// </summary>
+public sealed class BlockBuildStates
+{
+    private BlockBuildRun? current;
+    private long version;
+
+    /// <summary>Gets a number that changes with every report, so the window redraws only when something changed.</summary>
+    public long Version => Interlocked.Read(ref version);
+
+    /// <summary>Gets whether the build that started last runs.</summary>
+    public bool Running => Volatile.Read(ref current) is { Running: true };
+
+    /// <summary>A build of this text starts: what is known of an older build goes.</summary>
+    /// <param name="text">The text that is built.</param>
+    /// <returns>The build: its reports and its end go there.</returns>
+    public BlockBuildRun Start(string text)
+    {
+        BlockBuildRun run = new(this, text ?? string.Empty);
+        Volatile.Write(ref current, run);
+        Told();
+        return run;
+    }
+
+    /// <summary>Whether a build is the one the cards show: no other one started after it.</summary>
+    /// <param name="run">The build.</param>
+    /// <returns>True when it is.</returns>
+    public bool Shows(BlockBuildRun run) => ReferenceEquals(Volatile.Read(ref current), run);
+
+    /// <summary>A file that some blocks read changed on the disk (H9): those blocks show "out of date" until the next build; the others keep their state.</summary>
+    /// <param name="blocks">The blocks (<see cref="StaleReaders.Of"/>).</param>
+    public void MarkFileChanged(IEnumerable<string> blocks)
+    {
+        ArgumentNullException.ThrowIfNull(blocks);
+        if (Volatile.Read(ref current) is { } run)
+        {
+            foreach (string block in blocks) run.FileChanged[block] = 0;
+        }
+
+        Told();
+    }
+
+    internal void Told() => Interlocked.Increment(ref version);
 
     /// <summary>The states of the cards of some blocks, with one comparison of the text for all of them (the board draws from this snapshot).</summary>
     /// <param name="blocks">The blocks.</param>
@@ -120,11 +155,12 @@ public sealed class BlockBuildStates
     public Dictionary<string, CardBuildState> Snapshot(IEnumerable<string> blocks, string currentText)
     {
         ArgumentNullException.ThrowIfNull(blocks);
-        bool changed = !string.Equals(builtText, currentText ?? string.Empty, StringComparison.Ordinal);
+        if (Volatile.Read(ref current) is not { } run) return [];
+        bool changed = !string.Equals(run.Text, currentText ?? string.Empty, StringComparison.Ordinal);
         Dictionary<string, CardBuildState> shown = new(StringComparer.Ordinal);
         foreach (string block in blocks)
         {
-            CardBuildState state = StateOf(block, changed);
+            CardBuildState state = StateOf(run, block, changed);
             if (state.Kind != CardBuildKind.None) shown[block] = state;
         }
 
@@ -135,18 +171,21 @@ public sealed class BlockBuildStates
     /// <param name="block">The block.</param>
     /// <param name="currentText">The text of the song now (a result of another text is stale).</param>
     /// <returns>The state.</returns>
-    public CardBuildState StateOf(string block, string currentText) => StateOf(block, !string.Equals(builtText, currentText ?? string.Empty, StringComparison.Ordinal));
+    public CardBuildState StateOf(string block, string currentText) => Volatile.Read(ref current) is { } run
+        ? StateOf(run, block, !string.Equals(run.Text, currentText ?? string.Empty, StringComparison.Ordinal))
+        : new CardBuildState(CardBuildKind.None, 0, string.Empty);
 
-    private CardBuildState StateOf(string block, bool textChanged)
+    private static CardBuildState StateOf(BlockBuildRun run, string block, bool textChanged)
     {
-        if (running && live.TryGetValue(block, out var now))
+        bool running = run.Running;
+        if (running && run.Live.TryGetValue(block, out var now))
         {
             return now.State == "running"
                 ? new CardBuildState(CardBuildKind.Running, now.Fraction, now.Fraction > 0 ? $"building {Math.Round(now.Fraction * 100)}%" : "building")
                 : new CardBuildState(CardBuildKind.Waiting, 0, "waiting");
         }
 
-        if (!results.TryGetValue(block, out var done)) return new CardBuildState(CardBuildKind.None, 0, string.Empty);
+        if (!run.Results.TryGetValue(block, out var done)) return new CardBuildState(CardBuildKind.None, 0, string.Empty);
         CardBuildState state = done.Status switch
         {
             "rendered" => new CardBuildState(CardBuildKind.Done, 1, "rendered", done.Message),
@@ -158,7 +197,7 @@ public sealed class BlockBuildStates
         };
         bool changed = !running && textChanged;
         if (changed && state.Kind is CardBuildKind.Done or CardBuildKind.Cached) return state with { Kind = CardBuildKind.Stale, Text = "out of date" };
-        bool fileNewer = !running && fileChanged.ContainsKey(block);
+        bool fileNewer = !running && run.FileChanged.ContainsKey(block);
         return fileNewer && state.Kind is CardBuildKind.Done or CardBuildKind.Cached
             ? state with { Kind = CardBuildKind.Stale, Text = "out of date", Tip = "A file it reads changed since this build." }
             : state;

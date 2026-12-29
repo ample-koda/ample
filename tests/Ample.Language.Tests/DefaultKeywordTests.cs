@@ -81,7 +81,8 @@ public sealed class DefaultKeywordTests
 /// <summary>From ample 2, <c>default</c> names no block and no section (AMP1141); migrating renames it with every line that reads it.</summary>
 public sealed class DefaultNameTests
 {
-    private const string Wired = "drums default at 1 for 4 {\n  kit 808\n}\nreverb r {\n  from default.audio -> audio\n}\n"
+    // with a seed of its own: without one the name is what the drums draw from, and the migration refuses the rename (AmpleMigrationReviewTests)
+    private const string Wired = "drums default at 1 for 4 {\n  kit 808\n  seed 5\n}\nreverb r {\n  from default.audio -> audio\n}\n"
         + "master master {\n  from r.audio -> audio\n}\nlayout default 10 20\n";
 
     private const string Song1 = "composition \"x\" { ample 1  tempo 100  master-seed 1 }\n";

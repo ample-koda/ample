@@ -43,8 +43,10 @@ public sealed class MidiShotTests
                 Devices(dir, theme, "devices-gone", 4, 900, "Old Agjpqy ÉÅ");
                 Pads(dir, theme);
                 Monitor(dir, theme);
-                AudioSetupWindow latency = new(new AudioSetupHost(new StudioSettings(), () => { }, StudioAudioOutput.ForTests()));
-                Save(latency, dir, theme, "audio-setup", 620, null);
+                foreach (PathPart part in Enum.GetValues<PathPart>()) AudioSetup(dir, theme, part, 604);
+                AudioSetup(dir, theme, PathPart.Buffer, 464);
+                AudioSetup(dir, theme, PathPart.Buffer, 464, plays: true);
+                AudioSetup(dir, theme, PathPart.RoundTrip, 604, plays: true);
                 Controllers(dir, theme);
                 Keyboard(dir, theme);
                 Perform(dir, theme);
@@ -55,6 +57,40 @@ public sealed class MidiShotTests
             KnobLearn.Use(null);
         }
     });
+#endif
+
+#if EXPERIMENTAL
+    // the chosen output is gone: a step with a warning beside the open one
+    private static void AudioSetup(string dir, string theme, PathPart part, double width, bool plays = false)
+    {
+        using StudioAudioOutput output = StudioAudioOutput.ForTests();
+        StudioSettings settings = new();
+        settings.Playback.OutputDeviceId = "gone";
+        SynchronizationContext.SetSynchronizationContext(new System.Windows.Threading.DispatcherSynchronizationContext());   // the list comes back to this thread
+        if (plays)
+        {
+            AudioMix mix = new(48000, 2);
+            output.AttachForTests(mix);
+            mix.Add(new Still());
+            output.BeginLive();
+            settings.Playback.LastLoopback = new LoopbackNote { RoundTripMs = 114.24, Mode = "small", DeviceId = "a", BufferMs = 3 };
+        }
+
+        AudioSetupWindow window = new(new AudioSetupHost(settings, () => { }, output) { Devices = () => [("a", Probe)], Rate = () => 48000, Master = () => "a" });
+        Task listed = window.ListDevicesAsync();
+        WpfThread.PumpUntil(() => listed.IsCompleted, leastMs: 0);
+        listed.GetAwaiter().GetResult();
+        window.ShowStep(part);
+        Save(window, dir, theme, $"audio-setup-{part}-{width}{(plays ? "-plays" : string.Empty)}".ToLowerInvariant(), width, null);
+        if (plays) output.EndLive();
+    }
+
+    private sealed class Still : IAudioVoice
+    {
+        public string Name => "still";
+
+        public bool Render(Span<float> interleaved, int frames) => true;
+    }
 #endif
 
     private static Backend Machine(int ports)
@@ -207,7 +243,7 @@ public sealed class MidiShotTests
             doc.Close();
         }
 
-        Directory.Delete(folder, true);
+        TestFolders.DeleteWhenFree(folder);
     }
 
 #if EXPERIMENTAL

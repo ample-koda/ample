@@ -45,7 +45,7 @@ public sealed class RealAssistantTests : IDisposable
         Report(said + "\n----\n" + song + "\n----\nclips: " + string.Join(", ", (task.Clips ?? []).Select(c => c.Label)));
         Assert.True(task.Status == "ready", said);
         Assert.NotEmpty(song);
-        await backend.AcceptAsync(task.Id, null, default);
+        await backend.AcceptAsync(task.Id, task.Changes, default);
         using StudioSession session = await StudioSession.OpenAsync(project, StudioSession.FindAmpleRoot());
         BuildOutcome built = await session.BuildAsync(Path.Combine(project, "beat.amplet"), song);
         Assert.True(built.Audio is not null, built.Message);

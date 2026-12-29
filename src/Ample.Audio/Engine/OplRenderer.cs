@@ -17,6 +17,9 @@ internal sealed class OplRenderer : IBlockRenderer
     /// <summary>The block type, in one place.</summary>
     public const string Type = "opl";
 
+    /// <summary>What the chip's sound is multiplied by at gain 0 dB: a note of the chip is about 20 dB softer than one of the other instruments.</summary>
+    internal const double Level = 10;
+
     /// <summary>The largest instrument file that is read; a real one has at most a few hundred bytes.</summary>
     private const int MaxFileBytes = 64 * 1024;
 
@@ -93,7 +96,7 @@ internal sealed class OplRenderer : IBlockRenderer
             .. voices.Select((n, i) => new OplNote(n.Start, n.Held, n.Pitch, n.Velocity, n.Pan, n.Fine, n.Gain, paths.GetValueOrDefault(i), n.Curves?.Pitch)),
         ];
         double bpm = r.SampleRate * 60.0 * r.BeatsPerBar / r.SamplesPerBar;
-        double gain = DeterministicMath.Exp10(Math.Clamp(MdaPianoRenderer.Number(Text("gain"), 0), -36, 24) / 20) * 32768;
+        double gain = DeterministicMath.Exp10(Math.Clamp(MdaPianoRenderer.Number(Text("gain"), 0), -36, 24) / 20) * 32768 * Level;
         return (new OplEngine(sound, tuning, notes, r.SampleRate, bpm, length), gain);
     }
 

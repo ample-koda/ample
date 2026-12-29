@@ -257,6 +257,8 @@ public sealed class SynthTwoTwinTests
                 handed.Set();
             }
         };
+        // the thread of the process may have made every voice between the start of the twin and the line above: from the beginning again there is one to make
+        twin.Restart();
         Thread ahead = new(twin.PrepareAhead) { IsBackground = true };
         ahead.Start();
         Assert.True(held.Wait(TimeSpan.FromMinutes(1)), "no voice was made ahead");

@@ -34,8 +34,8 @@ public sealed record AudioSetupHost(StudioSettings Settings, Action Apply, Studi
 }
 
 /// <summary>
-/// The audio output of the Studio (the design contract of M25, section 8): device, mode, buffer, what a note costs from key to sound with how each number is known,
-/// dropouts, the way back after a fallback, and the guided measurement with a cable.
+/// The audio output of the Studio (the design contract of M25, section 8), as the way from a key to the sound: effects, buffer, output, each with what it costs and how
+/// that is known, and under them the settings of the chosen step. The round trip, measured with a cable, stands beside them: it is no part of the total.
 /// </summary>
 public sealed class AudioSetupWindow : Window
 {
@@ -44,15 +44,22 @@ public sealed class AudioSetupWindow : Window
     private readonly AudioSetupHost host;
     private readonly ComboBox device = new() { MinWidth = 240, MaxWidth = 420 };
     private readonly SegmentedChoice mode;
-    private readonly ComboBox buffer = new() { MinWidth = 96 };
+    private readonly SegmentedChoice buffer;
+    private readonly TextBlock bufferNormal = NeonParts.Label("Normal mode has buffers of 40 ms", "Muted");
     private const string RateUnknown = "Of the device, known while it plays";
     private readonly TextBlock rate = NeonParts.Label(RateUnknown);
     private readonly SegmentedChoice effects;
+    private readonly SegmentedChoice pluginDelay;
     private readonly ComboBox cue = new() { MinWidth = 240, MaxWidth = 420 };
     private readonly ComboBox input = new() { MinWidth = 240, MaxWidth = 420 };
     private readonly InlineMessage deviceSays = new(), cueSays = new(), modeSays = new(), guideSays = new(), done = new();
-    private readonly TextBlock play = NeonParts.Label("Play a key to see the numbers.", "Muted", 11);
-    private readonly Grid table = new() { Margin = new Thickness(0, 0, 0, 4) };
+    private readonly TextBlock title = NeonParts.Label(string.Empty, "Text", 18, bold: true), about = NeonParts.Label(string.Empty, "Muted", 11);
+    private readonly SegmentedChoice presets = new("Settings in one go", [.. Presets.Select(p => new Segment(p.Name, p.Tip))], -1);
+    private readonly SignalPath path = new(PathPart.Buffer);
+    private readonly ShareBar share = new() { Margin = new Thickness(0, 6, 0, 0) };
+    private readonly StackPanel[] details = [new(), new(), new(), new()];   // by PathPart
+    private readonly TextBlock modeText = NeonParts.Label(string.Empty, "Muted", 11);
+    private readonly TextBlock effectsNow = NeonParts.Label(string.Empty), bufferNow = NeonParts.Label(string.Empty), outputNow = NeonParts.Label(string.Empty);
     private readonly TextBlock dropouts = NeonParts.Label(string.Empty);
     private readonly TextBlock last = NeonParts.Label(string.Empty, "Muted", 11);
     private readonly TextBlock waiting = NeonParts.Label("-");
@@ -66,10 +73,11 @@ public sealed class AudioSetupWindow : Window
     private FieldRow? inputRow;
     private readonly DispatcherTimer refresh = new() { Interval = TimeSpan.FromMilliseconds(500) };
     private readonly SettingItem deviceItem = Row("Output device");
-    private readonly SettingItem? cueItem;   // null in a Studio without Perform: its settings have no such row
-    private readonly SettingItem modeItem = Row("Live buffers"), bufferItem = Row("Live buffer size"), effectsItem = Row("Effects while playing");
+    private SettingItem? cueItem;   // null in a Studio without Perform: its settings have no such row
+    private readonly SettingItem modeItem = Row("Live buffers"), bufferItem = Row("Live buffer size"), effectsItem = Row("Effects while playing"), delayItem = Row("Plugin delay on the keys");
     private IReadOnlyList<(string Id, string Name)> devices = [];
-    private string shownTable = string.Empty;
+    private PlaybackChoices? before;   // what Undo of a preset puts back
+    private string presetSaid = string.Empty;
     private bool known;   // the devices were listed once
     private string master = string.Empty;
     private GuideStep shownStep;
@@ -90,74 +98,44 @@ public sealed class AudioSetupWindow : Window
         SetResourceReference(ForegroundProperty, "Text");
         AutomationProperties.SetName(this, Title);
 
-        mode = new SegmentedChoice(
-            "Mode",
-            [
-                new("Small buffers", "Recommended. Other programs keep their sound."),
-                new("Exclusive", "The smallest buffers. Other programs have no sound on this device."),
-                new("Normal", "The buffers of plain playback, 40 ms. For a PC that is too slow for the others."),
-            ],
-            -1);
+        mode = new SegmentedChoice("Mode", [.. LiveLatencyChoices.Labels.Select(l => new Segment(l.Label, ModeWords(l.Value)))], -1);
         effects = new SegmentedChoice("Effects while playing", [.. LiveEffectChoices.Labels.Select(l => new Segment(l.Label))], -1);
-        foreach ((string _, string label) in bufferItem.Choices!()) buffer.Items.Add(label);
+        pluginDelay = new SegmentedChoice("Plugin delay", [.. PluginDelayChoices.Labels.Select(l => new Segment(l.Label))], -1);
+        buffer = new SegmentedChoice("Buffer", [.. bufferItem.Choices!().Select(c => new Segment(c.Label, BufferTip))], -1);
         device.SelectionChanged += (_, _) => Chosen(deviceItem, device.SelectedIndex, DeviceIds());
         cue.SelectionChanged += (_, _) => ChooseCue();
         input.SelectionChanged += (_, _) => ChooseInput();
         mode.Chosen += at => Chosen(modeItem, at, Values(modeItem));
-        buffer.SelectionChanged += (_, _) => Chosen(bufferItem, buffer.SelectedIndex, Values(bufferItem));
+        buffer.Chosen += at => Chosen(bufferItem, at, Values(bufferItem));
         effects.Chosen += at => Chosen(effectsItem, at, Values(effectsItem));
+        pluginDelay.Chosen += at => Chosen(delayItem, at, Values(delayItem));
+        presets.Chosen += at => UsePreset(Presets[at]);
+        path.Changed += Open;
         device.DropDownOpened += (_, _) => _ = ListDevicesAsync();   // fire-and-forget-ok: it only fills the list and catches what the machine throws
 
+        BuildEffects();
+        BuildBuffer();
+        BuildOutput();
+        BuildGuide();
+        Grid inside = new();
+        foreach (StackPanel part in details) inside.Children.Add(part);
+        Border under = new() { Child = inside, Padding = new Thickness(12, 8, 12, 8), Margin = new Thickness(0, 10, 0, 8), MinHeight = 232 };   // the window keeps its shape
+        under.SetResourceReference(Border.BackgroundProperty, "Panel");
         StackPanel body = new() { Margin = new Thickness(12) };
-        body.Children.Add(Line("Output", device, "The device the Studio plays on"));
-        body.Children.Add(deviceSays);
-        if (host.HasPerform)
+        body.Children.Add(Head());
+        body.Children.Add(about);
+        body.Children.Add(path);
+        body.Children.Add(share);
+        body.Children.Add(under);
+        body.Children.Add(Foot());
+        path.Margin = new Thickness(0, 10, 0, 0);
+        foreach (TextBlock text in new[] { title, about, last, guideText, dropouts, waiting, modeText, bufferNormal, effectsNow, bufferNow, outputNow })
         {
-            cueItem = Row("Headphone cue device");
-            body.Children.Add(Line("Headphone cue", cue, "Where Perform plays the next song for you alone"));
-            body.Children.Add(cueSays);
+            (text.TextWrapping, text.TextTrimming) = (TextWrapping.Wrap, TextTrimming.None);
         }
 
-        body.Children.Add(Line("Mode", mode));
-        body.Children.Add(Line("Buffer", buffer, "The smallest buffer that is asked for; the device can take a bigger one"));
-        body.Children.Add(modeSays);
-        body.Children.Add(Line("Sample rate", rate, "Set in the sound settings of Windows"));
-        body.Children.Add(Line("Effects while playing", effects));
-        TextBlock only = NeonParts.Label("Only for what you play live. The song and an export keep every effect.", "Muted", 11);
-        only.Margin = new Thickness(LabelWidth + 8, 0, 0, 4);
-        body.Children.Add(only);
-
-        StackPanel more = new();
-        more.Children.Add(Line("Waits in the device", waiting, "The size of its queue. A note can wait shorter."));
-        Button copy = NeonParts.Small("Copy the numbers", "Copy the numbers", "The numbers as one line of text, with the device as a code and without names");
-        (copy.HorizontalAlignment, copy.Margin) = (HorizontalAlignment.Left, new Thickness(0, 4, 0, 0));
-        copy.Click += (_, _) => Copy();
-        more.Children.Add(copy);
-        SectionHead latency = new("Latency in the Studio", more);
-        body.Children.Add(latency);
-        table.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(168) });
-        table.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(96) });
-        table.ColumnDefinitions.Add(new ColumnDefinition());
-        latency.Children.Insert(1, play);
-        latency.Children.Insert(2, table);
-
-        body.Children.Add(new SectionHead("Stability"));
-        body.Children.Add(Line("Dropouts", dropouts, "Buffers that came too late since you started to play live"));
-
-        body.Children.Add(new SectionHead("Round trip"));
-        BuildGuide();
-        Button recommended = NeonParts.Small("Recommended settings", "Recommended settings", "Small buffers, the smallest size, fast effects only. The output stays.");
-        recommended.Click += (_, _) => Recommend();
-        WrapPanel acts = new();
-        (measure.Margin, recommended.Margin, last.Margin) = (new Thickness(0, 0, 8, 4), new Thickness(0, 0, 8, 4), new Thickness(0, 0, 0, 4));
-        acts.Children.Add(measure);
-        acts.Children.Add(recommended);
-        body.Children.Add(last);
-        body.Children.Add(guidePanel);
-        body.Children.Add(acts);
-        body.Children.Add(done);
-        foreach (TextBlock text in new[] { last, guideText, dropouts, only }) (text.TextWrapping, text.TextTrimming) = (TextWrapping.Wrap, TextTrimming.None);
         Content = new ScrollViewer { Content = body, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled };
+        ShowDetails();
 
         PreviewKeyDown += Escaped;
         refresh.Tick += (_, _) => Tick();
@@ -178,7 +156,21 @@ public sealed class AudioSetupWindow : Window
     /// <summary>Gets the guide of the measurement.</summary>
     public LoopbackGuide Guide => guide;
 
-    /// <summary>Gets the lines of the table: what, how much, how it is known.</summary>
+    /// <summary>Gets the steps and what they show.</summary>
+    public SignalPath Path => path;
+
+    /// <summary>Opens the settings of a step.</summary>
+    /// <param name="part">The step.</param>
+    public void ShowStep(PathPart part)
+    {
+        path.Choose(part);
+        Open(part);
+    }
+
+    /// <summary>Gets the head: the total from key to sound.</summary>
+    public string Total => title.Text;
+
+    /// <summary>Gets the figures: what, how much, how it is known.</summary>
     public IReadOnlyList<(string Label, string Value, string How)> Figures { get; private set; } = [];
 
     /// <summary>Gets the dropouts line.</summary>
@@ -207,10 +199,13 @@ public sealed class AudioSetupWindow : Window
         {
             mode.SelectedIndex = Values(modeItem).IndexOf(playback.LiveLatency);
             effects.SelectedIndex = Values(effectsItem).IndexOf(playback.LiveEffects);
-            if (!buffer.IsDropDownOpen) buffer.SelectedIndex = Values(bufferItem).IndexOf((string)bufferItem.Get(host.Settings));
+            pluginDelay.SelectedIndex = Values(delayItem).IndexOf(playback.PluginDelay);
+            buffer.SelectedIndex = Values(bufferItem).IndexOf((string)bufferItem.Get(host.Settings));
             bool normal = playback.LiveLatency == LiveLatencyChoices.Safe;
-            buffer.IsEnabled = !normal;
-            buffer.ToolTip = normal ? "Normal mode has buffers of 40 ms" : "The smallest buffer that is asked for; the device can take a bigger one";
+            buffer.Visibility = normal ? Visibility.Collapsed : Visibility.Visible;
+            bufferNormal.Visibility = normal ? Visibility.Visible : Visibility.Collapsed;
+            modeText.Text = ModeWords(playback.LiveLatency);
+            presets.SelectedIndex = Array.FindIndex(Presets, p => p.IsOn(PlaybackChoices.Of(playback)));
             ShowDevice(playback.OutputDeviceId);
             ShowCue(playback.CueDeviceId);
         }
@@ -231,7 +226,8 @@ public sealed class AudioSetupWindow : Window
     {
         if (LiveReport() is not { } report) return null;
         PlaybackSettings p = host.Settings.Playback;
-        return AudioMetrics.Line(report, NowFigures(report), p.LastLoopback, p.LiveLatency, host.Output.OpenDeviceId, host.Output.SampleRate, DateTimeOffset.UtcNow);
+        return AudioMetrics.Line(report, NowFigures(report), p.LastLoopback, p.LiveLatency, host.Output.OpenDeviceId, host.Output.SampleRate, DateTimeOffset.UtcNow,
+            PluginLiveCounts.Now);
     }
 
     /// <summary>Lists the devices again, off the window's thread.</summary>
@@ -249,9 +245,41 @@ public sealed class AudioSetupWindow : Window
         Refresh();
     }
 
+    private const string BufferTip = "The smallest buffer that is asked for; the device can take a bigger one";
+
+    private static string ModeWords(string value) => value switch
+    {
+        LiveLatencyChoices.Exclusive => "The smallest buffers. Other programs have no sound on this device.",
+        LiveLatencyChoices.Safe => "The buffers of plain playback, 40 ms. For a PC that is too slow for the others.",
+        _ => "Recommended. Other programs keep their sound.",
+    };
+
+    /// <summary>The choices a preset makes, and that Undo puts back.</summary>
+    private sealed record PlaybackChoices(string Mode, int Buffer, string Effects, string Delay)
+    {
+        public static PlaybackChoices Of(PlaybackSettings p) => new(p.LiveLatency, p.LiveBufferMs, p.LiveEffects, p.PluginDelay);
+
+        public void PutIn(PlaybackSettings p) => (p.LiveLatency, p.LiveBufferMs, p.LiveEffects, p.PluginDelay) = (Mode, Buffer, Effects, Delay);
+    }
+
+    private sealed record Preset(string Name, string Tip, string Said, PlaybackChoices Choices)
+    {
+        // normal mode has one size, so the size that is kept for the other modes does not count
+        public bool IsOn(PlaybackChoices now) => now == Choices || (now.Mode == LiveLatencyChoices.Safe && now with { Buffer = Choices.Buffer } == Choices);
+    }
+
+    private static readonly Preset[] Presets =
+    [
+        new("Fastest", "Exclusive, the smallest buffers, no effects, short plugin delay. The output stays.", "Fastest is on. Other programs have no sound on this device.",
+            new(LiveLatencyChoices.Exclusive, 0, LiveEffectChoices.Off, PluginDelayChoices.Short)),
+        new("Recommended", "Small buffers, the smallest size, fast effects only. The output stays.", "Recommended settings are on.", PlaybackChoices.Of(new PlaybackSettings())),
+        new("Safe", "Normal buffers of 40 ms with every effect. The output stays.", "Safe is on. Buffers of 40 ms, with every effect.",
+            new(LiveLatencyChoices.Safe, 0, LiveEffectChoices.All, PluginDelayChoices.Normal)),
+    ];
+
     private static SettingItem Row(string title) => SettingsCatalog.Items.Single(i => i.Title == title);
 
-    private const double LabelWidth = 136;   // "Effects while playing" is the longest: every control starts at one line
+    private const double LabelWidth = 124;   // "Waits in the device" is the longest: every control starts at one line
 
     private static FieldRow Line(string label, UIElement control, string? tip = null)
     {
@@ -325,16 +353,6 @@ public sealed class AudioSetupWindow : Window
 
     private static List<string> Values(SettingItem item) => [.. item.Choices!().Select(c => c.Value)];
 
-    private static TextBlock Cell(string text, int column, int row, string brush, bool number = false)
-    {
-        TextBlock cell = NeonParts.Label(text, brush, number ? 11.5 : column == 2 ? 11 : 12);
-        (cell.TextWrapping, cell.TextTrimming, cell.Margin) = (TextWrapping.Wrap, TextTrimming.None, new Thickness(0, 2, 12, 2));
-        if (number) (cell.FontFamily, cell.TextAlignment) = (new System.Windows.Media.FontFamily("Consolas"), TextAlignment.Right);
-        Grid.SetColumn(cell, column);
-        Grid.SetRow(cell, row);
-        return cell;
-    }
-
     private static string At(DateTimeOffset time) => time.ToLocalTime().ToString("HH:mm", CultureInfo.InvariantCulture);
 
     // the default, the devices of now and, when the chosen one is not there, a line for it
@@ -389,46 +407,77 @@ public sealed class AudioSetupWindow : Window
         OutputLatencyReport? report = LiveReport();
         IReadOnlyList<LatencyFigure> figures = NowFigures(report);
         Figures = [.. figures.Select(f => (f.Label, f.Value, f.How))];
-        string text = string.Join('\n', Figures);
-        if (text != shownTable)
-        {
-            shownTable = text;
-            table.Children.Clear();
-            table.RowDefinitions.Clear();
-            for (int row = 0; row < figures.Count; row++)
-            {
-                table.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-                TextBlock value = Cell(figures[row].Value, 1, row, "Text", number: true);
-                AutomationProperties.SetName(value, $"{figures[row].Label}: {figures[row].Value}, {figures[row].How}");
-                TextBlock label = Cell(figures[row].Label, 0, row, "Text");
-                if (figures[row].Id.StartsWith("total", StringComparison.Ordinal)) label.ToolTip = "In the Studio. The way from the keyboard to the PC is not in it.";
-                table.Children.Add(label);
-                table.Children.Add(value);
-                table.Children.Add(Cell(figures[row].How, 2, row, "Muted"));
-            }
-        }
-
-        play.Visibility = report is null ? Visibility.Visible : Visibility.Collapsed;
+        ShowTotal(figures);
         waiting.Text = report is { } r ? string.Create(CultureInfo.InvariantCulture, $"{r.QueueMs:0.0} ms, estimated") : "-";
         dropouts.Text = report is not { } now ? "- (counted while you play live)"
             : now.Since is { } since ? string.Create(CultureInfo.InvariantCulture, $"{now.Missed} since {At(since)}") : now.Missed.ToString(CultureInfo.InvariantCulture);
-        if (report is { } back && FallbackText(back) is { } fallback) Say(modeSays, MessageKind.Warning, fallback, back.AfterDropouts ? "Try the chosen buffers again" : null, BackToSmall);
+        string? fallback = report is { } back ? FallbackText(back) : null;
+        if (fallback is not null) Say(modeSays, MessageKind.Warning, fallback, report!.Value.AfterDropouts ? "Try the chosen buffers again" : null, BackToSmall);
         else if (host.Output.BuffersWait) Say(modeSays, MessageKind.Info, "What plays now keeps its buffers. The buffers for live playing come when it stops.");
         else modeSays.Clear();
-        ShowLast(report);
+        ShowLast();
+        ShowSteps(figures, fallback is null ? null : report!.Value.AfterDropouts ? "After dropouts" : "Refused");
     }
 
-    private void ShowLast(OutputLatencyReport? report)
+    // one number at the head: that of the keys, or of the pads when only they have a sound
+    private void ShowTotal(IReadOnlyList<LatencyFigure> figures)
+    {
+        LatencyFigure? keys = figures.FirstOrDefault(f => f.Id == "total-keys"), pads = figures.FirstOrDefault(f => f.Id == "total-pads");
+        LatencyFigure total = keys ?? pads!;
+        string from = keys is null ? "From pad to sound" : "From key to sound";
+        title.Text = total.Ms is null ? from : from + ": " + Brief(total);
+        string both = keys is not null && pads is not null ? "On the pads: " + Brief(pads) + ". " : string.Empty;
+        about.Text = total.Ms is null ? "Play a key to see the numbers."
+            : both + char.ToUpperInvariant(total.How[0]) + total.How[1..] + ". The way from the keyboard to the PC is not in it.";
+    }
+
+    private void ShowSteps(IReadOnlyList<LatencyFigure> figures, string? stepBack)
+    {
+        LatencyFigure Of(string id) => figures.First(f => f.Id == id);
+        LatencyFigure[] delays = [.. figures.Where(f => f.Id.StartsWith("effects", StringComparison.Ordinal))];
+        LatencyFigure wait = Of("buffer"), output = Of("output");
+        PlaybackSettings p = host.Settings.Playback;
+        effectsNow.Text = string.Join('\n', delays.Select(f => f.Ms is null ? Full(f) : $"{Full(f)} ({(f.Id == "effects-pads" ? "pads" : "keys")})"));
+        bufferNow.Text = Full(wait);
+        outputNow.Text = Full(output);
+        path.Show(PathPart.Effects, new(
+            Brief(delays[0]), delays[0].Word, delays[0].How,
+            p.LiveEffects switch { LiveEffectChoices.All => "All effects", LiveEffectChoices.Off => "None", _ => "Fast only" }));
+        path.Show(PathPart.Buffer, new(
+            Brief(wait), wait.Word, wait.How, stepBack ?? (host.Output.BuffersWait ? "Waits" : LiveLatencyChoices.Labels.First(l => l.Value == LiveLatencyChoices.Known(p.LiveLatency)).Label),
+            stepBack is not null, Said(modeSays)));
+        string? wrong = known && devices.Count == 0 ? "No output" : Gone() is not null ? "Not connected" : cueSays.Text.Length > 0 ? "Check the cue" : null;
+        path.Show(PathPart.Output, new(
+            Brief(output), output.Word, output.How, wrong ?? (host.Output.DeviceWaits ? "Waits" : p.OutputDeviceId.Length > 0 ? "Chosen" : "Default"),
+            wrong is not null, Said(deviceSays) ?? Said(cueSays)));
+        path.Show(PathPart.RoundTrip, p.LastLoopback is { } note
+            ? new(Ms(note.RoundTripMs), "measured", "measured", OtherThan(note) ? "Other settings" : "These settings", Tip: last.Text)
+            : new("-", string.Empty, "not measured", "Not measured"));
+        share.Show(delays[0].Ms, wait.Ms, output.Ms);
+    }
+
+    private static string? Said(InlineMessage at) => at.Text.Length > 0 ? at.Text : null;
+
+    private static string Ms(double ms) => ms.ToString("0.#", CultureInfo.InvariantCulture) + " ms";
+
+    // on a step and at the head there is no room for a digit that says nothing
+    private static string Brief(LatencyFigure f) => f.Ms is { } ms && f.Missing.Length == 0 ? Ms(ms) : f.Value;
+
+    private static string Full(LatencyFigure f) => f.Ms is null ? char.ToUpperInvariant(f.How[0]) + f.How[1..] : $"{f.Value}, {f.How}";
+
+    private bool OtherThan(LoopbackNote note) =>
+        LiveReport() is { } now && !AudioMetrics.Fits(note, host.Settings.Playback.LiveLatency, host.Output.OpenDeviceId, now.PeriodMs);
+
+    private void ShowLast()
     {
         if (host.Settings.Playback.LastLoopback is not { } note)
         {
-            last.Text = "Not measured";
+            last.Text = "Not measured. A cable from an output to an input measures the way out and back in.";
             return;
         }
 
-        bool other = report is { } now && !AudioMetrics.Fits(note, host.Settings.Playback.LiveLatency, host.Output.OpenDeviceId, now.PeriodMs);
         last.Text = string.Create(CultureInfo.InvariantCulture, $"Last: {note.RoundTripMs:0.0} ms round trip (measured), {note.At.ToLocalTime():yyyy-MM-dd HH:mm}")
-            + (other ? ", with another output, mode or buffer" : string.Empty);
+            + (OtherThan(note) ? ", with another output, mode or buffer" : string.Empty);
     }
 
     private void BackToSmall()
@@ -443,23 +492,121 @@ public sealed class AudioSetupWindow : Window
         item.Set(host.Settings, values[at]);
         host.Settings.Playback.Normalize();
         host.Apply();
+        if (Said(done) == presetSaid) done.Clear();   // its Undo would take this choice back too
         Refresh();
     }
 
-    private void Recommend()
+    private void UsePreset(Preset preset)
     {
         PlaybackSettings p = host.Settings.Playback;
-        (string Mode, int Buffer, string Effects) was = (p.LiveLatency, p.LiveBufferMs, p.LiveEffects);
-        PlaybackSettings best = new();
-        void Use((string Mode, int Buffer, string Effects) to)
+        if (before is null || Said(done) != presetSaid) before = PlaybackChoices.Of(p);   // from one preset to the next, Undo still goes to the person's own settings
+        PlaybackChoices was = before;
+        void Use(PlaybackChoices to)
         {
-            (p.LiveLatency, p.LiveBufferMs, p.LiveEffects) = to;
+            to.PutIn(p);
             host.Apply();
             Refresh();
         }
 
-        Use((best.LiveLatency, best.LiveBufferMs, best.LiveEffects));
-        done.Show(MessageKind.Done, "Recommended settings are on.", "Undo", () => Use(was), UndoTime);
+        Use(preset.Choices);
+        presetSaid = preset.Said;
+        done.Show(MessageKind.Done, preset.Said, "Undo", () => Use(was), UndoTime);
+    }
+
+    private void Open(PathPart part)
+    {
+        if (part != PathPart.RoundTrip && guide.Step == GuideStep.Measuring) guide.Stop();   // no clicks without their Stop button in view
+        ShowDetails();
+    }
+
+    private void ShowDetails()
+    {
+        for (int i = 0; i < details.Length; i++) details[i].Visibility = i == (int)path.Chosen ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    private static TextBlock Under(TextBlock text)
+    {
+        text.Margin = new Thickness(LabelWidth + 8, 0, 0, 4);
+        (text.TextWrapping, text.TextTrimming) = (TextWrapping.Wrap, TextTrimming.None);
+        return text;
+    }
+
+    private void Add(PathPart part, params UIElement[] rows)
+    {
+        foreach (UIElement row in rows) details[(int)part].Children.Add(row);
+    }
+
+    private void BuildEffects() => Add(
+        PathPart.Effects,
+        Line("Effects", effects),
+        Under(NeonParts.Label("Only for what you play live. The song and an export keep every effect.", "Muted", 11)),
+        Line("Plugin delay", pluginDelay, "Of a plugin on the keys. Short has more risk of gaps."),
+        Line("Now", effectsNow));
+
+    private void BuildBuffer()
+    {
+        Grid size = new();
+        size.Children.Add(buffer);
+        size.Children.Add(bufferNormal);
+        Add(
+            PathPart.Buffer,
+            modeSays,
+            Line("Mode", mode),
+            Under(modeText),
+            Line("Buffer", size, BufferTip),
+            Line("Now", bufferNow),
+            Line("Dropouts", dropouts, "Buffers that came too late since you started to play live"),
+            Line("Waits in the device", waiting, "The size of its queue. A note can wait shorter."));
+    }
+
+    private void BuildOutput()
+    {
+        Add(PathPart.Output, deviceSays, Line("Output", device, "The device the Studio plays on"));
+        if (host.HasPerform)
+        {
+            cueItem = Row("Headphone cue device");
+            Add(PathPart.Output, Line("Headphone cue", cue, "Where Perform plays the next song for you alone"), cueSays);
+        }
+
+        Add(PathPart.Output, Line("Sample rate", rate, "Set in the sound settings of Windows"), Line("Now", outputNow));
+    }
+
+    // the presets stand beside the total, and under it in a narrow window
+    private Grid Head()
+    {
+        Grid head = new();
+        head.ColumnDefinitions.Add(new ColumnDefinition());
+        head.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        head.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        head.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        AutomationProperties.SetHeadingLevel(title, AutomationHeadingLevel.Level1);
+        presets.VerticalAlignment = VerticalAlignment.Center;
+        head.Children.Add(title);
+        head.Children.Add(presets);
+        void Place(bool narrow)
+        {
+            Grid.SetColumnSpan(title, narrow ? 2 : 1);
+            Grid.SetColumn(presets, narrow ? 0 : 1);
+            Grid.SetRow(presets, narrow ? 1 : 0);
+            presets.Margin = narrow ? new Thickness(0, 6, 0, 6) : new Thickness(8, 0, 0, 0);
+        }
+
+        Place(narrow: true);
+        head.SizeChanged += (_, e) => Place(e.NewSize.Width < 540);
+        return head;
+    }
+
+    private DockPanel Foot()
+    {
+        Button copy = NeonParts.Small("Copy the numbers", "Copy the numbers", "The numbers as one line of text, with the device as a code and without names");
+        copy.Margin = new Thickness(8, 4, 0, 4);
+        copy.VerticalAlignment = VerticalAlignment.Top;
+        copy.Click += (_, _) => Copy();
+        DockPanel foot = new();
+        DockPanel.SetDock(copy, Dock.Right);
+        foot.Children.Add(copy);
+        foot.Children.Add(done);
+        return foot;
     }
 
     private void Copy()
@@ -489,9 +636,9 @@ public sealed class AudioSetupWindow : Window
 
     private void Escaped(object sender, KeyEventArgs e)
     {
-        if (e.Key != Key.Escape || device.IsDropDownOpen || buffer.IsDropDownOpen || cue.IsDropDownOpen || input.IsDropDownOpen) return;
+        if (e.Key != Key.Escape || device.IsDropDownOpen || cue.IsDropDownOpen || input.IsDropDownOpen) return;
         e.Handled = true;
-        if (guide.Step != GuideStep.Closed) guide.Stop();
+        if (guide.Step != GuideStep.Closed && path.Chosen == PathPart.RoundTrip) guide.Stop();   // Esc is for what is in view
         else Close();
     }
 
@@ -512,6 +659,8 @@ public sealed class AudioSetupWindow : Window
         guidePanel.Children.Add(inputRow);
         guidePanel.Children.Add(guideBar);
         guidePanel.Children.Add(acts);
+        Add(PathPart.RoundTrip, last, guidePanel, measure);
+        (measure.HorizontalAlignment, measure.Margin, last.Margin) = (HorizontalAlignment.Left, new Thickness(0, 4, 0, 4), new Thickness(0, 4, 0, 4));
         measure.Click += async (_, _) => await guide.OpenAsync();
         guideNext.Click += async (_, _) =>
         {
@@ -530,9 +679,12 @@ public sealed class AudioSetupWindow : Window
         measure.Visibility = step == GuideStep.Closed ? Visibility.Visible : Visibility.Collapsed;
         bool moved = step != shownStep;
         shownStep = step;
+        if (moved && step != GuideStep.Closed && path.Chosen != PathPart.RoundTrip) ShowStep(PathPart.RoundTrip);
+
+        bool inView = path.Chosen == PathPart.RoundTrip;   // the focus stays with the person who went to another step
         if (step == GuideStep.Closed)
         {
-            if (moved && !closed) measure.Focus();
+            if (moved && inView && !closed) measure.Focus();
             return;
         }
 
@@ -559,7 +711,7 @@ public sealed class AudioSetupWindow : Window
         if (guideNext.Text != next) guideNext.Text = next;
         guideNext.ToolTip = step == GuideStep.Result ? "For MIDI takes: their notes move this much earlier" : null;
         Name(guideStop, step switch { GuideStep.Measuring => "Stop", GuideStep.Result or GuideStep.Failed => "Close", _ => "Cancel" }, null);
-        if (!moved) return;
+        if (!moved || !inView) return;
         // the button that had the focus can be gone: the next one gets it, and Stop while something sounds
         if (step == GuideStep.Measuring || next.Length == 0) guideStop.Focus();
         else guideNext.Focus();

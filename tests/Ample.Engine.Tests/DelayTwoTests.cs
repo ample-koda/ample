@@ -184,7 +184,7 @@ public sealed class DelayTwoTests
         Assert.True(Peak(r, Frames - (4 * A), Frames) >= Peak(r, 4 * A, 8 * A) * 0.98);
     }
 
-    // the taps section (laws L1-L3 of plan/flp-import/knowledge.md): exactly count echoes, echo k at k x gain-step dB, at pan + k x pan-step (clamped)
+    // the taps section (laws L1-L3): exactly count echoes, echo k at k x gain-step dB, at pan + k x pan-step (clamped)
     // a block with taps writes no feedback (taps has none)
     private const string TapsFlat = "  time 10 ms\n  mix 100 %\n";
 

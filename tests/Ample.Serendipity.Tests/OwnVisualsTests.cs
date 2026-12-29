@@ -36,6 +36,8 @@ public sealed class OwnVisualsTests
     private static Visual Make(Type type)
     {
         if (type == typeof(SequencerView.PlaylistView)) return new SequencerView.PlaylistView(null!);   // it only keeps its owner
+        if (type == typeof(SongRackView)) return new SongRackView(null!);   // it asks its host only when it is drawn
+        if (type == typeof(TracksView)) return new TracksView(new TracksManyTests.Host());
         if (type == typeof(EffectPlot))
         {
             EffectPlot plot = new("plot", 100, 50, (_, _) => { }) { Overlay = (_, _) => { } };

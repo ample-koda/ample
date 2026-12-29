@@ -14,6 +14,7 @@
     <InternalsVisibleTo Include="Ample.Server.Tests" />
     <InternalsVisibleTo Include="Ample.Audio" />
     <InternalsVisibleTo Include="Ample.Storage" />
+    <InternalsVisibleTo Include="Ample.Plugins" />
     <InternalsVisibleTo Include="Ample.Engine" />
     <!-- the catalog of the downloadable sample packs: the SHA-256 of every zip and the tip of every set (tools/build-sample-pack-zips.mjs; read by PackCatalog) -->
     <EmbeddedResource Include="..\..\audio-packs\packs-index.json" LogicalName="audio-packs-index.json" />

@@ -10,6 +10,7 @@ import { renderSampler2Channels, blockParameters } from './clientside-sampler-tw
 import { renderPianoNotes } from './piano-core.mjs';
 import { pianoWithGain } from './gain-curve.mjs';
 import { mathOf } from './sample-math.mjs';
+import { stepParams } from './ample-steps.mjs';
 import { songVersionOf } from './statements.mjs';
 import { sequencePreviewPlan, renderSequenceChannels } from './clientside-sequencer.mjs';
 import { settingsOf } from './song-bend.mjs';
@@ -32,7 +33,7 @@ const pitchOf = (name) => {
  * A clip that writes `notes "bar:beat:beats:pitch:velocity"` gives those notes; a piece marked `;tie=N` carries tie: true (the pieces of one note over a bar line).
  */
 export function songNotes(song, velocity = 96) {
-  const written = /^\s*notes\s+"([^"\n]*)"/m.exec(song)?.[1];
+  const written = /^[ \t]*notes\s+"([^"\n]*)"/m.exec(song)?.[1];
   if (written !== undefined) {
     return [...written.matchAll(/(\d+):([\d.]+):([\d.]+):(\d+):(\d+)(;tie=\d+)?/g)].map((m) => ({
       bar: Number(m[1]), beat: Number(m[2]), beats: Number(m[3]), pitch: Number(m[4]), velocity: Number(m[5]), ...(m[6] ? { tie: true } : {}),
@@ -56,7 +57,7 @@ export function songNotes(song, velocity = 96) {
 
 /** The controllers of the first midi-clip of a song, from its `cc "74=auto(1:20, 4:100)"` line, as [{ cc, value, unit }]. */
 export function songControls(song) {
-  const text = /^\s*cc\s+"([^"\n]*)"/m.exec(song)?.[1];
+  const text = /^[ \t]*cc\s+"([^"\n]*)"/m.exec(song)?.[1];
   return text ? parseCc(text) : [];
 }
 
@@ -79,10 +80,10 @@ export function renderSongSynth(song, specs, files = null, rate = 44100, bars = 
     const float = (x) => Float32Array.from(x, (v) => v / 32768);
     return { sampleRate: rate, channels: one.right ? [float(one.left), float(one.right)] : [float(one.left)] };
   }
-  const gain = /^\s*gain\s+(-?[\d.]+)/m.exec(lines.slice(header).join('\n'))?.[1];
+  const gain = /^[ \t]*gain\s+(-?[\d.]+)/m.exec(lines.slice(header).join('\n'))?.[1];
   const out = renderSynth2Channels({
     files, lines, header, block: 'fx', specs, notes: songNotes(song), controls: songControls(song), rate, firstBar: 1, bars, samplesPerBar, beatsPerBar: 4, bpm,
-    gainDb: gain === undefined ? -6 : Number(gain), tieFrames: tieFramesOf({ ties: /^\s*ties\s+(\S+)/m.exec(lines.slice(header).join('\n'))?.[1] }),
+    gainDb: gain === undefined ? -6 : Number(gain), tieFrames: tieFramesOf({ ties: /^[ \t]*ties\s+(\S+)/m.exec(lines.slice(header).join('\n'))?.[1] }),
     seed: renderSeed('synth', songMasterSeed(song), 'fx'),
   });
   // the build writes 16 bits: what is louder than full scale is cut
@@ -121,14 +122,15 @@ export async function renderSongSequencer(song, specs = null, files = null, rate
   if (!plan) throw new Error('the browser cannot play this sequence');
   // the maths of the block (its math line, else the song version) bends its notes, as SampleMath.Of in Sequencer.cs
   const math = mathOf(settingsOf(lines, header), songVersionOf(lines));
-  const out = await renderSequenceChannels(plan, blockParameters(lines, header), rate, 1, bars, samplesPerBar, new AbortController().signal, math);
+  const played = stepParams('sequencer', blockParameters(lines, header), { version: songVersionOf(lines) });
+  const out = await renderSequenceChannels(plan, played, rate, 1, bars, samplesPerBar, new AbortController().signal, math);
   return out.mix;
 }
 
 /** Renders the bass block 'fx' of a song (one bar from bar 1) with the browser bass (an approximation of the set's samples). */
 export function renderSongBass(song, specs = null, files = null, rate = 44100, bars = 1) {
   const samplesPerBar = Math.floor(4 * 60 * rate * 1000 / Math.round(songTempo(song) * 1000));
-  const gain = /^bass fx \{[^}]*?^\s*gain\s+(.*?)\s*$/m.exec(song)?.[1] ?? '';
+  const gain = /^bass fx \{[^}]*?^[ \t]*gain\s+(.*?)\s*$/m.exec(song)?.[1] ?? '';
   return { sampleRate: rate, channels: [renderBassFrames(songNotes(song), { sampleRate: rate, firstBar: 1, bars, samplesPerBar, beatsPerBar: 4, gain })] };
 }
 

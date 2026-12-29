@@ -9,7 +9,16 @@ namespace Ample.Plugins.Standard;
 /// <param name="PluginId">The plugin.</param>
 /// <param name="Version">Its version.</param>
 /// <param name="Buses">Its bus layout as text (for example <c>in:2,out:2,out:2</c>).</param>
-internal readonly record struct PluginSessionKey(string Document, string Block, string PluginId, string Version, string Buses);
+internal readonly record struct PluginSessionKey(string Document, string Block, string PluginId, string Version, string Buses)
+{
+    /// <summary>The key of a plugin that plays the notes of a block, for whoever asks for it: the song, the keys and the window of the block.</summary>
+    /// <param name="projectRoot">The project folder.</param>
+    /// <param name="block">The name of the block.</param>
+    /// <param name="plugin">Its plugin, with the host the block gets.</param>
+    /// <returns>The key.</returns>
+    public static PluginSessionKey OfInstrument(string projectRoot, string block, InstalledPlugin plugin) =>
+        new(projectRoot, block, plugin.PrintName, plugin.Version, "out:2");
+}
 
 /// <summary>The states of a <see cref="PluginLiveSession"/>.</summary>
 internal enum PluginSessionState
@@ -51,6 +60,9 @@ internal sealed class PluginLiveSession : IDisposable
     private readonly System.Collections.Concurrent.ConcurrentDictionary<string, double> lastValues = new(StringComparer.Ordinal);
     private IPluginEffectBlocks blocks;
     private int state;
+    private static readonly TimeSpan CloseWait = TimeSpan.FromSeconds(1);
+
+    private TaskCompletionSource? closing;   // a window that was told to close and has not said that it did
     private int editorOpen;
     private string? failure;
     private byte[]? lastState;
@@ -89,6 +101,36 @@ internal sealed class PluginLiveSession : IDisposable
         {
             turn.Release();
         }
+    }
+
+    /// <summary>Gives the plugin what the song says after an Undo or a typed line, also while nobody asks for a block.</summary>
+    /// <param name="taken">The state and the values.</param>
+    /// <param name="cancellationToken">Cancels it.</param>
+    /// <returns>A task.</returns>
+    public async Task TakeAsync(PluginTaken taken, CancellationToken cancellationToken)
+    {
+        if (taken.State is { } state) await LoadStateAsync(state, cancellationToken).ConfigureAwait(false);
+        await turn.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            if (State is PluginSessionState.Failed or PluginSessionState.Disposed) return;
+            foreach ((string key, double value) in taken.Values)
+            {
+                if (await blocks.SetParamAsync(key, value, cancellationToken).ConfigureAwait(false)) Follow(key, value);
+                else SetParam(key, value);
+            }
+        }
+        finally
+        {
+            turn.Release();
+        }
+    }
+
+    // the plugin has the value: it is kept for a restart, and a copy for the keys hears of it
+    private void Follow(string key, double value)
+    {
+        lastValues[key] = value;
+        PluginFollow.Turned(Key.Document, Key.Block, key, value);
     }
 
     /// <summary>The song is about to ask for a block.</summary>
@@ -131,7 +173,7 @@ internal sealed class PluginLiveSession : IDisposable
     public async Task<float[]?> KeysBlockAsync(int frames, CancellationToken cancellationToken)
     {
         if (Notes.InSong) return null;
-        if (!Notes.KeysNeed)
+        if (!Notes.KeysNeed && !Notes.Window)
         {
             Notes.Idle();
             return null;
@@ -140,7 +182,8 @@ internal sealed class PluginLiveSession : IDisposable
         await turn.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
-            if (State is not (PluginSessionState.Ready or PluginSessionState.Running or PluginSessionState.Created) || Notes.InSong || !Notes.KeysWant()) return null;
+            if (State is not (PluginSessionState.Ready or PluginSessionState.Running or PluginSessionState.Created) || Notes.InSong) return null;
+            if (!Notes.KeysWant() && !Notes.Window) return null;
             (float[] audio, _) = await ProcessInTurnAsync(frames, [], null, null, PluginDriver.Keys, cancellationToken).ConfigureAwait(false);
             Notes.Heard(audio);
             return audio;
@@ -173,6 +216,9 @@ internal sealed class PluginLiveSession : IDisposable
     /// <summary>Raised when the window in the rendering process changed size: width and height in pixels. Not on the audio thread.</summary>
     public event Action<int, int>? EditorSized;
 
+    /// <summary>Gets the size the open window last told, or null: a frame that listens a moment later asks here.</summary>
+    public (int Width, int Height)? EditorSize { get; private set; }
+
     /// <summary>Raised when the plugin in the rendering process says its state changed (its window changed something). Not on the audio thread.</summary>
     public event Action? EditorStateChanged;
 
@@ -187,6 +233,28 @@ internal sealed class PluginLiveSession : IDisposable
     /// <returns>The state and the keys.</returns>
     internal async Task<(byte[]? State, IReadOnlySet<string> Waiting)> StateForKeysAsync(CancellationToken cancellationToken)
     {
+        PluginAnswer answer = await AnswerAsync(cancellationToken).ConfigureAwait(false);
+        return (answer.State, answer.Waiting);
+    }
+
+    /// <summary>As the one above, with what every knob says.</summary>
+    /// <param name="cancellationToken">Cancels it.</param>
+    /// <returns>The answer.</returns>
+    internal async Task<PluginAnswer> AnswerAsync(CancellationToken cancellationToken)
+    {
+        while (true)
+        {
+            if (await StateOnceAsync(cancellationToken).ConfigureAwait(false) is { } answer) return answer;
+            await Task.Delay(StateAgain, cancellationToken).ConfigureAwait(false);   // not while the turn is held: the blocks go on
+        }
+    }
+
+    /// <summary>How long after a busy answer a plugin is asked for its state again.</summary>
+    internal static readonly TimeSpan StateAgain = TimeSpan.FromSeconds(1);
+
+    // null when the plugin is busy (a menu of it is open)
+    private async Task<PluginAnswer?> StateOnceAsync(CancellationToken cancellationToken)
+    {
         await turn.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
@@ -194,8 +262,14 @@ internal sealed class PluginLiveSession : IDisposable
             HashSet<string> waiting = Changes.Waiting();
             waiting.IntersectWith(setHere.Keys);   // a turn of its own window that waits is older than the preset the window chose
             byte[]? read = await blocks.GetStateAsync(cancellationToken).ConfigureAwait(false);
+            if (blocks.StateBusy)
+            {
+                Volatile.Write(ref stateIsNew, 1);   // still not read
+                return null;
+            }
+
             if (read is { Length: > 0 }) Volatile.Write(ref lastState, read);   // kept for a restart: the state the window made comes back with the plugin
-            return (read, waiting);
+            return new PluginAnswer(read, blocks.LastValues, waiting);
         }
         finally
         {
@@ -221,11 +295,15 @@ internal sealed class PluginLiveSession : IDisposable
     public async Task<bool> OpenEditorAsync(string title, long owner, bool embedded, CancellationToken cancellationToken)
     {
         if (!SharedEditor || State is PluginSessionState.Failed or PluginSessionState.Disposed) return false;
+        // the window before this one is still closing: its last word must not be taken for one of the new window
+        if (Volatile.Read(ref closing) is { } gone) await Task.WhenAny(gone.Task, Task.Delay(CloseWait, cancellationToken)).ConfigureAwait(false);
         await turn.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
+            EditorSize = null;
             if (!await blocks.OpenEditorAsync(title, owner, embedded, cancellationToken).ConfigureAwait(false)) return false;
             Volatile.Write(ref editorOpen, 1);
+            Notes.Window = true;
             return true;
         }
         catch (Exception ex) when (ex is AmpleException or IOException or ObjectDisposedException)
@@ -244,6 +322,8 @@ internal sealed class PluginLiveSession : IDisposable
     public async Task CloseEditorAsync(CancellationToken cancellationToken)
     {
         if (Interlocked.Exchange(ref editorOpen, 0) == 0) return;
+        Notes.Window = false;
+        Volatile.Write(ref closing, new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously));
         await turn.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
@@ -267,7 +347,7 @@ internal sealed class PluginLiveSession : IDisposable
         {
             case "edited":
                 string id = notice["id"] is JsonValue i && i.TryGetValue(out string? text) ? text ?? string.Empty : string.Empty;
-                double value = notice["value"] is JsonValue v && v.TryGetValue(out double d) ? d : 0;
+                double? value = notice["value"] is JsonValue v && v.TryGetValue(out double d) ? d : null;
                 string gesture = notice["gesture"] is JsonValue g && g.TryGetValue(out string? how) ? how ?? string.Empty : string.Empty;
                 WindowEdited(id, value, gesture);
                 break;
@@ -277,10 +357,14 @@ internal sealed class PluginLiveSession : IDisposable
                 EditorStateChanged?.Invoke();
                 break;
             case "gui.size":
-                EditorSized?.Invoke(Number(notice, "width"), Number(notice, "height"));
+                (int Width, int Height) size = (Number(notice, "width"), Number(notice, "height"));
+                EditorSize = size;
+                EditorSized?.Invoke(size.Width, size.Height);
                 break;
             case "gui.closed":
                 Volatile.Write(ref editorOpen, 0);
+                Notes.Window = false;
+                Interlocked.Exchange(ref closing, null)?.TrySetResult();
                 EditorClosed?.Invoke();
                 break;
         }
@@ -305,7 +389,7 @@ internal sealed class PluginLiveSession : IDisposable
     }
 
     /// <summary>Raised when the window moved a parameter: the key, the value in the plugin's unit and begin, change or end of the gesture. Not on the audio thread.</summary>
-    public event Action<string, double, string>? Edited;
+    public event Action<string, double?, string>? Edited;
 
     /// <summary>Gets what it is keyed by.</summary>
     public PluginSessionKey Key { get; }
@@ -346,13 +430,14 @@ internal sealed class PluginLiveSession : IDisposable
     /// <summary>Queues the new value of a parameter from any thread.</summary>
     /// <param name="key">The key the plugin knows the parameter by.</param>
     /// <param name="value">The value in the plugin's unit.</param>
-    /// <returns>False when the queue was full and the change was dropped.</returns>
+    /// <returns>True: the newest value of a parameter is never dropped.</returns>
     public bool SetParam(string key, double value)
     {
         lastValues[key] = value;
         setHere[key] = 0;
         PluginFollow.Turned(Key.Document, Key.Block, key, value);
-        return Changes.TryWrite(key, value);
+        Changes.Write(key, value);
+        return true;
     }
 
     /// <summary>
@@ -360,17 +445,21 @@ internal sealed class PluginLiveSession : IDisposable
     /// in the process that renders, the plugin has already applied it there and queuing it again would apply it twice. Either way the Studio is told.
     /// </summary>
     /// <param name="key">The key.</param>
-    /// <param name="value">The value.</param>
+    /// <param name="value">The value, or null when only the hand took the knob or let it go: that says nothing about its place.</param>
     /// <param name="gesture">begin, change or end.</param>
-    public void WindowEdited(string key, double value, string gesture)
+    public void WindowEdited(string key, double? value, string gesture)
     {
         // an edit that comes after the end of the session is dropped: nobody plays it and nobody listens
         if (State is PluginSessionState.Disposed) return;
-        lastValues[key] = value;
-        setHere.TryRemove(key, out _);
-        turnedAt[key] = System.Diagnostics.Stopwatch.GetTimestamp();
-        PluginFollow.Turned(Key.Document, Key.Block, key, value);
-        if (!EditorInProcess) Changes.TryWrite(key, value);
+        if (value is { } place)
+        {
+            lastValues[key] = place;
+            setHere.TryRemove(key, out _);
+            turnedAt[key] = System.Diagnostics.Stopwatch.GetTimestamp();
+            PluginFollow.Turned(Key.Document, Key.Block, key, place);
+            if (!EditorInProcess) Changes.Write(key, place);
+        }
+
         Edited?.Invoke(key, value, gesture);
     }
 
@@ -429,10 +518,11 @@ internal sealed class PluginLiveSession : IDisposable
         Volatile.Write(ref state, (int)PluginSessionState.Running);
         float[] audio;
         using CancellationTokenSource limit = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        limit.CancelAfter(HangAfter);
         try
         {
-            audio = await blocks.ProcessAsync(frames, events, input, key, limit.Token).ConfigureAwait(false);
+            Task<float[]> work = blocks.ProcessAsync(frames, events, input, key, limit.Token);
+            if (!await AnsweredAsync(work, HangAfter).ConfigureAwait(false)) await limit.CancelAsync().ConfigureAwait(false);
+            audio = await work.ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested && limit.IsCancellationRequested)
         {
@@ -455,6 +545,22 @@ internal sealed class PluginLiveSession : IDisposable
         }
 
         return (audio, blocks.LastAux);
+    }
+
+    // The answer of a plugin is read on the thread pool. When AMPLE keeps all its threads busy the answer waits there, and that is not the plugin's fault: the patience is
+    // counted in small steps that need the pool as well, so a pool that is late makes the count late
+    private const int PatienceSteps = 20;
+
+    internal static async Task<bool> AnsweredAsync(Task work, TimeSpan patience)
+    {
+        if (work.IsCompleted) return true;
+        for (int i = 0; i < PatienceSteps; i++)
+        {
+            if (await Task.WhenAny(work, Task.Delay(patience / PatienceSteps)).ConfigureAwait(false) == work) return true;
+            await Task.Yield();
+        }
+
+        return work.IsCompleted;
     }
 
     // a knob of the Studio comes with the events of the twin of the song: a copy for the keys hears of it too
@@ -529,7 +635,7 @@ internal sealed class PluginLiveSession : IDisposable
                 }
             }
 
-            foreach ((string id, double value) in lastValues) Changes.TryWrite(id, value);
+            foreach ((string id, double value) in lastValues) Changes.Write(id, value);
             if (Interlocked.CompareExchange(ref state, (int)PluginSessionState.Ready, (int)PluginSessionState.Failed) != (int)PluginSessionState.Failed)
             {
                 fresh.Dispose();   // the session was closed while the plugin started

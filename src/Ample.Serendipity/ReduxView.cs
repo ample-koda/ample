@@ -37,7 +37,7 @@ public sealed class ReduxView : DockPanel
     private readonly Func<long, Func<JournalRecord, bool>, CancellationToken, Task<IReadOnlyList<JournalRecord>>> readPage;
     private readonly ComboBox filter = new() { Width = 175, Margin = new Thickness(0, 0, 8, 0) };
     private readonly ToggleButton onlyFile = new() { Content = "Only this file", Margin = new Thickness(0, 0, 8, 0), Padding = new Thickness(8, 2, 8, 2) };
-    private readonly TextBox search = new() { Width = 180, Margin = new Thickness(0, 0, 8, 0), VerticalContentAlignment = VerticalAlignment.Center };
+    private readonly FindField search = new() { Width = 180, Margin = new Thickness(0, 0, 8, 0), VerticalContentAlignment = VerticalAlignment.Center };
     private readonly TextBlock count = new() { VerticalAlignment = VerticalAlignment.Center, Opacity = 0.75 };
     private readonly ListBox list = new() { BorderThickness = new Thickness(0), Background = Brushes.Transparent, HorizontalContentAlignment = HorizontalAlignment.Stretch };
     private readonly Button older = new() { Content = "Show older records", Margin = new Thickness(8), HorizontalAlignment = HorizontalAlignment.Left, Visibility = Visibility.Collapsed };
@@ -104,7 +104,7 @@ public sealed class ReduxView : DockPanel
         Button refresh = new() { Content = "Refresh", Padding = new Thickness(8, 2, 8, 2), Margin = new Thickness(0, 0, 8, 0) };
         refresh.Click += (_, _) => Reload();
         older.Click += (_, _) => Load(more: true);
-        list.ItemTemplate = (DataTemplate)XamlReader.Parse(RowTemplate);
+        list.ItemTemplate = (DataTemplate)XamlReader.Parse(StudioTheme.InTheme(RowTemplate));
         list.SetResourceReference(Control.ForegroundProperty, "Text");
         VirtualizingPanel.SetIsVirtualizing(list, true);
         VirtualizingPanel.SetVirtualizationMode(list, VirtualizationMode.Recycling);

@@ -64,6 +64,14 @@ internal sealed record TxCut(string Block, string Port, bool Explicit, string Or
     public string Key => Block + "." + Port;
 }
 
+/// <summary>The audio input that a Derived song has in the place of a cut.</summary>
+/// <param name="Name">Its block name.</param>
+/// <param name="File">Its file in the package.</param>
+/// <param name="At">The bar of the song where the sound starts.</param>
+/// <param name="Bars">How many bars it lasts.</param>
+/// <param name="TailBars">The bars the file sounds on after them, into the tail of the master.</param>
+internal sealed record TxInput(string Name, string File, int At, int Bars, int TailBars = 0);
+
 /// <summary>What a Derived export would do to the graph.</summary>
 internal sealed class TxDerivedPlan
 {
@@ -84,7 +92,7 @@ internal sealed class TxDerivedPlan
 }
 
 /// <summary>The structure of a song as a graph, for export: what is active, what is a source, where a Derived export can swap in rendered audio.</summary>
-internal sealed class TxGraph
+internal sealed partial class TxGraph
 {
     private static readonly string[] MainOutputs = ["master", "mix", "mixed", "audio", "out"];
     private static readonly HashSet<string> Effects = new(
@@ -136,6 +144,16 @@ internal sealed class TxGraph
                 }
             }
         }
+
+        Needed = [];
+        Stack<string> readers = new(Active);
+        while (readers.Count > 0)
+        {
+            foreach (string name in ReadBy(readers.Pop()))
+            {
+                if (!Active.Contains(name) && Needed.Add(name)) readers.Push(name);
+            }
+        }
     }
 
     /// <summary>Gets the song.</summary>
@@ -146,6 +164,22 @@ internal sealed class TxGraph
 
     /// <summary>Gets the names of the blocks that contribute to the final output (traced backwards from it).</summary>
     public HashSet<string> Active { get; }
+
+    /// <summary>Gets the blocks the final output needs without a connection to it: a control a parameter reads, a synth a drum lane plays, and what feeds those.</summary>
+    public HashSet<string> Needed { get; }
+
+    // what a block reads: its connections when it is only needed (those of an active block are active themselves), its controls and the synths it names
+    private IEnumerable<string> ReadBy(string name)
+    {
+        if (!blocks.TryGetValue(name, out BlockNode? b) || IsDisabled(b)) return [];
+        IEnumerable<string> wired = Active.Contains(name) ? [] : b.Froms.Where(f => !f.Disabled).Select(f => f.Block);
+        IEnumerable<string> named = b.Parameters.Concat(b.Sections.SelectMany(s => s.All().Prepend(s)).SelectMany(s => s.Parameters))
+            .SelectMany(p => SynthName().Matches(p.Value).Select(m => m.Groups[1].Value));
+        return wired.Concat(b.ControlRefs.Select(c => c.Block)).Concat(named).Where(blocks.ContainsKey).Distinct(StringComparer.Ordinal);
+    }
+
+    [GeneratedRegex(@"\bsynth:([\w/-]+)", RegexOptions.CultureInvariant)]
+    private static partial Regex SynthName();
 
     /// <summary>Gets the block by name.</summary>
     public BlockNode? Block(string name) => blocks.GetValueOrDefault(name);
@@ -314,7 +348,8 @@ internal sealed class TxGraph
                 continue;
             }
 
-            foreach (TxEdge e in edges.Where(x => x.ToBlock == name && !x.Disabled && Active.Contains(x.FromBlock)))
+            foreach (string read in ReadBy(name).Where(n => !edges.Any(e => e.ToBlock == name && e.FromBlock == n && !e.Disabled))) work.Push(read);
+            foreach (TxEdge e in edges.Where(x => x.ToBlock == name && !x.Disabled && (Active.Contains(x.FromBlock) || Needed.Contains(x.FromBlock))))
             {
                 string key = e.FromBlock + "." + e.FromPort;
                 if (candidates.ContainsKey(key))
@@ -364,42 +399,48 @@ internal sealed class TxGraph
         return baked;
     }
 
+    // stands in a line for a connection that goes, until the line is whole again
+    private const string Out = "\u0001";
+
+    [GeneratedRegex("\u0001(?:\\s*disabled\\b)?\\s*;?", RegexOptions.CultureInvariant)]
+    private static partial Regex LeftOut();
+
     /// <summary>The song text of a Derived export: only the blocks that stay, with the cut places connected to new audio inputs.</summary>
     /// <param name="plan">The plan.</param>
-    /// <param name="assetFile">The project-relative file of each cut (by key) and the number of bars it lasts.</param>
-    /// <param name="inputName">The block name of the audio input of each cut (by key).</param>
-    public string DerivedText(TxDerivedPlan plan, IReadOnlyDictionary<string, (string File, int Bars)> assetFile, IReadOnlyDictionary<string, string> inputName)
+    /// <param name="inputs">The audio input of each cut (by key).</param>
+    /// <returns>The text.</returns>
+    public string DerivedText(TxDerivedPlan plan, IReadOnlyDictionary<string, TxInput> inputs)
     {
         List<string> lines = [.. Doc.Lines];
         bool[] drop = new bool[lines.Count];
         foreach (BlockNode b in blocks.Values.Where(b => !plan.Live.Contains(b.Name)))
         {
-            for (int i = b.Line; i <= (b.CloseLine < 0 ? b.Line : b.CloseLine) && i < lines.Count; i++)
-            {
-                drop[i] = true;
-            }
-
             // comments are never removed: the comment lines above and inside a left-out block stay in the text
-            for (int i = b.Line; i <= (b.CloseLine < 0 ? b.Line : b.CloseLine) && i < lines.Count; i++)
-            {
-                if (lines[i].TrimStart().StartsWith('#'))
-                {
-                    drop[i] = false;
-                }
-            }
+            for (int i = b.Line; i <= (b.CloseLine < 0 ? b.Line : b.CloseLine) && i < lines.Count; i++) drop[i] = !lines[i].TrimStart().StartsWith('#');
         }
 
-        foreach (BlockNode b in blocks.Values.Where(b => plan.Live.Contains(b.Name)))
+        ILookup<int, FromLine> froms = blocks.Values.Where(b => plan.Live.Contains(b.Name)).SelectMany(b => b.Froms).ToLookup(f => f.Line);
+        List<string> silent = [];
+        foreach (IGrouping<int, FromLine> line in froms)
         {
-            foreach (FromLine f in b.Froms)
+            List<(FromLine From, string Text)> made = [];
+            foreach (FromLine f in line)
             {
-                string key = f.Block + "." + f.Output;
-                if (inputName.TryGetValue(key, out string? input))
+                if (inputs.TryGetValue(f.Block + "." + f.Output, out TxInput? input)) made.Add((f, $"from {input.Name}.audio -> {f.RawInput}"));
+                else if (blocks.ContainsKey(f.Block) && !plan.Live.Contains(f.Block))
                 {
-                    string indent = new([.. lines[f.Line].TakeWhile(char.IsWhiteSpace)]);
-                    lines[f.Line] = $"{indent}from {input}.audio -> {f.RawInput}" + (f.Disabled ? " disabled" : string.Empty);
+                    // switched off here or at its block: it gave no sound, and what it names is not in this package
+                    made.Add((f, Out));
+                    silent.Add($"from {f.RawBlock}.{f.RawOutput} -> {f.RawInput}");
                 }
             }
+
+            if (made.Count == 0) continue;
+            string now = ConnectionRewrite.Line(lines[line.Key], made);
+            // a line that is this one connection was written again whole: the word disabled goes back
+            if (made is [{ From.Disabled: true, Text: not Out }] && !now.Contains("disabled", StringComparison.Ordinal)) now += " disabled";
+            lines[line.Key] = LeftOut().Replace(now, string.Empty);
+            if (lines[line.Key].Trim().Length == 0) drop[line.Key] = true;
         }
 
         HashSet<string> gone = [.. blocks.Keys.Where(n => !plan.Live.Contains(n))];
@@ -425,14 +466,15 @@ internal sealed class TxGraph
         string result = text.ToString().TrimEnd('\n') + "\n";
         StringBuilder added = new();
         added.Append("\n# ---- the audio inputs of a Derived export: rendered from the original graph, so what came before them is no longer here ----\n");
+        foreach (string connection in silent) added.Append("# Left out, it gave no sound: ").Append(connection).Append('\n');
+        HashSet<string> written = new(StringComparer.Ordinal);
         foreach (TxCut cut in plan.Cuts)
         {
-            (string file, int bars) = assetFile[cut.Key];
-            BlockNode origin = blocks[cut.Block];
-            List<string> baked = [.. BakedBy(cut, plan.Live)];
-            added.Append(FormattableString.Invariant($"# Baked from {cut.Key} ({(cut.Explicit ? "explicit boundary" : cut.RawSource ? "straight from the source" : "automatic boundary")}); it replaces: {string.Join(", ", baked)}\n"));
-            added.Append(FormattableString.Invariant($"import-audio {inputName[cut.Key]} at 1 for {bars} {{\n  file {file}\n}}\n"));
-            _ = origin;
+            TxInput input = inputs[cut.Key];
+            string from = cut.Explicit ? "explicit boundary" : cut.RawSource ? "straight from the source" : "automatic boundary";
+            added.Append(FormattableString.Invariant($"# Baked from {cut.Key} ({from}); it replaces: {string.Join(", ", BakedBy(cut, plan.Live))}\n"));
+            string tail = input.TailBars > 0 ? FormattableString.Invariant($"  tail-bars {input.TailBars}\n") : string.Empty;
+            if (written.Add(input.Name)) added.Append(FormattableString.Invariant($"import-audio {input.Name} at {input.At} for {input.Bars} {{\n  file {input.File}\n{tail}}}\n"));
         }
 
         return result + added;

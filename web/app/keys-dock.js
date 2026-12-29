@@ -11,9 +11,11 @@ import { midiActive, midiAgain, midiCan, midiNames, onMidiNote, onMidiState, res
 import { whyNot } from '../lib/caps.mjs';
 import { deviceLabel } from '../lib/midi-devices.mjs';
 import { keysTarget, player, songInstruments } from './keys-play.js';
-import { keepPlan, keepWords, previewRows, saveTakeAsClip, TAKE_PPQ, takeRows } from './keys-take.js';
+import { finishedTake, keepPlan, keepWords, previewKnobs, previewRows, saveTakeAsClip, TAKE_PPQ, takeRows } from './keys-take.js';
 import { NOT_IN_SONG, onTakeEnd, recorder as take, takes, takeSettings } from './keys-takes.js';
 import { createTakeReview } from './jam-take-review.js';
+import { contentWords, curveWords, knobBars } from '../lib/take-knobs.mjs';
+import { whenLoose } from './knob-tape.js';
 import { tweakLlama } from './llama-live.js';
 import { activeReceiver, onReceivers } from './keys-router.js';
 import { knob } from './studio/knob.js';
@@ -59,6 +61,7 @@ const countIns = new Set();
 export function onCountIn(listener) { countIns.add(listener); return () => countIns.delete(listener); }
 /** Chooses the bars that are counted before a take; it is kept. */
 export function setCountInBars(bars) { takeSettings.countIn = bars; remember({ countIn: bars }); for (const listener of [...countIns]) listener(); }
+takeSettings.knobMoves = recall().knobMoves !== false;
 takeSettings.countIn = countInOf(recall());   // also before the dock opens
 
 /** The knobs of what is played: the voice of a Delay Llama (live, and written into the song when let go). */
@@ -96,7 +99,7 @@ function build() {
   const isGrid = SNAPS.some(([, beats]) => String(beats) === String(saved.snap));
   const state = {
     size: ['min', 'normal', 'max'].includes(saved.size) ? saved.size : 'normal', root: Number(saved.root) || 0, scale: saved.scale || 'off', lock: Boolean(saved.lock),
-    snap: isGrid ? String(saved.snap) : '0.25', click: clickOfTake(saved.click),
+    snap: isGrid ? String(saved.snap) : '0', click: clickOfTake(saved.click),
     countIn: countInOf(saved), strength: percent(saved.strength, 100, 100), swing: percent(saved.swing, 60, 0),
     playSong: saved.playSong === true, loopBars: LOOPS.some(([bars]) => bars === saved.loopBars) ? saved.loopBars : 0,
     punchIn: percent(saved.punchIn, 9999, 0), punchOut: percent(saved.punchOut, 9999, 0),
@@ -190,18 +193,28 @@ function build() {
   let planTimer = 0, planAsked = 0;
   /** Writes bars of a take into the song and says where they are. */
   async function keepTake(one, from, to, lap) {
-    const before = { state: one.state, clips: one.clips };
+    const before = { state: one.state, clips: one.clips, curves: one.curves };
     let saved = null, why = '';
     try {
-      saved = await saveTakeAsClip(one.finished, { ...quantize(), lap, fromBar: from, toBar: to }, { had: one.clips, replace: state.replace, withSound: withSound() });
+      saved = await saveTakeAsClip(one.finished, { ...quantize(), lap, fromBar: from, toBar: to }, {
+        had: one.clips, curves: one.curves, replace: state.replace, withSound: withSound(),
+      });
     } catch (error) { why = error.message || String(error); }
-    if (!saved?.names.length) { notice.show('error', `The take was not kept${why ? `: ${why}` : ''}. It is still in Takes.`); return; }
-    const kept = `Kept in ${saved.names.join(' and ')}`;
-    takes.change(one, { state: kept, clips: saved.clips });
-    notice.show('done', [`${kept}.`, ...(saved.remarks ?? [])].join(' '), { action: 'Undo', act: () => { undo(); takes.change(one, before); }, until: UNDO_MS });
+    if (saved && !saved.clips) why = saved.remarks.join(' ').replace(/\.$/, '');
+    if (!saved?.clips) { notice.show('error', `The take was not kept${why ? `: ${why}` : ''}. It is still in Takes.`); return; }
+    const turned = saved.turned.length ? curveWords(saved.turned) : '', kept = saved.names.length ? `Kept in ${saved.names.join(' and ')}` : turned || 'Kept';
+    takes.change(one, { state: kept, clips: saved.clips, curves: saved.curves });
+    notice.show('done', [`${kept}.`, ...(turned && turned !== kept ? [`${turned}.`] : []), ...(saved.remarks ?? [])].join(' '), {
+      action: 'Undo', act: () => { undo(); takes.change(one, before); }, until: UNDO_MS,
+    });
   }
+  // the notes and the knobs of the chosen bars; at the end the song has its values again
+  const previewTake = (rows, bars, done) => {
+    const still = previewKnobs(reviewed.finished, { fromBar: review.from, toBar: review.to, lap: state.lap }), stop = previewRows(rows, bars, () => { still(); done(); });
+    return () => { stop(); still(); };
+  };
   const review = createTakeReview({
-    ppq: TAKE_PPQ, clipBars: () => 99999, preview: previewRows, onChoose: () => paintPlace(), keepLabel: 'Keep as new clip', showExtend: false, tools: [layers, grids, strengthRow, swingRow, sounds],
+    ppq: TAKE_PPQ, clipBars: () => 99999, preview: previewTake, onChoose: () => paintPlace(), keepLabel: 'Keep as new clip', showExtend: false, tools: [layers, grids, strengthRow, swingRow, sounds],
     playText: '▶ Play take', discardText: 'Discard take',
     onDiscard() {
       const one = reviewed; takes.change(one, { state: 'Discarded' });
@@ -249,6 +262,9 @@ function build() {
     choice('Loop length', 'A take without the song goes round in these bars, a layer for each lap', LOOPS.map(([bars, text]) => [text, bars]), state.loopBars, (v) => set({ loopBars: Number(v) })),
     punch('Punch in', 'The first bar of the song that is recorded. 0: from the start of the take', 'punchIn'),
     punch('Punch out', 'The bar of the song recording stops before. 0: to the end of the take', 'punchOut'),
+    checkbox('Record knob moves', 'With the song: a knob that is turned in the page during a take, or before Capture, becomes a curve', takeSettings.knobMoves, (on) => {
+      takeSettings.knobMoves = on; remember({ knobMoves: on });
+    }),
     choice('Write', 'Add: the notes of the clip stay. Replace: the notes in the bars of the take go', [['Add', 'add'], ['Replace', 'replace']], state.replace ? 'replace' : 'add', (v) => {
       state.replace = v === 'replace'; remember({ replace: state.replace });
     }),
@@ -389,10 +405,17 @@ function build() {
     lock.setAttribute('aria-pressed', String(state.lock && Boolean(set))); lock.classList.toggle('on', state.lock && Boolean(set));
   };
   const destination = () => { const receiver = activeReceiver(); return receiver ? { receiver, title: receiver.title } : { target: keysTarget() }; };
+  // a take without the song has no bars a curve could stand on; said once for a take
+  let saidLoose = false;
+  whenLoose(() => {
+    if (saidLoose || !take.loose || !takeSettings.knobMoves) return;
+    saidLoose = true; notice.show('info', 'The song does not play: knobs are written as values, not as curves.');
+  });
   let ticking = 0;   // while the count-in counts down
   function paintRecord() {
     const jam = activeReceiver()?.recording?.(), left = take.countLeft;
     const mode = take.active ? (left ? 'counting' : take.waiting || take.waitsForSong ? 'waiting' : 'recording') : jam ? 'recording' : '';
+    if (!take.active) saidLoose = false;
     setRecording(Boolean(mode)); setCountIn(left ? state.countIn * barBeats() : 0);
     if (left && !ticking) ticking = setInterval(paintRecord, 100); else if (!left) { clearInterval(ticking); ticking = 0; }
     record.dataset.state = mode; record.classList.toggle('on', Boolean(mode)); record.setAttribute('aria-pressed', String(Boolean(mode)));
@@ -416,6 +439,7 @@ function build() {
     if (reviewed && !takes.list.includes(reviewed)) { reviewed = null; review.hide(); }   // of another project
     takesButton.hidden = count === 0; takesButton.textContent = `Takes (${count})`;
   };
+  const knobsOf = (one) => (one.finished.take.knobs ? contentWords({ parts: [], knobs: one.finished.take.knobs }) : '');
   function reviewTake(one) {
     if (!one) return;
     reviewed = one;
@@ -425,7 +449,9 @@ function build() {
     sounds.querySelector('select').value = connecting(true);
     const each = Array.from({ length: laps }, (_, i) => el('option', { value: String(i), textContent: `Layer ${i + 1}` }));
     list.replaceChildren(el('option', { value: 'all', textContent: 'All layers' }), ...each);
-    review.show(takeRows(one.finished.take, quantize()), one.clips ? { keepText: 'Keep', note: 'Keep replaces what this take wrote before.' } : {});
+    review.show(takeRows(one.finished.take, quantize()), {
+      ...(one.clips ? { keepText: 'Keep', note: 'Keep replaces what this take wrote before.' } : {}), also: knobsOf(one), least: knobBars(one.finished.take),
+    });
     paintPlace();
   }
   function newTake(one) {
@@ -549,12 +575,11 @@ function build() {
     if (!take.active) { review.hide(); take.arm(); notice.clear(); }
     else take.finish();   // (what is not recording yet is cancelled)
   };
-  capture.onclick = () => { const made = take.capture(); newTake(made && takes.add({ take: made })); };
+  capture.onclick = () => { const made = take.capture(); newTake(made && takes.add(finishedTake(made))); };
   takesButton.onclick = (event) => {
     event.stopPropagation();   // a click on the page closes a menu
     const box = takesButton.getBoundingClientRect();
-    const notesOf = (one) => one.finished.take.parts.reduce((all, part) => all + part.notes.length, 0);
-    const labelOf = (one) => { const count = notesOf(one); return `${one.at.toLocaleTimeString()}, ${count} ${count === 1 ? 'note' : 'notes'}, ${one.state}`; };
+    const labelOf = (one) => `${one.at.toLocaleTimeString()}, ${contentWords(one.finished.take)}, ${one.state}`;
     showMenu(box.left, box.bottom, takes.list.map((one) => ({ label: labelOf(one), fn: () => reviewTake(one) })));
   };
   shrink.onclick = () => setSize('min');
@@ -587,7 +612,7 @@ function build() {
   const actions = { record: () => record.click(), openTab(name) { setSize('max'); return tabs.open(name); } };
   return { root, ...actions, dispose() {
     quiet(); window.removeEventListener('blur', letGoOfKeys); document.removeEventListener('visibilitychange', letGoOfKeys);
-    closeMenu(); review.stop(); setTakeReview(null); setOwnSound(() => null);   // a take that runs goes on: the ● of the dock shows it when it opens again
+    closeMenu(); review.stop(); whenLoose(() => {}); setTakeReview(null); setOwnSound(() => null);   // a take that runs goes on: the ● of the dock shows it when it opens again
     watch.disconnect(); stops.forEach((stop) => stop?.());
     keyboard.dispose(); player.allOff(); root.remove();
   }, setSize };

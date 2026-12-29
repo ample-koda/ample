@@ -35,7 +35,17 @@ public sealed class TxImportTempFileTests
             Directory.CreateDirectory(Path.Combine(folder, "data", "notes.txt"));
             await using ProjectSession session = await ProjectSession.OpenAsync(new ServerOptions(folder, root, LibraryHome: library), new EventBus(), CancellationToken.None);
             TxImportRequest request = new(package, mode, folder, null, null, null, false, null);
-            await Assert.ThrowsAnyAsync<Exception>(() => TxImport.ApplyAsync(session, TxImport.Open(session, package), request, CancellationToken.None));
+            using (TxPackage opened = TxImport.Open(session, package))
+            {
+                Task<JsonObject> import = TxImport.ApplyAsync(session, opened, request, CancellationToken.None);
+                // "convert" may give the file another place, "anyway" may not
+                if (mode == "anyway") await Assert.ThrowsAnyAsync<Exception>(() => import);
+                else
+                {
+                    await import;
+                    Assert.Contains("imported", Assert.Single(Directory.GetFiles(folder, "notes.txt", SearchOption.AllDirectories)), StringComparison.Ordinal);
+                }
+            }
 
             string[] left = [.. Directory.GetFiles(folder, "*", SearchOption.AllDirectories)
                 .Where(f => f.EndsWith(".part", StringComparison.Ordinal) || f.EndsWith(AtomicFile.TempSuffix, StringComparison.Ordinal))];
@@ -50,6 +60,47 @@ public sealed class TxImportTempFileTests
             }
 
             File.Delete(package);
+        }
+    }
+
+    [Fact]
+    public async Task A_package_in_a_zip_is_unpacked_only_while_it_is_open_and_not_at_all_when_it_is_refused()
+    {
+        string root = global::Ample.Testing.RepoRoot.Folder;
+        string folder = Path.Combine(Path.GetTempPath(), "ample-tximport-zip-" + Guid.NewGuid().ToString("N"));
+        string library = folder + "-library";
+        string package = folder + "-pkg.ampletx";
+        try
+        {
+            using (OpenProject project = await ProjectStore.CreateAsync(new PhysicalFileSystem(), new SystemClock(), new GuidV7Generator(), folder, "tx", null, CancellationToken.None)) { }
+            TxSource song = new("song.amplet", AmpleTx.Roles.Song, "text/plain", "song.amplet", "song.amplet", Text: "composition \"x\" { ample 1  tempo 100 }\n");
+            TxWriter.Write(package, "project", new JsonObject(), [song]);
+            string zip = TxPackage.Compress(package);
+            await using ProjectSession session = await ProjectSession.OpenAsync(new ServerOptions(folder, root, LibraryHome: library), new EventBus(), CancellationToken.None);
+            string[] Unpacked() => Directory.GetFiles(folder, "*.ampletx", SearchOption.AllDirectories);
+            using (TxPackage open = TxImport.Open(session, zip))
+            {
+                Assert.Single(Unpacked());
+                Assert.Equal("song.amplet", (string?)TxImport.Inspect(open)["song"]);
+            }
+
+            Assert.Empty(Unpacked());
+            File.WriteAllText(package, File.ReadAllText(package).Replace("#endpackage", "#nothing", StringComparison.Ordinal));
+            File.Delete(zip);   // an existing package is never overwritten
+            string damaged = TxPackage.Compress(package);
+            Assert.Equal("AMP5421", Assert.Throws<Ample.Core.Abstractions.AmpleException>(() => TxImport.Open(session, damaged)).DiagnosticCode);
+            Assert.Empty(Unpacked());
+        }
+        finally
+        {
+            foreach (string d in new[] { folder, library })
+            {
+                try { Directory.Delete(d, true); }
+                catch (IOException) { }
+            }
+
+            File.Delete(package);
+            File.Delete(package + ".zip");
         }
     }
 }

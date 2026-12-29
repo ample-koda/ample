@@ -1,4 +1,5 @@
 using Ample.Audio.Stk;
+using Ample.Language;
 
 namespace Ample.Audio.Engine;
 
@@ -44,7 +45,7 @@ internal static partial class PhysicalModels
             StkFlute f = new(rate, random);
             // with a preset every written value is applied, its default and 0 ms too (it sets the preset's value back); without one a written default
             // leaves the flute as STK builds it, as in ample 1 and 2
-            bool all = FlutePreset(text("preset"), f, rate);
+            bool all = FlutePreset(text("preset"), f, rate, text(HighNotes.Parameter) != HighNotes.Legacy);
             Jet(text, f, all);                                                                       // jet delay 0.08 + 0.48 x value (0.32)
             Cc(text, "jet-reflection", OptionDefaults["jet-reflection"], f.SetJetReflection, all);  // STK 0.5
             Cc(text, "end-reflection", OptionDefaults["end-reflection"], f.SetEndReflection, all);  // STK 0.5
@@ -184,6 +185,9 @@ internal static partial class PhysicalModels
         830.609, -5.0, 932.328, -2.0, 1046.502, 0.0, 1174.659, 3.0, 1318.510, -30.0,
     ];
 
+    // from ample 4 on (HighNotes): the -30 cents at e6 were measured on a note without a tone
+    private static readonly double[] Tuning9Held = [.. Tuning9[..^1], 0.0];
+
     private static readonly double[] Tuning3 =
     [
         261.626, 8.0, 293.665, 9.0, 329.628, 13.0, 369.994, 16.0, 415.305, 18.0,
@@ -210,7 +214,7 @@ internal static partial class PhysicalModels
     internal sealed record FlutePresetValues(double[] Controls, double Noise, double NoiseFadeMs, double[]? Tuning, double Level, double Speak);
 
     // true when the name is a flute preset (then set on the flute)
-    private static bool FlutePreset(string name, StkFlute f, int rate)
+    private static bool FlutePreset(string name, StkFlute f, int rate, bool highNotes)
     {
         if (!FlutePresets.TryGetValue(name, out FlutePresetValues? preset)) return false;
         double[] p = preset.Controls;
@@ -222,7 +226,14 @@ internal static partial class PhysicalModels
         f.VibratoGain = p[5] * 0.4;
         f.SetBreathSustain(p[6]);
         f.NoiseFadeSamples = (int)Math.Round(preset.NoiseFadeMs * rate / 1000.0, MidpointRounding.AwayFromZero);
-        f.TuneTable = preset.Tuning;
+        if (highNotes && name is "velvet" or "velvet-pure")
+        {
+            // measured: with these a held note keeps its tone up to b6 (HighNotes)
+            f.HighBreath = 1.25;
+            f.HighReflection = 0.3;
+        }
+
+        f.TuneTable = highNotes && preset.Tuning == Tuning9 ? Tuning9Held : preset.Tuning;
         f.OutputTrim = preset.Level;
         if (preset.Speak > 0.0)
         {

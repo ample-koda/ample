@@ -18,7 +18,7 @@ public static partial class Queries
         spec = doc.Spec ?? spec;
         string raw = Line(doc, line);
         BlockNode? owner = OwnerAt(doc, line);
-        TemplateSpec? template = owner is not null && spec.Templates.TryGetValue(owner.Type, out TemplateSpec? t) ? t : null;
+        TemplateSpec? template = owner is not null && spec.Templates.TryGetValue(owner.Type, out TemplateSpec? t) ? BlockTemplates.Wider(t, owner) : null;
         IReadOnlyList<SectionOption>? options = owner is not null && SectionAt(owner, template, line - 1, col - 1) is { Spec.Options: { Count: > 0 } o } ? o : null;
         ValueUnit? UnitOf(string name)
         {

@@ -194,9 +194,9 @@ public sealed class BlockPasteTests
     [Fact]
     public void A_lane_that_finds_no_free_input_is_said_and_the_blocks_come_all_the_same()
     {
-        string lanes = string.Concat(Enumerable.Range(1, 16).Select(i => $"  from v{i}.audio -> audio{i}\n"));
+        string lanes = string.Concat(Enumerable.Range(1, 512).Select(i => $"  from v{i}.audio -> audio{i}\n"));
         string song = "composition \"t\" { ample 4  tempo 120  master-seed 1 }\n\n"
-            + string.Concat(Enumerable.Range(1, 16).Select(i => $"volume v{i} {{\n}}\n\n")) + "mixer mix {\n  inputs 16\n" + lanes + "}\n\nmaster out {\n  from mix.audio -> audio\n}\n";
+            + string.Concat(Enumerable.Range(1, 512).Select(i => $"volume v{i} {{\n}}\n\n")) + "mixer mix {\n  inputs 512\n" + lanes + "}\n\nmaster out {\n  from mix.audio -> audio\n}\n";
         BlockPastePlan plan = BlockPaste.Plan(song, Context, new(Parse(song), ["v1"]), BlockPasteChoices.SameSong);
         Assert.True(plan.Ok, plan.Error);
         Assert.Contains(plan.Notes, n => n is { Kind: "lane", Text: "v1-2 is not connected: mix has no free input." });
@@ -290,3 +290,4 @@ public sealed class BlockPasteTests
         Assert.Single(PluginBlobs.Ranges(BlockPaste.Plan(once, Context, new(source, ["p"]), BlockPasteChoices.OtherSong).Text!));
     }
 }
+

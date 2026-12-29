@@ -57,7 +57,7 @@ test('playlist lines: a step that something else reads too is not moved, and say
   expect(before).toContain('eq tone frozen {');
   await lineOf(page, 'side').locator('.pl-fold').click();
   await page.locator('#b-playlist .pl-sub[data-block="side"] .pl-label').click({ button: 'right' });
-  await chooseMenu(page, /^Move up/);
+  await chooseMenu(page, 'Earlier');
   await expect(page.locator('#toast')).toContainText('tone also feeds squash');   // the key of the compressor would hear something else
   expect(await text(page)).toBe(before);
 });
@@ -66,7 +66,7 @@ test('playlist lines: a moved step keeps its flags and values', async ({ page })
   await openPlaylist(page, song.replace('  from tone.audio -> key\n', ''));
   await lineOf(page, 'side').locator('.pl-fold').click();
   await page.locator('#b-playlist .pl-sub[data-block="side"] .pl-label').click({ button: 'right' });
-  await chooseMenu(page, /^Move up/);
+  await chooseMenu(page, 'Earlier');
   await expect.poll(async () => await text(page)).toMatch(/from tone\.audio -> audio1/);
   const after = await text(page);
   expect(after).toMatch(/pan side \{\n\s+(pan 20\n\s+)?from lead\.audio -> audio/);
@@ -77,7 +77,7 @@ test('playlist lines: a moved step keeps its flags and values', async ({ page })
 test('playlist lines: removing a line says what stays, and takes the rest', async ({ page }) => {
   await openPlaylist(page);
   await lineOf(page, 'side').locator('.pl-label').click({ button: 'right' });
-  await chooseMenu(page, /^Remove the line/);
+  await chooseMenu(page, 'Delete…');
   await expect(page.getByText('Kept because other blocks read them')).toContainText('tone');
   await dialog(page, 'Remove');
   await expect.poll(async () => await text(page)).not.toMatch(/pan side/);
@@ -104,11 +104,11 @@ test('playlist lines: a line goes to another bus, and feeds one as a send', asyn
   await openPlaylist(page);
   const before = await text(page);
   await lineOf(page, 'squash').locator('.pl-label').click({ button: 'right' });
-  await chooseMenu(page, 'Add a send to...', 'spare');
+  await chooseMenu(page, 'Routing', 'Add a send to', 'spare');
   await expect.poll(async () => await text(page)).toMatch(/bus spare \{\n\s+from squash\.audio -> audio1/);
   expect(before).not.toMatch(/from squash\.audio -> audio1/);
   await lineOf(page, 'side').locator('.pl-label').click({ button: 'right' });
-  await chooseMenu(page, 'Route to another bus', 'spare');
+  await chooseMenu(page, 'Routing', 'Route into', 'spare');
   await expect.poll(async () => await text(page)).toMatch(/from side\.audio -> audio2/);
   expect(await text(page)).not.toMatch(/bus mix \{\n\s+from side\.audio/);
 });

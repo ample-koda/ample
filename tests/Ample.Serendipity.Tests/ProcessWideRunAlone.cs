@@ -27,6 +27,14 @@ public sealed class RunAlone4Definition;
 [CollectionDefinition("Foreign plugins (process-wide environment variables)", DisableParallelization = true)]
 public sealed class RunAloneForeignPluginsDefinition;
 
+/// <summary>The tests that put their own chain in FuseChainHost.Shared, which every meter is read from.</summary>
+[CollectionDefinition(Name, DisableParallelization = true)]
+public sealed class SharedChainAlone
+{
+    /// <summary>The name of the collection.</summary>
+    public const string Name = "Shared chain (process-wide FuseChainHost.Shared)";
+}
+
 /// <summary>The tests that set the process-wide twin hooks and labels of plugin effects (StreamingEffects.ExtendedTwin, ExtendedAuxTwin, Extend).</summary>
 [CollectionDefinition("Plugin effect hook (process-wide)", DisableParallelization = true)]
 public sealed class RunAlonePluginEffectHookDefinition;

@@ -55,7 +55,7 @@ async function page() {
   // the notes of the keyboard, and its program changes as 'program' with the program as the pitch, while wants() says that the pattern has the keyboard
   const onMidi = (hear, wants) => setMidiFront({ hear, wants });
   return {
-    menu: showMenu, output: playbackOutput, onMidi, pack: packSound,
+    menu: (x, y, items) => showMenu(x, y, items, { plan: 'plain' }), output: playbackOutput, onMidi, pack: packSound,
     file: async ({ accept }) => (await openProjectFilePicker('', accept, 'file')) || null,
     record: (use) => import('./recorder.js').then((m) => m.openRecorder({ title: 'Record a sample', useLabel: 'Use as sample', onUse: use })),
     context: async () => { const context = liveAudioContext(); if (context.state !== 'running') await context.resume(); return context; },

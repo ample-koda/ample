@@ -12,6 +12,19 @@ The `float-*` songs are the other kind: ample 3 without `takes 16`, so they buil
 
 Each song of a block family is a frozen copy of an old song (the `-a2` one, else the `-a1` one): moved to ample 3 (the current version when the corpus was made) by `ample migrate`, which writes `math ample-legacy-v0.2.2` into every block that takes the math word, and then every math word set to `exact`. The first comment line names its source. Never edit a song: a new reading gets a new file. The corpus stays on ample 3 now that ample 4 is current: a released version never changes its sound, so the pinned rows still hold.
 
+The five songs of the families that came with ample 4 (`bend`, `bend-tie`, `level-decimals`, `loop-count` and `sequencer-bend`, 2026-12-24) were
+moved to ample 3 by hand, because `ample migrate` now goes to ample 4: `ample 3  takes 16` in the header and the math word in the same blocks.
+`sequencer-bend` has only an `-a3` song as its source. With the legacy math word each gives the PCM of its old song (`sequencer-bend`: of the old song
+with `takes 16`). Recorded on linux-x64; the Windows build under Wine gives the same five hashes. `import-audio-offset-exact`
+(2026-12-25) is made the same way from the `-a3` song, recorded on win-x64; with `takes 16` it plays the file at 16 bits, where the offset was always right.
+
+`helper-bars-exact` (2026-12-26) is made the same way from the `-a3` song, recorded on linux-x64.
+
+The eleven of 2026-12-27 (`bow-loop`, `high-notes`, `key-input`, `last-notes`, `long-notes`, `long-time`, `note-steps`, `open-length`, `step-grid`,
+`tone-level` and `width-control`) are the `-a3` songs, which say `takes 16` themselves, with `math exact` in the blocks that take the word. Recorded on linux-x64.
+
+`free-phase-exact` (2026-12-27) is made the same way from `free-phase-a3`; its row is the PCM that `ample-v0.3.2` gave the old song on linux-x64.
+
 The songs read the sound files of the old songs (`files/hits.wav`, `files/tone-48k.wav`): the tool copies `spec-tests/old-songs/files` next to every song, so this folder holds no copy. `gm-exact` reads `pack:musescore-general` and `drums-level-exact` the CC0 pack `pack:free/big-rusty-drums/kit`: the machine needs these packs installed (`ample packs install`).
 
 ## Which blocks are still bound to the platform under `math exact` (measured 2026-12-15)

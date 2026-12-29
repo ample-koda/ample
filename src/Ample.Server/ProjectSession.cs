@@ -127,7 +127,8 @@ public sealed partial class ProjectSession : IAsyncDisposable
     /// <summary>The open songs with changes that are not saved.</summary>
     internal IReadOnlyList<DocSession> DirtySongs() => docs.Values.Where(d => d.Text != d.Saved).ToList();
 
-    /// <summary>When the project opted in, a backup is made before every dangerous act and a failing backup stops the act.</summary>
+    /// <summary>When the project opted in, a backup is made before every dangerous act and a failing backup stops the act. The note that says so is a file of the project,
+    /// so its folder counts only when the person chose it; else the act stops and says which folder was asked for.</summary>
     internal void InstallBackupHook()
     {
         Ample.Storage.Backup.BackupStatus? status = Ample.Storage.Backup.BackupPolicy.Read(Root, clock);
@@ -144,10 +145,16 @@ public sealed partial class ProjectSession : IAsyncDisposable
                 return ValueTask.CompletedTask;
             }
 
+            Ample.Storage.Backup.BackupStatus? note = Ample.Storage.Backup.BackupPolicy.Read(root, clock);   // as it is now: the person may have changed it since the project opened
+            if (note is not { Auto: true }) return ValueTask.CompletedTask;
+            string target = Ample.Storage.Backup.BackupPolicy.Chosen(Library.Home, note.Target) ?? throw new AmpleException(
+                "AMP5305",
+                $"The project asks for a backup in '{note.Target}' before this act, and that folder was not chosen on this computer, so the act did not run. "
+                    + "Choose the backup folder in Project > Backups and export, or switch the automatic backup off there.");
             try
             {
-                Ample.Storage.Backup.BackupReport r = new Ample.Storage.Backup.BackupStore(status.Target, clock).Create(root, Manifest.Id, Manifest.Name, true, ct);
-                Ample.Storage.Backup.BackupPolicy.Remember(root, status.Target, r.Id, clock.UtcNow);
+                Ample.Storage.Backup.BackupReport r = new Ample.Storage.Backup.BackupStore(target, clock).Create(root, Manifest.Id, Manifest.Name, true, ct);
+                Ample.Storage.Backup.BackupPolicy.Remember(root, target, r.Id, clock.UtcNow);
                 return ValueTask.CompletedTask;
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or AmpleException)
@@ -524,11 +531,10 @@ public sealed partial class ProjectSession : IAsyncDisposable
     {
         try
         {
-            string folder = Path.Combine(Root, ".ample", "logs");
-            Directory.CreateDirectory(folder);
-            File.AppendAllText(Path.Combine(folder, "gpu.log"), DateTime.UtcNow.ToString("yyyy-MM-dd'T'HH:mm:ss'Z'", System.Globalization.CultureInfo.InvariantCulture) + " " + message + "\n");
+            string at = DateTime.UtcNow.ToString("yyyy-MM-dd'T'HH:mm:ss'Z'", System.Globalization.CultureInfo.InvariantCulture);
+            PrivateFile.AppendText(Root, Path.Combine(Root, ".ample", "logs", "gpu.log"), at + " " + message + "\n");
         }
-        catch (IOException)
+        catch (Exception ex) when (ex is IOException or AmpleException)
         {
             // The log is best effort.
         }
@@ -559,7 +565,7 @@ public sealed partial class ProjectSession : IAsyncDisposable
         {
             if (File.Exists(file))
             {
-                using JsonDocument d = JsonDocument.Parse(File.ReadAllText(file));
+                using JsonDocument d = StrictJson.ParseDocument(File.ReadAllText(file));
                 if (d.RootElement.TryGetProperty(pluginId, out JsonElement v))
                 {
                     return v.GetRawText();
@@ -645,6 +651,7 @@ public sealed partial class ProjectSession : IAsyncDisposable
             await ai.DisposeAsync().ConfigureAwait(false);
         }
 
+        Ample.Plugins.Package.TxFlac.EndProject(project.Root);   // a listening test ends with its project
         Ample.Engine.Engine.BuildEngine.DropProjectInputs(project.Root);   // the build input cache keeps nothing of a closed project (it is shared by the whole process)
         pluginHost.Dispose();
         Library.Dispose();

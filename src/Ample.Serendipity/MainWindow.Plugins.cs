@@ -26,22 +26,13 @@ public partial class MainWindow
         }
     }
 
-    // AMPLE > Plugins…, after Audio output: the plugins of this computer and the files that wait for approval
+    // Tools > Plugins…: the plugins of this computer and the files that wait for approval
     partial void AddPluginMenuItem()
     {
-        System.Windows.Controls.MenuItem item = new() { Name = "PluginsMenuItem", Header = "_Plugins…" };
-        item.Click += (_, _) => new PluginManagerWindow { Owner = this }.Show();
-        AmpleMenu.Items.Insert(PluginMenuItemIndex(AmpleMenu.Items.Cast<object>().Select(i => (i as System.Windows.Controls.MenuItem)?.Header as string)), item);
-    }
-
-    /// <summary>Gives where the Plugins item goes in the AMPLE menu: right after Audio output, at the end when that item is not there.</summary>
-    /// <param name="headers">The header of each item in order (null for a separator).</param>
-    /// <returns>The index to insert at.</returns>
-    internal static int PluginMenuItemIndex(IEnumerable<string?> headers)
-    {
-        List<string?> list = [.. headers];
-        int at = list.IndexOf("Audio _output…");
-        return at >= 0 ? at + 1 : list.Count;
+        System.Windows.Controls.MenuItem item = new() { Name = "PluginsMenuItem", Header = "Pl_ugins…" };
+        Hint.SetText(item, "The plugins on this computer, and which ones you allow");
+        item.Click += (_, _) => new PluginManagerWindow { Owner = this, ProjectSettings = session is null ? null : ShowProjectPlugins }.Show();
+        ToolsMenu.Items.Add(item);
     }
 
     partial void WireAvatars(SongDocument doc) => doc.Llamas.AvatarOf = doc.AvatarFor;

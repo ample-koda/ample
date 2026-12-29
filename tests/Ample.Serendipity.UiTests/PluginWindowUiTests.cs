@@ -81,7 +81,8 @@ public sealed class PluginWindowUiTests
             string find = title;
             studio.ChooseBlock(block);
             AutomationElement card = studio.BlockBoard().FindAllChildren().First(c => c.Name == block);
-            studio.RightClickInFront(card, "Plugin window…").Patterns.Invoke.Pattern.Invoke();
+            studio.RightClickInFront(card, "Plugin");
+            studio.SubmenuItem("Plugin", "Window…").Patterns.Invoke.Pattern.Invoke();
             int windows = 0;
             Retry.WhileFalse(() => (windows = studio.GluePictures(shot, find)) > 0, TimeSpan.FromSeconds(40), TimeSpan.FromSeconds(1));
             studio.WaitForSizeChange(find, TimeSpan.FromSeconds(30));   // the frame is there first, the plugin follows, then it draws and keeps its size
@@ -93,12 +94,11 @@ public sealed class PluginWindowUiTests
     }
 
     /// <summary>
-    /// Closing the window of a plugin keeps its state in the song as a blob (no input: the window is opened and closed with a close message). The state
-    /// bytes must hash to the id that the block names. Changing a value inside the plugin's own window needs real input on the plugin's window and is
-    /// done by hand on the test VM (see the pull request).
+    /// A window that is opened and closed without a change leaves the song as it was: no state is written (#3478). That a changed plugin does get its state in the
+    /// song is held by PluginWindowTextTests; here it needs real input on the plugin's own window and is tried by hand.
     /// </summary>
     [PluginUiFact]
-    public void Closing_the_window_of_a_plugin_puts_its_state_in_the_song_as_a_blob()
+    public void Closing_the_window_of_a_plugin_nobody_touched_leaves_the_song_as_it_was()
     {
         string dir = Dir!;   // PluginUiFact skips the test when it is not set
         Dictionary<string, string> env = PluginEnvironment(dir);
@@ -113,29 +113,29 @@ public sealed class PluginWindowUiTests
         studio.WaitForTab("song.amplet");
         studio.ChooseBlock("surge");
         AutomationElement card = studio.BlockBoard().FindAllChildren().First(c => c.Name == "surge");
-        studio.RightClickInFront(card, "Plugin window…").Patterns.Invoke.Pattern.Invoke();
-        Retry.WhileFalse(() => studio.GluePictures("6-blob-window", "Surge XT") > 0, TimeSpan.FromSeconds(40), TimeSpan.FromSeconds(1));
+        studio.RightClickInFront(card, "Plugin");
+        studio.SubmenuItem("Plugin", "Window…").Patterns.Invoke.Pattern.Invoke();
+        UiAssert.True(
+            Retry.WhileFalse(() => studio.GluePictures("6-untouched-window", "Surge XT") > 0, TimeSpan.FromSeconds(40), TimeSpan.FromSeconds(1)).Result,
+            "no window titled Surge XT; top-level windows: " + StudioApp.DesktopWindows());
         studio.WaitForSizeChange("Surge XT", TimeSpan.FromSeconds(30));
         studio.CloseWindows("Surge XT");
 
-        // the state is read when the window closes, and the song is saved a moment later
-        string text = string.Empty;
-        // the song is on disk after a save: Ctrl+S, with the Studio in front, until the blob is in it
+        UiAssert.True(
+            Retry.WhileFalse(() => !studio.HasWindow("Surge XT"), TimeSpan.FromSeconds(20), Poll).Result,
+            "the window of Surge XT is still open");
+
+        // the state is read while the window closes: a wrong one would be in the song a moment later, and on disk after a save
+        string text = Song;
         Retry.WhileFalse(
             () =>
             {
                 studio.Keys(FlaUI.Core.WindowsAPI.VirtualKeyShort.CONTROL, FlaUI.Core.WindowsAPI.VirtualKeyShort.KEY_S);
-                return (text = File.ReadAllText(songFile)).Contains("blob \"sha256:", StringComparison.Ordinal);
+                return (text = File.ReadAllText(songFile)) != Song;
             },
-            TimeSpan.FromSeconds(60),
+            TimeSpan.FromSeconds(15),
             TimeSpan.FromSeconds(3));
-        UiAssert.True(text.Contains("blob \"sha256:", StringComparison.Ordinal), "no blob in the song after the window was closed:\n" + text);
-        Ample.Language.AmpleDocument parsed = Ample.Language.Parser.Parse(text, Ample.Docs.SpecRoot.At(Ample.Serendipity.StudioSession.FindAmpleRoot()).LoadSpecData());
-        Ample.Language.BlockNode surge = parsed.Blocks.Single(b => b.Name == "surge");
-        UiAssert.True(surge.Blob is { Length: > 0 }, "the block surge has no blob: " + string.Join("; ", parsed.Diagnostics.Select(d => d.Code)));
-        byte[] state = Ample.Plugins.Standard.PluginState.Read(Path.Combine(scratch, "project"), surge)
-            ?? throw new InvalidOperationException("the state of surge could not be read back from the song");
-        UiAssert.True(state.Length > 0, "the state is empty");
+        UiAssert.True(text == Song, "the song changed although nobody touched the plugin:\n" + text);
     }
 
     private static Dictionary<string, string> PluginEnvironment(string dir)

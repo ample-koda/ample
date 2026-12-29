@@ -112,9 +112,10 @@ public static partial class ClipSilence
         if ((Value("melody") ?? string.Empty).Trim().Trim('"') is { Length: > 0 } melody)
         {
             bool legacy = ClipShorthand.IsLegacyLengths(Value("melody-lengths"));
-            return places is null
-                ? [.. ClipShorthand.MelodyLooped(melody, 1, count, meter, loop, legacy).Select(n => n.Bar)]
-                : [.. ClipPlaces.Melody(places, melody, meter, loop, legacy).Select(n => n.Bar)];
+            bool legacyBarLine = ClipShorthand.IsLegacyBarLine(clip, AmpleVersions.Of(project));
+            return places is null   // where notes start: how long they are is not asked
+                ? [.. ClipShorthand.MelodyLooped(melody, 1, count, meter, loop, legacy, longNotes: false, legacyBarLine).Select(n => n.Bar)]
+                : [.. ClipPlaces.Melody(places, melody, meter, loop, legacy, longNotes: false, legacyBarLine).Select(n => n.Bar)];
         }
 
         List<string> chords = ClipShorthand.ChordList(Value("chords"));

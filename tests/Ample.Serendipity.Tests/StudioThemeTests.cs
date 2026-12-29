@@ -22,7 +22,8 @@ public sealed class StudioThemeTests
         }
 
         Assert.Equal(Color.FromArgb(0x80, 0x51, 0x20, 0x7E), StudioTheme.Map(Color.FromArgb(0x80, 0x09, 0x47, 0x71), StudioTheme.Neon));   // the alpha stays
-        Assert.Equal(StudioTheme.Dark, StudioTheme.Current);   // nothing applied in the tests: the views draw the colours they were written with
+        // nothing stays applied after a test: the views draw the colours they were written with. On the thread of the windows, where a check of a theme is over before the next begins
+        WpfThread.Run(() => Assert.Equal(StudioTheme.Dark, StudioTheme.Current));
     }
 
     [Theory]
@@ -53,16 +54,18 @@ public sealed class StudioThemeTests
     }
 
     [Theory]
-    [InlineData(null, "neon")]
-    [InlineData("", "neon")]
+    [InlineData(null, "metal")]
+    [InlineData("", "metal")]
     [InlineData("dark", "dark")]
-    [InlineData("DARK", "neon")]
-    [InlineData("../../x", "neon")]
+    [InlineData("neon", "neon")]
+    [InlineData("metal", "metal")]
+    [InlineData("DARK", "metal")]
+    [InlineData("../../x", "metal")]
     public void A_theme_from_a_file_is_held_to_a_known_one(string? written, string expected)
     {
         Assert.Equal(expected, StudioTheme.Known(written));
         string file = Path.Combine(Path.GetTempPath(), "studio-theme-" + Guid.NewGuid().ToString("N")[..8] + ".json");
-        File.WriteAllText(file, written is null ? "{}" : "{\"Appearance\":{\"Theme\":" + System.Text.Json.JsonSerializer.Serialize(written) + "}}");
+        File.WriteAllText(file, written is null ? "{}" : "{\"Appearance\":{\"Look\":" + System.Text.Json.JsonSerializer.Serialize(written) + "}}");
         try
         {
             Assert.Equal(expected, StudioSettings.Load(file).Appearance.Theme);
@@ -72,7 +75,30 @@ public sealed class StudioThemeTests
             File.Delete(file);
         }
 
-        Assert.Equal(StudioTheme.Neon, new StudioSettings().Appearance.Theme);   // the default is AMPLE Neon
+        Assert.Equal(StudioTheme.Metal, new StudioSettings().Appearance.Theme);   // the default is AMPLE Metal
+    }
+
+    // a Studio from before AMPLE Metal wrote its default into every file: Neon there is no choice, Dark is one
+    [Theory]
+    [InlineData("neon", "metal")]
+    [InlineData("dark", "dark")]
+    [InlineData("studio", "metal")]
+    public void A_settings_file_from_before_AMPLE_Metal_gets_the_new_default_once(string written, string expected)
+    {
+        string file = Path.Combine(Path.GetTempPath(), "studio-theme-" + Guid.NewGuid().ToString("N")[..8] + ".json");
+        File.WriteAllText(file, "{\"Appearance\":{\"Theme\":\"" + written + "\"}}");
+        try
+        {
+            StudioSettings read = StudioSettings.Load(file);
+            Assert.Equal(expected, read.Appearance.Theme);
+            read.Appearance.Theme = StudioTheme.Neon;   // a choice of now
+            Assert.True(read.Save(file));
+            Assert.Equal(StudioTheme.Neon, StudioSettings.Load(file).Appearance.Theme);
+        }
+        finally
+        {
+            File.Delete(file);
+        }
     }
 
     [Fact]

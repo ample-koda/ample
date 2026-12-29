@@ -168,8 +168,7 @@ test('the menu of a channel fills, duplicates and deletes; a fill is one request
   page.on('request', (r) => { if (r.url().includes('/api/text/song-edits')) writes.push(r.url()); });
   const name = page.locator('#sq-rack .sqchannel[data-channel="hat"] .sqname');
   await name.click({ button: 'right' });
-  await page.locator('#menu').getByText('Fill steps').hover();
-  await page.getByText('Every 4 steps').click();
+  await page.locator('#menu').getByRole('menuitem', { name: 'Every 4 steps' }).click();   // a button of the row Fill steps
   await expect.poll(songText).toContain('      hat x...x...x...x...');
   expect(writes).toHaveLength(1);
   await name.click({ button: 'right' });

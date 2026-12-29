@@ -26,6 +26,16 @@ public sealed class TrackerPlaces
     /// <summary>Gets the frames that a player gives at most: the longest stretch when each begins the module again, else all.</summary>
     public long Longest { get; }
 
+    /// <summary>The last stretch that has begun at a frame.</summary>
+    /// <param name="frame">The frame of the block.</param>
+    /// <returns>Its place in <see cref="Parts"/>; the first when none has begun.</returns>
+    public int LastPart(long frame)
+    {
+        int last = 0;
+        for (int i = 1; i < Parts.Count && Parts[i].Start <= frame; i++) last = i;
+        return last;
+    }
+
     /// <summary>One stretch, at whose first frame the player begins (a quick start in the middle of a block).</summary>
     /// <param name="start">The first frame.</param>
     /// <param name="end">The frame after the last.</param>

@@ -195,7 +195,8 @@ test('VS Code starts the language server with only the arguments "ample lsp" tak
   const started = [];
   const stubs = {
     vscode: {
-      workspace: { getConfiguration: () => ({ get: (name, value) => value }) },
+      // a full path, so the test does not need an installed ample
+      workspace: { getConfiguration: () => ({ get: (name, value) => (name === 'server.command' ? process.execPath : value) }) },
       commands: { registerCommand: () => ({}) },
       window: {},
     },
@@ -211,7 +212,7 @@ test('VS Code starts the language server with only the arguments "ample lsp" tak
   } finally {
     Module._load = load;
   }
-  assert.deepEqual(started, [{ command: 'ample', args: ['lsp'] }]);
+  assert.deepEqual(started, [{ command: process.execPath, args: ['lsp'], options: { cwd: os.homedir() } }]);
 });
 
 test('a word keeps its colour in VS Code when the language server answers', () => {

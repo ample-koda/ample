@@ -129,6 +129,9 @@ public sealed class InputRouter
     /// <summary>Gets the options.</summary>
     public RouterOptions Options => Volatile.Read(ref table).Options;
 
+    /// <summary>Gets the block that the melody keys play, or null for the own sound.</summary>
+    internal string? MelodyBlock => Volatile.Read(ref table).Melody.Block;
+
     /// <summary>Gets how many notes sound now (the ones the pedal holds too).</summary>
     public int Sounding => Volatile.Read(ref all).Sum(s => s.Routes.Count(r => r is not null));
 
@@ -297,7 +300,12 @@ public sealed class InputRouter
     }
 
     /// <summary>All notes off: every note of every port and of the screen ends, the pedals are up and every bend is back (Play > All notes off, Stop, another song).</summary>
-    public void AllNotesOff()
+    public void AllNotesOff() => AllOff(false);
+
+    /// <summary>All notes off of the person (the panic button): as <see cref="AllNotesOff"/>, and what still rings is silent at once.</summary>
+    public void AllSoundOff() => AllOff(true);
+
+    private void AllOff(bool cut)
     {
         foreach (Source source in Volatile.Read(ref all))
         {
@@ -311,9 +319,15 @@ public sealed class InputRouter
         }
 
         Table now = Volatile.Read(ref table);
-        now.Melody.Instrument?.AllNotesOff();
-        if (!ReferenceEquals(now.Drums.Instrument, now.Melody.Instrument)) now.Drums.Instrument?.AllNotesOff();
+        Rest(now.Melody.Instrument);
+        if (!ReferenceEquals(now.Drums.Instrument, now.Melody.Instrument)) Rest(now.Drums.Instrument);
         chain?.Rest();
+
+        void Rest(ILiveInstrument? instrument)
+        {
+            if (cut) instrument?.AllSoundOff();
+            else instrument?.AllNotesOff();
+        }
     }
 
     private static int SlotOf(LiveMidiMessage message) => ((message.Channel - 1) * 128) + (message.Number & 0x7F);
@@ -356,6 +370,7 @@ public sealed class InputRouter
                 if (route.Target == LiveTarget.Melody) chain?.Bend(channel, semitones);
                 route.Instrument?.Bend(channel, semitones);
                 foreach (Route older in new Older(source, channel, route)) older.Instrument!.Bend(channel, semitones);
+                if (source.Port == LivePorts.Screen) BendKeys(now, semitones);
                 break;
             case LiveMidiKind.PolyPressure:
                 if (Volatile.Read(ref source.Routes[SlotOf(message)]) is not { } sounds) return false;
@@ -388,6 +403,22 @@ public sealed class InputRouter
 
         take?.Hear(new RoutedMidi(message, route.Target, route.Block));
         return true;
+    }
+
+    // the wheel on the screen belongs to no device: it bends what the keys of every device play, on whatever channel they send. Not the drums, and not a take that
+    // is listened to (channel 16), unless keys are down there
+    private void BendKeys(Table now, double semitones)
+    {
+        for (int channel = 2; channel < 16; channel++) now.Melody.Instrument?.Bend(channel, semitones);
+        foreach (Source source in Volatile.Read(ref all))
+        {
+            for (int slot = 0; slot < Notes; slot++)
+            {
+                if (Volatile.Read(ref source.Routes[slot]) is not { IsFront: false, Target: LiveTarget.Melody, Instrument: { } sounds }) continue;
+                int channel = (slot / 128) + 1;
+                if (channel == 16 || !ReferenceEquals(sounds, now.Melody.Instrument)) sounds.Bend(channel, semitones);   // also a sound from before another block was chosen
+            }
+        }
     }
 
     private bool Strike(Route route, Source source, LiveMidiMessage message, byte[]? touch = null)

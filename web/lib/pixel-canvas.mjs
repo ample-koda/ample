@@ -16,6 +16,13 @@ export function around(degree, length) {
   return turn >= 180 ? -size : size;
 }
 
+/** The sine of a degree, on a straight line between two whole ones: the same number on every machine. */
+export function sine(degree) {
+  const turn = ((degree % 360) + 360) % 360, half = turn % 180, place = half <= 90 ? half : 180 - half, low = Math.floor(place);
+  const size = (SINES[low] + (SINES[Math.min(90, low + 1)] - SINES[low]) * (place - low)) / 1024;
+  return turn >= 180 ? -size : size;
+}
+
 export class PixelCanvas {
   /** All dark. */
   constructor(width, height) {

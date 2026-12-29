@@ -1,8 +1,5 @@
-using System.Collections.Immutable;
 using System.Text;
-using Ample.Tracker.Formats;
 using Ample.Tracker.Playing;
-using Ample.Tracker.Text;
 
 namespace Ample.Tracker;
 
@@ -25,6 +22,7 @@ public static partial class TrackerDependencies
     {
         ArgumentNullException.ThrowIfNull(module);
         List<TrackerPluginNeed> found = [];
+        Dictionary<int, int> known = [];
         foreach (TrackerPlugin p in module.Plugins)
         {
             if (p.Id == 0 && p.Magic == 0) continue;
@@ -32,7 +30,7 @@ public static partial class TrackerDependencies
             string format = p.Magic == TrackerPlugin.Dmo ? "dmo" : kind != BuiltInKind.None ? "builtin" : p.Magic == TrackerPlugin.Vst2 ? "vst2" : "unknown";
             bool plays = false;
             foreach (TrackerInstrument i in module.Instruments) plays = plays || i.Plugin == p.Slot;
-            found.Add(new TrackerPluginNeed(p.Slot, format, Letters(p.Magic), p.Id, p.Name, p.Library, plays, Uses(module, p.Slot)));
+            found.Add(new TrackerPluginNeed(p.Slot, format, Letters(p.Magic), p.Id, p.Name, p.Library, plays, Uses(module, p.Slot, known)));
         }
 
         return found;
@@ -40,41 +38,16 @@ public static partial class TrackerDependencies
 
     public static partial TrackerModule WithSample(TrackerModule module, int sample, TrackerSampleBytes bytes)
     {
-        ArgumentNullException.ThrowIfNull(module);
-        ArgumentNullException.ThrowIfNull(bytes);
-        if (sample < 1 || sample > module.Samples.Length) throw new ArgumentException($"There is no sample {sample}.");
-        TrackerSample old = module.Samples[sample - 1];
-        WavSound wav = WavFile.Read(bytes.Wav.ToArray());
-        if (wav.Error.Length > 0) throw new ArgumentException($"The file cannot be used: {wav.Error}.");
-        int frames = wav.Data.Length / wav.Channels;
-        if (old.Frames > 0 && old.Frames < frames) frames = old.Frames;
-        short[] data = wav.Data.AsSpan(0, frames * wav.Channels).ToArray();
-        TrackerSample made = old with
-        {
-            Encoding = wav.Wide ? SampleEncoding.Pcm16 : SampleEncoding.Pcm8,
-            Channels = wav.Channels,
-            Frames = frames,
-            Data = data,
-            Sha256 = Hashing.OfSamples(data),
-            Missing = false,
-            Loop = Inside(old.Loop, frames),
-            Sustain = Inside(old.Sustain, frames),
-        };
-        ImmutableArray<TrackerSample> all = module.Samples.SetItem(sample - 1, made);
-        return module with { Samples = all };
+        TrackerOutsideSamples samples = new(module, new TrackerLimits { MaxSampleBytes = long.MaxValue });
+        samples.Put(sample, "", bytes);
+        return samples.Module;
     }
 
-    private static TrackerLoop? Inside(TrackerLoop? loop, int frames)
+    /// <summary>The places that lead sound or notes to a slot: channels, instruments, the sum, and slots before it that are used themselves.
+    /// Each slot is worked out once and kept in known: a file can have more ways through its slots than anyone can walk (issue 3272).</summary>
+    private static int Uses(TrackerModule module, int slot, Dictionary<int, int> known)
     {
-        if (loop is null) return null;
-        TrackerLoop l = loop.Value;
-        return SampleCoding.Fit(l.Start, l.End, frames, l.Kind);
-    }
-
-    /// <summary>The places that lead sound or notes to a slot: channels, instruments, the sum, and slots before it that are used themselves.</summary>
-    private static int Uses(TrackerModule module, int slot)
-    {
-        int uses = 0;
+        if (known.TryGetValue(slot, out int uses)) return uses;
         foreach (TrackerChannel c in module.Channels)
         {
             if (c.Plugin == slot) uses++;
@@ -88,9 +61,10 @@ public static partial class TrackerDependencies
         foreach (TrackerPlugin p in module.Plugins)
         {
             if (p.Slot == slot && (p.Routing & 1) != 0) uses++;
-            if (p.Output == slot && p.Slot < slot && Uses(module, p.Slot) > 0) uses++;
+            if (p.Output == slot && p.Slot < slot && Uses(module, p.Slot, known) > 0) uses++;
         }
 
+        known[slot] = uses;
         return uses;
     }
 

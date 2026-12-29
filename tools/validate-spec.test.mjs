@@ -19,7 +19,8 @@ const copy = () => {
   for (const d of ['spec', 'spec-tests', path.join('docs', 'language'), path.join('tests', 'Ample.Language.Tests')]) fs.cpSync(path.join(ample, d), path.join(tmp, d), { recursive: true });
   // the language docs link to plan pages that only the working repository has (the public tree has no such links): copy them where present, or every broken copy also
   // reports two dead links (the link check is tested by the real spec above)
-  for (const f of [path.join('plan', 'README.md'), path.join('plan', '12-help-generator.md')]) {
+  // and the file with the current `ample N`, which the spec version is compared with
+  for (const f of [path.join('plan', 'README.md'), path.join('plan', '12-help-generator.md'), path.join('src', 'Ample.Language', 'AmpleVersions.cs')]) {
     if (fs.existsSync(path.join(ample, f))) fs.cpSync(path.join(ample, f), path.join(tmp, f));
   }
   return tmp;

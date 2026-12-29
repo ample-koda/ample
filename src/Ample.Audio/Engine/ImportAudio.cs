@@ -53,6 +53,7 @@ internal sealed class ImportAudioRenderer : IBlockRenderer
 
     public ValueTask<IReadOnlyList<RenderOutput>> RenderAsync(RenderRequest r, CancellationToken cancellationToken)
     {
+        r = r with { Stop = cancellationToken };
         if (FloatTake.Makes(BlockType, false, r.FloatMode) && FloatOf(r) is { } floating) return ValueTask.FromResult(floating);
         ImportTake take = TakeOf(r, WindowedReads);
         bool[] seam = new bool[take.Left.Length];
@@ -90,26 +91,39 @@ internal sealed class ImportAudioRenderer : IBlockRenderer
         if (file is not { } read || read.Rate != r.SampleRate || read.Bits < 24) return null;
         (int Start, int End) range = AudioCut.Range(read.Left.Length, r.SampleRate, Param("start"), Param("end"), null, null);
         int length = r.BarCount * r.SamplesPerBar;
-        int startBar = r.Block.Parts.Count > 0 ? r.Block.Parts[0].At : 1;
-        long offset = -r.BarStart(startBar);
-        string shiftText = Param("offset").Trim().Trim('"');
-        if (shiftText.Length > 0)
-        {
-            bool beats = shiftText.EndsWith("beats", StringComparison.OrdinalIgnoreCase) || shiftText.EndsWith("beat", StringComparison.OrdinalIgnoreCase);
-            string number = new([.. shiftText.TakeWhile(c => char.IsDigit(c) || c is '.' or '-' or '+')]);
-            if (double.TryParse(number, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out double shift))
-            {
-                offset -= (long)Math.Round(beats ? shift * r.BaseBar / r.BaseBeats : shift * r.SampleRate);
-            }
-        }
+        long shift = ShiftOf(r);
+        IReadOnlyList<Stretch> stretches = StretchesOf(r, length);
+        // ample 3 counted the offset and the place of the first clip the other way on this path only; @ample:file-start
+        bool old = FileStart.IsLegacy(r.Block), again = ClipPlaces.Of(r.Block) is not null;
+        AudioCut.FadeCurve curve = AudioCut.CurveOf(Param("crossfade_curve"));
+        SampleMath math = SampleMath.Of(r);
 
         float[] Place(float[] source)
         {
             float[] placed = new float[length];
-            for (int i = 0; i < length; i++)
+            for (int k = 0; k < stretches.Count; k++)
             {
-                long at = i - offset + range.Start;
-                if (at >= range.Start && at < range.End) placed[i] = source[at];
+                Stretch one = stretches[k];
+                for (long i = Math.Max(0, one.From); i < Math.Min(length, one.From + one.Length); i++)
+                {
+                    long at = (old ? i + (again ? -one.Begin : one.Begin) + shift : i - one.Begin - shift) + range.Start;
+                    float sound = at >= range.Start && at < range.End ? source[at] : 0;
+                    if (i < one.FadeEnd)
+                    {
+                        // the clip before it is there already
+                        (double In, double Out) w = AudioCut.Weights(curve, (i - one.From + 0.5) / (one.FadeEnd - one.From), math);
+                        placed[i] = (float)((placed[i] * w.Out) + (sound * w.In));
+                    }
+                    else
+                    {
+                        placed[i] = sound;
+                    }
+                }
+
+                // what is left of the clip before this one is not heard any more
+                if (k == 0) continue;
+                long end = Math.Min(length, one.From + one.Length), before = Math.Min(length, stretches[k - 1].From + stretches[k - 1].Length);
+                if (before > end) Array.Clear(placed, (int)end, (int)(before - end));
             }
 
             return placed;
@@ -138,8 +152,72 @@ internal sealed class ImportAudioRenderer : IBlockRenderer
         public float FloatAt(long frame, int channel) => (channel == 0 || Right is null ? Left : Right)[frame];
     }
 
+    /// <summary>A stretch of the take in which the file plays from one beginning.</summary>
+    /// <param name="From">The first frame of the stretch in the take.</param>
+    /// <param name="Length">Its frames.</param>
+    /// <param name="Begin">The frame of the take where the file begins (before its offset).</param>
+    /// <param name="FadeEnd">The frame where the stretch before it has gone over into this one (<c>From</c> when they do not overlap). @ample:clip-crossfade</param>
+    private readonly record struct Stretch(long From, long Length, long Begin, long FadeEnd);
+
+    // the whole take from the first placement, or with `placements restart` one stretch for every placement; @ample:placements
+    private static IReadOnlyList<Stretch> StretchesOf(RenderRequest r, int length)
+    {
+        if (ClipPlaces.Of(r.Block) is not { } places) return [new Stretch(0, length, r.BarStart(r.Block.Parts.Count > 0 ? r.Block.Parts[0].At : 1), 0)];
+        int first = r.Block.Parts.Min(p => p.At);
+        long From(int i) => r.BarStart(first + places[i].Offset);
+        long End(int i) => r.BarStart(first + places[i].Offset + places[i].Bars);
+        // two that overlap: the first goes over into the second for as long as both play, and at the latest when a third begins
+        long FadeEnd(int i) => i == 0 ? From(i) : Math.Max(From(i), Math.Min(Math.Min(End(i - 1), End(i)), i + 1 < places.Count ? From(i + 1) : long.MaxValue));
+        return [.. places.Select((_, i) => new Stretch(From(i), End(i) - From(i), From(i), FadeEnd(i)))];
+    }
+
+    // offset: where in the block the sound starts, in seconds ("1.5", "1.5s") or in beats ("2 beats"); a negative value cuts the start off
+    private static long ShiftOf(RenderRequest r)
+    {
+        string text = (r.Block.Parameters.FirstOrDefault(p => p.Name == "offset")?.Value ?? string.Empty).Trim().Trim('"');
+        bool beats = text.EndsWith("beats", StringComparison.OrdinalIgnoreCase) || text.EndsWith("beat", StringComparison.OrdinalIgnoreCase);
+        string number = new([.. text.TakeWhile(c => char.IsDigit(c) || c is '.' or '-' or '+')]);
+        return double.TryParse(number, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out double shift)
+            ? (long)Math.Round(beats ? shift * r.BaseBar / r.BaseBeats : shift * r.SampleRate) : 0;
+    }
+
+    /// <summary>
+    /// One channel of the take: the file placed once, or once for every placement of the block, silent between them. Two placements that overlap flow into each other. No allocation in
+    /// <see cref="At"/>.
+    /// </summary>
+    /// <param name="length">The frames of the take.</param>
+    /// <param name="clips">Every stretch with the file in it, in order of time, and where the one before it is gone.</param>
+    /// <param name="curve">The curve of the crossfade.</param>
+    /// <param name="math">The maths of the block.</param>
+    internal sealed class ClipPlacement(int length, (long From, long FadeEnd, AudioCut.Placement Sound)[] clips, AudioCut.FadeCurve curve, SampleMath math)
+    {
+        /// <summary>Gets the length in samples.</summary>
+        public int Length => length;
+
+        /// <summary>The sample at a place of the take, and whether it lies in a join of the loop.</summary>
+        /// <param name="i">The place, from 0.</param>
+        /// <param name="seam">Whether the place is in a join.</param>
+        /// <returns>The sample.</returns>
+        public short At(long i, out bool seam)
+        {
+            int low = 0, high = clips.Length - 1;
+            while (low < high)
+            {
+                int middle = (low + high + 1) / 2;
+                if (clips[middle].From <= i) low = middle;
+                else high = middle - 1;
+            }
+
+            short sound = clips[low].Sound.At(i - clips[low].From, out seam);
+            if (i >= clips[low].FadeEnd) return sound;
+            seam = false;   // the crossfade of two placements is no join of the loop
+            short before = clips[low - 1].Sound.At(i - clips[low - 1].From, out _);
+            return AudioCut.Blend(before, sound, AudioCut.Weights(curve, (i - clips[low].From + 0.5) / (clips[low].FadeEnd - clips[low].From), math));
+        }
+    }
+
     // Build's way of writing a placed channel: every place through the function the twin asks (W23)
-    private static short[] Placed(AudioCut.Placement placed, bool[]? seam)
+    private static short[] Placed(ClipPlacement placed, bool[]? seam)
     {
         short[] result = new short[placed.Length];
         for (int i = 0; i < result.Length; i++)
@@ -154,7 +232,7 @@ internal sealed class ImportAudioRenderer : IBlockRenderer
     /// <summary>The take of an import-audio block as a function of the place (W23): the file read once (as Build reads it), placed per channel.</summary>
     /// <param name="Left">The left (or only) channel.</param>
     /// <param name="Right">The right channel of a stereo file at the song's rate, or null.</param>
-    internal sealed record ImportTake(AudioCut.Placement Left, AudioCut.Placement? Right) : IFrameSource
+    internal sealed record ImportTake(ClipPlacement Left, ClipPlacement? Right) : IFrameSource
     {
         /// <inheritdoc />
         public int Channels => Right is null ? 1 : 2;
@@ -183,10 +261,10 @@ internal sealed class ImportAudioRenderer : IBlockRenderer
         // only a stretch of the file can be used (start and end in seconds), and it can repeat to fill the block
         string Param(string name) => r.Block.Parameters.FirstOrDefault(p => p.Name == name)?.Value ?? string.Empty;
         // a short excerpt of a long WAV file reads only its own frames; what is measured from the start of the file (the loop points) is moved by where the excerpt begins (issue 293)
-        (byte[] bytes, int windowStart, bool windowed) = windowedReads ? AudioFile.ReadWavWindow(path, r.SampleRate, Param("start"), Param("end")) : (AudioFile.ReadWav(path), 0, false);
+        (byte[] bytes, int windowStart, bool windowed) = windowedReads
+            ? AudioFile.ReadWavWindow(path, r.SampleRate, Param("start"), Param("end"), r.Stop)
+            : (AudioFile.ReadWav(path, r.Stop), 0, false);
         int length = r.BarCount * r.SamplesPerBar;
-        int startBar = r.Block.Parts.Count > 0 ? r.Block.Parts[0].At : 1;
-        long offset = -r.BarStart(startBar);
         bool loop = Param("loop") == "on";
         // with loop on: the join of the repeat is crossfaded (seconds, beats or bars)
         int fade = Math.Min(AudioCut.SamplesOf(Param("crossfade"), r.SampleRate, r.BaseBar, r.BaseBeats) ?? 0, 10 * r.SampleRate);
@@ -201,31 +279,24 @@ internal sealed class ImportAudioRenderer : IBlockRenderer
             return (from, to > from ? to : -1);
         }
 
-        // offset: where in the block the sound starts, in seconds ("1.5", "1.5s") or in beats ("2 beats"); a negative value cuts the start off
-        string shiftText = Param("offset").Trim().Trim('"');
-        if (shiftText.Length > 0)
-        {
-            bool beats = shiftText.EndsWith("beats", StringComparison.OrdinalIgnoreCase) || shiftText.EndsWith("beat", StringComparison.OrdinalIgnoreCase);
-            string number = new([.. shiftText.TakeWhile(c => char.IsDigit(c) || c is '.' or '-' or '+')]);
-            if (double.TryParse(number, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out double shift))
-            {
-                offset -= (long)Math.Round(beats ? shift * r.BaseBar / r.BaseBeats : shift * r.SampleRate);
-            }
-        }
+        long shift = ShiftOf(r);
+        IReadOnlyList<Stretch> stretches = StretchesOf(r, length);
+        ClipPlacement Place(short[] stretch, (int From, int To) points) => new(length,
+            [.. stretches.Select(s => (s.From, s.FadeEnd, new AudioCut.Placement(stretch, s.From - s.Begin - shift, (int)s.Length, loop, fade, curve, points.From, points.To, math)))],
+            curve,
+            math);
         try
         {
             if (ChannelAudio.IsStereo(bytes) && BitConverter.ToInt32(bytes, 24) == r.SampleRate && BitConverter.ToInt16(bytes, 34) == 16)
             {
                 StereoBuffer source = StereoWav.Decode(bytes).Buffer;
                 (int Start, int End) both = AudioCut.Range(source.Length, r.SampleRate, windowed ? null : Param("start"), windowed ? null : Param("end"), null, null);
-                AudioCut.Placement left = new(AudioCut.Take(source.Left, both), offset, length, loop, fade, curve, LoopOf(both).From, LoopOf(both).To, math);
-                AudioCut.Placement right = new(AudioCut.Take(source.Right, both), offset, length, loop, fade, curve, LoopOf(both).From, LoopOf(both).To, math);
-                return new ImportTake(left, right);
+                return new ImportTake(Place(AudioCut.Take(source.Left, both), LoopOf(both)), Place(AudioCut.Take(source.Right, both), LoopOf(both)));
             }
 
             short[] mono = SampleSet.ReadWav(bytes, r.SampleRate);
             (int Start, int End) one = AudioCut.Range(mono.Length, r.SampleRate, windowed ? null : Param("start"), windowed ? null : Param("end"), null, null);
-            return new ImportTake(new AudioCut.Placement(AudioCut.Take(mono, one), offset, length, loop, fade, curve, LoopOf(one).From, LoopOf(one).To, math), null);
+            return new ImportTake(Place(AudioCut.Take(mono, one), LoopOf(one)), null);
         }
         catch (InvalidDataException ex)
         {

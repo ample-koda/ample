@@ -137,7 +137,7 @@ public sealed class LiveWiringTests
             });
         }
 
-        Directory.Delete(folder, true);
+        TestFolders.DeleteWhenFree(folder);
     }
 
     [Fact]

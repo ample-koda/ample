@@ -24,7 +24,15 @@ export async function chooseMenu(page: Page, ...labels: (string | RegExp)[]) {
     await submenu.evaluate((el) => el.dispatchEvent(new MouseEvent('mouseenter')));
     scope = submenu.locator(':scope > .flyout');
   }
-  await scope.locator(':scope > .menu-item-with-icon').filter({ hasText: exact(labels.at(-1)!) }).evaluate((el) => (el as HTMLElement).click());
+  const row = scope.locator(':scope > .menu-item-with-icon').filter({ hasText: exact(labels.at(-1)!) });
+  if (await row.count() > 0) { await row.evaluate((el) => (el as HTMLElement).click()); return; }
+  // a button of an icon row has no text, only its name
+  const want = exact(labels.at(-1)!);
+  await scope.locator(':scope > .menu-iconrow > .menu-ibtn').evaluateAll((buttons, [source, flags]) => {
+    const found = buttons.find((b) => new RegExp(source, flags).test(b.getAttribute('aria-label') ?? ''));
+    if (!found) throw new Error('no such button in the menu');
+    (found as HTMLElement).click();
+  }, [want.source, want.flags]);
 }
 
 /**

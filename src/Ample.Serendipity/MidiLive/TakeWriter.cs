@@ -31,6 +31,9 @@ internal sealed record TakeWritten(string? Text, string? Error, IReadOnlyList<Wr
     /// <summary>Gets the blocks that came along: the name in their song, the name here and the type.</summary>
     public IReadOnlyList<(string Block, string Name, string Type)> Brought { get; init; } = [];
 
+    /// <summary>Gets the song each block that came along came from, by its name there; only a block of a sound set has an entry (the others came from the song of the take).</summary>
+    public IReadOnlyDictionary<string, string> Origins { get; init; } = new Dictionary<string, string>();
+
     /// <summary>Gets the curves of the knobs, with what was there before.</summary>
     public IReadOnlyList<WrittenCurve> Curves { get; init; } = [];
 
@@ -60,7 +63,7 @@ internal sealed record KeptKnobs(IReadOnlyList<KnobLane> Lanes, IReadOnlyList<Wr
         KnobsWritten made = KnobTakeWriter.Into(notes.Text ?? text, context, here, Before);
         if (left.Count > 0) made = made with { Remarks = [.. made.Remarks, .. left] };
         if (noNotes && made.Curves.Count == 0) return new TakeWritten(null, made.Remarks.Count > 0 ? made.Remarks[0] : "Nothing was played in those bars.", [], []);
-        return new TakeWritten(made.Text, null, notes.Clips, [.. notes.Remarks, .. made.Remarks]) { Curves = made.Curves, Knobs = made.Kept, Brought = notes.Brought };
+        return new TakeWritten(made.Text, null, notes.Clips, [.. notes.Remarks, .. made.Remarks]) { Curves = made.Curves, Knobs = made.Kept, Brought = notes.Brought, Origins = notes.Origins };
     }
 
     // a knob of a block that did not come along stays out: a block with the same name here is another one
@@ -87,6 +90,11 @@ internal sealed record KeptKnobs(IReadOnlyList<KnobLane> Lanes, IReadOnlyList<Wr
 /// <param name="spec">The language data.</param>
 internal sealed class TakeWriter(Func<string, AmpleDocument> parse, SpecData spec)
 {
+    /// <summary>Gets what parses a text when the components of files that are copied are known (<see cref="SongEditContext.ParseWith"/>), or null.</summary>
+    public Func<string, ComingComponents, AmpleDocument>? ParseWith { get; init; }
+
+    private SongEditContext Context => new(spec, parse) { ParseWith = ParseWith };
+
     private const int MaxBars = 512;
     private const int DefaultBars = 8;
     private const int MaxTie = 2_000_000;
@@ -148,8 +156,8 @@ internal sealed class TakeWriter(Func<string, AmpleDocument> parse, SpecData spe
         string? name = PlaceOf(doc, spec, part, chosen, before, sounds);
         if (name is null && sounds.Brings(doc, part) is { } brings)
         {
-            BlockPastePlan plan = sounds.Origin!.Bring(doc.Text, new SongEditContext(spec, parse), brings).Plan;
-            string words = $"{brings} of {sounds.Origin.Name} > {TakeHome.EndName(doc, spec)}";
+            BlockPastePlan plan = sounds.OriginOf(part)!.Bring(doc.Text, Context, brings).Plan;
+            string words = $"{brings} of {sounds.OriginOf(part)!.Name} > {TakeHome.EndName(doc, spec)}";
             return (null, new TakePlan(TakeWay.Second, words, plan.Ok ? string.Join(" ", TakeOrigin.Lines(plan, brings)) is { Length: > 0 } lines ? lines : null : plan.Error));
         }
 
@@ -176,7 +184,7 @@ internal sealed class TakeWriter(Func<string, AmpleDocument> parse, SpecData spe
             if (sounds.Missing(doc, part) is { } missing) return missing;
             if (sounds.Brings(doc, part) is { } brings)
             {
-                if (sounds.Origin!.Bring(doc.Text, new SongEditContext(spec, parse), brings).Plan is { Ok: false } plan) return plan.Error;
+                if (sounds.OriginOf(part)!.Bring(doc.Text, Context, brings).Plan is { Ok: false } plan) return plan.Error;
                 continue;
             }
 
@@ -184,6 +192,21 @@ internal sealed class TakeWriter(Func<string, AmpleDocument> parse, SpecData spe
         }
 
         return null;
+    }
+
+    /// <summary>The files that the instruments of a take need and this project does not have, which are written before the song, and the ones it has already.</summary>
+    /// <param name="doc">The song.</param>
+    /// <param name="parts">What is kept.</param>
+    /// <param name="before">What the take wrote before, or null.</param>
+    /// <param name="sounds">What sounded.</param>
+    /// <returns>The files.</returns>
+    public (IReadOnlyList<BlockFileCopy> Copies, IReadOnlyList<BlockFileUse> Uses) FilesOf(
+        AmpleDocument doc, IReadOnlyList<KeptPart> parts, IReadOnlyList<WrittenClip>? before, TakeSounds sounds)
+    {
+        List<BlockPasteResult> brought = [.. Split(doc, parts, sounds).Where(p => before?.Any(w => w.IsOf(p) && ClipOf(doc, w.Clip) is not null) != true)
+            .Select(p => sounds.Brings(doc, p) is { } brings ? sounds.OriginOf(p)!.Bring(doc.Text, Context, brings) : null).OfType<BlockPasteResult>()];
+        List<BlockFileCopy> copies = [.. brought.SelectMany(b => b.Copies).DistinctBy(c => (c.Destination.ToUpperInvariant(), c.Sha))];
+        return (copies, [.. brought.SelectMany(b => b.Uses).DistinctBy(u => (u.Destination.ToUpperInvariant(), u.Sha, string.Join('|', u.Sounds ?? [])))]);
     }
 
     /// <summary>The clip a part would go into, or null when it gets a new one.</summary>
@@ -225,7 +248,9 @@ internal sealed class TakeWriter(Func<string, AmpleDocument> parse, SpecData spe
         if (sounds is not null && StuckOn(parse(text), parts, chosen, before, sounds) is { } stuck) return new TakeWritten(null, stuck, [], []);
         List<WrittenClip> clips = [];
         List<string> remarks = [];
-        Dictionary<string, string> brought = new(StringComparer.Ordinal);   // the name there, the name here
+        // a block is its song and its name: harm of two sets are two blocks (the key is the song of the set, then the name there)
+        Dictionary<string, (string There, string Here)> brought = new(StringComparer.Ordinal);
+        Dictionary<string, string> origins = new(StringComparer.Ordinal);   // the name here, the song of a sound set it came from
         string next = text;
         foreach (KeptPart part in Split(parse(text), parts, sounds))
         {
@@ -233,12 +258,21 @@ internal sealed class TakeWriter(Func<string, AmpleDocument> parse, SpecData spe
             WrittenClip? earlier = before?.FirstOrDefault(w => w.IsOf(part) && ClipOf(doc, w.Clip) is not null && clips.All(c => c.Clip != w.Clip));
             string? playedAs = null;
             bool fresh = false;
-            if (earlier is null && sounds?.Brings(doc, part) is { } brings && !brought.TryGetValue(brings, out playedAs))
+            string? scope = null;
+            string? brings = earlier is null ? sounds?.Brings(doc, part) : null;
+            if (brings is not null)
             {
-                BlockPastePlan plan = sounds.Origin!.Bring(next, new SongEditContext(spec, parse), brings).Plan;
+                scope = (part.Sound?.SetSong ?? string.Empty) + "\n" + brings;
+                if (brought.TryGetValue(scope, out (string There, string Here) already)) playedAs = already.Here;
+            }
+
+            if (brings is not null && scope is not null && playedAs is null)
+            {
+                BlockPastePlan plan = sounds!.OriginOf(part)!.Bring(next, Context, brings).Plan;
                 if (plan.Text is null) return new TakeWritten(null, plan.Error, [], []);
                 (next, doc, fresh) = (plan.Text, parse(plan.Text), true);
-                brought[brings] = playedAs = plan.Names.First(n => n.From == brings).To;
+                brought[scope] = (brings, playedAs = plan.Names.First(n => n.From == brings).To);
+                if (part.Sound?.SetSong is { } fromSet) origins[playedAs] = fromSet;
                 remarks.AddRange(TakeOrigin.Lines(plan, brings));
             }
 
@@ -257,7 +291,7 @@ internal sealed class TakeWriter(Func<string, AmpleDocument> parse, SpecData spe
         }
 
         AmpleDocument? made = brought.Count == 0 ? null : parse(next);
-        return new TakeWritten(next, null, clips, remarks) { Brought = [.. brought.Select(b => (b.Key, b.Value, made!.Blocks.First(n => n.Name == b.Value).Type))] };
+        return new TakeWritten(next, null, clips, remarks) { Brought = [.. brought.Values.Select(b => (b.There, b.Here, made!.Blocks.First(n => n.Name == b.Here).Type))], Origins = origins };
     }
 
     private static BlockNode? ClipOf(AmpleDocument doc, string? name) => doc.Blocks.FirstOrDefault(b => b.Name == name && b.Type == "midi-clip");

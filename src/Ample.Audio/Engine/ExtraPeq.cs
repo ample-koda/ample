@@ -76,7 +76,7 @@ internal sealed partial class PeqRenderer : ExtraEffect
             double x1 = 0, x2 = 0, y1 = 0, y2 = 0;
             for (int i = 0; i < y.Length; i++)
             {
-                double input = y[i], o = (b0 * input) + (b1 * x1) + (b2 * x2) - (a1 * y1) - (a2 * y2);
+                double input = y[i], o = Vanishing.Settled((b0 * input) + (b1 * x1) + (b2 * x2) - (a1 * y1) - (a2 * y2));
                 x2 = x1; x1 = input; y2 = y1; y1 = o;
                 y[i] = o;
             }
@@ -122,7 +122,7 @@ internal sealed partial class PeqRenderer : ExtraEffect
                     (b0, b1, b2, a1, a2) = Coefficients(band.Type, Math.Clamp(hz, 20, 20000), Math.Clamp(gain, -24, 24), Math.Clamp(q, 0.1, 18), rate);
                 }
 
-                double input = y[i], o = (b0 * input) + (b1 * x1) + (b2 * x2) - (a1 * y1) - (a2 * y2);
+                double input = y[i], o = Vanishing.Settled((b0 * input) + (b1 * x1) + (b2 * x2) - (a1 * y1) - (a2 * y2));
                 x2 = x1; x1 = input; y2 = y1; y1 = o;
                 y[i] = o;
             }

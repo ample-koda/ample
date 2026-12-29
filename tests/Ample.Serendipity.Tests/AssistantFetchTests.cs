@@ -60,7 +60,7 @@ public sealed class AssistantFetchTests : IDisposable
         Assert.Equal(["assets/web/kick-one.wav", "assets/web/kick-one.wav.source.md"], workspace.Changes().Select(c => c.Path));
         Assert.DoesNotContain(asked, host => !host.EndsWith("freesound.org", StringComparison.Ordinal));
 
-        (IReadOnlyList<string> written, IReadOnlyList<string> skipped) = workspace.Apply(workspace.Changes().Select(c => c.Path));
+        (IReadOnlyList<string> written, IReadOnlyList<string> skipped) = workspace.Apply(workspace.Changes());
         Assert.Empty(skipped);
         Assert.Equal(2, written.Count);
         Assert.Equal(4000, new FileInfo(Path.Combine(project, "assets", "web", "kick-one.wav")).Length);

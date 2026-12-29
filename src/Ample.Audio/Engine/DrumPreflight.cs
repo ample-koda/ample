@@ -310,7 +310,7 @@ public static partial class DrumPreflight
     }
 
     /// <summary>The line and column (0-based) of an offset inside the value of a parameter (a value that spans several lines is counted by its own breaks).</summary>
-    private static (int Line, int Col) Place(Parameter parameter, int offset, IReadOnlyList<string> lines)
+    internal static (int Line, int Col) Place(Parameter parameter, int offset, IReadOnlyList<string> lines)
     {
         string before = parameter.Value[..Math.Min(offset, parameter.Value.Length)];
         int breaks = before.Count(c => c == '\n');

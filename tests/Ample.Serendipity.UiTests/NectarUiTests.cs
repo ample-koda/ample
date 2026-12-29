@@ -109,13 +109,13 @@ public sealed class NectarUiTests
         Assert.All(parts.Values, p => Assert.True(p.Width > 0 && p.Height > 0));
         Assert.True(parts["PlaylistView"].Top < parts["SongRackView"].Top && parts["SongRackView"].Top < parts["MixerView"].Top, string.Join("; ", parts));
         Assert.False(ErrorListShown(studio));
-        studio.Menu("View", "Error List");
+        studio.Menu("View", "Panels", "Error List");
         UiAssert.True(Retry.WhileFalse(() => ErrorListShown(studio), Wait, Often).Result);
         studio.Menu("View", "Reset window layout");
         UiAssert.True(Retry.WhileTrue(() => ErrorListShown(studio), Wait, Often).Result);   // the panels of Nectar again, not those of AMPLE
         ChooseWorkflow(studio, "WorkflowAmpleItem");
         UiAssert.True(Retry.WhileFalse(() => ErrorListShown(studio), Wait, Often).Result);
-        studio.Menu("View", "Error List");
+        studio.Menu("View", "Panels", "Error List");
         UiAssert.True(Retry.WhileTrue(() => ErrorListShown(studio), Wait, Often).Result);
         studio.Menu("View", "Reset window layout");
         UiAssert.True(Retry.WhileFalse(() => ErrorListShown(studio), Wait, Often).Result);
@@ -187,7 +187,7 @@ public sealed class NectarUiTests
         string project = Path.Combine(sounds, "old.flp"), voice = Path.Combine(sounds, "Voice.wav");
         File.WriteAllText(project, "x");
         File.WriteAllBytes(voice, SecondOfSilence());
-        studio.Menu("File", "Bring a song from another program…");
+        studio.Menu("File", "Import", "Song from another program…");
         const string drop = "Drop the files here, or press to choose them";
         AutomationElement place = Shown(studio, drop);
         ChooseFile(studio, place, project);
@@ -211,6 +211,13 @@ public sealed class NectarUiTests
         studio.WaitForTab("song.amplet");
         string Tip() => studio.Main.FindFirstDescendant(studio.By.ByAutomationId("PlayButton"))?.Properties.HelpText.ValueOrDefault ?? string.Empty;
         const string ample = "Ready. F5 builds and plays the active song.", nectar = "Ready. Space plays.";
+        // the hint box says what the mouse is over first: a test before this one can have left it on the logo ("About AMPLE")
+        if (StudioApp.RealInputAllowed)
+        {
+            System.Drawing.Rectangle bar = studio.PlaceOf(studio.Need(studio.Main.FindFirstDescendant(studio.By.ByAutomationId("TitleBrand"))));
+            studio.MoveTo(new(bar.X + (bar.Width / 2), bar.Y + (bar.Height / 2)));   // the name in the title bar: it has no hint
+        }
+
         studio.WaitFor(ample);
         UiAssert.True(Tip().Contains("F5", StringComparison.Ordinal), Tip());
         ChooseWorkflow(studio, "WorkflowNectarItem");
@@ -255,14 +262,9 @@ public sealed class NectarUiTests
     private static bool ErrorListShown(StudioApp studio) =>
         studio.Main.FindFirstDescendant(studio.By.ByName("Search Error List")) is { } search && !search.Properties.IsOffscreen.ValueOrDefault;
 
-    // the AMPLE menu has a picture for a header, so it is found by its id
     private static void ChooseWorkflow(StudioApp studio, string item)
     {
-        MenuItem menu = studio.Need(studio.Main.FindFirstDescendant(studio.By.ByAutomationId("AmpleMenu"))).AsMenuItem();
-        menu.Expand();
-        MenuItem entry = Retry.WhileNull(() => menu.Items.FirstOrDefault(i => i.AutomationId == item), Wait, Often).Result
-            ?? throw new TimeoutException($"the AMPLE menu has no {item}{studio.Dump()}");
-        entry.Invoke();
+        studio.Menu("Options", "Workflow", item == "WorkflowAmpleItem" ? "AMPLE" : "Nectar");
     }
 
     // an element in any window of the Studio, also one that is open over the main window

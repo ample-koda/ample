@@ -44,7 +44,10 @@ test('a proposal can be looked at in the block view, built there, and every buil
   await expect(page.locator('.ai-peek-audio').first()).toBeVisible({ timeout: 30000 });   // built blocks play from the proposal, right away
 
   // the audio of a block can be fetched in ranges (scrubbing and repeating need no new build)
-  const src = await page.locator('.ai-peek-audio').first().getAttribute('src');
+  const player = page.locator('.ai-peek-audio').first();
+  const asked = page.waitForRequest((r) => r.url().includes('/api/ai/') && 'x-ample-token' in r.headers() && r.url().includes('audio'));
+  await player.dispatchEvent('pointerenter');   // the player gets its sound when the mouse comes near (web/app/sound-source.js)
+  const src = (await asked).url();
   const range = await page.evaluate(async ([u, t]) => { const r = await fetch(u as string, { headers: { 'X-Ample-Token': t as string, Range: 'bytes=0-99' } }); return [r.status, (await r.arrayBuffer()).byteLength]; }, [src, await token(page)]);
   expect(range).toEqual([206, 100]);
 
@@ -97,7 +100,7 @@ test('a block context menu starts a fresh assistant session with a scope-expansi
   const first = page.locator('.node:visible').first();
   await first.click({ button: 'right' });
   await expect(page.locator('#menu')).toHaveCSS('display', 'block');
-  await chooseMenu(page, 'AI', /^New Assistant session with block “.+”...$/);
+  await chooseMenu(page, 'AI', /^New Assistant session with block “.+”…$/);
   await expect(page.locator('#ai-prompt')).toBeVisible();
   await expect(page.locator('#ai-prompt-text')).toHaveAttribute('placeholder', /starting context.*wider project change/);
 });

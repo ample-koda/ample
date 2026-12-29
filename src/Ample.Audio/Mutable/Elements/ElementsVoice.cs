@@ -109,8 +109,9 @@ internal sealed class ElementsVoice
     private ResonatorModel model;
     private float chordIndex;
 
-    public ElementsVoice(StmRandom random)
+    public ElementsVoice(StmRandom random, bool steadyBow = false)
     {
+        resonator.Steady = steadyBow;
         bow = new ElementsExciter(random);
         blow = new ElementsExciter(random);
         strike = new ElementsExciter(random);

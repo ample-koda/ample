@@ -16,6 +16,21 @@ namespace Ample.Language;
 /// <param name="Seed">The seed.</param>
 public sealed record RandomCurveText(bool Walk, double Rate, bool Seconds, int Low, int High, int Step, BigInteger Seed)
 {
+    /// <summary>The most values a random curve may have, counted to bar 257: the build refuses a curve with more (AMP5371).</summary>
+    public const int MaxValues = 8192;
+
+    /// <summary>
+    /// How many values the build counts for the curve on the clock of a song: up to bar 257, with every step as long as the first one. A rate in bars is then short or
+    /// long as the bar the curve starts in. A sample rate rounds the first step to a frame, so a number within a few of <see cref="MaxValues"/> may go either way.
+    /// </summary>
+    /// <param name="clock">The clock, from the bar the curve starts in.</param>
+    /// <returns>The number of values.</returns>
+    public double ValuesOn(SongClock clock)
+    {
+        ArgumentNullException.ThrowIfNull(clock);
+        return clock.BarStart(257) / (Seconds ? Rate * clock.Rate : clock.FrameAt(1 + Rate));
+    }
+
     /// <summary>Whether the text is called as a random curve (random(...) or walk(...)); it can still be malformed.</summary>
     /// <param name="text">The text.</param>
     public static bool Is(string text)

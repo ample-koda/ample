@@ -7,7 +7,7 @@ using Ample.Language;
 namespace Ample.Core.Tests;
 
 /// <summary>
-/// The measured reverb (<c>room { model nectar }</c>) against the numbers of plan/flp-import/reverb-nectar-spec.md: onset and first tap per size, T60 per band
+/// The measured reverb (<c>room { model nectar }</c>) against measured numbers: onset and first tap per size, T60 per band
 /// and per decay, the damping and colour rates, the cut filters, the energy, linearity, determinism, two sides that do not correlate, and a range build.
 /// </summary>
 public sealed class ReverbNectarTests

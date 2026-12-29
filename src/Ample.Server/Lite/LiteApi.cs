@@ -60,10 +60,12 @@ public static class LiteApi
     /// <param name="governor">The abuse protection that all Lite routes share, or null for one of its own.</param>
     /// <param name="publicMode">True for the public Lite (<c>--lite-only</c>): the limits endpoint says so and the page works without a sign-in.</param>
     /// <param name="ampleRoot">The AMPLE folder, needed to start isolated builds.</param>
-    /// <param name="isolate">True to build in a process of its own (see <see cref="LiteIsolation"/>); it falls back to building in this process when no worker program is found.</param>
+    /// <param name="isolate">True to build in a process of its own (see <see cref="LiteIsolation"/>);
+    /// when no worker program is found a build is refused, unless <paramref name="inProcess"/> allows it.</param>
     /// <param name="turns">The turns of the language checks, which a share with tracker modules takes too, or null for turns of its own.</param>
+    /// <param name="inProcess">True to build in this process when no worker program is found (tests; never for a public server).</param>
     public static void Map(IEndpointRouteBuilder app, SpecData spec, string libraryHome, LiteLimits? limits = null, LiteGovernor? governor = null,
-        bool publicMode = false, string? ampleRoot = null, bool isolate = false, LiteChecks? turns = null)
+        bool publicMode = false, string? ampleRoot = null, bool isolate = false, LiteChecks? turns = null, bool inProcess = false)
     {
         ArgumentNullException.ThrowIfNull(app);
         ArgumentNullException.ThrowIfNull(spec);
@@ -80,7 +82,9 @@ public static class LiteApi
         string? workerPath = isolate && ampleRoot is not null ? LiteIsolation.FindWorker() : null;
         LiteIsolation? isolation = workerPath is null ? null : new LiteIsolation(workerPath, ampleRoot!);
         LiteBuildTail tail = new();   // the block cache of a build in this process is filled after its answer
-        if (isolate && isolation is null) Console.Error.WriteLine("[AMPLE] Remix: no worker program found (this is not Ample.Cli and AMPLE_LITE_WORKER is not set): builds run in this process.");
+        // a song that ends its process must never end the server: without a worker nothing is built, instead of quietly building here
+        bool noWorker = isolate && isolation is null && !inProcess;
+        if (noWorker) Console.Error.WriteLine("[AMPLE] Remix: no worker program found (this is not Ample.Cli and AMPLE_LITE_WORKER is not set): builds are refused.");
         try
         {
             LiteWorkspace.Sweep(libraryHome, TimeSpan.FromHours(1));
@@ -124,6 +128,7 @@ public static class LiteApi
         });
         app.MapPost("/api/remix/build", async (HttpContext context) =>
         {
+            if (noWorker) return Problem("AMPL931", 500, "Remix cannot build now: its build program is missing on the server.");
             if (!context.Request.HasFormContentType) return Problem("AMPL900", 400, "A build is a multipart form: a manifest and the files.");
             IHttpMaxRequestBodySizeFeature? bodyLimit = context.Features.Get<IHttpMaxRequestBodySizeFeature>();
             if (bodyLimit is { IsReadOnly: false }) bodyLimit.MaxRequestBodySize = lim.BytesAccepted + (4L * 1024 * 1024);

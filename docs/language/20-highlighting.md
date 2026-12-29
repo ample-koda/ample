@@ -22,7 +22,7 @@ from it. A block type, parameter, keyword, unit or function that joins the langu
 The spec holds the words of all AMPLE versions, so an `ample 1` song and an `ample 4` song are coloured by the same table.
 
 A **colour** is the name of a colour of the web theme (`web/styles/tokens.css`), a hex value, or a mix (`midi 60% acc`). AMPLE Web, Remix, Lite, AMPLE Studio
-(in AMPLE Neon and in AMPLE Dark) and Visual Studio show these colours; the light ones are for a light theme. VS Code shows the colours of its own theme.
+(in AMPLE Neon, AMPLE Dark and AMPLE Metal) and Visual Studio show these colours; the light ones are for a light theme. VS Code shows the colours of its own theme.
 
 ## 2. The lexer
 

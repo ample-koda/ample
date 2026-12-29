@@ -24,6 +24,8 @@ public sealed partial class KeyboardPanel : UserControl, IStudioPanel
 {
     private const double FullHeight = 240;   // from here on the bar of the range is shown
     private const double LowHeight = 260;   // under it a take that waits takes the place of the instrument row
+    private const double PlanHeight = 340;   // from here on a narrow panel has room for the whole plan of a take
+    private const double LowNarrow = 300;   // the same in a narrow panel, where the controls take more lines
     private const double KeysHeight = 60;
     private const double NarrowWidth = 640;   // under it the count-in is chosen in the recording options, so the strip stays one line
 
@@ -33,6 +35,7 @@ public sealed partial class KeyboardPanel : UserControl, IStudioPanel
     private readonly BendWheel wheel = new();
     private readonly Flyout instrument;
     private readonly InstrumentList instruments = new();
+    private SoundSetPanel? sets;
     private readonly List<MenuItem> soundRows = [];   // of the open list of General MIDI sounds
     private Dictionary<string, string> cannot = [];   // the blocks the keys cannot play, with the reason
     private AmpleDocument? asked;   // the song the reasons are of, or are asked for
@@ -95,17 +98,14 @@ public sealed partial class KeyboardPanel : UserControl, IStudioPanel
 
         instrument = new Flyout("Instrument", "What the keys play", InstrumentChoices()) { Trims = true };
         instruments.Chosen += ChooseInstrument;
-        instrument.Opening += () =>
-        {
-            asked = null;   // a module can be saved again without a change of the song
-            ShowTarget();
-        };
+        instrument.Opening += BeginInstruments;
         instrument.Shown += () => Dispatcher.BeginInvoke(instruments.FocusCurrent, DispatcherPriority.Input);   // a row that is not on the screen yet takes no focus
         notHeardButton = new Flyout("Effects not heard", "The effects the keys do not go through, and why", notHeard) { Visibility = Visibility.Collapsed };
         scaleButton = new Flyout("Scale: Off", "Mark a scale on the keys", ScaleChoices());
         countInGroup = Group(NeonParts.Label("Count-in", "Muted", 11), countIn);
         optionsButton = new Flyout("Recording options", "The song, the loop, punch in and out, the latency", options);
         takesButton = new Flyout("Takes", "The last takes with their own timing", takeList);
+        moreButton = new Flyout("More", "Export to MIDI, or copy as a clip", MakeMore());
 
         Grid all = new() { Margin = new Thickness(8) };
         foreach (GridLength height in new[] { GridLength.Auto, new GridLength(1, GridUnitType.Star), GridLength.Auto })
@@ -423,15 +423,15 @@ public sealed partial class KeyboardPanel : UserControl, IStudioPanel
     private void Fit()
     {
         if (ActualHeight <= 0) return;   // not on the screen yet
-        bool low = IsReviewing && ActualHeight < LowHeight;
+        bool low = IsReviewing && ActualHeight < (ActualWidth < NarrowWidth ? LowNarrow : LowHeight);
         instrumentRow.Visibility = low ? Visibility.Collapsed : Visibility.Visible;
         overview.Visibility = ActualHeight >= FullHeight && !low ? Visibility.Visible : Visibility.Collapsed;
         countInGroup.Visibility = ActualWidth < NarrowWidth ? Visibility.Collapsed : Visibility.Visible;
         double below = KeysHeight + 20 + (IsFull ? overview.ActualHeight + 4 : 0);
         instrument.MaxWidth = Math.Max(80, ActualWidth - right.ActualWidth - 104);   // the word before it, the margins and the scroll bar
-        OrderReview(low);
+        PlanLines(low || (ActualWidth < NarrowWidth && ActualHeight < PlanHeight));
         // the notes of a take are never cut: the keys give way
-        top.MaxHeight = WholeRows(Math.Max(Math.Max(48, ActualHeight - below), Math.Min(LeastReview(low), Math.Max(48, ActualHeight - 48))));
+        top.MaxHeight = WholeRows(Math.Max(Math.Max(48, ActualHeight - below), Math.Min(LeastReview(), Math.Max(48, ActualHeight - 48))));
     }
 
     // a row of controls or a line of text is shown whole or not at all: one that does not fit is reached by scrolling
@@ -542,11 +542,34 @@ public sealed partial class KeyboardPanel : UserControl, IStudioPanel
         return both;
     }
 
+    /// <summary>Gets the sound sets in the menu of the instrument, or null when the Studio has none.</summary>
+    internal SoundSetPanel? Sets => sets;
+
+    /// <summary>Makes the menu of the instrument ready to be shown.</summary>
+    internal void BeginInstruments()
+    {
+        asked = null;   // a module can be saved again without a change of the song
+        sets?.Begin();
+        ShowTarget();
+    }
+
     private StackPanel InstrumentChoices()
     {
         StackPanel choices = new() { MinWidth = 280 };
         instruments.Margin = new Thickness(0, 0, 0, 8);
         choices.Children.Add(instruments);
+        if (host.Sets is { } setHost)
+        {
+            sets = new SoundSetPanel(setHost, () =>
+            {
+                instrument.Shut();
+                instrument.Focus();
+                ShowTarget();
+            });
+            sets.Margin = new Thickness(0, 0, 0, 8);
+            choices.Children.Add(sets);
+        }
+
         if (effects is not null) choices.Children.Add(new FieldRow("While playing", effects, "What the keys go through after their instrument. The song and an export always have every effect."));
         if (pluginRow is not null) choices.Children.Add(pluginRow);
         TextBlock letters = NeonParts.Label("The letters of the computer keyboard play while this panel has the focus.", "Muted", 11);
@@ -568,7 +591,8 @@ public sealed partial class KeyboardPanel : UserControl, IStudioPanel
         instruments.Show(
             [.. blocks.Select(b => new KeysInstrument(b.Name, b.Type, cannot.GetValueOrDefault(b.Name)))],
             LiveSounds.PlayerOf(doc?.Parsed, doc?.ChosenBlock)?.Name,
-            GmPrograms.NameOf(ownProgram));
+            GmPrograms.NameOf(ownProgram),
+            host.Sets?.State.IsOn != true);
     }
 
     // the rows are there at once; one turns grey when the answer comes. The answer goes to the window's thread by itself, whatever thread waited for it
@@ -613,6 +637,7 @@ public sealed partial class KeyboardPanel : UserControl, IStudioPanel
 
         instrument.Shut();
         instrument.Focus();
+        host.Sets?.State.Close();   // one answer to what the keys play: a block of the song ends the set (plan rule 1)
         doc?.SelectBlock(block);
         ShowTarget();
         if (block is null) PickSound(instrument);
@@ -759,6 +784,11 @@ public sealed partial class KeyboardPanel : UserControl, IStudioPanel
     // what the keys play, how, and whether that is what was chosen
     private (string What, string Source, bool Live) Playing(SongDocument? doc)
     {
+        if (host.Sets?.State is { IsOn: true, Label: { } setLabel } && host.LiveSound?.Invoke() is { } fromSet)
+        {
+            return (setLabel, fromSet.Instead.Length > 0 ? fromSet.Instead : "plays live", fromSet.Instead.Length == 0);   // "harm - SongName"
+        }
+
         if (host.LiveSound?.Invoke() is { Sound.Length: > 0 } sounds) return (sounds.Sound, sounds.Instead.Length > 0 ? sounds.Instead : "plays live", sounds.Instead.Length == 0);
         if (FuseChainHost.Shared is { Plan: not null }) return (doc?.ChosenBlock ?? "Fuse", "plays live in Fuse", true);
         GmVoice voice = OwnVoice(doc);
@@ -821,7 +851,7 @@ public sealed partial class KeyboardPanel : UserControl, IStudioPanel
         }
 
         menu.Closed += (_, _) => soundRows.Clear();
-        menu.IsOpen = true;
+        ThingMenu.Open(menu, "plain");
     }
 
     // the open list of sounds follows a button of a device: the family opens and the sound is marked

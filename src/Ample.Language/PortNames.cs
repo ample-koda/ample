@@ -1,3 +1,5 @@
+using System.Runtime.CompilerServices;
+
 namespace Ample.Language;
 
 /// <summary>
@@ -56,6 +58,7 @@ public static class PortNames
     /// <summary>Finds a port by its internal name, by the name a song writes for it, or (an output) by the older alias <c>out</c> for the first audio output.</summary>
     public static PortSpec? Find(IReadOnlyList<PortSpec> ports, string name, bool output)
     {
+        if (!output && ports.Count > ManyPorts) return InputsByName.GetValue(ports, NamesOf).GetValueOrDefault(name);
         PortSpec? exact = ports.FirstOrDefault(p => p.Name == name);
         if (exact is not null)
         {
@@ -71,6 +74,20 @@ public static class PortNames
         return output && name == "out" ? ports.FirstOrDefault(p => p.Type == "audio") : null;
     }
 
+    // the names of a long list of inputs (a mixer with hundreds), kept as long as the list: the port lists of a template never change, and a song looks one up per cable
+    private const int ManyPorts = 100;
+
+    private static readonly ConditionalWeakTable<IReadOnlyList<PortSpec>, Dictionary<string, PortSpec>> InputsByName = new();
+
+    // the same order as Find: every internal name first, then the names a song writes, the first port of a name each time
+    private static Dictionary<string, PortSpec> NamesOf(IReadOnlyList<PortSpec> ports)
+    {
+        Dictionary<string, PortSpec> names = new(StringComparer.Ordinal);
+        foreach (PortSpec port in ports) names.TryAdd(port.Name, port);
+        foreach (PortSpec port in ports) names.TryAdd(Public(port, ports, false), port);
+        return names;
+    }
+
     /// <summary>The internal name of the port a song means, or the text itself when there is no such port.</summary>
     public static string Resolve(IReadOnlyList<PortSpec> ports, string name, bool output) => Find(ports, name, output)?.Name ?? name;
 
@@ -78,12 +95,12 @@ public static class PortNames
     /// Gets the 0-based lane of a mixer input name: the song writes <c>audio1</c>, the parser keeps the template's name <c>in1</c>; both are lane 1.
     /// </summary>
     /// <param name="input">The input name.</param>
-    /// <returns>The lane (0..63), or -1 when the name is not a lane.</returns>
+    /// <returns>The lane (0 to 511), or -1 when the name is not a lane.</returns>
     public static int LaneOf(string input)
     {
         ArgumentNullException.ThrowIfNull(input);
         int digits = input.StartsWith("audio", StringComparison.Ordinal) ? 5 : input.StartsWith("in", StringComparison.Ordinal) ? 2 : -1;
         return digits > 0 && int.TryParse(input.AsSpan(digits), System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out int n)
-            && n is >= 1 and <= 64 ? n - 1 : -1;
+            && n is >= 1 and <= MixChannels.Most ? n - 1 : -1;
     }
 }

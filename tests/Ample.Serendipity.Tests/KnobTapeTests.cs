@@ -2,7 +2,15 @@ using System.IO;
 
 namespace Ample.Serendipity.Tests;
 
+/// <summary>The tape of the knobs is one for the whole Studio: tests that use it run one after the other.</summary>
+[CollectionDefinition(Name)]
+public sealed class KnobTapeAlone
+{
+    public const string Name = "The knob tape (one for the process)";
+}
+
 /// <summary>The knobs while a take is recorded, on a real song (issue 68, plan/nectar/handover/knob-curves.md).</summary>
+[Collection(KnobTapeAlone.Name)]
 public sealed class KnobTapeTests : IAsyncLifetime
 {
     private const string Text = "composition \"t\" { ample 1  tempo 120  master-seed 5 }\n\nsynth pad {\n  cutoff 800 Hz\n}\n\nmixer mix {\n  from pad.audio -> audio1\n  gains \"0\"\n}\n";
@@ -89,5 +97,93 @@ public sealed class KnobTapeTests : IAsyncLifetime
         KnobTape.Open(song);
         Assert.False(KnobTape.IsOpen);
         KnobTape.Wanted = () => true;
+    });
+
+    [Fact]
+    public void Without_a_recording_a_turn_that_is_not_in_the_song_any_more_does_not_count() => With(song =>
+    {
+        KnobTape.ForgetPlayed();
+        KnobTape.Shown = () => song;
+        try
+        {
+            void Turn(string value)
+            {
+                KnobTape.Heard("pad", "cutoff", value);
+                song.SetParameter("pad", "cutoff", value);
+            }
+
+            Turn("900 Hz");
+            Turn("1200 Hz");
+            Assert.Contains("cutoff 1200 Hz", song.Text, StringComparison.Ordinal);
+            Assert.Equal([900.0, 1200.0], KnobTape.Played(song).Select(t => t.Value));
+            song.Undo();
+            Assert.Contains("cutoff 900 Hz", song.Text, StringComparison.Ordinal);
+            Assert.Equal([900.0], KnobTape.Played(song).Select(t => t.Value));
+            song.SetParameter("pad", "cutoff", "850 Hz");   // written at once: one point, and the turn that was undone stays away
+            Assert.Equal([(800.0, 900.0), (900.0, 850.0)], KnobTape.Played(song).Select(t => (t.From!.Value, t.Value)));
+            KnobTape.Heard("pad", "cutoff", "700 Hz");   // it still moves: nothing is written yet
+            Assert.Equal([900.0, 850.0, 700.0], KnobTape.Played(song).Select(t => t.Value));
+            KnobTape.Cancel("pad", "cutoff");
+            song.Undo();
+            song.Undo();
+            Assert.Empty(KnobTape.Played(song));
+        }
+        finally
+        {
+            KnobTape.Shown = null;
+            KnobTape.ForgetPlayed();
+        }
+    });
+
+    [Fact]
+    public void Without_a_recording_a_level_that_is_written_at_once_counts_as_one_point() => With(song =>
+    {
+        KnobTape.ForgetPlayed();
+        KnobTape.Shown = () => song;
+        try
+        {
+            song.SetParameter("mix", "gains", "\"10\"");   // the level of the Channel rack: heard on release only
+            Assert.Contains("gains \"10\"", song.Text, StringComparison.Ordinal);
+            KnobTurn turn = Assert.Single(KnobTape.Played(song));
+            Assert.Equal(("gain1", 10.0, 0.0), (turn.Parameter, turn.Value, turn.From!.Value));
+            song.Undo();
+            Assert.Empty(KnobTape.Played(song));
+        }
+        finally
+        {
+            KnobTape.Shown = null;
+            KnobTape.ForgetPlayed();
+        }
+    });
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Escape_on_a_fader_of_a_mixer_takes_its_movement_back(bool recording) => With(song =>
+    {
+        KnobTape.ForgetPlayed();
+        KnobTape.Shown = () => song;
+        try
+        {
+            MixerView mixer = new() { Width = 800, Height = 400 };
+            mixer.Measure(new System.Windows.Size(800, 400));
+            mixer.Arrange(new System.Windows.Rect(0, 0, 800, 400));
+            mixer.Show(song.Parsed!);
+            mixer.UpdateLayout();
+            if (recording) KnobTape.Open(song);
+            double top = new MixerStripPlan(400).FaderTop, x = 4 + 22;   // the middle of the first fader
+            Assert.True(mixer.Press(new System.Windows.Point(x, top + 40), 1));
+            mixer.DragTo(new System.Windows.Point(x, top + 90), fine: false);
+            if (recording) Assert.NotNull(KnobTape.ValueOf("mix", "gain1"));
+            else Assert.All(KnobTape.Played(song), t => Assert.Equal("gain1", t.Parameter));
+            if (!recording) Assert.NotEmpty(KnobTape.Played(song));
+            Assert.True(mixer.CancelDrag());
+            Assert.Empty(recording ? KnobTape.Close() : KnobTape.Played(song));
+        }
+        finally
+        {
+            KnobTape.Shown = null;
+            KnobTape.ForgetPlayed();
+        }
     });
 }

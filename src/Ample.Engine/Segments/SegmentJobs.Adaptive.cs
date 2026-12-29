@@ -15,7 +15,15 @@ public sealed record AdaptiveLiveOptions
         ArgumentNullException.ThrowIfNull(options);
         if (options.Mode is Ample.Language.PulseMode.Exact or Ample.Language.PulseMode.Jam) return null;
         bool stay = options.Mode == Ample.Language.PulseMode.Quick;
-        return new AdaptiveLiveOptions { PreRollBars = options.LeadBars, TailBars = options.TailBars, StayApproximate = stay, Check = !stay, FirstUnitBars = 1 };
+        return new AdaptiveLiveOptions
+        {
+            PreRollBars = options.LeadBars,
+            TailBars = options.TailBars,
+            StayApproximate = stay,
+            Check = !stay,
+            FirstUnitBars = 1,
+            KeepPlayedBytes = stay ? 128L << 20 : 0,
+        };
     }
 
     /// <summary>Gets the most bars an echo or a reverb begins before the pre-roll of the other blocks (<c>pulse.tail</c>).</summary>
@@ -23,6 +31,15 @@ public sealed record AdaptiveLiveOptions
 
     /// <summary>Gets a value indicating whether the exact path is left alone (<c>pulse.mode quick</c>): nothing exact is computed and nothing takes over.</summary>
     public bool StayApproximate { get; init; }
+
+    /// <summary>
+    /// Gets the bytes of played frames that are kept, so a jump back to them does not make them again (0: none). Only where nothing exact takes over
+    /// (<see cref="StayApproximate"/>). 128 MB is about 4 minutes of a float song.
+    /// </summary>
+    public long KeepPlayedBytes { get; init; }
+
+    /// <summary>Gets what is told of every unit that is made, before it plays: its first frame, its 16-bit samples and its floats (null in a 16-bit song).</summary>
+    public Action<long, short[][], float[][]?>? Made { get; init; }
 
     /// <summary>Gets how many bars before the place every stateful block starts from its fresh state (clamped to the block's own start).</summary>
     public int PreRollBars { get; init; } = 2;
@@ -159,6 +176,9 @@ public sealed partial class SegmentJobs
         // ample 3: the held tail as floats (null for a 16-bit song)
         public float[][]? TailFloat { get; set; }
 
+        // quick: what this input played already
+        public PlayedFrames? Played { get; set; }
+
         public long TailStart { get; set; }
 
         public long TailEnd { get; set; }
@@ -177,6 +197,7 @@ public sealed partial class SegmentJobs
             }
 
             bool worked = false;
+            foreach (Attachment gone in states.Keys.Except(now).ToArray()) states.Remove(gone);   // with the frames it kept
             if (AdaptiveLive is { } options)
             {
                 foreach (Attachment a in now)
@@ -209,6 +230,8 @@ public sealed partial class SegmentJobs
         }
     }
 
+    private static readonly Dictionary<string, string> NothingRefused = [];
+
     private bool AdaptiveStep(Attachment a, AdaptiveState state, AdaptiveLiveOptions options)
     {
         SegmentInput input = a.Input;
@@ -224,9 +247,12 @@ public sealed partial class SegmentJobs
         }
 
         if (state.Failed) return false;
-        if (Stopwatch.GetElapsedTime(state.Since) < options.Grace) return false;
+        bool keeps = options.StayApproximate && options.KeepPlayedBytes > 0;
+        if (Stopwatch.GetElapsedTime(state.Since) < options.Grace && !(keeps && state.Played is not null)) return false;
         if (!input.TryCursor(epoch, out long next, out long buffered)) return false;
         long barFrames = store.BarFrames;
+        // what was played before needs no grace: nothing is made for it
+        if (Stopwatch.GetElapsedTime(state.Since) < options.Grace && !state.Played!.Holds(next, Math.Min(next + barFrames, input.Length))) return false;
         // before the place has started, the lead may grow to a window: the start rule then has a whole window and nothing waits for the cap
         // and it reaches the reserve of pulse.buffer until the place plays (again after a gap), or the reserve could never be ready; while it plays, LeadBars
         long lead = Math.Max(input.Playing ? 0 : input.ReserveFrames, input.Primed ? options.LeadBars * barFrames : Math.Max(options.LeadBars * barFrames, input.WindowFrames));
@@ -260,13 +286,18 @@ public sealed partial class SegmentJobs
         Func<bool> stale = () => input.SeekGeneration != epoch;
         long t0 = Stopwatch.GetTimestamp();
         bool keep = options.Check && !a.ExactFailed && toCheck.Count < MaxUnchecked;   // a check compares with exact frames, which this block has not
-        ApproximateResult made = approximate.ApproxRange(a.Block, from, end, options.PreRollBars, options.Parallelism, keep, stale, adaptiveStop.Token);
+        ApproximateResult made = keeps && state.Played?.Take(from, end) is { } again
+            ? new ApproximateResult(again.Steps, from, 0, 0, 0, NothingRefused) { FloatFrames = again.Floats }
+            : approximate.ApproxRange(a.Block, from, end, options.PreRollBars, options.Parallelism, keep, stale, adaptiveStop.Token);
         double seconds = Stopwatch.GetElapsedTime(t0).TotalSeconds;
         double rate = seconds > 0 ? (end - from) / seconds : 0;   // the unit's frames per second of making it, its pre-roll included: what the start rule may count on
         short[][] frames = made.Frames;
         float[][]? framesF = made.FloatFrames;
         if (state.Tail is { } tail) Blend(tail, frames);
         if (framesF is not null && state.Tail is not null && state.TailFloat is { } tailF) Blend(tailF, framesF);
+        options.Made?.Invoke(from, frames, framesF);
+        // kept as it is heard, blended. Not when a level in it was still a guess or a block was silent: the next time may be better
+        if (keeps && made.Estimated.Count == 0 && made.Refused.Count == 0) (state.Played ??= new PlayedFrames(barFrames, options.KeepPlayedBytes)).Put(from, frames, framesF);
         int hold = end < input.Length ? (int)Math.Min(crossfade, (end - from) / 2) : 0;   // the last frames wait for the next unit's start to blend with
         int head = frames[0].Length - hold;
         short[][] part = hold == 0 ? frames : [frames[0][..head], frames[1][..head]];

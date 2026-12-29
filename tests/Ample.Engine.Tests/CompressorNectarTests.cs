@@ -5,7 +5,7 @@ using Ample.Language;
 namespace Ample.Core.Tests;
 
 /// <summary>
-/// The compressor <c>mode nectar</c> against the numbers measured in kit 38 (plan/flp-import/compressor-nectar.md): a 220 Hz tone at RMS -18 dBFS,
+/// The compressor <c>mode nectar</c> against measured numbers: a 220 Hz tone at RMS -18 dBFS,
 /// threshold -24 dB, ratio 4, through the 1.x path (no sections) and the 2.0 path (with sections).
 /// </summary>
 public sealed class CompressorNectarTests

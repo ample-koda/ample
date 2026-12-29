@@ -108,7 +108,13 @@ internal static class PluginsApi
         }
 
         string file = Path.Combine(s.Root, ".ample", "plugin-settings.json");
-        JsonObject all = File.Exists(file) && JsonNode.Parse(File.ReadAllText(file)) is JsonObject existing ? existing : [];
+        JsonObject all;
+        try { all = File.Exists(file) && StrictJson.Parse(File.ReadAllText(file)) is JsonObject existing ? existing : []; }
+        catch (JsonException ex)
+        {
+            throw new AmpleException("AMP5279", $"{ProjectSession.PluginSettingsFile} cannot be read, so it is not written over: {ex.Message}");
+        }
+
         all[id] = JsonNode.Parse(filled);
         await s.Bus.ExecuteAsync(new WriteFileCommand(ProjectSession.PluginSettingsFile, all.ToJsonString(new JsonSerializerOptions { WriteIndented = true }) + "\n"), c.RequestAborted);
         s.ForgetRenderers();

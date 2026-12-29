@@ -49,59 +49,68 @@ export function samplesOf(text, rate, samplesPerBar, beatsPerBar = 4) {
 }
 
 // AudioCut.Blend: the 16-bit values weighted, rounded half to even and clipped to a short
-const blend = (outgoing, incoming, w) => clamp(roundEven(outgoing * 32768 * w.out + incoming * 32768 * w.in), -32768, 32767) / 32768;
+export const blend = (outgoing, incoming, w) => clamp(roundEven(outgoing * 32768 * w.out + incoming * 32768 * w.in), -32768, 32767) / 32768;
+
+/** The weights of a crossfade of `fade` samples, for `placeLoop`: worked out once for a file that is placed many times. */
+export const loopWeights = (curve, fade, exact = false) => Array.from({ length: fade }, (_, j) => fadeWeights(curve, (j + 0.5) / fade, exact));
+
+/** The crossfade that `placeLoop` really uses, in samples: at most half of the part that repeats. */
+export function loopFade(stretchLength, crossfade, loopFrom = 0, loopTo = -1) {
+  if (stretchLength === 0) return 0;
+  const from = clamp(Math.trunc(loopFrom), 0, stretchLength - 1);
+  const to = loopTo < 0 ? stretchLength : clamp(Math.trunc(loopTo), from + 1, stretchLength);
+  return clamp(Math.trunc(crossfade), 0, Math.floor((to - from) / 2));
+}
 
 /**
- * Samples at the places offset, offset + 1 and so on (relative to the start of the stretch): silence beyond its end, or repeating it when `loop` is set. `seam`, when given (a Uint8Array as long as `length`),
- * gets a 1 at every sample that was blended. loopFrom and loopTo (in the stretch) cut the intro and the outro.
+ * Samples at the places offset, offset + 1 and so on (relative to the start of the stretch): silence beyond its end, or repeating it when `loop` is set. `seam`, when given (a Uint8Array as long as
+ * the result), gets a 1 at every sample that was blended. loopFrom and loopTo (in the stretch) cut the intro and the outro.
+ * `first` and `last`: only these samples of the `length` are made (first included, last not), the same ones that the whole would have there; the result and `seam` begin at `first`.
+ * `weights`: those of `loopWeights` for `loopFade`, when they were made before.
  */
-export function placeLoop(stretch, { offset = 0, length, loop = false, crossfade = 0, curve = 'equal-power', loopFrom = 0, loopTo = -1, seam = null, exact = false }) {
-  const result = new Float32Array(length);
+export function placeLoop(stretch, {
+  offset = 0, length, loop = false, crossfade = 0, curve = 'equal-power', loopFrom = 0, loopTo = -1, seam = null, exact = false, first = 0, last = length, weights = null,
+}) {
+  const result = new Float32Array(Math.max(0, last - first));
   if (stretch.length === 0) return result;
   if (!loop) {
-    for (let i = 0; i < length; i++) {
-      const at = offset + i;
-      if (at >= 0 && at < stretch.length) result[i] = stretch[at];
-    }
-
+    for (let i = Math.max(first, -offset), end = Math.min(last, stretch.length - offset); i < end; i++) result[i - first] = stretch[offset + i];
     return result;
   }
 
   const from = clamp(Math.trunc(loopFrom), 0, stretch.length - 1);
   const to = loopTo < 0 ? stretch.length : clamp(Math.trunc(loopTo), from + 1, stretch.length);
   const intro = stretch.subarray(0, from), body = stretch.subarray(from, to), outro = stretch.subarray(to);
-  const fade = clamp(Math.trunc(crossfade), 0, Math.floor(body.length / 2));
+  const fade = loopFade(stretch.length, crossfade, loopFrom, loopTo);
   const period = body.length - fade;
-  const weights = Array.from({ length: fade }, (_, j) => fadeWeights(curve, (j + 0.5) / fade, exact));
+  const w = weights ?? loopWeights(curve, fade, exact);
   const join = Math.min(fade, intro.length);
   const start = intro.length - join;   // where the first pass of the loop begins: it overlaps the end of the intro
-  for (let i = 0; i < length; i++) {
+  for (let i = Math.max(first, -offset); i < last; i++) {
     const at = offset + i;
-    if (at < 0) continue;
-    if (at < start) { result[i] = intro[at]; continue; }
+    if (at < start) { result[i - first] = intro[at]; continue; }
     const x = at - start;
     if (at < intro.length) {
       // the intro hands over to the first pass of the loop
-      result[i] = join > 0 ? blend(intro[at], body[x], weights[Math.floor(x * fade / join)]) : intro[at];
-      if (seam && join > 0) seam[i] = 1;
+      result[i - first] = join > 0 ? blend(intro[at], body[x], w[Math.floor(x * fade / join)]) : intro[at];
+      if (seam && join > 0) seam[i - first] = 1;
       continue;
     }
 
-    const y = at - start;
-    if (fade > 0 && y >= period && y % period < fade) {
-      const p = y % period;
-      result[i] = blend(body[period + p], body[p], weights[p]);
-      if (seam) seam[i] = 1;
-    } else result[i] = body[y % period];
+    if (fade > 0 && x >= period && x % period < fade) {
+      const p = x % period;
+      result[i - first] = blend(body[period + p], body[p], w[p]);
+      if (seam) seam[i - first] = 1;
+    } else result[i - first] = body[x % period];
   }
 
   if (outro.length > 0) {
     const outroFade = Math.min(fade, outro.length);
     const from0 = length - outro.length;
-    for (let i = Math.max(0, from0); i < length; i++) {
+    for (let i = Math.max(first, from0); i < last; i++) {
       const j = i - from0;
-      result[i] = j < outroFade ? blend(result[i], outro[j], weights[Math.floor(j * fade / Math.max(1, outroFade))]) : outro[j];
-      if (seam && j < outroFade) seam[i] = 1;
+      result[i - first] = j < outroFade ? blend(result[i - first], outro[j], w[Math.floor(j * fade / Math.max(1, outroFade))]) : outro[j];
+      if (seam && j < outroFade) seam[i - first] = 1;
     }
   }
 

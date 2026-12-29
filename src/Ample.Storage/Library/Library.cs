@@ -38,6 +38,7 @@ public sealed partial class Library : IDisposable
         Home = home;
         this.clock = clock;
         Directory.CreateDirectory(home);
+        // security-ok: the library of the person on this computer, never a file of a project
         db = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = Path.Combine(home, "library.db"), Pooling = false, Mode = SqliteOpenMode.ReadWriteCreate }.ToString());
         db.Open();
         Exec("PRAGMA journal_mode=WAL");

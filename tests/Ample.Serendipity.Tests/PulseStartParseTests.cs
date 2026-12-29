@@ -10,6 +10,7 @@ namespace Ample.Serendipity.Tests;
 /// The cold start of Pulse: the song is parsed for play once (not once for the notes pass and again for the tree), and while the one pass runs no take
 /// build is queued for a block that waits for it.
 /// </summary>
+[Collection(SharedChainAlone.Name)]
 public sealed class PulseStartParseTests : IAsyncLifetime
 {
     private const string Song = """

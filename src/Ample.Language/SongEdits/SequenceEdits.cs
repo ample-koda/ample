@@ -174,6 +174,23 @@ public static partial class SequenceEdits
             seq with { Channels = [.. seq.Channels.Where(c => c.Name != channel)], Patterns = [.. seq.Patterns.Select(p => Row(Row(p, channel, null), channel + EventRow, null))] },
             SongSelection.None("channel")));
 
+    /// <summary>Moves a channel to another place in the list of channels.</summary>
+    /// <param name="text">The sequence.</param>
+    /// <param name="channel">The channel.</param>
+    /// <param name="to">The place (0-based, kept inside the list).</param>
+    /// <returns>The result; the channel is chosen.</returns>
+    public static SongEditResult MoveChannel(string text, string channel, int to) => Change(text, seq =>
+    {
+        List<SeqChannel> order = [.. seq.Channels];
+        int from = order.FindIndex(c => c.Name == channel), place = Math.Clamp(to, 0, Math.Max(0, order.Count - 1));
+        if (from < 0) return NoChannel;
+        if (from == place) return seq;
+        SeqChannel moved = order[from];
+        order.RemoveAt(from);
+        order.Insert(place, moved);
+        return new Changed(seq with { Channels = order }, SongSelection.One("channel", channel));
+    });
+
     /// <summary>Renames a channel and its rows in every pattern, the row of its events (<c>name.events</c>) too.</summary>
     /// <param name="text">The sequence.</param>
     /// <param name="channel">The old name.</param>

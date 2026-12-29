@@ -48,10 +48,19 @@ public static class TxText
         ArgumentNullException.ThrowIfNull(plan);
         List<string> lines = [$"{plan["package"]} ({plan["kind"]}) into {plan["target"]}: the song becomes {plan["song"]?["to"]}."];
         JsonObject? summary = plan["summary"] as JsonObject;
-        lines.Add($"{summary?["same"]} file(s) already there, {summary?["relink"]} found in packs, {summary?["extract"]}"
+        lines.Add($"{summary?["same"]} file(s) already there, {summary?["relink"]} found elsewhere or in packs, {summary?["extract"]}"
             + $" written ({TxOverview.Size(summary?["extractBytes"]?.GetValue<long>() ?? 0)}).");
         foreach (JsonNode? d in plan["differences"] as JsonArray ?? []) lines.Add($"{Cap(d?["severity"]?.ToString())}: {d?["message"]} {d?["impact"]}");
         foreach (JsonNode? c in plan["conversions"] as JsonArray ?? []) lines.Add("With convert: " + c?["description"]);
+        foreach (JsonNode? file in plan["changes"] as JsonArray ?? [])
+        {
+            JsonArray shown = file?["lines"] as JsonArray ?? [];
+            int count = file?["count"]?.GetValue<int>() ?? shown.Count;
+            lines.Add($"What changes in {file?["to"]} ({count} line(s)):");
+            foreach (JsonNode? l in shown) lines.AddRange([$"  line {l?["line"]}  - {l?["before"]}", $"  line {l?["line"]}  + {l?["after"]}"]);
+            if (count > shown.Count) lines.Add($"  and {count - shown.Count} more");
+        }
+
         foreach (JsonNode? a in plan["assets"] as JsonArray ?? [])
         {
             string note = a?["note"] is { } x && x.ToString().Length > 0 ? " - " + x : string.Empty;
@@ -62,6 +71,16 @@ public static class TxText
         return lines;
     }
 
+    /// <summary>The question where the samples of a package go, or null when it has none.</summary>
+    /// <param name="plan">The plan.</param>
+    /// <returns>The question and the folder to propose.</returns>
+    public static (string Question, string Suggested)? Samples(JsonObject plan) =>
+        plan?["samples"] is JsonObject s && s["count"]?.GetValue<int>() is > 0 and var n
+            ? ($"The package has {n} {(n == 1 ? "sample" : "samples")} ({TxOverview.Size(s["bytes"]?.GetValue<long>() ?? 0)}). "
+                + "A sample this project already has, with the same content, is used where it is.",
+                s["suggested"]?.ToString() ?? "samples")
+            : null;
+
     /// <summary>What an import did, line by line.</summary>
     /// <param name="result">The result.</param>
     /// <returns>The lines.</returns>
@@ -70,6 +89,7 @@ public static class TxText
         ArgumentNullException.ThrowIfNull(result);
         List<string> lines = [$"Imported into {result["project"]}: the song is {result["song"]}, {result["writtenCount"]} file(s) written, {result["identicalAlreadyThere"]} already there."];
         foreach (JsonNode? c in result["referenceChanges"] as JsonArray ?? []) lines.Add($"  {c?["from"]} became {c?["to"]}");
+        foreach (JsonNode? own in result["kept"] as JsonArray ?? []) lines.Add($"  {own}: the project keeps its own, that of the package is not used");
         if (result["record"] is { } record) lines.Add("A record of the import is in " + record + ".");
         return lines;
     }
@@ -87,7 +107,7 @@ public static class TxText
     private static string Join(JsonNode? list) => list is JsonArray a && a.Count > 0 ? string.Join(", ", a.Select(x => x?.ToString())) : "(none)";
 }
 
-/// <summary>M3: File &gt; Export as .ampletx: Full or Derived, with the master or not, previewed first, then written into the project.</summary>
+/// <summary>M3: File &gt; Export &gt; Shared song (.ampletx): Full or Derived, with the master or not, previewed first, then written into the project.</summary>
 public sealed class TxExportWindow : Window
 {
     private readonly StudioSession session;
@@ -223,154 +243,3 @@ public sealed class TxExportWindow : Window
     }
 }
 
-/// <summary>M3: File &gt; Import .ampletx: what the package would do here (differences, files, reference changes), then import into this project or as a new one.</summary>
-public sealed class TxImportWindow : Window
-{
-    private readonly StudioSession session;
-    private readonly Action<string> openSong;
-    private readonly TextBox package = new() { Width = 460, Margin = new Thickness(8, 0, 0, 0) };
-    private readonly RadioButton anyway = new() { Content = "Import into this project as it is (keep a record of the differences)", IsChecked = true, Margin = new Thickness(0, 2, 0, 2) };
-    private readonly RadioButton convert = new() { Content = "Import and convert (the song's references follow the files)", Margin = new Thickness(0, 2, 0, 2) };
-    private readonly RadioButton newProject = new() { Content = "Make a new project from it", Margin = new Thickness(0, 2, 0, 2) };
-    private readonly TextBox songName = new() { Width = 220, Margin = new Thickness(8, 0, 0, 0) };
-    private readonly TextBox newFolder = new() { Width = 360, Margin = new Thickness(8, 0, 0, 0) };
-    private readonly CheckBox embedded = new() { Content = "Use the package's own files even where an installed pack has the same", Margin = new Thickness(0, 6, 0, 2) };
-    private readonly TextBox report = new() { IsReadOnly = true, TextWrapping = TextWrapping.Wrap, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
-    private readonly Button check = new() { Content = "Check", Padding = new Thickness(12, 3, 12, 3) };
-    private readonly Button import = new() { Content = "Import", Padding = new Thickness(12, 3, 12, 3), Margin = new Thickness(8, 0, 0, 0), IsEnabled = false };
-    private CancellationTokenSource? running;
-    private string? importedSong;
-
-    internal TxImportWindow(StudioSession session, string? packagePath, Action<string> openSong)
-    {
-        this.session = session;
-        this.openSong = openSong;
-        Title = "Import an .ampletx package";
-        Width = 760;
-        Height = 600;
-        WindowStartupLocation = WindowStartupLocation.CenterOwner;
-        SetResourceReference(BackgroundProperty, "Chrome");
-        SetResourceReference(ForegroundProperty, "Text");
-        FontSize = 12;
-        System.Windows.Automation.AutomationProperties.SetName(this, "Import .ampletx");
-        System.Windows.Automation.AutomationProperties.SetName(package, "Package");
-        System.Windows.Automation.AutomationProperties.SetName(songName, "Song name");
-        System.Windows.Automation.AutomationProperties.SetName(newFolder, "New project folder");
-        System.Windows.Automation.AutomationProperties.SetName(report, "What the import does");
-        package.Text = packagePath ?? string.Empty;
-        StackPanel top = new() { Margin = new Thickness(12) };
-        StackPanel pick = new() { Orientation = Orientation.Horizontal };
-        pick.Children.Add(new TextBlock { Text = "Package:", VerticalAlignment = VerticalAlignment.Center });
-        pick.Children.Add(package);
-        Button browse = new() { Content = "Choose…", Padding = new Thickness(10, 2, 10, 2), Margin = new Thickness(6, 0, 0, 0) };
-        browse.Click += (_, _) => Browse();
-        pick.Children.Add(browse);
-        top.Children.Add(pick);
-        foreach (UIElement e in (UIElement[])[anyway, convert, newProject]) top.Children.Add(e);
-        top.Children.Add(Row("Song name (empty: from the package):", songName));
-        top.Children.Add(Row("New project folder:", newFolder));
-        top.Children.Add(embedded);
-        StackPanel buttons = new() { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 10, 0, 0) };
-        buttons.Children.Add(check);
-        buttons.Children.Add(import);
-        Button openIt = new() { Content = "Open the song", Padding = new Thickness(12, 3, 12, 3), Margin = new Thickness(8, 0, 0, 0), IsEnabled = false };
-        openIt.Click += (_, _) => { if (importedSong is not null) openSong(importedSong); };
-        buttons.Children.Add(openIt);
-        top.Children.Add(buttons);
-        check.Click += (_, _) => _ = RunAsync(false, openIt);
-        import.Click += (_, _) => _ = RunAsync(true, openIt);
-        foreach (RadioButton r in (RadioButton[])[anyway, convert, newProject]) r.Checked += (_, _) => import.IsEnabled = false;   // a new mode is checked again first
-        package.TextChanged += (_, _) => import.IsEnabled = false;
-        Closed += (_, _) => running?.Cancel();
-        DockPanel root = new();
-        DockPanel.SetDock(top, Dock.Top);
-        root.Children.Add(top);
-        report.Margin = new Thickness(12, 0, 12, 12);
-        root.Children.Add(report);
-        Content = root;
-        report.Text = "Check shows what the import would do here (nothing is written); Import does it. A package from somebody else is read as untrusted: its paths never leave the project.";
-    }
-
-    private static StackPanel Row(string label, Control box)
-    {
-        StackPanel row = new() { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 6, 0, 0) };
-        row.Children.Add(new TextBlock { Text = label, VerticalAlignment = VerticalAlignment.Center });
-        row.Children.Add(box);
-        return row;
-    }
-
-    private void Browse()
-    {
-        Microsoft.Win32.OpenFileDialog dialog = new() { Title = "Choose an .ampletx package", Filter = "AMPLE packages (*.ampletx;*.ampletx.zip)|*.ampletx;*.zip", CheckFileExists = true };
-        if (dialog.ShowDialog(this) == true) package.Text = dialog.FileName;
-    }
-
-    private TxImportRequest Request()
-    {
-        string mode = newProject.IsChecked == true ? "new-project" : convert.IsChecked == true ? "convert" : "anyway";
-        string? folder = string.IsNullOrWhiteSpace(newFolder.Text) ? null : newFolder.Text.Trim();
-        return new TxImportRequest(
-            package.Text.Trim(),
-            mode,
-            null,
-            mode == "new-project" ? folder : null,
-            mode == "new-project" && folder is not null ? Path.GetFileName(folder) : null,
-            string.IsNullOrWhiteSpace(songName.Text) ? null : songName.Text.Trim(),
-            embedded.IsChecked == true,
-            null);
-    }
-
-    private async Task RunAsync(bool apply, Button openIt)
-    {
-        if (running is not null) return;
-        if (package.Text.Trim().Length == 0)
-        {
-            report.Text = "Choose a package first.";
-            return;
-        }
-
-        TxImportRequest request = Request();
-        if (request.Mode == "new-project" && request.NewFolder is null)
-        {
-            report.Text = "Give the folder of the new project (it must not exist yet, or be empty).";
-            return;
-        }
-
-        using CancellationTokenSource cts = new();
-        running = cts;
-        check.IsEnabled = import.IsEnabled = false;
-        report.Text = apply ? "Importing…" : "Reading the package…";
-        try
-        {
-            if (apply)
-            {
-                JsonObject result = await Task.Run(() => session.TxImportAsync(request, cts.Token), cts.Token);
-                report.Text = string.Join(Environment.NewLine, TxText.Imported(result));
-                bool here = result["newProject"]?.GetValue<bool>() != true;
-                importedSong = here && result["song"]?.ToString() is { } song ? Path.Combine(session.ProjectRoot, song) : null;
-                openIt.IsEnabled = importedSong is not null;
-            }
-            else
-            {
-                JsonObject plan = await Task.Run(() => session.TxImportPlanAsync(request, cts.Token), cts.Token);
-                report.Text = string.Join(Environment.NewLine, TxText.Plan(plan));
-                (bool a, bool c, bool n) = TxText.Options(plan);
-                import.IsEnabled = request.Mode switch { "anyway" => a, "convert" => c, _ => n };
-                if (!import.IsEnabled) report.Text += Environment.NewLine + "This mode is not possible for this package here; choose another and Check again.";
-            }
-        }
-        catch (OperationCanceledException)
-        {
-            report.Text = "Stopped.";
-        }
-        catch (Exception ex) when (ex is AmpleException or IOException or UnauthorizedAccessException or InvalidOperationException or InvalidDataException or ArgumentException)
-        {
-            report.Text = (apply ? "Not imported: " : "Cannot read the package: ") + ex.Message;
-        }
-        finally
-        {
-            running = null;
-            check.IsEnabled = true;
-        }
-    }
-}

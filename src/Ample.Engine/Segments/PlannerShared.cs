@@ -420,6 +420,9 @@ internal sealed class PlannerShared
     // the bars Build gives each block (SegmentPlanner.BuiltBars)
     public Memo<string, int> Bars { get; } = new(StringComparer.Ordinal);
 
+    /// <summary>Gets the bars an echo rings on after its input ends, per block.</summary>
+    public Memo<string, int> Rings { get; } = new(StringComparer.Ordinal);
+
     public Memo<string, int> Latencies { get; } = new(StringComparer.Ordinal);
 
     public Memo<string, long> LongestHits { get; } = new(StringComparer.Ordinal);
@@ -434,7 +437,10 @@ internal sealed class PlannerShared
     public Memo<string, bool> Mono { get; } = new(StringComparer.Ordinal);
 
     // takes a quick start plays from frame 0 (an instrument that cannot start inside its take), kept as far as they were made
-    public Memo<string, TakePrefix> Prefixes { get; } = new(StringComparer.Ordinal);
+    public Memo<string, TakePrefix<short>> Prefixes { get; } = new(StringComparer.Ordinal);
+
+    /// <summary>Gets the same as floats, for a quick start of a song that is float everywhere.</summary>
+    public Memo<string, TakePrefix<float>> FloatPrefixes { get; } = new(StringComparer.Ordinal);
 
     public Memo<string, List<SegmentPlanner.VoiceWindow>> SynthVoices { get; } = new(StringComparer.Ordinal);
 
@@ -482,7 +488,13 @@ internal sealed class PlannerShared
     /// <summary>Whether a block, or the lane of one that is read as a block of its own, is a tracker whose plugins play live.</summary>
     /// <param name="block">The name (<c>t</c> or <c>t~lane1</c>).</param>
     /// <returns>True when nothing exact can be made of it.</returns>
-    public bool PlaysPluginsLive(string block) => LiveTrackers.Count > 0 && LiveTrackers.Contains(block.Split('~')[0]);
+    public bool PlaysPluginsLive(string block) => (LiveTrackers.Count > 0 && LiveTrackers.Contains(block.Split('~')[0])) || PluginNames.Contains(block);
+
+    /// <summary>Gets or sets the plugin blocks that play live, by name: only an approximate range may have them.</summary>
+    public IReadOnlyDictionary<string, PluginPlay> PluginPlays { get; set; } = new Dictionary<string, PluginPlay>(StringComparer.Ordinal);
+
+    /// <summary>Gets or sets the names of <see cref="PluginPlays"/>, or of the blocks that would play so, in a planner that only answers questions about the song.</summary>
+    public IReadOnlySet<string> PluginNames { get; set; } = new HashSet<string>(StringComparer.Ordinal);
 
     // the players of the trackers of the song: the lanes of one block are read a bar at a time, one after the other, so a player keeps a little more than a bar
     private Ample.Audio.Tracker.TrackerTileTable? trackers;

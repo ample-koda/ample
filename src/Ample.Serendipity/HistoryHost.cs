@@ -145,7 +145,7 @@ internal static class HistoryMenus
         if (menu is null) return;
         menu.PlacementTarget = at;
         if (!at.IsMouseOver) menu.Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom;   // asked for with the keyboard
-        menu.IsOpen = true;
+        ThingMenu.Open(menu, "plain");
     }
 
     private static void AddTag(ContextMenu menu, string tag, HistoryHost host)

@@ -39,7 +39,7 @@ public sealed record MidiImportInfo(IReadOnlyList<MidiTrackInfo> Tracks, double 
 }
 
 /// <summary>
-/// File > Import MIDI (owner, 2026-11-27) and a .mid dropped on the board: the file is read with the bounded <see cref="SmfReader"/> (its own caps on size,
+/// File > Import > MIDI (owner, 2026-11-27) and a .mid dropped on the board: the file is read with the bounded <see cref="SmfReader"/> (its own caps on size,
 /// tracks and events, and a cap on the notes counted here), the person picks the tracks in a preview, and the song gets one <c>midi</c> block per track (the
 /// web's import: <c>file</c>, <c>track</c>, <c>bars</c>), named after the track, with the file's tempo and meter when the song chooses to take them; one edit,
 /// so one undo step. Pure: the caller copies the file into the project and applies the text.

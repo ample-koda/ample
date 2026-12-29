@@ -3,21 +3,23 @@
 'use strict';
 const vscode = require('vscode');
 const { LanguageClient } = require('vscode-languageclient/node');
-const { invocation } = require('./commands');
+const os = require('node:os');
+const { invocation, resolveProgram } = require('./commands');
 
 /** @type {LanguageClient | undefined} */
 let client;
 
 function start() {
   const cfg = vscode.workspace.getConfiguration('ample');
-  const command = cfg.get('server.command', 'ample');
+  // the full path from PATH, and a current folder outside the opened folder: a program of that name in the folder is never started (finding 248)
+  const command = resolveProgram(cfg.get('server.command', 'ample'));
   const args = cfg.get('server.args', ['lsp']);
   const helpBase = cfg.get('help.base', '');
   client = new LanguageClient(
     'ample',
     'AMPLE language server',
     // no transport here: the client then talks over stdio, while TransportKind.stdio also adds an argument --stdio, which "ample lsp" refuses
-    { command, args },
+    { command, args, options: { cwd: os.homedir() } },
     { documentSelector: [{ language: 'amplet' }, { language: 'ampletracker' }], initializationOptions: helpBase ? { helpBase } : {} },
   );
   return client.start();
@@ -33,7 +35,7 @@ function run(name, kind, file) {
   }
 
   const cfg = vscode.workspace.getConfiguration('ample');
-  const { command, args } = invocation(kind, cfg.get('server.command', 'ample'), file);
+  const { command, args } = invocation(kind, resolveProgram(cfg.get('server.command', 'ample')), file);
   const folder = file ? vscode.workspace.getWorkspaceFolder(vscode.Uri.file(file)) : vscode.workspace.workspaceFolders && vscode.workspace.workspaceFolders[0];
   const task = new vscode.Task(
     { type: 'process', ample: kind },

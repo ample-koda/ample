@@ -1,3 +1,4 @@
+import { parseScale } from '../../scales.mjs';
 import { createLaunchkeySurface } from '../../launchkey-surface.mjs';
 
 // a Studio and a transport that write down what is asked; a parameter keeps its value until a step "song" changes it
@@ -10,9 +11,10 @@ function story({ text, studio: song, transport: start, steps }) {
     scenes: song.clips.scenes.map(([id, name, state]) => ({ id, name, state })),
   };
   const levels = structuredClone(song.volumes ?? {});   // { keys: [name, db, low, high], studio }
-  let open = song.closed !== true, take = song.take ?? null;   // take: { bars, playing } of the review
+  let open = song.closed !== true, take = song.take ?? null, scale = song.scale;   // take: { bars, playing } of the review
   const studio = {
     block: () => song.block, beatsPerBar: () => song.beatsPerBar, knobs: (page) => knobs[page], clips: () => (open && set) || null,
+    scale: () => parseScale(scale),
     take: () => take, toggleTake() { say('take'); if (!take.bars) return false; take = { ...take, playing: !take.playing }; return true; },
     turn(key, norm, final) { say(`${final ? 'write' : 'turn'} ${key} ${step127(norm)}`); return String(step127(norm)); },
     launch: (lane, clip) => say(`launch ${lane} ${clip}`), scene: (id) => say(`scene ${id}`), stopClips: () => say('stop clips'),
@@ -41,6 +43,7 @@ function story({ text, studio: song, transport: start, steps }) {
     if (what === 'at') [clock] = a;
     else if (what === 'perform') [open] = a;
     else if (what === 'take') [take] = a;
+    else if (what === 'scale') [scale] = a;
     else if (what === 'song') Object.values(knobs).flat().find((knob) => knob.key === a[0]).norm = a[1];
     else if (what === 'do') surface.handle({ type: a[0], value: a[2], ...(typeof a[1] === 'string' ? { name: a[1] } : { index: a[1] }) });
     else surface[what](...a);

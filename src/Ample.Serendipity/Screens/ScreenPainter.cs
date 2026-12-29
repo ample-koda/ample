@@ -1,4 +1,5 @@
 using System.Globalization;
+using Ample.Serendipity.MidiLive;
 
 namespace Ample.Serendipity.Screens;
 
@@ -6,7 +7,7 @@ namespace Ample.Serendipity.Screens;
 /// Draws a <see cref="ScreenModel"/> on a canvas of any size; every place follows from the size. One painter belongs to one thread. Once it has seen a text it allocates
 /// nothing. The twin of web/lib/device-screens.mjs; both are held to spec-tests/twins/device-screens.json.
 /// </summary>
-public sealed class ScreenPainter
+public sealed partial class ScreenPainter
 {
     /// <summary>How long the logo moves, in milliseconds.</summary>
     public const int SplashMoves = 700;
@@ -32,12 +33,16 @@ public sealed class ScreenPainter
     private readonly Dictionary<string, PixelText> shaped = new(StringComparer.Ordinal);
     private readonly Dictionary<(string Text, int Most), string[]> wrapped = [];
     private PixelCanvas canvas = new(1, 1);
+    private bool scrolls;
+    private long clock;
 
-    /// <summary>Whether the picture changes by itself.</summary>
-    /// <param name="model">What is shown.</param>
-    /// <param name="age">How long, in milliseconds.</param>
-    /// <returns>True while the logo moves.</returns>
-    public static bool Moves(ScreenModel model, long age) => model is { Kind: ScreenKind.Splash } && age < SplashMoves;
+    /// <summary>Gets after how many milliseconds the last picture changes by itself: 0 for at once (the logo), -1 for never.</summary>
+    public int Next { get; private set; } = -1;
+
+    /// <summary>How many pixels the name of a chosen sound is too wide for a display of 128.</summary>
+    /// <param name="name">The name.</param>
+    /// <returns>The pixels; 0 or less when it fits.</returns>
+    public static int ChoiceOver(string name) => PixelFont.Width(PixelFont.Shape(name), Large) - (128 - (2 * Edge));
 
     /// <summary>Draws a screen.</summary>
     /// <param name="on">The canvas; what was on it is gone.</param>
@@ -49,9 +54,11 @@ public sealed class ScreenPainter
         ArgumentNullException.ThrowIfNull(model);
         canvas = on;
         canvas.Clear();
+        (scrolls, clock, Next) = (model.Scrolls, model.Since + age, -1);
         switch (model.Kind)
         {
-            case ScreenKind.Splash: Splash(model, age); break;
+            case ScreenKind.Splash when model.Look == SplashLook.Logo: Splash(model, age); break;
+            case ScreenKind.Splash: Splash(model.Look, model, age); break;
             case ScreenKind.Rest: Rest(model); break;
             case ScreenKind.Knob: Knob(model); break;
             case ScreenKind.Bars: Bars(model); break;
@@ -59,9 +66,10 @@ public sealed class ScreenPainter
             case ScreenKind.Record: Record(model); break;
             case ScreenKind.Transport: Transport(model); break;
             case ScreenKind.Drums: Drums(model); break;
-            case ScreenKind.Perform: Panel(model.Playing ? "Playing" : "Waiting", model.Title, model.Name); break;
-            case ScreenKind.Place: Panel(model.Name, string.Empty, model.Value); break;
-            case ScreenKind.Message: Panel(model.Name, "!", model.Value); break;
+            case ScreenKind.Perform: Panel(model.Playing ? "Playing" : "Waiting", model.NameSince, model.Title, model.Name, model.NameSince); break;
+            case ScreenKind.Place: Panel(model.Name, model.NameSince, string.Empty, model.Value, model.ValueSince); break;
+            case ScreenKind.Message: Panel(model.Name, model.NameSince, "!", model.Value, model.ValueSince); break;
+            case ScreenKind.Choice: Choice(model); break;
         }
     }
 
@@ -75,6 +83,7 @@ public sealed class ScreenPainter
         ArgumentNullException.ThrowIfNull(on);
         canvas = on;
         canvas.Clear();
+        Next = -1;
         int row = canvas.Height / 3;
         Middle(Math.Max(3, (row - 7) / 2), title, Small);
         Middle(row + ((row - 10) / 2), name, Medium);
@@ -108,6 +117,28 @@ public sealed class ScreenPainter
 
     private int Put(int x, int y, string text, PixelSize size, int most = int.MaxValue, bool on = true) => PixelFont.Draw(canvas, x, y, Shape(text), size, most, on);
 
+    private void ChangesIn(int ms)
+    {
+        if (ms >= 0) Next = Next < 0 ? ms : Math.Min(Next, ms);
+    }
+
+    // a text in its own window: one that is too wide moves in it from the moment it came, or ends in three dots
+    private void Line(int x, int y, string text, PixelSize size, int room, long since)
+    {
+        if (room <= 0) return;
+        PixelText letters = Shape(text);
+        int over = PixelFont.Width(letters, size) - room;
+        if (!scrolls || over <= 0)
+        {
+            PixelFont.Draw(canvas, x, y, letters, size, room);
+            return;
+        }
+
+        (int offset, int next) = Marquee.At(over, clock - since);
+        ChangesIn(next);
+        PixelFont.DrawPart(canvas, x, y, letters, size, room, offset);
+    }
+
     private void Middle(int y, string text, PixelSize size) => Put(Math.Max(Edge, (canvas.Width - Width(text, size)) / 2), y, text, size, canvas.Width - (2 * Edge));
 
     // "12.3" for bar 12, beat 3
@@ -139,11 +170,12 @@ public sealed class ScreenPainter
         return width;
     }
 
-    private void Head(string name, string value)
+    private void Head(ScreenModel model)
     {
+        string value = model.Value;
         int width = canvas.Width, taken = Math.Min(Width(value, Medium), width * 2 / 3);
         if (value.Length > 0) Put(width - taken - Edge, First, value, Medium, taken);
-        Put(Edge, First, name, Medium, width - taken - (2 * Edge) - (value.Length > 0 ? 6 : 0));
+        Line(Edge, First, model.Name, Medium, width - taken - (2 * Edge) - (value.Length > 0 ? 6 : 0), model.NameSince);
     }
 
     // -60 dB to 0 dB
@@ -164,7 +196,7 @@ public sealed class ScreenPainter
     private void Rest(ScreenModel model)
     {
         int width = canvas.Width, height = canvas.Height, room = height - Header - Foot, middle = Header + (room / 2);
-        Put(Edge, First, model.Name, Medium, width - (2 * Edge));
+        Line(Edge, First, model.Name, Medium, width - (2 * Edge), model.NameSince);
         (int Bar, int Beat) place = PlaceOf(model);
         int most = width - (2 * Edge) - Math.Max(Tempo(0, 0, model.Tempo, false), Width("BPM", Small)) - 8;
         PixelSize size = room >= 28 && PlaceWidth(place, Huge) <= most ? Huge : PlaceWidth(place, Large) <= most ? Large : Medium;
@@ -179,11 +211,50 @@ public sealed class ScreenPainter
 
         if (model.Title.Length > 0)
         {
-            Put(Edge, height - 9, model.Title, Small, width - (2 * Edge));   // the own sound of the keys
+            Line(Edge, height - 9, model.Title, Small, width - (2 * Edge), model.TitleSince);   // the song, below the own sound of the keys
+            return;
+        }
+
+        if (model.Stage is LiveStage.Preparing or LiveStage.Playable or LiveStage.NoEffects or LiveStage.Failed)
+        {
+            Stage(model.Stage, height - 9);
             return;
         }
 
         for (int x = Edge; x < width - Edge; x++) canvas.Fill(x, height - 6 - PixelCanvas.Around(x * 9, 3), 1, 2);   // the wave of the logo
+    }
+
+    // the sound that was chosen: its name in the largest letters a name has room for, with where it is from below it and how far it is at the bottom
+    private void Choice(ScreenModel model)
+    {
+        int width = canvas.Width, room = width - (2 * Edge), gap = Math.Max(0, (canvas.Height - 64) / 4);   // a higher screen has room between the lines
+        Put(Edge, First, model.Place, Small, room);
+        Line(Edge, 20 + gap, model.Name, Large, room, model.NameSince);
+        Line(Edge, 42 + (2 * gap), model.Value, Small, room, model.ValueSince);
+        Stage(model.Stage, canvas.Height - 9);
+    }
+
+    // "can be played" on the left and what is still missing on the right; no bar, because nobody knows how much is left
+    private void Stage(LiveStage stage, int y)
+    {
+        const int Dots = 14, DotMs = 300;
+        string word = stage switch
+        {
+            LiveStage.Preparing => "PREPARING",
+            LiveStage.Playable or LiveStage.NoEffects => "PLAYABLE",
+            LiveStage.Ready => "READY",
+            LiveStage.Failed => "FAILED",
+            _ => string.Empty,
+        };
+        string missing = stage == LiveStage.Playable ? "FX INIT" : stage == LiveStage.NoEffects ? "FX FAILED" : string.Empty;
+        bool busy = stage is LiveStage.Preparing or LiveStage.Playable;
+        int right = canvas.Width - Edge - (busy ? Dots : 0);
+        Put(Edge, y, word, Small);
+        if (missing.Length > 0) Put(right - Width(missing, Small), y, missing, Small);
+        if (!busy) return;
+        int lit = (int)(clock / DotMs % 4);
+        for (int i = 0; i < lit; i++) canvas.Fill(right + 4 + (i * 4), y + 5, 2, 2);
+        ChangesIn((int)(DotMs - (clock % DotMs)));
     }
 
     private void Knob(ScreenModel model)
@@ -196,21 +267,21 @@ public sealed class ScreenPainter
 
         const int Top = 29;   // below two lines of text
         int width = canvas.Width, height = canvas.Height;
-        Put(Edge, First, model.Title, Small, width - (2 * Edge));
-        Put(Edge, 16, model.Name, Medium, width - (2 * Edge));
+        Line(Edge, First, model.Title, Small, width - (2 * Edge), model.TitleSince);
+        Line(Edge, 16, model.Name, Medium, width - (2 * Edge), model.NameSince);
         int radius = Math.Max(4, Math.Min((height - Top - 5) * 10 / 17, width / 6)), x = radius + 4, y = Top + 2 + radius;
         int to = -135 + Whole(Math.Clamp(model.Norm, 0, 1) * 270);
         canvas.Arc(x, y, radius, 1, -135, 135);
         canvas.Arc(x, y, radius, 3, -135, to);
         canvas.Line(x, y, x + PixelCanvas.Around(to, radius - 5), y - PixelCanvas.Around(to + 90, radius - 5), 3);
         int left = (2 * radius) + 12, most = width - left - Edge;
-        PixelSize size = Width(model.Value, Large) <= most ? Large : Medium;   // a long word is shortened, not made too small to read
-        Put(left, y - (PixelFont.Capital(size) / 2), model.Value, size, most);
+        PixelSize size = Width(model.Value, Large) <= most ? Large : Medium;   // a long word is not made too small to read
+        Line(left, y - (PixelFont.Capital(size) / 2), model.Value, size, most, model.ValueSince);
     }
 
     private void Curve(ScreenModel model)
     {
-        Head(model.Name, model.Value);
+        Head(model);
         int width = canvas.Width, rows = canvas.Height - Header - 3, bottom = canvas.Height - 1, before = 0;
         if (model.Curve.Kind == ScreenCurveKind.Eq) for (int x = 0; x < width; x += 4) canvas.Set(x, bottom - (rows / 2));
         for (int x = 0; x < width; x++)
@@ -228,7 +299,7 @@ public sealed class ScreenPainter
 
     private void Bars(ScreenModel model)
     {
-        Head(model.Name, model.Value);
+        Head(model);
         int step = canvas.Width / ScreenModel.MostBars, wide = Math.Max(3, step - 4), top = Header + 1, rows = canvas.Height - top - 4;
         for (int i = 0; i < ScreenModel.MostBars; i++)
         {
@@ -291,7 +362,7 @@ public sealed class ScreenPainter
 
     private void Drums(ScreenModel model)
     {
-        Put(Edge, First, model.Name.Length > 0 ? model.Name : "Drums", Medium, canvas.Width - (2 * Edge));
+        Line(Edge, First, model.Name.Length > 0 ? model.Name : "Drums", Medium, canvas.Width - (2 * Edge), model.NameSince);
         int wide = canvas.Width / 8, high = (canvas.Height - Header) / 2;
         for (int i = 0; i < ScreenModel.MostCells; i++)
         {
@@ -305,12 +376,12 @@ public sealed class ScreenPainter
     }
 
     // a line of small letters above one large text
-    private void Panel(string left, string right, string text)
+    private void Panel(string left, long leftSince, string right, string text, long since)
     {
-        const int Top = 16, Line = 16;
+        const int Top = 16, Row = 16;
         int width = canvas.Width, room = canvas.Height - Top, taken = right.Length == 0 ? 0 : Math.Min(Width(right, Small), width / 2);
         if (taken > 0) Put(width - taken - Edge, First, right, Small, taken);
-        Put(Edge, First, left, Small, width - taken - (2 * Edge) - (taken > 0 ? 4 : 0));
+        Line(Edge, First, left, Small, width - taken - (2 * Edge) - (taken > 0 ? 4 : 0), leftSince);
         canvas.Fill(0, 14, width, 1);
         if (Width(text, Large) <= width - (2 * Edge))
         {
@@ -319,9 +390,21 @@ public sealed class ScreenPainter
         }
 
         string[] lines = Wrap(text, width - (2 * Edge));
-        int most = Math.Min(lines.Length, room / Line), y = Top + ((room - (most * Line)) / 2) + 3;
-        for (int i = 0; i < most; i++) Middle(y + (i * Line), lines[i], Medium);
+        int most = Math.Min(lines.Length, room / Row), y = Top + ((room - (most * Row)) / 2) + 3;
+        if (scrolls && (most < lines.Length || IsWide(lines, width - (2 * Edge))))
+        {
+            Line(Edge, Top + ((room - 14) / 2) + 1, text, Large, width - (2 * Edge), since);   // more than fits: one large line that moves
+            return;
+        }
+
+        for (int i = 0; i < most; i++) Middle(y + (i * Row), lines[i], Medium);
         if (most < lines.Length) canvas.Fill(width - 9, canvas.Height - 2, 8, 1);   // there is more
+    }
+
+    private bool IsWide(string[] lines, int most)
+    {
+        foreach (string line in lines) if (Width(line, Medium) > most) return true;
+        return false;
     }
 
     private string[] Wrap(string text, int most)
@@ -340,6 +423,7 @@ public sealed class ScreenPainter
 
     private void Splash(ScreenModel model, long age)
     {
+        if (age < SplashMoves) ChangesIn(0);
         int height = canvas.Height, size = Math.Max(3, Scale(15)), shown = (int)Math.Clamp(age / 80, 0, Letters.Length);
         for (int i = 0; i < shown; i++) foreach (int[] stroke in Letters[i]) Stroke(stroke, size, true, 0);
         if (shown == Letters.Length)

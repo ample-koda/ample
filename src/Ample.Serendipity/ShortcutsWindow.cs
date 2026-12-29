@@ -8,7 +8,7 @@ using System.Windows.Media;
 namespace Ample.Serendipity;
 
 /// <summary>
-/// The shortcut overview (plan U2, Help > Keyboard shortcuts): every command that has keys in the active profile, the person's own keys marked, a search box over the
+/// The shortcut overview (plan U2, Options > Keyboard shortcuts): every command that has keys in the active profile, the person's own keys marked, a search box over the
 /// command, the keys and the place they work, and the list as plain text to copy, save or print. The keys are changed in the settings, not here.
 /// </summary>
 public sealed class ShortcutsWindow : Window

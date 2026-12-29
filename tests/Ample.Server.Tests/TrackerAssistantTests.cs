@@ -151,6 +151,7 @@ public sealed class TrackerAssistantTests : IAsyncLifetime
 
         task.Changes.Add(new AiChange { Path = "song.amplet", Before = before, After = File.ReadAllText(Staged(task, "song.amplet")) });
         task.Changes.Add(new AiChange { Path = text, Status = "added", Before = null, After = File.ReadAllText(Staged(task, text)) });
+        task.StagedFiles = session.Ai.ListStaged(task);   // as the check of the proposal does
         task.Status = "ready";
         session.Ai.Adopt(task);
         await session.Ai.AcceptAsync(task.Id, anyway: true, null, CancellationToken.None);

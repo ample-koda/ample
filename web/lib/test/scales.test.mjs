@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { parseScale, scaleSet, isRoot, nearestScaleTone, shiftScaleDegree, detectKey, SCALE_DEGREES, ROOTS } from '../scales.mjs';
+import { parseScale, scaleSet, isRoot, nearestScaleTone, shiftScaleDegree, detectKey, songScale, SCALE_DEGREES, ROOTS } from '../scales.mjs';
 
 test('every scale\'s degrees are unique, ascending, start at 0 and fit in an octave', () => {
   for (const [id, degrees] of Object.entries(SCALE_DEGREES)) {
@@ -59,3 +59,14 @@ test('detectKey prefers c major for a C-major scale run and returns null for no 
 });
 
 test('ROOTS has 12 names, one per pitch class', () => { assert.equal(ROOTS.length, 12); });
+
+// the same cases are in RollScaleOfSongTests.cs
+test('songScale takes the chosen clip first, and nothing when the clips differ', () => {
+  const of = (one, two, chosen) => { const s = songScale([{ id: 'one', scale: one }, { id: 'two', scale: two }], chosen); return s && `${ROOTS[s.root]}:${s.scaleId}`; };
+  assert.equal(of('a:minor', 'none', null), 'a:minor');
+  assert.equal(of('a:minor', 'a:minor', null), 'a:minor');
+  assert.equal(of('a:minor', 'c:major', null), null);
+  assert.equal(of('a:minor', 'c:major', 'two'), 'c:major');
+  assert.equal(of('a:minor', 'none', 'two'), 'a:minor');
+  assert.equal(of('none', 'none', 'one'), null);
+});

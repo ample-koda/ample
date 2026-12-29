@@ -138,6 +138,17 @@
         "stereo"
       ],
       "doc": "auto: stereo when an input or the source is stereo, otherwise mono; mono: sum to mono; stereo: always two channels (a mono sound is copied to both)."
+    },
+    {
+      "name": "open-length",
+      "type": "text",
+      "default": "content",
+      "kind": "choice",
+      "options": [
+        "content",
+        "ample-legacy-v0.3.2"
+      ],
+      "doc": "The length of a send behind a bus or a mixer without a placement and without bars. content: as long as the song (the default from ample 4). ample-legacy-v0.3.2: 8 bars, as ample 3 played it. A block without the line plays the reading of its song's version."
     }
   ],
   "innerGraph": null,

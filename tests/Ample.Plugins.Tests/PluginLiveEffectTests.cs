@@ -1,3 +1,4 @@
+using Ample.Audio.Streaming;
 using Ample.Plugins.Standard;
 
 namespace Ample.Plugins.Tests;
@@ -103,6 +104,37 @@ public sealed class PluginLiveEffectTests
 
         Assert.Equal(0.5f, fake.Keys[0][0]);
         Assert.Equal(0.5f, fake.Keys[0][1]);
+    }
+
+    // the chain asks for floats only from a twin that hears its key as floats too (IFloatKeyedStreamingEffect): without that the key of a float block was lost
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void A_key_that_ended_is_silent_from_there_in_floats_and_in_steps(bool floats)
+    {
+        FakePluginEffectBlocks fake = new(Latency);
+        using PluginLiveSession session = SessionOf(fake);
+        using PluginLiveEffect effect = new(session, floats) { KeyFrames = 300 };
+
+        if (floats)
+        {
+            IFloatKeyedStreamingEffect keyed = Assert.IsAssignableFrom<IFloatKeyedStreamingEffect>(effect);
+            Assert.True(keyed.TakesFloat(true));
+            keyed.ProcessFloat(new float[512], Constant(256, 0.5f), 256, 0);
+            keyed.ProcessFloat(new float[512], Constant(256, 0.5f), 256, 256);
+        }
+        else
+        {
+            int[] key = new int[512];
+            Array.Fill(key, 16384);
+            effect.Process(new int[512], key, 256, 0);
+            effect.Process(new int[512], key, 256, 256);
+        }
+
+        WaitFor(() => effect.ProducedFrames >= 512);
+        float[] heard = [.. fake.Keys[0], .. fake.Keys[1]];
+        Assert.All(heard[..600], v => Assert.Equal(0.5f, v));
+        Assert.All(heard[600..1024], v => Assert.Equal(0f, v));
     }
 
     [Fact]

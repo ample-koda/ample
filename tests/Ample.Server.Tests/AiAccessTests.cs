@@ -249,14 +249,14 @@ public sealed class AiAccessTests : IAsyncLifetime
     public void A_link_in_the_proposal_is_not_a_staged_file_that_accept_would_copy()
     {
         AiTask task = NewTask();
-        File.WriteAllBytes(Path.Combine(outside, "loop.bin"), [0, 1, 2, 3]);
-        File.WriteAllBytes(Path.Combine(task.Workspace, "project", "real.bin"), [0, 9, 9]);
+        File.WriteAllBytes(Path.Combine(outside, "loop.wav"), [.. "RIFF\0\0\0\0WAVE"u8]);
+        File.WriteAllBytes(Path.Combine(task.Workspace, "project", "real.wav"), [.. "RIFF\0\0\0\0WAVE"u8]);
         TestLinks.Folder(Path.Combine(task.Workspace, "project", "jn"), outside);   // a junction on Windows, a symbolic link elsewhere (#2523)
         try
         {
-            List<string> staged = session.Ai.StagedBinaries(task);
-            Assert.Contains("real.bin", staged);
-            Assert.DoesNotContain("jn/loop.bin", staged);
+            List<string> staged = [.. session.Ai.StagedBinaries(task).Select(f => f.Path)];
+            Assert.Contains("real.wav", staged);
+            Assert.DoesNotContain("jn/loop.wav", staged);
         }
         finally
         {

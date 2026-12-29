@@ -1,6 +1,7 @@
 // The States view of the Playlist, for a project that has a game score (game/score.json, see docs/game-score.md): a matrix of lines against states, where a cell is the
 // level (0 to 1) of a layer in a state, a State overlay that dims what is off in a chosen state, and an audition of the built stems. The tab does not exist for a project
 // without a score. A level is written to game/score.json through the file route (the command bus), validated by the rules of the server. Plan: PV08. @ample:playlist-states
+import { readSound } from './sound-source.js';
 import { getContext } from '../lib/audio-engine.mjs';
 import { api } from './api.js';
 import { S } from './store.js';
@@ -85,7 +86,9 @@ export async function auditionState(state) {
     for (const stem of manifest.stems || []) {
       const level = levelOf(state, stem.id);
       if (!level) continue;
-      const data = await (await fetch(stem.url)).arrayBuffer();
+      const answer = await readSound(stem.url);
+      if (!answer.ok) throw new Error(`A stem could not be read (${answer.status}).`);
+      const data = await answer.arrayBuffer();
       const source = context.createBufferSource();
       source.buffer = await context.decodeAudioData(data);
       source.loop = true;

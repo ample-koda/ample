@@ -29,7 +29,7 @@ async function start(page: Page) {
 test('T-21 a tempo is added in the lane on the line of the song, and one Undo takes it away', async ({ page }) => {
   await start(page);
   await page.locator('#tempo-lane-add').click();
-  await chooseMenu(page, 'Tempo from bar 1...');
+  await chooseMenu(page, 'Tempo from bar 1…');
   await dialog(page, 'Add', ['140', '17', '4']);
   await expect.poll(songText).toMatch(/^composition .* tempo 140 at 17 over 4 .*\}$/m);
   await expect(chip(page, 'tempo', 17)).toHaveText('140');
@@ -93,7 +93,7 @@ test('T-23 a meter flag gives the bars after it another width, in the arrangemen
   await page.addInitScript(() => localStorage.setItem('ample.playlist.on', '1'));   // the tab is there only while its setting is on
   await start(page);
   await page.locator('#tempo-lane-add').click();
-  await chooseMenu(page, 'Meter from bar 1...');
+  await chooseMenu(page, 'Meter from bar 1…');
   await dialog(page, 'Add', ['2/4', '13']);
   await expect.poll(songText).toMatch(/^composition .* meter 2\/4 at 13 .*\}$/m);
   await expect(chip(page, 'meter', 13)).toHaveText('2/4');

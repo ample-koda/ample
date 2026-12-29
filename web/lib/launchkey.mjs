@@ -26,6 +26,12 @@ const DRUM_PADS = [40, 41, 42, 43, 48, 49, 50, 51, 36, 37, 38, 39, 44, 45, 46, 4
 const at = (list, index) => list[clamp(index, 0, PADS - 1)];
 const sysex = (mini, ...data) => [0xf0, 0x00, 0x20, 0x29, 0x02, mini ? 0x13 : 0x14, ...data, 0xf7];   // p5
 
+// The scales as the device lists them (user guide of the Mini 37, version 3, p34), with the names of the language. The guides print no numbers: they are the places in that list
+const DEVICE_SCALES = ['major', 'minor', 'dorian', 'mixolydian', 'lydian', 'phrygian', 'locrian', 'whole-tone', 'diminished-hw', 'diminished-wh', 'blues', 'pentatonic-minor',
+  'pentatonic-major', 'harmonic-minor', null, null, null, 'melodic-minor'];
+/** The number of a scale on the device, or null for one that it does not have. */
+export const scaleNumber = (id) => { const number = DEVICE_SCALES.indexOf(id); return number < 0 ? null : number; };
+
 /** The messages to the device, each a list of bytes. `mini` chooses the header of the system exclusive ones. */
 export const send = {
   daw: (on) => [0x9f, 0x0c, on ? 0x7f : 0x00],   // p8
@@ -33,6 +39,8 @@ export const send = {
   setPadMode: (mode) => [0xb6, 0x1d, byte(mode)],   // as the person does with Shift and a pad (p10)
   askPadMode: () => [0xb7, 0x1d, 0x00],   // a query is the same message on channel 8 (p21)
   askKnobMode: () => [0xb7, 0x1e, 0x00],
+  scaleRoot: (root) => [0xb6, 0x3d, clamp(root, 0, 11)],   // the scale of the keys (feature controls, p21); it does not turn the scale on
+  scaleType: (number) => [0xb6, 0x3e, byte(number)],
   pad: (index, colour, light = 'still') => [0x90 + LIGHT[light], at(DAW_PADS, index), byte(colour)],
   drumPad: (index, colour, light = 'still') => [0x99 + LIGHT[light], at(DRUM_PADS, index), byte(colour)],
   button: (name, brightness) => [0xb3, BUTTONS[name], byte(brightness)],   // a light of one colour: a controller on channel 4 (p14)

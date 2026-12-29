@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { HEAD, ROW, autoLayout, bounds, compatible, fitPhoneView, fitReadableView, fitView, nodesInRect, snap, zoomAt, align, distribute, linkPath, nodeHeight, nodeWidth, portPos, W } from '../../app/geometry.js';
-import { connectedEffectChain, containerView, flatGraph, pruneGroups } from '../../app/graph.js';
+import { connectedEffectChain, containerView, flatGraph, pruneGroups, visibleInputs } from '../../app/graph.js';
 
 const templates = {
   src: { class: 'stable', version: '1.0', dynamic: false, plugin: null, inputs: [], outputs: [{ name: 'out', type: 'midi' }] },
@@ -194,4 +194,14 @@ test('a phone starts at a readable zoom at the top left, a wide screen and a sma
   assert.deepEqual(fitPhoneView(nodes, { width: 1200, height: 800 }, 60, 44), fitView(nodes, { width: 1200, height: 800 }, 60, 44));
   const small = [{ id: 'a', x: 0, y: 0, ins: [], outs: [] }, { id: 'b', x: 200, y: 100, ins: [], outs: [] }];
   assert.deepEqual(fitPhoneView(small, { width: 390, height: 700 }, 60, 44), fitView(small, { width: 390, height: 700 }, 60, 44));
+});
+
+test('a mixer or bus shows every lane in use on the board, also above the 16 of its template, up to 512', () => {
+  const template = { inputs: Array.from({ length: 16 }, (_, i) => ({ name: `in${i + 1}`, type: 'audio' })) };
+  const lanes = (type, inputs, froms = []) => visibleInputs({ type, parameters: inputs ? [{ name: 'inputs', value: String(inputs) }] : [], froms: froms.map((input) => ({ input })) }, template);
+  assert.equal(lanes('mixer').length, 4);
+  assert.equal(lanes('mixer', 40).length, 40);
+  assert.deepEqual(lanes('bus', 4, ['in1', 'in33']).at(-1), { name: 'in33', type: 'audio' });   // the cable of audio33 has a port to go to
+  assert.equal(new Set(lanes('mixer', 512).map((p) => p.name)).size, 512);
+  assert.equal(lanes('mixer', 900).length, 512);
 });

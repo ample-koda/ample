@@ -63,7 +63,7 @@ internal static class TxPluginSettings
         JsonObject all;
         try
         {
-            if (JsonNode.Parse(json) is not JsonObject parsed) throw new JsonException("not an object");
+            if (Ample.Core.Abstractions.StrictJson.Parse(json) is not JsonObject parsed) throw new JsonException("not an object");
             all = parsed;
         }
         catch (JsonException)

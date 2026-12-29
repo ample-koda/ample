@@ -46,6 +46,17 @@ public sealed class ChopTests
     }
 
     [Fact]
+    public void A_pattern_whose_steps_make_hours_of_sound_is_refused_before_the_sound_is_made()
+    {
+        // 64 repeats of 1,000 steps of 8 beats: over 2^31 samples, so the old code failed on the number itself (security finding 207)
+        IReadOnlyList<(int Slice, int Times)> pattern = [.. Enumerable.Repeat((0, 1), 1000)];
+        AmpleException refused = Assert.Throws<AmpleException>(() => Chop.Process([1, 2, 3], [0], pattern, Rate, Rate / 2.0, new Chop.Settings(Step: 8, Repeat: 64), null));
+        Assert.Equal("AMP5531", refused.DiagnosticCode);
+        refused = Assert.Throws<AmpleException>(() => Chop.Process([1, 2, 3], [0], pattern, Rate, Rate / 2.0, new Chop.Settings(Step: 8, Repeat: 64), beats => (long)(beats * Rate)));
+        Assert.Equal("AMP5531", refused.DiagnosticCode);
+    }
+
+    [Fact]
     public void SlicesLandOnTheGridInTheOrderOfThePattern()
     {
         double[] words = Words();

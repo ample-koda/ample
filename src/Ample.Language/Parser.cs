@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Text;
 using System.Text.RegularExpressions;
 
 namespace Ample.Language;
@@ -27,6 +28,9 @@ public sealed partial class ParseOptions
 
     /// <summary>Gets or sets what the host says about the notes of a sequencer, for the migration (<see cref="SongFacts.SequenceBends"/>); null: its file is not read.</summary>
     public Func<BlockNode, SongFacts, bool?>? SequenceBends { get; set; }
+
+    /// <summary>Gets or sets what the host says about the SFZ files of a block, for the migration (<see cref="SongFacts.SfzOffsets"/>); null: they are not read.</summary>
+    public Func<BlockNode, bool?>? SfzOffsets { get; set; }
 
     /// <summary>Gets or sets the largest number of notes a note pipeline may hold while the parser checks it (the build uses a larger limit).</summary>
     public int NoteLimit { get; set; } = 100_000;
@@ -60,6 +64,9 @@ public sealed partial class ParseOptions
 
     /// <summary>Gets or sets checks that need more than the text, by the host (what a drums block asks of its kit): they get the blocks and the lines and return diagnostics that are added to the ones of the parser (and can be silenced like them), or null.</summary>
     public Func<IReadOnlyList<BlockNode>, IReadOnlyList<string>, IReadOnlyList<Diagnostic>>? Preflight { get; set; }
+
+    /// <summary>Gets or sets checks of the host that need the whole song and its templates (the curves the build refuses); what they return is added as with <see cref="Preflight"/>.</summary>
+    public Func<AmpleDocument, SpecData, IReadOnlyList<Diagnostic>>? SongPreflight { get; set; }
 
     /// <summary>
     /// Gets or sets what ends a parse that nobody waits for any more (a newer check of the same text came, the editor closed the song). The parse then ends with an
@@ -123,6 +130,28 @@ public sealed partial class ParseOptions
     /// </summary>
     public bool MigrationCheck { get; set; } = true;
 
+    /// <summary>
+    /// A copy for the parses of a migration: what says how the song reads (its components, its project settings and limits, the files, the clock, the hooks of the migration)
+    /// is kept; what belongs to one parse of the host (its own checks and diagnostics, its cache and its log) is left out, and so are the note pipelines written into the
+    /// blocks. The check directives and strict are applied by the check itself, on both songs alike.
+    /// </summary>
+    /// <returns>The copy; these options stay as they are.</returns>
+    internal ParseOptions ForMigration()
+    {
+        ParseOptions copy = (ParseOptions)MemberwiseClone();
+        copy.RequireProjectLine = false;
+        copy.MigrationCheck = false;
+        copy.Outline = false;
+        copy.ApplyNoteFlow = false;
+        copy.DeferCheckDirectives = true;
+        copy.ExtraDiagnostics = [];
+        copy.Preflight = null;
+        copy.SongPreflight = null;
+        copy.NoteFlowCache = null;
+        copy.Observations = null;
+        return copy;
+    }
+
     // what the parse leaves out
     internal bool Outlined => Outline && !ApplyNoteFlow;
 
@@ -148,10 +177,52 @@ public static partial class Parser
     private static readonly string[] HeaderFlags = ["bake", "lock", "refresh", "disabled"];
 
     /// <summary>The colours a block can be tinted with (the tint parameter, any block type, cosmetic only).</summary>
-    public static readonly string[] TintNames = ["red", "orange", "yellow", "green", "teal", "blue", "purple", "pink"];
+    public static readonly string[] TintNames =
+    [
+        "red", "orange", "yellow", "green", "teal", "blue", "purple", "pink",
+        "lightcoral", "sandybrown", "khaki", "lightgreen", "paleturquoise", "lightskyblue", "plum", "lightpink",
+        "firebrick", "saddlebrown", "darkgoldenrod", "seagreen", "darkcyan", "royalblue", "rebeccapurple", "mediumvioletred",
+    ];
+
+    /// <summary>Whether a word is a colour of a block: a name of <see cref="TintNames"/>, or a colour of one's own as <c>#rrggbb</c>.</summary>
+    /// <param name="word">The word, without quotes.</param>
+    /// <returns>True when it is.</returns>
+    public static bool IsTint(string word)
+    {
+        ArgumentNullException.ThrowIfNull(word);
+        return TintNames.Contains(word) || (word.Length == 7 && word[0] == '#' && word.AsSpan(1).IndexOfAnyExcept(HexDigits) < 0);
+    }
+
+    /// <summary>The colour a tint line holds: without its quotes and without a comment behind it. From ample 2 the reader takes the quotes off, so a <c>#</c> in front is no comment.</summary>
+    /// <param name="value">The value as it was read.</param>
+    /// <returns>The word.</returns>
+    public static string TintWord(string? value)
+    {
+        string text = (value ?? string.Empty).Trim();
+        if (text.StartsWith('#')) return text.Split(' ', '\t')[0];
+        int end = text.StartsWith('"') ? text.IndexOf('"', 1) : -1;
+        return end > 0 ? text[1..end].Trim() : Comments.WithoutTrailing(text).Trim().Trim('"').Trim();
+    }
+
+    private static readonly System.Buffers.SearchValues<char> HexDigits = System.Buffers.SearchValues.Create("0123456789abcdefABCDEF");
 
     /// <summary>Parses and analyses a song text.</summary>
+    /// <remarks>Under an <see cref="EvaluationAllowance"/> a text that costs too much to read gives a document with only the stop (AMP5701), never a request that goes on.</remarks>
     public static AmpleDocument Parse(string text, SpecData spec, ParseOptions? options = null)
+    {
+        try
+        {
+            return ParseText(text, spec, options);
+        }
+        catch (ReadingStoppedException stopped)
+        {
+            string[] read = text.Replace("\r\n", "\n", StringComparison.Ordinal).Split('\n');
+            Diagnostic stop = new("AMP5701", Severity.Error, 1, 1, Math.Max(2, read[0].Length + 1), stopped.Message + ".", string.Empty, null, null);
+            return new AmpleDocument { Text = text, Lines = read, Diagnostics = [stop] };
+        }
+    }
+
+    private static AmpleDocument ParseText(string text, SpecData spec, ParseOptions? options)
     {
         options ??= new ParseOptions();
         List<string> unknownExperimental = [];
@@ -193,7 +264,8 @@ public static partial class Parser
         }
         if (openComment >= 0) run.AddExternal([new Diagnostic("AMP1116", Severity.Error, openComment + 1, 1, original[openComment].Length + 1, "This block comment is never closed: it runs to the end of the file.", "Close it with */, or use # for a comment that ends with the line.", null, null)]);
         options.Cancel.ThrowIfCancellationRequested();
-        if (options.Preflight is not null) run.AddExternal(options.Preflight(run.BlockList, lines));
+        if (options.Preflight is not null) run.AddPreflight(options.Preflight(run.BlockList, lines));
+        DateTime parsedAt = run.StartedValue;
         if (run.Project is { } song)
         {
             // what the migration check compares with: the song as read here (no second parse)
@@ -206,16 +278,25 @@ public static partial class Parser
                 Blocks = run.Blocks,
                 Uses = run.Uses,
                 Settings = run.Settings,
+                Lint = run.LintOverrides,
+                Spec = ReferenceEquals(effective, spec) ? null : effective,
+                HelperTable = run.HelperTableValue,
                 Diagnostics = run.Sorted(),
                 // what the blocks can read: without these the offered migration did not know a helper that bends, and left the old word out
                 Helpers = run.HelperInfos,
                 Components = components.Definitions,
                 ComponentImports = components.Imports,
                 ImportedComponents = options.Components ?? [],
+                ParsedAt = parsedAt,
             };
-            List<Diagnostic> offered = VersionOffer(original, song, seen, effective, options.SetShift, options.SequenceBends, options.MigrationCheck && !options.Outlined);
-            run.AddExternal(offered);
-            if (TimelineVersion(original, song, seen, effective, offered, options) is { } older) run.AddExternal([older]);
+            if (options.SongPreflight is not null) run.AddExternal(options.SongPreflight(seen, effective));
+            // a parse inside a migration offers none (the check of the offer compares the songs without these)
+            if (!AmpleMigration.Running)
+            {
+                List<Diagnostic> offered = VersionOffer(original, song, seen, spec, options);
+                run.AddExternal(offered);
+                if (TimelineVersion(original, song, seen, spec, offered, options) is { } older) run.AddExternal([older]);
+            }
         }
 
         if (options.ComponentFile && run.Project is null) run.AddExternal(FileVersion(original, effective));
@@ -255,7 +336,7 @@ public static partial class Parser
                 ? null
                 : new ProjectLayers(options.ProjectCapabilities, options.ProjectLimits, options.Experimental, options.ProjectStrict,
                     options.ObservationDefaults, options.ObservationOverride),
-            ParsedAt = run.StartedValue,
+            ParsedAt = parsedAt,
             CapabilitySettings = run.CapabilitySettings,
             Properties = run.PropertyBindings,
             Limits = LangLimits.Describe(run.Settings),
@@ -306,7 +387,7 @@ public static partial class Parser
         Fix? fix = offered.SelectMany(d => new[] { d.Fix }.Concat(d.Alternatives ?? [])).OfType<Fix>()
                 .FirstOrDefault(f => f.Label.StartsWith("Migrate", StringComparison.Ordinal))
             ?? AmpleMigration.MigrateFix(
-                lines, song, read.Blocks, spec, read, options.SetShift, options.SequenceBends, quietFolders: false, verify: options.MigrationCheck && !options.Outlined, out _);
+                lines, song, read.Blocks, spec, read, options.ForMigration(), quietFolders: false, verify: options.MigrationCheck && !options.Outlined, out _, out _);
         string raw = lines[first.Line];
         string message = $"\"{first}\" needs ample {AmpleVersions.TimelineFrom} or later.";
         string hint = $"Migrate the song to ample {current}: it keeps its sound.";
@@ -315,8 +396,7 @@ public static partial class Parser
             message, hint, fix, null);
     }
 
-    private static List<Diagnostic> VersionOffer(string[] lines, ProjectInfo song, AmpleDocument read, SpecData spec, Func<string, int, int>? setShift,
-        Func<BlockNode, SongFacts, bool?>? sequenceBends, bool check)
+    private static List<Diagnostic> VersionOffer(string[] lines, ProjectInfo song, AmpleDocument read, SpecData spec, ParseOptions options)
     {
         if (song.Line < 0 || song.Line >= lines.Length || AmpleVersions.Of(song) >= AmpleVersions.Current) return [];
         // a song that gets only a note: without a block type a later step touches, the migration (a second full parse) cannot change a line
@@ -326,8 +406,11 @@ public static partial class Parser
         if (song.Ample >= AmpleVersions.NotesOnlyFrom && !spacedCurve
             && !NamesAny(lines, AmpleVersions.TouchedTypes(song.Ample.Value, AmpleVersions.StepsFor(lines)), spec)) return [];
         string line = lines[song.Line];
+        bool check = options.MigrationCheck && !options.Outlined;
+        ParseOptions context = options.ForMigration();
+        if (context.Clock is not null) context.Clock = () => read.ParsedAt;   // the time this parse was read at: the host's clock is asked once
         if (check) ParseWork.MigrationCheck();
-        Fix? migrate = AmpleMigration.MigrateFix(lines, song, read.Blocks, spec, read, setShift, sequenceBends, quietFolders: false, verify: check, out _);
+        Fix? migrate = AmpleMigration.MigrateFix(lines, song, read.Blocks, spec, read, context, quietFolders: false, verify: check, out _, out bool differs);
         string current = AmpleVersions.Current.ToString(CultureInfo.InvariantCulture);
         int braceAt = line.IndexOf('{', StringComparison.Ordinal);
         bool stated = braceAt >= 0 && Tokenize(line[(braceAt + 1)..]).Contains("ample", StringComparer.Ordinal);   // a number it does not know is AMP1119
@@ -362,13 +445,13 @@ public static partial class Parser
         }
 
         int number = Math.Max(0, line.IndexOf("ample", StringComparison.Ordinal));
-        bool differs = migrate is { Risky: true };
+        differs &= migrate is not null;
         // without a host that knows the files, a project folder gets the tuning word because it may be a copy of a pack; that alone is no change of sound to tell about
-        // and a sequence file that is not read, or an import, keeps the old bends only because it may have some
-        if (differs && ((setShift is null && read.Blocks.Any(SetTuning.FolderOnly)) || (sequenceBends is null && read.Blocks.Any(b => b.Type == "sequencer"))
-            || SongFacts.Of(read).ReadsElsewhere))
+        // and a sequence file or an SFZ file that is not read, or an import, keeps the old reading only because it may matter
+        if (differs && ((options.SetShift is null && read.Blocks.Any(SetTuning.FolderOnly)) || (options.SequenceBends is null && read.Blocks.Any(b => b.Type == "sequencer"))
+            || (options.SfzOffsets is null && read.Blocks.Any(SfzKeys.NamesSfz)) || SongFacts.Of(read).ReadsElsewhere))
         {
-            differs = AmpleMigration.MigrateFix(lines, song, read.Blocks, spec, read, setShift, quietFolders: true, sequenceBends) is { Risky: true };
+            differs = AmpleMigration.MigrateFix(lines, song, read.Blocks, spec, read, context, quietFolders: true, verify: false, out _, out bool reads) is not null && reads;
         }
         // a song of a released version after ample 1 (ample 2 while 3 is current) is on purpose: a note only where blocks read differently now, with the migration
         if (song.Ample >= AmpleVersions.NotesOnlyFrom)
@@ -477,6 +560,9 @@ public static partial class Parser
 
     [GeneratedRegex("\"(?:[^\"\\\\]|\\\\.)*\"|,|[^\\s{},\"]+", RegexOptions.None, matchTimeoutMilliseconds: 2000)]
     private static partial Regex WordPattern();
+
+    [GeneratedRegex(@"[\w-]+", RegexOptions.None, 1000)]
+    private static partial Regex WordRun();
 
     // a line of pairs in braces: there a semicolon separates as a space does (never in a block header)
     [GeneratedRegex("\"(?:[^\"\\\\]|\\\\.)*\"|,|[^\\s{},\";]+", RegexOptions.None, matchTimeoutMilliseconds: 2000)]
@@ -622,6 +708,13 @@ public static partial class Parser
 
         public void AddExternal(IEnumerable<Diagnostic> items) => diagnostics.AddRange(items);
 
+        // what the readers of the build refuse (AMP5351), left out on a line where the parser gave an error already: one fault is one message
+        public void AddPreflight(IReadOnlyList<Diagnostic> items)
+        {
+            HashSet<int> wrong = [.. diagnostics.Where(d => d.Severity == Severity.Error).Select(d => d.Line)];
+            diagnostics.AddRange(items.Where(d => d.Code != "AMP5351" || !wrong.Contains(d.Line)));
+        }
+
         // a song that uses a feature that is implemented but not shipped (switched on by AMPLE_EXPERIMENTAL or the project setting) says so, once
         private void NoteExperimental(int line, string needle, string what)
         {
@@ -637,7 +730,16 @@ public static partial class Parser
         {
             if (d.Severity == Severity.Error || d.Line < 1 || d.Line > lines.Length) return false;
             if (ignoreFor.TryGetValue(d.Line - 1, out List<string>? above) && above.Contains(d.Code, StringComparer.OrdinalIgnoreCase)) return true;   // the comment line above a block header
-            string text = Original.Length >= d.Line ? Original[d.Line - 1] : lines[d.Line - 1];   // a blanked comment after a brace can silence too
+            if (!silencedOn.TryGetValue(d.Line, out string[]? codes)) silencedOn[d.Line] = codes = IgnoredAfter(Original.Length >= d.Line ? Original[d.Line - 1] : lines[d.Line - 1]);
+            return codes.Contains(d.Code, StringComparer.OrdinalIgnoreCase);
+        }
+
+        // the codes a line silences, read once: a line can have thousands of diagnostics
+        private readonly Dictionary<int, string[]> silencedOn = [];
+
+        // a blanked comment after a brace can silence too, so this reads the line as it was written
+        private static string[] IgnoredAfter(string text)
+        {
             bool inString = false;
             for (int k = 0; k < text.Length; k++)
             {
@@ -645,11 +747,11 @@ public static partial class Parser
                 else if (!inString && text[k] == '#' && !(k > 0 && char.IsLetterOrDigit(text[k - 1])))
                 {
                     Match m = IgnorePattern().Match(text[k..]);
-                    return m.Success && m.Groups[1].Value.Split([',', ' ', '\t'], StringSplitOptions.RemoveEmptyEntries).Contains(d.Code, StringComparer.OrdinalIgnoreCase);
+                    return m.Success ? m.Groups[1].Value.Split([',', ' ', '\t'], StringSplitOptions.RemoveEmptyEntries) : [];
                 }
             }
 
-            return false;
+            return [];
         }
 
         public void Execute()
@@ -659,18 +761,19 @@ public static partial class Parser
             List<string>? pending = null;
             List<int> legacyView = [];
             // the statements still to read on the current line (a ; or, from ample 2, a } ends a statement): the loop stays on the line until they are read
-            List<Statement> queued = [];
+            Queue<Statement> queued = [];
             for (int i = 0; i < lines.Length; i += queued.Count > 0 ? 0 : 1)
             {
+                EvaluationAllowance.Read();
                 bool queuedStatement = queued.Count > 0;
                 string line;
                 if (queuedStatement)
                 {
-                    line = queued[0].Text;
+                    Statement next = queued.Dequeue();
+                    line = next.Text;
                     stmtLine = i;
-                    stmtStart = queued[0].Column;
+                    stmtStart = next.Column;
                     stmtEnd = stmtStart + line.Length;
-                    queued.RemoveAt(0);
                 }
                 else
                 {
@@ -733,7 +836,7 @@ public static partial class Parser
                     if (cur.Type == "midi-clip" && NotesExpressionStart(lines[i], out int exprColumn))
                     {
                         int exprStart = i, exprLast = i, exprDepth = Depth(lines[i][exprColumn..], 0);
-                        string exprText = lines[i][exprColumn..];
+                        StringBuilder exprText = new(lines[i][exprColumn..]);
                         while (true)
                         {
                             int next = exprLast + 1;
@@ -743,7 +846,7 @@ public static partial class Parser
                             if (!goes) break;
                             for (int k = exprLast + 1; k <= next; k++)
                             {
-                                exprText += "\n" + lines[k];
+                                exprText.Append('\n').Append(lines[k]);
                                 exprDepth = Depth(lines[k], exprDepth);
                             }
 
@@ -753,7 +856,7 @@ public static partial class Parser
                         Parameter? firstNotes = cur.Parameters.FirstOrDefault(p => p.Name == "notes");
                         if (firstNotes is not null) Add(exprStart, "AMP1109", Severity.Error, "Parameter \"notes\" is given twice.", new Opts { Needle = "notes", Related = new Related(firstNotes.Line + 1, "first given here") });
                         cur.Parameters.RemoveAll(p => p.Name == "notes");
-                        cur.Parameters.Add(new Parameter("notes", exprText, exprStart) { EndLine = exprLast, ValueColumn = exprColumn });
+                        cur.Parameters.Add(new Parameter("notes", exprText.ToString(), exprStart) { EndLine = exprLast, ValueColumn = exprColumn });
                         i = exprLast;
                         continue;
                     }
@@ -836,6 +939,7 @@ public static partial class Parser
                         cur.CloseLine = i;
                         DefaultKit(cur);
                         LegacyKitSpelling(cur);
+                        MelodyWordsCheck(cur);
                         cur = null;
                         continue;
                     }
@@ -865,15 +969,15 @@ public static partial class Parser
                 {
                     // a helper, a type alias or a constant of the file: collected here, resolved after the whole file is read (so the order does not matter)
                     int declStart = i, declDepth = Depth(lines[i], 0);
-                    string declText = lines[i];
+                    StringBuilder declText = new(lines[i]);
                     while (i + 1 < lines.Length && (declDepth > 0 || lines[i + 1].TrimStart().StartsWith("|>", StringComparison.Ordinal)))
                     {
                         i++;
-                        declText += "\n" + lines[i];
+                        declText.Append('\n').Append(lines[i]);
                         declDepth = Depth(lines[i], declDepth);
                     }
 
-                    helperSources.Add((declText, declStart));
+                    helperSources.Add((declText.ToString(), declStart));
                     continue;
                 }
 
@@ -1274,6 +1378,14 @@ public static partial class Parser
 
                 b.ControlRefs.Add(new ControlRef(r.Block, r.Output, p.Name, p.Line));
             }
+        }
+
+        // the control an expression reads (block.output of a curve, map, follow or drums block), or null when the value is something else
+        private static string? ReadsControl(string value, List<BlockNode> blocks)
+        {
+            string text = value.Trim().Trim('"');
+            if (!ControlExpression.LooksLike(text) || ControlExpression.TryParse(text, out _) is not { } expression) return null;
+            return expression.References.Where(r => blocks.Any(x => x.Name == r.Block && !x.Skipped)).Select(r => $"{r.Block}.{r.Output}").FirstOrDefault();
         }
 
         private static string AmpleVersionMessage(string stated) => int.TryParse(stated, NumberStyles.None, CultureInfo.InvariantCulture, out int n) && n > AmpleVersions.Current
@@ -1843,6 +1955,11 @@ public static partial class Parser
             else block.Directives.Add(new BlockDirective(key, value.Trim('\"'), i + 1));
         }
 
+        // the paths of the sections of the block that is read, and how many it has of a kind
+        private readonly HashSet<string> sectionPaths = new(StringComparer.Ordinal);
+        private readonly Dictionary<string, int> sectionKinds = new(StringComparer.Ordinal);
+        private BlockNode? sectionsOf;
+
         // reads one section of a block and checks it against the template; gives the line where it ends
         private (int End, SectionNode Section) Section(BlockNode block, TemplateSpec? owner, string[] lines, int i, int column)
         {
@@ -1881,7 +1998,14 @@ public static partial class Parser
             Sections.Check([section], owner.Sections, problems);
             SectionNumbers((block.AmpleVersion ?? SongVersion) >= 2, section, owner.Sections);
             if (block.Type == "tracker") TrackerSectionNumber(block, section);
-            else if (block.Sections.Any(s => s.Path == section.Path)) problems.Add(new SectionProblem(section.Line, section.Column, "duplicate", $"the section {section.Path} is written twice"));
+            if (!ReferenceEquals(sectionsOf, block))
+            {
+                sectionsOf = block;
+                sectionPaths.Clear();
+                sectionKinds.Clear();
+            }
+
+            if (!sectionPaths.Add(section.Path) && block.Type != "tracker") problems.Add(new SectionProblem(section.Line, section.Column, "duplicate", $"the section {section.Path} is written twice"));
             foreach (SectionProblem p in problems)
             {
                 if (p.Id == "missing-value" && p.Message.StartsWith("the option self of ", StringComparison.Ordinal) && p.Message.Contains("choke", StringComparison.Ordinal))
@@ -1898,9 +2022,10 @@ public static partial class Parser
             }
 
             block.Sections.Add(section);
-            foreach ((SectionNode node, string message) in Sections.OverLimits(block.Sections, owner.Sections, options.ProjectLimits, block.Name))
+            int place = sectionKinds[section.Kind] = sectionKinds.GetValueOrDefault(section.Kind) + 1;
+            foreach ((SectionNode node, string message) in Sections.OverLimits(section, place, owner.Sections, options.ProjectLimits, block.Name))
             {
-                if (node == section || section.All().Contains(node)) Add(node.Line, "AMP1126", Severity.Error, $"Over a limit of the project: {message}.", new Opts { Needle = node.Kind });
+                Add(node.Line, "AMP1126", Severity.Error, $"Over a limit of the project: {message}.", new Opts { Needle = node.Kind });
             }
 
             return (end, section);
@@ -1917,7 +2042,7 @@ public static partial class Parser
         private TemplateSpec? bodyTemplate;
 
         // splits line i into its statements when it holds more than one: line becomes the first, the others are queued; false when nothing is left to read
-        private bool SplitLine(int i, ref string line, List<Statement> queued, Func<string, bool>? prose)
+        private bool SplitLine(int i, ref string line, Queue<Statement> queued, Func<string, bool>? prose)
         {
             if (!Statements.Splits(lines[i], SongVersion, prose)) return true;
             IReadOnlyList<Statement> parts = Statements.Split(lines[i], SongVersion, prose);
@@ -1926,12 +2051,12 @@ public static partial class Parser
             stmtLine = i;
             stmtStart = parts[0].Column;
             stmtEnd = stmtStart + line.Length;
-            queued.AddRange(parts.Skip(1));
+            foreach (Statement part in parts.Skip(1)) queued.Enqueue(part);
             return true;
         }
 
         // the text after a section's closing } on its line: from ample 2 the next statements; in an older song it is not read (as before), with a warning
-        private void AfterSection(SectionNode? section, int openLine, int openEnd, List<Statement> queued)
+        private void AfterSection(SectionNode? section, int openLine, int openEnd, Queue<Statement> queued)
         {
             if (section is null || section.CloseLine < openLine || section.CloseLine >= lines.Length) return;
             string close = lines[section.CloseLine];
@@ -1942,7 +2067,7 @@ public static partial class Parser
             if (SongVersion >= Statements.BraceEndsFrom)
             {
                 if (section.CloseLine == openLine) return;   // the line was split already
-                queued.AddRange(Statements.Split(close[rest..], SongVersion).Select(s => s with { Column = s.Column + rest }));
+                foreach (Statement s in Statements.Split(close[rest..], SongVersion)) queued.Enqueue(s with { Column = s.Column + rest });
                 return;
             }
 
@@ -2175,6 +2300,7 @@ public static partial class Parser
             if (issue.Strict) severity = Severity.Error;
             string value = p.Value;
             int s = Math.Clamp(issue.Start, 0, value.Length);
+            EvaluationAllowance.Read(1 + (s / 256));
             int nl = 0, lineStart = 0;
             for (int k = 0; k < s; k++)
             {
@@ -2275,7 +2401,11 @@ public static partial class Parser
                     string value = Curve(b, p.Name, p.Value).Trim().Trim('"').Trim();
                     if (value.StartsWith("auto(", StringComparison.Ordinal) && value.EndsWith(')'))
                     {
-                        CurveOutside(p, value, length, $"this block, which is {size} long; {Rule}");
+                        // the curve of a clip (its bend) goes on over its placements as its notes do, unless the clip begins again at each
+                        bool goesOn = b.Type == "midi-clip" && b.Parts.Count > 1 && !ClipPlaces.Restarts(b);
+                        int span = b.Parts.Max(x => x.At + x.Length) - b.Parts.Min(x => x.At);
+                        string where = goesOn ? $"this block, whose placements span {span} bars; {Rule}" : $"this block, which is {size} long; {Rule}";
+                        CurveOutside(p, value, goesOn ? span : length, where);
                     }
                     else if (p.Name == "song" && b.Type is "drums" or "drum-voice")
                     {
@@ -2335,7 +2465,11 @@ public static partial class Parser
                 int length = placed.Parts.Max(p => p.Length);
                 string size = length == 1 ? "1 bar" : $"{length} bars";
                 string where = $"this block, which follows {placed.Name} ({size} from bar {placed.Parts.Min(p => p.At)}); its bars count from 1 where {placed.Name} starts";
-                foreach (Parameter p in b.Parameters.Where(p => IsAutoCurve(b, p))) CurveOutside(p, Curve(b, p.Name, p.Value).Trim().Trim('"').Trim(), length, where);
+                foreach (Parameter p in b.Parameters.Where(p => IsAutoCurve(b, p)))
+                {
+                    string value = Curve(b, p.Name, p.Value).Trim().Trim('"').Trim();
+                    if (!CurveOutside(p, value, length, where)) CurveInSongBars(p, value, placed);
+                }
             }
         }
 
@@ -2346,7 +2480,7 @@ public static partial class Parser
         }
 
         // the furthest point of a curve beyond a block of this length (a point on bar length + 1 closes the curve and is fine)
-        private void CurveOutside(Parameter p, string value, int length, string where)
+        private bool CurveOutside(Parameter p, string value, int length, string where)
         {
             double furthest = 0;
             string? furthestPoint = null;
@@ -2359,8 +2493,39 @@ public static partial class Parser
                 furthestPoint = point.Trim();
             }
 
-            if (furthestPoint is not null)
-                Add(p.Line, "AMP2264", Severity.Warning, $"The point at bar {Fmt(furthest)} of {p.Name} is outside {where}.", new Opts { Needle = furthestPoint });
+            if (furthestPoint is null) return false;
+            Add(p.Line, "AMP2264", Severity.Warning, $"The point at bar {Fmt(furthest)} of {p.Name} is outside {where}.", new Opts { Needle = furthestPoint });
+            return true;
+        }
+
+        // AMP1161: a curve that fits in its block, but whose first point is not before the bar where that block starts: most likely written in bars of the song.
+        // A curve that starts at bar 1 is quiet: it can be meant either way, and bar 1 of the block is the usual one.
+        private void CurveInSongBars(Parameter p, string value, BlockNode placed)
+        {
+            if (placed.Parts.Count != 1 || placed.Parts[0].At is not (> 1 and var start)) return;
+            if (!AutoPoints.TrySplit(value, false, out List<(string Position, string Value)> points) || points.Count == 0) return;
+            List<decimal> bars = [];
+            foreach ((string position, _) in points)
+            {
+                if (!decimal.TryParse(position.Trim(), NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out decimal bar)) return;   // a time in seconds
+                bars.Add(bar);
+            }
+
+            if (bars.Min() < start) return;
+            static string Number(decimal bar) => bar.ToString("0.############", CultureInfo.InvariantCulture);
+            string moved = "auto(" + string.Join(", ", points.Select((point, i) => $"{Number(bars[i] - start + 1)}:{point.Value.Trim()}")) + ")";
+            string message = $"Bar {Number(bars[0])} of {p.Name} is bar {Number(bars[0] + start - 1)} of the song: this block counts from 1 where {placed.Name} starts (bar {start}).";
+            Add(p.Line, "AMP1161", Severity.Info, message, new Opts
+            {
+                Needle = points[0].Position.Trim() + ":",
+                From = NameEnd(lines[p.Line], p.Name),
+                Hint = $"Leave it when that is meant. For bar {Number(bars[0])} of the song, write {moved}.",
+                FixLabel = "Read the bars as bars of the song",
+                FixNeedle = value,
+                FixText = moved,
+                FixFrom = NameEnd(lines[p.Line], p.Name),
+                Risky = true,
+            });
         }
 
         // the placed block whose bars a block without a placement is made on: up its main input (BlockTiming.Origin of the build), null when the chain
@@ -2690,9 +2855,11 @@ public static partial class Parser
                         notePipelineSources.Add(source.Groups[1].Value + "." + source.Groups[2].Value);
             bool any = blocks.Any(b => !b.Skipped && b.Type == "midi-clip" && (b.Parameters.Any(p => p.Name == "notes" && NotePipeline.IsExpression(p.Value)) || b.Parts.Any(x => x.Auto)))
                 || blocks.Any(b => !b.Skipped && b.Type != "midi-clip" && b.Parts.Count > 0 && b.Froms.Any(f => NoteOutputs.Is(f.Output)))
-                || blocks.Any(b => !b.Skipped && b.Type != "midi" && b.Parts.Count == 0 && b.Froms.Any(f => !f.Disabled && f.Output == "sequence"));
+                || blocks.Any(b => !b.Skipped && b.Type != "midi" && b.Parts.Count == 0 && b.Froms.Any(f => !f.Disabled && f.Output == "sequence"))
+                || blocks.Any(b => !b.Skipped && b.Type == "midi-clip" && OpenLength.IsOpen(b));
             if (!any)
             {
+                OpenLengths(null);
                 OutOfBlock(null);
                 return;
             }
@@ -2732,6 +2899,7 @@ public static partial class Parser
                 }
             }
 
+            OpenLengths(flow);
             DownstreamSpans(flow);
             OutOfBlock(flow);
             if (!options.ApplyNoteFlow) return;
@@ -2744,6 +2912,38 @@ public static partial class Parser
                 string once = (again ? entry.Unlooped?.Notes : null) ?? entry.Result.Notes!;
                 if (at >= 0) entry.Block.Parameters[at] = entry.Block.Parameters[at] with { Value = once };
             }
+        }
+
+        // the length of a midi-clip, a drums block and a send that say none (OpenLength): what they hold, or the 8 bars of an older song, which the check then says
+        private void OpenLengths(IReadOnlyDictionary<string, FlowEntry>? flow)
+        {
+            int version = AmpleVersions.Of(Project);
+            int last = blocks.Where(b => !b.Skipped && b.Parts.Count > 0).Select(b => b.Parts.Max(p => p.At + p.Length) - 1).DefaultIfEmpty(OpenLength.Default).Max();
+            foreach (BlockNode b in blocks.Where(x => !x.Skipped && !IsComponentBlock(x) && OpenLength.Word.Types.Contains(x.Type) && OpenLength.IsOpen(x)))
+            {
+                bool said = b.Parameters.Any(p => p.Name == OpenLength.Parameter), follows = OpenLength.Word.IsNew(b, version);
+                if (b.Type == "send")
+                {
+                    if (!follows && !said && last > OpenLength.Default && OpenLength.HearsTheSong(b, blocks)) Short(b, last, "The sound that reaches it from a bus or a mixer");
+                    continue;
+                }
+
+                int bars = b.Type == "drums" ? OpenLength.SongLineBars(b) : 0;
+                if (b.Type == "midi-clip" && flow?.GetValueOrDefault(b.Name)?.Result.Value is { } notes)
+                {
+                    using IDisposable own = NotePipeline.UseMeter(ClipBars.Of(Project, b));
+                    bars = NoteFlow.BarsOf(notes.Span);
+                }
+
+                if (bars <= OpenLength.Default) continue;
+                b.ContentBars = bars;
+                if (follows) b.AutoBars = bars;
+                else if (!said) Short(b, bars, b.Type == "drums" ? "Its song" : "What it plays");
+            }
+
+            void Short(BlockNode b, int bars, string what) =>
+                Add(b.Line, "AMP2293", Severity.Warning, $"{b.Type} \"{b.Name}\" says no length, so in ample {version} it stops after {OpenLength.Default} bars. {what} goes on to bar {bars}.",
+                    new Opts { Hint = b.Type == "send" ? $"Place it: at 1 for {bars}." : $"Write bars {bars}." });
         }
 
         /// <summary>The numeric properties of blocks that are expressions: each is evaluated with the helpers and the other blocks, reported, and (for a build) replaced by the value the block takes.</summary>
@@ -2770,7 +2970,7 @@ public static partial class Parser
             {
                 BlockNode? b = blocks.FirstOrDefault(x => !x.Skipped && x.Name == block);
                 if (b is null) return new PropertyRead(null, $"There is no block \"{block}\"");
-                spec.Templates.TryGetValue(b.Type, out TemplateSpec? template);
+                TemplateSpec? template = BlockTemplates.Wider(spec.Templates.GetValueOrDefault(b.Type), b);
                 TemplateParameterSpec? ps = null;
                 template?.ParameterSpecs.TryGetValue(prop, out ps);
                 Parameter? p = b.Parameters.FirstOrDefault(x => x.Name == prop);
@@ -2891,7 +3091,7 @@ public static partial class Parser
         // a plain number with a unit its parameter does not take: the build reads the number and drops the unit. Ample 1 keeps that with the warning
         // AMP2099; ample 2 refuses it (AMP2113, owner 2026-12-08). The fix writes the number alone, cut to the range as the build cuts it.
         // strict: the version of the song (or of the module file of the block) is 2 or more, also for a block with sections, so an ample 1 song keeps building
-        private void UnitNotTaken(bool strict, Parameter p, string? declared, double? min, double? max, string unit)
+        private void UnitNotTaken(bool strict, Parameter p, string? declared, double? min, double? max, string unit, string? after = null)
         {
             string written = p.Value.Trim();
             string low = min is double lowest ? Fmt(lowest) : "...", high = max is double highest ? Fmt(highest) : "...";
@@ -2901,7 +3101,7 @@ public static partial class Parser
             string message = string.IsNullOrEmpty(declared)
                 ? $"{p.Name} has no unit: write {p.Name} {number}{range}."
                 : $"{p.Name} takes {declared}, not {unit}: write {p.Name} {number} {declared}{range}.";
-            NumberDiagnostic(p, strict ? "AMP2113" : "AMP2099", strict, strict ? message : message[..^1] + $"; the {unit} is ignored.", declared, min, max);
+            NumberDiagnostic(p, strict ? "AMP2113" : "AMP2099", strict, strict ? message : message[..^1] + $"; the {unit} is ignored.", declared, min, max, after);
         }
 
         // the value without the comment at the end of its line (gain 5 dB  # loud, wave saw  # bright): the build reads the value before it, so the checks
@@ -2910,7 +3110,7 @@ public static partial class Parser
         private static Parameter NumberPart(Parameter p) => p.Written is not null ? p : p with { Value = Comments.WithoutTrailing(p.Value) };
 
         // text after a number that the build does not read (pan 20 30, pan 12.5.3, cutoff 1 kHz 3): AMP2114 in ample 2, AMP2115 in ample 1
-        private void TextAfterNumber(bool strict, Parameter p, string? declared, double? min, double? max, string extra)
+        private void TextAfterNumber(bool strict, Parameter p, string? declared, double? min, double? max, string extra, string? after = null)
         {
             string text = p.Value.Trim().Trim('"').Trim();
             string number = text[..(text.Length - extra.Length)].TrimEnd();
@@ -2919,15 +3119,16 @@ public static partial class Parser
             string meant = unitTaken ? number : number[..(number.Length - unit.Length)].TrimEnd();
             string ignored = text[meant.Length..].Trim();
             string message = $"{p.Name} {text}: \"{ignored}\" after the number is not read";
-            NumberDiagnostic(p, strict ? "AMP2114" : "AMP2115", strict, strict ? $"{message}: write {p.Name} {meant}." : message + ".", declared, min, max);
+            NumberDiagnostic(p, strict ? "AMP2114" : "AMP2115", strict, strict ? $"{message}: write {p.Name} {meant}." : message + ".", declared, min, max, after);
         }
 
         // the fix writes the number the build played, without the unit and cut to the range, as the migration does (UnitValues.Played)
-        private void NumberDiagnostic(Parameter p, string code, bool strict, string message, string? declared, double? min, double? max)
+        private void NumberDiagnostic(Parameter p, string code, bool strict, string message, string? declared, double? min, double? max, string? after)
         {
             string written = p.Value.Trim();
             string played = UnitValues.Played(written, "number", declared, min, max) ?? written;
             int nameAt = NameEnd(lines[p.Line], p.Name);
+            if (after is not null && lines[p.Line].IndexOf(after, nameAt, StringComparison.Ordinal) is >= 0 and int start) nameAt = start + after.Length;
             bool quoted = written.StartsWith('"');
             Add(p.Line, code, strict ? Severity.Error : Severity.Warning, message, new Opts
             {
@@ -2984,11 +3185,61 @@ public static partial class Parser
                 if (spec.Options?.FirstOrDefault(o => o.Name == p.Name) is not { } o || p.Line < 0 || p.Line >= lines.Length) continue;
                 UnitsUnstated(p, o.Units);
                 if (o.Kind != "number") continue;
-                if (UnitValues.NotTaken(p.Value, o.Kind, o.Unit, o.Units) is { } unit) UnitNotTaken(strict, p, o.Unit, o.Min, o.Max, unit);
-                else if (UnitValues.Trailing(p.Value, o.Kind) is { } extra) TextAfterNumber(strict, p, o.Unit, o.Min, o.Max, extra);
+                if (o.Range && UnitValues.RangeParts(p.Value) is var (start, end))
+                {
+                    // a start and an end (cutoff 2200Hz..190Hz): the renderer reads each as a number, so each follows the rules of one
+                    SectionNumber(strict, p with { Value = start }, o);
+                    SectionNumber(strict, p with { Value = end }, o, after: start);
+                }
+                else SectionNumber(strict, p, o);
             }
 
             foreach (SectionNode inner in section.Sections) SectionNumbers(strict, inner, spec.Sections);
+        }
+
+        // one number of a section option; after: the text on the line it stands after (the start of a range), so the fix finds the end and not the start
+        private void SectionNumber(bool strict, Parameter p, SectionOption o, string? after = null)
+        {
+            if (UnitValues.NotTaken(p.Value, o.Kind, o.Unit, o.Units) is { } unit) UnitNotTaken(strict, p, o.Unit, o.Min, o.Max, unit, after);
+            else if (UnitValues.Trailing(p.Value, o.Kind) is { } extra) TextAfterNumber(strict, p, o.Unit, o.Min, o.Max, extra, after);
+        }
+
+        // ample 2 and later: a compressor, chorus, gate or limiter without sections refuses a value outside its 1.x range at build (AMP5351,
+        // Effects.OldRange); the check says it first (AMP2291). A curve or a control is not refused there, so not here either.
+        // A block from a component or module file follows the version of that file: an ample 1 file is cut to the range, also in a newer song.
+        private void OldRangeRefusals(BlockNode b)
+        {
+            if (AmpleVersions.OfBlock(b, AmpleVersions.Of(Project)) < 2 || !OldRanges.Apply(b)) return;
+            foreach ((string name, double min, double max) in OldRanges.Of(b.Type))
+            {
+                Parameter? p = b.Parameters.LastOrDefault(x => x.Name == name);
+                if (p is null) continue;
+                string value = p.Value.Trim().Trim('"');
+                if (OldRanges.Cut(value, min, max) is null) continue;   // a plain value outside; a curve or a control is not refused
+                string range = $"{Fmt(min)} to {Fmt(max)}";
+                Add(p.Line, "AMP2291", Severity.Error,
+                    $"{name} {value} is outside {range} for a {b.Type} without sections: the build refuses it (AMP5351).",
+                    new Opts
+                    {
+                        Needle = name,
+                        Hint = $"Use a value from {range}, or write the block with sections for the 2.0 range.",
+                    });
+            }
+        }
+
+        // a value of lfo(...) or env(...) takes dB or no unit: the build refuses another (AMP5371, Automation.Point); the check says it first (AMP2292, CurveUnits)
+        private void CurveUnitRefusals(BlockNode b)
+        {
+            if (string.Equals(b.Parameters.LastOrDefault(x => x.Name == "enabled")?.Value.Trim().Trim('"'), "off", StringComparison.Ordinal)) return;
+            foreach (Parameter p in b.Parameters)
+            {
+                foreach ((string value, string unit) in CurveUnits.ForeignIn(Curve(b, p.Name, p.Value).Trim().Trim('"').Trim()))
+                {
+                    Add(p.Line, "AMP2292", Severity.Error,
+                        $"{p.Name}: the value {value} of a curve has the unit {unit}; a curve takes dB or a plain number, and the build refuses it (AMP5371).",
+                        new Opts { Needle = value, Hint = "Write the number alone, or in dB." });
+                }
+            }
         }
 
         private void SpeechEngineSettings(BlockNode b, TemplateSpec t)
@@ -3051,31 +3302,47 @@ public static partial class Parser
                 ReportFlow(new Parameter("helper", helperSources.First(x => x.Line == line).Text, line) { ValueColumn = 0 }, new PipeIssue("capability-denied", $"{call}() needs the capability `{capability}`, which is {capabilityPolicy.Why(capability)}", start, end));
             }
 
+            Dictionary<int, string> sourceAt = [];   // the declaration that starts on a line, the first of them
+            foreach ((string text, int line) in helperSources) sourceAt.TryAdd(line, text);
             foreach (HelperIssue h in issues)
             {
-                string declText = helperSources.First(x => x.Line == h.Line).Text;
+                string declText = sourceAt[h.Line];
                 ReportFlow(new Parameter("helper", declText, h.Line) { ValueColumn = 0 }, h.Issue);
             }
 
             // a helper that nothing calls (only in a song: a library of helpers has no blocks to call them)
             if (blocks.Count > 0)
             {
+                Dictionary<string, List<int>> words = CodeWords();
                 foreach (HelperInfo info in helperTable.Infos.Where(i => i.Kind == "helper" && !i.Name.StartsWith("__c_", StringComparison.Ordinal)))
                 {
-                    (string text, int first) = helperSources.FirstOrDefault(x => x.Line == info.Line);
+                    string? text = sourceAt.GetValueOrDefault(info.Line);
+                    int first = text is null ? 0 : info.Line;
                     int last = first + (text?.Count(ch => ch == '\n') ?? 0);
-                    System.Text.RegularExpressions.Regex use = new(@"(?<![\w-])" + System.Text.RegularExpressions.Regex.Escape(info.Name) + @"(?![\w-])", System.Text.RegularExpressions.RegexOptions.IgnoreCase, TimeSpan.FromSeconds(1));
-                    bool called = false;
-                    for (int k = 0; k < lines.Length && !called; k++)
-                    {
-                        if (k >= first && k <= last) continue;
-                        string code = lines[k].Contains('#', StringComparison.Ordinal) ? lines[k][..lines[k].IndexOf('#', StringComparison.Ordinal)] : lines[k];
-                        called = use.IsMatch(code);
-                    }
-
+                    // the lines of a word are in order, so one outside the declaration is the first or the last of them
+                    bool called = words.TryGetValue(info.Name, out List<int>? at) && (at[0] < first || at[^1] > last);
                     if (!called) ReportFlow(new Parameter("helper", text ?? string.Empty, info.Line) { ValueColumn = 0 }, new PipeIssue("unused-helper", $"\"{info.Name}\" is never called in this song", (text ?? string.Empty).IndexOf(info.Name, StringComparison.Ordinal), (text ?? string.Empty).IndexOf(info.Name, StringComparison.Ordinal) + info.Name.Length));
                 }
             }
+        }
+
+        // the words of the song outside comments (letters, digits, _ and -; in any casing) with the lines they stand on, gone over once for all the helpers
+        private Dictionary<string, List<int>> CodeWords()
+        {
+            Dictionary<string, List<int>> words = new(StringComparer.OrdinalIgnoreCase);
+            for (int k = 0; k < lines.Length; k++)
+            {
+                EvaluationAllowance.Read(1 + (lines[k].Length / 16));
+                int comment = lines[k].IndexOf('#', StringComparison.Ordinal);
+                foreach (ValueMatch m in WordRun().EnumerateMatches(comment < 0 ? lines[k] : lines[k].AsSpan(0, comment)))
+                {
+                    string word = lines[k].Substring(m.Index, m.Length);
+                    if (!words.TryGetValue(word, out List<int>? at)) words[word] = at = [];
+                    if (at.Count == 0 || at[^1] != k) at.Add(k);
+                }
+            }
+
+            return words;
         }
 
         /// <summary>The doc comments of the file by the line of the declaration under them (read from the original text, comments included).</summary>
@@ -3298,6 +3565,8 @@ public static partial class Parser
                     continue;
                 }
 
+                t = BlockTemplates.Wider(t, b)!;   // a mixer or bus with more inputs than the template lists
+
                 // a block type this build extends reads its own parameters (it may change the template, or leave unknown lines alone)
                 bool looseParameters = false;
                 ExtendBlock(b, ref t, ref looseParameters);
@@ -3317,10 +3586,19 @@ public static partial class Parser
                 if (b.Type == "eq") CheckEqFlatAndSection(b);
                 foreach (Parameter p in b.Parameters)
                 {
-                    if (t.ParameterSpecs.TryGetValue(p.Name, out TemplateParameterSpec? automatable) && automatable.Automatable && ControlExpression.LooksLike(p.Value))
+                    if (t.ParameterSpecs.TryGetValue(p.Name, out TemplateParameterSpec? automatable) && automatable.Automatable && ControlExpression.LooksLike(p.Value)
+                        && !WidthControl.Ignores(b, p.Name, AmpleVersions.Of(Project)))
                     {
                         CheckControlExpression(b, t, automatable, p, blocks, useNames, titles);
                         continue;
+                    }
+
+                    // a control on a parameter that takes none: the build reads the first number and leaves out the rest
+                    if (t.ParameterSpecs.TryGetValue(p.Name, out TemplateParameterSpec? steered) && steered.Kind == "number" && ReadsControl(p.Value, blocks) is { } control)
+                    {
+                        string message = $"{p.Name} of {b.Type} {b.Name} does not follow {control}: the build reads its first number.";
+                        string hint = b.Type == "width" && p.Name == "width" ? "Remove the line width-control, or write a plain number." : "Write a plain number or a curve like auto(1:0, 8:100).";
+                        Add(p.Line, "AMP2295", Severity.Warning, message, new Opts { Needle = p.Name, Hint = hint });
                     }
 
                     if (t.ParameterSpecs.TryGetValue(p.Name, out TemplateParameterSpec? followsNoCurve)
@@ -3333,9 +3611,11 @@ public static partial class Parser
                     if (p.Name == "tint")
                     {
                         // every block can have a tint; it only colours the card and never changes the sound
-                        if (!TintNames.Contains(p.Value.Trim().Trim('"')))
+                        string tint = TintWord(p.Value);
+                        if (!IsTint(tint))
                         {
-                            Add(p.Line, "AMP2022", Severity.Error, $"Unknown tint \"{p.Value.Trim().Trim('"')}\" on {b.Name}.", new Opts { Needle = p.Name, Hint = "Use one of: " + string.Join(", ", TintNames) + "." });
+                            string hint = $"Use one of: {string.Join(", ", TintNames)}, or a colour like \"#ff8800\".";
+                            Add(p.Line, "AMP2022", Severity.Error, $"Unknown tint \"{tint}\" on {b.Name}.", new Opts { Needle = p.Name, Hint = hint });
                         }
 
                         continue;
@@ -3582,7 +3862,7 @@ public static partial class Parser
 
                 foreach (Parameter p in b.Parameters.Select(NumberPart))
                 {
-                    if (!t.ParameterSpecs.TryGetValue(p.Name, out TemplateParameterSpec? numberSpec) || numberSpec.Kind != "number" || (numberSpec.Min is null && numberSpec.Max is null)) continue;
+                    if (!t.ParameterSpecs.TryGetValue(p.Name, out TemplateParameterSpec? numberSpec) || !CheckedRanges.Applies(b.Type, numberSpec)) continue;
                     string raw = UnitValues.Normalize(Curve(b, p.Name, p.Value).Trim().Trim('"'), numberSpec.Unit);   // 1 kHz is 1000 Hz before the range is looked at
                     IEnumerable<double> values;
                     if (raw.StartsWith("auto(", StringComparison.Ordinal))
@@ -3607,6 +3887,9 @@ public static partial class Parser
                         (lowest, highest) = (old.Min, old.Max);
                     }
 
+                    string rangeHint = "Use a value inside the range, or chain two blocks when you need more.";
+                    if (raw.StartsWith("auto(", StringComparison.Ordinal) && CheckedRanges.OfCurve(b, p.Name) is { } curve) (lowest, highest, rangeHint) = curve;
+
                     foreach (double v in values)
                     {
                         if ((highest is double max && v > max) || (lowest is double min && v < min))
@@ -3620,11 +3903,24 @@ public static partial class Parser
                             string cut = Fmt(Math.Min(highest ?? double.MaxValue, Math.Max(lowest ?? double.MinValue, v)));
                             string lowText = lowest?.ToString(CultureInfo.InvariantCulture) ?? "...", highText = highest?.ToString(CultureInfo.InvariantCulture) ?? "...";
                             string range = $"{lowText} to {highText}{(numberSpec.Unit is { Length: > 0 } unit ? " " + unit : string.Empty)}";
-                            Add(p.Line, "AMP2021", Severity.Warning, $"{p.Name} {raw}: {v.ToString(CultureInfo.InvariantCulture)} is outside the range of {b.Type} {p.Name} ({range}); it is cut to the nearest limit when the block is built.", new Opts { Needle = p.Name, FixNeedle = simple ? number.Value : null, FixFrom = nameAt, Hint = "Use a value inside the range, or chain two blocks when you need more.", FixLabel = simple ? "Use " + cut : null, FixText = simple ? cut : null });
+                            string cutText = $"{p.Name} {raw}: {v.ToString(CultureInfo.InvariantCulture)} is outside the range of {b.Type} {p.Name} ({range}); "
+                                + "it is cut to the nearest limit when the block is built.";
+                            Add(p.Line, "AMP2021", Severity.Warning, cutText, new Opts
+                            {
+                                Needle = p.Name,
+                                FixNeedle = simple ? number.Value : null,
+                                FixFrom = nameAt,
+                                Hint = rangeHint,
+                                FixLabel = simple ? "Use " + cut : null,
+                                FixText = simple ? cut : null,
+                            });
                             break;
                         }
                     }
                 }
+
+                OldRangeRefusals(b);
+                CurveUnitRefusals(b);
 
                 if (b.Type == "speech") SpeechEngineSettings(b, t);
 
@@ -3751,7 +4047,7 @@ public static partial class Parser
                     if (ii < 0)
                     {
                         string? near = Nearest(f.Input, ins.Select(p => PortNames.Public(p, ins, false)));
-                        Add(f.Line, "AMP2006", Severity.Error, $"Block \"{b.Name}\" has no input \"{f.Input}\".", new Opts { Needle = f.RawInput, From = lines[f.Line].IndexOf("->", StringComparison.Ordinal), Hint = (near is null ? string.Empty : DidYou(near) + "  ") + $"Inputs of {b.Name}: " + (ins.Count == 0 ? "none" : string.Join(", ", ins.Select(p => p.Name))), FixLabel = near is null ? null : $"Replace with \"{near}\"", FixText = near });
+                        Add(f.Line, "AMP2006", Severity.Error, $"Block \"{b.Name}\" has no input \"{f.Input}\".", new Opts { Needle = f.RawInput, From = lines[f.Line].IndexOf("->", StringComparison.Ordinal), Hint = (near is null ? string.Empty : DidYou(near) + "  ") + (b.Type is "mixer" or "bus" ? $"A {b.Type} has the inputs audio1 to audio{MixChannels.Most.ToString(CultureInfo.InvariantCulture)}." : $"Inputs of {b.Name}: " + (ins.Count == 0 ? "none" : string.Join(", ", ins.Select(p => p.Name)))), FixLabel = near is null ? null : $"Replace with \"{near}\"", FixText = near });
                         continue;
                     }
 
@@ -3865,10 +4161,13 @@ public static partial class Parser
 
 
             // L002: offers the nearest earlier block that has an output of the right type, written as a from-line right after the opening brace
+            Dictionary<string, List<BlockNode>> givers = new(StringComparer.Ordinal);   // the blocks with an output of a type
             Opts ConnectOpts(BlockNode target, string inputName, string inputType, string hint)
             {
                 Opts plain = new() { Needle = target.RawName, Hint = hint };
-                BlockNode? source = ok.LastOrDefault(c => c.Line < target.Line && c.Name != target.Name && Ports(c).Outputs.Any(p => p.Type == inputType));
+                EvaluationAllowance.Read(1 + (ok.Count / 64));
+                if (!givers.TryGetValue(inputType, out List<BlockNode>? giving)) givers[inputType] = giving = [.. ok.Where(c => Ports(c).Outputs.Any(p => p.Type == inputType))];
+                BlockNode? source = giving.LastOrDefault(c => c.Line < target.Line && c.Name != target.Name);
                 string header = target.Line >= 0 && target.Line < lines.Length ? lines[target.Line] : string.Empty;
                 IReadOnlyList<PortSpec> targetIns = Ports(target).Inputs;
                 if (source is null || !header.TrimEnd().EndsWith('{') || !targetIns.Any(p => p.Name == inputName))
@@ -3929,18 +4228,20 @@ public static partial class Parser
                 }
             }
 
+            // a block that is the voice of a drums block: it is heard without a cable, and the drums give it its notes
+            ILookup<string, BlockNode> voiceOf = ok.SelectMany(b => BlockMentions.VoicesOf(b).Select(v => (Voice: v, By: b))).ToLookup(v => v.Voice, v => v.By, StringComparer.Ordinal);
             foreach (BlockNode b in ok)
             {
                 TemplateSpec t = spec.Templates[b.Type];
                 IReadOnlyList<PortSpec> outs = t.Outputs;
-                if (b.Type is not ("master" or "variants") && outs.Count > 0 && !outs.Any(o => consumed.Contains(b.Name + "." + o.Name)))
+                if (b.Type is not ("master" or "variants") && outs.Count > 0 && !voiceOf.Contains(b.Name) && !outs.Any(o => consumed.Contains(b.Name + "." + o.Name)))
                 {
                     L("L001", b, $"The output of \"{b.Name}\" is not used by any block.", new Opts { Needle = b.RawName });
                 }
 
                 foreach (PortSpec required in t.Inputs.Where(p => p.Required))
                 {
-                    if (!b.Froms.Any(f => f.Input == required.Name))
+                    if (!b.Froms.Any(f => f.Input == required.Name) && !(required.Type == "midi" && voiceOf.Contains(b.Name)))
                     {
                         L("L002", b, $"Required input \"{required.Name}\" of \"{b.Name}\" has no source.", ConnectOpts(b, required.Name, required.Type, "Add: from <block>.<output> -> " + required.Name));
                     }
@@ -3957,7 +4258,8 @@ public static partial class Parser
                 }
 
                 List<Part> sorted = [.. b.Parts.OrderBy(p => p.At)];
-                for (int q = 1; q < sorted.Count; q++)
+                bool flows = ClipPlaces.Flows(b) && ClipPlaces.InTurn(b.Parts.Select(p => ((double)p.At, (double)p.At + p.Length)));   // a crossfade
+                for (int q = 1; q < sorted.Count && !flows; q++)
                 {
                     if (sorted[q].At < sorted[q - 1].At + sorted[q - 1].Length)
                     {
@@ -4016,6 +4318,12 @@ public static partial class Parser
 
                         list.Add(b.Name);
                     }
+                }
+
+                foreach (IGrouping<string, BlockNode> voice in voiceOf)
+                {
+                    if (!down.TryGetValue(voice.Key, out List<string>? list)) down[voice.Key] = list = [];
+                    list.AddRange(voice.Select(b => b.Name));
                 }
 
                 // whether a master is reached downstream of a block (L007): a walk with its own stack, so a long chain needs no deep stack (#2557)
@@ -4091,6 +4399,21 @@ public static partial class Parser
                 const string hint = "A second part goes on in the notes. Write placements restart in the midi-clip and give it the same placements to begin again there, "
                     + "or take the part away when the silence is wanted.";
                 L("L015", silent.Block, ClipSilence.Text(silent), new Opts { Needle = " at ", Hint = hint });
+            }
+
+            // L016: a chord name of a midi-clip that is not a chord: the clip plays the triad of its root there, without a word before ample 4
+            foreach (BlockNode clip in ok.Where(b => !b.Skipped && ClipChords.Types.Contains(b.Type)))
+            {
+                foreach (string symbol in ClipChords.Unknown(clip))
+                {
+                    L("L016", clip, $"\"{symbol}\" is not a chord symbol, so the clip plays the triad of its root there.",
+                        new Opts
+                        {
+                            Needle = symbol,
+                            Hint = (symbol.Contains(':', StringComparison.Ordinal) ? "A chord takes no length: it lasts one bar, and a dot lets chords share a bar (Em.C). " : string.Empty)
+                                + "A chord is a root (C, C#, Db ... B), a quality and an optional /bass. The qualities: " + NoteTheory.QualityList + ".",
+                        });
+                }
             }
 
             // L013: a controller of a clip that is not a value it can play (the build would stop with AMP5506); L012: a clip with controllers that only the gm block
@@ -4187,10 +4510,14 @@ public static partial class Parser
             return false;
         }
 
-        private (IReadOnlyList<PortSpec> Inputs, IReadOnlyList<PortSpec> Outputs) PortsOf(string type) =>
-            spec.Templates.TryGetValue(type, out TemplateSpec? t) ? (t.ControlInputs.Count == 0 ? t.Inputs : [.. t.Inputs, .. t.ControlInputs.Where(c => !t.Inputs.Any(i => i.Name == c.Name))], t.Outputs) : ([], []);
+        private static (IReadOnlyList<PortSpec> Inputs, IReadOnlyList<PortSpec> Outputs) PortsOfTemplate(TemplateSpec t) =>
+            (t.CableInputs(), t.Outputs);
 
-        private (IReadOnlyList<PortSpec> Inputs, IReadOnlyList<PortSpec> Outputs) Ports(BlockNode b) => PortsOf(b.Type);
+        private (IReadOnlyList<PortSpec> Inputs, IReadOnlyList<PortSpec> Outputs) PortsOf(string type) =>
+            spec.Templates.TryGetValue(type, out TemplateSpec? t) ? PortsOfTemplate(t) : ([], []);
+
+        private (IReadOnlyList<PortSpec> Inputs, IReadOnlyList<PortSpec> Outputs) Ports(BlockNode b) =>
+            spec.Templates.TryGetValue(b.Type, out TemplateSpec? t) ? PortsOfTemplate(BlockTemplates.Wider(t, b)!) : ([], []);
 
         private static int IndexOf(IReadOnlyList<PortSpec> ports, string name)
         {
@@ -4213,10 +4540,12 @@ public static partial class Parser
 
         private static string DidYou(string? near) => near is null ? string.Empty : $"Did you mean \"{near}\"?";
 
-        internal static int CodePointColumn(string raw, int utf16Index)
+        internal static int CodePointColumn(string raw, int utf16Index) => CodePoints(raw, 0, utf16Index);
+
+        private static int CodePoints(string raw, int from, int utf16Index)
         {
             int cp = 0;
-            for (int i = 0; i < utf16Index && i < raw.Length; i++)
+            for (int i = from; i < utf16Index && i < raw.Length; i++)
             {
                 if (!char.IsLowSurrogate(raw[i]))
                 {
@@ -4248,6 +4577,72 @@ public static partial class Parser
 
         /// <summary>Lets a block type this build extends check the block once its lines are read. Nothing in a build without one.</summary>
         partial void CheckExtended(BlockNode b);
+
+        // the words of a midi-clip melody: from ample 4 a lone | is a bar line (AMP1159 when it is not on a bar line of the clip) and any other word that is no note, rest or
+        // dynamic marker is the error AMP1158; in ample 3 and older both played a rest of one beat and give AMP1160 (the migration writes r). One reading: ClipShorthand.WordKind
+        private void MelodyWordsCheck(BlockNode block)
+        {
+            if (block.Type != "midi-clip" || block.Skipped || block.Parameters.LastOrDefault(p => p.Name == "melody") is not { } melody) return;
+            bool current = AmpleVersions.OfBlock(block, AmpleVersions.Of(Project)) >= AmpleVersions.BarLineFrom;
+            bool legacyLengths = ClipShorthand.IsLegacyLengths(block.Parameters.LastOrDefault(p => p.Name == "melody-lengths")?.Value);
+            ClipBars meter = ClipBars.Of(Project, block);
+            double at = 0;
+            int column = 0, oldWords = 0;
+            string first = string.Empty;
+            string lineText = melody.Line >= 0 && melody.Line < lines.Length ? lines[melody.Line] : string.Empty;
+            foreach (string word in ClipShorthand.MelodyWords(melody.Value))
+            {
+                int found = lineText.IndexOf(word, column, StringComparison.Ordinal);
+                if (found >= 0) column = found + word.Length;
+                int from = Math.Max(found, 0);
+                ClipShorthand.MelodyWordKind kind = ClipShorthand.WordKind(word);
+                if (kind is ClipShorthand.MelodyWordKind.Dynamic or ClipShorthand.MelodyWordKind.Hairpin) continue;
+                if (kind == ClipShorthand.MelodyWordKind.BarLine && current)
+                {
+                    (int bar, long inBar) = meter.Place((long)Math.Round(at * NotePipeline.Beat));
+                    if (inBar != 0)
+                    {
+                        double beatsIn = inBar / (double)NotePipeline.Beat;
+                        Add(melody.Line, "AMP1159", Severity.Warning, $"A | in the melody is not on a bar line: it is {beatsIn:0.##} beats into bar {bar} of the clip. It takes no time.",
+                            new Opts { Needle = "|", From = from, Hint = "Fill the bar with notes or rests before the |, or leave the | out." });
+                    }
+
+                    continue;
+                }
+
+                if (kind == ClipShorthand.MelodyWordKind.BarLine || kind == ClipShorthand.MelodyWordKind.Unknown)
+                {
+                    string shown = word.Length > 20 ? word[..20] + "..." : word;
+                    if (current)
+                    {
+                        Add(melody.Line, "AMP1158", Severity.Error, $"\"{shown}\" in the melody is not a note, a rest or a dynamics marker.",
+                            new Opts { Needle = word, From = from, Hint = "A note has an octave (c4, f#3). Write r for a rest. A | is only a bar line, with spaces around it." });
+                    }
+                    else if (oldWords++ == 0) first = word;
+                }
+
+                string[] parts = word.Split(':');
+                at += parts.Length > 1 ? ClipShorthand.LengthBeats(parts[1], legacyLengths) : 1;
+            }
+
+            if (!LongNotes.Word.IsNew(block, AmpleVersions.Of(Project)) && LongNotes.FirstOver(block, meter) is var (note, noteBar))
+            {
+                string shownNote = note.Length > 20 ? note[..20] + "..." : note;
+                Add(melody.Line, "AMP2296", Severity.Warning, $"{shownNote} in the melody is longer than what is left of bar {noteBar}: it stops at the bar line.",
+                    new Opts { Needle = note, Hint = $"Write the note again in the next bar, or let it sound on: {LongNotes.Parameter} {LongNotes.Full}, the reading of ample 4." });
+            }
+
+            if (oldWords > 0)
+            {
+                string shownFirst = first.Length > 20 ? first[..20] + "..." : first;
+                string more = oldWords > 1 ? $" and {oldWords - 1} more word{(oldWords > 2 ? "s" : string.Empty)}" : string.Empty;
+                string are = oldWords > 1 ? "are" : "is";
+                int version = AmpleVersions.OfBlock(block, AmpleVersions.Of(Project));
+                Add(melody.Line, "AMP1160", Severity.Warning,
+                    $"\"{shownFirst}\"{more} in the melody {are} not a note, a rest or a dynamics marker. This song is ample {version}: each plays as a rest of one beat.",
+                    new Opts { Needle = first, Hint = "Write r for that rest, or migrate to ample 4: there a | takes no time and any other such word is an error." });
+            }
+        }
 
         // from ample 4 the old spellings of the 0.1.32 kit (builtin, kit/tape) warn: that sound is for old songs only; the explicit ample-legacy-v0.1.32 stays quiet
         private void LegacyKitSpelling(BlockNode block)
@@ -4363,11 +4758,15 @@ public static partial class Parser
         // stays an error (the unknown-property check) and never goes through here.
         private void AddIgnored(int i, string code, string message, Opts o) => Add(i, code, Severity.Warning, message, o);
 
+        private (string? Raw, int Index, int Column) counted;
+        private (int Index, int Column) countedEnd;
+
         private void Add(int i, string code, Severity severity, string message, Opts o)
         {
             string raw = i >= 0 && i < lines.Length ? lines[i] : string.Empty;
-            int colIndex = raw.Length - raw.TrimStart().Length;
-            int endIndex = raw.TrimEnd().Length;
+            EvaluationAllowance.Read(1 + (raw.Length / 256));
+            int colIndex = raw.Length - raw.AsSpan().TrimStart().Length;
+            int endIndex = raw.AsSpan().TrimEnd().Length;
             bool inStatement = i == stmtLine && stmtEnd <= raw.Length;   // a line with more than one statement: point into the one being read
             if (inStatement)
             {
@@ -4391,8 +4790,13 @@ public static partial class Parser
                 endIndex = Math.Clamp(o.ColEnd ?? raw.TrimEnd().Length, colIndex, raw.Length);
             }
 
-            int col = CodePointColumn(raw, colIndex) + 1;
-            int endCol = CodePointColumn(raw, endIndex) + 1;
+            // the next message of a long line counts on from the last one: twenty thousand messages of one line would else each count from its start
+            if (!ReferenceEquals(raw, counted.Raw) || colIndex < counted.Index) (counted, countedEnd) = ((raw, 0, 0), (-1, 0));
+            int from = counted.Column + CodePoints(raw, counted.Index, colIndex);
+            counted = (raw, colIndex, from);
+            int col = from + 1;
+            if (endIndex != countedEnd.Index) countedEnd = (endIndex, endIndex < colIndex ? col : col + CodePoints(raw, colIndex, endIndex));
+            int endCol = countedEnd.Column;
             if (endCol <= col)
             {
                 endCol = col + 1;

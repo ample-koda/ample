@@ -1,13 +1,17 @@
 // Readers of the tracker formats in JavaScript, over the same files as ReaderTests.cs.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { assertExpect, bytesOf, files } from './tracker-fixtures.mjs';
+import { assertExpect, bytesOf, contextOf, files } from './tracker-fixtures.mjs';
 import { formatReaderRead, formatReaderSniff } from '../tracker/formats/format-reader.mjs';
 import { CodePage, textCodecByteOf, textCodecCharOf, textCodecDecode, textCodecEncode } from '../tracker/formats/text-codec.mjs';
 import { effectLettersAll, effectLettersEffectOf, effectLettersLetterOf } from '../tracker/formats/effect-letters.mjs';
 import { sampleCodingRead, sampleCodingWrite } from '../tracker/formats/sample-coding.mjs';
 import { itCompressionPack, itCompressionUnpack } from '../tracker/formats/it-compression.mjs';
 import { Bytes } from '../tracker/formats/bytes.mjs';
+import { ReadContext } from '../tracker/formats/read-context.mjs';
+import { ModuleDraft } from '../tracker/formats/module-draft.mjs';
+import { openMptExtensionsMostParts as mostParts, openMptExtensionsRead } from '../tracker/formats/open-mpt-extensions.mjs';
+import { ExtraPlace } from '../tracker/model/plugin.mjs';
 import { TrackerFormat, TrackerSeverity } from '../tracker/model/enums.mjs';
 import { TrackerLimitsK } from '../tracker/model/limits.mjs';
 import { SampleStorage, sampleSource } from '../tracker/model/sample.mjs';
@@ -73,9 +77,33 @@ test('KF-16 packed samples come back and are smaller', () => {
     const frames = Math.trunc(data.length / channels), packed = [];
     for (let c = 0; c < channels; c++) for (const b of itCompressionPack(data, c, channels, frames, is16, twice, null)) packed.push(b);
     assert.ok(packed.length < data.length * (is16 ? 2 : 1));
-    const back = itCompressionUnpack(new Bytes(Uint8Array.from(packed), packed.length), 0, frames, channels, is16, twice);
+    const back = itCompressionUnpack(contextOf(Uint8Array.from(packed)), 0, frames, channels, is16, twice);
     assert.equal(back.cut, false);
     assert.equal(back.used, packed.length);
     assert.equal(back.data.findIndex((v, i) => v !== data[i]), -1, `kind ${kind}`);
   }
 });
+
+// finding 217 (HostileTests.cs): every part counted all parts before it, and there was no end to their number
+for (const [list, place] of [['STPM', ExtraPlace.Song], ['XTPM', ExtraPlace.Instruments]]) {
+  const withParts = (count) => new Uint8Array(Buffer.concat([bytesOf('it-214'), Buffer.from(list), Buffer.alloc(count * 6, 'Zz9?\0\0')]));
+
+  test(`a ${list} list of unknown parts is kept up to the limit and the rest stays in one piece`, () => {
+    const most = formatReaderRead(withParts(mostParts), TrackerLimitsK.Default, null, null).module;
+    assert.deepEqual(most.extras.filter((e) => e.place === place).map((e) => e.order), Array.from({ length: mostParts }, (_, i) => i));
+    assert.ok(!most.extras.some((e) => e.place === ExtraPlace.End));
+
+    const more = formatReaderRead(withParts(40000), TrackerLimitsK.Default, null, null).module;
+    assert.equal(more.extras.filter((e) => e.place === place).length, mostParts);
+    const tail = more.extras.filter((e) => e.place === ExtraPlace.End);
+    assert.equal(tail.length, 1);
+    assert.equal(tail[0].data.length, (40000 - mostParts) * 6);   // nothing is lost
+  });
+
+  test(`a ${list} list stops when it is told to`, () => {
+    const it = bytesOf('it-214'), profile = formatReaderRead(it, TrackerLimitsK.Default, null, null).module.profile;
+    const file = new Bytes(new Uint8Array(Buffer.from(`${list}Zz9?\0\0`)), 10);
+    const r = new ReadContext(file, formatReaderSniff(it), TrackerLimitsK.Default, AbortSignal.abort(), null);
+    assert.throws(() => openMptExtensionsRead(r, new ModuleDraft(profile)), { name: 'AbortError' });
+  });
+}

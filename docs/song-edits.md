@@ -42,9 +42,15 @@ Studio an edit is one transaction of AMPLE Redux.
 | `view.size` | `key`, `scale` (null takes it away) | The size of a block, or of a llama (`llama:block`), in steps of 0.05. A size of 1 is not written. |
 | `view.line-name` | `block`, `name` (null or empty: the computed name) | The name of the line of a block in the Playlist, at most 60 characters. |
 | `view.line-order` | `blocks` (empty takes it away) | The order of the lines in the Playlist. |
+| `view.voice-color` | `block`, `voice`, `color` (null: that of the block) | The colour of a voice of a drums block: `color beat kick lightcoral`. |
+| `view.track-name` | `track`, `name` (null or empty takes it away) | The name of a free track of the Playlist: `track 2 "Ideas"`. |
+| `view.clip-track` | `track` (null takes it away), `block`, `at?` | Lays the clip of a block that starts at a bar on a free track: `on 2 bass 5`. Without `at` the clips of the block that have no line of their own. |
 | `view.section-add` | `name`, `at`, `length` | A section of the song. Refused when it overlaps another or leaves the bars 1 to 256. |
 | `view.section-change` | `index`, and any of `name`, `at`, `length` | Renames or moves a section, on its own line. |
 | `view.section-remove` | `index` | Takes a section away. |
+| `view.marker-add` | `name`, `at` | Names a bar on the ruler of the Playlist. Refused when a marker stands there already. |
+| `view.marker-change` | `index`, and any of `name`, `at` | Renames or moves a marker, on its own line. |
+| `view.marker-remove` | `index` | Takes a marker away. |
 | `view.group` | `blocks` (`name`, `x`, `y`), `title?` | Groups blocks that are in no group yet; the group shows its contents and its card sits at their middle. It gets the lowest free number. |
 | `view.ungroup` | `group` | Removes a group; its blocks stay. |
 | `view.rename-group` | `group`, `title` | The title of a group: at most 60 characters, and no two groups with one title. |
@@ -187,7 +193,7 @@ input it plays into (`{"bus":"mix","input":"in2"}`, left out for a line without 
 | `line.add-effect` | `after`, `effect` | Puts an effect behind a block; everything that heard the block hears the effect. The new block is chosen. |
 | `line.remove-effect` | `block` | Takes an effect out of the song; what heard it hears what it heard. A key into it goes too. |
 | `line.move-effect` | `chain`, `block`, `by` | Moves an effect one place towards the source (-1) or the bus (1): the two blocks change cables, their text stays. Refused when a step also feeds another block. |
-| `line.add` | `source`, `bus`, `bars` | Makes a new line: a source on a bus of its own, which plays into `bus`. Without `bus` it plays into the mixer nearest to the master; in a song without a mixer the line is not connected. A source that plays notes gets a clip for them (`at 1 for 4`), another one plays `at 1` for the `bars` of the song. A `tracker` has its music in it: it starts with a small tune and gets no clip. The source is chosen. |
+| `line.add` | `source`, `bus`, `bars` | Makes a new line: a source on a bus of its own, which plays into `bus`. Without `bus` it plays into the mixer nearest to the master, or into the bus nearest to it in a song without such a mixer. When nothing leads to the master it goes on a mixer that nothing hears, or stays loose, and the `summary` says so. A source that plays notes gets a clip for them (`at 1 for 4`), another one plays `at 1` for the `bars` of the song. A `tracker` has its music in it: it starts with a small tune and gets no clip. The source is chosen. |
 | `line.remove` | `blocks`, `cable` | Takes a line out of the song: its cables into buses, mixers, sends and joins, then its `blocks` (chain, sources, notes, lanes), each after the blocks that hear it. A block that something else still reads (a key, a control, notes of another line) stays with everything that feeds it; the summary names it. Refused when nothing can go. |
 | `line.route` | `from`, `cable`, `to` | Lets a line play into another bus. A line without a cable gets one. |
 | `line.send` | `from`, `cable`, `to` | Lets a line also play into another bus or send, from the output that `cable` (the input it plays into) reads, else from its first audio output. Refused when it feeds that one already. |
@@ -203,7 +209,7 @@ input it plays into (`{"bus":"mix","input":"in2"}`, left out for a line without 
 keeps it. `clip.repeat` writes what is needed for the bars of the copy to play what the part plays:
 
 - With `restart`, the word of the language comes first: the midi-clip says `placements restart` and gets a placement on the bars of the copy, so its notes begin again in every clip and
-  a change is heard in all of them. A sequencer and a tracker get the word themselves. It is not written when it would change something else: the block has a clip that goes on in the
+  a change is heard in all of them. A sequencer, a tracker and a sound file get the word themselves. It is not written when it would change something else: the block has a clip that goes on in the
   notes, another reader of the midi-clip sounds on those bars, or it is not the first clip that is repeated. Then the copy is made as below, and the summary says why.
 - The midi-clip is read by this line only and written as notes, a plain melody or chords: the notes are written once more on the bars of the copy. An own copy: a change in the first
   clip does not change it. Tie numbers are made new, and notes that went on in those bars without a clip make place.

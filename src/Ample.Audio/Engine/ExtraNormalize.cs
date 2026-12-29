@@ -35,6 +35,11 @@ internal sealed class NormalizeRenderer : ExtraEffect
         return peak;
     }
 
+    /// <summary>The most gain that may be added. Only what made the clamp of the gain throw is changed (security finding 255): a value that is not finite gives the
+    /// fallback 48, a value below -60 gives -60. Everything above stays as written: older songs play with max_gain 80, and a cap would change their sound.</summary>
+    /// <param name="written">The value as read.</param>
+    internal static double MaxGainOf(double written) => double.IsFinite(written) ? Math.Max(written, -60) : 48;
+
     /// <summary>The one gain of a normalize (linear), from the peak and the integrated loudness of its whole input; shared with the Fuse twin (W30).</summary>
     /// <param name="peak">The peak of the input (<see cref="PeakOf"/>).</param>
     /// <param name="lufs">The integrated loudness of the input, asked only in the loudness mode.</param>
@@ -60,6 +65,7 @@ internal sealed class NormalizeRenderer : ExtraEffect
     internal static (double Db, string? Stop) GainDb(
         double peak, Func<double?> lufs, string mode, double peakTarget, double loudnessTarget, double maxGain, bool peakStops, SampleMath math)
     {
+        maxGain = MaxGainOf(maxGain);
         double gainDb = 0;
         string? stop = null;
         if (peak > 0)
@@ -107,7 +113,7 @@ internal sealed class NormalizeRenderer : ExtraEffect
         SampleMath math = SampleMath.Of(r);
         double peak = PeakOf(left, right, stereo);
         string mode = Text(r, "mode");
-        double target = Num(r, "loudness", -18), maxGain = Num(r, "max_gain", 48);
+        double target = Num(r, "loudness", -18), maxGain = MaxGainOf(Num(r, "max_gain", 48));
         double? measured = null;
         double? Measure() => measured ??= Loudness.IntegratedLufs(stereo ? [left, right] : [left], rate, math);
         bool limit = mode == "loudness" && Text(r, "limit") == "on";
@@ -155,7 +161,7 @@ internal sealed class NormalizeRenderer : ExtraEffect
         foreach (float v in left) peak = Math.Max(peak, Math.Abs((double)v) * 32768.0);
         if (stereo) foreach (float v in right) peak = Math.Max(peak, Math.Abs((double)v) * 32768.0);
         string mode = Text(r, "mode");
-        double target = Num(r, "loudness", -18), maxGain = Num(r, "max_gain", 48);
+        double target = Num(r, "loudness", -18), maxGain = MaxGainOf(Num(r, "max_gain", 48));
         double? measured = null;
         double? Measure() => measured ??= LufsOf(stereo ? [left, right] : [left], rate, math);
         bool limit = mode == "loudness" && Text(r, "limit") == "on";

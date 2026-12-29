@@ -70,7 +70,7 @@ export const lcdInfo = (length) => (Number.isFinite(length) && length > 0 ? `/ $
 
 /** Tempo and meter from the composition line of a song; null for what it does not write. */
 export const songFacts = (text) => {
-  const head = /^\s*composition\b[^\n{]*\{([^}\n]*)\}/m.exec(String(text ?? ''))?.[1] ?? '';
+  const head = /^[ \t]*composition\b[^\n{]*\{([^}\n]*)\}/m.exec(String(text ?? ''))?.[1] ?? '';
   const tempo = /\btempo\s+(\d+(?:\.\d+)?)/.exec(head)?.[1] ?? null;
   const meter = /\bmeter\s+(\d+\/\d+)/.exec(head)?.[1] ?? null;
   return { tempo, meter };

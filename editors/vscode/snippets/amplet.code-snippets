@@ -110,6 +110,7 @@
       "  channels ${7:auto}",
       "  tuning ${8:exact}",
       "  math ${9:exact}",
+      "  sfz-keys ${10:control}",
       "}",
       "$0"
     ]
@@ -199,6 +200,7 @@
       "  fit ${7:0 %}",
       "  repeat ${8:1}",
       "  crop ${9:own}",
+      "  step-grid ${10:beat}",
       "}",
       "$0"
     ]
@@ -287,7 +289,8 @@
       "  normalize ${8:on}",
       "  channels ${9:auto}",
       "  crop ${10:own}",
-      "  math ${11:exact}",
+      "  ring-out ${11:on}",
+      "  math ${12:exact}",
       "}",
       "$0"
     ]
@@ -369,7 +372,9 @@
       "  mix ${6:30%}",
       "  channels ${7:auto}",
       "  crop ${8:own}",
-      "  curves ${9:follow}",
+      "  ring-out ${9:on}",
+      "  curves ${10:follow}",
+      "  long-time ${11:exact}",
       "}",
       "$0"
     ]
@@ -484,6 +489,8 @@
       "  placements ${10:continue}",
       "  channels ${11:auto}",
       "  math ${12:exact}",
+      "  open-length ${13:content}",
+      "  sfz-keys ${14:control}",
       "}",
       "$0"
     ]
@@ -641,6 +648,7 @@
       "  bigness ${6:100 %}",
       "  mix ${7:100 %}",
       "  crop ${8:own}",
+      "  ring-out ${9:on}",
       "}",
       "$0"
     ]
@@ -660,6 +668,7 @@
       "  release ${7:150 ms}",
       "  channels ${8:auto}",
       "  crop ${9:own}",
+      "  key-input ${10:used}",
       "}",
       "$0"
     ]
@@ -733,6 +742,7 @@
       "  channels ${8:auto}",
       "  tuning ${9:exact}",
       "  math ${10:exact}",
+      "  sfz-keys ${11:control}",
       "}",
       "$0"
     ]
@@ -757,10 +767,13 @@
     "body": [
       "import-audio ${1:import-audio} {",
       "  loop ${2:off}",
-      "  crossfade_curve ${3:equal-power}",
-      "  fingerprint ${4:content}",
-      "  channels ${5:auto}",
-      "  math ${6:exact}",
+      "  placements ${3:continue}",
+      "  tail-bars ${4:0}",
+      "  file-start ${5:exact}",
+      "  crossfade_curve ${6:equal-power}",
+      "  fingerprint ${7:content}",
+      "  channels ${8:auto}",
+      "  math ${9:exact}",
       "}",
       "$0"
     ]
@@ -793,6 +806,7 @@
       "  lookahead ${5:5 ms}",
       "  channels ${6:auto}",
       "  crop ${7:own}",
+      "  key-input ${8:used}",
       "}",
       "$0"
     ]
@@ -900,6 +914,7 @@
       "  target ${3:-14 LUFS}",
       "  channels ${4:auto}",
       "  tail ${5:on}",
+      "  last-notes ${6:ring}",
       "}",
       "$0"
     ]
@@ -1118,9 +1133,13 @@
       "  scale ${4:none}",
       "  bars ${5:8}",
       "  loop-count ${6:exact}",
-      "  placements ${7:continue}",
-      "  bends ${8:joined}",
-      "  pressure_events ${9:channel}",
+      "  helper-bars ${7:meter}",
+      "  placements ${8:continue}",
+      "  bends ${9:joined}",
+      "  pressure_events ${10:channel}",
+      "  open-length ${11:content}",
+      "  note-steps ${12:exact}",
+      "  long-notes ${13:full}",
       "}",
       "$0"
     ]
@@ -1167,7 +1186,7 @@
     "prefix": [
       "mixer"
     ],
-    "description": "Sums several tracks into one, each with its own gain and pan. Has 2 to 16 input lanes (inputs).",
+    "description": "Sums several tracks into one, each with its own gain and pan. Has 2 to 512 input lanes (inputs): audio1 up to audio512.",
     "body": [
       "mixer ${1:mixer} {",
       "  gains ${2:0 0 0 0}",
@@ -1214,6 +1233,7 @@
       "  low-cut ${24:0 Hz}",
       "  gain ${25:0 dB}",
       "  math ${26:exact}",
+      "  bow-loop ${27:steady}",
       "}",
       "$0"
     ]
@@ -1425,6 +1445,7 @@
       "  gain ${54:0 dB}",
       "  tuning ${55:exact}",
       "  math ${56:exact}",
+      "  high-notes ${57:held}",
       "}",
       "$0"
     ]
@@ -1444,6 +1465,7 @@
       "  channels ${7:auto}",
       "  tuning ${8:exact}",
       "  math ${9:exact}",
+      "  sfz-keys ${10:control}",
       "}",
       "$0"
     ]
@@ -1479,7 +1501,8 @@
       "plugin-effect ${1:plugin-effect} {",
       "  tail ${2:0}",
       "  vst3-host ${3:fixed}",
-      "  gain ${4:0 dB}",
+      "  clap-render ${4:offline}",
+      "  gain ${5:0 dB}",
       "}",
       "$0"
     ]
@@ -1493,7 +1516,8 @@
       "plugin-instrument ${1:plugin-instrument} {",
       "  tail ${2:0}",
       "  vst3-host ${3:fixed}",
-      "  gain ${4:0 dB}",
+      "  clap-render ${4:offline}",
+      "  gain ${5:0 dB}",
       "}",
       "$0"
     ]
@@ -1539,7 +1563,8 @@
       "  mix ${6:25%}",
       "  channels ${7:auto}",
       "  crop ${8:own}",
-      "  curves ${9:follow}",
+      "  ring-out ${9:on}",
+      "  curves ${10:follow}",
       "}",
       "$0"
     ]
@@ -1618,6 +1643,8 @@
       "  gain ${7:0 dB}",
       "  channels ${8:auto}",
       "  math ${9:exact}",
+      "  free-phase ${10:song}",
+      "  sfz-keys ${11:control}",
       "}",
       "$0"
     ]
@@ -1660,6 +1687,7 @@
       "send ${1:send} {",
       "  levels ${2:-12 -12 -12 -12}",
       "  channels ${3:auto}",
+      "  open-length ${4:content}",
       "}",
       "$0"
     ]
@@ -1678,6 +1706,8 @@
       "  meter ${6:song}",
       "  bends ${7:joined}",
       "  math ${8:exact}",
+      "  tone-level ${9:headroom}",
+      "  sfz-keys ${10:control}",
       "}",
       "$0"
     ]
@@ -1802,6 +1832,7 @@
       "  ties ${11:join}",
       "  channels ${12:auto}",
       "  math ${13:exact}",
+      "  free-phase ${14:song}",
       "}",
       "$0"
     ]
@@ -2025,6 +2056,7 @@
       "  width ${3:100}",
       "  channels ${4:auto}",
       "  crop ${5:own}",
+      "  width-control ${6:follow}",
       "}",
       "$0"
     ]

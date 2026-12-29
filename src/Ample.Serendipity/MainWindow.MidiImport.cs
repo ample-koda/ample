@@ -2,7 +2,7 @@ using System.Windows;
 
 namespace Ample.Serendipity;
 
-/// <summary>File > Import MIDI… (owner, 2026-11-27): a MIDI file from anywhere becomes the midi blocks of the active song, after a preview of its tracks.</summary>
+/// <summary>File > Import > MIDI… (owner, 2026-11-27): a MIDI file from anywhere becomes the midi blocks of the active song, after a preview of its tracks.</summary>
 public partial class MainWindow
 {
     private async void ImportMidiClick(object sender, RoutedEventArgs e)

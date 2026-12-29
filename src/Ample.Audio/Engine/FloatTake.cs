@@ -404,7 +404,7 @@ public static class FloatTake
     }
 
     /// <summary>Where the samples are: after the data chunk (found by its name; encoders may put other chunks before it), at most to the end of the bytes.</summary>
-    private static (int Start, int Length) Data(ReadOnlySpan<byte> wav)
+    internal static (int Start, int Length) Data(ReadOnlySpan<byte> wav)
     {
         int dataAt = 36, dataLength = BinaryPrimitives.ReadInt32LittleEndian(wav[40..]);
         for (int pos = 12; pos + 8 <= wav.Length;)

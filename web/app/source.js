@@ -19,7 +19,7 @@ import { evaluate, seedSites, stableNameOf } from '../lib/note-pipeline.mjs';
 import { api } from './api.js';
 import { putWorkingCopy as putWorkingCopyOf } from '../lib/working-copy.mjs';
 import { FORMAT_STALE_MESSAGE, formatStillApplies } from '../lib/source-guards.mjs';
-import { $, ask, el, showMenu, toast } from './ui.js';
+import { $, ask, el, openThingMenu, toast, wireThingMenu } from './ui.js';
 import { S, applyText, edit, flat, isThrownAway, notify, notifySelection, openedAgain, readOnly, refreshActiveModule, refreshInputs, select, setBeforeSave, subscribe, throwAway } from './store.js';
 import { LspClient } from './lsp.js';
 import { registerView, setView, V } from './views.js';
@@ -95,13 +95,21 @@ async function quickMenuItems(x, y) {
   if (!SE.noteView || at == null) return [];
   const before = ta.value.slice(0, at).split('\n');
   const items = await SE.noteView.quickItems(before.length - 1, before[before.length - 1].length);
-  const listed = items.length ? items.map((q) => ({ label: q.label, fn: q.run })) : [{ head: 'No quick actions' }];
-  return [{ head: 'Quick actions' }, ...listed, '-'];
+  return items.map((q) => ({ label: q.label, fn: q.run }));
 }
 
-async function openEditorMenu(x, y) {
+/** Where the menu of the editor opens: at the pointer, or under the caret when a key or a long press asked for it. */
+function editorMenuPoint(ta, event) {
+  if (typeof event?.clientX === 'number' && !(event.clientX === 0 && event.clientY === 0)) return { x: event.clientX, y: event.clientY };
+  if (typeof event?.x === 'number' && typeof event?.y === 'number') return { x: event.x, y: event.y };
+  const caret = ta.coordsAt?.(ta.selectionStart);
+  return caret ? { x: caret.left, y: caret.bottom } : { x: innerWidth / 2, y: innerHeight / 3 };
+}
+
+async function openEditorMenu(event) {
   const ta = $('#se-ta');
   if (!ta) return;
+  let { x, y } = editorMenuPoint(ta, event);
   const quick = await quickMenuItems(x, y).catch(() => []);
   const at = ta.posAt?.(x, y), row = at == null ? null : ta.coordsAt?.(at);
   if (row) y = Math.max(y, row.bottom + 2);   // the menu opens under the line, never over it
@@ -113,17 +121,35 @@ async function openEditorMenu(x, y) {
   const ai = await import('./ai.js');
   void ai.aiStatus(true).catch(() => {});
   hideKeyboardForMenu();
-  showMenu(x, y, [
+  const none = has ? '' : 'Select some text first', readOnlyReason = locked ? 'This file is read-only' : '';
+  const chosen = () => ta.value.slice(start, end);
+  const askKoda = () => import('./koda.js').then((m) => m.ask(m.codeSubject(ta.value, start, end)));
+  // the menu works on the text of the editor itself (the textarea is a hidden stand-in of CodeMirror: the browser's cut, copy and insertText commands depend on its own selection)
+  const copy = async () => {
+    back();
+    try { await navigator.clipboard.writeText(chosen()); } catch { toast('The browser did not allow writing the clipboard: use Ctrl+C.'); }
+  };
+  const cut = async () => {
+    back();
+    try { await navigator.clipboard.writeText(chosen()); ta.setRangeText('', start, end, 'end'); ta.oninput(); } catch { toast('The browser did not allow writing the clipboard: use Ctrl+X.'); }
+  };
+  const paste = async () => {
+    back();
+    try { ta.setRangeText(await navigator.clipboard.readText(), start, end, 'end'); ta.oninput(); } catch { toast('The browser did not allow reading the clipboard: use Ctrl+V.'); }
+  };
+  const aiContext = { context: isSeqFile() ? 'sequence' : 'source', path: SE.file || S.path, song: S.path, selection: () => snap, selectionText };
+  const items = [
     ...quick,
-    has ? { label: 'Ask Koda about this', fn: () => import('./koda.js').then((m) => m.ask(m.codeSubject(ta.value, start, end))) } : null,
-    // the menu works on the text of the editor itself (the textarea is a hidden stand-in of CodeMirror: the browser's cut, copy and insertText commands depend on its own selection)
-    has && !locked ? { label: 'Cut', fn: async () => { back(); try { await navigator.clipboard.writeText(ta.value.slice(start, end)); ta.setRangeText('', start, end, 'end'); ta.oninput(); } catch { toast('The browser did not allow writing the clipboard: use Ctrl+X.'); } } } : { head: 'Cut' },
-    has ? { label: 'Copy', fn: async () => { back(); try { await navigator.clipboard.writeText(ta.value.slice(start, end)); } catch { toast('The browser did not allow writing the clipboard: use Ctrl+C.'); } } } : { head: 'Copy' },
-    locked ? { head: 'Paste' } : { label: 'Paste', fn: async () => { back(); try { const pasted = await navigator.clipboard.readText(); ta.setRangeText(pasted, start, end, 'end'); ta.oninput(); } catch { toast('The browser did not allow reading the clipboard: use Ctrl+V.'); } } },
+    { label: 'Ask Koda about this', disabled: !has, reason: has ? '' : 'Select some code first', fn: askKoda },
+    { label: 'Cut', disabled: !has || locked, reason: readOnlyReason || none, fn: cut },
+    { label: 'Copy', disabled: !has, reason: none, fn: copy },
+    { label: 'Paste', disabled: locked, reason: readOnlyReason, fn: paste },
     { label: 'Select all', fn: run(() => ta.select()) },
-    '-',
-    { label: 'AI', onOpen: back, children: ai.aiItems({ context: isSeqFile() ? 'sequence' : 'source', path: SE.file || S.path, song: S.path, selection: () => snap, selectionText }) },
-  ].filter(Boolean));   // the items that need a selection are null without one
+    { label: 'AI', onOpen: back, children: ai.aiItems(aiContext) },
+  ];
+  openThingMenu('source-editor', null, { clientX: x, clientY: y, detail: 1, type: 'contextmenu' }, items, { opener: $('#se-cm .cm-content') ?? undefined, label: 'Editor' });
+  // asked by a key: the focus goes to the first row that can be chosen, as for the other menus (the way in only asked for the items, so it does not know)
+  if (event?.type === 'keydown') $('#menu [role=menuitem]:not([aria-disabled="true"])')?.focus();
 }
 
 function silenceLintInSource(d) {
@@ -571,9 +597,9 @@ async function build() {
   try {
     const codeMirror = await import('../vendor/codemirror-ample.js');
     const made = codeMirror.createAmpleEditor(cmHost, ta, SE.text);
-    const { installTouchMenu, installKeyboardGuard } = await import('./editor-touch-menu.js');
-    // a long press on a phone: copy, cut, paste, select all; selecting text brings no keyboard and closes the suggestions
-    if (made?.view) { installTouchMenu(made.view); installKeyboardGuard(made.view, closeComp); }
+    const { installDragGuard, installKeyboardGuard } = await import('./editor-touch-menu.js');
+    // the long press on a phone opens the menu of the editor (wired below); the selected text is not dragged away by it, and selecting text brings no keyboard and closes the suggestions
+    if (made?.view) { installDragGuard(made.view); installKeyboardGuard(made.view, closeComp); }
     // notes: hints, folds, the controls in the gutter and the quick actions (Alt+Enter, Ctrl+.), with the code actions of the language server
     const { attachNoteView } = await import('./note-view.js');
     SE.noteView = attachNoteView(ta, {
@@ -603,7 +629,8 @@ async function build() {
   ta.addEventListener('keydown', hideDoc);
   ta.addEventListener('pointerup', (e) => { if (e.pointerType === 'touch') docHover(e, true); });
   ta.addEventListener('pointerdown', (e) => { if (e.pointerType === 'touch' && docTipShown()) hideDoc(); });
-  ta.addEventListener('contextmenu', (e) => { e.preventDefault(); openEditorMenu(e.clientX, e.clientY).catch((error) => toast(error.message || String(error))); });
+  // right click, Shift+F10, the menu key and a long press: the items come when the language server has answered, so the way in only asks for them
+  wireThingMenu(ta, 'source-editor', () => ta, (_thing, event) => { openEditorMenu(event).catch((error) => toast(error.message || String(error))); return null; }, { text: true });
   ta.addEventListener('beforeinput', () => { SE.leaving = ta.value[ta.selectionStart - 1] || ''; });   // the character a backspace is about to remove
   ta.addEventListener('input', (e) => ghostAfterInput(e));
   ta.addEventListener('blur', hideGhost);
@@ -797,6 +824,19 @@ function buildSwitcher() {
 const sev = (d) => severityName(d.severity);
 const errCount = () => SE.diags.filter((d) => d.severity === 1).length;
 
+/** The right-click menu of a message of the Problems list: where it is, its text, and the one fix that writes into the source. */
+function messageItems(d) {
+  const text = (one) => `${one.range.start.line + 1}:${one.range.start.character + 1} ${one.code} ${one.message.split('\n')[0]}`;
+  const copy = (value) => () => navigator.clipboard.writeText(value).catch(() => toast('The browser did not allow writing the clipboard.'));
+  const silence = isSong() && /\.amplet$/i.test(SE.file || '') && /^L\d{3}$/.test(d.code);
+  return [
+    { label: 'Show in Source', fn: () => gotoLine(d.range.start.line + 1, d.range.start.character + 1, d.range.end.character + 1) },
+    { label: 'Copy', fn: copy(text(d)) },
+    { label: 'Copy all', fn: copy(SE.diags.map(text).join('\n')) },
+    silence ? { label: `Disable ${d.code} for this block`, edits: true, disabled: readOnly(), reason: readOnly() ? 'This file is read-only' : '', fn: () => silenceLintInSource(d) } : null,
+  ].filter(Boolean);
+}
+
 function renderProblems() {
   const box = $('#se-prob');
   if (!box) return;
@@ -814,7 +854,7 @@ function renderProblems() {
       showErrTip(mark, line);
       setTimeout(() => document.addEventListener('pointerdown', (ev) => { if (!ev.target.closest?.('#se-errtip')) hideErrTip(); }, { once: true, capture: true }), 0);
     };
-    if (isSong() && /\.amplet$/i.test(SE.file || '') && /^L\d{3}$/.test(d.code) && !readOnly()) r.oncontextmenu = (e) => { e.preventDefault(); e.stopPropagation(); showMenu(e.clientX, e.clientY, [{ label: `Disable ${d.code} for this block`, fn: () => silenceLintInSource(d) }]); };
+    wireThingMenu(r, 'messages', () => r, () => messageItems(d));
     box.append(r);
   });
 }

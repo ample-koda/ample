@@ -34,7 +34,7 @@ public sealed record TxOverview(string File, IReadOnlyList<string> Summary, IRea
     /// <returns>The overview.</returns>
     public static TxOverview Read(string full, string tmpFolder)
     {
-        TxPackage p = TxPackage.Open(TxPackage.Unwrap(full, tmpFolder));
+        using TxPackage p = TxPackage.OpenAny(full, tmpFolder);
         JsonObject m = p.Manifest;
         List<string> summary =
         [

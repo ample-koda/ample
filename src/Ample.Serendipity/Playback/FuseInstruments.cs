@@ -47,7 +47,7 @@ public static class FuseInstruments
         if (StreamingInstruments.LiveLoadReason(block) is not null) return null;   // too heavy for the audio thread: its take plays
         int length = BuildEngine.EffectiveBars(block, doc, BuildFiles.Of(projectRoot, StudioSession.FindAmpleRoot()), spec);
         ulong seed = BuildEngine.RenderSeed(doc, block);   // as Build: a seed-free type (the synth) renders with 0
-        StreamTiming timing = FusePlan.TimingOf(doc, rate);
+        StreamTiming timing = FusePlan.From(FusePlan.TimingOf(doc, rate), block, doc, spec);   // a song with later tempos: the clock from the bar the block starts at
         ModuleMidiTwin? midi = BuildEngine.ModuleMidiFor(projectRoot, doc, block, null, timing, length);
         IStreamingInstrument? twin = StreamingInstruments.Create(
             // the song's drum-voice blocks make a synth: kit

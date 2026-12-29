@@ -138,7 +138,8 @@ function voiceMapField(value, o, commit) {
   return table;
 }
 
-export function fieldFor(k, meta, value, o) {
+export function fieldFor(k, meta, given, o) {
+  const value = given ?? '';   // a setting that is not written and has no default (null) is an empty field, never the word null (#3209)
   const kind = kindOf(k, meta);
   const title = o.title || meta?.documentation || '';
   const commit = (text) => o.save(text);
@@ -149,7 +150,8 @@ export function fieldFor(k, meta, value, o) {
       return numberField({ value: stripUnit(value, meta?.unit), range: rangeOf(k, meta), unit: meta?.unit, disabled: o.disabled, title, onCommit: (t) => commit(meta?.tight && meta.unit ? `${t}${meta.unit}` : withUnit(t, meta?.unit)) });
     }
     case 'choice': {
-      const empty = o.tpl === 'speech' && k === 'voice' ? '(default)' : '';
+      // a word without a default can be taken away again: an empty value removes its line from the song
+      const empty = o.tpl === 'speech' && k === 'voice' ? '(default)' : meta.default === null ? '(not set)' : '';
       return meta.quoted
         ? select(meta.options ?? [], String(value).replace(/^"|"$/g, ''), o.disabled, title, (v) => commit(v === '' ? '' : `"${v}"`), empty)
         : select(meta.options ?? [], value, o.disabled, title, commit, empty);

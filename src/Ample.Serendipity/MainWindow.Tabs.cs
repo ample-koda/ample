@@ -86,25 +86,16 @@ public partial class MainWindow
         });
     }
 
-    /// <summary>The project the Studio opens on start: the last one with its tabs when the setting is on and the folder is still there, else the first song project.</summary>
-    private string StartProject()
-    {
-        DocumentSettings documents = settings.Documents;
-        return ReopenOnStart() && documents.LastProject.Length > 0 && Directory.Exists(documents.LastProject) ? documents.LastProject : DefaultProject();
-    }
-
-    private bool ReopenOnStart() => settings.Documents.ReopenLast && RemembersTabs;
-
     // a picture run and the UI tests (a project of their own) never remember or reopen tabs; AMPLE_STUDIO_REOPEN=1 is the hook of the UI test of H4
     private bool RemembersTabs =>
         !PictureRun && (Environment.GetEnvironmentVariable("AMPLE_STUDIO_PROJECT") is not { Length: > 0 }
             || Environment.GetEnvironmentVariable("AMPLE_STUDIO_REOPEN") == "1");
 
-    /// <summary>The remembered tabs for a project that opens on start, or null (another project, the setting off).</summary>
+    /// <summary>The remembered tabs for a project that opens on start, or null (another project, a run that remembers nothing).</summary>
     private IReadOnlyList<OpenTabState>? StartTabs(string folder)
     {
         DocumentSettings documents = settings.Documents;
-        if (!ReopenOnStart() || documents.LastTabs.Count == 0) return null;
+        if (!RemembersTabs || documents.LastTabs.Count == 0) return null;   // also for the project of the last time that is chosen from the list
         return string.Equals(Path.GetFullPath(folder), documents.LastProject, StringComparison.OrdinalIgnoreCase) ? documents.LastTabs : null;
     }
 
@@ -113,12 +104,7 @@ public partial class MainWindow
     {
         if (!RemembersTabs) return;
         DocumentSettings documents = settings.Documents;
-        if (session is not { } current)
-        {
-            documents.LastProject = string.Empty;
-            documents.LastTabs = [];
-            return;
-        }
+        if (session is not { } current) return;   // closed before a project was open (the chooser): the one of last time stays
 
         IStudioDocument? active = ActiveDocument;
         List<OpenTabState> tabs = [];
@@ -168,14 +154,16 @@ public partial class MainWindow
     }
 
     /// <summary>Opens the remembered tabs of a project at their places and shows the one that was active; returns that one, or null when none opened.</summary>
-    private async Task<IStudioDocument?> RestoreTabsAsync(StudioSession current, IReadOnlyList<OpenTabState> tabs)
+    private async Task<IStudioDocument?> RestoreTabsAsync(StudioSession current, IReadOnlyList<OpenTabState> tabs, ProjectLoad? load = null)
     {
         IStudioDocument? first = null, active = null;
         restoringTabs = true;
         try
         {
+            int n = 0;
             foreach (OpenTabState tab in tabs.ToList())
             {
+                load?.Reach(Startup.LoadStep.Tabs, ++n, tabs.Count);
                 string full;
                 try
                 {

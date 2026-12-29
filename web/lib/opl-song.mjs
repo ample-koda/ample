@@ -20,6 +20,15 @@ function writtenOf(lines, header, sections) {
   return written;
 }
 
+/** The options and the sound of the opl block 'fx' of a song, as the build reads them (the defaults of the template, what the block writes, its sections). */
+export function oplBlockOf(song, template = null, files = {}) {
+  const lines = song.split(/\r?\n/), header = lines.findIndex((l) => /^opl fx\b.*\{/.test(l));
+  if (header < 0) throw new Error('the song has no opl block fx');
+  const spec = template ?? templateHere(), sections = blockSections(lines, header);
+  const params = { ...Object.fromEntries(spec.parameters.map((p) => [p.name, String(p.default ?? '')])), ...writtenOf(lines, header, sections) };
+  return { params, sound: oplSoundOf('fx', params, sections, spec.sections, files) };
+}
+
 /** Renders the opl block 'fx' of a song (bars from bar 1): { sampleRate, channels: [left, right] }, -1..1 in steps of 16 bits. files: the bytes a block names. */
 export async function renderSongOpl(song, template = null, rate = 44100, bars = 1, files = {}) {
   const lines = song.split(/\r?\n/), header = lines.findIndex((l) => /^opl fx\b.*\{/.test(l));

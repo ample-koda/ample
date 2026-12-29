@@ -2,6 +2,7 @@
 // it, from bar 1 to the end of the range (the voices, the treble filter and the LFO carry their state, so the build's take from bar 1 is cut to the range),
 // in a worker. The waves (MdaEPianoWaves.bin, 845 KB) come once per page from GET /api/epiano/waves (twin-data.mjs: fixed route, size cap, SHA-256).
 // @ample:mda-epiano
+import { instrumentFloatOut } from './instrument-float.mjs';
 import { knobsOfText, EPianoEngine, gainFactor, toInt16, setWaves } from './mda-epiano-core.mjs';
 import { synthOneVoices } from './synth-one.mjs';
 import { loadTwinData, renderFramesFromBarOne } from './twin-data.mjs';
@@ -42,6 +43,8 @@ export function renderEPianoRange(job) {
   const left = new Float32Array(total), right = new Float32Array(total);
   engine.render(left, right, total);
   const gain = gainFactor(read('gain'));
+  // ample 3 (job.float): the floats of the take, nothing clipped or rounded (InstrumentFloat)
+  if (job.float === true) return { sampleRate: rate, channels: instrumentFloatOut(left.subarray(from, from + length), right.subarray(from, from + length), gain) };
   const cut = (channel) => Float32Array.from(toInt16(channel.subarray(from, from + length), gain), (v) => v / 32768);
   return { sampleRate: rate, channels: [cut(left), cut(right)] };
 }

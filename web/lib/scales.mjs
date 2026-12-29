@@ -42,6 +42,15 @@ export function parseScale(text) {
   return { root, scaleId: m[2] };
 }
 
+/** The scale of a song: that of the chosen clip, else the one every clip with a scale has; null when there is none or when they differ. clips: [{ id, scale (the text) }]. */
+export function songScale(clips, chosen) {
+  const found = clips.map((clip) => ({ id: clip.id, scale: parseScale(clip.scale) })).filter((clip) => clip.scale);
+  const own = found.find((clip) => clip.id === chosen);
+  if (own) return own.scale;
+  const first = found[0]?.scale ?? null;
+  return found.every((clip) => clip.scale.root === first.root && clip.scale.scaleId === first.scaleId) ? first : null;
+}
+
 /** The set of pitch classes (0-11) that belong to a scale, given its root and id. Returns null for no scale (nothing dimmed/glowed). */
 export function scaleSet(scale) {
   if (!scale) return null;

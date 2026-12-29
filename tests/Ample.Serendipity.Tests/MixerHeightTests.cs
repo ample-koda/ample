@@ -31,6 +31,20 @@ public sealed class MixerHeightTests : IDisposable
 
     private static readonly int[] Counts = [3, 20];
 
+    [Fact]
+    public void Strips_of_one_instrument_have_names_that_tell_them_apart() => WpfThread.Run(() =>
+    {
+        const string song = "composition \"t\" { ample 4  tempo 120  master-seed 1 }\n\nsynth lead {\n}\nsynth bass {\n}\nreverb space {\n  from lead.audio -> audio\n}\n"
+            + "reverb hall {\n  from bass.audio -> audio\n}\nsequencer sq at 1 for 2 {\n  lanes lane1=low lane2=high\n}\n"
+            + "mixer mix {\n  from lead.audio -> audio1\n  from space.audio -> audio2\n  from hall.audio -> audio3\n"
+            + "  from sq.lane1 -> audio4\n  from sq.lane2 -> audio5\n}\nmaster out {\n  from mix.audio -> audio\n}\n";
+        Ample.Language.SpecData spec = Ample.Docs.SpecRoot.At(global::Ample.Testing.RepoRoot.Folder).LoadSpecData();
+        MixerView view = new() { Spec = spec };
+        view.Show(Ample.Language.Parser.Parse(song, spec));
+        Assert.Equal(["lead", "space", "bass", "sq lane1", "sq lane2"], view.StripLabels.Take(5));
+        Assert.Equal(["lead", "lead", "bass", "sq", "sq"], view.StripPlaces.Take(5).Select(s => s.Title));   // the name that finds it stays that of the instrument
+    });
+
     public static TheoryData<double> Heights => [0, 1, 12, 90, 128, 155, 156, 195, 196, 400];
 
     [Theory]
@@ -119,6 +133,25 @@ public sealed class MixerHeightTests : IDisposable
     });
 
     [Theory]
+    [InlineData(100)]
+    [InlineData(512)]
+    public void A_mixer_with_many_inputs_draws_every_strip_and_does_not_break(int count) => WpfThread.Run(() =>
+    {
+        List<string> names = [.. Enumerable.Range(1, count).Select(i => "part" + i)];
+        string song = "composition \"many\" { ample 4  tempo 120  master-seed 1 }\n\nmidi-clip riff at 1 for 4 {\n  notes \"1:0:1:60:100\"\n}\n\n"
+            + string.Concat(names.Select(n => $"synth {n} {{\n  from riff.notes -> notes\n}}\n\n"))
+            + $"mixer mix {{\n  inputs {count}\n" + string.Concat(names.Select((f, i) => $"  from {f}.audio -> audio{i + 1}\n")) + "}\n\nmaster out {\n  from mix.audio -> audio\n}\n";
+        MixerView mixer = new() { Spec = Spec };
+        mixer.Show(Ample.Language.Parser.Parse(song, Spec));
+        mixer.SetMasterLevel(0.5f);
+        Place(mixer, 1900, 400);
+        new RenderTargetBitmap(1900, 400, 96, 96, PixelFormats.Pbgra32).Render(mixer);
+        // a strip for every input, or one for its group when there are many (ManyLinesViewTests draws them all open)
+        int inputs = mixer.LanesInView.Count + mixer.FoldStrips.Sum(f => f.Inputs);
+        Assert.True(inputs == count, $"{inputs} inputs have a place, of {count}");
+    });
+
+    [Theory]
     [InlineData("start", 1280, LanesAt820)]
     [InlineData("start", 1366, LanesAt768)]
     [InlineData("3", 1280, LanesAt820)]
@@ -158,7 +191,9 @@ public sealed class MixerHeightTests : IDisposable
 
                 SongRackView rack = Find<SongRackView>(doc).Single();
                 ScrollViewer around = Up<ScrollViewer>(rack);
-                Assert.True(around.ViewportHeight >= (5 * SongRackView.RowHeight) - 0.5, $"the rack shows {around.ViewportHeight} px");
+                // on the smallest screen a song with more mixers gives one row of the rack to the choice of the mixer, so that the strips stay whole
+                int rows = mixer.HasChoice && height < LanesAt820 ? 4 : 5;
+                Assert.True(around.ViewportHeight >= (rows * SongRackView.RowHeight) - 0.5, $"the rack shows {around.ViewportHeight} px");
                 double part = around.ViewportHeight % SongRackView.RowHeight;
                 Assert.True(part < 1.5 || part > SongRackView.RowHeight - 0.5, $"a row of the rack is cut off at {part} px");
                 Assert.True(Find<PlaylistView>(doc).Single().ActualHeight >= 40 + (2 * 22) + (3 * 36) - 0.5, "the playlist shows fewer than three lines");

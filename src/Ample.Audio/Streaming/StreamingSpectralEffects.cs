@@ -85,14 +85,14 @@ public static partial class StreamingEffects
     public const int MaxConvolutionBlock = 32768;
 
     /// <summary>
-    /// The second sound input of a block type that has one (W5): it runs beside the chain at the same take frames as a key does (the compressor's key, the
+    /// The second sound input of a block type that has one (W5): it runs beside the chain at the same take frames as a key does (the key of a compressor, a gate, a limiter or a plugin, the
     /// vocoder's voice, the crossfade's b); the other sound input is the chain. Null for every other type.
     /// </summary>
     /// <param name="blockType">The block type.</param>
     /// <returns>The engine's name of the second input, or null.</returns>
     public static string? SecondInput(string blockType) => blockType switch
     {
-        "compressor" => "key",
+        "compressor" or "gate" or "limiter" or "plugin-effect" => "key",
         "vocoder" => "modulator",
         "talkbox" => "modulator",
         "crossfade" => "b",
@@ -511,6 +511,7 @@ public static partial class StreamingEffects
         // the first frame at or after a frame that is on a bar line of the song (at once when the device runs at another rate)
         private long NextLine(long frame)
         {
+            if (timing is { Song: { } clock }) return NextBarLine(clock, timing, frame);
             if (timing is null || timing.SamplesPerBar <= 0 || timing.DeviceRate != timing.SongRate) return frame;
             long song = timing.SongSample(frame);
             return frame + ((timing.SamplesPerBar - (song % timing.SamplesPerBar)) % timing.SamplesPerBar);

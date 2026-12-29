@@ -8,6 +8,7 @@ import { ScalaScale, TuningTable } from './foundations/tuning-table.mjs';
 import { voiceLifecycleOnDuplicate, voiceLifecycleOnNewNote, voiceLifecycleSteal } from './foundations/voice-lifecycle.mjs';
 import { ModelLimits, TrackerLimitsK, trackerLimits } from './model/limits.mjs';
 import { moduleFactsContentHash } from './model/module.mjs';
+import { TrackerOutsideSamples } from './playing/outside-samples.mjs';
 import { trackerDependenciesPlugins, trackerDependenciesSamples, trackerDependenciesWithSample } from './playing/dependencies.mjs';
 import { trackerTimelineRows } from './playing/plan.mjs';
 import { pluginStatesOf, pluginStatesWith } from './playing/plugin-states.mjs';
@@ -36,6 +37,8 @@ export const trackerDependencies = Object.freeze({
   plugins: trackerDependenciesPlugins,
   // The module with the WAV file of an outside sample in it: (module, sample, a Uint8Array or { wav, sha256 }).
   withSample: trackerDependenciesWithSample,
+  // The same for all outside samples of a module, under one limit: { module, put(sample, name, bytes) }.
+  outside: (module, most) => new TrackerOutsideSamples(module, most),
 });
 
 export const trackerPluginState = Object.freeze({

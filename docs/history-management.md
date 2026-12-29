@@ -161,7 +161,7 @@ saved. The tab of a file that the branch does not have closes, and the status li
 
 **One dialog for every dangerous act**, also for removing old backups and restoring a backup into this project:
 - It lists what will change and what it says about a backup, with the age of the last one.
-- *Make a backup now* is there when a backup folder was chosen on this computer (**Tools > Backups**).
+- *Make a backup now* is there when a backup folder was chosen on this computer (**Project > Backups**).
 - *Do it* stays off until the text is typed exactly and a reason is given. AMPLE never fills these in. The reason is kept in AMPLE Redux.
 - If the project changed since the dialog showed it, the act is refused, the new list is shown and must be accepted again.
 - When the project asks for an automatic backup before dangerous acts, it is made first and a backup that fails stops the act. It only goes into the folder you
@@ -246,7 +246,7 @@ takes of your builds in the same file.
 3. *Preferences*: a checkpoint on Save all (on), a backup folder (may stay empty), and whether projects you make from now on start with it (off).
 4. *Summary*, and **Turn on**. When something fails the reason is shown and it stays off. Closing the window while it works stops the work first.
 
-The preferences are also in **Tools > Project settings**, with the button to turn it off. Turning it off keeps the history; when you turn it on again you go on from there.
+The preferences are also in **Project > Project settings**, with the button to turn it off. Turning it off keeps the history; when you turn it on again you go on from there.
 
 **Where the choice is kept.** In the project itself, in `.ample/source-control.json` next to the history, as `.git` does it. When you move or copy the folder, on or off
 goes along. A project where nobody turned it on is off, also one with a history.

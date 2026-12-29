@@ -63,21 +63,19 @@ public sealed class PluginLiveParamTests
     }
 
     [Fact]
-    public async Task A_full_queue_drops_and_counts_and_the_twin_goes_on()
+    public async Task The_last_value_of_a_knob_reaches_the_plugin_when_the_queue_is_full()
     {
         using FakePluginBlocks fake = new(gated: true);
         int[] opened = [0];
         using PluginLiveInstrument twin = Make(fake, opened);
         Assert.True(await fake.NextAskedAsync());   // the pump is held inside block 1: nothing drains the queue
-        int accepted = 0;
-        for (int i = 0; i < 300; i++)
-        {
-            if (twin.SetParam("k", i)) accepted++;
-        }
-
-        Assert.Equal(256, accepted);
-        Assert.Equal(44, twin.Changes.Dropped);
-        Assert.False(twin.Failed);
+        for (int i = 0; i < 300; i++) Assert.True(twin.SetParam("k", i));
+        Assert.Equal(43, twin.Changes.Dropped);   // 256 in the queue, one behind it
         fake.Let(100);
+        Assert.True(await fake.NextAskedAsync());
+        Assert.True(SpinWait.SpinUntil(() => twin.Changes.IsEmpty, TimeSpan.FromSeconds(20)));
+        Assert.True(SpinWait.SpinUntil(() => fake.Calls.Any(c => Params(c.Events).Count > 0), TimeSpan.FromSeconds(20)));
+        Assert.Equal(("k", 299.0, 0), Params(fake.Calls.First(c => Params(c.Events).Count > 0).Events)[^1]);
+        Assert.False(twin.Failed);
     }
 }

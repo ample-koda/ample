@@ -367,7 +367,9 @@ public static partial class Edits
     }
 
     // words that came with Nectar and whose default says what a block does without them: a new block is as short as it was
-    private static bool SaysNothing(string type, string name) => (type != "tracker" && name == ClipPlaces.Parameter) || name is TiedBends.Parameter or LoopCount.Parameter
+    private static bool SaysNothing(string type, string name) => (type != "tracker" && name == ClipPlaces.Parameter) || name is TiedBends.Parameter or LoopCount.Parameter or HelperBars.Parameter
+        || name is FileStart.Parameter or EchoRing.Parameter or TailBars.Parameter
+        || SoundWords.IsLine(type, name)
         || (type == "sequencer" && name == SequencerSwing.Word)   // a tracker has no swing
         || (type == "shift" && name == PlacedClips.Mark);
 
@@ -655,6 +657,7 @@ public static partial class Edits
             return EditResult.Refuse("Unknown block type.");
         }
 
+        td = BlockTemplates.Wider(td, dst, PortNames.LaneOf(input) + 1)!;   // audio17 and up of a mixer or bus
         PortSpec? o = PortNames.Find(ts.Outputs, output, true);
         PortSpec? i = PortNames.Find(td.Inputs, input, false) ?? td.ControlInputs.FirstOrDefault(c => c.Name == input);   // a control also connects to a parameter that can be automated
         if (o is null)
@@ -932,7 +935,7 @@ public static partial class Edits
     public static EditResult BakeDynamicHelpers(AmpleDocument doc, DateTime at, string? block = null)
     {
         if (block is not null && Find(doc, block) is null) return EditResult.Refuse($"There is no block named \"{block}\".");
-        NotePipeline.Context context = new() { Tempo = (doc.Project?.Tempo ?? 120).ToString(System.Globalization.CultureInfo.InvariantCulture), BeatsPerBar = (decimal)(doc.Project?.BeatsPerBar ?? 4.0), Helpers = doc.HelperTable, Limits = LangLimits.From(doc.Settings), Clock = () => at, Capabilities = doc.CapabilityPolicy, MasterSeed = doc.Project?.MasterSeed ?? 0 };
+        NotePipeline.Context context = BakeContext(doc, at, null, false);
         List<TextEdit> edits = [];
         List<string> left = [];
         int helpers = 0, sites = 0;
@@ -956,7 +959,7 @@ public static partial class Edits
             {
                 bool notes = b.Type == "midi-clip" && p.Name == "notes" && !p.Value.TrimStart().StartsWith('"') && !p.Value.TrimStart().StartsWith('{');
                 if (!notes && !NotePipeline.IsPropertyExpression(p.Value)) continue;
-                (IReadOnlyList<NotePipeline.BakeSite> found, IReadOnlyList<string> notBaked) = NotePipeline.BakeSitesIn(p.Value, context, block is not null);
+                (IReadOnlyList<NotePipeline.BakeSite> found, IReadOnlyList<string> notBaked) = NotePipeline.BakeSitesIn(p.Value, BakeContext(doc, at, b, notes), block is not null);
                 left.AddRange(notBaked.Select(x => b.Name + ": " + x));
                 foreach (NotePipeline.BakeSite site in found)
                 {
@@ -972,6 +975,26 @@ public static partial class Edits
         if (edits.Count == 0) return EditResult.Refuse(left.Count > 0 ? "Nothing here can be baked as a single value: " + string.Join(", ", left.Distinct()) + " give notes or read other blocks (bake their notes in Jam instead)." : "There is nothing that reads the clock and can be baked (a helper that reads osRandom() cannot be baked: its value is not repeatable).");
         string summary = $"{helpers} helper(s) and {sites} place(s) baked" + (left.Count > 0 ? "; still dynamic: " + string.Join(", ", left.Distinct()) : string.Empty);
         return new EditResult(edits, null) { Summary = summary };
+    }
+
+    // a value is baked as the build works it out: the notes of a clip in the bars of that clip (HelperBars), a helper as the version of the song reads it, a property with 4 beats a bar
+    private static NotePipeline.Context BakeContext(AmpleDocument doc, DateTime at, BlockNode? block, bool notes)
+    {
+        int version = AmpleVersions.Of(doc);
+        ClipBars? bars = notes && block is not null ? ClipBars.Of(doc.Project, block) : null;
+        return new NotePipeline.Context
+        {
+            Tempo = (doc.Project?.Tempo ?? 120).ToString(System.Globalization.CultureInfo.InvariantCulture),
+            BeatsPerBar = (decimal)(doc.Project?.BeatsPerBar ?? 4.0),
+            Bars = bars is { Same: false } ? bars : null,
+            AmpleVersion = version,
+            HelperBarsInMeter = block is null ? version >= AmpleVersions.HelperBarsMeterFrom : notes && HelperBars.InMeter(block, version),
+            Helpers = doc.HelperTable,
+            Limits = LangLimits.From(doc.Settings),
+            Clock = () => at,
+            Capabilities = doc.CapabilityPolicy,
+            MasterSeed = doc.Project?.MasterSeed ?? 0,
+        };
     }
 
     private static (int Line, int Col)? Locate(AmpleDocument doc, Parameter p, bool notes, int offset)
@@ -1017,7 +1040,9 @@ public static partial class Edits
         }
 
         if (close < 0) return EditResult.Refuse("The call goes over several lines: put it on one line to bake it here.");
-        NotePipeline.Context context = new() { Tempo = (doc.Project?.Tempo ?? 120).ToString(System.Globalization.CultureInfo.InvariantCulture), BeatsPerBar = (decimal)(doc.Project?.BeatsPerBar ?? 4.0), Helpers = doc.HelperTable, Limits = LangLimits.From(doc.Settings), Clock = () => at, Capabilities = doc.CapabilityPolicy, MasterSeed = doc.Project?.MasterSeed ?? 0 };
+        BlockNode? inside = doc.Blocks.LastOrDefault(b => !b.Skipped && b.Line < line && line - 1 <= b.CloseLine);
+        bool ofNotes = inside?.Parameters.LastOrDefault(p => p.Line < line) is { Name: "notes" };
+        NotePipeline.Context context = BakeContext(doc, at, inside, ofNotes);
         string callText = code[(call.Col - 1)..(close + 1)];
         IReadOnlyList<(string Name, string Value)> values = NotePipeline.ValuesOf(context, [callText]);
         if (values.Count == 0) return EditResult.Refuse("The call could not be evaluated here: it gives notes, or its arguments read other blocks (bake the notes in Jam instead).");
@@ -1103,10 +1128,13 @@ public static partial class Edits
             }
 
             string[] words = [.. System.Text.RegularExpressions.Regex.Matches(trimmed, "\"(?:[^\"\\\\]|\\\\.)*\"|\\S+").Select(m => m.Value)];
-            // The words of a line that are block names: member/pin/size/line have one (the second word), order has all after the first.
-            int last = words.Length == 2 && words[0] is "member" or "pin" || words.Length == 3 && words[0] is "size" or "line" ? 1 : words.Length >= 2 && words[0] == "order" ? words.Length - 1 : 0;
-            int from = 0;
-            for (int k = 1; k <= last; k++)
+            // The words of a line that are block names: member/pin/size/line/color have one (the second word), on has the third, order has all after the first.
+            bool second = words.Length == 2 && words[0] is "member" or "pin" || words.Length == 3 && words[0] is "size" or "line" || words.Length == 4 && words[0] == "color";
+            int last = second ? 1 : words.Length >= 2 && words[0] == "order" ? words.Length - 1 : 0;
+            int first = 1;
+            if (words.Length is 3 or 4 && words[0] == "on") first = last = 2;
+            int from = first == 2 ? raw.IndexOf(words[0], StringComparison.Ordinal) + words[0].Length + 1 + words[1].Length : 0;
+            for (int k = first; k <= last; k++)
             {
                 if (Parser.Unquote(words[k]) != oldName)
                 {
@@ -1190,18 +1218,19 @@ public static partial class Edits
     private static bool DependsOn(AmpleDocument doc, string block, string candidate)
     {
         HashSet<string> seen = [];
-        bool Walk(string name)
+        Stack<string> pending = new([block]);
+        while (pending.Count > 0)
         {
-            if (!seen.Add(name))
+            string name = pending.Pop();
+            if (!seen.Add(name) || Find(doc, name) is not { } b) continue;
+            foreach (FromLine from in b.Froms)
             {
-                return false;
+                if (from.Block == candidate) return true;
+                pending.Push(from.Block);
             }
-
-            BlockNode? b = Find(doc, name);
-            return b is not null && b.Froms.Any(f => f.Block == candidate || Walk(f.Block));
         }
 
-        return Walk(block);
+        return false;
     }
 
     private static TextEdit InsertLineAfter(AmpleDocument doc, int zeroBasedLine, string text) =>

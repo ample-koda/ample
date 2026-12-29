@@ -5,7 +5,7 @@ import { api } from '../../api.js';
 import { S, applyText, flat } from '../../store.js';
 import { placesOfBlock } from '../../song-time.js';
 import { ask, el, toast } from '../../ui.js';
-import { DRUM_VOICE_PRESETS, drumPattern, drumVoiceOf, renderDrumVoice } from '../../../lib/drum-voice.mjs';
+import { cutoffText, DRUM_VOICE_PRESETS, drumPattern, drumVoiceOf, renderDrumVoice } from '../../../lib/drum-voice.mjs';
 import { blockVoices, defaultPath, drumVoiceActions, embedVoices, extractVoices, isPath } from '../../../lib/drum-voice-file.mjs';
 import { explicitKey, seededStep } from '../../../lib/note-random.mjs';
 import { fft } from '../../../lib/voice-oscillators.mjs';
@@ -125,7 +125,7 @@ function voiceCard(context, voice, refresh) {
     'pitch-decay': `${spec.pitchDecayMs} ms`, 'tone-decay': `${spec.toneDecayMs} ms`, 'noise-decay': `${spec.noiseDecayMs} ms`, cutoff: `${spec.noiseCutoff} Hz`,
     decay: `${spec.decayMs} ms`, drive: `${spec.drive} %`, level: `${spec.levelDb} dB`,
   };
-  const voiceContext = { ...context, definitions: [], commit: (option, value) => commit(option, value) };
+  const voiceContext = { ...context, definitions: [], commit: (option, value) => commit(option, option === 'cutoff' ? cutoffText(spec, value) : value) };
   card.append(el('div', { className: 'studio-eq-controls' }, [
     off(control(voiceContext, shown, 'pitch-decay', 'Pitch fall', 1, 2000, 'ms', 'log'), spec.toneLevel),
     off(control(voiceContext, shown, 'tone-decay', 'Tone decay', 5, 4000, 'ms', 'log'), spec.toneLevel),
@@ -147,7 +147,8 @@ function randomize(context, voices, seed) {
     [['pitch-decay', spec.pitchDecayMs, 'ms'], ['tone-decay', spec.toneDecayMs, 'ms'], ['noise-decay', spec.noiseDecayMs, 'ms'], ['decay', spec.decayMs, 'ms'], ['cutoff', spec.noiseCutoff, 'Hz']]
       .forEach(([option, value, unit], i) => {
         const factor = 1 + (seededStep(key, 'drum-voice.randomize', v * 16 + i, 2001) - 1000) / 10000;
-        changes.push({ name: `voice.${voice.label}.${option}`, value: `${Math.round(value * factor * 10) / 10} ${unit}` });
+        const text = `${Math.round(value * factor * 10) / 10} ${unit}`;
+        changes.push({ name: `voice.${voice.label}.${option}`, value: option === 'cutoff' ? cutoffText(spec, text) : text });
       });
   });
   return context.commitMany ? context.commitMany(changes) : Promise.all(changes.map((c) => context.commit(c.name, c.value)));

@@ -62,7 +62,7 @@ internal sealed record KeptPart(
     public TakenSound? Sound { get; init; }
 
     /// <summary>Gets what it was played on, for a person.</summary>
-    public string? PlayedOn => Sound?.Block ?? Sound?.Name ?? Block;
+    public string? PlayedOn => Sound?.Block is { } played ? (Sound.SetSong is { } set ? $"{played} of {System.IO.Path.GetFileNameWithoutExtension(set)}" : played) : Sound?.Name ?? Block;
 }
 
 /// <summary>The choices after a recording: the layer, the bars, the quantize. Pure.</summary>

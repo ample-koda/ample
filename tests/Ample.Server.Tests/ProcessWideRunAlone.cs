@@ -14,3 +14,7 @@ public sealed class RunAlone1Definition;
 /// <summary>The tests that write the search API keys.</summary>
 [CollectionDefinition("Search key env", DisableParallelization = true)]
 public sealed class RunAlone2Definition;
+
+/// <summary>The tests that put a plugin host in place for the whole process.</summary>
+[CollectionDefinition("Plugin host", DisableParallelization = true)]
+public sealed class RunAlone3Definition;

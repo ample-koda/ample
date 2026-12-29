@@ -1,0 +1,21 @@
+composition "Old song free-phase a3" { ample 3  takes 16  tempo 120  master-seed 2515 }
+
+# A synth with a free LFO on its filter, in a clip that begins in bar 4 (FreePhase).
+
+midi-clip tune at 4 for 4 {
+  notes 1:0:4:45:100 2:0:4:52:100 3:0:4:57:100 4:0:4:52:100
+}
+
+synth lead {
+  math exact
+  osc 1 { wave saw }
+  filter 1 { type lowpass  cutoff 700 Hz }
+  lfo 1 { shape sine  rate 0.4 Hz  retrigger free }
+  mod 1 { from lfo1  to filter1.cutoff  amount 60 % }
+  from tune.notes -> notes
+}
+
+master master {
+  tail off
+  from lead.audio -> audio
+}

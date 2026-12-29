@@ -3,7 +3,7 @@
 The grammar below is the same text as `../../spec/grammar.ebnf` (a test compares them). It describes the **structure**; the meaning of block types, parameters and ports comes from the template data ([05](05-blocks-and-templates.md)).
 
 ```ebnf
-(* AMPLE source grammar, spec version 1.1 (provisional). One statement per line; blocks span lines.
+(* AMPLE source grammar, spec version 4.0 (provisional). One statement per line; blocks span lines.
    Notation: ISO-style EBNF; "..." terminals; [ ] optional; { } repetition; ( | ) choice; (* *) comment.
    The prose in docs/language/03-syntax.md contains the same grammar; validate-spec checks they are equal. *)
 
@@ -32,13 +32,18 @@ rule-code   = "L" , digit , digit , digit ;
 layout      = "layout" , name , integer , integer , eol ;
 
 view        = "view" , "{" , eol , { view-line } , "}" , eol ;   (* what the editors remember besides the sound; the song does not depend on it *)
-view-line   = blank | comment | view-group | view-size | view-pin | view-section | view-line-name | view-order ;
+view-line   = blank | comment | view-group | view-size | view-pin | view-section | view-marker | view-line-name | view-order
+            | view-track | view-place | view-colour ;
 view-group  = "group" , name , "{" , eol , { blank | comment | identifier , value-text , eol } , "}" , eol ;   (* title, member, x, y, label and other fields of the group *)
 view-size   = "size" , name , number , eol ;
 view-pin    = "pin" , name , eol ;
 view-section = "section" , string , "at" , integer , "for" , integer , eol ;   (* bars 1 to 256, no two overlap *)
+view-marker = "marker" , string , "at" , integer , eol ;   (* bar 1 to 99999 *)
 view-line-name = "line" , name , string , eol ;   (* a name for the line that holds this block *)
 view-order  = "order" , name , { name } , eol ;   (* the order of the lines, by one block of each *)
+view-track  = "track" , integer , string , eol ;   (* the name of a free track of the Playlist, 1 to 500 *)
+view-place  = "on" , integer , name , [ number ] , eol ;   (* the track of the clip of this block that starts at this bar; without a bar all its other clips *)
+view-colour = "color" , name , name , value-text , eol ;   (* the colour of a voice of a drums block: block, voice, a colour of tint *)
 
 use         = "use" , module-ref , "as" , name , "{" , eol , { use-line } , "}" , eol ;
 module-ref  = ( identifier , { "/" , identifier } | string ) , [ "@" , version ] ;
@@ -208,7 +213,7 @@ audio-stage   = identifier , { "." , identifier } , [ "@" , version ] , "(" , [ 
 | lint | `lint { L004 error  L005 info }` | only entries that differ from the default; levels `off info warning error` |
 | settings | `settings { acestep.synthModel sft  acestep.vocalIsolation ace }` | plugin settings of this song, pairs of `plugin.name` and a value (text with spaces in quotes); part of the plan of the blocks of that plugin, so changing one makes a new take; at most one line; malformed is `AMP1112`. Project-level settings are only the starting point for new songs |
 | layout | `layout "name" 280 20` | node editor position; no meaning for the sound |
-| view | `view {` … `}` at the end of the song | what the editors remember besides the sound: `group` (title, members, place), `size`, `pin`, `section "Drop" at 33 for 32` (a named stretch of bars, 1 to 256, no overlap), `line kick "Kick stack"` (a name for the line that holds the block) and `order kick snare` (the order of the lines). The song does not depend on it: it changes no plan, take or sound. Error AMP1114 for any other line; AMP1121 to AMP1123 for sections. Since spec 1.1 |
+| view | `view {` … `}` at the end of the song | what the editors remember besides the sound: `group` (title, members, place), `size`, `pin`, `section "Drop" at 33 for 32` (a named stretch of bars, 1 to 256, no overlap), `line kick "Kick stack"` (a name for the line that holds the block) and `order kick snare` (the order of the lines); since ample 4 also `track 2 "Ideas"` (the name of a free track of the Playlist, 1 to 500), `on 2 bass 5` (the clip of `bass` that starts at bar 5 lies on track 2; without a bar all clips of the block that have no line of their own), `color beat kick lightcoral` (the colour of a voice of a drums block, one of the names of `tint`) and `marker "Drop" at 33` (the name of a bar on the ruler of the Playlist, 1 to 99999). The song does not depend on it: it changes no plan, take or sound. Error AMP1114 for any other line; AMP1121 to AMP1123 for sections. Since spec 1.1 |
 | block | `type name [pinned@version] [at ...] [flags] [freeze ...] {` ... `}` | see below |
 | comment | `# text` | `# ample-ignore L001` silences rules for the next block |
 
@@ -223,7 +228,7 @@ drums beats at 1 for 8 as intro, 9 for 8 as outro lock {
 ```
 - **Header order is fixed:** type, name, `pinned@version` (only for a pinned block), placement, flags, freeze. A block that is not pinned follows the definition of its type; whether it is dynamic (`live`) comes from that definition too.
 - **Pinned:** `piano keys pinned@2.1 at 1 for 8 {` keeps that version of the block: the same major (the same sound), at least that minor. Block versions are `major.minor` only.
-- **Placement:** `at <bar> for <bars> [as <name>]`, several separated by commas. Parts of one block may not overlap (lint L004).
+- **Placement:** `at <bar> for <bars> [as <name>]`, several separated by commas. Parts of one block may not overlap (lint L004), except two parts of an `import-audio` with `placements restart`: a crossfade.
 - **Flags:** `bake` (the take is stored and used), `lock` (the value is kept), `refresh` (always fetch again), `disabled` (the block produces no take). A connected block that requires a disabled block is implicitly disabled with the warning AMP5253; an unconnected disabled block is simply omitted. `lock` with `refresh` is contradictory (L003).
 - **Freeze:** `freeze seeds` or `freeze plan` ([06](06-seeds-and-determinism.md)).
 - **Body lines:** a **parameter** is `name value` (the value is the rest of the line, free text, validated by the template); a **from** line is `from <block>.<output> -> <input>`. A parameter name appears once per block.
@@ -355,6 +360,36 @@ The recovery corpus (`../../spec-tests/recovery/`) fixes the expected blocks and
   block that takes the new sound. A block that takes it may need the other block type; the build says so (`AMP5351`). `vst3-host fixed` gives a block of an older song the right host.
 - **`loop N` of a pipeline in ample 4:** a `midi-clip` whose notes are a pipeline plays them N times. Up to ample 3 a build played them N times N, as far as the clip was long (`loop 2` played four times).
   An older song keeps that. This is a **sound choice** too: migrating writes `loop-count ample-legacy-v0.3.1` into each such clip, or nothing for a clip that takes the new sound.
+- **Bars in a helper in ample 4:** `4bars` that a helper, a constant or a sum gives to the notes of a `midi-clip` (`shift(2 * 4bars)`) is four bars of the song's meter. In ample 3 such a bar had
+  four beats in every meter, while `shift(4bars)` written alone in the clip already used the meter. An older song keeps that. This is a **sound choice**: outside 4/4 migrating writes
+  `helper-bars ample-legacy-v0.3.2` into each clip whose notes a helper, a constant or a sum works out, or nothing for a clip that takes the new sound.
+  The same goes for the steps in a helper (`bars(2..=2)`, `repeat(2)`), for notes written or baked there and for the span of `Note()`.
+- **The offset of a sound file in ample 4:** `offset 1 s` in an `import-audio` block waits one second before the sound, for every file. In ample 3 a WAV of 24 bits or more (at 44.1 kHz, without `loop`)
+  lost its first second instead, and a block whose first written placement is not its earliest (`at 5 for 2, 1 for 2`) began further on in such a file. An older song keeps that. This is a **sound choice**:
+  migrating writes `file-start ample-legacy-v0.3.2` into each block where it can be heard, or nothing for a block that takes the new sound. A block with `placements restart` is right in every version.
+- **The end of an echo in ample 4:** a `delay`, `reverb`, `convolution` or `galactic` without a placement rings out after a short sound, until it is 60 dB down and at most 20 seconds. In ample 3 the build
+  stopped it at the last bar of the block that feeds it. An older song keeps that. This is a **sound choice**: migrating writes `ring-out ample-legacy-v0.3.2` into each block whose end can be heard, or
+  nothing for a block that takes the new sound. A block with `at/for` ends where its placement ends.
+- **Readings that are new in ample 4:** each of these is a **sound choice** with a word of its own. The word of the block decides, else the version of the song. An older song keeps its sound and its takes; migrating writes
+  `ample-legacy-v0.3.2` into each block where the difference can be heard, or nothing for a block that takes the new sound.
+  - `long-time exact` (`delay` with sections): the echo comes at the written `time`. Ample 3 played a time above 486.95 ms at once, without an echo.
+  - `open-length content` (`midi-clip`, `drums`, `send`): a block without a placement and without `bars` is as long as what it holds, at least 8 bars: its notes, its `song` line, or the whole song for a send behind a mixer or a
+    bus. Ample 3 stopped it after 8 bars; `AMP2293` says so where something is lost.
+  - `note-steps exact` (`midi-clip` with a pipeline): `repeat`, `shift` in bars and `bars(a..b)` count the bars of the song, also after a change of the meter, and every pass of `repeat` strikes a tied note again.
+  - `long-notes full` (`midi-clip` with a `melody`): a note sounds as long as it says, also over a bar line, at most to the end of the clip. Ample 3 stopped it at the bar line (`AMP2296`).
+  - `key-input used` (`gate` and `limiter` without sections): a connected `key` decides, as in a compressor. Ample 3 ignored it.
+  - `step-grid beat` (`chop`): every step starts on its own place on the beat. In ample 3 all steps had the length of the first in whole samples, so a long pattern drifted.
+  - `width-control follow` (`width` without sections): `width 90 + 70 * k.level` follows its control. Ample 3 played the first number.
+  - `bow-loop steady` (`modal`, model `modal`): every note dies out. In ample 3 some pitches with some geometries went on as a tone near 10 kHz.
+  - `high-notes held` (`physical`, flute presets `velvet` and `velvet-pure`): held notes above g5 keep their tone.
+  - `tone-level headroom` (`sequencer`): the built-in tones are 6 dB softer, so a note at velocity 127 stays below full scale.
+  - `last-notes ring` (`master` with its `tail`): an instrument without a placement that plays to the end of the song sounds on with its release. A drum pattern, a sequence, a tracker and a placed block stop at their end.
+  - `free-phase song` (`synth` and `sampler` with sections): a free LFO (`retrigger free`), oscillator or operator (`phase-mode free`) runs on the clock of the song, from bar 1, also with later tempos and meters, so a clip that begins in bar 4 meets it a few bars on and a range of the song has the phase of the whole. Ample 3 counted from the first bar of the block, so a clip in bar 4 sounded as one in bar 1.
+  - `clap-render offline` (`plugin-instrument` and `plugin-effect` with a CLAP plugin): a build tells the plugin that it renders, so it may take the time for a better sound. Ample 3 told it nothing.
+  - `sfz-keys control` (`sampler`, `drums`, `bass`, `piano`, `guitar` and `sequencer` with an `.sfz` file): `note_offset` and `octave_offset` in
+    the `<control>` of the file move its keys, and hold until a later `<control>` writes another value, as in sfizz. With `sfz-keys linuxsampler` a
+    new `<control>` begins without them, as in LinuxSampler. Ample 3 played the keys as they are written.
+- **Sections of a module:** the sections of a block in a module (`osc`, `amp`, `filter`) play when the module file says `ample 4`. An older module file plays without them, and `AMP2294` says which are left out.
 - **The bend of a note over a bar line in ample 4:** such a note is written as tied pieces with the same `;bend=`. From ample 4 that is one glide over the whole note; in ample 3
   every piece glided from its own pitch, so the pitch jumped back at the bar line. A piece with another bend starts its own glide in both. This is a **sound choice**: migrating
   writes `bends ample-legacy-v0.3.1` into a `midi-clip` or `sequencer` that may hold such a note, or nothing for a block that takes the new sound.
@@ -377,8 +412,10 @@ The recovery corpus (`../../spec-tests/recovery/`) fixes the expected blocks and
 - **Sampler and piano ties:** a sampler and a piano (built-in or a sample set) join the pieces of a note tied over a bar line in ample 2 (one strike); in ample 1 every piece strikes again, as in 0.1.32; the song's version decides it; migrating writes `ties restrike` only into a sampler or piano without `ties` that a note over a bar line can reach. A synth joins a tied piece that starts within two samples of the note's end in ample 2 (a note that starts off the beat holds), only on the exact sample in ample 1, and so does a tied slide (synth, sample set, gm, midi-render); migrating writes `ties ample-legacy-v0.1.32` into a synth, gm or midi-render that a note tied from after the first beat of its bar can reach (a note from the first beat ends exactly on the bar line), and `ties restrike` into a bass that a tie can reach (a sample-set bass with slides holds a tied note in ample 2). An arpeggiator takes a tied note as one held note in ample 2 (the run goes on over the bar line, every step is struck); in ample 1, and with `ties join`, the steps of a tied piece carry the tie, as in 0.1.32; migrating writes `ties join` into an arpeggiator that a tie can reach. A strum and a humanize leave the piece of a tied note with its note in ample 2 (the note is held); in ample 1, and with `ties restrike`, they move the piece like any other note, as in 0.1.32; migrating writes `ties restrike` into a strum or humanize that a tie can reach.
 - **Units:** a number takes the unit of its parameter or none (`-3` and `-3 dB`); a parameter without a unit takes the number alone. In ample 2 another unit is the error `AMP2113` (`pan 60 %`: write `pan 60`); in ample 1 it is the warning `AMP2099` and the unit is ignored. Migrating writes the number that was played (`pan 32`). A value that takes more than one kind of unit (a fade start in bars or seconds, a delay time in ms or a note value) reads a number without a unit in its first unit, with the warning `AMP2116` and a fix that writes it (`start 5 bars`). The import-audio `offset` also takes beats and its `crossfade` beats and bars (`offset 2 beats`, `crossfade 1 bar`).
 - **Text after a number:** in ample 2 a number is the whole value (`pan 20 30` is the error `AMP2114`); in ample 1 the rest is ignored (`AMP2115`). Options of sections follow the same unit and text rules. Migrating writes the number that was played.
-- **1.x ranges:** a compressor, chorus, gate or limiter without sections refuses a value outside its 1.x range in ample 2 (build error `AMP5351`); in ample 1 the value is cut to the nearest limit with the warning `AMP2021`, as in 0.1.32, and migrating writes that limit (`ratio 30` becomes `ratio 20`).
+- **Units in a curve:** a value of `lfo(...)` and `env(...)` takes dB or no unit; another unit (`%`, `Hz`, `ms`, `st`) is the build error `AMP5371`, and `ample check` gives `AMP2292` first. A point of `auto(...)` also takes the unit of its parameter (`mix auto(1:0 %, 5:25 %)`, `cutoff auto(1:400 Hz, 5:2 kHz)`), and the time of an envelope point takes `ms` or `s` (`points 0:0, 1s:0.3`).
+- **1.x ranges:** a compressor, chorus, gate or limiter without sections refuses a value outside its 1.x range in ample 2 (build error `AMP5351`; `ample check` gives `AMP2291` first); in ample 1 the value is cut to the nearest limit with the warning `AMP2021`, as in 0.1.32, and migrating writes that limit (`ratio 30` becomes `ratio 20`).
 - **Melody lengths:** a fraction after a melody note is a note value in ample 2 (`c4:1/8` is half a beat) and one beat in ample 1, as in 0.1.32; migrating writes `melody-lengths ample-legacy-v0.1.32` into a midi-clip whose melody has a fraction that is not one beat.
+- **Melody words:** in a midi-clip `melody`, a lone `|` is a bar line that takes no time from ample 4 (`AMP1159` when it is not on a bar line of the clip); in ample 3 and older it plays a rest of one beat (`AMP1160`, migrating writes `r`). Any other word that is not a note, a rest (`r`), a dynamics marker (`pp p mp mf f ff`, `<`, `>`) or a bar line is the error `AMP1158` from ample 4 and plays a rest of one beat before it (`AMP1160`).
 - **Drum self choke:** a voice that names itself in `choke` (`crash:crash`) is cut by its own next hit in ample 2; in ample 1 a kit (a folder, a set, a kit of voices) skipped that name and the sound of 0.1.32 cut it; migrating leaves the self name out of the choke of a kit (`crash:crash,hat` becomes `crash:hat`).
 - **Drum kit:** a drums block without `kit` (and without `set`) plays `ample-circuit` in ample 2 (info `AMP1127`) and the sound of 0.1.32 in ample 1; migrating writes `kit ample-legacy-v0.1.32` into such a block.
 - **Kit names:** `ample-circuit`, `808` and `909` without a name play `classic` cymbals in ample 1 and `modern` ones in ample 2; migrating writes the name (`kit 808` becomes `kit 808 classic`, also in `fallback` and `map`).
@@ -387,7 +424,7 @@ The recovery corpus (`../../spec-tests/recovery/`) fixes the expected blocks and
 ## Controls
 A **control** is a number over time that comes out of a block (`follow`, `curve`, `map`) and steers a parameter that can be automated (`volume` gain, `pan`, filter `cutoff`, the `mix` of the effects, compressor `threshold`, stretch `speed`, pitch `semitones`; the templates mark them with `"automatable": true`).
 
-- **Types.** `control` is the general one: a level from 0 to 1 that is scaled to the range of the parameter. `control<Hz>`, `control<dB>`, `control<%>`, `control<ms>`, `control<st>`, ... know their unit and only steer a parameter in that unit (`AMP2253`). A control never connects to audio or MIDI.
+- **Types.** `control` is the general one: a level from 0 to 1 that is scaled to the range of the parameter. A `curve` block writes that level in whole numbers from 0 to 1000 (`auto(1:0, 5:1000)`); in an expression and in `threshold` it counts from 0 to 1. `control<Hz>`, `control<dB>`, `control<%>`, `control<ms>`, `control<st>`, ... know their unit and only steer a parameter in that unit (`AMP2253`). A control never connects to audio or MIDI.
 - **Expression.** A parameter may read controls: `cutoff 600 Hz + 3000 * traffic.level`. Numbers (with a unit), `+ - *`, brackets and `block.output`. Everything is integer fixed point with three decimals, so a build is the same everywhere; a general control is a fraction (so `3000 * level` is 0 to 3000). Errors: `AMP2251` (not valid), `AMP2252` (not a control).
 - **Connection.** `from traffic.level -> cutoff` connects a control to the parameter named like the input. A parameter has one source: an expression and a connection together are `AMP2254`.
 - **Build.** The block that reads a control waits for the block that makes it (cycles are `AMP2010`). The control is a take of its own (`CTL1`: 1000 integer values per second from the first bar of its source); before the renderer runs, a parameter that reads a control is turned into the points of an automation curve, so every renderer follows it like `auto(...)`.
@@ -477,10 +514,11 @@ speech keep their own speed. A song without `at` is built exactly as before.
 
 What stands on one tempo, on purpose:
 
-- `tempo song` of a `tracker` and of an `import-amplet` starts at the tempo of the bar where the block begins. The `tracker` keeps that tempo; the `import-amplet` follows the later tempos.
+- `tempo song` of a `tracker` and of an `import-amplet` starts at the tempo of the bar where the block begins. Both follow the later tempos; with `placements restart` every placement of a `tracker` follows the tempos at its own place.
 - A rhythm that is written in steps (a drum grid, `rate 1/16 step`) divides every bar of its own meter: in a bar of 7/8 there are 14 sixteenths, in a bar of 4/4 there are 16.
-- While you listen in the Studio or in a browser, a song with later tempos plays what was built, so a changed value is heard after the build of its block. Only effects that ask no
-  tempo (an equalizer, a compressor) run live.
+- While you listen in the native Studio, instruments, trackers and effects follow the later tempos live, as the build does. An effect that moves or joins bars (`cut`, `trim`, `shift`,
+  `reverse`, `stretch`) and a block that reads a control play what was built. In a browser such a song plays what was built, and only effects that ask no tempo (an equalizer,
+  a compressor) run live there.
 
 In both editors the lane above the arrangement shows the entries as chips. Drag a chip to another bar, open it to change its line, press Delete to take it away, or click in an empty place
 for a new one. The tempo box beside it holds the tempo of the bar where the cursor is.

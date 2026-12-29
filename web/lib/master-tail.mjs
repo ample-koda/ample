@@ -38,7 +38,7 @@ export const barFrames = (sampleRate, tempo) => Math.floor((barBeats() * 60 * sa
 
 /** The song's bars as the preview counts them: the end of the last placement, else the largest bars value, else 8. */
 export const previewSongBars = (nodes) =>
-  Math.max(0, ...nodes.flatMap((node) => (node.parts?.length ? node.parts.map((part) => part.at + part.length - 1) : [Number(node.params?.bars) || 0]))) || 8;
+  Math.max(0, ...nodes.flatMap((node) => (node.parts?.length ? node.parts.map((part) => part.at + part.length - 1) : [Number(node.params?.bars) || node.openBars || 0]))) || 8;
 
 /**
  * Where the sound ends (MasterTail.End): the first sample at or after songEnd from which every channel stays quiet for TAIL_QUIET_SECONDS, never more than

@@ -55,6 +55,31 @@ public sealed class TrackerExportTests
         Assert.Contains("AMP7122", stale.Message, StringComparison.Ordinal);
     }
 
+    [Fact, Trait("Tracker", "I-04")]
+    public void An_accepted_list_of_losses_counts_for_the_song_it_was_made_of()
+    {
+        string root = Directory.CreateTempSubdirectory("ample-tracker-two-").FullName;
+        try
+        {
+            TrackerSongs.CopyTo(root);
+            File.WriteAllText(Path.Combine(root, "trackers", "both.ampletracker"), TrackerSongs.TwoThatLoseTheSame);
+            TrackerLoadResult read = TrackerFiles.TryLoadFile(BuildFiles.Of(root, null), "trackers/both.ampletracker", null, TrackerLimits.Default, CancellationToken.None);
+            TrackerLoaded loaded = read.Loaded ?? throw new InvalidOperationException(read.Message);
+            TrackerExportPlan first = TrackerExporter.Plan(loaded, "both", "mod", 1, CancellationToken.None);
+            TrackerExportPlan second = TrackerExporter.Plan(loaded, "both", "mod", 2, CancellationToken.None);
+            Assert.Equal(first.Losses.Select(l => l.What), second.Losses.Select(l => l.What));
+            AmpleException other = Assert.Throws<AmpleException>(() => TrackerExporter.Write(loaded, second, first.PlanId, 2, CancellationToken.None));
+            Assert.Contains("AMP7122", other.Message, StringComparison.Ordinal);
+            // the plan of one song with the number of the other
+            Assert.Throws<AmpleException>(() => TrackerExporter.Write(loaded, first, first.PlanId, 2, CancellationToken.None));
+            Assert.Single(TrackerExporter.Write(loaded, second, second.PlanId, 2, CancellationToken.None));
+        }
+        finally
+        {
+            Directory.Delete(root, true);
+        }
+    }
+
     [Fact, Trait("Tracker", "I-03")]
     public async Task The_text_of_a_module_goes_out_with_its_samples_and_reads_the_same()
     {

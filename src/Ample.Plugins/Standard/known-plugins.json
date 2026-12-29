@@ -1,0 +1,21 @@
+{
+  "plugins": [
+    {
+      "name": "Surge XT",
+      "match": ["*.surge-synth-team.surge-xt"],
+      "check": "auto",
+      "notice": "show",
+      "text": "Surge XT starts notes on a random phase and drifts. For the same take every build: Osc Retrigger on, Drift 0, Noise muted, one unison voice.",
+      "settings": [
+        { "name": "A Osc 1 Retrigger", "value": 1 },
+        { "name": "A Osc 2 Retrigger", "value": 1 },
+        { "name": "A Osc 3 Retrigger", "value": 1 },
+        { "name": "A Osc Drift", "value": 0 },
+        { "name": "A Noise Mute", "value": 1 },
+        { "name": "A Osc 1 Unison Voices", "value": 0 },
+        { "name": "A Osc 2 Unison Voices", "value": 0 },
+        { "name": "A Osc 3 Unison Voices", "value": 0 }
+      ]
+    }
+  ]
+}

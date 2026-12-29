@@ -76,6 +76,8 @@ A project can come from someone else, and its `storage.json` can name any folder
 - A folder on another computer (`\\server\share`) is not even looked at before you accept it: on Windows, looking signs you in there.
 - A system folder, the root of a drive, a private `.ample` folder and a path of another kind of computer (`D:\takes` on Linux) cannot be accepted; use another folder in its place. A whole network share (`\\server\takes`) can; the share of a whole drive (`\\server\C$`) cannot.
 - A link inside or outside the project is shown with the place it leads to, and that place follows the same rules. Your answer holds for that place: when the link leads somewhere else later, AMPLE asks again.
+- The project's own `.ample`, a folder in it (`.ample/data`, `.ample/takes`) or its database can be a link too. When it leads out of the project, AMPLE does not open the project before you accept it
+  (AMP5613): the Studio asks, and on the command line the message gives the line to run. Did you put the takes on another disk with a link of your own? Then accept it once. Otherwise remove the link.
 - A folder you set yourself (the Storage page, `ample storage move`, `settings --archive-path`, `roots --add`) counts as accepted. Changing another option never accepts what the project brought.
 - The answers are in `accepted-storage-folders.json` in the AMPLE user folder, per project folder. The project's own file does not change. A copy of the project in another folder asks again.
 - Change an answer on the Storage page (**Change…**), in the native Studio under Project storage (**Folders…**), or with `ample storage folders --accept <folder>`, `--replace <folder> --with <folder>` and `--in-project <folder>`; without an option it lists them.

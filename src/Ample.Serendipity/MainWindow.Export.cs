@@ -5,7 +5,7 @@ using Ample.Core.Abstractions;
 namespace Ample.Serendipity;
 
 /// <summary>
-/// H5: Build &gt; Export the song audio (Ctrl+R): builds the song, writes the audio to the exports folder
+/// H5: File &gt; Export &gt; Song audio (Ctrl+R): builds the song, writes the audio to the exports folder
 /// with a modal that shows progress and has a Stop that cancels, then shows the file in the Project panel.
 /// </summary>
 public partial class MainWindow
@@ -48,6 +48,7 @@ public partial class MainWindow
         if (ExportDialog.Ask(this, format, settings.Export.For(format)) is not { } options) return;
         settings.Export.Remember(format, options);
         if (!PictureRun) _ = settings.Save(StudioSettings.DefaultPath);
+        SaveSequenceTabs();
         song.FlushRedux();
         BuildTicket? ticket = builds.Start(BuildKind.Manual, song);
         if (ticket is null) return;
@@ -66,11 +67,10 @@ public partial class MainWindow
         Stream? audioStream = null;
         try
         {
-            BlockBuildStates states = song.BuildStates;
-            song.BuildStarted(text);
+            BlockBuildRun states = song.BuildStarted(text);
             BuildOutcome outcome;
             try { outcome = await Task.Run(() => current.BuildAsync(path, text, ticket.Token, states, run), ticket.Token); }
-            finally { song.BuildEnded(); }
+            finally { song.BuildEnded(states); }
             audioStream = outcome.Audio;
             if (audioStream is null) { Say(outcome.Message, ToastKind.Error); return; }
             // a float master exports its float mix (real 24 bit, 32 bit float, limiter and dither as chosen); otherwise the 16-bit master

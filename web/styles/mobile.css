@@ -99,7 +99,6 @@
   #zoomctl{gap:0;padding:2px}
   #hint{bottom:78px}
   #mini{bottom:118px}
-  #menu>div:not(.flyout),#menu .flyout>div{min-height:44px;display:flex;align-items:center}
   dialog button,.dlg-btns button,#dlg-btns button,#bbody button{min-height:44px;min-width:44px}
   .more-menu [role^="menuitem"],.nav-popup [role=menuitem]{min-height:44px}
   /* the volume popup, opened from the more menu, floats under the header */
@@ -184,7 +183,7 @@
 /* MUI07: the narrowest phones (360 px): with the longest play label ("Build and play") the status pill gives way first, then the label shrinks a little */
 @media (max-width:380px){
   #btn-projects{max-width:44px;font-size:10px}
-  .transport-combo>#btn-preview{max-width:106px;font-size:11.5px;padding-inline:3px}
+  .transport-combo>#btn-preview{max-width:106px;font-size:11px;padding-inline:1px}
   #bprog{min-width:0;flex-shrink:1;overflow:hidden}
 }
 
@@ -220,11 +219,14 @@
 /* arrangement on a phone: one tool row of icons, narrow lane labels. @ample:mobile-ui */
 @media (max-width:700px){
   #arr-ctl{gap:4px;flex-wrap:wrap}
-  #arr-ctl>button[data-icon]{font-size:0;width:40px;min-width:40px;padding:0}
+  /* the buttons share one row, then the tempo, then the transport */
+  #arr-ctl>button{flex:1 1 0;min-width:0;padding:0}
+  #arr-ctl>button[data-icon]{font-size:0;max-width:44px}
   #arr-ctl>button[data-icon]::before{content:attr(data-icon);font-size:18px;line-height:1}
-  #arr-ctl>.arr-info{width:32px;min-width:32px;height:32px;min-height:32px;font-size:12px}
-  #arr-ctl>#arr-bw{font-size:11px;white-space:nowrap}
-  #arr-ctl>#transport{flex:1 1 100%}
+  #arr-ctl>.arr-info{flex:none;width:32px;min-width:32px;height:32px;min-height:32px;font-size:12px}
+  #arr-ctl>#arr-bw{display:none}
+  #arr-ctl>.tempo-box{order:1;flex:1 1 100%}
+  #arr-ctl>#transport{order:2;flex:1 1 100%}
   .arr-labels{width:96px}
   .arr-label-content *{font-size:11px}
 }
@@ -256,12 +258,6 @@
   .grip.v::before{content:"";position:absolute;left:50%;top:50%;width:5px;height:56px;margin:-28px 0 0 -2px;border-radius:3px;background:var(--dim);opacity:.6}
 }
 
-/* context menus on a small screen: a sheet at the bottom, submenus unfold under their item (ui.js: compactMenus) */
-#menu.sheet { left: 8px !important; right: 8px; top: auto !important; bottom: calc(8px + env(safe-area-inset-bottom, 0px)); max-height: 72vh !important; min-width: 0; border-radius: 14px; padding: 6px; box-shadow: 0 0 0 100vmax rgba(0, 0, 0, .45), var(--shadow-2); }
-#menu.sheet > div:not(.flyout), #menu.sheet .flyout > div { min-height: 46px; font-size: 15px; }
-#menu.sheet .flyout { position: static !important; display: none; margin: 0 0 4px 14px; padding: 0 0 0 8px; min-width: 0; border: 0; border-left: 2px solid var(--line); border-radius: 0; box-shadow: none; max-height: none !important; overflow: visible !important; }
-#menu.sheet .sub:hover > .flyout { display: none; }
-#menu.sheet .sub.open > .flyout { display: block; }
 
 /* the sequencer on a phone: one column that scrolls as a whole (the channels, then the patterns, the playlist and the lanes), the controls in rows that a thumb reaches */
 @media (max-width: 700px) {

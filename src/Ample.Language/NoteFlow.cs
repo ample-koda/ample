@@ -30,6 +30,12 @@ public sealed record FlowEntry(BlockNode Block, Parameter Parameter, bool IsExpr
 /// </summary>
 public static class NoteFlow
 {
+    /// <summary>
+    /// The most clips that may read each other in a row (b0 reads b1, b1 reads b2 and so on) before one of them was worked out. JavaScript twin: <c>MAX_CHAIN</c> in
+    /// web/lib/note-pipeline.mjs.
+    /// </summary>
+    public const int MaxChain = 256;
+
     /// <summary>Evaluates every midi-clip notes parameter of the blocks.</summary>
     /// <param name="blocks">The blocks of the document.</param>
     /// <param name="tempo">The song tempo as a decimal text.</param>
@@ -95,7 +101,10 @@ public static class NoteFlow
         Dictionary<string, FlowEntry> done = new(StringComparer.Ordinal);
         HashSet<string> active = new(StringComparer.Ordinal);
         NotePipeline.AssertionBudget assertions = new();
-        BlockNode? Clip(string name) => blocks.FirstOrDefault(b => !b.Skipped && b.Type == "midi-clip" && b.Name == name && b.Parameters.Any(p => p.Name == "notes"));
+        // the clips with notes by name, the first of a name: a song can hold thousands that read each other
+        Dictionary<string, BlockNode> clips = new(StringComparer.Ordinal);
+        foreach (BlockNode b in blocks.Where(b => !b.Skipped && b.Type == "midi-clip" && b.Parameters.Any(p => p.Name == "notes"))) clips.TryAdd(b.Name, b);
+        BlockNode? Clip(string name) => clips.GetValueOrDefault(name);
 
         // a midi-clip without notes but with a melody or chords: its notes as compact text, and its length in bars when it says it (bars, or the length of its first part)
         (string Text, int? Bars, ClipBars Meter)? Shorthand(string name)
@@ -119,6 +128,7 @@ public static class NoteFlow
             {
                 if (midiSource is null) return new NotePipeline.SourceInfo(new PipeValue { Span = NotePipeline.Bar }, "midi:" + name, null);
                 PipeValue? read = midiSource(midi);
+                if (read is not null && NotePipeline.TooManyPieces(read.Events)) return new NotePipeline.SourceInfo(null, null, $"The notes of \"{name}\" are too long to read");
                 return read is null ? new NotePipeline.SourceInfo(null, null, $"The MIDI file of \"{name}\" cannot be read") : new NotePipeline.SourceInfo(read, "midi:" + NotePipeline.NotesHash(read), null);
             }
 
@@ -148,7 +158,11 @@ public static class NoteFlow
             }
 
             if (active.Contains(name)) return new NotePipeline.SourceInfo(null, null, "cycle");
-            FlowEntry entry = Resolve(block);
+            // every clip of a chain is worked out inside the one that reads it: how long a chain may be is ours to say, never the stack of the process
+            if (!done.ContainsKey(name) && (active.Count >= MaxChain || !System.Runtime.CompilerServices.RuntimeHelpers.TryEnsureSufficientExecutionStack()))
+                return new NotePipeline.SourceInfo(null, null, $"The notes of \"{name}\" are not read: more than {MaxChain} clips read each other in a row");
+            // a longer chain goes on where the stack has the same size on every machine and for every caller
+            FlowEntry entry = active.Count < 32 ? Resolve(block) : NotePipeline.EvaluationStack.Run(() => Resolve(block));
             return entry.Result.Value is null
                 ? new NotePipeline.SourceInfo(null, null, $"The notes of \"{name}\" have problems")
                 : new NotePipeline.SourceInfo(entry.Result.Value, entry.Result.Recipe, null) { Sensitive = entry.Result.Sensitive };
@@ -157,6 +171,7 @@ public static class NoteFlow
         FlowEntry Resolve(BlockNode block)
         {
             if (done.TryGetValue(block.Name, out FlowEntry? known)) return known;
+            EvaluationAllowance.Read();
             Parameter notes = block.Parameters.First(p => p.Name == "notes");
             string value = notes.Value;
             ClipBars clipBars = bars(block);
@@ -191,6 +206,8 @@ public static class NoteFlow
                     {
                         Tempo = tempo,
                         AmpleVersion = AmpleVersions.OfBlock(block, version),   // strum and humanize read ties from ample 2 on
+                        ExactSteps = NoteSteps.Word.IsNew(block, version),
+                        HelperBarsInMeter = HelperBars.InMeter(block, version),
                         BeatsPerBar = (decimal)clipBars.FirstBeats,
                         Bars = clipBars.Same ? null : clipBars,   // Evaluate opens a meter scope of its own: without this it is 4/4, and repeat and concat counted 4 beats a bar in a 3/4 or 6/8 song
                         Limit = limit,
@@ -272,7 +289,9 @@ public static class NoteFlow
             StringBuilder key = new();
             key.Append("note-flow/1\n").Append(name).Append('\n').Append(context.Tempo).Append('|')
                 .Append(context.Bars?.Identity ?? context.BeatsPerBar.ToString(CultureInfo.InvariantCulture)).Append('|')
-                .Append(context.Limit.ToString(CultureInfo.InvariantCulture)).Append('|').Append(context.AmpleVersion.ToString(CultureInfo.InvariantCulture)).Append('|')
+                .Append(context.Limit.ToString(CultureInfo.InvariantCulture)).Append('|')
+                .Append(context.AmpleVersion.ToString(CultureInfo.InvariantCulture)).Append(context.HelperBarsInMeter ? "|" : "h|")
+                .Append(context.ExactSteps ? "1|" : "0|")
                 .Append(context.MasterSeed.ToString(CultureInfo.InvariantCulture)).Append('\n');
             if (context.Streams is not null)
             {
@@ -326,6 +345,12 @@ public static class NoteFlow
             if (events.Count > NotePipeline.MaxEvents)
             {
                 PipeResult capped = new() { Errors = [.. entry.Result.Errors, new PipeIssue("cap-events", $"More than {NotePipeline.MaxEvents} notes", 0, 1)] };
+                return entry with { Result = capped, Unlooped = entry.Result };
+            }
+
+            if (NotePipeline.TooManyPieces(events))
+            {
+                PipeResult capped = new() { Errors = [.. entry.Result.Errors, NotePipeline.PiecesIssue(0, 1)] };
                 return entry with { Result = capped, Unlooped = entry.Result };
             }
 
@@ -430,12 +455,14 @@ public static class NoteFlow
         bool loops = loop is { } l && l != new ClipLoop(1, int.MaxValue);
         int? bars = loops ? LoopTakeBars(clip) : said ? b : clip.Parts.Count > 0 ? clip.Parts[0].Length : null;
         IReadOnlyList<ClipPlace>? places = ClipPlaces.Of(clip, bars);
-        string? text = ClipShorthand.ClipNotes(Value("melody"), Value("chords"), bars, meter, loop, legacyLengths, places);
+        bool legacyBarLine = ClipShorthand.IsLegacyBarLine(written, version);
+        string? text = ClipShorthand.ClipNotes(Value("melody"), Value("chords"), bars, meter, loop, legacyLengths, longNotes: LongNotes.Word.IsNew(clip, version),
+            legacyChords: ClipChords.IsLegacy(Value(ClipChords.Parameter)), places, legacyBarLine);
         if (places is not null) bars = places[^1].Offset + places[^1].Bars;
         // a clip that does not say its length and plays a melody is as long as the melody, trailing rests and a silent melody included (at least one bar)
         if (bars is null && (Value("melody") ?? string.Empty).Trim().Trim('"').Length > 0)
         {
-            bars = ClipShorthand.BarsOf(ClipShorthand.MelodyBeats(Value("melody")!, legacyLengths), meter);
+            bars = ClipShorthand.BarsOf(ClipShorthand.MelodyBeats(Value("melody")!, legacyLengths, legacyBarLine), meter);
         }
 
         return text is null ? null : (text, bars);
@@ -461,6 +488,8 @@ public static class NoteFlow
 
     /// <summary>Formats a span for a bake stage (for example 8bars, or beats when it is not whole bars).</summary>
     /// <param name="span">The span in micro-beats.</param>
+    /// <param name="barsAreFour">Whether a bar of the song is four quarters: elsewhere a number of bars would be read in the bars of the song (NoteSteps), so beats are written.</param>
     /// <returns>The text.</returns>
-    public static string SpanText(long span) => span % NotePipeline.Bar == 0 ? (span / NotePipeline.Bar).ToString(CultureInfo.InvariantCulture) + "bars" : (span / (double)NotePipeline.Beat).ToString("0.######", CultureInfo.InvariantCulture) + "beats";
+    public static string SpanText(long span, bool barsAreFour = true) => barsAreFour && span % NotePipeline.Bar == 0
+        ? (span / NotePipeline.Bar).ToString(CultureInfo.InvariantCulture) + "bars" : (span / (double)NotePipeline.Beat).ToString("0.######", CultureInfo.InvariantCulture) + "beats";
 }

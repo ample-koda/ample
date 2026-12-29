@@ -9,7 +9,7 @@ test('baking keeps a take with its complete plan and the source says baked; unba
   await expect(page.locator('#btxt')).toHaveText('idle');
 
   await node(page, 'master').click({ button: 'right' });
-  await chooseMenu(page, 'Edit', 'Bake (freeze the result into the project)');
+  await chooseMenu(page, 'Bake', 'Bake the result');
   await expect.poll(async () => (await state(page)).text).toMatch(/master master bake \{/);
   await expect(node(page, 'master').locator('.tag.bake')).toBeVisible();
 
@@ -22,7 +22,7 @@ test('baking keeps a take with its complete plan and the source says baked; unba
   }
 
   await node(page, 'master').click({ button: 'right' });
-  await chooseMenu(page, 'Edit', 'Unbake (back to recipe only)');
+  await chooseMenu(page, 'Bake', 'Unbake, back to the recipe');
   await expect.poll(async () => (await state(page)).text).toMatch(/master master \{/);
   expect((await api('/api/takes')).length).toBe(takes.length);
 });

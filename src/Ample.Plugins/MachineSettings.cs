@@ -130,7 +130,7 @@ public static class MachineSettings
         {
             string file = Ample.Audio.IO.ProjectPath.Resolve(new Ample.Audio.IO.PhysicalFileSystem(), projectRoot, ".ample/plugin-settings.json");
             if (!File.Exists(file)) return "{}";
-            using JsonDocument all = JsonDocument.Parse(File.ReadAllText(file));
+            using JsonDocument all = Ample.Core.Abstractions.StrictJson.ParseDocument(File.ReadAllText(file));
             return all.RootElement.TryGetProperty(pluginId, out JsonElement own) ? own.GetRawText() : "{}";
         }
         catch (Exception ex) when (ex is JsonException or IOException or UnauthorizedAccessException or Ample.Core.Abstractions.AmpleException)
@@ -193,7 +193,7 @@ public static class MachineSettings
     {
         try
         {
-            return File.Exists(file) && JsonNode.Parse(File.ReadAllText(file)) is JsonObject all ? all : [];
+            return File.Exists(file) && Ample.Core.Abstractions.StrictJson.Parse(File.ReadAllText(file)) is JsonObject all ? all : [];
         }
         catch (Exception ex) when (ex is JsonException or IOException or UnauthorizedAccessException)
         {

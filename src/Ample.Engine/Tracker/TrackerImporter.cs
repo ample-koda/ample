@@ -314,7 +314,7 @@ public sealed class TrackerImporter(Func<string, AmpleDocument> parse, SpecData 
                     .Select(e => channels.Length > 1 && perChannel ? OnChannel(e, Array.IndexOf(channels, t.Channel)) : e))
                 .OrderBy(Place);
             string lines = $"  ppq {N(TrackerSongNotes.Ppq)}\n  notes \"{string.Join(' ', entries)}\"\n  bars {bars.ToString(CultureInfo.InvariantCulture)}\n";
-            TrackerSongAction made = actions.MakeSampler(song, stem, module, one.Key, folder, wanted => Untaken(wanted, taken, free), lines, perChannel);
+            TrackerSongAction made = actions.MakeSampler(song, stem, module, one.Key, folder, wanted => Untaken(wanted, taken, free), lines, perChannel, true);
             if (made.Song is null)
             {
                 lost.Add($"Instrument {one.Key.ToString(CultureInfo.InvariantCulture)}: {made.Problem}");

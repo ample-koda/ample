@@ -1,5 +1,8 @@
 import { roundEven } from './fixed-math.mjs';
+import { renderLength } from './render-limits.mjs';
 import { unitNumber } from './unit-values.mjs';
+import { saysOldReading } from './sound-words.mjs';
+import { barBeats } from './meter.mjs';
 // The chop block in the browser: the same steps as Chop in the engine (ExtraChop.cs): cut a recording into slices (found by the level or given as start times) and put them on the beat in the order of a
 // pattern. Float math, so an approximation of the engine. @ample:chop
 import { pause } from './yield-slice.mjs';
@@ -15,6 +18,7 @@ export function chopSettings(params) {
   return {
     sensitivity: number(params.sensitivity, 50, 0, 100), gap: number(params.gap, 150, 20, 1000, 'ms'), step: number(params.step, 1, 0.0625, 16), gate: number(params.gate, 90, 5, 100) / 100,
     fit: number(params.fit, 0, 0, 100) / 100, repeat: roundEven(number(params.repeat, 1, 1, 64)),
+    oldGrid: saysOldReading('step-grid', params),
   };
 }
 
@@ -67,16 +71,18 @@ export function sliceStarts(mono, rate, params) {
 
 /** Builds the chopped sound of one channel. */
 export function chopChannel(source, starts, pattern, rate, samplesPerBeat, s) {
-  const stepLength = Math.max(1, roundEven(samplesPerBeat * Math.max(0.0625, s.step))), repeats = Math.min(64, Math.max(1, s.repeat));
-  const result = new Float32Array(stepLength * pattern.length * repeats), fade = Math.max(1, Math.floor(0.004 * rate));
+  const beats = Math.max(0.0625, s.step), repeats = Math.min(64, Math.max(1, s.repeat)), stepLength = Math.max(1, roundEven(samplesPerBeat * beats));
+  const stepAt = (step) => (s.oldGrid ? step * stepLength : roundEven(step * beats * samplesPerBeat));   // StepGrid: every step on its own beat
+  const result = new Float32Array(renderLength(stepAt(pattern.length * repeats), 'chop')), fade = Math.max(1, Math.floor(0.004 * rate));
   for (let round = 0; round < repeats; round++) {
     for (let step = 0; step < pattern.length; step++) {
       const { slice, times } = pattern[step];
       if (slice < 0) continue;
       const from = starts[Math.min(slice, starts.length - 1)], to = slice + 1 < starts.length ? starts[slice + 1] : source.length, natural = Math.max(1, to - from);
-      const part = Math.floor(stepLength / times), sounding = Math.max(fade * 2, Math.floor(part * Math.min(1, Math.max(0.05, s.gate))));
+      const first = stepAt(round * pattern.length + step), part = Math.max(1, Math.floor((stepAt(round * pattern.length + step + 1) - first) / times));
+      const sounding = Math.max(fade * 2, Math.floor(part * Math.min(1, Math.max(0.05, s.gate))));
       for (let k = 0; k < times; k++) {
-        const begin = (round * pattern.length + step) * stepLength + k * part, speed = pow(Math.min(2, Math.max(0.5, natural / part)), Math.min(1, Math.max(0, s.fit)));
+        const begin = first + k * part, speed = pow(Math.min(2, Math.max(0.5, natural / part)), Math.min(1, Math.max(0, s.fit)));
         for (let i = 0; i < sounding && begin + i < result.length; i++) {
           const position = from + i * speed, index = Math.floor(position);
           if (position >= to - 1 || index + 1 >= source.length) break;
@@ -95,7 +101,9 @@ export async function chopAudio(audio, params, tempo, signal) {
   for (const channel of audio.channels) for (let i = 0; i < frames; i++) mono[i] += channel[i] / audio.channels.length;
   signal?.throwIfAborted();
   const starts = sliceStarts(mono, rate, params), pattern = parsePattern(params.pattern, starts.length), settings = chopSettings(params);
+  // the beat of the build: a bar is a whole number of samples
+  const beat = settings.oldGrid ? rate * 60 / tempo : Math.floor(rate * 60 * barBeats() / tempo) / barBeats();
   const channels = [];
-  for (const channel of audio.channels) { await pause(); signal?.throwIfAborted(); channels.push(chopChannel(channel, starts, pattern, rate, rate * 60 / tempo, settings)); }
+  for (const channel of audio.channels) { await pause(); signal?.throwIfAborted(); channels.push(chopChannel(channel, starts, pattern, rate, beat, settings)); }
   return { sampleRate: rate, channels };
 }

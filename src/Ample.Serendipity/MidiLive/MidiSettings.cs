@@ -95,6 +95,9 @@ public sealed class MidiSettings
     /// <summary>Gets or sets the own sound of the keyboard that was chosen last (a General MIDI program, 0 to 127).</summary>
     public int OwnProgram { get; set; }
 
+    /// <summary>Gets or sets what was kept of sound sets: the favourite songs (in every project) and what was used last.</summary>
+    public SoundSetSettings SoundSets { get; set; } = new();
+
     /// <summary>Gets or sets the choices for recording.</summary>
     public TakeSettings Take { get; set; } = new();
 
@@ -312,6 +315,8 @@ public sealed class MidiSettings
             .Take(MostKits).ToDictionary(p => p.Key, p => p.Value);
         DropUsualPlaces();
         OwnProgram = Math.Clamp(OwnProgram, 0, 127);
+        SoundSets ??= new SoundSetSettings();
+        SoundSets.Normalize();
         Take ??= new TakeSettings();
         Take.Normalize();
         ClockInPort = ClockInPort is { Length: <= 200 } ? ClockInPort : string.Empty;

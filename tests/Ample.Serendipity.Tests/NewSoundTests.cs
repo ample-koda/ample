@@ -241,6 +241,53 @@ public sealed class NewSoundTests
         }
     });
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public Task A_sound_dropped_on_the_playlist_plays_at_once_and_with_alt_after_connect(bool alt) => Run(
+        doc =>
+        {
+            string folder = Path.Combine(doc.Session.ProjectRoot, "samples"), sound = Path.Combine(folder, "ping.wav");
+            Directory.CreateDirectory(folder);
+            File.WriteAllBytes(sound, Wav(3));
+            SynchronizationContext? before = SynchronizationContext.Current;
+            SynchronizationContext.SetSynchronizationContext(new System.Windows.Threading.DispatcherSynchronizationContext());
+            Task put;
+            try { put = doc.DropOnPlaylistAsync(sound, 3, null, alt); }
+            finally { SynchronizationContext.SetSynchronizationContext(before); }
+            WpfThread.PumpUntil(() => put.IsCompleted, 0, 60_000);
+            Assert.True(put.IsCompletedSuccessfully, put.Exception?.ToString());
+            Settle(doc);
+            bool Plays() => doc.Parsed!.Blocks.First(b => b.Name == "console").Froms.Any(f => f.Block == "ping");
+            Assert.Equal((3, 2), doc.Parsed!.Blocks.First(b => b.Name == "ping").Parts.Select(p => (p.At, p.Length)).Single());
+            Assert.Equal(!alt, Plays());
+            if (alt)
+            {
+                doc.ConnectSound("ping");   // what the menu of the loose block does
+                Settle(doc);
+                Assert.True(Plays());
+                doc.Undo();
+                Settle(doc);
+                Assert.False(Plays());
+            }
+
+            doc.Undo();   // the block, its file, its bars and its cable are one step
+            Assert.Equal(Song, doc.Text);
+        },
+        Workflow.FirstValue("sound.connect", Workflow.Ample));
+
+    [Fact]
+    public void A_loose_block_has_a_menu_that_connects_it() => WpfThread.Run(() =>
+    {
+        PlaylistView view = new();
+        List<string> asked = [];
+        view.ConnectRequested += asked.Add;
+        System.Windows.Controls.MenuItem connect = view.LooseItems("ping")[0];
+        Assert.Equal("Connect to the mixer", connect.Header);
+        connect.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.MenuItem.ClickEvent));
+        Assert.Equal(["ping"], asked);
+    });
+
     // silence of some seconds: 44.1 kHz, 16 bit, mono
     private static byte[] Wav(int seconds)
     {
@@ -293,7 +340,7 @@ public sealed class NewSoundTests
     public Task The_pattern_that_is_open_in_the_rack_has_its_block_its_first_bar_and_its_length() => Run(doc =>
     {
         OpenPattern open = doc.PatternInRack()!;   // nothing is chosen: the first block with patterns
-        Assert.Equal(("beat", "main", (int?)1, 1), (open.Block, open.Pattern, open.At, open.Bars));
+        Assert.Equal(("beat", DrumPatternSet.Main, (int?)1, 1), (open.Block, open.Pattern, open.At, open.Bars));
         // the same for a sequence: the first clip that plays the pattern, and null for one that no clip plays
         SequenceFile seq = SequenceFile.Parse(doc.KeptSequence("sq")!);
         BlockNode sq = doc.Parsed!.Blocks.First(b => b.Name == "sq");

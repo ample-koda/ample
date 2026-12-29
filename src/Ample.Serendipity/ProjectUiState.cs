@@ -71,7 +71,7 @@ public static class ProjectUiState
             FileInfo info = new(path);
             if (!info.Exists) return new JsonObject();
             if (info.Length > MaxBytes) return null;
-            return JsonNode.Parse(System.IO.File.ReadAllBytes(path)) as JsonObject;
+            return StrictJson.Parse(new UTF8Encoding(false, true).GetString(System.IO.File.ReadAllBytes(path))) as JsonObject;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException or ArgumentException or AmpleException)
         {

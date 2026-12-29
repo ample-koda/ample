@@ -66,7 +66,7 @@ export function wavSlice(header, totalBytes, fromSec, toSec) {
     v.setUint32(dataAt - 4, data.length, true);
     return out.buffer;
   };
-  return { from, to, offset: first / rate, wav };
+  return { from, to, offset: first / rate, seconds: frames / rate, wav };
 }
 
 /** One flag per window: true when the window is silent (RMS under `thresholdDb` dBFS on every channel). */

@@ -56,14 +56,11 @@ public sealed partial class SolutionExplorerPanel : DockPanel
     private static readonly StringComparer PathComparer = StringComparer.OrdinalIgnoreCase;
     private static readonly string[] SkippedFolders = ["bin", "obj", "node_modules"];
 
-    private static ControlTemplate? menuTemplate;
-    private static ControlTemplate? itemTemplate;
-    private static ControlTemplate? submenuTemplate;
 
     /// <summary>The data format of a drag of rows of the tree: the full paths (a drop on a folder row moves them there after a question).</summary>
     public const string PathsFormat = "AmpleProjectPaths";
 
-    private readonly TextBox search;
+    private readonly FindField search;
     private readonly TextBlock placeholder;
     private readonly ExplorerList list = new();
     private readonly HashSet<string> selection = new(PathComparer);   // the chosen rows (click, Ctrl+click, Shift+click, a rectangle)
@@ -71,6 +68,7 @@ public sealed partial class SolutionExplorerPanel : DockPanel
     private readonly Canvas overlay = new() { IsHitTestVisible = false };
     private readonly Border band = new() { BorderThickness = new Thickness(1), Visibility = Visibility.Collapsed };
     private Point? bandStart;
+    private Border? searchRow;   // AMPLE Metal: the row of the search, closed until it is asked for
     private readonly Dictionary<string, (DateTime Written, string Text)> lengths = new(PathComparer);   // the Length column of sound files, read off the UI thread
     private readonly HashSet<string> measuring = new(PathComparer);
     private readonly Dictionary<string, TextBlock> lengthLabels = new(PathComparer);   // the Length label of each sound row shown now
@@ -104,7 +102,7 @@ public sealed partial class SolutionExplorerPanel : DockPanel
         SetDock(toolbar, Dock.Top);
         Children.Add(toolbar);
 
-        search = new TextBox
+        search = new FindField
         {
             Background = FieldBack,
             Foreground = TextBrush,
@@ -154,6 +152,14 @@ public sealed partial class SolutionExplorerPanel : DockPanel
         };
         SetDock(top, Dock.Top);
         Children.Add(top);
+        if (StudioMaterials.On)
+        {
+            // the tree has the whole panel: Ctrl+F, a letter in the tree and the menu of a row open the search, and an empty search closes again
+            toolbar.Visibility = top.Visibility = Visibility.Collapsed;
+            searchRow = top;
+            search.LostKeyboardFocus += (_, _) => { if (search.Text.Length == 0) top.Visibility = Visibility.Collapsed; };
+        }
+
 
         scroller = new ScrollViewer
         {
@@ -207,6 +213,13 @@ public sealed partial class SolutionExplorerPanel : DockPanel
         };
         PreviewKeyDown += (_, e) =>
         {
+            if (searchRow is not null && e.Key == Key.F && Keyboard.Modifiers == ModifierKeys.Control)
+            {
+                OpenSearch();
+                e.Handled = true;
+                return;
+            }
+
             // F5 is the Playlist in the Nectar keys
             if (NectarKeys ? e.Key != Key.E || Keyboard.Modifiers != (ModifierKeys.Control | ModifierKeys.Shift) : e.Key != Key.F5) return;
             Refresh();
@@ -293,8 +306,8 @@ public sealed partial class SolutionExplorerPanel : DockPanel
         foreach (Row r in rows) Paint(r);
     }
 
-    /// <summary>Asks for the chosen rows' action by its name (the Project menu of the window and the UI tests use it; the context menu runs the same).</summary>
-    /// <param name="action">rename, delete, duplicate, move, use, where-used, copy-name, copy-relative, copy-full, new-folder, play, upload, midi-details, up.</param>
+    /// <summary>Asks for the chosen rows' action by its name (the command palette uses it; the context menu runs the same).</summary>
+    /// <param name="action">rename, delete, duplicate, move, use, where-used, copy-name, copy-relative, copy-full, new-folder, play, reveal, upload, midi-details, up, open-folder.</param>
     /// <returns>False when nothing is chosen that the action takes.</returns>
     public bool Run(string action)
     {
@@ -303,6 +316,7 @@ public sealed partial class SolutionExplorerPanel : DockPanel
         switch (action)
         {
             case "delete" when chosen.Count > 0: DeleteRequested?.Invoke(chosen); return true;
+            case "open-folder" when root is not null: StartExplorer(root, select: false); return true;
             case "move" when chosen.Count > 0: MoveRequested?.Invoke(chosen, null); return true;
             case "new-folder":
                 Node? place = first is null ? tree : first.IsFolder ? first : first.Parent;
@@ -324,6 +338,7 @@ public sealed partial class SolutionExplorerPanel : DockPanel
         if (first is null || first.IsRoot) return false;
         switch (action)
         {
+            case "reveal": StartExplorer(first.FullPath, select: !first.IsFolder); return true;
             case "rename": RenameRequested?.Invoke(first.FullPath); return true;
             case "duplicate": DuplicateRequested?.Invoke(first.FullPath); return true;
             case "use" when !first.IsFolder || FileKinds.KindOf(first.FullPath, true) is not null: UseInSongRequested?.Invoke(first.FullPath); return true;
@@ -730,17 +745,18 @@ public sealed partial class SolutionExplorerPanel : DockPanel
         bool hasArrow = node.IsFolder ? node.Children.Count > 0 : node.Expandable;
         var arrow = new TextBlock
         {
-            Text = hasArrow ? (open ? "▾" : "▸") : "",
+            Text = !hasArrow ? "" : StudioMaterials.On ? (open ? "\uE70D" : "\uE76C") : open ? "▾" : "▸",
             Foreground = TextBrush,
             Background = Brushes.Transparent,
-            FontFamily = UiFont,
-            FontSize = 12,
+            FontFamily = StudioMaterials.On ? IconFont : UiFont,
+            FontSize = StudioMaterials.On ? 9 : 12,
             TextAlignment = TextAlignment.Center,
             VerticalAlignment = VerticalAlignment.Stretch,
-            Padding = new Thickness(0, 2, 0, 0),
+            Padding = new Thickness(0, StudioMaterials.On ? 6 : 2, 0, 0),
             IsHitTestVisible = hasArrow,
         };
         (string glyph, Brush brush) = Look(node, open);
+        if (node.Block.Length > 0 && GroupColoursOf?.Invoke(node.Song)?.OfBlock(node.Block) is { } groupColour) brush = StudioMaterials.Solid(groupColour);
         var icon = new TextBlock
         {
             Text = glyph,
@@ -763,9 +779,26 @@ public sealed partial class SolutionExplorerPanel : DockPanel
             TextTrimming = TextTrimming.CharacterEllipsis,
         };
         Grid.SetColumn(arrow, 0);
-        Grid.SetColumn(icon, 1);
         Grid.SetColumn(name, 2);
         grid.Children.Add(arrow);
+        if (node.Swatch is { } square)
+        {
+            Border swatch = new() { Width = 10, Height = 10, CornerRadius = new CornerRadius(2), Margin = new Thickness(4, 0, 7, 0), VerticalAlignment = VerticalAlignment.Center, Background = StudioMaterials.Solid(square) };
+            Grid.SetColumn(swatch, 1);
+            grid.Children.Add(swatch);
+            icon.Visibility = Visibility.Collapsed;
+        }
+
+        if (node.Aside.Length > 0)
+        {
+            if (node.Block.Length > 0) icon.Visibility = Visibility.Collapsed;   // the head of its group has the colour
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            TextBlock aside = new() { Text = node.Aside, Foreground = Muted, FontFamily = UiFont, FontSize = 12, Margin = new Thickness(8, 0, 4, 0), VerticalAlignment = VerticalAlignment.Center };
+            Grid.SetColumn(aside, 3);
+            grid.Children.Add(aside);
+        }
+
+        Grid.SetColumn(icon, 1);
         grid.Children.Add(icon);
         grid.Children.Add(name);
         if (!node.IsFolder && Playback.SoundFiles.IsSound(node.FullPath))
@@ -802,6 +835,12 @@ public sealed partial class SolutionExplorerPanel : DockPanel
             ToolTip = Tip(node.FullPath),
         };
         row.Quiet.UnionWith([arrow, icon, name]);
+        if (!node.IsOutline && root is { } project)
+        {
+            // Koda can be pointed at a file or a folder of the project
+            KodaTargets.SetItem(row, () => KodaItems.File(System.IO.Path.GetRelativePath(project, node.FullPath).Replace('\\', '/'), node.IsFolder));
+        }
+
         return row;
     }
 
@@ -1113,7 +1152,7 @@ public sealed partial class SolutionExplorerPanel : DockPanel
                 HearSelected();
                 break;
             case Key.A when (Keyboard.Modifiers & ModifierKeys.Control) != 0:
-                SetSelection(rows.Where(r => !r.Node.IsRoot).Select(r => r.Node.FullPath));
+                ChooseAll();
                 break;
             case Key.F2:
                 if (!Run("rename")) return;
@@ -1191,35 +1230,47 @@ public sealed partial class SolutionExplorerPanel : DockPanel
 
     // ---- context menu ----
 
+    /// <summary>Opens the row of the search and goes to it (AMPLE Metal keeps it closed).</summary>
+    internal void OpenSearch()
+    {
+        if (searchRow is not null) searchRow.Visibility = Visibility.Visible;
+        search.UpdateLayout();
+        search.Focus();
+        search.SelectAll();
+    }
+
     private void OpenMenu(Node node, UIElement? at)
     {
-        if (node.IsOutline) return;   // a block of a song is not a file: no file menu
-        menuTemplate ??= MakeMenuTemplate();
-        itemTemplate ??= MakeItemTemplate();
-        submenuTemplate ??= MakeSubmenuTemplate();
+        if (node.IsOutline && node.Block.Length == 0) return;   // a group of blocks
         var menu = new ContextMenu
         {
-            Template = menuTemplate,
             PlacementTarget = at ?? this,
             Placement = at is null ? PlacementMode.MousePoint : PlacementMode.Bottom,
-            Foreground = TextBrush,
             FontFamily = UiFont,
             FontSize = 12,
             HasDropShadow = true,
         };
+        if (node.IsOutline)
+        {
+            // a block of a song is not a file: a menu of its own
+            foreach (object item in BlockItems(node)) menu.Items.Add(item);
+            ThingMenu.Open(menu, "project-block");
+            return;
+        }
+
         int chosen = SelectedPaths.Count;
         if (chosen > 1 && selection.Contains(node.FullPath))
         {
             // several rows chosen: what can be done to all of them
             menu.Items.Add(Item($"Move {chosen} items to folder…", "", () => Run("move")));
             menu.Items.Add(Item($"Delete {chosen} items", "Del", () => Run("delete")));
-            menu.IsOpen = true;
+            ThingMenu.Open(menu, "project-file");
             return;
         }
 
         if (node.IsFolder)
         {
-            MenuItem add = new() { Header = "Add", Template = submenuTemplate, Foreground = TextBrush };
+            MenuItem add = new() { Header = "Add" };
             add.Items.Add(Item("New song…", "", () => NewSongRequested?.Invoke(node.FullPath)));
             add.Items.Add(Item("New folder…", "", () => NewItemRequested?.Invoke(node.FullPath, "folder")));
             foreach (Ample.Storage.Projects.NewFileKind kind in Ample.Storage.Projects.NewFileKinds.All.Where(k => k.Id is not ("song" or "folder")))
@@ -1249,7 +1300,7 @@ public sealed partial class SolutionExplorerPanel : DockPanel
             if (PointTargets?.Invoke(node.FullPath) is { Count: > 0 } targets)
             {
                 // G4: an existing block of the open song points its parameter at the file (one change, Undo takes it back)
-                MenuItem point = new() { Header = "Point a block at it", Template = submenuTemplate, Foreground = TextBrush };
+                MenuItem point = new() { Header = "Point a block at it" };
                 foreach ((string label, Action run) in targets) point.Items.Add(Item(label, "", run));
                 menu.Items.Add(point);
             }
@@ -1261,26 +1312,36 @@ public sealed partial class SolutionExplorerPanel : DockPanel
 
         if (!node.IsRoot)
         {
-            menu.Items.Add(new Separator { Background = MenuEdge });
+            menu.Items.Add(new Separator());
             menu.Items.Add(Item("Rename…", "F2", () => RenameRequested?.Invoke(node.FullPath)));
             menu.Items.Add(Item("Duplicate", "", () => DuplicateRequested?.Invoke(node.FullPath)));
             menu.Items.Add(Item("Move to folder…", "", () => MoveRequested?.Invoke([node.FullPath], null)));
             menu.Items.Add(Item("Delete", "Del", () => DeleteRequested?.Invoke([node.FullPath])));
-            menu.Items.Add(new Separator { Background = MenuEdge });
+            menu.Items.Add(new Separator());
             menu.Items.Add(Item("Copy name", "", () => CopyText(node.Name)));
             menu.Items.Add(Item("Copy path in the project", "", () => CopyText(RelativeText(node.FullPath))));
         }
 
+        if (searchRow is not null)
+        {
+            menu.Items.Add(Item("Search Project…", "Ctrl+F", OpenSearch));
+            menu.Items.Add(Item("Collapse all", "", CollapseAll));
+        }
+
         menu.Items.Add(Item("Copy full path", "", () => CopyText(node.FullPath)));
-        menu.IsOpen = true;
+        ThingMenu.Open(menu, node.IsFolder ? "project-folder" : "project-file");
     }
 
     private static MenuItem Item(string header, string gesture, Action run)
     {
-        MenuItem item = new() { Header = header, InputGestureText = gesture, Template = itemTemplate, Foreground = TextBrush };
+        MenuItem item = new() { Header = header, InputGestureText = gesture };
         item.Click += (_, _) => run();
         return item;
     }
+
+    /// <summary>Shows a file of the project in the File Explorer of Windows.</summary>
+    /// <param name="path">The full path.</param>
+    internal void ShowInWindows(string path) => StartExplorer(path, select: true);
 
     /// <summary>Starts the Windows File Explorer of this machine on a path of the project, with each argument given apart (no shell, no joined text).</summary>
     private void StartExplorer(string path, bool select)
@@ -1321,86 +1382,6 @@ public sealed partial class SolutionExplorerPanel : DockPanel
         }
     }
 
-    private static ControlTemplate MakeMenuTemplate()
-    {
-        FrameworkElementFactory border = new(typeof(Border));
-        border.SetValue(Border.BackgroundProperty, MenuBack);
-        border.SetValue(Border.BorderBrushProperty, MenuEdge);
-        border.SetValue(Border.BorderThicknessProperty, new Thickness(1));
-        border.SetValue(Border.PaddingProperty, new Thickness(2));
-        border.AppendChild(new FrameworkElementFactory(typeof(ItemsPresenter)));
-        ControlTemplate template = new(typeof(ContextMenu)) { VisualTree = border };
-        template.Seal();
-        return template;
-    }
-
-    private static ControlTemplate MakeItemTemplate()
-    {
-        FrameworkElementFactory border = new(typeof(Border));
-        border.SetValue(Border.BackgroundProperty, new TemplateBindingExtension(Control.BackgroundProperty));
-        border.SetValue(Border.PaddingProperty, new Thickness(12, 5, 12, 5));
-        border.SetValue(FrameworkElement.MinWidthProperty, 180.0);
-        FrameworkElementFactory dock = new(typeof(DockPanel));
-        FrameworkElementFactory gesture = new(typeof(TextBlock));
-        gesture.SetValue(DockPanel.DockProperty, Dock.Right);
-        gesture.SetValue(TextBlock.TextProperty, new TemplateBindingExtension(MenuItem.InputGestureTextProperty));
-        gesture.SetValue(TextBlock.ForegroundProperty, Muted);
-        gesture.SetValue(FrameworkElement.MarginProperty, new Thickness(24, 0, 0, 0));
-        FrameworkElementFactory header = new(typeof(ContentPresenter));
-        header.SetValue(ContentPresenter.ContentSourceProperty, "Header");
-        header.SetValue(ContentPresenter.RecognizesAccessKeyProperty, true);
-        dock.AppendChild(gesture);
-        dock.AppendChild(header);
-        border.AppendChild(dock);
-        ControlTemplate template = new(typeof(MenuItem)) { VisualTree = border };
-        template.Triggers.Add(new Trigger { Property = MenuItem.IsHighlightedProperty, Value = true, Setters = { new Setter(Control.BackgroundProperty, HoverBack) } });
-        template.Seal();
-        return template;
-    }
-
-    /// <summary>A menu item with a submenu: the same row as <see cref="MakeItemTemplate"/> with a "▸", and a dark popup on its right.</summary>
-    private static ControlTemplate MakeSubmenuTemplate()
-    {
-        FrameworkElementFactory grid = new(typeof(Grid));
-        FrameworkElementFactory border = new(typeof(Border));
-        border.SetValue(Border.BackgroundProperty, new TemplateBindingExtension(Control.BackgroundProperty));
-        border.SetValue(Border.PaddingProperty, new Thickness(12, 5, 12, 5));
-        border.SetValue(FrameworkElement.MinWidthProperty, 180.0);
-        FrameworkElementFactory dock = new(typeof(DockPanel));
-        FrameworkElementFactory arrow = new(typeof(TextBlock));
-        arrow.SetValue(DockPanel.DockProperty, Dock.Right);
-        arrow.SetValue(TextBlock.TextProperty, "▸");
-        arrow.SetValue(TextBlock.ForegroundProperty, Muted);
-        arrow.SetValue(FrameworkElement.MarginProperty, new Thickness(24, 0, 0, 0));
-        FrameworkElementFactory header = new(typeof(ContentPresenter));
-        header.SetValue(ContentPresenter.ContentSourceProperty, "Header");
-        header.SetValue(ContentPresenter.RecognizesAccessKeyProperty, true);
-        dock.AppendChild(arrow);
-        dock.AppendChild(header);
-        border.AppendChild(dock);
-
-        FrameworkElementFactory popup = new(typeof(Popup));
-        popup.SetValue(Popup.PlacementProperty, PlacementMode.Right);
-        popup.SetValue(Popup.IsOpenProperty, new TemplateBindingExtension(MenuItem.IsSubmenuOpenProperty));
-        popup.SetValue(Popup.AllowsTransparencyProperty, true);
-        popup.SetValue(Popup.PopupAnimationProperty, PopupAnimation.None);
-        popup.SetValue(UIElement.FocusableProperty, false);
-        FrameworkElementFactory panel = new(typeof(Border));
-        panel.SetValue(Border.BackgroundProperty, MenuBack);
-        panel.SetValue(Border.BorderBrushProperty, MenuEdge);
-        panel.SetValue(Border.BorderThicknessProperty, new Thickness(1));
-        panel.SetValue(Border.PaddingProperty, new Thickness(2));
-        panel.AppendChild(new FrameworkElementFactory(typeof(ItemsPresenter)));
-        popup.AppendChild(panel);
-
-        grid.AppendChild(border);
-        grid.AppendChild(popup);
-        ControlTemplate template = new(typeof(MenuItem)) { VisualTree = grid };
-        template.Triggers.Add(new Trigger { Property = MenuItem.IsHighlightedProperty, Value = true, Setters = { new Setter(Control.BackgroundProperty, HoverBack) } });
-        template.Seal();
-        return template;
-    }
-
     private static Brush SolidArgb(byte a, byte r, byte g, byte b)
     {
         var brush = new SolidColorBrush(StudioTheme.Argb(a, r, g, b));
@@ -1439,6 +1420,12 @@ public sealed partial class SolutionExplorerPanel : DockPanel
 
         /// <summary>Gets the song file a row of the outline belongs to.</summary>
         public string Song { get; init; } = string.Empty;
+
+        /// <summary>Gets the colour of the square before a group of the outline, or null for the usual icon.</summary>
+        public System.Windows.Media.Color? Swatch { get; init; }
+
+        /// <summary>Gets the words at the right end of the row: the count of a group, the type of a block.</summary>
+        public string Aside { get; init; } = string.Empty;
 
         /// <summary>Gets whether the row can open: a song file or a group of the outline.</summary>
         public bool Expandable => IsOutline ? Block.Length == 0 : !IsFolder && !IsRoot && FullPath.EndsWith(".amplet", StringComparison.OrdinalIgnoreCase);

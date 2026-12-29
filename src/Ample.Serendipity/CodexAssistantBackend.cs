@@ -26,8 +26,8 @@ public sealed partial class CodexAssistantBackend : IAssistantBackend, IAssistan
     private const string KodaInstructions = """
         You are Koda, a small friendly helper (they/them) inside AMPLE, a language in which a song is a text file (.amplet) of blocks that feed each other.
         The person asks a short question about their project. ./project is a copy of it: read what you need there, but never change a file.
-        Answer in at most four short sentences, in the language of the question, plain and warm, with no lecture. If the answer is not in the project, say so.
-        """;
+        If the answer is not in the project, say so.
+        """ + KodaForm;
 
     // Koda in live mode (the person switched Koda's draft / live pill on): it may change the copy, and the change is taken over into the project at once
     private const string KodaLiveInstructions = """
@@ -35,7 +35,17 @@ public sealed partial class CodexAssistantBackend : IAssistantBackend, IAssistan
         ./project is a copy of the person's project. The person chose live mode: when they ask for a change, make it in ./project at once, without asking;
         it is taken over into their project as soon as you finish (they can undo it). Learn the syntax from the songs in ./project; do not invent block types.
         When it is only a question, answer it and change nothing. Do not run builds or downloads as shell commands or write outside your working folder.
-        Finish with at most four short sentences, in the language of the question, plain and warm: what you changed, or the answer.
+        Finish with what you changed, or the answer.
+        """ + KodaForm;
+
+    // the parts the bubble shows (KodaAnswer), and what makes an answer useful for a song
+    private const string KodaForm = """
+
+        Write in the language of the question, plain and warm, with no lecture. First a title of 3 to 6 words on a line of its own, written as "# title". Then the
+        answer in at most three short sentences. Only when there is more worth knowing, a blank line and then the details, which the person can unfold: why it is so,
+        what it does to the sound, the alternatives, a next step. Name the blocks, settings, values and bars of this song that you mean, not general advice.
+        You read the text of the song and cannot hear it: say so when an answer depends on how it sounds. What AMPLE knows comes along with the question (its own
+        check, failed blocks, where it plays, what is muted): use it, and never say that a check passed when you did not see it pass.
         """;
 
     // the owner's standing rule (2026-11-28): the built-in sounds are a last resort
@@ -99,6 +109,44 @@ public sealed partial class CodexAssistantBackend : IAssistantBackend, IAssistan
 
     /// <summary>The lasting permissions of the person (R2), or null: then nothing can be allowed for good.</summary>
     public AssistantGrants? Grants { get; init; }
+
+    /// <summary>Gets what writes the list of conversations of the panel, or null for none.</summary>
+    public AssistantJournalPen? Journal
+    {
+        get => journal;
+        init
+        {
+            journal = value;
+            if (value is not null) Adopted = Task.Run(() => value.Adopt(runs.Values.Where(r => r.Status == "interrupted").Select(Counted)));
+        }
+    }
+
+    /// <summary>Gets the reading in of what was saved before (for a test).</summary>
+    internal Task Adopted { get; private init; } = Task.CompletedTask;
+
+    private readonly AssistantJournalPen? journal;
+
+    private static AssistantRecord Counted(Run run)
+    {
+        run.Past.Proposed = run.Workspace?.Changes().Count ?? 0;
+        return run.Record();
+    }
+
+    // the conversation as it is now, for the list
+    private void Note(Run run)
+    {
+        lock (run.Past)   // taken and written as one step: an older state never lands after a newer one
+        {
+            if (run.Status == "ready") run.Past.Proposed = run.Workspace?.Changes().Count ?? 0;
+            journal?.Write(run.Record());
+        }
+    }
+
+    private void Persist(Run run)
+    {
+        Persist();
+        Note(run);
+    }
 
     /// <inheritdoc/>
     public string Id => "codex";
@@ -182,13 +230,14 @@ public sealed partial class CodexAssistantBackend : IAssistantBackend, IAssistan
         if (string.IsNullOrWhiteSpace(request.Prompt)) throw new AssistantException("Write what you want the assistant to do.");
         if (runs.Values.Any(r => r.Active)) throw new AssistantException("The assistant is busy with another task: stop it or wait for it.");
         if (request.Attachments is { Count: > 0 } attached && AssistantAttachments.Problem(attached) is { } problem) throw new AssistantException(problem);
-        Run run = new(Guid.NewGuid().ToString("N")[..12], request.Prompt.Trim()) { Kind = request.Kind };
+        Run run = new(Guid.NewGuid().ToString("N")[..12], request.Shown) { Kind = request.Kind, Past = new AssistantPast { Said = request.Said } };
         AssistantOptions chosen = options();   // whose Codex it is stays the same for the whole conversation, also when it has to wait first
         run.Home = chosen.CodexHome;
         run.Access = AccessFor(chosen, request.Kind);
         run.Bare = request.Kind != "explain" && KodaRisk.IsBare(chosen.Risk);   // bare metal: every turn of the task is told to be quick and rough
         runs[run.Id] = run;
         run.Add("user", run.Prompt);
+        Note(run);
         _ = Task.Run(() => RunAsync(run, request), CancellationToken.None);
         return Task.FromResult(run.Snapshot(0));
     }
@@ -197,13 +246,22 @@ public sealed partial class CodexAssistantBackend : IAssistantBackend, IAssistan
     public Task<AssistantTask> GetAsync(string id, long since, CancellationToken cancellationToken) => Task.FromResult(Find(id).Snapshot(since));
 
     /// <inheritdoc/>
-    public async Task<AssistantTask> MessageAsync(string id, string text, CancellationToken cancellationToken)
+    public async Task<AssistantTask> MessageAsync(string id, string text, CancellationToken cancellationToken, IReadOnlyList<AssistantEditor>? editors = null, AssistantSaid? said = null)
     {
         Run run = Find(id);
         if (string.IsNullOrWhiteSpace(text)) throw new AssistantException("Write a message first.");
         if (run.Status == "interrupted") await ResumeAsync(id, cancellationToken).ConfigureAwait(false);   // R1: a saved conversation goes on where it was
-        await TakeAsync(run, text.Trim(), cancellationToken).ConfigureAwait(false);
+        await TakeAsync(run, text.Trim(), said?.Text ?? text.Trim(), NewsFor(run, editors), cancellationToken).ConfigureAwait(false);
         return run.Snapshot(long.MaxValue);
+    }
+
+    // the files the person changed since the copy was made: only while nothing works in it
+    private static string NewsFor(Run run, IReadOnlyList<AssistantEditor>? editors)
+    {
+        if (editors is null || run.Status != "ready" || run.Workspace is null) return string.Empty;
+        AssistantRefresh news = run.Workspace.Refresh(editors);
+        if (news.Lines.Length > 0) run.Add("info", news.Lines);
+        return news.NoteForModel;
     }
 
     /// <inheritdoc/>
@@ -228,33 +286,33 @@ public sealed partial class CodexAssistantBackend : IAssistantBackend, IAssistan
     {
         Run run = Find(id);
         if (Withdraw(run)) return Task.FromResult(run.Snapshot(long.MaxValue));   // only a message waits: the conversation and its proposal stay
+        run.Past.Ends(run.Status, "cancelled");
         if (run.Active || run.Status == "ready") run.SetStatus("cancelled");   // first: what the stop causes below must not turn it into a failure
         run.Cancel.Cancel();
         foreach (TaskCompletionSource<string> waiting in run.Approvals.Values) waiting.TrySetResult("cancel");
         run.Rpc?.StopNow();
         run.Turn?.TrySetResult("cancelled");
         run.Add("info", "Stopped. Nothing in the project changed.");
+        Note(run);
         return Task.FromResult(run.Snapshot(long.MaxValue));
     }
 
     /// <inheritdoc/>
-    public async Task<AssistantAccepted> AcceptAsync(string id, IReadOnlyList<string>? paths, CancellationToken cancellationToken)
+    public async Task<AssistantAccepted> AcceptAsync(
+        string id, IReadOnlyList<AssistantChange> shown, CancellationToken cancellationToken, IReadOnlyList<AssistantEditor>? editors = null)
     {
         Run run = Find(id);
         if (run.Status != "ready" || run.Workspace is null) throw new AssistantException("There is no proposal to accept.");
         IReadOnlyList<string> proposed = [.. run.Workspace.Changes().Select(c => c.Path)];
-        IReadOnlyList<string> chosen = paths is null ? proposed : [.. paths.Where(p => proposed.Contains(p, StringComparer.Ordinal))];
+        IReadOnlyList<AssistantChange> chosen = [.. shown.Where(c => proposed.Contains(c.Path, StringComparer.Ordinal))];
         if (chosen.Count == 0) throw new AssistantException("There is nothing chosen to take over.");
-        (IReadOnlyList<string> written, IReadOnlyList<string> skipped) = run.Workspace.Apply(chosen);
+        AssistantApplied applied = run.Workspace.Apply(chosen, editors);
         int left = run.Workspace.Changes().Count;
-        string message = written.Count == 0 && skipped.Count > 0 ? "Nothing was taken over: " + string.Join("; ", skipped)
-            : skipped.Count > 0 ? $"Took over {written.Count} file(s). Not taken over: {string.Join("; ", skipped)}"
-            : $"Took over {written.Count} file(s).";
-        if (skipped.Count == 0 && left > 0) message += $" {left} file(s) are still proposed.";
-        run.Add(skipped.Count > 0 ? "error" : "info", message);
-        if (skipped.Count == 0 && left == 0) await EndAsync(run, "accepted").ConfigureAwait(false);
-        Persist();
-        return new AssistantAccepted(written, message);
+        AssistantAccepted done = AssistantAccepted.From(applied, left);
+        run.Add(applied.Skipped.Count > 0 ? "error" : "info", done.Message);
+        if (applied.Skipped.Count == 0 && left == 0) await EndAsync(run, "accepted").ConfigureAwait(false);
+        Persist(run);
+        return done;
     }
 
     /// <inheritdoc/>
@@ -263,7 +321,8 @@ public sealed partial class CodexAssistantBackend : IAssistantBackend, IAssistan
         Run run = Find(id);
         await EndAsync(run, "rejected").ConfigureAwait(false);
         Persist();
-        run.Add("info", "Proposal thrown away. The project is as it was.");
+        if (run.Past.Outcome.Length == 0) run.Add("info", "Proposal thrown away. The project is as it was.");
+        Note(run);
         return run.Snapshot(long.MaxValue);
     }
 
@@ -302,6 +361,7 @@ public sealed partial class CodexAssistantBackend : IAssistantBackend, IAssistan
     {
         foreach (Run run in runs.Values)
         {
+            if (run.Status == "interrupted" && run.Rpc is null) continue;   // it waited already
             if (Resumable(run))
             {
                 run.Cancel.Cancel();
@@ -311,10 +371,12 @@ public sealed partial class CodexAssistantBackend : IAssistantBackend, IAssistan
                 if (rpc is not null) await rpc.DisposeAsync().ConfigureAwait(false);
                 if (TakeKept(run).Length > 0) run.Add("info", "Your last message was not sent before the Studio closed: send it again.");
                 run.SetStatus("interrupted");
+                Note(run);
             }
             else
             {
                 await EndAsync(run, run.Status is "accepted" or "rejected" ? run.Status : "cancelled").ConfigureAwait(false);
+                Note(run);
             }
         }
 
@@ -340,8 +402,8 @@ public sealed partial class CodexAssistantBackend : IAssistantBackend, IAssistan
             await ResumeThreadAsync(run, rpc, cancellationToken).ConfigureAwait(false);
             run.SetStatus("ready");
             int count = run.Workspace.Changes().Count;
-            run.Add("info", "The conversation goes on after the restart." + (count > 0 ? $" {count} file(s) are still proposed." : string.Empty));
-            Persist();
+            run.Add("info", "The conversation goes on." + (count > 0 ? $" {count} file(s) are still proposed." : string.Empty));
+            Persist(run);
         }
         catch (Exception exception) when (exception is AssistantException or TimeoutException or OperationCanceledException or System.ComponentModel.Win32Exception or IOException)
         {
@@ -354,6 +416,25 @@ public sealed partial class CodexAssistantBackend : IAssistantBackend, IAssistan
 
         return run.Snapshot(0);
     }
+
+    /// <inheritdoc/>
+    public async Task PauseAsync(string id)
+    {
+        Run run = Find(id);
+        CodexRpc? rpc;
+        lock (run.Kept)   // the same lock that decides who starts a turn: a message that comes now is either first, or finds a conversation to resume
+        {
+            if (!Resumable(run) || !run.TryMove("ready", "interrupted")) return;
+            rpc = run.Rpc;
+            run.Rpc = null;
+        }
+
+        if (rpc is not null) await rpc.DisposeAsync().ConfigureAwait(false);
+        Persist(run);
+    }
+
+    /// <inheritdoc/>
+    public IReadOnlyList<AssistantStanding> Standing() => [.. runs.Values.Select(r => new AssistantStanding(r.Id, r.Status, r.Past.Proposed))];
 
     // a conversation that can be saved and resumed: a thread and a copy, not ended, not a question to explain
     private static bool Resumable(Run run) =>
@@ -389,6 +470,7 @@ public sealed partial class CodexAssistantBackend : IAssistantBackend, IAssistan
                 Run run = new(s.Id, s.Prompt) { Kind = s.Kind, ThreadId = s.ThreadId, Summary = s.Summary, Workspace = AssistantWorkspace.Open(projectRoot, Path.Combine(workFolder, s.Id)) };
                 run.Home = s.CodexHome is null ? options().CodexHome : s.CodexHome.Length > 0 ? s.CodexHome : null;   // an older record does not say: the one of now
                 run.Restore(s.Lines);
+                run.Past.Created = run.Past.Updated = s.SavedUtc;
                 run.Add("info", "The Studio was closed while this conversation was open. Resume goes on with it; its proposal is kept.");
                 run.SetStatus("interrupted");
                 runs[run.Id] = run;
@@ -410,6 +492,7 @@ public sealed partial class CodexAssistantBackend : IAssistantBackend, IAssistan
 
     private async Task EndAsync(Run run, string status)
     {
+        run.Past.Ends(run.Status, status);
         run.Cancel.Cancel();
         foreach (TaskCompletionSource<string> waiting in run.Approvals.Values) waiting.TrySetResult("cancel");
         CodexRpc? rpc = run.Rpc;
@@ -424,8 +507,10 @@ public sealed partial class CodexAssistantBackend : IAssistantBackend, IAssistan
         try
         {
             run.SetStatus("preparing");
-            run.Workspace = await Task.Run(() => AssistantWorkspace.Create(projectRoot, Path.Combine(workFolder, run.Id))).ConfigureAwait(false);
+            run.Workspace = await Task.Run(() => AssistantWorkspace.Create(projectRoot, Path.Combine(workFolder, run.Id), request.Editors, request.Path)).ConfigureAwait(false);
             if (run.Workspace.Skipped > 0) run.Add("info", $"{run.Workspace.Skipped} file(s) are not in the copy (too big, binary or past the limits).");
+            if (run.Workspace.Unsaved.Count > 0) run.Add("info", "With what is not saved yet: " + string.Join(", ", run.Workspace.Unsaved) + ".");
+            if (run.Workspace.Omitted.Count > 0) run.Add("info", run.Workspace.OmittedForPerson());
             // R1: attachments go next to the copy (never into the project); pictures are shown to the model in the first turn
             string attachedNote = string.Empty;
             if (request.Attachments is { Count: > 0 } files)
@@ -457,8 +542,8 @@ public sealed partial class CodexAssistantBackend : IAssistantBackend, IAssistan
             Persist();
             string where = string.IsNullOrWhiteSpace(request.Path) ? string.Empty : $"\n(The person is looking at ./project/{request.Path.Replace('\\', '/')}.)";
             if (!run.TryMove("preparing", "running")) return;
-            await TurnAsync(run, run.Names.With(request.Prompt.Trim() + where + attachedNote)).ConfigureAwait(false);
-            Persist();
+            await TurnAsync(run, run.Names.With(request.Prompt.Trim() + where + run.Workspace.NoteForModel() + attachedNote)).ConfigureAwait(false);
+            Persist(run);
         }
         catch (Exception exception) when (exception is AssistantException or TimeoutException or OperationCanceledException or System.ComponentModel.Win32Exception or IOException
             or UnauthorizedAccessException)
@@ -467,13 +552,16 @@ public sealed partial class CodexAssistantBackend : IAssistantBackend, IAssistan
         }
     }
 
-    private static void Failed(Run run, Exception exception)
+    private void Failed(Run run, Exception exception)
     {
         if (run.Status is "cancelled" or "rejected" or "accepted") return;
         run.Error = exception is OperationCanceledException ? "Stopped." : exception.Message;
         run.Add("error", run.Error);
         run.SetStatus("failed");
+        Note(run);
     }
+
+    private static string StepOf(JsonObject p) => p["item"]?["id"]?.ToString() ?? string.Empty;
 
     private static void Notified(Run run, string method, JsonObject p)
     {
@@ -483,12 +571,25 @@ public sealed partial class CodexAssistantBackend : IAssistantBackend, IAssistan
                 run.Message.Append(p["delta"]?.GetValue<string>());
                 break;
             case "item/started" when (p["item"]?["type"]?.GetValue<string>() == "commandExecution"):
-                run.Add("command", "running: " + p["item"]?["command"]?.GetValue<string>());
+                string command = SecretText.Redact(p["item"]?["command"]?.ToString() ?? string.Empty);
+                run.Add("command", "running: " + command, StepOf(p), AssistantSteps.Clean(command));
                 break;
             case "item/started" when (p["item"]?["type"]?.GetValue<string>() == "mcpToolCall"):
                 string called = p["item"]?["tool"]?.GetValue<string>() ?? "a tool";
                 (string Kind, string Text)? shown = AssistantTools.Line(called, p["item"]?["arguments"] as JsonObject);
-                run.Add(shown?.Kind ?? "tool", shown?.Text ?? called + ": running");
+                if (shown is { } line) run.Add(line.Kind, line.Text);
+                else run.Add("tool", called + ": running", StepOf(p), AssistantSteps.Asked(p["item"]?["arguments"] as JsonObject));
+                break;
+            case "item/completed" when (p["item"] is JsonObject step && step["type"]?.ToString() is "commandExecution" or "mcpToolCall" && StepOf(p).Length > 0):
+                if (AssistantTools.Line(step["tool"]?.ToString() ?? string.Empty, step["arguments"] as JsonObject) is not null) break;   // it said what it had to say
+                bool failed = step["status"]?.ToString() is "failed" or "declined" || step["error"] is not null;
+                double took = step["durationMs"] is JsonValue time && time.TryGetValue(out double ms) ? ms : 0;
+                string code = step["exitCode"] is JsonValue exit && exit.ToString() != "0" ? "\nExit code " + exit : string.Empty;
+                run.Add(AssistantSteps.Result, AssistantSteps.Ended(failed, took), StepOf(p),
+                    (AssistantSteps.Answer(step["error"] ?? step["result"] ?? step["aggregatedOutput"]) + code).Trim());
+                break;
+            case "item/completed" when (p["item"]?["type"]?.ToString() == "reasoning"):
+                if (AssistantSteps.Thought(p["item"]?["summary"]) is { Length: > 0 } thought) run.Add("thinking", thought);
                 break;
             case "item/completed" when (p["item"]?["type"]?.GetValue<string>() == "agentMessage"):
                 if (p["item"]?["text"]?.GetValue<string>() is { Length: > 0 } said) run.Add("assistant", said);
@@ -577,6 +678,9 @@ public sealed partial class CodexAssistantBackend : IAssistantBackend, IAssistan
 
         public string Prompt { get; } = prompt;
 
+        /// <summary>Gets what the list of conversations keeps of it.</summary>
+        public AssistantPast Past { get; init; } = new();
+
         public AssistantNoteNames Names { get; } = new();
 
         public string Status { get; private set; } = "queued";
@@ -613,8 +717,13 @@ public sealed partial class CodexAssistantBackend : IAssistantBackend, IAssistan
         {
             lock (gate)
             {
-                foreach (AssistantLine line in saved) lines.Add(new AssistantLine(++seq, line.Kind, line.Text));
+                foreach (AssistantLine line in saved) lines.Add(line with { Seq = ++seq });
             }
+        }
+
+        public AssistantRecord Record()
+        {
+            lock (gate) return Past.Record(Id, Prompt, Status, [.. lines.TakeLast(AssistantSessionStore.MaxLines)]);
         }
 
         public SavedAssistantSession Saved()
@@ -622,7 +731,7 @@ public sealed partial class CodexAssistantBackend : IAssistantBackend, IAssistan
             lock (gate)
             {
                 return new SavedAssistantSession(
-                    Id, Prompt, ThreadId, Kind == "koda" ? "koda" : "do", Summary, DateTime.UtcNow, [.. lines.TakeLast(AssistantSessionStore.MaxLines)], CodexHome: Home ?? string.Empty);
+                    Id, Prompt, ThreadId, Kind == "koda" ? "koda" : "do", Summary, Past.Updated, [.. lines.TakeLast(AssistantSessionStore.MaxLines)], CodexHome: Home ?? string.Empty);
             }
         }
 
@@ -659,9 +768,13 @@ public sealed partial class CodexAssistantBackend : IAssistantBackend, IAssistan
             }
         }
 
-        public void Add(string kind, string text)
+        public void Add(string kind, string text, string step = "", string detail = "")
         {
-            lock (gate) lines.Add(new AssistantLine(++seq, kind, text));
+            lock (gate)
+            {
+                lines.Add(new AssistantLine(++seq, kind, text) { At = DateTime.UtcNow, Step = step, Detail = detail });
+                Past.Heard(lines[^1]);
+            }
         }
 
         public AssistantTask Snapshot(long since)

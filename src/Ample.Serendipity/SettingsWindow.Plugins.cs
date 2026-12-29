@@ -27,7 +27,7 @@ public sealed partial class SettingsWindow
                     List<string> now = [.. ForeignPlugins.Folders().Where(c => !string.Equals(c, folder, StringComparison.OrdinalIgnoreCase))];
                     if (box.IsChecked == true) now.Add(folder);
                     ForeignPlugins.SetFolders(now);
-                    Changed?.Invoke();
+                    Tell();
                 };
                 list.Children.Add(box);
             }
@@ -48,7 +48,7 @@ public sealed partial class SettingsWindow
             if (dialog.ShowDialog(this) != true || !System.IO.Path.IsPathRooted(dialog.FolderName)) return;
             ForeignPlugins.SetFolders([.. ForeignPlugins.Folders().Where(c => !string.Equals(c, dialog.FolderName, StringComparison.OrdinalIgnoreCase)), dialog.FolderName]);
             Fill();
-            Changed?.Invoke();
+            Tell();
         };
         Fill();
         Button manage = new() { Content = "Plugins…", HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, 6, 0, 0), Padding = new Thickness(10, 2, 10, 2) };

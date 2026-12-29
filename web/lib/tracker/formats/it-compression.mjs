@@ -5,8 +5,10 @@ import { DecodedSample } from './sample-coding.mjs';
 
 // The packed samples of Impulse Tracker 2.14 and 2.15: differences (of differences) in numbers of a width that changes as it goes.
 
-// Unpacks a sample. A block that breaks off is followed by the next one, and what is missing at the end is silent.
-export function itCompressionUnpack(b, at, frames, channels, wide, twice) {
+// Unpacks a sample. A block that breaks off is followed by the next one, an empty one ends the channel, and what is missing at the end is
+// silent. Every block costs its bytes, whatever it gives: all samples of a file together may read ReadContext.packedLimit.
+export function itCompressionUnpack(r, at, frames, channels, wide, twice) {
+  let b = r.file;
   let block = wide ? 0x4000 : 0x8000;
   let whole = Math.min(frames, b.left(at, Number.MAX_SAFE_INTEGER) * 8);
   let data = new Int16Array(whole * channels);
@@ -16,12 +18,14 @@ export function itCompressionUnpack(b, at, frames, channels, wide, twice) {
     let done = 0;
     while (done < whole) {
       let size = b.u16(p), count = Math.min(block, whole - done);
-      if (b.left(p, 2) < 2) {
+      checkToken(r.token);
+      r.packedBytes += 2 + size;
+      if (b.left(p, 2) < 2 || size === 0 || r.packedBytes > r.packedLimit) {
         cut = true;
         break;
       }
 
-      let made = size === 0 ? 0 : itCompressionBlock(b, p + 2, size, data, done * channels + c, channels, count, wide, twice);
+      let made = itCompressionBlock(b, p + 2, size, data, done * channels + c, channels, count, wide, twice);
       if (made < count) cut = true;
       done += made;
       p += 2 + size;

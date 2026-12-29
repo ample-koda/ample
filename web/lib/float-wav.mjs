@@ -2,8 +2,8 @@
 
 const ascii = (bytes, at, length) => String.fromCharCode(...bytes.subarray(at, at + length));
 
-/** Gives { left, right (or null), rate, bits } (bits 33 stands for 32-bit float), or null when the file is not a WAV this reader handles. */
-export function readWavFloat(bytes) {
+// what the head of a WAV says, or null when it is not a WAV this reader handles
+function headOf(bytes) {
   if (bytes.length < 44 || ascii(bytes, 0, 4) !== 'RIFF' || ascii(bytes, 8, 4) !== 'WAVE') return null;
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   let at = 12, format = 0, channels = 0, rate = 0, bits = 0, dataAt = -1, dataLength = 0;
@@ -24,6 +24,20 @@ export function readWavFloat(bytes) {
   }
   const isFloat = format === 3 && bits === 32, isPcm = format === 1 && (bits === 16 || bits === 24 || bits === 32);
   if (dataAt < 0 || channels < 1 || channels > 2 || rate <= 0 || (!isFloat && !isPcm)) return null;
+  return { view, isFloat, channels, rate, bits, dataAt, dataLength };
+}
+
+/** Whether a WAV has 24 bits or more (or floats) at this rate: what the build plays at full depth (ImportAudioRenderer.FloatPlaced). Reads the head of the file only. */
+export function isDeepWav(bytes, rate) {
+  const head = headOf(bytes);
+  return Boolean(head) && head.rate === rate && head.bits >= 24;
+}
+
+/** Gives { left, right (or null), rate, bits } (bits 33 stands for 32-bit float), or null when the file is not a WAV this reader handles. */
+export function readWavFloat(bytes) {
+  const head = headOf(bytes);
+  if (!head) return null;
+  const { view, isFloat, channels, rate, bits, dataAt, dataLength } = head;
   const width = bits / 8, frames = Math.floor(dataLength / (width * channels));
   const left = new Float32Array(frames), right = channels === 2 ? new Float32Array(frames) : null;
   for (let i = 0; i < frames; i++) {

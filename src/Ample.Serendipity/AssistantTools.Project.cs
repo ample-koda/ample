@@ -73,11 +73,12 @@ public sealed partial class AssistantTools
         Dictionary<string, string>? before = File.Exists(file) ? JsonSerializer.Deserialize<Dictionary<string, string>>(File.ReadAllText(file)) : null;
         if (before is null) throw new ArgumentException("There is nothing to compare with.");
         List<string> lines = [];
-        foreach ((string relative, string hash) in before)
+        foreach ((string relative, string saved) in before)
         {
+            string hash = saved.Split(':')[^1];   // the file on the disk, also when the copy got the text of an editor
             if (!AssistantWorkspace.IsAllowedPath(relative)) continue;
             string now = ProjectPath.Resolve(new PhysicalFileSystem(), assetRoot, relative);
-            if (!File.Exists(now)) lines.Add("removed: " + relative);
+            if (!File.Exists(now)) { if (hash.Length > 0) lines.Add("removed: " + relative); }
             else if (Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(now))) != hash) lines.Add("changed: " + relative);
         }
 

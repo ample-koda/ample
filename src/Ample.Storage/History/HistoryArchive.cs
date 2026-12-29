@@ -95,6 +95,7 @@ internal static class HistoryArchive
                 blobs = blobs.Select(b => new { id = b, bytes = new FileInfo(Path.Combine(blobFolder, b["sha256:".Length..])).Length }),
             };
             string manifestPath = Path.Combine(partial, "manifest.json");
+            // security-ok: a new folder of this clean-up, made above
             File.WriteAllText(manifestPath, JsonSerializer.Serialize(manifest, Pretty));
             using (JsonDocument.Parse(File.ReadAllText(manifestPath)))
             {

@@ -8,7 +8,7 @@ namespace Ample.Serendipity.Tests;
 public sealed class ListeningVolumeSharedOutputTests
 {
     [Fact]
-    public void The_setting_sets_the_player_and_the_shared_output()
+    public void The_setting_counts_once_on_the_shared_output_that_the_player_plays_through()
     {
         float before = StudioAudioOutput.Shared.Volume;
         using TakePlayer player = new();
@@ -16,9 +16,9 @@ public sealed class ListeningVolumeSharedOutputTests
         {
             ListeningVolume.Apply(0.4, player);
             Assert.Equal(0.4f, StudioAudioOutput.Shared.Volume);
-            Assert.Equal(0.4f, player.Volume);
+            Assert.Equal(1f, player.Volume);   // both would make 40 % into 16 %
             ListeningVolume.Apply(7, player);   // out of range: the output clamps
-            Assert.Equal(1f, StudioAudioOutput.Shared.Volume);
+            Assert.Equal(2f, StudioAudioOutput.Shared.Volume);
         }
         finally
         {

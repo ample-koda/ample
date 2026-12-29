@@ -10,6 +10,10 @@ import { sha256 } from './sha256.mjs';
 
 export const DEFAULT_LIMITS = { loopIterations: 10000, whileDefault: 256, stackDepth: 64, fuel: 2000000, memoryMb: 64 };
 export const LIMIT_CAPS = { loopIterations: 1000000, whileDefault: 10000, stackDepth: 256, fuel: 100000000, memoryMb: 1024 };
+// the most constants that read each other in a row; as NotePipeline.MaxConstantDepth
+export const MAX_CONSTANT_DEPTH = 1000;
+// the most parents an error type may have, and the most fields with those of its parents; as NoteLang.cs
+const MAX_ERROR_PARENTS = 32, MAX_ERROR_FIELDS = 256;
 const VOLATILE = ['currenttime', 'currentdate', 'osrandom', 'environment'];
 const LANG_FUNCTIONS = ['Error', 'RequirementError', 'Int', 'Float', 'Round', 'Floor', 'Ceil', 'Truncate', 'count', 'span', 'min', 'max', 'abs', 'at', 'String', 'sprintf',
     'len', 'Note', 'emptyNotes', 'currentTime', 'currentDate', 'osRandom', 'environment', 'random', 'choose', 'chance', 'stable', 'random-seed'];
@@ -270,7 +274,7 @@ export function buildHelperTable(sources, parse) {
     all.push(decl);
   }
   /** The error type with its chain (the type first, then its parents, ending in Error) and all fields, parents first; null when the name is not an error type. */
-  const errorSpec = (name) => {
+  const readErrorSpec = (name) => {
     const lower = String(name).toLowerCase();
     if (lower === 'error') return { chain: ['Error'], fields: [] };
     if (lower === 'requirementerror') return { chain: ['RequirementError', 'Error'], fields: [] };
@@ -278,16 +282,26 @@ export function buildHelperTable(sources, parse) {
     let at = lower;
     while (at && errorTypes.has(at)) {
       const node = errorTypes.get(at);
-      if (chain.some((c) => c.toLowerCase() === at)) return null;
+      if (chain.some((c) => c.toLowerCase() === at)) return { fault: 'extends itself through its parents' };
+      if (chain.length > MAX_ERROR_PARENTS) return { fault: `has more than ${MAX_ERROR_PARENTS} parents` };
+      if (fields.length + node.fields.length > MAX_ERROR_FIELDS) return { fault: `has more than ${MAX_ERROR_FIELDS} fields with those of its parents` };
       chain.push(node.name);
       fields.unshift(...node.fields);
       at = node.parent ? node.parent.toLowerCase() : null;
     }
-    if (!chain.length) return null;
+    if (!chain.length) return { fault: 'is not an error type' };
     if (at === 'requirementerror') chain.push('RequirementError');
     chain.push('Error');
     return { chain, fields };
   };
+  // worked out once for each type: the declarations do not change after the file is read
+  const errorSpecs = new Map();
+  const specOfError = (name) => {
+    const key = String(name).toLowerCase();
+    if (!errorSpecs.has(key)) errorSpecs.set(key, readErrorSpec(name));
+    return errorSpecs.get(key);
+  };
+  const errorSpec = (name) => { const spec = specOfError(name); return spec.fault ? null : spec; };
   const isErrorType = (name) => ['error', 'requirementerror'].includes(String(name).toLowerCase()) || errorTypes.has(String(name).toLowerCase());
   const ERROR_MEMBERS = new Set(['type', 'message', 'code', 'hint', 'origin', 'context', 'cause', 'suppressed', 'suppressedCount']);
   for (const d of all.filter((x) => x.node.kind === 'errordecl')) {
@@ -295,9 +309,14 @@ export function buildHelperTable(sources, parse) {
     const problem = (message) => issues.push({ line: d.line, issue: { id: 'error-decl', message, start: e.start, end: e.end } });
     if (e.parent && !isErrorType(e.parent)) problem(`"${e.name}" extends "${e.parent}", which is not an error type (Error, RequirementError or an error declared in this file)`);
     else {
-      const spec = errorSpec(e.name);
-      if (!spec) problem(`"${e.name}" extends itself through its parents`);
-      else for (const name of new Set(spec.fields.map((f) => f.name))) if (spec.fields.filter((f) => f.name === name).length > 1) problem(`The field "${name}" is declared twice (also by a parent)`);
+      const spec = specOfError(e.name);
+      if (spec.fault) problem(`"${e.name}" ${spec.fault}`);
+      else {
+        // two fields of a parent are said at the parent
+        const times = new Map();
+        for (const f of spec.fields) times.set(f.name, (times.get(f.name) ?? 0) + 1);
+        for (const name of new Set(e.fields.map((f) => f.name))) if (times.get(name) > 1) problem(`The field "${name}" is declared twice (also by a parent)`);
+      }
     }
     for (const f of e.fields) if (ERROR_MEMBERS.has(f.name)) problem(`"${f.name}" is a member every error has: choose another field name`);
   }
@@ -311,13 +330,18 @@ export function buildHelperTable(sources, parse) {
   const calls = new Map(all.map((declaration) => [declaration, new Set(directCalls(declaration))]));
   const dynamicFields = new Set([...errorTypes.values()].flatMap((e) => e.fields.filter((f) => f.dynamic).map((f) => f.name)));
   /** Whether a type of an error (itself or a type that extends it) declares this field as dynamic: a value of that type may carry it. */
+  let dynamicErrorFields = null;
   const mayHaveDynamicField = (type, field) => {
     if (!isErrorType(type)) return false;   // a record, a number, notes ...: not an error, so no declared field
-    const wanted = String(type).toLowerCase();
-    return [...errorTypes.values()].some((e) => {
-      const spec = errorSpec(e.name);
-      return spec && spec.chain.some((c) => c.toLowerCase() === wanted) && spec.fields.some((f) => f.dynamic && f.name === field);
-    });
+    if (!dynamicErrorFields) {
+      dynamicErrorFields = new Set();
+      for (const e of errorTypes.values()) {
+        // only what the type adds itself: what it inherits is in its spec
+        const own = e.fields.filter((f) => f.dynamic), spec = own.length ? errorSpec(e.name) : null;
+        for (const f of spec ? own : []) for (const c of spec.chain) dynamicErrorFields.add(`${c.toLowerCase()}.${f.name}`);
+      }
+    }
+    return (errorSpec(type)?.fields ?? []).some((f) => f.dynamic && f.name === field) || dynamicErrorFields.has(`${String(type).toLowerCase()}.${field}`);
   };
   /** The type of the receiver decides when it is known; when it is not, the field name decides (it can only ask for dynamic once too often, never once too little). */
   const readsDynamicFieldOf = (d) => {
@@ -467,9 +491,27 @@ export function runLang(ast, kit) {
     if (exponent > 0) n <<= BigInt(exponent); else den <<= BigInt(-exponent);
     return rat(negative ? -n : n, den);
   };
-  const doubleOfRat = (r) => Number(r.n) / Number(r.d);
+  // a whole number as a double, as the build makes it: the bits past the 53rd are dropped, while Number() would round them
+  const doubleOfInt = (n) => {
+    if (n <= 9007199254740992n && n >= -9007199254740992n) return Number(n);
+    const extra = BigInt(bitsOf(n) - 53);
+    return Number(n < 0n ? -((-n >> extra) << extra) : (n >> extra) << extra);
+  };
+  const doubleOfRat = (r) => doubleOfInt(r.n) / doubleOfInt(r.d);
+  // the order of two doubles in the build (double.CompareTo): NaN equals itself and comes before every other number
+  const doubleOrder = (x, y) => (x < y ? -1 : x > y ? 1 : x === y ? 0 : Number.isNaN(x) ? (Number.isNaN(y) ? 0 : -1) : 1);
+  // the text Float(...) takes in the build (NumberStyles.Float, invariant culture)
+  const FLOAT_TEXT = /^[\t-\r ]*([+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?)[\t-\r ]*\0*$/i;
+  const WORD_TEXT = /^[\t-\r \u0085\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000]*([+-]?)(?:(infinity)|nan)[\t-\r \u0085\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000]*$/i;
+  const floatOfText = (text) => {
+    const number = FLOAT_TEXT.exec(text);
+    if (number) return Number(number[1]);
+    const word = WORD_TEXT.exec(text);
+    if (!word) return null;
+    return !word[2] ? NaN : word[1] === '-' ? -Infinity : Infinity;
+  };
   const asRat = (v) => (v.k === 'int' ? rat(v.v) : v.exact ?? ratOfDouble(v.v));
-  const asDouble = (v) => (v.k === 'int' ? Number(v.v) : v.v);
+  const asDouble = (v) => (v.k === 'int' ? doubleOfInt(v.v) : v.v);
   const isNumber = (v) => v.k === 'int' || v.k === 'float';
   const decimalText = (r, places = 9) => {
     const n = r.n < 0n ? -r.n : r.n, d = r.d, sign = r.n < 0n ? '-' : '';
@@ -663,11 +705,13 @@ export function runLang(ast, kit) {
     return madeText(out, c);
   };
 
+  // a bar is the bar of the song's meter from ample 4; an older song, and a clip that keeps its word, counts 4 beats here (helper-bars.mjs)
+  const barBeats = (kit.helperBars ?? (kit.version ?? 4) >= 4) && kit.barMicro ? rat(BigInt(kit.barMicro), BigInt(BEAT)) : rat(4n);
   const fromQuantity = (q) => {
     const v = q.value;
     switch (q.unit) {
       case null: case undefined: return isInt(v) ? INT(v.n) : FLOAT(doubleOfRat(v), v);
-      case 'bar': case 'bars': return { k: 'quant', v: mul(v, rat(4n)), dim: 'length' };
+      case 'bar': case 'bars': return { k: 'quant', v: mul(v, barBeats), dim: 'length' };
       case 'beat': case 'beats': return { k: 'quant', v, dim: 'length' };
       case 'tick': case 'ticks': return { k: 'quant', v: rat(v.n, v.d * 1000000n), dim: 'length' };
       case 's': return { k: 'quant', v, dim: 'time' };
@@ -726,6 +770,9 @@ export function runLang(ast, kit) {
     if (decl) {
       if (constantCache.has(decl)) return constantCache.get(decl);
       if (busy.has(decl)) throw new Failure('cycle', `"${w.text}" is defined in terms of itself`, w);
+      if (busy.size >= MAX_CONSTANT_DEPTH) {
+        throw new Failure('stack-depth', `More than ${MAX_CONSTANT_DEPTH} constants read each other in a row ("let a = b", "let b = c" and so on)`, w);
+      }
       busy.add(decl);
       try { let v = evalNode(decl.value, newEnv()); if (decl.type) v = coerce(v, decl.type, decl.value, w.text); constantCache.set(decl, v); return v; } finally { busy.delete(decl); }
     }
@@ -826,12 +873,12 @@ export function runLang(ast, kit) {
       if (op === '+') return INT(l.v + r.v);
       if (op === '-') return INT(l.v - r.v);
       if (op === '*') return INT(l.v * r.v);
-      if (op === '/') { if (r.v === 0n) throw zero(); return FLOAT(Number(l.v) / Number(r.v)); }
+      if (op === '/') { if (r.v === 0n) throw zero(); return FLOAT(doubleOfInt(l.v) / doubleOfInt(r.v)); }
       if (op === '%') { if (r.v === 0n) throw zero(); return INT(l.v % r.v); }
     }
     if (isNumber(l) && isNumber(r)) {
       const x = asDouble(l), y = asDouble(r);
-      if (compare) return cmpResult(op, x < y ? -1 : x > y ? 1 : 0);
+      if (compare) return cmpResult(op, doubleOrder(x, y));
       if (op === '+') return FLOAT(x + y);
       if (op === '-') return FLOAT(x - y);
       if (op === '*') return FLOAT(x * y);
@@ -1009,16 +1056,19 @@ export function runLang(ast, kit) {
   };
   const makeNote = (c, args) => {
     let at = 0, len = BEAT, pitch = 60, vel = 100;
-    const micro = (a, what) => { if (a.value.k !== 'quant') throw new Failure('type-mismatch', `${what} needs a length, like 1beat`, a.origin); return toMicro(a.value.v, 'beats', bpm) ?? 0; };
+    const micro = (a, what, tooLong) => {
+      if (a.value.k !== 'quant') throw new Failure('type-mismatch', `${what} needs a length, like 1beat`, a.origin);
+      return toMicro(a.value.v, 'beats', bpm) ?? tooLong;
+    };
     for (const a of args) {
-      if (a.name === 'at') at = micro(a, 'at');
-      else if (a.name === 'len') len = Math.max(1, micro(a, 'len'));
+      if (a.name === 'at') at = micro(a, 'at', 0);
+      else if (a.name === 'len') len = Math.max(1, micro(a, 'len', BEAT));
       else if (a.name === 'pitch') pitch = Math.min(127, Math.max(0, Number(coerce(a.value, 'Pitch', a.origin, 'pitch').v)));
       else if (a.name === 'vel') vel = Math.min(127, Math.max(1, Number(coerce(a.value, 'Velocity', a.origin, 'vel').v)));
       else throw new Failure('bad-argument', 'Note takes at=, len=, pitch= and vel=', a.origin);
     }
     const events = [{ at, len, pitch, vel, tail: '', ext: '' }];
-    return { k: 'notes', v: { events, span: Math.max(1, Math.ceil((at + len) / (4 * BEAT))) * 4 * BEAT } };
+    return { k: 'notes', v: { events, span: kit.spanOf(events) } };
   };
   const builtin = (c, name, env, piped) => {
     const lower = name.toLowerCase();
@@ -1038,7 +1088,14 @@ export function runLang(ast, kit) {
     let result = null;
     switch (lower) {
       case 'int': result = toInt(need(0, 'a value'), c, 'exact'); break;
-      case 'float': { const v = need(0, 'a value'); if (v.k === 'int') result = FLOAT(Number(v.v), rat(v.v)); else if (v.k === 'float') result = v; else if (v.k === 'str' && /^[+-]?\d+(\.\d+)?$/.test(v.v)) result = FLOAT(Number(v.v)); else throw new Failure('conversion', `${describe(v)} cannot be made a Float`, c); break; }
+      case 'float': {
+        const v = need(0, 'a value'), read = v.k === 'str' ? floatOfText(v.v) : null;
+        if (v.k === 'int') result = FLOAT(doubleOfInt(v.v), rat(v.v));
+        else if (v.k === 'float') result = v;
+        else if (read !== null) result = FLOAT(read);
+        else throw new Failure('conversion', `${describe(v)} cannot be made a Float`, c);
+        break;
+      }
       case 'round': case 'floor': case 'ceil': case 'truncate': result = toInt(need(0, 'a number'), c, lower); break;
       case 'count': case 'len': { const v = need(0, 'notes, a list or a string'); if (v.k === 'notes') result = INT(v.v.events.length); else if (v.k === 'list') result = INT(v.items.length); else if (v.k === 'str') result = INT(v.v.length); else throw new Failure('type-mismatch', `${name} needs notes, a list or a string, not ${describe(v)}`, c); break; }
       case 'span': { const v = need(0, 'notes'); if (v.k !== 'notes') throw new Failure('type-mismatch', 'span needs notes', c); result = { k: 'quant', v: rat(BigInt(v.v.span), BigInt(BEAT)), dim: 'length' }; break; }
@@ -1055,7 +1112,7 @@ export function runLang(ast, kit) {
       case 'note': result = makeNote(c, args); break;
       case 'string': if (args.length !== 1 || args[0].name !== null) throw new Failure('bad-argument', 'String takes exactly one value, like String(4)', c); result = toStringValue(args[0].value, args[0].origin); break;
       case 'sprintf': result = sprintf(args, c); break;
-      case 'emptynotes': result = { k: 'notes', v: { events: [], span: 4 * BEAT } }; break;
+      case 'emptynotes': result = { k: 'notes', v: { events: [], span: kit.spanOf([]) } }; break;
       default: return null;
     }
     return withSecret(withTaint(result, tainted), args.some((a) => deepSecret(a.value)));
@@ -1090,7 +1147,7 @@ export function runLang(ast, kit) {
         }
         return null;
       }
-      case 'Float': return v.k === 'float' ? v : v.k === 'int' ? FLOAT(Number(v.v), rat(v.v)) : null;
+      case 'Float': return v.k === 'float' ? v : v.k === 'int' ? FLOAT(doubleOfInt(v.v), rat(v.v)) : null;
       case 'Number': return isNumber(v) ? v : null;
       case 'Bool': return v.k === 'bool' ? v : null;
       case 'String': case 'Text': return v.k === 'str' ? v : null;
@@ -1134,7 +1191,7 @@ export function runLang(ast, kit) {
       if (!isNumber(v)) return null;
       const r = asRat(v);
       const inside = (info.min == null || r.n >= BigInt(info.min) * r.d) && (info.max == null || r.n <= BigInt(info.max) * r.d);
-      return inside ? (v.k === 'int' ? FLOAT(Number(v.v), r) : v) : null;
+      return inside ? (v.k === 'int' ? FLOAT(doubleOfInt(v.v), r) : v) : null;
     }
     return null;
   };

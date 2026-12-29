@@ -395,7 +395,7 @@ export function bendFactor(spec, curves, M) {
 }
 
 // M: the block's maths (sample-math.mjs, #2515), required (#2707); the filters of the voice (the block's or an SFZ region's) run in it too
-function shape(pitched, spec, rate, note, velocity, gate, songFrame, bpm, beatsPerBar, panSide, stereoSource, pan, expr, cc, M) {
+function shape(pitched, spec, rate, note, velocity, gate, songFrame, bpm, beatsPerBar, panSide, stereoSource, pan, expr, cc, M, clockStart = 0) {
   requireMath(M);
   expr ??= {};
   cc ??= null;
@@ -458,7 +458,7 @@ function shape(pitched, spec, rate, note, velocity, gate, songFrame, bpm, beatsP
       const e = spec.envelopes[k];
       raw[k] = rawEnv(e, i);
       values[envIndex[k]] = modOutput(raw[k], e?.bipolar ?? false, e?.invert ?? false);
-      values[lfoIndex[k]] = spec.lfos[k] ? lfoRun[k](i, songFrame + i) * depth[k] : 0;
+      values[lfoIndex[k]] = spec.lfos[k] ? lfoRun[k](i, clockStart + songFrame + i) * depth[k] : 0;
     }
     values[ageIndex] = modAge(i / rate);
     for (const [index, number] of ccUsed) {
@@ -515,9 +515,11 @@ function shape(pitched, spec, rate, note, velocity, gate, songFrame, bpm, beatsP
 // ----- the hits -----
 
 // one note: its first sample at start, total samples, step(i) the integer of the sample i (steps come in order)
-const samplerHit = (start, pitched, length, noteGain, hold, fade) => {
+const samplerHit = (start, pitched, length, noteGain, hold, fade, wide = false) => {
   const total = length;
   return { start, total, step(i) {
+    // wide (ample 3, a plain block on the clock): the double of the build, no integer step (MixHit.SampleWide)
+    if (wide) { const w = pitched[i] * noteGain / 32768; return hold && i > total - fade ? w * (total - i) / fade : w; }
     let v = Math.floor(pitched[i] * noteGain / 32768);
     if (hold && i > total - fade) v = Math.trunc(v * (total - i) / fade);
     return v;
@@ -558,7 +560,7 @@ const unitsOf = (text, fallback) => { const m = /^\s*(-?\d+(\.\d+)?)/.exec(Strin
  * Renders the sampler for the bars asked (twin of the render of OneShotSamplerRenderer): { left, right } as Float32Array, the integers over 32768.
  * o: { params: { enabled, root, mode, ties, release, gain }, patch: the result of readSampler or null for 1.x, notes: [{ bar, beat, beats, pitch, velocity, tie }],
  * chokeNotes, files: { 'path in the project': Uint8Array of the WAV }, rate, firstBar, bars, samplesPerBar, beatsPerBar, bpm, seed (BigInt), block,
- * ampleVersion (the song's; 3 when left out), maths: the block's maths (sample-math.mjs, #2515), required (#2707) }.
+ * ampleVersion (the song's; 3 when left out), sfzKeys: how an SFZ file moves its keys (sfzKeyReading), maths: the block's maths (sample-math.mjs, #2515), required (#2707) }.
  */
 export function renderSampler(o) {
   requireMath(o.maths);
@@ -567,7 +569,7 @@ export function renderSampler(o) {
   const panned = !!two && (two.pan !== 0 || (two.zones ?? []).some((z) => z.pan !== 0) || (two.voice?.mods.some((m) => m.destination === 'amp.pan') ?? false)
     || (!!two.sfz && sfzZones(o, two.sfz, 0).some((z) => z.pan !== 0 || (z.sfz?.voice?.mods.some((m) => m.destination === 'amp.pan') ?? false))));
   const float = o.float ?? floatAll();   // ample 3: the hits are added without the clip (InstrumentOut.Hits)
-  const pass = (sampleChannel, panSide) => hitsToBuffer(hitsOf(o, sampleChannel, panSide, probe), total, float);
+  const pass = (sampleChannel, panSide) => hitsToBuffer(hitsOf(o, sampleChannel, panSide, probe), total, float, o.wide === true);
   if (panned) {
     const left = pass(1, 1), right = pass(2, 2);
     return { left: toFloat(left), right: toFloat(right) };
@@ -577,8 +579,8 @@ export function renderSampler(o) {
 }
 
 const toFloat = (buffer) => Float32Array.from(buffer, (v) => v / 32768);
-function hitsToBuffer(hits, total, float = false) {
-  const buffer = new Int32Array(total);
+function hitsToBuffer(hits, total, float = false, wide = false) {
+  const buffer = wide && float ? new Float64Array(total) : new Int32Array(total);
   for (const hit of hits) {
     for (let s = 0; s < hit.total; s++) {
       const place = hit.start + s;
@@ -601,6 +603,8 @@ function readFile(o, path, what, sampleChannel, probe) {
 function hitsOf(o, sampleChannel, panSide, probe) {
   const { patch: two, params = {}, rate, firstBar, samplesPerBar, beatsPerBar, bars, maths: M } = o, total = bars * samplesPerBar, block = o.block ?? 'sampler';
   const ccLanes = readCcLanes(o.controls, firstBar, samplesPerBar, rate, total, o.ctlPoints ?? null);
+  // a free LFO counts from the bar the song says (FreePhase): the song's first bar, or with the older word the first bar of the block
+  const clockStart = (firstBar - (o.freeBar ?? 1)) * samplesPerBar;
   const hits = [];
   if (params.enabled === 'off') return hits;
   const blockHold = params.mode === 'hold', restrike = params.ties === 'restrike';
@@ -707,11 +711,11 @@ function hitsOf(o, sampleChannel, panSide, probe) {
       const shapeHeard = (atFrame, from, noteLength, notePitch, noteVelocity, held) =>
         shape((shapedFrames = reserveShaped(shapedFrames, worstLength(from.length, bendsOf(specAt(atFrame), expr.curves))), from),
           specAt(atFrame) ?? EMPTY_VOICE, rate, notePitch, noteVelocity, held ? Math.max(1, noteLength) : MAX, atFrame, bpm, Math.trunc(beatsPerBar), panSide, probe.seen,
-          Math.max(-1, Math.min(1, two.pan + zone.pan)), expr, ccLanes, M);
+          Math.max(-1, Math.min(1, two.pan + zone.pan)), expr, ccLanes, M, clockStart);
       // off: the frame after the start a new note lets this one go at (MAX for none), also a one-shot
       const made = (atFrame, from, level, writtenLength, notePitch, noteVelocity, off) => {
         const noteLength = Math.min(writtenLength, off), held = hold || off !== MAX;
-        if (!two) return samplerHit(atFrame, from, hold ? Math.min(from.length, Math.max(1, noteLength)) : from.length, level, hold, fadeAt(atFrame));
+        if (!two) return samplerHit(atFrame, from, hold ? Math.min(from.length, Math.max(1, noteLength)) : from.length, level, hold, fadeAt(atFrame), o.wide === true);
         const loop = zone.loop ?? two.loop;
         if (loop || two.sustainLoop) {
           const part = sliceList ? sliceList[notePitch - root] : sample, skip2 = skipOf(two, noteVelocity, rate, part.length);

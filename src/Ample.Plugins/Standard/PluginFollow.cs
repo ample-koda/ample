@@ -40,7 +40,7 @@ public static class PluginFollow
     public static void Written(string projectRoot, BlockNode block, int songVersion)
     {
         ArgumentNullException.ThrowIfNull(block);
-        if (Find(projectRoot, block.Name) is not null && PluginCatalog.Find(block, songVersion) is { } plugin) Written(projectRoot, block, plugin);
+        if (Find(projectRoot, block.Name) is not null && PluginCatalog.Find(block, songVersion, projectRoot) is { } plugin) Written(projectRoot, block, plugin);
     }
 
     /// <summary>As <see cref="Fixed(BlockNode, int)"/>, for a plugin that is known.</summary>

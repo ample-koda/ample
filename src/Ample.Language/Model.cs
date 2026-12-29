@@ -126,6 +126,9 @@ public sealed class BlockNode
     /// <summary>Gets or sets the length a block without a placement and without <c>bars</c> takes from the longer music that feeds it; null: the usual rule.</summary>
     public int? AutoBars { get; set; }
 
+    /// <summary>Gets or sets the bars of what a midi-clip or a drums block without a length holds, when that is more than 8 (<see cref="OpenLength"/>); null otherwise.</summary>
+    public int? ContentBars { get; set; }
+
     /// <summary>Gets or sets the ample version of the module or component file the block was written in (its own <c>ample N</c> line; none: 1); null: the song's version.</summary>
     public int? AmpleVersion { get; set; }
 
@@ -203,6 +206,7 @@ public sealed class BlockNode
     public BlockNode CopyHeader(List<SectionNode> sections) => new()
     {
         AutoBars = AutoBars,
+        ContentBars = ContentBars,
         AmpleVersion = AmpleVersion,
         Type = Type,
         Name = Name,

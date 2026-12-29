@@ -68,6 +68,14 @@ if (version?.specVersion) {
   }
 }
 
+// 2c. the first number of the spec version is the `ample N` that this AMPLE writes
+{
+  const source = fs.readFileSync(path.resolve(spec, '../src/Ample.Language/AmpleVersions.cs'), 'utf8');
+  const current = /public const int Current = (\d+);/.exec(source)?.[1];
+  if (!current) fail('src/Ample.Language/AmpleVersions.cs', 'no Current version found');
+  else if (version?.specVersion?.split('.')[0] !== current) fail('spec/version.json', `specVersion ${version?.specVersion} does not begin with ${current}, the current ample version`);
+}
+
 // 3. links in docs/language resolve
 for (const f of walk(docs).filter(x => x.endsWith('.md'))) {
   for (const m of fs.readFileSync(f, 'utf8').matchAll(/\]\(([^)\s#]+)(#[^)]*)?\)/g)) {

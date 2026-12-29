@@ -90,7 +90,11 @@ public sealed class NectarFirstUseUiTests
         Note("add an effect");
 
         // 9: make a curve on its fader and draw a point in it: the second strip begins at 88 and its fader is 36 wide from 96 on; how high it stands follows the height of the mixer
-        studio.Click(Fader(), MouseButton.Right);
+        // the page of the mixer is scrolled down to the button of step 8, and a click leaves it there
+        Point fader = Fader();
+        Rectangle before = mixer.BoundingRectangle;
+        studio.Click(fader, MouseButton.Right);
+        UiAssert.True(mixer.BoundingRectangle == before, $"the mixer was at {before} and moved to {mixer.BoundingRectangle}");
         ClickOn(studio, Shown(studio, "Create automation clip"));
         Saved("gain2 ", "auto(");
         string flat = Curve();
@@ -98,7 +102,8 @@ public sealed class NectarFirstUseUiTests
         if (mixer.Properties.IsOffscreen.ValueOrDefault) studio.Keys(VirtualKeyShort.F9);
         UiAssert.True(Retry.WhileTrue(() => mixer.Properties.IsOffscreen.ValueOrDefault, Wait, Poll).Result, "the mixer is in front");
         studio.Click(Fader(), MouseButton.Right);
-        ClickOn(studio, Shown(studio, "Edit automation…"));
+        ClickOn(studio, Item(studio, "Automation"));
+        ClickOn(studio, Item(studio, "Edit…"));
         AutomationElement plot = Retry.WhileNull(() => Shown(studio, "Automate console gain2").FindFirstDescendant(studio.By.ByClassName("AutomationCurve")), Wait, Poll).Result
             ?? throw new TimeoutException("no curve in the editor" + studio.Dump());
         // a second point, lower: the bass goes down
@@ -196,6 +201,10 @@ public sealed class NectarFirstUseUiTests
     // an element in any window of the Studio, also a menu or a window over the main one
     private static AutomationElement Shown(StudioApp studio, string name) =>
         Retry.WhileNull(() => studio.FindAnywhere(name), Wait, Poll).Result ?? throw new TimeoutException($"nothing named '{name}' showed up{studio.Dump()}");
+
+    // an item of the menu that is open
+    private static AutomationElement Item(StudioApp studio, string name) =>
+        Retry.WhileNull(() => studio.FindMenuItem(name), Wait, Poll).Result ?? throw new TimeoutException($"no menu item '{name}'{studio.Dump()}");
 
     private static AutomationElement Find(StudioApp studio, string id) =>
         Retry.WhileNull(() => studio.Main.FindFirstDescendant(studio.By.ByAutomationId(id)), Wait, Poll).Result ?? throw new TimeoutException("no " + id + studio.Dump());

@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using Ample.Core.Abstractions;
 
 namespace Ample.Server.Tests;
@@ -30,6 +31,39 @@ public sealed class DecodeToWavTests
         finally
         {
             Environment.SetEnvironmentVariable("AMPLE_FFMPEG", before);
+        }
+    }
+
+    /// <summary>A small file can hold hours of silence: an upload of one must not fill the memory (issue 3274, finding 226).</summary>
+    [FfmpegFact]
+    [Trait("Speed", "Slow")]
+    public async Task Hours_of_silence_in_a_small_upload_are_refused()
+    {
+        string folder = Directory.CreateTempSubdirectory("ample-bomb-").FullName;
+        try
+        {
+            // 2.4 hours at 8 kHz in stereo: 276 MB of sound from a file of about 26 KB
+            string flac = Path.Combine(folder, "a.flac");
+            ProcessStartInfo start = new(ProgramSearch.Ffmpeg()!) { UseShellExecute = false, CreateNoWindow = true };
+            string[] arguments = ["-v", "error", "-y", "-f", "lavfi", "-t", "8640", "-i", "anullsrc=r=8000:cl=stereo", "-frame_size", "65535", flac];
+            foreach (string argument in arguments) start.ArgumentList.Add(argument);
+            using Process made = Process.Start(start)!;
+            await made.WaitForExitAsync();
+            Assert.Equal(0, made.ExitCode);
+            byte[] small = await File.ReadAllBytesAsync(flac);
+            Assert.InRange(small.Length, 1, 200_000);
+            AmpleException error = await Assert.ThrowsAsync<AmpleException>(() => Routes.DecodeToWavAsync(small, ".flac", CancellationToken.None));
+            Assert.Equal("AMP5290", error.DiagnosticCode);
+            Assert.Contains("256 MB", error.Message, StringComparison.Ordinal);
+            // the FLAC of a package comes from anyone as well
+            string wav = Path.Combine(folder, "a.wav");
+            error = await Assert.ThrowsAsync<AmpleException>(() => Ample.Plugins.Package.TxFlac.DecodeFromPackageAsync(flac, wav, 16, "stem.wav", CancellationToken.None));
+            Assert.Equal("AMP5461", error.DiagnosticCode);
+            Assert.Contains("stem.wav", error.Message, StringComparison.Ordinal);
+        }
+        finally
+        {
+            Directory.Delete(folder, true);
         }
     }
 }

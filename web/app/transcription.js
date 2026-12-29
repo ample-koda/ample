@@ -5,6 +5,7 @@ import { api } from './api.js';
 import { $, ask, el, toast } from './ui.js';
 import { S, edit, notify, readOnly, select } from './store.js';
 import { encodeVocalMidi, notesFromPitch } from '../lib/vocal-midi.js';
+import { clearSound, readSound, saveFile, setSound } from './sound-source.js';
 
 const T = { state: 'idle', result: null, progress: null, error: '', abort: null, events: null, audio: new Map(), peaks: null, notes: [], playing: false, remote: false };
 
@@ -46,7 +47,7 @@ export async function openTranscription() {
 
 async function run(file, plugin, options, allowGpu) {
   stopTranscription();
-  for (const audio of T.audio.values()) { audio.pause(); audio.src = ''; }
+  for (const audio of T.audio.values()) { audio.pause(); clearSound(audio); }
   T.audio.clear(); T.result = null; T.state = 'running'; T.error = ''; T.progress = null; T.remote = plugin.id === 'faer';
   T.abort = new AbortController();
   const job = crypto.randomUUID().replaceAll('-', '');
@@ -62,7 +63,8 @@ async function run(file, plugin, options, allowGpu) {
     T.notes = T.result.result.vocalPitch ? notesFromPitch(T.result.result.vocalPitch.frames, T.result.result.vocalPitch.hopSeconds) : [];
     try { T.peaks = await api.transcriptionPeaks(T.result.id, 'source'); } catch { T.peaks = null; }
     for (const stem of T.result.stems.filter((item) => item.contentType === 'audio/wav')) {
-      const audio = registerPlaybackAudio(new Audio(stem.url)); audio.preload = 'auto'; T.audio.set(stem.role, audio);
+      const audio = registerPlaybackAudio(new Audio()); audio.preload = 'auto'; T.audio.set(stem.role, audio);
+      setSound(audio, stem.url).catch((error) => toast(error.message || String(error)));
     }
   } catch (error) {
     T.state = error.name === 'AbortError' ? 'cancelled' : 'failed';
@@ -166,7 +168,8 @@ function reviewPanel() {
     box.append(el('h4', { textContent: 'MIDI estimates (review before importing)' }));
     midi.forEach((item) => {
       const row = el('div', { className: 'row' });
-      row.append(el('a', { href: item.url, download: '', textContent: `Download ${item.role}.mid` }));
+      const save = () => saveFile(item.url, `${item.role}.mid`).catch((error) => toast(error.message || String(error)));
+      row.append(el('a', { href: '#', textContent: `Download ${item.role}.mid`, onclick: (event) => { event.preventDefault(); save(); } }));
       if (item.role === 'vocal-midi') row.append(el('span', { textContent: 'Review and accept notes in the pitch lane before importing vocal MIDI.' }));
       else row.append(el('button', { textContent: `Import ${item.role} as MIDI block`, disabled: readOnly(), onclick: () => importArtifact(item).catch((error) => toast(error.message)) }));
       box.append(row);
@@ -201,7 +204,7 @@ async function importNotes() {
 }
 
 async function importArtifact(item) {
-  const response = await fetch(item.url);
+  const response = await readSound(item.url);
   if (!response.ok) throw new Error(`MIDI download failed (${response.status}).`);
   const file = new File([await response.blob()], `${item.role}.mid`, { type: 'audio/midi' });
   await addMidiBlock(file, item.role);

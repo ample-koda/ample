@@ -60,6 +60,22 @@ public sealed class KodaGlowTests(ITestOutputHelper output)
         });
     }
 
+    [Theory]
+    [InlineData(KodaEmotion.Rest)]
+    [InlineData(KodaEmotion.Thinking)]
+    public void The_shadow_on_the_ground_does_not_glow(KodaEmotion emotion) => WpfThread.Run(() =>
+    {
+        (KodaView koda, Border frame) = Framed(emotion, liveGlow: false);
+        koda.Freeze(0);
+        byte[] pixels = Pixels(frame, null);
+        double scale = koda.ActualWidth / 260;
+        foreach (double x in new[] { 105.0, 130, 150 })
+        {
+            int at = (((int)(24 + (232 * scale)) * (int)frame.ActualWidth) + (int)(24 + (x * scale))) * 4;   // just under the shadow
+            Assert.True(pixels[at + 1] - pixels[at + 2] <= 4, $"{emotion} at {x}: green {pixels[at + 1]}, red {pixels[at + 2]}");
+        }
+    });
+
     [Fact]
     public void The_cached_glow_looks_like_the_live_blur()
     {

@@ -72,6 +72,31 @@ test('the worklet of a live filter starts with the values of its block, not with
   assert.deepEqual(options.processorOptions.params, posted[0].params, 'the start values are what the first message says');
 });
 
+test('a live filter with a model runs the filters of the build in its own worklet, and another filter does not', async (t) => {
+  const made = [];
+  t.after(() => { delete globalThis.AudioWorkletNode; });
+  globalThis.AudioWorkletNode = class {
+    constructor(owner, name, options) { this.name = name; this.options = options; this.posted = []; made.push(this); this.port = { postMessage: (data) => this.posted.push(data) }; }
+    connect(target) { this.to = target; return target; }
+    disconnect() {}
+  };
+  const c = { ...context(), audioWorklet: { addModule: async () => {} } };
+  assert.equal(await prepareWorklets(c), true);
+  const of = (name) => made.filter((n) => n.name === name), gainOf = (name) => of(name)[0].to.gain.value;
+  const values = { enabled: 'on', model: 'ladder', type: 'lowpass', slope: '24', cutoff: '700 Hz', resonance: '60 %', drive: '20 %', lfo_rate: '1/4', lfo_depth: '2' };
+  const graph = liveEffectGraph(c, c.createGain(), c.createGain(), 'filter', values, 120);
+  const want = { type: 'lowpass', model: 'ladder', slope: 24, cutoff: 700, resonance: 60, drive: 20, gainDb: 0, vowel: 0, depth: 2 };
+  assert.deepEqual(of('ample-filter-model').map((n) => n.options.processorOptions.spec), [want]);
+  assert.deepEqual([gainOf('ample-filter-model'), gainOf('ample-filter-pair')], [1, 0]);
+  graph.update({ ...values, cutoff: '1.4 kHz' });
+  assert.deepEqual(of('ample-filter-model').map((n) => n.posted.at(-1)), [{ spec: { ...want, cutoff: 1400 } }], 'the same node gets the new value');
+  graph.update({ enabled: 'on', cutoff: '1.4 kHz' });
+  assert.deepEqual([gainOf('ample-filter-model'), gainOf('ample-filter-pair')], [0, 1]);
+  made.length = 0;
+  liveEffectGraph(c, c.createGain(), c.createGain(), 'filter', { enabled: 'on', cutoff: '700 Hz' }, 120);
+  assert.equal(of('ample-filter-model').length, 0, 'a filter without a model makes no node for one');
+});
+
 // the reverb: a knob message keeps the rings (what rang keeps ringing); only the rounding unit makes an empty room
 const fill = (stream) => { for (let i = 0; i < 20000; i++) stream.process(i % 50 < 25 ? 20000 : -20000); };
 const tailLevel = (stream) => { let sum = 0; for (let i = 0; i < 4000; i++) sum += Math.abs(stream.process(0)); return sum; };

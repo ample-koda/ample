@@ -1095,6 +1095,31 @@ public sealed class SamplerTests : IDisposable
         return await reader.ReadToEndAsync();
     }
 
+    // the sampler 2.0 has a list of opcodes it leaves out without a word; what a <control> asks is for the whole file, so it is said in both samplers
+    [Theory]
+    [InlineData(1, false, "note_offset=12", "'note_offset' in <control> is not read yet")]
+    [InlineData(4, false, "set_cc7=100", "'set_ccN' in <control> is not read yet")]
+    [InlineData(1, true, "note_offset=12", "'note_offset' in <control> is not read yet")]
+    [InlineData(4, true, "set_cc7=100", "'set_ccN' in <control> is not read yet")]
+    [InlineData(4, false, "note_offset=x", "'note_offset' in <control> is not a whole number")]
+    [InlineData(4, false, "note_offset=12", null)]
+    public async Task What_a_control_asks_and_does_not_get_is_a_warning_of_the_build(int version, bool pan, string control, string? warning)
+    {
+        Rig rig = await RigAsync();
+        StereoWave(rig.Root, "samples/a.wav", Flat(1000, 4000), Flat(900, 4000));
+        File.WriteAllText(Path.Combine(rig.Root, "samples", "i.sfz"), $"<control> {control} <region> sample=a.wav key=60 {(pan ? "pan=20" : string.Empty)}\n");
+        string song = $"composition \"s\" {{ ample {version}  tempo 120  master-seed 1 }}\nmidi-clip m at 1 for 1 {{\n  chords Am\n}}\n"
+            + "sampler s at 1 for 1 {\n  from m.notes -> notes\n  sfz { file samples/i.sfz }\n}\n";
+        BuildReport report = await rig.Engine.BuildAsync(Parser.Parse(song, EngineRig.Spec));
+        BlockResult block = report.Blocks.Single(b => b.Block == "s");
+        Assert.True(block.TakeId is not null, block.Message);
+        TakeDataRef? said = rig.Bank.GetTake(block.TakeId!).Data.SingleOrDefault(d => d.Role == "warnings");
+        using StreamReader reader = new(said is null ? Stream.Null : rig.Bank.OpenData(said.DataId));
+        string text = await reader.ReadToEndAsync();
+        Assert.Equal(warning is null, said is null);
+        Assert.Equal(warning is null ? 0 : 1, warning is null ? text.Length : Regex.Matches(text, warning).Count);
+    }
+
     // SFZ02 (plan/sfz-import/README.md): a `set` value naming an .sfz file resolves through SfzReader, plays
     // through the same guitar renderer and the same RegionResolver.Pick as a plain note-named WAV folder.
     [Fact]

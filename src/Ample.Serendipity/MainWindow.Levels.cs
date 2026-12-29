@@ -6,7 +6,7 @@ namespace Ample.Serendipity;
 /// <summary>The volumes of the Studio (<see cref="StudioLevel"/>): kept in the settings, never in a song; the listening volume can be learned on its slider.</summary>
 public partial class MainWindow
 {
-    private readonly DispatcherTimer levelSave = new() { Interval = TimeSpan.FromMilliseconds(500) };   // a knob sends a hundred values a second
+    private readonly DispatcherTimer levelSave = UiTurn.Rest(TimeSpan.FromMilliseconds(500));   // a knob sends a hundred values a second
 
     private void WireLevels()
     {

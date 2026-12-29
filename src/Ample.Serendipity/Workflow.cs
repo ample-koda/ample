@@ -42,10 +42,11 @@ public static class Workflow
         new("keys.typing", ["off", "on"], "off", "on"),
         new("take.connect", ["auto", "ask", "off"], "auto", "auto"),
         new("roll.letters", ["all", "selection"], "all", "selection"),
-        new("roll.gestures", ["plain", "full"], "plain", "full"),
+        new("roll.gestures", ["plain", "full"], "full", "full"),
         new("sound.connect", ["on", "files", "off"], "files", "on"),
         new("sound.play", ["on", "off", "window"], "window", "on"),
         new("mixer.mute-right", ["menu", "solo"], "menu", "solo"),
+        new("playlist.view", ["lines", "tracks"], "lines", "tracks"),
     ];
 
     /// <summary>Gives a workflow that is known, else the AMPLE one.</summary>

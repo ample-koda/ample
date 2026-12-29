@@ -3,6 +3,7 @@ using System.Numerics;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.RegularExpressions;
+using Ample.Core.Abstractions;
 
 namespace Ample.Language;
 
@@ -229,6 +230,33 @@ public static partial class NotePipeline
 
     /// <summary>The largest number of notes a pipeline value may hold while it is evaluated.</summary>
     public const int MaxEvents = 1_000_000;
+
+    /// <summary>
+    /// The most pieces the notes of a clip may be cut into. A note is written once per bar it crosses (<see cref="WriteNotes(IEnumerable{PipeNote})"/>), so one short
+    /// text ("a note of a billion beats") would otherwise fill the memory of the process.
+    /// </summary>
+    public const int MaxPieces = 1_000_000;
+
+    private static readonly string PiecesMessage = $"The notes are too long: together they cross more than {MaxPieces} bars";
+
+    /// <summary>Whether writing these notes makes more pieces than <see cref="MaxPieces"/>, counted from their lengths without writing them.</summary>
+    /// <param name="events">The notes.</param>
+    /// <returns>True when they cannot be written.</returns>
+    internal static bool TooManyPieces(IEnumerable<PipeNote> events)
+    {
+        long bar = meterBars?.Shortest ?? Bar, pieces = 0;
+        foreach (PipeNote e in events)
+        {
+            if (e.Len <= bar) continue;   // one or two pieces: the number of notes has its own limit
+            pieces += e.Len / bar;
+            if (pieces > MaxPieces) return true;
+        }
+
+        return false;
+    }
+
+    /// <summary>The problem of notes that cannot be written, for the whole expression.</summary>
+    internal static PipeIssue PiecesIssue(int start, int end) => new("cap-events", PiecesMessage, start, end);
 
     /// <summary>The most notes any pipeline may hold, whatever a song asks for: the limit of the server (a song may raise its own limit up to this, never past it).</summary>
     public const int HardCap = 2_000_000;
@@ -563,6 +591,7 @@ public static partial class NotePipeline
         int i = 0;
         while (i < text.Length)
         {
+            EvaluationAllowance.Read();
             char c = text[i];
             if (char.IsWhiteSpace(c)) { i++; continue; }
             if (string.CompareOrdinal(text, i, "|>", 0, 2) == 0) { tokens.Add(new Tok(T.Pipe, "|>", i, i + 2)); i += 2; continue; }
@@ -636,6 +665,7 @@ public static partial class NotePipeline
 
         private int p;
         private int nesting;
+        private int links;
 
         private string Text => text;
 
@@ -650,6 +680,22 @@ public static partial class NotePipeline
             if (++nesting <= MaxNesting) return;
             Tok? at = Peek();
             throw new SyntaxError($"This is nested too deeply (at most {MaxNesting} levels inside each other)", at?.Start ?? text.Length, at?.End ?? text.Length);
+        }
+
+        /// <summary>
+        /// One more link of a chain that reads itself again without a bracket (<c>a=b=c</c>, <c>x |&gt; f(x |&gt; f(...</c>, <c>x ? y : z ? ...</c>, <c>List&lt;List&lt;...</c>).
+        /// A chain is as deep as the tree it makes, so its limit is the one of the tree; it has to be refused here, because the tree is only looked at when it is finished.
+        /// </summary>
+        private T Link<T>(Func<T> read)
+        {
+            if (++links > MaxTreeDepth)
+            {
+                Tok? at = Peek();
+                throw new SyntaxError($"This is chained or nested too deeply (more than {MaxTreeDepth} levels)", at?.Start ?? text.Length, at?.End ?? text.Length);
+            }
+
+            try { return read(); }
+            finally { links--; }
         }
 
         /// <summary>Walks the finished tree without recursion and refuses one that is deeper than later passes (which do recurse) can follow.</summary>
@@ -709,7 +755,7 @@ public static partial class NotePipeline
             if (k?.Kind == T.Ident && Peek(1)?.Kind == T.Eq)
             {
                 p += 2;
-                Node value = Arg();
+                Node value = Link(Arg);
                 return new NamedNode(k.Text, value, k.Start, value.End);
             }
 
@@ -840,6 +886,7 @@ public static partial class NotePipeline
 
         private Node AtomCore()
         {
+            EvaluationAllowance.Read();
             Tok? k = Peek();
             if (k is null) throw new SyntaxError("The expression is empty", text.Length, text.Length);
             if (k.Kind == T.Entry)
@@ -899,9 +946,9 @@ public static partial class NotePipeline
         {
             if (Peek()?.Kind != T.Question) return cond;
             p++;
-            Node then = Pipeline();
+            Node then = Link(Pipeline);
             Expect(T.Colon, "\":\" (a conditional is: condition ? value : other value)");
-            Node otherwise = Pipeline();
+            Node otherwise = Link(Pipeline);
             return new TernaryNode(cond, then, otherwise, cond.Start, otherwise.End);
         }
 
@@ -912,7 +959,7 @@ public static partial class NotePipeline
             {
                 p++;
                 Tok? k = Peek();
-                steps.Add(k?.Kind == T.Ident && k.Text == "bake" ? Bake() : Call());
+                steps.Add(k?.Kind == T.Ident && k.Text == "bake" ? Bake() : Link(Call));
             }
 
             return steps.Count == 0 ? source : new PipelineNode(source, steps, source.Start, steps[^1].End);
@@ -957,6 +1004,12 @@ public static partial class NotePipeline
             events.Add(new PipeNote((long)atTicks, (long)lengthTicks, pitch, velocity, m.Tail, m.Ext));
         }
 
+        if (TooManyPieces(events))
+        {
+            issues.Add(PiecesIssue(start, end));
+            return [];
+        }
+
         return events;
     }
 
@@ -996,8 +1049,11 @@ public static partial class NotePipeline
     /// <param name="events">The events.</param>
     /// <param name="steps">Receives one text per written entry (empty where there is none), or null.</param>
     /// <returns>The compact text.</returns>
+    /// <exception cref="AmpleException">AMP5701: more pieces than <see cref="MaxPieces"/> (an evaluation says it with a place before it comes here).</exception>
     public static string WriteNotes(IEnumerable<PipeNote> events, List<string>? steps)
     {
+        events = events as IReadOnlyCollection<PipeNote> ?? [.. events];
+        if (TooManyPieces(events)) throw new AmpleException("AMP5701", PiecesMessage + ".");
         List<string> output = [];
         int tie = 0;
         foreach (PipeNote e in events.Select((e, i) => (e, i)).OrderBy(x => x.e.At).ThenBy(x => x.e.Pitch).ThenBy(x => x.i).Select(x => x.e))
@@ -1010,6 +1066,7 @@ public static partial class NotePipeline
             {
                 (bar, inBar, barLength) = PlaceOf(start);
                 long take = Math.Min(left, barLength - inBar);
+                EvaluationAllowance.Read();
                 steps?.Add(e.Step ?? string.Empty);
                 output.Add($"{bar}:{FormatMicro(inBar)}:{FormatMicro(take)}:{e.Pitch.ToString(CultureInfo.InvariantCulture)}:{e.Vel.ToString(CultureInfo.InvariantCulture)}{e.Tail}{e.Ext}{tied}");
                 start += take;
@@ -1153,6 +1210,14 @@ public static partial class NotePipeline
         /// <c>humanize</c> leave the piece of a tied note (<c>;tie=</c>) with its note; an older song moves it like any other note.
         /// </summary>
         public int AmpleVersion { get; set; } = AmpleVersions.Current;
+
+        /// <summary>Gets or sets a value indicating whether <c>repeat</c>, <c>shift</c> and <c>bars</c> follow the bars of the song and a pass has its own ties (<see cref="NoteSteps"/>).</summary>
+        public bool ExactSteps { get; set; } = true;
+
+        /// <summary>Gets or sets a value indicating whether a length in bars that the language works out is in bars of the song's meter (<see cref="HelperBars"/>); false counts four beats.</summary>
+        public bool HelperBarsInMeter { get => helperBarsInMeter ?? AmpleVersion >= AmpleVersions.HelperBarsMeterFrom; set => helperBarsInMeter = value; }
+
+        private bool? helperBarsInMeter;
 
         /// <summary>Gets or sets the limit on the number of notes.</summary>
         public int Limit { get; set; } = MaxEvents;
@@ -1493,6 +1558,7 @@ public static partial class NotePipeline
             Interp lang = new(context, tempo, errors, warnings, clean);
             PipeValue? langValue = lang.Run(ast, out string? langRecipe);
             lang.Legacy.Finish();
+            if (errors.Count == 0 && langValue is not null && TooManyPieces(langValue.Events)) errors.Add(PiecesIssue(0, text.Length));
             bool good = errors.Count == 0 && langValue is not null;
             return new PipeResult
             {
@@ -1516,6 +1582,7 @@ public static partial class NotePipeline
         Evaluation run = new(context, tempo, errors, warnings, clean);
         PipeValue? value = run.Eval(ast, out string? recipe);
         run.Finish();
+        if (errors.Count == 0 && value is not null && TooManyPieces(value.Events)) errors.Add(PiecesIssue(0, text.Length));
         if (errors.Count > 0 || value is null) return new PipeResult { Errors = errors, Warnings = warnings, Recipe = recipe, Seeds = run.Uses, Streams = run.StreamUses };
         List<string> noteSteps = [];
         return new PipeResult
@@ -1555,6 +1622,13 @@ public static partial class NotePipeline
             context.Cancellation.ThrowIfCancellationRequested();
             recipe = null;
             if (!Allowed(1, node)) return null;
+            // the notes of another clip are worked out inside this call, so nested steps and a chain of clips together use one stack
+            if (!System.Runtime.CompilerServices.RuntimeHelpers.TryEnsureSufficientExecutionStack())
+            {
+                Problem(errors, "stack-depth", "The steps of this pipeline and of the clips it reads are nested too deeply together", node);
+                return null;
+            }
+
             PipeValue? value = null;
             switch (node)
             {
@@ -1731,6 +1805,8 @@ public static partial class NotePipeline
                     if (q.Unit is not null and not ("bars" or "bar")) { Problem(errors, "wrong-unit", "Bar positions have no unit", q); return null; }
                     if (!value.IsInt) Problem(warnings, "fractional-bar", "A fractional bar position", q);
                     if (end && r.Inclusive && value.IsInt) value = Rat.Of(value.N + 1);
+                    // whole bars in a song that changes its meter: where that bar starts (NoteSteps)
+                    if (context.ExactSteps && context.Bars is { } own && value.IsInt && value.N > 0 && value.N <= SongTimeline.LastBar + 1) return own.Start((int)value.N);
                     return Micro(value - Rat.Of(1), "bars", q);
                 }
 
@@ -1750,6 +1826,10 @@ public static partial class NotePipeline
             if (to < from) { Problem(errors, "range-reversed", "The end of the range is before its start", r); return null; }
             return (from.Value, to.Value);
         }
+
+        // notes moved by whole bars of a song that changes its meter: each keeps its bar line and beat
+        private static List<PipeNote> MoveBars(IEnumerable<PipeNote> events, ClipBars bars, int by) =>
+            [.. events.Select(e => bars.Move(e.At, e.Len, by) is { } at ? e with { At = at.At, Len = at.Length } : null).OfType<PipeNote>()];
 
         private (long From, long To)? RangeArg(Node arg)
         {
@@ -2952,7 +3032,9 @@ public static partial class NotePipeline
                         if (a.Unit is null) { Problem(errors, "missing-unit", "A length needs a unit (bars, beats, s, ms or ticks)", a); return null; }
                         long? by = Micro(a.Value, a.Unit, a);
                         if (by is null) return null;
-                        List<PipeNote> moved = [.. value.Events.Select(e => e with { At = e.At + by.Value })];
+                        List<PipeNote> moved = context.ExactSteps && context.Bars is { } own && a.Unit is "bar" or "bars" && a.Value.IsInt && BigInteger.Abs(a.Value.N) <= SongTimeline.LastBar
+                            ? MoveBars(value.Events, own!, (int)a.Value.N)
+                            : [.. value.Events.Select(e => e with { At = e.At + by.Value })];
                         int before = moved.Count(e => e.At < 0);
                         if (before > 0) Problem(warnings, "before-origin", $"{before} note{(before == 1 ? string.Empty : "s")} start before the beginning and were dropped", node);
                         return Grown(new PipeValue { Events = [.. moved.Where(e => e.At >= 0)], Span = value.Span });
@@ -3020,16 +3102,24 @@ public static partial class NotePipeline
                         List<PipeNote> copies = [];
                         int lapSpan = 1 + value.Events.Select(e => e.Origin?.Lap ?? 0).DefaultIfEmpty(0).Max();   // laps of a repeat of a repeat stay apart
                         int lapChords = NoteMarks.MaxChord(value.Events);   // every lap has chords of its own
+                        // and ties of its own, or a tied note that fills the part is struck only once (NoteSteps)
+                        Func<int, IEnumerable<PipeNote>> tied = context.ExactSteps ? NoteMarks.TiesPerPass(value.Events, (int)times) : _ => value.Events;
+                        // a part of whole bars goes on the bar lines of a song that changes its meter
+                        ClipBars? own = context.ExactSteps && context.Bars is { } b && value.Span > 0 && b.Start(b.Count(value.Span) + 1) == value.Span ? b : null;
+                        int part = own?.Count(value.Span) ?? 0;
+                        if (part * times > SongTimeline.LastBar) own = null;
                         for (long k = 0; k < times; k++)
                         {
-                            copies.AddRange(NoteMarks.Shift(value.Events, (int)k * lapChords).Select(e => e with
+                            List<PipeNote> pass = [.. NoteMarks.Shift(tied((int)k), (int)k * lapChords)];
+                            if (own is not null) pass = MoveBars(pass, own, (int)k * part);
+                            copies.AddRange(pass.Select(e => e with
                             {
-                                At = e.At + (k * value.Span),
+                                At = own is null ? e.At + (k * value.Span) : e.At,
                                 Origin = e.Origin is null ? null : e.Origin with { Lap = e.Origin.Lap + ((int)k * lapSpan) },
                             }));
                         }
 
-                        return new PipeValue { Events = copies, Span = value.Span * times };
+                        return new PipeValue { Events = copies, Span = own?.Start(((int)times * part) + 1) ?? value.Span * times };
                     }
 
                 case "arp":
@@ -3081,16 +3171,17 @@ public static partial class NotePipeline
     [GeneratedRegex(@"^([+-]?)(\d+)(?:\.(\d+))?$", RegexOptions.None, 1000)]
     private static partial Regex DecimalPattern();
 
-    [GeneratedRegex(@"\d+:\d+(?:\.\d+)?:\d+(?:\.\d+)?:\d+:\d+(?::\d+){0,4}(?:;[a-z]+=(?:-?\d+|auto\([-0-9.:,]{1,250}\)))*", RegexOptions.None, 1000)]
+    // the four patterns of the tokenizer begin with \G: without it a search that finds nothing here goes on to the end of the text, at every token (issue 3269)
+    [GeneratedRegex(@"\G\d+:\d+(?:\.\d+)?:\d+(?:\.\d+)?:\d+:\d+(?::\d+){0,4}(?:;[a-z]+=(?:-?\d+|auto\([-0-9.:,]{1,250}\)))*", RegexOptions.None, 1000)]
     private static partial Regex EntryPattern();
 
-    [GeneratedRegex(@"[+-]?\d+(?:\.\d+)?", RegexOptions.None, 1000)]
+    [GeneratedRegex(@"\G[+-]?\d+(?:\.\d+)?", RegexOptions.None, 1000)]
     private static partial Regex NumberPattern();
 
-    [GeneratedRegex("[A-Za-z]+", RegexOptions.None, 1000)]
+    [GeneratedRegex(@"\G[A-Za-z]+", RegexOptions.None, 1000)]
     private static partial Regex UnitPattern();
 
-    [GeneratedRegex("[A-Za-z_][A-Za-z0-9_-]*(?:#[A-Za-z0-9_-]*)?", RegexOptions.None, 1000)]
+    [GeneratedRegex(@"\G[A-Za-z_][A-Za-z0-9_-]*(?:#[A-Za-z0-9_-]*)?", RegexOptions.None, 1000)]
     private static partial Regex IdentPattern();
 
     [GeneratedRegex(@"^([A-Za-z][A-Za-z-]*)\s*(.*)$", RegexOptions.None, 1000)]

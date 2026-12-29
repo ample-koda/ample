@@ -7,10 +7,11 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { Readable, Transform } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
+import { defaultPacksFolder } from './fetch-audio-packs.mjs';
 
 const ROOT = dirname(dirname(fileURLToPath(import.meta.url)));
 const INTO_REPOSITORY = process.argv.includes('--into');
-const PACKS = process.env.AMPLE_PACK_OUT || (INTO_REPOSITORY ? join(ROOT, 'audio-packs') : join(process.env.AMPLE_HOME || process.env.LOCALAPPDATA || join(process.env.HOME || process.env.USERPROFILE || '.', 'AppData', 'Local'), 'ample', 'audio-packs'));
+const PACKS = process.env.AMPLE_PACK_OUT || (INTO_REPOSITORY ? join(ROOT, 'audio-packs') : defaultPacksFolder(process.env));
 const OUT = join(PACKS, 'licensed', 'musescore-general');
 const BASE = 'https://ftp.osuosl.org/pub/musescore/soundfont/MuseScore_General/';
 const ASSETS = ['MuseScore_General.sf2', 'MuseScore_General_License.md', 'MuseScore_General_Sample_Sources.csv'];

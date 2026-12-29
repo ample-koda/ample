@@ -80,7 +80,7 @@ public sealed class ProjectTreeUiTests
         studio.WaitForTab("song.amplet");
         Row(studio, "samples").Patterns.Invoke.Pattern.Invoke();   // opens the folder, as a double click
         Row(studio, "samples/kick.wav").Patterns.SelectionItem.Pattern.Select();
-        studio.Menu("Project", "Rename…");
+        studio.Command("Project > Rename kick.wav…");
         Window ask = Modal(studio, "Rename");
         ask.FindFirstDescendant(studio.By.ByName("Name").And(studio.By.ByControlType(ControlType.Edit)))!.Patterns.Value.Pattern.SetValue("boom.wav");
         Press(ask, studio, "OK");
@@ -109,7 +109,7 @@ public sealed class ProjectTreeUiTests
         Row(studio, "a.txt").Patterns.SelectionItem.Pattern.Select();
         Row(studio, "b.txt").Patterns.SelectionItem.Pattern.AddToSelection();   // as Ctrl+click
         UiAssert.True(Row(studio, "a.txt").Patterns.SelectionItem.Pattern.IsSelected.Value);
-        studio.Menu("Project", "Move to folder…");
+        studio.Command("Project > Move 2 items to folder…");
         Window choose = Modal(studio, "Move to folder");
         AutomationElement list = choose.FindFirstDescendant(studio.By.ByName("Folders").And(studio.By.ByControlType(ControlType.List)))!;
         list.FindFirstDescendant(studio.By.ByName("dest"))!.Patterns.SelectionItem.Pattern.Select();
@@ -123,10 +123,10 @@ public sealed class ProjectTreeUiTests
             "the moved file is shown and chosen");
 
         Row(studio, "c.txt").Patterns.SelectionItem.Pattern.Select();
-        studio.Menu("Project", "Delete");
+        studio.Command("Project > Delete c.txt");
         Press(Modal(studio, "Delete c.txt"), studio, "Cancel");
         UiAssert.True(File.Exists(Path.Combine(studio.ProjectFolder, "c.txt")), "a cancelled delete deletes nothing");
-        studio.Menu("Project", "Delete");
+        studio.Command("Project > Delete c.txt");
         Press(Modal(studio, "Delete c.txt"), studio, "Delete");
         WaitUntil(() => !File.Exists(Path.Combine(studio.ProjectFolder, "c.txt")), "deleted after the yes: " + studio.StatusText());
     }
@@ -155,7 +155,7 @@ public sealed class ProjectTreeUiTests
             File.WriteAllText(Path.Combine(folder, Hash("dbg.amplet")[..32] + ".json"), "{\"Path\":\"dbg.amplet\",\"Lines\":[4]}");
         });
         studio.WaitForTab("dbg.amplet");
-        studio.Menu("Debug", "Debug build");
+        studio.Menu("Build", "Debug", "Debug build");
         AutomationElement state = Retry.WhileNull(() => studio.Main.FindFirstDescendant(studio.By.ByAutomationId("DebugState")), Wait, Poll).Result
             ?? throw new TimeoutException("no Debug panel; status: " + studio.StatusText());
         WaitUntil(() => state.Name.Contains("Waiting at a breakpoint: line 4 of dbg.amplet", StringComparison.Ordinal), "waits at line 4: " + state.Name);

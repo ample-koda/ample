@@ -56,12 +56,13 @@ public partial class MainWindow
     {
         if (AssistantView.Backend is IAsyncDisposable old) _ = old.DisposeAsync().AsTask();
         if (KodaHelper.Backend is IAsyncDisposable oldKoda) _ = oldKoda.DisposeAsync().AsTask();
+        KodaLetGo(null);   // what Koda was pointed at belongs to the project before this one
         AssistantView.ProjectRoot = projectRoot;   // live changes are captured there, so Undo can bring them back
         KodaHelper.ProjectRoot = () => projectRoot;
         KodaHelper.Level = () => audio.CurrentPeak;
         // R3: pointed at exactly one block, Koda's neon follows that block; else the spectrum of the whole output
-        KodaHelper.LinkedLevel = () => kodaPointed.Count == 1 && ActiveSong is { } song && song.Parsed?.Blocks.Any(b => b.Name == kodaPointed.First()) == true
-            ? song.LitLevel(kodaPointed.First()) : null;
+        KodaHelper.LinkedLevel = () => KodaPointedBlock() is { } pointed && ActiveSong is { } song && song.Parsed?.Blocks.Any(b => b.Name == pointed) == true
+            ? song.LitLevel(pointed) : null;
         float[] recent = new float[1024];
         KodaHelper.Spectrum = () =>
         {
@@ -73,25 +74,27 @@ public partial class MainWindow
         Func<string, string[]> tools = copy => AssistantTools.CodexArguments(Environment.ProcessPath ?? string.Empty, copy, projectRoot);   // the Studio itself offers the AMPLE tools
         string mine = AssistantSessionStore.ProjectFolder(work, projectRoot);   // R1: each project keeps its own conversations, so a resume never mixes projects
         providerInUse = settings.Assistant.Provider;
+        AssistantView.SetWho(providerInUse);
+        AssistantJournal journal = JournalOf(mine, projectRoot);
+        string own = AssistantFolders.Of(mine, providerInUse, koda: false), kodas = AssistantFolders.Of(mine, providerInUse, koda: true);
+        AssistantJournalPen forPanel = journal.For(AssistantRecord.FromPanel, providerInUse), forKoda = journal.For(AssistantRecord.FromKoda, providerInUse);
         if (providerInUse == "claude")
         {
             Func<string, string> config = copy => ClaudeAssistantBackend.McpConfig(Environment.ProcessPath ?? string.Empty, copy, projectRoot);
-            AssistantView.Backend = new ClaudeAssistantBackend(projectRoot, Path.Combine(mine, "claude"), ClaudeOptionsNow, config);
-            KodaHelper.Backend = new ClaudeAssistantBackend(projectRoot, Path.Combine(mine, "claude-koda"), ClaudeOptionsNow, config);
+            AssistantView.Backend = new ClaudeAssistantBackend(projectRoot, own, ClaudeOptionsNow, config) { Journal = forPanel };
+            KodaHelper.Backend = new ClaudeAssistantBackend(projectRoot, kodas, ClaudeOptionsNow, config) { Journal = forKoda };
+            ShowConversationsOf(journal, mine);
             return;
         }
 
-        AssistantView.Backend = new CodexAssistantBackend(projectRoot, mine, null, () => AssistantOptionsNow(work, projectRoot), tools) { Grants = GrantsNow() };
+        AssistantView.Backend = new CodexAssistantBackend(projectRoot, own, null, () => AssistantOptionsNow(work, projectRoot), tools)
+        {
+            Grants = GrantsNow(),
+            Journal = forPanel,
+        };
         // Koda has its own, so it can answer while the assistant works
-        KodaHelper.Backend = new CodexAssistantBackend(projectRoot, Path.Combine(mine, "koda"), null, () => KodaOptionsNow(work, projectRoot), tools);
-    }
-
-    /// <summary>What Koda looks at: the selected block, or the selected text of the source, or the file in view.</summary>
-    private KodaSubject KodaSubjectNow()
-    {
-        if (session is not { } open || ActiveDocument is not { } doc) return new KodaSubject(string.Empty, string.Empty, string.Empty);
-        SongDocument? song = doc as SongDocument;
-        return new KodaSubject(open.RelativePath(doc.Path), song?.SelectedNode?.Name ?? string.Empty, song?.SelectedSource ?? string.Empty);
+        KodaHelper.Backend = new CodexAssistantBackend(projectRoot, kodas, null, () => KodaOptionsNow(work, projectRoot), tools) { Journal = forKoda };
+        ShowConversationsOf(journal, mine);
     }
 
     private void ApplyKodaSetting()
@@ -99,6 +102,7 @@ public partial class MainWindow
         ShowKodaItem.IsChecked = settings.Assistant.KodaOn;
         KodaHelper.SetShown(settings.Assistant.KodaOn && !PictureRun);
         KodaHelper.MoveTo(settings.Assistant.KodaX, settings.Assistant.KodaY);   // where the person put Koda
+        KodaHelper.SetBubbleSize(settings.Assistant.KodaBubbleWidth, settings.Assistant.KodaBubbleHeight);
         KodaHelper.Restore(settings.Assistant.KodaAtEdge, settings.Assistant.KodaMuted);   // R3: muted and at the edge, as it was left
         ApplyRisk();
     }
@@ -119,6 +123,13 @@ public partial class MainWindow
         if (before != settings.Assistant.Risk && !PictureRun) _ = settings.Save(StudioSettings.DefaultPath);
     }
 
+    // the menu of the panel is the setting "Which assistant", with the same question before Claude
+    private void ChooseAssistant(string provider)
+    {
+        SettingsCatalog.Of("assistant.provider").Set(settings, provider);
+        SettingsChanged();
+    }
+
     /// <summary>The first-use acknowledgement of live and bare metal (asked once; the answer that changes nothing is the last).</summary>
     private bool AcknowledgeLive(string risk) =>
         ChoiceDialog.Ask(this, "Live changes: " + KodaRisk.Label(risk), KodaRisk.AcknowledgeText, ["I understand, turn it on", "Keep drafts"]) == 0;
@@ -126,13 +137,12 @@ public partial class MainWindow
     private void SetKoda(bool on)
     {
         settings.Assistant.KodaOn = on;
-        ApplyKodaSetting();
+        ShowKodaItem.IsChecked = on;
+        KodaHelper.SetShownAnimated(on && !PictureRun);   // a person turns Koda on or off: it jumps in, or waves and sinks into the edge
         if (!PictureRun) _ = settings.Save(StudioSettings.DefaultPath);
     }
 
     private void ToggleKodaClick(object sender, RoutedEventArgs e) => SetKoda(ShowKodaItem.IsChecked);
-
-    private readonly HashSet<string> kodaPointed = new(StringComparer.Ordinal);   // what the person pointed Koda at (a drag from Koda), while it holds
 
     private Point? kodaAimAt;   // where the pointer is while Koda is aimed (window coordinates), for the line that follows it
 
@@ -141,71 +151,11 @@ public partial class MainWindow
     {
         bool started = kodaAimAt is null && at is not null;
         kodaAimAt = at;
+        KodaOver(at);
         if (!started) return;
-        KodaLines.Look(
+        KodaLines.Aim(
             () => kodaAimAt is { } p ? new Rect(TranslatePoint(p, KodaLines), new Size(1, 1)) : null,
             () => kodaAimAt is not null);
-    }
-
-    // the document tab under a point of the window, or null (Koda can look at a whole file: the tab of a song)
-    private (LayoutDocumentTabItem Tab, IStudioDocument Doc)? TabAt(Point inWindow)
-    {
-        if (InputHitTest(inWindow) is not DependencyObject hit) return null;
-        for (DependencyObject? at = hit; at is not null; at = VisualTreeHelper.GetParent(at))
-        {
-            if (at is LayoutDocumentTabItem { Model: LayoutDocument { Content: IStudioDocument doc } } tab) return (tab, doc);
-        }
-
-        return null;
-    }
-
-    // the person pointed Koda at a point of the window (Ctrl and drag from Koda, as on the web): what is there is selected and Koda looks at it; Ctrl+Shift adds
-    private void KodaAimed(Point inWindow, bool add)
-    {
-        if (TabAt(inWindow) is { } tabbed)
-        {
-            // a tab: Koda looks at the whole file, which becomes the active one (a question then goes about the file)
-            if (!add)
-            {
-                kodaPointed.Clear();
-                KodaLines.Clear();
-            }
-
-            if (ItemOf(tabbed.Doc) is { } item) item.IsActive = true;
-            string key = "file " + tabbed.Doc.Path;
-            if (!kodaPointed.Add(key)) return;
-            LayoutDocumentTabItem tab = tabbed.Tab;
-            KodaLines.Look(
-                () => tab.IsVisible ? tab.TransformToVisual(KodaLines).TransformBounds(new Rect(tab.RenderSize)) : null,
-                () => kodaPointed.Contains(key));
-            Status.Text = (add ? "Koda also looks at " : "Koda looks at ") + Path.GetFileName(tabbed.Doc.Path) + ". Ask Koda about it from its bubble.";
-            return;
-        }
-
-        if (ActiveSong is not { } song || song.KodaAim(inWindow, this) is not { } what)
-        {
-            Status.Text = "Koda looks at a block on the board, a line in the Source view or the tab of a file: let go on one.";
-            return;
-        }
-
-        if (!add)
-        {
-            kodaPointed.Clear();
-            KodaLines.Clear();
-        }
-
-        if (!kodaPointed.Add(what)) return;
-        bool line = what.StartsWith("line ", StringComparison.Ordinal);
-        KodaLines.Look(() => song.KodaTarget(line ? string.Empty : what, line, KodaLines), () => kodaPointed.Contains(what) && ReferenceEquals(ActiveSong, song));
-        Status.Text = (add ? "Koda also looks at " : "Koda looks at ") + what + ". Ask Koda about it from its bubble.";
-    }
-
-    /// <summary>A line from Koda to what Koda looks at (the block on the board or the selected text), for as long as the bubble is open.</summary>
-    private void KodaLookAt(KodaSubject subject)
-    {
-        SongDocument? song = ActiveSong;
-        if (song is null || (subject.Block.Length == 0 && subject.Selection.Length == 0)) return;
-        KodaLines.Look(() => song.KodaTarget(subject.Block, subject.Selection.Length > 0, KodaLines), () => KodaHelper.BubbleOpen && ReferenceEquals(ActiveSong, song));
     }
 
     /// <summary>While Koda thinks, a short pink line glances at each block that a line of the assistant's work names.</summary>
@@ -245,7 +195,7 @@ public partial class MainWindow
     {
         if (settings.Assistant.KodaIdentity != AssistantSettings.IdentityOwn)
         {
-            ChoiceDialog.Ask(this, "Sign Koda in", "Koda uses the sign-in of the assistant. Choose Settings > Assistant > Koda's sign-in to give Koda one of its own.", ["Close"]);
+            ChoiceDialog.Ask(this, "Sign Koda in", "Koda uses the sign-in of the assistant. Choose Settings > Assistant and Koda > Koda's sign-in to give Koda one of its own.", ["Close"]);
             return;
         }
 
@@ -310,43 +260,6 @@ public partial class MainWindow
         if (!PictureRun) _ = settings.Save(StudioSettings.DefaultPath);
     }
 
-    /// <summary>The files an accepted proposal wrote: the ones that are open show the new text at once (Undo brings the old text back).</summary>
-    private void AssistantAccepted(IReadOnlyList<string> paths)
-    {
-        ShowChangedFiles(paths, "Accepted from the assistant (Undo brings the old text back).");
-        Status.Text = $"The assistant's changes are in {paths.Count} file(s).";
-    }
-
-    /// <summary>A live change was undone: the files that are open show the old text again.</summary>
-    private void LiveReverted(IReadOnlyList<string> paths)
-    {
-        ShowChangedFiles(paths, "The live change was undone.");
-        Status.Text = $"The live change was undone in {paths.Count} file(s).";
-    }
-
-    private void ShowChangedFiles(IReadOnlyList<string> paths, string description)
-    {
-        if (session is not { } open) return;
-        foreach (string relative in paths)
-        {
-            string full;
-            try
-            {
-                full = Ample.Audio.IO.ProjectPath.Resolve(new Ample.Audio.IO.PhysicalFileSystem(), open.ProjectRoot, relative);
-            }
-            catch (Ample.Core.Abstractions.AmpleException)
-            {
-                continue;
-            }
-
-            IStudioDocument? doc = OpenDocuments().FirstOrDefault(d => string.Equals(Path.GetFullPath(d.Path), full, StringComparison.OrdinalIgnoreCase));
-            if (doc is null || !File.Exists(full)) continue;
-            string fresh = File.ReadAllText(full);
-            doc.RestoreText(fresh, description);
-            diskKnown.AddOrUpdate(doc, fresh);   // the file was read on purpose: not a conflict
-        }
-    }
-
     internal IEnumerable<IStudioDocument> OpenDocuments() => DocumentItems().Select(d => (IStudioDocument)d.Content).ToList();
 
     private LayoutDocument? ItemOf(IStudioDocument doc) => DocumentItems().FirstOrDefault(d => ReferenceEquals(d.Content, doc));
@@ -397,7 +310,14 @@ public partial class MainWindow
                 item.IsEnabled = command is not null && command.CanExecute(null);
             }
         };
+        MenuItem save = new() { Header = "Save", InputGestureText = "Ctrl+S" };
+        save.Click += (_, _) => { if (TabOf(menu) is { } doc) _ = SaveDocumentAsync(doc); };
+        menu.Items.Add(save);
+        MenuItem folder = new() { Header = "File Explorer" };
+        folder.Click += (_, _) => { if (TabOf(menu) is { } doc) Explorer.ShowInWindows(doc.Path); };
+        menu.Items.Add(folder);
         AddHeaderChoices(menu);
+        ThingMenu.Keep(menu, "file-tab");
         Dock.DocumentContextMenu = menu;
     }
 
@@ -486,12 +406,15 @@ public partial class MainWindow
             _ = FuseChainHost.Shared?.WarmNotes(song);
         });
 
+    // a song has a note in AMPLE Metal, on the tab in the colour of the theme; every other file keeps its icon
+    private static System.Windows.Media.ImageSource? TabIconOf(string path) => StudioMaterials.On && path.EndsWith(".amplet", StringComparison.OrdinalIgnoreCase) ? StudioIcons.SongTab : FileIcons.ImageOf(path);
+
     /// <summary>Shows or hides the icons in the tabs of the open files, as the settings say.</summary>
     private void ApplyTabIcons()
     {
         foreach (LayoutDocument item in DocumentItems())
         {
-            item.IconSource = settings.Appearance.TabIcons ? FileIcons.ImageOf(((IStudioDocument)item.Content).Path) : null;
+            item.IconSource = settings.Appearance.TabIcons ? TabIconOf(((IStudioDocument)item.Content).Path) : null;
         }
     }
 
@@ -664,7 +587,7 @@ public partial class MainWindow
     {
         LayoutDocument item = new() { Title = TabTitle(doc), ToolTip = doc.Path, ContentId = "doc:" + Guid.NewGuid().ToString("N"), Content = doc };
         // the docking library asks before it closes a document: the question (and a save) can take time, so it is answered afterwards
-        item.IconSource = settings.Appearance.TabIcons ? FileIcons.ImageOf(doc.Path) : null;
+        item.IconSource = settings.Appearance.TabIcons ? TabIconOf(doc.Path) : null;
         item.Closing += (_, e) =>
         {
             if (documentCloseConfirmed.Remove(item)) return;

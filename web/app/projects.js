@@ -2,6 +2,7 @@
 // settings, the health page (findings, black box, interrupted commands, backups) and backups and export. @ample:projects
 // @ample:project-settings @ample:health @ample:export @ample:cleanup
 
+import { CHOICES, DEFAULT_FROM } from '../lib/many-lines.mjs';
 import { api } from './api.js';
 import { $, ask, el, toast } from './ui.js';
 import { S, loadHistory, stopBuild } from './store.js';
@@ -288,6 +289,11 @@ async function settings(body) {
     .map(([value, textContent]) => el('option', { value, textContent, selected: value === (s.workflow || '') })));
   row('workflow', workflowChoice, 'The layout, the keys and the mouse while this project is open. Your songs stay the same. Everyone can switch this off for themselves.', 'Project');
   saveBar('ps-save-workflow', 'Save the workflow', () => import('./project-workflow.js').then((m) => m.saveProjectWorkflow(workflowChoice.value || null)));
+  const manyChoice = el('select', { id: 'ps-many-lines' }, CHOICES.map(([value, textContent, title]) => el('option', { value, textContent, title, selected: value === (s.manyLines || 'auto') })));
+  const manyFrom = el('input', { id: 'ps-many-from', type: 'number', min: 2, max: 512, step: 1, value: s.manyLinesFrom ?? DEFAULT_FROM });
+  row('many lines', manyChoice, 'How the Playlist and the mixer show a song with many lines. It does not change the sound.', 'Project');
+  row('fold them from', manyFrom, 'With Automatic, the groups of a song with this many lines or more are closed until you open them.', 'Project');
+  saveBar('ps-save-many', 'Save many lines', () => import('./project-workflow.js').then((m) => m.saveManyLines(manyChoice.value, Number(manyFrom.value))));
   // safe saves: a checkpoint before and after every save, and an autosave every few minutes (kept in .ample/auto-checkpoint.json, not in project.json)
   const auto = await api.get('/api/project/auto-checkpoint');
   panel = panels.saves;
@@ -398,7 +404,11 @@ async function health(body) {
 async function backup(body) {
   const info = await api.get('/api/backup');
   body.append(el('h2', { textContent: 'Backups and export' }), el('p', { className: 'note', id: 'bk-suggestion', textContent: info.suggestion }));
-  const target = el('input', { id: 'bk-target', value: info.status ? info.status.target : '', placeholder: 'a folder on another drive, for example E:\\ample-backups' });
+  if (info.status && info.status.target && !info.chosen) {
+    const textContent = `This project names ${info.status.target} as its backup folder. You did not choose that folder on this computer.`;
+    body.append(el('p', { className: 'note', id: 'bk-other', textContent }));
+  }
+  const target = el('input', { id: 'bk-target', value: info.chosen && info.status ? info.status.target : '', placeholder: 'a folder on another drive, for example E:\\ample-backups' });
   body.append(el('div', { className: 'prop pm-row' }, [el('label', { textContent: 'backup folder' }), target]));
   const auto = Object.assign(el('input', { id: 'bk-auto', type: 'checkbox', checked: !!(info.status && info.status.auto), style: 'width:auto' }), { onchange: async () => { if (!target.value.trim()) { toast('Choose the backup folder first.'); auto.checked = false; return; } await api.post('/api/backup/policy', { target: target.value.trim(), auto: auto.checked }); toast(auto.checked ? 'A backup is made before every dangerous act (from the next start of the server).' : 'Off.'); } });
   body.append(el('label', {}, [auto, ' make a backup before every dangerous act']));

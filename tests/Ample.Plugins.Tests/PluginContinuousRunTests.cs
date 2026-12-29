@@ -1,0 +1,244 @@
+using System.Text;
+using System.Text.Json.Nodes;
+using Ample.Audio.Engine;
+using Ample.Core.Abstractions;
+using Ample.Language;
+using Ample.Plugins.Standard;
+
+namespace Ample.Plugins.Tests;
+
+/// <summary>
+/// A plugin that plays on, a piece at a time, for quick (<see cref="PluginContinuousRun"/>), against a render of the same block. The plugin is a small node program with a memory: an
+/// echo whose level a controller turns, and notes that sound until they end; it speaks over the real pipe.
+/// </summary>
+[Collection("Plugin approvals (process-wide environment variable)")]
+public sealed class PluginContinuousRunTests : IDisposable
+{
+    private const int Bar = 88200, Bars = 3;
+
+    private const string Fake = """
+        let buf = Buffer.alloc(0), todo = null, got = [], t = 0, spot = 0, level = 1, held = new Map();
+        const late = 300, line = new Float64Array(2 * 7001), wait = [];
+        const send = (kind, payload) => { const h = Buffer.alloc(5); h.writeUInt32LE(payload.length, 0); h[4] = kind; process.stdout.write(Buffer.concat([h, payload])); };
+        const json = o => send(1, Buffer.from(JSON.stringify(o)));
+        const clear = () => { line.fill(0); spot = 0; held.clear(); wait.length = 0; for (let i = 0; i < 2 * late; i++) wait.push(0); };
+        clear();
+        const play = (m, input, key) => {
+          const out = Buffer.alloc(m.frames * 8);
+          const events = m.events.slice();
+          for (let f = 0; f < m.frames; f++) {
+            for (const e of events) if ((e.at || 0) === f) {
+              if (e.type === 'on') held.set(e.note, { v: e.velocity / 127, p: 0 });
+              if (e.type === 'off') held.delete(e.note);
+              if (e.type === 'cc') level = e.value / 127;
+              if (e.type === 'transport') t = e.bar || 0;
+            }
+            for (let c = 0; c < 2; c++) {
+              let x = input ? input.readFloatLE(8 * f + 4 * c) : 0;
+              if (key) x += 0.25 * key.readFloatLE(8 * f + 4 * c);
+              for (const [n, h] of held) x += 0.1 * h.v * Math.sin(n * 0.001 * (h.p + c));
+              const y = x * level + 0.4 * line[spot];
+              line[spot] = y; spot = (spot + 1) % line.length;
+              wait.push(y);
+              out.writeFloatLE(wait.shift(), 8 * f + 4 * c);
+            }
+            for (const h of held.values()) h.p++;
+          }
+          send(2, out);
+        };
+        process.stdin.on('data', d => {
+          buf = Buffer.concat([buf, d]);
+          while (buf.length >= 5) {
+            const len = buf.readUInt32LE(0);
+            if (buf.length < 5 + len) break;
+            const kind = buf[4], body = Buffer.from(buf.subarray(5, 5 + len)); buf = buf.subarray(5 + len);
+            if (kind === 2) got.push(body);
+            else {
+              const m = JSON.parse(body.toString());
+              if (m.type === 'hello') json({ type: 'hello', standard: '0.2' });
+              else if (m.type === 'setup') json({ type: 'ready', latency: late, tail: 0, buses: [{ name: 'main', direction: 'out', channels: 2 }] });
+              else if (m.type === 'reset') { clear(); level = 1; }
+              else if (m.type === 'process') { todo = m; got = []; }
+              else if (m.type === 'end') process.exit(0);
+            }
+            if (todo && got.length === (todo.input ? 1 : 0) + (todo.key ? 1 : 0)) { const m = todo; todo = null; play(m, m.input ? got[0] : null, m.key ? got[got.length - 1] : null); }
+          }
+        });
+        """;
+
+    private const string Notes = """
+        {"notes":[{"bar":1,"beat":0,"beats":2,"pitch":60,"velocity":96},{"bar":1,"beat":3,"beats":6,"pitch":64,"velocity":80},{"bar":3,"beat":1,"beats":1,"pitch":67,"velocity":110}],
+        "controls":[{"cc":1,"value":"auto(1:90, 2:40)","unit":"raw"}]}
+        """;
+
+    private static readonly SpecData Spec = Paths.Spec;
+
+    private readonly string root = Directory.CreateTempSubdirectory("ample-run-").FullName;
+    private readonly IDisposable open = PluginApprovals.AllowAllHere();
+
+    public void Dispose()
+    {
+        open.Dispose();
+        Directory.Delete(root, true);
+    }
+
+    private InstalledPlugin Plugin(string kind)
+    {
+        string script = Path.Combine(root, "fake.js"), name = OperatingSystem.IsWindows() ? "node.exe" : "node";
+        File.WriteAllText(script, Fake);
+        string node = (Environment.GetEnvironmentVariable("PATH") ?? string.Empty).Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries)
+            .Select(d => Path.Combine(d, name)).FirstOrDefault(File.Exists) ?? throw new InvalidOperationException("node was not found on PATH; this test needs it to make a plugin program");
+        return new InstalledPlugin("x.y", "XY", "1.0.0", string.Empty, root, node, [], new Dictionary<string, IReadOnlyDictionary<string, double>>(), null)
+        {
+            Arguments = [script],
+            Kind = kind,
+        };
+    }
+
+    private static float[] Sound(int seed) => [.. Enumerable.Range(0, 2 * Bars * Bar).Select(i => (float)(0.3 * Math.Sin(((i / 2) + seed) * 0.01 * (1 + (i % 2)))))];
+
+    private RenderRequest Request(string type, string gain, bool keyed = false)
+    {
+        BlockNode block = new() { Type = type, Name = "p" };
+        if (gain.Length > 0) block.Parameters.Add(new Parameter("gain", gain, 0));
+        Dictionary<string, byte[]> inputs = type == "plugin-instrument" ? new() { ["notes"] = Encoding.UTF8.GetBytes(Notes) } : new() { ["in"] = Take(Sound(0)) };
+        if (keyed) inputs["key"] = Take(Sound(500));
+        return new RenderRequest(block, Spec.Templates[type], 44100, Bar, 1, Bars, new HashSet<int> { 1, 2, 3 }, inputs, 1, root) { FloatTakes = true, FloatAll = true };
+
+        static byte[] Take(float[] both) =>
+            FloatTake.Encode([.. both.Where((_, i) => i % 2 == 0)], [.. both.Where((_, i) => i % 2 == 1)], 44100);
+    }
+
+    // frames [from, to) of the block, begun at a piece
+    private static float[] Play(IContinuousRun run, RenderRequest request, long begin, long to, bool keyed)
+    {
+        run.Begin(request, Bars * Bar, begin);
+        bool effect = request.Block.Type == "plugin-effect";
+        List<float> made = [];
+        for (long at = begin; at < to + run.LatencyFrames; at += run.BlockFrames) made.AddRange(run.Play(Piece(effect ? Sound(0) : null), Piece(keyed ? Sound(500) : null)));
+        return [.. made.Skip(2 * run.LatencyFrames).Take((int)(2 * (to - begin)))];
+
+        float[]? Piece(float[]? all)
+        {
+            if (all is null) return null;
+            int at = (int)begin + (made.Count / 2);
+            float[] piece = new float[2 * run.BlockFrames];
+            for (int i = 0; i < piece.Length && (2 * at) + i < all.Length; i++) piece[i] = all[(2 * at) + i];
+            return piece;
+        }
+    }
+
+    // Pins: the run gives what a render gives, to the bit, when it begins at the first frame; begun again after a jump it has forgotten everything and gives it again
+    [Theory]
+    [InlineData("plugin-instrument", "", false)]
+    [InlineData("plugin-instrument", "-3", false)]
+    [InlineData("plugin-effect", "", false)]
+    [InlineData("plugin-effect", "-3 dB", true)]
+    public async Task A_run_from_the_first_frame_is_the_render_to_the_bit(string type, string gain, bool keyed)
+    {
+        InstalledPlugin plugin = Plugin(type == "plugin-effect" ? "effect" : "instrument");
+        RenderRequest request = Request(type, gain, keyed);
+        IBlockRenderer renderer = type == "plugin-effect" ? new StandardEffectRenderer(plugin) : new StandardRenderer(plugin);
+        (float[] left, float[] right, _, _) = FloatTake.Decode((await renderer.RenderAsync(request, CancellationToken.None)).Single(o => o.Role == "audio").Data);
+        using IContinuousRun run = await ((IContinuousRenderer)renderer).StartRunAsync(request, CancellationToken.None);
+        for (int time = 0; time < 2; time++)
+        {
+            float[] made = Play(run, request, 0, Bars * Bar, keyed);
+            Assert.Contains(left, v => Math.Abs(v) > 0.02f);
+            Assert.Equal(left, made.Where((_, i) => i % 2 == 0));
+            Assert.Equal(right, made.Where((_, i) => i % 2 == 1));
+            Play(run, request, 30L * 2048, 40L * 2048, keyed);   // somewhere else in between
+        }
+    }
+
+    // Pins: after a jump the plugin is told the notes that sound there and where its controllers stand, before the events of the piece
+    [Fact]
+    public void After_a_jump_the_held_notes_and_the_moved_controllers_come_first()
+    {
+        FakePluginEffectBlocks blocks = new(0);
+        using PluginContinuousRun run = new(Plugin("instrument"), blocks, TimeSpan.FromSeconds(5));
+        RenderRequest request = Request("plugin-instrument", string.Empty);
+        long place = ((Bar * 3L / 2) + 4000) / 2048 * 2048;   // beat 2 of bar 2: the note of bar 1 beat 3 sounds, the controller stands at 40
+        run.Begin(request, Bars * Bar, place);
+        Assert.Equal(0, blocks.Resets);   // it has nothing to forget yet
+        run.Play(new float[4096], null);
+        string[] told = [.. blocks.Events[0].Select(e => e!["type"]!.GetValue<string>())];
+        Assert.Equal(["transport", "cc", "on"], told);
+        Assert.Equal((40, 64), (blocks.Events[0][1]!["value"]!.GetValue<int>(), blocks.Events[0][2]!["note"]!.GetValue<int>()));
+        run.Play(new float[4096], null);
+        Assert.Equal(["transport"], blocks.Events[1].Select(e => e!["type"]!.GetValue<string>()));
+
+        // back to the start: the controller goes back to rest, the note is forgotten by the reset
+        run.Begin(request, Bars * Bar, 0);
+        run.Play(new float[4096], null);
+        Assert.Equal(1, blocks.Resets);
+        JsonNode[] again = [.. blocks.Events[2].Select(e => e!)];
+        Assert.Equal("transport", again[0]["type"]!.GetValue<string>());
+        Assert.Equal(("cc", 0), (again[1]["type"]!.GetValue<string>(), again[1]["value"]!.GetValue<int>()));
+        Assert.Equal([60], again.Where(e => e["type"]!.GetValue<string>() == "on").Select(e => e["note"]!.GetValue<int>()));
+    }
+
+    [Fact]
+    public void A_plugin_that_does_not_answer_or_has_gone_is_an_error_of_AMPLE()
+    {
+        FakePluginInstrumentBlocks silent = new(0, gated: true);
+        using PluginContinuousRun waits = new(Plugin("instrument"), silent, TimeSpan.FromMilliseconds(200));
+        waits.Begin(Request("plugin-instrument", string.Empty), Bars * Bar, 0);
+        Assert.Contains("gave no sound for 0.2 seconds", Assert.Throws<AmpleException>(() => waits.Play(null, null)).Message, StringComparison.Ordinal);
+
+        using PluginContinuousRun broken = new(Plugin("instrument"), new FakePluginEffectBlocks(0) { Gain = double.NaN }, TimeSpan.FromSeconds(5));
+        broken.Begin(Request("plugin-instrument", string.Empty), Bars * Bar, 0);
+        Assert.Contains("not a number", Assert.Throws<AmpleException>(() => broken.Play(new float[4096], null)).Message, StringComparison.Ordinal);
+
+        FakePluginInstrumentBlocks gone = new(0);
+        using PluginContinuousRun fails = new(Plugin("instrument"), gone, TimeSpan.FromSeconds(5));
+        fails.Begin(Request("plugin-instrument", string.Empty), Bars * Bar, 0);
+        gone.FailNext();
+        Assert.Contains("XY stopped", Assert.Throws<AmpleException>(() => fails.Play(null, null)).Message, StringComparison.Ordinal);
+    }
+
+    // Pins: a plugin is started again for what it only reads at its start, and not for the notes or the level of the block
+    [Fact]
+    public void The_key_of_a_run_is_what_the_plugin_starts_with()
+    {
+        InstalledPlugin plugin = Plugin("instrument");
+        StandardRenderer renderer = new(plugin);
+        RenderRequest one = Request("plugin-instrument", string.Empty);
+        string key = renderer.RunKey(one);
+        Assert.Equal(key, renderer.RunKey(Request("plugin-instrument", "-3")));
+        Assert.Equal(key, renderer.RunKey(one with { Inputs = new Dictionary<string, byte[]>() }));
+        Assert.NotEqual(key, renderer.RunKey(one with { Seed = 2 }));
+        Assert.NotEqual(key, renderer.RunKey(one with { SamplesPerBar = Bar / 2 }));
+        string state = PluginState.WriteFile(root, [1, 2, 3], "x.y");
+        RenderRequest stated = Request("plugin-instrument", string.Empty);
+        stated.Block.Parameters.Add(new Parameter("state", state, 0));
+        Assert.NotEqual(key, renderer.RunKey(stated));
+    }
+
+    // Pins: a CLAP plugin is told once, at its start, whether it renders: in quick as in a build, and another word in the block starts it again
+    [Fact]
+    public void A_CLAP_plugin_hears_what_a_build_tells_it_and_starts_again_when_that_changes()
+    {
+        InstalledPlugin clap = Plugin("instrument") with { Foreign = new ForeignPlugin("clap", "a.clap", "00", 0, "x.y", "1.0.0", "x", 64, false, true, []) };
+        StandardRenderer renderer = new(clap);
+        RenderRequest told = Request("plugin-instrument", string.Empty), older = Request("plugin-instrument", string.Empty);
+        foreach (RenderRequest r in new[] { told, older }) r.Block.Parameters.Add(new Parameter("plugin", "\"clap.x.y\"", 0));
+        older.Block.Parameters.Add(new Parameter(ClapRender.Parameter, ClapRender.Legacy, 0));
+        Assert.True(PluginRecipe.Of(clap, told, 0).Setup.Offline);
+        Assert.False(PluginRecipe.Of(clap, older, 0).Setup.Offline);
+        Assert.NotEqual(renderer.RunKey(told), renderer.RunKey(older));
+    }
+
+    // Pins: the second input of a VST3 effect goes on or off only at its start, so a key that is connected or taken away starts the plugin again
+    [Fact]
+    public void A_VST3_effect_starts_with_its_key_as_in_a_build_and_again_when_the_key_goes()
+    {
+        InstalledPlugin vst = Plugin("effect") with { Foreign = new ForeignPlugin("vst3", "a.vst3", "00", 0, "x.y", "1.0.0", "x", 64, false, true, []) };
+        StandardEffectRenderer renderer = new(vst);
+        RenderRequest plain = Request("plugin-effect", string.Empty), keyed = Request("plugin-effect", string.Empty, keyed: true);
+        keyed.Block.Froms.Add(new FromLine("other", "audio", "key", 0, "other", "audio", "key"));
+        Assert.False(PluginRecipe.Of(vst, plain, 0).Setup.Keyed);
+        Assert.True(PluginRecipe.Of(vst, keyed, 0).Setup.Keyed);
+        Assert.NotEqual(renderer.RunKey(plain), renderer.RunKey(keyed));
+    }
+}

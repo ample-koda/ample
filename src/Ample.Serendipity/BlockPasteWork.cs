@@ -8,6 +8,9 @@ namespace Ample.Serendipity;
 /// <param name="Copies">The files that this project does not have.</param>
 public sealed record BlockPasteResult(BlockPastePlan Plan, IReadOnlyList<BlockFileCopy> Copies)
 {
+    /// <summary>Gets the files of this project that are used as they are: looked at again before the text is written.</summary>
+    public IReadOnlyList<BlockFileUse> Uses { get; init; } = [];
+
     /// <summary>A paste that cannot be made.</summary>
     /// <param name="error">Why.</param>
     /// <returns>The result.</returns>
@@ -53,7 +56,7 @@ public sealed record BlockPasteWork(string Text, SongEditContext Context, BlockP
         if (copyFiles && files.Error is not null) return BlockPasteResult.Refuse("Nothing was pasted: " + files.Error);
         BlockPastePlan plan = BlockPaste.Plan(Text, WithComponents(), copyFiles ? files.Source : Source, choices);
         if (!plan.Ok) return new(plan, []);
-        if (copyFiles) return new(plan with { Notes = [.. plan.Notes, .. files.Notes] }, files.Copies);
+        if (copyFiles) return new(plan with { Notes = [.. plan.Notes, .. files.Notes] }, files.Copies) { Uses = files.Uses };
         return new(files.Copies.Count == 0 ? plan : plan with { Notes = [.. plan.Notes, new("file", string.Empty, $"Not copied: {BlockFileScan.Count(files.Copies)}.")] }, []);
     }
 

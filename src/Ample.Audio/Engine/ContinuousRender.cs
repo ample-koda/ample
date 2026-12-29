@@ -1,0 +1,129 @@
+namespace Ample.Audio.Engine;
+
+/// <summary>
+/// A renderer that can also play a block a piece at a time, for a start that does not wait for the take (Pulse quick). It tells what runs the same things as a render does,
+/// so from the first frame on it gives what the take has; after a jump it begins near the place.
+/// </summary>
+public interface IContinuousRenderer
+{
+    /// <summary>What decides how the program starts for a block: a run with the same key plays the block as well.</summary>
+    /// <param name="request">The block, without its notes.</param>
+    /// <returns>The key.</returns>
+    string RunKey(RenderRequest request);
+
+    /// <summary>Starts the program of a block.</summary>
+    /// <param name="request">The block, without its notes.</param>
+    /// <param name="cancellationToken">Stops the start.</param>
+    /// <returns>The run.</returns>
+    /// <exception cref="Ample.Core.Abstractions.AmpleException">The program did not start.</exception>
+    Task<IContinuousRun> StartRunAsync(RenderRequest request, CancellationToken cancellationToken);
+}
+
+/// <summary>A running program that gives the sound of a block in order. Every call waits for the answer, so it is never called by the audio thread. One caller at a time.</summary>
+public interface IContinuousRun : IDisposable
+{
+    /// <summary>Gets the frames of every piece. A piece begins at a multiple of it, as in a render.</summary>
+    int BlockFrames { get; }
+
+    /// <summary>Gets the frames the sound comes behind the input.</summary>
+    int LatencyFrames { get; }
+
+    /// <summary>Goes to a place: what rings is forgotten, and the notes that sound and the controllers that were moved there are given again.</summary>
+    /// <param name="request">The block with its notes.</param>
+    /// <param name="length">The frames of the block.</param>
+    /// <param name="frame">The place: a multiple of <see cref="BlockFrames"/>.</param>
+    void Begin(RenderRequest request, int length, long frame);
+
+    /// <summary>The next piece.</summary>
+    /// <param name="input">The input of an effect (interleaved stereo), or null.</param>
+    /// <param name="key">The key of an effect, or null.</param>
+    /// <returns>Interleaved stereo, <see cref="LatencyFrames"/> behind the input.</returns>
+    /// <exception cref="Ample.Core.Abstractions.AmpleException">The program stopped.</exception>
+    float[] Play(float[]? input, float[]? key);
+}
+
+/// <summary>
+/// The running programs of the blocks of one song that plays. The one who plays the song owns it. A session borrows a run and gives it back, so an edit or a new session starts no
+/// second program unless the session before it still plays with the first.
+/// </summary>
+public sealed class ContinuousRuns : IDisposable
+{
+    private readonly Lock gate = new();
+    private readonly Dictionary<string, (string Key, IContinuousRun Run)> idle = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, (string Key, string Why)> stopped = new(StringComparer.Ordinal);
+    private bool closed;
+
+    /// <summary>Why a block plays its take although its program is here: it did not start, or it stopped, with these same settings.</summary>
+    /// <param name="block">The name of the block.</param>
+    /// <param name="key">Its key.</param>
+    /// <returns>The reason, or null.</returns>
+    public string? WhyTake(string block, string key)
+    {
+        lock (gate) return stopped.TryGetValue(block, out (string Key, string Why) was) && was.Key == key ? was.Why : null;
+    }
+
+    /// <summary>Borrows the run of a block, or starts one.</summary>
+    /// <param name="renderer">The renderer of the block.</param>
+    /// <param name="request">The block, without its notes.</param>
+    /// <param name="cancellationToken">Stops the start.</param>
+    /// <returns>The run, to be given back with <see cref="Return"/>.</returns>
+    public async Task<IContinuousRun> BorrowAsync(IContinuousRenderer renderer, RenderRequest request, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(renderer);
+        ArgumentNullException.ThrowIfNull(request);
+        string block = request.Block.Name, key = renderer.RunKey(request);
+        IContinuousRun? other = null;
+        lock (gate)
+        {
+            ObjectDisposedException.ThrowIf(closed, this);
+            if (idle.Remove(block, out (string Key, IContinuousRun Run) there))
+            {
+                if (there.Key == key) return there.Run;
+                other = there.Run;   // the settings of the block changed
+            }
+        }
+
+        other?.Dispose();
+        return await renderer.StartRunAsync(request, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>Gives a run back. One is kept per block; it ends when the owner has closed.</summary>
+    /// <param name="block">The name of the block.</param>
+    /// <param name="key">Its key.</param>
+    /// <param name="run">The run.</param>
+    public void Return(string block, string key, IContinuousRun run)
+    {
+        ArgumentNullException.ThrowIfNull(run);
+        lock (gate)
+        {
+            if (!closed && idle.TryAdd(block, (key, run))) return;
+        }
+
+        run.Dispose();
+    }
+
+    /// <summary>Remembers that the program of a block did not start or stopped: with the same settings the block plays its take from then on.</summary>
+    /// <param name="block">The name of the block.</param>
+    /// <param name="key">Its key.</param>
+    /// <param name="why">What happened.</param>
+    public void Stopped(string block, string key, string why)
+    {
+        lock (gate) stopped[block] = (key, why);
+    }
+
+    /// <summary>
+    /// Ends the runs that wait for a session. Called on the UI thread of the Studio (Stop, another song), so it does not wait: a program that does not end takes more than a second.
+    /// </summary>
+    public void Dispose()
+    {
+        IContinuousRun[] all;
+        lock (gate)
+        {
+            closed = true;
+            all = [.. idle.Values.Select(v => v.Run)];
+            idle.Clear();
+        }
+
+        foreach (IContinuousRun run in all) _ = Task.Run(run.Dispose);
+    }
+}

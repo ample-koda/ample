@@ -282,9 +282,9 @@ export function sfzVoice(opcodes, warnings, curves, M) {
     : { voice, amp, velGain, envMoves: envMoves.length ? envMoves : null, ccDefaults: Object.keys(ccDefaults).length ? ccDefaults : null };
 }
 
-// the numbers N of the opcodes head + N + tail (lfo01_freq: 'lfo', '_freq'), ascending
+// the numbers N of the opcodes head + N + tail (lfo01_freq: 'lfo', '_freq'), ascending; a number that fits no int of the engine is no such opcode
 const numbered = (opcodes, head, tail) => [...new Set([...opcodes.keys()].filter((k) => k.length > head.length + tail.length && k.startsWith(head) && k.endsWith(tail)
-  && /^[0-9]+$/.test(k.slice(head.length, k.length - tail.length))).map((k) => Number(k.slice(head.length, k.length - tail.length))))].sort((a, b) => a - b);
+  && /^[0-9]+$/.test(k.slice(head.length, k.length - tail.length))).map((k) => Number(k.slice(head.length, k.length - tail.length))).filter((n) => n <= 2147483647))].sort((a, b) => a - b);
 
 /** The number the velocity of the note has as a controller of an envelope move (the vel2 opcodes; twin of EnvMove.VelocityController). */
 export const VELOCITY_CONTROLLER = 128;

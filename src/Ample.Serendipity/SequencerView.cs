@@ -457,6 +457,7 @@ public sealed partial class SequencerView : UserControl
             System.Windows.Automation.AutomationProperties.SetName(tab, "Pattern " + name);
             tab.Click += (_, _) => ChoosePattern(name);
             ContextMenu menu = new();
+            ThingMenu.Keep(menu, "sequencer-pattern");
             menu.Items.Add(MenuItemOf("Rename…", () => RenamePattern(name)));
             menu.Items.Add(MenuItemOf("Duplicate", () => Edit(s => SequenceEdits.DuplicatePattern(s, name), $"Copied {name}.")));
             // I1: a variation keeps only what differs from its base; flattening makes the variations patterns of their own
@@ -711,7 +712,7 @@ public sealed partial class SequencerView : UserControl
         private static readonly Brush Dim = Frozen(new SolidColorBrush(StudioTheme.Rgb(0x9D, 0x9D, 0x9D)));
         private static readonly Brush LightOff = Frozen(new SolidColorBrush(StudioTheme.Rgb(0x3F, 0x3F, 0x46)));
         private static readonly Brush LightOn = Frozen(new SolidColorBrush(StudioTheme.Rgb(0x6F, 0xE0, 0x7F)));
-        private static readonly Brush NoSoundInk = Frozen(new SolidColorBrush(Color.FromRgb(0xFF, 0xB3, 0x47)));
+        private static readonly Brush NoSoundInk = Frozen(new SolidColorBrush(StudioMaterials.Amber));
         private static readonly Brush MuteOn = Frozen(new SolidColorBrush(StudioTheme.Rgb(0xE8, 0x50, 0x5B)));
         private static readonly Pen Head = Frozen(new Pen(new SolidColorBrush(StudioTheme.Rgb(0xF1, 0xF1, 0xF1)), 2));
         private static readonly Pen BarLine = Frozen(new Pen(new SolidColorBrush(StudioTheme.Rgb(0x6A, 0x6A, 0x75)), 1));
@@ -816,21 +817,26 @@ public sealed partial class SequencerView : UserControl
                 SeqChannel c = seq.Channels[i];
                 double y = i * RowHeight;
                 Color color = ColorOf(c.Get("color"), i);
-                dc.DrawRectangle(Card, null, new Rect(0, y + 1, CardWidth - 6, RowHeight - 3));
+                bool metal = StudioMaterials.On;
+                Brush quiet = metal ? StudioMaterials.DimInkBrush : Dim;
+                if (metal) StudioMaterials.Plate(dc, new Rect(0.5, y + 1, CardWidth - 7, RowHeight - 3), StudioMaterials.StripFace(null));
+                else dc.DrawRectangle(Card, null, new Rect(0, y + 1, CardWidth - 6, RowHeight - 3));
                 dc.DrawRectangle(Frozen(new SolidColorBrush(color)), null, new Rect(0, y + 1, 4, RowHeight - 3));
                 if (c.Name == owner.ChosenChannel) dc.DrawRectangle(null, BarLine, new Rect(0.5, y + 1.5, CardWidth - 7, RowHeight - 4));   // the live keys play it
-                dc.DrawEllipse(lit.Contains(c.Name) ? LightOn : LightOff, null, new Point(14, y + (RowHeight / 2)), 4, 4);
+                if (metal) StudioMaterials.Led(dc, new Point(14, y + (RowHeight / 2)), 4, lit.Contains(c.Name) ? StudioMaterials.Green : null);
+                else dc.DrawEllipse(lit.Contains(c.Name) ? LightOn : LightOff, null, new Point(14, y + (RowHeight / 2)), 4, 4);
                 dc.DrawText(Label(c.Name, Text), new Point(24, y + 6));
                 if (SequencerChannels.NoSound(c) is { } none)
                 {
                     FormattedText mark = Label(none.Mark, NoSoundInk, 10);   // in the place of the type, against the M
                     dc.DrawText(mark, new Point(CardWidth - 36 - mark.Width, y + 8));
                 }
-                else dc.DrawText(Label(c.Type, Dim, 10), new Point(CardWidth - 74, y + 8));
+                else dc.DrawText(Label(c.Type, quiet, 10), new Point(CardWidth - 74, y + 8));
                 bool muted = SequenceReads.IsMuted(c);
                 Rect mute = MuteBox(i);
-                dc.DrawRectangle(muted ? MuteOn : Cell, null, mute);
-                dc.DrawText(Label("M", muted ? Text : Dim, 10), new Point(mute.X + 4, mute.Y + 1));
+                if (metal) StudioMaterials.Key(dc, mute, muted ? StudioMaterials.Amber : null);
+                else dc.DrawRectangle(muted ? MuteOn : Cell, null, mute);
+                dc.DrawText(Label("M", metal ? StudioMaterials.KeyInk(muted) : muted ? Text : Dim, 10), new Point(mute.X + 4, mute.Y + 1));
                 if (p is null) continue;
                 string row = rows.GetValueOrDefault(c.Name, string.Empty);
                 if (c.Type == "drum")
@@ -841,14 +847,20 @@ public sealed partial class SequencerView : UserControl
                         string steps = SequenceSteps.BarsOfRow(row, p.Bars, owner.Sixteenths)[bar];
                         char ch = Shown(i, bar, step, steps[step]);
                         bool beat = steps.Length % 4 == 0 && step % (steps.Length / 4) == 0;
-                        dc.DrawRectangle(SequenceSteps.IsHit(ch) ? hit : beat ? CellBeat : Cell, ch == 'X' ? Head : null, box);
+                        if (metal)
+                        {
+                            StudioMaterials.Step(dc, box, SequenceSteps.IsHit(ch) ? color : null, beat);
+                            if (ch == 'X') dc.DrawRoundedRectangle(null, Head, box, 2, 2);
+                        }
+                        else dc.DrawRectangle(SequenceSteps.IsHit(ch) ? hit : beat ? CellBeat : Cell, ch == 'X' ? Head : null, box);
                         if (ch == 'o') dc.DrawEllipse(Back, null, new Point(box.X + (box.Width / 2), box.Y + (box.Height / 2)), box.Width / 4, box.Height / 4);
                     }
                 }
                 else
                 {
                     Rect strip = new(CardWidth, y + 3, Math.Max(10, p.Bars * barWidth - 2), RowHeight - 7);
-                    dc.DrawRectangle(Cell, null, strip);
+                    if (metal) StudioMaterials.Display(dc, strip);
+                    else dc.DrawRectangle(Cell, null, strip);
                     IReadOnlyList<(int Bar, double Beat, double Length, int Pitch, int Velocity)> notes = SequenceReads.NotesOf(row);
                     if (notes.Count > 0)
                     {
@@ -892,7 +904,7 @@ public sealed partial class SequencerView : UserControl
         protected override void OnMouseLeftButtonDown(MouseButtonEventArgs e)
         {
             base.OnMouseLeftButtonDown(e);
-            Focus();
+            MouseFocus.Take(this);
             if (owner.Sequence is not { } seq) return;
             Point at = e.GetPosition(this);
             int channel = (int)(at.Y / RowHeight);
@@ -971,7 +983,7 @@ public sealed partial class SequencerView : UserControl
             menu.Items.Add(MenuItemOf(muted ? "Unmute" : "Mute", () => owner.Edit(s => SequenceEdits.SetChannel(s, name, [("mute", muted ? null : "on")]), done)));
             menu.Items.Add(new Separator());
             menu.Items.Add(MenuItemOf("Remove the channel", () => owner.Edit(s => SequenceEdits.RemoveChannel(s, name), $"Removed the channel {name} (Undo brings it back).")));
-            menu.IsOpen = true;
+            ThingMenu.Open(menu, "sequencer-channel");
             e.Handled = true;
         }
 
@@ -984,7 +996,7 @@ public sealed partial class SequencerView : UserControl
     }
 
     /// <summary>The playlist: a ruler with the bars, the loop and the markers, the sections as bands, and the tracks with the clips of the patterns.</summary>
-    internal sealed class PlaylistView : FrameworkElement
+    internal sealed partial class PlaylistView : FrameworkElement
     {
         internal const double LabelWidth = 40;
         internal const double RulerHeight = 20;
@@ -1158,7 +1170,8 @@ public sealed partial class SequencerView : UserControl
                 Color color = owner.PatternColor(c.Pattern);
                 bool mine = c.Pattern == owner.Pattern;
                 dc.PushOpacity(mine ? 1 : 0.4);   // the clips of the chosen pattern stand out, the others are dimmed
-                dc.DrawRectangle(Frozen(new SolidColorBrush(color)), i == owner.ChosenClip ? Chosen : null, box);
+                if (StudioMaterials.On) dc.DrawRoundedRectangle(StudioMaterials.LitKey(color), i == owner.ChosenClip ? Chosen : StudioMaterials.Edge, box, 3, 3);
+                else dc.DrawRectangle(Frozen(new SolidColorBrush(color)), i == owner.ChosenClip ? Chosen : null, box);
                 dc.PushClip(new RectangleGeometry(box));
                 dc.DrawText(Label(c.Pattern, Back, 11), new Point(box.X + 4, box.Y + ((box.Height - 15) / 2)));
                 dc.Pop();
@@ -1182,7 +1195,7 @@ public sealed partial class SequencerView : UserControl
         protected override void OnMouseLeftButtonDown(MouseButtonEventArgs e)
         {
             base.OnMouseLeftButtonDown(e);
-            Focus();
+            MouseFocus.Take(this);
             if (owner.Sequence is not { } seq) return;
             Point p = e.GetPosition(this);
             e.Handled = true;
@@ -1366,7 +1379,7 @@ public sealed partial class SequencerView : UserControl
             Point where = e.GetPosition(this);
             if (where.Y < RulerHeight + SectionHeight && where.X >= LabelWidth && owner.Sequence is { } song)
             {
-                owner.TimelineMenu(this, song, BarAt(where.X), where.Y >= RulerHeight).IsOpen = true;   // I1: markers, sections and the loop
+                ThingMenu.Open(owner.TimelineMenu(this, song, BarAt(where.X), where.Y >= RulerHeight), "plain");   // I1: markers, sections and the loop
                 e.Handled = true;
                 return;
             }
@@ -1386,7 +1399,7 @@ public sealed partial class SequencerView : UserControl
             ContextMenu menu = new() { PlacementTarget = this };
             menu.Items.Add(MenuItemOf("Show this pattern in the rack", () => owner.ChoosePattern(pattern)));
             menu.Items.Add(MenuItemOf("Remove the clip", () => RemoveClip(hit)));
-            menu.IsOpen = true;
+            ThingMenu.Open(menu, "plain");
             e.Handled = true;
         }
 

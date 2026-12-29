@@ -109,6 +109,13 @@ test('a compressor key is built into the chain as a source that drives the detec
   assert.equal(withKey.ok, true); assert.deepEqual(withKey.items.map((i) => i.id), ['piano', 'bass', 'c']); assert.equal(withKey.items[2].key, 'bass'); assert.deepEqual(withKey.items[2].inputs, [{ from: 'piano', lane: 0 }]);
   const gateKey = planChain({ nodes: [node('piano', 'piano'), node('bass', 'bass'), node('g', 'gate')], links: [link('piano', 'g'), link('bass', 'g', 'key')], target: 'g', takeOf });
   assert.equal(gateKey.items.length, 2); assert.match(gateKey.notes[0], /key input/);
+  for (const type of ['gate', 'limiter']) {   // from ample 4 on they listen to their key (KeyInput)
+    const plan = (songVersion, params = {}) => planChain({ nodes: [node('piano', 'piano'), node('bass', 'bass'), { ...node('g', type), params }],
+      links: [link('piano', 'g'), link('bass', 'g', 'key')], target: 'g', takeOf, songVersion });
+    assert.equal(plan(4).items.at(-1).key, 'bass', type);
+    assert.equal(plan(3).items.at(-1).key, undefined, type);
+    assert.equal(plan(4, { 'key-input': 'ample-legacy-v0.3.2' }).items.at(-1).key, undefined, type);
+  }
   assert.match(planChain({ nodes: [node('piano', 'piano'), node('c', 'compressor')], links: [link('piano', 'c'), link('c', 'c', 'key')], target: 'c', takeOf }).reason, /loop/);
   const planned = planChain({ nodes, links: [link('pitch', 'rev')], target: 'rev', takeOf: (id) => (id === 'pitch' ? 't9' : null) });
   assert.deepEqual(planned.items.map((i) => i.kind), ['source', 'effect']);
@@ -351,15 +358,15 @@ test('a compressor with mode nectar, reduction db or a knee plays its built take
   }
 });
 
-test('a filter 2.0 (a written model) plays its built take in Fuse: the live graph is the 1.x filter, which reads no model, drive, gain or vowel', () => {
+test('a filter 2.0 (a written model) plays live, with a curve from its built take', () => {
   const nodes = [node('piano', 'piano'), { id: 'f', tpl: 'filter', params: { model: 'ladder', type: 'lowpass', cutoff: '700 Hz' } },
-    { id: 'q', tpl: 'filter', params: { model: '"clean"', type: 'formant', vowel: '2' } }, { id: 'old', tpl: 'filter', params: { type: 'lowpass', model: '' } }];
+    { id: 'q', tpl: 'filter', params: { model: '"clean"', type: 'formant', vowel: 'lfo(0..4, 1/1)' } }, { id: 'old', tpl: 'filter', params: { type: 'lowpass', model: '' } }];
   const take = (id) => ({ piano: 't1', f: 'tf', q: 'tq' })[id];
-  for (const id of ['f', 'q']) {
-    assert.deepEqual(planChain({ nodes, links: [link('piano', id)], target: id, takeOf: take }).items.map((i) => [i.id, i.kind, i.take]), [[id, 'source', take(id)]], id);
-    assert.match(planChain({ nodes, links: [link('piano', id)], target: id, takeOf: (x) => (x === id ? null : take(x)) }).reason, new RegExp(`Build ${id} first`));
+  assert.deepEqual(planChain({ nodes, links: [link('piano', 'q')], target: 'q', takeOf: take }).items.map((i) => [i.id, i.kind, i.take]), [['q', 'source', 'tq']]);
+  assert.match(planChain({ nodes, links: [link('piano', 'q')], target: 'q', takeOf: (x) => (x === 'q' ? null : take(x)) }).reason, /Build q first/);
+  for (const id of ['f', 'old']) {
+    assert.deepEqual(planChain({ nodes, links: [link('piano', id)], target: id, takeOf: take }).items.map((i) => [i.id, i.kind, i.tpl]), [['piano', 'source', 'piano'], [id, 'effect', 'filter']], id);
   }
-  assert.deepEqual(planChain({ nodes, links: [link('piano', 'old')], target: 'old', takeOf: take }).items.map((i) => i.kind), ['source', 'effect']);
 });
 
 test('a sampler 2.0 plays its built take in Fuse, a synth 2.0 its 2.0 twin, never the 1.x voice; without a take the sampler asks for a build', async () => {

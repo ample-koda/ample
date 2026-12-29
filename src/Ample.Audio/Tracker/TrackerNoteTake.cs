@@ -72,7 +72,7 @@ public static class TrackerNoteTake
     internal sealed record Note(long Frame, long Frames, TrackerNoteEvent First, IReadOnlyList<(long At, int Cents)> Pitches);
 
     /// <summary>The take of a notes output.</summary>
-    /// <param name="notes">The notes, from <see cref="Of"/>.</param>
+    /// <param name="notes">The notes, from <see cref="Of(TrackerPrepared, IReadOnlyList{TrackerNoteEvent}, CancellationToken)"/>.</param>
     /// <param name="clock">The clock of the song.</param>
     /// <param name="midiChannel">The MIDI channel (1 to 16) of an instrument.</param>
     /// <returns>The bytes: JSON as a midi-clip writes it.</returns>
@@ -150,14 +150,32 @@ public static class TrackerNoteTake
     /// <param name="events">The events of <see cref="TrackerNotes.Events"/>.</param>
     /// <param name="places">Where the block sounds.</param>
     /// <returns>The notes, by frame and channel.</returns>
-    internal static IReadOnlyList<Note> Of(IReadOnlyList<TrackerNoteEvent> events, TrackerPlaces places)
+    internal static IReadOnlyList<Note> Of(IReadOnlyList<TrackerNoteEvent> events, TrackerPlaces places) => Of(_ => events, places);
+
+    /// <summary>The notes a block plays, in its own time, each placement with those of its own plan.</summary>
+    /// <param name="prepared">The block.</param>
+    /// <param name="first">The events of its first plan.</param>
+    /// <param name="token">Ends the work.</param>
+    /// <returns>The notes, by frame and channel.</returns>
+    internal static IReadOnlyList<Note> Of(TrackerPrepared prepared, IReadOnlyList<TrackerNoteEvent> first, CancellationToken token)
     {
-        ArgumentNullException.ThrowIfNull(events);
+        ArgumentNullException.ThrowIfNull(prepared);
+        Dictionary<TrackerPlan, IReadOnlyList<TrackerNoteEvent>> known = new(ReferenceEqualityComparer.Instance) { [prepared.Plan] = first };
+        return Of(
+            part => known.TryGetValue(prepared.PlanOf(part), out IReadOnlyList<TrackerNoteEvent>? had) ? had : known[prepared.PlanOf(part)] = TrackerNotes.Events(prepared.PlanOf(part), token),
+            prepared.Places);
+    }
+
+    private static IReadOnlyList<Note> Of(Func<int, IReadOnlyList<TrackerNoteEvent>> eventsOf, TrackerPlaces places)
+    {
         ArgumentNullException.ThrowIfNull(places);
-        List<Note> whole = Joined(events);
         List<Note> placed = [];
-        foreach ((long start, long end) in places.Parts)
+        IReadOnlyList<TrackerNoteEvent>? events = null;
+        List<Note> whole = [];
+        for (int part = 0; part < places.Parts.Count; part++)
         {
+            (long start, long end) = places.Parts[part];
+            if (eventsOf(part) is { } own && !ReferenceEquals(own, events)) (events, whole) = (own, Joined(own));
             long origin = places.Restart ? start : 0;
             foreach (Note note in whole)
             {
@@ -195,11 +213,12 @@ public static class TrackerNoteTake
         int[] last = new int[Channels + 1];
         int cut = 0, outside = 0, straight = 0;
         double perBeat = clock.SamplesPerBar / clock.BeatsPerBar;
+        long reach = places.Restart ? TrackerTempoMap.Reach(clock.Song, places) : 0;
         foreach (Given given in notes)
         {
             (long start, long end, int pitch, int velocity, int channel) = (given.Start, given.End, given.Pitch, given.Velocity, given.Channel);
             // where the module begins again at every placement the notes of the first one are its notes: the player starts over with them
-            bool sounds = places.Restart ? start < places.Longest : places.Parts.Any(p => start >= p.Start && start < p.End);
+            bool sounds = places.Restart ? start < reach : places.Parts.Any(p => start >= p.Start && start < p.End);
             if (!sounds) continue;
             int note = pitch + 1;
             if (note is < TrackerNote.Min or > TrackerNote.Max)

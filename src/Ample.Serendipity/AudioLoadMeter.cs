@@ -44,7 +44,9 @@ public sealed class AudioLoadMeter : UserControl
     private readonly LedStrip leds = new() { Height = 6 };
     private readonly Run percent = new();
     private readonly Run drops = new();
+    private readonly ProcessUse use = new();
     private AudioLoad? source;
+    private string useText = string.Empty;
     private double shown;
     private int shownDrops = -1;
     private int shownPercent = -1;
@@ -73,6 +75,9 @@ public sealed class AudioLoadMeter : UserControl
         Unloaded += (_, _) => timer.Stop();
         Show(0, 0);
     }
+
+    /// <summary>Raised when the hint has other numbers.</summary>
+    public event Action? HintChanged;
 
     /// <summary>Gets the load shown now (0 to 1 and more; smoothed).</summary>
     public double ShownLoad => shown;
@@ -157,6 +162,21 @@ public sealed class AudioLoadMeter : UserControl
             ToolTip = hint;
             AutomationProperties.SetName(this, hint);
         }
+
+        string both = useText.Length == 0 ? hint : hint + "\n" + useText;
+        if (Hint.GetText(this) == both) return;
+        Hint.SetText(this, both);
+        HintChanged?.Invoke();
+    }
+
+    /// <summary>Shows what the Studio uses of the computer, and how busy that is, on the second line of the hint.</summary>
+    /// <param name="bytes">The memory.</param>
+    /// <param name="cpu">The part of all processors, from 0 to 1.</param>
+    /// <param name="all">The same for all programs together.</param>
+    internal void ShowUse(long bytes, double cpu, double all)
+    {
+        useText = ProcessUse.Text(bytes, cpu, all);
+        Show(shown, ShownDropouts);
     }
 
     private static TextBlock Small(string? text)
@@ -169,6 +189,7 @@ public sealed class AudioLoadMeter : UserControl
     private void Tick()
     {
         if (source is null) return;
+        if (use.Read() is { } now) ShowUse(now.Bytes, now.Cpu, now.All);
         AudioLoadReading reading = source.Read();
         Show(Smooth(shown, reading.Load), reading.Dropouts);
     }

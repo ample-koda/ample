@@ -1,4 +1,5 @@
 using System.IO;
+using Ample.Audio.Streaming;
 using Ample.Language;
 
 namespace Ample.Serendipity.Playback;
@@ -65,7 +66,11 @@ public sealed class PulseProject : IFuseProject
 
     /// <summary>Initializes a new instance of the <see cref="PulseProject"/> class.</summary>
     /// <param name="inner">The project.</param>
-    public PulseProject(IFuseProject inner) => this.inner = inner ?? throw new ArgumentNullException(nameof(inner));
+    public PulseProject(IFuseProject inner)
+    {
+        this.inner = inner ?? throw new ArgumentNullException(nameof(inner));
+        filesSeen = inner.FilesRevision;
+    }
 
     /// <summary>
     /// Gets or sets the line every branch of this project comes in at when its own <see cref="SwapInput.LineAfter"/> is not set (H1 for a Performance set: the
@@ -635,6 +640,9 @@ public sealed class PulseProject : IFuseProject
     public string ProjectRoot => inner.ProjectRoot;
 
     /// <inheritdoc/>
+    public long FilesRevision => inner.FilesRevision;
+
+    /// <inheritdoc/>
     public SpecData Spec => inner.Spec;
 
     /// <inheritdoc/>
@@ -723,6 +731,7 @@ public sealed class PulseProject : IFuseProject
     /// <returns>The pass.</returns>
     public Task Prepare(string songPath, string now, IReadOnlyCollection<(string Block, string Output)> notes)
     {
+        FollowFiles();
         Forget(now);
         lock (gate)
         {
@@ -861,6 +870,7 @@ public sealed class PulseProject : IFuseProject
     /// <returns>The data, or null.</returns>
     public Task<byte[]?> ControlDataAsync(string songPath, string text, string block, string output, CancellationToken cancellationToken = default)
     {
+        FollowFiles();
         // once per song and text: every tree (a seek makes one, a branch another) asks for the same controls, and each ask was a build of the session;
         // another song with the same text has other samples, so other controls
         lock (controlGate)
@@ -907,8 +917,11 @@ public sealed class PulseProject : IFuseProject
     public void FilesChanged()
     {
         PulseProject[] kids;
+        Interlocked.Exchange(ref filesSeen, inner.FilesRevision);   // before anything goes: a change from here on is a next one
+        lock (orderGate) orderParse = null;   // a parse holds what the files gave it (components, sequences, imported songs); one that runs is not kept
         lock (gate)
         {
+            filesGeneration++;
             kids = [.. children.Values];
             CancelPass(passStop);
             passGeneration++;   // the end and the early notes of the pass before change nothing now
@@ -926,6 +939,62 @@ public sealed class PulseProject : IFuseProject
 
         StopControls();
         foreach (PulseProject kid in kids) kid.FilesChanged();
+    }
+
+    /// <summary>
+    /// Files changed on the disk: lets go what was kept when one of them is read by what is kept (or may be). A file that is not a song (a sample, a
+    /// component, a sequence) always counts; a song counts only when the text of the song of the pass, or what it reads, names it; the song of the pass
+    /// itself does not (its editor follows it). A pass that is not there has nothing to keep and no text to follow: it counts.
+    /// </summary>
+    /// <param name="paths">The project paths of the files, with <c>/</c>; null: not known.</param>
+    /// <returns>True when what was kept is let go.</returns>
+    public bool FilesChanged(IReadOnlyCollection<string>? paths)
+    {
+        if (paths is not null && !Affects(paths)) return false;
+        FilesChanged();
+        return true;
+    }
+
+    // one rule for who lets go: this project and its children
+    private bool Affects(IReadOnlyCollection<string> paths)
+    {
+        string song, text;
+        PulseProject[] kids;
+        lock (gate)
+        {
+            song = passSong;
+            text = passText;
+            kids = [.. children.Values];
+        }
+
+        foreach (string relative in paths)
+        {
+            string full = Path.GetFullPath(Path.Combine(ProjectRoot, relative));
+            if (string.Equals(song, full, StringComparison.OrdinalIgnoreCase)) continue;   // the song of the pass: its text comes from its editor
+            if (!string.Equals(Path.GetExtension(relative), ".amplet", StringComparison.OrdinalIgnoreCase) || song.Length == 0) return true;
+            if (SongReads.MayRead(ProjectRoot, text, relative)) return true;
+        }
+
+        return kids.Any(k => k.Affects(paths));
+    }
+
+    private long filesSeen;
+    private int filesGeneration;   // under the gate: a look that was on its way when the files changed is not kept
+
+    // the project says that files changed since this one last let go of what it kept (a sequence the Studio itself wrote): every ask starts here.
+    // A song never raises it (Wrote counts files that are no song), so every file it stands for is one FilesChanged(paths) lets go for
+
+    private void FollowFiles()
+    {
+        if (inner.FilesRevision != Interlocked.Read(ref filesSeen)) FilesChanged();
+    }
+
+    /// <summary>Whether a file is the song this one prepared: its text comes from its editor, so a save of it is no change of a file.</summary>
+    /// <param name="fullPath">The full path.</param>
+    /// <returns>True when it is.</returns>
+    internal bool IsSong(string fullPath)
+    {
+        lock (gate) return string.Equals(passSong, fullPath, StringComparison.OrdinalIgnoreCase);
     }
 
     // ends the shared builds of the controls (Stop): a follow builds the whole sound it listens to, which must not run on after Stop
@@ -1020,6 +1089,7 @@ public sealed class PulseProject : IFuseProject
     /// <returns>The sound, or null when the block has no take in the cache.</returns>
     public async Task<WaveSource?> CachedBlockAsync(string songPath, string text, string block, string? port = null, CancellationToken cancellationToken = default)
     {
+        FollowFiles();
         lock (gate)
         {
             if (text == this.text && ready.TryGetValue(Key(block, port), out WaveSource? built) && Usable(built) is not null) return built;
@@ -1052,11 +1122,14 @@ public sealed class PulseProject : IFuseProject
         string songPath, string text, string block, string? port = null, CancellationToken cancellationToken = default, BuildRun? run = null)
     {
         string key = Key(block, port);
+        FollowFiles();
         Forget(text);
+        int files;
         WaveSource? cached = null;
         bool known = false, pending = false;
         lock (gate)
         {
+            files = filesGeneration;
             (PulsePass? found, pending) = PassOf(songPath, text);
             // a take whose data is gone (cleared, moved away) is no take: it is found or built again, never opened
             if (ready.TryGetValue(key, out WaveSource? built) && Usable(built) is not null) (cached, known) = (built, true);
@@ -1070,8 +1143,8 @@ public sealed class PulseProject : IFuseProject
         {
             lock (gate)
             {
-                lastGood[key] = cached;
-                ready[key] = cached;
+                // looked up for a text or files of before: it plays now, and the next ask looks again
+                if (files == filesGeneration && text == this.text) (lastGood[key], ready[key]) = (cached, cached);
                 states[StateName(block)] = PulseTake.Ready;
             }
 
@@ -1172,6 +1245,19 @@ public sealed class PulseProject : IFuseProject
         }
     }
 
+    private StreamTiming? timingOfTakes;
+
+    /// <summary>Tells the timing of the song that plays next: at another tempo or meter a take of before does not play on in place of the new one, it would be out of time.</summary>
+    /// <param name="timing">The timing.</param>
+    internal void UseTiming(StreamTiming timing)
+    {
+        lock (gate)
+        {
+            if (timingOfTakes is { } was && !was.SameBars(timing)) lastGood.Clear();
+            timingOfTakes = timing;
+        }
+    }
+
     // the order of a background build: the blocks that sound nearest the playhead first (one that already sounds: 0), then the smallest builds
     private (long Distance, int Size) Order(string now, string block)
     {
@@ -1195,6 +1281,7 @@ public sealed class PulseProject : IFuseProject
 
     private AmpleDocument? OrderDoc(string now)
     {
+        FollowFiles();
         Lazy<AmpleDocument?> doc;
         lock (orderGate)
         {
@@ -1216,7 +1303,20 @@ public sealed class PulseProject : IFuseProject
             doc = orderParse.Value.Doc;
         }
 
-        return doc.Value;
+        try
+        {
+            return doc.Value;
+        }
+        catch
+        {
+            // a file that could not be read for a moment: the next ask reads it again (a Lazy keeps its exception)
+            lock (orderGate)
+            {
+                if (orderParse is { } kept && ReferenceEquals(kept.Doc, doc)) orderParse = null;
+            }
+
+            throw;
+        }
     }
 
     /// <summary>The first bar a block sounds at (the earliest placement in it or under it; bar 1 when none) and how many blocks its build needs.</summary>

@@ -9,6 +9,9 @@ public sealed partial class SongDocument
     /// <summary>Gets the block that plays in a loop for its step editor, or null (set by the window that plays it).</summary>
     public string? LoopingBlock { get; private set; }
 
+    /// <summary>Raised when another block loops, or none does any more: also when the loop could not start.</summary>
+    public event Action? LoopShown;
+
     /// <summary>Asks to play a block on its own (as its play button does; again: stop), F9.</summary>
     /// <param name="block">The block.</param>
     public void PlayBlockAlone(string block) => BlockPlayRequested?.Invoke(block, null);
@@ -24,6 +27,7 @@ public sealed partial class SongDocument
     {
         if (LoopingBlock == block) return false;
         LoopingBlock = block;
+        LoopShown?.Invoke();
         return true;
     }
 

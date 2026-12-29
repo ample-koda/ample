@@ -67,12 +67,13 @@
     },
     {
       "name": "width",
+      "automatable": true,
       "type": "text",
       "default": "100",
       "kind": "number",
       "min": 0,
       "max": 200,
-      "doc": "100 keeps the image, 0 is mono, 200 doubles the side signal. A mono input is left as it is. Can be a curve (auto, lfo, env), followed at every sample.",
+      "doc": "100 keeps the image, 0 is mono, 200 doubles the side signal. A mono input is left as it is. Can be a curve (auto, lfo, env) or a control (90 + 70 * k.level), followed at every sample.",
       "follows": "sample"
     },
     {
@@ -96,6 +97,17 @@
         "ample-legacy-v0.2.2"
       ],
       "doc": "Which bars the effect plays when it has at/for and reads a mixer, a bus, the master or a block they feed. own: only its own bars, silent elsewhere (the default from ample 3). ample-legacy-v0.2.2: the whole input, as ample 1 and 2 played it. A block without the line plays the reading of its song's version."
+    },
+    {
+      "name": "width-control",
+      "type": "text",
+      "default": "follow",
+      "kind": "choice",
+      "options": [
+        "follow",
+        "ample-legacy-v0.3.2"
+      ],
+      "doc": "A control in width, such as 90 + 70 * k.level. follow: the width follows it (the default from ample 4). ample-legacy-v0.3.2: only the first number counts, as in ample 3. A block without the line plays the reading of its song's version."
     }
   ],
   "innerGraph": null,

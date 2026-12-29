@@ -92,6 +92,29 @@
    "losses": []
   },
   {
+   "name": "fade-without-instrument",
+   "says": "a fade in a song without instruments lets the note go on",
+   "text": [
+    "tracker 1", "format it", "channel 1 pan 128", "sample 1 \"bass\" file \"s/long.wav\" rate 8363 volume 64 loop 0..64",
+    "sample 2 \"lead\" file \"s/loop.wav\" rate 8363 volume 64 loop 0..64", "pattern 0 rows 16 {", "  0 1 C-5 01", "  1 1 ~~~",
+    "  8 1 ^^^", "}", "sequence 1 { 0 } speed 6"
+   ],
+   "events": [[0, 42336, 1, 1, 60, 0, 127, 0, false]],
+   "tracks": [{"channel": 1, "instrument": 1, "name": "bass", "text": "1:0:192:60:127"}],
+   "losses": []
+  },
+  {
+   "name": "slide-after-fade",
+   "says": "and its pitch still moves from the note that was written",
+   "text": [
+    "tracker 1", "format it", "channel 1 pan 128", "sample 1 \"bass\" file \"s/long.wav\" rate 8363 volume 64 loop 0..64",
+    "sample 2 \"lead\" file \"s/loop.wav\" rate 8363 volume 64 loop 0..64", "pattern 0 rows 16 {", "  0 1 C-5 01", "  1 1 ~~~",
+    "  2 1 ... .. ... F04", "  4 1 ^^^", "}", "sequence 1 { 0 } speed 3"
+   ],
+   "events": [[0, 6174, 1, 1, 60, 0, 127, 0, false], [6174, 882, 1, 1, 60, 25, 127, 0, true], [7056, 3528, 1, 1, 61, -50, 127, 0, true]],
+   "losses": []
+  },
+  {
    "name": "arpeggio",
    "says": "a chord in one note is a curve",
    "text": [

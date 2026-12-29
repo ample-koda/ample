@@ -21,7 +21,7 @@
 
   Per user:  %LOCALAPPDATA%\Programs\AMPLE\<version>, junction ...\current, PATH of the user gets ...\current
   System:    %ProgramFiles%\AMPLE\<version>, junction ...\current, PATH of the machine gets ...\current (needs an elevated
-             PowerShell; this script never elevates itself and AMPLE is never run elevated by it). The SoundFont goes to
+             PowerShell; this script never elevates itself; with -System the installed program is started elevated for `verify` and `--version`). The SoundFont goes to
              %ProgramData%\AMPLE\packs, read-only for users, searched after each person's own folder.
   Testing:   AMPLE_RELEASE_BASE=<url or file:// url> reads <base>/ample-<version>.manifest.json and the zip from there;
              AMPLE_INSTALL_ROOT=<folder> installs there instead, and then the PATH is left alone (per-user only).
