@@ -139,7 +139,8 @@ fixed only from this release on.
 - The tracker editor on the web does not close over a change that could not be
   saved, and it goes on saving after a conflict. It tries again by itself, also
   when the connection comes back, and the browser asks before you close the page.
-- An import of a package holds after a power cut, and a package with a broken
+- An import of a package puts its files on the disk step by step, so that a power
+  cut should leave it whole, gone, or ready to finish. A package with a broken
   character in a name is called damaged instead of stopping AMPLE.
 - A file that you removed while a proposal of the assistant was accepted does not
   come back when that fails, and an import stops when a file of the project that

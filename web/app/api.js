@@ -87,7 +87,7 @@ export const api = {
   },
   /** A GET of its own, for a read that follows a change (also one made outside this tab): never the answer of a request that was already on its way. */
   fresh: (p) => call('GET', p),
-  put: (p, b) => change('PUT', p, b),
+  put: (p, b, signal) => change('PUT', p, b, signal),
   patch: (p, b) => change('PATCH', p, b),
   delete: (p) => change('DELETE', p),
   post: (p, b, signal) => change('POST', p, b ?? {}, signal),

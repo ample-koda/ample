@@ -49,8 +49,15 @@ function headReader(blob) {
 function objectOf(text, what) {
   let value;
   try { value = JSON.parse(text); } catch { throw damaged(`${what} cannot be read.`); }
-  if (value === null || typeof value !== 'object' || Array.isArray(value)) throw damaged(`${what} cannot be read.`);
+  if (value === null || typeof value !== 'object' || Array.isArray(value) || !isText(value)) throw damaged(`${what} cannot be read.`);
   return value;
+}
+
+/** Whether every name and text in it is whole: half of a surrogate pair is no character, and what writes it down makes another name of it (TxHeadJson refuses it too). */
+function isText(value) {
+  if (typeof value === 'string') return !/\p{Surrogate}/u.test(value);
+  if (value === null || typeof value !== 'object') return true;
+  return Array.isArray(value) ? value.every(isText) : Object.entries(value).every(([name, each]) => isText(name) && isText(each));
 }
 
 const wholeNumber = (value) => Number.isSafeInteger(value) && value >= 0;
@@ -97,7 +104,7 @@ export async function readPackage(blob, mostHeads = MAX_HEADS) {
     if (!fits) throw damaged(`"${path}" does not have the size that it says.`);
     heads.skip(bodyBytes);
     if (await heads.line() !== '#end') throw damaged(`"${path}" does not end where it should.`);
-    const info = head.info !== null && typeof head.info === 'object' ? head.info : {};
+    const info = head.info !== null && typeof head.info === 'object' && !Array.isArray(head.info) ? head.info : {};
     entries.push({
       path, role, size, info, originalPath: typeof head.originalPath === 'string' ? head.originalPath : '',
       async read() {

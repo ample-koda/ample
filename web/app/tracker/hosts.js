@@ -10,8 +10,19 @@ import { TrackerReading } from '../../lib/tracker-host/reading.mjs';
 import { documentOfBlock, documentOfFile, documentOfModule } from '../../lib/tracker-host/tracker-document.mjs';
 
 const SAVE_AFTER = 400, TRY_AGAIN_AFTER = 2000, TRY_AGAIN_AT_MOST = 60_000;
+/** How long an answer may take: a connection that hangs gives no error, and everything that waits for it would wait for ever. */
+const SAVE_TIME = 20_000, READ_TIME = 10_000;
 const clean = (v) => String(v ?? '').trim().replace(/^"(.*)"$/s, '$1');
 const stemOf = (path) => path.slice(path.lastIndexOf('/') + 1).replace(/\.[^.]+$/, '');
+
+/** Asks something and gives up after a time. `ask` gets what stops it; what was asked can still have been done. */
+async function within(ms, ask) {
+  const stop = new AbortController(), timer = setTimeout(() => stop.abort(new Error('the server did not answer in time')), ms);
+  try { return await ask(stop); } finally { clearTimeout(timer); }
+}
+
+/** Whether the same save can go well later without anybody doing something: no connection or a server that is busy, and not a sign-in, a right or a name that is refused. */
+const mayPass = (error) => !(error instanceof ApiError) || error.status === 0 || error.status >= 500 || [408, 423, 425, 429].includes(error.status);
 
 /** Whether a file is there. */
 async function exists(path) {
@@ -77,6 +88,10 @@ const shared = (reading) => ({
 export async function fileHost(path, say, node = null) {
   const reading = new TrackerReading(projectBytes), listeners = new Set(), before = [], after = [];
   let { text, version } = await api.get(`/api/file?path=${encodeURIComponent(path)}`), timer = 0, saving = Promise.resolve(true), saved = text, conflict = null, closed = false, wait = 0;
+  // one save at a time: `running` while there is one, `underWay` stops its request, `hurry` lets it begin again at once. `unsure` are the texts that were sent and got no answer: each
+  // of them can be in the file
+  let running = null, underWay = null, hurry = false, told = '', letGoOf = false;
+  const unsure = new Set();
   const tell = () => listeners.forEach((f) => f());
   const whichStays = async (theirs) => {
     const choice = await ask('The file was changed somewhere else', `${path} was written by another program or window while you were changing it here.`, [
@@ -90,37 +105,59 @@ export async function fileHost(path, say, node = null) {
   };
   // one question at a time; who comes while it is open waits for the same answer
   const settle = (theirs) => { conflict ??= whichStays(theirs).finally(() => { conflict = null; }).then((mine) => mine && save()); return conflict; };
-  const save = () => {
-    clearTimeout(timer);
-    timer = 0;
-    saving = saving.then(async () => {
+  const isOurs = (file) => file.text === text || unsure.has(file.text);
+  const holds = (file) => { ({ version } = file); saved = file.text; unsure.clear(); };
+  const tellOnce = (what) => { if (what !== told) say(what); told = what; };
+  const done = (ok) => { running = null; return ok; };
+  const write = async () => {
+    hurry = false;
+    for (;;) {
       try {
-        // a change that comes while this one is on its way is written after it, here: another save() would wait for the end of this one, and this one for it
-        while (text !== saved) {
+        // a change that comes while this one is on its way is written after it, here
+        while (text !== saved && !letGoOf) {
           const sent = text;
-          ({ version } = await api.put('/api/file', { path, text: sent, baseVersion: version }));
-          saved = sent;
+          unsure.add(sent);
+          const answer = await within(SAVE_TIME, (stop) => { underWay = stop; return api.put('/api/file', { path, text: sent, baseVersion: version }, stop.signal); });
+          holds({ text: sent, version: answer.version });
         }
         if (wait > 0) say(`${path} is saved.`);
         wait = 0;
-        return true;
+        told = '';
+        return done(true);
       } catch (error) {
+        underWay = null;
         let why = error;
         if (error instanceof ApiError && error.status === 409) {
-          // nothing may leave this catch: a queue that ends in an error never saves again
-          try { settle(await api.get(`/api/file?path=${encodeURIComponent(path)}`)).catch((e) => say(e.message)); return false; } catch (lost) { why = lost; }
+          // nothing may leave this catch: a save that ends in an error would be the last one
+          try {
+            const theirs = await within(READ_TIME, (stop) => api.get(`/api/file?path=${encodeURIComponent(path)}`, stop.signal));
+            if (isOurs(theirs)) { holds(theirs); continue; }   // an earlier save went well and its answer was lost: nobody has to choose
+            settle(theirs).catch((e) => say(e.message));
+            return done(false);
+          } catch (lost) { why = lost; }
         }
-        if (!closed) {   // tried again by itself, later each time; said once and not at every try
-          if (wait === 0) say(`${path} is not saved yet: ${why.message}. It is tried again by itself.`);
-          wait = Math.min(wait * 2 || TRY_AGAIN_AFTER, TRY_AGAIN_AT_MOST);
-          if (timer === 0) timer = setTimeout(save, wait);
+        if (closed || letGoOf) return done(false);
+        if (hurry) { hurry = false; continue; }
+        if (!mayPass(why)) {
+          tellOnce(`${path} is not saved: ${why.message}. What you changed is still here. Solve this first; the next change, or closing the tracker, saves it again.`);
+          return done(false);
         }
-        return false;
+        // tried again by itself, later each time; said once and not at every try
+        if (wait === 0) tellOnce(`${path} is not saved yet: ${why.message}. It is tried again by itself.`);
+        wait = Math.min(wait * 2 || TRY_AGAIN_AFTER, TRY_AGAIN_AT_MOST);
+        if (timer === 0) timer = setTimeout(save, wait);
+        return done(false);
       }
-    });
-    return saving;
+    }
   };
-  const put = (next) => { text = next; clearTimeout(timer); timer = setTimeout(save, SAVE_AFTER); tell(); };
+  // who asks while a save is under way gets that one: it writes the newest text before it ends
+  const save = () => {
+    clearTimeout(timer);
+    timer = 0;
+    running ??= saving = Promise.resolve().then(write);
+    return running;
+  };
+  const put = (next) => { text = next; letGoOf = false; clearTimeout(timer); timer = setTimeout(save, SAVE_AFTER); tell(); };
   const changed = async () => {   // another program wrote it: with nothing open here, that is simply the new text
     for (;;) {
       const queue = saving;
@@ -129,14 +166,20 @@ export async function fileHost(path, say, node = null) {
       const had = version, now = await api.get(`/api/file?path=${encodeURIComponent(path)}`).catch(() => null);
       if (conflict || closed || !now) return;
       if (saving !== queue || version !== had) continue;   // a save went on meanwhile: this answer can be from before it
-      if (now.version === version || now.text === text) { ({ version } = now); return; }
+      if (now.version === version || isOurs(now)) { holds(now); return; }
       reading.forget();
       if (text === saved) { ({ text, version } = now); saved = text; tell(); } else await settle(now);
       return;
     }
   };
-  const online = () => { if (text !== saved && !conflict) save(); };
-  // the page goes while a change is not in the file: the browser asks first, and meanwhile it is written
+  // the request that hangs belongs to the connection that was lost
+  const online = () => {
+    if (text === saved || conflict) return;
+    if (!running) { save(); return; }
+    hurry = true;
+    underWay?.abort(new Error('the connection came back'));
+  };
+  // the page goes while a change is not in the file: the browser asks first. The save that begins then is only a try: a browser does not wait for it when the page goes all the same
   const leaving = (event) => { if (text === saved) return; event.preventDefault(); if (!conflict) save(); };
   document.addEventListener('ample:files-changed', changed);
   window.addEventListener('online', online);
@@ -154,7 +197,7 @@ export async function fileHost(path, say, node = null) {
     /** Writes what is left and waits for the answer to a conflict; false when there still is a change that is not in the file. */
     leave: async () => { await save(); while (conflict) await conflict; return text === saved; },
     /** The person lets go of what could not be written. */
-    letGo: () => { saved = text; },
+    letGo: () => { letGoOf = true; saved = text; clearTimeout(timer); timer = 0; wait = 0; underWay?.abort(new Error('the change is let go')); },
     close: async () => {
       document.removeEventListener('ample:files-changed', changed);
       window.removeEventListener('online', online);

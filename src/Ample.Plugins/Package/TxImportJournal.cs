@@ -1,4 +1,3 @@
-using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Ample.Audio.Engine;
@@ -14,6 +13,13 @@ namespace Ample.Plugins.Package;
 /// fails, what moved goes back. Before each move its number goes into the <c>.moves</c> file, so that taking back knows which files are of the import, also when the folder
 /// of <c>.ample/tmp</c> is gone. When the program stops halfway, the journal stays, and the person chooses to finish the import or to take it back. Who works on an
 /// import holds its <c>.busy</c> file, which the system lets go when the program stops: an import that is still busy, here or in another program, is not offered.
+/// <para>
+/// A power cut can lose or keep any change of a name that was not flushed, in any order, so every step that a later one counts on is flushed (<see cref="TxDisk"/>):
+/// the files, the journal, the note of a move before the move, the new places, the record. The record is the moment that an import is complete. From there nothing goes back:
+/// a journal that is still there, or comes back, next to its record is only tidied up. Taking back goes the other way: the record goes first, then the files, and the journal
+/// goes when their absence is on the disk. A file system that cannot be asked to flush (<see cref="FolderFlushed.Unsupported"/>) keeps the order, and no promise. That a move of
+/// a file is never seen as neither the old nor the new name is taken from the file system.
+/// </para>
 /// </summary>
 internal sealed class TxImportJournal : IDisposable
 {
@@ -73,7 +79,7 @@ internal sealed class TxImportJournal : IDisposable
         // on the disk before the journal says that they are there: after a power cut a file has its name, and without this it can be empty
         foreach ((_, string file) in staged)
         {
-            AtomicFile.FlushToDisk(file);
+            TxDisk.FlushFile(file);
             AfterStep.Value?.Invoke("flushed " + Path.GetFileName(file));
         }
 
@@ -88,11 +94,11 @@ internal sealed class TxImportJournal : IDisposable
             ["record"] = record.DeepClone(),
             ["moves"] = true,   // the moves are written down; a journal of 0.3.2 and before does not have it
         };
-        PrivateFile.ReplaceText(root, JournalFile(root, id), journal.ToJsonString(Indented) + "\n");
+        TxDisk.Write(root, JournalFile(root, id), journal.ToJsonString(Indented) + "\n");
         stays = true;
-        FlushFolders(root, Path.GetDirectoryName(JournalFile(root, id))!);
         try
         {
+            FlushFolders(root, ImportsFolder(root));
             AfterStep.Value?.Invoke("journal");
             Move(root, journal, ct);
         }
@@ -124,7 +130,7 @@ internal sealed class TxImportJournal : IDisposable
     public static JsonArray Pending(string root)
     {
         JsonArray list = [];
-        string folder = Path.Combine(root, ProjectLayout.AmpleFolder, "imports");
+        string folder = ImportsFolder(root);
         if (!Directory.Exists(folder)) return list;
         foreach (string file in Directory.EnumerateFiles(folder, "*" + Ending).Order(StringComparer.Ordinal))
         {
@@ -133,6 +139,13 @@ internal sealed class TxImportJournal : IDisposable
             {
                 if (IsBusy(root, id)) continue;   // it did not stop: it is working at this moment
                 JsonObject journal = Read(root, id);
+                if (IsComplete(root, journal))
+                {
+                    using FileStream mine = Hold(root, id);
+                    Tidy(root, journal);
+                    continue;
+                }
+
                 list.Add(new JsonObject
                 {
                     ["id"] = id,
@@ -142,9 +155,9 @@ internal sealed class TxImportJournal : IDisposable
                     ["canFinish"] = CanFinish(root, journal),
                 });
             }
-            catch (AmpleException)
+            catch (Exception ex) when (ex is AmpleException or IOException or UnauthorizedAccessException)
             {
-                // a journal nobody can read has nothing to choose
+                // a journal nobody can read has nothing to choose, and what could not be tidied up now is there at the next look
             }
         }
 
@@ -161,6 +174,12 @@ internal sealed class TxImportJournal : IDisposable
         CheckId(id);
         using FileStream mine = Hold(root, id);
         JsonObject journal = Read(root, id);
+        if (IsComplete(root, journal))
+        {
+            Tidy(root, journal);
+            return new JsonObject { ["state"] = "completed", ["song"] = journal.Text("song") };
+        }
+
         if (!CanFinish(root, journal))
         {
             throw new AmpleException("AMP5446", "This import cannot be finished: a file of it is gone, or its place has another file now. Take it back and import the package again.");
@@ -181,6 +200,12 @@ internal sealed class TxImportJournal : IDisposable
         CheckId(id);
         using FileStream mine = Hold(root, id);
         JsonObject journal = Read(root, id);
+        if (IsComplete(root, journal))
+        {
+            Tidy(root, journal);
+            throw new AmpleException("AMP5446", "This import was already complete, so it is not taken back. Its files are in the project.");
+        }
+
         List<string> kept = [];
         if (!Undo(root, journal, kept)) throw new AmpleException("AMP5446", "A file of the import could not be removed; close what uses it and try again.");
         DropStage(root, id);
@@ -202,7 +227,7 @@ internal sealed class TxImportJournal : IDisposable
             AfterStep.Value?.Invoke("moving " + place);
             try
             {
-                File.Move(from, target, overwrite: false);
+                TxDisk.Move(from, target);
             }
             catch (IOException) when (Exists(target))
             {
@@ -212,37 +237,71 @@ internal sealed class TxImportJournal : IDisposable
             AfterStep.Value?.Invoke("moved " + place);
         }
 
-        // the journal goes only when the files are at their places on the disk, and the record too
-        FlushFolders(root, [.. folders]);
+        // the new places first, then the old one: after this the files are nowhere else
+        FlushFolders(root, [.. folders, StageFolder(root, id)]);
         AfterStep.Value?.Invoke("flushed folders");
         // security-ok: PrivateFile looks for links, and the name is checked to be in the folder of the imports
-        PrivateFile.ReplaceText(root, Path.Combine(root, RecordPlace(journal)), journal.Field("record")!.ToJsonString(Indented) + "\n");
-        FlushFolders(root, Path.GetDirectoryName(JournalFile(root, id))!);
+        TxDisk.Write(root, Path.Combine(root, RecordPlace(journal)), journal.Field("record")!.ToJsonString(Indented) + "\n");
+        FlushFolders(root, ImportsFolder(root));
         AfterStep.Value?.Invoke("record");
-        File.Delete(JournalFile(root, id));
-        File.Delete(MovesFile(root, id));
+        DropJournal(root, id);
+    }
+
+    // whether the record of this import is there: then every file reached its place, and what became of them since is the work of somebody else. A journal of 0.3.2 and before
+    // does not tell: that version took the files away before the record
+    private static bool IsComplete(string root, JsonObject journal)
+    {
+        string record = Path.Combine(root, RecordPlace(journal));
+        PrivateFile.Refuse(root, record);
+        if (journal.Field("moves") is null || !File.Exists(record)) return false;
+        try
+        {
+            return JsonNode.DeepEquals(StrictJson.Parse(File.ReadAllText(record)), journal.Field("record"));
+        }
+        catch (JsonException)
+        {
+            return false;
+        }
+    }
+
+    // the end of an import whose record is there. The program can have stopped before the record was flushed, so that is done again before the journal goes
+    private static void Tidy(string root, JsonObject journal)
+    {
+        FlushFolders(root, [.. journal.List("files").Select(f => StillThere(Full(root, Place(root, f)))), ImportsFolder(root)]);
+        DropJournal(root, journal.Need("id"));
+        DropStage(root, journal.Need("id"));
+    }
+
+    // nothing depends on this any more: what stays, or comes back after a power cut, is seen for what it is. Never a reason to undo an import that is complete
+    private static void DropJournal(string root, string id)
+    {
+        try
+        {
+            TxDisk.Delete(JournalFile(root, id));
+            TxDisk.FlushFolder(ImportsFolder(root));
+            AfterStep.Value?.Invoke("journal gone");
+            TxDisk.Delete(MovesFile(root, id));
+            AfterStep.Value?.Invoke("moves gone");
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // the next look at the imports does it again
+        }
     }
 
     // before the move: a stop between the two is seen by the file that is still in the stage
     private static void WriteMove(string root, string id, string name)
     {
         string file = MovesFile(root, id);
-        PrivateFile.Refuse(root, file);
         bool first = !File.Exists(file);
-        using (FileStream moves = new(file, FileMode.Append, FileAccess.Write, FileShare.Read))
-        {
-            moves.Write(Encoding.ASCII.GetBytes(name + "\n"));
-            moves.Flush(flushToDisk: true);
-        }
-
-        if (first) FlushFolders(root, Path.GetDirectoryName(file)!);
+        TxDisk.Append(root, file, name);
+        if (first) FlushFolders(root, ImportsFolder(root));
         AfterStep.Value?.Invoke("flushed move " + name);
     }
 
-    // the names in folders, and of the folders above them up to the project, on the disk (Windows keeps them itself: PhysicalFileSystem does nothing there)
+    // the names in folders, and of the folders above them up to the project, on the disk; an error when that fails
     private static void FlushFolders(string root, params string[] folders)
     {
-        PhysicalFileSystem disk = new();
         string top = Path.GetFullPath(root);
         HashSet<string> done = [];
         foreach (string folder in folders)
@@ -250,7 +309,7 @@ internal sealed class TxImportJournal : IDisposable
             string? at = Path.GetFullPath(folder);
             for (; at is not null && done.Add(at); at = Path.GetDirectoryName(at))
             {
-                disk.FlushDirectory(at);
+                TxDisk.FlushFolder(at);
                 if (at == top) break;
             }
         }
@@ -272,6 +331,15 @@ internal sealed class TxImportJournal : IDisposable
         string id = journal.Need("id");
         try
         {
+            // the record first: next to it an import is complete, and that is not true any more when the first file is gone
+            string record = Path.Combine(root, RecordPlace(journal));
+            if (File.Exists(record))
+            {
+                TxDisk.Delete(record);
+                FlushFolders(root, ImportsFolder(root));
+            }
+
+            AfterStep.Value?.Invoke("record gone");
             Func<string, bool> moved = Moved(root, journal);
             foreach (JsonNode? file in journal.List("files").Reverse())
             {
@@ -290,15 +358,16 @@ internal sealed class TxImportJournal : IDisposable
                     continue;
                 }
 
-                File.Delete(target);
+                TxDisk.Delete(target);
                 DropEmptyFolders(root, target);
+                AfterStep.Value?.Invoke("took back " + Place(root, file));
             }
 
-            string record = Path.Combine(root, RecordPlace(journal));
-            if (File.Exists(record)) File.Delete(record);
-            File.Delete(JournalFile(root, id));
-            File.Delete(MovesFile(root, id));
-            return true;
+            // every place, also of what was gone already: it can have gone in a try before this one that did not come to its flush
+            FlushFolders(root, [.. journal.List("files").Select(f => StillThere(Full(root, Place(root, f))))]);
+            AfterStep.Value?.Invoke("flushed back");
+            DropJournal(root, id);
+            return !File.Exists(JournalFile(root, id));
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
@@ -314,6 +383,14 @@ internal sealed class TxImportJournal : IDisposable
         {
             Directory.Delete(folder);
         }
+    }
+
+    // the folder of a place, or the one above it that is there
+    private static string StillThere(string target)
+    {
+        string folder = Path.GetDirectoryName(target)!;
+        while (!Directory.Exists(folder)) folder = Path.GetDirectoryName(folder)!;
+        return folder;
     }
 
     private static bool CanFinish(string root, JsonObject journal)
@@ -417,11 +494,13 @@ internal sealed class TxImportJournal : IDisposable
 
     private static string StageFolder(string root, string id) => Path.Combine(root, ProjectLayout.AmpleFolder, "tmp", "import-" + id);
 
-    private static string JournalFile(string root, string id) => Path.Combine(root, ProjectLayout.AmpleFolder, "imports", id + Ending);
+    private static string ImportsFolder(string root) => Path.Combine(root, ProjectLayout.AmpleFolder, "imports");
 
-    private static string MovesFile(string root, string id) => Path.Combine(root, ProjectLayout.AmpleFolder, "imports", id + ".moves");
+    private static string JournalFile(string root, string id) => Path.Combine(ImportsFolder(root), id + Ending);
 
-    private static string BusyFile(string root, string id) => Path.Combine(root, ProjectLayout.AmpleFolder, "imports", id + ".busy");
+    private static string MovesFile(string root, string id) => Path.Combine(ImportsFolder(root), id + ".moves");
+
+    private static string BusyFile(string root, string id) => Path.Combine(ImportsFolder(root), id + ".busy");
 
     private static void DropStage(string root, string id)
     {

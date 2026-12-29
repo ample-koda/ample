@@ -111,31 +111,56 @@ internal static class WpfThread
     /// Writes the stacks of every thread of this process to a file next to the tests, with the program that comes with the runtime. A check that hangs once in many runs is
     /// then looked into on what it did, and not on a guess (dotnet-dump analyze, clrstack -all). ui-tests.yml keeps the file.
     /// </summary>
+    /// <remarks>Only the stacks (--normal): the variables of the environment and the rest of the memory are not in it, as CI keeps the file where others can read it.</remarks>
+    /// <param name="maker">The program that makes it; createdump.exe of the runtime when it is not given.</param>
+    /// <param name="limit">The longest it may take; a minute when it is not given.</param>
     /// <returns>Where the file is, or why there is none.</returns>
-    internal static string Dump()
+    internal static string Dump(ProcessStartInfo? maker = null, TimeSpan? limit = null)
     {
+        TimeSpan most = limit ?? TimeSpan.FromMinutes(1);
         string program = Path.Combine(Path.GetDirectoryName(typeof(object).Assembly.Location)!, "createdump.exe");
         string file = Path.Combine(AppContext.BaseDirectory, FormattableString.Invariant($"stuck-{Environment.ProcessId}-{Environment.TickCount64}.dmp"));
-        if (!File.Exists(program)) return "No dump: the runtime has no createdump.exe.";
+        string part = file + ".part";   // it has its name when it is whole: half a dump is no dump
+        if (maker is null && !File.Exists(program)) return "No dump: the runtime has no createdump.exe.";
         try
         {
             // on Windows it takes no process id: it looks at the program that started it, and that is this one
-            ProcessStartInfo start = new(program) { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true };
-            foreach (string argument in new[] { "--normal", "--name", file }) start.ArgumentList.Add(argument);
-            using Process maker = Process.Start(start)!;
-            Task<string> output = maker.StandardOutput.ReadToEndAsync(), error = maker.StandardError.ReadToEndAsync();
-            if (!maker.WaitForExit(TimeSpan.FromMinutes(1)))
+            ProcessStartInfo start = maker ?? new(program);
+            (start.UseShellExecute, start.CreateNoWindow, start.RedirectStandardOutput, start.RedirectStandardError) = (false, true, true, true);
+            foreach (string argument in new[] { "--normal", "--name", part }) start.ArgumentList.Add(argument);
+            using Process work = Process.Start(start)!;
+            Task<string[]> said = Task.WhenAll(work.StandardOutput.ReadToEndAsync(), work.StandardError.ReadToEndAsync());
+            if (!work.WaitForExit(most))
             {
-                maker.Kill();
-                return "No dump: it was not ready in a minute.";
+                work.Kill(entireProcessTree: true);
+                work.WaitForExit(TimeSpan.FromSeconds(5));
+                return $"No dump: it was not ready in {most.TotalSeconds:0} seconds.";
             }
 
-            return File.Exists(file) ? $"The stacks of all threads: {file}" : $"No dump: createdump ended with {maker.ExitCode}. {output.Result} {error.Result}";
+            string words = said.Wait(TimeSpan.FromSeconds(5)) ? string.Join(' ', said.Result).Trim() : string.Empty;
+            if (work.ExitCode != 0 || !IsDump(part)) return $"No dump: createdump ended with {work.ExitCode}. {words}";
+            File.Move(part, file);
+            return $"The stacks of all threads: {file}";
         }
         catch (Exception ex) when (ex is IOException or System.ComponentModel.Win32Exception or InvalidOperationException)
         {
             return "No dump: " + ex.Message;
         }
+        finally
+        {
+            Ample.Audio.IO.AtomicFile.TryDelete(part);
+        }
+    }
+
+    // the head of a minidump is written last: MDMP, and the list of what is in it lies inside the file
+    private static bool IsDump(string file)
+    {
+        if (!File.Exists(file)) return false;
+        using BinaryReader head = new(File.OpenRead(file));
+        if (head.BaseStream.Length < 32 || head.ReadUInt32() != 0x504D444D) return false;
+        head.ReadUInt32();
+        uint streams = head.ReadUInt32(), at = head.ReadUInt32();
+        return streams > 0 && at + (12L * streams) <= head.BaseStream.Length;
     }
 
     /// <summary>

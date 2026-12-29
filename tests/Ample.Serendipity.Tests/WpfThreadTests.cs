@@ -72,10 +72,35 @@ public sealed class WpfThreadTests
             byte[] start = new byte[4];
             dump.ReadExactly(start);
             Assert.Equal("MDMP"u8.ToArray(), start);
+            byte[] all = File.ReadAllBytes(file);
+            string path = Environment.GetEnvironmentVariable("PATH")!;
+            Assert.True(path.Length > 20);
+            Assert.True(all.AsSpan().IndexOf(System.Text.Encoding.Unicode.GetBytes("=" + path)) < 0, "the environment of the process is in the file that CI keeps");
         }
         finally
         {
             File.Delete(file);
+        }
+    }
+
+    [Theory]
+    [InlineData("exit 3", "ended with 3")]
+    [InlineData("echo MDMP> \"%~3\"", "ended with 0")]          // half a file, and it says that all is well
+    [InlineData("for /l %%i in () do rem", "not ready in 2 seconds")]
+    public void A_dump_that_failed_or_is_not_whole_is_not_called_one(string command, string why)
+    {
+        string folder = Directory.CreateTempSubdirectory("ample-dump-").FullName, script = Path.Combine(folder, "maker.cmd");
+        try
+        {
+            File.WriteAllText(script, "@echo off\r\n" + command + "\r\n");
+            string said = WpfThread.Dump(new System.Diagnostics.ProcessStartInfo(script), TimeSpan.FromSeconds(2));
+            Assert.StartsWith("No dump: ", said, StringComparison.Ordinal);
+            Assert.Contains(why, said, StringComparison.Ordinal);
+            Assert.Empty(Directory.GetFiles(AppContext.BaseDirectory, "stuck-*.part"));
+        }
+        finally
+        {
+            Directory.Delete(folder, recursive: true);
         }
     }
 }

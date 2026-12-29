@@ -1,6 +1,5 @@
 using System.Security.Cryptography;
 using System.Text;
-using System.Text.Json;
 using System.Text.Json.Nodes;
 using Ample.Core.Abstractions;
 using Ample.Storage.Takes;
@@ -496,7 +495,8 @@ public sealed class TxPackage : IDisposable
             throw new AmpleException("AMP5421", "The package has no #manifest line.");
         }
 
-        package.Manifest = HeadObject(manifestLine[10..]) ?? throw new AmpleException("AMP5421", "The manifest of the package is not valid.");
+        TxHeadJson json = new();
+        package.Manifest = json.Read(manifestLine[10..]) ?? throw new AmpleException("AMP5421", "The manifest of the package is not valid.");
         List<TxEntry> entries = [];
         HashSet<string> paths = new(StringComparer.OrdinalIgnoreCase);
         bool song = false;
@@ -527,7 +527,7 @@ public sealed class TxPackage : IDisposable
                 throw new AmpleException("AMP5421", $"The entry heads of the package are longer than {maxHeads} bytes together: it is not a package AMPLE made.");
             }
 
-            TxEntry entry = HeadObject(line[7..]) is { } head ? ReadHead(head, position) : throw DamagedHead();
+            TxEntry entry = json.Read(line[7..]) is { } head ? ReadHead(head, position) : throw DamagedHead();
             if (!paths.Add(entry.Path))
             {
                 throw new AmpleException("AMP5421", $"The package holds {entry.Path} twice: it is damaged.");
@@ -568,29 +568,6 @@ public sealed class TxPackage : IDisposable
         if (size < 0 || size > body) return false;   // so nothing below can overflow
         if (entry.Encoding == "text") return body == 0 || (body > size && body - size <= size + 2);
         return body == ((size + 2) / 3 * 4) + ((size + AmpleTx.LineBytes - 1) / AmpleTx.LineBytes);
-    }
-
-    // the JSON object of a head line, or null: text that is no JSON, or JSON that is no object, is a damaged package and no error of the program (SA-14)
-    private static JsonObject? HeadObject(string text)
-    {
-        try
-        {
-            JsonObject? o = JsonNode.Parse(text) as JsonObject;
-            Read(o);
-            return o;
-        }
-        catch (Exception ex) when (ex is JsonException or ArgumentException or InvalidOperationException)
-        {
-            return null;
-        }
-    }
-
-    // reads every name and text once: a name that is there twice, or half of a surrogate pair (InvalidOperationException), is noticed here and not where it is used
-    private static void Read(JsonNode? node)
-    {
-        if (node is JsonObject o) foreach ((_, JsonNode? each) in o) Read(each);
-        else if (node is JsonArray a) foreach (JsonNode? each in a) Read(each);
-        else if (node is JsonValue v) _ = v.TryGetValue(out string? _);
     }
 
     private static AmpleException DamagedHead() =>

@@ -461,6 +461,102 @@ test('W-UI-55 a change that could not be saved is saved when the connection is b
   await becomesRow(file, 1, '4 C-4 01');
 });
 
+test('W-UI-55 a save that was written while its answer was lost is no conflict, and what came after it is saved too', async ({ page }) => {
+  const file = await startWith(page);
+  await record(page);
+  let written = 0;
+  await page.route('**/api/file', async (route) => {
+    if (route.request().method() !== 'PUT' || written > 0) return route.fallback();
+    await route.fetch();   // the server writes it
+    written++;
+    await at(page, 2, 4);
+    await keys(page, 'x');   // and there is another change before the answer is lost
+    return route.abort();
+  });
+  await at(page, 1, 4);
+  await keys(page, 'z');
+  await becomesRow(file, 2, '4 D-4 01');
+  await becomesRow(file, 1, '4 C-4 01');
+  await expect.poll(() => inView<boolean>(page, 'v => v.host.save()')).toBe(true);
+  await expect(page.getByRole('dialog', { name: 'The file was changed somewhere else' })).toHaveCount(0);
+});
+
+for (const by of ['after a time', 'when the connection is back']) {
+  test(`W-UI-55 a save that gets no answer is given up ${by}, and it is saved again`, async ({ page }) => {
+    const file = await startWith(page);
+    await record(page);
+    await page.clock.install();
+    let sent = 0;
+    await page.route('**/api/file', (route) => {
+      if (route.request().method() !== 'PUT' || sent++ > 0) return route.fallback();
+      return undefined;   // no answer and no error
+    });
+    await at(page, 1, 4);
+    await keys(page, 'z');
+    await page.clock.fastForward(1000);
+    await expect.poll(() => sent).toBe(1);
+    await at(page, 2, 4);
+    await keys(page, 'x');
+    await page.clock.fastForward(1000);
+    expect(sent).toBe(1);   // the second change waits for the first save and makes no line of saves behind it
+    if (by === 'after a time') {
+      await page.clock.fastForward(21_000);   // given up
+      await expect(page.getByText('is not saved yet: the server did not answer in time').first()).toBeVisible();
+      await page.clock.fastForward(3000);     // and tried again
+    }
+    if (by !== 'after a time') await page.evaluate(() => window.dispatchEvent(new Event('online')));
+    await becomesRow(file, 2, '4 D-4 01');
+    await becomesRow(file, 1, '4 C-4 01');
+    expect(sent).toBe(2);
+  });
+}
+
+test('W-UI-55 a save that is refused for good is not tried for ever, and the next change saves everything', async ({ page }) => {
+  const file = await startWith(page);
+  await record(page);
+  await page.clock.install();
+  let refused = 0;
+  await page.route('**/api/file', (route) => {
+    if (route.request().method() !== 'PUT') return route.fallback();
+    refused++;
+    return route.fulfill({ status: 403, json: { title: 'This project is only to look at.' } });
+  });
+  await at(page, 1, 4);
+  await keys(page, 'z');
+  await page.clock.fastForward(1000);
+  await expect(page.getByText('is not saved: This project is only to look at.').first()).toBeVisible();
+  for (let i = 0; i < 4; i++) await page.clock.fastForward(61_000);
+  expect(refused).toBe(1);
+  await page.unroute('**/api/file');
+  await at(page, 2, 4);
+  await keys(page, 'x');
+  await page.clock.fastForward(1000);
+  await becomesRow(file, 2, '4 D-4 01');
+  await becomesRow(file, 1, '4 C-4 01');
+});
+
+test('W-UI-55 nothing is saved any more when the editor is closed without saving', async ({ page }) => {
+  const file = await startWith(page), before = await fileText(file);
+  await record(page);
+  await page.clock.install();
+  let sent = 0;
+  await page.route('**/api/file', (route) => (route.request().method() === 'PUT' ? (sent++, route.abort()) : route.fallback()));
+  await at(page, 1, 4);
+  await keys(page, 'z');
+  await page.clock.fastForward(1000);
+  await page.locator('#tk-close').click();
+  await page.getByRole('dialog', { name: 'The tracker text is not saved' }).getByRole('button', { name: 'Close without saving' }).click();
+  await expect(editor(page)).toHaveCount(0);
+  await page.unroute('**/api/file');
+  const until = sent;
+  await page.route('**/api/file', (route) => { if (route.request().method() === 'PUT') sent++; return route.fallback(); });
+  await page.evaluate(() => window.dispatchEvent(new Event('online')));
+  await page.clock.fastForward(180_000);
+  expect(sent).toBe(until);
+  expect(await fileText(file)).toBe(before);
+  await expect(page.getByText('is saved.')).toHaveCount(0);
+});
+
 test('W-UI-55 the browser asks before a page goes with a change that is not saved, and not after it', async ({ page }) => {
   const file = await startWith(page);
   await record(page);

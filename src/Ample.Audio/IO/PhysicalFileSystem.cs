@@ -1,4 +1,3 @@
-using System.Runtime.InteropServices;
 using System.Text;
 using Ample.Core.Abstractions;
 
@@ -78,27 +77,7 @@ public sealed class PhysicalFileSystem : IFileSystem
             return;
         }
 
-        _ = FlushFolder(directory);   // best effort: a file system can refuse it
-    }
-
-    /// <summary>
-    /// Puts the names in a folder on the disk (Linux, macOS). With the system calls themselves: .NET refuses to open a folder ("access denied"), and that was taken for a file
-    /// system that cannot do it, so no folder was ever flushed.
-    /// </summary>
-    /// <param name="folder">The folder.</param>
-    /// <returns>Whether it was done.</returns>
-    internal static bool FlushFolder(string folder)
-    {
-        int open = Native.Open(Encoding.UTF8.GetBytes(folder + "\0"), OperatingSystem.IsMacOS() ? 0x1000000 : 0x80000);   // to read, and not for a child process
-        if (open < 0) return false;
-        try
-        {
-            return Native.Sync(open) == 0;
-        }
-        finally
-        {
-            _ = Native.Close(open);
-        }
+        _ = FolderFlush.Try(directory, out _);   // best effort: who needs to know that it was done uses FolderFlush.Need
     }
 
     /// <inheritdoc />
@@ -150,20 +129,5 @@ public sealed class PhysicalFileSystem : IFileSystem
     private sealed class HeldLock(FileStream stream) : IDisposable
     {
         public void Dispose() => stream.Dispose();
-    }
-
-    private static class Native
-    {
-        [DllImport("libc", EntryPoint = "open", SetLastError = true)]
-        [DefaultDllImportSearchPaths(DllImportSearchPath.SafeDirectories)]
-        internal static extern int Open(byte[] path, int flags);
-
-        [DllImport("libc", EntryPoint = "fsync", SetLastError = true)]
-        [DefaultDllImportSearchPaths(DllImportSearchPath.SafeDirectories)]
-        internal static extern int Sync(int file);
-
-        [DllImport("libc", EntryPoint = "close", SetLastError = true)]
-        [DefaultDllImportSearchPaths(DllImportSearchPath.SafeDirectories)]
-        internal static extern int Close(int file);
     }
 }

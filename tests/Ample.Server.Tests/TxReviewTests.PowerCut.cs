@@ -21,7 +21,7 @@ public sealed partial class TxReviewTests
                 "flushed move 00000", "moving data/a.txt", "moved data/a.txt",
                 "flushed move 00001", "moving data/sub/b.txt", "moved data/sub/b.txt",
                 "flushed move 00002", "moving in.amplet", "moved in.amplet",
-                "flushed folders", "record",
+                "flushed folders", "record", "journal gone", "moves gone",
             ],
             steps);
     }
