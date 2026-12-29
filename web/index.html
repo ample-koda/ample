@@ -41,9 +41,9 @@
 <header>
   <h1 id="brand" title="AMPLE: Assisted Music Programming Language Experience"><img src="assets/logo/ample-logo.svg" alt="AMPLE" width="92" height="28" decoding="async"></h1>
   <button id="btn-projects">Projects</button>
-  <span id="b-line" class="badge" title="The branch you are working on. Saving puts a new revision on it."></span>
+  <span id="b-line" class="badge" title="The branch you are working on. Saving puts a new checkpoint on it."></span>
   <span class="hgroup" role="group" aria-label="Save, checkpoint, undo and redo"><button id="btn-save" title="Save (Ctrl+S)" aria-label="Save"><span class="ico"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 3h11l3 3v15H5z"/><path d="M8 3v6h8V3"/><path d="M8 21v-7h8v7"/></svg></span><span class="lab"> Save</span></button><span id="b-dirty" class="badge peek" style="display:none" title="The working copy differs from the saved file. Save writes it to the file.">● changed</span><span id="save-ctl-top"></span>
-  <button id="btn-cp" title="Make a checkpoint: a named revision on the branch you work on, that you can come back to later. You choose whether unsaved drafts are saved first or only the saved files are taken.">Checkpoint...</button>
+  <button id="btn-cp" title="Make a checkpoint: a named state of the files of your branch, that you can come back to. You choose whether unsaved drafts are saved first or only the saved files are taken.">Checkpoint...</button>
   <button id="btn-undo" title="Undo (Ctrl+Z)" aria-label="Undo"><span class="ico"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 14 4 9l5-5"/><path d="M4 9h10a6 6 0 0 1 0 12h-3"/></svg></span><span class="lab"> Undo</span></button><button id="btn-redo" title="Redo (Ctrl+Shift+Z)" aria-label="Redo"><span class="ico"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 14 5-5-5-5"/><path d="M20 9H10a6 6 0 0 0 0 12h3"/></svg></span><span class="lab"> Redo</span></button></span>
   <span class="sp"></span>
   <button id="btn-build" class="primary" title="Build (Ctrl+B)">Build</button>
@@ -148,8 +148,8 @@
     <div class="bsec" id="b-hist">
       <div class="row"><button id="hist-project-tab" class="on" aria-pressed="true">Project history</button><button id="hist-edit-tab" aria-pressed="false">Edit history (undo / redo)</button></div>
       <div id="hist-project-view">
-      <div class="row"><span id="b-studio" class="badge studio" title="The main branch of the project (called studio) and the revision it points at."></span></div>
-      <p class="note">Double-click a revision to go there; right-click for more. Two pointers: <b>here</b> (ring) and <b>studio</b> (star). Tags are locked.</p>
+      <div class="row"><span id="b-studio" class="badge studio" title="The main branch of the project (called studio) and the checkpoint it points at."></span></div>
+      <p class="note">Double-click a checkpoint to go there; right-click for more. Two pointers: <b>here</b> (ring) and <b>studio</b> (star). Tags are locked.</p>
       <div class="row">
         <button id="btn-promote" class="primary"
           title="Make the branch you work on the main branch (studio). The old main branch stays in the history.">Make this the main branch...</button>
@@ -160,7 +160,17 @@
         <button id="h-cleanup">Clean up...</button>
         <span class="note" id="h-hint"></span>
       </div>
-      <div class="hgrid"><div id="history-graph-view"><div class="history-graph-scroll"><svg id="hist"></svg></div><h4 style="padding-left:0">branches</h4><div id="leaves"></div></div><div id="history-git-view" hidden></div><div id="history-splitter" role="separator" aria-label="Resize history and revision details" aria-orientation="vertical" aria-valuemin="25" aria-valuemax="75" aria-valuenow="50" tabindex="0"></div><div id="hdetail" class="hdetail"></div></div>
+      <div class="hgrid">
+        <div id="history-graph-view">
+          <div class="history-graph-scroll"><svg id="hist"></svg></div>
+          <h4 style="padding-left:0">branches</h4>
+          <div id="leaves"></div>
+        </div>
+        <div id="history-git-view" hidden></div>
+        <div id="history-splitter" role="separator" aria-label="Resize history and checkpoint details" aria-orientation="vertical"
+             aria-valuemin="25" aria-valuemax="75" aria-valuenow="50" tabindex="0"></div>
+        <div id="hdetail" class="hdetail"></div>
+      </div>
       </div>
       <div id="hist-edit-view" hidden><div class="row"><span class="note" id="edit-history-summary"></span><button id="edit-history-return" hidden>Return to current work</button><button id="edit-history-restore" class="primary" hidden>Restore this step</button></div><div id="edit-history-list" class="edit-history-list"></div><div id="edit-history-detail" class="hdetail"></div></div>
     </div>

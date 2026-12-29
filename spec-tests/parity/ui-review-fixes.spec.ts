@@ -48,7 +48,7 @@ test('graph revisions are keyboard reachable: Enter selects, the menu key opens 
   const g = page.locator('#hist g[data-node]').first();
   await expect(g).toHaveAttribute('tabindex', '0');
   await expect(g).toHaveAttribute('role', 'button');
-  await expect(g).toHaveAttribute('aria-label', /Revision/);
+  await expect(g).toHaveAttribute('aria-label', /Checkpoint/);
   await g.focus();
   await page.keyboard.press('Enter');
   await expect.poll(() => page.evaluate(() => document.activeElement?.hasAttribute('data-node'))).toBe(true);

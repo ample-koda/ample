@@ -73,6 +73,48 @@ public sealed class SideTabsTests
     });
 
     [Fact]
+    public void In_ample_metal_a_narrow_pane_keeps_every_name_whole_on_a_next_row() => WpfThread.Run(() =>
+    {
+        using InTheme _ = new(StudioTheme.Metal);
+        Check(rig =>
+        {
+            ILayoutElement pane = (ILayoutElement)Item(rig.Window, "explorer").Parent;   // in front in every layout
+            LayoutAnchorablePaneControl left = Settled(rig.Window, pane, Dock.Bottom);
+            WpfThread.PumpUntil(() => Drawn<UnderTabPanel>(left).Any(), 0);
+            ((LayoutAnchorablePane)pane).DockWidth = new GridLength(200);
+            WpfThread.PumpUntil(() => Math.Abs(left.ActualWidth - 200) < 2, 0);
+            rig.Window.UpdateLayout();
+            UnderTabPanel strip = Drawn<UnderTabPanel>(left).Single();
+            TabItem[] tabs = Tabs(left);
+            Assert.Contains("Source Control", tabs.Select(AutomationProperties.GetName));
+            foreach (TabItem tab in tabs)
+            {
+                TextBlock name = Drawn<TextBlock>(tab).Single();
+                double shown = name.ActualWidth;
+                name.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+                Assert.True(shown + 0.5 >= name.DesiredSize.Width, $"cut off: {name.Text}, {shown} of {name.DesiredSize.Width}");
+                Rect place = new(tab.TranslatePoint(default, strip), tab.RenderSize);
+                Assert.True(place.Left >= 0 && place.Right <= strip.ActualWidth + 0.5 && place.Bottom <= strip.ActualHeight + 0.5, $"{name.Text} {place}");
+            }
+
+            Assert.True(tabs.Select(t => t.TranslatePoint(default, strip).Y).Distinct().Count() > 1);
+        });
+    });
+
+    [Fact]
+    public void The_names_under_a_pane_go_to_a_next_row_when_the_width_is_used() => WpfThread.Run(() =>
+    {
+        UnderTabPanel strip = new();
+        for (int i = 0; i < 5; i++) strip.Children.Add(new Border { Width = 60, Height = 25 });
+        strip.Measure(new Size(150, 200));
+        Assert.Equal(new Size(120, 75), strip.DesiredSize);
+        strip.Arrange(new Rect(0, 0, 150, 75));
+        Assert.Equal([new Point(0, 0), new(60, 0), new(0, 25), new(60, 25), new(0, 50)], strip.Children.Cast<UIElement>().Select(c => c.TranslatePoint(default, strip)));
+        strip.Measure(new Size(600, 200));
+        Assert.Equal(new Size(300, 25), strip.DesiredSize);
+    });
+
+    [Fact]
     public void A_layout_saved_before_source_control_gets_it_right_after_the_solution_explorer() => Check(rig =>
     {
         MainWindow window = rig.Window;

@@ -196,6 +196,8 @@ fixed only from this release on.
   Studio reads it for source control.
 - The history says branch and checkpoint everywhere, and shows times in the time
   of your computer.
+- The names under a narrow panel in the look *AMPLE Metal* are not cut off: what
+  does not fit goes to a second row.
 
 ## 0.3.2 (24 December 2026)
 

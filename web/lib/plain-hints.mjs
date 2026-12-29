@@ -3,17 +3,18 @@
 // are here until that file takes them. web/lib/test/menu-texts.test.mjs checks that every row of those menus has one.
 export const PLAIN_HINTS = [
   // revisions and branches
-  ['Go to *', 'Makes this the open version of the song'], ['Fork from here and go', 'Starts a new branch at this revision and works on it'],
+  ['Go to *', 'Makes this the open version of the song'], ['Fork from here and go', 'Starts a new branch at this checkpoint and works on it'],
   ['Look only', 'Shows how the song was then; nothing changes'],
   ['Compare with here', 'Shows what is different from the version you have open'],
   ['Compare with current', 'Shows what is different from the version you have open'],
-  ['Fork a branch from here', 'Starts a new branch at this revision'],
-  ['New branch from tip', 'Starts a new branch at the last revision of this one'],
-  ['Tag', 'Gives this revision a name'],
-  ['Tag tip', 'Gives the last revision of this branch a name'],
+  ['Fork a branch from here', 'Starts a new branch at this checkpoint'],
+  ['New branch from tip', 'Starts a new branch at the last checkpoint of this one'],
+  ['Tag', 'Gives this checkpoint a name'],
+  ['Tag tip', 'Gives the last checkpoint of this branch a name'],
+  ['Make this the main branch', 'The main branch gets the files of this one; you see what changes first'],
   ['Show this branch laid out', 'Draws this branch on its own'],
-  ['Go to its tip', 'Opens the last revision of this branch'],
-  ['Go to tip', 'Opens the last revision of this branch'],
+  ['Go to its tip', 'Opens the last checkpoint of this branch'],
+  ['Go to tip', 'Opens the last checkpoint of this branch'],
   ['Unfold children', 'Shows the branches that start from this one'], ['Fold children', 'Hides the branches that start from this one'],
   ['Bring back', 'Puts a dropped branch back'], ['Drop', 'Puts this branch away; Bring back gets it again'],
   // tempo

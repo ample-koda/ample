@@ -80,17 +80,17 @@ public sealed class KodaMoreTests
     [Fact]
     public void A_revision_and_a_branch_are_said_with_the_sentence_of_the_web()
     {
-        Assert.Contains("The branch name is not a block of the song. To see what that revision changed use "
+        Assert.Contains("The branch name is not a block of the song. To see what that checkpoint changed use "
             + "ample_revision with id=${subject.id} (add path=<file> for a file's diff);", Web, StringComparison.Ordinal);
         Assert.Equal(
-            "The user points at one revision (a saved point) of the project history, AR-12 (id 3fa9c1), message \"Louder bass\", on the branch \"garage\", made 2026-12-28. "
-            + "The branch name is not a block of the song. To see what that revision changed use ample_revision with id=3fa9c1 (add path=<file> for a file's diff); "
+            "The user points at one checkpoint (a saved point) of the project history, AR-12 (id 3fa9c1), message \"Louder bass\", on the branch \"garage\", made 2026-12-28. "
+            + "The branch name is not a block of the song. To see what that checkpoint changed use ample_revision with id=3fa9c1 (add path=<file> for a file's diff); "
             + "ample_history is only the list of earlier AI requests.",
             KodaItems.Revision("3fa9c1", "Louder bass", "garage", "AR-12", "2026-12-28").Says);
         Assert.Contains("`The user is looking at the branch ${subject.name}${subject.current ? ' (the one they are on)' : ''}"
             + "${subject.studio ? ' (the main branch)' : ''}. ample_history can tell more about it.`", Web, StringComparison.Ordinal);
         Assert.Equal("The user is looking at the branch studio (the one they are on) (the main branch). ample_history can tell more about it.", KodaItems.Branch("studio", true, true).Says);
-        Assert.Equal(("the revision AR-12", "the revision 3fa9c1", "the branch x"),
+        Assert.Equal(("the checkpoint AR-12", "the checkpoint 3fa9c1", "the branch x"),
             (KodaItems.Revision("3fa9c1", "m", "b", "AR-12").Name, KodaItems.Revision("3fa9c1", "m", "b").Name, KodaItems.Branch("x").Name));
     }
 

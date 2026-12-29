@@ -14,7 +14,7 @@ const REASONS = {
   current: 'The current take of each block',
   input: 'Takes the current takes were made from',
   chosen: 'Chosen takes and variants',
-  baked: 'Baked or pinned takes (named in a song or a history revision)',
+  baked: 'Baked or pinned takes (named in a song or a checkpoint)',
   recent: 'Made in the last hour',
   kept: 'Kept by your "older takes to keep" option',
   final: 'Finals',

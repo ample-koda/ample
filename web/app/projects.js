@@ -430,7 +430,14 @@ async function backup(body) {
   const file = el('input', { id: 'ex-file', placeholder: 'file to write, for example D:\\song.ample' });
   const exNo = el('input', { id: 'ex-notakes', type: 'checkbox', style: 'width:auto' });
   body.append(el('div', { className: 'prop pm-row' }, [el('label', { textContent: 'archive file' }), file]), el('div', { className: 'row' }, [el('button', { id: 'ex-go', textContent: 'Export', onclick: async () => { if (!file.value.trim()) { toast('Choose a file.'); return; } try { const r = await api.post('/api/export', { file: file.value.trim(), includeTakes: !exNo.checked }); toast(`Exported ${r.files} files (${mib(r.bytes)}).`); } catch (e) { toast(`${e.code ? `${e.code}: ` : ''}${e.message}`); } } }), el('label', {}, [exNo, ' leave out the takes'])]));
-  body.append(el('h4', { textContent: 'Clean up', style: 'padding:0;margin:18px 0 4px' }), el('p', { className: 'note', textContent: 'Removes only what no active line and no tag can reach. The dry run shows how many revisions and how many bytes, and which dropped lines are first copied to .ample/history-archive (Bring back restores from there).' }), el('button', { id: 'cl-go', textContent: 'Clean up...', onclick: async () => { if (await dangerousAct('/api/acts/cleanup', {})) { toast('History cleaned up.'); await loadHistory(); } } }));
+  const cleanAbout = 'Removes only what no active branch and no tag can reach. The dry run shows how many checkpoints and how many bytes, '
+    + 'and which dropped branches are first copied to .ample/history-archive (Bring back restores from there).';
+  const clean = async () => { if (await dangerousAct('/api/acts/cleanup', {})) { toast('History cleaned up.'); await loadHistory(); } };
+  body.append(
+    el('h4', { textContent: 'Clean up', style: 'padding:0;margin:18px 0 4px' }),
+    el('p', { className: 'note', textContent: cleanAbout }),
+    el('button', { id: 'cl-go', textContent: 'Clean up...', onclick: clean }),
+  );
 }
 
 export function initProjects() {

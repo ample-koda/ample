@@ -229,9 +229,9 @@ public static class KodaItems
     /// <param name="reference">The name of its AMPLE Redux record, or empty.</param>
     /// <param name="at">When it was made, or empty.</param>
     public static KodaItem Revision(string id, string message, string branch, string reference = "", string at = "") =>
-        new("revision", "revision " + id, "the revision " + (reference.Length > 0 ? reference : id),
-            $"The user points at one revision (a saved point) of the project history{(reference.Length > 0 ? ", " + reference : string.Empty)} (id {id}), message \"{Clip(message, 200)}\", "
-            + $"on the branch \"{branch}\"{(at.Length > 0 ? ", made " + at : string.Empty)}. The branch name is not a block of the song. To see what that revision changed use "
+        new("revision", "checkpoint " + id, "the checkpoint " + (reference.Length > 0 ? reference : id),
+            $"The user points at one checkpoint (a saved point) of the project history{(reference.Length > 0 ? ", " + reference : string.Empty)} (id {id}), message \"{Clip(message, 200)}\", "
+            + $"on the branch \"{branch}\"{(at.Length > 0 ? ", made " + at : string.Empty)}. The branch name is not a block of the song. To see what that checkpoint changed use "
             + $"ample_revision with id={id} (add path=<file> for a file's diff); ample_history is only the list of earlier AI requests.")
         { Hint = $"\"{Clip(message, 200)}\"{(branch.Length > 0 ? ", on the branch " + branch : string.Empty)}{(at.Length > 0 ? ", made " + at : string.Empty)}." };
 

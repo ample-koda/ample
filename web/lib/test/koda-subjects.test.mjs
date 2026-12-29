@@ -4,7 +4,7 @@ import { arrangementSubject, barSubject, branchSubject, explainLocally, promptOf
 
 test('a revision, a branch, a bar and the arrangement are subjects with a name and a prompt', () => {
   const rev = revisionSubject({ id: 'abc123', message: 'Before AI change', line: 'garage', ref: 'AR-1597', at: '2026-10-22 20:00' });
-  assert.equal(subjectName(rev), 'the revision AR-1597');
+  assert.equal(subjectName(rev), 'the checkpoint AR-1597');
   assert.match(promptOf(rev, 'what changed here?', 'explain'), /AR-1597 \(id abc123\), message "Before AI change", on the branch "garage".*ample_revision with id=abc123/);
   const br = branchSubject({ name: 'garage', current: true });
   assert.equal(subjectName(br), 'the branch garage');
