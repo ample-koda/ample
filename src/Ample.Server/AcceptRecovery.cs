@@ -10,6 +10,14 @@ namespace Ample.Server;
 /// <param name="Included">True for a sound or picture that comes along, false for a text.</param>
 internal sealed record AcceptWrite(string Path, string? Before, string? After, bool Included);
 
+/// <summary>One move that an Accept makes, saved before it is made.</summary>
+/// <param name="Id">The proposed move.</param>
+/// <param name="From">Where the file or folder is.</param>
+/// <param name="To">Where it goes.</param>
+/// <param name="IsDir">Whether it is a folder.</param>
+/// <param name="Texts">The songs and modules whose references follow, by their path before the move.</param>
+internal sealed record AcceptMove(string Id, string From, string To, bool IsDir, AcceptWrite[] Texts);
+
 /// <summary>What is needed to undo an accepted proposal safely. Pure where possible, so it is tested without a server.</summary>
 internal static class AcceptRecovery
 {
