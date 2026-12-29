@@ -95,12 +95,14 @@ export async function fileHost(path, say, node = null) {
     clearTimeout(timer);
     timer = 0;
     saving = saving.then(async () => {
-      if (text === saved) return true;
-      const sent = text;
       try {
-        ({ version } = await api.put('/api/file', { path, text: sent, baseVersion: version }));
-        saved = sent;
-        return text === saved ? true : save();
+        // a change that comes while this one is on its way is written after it, here: another save() would wait for the end of this one, and this one for it
+        while (text !== saved) {
+          const sent = text;
+          ({ version } = await api.put('/api/file', { path, text: sent, baseVersion: version }));
+          saved = sent;
+        }
+        return true;
       } catch (error) {
         if (error instanceof ApiError && error.status === 409) { settle(await api.get(`/api/file?path=${encodeURIComponent(path)}`)).catch((e) => say(e.message)); return false; }
         say(`${path} is not saved yet: ${error.message}. It is tried again at the next change.`);

@@ -334,9 +334,14 @@ public sealed class LiveInstrumentsTests : IDisposable
             ILiveInstrument keys = live.ForSong(LiveTarget.Melody, Parse(text), Spec, project, "riff", 0)!;
             Assert.Equal("riff", live.SoundOf(LiveTarget.Melody));
             keys.NoteOn(1, 60, 100, Stopwatch.GetTimestamp());
-            Pull(device);
-            Pull(device);
-            Assert.True(output.Peak > 0);
+            // the thread of the synth makes the note and passes it on
+            Assert.True(SpinWait.SpinUntil(
+                () =>
+                {
+                    Pull(device);
+                    return output.Peak > 0;
+                },
+                TimeSpan.FromSeconds(20)));
         }
     }
 
