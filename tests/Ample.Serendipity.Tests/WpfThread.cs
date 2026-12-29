@@ -1,8 +1,11 @@
+using System.Collections.Concurrent;
 using System.Diagnostics;
+using System.Globalization;
 using System.IO;
 using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Runtime.ExceptionServices;
+using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Media;
 using System.Windows.Threading;
@@ -177,17 +180,93 @@ internal static class WpfThread
         while (clock.ElapsedMilliseconds < leastMs || !done())
         {
             if (clock.ElapsedMilliseconds > limitMs) throw new TimeoutException($"Not ready after {limitMs / 1000} s." + (what.Length > 0 ? " Waited for: " + what : string.Empty));
-            DispatcherFrame frame = new();
-            DispatcherTimer timer = new(DispatcherPriority.Normal) { Interval = TimeSpan.FromMilliseconds(50) };
-            timer.Tick += (_, _) =>
-            {
-                timer.Stop();
-                frame.Continue = false;
-            };
-            timer.Start();
-            Dispatcher.PushFrame(frame);
+            if (Tick(Math.Max(0, limitMs - clock.ElapsedMilliseconds)) is not { } dead) continue;
+            string stacks = Dump(), after = Tick(0) is null ? "A new timer ticks again." : "A new timer does not tick either.";
+            if (after.Contains("not", StringComparison.Ordinal)) stuck = "the timers of the dispatcher are dead";   // or every later check waits its whole limit
+            throw new TimeoutException($"The timer of the message loop did not tick in {clock.ElapsedMilliseconds / 1000} s. {dead} {after} Waited for: {what}. {stacks}");
         }
     }
+
+    /// <summary>
+    /// Runs the message loop until a timer of 50 ms ticked. Once in many runs on Windows it never did, while the loop went on, and a limit that is only looked at after the
+    /// tick did not help. So a timer of the thread pool asks too, after <paramref name="mostMs"/>. The loop then gets three more seconds, as one that was busy answers first
+    /// and ticks later.
+    /// </summary>
+    /// <param name="mostMs">How long the tick may take.</param>
+    /// <returns>Null when it ticked; otherwise how the dispatcher stood.</returns>
+    private static string? Tick(long mostMs)
+    {
+        const int grace = 3000;
+        Dispatcher ui = Dispatcher.CurrentDispatcher;
+        DispatcherFrame frame = new();
+        ConcurrentDictionary<string, int> names = new();
+        int posted = 0;
+        long asked = 0;   // when the loop answered first
+        bool ticked = false;
+        string? dead = null;
+        DispatcherTimer timer = new(DispatcherPriority.Normal) { Interval = TimeSpan.FromMilliseconds(50) };
+        timer.Tick += (_, _) =>
+        {
+            ticked = true;
+            timer.Stop();
+            frame.Continue = false;
+        };
+        void Count(object? sender, DispatcherHookEventArgs e)
+        {
+            Interlocked.Increment(ref posted);
+            if (Volatile.Read(ref asked) > 0) names.AddOrUpdate(NameOf(e.Operation), 1, (_, n) => n + 1);
+        }
+
+        void Ask()
+        {
+            if (ticked || dead is not null) return;
+            if (asked == 0) Volatile.Write(ref asked, Environment.TickCount64);
+            if (Environment.TickCount64 - asked < grace) return;
+            string most = string.Join(", ", names.OrderByDescending(n => n.Value).Take(5).Select(n => $"{n.Value} {n.Key}"));
+            dead = $"{TimersOf(ui, timer)} Posted to the loop: {posted}, in the last {grace / 1000} s: {most}.";   // before Stop, which changes it
+            frame.Continue = false;
+        }
+
+        ui.Hooks.OperationPosted += Count;
+        try
+        {
+            timer.Start();
+            using Timer outside = new(_ => ui.InvokeAsync(Ask, DispatcherPriority.Send), null, mostMs, 500);
+            Dispatcher.PushFrame(frame);
+        }
+        finally
+        {
+            timer.Stop();
+            ui.Hooks.OperationPosted -= Count;
+        }
+
+        return dead;
+    }
+
+    // WPF does not show these; a name that is gone reads as "?" and is no error
+    private static object? Hidden(object of, string name)
+    {
+        const BindingFlags any = BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic;
+        return of.GetType().GetField(name, any)?.GetValue(of) ?? of.GetType().GetProperty(name, any)?.GetValue(of);
+    }
+
+    private static string NameOf(DispatcherOperation operation) => Hidden(operation, "Name")?.ToString() ?? "?";
+
+    // what tells the causes apart: a WM_TIMER that waits behind posted messages, a timer that Windows does not have, or a tick that is due and not run
+    private static string TimersOf(Dispatcher ui, DispatcherTimer mine)
+    {
+        const uint timerWaits = 0x10, postWaits = 0x8;
+        uint waits = GetQueueStatus(timerWaits | postWaits) >> 16;
+        System.Collections.IList? timers = Hidden(ui, "_timers") as System.Collections.IList;
+        string due = Hidden(ui, "_dueTimeInTicks") is int at ? FormattableString.Invariant($"{at - Environment.TickCount} ms") : "?";
+        string tick = (Hidden(mine, "_operation") as DispatcherOperation)?.Priority.ToString() ?? "none";
+        return $"The dispatcher has {timers?.Count.ToString(CultureInfo.InvariantCulture) ?? "?"} timers, this one among them: {timers?.Contains(mine)}; "
+            + $"asked Windows for one: {Hidden(ui, "_isWin32TimerSet") ?? "?"}, due in {due}; the tick stands at {tick}. "
+            + $"In the queue: a timer message {(waits & timerWaits) != 0}, a posted one {(waits & postWaits) != 0}.";
+    }
+
+    [DllImport("user32.dll")]
+    private static extern uint GetQueueStatus(uint flags);
 
     /// <summary>On the shared thread: runs the message loop until the newest text of a song is checked; the message of a wait that ends without it says where the check stands.</summary>
     /// <param name="doc">The song.</param>

@@ -58,6 +58,47 @@ public sealed class WpfThreadTests
         });
     }
 
+    // once in many runs the timers of the dispatcher stopped while its loop went on, and the 389 checks after it fell too. What did it (TooltipTimerTests) is done here on purpose:
+    // the timer of the wait is late, and a timer starts that is as long as an int
+    [Fact]
+    public void A_wait_whose_timer_is_dead_ends_and_says_so_and_the_next_check_runs()
+    {
+        TimeoutException late = Assert.Throws<TimeoutException>(() => WpfThread.Run(() =>
+        {
+            DispatcherTimer longest = new() { Interval = TimeSpan.FromMilliseconds(int.MaxValue) };
+            _ = Dispatcher.CurrentDispatcher.BeginInvoke(DispatcherPriority.Send, () =>
+            {
+                long until = Environment.TickCount64 + 120;
+                SpinWait.SpinUntil(() => Environment.TickCount64 > until);
+                longest.Start();
+            });
+            try
+            {
+                WpfThread.PumpUntil(() => true, 100, 500, "a dead timer");
+            }
+            finally
+            {
+                longest.Stop();
+            }
+        }));
+        foreach (string file in Directory.GetFiles(AppContext.BaseDirectory, $"stuck-{Environment.ProcessId}-*.dmp").Where(late.Message.Contains)) File.Delete(file);
+        Assert.Contains("did not tick", late.Message, StringComparison.Ordinal);
+        Assert.Contains("A new timer ticks again.", late.Message, StringComparison.Ordinal);
+        Assert.Contains("a dead timer", late.Message, StringComparison.Ordinal);
+        Assert.True(late.Message.Contains("this one among them: True", StringComparison.Ordinal) && late.Message.Contains("the tick stands at Inactive", StringComparison.Ordinal), late.Message);
+        WpfThread.Run(() => WpfThread.PumpUntil(() => true, 100, 500));
+    }
+
+    // a loop that was busy past the limit has a timer that still ticks: that is a slow check and no dead timer
+    [Fact]
+    public void A_loop_that_was_busy_for_longer_than_the_limit_is_not_called_dead() => WpfThread.Run(() =>
+    {
+        using ManualResetEventSlim passed = new(false);
+        using Timer later = new(_ => passed.Set(), null, 1000, Timeout.Infinite);
+        _ = Dispatcher.CurrentDispatcher.BeginInvoke(DispatcherPriority.Send, () => passed.Wait());
+        WpfThread.PumpUntil(() => true, 100, 200);
+    });
+
     // what a check that never ends leaves behind: without it the cause of a hang that comes once in many runs stays a guess
     [Fact]
     public void The_stacks_of_all_threads_are_written_to_a_file()

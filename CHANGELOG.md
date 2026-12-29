@@ -159,6 +159,8 @@ fixed only from this release on.
 - The web Studio fits a phone again, with one row of buttons at the top.
 - The Windows Studio under Wine sounds when you play the keys, also with small
   buffers or exclusive mode chosen, which Wine does not have.
+- The meters of the Studio, and what it does by itself after a moment, could stop
+  while a tooltip was open, seen under Wine.
 - A control lane that is chosen in the arrangement stays chosen when the song
   changes.
 

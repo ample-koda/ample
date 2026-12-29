@@ -61,18 +61,19 @@ internal sealed class ForgetfulDisk
             IEnumerable<KeyValuePair<string, Item>> reached = left.Where(f => Above(f.Key).All(a => left.TryGetValue(a, out Item? at) && at.Folder));
             (string Path, bool Folder, byte[] Bytes)[] files =
                 [.. reached.OrderBy(f => f.Key, StringComparer.Ordinal).Select(f => (f.Key, f.Value.Folder, f.Value.Bytes))];
+            void WriteTo(string to)
+            {
+                foreach ((string path, bool folder, byte[] bytes) in files)
+                {
+                    if (folder) Directory.CreateDirectory(Path.Combine(to, path));
+                    else File.WriteAllBytes(Path.Combine(to, path), bytes);
+                }
+            }
+
             yield return (
                 string.Join('|', files.Select(f => f.Path + (f.Folder ? "/" : ":" + Convert.ToHexString(f.Bytes)))),
                 $"{chosen.Length} of {open.Count} changes ({string.Join(", ", chosen.Select(c => c.ToString()))})",
-                to =>
-                {
-                    foreach ((string path, bool folder, byte[] bytes) in files)
-                    {
-                        if (folder) Directory.CreateDirectory(Path.Combine(to, path));
-                        else File.WriteAllBytes(Path.Combine(to, path), bytes);
-                    }
-                }
-            );
+                WriteTo);
         }
     }
 
