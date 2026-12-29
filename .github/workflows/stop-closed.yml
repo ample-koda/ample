@@ -1,0 +1,30 @@
+name: Stop the runs of a closed pull request
+
+# A pull request that is merged or closed needs its runs no more. This job takes the place of a run in its concurrency group, which stops that run. The groups are those of
+# ci.yml and ui-tests.yml: a change of a group there is made here too.
+
+on:
+  pull_request:
+    types: [closed]
+
+permissions: {}
+
+jobs:
+  stop:
+    if: github.repository == 'ample-koda/ample'
+    name: Stop ${{ matrix.runs }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runs: Build and test
+            group: ci-${{ github.event.pull_request.number }}
+          - runs: UI tests
+            group: ui-tests-refs/pull/${{ github.event.pull_request.number }}/merge-run
+    concurrency:
+      group: ${{ matrix.group }}
+      cancel-in-progress: true
+    steps:
+      - run: echo "The runs of this pull request are stopped."
