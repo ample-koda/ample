@@ -88,7 +88,7 @@ public sealed class KeyboardTakeTests
             });
         }
 
-        Directory.Delete(folder, true);
+        TestFolders.DeleteWhenFree(folder);
     }
 
     [Fact]
@@ -138,7 +138,7 @@ public sealed class KeyboardTakeTests
             });
         }
 
-        Directory.Delete(folder, true);
+        TestFolders.DeleteWhenFree(folder);
     }
 
     private static IEnumerable<ButtonBase> Buttons(DependencyObject from)
@@ -191,7 +191,7 @@ public sealed class KeyboardTakeTests
             });
         }
 
-        Directory.Delete(folder, true);
+        TestFolders.DeleteWhenFree(folder);
     }
 
     [Fact]
@@ -254,7 +254,7 @@ public sealed class KeyboardTakeTests
             });
         }
 
-        Directory.Delete(folder, true);
+        TestFolders.DeleteWhenFree(folder);
     }
 
     [Fact]
@@ -298,7 +298,7 @@ public sealed class KeyboardTakeTests
             });
         }
 
-        Directory.Delete(folder, true);
+        TestFolders.DeleteWhenFree(folder);
     }
 
     [Fact]
@@ -334,7 +334,7 @@ public sealed class KeyboardTakeTests
             });
         }
 
-        Directory.Delete(folder, true);
+        TestFolders.DeleteWhenFree(folder);
     }
 
     [Fact]
@@ -364,6 +364,6 @@ public sealed class KeyboardTakeTests
             });
         }
 
-        Directory.Delete(folder, true);
+        TestFolders.DeleteWhenFree(folder);
     }
 }

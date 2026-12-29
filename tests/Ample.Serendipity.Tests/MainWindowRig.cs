@@ -39,6 +39,7 @@ internal sealed class MainWindowRig : IDisposable
             .Where(f => !f.IsInitOnly && !f.IsLiteral && typeof(Delegate).IsAssignableFrom(f.FieldType))
             .Select(f => (f, f.GetValue(null)))];
         string project = Path.Combine(folder, "project"), home = Path.Combine(folder, "home");
+        WpfThread.Step("make the project of the test");
         using (StudioSession made = Do(StudioSession.OpenAsync(project, global::Ample.Testing.RepoRoot.Folder)).WithSourceControl(home))
         {
             System.IO.File.WriteAllText(Path.Combine(project, "song.amplet"), One);
@@ -54,6 +55,7 @@ internal sealed class MainWindowRig : IDisposable
             if (!sourceControl) made.TurnOffSourceControl();
         }
 
+        WpfThread.Step("read the project before it opens");
         BeforeOpening = Contents();
         HistoryBefore = HistoryRows();
         Set("AMPLE_STUDIO_SETTINGS", Path.Combine(folder, "settings", "settings.json"));
@@ -63,8 +65,10 @@ internal sealed class MainWindowRig : IDisposable
         if (machineWas is Ample.Serendipity.MidiLive.WindowsMidiBackend) Ample.Serendipity.MidiLive.LiveMidi.Machine = new PortsFakes.Backend();   // no test asks this PC for its keyboards
         Ample.Serendipity.MidiLive.LiveMidi.OutputThreads = false;   // a test looks at once what was sent
         Startup.StartStage? stage = start?.Invoke(this);
+        WpfThread.Step("make the main window");
         Window = new MainWindow(stage) { ShowInTaskbar = false, ShowActivated = false };
         stage?.Hide(Window);
+        WpfThread.Step("show the main window");
         Window.Show();
         // a question nobody expects would keep the check waiting: it is closed, and the check fails with its name
         questions = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(500) };
@@ -97,6 +101,7 @@ internal sealed class MainWindowRig : IDisposable
         };
         questions.Start();
         if (start is not null) return;
+        WpfThread.Step("wait for the song");
         WpfThread.PumpUntil(() => Window.OpenDocuments().OfType<SongDocument>().Any(), 0);
     }
 
@@ -185,6 +190,7 @@ internal sealed class MainWindowRig : IDisposable
     {
         try
         {
+            WpfThread.Step("the check itself");
             body(this);
         }
         catch (Exception first)
@@ -231,6 +237,7 @@ internal sealed class MainWindowRig : IDisposable
     {
         try
         {
+            WpfThread.Step("close the main window");
             Window.LeaveLookOnly();
             foreach (IStudioDocument doc in Window.OpenDocuments()) doc.MarkSaved(doc.Text);   // no question about unsaved work
             Window.Takes.Stop();
@@ -239,6 +246,7 @@ internal sealed class MainWindowRig : IDisposable
         }
         finally
         {
+            WpfThread.Step("put back what the main window changed");
             questions.Stop();
             Ample.Serendipity.MidiLive.LiveMidi.Machine = machineWas;
             Ample.Serendipity.MidiLive.LiveMidi.OutputThreads = true;

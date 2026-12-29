@@ -581,7 +581,7 @@ public sealed class MappingTests
             });
         }
 
-        Directory.Delete(folder, true);
+        TestFolders.DeleteWhenFree(folder);
     }
 
     // encoder 2 of a Launchkey, learned for the cutoff of a filter whose panel is closed: it turns that, and the display hears what it became
@@ -623,7 +623,7 @@ public sealed class MappingTests
             });
         }
 
-        Directory.Delete(folder, true);
+        TestFolders.DeleteWhenFree(folder);
     }
 
     [Fact]
@@ -665,7 +665,7 @@ public sealed class MappingTests
             });
         }
 
-        Directory.Delete(folder, true);
+        TestFolders.DeleteWhenFree(folder);
     }
 
     private static LiveMidiMessage Note(int pitch, int velocity) => new("pads", velocity > 0 ? LiveMidiKind.NoteOn : LiveMidiKind.NoteOff, 1, pitch, velocity, 0);

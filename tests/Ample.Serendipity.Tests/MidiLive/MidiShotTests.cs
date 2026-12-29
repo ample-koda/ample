@@ -243,7 +243,7 @@ public sealed class MidiShotTests
             doc.Close();
         }
 
-        Directory.Delete(folder, true);
+        TestFolders.DeleteWhenFree(folder);
     }
 
 #if EXPERIMENTAL

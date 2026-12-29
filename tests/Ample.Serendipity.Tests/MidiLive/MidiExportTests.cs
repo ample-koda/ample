@@ -133,7 +133,7 @@ public sealed class MidiExportTests
             });
         }
 
-        Directory.Delete(folder, true);
+        TestFolders.DeleteWhenFree(folder);
     }
 
     [Fact]
@@ -173,6 +173,6 @@ public sealed class MidiExportTests
             Assert.True(session.FlushRedux(TimeSpan.FromSeconds(30)));   // the end of a session writes in the background: nothing may hold a file when the folder goes
         }
 
-        Directory.Delete(folder, true);
+        TestFolders.DeleteWhenFree(folder);
     }
 }
