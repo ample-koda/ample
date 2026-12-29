@@ -55,6 +55,12 @@ internal sealed record AssistantTaskSnapshot(
 
     /// <summary>What the Accept that was busy wrote or was going to write; empty in a record of an older version.</summary>
     public AcceptWrite[] Writing { get; init; } = [];
+
+    /// <summary>The moves of the proposal, with which of them are approved and made; empty in a record of an older version.</summary>
+    public AiMove[] Moves { get; init; } = [];
+
+    /// <summary>The moves that the Accept that was busy made or was going to make; empty in a record of an older version.</summary>
+    public AcceptMove[] Moving { get; init; } = [];
     public Dictionary<string, string> Settled { get; init; } = new(StringComparer.Ordinal);
 
     /// <summary>Set while Accept writes the files: a task that is read back with it set was interrupted half way, and the files are put back (issue 197).</summary>
@@ -289,6 +295,8 @@ internal sealed class AssistantSessionStore
             Written = new(task.Written, StringComparer.Ordinal),
             IncludedPaths = [.. task.IncludedPaths],
             Writing = [.. task.Writing],
+            Moves = task.MovesNow(),
+            Moving = [.. task.Moving],
             Settled = new(task.Settled, StringComparer.Ordinal),
             Applying = task.Applying,
             AcceptedChanges = [.. task.AcceptedChanges],

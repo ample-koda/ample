@@ -319,6 +319,13 @@ internal sealed class AiTask
         }
     }
 
+    /// <summary>The proposed moves as they are now: one can be added while the task is saved.</summary>
+    /// <returns>A copy of the list.</returns>
+    public AiMove[] MovesNow()
+    {
+        lock (Moves) return [.. Moves];
+    }
+
     public bool BrowserAllowedForTask { get; set; }
 
     public bool WebSearchAllowed { get; set; }
@@ -424,6 +431,9 @@ internal sealed class AiTask
 
     /// <summary>What the Accept that is busy now writes, saved before its first write; empty when no Accept is busy.</summary>
     public List<AcceptWrite> Writing { get; } = [];
+
+    /// <summary>The moves that the Accept that is busy now makes, each saved before it is made; empty when no Accept is busy.</summary>
+    public List<AcceptMove> Moving { get; } = [];
 
     /// <summary>The sounds and pictures of this proposal that are settled, by path with their SHA-256: they were accepted, and what the person does with them in the project is theirs.</summary>
     public Dictionary<string, string> Settled { get; } = new(StringComparer.Ordinal);
@@ -936,9 +946,21 @@ internal sealed partial class AiService(ProjectSession s) : IAsyncDisposable
                 continue;
             }
 
+            // saved before anything moves, so that a stop halfway can be taken back
+            List<AcceptWrite> follow = [];
+            foreach ((string path, string text) in plan.Texts.Where(t => t.Key != task.Request.Song))
+            {
+                follow.Add(new AcceptWrite(path, await TextNowAsync(path, ct).ConfigureAwait(false), AcceptRecovery.HashOfText(text), false));
+            }
+
+            task.Moving.Add(new AcceptMove(move.Id, move.From, move.To, move.IsDir, [.. follow]));
+            task.Applying = true;
+            sessionStore.SaveTask(task);
+            AcceptWrites?.Invoke("before the move of " + move.From);
             string parent = move.To.Contains('/', StringComparison.Ordinal) ? move.To[..move.To.LastIndexOf('/')] : string.Empty;
             if (parent.Length > 0 && !Directory.Exists(ProjectPath.Resolve(s.Fs, s.Root, parent))) await s.Bus.ExecuteAsync(new CreateFolderCommand(parent), ct).ConfigureAwait(false);
             await s.Bus.ExecuteAsync(new MoveProjectPathCommand(move.From, move.To, move.IsDir), ct).ConfigureAwait(false);
+            AcceptWrites?.Invoke("after the move of " + move.From);
             foreach ((string path, string text) in plan.Texts)
             {
                 if (path == task.Request.Song) { songText = text; continue; }
@@ -946,6 +968,7 @@ internal sealed partial class AiService(ProjectSession s) : IAsyncDisposable
                 await s.Bus.ExecuteAsync(new WriteFileCommand(target, text), ct).ConfigureAwait(false);
                 s.ForgetDoc(path);
                 s.ForgetDoc(target);
+                AcceptWrites?.Invoke("after the references in " + path);
             }
 
             move.Applied = true;
@@ -953,6 +976,55 @@ internal sealed partial class AiService(ProjectSession s) : IAsyncDisposable
         }
 
         return songText;
+    }
+
+    /// <summary>
+    /// Takes back the moves of an Accept that did not end, newest first, also one that was made for a part: the texts get what they had and the file goes back to its place. A text that
+    /// somebody worked in since keeps that work, and only its references go back.
+    /// </summary>
+    /// <param name="task">The task.</param>
+    /// <param name="write">Writes a text of the project.</param>
+    /// <param name="move">Moves a file or folder of the project.</param>
+    /// <returns>A task that ends when all moves were looked at.</returns>
+    private async Task TakeBackMovesAsync(AiTask task, Func<string, string, Task> write, Func<string, string, bool, Task> move)
+    {
+        foreach (AcceptMove made in Enumerable.Reverse(task.Moving).ToList())
+        {
+            AiMove? proposed = task.Moves.Find(m => m.Id == made.Id);
+            string from = ProjectPath.Resolve(s.Fs, s.Root, made.From), to = ProjectPath.Resolve(s.Fs, s.Root, made.To);
+            bool atFrom = File.Exists(from) || Directory.Exists(from), atTo = File.Exists(to) || Directory.Exists(to);
+            if (atFrom == atTo)
+            {
+                // the references go on pointing at the place where the file is
+                if (proposed is not null) proposed.Applied = atTo;
+                task.Add("warn", $"The move of {made.From} to {made.To} was not taken back: {(atTo ? "both places have a file now" : "neither place has the file now")}. Look which one is right.");
+                continue;
+            }
+
+            try
+            {
+                if (atTo) await move(made.To, made.From, made.IsDir).ConfigureAwait(false);
+                foreach (AcceptWrite text in made.Texts)
+                {
+                    string? now = await TextNowAsync(text.Path, CancellationToken.None).ConfigureAwait(false);
+                    if (now is null || now == text.Before) continue;
+                    string back = AcceptRecovery.HashOfText(now) == text.After
+                        ? text.Before!
+                        : ProjectRefactor.Plan([(ProjectRefactor.PathAfterMove(text.Path, made.From, made.To, made.IsDir), now)], made.To, made.From, made.IsDir).Texts.Values.FirstOrDefault(now);
+                    if (back != now) await write(text.Path, back).ConfigureAwait(false);
+                    s.ForgetDoc(text.Path);
+                    s.ForgetDoc(ProjectRefactor.PathAfterMove(text.Path, made.From, made.To, made.IsDir));
+                }
+
+                if (proposed is not null) proposed.Applied = false;
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                task.Add("warn", $"The move of {made.From} to {made.To} was not taken back in full: {ex.Message}");
+            }
+        }
+
+        task.Moving.Clear();
     }
 
     /// <summary>Puts the moves of an accepted proposal back (newest first), the references following again; the open song is restored from its text before the accept.</summary>
@@ -2167,6 +2239,8 @@ Answer in English, whatever language the question is in, unless the user asks fo
                     task.IncludedPaths.AddRange(saved.IncludedPaths ?? []);
                     task.Writing.AddRange(saved.Writing ?? []);
                     foreach ((string path, string hash) in saved.Settled ?? []) task.Settled[path] = hash;
+                    task.Moves.AddRange(saved.Moves ?? []);
+                    task.Moving.AddRange(saved.Moving ?? []);
                     task.Applying = saved.Applying;
                     task.SongBefore = saved.SongBefore;
                     if (saved.QueuedMessages is { Length: > 0 })
@@ -6023,7 +6097,6 @@ Answer in English, whatever language the question is in, unless the user asks fo
     {
         CheckStaged(task);
         List<AcceptWrite> done = [];
-        AiMove[] open = [.. task.Moves.Where(m => !m.Applied)];
         Dictionary<string, string> sources = new(StringComparer.Ordinal);   // the audio the person offered, by its place
         AiChange? songChange = changes.FirstOrDefault(c => c.Path == task.Request.Song && c.After is not null);
         string? songText = songChange?.After;
@@ -6083,7 +6156,10 @@ Answer in English, whatever language the question is in, unless the user asks fo
         }
         catch
         {
-            await UndoMovesAsync(task, open, CancellationToken.None).ConfigureAwait(false);
+            await TakeBackMovesAsync(
+                task,
+                async (path, text) => await s.Bus.ExecuteAsync(new WriteFileCommand(path, text), CancellationToken.None).ConfigureAwait(false),
+                async (from, to, folder) => await s.Bus.ExecuteAsync(new MoveProjectPathCommand(from, to, folder), CancellationToken.None).ConfigureAwait(false)).ConfigureAwait(false);
             foreach ((string path, string text) in TakeBackWrites(task, done)) await s.Bus.ExecuteAsync(new WriteFileCommand(path, text), CancellationToken.None).ConfigureAwait(false);
             task.Writing.Clear();
             task.Applying = false;   // everything is back as it was (or nothing was written): the proposal can be accepted again
@@ -6106,6 +6182,7 @@ Answer in English, whatever language the question is in, unless the user asks fo
 
         RecordWritten(task);
         task.Writing.Clear();
+        task.Moving.Clear();
         task.Applying = false;
         return (songText, songWritten);
 
@@ -6190,7 +6267,7 @@ Answer in English, whatever language the question is in, unless the user asks fo
     /// </summary>
     private void RecoverInterruptedAccept(AiTask task)
     {
-        if (task.Writing.Count == 0)
+        if (task.Writing.Count == 0 && task.Moving.Count == 0)
         {
             // the record of an older version has no hashes: the proposal says what its texts became, and what cannot be told stays
             task.Writing.AddRange(task.Undo.Select(u => new AcceptWrite(
@@ -6200,11 +6277,25 @@ Answer in English, whatever language the question is in, unless the user asks fo
             task.IncludedPaths.Clear();
         }
 
-        foreach ((string path, string text) in TakeBackWrites(task, task.Writing))
+        // the moves first: they came after the writes, and the writes are looked for at the places from before. Nothing in it comes back to this thread.
+        TakeBackMovesAsync(task, Write, Move).GetAwaiter().GetResult();
+        foreach ((string path, string text) in TakeBackWrites(task, task.Writing)) _ = Write(path, text);
+
+        Task Write(string path, string text)
         {
             string full = ProjectPath.Resolve(s.Fs, s.Root, path);
             Directory.CreateDirectory(Path.GetDirectoryName(full)!);
             File.WriteAllText(full, text, new UTF8Encoding(false));
+            return Task.CompletedTask;
+        }
+
+        Task Move(string from, string to, bool folder)
+        {
+            string source = ProjectPath.Resolve(s.Fs, s.Root, from), target = ProjectPath.Resolve(s.Fs, s.Root, to);
+            Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+            if (folder) s.Fs.MoveDirectory(source, target);
+            else s.Fs.Move(source, target, overwrite: false);
+            return Task.CompletedTask;
         }
 
         task.Writing.Clear();
