@@ -566,6 +566,24 @@ public static partial class NotePipeline
         public int End { get; } = end;
     }
 
+    /// <summary>
+    /// Where the comment of one line starts: the first # outside a string that is not the sharp of a note (G#5).
+    /// Every reader of a single line asks it here: a plain search for # also cut the code after a sharp.
+    /// </summary>
+    /// <param name="line">One line of a song.</param>
+    /// <returns>The index of the #, or -1 when the line has no comment.</returns>
+    public static int CommentStart(string line)
+    {
+        bool inString = false;
+        for (int k = 0; k < line.Length; k++)
+        {
+            if (line[k] == '"' && (k == 0 || line[k - 1] != '\\')) inString = !inString;
+            else if (!inString && line[k] == '#' && !(k > 0 && char.IsLetterOrDigit(line[k - 1]))) return k;
+        }
+
+        return -1;
+    }
+
     /// <summary>Replaces a comment (from a # to the end of the line) with spaces so that offsets stay the same.</summary>
     /// <param name="text">The expression text.</param>
     /// <returns>The text without comments.</returns>

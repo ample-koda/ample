@@ -301,17 +301,7 @@ public static partial class ComponentReader
         return depth;
     }
 
-    private static string StripComment(string line)
-    {
-        bool inString = false;
-        for (int k = 0; k < line.Length; k++)
-        {
-            if (line[k] == '"' && (k == 0 || line[k - 1] != '\\')) inString = !inString;
-            else if (!inString && line[k] == '#' && !(k > 0 && char.IsLetterOrDigit(line[k - 1]))) return line[..k];
-        }
-
-        return line;
-    }
+    private static string StripComment(string line) => NotePipeline.CommentStart(line) is >= 0 and int at ? line[..at] : line;
 
     /// <summary>Reads the attributes of an attribute line: <c>#[MinValue(1), MaxValue(16)]</c>.</summary>
     /// <param name="line">The text of the line.</param>
