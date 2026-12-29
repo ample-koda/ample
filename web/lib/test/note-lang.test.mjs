@@ -144,6 +144,13 @@ test('without the language server the browser still finds "re turn 3" and a name
   assert.equal(song.split('\n')[9].slice(unknown.range.start.character, unknown.range.end.character), 'nothingHere');
 });
 
+test('a word of a choice is known in a helper as the value of that argument', async () => {
+  const { helperDiagnostics, helperSourcesOf } = await import('../note-lang.mjs');
+  const said = (body) => { const song = `helper f(Notes x) -> Notes { x |> ${body} }\n`; return helperDiagnostics(song, helperTableFrom(helperSourcesOf(song))).filter((d) => d.code === 'AMP2082'); };
+  for (const word of ['nearest', 'up', 'down']) assert.deepEqual(said(`scale(E, major, snap=${word})`), []);
+  assert.equal(said('scale(E, major, snap=sideways)').length, 1);
+});
+
 // A recursing helper with nested expressions can run the real stack out before limits.stack-depth: that is the stack-depth error, never a thrown RangeError (the C# layer: AMP5712).
 const deepRecursion = (nesting, depth) => {
   let sum = 'rec(n, k + 1)';

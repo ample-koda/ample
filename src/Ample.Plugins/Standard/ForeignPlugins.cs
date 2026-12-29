@@ -324,7 +324,13 @@ public static partial class ForeignPlugins
                 + ".blocked in the scan folder to try again.");
         }
 
-        if (File.Exists(record)) return (File.ReadAllText(record), null);
+        if (File.Exists(record))
+        {
+            string kept = File.ReadAllText(record);
+            if (IsList(kept)) return (kept, null);
+            File.Delete(record);   // up to 0.3.2 the text that a plugin prints came before the list (Dexed, OB-Xf): it is scanned again
+        }
+
         if (!approved) return (null, "waiting for approval.");
         if (!scan) return (null, "not scanned yet.");
         (FileStream held, string now) = Hold(file);   // a scan loads the file: only the bytes that were approved
@@ -367,8 +373,22 @@ public static partial class ForeignPlugins
             return (null, "the scan failed: " + new string([.. errors.Result.Take(200).Select(c => char.IsControl(c) ? ' ' : c)]).Trim());
         }
 
+        if (!IsList(text)) return (null, "the scan gave no list of plugins.");
         File.WriteAllText(record, text);
         return (text, null);
+    }
+
+    private static bool IsList(string text)
+    {
+        try
+        {
+            using JsonDocument read = JsonDocument.Parse(text);
+            return read.RootElement.ValueKind == JsonValueKind.Array;
+        }
+        catch (JsonException)
+        {
+            return false;
+        }
     }
 
     private static string ReadLimited(StreamReader reader)

@@ -24,6 +24,7 @@ The eleven of 2026-12-27 (`bow-loop`, `high-notes`, `key-input`, `last-notes`, `
 `tone-level` and `width-control`) are the `-a3` songs, which say `takes 16` themselves, with `math exact` in the blocks that take the word. Recorded on linux-x64.
 
 `free-phase-exact` (2026-12-27) is made the same way from `free-phase-a3`; its row is the PCM that `ample-v0.3.2` gave the old song on linux-x64.
+`pulse-offset-exact` (2026-12-29) is made the same way from `pulse-offset-a3`.
 
 The songs read the sound files of the old songs (`files/hits.wav`, `files/tone-48k.wav`): the tool copies `spec-tests/old-songs/files` next to every song, so this folder holds no copy. `gm-exact` reads `pack:musescore-general` and `drums-level-exact` the CC0 pack `pack:free/big-rusty-drums/kit`: the machine needs these packs installed (`ample packs install`).
 

@@ -1231,6 +1231,18 @@ public static partial class Parser
                 ExtraLine(i, line, ref extra);
                 if (extra) continue;
 
+                if (OneLineBlock.Spread(line, spec) is { } spread)
+                {
+                    Add(i, "AMP1100", Severity.Error, "A block does not go on one line.", new Opts
+                    {
+                        Hint = "End the first line with \"{\", and write each setting and the closing \"}\" on a line of its own.",
+                        FixLabel = "Write it over several lines",
+                        FixNeedle = line,
+                        FixText = string.Join("\n", spread),
+                    });
+                    continue;
+                }
+
                 Add(i, "AMP1100", Severity.Error, "Unexpected text.", new Opts { Hint = "Expected a composition, features, lint or layout line, a comment, or a block header ending with \"{\"." });
             }
 

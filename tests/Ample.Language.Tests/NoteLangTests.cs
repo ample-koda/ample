@@ -371,6 +371,30 @@ public sealed class NoteLangTests
         Assert.Contains(Song("helper nobody(Int p) -> Int { return p }", "theme.notes").Diagnostics, d => d.Code == "AMP2086" && d.Severity == Severity.Info);
     }
 
+    // every choice of every operator: its words are known as the value of that argument, and nowhere else
+    [Fact]
+    public void A_word_of_a_choice_is_known_in_a_helper_too()
+    {
+        List<string> wrong = [];
+        int tried = 0;
+        foreach (NoteSignature of in NoteCatalog.Signatures.Values)
+        {
+            foreach (NoteParam choice in of.Params.Where(p => p.Options is { Count: > 0 }))
+            {
+                foreach (string word in choice.Options!.Where(w => w.All(char.IsLetter)))
+                {
+                    tried++;
+                    if (Song($"helper f(Notes x) -> Notes {{ x |> {of.Id}({choice.Name}={word}) }}").Diagnostics.Any(d => d.Code == "AMP2082")) wrong.Add($"{of.Id}({choice.Name}={word})");
+                }
+            }
+        }
+
+        Assert.True(tried > 3, $"{tried} words tried");
+        Assert.Empty(wrong);
+        Assert.Contains(Song("helper f(Notes x) -> Notes { x |> scale(E, major, snap=sideways) }").Diagnostics, d => d.Code == "AMP2082");
+        Assert.Contains(Song("helper f(Notes x) -> Notes { x |> transpose(sideways) }").Diagnostics, d => d.Code == "AMP2082");
+    }
+
     [Fact]
     public void A_call_of_a_helper_with_a_syntax_error_gives_one_error_not_two()
     {

@@ -8,7 +8,7 @@ import { compareAudioBuffers, envelopePath } from '../preview/analysis.js';
 import { delayTimingText } from '../../../lib/delay-timing.mjs';
 
 const ns = 'http://www.w3.org/2000/svg';
-const NOTE_VALUES = ['1/1', '1/2', '1/4', '1/8', '1/16', '1/32', '1/4t', '1/8t', '1/16t'];
+const NOTE_VALUES = ['1/1', '1/2', '1/4', '1/8', '1/16', '1/32', '1/2d', '1/4d', '1/8d', '1/16d', '1/4t', '1/8t', '1/16t'];
 // with step the echo changes at bar lines only, in a song whose tempo changes (delay.json)
 const SYNC_VALUES = ['off', ...NOTE_VALUES, ...NOTE_VALUES.map((note) => `${note} step`)];
 const value = (params, key, fallback) => { const parsed = Number.parseFloat(String(params[key] ?? '').replace(/[a-z %]/gi, '')); return Number.isFinite(parsed) ? parsed : fallback; };

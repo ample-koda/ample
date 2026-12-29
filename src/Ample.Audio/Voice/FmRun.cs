@@ -308,7 +308,10 @@ public static partial class FmOperators
                     }
 
                     now[o] = wave * envelope * Moved(levelLane[o], "level", op.Level, i) * gain * KeyGain(op, v.Note);
-                    double heard = Moved(outputLane[o], "output", op.Output, i) * now[o];
+                    double average = op.Centred && op.Wave == "pulse"
+                        ? Oscillators.PulseOffset(op.PulseWidth) * envelope * Moved(levelLane[o], "level", op.Level, i) * gain * KeyGain(op, v.Note)
+                        : 0;
+                    double heard = Moved(outputLane[o], "output", op.Output, i) * (now[o] - average);
                     if (op.Filter == "off" && hasDirect) direct += heard;
                     else if (op.Filter == "2" && hasSecond) second += heard;
                     else first += heard;

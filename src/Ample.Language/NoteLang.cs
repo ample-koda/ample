@@ -1282,6 +1282,12 @@ public static partial class NotePipeline
             Local? Find(string name) { for (int i = scopes.Count - 1; i >= 0; i--) if (scopes[i].TryGetValue(name, out Local? l)) return l; return null; }
             IEnumerable<string> VariableNames() => scopes.SelectMany(s => s.Keys).Concat(constants.Keys);
 
+            // snap=down: a word of the choice that this argument takes. A variable of that name comes first, as in the evaluation
+            bool IsChoice(CallNode c, Node argument) =>
+                argument is NamedNode { Value: WordNode w } named && Find(w.Text) is null && !helpers.ContainsKey(c.Name)
+                && NoteCatalog.Signatures.TryGetValue(c.Name, out NoteSignature? of)
+                && of.Params.FirstOrDefault(p => p.Name == named.Name)?.Options?.Contains(w.Text, StringComparer.Ordinal) == true;
+
             void Undefined(WordNode w, bool arithmetic)
             {
                 string? near = Nearest(w.Text, VariableNames().Concat(Vocabulary.Value));
@@ -1303,7 +1309,11 @@ public static partial class NotePipeline
                         holder.Used = true;
                         return;
                     case CallNode c:
-                        foreach (Node a in c.Args) Expr(a is NamedNode named ? named.Value : a);
+                        foreach (Node a in c.Args)
+                        {
+                            if (!IsChoice(c, a)) Expr(a is NamedNode named ? named.Value : a);
+                        }
+
                         return;
                     case BinaryNode { Op: "is" } isNode:
                         Expr(isNode.Left);

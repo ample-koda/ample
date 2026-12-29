@@ -4,7 +4,10 @@
 import { floatAll } from './float-all.mjs';
 import { hundredths } from './fixed-math.mjs';
 
-const CYCLES = { '1/1': 1, '1/2': 2, '1/4': 4, '1/8': 8, '1/16': 16, '1/32': 32, '1/4t': 6, '1/8t': 12, '1/16t': 24 };   // FilterLfoCycles
+/** Note values per whole note, a d after it dotted and a t a triplet (twin of AudioEffects.DelayCycles). */
+export const DELAY_CYCLES = {
+  '1/1': 1, '1/2': 2, '1/4': 4, '1/8': 8, '1/16': 16, '1/32': 32, '1/2d': 2 / 1.5, '1/4d': 4 / 1.5, '1/8d': 8 / 1.5, '1/16d': 16 / 1.5, '1/4t': 6, '1/8t': 12, '1/16t': 24,
+};
 const word = (value, fallback) => { const text = String(value ?? '').trim().replace(/^"|"$/g, '').trim(); return text === '' ? fallback : text; };
 const KNOWN = new Set(['enabled', 'sync', 'time', 'feedback', 'mix']);
 const roundEven = (x) => { const f = Math.floor(x), d = x - f; return d < 0.5 ? f : d > 0.5 ? f + 1 : (f % 2 === 0 ? f : f + 1); };
@@ -21,7 +24,7 @@ export function delayOnClock(params) {
     if (!KNOWN.has(name) || typeof value !== 'string' || value.includes('(')) return false;
   }
   const { note } = syncOf(params?.sync);
-  return note === 'off' || note === '' || CYCLES[note] !== undefined;
+  return note === 'off' || note === '' || DELAY_CYCLES[note] !== undefined;
 }
 
 /** The echo time of a note value on a clock, per frame (SyncedDelay). clock: from the bar where the block starts. */
@@ -83,7 +86,7 @@ export function applyDelayOnClock(audio, params, clock) {
   if (word(params.enabled, 'on') === 'off') return audio;
   const rate = audio.sampleRate, frames = audio.channels[0].length, float = floatAll();
   const feedback = Math.max(0, Math.min(9000, hundredths(word(params.feedback, '35'), 3500))), mix = Math.max(0, Math.min(10000, hundredths(word(params.mix, '30'), 3000)));
-  const { note, step } = syncOf(params.sync), cycles = CYCLES[note] ?? 0;
+  const { note, step } = syncOf(params.sync), cycles = DELAY_CYCLES[note] ?? 0;
   const follows = cycles > 0 ? new SyncedDelayTwin(clock, 4 / cycles, step, rate) : null;
   const fixedLength = Math.max(1, Math.trunc(Math.max(100, Math.min(200000, hundredths(word(params.time, '250 ms'), 25000))) * rate / 100000));
   const channels = audio.channels.map((source) => {

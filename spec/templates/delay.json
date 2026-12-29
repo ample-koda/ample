@@ -89,6 +89,10 @@
         "1/8",
         "1/16",
         "1/32",
+        "1/2d",
+        "1/4d",
+        "1/8d",
+        "1/16d",
         "1/4t",
         "1/8t",
         "1/16t",
@@ -98,11 +102,15 @@
         "1/8 step",
         "1/16 step",
         "1/32 step",
+        "1/2d step",
+        "1/4d step",
+        "1/8d step",
+        "1/16d step",
         "1/4t step",
         "1/8t step",
         "1/16t step"
       ],
-      "doc": "Locks the echo time to the tempo as a note value (1/8 is an eighth note, a t is a triplet). Off uses time. In a song whose tempo changes the echo follows it as a tape does; with step (1/8 step) it changes at bar lines only."
+      "doc": "Locks the echo time to the tempo as a note value (1/8 is an eighth note, a d is dotted, a t is a triplet). Off uses time. In a song whose tempo changes the echo follows it as a tape does; with step (1/8 step) it changes at bar lines only."
     },
     {
       "name": "feedback",

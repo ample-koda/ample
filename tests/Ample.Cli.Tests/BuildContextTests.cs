@@ -107,6 +107,41 @@ public sealed class BuildContextTests : IDisposable
         Assert.Contains("written.txt", ex.Message, StringComparison.Ordinal);
     }
 
+    // --cache t/cache for t/song.amplet: the build writes its takes there itself. Anything else in the folder, also beside the takes, is still found
+    [Fact]
+    public async Task A_cache_inside_the_folder_of_the_song_is_written_by_the_build_and_the_rest_is_still_checked()
+    {
+        string plain = Path.Combine(folder, "own-cache"), cache = Path.Combine(plain, "cache");
+        Directory.CreateDirectory(plain);
+        WriteWav(Path.Combine(plain, "a.wav"));
+        string song = Path.Combine(plain, "song.amplet");
+        File.WriteAllText(song, ImportSong.Replace("NAME", "a.wav", StringComparison.Ordinal));
+        foreach (int run in new[] { 1, 2 })
+        {
+            (int code, string text) = Run(["build", song, "--cache", cache, "--out", Path.Combine(plain, $"x{run}.wav"), .. SpecArgs]);
+            Assert.True(code == 0, text);
+        }
+
+        using BuildContext context = await BuildContext.OpenAsync(new ContextRequest(song, null, plain, false, [], [], null, null, cache, true), CancellationToken.None);
+        File.WriteAllText(Path.Combine(cache, ".ample", "take.txt"), "x");
+        context.VerifyUntouched();
+        File.WriteAllText(Path.Combine(cache, "written.txt"), "x");
+        Assert.Contains("written.txt", Assert.Throws<AmpleException>(context.VerifyUntouched).Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task The_folder_of_the_files_itself_is_no_cache()
+    {
+        string plain = Path.Combine(folder, "same");
+        Directory.CreateDirectory(plain);
+        string song = Path.Combine(plain, "song.amplet");
+        File.WriteAllText(song, ImportSong.Replace("NAME", "a.wav", StringComparison.Ordinal));
+        ContextRequest request = new(song, null, plain, false, [], [], null, null, Path.Combine(plain, "x", ".."), true);
+        AmpleException ex = await Assert.ThrowsAsync<AmpleException>(async () => await BuildContext.OpenAsync(request, CancellationToken.None));
+        Assert.Contains("--cache", ex.Message, StringComparison.Ordinal);
+        Assert.False(Directory.Exists(Path.Combine(plain, ".ample")));
+    }
+
     [Fact]
     public async Task A_change_in_a_folder_folder_during_the_build_is_found_afterwards()
     {

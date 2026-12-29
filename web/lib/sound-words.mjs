@@ -25,6 +25,9 @@ export const sfzKeyReading = (params, version) => {
   return word(params?.['sfz-keys']) === 'linuxsampler' ? 'linuxsampler' : 'control';
 };
 
+/** PulseOffset.Word: whether a pulse of a synth is heard without its offset (ample 4), so its notes begin and end without a thump. */
+export const pulseIsCentred = (params, version) => hasNewReading('pulse-offset', params, version);
+
 /**
  * FreePhase.Word: the bar a free LFO, oscillator or operator of a synth or a sampler counts from. 1 is the first bar of the song (ample 4); `origin`, the bar the block starts at, is the count
  * of ample 3 (free-phase ample-legacy-v0.3.2, or a song that says ample 3 without the word).

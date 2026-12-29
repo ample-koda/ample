@@ -196,6 +196,7 @@ internal sealed class BuildContext : IDisposable
         ReadFolders(r, files, folders, packs);
         string cache = r.Cache is not null ? Path.GetFullPath(r.Cache) : NewTemp("ample-cache-");
         if (r.Cache is null) StoreClaim = claims[^1];
+        else if (Path.GetRelativePath(SourceFolder, cache) == ".") throw new AmpleException("AMP5496", "--cache is the folder of the files itself. Give it a folder of its own.");
         ThrowAway = r.Cache is null;
         if (!File.Exists(Path.Combine(cache, ProjectLayout.AmpleFolder, ProjectLayout.ProjectFile)))
         {
@@ -401,13 +402,18 @@ internal sealed class BuildContext : IDisposable
 
     // ---- the stage ----
 
-    private static Dictionary<string, (long Length, long Ticks)> Fingerprint(string folder)
+    // the takes of --cache are written by the build itself: a cache in a folder of its own inside the folder of the files is left out, and nothing else of that folder
+    private Dictionary<string, (long Length, long Ticks)> Fingerprint(string folder)
     {
+        string own = ThrowAway ? string.Empty : Path.GetRelativePath(folder, Path.Combine(StateRoot, ProjectLayout.AmpleFolder)) + Path.DirectorySeparatorChar;
+        StringComparison letters = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
         Dictionary<string, (long, long)> all = new(StringComparer.Ordinal);
         foreach (string file in LinkWalk.Files(folder))
         {
+            string name = Path.GetRelativePath(folder, file);
+            if (own.Length > 0 && name.StartsWith(own, letters)) continue;
             FileInfo info = new(file);
-            all[Path.GetRelativePath(folder, file)] = (info.Length, info.LastWriteTimeUtc.Ticks);
+            all[name] = (info.Length, info.LastWriteTimeUtc.Ticks);
         }
 
         return all;

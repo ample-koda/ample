@@ -58,6 +58,9 @@ Open the block (double click, or **Open the tracker** in the block menu). The ed
 
 - **The first edit of a module** asks once and then writes the text and the samples as new files. The original stays where it is, and you can export it again byte for byte.
 - **Every edit changes the text**, a row at a time. So Ctrl+Z, the history and the source view work as for the rest of the song.
+- **Changes that are not saved yet are kept in the browser** (the Studio in the browser, a tracker file). When the page closed before they were saved, for example without a
+  connection, AMPLE asks the next time you open the file whether to put them back or throw them away. It also says when the file was changed since. With *Not now* they
+  stay for the next time. The copy is only in that browser; clearing its site data removes it.
 - **Notes** come from two rows of the keyboard (`Z S X D C...` and `Q 2 W 3 E...`), by the place of the key, or from a MIDI keyboard. *Record* must be on for a key to write.
   When you play along, a setting of the editor also writes the end of a note as you let go of the key.
 - **A value that a column does not take is refused** and the cell keeps what it had. The status line says why.

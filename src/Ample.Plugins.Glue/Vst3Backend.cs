@@ -100,6 +100,7 @@ internal sealed unsafe class Vst3Backend : IBackend
     private Transport transport;
     private readonly Dictionary<int, long> controllerIds = [];
     private nint midiMapping;
+    private nint ownConnection, otherConnection;   // the two halves as they know each other
     private bool mappingLooked;
     private readonly WaitingValues shown = new();   // what the thread that renders gives the plugin and an open window has to show: the main thread tells the controller
     private volatile bool windowShown;
@@ -411,14 +412,30 @@ internal sealed unsafe class Vst3Backend : IBackend
 
     public void Restart()
     {
+        OffAndOn();
+        startedLatency = Latency;
+        wantsRestart = false;
+    }
+
+    public bool ResetsOnMain => true;
+
+    // VST3 has no reset: switched off and on is how a host asks a plugin to forget its echoes. A latency it asked for meanwhile is still told at the next block.
+    // The old host started the plugin again, and stays as it was
+    public bool Reset()
+    {
+        if (old || !running) return false;
+        OffAndOn();
+        return true;
+    }
+
+    private void OffAndOn()
+    {
         nint* c = *(nint**)component;
         nint* p = *(nint**)processor;
         ((delegate* unmanaged[Cdecl]<nint, byte, int>)p[8])(processor, 0);
         ((delegate* unmanaged[Cdecl]<nint, byte, int>)c[11])(component, 0);
         ((delegate* unmanaged[Cdecl]<nint, byte, int>)c[11])(component, 1);
         ((delegate* unmanaged[Cdecl]<nint, byte, int>)p[8])(processor, 1);
-        startedLatency = Latency;
-        wantsRestart = false;
     }
 
     private int startedLatency;   // a plugin that says "another latency" and has the same one is left alone: a restart cuts its sound
@@ -886,13 +903,28 @@ internal sealed unsafe class Vst3Backend : IBackend
                 ((delegate* unmanaged[Cdecl]<nint, byte, int>)(*(nint**)component)[11])(component, 0);
             }
 
+            Disconnect();
             if (controller != 0 && controller != component) Call0(controller, 4, 0);
             Call0(component, 4, 0);
+            if (!old) LetGo();
         }
         finally
         {
             if (active == this) active = null;
         }
+    }
+
+    // a plugin frees itself when its last reference goes: ended but not released, Surge XT kept 32 MB at every start
+    private void LetGo()
+    {
+        foreach (nint one in new[] { ownConnection, otherConnection, midiMapping, controller, processor, component })
+        {
+            if (one != 0) ((delegate* unmanaged[Cdecl]<nint, uint>)(*(nint**)one)[2])(one);
+        }
+
+        foreach (nint room in (nint[])[.. inputChannels, .. outputChannels, .. keyChannels, inputTable, outputTable, keyTable]) Marshal.FreeHGlobal(room);
+        (inputChannels, outputChannels, keyChannels) = ([], [], []);
+        (inputTable, outputTable, keyTable) = (0, 0, 0);
     }
 
     private static byte[] Tuid(uint a, uint b, uint c, uint d) =>
@@ -1103,9 +1135,17 @@ internal sealed unsafe class Vst3Backend : IBackend
     {
         if (controller == 0 || controller == component) return;
         nint one = Query(component, IidConnection), other = Query(controller, IidConnection);
+        (ownConnection, otherConnection) = (one, other);
         if (one == 0 || other == 0) return;
         ((delegate* unmanaged[Cdecl]<nint, nint, int>)(*(nint**)one)[3])(one, other);
         ((delegate* unmanaged[Cdecl]<nint, nint, int>)(*(nint**)other)[3])(other, one);
+    }
+
+    private void Disconnect()
+    {
+        if (ownConnection == 0 || otherConnection == 0) return;
+        ((delegate* unmanaged[Cdecl]<nint, nint, int>)(*(nint**)ownConnection)[4])(ownConnection, otherConnection);
+        ((delegate* unmanaged[Cdecl]<nint, nint, int>)(*(nint**)otherConnection)[4])(otherConnection, ownConnection);
     }
 
     private void ReadParams()

@@ -247,7 +247,7 @@ public static partial class SynthPatchReader
 
     // the FM operators (op N) and their matrix (link N); null when the block writes neither
     private static FmSpec? ReadFm(
-        string block, IReadOnlyList<SectionNode> sections, IReadOnlyList<SectionSpec> specs, Dictionary<int, string> tables, Dictionary<int, string> samples)
+        string block, IReadOnlyList<SectionNode> sections, IReadOnlyList<SectionSpec> specs, Dictionary<int, string> tables, Dictionary<int, string> samples, bool centredPulse)
     {
         AmpleException Wrong(string message) => new("AMP5351", $"{block}: {message}");
         List<SectionNode> opNodes = [.. sections.Where(s => s.Kind == "op")], linkNodes = [.. sections.Where(s => s.Kind == "link")];
@@ -301,7 +301,7 @@ public static partial class SynthPatchReader
             ops[n - 1] = new FmOperator(
                 ratio, fixedHz, ReadPercent(r, "level"), r.Num("feedback"), env, output, r.Choice("filter"), wave, r.Num("pulse-width"), table,
                 r.Num("position") / 100, (int)r.Num("root"), r.Choice("quality"), r.Num("phase"), r.Choice("phase-mode"), (int)r.Num("key-break"),
-                r.Num("key-low"), r.Num("key-high"), r.Choice("key-low-curve"), r.Choice("key-high-curve"), drawn);
+                r.Num("key-low"), r.Num("key-high"), r.Choice("key-low-curve"), r.Choice("key-high-curve"), drawn, centredPulse);
         }
 
         List<FmLink> links = [];
@@ -357,10 +357,11 @@ public static partial class SynthPatchReader
     /// <param name="files">The wavetables and samples the patch names, for the caller to load.</param>
     /// <param name="allowFollow">Whether the source <c>follow</c> may be used (only when a sound is connected to the key input).</param>
     /// <param name="math">The maths of the block (#2515): the block's own (SampleMath.Of); there is no default (#2707).</param>
+    /// <param name="centredPulse">Whether a pulse is heard without its offset (<see cref="Ample.Language.PulseOffset"/>).</param>
     /// <returns>The patch.</returns>
     /// <exception cref="AmpleException">AMP5351 when a section or an option is not usable.</exception>
     public static SynthPatch Read(string block, IReadOnlyList<SectionNode> sections, IReadOnlyList<SectionSpec> specs, int rate, double gainDb, out Files files, Ample.Audio.Engine.SampleMath math,
-        bool allowFollow = false)
+        bool allowFollow = false, bool centredPulse = false)
     {
         ArgumentNullException.ThrowIfNull(sections);
         ArgumentNullException.ThrowIfNull(specs);
@@ -421,11 +422,11 @@ public static partial class SynthPatchReader
                 wave, r.Num("pulse-width"), (int)r.Num("octave"), r.Num("tune"), r.Num("fine"), r.Num("key-tracking"), r.Num("fixed"), r.Num("ratio"), r.Num("level"), r.Num("pan"),
                 r.Flag("invert"), r.Num("phase"), r.Choice("phase-mode"), Reference(r, "sync", i), Reference(r, "ring", i), r.Num("ring-mix"), Reference(r, "am", i), r.Num("am-depth"),
                 r.Choice("quality"), table, r.Num("position") / 100, (int)r.Num("root"), unison,
-                r.Num("right-phase"), r.Num("right-detune"), r.Num("right-random"), r.Choice("am-mode"), r.Flag("mute")));
+                r.Num("right-phase"), r.Num("right-detune"), r.Num("right-random"), r.Choice("am-mode"), r.Flag("mute"), centredPulse));
         }
 
         Dictionary<int, string> operatorTables = [], operatorSamples = [];
-        FmSpec? fm = ReadFm(block, sections, specs, operatorTables, operatorSamples);
+        FmSpec? fm = ReadFm(block, sections, specs, operatorTables, operatorSamples, centredPulse);
         if (oscs.Count == 0 && fm is null)
         {
             oscs.Add(new OscillatorSpec());

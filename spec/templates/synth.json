@@ -194,6 +194,18 @@
         "ample-legacy-v0.3.2"
       ],
       "doc": "A free LFO, oscillator or operator of the synth (retrigger free, phase-mode free). song: it runs on the clock of the song, so a clip that begins in bar 4 meets it a few bars on, and a range of the song has the phase of the whole (the default from ample 4). ample-legacy-v0.3.2: it counts from the first bar of the block, as in ample 3. A block without the line plays the reading of its song's version."
+    },
+    {
+      "name": "pulse-offset",
+      "group": "advanced",
+      "type": "text",
+      "default": "none",
+      "kind": "choice",
+      "options": [
+        "none",
+        "ample-legacy-v0.3.2"
+      ],
+      "doc": "A pulse of the synth (wave pulse) that is not 50 % wide. none: it lies around zero, so its notes begin and end without a low thump, and its peaks are up to 6 dB higher at the same loudness (the default from ample 4). ample-legacy-v0.3.2: it keeps its offset, as in ample 3. A block without the line plays the reading of its song's version."
     }
   ],
   "innerGraph": null,

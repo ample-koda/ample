@@ -385,6 +385,8 @@ The recovery corpus (`../../spec-tests/recovery/`) fixes the expected blocks and
   - `tone-level headroom` (`sequencer`): the built-in tones are 6 dB softer, so a note at velocity 127 stays below full scale.
   - `last-notes ring` (`master` with its `tail`): an instrument without a placement that plays to the end of the song sounds on with its release. A drum pattern, a sequence, a tracker and a placed block stop at their end.
   - `free-phase song` (`synth` and `sampler` with sections): a free LFO (`retrigger free`), oscillator or operator (`phase-mode free`) runs on the clock of the song, from bar 1, also with later tempos and meters, so a clip that begins in bar 4 meets it a few bars on and a range of the song has the phase of the whole. Ample 3 counted from the first bar of the block, so a clip in bar 4 sounded as one in bar 1.
+  - `pulse-offset none` (`synth` with sections): a pulse that is not 50 % wide lies around zero, also while its width moves, so a note begins and ends without a low
+    thump. Its peaks are up to 6 dB higher at the same loudness (4 dB at 22 %). In ample 3 the wave had an offset. `sync`, `ring`, `am` and FM read the plain wave in both.
   - `clap-render offline` (`plugin-instrument` and `plugin-effect` with a CLAP plugin): a build tells the plugin that it renders, so it may take the time for a better sound. Ample 3 told it nothing.
   - `sfz-keys control` (`sampler`, `drums`, `bass`, `piano`, `guitar` and `sequencer` with an `.sfz` file): `note_offset` and `octave_offset` in
     the `<control>` of the file move its keys, and hold until a later `<control>` writes another value, as in sfizz. With `sfz-keys linuxsampler` a

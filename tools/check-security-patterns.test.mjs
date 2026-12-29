@@ -380,6 +380,13 @@ test('the database of a project is opened through the one that looks at its sche
   assert.ok(!hit(id, '            using SqliteConnection c = HistoryPeek.OpenReadOnly(file);'));
 });
 
+test('the plugin program does not talk on the streams that a plugin prints on (finding 276)', () => {
+  const id = 'glue-on-shared-pipes';
+  assert.ok(hit(id, '        Console.Out.WriteLine(JsonSerializer.Serialize(found));'));
+  assert.ok(hit(id, '        Serve(format, open, Console.OpenStandardInput(), pipe);'));
+  assert.ok(!hit(id, '        OwnPipes.Line(output, JsonSerializer.Serialize(found));'));
+});
+
 test('a rule reads a long line of backslashes at once', () => {
   const line = String.raw`/^\s*[` + '\\\\'.repeat(40), began = performance.now();
   assert.ok(!hit('line-start-with-any-space', line));

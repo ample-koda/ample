@@ -302,7 +302,7 @@ public static partial class Oscillators
                     double[]? lanePosition = lanes?.Position[i], lanePhase = lanes?.Phase[i];
                     long lb = lanes?.Base ?? 0;
                     bool placeMoves = lanePan is not null || laneSpread is not null;
-                    bool split = osc.split, nectar = osc.nectar;
+                    bool split = osc.split, nectar = osc.nectar, centred = o.Centred && o.Wave == "pulse";
                     Wavetable? table = osc.table;
                     for (long f = G; f < target; f++)
                     {
@@ -413,9 +413,16 @@ public static partial class Oscillators
                         }
 
                         int w = (int)(outAt - osc.outBase);
+                        if (v == voiceCount / 2) osc.Centre[w] += value;
+                        if (centred)
+                        {
+                            double average = PulseOffset(laneWidth?[lo] ?? o.PulseWidth);
+                            value -= average;
+                            valueR -= average;
+                        }
+
                         osc.L[w] += value * osc.norm * sideNow * gainL;
                         osc.R[w] += valueR * osc.norm * sideNow * gainR;
-                        if (v == voiceCount / 2) osc.Centre[w] += value;
                     }
 
                     G = Math.Max(G, target);

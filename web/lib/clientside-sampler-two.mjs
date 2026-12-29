@@ -17,7 +17,7 @@ import { voiceVersion } from './drum-grid.mjs';
 export { splitAtBars };
 
 export const sampler2WorkingSetBytes = (frames) => frames * 2 * 8 * 3;
-const PARAMETERS = ['enabled', 'file', 'root', 'mode', 'gain', 'release', 'ties', 'free-phase', 'sfz-keys'];
+const PARAMETERS = ['enabled', 'file', 'root', 'mode', 'gain', 'release', 'ties', 'free-phase', 'sfz-keys', 'pulse-offset'];
 
 /** The parameters written directly in a block (not in a section): { file, root, ... } as written, without quotes. `names` are the words of the block, or null for all. */
 export function blockParameters(lines, header, version = songVersionOf(lines), names = PARAMETERS) {

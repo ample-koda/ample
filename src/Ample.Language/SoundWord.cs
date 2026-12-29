@@ -100,7 +100,7 @@ public static class SoundWords
 {
     /// <summary>Gets the words, in the order they came.</summary>
     public static IReadOnlyList<SoundWord> All { get; } = [DelayTime.Word, OpenLength.Word, NoteSteps.Word, KeyInput.Word, StepGrid.Word, WidthControl.Word, LongNotes.Word,
-        BowLoop.Word, HighNotes.Word, ToneLevel.Word, LastNotes.Word, FreePhase.Word, ClapRender.Word, SfzKeys.Word];
+        BowLoop.Word, HighNotes.Word, ToneLevel.Word, LastNotes.Word, FreePhase.Word, ClapRender.Word, SfzKeys.Word, PulseOffset.Word];
 
     /// <summary>Whether a line of a block is one of the words.</summary>
     /// <param name="type">The block type.</param>

@@ -24,11 +24,12 @@ namespace Ample.Audio.Voice;
 /// <param name="KeyLowCurve">exponential (the same dB every octave) or linear (the same step of amplitude every octave, the first one of that many dB).</param>
 /// <param name="KeyHighCurve">As <paramref name="KeyLowCurve"/>, above the break.</param>
 /// <param name="Drawn">One drawn cycle (-1..1) for a wavetable wave, instead of a table by name.</param>
+/// <param name="Centred">A pulse is heard without its offset (<see cref="Ample.Language.PulseOffset"/>); what it modulates reads the plain wave.</param>
 public sealed record FmOperator(
     double Ratio, double FixedHz, double Level, double Feedback, EnvelopeSpec Env, double Output, string Filter = "1", string Wave = "sine",
     double PulseWidth = 50, string Table = "basic", double TablePosition = 0, int RootNote = 60, string Quality = "normal", double Phase = 0,
     string PhaseMode = "reset", int KeyBreak = 60, double KeyLow = 0, double KeyHigh = 0, string KeyLowCurve = "exponential",
-    string KeyHighCurve = "exponential", double[]? Drawn = null);
+    string KeyHighCurve = "exponential", double[]? Drawn = null, bool Centred = false);
 
 /// <summary>One connection of the modulation matrix of the operators.</summary>
 /// <param name="From">The modulating operator (0-based).</param>

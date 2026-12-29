@@ -30,7 +30,9 @@ helper canonVoice(Notes source, Interval by, Duration delay = 2bars) -> Notes { 
 
 ## The bass line of the chorus.
 ## @deprecated use bass2 instead
-midi-clip bass at 1 for auto { ... }
+midi-clip bass at 1 for auto {
+  ...
+}
 ```
 
 | Tag | Meaning |

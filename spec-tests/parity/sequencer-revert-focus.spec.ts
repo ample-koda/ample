@@ -44,6 +44,31 @@ test('Revert in the Sequencer restores the original text after Play wrote the st
   await expect.poll(seqText).toBe(before);                             // and the file on disk is the original again
 });
 
+test('Revert in the Sequencer after Play does not write over a file that another window changed', async ({ page }) => {
+  const theirs = SEQ.replace('2:36:90', '2:40:90');
+  const revert = async () => {
+    await page.locator('#sq .savectl .savemore').click();
+    await menuItem(page, 'Revert changes').click();
+    await dialogButton(page, 'Revert').click();
+  };
+  await page.locator('#sq-add-channel').selectOption('notes');
+  await page.locator('#sq-play').click();
+  await expect.poll(seqText, { timeout: 60000 }).not.toBe(SEQ);
+  await page.locator('#sq-stop').click();
+  await api('/api/file', { method: 'PUT', body: { path: 'sequences/a.seq', text: theirs } });
+  await revert();
+  await expect(page.locator('#sq-conflict-theirs')).toBeVisible();
+  expect(await seqText()).toBe(theirs);
+  // the text of the other window is the saved one now: another Revert goes back to that
+  await page.locator('#sq-conflict-theirs').click();
+  await expect(page.locator('#sq-rack .sqchannel')).toHaveCount(2);
+  await page.locator('#sq-add-channel').selectOption('notes');
+  await expect(page.locator('#sq-rack .sqchannel')).toHaveCount(3);
+  await revert();
+  await expect(page.locator('#sq-rack .sqchannel')).toHaveCount(2);
+  expect(await seqText()).toBe(theirs);
+});
+
 test('a new drum channel says that it is silent and the other channels play', async ({ page }) => {
   await page.locator('#sq-add-channel').selectOption('drum');
   const mark = page.locator('#sq-rack .sqchannel').nth(2).getByRole('button', { name: 'no sample: silent' });

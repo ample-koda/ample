@@ -47,6 +47,7 @@ public sealed record UnisonSpec(int Voices = 1, double Detune = 0, string Curve 
 /// <param name="RightRandom">A seeded random phase offset of the right channel per note, up to this part of a cycle, 0..100 %.</param>
 /// <param name="AmMode">unipolar (gain 1 - d/2 + d/2 x modulator) or bipolar (gain 1 + d x modulator, the modulator turned over when its invert is on).</param>
 /// <param name="Mute">The oscillator is not heard; sync, ring and am still read it.</param>
+/// <param name="Centred">A pulse is heard without its offset (<see cref="Ample.Language.PulseOffset"/>); sync, ring and am still read the plain wave.</param>
 public sealed record OscillatorSpec(
     string Wave = "saw",
     double PulseWidth = 50,
@@ -75,7 +76,8 @@ public sealed record OscillatorSpec(
     double RightDetune = 0,
     double RightRandom = 0,
     string AmMode = "unipolar",
-    bool Mute = false)
+    bool Mute = false,
+    bool Centred = false)
 {
     /// <summary>The waves.</summary>
     public static readonly IReadOnlyList<string> Waves = ["sine", "triangle", "saw", "saw-down", "square", "pulse", "white", "pink", "brown", "wavetable", "sample"];
@@ -215,6 +217,11 @@ public static partial class Oscillators
         double frac = at - Math.Floor(at);
         return frame[i] + ((frame[(i + 1) % frame.Length] - frame[i]) * frac);
     }
+
+    /// <summary>The average of a pulse over a cycle: high for its width and low for the rest.</summary>
+    /// <param name="width">The width, 1..99 %.</param>
+    /// <returns>The average, -0.98..0.98.</returns>
+    internal static double PulseOffset(double width) => (2 * Math.Clamp(width, 1, 99) / 100) - 1;
 
     /// <summary>One sample of a periodic wave at a phase 0..1 with the phase step dt (for band limiting).</summary>
     internal static double Shape(string wave, double phase, double dt, Wavetable? table, bool bandLimit, double pulseWidth, double tablePosition)

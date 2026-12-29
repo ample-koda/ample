@@ -6,7 +6,7 @@ import { StableRng } from './stable-rng.mjs';
 import { envelopeLevel } from './voice-core.mjs';
 import { findModDestination, applyModDestination } from './voice-modmatrix.mjs';
 import { ringGain } from './clientside-ringmod.mjs';
-import { wave as shapeWave, unit, decimation, DECIMATION_PAD, wavetableFromSamples, namedWavetable, sampleSpeed } from './voice-oscillators.mjs';
+import { wave as shapeWave, pulseOffset, unit, decimation, DECIMATION_PAD, wavetableFromSamples, namedWavetable, sampleSpeed } from './voice-oscillators.mjs';
 import { requireMath } from './sample-math.mjs';
 
 export const MAX_OPERATORS = 8;
@@ -146,7 +146,8 @@ function addCore(fm, at, frames, sampleRate, oversample, target, options, M) {
         wave = shapeWave(waveOf[o], read - Math.floor(read), dt, table[o], op.quality !== 'draft', op.pulseWidth, op.tablePosition, M);
       }
       now[o] = wave * envelope * moved(levelLane[o], 'op', 'level', op.level, i, oversample, M) * gain * keyGain(op, v.note, M);
-      const heard = moved(outputLane[o], 'op', 'output', op.output, i, oversample, M) * now[o];
+      const average = op.centred && op.wave === 'pulse' ? pulseOffset(op.pulseWidth) * envelope * moved(levelLane[o], 'op', 'level', op.level, i, oversample, M) * gain * keyGain(op, v.note, M) : 0;
+      const heard = moved(outputLane[o], 'op', 'output', op.output, i, oversample, M) * (now[o] - average);
       if (op.filter === 'off' && directLeft) direct += heard;
       else if (op.filter === '2' && left2) second += heard;
       else first += heard;

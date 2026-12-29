@@ -347,6 +347,14 @@ export const RULES = [
     skip: /(^|\/)Takes\/TakeDatabase\.cs$/,
     use: 'TakeDatabase.Open / OpenReadOnly, or HistoryPeek.OpenReadOnly(file): they refuse a schema AMPLE did not write (SchemaGuard)',
   },
+  {
+    id: 'glue-on-shared-pipes',
+    // finding 276: a plugin prints on the standard streams of the program it is loaded in
+    pattern: /\bConsole\.(Out|Error|In|Write|WriteLine|Read|ReadLine|OpenStandard\w+)\b/,
+    only: /(^|\/)src\/Ample\.Plugins\.Glue\//,
+    skip: /(^|\/)OwnPipes\.cs$/,
+    use: 'the streams of OwnPipes: the plugin gets empty ones',
+  },
 ];
 
 function files() {

@@ -1,0 +1,35 @@
+composition "Old song pulse-offset a3" { ample 3  takes 16  tempo 120  master-seed 2515 }
+
+# A synth with a narrow pulse, one whose width moves, and an operator with a pulse (PulseOffset).
+
+midi-clip tune at 1 for 2 {
+  notes 1:0:1:64:100 1:2:1:71:100 2:0:2:76:100
+}
+
+synth lead {
+  math exact
+  osc 1 { wave pulse  pulse-width 22 % }
+  osc 2 { wave pulse  pulse-width 60 %  octave 1  level -9 dB }
+  lfo 1 { shape sine  rate 2 Hz }
+  mod 1 { from lfo1  to osc2.width  amount 30 % }
+  amp { attack 2 ms  sustain 80 %  release 40 ms }
+  from tune.notes -> notes
+}
+
+synth low {
+  math exact
+  op 1 { wave pulse  pulse-width 30 %  output 100 % }
+  op 2 { output 0 % }
+  link 1 { from 2  to 1  index 1 }
+  from tune.notes -> notes
+}
+
+mixer mix {
+  from lead.audio -> audio1
+  from low.audio -> audio2
+}
+
+master master {
+  tail off
+  from mix.audio -> audio
+}

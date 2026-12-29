@@ -22,3 +22,4 @@ The other songs are made from `ample-v0.2.2`, which reads `ample 1` and `ample 2
 
 The songs `long-time`, `open-length`, `note-steps`, `key-input`, `step-grid`, `width-control`, `long-notes`, `bow-loop`, `high-notes`, `tone-level`, `last-notes` and `free-phase` (`-a3`) each hold the step from ample 3 to 4 of the parameter they are named after (`SoundWords` in `src/Ample.Language`; `SoundWordTests` builds them too). Their rows are of `ample-v0.3.2`.
 `free-phase-a3` (a synth with a free LFO in a clip that begins in bar 4) has rows for linux-x64 and win-x64, rendered by `ample-v0.3.2` on 2026-12-27 (both give the same PCM).
+`pulse-offset-a3` (narrow pulses, one with a moving width, and an operator with a pulse) has rows for linux-x64 and win-x64, rendered by `ample-v0.3.2` on 2026-12-29.

@@ -99,7 +99,7 @@ Columns: Live / re-renders / needs build counts the parameters by how they move 
 | splitter | Mix | buffer | mix | 1 | 0 / 1 / 0 | - | - | no | yes | An edit of the decoded take; heard after a short re-render, live moves are planned. |
 | stretch | Effects | offline | effect | 4 | 0 / 4 / 0 | - | - | no | yes | Previews from a browser render when you stop moving; a live version is planned. |
 | strum | MIDI effects | midi | midi effect | 5 | 0 / 5 / 0 | - | - | no | no | Changes notes; you hear it through the instrument after it. |
-| synth | Instruments | offline | instrument | 13 | 0 / 13 / 0 | - | - | no | yes | A voice that plays from a browser render; live notes are planned. |
+| synth | Instruments | offline | instrument | 14 | 0 / 14 / 0 | - | - | no | yes | A voice that plays from a browser render; live notes are planned. |
 | talkbox | Effects | live | effect | 11 | 0 / 11 / 0 | none | not measured | yes | yes |  |
 | tape | Effects | live | effect | 12 | 11 / 0 / 1 | none | exact | yes | yes |  |
 | tracker | Advanced | offline | advanced | 33 | 0 / 0 / 33 | - | - | no | yes | A voice that plays from a browser render; live notes are planned. |
