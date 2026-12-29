@@ -13,5 +13,6 @@ const sentences = (code) => [...code.replace(/^\s*(\/\/|\/?\*).*$/gm, '').matchA
 test('no text of the web Studio says revision where it means a checkpoint', () => {
   const found = files.flatMap((f) => sentences(read(f)).filter((s) => /\brevisions?\b/i.test(s)).map((s) => `${f}: ${s.slice(0, 120)}`));
   assert.deepEqual(found, []);
-  assert.doesNotMatch(read('index.html').replace(/<!--[^]*?-->/g, ''), /\brevisions?\b/i);
+  const shown = read('index.html').split('<!--').map((part, i) => (i ? part.slice(part.indexOf('-->') + 3) : part)).join('');   // without the comments
+  assert.doesNotMatch(shown, /\brevisions?\b/i);
 });
