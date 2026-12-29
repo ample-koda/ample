@@ -46,6 +46,8 @@ public partial class MainWindow
             Compare = row => RunHistory(() => ShowChangeAsync(row)),
             Open = row => RunHistory(() => OpenChangedAsync(row)),
             Discard = row => RunHistory(() => DiscardChangesAsync(row)),
+            DiscardAll = () => RunHistory(DiscardAllChangesAsync),
+            UndoDiscardAll = () => RunHistory(UndoDiscardAllAsync),
             CopyPath = row => RunHistory(() =>
             {
                 Clipboard.SetText(row.Path);
@@ -106,6 +108,7 @@ public partial class MainWindow
     {
         changeReads.Next();   // a read that is still going belongs to what was before
         (diskChanges, changesProblem, sourceFacts) = (null, null, null);
+        KeepDiscarded([]);
         filesWatcher?.Dispose();
         filesWatcher = null;
         if (SourceOn && session is { } current) filesWatcher = new ProjectFilesWatcher(current.ProjectRoot, FilesMoved);
@@ -234,7 +237,9 @@ public partial class MainWindow
                 {
                     (diskChanges, changesProblem) = (read, problem);
                     ShowChanges();
+                    await ShowUndoDiscardAsync();
                     if (changeView is not null && changeShown is { } row && HistoryTab(changeView) is not null) await ReadChangeAsync(row);
+                    if (compareView is { ShowsNow: true } compare && HistoryTab(compare) is not null) await compare.RefreshAsync();
                 }
 
                 if (session is not { } now || !SourceOn) return;
@@ -330,14 +335,12 @@ public partial class MainWindow
         return menu;
     }
 
-    private async Task<bool> CheckpointFromPanelAsync(string message, bool tag)
+    private async Task<bool> CheckpointFromPanelAsync(string message, IReadOnlyList<string>? paths, bool tag)
     {
         try
         {
-            if (!await HistoryActs.CheckpointWithAsync(message)) return false;
-            if (!tag) return true;
-            await RefreshHistoryAsync();
-            if (historyModel?.HereId is { } here) await HistoryActs.TagAsync(here);
+            if (!await HistoryActs.CheckpointWithAsync(message, paths)) return false;
+            if (tag) await HistoryActs.TagHereAsync();
             return true;
         }
         catch (Exception ex) when (ex is AmpleException or IOException or UnauthorizedAccessException or InvalidOperationException or InvalidDataException or TimeoutException)
@@ -360,7 +363,7 @@ public partial class MainWindow
         if (session is null) return;
         changeView ??= new ChangeView();
         changeShown = row;
-        PlaceHistoryTab(changeView, "change", "Changes", "A changed file next to the newest revision");
+        PlaceHistoryTab(changeView, "change", "Changes", "A changed file next to the newest checkpoint");
         await ReadChangeAsync(row);
     }
 
@@ -403,7 +406,7 @@ public partial class MainWindow
         if (!ReferenceEquals(session, current)) return;
         if (saved is null)
         {
-            Say($"{name} is not in the newest revision, so there is nothing to go back to.");
+            Say($"{name} is not in the newest checkpoint, so there is nothing to go back to.");
             return;
         }
 
@@ -415,10 +418,10 @@ public partial class MainWindow
 
         bool removed = row.Kind == WorkingChangeKind.Deleted;
         string message = removed
-            ? $"Put {name} back as it is in the newest revision?"
-            : $"Put {name} back as it is in the newest revision? The changes since then go out of the file. Undo in the open file brings them back.";
+            ? $"Put {name} back as it is in the newest checkpoint?"
+            : $"Put {name} back as it is in the newest checkpoint?\nUndo in the open file brings your changes back.";
         int answer = ChoiceDialog.Ask(
-            this, "Discard changes", message, [removed ? "Put it back" : "Discard the changes", "Cancel"], ("The newest revision", saved), ("Now", removed ? string.Empty : now));
+            this, "Discard changes", message, [removed ? "Put it back" : "Discard the changes", "Cancel"], ("The newest checkpoint", saved), ("Now", removed ? string.Empty : now));
         if (answer != 0 || !ReferenceEquals(session, current)) return;
         string full = ProjectPathRules.Resolve(current.ProjectRoot, name);
         if (removed && !File.Exists(full))
@@ -431,14 +434,14 @@ public partial class MainWindow
         }
 
         if (await OpenFileAsync(full) is not { } doc || !ReferenceEquals(session, current)) return;
-        doc.RestoreText(saved, "Discarded the changes since the newest revision.");
+        doc.RestoreText(saved, "Discarded the changes since the newest checkpoint.");
         if (doc.Text != saved)
         {
             Say($"{name} could not be put back.", ToastKind.Error);
             return;
         }
 
-        if (await TrySaveCurrentAsync(doc)) Say($"{name} is as it was in the newest revision again (Undo brings your changes back).");
+        if (await TrySaveCurrentAsync(doc)) Say($"{name} is as it was in the newest checkpoint again (Undo brings your changes back).");
         ReadChangesSoon();
     }
 }

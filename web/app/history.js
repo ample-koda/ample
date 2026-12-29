@@ -226,22 +226,30 @@ export async function tagNode(id) {
   try { await api.post('/api/history/tag', { name: name.value.trim(), ref: id, reason: why.value.trim() }); await loadHistory(); toast(`Tagged ${name.value.trim()}.`); } catch (e) { toast(e.message); }
 }
 
-export async function promote() {
+// a branch becomes the main one: the one that is given, or the open one (on studio that is garage)
+export async function promote(branch) {
+  const current = model().h.current;
+  const from = typeof branch === 'string' ? branch : current === 'studio' ? 'garage' : current;
   let changes = [];
-  try { changes = await api.get('/api/history/promote-preview'); } catch (e) { toast(e.message); return; }
-  const body = changes.length ? changes.map((c) => `• ${c.path}: ${c.change}`).join('\n') : 'garage and studio hold the same files.';
-  const head = model().lines.find((line) => line.name === 'garage')?.head;
-  const text = `studio becomes what garage is now (garage at revision ${head ? shortId(head) : '?'}). The old studio stays in the history `
+  let lost = [];
+  try {
+    changes = await api.get(`/api/history/promote-preview?from=${encodeURIComponent(from)}`);
+    if (changes.length) lost = await api.get(`/api/history/promote-lost?from=${encodeURIComponent(from)}`);
+  } catch (e) { toast(e.message); return; }
+  const files = changes.length ? changes.map((c) => `• ${c.path}: ${c.change}`).join('\n') : `${from} and studio hold the same files.`;
+  const leaves = lost.length ? `\n\nOnly on studio, so it leaves the song (the checkpoints stay in the history):\n${lost.map((n) => `• ${n.message}`).join('\n')}` : '';
+  const head = model().lines.find((line) => line.name === from)?.head;
+  const text = `studio becomes what ${from} is now (${from} at checkpoint ${head ? shortId(head) : '?'}). The old studio stays in the history `
     + '(and can be tagged), and work on studio that is not saved yet is put there first. No merge.';
   const choices = [{ label: 'Cancel', value: false }, { label: 'Make main', value: true, primary: true }];
-  const ok = await ask('Make garage the main branch', `${text}\n\n${body}`, choices);
+  const ok = await ask(`Make ${from} the main branch`, `${text}\n\n${files}${leaves}`, choices);
   if (!ok) return;
   // studio is replaced: when it is the open branch, its unsaved work is dealt with first, as before a branch switch
-  if (model().h.current === 'studio' && !(await unsavedChoice())) return;
+  if (current === 'studio' && !(await unsavedChoice())) return;
   try {
-    await api.post('/api/history/promote', { expect: head });   // the revision that was shown is the one that is promoted
+    await api.post('/api/history/promote', { from, expect: head });   // the revision that was shown is the one that is promoted
     await afterChange();
-    toast('studio is now what garage was.');
+    toast(`studio is now what ${from} was.`);
   } catch (e) { toast(e.message); }
 }
 
@@ -625,7 +633,7 @@ export function appendHistoryStructure(box) {
       { label: 'Show this branch laid out', fn: () => openBranch(name) },
       { label: 'Go to its tip', fn: () => goToLine(name) },
       { label: 'Look only', fn: () => enterPeek(l.head) },
-      ...(name !== 'studio' && !l.archived ? [{ label: 'Drop…', fn: () => dropLine(name) }] : []),
+      ...(name !== 'studio' && !l.archived ? [{ label: 'Make this the main branch…', fn: () => promote(name) }, { label: 'Drop…', fn: () => dropLine(name) }] : []),
     ], { plan: 'plain' }); };
     box.append(r);
   };
@@ -653,7 +661,7 @@ export function initHistory() {
   $('#edit-history-return').onclick = () => leavePeek().then(renderEditHistory);
   $('#edit-history-restore').onclick = () => restoreEditPeek().then(() => { selectedEditStep = editHistory().current; renderEditHistory(); });
   $('#btn-cp').onclick = checkpoint;
-  $('#btn-promote').onclick = promote;
+  $('#btn-promote').onclick = () => promote();
   $('#btn-fork').onclick = () => { const m = model(); if (m) forkFrom(m.headOf('studio'), true); };
   $('#h-adv').onclick = () => { S.adv = !S.adv; renderHistory(); notify(); };
   $('#h-layout').onclick = () => { gitLayout = !gitLayout; localStorage.setItem('ample.history.layout', gitLayout ? 'git' : 'graph'); renderHistory(); };

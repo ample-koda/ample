@@ -59,6 +59,11 @@ public interface IHistoryDesk
     /// <param name="problem">Whether it is a problem.</param>
     void Say(string text, bool problem = false);
 
+    /// <summary>Says what was done, with a button that undoes it.</summary>
+    /// <param name="text">The text.</param>
+    /// <param name="undo">Undoes it.</param>
+    void SayWithUndo(string text, Func<Task> undo);
+
     /// <summary>Keeps the window busy until the result is disposed.</summary>
     /// <param name="text">What it is waiting for.</param>
     /// <returns>The scope.</returns>
@@ -98,9 +103,10 @@ public interface IHistoryDesk
     Task<IReadOnlyList<string>> ReloadAsync(string description);
 
     /// <summary>Asks what happens to unsaved work.</summary>
-    /// <param name="message">The question.</param>
+    /// <param name="items">The work.</param>
+    /// <param name="action">What happens to it.</param>
     /// <returns>The answer.</returns>
-    UnsavedAnswer AskUnsaved(string message);
+    UnsavedAnswer AskUnsaved(IReadOnlyList<UnsavedItem> items, string action);
 
     /// <summary>Asks what happens to a draft whose file changed.</summary>
     /// <param name="draft">The draft.</param>
@@ -122,17 +128,34 @@ public interface IHistoryDesk
     /// <returns>The branch, or null.</returns>
     string? AskBranch(IReadOnlyList<string> names);
 
-    /// <summary>Asks for the name of a new branch.</summary>
-    /// <param name="suggested">The name it starts with.</param>
+    /// <summary>Asks which branch becomes the main branch.</summary>
+    /// <param name="names">The branches.</param>
+    /// <returns>The branch, or null.</returns>
+    string? AskMainBranch(IReadOnlyList<string> names);
+
+    /// <summary>Asks whether all files go back to a checkpoint.</summary>
+    /// <param name="checkpoint">The message of the checkpoint.</param>
+    /// <param name="branch">The open branch, which gets the new checkpoint.</param>
+    /// <returns>True for yes.</returns>
+    bool AskRestore(string checkpoint, string branch);
+
+    /// <summary>Asks for another name for a branch.</summary>
+    /// <param name="name">Its name now.</param>
     /// <param name="taken">The names that exist.</param>
     /// <returns>The name, or null.</returns>
-    string? AskFork(string suggested, IReadOnlyList<string> taken);
+    string? AskRename(string name, IReadOnlyList<string> taken);
+
+    /// <summary>Asks for the name of a new branch.</summary>
+    /// <param name="checkpoint">The message of the checkpoint it starts at.</param>
+    /// <param name="taken">The names that exist.</param>
+    /// <returns>The name, or null.</returns>
+    string? AskFork(string checkpoint, IReadOnlyList<string> taken);
 
     /// <summary>Asks for the name of a tag and why.</summary>
-    /// <param name="revision">The revision as it is shown.</param>
+    /// <param name="checkpoint">The message of the checkpoint.</param>
     /// <param name="taken">The names that exist.</param>
     /// <returns>The name and the reason, or null.</returns>
-    (string Name, string Reason)? AskTag(string revision, IReadOnlyList<string> taken);
+    (string Name, string Reason)? AskTag(string checkpoint, IReadOnlyList<string> taken);
 
     /// <summary>Asks where a tag goes.</summary>
     /// <param name="tag">The tag.</param>
@@ -140,7 +163,7 @@ public interface IHistoryDesk
     /// <returns>A branch, tag or revision, or null.</returns>
     string? AskTagTarget(HistoryTag tag, HistorySnapshot history);
 
-    /// <summary>Shows what garage would change in studio and asks to go on.</summary>
+    /// <summary>Shows what a branch would change in studio and asks to go on.</summary>
     /// <param name="preview">The preview.</param>
     /// <returns>True for yes.</returns>
     bool AskPromote(PromotePreview preview);
@@ -197,7 +220,7 @@ public sealed class HistoryFlows(IHistoryStore store, IHistoryDesk desk) : IHist
     });
 
     /// <inheritdoc/>
-    public async Task<bool> CheckpointWithAsync(string message)
+    public async Task<bool> CheckpointWithAsync(string message, IReadOnlyList<string>? paths = null)
     {
         string name = (message ?? string.Empty).Trim();
         if (name.Length == 0) return false;
@@ -206,8 +229,9 @@ public sealed class HistoryFlows(IHistoryStore store, IHistoryDesk desk) : IHist
         {
             // every draft that needs a decision gets it before one file is written: a cancel then changes nothing
             if (await DecideDraftsAsync() is not { } drafts || !await SaveEverythingAsync(drafts, "No checkpoint was made.")) return;
-            made = await store.CheckpointAsync(name);
-            desk.Say(made ? "Checkpoint taken." : "Nothing changed since the last checkpoint, so no new revision was made.");
+            made = paths is null ? await store.CheckpointAsync(name) : await store.CheckpointAsync(name, paths);
+            desk.Say(made && paths is not null ? $"Checkpoint of {(paths.Count == 1 ? "1 file" : FormattableString.Invariant($"{paths.Count} files"))} taken."
+                : made ? "Checkpoint taken." : "Nothing changed since the last checkpoint, so no new one was made.");
         });
         return made;
     }
@@ -221,7 +245,7 @@ public sealed class HistoryFlows(IHistoryStore store, IHistoryDesk desk) : IHist
         {
             case HistoryGoKind.Current:
                 if (desk.LookOnly) desk.LeaveLookOnly();
-                desk.Say($"You are on {history.Current} already, at this revision.");
+                desk.Say($"You are on {history.Current} already, at this checkpoint.");
                 return;
             case HistoryGoKind.One:
                 await GoAsync(target.Names[0]);
@@ -230,34 +254,66 @@ public sealed class HistoryFlows(IHistoryStore store, IHistoryDesk desk) : IHist
                 if (desk.AskBranch(target.Names) is { } picked) await GoAsync(picked);
                 return;
             default:
-                if (await ForkAsync(nodeId, true)) desk.Say("A new branch was made here and you are on it.");
+                await ForkAsync(_ => nodeId, true);   // it says where you are
                 return;
         }
     });
 
     /// <inheritdoc/>
-    public Task GoToLineAsync(string line) => RunAsync(() => GoAsync(line));
+    public Task GoToLineAsync(string line) => RunAsync(async () =>
+    {
+        // going to the branch that is open would write its files again and leave a checkpoint behind for nothing
+        if ((await store.ReadHistoryAsync()).Current != line)
+        {
+            await GoAsync(line);
+            return;
+        }
+
+        if (desk.LookOnly) desk.LeaveLookOnly();
+        desk.Say($"You are on {line} already.");
+    });
 
     /// <inheritdoc/>
-    public async Task<bool> ForkFromAsync(string nodeId, bool andGo)
+    public Task<bool> ForkFromAsync(string nodeId, bool andGo) => ForkAtAsync(_ => nodeId, andGo);
+
+    /// <inheritdoc/>
+    public Task<bool> ForkHereAsync() => ForkAtAsync(NewestHere, true);
+
+    // the newest revision of the open branch comes from the history as it is now: what a view shows can be from before the last checkpoint
+    private string? NewestHere(HistorySnapshot history)
+    {
+        string? head = history.Lines.FirstOrDefault(l => l.Name == history.Current)?.Head;
+        if (head is null) desk.Say("There is no history yet: make a checkpoint first.");
+        return head;
+    }
+
+    private async Task<bool> ForkAtAsync(Func<HistorySnapshot, string?> at, bool andGo)
     {
         bool made = false;
         Func<Task> fork = async () =>
         {
-            made = await ForkAsync(nodeId, andGo);
-            if (made) desk.Say(andGo ? "A new branch was made here and you are on it." : "The new branch was made. You are still where you were.");
+            made = await ForkAsync(at, andGo);
+            if (made && !andGo) desk.Say("The new branch was made. You are still where you were.");
         };
         await (andGo ? RunAsync(fork) : WriteAsync(fork));
         return made;
     }
 
     /// <inheritdoc/>
-    public Task TagAsync(string nodeId) => WriteAsync(async () =>
+    public Task TagAsync(string nodeId) => TagAtAsync(_ => nodeId);
+
+    /// <inheritdoc/>
+    public Task TagHereAsync() => TagAtAsync(NewestHere);
+
+    // a checkpoint is called by its message; the id only when it has none
+    private static string Shown(HistorySnapshot history, string nodeId) =>
+        history.Nodes.FirstOrDefault(n => n.NodeId == nodeId)?.Message is { Length: > 0 } message ? message : HistoryModel.ShortId(nodeId);
+
+    private Task TagAtAsync(Func<HistorySnapshot, string?> at) => WriteAsync(async () =>
     {
         HistorySnapshot history = await store.ReadHistoryAsync();
-        NodeInfo? node = history.Nodes.FirstOrDefault(n => n.NodeId == nodeId);
-        string shown = node is null ? HistoryModel.ShortId(nodeId) : $"{HistoryModel.ShortId(nodeId)} \"{node.Message}\"";
-        if (desk.AskTag(shown, [.. history.Tags.Select(t => t.Name)]) is not { } tag || !desk.Current) return;
+        if (at(history) is not { } nodeId) return;
+        if (desk.AskTag(Shown(history, nodeId), [.. history.Tags.Select(t => t.Name)]) is not { } tag || !desk.Current) return;
         await store.TagAsync(tag.Name, nodeId, tag.Reason.Trim());
         desk.Say($"Tagged {tag.Name.Trim()}.");
     });
@@ -274,39 +330,85 @@ public sealed class HistoryFlows(IHistoryStore store, IHistoryDesk desk) : IHist
     /// <inheritdoc/>
     public Task RemoveTagAsync(string tag) => WriteAsync(async () =>
     {
-        if (await desk.DangerAsync(DangerRequest.RemoveTag(tag))) desk.Say($"Removed the tag {tag}. The revision stays.");
+        if (await desk.DangerAsync(DangerRequest.RemoveTag(tag))) desk.Say($"Removed the tag {tag}. The checkpoint stays.");
     });
 
     /// <inheritdoc/>
-    public Task PromoteAsync() => WriteAsync(async () =>
+    public Task PromoteAsync(string? line = null) => WriteAsync(async () =>
     {
-        PromotePreview preview = await store.PreviewPromoteAsync();
-        if (!desk.AskPromote(preview) || !desk.Current) return;
+        if ((line ?? await NextMainAsync()) is not { } branch || !desk.Current) return;
+        PromotePreview preview = await store.PreviewPromoteAsync(branch);
+        if (preview.Changes.Count == 0)
+        {
+            desk.Say($"{branch} and studio hold the same files already.");
+            return;
+        }
+
+        if (!desk.AskPromote(preview with { Unsaved = [.. desk.Unsaved().Select(u => u.Path)] }) || !desk.Current) return;
         // the revision that was shown is the one that is promoted
         if (preview.Current != "studio")
         {
-            using (desk.Busy("Making garage the main branch…")) await store.PromoteAsync(preview.Head);
-            desk.Say("studio is now what garage was.");
+            using (desk.Busy($"Making {branch} the main branch…")) await store.PromoteAsync(branch, preview.Head);
+            desk.Say($"studio is now what {branch} was.");
             return;
         }
 
         // studio is the open branch and its files are replaced: its unsaved work is dealt with first, as before a branch switch
-        if (await UnsavedAsync("Making garage the main branch replaces these files.") is not { } left) return;
+        if (await UnsavedAsync(PromoteLeavesThem(branch)) is not { } left) return;
         string closed = await ReplaceAsync(
-            "Making garage the main branch…", left, () => store.PromoteAsync(preview.Head), "Loaded studio after garage became the main branch.");
-        desk.Say("studio is now what garage was." + closed);
+            $"Making {branch} the main branch…", left, () => store.PromoteAsync(branch, preview.Head), $"Loaded studio after {branch} became the main branch.");
+        desk.Say($"studio is now what {branch} was." + closed + await SamplesAsync("line:studio"));
+    });
+
+    // saving first does not keep the work in the song, so the question says where it goes
+    private static string PromoteLeavesThem(string branch) =>
+        $"Making {branch} the main branch takes them out of the song. Save first keeps them in an automatic checkpoint in the history.";
+
+    // the open branch; studio is the main branch already, so there the person says which one follows it up
+    private async Task<string?> NextMainAsync()
+    {
+        HistorySnapshot history = await store.ReadHistoryAsync();
+        if (history.Current != "studio") return history.Current;
+        string[] others = [.. history.Lines.Where(l => !l.Archived && l.Name != "studio").Select(l => l.Name)];
+        if (others.Length == 0) desk.Say("studio is the only branch.");
+        return others.Length switch { 0 => null, 1 => others[0], _ => desk.AskMainBranch(others) };
+    }
+
+    /// <inheritdoc/>
+    public Task RestoreRevisionAsync(string nodeId) => WriteAsync(async () =>
+    {
+        HistorySnapshot history = await store.ReadHistoryAsync();
+        if (history.Nodes.All(n => n.NodeId != nodeId)) throw new AmpleException("AMP5243", "That checkpoint is not in the history any more.");
+        string shown = Shown(history, nodeId);
+        if (!desk.AskRestore(shown, history.Current) || !desk.Current) return;
+        if (await UnsavedAsync("Restoring a checkpoint replaces these files.") is not { } left) return;
+        bool made = false;
+        string closed = await ReplaceAsync(
+            "Restoring the checkpoint…", left, async () => made = await store.RestoreRevisionAsync(nodeId), $"Restored the checkpoint \"{shown}\" (Undo brings the text before it back).",
+            "Not in that checkpoint");
+        desk.Say((made ? $"Restored \"{shown}\" as a new checkpoint on {history.Current}." : $"The files are as in \"{shown}\" already.") + closed + await SamplesAsync(nodeId));
+    });
+
+    /// <inheritdoc/>
+    public Task RenameLineAsync(string line) => WriteAsync(async () =>
+    {
+        HistorySnapshot history = await store.ReadHistoryAsync();
+        if (desk.AskRename(line, [.. history.Lines.Select(l => l.Name)]) is not { } name || !desk.Current) return;
+        await store.RenameLineAsync(line, name);
+        desk.Say($"The branch {line} is called {name} now.");
     });
 
     /// <inheritdoc/>
     public Task DropLineAsync(string line) => WriteAsync(async () =>
     {
-        if (await desk.DangerAsync(DangerRequest.DropLine(line))) desk.Say($"The branch {line} was dropped (archived; the revisions stay). Bring back undoes it.");
+        await store.DropLineAsync(line, "dropped in the Studio");
+        desk.SayWithUndo($"The branch {line} was dropped. Its checkpoints stay.", () => BringBackAsync(line));
     });
 
     /// <inheritdoc/>
     public Task BringBackAsync(string line) => WriteAsync(async () =>
     {
-        using (desk.Busy($"Bringing {line} back…")) await store.RestoreLineAsync(line, "brought back in the Branches tab");
+        using (desk.Busy($"Bringing {line} back…")) await store.RestoreLineAsync(line, "brought back in the Studio");
         desk.Say($"{line} is back.");
     });
 
@@ -342,14 +444,14 @@ public sealed class HistoryFlows(IHistoryStore store, IHistoryDesk desk) : IHist
         }
     });
 
-    private static string Closed(IReadOnlyList<string> closed) =>
-        closed.Count == 0 ? string.Empty : $" Not on this branch, so {(closed.Count == 1 ? "its tab was" : "their tabs were")} closed: {string.Join(", ", closed)}.";
+    private static string Closed(IReadOnlyList<string> closed, string where = "Not on this branch") =>
+        closed.Count == 0 ? string.Empty : $" {where}, so {(closed.Count == 1 ? "its tab was" : "their tabs were")} closed: {string.Join(", ", closed)}.";
 
     // an act that writes is refused while an older state is shown: it would be about other files than the ones on the screen
     private Task WriteAsync(Func<Task> act)
     {
         if (!desk.LookOnly) return RunAsync(act);
-        desk.Say("You are looking at an older state, read-only. Go back to the working files first.", true);
+        desk.Say("You are looking at an older checkpoint, read-only. Go back to the working files first.", true);
         return Task.CompletedTask;
     }
 
@@ -383,14 +485,31 @@ public sealed class HistoryFlows(IHistoryStore store, IHistoryDesk desk) : IHist
         if (await UnsavedAsync("Going to another branch leaves them behind.") is { } left) await SwitchAsync(line, left);
     }
 
-    private async Task SwitchAsync(string line, LeftBehind left)
+    private async Task SwitchAsync(string line, LeftBehind left, bool isNew = false)
     {
-        string closed = await ReplaceAsync($"Going to {line}…", left, () => store.GoAsync(line), $"Loaded the branch {line} (Undo brings the text before it back).");
-        desk.Say($"On {line}." + closed);
+        bool kept = false;
+        string closed = await ReplaceAsync(
+            $"Going to {line}…", left, async () => kept = await store.GoAsync(line), $"Loaded the branch {line} (Undo brings the text before it back).");
+        string where = isNew ? $"On the new branch {line}." : $"On {line}.";
+        desk.Say(where + (kept ? " Saved work without a checkpoint got an automatic one on the branch you left." : string.Empty) + closed + await SamplesAsync("line:" + line));
+    }
+
+    // the act is done: samples that cannot be read take nothing away from it
+    private async Task<string> SamplesAsync(string reference)
+    {
+        try
+        {
+            string said = HistoryModel.SamplesText(await store.SampleChangesAsync(reference));
+            return said.Length == 0 ? said : " " + said;
+        }
+        catch (Exception ex) when (Expected(ex))
+        {
+            return string.Empty;
+        }
     }
 
     // replaces the working files and shows them; also when the act fails the open files are compared with the disk, so no tab shows a file that is not there
-    private async Task<string> ReplaceAsync(string doing, LeftBehind left, Func<Task> act, string description)
+    private async Task<string> ReplaceAsync(string doing, LeftBehind left, Func<Task> act, string description, string where = "Not on this branch")
     {
         using IDisposable busy = desk.Busy(doing);
         Prepare(left);
@@ -406,7 +525,7 @@ public sealed class HistoryFlows(IHistoryStore store, IHistoryDesk desk) : IHist
 
         if (!desk.Current) return string.Empty;
         DropDrafts(left);
-        return Closed(await desk.ReloadAsync(description));
+        return Closed(await desk.ReloadAsync(description), where);
     }
 
     private void Prepare(LeftBehind left)
@@ -421,10 +540,11 @@ public sealed class HistoryFlows(IHistoryStore store, IHistoryDesk desk) : IHist
         foreach (RecoveryDraft draft in left.Drafts) desk.DiscardDraft(draft);
     }
 
-    private async Task<bool> ForkAsync(string nodeId, bool andGo)
+    private async Task<bool> ForkAsync(Func<HistorySnapshot, string?> at, bool andGo)
     {
         HistorySnapshot history = await store.ReadHistoryAsync();
-        string? name = desk.AskFork(HistoryNames.NextBranch(history.Lines), [.. history.Lines.Select(l => l.Name)]);
+        if (at(history) is not { } nodeId) return false;
+        string? name = desk.AskFork(Shown(history, nodeId), [.. history.Lines.Select(l => l.Name)]);
         if (name is null || !desk.Current) return false;
         // a plain fork leaves the open work alone; going to the new branch deals with it, before the branch is made (a cancel then leaves nothing behind)
         if (!andGo)
@@ -436,7 +556,7 @@ public sealed class HistoryFlows(IHistoryStore store, IHistoryDesk desk) : IHist
         if (desk.LookOnly) desk.LeaveLookOnly();
         if (await UnsavedAsync("Going to another branch leaves them behind.") is not { } left) return false;
         LineInfo made = await store.ForkAsync(name, nodeId);
-        await SwitchAsync(made.Name, left);
+        await SwitchAsync(made.Name, left, isNew: true);
         return true;
     }
 
@@ -453,7 +573,7 @@ public sealed class HistoryFlows(IHistoryStore store, IHistoryDesk desk) : IHist
         HistorySnapshot history = await store.ReadHistoryAsync();
         string head = history.Lines.First(l => l.Name == history.Current).Head;
         await store.TagAsync(typed, head, "named checkpoint");
-        desk.Say($"Tagged the newest revision as {typed}.");
+        desk.Say($"Tagged the newest checkpoint as {typed}.");
     }
 
     // null: stop, nothing was replaced
@@ -461,7 +581,7 @@ public sealed class HistoryFlows(IHistoryStore store, IHistoryDesk desk) : IHist
     {
         IReadOnlyList<UnsavedItem> items = desk.Unsaved();
         if (items.Count == 0) return LeftBehind.Nothing;
-        switch (desk.AskUnsaved(UnsavedWork.Message(items, action)))
+        switch (desk.AskUnsaved(items, action))
         {
             case UnsavedAnswer.Save:
                 return await DecideDraftsAsync() is { } drafts && await SaveEverythingAsync(drafts, "Nothing was switched.") && desk.Current ? LeftBehind.Nothing : null;

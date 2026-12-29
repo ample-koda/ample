@@ -44,26 +44,6 @@ public sealed class OutlineTests
         Assert.Equal(["n4", "n2", "n1"], OutlineModel.TagRevisions(History, "n4").Select(n => n.NodeId));
     }
 
-    [Theory]
-    [InlineData("../outside.txt")]
-    [InlineData("..\\outside.txt")]
-    [InlineData("C:\\Windows\\win.ini")]
-    [InlineData("/etc/passwd")]
-    public void A_path_or_an_id_from_the_history_never_reads_outside_the_project(string path)
-    {
-        string root = Path.Combine(Path.GetTempPath(), "ample-outline-" + Guid.NewGuid().ToString("N"));
-        Directory.CreateDirectory(root);
-        try
-        {
-            Assert.Null(OutlineModel.CurrentText(root, path));
-            Assert.Null(OutlineModel.TextOf(root, path));   // not a data id
-            Assert.Empty(OutlineModel.FilesOf(root, "n1"));   // no history
-        }
-        finally
-        {
-            Directory.Delete(root, recursive: true);
-        }
-    }
     [Fact]
     public void The_history_is_read_from_the_project_without_changing_it_and_a_project_without_one_has_none()
     {

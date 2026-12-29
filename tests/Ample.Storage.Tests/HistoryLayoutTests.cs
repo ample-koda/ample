@@ -135,11 +135,12 @@ public sealed class HistoryLayoutTests
         Assert.Equal(["d"], graph.Slots.Where(s => s.Here).Select(s => s.Node.NodeId));
         Assert.Equal(["e"], graph.Slots.Where(s => s.Studio).Select(s => s.Node.NodeId));
         Assert.Equal(["g"], graph.Slots.Where(s => s.Dropped).Select(s => s.Node.NodeId));
-        Assert.Equal(["tag v1"], Slot("b").Labels);
+        Assert.Equal(["verse", "tag v1"], Slot("b").Labels);
         Assert.Equal(["an idea with a very …"], Slot("f").Labels);
-        Assert.Equal("Revision x: left behind (no branch)", Slot("x").Name);
-        Assert.Equal("d  garage · here  ·  2026-12-22 10:00", Slot("d").Meta);
-        Assert.Equal("e  studio · ★ studio · AR-7  ·  2026-12-22 10:00", HistoryGraph.Of(
+        Assert.Equal("Checkpoint x: left behind (no branch)", Slot("x").Name);
+        string time = HistoryModel.TimeText(Slot("d").Node.At);   // the time of this computer
+        Assert.Equal("d  garage · here  ·  " + time, Slot("d").Meta);
+        Assert.Equal("e  studio · ★ studio · AR-7  ·  " + time, HistoryGraph.Of(
             new HistoryModel(Tree with { Nodes = [.. Tree.Nodes.Select(n => n.NodeId == "e" ? n with { Redux = 7 } : n)] }), advanced: true, newestFirst: true)
             .Slots.Single(s => s.Node.NodeId == "e").Meta);
     }
@@ -233,9 +234,10 @@ public sealed class HistoryLayoutTests
     {
         Assert.True(Compared("one\r\ntwo\r\n", "one\ntwo\n").OnlyLineEnds);
         Assert.True(Compared("one\ntwo", "one\ntwo\n").OnlyLineEnds);
+        Assert.Equal("line ends changed", Compared("one\ntwo", "one\ntwo\n").What);
         Assert.False(Compared("one\ntwo", "one\nthree").OnlyLineEnds);
         Assert.False(Compared("one", "one").OnlyLineEnds);
-        static ComparedFile Compared(string before, string after) => new("a.txt", "changed", before, after, false, 1, 1);
+        static ComparedFile Compared(string before, string after) => new("a.txt", "changed", before, after, false, DiffTable.CountOf(before, after));
     }
 
     [Theory]

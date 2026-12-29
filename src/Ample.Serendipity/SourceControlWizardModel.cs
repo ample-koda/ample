@@ -165,7 +165,7 @@ public sealed class SourceControlWizardModel(IReadOnlyList<ISourceControlProvide
     public string AboutHistory() => Planned switch
     {
         null => string.Empty,
-        { HasHistory: true } plan => $"This project has a history already: {Count(plan.Revisions, "revision")}, {(plan.Branches.Count == 1 ? "branch" : "branches")} {List(plan.Branches)}. "
+        { HasHistory: true } plan => $"This project has a history already: {Count(plan.Revisions, "checkpoint")}, {(plan.Branches.Count == 1 ? "branch" : "branches")} {List(plan.Branches)}. "
             + $"It is kept and you go on from there, on the branch {plan.Branch}.",
         var plan => $"This project has no history yet. A first checkpoint is made of its {Count(plan.Files.Count, "file")}, on the branch {plan.Branch}.",
     };

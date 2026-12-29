@@ -35,7 +35,7 @@ public sealed class SourceControlWindowTests
             Assert.Equal(["second", "first snapshot"], window.SourceControlView.LatestShown.Take(2).Select(l => l.Split(',')[0]));
             Assert.Equal(Visibility.Collapsed, window.SourceControlHint.Visibility);
             Assert.DoesNotContain("Turn on source control…", MenuItems(window));
-            Assert.Contains("Make garage the main branch…", MenuItems(window));
+            Assert.Contains("Make a branch the main branch…", MenuItems(window));
             window.ShowBranches();
             Assert.Equal(["Branches"], HistoryTabs(window));
         },
@@ -125,14 +125,119 @@ public sealed class SourceControlWindowTests
     });
 
     [Fact]
+    public void Discard_all_puts_every_older_file_back_and_undo_discard_brings_the_changes_back() => Check(rig =>
+    {
+        MainWindow window = rig.Window;
+        rig.Song.RestoreText(Edited, "typed");   // open and not saved
+        System.IO.File.Delete(rig.File("notes.txt"));
+        System.IO.File.WriteAllText(rig.File("new.txt"), "new");
+        rig.Expect("Discard all changes", d => Answer(d, "Cancel"));
+        Do(window.DiscardAllChangesAsync());
+        Assert.Equal(Edited, rig.Song.Text);   // asked first
+        Assert.False(System.IO.File.Exists(rig.File("notes.txt")));
+
+        rig.Expect("Discard all changes", d =>
+        {
+            string asked = string.Join('\n', DialogParts.All<TextBlock>(d).Select(t => t.Text));
+            Assert.Contains("2 files go back to the newest checkpoint.", asked);
+            Assert.Contains("notes.txt\nremoved\nsong.amplet\nchanged", asked);
+            Assert.EndsWith("•\nnew.txt", asked.TrimEnd());
+            DialogParts.Picture(d, "discard-all");
+            Answer(d, "Discard the changes");
+        });
+        Do(window.DiscardAllChangesAsync());
+        Assert.Equal((Two, false), (rig.Song.Text, rig.Song.Dirty));
+        Assert.Equal(Two, System.IO.File.ReadAllText(rig.File("song.amplet")));
+        Assert.Equal("saved notes", System.IO.File.ReadAllText(rig.File("notes.txt")));
+        Assert.Equal("new", System.IO.File.ReadAllText(rig.File("new.txt")));
+
+        Button undo = DialogParts.Named<Button>(window.SourceControlView, "Undo discard");
+        WpfThread.PumpUntil(() => undo.Visibility == Visibility.Visible, 0);
+        System.IO.File.WriteAllText(rig.File("notes.txt"), "written since");   // this one is not overwritten, and not removed
+        Do(window.UndoDiscardAllAsync());
+        Assert.Equal(Edited, rig.Song.Text);
+        Assert.Equal("written since", System.IO.File.ReadAllText(rig.File("notes.txt")));
+        Assert.Contains("notes.txt", window.Status.Text);
+        WpfThread.PumpUntil(() => undo.Visibility == Visibility.Collapsed, 0);   // nothing left that a click could bring back
+        System.IO.File.WriteAllText(rig.File("notes.txt"), "saved notes");
+        Do(window.RefreshChangesAsync());
+        WpfThread.PumpUntil(() => undo.Visibility == Visibility.Visible, 0);
+        Do(window.UndoDiscardAllAsync());
+        Assert.False(System.IO.File.Exists(rig.File("notes.txt")));   // it was removed before
+        Assert.Equal(Visibility.Collapsed, undo.Visibility);
+    });
+
+    [Fact]
+    public void Undo_discard_goes_away_while_the_song_is_another_one() => Check(rig =>
+    {
+        MainWindow window = rig.Window;
+        rig.Song.RestoreText(Edited, "typed");
+        rig.Expect("Discard all changes", d => Answer(d, "Discard the changes"));
+        Do(window.DiscardAllChangesAsync());
+        Button undo = DialogParts.Named<Button>(window.SourceControlView, "Undo discard");
+        WpfThread.PumpUntil(() => undo.Visibility == Visibility.Visible, 0);
+        Assert.True(undo.Margin.Top > 0);   // it wraps under the other buttons
+        rig.Song.RestoreText(Edited + "// more", "typed");
+        WpfThread.PumpUntil(() => undo.Visibility == Visibility.Collapsed, 0);
+        rig.Song.RestoreText(Two, "typed");
+        WpfThread.PumpUntil(() => undo.Visibility == Visibility.Visible, 0);
+        Do(window.UndoDiscardAllAsync());
+        Assert.Equal(Edited, rig.Song.Text);
+        Assert.Equal(Visibility.Collapsed, undo.Visibility);
+    });
+
+    [Fact]
+    public void A_checkpoint_of_some_files_leaves_the_others_in_the_list() => Check(rig =>
+    {
+        System.IO.File.WriteAllText(rig.File("notes.txt"), "other notes");
+        System.IO.File.WriteAllText(rig.File("new.txt"), "new");
+        Assert.True(Do(rig.Window.SourceControlView.Host!.Checkpoint("only new", ["new.txt"], false)));
+        Do(rig.Window.RefreshChangesAsync());
+        WpfThread.PumpUntil(() => rig.Window.SourceControlView.Listed.Count == 1, 0);
+        Assert.Equal(["notes.txt, changed"], rig.Window.SourceControlView.Listed);
+    });
+
+    [Fact]
     public void A_checkpoint_from_the_panel_saves_the_open_files_and_ends_the_list() => Check(rig =>
     {
         rig.Song.RestoreText(Edited, "typed");
-        Assert.True(Do(rig.Window.SourceControlView.Host!.Checkpoint("from the panel", false)));
+        Assert.True(Do(rig.Window.SourceControlView.Host!.Checkpoint("from the panel", null, false)));
         Assert.False(rig.Song.Dirty);
         WpfThread.PumpUntil(() => rig.Window.SourceControlView.LatestShown.Any(l => l.StartsWith("from the panel", StringComparison.Ordinal)), 0);
         WpfThread.PumpUntil(() => rig.Window.SourceControlView.Listed.Count == 0, 0);
         Assert.Equal("garage", rig.Window.SourceControlStatusText.Text);
+    });
+
+    [Fact]
+    public void The_branch_that_is_open_has_no_Go_and_no_Drop() => Check(rig =>
+    {
+        TurnOn(rig);
+        rig.Window.ShowBranches();
+        BranchesView view = rig.Window.Dock.Layout.Descendents().OfType<LayoutDocument>().Select(d => d.Content).OfType<BranchesView>().Single();
+        Button Of(string name) => DialogParts.All<Button>(view).Single(b => System.Windows.Automation.AutomationProperties.GetName(b) == name);
+        WpfThread.PumpUntil(() => DialogParts.All<Button>(view).Any(b => System.Windows.Automation.AutomationProperties.GetName(b) == "Go to garage"), 0);
+        Assert.Equal((false, true, false), (Of("Go to garage").IsEnabled, Of("Go to studio").IsEnabled, Of("Drop garage").IsEnabled));
+    });
+
+    [Fact]
+    public void Checkpoint_and_tag_tags_the_checkpoint_it_made() => Check(rig =>
+    {
+        // another view reads the history again while the checkpoint is being tagged: what the window knows is then from before the checkpoint
+        rig.Session.HistoryChanged += () => rig.Window.Dispatcher.BeginInvoke(() => rig.Window.ShowBranches(), System.Windows.Threading.DispatcherPriority.Background);
+        for (int i = 1; i <= 3; i++)
+        {
+            rig.Song.RestoreText(Edited + "// " + i, "typed");
+            string name = "t" + i;
+            rig.Expect("Tag a checkpoint", d =>
+            {
+                DialogParts.All<TextBox>(d).First(b => System.Windows.Automation.AutomationProperties.GetName(b) == "Tag name").Text = name;
+                Answer(d, "Tag it");
+            });
+            Assert.True(Do(rig.Window.SourceControlView.Host!.Checkpoint("step " + i, null, true)));
+            HistorySnapshot now = Do(Task.Run(() => rig.Session.ReadHistoryAsync()));
+            string tagged = now.Tags.Single(t => t.Name == name).NodeId;
+            Assert.Equal("step " + i, now.Nodes.Single(n => n.NodeId == tagged).Message);
+        }
     });
 
     [Fact]

@@ -142,7 +142,7 @@ public sealed partial class SongDocument
 
         if (session.ReadOnly)
         {
-            Say("This is an older state of the project: the sequencer plays and changes the song of now.");
+            Say("This is an older checkpoint: the sequencer plays and changes the song of now.");
             return;
         }
 
@@ -356,11 +356,27 @@ public sealed partial class SongDocument
             sequences.Clear();
             IReadOnlyList<RackRow> rows =
                 ChannelRackSong.Coloured(ChannelRackSong.Rows(doc, doc.Spec ?? song.session.Spec, layout, SequenceText, song.RackPattern), song.SongView);
+            // the song of now may stand in a view without its rack
+            if (song.SongOfNow is { } beside && (beside.RackHost.Content as SongRackPanel ?? new SongRackPanel(beside))
+                .RowsOf(block => rows.FirstOrDefault(r => r.Block == block && r.Pattern.Length > 0)?.Pattern) is { } now)
+            {
+                rows = ChannelRackSong.BesideNow(rows, now);
+            }
+
             View.Groups = song.GroupColours;
             // song-clock-ok: only how the steps are put in groups; the length of each bar comes with its row (RackRow.BarSizes)
             View.Show(rows, doc.Project?.BeatsPerBar ?? 4, song.session.ReadOnly);
             add.Content = rows.Count > 0 ? "+ Add instrument" : "Add your first instrument";
             add.IsEnabled = !song.session.ReadOnly;
+        }
+
+        // the rows of this song with the patterns that another one shows, or null while the song is not read
+        private IReadOnlyList<RackRow>? RowsOf(Func<string, string?> patternOf)
+        {
+            if (song.Parsed is not { } doc) return null;
+            Ample.Language.SpecData spec = doc.Spec ?? song.session.Spec;
+            sequences.Clear();
+            return ChannelRackSong.Rows(doc, spec, PlaylistModel.Derive(doc, spec, song.LoadGroups(), PlaylistViewLines.Read(doc.Lines)), SequenceText, patternOf);
         }
 
         /// <inheritdoc/>
@@ -1175,7 +1191,7 @@ public sealed partial class SongDocument
         public (string? Why, string Said) DropSays(string path, RackRow? row)
         {
             string name = System.IO.Path.GetFileName(path);
-            if (song.session.ReadOnly) return ("This is an older state of the project", string.Empty);
+            if (song.session.ReadOnly) return ("This is an older checkpoint", string.Empty);
             if (System.IO.Directory.Exists(path)) return ($"{name}: a folder is no sound, drop one of its files", string.Empty);
             if (!Playback.SoundFiles.IsSound(path)) return ($"{name}: no channel plays this kind of file", string.Empty);
             (bool replace, string? block, string? why) = ChannelRackSong.DropOf(View.Rows, row, path);

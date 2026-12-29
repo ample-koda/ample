@@ -137,31 +137,4 @@ public partial class MainWindow
         FilePreviewWindow.Open(this, source, () => StopAudio(keepPosition: true), autoPlay: !PictureRun);
         Status.Text = built.Message;
     }
-
-    /// <summary>
-    /// A file of a revision put back (the Outline's history view): the file is opened and gets the old text as one change that Undo takes back, as a restore from
-    /// AMPLE Redux does. A path that leaves the project is refused.
-    /// </summary>
-    /// <param name="relative">The project path.</param>
-    /// <param name="text">The text of the revision.</param>
-    /// <param name="label">The revision.</param>
-    private async Task RestoreHistoryFileAsync(string relative, string text, string label)
-    {
-        if (session is not { } current) return;
-        string full;
-        try
-        {
-            full = Ample.Audio.IO.ProjectPath.Resolve(new Ample.Audio.IO.PhysicalFileSystem(), current.ProjectRoot, relative);
-        }
-        catch (Exception ex) when (ex is ArgumentException or UnauthorizedAccessException or IOException or Ample.Core.Abstractions.AmpleException)
-        {
-            Status.Text = "This file cannot be restored: " + ex.Message;
-            return;
-        }
-
-        IStudioDocument? doc = await OpenFileAsync(full);
-        if (doc is null) return;
-        doc.RestoreText(text, "Restored " + label + ".");
-        Say("Restored " + Path.GetFileName(full) + " as it was at " + label + " (Undo takes it back).");
-    }
 }

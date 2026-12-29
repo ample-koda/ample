@@ -53,7 +53,7 @@ public sealed partial class SolutionExplorerPanel
         if (label.Parent is null) row.Children.Add(label);
         label.Text = change.Letter;
         label.SetResourceReference(TextBlock.ForegroundProperty, SourceControlPanel.LetterBrush(change.Letter));
-        label.ToolTip = "Source control: " + change.Said + " since the newest revision";
+        label.ToolTip = "Source control: " + change.Said + " since the newest checkpoint";
         AutomationProperties.SetName(label, "Source control: " + change.Said);
     }
 }

@@ -22,8 +22,11 @@ public sealed class HistoryHost
     /// <summary>Gets what shows a branch in the Branches tab.</summary>
     public required Action<string> ShowBranch { get; init; }
 
-    /// <summary>Gets what opens the files of some revisions, to compare one with now and restore it (the title, the revisions, the file to choose or null).</summary>
-    public required Action<string, IReadOnlyList<OutlineNode>, string?> ShowFiles { get; init; }
+    /// <summary>Gets what compares the first of some revisions with now, to restore a file; the others can be chosen there (the revisions, the file to choose or null).</summary>
+    public required Action<IReadOnlyList<OutlineNode>, string?> ShowFiles { get; init; }
+
+    /// <summary>Gets what shows what a revision changed: the revision before it next to it (the revision, the file to choose or null).</summary>
+    public required Action<OutlineNode, string?> ShowChanges { get; init; }
 
     /// <summary>Gets what shows an AMPLE Redux record.</summary>
     public required Action<long> ShowRedux { get; init; }
@@ -43,6 +46,9 @@ public sealed class HistoryHost
 /// <summary>The context menus of a revision, a branch and a tag, the same in every view (the web's <c>histMenu</c> and the menu of its branch manager).</summary>
 internal static class HistoryMenus
 {
+    /// <summary>What restoring a whole checkpoint does.</summary>
+    internal const string RestoreTip = "All files as in this checkpoint, as a new checkpoint on the open branch";
+
     /// <summary>The menu of a revision.</summary>
     /// <param name="model">The history.</param>
     /// <param name="node">The revision.</param>
@@ -55,8 +61,14 @@ internal static class HistoryMenus
         (string label, string tip, bool enabled) = RevisionDetail.Go(go);
         Add(menu, label, () => host.Act(a => a.GoToNodeAsync(node.NodeId)), enabled).ToolTip = tip;
         if (host.Has(SourceControlFeatures.LookOnly)) Add(menu, "Look only (read-only)", () => host.LookOnly(node.NodeId));
+        Add(menu, "Changes in this checkpoint", () => host.ShowChanges(node, null));
         Add(menu, "Compare with here...", () => host.Compare(node.NodeId, model.History.Current));
-        Add(menu, "Files and restore...", () => host.ShowFiles("Revision " + HistoryModel.ShortId(node.NodeId), [node], null));
+        Add(menu, "Files and restore...", () => host.ShowFiles([node], null));
+        if (host.Has(SourceControlFeatures.RestoreRevision))
+        {
+            Add(menu, "Restore this checkpoint...", () => host.Act(a => a.RestoreRevisionAsync(node.NodeId)), !node.Reclaimed).ToolTip = RestoreTip;
+        }
+
         menu.Items.Add(new Separator());
         Add(menu, "Create branch from here...", () => host.Act(a => a.ForkFromAsync(node.NodeId, andGo: false)));
         if (host.Has(SourceControlFeatures.Tags)) Add(menu, "Tag...", () => host.Act(a => a.TagAsync(node.NodeId)));
@@ -80,16 +92,26 @@ internal static class HistoryMenus
     public static ContextMenu Branch(HistoryModel model, OutlineLine line, HistoryHost host, (string Label, Action Run)? fold = null, bool inTree = false)
     {
         ContextMenu menu = New(line.Name);
-        Add(menu, "Go to tip", () => host.Act(a => a.GoToLineAsync(line.Name)), !line.Archived);   // a dropped branch is brought back first
+        Add(menu, "Go to tip", () => host.Act(a => a.GoToLineAsync(line.Name)), !line.Archived && line.Name != model.History.Current);   // a dropped branch is brought back first
         if (host.Has(SourceControlFeatures.LookOnly)) Add(menu, "Look only (read-only)", () => host.LookOnly(line.Head));
         Add(menu, "Compare with current...", () => host.Compare("line:" + line.Name, "line:" + model.History.Current));
         menu.Items.Add(new Separator());
         Add(menu, "New branch from tip...", () => host.Act(a => a.ForkFromAsync(line.Head, andGo: false)));
         if (host.Has(SourceControlFeatures.Tags)) Add(menu, "Tag tip...", () => host.Act(a => a.TagAsync(line.Head)));
+        if (host.Has(SourceControlFeatures.Promote) && line is { Archived: false, Name: not "studio" })
+        {
+            Add(menu, "Make this the main branch...", () => host.Act(a => a.PromoteAsync(line.Name)));
+        }
+
+        if (host.Has(SourceControlFeatures.RenameBranch) && line is { Archived: false, Name: not ("studio" or "garage") })
+        {
+            Add(menu, "Rename...", () => host.Act(a => a.RenameLineAsync(line.Name)));
+        }
+
         menu.Items.Add(new Separator());
         if (!inTree) Add(menu, "Show in Branches", () => host.ShowBranch(line.Name));
         Add(menu, "Show tip in History", () => host.ShowRevision(line.Head));
-        Add(menu, "Files and restore...", () => host.ShowFiles("Branch " + line.Name, OutlineModel.LineRevisions(model.History, line.Name), null));
+        Add(menu, "Files and restore...", () => host.ShowFiles(OutlineModel.LineRevisions(model.History, line.Name), null));
         if (fold is { } f) Add(menu, f.Label, f.Run);
         if (!host.Has(SourceControlFeatures.DropAndBringBack)) return menu;
         if (line.Archived)
@@ -100,7 +122,7 @@ internal static class HistoryMenus
         else if (line.Name != "studio")
         {
             menu.Items.Add(new Separator());
-            Add(menu, "Drop...", () => host.Act(a => a.DropLineAsync(line.Name)));
+            Add(menu, "Drop", () => host.Act(a => a.DropLineAsync(line.Name)), line.Name != model.History.Current);
         }
 
         return menu;
@@ -117,7 +139,7 @@ internal static class HistoryMenus
         Add(menu, "Show in History", () => host.ShowRevision(tag.NodeId));
         if (host.Has(SourceControlFeatures.LookOnly)) Add(menu, "Look only (read-only)", () => host.LookOnly(tag.NodeId));
         Add(menu, "Compare with current...", () => host.Compare("tag:" + tag.Name, "line:" + model.History.Current));
-        Add(menu, "Files and restore...", () => host.ShowFiles("Tag " + tag.Name, OutlineModel.TagRevisions(model.History, tag.NodeId), null));
+        Add(menu, "Files and restore...", () => host.ShowFiles(OutlineModel.TagRevisions(model.History, tag.NodeId), null));
         menu.Items.Add(new Separator());
         Add(menu, RevisionDetail.Go(model.GoTargets(tag.NodeId)).Label, () => host.Act(a => a.GoToNodeAsync(tag.NodeId)), model.GoTargets(tag.NodeId).Kind != HistoryGoKind.Current);
         AddTag(menu, tag.Name, host);

@@ -7,7 +7,7 @@ namespace Ample.Serendipity;
 public sealed partial class StudioSession
 {
     /// <summary>What a session of a revision answers to everything that would write or build.</summary>
-    public const string LookOnlyRefusal = "You are looking at an older state, read-only: nothing can change here and nothing is built. Exit the preview first.";
+    public const string LookOnlyRefusal = "You are looking at an older checkpoint, read-only: nothing can change here. Exit the preview first.";
 
     private readonly IReadOnlyDictionary<string, string>? revision;
 

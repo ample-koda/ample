@@ -28,10 +28,11 @@ public partial class MainWindow
     {
         Act = act => RunHistory(() => act(HistoryActs)),
         LookOnly = EnterLookOnly,
-        Compare = ShowCompare,
+        Compare = (from, to) => ShowCompare(from, to),
         ShowRevision = id => ShowHistoryGraph(id),
         ShowBranch = name => ShowBranches(name),
         ShowFiles = ShowHistoryFiles,
+        ShowChanges = ShowChangesOf,
         ShowRedux = sequence =>
         {
             ShowRedux();
@@ -144,7 +145,7 @@ public partial class MainWindow
         if (NoHistoryHere()) return;
         branchesView ??= new BranchesView(HistoryHostNow());
         branchesView.Show(historyModel, historyWhy);
-        PlaceHistoryTab(branchesView, "branches", "Branches", "The branches of this project: their revisions, their tags and what each one came from");
+        PlaceHistoryTab(branchesView, "branches", "Branches", "The branches of this project: their checkpoints, their tags and what each one came from");
         if (branch is not null) branchesView.Choose(branch);
         RunHistory(RefreshHistoryAsync);   // another program (the web Studio, a command) can have changed it
     }
@@ -157,21 +158,8 @@ public partial class MainWindow
         historyGraph ??= new HistoryGraphView(HistoryHostNow(), settings.HistoryView, () => { if (!PictureRun) _ = settings.Save(StudioSettings.DefaultPath); });
         historyGraph.Show(historyModel, historyWhy);
         historyGraph.LookAt(look?.NodeId);
-        PlaceHistoryTab(historyGraph, "history-graph", "History", "Every revision of this project, with its branch, its tags and its files");
-        if (nodeId is not null && !historyGraph.Choose(nodeId)) Status.Text = "That revision is not in the history any more.";
-        RunHistory(RefreshHistoryAsync);
-    }
-
-    /// <summary>Opens Compare, with two states chosen when they are given.</summary>
-    /// <param name="from">The state before (a branch, a tag or a revision), or null for the usual one.</param>
-    /// <param name="to">The state after, or null for the usual one.</param>
-    internal void ShowCompare(string? from = null, string? to = null)
-    {
-        if (NoHistoryHere()) return;
-        compareView ??= new CompareView(ReadComparisonAsync);
-        compareView.Show(historyModel, historyWhy);
-        PlaceHistoryTab(compareView, "compare", "Compare", "Two states of this project next to each other: the files that differ and their lines");
-        if (from is not null || to is not null) compareView.Choose(from, to);
+        PlaceHistoryTab(historyGraph, "history-graph", "History", "Every checkpoint of this project, with its branch, its tags and its files");
+        if (nodeId is not null && !historyGraph.Choose(nodeId)) Status.Text = "That checkpoint is not in the history any more.";
         RunHistory(RefreshHistoryAsync);
     }
 
@@ -193,33 +181,14 @@ public partial class MainWindow
         return false;
     }
 
-    private async Task<IReadOnlyList<ComparedFile>> ReadComparisonAsync(string from, string to, CancellationToken cancellationToken)
-    {
-        StudioSession current = session ?? throw new InvalidOperationException("Open a project first.");
-        return await Task.Run(
-            async () =>
-            {
-                IReadOnlyList<FileChange> changes = await current.DiffAsync(from, to, cancellationToken).ConfigureAwait(false);
-                IReadOnlyDictionary<string, string> before = await current.PeekAsync(from, cancellationToken).ConfigureAwait(false);
-                IReadOnlyDictionary<string, string> after = await current.PeekAsync(to, cancellationToken).ConfigureAwait(false);
-                return CompareModel.Files(changes, before, after);
-            },
-            cancellationToken);
-    }
-
-    private void ShowHistoryFiles(string title, IReadOnlyList<OutlineNode> revisions, string? file)
-    {
-        if (session is not { } current) return;
-        new HistoryWindow(current.ProjectRoot, title, revisions, file) { Owner = this, Restore = RestoreHistoryFileAsync }.Show();
-    }
-
     // one tab per view: a second request selects it (also after a reset of the window layout, which leaves such tabs out)
     private void PlaceHistoryTab(FrameworkElement view, string id, string title, string tip)
     {
         LayoutDocument? item = HistoryTab(view);
         if (item is null)
         {
-            item = new LayoutDocument { Title = title, ToolTip = tip, ContentId = id, Content = view };
+            LayoutDocument made = item = new LayoutDocument { Title = title, ToolTip = tip, ContentId = id, Content = view };
+            made.IsSelectedChanged += (_, _) => { if (made.IsSelected) ReadChangesSoon(); };   // what is typed meanwhile is part of "now"
             PlaceItem(item);
         }
 
@@ -244,7 +213,8 @@ public partial class MainWindow
         view.RevisionRequested += id => ShowHistoryGraph(id);
     }
 
-    // a picture of a history view (AMPLE_STUDIO_SHOT_HISTORY=branches, graph, compare, look, source, change or hint, with ":" and a branch, a tag or a revision): the view with its data
+    // a picture of a history view, with its data: AMPLE_STUDIO_SHOT_HISTORY=branches, graph, compare, changes, files, look, source, change or hint,
+    // with ":" and a branch, a tag or a revision
     private async Task HistoryForPictureAsync(string what)
     {
         string[] parts = what.Split(':', 2);
@@ -257,6 +227,8 @@ public partial class MainWindow
             case "branches": ShowBranches(wanted ?? historyModel?.History.Current); break;
             case "graph": ShowHistoryGraph(node); break;
             case "compare": ShowCompare(wanted is null ? null : historyModel?.QualifyRef(wanted), null); break;
+            case "changes" when historyModel?.Node(node) is { } made: ShowChangesOf(made, null); break;
+            case "files" when historyModel?.Node(node) is { } held: ShowHistoryFiles([held], null); break;
             case "source": ShowSourceControlPanel(); break;
             case "change" when wanted is not null: await ShowChangeAsync(new ChangeRow(wanted, WorkingChangeKind.Modified, false)); break;
             case "hint":
@@ -279,24 +251,18 @@ public partial class MainWindow
 
     private void CheckpointClick(object sender, RoutedEventArgs e) => RunHistory(HistoryActs.CheckpointAsync);
 
-    private void PromoteClick(object sender, RoutedEventArgs e) => RunHistory(HistoryActs.PromoteAsync);
+    private void PromoteClick(object sender, RoutedEventArgs e) => RunHistory(() => HistoryActs.PromoteAsync());
 
     private void CleanHistoryClick(object sender, RoutedEventArgs e) => RunHistory(HistoryActs.CleanupAsync);
 
-    private void NewBranchClick(object sender, RoutedEventArgs e) => FromHere(id => HistoryActs.ForkFromAsync(id, andGo: true));
+    private void NewBranchClick(object sender, RoutedEventArgs e) => FromHere(HistoryActs.ForkHereAsync);
 
-    private void TagHereClick(object sender, RoutedEventArgs e) => FromHere(HistoryActs.TagAsync);
+    private void TagHereClick(object sender, RoutedEventArgs e) => FromHere(HistoryActs.TagHereAsync);
 
     private void LookOnlyClick(object sender, RoutedEventArgs e) => RunHistory(ChooseLookOnlyAsync);
 
     private void ExitPreviewClick(object sender, RoutedEventArgs e) => LeaveLookOnly();
 
     // a new branch or a tag from the menu starts at the newest revision of the branch that is open
-    private void FromHere(Func<string, Task> act) => RunHistory(async () =>
-    {
-        if (NoHistoryHere()) return;
-        await RefreshHistoryAsync();
-        if (historyModel?.HereId is { } here) await act(here);
-        else Say(historyWhy ?? "There is no history yet: make a checkpoint first.");
-    });
+    private void FromHere(Func<Task> act) => RunHistory(() => NoHistoryHere() ? Task.CompletedTask : act());
 }

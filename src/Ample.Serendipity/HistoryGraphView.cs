@@ -17,15 +17,16 @@ namespace Ample.Serendipity;
 public sealed partial class HistoryGraphView : DockPanel
 {
     private readonly HistoryHost host;
-    private readonly ToggleButton asList = Toggle("List view", "The revisions below each other, the newest first");
-    private readonly ToggleButton advanced = Toggle("Advanced view", "All revisions, also of dropped branches, with their ids");
+    private readonly ToggleButton asList = Toggle("List view", "The checkpoints below each other, the newest first");
+    private readonly ToggleButton advanced = Toggle("Advanced view", "All checkpoints, also of dropped branches, with their ids");
+    private readonly FindField search;
     private readonly TextBlock hint = NeonParts.Label(string.Empty, "Muted", 11.5);
-    private readonly ListBox list = HistoryLists.Make("Revisions", rows: false);
+    private readonly ListBox list = HistoryLists.Make("Checkpoints", rows: false);
     private readonly ItemsControl lanes = new() { Focusable = false };
     private readonly DockPanel graphArea = new();
     private readonly StackPanel facts = new();
     private readonly WrapPanel acts = new() { Margin = new Thickness(0, 6, 0, 6) };
-    private readonly ListBox files = HistoryLists.Make("Files of the revision", rows: true);
+    private readonly ListBox files = HistoryLists.Make("Files of the checkpoint", rows: true);
     private readonly TextBlock filesHead = NeonParts.Label(string.Empty, "Muted", 11.5);
     private readonly ColumnDefinition detailColumn = new() { Width = new GridLength(360), MinWidth = 220 };
     private HistoryModel? model;
@@ -34,6 +35,10 @@ public sealed partial class HistoryGraphView : DockPanel
     private string? lookAt;
     private string? filesOf;
     private int filesTicket;
+    private string query = string.Empty;
+    private HistorySearch? index;       // of the history that is shown, made when something is searched for
+    private IReadOnlySet<string>? hits;   // null: nothing is searched for
+    private int searchTicket;
     private bool painting;
     private bool choosing;
 
@@ -65,15 +70,22 @@ public sealed partial class HistoryGraphView : DockPanel
         });
         Button branches = NeonParts.Small("Branches", "Show the branches", "The tree of branches");
         branches.Click += (_, _) => host.ShowBranch(model?.LineOf(chosen) ?? model?.History.Current ?? string.Empty);
-        Button compare = NeonParts.Small("Compare...", "Compare two states", "Compare any two branches, tags or revisions");
+        Button compare = NeonParts.Small("Compare...", "Compare two checkpoints", "Compare any two branches, tags or checkpoints");
         compare.Click += (_, _) => host.Compare(null, null);
-        Button checkpoint = NeonParts.Small("Checkpoint...", "Make a checkpoint", "Make a revision of the source files on the current branch");
+        Button checkpoint = NeonParts.Small("Checkpoint...", "Make a checkpoint", "Make a checkpoint of the source files on the current branch");
         checkpoint.Click += (_, _) => host.Act(a => a.CheckpointAsync());
-        Button clean = NeonParts.Small("Clean up...", "Clean up the history", "Remove the content of revisions that no branch and no tag reaches");
+        Button clean = NeonParts.Small("Clean up...", "Clean up the history", "Remove the content of checkpoints that no branch and no tag reaches");
         clean.Click += (_, _) => host.Act(a => a.CleanupAsync());
+        Grid searchBox = NeonParts.SearchBox("Search message, branch, tag, file...", "Search the history", typed =>
+        {
+            query = typed;
+            Search();
+        }, out search);
+        searchBox.Width = 230;
+        searchBox.Margin = new Thickness(0, 0, 10, 0);
         WrapPanel bar = new() { Margin = new Thickness(10, 8, 10, 6) };
         hint.Margin = new Thickness(0, 4, 0, 0);
-        foreach (UIElement part in new UIElement[] { asList, advanced, checkpoint, compare, branches, clean, hint }) bar.Children.Add(part);
+        foreach (UIElement part in new UIElement[] { searchBox, asList, advanced, checkpoint, compare, branches, clean, hint }) bar.Children.Add(part);
         SetDock(bar, Dock.Top);
         Children.Add(bar);
 
@@ -146,7 +158,9 @@ public sealed partial class HistoryGraphView : DockPanel
         model = shown;
         if (shown?.Node(chosen) is null) chosen = shown?.HereId;
         filesOf = null;   // the files are read again: a clean-up may have removed them
-        Paint();
+        index = null;
+        if (hits is null) Paint();
+        else Search();
         if (shown is null || shown.History.Nodes.Count == 0) hint.Text = why ?? "This project has no history yet. Save all or make a checkpoint to begin.";
     }
 
@@ -157,6 +171,14 @@ public sealed partial class HistoryGraphView : DockPanel
     {
         if (model?.Node(nodeId) is null) return false;
         chosen = nodeId;
+        if (hits?.Contains(nodeId) == false)
+        {
+            // it was asked for by its own name: the search gives way, now and not when the box has waited for more typing
+            (query, hits) = (string.Empty, null);
+            searchTicket++;
+            search.Clear();
+        }
+
         if (advanced.IsChecked != true && model.VisibleNodes(advanced: false).All(n => n.NodeId != nodeId))
         {
             choosing = true;   // for this revision only: how the person left the view stays kept
@@ -202,15 +224,51 @@ public sealed partial class HistoryGraphView : DockPanel
             e.Handled = true;
             OpenFile();
         };
-        files.ToolTip = "Double-click or Enter: compare a file with now, and restore it";
+        files.ToolTip = "Double-click or Enter: what this checkpoint changed in the file. Right-click: compare it with now, and restore it";
+        HistoryMenus.Attach(files, FileMenu);
         foreach (UIElement part in new UIElement[] { facts, acts, filesHead, scope, files }) detail.Children.Add(part);
         return detail;
     }
 
+    // the files of the revisions are in memory with the history; the changed ones of each are worked out once, off the UI thread
+    private async void Search()
+    {
+        int mine = ++searchTicket;
+        string wanted = query;
+        if (model is not { } searched || wanted.Trim().Length == 0)
+        {
+            hits = null;
+            Paint();
+            return;
+        }
+
+        try
+        {
+            if (index is null)
+            {
+                Dictionary<string, IReadOnlyDictionary<string, string>> states = new(StringComparer.Ordinal);
+                foreach (OutlineNode node in searched.History.Nodes) states[node.NodeId] = await host.FilesOf(node.NodeId);
+                HistorySearch made = await Task.Run(() => new HistorySearch(searched, states));
+                if (!ReferenceEquals(model, searched)) return;   // another history came: it searches again
+                index = made;
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException or Ample.Core.Abstractions.AmpleException)
+        {
+            if (mine == searchTicket) hint.Text = "The history could not be searched: " + ex.Message;
+            return;
+        }
+
+        if (mine != searchTicket) return;   // something else was typed meanwhile
+        hits = index.Find(wanted);
+        if (hits.Count > 0 && (chosen is null || !hits.Contains(chosen))) chosen = searched.History.Nodes.Last(n => hits.Contains(n.NodeId)).NodeId;
+        Paint();
+    }
+
     private void Paint()
     {
-        bool row = asList.IsChecked == true, all = advanced.IsChecked == true, focused = list.IsKeyboardFocusWithin;
-        graph = model is null ? new HistoryGraph([], []) : HistoryGraph.Of(model, all, newestFirst: row);
+        bool row = asList.IsChecked == true || hits is not null, all = advanced.IsChecked == true, focused = list.IsKeyboardFocusWithin;
+        graph = model is null ? new HistoryGraph([], []) : HistoryGraph.Of(model, all, newestFirst: row, hits);
         painting = true;
         try
         {
@@ -236,9 +294,10 @@ public sealed partial class HistoryGraphView : DockPanel
         }
 
         PaintLanes(row);
-        hint.Text = row ? "Newest first. Click to choose, double-click or Enter to go, right-click or the menu key for more."
-            : all ? "All revisions, dropped branches, ids. Click to choose, double-click or Enter to go, right-click for more."
-            : "Recent revisions and what matters (tips, studio, here, tags); Advanced view shows everything.";
+        hint.Text = hits is not null ? FormattableString.Invariant($"{hits.Count} of {model?.History.Nodes.Count ?? 0} checkpoints match")
+            : row ? "Newest first. Click to choose, double-click or Enter to go, right-click or the menu key for more."
+            : all ? "All checkpoints, dropped branches, ids. Click to choose, double-click or Enter to go, right-click for more."
+            : "Recent checkpoints and what matters (tips, studio, here, tags); Advanced view shows everything.";
         PaintDetail();
         // after the layout: the containers do not exist yet
         Dispatcher.BeginInvoke(
@@ -261,7 +320,7 @@ public sealed partial class HistoryGraphView : DockPanel
         foreach (string lane in graph.Lanes)
         {
             TextBlock name = NeonParts.Label(lane.Length > 0 ? lane : "(no branch)", lane == "studio" ? "Warning" : "Muted", 12, bold: lane == model?.History.Current);
-            name.ToolTip = lane.Length > 0 ? lane : "Revisions that no branch reaches any more";
+            name.ToolTip = lane.Length > 0 ? lane : "Checkpoints that no branch reaches any more";
             Border cell = new() { Height = RevisionCell.LaneHeight, Child = name, Background = System.Windows.Media.Brushes.Transparent };
             if (model?.Line(lane) is { } line) HistoryMenus.Attach(cell, () => HistoryMenus.Branch(model, line, host));
             names.Children.Add(cell);
@@ -284,19 +343,25 @@ public sealed partial class HistoryGraphView : DockPanel
         }
 
         string id = HistoryModel.ShortId(node.NodeId);
-        TextBlock head = NeonParts.Label("Revision " + id, "Text", 13.5, bold: true);
+        TextBlock head = NeonParts.Label("Checkpoint " + id, "Text", 13.5, bold: true);
         head.Margin = new Thickness(0, 0, 0, 6);
         facts.Children.Add(head);
         foreach ((string name, string value) in RevisionDetail.Facts(model, node, advanced.IsChecked == true)) facts.Children.Add(Fact(name, value));
         HistoryGo go = model.GoTargets(node.NodeId);
         (string label, string tip, bool enabled) = RevisionDetail.Go(go);
         AddAct(label, tip, () => host.Act(a => a.GoToNodeAsync(node.NodeId)), enabled);
-        if (host.Has(SourceControlFeatures.LookOnly)) AddAct("Look only", "Look at this revision read-only; nothing is changed or switched", () => host.LookOnly(node.NodeId));
-        AddAct("Compare...", "Compare this revision with the current branch", () => host.Compare(node.NodeId, model.History.Current));
-        AddAct("Create branch from here...", "A new branch that starts at this revision. You stay where you are and open work is left alone.",
+        if (host.Has(SourceControlFeatures.LookOnly)) AddAct("Look only", "Look at this checkpoint read-only; nothing is changed or switched", () => host.LookOnly(node.NodeId));
+        AddAct("Changes", "What this checkpoint changed, file by file", () => host.ShowChanges(node, null));
+        AddAct("Compare...", "Compare this checkpoint with the current branch", () => host.Compare(node.NodeId, model.History.Current));
+        if (host.Has(SourceControlFeatures.RestoreRevision))
+        {
+            AddAct("Restore this checkpoint...", HistoryMenus.RestoreTip, () => host.Act(a => a.RestoreRevisionAsync(node.NodeId)), !node.Reclaimed);
+        }
+
+        AddAct("Create branch from here...", "A new branch that starts at this checkpoint. You stay where you are and open work is left alone.",
             () => host.Act(a => a.ForkFromAsync(node.NodeId, andGo: false)));
-        if (host.Has(SourceControlFeatures.Tags)) AddAct("Tag...", "Give this revision a name that stays", () => host.Act(a => a.TagAsync(node.NodeId)));
-        if (node.Redux is long record && host.Has(SourceControlFeatures.ReduxLinks)) AddAct("Show " + node.ReduxRef, "Show the AMPLE Redux record of this revision", () => host.ShowRedux(record));
+        if (host.Has(SourceControlFeatures.Tags)) AddAct("Tag...", "Give this checkpoint a name that stays", () => host.Act(a => a.TagAsync(node.NodeId)));
+        if (node.Redux is long record && host.Has(SourceControlFeatures.ReduxLinks)) AddAct("Show " + node.ReduxRef, "Show the AMPLE Redux record of this checkpoint", () => host.ShowRedux(record));
         ReadFiles(node);
     }
 
@@ -338,7 +403,7 @@ public sealed partial class HistoryGraphView : DockPanel
             if (mine != filesTicket) return;   // another revision was chosen meanwhile
             IReadOnlyList<(string Path, string Change)> found = RevisionDetail.Files(now, before);
             int changed = found.Count(f => f.Change.Length > 0);
-            filesHead.Text = before is null ? "Files (the first revision)" : $"Files ({changed} changed since the revision before)";
+            filesHead.Text = before is null ? "Files (the first checkpoint)" : $"Files ({changed} changed since the checkpoint before)";
             foreach ((string path, string change) in found.OrderBy(f => f.Change.Length == 0).ThenBy(f => f.Path, StringComparer.Ordinal)) files.Items.Add(FileRow(path, change));
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException or Ample.Core.Abstractions.AmpleException
@@ -364,10 +429,20 @@ public sealed partial class HistoryGraphView : DockPanel
 
     private void OpenFile()
     {
-        if (model?.Node(chosen) is not { } node || files.SelectedItem is not ListBoxItem { Tag: (string path, string change) }) return;
+        if (model?.Node(chosen) is { } node && files.SelectedItem is ListBoxItem { Tag: (string path, string) }) host.ShowChanges(node, path);
+    }
+
+    /// <summary>The menu of the chosen file.</summary>
+    /// <returns>The menu, or null when no file is chosen.</returns>
+    internal ContextMenu? FileMenu()
+    {
+        if (model?.Node(chosen) is not { } node || files.SelectedItem is not ListBoxItem { Tag: (string path, string change) }) return null;
+        ContextMenu menu = HistoryMenus.New(path);
+        HistoryMenus.Add(menu, "Changes in this checkpoint", () => host.ShowChanges(node, path));
         // a file that this revision removed is in the revision before it
         OutlineNode holder = change == "removed" && model.Node(node.ParentId) is { } parent ? parent : node;
-        host.ShowFiles("Revision " + HistoryModel.ShortId(holder.NodeId), [holder], path);
+        HistoryMenus.Add(menu, "Compare with now", () => host.ShowFiles([holder], path));
+        return menu;
     }
 
     private void Go(GraphSlot slot)
@@ -385,7 +460,7 @@ public sealed partial class HistoryGraphView : DockPanel
             return;
         }
 
-        if (asList.IsChecked == true || e.Key is not (Key.Up or Key.Down)) return;
+        if (asList.IsChecked == true || hits is not null || e.Key is not (Key.Up or Key.Down)) return;
         // in the graph up and down go to the nearest revision in the lane above or below
         e.Handled = true;
         int at = graph.Slots.ToList().IndexOf(slot), side = e.Key == Key.Up ? -1 : 1;
@@ -400,7 +475,7 @@ public sealed partial class HistoryGraphView : DockPanel
     // a label in the graph runs over the two places after its dot, so those come into sight first
     private void Reveal(object slot)
     {
-        if (asList.IsChecked != true)
+        if (asList.IsChecked != true && hits is null)
         {
             int at = graph.Slots.ToList().IndexOf((GraphSlot)slot);
             list.ScrollIntoView(graph.Slots[Math.Min(at + 2, graph.Slots.Count - 1)]);

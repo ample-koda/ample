@@ -75,7 +75,13 @@ fixed only from this release on.
   licence before a download.
 - **Source control in Serendipity, when you want it.** It is off in every
   project until you turn it on. Then it has checkpoints, branches as a tree,
-  the revisions as a graph and a comparison of two states.
+  the checkpoints as a graph with a search box, and a comparison of two texts
+  that marks what changed in a line. You can restore a checkpoint, choose the
+  files that go into one, and make any branch the main branch. *Look only*
+  opens an older song and plays it, with *Then* and *Now* at the same bar.
+- **A checkpoint knows its samples.** AMPLE keeps the name and checksum of each
+  sample, and says which ones are missing or changed when you go to a branch
+  or restore a checkpoint. The samples themselves are not copied.
 - **The assistant** can use Claude or Codex. A change is taken over only as it
   was shown, and what you take back in Settings holds at once.
 - **VLC plugin (alpha)** that plays songs and packages in VLC.
@@ -130,6 +136,8 @@ fixed only from this release on.
 - **Sign-in.** `ample auth set-password` counts at once in a running server and
   ends the open sessions. An opened page can no longer reach more addresses
   than it needs.
+- The copy of a project in which a proposal of the assistant is built no longer
+  takes along what a link in the project points to outside it.
 
 ### Fixed
 
@@ -184,6 +192,10 @@ fixed only from this release on.
   while a tooltip was open, seen under Wine.
 - A control lane that is chosen in the arrangement stays chosen when the song
   changes.
+- On Windows another program can save or delete a file of a project while the
+  Studio reads it for source control.
+- The history says branch and checkpoint everywhere, and shows times in the time
+  of your computer.
 
 ## 0.3.2 (24 December 2026)
 

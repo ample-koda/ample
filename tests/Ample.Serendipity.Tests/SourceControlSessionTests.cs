@@ -136,7 +136,7 @@ public sealed class SourceControlSessionTests : IDisposable
         Assert.True(await session.CheckpointAsync("some", ["song.amplet"]));
         Assert.Equal(["setup First", "checkpoint some: song.amplet"], fake.Calls);
         Assert.Equal(1, changed);
-        Assert.Contains("Fake system cannot do this", (await Assert.ThrowsAsync<AmpleException>(() => session.PreviewPromoteAsync())).Message);
+        Assert.Contains("Fake system cannot do this", (await Assert.ThrowsAsync<AmpleException>(() => session.PreviewPromoteAsync("garage"))).Message);
         await Assert.ThrowsAsync<AmpleException>(() => session.TagAsync("t", "main", string.Empty));
         await Assert.ThrowsAsync<AmpleException>(() => session.PlanDangerAsync(DangerRequest.DropLine("main")));
         await Assert.ThrowsAsync<AmpleException>(() => session.RestoreLineAsync("main", "x"));
@@ -145,7 +145,7 @@ public sealed class SourceControlSessionTests : IDisposable
         session.TurnOffSourceControl();
         await session.TurnOnSourceControlAsync(new SourceControlSetup(session.SourceControlSystems.All[0], "First", true, null, null));
         Assert.Equal("garage", (await session.ReadHistoryAsync()).Current);   // the history of the system that is chosen now
-        await Assert.ThrowsAsync<AmpleException>(() => session.CheckpointAsync("some", ["song.amplet"]));
+        Assert.False(await session.CheckpointAsync("some", ["song.amplet"]));   // it can do it, and the file did not change
     }
 
     [Fact]
@@ -211,10 +211,11 @@ public sealed class SourceControlSessionTests : IDisposable
         Func<Task>[] all =
         [
             () => session.ReadHistoryAsync(), () => session.PeekAsync("studio"), () => session.DiffAsync("studio", "garage"), () => session.CheckpointAsync("x"),
-            () => session.ForkAsync("x", null), () => session.GoAsync("studio"), () => session.TagAsync("x", "studio", string.Empty), () => session.PreviewPromoteAsync(),
-            () => session.PromoteAsync("x"), () => session.RestoreLineAsync("x", "y"), () => session.PlanDangerAsync(DangerRequest.Cleanup()),
+            () => session.ForkAsync("x", null), () => session.GoAsync("studio"), () => session.TagAsync("x", "studio", string.Empty), () => session.PreviewPromoteAsync("garage"),
+            () => session.PromoteAsync("garage", "x"), () => session.RestoreLineAsync("x", "y"), () => session.PlanDangerAsync(DangerRequest.Cleanup()),
             () => session.RunDangerAsync(DangerRequest.Cleanup(), new DangerPlan("a", [], "b", "c"), "c", "d"), () => session.WorkingChangesAsync(),
             () => session.SavedTextAsync("song.amplet"), () => session.CheckpointAsync("x", ["song.amplet"]),
+            () => session.RestoreRevisionAsync("studio"), () => session.RenameLineAsync("a", "b"),
         ];
         foreach (Func<Task> act in all) Assert.Contains("Source control is off", (await Assert.ThrowsAsync<AmpleException>(act)).Message);
     }

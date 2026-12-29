@@ -64,7 +64,7 @@ public sealed class SourceControlWizardModelTests
         model.FirstCheckpoint = string.Empty;
         await model.NextAsync();
         Assert.Equal(
-            "This project has a history already: 23 revisions, branches garage and studio. It is kept and you go on from there, on the branch garage.", model.AboutHistory());
+            "This project has a history already: 23 checkpoints, branches garage and studio. It is kept and you go on from there, on the branch garage.", model.AboutHistory());
         await model.NextAsync();
         await model.NextAsync();
         Assert.DoesNotContain(model.Summary(), l => l.StartsWith("Name of the first", StringComparison.Ordinal));

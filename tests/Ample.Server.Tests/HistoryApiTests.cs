@@ -18,6 +18,7 @@ public sealed class HistoryApiTests
         ("GET", "/api/history/peek", "Peek"),
         ("POST", "/api/history/tag", "Tag"),
         ("GET", "/api/history/promote-preview", "PromotePreview"),
+        ("GET", "/api/history/promote-lost", "PromoteLost"),
         ("POST", "/api/history/promote", "Promote"),
     ];
 

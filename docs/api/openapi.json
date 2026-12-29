@@ -5618,7 +5618,7 @@
         "tags": [
           "history"
         ],
-        "summary": "Lines, tags and the newest snapshots of the current line.",
+        "summary": "Branches, tags and the newest checkpoints of the current branch.",
         "description": "Read only.",
         "security": [
           {
@@ -5643,7 +5643,7 @@
         "tags": [
           "history"
         ],
-        "summary": "Takes a snapshot (nothing happens when nothing changed).",
+        "summary": "Makes a checkpoint (nothing happens when nothing changed).",
         "description": "Changes state. A change of a file goes through the command bus (AMPLE Redux); a change of the working copy of a song is not journaled until it is saved.",
         "security": [
           {
@@ -5668,7 +5668,7 @@
         "tags": [
           "history"
         ],
-        "summary": "Which files differ between two states (line, tag or node).",
+        "summary": "Which files differ between two checkpoints (branch, tag or checkpoint).",
         "description": "Read only.",
         "security": [
           {
@@ -5693,7 +5693,7 @@
         "tags": [
           "history"
         ],
-        "summary": "Creates a new line.",
+        "summary": "Creates a new branch.",
         "description": "Changes state. A change of a file goes through the command bus (AMPLE Redux); a change of the working copy of a song is not journaled until it is saved.",
         "security": [
           {
@@ -5718,7 +5718,7 @@
         "tags": [
           "history"
         ],
-        "summary": "Switches the working files to a line (unsaved work is checkpointed first). Open documents are reloaded.",
+        "summary": "Switches the working files to a branch (work without a checkpoint gets one first). Open documents are reloaded.",
         "description": "Changes state. A change of a file goes through the command bus (AMPLE Redux); a change of the working copy of a song is not journaled until it is saved.",
         "security": [
           {
@@ -5743,7 +5743,7 @@
         "tags": [
           "history"
         ],
-        "summary": "Every snapshot of every line with its parent, plus lines, tags and the current line (the history view draws this).",
+        "summary": "Every checkpoint of every branch with its parent, plus branches, tags and the current branch (the history view draws this).",
         "description": "Read only.",
         "security": [
           {
@@ -5768,7 +5768,7 @@
         "tags": [
           "history"
         ],
-        "summary": "Reads another state without changing anything.",
+        "summary": "Reads another checkpoint without changing anything.",
         "description": "Read only.",
         "security": [
           {
@@ -5793,8 +5793,33 @@
         "tags": [
           "history"
         ],
-        "summary": "Replaces studio with garage (the old studio stays in the history).",
+        "summary": "Replaces studio with a branch (from: the branch, garage when left out). The old studio stays in the history.",
         "description": "Changes state. A change of a file goes through the command bus (AMPLE Redux); a change of the working copy of a song is not journaled until it is saved.",
+        "security": [
+          {
+            "sessionToken": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success (JSON, or the raw data for /api/data)."
+          },
+          "default": {
+            "description": "Problem details (RFC 9457) with the AMP code in \u0027code\u0027.",
+            "content": {
+              "application/problem\u002Bjson": {}
+            }
+          }
+        }
+      }
+    },
+    "/api/history/promote-lost": {
+      "get": {
+        "tags": [
+          "history"
+        ],
+        "summary": "The checkpoints of studio whose work a branch does not have (from: the branch, garage when left out).",
+        "description": "Read only.",
         "security": [
           {
             "sessionToken": []
@@ -5818,7 +5843,7 @@
         "tags": [
           "history"
         ],
-        "summary": "What promoting garage into studio would change.",
+        "summary": "What making a branch the main branch would change (from: the branch, garage when left out).",
         "description": "Read only.",
         "security": [
           {
@@ -5843,7 +5868,7 @@
         "tags": [
           "history"
         ],
-        "summary": "Brings back a line that was dropped (it was only archived).",
+        "summary": "Brings back a branch that was dropped (it was only archived).",
         "description": "Changes state. A change of a file goes through the command bus (AMPLE Redux); a change of the working copy of a song is not journaled until it is saved.",
         "security": [
           {

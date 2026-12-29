@@ -15,7 +15,6 @@ public sealed class LookOnlyRulesTests
     [InlineData("save")]
     [InlineData("save-all")]
     [InlineData("build")]
-    [InlineData("build-play")]
     [InlineData("export-audio")]
     [InlineData("checkpoint")]
     [InlineData("promote")]
@@ -41,7 +40,7 @@ public sealed class LookOnlyRulesTests
         Assert.DoesNotContain(LookOnlyRules.NamedItems, n => !paths.Contains(n));
         string[] on = [.. items.Where(i => LookOnlyRules.AllowsMenu(i.Menu, i.Item, i.Tag)).Select(i => Plain(i.Menu) + "/" + Plain(i.Item))];
         Assert.Contains("Project/Exit preview", on);
-        Assert.Contains("Project/Compare two states", on);
+        Assert.Contains("Project/Compare two checkpoints", on);
         Assert.Contains("File/Exit", on);
         string[] changing =
         [

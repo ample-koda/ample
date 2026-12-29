@@ -319,7 +319,7 @@
           <MenuItem x:Name="HistoryMenu" Header="Source _control" local:Hint.Text="Checkpoints and branches of this project">
             <MenuItem Header="Check_point…" Click="CheckpointClick" Tag="keys:checkpoint"
                       local:Hint.Text="Keep the project as it is now, with a note" />
-            <MenuItem Header="_Look at an older state…" Click="LookOnlyClick" Tag="keys:look-only"
+            <MenuItem Header="_Look at an older checkpoint…" Click="LookOnlyClick" Tag="keys:look-only"
                       local:Hint.Text="Open an older checkpoint, read-only" />
             <MenuItem x:Name="ExitPreviewItem" Header="E_xit preview" IsEnabled="False" Click="ExitPreviewClick" Tag="keys:exit-preview"
                       local:Hint.Text="Go back to the current state" />
@@ -329,15 +329,15 @@
             <MenuItem Header="_Branches" Click="BranchesClick" Tag="keys:branches" local:Hint.Text="Every branch of this project, as a tree" />
             <MenuItem Header="_History graph" Click="HistoryGraphClick" Tag="keys:history-graph"
                       local:Hint.Text="Every checkpoint and how they follow each other" />
-            <MenuItem Header="_Compare two states" Click="CompareClick" Tag="keys:compare"
+            <MenuItem Header="_Compare two checkpoints" Click="CompareClick" Tag="keys:compare"
                       local:Hint.Text="See what differs between two checkpoints" />
             <Separator />
             <MenuItem Header="_New branch from here…" Click="NewBranchClick" Tag="keys:new-branch"
                       local:Hint.Text="Try something without touching this branch" />
-            <MenuItem Header="_Tag this state…" Click="TagHereClick" Tag="keys:tag-here" local:Hint.Text="Give this checkpoint a name" />
-            <MenuItem Header="Make garage the _main branch…" Click="PromoteClick" Tag="keys:promote"
-                      local:Hint.Text="Let the work in garage become studio" />
-            <MenuItem Header="Clean _up unreachable revisions…" Click="CleanHistoryClick" Tag="keys:clean-history"
+            <MenuItem Header="_Tag this checkpoint…" Click="TagHereClick" Tag="keys:tag-here" local:Hint.Text="Give this checkpoint a name" />
+            <MenuItem Header="Make a branch the _main branch…" Click="PromoteClick" Tag="keys:promote"
+                      local:Hint.Text="studio gets the files of the open branch" />
+            <MenuItem Header="Clean _up unreachable checkpoints…" Click="CleanHistoryClick" Tag="keys:clean-history"
                       local:Hint.Text="Delete old versions that no branch uses" />
             <Separator />
             <MenuItem x:Name="TurnOnItem" Header="Tu_rn on source control…" Click="TurnOnClick" Tag="keys:source-control-on"
@@ -634,7 +634,20 @@
         <Button x:Name="LookBannerExit" DockPanel.Dock="Right" Content="Exit preview" Click="ExitPreviewClick" Padding="12,3" Margin="10,0,0,0"
                 ToolTip="Back to your work, exactly as you left it" AutomationProperties.Name="Exit preview" />
         <ComboBox x:Name="LookBannerFiles" DockPanel.Dock="Right" MinWidth="190" MaxWidth="360" VerticalAlignment="Center" SelectionChanged="LookBannerFileChosen"
-                  ToolTip="The songs and texts of this state" AutomationProperties.Name="Files of this state" />
+                  ToolTip="The songs and texts of this checkpoint" AutomationProperties.Name="Files of this checkpoint" />
+        <Border x:Name="LookHear" DockPanel.Dock="Right" Style="{StaticResource BarSwitch}" Margin="10,0,10,0" AutomationProperties.Name="Version you hear">
+          <StackPanel Orientation="Horizontal" local:RoundClip.Radius="3">
+            <ToggleButton x:Name="LookHearThen" Style="{StaticResource BarSegment}" Height="28" Click="LookHearClick" IsChecked="True" AutomationProperties.Name="Then"
+                          ToolTip="Play the song as it was in this checkpoint, at the same bar">
+              <TextBlock Text="Then" VerticalAlignment="Center" />
+            </ToggleButton>
+            <ToggleButton x:Name="LookHearNow" Style="{StaticResource BarSegment}" Height="28" Click="LookHearClick" AutomationProperties.Name="Now" ToolTipService.ShowOnDisabled="True">
+              <TextBlock Text="Now" VerticalAlignment="Center" />
+            </ToggleButton>
+          </StackPanel>
+        </Border>
+        <TextBlock x:Name="LookBannerSamples" DockPanel.Dock="Bottom" Visibility="Collapsed" Foreground="{DynamicResource Warning}" TextWrapping="Wrap" Margin="0,3,0,0"
+                   AutomationProperties.LiveSetting="Polite" />
         <TextBlock x:Name="LookBannerText" Foreground="{DynamicResource Text}" FontWeight="SemiBold" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"
                    AutomationProperties.LiveSetting="Polite" />
       </DockPanel>
@@ -642,6 +655,9 @@
 
     <!-- a MIDI device that was not used before, while MIDI in is off (MainWindow.MidiPanels.cs) -->
     <controls:InlineMessage x:Name="MidiNotice" DockPanel.Dock="Top" Margin="12,4" CanDismiss="True" />
+
+    <!-- an act of the history that can be undone (MainWindow.HistoryActs.cs) -->
+    <controls:InlineMessage x:Name="HistoryNotice" DockPanel.Dock="Top" Margin="12,4" CanDismiss="True" />
 
     <!-- one quiet line for a project without source control (MainWindow.SourceControl.cs) -->
     <Border x:Name="SourceControlHint" DockPanel.Dock="Top" Visibility="Collapsed" Background="{DynamicResource Chrome}" BorderBrush="{DynamicResource Line}"

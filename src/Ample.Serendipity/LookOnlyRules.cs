@@ -1,15 +1,16 @@
 namespace Ample.Serendipity;
 
 /// <summary>
-/// What the window still does while an older state is only looked at (the web's <c>S.peek</c>): show, search, move around, stop what plays. It is a list of what is
+/// What the window still does while an older state is only looked at (the web's <c>S.peek</c>): show, search, move around, play that state. It is a list of what is
 /// allowed, so a command that is added later is off until somebody decides that it changes nothing.
 /// </summary>
 public static class LookOnlyRules
 {
-    // the commands of the key map that write nothing and build nothing
+    // the commands of the key map that write nothing in the project; Play builds the older state in a folder of its own
     private static readonly HashSet<string> Commands = new(StringComparer.Ordinal)
     {
-        "stop", "play-pause", "debug-stop", "view-properties", "view-explorer", "view-toolbox", "settings", "view-blocks", "view-source", "view-arrangement",
+        "build-play", "build-play-alt", "play-live", "stop", "play-pause", "debug-stop", "view-properties", "view-explorer", "view-toolbox", "settings",
+        "view-blocks", "view-source", "view-arrangement",
         "view-roll", "view-mixer", "view-playlist", "roll-window", "redux", "history", "branches", "history-graph", "compare", "look-only", "exit-preview", "close",
         "find-replace", "command-palette", "keyboard-shortcuts", "visualiser", "source-control", "bars-wider", "bars-narrower", "play-mode",
         "pattern-song", "pattern-next", "pattern-previous", "view-rack", "view-waveforms", "close-windows", "go-definition", "find-references",

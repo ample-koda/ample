@@ -12,6 +12,9 @@ public interface IFileSystem
     /// <summary>Reads an entire UTF-8 text file.</summary>
     ValueTask<string> ReadAllTextAsync(string path, CancellationToken cancellationToken);
 
+    /// <summary>Reads a text and lets other programs save or delete the file meanwhile. The text can be half written: only for a look that is taken again, never for what is kept.</summary>
+    ValueTask<string> PeekTextAsync(string path, CancellationToken cancellationToken) => ReadAllTextAsync(path, cancellationToken);
+
     /// <summary>Reads an entire file.</summary>
     ValueTask<byte[]> ReadAllBytesAsync(string path, CancellationToken cancellationToken);
 

@@ -14,7 +14,7 @@ internal sealed class LookOnlyPage : ContentControl
     public LookOnlyPage()
     {
         Focusable = false;
-        AutomationProperties.SetName(this, "Older state, read-only");
+        AutomationProperties.SetName(this, "Older checkpoint, read-only");
     }
 }
 
@@ -49,26 +49,45 @@ public partial class MainWindow
         if (NoHistoryHere() || session is not { } current) return;
         long mine = lookOpens.Next();
         IReadOnlyDictionary<string, string> files;
-        using (BeginBusy("Reading " + HistoryModel.ShortId(reference) + "…")) files = await Task.Run(() => current.PeekAsync(reference));
+        string samples;
+        using (BeginBusy("Reading " + HistoryModel.ShortId(reference) + "…"))
+        {
+            files = await Task.Run(() => current.PeekAsync(reference));
+            samples = await SamplesOfLookAsync(current, reference);
+        }
+
         if (!lookOpens.Owns(mine) || !ReferenceEquals(session, current)) return;   // another state was asked for, the preview was left, or the project changed
         string? open = look?.Path ?? ((ActiveSong ?? lastSong) is { } song ? current.RelativePath(song.Path) : null);
         IReadOnlyList<string> songs = HistoryModel.PeekSongs(files.Keys.Where(p => LookOnlyRules.CanShow(p, files[p])), open);
         if (songs.Count == 0)
         {
-            Say("That state has no song.");
+            Say("That checkpoint has no song.");
             return;
         }
 
         string path = songs[0];
         if (path != open && songs.Count > 1)
         {
-            string intro = open is null ? "Which song of that state do you want to look at?" : $"{open} is not in that state. Which of its songs do you want to look at?";
+            string intro = open is null ? "Which song of that checkpoint do you want to look at?" : $"{open} is not in that checkpoint. Which of its songs do you want to look at?";
             if (new HistoryPickDialog("Look only", intro, "Look at it", [.. songs.Select(s => (s, s))]).Ask(this) is not { } picked) return;
             if (!lookOpens.Owns(mine) || !ReferenceEquals(session, current)) return;
             path = picked;
         }
 
-        StartLook(current, NodeOfReference(reference), files, path);
+        StartLook(current, NodeOfReference(reference), files, path, samples);
+    }
+
+    // the state can be looked at without knowing its samples
+    private static async Task<string> SamplesOfLookAsync(StudioSession current, string reference)
+    {
+        try
+        {
+            return HistoryModel.SamplesText(await Task.Run(() => current.SampleChangesAsync(reference)), 8);
+        }
+        catch (Exception ex) when (HistoryFlows.Expected(ex))
+        {
+            return string.Empty;
+        }
     }
 
     /// <summary>Goes back to the project: the open documents are switched on again exactly as they were left.</summary>
@@ -77,6 +96,7 @@ public partial class MainWindow
         lookOpens.Next();   // a state that is still being read does not open any more
         if (look is not { } was) return;
         look = null;
+        StartLookSound(was.Document);
         was.Document?.Close();
         foreach (UIElement element in was.SwitchedOff) element.IsEnabled = true;
         ShowLookOnPanels();
@@ -114,8 +134,10 @@ public partial class MainWindow
         _ => reference,
     };
 
-    private void StartLook(StudioSession current, string nodeId, IReadOnlyDictionary<string, string> files, string path)
+    private void StartLook(StudioSession current, string nodeId, IReadOnlyDictionary<string, string> files, string path, string samples)
     {
+        LookBannerSamples.Text = samples;
+        LookBannerSamples.Visibility = samples.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
         StudioSession revision = current.AtRevision(files);
         if (look is { } shown)
         {
@@ -140,7 +162,7 @@ public partial class MainWindow
 
         historyGraph?.LookAt(nodeId);
         RefreshTransport();
-        Status.Text = $"You are looking at {HistoryModel.ShortId(nodeId)}, read-only.";
+        Status.Text = $"You are looking at {LookName(nodeId)}, read-only.";
     }
 
     // the documents of the project, the panels that change it and the windows that belong to a song: off, and remembered so that only these come on again
@@ -150,7 +172,7 @@ public partial class MainWindow
         [
             .. OpenDocuments().OfType<UIElement>(),
             Explorer, Toolbox, TemplatesView, AssistantView, KodaHelper, RecordButton,
-            .. OwnedWindows.OfType<Window>().Where(w => w is not LayoutFloatingWindowControl and not HistoryWindow and not VisualiserWindow).Select(w => w.Content).OfType<UIElement>(),
+            .. OwnedWindows.OfType<Window>().Where(w => w is not LayoutFloatingWindowControl and not VisualiserWindow).Select(w => w.Content).OfType<UIElement>(),
         ];
         foreach (UIElement element in elements)
         {
@@ -198,7 +220,7 @@ public partial class MainWindow
     {
         if (!shown.Files.TryGetValue(path, out string? text) || !LookOnlyRules.CanShow(path, text))
         {
-            Say(path + " is not a text of that state.");
+            Say(path + " is not a text of that checkpoint.");
             return;
         }
 
@@ -212,8 +234,9 @@ public partial class MainWindow
         shown.Path = path;
         shown.Document = doc;
         shown.Page.Content = doc;
-        shown.Item.Title = Path.GetFileName(path) + " · " + HistoryModel.ShortId(shown.NodeId) + " (read-only)";
-        shown.Item.ToolTip = path + " as it was at " + HistoryModel.ShortId(shown.NodeId);
+        shown.Item.Title = Path.GetFileName(path) + " · " + LookName(shown.NodeId) + " (read-only)";
+        shown.Item.ToolTip = path + " as it was at " + LookName(shown.NodeId);
+        StartLookSound(before);
         before?.Close();
         ShowLookBanner(shown);
         ShowActive();
@@ -223,7 +246,11 @@ public partial class MainWindow
     {
         SongDocument song = new(revision, full, text);
         song.ApplyControls(settings.Controls);
+        song.ShowWaveforms(settings.Appearance.BlockWaveforms);
+        song.ShowClipWaveforms(settings.Appearance.ClipWaveforms);
         song.ShowPlaylistTab(settings.Appearance.PlaylistTab);
+        if ((look?.Document as SongDocument ?? lastSong) is { } beside) song.StandWhere(beside);
+        song.SongOfNow = OpenDocuments().OfType<SongDocument>().FirstOrDefault(d => string.Equals(d.Path, full, StringComparison.OrdinalIgnoreCase));
         song.Checked += found =>
         {
             if (!ReferenceEquals(ActiveDocument, song)) return;
@@ -263,11 +290,19 @@ public partial class MainWindow
         if (shown.Path == path) shown.Document?.GoToLine(line, column);
     }
 
+    // a checkpoint by its message; its id only when it has none or is not in the history that was read
+    private string LookName(string nodeId)
+    {
+        string message = historyModel?.Node(nodeId)?.Message.Trim() ?? string.Empty;
+        return message.Length == 0 ? HistoryModel.ShortId(nodeId) : message.Length > 40 ? message[..39] + "…" : message;
+    }
+
     private void ShowLookBanner(Look shown)
     {
-        LookBannerText.Text = $"Read-only: you are looking at {HistoryModel.ShortId(shown.NodeId)}. Nothing can change here; nothing is built.";
         OutlineNode? node = historyModel?.Node(shown.NodeId);
-        LookBannerText.ToolTip = node is null ? null : $"{node.Message}\n{HistoryModel.TimeText(node.At)}";
+        string branch = historyModel?.LineOf(shown.NodeId) is { } line ? $", branch {line}" : string.Empty;
+        LookBannerText.Text = $"Read-only: {LookName(shown.NodeId)}{branch}. Nothing can change here.";
+        LookBannerText.ToolTip = node is null ? null : $"{node.Message}\n{HistoryModel.ShortId(shown.NodeId)}  {HistoryModel.TimeText(node.At)}";
         settingLookFiles = true;
         try
         {
@@ -280,6 +315,7 @@ public partial class MainWindow
             settingLookFiles = false;
         }
 
+        ShowLookSides(shown);
         LookBanner.Visibility = Visibility.Visible;
         ExitPreviewItem.IsEnabled = true;
     }
@@ -311,7 +347,7 @@ public partial class MainWindow
         }
 
         IReadOnlyList<(string, string)> rows = [.. model.CompareRefs(null, null).Select(r => (r.Reference, r.Label))];
-        if (new HistoryPickDialog("Look only", "Which state do you want to look at? It opens read-only; your work stays as it is.", "Look at it", rows).Ask(this) is { } reference)
+        if (new HistoryPickDialog("Look only", "Which checkpoint do you want to look at? It opens read-only; your work stays as it is.", "Look at it", rows).Ask(this) is { } reference)
         {
             await EnterLookOnlyAsync(reference);
         }

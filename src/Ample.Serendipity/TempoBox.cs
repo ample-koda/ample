@@ -221,6 +221,7 @@ public sealed class TempoBox : UserControl, IBarCompact
     /// <summary>Opens the field to type in.</summary>
     internal void Type()
     {
+        if (closed is not null) Refused?.Invoke(closed);   // a double click that does nothing says why
         if (!CanChange) return;
         rest.Stop();
         typing.Text = TempoTyping.Text(written);

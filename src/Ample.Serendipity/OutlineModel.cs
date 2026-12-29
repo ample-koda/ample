@@ -96,69 +96,6 @@ public static class OutlineModel
         return Walk(history, nodeId, _ => true);
     }
 
-    /// <summary>The files of a revision (project path to the id of its content in the takebank), read-only; empty when it cannot be read.</summary>
-    /// <param name="projectRoot">The project folder.</param>
-    /// <param name="nodeId">The revision.</param>
-    /// <returns>The files, by path.</returns>
-    public static IReadOnlyDictionary<string, string> FilesOf(string projectRoot, string nodeId)
-    {
-        ArgumentException.ThrowIfNullOrEmpty(projectRoot);
-        string file = Path.Combine(projectRoot, ProjectLayout.AmpleFolder, "history.db");
-        if (!File.Exists(file)) return new Dictionary<string, string>();
-        try
-        {
-            using SqliteConnection c = Ample.Storage.History.HistoryPeek.OpenReadOnly(file);
-            using SqliteCommand command = c.CreateCommand();
-            command.CommandText = "SELECT files_json FROM h_nodes WHERE node_id = $id";
-            command.Parameters.AddWithValue("$id", nodeId ?? string.Empty);
-            if (command.ExecuteScalar() is not string json) return new Dictionary<string, string>();
-            return System.Text.Json.JsonSerializer.Deserialize<Dictionary<string, string>>(json) is { } files
-                ? new SortedDictionary<string, string>(files, StringComparer.Ordinal)
-                : new Dictionary<string, string>();
-        }
-        catch (Exception ex) when (ex is SqliteException or System.Text.Json.JsonException or Ample.Core.Abstractions.AmpleException)
-        {
-            return new Dictionary<string, string>();
-        }
-    }
-
-    /// <summary>The text of a file of a revision from the takebank (read-only), or null when the id is not an id or the content is not there any more.</summary>
-    /// <param name="projectRoot">The project folder.</param>
-    /// <param name="dataId">The id of the content (from <see cref="FilesOf"/>).</param>
-    /// <returns>The text, or null.</returns>
-    public static string? TextOf(string projectRoot, string dataId)
-    {
-        if (string.IsNullOrEmpty(projectRoot) || !Ample.Storage.Takes.Takebank.IsId(dataId)) return null;   // an id from the file is checked before it names a file
-        try
-        {
-            Ample.Storage.Takes.Takebank bank = Ample.Storage.Takes.Takebank.OpenReadOnly(new Ample.Audio.IO.PhysicalFileSystem(), new Ample.Audio.IO.SystemClock(), projectRoot);
-            using Stream s = bank.OpenData(dataId);
-            using StreamReader reader = new(s, System.Text.Encoding.UTF8);
-            return reader.ReadToEnd();
-        }
-        catch (Exception ex) when (ex is Ample.Core.Abstractions.AmpleException or IOException or UnauthorizedAccessException or SqliteException)
-        {
-            return null;
-        }
-    }
-
-    /// <summary>The text a song file has now on disk (the path resolved inside the project), or null when there is none or it leaves the project.</summary>
-    /// <param name="projectRoot">The project folder.</param>
-    /// <param name="path">The project path.</param>
-    /// <returns>The text, or null.</returns>
-    public static string? CurrentText(string projectRoot, string path)
-    {
-        try
-        {
-            string full = Ample.Audio.IO.ProjectPath.Resolve(new Ample.Audio.IO.PhysicalFileSystem(), projectRoot, path);
-            return File.Exists(full) ? File.ReadAllText(full) : null;
-        }
-        catch (Exception ex) when (ex is Ample.Core.Abstractions.AmpleException or ArgumentException or IOException or UnauthorizedAccessException)
-        {
-            return null;
-        }
-    }
-
     private static List<OutlineNode> Walk(OutlineHistory history, string? from, Func<string, bool> mine)
     {
         Dictionary<string, OutlineNode> byId = new(StringComparer.Ordinal);

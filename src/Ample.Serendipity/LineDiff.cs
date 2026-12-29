@@ -11,6 +11,9 @@ public enum DiffKind
 
     /// <summary>Only in the new text (the draft).</summary>
     New,
+
+    /// <summary>No line of this text: a gap beside a line that only the other text has (see <see cref="DiffTable"/>).</summary>
+    Gap,
 }
 
 /// <summary>One line of a comparison.</summary>

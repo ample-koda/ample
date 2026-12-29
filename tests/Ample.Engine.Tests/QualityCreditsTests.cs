@@ -186,6 +186,9 @@ public sealed class QualityTests
         Assert.Equal("AMP5333", stop.DiagnosticCode);
         Assert.Contains("Q001", stop.Message, StringComparison.Ordinal);
         Assert.DoesNotContain(rig.History.Tags(), t => t.Name == "v1");
+        Assert.Equal(rig.History.LineOf("studio").Head, (await rig.History.PromoteAsync()).NodeId);   // the same files: nothing is promoted, so nothing is asked
+        rig.Write("song.amplet", "two");
+        await rig.History.CheckpointAsync("second");
         Assert.Equal("AMP5333", (await Assert.ThrowsAsync<AmpleException>(async () => await rig.History.PromoteAsync())).DiagnosticCode);
 
         rig.Bank.Tombstone(clipped, "replaced by a better mix");

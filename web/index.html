@@ -150,7 +150,16 @@
       <div id="hist-project-view">
       <div class="row"><span id="b-studio" class="badge studio" title="The main branch of the project (called studio) and the revision it points at."></span></div>
       <p class="note">Double-click a revision to go there; right-click for more. Two pointers: <b>here</b> (ring) and <b>studio</b> (star). Tags are locked.</p>
-      <div class="row"><button id="btn-promote" class="primary" title="Make the branch you work on (garage) the main branch (studio). The old main branch stays in the history.">Make this the main branch...</button><button id="btn-fork" title="Start a new branch from the main branch (studio). What you have now stays in the history.">Start a new branch...</button><button id="h-adv" aria-pressed="false">Advanced view</button><button id="h-layout" aria-pressed="false">List view</button><button id="h-compare">Compare...</button><button id="h-cleanup">Clean up...</button><span class="note" id="h-hint"></span></div>
+      <div class="row">
+        <button id="btn-promote" class="primary"
+          title="Make the branch you work on the main branch (studio). The old main branch stays in the history.">Make this the main branch...</button>
+        <button id="btn-fork" title="Start a new branch from the main branch (studio). What you have now stays in the history.">Start a new branch...</button>
+        <button id="h-adv" aria-pressed="false">Advanced view</button>
+        <button id="h-layout" aria-pressed="false">List view</button>
+        <button id="h-compare">Compare...</button>
+        <button id="h-cleanup">Clean up...</button>
+        <span class="note" id="h-hint"></span>
+      </div>
       <div class="hgrid"><div id="history-graph-view"><div class="history-graph-scroll"><svg id="hist"></svg></div><h4 style="padding-left:0">branches</h4><div id="leaves"></div></div><div id="history-git-view" hidden></div><div id="history-splitter" role="separator" aria-label="Resize history and revision details" aria-orientation="vertical" aria-valuemin="25" aria-valuemax="75" aria-valuenow="50" tabindex="0"></div><div id="hdetail" class="hdetail"></div></div>
       </div>
       <div id="hist-edit-view" hidden><div class="row"><span class="note" id="edit-history-summary"></span><button id="edit-history-return" hidden>Return to current work</button><button id="edit-history-restore" class="primary" hidden>Restore this step</button></div><div id="edit-history-list" class="edit-history-list"></div><div id="edit-history-detail" class="hdetail"></div></div>

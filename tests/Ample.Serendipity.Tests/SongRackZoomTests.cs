@@ -200,6 +200,27 @@ public sealed class SongRackZoomTests : IDisposable
     }
 
     [Fact]
+    public void Steps_that_come_after_the_view_has_its_width_fill_it_too() => WpfThread.Run(() =>
+    {
+        using InTheme _ = new(StudioTheme.Metal);
+        RackRow row = new(RackRowKind.Voice, "beat", "kick", "drums") { Steps = [.. Enumerable.Range(0, 16).Select(i => new RackCell(0, i, '.'))], Width = 16 };
+        double Step(bool rowsFirst)
+        {
+            SongRackView view = new(null!);
+            Window window = new() { Width = 900, Height = 300, Content = new System.Windows.Controls.ScrollViewer { Content = view }, ShowActivated = false };
+            if (rowsFirst) view.Show([row], 4, false);
+            window.Show();
+            window.UpdateLayout();
+            if (!rowsFirst) view.Show([row], 4, false);
+            double step = view.StepLeft(row, 1) - view.StepLeft(row, 0);
+            window.Close();
+            return step;
+        }
+
+        Assert.Equal(Step(rowsFirst: true), Step(rowsFirst: false), 3);
+    });
+
+    [Fact]
     public void Find_keeps_an_instrument_whole()
     {
         RackRow[] rows =

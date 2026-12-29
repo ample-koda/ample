@@ -158,17 +158,28 @@ public sealed record GraphSlot(
     public bool Dashed { get; init; }
 
     /// <summary>Gets what a screen reader says and the list shows on a hover.</summary>
-    public string Name => $"Revision {HistoryModel.ShortId(Node.NodeId)}: {Node.Message} ({Branch ?? "no branch"})";
+    public string Name => $"Checkpoint {HistoryModel.ShortId(Node.NodeId)}: {Node.Message} ({Branch ?? "no branch"})";
 
-    /// <summary>Gets the labels at the dot: the tags, or the start of the message.</summary>
-    public IReadOnlyList<string> Labels => Tags.Count > 0 ? [.. Tags.Select(t => "tag " + t)] : [Node.Message.Length > 21 ? Node.Message[..20] + "…" : Node.Message];
+    /// <summary>Gets the branches that start here and have no checkpoint of their own yet.</summary>
+    public IReadOnlyList<string> Starts { get; init; } = [];
+
+    /// <summary>Gets the labels at the dot: the start of the message, then the branches that start here and the tags.</summary>
+    public IReadOnlyList<string> Labels =>
+        [Node.Message.Length > 21 ? Node.Message[..20] + "…" : Node.Message, .. Starts.Select(b => "branch " + b), .. Tags.Select(t => "tag " + t)];
+
+    /// <summary>Gets a value indicating whether AMPLE made it by itself before a switch.</summary>
+    public bool Automatic => Node.Kind == HistoryModel.AutomaticKind;
 
     /// <summary>Gets the second line of the list view: the id, what the revision is, and its time.</summary>
     public string Meta
     {
         get
         {
-            IEnumerable<string?> labels = [Branch ?? "no branch", Here ? "here" : null, Studio ? "★ studio" : null, Node.ReduxRef, .. Tags.Select(t => "tag: " + t)];
+            IEnumerable<string?> labels =
+            [
+                Branch ?? "no branch", .. Starts.Select(b => "branch: " + b), Here ? "here" : null, Studio ? "★ studio" : null, Node.ReduxRef,
+                .. Tags.Select(t => "tag: " + t),
+            ];
             return $"{HistoryModel.ShortId(Node.NodeId)}  {string.Join(" · ", labels.OfType<string>())}  ·  {HistoryModel.TimeText(Node.At)}";
         }
     }
@@ -186,11 +197,12 @@ public sealed record HistoryGraph(IReadOnlyList<GraphSlot> Slots, IReadOnlyList<
     /// <param name="model">The history.</param>
     /// <param name="advanced">Whether every revision is shown, also of dropped branches.</param>
     /// <param name="newestFirst">Whether the newest revision comes first (the list view); otherwise the oldest does (the graph).</param>
+    /// <param name="only">The revisions that are shown and no others (a search looks in all of them), or null.</param>
     /// <returns>The graph.</returns>
-    public static HistoryGraph Of(HistoryModel model, bool advanced, bool newestFirst)
+    public static HistoryGraph Of(HistoryModel model, bool advanced, bool newestFirst, IReadOnlySet<string>? only = null)
     {
         ArgumentNullException.ThrowIfNull(model);
-        List<OutlineNode> nodes = [.. model.VisibleNodes(advanced)];
+        List<OutlineNode> nodes = [.. only is null ? model.VisibleNodes(advanced) : model.History.Nodes.Where(n => only.Contains(n.NodeId))];
         if (newestFirst) nodes.Reverse();
         HashSet<string> used = [.. nodes.Select(n => model.LineOf(n.NodeId) ?? string.Empty)];
         List<string> lanes = [.. model.Lines.Select(l => l.Name).Where(used.Contains)];
@@ -225,7 +237,7 @@ public sealed record HistoryGraph(IReadOnlyList<GraphSlot> Slots, IReadOnlyList<
                 .. nodes.Select((n, i) => new GraphSlot(
                     n, model.LineOf(n.NodeId), laneOf[model.LineOf(n.NodeId) ?? string.Empty], links[i], n.NodeId == model.HereId, n.NodeId == model.StudioId,
                     model.IsArchived(n.NodeId), model.TagsAt(n.NodeId), i % 2 == 1)
-                    { Last = i == nodes.Count - 1, Parent = parents[i].Id, Dashed = parents[i].Dashed }),
+                    { Last = i == nodes.Count - 1, Starts = model.StartingAt(n.NodeId), Parent = parents[i].Id, Dashed = parents[i].Dashed }),
             ],
             lanes);
     }
@@ -240,7 +252,7 @@ public sealed record HistoryGraph(IReadOnlyList<GraphSlot> Slots, IReadOnlyList<
 public static class RevisionDetail
 {
     /// <summary>What a revision holds and what it does not.</summary>
-    public const string Scope = "A revision holds the source files of the project (songs, components, lyrics, sequences, text). "
+    public const string Scope = "A checkpoint holds the source files of the project (songs, components, lyrics, sequences, text). "
         + "Audio samples and project settings are not part of it, so going back to it does not bring them back.";
 
     /// <summary>The facts of a revision.</summary>
@@ -275,13 +287,13 @@ public static class RevisionDetail
     public static (string Label, string Tip, bool Enabled) Go(HistoryGo go)
     {
         ArgumentNullException.ThrowIfNull(go);
-        const string Switch = "Switch the open work to the branch that ends at this revision. Open work is saved or put aside first.";
+        const string Switch = "Switch the open work to the branch that ends at this checkpoint. Open work is saved or put aside first.";
         return go.Kind switch
         {
-            HistoryGoKind.Current => ("You are on this branch", "The project is at this revision already.", false),
+            HistoryGoKind.Current => ("You are on this branch", "The project is at this checkpoint already.", false),
             HistoryGoKind.One => ("Switch to " + go.Names[0], Switch, true),
             HistoryGoKind.Many => ("Switch to a branch here...", Switch, true),
-            _ => ("Create a branch here and switch...", "No branch ends at this revision: a new branch is made from it and you switch to it. Open work is saved or put aside first.", true),
+            _ => ("Create a branch here and switch...", "No branch ends at this checkpoint: a new branch is made from it and you switch to it. Open work is saved or put aside first.", true),
         };
     }
 

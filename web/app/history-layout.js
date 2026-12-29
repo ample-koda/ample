@@ -1,7 +1,7 @@
 // The drawings and texts of the history views, worked out without a page: the tree of the branch manager, the graph and the list of revisions, and
 // what the detail pane says. The twin of src/Ample.Serendipity/HistoryLayout.cs; spec-tests/twins/history-layout.json holds the two together.
 
-import { fmtTime, lineChain, lineParent, shortId, visibleNodes } from './history-model.js';
+import { fmtTime, lineChain, lineParent, shortId, startingAt, visibleNodes } from './history-model.js';
 
 const MARGIN = 20, LEVEL_WIDTH = 260, ROW_HEIGHT = 130, MAX_DOTS = 8;
 
@@ -57,13 +57,14 @@ export function revisionGraph(m, advanced, newestFirst) {
   const slots = nodes.map((n, i) => {
     let parent = m.byId.get(n.parentId), dashed = false;
     while (parent && !shown.has(parent.nodeId)) { parent = m.byId.get(parent.parentId); dashed = true; }
-    const branch = branchOf(n), tags = m.tagsAt.get(n.nodeId) ?? [], here = n.nodeId === m.hereId, studio = n.nodeId === m.studioId, name = branch ?? 'no branch';
-    const marks = [name, here && 'here', studio && '★ studio', n.reduxRef, ...tags.map((t) => `tag: ${t}`)].filter(Boolean);
+    const branch = branchOf(n), tags = m.tagsAt.get(n.nodeId) ?? [], starts = startingAt(m, n.nodeId);
+    const here = n.nodeId === m.hereId, studio = n.nodeId === m.studioId, name = branch ?? 'no branch';
+    const marks = [name, ...starts.map((b) => `branch: ${b}`), here && 'here', studio && '★ studio', n.reduxRef, ...tags.map((t) => `tag: ${t}`)].filter(Boolean);
     return {
       node: n, branch, lane: lanes.indexOf(branch ?? ''), parent: parent?.nodeId ?? null, dashed: !!parent && dashed, here, studio, dropped: m.archived.has(branch),
       above: i % 2 === 1,   // the labels alternate: one below the dot, the next above it, so a label has two columns of room instead of one
-      labels: tags.length ? tags.map((t) => `tag ${t}`) : [n.message.length > 21 ? `${n.message.slice(0, 20)}…` : n.message],
-      name: `Revision ${shortId(n.nodeId)}: ${n.message} (${name})`,
+      labels: [n.message.length > 21 ? `${n.message.slice(0, 20)}…` : n.message, ...starts.map((b) => `branch ${b}`), ...tags.map((t) => `tag ${t}`)],
+      name: `Checkpoint ${shortId(n.nodeId)}: ${n.message} (${name})`,
       meta: `${shortId(n.nodeId)}  ${marks.join(' · ')}  ·  ${fmtTime(n.at)}`,
     };
   });
@@ -71,7 +72,7 @@ export function revisionGraph(m, advanced, newestFirst) {
 }
 
 /** What a revision holds and what it does not. */
-export const REVISION_SCOPE = 'A revision holds the source files of the project (songs, components, lyrics, sequences, text). '
+export const REVISION_SCOPE = 'A checkpoint holds the source files of the project (songs, components, lyrics, sequences, text). '
   + 'Audio samples and project settings are not part of it, so going back to it does not bring them back.';
 
 /** The facts of a revision, `[name, value]` in order; the ids only when `advanced`. */
@@ -91,13 +92,13 @@ export function revisionFacts(m, n, advanced) {
   ];
 }
 
-const SWITCH = 'Switch the open work to the branch that ends at this revision. Open work is saved or put aside first.';
+const SWITCH = 'Switch the open work to the branch that ends at this checkpoint. Open work is saved or put aside first.';
 
 /** The Go button of a revision for an answer of goTargets: its text, its tip, and whether there is anywhere to go. */
 export function goButton(target) {
-  if (target.kind === 'current') return { label: 'You are on this branch', tip: 'The project is at this revision already.', enabled: false };
+  if (target.kind === 'current') return { label: 'You are on this branch', tip: 'The project is at this checkpoint already.', enabled: false };
   if (target.kind === 'one') return { label: `Switch to ${target.name}`, tip: SWITCH, enabled: true };
   if (target.kind === 'many') return { label: 'Switch to a branch here...', tip: SWITCH, enabled: true };
-  const tip = 'No branch ends at this revision: a new branch is made from it and you switch to it. Open work is saved or put aside first.';
+  const tip = 'No branch ends at this checkpoint: a new branch is made from it and you switch to it. Open work is saved or put aside first.';
   return { label: 'Create a branch here and switch...', tip, enabled: true };
 }

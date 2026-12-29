@@ -101,11 +101,19 @@ public sealed class HistoryViewsTests
         Shown(view);
         view.Show(Model);
         Assert.Equal("d", view.Chosen);   // where the project is
+        DialogParts.Picture(Window.GetWindow(view), "graph");
         Assert.DoesNotContain(view.Shown, s => s.Dropped);
         Assert.Contains("branch: garage (tip)", view.Facts);
         Assert.Contains("AMPLE Redux: AR-12", view.Facts);
         WpfThread.PumpUntil(() => view.Files.Count > 0, 0);
         Assert.Equal(["song.amplet changed", "same.txt"], view.Files);
+        // a file: what this checkpoint changed in it comes first, now is the second choice
+        ListBox files = Named<ListBox>(view, "Files of the checkpoint");
+        files.SelectedIndex = 0;
+        files.RaiseEvent(new MouseButtonEventArgs(Mouse.PrimaryDevice, 0, MouseButton.Left) { RoutedEvent = Control.MouseDoubleClickEvent });
+        Press(view, "Changes");
+        Choose(view.FileMenu()!, "Compare with now");
+        Assert.Equal(["changes d song.amplet", "changes d ", "files d song.amplet"], Taken(asked));
         Press(view, "Show AR-12");
         Assert.True(view.Choose("e"));
         view.UpdateLayout();
@@ -117,6 +125,51 @@ public sealed class HistoryViewsTests
         Assert.True(view.Choose("g"));   // of a dropped branch: every revision is shown then
         Assert.Contains(view.Shown, s => s.Dropped);
         Assert.Contains("id: g", view.Facts);
+    });
+
+    [Fact]
+    public void The_name_of_a_branch_stands_beside_its_dots_in_a_high_window() => Check((_, host) =>
+    {
+        HistoryGraphView view = new(host);
+        Shown(view);
+        Window.GetWindow(view).Height = 900;
+        view.Show(Model);
+        view.UpdateLayout();
+        foreach (string lane in view.Shown.Select(s => s.Branch!).Distinct())
+        {
+            TextBlock name = All<TextBlock>(view).First(t => t.Text == lane && t.ToolTip is string);
+            RevisionCell cell = All<RevisionCell>(view).First(c => c.Slot?.Branch == lane);
+            double dot = cell.TranslatePoint(new Point(0, RevisionCell.Top + (cell.Slot!.Lane * RevisionCell.LaneHeight)), view).Y;
+            Assert.InRange(name.TranslatePoint(new Point(0, name.ActualHeight / 2), view).Y - dot, -12, 12);
+        }
+    });
+
+    [Fact]
+    public void In_the_advanced_view_no_text_lies_over_another_and_a_new_branch_is_there() => Check((_, host) =>
+    {
+        OutlineNode[] nodes = [.. Enumerable.Range(0, 8).Select(i => Node("0123456789" + i, i == 0 ? null : "0123456789" + (i - 1), "Automatic checkpoint before going to idea"))];
+        HistoryGraphView view = new(host, new HistoryViewSettings { Advanced = true });
+        Shown(view);
+        view.Show(new HistoryModel(new("wild-drop", [new("studio", "01234567897", false), new("wild-drop", "01234567897", false)], [new("mix", "01234567893", "")], nodes)));
+        view.UpdateLayout();
+        DialogParts.Picture(Window.GetWindow(view), "graph-advanced");
+        Assert.Contains("branch wild-drop", view.Shown[^1].Labels);
+        List<(string Text, Rect At)> texts = [];
+        foreach (RevisionCell cell in All<RevisionCell>(view))
+        {
+            Point from = cell.TranslatePoint(default, view);
+            texts.AddRange(cell.Texts.Select(t => (t.Text, Rect.Offset(t.At, from.X, from.Y))));
+        }
+
+        Assert.True(texts.Count >= 16, "the ids and the messages are drawn");
+        foreach (((string one, Rect a), int i) in texts.Select((t, i) => (t, i)))
+        {
+            foreach ((string two, Rect b) in texts.Skip(i + 1))
+            {
+                Rect both = Rect.Intersect(a, b);
+                Assert.False(!both.IsEmpty && both.Width > 0.5 && both.Height > 3, $"'{one}' {a} lies over '{two}' {b}");
+            }
+        }
     });
 
     [Theory]
@@ -174,11 +227,11 @@ public sealed class HistoryViewsTests
         view.Show(Model);
         view.Choose("tag:v1", "e");
         Assert.Equal(["line:studio > line:garage", "tag:v1 > e"], reads.Select(r => r.Pair));
-        reads[1].Read.SetResult([new("song.amplet", "changed", "one\n", "two\n", false, 1, 1), new("cover.png", "added", "", "\0", true, 0, 0)]);
+        reads[1].Read.SetResult([new("song.amplet", "changed", "one\n", "two\n", false, new(1, 0, 0)), new("cover.png", "added", "", "\0", true, default)]);
         WpfThread.PumpUntil(() => view.Listed.Count > 0, 0);
-        reads[0].Read.SetResult([new("late.amplet", "changed", "x\n", "y\n", false, 1, 1)]);   // the older question is answered last
+        reads[0].Read.SetResult([new("late.amplet", "changed", "x\n", "y\n", false, new(1, 0, 0))]);   // the older question is answered last
         WpfThread.PumpUntil(() => true, 200);
-        Assert.Equal(["song.amplet changed +1 -1", "cover.png added binary file"], view.Listed);
+        Assert.Equal(["song.amplet 1 line changed", "cover.png added, binary file"], view.Listed);
         Assert.Equal("2 files changed", view.Summary);
         Assert.Single(All<DiffView>(view));
         Named<ListBox>(view, "Changed files").SelectedIndex = 1;
@@ -199,7 +252,7 @@ public sealed class HistoryViewsTests
     {
         DiffView view = new(("line dark-slow (saved tip)", "one"), ("line garage (saved tip)", "two")) { Width = 390 };
         Shown(view);
-        TextBlock count = All<TextBlock>(view).Single(t => t.Text.EndsWith("differ", StringComparison.Ordinal) || t.Text.EndsWith("differs", StringComparison.Ordinal));
+        TextBlock count = All<TextBlock>(view).Single(t => t.Text == "1 line changed");
         Assert.True(count.TranslatePoint(new Point(count.ActualWidth, 0), view).X <= 390);
     });
 
@@ -209,11 +262,13 @@ public sealed class HistoryViewsTests
         ContextMenu here = HistoryMenus.Revision(Model, Model.Node("d")!, host);
         Assert.False(Item(here, "You are on this branch").IsEnabled);
         Choose(here, "Look only (read-only)");
+        Choose(here, "Changes in this checkpoint");
+        Choose(here, "Files and restore...");
         Choose(here, "Compare with here...");
         Choose(here, "Create branch from here...");
         Choose(here, "Tag...");
         Choose(here, "Show AR-12 in AMPLE Redux");
-        Assert.Equal(["look d", "compare d garage", "fork d False", "tag d", "redux 12"], Taken(asked));
+        Assert.Equal(["look d", "changes d ", "files d ", "compare d garage", "fork d False", "tag d", "redux 12"], Taken(asked));
         ContextMenu tagged = HistoryMenus.Revision(Model, Model.Node("b")!, host);
         Choose(tagged, "Create a branch here and switch...");
         Choose(tagged, "Move tag v1...");
@@ -221,10 +276,11 @@ public sealed class HistoryViewsTests
         Assert.Equal(["go node b", "move v1", "remove v1"], Taken(asked));
         ContextMenu dropped = HistoryMenus.Branch(Model, Model.Line("demo")!, host);
         Assert.False(Item(dropped, "Go to tip").IsEnabled);
-        Assert.DoesNotContain("Drop...", Labels(dropped));
+        Assert.DoesNotContain("Drop", Labels(dropped));
         Choose(dropped, "Bring back");
-        Choose(HistoryMenus.Branch(Model, Model.Line("garage")!, host), "Drop...");
-        Assert.DoesNotContain("Drop...", Labels(HistoryMenus.Branch(Model, Model.Line("studio")!, host)));
+        Assert.False(Item(HistoryMenus.Branch(Model, Model.Line("garage")!, host), "Drop").IsEnabled);   // the branch that is open
+        Choose(HistoryMenus.Branch(new HistoryModel(Tree with { Current = "studio" }), Model.Line("garage")!, host), "Drop");
+        Assert.DoesNotContain("Drop", Labels(HistoryMenus.Branch(Model, Model.Line("studio")!, host)));
         Assert.Equal(["back demo", "drop garage"], Taken(asked));
         Choose(HistoryMenus.Tag(Model, Tree.Tags[0], host), "Show in History");
         Assert.Equal(["revision b"], Taken(asked));
@@ -272,7 +328,48 @@ public sealed class HistoryViewsTests
     private static OutlineNode Node(string id, string? parent, string message) => new(id, parent, message, "2026-12-22T10:00:00Z", "checkpoint", 1);
 
     private const SourceControlFeatures Everything = SourceControlFeatures.Promote | SourceControlFeatures.DropAndBringBack | SourceControlFeatures.CleanUp | SourceControlFeatures.LookOnly
-        | SourceControlFeatures.Tags | SourceControlFeatures.MoveTags | SourceControlFeatures.ReduxLinks;
+        | SourceControlFeatures.Tags | SourceControlFeatures.MoveTags | SourceControlFeatures.ReduxLinks
+        | SourceControlFeatures.RestoreRevision | SourceControlFeatures.RenameBranch | SourceControlFeatures.Samples;
+
+    [Fact]
+    public void Any_branch_but_studio_can_be_made_the_main_one_and_its_own_branches_renamed() => Check((asked, host) =>
+    {
+        HistoryModel model = new(new OutlineHistory(
+            "garage", [new("studio", "a", false), new("garage", "a", false), new("idea", "a", false), new("gone", "a", true)], [], [Node("a", null, "first")]));
+        string[] both = ["Make this the main branch...", "Rename..."];
+        Assert.Equal(["studio", "garage", "gone", "idea"], model.Lines.Select(l => l.Name));
+        Assert.Equal(["", both[0], "", string.Join(' ', both)], model.Lines.Select(
+            line => string.Join(' ', Labels(HistoryMenus.Branch(model, line, host)).Intersect(both))));
+        ContextMenu idea = HistoryMenus.Branch(model, model.Line("idea")!, host);
+        Choose(idea, both[0]);
+        Choose(idea, both[1]);
+        Choose(HistoryMenus.Revision(model, model.Node("a")!, host), "Restore this checkpoint...");
+        Assert.Equal(["promote idea", "rename idea", "restore a"], Taken(asked));
+    });
+
+    [Fact]
+    public void A_search_shows_the_checkpoints_that_match_as_a_list_and_gives_way_to_one_that_is_asked_for() => Check((_, host) =>
+    {
+        HistoryGraphView view = new(host);
+        Shown(view);
+        view.Show(Model);
+        int all = Model.History.Nodes.Count;
+        string message = Model.History.Nodes[0].Message;
+        TextBox field = Named<TextBox>(view, "Search the history");
+        field.Text = message;
+        WpfThread.PumpUntil(() => All<TextBlock>(view).Any(t => t.Text.EndsWith($"of {all} checkpoints match", StringComparison.Ordinal)), 0, what: "the matches");
+        Assert.InRange(view.Shown.Count, 1, all - 1);
+        Assert.All(view.Shown, s => Assert.Contains(message, s.Node.Message, StringComparison.OrdinalIgnoreCase));
+        Assert.Contains(view.Shown, s => s.Node.NodeId == view.Chosen);
+        DialogParts.Picture(Window.GetWindow(view)!, "search-history");
+        field.Text = "no such words";
+        WpfThread.PumpUntil(() => view.Shown.Count == 0, 0);
+        Assert.Contains(All<TextBlock>(view), t => t.Text == $"0 of {all} checkpoints match");
+        string last = Model.History.Nodes[^1].NodeId;
+        Assert.True(view.Choose(last));
+        Assert.Equal(string.Empty, field.Text);
+        Assert.Contains(view.Shown, s => s.Node.NodeId == last);
+    });
 
     [Fact]
     public void A_system_without_tags_drops_and_look_only_shows_none_of_them() => Check(
@@ -291,7 +388,8 @@ public sealed class HistoryViewsTests
             Assert.Null(Find<Button>(graph, "Tag..."));
             Assert.Null(Find<Button>(graph, "Show AR-12"));
             Assert.NotNull(Find<Button>(graph, "Compare..."));
-            string[] kept = ["Look only (read-only)", "Tag...", "Tag tip...", "Drop...", "Bring back", "Move tag v1...", "Remove tag v1...", "Show AR-12 in AMPLE Redux"];
+            string[] kept = ["Look only (read-only)", "Tag...", "Tag tip...", "Drop", "Bring back", "Move tag v1...", "Remove tag v1...", "Show AR-12 in AMPLE Redux",
+                "Restore this checkpoint...", "Make this the main branch...", "Rename..."];
             Assert.Empty(Labels(HistoryMenus.Revision(Model, Model.Node("b")!, host)).Intersect(kept));
             Assert.Empty(Labels(HistoryMenus.Revision(Model, Model.Node("d")!, host)).Intersect(kept));
             Assert.Empty(Labels(HistoryMenus.Branch(Model, Model.Line("garage")!, host)).Intersect(kept));
@@ -313,7 +411,8 @@ public sealed class HistoryViewsTests
             Compare = (from, to) => asked.Add($"compare {from} {to}"),
             ShowRevision = id => asked.Add("revision " + id),
             ShowBranch = name => asked.Add("branch " + name),
-            ShowFiles = (title, _, file) => asked.Add($"files {title} {file}"),
+            ShowFiles = (nodes, file) => asked.Add($"files {string.Join(' ', nodes.Select(n => n.NodeId))} {file}"),
+            ShowChanges = (node, file) => asked.Add($"changes {node.NodeId} {file}"),
             ShowRedux = record => asked.Add("redux " + record),
             Features = () => features,
             FilesOf = id => Task.FromResult<IReadOnlyDictionary<string, string>>(new Dictionary<string, string> { ["song.amplet"] = id, ["same.txt"] = "1" }),
@@ -328,6 +427,7 @@ public sealed class HistoryViewsTests
         ShowRevision = host.ShowRevision,
         ShowBranch = host.ShowBranch,
         ShowFiles = host.ShowFiles,
+        ShowChanges = host.ShowChanges,
         ShowRedux = host.ShowRedux,
         Features = host.Features,
         FilesOf = files,
@@ -398,7 +498,11 @@ public sealed class HistoryViewsTests
     {
         public Task CheckpointAsync() => Note("checkpoint");
 
-        public Task<bool> CheckpointWithAsync(string message)
+        public Task RestoreRevisionAsync(string nodeId) => Note("restore " + nodeId);
+
+        public Task RenameLineAsync(string line) => Note("rename " + line);
+
+        public Task<bool> CheckpointWithAsync(string message, IReadOnlyList<string>? paths = null)
         {
             asked.Add("checkpoint " + message);
             return Task.FromResult(true);
@@ -414,13 +518,17 @@ public sealed class HistoryViewsTests
             return Task.FromResult(true);
         }
 
+        public Task<bool> ForkHereAsync() => throw new InvalidOperationException("no view asks for it");
+
+        public Task TagHereAsync() => throw new InvalidOperationException("no view asks for it");
+
         public Task TagAsync(string nodeId) => Note("tag " + nodeId);
 
         public Task MoveTagAsync(string tag) => Note("move " + tag);
 
         public Task RemoveTagAsync(string tag) => Note("remove " + tag);
 
-        public Task PromoteAsync() => Note("promote");
+        public Task PromoteAsync(string? line = null) => Note("promote " + line);
 
         public Task DropLineAsync(string line) => Note("drop " + line);
 

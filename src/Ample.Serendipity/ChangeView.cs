@@ -25,6 +25,9 @@ public sealed class ChangeView : DockPanel
     /// <summary>Gets what is said above the lines.</summary>
     public string About => about.Text;
 
+    /// <summary>Gets the comparison that is shown, or null.</summary>
+    public DiffView? Comparison => lines.Child as DiffView;
+
     /// <summary>Shows a file; the same texts again keep the place in the lines.</summary>
     /// <param name="path">The project path.</param>
     /// <param name="saved">The text in the newest revision, or null when it has no such file.</param>
@@ -41,8 +44,7 @@ public sealed class ChangeView : DockPanel
             return;
         }
 
-        (int added, int removed) = CompareModel.Count(before, now);
-        about.Text = before == now ? $"{path}: no changes since the newest revision" : FormattableString.Invariant($"{path}  +{added} -{removed}");
-        lines.Child = new DiffView(("The newest revision", before), ("Now", now));
+        about.Text = before == now ? $"{path}: no changes since the newest checkpoint" : path;   // how many lines differ is said by the comparison itself
+        lines.Child = new DiffView(("The newest checkpoint", before), ("Now", now));
     }
 }

@@ -16,6 +16,9 @@ public sealed class PhysicalFileSystem : IFileSystem
     public async ValueTask<string> ReadAllTextAsync(string path, CancellationToken cancellationToken) => await File.ReadAllTextAsync(path, cancellationToken).ConfigureAwait(false);
 
     /// <inheritdoc />
+    public async ValueTask<string> PeekTextAsync(string path, CancellationToken cancellationToken) => await AtomicFile.ReadSharedAsync(path, cancellationToken).ConfigureAwait(false);
+
+    /// <inheritdoc />
     public async ValueTask<byte[]> ReadAllBytesAsync(string path, CancellationToken cancellationToken) => await File.ReadAllBytesAsync(path, cancellationToken).ConfigureAwait(false);
 
     /// <inheritdoc />

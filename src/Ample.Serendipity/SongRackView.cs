@@ -269,6 +269,7 @@ internal sealed partial class SongRackView : FrameworkElement
         if (focusRow + 1 < rows.Count && rows[focusRow].Kind == RackRowKind.Group) focusRow++;
         focusCell = rows.Count > 0 && rows[focusRow].Steps is { } steps ? Math.Min(focusCell, steps.Count - 1) : -1;
         AutomationProperties.SetItemStatus(this, Status());
+        FitSteps();   // the first rows can come after the view got its width, and then nothing else asks for it
         InvalidateMeasure();
         InvalidateVisual();
     }
@@ -1016,7 +1017,7 @@ internal sealed partial class SongRackView : FrameworkElement
         return x >= StepLeft(row, guess) && x < StepLeft(row, guess) + stepWidth + StepGap ? guess : -1;
     }
 
-    private string Tip(int at, Part part)
+    private string? Tip(int at, Part part)
     {
         RackRow row = rows[at];
         return part switch
@@ -1033,11 +1034,23 @@ internal sealed partial class SongRackView : FrameworkElement
             Part.Level => host.Strip(row).Level is { } level ? LevelText(level) + " (drag up or down, double click: 0 dB)" : "A curve moves the level: change it in Properties.",
             Part.Mix => $"Strip {row.Mixer!.Value.Lane + 1} of {row.Mixer.Value.Block}. Drag up or down for another one, click for the list.",
             Part.Name => row.Kind == RackRowKind.Closed ? row.Why : $"{row.NoSound ?? row.Name + "."} Click opens it, Ctrl+click plays it, Shift+click chooses several, right click gives the menu.",
+            _ when row.Now is not null => NowTip(row, CellAt(row, Mouse.GetPosition(this).X)),
             _ when row.Steps is not null => RackGestures.Nectar
                 ? "Click to set a step, right-click to clear it. Shift+click changes the strength." : "Click to change the strength, right-click to clear.",
             _ when row.Kind == RackRowKind.Block => HeadTip(row, HeadAt(row, Mouse.GetPosition(this).X)),
             _ => row.Why.Length > 0 ? row.Why : row.Kind == RackRowKind.Sound ? host.About(row) : $"Open the notes of {row.Clip ?? row.Name}",
         };
+    }
+
+    /// <summary>What a step of an older checkpoint says about the song of now.</summary>
+    /// <param name="row">The row.</param>
+    /// <param name="cell">The step, or -1.</param>
+    /// <returns>The words, or null when the step is the same.</returns>
+    internal static string? NowTip(RackRow row, int cell)
+    {
+        if (cell < 0 || !row.Differs(cell)) return null;
+        static string Of(char value) => ChannelRack.Level(value) is > 0 and var level ? $"on, strength {level}" : "off";
+        return $"Here {Of(row.Steps![cell].Value)}. Now {Of(row.Now![cell])}.";
     }
 
     private string HeadTip(RackRow row, RackHead? part) => part switch
@@ -1056,7 +1069,13 @@ internal sealed partial class SongRackView : FrameworkElement
     {
         if (rows.Count == 0) return "empty";
         RackRow row = rows[focusRow];
-        string place = focusCell >= 0 && row.Steps is { } steps ? $", step {focusCell + 1} {(SequenceSteps.IsHit(steps[focusCell].Value) ? "on" : "off")}" : string.Empty;
+        string place = string.Empty;
+        if (focusCell >= 0 && row.Steps is { } steps)
+        {
+            place = $", step {focusCell + 1} {(SequenceSteps.IsHit(steps[focusCell].Value) ? "on" : "off")}";
+            if (row.Differs(focusCell)) place += ", different now";
+        }
+
         return $"{rows.Count} rows; {row.Block} {row.Name}{place}";
     }
 
@@ -1159,6 +1178,7 @@ internal sealed partial class SongRackView : FrameworkElement
                 }
 
                 dc.Pop();
+                if (row.Differs(i)) dc.DrawRoundedRectangle(null, new Pen(Res("Warning"), 2), Rect.Inflate(box, -1, -1), 2, 2);   // another step in the song of now
                 if (r == focusRow && i == focusCell && IsKeyboardFocused) dc.DrawRoundedRectangle(null, new Pen(text, 1), box, 2, 2);
             }
 

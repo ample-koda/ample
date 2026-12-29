@@ -41,6 +41,14 @@ public sealed partial class StudioSession : IHistoryStore
     public Task<IReadOnlyDictionary<string, string>> PeekAsync(string reference, CancellationToken cancellationToken = default) =>
         Control.PeekAsync(reference, cancellationToken);
 
+    /// <summary>Lists the samples of a state that are gone or are another file now; empty when the system of this project does not know them.</summary>
+    /// <param name="reference">The branch, tag or revision.</param>
+    /// <param name="cancellationToken">Stops the read.</param>
+    /// <returns>The samples.</returns>
+    public Task<IReadOnlyList<FileChange>> SampleChangesAsync(string reference, CancellationToken cancellationToken = default) =>
+        SourceControl.Has(SourceControlFeatures.Samples) && Control is ISourceControlSamples samples
+            ? samples.SampleChangesAsync(reference, cancellationToken) : Task.FromResult<IReadOnlyList<FileChange>>([]);
+
     /// <summary>Lists the files that differ between two states.</summary>
     /// <param name="from">The state before.</param>
     /// <param name="to">The state after.</param>
@@ -69,12 +77,11 @@ public sealed partial class StudioSession : IHistoryStore
     /// <summary>Goes to a branch: its files are written over the working files (what was there is checkpointed first).</summary>
     /// <param name="line">The branch.</param>
     /// <param name="cancellationToken">Stops it.</param>
-    /// <returns>When the files are written.</returns>
-    public async Task GoAsync(string line, CancellationToken cancellationToken = default)
+    /// <returns>True when what was there got an automatic checkpoint.</returns>
+    public async Task<bool> GoAsync(string line, CancellationToken cancellationToken = default)
     {
         await FlushReduxAsync().ConfigureAwait(false);
-        await Control.GoAsync(line, cancellationToken).ConfigureAwait(false);
-        RecordProject("Went to the branch " + line);
+        return await Control.GoAsync(line, cancellationToken).ConfigureAwait(false);   // the history records the switch itself
     }
 
     /// <summary>Puts a locked tag on a revision.</summary>
@@ -86,21 +93,58 @@ public sealed partial class StudioSession : IHistoryStore
     public Task TagAsync(string name, string reference, string reason, CancellationToken cancellationToken = default) =>
         Part<ISourceControlTags>(SourceControlFeatures.Tags).TagAsync(name, reference, reason, cancellationToken);
 
-    /// <summary>Shows what making garage the main branch would change.</summary>
+    /// <summary>Shows what making a branch the main branch would change.</summary>
+    /// <param name="line">The branch.</param>
     /// <param name="cancellationToken">Stops the read.</param>
     /// <returns>The preview with the revision it is about.</returns>
-    public Task<PromotePreview> PreviewPromoteAsync(CancellationToken cancellationToken = default) => Part<ISourceControlPromote>(SourceControlFeatures.Promote).PreviewPromoteAsync(cancellationToken);
+    public Task<PromotePreview> PreviewPromoteAsync(string line, CancellationToken cancellationToken = default) =>
+        Part<ISourceControlPromote>(SourceControlFeatures.Promote).PreviewPromoteAsync(line, cancellationToken);
 
-    /// <summary>Makes garage the main branch: exactly the revision that was previewed (AMP5244 when garage has a newer one).</summary>
+    /// <summary>Makes a branch the main branch: exactly the revision that was previewed (AMP5244 when the branch has a newer one).</summary>
+    /// <param name="line">The branch.</param>
     /// <param name="expectedHead">The revision of the preview.</param>
     /// <param name="cancellationToken">Stops it.</param>
     /// <returns>The new revision of studio.</returns>
-    public async Task<NodeInfo> PromoteAsync(string expectedHead, CancellationToken cancellationToken = default)
+    public async Task<NodeInfo> PromoteAsync(string line, string expectedHead, CancellationToken cancellationToken = default)
     {
         await FlushReduxAsync().ConfigureAwait(false);
-        NodeInfo made = await Part<ISourceControlPromote>(SourceControlFeatures.Promote).PromoteAsync(expectedHead, cancellationToken).ConfigureAwait(false);
-        RecordProject("Made garage the main branch");
-        return made;
+        return await Part<ISourceControlPromote>(SourceControlFeatures.Promote).PromoteAsync(line, expectedHead, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>Puts all files back as in a revision, as a new checkpoint of the current branch.</summary>
+    /// <param name="reference">The branch, tag or revision.</param>
+    /// <param name="cancellationToken">Stops it.</param>
+    /// <returns>True when one was made; false when the files are the same already.</returns>
+    public async Task<bool> RestoreRevisionAsync(string reference, CancellationToken cancellationToken = default)
+    {
+        await FlushReduxAsync().ConfigureAwait(false);
+        return await Part<ISourceControlRestore>(SourceControlFeatures.RestoreRevision).RestoreRevisionAsync(reference, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>Gives a branch another name.</summary>
+    /// <param name="line">The branch.</param>
+    /// <param name="name">The new name.</param>
+    /// <param name="cancellationToken">Stops it.</param>
+    /// <returns>When it is done.</returns>
+    public Task RenameLineAsync(string line, string name, CancellationToken cancellationToken = default) =>
+        Part<ISourceControlRename>(SourceControlFeatures.RenameBranch).RenameLineAsync(line, name, cancellationToken);
+
+    /// <summary>Lets the window replace files of the project itself, between two records of AMPLE Redux.</summary>
+    /// <param name="replace">Replaces them.</param>
+    /// <param name="description">What it is called in Redux.</param>
+    /// <returns>When it is done.</returns>
+    internal async Task ReplaceFilesAsync(Func<Task> replace, string description)
+    {
+        await FlushReduxAsync();
+        try
+        {
+            await replace();
+        }
+        finally
+        {
+            FilesTouched();   // also when it stopped halfway
+            RecordProject(description);
+        }
     }
 
     /// <summary>Brings a dropped branch back.</summary>
@@ -110,6 +154,14 @@ public sealed partial class StudioSession : IHistoryStore
     /// <returns>When it is back.</returns>
     public Task RestoreLineAsync(string line, string reason, CancellationToken cancellationToken = default) =>
         Part<ISourceControlKeeping>(SourceControlFeatures.DropAndBringBack).RestoreLineAsync(line, reason, cancellationToken);
+
+    /// <summary>Puts a branch away; <see cref="RestoreLineAsync"/> undoes it.</summary>
+    /// <param name="line">The branch.</param>
+    /// <param name="reason">Why.</param>
+    /// <param name="cancellationToken">Stops it.</param>
+    /// <returns>When it is dropped.</returns>
+    public Task DropLineAsync(string line, string reason, CancellationToken cancellationToken = default) =>
+        Part<ISourceControlKeeping>(SourceControlFeatures.DropAndBringBack).DropLineAsync(line, reason, cancellationToken);
 
     /// <summary>The dry run of dropping a branch, moving or removing a tag, or cleaning up. Nothing is changed.</summary>
     /// <param name="request">The act.</param>

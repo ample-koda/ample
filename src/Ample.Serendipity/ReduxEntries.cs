@@ -35,13 +35,19 @@ public sealed record ReduxEntry(long Seq, string ArId, DateTimeOffset At, string
 {
     private const string StudioPrefix = "studio.step.";
 
+    /// <summary>
+    /// Gets a value indicating whether it only says that an act of the history or a change of a file went well: the line of its start says it already.
+    /// </summary>
+    public bool Repeats { get; private init; }
+
     /// <summary>Reads one journal record. A payload that is not what a Studio step writes is shown with what can be read.</summary>
     /// <param name="record">The record.</param>
     /// <returns>The line.</returns>
     public static ReduxEntry From(JournalRecord record)
     {
         ArgumentNullException.ThrowIfNull(record);
-        string path = string.Empty, description = string.Empty;
+        if (HistoryEntry(record) is { } act) return act;
+        string path = string.Empty, description = string.Empty, moved = string.Empty;
         ReduxKind? studio = null;
         if (record.Kind.StartsWith(StudioPrefix, StringComparison.Ordinal)
             && Enum.TryParse(record.Kind[StudioPrefix.Length..], ignoreCase: true, out ReduxKind parsed) && Enum.IsDefined(parsed))
@@ -56,6 +62,7 @@ public sealed record ReduxEntry(long Seq, string ArId, DateTimeOffset At, string
             {
                 path = Text(json.RootElement, "path");
                 description = Text(json.RootElement, "description");
+                if (Text(json.RootElement, "destination") is { Length: > 0 } destination) (path, moved) = (destination, "from " + Text(json.RootElement, "source"));
             }
         }
         catch (JsonException)
@@ -63,9 +70,74 @@ public sealed record ReduxEntry(long Seq, string ArId, DateTimeOffset At, string
             // a damaged payload: the line still shows its number, time and kind
         }
 
-        string kind = studio is { } k ? KindName(k) : record.Kind;
-        if (description.Length == 0) description = studio is null ? record.Phase : kind;
-        return new ReduxEntry(record.Seq, record.CompactArId, record.At, kind, studio, path, description, record.PayloadJson ?? string.Empty);
+        string? fileAct = FileAct(record.Kind);
+        string kind = studio is { } k ? KindName(k) : fileAct ?? record.Kind;
+        if (fileAct is not null) description = record.Phase is "start" or "ok" ? moved : record.Phase + (record.Error is { Length: > 0 } error ? ": " + error : string.Empty);
+        else if (description.Length == 0) description = studio is null ? record.Phase : kind;
+        return new ReduxEntry(record.Seq, record.CompactArId, record.At, kind, studio, path, description, record.PayloadJson ?? string.Empty)
+        {
+            Repeats = fileAct is not null && record.Phase == "ok",
+        };
+    }
+
+    // what a command did to the files of the project, in words, or null when the record is about something else
+    private static string? FileAct(string kind) => kind switch
+    {
+        "file.write" => "File written",
+        "file.delete" => "File deleted",
+        "file.import" => "File imported",
+        "file.restore" => "File put back",
+        "file.move" => "File moved",
+        "folder.create" => "Folder created",
+        "folder.delete" => "Folder deleted",
+        "folder.move" => "Folder moved",
+        "project.settings" => "Settings changed",
+        _ => null,
+    };
+
+    // an act of the history in words, or null when the record is about something else
+    private static ReduxEntry? HistoryEntry(JournalRecord record)
+    {
+        const string Danger = "dangerous:";
+        bool dangerous = record.Kind.StartsWith(Danger, StringComparison.Ordinal);
+        (string Kind, string Field)? named = (dangerous ? record.Kind[Danger.Length..] : record.Kind) switch
+        {
+            "history.checkpoint" => ("Checkpoint", "message"),
+            "history.fork" => ("New branch", "name"),
+            "history.go" => ("Go to branch", "line"),
+            "history.tag" => ("Tag", "name"),
+            "history.promote" => ("Main branch", "from"),
+            "history.line.restore" => ("Branch brought back", "name"),
+            "history.line.rename" => ("Branch renamed", "to"),
+            "history.restore" => ("Checkpoint restored", "node"),
+            "history.line.drop" => ("Branch dropped", "name"),
+            "history.tag.change" => ("Tag changed", "name"),
+            "history.cleanup" => ("History cleaned up", "name"),
+            _ => null,
+        };
+        if (named is not { } words) return null;
+        string what = string.Empty, reason = string.Empty;
+        try
+        {
+            using JsonDocument json = JsonDocument.Parse(record.PayloadJson ?? "{}");
+            if (json.RootElement.ValueKind == JsonValueKind.Object)
+            {
+                what = Text(json.RootElement, dangerous ? "title" : words.Field);
+                if (dangerous) reason = Text(json.RootElement, "reason");
+            }
+        }
+        catch (JsonException)
+        {
+            // a damaged payload: the line still shows its number, time and kind
+        }
+
+        if (words.Field == "node") what = HistoryModel.ShortId(what);
+        if (reason.Length > 0) what += $" ({reason})";
+        if (record.Phase is not ("start" or "ok" or "tombstone")) what = $"{what} · {record.Phase}{(record.Error is { Length: > 0 } error ? ": " + error : string.Empty)}";
+        return new ReduxEntry(record.Seq, record.CompactArId, record.At, words.Kind, null, string.Empty, what, record.PayloadJson ?? string.Empty)
+        {
+            Repeats = record.Phase is "ok" or "tombstone",
+        };
     }
 
     /// <summary>Gives the name people read for a Studio step kind.</summary>

@@ -54,11 +54,16 @@ public abstract class HistoryDrawing : FrameworkElement
     /// <param name="size">The font size.</param>
     /// <param name="brush">The colour.</param>
     /// <param name="at">The left end of its base line.</param>
-    protected void Write(DrawingContext context, string text, double size, Brush brush, Point at)
+    /// <param name="room">How wide it may be; longer text ends with an ellipsis.</param>
+    /// <returns>Where it stands.</returns>
+    protected Rect Write(DrawingContext context, string text, double size, Brush brush, Point at, double room = double.PositiveInfinity)
     {
         ArgumentNullException.ThrowIfNull(context);
         FormattedText shown = new(text, CultureInfo.InvariantCulture, FlowDirection.LeftToRight, new Typeface("Segoe UI"), size, brush, VisualTreeHelper.GetDpi(this).PixelsPerDip);
-        context.DrawText(shown, new Point(at.X, at.Y - shown.Baseline));
+        if (double.IsFinite(room)) (shown.MaxTextWidth, shown.MaxLineCount, shown.Trimming) = (room, 1, TextTrimming.CharacterEllipsis);
+        Point corner = new(at.X, at.Y - shown.Baseline);
+        context.DrawText(shown, corner);
+        return new Rect(corner, new Size(shown.Width, shown.Height));
     }
 
     /// <summary>Draws a curve that leaves and arrives level (or upright, in the list).</summary>
@@ -97,7 +102,7 @@ public sealed class RevisionCell : HistoryDrawing
     public const double End = 90;
 
     /// <summary>The height of a lane in the graph.</summary>
-    public const double LaneHeight = 62;
+    public const double LaneHeight = 74;
 
     /// <summary>The room above the first lane of the graph.</summary>
     public const double Top = 60;
@@ -168,6 +173,7 @@ public sealed class RevisionCell : HistoryDrawing
         cell.SetValue(HeightProperty, row ? RowHeight : Top + (lanes * LaneHeight));
         if (!row)
         {
+            cell.SetValue(VerticalAlignmentProperty, VerticalAlignment.Top);   // the names of the branches beside the graph count from the top too
             DataTemplate place = new() { VisualTree = cell };
             DataTrigger last = new() { Binding = new Binding(nameof(GraphSlot.Last)), Value = true };
             last.Setters.Add(new Setter(WidthProperty, Step + End, "Cell"));
@@ -206,7 +212,7 @@ public sealed class RevisionCell : HistoryDrawing
         }
 
         Point dot = Place(slot.Lane);
-        double size = Row ? 5 : 9;
+        double size = (Row ? 5 : 9) * (slot.Automatic ? 0.6 : 1);
         drawingContext.PushOpacity(slot.Dropped ? 0.6 : 1);
         drawingContext.DrawEllipse(slot.Dropped ? Line : Of(slot.Branch), null, dot, size, size);
         drawingContext.Pop();
@@ -236,17 +242,37 @@ public sealed class RevisionCell : HistoryDrawing
         context.DrawEllipse(null, pen, at, radius, radius);
     }
 
+    // inside the dot: beside it there is a text of this checkpoint or of the one before
+    private void Star(DrawingContext context, Point dot, Brush on)
+    {
+        Color back = (on as SolidColorBrush)?.Color ?? Colors.Black;
+        bool light = (0.299 * back.R) + (0.587 * back.G) + (0.114 * back.B) > 140;
+        FormattedText star = new(
+            "★", CultureInfo.InvariantCulture, FlowDirection.LeftToRight, new Typeface("Segoe UI Symbol"), 11, light ? Brushes.Black : Brushes.White,
+            VisualTreeHelper.GetDpi(this).PixelsPerDip);
+        context.DrawText(star, new Point(dot.X - (star.Width / 2), dot.Y - (star.Height / 2)));
+    }
+
+    /// <summary>Gets the texts that were drawn last, with their places.</summary>
+    internal List<(string Text, Rect At)> Texts { get; } = [];
+
     private void Labels(DrawingContext context, GraphSlot slot, Point dot)
     {
-        if (slot.Studio) Write(context, "★", 14, Studio, new Point(dot.X - 6, dot.Y - 18));
-        if (slot.Node.ReduxRef is { } record) Write(context, record, 9, Branch, new Point(dot.X + (slot.Here ? 18 : 10), dot.Y - 10));   // beside the ring of the open revision
-        if (Marks.Ids) Write(context, HistoryModel.ShortId(slot.Node.NodeId), 9, Muted, new Point(dot.X - 8, dot.Y + 40));
-        double above = dot.Y - (slot.Studio ? 36 : 24);
+        const double Room = (2 * Step) - 6;   // the next label at this height is two dots on
+        Texts.Clear();
+        void Put(string text, double size, Brush brush, Point at, double room) => Texts.Add((text, Write(context, text, size, brush, at, room)));
+        if (slot.Studio) Star(context, dot, Of(slot.Branch));
+        if (slot.Node.ReduxRef is { } record) Put(record, 9, Branch, new Point(dot.X + (slot.Here ? 18 : 10), dot.Y - 10), Step - 10);   // beside the ring of the open revision
+        // the id stands with the labels of its own dot: on the other side it would lie over the label of the dot before it
+        if (Marks.Ids) Put(HistoryModel.ShortId(slot.Node.NodeId), 9, Muted, new Point(dot.X - 8, LabelTop(slot, dot, slot.Labels.Count)), Room);
         for (int i = 0; i < slot.Labels.Count; i++)
         {
-            Write(context, slot.Labels[i], 10, Muted, new Point(dot.X - 8, slot.Above ? above - (i * 12) : dot.Y + 27 + (i * 12)));
+            Put(slot.Labels[i], 10, i == 0 ? Muted : Text, new Point(dot.X - 8, LabelTop(slot, dot, i)), Room);
         }
     }
+
+    // the labels go away from the dot: up for one that has them above, down for the others
+    private static double LabelTop(GraphSlot slot, Point dot, int index) => slot.Above ? dot.Y - 24 - (index * 12) : dot.Y + 27 + (index * 12);
 }
 
 /// <summary>What a history view shows around its places.</summary>

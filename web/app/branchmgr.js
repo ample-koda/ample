@@ -5,7 +5,7 @@ import { $, activatable, el, showMenu, toast } from './ui.js';
 import { api } from './api.js';
 import { S, enterPeek, loadHistory } from './store.js';
 import { registerView } from './views.js';
-import { goToNode, goToLine, dropLine, forkFrom, compareDialog, tagNode } from './history.js';
+import { goToNode, goToLine, dropLine, promote, forkFrom, compareDialog, tagNode } from './history.js';
 import { branchTree, foldable } from './history-layout.js';
 import { histModel, shortId } from './history-model.js';
 
@@ -105,6 +105,7 @@ export function renderBranchManager() {
         '-',
         { label: 'New branch from tip…', fn: () => forkFrom(l.head, false) },
         { label: 'Tag tip…', fn: () => tagNode(l.head) },
+        ...(!l.archived && l.name !== 'studio' ? [{ label: 'Make this the main branch…', fn: () => promote(l.name) }] : []),
         ...(p.hasChildren ? [{ label: shut ? 'Unfold children' : 'Fold children', fn: turn }] : []),
         ...(l.archived ? [{ label: 'Bring back', fn: () => bringBack(l.name) }] : l.name !== 'studio' ? [{ label: 'Drop…', danger: true, fn: () => dropLine(l.name) }] : []),
       ], { plan: 'plain' });

@@ -163,6 +163,8 @@ public partial class MainWindow : Window
         };
         WireTypingKeys();   // before the shortcuts: a letter that plays a note is no shortcut (MainWindow.TypingKeys.cs)
         PreviewKeyDown += GlobalKeys;
+        SecondClick second = new(MidiNotice, HistoryNotice, LookBanner, SourceControlHint);
+        PreviewMouseDown += (_, e) => e.Handled |= second.IsLost(e.OriginalSource, e.ClickCount);
         PreviewMouseDown += (_, e) => SideButton(e);
         if (RenderTrace.On)
         {
@@ -2017,7 +2019,7 @@ public partial class MainWindow : Window
 
     /// <summary>Jumps to a place: the Fuse or Pulse playback (the tree is made again there), else the built song in the player.</summary>
     /// <param name="seconds">The place.</param>
-    private void SeekTo(double seconds)
+    internal void SeekTo(double seconds)
     {
         CurveTurns.Release();   // a jump: a knob that was turned on a curve follows the curve again
         switch (SeekPolicy.RouteOf(FuseChainHost.Shared is { Playing: true } or { Making: true }, audio.Playing, built is not null))
@@ -2595,7 +2597,7 @@ public partial class MainWindow : Window
     /// <summary>Builds and plays the active song, or the song that was active last when a text file is active.</summary>
     private Task BuildAndPlayAsync()
     {
-        if (RefusedInLook("Build and play")) return Task.CompletedTask;
+        if (LookOnly) return PlayLookAsync(LookHears);
         CurveTurns.Release();
         modeSettled = true;
         if (PlayPattern()) return Task.CompletedTask;   // PAT: the pattern of the chosen block, in a loop
@@ -2766,25 +2768,9 @@ public partial class MainWindow : Window
             if (swaps) audio.SwapTo(candidate, TakePlayer.SwapPoint.Bar, barSeconds,
                 nextBar: SongPlaces.Changes(doc.Project) ? seconds => SongTime.NextBar(doc.Project, seconds) : null);
             else audio.Play(candidate, from);
-            Stream? previous = built;
-            built = candidate;
+            Stream sound = candidate;
             candidate = null;
-            audio.ReleaseWhenDone(previous);   // the old take may still fade out: it is closed when nothing reads it
-            if (!ReferenceEquals(song, playingSong))
-            {
-                playingSong?.SetPlayBar(null);
-                freeRegion = null;   // a free region belongs to the song it was chosen on
-            }
-
-            SoundLoaded(song, text, revision);
-            soundingProject = doc.Project;
-            tempo = doc.Project?.Tempo ?? 120;
-            beatsPerBar = doc.Project?.BeatsPerBar ?? 4;
-            if (audio.Position >= audio.Length) audio.Position = TimeSpan.Zero;
-            Position.Maximum = Math.Max(0.1, audio.Length.TotalSeconds);
-            Position.IsEnabled = true;
-            ShowPauseLabel(true);
-            playTimer.Start();
+            SoundGoesIn(song, sound, text, revision, doc.Project);
             if (swaps && audio.SwapsAt is { } comesIn) Status.Text = $"Your change comes in at bar {Math.Floor(SongPlaces.BarsAt(doc.Project, comesIn.TotalSeconds) + 1e-6):0}.";
             else Say(outcome.Message + " Playing " + Path.GetFileName(path) + (KeyMap.Now("stop") is { } stops ? " (" + stops + " stops)." : "."));
             if (outcome.Lanes is { Count: > 0 } lanes) _ = LoadLaneLevelsAsync(song, current, lanes);
@@ -2813,6 +2799,29 @@ public partial class MainWindow : Window
         }
     }
 
+    // a built song went to the player: the transport, the time and the play bar follow it
+    private void SoundGoesIn(SongDocument song, Stream sound, string text, long revision, ProjectInfo? project)
+    {
+        Stream? previous = built;
+        built = sound;
+        audio.ReleaseWhenDone(previous);   // the old take may still fade out: it is closed when nothing reads it
+        if (!ReferenceEquals(song, playingSong))
+        {
+            playingSong?.SetPlayBar(null);
+            freeRegion = null;   // a free region belongs to the song it was chosen on
+        }
+
+        SoundLoaded(song, text, revision);
+        soundingProject = project;
+        tempo = project?.Tempo ?? 120;
+        beatsPerBar = project?.BeatsPerBar ?? 4;
+        if (audio.Position >= audio.Length) audio.Position = TimeSpan.Zero;
+        Position.Maximum = Math.Max(0.1, audio.Length.TotalSeconds);
+        Position.IsEnabled = true;
+        ShowPauseLabel(true);
+        playTimer.Start();
+    }
+
     /// <summary>
     /// Ctrl+Z and Ctrl+Y (also Ctrl+Shift+Z) undo and redo in the active document everywhere but in a text field, which keeps its own;
     /// Space plays or pauses outside text fields and the code editor.
@@ -2831,6 +2840,7 @@ public partial class MainWindow : Window
 
     private bool Shortcut(KeyEventArgs e)
     {
+        if (ComparisonKey(e.Key)) return true;   // F7 in a comparison goes to a change, also when the keys give it to a view
         if (KeyMap.FromPress(e.Key, e.SystemKey, Keyboard.Modifiers) is not { } chord) return false;
         if (KeyMap.CommandFor(settings.Shortcuts.Keys, chord) is not { } command) return false;
         if (Keyboard.FocusedElement is TextBoxBase && !command.InText) return false;   // a text field keeps its own undo, typing and arrows
@@ -3500,6 +3510,7 @@ public partial class MainWindow : Window
         FuseChainHost.Shared?.CancelPendingPlay();
         builds.CancelAll();
         StopAudio();
+        lookPlace = null;
         StoppedAt(ActiveSong ?? lastSong, played);   // back to the start place; a second Stop to bar 1
         stoppedByPerson = true;
         LiveMidi.Router.AllNotesOff();

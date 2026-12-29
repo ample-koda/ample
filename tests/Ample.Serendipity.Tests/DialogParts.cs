@@ -46,6 +46,18 @@ internal static class DialogParts
         button.Dispatcher.Invoke(() => { }, DispatcherPriority.Background);
     }
 
+    /// <summary>Makes a picture of a part that is in no window yet, when a folder is asked for (AMPLE_HISTORY_SHOTS).</summary>
+    /// <param name="part">The part, with a size.</param>
+    /// <param name="name">The name of the file.</param>
+    public static void PictureOf(FrameworkElement part, string name)
+    {
+        if (Environment.GetEnvironmentVariable("AMPLE_HISTORY_SHOTS") is not { Length: > 0 }) return;
+        Window window = new() { Content = part, SizeToContent = SizeToContent.WidthAndHeight, ShowActivated = false, ShowInTaskbar = false, Left = -6000 };
+        window.Show();
+        Picture(window, name);
+        window.Close();
+    }
+
     /// <summary>Makes a picture of the window's own content, when a folder is asked for (AMPLE_HISTORY_SHOTS).</summary>
     /// <param name="window">The window.</param>
     /// <param name="name">The name of the file.</param>

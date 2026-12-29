@@ -11643,9 +11643,9 @@ duplicate or conflicting tie identities are rejected. Expanded <code>tie-id</cod
 <tr><td><a href="#AMP5232"><code>AMP5232</code></a></td><td>error</td><td>Dangerous act not accepted</td></tr>
 <tr><td><a href="#AMP5226"><code>AMP5226</code></a></td><td>error</td><td>Data belongs to a take</td></tr>
 <tr><td><a href="#AMP5240"><code>AMP5240</code></a></td><td>error</td><td>Tag is locked</td></tr>
-<tr><td><a href="#AMP5241"><code>AMP5241</code></a></td><td>error</td><td>Line name taken or protected</td></tr>
-<tr><td><a href="#AMP5242"><code>AMP5242</code></a></td><td>error</td><td>Line is dropped or in use</td></tr>
-<tr><td><a href="#AMP5243"><code>AMP5243</code></a></td><td>error</td><td>Unknown line, tag or node</td></tr>
+<tr><td><a href="#AMP5241"><code>AMP5241</code></a></td><td>error</td><td>Branch name taken or protected</td></tr>
+<tr><td><a href="#AMP5242"><code>AMP5242</code></a></td><td>error</td><td>Branch is dropped or in use</td></tr>
+<tr><td><a href="#AMP5243"><code>AMP5243</code></a></td><td>error</td><td>Unknown branch, tag or checkpoint</td></tr>
 <tr><td><a href="#AMP5244"><code>AMP5244</code></a></td><td>error</td><td>History is immutable</td></tr>
 <tr><td><a href="#AMP5245"><code>AMP5245</code></a></td><td>error</td><td>Cleanup plan is out of date</td></tr>
 <tr><td><a href="#AMP5246"><code>AMP5246</code></a></td><td>error</td><td>Saved content is gone</td></tr>
@@ -13224,17 +13224,17 @@ helper up(Notes source<span class="tk-p">,</span> Duration <span class="tk-t">de
 <p><span class="badge bad">error</span> <span class="badge">runtime</span> <span class="badge">since 1.0</span></p>
 <p>A tag exists and is locked. Moving or removing it is a dangerous act: dry run, typed acceptance, reason and a tombstone.</p>
 </article>
-<article class="card" id="AMP5241"><h2><code>AMP5241</code> Line name taken or protected</h2>
+<article class="card" id="AMP5241"><h2><code>AMP5241</code> Branch name taken or protected</h2>
 <p><span class="badge bad">error</span> <span class="badge">runtime</span> <span class="badge">since 1.0</span></p>
-<p>A line with that name already exists, or the line is studio (the real version), which cannot be dropped.</p>
+<p>A branch with that name already exists, or the branch is studio (the main branch), which cannot be dropped.</p>
 </article>
-<article class="card" id="AMP5242"><h2><code>AMP5242</code> Line is dropped or in use</h2>
+<article class="card" id="AMP5242"><h2><code>AMP5242</code> Branch is dropped or in use</h2>
 <p><span class="badge bad">error</span> <span class="badge">runtime</span> <span class="badge">since 1.0</span></p>
-<p>The line is dropped (restore it first), or it is the line you are working on and cannot be dropped (go to another line first).</p>
+<p>The branch is dropped (bring it back first), or it is the branch you are working on and cannot be dropped (go to another branch first).</p>
 </article>
-<article class="card" id="AMP5243"><h2><code>AMP5243</code> Unknown line, tag or node</h2>
+<article class="card" id="AMP5243"><h2><code>AMP5243</code> Unknown branch, tag or checkpoint</h2>
 <p><span class="badge bad">error</span> <span class="badge">runtime</span> <span class="badge">since 1.0</span></p>
-<p>There is no line, tag or history node with that name, or a node prefix matches more than one.</p>
+<p>There is no branch, tag or checkpoint with that name, or the start of a number matches more than one.</p>
 </article>
 <article class="card" id="AMP5244"><h2><code>AMP5244</code> History is immutable</h2>
 <p><span class="badge bad">error</span> <span class="badge">runtime</span> <span class="badge">since 1.0</span></p>
@@ -13246,11 +13246,11 @@ helper up(Notes source<span class="tk-p">,</span> Duration <span class="tk-t">de
 </article>
 <article class="card" id="AMP5246"><h2><code>AMP5246</code> Saved content is gone</h2>
 <p><span class="badge bad">error</span> <span class="badge">runtime</span> <span class="badge">since 1.0</span></p>
-<p>A history clean-up removed the saved content of this version (it belonged to a dropped line), so it cannot be opened. Nothing in the project was changed.</p>
+<p>A history clean-up removed the saved content of this version (it belonged to a dropped branch), so it cannot be opened. Nothing in the project was changed.</p>
 </article>
 <article class="card" id="AMP5247"><h2><code>AMP5247</code> Safety copy could not be written</h2>
 <p><span class="badge bad">error</span> <span class="badge">runtime</span> <span class="badge">since 1.0</span></p>
-<p>Before a history clean-up removes the content of a dropped line it copies it to .ample/history-archive and reads the copy back. That failed (disk full or folder not writable), so the clean-up removed nothing.</p>
+<p>Before a history clean-up removes the content of a dropped branch it copies it to .ample/history-archive and reads the copy back. That failed (disk full or folder not writable), so the clean-up removed nothing.</p>
 </article>
 <article class="card" id="AMP5250"><h2><code>AMP5250</code> Blocks form a cycle</h2>
 <p><span class="badge bad">error</span> <span class="badge">runtime</span> <span class="badge">since 1.0</span></p>
@@ -17784,7 +17784,7 @@ sample <span class="tk-n">2</span> empty</code></pre></div>
 </ul>
 </article>
 <article class="card" id="cli-ample-cli-checkpoint"><h2><code>Ample.Cli checkpoint</code></h2>
-<p>Takes a snapshot of the sources (nothing happens when nothing changed).</p>
+<p>Makes a checkpoint of the sources (nothing happens when nothing changed).</p>
 <ul>
 <li><code>--project</code>: The project folder (default: the current folder).</li>
 <li><code>-m</code>: Message.</li>
@@ -18005,12 +18005,12 @@ sample <span class="tk-n">2</span> empty</code></pre></div>
 </ul>
 </article>
 <article class="card" id="cli-ample-cli-drop"><h2><code>Ample.Cli drop</code></h2>
-<p>Drops (archives) a line. Without --accept you see the dry run.</p>
+<p>Drops (archives) a branch. Without --accept you see the dry run.</p>
 <ul>
 <li><code>--project</code>: The project folder (default: the current folder).</li>
 <li><code>--accept</code>: The exact acceptance text for a dangerous act.</li>
 <li><code>--reason</code>: Why (recorded in the black box).</li>
-<li><code>&lt;name&gt;</code>: A line, tag or node name.</li>
+<li><code>&lt;name&gt;</code>: The name of a branch or tag, or the number of a checkpoint.</li>
 </ul>
 </article>
 <article class="card" id="cli-ample-cli-drum-voice"><h2><code>Ample.Cli drum-voice</code></h2>
@@ -18115,18 +18115,18 @@ sample <span class="tk-n">2</span> empty</code></pre></div>
 </ul>
 </article>
 <article class="card" id="cli-ample-cli-fork"><h2><code>Ample.Cli fork</code></h2>
-<p>Creates a new line (default: at the current line&#39;s head).</p>
+<p>Creates a new branch (default: at the newest checkpoint of the current branch).</p>
 <ul>
 <li><code>--project</code>: The project folder (default: the current folder).</li>
-<li><code>--from</code>: A line, tag or node.</li>
-<li><code>&lt;name&gt;</code>: A line, tag or node name.</li>
+<li><code>--from</code>: A branch, tag or checkpoint.</li>
+<li><code>&lt;name&gt;</code>: The name of a branch or tag, or the number of a checkpoint.</li>
 </ul>
 </article>
 <article class="card" id="cli-ample-cli-go"><h2><code>Ample.Cli go</code></h2>
-<p>Switches the working files to a line (unsaved work is checkpointed first).</p>
+<p>Switches the working files to a branch (work without a checkpoint gets one first).</p>
 <ul>
 <li><code>--project</code>: The project folder (default: the current folder).</li>
-<li><code>&lt;name&gt;</code>: A line, tag or node name.</li>
+<li><code>&lt;name&gt;</code>: The name of a branch or tag, or the number of a checkpoint.</li>
 </ul>
 </article>
 <article class="card" id="cli-ample-cli-help"><h2><code>Ample.Cli help</code></h2>
@@ -18140,7 +18140,7 @@ sample <span class="tk-n">2</span> empty</code></pre></div>
 </ul>
 </article>
 <article class="card" id="cli-ample-cli-history"><h2><code>Ample.Cli history</code></h2>
-<p>Shows the lines and the newest snapshots of the current line.</p>
+<p>Shows the branches and the newest checkpoints of the current branch.</p>
 <ul>
 <li><code>--project</code>: The project folder (default: the current folder).</li>
 </ul>
@@ -18463,11 +18463,11 @@ sample <span class="tk-n">2</span> empty</code></pre></div>
 </ul>
 </article>
 <article class="card" id="cli-ample-cli-peek"><h2><code>Ample.Cli peek</code></h2>
-<p>Looks at a line, tag or node without changing anything.</p>
+<p>Looks at a branch, tag or checkpoint without changing anything.</p>
 <ul>
 <li><code>--project</code>: The project folder (default: the current folder).</li>
-<li><code>--file</code>: Print this file of the peeked state.</li>
-<li><code>&lt;name&gt;</code>: A line, tag or node name.</li>
+<li><code>--file</code>: Print this file of the checkpoint.</li>
+<li><code>&lt;name&gt;</code>: The name of a branch or tag, or the number of a checkpoint.</li>
 </ul>
 </article>
 <article class="card" id="cli-ample-cli-plan"><h2><code>Ample.Cli plan</code></h2>
@@ -18570,11 +18570,11 @@ sample <span class="tk-n">2</span> empty</code></pre></div>
 </ul>
 </article>
 <article class="card" id="cli-ample-cli-promote"><h2><code>Ample.Cli promote</code></h2>
-<p>Shows what promoting a line into another would change; --yes does it.</p>
+<p>Shows what replacing a branch with another would change; --yes does it.</p>
 <ul>
 <li><code>--project</code>: The project folder (default: the current folder).</li>
-<li><code>--source</code>: Source line.</li>
-<li><code>--to</code>: Target line.</li>
+<li><code>--source</code>: Source branch.</li>
+<li><code>--to</code>: Target branch.</li>
 <li><code>--yes</code>: Do it (without it you only see the preview).</li>
 </ul>
 </article>
@@ -18779,9 +18779,9 @@ sample <span class="tk-n">2</span> empty</code></pre></div>
 <p>Creates a locked tag.</p>
 <ul>
 <li><code>--project</code>: The project folder (default: the current folder).</li>
-<li><code>--from</code>: A line, tag or node.</li>
+<li><code>--from</code>: A branch, tag or checkpoint.</li>
 <li><code>--reason</code>: Why (recorded in the black box).</li>
-<li><code>&lt;name&gt;</code>: A line, tag or node name.</li>
+<li><code>&lt;name&gt;</code>: The name of a branch or tag, or the number of a checkpoint.</li>
 </ul>
 </article>
 <article class="card" id="cli-ample-cli-takes"><h2><code>Ample.Cli takes</code></h2>
@@ -19437,16 +19437,17 @@ sample <span class="tk-n">2</span> empty</code></pre></div>
 </tbody></table>
 <h2>history</h2>
 <table><thead><tr><th>Method</th><th>Path</th><th>What it does</th></tr></thead><tbody>
-<tr><td><code>GET</code></td><td><code>/api/history</code></td><td>Lines, tags and the newest snapshots of the current line. <small>Read only.</small></td></tr>
-<tr><td><code>POST</code></td><td><code>/api/history/checkpoint</code></td><td>Takes a snapshot (nothing happens when nothing changed). <small>Changes state. A change of a file goes through the command bus (AMPLE Redux); a change of the working copy of a song is not journaled until it is saved.</small></td></tr>
-<tr><td><code>GET</code></td><td><code>/api/history/diff</code></td><td>Which files differ between two states (line, tag or node). <small>Read only.</small></td></tr>
-<tr><td><code>POST</code></td><td><code>/api/history/fork</code></td><td>Creates a new line. <small>Changes state. A change of a file goes through the command bus (AMPLE Redux); a change of the working copy of a song is not journaled until it is saved.</small></td></tr>
-<tr><td><code>POST</code></td><td><code>/api/history/go</code></td><td>Switches the working files to a line (unsaved work is checkpointed first). Open documents are reloaded. <small>Changes state. A change of a file goes through the command bus (AMPLE Redux); a change of the working copy of a song is not journaled until it is saved.</small></td></tr>
-<tr><td><code>GET</code></td><td><code>/api/history/graph</code></td><td>Every snapshot of every line with its parent, plus lines, tags and the current line (the history view draws this). <small>Read only.</small></td></tr>
-<tr><td><code>GET</code></td><td><code>/api/history/peek</code></td><td>Reads another state without changing anything. <small>Read only.</small></td></tr>
-<tr><td><code>POST</code></td><td><code>/api/history/promote</code></td><td>Replaces studio with garage (the old studio stays in the history). <small>Changes state. A change of a file goes through the command bus (AMPLE Redux); a change of the working copy of a song is not journaled until it is saved.</small></td></tr>
-<tr><td><code>GET</code></td><td><code>/api/history/promote-preview</code></td><td>What promoting garage into studio would change. <small>Read only.</small></td></tr>
-<tr><td><code>POST</code></td><td><code>/api/history/restore-line</code></td><td>Brings back a line that was dropped (it was only archived). <small>Changes state. A change of a file goes through the command bus (AMPLE Redux); a change of the working copy of a song is not journaled until it is saved.</small></td></tr>
+<tr><td><code>GET</code></td><td><code>/api/history</code></td><td>Branches, tags and the newest checkpoints of the current branch. <small>Read only.</small></td></tr>
+<tr><td><code>POST</code></td><td><code>/api/history/checkpoint</code></td><td>Makes a checkpoint (nothing happens when nothing changed). <small>Changes state. A change of a file goes through the command bus (AMPLE Redux); a change of the working copy of a song is not journaled until it is saved.</small></td></tr>
+<tr><td><code>GET</code></td><td><code>/api/history/diff</code></td><td>Which files differ between two checkpoints (branch, tag or checkpoint). <small>Read only.</small></td></tr>
+<tr><td><code>POST</code></td><td><code>/api/history/fork</code></td><td>Creates a new branch. <small>Changes state. A change of a file goes through the command bus (AMPLE Redux); a change of the working copy of a song is not journaled until it is saved.</small></td></tr>
+<tr><td><code>POST</code></td><td><code>/api/history/go</code></td><td>Switches the working files to a branch (work without a checkpoint gets one first). Open documents are reloaded. <small>Changes state. A change of a file goes through the command bus (AMPLE Redux); a change of the working copy of a song is not journaled until it is saved.</small></td></tr>
+<tr><td><code>GET</code></td><td><code>/api/history/graph</code></td><td>Every checkpoint of every branch with its parent, plus branches, tags and the current branch (the history view draws this). <small>Read only.</small></td></tr>
+<tr><td><code>GET</code></td><td><code>/api/history/peek</code></td><td>Reads another checkpoint without changing anything. <small>Read only.</small></td></tr>
+<tr><td><code>POST</code></td><td><code>/api/history/promote</code></td><td>Replaces studio with a branch (from: the branch, garage when left out). The old studio stays in the history. <small>Changes state. A change of a file goes through the command bus (AMPLE Redux); a change of the working copy of a song is not journaled until it is saved.</small></td></tr>
+<tr><td><code>GET</code></td><td><code>/api/history/promote-lost</code></td><td>The checkpoints of studio whose work a branch does not have (from: the branch, garage when left out). <small>Read only.</small></td></tr>
+<tr><td><code>GET</code></td><td><code>/api/history/promote-preview</code></td><td>What making a branch the main branch would change (from: the branch, garage when left out). <small>Read only.</small></td></tr>
+<tr><td><code>POST</code></td><td><code>/api/history/restore-line</code></td><td>Brings back a branch that was dropped (it was only archived). <small>Changes state. A change of a file goes through the command bus (AMPLE Redux); a change of the working copy of a song is not journaled until it is saved.</small></td></tr>
 <tr><td><code>POST</code></td><td><code>/api/history/tag</code></td><td>Creates a locked tag. <small>Changes state. A change of a file goes through the command bus (AMPLE Redux); a change of the working copy of a song is not journaled until it is saved.</small></td></tr>
 </tbody></table>
 <h2>library</h2>
@@ -21437,44 +21438,72 @@ keeps its history there: Serendipity says so and does nothing here. Every act is
 <tbody>
 <tr>
 <td>Checkpoint</td>
-<td>A revision of the source files on the branch you are on.</td>
-<td>A name, and what goes in: all work (open files with changes and recovery drafts are saved first; the state on the disk can be kept first as a checkpoint of its own) or the saved files only. When nothing changed it offers a tag on the newest revision.</td>
+<td>Keeps the source files as they are now, on the branch you are on.</td>
+<td>A name, and what goes in: all work (open files with changes and recovery drafts are saved first; the state on the disk can be kept first as a checkpoint of its own) or the saved files only. When nothing changed it offers a tag on the newest checkpoint.</td>
+</tr>
+<tr>
+<td>Checkpoint in the Source Control panel</td>
+<td>The same, of the files that are ticked in the list. The others stay as they are and stay in the list. All open files are saved first. The first checkpoint of a project always holds everything.</td>
+<td>Nothing: the message is typed in the panel.</td>
+</tr>
+<tr>
+<td>Restore this checkpoint</td>
+<td>All files as they are in that checkpoint, as a new checkpoint on the branch you are on. A module that the checkpoint does not hold stays.</td>
+<td>Whether to do it, and what to do with work that is not saved. What is on the disk and not in a checkpoint yet is kept in one first.</td>
+</tr>
+<tr>
+<td>Discard all changes</td>
+<td>Every changed file as it is in the newest checkpoint, also a removed one. New files stay. <em>Undo discard</em> in the panel brings the changes back until the project is closed; a file that changed since is left alone and named. The button is there while there is something it can bring back.</td>
+<td>The list of files.</td>
+</tr>
+<tr>
+<td>Rename a branch</td>
+<td>Another name for the branch; its checkpoints and tags stay. studio and garage keep their names.</td>
+<td>The name.</td>
 </tr>
 <tr>
 <td>Go here, go to a branch</td>
-<td>Puts the files of that branch into the project. A revision where no branch ends gets a new branch.</td>
+<td>Puts the files of that branch into the project. A checkpoint where no branch ends gets a new branch.</td>
 <td>What to do with work that is not saved, and which branch when several end there.</td>
 </tr>
 <tr>
 <td>New branch from here</td>
-<td>A new branch at that revision, with or without going there.</td>
+<td>A new branch at that checkpoint, with or without going there.</td>
 <td>The name.</td>
 </tr>
 <tr>
 <td>Tag</td>
-<td>A locked name on a revision.</td>
+<td>A locked name on a checkpoint.</td>
 <td>The name and, if you like, why.</td>
 </tr>
 <tr>
-<td>Make garage the main branch</td>
-<td>studio gets a new revision with the files of garage.</td>
-<td>Shows what changes first. If garage got another revision in the meantime, it stops and nothing changes.</td>
+<td>Make a branch the main branch</td>
+<td>studio gets a new checkpoint with the files of that branch: the one you chose, or the open one. On studio itself it asks which branch. No merge.</td>
+<td>Shows three parts, each only when it holds something: <em>Leaves the song</em> (the checkpoints that only studio has and, with studio open, what is saved without a checkpoint or not saved; Enter then cancels), <em>Files that change</em>, and <em>Not included</em> (with the branch itself open: its work that is not in a checkpoint). If the branch got another checkpoint in the meantime, it stops and nothing changes. A dropped branch is refused, and nothing is made when both hold the same files.</td>
+</tr>
+<tr>
+<td>Drop a branch</td>
+<td>Puts the branch away; its checkpoints stay. The branch that is open and studio cannot be dropped.</td>
+<td>Nothing: the notice that says it has <em>Undo</em>.</td>
 </tr>
 <tr>
 <td>Bring back</td>
-<td>Undoes the drop of a branch.</td>
+<td>Undoes the drop of a branch, also later.</td>
 <td>Nothing.</td>
 </tr>
 <tr>
-<td>Drop a branch, move or remove a tag, clean up the history</td>
+<td>Move or remove a tag, clean up the history</td>
 <td>Dangerous acts.</td>
 <td>The dialog below.</td>
 </tr>
 </tbody>
 </table>
+<p>The message of a checkpoint cannot be changed: the id of a checkpoint is computed from its message too, and <code>history.db</code> refuses a change of a checkpoint. A tag adds words to it.</p>
 <p><strong>Work that is not saved.</strong> Before other files come into the project, Serendipity names every open file with changes and every recovery draft, also of files that
 are not open. <em>Save first</em> writes them all, <em>Discard them</em> leaves them behind (their text stays in AMPLE Redux), <em>Cancel</em> changes nothing. A draft of a file
 that was changed in the meantime is never written over it without a question. When a file cannot be saved, nothing is switched.</p>
+<p><strong>Automatic checkpoints.</strong> Work that is saved but in no checkpoint gets an automatic one before the switch, on the branch you leave, and the message says so. The normal view of
+History leaves these out, unless a branch ends there, a tag is on it or you are there; <em>Advanced view</em> shows them.</p>
 <p><strong>The open files follow.</strong> After a switch every open tab shows the text of its file. That is one step of Undo: Undo brings your text back as a change that is not
 saved. The tab of a file that the branch does not have closes, and the status line names it.</p>
 <p><strong>One dialog for every dangerous act</strong>, also for removing old backups and restoring a backup into this project:</p>
@@ -21501,22 +21530,22 @@ Studio and follow it: a checkpoint or a new branch is in every view at once, als
 <tr>
 <td>Source Control</td>
 <td>Ctrl+Alt+G</td>
-<td>The panel for the daily work: the branch, the changed files, a checkpoint with its message, and the newest revisions.</td>
+<td>The panel for the daily work: the branch, the changed files, a checkpoint with its message, and the newest checkpoints.</td>
 </tr>
 <tr>
 <td>Branches</td>
 <td>Ctrl+Alt+B</td>
-<td>Every branch as a box in a tree: what it was forked from, the message of its tip and its latest revisions as dots.</td>
+<td>Every branch as a box in a tree: what it was forked from, the message of its tip and its latest checkpoints as dots.</td>
 </tr>
 <tr>
 <td>History</td>
 <td>Ctrl+Alt+H</td>
-<td>Every revision, with a lane per branch, or as a list with the newest first.</td>
+<td>Every checkpoint, with a lane per branch, or as a list with the newest first.</td>
 </tr>
 <tr>
 <td>Compare</td>
 <td>Ctrl+Alt+D</td>
-<td>Two states next to each other: the files that differ with their added and removed lines, and the lines of the chosen file.</td>
+<td>Two states next to each other: the files that differ with how many lines do, and the lines of the chosen file. One side can be the project as it is now.</td>
 </tr>
 <tr>
 <td>Checkpoint</td>
@@ -21527,15 +21556,27 @@ Studio and follow it: a checkpoint or a new branch is in every view at once, als
 </table>
 <p><strong>Branches.</strong> A click chooses a branch and marks its path to the root; a double click or Enter goes to its tip. The arrow keys walk through the tree: left folds
 a branch and then steps out, right unfolds and then steps in. The search looks at the names and at the message of the tip. <em>Show dropped</em> adds the branches that
-were put away; <em>Bring back</em> returns one. A click on a dot shows that revision in History.</p>
-<p><strong>History.</strong> The normal view shows the recent revisions and what matters (tips, studio, where you are, tags); a dashed line runs over revisions that are left out.
-<em>Advanced view</em> shows all of them, also of dropped branches, with their ids. Beside the graph is the chosen revision: its branch, tags and time, its AMPLE Redux
-record, its files and what changed in each since the revision before. A double click on a file compares it with now and can restore it.</p>
-<p><strong>A revision and AMPLE Redux.</strong> A revision leads to the record that made it (<em>Show AR-12</em>). In AMPLE Redux a chosen step leads back to the revision it made, or else
-to the first revision that was made after it; the button says which of the two it is.</p>
-<p><strong>Compare.</strong> Each side is a branch (its saved tip), a tag or a revision. Text that is not saved is not part of it. A binary file is named as one, and a file of which
-only the line ends differ says so. When you choose again while the first answer is still being read, only the newest choice is shown.</p>
+were put away; <em>Bring back</em> returns one. A click on a dot shows that checkpoint in History.</p>
+<p><strong>History.</strong> The normal view shows the recent checkpoints and what matters (tips, studio, where you are, tags); a dashed line runs over checkpoints that are left out.
+<em>Advanced view</em> shows all of them, also of dropped branches, with their ids. Beside the graph is the chosen checkpoint: its branch, tags and time, its AMPLE Redux
+record, its files and what changed in each since the checkpoint before. A double click on a file, or <em>Changes</em> for all of them, opens Compare with the checkpoint before it
+on the left. A right click on a file has <em>Compare with now</em> too, where the file can be put back.</p>
+<p><strong>A checkpoint and AMPLE Redux.</strong> It leads to the record that made it (<em>Show AR-12</em>). In AMPLE Redux a chosen step leads back to the checkpoint it made, or else
+to the first checkpoint that was made after it; the button says which of the two it is.</p>
+<p><strong>Compare.</strong> Each side is a branch (its newest checkpoint), a tag, a checkpoint or <em>Now</em>: the open text, also when it is not saved, and otherwise the file on the disk. A
+binary file is named as one, and a file of which only the line ends differ says so. When you choose again while the first answer is still being read, only the newest
+choice is shown. <em>Compare B with now</em> keeps the state on the right and puts now beside it. <em>Files and restore...</em> in the menu of a checkpoint, a branch or a tag opens Compare
+with now; for a branch and a tag the picker has all of its checkpoints.</p>
+<p><em>Restore this file...</em> is there while one side is <em>Now</em>. It asks first, with the older text on the left, and puts the text into the open file as one change that Undo takes
+back. A file that was removed is made again. The comparison reads <em>Now</em> again after it, after a save and when the tab comes to the front.</p>
+<p><strong>The lines of a comparison</strong> (in Compare, the Source Control panel, AMPLE Redux and the questions that show two texts). The old text is on the left. Both sides scroll
+together, and a grey gap stands where only the other side has a line. In a line that changed the characters that differ are marked stronger, and the view opens at the first
+one, also when it is far to the right. F7 and Shift+F7, or the two arrows, go to the next and the previous change. A line that changed counts as one changed line.
+<em>Unified</em> shows both texts below each other.</p>
 <p><strong>The Outline</strong> lists the branches and tags too: a click shows one in Branches or in History, a double click goes there, a right click opens the same menu.</p>
+<h3 id="concept-history-management--search-in-the-history">Search in the history</h3>
+<p>The box at the top of History searches every checkpoint: its message, its branch, its tags, its id and the paths of the files it changed. Every word must match, in any order. The checkpoints that match
+are shown as a list, newest first, also the ones that the simple view leaves out. A checkpoint that is asked for from elsewhere clears the search when it does not match.</p>
 <h3 id="concept-history-management--the-source-control-panel-the-status-bar-and-the-marks">The Source Control panel, the status bar and the marks</h3>
 <p>The panels left of the open files (Project, Source Control, Toolbox, Templates and Outline) have their tabs in one strip on the left edge, read from top to
 bottom as in Visual Studio. When the window is too low for all the names, the strip gets a second column. The arrow keys go along the tabs. A panel can be dragged to any
@@ -21544,13 +21585,13 @@ side: a group on the left has the strip, a group on the right or below has its t
 <strong>Turn on source control…</strong>. While it is on it shows, from the top:</p>
 <ul>
 <li>the <strong>branch</strong>, a list to switch to another one (it asks about work that is not saved first) and a button for a new branch;</li>
-<li>the <strong>message</strong> and <strong>Checkpoint</strong> (Ctrl+Enter in the message). A checkpoint saves the open files first. <em>Checkpoint and tag</em> gives the new revision a name too;</li>
-<li>the <strong>changes</strong> since the newest revision, each with a letter: A is new, M is changed, D is removed. An open file with changes that are not saved is in the list
-as well. A double click or Enter compares the file with the newest revision, as a tab that follows the file while you work; a new file opens. The right-click
-menu has <em>Open</em>, <em>Compare with the newest revision</em>, <em>Discard changes…</em> and <em>Copy path in the project</em>;</li>
-<li>the <strong>latest revisions</strong>, with <em>Show all revisions</em> for the whole history, and links to Branches and Compare.</li>
+<li>the <strong>message</strong> and <strong>Checkpoint</strong> (Ctrl+Enter in the message). A checkpoint saves the open files first. <em>Checkpoint and tag</em> gives the new checkpoint a name too;</li>
+<li>the <strong>changes</strong> since the newest checkpoint, each with a letter: A is new, M is changed, D is removed. An open file with changes that are not saved is in the list
+as well. A double click or Enter compares the file with the newest checkpoint, as a tab that follows the file while you work; a new file opens. The right-click
+menu has <em>Open</em>, <em>Compare with the newest checkpoint</em>, <em>Discard changes…</em> and <em>Copy path in the project</em>;</li>
+<li>the <strong>latest checkpoints</strong>, with <em>Show all checkpoints</em> for the whole history, and links to Branches and Compare.</li>
 </ul>
-<p><em>Discard changes</em> asks first and shows both texts. It puts the file back as it is in the newest revision and saves it; Undo in the open file brings your changes back.
+<p><em>Discard changes</em> asks first and shows both texts. It puts the file back as it is in the newest checkpoint and saves it; Undo in the open file brings your changes back.
 A removed file is made again. A new file has no older version, so it stays.</p>
 <p>The <strong>status bar</strong> shows the branch and the number of changed files at the right; a click opens a menu with the branches, the panel and the history. While source control
 is off it says <em>Add to source control</em>. The <strong>Project</strong> panel has the same letters beside the changed files. The list is read again after a save, after an act, when
@@ -21558,12 +21599,26 @@ a file changes on the disk and when the window comes to the front.</p>
 <p>The menu, the palette and the shortcuts follow the state. While it is off the menu has only <em>Turn on source control…</em>, and a shortcut of a view changes nothing: it says why
 and shows the panel. A project where it is off gets one line about it under the toolbar, each time you open it, until you
 click <em>Don't show again</em> (kept per project, on this computer) or have turned source control on there once.</p>
+<h3 id="concept-history-management--samples">Samples</h3>
+<p>A checkpoint keeps the texts of the project, and the <strong>name and checksum</strong> of every sample those texts name: audio, SoundFonts, modules, SFZ maps and what a map, a
+folder or a tracker brings along. The samples themselves are not copied.</p>
+<p>After going to a branch, restoring a checkpoint or making a branch the main one, the Studio says which samples are missing or are another file now. <em>Look only</em> says
+it in its bar, and <code>ample go</code> and <code>ample peek</code> write a line for each.</p>
+<ul>
+<li>A sample that changed while no text changed makes no new checkpoint.</li>
+<li>Not covered: sounds of a pack, files outside the project, and a sample that could not be read when the checkpoint was made.</li>
+<li>A checkpoint from before AMPLE kept this says nothing about its samples.</li>
+</ul>
 <h3 id="concept-history-management--look-only">Look only</h3>
-<p><em>Look only</em> opens an older state read-only in a tab of its own, with a bar that says what you are looking at. The bar has a list of the texts of that state and
-<em>Exit preview</em>.</p>
+<p><em>Look only</em> opens an older checkpoint read-only in a tab of its own, with a bar that says what you are looking at. The bar has <em>Then</em> and <em>Now</em>, a list of the texts
+of that state and <em>Exit preview</em>.</p>
 <ul>
 <li>Everything you see is of that state: the views, the properties, the modules and components it imports and its <code>ample.lock</code>. Files that the project has now but
-not then are not found. Sounds are not part of a revision, so nothing is played.</li>
+not then are not found.</li>
+<li><em>Play</em> builds the older song and plays it. <em>Then</em> and <em>Now</em> switch between that song and the song as it is now, also what is not saved, at the same bar. Both are built in a
+temporary folder, so no file of the project changes; the takes go into the takebank, and a second time they are there already.</li>
+<li>The samples are those that the project has now: a checkpoint does not keep samples. The bar names the ones that are missing or are another file.</li>
+<li><em>Play</em> always builds the whole song here, also when Fuse or Pulse is chosen. A block on its own is not played.</li>
 <li>Building, saving, checkpoints, promoting, new branches from the menu and every change of the song are off. An act that goes somewhere (<em>Switch to</em>, <em>Create a
 branch here and switch</em>) leaves the preview first and then asks about work that is not saved.</li>
 <li>Your open files stay open behind it. <em>Exit preview</em>, the shortcut to close a tab, or opening another project ends the preview, and your files are there again
@@ -21572,14 +21627,14 @@ exactly as they were, with the text that was not saved, the caret and every step
 <h2 id="concept-history-management--18-source-control-is-a-choice-in-serendipity-as-built">18. Source control is a choice in Serendipity (as built)</h2>
 <p>In Serendipity source control starts <strong>off</strong> in every project, also in one that has a history already. The web Studio and the server are not changed: they keep
 the history as always.</p>
-<p><strong>Off</strong> means that Serendipity makes and reads no history: no checkpoint on Save all, no first revision, no act. Undo, AMPLE Redux and backups are not source control
+<p><strong>Off</strong> means that Serendipity makes and reads no history: no checkpoint on Save all, no first checkpoint, no act. Undo, AMPLE Redux and backups are not source control
 and go on as always. A history that exists stays in the project untouched.
 The assistant sees no saved points either; it can still search AMPLE Redux. The file <code>.ample/history.db</code> can be there while source control is off: AMPLE keeps the
 takes of your builds in the same file.</p>
 <p><strong>Turning it on</strong> is a wizard of four steps, and nothing changes before its last button:</p>
 <ol>
 <li><em>What it does</em>, and the system (with one system it is shown, not asked).</li>
-<li><em>This project</em>: the folder, the files that are kept, what is not kept, and the history when there is one (&quot;23 revisions, branches garage and studio&quot;). Without a
+<li><em>This project</em>: the folder, the files that are kept, what is not kept, and the history when there is one (&quot;23 checkpoints, branches garage and studio&quot;). Without a
 history you name the first checkpoint.</li>
 <li><em>Preferences</em>: a checkpoint on Save all (on), a backup folder (may stay empty), and whether projects you make from now on start with it (off).</li>
 <li><em>Summary</em>, and <strong>Turn on</strong>. When something fails the reason is shown and it stays off. Closing the window while it works stops the work first.</li>
@@ -21598,7 +21653,7 @@ goes along. A project where nobody turned it on is off, also one with a history.
 or command in it.</li>
 <li>A file that is broken or names an unknown system means off, and Serendipity says so. Turning source control on again writes a good one. A file of a newer AMPLE also
 means off, and is not written over. A link in its place, or in the place of <code>.ample</code>, is not followed.</li>
-<li>Opening a project that is on writes nothing in its history and runs nothing: no checkpoint, no first revision, no repair. When the project has no history yet, the first
+<li>Opening a project that is on writes nothing in its history and runs nothing: no checkpoint, no first checkpoint, no repair. When the project has no history yet, the first
 checkpoint you make starts it. A history an older AMPLE made, or one a crash left half-written, is only repaired by an act of yours.</li>
 </ul>
 <p><strong>What stays on this computer</strong>, in <code>settings.json</code> of your AMPLE folder (<code>%LOCALAPPDATA%\ample</code> on Windows, or <code>AMPLE_HOME</code>):</p>
@@ -21676,7 +21731,7 @@ that ships. The tests have a second one with other features, which shows that no
 <li>a name for the state file (small letters, digits and dashes, at most 32), a name and a description for the wizard, and the reason when it cannot be used (the program is not installed, the folder is part of
 another repository);</li>
 <li>a plan that changes nothing (files kept and not kept, the branch, the history that exists) and a set-up that never changes a history that exists;</li>
-<li>the reads: branches with their revisions, the files of a revision, the differences between two states, the changed files on the disk, and the saved text of one file;</li>
+<li>the reads: branches with their checkpoints, the files of a checkpoint, the differences between two states, the changed files on the disk, and the saved text of one file;</li>
 <li>the general acts: checkpoint, new branch, go to a branch;</li>
 <li>its <code>SourceControlFeatures</code>, with the interface of each one: promote, drop and bring back, clean up, tags, a checkpoint of some files. The session refuses an act of a
 feature that is not there, and the views hide it.</li>

@@ -64,20 +64,43 @@ public sealed class HistoryModelTests
         foreach (JsonElement x in texts.GetProperty("shortId").EnumerateArray())
             Assert.Equal(x.GetProperty("text").GetString(), HistoryModel.ShortId(x.GetProperty("id").GetString()));
         foreach (JsonElement x in texts.GetProperty("time").EnumerateArray())
-            Assert.Equal(x.GetProperty("text").GetString(), HistoryModel.TimeText(x.GetProperty("at").GetString()));
+        {
+            TimeZoneInfo zone = TimeZoneInfo.FindSystemTimeZoneById(x.TryGetProperty("zone", out JsonElement named) ? named.GetString()! : "UTC");
+            Assert.Equal(x.GetProperty("text").GetString(), HistoryModel.TimeText(x.GetProperty("at").GetString(), zone));
+        }
+
         foreach (JsonElement x in texts.GetProperty("peekSongs").EnumerateArray())
             Assert.Equal(Strings(x.GetProperty("songs")), HistoryModel.PeekSongs(Strings(x.GetProperty("paths")), x.GetProperty("current").GetString()));
         Assert.Empty(HistoryModel.PeekSongs(null, "x.amplet"));
     }
 
     [Fact]
-    public void The_added_and_removed_lines_are_counted_as_the_web_counts_them()
+    public void The_lines_that_differ_are_those_of_the_web()
     {
+        int compared = 0;
         foreach (JsonElement x in Read("diff-counts.json").EnumerateArray())
         {
             string before = x.GetProperty("before").GetString()!, after = x.GetProperty("after").GetString()!;
-            Assert.Equal((before, after, x.GetProperty("added").GetInt32(), x.GetProperty("removed").GetInt32()), WithCounts(before, after));
+            // the web takes a line with another end for another line; here only what the line says counts (DiffTableTests)
+            if (new[] { before, after }.Any(t => t.Contains('\r', StringComparison.Ordinal) || (t.Length > 0 && !t.EndsWith('\n')))) continue;
+            DiffCount count = DiffTable.CountOf(before, after);
+            Assert.Equal((before, after, x.GetProperty("added").GetInt32(), x.GetProperty("removed").GetInt32()), (before, after, count.Changed + count.Added, count.Changed + count.Removed));
+            compared++;
         }
+
+        Assert.Equal(6, compared);
+    }
+
+    [Fact]
+    public void Now_is_the_open_text_before_the_file_on_the_disk()
+    {
+        Dictionary<string, string> disk = new() { ["song.amplet"] = "a\r\n", ["notes.txt"] = "n\n", ["same.txt"] = "s\r\n" };
+        Dictionary<string, string> open = new() { ["song.amplet"] = "b\r\n", ["same.txt"] = "s\n", ["gone.txt"] = "g\n", ["never.txt"] = "x\n" };
+        IReadOnlyDictionary<string, string> now = CompareModel.NowOf(disk, open, path => path == "gone.txt");
+        Assert.Equal(["gone.txt=g\n", "notes.txt=n\n", "same.txt=s\r\n", "song.amplet=b\r\n"], now.OrderBy(f => f.Key, StringComparer.Ordinal).Select(f => $"{f.Key}={f.Value}"));
+        Dictionary<string, string> then = new() { ["song.amplet"] = "b\r\n", ["notes.txt"] = "old\n", ["old.txt"] = "o\n" };
+        Assert.Equal(
+            ["gone.txt added", "notes.txt changed", "old.txt removed", "same.txt added"], CompareModel.Differences(then, now).Select(c => $"{c.Path} {c.Change}"));
     }
 
     [Fact]
@@ -87,15 +110,9 @@ public sealed class HistoryModelTests
         Dictionary<string, string> before = new() { ["song.amplet"] = "a\nb\n", ["old.txt"] = "x\ny\n", ["odd.txt"] = "a" };
         Dictionary<string, string> after = new() { ["song.amplet"] = "a\nc\nd\n", ["new.txt"] = "one\n", ["odd.txt"] = "a\0b" };
         IReadOnlyList<ComparedFile> files = CompareModel.Files(changes, before, after);
-        Assert.Equal(["song.amplet +2 -1", "new.txt +1 -0", "old.txt +0 -2", "odd.txt binary file"], files.Select(f => $"{f.Path} {f.Counts}"));
+        Assert.Equal(["song.amplet 1 line changed, 1 added", "new.txt added, 1 line", "old.txt removed, 2 lines", "odd.txt changed, binary file"], files.Select(f => $"{f.Path} {f.What}"));
         Assert.Equal((string.Empty, "one\n"), (files[1].Before, files[1].After));
         Assert.True(files[3].Binary);
-    }
-
-    private static (string Before, string After, int Added, int Removed) WithCounts(string before, string after)
-    {
-        (int added, int removed) = CompareModel.Count(before, after);
-        return (before, after, added, removed);
     }
 
     private static JsonElement Read(string name) =>

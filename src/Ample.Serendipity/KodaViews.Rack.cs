@@ -37,7 +37,12 @@ internal sealed partial class SongRackView : IKodaTarget
             Part.Mix => "the mixer strip",
             _ => string.Empty,
         };
-        if (what.Length > 0) return Pick(KodaItems.Part("the channel rack", what, Tip(hit.Row, hit.Part), context: row.Name, block: row.Block), r => new Rect(0, r * RowHeight, NameX, RowHeight));
+        if (what.Length > 0)
+        {
+            string says = Tip(hit.Row, hit.Part) ?? string.Empty;
+            return Pick(KodaItems.Part("the channel rack", what, says, context: row.Name, block: row.Block), r => new Rect(0, r * RowHeight, NameX, RowHeight));
+        }
+
         if (row.Inside)
         {
             string value = row.Steps is { Count: > 0 } all ? string.Concat(all.Take(64).Select(c => c.Value)) : row.Text;

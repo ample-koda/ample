@@ -40,7 +40,7 @@ public static class TransportRules
     /// <returns>The resource key.</returns>
     public static string Icon(TransportAct act) => act == TransportAct.Pause ? "IconPause" : "IconPlay";
 
-    /// <summary>The line of the hint panel at rest while an older state is looked at: nothing builds then.</summary>
+    /// <summary>The line of the hint panel at rest while an older state is looked at.</summary>
     public const string LookRest = "Read-only preview.";
 
     /// <summary>The state of the transport for the hint panel at rest: Ready, Building, Starting, Playing, Paused.</summary>
@@ -99,7 +99,7 @@ public static class TransportRules
     /// <returns>The tooltip.</returns>
     public static string RecordTip(bool ready) => ready
         ? "Record what you play: a take to keep or discard"
-        : "An older state is read-only";
+        : "An older checkpoint is read-only";
 
     /// <summary>The hint-panel line of Rec: short, also while it is disabled.</summary>
     /// <param name="ready">Whether Rec is enabled.</param>

@@ -17,12 +17,15 @@ public sealed class AmpleSourceControl : ISourceControlProvider
 
     /// <inheritdoc/>
     public string Description =>
-        "Keeps revisions, branches and tags of your songs inside the project folder. Nothing else has to be installed and nothing leaves this computer.";
+        "Keeps checkpoints, branches and tags of your songs inside the project folder. Nothing else has to be installed and nothing leaves this computer. "
+        + "You work on the branch garage; studio is the main branch, the version that counts. \"Make a branch the main branch\" brings your work there.";
 
     /// <inheritdoc/>
     public SourceControlFeatures Features =>
         SourceControlFeatures.Promote | SourceControlFeatures.DropAndBringBack | SourceControlFeatures.CleanUp | SourceControlFeatures.LookOnly
-        | SourceControlFeatures.Tags | SourceControlFeatures.MoveTags | SourceControlFeatures.ReduxLinks;
+        | SourceControlFeatures.Tags | SourceControlFeatures.MoveTags | SourceControlFeatures.ReduxLinks
+        | SourceControlFeatures.PartialCommit | SourceControlFeatures.RestoreRevision | SourceControlFeatures.RenameBranch
+        | SourceControlFeatures.Samples;
 
     /// <inheritdoc/>
     public string? Unavailable(SourceControlProject project)
@@ -38,7 +41,7 @@ public sealed class AmpleSourceControl : ISourceControlProvider
         IReadOnlyList<string> files = await Task.Run(() => HistoryService.SourcesOf(project.Fs, project.Root), cancellationToken).ConfigureAwait(false);
         string[] left =
         [
-            "Samples and other sound files: a revision keeps text only. A backup keeps them.",
+            "Samples and other sound files: a checkpoint keeps text only. A backup keeps them.",
             "Takes and builds: AMPLE makes them again from the song.",
             $"The private folder {ProjectLayout.AmpleFolder}, which holds the history itself.",
         ];

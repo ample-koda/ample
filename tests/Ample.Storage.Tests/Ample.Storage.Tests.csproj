@@ -19,6 +19,8 @@
     <Compile Include="../../src/Ample.Serendipity/CompareModel.cs" Link="Serendipity/CompareModel.cs" />
     <Compile Include="../../src/Ample.Serendipity/HistoryViewSettings.cs" Link="Serendipity/HistoryViewSettings.cs" />
     <Compile Include="../../src/Ample.Serendipity/LineDiff.cs" Link="Serendipity/LineDiff.cs" />
+    <Compile Include="../../src/Ample.Serendipity/DiffTable.cs" Link="Serendipity/DiffTable.cs" />
+    <Compile Include="../../src/Ample.Serendipity/HistorySearch.cs" Link="Serendipity/HistorySearch.cs" />
     <Compile Include="../../src/Ample.Serendipity/SourceControlModel.cs" Link="Serendipity/SourceControlModel.cs" />
   </ItemGroup>
   <!-- the acts of the history in Serendipity have no window in them, so they are tested here too, where every machine runs them -->

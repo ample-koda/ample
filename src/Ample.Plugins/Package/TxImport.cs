@@ -468,10 +468,10 @@ internal static partial class TxImport
         }
 
         IReadOnlyList<string> own = TxTrackers.OwnFolders(p, spec);
-        TxEntry[] can = [.. files.Where(e => e.Role != AmpleTx.Roles.Settings && !TxReferences.NamesFiles(e.Path) && !own.Any(f => Said(e).StartsWith(f + "/", StringComparison.Ordinal)))];
+        TxEntry[] can = [.. files.Where(e => e.Role != AmpleTx.Roles.Settings && !FileReferences.NamesFiles(e.Path) && !own.Any(f => Said(e).StartsWith(f + "/", StringComparison.Ordinal)))];
         HashSet<string> paths = [.. can.Select(Said)], named = new(StringComparer.Ordinal);
         paths.UnionWith(can.SelectMany(e => Above(Said(e))));
-        foreach (string text in Texts(p)) named.UnionWith(TxReferences.Named(text, paths));
+        foreach (string text in Texts(p)) named.UnionWith(FileReferences.Named(text, paths));
         HashSet<TxEntry> sounds = [.. can.Where(e => named.Contains(Said(e)) || Above(Said(e)).Any(named.Contains))];
         if (sounds.Any(e => TxTrackers.FindsOthers(e.Path))) sounds.UnionWith(can);
         string[] places = [.. sounds.Select(Said).Where(x => !x.StartsWith("pack:", StringComparison.Ordinal))];
@@ -502,7 +502,7 @@ internal static partial class TxImport
     private static string Says(TxImportItem item) => item.Entry.OriginalPath.StartsWith("pack:", StringComparison.Ordinal) ? item.Entry.OriginalPath : TxTrackers.Logical(item.Entry);
 
     private static IEnumerable<string> Texts(TxPackage p) => p.Entries
-        .Where(e => e.Role == AmpleTx.Roles.Song || (e.MediaType == "text/plain" && e.Encoding == "text" && TxReferences.NamesFiles(e.Path))).Select(p.ReadText);
+        .Where(e => e.Role == AmpleTx.Roles.Song || (e.MediaType == "text/plain" && e.Encoding == "text" && FileReferences.NamesFiles(e.Path))).Select(p.ReadText);
 
     // a folder of sounds the song names (a kit, a set) has all its files in one place: when one cannot be where the others are, all go to the folder of the import
     private static void KeepFolders(TxPackage p, List<TxImportItem> items, string aside, Func<string, string, bool> same)
@@ -512,7 +512,7 @@ internal static partial class TxImport
         if (split.Length == 0) return;
         HashSet<string> named = new(StringComparer.Ordinal);
         string[] folders = [.. files.SelectMany(Folders).Select(f => f.Old).Distinct()];   // all of them: samples/kit names that folder, not the one above it
-        foreach (string text in Texts(p)) named.UnionWith(TxReferences.Named(text, folders));
+        foreach (string text in Texts(p)) named.UnionWith(FileReferences.Named(text, folders));
         named.IntersectWith(split);
         foreach (string folder in named.OrderBy(f => f.Length).ThenBy(f => f, StringComparer.Ordinal))
         {
@@ -535,7 +535,7 @@ internal static partial class TxImport
     // a module, a sequence or an imported song that is in the project already names the files of the project: when a file it names has another place now, it needs a copy of its own
     private static void MoveTexts(TxPackage p, List<TxImportItem> items, string aside, Func<string, string, bool> same)
     {
-        TxImportItem[] texts = [.. items.Where(i => i.Entry.MediaType == "text/plain" && i.Entry.Encoding == "text" && TxReferences.NamesFiles(i.Entry.Path))];
+        TxImportItem[] texts = [.. items.Where(i => i.Entry.MediaType == "text/plain" && i.Entry.Encoding == "text" && FileReferences.NamesFiles(i.Entry.Path))];
         for (bool moved = true; moved;)
         {
             moved = false;
@@ -543,7 +543,7 @@ internal static partial class TxImport
             if (references.Count == 0) return;
             foreach (TxImportItem item in texts.Where(i => i.Action is "same" or "relink"))
             {
-                if (TxReferences.Named(p.ReadText(item.Entry), references.Select(c => c.Old)).Count == 0) continue;
+                if (FileReferences.Named(p.ReadText(item.Entry), references.Select(c => c.Old)).Count == 0) continue;
                 string logical = TxTrackers.Logical(item.Entry), place = $"{aside}/{logical}";
                 for (int n = 2; same(place, item.Entry.Sha256) || items.Any(i => i != item && string.Equals(i.Destination, place,
                     StringComparison.OrdinalIgnoreCase)); n++) place = $"{aside}/{n}/{logical}";
@@ -583,7 +583,7 @@ internal static partial class TxImport
 
     /// <summary>
     /// Applies the reference changes to a text, in one pass: a reference that was changed is not changed again. Only what names a file is changed
-    /// (<see cref="TxReferences"/>): a comment, a text and a connection are not references. The new reference comes from the package and
+    /// (<see cref="FileReferences"/>): a comment, a text and a connection are not references. The new reference comes from the package and
     /// is taken as it is written: in a replacement pattern <c>$_</c> stands for the whole
     /// line, and four files named with it made a song of 32 MB (security finding 219).
     /// </summary>
@@ -596,7 +596,7 @@ internal static partial class TxImport
     {
         ArgumentNullException.ThrowIfNull(text);
         ArgumentNullException.ThrowIfNull(changes);
-        return TxReferences.Rewrite(text, changes, maxGrowth);
+        return FileReferences.Rewrite(text, changes, maxGrowth);
     }
 
     // ---- the plan ----
@@ -751,7 +751,7 @@ internal static partial class TxImport
 
     // a tracker file is written as it is: its samples keep their place next to it (TxTrackers.KeepTogether)
     private static bool IsRewritten(TxImportItem item, List<(string Old, string New)> references) => references.Count > 0 && item.Action is "extract" or "relocate"
-        && TxReferences.NamesFiles(item.Entry.Path) && item.Entry.MediaType == "text/plain" && item.Entry.Encoding == "text";
+        && FileReferences.NamesFiles(item.Entry.Path) && item.Entry.MediaType == "text/plain" && item.Entry.Encoding == "text";
 
     /// <summary>
     /// Writes one file of the package to <paramref name="target"/> through a temporary file next to it, made exclusively under a random name

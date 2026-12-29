@@ -156,11 +156,13 @@ public static class SourceControlModel
     /// <summary>Whether a checkpoint can be made: there is something new and it has a name.</summary>
     /// <param name="facts">What the panel shows.</param>
     /// <param name="message">The name that was typed.</param>
+    /// <param name="chosen">How many files are chosen for it.</param>
     /// <returns>Why not, or null when it can.</returns>
-    public static string? WhyNoCheckpoint(SourceControlFacts? facts, string? message) => facts switch
+    public static string? WhyNoCheckpoint(SourceControlFacts? facts, string? message, int chosen = int.MaxValue) => facts switch
     {
         null => "The changes are being read.",
-        { Changes.Count: 0 } => "There are no changes since the newest revision.",
+        { Changes.Count: 0 } => "There are no changes since the newest checkpoint.",
+        _ when chosen == 0 => "Choose at least one file.",
         _ when string.IsNullOrWhiteSpace(message) => "Write what changed first.",
         _ => null,
     };

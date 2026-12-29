@@ -11,6 +11,9 @@ public sealed partial class SongDocument
     /// <summary>Gets a value indicating whether this song is only looked at (an older state).</summary>
     public bool IsReadOnly => session.ReadOnly;
 
+    /// <summary>Gets or sets the song of now, for a song of an older checkpoint: the rack marks the steps that are different.</summary>
+    internal SongDocument? SongOfNow { get; set; }
+
     // the one question every change asks first; a control that moved goes back with the check that follows
     private bool Refused(string what)
     {
@@ -19,6 +22,28 @@ public sealed partial class SongDocument
         CheckAgain();
         EditRefused?.Invoke();
         return true;
+    }
+
+    /// <summary>Puts the channel rack where another song has it, once its rows are there: an older checkpoint beside the song of now.</summary>
+    /// <param name="other">The other song.</param>
+    internal void StandWhere(SongDocument other)
+    {
+        if ((other.RackHost.Content as SongRackPanel)?.View.Parent is not System.Windows.Controls.ScrollViewer from) return;
+        double x = from.HorizontalOffset, y = from.VerticalOffset;
+        void Follow(IReadOnlyList<Ample.Language.Diagnostic> found)
+        {
+            Checked -= Follow;
+            Dispatcher.BeginInvoke(
+                () =>
+                {
+                    if ((RackHost.Content as SongRackPanel)?.View.Parent is not System.Windows.Controls.ScrollViewer to) return;
+                    to.ScrollToHorizontalOffset(x);
+                    to.ScrollToVerticalOffset(y);
+                },
+                System.Windows.Threading.DispatcherPriority.Background);
+        }
+
+        Checked += Follow;
     }
 
     private void ShowReadOnly()

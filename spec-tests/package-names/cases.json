@@ -1,5 +1,5 @@
 {
- "about": "What an import changes in a text when files have another name: the program (TxReferences.cs) and Remix (lite-references.mjs) both read this list. Each case is a text and what it becomes.",
+ "about": "What an import changes in a text when files have another name: the program (FileReferences.cs) and Remix (lite-references.mjs) both read this list. Each case is a text and what it becomes.",
  "changes": [
   ["components/parts.amplec", "new/components/parts.amplec"],
   ["modules/parts/hats.module", "new/parts/hats.module"],

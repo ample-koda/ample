@@ -208,9 +208,9 @@ public sealed class ReduxView : DockPanel
         if (found is not { } at) return;
         revision.Tag = at.NodeId;
         string id = HistoryModel.ShortId(at.NodeId);
-        revision.Content = at.Exact ? "Show revision " + id : $"Show revision {id} (the next one)";
-        revision.ToolTip = at.Exact ? "The revision this record made, in the history graph" : "The first revision that was made after this step, in the history graph";
-        System.Windows.Automation.AutomationProperties.SetName(revision, "Show revision " + id);
+        revision.Content = at.Exact ? "Show checkpoint " + id : $"Show checkpoint {id} (the next one)";
+        revision.ToolTip = at.Exact ? "The checkpoint this record made, in the history graph" : "The first checkpoint that was made after this step, in the history graph";
+        System.Windows.Automation.AutomationProperties.SetName(revision, "Show checkpoint " + id);
     }
 
     /// <summary>Selects the newest line when the next read lands (a picture run).</summary>
@@ -360,14 +360,15 @@ public sealed class ReduxView : DockPanel
         return button;
     }
 
-    /// <summary>The one rule of what the view shows: the group, the file and the search together.</summary>
+    /// <summary>The one rule of what the view shows: the group, the file and the search together. A record that repeats another one is found by its number only.</summary>
     /// <param name="entry">The line.</param>
     /// <param name="group">The group.</param>
     /// <param name="words">The search.</param>
     /// <param name="file">The file, or null for all.</param>
     /// <returns>True when it is shown.</returns>
     public static bool Wanted(ReduxEntry entry, ReduxFilter group, string? words, string? file) =>
-        entry is not null && entry.IsIn(group) && entry.IsAbout(file) && entry.Matches(words);
+        entry is not null && entry.IsIn(group) && entry.IsAbout(file) && entry.Matches(words)
+        && (!entry.Repeats || ReduxRecordReference.TryParse((words ?? string.Empty).Trim(), out _));
 
     // what one line of the list binds to
     private sealed class Row(ReduxEntry entry)
