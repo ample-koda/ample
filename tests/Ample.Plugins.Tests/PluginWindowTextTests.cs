@@ -182,6 +182,21 @@ public sealed class PluginWindowTextTests
         Assert.True(restless.KeepsAtEnd(Says(Preset)));
     }
 
+    // Pins: Odin 2 as VST3 says that its state changed when its window opens; the state then went into the song
+    [Fact]
+    public void A_state_that_changed_by_the_opening_is_not_for_the_song_and_a_preset_after_it_is()
+    {
+        PluginWindowText text = Open();
+        Assert.False(text.StateChanged());
+        text.Opened(Says(Old), Says(Old));
+        Assert.False(text.KeepsAtEnd(Says(Old)));
+        Assert.True(text.StateChanged());
+
+        PluginWindowText busy = Open();   // a menu of the plugin is open, so it has not answered yet
+        clock.Now += PluginWindowText.Echo;
+        Assert.True(busy.StateChanged());
+    }
+
     private sealed class Clock : TimeProvider
     {
         public TimeSpan Now { get; set; } = TimeSpan.FromHours(1);

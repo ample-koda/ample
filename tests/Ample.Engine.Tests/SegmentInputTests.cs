@@ -76,6 +76,20 @@ public sealed class SegmentInputTests
         Assert.True(input.Finished);
     }
 
+    // Pins: after a seek the position is still the old one (0 for a new input), and the playhead and the status line showed that
+    [Fact]
+    public void The_place_after_a_seek_is_the_one_that_was_asked_for_and_then_goes_on()
+    {
+        SegmentInput input = new(Held(8, 2), Key, 8 * Bar, windowBars: 2);
+        input.Seek(5 * Bar);
+        Assert.Equal((0, 5 * Bar), (input.Position, input.Place));
+        FeedAll(input);
+        Assert.Equal(30, input.Pull(new short[30], new short[30]));
+        Assert.Equal((5 * Bar) + 30, input.Place);
+        input.Seek(Bar);
+        Assert.Equal(((5 * Bar) + 30, Bar), (input.Position, input.Place));
+    }
+
     [Fact]
     public void Frames_that_wait_in_the_ring_are_not_played_when_the_take_is_cut_before_them()
     {

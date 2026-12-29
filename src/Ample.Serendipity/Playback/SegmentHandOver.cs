@@ -55,6 +55,11 @@ public sealed class SegmentHandOver : IAudioVoice, MidiLive.ISongVoice
     /// <summary>Gets a value indicating whether the new sound plays alone (the old session may be let go).</summary>
     public bool Done => Volatile.Read(ref stage) == 2;
 
+    /// <summary>Gets the place that is heard, as a frame of the new session: the old sound says it until the new one plays alone.</summary>
+    public long Place => Done || jumped ? next.Input.Place : OldPlace;
+
+    private long OldPlace => placeOf is null ? oldInput.Place : placeOf(oldInput.Place);
+
     /// <summary>Gets the voice that played before the edit.</summary>
     internal IAudioVoice Old => old;
 
@@ -113,7 +118,7 @@ public sealed class SegmentHandOver : IAudioVoice, MidiLive.ISongVoice
     private bool Ready()
     {
         SegmentInput input = next.Input;
-        long at = placeOf is null ? oldInput.Position : placeOf(oldInput.Position);
+        long at = OldPlace;
         while (input.Position < at)
         {
             int n = input.Pull(skip.AsSpan(0, (int)Math.Min(Chunk, at - input.Position)), skipRight.AsSpan(0, (int)Math.Min(Chunk, at - input.Position)));

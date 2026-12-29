@@ -188,6 +188,9 @@ public sealed class SegmentInput
     /// <summary>Gets the frame the next <see cref="Pull"/> reads from.</summary>
     public long Position => Volatile.Read(ref readFrame);
 
+    /// <summary>Gets the place it plays: after a <see cref="Seek"/> the frame that was asked for, until its first frames are there (<see cref="Position"/> is the old place till then).</summary>
+    public long Place => Volatile.Read(ref readEpoch) == Volatile.Read(ref seekEpoch) ? Volatile.Read(ref readFrame) : Volatile.Read(ref seekTarget);
+
     internal long Written => Volatile.Read(ref writeFrame);
 
     /// <summary>Gets the frames that were asked of <see cref="Pull"/> and were not there (not audio; the caller decides what it plays instead).</summary>

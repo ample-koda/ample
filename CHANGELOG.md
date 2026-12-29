@@ -157,6 +157,8 @@ fixed only from this release on.
   its memory back.
 - A knob in the window of a plugin is heard sooner while Quick plays. When a
   plugin gives no window the Studio says so, and Odin 2 as CLAP has its window.
+  Opening a window without touching it leaves the song as it is.
+- The playhead stays in place while an edit takes over in Quick.
 - Another tempo or meter is heard at once while a song plays live.
 - The first recording of a song begins in the bar where the song begins. In a
   song that is not at 120 BPM it could land on another bar.

@@ -1126,7 +1126,7 @@ public sealed partial class FuseChainHost
     public double PositionSeconds => HeldPosition(seekTarget, listening, LivePositionSeconds);
 
     // what a voice has read is ahead of what leaves the mix while the song plays at another speed; the clock of the grid is not
-    private double LivePositionSeconds => segmentSession is { } open ? MidiLive.SongSpeed.Shared.PlaceOf((double)open.Input.Position / open.SampleRate)
+    private double LivePositionSeconds => segmentSession is { } open ? MidiLive.SongSpeed.Shared.PlaceOf((double)SegmentPlace / open.SampleRate)
         : voice is not { } v ? 0
         : pulse && PulseClockSeconds() is { } clock ? clock
         : MidiLive.SongSpeed.Shared.PlaceOf(SecondsOf(v.Position, v.Input.SampleRate), v.LoopFrames > 0 ? (0, SecondsOf(v.LoopFrames, v.Input.SampleRate)) : null);
