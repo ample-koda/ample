@@ -24,7 +24,10 @@ public static class OptionCard
         ["white"] = "M0,9 L3,2 L5,16 L8,5 L11,14 L14,3 L17,15 L20,6 L24,10",
         ["drawn"] = "M0,14 L5,4 L10,12 L15,3 L20,15 L24,8",
     };
-    /// <summary>Builds the control of one option with its name and the unit. A long press or a right click opens the menu of the option.</summary>
+    /// <summary>
+    /// Builds the control of one option with its name and the unit. A right click opens the menu of the option; on the knob it is the menu of the knob, with the lines
+    /// of the option in it.
+    /// </summary>
     /// <param name="row">The option.</param>
     /// <param name="commit">Writes a value (path, text).</param>
     /// <param name="act">Runs a menu action (id, path): remove, reset, raw.</param>
@@ -44,7 +47,15 @@ public static class OptionCard
         bool learns = false;
         LearnHook? asked = learn is null ? null : (control, name, show, own) => learns = learn(control, name, show, own);
         FrameworkElement cell = OptionCardLogic.KindOf(row) == OptionControlKind.Slider
-            ? KnobCell(row, commit, accent, hear, asked, song, block, twins) : LabeledCell(row, commit, asked, twins);
+            ? KnobCell(row, commit, accent, hear, asked, song, block, twins, OptionLines) : LabeledCell(row, commit, asked, twins);
+        // reset and the curve are in the menu of every knob already
+        IReadOnlyList<ControlMenuLine> OptionLines() =>
+        [
+            .. OptionCardLogic.MenuActions(row, advanced)
+                .Where(a => a.Id == "raw" || (a.Id == "remove" && !(song is not null && block is not null && song.FollowsCurve(block, row.Path))))
+                .Select(a => new ControlMenuLine(a.Text, () => act(a.Id, row.Path), song?.IsReadOnly != true || a.Id == "raw")),
+        ];
+
         Action<ContextMenu>? more = learns && block is not null ? menu => LearnMenu.Fill(menu, new LearnTarget(block, row.Path)) : null;
         if (song is null || block is null || song.WhyNoCurve(block, row.Path) is not null)
         {
@@ -167,7 +178,7 @@ public static class OptionCard
 
     private static FrameworkElement KnobCell(
         SectionRow r, Action<string, string> commit, Color accent, Action<string, string>? hear, LearnHook? learn, SongDocument? song, string? block,
-        OptionTwins? twins)
+        OptionTwins? twins, Func<IReadOnlyList<ControlMenuLine>> lines)
     {
         // one rule for every control (OptionValues): the knob and its box write only valid values; an invalid value in the song fades the cell (OptionFade)
         OptionFade fade = OptionFade.Of(r.Limits, r.Value, r.Default);
@@ -197,7 +208,16 @@ public static class OptionCard
             knob.Position = Pos(v);
             commit(r.Path, Written(r, v));
         })
-        { Unit = r.Unit ?? string.Empty, Min = r.Min ?? 0, Max = r.Max ?? 1, Default = SectionRows.NumberIn(r.Default ?? string.Empty, r.Unit), Song = song, Block = block, Parameter = r.Path });
+        {
+            Unit = r.Unit ?? string.Empty,
+            Min = r.Min ?? 0,
+            Max = r.Max ?? 1,
+            Default = SectionRows.NumberIn(r.Default ?? string.Empty, r.Unit),
+            Song = song,
+            Block = block,
+            Parameter = r.Path,
+            More = lines(),
+        });
         StackPanel cell = new() { Width = 92, Margin = new Thickness(0, 0, 6, 10) };
         OptionEntry entry = new(r.Limits, lcd.Text, tightPercent: false);
         knob.Moving += p =>

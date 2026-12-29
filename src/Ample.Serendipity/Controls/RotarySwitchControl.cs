@@ -133,6 +133,14 @@ public sealed class RotarySwitchControl : FrameworkElement
         ReleaseMouseCapture();
     }
 
+    /// <summary>Something else took the mouse (a menu, another window): the turn ends here; every step was told already.</summary>
+    /// <inheritdoc />
+    protected override void OnLostMouseCapture(MouseEventArgs e)
+    {
+        base.OnLostMouseCapture(e);
+        dragging = false;
+    }
+
     /// <inheritdoc />
     protected override void OnMouseWheel(MouseWheelEventArgs e)
     {

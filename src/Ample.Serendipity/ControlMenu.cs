@@ -38,6 +38,9 @@ public sealed record ControlFacts(string Label, Func<string> Text, Func<double?>
     /// <summary>Gets why a control without a parameter gets no curve.</summary>
     public string? NoCurve { get; init; }
 
+    /// <summary>Gets the lines that only this control has, behind those of the value (an option of a block: remove it, its raw text).</summary>
+    public IReadOnlyList<ControlMenuLine> More { get; init; } = [];
+
     /// <summary>Gets a value indicating whether it cannot be changed now.</summary>
     public bool Disabled { get; init; }
 }
@@ -123,6 +126,12 @@ public static class ControlMenu
         lines.Add(new("Paste value", () => control.Set(Math.Clamp(copied!.Value.Value, control.Min, control.Max)), !off && now is not null && fits, string.Empty,
             copied is not { } held ? "Copy a value first" : fits ? CopiedText(held.Value, held.Unit) : $"The copied value is in {(held.Unit.Length > 0 ? held.Unit : "no unit")}"));
         if (control.Default is { } standard) lines.Add(new("Reset to default", () => control.Set(standard), !off && now is { } v && Math.Abs(v - standard) > 1e-9, "Double-click"));
+        if (control.More.Count > 0)
+        {
+            lines.Add(new(null));
+            lines.AddRange(control.More);
+        }
+
         if (control is { Song: { } source, Block: { } own })
         {
             lines.Add(new(null));

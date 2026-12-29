@@ -47,22 +47,6 @@ public sealed class OptionCardLogicTests
     }
 
     [Fact]
-    public void A_long_press_fires_once_after_500_ms_and_a_move_cancels_it()
-    {
-        LongPressTracker t = new();
-        t.Start(10, 10, 1000);
-        Assert.Equal(0.5, t.Progress(1250), 3);
-        Assert.False(t.Due(1499));
-        Assert.True(t.Due(1500));
-        Assert.False(t.Due(1600));
-        t.Start(10, 10, 0);
-        Assert.True(t.Move(14, 14));
-        Assert.False(t.Move(30, 10));
-        Assert.False(t.Due(900));
-        Assert.Equal(0, t.Progress(900));
-    }
-
-    [Fact]
     public void A_section_spec_without_options_has_no_envelope_and_no_choices()
     {
         SectionSpec bare = new("env", "Envelope", []);   // a template section written as a plain kind, or without "options"

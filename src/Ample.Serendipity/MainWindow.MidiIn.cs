@@ -83,8 +83,8 @@ public partial class MainWindow
             Remaking = () => FuseChainHost.Shared is { Making: true } && !transportPaused && !stoppedByPerson,
             Song = () => FuseChainHost.Shared is { Playing: true } fuse && !audio.Playing ? fuse.PlayingSong : playingSong,
             Recording = () => takes.IsOn,
-            Tempo = () => tempo,
-            Map = () => soundingProject,
+            Tempo = () => SoundingLine.TempoOf(LineThatSounds()),
+            Map = LineThatSounds,
             Seconds = SongSeconds,
             Latency = () => audio.Playing ? AudioPlayer.LatencyMs / 1000.0 : LiveOutputLatency(),   // a built song has an output of its own
             Play = () =>
@@ -324,8 +324,15 @@ public partial class MainWindow
         ActiveRegion() is { } region ? (region.From, region.To) : null,
         audio.Length.TotalSeconds,
         FuseChainHost.Shared is { Playing: true, SegmentMode: false } fuse ? fuse.LengthSeconds : 0,
-        tempo,
-        soundingProject);
+        SoundingLine.TempoOf(LineThatSounds()),
+        LineThatSounds());
+
+    // the tempo and the meter of what sounds now; the fields of the window are renewed when the position is drawn, which is later
+    internal Ample.Language.ProjectInfo? LineThatSounds() => SoundingLine.Of(
+        FuseChainHost.Shared is { Playing: true } fuse && !audio.Playing ? fuse.PlayingSong?.Parsed?.Project : null,
+        transportLoaded,
+        soundingProject,
+        (ActiveSong ?? lastSong)?.Parsed?.Project);
 
     // a key or the wheel of the keyboard on the screen
     private void HearKeyboard(LiveMidiMessage message)

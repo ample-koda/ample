@@ -13,6 +13,7 @@ public sealed class FaderControl : FrameworkElement
     private const double Pad = 12, FineFactor = 0.15;
     private double position;
     private bool dragging, alt, horizontal;
+    private double pressedAt;   // the place before the press
     private double dragStart, dragStartPosition;
 
     /// <summary>Initializes a new instance of the <see cref="FaderControl"/> class.</summary>
@@ -97,6 +98,7 @@ public sealed class FaderControl : FrameworkElement
         Point p = e.GetPosition(this);
         double length = Horizontal ? ActualWidth : ActualHeight;
         double along = Horizontal ? p.X : length - p.Y;
+        pressedAt = position;
         position = PositionAt(along, length);
         dragging = true;
         dragStart = along;
@@ -129,6 +131,16 @@ public sealed class FaderControl : FrameworkElement
         dragging = false;
         ReleaseMouseCapture();
         Committed?.Invoke(position);
+    }
+
+    /// <summary>Something else took the mouse (a menu, another window): the turn ends here, and what was turned is written.</summary>
+    /// <inheritdoc />
+    protected override void OnLostMouseCapture(MouseEventArgs e)
+    {
+        base.OnLostMouseCapture(e);
+        if (!dragging) return;
+        dragging = false;
+        if (position != pressedAt) Committed?.Invoke(position);
     }
 
     /// <inheritdoc />

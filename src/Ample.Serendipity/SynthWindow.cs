@@ -30,6 +30,7 @@ public sealed partial class SynthWindow : Window
     private string? selectedLink;
     private readonly Dictionary<string, Border> cards = [];
     private bool diagramWired;
+    private readonly HeldRefresh held;
     private readonly ComboBox presets = new() { MinWidth = 150, Margin = new Thickness(0) };
 
     /// <summary>Initializes a new instance of the <see cref="SynthWindow"/> class.</summary>
@@ -40,6 +41,7 @@ public sealed partial class SynthWindow : Window
         this.type = type;
         this.song = song ?? throw new ArgumentNullException(nameof(song));
         this.block = block;
+        held = new HeldRefresh(song, body, Refresh);
         Title = (type == "sampler" ? "Sampler: " : "Synth: ") + block;
         Width = 1180;
         Height = 820;
@@ -165,9 +167,13 @@ public sealed partial class SynthWindow : Window
 
     private static string Value(SectionNode s, string name) => s.Parameters.LastOrDefault(p => p.Name == name)?.Value ?? string.Empty;
 
-    /// <summary>Draws the window again from the song text.</summary>
+    /// <summary>Gets what waits with drawing again while a control is held.</summary>
+    internal HeldRefresh Held => held;
+
+    /// <summary>Draws the window again from the song text; while a control of it is held it waits until that is let go.</summary>
     public void Refresh()
     {
+        if (held.Waits()) return;
         body.Children.Clear();
         cards.Clear();
         if (type == "sampler") RefreshSamplerHeader();
