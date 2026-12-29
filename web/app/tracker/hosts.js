@@ -6,10 +6,11 @@ import { fillSong, projectBytes, sourceOfBlock, trackerClock, trackerState } fro
 import { ask } from '../ui.js';
 import { trackerImport } from '../../lib/tracker/index.mjs';
 import { folderOf, safeStem, samplesOf } from '../../lib/tracker-host/paths.mjs';
+import { listTrackerCopies, removeTrackerCopy, trackerCopy } from '../../lib/recovery-drafts.mjs';
 import { TrackerReading } from '../../lib/tracker-host/reading.mjs';
 import { documentOfBlock, documentOfFile, documentOfModule } from '../../lib/tracker-host/tracker-document.mjs';
 
-const SAVE_AFTER = 400, TRY_AGAIN_AFTER = 2000, TRY_AGAIN_AT_MOST = 60_000;
+const SAVE_AFTER = 400, TRY_AGAIN_AFTER = 2000, TRY_AGAIN_AT_MOST = 60_000, COPY_AFTER = 250;
 /** How long an answer may take: a connection that hangs gives no error, and everything that waits for it would wait for ever. */
 const SAVE_TIME = 20_000, READ_TIME = 10_000;
 const clean = (v) => String(v ?? '').trim().replace(/^"(.*)"$/s, '$1');
@@ -84,6 +85,20 @@ const shared = (reading) => ({
   },
 });
 
+/** Asks what happens to changes that were never saved: 'back', 'away', or nothing when the person does not choose now. */
+function askAboutCopy(path, kept, saved) {
+  const when = new Date(kept.updated).toLocaleString();
+  const found = `This browser kept changes in ${path} that were not saved (${when}).`;
+  const newer = 'The file was changed after that, by another program or window. If you put your changes back, they replace what is in the file now.';
+  const changed = kept.baseText !== saved;
+  // what Enter does at once never loses anything: not the changes, and not what is newer in the file
+  return ask('Put your changes back?', changed ? `${found}\n\n${newer}` : found, [
+    { label: 'Throw them away', value: 'away' },
+    { label: 'Not now', value: '', primary: changed, focus: changed },
+    { label: 'Put them back', value: 'back', primary: !changed, focus: !changed },
+  ]);
+}
+
 /** The module inside a tracker file, for a block or alone: its text here, saved a moment after the last change. */
 export async function fileHost(path, say, node = null) {
   const reading = new TrackerReading(projectBytes), listeners = new Set(), before = [], after = [];
@@ -93,6 +108,14 @@ export async function fileHost(path, say, node = null) {
   let running = null, underWay = null, hurry = false, told = '', letGoOf = false;
   const unsure = new Set();
   const tell = () => listeners.forEach((f) => f());
+  // what the server has not confirmed is also kept in this browser, for a page that goes without saving
+  const project = S.project?.id ?? '', copy = trackerCopy(() => localStorage, project, path);
+  let copyTimer = 0;
+  const keepCopy = () => {
+    clearTimeout(copyTimer);
+    copyTimer = 0;
+    if (text === saved || letGoOf) copy.drop(); else copy.keep(text, saved);
+  };
   const whichStays = async (theirs) => {
     const choice = await ask('The file was changed somewhere else', `${path} was written by another program or window while you were changing it here.`, [
       { label: 'Take theirs', value: 'theirs' }, { label: 'Keep mine', value: 'mine', primary: true },
@@ -101,12 +124,13 @@ export async function fileHost(path, say, node = null) {
     ({ version } = theirs);
     saved = theirs.text;
     if (choice === 'theirs') { before.push(text); after.length = 0; ({ text } = theirs); tell(); }
+    keepCopy();
     return choice === 'mine';
   };
   // one question at a time; who comes while it is open waits for the same answer
   const settle = (theirs) => { conflict ??= whichStays(theirs).finally(() => { conflict = null; }).then((mine) => mine && save()); return conflict; };
   const isOurs = (file) => file.text === text || unsure.has(file.text);
-  const holds = (file) => { ({ version } = file); saved = file.text; unsure.clear(); };
+  const holds = (file) => { ({ version } = file); saved = file.text; unsure.clear(); keepCopy(); };
   const tellOnce = (what) => { if (what !== told) say(what); told = what; };
   const done = (ok) => { running = null; return ok; };
   const write = async () => {
@@ -157,7 +181,7 @@ export async function fileHost(path, say, node = null) {
     running ??= saving = Promise.resolve().then(write);
     return running;
   };
-  const put = (next) => { text = next; letGoOf = false; clearTimeout(timer); timer = setTimeout(save, SAVE_AFTER); tell(); };
+  const put = (next) => { text = next; letGoOf = false; clearTimeout(timer); timer = setTimeout(save, SAVE_AFTER); copyTimer ||= setTimeout(keepCopy, COPY_AFTER); tell(); };
   const changed = async () => {   // another program wrote it: with nothing open here, that is simply the new text
     for (;;) {
       const queue = saving;
@@ -181,9 +205,26 @@ export async function fileHost(path, say, node = null) {
   };
   // the page goes while a change is not in the file: the browser asks first. The save that begins then is only a try: a browser does not wait for it when the page goes all the same
   const leaving = (event) => { if (text === saved) return; event.preventDefault(); if (!conflict) save(); };
+  // copies of changes that were never saved: the person says for each what happens to it, and one without an answer stays for the next time
+  let putBack = false;
+  const recover = async () => {
+    let copies = [];
+    try { copies = listTrackerCopies(localStorage, project, path); } catch { /* storage can be unavailable */ }
+    const forget = (kept) => { try { removeTrackerCopy(localStorage, kept); } catch { /* storage can be unavailable */ } };
+    for (const kept of copies) {
+      let now, choice;
+      // the file can change while the question is open: then the question is another one
+      do { now = saved; choice = kept.text === now ? 'same' : await askAboutCopy(path, kept, now); } while (choice === 'back' && now !== saved);
+      if (choice === 'same' || choice === 'away') { forget(kept); continue; }
+      if (choice === 'back') { putBack = true; copy.adopt(kept); before.push(text); put(kept.text); }
+      return;
+    }
+  };
   document.addEventListener('ample:files-changed', changed);
   window.addEventListener('online', online);
   window.addEventListener('beforeunload', leaving);
+  window.addEventListener('pagehide', keepCopy);
+  await recover();
   return {
     ...shared(reading), kind: 'file', name: path.slice(path.lastIndexOf('/') + 1), path, folder: folderOf(path), sampleFolder: samplesOf(path).replace(/-samples$/, ''),
     readOnly: () => false, text: () => text,
@@ -193,17 +234,21 @@ export async function fileHost(path, say, node = null) {
     redo: () => { if (after.length > 0) { before.push(text); put(after.pop()); } else say('There is nothing to redo.'); },
     onChange: (f) => { listeners.add(f); return () => listeners.delete(f); },
     state: (loaded, rate) => (node ? trackerState(node(), node().params, { rate, bars: 0 }).then((s) => ({ ...s, loaded })) : Promise.resolve({ block: null, loaded, clock: trackerClock(rate) })),
+    /** Whether it opened with changes that were put back: they are a step for Undo. */
+    putBack,
     save,
     /** Writes what is left and waits for the answer to a conflict; false when there still is a change that is not in the file. */
     leave: async () => { await save(); while (conflict) await conflict; return text === saved; },
     /** The person lets go of what could not be written. */
-    letGo: () => { letGoOf = true; saved = text; clearTimeout(timer); timer = 0; wait = 0; underWay?.abort(new Error('the change is let go')); },
+    letGo: () => { letGoOf = true; saved = text; clearTimeout(timer); timer = 0; wait = 0; keepCopy(); underWay?.abort(new Error('the change is let go')); },
     close: async () => {
       document.removeEventListener('ample:files-changed', changed);
       window.removeEventListener('online', online);
       window.removeEventListener('beforeunload', leaving);
       closed = true;   // from here nothing is tried again later
       await save();
+      window.removeEventListener('pagehide', keepCopy);   // the page can go while that save is under way
+      keepCopy();
       reading.close();
     },
   };
@@ -257,7 +302,7 @@ function sourceHost(id) {
 
 /** The file of a block and the settings of the block are two texts, but one row of steps for a person: Undo takes the last thing that was done here. */
 export function oneTrail(file, block, song = { undo, redo }) {
-  const done = [], back = [], did = (what, good) => { if (good !== false) { done.push(what); back.length = 0; } return good; };
+  const done = file.putBack ? ['file'] : [], back = [], did = (what, good) => { if (good !== false) { done.push(what); back.length = 0; } return good; };
   const step = (from, to, way) => { const what = from.pop(); if (what) to.push(what); return what === 'file' ? file[way]() : song[way](); };   // no step here: the one of the song, as on the board
   return {
     ...file, ...block,

@@ -13,29 +13,44 @@ function changes(title, note, base, lines, hunks) {
   return el('section', { className: 'tc-col' }, [el('h3', { textContent: `${title} (${hunks.length})` }), el('p', { className: 'note', textContent: note }), ...list]);
 }
 
-/** @returns {Promise<{ choice: 'merge' | 'typed' | 'song' | 'cancel', text?: string }>} */
-export function resolveTypedConflict(baseText, typedText, currentText) {
+/**
+ * @param {string} [path] the text file this is about; without it, it is the song
+ * @returns {Promise<{ choice: 'merge' | 'typed' | 'song' | 'cancel', text?: string }>}
+ */
+export function resolveTypedConflict(baseText, typedText, currentText, path) {
+  const name = path ? path.split('/').pop() : 'The song', thing = path ? 'the file' : 'the song', title = `${name} changed while you were typing`;
+  const explained = path
+    ? `What you typed is not in the file yet, and ${path} was changed somewhere else in the meantime (another window, another program or the assistant). `
+      + 'Writing your text as it is would drop those changes.'
+    : 'Text typed in the editor is not applied yet, and the song was changed somewhere else in the meantime (the blocks, an undo or the assistant). '
+      + 'Applying the typed text as it is would drop those changes.';
   const merged = merge3(baseText, typedText, currentText);
   const base = splitLines(baseText);
   return new Promise((resolve) => {
-    const dialog = el('dialog', { className: 'typed-conflict-dialog', 'aria-label': 'The song changed while you were typing' });
+    const dialog = el('dialog', { className: 'typed-conflict-dialog', 'aria-label': title });
     const done = (value) => { dialog.close(); dialog.remove(); resolve(value); };
     const status = merged.conflicts
       ? el('p', { className: 'tc-status bad', textContent: `${merged.conflicts} place${merged.conflicts === 1 ? '' : 's'} where both changed the same lines: they cannot be merged by themselves.` })
       : el('p', { className: 'tc-status good', textContent: 'The two sets of changes do not touch the same lines: both can be kept.' });
     const merge = el('button', { type: 'button', className: 'primary', textContent: 'Keep both', disabled: merged.conflicts > 0, title: 'Apply the typed text together with the changes made elsewhere', onclick: () => done({ choice: 'merge', text: merged.text }) });
     dialog.append(
-      el('h2', { textContent: 'The song changed while you were typing' }),
-      el('p', { textContent: 'Text typed in the editor is not applied yet, and the song was changed somewhere else in the meantime (the blocks, an undo or the assistant). Applying the typed text as it is would drop those changes.' }),
+      el('h2', { textContent: title }),
+      el('p', { textContent: explained }),
       el('div', { className: 'tc-cols' }, [
         changes('Your typed changes', 'Compared with the text the editor started from.', base, splitLines(typedText), merged.mine),
-        changes('Changes made elsewhere', 'In the song since then.', base, splitLines(currentText), merged.theirs),
+        changes('Changes made elsewhere', `In ${thing} since then.`, base, splitLines(currentText), merged.theirs),
       ]),
       status,
       el('div', { className: 'tc-actions' }, [
         merge,
-        el('button', { type: 'button', textContent: 'Use my typed text', title: 'Apply the typed text; the changes made elsewhere are dropped (Undo brings them back)', onclick: () => done({ choice: 'typed' }) }),
-        el('button', { type: 'button', textContent: 'Keep the song as it is', title: 'Throw the typed text away; it stays available as a recovery draft', onclick: () => done({ choice: 'song' }) }),
+        el('button', {
+          type: 'button', textContent: 'Use my typed text', title: `Apply the typed text; the changes made elsewhere are dropped${path ? '' : ' (Undo brings them back)'}`,
+          onclick: () => done({ choice: 'typed' }),
+        }),
+        el('button', {
+          type: 'button', textContent: `Keep ${thing} as it is`, title: `Throw the typed text away${path ? '' : '; it stays available as a recovery draft'}`,
+          onclick: () => done({ choice: 'song' }),
+        }),
         el('span', { className: 'sp' }),
         el('button', { type: 'button', textContent: 'Back to the editor', onclick: () => done({ choice: 'cancel' }) }),
       ]),

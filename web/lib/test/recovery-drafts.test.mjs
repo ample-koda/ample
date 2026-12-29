@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { getRecoveryDraft, isOvertaken, listRecoveryDrafts, removeRecoveryDraft, saveRecoveryDraft } from '../recovery-drafts.mjs';
+import {
+  getRecoveryDraft, isOvertaken, listRecoveryDrafts, listTrackerCopies, removeRecoveryDraft, removeTrackerCopy, saveRecoveryDraft, trackerCopy,
+} from '../recovery-drafts.mjs';
 
 class MemoryStorage {
   values = new Map();
@@ -45,4 +47,65 @@ test('recovery reader rejects malformed or mismatched drafts', () => {
   assert.equal(getRecoveryDraft(storage, 'p', 'file.txt'), null);
   storage.setItem('ample.source-draft:p:file.txt', JSON.stringify({ path: 'other.txt', text: 'no', updated: 1 }));
   assert.equal(getRecoveryDraft(storage, 'p', 'file.txt'), null);
+});
+
+let made = 0;
+const copyOf = (storage, project = 'p', path = 'a.ampletracker') => trackerCopy(() => storage, project, path, () => ++made, () => `id${++made}`);
+const textsOf = (storage, project = 'p', path = 'a.ampletracker') => listTrackerCopies(storage, project, path).map((copy) => copy.text);
+
+test('a tracker copy is of one project and one file, and no draft of the source editor', () => {
+  const storage = new MemoryStorage();
+  copyOf(storage).keep('one', 'saved');
+  copyOf(storage, 'q').keep('other project', 'saved');
+  copyOf(storage, 'p', 'b.ampletracker').keep('other file', 'saved');
+  copyOf(storage, '').keep('no project', 'saved');
+  saveRecoveryDraft(storage, 'p', 'a.ampletracker', 'typed', 'saved', 5);
+  assert.deepEqual(textsOf(storage), ['one']);
+  assert.equal(listTrackerCopies(storage, 'p', 'a.ampletracker')[0].baseText, 'saved');
+  assert.deepEqual(textsOf(storage, ''), []);
+  assert.deepEqual(listRecoveryDrafts(storage, 'p').map((draft) => draft.text), ['typed']);
+});
+
+test('an editor has one copy, with the base of its last text, and leaves those of others', () => {
+  const storage = new MemoryStorage(), mine = copyOf(storage), theirs = copyOf(storage);
+  mine.keep('one', 'saved');
+  mine.keep('two', 'one');
+  theirs.keep('theirs', 'saved');
+  assert.deepEqual(textsOf(storage), ['theirs', 'two']);
+  assert.equal(listTrackerCopies(storage, 'p', 'a.ampletracker')[1].baseText, 'one');
+  mine.drop();
+  mine.drop();
+  assert.deepEqual(textsOf(storage), ['theirs']);
+});
+
+test('a copy that two editors know is not removed or replaced when the other one went on with it', () => {
+  const storage = new MemoryStorage(), first = copyOf(storage), second = copyOf(storage);
+  first.keep('one', 'saved');
+  const [found] = listTrackerCopies(storage, 'p', 'a.ampletracker');
+  second.adopt(found);
+  second.keep('two', 'saved');
+  assert.deepEqual(textsOf(storage), ['two']);   // still one copy
+  removeTrackerCopy(storage, found);
+  first.keep('one more', 'saved');
+  first.drop();
+  assert.deepEqual(textsOf(storage), ['two']);
+  second.drop();
+  assert.equal(storage.length, 0);
+});
+
+test('a storage that is full, unavailable or damaged gives no error, and what was kept stays', () => {
+  const storage = new MemoryStorage(), copy = copyOf(storage);
+  copy.keep('one', 'saved');
+  storage.setItem('ample.tracker-copy:p:bad', '{broken');
+  storage.setItem('ample.tracker-copy:p:worse', 'null');
+  const set = storage.setItem;
+  storage.setItem = () => { throw new Error('full'); };
+  copy.keep('two', 'saved');
+  assert.deepEqual(textsOf(storage), ['one']);
+  storage.setItem = set;
+  copy.drop();
+  assert.deepEqual(textsOf(storage), []);
+  const none = trackerCopy(() => { throw new Error('switched off'); }, 'p', 'a.ampletracker');
+  none.keep('one', 'saved');
+  none.drop();
 });

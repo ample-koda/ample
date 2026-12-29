@@ -333,7 +333,7 @@ async function restoreWritten() {
   if (!mayWrite({ locked: isLocked() })) return;
   if (Q.embedded) {
     if (headerLineOf(Q.blockId) !== undefined) await songEdits([{ type: 'kept.write', block: Q.blockId, sequence: Q.original }]);
-  } else Q.version = (await api.put('/api/file', { path: Q.path, text: Q.original })).version ?? null;
+  } else await putFile(Q.original);
   Object.assign(Q, afterRestore(Q)); refreshInputs().catch(() => {});
 }
 
@@ -345,7 +345,12 @@ async function revertSequence() {
   await queue.idle();
   if (!parseSeq(Q.original).seq) { toast('The saved sequence could not be read.'); return; }
   const done = keeper.writing();
-  try { await restoreWritten(); } finally { done(); }
+  try { await restoreWritten(); } catch (error) {
+    // another window wrote the file since: nothing is put back over it before the person chose
+    paintSaved(); refreshSaveControls();
+    toast(Q.conflict ? 'Another window changed this sequence too. Choose which one stays first.' : error.message || String(error));
+    return;
+  } finally { done(); }
   Q.seq = seqOf(Q.original); Q.undo = []; Q.redo = []; Q.clip = -1; Q.stale = true; Q.error = '';
   Q.proposal = null; Q.conflict = null; Q.keepError = '';
   keepPattern();

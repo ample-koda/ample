@@ -73,6 +73,9 @@ export function createKeeper({ Q, queue, dirty, locked, inSong, write, take, pai
     paint();
   }
 
+  /** The file of a sequence holds a text of another window, and this editor shows it: that is the saved text now, so Revert does not write the one of before over it. */
+  function outsideSaved(text) { if (!Q.embedded) Object.assign(Q, { original: text, wroteLive: false }); }
+
   /** The end of a conflict: the text of this editor over the other one, or the other one in this editor (Undo brings this one back). */
   async function settle(mine) {
     if (!Q.conflict) return;
@@ -80,7 +83,7 @@ export function createKeeper({ Q, queue, dirty, locked, inSong, write, take, pai
     Q.conflict = null; Q.keepError = '';
     Q.snapshot = text;
     if (version !== undefined) Q.version = version;
-    if (!mine) { Q.proposal = null; take(text, null); }
+    if (!mine) { Q.proposal = null; take(text, null); outsideSaved(text); }
     draft();
     if (Q.embedded) await now(); else paint();
     paint();
@@ -121,7 +124,7 @@ export function createKeeper({ Q, queue, dirty, locked, inSong, write, take, pai
   document.addEventListener('ample:sequence-file', ({ detail }) => {
     if (!Q.seq || Q.embedded || Q.path !== detail.path || writing) return;
     if (dirty() || queue.busy()) Q.conflict = { text: detail.text, version: detail.version };
-    else if (!sameText(detail.text, Q.snapshot)) { Q.snapshot = detail.text; Q.version = detail.version; take(detail.text, null); }
+    else if (!sameText(detail.text, Q.snapshot)) { Q.snapshot = detail.text; Q.version = detail.version; take(detail.text, null); outsideSaved(detail.text); }
     draft();
     paint();
   });

@@ -37,6 +37,7 @@ import { groupAutoFixes, isAutoFix } from '../lib/quick-fixes.mjs';
 import { buildTargetNow, connectEditor, flushListening, listenBar, toggleListening } from './listen.js';
 import { beforeSave, createSaveControl, refreshSaveControls, typedProbe } from './savecontrol.js';
 import { resolveTypedConflict } from './typed-conflict.js';
+import { readText, writeText } from './text-write.js';
 import { seqDiagnostics } from '../lib/seq-diagnostics.mjs';
 import { missingFileDiagnostics, toLspDiagnostic } from '../lib/file-refs.mjs';
 import { getRecoveryDraft, isOvertaken, listRecoveryDrafts, removeRecoveryDraft, saveRecoveryDraft } from '../lib/recovery-drafts.mjs';
@@ -51,11 +52,17 @@ import { instrumentOf, valueDetails } from '../lib/value-hover.mjs';
 import { songVersion } from '../lib/drum-grid.mjs';
 import { checkOutput, ignoreHereEdits, ignoreKey, severityName } from '../lib/source-ignore.mjs';
 
-const SE = { file: null, textFile: null, shownFor: null, text: '', orig: '', edit: true, diags: [], lsp: null, files: [], ctrl: false, comp: null, timer: 0, loadedFor: '', fontSize: 12 };
+const SE = {
+  file: null, textFile: null, shownFor: null, text: '', orig: '', edit: true,
+  base: '', version: null, copied: null,   // a plain file: the text that was typed over, the version for the next write, and the draft that was made its working copy
+  diags: [], lsp: null, files: [], ctrl: false, comp: null, timer: 0, loadedFor: '', fontSize: 12,
+};
 let sourceParseTimer = 0, sourceParseSeq = 0;
 const lines = (t) => t.split('\n');
 const escH = (s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 const isSong = () => SE.file === S.path;
+/** The text of a plain file as it is in the project now, and its version: the next write is made for it. */
+const holdFile = (text, version) => { SE.orig = SE.base = text; SE.version = version; };
 /** Whether the editor shows the song itself (Koda's suggestion is drawn only then). */
 export const editorShowsSong = () => isSong();
 const isEditableSourceFile = (path) => path === 'ample.lock' || /\.(?:module|amplec|lyr|amplelrc|lrc|chords|txt|md|csv|json|seq|ampleseq|ampletracker)$/i.test(path);
@@ -399,24 +406,30 @@ export async function saveRecoveryDraftsForCheckpoint() {
     } else if (kind === 'module') {
       if (current.text !== draft.text) await api.put('/api/module/source', { path: draft.path, text: draft.text, baseVersion: current.version });
       await api.post('/api/module/doc/save', { path: draft.path });
-    } else if (current.text !== draft.text) await api.put('/api/file', { path: draft.path, text: draft.text });
+    } else if (current.text !== draft.text) {
+      const { version } = await api.put('/api/file', { path: draft.path, text: draft.text, baseVersion: current.version });
+      if (draft.path === SE.file) holdFile(draft.text, version);
+    }
     clearSourceDraft(draft.path);
     if (draft.path === SE.file) { SE.text = SE.orig = draft.text; if ($('#se-ta')) $('#se-ta').value = draft.text; }
   }
   if (drafts.some((draft) => draft.path === S.path)) await (await import('./store.js')).reloadDoc();
   if (drafts.some((draft) => draft.path === S.modulePath)) await refreshActiveModule();
 }
+/** What opens in the editor: the unsaved text of this browser when there is one, and the text it was made from (base). */
 async function recoverSourceDraft(path, savedText) {
   const draft = getRecoveryDraft(localStorage, S.project?.id || '', path);
   const accepted = consumeRecoveryAcceptance(localStorage, S.project?.id || '', path, 'source', draft?.updated, savedText);
   if (!draft || typeof draft.text !== 'string' || draft.text === savedText || isOvertaken(draft, S.project?.opening, savedText)) {
     if (draft) clearSourceDraft(path);
-    return savedText;
+    return { text: savedText, base: savedText };
   }
-  if (accepted) return draft.text;
+  if (accepted) return { text: draft.text, base: savedText };   // the person compared it with the saved text
   // no question: the unsaved text of this browser is what opens (marked unsaved); save it, or close the tab to discard it
-  toast(`Your unsaved changes in ${path.split('/').pop()} (${new Date(draft.updated).toLocaleString()}) are back. Save them, or close the tab to discard them.`);
-  return draft.text;
+  const base = draft.baseText ?? savedText;
+  toast(`Your unsaved changes in ${path.split('/').pop()} (${new Date(draft.updated).toLocaleString()}) are back. ${base === savedText ? '' : 'The file was changed since you made them. '}`
+    + 'Save them, or close the tab to discard them.');
+  return { text: draft.text, base };
 }
 export function showRecoveryDiff(path, savedText, draftText, when, kind) {
   return new Promise((resolve) => {
@@ -513,9 +526,10 @@ async function loadFileNow(file, stillWanted) {
   const song = file === S.path, module = !!S.modulePath && file === S.modulePath;
   // another song (or module) was opened while this one was read: its text must not land in the editor of the new one, where a Save would write it over the wrong file
   const stale = () => (song && file !== S.path) || (module && file !== S.modulePath);
-  const saved = module ? (await api.get(`/api/module/source?path=${encodeURIComponent(file)}`)).text : song ? S.doc.text : (await api.get(`/api/file?path=${encodeURIComponent(file)}`)).text;
+  const read = module ? await api.get(`/api/module/source?path=${encodeURIComponent(file)}`) : song ? S.doc : await api.get(`/api/file?path=${encodeURIComponent(file)}`);
+  const saved = read.text;
   if (loadMine !== loadToken || (stillWanted && !stillWanted()) || stale()) return false;
-  const drafted = await recoverSourceDraft(file, saved);
+  const { text: drafted, base } = await recoverSourceDraft(file, saved);
   if (loadMine !== loadToken || (stillWanted && !stillWanted()) || stale()) return false;
   sourceParseSeq++;
   clearTimeout(sourceParseTimer);
@@ -526,12 +540,15 @@ async function loadFileNow(file, stillWanted) {
   SE.text = drafted;
   SE.appliedText = null;
   SE.orig = saved;
+  SE.base = base;
+  SE.version = !song && !module && base === saved ? read.version ?? null : null;   // a draft that was made from an older text: the file is compared with that text before it is written
+  SE.copied = null;
   if (song) {
     SE.syncedText = drafted === saved ? saved : null;   // a draft that came back is not in the song yet: the song does not write over it
     const errorCount = (S.doc.diagnostics || []).filter((diagnostic) => diagnostic.severity === 'error').length;
     if (errorCount) S.sourceEditMessage = `Properties are hidden while the source has ${errorCount} error${errorCount === 1 ? '' : 's'}. Fix the code to sync the block view.`;
-  } else if (!module && drafted !== saved) {
-    putWorkingCopyOf(api, file, drafted).catch(() => {});   // the version it read goes with the text (#2729)
+  } else if (!module && drafted !== saved && base === saved) {   // a draft that was made from an older text is not the working copy: a build and Save all would lose what came into the file since
+    SE.copied = putWorkingCopyOf(api, file, drafted).then(() => drafted, () => null);   // the version it read goes with the text (#2729)
   }
   SE.textFile = file;
   if (!song) openedAgain(file);
@@ -1652,10 +1669,63 @@ export async function apply() {
     SE.syncedText = SE.text;
     toast(errCount() ? `Applied to the working copy with ${errCount()} error(s): the blocks with errors are marked red.` : 'Applied to the working copy (not saved: Save makes a revision).');
   } else {
-    try { await api.put('/api/file', { path: SE.file, text: SE.text }); refreshInputs().catch(() => {}); SE.orig = SE.text; clearSourceDraft(SE.file); if (isComponentFile()) componentFileWritten().catch(() => {}); toast(`Wrote ${SE.file} (journaled in AMPLE Redux).`); } catch (e) { toast(e.message); return false; }
+    try { if (!(await applyFile(ta))) return false; } catch (e) { toast(e.message); return false; }
   }
     status();
   return true;
+}
+
+/** Writes the typed text of a plain file. When the file was changed somewhere else since it was read, the person chooses; false when they go back to the editor. */
+async function applyFile(ta) {
+  const file = SE.file, typed = SE.text, copied = SE.copied, component = isComponentFile();
+  const done = await writeText({ path: file, text: typed, base: SE.base, version: SE.version });
+  if (done.choice === 'cancel') return false;
+  clearSourceDraft(file);
+  if (SE.file === file) {
+    holdFile(done.text, done.version);
+    SE.copied = null;
+    if (ta.value === typed) { if (done.text !== typed) showText(done.text); }
+    else { if (done.text !== typed) { SE.base = typed; SE.version = null; } saveSourceDraftSoon(); }   // typed on meanwhile: those changes were made from the text that was sent
+  }
+  await dropCopy(file, copied).catch(() => {});
+  refreshInputs().catch(() => {});
+  if (component) componentFileWritten().catch(() => {});
+  toast(done.choice === 'other' ? `Kept ${file} as it is.` : `Wrote ${file} (journaled in AMPLE Redux).`);
+  return true;
+}
+
+/** A draft that came back was the working copy of its file until now. The file is written: a build reads the file again, not that older text. */
+async function dropCopy(file, copied) {
+  const text = await copied;
+  if (typeof text !== 'string') return;
+  const copy = await api.get(`/api/wc?path=${encodeURIComponent(file)}`);
+  if (copy.dirty && copy.text === text) await api.post('/api/wc/revert', { path: file });
+}
+
+/** Puts a text in the editor that was not typed here; the caret stays where it was as far as it can. */
+function showText(text) {
+  SE.text = text;
+  const ta = $('#se-ta');
+  if (!ta) return;
+  const at = Math.min(ta.selectionStart ?? 0, text.length);
+  ta.value = text;
+  ta.setSelectionRange(at, at);
+  gutter(); overlay(); status(); refreshSaveControls();
+}
+
+/** A plain file that is open without typed changes shows what is in the project now, after another window, another program or the assistant wrote it. */
+async function followFile() {
+  const file = SE.file, load = loadToken;
+  const calm = () => {
+    const ta = $('#se-ta');
+    return SE.file === file && load === loadToken && SE.textFile === file && !S.peek && SE.text === SE.orig && (!ta || (SE.shownFor === file && ta.value === SE.orig));
+  };
+  if (!file || isSong() || isModuleSource() || !calm()) return;
+  const before = SE.version, now = await api.get(`/api/file?path=${encodeURIComponent(file)}`);
+  if (!calm() || SE.version !== before) return;   // typed or written while it was read
+  const changed = now.text !== SE.orig;
+  holdFile(now.text, now.version);
+  if (changed) { clearSourceDraft(file); showText(now.text); }
 }
 
 /**
@@ -2185,6 +2255,10 @@ async function syncSong({ quiet = true } = {}) {
 const syncSoon = () => { clearTimeout(syncTimer); syncTimer = setTimeout(() => { if (V.mode === 'src') syncSong({ quiet: true }).catch(() => {}); }, 1500); };
 
 export function initSource() {
+  const follow = () => { if (document.visibilityState === 'visible') followFile().catch(() => {}); };   // a file that is gone keeps its text here
+  document.addEventListener('ample:files-changed', follow);
+  document.addEventListener('visibilitychange', follow);
+  addEventListener('focus', follow);
   // Leaving for the Blocks view makes the song's tab the active one (tabs.js); the editor must follow, or the tab says song while the editor still holds a sequence file and a later Save mixes the two. Typed text is kept as a recovery draft of its own file first.
   document.addEventListener('ample:view', (e) => {
     if (e.detail !== 'blocks' || !SE.file || SE.file === S.path || /.amplet$/i.test(SE.file)) return;

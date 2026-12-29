@@ -139,6 +139,11 @@ fixed only from this release on.
 - The tracker editor on the web does not close over a change that could not be
   saved, and it goes on saving after a conflict. It tries again by itself, also
   when the connection comes back, and the browser asks before you close the page.
+  If the page closes all the same, the browser has kept your changes: open the
+  file again and AMPLE asks whether to put them back.
+- The Source, lyrics and sequence editors on the web no longer write over a text
+  file that another window, another program or the assistant changed while it was
+  open: AMPLE asks what to keep.
 - An import of a package puts its files on the disk step by step, so that a power
   cut should leave it whole, gone, or ready to finish. A package with a broken
   character in a name is called damaged instead of stopping AMPLE.

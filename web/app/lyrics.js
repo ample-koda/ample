@@ -2,7 +2,7 @@
 // the block's placement, a timing strip, import and export of .lrc and .srt text, undo and redo, and two ways back:
 // "Apply and back" (writes the file, journaled) and "Undo and back". @ample:lyrics-editor
 
-import { api } from './api.js';
+import { readText, writeText } from './text-write.js';
 import { infoNote } from './studio/panels/info.js';
 import { $, ask, el, toast } from './ui.js';
 import { S, edit, refreshInputs } from './store.js';
@@ -12,7 +12,7 @@ import { TAGS, currentRowIndex, exportLrc, importLyrics, isSorted, lyricChecks, 
 import { createSaveControl } from './savecontrol.js';
 import { songPlaces } from './song-time.js';
 
-const L = { node: null, file: '', rows: [], snap: '', unit: 'bars', sel: -1, undo: [], redo: [], auto: true, bad: [] };
+const L = { node: null, file: '', rows: [], snap: '', version: null, unit: 'bars', sel: -1, undo: [], redo: [], auto: true, bad: [] };
 const tempo = () => (S.doc && S.doc.project ? S.doc.project.tempo : 120);
 const barSec = (b) => songPlaces().secondsAt(b);
 const secBar = (s) => Math.round(songPlaces().barsAt(s) * 100) / 100;
@@ -26,12 +26,18 @@ export async function openLyrics(node) {
     file = `lyrics/${node.id}.lyr`;
     if (!(await edit([{ type: 'setParameter', block: node.id, name: 'file', value: file }]))) return;
   }
-  let text = '';
-  try { text = (await api.get(`/api/file?path=${encodeURIComponent(file)}`)).text; } catch { text = ''; }
-  L.node = node; L.file = file; L.snap = text;
+  let read;
+  try { read = await readText(file); } catch (e) { toast(e.message); return; }   // an empty editor for a file that could not be read would look like a file without lyrics
+  L.node = node; L.file = file;
+  show(read);
+  setView('lyr');
+}
+
+/** Shows the text of the file in the editor: the next write is made for this version of it. */
+function show({ text, version }) {
+  L.snap = text; L.version = version;
   const r = parseLyrics(text);
   L.rows = r.rows; L.bad = r.bad; L.unit = 'bars'; L.sel = -1; L.undo = []; L.redo = [];
-  setView('lyr');
   if (r.bad.length) toast(`Line(s) ${r.bad.join(', ')} of the lyrics file are not in the [bar N] text format and are not shown.`);
 }
 
@@ -167,7 +173,9 @@ async function applyBack() {
   const errs = lyricChecks(L.rows, L.node, barSec).filter((c) => c.sev === 'error');
   if (errs.length) { toast(`Fix the ${errs.length} error(s) first: ${errs[0].msg}.`); return; }
   try {
-    await api.put('/api/file', { path: L.file, text: lyricsText(L.rows) });
+    const done = await writeText({ path: L.file, text: lyricsText(L.rows), base: L.snap, version: L.version });
+    if (done.choice === 'cancel') return;
+    if (done.choice === 'other') { show(done); render(); toast(`Kept ${L.file} as it is.`); return; }
     refreshInputs().catch(() => {});
   } catch (e) { toast(e.message); return; }
   toast('Lyrics written (journaled in AMPLE Redux; Save makes a revision of the song files).');

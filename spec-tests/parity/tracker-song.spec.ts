@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { expect, test } from '@playwright/test';
-import { api, bottomTab, chooseMenu, node, ownServer } from '../../web/tests/support';
+import { BrowserContext, expect, Page, test } from '@playwright/test';
+import { api, bottomTab, chooseMenu, node, openApp, ownServer } from '../../web/tests/support';
 import {
   at, becomes, becomesRow, bytesOf, dropFiles, editor, fileText, files, grid, inView, isHeard, isSilent, isThere, keys, listen, moduleBytes, newFolder, onDisk,
   openTracker, panel, picks, plays, put, record, rowsOf, songOf, songText, startSong, startWith, status, tool, trackerServer, undoGivesBack, window_, write,
@@ -597,6 +597,229 @@ test('W-UI-55 an old answer about a changed file does not put the old text back'
   await becomesRow(file, 2, '4 D-4 01');
   await becomesRow(file, 1, '4 C-4 01');
   await expect(page.getByRole('dialog', { name: 'The file was changed somewhere else' })).toHaveCount(0);
+});
+
+// what the browser keeps of a tracker file that is not saved
+const noSave = (page: Page) => page.route('**/api/file', (route) => (
+  route.request().method() === 'PUT' ? route.abort() : route.fallback()));
+const copies = (page: Page): Promise<{ text: string; baseText: string }[]> => page.evaluate(() => Object.keys(localStorage)
+  .filter((key) => key.startsWith('ample.tracker-copy:')).map((key) => JSON.parse(localStorage.getItem(key)!)));
+const copiedRows = async (page: Page, row: number) => (await copies(page)).map((copy) => rowsOf(copy.text)[row]);
+const putBack = (page: Page) => page.getByRole('dialog', { name: 'Put your changes back?' });
+
+/** Opens the app in a new tab of the same browser, and the tracker in it without waiting: a question can come first. */
+async function openAgain(context: BrowserContext) {
+  const next = await context.newPage();
+  await next.setViewportSize({ width: 1500, height: 950 });
+  await openApp(next, { reset: false });
+  await next.evaluate(async () => {
+    const { openTracker: open } = await import('/app/tracker.js' as string);
+    open('t');
+  });
+  return next;
+}
+
+/** A note on row 1 that cannot be saved, and the page is closed over it; the tracker is opened again in a new page. */
+async function closedOverAChange(page: Page, meanwhile = (_file: string) => {}) {
+  test.setTimeout(120_000);   // the app starts two or three times
+  const file = await startWith(page), before = await fileText(file), context = page.context();
+  await record(page);
+  // no request leaves the page: one that a route holds goes on to the server when the page closes, and then the change is saved after all
+  await page.evaluate(() => {
+    const real = window.fetch;
+    window.fetch = (what, how) => (how?.method === 'PUT' ? Promise.reject(new TypeError('Failed to fetch')) : real(what, how));
+  });
+  await at(page, 1, 4);
+  await keys(page, 'z');
+  await expect.poll(() => copiedRows(page, 1)).toEqual(['4 C-4 01']);
+  await page.close();
+  expect(await fileText(file)).toBe(before);
+  meanwhile(file);
+  const next = await openAgain(context);
+  return { file, next };
+}
+
+test('W-UI-55 a change that was not saved when the page closed is put back and saved, and Undo takes it away', async ({ page }) => {
+  const { file, next } = await closedOverAChange(page), before = await fileText(file);
+  await expect(putBack(next)).toContainText(file);
+  await expect(putBack(next)).not.toContainText('was changed after that');
+  await expect(putBack(next).getByRole('button', { name: 'Put them back' })).toBeFocused();   // and not the one that throws away
+  await putBack(next).getByRole('button', { name: 'Put them back' }).click();
+  await becomesRow(file, 1, '4 C-4 01');
+  await expect.poll(() => copies(next)).toEqual([]);
+  await grid(next).focus();
+  await keys(next, 'Control+z');   // the tracker of a block: a step of the file and not of the song
+  await expect.poll(() => fileText(file)).toBe(before);
+});
+
+test('W-UI-55 changes that were kept and are thrown away do not come back', async ({ page }) => {
+  const { file, next } = await closedOverAChange(page), before = await fileText(file);
+  await putBack(next).getByRole('button', { name: 'Throw them away' }).click();
+  await expect(grid(next)).toBeFocused();
+  expect(await copies(next)).toEqual([]);
+  expect(await inView<string>(next, 'v => v.host.text()')).toBe(before);
+  expect(await fileText(file)).toBe(before);
+});
+
+test('W-UI-55 a question about kept changes that is not answered keeps them, also when there are new ones', async ({ page }) => {
+  const { file, next } = await closedOverAChange(page);
+  await expect(putBack(next)).toBeVisible();
+  await putBack(next).getByRole('button', { name: 'Not now' }).click();
+  await expect(grid(next)).toBeFocused();
+  await record(next);
+  await at(next, 2, 4);
+  await keys(next, 'x');
+  await becomesRow(file, 2, '4 D-4 01');
+  await expect.poll(() => copiedRows(next, 1)).toEqual(['4 C-4 01']);   // the one without an answer; what was saved is gone
+  await next.close();
+  const third = await openAgain(page.context());
+  await expect(putBack(third)).toContainText('was changed after that');   // by the edit of row 2
+});
+
+test('W-UI-55 the question about kept changes says that the file was changed, also when that happens while it is open', async ({ page }) => {
+  const { file, next } = await closedOverAChange(page), text = await fileText(file);
+  await expect(putBack(next)).not.toContainText('was changed after that');
+  write(file, text.replace('title "Two"', 'title "Theirs"'));
+  const read = next.waitForResponse((r) => r.url().includes('/api/file?'));
+  await next.evaluate(() => document.dispatchEvent(new CustomEvent('ample:files-changed')));
+  await (await read).finished();
+  await next.evaluate((at) => fetch(at).then((answer) => answer.text()), (await read).url());   // the page has read that answer when this one is there
+  await putBack(next).getByRole('button', { name: 'Put them back' }).click();
+  await expect(putBack(next)).toContainText('they replace what is in the file now');
+  await expect(putBack(next).getByRole('button', { name: 'Not now' })).toBeFocused();
+  expect(await fileText(file)).toContain('title "Theirs"');   // nothing is written before the person knows
+  await putBack(next).getByRole('button', { name: 'Put them back' }).click();
+  await becomesRow(file, 1, '4 C-4 01');
+  expect(await fileText(file)).toContain('title "Two"');
+});
+
+test('W-UI-55 kept changes that are in the file already are removed without a question', async ({ page }) => {
+  let kept = '';
+  const { next } = await closedOverAChange(page, (file) => {
+    kept = fs.readFileSync(onDisk(file), 'utf8').replace(/\r?\n/g, '\n');
+    write(file, kept.replace('title "Two"', 'title "Theirs"'));
+  });
+  await expect(putBack(next)).toContainText('was changed after that');
+  await next.keyboard.press('Escape');
+  await expect(grid(next)).toBeFocused();
+  const [copy] = await copies(next), file = await inView<string>(next, 'v => v.host.path');
+  expect(copy.baseText).toBe(kept);
+  write(file, copy.text);
+  await next.close();
+  const third = await openAgain(page.context());
+  await expect(grid(third)).toBeFocused();
+  await expect(putBack(third)).toHaveCount(0);
+  expect(await copies(third)).toEqual([]);
+});
+
+test('W-UI-55 a save of an older text leaves the copy of a newer one, and the last save leaves none', async ({ page }) => {
+  const file = await startWith(page), before = await fileText(file);
+  await record(page);
+  let go = () => {}, sent = 0;
+  const wait = new Promise<void>((done) => { go = done; });
+  await page.route('**/api/file', async (route) => {
+    if (route.request().method() !== 'PUT') return route.fallback();
+    if (++sent === 1) { await wait; return route.continue(); }
+    return route.abort();   // the newer text does not get there
+  });
+  await at(page, 1, 4);
+  await keys(page, 'z');
+  await expect.poll(() => sent).toBe(1);
+  expect((await copies(page)).map((copy) => copy.baseText)).toEqual([before]);
+  await at(page, 2, 4);
+  await keys(page, 'x');
+  await expect.poll(() => copiedRows(page, 2)).toEqual(['4 D-4 01']);
+  go();
+  await becomesRow(file, 1, '4 C-4 01');
+  await expect.poll(() => sent).toBeGreaterThan(1);   // the first one is confirmed
+  const saved = await fileText(file);
+  expect(await copiedRows(page, 2)).toEqual(['4 D-4 01']);
+  expect((await copies(page))[0].baseText).toBe(saved);   // so the question does not call one's own save a change of somebody else
+  await page.unroute('**/api/file');
+  await page.evaluate(() => window.dispatchEvent(new Event('online')));
+  await becomesRow(file, 2, '4 D-4 01');
+  await expect.poll(() => copies(page)).toEqual([]);
+});
+
+test('W-UI-55 a page that goes keeps the last change at once, and closing without saving keeps nothing', async ({ page }) => {
+  await startWith(page);
+  await record(page);
+  await noSave(page);
+  await page.clock.install();
+  await page.clock.pauseAt(Date.now() + 60_000);
+  await at(page, 1, 4);
+  await keys(page, 'z');
+  await expect.poll(() => inView<boolean>(page, 'v => /C-4/.test(v.host.text())')).toBe(true);
+  expect(await copies(page)).toEqual([]);   // the moment after a change is not over
+  await page.evaluate(() => window.dispatchEvent(new Event('pagehide')));
+  expect(await copiedRows(page, 1)).toEqual(['4 C-4 01']);
+  await page.locator('#tk-close').click();
+  await page.getByRole('dialog', { name: 'The tracker text is not saved' }).getByRole('button', { name: 'Close without saving' }).click();
+  await expect(editor(page)).toHaveCount(0);
+  expect(await copies(page)).toEqual([]);
+});
+
+test('W-UI-55 a tab does not remove or replace what another tab keeps of the same file', async ({ page }) => {
+  const file = await startWith(page);
+  await record(page);
+  await noSave(page);
+  const second = await openAgain(page.context());
+  await expect(grid(second)).toBeFocused();
+  await record(second);
+  await at(page, 1, 4);
+  await keys(page, 'z');
+  await expect.poll(() => copiedRows(second, 1)).toEqual(['4 C-4 01']);
+  await at(second, 2, 4);
+  await keys(second, 'x');
+  await becomesRow(file, 2, '4 D-4 01');
+  await expect.poll(() => inView<boolean>(second, 'v => v.host.save()')).toBe(true);
+  expect(await copiedRows(second, 1)).toEqual(['4 C-4 01']);
+});
+
+for (const how of ['throws', 'holds damaged entries']) {
+  test(`W-UI-55 a browser storage that ${how} does not stop editing, saving or the question before the page goes`, async ({ page }) => {
+    const file = await startWith(page), errors: string[] = [];
+    page.on('pageerror', (error) => errors.push(error.message));
+    await record(page);
+    await page.evaluate(({ broken, path: at }) => {
+      const project = (window as any).AMPLE_STATE.project.id;
+      localStorage.setItem(`ample.tracker-copy:${project}:a`, '{not json');
+      localStorage.setItem(`ample.tracker-copy:${project}:b`, JSON.stringify({ path: at, text: 7, updated: 1 }));
+      if (!broken) return;
+      const full = () => { throw new DOMException('full', 'QuotaExceededError'); };
+      Object.assign(Storage.prototype, { setItem: full, getItem: full, removeItem: full, key: full });
+    }, { broken: how === 'throws', path: file });
+    await noSave(page);
+    await at(page, 1, 4);
+    await keys(page, 'z');
+    await expect(page.getByText('is not saved yet').first()).toBeVisible();
+    expect(await page.evaluate(() => window.dispatchEvent(new Event('beforeunload', { cancelable: true })))).toBe(false);
+    await page.unroute('**/api/file');
+    await page.evaluate(() => window.dispatchEvent(new Event('online')));
+    await becomesRow(file, 1, '4 C-4 01');
+    await page.locator('#tk-close').click();
+    await expect(editor(page)).toHaveCount(0);
+    await openTracker(page, 't');
+    await expect(putBack(page)).toHaveCount(0);
+    expect(errors).toEqual([]);
+  });
+}
+
+test('W-UI-55 kept changes of the tracker and a draft of the Source view of one file stay apart', async ({ page }) => {
+  const { file, next } = await closedOverAChange(page), saved = await fileText(file);
+  await expect(putBack(next)).toBeVisible();
+  await next.keyboard.press('Escape');
+  await expect(grid(next)).toBeFocused();
+  const found = await next.evaluate(async ({ path: at, text }) => {
+    const project = (window as any).AMPLE_STATE.project.id, lib = await import('/lib/recovery-drafts.mjs' as string);
+    const before = lib.listRecoveryDrafts(localStorage, project).length;
+    lib.saveRecoveryDraft(localStorage, project, at, text.replace('title "Two"', 'title "Typed"'), text, Date.now());
+    await (await import('/app/source.js' as string)).saveRecoveryDraftsForCheckpoint();   // what a checkpoint saves
+    return { before, after: lib.listRecoveryDrafts(localStorage, project).length };
+  }, { path: file, text: saved });
+  expect(found).toEqual({ before: 0, after: 0 });
+  expect(await fileText(file)).toBe(saved.replace('title "Two"', 'title "Typed"'));   // the draft, and not the copy of the tracker
+  expect(await copiedRows(next, 1)).toEqual(['4 C-4 01']);
 });
 
 test('W-UI-08b the values of a block that are refused give their reason and the old value comes back', async ({ page }) => {

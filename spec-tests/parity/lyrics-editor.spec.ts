@@ -101,3 +101,23 @@ test('a build is out of date after the words changed in the lyrics editor, altho
   const status = await page.evaluate(() => (window as any).AMPLE_STATE.build.status.lyr.status);
   expect(status).toBe('rendered');
 });
+
+for (const { button, text, stays } of [
+  { button: 'Keep both', text: '[bar 5] THEIRS\n[bar 7] second\n[bar 9] MINE\n[bar 11] en ik zing er zacht doorheen', stays: false },
+  { button: 'Keep the file as it is', text: '[bar 5] THEIRS\n[bar 7] second\n[bar 9] Regen op de ruiten\n[bar 11] en ik zing er zacht doorheen', stays: true },
+]) {
+  test(`lyrics that changed elsewhere are asked about before they are written: ${button}`, async ({ page }) => {
+    const saved = '[bar 5] first\n[bar 7] second\n[bar 9] Regen op de ruiten\n[bar 11] en ik zing er zacht doorheen\n';
+    await page.click('#ly-undoback');
+    await api('/api/file', { method: 'PUT', body: { path: 'lyrics/chorus.lyr', text: saved } });
+    await node(page, 'lyr').dblclick();
+    await expect(page.locator('.lyrow:not(.lyhead)')).toHaveCount(4);
+    await page.locator('.lyrow:not(.lyhead)').nth(2).locator('input').nth(1).fill('MINE');
+    await api('/api/file', { method: 'PUT', body: { path: 'lyrics/chorus.lyr', text: saved.replace('first', 'THEIRS') } });
+    await page.click('#ly-apply');
+    await page.getByRole('dialog', { name: 'chorus.lyr changed while you were typing' }).getByRole('button', { name: button }).click();
+    await expect(page.locator('#toast')).toContainText(stays ? 'Kept lyrics/chorus.lyr as it is' : 'Lyrics written');
+    expect(((await api('/api/file?path=lyrics/chorus.lyr')).text as string).trim()).toBe(text);
+    if (stays) await expect(page.locator('.lyrow:not(.lyhead)').first().locator('input').nth(1)).toHaveValue('THEIRS');
+  });
+}
