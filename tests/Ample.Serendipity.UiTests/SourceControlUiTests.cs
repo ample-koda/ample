@@ -52,7 +52,7 @@ public sealed class SourceControlUiTests
     private static void ClickUndo(StudioApp studio, int clicks)
     {
         int before = Undos(studio).Length;
-        studio.Click(Middle(studio.WaitFor("Drop " + Branch)), FlaUI.Core.Input.MouseButton.Left);
+        studio.WaitFor("Drop " + Branch).Patterns.Invoke.Pattern.Invoke();   // in a small window the button can be out of sight; the mouse is for Undo
         UiAssert.True(Retry.WhileFalse(() => Undos(studio).Length > before, Wait, Poll).Result, "the bar with Undo is there");
         Rectangle tab = studio.Need(studio.DocumentTab("song.amplet")).Parent.BoundingRectangle;
         Rectangle undo = Undos(studio).Select(b => studio.PlaceOf(b)).OrderByDescending(r => r.Bottom).First(r => r.Bottom <= tab.Top + 4);

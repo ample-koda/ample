@@ -87,6 +87,7 @@ test('what was typed while Koda worked is not replaced by its proposal', async (
   const draft = page.locator('#koda-layer .bub.k-draft');
   await expect(draft).toBeVisible({ timeout: 10000 });
   expect(state.calls).toEqual(['rebase']);   // it could not be brought up to date (stale stays true)
+  await draft.evaluate((bubble) => Promise.all(bubble.getAnimations().map((a) => a.finished)));   // it grows while it opens: a click before the end lands beside the button
   await draft.getByRole('button', { name: /Yes, keep it|Let.s go/ }).first().click({ force: true });
   await expect(page.locator('#koda-layer .bub.k-draft')).toHaveCount(0);
   expect(await textOf('song.amplet')).toContain('# typed meanwhile');
