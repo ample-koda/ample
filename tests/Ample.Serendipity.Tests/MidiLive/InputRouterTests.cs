@@ -203,6 +203,41 @@ public sealed class InputRouterTests
         Assert.Equal(0, router.Sounding);   // the pedal is up until it is pressed again
     }
 
+    // the key is up and only the pedal holds the note: a take that does not hear the pedal go up makes the note last to its end
+    [Theory]
+    [InlineData("gone")]
+    [InlineData("panic")]
+    [InlineData("stop")]
+    [InlineData("123")]
+    [InlineData("120")]
+    public void The_take_hears_the_pedal_go_up_when_its_notes_are_ended_for_it(string how)
+    {
+        router.Hear(Of(Keys, 0xB0, 64, 127));
+        router.Hear(Of("Other", 0xB0, 64, 127));
+        router.Hear(Of(Keys, 0x90, 60, 100));
+        router.Hear(Of(Keys, 0x90, 62, 100));
+        router.Hear(Of(Keys, 0x80, 60));
+        int before = take.Heard.Count;
+        switch (how)
+        {
+            case "gone": router.PortGone(Keys); break;
+            case "panic": router.AllSoundOff(); break;
+            case "stop": router.AllNotesOff(); break;
+            default: router.Hear(Of(Keys, 0xB0, int.Parse(how, System.Globalization.CultureInfo.InvariantCulture), 0, ticks: 9)); break;
+        }
+
+        RoutedMidi[] after = [.. take.Heard.Skip(before)];
+        RoutedMidi off = Assert.Single(after, r => r.Message.Kind == LiveMidiKind.NoteOff);
+        Assert.Equal(62, off.Message.Number);
+        RoutedMidi up = Assert.Single(after, r => r.Message is { Kind: LiveMidiKind.Control, Number: 64, Port: Keys });
+        Assert.Equal((0, off.Message.Ticks, "bassline"), (up.Message.Value, up.Message.Ticks, up.Block));
+        bool all = how is "panic" or "stop";
+        Assert.Equal(all ? 2 : 1, after.Count(r => r.Message.Kind == LiveMidiKind.Control));   // the pedal of another device goes up only with all of them
+        int heard = take.Heard.Count;
+        router.PortGone(Keys);
+        Assert.Equal(heard, take.Heard.Count);   // it was up already
+    }
+
     [Theory]
     [InlineData(123)]
     [InlineData(120)]

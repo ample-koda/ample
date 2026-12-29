@@ -27,7 +27,7 @@ internal static class AcceptRecovery
     /// <summary>The SHA-256 of a text as AMPLE writes it.</summary>
     internal static string HashOfText(string text) => Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(text)));
 
-    /// <summary>What has to happen with a file when an Accept is taken back. Only what Accept wrote goes: another content is the work of somebody else and stays.</summary>
+    /// <summary>What has to happen with a file when an Accept is taken back. Only what Accept wrote goes: what somebody else wrote or removed stays so.</summary>
     /// <param name="write">What Accept wrote there.</param>
     /// <param name="current">The hash of the file now (null when it does not exist).</param>
     /// <returns>What to do.</returns>
@@ -36,6 +36,8 @@ internal static class AcceptRecovery
         string? before = write.Before is null ? null : HashOfText(write.Before);
         if (current == before) return TakeBack.Nothing;
         if (current is not null && current != write.After) return TakeBack.Keep;
+        // Accept replaces a file in one step, so it never leaves the place of a text empty: somebody removed it. Not known of a record of an older version (an empty hash)
+        if (current is null && !string.IsNullOrEmpty(write.After)) return TakeBack.Keep;
         return write.Before is null ? TakeBack.Remove : TakeBack.Restore;
     }
 
@@ -69,6 +71,6 @@ internal enum TakeBack
     /// <summary>It was new, and goes.</summary>
     Remove,
 
-    /// <summary>Somebody else wrote it: it stays, and the person is told.</summary>
+    /// <summary>Somebody else wrote or removed it: it stays so, and the person is told.</summary>
     Keep,
 }

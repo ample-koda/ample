@@ -39,6 +39,9 @@ internal sealed class TxImportJournal : IDisposable
     /// <summary>Gets or sets what a test does after every step: it stands for the program that stops there.</summary>
     internal static AsyncLocal<Action<string>?> AfterStep { get; } = new();
 
+    /// <summary>Gets what a test does when the files of an import are made and none has moved yet: it stands for another program that is at work in the project.</summary>
+    internal static AsyncLocal<Action?> Staged { get; } = new();
+
     /// <summary>Gets what a test does while a look has the busy file open.</summary>
     internal static AsyncLocal<Action?> Looking { get; } = new();
 

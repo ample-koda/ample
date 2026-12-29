@@ -164,6 +164,40 @@ public sealed class AcceptOwnershipTests : IAsyncLifetime
         Assert.False(File.Exists(Live("samples/two.wav")));
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_written_file_that_somebody_removed_before_the_failure_does_not_come_back(bool whole)
+    {
+        session.Ai.AcceptWrites = path =>
+        {
+            if (path.Length > 0) return;
+            File.Delete(Live("a-old.txt"));
+            throw new IOException("the disk is full");
+        };
+        await Assert.ThrowsAsync<IOException>(() => AcceptAsync(whole));
+        Assert.Null(Text("a-old.txt"));
+        Assert.Contains(task.Log, l => l.Kind == "warn" && l.Text.Contains("a-old.txt", StringComparison.Ordinal));
+        PutLive("a-old.txt", "before");
+        NothingOfTheProposal();   // a file that Accept itself removed does come back
+    }
+
+    [Fact]
+    public async Task After_a_stop_a_written_file_that_somebody_removed_does_not_come_back()
+    {
+        task.Writing.Add(new AcceptWrite("a-old.txt", "before", AcceptRecovery.HashOfText("after"), false));
+        task.Writing.Add(new AcceptWrite("b-gone.txt", "goes with the proposal", null, false));
+        task.Applying = true;
+        File.Delete(Live("a-old.txt"));
+        File.Delete(Live("b-gone.txt"));
+        await session.DisposeAsync();
+        new AssistantSessionStore(Live(string.Empty)).SaveTask(task);
+        await OpenAsync();
+        Assert.Contains(session.Ai.GetTask(task.Id).Log, l => l.Text.StartsWith("Not put back", StringComparison.Ordinal) && l.Text.Contains("a-old.txt", StringComparison.Ordinal));
+        Assert.Null(Text("a-old.txt"));
+        Assert.Equal("goes with the proposal", Text("b-gone.txt"));
+    }
+
     [Fact]
     public async Task A_failed_second_accept_keeps_what_the_first_one_wrote()
     {

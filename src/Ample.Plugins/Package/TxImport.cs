@@ -860,10 +860,8 @@ internal static partial class TxImport
         }
 
         (JsonObject plan, List<TxImportItem> items, List<(string Old, string New)> references) = Look(s, p, r);
-        if (r.Shown is not null && r.Shown != plan["fingerprint"]!.GetValue<string>())
-        {
-            throw new AmpleException("AMP5447", "The package or the project changed after the check, so the import would do something else than what was shown. Nothing was imported: look at the plan again.");
-        }
+        string print = plan["fingerprint"]!.GetValue<string>();
+        if (r.Shown is not null && r.Shown != print) throw Changed();
 
         if (!plan["compatible"]!.GetValue<bool>())
         {
@@ -945,6 +943,9 @@ internal static partial class TxImport
                     ["referenceChanges"] = Changes(references),
                     ["derivedNote"] = p.Kind == "derived" ? "The graph before the audio inputs was baked when the package was made; it is not in this project." : null,
                 };
+                TxImportJournal.Staged.Value?.Invoke();
+                // the journal looks after the new files; a file of the project or of a pack that is used again can be another one by now, or gone
+                if (Look(s, p, r).Plan["fingerprint"]!.GetValue<string>() != print) throw Changed();
                 journal.Commit(recordFile, record, ct);
             }
             finally
@@ -983,6 +984,11 @@ internal static partial class TxImport
             ["record"] = recordFile,
         };
     }
+
+    private static AmpleException Changed() => new(
+        "AMP5447",
+        "The package or the project changed after the check, so the import would do something else than what was shown. "
+        + "Nothing was imported: look at the plan again.");
 
     private static JsonArray Strings(IEnumerable<string> of) => new([.. of.Select(x => (JsonNode)x)]);
 

@@ -6257,7 +6257,14 @@ Answer in English, whatever language the question is in, unless the user asks fo
             s.ForgetDoc(write.Path);
         }
 
-        if (kept.Count > 0) task.Add("warn", $"Not put back, because somebody else wrote these files after the proposal did: {string.Join(", ", kept)}. Look whether they are right.");
+        if (kept.Count > 0)
+        {
+            task.Add(
+                "warn",
+                "Not put back, because somebody else changed or removed these files after the proposal wrote them: "
+                + $"{string.Join(", ", kept)}. Look whether they are right.");
+        }
+
         return restore;
     }
 
