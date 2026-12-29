@@ -63,7 +63,8 @@ public sealed class TxImportWindowTests
                     into.Text = "music/new";
                     Assert.False(import.IsEnabled);   // what is imported was shown first
                     Press(check);
-                    Wait(() => Text(changes).Contains("+ file music/new/two.wav", StringComparison.Ordinal) && import.IsEnabled);
+                    // the step later counts here too: Import does nothing before Check is enabled again
+                    Wait(() => Text(changes).Contains("+ file music/new/two.wav", StringComparison.Ordinal) && check.IsEnabled && import.IsEnabled);
                     Press(import);
                     Wait(() => status.Text.StartsWith("Imported into", StringComparison.Ordinal));
                 }
