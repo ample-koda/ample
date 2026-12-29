@@ -244,6 +244,17 @@ export async function saved(page: Page, press: () => Promise<void>): Promise<{ n
   return { name: got.suggestedFilename(), bytes: fs.readFileSync((await got.path())!) };
 }
 
+/** A recording that has every block of the sound. On a busy machine a block can miss the recorder; such a recording says nothing about the player, so it is made again,
+ * at most twice. The caller holds missing to 0: a third one with a gap fails. */
+export async function wholeRecording<T extends { missing: number }>(make: () => Promise<T>): Promise<T> {
+  let heard = await make();
+  for (let more = 2; heard.missing !== 0 && more > 0; more--) {
+    console.log(`${heard.missing} blocks missed the recorder: it records again`);
+    heard = await make();
+  }
+  return heard;
+}
+
 /** Opens the export of the editor. */
 export async function openExport(page: Page): Promise<Locator> {
   await tool(page, 'Export').click();

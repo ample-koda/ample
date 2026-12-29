@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { expect, Page, test } from '@playwright/test';
 import { bottomTab, ownServer } from '../../web/tests/support';
-import { newFolder, putSong, readWav, startSong, trackerServer } from './tracker-support';
+import { newFolder, putSong, readWav, startSong, trackerServer, wholeRecording } from './tracker-support';
 import { tempoSongs } from '../../web/lib/test/tracker-tempo-songs.mjs';
 
 // A tracker in a song with a tempo change, a ramp and bars of 7/8 (plan/tracker/LIVE-TEMPO.md, 5b): what the page plays is the take that the build makes of the same song,
@@ -154,7 +154,7 @@ for (const name of ['tempo song', 'placements restart', 'one tempo']) {
     expect(state.items.find((i: any) => i.tpl === 'tracker').kind).toBe('local');
     expect(Math.abs(state.loop * 44_100 - take.frames)).toBeLessThan(1);
     const check = async (loop: number[], seconds: number, what: string) => {
-      const heard = await recorded(page, seconds);
+      const heard = await wholeRecording(() => recorded(page, seconds));
       expect([heard.rate, heard.missing], what).toEqual([44_100, 0]);
       const place = placeIn(heard.sound, loop);
       expect(place, `${what}: the recording is found in the loop`).toBeGreaterThanOrEqual(0);

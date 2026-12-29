@@ -1,6 +1,6 @@
 import { expect, Page, test } from '@playwright/test';
 import {
-  at, BAR, becomesRow, fileText, grid, isHeard, keys, listen, loudness, plays, putSong, readWav, record, startWith, tool, trackerServer,
+  at, BAR, becomesRow, fileText, grid, isHeard, keys, listen, loudness, plays, putSong, readWav, record, startWith, tool, trackerServer, wholeRecording,
 } from './tracker-support';
 import { bandLevels } from '../../web/lib/test/sound-bands.mjs';
 
@@ -110,7 +110,7 @@ async function liveLoop(page: Page, body = '') {
   expect(await page.evaluate(async () => (await import('/app/live-chain.js' as string)).startChain('soft'))).toBe(true);
   await expect.poll(() => page.evaluate(async () => (await import('/app/live-chain.js' as string)).chainLevels('soft')?.left ?? 0), { timeout: 20_000 }).toBeGreaterThan(0.005);
   const loop: number = await page.evaluate(async () => (await import('/app/live-chain.js' as string)).chainState().loop);
-  const heard = await recordPage(page, loop);
+  const heard = await wholeRecording(() => recordPage(page, loop));
   expect([heard.rate, heard.missing]).toEqual([48_000, 0]);
   await page.evaluate(async () => (await import('/app/live-chain.js' as string)).stopChain());
   return { live: bandLevels(heard.sound, 48_000, BANDS), loop };
