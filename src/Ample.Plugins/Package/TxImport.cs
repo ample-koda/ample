@@ -957,6 +957,7 @@ internal static partial class TxImport
             {
                 if (Directory.Exists(targetRoot)) Directory.Delete(targetRoot);   // it is empty, and only an empty folder goes this way
                 Directory.Move(root, targetRoot);
+                if (Path.GetDirectoryName(Path.GetFullPath(targetRoot)) is { } above) s.Fs.FlushDirectory(above);   // its new name too is on the disk
             }
         }
         catch when (!exists)

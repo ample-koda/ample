@@ -104,7 +104,38 @@ internal static class WpfThread
             () => string.Join(", ", Application.Current.Windows.OfType<Window>().Where(w => w.IsVisible).Select(w => $"{w.GetType().Name} \"{w.Title}\"{(w.IsActive ? " (active)" : string.Empty)}")),
             DispatcherPriority.Send);
         bool turns = asked.Wait(TimeSpan.FromSeconds(5)) == DispatcherOperationStatus.Completed;
-        return $"Its last step: {step}. " + (turns ? $"The message loop runs; the windows: {asked.Result}." : "The message loop stands still.");
+        return $"Its last step: {step}. " + (turns ? $"The message loop runs; the windows: {asked.Result}." : "The message loop stands still.") + " " + Dump();
+    }
+
+    /// <summary>
+    /// Writes the stacks of every thread of this process to a file next to the tests, with the program that comes with the runtime. A check that hangs once in many runs is
+    /// then looked into on what it did, and not on a guess (dotnet-dump analyze, clrstack -all). ui-tests.yml keeps the file.
+    /// </summary>
+    /// <returns>Where the file is, or why there is none.</returns>
+    internal static string Dump()
+    {
+        string program = Path.Combine(Path.GetDirectoryName(typeof(object).Assembly.Location)!, "createdump.exe");
+        string file = Path.Combine(AppContext.BaseDirectory, FormattableString.Invariant($"stuck-{Environment.ProcessId}-{Environment.TickCount64}.dmp"));
+        if (!File.Exists(program)) return "No dump: the runtime has no createdump.exe.";
+        try
+        {
+            // on Windows it takes no process id: it looks at the program that started it, and that is this one
+            ProcessStartInfo start = new(program) { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true };
+            foreach (string argument in new[] { "--normal", "--name", file }) start.ArgumentList.Add(argument);
+            using Process maker = Process.Start(start)!;
+            Task<string> output = maker.StandardOutput.ReadToEndAsync(), error = maker.StandardError.ReadToEndAsync();
+            if (!maker.WaitForExit(TimeSpan.FromMinutes(1)))
+            {
+                maker.Kill();
+                return "No dump: it was not ready in a minute.";
+            }
+
+            return File.Exists(file) ? $"The stacks of all threads: {file}" : $"No dump: createdump ended with {maker.ExitCode}. {output.Result} {error.Result}";
+        }
+        catch (Exception ex) when (ex is IOException or System.ComponentModel.Win32Exception or InvalidOperationException)
+        {
+            return "No dump: " + ex.Message;
+        }
     }
 
     /// <summary>

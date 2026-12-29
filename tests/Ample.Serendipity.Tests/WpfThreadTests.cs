@@ -1,3 +1,4 @@
+using System.IO;
 using System.Windows;
 using System.Windows.Media;
 using System.Windows.Threading;
@@ -55,5 +56,26 @@ public sealed class WpfThreadTests
             CompositionTarget.Rendering += Frame;
             CompositionTarget.Rendering -= Frame;
         });
+    }
+
+    // what a check that never ends leaves behind: without it the cause of a hang that comes once in many runs stays a guess
+    [Fact]
+    public void The_stacks_of_all_threads_are_written_to_a_file()
+    {
+        string said = WpfThread.Dump();
+        const string here = "The stacks of all threads: ";
+        Assert.StartsWith(here, said, StringComparison.Ordinal);
+        string file = said[here.Length..];
+        try
+        {
+            using FileStream dump = File.OpenRead(file);
+            byte[] start = new byte[4];
+            dump.ReadExactly(start);
+            Assert.Equal("MDMP"u8.ToArray(), start);
+        }
+        finally
+        {
+            File.Delete(file);
+        }
     }
 }

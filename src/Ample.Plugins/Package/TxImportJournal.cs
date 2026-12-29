@@ -70,6 +70,14 @@ internal sealed class TxImportJournal : IDisposable
             if (Exists(Full(root, place))) throw Taken(place);
         }
 
+        // on the disk before the journal says that they are there: after a power cut a file has its name, and without this it can be empty
+        foreach ((_, string file) in staged)
+        {
+            AtomicFile.FlushToDisk(file);
+            AfterStep.Value?.Invoke("flushed " + Path.GetFileName(file));
+        }
+
+        FlushFolders(root, StageFolder(root, id));
         JsonObject journal = new()
         {
             ["id"] = id,
@@ -82,6 +90,7 @@ internal sealed class TxImportJournal : IDisposable
         };
         PrivateFile.ReplaceText(root, JournalFile(root, id), journal.ToJsonString(Indented) + "\n");
         stays = true;
+        FlushFolders(root, Path.GetDirectoryName(JournalFile(root, id))!);
         try
         {
             AfterStep.Value?.Invoke("journal");
@@ -181,9 +190,11 @@ internal sealed class TxImportJournal : IDisposable
     private static void Move(string root, JsonObject journal, CancellationToken ct)
     {
         string id = journal.Need("id");
+        HashSet<string> folders = [];
         foreach (JsonNode? file in journal.List("files"))
         {
             string place = Place(root, file), target = Full(root, place), from = Path.Combine(StageFolder(root, id), Name(file));
+            folders.Add(Path.GetDirectoryName(target)!);
             if (!File.Exists(from) && File.Exists(target)) continue;   // it moved before the program stopped
             ct.ThrowIfCancellationRequested();
             Directory.CreateDirectory(Path.GetDirectoryName(target)!);
@@ -201,8 +212,12 @@ internal sealed class TxImportJournal : IDisposable
             AfterStep.Value?.Invoke("moved " + place);
         }
 
+        // the journal goes only when the files are at their places on the disk, and the record too
+        FlushFolders(root, [.. folders]);
+        AfterStep.Value?.Invoke("flushed folders");
         // security-ok: PrivateFile looks for links, and the name is checked to be in the folder of the imports
         PrivateFile.ReplaceText(root, Path.Combine(root, RecordPlace(journal)), journal.Field("record")!.ToJsonString(Indented) + "\n");
+        FlushFolders(root, Path.GetDirectoryName(JournalFile(root, id))!);
         AfterStep.Value?.Invoke("record");
         File.Delete(JournalFile(root, id));
         File.Delete(MovesFile(root, id));
@@ -213,8 +228,32 @@ internal sealed class TxImportJournal : IDisposable
     {
         string file = MovesFile(root, id);
         PrivateFile.Refuse(root, file);
-        using FileStream moves = new(file, FileMode.Append, FileAccess.Write, FileShare.Read);
-        moves.Write(Encoding.ASCII.GetBytes(name + "\n"));
+        bool first = !File.Exists(file);
+        using (FileStream moves = new(file, FileMode.Append, FileAccess.Write, FileShare.Read))
+        {
+            moves.Write(Encoding.ASCII.GetBytes(name + "\n"));
+            moves.Flush(flushToDisk: true);
+        }
+
+        if (first) FlushFolders(root, Path.GetDirectoryName(file)!);
+        AfterStep.Value?.Invoke("flushed move " + name);
+    }
+
+    // the names in folders, and of the folders above them up to the project, on the disk (Windows keeps them itself: PhysicalFileSystem does nothing there)
+    private static void FlushFolders(string root, params string[] folders)
+    {
+        PhysicalFileSystem disk = new();
+        string top = Path.GetFullPath(root);
+        HashSet<string> done = [];
+        foreach (string folder in folders)
+        {
+            string? at = Path.GetFullPath(folder);
+            for (; at is not null && done.Add(at); at = Path.GetDirectoryName(at))
+            {
+                disk.FlushDirectory(at);
+                if (at == top) break;
+            }
+        }
     }
 
     // the files that the import can have moved. An older journal has no list: then a file that is gone from the stage moved, as long as the stage itself is there

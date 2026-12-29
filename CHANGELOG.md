@@ -137,7 +137,10 @@ fixed only from this release on.
 - Notes that only the pedal held end in a recording where you heard them end, also
   when the device is unplugged or you use All notes off.
 - The tracker editor on the web does not close over a change that could not be
-  saved, and it goes on saving after a conflict.
+  saved, and it goes on saving after a conflict. It tries again by itself, also
+  when the connection comes back, and the browser asks before you close the page.
+- An import of a package holds after a power cut, and a package with a broken
+  character in a name is called damaged instead of stopping AMPLE.
 - A file that you removed while a proposal of the assistant was accepted does not
   come back when that fails, and an import stops when a file of the project that
   it uses again changes meanwhile.

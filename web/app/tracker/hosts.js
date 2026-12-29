@@ -9,7 +9,7 @@ import { folderOf, safeStem, samplesOf } from '../../lib/tracker-host/paths.mjs'
 import { TrackerReading } from '../../lib/tracker-host/reading.mjs';
 import { documentOfBlock, documentOfFile, documentOfModule } from '../../lib/tracker-host/tracker-document.mjs';
 
-const SAVE_AFTER = 400;
+const SAVE_AFTER = 400, TRY_AGAIN_AFTER = 2000, TRY_AGAIN_AT_MOST = 60_000;
 const clean = (v) => String(v ?? '').trim().replace(/^"(.*)"$/s, '$1');
 const stemOf = (path) => path.slice(path.lastIndexOf('/') + 1).replace(/\.[^.]+$/, '');
 
@@ -76,7 +76,7 @@ const shared = (reading) => ({
 /** The module inside a tracker file, for a block or alone: its text here, saved a moment after the last change. */
 export async function fileHost(path, say, node = null) {
   const reading = new TrackerReading(projectBytes), listeners = new Set(), before = [], after = [];
-  let { text, version } = await api.get(`/api/file?path=${encodeURIComponent(path)}`), timer = 0, saving = Promise.resolve(true), saved = text, conflict = null, closed = false;
+  let { text, version } = await api.get(`/api/file?path=${encodeURIComponent(path)}`), timer = 0, saving = Promise.resolve(true), saved = text, conflict = null, closed = false, wait = 0;
   const tell = () => listeners.forEach((f) => f());
   const whichStays = async (theirs) => {
     const choice = await ask('The file was changed somewhere else', `${path} was written by another program or window while you were changing it here.`, [
@@ -101,6 +101,8 @@ export async function fileHost(path, say, node = null) {
           ({ version } = await api.put('/api/file', { path, text: sent, baseVersion: version }));
           saved = sent;
         }
+        if (wait > 0) say(`${path} is saved.`);
+        wait = 0;
         return true;
       } catch (error) {
         let why = error;
@@ -108,7 +110,11 @@ export async function fileHost(path, say, node = null) {
           // nothing may leave this catch: a queue that ends in an error never saves again
           try { settle(await api.get(`/api/file?path=${encodeURIComponent(path)}`)).catch((e) => say(e.message)); return false; } catch (lost) { why = lost; }
         }
-        say(`${path} is not saved yet: ${why.message}. It is tried again at the next change.`);
+        if (!closed) {   // tried again by itself, later each time; said once and not at every try
+          if (wait === 0) say(`${path} is not saved yet: ${why.message}. It is tried again by itself.`);
+          wait = Math.min(wait * 2 || TRY_AGAIN_AFTER, TRY_AGAIN_AT_MOST);
+          if (timer === 0) timer = setTimeout(save, wait);
+        }
         return false;
       }
     });
@@ -129,7 +135,12 @@ export async function fileHost(path, say, node = null) {
       return;
     }
   };
+  const online = () => { if (text !== saved && !conflict) save(); };
+  // the page goes while a change is not in the file: the browser asks first, and meanwhile it is written
+  const leaving = (event) => { if (text === saved) return; event.preventDefault(); if (!conflict) save(); };
   document.addEventListener('ample:files-changed', changed);
+  window.addEventListener('online', online);
+  window.addEventListener('beforeunload', leaving);
   return {
     ...shared(reading), kind: 'file', name: path.slice(path.lastIndexOf('/') + 1), path, folder: folderOf(path), sampleFolder: samplesOf(path).replace(/-samples$/, ''),
     readOnly: () => false, text: () => text,
@@ -144,7 +155,14 @@ export async function fileHost(path, say, node = null) {
     leave: async () => { await save(); while (conflict) await conflict; return text === saved; },
     /** The person lets go of what could not be written. */
     letGo: () => { saved = text; },
-    close: async () => { document.removeEventListener('ample:files-changed', changed); await save(); closed = true; reading.close(); },
+    close: async () => {
+      document.removeEventListener('ample:files-changed', changed);
+      window.removeEventListener('online', online);
+      window.removeEventListener('beforeunload', leaving);
+      closed = true;   // from here nothing is tried again later
+      await save();
+      reading.close();
+    },
   };
 }
 

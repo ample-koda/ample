@@ -448,6 +448,35 @@ test('W-UI-55 the editor does not close over a change that could not be saved', 
   expect(rowsOf(await fileText(file))[1]).toBe('4 C-4 01');
 });
 
+test('W-UI-55 a change that could not be saved is saved when the connection is back, also when nobody types', async ({ page }) => {
+  const file = await startWith(page);
+  await record(page);
+  let refused = 0;
+  await page.route('**/api/file', (route) => (route.request().method() === 'PUT' ? (refused++, route.abort()) : route.fallback()));
+  await at(page, 1, 4);
+  await keys(page, 'z');
+  await expect.poll(() => refused).toBeGreaterThan(1);   // it tries again by itself
+  await page.unroute('**/api/file');
+  await page.evaluate(() => window.dispatchEvent(new Event('online')));
+  await becomesRow(file, 1, '4 C-4 01');
+});
+
+test('W-UI-55 the browser asks before a page goes with a change that is not saved, and not after it', async ({ page }) => {
+  const file = await startWith(page);
+  await record(page);
+  const asks = () => page.evaluate(() => !window.dispatchEvent(new Event('beforeunload', { cancelable: true })));
+  expect(await asks()).toBe(false);
+  await page.route('**/api/file', (route) => (route.request().method() === 'PUT' ? route.abort() : route.fallback()));
+  await at(page, 1, 4);
+  await keys(page, 'z');
+  await expect.poll(() => inView<boolean>(page, 'v => /C-4/.test(v.host.text())')).toBe(true);
+  expect(await asks()).toBe(true);
+  await page.unroute('**/api/file');
+  expect(await asks()).toBe(true);   // and this writes it
+  await becomesRow(file, 1, '4 C-4 01');
+  await expect.poll(asks).toBe(false);
+});
+
 test('W-UI-55 an old answer about a changed file does not put the old text back', async ({ page }) => {
   const file = await startWith(page);
   await record(page);

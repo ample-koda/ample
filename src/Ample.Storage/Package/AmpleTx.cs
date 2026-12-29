@@ -576,13 +576,21 @@ public sealed class TxPackage : IDisposable
         try
         {
             JsonObject? o = JsonNode.Parse(text) as JsonObject;
-            _ = o?.Count;   // a name that is there twice is noticed when the object is first read
+            Read(o);
             return o;
         }
-        catch (Exception ex) when (ex is JsonException or ArgumentException)
+        catch (Exception ex) when (ex is JsonException or ArgumentException or InvalidOperationException)
         {
             return null;
         }
+    }
+
+    // reads every name and text once: a name that is there twice, or half of a surrogate pair (InvalidOperationException), is noticed here and not where it is used
+    private static void Read(JsonNode? node)
+    {
+        if (node is JsonObject o) foreach ((_, JsonNode? each) in o) Read(each);
+        else if (node is JsonArray a) foreach (JsonNode? each in a) Read(each);
+        else if (node is JsonValue v) _ = v.TryGetValue(out string? _);
     }
 
     private static AmpleException DamagedHead() =>

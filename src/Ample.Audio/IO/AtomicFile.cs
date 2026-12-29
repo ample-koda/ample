@@ -116,6 +116,14 @@ public static class AtomicFile
     /// <returns>The path of the temporary file.</returns>
     public static string WriteTempText(string path, string text) => WriteTemp(path, Utf8.GetBytes(text));
 
+    /// <summary>Puts what was written to a file on the disk itself, for a file that another program or another API wrote: a power cut after this does not empty it.</summary>
+    /// <param name="path">The file.</param>
+    public static void FlushToDisk(string path)
+    {
+        using Microsoft.Win32.SafeHandles.SafeFileHandle handle = File.OpenHandle(path, FileMode.Open, FileAccess.Write, FileShare.ReadWrite | FileShare.Delete);
+        RandomAccess.FlushToDisk(handle);
+    }
+
     /// <summary>
     /// Makes an empty temporary file of <see cref="CreateTemp"/> and closes it, for an API that opens the file by its path (a zip, a cipher, a copy). The name is
     /// random and the file was created exclusively; the caller removes it on failure.
