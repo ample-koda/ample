@@ -1,22 +1,22 @@
 using System.Text;
 using System.Text.RegularExpressions;
 using Ample.Core.Abstractions;
-using Ample.Engine.Modules;
-using Ample.Language;
 
-namespace Ample.Plugins.Package;
+namespace Ample.Language;
 
 /// <summary>
 /// Changes the files a text names, and nothing else. A word is a file only where the language reads a file: the value of a setting that names one, an import, a
 /// module after <c>use</c>, or a value that is exactly the path. A comment, a title, a text in quotes and a connection (<c>-&gt; audio</c>) stay as they are.
 /// Remix has a twin, <c>web/remix/lite-references.mjs</c>; both read the examples of <c>spec-tests/package-names/cases.json</c>.
 /// </summary>
-internal static partial class TxReferences
+public static partial class FileReferences
 {
+    private const string Component = ".amplec", Module = ".module";
+
     /// <summary>
-    /// The settings and section options that name a file or a folder of sounds. <c>TxReferencesTests</c> compares it with the templates.
+    /// The settings and section options that name a file or a folder of sounds. <c>TxReviewTests</c> compares it with the templates.
     /// </summary>
-    internal static readonly IReadOnlySet<string> Settings = new HashSet<string>(StringComparer.Ordinal)
+    public static readonly IReadOnlySet<string> Settings = new HashSet<string>(StringComparer.Ordinal)
     {
         "file", "files", "set", "kit", "fallback", "source", "sample", "samples", "table", "tuning", "map", "voice_sample", "wavetable-bank", "terrain", "six-op-bank",
         "source-file", "variant-file",
@@ -29,7 +29,7 @@ internal static partial class TxReferences
     /// <param name="path">The path.</param>
     /// <returns>True when it is.</returns>
     public static bool NamesFiles(string path) =>
-        Path.GetExtension(path).ToLowerInvariant() is ".amplet" or ModuleService.ComponentExtension or ModuleService.Extension or ".ampleseq" or ".seq" or ".ampledrum";
+        Path.GetExtension(path).ToLowerInvariant() is ".amplet" or Component or Module or ".ampleseq" or ".seq" or ".ampledrum";
 
     /// <summary>The files and folders of a list that a text names.</summary>
     /// <param name="text">The text.</param>
@@ -96,12 +96,12 @@ internal static partial class TxReferences
             if (Use().Match(statement) is { Success: true } use)
             {
                 Group module = use.Groups[1];
-                if (Renamed(module.Value.Trim('"'), ModuleService.Extension) is { } moved) edits.Add((start + module.Index, module.Length, Plain().IsMatch(moved) ? moved : "\"" + moved + "\""));
+                if (Renamed(module.Value.Trim('"'), Module) is { } moved) edits.Add((start + module.Index, module.Length, Plain().IsMatch(moved) ? moved : "\"" + moved + "\""));
             }
             else if (Import().Match(statement) is { Success: true } import)
             {
                 Group file = import.Groups[1];
-                if (Renamed(file.Value.Trim('"'), ModuleService.ComponentExtension) is { } moved) edits.Add((start + file.Index, file.Length, "\"" + moved + "\""));
+                if (Renamed(file.Value.Trim('"'), Component) is { } moved) edits.Add((start + file.Index, file.Length, "\"" + moved + "\""));
                 return;
             }
 

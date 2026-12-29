@@ -40,7 +40,11 @@ public partial class MainWindow
             Plan = (p, stop) => p.PlanSetupAsync(current.SourceControlProject, stop),
             TurnOn = current.TurnOnSourceControlAsync,
         };
-        if (await SourceControlWizard.AskAsync(owner, model) && ReferenceEquals(session, current)) Say("Source control is on for this project.");
+        if (await SourceControlWizard.AskAsync(owner, model) && ReferenceEquals(session, current))
+        {
+            Say("Source control is on for this project.");
+            ShowSourceControlPanel();   // the next step is there: a message for the first checkpoint
+        }
     }
 
     // a project that was just made here follows what the person chose for new projects; a failure leaves it off and says so

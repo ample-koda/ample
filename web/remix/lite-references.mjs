@@ -1,4 +1,4 @@
-// Changes the files that a text of a package names, and nothing else: the twin of src/Ample.Plugins/Package/TxReferences.cs. Both read the examples of spec-tests/package-names/cases.json.
+// Changes the files that a text of a package names, and nothing else: the twin of src/Ample.Language/FileReferences.cs. Both read the examples of spec-tests/package-names/cases.json.
 // A word is a file only where the language reads a file: the value of a setting that names one, an import, a module after `use`, or a value that is exactly the path.
 // A comment, a title, a text in quotes and a connection (-> audio) stay as they are.
 

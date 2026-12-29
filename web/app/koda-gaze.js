@@ -153,8 +153,12 @@ export function targetAt(x, y) {
     // the history, the branches and the arrangement: a revision (dot of the graph), a branch (row of the branch manager), a bar on a track, the ruler of the arrangement
     const rev = e.closest?.('g[data-node]');
     if (rev) {
-      const m = /^Revision (\S+): (.*) \((.*)\)$/.exec(rev.getAttribute('aria-label') ?? '');
-      return { kind: 'revision', id: rev.dataset.node, message: m?.[2] ?? '', line: m?.[3] ?? '', at: rev.querySelector('title')?.textContent?.match(/\d{4}-\d\d-\d\d[^·]*/)?.[0]?.trim() ?? '', ref: rev.querySelector('title')?.textContent?.match(/· (AR-\d+)/)?.[1] ?? '', selector: `g[data-node="${esc(rev.dataset.node)}"]` };
+      const about = rev.querySelector('title')?.textContent ?? '';
+      return {
+        kind: 'revision', id: rev.dataset.node, message: rev.dataset.message ?? '', line: rev.dataset.branch ?? '',
+        at: about.match(/\d{4}-\d\d-\d\d[^·]*/)?.[0]?.trim() ?? '', ref: about.match(/· (AR-\d+)/)?.[1] ?? '',
+        selector: `g[data-node="${esc(rev.dataset.node)}"]`,
+      };
     }
     const branch = e.closest?.('.rev[data-line]');
     if (branch) return { kind: 'branch', name: branch.dataset.line, current: /●/.test(branch.textContent ?? ''), studio: branch.dataset.line === 'studio', selector: `.rev[data-line="${esc(branch.dataset.line)}"]` };

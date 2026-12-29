@@ -37,7 +37,17 @@ for (const { name, history, expect } of vectors('histories.json')) {
 test('the short id, the time and the songs of a revision', () => {
   const texts = vectors('texts.json');
   for (const { id, text } of texts.shortId) assert.equal(shortId(id), text);
-  for (const { at, text } of texts.time) assert.equal(fmtTime(at), text);
+  const zone = process.env.TZ;
+  try {
+    for (const { at, zone: tz, text } of texts.time) {
+      process.env.TZ = tz ?? 'UTC';
+      assert.equal(fmtTime(at), text, `${at} in ${tz}`);
+    }
+  } finally {
+    if (zone === undefined) delete process.env.TZ;
+    else process.env.TZ = zone;
+  }
+
   for (const { paths, current, songs } of texts.peekSongs) {
     assert.deepEqual(peekSongs(Object.fromEntries(paths.map((p) => [p, ''])), current), songs);
   }

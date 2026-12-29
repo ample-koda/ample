@@ -32,7 +32,13 @@ public partial class MainWindow : IHistoryActions
     Task IHistoryActions.CheckpointAsync() => Flows?.CheckpointAsync() ?? Task.CompletedTask;
 
     /// <inheritdoc/>
-    Task<bool> IHistoryActions.CheckpointWithAsync(string message) => Flows?.CheckpointWithAsync(message) ?? Task.FromResult(false);
+    Task<bool> IHistoryActions.CheckpointWithAsync(string message, IReadOnlyList<string>? paths) => Flows?.CheckpointWithAsync(message, paths) ?? Task.FromResult(false);
+
+    /// <inheritdoc/>
+    Task IHistoryActions.RestoreRevisionAsync(string nodeId) => Flows?.RestoreRevisionAsync(nodeId) ?? Task.CompletedTask;
+
+    /// <inheritdoc/>
+    Task IHistoryActions.RenameLineAsync(string line) => Flows?.RenameLineAsync(line) ?? Task.CompletedTask;
 
     /// <inheritdoc/>
     Task IHistoryActions.GoToNodeAsync(string nodeId) => Flows?.GoToNodeAsync(nodeId) ?? Task.CompletedTask;
@@ -44,6 +50,12 @@ public partial class MainWindow : IHistoryActions
     Task<bool> IHistoryActions.ForkFromAsync(string nodeId, bool andGo) => Flows?.ForkFromAsync(nodeId, andGo) ?? Task.FromResult(false);
 
     /// <inheritdoc/>
+    Task<bool> IHistoryActions.ForkHereAsync() => Flows?.ForkHereAsync() ?? Task.FromResult(false);
+
+    /// <inheritdoc/>
+    Task IHistoryActions.TagHereAsync() => Flows?.TagHereAsync() ?? Task.CompletedTask;
+
+    /// <inheritdoc/>
     Task IHistoryActions.TagAsync(string nodeId) => Flows?.TagAsync(nodeId) ?? Task.CompletedTask;
 
     /// <inheritdoc/>
@@ -53,7 +65,7 @@ public partial class MainWindow : IHistoryActions
     Task IHistoryActions.RemoveTagAsync(string tag) => Flows?.RemoveTagAsync(tag) ?? Task.CompletedTask;
 
     /// <inheritdoc/>
-    Task IHistoryActions.PromoteAsync() => Flows?.PromoteAsync() ?? Task.CompletedTask;
+    Task IHistoryActions.PromoteAsync(string? line) => Flows?.PromoteAsync(line) ?? Task.CompletedTask;
 
     /// <inheritdoc/>
     Task IHistoryActions.DropLineAsync(string line) => Flows?.DropLineAsync(line) ?? Task.CompletedTask;
@@ -97,6 +109,14 @@ public partial class MainWindow : IHistoryActions
             if (Current) window.Say(text, problem ? ToastKind.Error : ToastKind.Info);
         }
 
+        public void SayWithUndo(string text, Func<Task> undo)
+        {
+            if (!Current) return;
+            window.Status.Text = text;
+            window.HistoryNotice.Show(
+                Controls.MessageKind.Done, text, "Undo", () => { if (Current) window.RunHistory(undo); }, TimeSpan.FromSeconds(12));
+        }
+
         public IDisposable Busy(string text) => window.BeginBusy(text);
 
         public IReadOnlyList<UnsavedItem> Unsaved() => files.Unsaved();
@@ -125,8 +145,8 @@ public partial class MainWindow : IHistoryActions
             return closed;
         }
 
-        public UnsavedAnswer AskUnsaved(string message) =>
-            ChoiceDialog.Ask(window, "Unsaved changes", message, ["Save first", "Discard them", "Cancel"]) switch
+        public UnsavedAnswer AskUnsaved(IReadOnlyList<UnsavedItem> items, string action) =>
+            FilesDialog.Unsaved(items, action).Ask(window) switch
             {
                 0 => UnsavedAnswer.Save,
                 1 => UnsavedAnswer.Discard,
@@ -157,21 +177,29 @@ public partial class MainWindow : IHistoryActions
         public bool AskTagInstead(string name) => ChoiceDialog.Ask(
             window,
             "Nothing changed",
-            $"Nothing changed since the last checkpoint, so no new revision was made. Keep the name \"{name}\" as a tag on the newest revision?",
+            $"Nothing changed since the newest checkpoint.\nPut the name \"{name}\" on it as a tag?",
             ["Tag it", "Cancel"]) == 0;
 
         public string? AskBranch(IReadOnlyList<string> names) =>
-            new HistoryPickDialog("Go to a branch", "Several branches end at this revision. Which one do you want to work on?", "Go there", [.. names.Select(n => (n, n))]).Ask(window);
+            new HistoryPickDialog("Go to a branch", "Several branches end at this checkpoint.", "Go there", [.. names.Select(n => (n, n))], "Choose the one to work on.").Ask(window);
 
-        public string? AskFork(string suggested, IReadOnlyList<string> taken) => ForkDialog.Ask(window, suggested, taken);
+        public string? AskMainBranch(IReadOnlyList<string> names) =>
+            new HistoryPickDialog("Make a branch the main branch", "studio gets the files of the branch you choose.", "Go on", [.. names.Select(n => (n, n))],
+                "What studio has now stays in the history.").Ask(window);
 
-        public (string Name, string Reason)? AskTag(string revision, IReadOnlyList<string> taken) => TagDialog.Ask(window, revision, taken);
+        public bool AskRestore(string checkpoint, string branch) => FilesDialog.Restore(checkpoint, branch).Ask(window) == 0;
+
+        public string? AskRename(string name, IReadOnlyList<string> taken) => RenameBranchDialog.Ask(window, name, taken);
+
+        public string? AskFork(string checkpoint, IReadOnlyList<string> taken) => ForkDialog.Ask(window, checkpoint, taken);
+
+        public (string Name, string Reason)? AskTag(string checkpoint, IReadOnlyList<string> taken) => TagDialog.Ask(window, checkpoint, taken);
 
         public string? AskTagTarget(HistoryTag tag, HistorySnapshot history)
         {
             IReadOnlyList<(string Value, string Text)> rows = HistoryPickDialog.TagTargets(tag, history);
-            if (rows.Count > 0) return new HistoryPickDialog("Move a tag", $"Where does the tag {tag.Name} go?", "Go on", rows).Ask(window);
-            Say("There is no other revision the tag could go to.");
+            if (rows.Count > 0) return new HistoryPickDialog("Move a tag", $"Tag: {tag.Name}", "Go on", rows, "Choose the checkpoint it moves to.").Ask(window);
+            Say("There is no other checkpoint the tag could go to.");
             return null;
         }
 

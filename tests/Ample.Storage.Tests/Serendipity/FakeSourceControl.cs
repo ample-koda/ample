@@ -51,7 +51,7 @@ internal sealed class FakeSourceControl : ISourceControlProvider, ISourceControl
 
     public Task<LineInfo> ForkAsync(string name, string? from, CancellationToken cancellationToken = default) => Task.FromResult(new LineInfo(name, "line", nodes[^1].NodeId, false));
 
-    public Task GoAsync(string line, CancellationToken cancellationToken = default) => Task.CompletedTask;
+    public Task<bool> GoAsync(string line, CancellationToken cancellationToken = default) => Task.FromResult(false);
 
     public Task<IReadOnlyDictionary<string, string>> PeekAsync(string reference, CancellationToken cancellationToken = default) =>
         Task.FromResult<IReadOnlyDictionary<string, string>>(new Dictionary<string, string>());

@@ -1,5 +1,4 @@
 using Ample.Core.Abstractions;
-using Ample.Storage.History;
 
 namespace Ample.Serendipity;
 
@@ -25,17 +24,6 @@ public static class HistoryNames
     /// <returns>The name.</returns>
     public static string Need(string? name, string what) =>
         Problem(name, what, []) is { } problem ? throw new AmpleException("AMP5243", problem) : name!.Trim();
-
-    /// <summary>The name the fork dialog starts with, as in the web ("garage-3"), and never one that exists.</summary>
-    /// <param name="lines">The branches.</param>
-    /// <returns>The name.</returns>
-    public static string NextBranch(IReadOnlyList<LineInfo> lines)
-    {
-        ArgumentNullException.ThrowIfNull(lines);
-        int number = lines.Count + 1;
-        while (lines.Any(l => l.Name == "garage-" + number.ToString(System.Globalization.CultureInfo.InvariantCulture))) number++;
-        return "garage-" + number.ToString(System.Globalization.CultureInfo.InvariantCulture);
-    }
 }
 
 /// <summary>What the person must fill in before a dangerous act can run.</summary>

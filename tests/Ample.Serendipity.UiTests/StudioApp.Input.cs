@@ -82,6 +82,24 @@ internal sealed partial class StudioApp
         FlaUI.Core.Input.Wait.UntilInputIsProcessed();
     }
 
+    /// <summary>Clicks a point of the screen some times in a row at the pace of a hand, each after the check of the window in front. What was under the mouse may go at the
+    /// first click: the next one goes to what came there.</summary>
+    /// <param name="at">The point.</param>
+    /// <param name="clicks">The number of clicks.</param>
+    /// <param name="paceMs">The time after each click.</param>
+    public void Clicks(Point at, int clicks, int paceMs)
+    {
+        for (int i = 0; i < clicks; i++)
+        {
+            RequireFront("a click of a row");
+            RequireOwnWindow("a click of a row", at);
+            FlaUI.Core.Input.Mouse.Down(FlaUI.Core.Input.MouseButton.Left);
+            FlaUI.Core.Input.Mouse.Up(FlaUI.Core.Input.MouseButton.Left);
+            InputsSent++;
+            Thread.Sleep(paceMs);   // test-pattern-ok: the pace of a hand; nothing in the window waits for that
+        }
+    }
+
     /// <summary>Double-clicks a point of the screen, after the check of the window in front. Two calls of
     /// <see cref="Click"/> are never one: FlaUI waits out the double-click time between them.</summary>
     /// <param name="at">The point.</param>

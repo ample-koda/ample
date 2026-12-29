@@ -217,6 +217,7 @@ test('the server backend runs a Koda task: a question becomes an answer, an inst
   await expect(draft).toContainText('reverb room');
   await expect(page.locator('.koda-ghost')).toHaveCount(1);   // the new block is on the board, dashed
   await expect(page.locator('.koda-ghost')).toContainText('room');
+  await draft.evaluate((bubble) => Promise.all(bubble.getAnimations().map((a) => a.finished)));   // it grows while it opens: a click before the end lands beside the button
   await draft.locator('.letsgo, button.go').first().click({ force: true });   // several changes: the neon button
   await expect(page.locator('.koda-ghost')).toHaveCount(0);
   await expect.poll(() => calls.includes('accept')).toBe(true);

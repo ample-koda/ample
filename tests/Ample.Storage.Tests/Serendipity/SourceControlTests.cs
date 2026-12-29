@@ -288,7 +288,7 @@ public sealed class SourceControlTests : IDisposable
         Assert.True(on.IsOn);
         Assert.False(on.CheckpointOnSaveAll);
         Assert.True(on.Has(SourceControlFeatures.Promote | SourceControlFeatures.Tags));
-        Assert.False(on.Has(SourceControlFeatures.PartialCommit));
+        Assert.False(on.Has(SourceControlFeatures.Remotes));
 
         SourceControlState fake = both.StateOf(new SourceControlChoice("fake", true, Confirmed: "fake"), Project);
         Assert.Same(other, fake.Provider);

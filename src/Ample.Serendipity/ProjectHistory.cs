@@ -22,12 +22,20 @@ public sealed record HistorySnapshot(string Current, bool Dirty, IReadOnlyList<L
 /// <param name="Reason">Why it was made.</param>
 public sealed record HistoryTag(string Name, string NodeId, string Reason);
 
-/// <summary>What making garage the main branch would change.</summary>
-/// <param name="Head">The revision of garage that is shown; the promote only runs when garage is still there.</param>
+/// <summary>What making a branch the main branch would change.</summary>
+/// <param name="Branch">The branch.</param>
+/// <param name="Head">The revision of the branch that is shown; the promote only runs when the branch is still there.</param>
 /// <param name="Current">The branch that is open.</param>
 /// <param name="Dirty">Whether the files on the disk differ from the newest revision of the open branch.</param>
 /// <param name="Changes">The files that differ, seen from studio.</param>
-public sealed record PromotePreview(string Head, string Current, bool Dirty, IReadOnlyList<FileChange> Changes);
+public sealed record PromotePreview(string Branch, string Head, string Current, bool Dirty, IReadOnlyList<FileChange> Changes)
+{
+    /// <summary>Gets the names of the checkpoints on studio whose work the branch does not have, newest first: it leaves the song.</summary>
+    public IReadOnlyList<string> OnlyOnStudio { get; init; } = [];
+
+    /// <summary>Gets the files with changes that are not saved: those do not go along.</summary>
+    public IReadOnlyList<string> Unsaved { get; init; } = [];
+}
 
 /// <summary>Which dangerous act of the history is asked for.</summary>
 /// <param name="Kind">The act.</param>
@@ -182,6 +190,13 @@ public sealed class ProjectHistory(IFileSystem fs, IClock clock, string root, Fu
     public Task<IReadOnlyList<FileChange>> DiffAsync(string before, string after, CancellationToken cancellationToken = default) =>
         ReadWithAsync(history => Task.FromResult(history.Diff(before, after)), null, cancellationToken);
 
+    /// <summary>Lists the samples of a state that are gone or are another file now.</summary>
+    /// <param name="reference">The branch, tag or revision.</param>
+    /// <param name="cancellationToken">Stops the read.</param>
+    /// <returns>The samples; empty when that state does not know them.</returns>
+    public Task<IReadOnlyList<FileChange>> SampleChangesAsync(string reference, CancellationToken cancellationToken = default) =>
+        ReadWithAsync(history => Task.FromResult(history.SampleChanges(reference, cancellationToken) ?? []), null, cancellationToken);
+
     /// <summary>Makes a revision of the files on the disk on the current branch.</summary>
     /// <param name="message">Its name.</param>
     /// <param name="cancellationToken">Stops it.</param>
@@ -215,14 +230,9 @@ public sealed class ProjectHistory(IFileSystem fs, IClock clock, string root, Fu
     /// <summary>Goes to a branch: what is on the disk and not in the history yet is checkpointed first, then the files of the branch are written.</summary>
     /// <param name="line">The branch.</param>
     /// <param name="cancellationToken">Stops it.</param>
-    /// <returns>When the files are written.</returns>
-    public Task GoAsync(string line, CancellationToken cancellationToken = default) => ActAsync(
-        async history =>
-        {
-            await history.GoAsync(line, cancellationToken).ConfigureAwait(false);
-            return true;
-        },
-        cancellationToken);
+    /// <returns>True when what was there got an automatic checkpoint.</returns>
+    public Task<bool> GoAsync(string line, CancellationToken cancellationToken = default) =>
+        ActAsync(async history => await history.GoAsync(line, cancellationToken).ConfigureAwait(false) is not null, cancellationToken);
 
     /// <summary>Puts a locked tag on a revision.</summary>
     /// <param name="name">The name of the tag.</param>
@@ -242,27 +252,75 @@ public sealed class ProjectHistory(IFileSystem fs, IClock clock, string root, Fu
             cancellationToken);
     }
 
-    /// <summary>Shows what making garage the main branch would change, and the revision of garage it is about.</summary>
+    /// <summary>Makes a revision of some of the changed files; the others stay changed.</summary>
+    /// <param name="message">Its name.</param>
+    /// <param name="paths">The project paths that go into it.</param>
+    /// <param name="cancellationToken">Stops it.</param>
+    /// <returns>True when one was made; false when none of them changed.</returns>
+    public Task<bool> CheckpointAsync(string message, IReadOnlyList<string> paths, CancellationToken cancellationToken = default)
+    {
+        // opening a project without a history makes a first revision of everything: some files alone cannot be the first one
+        if (HistoryService.HasNone(fs, root)) throw new AmpleException("AMP5243", "The first checkpoint of a project holds all files. Choose all of them.");
+        return ActAsync(async history => await history.CheckpointAsync(message, paths, cancellationToken).ConfigureAwait(false) is not null, cancellationToken);
+    }
+
+    /// <summary>Puts all files back as in a branch, tag or revision, as a new revision of the current branch.</summary>
+    /// <param name="reference">The branch, tag or revision.</param>
+    /// <param name="cancellationToken">Stops it.</param>
+    /// <returns>True when one was made; false when the files are the same already.</returns>
+    public Task<bool> RestoreRevisionAsync(string reference, CancellationToken cancellationToken = default) => ActAsync(
+        async history => await history.RestoreRevisionAsync(reference, cancellationToken).ConfigureAwait(false) is not null, cancellationToken);
+
+    /// <summary>Gives a branch another name.</summary>
+    /// <param name="line">The branch.</param>
+    /// <param name="name">The new name.</param>
+    /// <param name="cancellationToken">Stops it.</param>
+    /// <returns>When it is done.</returns>
+    public Task RenameLineAsync(string line, string name, CancellationToken cancellationToken = default)
+    {
+        string wanted = HistoryNames.Need(name, "branch");
+        return ActAsync(async history => await history.RenameLineAsync(line, wanted, cancellationToken).ConfigureAwait(false), cancellationToken);
+    }
+
+    /// <summary>Shows what making a branch the main branch would change, and the revision of the branch it is about.</summary>
+    /// <param name="line">The branch.</param>
     /// <param name="cancellationToken">Stops the read.</param>
     /// <returns>The preview.</returns>
-    public Task<PromotePreview> PreviewPromoteAsync(CancellationToken cancellationToken = default) => ReadWithAsync(
+    public Task<PromotePreview> PreviewPromoteAsync(string line, CancellationToken cancellationToken = default) => ReadWithAsync(
         async history =>
         {
             bool dirty = await history.IsDirtyAsync(cancellationToken).ConfigureAwait(false);
-            return new PromotePreview(history.LineOf("garage").Head, history.CurrentLine, dirty, history.PreviewPromote());
+            return new PromotePreview(line, history.LineOf(line).Head, history.CurrentLine, dirty, history.PreviewPromote(line))
+            {
+                OnlyOnStudio = [.. history.OnlyOnPromoted(line).Select(n => n.Message)],
+            };
         },
         null,
         cancellationToken);
 
-    /// <summary>Makes garage the main branch: the revision that was previewed, or nothing (AMP5244) when garage has a newer one.</summary>
+    /// <summary>Makes a branch the main branch: the revision that was previewed, or nothing (AMP5244) when the branch has a newer one.</summary>
+    /// <param name="line">The branch.</param>
     /// <param name="expectedHead">The revision the preview showed.</param>
     /// <param name="cancellationToken">Stops it.</param>
     /// <returns>The new revision of studio.</returns>
-    public Task<NodeInfo> PromoteAsync(string expectedHead, CancellationToken cancellationToken = default)
+    public Task<NodeInfo> PromoteAsync(string line, string expectedHead, CancellationToken cancellationToken = default)
     {
         ArgumentException.ThrowIfNullOrEmpty(expectedHead);   // a promote without the revision that was shown would skip the check
-        return ActAsync(async history => await history.PromoteAsync(expectedHead: expectedHead, cancellationToken: cancellationToken).ConfigureAwait(false), cancellationToken);
+        return ActAsync(async history => await history.PromoteAsync(line, expectedHead: expectedHead, cancellationToken: cancellationToken).ConfigureAwait(false), cancellationToken);
     }
+
+    /// <summary>Puts a branch away; <see cref="RestoreLineAsync"/> undoes it.</summary>
+    /// <param name="line">The branch.</param>
+    /// <param name="reason">Why.</param>
+    /// <param name="cancellationToken">Stops it.</param>
+    /// <returns>When it is dropped.</returns>
+    public Task DropLineAsync(string line, string reason, CancellationToken cancellationToken = default) => ActAsync(
+        async history =>
+        {
+            await history.DropLineAsync(line, reason, cancellationToken).ConfigureAwait(false);
+            return true;
+        },
+        cancellationToken);
 
     /// <summary>Brings a dropped branch back, with its content from the history archive when a clean-up moved it there.</summary>
     /// <param name="line">The branch.</param>

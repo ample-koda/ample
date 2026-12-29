@@ -1,3 +1,4 @@
+using System.IO;
 using Ample.Storage.BlackBox;
 
 namespace Ample.Serendipity.Tests;
@@ -35,6 +36,70 @@ public sealed class ReduxEntriesTests
         Assert.Equal(string.Empty, broken.Path);
         ReduxEntry unknown = ReduxEntry.From(Record(5, "studio.step.nonsense", "[]"));
         Assert.Null(unknown.StudioKind);
+    }
+
+    [Fact]
+    public void An_act_of_the_history_is_one_line_in_words()
+    {
+        static ReduxEntry Of(long seq, string kind, string phase, string payload, string? error = null) =>
+            ReduxEntry.From(new JournalRecord(seq, "prev", DateTimeOffset.UnixEpoch, "ui", kind, phase, "group", payload, null, error));
+        const string Kick = "{\"message\":\"Busier kick\",\"line\":\"garage\"}";
+        ReduxEntry start = Of(7, "history.checkpoint", "start", Kick), end = Of(8, "history.checkpoint", "ok", Kick);
+        Assert.Equal(("Checkpoint", "Busier kick"), (start.Kind, start.Description));
+        Assert.True(ReduxView.Wanted(start, ReduxFilter.All, null, null));   // the checkpoint names the record of its start
+        Assert.False(ReduxView.Wanted(end, ReduxFilter.All, "kick", null));
+        Assert.True(ReduxView.Wanted(end, ReduxFilter.All, "AR-8", null));
+        ReduxEntry failed = Of(9, "history.go", "failed", "{\"line\":\"mix\"}", "the disk is full");
+        Assert.Equal(("Go to branch", "mix · failed: the disk is full"), (failed.Kind, failed.Description));
+        Assert.True(ReduxView.Wanted(failed, ReduxFilter.All, null, null));
+        ReduxEntry tag = Of(10, "dangerous:history.tag.change", "tombstone", "{\"title\":\"Remove the tag 'v1'\",\"reason\":\"wrong\"}");
+        Assert.Equal(("Tag changed", "Remove the tag 'v1' (wrong)", true), (tag.Kind, tag.Description, tag.Repeats));
+        Assert.Equal(string.Empty, Of(11, "history.fork", "start", "{broken").Description);
+    }
+
+    [Fact]
+    public void Every_act_that_the_history_records_has_words_of_its_own()
+    {
+        string folder = Path.Combine(global::Ample.Testing.RepoRoot.Folder, "src", "Ample.Storage", "History");
+        string[] kinds = [.. Directory.GetFiles(folder, "*.cs").SelectMany(f => System.Text.RegularExpressions.Regex.Matches(File.ReadAllText(f), "\"(history\\.[a-z.]+)\""))
+            .Select(m => m.Groups[1].Value).Where(k => k != "history.db").Distinct()];
+        Assert.Contains("history.checkpoint", kinds);
+        Assert.All(kinds, k => Assert.NotEqual(k, ReduxEntry.From(Record(1, k, "{}")).Kind));
+        ReduxEntry restored = ReduxEntry.From(Record(2, "history.restore", "{\"node\":\"node:0123456789\"}"));
+        Assert.Equal(("Checkpoint restored", "01234567"), (restored.Kind, restored.Description));
+    }
+
+    [Fact]
+    public void Writing_a_file_is_one_line_with_its_name()
+    {
+        static ReduxEntry Of(long seq, string phase, string? error = null) =>
+            ReduxEntry.From(new JournalRecord(seq, "prev", DateTimeOffset.UnixEpoch, "ui", "file.write", phase, "group", "{\"path\":\"song.amplet\",\"length\":3}", null, error));
+        ReduxEntry start = Of(1, "start");
+        Assert.Equal(("File written", "song.amplet", string.Empty), (start.Kind, start.Path, start.Description));
+        Assert.True(ReduxView.Wanted(start, ReduxFilter.All, null, null));
+        Assert.False(ReduxView.Wanted(Of(2, "ok"), ReduxFilter.All, null, null));
+        Assert.True(ReduxView.Wanted(Of(2, "ok"), ReduxFilter.All, "AR-2", null));
+        ReduxEntry failed = Of(3, "failed", "the disk is full");
+        Assert.Equal("failed: the disk is full", failed.Description);
+        Assert.True(ReduxView.Wanted(failed, ReduxFilter.All, null, null));
+    }
+
+    [Fact]
+    public void Every_command_on_the_files_of_a_project_is_one_line_in_words()
+    {
+        string folder = Path.Combine(global::Ample.Testing.RepoRoot.Folder, "src", "Ample.Storage", "BlackBox");
+        string[] kinds = [.. Directory.GetFiles(folder, "*.cs").SelectMany(f => File.ReadLines(f)).Where(l => l.Contains("string Kind => ", StringComparison.Ordinal))
+            .SelectMany(l => System.Text.RegularExpressions.Regex.Matches(l, "\"([a-z]+\\.[a-z.]+)\"")).Select(m => m.Groups[1].Value).Distinct()];
+        Assert.Contains("file.delete", kinds);
+        Assert.Contains("folder.move", kinds);
+        static ReduxEntry Of(string kind, string phase, string payload = "{\"path\":\"idea.txt\"}") =>
+            ReduxEntry.From(new JournalRecord(1, "prev", DateTimeOffset.UnixEpoch, "ui", kind, phase, "group", payload, null, null));
+        Assert.All(kinds, k => Assert.NotEqual(k, Of(k, "start").Kind));
+        Assert.All(kinds, k => Assert.True(Of(k, "ok").Repeats, k));
+        ReduxEntry deleted = Of("file.delete", "start");
+        Assert.Equal(("File deleted", "idea.txt", string.Empty, false), (deleted.Kind, deleted.Path, deleted.Description, deleted.Repeats));
+        ReduxEntry moved = Of("file.move", "start", "{\"source\":\"a.txt\",\"destination\":\"b/a.txt\",\"directory\":false}");
+        Assert.Equal(("File moved", "b/a.txt", "from a.txt"), (moved.Kind, moved.Path, moved.Description));
     }
 
     [Theory]

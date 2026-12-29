@@ -1667,7 +1667,7 @@ export async function apply() {
     draftApplied(SE.text);
     SE.orig = SE.text;
     SE.syncedText = SE.text;
-    toast(errCount() ? `Applied to the working copy with ${errCount()} error(s): the blocks with errors are marked red.` : 'Applied to the working copy (not saved: Save makes a revision).');
+    toast(errCount() ? `Applied to the working copy with ${errCount()} error(s): the blocks with errors are marked red.` : 'Applied to the working copy (not saved: Save makes a checkpoint).');
   } else {
     try { if (!(await applyFile(ta))) return false; } catch (e) { toast(e.message); return false; }
   }

@@ -38,7 +38,7 @@ public sealed class BranchesView : DockPanel
         SetResourceReference(BackgroundProperty, "Panel");
         AutomationProperties.SetName(this, "Branches");
         AutomationProperties.SetName(dropped, "Show dropped");
-        Grid box = NeonParts.SearchBox("Search branches and revisions...", "Search branches", typed =>
+        Grid box = NeonParts.SearchBox("Search branches and checkpoints...", "Search branches", typed =>
         {
             query = typed;
             Paint(rebuild: false);
@@ -192,8 +192,9 @@ public sealed class BranchesView : DockPanel
         StackPanel dots = new() { Orientation = Orientation.Horizontal, Height = 16 };
         foreach (OutlineNode node in box.Dots) dots.Children.Add(Dot(node));
         StackPanel acts = new() { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 4, 0, 0) };
-        Button go = NeonParts.Small("Go", "Go to " + line.Name, line.Archived ? "Bring this branch back first" : "Go to the tip of this branch");
-        go.IsEnabled = !line.Archived;
+        Button go = NeonParts.Small("Go", "Go to " + line.Name, line.Archived ? "Bring this branch back first" : here ? "You are on this branch" : "Go to the newest checkpoint of this branch");
+        go.IsEnabled = !line.Archived && !here;
+        ToolTipService.SetShowOnDisabled(go, true);
         go.Click += (_, _) => host.Act(a => a.GoToLineAsync(line.Name));
         Button look = NeonParts.Small("Look only", "Look only at " + line.Name, "Look at the tip of this branch without changing anything");
         look.Click += (_, _) => host.LookOnly(line.Head);
@@ -208,7 +209,8 @@ public sealed class BranchesView : DockPanel
         }
         else if (line.Name != "studio" && drops)
         {
-            Button drop = NeonParts.Small("Drop...", "Drop " + line.Name, "Put this branch away; its revisions stay and it can be brought back");
+            Button drop = NeonParts.Small("Drop", "Drop " + line.Name, "Put this branch away; its checkpoints stay and it can be brought back");
+            drop.IsEnabled = !here;
             drop.Click += (_, _) => host.Act(a => a.DropLineAsync(line.Name));
             acts.Children.Add(drop);
         }

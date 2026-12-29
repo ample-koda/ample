@@ -30,6 +30,7 @@ internal static class SideTabs
             dock.Dispatcher.BeginInvoke(() =>
             {
                 asked = false;
+                dock.UpdateLayout();   // the panes of a layout that was just loaded are not drawn before this, and nothing asks again
                 Apply(dock, look);
             }, DispatcherPriority.Loaded);
         }
@@ -83,7 +84,12 @@ internal static class SideTabs
             if (StudioMaterials.On)
             {
                 // AMPLE Metal has the names of the panels under them, at the left and at the right as in the middle
-                if (!ReferenceEquals(pane.ItemContainerStyle, look["UnderTab"])) pane.ItemContainerStyle = (Style)look["UnderTab"];
+                if (!ReferenceEquals(pane.ItemContainerStyle, look["UnderTab"]))
+                {
+                    pane.ItemContainerStyle = (Style)look["UnderTab"];
+                    pane.Template = (ControlTemplate)look["UnderTabsPane"];
+                    pane.ApplyTemplate();   // the strip gets its metal below
+                }
                 if (Inside<AnchorablePaneTabPanel>(pane) is { } names) names.Background = StudioMaterials.TabStrip;
                 continue;
             }
@@ -178,6 +184,44 @@ internal sealed class SideTabPanel : AnchorablePaneTabPanel
             if (top > 0 && top + length > height + 0.5) (left, top) = (left + width, 0);
             yield return (tab, new Rect(left, top, width, length));
             top += length;
+        }
+    }
+}
+
+/// <summary>
+/// The names under a pane of AMPLE Metal, next to each other. What does not fit in the width goes to a next row, so a name is never cut off; only one that is wider than the
+/// whole pane is. It is the tab panel of the docking library, which turns a tab that is dragged out into a window of its own.
+/// </summary>
+internal sealed class UnderTabPanel : AnchorablePaneTabPanel
+{
+    /// <inheritdoc/>
+    protected override Size MeasureOverride(Size availableSize)
+    {
+        foreach (UIElement tab in InternalChildren) tab.Measure(new Size(availableSize.Width, double.PositiveInfinity));
+        Rect all = default;
+        foreach ((UIElement _, Rect place) in Places(availableSize.Width)) all.Union(place);
+        return all.Size;
+    }
+
+    /// <inheritdoc/>
+    protected override Size ArrangeOverride(Size finalSize)
+    {
+        foreach ((UIElement tab, Rect place) in Places(finalSize.Width)) tab.Arrange(place);
+        return finalSize;
+    }
+
+    private IEnumerable<(UIElement Tab, Rect Place)> Places(double width)
+    {
+        double left = 0;
+        double top = 0;
+        double row = 0;
+        foreach (UIElement tab in InternalChildren.OfType<UIElement>().Where(t => t.Visibility != Visibility.Collapsed))
+        {
+            Size size = tab.DesiredSize;
+            if (left > 0 && left + size.Width > width + 0.5) (left, top, row) = (0, top + row, 0);
+            yield return (tab, new Rect(left, top, size.Width, size.Height));
+            left += size.Width;
+            row = Math.Max(row, size.Height);
         }
     }
 }

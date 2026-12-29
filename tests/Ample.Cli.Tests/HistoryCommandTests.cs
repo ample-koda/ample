@@ -24,7 +24,7 @@ public sealed class HistoryCommandTests : IDisposable
 
         (int code, string text) = Run("fork", "idea", "--project", p);
         Assert.Equal(0, code);
-        Assert.Contains("Line idea created", text, StringComparison.Ordinal);
+        Assert.Contains("Branch idea created", text, StringComparison.Ordinal);
 
         File.WriteAllText(Path.Combine(p, "song.amplet"), "v2");
         (code, text) = Run("go", "studio", "--project", p);
@@ -37,6 +37,11 @@ public sealed class HistoryCommandTests : IDisposable
         (code, text) = Run("promote", "--project", p);
         Assert.Equal(0, code);
         Assert.Contains("1 change(s)", text, StringComparison.Ordinal);
+        Assert.DoesNotContain("only on studio", text, StringComparison.Ordinal);
+        File.WriteAllText(Path.Combine(p, "song.amplet"), "v3");
+        text = Run("promote", "--project", p).Output;
+        Assert.Contains("only on studio: changes that are not in a checkpoint yet", text, StringComparison.Ordinal);
+        File.WriteAllText(Path.Combine(p, "song.amplet"), "v1");
         Assert.Contains("Promoted", Run("promote", "--yes", "--project", p).Output, StringComparison.Ordinal);
 
         Assert.Equal(0, Run("tag", "v1", "--reason", "release", "--project", p).Code);

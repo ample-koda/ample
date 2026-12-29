@@ -54,7 +54,7 @@ public sealed class ProjectHistoryTests : IDisposable
             Assert.True(again.Dirty);
             Assert.Equal("one", (await history.PeekAsync("studio"))["song.amplet"]);
             Assert.Empty(await history.DiffAsync("studio", "garage"));
-            Assert.Equal(first.Nodes[0].NodeId, (await history.PreviewPromoteAsync()).Head);
+            Assert.Equal(first.Nodes[0].NodeId, (await history.PreviewPromoteAsync("garage")).Head);
             await Assert.ThrowsAnyAsync<Exception>(() => history.CheckpointAsync("not now"));
         }
 
@@ -110,20 +110,44 @@ public sealed class ProjectHistoryTests : IDisposable
         await history.ReadHistoryAsync();
         Write("song.amplet", "two");
         await history.CheckpointAsync("second");
-        PromotePreview shown = await history.PreviewPromoteAsync();
+        PromotePreview shown = await history.PreviewPromoteAsync("garage");
         Assert.Equal("garage", shown.Current);
         Assert.Equal("song.amplet", Assert.Single(shown.Changes).Path);
         Write("song.amplet", "three");
         await history.CheckpointAsync("third");   // garage moved on after the preview
 
-        AmpleException refused = await Assert.ThrowsAsync<AmpleException>(() => history.PromoteAsync(shown.Head));
+        AmpleException refused = await Assert.ThrowsAsync<AmpleException>(() => history.PromoteAsync("garage", shown.Head));
         Assert.Equal("AMP5244", refused.DiagnosticCode);
         Assert.Equal("one", (await history.PeekAsync("studio"))["song.amplet"]);
-        await Assert.ThrowsAnyAsync<ArgumentException>(() => history.PromoteAsync(string.Empty));
+        await Assert.ThrowsAnyAsync<ArgumentException>(() => history.PromoteAsync("garage", string.Empty));
 
-        await history.PromoteAsync((await history.PreviewPromoteAsync()).Head);
+        await history.PromoteAsync("garage", (await history.PreviewPromoteAsync("garage")).Head);
         Assert.Equal("three", (await history.PeekAsync("studio"))["song.amplet"]);
-        Assert.Empty((await history.PreviewPromoteAsync()).Changes);
+        Assert.Empty((await history.PreviewPromoteAsync("garage")).Changes);
+    }
+
+    [Fact]
+    public async Task Another_branch_than_garage_becomes_the_main_branch()
+    {
+        await MakeAsync();
+        await history.ReadHistoryAsync();
+        await history.ForkAsync("idea", null);
+        await history.GoAsync("idea");
+        Write("song.amplet", "idea");
+        await history.CheckpointAsync("an idea");
+        PromotePreview shown = await history.PreviewPromoteAsync("idea");
+        Assert.Equal(("idea", "idea", "song.amplet"), (shown.Branch, shown.Current, Assert.Single(shown.Changes).Path));
+        await history.PromoteAsync("idea", shown.Head);
+        Assert.Equal("idea", (await history.PeekAsync("studio"))["song.amplet"]);
+        Assert.Equal("one", (await history.PeekAsync("garage"))["song.amplet"]);
+        // what the new main branch got from idea is now what garage does not have
+        Assert.Equal(["Made idea the main branch"], (await history.PreviewPromoteAsync("garage")).OnlyOnStudio);
+    }
+
+    [Fact]
+    public async Task The_first_checkpoint_is_never_of_some_files_only()
+    {
+        Assert.Equal("AMP5243", (await Assert.ThrowsAsync<AmpleException>(() => history.CheckpointAsync("half", ["song.amplet"]))).DiagnosticCode);
     }
 
     [Fact]

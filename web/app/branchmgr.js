@@ -5,7 +5,7 @@ import { $, activatable, el, showMenu, toast } from './ui.js';
 import { api } from './api.js';
 import { S, enterPeek, loadHistory } from './store.js';
 import { registerView } from './views.js';
-import { goToNode, goToLine, dropLine, forkFrom, compareDialog, tagNode } from './history.js';
+import { goToNode, goToLine, dropLine, promote, forkFrom, compareDialog, tagNode } from './history.js';
 import { branchTree, foldable } from './history-layout.js';
 import { histModel, shortId } from './history-model.js';
 
@@ -22,7 +22,7 @@ export function renderBranchManager() {
   if (!B.focus || !m.lines.some((l) => l.name === B.focus)) B.focus = m.h.current;
   root.innerHTML = '';
   const bar = el('div', { className: 'bmbar' });
-  const q = el('input', { id: 'bm-search', placeholder: 'Search branches and revisions...', value: B.q, style: 'width:240px' });
+  const q = el('input', { id: 'bm-search', placeholder: 'Search branches and checkpoints...', value: B.q, style: 'width:240px' });
   q.oninput = () => { B.q = q.value; renderBranchManager(); const i = $('#bm-search'); if (i) { i.focus(); i.setSelectionRange(B.q.length, B.q.length); } };
   const arch = Object.assign(el('input', { type: 'checkbox', checked: B.archived, style: 'width:auto', id: 'bm-archived' }), { onchange: (e) => { B.archived = e.target.checked; renderBranchManager(); } });
   const foldAll = () => { foldable(m, B.archived).forEach((name) => B.folded.add(name)); renderBranchManager(); };
@@ -105,6 +105,7 @@ export function renderBranchManager() {
         '-',
         { label: 'New branch from tip…', fn: () => forkFrom(l.head, false) },
         { label: 'Tag tip…', fn: () => tagNode(l.head) },
+        ...(!l.archived && l.name !== 'studio' ? [{ label: 'Make this the main branch…', fn: () => promote(l.name) }] : []),
         ...(p.hasChildren ? [{ label: shut ? 'Unfold children' : 'Fold children', fn: turn }] : []),
         ...(l.archived ? [{ label: 'Bring back', fn: () => bringBack(l.name) }] : l.name !== 'studio' ? [{ label: 'Drop…', danger: true, fn: () => dropLine(l.name) }] : []),
       ], { plan: 'plain' });

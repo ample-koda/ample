@@ -48,7 +48,7 @@ public sealed class HistoryActsWindowTests
     public void Go_here_on_an_older_revision_makes_a_branch_with_the_name_that_was_typed_and_leaves_look_only() => Check(rig =>
     {
         string first = Now(rig).Tags.Single(t => t.Name == "first").NodeId;
-        Do(rig.Session.PromoteAsync(Now(rig).Lines.Single(l => l.Name == "garage").Head));   // no branch ends at the first revision any more
+        Do(rig.Session.PromoteAsync("garage", Now(rig).Lines.Single(l => l.Name == "garage").Head));   // no branch ends at the first revision any more
         Do(rig.Window.EnterLookOnlyAsync("tag:first"));
         rig.Expect("Create a branch", window =>
         {
@@ -84,6 +84,49 @@ public sealed class HistoryActsWindowTests
     });
 
     [Fact]
+    public void Another_branch_than_garage_is_made_the_main_branch_while_studio_is_open() => Check(rig =>
+    {
+        Do(rig.Window.HistoryActs.GoToLineAsync("studio"));
+        Assert.Equal(One, rig.Song.Text);
+        Do(rig.Session.ForkAsync("idea", "garage"));
+        rig.Expect("Make a branch the main branch", window =>
+        {
+            ListBox names = Named<ListBox>(window, "Make a branch the main branch");
+            Assert.Equal(["garage", "idea"], names.Items.OfType<ListBoxItem>().Select(i => (string)i.Tag));
+            names.SelectedIndex = 1;
+            Invoke(Named<Button>(window, "Go on"));
+        });
+        rig.Expect("Make idea the main branch", window => Invoke(Named<Button>(window, "Make idea the main branch")));
+        Do(rig.Window.HistoryActs.PromoteAsync());
+        Assert.Contains("studio is now what idea was.", rig.Window.Status.Text);
+        Assert.Equal(Two, rig.Song.Text);
+        Assert.Equal(Two, System.IO.File.ReadAllText(rig.File("song.amplet")));
+    });
+
+    [Fact]
+    public void An_older_checkpoint_comes_back_as_a_new_one_and_what_was_on_the_disk_is_kept() => Check(rig =>
+    {
+        rig.Song.RestoreText(Edited, "typed");
+        Do(rig.Song.SaveAsync());
+        string first = Now(rig).Nodes.Single(n => n.Message == "first snapshot").NodeId;
+        rig.Expect("Restore a checkpoint", window =>
+        {
+            Assert.Contains(All<TextBlock>(window), t => t.Text.Contains("as a new checkpoint on garage", StringComparison.Ordinal));
+            Picture(window, "restore-checkpoint");
+            Invoke(All<Button>(window).Single(b => b.Content as string == "Restore the checkpoint"));
+        });
+        Do(rig.Window.HistoryActs.RestoreRevisionAsync(first));
+        Assert.Equal(One, rig.Song.Text);
+        Assert.False(rig.Song.Dirty);
+        HistorySnapshot now = Now(rig);
+        Assert.Equal("garage", now.Current);
+        Assert.Equal(["auto", "checkpoint"], now.Nodes.TakeLast(2).Select(n => n.Kind));
+        Assert.Equal(Edited, Do(rig.Session.PeekAsync(now.Nodes[^2].NodeId))["song.amplet"]);
+        rig.Song.Undo();
+        Assert.Equal(Edited, rig.Song.Text);
+    });
+
+    [Fact]
     public void Making_garage_the_main_branch_shows_the_changes_first() => Check(rig =>
     {
         rig.Expect("Make garage the main branch", window => Invoke(Named<Button>(window, "Cancel")));
@@ -91,7 +134,7 @@ public sealed class HistoryActsWindowTests
         Assert.DoesNotContain(Now(rig).Nodes, n => n.Kind == "promote");
         rig.Expect("Make garage the main branch", window =>
         {
-            Assert.Contains("• song.amplet: changed", All<TextBlock>(window).Select(t => t.Text));
+            Assert.Contains("song.amplet", All<TextBlock>(window).Select(t => t.Text));
             Invoke(Named<Button>(window, "Make garage the main branch"));
         });
         Do(rig.Window.HistoryActs.PromoteAsync());
@@ -100,17 +143,14 @@ public sealed class HistoryActsWindowTests
     });
 
     [Fact]
-    public void Dropping_a_branch_and_moving_and_removing_a_tag_go_through_the_one_dialog() => Check(rig =>
+    public void Dropping_a_branch_has_an_undo_and_moving_or_removing_a_tag_goes_through_the_dialog() => Check(rig =>
     {
         Do(rig.Session.ForkAsync("idea", null));
-        rig.Expect("Drop the line 'idea'", window => Invoke(Named<Button>(window, "Cancel")));
-        Do(rig.Window.HistoryActs.DropLineAsync("idea"));
-        Assert.False(Now(rig).Lines.Single(l => l.Name == "idea").Archived);
-        rig.Expect("Drop the line 'idea'", Accept);
-        Do(rig.Window.HistoryActs.DropLineAsync("idea"));
+        Do(rig.Window.HistoryActs.DropLineAsync("idea"));   // no dialog: nothing is lost, and the notice has the way back
         Assert.True(Now(rig).Lines.Single(l => l.Name == "idea").Archived);
-        Do(rig.Window.HistoryActs.BringBackAsync("idea"));
-        Assert.False(Now(rig).Lines.Single(l => l.Name == "idea").Archived);
+        Assert.Equal(Visibility.Visible, rig.Window.HistoryNotice.Visibility);
+        Invoke(All<Button>(rig.Window.HistoryNotice).Single(b => b.Content as string == "Undo"));
+        WpfThread.PumpUntil(() => !Now(rig).Lines.Single(l => l.Name == "idea").Archived, 0);
 
         string tip = Now(rig).Lines.Single(l => l.Name == "garage").Head;
         rig.Expect("Move a tag", window =>
@@ -118,13 +158,20 @@ public sealed class HistoryActsWindowTests
             All<ListBox>(window).Single().SelectedIndex = 0;
             Invoke(Named<Button>(window, "Go on"));
         });
-        rig.Expect("Move the tag 'first'", Accept);
+        rig.Expect("Move the tag 'first'", window =>
+        {
+            Picture(window, "danger-move-tag");
+            string[] shown = [.. All<TextBlock>(window).Select(t => t.Text)];
+            Assert.Contains(shown, t => t.StartsWith("On now: first snapshot (", StringComparison.Ordinal));
+            Assert.Contains(shown, t => t.StartsWith("Goes to: second (", StringComparison.Ordinal));
+            Accept(window);
+        });
         Do(rig.Window.HistoryActs.MoveTagAsync("first"));
         Assert.Equal(tip, Now(rig).Tags.Single(t => t.Name == "first").NodeId);
         rig.Expect("Remove the tag 'first'", Accept);
         Do(rig.Window.HistoryActs.RemoveTagAsync("first"));
         Assert.Empty(Now(rig).Tags);
-        Assert.Contains("The revision stays.", rig.Window.Status.Text);
+        Assert.Contains("The checkpoint stays.", rig.Window.Status.Text);
     });
 
     [Fact]
@@ -135,10 +182,14 @@ public sealed class HistoryActsWindowTests
         WriteAsAnotherProgram(rig.File("song.amplet"), Edited);
         Do(rig.Session.CheckpointAsync("a dead end"));
         Do(rig.Session.GoAsync("garage"));
-        rig.Expect("Drop the line 'idea'", Accept);
         Do(rig.Window.HistoryActs.DropLineAsync("idea"));
         string dead = Now(rig).Nodes.Single(n => n.Message == "a dead end").NodeId;
-        rig.Expect("Clean up", Accept);
+        rig.Expect("Clean up", window =>
+        {
+            Picture(window, "danger-clean-up");
+            Assert.Contains(All<TextBlock>(window), t => t.Text.StartsWith("Dropped, archived first in .ample/history-archive: idea (", StringComparison.Ordinal));
+            Accept(window);
+        });
         Do(rig.Window.HistoryActs.CleanupAsync());
         Assert.True(Now(rig).Nodes.All(n => n.NodeId != dead || n.Reclaimed));
         Assert.Equal((Two, Two), (File.ReadAllText(rig.File("song.amplet")), rig.Song.Text));

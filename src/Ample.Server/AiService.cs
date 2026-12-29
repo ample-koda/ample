@@ -5653,115 +5653,8 @@ Answer in English, whatever language the question is in, unless the user asks fo
         return output;
     }
 
-    internal static void StageProject(
-        string source, string stage, Dictionary<string, string> proposed, HashSet<string>? removed = null)
-    {
-        StageBudget budget = new();
-        // the folders of the stage are links into the project (LinkDirectory): the engine may follow them into it, and only for this stage (finding 64)
-        Ample.Audio.Engine.EngineFiles.AllowLinks(stage, source);
-        HashSet<string> dirs = new(StringComparer.OrdinalIgnoreCase) { string.Empty };
-
-        // the folder of a file that the proposal deletes is a real folder of the stage (never a link to the project),
-        // and the file is left out of it
-        foreach (string rel in proposed.Keys.Concat(removed ?? new HashSet<string>()))
-        {
-            for (string d = Path.GetDirectoryName(rel)?.Replace('\\', '/') ?? string.Empty; d.Length > 0; d = Path.GetDirectoryName(d)?.Replace('\\', '/') ?? string.Empty)
-            {
-                dirs.Add(d);
-            }
-        }
-
-        void Walk(string relDir)
-        {
-            string full = relDir.Length == 0 ? source : Path.Combine(source, relDir.Replace('/', Path.DirectorySeparatorChar));
-            foreach (string entry in Directory.EnumerateFileSystemEntries(full))
-            {
-                string name = Path.GetFileName(entry);
-                string rel = relDir.Length == 0 ? name : relDir + "/" + name;
-                if (relDir.Length == 0 && (name is ProjectLayout.AmpleFolder or "out" or "exports" or ".git"))
-                {
-                    continue;
-                }
-
-                string target = Path.Combine(stage, rel.Replace('/', Path.DirectorySeparatorChar));
-                if (Directory.Exists(entry))
-                {
-                    if (dirs.Contains(rel))
-                    {
-                        Directory.CreateDirectory(target);
-                        Walk(rel);
-                    }
-                    else
-                    {
-                        LinkDirectory(target, entry, budget);
-                    }
-                }
-                else if (!proposed.ContainsKey(rel) && removed?.Contains(rel) != true)
-                {
-                    File.Copy(entry, target, true);
-                }
-            }
-        }
-
-        Walk(string.Empty);
-        foreach ((string rel, string text) in proposed)
-        {
-            string target = Path.Combine(stage, rel.Replace('/', Path.DirectorySeparatorChar));
-            Directory.CreateDirectory(Path.GetDirectoryName(target)!);
-            File.WriteAllText(target, text, new UTF8Encoding(false));
-        }
-    }
-
-    private sealed class StageException(string message) : Exception(message);
-
-    /// <summary>How much may be copied when a folder cannot be linked.</summary>
-    private sealed class StageBudget
-    {
-        public long Left { get; set; } = 500L * 1024 * 1024;
-    }
-
-    /// <summary>
-    /// Makes a folder of the staged project show the files of the project without copying them, in the best way this machine allows: an NTFS junction (no rights needed), else a symbolic link,
-    /// else a real copy when the folder is small enough. When none of them is possible the build check says so (it is skipped, never wrong).
-    /// </summary>
-    private static void LinkDirectory(string link, string target, StageBudget budget)
-    {
-        if (Junction.TryCreate(link, target))
-        {
-            return;
-        }
-
-        try
-        {
-            Directory.CreateSymbolicLink(link, target);
-            if (Directory.Exists(link))
-            {
-                return;
-            }
-        }
-        catch (Exception ex) when (ex is UnauthorizedAccessException or IOException or PlatformNotSupportedException)
-        {
-            // try the next way
-        }
-
-        long size = Ample.Audio.IO.LinkWalk.Files(target).Sum(x => new FileInfo(x).Length);
-        if (size > budget.Left)
-        {
-            throw new StageException($"The folder {Path.GetFileName(target)} could not be linked and is too big to copy ({size / 1_000_000} MB).");
-        }
-
-        budget.Left -= size;
-        foreach (string dir in Ample.Audio.IO.LinkWalk.Folders(target))
-        {
-            Directory.CreateDirectory(Path.Combine(link, Path.GetRelativePath(target, dir)));
-        }
-
-        Directory.CreateDirectory(link);
-        foreach (string file in Ample.Audio.IO.LinkWalk.Files(target))
-        {
-            File.Copy(file, Path.Combine(link, Path.GetRelativePath(target, file)), true);
-        }
-    }
+    internal static void StageProject(string source, string stage, Dictionary<string, string> proposed, HashSet<string>? removed = null) =>
+        ProjectStage.Make(source, stage, proposed, removed);
 
     private string PrivateFolder => Path.Combine(s.Root, ProjectLayout.AmpleFolder);
 
@@ -5782,11 +5675,7 @@ Answer in English, whatever language the question is in, unless the user asks fo
     }
 
     // removes the links into the project first, never what they lead to; what comes from a saved task goes through DeleteWork
-    internal static void DeleteStage(string root)
-    {
-        Ample.Audio.Engine.EngineFiles.ForgetLinks(root);
-        Ample.Audio.IO.LinkWalk.DeleteTree(root);
-    }
+    internal static void DeleteStage(string root) => ProjectStage.Delete(root);
 
     // ---- accept, reject, rebase, undo ----
 

@@ -96,7 +96,7 @@ public sealed partial class CodeEditor : ContentControl
         editor.SetValue(FoldingMargin.SelectedFoldingMarkerBackgroundBrushProperty, BackgroundBrush);
 
         // Line numbers first, then the folding margin (FoldingManager.Install appends it).
-        area.LeftMargins.Insert(0, new VsLineNumberMargin(area));
+        area.LeftMargins.Insert(0, new VsLineNumberMargin(area, NumberOf));
 
         view.LineTransformers.Add(new AmpleColorizer(commentStates, () => Language));
         diagnosticRenderer = new DiagnosticRenderer(editor.Document);
@@ -290,11 +290,6 @@ public sealed partial class CodeEditor : ContentControl
     /// <summary>Gets the text editor inside (for the few things the wrapper does not give).</summary>
     public TextEditor Editor => editor;
 
-    private DiffLineBands? diffBands;
-    private DiffGutter? diffGutter;
-
-    /// <summary>Marks lines of a comparison: a coloured band behind the line and a mark in a narrow margin (the first call adds them).</summary>
-    /// <param name="marks">The kind of each marked line, by 1-based line number.</param>
     /// <summary>Where the selected text starts, as a small box in the coordinates of this control (null without a selection or when it is scrolled away): the end of a line of Koda.</summary>
     public Rect? SelectionRect()
     {
@@ -308,23 +303,6 @@ public sealed partial class CodeEditor : ContentControl
         Point a = view.TranslatePoint(top, this);
         Point b = view.TranslatePoint(new Point(top.X + 60, bottom.Y), this);
         return new Rect(a, b);
-    }
-
-    public void SetLineMarks(IReadOnlyDictionary<int, DiffKind> marks)
-    {
-        ArgumentNullException.ThrowIfNull(marks);
-        if (diffBands is null || diffGutter is null)
-        {
-            diffBands = new DiffLineBands();
-            diffGutter = new DiffGutter();
-            editor.TextArea.TextView.BackgroundRenderers.Add(diffBands);
-            editor.TextArea.LeftMargins.Insert(0, diffGutter);
-        }
-
-        diffBands.Marks = marks;
-        diffGutter.Marks = marks;
-        editor.TextArea.TextView.InvalidateLayer(KnownLayer.Background);
-        diffGutter.InvalidateVisual();
     }
 
     /// <summary>Applies the editor settings of the person (font size, word wrap).</summary>
@@ -474,7 +452,8 @@ public sealed partial class CodeEditor : ContentControl
 
     private void UpdateFoldings()
     {
-        foldingManager.UpdateFoldings(BraceFolding.Create(editor.Document), -1);
+        // in a comparison nothing is hidden, and both sides keep the same height
+        foldingManager.UpdateFoldings(comparison is null ? BraceFolding.Create(editor.Document) : [], -1);
     }
 
     private void OnMouseHover(object sender, MouseEventArgs e)
@@ -842,11 +821,13 @@ public sealed partial class CodeEditor : ContentControl
         private const double RightPad = 6;
 
         private readonly TextArea area;
+        private readonly Func<int, int> numberOf;
         private int measuredDigits;
 
-        public VsLineNumberMargin(TextArea area)
+        public VsLineNumberMargin(TextArea area, Func<int, int> numberOf)
         {
             this.area = area;
+            this.numberOf = numberOf;
             area.Caret.PositionChanged += (_, _) => InvalidateVisual();
         }
 
@@ -876,8 +857,9 @@ public sealed partial class CodeEditor : ContentControl
             double right = RenderSize.Width - RightPad;
             foreach (VisualLine line in view.VisualLines)
             {
-                int number = line.FirstDocumentLine.LineNumber;
-                FormattedText text = Format(number.ToString(CultureInfo.InvariantCulture), number == caretLine ? CurrentNumberBrush : NumberBrush);
+                int place = line.FirstDocumentLine.LineNumber, number = numberOf(place);
+                if (number == 0) continue;   // a gap in a comparison
+                FormattedText text = Format(number.ToString(CultureInfo.InvariantCulture), place == caretLine ? CurrentNumberBrush : NumberBrush);
                 double y = line.GetTextLineVisualYPosition(line.TextLines[0], VisualYPosition.TextTop) - view.VerticalOffset;
                 drawingContext.DrawText(text, new Point(right - text.Width, y));
             }

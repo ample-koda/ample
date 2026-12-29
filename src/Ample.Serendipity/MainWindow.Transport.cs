@@ -31,7 +31,8 @@ public partial class MainWindow
         PatSong.PatternStepped += by => ActiveSong?.StepPattern(by);
         Tempo.TempoCommitted += tempo =>
         {
-            if (ActiveSong is { } song && !song.SetSongTempo(TempoTyping.Text(tempo))) ShowTempoOf(song);   // refused: the old number comes back
+            if (RefusedInLook("Tempo")) ShowTempoOf(ActiveSong);
+            else if (ActiveSong is { } song && !song.SetSongTempo(TempoTyping.Text(tempo))) ShowTempoOf(song);   // refused: the old number comes back
         };
         Tempo.Refused += text => Say(text);
         Tempo.AskedFor += what =>
@@ -239,8 +240,9 @@ public partial class MainWindow
     private void ShowTempoOf(SongDocument? song)
     {
         ProjectInfo? project = song?.Parsed?.Project;
-        string? why = song is null || project is null ? "Open a song with a composition line to change its tempo." : LookOnly || song.IsReadOnly
-            ? "This version is read-only: its tempo cannot be changed." : null;
+        // read-only goes first: an older checkpoint can be shown before its song is read
+        string? why = LookOnly || song?.IsReadOnly == true ? "This version is read-only: its tempo cannot be changed."
+            : project is null ? "Open a song with a composition line to change its tempo." : null;
         // song-clock-ok: the box shows and changes the tempo of the composition line, and says when the song has more
         Tempo.Show(project?.Tempo ?? 120, project?.Timeline?.Entries.Any(e => !e.IsMeter) == true, why);
         ShowSongFacts(song);

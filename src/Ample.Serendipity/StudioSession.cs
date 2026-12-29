@@ -742,65 +742,76 @@ public sealed partial class StudioSession : IDisposable, IFuseProject
             await SaveFileAsync(song, text, cancellationToken).ConfigureAwait(false);
             using Ample.Engine.Modules.ModuleService modules = Modules();
             AmpleDocument doc = modules.ParseExpanded(text, Spec);
-            Diagnostic? error = doc.Diagnostics.FirstOrDefault(d => d.Severity == Severity.Error);
-            run?.Problems(doc.Diagnostics.Where(d => d.Severity == Severity.Warning).Concat(FloatLint.Check(doc, Spec)));   // AMP1153
-            if (error is not null)
-            {
-                run?.Problems(doc.Diagnostics.Where(d => d.Severity == Severity.Error));
-                run?.Fail("Not built: the song has errors.");
-                return new BuildOutcome(null, $"Not built: {error.Code} line {error.Line}: {error.Message}", Observations: doc.Observations);
-            }
-
-            Guid projectId = await ProjectIdForBuildAsync(cancellationToken).ConfigureAwait(false);
-            Takebank bank = Takebank.Open(Fs, Clock, ProjectRoot);
-            BuildReport report = await BuildWithControl(projectId, bank)   // I8: seeds and selected takes count
-                .BuildAsync(
-                    doc,
-                    new BuildOptions(
-                        "bake",
-                        null,
-                        null,
-                        Progress: (block, status) =>
-                        {
-                            if (!block.Contains('/', StringComparison.Ordinal)) states?.Finish(block, status);   // a block of an imported song has no card
-                            run?.Finish(block, status);
-                        },
-                        Detail: progress =>
-                        {
-                            if (!progress.Block.Contains('/', StringComparison.Ordinal)) states?.Report(progress.Block, progress.State, progress.Fraction);
-                            run?.Report(progress.Block, progress.State, progress.Fraction);
-                        })
-                    { ReportImports = run is not null, Store = TakeStore.PlainForNow },   // packed after the build (KeepUnderLimitAsync)
-                    cancellationToken).ConfigureAwait(false);
-            lock (toPack)
-            {
-                toPack.UnionWith(report.Blocks.Where(b => b.Status == "rendered" && b.TakeId is not null).Select(b => b.TakeId!));
-            }
-
-            PoolWarning(run);
-            run?.End(report);
-            states?.End([.. report.Blocks.Select(b => (b.Block, b.Status, b.Message))]);
-            string[] failed = [.. report.Blocks.Where(b => b.Status is "failed").Select(b => b.Block)];
-            if (report.MasterTakeId is null)
-            {
-                return new BuildOutcome(null, failed.Length > 0 ? "Not built: failed blocks " + string.Join(", ", failed) : "Not built: the song has no master.", Observations: doc.Observations);
-            }
-
-            TakeRecord take = bank.GetTake(report.MasterTakeId);
-            TakeDataRef data = take.Data.FirstOrDefault(d => d.Role == "master") ?? take.Data.First();
-            string seconds = report.ElapsedSeconds.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture);
-            string note = failed.Length > 0 ? $"; failed: {string.Join(", ", failed)}" : string.Empty;
-            string message = $"Built in {seconds} s ({report.Hits} from the cache, {report.Misses} rendered){note}.";
-            Stream audio = bank.OpenDataSeekable(data.DataId, CreateScratch, cancellationToken);
-            LastMasterTakeId = report.MasterTakeId;   // M10: what "Analyse the master" looks at
-            lastReductions = ReductionData(doc, report, bank);
-            (string? mixTakeId, int ceiling) = MasterMix(doc, take, bank);
-            return new BuildOutcome(audio, message, LaneSources(doc, report, bank), WaveSources(report, bank, data.DataId), doc.ParsedAt, doc.Observations, report.MasterTakeId, mixTakeId, ceiling);
+            return Refused(doc, run) ?? await RenderAsync(doc, ProjectRoot, states, run, cancellationToken).ConfigureAwait(false);
         }
         finally
         {
             share.Dispose();
         }
+    }
+
+    // the outcome of a song with errors, or null when it can be built; the build log gets its problems
+    private BuildOutcome? Refused(AmpleDocument doc, BuildRun? run)
+    {
+        run?.Problems(doc.Diagnostics.Where(d => d.Severity == Severity.Warning).Concat(FloatLint.Check(doc, Spec)));   // AMP1153
+        if (doc.Diagnostics.FirstOrDefault(d => d.Severity == Severity.Error) is not { } error) return null;
+        run?.Problems(doc.Diagnostics.Where(d => d.Severity == Severity.Error));
+        run?.Fail("Not built: the song has errors.");
+        return new BuildOutcome(null, $"Not built: {error.Code} line {error.Line}: {error.Message}", Observations: doc.Observations);
+    }
+
+    // builds a song that was read; root is where its files are: the project, or the folder of an older state
+    private async Task<BuildOutcome> RenderAsync(AmpleDocument doc, string root, BlockBuildRun? states, BuildRun? run, CancellationToken cancellationToken)
+    {
+        Guid projectId = await ProjectIdForBuildAsync(cancellationToken).ConfigureAwait(false);
+        Takebank bank = Takebank.Open(Fs, Clock, ProjectRoot);
+        BuildReport report = await BuildWithControl(projectId, bank, root)   // I8: seeds and selected takes count
+            .BuildAsync(
+                doc,
+                new BuildOptions(
+                    "bake",
+                    null,
+                    null,
+                    Progress: (block, status) =>
+                    {
+                        if (!block.Contains('/', StringComparison.Ordinal)) states?.Finish(block, status);   // a block of an imported song has no card
+                        run?.Finish(block, status);
+                    },
+                    Detail: progress =>
+                    {
+                        if (!progress.Block.Contains('/', StringComparison.Ordinal)) states?.Report(progress.Block, progress.State, progress.Fraction);
+                        run?.Report(progress.Block, progress.State, progress.Fraction);
+                    })
+                { ReportImports = run is not null, Store = TakeStore.PlainForNow },   // packed after the build (KeepUnderLimitAsync)
+                cancellationToken).ConfigureAwait(false);
+        lock (toPack)
+        {
+            toPack.UnionWith(report.Blocks.Where(b => b.Status == "rendered" && b.TakeId is not null).Select(b => b.TakeId!));
+        }
+
+        PoolWarning(run);
+        run?.End(report);
+        states?.End([.. report.Blocks.Select(b => (b.Block, b.Status, b.Message))]);
+        string[] failed = [.. report.Blocks.Where(b => b.Status is "failed").Select(b => b.Block)];
+        if (report.MasterTakeId is null)
+        {
+            return new BuildOutcome(null, failed.Length > 0 ? "Not built: failed blocks " + string.Join(", ", failed) : "Not built: the song has no master.", Observations: doc.Observations);
+        }
+
+        TakeRecord take = bank.GetTake(report.MasterTakeId);
+        TakeDataRef data = take.Data.FirstOrDefault(d => d.Role == "master") ?? take.Data.First();
+        string seconds = report.ElapsedSeconds.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture);
+        string note = failed.Length > 0 ? $"; failed: {string.Join(", ", failed)}" : string.Empty;
+        string message = $"Built in {seconds} s ({report.Hits} from the cache, {report.Misses} rendered){note}.";
+        Stream audio = bank.OpenDataSeekable(data.DataId, CreateScratch, cancellationToken);
+        if (ReferenceEquals(root, ProjectRoot))
+        {
+            LastMasterTakeId = report.MasterTakeId;   // M10: what "Analyse the master" looks at
+            lastReductions = ReductionData(doc, report, bank);
+        }
+
+        (string? mixTakeId, int ceiling) = MasterMix(doc, take, bank);
+        return new BuildOutcome(audio, message, LaneSources(doc, report, bank), WaveSources(report, bank, data.DataId), doc.ParsedAt, doc.Observations, report.MasterTakeId, mixTakeId, ceiling);
     }
 
     /// <summary>

@@ -42,8 +42,8 @@ export function renderHistoryHeader() {
   lb.textContent = S.peek?.ai ? 'peek: AI proposal' : `${S.peek ? 'peek' : 'on'}: ${S.peek ? shortId(line) : line}`;
   lb.className = `badge ${S.peek ? 'peek' : line === 'studio' ? 'studio' : 'garage'}`;
   // the revision hash lives in History, not in the action row (issue 126)
-  const studioAt = `The main branch (studio) is at revision ${shortId(m.studioId)}; the full list is in History.`;
-  lb.title = `The branch you are working on. Saving puts a new revision on it. ${studioAt}`;
+  const studioAt = `The main branch (studio) is at checkpoint ${shortId(m.studioId)}; the full list is in History.`;
+  lb.title = `The branch you are working on. Saving puts a new checkpoint on it. ${studioAt}`;
   $('#b-studio').textContent = `★ studio = ${shortId(m.studioId)}`;
   ban.classList.toggle('show', peeking());
   if (peeking()) {
@@ -128,12 +128,12 @@ async function nameExisting(typed) {
     head = graph.lines.find((l) => l.name === graph.current)?.head ?? null;
   } catch { /* the toast below says it */ }
   if (!head) { toast('Nothing changed since the last checkpoint.'); return; }
-  const text = `The files are the same as in the latest revision, so no new one is needed. Keep the name "${typed}" on that revision as a tag? Tags are locked.`;
+  const text = `The files are the same as in the latest checkpoint, so no new one is needed. Keep the name "${typed}" on that checkpoint as a tag? Tags are locked.`;
   if (!(await ask('Nothing changed', text, [{ label: 'No', value: false }, { label: 'Tag it', value: true, primary: true }]))) return;
   try {
     await api.post('/api/history/tag', { name: typed, ref: head, reason: 'named checkpoint' });
     await loadHistory();
-    toast(`Tagged the latest revision as ${typed}.`);
+    toast(`Tagged the latest checkpoint as ${typed}.`);
   } catch (e) { toast(e.message); }
 }
 
@@ -142,9 +142,9 @@ export async function checkpoint() {
   const both = el('input', { type: 'checkbox', 'aria-label': 'Also keep the state on disk first' });
   const bothLabel = el('label', {}, [both, document.createTextNode(' Also keep the state on disk first (a checkpoint before the drafts are saved)')]);
   const branch = model()?.h.current || 'the current branch';
-  const about = `Branch: ${branch}. A checkpoint is a revision of the source files on this branch.`
-    + ' "Save all work and checkpoint" first writes the open song and every recoverable source draft, then takes the revision.'
-    + ' "Saved files only" takes the revision of the files as they are on disk now and writes nothing.';
+  const about = `Branch: ${branch}. A checkpoint keeps the source files of this branch as they are.`
+    + ' "Save all work and checkpoint" first writes the open song and every recoverable source draft, then makes the checkpoint.'
+    + ' "Saved files only" makes a checkpoint of the files as they are on disk now and writes nothing.';
   const buttons = [{ label: 'Cancel', value: false }, { label: 'Saved files only', value: 'saved' }, { label: 'Save all work and checkpoint', value: true, primary: true }];
   const ok = await ask('Checkpoint', about, buttons, [name, bothLabel]);
   if (!ok) return;
@@ -190,12 +190,12 @@ export async function goToNode(id) {
   const m = model();
   // stay on the current branch when it is here; otherwise a branch that is not archived; several of them: the person says which
   const target = goTargets(m.lines, id, m.h.current);
-  if (target.kind === 'current') { toast(`You are on ${target.name} already, at this revision.`); return; }
+  if (target.kind === 'current') { toast(`You are on ${target.name} already, at this checkpoint.`); return; }
   if (target.kind === 'one') { await goToLine(target.name); return; }
   if (target.kind === 'many') {
     const pick = el('select', { 'aria-label': 'Branch' }, target.names.map((name) => el('option', { value: name, textContent: name })));
     const buttons = [{ label: 'Cancel', value: false }, { label: 'Go to this branch', value: true, primary: true }];
-    if (await ask('Go here', 'Several branches end at this revision. Which one do you want to go to?', buttons, [pick])) await goToLine(pick.value);
+    if (await ask('Go here', 'Several branches end at this checkpoint. Which one do you want to go to?', buttons, [pick])) await goToLine(pick.value);
     return;
   }
   if (await forkFrom(id, true)) toast('A new branch was made here and you are on it.');
@@ -208,7 +208,9 @@ export async function goToLine(name) {
 
 export async function forkFrom(id, andGo) {
   const name = el('input', { placeholder: 'branch name', value: `garage-${S.history.lines.length + 1}` });
-  const ok = await ask('Fork a new branch', 'A branch is a path of revisions. The new one starts at this revision; nothing else changes.', [{ label: 'Cancel', value: false }, { label: 'Fork', value: true, primary: true }], [name]);
+  const about = 'A branch is a path of checkpoints. The new one starts at this checkpoint; nothing else changes.';
+  const forks = [{ label: 'Cancel', value: false }, { label: 'Fork', value: true, primary: true }];
+  const ok = await ask('Fork a new branch', about, forks, [name]);
   if (!ok || !name.value.trim()) return false;
   if (andGo && !(await unsavedChoice())) return false;   // a plain fork leaves the open work alone: only going to the new branch has to deal with it (issue 149)
   try {
@@ -221,32 +223,41 @@ export async function forkFrom(id, andGo) {
 export async function tagNode(id) {
   const name = el('input', { placeholder: 'tag name, for example v1.0' });
   const why = el('input', { placeholder: 'why (optional)' });
-  const ok = await ask('Tag this revision', 'Tags are locked: moving or removing one is a dangerous act.', [{ label: 'Cancel', value: false }, { label: 'Tag', value: true, primary: true }], [name, why]);
+  const tags = [{ label: 'Cancel', value: false }, { label: 'Tag', value: true, primary: true }];
+  const ok = await ask('Tag this checkpoint', 'Tags are locked: moving or removing one is a dangerous act.', tags, [name, why]);
   if (!ok || !name.value.trim()) return;
   try { await api.post('/api/history/tag', { name: name.value.trim(), ref: id, reason: why.value.trim() }); await loadHistory(); toast(`Tagged ${name.value.trim()}.`); } catch (e) { toast(e.message); }
 }
 
-export async function promote() {
+// a branch becomes the main one: the one that is given, or the open one (on studio that is garage)
+export async function promote(branch) {
+  const current = model().h.current;
+  const from = typeof branch === 'string' ? branch : current === 'studio' ? 'garage' : current;
   let changes = [];
-  try { changes = await api.get('/api/history/promote-preview'); } catch (e) { toast(e.message); return; }
-  const body = changes.length ? changes.map((c) => `• ${c.path}: ${c.change}`).join('\n') : 'garage and studio hold the same files.';
-  const head = model().lines.find((line) => line.name === 'garage')?.head;
-  const text = `studio becomes what garage is now (garage at revision ${head ? shortId(head) : '?'}). The old studio stays in the history `
+  let lost = [];
+  try {
+    changes = await api.get(`/api/history/promote-preview?from=${encodeURIComponent(from)}`);
+    if (changes.length) lost = await api.get(`/api/history/promote-lost?from=${encodeURIComponent(from)}`);
+  } catch (e) { toast(e.message); return; }
+  const files = changes.length ? changes.map((c) => `• ${c.path}: ${c.change}`).join('\n') : `${from} and studio hold the same files.`;
+  const leaves = lost.length ? `\n\nOnly on studio, so it leaves the song (the checkpoints stay in the history):\n${lost.map((n) => `• ${n.message}`).join('\n')}` : '';
+  const head = model().lines.find((line) => line.name === from)?.head;
+  const text = `studio becomes what ${from} is now (${from} at checkpoint ${head ? shortId(head) : '?'}). The old studio stays in the history `
     + '(and can be tagged), and work on studio that is not saved yet is put there first. No merge.';
   const choices = [{ label: 'Cancel', value: false }, { label: 'Make main', value: true, primary: true }];
-  const ok = await ask('Make garage the main branch', `${text}\n\n${body}`, choices);
+  const ok = await ask(`Make ${from} the main branch`, `${text}\n\n${files}${leaves}`, choices);
   if (!ok) return;
   // studio is replaced: when it is the open branch, its unsaved work is dealt with first, as before a branch switch
-  if (model().h.current === 'studio' && !(await unsavedChoice())) return;
+  if (current === 'studio' && !(await unsavedChoice())) return;
   try {
-    await api.post('/api/history/promote', { expect: head });   // the revision that was shown is the one that is promoted
+    await api.post('/api/history/promote', { from, expect: head });   // the revision that was shown is the one that is promoted
     await afterChange();
-    toast('studio is now what garage was.');
+    toast(`studio is now what ${from} was.`);
   } catch (e) { toast(e.message); }
 }
 
 export async function dropLine(name) {
-  if (await dangerousAct('/api/acts/drop-line', { line: name })) { await loadHistory(); toast(`${name} branch was dropped (archived; the revisions stay).`); }
+  if (await dangerousAct('/api/acts/drop-line', { line: name })) { await loadHistory(); toast(`${name} branch was dropped (archived; the checkpoints stay).`); }
 }
 
 export async function cleanup() {
@@ -352,7 +363,10 @@ export function renderHistory() {
   svg.innerHTML = '';
   $('#h-adv').textContent = 'Advanced view';
   $('#h-adv').setAttribute('aria-pressed', String(!!S.adv));
-  $('#h-hint').textContent = gitLayout ? 'commit list · newest first · click to select, double-click or Enter to go, right-click or the menu key for actions' : S.adv ? 'all revisions, archived branches, ids' : 'recent revisions and what matters (tips, studio, here, tags); "advanced" shows everything';
+  const treeHint = S.adv ? 'all checkpoints, archived branches, ids'
+    : 'recent checkpoints and what matters (tips, studio, here, tags); "advanced" shows everything';
+  $('#h-hint').textContent = gitLayout
+    ? 'commit list · newest first · click to select, double-click or Enter to go, right-click or the menu key for actions' : treeHint;
   if (!m) { gitView.replaceChildren(); return; }
   const laneH = 62, top = 56, x0 = 70, dx = 56;   // room above the dots too: the labels of every other revision sit above, so each one can be twice as wide
   const { lanes, slots } = revisionGraph(m, S.adv, false);
@@ -375,7 +389,7 @@ export function renderHistory() {
   slots.forEach((v) => {
     const n = v.node, p = pos.get(n.nodeId), arch = v.dropped;
     const col = v.branch === 'studio' ? 'var(--studio)' : 'var(--garage)';
-    const g = mk('g', { style: 'cursor:pointer', 'data-node': n.nodeId });
+    const g = mk('g', { style: 'cursor:pointer', 'data-node': n.nodeId, 'data-message': n.message, 'data-branch': v.branch ?? 'no branch' });
     g.append(mk('circle', { cx: p.x, cy: p.y, r: 9, fill: arch ? 'var(--line)' : col, opacity: arch ? 0.6 : 1 }));
     if (n.nodeId === sel) g.append(mk('circle', { cx: p.x, cy: p.y, r: 12, fill: 'none', stroke: 'var(--acc)', 'stroke-width': 2, 'stroke-dasharray': '3 2' }));
     if (n.nodeId === m.hereId) g.append(mk('circle', { cx: p.x, cy: p.y, r: 15, fill: 'none', stroke: peeking() ? 'var(--warn)' : 'var(--text)', 'stroke-width': 2 }));
@@ -541,7 +555,7 @@ export function renderDetail() {
   if (!m) return;
   const n = m.byId.get(S.selRev || m.hereId);
   if (!n) return;
-  box.append(el('h4', { textContent: `Revision ${shortId(n.nodeId)}` }));
+  box.append(el('h4', { textContent: `Checkpoint ${shortId(n.nodeId)}` }));
   const kv = el('div', { className: 'kv' });
   const add = (k, v) => kv.append(el('b', { textContent: k }), el('span', { textContent: v }));
   revisionFacts(m, n, S.adv).forEach(([name, value]) => add(name, value));
@@ -550,12 +564,16 @@ export function renderDetail() {
   const go = goButton(goTargets(m.lines, n.nodeId, m.h.current));
   r.append(
     el('button', { textContent: go.label, title: go.tip, disabled: !go.enabled, onclick: () => goToNode(n.nodeId) }),
-    el('button', { textContent: 'Look only', title: 'Preview this revision read-only; nothing is changed or switched', onclick: () => enterPeek(n.nodeId) }),
+    el('button', { textContent: 'Look only', title: 'Preview this checkpoint read-only; nothing is changed or switched', onclick: () => enterPeek(n.nodeId) }),
     el('button', { textContent: 'Compare...', onclick: () => compareDialog(n.nodeId, m.h.current) }),
   );
   const r2 = el('div', { className: 'row' });
-  r2.append(el('button', { textContent: 'Create branch from here...', title: 'Make a new branch that starts at this revision. You stay where you are and open work is left alone.', onclick: () => forkFrom(n.nodeId, false) }), el('button', { textContent: 'Tag...', onclick: () => tagNode(n.nodeId) }));
-  box.append(r, r2, el('p', { className: 'note', textContent: 'Right-click a revision for more.' }));
+  const forkHelp = 'Make a new branch that starts at this checkpoint. You stay where you are and open work is left alone.';
+  r2.append(
+    el('button', { textContent: 'Create branch from here...', title: forkHelp, onclick: () => forkFrom(n.nodeId, false) }),
+    el('button', { textContent: 'Tag...', onclick: () => tagNode(n.nodeId) }),
+  );
+  box.append(r, r2, el('p', { className: 'note', textContent: 'Right-click a checkpoint for more.' }));
 }
 
 /* ---------- branches: one line laid out, and the structure list ---------- */
@@ -571,7 +589,9 @@ export function renderBranches() {
   if (!box) return;
   const m = model();
   box.innerHTML = '';
-  box.append(el('p', { className: 'note', textContent: 'One branch laid out: the root on the left, the path of branches that led to the focused one, and its direct sub-branches on the right. Dots are revisions (ringed = you are here). Click a branch box to focus it.' }));
+  const about = 'One branch laid out: the root on the left, the path of branches that led to the focused one, and its direct sub-branches on the right.'
+    + ' Dots are checkpoints (ringed = you are here). Click a branch box to focus it.';
+  box.append(el('p', { className: 'note', textContent: about }));
   if (!m) return;
   const focus = branchSel && m.lines.some((l) => l.name === branchSel) ? branchSel : m.h.current;
   const chain = lineChain(m, focus);
@@ -625,7 +645,7 @@ export function appendHistoryStructure(box) {
       { label: 'Show this branch laid out', fn: () => openBranch(name) },
       { label: 'Go to its tip', fn: () => goToLine(name) },
       { label: 'Look only', fn: () => enterPeek(l.head) },
-      ...(name !== 'studio' && !l.archived ? [{ label: 'Drop…', fn: () => dropLine(name) }] : []),
+      ...(name !== 'studio' && !l.archived ? [{ label: 'Make this the main branch…', fn: () => promote(name) }, { label: 'Drop…', fn: () => dropLine(name) }] : []),
     ], { plan: 'plain' }); };
     box.append(r);
   };
@@ -653,7 +673,7 @@ export function initHistory() {
   $('#edit-history-return').onclick = () => leavePeek().then(renderEditHistory);
   $('#edit-history-restore').onclick = () => restoreEditPeek().then(() => { selectedEditStep = editHistory().current; renderEditHistory(); });
   $('#btn-cp').onclick = checkpoint;
-  $('#btn-promote').onclick = promote;
+  $('#btn-promote').onclick = () => promote();
   $('#btn-fork').onclick = () => { const m = model(); if (m) forkFrom(m.headOf('studio'), true); };
   $('#h-adv').onclick = () => { S.adv = !S.adv; renderHistory(); notify(); };
   $('#h-layout').onclick = () => { gitLayout = !gitLayout; localStorage.setItem('ample.history.layout', gitLayout ? 'git' : 'graph'); renderHistory(); };

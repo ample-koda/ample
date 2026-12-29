@@ -649,6 +649,7 @@ public partial class MainWindow
     private void CloseAllDocuments()
     {
         LeaveLookOnly();
+        HistoryNotice.Clear();   // its Undo is one of the project that closes
         foreach (LayoutDocument item in DocumentItems())
         {
             ((IStudioDocument)item.Content).Close();
@@ -708,17 +709,7 @@ public partial class MainWindow
         if (ItemOf(doc) is null) return true;   // closed meanwhile (a second click while the question was open)
         if (remember) NoteClosed(doc);   // Ctrl+Shift+T brings it back (MainWindow.Tabs.cs); a replaced preview tab does not come back
         doc.Close();
-        builds.CancelFor(doc);
-        if (ReferenceEquals(doc, playingSong))
-        {
-            StopAudio();
-            playingSong = null;
-            freeRegion = null;
-            built?.Dispose();
-            built = null;
-            builtText = string.Empty;
-        }
-
+        ForgetSoundOf(doc);
         documentCloseConfirmed.Add(item);
         item.Close();
         if (ReferenceEquals(item, previewItem)) previewItem = null;

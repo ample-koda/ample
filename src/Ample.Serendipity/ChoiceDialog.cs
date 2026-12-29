@@ -76,7 +76,12 @@ public sealed class ChoiceDialog : Window
         DockPanel.SetDock(buttons, Dock.Bottom);
         root.Children.Add(buttons);
 
-        if (left is { } l && right is { } r) root.Children.Add(new DiffView(l, r));   // syntax colours, marked lines, side by side or unified
+        if (left is { } l && right is { } r)
+        {
+            DiffView comparison = new(l, r);   // syntax colours, marked lines, side by side or unified
+            root.Children.Add(comparison);
+            PreviewKeyDown += (_, e) => e.Handled = e.Handled || comparison.TakeKey(e.Key, System.Windows.Input.Keyboard.Modifiers);   // also while a button has the focus
+        }
 
         Content = root;
     }

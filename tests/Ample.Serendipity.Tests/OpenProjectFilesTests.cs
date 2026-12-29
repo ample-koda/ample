@@ -302,9 +302,9 @@ public sealed class OpenProjectFilesTests
 
         public Task<IReadOnlyList<string>> ReloadAsync(string description) => Files.ReloadAsync(description);
 
-        public UnsavedAnswer AskUnsaved(string message)
+        public UnsavedAnswer AskUnsaved(IReadOnlyList<UnsavedItem> items, string action)
         {
-            Asked.Add(message);
+            Asked.Add(string.Join(", ", items.Select(i => i.Path)) + ": " + action);
             return Answer;
         }
 
@@ -316,9 +316,17 @@ public sealed class OpenProjectFilesTests
 
         public string? AskBranch(IReadOnlyList<string> names) => null;
 
-        public string? AskFork(string suggested, IReadOnlyList<string> taken) => null;
+        public string? AskMainBranch(IReadOnlyList<string> names) => null;
 
-        public (string Name, string Reason)? AskTag(string revision, IReadOnlyList<string> taken) => null;
+        public bool AskRestore(string checkpoint, string branch) => false;
+
+        public string? AskRename(string name, IReadOnlyList<string> taken) => null;
+
+        public string? AskFork(string checkpoint, IReadOnlyList<string> taken) => null;
+
+        public void SayWithUndo(string text, Func<Task> undo) => Say(text);
+
+        public (string Name, string Reason)? AskTag(string checkpoint, IReadOnlyList<string> taken) => null;
 
         public string? AskTagTarget(HistoryTag tag, HistorySnapshot history) => null;
 

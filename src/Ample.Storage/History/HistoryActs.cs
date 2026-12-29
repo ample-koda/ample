@@ -10,7 +10,7 @@ public sealed class DropLineAct(HistoryService history, string line) : Dangerous
     private string reason = string.Empty;
 
     /// <inheritdoc />
-    public override string Title => $"Drop the line '{line}'";
+    public override string Title => $"Drop the branch '{line}'";
 
     /// <inheritdoc />
     public override string Acceptance => "drop " + line;
@@ -21,19 +21,12 @@ public sealed class DropLineAct(HistoryService history, string line) : Dangerous
     /// <inheritdoc />
     public override ValueTask<DryRunResult> DryRunAsync(CommandContext context, CancellationToken cancellationToken)
     {
-        LineInfo l = history.LineOf(line);
-        if (l.Kind == "studio")
-        {
-            throw new AmpleException("AMP5241", "The studio line is the real version and cannot be dropped.");
-        }
-
-        if (history.CurrentLine == line)
-        {
-            throw new AmpleException("AMP5242", $"You are working on '{line}'. Go to another line first.");
-        }
-
-        int own = history.Log(line, 1000).Count(n => !history.Tags().Any(t => t.NodeId == n.NodeId));
-        return ValueTask.FromResult(new DryRunResult([$"The line '{line}' is archived; nothing is deleted (cleanup is a separate act).", $"{own.ToString(CultureInfo.InvariantCulture)} node(s) are only reachable from it and become cleanup candidates."], "Nothing is lost by dropping; make a backup before the later cleanup."));
+        history.CheckDrop(line);
+        int own = history.OnlyOn(line).Count;
+        return ValueTask.FromResult(new DryRunResult([
+            $"The branch '{line}' is put away; nothing is deleted (a clean-up is a separate act).",
+            $"{own.ToString(CultureInfo.InvariantCulture)} checkpoint(s) are only on this branch; a later clean-up can remove their content.",
+        ], "Nothing is lost by dropping; make a backup before the later cleanup."));
     }
 
     /// <inheritdoc />
@@ -57,7 +50,7 @@ public sealed class RetagAct(HistoryService history, string tag, string? newRefe
     private string reason = string.Empty;
 
     /// <inheritdoc />
-    public override string Title => newReference is null ? $"Remove the tag '{tag}'" : $"Move the tag '{tag}' to '{newReference}'";
+    public override string Title => newReference is null ? $"Remove the tag '{tag}'" : $"Move the tag '{tag}' to {Shown(newReference)}";
 
     /// <inheritdoc />
     public override string Acceptance => (newReference is null ? "remove " : "move ") + tag;
@@ -71,7 +64,13 @@ public sealed class RetagAct(HistoryService history, string tag, string? newRefe
         (string Name, string NodeId, string Reason) current = history.Tags().FirstOrDefault(t => t.Name == tag);
         return current.Name is null
             ? throw new AmpleException("AMP5243", $"There is no tag '{tag}'.")
-            : ValueTask.FromResult(new DryRunResult([$"The tag '{tag}' now points at {current.NodeId} ({current.Reason})." + (newReference is null ? " It would be removed." : $" It would point at {history.Resolve(newReference).NodeId}.")], "A tag protects its snapshot from cleanup: after this the old snapshot may become a cleanup candidate."));
+            : ValueTask.FromResult(new DryRunResult(
+                [
+                    $"On now: {Shown(current.NodeId)}",
+                    newReference is null ? "The tag is removed. The checkpoint stays." : $"Goes to: {Shown(newReference)}",
+                    .. current.Reason.Length == 0 ? Array.Empty<string>() : [$"Reason of the tag: {current.Reason}"],
+                ],
+                "A tag keeps its checkpoint from a clean-up. After this a clean-up can remove the files of the checkpoint it was on."));
     }
 
     /// <inheritdoc />
@@ -86,6 +85,14 @@ public sealed class RetagAct(HistoryService history, string tag, string? newRefe
     {
         reason = why;
         return ExecuteAsync(journal, context, actor, typed, why, cancellationToken);
+    }
+
+    // the message says which checkpoint it is; the id tells two with the same message apart
+    private string Shown(string reference)
+    {
+        NodeInfo node = history.Resolve(reference);
+        string id = node.NodeId.Replace("node:", string.Empty, StringComparison.Ordinal)[..8];
+        return node.Message.Length == 0 ? id : $"{node.Message} ({id})";
     }
 }
 
@@ -108,13 +115,28 @@ public sealed class CleanupAct(HistoryService history) : DangerousAct
     public override ValueTask<DryRunResult> DryRunAsync(CommandContext context, CancellationToken cancellationToken)
     {
         plan = history.PlanCleanup();
-        List<string> lines = [$"{plan.Nodes.Count.ToString(CultureInfo.InvariantCulture)} node(s) are unreachable from every active line and tag.", $"{plan.Blobs.Count.ToString(CultureInfo.InvariantCulture)} file content(s), {plan.Bytes.ToString(CultureInfo.InvariantCulture)} bytes, would be removed from the history store."];
+        static string N(long n) => n.ToString("N0", CultureInfo.InvariantCulture);
+        static string Counted(int n, string what) => $"{N(n)} {what}{(n == 1 ? string.Empty : "s")}";
+
+        // the exact bytes too: a plan that changed is told by its text
+        static string Size(long bytes) => bytes < 1024 * 1024 ? N(bytes) + " bytes"
+            : $"{(bytes / (1024.0 * 1024)).ToString("0.0", CultureInfo.InvariantCulture)} MB ({N(bytes)} bytes)";
+        List<string> lines =
+        [
+            $"{Counted(plan.Nodes.Count, "checkpoint")} without a branch or a tag: the files in {(plan.Nodes.Count == 1 ? "it" : "them")} go, the name stays.",
+            $"Removed from the history: {Counted(plan.Blobs.Count, "file")}, {Size(plan.Bytes)}",
+        ];
         if (plan.ArchivedLines is { Count: > 0 })
         {
-            lines.Add($"Dropped line(s) {string.Join(", ", plan.ArchivedLines)} are archived first in .ample/history-archive ({(plan.ArchivedBlobs?.Count ?? 0).ToString(CultureInfo.InvariantCulture)} file content(s), {plan.ArchiveBytes.ToString(CultureInfo.InvariantCulture)} bytes); Bring back restores them from there. The clean-up never deletes that archive.");
+            lines.Add($"Dropped, archived first in .ample/history-archive: {string.Join(", ", plan.ArchivedLines)} ({Counted(plan.ArchivedBlobs?.Count ?? 0, "file")}, {Size(plan.ArchiveBytes)})");
+            lines.Add("Bring back restores a branch from that archive. A clean-up never deletes it.");
         }
 
-        return ValueTask.FromResult(new DryRunResult(lines, plan.ArchivedLines is { Count: > 0 } ? "If the archive cannot be written and verified, nothing is removed. Other unreachable content (not from a dropped line) is removed for good: make a backup first." : "Removed content can only come back from a backup."));
+        string impact = plan.ArchivedLines is { Count: > 0 }
+            ? "When the archive cannot be written and checked, nothing is removed. Files that are not of a dropped branch are removed for good: "
+                + "make a backup first."
+            : "Removed files come back only from a backup.";
+        return ValueTask.FromResult(new DryRunResult(lines, impact));
     }
 
     /// <inheritdoc />

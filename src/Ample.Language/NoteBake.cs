@@ -329,7 +329,7 @@ public static class NoteBake
         for (int i = 0; i < lines.Count; i++)
         {
             string line = lines[i];
-            int hash = line.IndexOf('#', StringComparison.Ordinal);
+            int hash = NotePipeline.CommentStart(line);
             string code = hash < 0 ? line : line[..hash], comment = hash < 0 ? string.Empty : line[hash..];
             System.Text.RegularExpressions.Regex spelled = new(@"(?:random-seed|randomSeed)\(\s*\)", System.Text.RegularExpressions.RegexOptions.None, TimeSpan.FromSeconds(1));
             while (spelled.Match(code) is { Success: true } found)

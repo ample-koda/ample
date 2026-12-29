@@ -36,6 +36,15 @@ public enum SourceControlFeatures
 
     /// <summary>The history can be sent to and taken from another place.</summary>
     Remotes = 256,
+
+    /// <summary>All files can be put back as in an older revision, as a new checkpoint (<see cref="ISourceControlRestore"/>).</summary>
+    RestoreRevision = 512,
+
+    /// <summary>A branch can get another name (<see cref="ISourceControlRename"/>).</summary>
+    RenameBranch = 1024,
+
+    /// <summary>A checkpoint knows the samples it was made with (<see cref="ISourceControlSamples"/>).</summary>
+    Samples = 2048,
 }
 
 /// <summary>How a file on the disk differs from the newest revision of the current branch.</summary>
@@ -161,8 +170,8 @@ public interface ISourceControlActs
     /// <summary>Makes a branch.</summary>
     Task<LineInfo> ForkAsync(string name, string? from, CancellationToken cancellationToken = default);
 
-    /// <summary>Goes to a branch.</summary>
-    Task GoAsync(string line, CancellationToken cancellationToken = default);
+    /// <summary>Goes to a branch; true when work that was in no checkpoint got an automatic one first.</summary>
+    Task<bool> GoAsync(string line, CancellationToken cancellationToken = default);
 }
 
 /// <summary>The history of one project in a source control system: the general acts and the reads of the views.</summary>
@@ -194,11 +203,32 @@ public interface ISourceControlTags
 /// <summary>Making a branch the main one (<see cref="SourceControlFeatures.Promote"/>).</summary>
 public interface ISourceControlPromote
 {
-    /// <summary>Shows what a promote would change.</summary>
-    Task<PromotePreview> PreviewPromoteAsync(CancellationToken cancellationToken = default);
+    /// <summary>Shows what making a branch the main one would change.</summary>
+    Task<PromotePreview> PreviewPromoteAsync(string line, CancellationToken cancellationToken = default);
 
-    /// <summary>Makes the previewed revision of garage the main branch.</summary>
-    Task<NodeInfo> PromoteAsync(string expectedHead, CancellationToken cancellationToken = default);
+    /// <summary>Makes the previewed revision of a branch the main branch.</summary>
+    Task<NodeInfo> PromoteAsync(string line, string expectedHead, CancellationToken cancellationToken = default);
+}
+
+/// <summary>Going back to an older revision without leaving the branch (<see cref="SourceControlFeatures.RestoreRevision"/>).</summary>
+public interface ISourceControlRestore
+{
+    /// <summary>Puts all files back as in a revision, as a new checkpoint on the current branch; false when they are the same already.</summary>
+    Task<bool> RestoreRevisionAsync(string reference, CancellationToken cancellationToken = default);
+}
+
+/// <summary>Another name for a branch (<see cref="SourceControlFeatures.RenameBranch"/>).</summary>
+public interface ISourceControlRename
+{
+    /// <summary>Renames a branch.</summary>
+    Task RenameLineAsync(string line, string name, CancellationToken cancellationToken = default);
+}
+
+/// <summary>The samples a checkpoint was made with (<see cref="SourceControlFeatures.Samples"/>).</summary>
+public interface ISourceControlSamples
+{
+    /// <summary>Lists the samples of a state that are gone ("removed") or are another file now ("changed"); empty when nothing is known of them.</summary>
+    Task<IReadOnlyList<FileChange>> SampleChangesAsync(string reference, CancellationToken cancellationToken = default);
 }
 
 /// <summary>
@@ -207,6 +237,9 @@ public interface ISourceControlPromote
 /// </summary>
 public interface ISourceControlKeeping
 {
+    /// <summary>Puts a branch away; <see cref="RestoreLineAsync"/> undoes it.</summary>
+    Task DropLineAsync(string line, string reason, CancellationToken cancellationToken = default);
+
     /// <summary>Brings a dropped branch back.</summary>
     Task RestoreLineAsync(string line, string reason, CancellationToken cancellationToken = default);
 
@@ -225,7 +258,8 @@ public interface ISourceControlPartial
 }
 
 /// <summary>The history of a project as the flows of the window use it: the session, which refuses what the chosen system cannot do.</summary>
-public interface IHistoryStore : ISourceControlActs, ISourceControlTags, ISourceControlPromote, ISourceControlKeeping
+public interface IHistoryStore
+    : ISourceControlActs, ISourceControlTags, ISourceControlPromote, ISourceControlKeeping, ISourceControlPartial, ISourceControlRestore, ISourceControlSamples, ISourceControlRename
 {
 }
 

@@ -371,6 +371,33 @@ public sealed class NoteLangTests
         Assert.Contains(Song("helper nobody(Int p) -> Int { return p }", "theme.notes").Diagnostics, d => d.Code == "AMP2086" && d.Severity == Severity.Info);
     }
 
+    // the # of a sharp (G#5) is not the start of a comment: what follows on the line is still code
+    [Theory]
+    [InlineData("G5")]
+    [InlineData("G#5")]
+    public void What_follows_a_sharp_on_the_line_is_code(string pitch)
+    {
+        string helpers = "## @deprecated Use other.\nhelper last() -> Notes { Note(at=0, len=1beat, pitch=E4, vel=90) }\n"
+            + $"helper all() -> Notes {{ Note(at=0, len=1beat, pitch={pitch}, vel=90) |> concat(last()) }}";
+        AmpleDocument doc = Song(helpers, "all()");
+        Assert.DoesNotContain(doc.Diagnostics, d => d.Code == "AMP2086");
+        Assert.Contains(doc.Diagnostics, d => d.Code == "AMP2093");
+
+        int line = doc.Lines.TakeWhile(l => !l.StartsWith("helper all", StringComparison.Ordinal)).Count();
+        Assert.Equal("last", Queries.HelperAt(doc, line + 1, doc.Lines[line].IndexOf("last(", StringComparison.Ordinal) + 2)?.Name);
+
+        (string text, int count) = NoteBake.PickSeeds($"Note(pitch={pitch}) |> humanize(seed=random-seed()) # random-seed()", () => 7);
+        Assert.Equal((1, $"Note(pitch={pitch}) |> humanize(seed=7) # random-seed()"), (count, text));
+    }
+
+    [Fact]
+    public void A_name_in_a_comment_after_a_sharp_is_no_call()
+    {
+        AmpleDocument doc = Song("helper nobody() -> Pitch { return G#5 }\n"
+            + "helper all() -> Notes { Note(at=0, len=1beat, pitch=G#5, vel=90) } # nobody()", "all()");
+        Assert.Contains(doc.Diagnostics, d => d.Code == "AMP2086" && d.Message.Contains("nobody", StringComparison.Ordinal));
+    }
+
     // every choice of every operator: its words are known as the value of that argument, and nowhere else
     [Fact]
     public void A_word_of_a_choice_is_known_in_a_helper_too()

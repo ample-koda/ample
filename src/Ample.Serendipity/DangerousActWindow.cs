@@ -37,19 +37,18 @@ public sealed class DangerousActWindow : Window
         SetResourceReference(BackgroundProperty, "Chrome");
         SetResourceReference(ForegroundProperty, "Text");
         missing.SetResourceReference(TextBlock.ForegroundProperty, "Muted");
-        AutomationProperties.SetName(impact, "What this changes");
         AutomationProperties.SetLiveSetting(status, AutomationLiveSetting.Polite);
 
         StackPanel body = new();
-        body.Children.Add(Head("What this changes"));
-        body.Children.Add(new ScrollViewer { Content = impact, MaxHeight = 260, VerticalScrollBarVisibility = ScrollBarVisibility.Auto });
-        body.Children.Add(Head("Backup"));
+        body.Children.Add(DialogSections.Heading("What this changes"));
+        body.Children.Add(DialogSections.Scrolling(impact, "What this changes", 260));
+        body.Children.Add(DialogSections.Heading("Backup"));
         body.Children.Add(advice);
         body.Children.Add(auto);
         backUp.HorizontalAlignment = HorizontalAlignment.Left;
         backUp.Margin = new Thickness(0, 6, 0, 0);
         body.Children.Add(backUp);
-        body.Children.Add(Head("Accept"));
+        body.Children.Add(DialogSections.Heading("Accept"));
         body.Children.Add(instruction);
         body.Children.Add(typed);
         TextBlock why = Line("Reason label");
@@ -103,8 +102,6 @@ public sealed class DangerousActWindow : Window
         else stop.Cancel();                   // a backup that is being made ends with the window
     }
 
-    private static TextBlock Head(string text) => new() { Text = text, FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 10, 0, 4) };
-
     private static TextBlock Line(string name)
     {
         TextBlock line = new() { TextWrapping = TextWrapping.Wrap };
@@ -135,8 +132,7 @@ public sealed class DangerousActWindow : Window
             Title = plan.Title;
             AutomationProperties.SetName(this, plan.Title);
             impact.Children.Clear();
-            foreach (string line in plan.Impact) impact.Children.Add(new TextBlock { Text = "• " + line, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 2) });
-            if (plan.Impact.Count == 0) impact.Children.Add(new TextBlock { Text = "No impact was listed." });
+            impact.Children.Add(DialogSections.List("What this changes", plan.Impact.Count == 0 ? [new("No impact was listed.")] : [.. plan.Impact.Select(l => new DialogLine(l))]));
             instruction.Text = "Type exactly: " + plan.Acceptance;
         }
 

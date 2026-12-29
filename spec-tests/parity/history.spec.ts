@@ -73,6 +73,20 @@ test('a revision can be tagged and the tag is listed', async ({ page }) => {
   await expect(page.locator('#hist')).toContainText(`tag ${tag}`);
 });
 
+test('Koda pointed at a checkpoint of the graph knows its message and its branch', async ({ page }) => {
+  await bottomTab(page, 'hist');
+  const newest = (await graph()).nodes.find((entry) => entry.message === 'unsaved song work');
+  const dot = page.locator(`#hist g[data-node="${newest.nodeId}"] circle`).first();
+  await dot.scrollIntoViewIfNeeded();
+  const target = await dot.evaluate(async (circle) => {
+    const gaze = await import('/app/koda-gaze.js');
+    const box = circle.getBoundingClientRect();
+    return gaze.targetAt(box.x + box.width / 2, box.y + box.height / 2);
+  });
+  expect(target).toMatchObject({ kind: 'revision', id: newest.nodeId, message: 'unsaved song work' });
+  expect((await graph()).lines.map((line) => line.name)).toContain(target.line);
+});
+
 test('looking only is read-only and changes nothing on the server', async ({ page }) => {
   await bottomTab(page, 'hist');
   const before = JSON.stringify(await graph());

@@ -28,7 +28,7 @@ public partial class MainWindow
     // replaces: the note of the sound the pad had, when nothing else plays it; a new sound is always a voice of its own
     private async Task<PadSoundMade> UsePadSoundAsync(string path, int? replaces)
     {
-        if (LookOnly) return PadSoundMade.Refused("An older state is shown. Go back to now first.");   // before a file is written
+        if (LookOnly) return PadSoundMade.Refused("An older checkpoint is shown. Go back to now first.");   // before a file is written
         if ((ActiveSong ?? lastSong) is not { } song || session is not { } project) return PadSoundMade.Refused("Open a song first.");
         (BlockNode? block, string kitBefore) = KitOfPads();
         if (block is not null && block.Type != "drums") return PadSoundMade.Refused($"{block.Name} ({block.Type}) takes no sound files. A drums block does.");

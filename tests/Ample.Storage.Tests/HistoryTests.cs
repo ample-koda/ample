@@ -1,5 +1,6 @@
 using Ample.Audio.Random;
 using Ample.Core.Abstractions;
+using Ample.Storage.BlackBox;
 using Ample.Storage.History;
 
 namespace Ample.Core.Tests;
@@ -84,6 +85,35 @@ public sealed class HistoryTests
     }
 
     [Fact]
+    public async Task Going_gives_back_the_automatic_checkpoint_it_made()
+    {
+        using HistoryRig r = await HistoryRig.CreateAsync(("song.amplet", "song"));
+        await r.History.ForkAsync("mix");
+        r.Write("song.amplet", "song v2");
+        NodeInfo? kept = await r.History.GoAsync("mix");
+        Assert.Equal(("auto", r.History.LineOf("garage").Head), (kept?.Kind, kept?.NodeId));
+        Assert.Null(await r.History.GoAsync("garage"));
+    }
+
+    [Fact]
+    public async Task A_line_is_dropped_in_one_step_under_the_same_rule_as_the_act()
+    {
+        using HistoryRig r = await HistoryRig.CreateAsync(("song.amplet", "song"));
+        await r.History.ForkAsync("idea");
+        await r.History.DropLineAsync("idea", "a check");
+        Assert.True(r.History.LineOf("idea").Archived);
+        foreach ((string name, string code) in new[] { ("studio", "AMP5241"), ("garage", "AMP5242"), ("idea", "AMP5242") })
+        {
+            Assert.Equal(code, (await Assert.ThrowsAsync<AmpleException>(async () => await r.History.DropLineAsync(name, "a check"))).DiagnosticCode);
+            Assert.Equal(code, (await Assert.ThrowsAsync<AmpleException>(async () =>
+                await new DropLineAct(r.History, name).DryRunAsync(null!, default))).DiagnosticCode);
+        }
+
+        await r.History.RestoreLineAsync("idea", "a check");
+        Assert.False(r.History.LineOf("idea").Archived);
+    }
+
+    [Fact]
     public async Task Going_back_to_a_revision_without_a_module_never_deletes_the_module()
     {
         using HistoryRig r = await HistoryRig.CreateAsync(("song.amplet", "song"));
@@ -142,10 +172,20 @@ public sealed class HistoryTests
         NodeInfo promoted = await r.History.PromoteAsync();
         Assert.Equal(promoted.NodeId, r.History.LineOf("studio").Head);
         Assert.Equal(oldStudio, promoted.ParentId);
+        Assert.Equal("Made garage the main branch", promoted.Message);
         Assert.Equal("v2", (await r.History.PeekAsync("studio"))["song.amplet"]);
         Assert.Empty(r.History.PreviewPromote());
         Assert.Contains(r.History.Log("studio"), n => n.NodeId == oldStudio);
         Assert.Equal("v1", (await r.History.PeekAsync(oldStudio))["song.amplet"]);
+    }
+
+    [Fact]
+    public async Task Replacing_another_branch_than_studio_says_whose_files_it_got()
+    {
+        using HistoryRig r = await HistoryRig.CreateAsync(("song.amplet", "v1"));
+        r.Write("song.amplet", "v2");
+        await r.History.CheckpointAsync("work");
+        Assert.Equal("garage got the files of studio", (await r.History.PromoteAsync("studio", "garage")).Message);
     }
 
     [Fact]
@@ -189,6 +229,7 @@ public sealed class HistoryTests
         NodeInfo saved = r.History.Log("studio").Single(n => n.Kind == "auto");
         Assert.Equal("unsaved studio edit", (await r.History.PeekAsync(saved.NodeId))["song.amplet"]);
         Assert.Equal(oldStudio, saved.ParentId);
+        Assert.Equal("Automatic checkpoint before making garage the main branch", saved.Message);
         Assert.Equal(saved.NodeId, promoted.ParentId);
         Assert.Equal(promoted.NodeId, r.History.LineOf("studio").Head);
     }
@@ -415,6 +456,69 @@ public sealed class HistoryTests
     }
 
     [Fact]
+    public async Task Promote_names_the_work_that_only_the_replaced_line_has_and_not_what_an_earlier_promote_brought()
+    {
+        using HistoryRig r = await HistoryRig.CreateAsync(("song.amplet", "v1"));
+        r.Write("song.amplet", "garage v2");
+        await r.History.CheckpointAsync("garage work");
+        Assert.Empty(r.History.OnlyOnPromoted());
+        await r.History.PromoteAsync();
+        r.Write("song.amplet", "garage v3");
+        await r.History.CheckpointAsync("more garage work");
+        Assert.Empty(r.History.OnlyOnPromoted());   // studio has a revision of its own (the promote), and no work of its own
+
+        await r.History.GoAsync("studio");
+        r.Write("song.amplet", "better snare");
+        await r.History.CheckpointAsync("better snare");
+        r.Write("song.amplet", "better snare and hat");
+        await r.History.CheckpointAsync("better hat");
+        Assert.Equal(["better hat", "better snare"], r.History.OnlyOnPromoted().Select(n => n.Message));
+
+        await r.History.PromoteAsync();
+        Assert.Empty(r.History.OnlyOnPromoted());
+    }
+
+    [Fact]
+    public async Task Promote_refuses_a_dropped_line_and_makes_nothing_when_both_hold_the_same_files()
+    {
+        using HistoryRig r = await HistoryRig.CreateAsync(("song.amplet", "v1"));
+        string studio = r.History.LineOf("studio").Head;
+        Assert.Equal(studio, (await r.History.PromoteAsync()).NodeId);
+        Assert.Single(r.History.AllNodes());
+
+        r.Write("song.amplet", "v2");
+        await r.History.CheckpointAsync("garage work");
+        await r.History.GoAsync("studio");
+        DropLineAct drop = new(r.History, "garage");
+        await drop.RunAsync(r.Journal, r.Context, "user", drop.Acceptance, "not needed");
+        Assert.Equal("AMP5242", Assert.Throws<AmpleException>(() => r.History.PreviewPromote()).DiagnosticCode);
+        Assert.Equal("AMP5242", (await Assert.ThrowsAsync<AmpleException>(async () => await r.History.PromoteAsync())).DiagnosticCode);
+        Assert.Equal(studio, r.History.LineOf("studio").Head);
+    }
+
+    [Fact]
+    public async Task Dropping_a_line_counts_only_the_revisions_that_nothing_else_reaches()
+    {
+        using HistoryRig r = await HistoryRig.CreateAsync(("song.amplet", "v1"));
+        r.Write("song.amplet", "v2");
+        await r.History.CheckpointAsync("garage work");
+        await r.History.ForkAsync("idea");
+        await r.History.GoAsync("idea");
+        foreach (string text in new[] { "a", "b", "c" })
+        {
+            r.Write("song.amplet", text);
+            await r.History.CheckpointAsync(text);
+        }
+
+        await r.History.GoAsync("garage");
+        DryRunResult plan = await new DropLineAct(r.History, "idea").DryRunAsync(r.Context, CancellationToken.None);
+        Assert.StartsWith("3 ", plan.Impact[1], StringComparison.Ordinal);
+        await r.History.TagAsync("keep", r.History.Log("idea")[1].NodeId, "x");
+        plan = await new DropLineAct(r.History, "idea").DryRunAsync(r.Context, CancellationToken.None);
+        Assert.StartsWith("1 ", plan.Impact[1], StringComparison.Ordinal);   // the tag keeps the two before it
+    }
+
+    [Fact]
     public async Task Promote_refuses_when_the_branch_has_a_newer_revision_than_the_one_that_was_shown()
     {
         using HistoryRig r = await HistoryRig.CreateAsync(("song.amplet", "v1"));
@@ -441,5 +545,85 @@ public sealed class HistoryTests
         NodeInfo promoted = await r.History.PromoteAsync();
 
         Assert.Equal(promoted.NodeId, r.History.LineOf("studio").Head);
+    }
+
+    [Fact]
+    public async Task The_look_for_changes_reads_a_file_that_another_program_has_open_and_a_checkpoint_does_not()
+    {
+        using HistoryRig r = await HistoryRig.CreateAsync(("a.amplet", "a1"));
+        r.Write("a.amplet", "a2");
+        using FileStream writer = new(Path.Combine(r.Root, "a.amplet"), FileMode.Open, FileAccess.Write, FileShare.ReadWrite | FileShare.Delete);
+        Assert.Equal(["a.amplet changed"], (await r.History.WorkingChangesAsync()).Select(c => $"{c.Path} {c.Change}"));
+        Assert.True(await r.History.IsDirtyAsync());
+        if (OperatingSystem.IsWindows()) await Assert.ThrowsAsync<IOException>(async () => await r.History.CheckpointAsync("half written"));
+    }
+
+    [Fact]
+    public async Task A_checkpoint_of_some_files_leaves_the_others_changed()
+    {
+        using HistoryRig r = await HistoryRig.CreateAsync(("a.amplet", "a1"), ("b.amplet", "b1"), ("c.amplet", "c1"));
+        r.Write("a.amplet", "a2");
+        r.Write("b.amplet", "b2");
+        r.Write("new.amplet", "n");
+        File.Delete(Path.Combine(r.Root, "c.amplet"));
+        NodeInfo? made = await r.History.CheckpointAsync("half", ["a.amplet", "c.amplet", "../outside.amplet", "not there.amplet"]);
+        Assert.NotNull(made);
+        IReadOnlyDictionary<string, string> kept = await r.History.PeekAsync(made.NodeId);
+        Assert.Equal(["a.amplet=a2", "b.amplet=b1"], kept.OrderBy(f => f.Key, StringComparer.Ordinal).Select(f => $"{f.Key}={f.Value}"));
+        Assert.Equal(["b.amplet changed", "new.amplet added"], (await r.History.WorkingChangesAsync()).Select(c => $"{c.Path} {c.Change}"));
+        Assert.Null(await r.History.CheckpointAsync("nothing", ["a.amplet"]));
+        Assert.Equal(made.NodeId, r.History.LineOf("garage").Head);
+    }
+
+    [Fact]
+    public async Task An_older_revision_comes_back_as_a_new_checkpoint_and_nothing_is_lost()
+    {
+        using HistoryRig r = await HistoryRig.CreateAsync(("song.amplet", "one"), ("old.amplet", "old"));
+        string first = r.History.LineOf("garage").Head;
+        r.Write("song.amplet", "two");
+        r.Write("later.amplet", "later");
+        r.Write("part.module", "module");
+        File.Delete(Path.Combine(r.Root, "old.amplet"));
+        NodeInfo second = (await r.History.CheckpointAsync("second"))!;
+        r.Write("song.amplet", "not in a checkpoint");
+
+        NodeInfo? made = await r.History.RestoreRevisionAsync(first);
+
+        Assert.NotNull(made);
+        Assert.Equal("garage", r.History.CurrentLine);
+        Assert.Equal(("one", "old", null), (r.Read("song.amplet"), r.Read("old.amplet"), r.Read("later.amplet")));
+        Assert.Equal("module", r.Read("part.module"));   // a module is never deleted by going back
+        Assert.False(await r.History.IsDirtyAsync());
+        IReadOnlyList<NodeInfo> log = r.History.Log("garage");
+        Assert.Equal(["checkpoint", "auto", "checkpoint", "start"], log.Select(n => n.Kind));
+        Assert.Equal(made.NodeId, log[0].NodeId);
+        Assert.Equal("Restored: " + log[3].Message, log[0].Message);
+        Assert.Equal("not in a checkpoint", (await r.History.PeekAsync(log[1].NodeId))["song.amplet"]);
+        Assert.Equal(second.NodeId, log[2].NodeId);
+        Assert.Null(await r.History.RestoreRevisionAsync(first));   // the files are the same already
+        Assert.Equal(4, r.History.Log("garage").Count);
+    }
+
+    [Fact]
+    public async Task A_branch_gets_another_name_with_its_checkpoints_and_stays_the_open_one()
+    {
+        using HistoryRig r = await HistoryRig.CreateAsync(("song.amplet", "one"));
+        await r.History.ForkAsync("idea");
+        await r.History.ForkAsync("other");
+        await r.History.GoAsync("idea");
+        r.Write("song.amplet", "two");
+        string head = (await r.History.CheckpointAsync("second"))!.NodeId;
+        Assert.Equal(head, (await r.History.RenameLineAsync("idea", "bridge")).Head);
+        Assert.Equal("bridge", r.History.CurrentLine);
+        Assert.Equal(["bridge", "garage", "other", "studio"], r.History.Lines().Select(l => l.Name));
+        await r.History.RenameLineAsync("other", "third");
+        Assert.Equal("bridge", r.History.CurrentLine);   // another branch than the open one
+        foreach ((string from, string to) in new[] { ("bridge", "garage"), ("garage", "x"), ("studio", "x") })
+        {
+            Assert.Equal("AMP5241", (await Assert.ThrowsAsync<AmpleException>(async () => await r.History.RenameLineAsync(from, to))).DiagnosticCode);
+        }
+
+        Assert.Equal("AMP5243", (await Assert.ThrowsAsync<AmpleException>(async () => await r.History.RenameLineAsync("nope", "x"))).DiagnosticCode);
+        Assert.Equal(["bridge", "garage", "studio", "third"], r.History.Lines().Select(l => l.Name));
     }
 }

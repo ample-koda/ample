@@ -139,11 +139,23 @@ internal static class HistoryApi
 
     /// <summary>The route /api/history/promote-preview. (GET /api/history/promote-preview)</summary>
     /// <param name="s">The project.</param>
+    /// <param name="c">The request: <c>from</c> is the branch, garage when it is left out.</param>
     /// <returns>The answer.</returns>
-    internal static IResult PromotePreview(ProjectSession s)
+    internal static IResult PromotePreview(ProjectSession s, HttpContext c)
     {
-        return Ok(s.History.PreviewPromote());
+        return Ok(s.History.PreviewPromote(BranchOf(c)));
     }
+
+    /// <summary>The route /api/history/promote-lost. (GET /api/history/promote-lost)</summary>
+    /// <param name="s">The project.</param>
+    /// <param name="c">The request: <c>from</c> is the branch, garage when it is left out.</param>
+    /// <returns>The answer.</returns>
+    internal static IResult PromoteLost(ProjectSession s, HttpContext c)
+    {
+        return Ok(s.History.OnlyOnPromoted(BranchOf(c)).Select(n => new { n.NodeId, n.Message }));
+    }
+
+    private static string BranchOf(HttpContext c) => c.Request.Query["from"].ToString() is { Length: > 0 } from ? from : "garage";
 
     /// <summary>The route /api/history/promote. (POST /api/history/promote)</summary>
     /// <param name="s">The project.</param>
@@ -153,7 +165,7 @@ internal static class HistoryApi
     internal static async Task<IResult> Promote(ProjectSession s, HttpContext c, EventBus events)
     {
         JsonElement promoteBody = Obj(await Body(c));
-        NodeInfo n = await s.History.PromoteAsync(cancellationToken: c.RequestAborted, expectedHead: Opt(promoteBody, "expect"));
+        NodeInfo n = await s.History.PromoteAsync(Opt(promoteBody, "from") ?? "garage", cancellationToken: c.RequestAborted, expectedHead: Opt(promoteBody, "expect"));
         s.ForgetDocs();
         events.Publish("history.changed", new { kind = "promote" });
         return Ok(new { node = n.NodeId });

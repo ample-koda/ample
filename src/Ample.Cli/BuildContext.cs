@@ -448,7 +448,7 @@ internal sealed class BuildContext : IDisposable
         foreach (string entry in Directory.EnumerateFileSystemEntries(source))
         {
             string name = Path.GetFileName(entry);
-            if (name is ProjectLayout.AmpleFolder or "out" or "exports" or ".git") continue;
+            if (name is ProjectLayout.AmpleFolder or "out" or "exports" or ".git" || ProjectStage.LeadsOut(source, entry, name)) continue;
             string dest = Path.Combine(target, name);
             if (Directory.Exists(entry))
             {

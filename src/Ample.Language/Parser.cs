@@ -3345,7 +3345,7 @@ public static partial class Parser
             for (int k = 0; k < lines.Length; k++)
             {
                 EvaluationAllowance.Read(1 + (lines[k].Length / 16));
-                int comment = lines[k].IndexOf('#', StringComparison.Ordinal);
+                int comment = NotePipeline.CommentStart(lines[k]);
                 foreach (ValueMatch m in WordRun().EnumerateMatches(comment < 0 ? lines[k] : lines[k].AsSpan(0, comment)))
                 {
                     string word = lines[k].Substring(m.Index, m.Length);
@@ -3450,7 +3450,8 @@ public static partial class Parser
                     for (int k = 0; k < lines.Length; k++)
                     {
                         if (k >= info.Line && k <= info.Line + declaredLines) continue;
-                        string code = lines[k].Contains('#', StringComparison.Ordinal) ? lines[k][..lines[k].IndexOf('#', StringComparison.Ordinal)] : lines[k];
+                        int comment = NotePipeline.CommentStart(lines[k]);
+                        string code = comment < 0 ? lines[k] : lines[k][..comment];
                         if (call.IsMatch(code)) Add(k, "AMP2093", Severity.Warning, $"\"{info.Name}\" is deprecated{(why.Length > 0 ? ": " + why : ".")}", new Opts { Needle = info.Name, Hint = "Use what the doc comment points to, or silence this with # ample-ignore AMP2093 on the line above." });
                     }
                 }

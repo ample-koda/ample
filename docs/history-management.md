@@ -144,17 +144,27 @@ keeps its history there: Serendipity says so and does nothing here. Every act is
 
 | Act | What it does | What it asks |
 | --- | --- | --- |
-| Checkpoint | A revision of the source files on the branch you are on. | A name, and what goes in: all work (open files with changes and recovery drafts are saved first; the state on the disk can be kept first as a checkpoint of its own) or the saved files only. When nothing changed it offers a tag on the newest revision. |
-| Go here, go to a branch | Puts the files of that branch into the project. A revision where no branch ends gets a new branch. | What to do with work that is not saved, and which branch when several end there. |
-| New branch from here | A new branch at that revision, with or without going there. | The name. |
-| Tag | A locked name on a revision. | The name and, if you like, why. |
-| Make garage the main branch | studio gets a new revision with the files of garage. | Shows what changes first. If garage got another revision in the meantime, it stops and nothing changes. |
-| Bring back | Undoes the drop of a branch. | Nothing. |
-| Drop a branch, move or remove a tag, clean up the history | Dangerous acts. | The dialog below. |
+| Checkpoint | Keeps the source files as they are now, on the branch you are on. | A name, and what goes in: all work (open files with changes and recovery drafts are saved first; the state on the disk can be kept first as a checkpoint of its own) or the saved files only. When nothing changed it offers a tag on the newest checkpoint. |
+| Checkpoint in the Source Control panel | The same, of the files that are ticked in the list. The others stay as they are and stay in the list. All open files are saved first. The first checkpoint of a project always holds everything. | Nothing: the message is typed in the panel. |
+| Restore this checkpoint | All files as they are in that checkpoint, as a new checkpoint on the branch you are on. A module that the checkpoint does not hold stays. | Whether to do it, and what to do with work that is not saved. What is on the disk and not in a checkpoint yet is kept in one first. |
+| Discard all changes | Every changed file as it is in the newest checkpoint, also a removed one. New files stay. *Undo discard* in the panel brings the changes back until the project is closed; a file that changed since is left alone and named. The button is there while there is something it can bring back. | The list of files. |
+| Rename a branch | Another name for the branch; its checkpoints and tags stay. studio and garage keep their names. | The name. |
+| Go here, go to a branch | Puts the files of that branch into the project. A checkpoint where no branch ends gets a new branch. | What to do with work that is not saved, and which branch when several end there. |
+| New branch from here | A new branch at that checkpoint, with or without going there. | The name. |
+| Tag | A locked name on a checkpoint. | The name and, if you like, why. |
+| Make a branch the main branch | studio gets a new checkpoint with the files of that branch: the one you chose, or the open one. On studio itself it asks which branch. No merge. | Shows three parts, each only when it holds something: *Leaves the song* (the checkpoints that only studio has and, with studio open, what is saved without a checkpoint or not saved; Enter then cancels), *Files that change*, and *Not included* (with the branch itself open: its work that is not in a checkpoint). If the branch got another checkpoint in the meantime, it stops and nothing changes. A dropped branch is refused, and nothing is made when both hold the same files. |
+| Drop a branch | Puts the branch away; its checkpoints stay. The branch that is open and studio cannot be dropped. | Nothing: the notice that says it has *Undo*. |
+| Bring back | Undoes the drop of a branch, also later. | Nothing. |
+| Move or remove a tag, clean up the history | Dangerous acts. | The dialog below. |
+
+The message of a checkpoint cannot be changed: the id of a checkpoint is computed from its message too, and `history.db` refuses a change of a checkpoint. A tag adds words to it.
 
 **Work that is not saved.** Before other files come into the project, Serendipity names every open file with changes and every recovery draft, also of files that
 are not open. *Save first* writes them all, *Discard them* leaves them behind (their text stays in AMPLE Redux), *Cancel* changes nothing. A draft of a file
 that was changed in the meantime is never written over it without a question. When a file cannot be saved, nothing is switched.
+
+**Automatic checkpoints.** Work that is saved but in no checkpoint gets an automatic one before the switch, on the branch you leave, and the message says so. The normal view of
+History leaves these out, unless a branch ends there, a tag is on it or you are there; *Advanced view* shows them.
 
 **The open files follow.** After a switch every open tab shows the text of its file. That is one step of Undo: Undo brings your text back as a change that is not
 saved. The tab of a file that the branch does not have closes, and the status line names it.
@@ -173,27 +183,42 @@ Studio and follow it: a checkpoint or a new branch is in every view at once, als
 
 | View | Keys | What it shows |
 | --- | --- | --- |
-| Source Control | Ctrl+Alt+G | The panel for the daily work: the branch, the changed files, a checkpoint with its message, and the newest revisions. |
-| Branches | Ctrl+Alt+B | Every branch as a box in a tree: what it was forked from, the message of its tip and its latest revisions as dots. |
-| History | Ctrl+Alt+H | Every revision, with a lane per branch, or as a list with the newest first. |
-| Compare | Ctrl+Alt+D | Two states next to each other: the files that differ with their added and removed lines, and the lines of the chosen file. |
+| Source Control | Ctrl+Alt+G | The panel for the daily work: the branch, the changed files, a checkpoint with its message, and the newest checkpoints. |
+| Branches | Ctrl+Alt+B | Every branch as a box in a tree: what it was forked from, the message of its tip and its latest checkpoints as dots. |
+| History | Ctrl+Alt+H | Every checkpoint, with a lane per branch, or as a list with the newest first. |
+| Compare | Ctrl+Alt+D | Two states next to each other: the files that differ with how many lines do, and the lines of the chosen file. One side can be the project as it is now. |
 | Checkpoint | Ctrl+Alt+S | The act of section 16. |
 
 **Branches.** A click chooses a branch and marks its path to the root; a double click or Enter goes to its tip. The arrow keys walk through the tree: left folds
 a branch and then steps out, right unfolds and then steps in. The search looks at the names and at the message of the tip. *Show dropped* adds the branches that
-were put away; *Bring back* returns one. A click on a dot shows that revision in History.
+were put away; *Bring back* returns one. A click on a dot shows that checkpoint in History.
 
-**History.** The normal view shows the recent revisions and what matters (tips, studio, where you are, tags); a dashed line runs over revisions that are left out.
-*Advanced view* shows all of them, also of dropped branches, with their ids. Beside the graph is the chosen revision: its branch, tags and time, its AMPLE Redux
-record, its files and what changed in each since the revision before. A double click on a file compares it with now and can restore it.
+**History.** The normal view shows the recent checkpoints and what matters (tips, studio, where you are, tags); a dashed line runs over checkpoints that are left out.
+*Advanced view* shows all of them, also of dropped branches, with their ids. Beside the graph is the chosen checkpoint: its branch, tags and time, its AMPLE Redux
+record, its files and what changed in each since the checkpoint before. A double click on a file, or *Changes* for all of them, opens Compare with the checkpoint before it
+on the left. A right click on a file has *Compare with now* too, where the file can be put back.
 
-**A revision and AMPLE Redux.** A revision leads to the record that made it (*Show AR-12*). In AMPLE Redux a chosen step leads back to the revision it made, or else
-to the first revision that was made after it; the button says which of the two it is.
+**A checkpoint and AMPLE Redux.** It leads to the record that made it (*Show AR-12*). In AMPLE Redux a chosen step leads back to the checkpoint it made, or else
+to the first checkpoint that was made after it; the button says which of the two it is.
 
-**Compare.** Each side is a branch (its saved tip), a tag or a revision. Text that is not saved is not part of it. A binary file is named as one, and a file of which
-only the line ends differ says so. When you choose again while the first answer is still being read, only the newest choice is shown.
+**Compare.** Each side is a branch (its newest checkpoint), a tag, a checkpoint or *Now*: the open text, also when it is not saved, and otherwise the file on the disk. A
+binary file is named as one, and a file of which only the line ends differ says so. When you choose again while the first answer is still being read, only the newest
+choice is shown. *Compare B with now* keeps the state on the right and puts now beside it. *Files and restore...* in the menu of a checkpoint, a branch or a tag opens Compare
+with now; for a branch and a tag the picker has all of its checkpoints.
+
+*Restore this file...* is there while one side is *Now*. It asks first, with the older text on the left, and puts the text into the open file as one change that Undo takes
+back. A file that was removed is made again. The comparison reads *Now* again after it, after a save and when the tab comes to the front.
+
+**The lines of a comparison** (in Compare, the Source Control panel, AMPLE Redux and the questions that show two texts). The old text is on the left. Both sides scroll
+together, and a grey gap stands where only the other side has a line. In a line that changed the characters that differ are marked stronger, and the view opens at the first
+one, also when it is far to the right. F7 and Shift+F7, or the two arrows, go to the next and the previous change. A line that changed counts as one changed line.
+*Unified* shows both texts below each other.
 
 **The Outline** lists the branches and tags too: a click shows one in Branches or in History, a double click goes there, a right click opens the same menu.
+
+### Search in the history
+The box at the top of History searches every checkpoint: its message, its branch, its tags, its id and the paths of the files it changed. Every word must match, in any order. The checkpoints that match
+are shown as a list, newest first, also the ones that the simple view leaves out. A checkpoint that is asked for from elsewhere clears the search when it does not match.
 
 ### The Source Control panel, the status bar and the marks
 The panels left of the open files (Project, Source Control, Toolbox, Templates and Outline) have their tabs in one strip on the left edge, read from top to
@@ -203,13 +228,13 @@ side: a group on the left has the strip, a group on the right or below has its t
 While source control is off the panel is a start page that says what source control is, with
 **Turn on source control…**. While it is on it shows, from the top:
 - the **branch**, a list to switch to another one (it asks about work that is not saved first) and a button for a new branch;
-- the **message** and **Checkpoint** (Ctrl+Enter in the message). A checkpoint saves the open files first. *Checkpoint and tag* gives the new revision a name too;
-- the **changes** since the newest revision, each with a letter: A is new, M is changed, D is removed. An open file with changes that are not saved is in the list
-  as well. A double click or Enter compares the file with the newest revision, as a tab that follows the file while you work; a new file opens. The right-click
-  menu has *Open*, *Compare with the newest revision*, *Discard changes…* and *Copy path in the project*;
-- the **latest revisions**, with *Show all revisions* for the whole history, and links to Branches and Compare.
+- the **message** and **Checkpoint** (Ctrl+Enter in the message). A checkpoint saves the open files first. *Checkpoint and tag* gives the new checkpoint a name too;
+- the **changes** since the newest checkpoint, each with a letter: A is new, M is changed, D is removed. An open file with changes that are not saved is in the list
+  as well. A double click or Enter compares the file with the newest checkpoint, as a tab that follows the file while you work; a new file opens. The right-click
+  menu has *Open*, *Compare with the newest checkpoint*, *Discard changes…* and *Copy path in the project*;
+- the **latest checkpoints**, with *Show all checkpoints* for the whole history, and links to Branches and Compare.
 
-*Discard changes* asks first and shows both texts. It puts the file back as it is in the newest revision and saves it; Undo in the open file brings your changes back.
+*Discard changes* asks first and shows both texts. It puts the file back as it is in the newest checkpoint and saves it; Undo in the open file brings your changes back.
 A removed file is made again. A new file has no older version, so it stays.
 
 The **status bar** shows the branch and the number of changed files at the right; a click opens a menu with the branches, the panel and the history. While source control
@@ -220,11 +245,25 @@ The menu, the palette and the shortcuts follow the state. While it is off the me
 and shows the panel. A project where it is off gets one line about it under the toolbar, each time you open it, until you
 click *Don't show again* (kept per project, on this computer) or have turned source control on there once.
 
+### Samples
+A checkpoint keeps the texts of the project, and the **name and checksum** of every sample those texts name: audio, SoundFonts, modules, SFZ maps and what a map, a
+folder or a tracker brings along. The samples themselves are not copied.
+
+After going to a branch, restoring a checkpoint or making a branch the main one, the Studio says which samples are missing or are another file now. *Look only* says
+it in its bar, and `ample go` and `ample peek` write a line for each.
+- A sample that changed while no text changed makes no new checkpoint.
+- Not covered: sounds of a pack, files outside the project, and a sample that could not be read when the checkpoint was made.
+- A checkpoint from before AMPLE kept this says nothing about its samples.
+
 ### Look only
-*Look only* opens an older state read-only in a tab of its own, with a bar that says what you are looking at. The bar has a list of the texts of that state and
-*Exit preview*.
+*Look only* opens an older checkpoint read-only in a tab of its own, with a bar that says what you are looking at. The bar has *Then* and *Now*, a list of the texts
+of that state and *Exit preview*.
 - Everything you see is of that state: the views, the properties, the modules and components it imports and its `ample.lock`. Files that the project has now but
-  not then are not found. Sounds are not part of a revision, so nothing is played.
+  not then are not found.
+- *Play* builds the older song and plays it. *Then* and *Now* switch between that song and the song as it is now, also what is not saved, at the same bar. Both are built in a
+  temporary folder, so no file of the project changes; the takes go into the takebank, and a second time they are there already.
+- The samples are those that the project has now: a checkpoint does not keep samples. The bar names the ones that are missing or are another file.
+- *Play* always builds the whole song here, also when Fuse or Pulse is chosen. A block on its own is not played.
 - Building, saving, checkpoints, promoting, new branches from the menu and every change of the song are off. An act that goes somewhere (*Switch to*, *Create a
   branch here and switch*) leaves the preview first and then asks about work that is not saved.
 - Your open files stay open behind it. *Exit preview*, the shortcut to close a tab, or opening another project ends the preview, and your files are there again
@@ -234,14 +273,14 @@ click *Don't show again* (kept per project, on this computer) or have turned sou
 In Serendipity source control starts **off** in every project, also in one that has a history already. The web Studio and the server are not changed: they keep
 the history as always.
 
-**Off** means that Serendipity makes and reads no history: no checkpoint on Save all, no first revision, no act. Undo, AMPLE Redux and backups are not source control
+**Off** means that Serendipity makes and reads no history: no checkpoint on Save all, no first checkpoint, no act. Undo, AMPLE Redux and backups are not source control
 and go on as always. A history that exists stays in the project untouched.
 The assistant sees no saved points either; it can still search AMPLE Redux. The file `.ample/history.db` can be there while source control is off: AMPLE keeps the
 takes of your builds in the same file.
 
 **Turning it on** is a wizard of four steps, and nothing changes before its last button:
 1. *What it does*, and the system (with one system it is shown, not asked).
-2. *This project*: the folder, the files that are kept, what is not kept, and the history when there is one ("23 revisions, branches garage and studio"). Without a
+2. *This project*: the folder, the files that are kept, what is not kept, and the history when there is one ("23 checkpoints, branches garage and studio"). Without a
    history you name the first checkpoint.
 3. *Preferences*: a checkpoint on Save all (on), a backup folder (may stay empty), and whether projects you make from now on start with it (off).
 4. *Summary*, and **Turn on**. When something fails the reason is shown and it stays off. Closing the window while it works stops the work first.
@@ -263,7 +302,7 @@ goes along. A project where nobody turned it on is off, also one with a history.
   or command in it.
 - A file that is broken or names an unknown system means off, and Serendipity says so. Turning source control on again writes a good one. A file of a newer AMPLE also
   means off, and is not written over. A link in its place, or in the place of `.ample`, is not followed.
-- Opening a project that is on writes nothing in its history and runs nothing: no checkpoint, no first revision, no repair. When the project has no history yet, the first
+- Opening a project that is on writes nothing in its history and runs nothing: no checkpoint, no first checkpoint, no repair. When the project has no history yet, the first
   checkpoint you make starts it. A history an older AMPLE made, or one a crash left half-written, is only repaired by an act of yours.
 
 **What stays on this computer**, in `settings.json` of your AMPLE folder (`%LOCALAPPDATA%\ample` on Windows, or `AMPLE_HOME`):
@@ -294,7 +333,7 @@ that ships. The tests have a second one with other features, which shows that no
 - a name for the state file (small letters, digits and dashes, at most 32), a name and a description for the wizard, and the reason when it cannot be used (the program is not installed, the folder is part of
   another repository);
 - a plan that changes nothing (files kept and not kept, the branch, the history that exists) and a set-up that never changes a history that exists;
-- the reads: branches with their revisions, the files of a revision, the differences between two states, the changed files on the disk, and the saved text of one file;
+- the reads: branches with their checkpoints, the files of a checkpoint, the differences between two states, the changed files on the disk, and the saved text of one file;
 - the general acts: checkpoint, new branch, go to a branch;
 - its `SourceControlFeatures`, with the interface of each one: promote, drop and bring back, clean up, tags, a checkpoint of some files. The session refuses an act of a
   feature that is not there, and the views hide it.

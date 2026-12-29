@@ -74,6 +74,14 @@ public sealed record RackRow(RackRowKind Kind, string Block, string Name, string
     /// <summary>Gets the steps of one bar.</summary>
     public int Width { get; init; } = 16;
 
+    /// <summary>Gets what each step is in the song of now, for a row of an older checkpoint; null when there is nothing to compare with.</summary>
+    public IReadOnlyList<char>? Now { get; init; }
+
+    /// <summary>Tells whether a step of an older checkpoint is another one now: on or off, or another strength.</summary>
+    /// <param name="step">The place in <see cref="Steps"/>.</param>
+    /// <returns>True when it is.</returns>
+    public bool Differs(int step) => Now is { } now && Steps is { } steps && ChannelRack.Level(steps[step].Value) != ChannelRack.Level(now[step]);
+
     /// <summary>Gets the bars of the pattern.</summary>
     public int Bars { get; init; } = 1;
 
@@ -108,6 +116,28 @@ public static class ChannelRackSong
 {
     /// <summary>The most rows one block gives; the Patterns view has them all.</summary>
     public const int MostRows = 64;
+
+    /// <summary>Puts beside each step of an older checkpoint what it is in the song of now. A row that is not there any more has no steps now.</summary>
+    /// <param name="rows">The rows of the checkpoint.</param>
+    /// <param name="now">The rows of now, of the same patterns.</param>
+    /// <returns>The rows of the checkpoint.</returns>
+    public static IReadOnlyList<RackRow> BesideNow(IReadOnlyList<RackRow> rows, IReadOnlyList<RackRow> now)
+    {
+        ArgumentNullException.ThrowIfNull(rows);
+        ArgumentNullException.ThrowIfNull(now);
+        List<RackRow> left = [.. now.Where(r => r.Steps is not null)];
+        return
+        [
+            .. rows.Select(row =>
+            {
+                if (row.Steps is not { } steps) return row;
+                RackRow? same = left.FirstOrDefault(r => (r.Kind, r.Block, r.Name, r.Pattern) == (row.Kind, row.Block, row.Name, row.Pattern));
+                if (same is not null) left.Remove(same);   // two voices with one name: the second is compared with the second
+                Dictionary<(int, int), char> there = (same?.Steps ?? []).ToDictionary(c => (c.Bar, c.Step), c => c.Value);
+                return row with { Now = [.. steps.Select(c => there.GetValueOrDefault((c.Bar, c.Step), '.'))] };
+            }),
+        ];
+    }
 
     /// <summary>Gives the rows.</summary>
     /// <param name="doc">The song.</param>

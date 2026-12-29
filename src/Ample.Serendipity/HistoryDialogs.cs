@@ -5,14 +5,14 @@ using System.Windows.Media;
 
 namespace Ample.Serendipity;
 
-/// <summary>The shape every dialog of the history has: a title, an explanation, its own fields, what is wrong with them, and the answers (the safe one last).</summary>
+/// <summary>The shape every dialog of the history has: a title, what it is about, short notes, its own parts and fields, what is wrong with them, and the answers (the safe one last).</summary>
 public class HistoryDialog : Window
 {
     private readonly StackPanel body = new();
     private readonly TextBlock problem = new() { Margin = new Thickness(0, 6, 0, 0), TextWrapping = TextWrapping.Wrap };
     private readonly StackPanel buttons = new() { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 12, 0, 0) };
 
-    private protected HistoryDialog(string title, string intro)
+    private protected HistoryDialog(string title, string intro, params string[] notes)
     {
         Title = title;
         Width = 540;
@@ -29,7 +29,8 @@ public class HistoryDialog : Window
         AutomationProperties.SetName(problem, "Problem");
         AutomationProperties.SetLiveSetting(problem, AutomationLiveSetting.Polite);
         StackPanel all = new() { Margin = new Thickness(16) };
-        all.Children.Add(new TextBlock { Text = intro, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 8) });
+        all.Children.Add(new TextBlock { Text = intro, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 4) });
+        foreach (string note in notes) all.Children.Add(Note(note));
         all.Children.Add(body);
         all.Children.Add(problem);
         all.Children.Add(buttons);
@@ -42,10 +43,21 @@ public class HistoryDialog : Window
     /// <summary>Gets what is wrong with the fields, as it is shown.</summary>
     internal string ProblemText => problem.Text;
 
+    private protected static TextBlock Note(string text)
+    {
+        TextBlock note = new() { Text = text, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 4) };
+        note.SetResourceReference(TextBlock.ForegroundProperty, "Muted");
+        return note;
+    }
+
+    private protected void AddSections(IEnumerable<DialogSection> sections) => body.Children.Add(DialogSections.All(sections));
+
+    private protected void AddNote(string text) => body.Children.Add(Note(text));
+
     private protected T Add<T>(T field, string name, string? label = null)
         where T : FrameworkElement
     {
-        if (label is not null) body.Children.Add(new TextBlock { Text = label, Margin = new Thickness(0, 6, 0, 2) });
+        if (label is not null) body.Children.Add(new TextBlock { Text = label, Margin = new Thickness(0, 8, 0, 4) });
         AutomationProperties.SetName(field, name);
         body.Children.Add(field);
         return field;
@@ -58,14 +70,14 @@ public class HistoryDialog : Window
         return field;
     }
 
-    // the answers in order; the last one is Cancel. check refuses an answer and says why
-    private protected void Answers(IReadOnlyList<string> texts, Func<string?>? check = null)
+    // the answers in order; the last one is Cancel. check refuses an answer and says why; Enter gives the first one, or Cancel when that is asked for
+    private protected void Answers(IReadOnlyList<string> texts, Func<string?>? check = null, bool enterCancels = false)
     {
         for (int i = 0; i < texts.Count; i++)
         {
             int index = i;
             bool last = i == texts.Count - 1;
-            Button button = new() { Content = texts[i], Padding = new Thickness(14, 4, 14, 4), Margin = new Thickness(8, 0, 0, 0), IsDefault = i == 0, IsCancel = last };
+            Button button = new() { Content = texts[i], Padding = new Thickness(14, 4, 14, 4), Margin = new Thickness(8, 0, 0, 0), IsDefault = enterCancels ? last : i == 0, IsCancel = last };
             AutomationProperties.SetName(button, texts[i]);
             button.Click += (_, _) => Choose(index, last ? null : check);
             buttons.Children.Add(button);
@@ -98,22 +110,22 @@ public class HistoryDialog : Window
 /// <summary>The checkpoint dialog: a name, what goes into it, and whether the state on the disk is kept first.</summary>
 public sealed class CheckpointDialog : HistoryDialog
 {
+    /// <summary>The choice to keep the saved files apart, before the open work is written over them.</summary>
+    internal const string KeepFirst = "Make a checkpoint of the saved files first";
+
     private readonly TextBox name;
     private readonly CheckBox keep;
 
     /// <summary>Initializes a new instance of the <see cref="CheckpointDialog"/> class.</summary>
     /// <param name="branch">The current branch.</param>
     public CheckpointDialog(string branch)
-        : base(
-            "Checkpoint",
-            $"Branch: {branch}. A checkpoint is a revision of the source files on this branch. \"Save all work and checkpoint\" first writes every open file with "
-            + "changes and every recovery draft, then takes the revision. \"Saved files only\" takes the files as they are on the disk.")
+        : base("Checkpoint", $"Branch: {branch}")
     {
         name = AddText("Checkpoint name", "Name (empty = \"checkpoint\")");
-        keep = Add(
-            new CheckBox { Content = "Also keep the state on the disk first (a checkpoint before the work is saved)", Margin = new Thickness(0, 8, 0, 0) },
-            "Also keep the state on the disk first");
+        keep = Add(new CheckBox { Content = KeepFirst, Margin = new Thickness(0, 8, 0, 8) }, KeepFirst);
         keep.SetResourceReference(ForegroundProperty, "Text");
+        AddNote("Save all work and checkpoint: open files and recovery drafts are saved first.");
+        AddNote("Saved files only: what is not saved stays out.");
         Answers(["Save all work and checkpoint", "Saved files only", "Cancel"]);
     }
 
@@ -134,38 +146,65 @@ public sealed class ForkDialog : HistoryDialog
     private readonly TextBox name;
 
     /// <summary>Initializes a new instance of the <see cref="ForkDialog"/> class.</summary>
-    /// <param name="suggested">The name it starts with.</param>
+    /// <param name="checkpoint">The message of the checkpoint it starts at.</param>
     /// <param name="taken">The names that exist.</param>
-    public ForkDialog(string suggested, IReadOnlyList<string> taken)
-        : base("Create a branch", "The new branch starts at the chosen revision. The revision itself does not change.")
+    public ForkDialog(string checkpoint, IReadOnlyList<string> taken)
+        : base("Create a branch", $"Checkpoint: {checkpoint}", "The new branch starts here.")
     {
-        name = AddText("Branch name", "Name of the branch", suggested);
+        name = AddText("Branch name", "Name of the branch");
         Answers(["Create the branch", "Cancel"], () => HistoryNames.Problem(name.Text, "branch", taken));
     }
 
     /// <summary>Asks.</summary>
     /// <param name="owner">The window it belongs to.</param>
-    /// <param name="suggested">The name it starts with.</param>
+    /// <param name="checkpoint">The message of the checkpoint it starts at.</param>
     /// <param name="taken">The names that exist.</param>
     /// <returns>The name, or null.</returns>
-    public static string? Ask(Window owner, string suggested, IReadOnlyList<string> taken)
+    public static string? Ask(Window owner, string checkpoint, IReadOnlyList<string> taken)
     {
-        ForkDialog dialog = new(suggested, taken);
+        ForkDialog dialog = new(checkpoint, taken);
+        return dialog.AskOf(owner, dialog.name) ? dialog.name.Text.Trim() : null;
+    }
+}
+
+/// <summary>The dialog that gives a branch another name.</summary>
+public sealed class RenameBranchDialog : HistoryDialog
+{
+    private readonly TextBox name;
+
+    /// <summary>Initializes a new instance of the <see cref="RenameBranchDialog"/> class.</summary>
+    /// <param name="branch">Its name now.</param>
+    /// <param name="taken">The names that exist.</param>
+    public RenameBranchDialog(string branch, IReadOnlyList<string> taken)
+        : base("Rename a branch", $"Branch: {branch}", "Its checkpoints and tags stay as they are.")
+    {
+        name = AddText("Branch name", "New name", branch);
+        Answers(["Rename", "Cancel"], () => HistoryNames.Problem(name.Text, "branch", taken));
+    }
+
+    /// <summary>Asks.</summary>
+    /// <param name="owner">The window it belongs to.</param>
+    /// <param name="branch">Its name now.</param>
+    /// <param name="taken">The names that exist.</param>
+    /// <returns>The new name, or null.</returns>
+    public static string? Ask(Window owner, string branch, IReadOnlyList<string> taken)
+    {
+        RenameBranchDialog dialog = new(branch, taken);
         dialog.Loaded += (_, _) => dialog.name.SelectAll();
         return dialog.AskOf(owner, dialog.name) ? dialog.name.Text.Trim() : null;
     }
 }
 
-/// <summary>The dialog that tags a revision.</summary>
+/// <summary>The dialog that tags a checkpoint.</summary>
 public sealed class TagDialog : HistoryDialog
 {
     private readonly TextBox name, reason;
 
     /// <summary>Initializes a new instance of the <see cref="TagDialog"/> class.</summary>
-    /// <param name="revision">The revision as it is shown.</param>
+    /// <param name="checkpoint">The message of the checkpoint.</param>
     /// <param name="taken">The names that exist.</param>
-    public TagDialog(string revision, IReadOnlyList<string> taken)
-        : base("Tag a revision", $"A tag is a locked name on revision {revision}. Moving or removing it later is a dangerous act with its own check.")
+    public TagDialog(string checkpoint, IReadOnlyList<string> taken)
+        : base("Tag a checkpoint", $"Checkpoint: {checkpoint}", "Moving or removing a tag asks for a reason.")
     {
         name = AddText("Tag name", "Name of the tag");
         reason = AddText("Tag reason", "Why (may be empty)");
@@ -174,12 +213,12 @@ public sealed class TagDialog : HistoryDialog
 
     /// <summary>Asks.</summary>
     /// <param name="owner">The window it belongs to.</param>
-    /// <param name="revision">The revision as it is shown.</param>
+    /// <param name="checkpoint">The message of the checkpoint.</param>
     /// <param name="taken">The names that exist.</param>
     /// <returns>The name and the reason, or null.</returns>
-    public static (string Name, string Reason)? Ask(Window owner, string revision, IReadOnlyList<string> taken)
+    public static (string Name, string Reason)? Ask(Window owner, string checkpoint, IReadOnlyList<string> taken)
     {
-        TagDialog dialog = new(revision, taken);
+        TagDialog dialog = new(checkpoint, taken);
         return dialog.AskOf(owner, dialog.name) ? (dialog.name.Text.Trim(), dialog.reason.Text) : null;
     }
 }
@@ -194,12 +233,16 @@ public sealed class HistoryPickDialog : HistoryDialog
     /// <param name="intro">What is asked.</param>
     /// <param name="yes">The answer that takes the chosen row.</param>
     /// <param name="rows">The value and the text of every row.</param>
-    public HistoryPickDialog(string title, string intro, string yes, IReadOnlyList<(string Value, string Text)> rows)
-        : base(title, intro)
+    /// <param name="note">A second line, or null.</param>
+    public HistoryPickDialog(string title, string intro, string yes, IReadOnlyList<(string Value, string Text)> rows, string? note = null)
+        : base(title, intro, note is null ? [] : [note])
     {
         ArgumentNullException.ThrowIfNull(rows);
         list = Add(new ListBox { MaxHeight = 320 }, title);
-        foreach ((string value, string text) in rows) list.Items.Add(new ListBoxItem { Content = new TextBlock { Text = text, TextTrimming = TextTrimming.CharacterEllipsis }, Tag = value });
+        foreach ((string value, string text) in rows)
+        {
+            list.Items.Add(new ListBoxItem { Content = new TextBlock { Text = text, TextTrimming = TextTrimming.CharacterEllipsis, ToolTip = text }, Tag = value });
+        }
         if (rows.Count > 0) list.SelectedIndex = 0;
         for (int i = 0; i < rows.Count; i++) AutomationProperties.SetName((ListBoxItem)list.Items[i]!, rows[i].Text);
         Answers([yes, "Cancel"], () => list.SelectedItem is null ? "Choose one in the list first." : null);
@@ -224,34 +267,126 @@ public sealed class HistoryPickDialog : HistoryDialog
             {
                 IEnumerable<string> names = history.Lines.Where(l => l.Head == n.NodeId).Select(l => l.Name).Concat(history.Tags.Where(t => t.NodeId == n.NodeId).Select(t => "tag: " + t.Name));
                 string on = string.Join(", ", names);
-                return (n.NodeId, $"{HistoryModel.ShortId(n.NodeId)}  {n.Message}{(on.Length == 0 ? string.Empty : "  (" + on + ")")}");
+                return (n.NodeId, $"{n.Message}{(on.Length == 0 ? string.Empty : "  (" + on + ")")}  {HistoryModel.ShortId(n.NodeId)}");
             }),
         ];
     }
 }
 
-/// <summary>The preview of making garage the main branch: the files that change, before anything happens.</summary>
+/// <summary>A question about files, with the files in a list.</summary>
+public sealed class FilesDialog : HistoryDialog
+{
+    /// <summary>Initializes a new instance of the <see cref="FilesDialog"/> class.</summary>
+    /// <param name="title">The title.</param>
+    /// <param name="intro">What it is about.</param>
+    /// <param name="notes">Short lines below it.</param>
+    /// <param name="sections">The files.</param>
+    /// <param name="answers">The answers, the safe one last.</param>
+    public FilesDialog(string title, string intro, string[] notes, IReadOnlyList<DialogSection> sections, IReadOnlyList<string> answers)
+        : base(title, intro, notes)
+    {
+        AddSections(sections);
+        Answers(answers);
+    }
+
+    /// <summary>The question about work that is not saved, before other files come in its place.</summary>
+    /// <param name="items">The work.</param>
+    /// <param name="action">What happens to it.</param>
+    /// <returns>The dialog.</returns>
+    public static FilesDialog Unsaved(IReadOnlyList<UnsavedItem> items, string action)
+    {
+        ArgumentNullException.ThrowIfNull(items);
+        return new(
+            "Unsaved changes",
+            items.Count == 1 ? "1 file has changes that are not saved." : $"{items.Count} files have changes that are not saved.",
+            [action],
+            [DialogSection.Of("Not saved", items.Select(i => i.Path))],
+            ["Save first", "Discard them", "Cancel"]);
+    }
+
+    /// <summary>The question before all files go back to a checkpoint.</summary>
+    /// <param name="checkpoint">The message of the checkpoint.</param>
+    /// <param name="branch">The open branch.</param>
+    /// <returns>The dialog.</returns>
+    public static FilesDialog Restore(string checkpoint, string branch) => new(
+        "Restore a checkpoint",
+        $"Checkpoint: {checkpoint}",
+        [$"All files go back to it, as a new checkpoint on {branch}.", "Saved changes without a checkpoint are kept in one first."],
+        [],
+        ["Restore the checkpoint", "Cancel"]);
+
+    /// <summary>The question before every changed file goes back to the newest checkpoint.</summary>
+    /// <param name="back">The files that go back, with what is changed in them.</param>
+    /// <param name="left">The files that stay as they are.</param>
+    /// <returns>The dialog.</returns>
+    public static FilesDialog DiscardAll(IReadOnlyList<DialogLine> back, IReadOnlyList<string> left)
+    {
+        ArgumentNullException.ThrowIfNull(back);
+        return new(
+            "Discard all changes",
+            back.Count == 1 ? "1 file goes back to the newest checkpoint." : $"{back.Count} files go back to the newest checkpoint.",
+            ["Undo discard in the Source Control panel brings the changes back, until the project is closed."],
+            [new("Files that go back", back), DialogSection.Of("Stays as it is", left, "(new, or not a text)")],
+            ["Discard the changes", "Cancel"]);
+    }
+
+    /// <summary>Asks.</summary>
+    /// <param name="owner">The window it belongs to.</param>
+    /// <returns>The index of the answer; closing the window gives the last one.</returns>
+    public int Ask(Window owner) => AskOf(owner) ? Answer : -1;
+}
+
+/// <summary>The preview of making a branch the main branch: what leaves the song, the files that change and what is not included, before anything happens.</summary>
 public sealed class PromoteDialog : HistoryDialog
 {
+    /// <summary>The heading of the work that only studio has.</summary>
+    public const string Leaves = "Leaves the song";
+
+    /// <summary>The heading of the files.</summary>
+    public const string Files = "Files that change";
+
+    /// <summary>The heading of the work on the branch that does not go along.</summary>
+    public const string NotIncluded = "Not included";
+
     /// <summary>Initializes a new instance of the <see cref="PromoteDialog"/> class.</summary>
     /// <param name="preview">What would change.</param>
     public PromoteDialog(PromotePreview preview)
-        : base("Make garage the main branch", Intro(preview))
+        : base(Named(preview), $"studio gets the files of {preview.Branch}. What studio has now stays in the history.")
     {
-        ArgumentNullException.ThrowIfNull(preview);
-        StackPanel lines = new();
-        foreach (string line in Lines(preview)) lines.Children.Add(new TextBlock { Text = line, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 2) });
-        Add(new ScrollViewer { Content = lines, MaxHeight = 320, VerticalScrollBarVisibility = ScrollBarVisibility.Auto }, "Files that change");
-        Answers(["Make garage the main branch", "Cancel"]);
+        IReadOnlyList<DialogSection> sections = Sections(preview);
+        AddSections(sections);
+        Answers([Named(preview), "Cancel"], enterCancels: sections.Any(s => s.Warns));
     }
 
-    /// <summary>The files that change, one line each.</summary>
+    /// <summary>The parts of the dialog; a part that would be empty is not there.</summary>
     /// <param name="preview">The preview.</param>
-    /// <returns>The lines.</returns>
-    public static IReadOnlyList<string> Lines(PromotePreview preview)
+    /// <returns>The parts.</returns>
+    public static IReadOnlyList<DialogSection> Sections(PromotePreview preview)
     {
         ArgumentNullException.ThrowIfNull(preview);
-        return preview.Changes.Count == 0 ? ["garage and studio hold the same files."] : [.. preview.Changes.Select(c => $"• {c.Path}: {c.Change}")];
+        IEnumerable<string> open = preview.Unsaved.Select(path => "Not saved: " + path);
+        List<string> lost = [.. preview.OnlyOnStudio];
+        if (preview.Current == "studio")
+        {
+            // the open files are the ones that are replaced: what is not saved goes out of the song as much as what is
+            if (preview.Dirty) lost.Add("Saved changes without a checkpoint");
+            lost.AddRange(open);
+        }
+
+        List<string> left = [];
+        if (preview.Current == preview.Branch)
+        {
+            if (preview.Dirty) left.Add("Saved changes without a checkpoint. Make a checkpoint first to include them.");
+            left.AddRange(open);
+        }
+
+        DialogSection[] all =
+        [
+            DialogSection.Of(Leaves, lost, "(only on studio)", warns: true),
+            new(Files, [.. preview.Changes.Select(c => new DialogLine(c.Path, c.Change))]),
+            DialogSection.Of(NotIncluded, left, $"({preview.Branch} is open)"),
+        ];
+        return [.. all.Where(s => s.Lines.Count > 0)];
     }
 
     /// <summary>Shows it.</summary>
@@ -259,13 +394,9 @@ public sealed class PromoteDialog : HistoryDialog
     /// <returns>True when the person goes on.</returns>
     public bool Ask(Window owner) => AskOf(owner);
 
-    private static string Intro(PromotePreview preview)
+    private static string Named(PromotePreview preview)
     {
         ArgumentNullException.ThrowIfNull(preview);
-        string about = $"studio gets a new revision with the files of garage at revision {HistoryModel.ShortId(preview.Head)}. Nothing is lost: the studio of now stays in the history.";
-        return preview.Current == "garage"
-            ? about + (preview.Dirty ? " garage has saved changes that are not in a checkpoint yet: they do not go along. Make a checkpoint first to include them." : string.Empty)
-                + " Changes that are not saved do not go along either."
-            : about;
+        return $"Make {preview.Branch} the main branch";
     }
 }

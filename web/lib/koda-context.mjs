@@ -104,7 +104,7 @@ export function subjectName(s) {
   if (s.kind === 'port') return `the ${s.title || s.name} ${s.dir === 'in' ? 'input' : 'output'} of ${s.block}`;
   if (s.kind === 'file') return String(s.path).split('/').filter(Boolean).pop() || s.path;
   if (s.kind === 'tab') return `the tab ${String(s.path).split('/').filter(Boolean).pop() || s.path}`;
-  if (s.kind === 'revision') return `the revision ${s.ref || s.id}`;
+  if (s.kind === 'revision') return `the checkpoint ${s.ref || s.id}`;
   if (s.kind === 'branch') return `the branch ${s.name}`;
   if (s.kind === 'bar') return `${s.block} at bar ${s.at}`;
   if (s.kind === 'song') return s.name ? `the song ${s.name}` : 'the song';
@@ -171,7 +171,12 @@ export function describe(subject) {
   else if (subject.kind === 'field') lines.push(`The user is looking at the field ${subject.param} (now: ${subject.value || 'empty'}) of the block ${subject.block} (a ${subject.type}).`);
   else if (subject.kind === 'type') lines.push(`The user is looking at the block type ${subject.title} (${subject.type}) in the block library.`);
   else if (subject.kind === 'template') lines.push(`The user is looking at the ${subject.project ? 'project ' : ''}template "${subject.name}"${subject.say ? `: ${subject.say}` : ''}.`);
-  else if (subject.kind === 'revision') lines.push(`The user points at one revision (a saved point) of the project history${subject.ref ? `, ${subject.ref}` : ''} (id ${subject.id}), message "${subject.message}", on the branch "${subject.line}"${subject.at ? `, made ${subject.at}` : ''}. The branch name is not a block of the song. To see what that revision changed use ample_revision with id=${subject.id} (add path=<file> for a file's diff); ample_history is only the list of earlier AI requests.`);
+  else if (subject.kind === 'revision') {
+    lines.push(`The user points at one checkpoint (a saved point) of the project history${subject.ref ? `, ${subject.ref}` : ''} (id ${subject.id}), `
+      + `message "${subject.message}", on the branch "${subject.line}"${subject.at ? `, made ${subject.at}` : ''}. `
+      + `The branch name is not a block of the song. To see what that checkpoint changed use ample_revision with id=${subject.id} (add path=<file> for a file's diff);`
+      + ' ample_history is only the list of earlier AI requests.');
+  }
   else if (subject.kind === 'branch') lines.push(`The user is looking at the branch ${subject.name}${subject.current ? ' (the one they are on)' : ''}${subject.studio ? ' (the main branch)' : ''}. ample_history can tell more about it.`);
   else if (subject.kind === 'bar') lines.push(`The user is looking at the part of the block ${subject.block} that is placed in the arrangement at bar ${subject.at} for ${subject.length} bars${subject.name ? ` (${subject.name})` : ''}. In the song it is the \`at ${subject.at} for ${subject.length}\` of that block.`);
   else if (subject.kind === 'song') lines.push(`The user is looking at the whole song${subject.name ? ` ${subject.name}` : ''}${subject.path ? ` (file ${subject.path})` : ''}: every block in it and how they work together, not one block. Read the song (ample_song) before answering.`);

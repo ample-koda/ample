@@ -14,11 +14,12 @@ public delegate Task<IReadOnlyList<ComparedFile>> CompareReader(string from, str
 
 /// <summary>
 /// The Compare tab (the native twin of <c>compareDialog</c> in <c>web/app/history.js</c>): any two states of the project (a branch, a tag, a revision), the files
-/// that differ with their added and removed lines, and the lines of the chosen file. The newest choice wins: what an older one finds is dropped.
+/// that differ with how many lines do, and the lines of the chosen file. The newest choice wins: what an older one finds is dropped. One side can also be the project as
+/// it is now (<see cref="CompareModel.Now"/>): then a file can be put back as it is in the other one.
 /// </summary>
 public sealed class CompareView : DockPanel
 {
-    private const string About = "Changes from A to B, file by file. A branch means its saved tip: edits that are not saved are not part of it.";
+    private const string About = "Changes from A to B, file by file. A branch is its newest checkpoint. Now is the open text, also when it is not saved.";
     private readonly CompareReader read;
     private readonly ComboBox before = Picker("A (before)");
     private readonly ComboBox after = Picker("B (after)");
@@ -27,8 +28,14 @@ public sealed class CompareView : DockPanel
     private readonly TextBlock about = NeonParts.Label(About, "Muted", 11.5);
     private readonly TextBlock note = NeonParts.Label(string.Empty, "Muted", 12);
     private readonly Border lines = new();
+    private readonly Button withNow = NeonParts.Small("Compare B with now", "Compare B with now", "Compare the state on the right with the project as it is now");
+    private readonly Button restore = NeonParts.Small("Restore this file...", "Restore this file", "Put this file back as it is in the older checkpoint (Undo takes it back)");
     private CancellationTokenSource? reading;
+    private bool readAgain;
     private HistoryModel? model;
+    private IReadOnlyList<OutlineNode> also = [];   // revisions that were asked for: they can be chosen whatever their age
+    private string? wanted;                         // the file to choose when the comparison is read
+    private bool asked;                             // it was asked for by name, so it is said when it does not differ
     private bool filling;
 
     /// <summary>Initializes a new instance of the <see cref="CompareView"/> class.</summary>
@@ -43,7 +50,9 @@ public sealed class CompareView : DockPanel
         swap.Click += (_, _) => Choose((after.SelectedItem as CompareRef)?.Reference, (before.SelectedItem as CompareRef)?.Reference);
         before.SelectionChanged += (_, _) => Changed();
         after.SelectionChanged += (_, _) => Changed();
-        files.SelectionChanged += (_, _) => ShowFile((files.SelectedItem as ListBoxItem)?.Tag as ComparedFile);
+        withNow.Click += (_, _) => Choose(Pair.To, CompareModel.Now, Chosen?.Path);
+        restore.Click += (_, _) => RestoreChosen();
+        files.SelectionChanged += (_, _) => ShowFile(Chosen);
         Grid bar = new() { Margin = new Thickness(10, 8, 10, 2) };   // one row: the two pickers share what the captions leave
         foreach (UIElement part in new UIElement[] { Caption("A (before)"), before, swap, Caption("B (after)"), after })
         {
@@ -67,6 +76,11 @@ public sealed class CompareView : DockPanel
         DockPanel right = new() { Margin = new Thickness(8, 0, 10, 8) };
         note.TextWrapping = TextWrapping.Wrap;
         note.Margin = new Thickness(0, 0, 0, 6);
+        WrapPanel acts = new() { HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 6, 0, 0) };
+        acts.Children.Add(withNow);
+        acts.Children.Add(restore);
+        SetDock(acts, Dock.Bottom);
+        right.Children.Add(acts);
         SetDock(note, Dock.Top);
         right.Children.Add(note);
         right.Children.Add(lines);
@@ -82,6 +96,33 @@ public sealed class CompareView : DockPanel
         body.Children.Add(splitter);
         body.Children.Add(right);
         Children.Add(body);
+        ShowActs();
+    }
+
+    /// <summary>Gets or sets what puts a file back as it is in a state, after a question (the project path, the text, what the state is called).</summary>
+    public Func<string, string, string, Task>? Restore { get; set; }
+
+    /// <summary>Gets whether one side is the project as it is now, which changes without the history.</summary>
+    public bool ShowsNow => Pair.From == CompareModel.Now || Pair.To == CompareModel.Now;
+
+    /// <summary>Gets the comparison of the chosen file, or null.</summary>
+    public DiffView? Comparison => lines.Child as DiffView;
+
+    private ComparedFile? Chosen => (files.SelectedItem as ListBoxItem)?.Tag as ComparedFile;
+
+    // the text of the chosen file in the older state when the other side is now; null when there is nothing to put back
+    private (string Path, string Text, string Label)? Older
+    {
+        get
+        {
+            if (Restore is null || Chosen is not { IsText: true } file || file.Before == file.After) return null;
+            return Pair switch
+            {
+                (not null and not CompareModel.Now, CompareModel.Now) when file.Change != "added" => (file.Path, file.Before, LabelOf(before)),
+                (CompareModel.Now, not null and not CompareModel.Now) when file.Change != "removed" => (file.Path, file.After, LabelOf(after)),
+                _ => null,
+            };
+        }
     }
 
     /// <summary>Gets the files that are listed, with their counts.</summary>
@@ -105,7 +146,8 @@ public sealed class CompareView : DockPanel
         model = shown;
         if (shown is not null && shown.History.Nodes.Count > 0)
         {
-            Choose(from, to);
+            Fill(from, to);
+            Read(quiet: from is not null && Pair == (from, to));
             return;
         }
 
@@ -129,11 +171,34 @@ public sealed class CompareView : DockPanel
     /// <summary>Compares two states.</summary>
     /// <param name="from">The first one (a branch, a tag or a revision), or null for studio.</param>
     /// <param name="to">The second one, or null for the current branch.</param>
-    public void Choose(string? from, string? to)
+    /// <param name="file">The file to choose, or null to stay at the one that is chosen.</param>
+    /// <param name="revisions">Revisions that can be chosen too, whatever their age; null keeps those there are.</param>
+    public void Choose(string? from, string? to, string? file = null, IReadOnlyList<OutlineNode>? revisions = null)
+    {
+        if (model is null) return;
+        also = revisions ?? also;
+        Fill(from, to);
+        (wanted, asked) = (file ?? Chosen?.Path, file is not null);
+        Read(quiet: false);
+    }
+
+    /// <summary>Reads the same two states again and keeps the place when nothing changed.</summary>
+    /// <returns>When it is shown.</returns>
+    public Task RefreshAsync() => ReadAsync(quiet: true);
+
+    private void Fill(string? from, string? to)
     {
         if (model is null) return;
         string a = model.QualifyRef(string.IsNullOrEmpty(from) ? "studio" : from)!, b = model.QualifyRef(string.IsNullOrEmpty(to) ? model.History.Current : to)!;
-        IReadOnlyList<CompareRef> refs = model.CompareRefs(a, b);
+        string? Known(string reference) => CompareModel.IsOwn(reference) ? null : reference;
+        List<CompareRef> refs = [new(CompareModel.Now, "Now"), .. model.CompareRefs(Known(a), Known(b))];
+        foreach (OutlineNode n in also.Where(n => model.Node(n.NodeId) is not null))
+        {
+            refs.RemoveAll(r => r.Reference == n.NodeId);
+            refs.Add(new(n.NodeId, $"{HistoryModel.Choice(n).Label}, {HistoryModel.TimeText(n.At)}"));   // the revisions of one branch, with their time
+        }
+
+        if (a == CompareModel.Nothing || b == CompareModel.Nothing) refs.Add(new(CompareModel.Nothing, "Before the first checkpoint"));
         filling = true;
         try
         {
@@ -147,7 +212,7 @@ public sealed class CompareView : DockPanel
             filling = false;
         }
 
-        Changed();
+        ShowActs();
     }
 
     private static ComboBox Picker(string name)
@@ -166,59 +231,124 @@ public sealed class CompareView : DockPanel
         return caption;
     }
 
-    private async void Changed()
+    private void Changed()
+    {
+        if (filling) return;
+        (wanted, asked) = (Chosen?.Path, false);
+        ShowActs();
+        Read(quiet: false);
+    }
+
+    private async void Read(bool quiet) => await ReadAsync(quiet);   // what goes wrong is said above the list
+
+    // quiet: the same states are read again; what is shown stays until something else was found
+    private async Task ReadAsync(bool quiet)
     {
         if (filling || Pair is not ({ } from, { } to)) return;
+        if (quiet && reading is not null)
+        {
+            readAgain = true;   // one read at a time: the one that runs is followed by one more
+            return;
+        }
+
         reading?.Cancel();
         using CancellationTokenSource mine = new();
         reading = mine;
-        string? kept = ((files.SelectedItem as ListBoxItem)?.Tag as ComparedFile)?.Path;
-        files.Items.Clear();
-        ShowFile(null);
-        count.Text = "Reading...";
+        readAgain = false;
+        if (!quiet)
+        {
+            files.Items.Clear();
+            ShowFile(null);
+            count.Text = "Reading...";
+        }
+
         try
         {
             IReadOnlyList<ComparedFile> found = await read(from, to, mine.Token);
             if (!ReferenceEquals(reading, mine)) return;   // a newer choice replaced this one
-            count.Text = found.Count == 0 ? "No differences" : found.Count == 1 ? "1 file changed" : $"{found.Count} files changed";
-            foreach (ComparedFile file in found) files.Items.Add(Row(file));
-            files.SelectedItem = files.Items.OfType<ListBoxItem>().FirstOrDefault(i => ((ComparedFile)i.Tag).Path == kept) ?? (files.Items.Count > 0 ? files.Items[0] : null);
+            ShowFound(found, quiet);
         }
         catch (Exception ex) when (ex is OperationCanceledException or IOException or UnauthorizedAccessException or InvalidOperationException or ArgumentException
             or Ample.Core.Abstractions.AmpleException or Microsoft.Data.Sqlite.SqliteException)
         {
-            if (ReferenceEquals(reading, mine)) count.Text = ex.Message;
+            if (!ReferenceEquals(reading, mine)) return;
+            files.Items.Clear();
+            ShowFile(null);
+            count.Text = ex.Message;
         }
         finally
         {
             if (ReferenceEquals(reading, mine)) reading = null;
         }
+
+        if (readAgain && reading is null) await ReadAsync(quiet: true);
+    }
+
+    private void ShowFound(IReadOnlyList<ComparedFile> found, bool quiet)
+    {
+        string summary = found.Count == 0 ? "No differences" : found.Count == 1 ? "1 file changed" : $"{found.Count} files changed";
+        if (quiet && summary == count.Text && found.SequenceEqual(files.Items.OfType<ListBoxItem>().Select(i => (ComparedFile)i.Tag))) return;   // the place in the lines stays
+        string? path = quiet ? Chosen?.Path : wanted;
+        files.Items.Clear();
+        count.Text = summary;
+        foreach (ComparedFile file in found) files.Items.Add(Row(file));
+        ListBoxItem? same = files.Items.OfType<ListBoxItem>().FirstOrDefault(i => ((ComparedFile)i.Tag).Path == path);
+        files.SelectedItem = same ?? (files.Items.Count > 0 && (path is null || !asked) ? files.Items[0] : null);
+        if (files.SelectedItem is null) ShowFile(null);
+        if (same is null && asked && path is not null) Say($"{path} is the same in both.");
+        asked = false;
+    }
+
+    private void Say(string text)
+    {
+        note.Text = text;
+        note.Visibility = text.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
+    }
+
+    // what can be done with these two states and the chosen file
+    private void ShowActs()
+    {
+        withNow.Visibility = ShowsNow || Pair.To is null or CompareModel.Nothing ? Visibility.Collapsed : Visibility.Visible;
+        restore.Visibility = ShowsNow && Restore is not null ? Visibility.Visible : Visibility.Collapsed;
+        restore.IsEnabled = Older is not null;
+    }
+
+    private async void RestoreChosen()
+    {
+        if (Older is not { } older || Restore is not { } put) return;
+        restore.IsEnabled = false;   // one question at a time
+        try
+        {
+            await put(older.Path, older.Text, older.Label);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException or ArgumentException or Ample.Core.Abstractions.AmpleException)
+        {
+            Say("Not restored: " + ex.Message);
+        }
+
+        ShowActs();   // the window reads what is shown again after a restore (RefreshAsync)
     }
 
     private static ListBoxItem Row(ComparedFile file)
     {
         DockPanel row = new() { Margin = new Thickness(6, 3, 6, 3) };
-        TextBlock counts = NeonParts.Label(file.Counts, "Muted", 11.5);
-        SetDock(counts, Dock.Right);
-        TextBlock change = NeonParts.Label(file.Change, "Muted", 11.5);
-        change.Margin = new Thickness(8, 0, 8, 0);
-        SetDock(change, Dock.Right);
-        row.Children.Add(counts);
-        row.Children.Add(change);
+        TextBlock what = NeonParts.Label(file.What, "Muted", 11.5);
+        what.Margin = new Thickness(8, 0, 0, 0);
+        SetDock(what, Dock.Right);
+        row.Children.Add(what);
         row.Children.Add(NeonParts.Label(file.Path, "Text", 12));
         ListBoxItem item = new() { Content = row, Tag = file, ToolTip = file.Path, HorizontalContentAlignment = HorizontalAlignment.Stretch };
-        AutomationProperties.SetName(item, $"{file.Path} {file.Change} {file.Counts}");
+        AutomationProperties.SetName(item, $"{file.Path} {file.What}");
         return item;
     }
 
     private void ShowFile(ComparedFile? file)
     {
         lines.Child = null;
-        note.Text = file is null ? string.Empty
+        Say(file is null ? string.Empty
             : file.Binary ? "Binary file: line diff unavailable."
-            : file.Before == file.After ? "No textual difference."
-            : file.OnlyLineEnds ? "Only the ends of the lines differ (the line ends, or the last line has none)." : string.Empty;
-        note.Visibility = note.Text.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
+            : file.Before == file.After ? "No textual difference." : string.Empty);
+        ShowActs();
         if (file is null || file.Binary || file.Before == file.After) return;
         lines.Child = new DiffView((LabelOf(before), file.Before), (LabelOf(after), file.After));
     }

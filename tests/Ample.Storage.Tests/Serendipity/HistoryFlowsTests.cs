@@ -27,6 +27,19 @@ public sealed class HistoryFlowsTests
     }
 
     [Fact]
+    public async Task Samples_that_are_not_as_in_the_checkpoint_are_named_after_going_there()
+    {
+        store.Samples = [new("a.wav", "removed"), new("b.wav", "changed"), new("c.wav", "removed"), new("d.wav", "removed")];
+        await flows.GoToLineAsync("mix");
+        Assert.Equal("say On mix. Not as in that checkpoint: a.wav is missing, b.wav is another file, c.wav is missing, and 1 more.", log[^1]);
+        await flows.RestoreRevisionAsync("g1");
+        Assert.EndsWith("a.wav is missing, b.wav is another file, c.wav is missing, and 1 more.", log[^1], StringComparison.Ordinal);
+        store.SamplesFail = new IOException("held");
+        await flows.GoToLineAsync("mix");
+        Assert.Equal("say On mix.", log[^1]);
+    }
+
+    [Fact]
     public async Task Cancel_leaves_everything_as_it_was()
     {
         desk.Open.Add("song.amplet");
@@ -135,7 +148,7 @@ public sealed class HistoryFlowsTests
     public async Task Go_here_on_the_revision_of_the_current_branch_does_nothing()
     {
         await flows.GoToNodeAsync("g2");
-        Assert.Equal(["say You are on garage already, at this revision."], log);
+        Assert.Equal(["say You are on garage already, at this checkpoint."], log);
     }
 
     [Fact]
@@ -159,7 +172,7 @@ public sealed class HistoryFlowsTests
     {
         await flows.GoToNodeAsync("g1");   // the dropped branch that ends there does not count
         Assert.Equal(
-            ["ask fork garage-6", "fork new g1", "busy", "files will change", "go new", "reload", "free", "say On new.", "say A new branch was made here and you are on it."], log);
+            ["ask fork first", "fork new g1", "busy", "files will change", "go new", "reload", "free", "say On the new branch new."], log);
     }
 
     [Fact]
@@ -167,7 +180,7 @@ public sealed class HistoryFlowsTests
     {
         desk.Open.Add("song.amplet");
         Assert.True(await flows.ForkFromAsync("g1", false));
-        Assert.Equal(["ask fork garage-6", "fork new g1", "say The new branch was made. You are still where you were."], log);
+        Assert.Equal(["ask fork first", "fork new g1", "say The new branch was made. You are still where you were."], log);
     }
 
     [Fact]
@@ -176,11 +189,11 @@ public sealed class HistoryFlowsTests
         desk.Open.Add("song.amplet");
         desk.UnsavedAnswer = UnsavedAnswer.Cancel;
         Assert.False(await flows.ForkFromAsync("g1", true));
-        Assert.Equal(["ask fork garage-6", "ask unsaved"], log);
+        Assert.Equal(["ask fork first", "ask unsaved"], log);
         log.Clear();
         desk.ForkName = null;
         Assert.False(await flows.ForkFromAsync("g1", false));
-        Assert.Equal(["ask fork garage-6"], log);
+        Assert.Equal(["ask fork first"], log);
     }
 
     [Fact]
@@ -228,7 +241,7 @@ public sealed class HistoryFlowsTests
         store.CheckpointMakes = false;
         desk.Checkpoint = new CheckpointChoice("v1", false, false);
         await flows.CheckpointAsync();
-        Assert.Equal(["ask checkpoint garage", "checkpoint v1", "ask tag instead v1", "tag v1 g2 (named checkpoint)", "say Tagged the newest revision as v1."], log);
+        Assert.Equal(["ask checkpoint garage", "checkpoint v1", "ask tag instead v1", "tag v1 g2 (named checkpoint)", "say Tagged the newest checkpoint as v1."], log);
         log.Clear();
         desk.Checkpoint = new CheckpointChoice(" ", false, false);
         await flows.CheckpointAsync();
@@ -240,7 +253,7 @@ public sealed class HistoryFlowsTests
     public async Task A_tag_goes_on_the_revision_that_was_clicked()
     {
         await flows.TagAsync("g1");
-        Assert.Equal(["ask tag g1 \"first\"", "tag v2 g1 (why not)", "say Tagged v2."], log);
+        Assert.Equal(["ask tag first", "tag v2 g1 (why not)", "say Tagged v2."], log);
     }
 
     [Fact]
@@ -248,11 +261,97 @@ public sealed class HistoryFlowsTests
     {
         desk.Open.Add("song.amplet");
         await flows.PromoteAsync();
-        Assert.Equal(["ask promote g2", "busy", "promote g2", "free", "say studio is now what garage was."], log);
+        Assert.Equal(["ask promote garage g2", "busy", "promote garage g2", "free", "say studio is now what garage was."], log);
+        Assert.Equal(["song.amplet"], desk.Promoted!.Unsaved);
         log.Clear();
         desk.Promote = false;
         await flows.PromoteAsync();
-        Assert.Equal(["ask promote g2"], log);
+        Assert.Equal(["ask promote garage g2"], log);
+    }
+
+    [Fact]
+    public async Task A_promote_of_the_same_files_asks_nothing_and_makes_nothing()
+    {
+        store.Changes = [];
+        await flows.PromoteAsync();
+        Assert.Equal(["say garage and studio hold the same files already."], log);
+    }
+
+    [Fact]
+    public async Task A_tag_or_a_branch_from_here_starts_at_the_newest_revision_of_the_open_branch()
+    {
+        await flows.TagHereAsync();
+        Assert.Equal(["ask tag second", "tag v2 g2 (why not)", "say Tagged v2."], log);
+        log.Clear();
+        store.Current = "studio";   // the branch is read when it is asked for, not remembered
+        Assert.True(await flows.ForkHereAsync());
+        Assert.Contains("fork new s1", log);
+        log.Clear();
+        store.Current = "nowhere";
+        await flows.TagHereAsync();
+        Assert.Equal(["say There is no history yet: make a checkpoint first."], log);
+    }
+
+    [Fact]
+    public async Task Any_branch_can_become_the_main_branch()
+    {
+        await flows.PromoteAsync("a");   // another one than the open one
+        Assert.Equal(["ask promote a ab", "busy", "promote a ab", "free", "say studio is now what a was."], log);
+        log.Clear();
+        store.Current = "b";   // without a name it is the open one
+        await flows.PromoteAsync();
+        Assert.Contains("promote b ab", log);
+        log.Clear();
+        store.Current = "studio";   // that is the main branch already: which one is asked, a dropped one is not among them
+        desk.Branch = "a";
+        await flows.PromoteAsync();
+        Assert.Equal(["ask main branch garage,a,b", "ask promote a ab"], log.Take(2));
+        Assert.Contains("promote a ab", log);
+        log.Clear();
+        desk.Branch = null;
+        await flows.PromoteAsync();
+        Assert.Equal(["ask main branch garage,a,b"], log);
+    }
+
+    [Fact]
+    public async Task Restoring_a_checkpoint_asks_first_and_deals_with_unsaved_work()
+    {
+        desk.Open.Add("song.amplet");
+        desk.UnsavedAnswer = UnsavedAnswer.Discard;
+        desk.Closes.Add("new.amplet");
+        await flows.RestoreRevisionAsync("g1");
+        Assert.Equal(
+            [
+                "ask restore first on garage", "ask unsaved", "busy", "files will change", "revert open", "restore revision g1", "reload", "free",
+                "say Restored \"first\" as a new checkpoint on garage. Not in that checkpoint, so its tab was closed: new.amplet.",
+            ],
+            log);
+        log.Clear();
+        desk.Open.Add("song.amplet");
+        desk.UnsavedAnswer = UnsavedAnswer.Cancel;
+        await flows.RestoreRevisionAsync("g1");
+        Assert.Equal(["ask restore first on garage", "ask unsaved"], log);
+        log.Clear();
+        desk.Accepts = false;
+        await flows.RestoreRevisionAsync("g1");
+        Assert.Equal(["ask restore first on garage"], log);
+        log.Clear();
+        desk.Accepts = true;
+        desk.Open.Clear();
+        desk.Closes.Clear();
+        store.CheckpointMakes = false;
+        await flows.RestoreRevisionAsync("g1");
+        Assert.Equal("say The files are as in \"first\" already.", log[^1]);
+    }
+
+    [Fact]
+    public async Task Some_files_go_into_a_checkpoint_and_a_branch_gets_another_name()
+    {
+        Assert.True(await flows.CheckpointWithAsync("half", ["song.amplet"]));
+        Assert.Equal(["save open", "checkpoint half: song.amplet", "say Checkpoint of 1 file taken."], log);
+        log.Clear();
+        await flows.RenameLineAsync("a");
+        Assert.Equal(["ask rename a", "rename a new", "say The branch a is called new now."], log);
     }
 
     [Fact]
@@ -261,38 +360,63 @@ public sealed class HistoryFlowsTests
         store.Current = "studio";
         desk.Open.Add("song.amplet");
         desk.UnsavedAnswer = UnsavedAnswer.Discard;
-        await flows.PromoteAsync();
+        await flows.PromoteAsync("garage");
         Assert.Equal(
-            ["ask promote g2", "ask unsaved", "busy", "files will change", "revert open", "promote g2", "reload", "free", "say studio is now what garage was."], log);
+            ["ask promote garage g2", "ask unsaved", "busy", "files will change", "revert open", "promote garage g2", "reload", "free", "say studio is now what garage was."], log);
+        Assert.Contains("Making garage the main branch takes them out of the song.", Assert.Single(desk.Questions));   // saving first does not keep them in it
         log.Clear();
         desk.Open.Add("song.amplet");
         desk.UnsavedAnswer = UnsavedAnswer.Cancel;
-        await flows.PromoteAsync();
-        Assert.Equal(["ask promote g2", "ask unsaved"], log);
+        await flows.PromoteAsync("garage");
+        Assert.Equal(["ask promote garage g2", "ask unsaved"], log);
     }
 
     [Fact]
     public async Task The_dangerous_acts_go_through_the_one_dialog()
     {
-        await flows.DropLineAsync("a");
         await flows.RemoveTagAsync("v1");
         await flows.MoveTagAsync("v1");
         await flows.CleanupAsync();
-        Assert.Equal([DangerRequest.DropLine("a"), DangerRequest.RemoveTag("v1"), DangerRequest.MoveTag("v1", "s1"), DangerRequest.Cleanup()], desk.Dangers);
-        Assert.Equal(4, log.Count(l => l.StartsWith("say ", StringComparison.Ordinal)));
+        Assert.Equal([DangerRequest.RemoveTag("v1"), DangerRequest.MoveTag("v1", "s1"), DangerRequest.Cleanup()], desk.Dangers);
+        Assert.Equal(3, log.Count(l => l.StartsWith("say ", StringComparison.Ordinal)));
         log.Clear();
         desk.Accepts = false;
-        await flows.DropLineAsync("a");
+        await flows.RemoveTagAsync("v1");
         Assert.DoesNotContain(log, l => l.StartsWith("say ", StringComparison.Ordinal));   // nothing was done, so nothing is claimed
         await flows.MoveTagAsync("not there");
         Assert.StartsWith("PROBLEM", log[^1], StringComparison.Ordinal);
     }
 
     [Fact]
+    public async Task Dropping_a_branch_is_one_step_and_its_undo_brings_it_back()
+    {
+        await flows.DropLineAsync("a");
+        Assert.Equal(["drop a (dropped in the Studio)", "say with undo The branch a was dropped. Its checkpoints stay."], log);
+        Assert.Empty(desk.Dangers);
+        await desk.Undo!();
+        Assert.Contains("restore a (brought back in the Studio)", log);
+    }
+
+    [Fact]
+    public async Task Going_says_that_saved_work_got_an_automatic_checkpoint()
+    {
+        store.Keeps = true;
+        await flows.GoToLineAsync("mix");
+        Assert.Equal("say On mix. Saved work without a checkpoint got an automatic one on the branch you left.", log[^1]);
+    }
+
+    [Fact]
+    public async Task Going_to_the_branch_that_is_open_writes_nothing()
+    {
+        await flows.GoToLineAsync("garage");
+        Assert.Equal(["say You are on garage already."], log);
+    }
+
+    [Fact]
     public async Task Bringing_back_says_where_it_was_asked()
     {
         await flows.BringBackAsync("old");
-        Assert.Equal(["busy", "restore old (brought back in the Branches tab)", "free", "say old is back."], log);
+        Assert.Equal(["busy", "restore old (brought back in the Studio)", "free", "say old is back."], log);
     }
 
     [Fact]
@@ -302,14 +426,15 @@ public sealed class HistoryFlowsTests
         Func<Task>[] acts =
         [
             flows.CheckpointAsync, () => flows.ForkFromAsync("g1", false), () => flows.TagAsync("g1"), () => flows.MoveTagAsync("v1"), () => flows.RemoveTagAsync("v1"),
-            flows.PromoteAsync, () => flows.DropLineAsync("a"), () => flows.BringBackAsync("old"), flows.CleanupAsync,
+            () => flows.PromoteAsync(), () => flows.RestoreRevisionAsync("g1"), () => flows.RenameLineAsync("a"),
+            () => flows.DropLineAsync("a"), () => flows.BringBackAsync("old"), flows.CleanupAsync,
             () => flows.RestoreBackupAsync(_ => throw new InvalidOperationException("it ran")),
         ];
         foreach (Func<Task> act in acts)
         {
             log.Clear();
             await act();
-            Assert.Equal("PROBLEM You are looking at an older state, read-only. Go back to the working files first.", Assert.Single(log));
+            Assert.Equal("PROBLEM You are looking at an older checkpoint, read-only. Go back to the working files first.", Assert.Single(log));
         }
 
         log.Clear();
@@ -401,22 +526,50 @@ public sealed class HistoryFlowsTests
             return Task.FromResult(new LineInfo(name, "work", from!, false));
         }
 
-        public async Task GoAsync(string line, CancellationToken cancellationToken = default)
+        public bool Keeps { get; set; }
+
+        public async Task<bool> GoAsync(string line, CancellationToken cancellationToken = default)
         {
             log.Add("go " + line);
             await Wait;
-            if (Fails is not null) throw Fails;
+            return Fails is null ? Keeps : throw Fails;
         }
+
+        public Task DropLineAsync(string line, string reason, CancellationToken cancellationToken = default) => Done($"drop {line} ({reason})");
 
         public Task TagAsync(string name, string reference, string reason, CancellationToken cancellationToken = default) => Done($"tag {name} {reference} ({reason})");
 
-        public Task<PromotePreview> PreviewPromoteAsync(CancellationToken cancellationToken = default) => Task.FromResult(new PromotePreview("g2", Current, false, []));
+        public Task<PromotePreview> PreviewPromoteAsync(string line, CancellationToken cancellationToken = default) =>
+            Task.FromResult(new PromotePreview(line, line == "garage" ? "g2" : "ab", Current, false, Changes));
 
-        public Task<NodeInfo> PromoteAsync(string expectedHead, CancellationToken cancellationToken = default)
+        public IReadOnlyList<FileChange> Changes { get; set; } = [new("song.amplet", "changed")];
+
+        public Task<NodeInfo> PromoteAsync(string line, string expectedHead, CancellationToken cancellationToken = default)
         {
-            log.Add("promote " + expectedHead);
+            log.Add($"promote {line} {expectedHead}");
             return Task.FromResult(new NodeInfo("n", null, "promote", "p", DateTimeOffset.UnixEpoch, new Dictionary<string, string>(), false, null));
         }
+
+        public async Task<bool> CheckpointAsync(string message, IReadOnlyList<string> paths, CancellationToken cancellationToken = default)
+        {
+            await Done($"checkpoint {message}: {string.Join(", ", paths)}");
+            return CheckpointMakes;
+        }
+
+        public async Task<bool> RestoreRevisionAsync(string reference, CancellationToken cancellationToken = default)
+        {
+            await Done("restore revision " + reference);
+            return CheckpointMakes;
+        }
+
+        public IReadOnlyList<FileChange> Samples { get; set; } = [];
+
+        public Exception? SamplesFail { get; set; }
+
+        public Task<IReadOnlyList<FileChange>> SampleChangesAsync(string reference, CancellationToken cancellationToken = default) =>
+            SamplesFail is { } wrong ? throw wrong : Task.FromResult(Samples);
+
+        public Task RenameLineAsync(string line, string name, CancellationToken cancellationToken = default) => Done($"rename {line} {name}");
 
         public Task RestoreLineAsync(string line, string reason, CancellationToken cancellationToken = default) => Done($"restore {line} ({reason})");
 
@@ -525,9 +678,9 @@ public sealed class HistoryFlowsTests
             return Task.FromResult<IReadOnlyList<string>>(Closes);
         }
 
-        public UnsavedAnswer AskUnsaved(string message)
+        public UnsavedAnswer AskUnsaved(IReadOnlyList<UnsavedItem> items, string action)
         {
-            Questions.Add(message);
+            Questions.Add(UnsavedWork.Message(items, action));
             return Ask("unsaved", UnsavedAnswer);
         }
 
@@ -539,13 +692,33 @@ public sealed class HistoryFlowsTests
 
         public string? AskBranch(IReadOnlyList<string> names) => Ask("branch " + string.Join(',', names), Branch);
 
-        public string? AskFork(string suggested, IReadOnlyList<string> taken) => Ask("fork " + suggested, ForkName);
+        public string? AskMainBranch(IReadOnlyList<string> names) => Ask("main branch " + string.Join(',', names), Branch);
 
-        public (string Name, string Reason)? AskTag(string revision, IReadOnlyList<string> taken) => Ask<(string, string)?>("tag " + revision, ("v2", " why not "));
+        public bool AskRestore(string checkpoint, string branch) => Ask($"restore {checkpoint} on {branch}", Accepts);
+
+        public string? AskRename(string name, IReadOnlyList<string> taken) => Ask("rename " + name, ForkName);
+
+        public string? AskFork(string checkpoint, IReadOnlyList<string> taken) => Ask("fork " + checkpoint, ForkName);
+
+        public Func<Task>? Undo { get; private set; }
+
+        public void SayWithUndo(string text, Func<Task> undo)
+        {
+            Undo = undo;
+            log.Add("say with undo " + text);
+        }
+
+        public (string Name, string Reason)? AskTag(string checkpoint, IReadOnlyList<string> taken) => Ask<(string, string)?>("tag " + checkpoint, ("v2", " why not "));
 
         public string? AskTagTarget(HistoryTag tag, HistorySnapshot history) => Ask("tag target " + tag.Name, "s1");
 
-        public bool AskPromote(PromotePreview preview) => Ask("promote " + preview.Head, Promote);
+        public bool AskPromote(PromotePreview preview)
+        {
+            Promoted = preview;
+            return Ask($"promote {preview.Branch} {preview.Head}", Promote);
+        }
+
+        public PromotePreview? Promoted { get; private set; }
 
         public Task<bool> DangerAsync(DangerRequest request)
         {

@@ -1027,7 +1027,7 @@ public static class Routes
             false, s is null ? null : async (HttpContext c) => await ActsApi.MasterSeed(s, c));
         add("POST", "/api/health/recover", "health", "Deals with an interrupted command: restore what it was about to overwrite (from its pre-image), or accept the file as it is.",
             true, s is null ? null : async (HttpContext c) => await HealthApi.Recover(s, c));
-        add("POST", "/api/history/restore-line", "history", "Brings back a line that was dropped (it was only archived).",
+        add("POST", "/api/history/restore-line", "history", "Brings back a branch that was dropped (it was only archived).",
             true, s is null ? null : async (HttpContext c) => await HistoryApi.RestoreLine(s, c, events!));
         add("GET", "/api/backup", "backup", "What the project remembers about its backups (target, last backup, age, whether one is made before dangerous acts) and the backups in that target.",
             false, s is null ? null : () => BackupApi.Status(s));
@@ -1648,19 +1648,22 @@ public static class Routes
         add("GET", "/api/plans/{id}", "takes", "A stored plan (the complete recipe).", false, s is null ? null : (string id) => TakesApi.Plan(s, id));
 
         // --- history ---
-        add("GET", "/api/history", "history", "Lines, tags and the newest snapshots of the current line.", false, s is null ? null : async (HttpContext c) => await HistoryApi.GetHistory(s, c));
-        add("POST", "/api/history/checkpoint", "history", "Takes a snapshot (nothing happens when nothing changed).",
+        add("GET", "/api/history", "history", "Branches, tags and the newest checkpoints of the current branch.", false, s is null ? null : async (HttpContext c) => await HistoryApi.GetHistory(s, c));
+        add("POST", "/api/history/checkpoint", "history", "Makes a checkpoint (nothing happens when nothing changed).",
             true, s is null ? null : async (HttpContext c) => await HistoryApi.Checkpoint(s, c, events!));
-        add("POST", "/api/history/fork", "history", "Creates a new line.", true, s is null ? null : async (HttpContext c) => await HistoryApi.Fork(s, c, events!));
-        add("POST", "/api/history/go", "history", "Switches the working files to a line (unsaved work is checkpointed first). Open documents are reloaded.",
+        add("POST", "/api/history/fork", "history", "Creates a new branch.", true, s is null ? null : async (HttpContext c) => await HistoryApi.Fork(s, c, events!));
+        add("POST", "/api/history/go", "history", "Switches the working files to a branch (work without a checkpoint gets one first). Open documents are reloaded.",
             true, s is null ? null : async (HttpContext c) => await HistoryApi.Go(s, c, events!));
-        add("GET", "/api/history/graph", "history", "Every snapshot of every line with its parent, plus lines, tags and the current line (the history view draws this).",
+        add("GET", "/api/history/graph", "history", "Every checkpoint of every branch with its parent, plus branches, tags and the current branch (the history view draws this).",
             false, s is null ? null : async (HttpContext c) => await HistoryApi.Graph(s, c));
-        add("GET", "/api/history/diff", "history", "Which files differ between two states (line, tag or node).", false, s is null ? null : (HttpContext c) => HistoryApi.Diff(s, c));
-        add("GET", "/api/history/peek", "history", "Reads another state without changing anything.", false, s is null ? null : async (HttpContext c) => await HistoryApi.Peek(s, c));
+        add("GET", "/api/history/diff", "history", "Which files differ between two checkpoints (branch, tag or checkpoint).", false, s is null ? null : (HttpContext c) => HistoryApi.Diff(s, c));
+        add("GET", "/api/history/peek", "history", "Reads another checkpoint without changing anything.", false, s is null ? null : async (HttpContext c) => await HistoryApi.Peek(s, c));
         add("POST", "/api/history/tag", "history", "Creates a locked tag.", true, s is null ? null : async (HttpContext c) => await HistoryApi.Tag(s, c, events!));
-        add("GET", "/api/history/promote-preview", "history", "What promoting garage into studio would change.", false, s is null ? null : () => HistoryApi.PromotePreview(s));
-        add("POST", "/api/history/promote", "history", "Replaces studio with garage (the old studio stays in the history).",
+        add("GET", "/api/history/promote-preview", "history", "What making a branch the main branch would change (from: the branch, garage when left out).",
+            false, s is null ? null : (HttpContext c) => HistoryApi.PromotePreview(s, c));
+        add("GET", "/api/history/promote-lost", "history", "The checkpoints of studio whose work a branch does not have (from: the branch, garage when left out).",
+            false, s is null ? null : (HttpContext c) => HistoryApi.PromoteLost(s, c));
+        add("POST", "/api/history/promote", "history", "Replaces studio with a branch (from: the branch, garage when left out). The old studio stays in the history.",
             true, s is null ? null : async (HttpContext c) => await HistoryApi.Promote(s, c, events!));
 
         // --- control: seeds, variants, regeneration ---

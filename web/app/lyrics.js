@@ -81,7 +81,10 @@ function render() {
     el('button', { textContent: 'Export .lrc', onclick: exportLyrics }),
     el('span', { className: 'sp' }),
     el('span', { id: 'ly-status', className: 'note', style: 'margin:0' }),
-    el('button', { id: 'ly-apply', textContent: 'Apply and back →', className: 'primary', title: 'Write the lyrics file (journaled, not a revision) and go back to the node editor', onclick: applyBack }),
+    el('button', {
+      id: 'ly-apply', textContent: 'Apply and back →', className: 'primary', onclick: applyBack,
+      title: 'Write the lyrics file (journaled, not a checkpoint) and go back to the node editor',
+    }),
   );
   const body = el('div', { className: 'lybody' });
   const left = el('div', { className: 'lyleft' });
@@ -178,7 +181,7 @@ async function applyBack() {
     if (done.choice === 'other') { show(done); render(); toast(`Kept ${L.file} as it is.`); return; }
     refreshInputs().catch(() => {});
   } catch (e) { toast(e.message); return; }
-  toast('Lyrics written (journaled in AMPLE Redux; Save makes a revision of the song files).');
+  toast('Lyrics written (journaled in AMPLE Redux; Save makes a checkpoint of the song files).');
   back();
 }
 

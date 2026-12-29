@@ -98,7 +98,7 @@ test('a line and a tag with the same name are two different choices in Compare (
   assert.equal(refs.filter(([id]) => id === 'line:try').length, 1);
   assert.equal(refs.filter(([id]) => id === 'tag:try').length, 1);
   assert.equal(refs.find(([id]) => id === 'tag:try')[1], 'tag try');
-  assert.equal(refs.find(([id]) => id === 'line:try')[1], 'line try (saved tip)');
+  assert.equal(refs.find(([id]) => id === 'line:try')[1], 'branch try (newest checkpoint)');
 });
 
 test('a plain name is made into line: or tag:, and a revision id stays as it is', () => {

@@ -27,11 +27,16 @@ export function histModel(h) {
 
 /** The revisions to draw: everything in advanced view, otherwise the recent ones and what matters. */
 export function visibleNodes(m, advanced) {
-  const nodes = m.h.nodes.filter((n) => advanced || !m.archived.has(m.lineOf.get(n.nodeId)));
-  if (advanced) return nodes;
+  if (advanced) return m.h.nodes;
   const tips = new Set(m.lines.filter((l) => !l.archived).map((l) => l.head));
-  return nodes.filter((n, i) => i >= nodes.length - 14 || tips.has(n.nodeId) || n.nodeId === m.studioId || n.nodeId === m.hereId || m.tagsAt.has(n.nodeId) || n.parentId === null);
+  const matters = (n) => tips.has(n.nodeId) || n.nodeId === m.studioId || n.nodeId === m.hereId || m.tagsAt.has(n.nodeId) || n.parentId === null;
+  // a checkpoint that AMPLE made by itself before a switch of branch is left out unless it matters
+  const nodes = m.h.nodes.filter((n) => !m.archived.has(m.lineOf.get(n.nodeId)) && (n.kind !== 'auto' || matters(n)));
+  return nodes.filter((n, i) => i >= nodes.length - 14 || matters(n));
 }
+
+/** The branches that start at a revision of another branch and have no revision of their own yet. */
+export const startingAt = (m, nodeId) => m.lines.filter((l) => !l.archived && l.head === nodeId && m.lineOf.get(nodeId) !== l.name).map((l) => l.name);
 
 /** The line a line was forked from (the line of the parent of its first revision), or null. */
 export function lineParent(m, name) {
@@ -62,7 +67,14 @@ export function lineChildren(m, name, withArchived) {
 }
 
 export const shortId = (id) => (id ? id.replace(/^node:/, '').slice(0, 8) : '-');
-export const fmtTime = (t) => (t ? String(t).slice(0, 16).replace('T', ' ') : '-');
+/** A time of the history (UTC) in the time of this computer, cut to minutes; a text that is no time is cut only. */
+export function fmtTime(t) {
+  if (!t) return '-';
+  const at = String(t).includes('T') ? new Date(t) : null;
+  if (!at || Number.isNaN(at.getTime())) return String(t).slice(0, 16).replace('T', ' ');
+  const two = (n) => String(n).padStart(2, '0');
+  return `${at.getFullYear()}-${two(at.getMonth() + 1)}-${two(at.getDate())} ${two(at.getHours())}:${two(at.getMinutes())}`;
+}
 
 /** Recent compare choices plus any older revision supplied by the action that opened Compare. */
 /** A reference the way the server wants it when a line and a tag may share a name: line:NAME or tag:NAME. A revision id stays as it is. */
@@ -81,7 +93,7 @@ export function comparableNodes(nodes, recent = 20) {
 
 export function compareRefs(m, refA, refB) {
   const refs = [
-    ...m.lines.map((l) => [`line:${l.name}`, `line ${l.name} (saved tip)`]),
+    ...m.lines.map((l) => [`line:${l.name}`, `branch ${l.name} (newest checkpoint)`]),
     ...m.h.tags.map((t) => [`tag:${t.name}`, `tag ${t.name}`]),
     ...comparableNodes(m.h.nodes).map((n) => [n.nodeId, `${shortId(n.nodeId)} ${n.message}`]),
   ];

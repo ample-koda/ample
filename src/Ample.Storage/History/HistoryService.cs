@@ -115,6 +115,7 @@ public sealed class HistoryService
         {
             Exec(c, "CREATE TABLE IF NOT EXISTS h_nodes (node_id TEXT PRIMARY KEY, parent_id TEXT NULL, kind TEXT NOT NULL, message TEXT NOT NULL, at TEXT NOT NULL, files_json TEXT NOT NULL, reclaimed INTEGER NOT NULL DEFAULT 0);" +
                 "CREATE TABLE IF NOT EXISTS h_node_redux (node_id TEXT PRIMARY KEY REFERENCES h_nodes(node_id), sequence INTEGER NOT NULL UNIQUE);" +
+                HistorySamples.Table +
                 "CREATE TABLE IF NOT EXISTS h_lines (name TEXT PRIMARY KEY, kind TEXT NOT NULL, head TEXT NOT NULL REFERENCES h_nodes(node_id), archived INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL);" +
                 "CREATE TABLE IF NOT EXISTS h_tags (name TEXT PRIMARY KEY, node_id TEXT NOT NULL REFERENCES h_nodes(node_id), reason TEXT NOT NULL, created_at TEXT NOT NULL);" +
                 "CREATE TABLE IF NOT EXISTS h_state (key TEXT PRIMARY KEY, value TEXT NOT NULL);" +
@@ -126,9 +127,11 @@ public sealed class HistoryService
         if (h.Lines().Count == 0)
         {
             NodeInfo start = await h.SnapshotAsync("start", firstMessage, null, cancellationToken).ConfigureAwait(false);
+            string samples = await h.SamplesOfAsync(start.Files, null, cancellationToken).ConfigureAwait(false);
             h.Run(c =>
             {
                 Exec(c, "INSERT INTO h_nodes (node_id, parent_id, kind, message, at, files_json) VALUES ($id, NULL, $k, $m, $at, $f)", ("$id", start.NodeId), ("$k", start.Kind), ("$m", start.Message), ("$at", h.Now()), ("$f", JsonSerializer.Serialize(start.Files)));
+                HistorySamples.Write(c, start.NodeId, samples);
                 Exec(c, "INSERT INTO h_lines (name, kind, head, created_at) VALUES ('studio', 'studio', $h, $at), ('garage', 'garage', $h, $at)", ("$h", start.NodeId), ("$at", h.Now()));
                 Exec(c, "INSERT OR REPLACE INTO h_state (key, value) VALUES ('current', 'garage')");
             });
@@ -227,7 +230,7 @@ public sealed class HistoryService
         {
             string name = reference["line:".Length..];
             LineInfo? named = Lines().FirstOrDefault(l => l.Name == name);
-            return named is not null ? Node(named.Head) : throw new AmpleException("AMP5243", $"'{name}' is not a line.");
+            return named is not null ? Node(named.Head) : throw new AmpleException("AMP5243", $"'{name}' is not a branch.");
         }
 
         if (reference.StartsWith("tag:", StringComparison.Ordinal))
@@ -243,7 +246,7 @@ public sealed class HistoryService
         {
             throw new AmpleException(
                 "AMP5243",
-                $"'{reference}' is both a line and a tag, and they are at different revisions: write line:{reference} or tag:{reference}.");
+                $"'{reference}' is both a branch and a tag, and they are at different checkpoints: write line:{reference} or tag:{reference}.");
         }
 
         if (line is not null)
@@ -257,7 +260,10 @@ public sealed class HistoryService
         }
 
         List<string> ids = Run(c => Query(c, "SELECT node_id FROM h_nodes WHERE node_id LIKE $p ORDER BY node_id", r => r.GetString(0), ("$p", reference.Replace("%", string.Empty, StringComparison.Ordinal) + "%")));
-        return ids.Count == 1 ? Node(ids[0]) : throw new AmpleException("AMP5243", ids.Count == 0 ? $"'{reference}' is not a line, a tag or a node." : $"'{reference}' matches {ids.Count.ToString(CultureInfo.InvariantCulture)} nodes; give more characters.");
+        if (ids.Count == 1) return Node(ids[0]);
+        string why = ids.Count == 0 ? $"'{reference}' is not a branch, a tag or a checkpoint."
+            : $"'{reference}' matches {ids.Count.ToString(CultureInfo.InvariantCulture)} checkpoints; give more characters.";
+        throw new AmpleException("AMP5243", why);
     }
 
     /// <summary>Determines whether the working files differ from the head of the current line.</summary>
@@ -317,12 +323,111 @@ public sealed class HistoryService
         return made;
     }
 
+    /// <summary>
+    /// Takes a snapshot of some of the changed sources on the current line: every other file stays in it as it was, and stays changed on the disk. Returns null when
+    /// none of them changed.
+    /// </summary>
+    /// <param name="message">The name of the snapshot.</param>
+    /// <param name="paths">The project paths that go into it. A path that did not change is left out.</param>
+    /// <param name="cancellationToken">Stops it.</param>
+    /// <returns>The snapshot, or null.</returns>
+    public async ValueTask<NodeInfo?> CheckpointAsync(string message, IReadOnlyCollection<string> paths, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(paths);
+        HashSet<string> wanted = new(paths, StringComparer.Ordinal);
+        List<FileChange> chosen = [.. (await WorkingChangesAsync(cancellationToken).ConfigureAwait(false)).Where(c => wanted.Contains(c.Path))];
+        if (chosen.Count == 0) return null;
+        NodeInfo? made = null;
+        await Bus.RunWithStartRecordAsync(
+            "history.checkpoint",
+            Json(new { message, line = CurrentLine, files = chosen.Select(c => c.Path) }),
+            async start =>
+            {
+                Dictionary<string, string> files = new(Node(LineOf(CurrentLine).Head).Files, StringComparer.Ordinal);
+                foreach (FileChange change in chosen)
+                {
+                    if (change.Change == "removed")
+                    {
+                        files.Remove(change.Path);
+                        continue;
+                    }
+
+                    // the path is one that the project itself listed a moment ago (WorkingChangesAsync), never the text of the caller
+                    string text = await fs.ReadAllTextAsync(Path.Combine(root, change.Path), cancellationToken).ConfigureAwait(false);
+                    files[change.Path] = await bank.PutDataAsync(new MemoryStream(Encoding.UTF8.GetBytes(text)), cancellationToken).ConfigureAwait(false);
+                }
+
+                made = await AdvanceAsync(CurrentLine, "checkpoint", message, files, start.Seq, cancellationToken).ConfigureAwait(false);
+            },
+            cancellationToken).ConfigureAwait(false);
+        return made;
+    }
+
+    /// <summary>
+    /// Puts all files back as they are in a line, tag or node, and keeps that as a new snapshot on the current line. What is on the disk and not in a snapshot yet is
+    /// checkpointed first (kind <c>auto</c>). A module that the older state does not hold stays, as in <see cref="GoAsync"/>. Returns null when the files are the same already.
+    /// </summary>
+    /// <param name="reference">The line, tag or node.</param>
+    /// <param name="cancellationToken">Stops it.</param>
+    /// <returns>The new snapshot, or null.</returns>
+    public async ValueTask<NodeInfo?> RestoreRevisionAsync(string reference, CancellationToken cancellationToken = default)
+    {
+        NodeInfo wanted = Resolve(reference);
+        Places(wanted.Files);   // refused before anything is saved or written
+        string shown = wanted.Message.Length > 0 ? wanted.Message : wanted.NodeId.Replace("node:", string.Empty, StringComparison.Ordinal)[..8];
+        if (await IsDirtyAsync(cancellationToken).ConfigureAwait(false))
+        {
+            string kept = "Automatic checkpoint before restoring " + shown;
+            await Bus.RunWithStartRecordAsync(
+                "history.checkpoint",
+                Json(new { message = kept, line = CurrentLine, auto = true }),
+                async start => await AdvanceAsync(CurrentLine, "auto", kept, null, start.Seq, cancellationToken).ConfigureAwait(false),
+                cancellationToken).ConfigureAwait(false);
+        }
+
+        IReadOnlyDictionary<string, string> now = Node(LineOf(CurrentLine).Head).Files;
+        if (Differences(now, wanted.Files).All(c => c.Change == "removed" && c.Path.EndsWith(".module", StringComparison.OrdinalIgnoreCase))) return null;
+        NodeInfo? made = null;
+        await Bus.RunWithStartRecordAsync(
+            "history.restore",
+            Json(new { node = wanted.NodeId, line = CurrentLine }),
+            async start =>
+            {
+                await RestoreAsync(wanted.Files, cancellationToken).ConfigureAwait(false);
+                made = await AdvanceAsync(CurrentLine, "checkpoint", "Restored: " + shown, null, start.Seq, cancellationToken, wanted.NodeId).ConfigureAwait(false);
+            },
+            cancellationToken).ConfigureAwait(false);
+        return made;
+    }
+
+    /// <summary>Gives a line another name. Its snapshots, and the tags on them, stay as they are. <c>studio</c> and <c>garage</c> keep their names: promote works by them.</summary>
+    /// <param name="name">The line.</param>
+    /// <param name="to">The new name.</param>
+    /// <param name="cancellationToken">Stops it.</param>
+    /// <returns>The line with its new name.</returns>
+    public async ValueTask<LineInfo> RenameLineAsync(string name, string to, CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(to);
+        if (name is "studio" or "garage") throw new AmpleException("AMP5241", $"The branch {name} keeps its name.");
+        ActiveLine(name);
+        if (Lines().Any(l => l.Name == to)) throw new AmpleException("AMP5241", $"There is already a branch called '{to}'.");
+        await Bus.RunAsync("history.line.rename", Json(new { name, to }), () =>
+        {
+            // one transaction: the line that is open is never one that does not exist
+            string sql = "BEGIN IMMEDIATE; UPDATE h_lines SET name = $to WHERE name = $name;"
+                + " UPDATE h_state SET value = $to WHERE key = 'current' AND value = $name; COMMIT;";
+            Run(c => Exec(c, sql, ("$to", to), ("$name", name)));
+            return ValueTask.CompletedTask;
+        }, cancellationToken).ConfigureAwait(false);
+        return LineOf(to);
+    }
+
     /// <summary>Creates a new line at a node (default: the head of the current line). The working files stay as they are.</summary>
     public async ValueTask<LineInfo> ForkAsync(string name, string? from = null, CancellationToken cancellationToken = default)
     {
         if (Lines().Any(l => l.Name == name))
         {
-            throw new AmpleException("AMP5241", $"There is already a line called '{name}'.");
+            throw new AmpleException("AMP5241", $"There is already a branch called '{name}'.");
         }
 
         NodeInfo at = Resolve(from ?? CurrentLine);
@@ -334,23 +439,22 @@ public sealed class HistoryService
         return LineOf(name);
     }
 
-    /// <summary>Switches the working files to a line. Unsaved work is checkpointed first (kind <c>auto</c>), so switching never loses anything.</summary>
-    public async ValueTask GoAsync(string line, CancellationToken cancellationToken = default)
+    /// <summary>Switches the working files to a line. Work that is in no checkpoint gets one first (kind <c>auto</c>), so switching never loses anything.</summary>
+    /// <param name="line">The line.</param>
+    /// <param name="cancellationToken">Stops it.</param>
+    /// <returns>The automatic checkpoint on the line that was left, or null when none was needed.</returns>
+    public async ValueTask<NodeInfo?> GoAsync(string line, CancellationToken cancellationToken = default)
     {
-        LineInfo target = LineOf(line);
-        if (target.Archived)
-        {
-            throw new AmpleException("AMP5242", $"The line '{line}' is dropped. Restore it first.");
-        }
-
+        LineInfo target = ActiveLine(line);
         Places(Node(target.Head).Files);   // refused before anything is saved or written
+        NodeInfo? kept = null;
         if (await IsDirtyAsync(cancellationToken).ConfigureAwait(false))
         {
-            string message = "automatic checkpoint before go " + line;
+            string message = "Automatic checkpoint before going to " + line;
             await Bus.RunWithStartRecordAsync(
                 "history.checkpoint",
                 Json(new { message, line = CurrentLine, auto = true }),
-                async start => await AdvanceAsync(CurrentLine, "auto", message, null, start.Seq, cancellationToken).ConfigureAwait(false),
+                async start => kept = await AdvanceAsync(CurrentLine, "auto", message, null, start.Seq, cancellationToken).ConfigureAwait(false),
                 cancellationToken).ConfigureAwait(false);
         }
 
@@ -360,6 +464,7 @@ public sealed class HistoryService
             await RestoreAsync(Node(head).Files, cancellationToken).ConfigureAwait(false);
             Run(c => Exec(c, "INSERT OR REPLACE INTO h_state (key, value) VALUES ('current', $l)", ("$l", line)));
         }, cancellationToken).ConfigureAwait(false);
+        return kept;
     }
 
     /// <summary>Reads the files of a line, tag or node without changing anything (a read-only peek).</summary>
@@ -372,7 +477,7 @@ public sealed class HistoryService
         {
             throw new AmpleException(
                 "AMP5247",
-                $"The saved content of {missing.Length} file(s) of this revision ({string.Join(", ", missing.Take(3))}{(missing.Length > 3 ? ", ..." : string.Empty)}) is not in the history now: "
+                $"The saved content of {missing.Length} file(s) of this checkpoint ({string.Join(", ", missing.Take(3))}{(missing.Length > 3 ? ", ..." : string.Empty)}) is not in the history now: "
                 + "a clean-up moved it to the history archive, or it is gone. Use Bring back in the Branch Manager to restore the branch, then look at it again. Nothing was changed.");
         }
 
@@ -418,26 +523,64 @@ public sealed class HistoryService
     }
 
     /// <summary>Shows what promoting one line into another would change.</summary>
-    public IReadOnlyList<FileChange> PreviewPromote(string from = "garage", string to = "studio") => Diff(to, from);
+    public IReadOnlyList<FileChange> PreviewPromote(string from = "garage", string to = "studio")
+    {
+        LineInfo source = ActiveLine(from), target = ActiveLine(to);
+        return Differences(Node(target.Head).Files, Node(source.Head).Files);
+    }
 
-    /// <summary>Makes the head of <paramref name="from"/> the new head of <paramref name="to"/> (default garage into studio). The old head stays in the history. Promote is replace-with-preview, not a merge.</summary>
+    /// <summary>
+    /// Lists the revisions of <paramref name="to"/> whose work is not in <paramref name="from"/>, newest first: promoting takes it out of the working version. The list
+    /// ends at a state that <paramref name="from"/> has had itself, so what an earlier promote brought over does not count.
+    /// </summary>
+    /// <param name="from">The line that is promoted.</param>
+    /// <param name="to">The line that is replaced.</param>
+    /// <returns>The revisions.</returns>
+    public IReadOnlyList<NodeInfo> OnlyOnPromoted(string from = "garage", string to = "studio")
+    {
+        LineInfo source = LineOf(from), target = LineOf(to);
+        Dictionary<string, NodeInfo> all = AllNodes().ToDictionary(n => n.NodeId, StringComparer.Ordinal);
+        HashSet<string> known = [.. Up(all, source.Head).Select(StateOf)];
+        return [.. Up(all, target.Head).TakeWhile(n => !known.Contains(StateOf(n)))];
+    }
+
+    // a revision and the ones before it, newest first; a damaged history (a parent that is gone, or that is one of its own children) ends the walk
+    private static IEnumerable<NodeInfo> Up(Dictionary<string, NodeInfo> all, string head)
+    {
+        HashSet<string> seen = new(StringComparer.Ordinal);
+        for (string? id = head; id is not null && seen.Add(id) && all.TryGetValue(id, out NodeInfo? node); id = node.ParentId) yield return node;
+    }
+
+    // the files of a revision as one text: two revisions with the same files are the same state
+    private static string StateOf(NodeInfo n) => string.Join('\n', n.Files.OrderBy(f => f.Key, StringComparer.Ordinal).Select(f => f.Key + "=" + f.Value));
+
+    private LineInfo ActiveLine(string name)
+    {
+        LineInfo line = LineOf(name);
+        return line.Archived ? throw new AmpleException("AMP5242", $"The branch '{name}' is dropped. Bring it back first.") : line;
+    }
+
+    /// <summary>
+    /// Makes the head of <paramref name="from"/> the new head of <paramref name="to"/> (default garage into studio). The old head stays in the history. Promote is
+    /// replace-with-preview, not a merge. When both hold the same files nothing is made and the head of <paramref name="to"/> comes back.
+    /// </summary>
     public async ValueTask<NodeInfo> PromoteAsync(string from = "garage", string to = "studio", string? expectedHead = null, CancellationToken cancellationToken = default)
     {
-        LineInfo source = LineOf(from);
-        LineOf(to);
+        LineInfo source = ActiveLine(from), target = ActiveLine(to);
         // what was shown in the preview is what is promoted: a revision that arrived on the branch meanwhile makes the person look again (issue 152)
         if (expectedHead is { Length: > 0 } && !string.Equals(source.Head, expectedHead, StringComparison.Ordinal))
         {
-            throw new AmpleException("AMP5244", $"The branch {from} has a newer revision than the one that was shown. Look at the preview again, then make it the main branch.");
+            throw new AmpleException("AMP5244", $"The branch {from} has a newer checkpoint than the one that was shown. Look at the preview again, then make it the main branch.");
         }
 
+        if (PreviewPromote(from, to).Count == 0) return Node(target.Head);
         Quality.QualityService.Enforce(root, bank, clock, "promote");
         if (CurrentLine == to) Places(Node(source.Head).Files);   // refused before the head of the line moves
         if (CurrentLine == to && await IsDirtyAsync(cancellationToken).ConfigureAwait(false))
         {
             // the line that is replaced is the one that is open: its files are overwritten below,
             // so what is not saved yet goes into its history first
-            string message = "automatic checkpoint before promote " + from;
+            string message = target.Kind == "studio" ? $"Automatic checkpoint before making {from} the main branch" : $"Automatic checkpoint before {to} got the files of {from}";
             await Bus.RunWithStartRecordAsync(
                 "history.checkpoint",
                 Json(new { message, line = CurrentLine, auto = true }),
@@ -448,7 +591,8 @@ public sealed class HistoryService
         NodeInfo? made = null;
         await Bus.RunWithStartRecordAsync("history.promote", Json(new { from, to, changes = PreviewPromote(from, to).Count }), async start =>
         {
-            made = await AdvanceAsync(to, "promote", $"promote {from}", Node(source.Head).Files, start.Seq, cancellationToken).ConfigureAwait(false);
+            string message = target.Kind == "studio" ? $"Made {from} the main branch" : $"{to} got the files of {from}";
+            made = await AdvanceAsync(to, "promote", message, Node(source.Head).Files, start.Seq, cancellationToken, source.Head).ConfigureAwait(false);
             if (CurrentLine == to)
             {
                 await RestoreAsync(made.Files, cancellationToken).ConfigureAwait(false);
@@ -463,6 +607,34 @@ public sealed class HistoryService
         Exec(c, "UPDATE h_lines SET archived = $a WHERE name = $n", ("$a", archived ? 1 : 0), ("$n", name));
         Exec(c, "INSERT INTO h_tombstones (kind, name, reason, at, detail) VALUES ($k, $n, $r, $at, $d)", ("$k", archived ? "line-dropped" : "line-restored"), ("$n", name), ("$r", reason), ("$at", Now()), ("$d", LineOf(name).Head));
     });
+
+    /// <summary>
+    /// Drops (archives) a line without the contract of a dangerous act: nothing is deleted and <see cref="RestoreLineAsync"/> undoes it. What removes content is the
+    /// clean-up, which keeps that contract. <see cref="DropLineAct"/> is the same act for a caller that must be asked (the command line, the web).
+    /// </summary>
+    /// <param name="name">The line.</param>
+    /// <param name="reason">Why, for the tombstone.</param>
+    /// <param name="cancellationToken">Stops it before it starts.</param>
+    /// <returns>When it is dropped.</returns>
+    public async ValueTask DropLineAsync(string name, string reason, CancellationToken cancellationToken = default)
+    {
+        CheckDrop(name);
+        await Bus.RunAsync("history.line.drop", Json(new { name, reason }), () =>
+        {
+            Archive(name, true, reason);
+            return ValueTask.CompletedTask;
+        }, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>The one rule of which line can be dropped: not studio, not the one that is open, and not one that is dropped already.</summary>
+    /// <param name="name">The line.</param>
+    internal void CheckDrop(string name)
+    {
+        LineInfo line = LineOf(name);
+        if (line.Kind == "studio") throw new AmpleException("AMP5241", "studio is the main branch and cannot be dropped.");
+        if (CurrentLine == name) throw new AmpleException("AMP5242", $"You are working on '{name}'. Go to another branch first.");
+        if (line.Archived) throw new AmpleException("AMP5242", $"The branch '{name}' is dropped already.");
+    }
 
     /// <summary>Restores a dropped line.</summary>
     public async ValueTask RestoreLineAsync(string name, string reason, CancellationToken cancellationToken = default)
@@ -612,12 +784,21 @@ public sealed class HistoryService
     public IReadOnlyList<(string Kind, string Name, string Reason, string Detail)> Tombstones() => Run(c => Query(c, "SELECT kind, name, reason, detail FROM h_tombstones ORDER BY id", r => (r.GetString(0), r.GetString(1), r.GetString(2), r.GetString(3))));
 
     /// <summary>Gets a line by name.</summary>
-    public LineInfo LineOf(string name) => Lines().FirstOrDefault(l => l.Name == name) ?? throw new AmpleException("AMP5243", $"There is no line '{name}'.");
+    public LineInfo LineOf(string name) => Lines().FirstOrDefault(l => l.Name == name) ?? throw new AmpleException("AMP5243", $"There is no branch '{name}'.");
 
-    private HashSet<string> ReachableNodes()
+    /// <summary>Lists the revisions that only this line reaches: no other active line and no tag does.</summary>
+    /// <param name="line">The line.</param>
+    /// <returns>The revisions, newest first.</returns>
+    internal IReadOnlyList<NodeInfo> OnlyOn(string line)
+    {
+        HashSet<string> others = ReachableNodes(line);
+        return [.. Up(AllNodes().ToDictionary(n => n.NodeId, StringComparer.Ordinal), LineOf(line).Head).TakeWhile(n => !others.Contains(n.NodeId))];
+    }
+
+    private HashSet<string> ReachableNodes(string? without = null)
     {
         HashSet<string> seen = [];
-        Queue<string> todo = new([.. Lines().Where(l => !l.Archived).Select(l => l.Head), .. Tags().Select(t => t.NodeId)]);
+        Queue<string> todo = new([.. Lines().Where(l => !l.Archived && l.Name != without).Select(l => l.Head), .. Tags().Select(t => t.NodeId)]);
         while (todo.Count > 0)
         {
             string id = todo.Dequeue();
@@ -630,18 +811,52 @@ public sealed class HistoryService
         return seen;
     }
 
-    private async ValueTask<NodeInfo> AdvanceAsync(string line, string kind, string message, IReadOnlyDictionary<string, string>? files, long reduxSequence, CancellationToken cancellationToken)
+    private async ValueTask<NodeInfo> AdvanceAsync(string line, string kind, string message, IReadOnlyDictionary<string, string>? files, long reduxSequence, CancellationToken cancellationToken,
+        string? samplesOf = null)
     {
         LineInfo l = LineOf(line);
         NodeInfo node = await SnapshotAsync(kind, message, l.Head, cancellationToken, files).ConfigureAwait(false);
+        // a promote and a restore take over what another checkpoint knows: the samples on the disk can be others by now
+        string? samples = Run(c => HistorySamples.Read(c, samplesOf ?? l.Head));
+        if (samplesOf is null) samples = await SamplesOfAsync(node.Files, samples, cancellationToken).ConfigureAwait(false);
         Run(c =>
         {
             Exec(c, "INSERT OR IGNORE INTO h_nodes (node_id, parent_id, kind, message, at, files_json) VALUES ($id, $p, $k, $m, $at, $f)", ("$id", node.NodeId), ("$p", node.ParentId), ("$k", kind), ("$m", message), ("$at", Now()), ("$f", JsonSerializer.Serialize(node.Files)));
             Exec(c, "INSERT OR IGNORE INTO h_node_redux (node_id, sequence) VALUES ($id, $seq)", ("$id", node.NodeId), ("$seq", reduxSequence));
+            if (samples is not null) HistorySamples.Write(c, node.NodeId, samples);
             Exec(c, "UPDATE h_lines SET head = $id WHERE name = $n", ("$id", node.NodeId), ("$n", line));
         });
         return node with { ReduxSequence = reduxSequence };
     }
+
+    /// <summary>
+    /// Lists the samples of a line, tag or node that are gone from the project ("removed") or are another file than when it was made ("changed"). The history keeps
+    /// their names and checksums and not the samples. Null when that state does not know them: it is from before AMPLE kept them.
+    /// </summary>
+    /// <param name="reference">The line, tag or node.</param>
+    /// <param name="cancellationToken">Stops the reading.</param>
+    /// <returns>The samples, or null.</returns>
+    public IReadOnlyList<FileChange>? SampleChanges(string reference, CancellationToken cancellationToken = default)
+    {
+        string node = Resolve(reference).NodeId;
+        return Run(c => HistorySamples.Read(c, node)) is { } known ? HistorySamples.Changes(fs, root, known, cancellationToken) : null;
+    }
+
+    private async ValueTask<string> SamplesOfAsync(IReadOnlyDictionary<string, string> files, string? before, CancellationToken cancellationToken)
+    {
+        Dictionary<string, string> texts = new(StringComparer.Ordinal);
+        foreach ((string path, string id) in files.Where(f => HistorySamples.NamesSamples(f.Key) && bank.DataExists(f.Value)))
+        {
+            await using Stream s = bank.OpenData(id);
+            using StreamReader reader = new(s, Encoding.UTF8);
+            texts[path] = await reader.ReadToEndAsync(cancellationToken).ConfigureAwait(false);
+        }
+
+        return HistorySamples.Of(fs, root, texts, before, cancellationToken);
+    }
+
+    // whether a checkpoint keeps the text of a file itself
+    internal static bool IsSource(string path) => SourcePatterns.Contains(Path.GetExtension(path), StringComparer.OrdinalIgnoreCase);
 
     private async ValueTask<NodeInfo> SnapshotAsync(string kind, string message, string? parent, CancellationToken cancellationToken, IReadOnlyDictionary<string, string>? files = null)
     {
@@ -672,7 +887,7 @@ public sealed class HistoryService
         Dictionary<string, string> result = [];
         foreach (string file in ListSources(fs, root))
         {
-            string text = await fs.ReadAllTextAsync(file, cancellationToken).ConfigureAwait(false);
+            string text = await fs.PeekTextAsync(file, cancellationToken).ConfigureAwait(false);   // the Studio looks often: nobody's save fails on it
             result[Path.GetRelativePath(root, file).Replace('\\', '/')] = "sha256:" + Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(text)));
         }
 

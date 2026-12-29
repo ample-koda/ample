@@ -97,12 +97,31 @@ public sealed class HistoryModel
         return bare.Length > 8 ? bare[..8] : bare;
     }
 
-    /// <summary>A time as the history writes it, cut to minutes ("2026-12-22 10:16"), or "-".</summary>
+    /// <summary>What the samples of a checkpoint are now: "Not as in that checkpoint: kick.wav is missing, bass.wav is another file.", or nothing.</summary>
+    /// <param name="changes">The samples that are gone or changed.</param>
+    /// <param name="most">The most names.</param>
+    /// <returns>The sentence, or an empty text.</returns>
+    public static string SamplesText(IReadOnlyList<Ample.Storage.History.FileChange> changes, int most = 3)
+    {
+        ArgumentNullException.ThrowIfNull(changes);
+        if (changes.Count == 0) return string.Empty;
+        IEnumerable<string> names = changes.Take(most).Select(c => c.Path + (c.Change == "removed" ? " is missing" : " is another file"));
+        string more = changes.Count > most ? FormattableString.Invariant($", and {changes.Count - most} more") : string.Empty;
+        return "Not as in that checkpoint: " + string.Join(", ", names) + more + ".";
+    }
+
+    /// <summary>A time of the history in the time of this computer, cut to minutes ("2026-12-22 10:16"), or "-". The history itself keeps UTC.</summary>
     /// <param name="at">The time.</param>
+    /// <param name="zone">The time zone, or null for the one of this computer.</param>
     /// <returns>The text.</returns>
-    public static string TimeText(string? at)
+    public static string TimeText(string? at, TimeZoneInfo? zone = null)
     {
         if (string.IsNullOrEmpty(at)) return "-";
+        if (at.Contains('T', StringComparison.Ordinal) && DateTimeOffset.TryParse(at, CultureInfo.InvariantCulture, DateTimeStyles.AssumeLocal, out DateTimeOffset moment))
+        {
+            return TimeZoneInfo.ConvertTime(moment, zone ?? TimeZoneInfo.Local).ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture);
+        }
+
         string cut = at.Length > 16 ? at[..16] : at;
         int t = cut.IndexOf('T', StringComparison.Ordinal);
         return t < 0 ? cut : $"{cut[..t]} {cut[(t + 1)..]}";
@@ -165,16 +184,22 @@ public sealed class HistoryModel
     /// <returns>The revisions.</returns>
     public IReadOnlyList<OutlineNode> NodesOf(string name) => [.. History.Nodes.Where(n => LineOf(n.NodeId) == name)];
 
-    /// <summary>The revisions to draw: all of them in the advanced view, otherwise the recent ones and what matters (tips, studio, here, tags, the first).</summary>
+    /// <summary>The kind of a checkpoint that AMPLE made by itself before a switch of branch.</summary>
+    public const string AutomaticKind = "auto";
+
+    /// <summary>
+    /// The revisions to draw: all of them in the advanced view, otherwise the recent ones and what matters (tips, studio, here, tags, the first). An automatic one is
+    /// left out unless it matters.
+    /// </summary>
     /// <param name="advanced">Whether the advanced view is on.</param>
     /// <returns>The revisions, oldest first.</returns>
     public IReadOnlyList<OutlineNode> VisibleNodes(bool advanced)
     {
         if (advanced) return History.Nodes;
-        List<OutlineNode> nodes = [.. History.Nodes.Where(n => !IsArchived(n.NodeId))];
         HashSet<string> tips = new(Lines.Where(l => !l.Archived).Select(l => l.Head), StringComparer.Ordinal);
         bool Matters(OutlineNode n) =>
             tips.Contains(n.NodeId) || n.NodeId == StudioId || n.NodeId == HereId || tagsAt.ContainsKey(n.NodeId) || n.ParentId is null;
+        List<OutlineNode> nodes = [.. History.Nodes.Where(n => !IsArchived(n.NodeId) && (n.Kind != AutomaticKind || Matters(n)))];
         return [.. nodes.Where((n, i) => i >= nodes.Count - RecentNodes || Matters(n))];
     }
 
@@ -187,6 +212,11 @@ public sealed class HistoryModel
         string? owner = firstOfLine.TryGetValue(name, out OutlineNode? first) ? LineOf(first.ParentId) : LineOf(HeadOf(name));
         return owner == name ? null : owner;
     }
+
+    /// <summary>The branches that start at a revision of another branch and have no revision of their own yet.</summary>
+    /// <param name="nodeId">The revision.</param>
+    /// <returns>The names, in the order of <see cref="Lines"/>.</returns>
+    public IReadOnlyList<string> StartingAt(string nodeId) => [.. Lines.Where(l => !l.Archived && l.Head == nodeId && LineOf(nodeId) != l.Name).Select(l => l.Name)];
 
     /// <summary>The path from the root line down to a line.</summary>
     /// <param name="name">The line.</param>
@@ -246,7 +276,7 @@ public sealed class HistoryModel
     {
         List<CompareRef> refs =
         [
-            .. Lines.Select(l => new CompareRef("line:" + l.Name, $"line {l.Name} (saved tip)")),
+            .. Lines.Select(l => new CompareRef("line:" + l.Name, $"branch {l.Name} (newest checkpoint)")),
             .. History.Tags.Select(t => new CompareRef("tag:" + t.Name, "tag " + t.Name)),
             .. ComparableNodes().Select(Choice),
         ];
@@ -259,7 +289,10 @@ public sealed class HistoryModel
         return refs;
     }
 
-    private static CompareRef Choice(OutlineNode n) => new(n.NodeId, $"{ShortId(n.NodeId)} {n.Message}");
+    /// <summary>The choice of a revision in a picker of Compare.</summary>
+    /// <param name="n">The revision.</param>
+    /// <returns>The choice.</returns>
+    internal static CompareRef Choice(OutlineNode n) => new(n.NodeId, $"{ShortId(n.NodeId)} {n.Message}");
 
     private static bool IsQualified(string reference) =>
         reference.StartsWith("line:", StringComparison.Ordinal) || reference.StartsWith("tag:", StringComparison.Ordinal);

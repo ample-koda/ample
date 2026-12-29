@@ -14,8 +14,8 @@ public sealed class SourceControlHost
     /// <summary>Gets what turns source control off (it asks first).</summary>
     public required Action TurnOff { get; init; }
 
-    /// <summary>Gets what saves the open files and makes a checkpoint: its message, and whether it gets a tag. It gives true when one was made.</summary>
-    public required Func<string, bool, Task<bool>> Checkpoint { get; init; }
+    /// <summary>Gets what saves the open files and makes a checkpoint: its message, the files in it (null: all), and whether it gets a tag. True when one was made.</summary>
+    public required Func<string, IReadOnlyList<string>?, bool, Task<bool>> Checkpoint { get; init; }
 
     /// <summary>Gets what switches to a branch.</summary>
     public required Action<string> Switch { get; init; }
@@ -31,6 +31,12 @@ public sealed class SourceControlHost
 
     /// <summary>Gets what puts a file back as it is in the newest revision (it asks first).</summary>
     public required Action<ChangeRow> Discard { get; init; }
+
+    /// <summary>Gets what puts every changed file back as it is in the newest checkpoint (it asks first).</summary>
+    public required Action DiscardAll { get; init; }
+
+    /// <summary>Gets what brings back what the last <see cref="DiscardAll"/> took away.</summary>
+    public required Action UndoDiscardAll { get; init; }
 
     /// <summary>Gets what copies the project path of a file.</summary>
     public required Action<ChangeRow> CopyPath { get; init; }
@@ -71,12 +77,14 @@ public sealed class SourceControlPanel : DockPanel
     };
 
     private readonly TextBlock hint = NeonParts.Label("What changed? (needed)", "Muted");
-    private readonly Button checkpoint = NeonParts.Small("Checkpoint", "Checkpoint", "Saves the open files and keeps this state (Ctrl+Enter)");
+    private readonly Button checkpoint = NeonParts.Small("Checkpoint", "Checkpoint", "Saves the open files and makes a checkpoint (Ctrl+Enter)");
     private readonly Button andTag = NeonParts.Small("Checkpoint and tag…", "Checkpoint and tag", "Makes the checkpoint and gives it a locked name");
+    private readonly Button undoDiscard = NeonParts.Small("Undo discard", "Undo discard", "Brings back the changes that were discarded");
+    private readonly HashSet<string> leftOut = new(StringComparer.Ordinal);   // the files that stay out of the next checkpoint; a new change goes in
     private readonly TextBlock heading = NeonParts.Heading("Changes");
     private readonly TextBlock note = Words(string.Empty, "Muted");
     private readonly ListBox files = HistoryLists.Make("Changed files", rows: true);
-    private readonly ListBox latest = HistoryLists.Make("Latest revisions", rows: true);
+    private readonly ListBox latest = HistoryLists.Make("Latest checkpoints", rows: true);
     private SourceControlFacts? facts;
     private bool filling;
     private bool locked;   // an older state is looked at: nothing may change
@@ -150,13 +158,14 @@ public sealed class SourceControlPanel : DockPanel
 
         branches.IsEnabled = shown is not null && !readOnly;
         files.Items.Clear();
+        if (shown is null) leftOut.Clear();   // another project, or it was off
+        else leftOut.IntersectWith(shown.Changes.Select(c => c.Path));
         foreach (ChangeRow row in shown?.Changes ?? []) files.Items.Add(FileRow(row));
         files.SelectedItem = files.Items.OfType<ListBoxItem>().FirstOrDefault(i => ((ChangeRow)i.Tag).Path == chosen);
         int count = files.Items.Count;
-        heading.Text = shown is null ? "CHANGES" : FormattableString.Invariant($"CHANGES ({count})");
-        note.Text = readOnly ? "You are looking at an older state. Leave it to make a checkpoint."
+        note.Text = readOnly ? "You are looking at an older checkpoint. Exit the preview to make a new one."
             : shown is null ? "The changes are being read…"
-            : shown.Problem ?? (count == 0 ? "No changes since the newest revision." : string.Empty);
+            : shown.Problem ?? (count == 0 ? "No changes since the newest checkpoint." : string.Empty);
         note.Visibility = note.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
         latest.Items.Clear();
         foreach (OutlineNode node in shown?.Latest ?? []) latest.Items.Add(RevisionRow(node, shown!.Branch));
@@ -170,6 +179,15 @@ public sealed class SourceControlPanel : DockPanel
         if (work.Visibility == Visibility.Visible) message.Focus();
         else turnOn.Focus();
     }
+
+    /// <summary>Shows or hides the button that takes back a "discard all".</summary>
+    /// <param name="possible">Whether there is something to bring back.</param>
+    public void ShowUndoDiscard(bool possible) => undoDiscard.Visibility = possible ? Visibility.Visible : Visibility.Collapsed;
+
+    private bool CanChoose => facts?.Features.HasFlag(SourceControlFeatures.PartialCommit) == true;
+
+    // null: all of them
+    private IReadOnlyList<string>? ChosenFiles => leftOut.Count == 0 || facts is null ? null : [.. facts.Changes.Select(c => c.Path).Where(p => !leftOut.Contains(p))];
 
     private ChangeRow? Chosen => (files.SelectedItem as ListBoxItem)?.Tag as ChangeRow;
 
@@ -264,6 +282,10 @@ public sealed class SourceControlPanel : DockPanel
         WrapPanel buttons = new() { Margin = new Thickness(8, 0, 8, 4) };
         buttons.Children.Add(checkpoint);
         buttons.Children.Add(andTag);
+        undoDiscard.Click += (_, _) => Host!.UndoDiscardAll();
+        undoDiscard.Margin = new Thickness(0, 4, 4, 0);
+        undoDiscard.Visibility = Visibility.Collapsed;
+        buttons.Children.Add(undoDiscard);
         note.Margin = new Thickness(10, 0, 10, 4);
         AutomationProperties.SetName(note, "State of the changes");
 
@@ -271,11 +293,12 @@ public sealed class SourceControlPanel : DockPanel
         {
             if (e.ChangedButton == MouseButton.Left && Chosen is { } row) Look(row);
         };
-        files.KeyDown += (_, e) =>
+        files.PreviewKeyDown += (_, e) =>   // the list takes the space bar for itself in KeyDown
         {
-            if (e.Key != Key.Enter || Chosen is not { } row) return;
+            if (e.Key is not (Key.Enter or Key.Space) || Chosen is not { } row) return;
             e.Handled = true;
-            Look(row);
+            if (e.Key == Key.Enter) Look(row);
+            else if (Box((ListBoxItem)files.SelectedItem) is { IsEnabled: true } box) box.IsChecked = box.IsChecked != true;
         };
         HistoryMenus.Attach(files, () => Chosen is { } row ? FileMenu(row) : null);
 
@@ -286,12 +309,12 @@ public sealed class SourceControlPanel : DockPanel
             e.Handled = true;
             ShowLatest();
         };
-        Button all = NeonParts.Small("Show all", "Show all revisions", "Opens the History tab");
+        Button all = NeonParts.Small("Show all", "Show all checkpoints", "Opens the History tab");
         all.Click += (_, _) => Host!.ShowRevision(null);
         DockPanel latestTop = new() { Margin = new Thickness(0, 6, 8, 2) };
         SetDock(all, Dock.Right);
         latestTop.Children.Add(all);
-        TextBlock latestHeading = NeonParts.Heading("Latest revisions");
+        TextBlock latestHeading = NeonParts.Heading("Latest checkpoints");
         latestHeading.Margin = new Thickness(latestHeading.Margin.Left, 0, 0, 0);
         latestHeading.VerticalAlignment = VerticalAlignment.Center;   // on one line with its button
         latestTop.Children.Add(latestHeading);
@@ -322,9 +345,11 @@ public sealed class SourceControlPanel : DockPanel
     private void Enable()
     {
         hint.Visibility = message.Text.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
-        string? why = locked ? "You are looking at an older state." : SourceControlModel.WhyNoCheckpoint(facts, message.Text);
+        string? why = locked ? "You are looking at an older checkpoint." : SourceControlModel.WhyNoCheckpoint(facts, message.Text, ChosenFiles?.Count ?? int.MaxValue);
         checkpoint.IsEnabled = andTag.IsEnabled = why is null && !working;
-        checkpoint.ToolTip = why ?? "Saves the open files and keeps this state (Ctrl+Enter)";
+        int all = facts?.Changes.Count ?? 0, some = ChosenFiles?.Count ?? all;
+        heading.Text = facts is null ? "CHANGES" : some == all ? FormattableString.Invariant($"CHANGES ({all})") : FormattableString.Invariant($"CHANGES ({some} of {all} chosen)");
+        checkpoint.ToolTip = why ?? "Saves the open files and makes a checkpoint (Ctrl+Enter)";
     }
 
     private async void Commit(bool tag)
@@ -335,7 +360,7 @@ public sealed class SourceControlPanel : DockPanel
         Enable();
         try
         {
-            if (await Host!.Checkpoint(typed.Trim(), tag) && message.Text == typed) message.Clear();   // what was typed meanwhile stays
+            if (await Host!.Checkpoint(typed.Trim(), ChosenFiles, tag) && message.Text == typed) message.Clear();   // what was typed meanwhile stays
         }
         finally
         {
@@ -344,7 +369,31 @@ public sealed class SourceControlPanel : DockPanel
         }
     }
 
-    private static ListBoxItem FileRow(ChangeRow row)
+    private static CheckBox? Box(ListBoxItem item) => ((DockPanel)item.Content).Children.OfType<CheckBox>().FirstOrDefault();
+
+    // whether the file goes into the next checkpoint
+    private CheckBox FileBox(ChangeRow row)
+    {
+        CheckBox box = new()
+        {
+            IsChecked = !leftOut.Contains(row.Path),
+            IsEnabled = !locked,
+            Focusable = false,
+            ToolTip = "In the checkpoint",
+            VerticalAlignment = VerticalAlignment.Center,
+            Margin = new Thickness(0, 0, 6, 0),
+        };
+        AutomationProperties.SetName(box, $"{row.Path} in the checkpoint");
+        HistoryLists.OnToggled(box, () =>
+        {
+            if (box.IsChecked == true) leftOut.Remove(row.Path);
+            else leftOut.Add(row.Path);
+            Enable();
+        });
+        return box;
+    }
+
+    private ListBoxItem FileRow(ChangeRow row)
     {
         int cut = row.Path.LastIndexOf('/');
         DockPanel line = new() { Margin = new Thickness(8, 2, 10, 2) };
@@ -362,6 +411,7 @@ public sealed class SourceControlPanel : DockPanel
             line.Children.Add(unsaved);
         }
 
+        if (CanChoose) line.Children.Add(FileBox(row));
         StackPanel name = new() { Orientation = Orientation.Horizontal };
         TextBlock file = NeonParts.Label(row.Path[(cut + 1)..]);
         if (row.Kind == WorkingChangeKind.Deleted) file.TextDecorations = TextDecorations.Strikethrough;
@@ -394,22 +444,28 @@ public sealed class SourceControlPanel : DockPanel
     {
         ContextMenu menu = HistoryMenus.New(row.Path);
         HistoryMenus.Add(menu, "Open", () => Host!.Open(row), row.Kind != WorkingChangeKind.Deleted);
-        HistoryMenus.Add(menu, "Compare with the newest revision", () => Host!.Compare(row), row.HasOlder);
+        HistoryMenus.Add(menu, "Compare with the newest checkpoint", () => Host!.Compare(row), row.HasOlder);
         menu.Items.Add(new Separator());
         MenuItem discard = HistoryMenus.Add(menu, row.Kind == WorkingChangeKind.Deleted ? "Put the file back…" : "Discard changes…", () => Host!.Discard(row), !locked);
-        discard.ToolTip = row.HasOlder ? "The file becomes as it is in the newest revision" : "This file is new: there is no older version of it";
+        discard.ToolTip = row.HasOlder ? "The file becomes as it is in the newest checkpoint" : "This file is new: there is no older version of it";
+        AddDiscardAll(menu);
         menu.Items.Add(new Separator());
         HistoryMenus.Add(menu, "Copy path in the project", () => Host!.CopyPath(row));
         return menu;
     }
+
+    private void AddDiscardAll(ContextMenu menu) =>
+        HistoryMenus.Add(menu, "Discard all changes…", () => Host!.DiscardAll(), !locked && facts?.Changes.Any(c => c.HasOlder) == true).ToolTip =
+            "Every changed file becomes as it is in the newest checkpoint. New files stay";
 
     private ContextMenu MoreMenu()
     {
         ContextMenu menu = HistoryMenus.New("Source control");
         HistoryMenus.Add(menu, "Branches", Host!.ShowBranches);
         HistoryMenus.Add(menu, "History", () => Host!.ShowRevision(null));
-        HistoryMenus.Add(menu, "Compare two states", Host!.ShowCompare);
+        HistoryMenus.Add(menu, "Compare two checkpoints", Host!.ShowCompare);
         menu.Items.Add(new Separator());
+        AddDiscardAll(menu);
         HistoryMenus.Add(menu, "Refresh", Host!.Refresh);
         menu.Items.Add(new Separator());
         HistoryMenus.Add(menu, "Turn off source control for this project…", Host!.TurnOff, !locked);

@@ -33,9 +33,10 @@ public sealed class LookOnlyWindowTests
         Assert.Equal(One, shown.Text);
         Assert.True(shown.IsReadOnly);
         Assert.Equal(Visibility.Visible, rig.Window.LookBanner.Visibility);
-        Assert.Contains("Read-only", rig.Window.LookBannerText.Text);
+        string tagged = Do(rig.Session.ReadHistoryAsync()) is { } h ? h.Nodes.Single(n => n.NodeId == h.Tags.Single(t => t.Name == "first").NodeId).Message : string.Empty;
+        Assert.StartsWith($"Read-only: {tagged}, branch ", rig.Window.LookBannerText.Text);   // its name, not its id
         Assert.True(rig.Window.ExitPreviewItem.IsEnabled);
-        Assert.Equal(TransportRules.LookRest, rig.Window.Hints.RestText);   // F5 builds nothing here
+        Assert.Equal(TransportRules.LookRest, rig.Window.Hints.RestText);
         Assert.Equal(open, rig.Window.OpenDocuments());   // the shown state is no document of the project
         Assert.All(open.OfType<UIElement>(), d => Assert.False(d.IsEnabled));
         shown.RestoreText(Two, "typed");
@@ -93,7 +94,7 @@ public sealed class LookOnlyWindowTests
         rig.Song.RestoreText(Edited, "typed");
         HistorySnapshot before = Do(rig.Session.ReadHistoryAsync());
         Do(rig.Window.EnterLookOnlyAsync("tag:first"));
-        foreach (string command in (string[])["build-play", "build", "save", "save-all", "checkpoint", "new-branch", "tag-here", "promote", "clean-history", "undo", "export-audio"])
+        foreach (string command in (string[])["build", "save", "save-all", "checkpoint", "new-branch", "tag-here", "promote", "clean-history", "undo", "export-audio"])
         {
             rig.Window.Status.Text = string.Empty;
             rig.Window.Run(command);
@@ -113,10 +114,75 @@ public sealed class LookOnlyWindowTests
         Assert.False(items["_File/_Save"]);
         Assert.False(items["_Project/Check_point…"]);
         Assert.True(items["_Project/E_xit preview"]);
-        Assert.True(items["_Project/_Compare two states"]);
+        Assert.True(items["_Project/_Compare two checkpoints"]);
+        rig.Window.Status.Text = string.Empty;
+        rig.Window.Tempo.Type();
+        Assert.Contains("read-only", rig.Window.Status.Text);   // not a number that springs back without a word
         rig.Window.Run("exit-preview");
         Assert.False(rig.Window.LookOnly);
         Assert.Equal(Edited, rig.Song.Text);
+    });
+
+    [Fact]
+    public void The_tempo_is_read_only_also_while_no_composition_line_is_read() => Check(rig =>
+    {
+        File.WriteAllText(rig.File("song.amplet"), "synth b {\n}\n");   // as a song whose text was not read yet: no composition line is known
+        Do(rig.Session.CheckpointAsync("no composition line"));
+        Do(rig.Window.EnterLookOnlyAsync("line:garage"));
+        WpfThread.PumpUntilChecked((SongDocument)rig.Window.LookOnlyDocument!);
+        rig.Window.Status.Text = string.Empty;
+        rig.Window.Tempo.Type();
+        Assert.Contains("read-only", rig.Window.Status.Text);
+    });
+
+    [Fact]
+    public void The_rack_marks_the_steps_that_are_different_now() => Check(rig =>
+    {
+        const string Kick = "\ndrums beat at 1 for 4 {\n  pattern kick:x...x...x...x... snare:....x.......x...\n}\n";
+        File.WriteAllText(rig.File("song.amplet"), Two + Kick);
+        Do(rig.Session.CheckpointAsync("four kicks"));
+        SongDocument now = rig.Song;
+        now.RestoreText(Two + Kick.Replace("kick:x...x...", "kick:x...9.x."), "typed");   // step 5 is louder now, step 7 is new
+        WpfThread.PumpUntilChecked(now);
+        Do(rig.Window.EnterLookOnlyAsync("line:garage"));
+        SongDocument older = (SongDocument)rig.Window.LookOnlyDocument!;
+        WpfThread.PumpUntilChecked(older);
+        SongDocument.SongRackPanel panel = new(older) { Width = 700, Height = 160 };   // the window of this test has no lanes, so neither song has a rack yet
+        panel.Draw();
+        SongRackView rack = panel.View;
+        DialogParts.PictureOf(panel, "look-only-rack");
+        RackRow kick = rack.Rows.Single(r => r.Name == "kick"), snare = rack.Rows.Single(r => r.Name == "snare");
+        Assert.Equal([4, 6], Enumerable.Range(0, 16).Where(kick.Differs));
+        Assert.DoesNotContain(true, Enumerable.Range(0, 16).Select(snare.Differs));
+        Assert.Equal("Here on, strength 7. Now on, strength 9.", SongRackView.NowTip(kick, 4));
+        Assert.Equal("Here off. Now on, strength 7.", SongRackView.NowTip(kick, 6));
+        Assert.Null(SongRackView.NowTip(kick, 0));
+        rig.Window.Run("exit-preview");
+        SongDocument.SongRackPanel mine = new(now);
+        mine.Draw();
+        Assert.NotEmpty(mine.View.Rows);
+        Assert.DoesNotContain(mine.View.Rows, r => r.Now is not null);   // the song of now has no marks
+    });
+
+    [Fact]
+    public void The_bar_names_the_samples_that_are_not_as_in_the_checkpoint() => Check(rig =>
+    {
+        Directory.CreateDirectory(rig.File("samples"));
+        File.WriteAllBytes(rig.File("samples/kick.wav"), new byte[10]);
+        File.WriteAllBytes(rig.File("samples/bass.wav"), new byte[10]);
+        File.WriteAllText(rig.File("song.amplet"), Two + "\naudio k {\n  file samples/kick.wav\n}\naudio b {\n  file samples/bass.wav\n}\n");
+        Do(rig.Session.CheckpointAsync("two samples"));
+        Do(rig.Window.EnterLookOnlyAsync("line:garage"));
+        Assert.Equal(Visibility.Collapsed, rig.Window.LookBannerSamples.Visibility);
+        rig.Window.LeaveLookOnly();
+        File.Delete(rig.File("samples/kick.wav"));
+        File.WriteAllBytes(rig.File("samples/bass.wav"), new byte[20]);
+        Do(rig.Window.EnterLookOnlyAsync("line:garage"));
+        Assert.Equal(Visibility.Visible, rig.Window.LookBannerSamples.Visibility);
+        Assert.Equal("Not as in that checkpoint: samples/bass.wav is another file, samples/kick.wav is missing.", rig.Window.LookBannerSamples.Text);
+        DialogParts.Picture(rig.Window, "look-only-samples");
+        Do(rig.Window.EnterLookOnlyAsync("tag:first"));   // names no samples
+        Assert.Equal(Visibility.Collapsed, rig.Window.LookBannerSamples.Visibility);
     });
 
     [Fact]
@@ -159,14 +225,14 @@ public sealed class LookOnlyWindowTests
         HistoryHost host = rig.Window.HistoryHostNow();
         host.ShowRedux(made);
         ReduxView redux = Assert.Single(Tabs(rig.Window).OfType<ReduxView>());
-        Button Link() => Descendants(redux).OfType<Button>().Single(b => AutomationProperties.GetName(b).StartsWith("Show revision ", StringComparison.Ordinal));
-        WpfThread.PumpUntil(() => Descendants(redux).OfType<Button>().Any(b => (b.Content as string) == "Show revision " + HistoryModel.ShortId(tip)), 0);
+        Button Link() => Descendants(redux).OfType<Button>().Single(b => AutomationProperties.GetName(b).StartsWith("Show checkpoint ", StringComparison.Ordinal));
+        WpfThread.PumpUntil(() => Descendants(redux).OfType<Button>().Any(b => (b.Content as string) == "Show checkpoint " + HistoryModel.ShortId(tip)), 0);
         Link().RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
         HistoryGraphView graph = Assert.Single(Tabs(rig.Window).OfType<HistoryGraphView>());
         Assert.Equal(tip, graph.Chosen);
 
         host.ShowRedux(made - 1);   // a step before it: the checkpoint holds what it changed
-        WpfThread.PumpUntil(() => Descendants(redux).OfType<Button>().Any(b => (b.Content as string) == $"Show revision {HistoryModel.ShortId(tip)} (the next one)"), 0);
+        WpfThread.PumpUntil(() => Descendants(redux).OfType<Button>().Any(b => (b.Content as string) == $"Show checkpoint {HistoryModel.ShortId(tip)} (the next one)"), 0);
     });
 
     private static IEnumerable<DependencyObject> Descendants(DependencyObject root)

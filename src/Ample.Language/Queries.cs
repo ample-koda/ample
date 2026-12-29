@@ -109,7 +109,7 @@ public static partial class Queries
     {
         if (doc.Helpers.Count == 0) return null;
         string raw = Line(doc, line);
-        int hash = raw.IndexOf('#', StringComparison.Ordinal);
+        int hash = NotePipeline.CommentStart(raw);
         if (hash >= 0 && col - 1 > hash) return null;
         string? word = WordAt(raw, col);
         return word is null ? null : doc.Helpers.FirstOrDefault(h => string.Equals(h.Name, word, StringComparison.OrdinalIgnoreCase));

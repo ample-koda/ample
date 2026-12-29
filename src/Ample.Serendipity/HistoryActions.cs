@@ -12,8 +12,19 @@ public interface IHistoryActions
 
     /// <summary>Saves the open files and makes a checkpoint with a name that is known already; no dialog.</summary>
     /// <param name="message">The name of the checkpoint.</param>
+    /// <param name="paths">The changed files that go into it, or null for all of them.</param>
     /// <returns>True when one was made.</returns>
-    Task<bool> CheckpointWithAsync(string message);
+    Task<bool> CheckpointWithAsync(string message, IReadOnlyList<string>? paths = null);
+
+    /// <summary>Asks, and puts all files back as in a revision, as a new checkpoint on the open branch.</summary>
+    /// <param name="nodeId">The revision.</param>
+    /// <returns>When it is done or given up.</returns>
+    Task RestoreRevisionAsync(string nodeId);
+
+    /// <summary>Asks for another name for a branch.</summary>
+    /// <param name="line">The branch.</param>
+    /// <returns>When it is done or given up.</returns>
+    Task RenameLineAsync(string line);
 
     /// <summary>Goes to a revision: to the branch that ends there, a choice when there are several, or a new branch.</summary>
     /// <param name="nodeId">The revision.</param>
@@ -36,6 +47,14 @@ public interface IHistoryActions
     /// <returns>When it is done or given up.</returns>
     Task TagAsync(string nodeId);
 
+    /// <summary>Asks for a name and makes a branch at the newest revision of the branch that is open, and goes there.</summary>
+    /// <returns>True when the branch was made and gone to.</returns>
+    Task<bool> ForkHereAsync();
+
+    /// <summary>Asks for a name and tags the newest revision of the branch that is open.</summary>
+    /// <returns>When it is done or given up.</returns>
+    Task TagHereAsync();
+
     /// <summary>Asks where a tag goes and moves it (a dangerous act).</summary>
     /// <param name="tag">The tag.</param>
     /// <returns>When it is done or given up.</returns>
@@ -46,9 +65,10 @@ public interface IHistoryActions
     /// <returns>When it is done or given up.</returns>
     Task RemoveTagAsync(string tag);
 
-    /// <summary>Shows what garage would change in studio and makes it the main branch.</summary>
+    /// <summary>Shows what a branch would change in studio and makes it the main branch.</summary>
+    /// <param name="line">The branch, or null for the open one (on studio itself the person says which).</param>
     /// <returns>When it is done or given up.</returns>
-    Task PromoteAsync();
+    Task PromoteAsync(string? line = null);
 
     /// <summary>Drops a branch (a dangerous act; it can be brought back).</summary>
     /// <param name="line">The branch.</param>

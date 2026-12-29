@@ -25,13 +25,6 @@ public sealed class HistoryRulesTests : IDisposable
         Assert.Throws<AmpleException>(() => HistoryNames.Need(null, "branch"));
     }
 
-    [Fact]
-    public void The_suggested_branch_is_never_one_that_exists()
-    {
-        Assert.Equal("garage-3", HistoryNames.NextBranch([Line("studio"), Line("garage")]));
-        Assert.Equal("garage-5", HistoryNames.NextBranch([Line("studio"), Line("garage"), Line("garage-4")]));
-    }
-
     [Theory]
     [InlineData("drop mix", "drop mix", "because", true)]
     [InlineData("drop mix", "drop mix ", "because", false)]

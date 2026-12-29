@@ -13,13 +13,13 @@ public sealed partial class StudioSession
 {
     // a build of the engine with the control store of the project: a build only reads it (seeds, selected takes, pinned melodies), so it needs neither the
     // journal nor the project slot and runs beside saves, Redux and other builds (plan/pulse/architecture.md 13.5)
-    private ControlledBuild BuildWithControl(Guid projectId, Takebank bank) => new(this, projectId, bank);
+    private ControlledBuild BuildWithControl(Guid projectId, Takebank bank, string? root = null) => new(this, projectId, bank, root ?? ProjectRoot);
 
-    private sealed class ControlledBuild(StudioSession session, Guid projectId, Takebank bank)
+    private sealed class ControlledBuild(StudioSession session, Guid projectId, Takebank bank, string root)
     {
         public async Task<BuildReport> BuildAsync(AmpleDocument doc, BuildOptions options, CancellationToken cancellationToken)
         {
-            BuildEngine engine = new(bank, session.Spec, projectId, session.ProjectRoot) { ShowProjectPaths = true };
+            BuildEngine engine = new(bank, session.Spec, projectId, root) { ShowProjectPaths = true };
             ControlService control = ControlService.ForBuild(Clock, session.ProjectRoot, bank, engine, doc.Project?.MasterSeed ?? 0);
             BuildOptions full = await session.WithPluginsAsync(doc, options, cancellationToken).ConfigureAwait(false);
             return await engine.BuildAsync(doc, full with { Control = full.Control ?? control }, cancellationToken).ConfigureAwait(false);

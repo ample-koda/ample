@@ -411,7 +411,7 @@ public sealed partial class TxReviewTests
         SpecData spec = (await ProjectAsync("one", 220)).Spec;
         string[] named = [.. spec.Templates.Values.SelectMany(t => t.ParameterSpecs.Values).Where(p => p.Kind is "file" or "sampleset").Select(p => p.Name).Distinct()];
         Assert.NotEmpty(named);
-        Assert.Empty(named.Except(TxReferences.Settings));
+        Assert.Empty(named.Except(FileReferences.Settings));
     }
 
     // the same list as Remix (web/remix/test/lite-references.test.mjs)
