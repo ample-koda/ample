@@ -12,7 +12,7 @@ using Ample.Storage.Library;
 namespace Ample.Serendipity;
 
 /// <summary>
-/// M11: Tools > Libraries and plugins. Linked folders (link, scan, relocate, read-only, unlink) with their sounds (try, import, describe), the bundles of the
+/// M11: Tools > Linked folders and bundles. Linked folders (link, scan, relocate, read-only, unlink) with their sounds (try, import, describe), the bundles of the
 /// library (save blocks of the song, place one, delete) and the plugins of this machine with their settings for this project.
 /// </summary>
 public sealed class LibrariesWindow : Window
@@ -40,11 +40,11 @@ public sealed class LibrariesWindow : Window
     private readonly TakePlayer player = new();
     private bool playing;
 
-    internal LibrariesWindow(StudioSession session, SongDocument? song)
+    internal LibrariesWindow(StudioSession session, SongDocument? song, bool pluginSettings = false)
     {
         this.session = session;
         this.song = song;
-        Title = "Libraries and plugins";
+        Title = pluginSettings ? "Plugins in this project" : "Linked folders and bundles";
         Width = 860;
         Height = 620;
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
@@ -56,15 +56,18 @@ public sealed class LibrariesWindow : Window
         TabControl tabs = new();
         // pages, not documents: tabs without a close button (there is no application in a test)
         if (Application.Current?.TryFindResource("PageTabs") is Style pages) tabs.Style = pages;
-        tabs.Items.Add(new TabItem { Header = "Linked folders", Content = FoldersPage() });
-        tabs.Items.Add(new TabItem { Header = "Bundles", Content = BundlesPage() });
-        tabs.Items.Add(new TabItem { Header = "Plugins", Content = PluginsPage() });
+        if (!pluginSettings)
+        {
+            tabs.Items.Add(new TabItem { Header = "Linked folders", Content = FoldersPage() });
+            tabs.Items.Add(new TabItem { Header = "Bundles", Content = BundlesPage() });
+        }
+
         DockPanel root = new() { Margin = new Thickness(12) };
         DockPanel.SetDock(status, Dock.Bottom);
         root.Children.Add(status);
-        root.Children.Add(tabs);
+        root.Children.Add(pluginSettings ? PluginsPage() : tabs);
         Content = root;
-        AutomationProperties.SetName(this, "Libraries and plugins");
+        AutomationProperties.SetName(this, Title);
         Closed += (_, _) => player.Dispose();
         Loaded += async (_, _) => await ReloadAsync();
     }

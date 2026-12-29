@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text;
 
 namespace Ample.Language;
@@ -54,26 +55,21 @@ public static partial class AmpleMigration
     {
         ArgumentNullException.ThrowIfNull(text);
         ArgumentNullException.ThrowIfNull(spec);
-        if (from >= DefaultKeyword.From || renaming || !text.Contains(DefaultKeyword.Word, StringComparison.Ordinal)) return text;
-        renaming = true;   // the parse below offers a migration of its own, which must not rename again
-        try
-        {
-            return QuoteDefaultWords(RenameReservedOnce(text, spec), spec);
-        }
-        finally
-        {
-            renaming = false;
-        }
+        return RenameReserved(text, spec, from, Context(null, null, null, null));
     }
 
-    [ThreadStatic]
-    private static bool renaming;
+    private static string RenameReserved(string text, SpecData spec, int from, ParseOptions context)
+    {
+        if (from >= DefaultKeyword.From || !text.Contains(DefaultKeyword.Word, StringComparison.Ordinal)) return text;
+        using Inner inside = Inner.Enter();
+        return QuoteDefaultWords(RenameReservedOnce(text, spec, context), spec, context);
+    }
 
-    private static string RenameReservedOnce(string text, SpecData spec)
+    private static string RenameReservedOnce(string text, SpecData spec, ParseOptions context)
     {
         for (int round = 0; round < 64; round++)
         {
-            AmpleDocument doc = Parser.Parse(text, spec, new ParseOptions { RequireProjectLine = false });
+            AmpleDocument doc = Parser.Parse(text, spec, context);
             HashSet<string> taken = [.. doc.Blocks.Select(b => b.Name), .. doc.Blocks.SelectMany(b => b.Sections.SelectMany(s => s.All().Prepend(s))).Select(s => s.Label ?? string.Empty)];
             string Free()
             {
@@ -84,6 +80,7 @@ public static partial class AmpleMigration
 
             if (doc.Blocks.FirstOrDefault(b => DefaultKeyword.IsName(b.Name)) is { } block)
             {
+                RefuseNewSeed(block, string.Empty, spec);
                 EditResult renamed = Edits.RenameBlock(doc, block.Name, Free());
                 if (!renamed.Ok) return text;
                 text = Edits.Apply(text, renamed.Edits);
@@ -93,6 +90,7 @@ public static partial class AmpleMigration
             foreach (BlockNode b in doc.Blocks)
             {
                 if (b.Sections.SelectMany(s => s.All().Prepend(s)).FirstOrDefault(s => DefaultKeyword.IsName(s.Label)) is not { } section) continue;
+                RefuseNewSeed(b, section.Kind + " of ", spec);
                 string label = Free(), name = section.Label!;
                 string[] lines = text.Split('\n');
                 string line = lines[section.Line];
@@ -116,11 +114,31 @@ public static partial class AmpleMigration
         return text;
     }
 
+    // the seed of a block comes from its name (and the chances of a drum lane from the name of the lane), so another name is another sound, unless the block writes its
+    // seed as a number or its type draws nothing. The new name is then left to the author, who hears what it does
+    private static void RefuseNewSeed(BlockNode block, string part, SpecData spec)
+    {
+        bool typed = part.Length == 0 && block.Parameters.Any(p => p.Name == "seed" && ulong.TryParse(p.Value, NumberStyles.None, CultureInfo.InvariantCulture, out _));
+        if (typed || (NameIsNoSeed.Contains(block.Type) && spec.Templates.ContainsKey(block.Type))) return;
+        throw new InvalidOperationException($"Not migrated: the {part}{block.Type} on line {block.Line + 1} is named default, a reserved word from ample {DefaultKeyword.From}, "
+            + "and what it draws at random comes from that name: with another name it sounds different. Rename it, listen, then migrate.");
+    }
+
+    // the block types whose name is no part of their sound: Build gives them seed 0 (BuildEngine.IsSeedFree; a test of the engine compares the two). A type that is not
+    // here counts as one that may draw
+    internal static readonly IReadOnlySet<string> NameIsNoSeed = new HashSet<string>(StringComparer.Ordinal)
+    {
+        "bitcrusher", "bus", "chorus", "click", "compressor", "convolution", "crossfade", "cut", "deesser", "delay", "distortion", "duck", "eq", "fade", "filter", "flanger",
+        "gate", "group", "import-amplet", "import-audio", "limiter", "lyrics", "master", "mda-dx10", "mda-epiano", "mda-piano", "midi", "midi-clip", "midi-render", "mixer",
+        "mood-scene", "normalize", "opl", "pan", "peq", "phaser", "reverb", "sampler", "scratch", "send", "sequencer", "splitter", "synth", "tracker", "tremolo", "trim",
+        "volume", "width",
+    };
+
     // a value written as the plain word default: ample 1 reads the word (speech text default says "default"; a word a choice does not take is the error it was),
     // ample 2 reads the keyword, so the migration writes "default", the plain word in ample 2; a choice word 0.1.32 read as another word was written before this
-    private static string QuoteDefaultWords(string text, SpecData spec)
+    private static string QuoteDefaultWords(string text, SpecData spec, ParseOptions context)
     {
-        AmpleDocument doc = Parser.Parse(text, spec, new ParseOptions { RequireProjectLine = false });
+        AmpleDocument doc = Parser.Parse(text, spec, context);
         IEnumerable<Parameter> all = doc.Blocks.SelectMany(b => b.Parameters.Concat(b.Sections.SelectMany(s => s.All().Prepend(s)).SelectMany(s => s.Parameters)))
             .Concat(doc.Uses.SelectMany(u => u.Parameters));
         // by line, not by name: a setting written under another name (an alias) is stored under its own name

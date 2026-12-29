@@ -202,7 +202,7 @@ public sealed class ImportAmpletTests : IDisposable
         Assert.Equal("cached", again.Status);
         Assert.Equal(intro.Message, again.Message);
         // a current song at this song's tempo and meter has no line; another meter alone is enough for AMP5406
-        Write("songs/same", Inner.Replace("tempo 96  meter 3/4", "tempo 120", StringComparison.Ordinal));
+        Write("songs/same", Inner.Replace("tempo 96  meter 3/4", "tempo 120", StringComparison.Ordinal).Replace("ample 3", "ample 4", StringComparison.Ordinal));
         Assert.Null((await Build(Outer("  file songs/same"))).Blocks.First(b => b.Block == "intro").Message);
         Write("songs/waltz", Inner.Replace("tempo 96", "tempo 120", StringComparison.Ordinal));
         Assert.StartsWith("AMP5406:", (await Build(Outer("  file songs/waltz"))).Blocks.First(b => b.Block == "intro").Message, StringComparison.Ordinal);

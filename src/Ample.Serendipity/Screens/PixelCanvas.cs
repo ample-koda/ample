@@ -203,6 +203,17 @@ public sealed class PixelCanvas
         return turn >= 180 ? -size : size;
     }
 
+    /// <summary>The sine of a degree, on a straight line between two whole ones: the same number on every machine.</summary>
+    /// <param name="degree">The degree.</param>
+    /// <returns>-1 to 1.</returns>
+    public static double Sine(double degree)
+    {
+        double turn = ((degree % 360) + 360) % 360, half = turn % 180, place = half <= 90 ? half : 180 - half;
+        int low = (int)Math.Floor(place);
+        double size = (Sines[low] + ((Sines[Math.Min(90, low + 1)] - Sines[low]) * (place - low))) / 1024;
+        return turn >= 180 ? -size : size;
+    }
+
     /// <summary>A number for the whole picture (FNV-1a over the pixels, row by row).</summary>
     /// <returns>32 bits.</returns>
     public uint Hash()

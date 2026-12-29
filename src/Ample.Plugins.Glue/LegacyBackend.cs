@@ -34,12 +34,12 @@ internal sealed unsafe class LegacyBackend : IBackend
 
     private static LegacyBackend? active;
 
-    private readonly nint library;
     private readonly Effect* effect;
     private readonly nint timeInfo;
-    private readonly List<(string Key, double Value)> pending = [];
+    private readonly WaitingValues pending = new();
+    private readonly EventRoom eventsNow = new(48), eventTable = new(sizeof(nint));
     private nint[] inputs = [], outputs = [];
-    private nint inputTable, outputTable, eventBlock;
+    private nint inputTable, outputTable;
     private int maxFrames;
     private long position;
     private double rate = 44100, tempo = 120;
@@ -47,15 +47,12 @@ internal sealed unsafe class LegacyBackend : IBackend
     private bool hasTransport;
     private long blockStart;
     private nint window;
-    private Action<string, double, string>? edited;
+    private Action<string, double?, string>? edited;
     private Action? closed;
 
-    private LegacyBackend(string path)
+    private LegacyBackend(nint main, string path)
     {
         active = this;
-        library = Native.Load(path);
-        nint main = Native.Export(library, "VSTPluginMain");
-        if (main == 0) main = Native.Export(library, "main");
         if (main == 0) throw new InvalidOperationException("It is not a plugin of the legacy interface (no VSTPluginMain or main).");
         timeInfo = Marshal.AllocHGlobal(96);
         new Span<byte>((void*)timeInfo, 96).Clear();
@@ -90,8 +87,19 @@ internal sealed unsafe class LegacyBackend : IBackend
 
     public int Tail => Dispatch(OpGetTailSize) is var t and > 1 ? (int)t : 0;
 
+    public bool ResetsOnMain => true;
+
     /// <summary>Opens a file.</summary>
-    public static IBackend Open(string path) => new LegacyBackend(path);
+    public static IBackend Open(string path) => new LegacyBackend(EntryOf(path), path);
+
+    /// <summary>Makes the plugin of an entry that is in memory already: the tests bring a plugin of their own (<c>FakeLegacyPlugin</c>).</summary>
+    internal static LegacyBackend OpenEntry(nint entry) => new(entry, "test.dll");
+
+    private static nint EntryOf(string path)
+    {
+        nint library = Native.Load(path), entry = Native.Export(library, "VSTPluginMain");
+        return entry != 0 ? entry : Native.Export(library, "main");
+    }
 
     // suspend and resume (effMainsChanged off, then on) is how a VST2 host clears the delay lines and the tail
     public bool Reset()
@@ -120,11 +128,16 @@ internal sealed unsafe class LegacyBackend : IBackend
         outputTable = Marshal.AllocHGlobal(outputs.Length * nint.Size);
         for (int i = 0; i < inputs.Length; i++) ((nint*)inputTable)[i] = inputs[i];
         for (int i = 0; i < outputs.Length; i++) ((nint*)outputTable)[i] = outputs[i];
-        eventBlock = Marshal.AllocHGlobal(4096 + (SubBlock * 4 * 48));
         Aux = [.. Enumerable.Range(0, Math.Max(0, (effect->NumOutputs - 1) / 2)).Select(_ => new float[maxFrames * 2])];
     }
 
-    public void SetParam(string key, double value) => pending.Add((key, value));
+    public void SetParam(string key, double value) => pending.Set(key, value);
+
+    public IReadOnlyList<(string Key, double Value)> Values()
+    {
+        var get = (delegate* unmanaged[Cdecl]<Effect*, int, float>)effect->GetParameter;
+        return [.. Info.Params.Select((p, i) => (p.Key, (double)get(effect, i)))];
+    }
 
     public byte[]? GetState()
     {
@@ -184,15 +197,14 @@ internal sealed unsafe class LegacyBackend : IBackend
     public void Process(int frames, IReadOnlyList<Ev> events, float[]? input, float[]? key, float[] output)
     {
         if (frames > maxFrames) throw new InvalidOperationException("The block is bigger than the plugin was set up for.");
-        foreach ((string k, double v) in pending) ApplyParam(k, v);
-        pending.Clear();
+        foreach ((string k, double v) in pending.Take()) ApplyParam(k, v);
         int next = 0;
         List<nint> messages = [];   // the bytes of system messages: the plugin may read them until its block is made
         blockStart = position;
         for (int at = 0; at < frames; at += SubBlock)
         {
             int count = Math.Min(SubBlock, frames - at);
-            int n = 0;
+            eventsNow.Clear();
             for (; next < events.Count && events[next].At < at + count; next++)
             {
                 Ev e = events[next];
@@ -210,16 +222,13 @@ internal sealed unsafe class LegacyBackend : IBackend
                 };
                 byte[]? system = message is null ? e.Message() : null;
                 if (message is null && system is null) continue;
-                if (n >= SubBlock * 4) break;
-                byte* ev = (byte*)eventBlock + 4096 + (n * 48);
-                new Span<byte>(ev, 48).Clear();
+                byte* ev = eventsNow.Add();
                 if (system is { Length: > 3 })
                 {
                     nint bytes = Marshal.AllocHGlobal(system.Length);
                     Marshal.Copy(system, 0, bytes, system.Length);
                     messages.Add(bytes);
                     WriteSystem(ev, Math.Max(0, e.At - at), bytes, system.Length);
-                    n++;
                     continue;
                 }
 
@@ -231,17 +240,16 @@ internal sealed unsafe class LegacyBackend : IBackend
                 ev[24] = midi.Status;
                 ev[25] = midi.Data1;
                 ev[26] = midi.Data2;
-                n++;
             }
 
-            if (n > 0)
+            if (eventsNow.Count > 0)
             {
                 // the table of the events: the count, one reserved word, then the pointers
-                nint table = eventBlock;
-                *(int*)table = n;
-                nint* pointers = (nint*)((byte*)table + (2 * nint.Size));
-                for (int i = 0; i < n; i++) pointers[i] = eventBlock + 4096 + (i * 48);
-                Dispatch(OpProcessEvents, 0, 0, table);
+                eventTable.Clear();
+                *(int*)eventTable.Add() = eventsNow.Count;
+                eventTable.Add();
+                for (uint i = 0; i < eventsNow.Count; i++) *(nint*)eventTable.Add() = eventsNow.At(i);
+                Dispatch(OpProcessEvents, 0, 0, eventTable.At(0));
             }
 
             for (int c = 0; c < inputs.Length; c++)
@@ -293,7 +301,7 @@ internal sealed unsafe class LegacyBackend : IBackend
 
     public (int Width, int Height) WindowSize { get; private set; }
 
-    public bool OpenWindow(string title, nint owner, bool embedded, Action<string, double, string> edited, Action closed)
+    public bool OpenWindow(string title, nint owner, bool embedded, Action<string, double?, string> edited, Action closed)
     {
         if ((effect->Flags & FlagEditor) == 0 || !OperatingSystem.IsWindows()) return false;
         (int width, int height) = EditorSize();
@@ -301,7 +309,7 @@ internal sealed unsafe class LegacyBackend : IBackend
         Native.Rect frame = new() { Left = 0, Top = 0, Right = width, Bottom = height };
         Native.AdjustWindowRect(ref frame, Native.WsPluginFrame, false);
         window = embedded
-            ? Native.CreateWindowEx(0, "STATIC", string.Empty, Native.WsChild | Native.WsVisible, 0, 0, width, height, owner, 0, 0, 0)
+            ? Native.CreateWindowEx(0, "STATIC", string.Empty, Native.WsChild | Native.WsVisible | Native.WsClipChildren, 0, 0, width, height, owner, 0, 0, 0)
             : Native.CreateWindowEx(
                 0, "STATIC", title, Native.WsPluginFrame | Native.WsVisible, 100, 100, frame.Right - frame.Left, frame.Bottom - frame.Top, owner, 0, 0, 0);
         if (window == 0) return false;
@@ -395,10 +403,10 @@ internal sealed unsafe class LegacyBackend : IBackend
             case 27:
                 return 1;
             case 43:
-                me?.edited?.Invoke(index.ToString(CultureInfo.InvariantCulture), 0, "begin");
+                me?.edited?.Invoke(index.ToString(CultureInfo.InvariantCulture), null, "begin");
                 return 1;
             case 44:
-                me?.edited?.Invoke(index.ToString(CultureInfo.InvariantCulture), 0, "end");
+                me?.edited?.Invoke(index.ToString(CultureInfo.InvariantCulture), null, "end");
                 return 1;
             default:
                 return 0;

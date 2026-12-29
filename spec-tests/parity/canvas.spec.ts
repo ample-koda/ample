@@ -42,7 +42,7 @@ test('with the zoom-out setting at 1 percent the wheel zooms out down to 1 perce
 test('canvas context menu exposes Fit under Layout', async ({ page }) => {
   const at = await emptySpot(page);
   await page.mouse.click(at.x, at.y, { button: 'right' });
-  await chooseMenu(page, 'Layout', 'Fit');
+  await chooseMenu(page, 'Fit to view');
   await expect(page.locator('#menu')).toBeHidden();
 });
 

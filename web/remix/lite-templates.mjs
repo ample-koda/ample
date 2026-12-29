@@ -89,6 +89,7 @@ export const BEAT_BODY = `
 # Beat: four drum channels without steps, with a bass and a synth. They play into the mixer.
 # Click a step in the channel rack, or write it here: x is a hit, X an accent, o a soft one and . a rest. Sixteen steps are one bar.
 drums beat at 1 for 4 {
+  tint red
   kit ample-circuit
   pattern kick:................ clap:................ hat:................ snare:................
 }
@@ -98,6 +99,7 @@ midi-clip bassNotes at 1 for 4 {
   notes 1:0:0.5:33:110 1:1.5:0.5:33:95 1:2.5:0.5:36:100 2:0:0.5:29:110 2:1.5:0.5:29:95 2:2.5:0.5:33:100 3:0:0.5:36:110 3:1.5:0.5:36:95 3:2.5:0.5:40:100 4:0:0.5:31:110 4:1.5:0.5:31:95 4:2.5:0.5:35:100
 }
 synth bass at 1 for 4 {
+  tint orange
   wave saw
   attack 3 ms
   decay 180 ms
@@ -113,6 +115,7 @@ midi-clip chordNotes at 1 for 4 {
   notes 1:0:4:57:80 1:0:4:60:80 1:0:4:64:80 2:0:4:53:80 2:0:4:57:80 2:0:4:60:80 3:0:4:55:80 3:0:4:60:80 3:0:4:64:80 4:0:4:55:80 4:0:4:59:80 4:0:4:62:80
 }
 synth keys at 1 for 4 {
+  tint blue
   wave triangle
   attack 20 ms
   decay 300 ms

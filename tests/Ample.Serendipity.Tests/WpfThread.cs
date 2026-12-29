@@ -26,6 +26,7 @@ internal static class WpfThread
     private static readonly SemaphoreSlim Turn = new(1, 1);
     private static readonly Lazy<Dispatcher> Ui = new(Start, LazyThreadSafetyMode.ExecutionAndPublication);
     private static volatile string? stuck;
+    private static volatile string step = "not said";
     private static bool running;   // a check runs now (only read and written on the thread)
 
     /// <summary>Runs a check on the shared WPF thread and waits for it; an exception of the check is thrown here.</summary>
@@ -55,6 +56,7 @@ internal static class WpfThread
                 SynchronizationContext? context = SynchronizationContext.Current;
                 SynchronizationContext.SetSynchronizationContext(null);
                 running = true;
+                step = "not said";
                 try { body(); }
                 catch (Exception exception) { failure = ExceptionDispatchInfo.Capture(exception); }
                 finally
@@ -80,7 +82,7 @@ internal static class WpfThread
             if (!done.Wait(Limit))
             {
                 stuck = Path.GetFileName(file) + ":" + line;
-                throw new TimeoutException($"The check did not end in {Limit.TotalMinutes:0} minutes on the shared WPF thread ({stuck}).");
+                throw new TimeoutException($"The check did not end in {Limit.TotalMinutes:0} minutes on the shared WPF thread ({stuck}). {WhereItStands(ui)}");
             }
         }
         finally
@@ -89,6 +91,20 @@ internal static class WpfThread
         }
 
         failure?.Throw();
+    }
+
+    /// <summary>Says which step the running check begins: a check that never ends is reported with the last one.</summary>
+    /// <param name="next">The step.</param>
+    internal static void Step(string next) => step = $"{next} ({DateTime.Now:HH:mm:ss})";
+
+    // from another thread: the last step, whether the message loop still runs (a dialog that waits) or stands still (a call that does not come back), and the windows that show
+    private static string WhereItStands(Dispatcher ui)
+    {
+        DispatcherOperation asked = ui.InvokeAsync(
+            () => string.Join(", ", Application.Current.Windows.OfType<Window>().Where(w => w.IsVisible).Select(w => $"{w.GetType().Name} \"{w.Title}\"{(w.IsActive ? " (active)" : string.Empty)}")),
+            DispatcherPriority.Send);
+        bool turns = asked.Wait(TimeSpan.FromSeconds(5)) == DispatcherOperationStatus.Completed;
+        return $"Its last step: {step}. " + (turns ? $"The message loop runs; the windows: {asked.Result}." : "The message loop stands still.");
     }
 
     /// <summary>

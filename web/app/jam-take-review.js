@@ -13,7 +13,7 @@ export function createTakeReview({
   ppq, time = () => BarTicks.ofBeats(barBeats(), ppq), clipBars, preview, keep, keepLabel = 'Keep', keepTitle = 'Write the chosen bars into the clip', showExtend = true,
   onDiscard = () => {}, onChoose = () => {}, tools = [], playText = '▶ Preview', discardText = 'Discard',
 }) {
-  const state = { notes: [], bars: 1, from: 0, to: 1, drag: null, stopPreview: null, width: 640, height: 70 };
+  const state = { notes: [], least: 1, also: '', bars: 1, from: 0, to: 1, drag: null, stopPreview: null, width: 640, height: 70 };
   const info = el('output', { className: 'mls-review-info', 'aria-live': 'polite' }), notice = el('p', { className: 'mls-review-note', hidden: true, 'aria-live': 'polite' });
   const warning = el('p', { className: 'mls-review-note warn', hidden: true });
   const many = (count, word) => `${count} ${word}${count === 1 ? '' : 's'}`;
@@ -36,7 +36,8 @@ export function createTakeReview({
   function describe() {
     const chosen = selectRows(state.notes, state.from, state.to, ppq, time()), longer = chosen.bars > clipBars();
     const over = longer ? ` · longer than the clip (${many(clipBars(), 'bar')})` : '', bars = `bar${chosen.bars === 1 ? '' : 's'} ${state.from + 1}–${state.to}`;
-    info.textContent = `${many(state.notes.length, 'note')} over ${many(state.bars, 'bar')}. Chosen: ${bars} (${many(chosen.rows.length, 'note')})${over}`;
+    const notes = [...(state.notes.length || !state.also ? [many(state.notes.length, 'note')] : []), ...(state.also ? [state.also] : [])].join(', ');
+    info.textContent = `${notes} over ${many(state.bars, 'bar')}. Chosen: ${bars} (${many(chosen.rows.length, 'note')})${over}`;
     fromInput.max = toInput.max = String(state.bars); fromInput.value = String(state.from + 1); toInput.value = String(state.to);
     extendLabel.classList.toggle('needed', longer);
     if (`${state.from}-${state.to}` !== told) { told = `${state.from}-${state.to}`; onChoose(); }
@@ -66,10 +67,11 @@ export function createTakeReview({
   }
   /** What Keep will do, and what will sound different from what was heard. */
   function say(text, differs = '') { notice.textContent = text; notice.hidden = !text; warning.textContent = differs; warning.hidden = !differs; }
-  /** Shows a take; keepText: other words on Keep; note: a line above the buttons. */
-  function show(notes, { keepText = keepLabel, note = '' } = {}) {
+  /** Shows a take; keepText: other words on Keep; note: a line above the buttons; also: what is in it beside the notes ("1 knob"); least: the bars it has at least. */
+  function show(notes, { keepText = keepLabel, note = '', also = '', least = 1 } = {}) {
+    state.also = also; state.least = least;
     keepButton.textContent = keepText; say(note);
-    state.notes = notes; state.bars = takeBars(notes, ppq, time()); state.from = 0; state.to = state.bars;
+    state.notes = notes; state.bars = Math.max(least, takeBars(notes, ppq, time())); state.from = 0; state.to = state.bars;
     root.hidden = false; describe(); requestAnimationFrame(draw);
   }
   const barOfEvent = (event) => barAt(event.clientX - canvas.getBoundingClientRect().left, canvas.getBoundingClientRect().width, state.bars);
@@ -98,7 +100,7 @@ export function createTakeReview({
   const toggle = () => {
     if (state.stopPreview) { stop(); return true; }
     const chosen = selectRows(state.notes, state.from, state.to, ppq, time());
-    if (!chosen.rows.length) return false;
+    if (!chosen.rows.length && !state.also) return false;
     play.textContent = '■ Stop';
     state.stopPreview = preview(chosen.rows, chosen.bars, () => { state.stopPreview = null; play.textContent = playText; });
     return true;
@@ -113,7 +115,7 @@ export function createTakeReview({
   /** The same take with other notes (another grid): the chosen bars stay. */
   function update(notes) {
     if (root.hidden) return;
-    stop(); state.notes = notes; state.bars = Math.max(state.to, takeBars(notes, ppq, time())); describe(); draw();
+    stop(); state.notes = notes; state.bars = Math.max(state.to, state.least, takeBars(notes, ppq, time())); describe(); draw();
   }
   return {
     element: root, show, update, hide, stop, toggle, setKeep(text) { keepButton.textContent = text; }, say,

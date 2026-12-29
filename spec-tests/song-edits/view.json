@@ -11319,6 +11319,666 @@
      ""
     ]
    }
+  },
+  {
+   "name": "a colour of a voice in a song without a view",
+   "op": {
+    "type": "view.voice-color",
+    "block": "a",
+    "voice": "kick",
+    "color": "lightcoral"
+   },
+   "text": [
+    "composition \"x\" { ample 4  tempo 120  master-seed 7 }",
+    "drums a at 1 for 2, 5 for 2 {",
+    "}",
+    ""
+   ],
+   "result": {
+    "text": [
+     "composition \"x\" { ample 4  tempo 120  master-seed 7 }",
+     "drums a at 1 for 2, 5 for 2 {",
+     "}",
+     "",
+     "view {",
+     "  color a kick lightcoral",
+     "}",
+     ""
+    ]
+   }
+  },
+  {
+   "name": "another colour stays on its line, and the other voice keeps its own",
+   "op": {
+    "type": "view.voice-color",
+    "block": "a",
+    "voice": "kick",
+    "color": "red"
+   },
+   "text": [
+    "composition \"x\" { ample 4  tempo 120  master-seed 7 }",
+    "drums a at 1 for 2, 5 for 2 {",
+    "}",
+    "",
+    "view {",
+    "  color a kick khaki",
+    "  color a hat plum",
+    "}",
+    ""
+   ],
+   "result": {
+    "text": [
+     "composition \"x\" { ample 4  tempo 120  master-seed 7 }",
+     "drums a at 1 for 2, 5 for 2 {",
+     "}",
+     "",
+     "view {",
+     "  color a kick red",
+     "  color a hat plum",
+     "}",
+     ""
+    ]
+   }
+  },
+  {
+   "name": "the last colour goes with the view block",
+   "op": {
+    "type": "view.voice-color",
+    "block": "a",
+    "voice": "kick",
+    "color": null
+   },
+   "text": [
+    "composition \"x\" { ample 4  tempo 120  master-seed 7 }",
+    "drums a at 1 for 2, 5 for 2 {",
+    "}",
+    "",
+    "view {",
+    "  color a kick khaki",
+    "}",
+    ""
+   ],
+   "result": {
+    "text": [
+     "composition \"x\" { ample 4  tempo 120  master-seed 7 }",
+     "drums a at 1 for 2, 5 for 2 {",
+     "}",
+     ""
+    ]
+   }
+  },
+  {
+   "name": "a word that is no colour is refused",
+   "op": {
+    "type": "view.voice-color",
+    "block": "a",
+    "voice": "kick",
+    "color": "mauve"
+   },
+   "text": [
+    "composition \"x\" { ample 4  tempo 120  master-seed 7 }",
+    "drums a at 1 for 2, 5 for 2 {",
+    "}",
+    ""
+   ],
+   "result": {
+    "error": "\"mauve\" is no colour."
+   }
+  },
+  {
+   "name": "a track gets a name",
+   "op": {
+    "type": "view.track-name",
+    "track": 2,
+    "name": "Ideas"
+   },
+   "text": [
+    "composition \"x\" { ample 4  tempo 120  master-seed 7 }",
+    "drums a at 1 for 2, 5 for 2 {",
+    "}",
+    "",
+    "view {",
+    "  track 1 \"Drums\"",
+    "}",
+    ""
+   ],
+   "result": {
+    "text": [
+     "composition \"x\" { ample 4  tempo 120  master-seed 7 }",
+     "drums a at 1 for 2, 5 for 2 {",
+     "}",
+     "",
+     "view {",
+     "  track 1 \"Drums\"",
+     "  track 2 \"Ideas\"",
+     "}",
+     ""
+    ]
+   }
+  },
+  {
+   "name": "a track past the last one is refused",
+   "op": {
+    "type": "view.track-name",
+    "track": 501,
+    "name": "x"
+   },
+   "text": [
+    "composition \"x\" { ample 4  tempo 120  master-seed 7 }",
+    "drums a at 1 for 2, 5 for 2 {",
+    "}",
+    ""
+   ],
+   "result": {
+    "error": "A track has a number from 1 to 500."
+   }
+  },
+  {
+   "name": "a clip goes to a track",
+   "op": {
+    "type": "view.clip-track",
+    "track": 3,
+    "block": "a",
+    "at": 5
+   },
+   "text": [
+    "composition \"x\" { ample 4  tempo 120  master-seed 7 }",
+    "drums a at 1 for 2, 5 for 2 {",
+    "}",
+    "",
+    "view {",
+    "  on 1 a",
+    "}",
+    ""
+   ],
+   "result": {
+    "text": [
+     "composition \"x\" { ample 4  tempo 120  master-seed 7 }",
+     "drums a at 1 for 2, 5 for 2 {",
+     "}",
+     "",
+     "view {",
+     "  on 1 a",
+     "  on 3 a 5",
+     "}",
+     ""
+    ]
+   }
+  },
+  {
+   "name": "a clip that goes to the track of its block needs no line",
+   "op": {
+    "type": "view.clip-track",
+    "track": 1,
+    "block": "a",
+    "at": 5
+   },
+   "text": [
+    "composition \"x\" { ample 4  tempo 120  master-seed 7 }",
+    "drums a at 1 for 2, 5 for 2 {",
+    "}",
+    "",
+    "view {",
+    "  on 1 a",
+    "  on 3 a 5",
+    "}",
+    ""
+   ],
+   "result": {
+    "text": [
+     "composition \"x\" { ample 4  tempo 120  master-seed 7 }",
+     "drums a at 1 for 2, 5 for 2 {",
+     "}",
+     "",
+     "view {",
+     "  on 1 a",
+     "}",
+     ""
+    ]
+   }
+  },
+  {
+   "name": "all clips of a block go to a track, but not the one with a line of its own",
+   "op": {
+    "type": "view.clip-track",
+    "track": 4,
+    "block": "a"
+   },
+   "text": [
+    "composition \"x\" { ample 4  tempo 120  master-seed 7 }",
+    "drums a at 1 for 2, 5 for 2 {",
+    "}",
+    "",
+    "view {",
+    "  on 1 a",
+    "  on 3 a 5",
+    "}",
+    ""
+   ],
+   "result": {
+    "text": [
+     "composition \"x\" { ample 4  tempo 120  master-seed 7 }",
+     "drums a at 1 for 2, 5 for 2 {",
+     "}",
+     "",
+     "view {",
+     "  on 4 a",
+     "  on 3 a 5",
+     "}",
+     ""
+    ]
+   }
+  },
+  {
+   "name": "marker: added in a song without a view",
+   "op": {
+    "type": "view.marker-add",
+    "name": "Drop",
+    "at": 33
+   },
+   "text": [
+    "composition \"x\" { ample 4  tempo 100  master-seed 1 }",
+    ""
+   ],
+   "result": {
+    "text": [
+     "composition \"x\" { ample 4  tempo 100  master-seed 1 }",
+     "",
+     "view {",
+     "  marker \"Drop\" at 33",
+     "}",
+     ""
+    ]
+   }
+  },
+  {
+   "name": "marker: after the one that stands before it",
+   "op": {
+    "type": "view.marker-add",
+    "name": "Say \"hi\" \\ now",
+    "at": 40
+   },
+   "text": [
+    "composition \"x\" { ample 4  tempo 100  master-seed 1 }",
+    "",
+    "view {",
+    "  # by hand",
+    "  marker \"Drop\" at 33",
+    "  section \"A\" at 1 for 8",
+    "  marker Intro at 5",
+    "}",
+    ""
+   ],
+   "result": {
+    "text": [
+     "composition \"x\" { ample 4  tempo 100  master-seed 1 }",
+     "",
+     "view {",
+     "  # by hand",
+     "  marker \"Drop\" at 33",
+     "  section \"A\" at 1 for 8",
+     "  marker Intro at 5",
+     "  marker \"Say \\\"hi\\\" \\\\ now\" at 40",
+     "}",
+     ""
+    ]
+   }
+  },
+  {
+   "name": "marker: above the first and its comment",
+   "op": {
+    "type": "view.marker-add",
+    "name": "Start",
+    "at": 1
+   },
+   "text": [
+    "composition \"x\" { ample 4  tempo 100  master-seed 1 }",
+    "",
+    "view {",
+    "  # by hand",
+    "  marker \"Drop\" at 33",
+    "  section \"A\" at 1 for 8",
+    "  marker Intro at 5",
+    "}",
+    ""
+   ],
+   "result": {
+    "text": [
+     "composition \"x\" { ample 4  tempo 100  master-seed 1 }",
+     "",
+     "view {",
+     "  marker \"Start\" at 1",
+     "  # by hand",
+     "  marker \"Drop\" at 33",
+     "  section \"A\" at 1 for 8",
+     "  marker Intro at 5",
+     "}",
+     ""
+    ]
+   }
+  },
+  {
+   "name": "marker: a bar that has one",
+   "op": {
+    "type": "view.marker-add",
+    "name": "Two",
+    "at": 33
+   },
+   "text": [
+    "composition \"x\" { ample 4  tempo 100  master-seed 1 }",
+    "",
+    "view {",
+    "  # by hand",
+    "  marker \"Drop\" at 33",
+    "  section \"A\" at 1 for 8",
+    "  marker Intro at 5",
+    "}",
+    ""
+   ],
+   "result": {
+    "error": "The marker \"Drop\" is already at bar 33."
+   }
+  },
+  {
+   "name": "marker: without a name",
+   "op": {
+    "type": "view.marker-add",
+    "name": " ",
+    "at": 3
+   },
+   "text": [
+    "composition \"x\" { ample 4  tempo 100  master-seed 1 }",
+    "",
+    "view {",
+    "  # by hand",
+    "  marker \"Drop\" at 33",
+    "  section \"A\" at 1 for 8",
+    "  marker Intro at 5",
+    "}",
+    ""
+   ],
+   "result": {
+    "error": "A marker needs a name."
+   }
+  },
+  {
+   "name": "marker: a name of 61 letters",
+   "op": {
+    "type": "view.marker-add",
+    "name": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+    "at": 3
+   },
+   "text": [
+    "composition \"x\" { ample 4  tempo 100  master-seed 1 }",
+    "",
+    "view {",
+    "  # by hand",
+    "  marker \"Drop\" at 33",
+    "  section \"A\" at 1 for 8",
+    "  marker Intro at 5",
+    "}",
+    ""
+   ],
+   "result": {
+    "error": "The name of a marker is one line of at most 60 characters."
+   }
+  },
+  {
+   "name": "marker: bar 0",
+   "op": {
+    "type": "view.marker-add",
+    "name": "A",
+    "at": 0
+   },
+   "text": [
+    "composition \"x\" { ample 4  tempo 100  master-seed 1 }",
+    "",
+    "view {",
+    "  # by hand",
+    "  marker \"Drop\" at 33",
+    "  section \"A\" at 1 for 8",
+    "  marker Intro at 5",
+    "}",
+    ""
+   ],
+   "result": {
+    "error": "A marker stands on a bar from 1 to 99999."
+   }
+  },
+  {
+   "name": "marker: past the last bar",
+   "op": {
+    "type": "view.marker-add",
+    "name": "A",
+    "at": 100000
+   },
+   "text": [
+    "composition \"x\" { ample 4  tempo 100  master-seed 1 }",
+    "",
+    "view {",
+    "  # by hand",
+    "  marker \"Drop\" at 33",
+    "  section \"A\" at 1 for 8",
+    "  marker Intro at 5",
+    "}",
+    ""
+   ],
+   "result": {
+    "error": "A marker stands on a bar from 1 to 99999."
+   }
+  },
+  {
+   "name": "marker: the last bar",
+   "op": {
+    "type": "view.marker-add",
+    "name": "A",
+    "at": 99999
+   },
+   "text": [
+    "composition \"x\" { ample 4  tempo 100  master-seed 1 }",
+    ""
+   ],
+   "result": {
+    "text": [
+     "composition \"x\" { ample 4  tempo 100  master-seed 1 }",
+     "",
+     "view {",
+     "  marker \"A\" at 99999",
+     "}",
+     ""
+    ]
+   }
+  },
+  {
+   "name": "marker: renamed",
+   "op": {
+    "type": "view.marker-change",
+    "index": 1,
+    "name": "Opening"
+   },
+   "text": [
+    "composition \"x\" { ample 4  tempo 100  master-seed 1 }",
+    "",
+    "view {",
+    "  # by hand",
+    "  marker \"Drop\" at 33",
+    "  section \"A\" at 1 for 8",
+    "  marker Intro at 5",
+    "}",
+    ""
+   ],
+   "result": {
+    "text": [
+     "composition \"x\" { ample 4  tempo 100  master-seed 1 }",
+     "",
+     "view {",
+     "  # by hand",
+     "  marker \"Drop\" at 33",
+     "  section \"A\" at 1 for 8",
+     "  marker \"Opening\" at 5",
+     "}",
+     ""
+    ]
+   }
+  },
+  {
+   "name": "marker: moved",
+   "op": {
+    "type": "view.marker-change",
+    "index": 0,
+    "at": 17
+   },
+   "text": [
+    "composition \"x\" { ample 4  tempo 100  master-seed 1 }",
+    "",
+    "view {",
+    "  # by hand",
+    "  marker \"Drop\" at 33",
+    "  section \"A\" at 1 for 8",
+    "  marker Intro at 5",
+    "}",
+    ""
+   ],
+   "result": {
+    "text": [
+     "composition \"x\" { ample 4  tempo 100  master-seed 1 }",
+     "",
+     "view {",
+     "  # by hand",
+     "  marker \"Drop\" at 17",
+     "  section \"A\" at 1 for 8",
+     "  marker Intro at 5",
+     "}",
+     ""
+    ]
+   }
+  },
+  {
+   "name": "marker: moved to its own bar",
+   "op": {
+    "type": "view.marker-change",
+    "index": 0,
+    "at": 33
+   },
+   "text": [
+    "composition \"x\" { ample 4  tempo 100  master-seed 1 }",
+    "",
+    "view {",
+    "  # by hand",
+    "  marker \"Drop\" at 33",
+    "  section \"A\" at 1 for 8",
+    "  marker Intro at 5",
+    "}",
+    ""
+   ],
+   "result": {
+    "text": [
+     "composition \"x\" { ample 4  tempo 100  master-seed 1 }",
+     "",
+     "view {",
+     "  # by hand",
+     "  marker \"Drop\" at 33",
+     "  section \"A\" at 1 for 8",
+     "  marker Intro at 5",
+     "}",
+     ""
+    ]
+   }
+  },
+  {
+   "name": "marker: moved onto another",
+   "op": {
+    "type": "view.marker-change",
+    "index": 0,
+    "at": 5
+   },
+   "text": [
+    "composition \"x\" { ample 4  tempo 100  master-seed 1 }",
+    "",
+    "view {",
+    "  # by hand",
+    "  marker \"Drop\" at 33",
+    "  section \"A\" at 1 for 8",
+    "  marker Intro at 5",
+    "}",
+    ""
+   ],
+   "result": {
+    "error": "The marker \"Intro\" is already at bar 5."
+   }
+  },
+  {
+   "name": "marker: one that is gone",
+   "op": {
+    "type": "view.marker-change",
+    "index": 2,
+    "at": 5
+   },
+   "text": [
+    "composition \"x\" { ample 4  tempo 100  master-seed 1 }",
+    "",
+    "view {",
+    "  # by hand",
+    "  marker \"Drop\" at 33",
+    "  section \"A\" at 1 for 8",
+    "  marker Intro at 5",
+    "}",
+    ""
+   ],
+   "result": {
+    "error": "That marker no longer exists."
+   }
+  },
+  {
+   "name": "marker: removed",
+   "op": {
+    "type": "view.marker-remove",
+    "index": 0
+   },
+   "text": [
+    "composition \"x\" { ample 4  tempo 100  master-seed 1 }",
+    "",
+    "view {",
+    "  # by hand",
+    "  marker \"Drop\" at 33",
+    "  section \"A\" at 1 for 8",
+    "  marker Intro at 5",
+    "}",
+    ""
+   ],
+   "result": {
+    "text": [
+     "composition \"x\" { ample 4  tempo 100  master-seed 1 }",
+     "",
+     "view {",
+     "  # by hand",
+     "  section \"A\" at 1 for 8",
+     "  marker Intro at 5",
+     "}",
+     ""
+    ]
+   }
+  },
+  {
+   "name": "marker: the only one removed",
+   "op": {
+    "type": "view.marker-remove",
+    "index": 0
+   },
+   "text": [
+    "composition \"x\" { ample 4  tempo 100  master-seed 1 }",
+    "",
+    "view {",
+    "  marker \"Drop\" at 33",
+    "}",
+    ""
+   ],
+   "result": {
+    "text": [
+     "composition \"x\" { ample 4  tempo 100  master-seed 1 }",
+     ""
+    ]
+   }
   }
  ]
 }

@@ -81,7 +81,7 @@ public sealed partial class KodaLayer
         vibeWatch = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(250) };
         vibeWatch.Tick += (_, _) =>
         {
-            if (vibeFrames || !SystemParameters.ClientAreaAnimation || (Level?.Invoke() ?? 0) <= 0.012f) return;
+            if (vibeFrames || presence.Place == KodaPlace.Hidden || !SystemParameters.ClientAreaAnimation || (Level?.Invoke() ?? 0) <= 0.012f) return;
             vibeFrames = true;
             vibeClock.Restart();
             CompositionTarget.Rendering += VibeFrame;
@@ -105,6 +105,12 @@ public sealed partial class KodaLayer
         double dt = Math.Min(64, vibeClock.Elapsed.TotalMilliseconds);
         vibeClock.Restart();
         double level = Level?.Invoke() ?? 0;
+        if (presence.Place == KodaPlace.Hidden)
+        {
+            StopVibeFrames();   // out of sight nothing of Koda runs
+            return;
+        }
+
         VibeStep(level, dt);
         if (vibe.Amp <= 0.01 && !vibe.Active && level <= 0.005) StopVibeFrames();
     }

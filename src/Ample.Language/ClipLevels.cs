@@ -207,9 +207,10 @@ public static partial class ClipLevels
         ArgumentNullException.ThrowIfNull(song);
         if (!Types.Contains(clip.Type)) yield break;
         // a tracker plays the notes and no level, in every version
-        foreach ((BlockNode reader, _) in Readers(clip, song).Where(r => r.Kind == ClipLevelReader.None))
+        ClipController[] controls = [.. Controllers(clip).Where(x => x.Unit is "db" or "pan")];
+        foreach ((BlockNode reader, _) in controls.Length == 0 ? [] : Readers(clip, song).Where(r => r.Kind == ClipLevelReader.None))
         {
-            foreach (ClipController level in Controllers(clip).Where(x => x.Unit is "db" or "pan"))
+            foreach (ClipController level in controls)
             {
                 string set = level.Unit == "pan" ? "pan of its channels" : "gain of the " + reader.Type;
                 yield return (level.Parameter, $"\"{reader.Name}\" ({reader.Type}) does not play the {level.Parameter.Name} of \"{clip.Name}\".", $"Set the {set} instead.");
@@ -253,6 +254,7 @@ public static partial class ClipLevels
         Queue<string> todo = new([clip.Name]);
         while (todo.TryDequeue(out string? from))
         {
+            EvaluationAllowance.Read(1 + (song.Blocks.Count / 64));
             if (song.ReadByUses.TryGetValue(from, out string? use) && seen.Add("use " + use))
             {
                 found.Add((new BlockNode { Type = "use", Name = use, RawName = use, Version = string.Empty, Class = string.Empty }, ClipLevelReader.Unknown));

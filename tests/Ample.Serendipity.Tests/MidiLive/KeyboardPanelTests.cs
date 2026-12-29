@@ -193,6 +193,37 @@ public sealed class KeyboardPanelTests
     }
 
     [Fact]
+    public void The_first_click_on_From_another_song_opens_the_list_every_time_the_menu_is_opened() => WpfThread.Run(() =>
+    {
+        SoundSetHost sounds = new()
+        {
+            State = new SoundSetState(new SoundSetSettings()),
+            Own = () => new SetOwn(null, null, string.Empty, null),
+            OpenSongs = () => [],
+        };
+        KeyboardPanel panel = new(new KeyboardHost(() => null) { Sets = sounds, Router = _ => { } });
+        void Click() => ((System.Windows.Controls.Panel)panel.Sets!).Children.OfType<System.Windows.Controls.Button>().Single(b => Equals(b.Content, SoundSetPanel.Browse))
+            .RaiseEvent(new System.Windows.RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+        try
+        {
+            for (int time = 0; time < 2; time++)   // the menu closes with the list open, and opens again
+            {
+                panel.BeginInstruments();
+                Assert.False(panel.Sets!.IsBrowsing);
+                Click();
+                Assert.True(panel.Sets.IsBrowsing);
+            }
+
+            Click();
+            Assert.False(panel.Sets!.IsBrowsing);
+        }
+        finally
+        {
+            panel.Closed();
+        }
+    });
+
+    [Fact]
     public void In_a_low_panel_a_take_takes_the_place_of_the_instrument_and_the_keys_stay() => WpfThread.Run(() =>
     {
         TakeSession takes = new();

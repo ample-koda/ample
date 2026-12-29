@@ -1,6 +1,7 @@
 // The live physical block of the browser: the twin player of the build (stk/stk-models.mjs) with no notes of its own, playing the notes sent to it at a
 // time on the clock of the audio context. No browser objects in here (physical-worklet.mjs hands it blocks of samples). @ample:physical
 import { exp10 } from './deterministic-math.mjs';
+import { SOUND_LEGACY } from './sound-words.mjs';
 import { numberOf, tuningExact, TUNING_EXACT, TUNING_LEGACY } from './stk/stk-core.mjs';
 import { knobsOf, PhysicalPlayer } from './stk/stk-models.mjs';
 
@@ -13,14 +14,18 @@ export const PHYSICAL_DEFAULTS = {
   'breath-cutoff': '500 Hz', tonehole: '100 %', vent: '0 %', 'fipple-pitch': '50 %', 'fipple-gain': '50 %', 'blow-pitch': '50 %', 'bow-pressure': '50 %',
   'bow-position': '12.7236 %', body: '50 %', detune: '5 %', mic: '1', coupling: '66.7 %', instrument: 'maracas', energy: '100 %', decay: '50 %', objects: 'auto',
   tune: '50 %', modulation: 'auto', crossfade: 'auto', vowel: 'auto', preset: 'auto', hardness: 'auto', position: 'auto', stick: 'auto', size: 'auto',
-  resonance: 'auto', gain: '0 dB', tuning: 'exact',
+  resonance: 'auto', gain: '0 dB', tuning: 'exact', 'high-notes': 'held',
 };
 
 /**
  * The written options of a physical block with its tuning decided (tuningExact): every caller that plays a block (the song twin, the keys, the roll
  * preview) hands the models the word, so a block of an ample 1 or 2 song that says nothing plays the lengths of STK. blockVersion: drum-grid.mjs blockVersion.
  */
-export const withTuning = (params, blockVersion) => ({ ...params, tuning: tuningExact(params?.tuning, blockVersion) ? TUNING_EXACT : TUNING_LEGACY });
+export const withTuning = (params, blockVersion) => ({
+  ...params,
+  tuning: tuningExact(params?.tuning, blockVersion) ? TUNING_EXACT : TUNING_LEGACY,
+  ...(params?.['high-notes'] === undefined && blockVersion < 4 ? { 'high-notes': SOUND_LEGACY } : {}),   // the flutes of ample 3 (HighNotes)
+});
 
 /** The text of a block: the written value (quotes off) or the default. */
 export function blockText(written, defaults = PHYSICAL_DEFAULTS) {

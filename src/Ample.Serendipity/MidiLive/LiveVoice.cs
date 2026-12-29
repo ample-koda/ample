@@ -16,6 +16,7 @@ internal sealed class LiveVoice : IAudioVoice, ILiveInstrument, IDisposable
     private const double Still = 1;   // the seconds of silence after which the chain rests
     private const float Silent = 1e-6f;   // -120 dB
     private const int Most = 8192;
+    private const double CutSeconds = 0.015, OpenSeconds = 0.002;   // silence at once, without a click; a new note comes in at once
 
     private readonly LiveEngine engine;
     private readonly LiveHub hub;
@@ -30,6 +31,11 @@ internal sealed class LiveVoice : IAudioVoice, ILiveInstrument, IDisposable
     private volatile bool leaves;
     private volatile bool idle;   // the last buffer was not worked out
     private volatile bool ended;
+    private volatile bool cut;   // silence was asked for: nothing is heard until the next note
+    private float gate = 1;
+    private int wayAsked;   // the number of the chain that was asked for last; 0: nothing comes after the instrument
+    private int wayHeard;
+    private int wayLost;
 
     /// <summary>Initializes a new instance of the <see cref="LiveVoice"/> class: the instrument alone.</summary>
     /// <param name="engine">The instrument.</param>
@@ -98,13 +104,41 @@ internal sealed class LiveVoice : IAudioVoice, ILiveInstrument, IDisposable
     /// <summary>Gets the chain that is heard, for a value that moves with the song.</summary>
     public FuseChainVoice Heard => (Volatile.Read(ref next) ?? Volatile.Read(ref chain)).Voice;
 
+    /// <summary>
+    /// Gets how far it is: a new voice is heard alone, without the effects, the gains and the mixer of the song. It is ready when the audio thread plays the chain that
+    /// was asked for last (<see cref="AskWay"/>), not one before it.
+    /// </summary>
+    public LiveStage Stage
+    {
+        get
+        {
+            if (!engine.IsReady) return engine.HasFailed ? LiveStage.Failed : LiveStage.Preparing;
+            int asked = Volatile.Read(ref wayAsked);
+            return Volatile.Read(ref wayHeard) == asked ? LiveStage.Ready : Volatile.Read(ref wayLost) == asked ? LiveStage.NoEffects : LiveStage.Playable;
+        }
+    }
+
+    /// <summary>Another chain is going to be made.</summary>
+    /// <returns>Its number.</returns>
+    public int AskWay() => Interlocked.Increment(ref wayAsked);
+
+    /// <summary>Whether no other chain was asked for after one.</summary>
+    /// <param name="way">Its number.</param>
+    /// <returns>True for the last one.</returns>
+    public bool IsLastWay(int way) => Volatile.Read(ref wayAsked) == way;
+
+    /// <summary>A chain could not be made; the one before it stays.</summary>
+    /// <param name="way">Its number.</param>
+    public void LoseWay(int way) => Volatile.Write(ref wayLost, way);
+
     /// <summary>Hears the instrument through another chain from the next buffer on (off the audio thread).</summary>
     /// <param name="tree">The chain, made with the taps of <paramref name="use"/>.</param>
     /// <param name="use">What tells the taps that the chain is not used any more.</param>
-    public void Through(FuseChainVoice tree, LiveUse use)
+    /// <param name="way">Its number (<see cref="AskWay"/>).</param>
+    public void Through(FuseChainVoice tree, LiveUse use, int way)
     {
         tree.SetOutputRate(deviceRate);
-        Volatile.Write(ref next, new Chain(tree, use, deviceRate / (double)hub.Rate));
+        Volatile.Write(ref next, new Chain(tree, use, deviceRate / (double)hub.Rate, way));
     }
 
     /// <summary>It leaves the mix when its last note has rung out.</summary>
@@ -123,12 +157,16 @@ internal sealed class LiveVoice : IAudioVoice, ILiveInstrument, IDisposable
 
         if (!leaves) return true;
         left += frames;
-        ended = quiet >= Still * deviceRate / 4 || left > LongestTail * deviceRate;
+        ended = (cut && gate == 0) || quiet >= Still * deviceRate / 4 || left > LongestTail * deviceRate;
         return !ended;
     }
 
     /// <inheritdoc/>
-    public void NoteOn(int channel, int pitch, int velocity, long ticks) => engine.NoteOn(channel, pitch, velocity, ticks);
+    public void NoteOn(int channel, int pitch, int velocity, long ticks)
+    {
+        cut = false;
+        engine.NoteOn(channel, pitch, velocity, ticks);
+    }
 
     /// <inheritdoc/>
     public void NoteOff(int channel, int pitch, long ticks) => engine.NoteOff(channel, pitch, ticks);
@@ -144,6 +182,13 @@ internal sealed class LiveVoice : IAudioVoice, ILiveInstrument, IDisposable
 
     /// <inheritdoc/>
     public void AllNotesOff() => engine.AllOff(Stopwatch.GetTimestamp());
+
+    /// <inheritdoc/>
+    public void AllSoundOff()
+    {
+        AllNotesOff();
+        cut = true;
+    }
 
     /// <summary>Sets what pressure does.</summary>
     /// <param name="mode">What.</param>
@@ -168,6 +213,7 @@ internal sealed class LiveVoice : IAudioVoice, ILiveInstrument, IDisposable
             ringing = chain;
             fresh.After(chain);
             Volatile.Write(ref chain, fresh);
+            Volatile.Write(ref wayHeard, fresh.Way);
             quiet = 0;
         }
 
@@ -175,6 +221,7 @@ internal sealed class LiveVoice : IAudioVoice, ILiveInstrument, IDisposable
         if (idle)
         {
             volume.Rest();
+            gate = cut ? 0 : 1;
             return;
         }
 
@@ -195,6 +242,7 @@ internal sealed class LiveVoice : IAudioVoice, ILiveInstrument, IDisposable
 
         quiet = Loudest(s) > Silent || engine.Busy ? 0 : quiet + frames;
         volume.Apply(s, 2);
+        Gate(s);
         for (int i = 0; i < frames; i++)
         {
             if (Channels == 1)
@@ -205,6 +253,20 @@ internal sealed class LiveVoice : IAudioVoice, ILiveInstrument, IDisposable
 
             interleaved[i * Channels] += s[i * 2];
             interleaved[(i * Channels) + 1] += s[(i * 2) + 1];
+        }
+    }
+
+    // the fade of silence at once, and back for the next note
+    private void Gate(Span<float> stereo)
+    {
+        float to = cut ? 0 : 1;
+        if (gate == to && to == 1) return;
+        float step = (float)(1 / ((cut ? CutSeconds : OpenSeconds) * deviceRate));
+        for (int i = 0; i + 1 < stereo.Length; i += 2)
+        {
+            gate = to > gate ? Math.Min(to, gate + step) : Math.Max(to, gate - step);
+            stereo[i] *= gate;
+            stereo[i + 1] *= gate;
         }
     }
 
@@ -228,8 +290,10 @@ internal sealed class LiveVoice : IAudioVoice, ILiveInstrument, IDisposable
         }
     }
 
-    private sealed class Chain(FuseChainVoice voice, LiveUse use, double ratio)
+    private sealed class Chain(FuseChainVoice voice, LiveUse use, double ratio, int way = 0)
     {
+        public int Way { get; } = way;
+
         public FuseChainVoice Voice { get; } = voice;
 
         public LiveUse Use { get; } = use;

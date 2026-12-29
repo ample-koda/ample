@@ -198,6 +198,7 @@ public static class ExportOptions
         switch (format)
         {
             case ExportFormat.Wav:
+                // security-ok: what is encoded is the WAV of our own build, not a packed file of somebody else
                 args.AddRange(["-c:a", options.BitDepth switch { 16 => "pcm_s16le", 32 => "pcm_f32le", _ => "pcm_s24le" }, "-f", "wav"]);
                 break;
             case ExportFormat.Flac:

@@ -142,6 +142,31 @@
         "ample-legacy-v0.2.2"
       ],
       "doc": "Which maths the samples are made with. exact: the engine's own functions, the same bits on every machine (the default from ample 3). ample-legacy-v0.2.2: the functions of the platform's C library, as ample 1 and 2 played them (they may differ in the last bit between machines)."
+    },
+    {
+      "name": "free-phase",
+      "group": "advanced",
+      "type": "text",
+      "default": "song",
+      "kind": "choice",
+      "options": [
+        "song",
+        "ample-legacy-v0.3.2"
+      ],
+      "doc": "A free LFO of the sampler (retrigger free). song: it runs on the clock of the song, so a clip that begins in bar 4 meets it a few bars on, and a range of the song has the phase of the whole (the default from ample 4). ample-legacy-v0.3.2: it counts from the first bar of the block, as in ample 3. A block without the line plays the reading of its song's version."
+    },
+    {
+      "name": "sfz-keys",
+      "group": "advanced",
+      "type": "text",
+      "default": "control",
+      "kind": "choice",
+      "options": [
+        "control",
+        "linuxsampler",
+        "ample-legacy-v0.3.2"
+      ],
+      "doc": "The keys of an SFZ file (a sfz section) with a note_offset or octave_offset in its <control>. control: the offset is added to the keys that are written in the file, and it holds until a later <control> writes another value (the default from ample 4; so in sfizz, and in ARIA by the description on sfzformat.com). linuxsampler: the same, but a new <control> begins without offsets, as in LinuxSampler. ample-legacy-v0.3.2: the keys as they are written, as ample 3 played them. A file with one <control> sounds the same in the first two, and an SFZ file without such an offset in all three. A block without the line plays the reading of its song's version."
     }
   ],
   "innerGraph": null,
@@ -962,7 +987,7 @@
           "min": 0,
           "max": 4,
           "default": "0",
-          "doc": "formant: the vowel, 0 a, 1 e, 2 i, 3 o, 4 u, with the places between them."
+          "doc": "formant: the vowel, a letter (a, e, i, o, u) or a number: 0 a, 1 e, 2 i, 3 o, 4 u, with the places between them."
         }
       ]
     },

@@ -152,7 +152,7 @@ public static class OptionCardLogic
         return row.Unit ?? string.Empty;
     }
 
-    /// <summary>The actions of the context menu of an option (long press or right click): id and text.</summary>
+    /// <summary>The actions of the context menu of an option (right click): id and text.</summary>
     /// <param name="row">The option.</param>
     /// <param name="advanced">True when the card shows raw text input.</param>
     /// <returns>The actions in order; the help line comes last when the template has a doc.</returns>
@@ -165,61 +165,6 @@ public static class OptionCardLogic
         items.Add(("raw", advanced ? "Show controls" : "Raw value"));
         if (row.Doc.Length > 0) items.Add(("help", row.Doc));
         return items;
-    }
-}
-
-/// <summary>The long press: a hold of 500 ms that stays within a few pixels. Pure, the caller gives the clock.</summary>
-public sealed class LongPressTracker
-{
-    /// <summary>The hold time in milliseconds.</summary>
-    public const double HoldMs = 500;
-
-    /// <summary>The most the pointer may move in pixels.</summary>
-    public const double SlopPixels = 8;
-
-    private double startX, startY, startMs;
-
-    /// <summary>Gets a value indicating whether a press is being timed.</summary>
-    public bool Active { get; private set; }
-
-    /// <summary>Starts timing a press.</summary>
-    /// <param name="x">The x of the pointer.</param>
-    /// <param name="y">The y of the pointer.</param>
-    /// <param name="nowMs">The clock in milliseconds.</param>
-    public void Start(double x, double y, double nowMs)
-    {
-        startX = x;
-        startY = y;
-        startMs = nowMs;
-        Active = true;
-    }
-
-    /// <summary>Tells the tracker the pointer moved; a move beyond the slop cancels the press.</summary>
-    /// <param name="x">The x.</param>
-    /// <param name="y">The y.</param>
-    /// <returns>True while the press is still timed.</returns>
-    public bool Move(double x, double y)
-    {
-        if (Active && Math.Sqrt(((x - startX) * (x - startX)) + ((y - startY) * (y - startY))) > SlopPixels) Active = false;
-        return Active;
-    }
-
-    /// <summary>Ends the press (release).</summary>
-    public void Cancel() => Active = false;
-
-    /// <summary>How far the hold is, 0 to 1 (the fill of the indicator).</summary>
-    /// <param name="nowMs">The clock.</param>
-    /// <returns>The progress; 0 when no press is timed.</returns>
-    public double Progress(double nowMs) => Active ? Math.Clamp((nowMs - startMs) / HoldMs, 0, 1) : 0;
-
-    /// <summary>Gets whether the hold is complete; it fires once.</summary>
-    /// <param name="nowMs">The clock.</param>
-    /// <returns>True the first time the hold is complete.</returns>
-    public bool Due(double nowMs)
-    {
-        if (!Active || nowMs - startMs < HoldMs) return false;
-        Active = false;
-        return true;
     }
 }
 

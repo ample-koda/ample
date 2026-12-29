@@ -29,8 +29,17 @@ public sealed record StepEditorContext(
     /// <summary>Gets what plays a voice by its name, also of a kit without files (issue 37), or null when only files can be played.</summary>
     public Action<string>? ListenVoice { get; init; }
 
+    /// <summary>Gets the colour of a step that is on (the group of the block, in AMPLE Metal), or null for the usual one.</summary>
+    public System.Windows.Media.Color? Lit { get; init; }
+
     /// <summary>Gets what starts or stops the loop of the block, or null.</summary>
     public Action? Loop { get; init; }
+
+    /// <summary>Gets what the button of the loop says it plays, or null for the block.</summary>
+    public string? LoopTip { get; init; }
+
+    /// <summary>Gets what takes the drawn rack, so that its window can show the place of the sound in it.</summary>
+    public Action<ChannelRackView>? Made { get; init; }
 
     /// <summary>Gets a value indicating whether the block plays in a loop now.</summary>
     public bool Looping { get; init; }
@@ -234,7 +243,7 @@ public static partial class StepEditors
             {
                 int step = i;
                 bool beyond = i >= voice.Length;
-                Button cell = Cell(voice.Steps[i], i % perBeat == 0, beyond, $"{voice.Name} step {i + 1}");
+                Button cell = Cell(voice.Steps[i], i % perBeat == 0, beyond, $"{voice.Name} step {i + 1}", context.Lit);
                 cell.ToolTip = beyond
                     ? $"step {i + 1}: beyond the length of this voice (the first {voice.Length} steps repeat)"
                     : $"step {i + 1}: click cycles rest, hit, accent, ghost; Shift+click sets a velocity 3, 5, 7 or 9; drag to paint";
@@ -253,13 +262,13 @@ public static partial class StepEditors
                     painted = StepPatterns.CycleCell(voice.Steps, step, cycle, width).ToCharArray();
                     paintVoice = index;
                     paintValue = painted[step];
-                    Show(cell, paintValue, onBeat);
+                    Show(cell, paintValue, onBeat, context.Lit);
                 };
                 cell.MouseEnter += (_, e) =>
                 {
                     if (painted is null || paintVoice != index || e.LeftButton != MouseButtonState.Pressed) return;
                     painted[step] = paintValue;
-                    Show(cell, paintValue, onBeat);
+                    Show(cell, paintValue, onBeat, context.Lit);
                 };
                 Put(grid, cell, row, i + 1);
             }
@@ -316,6 +325,7 @@ public static partial class StepEditors
             {
                 if (steps != voice.Steps) Write([.. voices.Select((x, xi) => xi == index ? x with { Steps = steps } : x)]);
             });
+            if (context.Lit is { } own) lane.Bar = StudioMaterials.Solid(own);
             AutomationProperties.SetName(lane, $"Velocity of {voice.Name}");
             lane.ToolTip = $"Velocity of {voice.Name}: press and drag the bars";
             Grid.SetColumnSpan(lane, width);
@@ -424,7 +434,7 @@ public static partial class StepEditors
             for (int i = 0; i < width; i++)
             {
                 int step = i;
-                Button cell = Cell(bars[b][i], i % 4 == 0, false, $"strum bar {b + 1} step {i + 1}");
+                Button cell = Cell(bars[b][i], i % 4 == 0, false, $"strum bar {b + 1} step {i + 1}", context.Lit);
                 cell.ToolTip = $"step {i + 1}: click cycles rest, D down, d soft down, U up, u soft up, x mute";
                 cell.Click += (_, _) => Write(bars.Select((x, xi) => xi == bar ? StepPatterns.CycleCell(x, step, StepPatterns.StrumCycle, width) : x));
                 Put(grid, cell, b, i + 1);
@@ -463,13 +473,35 @@ public static partial class StepEditors
         bool builtIns)
     {
         StackPanel box = new() { Margin = new Thickness(0, 0, 0, 4) };
-        WrapPanel bar = new();
+        DockPanel bar = new();
         bar.Children.Add(new TextBlock { Text = "pattern", Foreground = Muted, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 6, 0) });
+        bar.Children.Add(PatternChooser(defined, current, select));
+        IReadOnlyList<Button> keys = PatternKeys(() => Window.GetWindow(box), context.Key, defined, sections, current, newGrid, shownGrid, writeSet);
+        System.Windows.Controls.Primitives.UniformGrid acts = new() { Rows = 1, Margin = new Thickness(0, 4, 0, 4) };
+        foreach (Button act in keys)
+        {
+            act.Margin = new Thickness(0, 0, act == keys[^1] ? 0 : 4, 0);
+            act.Padding = new Thickness(0, 2, 0, 2);
+            act.FontWeight = FontWeights.Normal;
+            acts.Children.Add(act);
+        }
+
+        box.Children.Add(bar);
+        box.Children.Add(acts);
+        box.Children.Add(SectionStrip(defined, sections, current, builtIns, writeSet, select));
+        return box;
+    }
+
+    /// <summary>The list with the patterns of a block; a choice shows that one.</summary>
+    /// <param name="defined">The named patterns.</param>
+    /// <param name="current">The pattern shown.</param>
+    /// <param name="select">Shows another one.</param>
+    internal static ComboBox PatternChooser(IReadOnlyList<NamedPattern> defined, string current, Action<string> select)
+    {
         List<string> names = [DrumPatternSet.Main, .. defined.Select(p => p.Name)];
         ComboBox chooser = new()
         {
             MinWidth = 110,
-            Margin = new Thickness(0, 0, 6, 0),
             ToolTip = "The pattern the grid below edits",
             ItemsSource = names.Select(n => n == DrumPatternSet.Main ? "main pattern" : n).ToArray(),
             SelectedIndex = Math.Max(0, names.IndexOf(current)),
@@ -479,16 +511,36 @@ public static partial class StepEditors
         {
             if (chooser.SelectedIndex >= 0 && names[chooser.SelectedIndex] != current) select(names[chooser.SelectedIndex]);
         };
-        bar.Children.Add(chooser);
-        Window? Owner() => Window.GetWindow(box);
+        return chooser;
+    }
+
+    /// <summary>The keys New, Duplicate, Rename and Delete of the pattern that is shown.</summary>
+    /// <param name="owner">The window a question belongs to.</param>
+    /// <param name="key">The key the chosen pattern is kept under.</param>
+    /// <param name="defined">The named patterns.</param>
+    /// <param name="sections">The sections of the song.</param>
+    /// <param name="current">The pattern shown.</param>
+    /// <param name="newGrid">The text of a new pattern.</param>
+    /// <param name="shownGrid">The text of the pattern shown.</param>
+    /// <param name="writeSet">Writes the patterns and the sections.</param>
+    internal static IReadOnlyList<Button> PatternKeys(
+        Func<Window?> owner,
+        string key,
+        IReadOnlyList<NamedPattern> defined,
+        IReadOnlyList<PatternSection> sections,
+        string current,
+        string newGrid,
+        Func<string> shownGrid,
+        Action<IReadOnlyList<NamedPattern>, IReadOnlyList<PatternSection>> writeSet)
+    {
         const string Hint = "Letters, digits, - and _.";
         Button add = Small("New", "A new empty pattern");
         AutomationProperties.SetName(add, "New pattern");
         add.Click += (_, _) =>
         {
-            if (ArrangementDialogs.AskName(Owner(), "New pattern", DrumPatternSet.UniqueName("pattern", defined.Select(p => p.Name)), Hint) is not { Length: > 0 } name) return;
+            if (ArrangementDialogs.AskName(owner(), "New pattern", DrumPatternSet.UniqueName("pattern", defined.Select(p => p.Name)), Hint) is not { Length: > 0 } name) return;
             (IReadOnlyList<NamedPattern> next, string made) = DrumPatternSet.Add(defined, name, newGrid);
-            Chosen[context.Key] = made;
+            Chosen[key] = made;
             writeSet(next, sections);
         };
         Button copy = Small("Duplicate", "A copy of the pattern that is shown");
@@ -496,7 +548,7 @@ public static partial class StepEditors
         copy.Click += (_, _) =>
         {
             (IReadOnlyList<NamedPattern> next, string made) = DrumPatternSet.Duplicate(defined, current == DrumPatternSet.Main ? "main" : current, shownGrid());
-            Chosen[context.Key] = made;
+            Chosen[key] = made;
             writeSet(next, sections);
         };
         Button rename = Small("Rename", current == DrumPatternSet.Main ? "The main pattern has no name" : "Rename this pattern; the song follows");
@@ -504,15 +556,15 @@ public static partial class StepEditors
         rename.IsEnabled = current != DrumPatternSet.Main;
         rename.Click += (_, _) =>
         {
-            if (ArrangementDialogs.AskName(Owner(), "Rename pattern", current, Hint) is not { Length: > 0 } name || name == current) return;
+            if (ArrangementDialogs.AskName(owner(), "Rename pattern", current, Hint) is not { Length: > 0 } name || name == current) return;
             if (DrumPatternSet.Rename(defined, sections, current, name) is not { } renamed)
             {
                 string refused = $"The name {name} is taken or not allowed.";
-                StudioMessage.Tell(Owner(), "Rename pattern", refused);
+                StudioMessage.Tell(owner(), "Rename pattern", refused);
                 return;
             }
 
-            Chosen[context.Key] = name;
+            Chosen[key] = name;
             writeSet(renamed.Patterns, renamed.Sections);
         };
         Button delete = Small("Delete", current == DrumPatternSet.Main ? "The main pattern stays" : "Delete this pattern and its sections");
@@ -521,19 +573,95 @@ public static partial class StepEditors
         delete.Click += (_, _) =>
         {
             (IReadOnlyList<NamedPattern> next, IReadOnlyList<PatternSection> song) = DrumPatternSet.Delete(defined, sections, current);
-            Chosen[context.Key] = DrumPatternSet.Main;
+            Chosen[key] = DrumPatternSet.Main;
             writeSet(next, song);
         };
-        bar.Children.Add(add);
-        bar.Children.Add(copy);
-        bar.Children.Add(rename);
-        bar.Children.Add(delete);
-        box.Children.Add(bar);
-        box.Children.Add(SectionStrip(defined, sections, current, builtIns, writeSet, select));
-        return box;
+        return [add, copy, rename, delete];
     }
 
-    // the sections of the song in order: a chip per section (its pattern, its bars, earlier, later, remove), and + to add the shown pattern
+    // a button without a face: its place lights up under the mouse
+    private const string FlatXaml = "<ControlTemplate xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation' xmlns:x='http://schemas.microsoft.com/winfx/2006/xaml' TargetType='Button'>"
+        + "<Border x:Name='Face' Background='Transparent' CornerRadius='2' Padding='{TemplateBinding Padding}' BorderThickness='1' BorderBrush='Transparent'>"
+        + "<ContentPresenter VerticalAlignment='Center' HorizontalAlignment='{TemplateBinding HorizontalContentAlignment}' /></Border><ControlTemplate.Triggers>"
+        + "<Trigger Property='IsMouseOver' Value='True'><Setter TargetName='Face' Property='Background' Value='{DynamicResource Hover}' /></Trigger>"
+        + "<Trigger Property='IsKeyboardFocused' Value='True'><Setter TargetName='Face' Property='BorderBrush' Value='{DynamicResource Muted}' /></Trigger>"
+        + "<Trigger Property='IsEnabled' Value='False'><Setter Property='Opacity' Value='0.3' /></Trigger></ControlTemplate.Triggers></ControlTemplate>";
+
+    /// <summary>A pattern as a person reads it.</summary>
+    /// <param name="pattern">The name in the song.</param>
+    internal static string Word(string pattern) => pattern == DrumPatternSet.Main ? "main" : pattern;
+
+    // the patterns a section can play, as items of a menu
+    private static void SectionChoices(
+        ItemsControl menu,
+        int index,
+        IReadOnlyList<PatternSection> sections,
+        IReadOnlyList<NamedPattern> defined,
+        IReadOnlyList<string> offered,
+        Action<IReadOnlyList<NamedPattern>, IReadOnlyList<PatternSection>> writeSet)
+    {
+        string now = sections[index].Name;
+        foreach (string other in offered)
+        {
+            MenuItem item = new() { Header = Word(other), IsChecked = other == now };
+            item.Click += (_, _) => { if (other != now) writeSet(defined, DrumPatternSet.SetSectionName(sections, index, other)); };
+            menu.Items.Add(item);
+        }
+    }
+
+    /// <summary>The menu of a section: its pattern, its bars, its place, and its end.</summary>
+    /// <param name="owner">The window a question belongs to.</param>
+    /// <param name="index">The section.</param>
+    /// <param name="sections">The sections of the song.</param>
+    /// <param name="defined">The named patterns.</param>
+    /// <param name="offered">The patterns a section can play.</param>
+    /// <param name="writeSet">Writes the patterns and the sections.</param>
+    internal static ContextMenu SectionMenu(
+        Func<Window?> owner,
+        int index,
+        IReadOnlyList<PatternSection> sections,
+        IReadOnlyList<NamedPattern> defined,
+        IReadOnlyList<string> offered,
+        Action<IReadOnlyList<NamedPattern>, IReadOnlyList<PatternSection>> writeSet)
+    {
+        ContextMenu all = new();
+        MenuItem play = new() { Header = "Pattern" };
+        SectionChoices(play, index, sections, defined, offered, writeSet);
+        all.Items.Add(play);
+        void Item(string text, bool enabled, Action run)
+        {
+            MenuItem item = new() { Header = text, IsEnabled = enabled };
+            item.Click += (_, _) => run();
+            all.Items.Add(item);
+        }
+
+        Item("Bars…", true, () =>
+        {
+            int now = sections[index].Bars;
+            if (ArrangementDialogs.AskName(owner(), "Bars of the section", now.ToString(CultureInfo.InvariantCulture), "From 1 to 999.") is not { Length: > 0 } typed) return;
+            if (SectionBars(typed) is { } bars)
+            {
+                if (bars != now) writeSet(defined, DrumPatternSet.SetBars(sections, index, bars));
+            }
+            else
+            {
+                StudioMessage.Tell(owner(), "Bars of the section", $"{typed} is not a number of bars from 1 to 999.");
+            }
+        });
+        all.Items.Add(new Separator());
+        Item("Earlier", index > 0, () => writeSet(defined, DrumPatternSet.MoveSection(sections, index, index - 1)));
+        Item("Later", index < sections.Count - 1, () => writeSet(defined, DrumPatternSet.MoveSection(sections, index, index + 1)));
+        Item("Remove section", true, () => writeSet(defined, DrumPatternSet.RemoveSection(sections, index)));
+        ThingMenu.Keep(all, "step-editor-section");
+        return all;
+    }
+
+    /// <summary>The bars a person typed for a section, or null when that is no number of bars.</summary>
+    /// <param name="typed">The text.</param>
+    internal static int? SectionBars(string typed) =>
+        int.TryParse(typed.Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out int bars) && bars is >= 1 and <= 999 ? bars : null;
+
+    // the sections of the song in order, as a list: the bar, the pattern and its bars in columns; what changes a section shows in the row under the mouse
     private static FrameworkElement SectionStrip(
         IReadOnlyList<NamedPattern> defined,
         IReadOnlyList<PatternSection> sections,
@@ -542,65 +670,99 @@ public static partial class StepEditors
         Action<IReadOnlyList<NamedPattern>, IReadOnlyList<PatternSection>> writeSet,
         Action<string> select)
     {
-        WrapPanel strip = new() { Margin = new Thickness(0, 4, 0, 0) };
+        StackPanel strip = new() { Margin = new Thickness(0, 4, 0, 0) };
         AutomationProperties.SetName(strip, "Sections");
-        strip.Children.Add(new TextBlock { Text = "song", Foreground = Muted, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 6, 0) });
-        IReadOnlyList<string> offered = DrumPatternSet.SectionNames(defined, builtIns);
-        if (sections.Count == 0)
+        ControlTemplate? flat = null;
+        Button Flat(object text, string name, string tip, Action run)
         {
-            strip.Children.Add(new TextBlock { Text = "no sections: the pattern plays on every bar", Foreground = Muted, FontSize = 11, VerticalAlignment = VerticalAlignment.Center });
+            Button made = new() { Content = text, ToolTip = tip, Padding = new Thickness(4, 1, 4, 1), MinWidth = 22, FontWeight = FontWeights.Normal };
+            made.Template = flat ??= (ControlTemplate)System.Windows.Markup.XamlReader.Parse(StudioTheme.InTheme(FlatXaml));
+            made.SetResourceReference(Control.ForegroundProperty, "Text");
+            AutomationProperties.SetName(made, name);
+            made.Click += (_, _) => run();
+            return made;
         }
+
+        IReadOnlyList<string> offered = DrumPatternSet.SectionNames(defined, builtIns);
+        Grid head = SectionRow();
+        Put(head, new TextBlock { Text = "bar", FontSize = 10, Foreground = Muted, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 0, 8, 2) }, 0, 0);
+        Put(head, new TextBlock { Text = "song", FontSize = 10, Foreground = Muted, Margin = new Thickness(5, 0, 0, 2) }, 0, 1);
+        Put(head, new TextBlock { Text = "bars", FontSize = 10, Foreground = Muted, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 0, 6, 2) }, 0, 2);
+        if (sections.Count > 0) strip.Children.Add(head);
+        else strip.Children.Add(new TextBlock { Text = "No sections: the pattern plays on every bar.", Foreground = Muted, FontSize = 11, TextWrapping = TextWrapping.Wrap });
 
         foreach ((int index, PatternSection section, int start) in DrumPatternSet.Ranges(sections))
         {
-            Border chip = new()
+            Grid line = SectionRow();
+            Border row = new() { Child = line, MinHeight = 24, BorderThickness = new Thickness(2, 0, 0, 0), BorderBrush = Brushes.Transparent, Background = Brushes.Transparent };
+            AutomationProperties.SetName(row, $"Section {index + 1}");
+            if (section.Name == current)
             {
-                BorderBrush = section.Name == current ? EffectPlot.Paint(0x00, 0x7A, 0xCC) : EffectPlot.Paint(0x3F, 0x3F, 0x46),
-                BorderThickness = new Thickness(1),
-                CornerRadius = new CornerRadius(3),
-                Margin = new Thickness(0, 1, 4, 1),
-                Padding = new Thickness(3, 0, 1, 0),
-            };
-            StackPanel line = new() { Orientation = Orientation.Horizontal };
-            AutomationProperties.SetName(chip, $"Section {index + 1}");
-            Button name = Small(section.Name == DrumPatternSet.Main ? "main" : section.Name, $"Bar {start}: {section.Name} for {section.Bars} bar(s); a click shows its pattern");
-            AutomationProperties.SetName(name, $"Section {index + 1} {section.Name}");
-            name.Click += (_, _) => select(defined.Any(p => p.Name == section.Name) ? section.Name : DrumPatternSet.Main);
-            ComboBox pattern = new() { MinWidth = 70, ItemsSource = offered.ToArray(), SelectedItem = offered.Contains(section.Name) ? section.Name : null, Margin = new Thickness(2, 0, 0, 0) };
-            AutomationProperties.SetName(pattern, $"Pattern of section {index + 1}");
-            pattern.SelectionChanged += (_, _) =>
-            {
-                if (pattern.SelectedItem is string chosen && chosen != section.Name) writeSet(defined, DrumPatternSet.SetSectionName(sections, index, chosen));
-            };
-            TextBox bars = TextField(section.Bars.ToString(CultureInfo.InvariantCulture), $"Bars of section {index + 1}", "Bars (1 to 999)", 34, typed =>
+                row.SetResourceReference(Border.BorderBrushProperty, "Accent");
+                row.SetResourceReference(Border.BackgroundProperty, "Hover");
+            }
+
+            TextBlock at = new() { Text = start.ToString(CultureInfo.InvariantCulture), FontSize = 11, Foreground = Muted, VerticalAlignment = VerticalAlignment.Center };
+            at.HorizontalAlignment = HorizontalAlignment.Right;
+            at.Margin = new Thickness(0, 0, 8, 0);
+            TextBlock word = new() { Text = Word(section.Name), TextTrimming = TextTrimming.CharacterEllipsis };
+            Button name = Flat(word, $"Section {index + 1} {section.Name}", $"Bar {start}: {Word(section.Name)}, {section.Bars} bars. A click shows its pattern.",
+                () => select(defined.Any(p => p.Name == section.Name) ? section.Name : DrumPatternSet.Main));
+            name.HorizontalContentAlignment = HorizontalAlignment.Left;
+            TextBox bars = TextField(section.Bars.ToString(CultureInfo.InvariantCulture), $"Bars of section {index + 1}", "Bars (1 to 999)", 38, typed =>
                 writeSet(defined, DrumPatternSet.SetBars(sections, index, StepPatterns.Typed(typed, 1, 999, section.Bars))));
-            Button earlier = Small("◀", "Earlier");
-            AutomationProperties.SetName(earlier, $"Section {index + 1} earlier");
-            earlier.IsEnabled = index > 0;
-            earlier.Click += (_, _) => writeSet(defined, DrumPatternSet.MoveSection(sections, index, index - 1));
-            Button later = Small("▶", "Later");
-            AutomationProperties.SetName(later, $"Section {index + 1} later");
-            later.IsEnabled = index < sections.Count - 1;
-            later.Click += (_, _) => writeSet(defined, DrumPatternSet.MoveSection(sections, index, index + 1));
-            Button remove = Small("✕", "Remove this section");
-            AutomationProperties.SetName(remove, $"Remove section {index + 1}");
-            remove.Click += (_, _) => writeSet(defined, DrumPatternSet.RemoveSection(sections, index));
-            line.Children.Add(name);
-            line.Children.Add(pattern);
-            line.Children.Add(bars);
-            line.Children.Add(earlier);
-            line.Children.Add(later);
-            line.Children.Add(remove);
-            chip.Child = line;
-            strip.Children.Add(chip);
+            bars.TextAlignment = TextAlignment.Right;
+            bars.BorderThickness = new Thickness(0);
+            bars.Margin = new Thickness(0, 2, 4, 2);
+
+            void Choices(ItemsControl menu) => SectionChoices(menu, index, sections, defined, offered, writeSet);
+
+            void Earlier() => writeSet(defined, DrumPatternSet.MoveSection(sections, index, index - 1));
+            void Later() => writeSet(defined, DrumPatternSet.MoveSection(sections, index, index + 1));
+            void Remove() => writeSet(defined, DrumPatternSet.RemoveSection(sections, index));
+            StackPanel acts = new() { Orientation = Orientation.Horizontal, Opacity = 0, VerticalAlignment = VerticalAlignment.Center };
+            Button other = Flat("▾", $"Pattern of section {index + 1}", "Another pattern", () => { });
+            other.Click += (_, _) =>
+            {
+                ContextMenu menu = new() { PlacementTarget = other, Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom };
+                Choices(menu);
+                menu.IsOpen = true;
+            };
+            Button up = Flat("↑", $"Section {index + 1} earlier", "Earlier", Earlier), down = Flat("↓", $"Section {index + 1} later", "Later", Later);
+            up.IsEnabled = index > 0;
+            down.IsEnabled = index < sections.Count - 1;
+            foreach (Button act in (Button[])[other, up, down, Flat("✕", $"Remove section {index + 1}", "Remove this section", Remove)]) acts.Children.Add(act);
+            void ShowActs() => acts.Opacity = row.IsMouseOver || row.IsKeyboardFocusWithin ? 1 : 0;
+            row.MouseEnter += (_, _) => ShowActs();
+            row.MouseLeave += (_, _) => ShowActs();
+            row.IsKeyboardFocusWithinChanged += (_, _) => ShowActs();
+
+            row.ContextMenu = SectionMenu(() => Window.GetWindow(strip), index, sections, defined, offered, writeSet);
+            Put(line, at, 0, 0);
+            Put(line, name, 0, 1);
+            Put(line, bars, 0, 2);
+            Put(line, acts, 0, 3);
+            strip.Children.Add(row);
         }
 
-        Button addSection = Small("+ section", "Add a section that plays the pattern shown, at the end of the song");
-        AutomationProperties.SetName(addSection, "Add a section");
-        addSection.Click += (_, _) => writeSet(defined, DrumPatternSet.AddSection(sections, current, 1));
+        Button addSection = Flat("+ Section", "Add a section", "Adds the pattern shown at the end of the song", () => writeSet(defined, DrumPatternSet.AddSection(sections, current, 1)));
+        addSection.HorizontalAlignment = HorizontalAlignment.Left;
+        addSection.Margin = new Thickness(sections.Count > 0 ? 36 : 0, 2, 0, 0);
         strip.Children.Add(addSection);
         foreach (string problem in DrumPatternSet.Check(defined, sections)) strip.Children.Add(Note(problem, Warning));
         return strip;
+    }
+
+    // the columns of the list of sections: the same in every row, so nothing jumps
+    private static Grid SectionRow()
+    {
+        Grid row = new();
+        foreach (GridLength width in (GridLength[])[new GridLength(34), new GridLength(1, GridUnitType.Star), new GridLength(44), new GridLength(96)])
+        {
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = width });
+        }
+
+        return row;
     }
 
     /// <summary>The change that writes the grid of the pattern shown: the plain parameter for the main pattern, else the patterns line with that one replaced.</summary>
@@ -619,13 +781,13 @@ public static partial class StepEditors
     private static Button? LoopButton(StepEditorContext context)
     {
         if (context.Loop is not { } loop) return null;
-        Button button = Small(context.Looping ? "■ Stop loop" : "▶ Loop", "Loop this block; changes play next loop");
+        Button button = Small(context.Looping ? "■ Stop loop" : "▶ Loop", context.LoopTip ?? "Loop this block; changes play next loop");
         AutomationProperties.SetName(button, context.Looping ? "Stop loop" : "Loop");
         button.Click += (_, _) => loop();
         return button;
     }
 
-    private static Button Cell(char value, bool onBeat, bool beyond, string name)
+    private static Button Cell(char value, bool onBeat, bool beyond, string name, Color? lit)
     {
         Button cell = new()
         {
@@ -638,20 +800,22 @@ public static partial class StepEditors
         };
         if (CellTemplates.Value is { } template) cell.Template = template;
         AutomationProperties.SetName(cell, name);
-        Show(cell, value, onBeat);
+        Show(cell, value, onBeat, lit);
         return cell;
     }
 
     // the face of a cell for a value (also while a drag paints it, before the change is written)
-    private static void Show(Button cell, char value, bool onBeat)
+    private static void Show(Button cell, char value, bool onBeat, Color? lit)
     {
         cell.Background = value switch
         {
             '.' => onBeat ? EffectPlot.Paint(0x3A, 0x3A, 0x40) : EffectPlot.Paint(0x2D, 0x2D, 0x30),
+            _ when lit is { } own => StudioMaterials.Solid(StudioMaterials.StepLight(own, value switch { 'X' or '9' or 'D' => 9, 'o' or '3' or '5' or 'u' or 'd' => 4, _ => 7 }) ?? own),
             'X' or '9' or 'D' => EffectPlot.Paint(0x5F, 0xB3, 0xFF),
             'o' or '3' or '5' or 'u' or 'd' => EffectPlot.Paint(0x00, 0x7A, 0xCC, 0x80),
             _ => EffectPlot.Paint(0x00, 0x7A, 0xCC),
         };
+        cell.Foreground = lit is not null && value != '.' ? StudioMaterials.DarkInkBrush : Text;
         cell.Content = value == '.' ? string.Empty : value.ToString();
         AutomationProperties.SetItemStatus(cell, value.ToString());
     }
@@ -729,7 +893,7 @@ public static partial class StepEditors
     {
         try
         {
-            return System.Windows.Markup.XamlReader.Parse(CellXaml) as ControlTemplate;
+            return System.Windows.Markup.XamlReader.Parse(StudioTheme.InTheme(CellXaml)) as ControlTemplate;
         }
         catch (System.Windows.Markup.XamlParseException)
         {
@@ -744,7 +908,8 @@ public static partial class StepEditors
 /// </summary>
 public sealed class VelocityLane : FrameworkElement
 {
-    private static readonly Brush Bar = EffectPlot.Paint(0x00, 0x7A, 0xCC);
+    /// <summary>Gets or sets the brush of a bar.</summary>
+    internal Brush Bar { get; set; } = EffectPlot.Paint(0x00, 0x7A, 0xCC);
     private static readonly Brush Track = EffectPlot.Paint(0x2D, 0x2D, 0x30);
     private readonly int length;
     private readonly int width;

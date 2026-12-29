@@ -6,6 +6,7 @@ import { registerPlaybackAudio } from './playback-volume.js';
 import { stop as stopPlayer } from './player.js';
 import { el } from './ui.js';
 import { clipRange, isWhole, panned, secondsOf, withEnd, withSpan, withStart, zoomed, zoomedToPart } from '../lib/clip-range.mjs';
+import { readSound } from './sound-source.js';
 
 const WIDTH = 720, HEIGHT = 120, GRAB = 8;
 
@@ -18,7 +19,11 @@ const WIDTH = 720, HEIGHT = 120, GRAB = 8;
 export async function chooseAudioPart(path, current = {}, source = {}) {
   stopPlayer();
   const url = source.url || `/api/project/audio?path=${encodeURIComponent(path)}`;
-  const buffer = await new OfflineAudioContext(1, 1, 44100).decodeAudioData(await (await fetch(url)).arrayBuffer());
+  const answer = await readSound(url);
+  if (!answer.ok) throw new Error(`The sound could not be read (${answer.status}).`);
+  const sound = await answer.blob();
+  const buffer = await new OfflineAudioContext(1, 1, 44100).decodeAudioData(await sound.arrayBuffer());
+  const soundAddress = URL.createObjectURL(sound);
   const data = buffer.getChannelData(0);
   let r = clipRange(buffer.duration, current.start, current.end);   // the part, and what the waveform shows of the file
 
@@ -29,7 +34,7 @@ export async function chooseAudioPart(path, current = {}, source = {}) {
   const repeat = el('input', { type: 'checkbox', checked: true, 'aria-label': 'Repeat the preview' });
   const playButton = el('button', { type: 'button', textContent: '▶ Preview part' });
   const info = el('span', { className: 'note' });
-  const audio = registerPlaybackAudio(new Audio(url));
+  const audio = registerPlaybackAudio(new Audio(soundAddress));
   let timer = 0;
 
   const x = (time) => ((time - r.viewStart) / (r.viewEnd - r.viewStart)) * WIDTH;
@@ -110,7 +115,7 @@ export async function chooseAudioPart(path, current = {}, source = {}) {
   document.body.append(dialog);
   sync();
   return new Promise((resolve) => {
-    const close = (value) => { clearInterval(timer); audio.pause(); dialog.close(); dialog.remove(); resolve(value); };
+    const close = (value) => { clearInterval(timer); audio.pause(); audio.removeAttribute('src'); URL.revokeObjectURL(soundAddress); dialog.close(); dialog.remove(); resolve(value); };
     apply.onclick = () => close({ total: r.total, start: Number(r.start.toFixed(2)), end: Number(r.end.toFixed(2)), whole: isWhole(r) });
     cancel.onclick = () => close(null);
     dialog.oncancel = (event) => { event.preventDefault(); close(null); };

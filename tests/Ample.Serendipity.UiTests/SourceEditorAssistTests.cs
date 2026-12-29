@@ -76,11 +76,11 @@ public sealed class SourceEditorAssistTests(ITestOutputHelper output)
     {
         using StudioApp studio = StudioApp.Start();
         AutomationElement editor = OpenSource(studio);
-        studio.RightClickInFront(editor, "Go to Definition", output.WriteLine, atCentre: true);
+        studio.RightClickInFront(editor, "Go to definition", output.WriteLine, atCentre: true);
         // the line under the pointer decides the head of the menu: with quick actions they come first (with their keys on the section) and the item further
         // down is left out
         bool quick = studio.FindAnywhere("Quick actions") is not null;
-        foreach (string name in new[] { "Find All References", "Rename…", quick ? "Quick actions" : "Quick Actions…", "Show Suggestions", "Format Document", "Copy" })
+        foreach (string name in new[] { "Find all references", "Rename…", quick ? "Quick actions" : "Quick actions…", "Insert", "Format document", "Copy" })
         {
             studio.Need(studio.FindAnywhere(name));
         }
@@ -96,8 +96,8 @@ public sealed class SourceEditorAssistTests(ITestOutputHelper output)
         OpenSource(studio);
         CaretOnSpace(studio);
         studio.Keys(VirtualKeyShort.SHIFT, VirtualKeyShort.F10);   // the context menu of the editor, by its key
-        AutomationElement item = Retry.WhileNull(() => studio.FindAnywhere("Show Block on the Board"), Wait, Poll).Result
-            ?? throw new TimeoutException("no menu item");
+        // this line has no notes: the board is the only place to go to, and one item is no submenu
+        AutomationElement item = studio.Need(Retry.WhileNull(() => studio.FindAnywhere("Show on the board"), Wait, Poll).Result);
         item.Patterns.Invoke.Pattern.Invoke();
         UiAssert.True(Retry.WhileFalse(() => studio.StatusText().Contains("Shown on the board: space", StringComparison.Ordinal), Wait, Poll).Result, studio.StatusText());
         AutomationElement board = studio.BlockBoard();

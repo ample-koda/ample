@@ -1,4 +1,4 @@
-composition "Local sequencer preview" { ample 3  takes 16  tempo 104  master-seed 5 }
+composition "Local sequencer preview" { ample 4  takes 16  tempo 104  master-seed 5 }
 
 sequencer sq at 1 for 8 {
   math ample-legacy-v0.2.2
@@ -20,6 +20,7 @@ sequencer sq at 1 for 8 {
 }
 
 reverb space {
+  ring-out ample-legacy-v0.3.2
   from sq.lane2 -> audio
   mix 25
 }

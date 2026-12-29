@@ -12,7 +12,7 @@ public sealed record KodaLocalAnswer(string Title, string Text, string More);
 /// The answer AMPLE can give by itself from the documentation of the block types and the state of the song (a port of <c>explainLocally</c> in <c>web/lib/koda-context.mjs</c>):
 /// Koda says this first, without any assistant, and a question after it goes to the model with this answer along. Pure.
 /// </summary>
-public static class KodaExplain
+public static partial class KodaExplain
 {
     private const int MaxDetails = 6;
 
@@ -24,11 +24,12 @@ public static class KodaExplain
     public static KodaLocalAnswer? Local(KodaSubject subject, AmpleDocument? song, SpecData? spec, IReadOnlyList<Diagnostic>? problems = null)
     {
         ArgumentNullException.ThrowIfNull(subject);
+        if (subject.Items.Count > 0) return OfItems(subject, song, spec);
         if (song is null) return null;
         if (subject.Block.Length > 0 && song.Blocks.FirstOrDefault(b => b.Name == subject.Block && !b.Skipped) is { } node) return Block(node, song, spec);
         if (subject.Selection.Length > 0)
         {
-            BlockNode? around = BlockAround(song, subject.Selection);
+            BlockNode? around = subject.SelectionStart >= 0 ? BlockAt(song, subject.SelectionStart) : BlockAround(song, subject.Selection);
             if (around is null) return null;
             TemplateSpec? t = Template(spec, around.Type);
             string what = string.IsNullOrWhiteSpace(t?.Description) ? SomeBlock(around.Type) : t!.Description;
@@ -93,6 +94,7 @@ public static class KodaExplain
     /// <summary>The block whose lines hold the first place where the selected text stands in the song (null when it is outside every block).</summary>
     private static string SomeBlock(string type) => $"{(Grammar.Article(type) == "an" ? "An" : "A")} {type} block.";
 
+    // only for a subject that does not say where its text starts (an older caller): the first place the text stands, which can be another block
     private static BlockNode? BlockAround(AmpleDocument song, string selection)
     {
         int at = song.Text.IndexOf(selection.Trim(), StringComparison.Ordinal);

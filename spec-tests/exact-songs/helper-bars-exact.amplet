@@ -1,0 +1,51 @@
+composition "Old song helper-bars a3 3/4" { ample 3  takes 16  tempo 100  meter 3/4  master-seed 2515 }
+
+# exact-songs (#2519): helper-bars-a3-m34.amplet of spec-tests/old-songs with `takes 16` and every math word exact. Frozen: never edit; a new reading gets a new file.
+
+# Lengths in bars that the note language works out: in a helper (also as a default and one helper deep) and in a sum. Up to ample 3 such a bar has four beats, in 3/4 too (HelperBars).
+
+helper later(Notes source, Duration by = 1bars) -> Notes {
+  return source |> shift(by)
+}
+
+helper answer(Notes source) -> Notes {
+  return source |> merge(later(source))
+}
+
+midi-clip riff at 1 for 1 {
+  bars 1
+  notes 1:0:1:57:100 1:2:1:60:100
+}
+
+midi-clip phrase at 1 for 4 {
+  notes riff.notes |> answer()
+}
+
+midi-clip far at 1 for 4 {
+  notes riff.notes |> transpose(12) |> shift(2 * 1bars)
+}
+
+synth lead at 1 for 4 {
+  math exact
+  wave saw
+  cutoff 3000 Hz
+  gain -9 dB
+  from phrase.notes -> notes
+}
+
+synth top at 1 for 4 {
+  math exact
+  wave triangle
+  gain -12 dB
+  from far.notes -> notes
+}
+
+mixer band at 1 for 4 {
+  from lead.audio -> audio1
+  from top.audio -> audio2
+}
+
+master master {
+  tail off
+  from band.audio -> audio
+}

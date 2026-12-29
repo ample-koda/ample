@@ -22,15 +22,68 @@ public sealed partial class SongDocument
     private Grid DressRoll(PianoRollView view)
     {
         RollPrompt prompt = new();
+        view.KodaBlock = () => rollShown;
         view.UseSnap(PianoRollView.SnapDefault);
         view.FullGestures = StudioBehaviour.Of("roll.gestures") == "full";
+        view.UseTool(PianoRollView.ToolDefault);
+        view.FollowRowHeight(PianoRollView.RowHeightDefault);
+        view.StatusLine += line =>
+        {
+            if (line is not null) StatusChanged?.Invoke(line);
+        };
+        view.ToolFormWanted += id => AskNoteTool(view, id);
+        view.PlayedBy = () => Parsed is { } doc && rollBlock is { } clip ? RollAudition.RouteOf(doc, clip, Spec)?.Instrument.Type : null;
+        Action<RollTool> followTool = view.UseTool;
+        Action<double> followRows = view.FollowRowHeight;
+        view.Loaded += (_, _) =>
+        {
+            PianoRollView.ToolChosen -= followTool;
+            PianoRollView.ToolChosen += followTool;
+            PianoRollView.RowHeightChosen -= followRows;
+            PianoRollView.RowHeightChosen += followRows;
+        };
+        view.Unloaded += (_, _) =>
+        {
+            PianoRollView.ToolChosen -= followTool;
+            PianoRollView.RowHeightChosen -= followRows;
+        };
         view.EditWanted += () => OfferNotes(prompt);
         view.ClipEndReached += () => OfferLonger(prompt);
         view.GhostsToggled += () => ToggleBehaviour("roll.ghosts");
         view.GhostOpened += OpenGhostClip;
         dressed.Add((view, prompt));
         ghostKey = string.Empty;   // the new roll gets the grey notes too
-        return new Grid { Children = { view, prompt } };
+        return new Grid { Children = { RowScrollBar.Beside(view), prompt } };
+    }
+
+    // chop and strum ask their settings in a small form and then work on the notes of the roll that asked
+    private void AskNoteTool(PianoRollView view, string id)
+    {
+        Window? owner = Window.GetWindow(view) ?? Window.GetWindow(this);
+        if (id == "chop")
+        {
+            if (ToolForm.Ask(owner, "Chop", "Cuts the selected notes into equal pieces, or every note when none is selected.", "Apply",
+            [
+                new ToolField("division", "Pieces", "1/8", [.. RollTools.ChopDivisions.Select(d => (d, d))]),
+                new ToolField("gate", "Gate %", "100"),
+                new ToolField("ramp", "Velocity", "flat", [("flat", "flat"), ("rising", "rising"), ("falling", "falling"), ("humanised", "humanised")]),
+                new ToolField("seed", "Seed (humanised)", "1"),
+            ]) is not { } v) return;
+            bool done = view.ApplyChop(new ChopOptions(v["division"], ToolForm.Int(v, "gate", 100, 1, 100), v["ramp"], ToolForm.Int(v, "seed", 1, 1, int.MaxValue)));
+            StatusChanged?.Invoke(done ? "Chopped the notes." : "Nothing to chop: tied notes stay whole.");
+            return;
+        }
+
+        if (ToolForm.Ask(owner, "Strum", "Staggers the starts of chords: the selected notes, or every note when none is selected.", "Apply",
+        [
+            new ToolField("direction", "Direction", "down", [.. RollTools.StrumDirections.Select(d => (d, d))]),
+            new ToolField("curve", "Curve", "even", [.. RollTools.StrumCurves.Select(c => (c, c))]),
+            new ToolField("span", "Span (beats)", "0.25"),
+            new ToolField("accent", "Accent %", "20"),
+            new ToolField("ends", "Keep the ends", "true", Check: true),
+        ]) is not { } s) return;
+        bool strummed = view.ApplyStrum(new StrumOptions(s["direction"], s["curve"], ToolForm.Number(s, "span", 0.25, 0.01, 4), ToolForm.Int(s, "accent", 20, 0, 100), s["ends"] == "true"));
+        StatusChanged?.Invoke(strummed ? "Strummed the chords." : "No chord to strum: the notes of a chord start together.");
     }
 
     // the roll window closed
@@ -43,6 +96,7 @@ public sealed partial class SongDocument
         foreach ((PianoRollView view, _) in dressed)
         {
             view.FullGestures = StudioBehaviour.Of("roll.gestures") == "full";
+            view.UseSnap(PianoRollView.SnapDefault);
             view.InvalidateVisual();
         }
     }
@@ -175,10 +229,13 @@ public sealed partial class SongDocument
 
     private RollScale? RollScaleNow() => RollScale.Parse(Parsed?.Blocks.FirstOrDefault(b => b.Name == rollShown)?.Parameters.LastOrDefault(p => p.Name == "scale")?.Value);
 
+    private bool drawInScale;   // how a person draws in this window, not a setting
+
     private void ShowLayers()
     {
         RollScale? scale = StudioBehaviour.Of("roll.scale") == "on" ? RollScaleNow() : null;
-        foreach ((PianoRollView view, _) in dressed) view.Scale = scale;
+        RollScale? only = drawInScale ? RollScaleNow() : null;
+        foreach ((PianoRollView view, _) in dressed) (view.Scale, view.DrawIn) = (scale, only);
         ShowGhosts();
     }
 
@@ -251,6 +308,13 @@ public sealed partial class SongDocument
         Check("Ghost notes of other clips", "roll.ghosts", KeyMap.ActiveProfile == KeyMap.ProfileFlStudio ? "Alt+V" : string.Empty);
         Check("Lighter rows for the scale", "roll.scale", string.Empty);
         RollScale? now = RollScaleNow();
+        MenuItem draw = new() { Header = "Draw only the tones of the scale", IsCheckable = true, IsChecked = drawInScale, IsEnabled = now is not null };
+        draw.Click += (_, _) =>
+        {
+            drawInScale = !drawInScale;
+            ShowLayers();
+        };
+        menu.Items.Add(draw);
         MenuItem scales = new() { Header = "Scale: " + (now?.Name ?? "none"), IsEnabled = rollShown is not null && rollFile is null && !editor.IsReadOnly };
         MenuItem none = new() { Header = "None", IsCheckable = true, IsChecked = now is null };
         none.Click += (_, _) => WriteScale(null);

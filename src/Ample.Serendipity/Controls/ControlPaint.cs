@@ -79,6 +79,12 @@ internal static class ControlPaint
     /// <param name="radius">The radius.</param>
     public static void Cap(DrawingContext dc, Point center, double radius)
     {
+        if (StudioMaterials.On)
+        {
+            StudioMaterials.RoundCap(dc, center, radius);
+            return;
+        }
+
         dc.DrawEllipse(Shadow, null, new Point(center.X, center.Y + 2), radius + 1, radius + 1);
         dc.DrawEllipse(Body, Rim, center, radius, radius);
         dc.DrawEllipse(Highlight, null, new Point(center.X, center.Y - (radius * 0.35)), radius * 0.62, radius * 0.42);
@@ -90,6 +96,12 @@ internal static class ControlPaint
     /// <param name="radius">The corner radius.</param>
     public static void Block(DrawingContext dc, Rect box, double radius)
     {
+        if (StudioMaterials.On)
+        {
+            StudioMaterials.Key(dc, box, null);
+            return;
+        }
+
         dc.DrawRoundedRectangle(Shadow, null, new Rect(box.X, box.Y + 2, box.Width, box.Height), radius, radius);
         dc.DrawRoundedRectangle(Body, Rim, box, radius, radius);
         dc.DrawRoundedRectangle(Highlight, null, new Rect(box.X + 2, box.Y + 1, Math.Max(0, box.Width - 4), box.Height * 0.4), radius * 0.7, radius * 0.7);

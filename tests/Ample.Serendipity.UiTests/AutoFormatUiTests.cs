@@ -5,7 +5,7 @@ using Xunit.Abstractions;
 
 namespace Ample.Serendipity.UiTests;
 
-/// <summary>"Auto format…" in the menu of the chosen blocks opens the chooser of kinds; the chosen kind writes the layout lines as one change.</summary>
+/// <summary>"Arrange…" in the menu of the chosen blocks opens the chooser of kinds; the chosen kind writes the layout lines as one change.</summary>
 public sealed class AutoFormatUiTests(ITestOutputHelper output)
 {
     private const string Song = "composition \"format\" { ample 1  tempo 120  master-seed 5 }\n\n"
@@ -31,7 +31,7 @@ public sealed class AutoFormatUiTests(ITestOutputHelper output)
             ?? throw new InvalidOperationException("no second card");
         card.Patterns.SelectionItem.Pattern.AddToSelection();
         other.Patterns.SelectionItem.Pattern.AddToSelection();
-        AutomationElement item = studio.RightClickInFront(card, "Auto format…", output.WriteLine);
+        AutomationElement item = studio.RightClickInFront(card, "Arrange…", output.WriteLine);
         item.AsMenuItem().Invoke();
         Window chooser = Retry.WhileNull(() => studio.Main.ModalWindows.FirstOrDefault(w => w.Title == "Auto format"), TimeSpan.FromSeconds(10), TimeSpan.FromMilliseconds(200)).Result
             ?? throw new TimeoutException("the chooser did not open");

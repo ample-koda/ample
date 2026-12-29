@@ -2,6 +2,7 @@
 // from bar 1 to the end of the range (voices, the reverb and the low cut carry their state, so the build's take from bar 1 is cut to the range), in a worker.
 // The exciter samples (ModalSamples.bin, 338 KB) come once per page from GET /api/modal/samples (twin-data.mjs: fixed route, size cap, SHA-256).
 // The audio inputs blow-in, strike-in and fm-in are read by the build only: such a block plays its built take, with the reason. @ample:modal-preview
+import { instrumentFloatOut } from './instrument-float.mjs';
 import { f } from './macro-stmlib.mjs';
 import { knobsOf, renderModal, gainFactor, toInt16, setSamples } from './modal-core.mjs';
 import { synthOneVoices } from './synth-one.mjs';
@@ -53,6 +54,8 @@ export function renderModalRange(job) {
   const played = voices.map((n) => ({ start: n.start, held: n.held, pitch: f(n.pitch + f(n.fine / 100)), velocity: n.velocity }));
   const { left, right } = renderModal(k, played, rate, BigInt.asUintN(64, BigInt(seed)), total, null);
   const gain = gainFactor(text('gain'));
+  // ample 3 (job.float): the floats of the take, nothing clipped or rounded (InstrumentFloat)
+  if (job.float === true) return { sampleRate: rate, channels: instrumentFloatOut(left.subarray(from, from + length), right.subarray(from, from + length), gain) };
   const cut = (channel) => Float32Array.from(toInt16(channel, gain).subarray(from, from + length), (v) => v / 32768);
   return { sampleRate: rate, channels: [cut(left), cut(right)] };
 }

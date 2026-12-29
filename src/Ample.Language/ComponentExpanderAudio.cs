@@ -13,9 +13,8 @@ public static partial class ComponentExpander
 
     private static string NodeBlock(string instance, AudioNode node) => Edits.Quote(instance + "__" + node.Id);
 
-    private static AudioPlan PlanAudio(
-        BlockNode b, ComponentDefinition def, SpecData spec, double tempo, List<ModuleDiagnostic> diagnostics,
-        IReadOnlyList<ComponentDefinition> visible, ObservationSink sink, IReadOnlyList<ConfigLayerInput> songLayers, ConfigLayerInput? session)
+    // the values an instance gives the properties of its component, without the quotes around a text
+    internal static Dictionary<string, string> ValuesOf(BlockNode b, ComponentDefinition def)
     {
         Dictionary<string, string> values = new(StringComparer.Ordinal);
         foreach (ComponentProperty p in def.Properties)
@@ -26,6 +25,14 @@ public static partial class ComponentExpander
             values[p.Name] = text;
         }
 
+        return values;
+    }
+
+    private static AudioPlan PlanAudio(
+        BlockNode b, ComponentDefinition def, SpecData spec, double tempo, List<ModuleDiagnostic> diagnostics,
+        IReadOnlyList<ComponentDefinition> visible, ObservationSink sink, IReadOnlyList<ConfigLayerInput> songLayers, ConfigLayerInput? session)
+    {
+        Dictionary<string, string> values = ValuesOf(b, def);
         AudioGraph graph = AudioGraphBuilder.Build(def, spec, values, tempo, visible);
         foreach (ComponentIssue issue in graph.Issues) diagnostics.Add(new ModuleDiagnostic(issue.Code, $"{b.Type} \"{b.Name}\": {issue.Message}", b.Line, b.Type, issue.Severity));
         int dropped = graph.SuppressedWarnings;
@@ -67,7 +74,10 @@ public static partial class ComponentExpander
             else outputs[output] = (string.Empty, source[3..]);   // an input that goes straight to an output: resolved with the connection of the instance
         }
 
-        return new AudioPlan(b.Name, b, graph, outputs, def.Inputs.Where(i => i.Type.TrimEnd('?') is "Audio" or "Notes").ToDictionary(i => i.Name, i => i.Name, StringComparer.Ordinal)) { Optional = [.. def.Inputs.Where(i => i.Optional).Select(i => i.Name)] };
+        // an input that is there twice has its error (AMP2201) from the check of the component
+        Dictionary<string, string> ports = def.Inputs.Where(i => i.Type.TrimEnd('?') is "Audio" or "Notes").DistinctBy(i => i.Name)
+            .ToDictionary(i => i.Name, i => i.Name, StringComparer.Ordinal);
+        return new AudioPlan(b.Name, b, graph, outputs, ports) { Optional = [.. def.Inputs.Where(i => i.Optional).Select(i => i.Name)] };
     }
 
     /// <summary>Resolves where a connection of an instance comes from: the block and the port of the one that feeds it, following an audio instance to the processor that gives that output.</summary>
@@ -146,16 +156,16 @@ public static partial class ComponentExpander
     }
 
     /// <summary>The connections that read an output of an audio instance: they now read the output of the processor that gives it.</summary>
-    private static Dictionary<int, string> AudioConsumers(AmpleDocument doc, Dictionary<string, AudioPlan> plans, Dictionary<int, string[]> replacement, List<ModuleDiagnostic> diagnostics)
+    private static List<(FromLine From, string Text)> AudioConsumers(AmpleDocument doc, Dictionary<string, AudioPlan> plans, Dictionary<int, string[]> replacement, List<ModuleDiagnostic> diagnostics)
     {
-        Dictionary<int, string> result = [];
+        List<(FromLine From, string Text)> result = [];
         if (plans.Count == 0) return result;
         foreach (BlockNode block in doc.Blocks.Where(x => !replacement.ContainsKey(x.Line)))
         {
             foreach (FromLine f in block.Froms.Where(f => !f.Disabled && plans.ContainsKey(f.Block)))
             {
                 (string Block, string Port)? source = Source(f, plans, block);
-                if (source is { } s) result[f.Line] = $"from {s.Block}.{s.Port} -> {f.RawInput}";
+                if (source is { } s) result.Add((f, $"from {s.Block}.{s.Port} -> {f.RawInput}"));
                 else diagnostics.Add(new ModuleDiagnostic("AMP2231", $"\"{f.Block}\" has no Audio output \"{f.Output}\".", f.Line, block.Type));
             }
         }

@@ -31,11 +31,12 @@ internal abstract class SequenceSource
 }
 
 /// <summary>A built-in tone note of a sequencer channel (<c>PlayTone</c>): a wave with a short attack and a release, its phase starting at the note's first step.</summary>
-internal sealed class SequenceToneHit(string wave, int midi, int velocity, int start, int length, int rate) : ToneHit(start, length + Math.Max(1, rate * 50 / 1000), midi)
+internal sealed class SequenceToneHit(string wave, int midi, int velocity, int start, int length, int rate, long level)
+    : ToneHit(start, length + Math.Max(1, rate * 50 / 1000), midi)
 {
     private readonly uint increment = FixedAudio.Increment(midi, rate);
     private readonly int attack = Math.Max(1, rate * 4 / 1000), release = Math.Max(1, rate * 50 / 1000);
-    private readonly long amp = Math.Clamp(velocity, 1, 127) * 90L;
+    private readonly long amp = Math.Clamp(velocity, 1, 127) * level;
     private uint phase;
 
     private int Shape() => wave switch { "saw" => FixedAudio.Saw(phase), "triangle" => FixedAudio.Triangle(phase), _ => FixedAudio.Square(phase) };

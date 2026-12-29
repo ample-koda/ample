@@ -218,7 +218,8 @@ internal static class ServeCommands
         Option<string> workerWork = new("--work") { Description = "The private folder of this build.", Required = true };
         Command worker = new("lite-worker", "Builds one Remix request that arrives on the standard input (started by the server, not by people).") { workerRoot, workerWork };
         worker.Hidden = true;
-        worker.SetAction(async (p, t) => await Ample.Server.Lite.LiteWorker.RunAsync(Console.OpenStandardInput(), Console.OpenStandardOutput(), p.GetValue(workerRoot)!, p.GetValue(workerWork)!, t));
+        worker.SetAction(async (p, t) => await Ample.Server.Lite.LiteWorker.RunAsync(
+            Console.OpenStandardInput(), Console.OpenStandardOutput(), p.GetValue(workerRoot)!, p.GetValue(workerWork)!, t, stopAtEnd: true));
         return [serve, auth, worker];
     }
 

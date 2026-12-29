@@ -2,7 +2,7 @@
 // "bar:beat:length:pitch:velocity ..."). Pure text work with offsets, so the page can replace just that value and nothing else in the file.
 
 import { ClipBars } from '../lib/clip-bars.mjs';
-import { barBeats, setBarBeatsFromText } from '../lib/meter.mjs';
+import { barBeats, compositionFact, setBarBeatsFromText } from '../lib/meter.mjs';
 import { SongPlaces } from '../lib/song-places.mjs';
 import { readSongTimeline } from '../lib/song-timeline.mjs';
 import { collapse, rewrite } from '../lib/note-lines.mjs';
@@ -31,6 +31,7 @@ export function findClips(text) {
     let depth = 1;
     for (let j = i + 1; j < lines.length && depth > 0; j++) {
       const body = lines[j].replace(/\r$/, '');
+      if (HEADER.test(body)) break;   // a clip holds no clip: this one is not closed. Without the stop every open clip reads to the end of the song (finding 208)
       const opens = /\{\s*$/.test(body);   // counted after the notes line is read: `notes {` is a line of the clip itself
       if (opens && !(depth === 1 && NOTES.test(body))) depth++;
       if (/^\s*\}\s*$/.test(body)) { depth--; continue; }
@@ -123,8 +124,7 @@ export function composedNotes(clips, clip) {
 
 /** The tempo of the song (the project line), 120 when there is none. */
 export function tempoOf(text) {
-  const match = /^\s*(?:project|composition)\s+(?:"[^"]*"|\S+)\s*\{[^}]*\btempo\s+(\d+(?:\.\d+)?)/m.exec(text);
-  return match ? Number(match[1]) : 120;
+  return Number(compositionFact(text, /\btempo\s+(\d+(?:\.\d+)?)/g) ?? 120);
 }
 
 /** The text with the value of one clip's notes line replaced; the rest of the file stays as it is. */

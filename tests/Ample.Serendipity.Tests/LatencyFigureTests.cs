@@ -17,7 +17,7 @@ public sealed class LatencyFigureTests
     public void Before_the_device_gave_a_figure_the_total_says_that_it_is_missing() => Assert.Equal(
         [
             ("Buffer", "3.0 ms", "set"), ("Effects on the keys", "5.0 ms", "estimated"), ("Output", "-", "not measured"),
-            ("Total", "about 8 ms", "estimated, without the output"),
+            ("Total", "over 8 ms", "estimated, without the output"),
         ],
         Rows(Figures(0)));
 
@@ -27,11 +27,21 @@ public sealed class LatencyFigureTests
         Rows(Figures(7.5)));
 
     [Theory]
-    [InlineData(5, 10, "given by the device (asked: 5 ms)")]
-    [InlineData(0, 3, "given by the device (asked: the smallest)")]
-    [InlineData(10, 10, "set")]
-    public void What_was_asked_and_what_the_device_gave_are_told_apart(double asked, double given, string how) =>
-        Assert.Equal(how, LatencyFigure.Of(new OutputLatencyReport(OutputShare.Shared, asked, given, 6, 0, 0, 0), null, null)[0].How);
+    [InlineData(5, 10, "given by the device (asked: 5 ms)", "given")]
+    [InlineData(0, 3, "given by the device (asked: the smallest)", "given")]
+    [InlineData(10, 10, "set", "set")]
+    public void What_was_asked_and_what_the_device_gave_are_told_apart(double asked, double given, string how, string word)
+    {
+        LatencyFigure buffer = LatencyFigure.Of(new OutputLatencyReport(OutputShare.Shared, asked, given, 6, 0, 0, 0), null, null)[0];
+        Assert.Equal((how, word), (buffer.How, buffer.Word));
+    }
+
+    [Fact]
+    public void One_word_says_how_a_number_is_known_and_no_number_has_none()
+    {
+        Assert.Equal(["set", "estimated", "measured", "estimated"], Figures(7.5).Select(f => f.Word));
+        Assert.All(LatencyFigure.Of(null, null, null), f => Assert.Equal(string.Empty, f.Word));
+    }
 
     [Fact]
     public void The_pads_have_their_own_effects_and_total() =>
@@ -41,6 +51,8 @@ public sealed class LatencyFigureTests
     public void Nothing_is_claimed_while_nothing_is_played_live() =>
         Assert.All(LatencyFigure.Of(null, null, null), f => Assert.Equal(("-", true), (f.Value, f.How is "not measured" or "not known yet")));
 
+    private static readonly Ample.Plugins.Standard.PluginLiveCount[] Plugins = [new("the-lead-of-somebody", 3, 1, 0, 0), new("bass", 4, 0, 64, 0)];
+
     [Fact]
     public void The_line_for_the_metrics_has_no_names_and_leaves_out_what_is_not_known()
     {
@@ -48,7 +60,7 @@ public sealed class LatencyFigureTests
         LoopbackNote note = new() { RoundTripMs = 21.4, SpreadMs = 0.3, DeviceId = device, Mode = "small", BufferMs = 3 };
         OutputLatencyReport report = new(OutputShare.Shared, 0, 3, 6, 0, 2, 1);
         JsonElement Line(string mode) =>
-            JsonDocument.Parse(AudioMetrics.Line(report, Figures(0), note, mode, device, 48000, DateTimeOffset.UnixEpoch)).RootElement;
+            JsonDocument.Parse(AudioMetrics.Line(report, Figures(0), note, mode, device, 48000, DateTimeOffset.UnixEpoch, Plugins)).RootElement;
         JsonElement line = Line("small");
         Assert.DoesNotContain("somebody", line.GetRawText(), StringComparison.Ordinal);
         Assert.Equal(8, line.GetProperty("device").GetString()!.Length);
@@ -57,6 +69,8 @@ public sealed class LatencyFigureTests
             values.GetProperty("round_trip_ms").GetDouble(), values.GetProperty("dropouts").GetInt32()));
         Assert.Equal(("set", "estimated", "measured"), (kinds.GetProperty("buffer_ms").GetString(), kinds.GetProperty("effects_keys_ms").GetString(),
             kinds.GetProperty("round_trip_ms").GetString()));
+        Assert.Equal((2, 7, 1, 64), (values.GetProperty("plugin_blocks").GetInt32(), values.GetProperty("plugin_underruns").GetInt32(),
+            values.GetProperty("plugin_restarts").GetInt32(), values.GetProperty("plugin_missed_frames").GetInt32()));
         Assert.False(values.TryGetProperty("output_ms", out _));
         Assert.False(values.TryGetProperty("total_keys_ms", out _));   // a part is missing: no total for a comparison
         Assert.False(Line("exclusive").GetProperty("values").TryGetProperty("round_trip_ms", out _));   // measured in another mode

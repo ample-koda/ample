@@ -26,6 +26,26 @@ public sealed class ClipPlacementTests
 
     private static string Song(string header, IEnumerable<string> body) => Head + $"midi-clip clip {header} {{\n  {string.Join("\n  ", body)}\n}}\n";
 
+    [Fact]
+    public void Only_the_clips_of_a_sound_file_that_begins_again_may_overlap_and_no_three_at_once()
+    {
+        using JsonDocument read = JsonDocument.Parse(File.ReadAllText(Path.Combine(RepoRoot.Folder, "spec-tests", "clip-placements", "in-turn.json")));
+        foreach (JsonElement one in read.RootElement.GetProperty("cases").EnumerateArray())
+        {
+            string name = one.GetProperty("name").GetString()!;
+            int[][] clips = [.. one.GetProperty("clips").EnumerateArray().Select(c => c.EnumerateArray().Select(n => n.GetInt32()).ToArray())];
+            bool follow = one.GetProperty("follow").GetBoolean(), overlap = clips.OrderBy(c => c[0]).Zip(clips.OrderBy(c => c[0]).Skip(1)).Any(p => p.Second[0] < p.First[0] + p.First[1]);
+            Assert.True(follow == ClipPlaces.InTurn(clips.Select(c => ((double)c[0], (double)c[0] + c[1]))), name);
+            string header = "at " + string.Join(", ", clips.Select(c => $"{c[0]} for {c[1]}"));
+            foreach (string word in new[] { "restart", "continue" })
+            {
+                AmpleDocument doc = Parser.Parse(Head + $"import-audio clip {header} {{\n  file a.wav\n  placements {word}\n}}\n", EngineRig.Spec);
+                Assert.True((overlap && !(follow && word == "restart")) == doc.Diagnostics.Any(d => d.Code == "L004"), $"{name}, {word}");
+                Assert.Equal(overlap && word == "restart", ClipPlaces.HasFade(doc.Blocks[0]));
+            }
+        }
+    }
+
     // the notes as the renderer writes them, in the clip's own time
     private static async Task<List<(int Bar, string Text, bool Tie)>> Rendered(string song)
     {

@@ -7,19 +7,19 @@ summary: Keep the sound between blocks in 32-bit float, and choose 16 bit where 
 
 A take is the sound a block has built. Until ample 2, every take was 16 bit: a value is rounded to one of 65536 steps and a sound above full scale is cut. A float take has no steps and no cut between blocks, so a chain can go over 0 dBFS and come back down.
 
-## In ample 3
+## From ample 3 on
 
 ```
 composition "song" { ample 3  tempo 120  master-seed 7 }
 ```
 
-A song of `ample 3` with no `takes` line has float takes for every block that has a float path: `mixer`, `bus`, `volume` and a `synth` with sections, and more blocks as they get a float path. The mixer and the bus add in float, without the soft knee of the 16-bit version. The master rounds the float mix to 16 bits once, with dither.
+A song of `ample 3` with no `takes` line has float takes for every block that has a float path: `mixer`, `bus`, `volume` and a `synth` with sections, and most other blocks that make or change sound. In `ample 4` such a block is float also after a 16-bit input. The mixer and the bus add in float, without the soft knee of the 16-bit version. The master rounds the float mix to 16 bits once, with dither.
 
 ## Choose
 
 | Line | Takes |
 |---|---|
-| none, in ample 3 | float where a block has a float path |
+| none, in ample 3 or later | float where a block has a float path |
 | `takes float` | float, written out (needs `ample 2` or later, else AMP1143) |
 | `takes 16` | 16 bit, in any version |
 | `takes float ample-legacy-v0.2.2` | the four blocks of ample 2 in float, nothing more |

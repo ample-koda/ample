@@ -1,4 +1,4 @@
-composition "Welcome to AMPLE" { ample 3  takes 16  tempo 175  master-seed 175175 }
+composition "Welcome to AMPLE" { ample 4  takes 16  tempo 175  master-seed 175175 }
 
 # WELCOME TO AMPLE: the demo song every project starts with. 60 bars at 175 BPM (about 1:22).
 # Play it, change it, break it: this file can be edited as much as you like. For now it cannot be deleted (a project always has a song to open).
@@ -165,6 +165,7 @@ duck pump {
 
 # The lead gets an echo (three sixteenths at 175 BPM is about 257 ms) and a little room.
 delay echo {
+  ring-out ample-legacy-v0.3.2
   time 257 ms
   feedback 30 %
   mix 22 %
@@ -172,6 +173,7 @@ delay echo {
 }
 
 reverb room {
+  ring-out ample-legacy-v0.3.2
   size 45 %
   decay 50 %
   mix 14 %

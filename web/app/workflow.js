@@ -36,10 +36,8 @@ export const workflow = () => workflowFor({ person: read(PERSON), project, proje
 export const ownBehaviours = () => ({ ...own() });
 /** The value of a behaviour now, see BEHAVIOURS in web/lib/workflow.mjs. */
 export const behaviour = (key) => valueOf(key, workflow(), own());
-// what a take does is chosen in the keyboard too: no workflow changes it
-const kept = () => { const { 'take.connect': connect } = own(); return connect ? { 'take.connect': connect } : null; };
-/** Chooses a workflow. The values a person set themselves go, so that they get the workflow as it is; pass keepOwn to keep them. */
-export function chooseWorkflow(id, { keepOwn = false } = {}) { write(PERSON, knownWorkflow(id)); carry(knownWorkflow(id)); if (!keepOwn) write(OWN, kept()); tell(); }
+/** Chooses a workflow. The values a person set themselves stay; setBehaviour(key, null) gives one back to the workflow. */
+export function chooseWorkflow(id) { write(PERSON, knownWorkflow(id)); carry(knownWorkflow(id)); tell(); }
 /** Sets one behaviour; null gives the value of the workflow back. */
 export function setBehaviour(key, value) {
   if (value !== null && !BEHAVIOURS[key]?.values.includes(value)) throw new RangeError(`${value} is no value of ${key}.`);

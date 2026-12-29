@@ -111,6 +111,8 @@ internal static class PortsFakes
         public void Pressure(int channel, int pitch, int value) => Heard.Add($"pressure {channel} {pitch} {value}");
 
         public void AllNotesOff() => Heard.Add("all off");
+
+        public void AllSoundOff() => Heard.Add("all sound off");
     }
 
     internal sealed class HeardTake : ILiveTake

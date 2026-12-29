@@ -37,10 +37,26 @@ public static class Sf2Subset
         }
     }
 
+    // A record says where its part of the next table starts, and the record after it where it ends. Numbers that go up and down would let every other record name the whole table,
+    // and all of that is copied (issue 3275). The reader of a SoundFont refuses them too.
+    private static void Ascending(byte[] table, int size, int at)
+    {
+        for (int i = size; i + size <= table.Length; i += size)
+        {
+            if (U16(table, i + at) < U16(table, i - size + at)) throw new AmpleException("AMP5311", "The tables of the SoundFont do not go up: the file is damaged.");
+        }
+    }
+
     private static Result WriteKept(string sourcePath, IReadOnlyCollection<(int Bank, int Program)> wanted, string outputPath, string provenance)
     {
         byte[] file = File.ReadAllBytes(sourcePath);
         Raw raw = ReadRaw(file);
+        Ascending(raw.Phdr, PhdrSize, 24);
+        Ascending(raw.Pbag, BagSize, 0);
+        Ascending(raw.Pbag, BagSize, 2);
+        Ascending(raw.Inst, InstSize, 20);
+        Ascending(raw.Ibag, BagSize, 0);
+        Ascending(raw.Ibag, BagSize, 2);
         int presetCount = raw.Phdr.Length / PhdrSize - 1;
         List<int> keptPresets = [];
         foreach ((int bank, int program) in wanted.OrderBy(x => x.Bank).ThenBy(x => x.Program))

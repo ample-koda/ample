@@ -93,9 +93,11 @@ public sealed partial class OplVoice
     }
 
     /// <summary>Whether an operator is heard itself, and not only through another one.</summary>
-    private bool Heard(int op)
+    private bool Heard(int op) => Heard(bytes, four, op);
+
+    private static bool Heard(ReadOnlySpan<byte> bytes, bool four, int op)
     {
-        bool one = (bytes[10] & 1) != 0, two = (bytes[22] & 1) != 0;
+        bool one = (bytes[10] & 1) != 0, two = four && (bytes[22] & 1) != 0;
         if (!four) return op == 1 || one;
         return op switch
         {
@@ -104,6 +106,21 @@ public sealed partial class OplVoice
             2 => one && two,
             _ => true,
         };
+    }
+
+    /// <summary>A sound that is softer by itself: the volume goes into the levels of the operators that are heard, as the voice does it for a note.</summary>
+    /// <param name="patch">The sound.</param>
+    /// <param name="volume">0 to 63; 63 is the sound as it is.</param>
+    internal static OplPatch AtVolume(OplPatch patch, int volume)
+    {
+        byte[] made = [.. patch.Bytes];
+        for (int op = 0; op < (patch.FourOperators ? 4 : 2); op++)
+        {
+            int at = (op < 2 ? 0 : 12) + 2 + op % 2;
+            if (Heard(made, patch.FourOperators, op)) made[at] = LevelFor(volume, made[at]);
+        }
+
+        return patch with { Bytes = [.. made] };
     }
 
     private void WriteLevels()

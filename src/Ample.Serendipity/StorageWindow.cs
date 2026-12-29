@@ -176,7 +176,7 @@ public static class StorageReport
 }
 
 /// <summary>
-/// M5: Tools &gt; Project storage: what the takebank uses, a table per block, what a clean-up would free (the dry run), and Clean up now with progress and Stop (the
+/// M5: Project &gt; Project storage: what the takebank uses, a table per block, what a clean-up would free (the dry run), and Clean up now with progress and Stop (the
 /// takes are made again by the next build); Compress (lossless, the dry run says how many plain takes) and Move take data to another folder or back.
 /// </summary>
 public sealed class StorageWindow : Window

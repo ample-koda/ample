@@ -7,6 +7,7 @@ import { floatAll } from './float-all.mjs';
 import { hundredths } from './drum-kit-play.mjs';
 import { gainFromCentiDb, phaseIncrement } from './fixed-math.mjs';
 import { bendNotes } from './pitch-bend.mjs';
+import { saysOldReading } from './sound-words.mjs';
 
 const MAX_NOTES = 20000;
 const MAX_FRAMES = 16 * 1024 * 1024;
@@ -19,6 +20,16 @@ const toneFrames = (note, firstBar, samplesPerBar, rate, barMicro) => ({
 function barMicroOf(quarters) {
   if (!(quarters > 0 && quarters <= 32)) throw new Error('The sequencer needs the quarters of a bar (sequencerBarBeats).');
   return Math.round(quarters * 1_000_000);
+}
+/**
+ * The same on the clock of a song with later tempos or meters (SeqClock.Note): the bar of a note is the bar of the song it plays in, a note past the line of a shorter bar is
+ * not played (null), and the end of a note is the frame of its end place, held to the end of the block. `clock` runs from the first bar of the block.
+ */
+function toneOnClock(note, firstBar, rate, clock, frames) {
+  const bar = note.bar - firstBar + 1;
+  if (note.beatMicro >= Math.round(clock.beatsInBar(bar) * 1_000_000)) return null;
+  const start = clock.frameOf(bar, note.beatMicro);
+  return { start, length: Math.max(Math.trunc(rate / 100), Math.min(frames, clock.frameOf(bar, note.beatMicro + note.lengthMicro)) - start) };
 }
 const toneRelease = (rate) => Math.max(1, Math.trunc(rate * 50 / 1000));
 
@@ -102,13 +113,16 @@ export function sequencerWorkingSetBytes(frames, laneCount) {
  * every channel is a 16-bit mono buffer of integer waves, panned and scaled by its vol in Q15, summed, then scaled by the block gain and clipped to 16 bits.
  * Outputs are { mix, lane1.. }, each { sampleRate, channels } with the 16-bit values / 32768.
  */
-export async function renderSequenceChannels(plan, params, sampleRate, firstBar, bars, samplesPerBar, signal, M = null) {
-  const frames = bars * samplesPerBar;
+export async function renderSequenceChannels(plan, params, sampleRate, firstBar, bars, samplesPerBar, signal, M = null, clock = null) {
+  // clock: a song with later tempos or meters; the block is `bars` bars of that clock and its samplesPerBar is not used (curves are in bars and stay with the build)
+  const frames = clock ? clock.frames(1, bars) : bars * samplesPerBar;
   if (!(plan.barMicro > 0)) throw new Error('The plan of the sequencer has no bar length.');
   if (frames > MAX_FRAMES || sequencerWorkingSetBytes(frames, plan.lanes.length) > 128 * 1024 * 1024) throw new Error('The local sequencer preview exceeds its memory budget.');
   // a curve on the gain: the channels play at the default gain and the curve scales every output (GainCurve.cs); a flat curve is its value
+  if (clock && String(params.gain ?? '').includes('(')) throw new Error('A curve on the gain of a sequencer is not made on the clock of the song.');
   const gainPlan = gainCurvePlan('sequencer', params, { samplesPerBar, rate: sampleRate, firstBar, length: frames });
   params = gainPlan.params;
+  const step = saysOldReading('tone-level', params) ? 90 : 45;   // ToneLevel: what one step of velocity adds
   const float = floatAll();   // ample 3: the sums are doubles, no integer step and no clip (Sequencer.cs, floating)
   const Sum = float ? Float64Array : Int32Array;
   const outputs = new Map([['mix', [new Sum(frames), new Sum(frames)]]]);
@@ -117,17 +131,22 @@ export async function renderSequenceChannels(plan, params, sampleRate, firstBar,
     signal.throwIfAborted();
     if (!notes.length) continue;
     const wave = channel.settings.wave || (channel.type === 'bass' ? 'saw' : channel.type === 'piano' ? 'triangle' : 'square');
-    let mono = new Int16Array(frames);
+    // a bent note keeps the 16-bit tone (the bend works on 16 bits); the float tone of the build is a double sum (Sequencer.PlayTone with Wide); it was the 16-bit
+    // tone of the twin here until 2026-12-23
+    const wide = float && !plan.channels.some((c) => c.notes.some((n) => n.bend));
+    let mono = wide ? new Float64Array(frames) : new Int16Array(frames);
     const bends = [];
     for (const note of notes) {
       // a note planned before the range (sequencePlanFirst) starts before 0: playTone runs its phase from the note start and writes only the range
-      const { start, length } = toneFrames(note, firstBar, samplesPerBar, sampleRate, plan.barMicro);
-      playTone(mono, wave, Math.max(0, Math.min(127, note.pitch)), note.velocity, start, length, sampleRate);
+      const place = clock ? toneOnClock(note, firstBar, sampleRate, clock, frames) : toneFrames(note, firstBar, samplesPerBar, sampleRate, plan.barMicro);
+      if (!place) continue;
+      const { start, length } = place;
+      playTone(mono, wave, Math.max(0, Math.min(127, note.pitch)), note.velocity, start, length, sampleRate, wide, step);
       if (note.bend) bends.push({ start, length, bend: note.bend });
       await pause();
     }
     // M: the maths of the block (its math line, else its song version), needed only when a note bends
-    mono = bendNotes(mono, sampleRate, bends, M);
+    if (!wide) mono = bendNotes(mono, sampleRate, bends, M);
     const gain = gainFromCentiDb(Math.max(-6000, Math.min(1200, hundredths(channel.settings.vol, 0))));
     const pan = Math.max(-3200, Math.min(3200, hundredths(channel.settings.pan, 0)));
     const left = Math.floor(gain * panGain(PAN_TABLE.left, pan) / 32768), right = Math.floor(gain * panGain(PAN_TABLE.right, pan) / 32768);
@@ -185,9 +204,9 @@ export function panGain(table, centiPan) {
 export { PAN_TABLE };
 
 /** Sequencer.PlayTone: a built-in wave with a 4 ms attack and a 50 ms release, added into the 16-bit buffer with clipping. */
-function playTone(buf, wave, midi, velocity, start, length, rate) {
+function playTone(buf, wave, midi, velocity, start, length, rate, wide, step) {
   const inc = phaseIncrement(midi, rate), attack = Math.max(1, Math.trunc(rate * 4 / 1000)), release = toneRelease(rate), total = length + release;
-  const amp = Math.max(1, Math.min(127, velocity)) * 90;
+  const amp = Math.max(1, Math.min(127, velocity)) * step;
   let phase = 0;
   for (let i = 0; i < total && start + i < buf.length; i++) {
     phase = (phase + inc) % 4294967296;
@@ -195,6 +214,8 @@ function playTone(buf, wave, midi, velocity, start, length, rate) {
     const x = Math.floor(phase / 65536);
     const shape = wave === 'saw' ? x - 32768 : wave === 'triangle' ? (x < 32768 ? x * 2 - 32768 : (65535 - x) * 2 - 32768) : phase < 0x80000000 ? 20000 : -20000;
     const env = i < attack ? Math.trunc(i * 32768 / attack) : i < length ? 32768 : Math.trunc((total - i) * 32768 / release);
-    buf[start + i] = clip16(buf[start + i] + Math.trunc(Math.floor(shape * amp / 32768) * env / 32768) * 4);
+    // wide (ample 3, on the clock of a song with later tempos): the sum is a double, no integer step and no clip (Sequencer.PlayTone with Wide)
+    if (wide) buf[start + i] += shape * amp / 32768 * env / 32768 * 4;
+    else buf[start + i] = clip16(buf[start + i] + Math.trunc(Math.floor(shape * amp / 32768) * env / 32768) * 4);
   }
 }

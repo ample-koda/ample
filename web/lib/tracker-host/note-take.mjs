@@ -5,6 +5,7 @@ import { curveAt, formatCurve, MAX_MICRO, MAX_POINTS, MAX_TEXT, parseCurve } fro
 import { tieContinues } from '../note-frames.mjs';
 import { emptyCell, trackerCell, TrackerEffect, trackerNoteIsNote, VolumeCommand } from '../tracker/model/cell.mjs';
 import { TrackerFormat } from '../tracker/model/enums.mjs';
+import { notesReach } from './tempo-map.mjs';
 
 /** The most ticks in a quarter note that every reader of notes takes, and the ticks where an exact count would be more. */
 export const MOST_PPQ = 1_000_000;
@@ -44,10 +45,15 @@ function joined(events) {
   return notes;
 }
 
-/** The notes a block plays, in its own time. events: { frame, frames, channel, instrument, pitch, cents, velocity, pan, tied }; places: trackerPlaces of run.mjs. */
+/**
+ * The notes a block plays, in its own time. events: { frame, frames, channel, instrument, pitch, cents, velocity, pan, tied }, or what gives those of a placement;
+ * places: trackerPlaces of run.mjs.
+ */
 export function notesOf(events, places) {
-  const whole = joined(events), placed = [];
-  for (const { start, end } of places.parts) {
+  const placed = [];
+  let whole = typeof events === 'function' ? [] : joined(events);
+  for (const [part, { start, end }] of places.parts.entries()) {
+    if (typeof events === 'function') whole = joined(events(part));
     const origin = places.restart ? start : 0;
     for (const note of whole) {
       const from = note.frame + origin;
@@ -72,10 +78,11 @@ function thin(points) {
   }
 }
 
-function curveOf(note, grid) {
+function curveOf(note, grid, song) {
   const points = [], bar = grid.samplesPerBar * grid.over;
   for (const [at, cents] of note.pitches) {
-    const place = Math.min(scaled(at, BigInt(grid.quarters) * MICRO, bar), MAX_MICRO), value = clamp(cents, -2400, 2400);
+    const micro = song ? evenRound((song.quartersAt(note.frame + at) - song.quartersAt(note.frame)) * 1e6) : scaled(at, BigInt(grid.quarters) * MICRO, bar);
+    const place = Math.min(micro, MAX_MICRO), value = clamp(cents, -2400, 2400);
     if (points.length && points[points.length - 1][0] === place) points[points.length - 1] = [place, value];
     else points.push([place, value]);
   }
@@ -88,10 +95,18 @@ const beatsOf = (ticks, ppq) => scaled(ticks, MICRO, ppq) / 1_000_000;
 
 /** The take of a notes output, as the object a midi-clip take holds: { ppq, notes }. midiChannel gives 1 to 16 for an instrument. */
 export function encodeNotes(notes, clock, midiChannel) {
-  const grid = noteGrid(clock.samplesPerBar, clock.beatsPerBar), pieces = [], bar = grid.samplesPerBar;
+  // in a song with later tempos or meters a tick is a millionth of a quarter note on its clock: every frame has its own
+  const { song = null } = clock, grid = song ? { ppq: 1_000_000 } : noteGrid(clock.samplesPerBar, clock.beatsPerBar), pieces = [], bar = grid.samplesPerBar;
   for (const note of notes) {
     const end = note.frame + note.frames;
     for (let from = note.frame; from < end;) {
+      if (song) {
+        const { bar: at, microbeats: tick } = song.placeOf(from), next = song.barStart(at + 1), to = Math.min(end, next);
+        const last = to === next ? evenRound(song.beatsInBar(at) * 1e6) : song.placeOf(to).microbeats;
+        pieces.push({ bar: at, tick, ticks: Math.max(1, last - tick), tie: from !== note.frame, note });
+        from = to;
+        continue;
+      }
       const n = Math.trunc(from / bar), to = Math.min(end, (n + 1) * bar), tick = grid.tick(from - n * bar), last = grid.tick(to - n * bar);
       pieces.push({ bar: n + 1, tick, ticks: Math.max(1, last - tick), tie: from !== note.frame, note });
       from = to;
@@ -109,7 +124,7 @@ export function encodeNotes(notes, clock, midiChannel) {
       if (tie) out.tie = true;
       if (e.pan !== 0) out.pan = e.pan;
       if (e.cents !== 0) out.fine = e.cents;
-      const curve = !tie && note.pitches.length > 1 ? curveOf(note, grid) : null;
+      const curve = !tie && note.pitches.length > 1 ? curveOf(note, grid, song) : null;
       if (curve) out.curves = { pitch: curve };
       return out;
     }),
@@ -182,10 +197,11 @@ export function decodeNotes(take, settings, places, clock, format, warnings) {
   // bends: a bend and the release of its note; one that is cut short bends no further
   const { notes, other } = read(take, clock), played = [], bends = [], perBeat = clock.samplesPerBar / clock.beatsPerBar;
   const busyUntil = new Array(OUTSIDE_CHANNELS + 1).fill(0), since = new Array(OUTSIDE_CHANNELS + 1).fill(0), last = new Array(OUTSIDE_CHANNELS + 1).fill(0);
+  const reach = places.restart ? notesReach(clock.song, places) : 0;
   let cut = 0, outside = 0, straight = 0;
   for (const given of notes) {
     const { start, end, pitch, velocity, channel, pan, fine, curves } = given;
-    if (!(places.restart ? start < places.longest : places.parts.some((p) => start >= p.start && start < p.end))) continue;
+    if (!(places.restart ? start < reach : places.parts.some((p) => start >= p.start && start < p.end))) continue;
     const note = pitch + 1;
     if (!trackerNoteIsNote(note)) { outside++; continue; }
     let free = 0;

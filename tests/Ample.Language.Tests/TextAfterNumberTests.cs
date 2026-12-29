@@ -140,4 +140,47 @@ public sealed class TextAfterNumberTests
         Diagnostic d = Assert.Single(Check(text), x => x.Code == "AMP2021");
         Assert.Contains("  depth 30\n", Apply(text, d.Fix!), StringComparison.Ordinal);
     }
+
+    // the cutoff of a drum voice is a number or a start and an end, as the renderer reads it (#3294): both ends follow the rules of a number
+    private static string Sweep(int version, string cutoff) =>
+        Song(version, "drum-voice d at 1 for 1 {\n  pattern \"snare:x...\"\n  voice snare { preset 808-snare  cutoff " + cutoff + " }\n}\n");
+
+    [Theory]
+    [InlineData("2200Hz..190Hz")]
+    [InlineData("2200Hz .. 190Hz")]
+    [InlineData("2.2kHz..190")]
+    [InlineData("2200..190 Hz")]
+    [InlineData("\"2200Hz..190Hz\"")]
+    [InlineData("2200 Hz")]
+    public void The_cutoff_of_a_drum_voice_may_be_a_start_and_an_end(string cutoff)
+    {
+        Assert.DoesNotContain(Check(Sweep(1, cutoff)), d => d.Code is "AMP2115" or "AMP2099" or "AMP2114" or "AMP2113");
+        Assert.DoesNotContain(Check(Sweep(AmpleVersions.Current, cutoff)), d => d.Severity == Severity.Error);
+    }
+
+    [Theory]
+    [InlineData("2200Hz..", "AMP2114")]
+    [InlineData("2200Hz..190Hz..50Hz", "AMP2114")]
+    [InlineData("2200Hz..abc", "AMP2114")]
+    [InlineData("2200Hz..190Hz more", "AMP2114")]
+    [InlineData("2200Hz..190ms", "AMP2113")]
+    [InlineData("2200ms..190Hz", "AMP2113")]
+    public void A_range_the_renderer_refuses_is_refused_by_the_check(string cutoff, string code) =>
+        Assert.Contains(Check(Sweep(AmpleVersions.Current, cutoff)), d => d.Code == code && d.Severity == Severity.Error);
+
+    [Fact]
+    public void Another_number_of_a_section_takes_no_range() =>
+        Assert.Contains(Check(Song(AmpleVersions.Current, Voice.Replace("decay 300 Hz  tone 40 % more", "decay 300..100", StringComparison.Ordinal))), d => d.Code == "AMP2114");
+    [Fact]
+    public void The_fix_of_the_end_of_a_range_leaves_the_start()
+    {
+        string text = Sweep(AmpleVersions.Current, "190Hz..190ms");
+        Diagnostic wrong = Assert.Single(Check(text), d => d.Code == "AMP2113");
+        Assert.Contains("cutoff 190Hz..190 }", Apply(text, wrong.Fix!), StringComparison.Ordinal);
+    }
+
+    // the build reads the same range: the migration of an ample 1 song keeps it as written
+    [Fact]
+    public void The_migration_keeps_a_range() =>
+        Assert.Contains("cutoff 2200Hz..190Hz", AmpleMigration.Plan(Sweep(1, "2200Hz..190Hz"), Corpus.Spec).Text, StringComparison.Ordinal);
 }

@@ -9,6 +9,14 @@ internal static class UiTurn
     internal static readonly TimeSpan Longest = TimeSpan.FromMilliseconds(250);
 
     /// <summary>
+    /// A timer for what is written, saved or checked when the hand rests. A timer without a priority has that of <see cref="DispatcherPriority.Background"/>, and a
+    /// screen that moves all the time leaves no turn for it: the change is then seen but not in the song. This one has the priority of input.
+    /// </summary>
+    /// <param name="rest">How long the hand rests first.</param>
+    /// <returns>The timer of the calling thread, not started.</returns>
+    internal static DispatcherTimer Rest(TimeSpan rest) => new(DispatcherPriority.Input) { Interval = rest };
+
+    /// <summary>
     /// Waits for a quiet moment (<see cref="DispatcherPriority.Background"/>). On a slow machine, or while something on the screen moves all the time, the frames
     /// can take every moment there is: after <see cref="Longest"/> the wait gets the priority of ordinary work, so what waits for it does end.
     /// </summary>

@@ -137,17 +137,48 @@ public sealed class RemoteClient : System.IDisposable
         return body;
     }
 
+    /// <summary>The most bytes <see cref="GetBytesAsync(string, System.Threading.CancellationToken)"/> takes when the caller names no limit.</summary>
+    public const long DefaultMaxBytes = 512L * 1024 * 1024;
+
     /// <summary>GET a path and give the body as bytes (a file); a non-success status throws with the server's answer.</summary>
-    public async System.Threading.Tasks.Task<byte[]> GetBytesAsync(string path, System.Threading.CancellationToken cancellationToken = default)
+    public System.Threading.Tasks.Task<byte[]> GetBytesAsync(string path, System.Threading.CancellationToken cancellationToken = default) =>
+        GetBytesAsync(path, DefaultMaxBytes, cancellationToken);
+
+    /// <summary>
+    /// GET a path and give the body as bytes, read with a counted limit: the answer is refused as soon as it is longer than <paramref name="maxBytes"/>, so a server that
+    /// listed 10 bytes and sends 600 MB fills no memory (security finding 258).
+    /// </summary>
+    /// <param name="path">The path.</param>
+    /// <param name="maxBytes">The most bytes that are taken.</param>
+    /// <param name="cancellationToken">Stops the request.</param>
+    public async System.Threading.Tasks.Task<byte[]> GetBytesAsync(string path, long maxBytes, System.Threading.CancellationToken cancellationToken = default)
     {
-        using HttpResponseMessage response = await SendAsync(b => new HttpRequestMessage(HttpMethod.Get, b + path), cancellationToken).ConfigureAwait(false);
+        using HttpResponseMessage response = await SendAsync(b => new HttpRequestMessage(HttpMethod.Get, b + path), HttpCompletionOption.ResponseHeadersRead, cancellationToken).ConfigureAwait(false);
         if (!response.IsSuccessStatusCode) throw new RemoteRequestException((int)response.StatusCode, await ReadAsync(response.Content, cancellationToken).ConfigureAwait(false));
+        if (response.Content.Headers.ContentLength is long announced && announced > maxBytes) throw TooLong(path, maxBytes);
 #if NET5_0_OR_GREATER
-        return await response.Content.ReadAsByteArrayAsync(cancellationToken).ConfigureAwait(false);
+        using System.IO.Stream stream = await response.Content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false);
 #else
-        return await response.Content.ReadAsByteArrayAsync().ConfigureAwait(false);
+        using System.IO.Stream stream = await response.Content.ReadAsStreamAsync().ConfigureAwait(false);
 #endif
+        using System.IO.MemoryStream taken = new();
+        byte[] chunk = new byte[81920];
+        int read;
+#if NET5_0_OR_GREATER
+        while ((read = await stream.ReadAsync(chunk.AsMemory(), cancellationToken).ConfigureAwait(false)) > 0)
+#else
+        while ((read = await stream.ReadAsync(chunk, 0, chunk.Length, cancellationToken).ConfigureAwait(false)) > 0)
+#endif
+        {
+            if (taken.Length + read > maxBytes) throw TooLong(path, maxBytes);
+            taken.Write(chunk, 0, read);
+        }
+
+        return taken.ToArray();
     }
+
+    private static System.IO.InvalidDataException TooLong(string path, long maxBytes) =>
+        new("The answer for " + path + " is longer than " + maxBytes + " bytes; it is not taken.");
 
     /// <summary>POST a JSON text and give the answer as text; a non-success status throws with the server's answer.</summary>
     public async System.Threading.Tasks.Task<string> PostJsonAsync(string path, string json, System.Threading.CancellationToken cancellationToken = default)

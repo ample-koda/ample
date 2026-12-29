@@ -3,8 +3,9 @@ import { el, toast } from './ui.js';
 import { S, build, dirty, errors, flat, stopBuild, subscribe } from './store.js';
 import { masterTakeOf } from '../lib/transport-model.mjs';
 import { download as downloadTake } from './player.js';
+import { saveFile } from './sound-source.js';
 
-const download = (url) => { const link = el('a', { href: url, download: '' }); document.body.append(link); link.click(); link.remove(); };
+const download = (address) => saveFile(address).catch((error) => toast(error.message || String(error)));
 export function exportOriginal(item) { download(`/api/project/export?path=${encodeURIComponent(item.path)}`); }
 
 /** Keep conversion/compression visible and cancellable without buffering the download in the browser. */

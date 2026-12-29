@@ -5,7 +5,7 @@ using Ample.Storage.Takes;
 
 namespace Ample.Serendipity;
 
-/// <summary>Tools > Clear the takes of this song (owner, 2026-11-27): the takebank clean-up of one song, through the one StorageService rule.</summary>
+/// <summary>Build > Clear the takes of this song (owner, 2026-11-27): the takebank clean-up of one song, through the one StorageService rule.</summary>
 public sealed partial class StudioSession
 {
     /// <summary>The names whose takes belong to a song: its blocks as written and as expanded (a component instance and its parts).</summary>

@@ -56,6 +56,8 @@ public sealed class NectarSongTests
             {
                 (string, int)? wanted = track.Value.ValueKind == JsonValueKind.Null ? null : (track.Value[0].GetString()!, track.Value[1].GetInt32() - 1);
                 Assert.Equal((Name(one), track.Name, wanted), (Name(one), track.Name, RouteEdits.TrackOf(Parse(song), Corpus.Spec, track.Name)));
+                bool master = one.TryGetProperty("master", out JsonElement straight) && straight.EnumerateArray().Any(b => b.GetString() == track.Name);
+                Assert.Equal((Name(one), track.Name, master), (Name(one), track.Name, RouteEdits.GoesToMaster(Parse(song), Corpus.Spec, track.Name)));
             }
         }
 

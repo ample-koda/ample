@@ -22,9 +22,11 @@ public static class AudioMetrics
     /// <param name="deviceId">The id of the open device.</param>
     /// <param name="rate">Its rate.</param>
     /// <param name="now">The time.</param>
+    /// <param name="plugins">The plugin blocks that play live; the line has their number and sums, never a name.</param>
     /// <returns>One line of JSON.</returns>
     public static string Line(
-        OutputLatencyReport report, IReadOnlyList<LatencyFigure> figures, LoopbackNote? last, string mode, string deviceId, int rate, DateTimeOffset now)
+        OutputLatencyReport report, IReadOnlyList<LatencyFigure> figures, LoopbackNote? last, string mode, string deviceId, int rate, DateTimeOffset now,
+        IReadOnlyList<PluginLiveCount>? plugins = null)
     {
         ArgumentNullException.ThrowIfNull(figures);
         SortedDictionary<string, object> values = new(StringComparer.Ordinal);
@@ -43,6 +45,15 @@ public static class AudioMetrics
         Put("dropouts", report.Missed, FigureKind.Measured);
         Put("steps_back", report.StepsBack, FigureKind.Measured);
         Put("sample_rate", rate, FigureKind.Configured);
+        if (plugins is { Count: > 0 })
+        {
+            Put("plugin_blocks", plugins.Count, FigureKind.Measured);
+            Put("plugin_underruns", plugins.Sum(p => p.Underruns), FigureKind.Measured);
+            Put("plugin_restarts", plugins.Sum(p => p.Restarts), FigureKind.Measured);
+            Put("plugin_missed_frames", plugins.Sum(p => p.Missed), FigureKind.Measured);
+            Put("plugin_lost_changes", plugins.Sum(p => p.Dropped), FigureKind.Measured);
+        }
+
         if (last is not null && Fits(last, mode, deviceId, report.PeriodMs))
         {
             Put("round_trip_ms", last.RoundTripMs, FigureKind.Measured);

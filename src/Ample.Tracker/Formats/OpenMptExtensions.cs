@@ -6,6 +6,10 @@ namespace Ample.Tracker.Formats;
 /// <summary>What OpenMPT adds behind an XM, IT or MPTM file: properties of the instruments and of the song.</summary>
 internal static class OpenMptExtensions
 {
+    /// <summary>The most parts of one list that are read, known or not: OpenMPT writes about forty names, each once. The rest of a longer list
+    /// is kept in one piece (finding 217).</summary>
+    internal const int MostParts = 1024;
+
     /// <summary>Reads both lists, when they are there.</summary>
     internal static void Read(ReadContext r, ModuleDraft d)
     {
@@ -13,8 +17,9 @@ internal static class OpenMptExtensions
         if (b.Is(r.End, "XTPM"))
         {
             long at = r.End + 4;
-            while (b.Left(at, 6) == 6 && !b.Is(at, "STPM") && !b.Is(at, "228\u0004"))
+            for (int parts = 0; parts < MostParts && b.Left(at, 6) == 6 && !b.Is(at, "STPM") && !b.Is(at, "228\u0004"); parts++)
             {
+                r.Token.ThrowIfCancellationRequested();
                 string id = b.Ascii(at, 4);
                 int size = b.U16(at + 4);
                 long total = (long)size * d.Instruments.Count, from = at + 6;
@@ -40,8 +45,9 @@ internal static class OpenMptExtensions
 
         // the list of behaviours is not written when none is on
         d.Profile = d.Profile with { Quirks = Profiles.FromBits([]) };
-        while (b.Left(p, 6) == 6 && !b.Is(p, "228\u0004"))
+        for (int parts = 0; parts < MostParts && b.Left(p, 6) == 6 && !b.Is(p, "228\u0004"); parts++)
         {
+            r.Token.ThrowIfCancellationRequested();
             string id = b.Ascii(p, 4);
             int size = b.U16(p + 4);
             if (!IsName(id) || b.Left(p + 6, size) < size) break;

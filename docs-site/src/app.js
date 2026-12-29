@@ -105,8 +105,25 @@ P['/'] = () => `
 </div>
 <h2>New in AMPLE</h2>
 <table><tr><th>Word</th><th>What it does</th></tr>
-<tr><td><a href="#/learn/ample/language/versions"><code>ample 3</code></a></td><td>New in 0.3.0: the language version of new songs.
-<code>ample migrate &lt;file&gt; --write</code> (or the quick fix "Migrate to ample 3 (sound stays)") converts an older song and writes the
+<tr><td><a href="#/learn/ample/language/ample-4-and-migration"><code>ample 4</code></a></td>
+<td>New in 0.4.0: the language version of new songs, with float takes in every
+block that has a float path. "Migrate to ample 4" (<code>ample migrate &lt;file&gt; --write</code>) keeps the sound of an older song.</td></tr>
+<tr><td><a href="#/learn/ample/language/ample-4-and-migration"><code>tempo 140 at 17</code></a>, <code>meter 7/8 at 9</code></td>
+<td>New in 0.4.0: later tempos and meters in one song. Every bar, note, curve and synced effect follows them.</td></tr>
+<tr><td><a href="#/learn/ample/tour/the-tracker"><code>tracker</code></a>, <a href="#/blocks/opl"><code>opl</code></a></td>
+<td>New in 0.4.0: a block that plays MOD, S3M, XM, IT and MPTM modules
+or tracker text, and the FM chip of old sound cards.</td></tr>
+<tr><td><a href="#/blocks/import-amplet"><code>import-amplet</code></a></td>
+<td>New in 0.4.0: plays another song of the project, or a part of it, as that song builds alone.</td></tr>
+<tr><td><a href="#/blocks/midi-clip"><code>placements restart</code></a></td>
+<td>New in 0.4.0: a pattern or a sound file begins again in every clip.</td></tr>
+<tr><td><a href="#/blocks/mixer"><code>gain2 auto(...)</code></a></td>
+<td>New in 0.4.0: the level and the pan of one mixer input can follow a curve,
+and a mixer has up to 512 inputs (it was 16).</td></tr>
+<tr><td><a href="#/blocks/sequencer"><code>swing 30%</code></a></td>
+<td>New in 0.4.0: swing for a whole sequencer, or for one channel with <code>swing=30</code>.</td></tr>
+<tr><td><a href="#/learn/ample/language/versions"><code>ample 3</code></a></td><td>New in 0.3.0: the language version of that release.
+<code>ample migrate &lt;file&gt; --write</code> (or the quick fix "Migrate to ample 4 (sound stays)") converts an older song and writes the
 legacy words that keep its sound, such as <code>math ample-legacy-v0.2.2</code>. A file without <code>ample N</code> is <code>AMP1118</code>.</td></tr>
 <tr><td><a href="#/learn/ample/language/float-takes"><code>takes float</code></a></td>
 <td>New in 0.3.0: in ample 3 the takes of every block with a float path are stored as floats.

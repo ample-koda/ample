@@ -106,7 +106,7 @@ public sealed class AssistantTrackerToolTests : IDisposable
         string[] made = [.. JsonNode.Parse(text)!["files"]!.AsArray().Select(f => (string)f!)];
         string[] changed = [.. copy.Changes().Select(c => c.Path)];
         Assert.Equal(made.Append("song.amplet").Order(StringComparer.Ordinal), changed.Order(StringComparer.Ordinal));
-        (IReadOnlyList<string> written, IReadOnlyList<string> skipped) = copy.Apply(changed);
+        (IReadOnlyList<string> written, IReadOnlyList<string> skipped) = copy.Apply(copy.Changes());
         Assert.Empty(skipped);
         Assert.Equal(changed.Length, written.Count);
         Assert.All(made, f => Assert.True(File.Exists(Path.Combine(project, f)), f));

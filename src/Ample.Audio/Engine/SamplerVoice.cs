@@ -160,11 +160,12 @@ internal static class SamplerVoice
     /// <param name="noteTimbre">The timbre of the note, -1 to 1.</param>
     /// <param name="curves">The curves inside the note, or null.</param>
     /// <param name="cc">The controllers of the clip, per frame of the take (the sources cc0 to cc127), or null.</param>
+    /// <param name="clockStart">The frame of the song the take starts at: a free LFO runs on it (<see cref="RenderRequest.FreeStart"/>).</param>
     /// <returns>The samples.</returns>
     public static short[] Shape(
         short[] pitched, SamplerVoiceSpec spec, int rate, int note, int velocity, long gate, long songFrame, double bpm, int beatsPerBar, int panSide = 0, bool stereoSource = false,
         double pan = 0, double noteX = 0, double noteY = 0, double notePressure = 0, double noteTimbre = 0,
-        ExpressionCurves? curves = null, CcLanes? cc = null)
+        ExpressionCurves? curves = null, CcLanes? cc = null, long clockStart = 0)
     {
         ArgumentNullException.ThrowIfNull(pitched);
         ArgumentNullException.ThrowIfNull(spec);
@@ -255,7 +256,7 @@ internal static class SamplerVoice
                 EnvDef? e = spec.Envs[k];
                 raw[k] = SynthEngine.RawEnv(e, i, gate, rate, seg);
                 values[envIndex[k]] = Modulators.Output(raw[k], e?.Bipolar ?? false, e?.Invert ?? false);
-                values[lfoIndex[k]] = lfos[k] is { } l ? l.Value(i, songFrame + i) * depth[k] : 0;
+                values[lfoIndex[k]] = lfos[k] is { } l ? l.Value(i, clockStart + songFrame + i) * depth[k] : 0;
             }
 
             values[ageIndex] = ModSources.Age(i / (double)rate);

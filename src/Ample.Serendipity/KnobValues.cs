@@ -23,13 +23,26 @@ public static class KnobValues
     /// <param name="input">The input.</param>
     /// <param name="number">Its value.</param>
     /// <returns>The name of the list and its text.</returns>
-    public static (string Name, string Value) ListWith(BlockNode node, (string Kind, int Input) input, double number)
+    public static (string Name, string Value) ListWith(BlockNode node, (string Kind, int Input) input, double number) =>
+        ListWith(node, input.Kind, new Dictionary<int, double> { [input.Input] = number });
+
+    /// <summary>The list of a mixer with some of its inputs changed.</summary>
+    /// <param name="node">The mixer.</param>
+    /// <param name="kind">The kind of the list: gain, pan, level.</param>
+    /// <param name="numbers">The values, by input.</param>
+    /// <returns>The name of the list and its text.</returns>
+    public static (string Name, string Value) ListWith(BlockNode node, string kind, IReadOnlyDictionary<int, double> numbers)
     {
-        string name = MixChannels.List(input.Kind);
+        ArgumentNullException.ThrowIfNull(numbers);
+        string name = MixChannels.List(kind);
         List<string> items = [.. MixChannels.Items(KnobTakeWriter.ValueOf(node, name))];
-        string rest = input.Kind switch { "gain" => "0", "level" => "-12", _ => "c" };
-        while (items.Count < input.Input) items.Add(rest);
-        items[input.Input - 1] = number.ToString("0.####", CultureInfo.InvariantCulture);
+        string rest = kind switch { "gain" => "0", "level" => "-12", _ => "c" };
+        foreach ((int input, double number) in numbers)
+        {
+            while (items.Count < input) items.Add(rest);
+            items[input - 1] = number.ToString("0.####", CultureInfo.InvariantCulture);
+        }
+
         return (name, "\"" + string.Join(' ', items) + "\"");
     }
 
@@ -60,4 +73,27 @@ public static class KnobValues
 
         return text;
     }
+}
+
+/// <summary>The inputs of mixers a take is heard with (Play take). They share a list, so each step has the other inputs where they stand.</summary>
+internal sealed class HeardInputs
+{
+    private readonly Dictionary<(string Block, string Kind), Dictionary<int, double>> turned = [];
+
+    /// <summary>Turns an input, or lets it go.</summary>
+    /// <param name="node">The mixer as the song has it.</param>
+    /// <param name="input">The input.</param>
+    /// <param name="value">Its value, or null: that of the song again.</param>
+    /// <returns>The list and its text; no text when no input of it is turned any more.</returns>
+    public (string Name, string? Value) Hear(BlockNode node, (string Kind, int Input) input, double? value)
+    {
+        (string, string) key = (node.Name, input.Kind);
+        if (!turned.TryGetValue(key, out Dictionary<int, double>? inputs)) turned[key] = inputs = [];
+        if (value is { } number) inputs[input.Input] = number;
+        else inputs.Remove(input.Input);
+        return inputs.Count == 0 ? (MixChannels.List(input.Kind), null) : KnobValues.ListWith(node, input.Kind, inputs);
+    }
+
+    /// <summary>Forgets every input: another take is heard.</summary>
+    public void Clear() => turned.Clear();
 }

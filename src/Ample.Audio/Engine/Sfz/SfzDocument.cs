@@ -1,5 +1,6 @@
 using System.Globalization;
 using Ample.Core.Abstractions;
+using Ample.Language;
 
 namespace Ample.Audio.Engine.Sfz;
 
@@ -12,7 +13,128 @@ namespace Ample.Audio.Engine.Sfz;
 public static class SfzDocument
 {
     /// <summary>One resolved region: its effective opcodes, lower-cased names, last value of a name at the same scope wins.</summary>
-    public sealed record SfzRegion(IReadOnlyDictionary<string, string> Opcodes, IReadOnlyDictionary<int, double[]>? Curves = null);
+    public sealed record SfzRegion(IReadOnlyDictionary<string, string> Opcodes, IReadOnlyDictionary<int, double[]>? Curves = null)
+    {
+        /// <summary>Gets the <c>default_path</c> of the last <c>&lt;control&gt;</c> above the region, or empty. It is no opcode of the region (<see cref="SamplePaths"/>).</summary>
+        public string ControlPath { get; init; } = string.Empty;
+
+        /// <summary>Gets the opcodes of that <c>&lt;control&gt;</c> that are not read, sorted. The regions under one <c>&lt;control&gt;</c> share one list.</summary>
+        public IReadOnlyList<string> ControlSkipped { get; init; } = [];
+
+        /// <summary>Gets what the <c>note_offset</c> and <c>octave_offset</c> of that <c>&lt;control&gt;</c> alone do (<see cref="SfzKeyReading.LinuxSampler"/>).</summary>
+        public KeyShift OwnShift { get; init; } = KeyShift.None;
+
+        /// <summary>Gets what the last value of each of the two above the region does, in whichever <c>&lt;control&gt;</c> it stands (<see cref="SfzKeyReading.Control"/>).</summary>
+        public KeyShift KeptShift { get; init; } = KeyShift.None;
+
+        /// <summary>What the two do with the keys of the region in a reading.</summary>
+        /// <param name="reading">The reading of the block.</param>
+        /// <returns>The shift; none in the reading of ample 3.</returns>
+        public KeyShift ShiftIn(SfzKeyReading reading) => reading switch
+        {
+            SfzKeyReading.Control => KeptShift,
+            SfzKeyReading.LinuxSampler => OwnShift,
+            _ => KeyShift.None,
+        };
+    }
+
+    /// <summary>What a <c>note_offset</c> and an <c>octave_offset</c> do together.</summary>
+    /// <param name="Semitones">The semitones they add to every key a region writes.</param>
+    /// <param name="Bad">Which of the two hold no whole number and so move nothing.</param>
+    public sealed record KeyShift(int Semitones, IReadOnlyList<string> Bad)
+    {
+        /// <summary>Gets the shift of a file without the two.</summary>
+        public static KeyShift None { get; } = new(0, []);
+
+        // the texts of the two in a <control>, or the ones that hold
+        internal static KeyShift Of(Dictionary<string, string> said)
+        {
+            int moved = 0;
+            List<string> bad = [];
+            foreach ((string name, int most, int semitones) in KeyOffsets)
+            {
+                if (!said.TryGetValue(name, out string? text)) continue;
+                if (int.TryParse(text, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out int value)) moved += Math.Clamp(value, -most, most) * semitones;
+                else bad.Add(name);
+            }
+
+            return moved == 0 && bad.Count == 0 ? None : new(moved, bad);
+        }
+    }
+
+    // note_offset is -127 to 127 semitones, octave_offset -10 to 10 octaves
+    private static readonly (string Name, int Most, int Semitones)[] KeyOffsets = [("note_offset", 127, 1), ("octave_offset", 10, 12)];
+
+    // what a <control> says for the regions below it. They share one: a file can hold many regions
+    private sealed record ControlFacts(string Path, IReadOnlyList<string> Skipped, KeyShift Own, KeyShift Kept)
+    {
+        public static ControlFacts Of(Dictionary<string, string> control, Dictionary<string, string> offsets) => new(
+            control.GetValueOrDefault("default_path", string.Empty),
+            [.. control.Keys.Where(k => k != "default_path").Order(StringComparer.Ordinal)],
+            KeyShift.Of(control),
+            KeyShift.Of(Holding(control, offsets)));
+
+        // the offsets that hold after a <control>: its own, and for one it does not write the value from before
+        public static Dictionary<string, string> Holding(Dictionary<string, string> control, Dictionary<string, string> offsets)
+        {
+            Dictionary<string, string> holding = new(offsets, StringComparer.Ordinal);
+            foreach ((string name, _, _) in KeyOffsets)
+            {
+                if (control.TryGetValue(name, out string? text)) holding[name] = text;
+            }
+
+            return holding;
+        }
+    }
+
+    /// <summary>
+    /// Whether a sample that plays from its place without the <c>default_path</c> of a <c>&lt;control&gt;</c> (<see cref="SamplePaths"/>) is there with it too: another player takes that one.
+    /// </summary>
+    /// <param name="regions">The regions of the file.</param>
+    /// <param name="exists">Whether a path, as written in the file, is there and may be read.</param>
+    /// <returns>The path of the first one that does not play, or null.</returns>
+    public static string? HiddenByOldPlace(IReadOnlyList<SfzRegion> regions, Func<string, bool> exists)
+    {
+        ArgumentNullException.ThrowIfNull(regions);
+        ArgumentNullException.ThrowIfNull(exists);
+        if (!PlaysAsBefore(regions, exists)) return null;
+        // the pair is compared, not the joined text: that can be far larger than the file
+        return regions.Where(Controlled).Select(r => (r.ControlPath, Sample: Sample(r))).Distinct()
+            .Where(x => (long)x.ControlPath.Length + x.Sample.Length <= MaxPathChars).Select(x => x.ControlPath + x.Sample).FirstOrDefault(exists);
+    }
+
+    private static string Sample(SfzRegion r) => r.Opcodes.GetValueOrDefault("sample", string.Empty);
+
+    private static bool Controlled(SfzRegion r) => r.ControlPath.Length > 0 && Sample(r).Length > 0 && !r.Opcodes.ContainsKey("default_path");
+
+    private static bool PlaysAsBefore(IReadOnlyList<SfzRegion> regions, Func<string, bool> exists) =>
+        regions.Where(Controlled).Select(Sample).Distinct(StringComparer.Ordinal).All(exists);
+
+    /// <summary>
+    /// The path of the sample of every region, as the file means it: the one rule for whoever looks for the samples. A <c>default_path</c> of the region or a header it inherits
+    /// from is a folder. That of a <c>&lt;control&gt;</c> is text put before the name, as the format has it. AMPLE did not read the one of a <c>&lt;control&gt;</c> before, so a
+    /// file whose samples are all found without it keeps them: a song that played does not change.
+    /// </summary>
+    /// <param name="regions">The regions of the file.</param>
+    /// <param name="exists">Whether a path, as written in the file, is there and may be read.</param>
+    /// <returns>A path per region, null for a region without a sample. Each is made when it is asked for: together they can be far larger than the file.</returns>
+    /// <exception cref="AmpleException">AMP5395 at a path of more than <see cref="MaxPathChars"/> characters.</exception>
+    public static IEnumerable<string?> SamplePaths(IReadOnlyList<SfzRegion> regions, Func<string, bool> exists)
+    {
+        ArgumentNullException.ThrowIfNull(regions);
+        ArgumentNullException.ThrowIfNull(exists);
+        bool asBefore = PlaysAsBefore(regions, exists);
+        return regions.Select(r =>
+        {
+            string sample = Sample(r), before = Controlled(r) ? (asBefore ? string.Empty : r.ControlPath) : r.Opcodes.GetValueOrDefault("default_path", string.Empty);
+            if (sample.Length == 0) return null;
+            if ((long)before.Length + sample.Length > MaxPathChars) throw new AmpleException("AMP5395", $"The path of a sample in the SFZ file is longer than {MaxPathChars} characters.");
+            return before.Length == 0 || Controlled(r) ? before + sample : before.TrimEnd('/', '\\') + "/" + sample;
+        });
+    }
+
+    /// <summary>The longest path of a sample, with its <c>default_path</c>: what a path may be on Linux. Many regions share one <c>default_path</c>, so it multiplies (security finding 271).</summary>
+    internal const int MaxPathChars = 4096;
 
     /// <summary>
     /// Parses <paramref name="text"/>. <paramref name="resolveInclude"/> turns an <c>#include</c> path (as written in the
@@ -39,6 +161,12 @@ public static class SfzDocument
 
     /// <summary>The most #define lines one SFZ file may have.</summary>
     internal const int MaxDefines = 2000;
+
+    /// <summary>
+    /// The most opcodes the regions of one SFZ file may hold together, with what they take over from their headers: 20,000 regions of 200 opcodes. A region of a real instrument
+    /// has 10 to 60, and the largest have some thousands of regions.
+    /// </summary>
+    internal const long MaxHeldOpcodes = 4_000_000;
 
     /// <summary>What one parse of an SFZ file has used up of the include limit; it is shared by the file and everything it includes.</summary>
     private sealed class ExpansionBudget
@@ -177,8 +305,11 @@ public static class SfzDocument
         Dictionary<string, string> master = [];
         Dictionary<string, string> group = [];
         Dictionary<string, string>? current = null;
+        Dictionary<string, string> control = [], offsets = [];   // offsets: the note_offset and octave_offset that hold from the <control>s before this one
+        ControlFacts? facts = null;   // of this <control>, made at its first region
         string? currentHeader = null;
         int i = 0;
+        long held = 0;
         while (i < text.Length)
         {
             if (char.IsWhiteSpace(text[i]))
@@ -197,7 +328,7 @@ public static class SfzDocument
 
                 string header = text[i..(close + 1)].ToLowerInvariant();
                 i = close + 1;
-                FlushPending(regions, currentHeader, current, global, master, group);
+                FlushPending(regions, currentHeader, current, global, master, group, control, offsets, ref facts, ref held);
                 if (currentHeader == "<curve>" && current is not null) curveBlocks.Add(current);
                 switch (header)
                 {
@@ -224,8 +355,16 @@ public static class SfzDocument
                         current = [];
                         currentHeader = header;
                         break;
+                    case "<control>":
+                        // a new <control> starts without what the one before it said, but for its offsets in the reading that keeps them
+                        offsets = ControlFacts.Holding(control, offsets);
+                        control = [];
+                        facts = null;
+                        current = control;
+                        currentHeader = header;
+                        break;
                     default:
-                        // <control>/<curve>/<effect> and anything not yet recognised: skip its opcodes, they do not
+                        // <effect> and anything not yet recognised: skip its opcodes, they do not
                         // become a region and are not inherited (keeping this reader to the instrument-building subset).
                         current = [];
                         currentHeader = null;
@@ -255,7 +394,7 @@ public static class SfzDocument
             }
         }
 
-        FlushPending(regions, currentHeader, current, global, master, group);
+        FlushPending(regions, currentHeader, current, global, master, group, control, offsets, ref facts, ref held);
         if (currentHeader == "<curve>" && current is not null) curveBlocks.Add(current);
         foreach (Dictionary<string, string> block in curveBlocks)
         {
@@ -289,7 +428,9 @@ public static class SfzDocument
         return points;
     }
 
-    private static void FlushPending(List<SfzRegion> regions, string? header, Dictionary<string, string>? current, Dictionary<string, string> global, Dictionary<string, string> master, Dictionary<string, string> group)
+    private static void FlushPending(
+        List<SfzRegion> regions, string? header, Dictionary<string, string>? current, Dictionary<string, string> global, Dictionary<string, string> master,
+        Dictionary<string, string> group, Dictionary<string, string> control, Dictionary<string, string> offsets, ref ControlFacts? facts, ref long held)
     {
         if (header != "<region>" || current is null)
         {
@@ -312,7 +453,14 @@ public static class SfzDocument
             effective[k] = v;
         }
 
-        regions.Add(new SfzRegion(effective));
+        // every region holds the opcodes of its headers too, so a long <global> and many regions multiply (security finding 206)
+        if ((held += effective.Count) > MaxHeldOpcodes)
+        {
+            throw new AmpleException("AMP5395", $"The regions of the SFZ file hold more than {MaxHeldOpcodes} opcodes together (every region also has those of its headers).");
+        }
+
+        facts ??= ControlFacts.Of(control, offsets);
+        regions.Add(new SfzRegion(effective) { ControlPath = facts.Path, ControlSkipped = facts.Skipped, OwnShift = facts.Own, KeptShift = facts.Kept });
     }
 
     /// <summary>Finds the '=' of the opcode token starting at or after <paramref name="from"/> (skipping whitespace first).</summary>

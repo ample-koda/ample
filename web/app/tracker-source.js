@@ -3,11 +3,13 @@
 import { getToken } from './api.js';
 import { songClock, S } from './store.js';
 import { barBeats } from '../lib/meter.mjs';
-import { beatsOfBlock, tempoOfBlock } from './song-time.js';
+import { beatsOfBlock, songChanges, tempoOfBlock } from './song-time.js';
 import { findEmbedded } from '../lib/tracker-host/embedded-text.mjs';
 import { hasFill } from '../lib/tracker-host/fill.mjs';
 import { loadedOf } from '../lib/tracker-host/reader.mjs';
 import { TrackerReading } from '../lib/tracker-host/reading.mjs';
+import { songRange } from '../lib/tracker-host/song-time.mjs';
+import { SongClock } from '../lib/song-clock.mjs';
 import { masterSeedOfSong, songHelpers } from './roll-views.js';
 
 const word = (v) => String(v ?? '').trim().replace(/^"(.*)"$/s, '$1');
@@ -65,14 +67,21 @@ export async function readTrackerBlock(node, params = node.params, signal = null
   return loaded;
 }
 
-/** The clock of the song at a rate where a tracker starts, as the settings of a tracker take it. */
+/** The clock of the song at a rate where a tracker starts, as the settings of a tracker take it; song: the SongClock from there when the song has later tempos or meters. */
 export function trackerClock(rate, node = null) {
+  if (songChanges()) {
+    const song = SongClock.of(S.doc.project, rate).from(node ? trackerOrigin(node) : 1);
+    if (!song.isConstant) return { rate, samplesPerBar: song.barFrames(1), beatsPerBar: song.beatsInBar(1), tempoMilli: Math.round(song.tempoAt(0) * 1000), song };
+  }
   const tempoMilli = Math.round(tempoOfBlock(node) * 1000), beatsPerBar = beatsOfBlock(node);
   return { rate, samplesPerBar: Math.floor(beatsPerBar * 60 * rate * 1000 / tempoMilli), beatsPerBar, tempoMilli };
 }
 
 /** The first bar of a block in the song. */
 export const trackerOrigin = (node) => (node.parts?.length ? Math.min(...node.parts.map((p) => p.at)) : 1);
+
+/** The bars of a window of the song as renderTracker takes them, for the state of a block. */
+export const trackerRange = (node, { clock }, firstBar, bars, outputs) => songRange(clock, trackerOrigin(node), firstBar, bars, outputs);
 
 /**
  * What prepareTracker takes: { block, loaded, clock, bars, notes }. params: the values now (with the preview of a knob); bars: the bars of a block without a placement;

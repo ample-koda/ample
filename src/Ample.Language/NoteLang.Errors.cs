@@ -257,7 +257,7 @@ public static partial class NotePipeline
         /// the same for <c>RequirementError</c> and for a declared error with its fields as named arguments.</summary>
         private ErrorV ConstructError(CallNode call, string type, Env env)
         {
-            if (!table.TryErrorSpec(type, out List<string> chain, out List<ErrorFieldDecl> declared)) throw new LangFailure("unknown-operator", $"Unknown error \"{type}\"", call);
+            if (!table.TryErrorSpec(type, out IReadOnlyList<string> chain, out IReadOnlyList<ErrorFieldDecl> declared)) throw new LangFailure("unknown-operator", $"Unknown error \"{type}\"", call);
             string name = chain[0];
             string? message = null, code = null, hint = null;
             RecordV? context = null;

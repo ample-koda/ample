@@ -45,7 +45,7 @@ public sealed partial class PlaylistView
     /// <param name="clip">The clip.</param>
     /// <returns>The reason.</returns>
     internal string? SilenceOf(PlaylistClip clip) => clip.Fine ? null :
-        silent.TryGetValue((clip.Source, clip.At), out string? why) || silent.TryGetValue((clip.Block, clip.At), out why) ? why : null;
+        silent.TryGetValue((clip.Source, clip.At), out string? why) || silent.TryGetValue((clip.Block, clip.At), out why) ? why : FileSilence(clip);
 
     // read from the warnings of the check, so the Playlist and the error list always say the same
     private void ReadSilence(AmpleDocument doc)
@@ -60,6 +60,7 @@ public sealed partial class PlaylistView
     // a press on the clips in the Nectar scheme; false when the Playlist answers as in the AMPLE scheme
     private bool NectarDown(MouseButtonEventArgs e, Point at, Row? row)
     {
+        if (e.ChangedButton == MouseButton.Left && ToolDown(at)) return true;   // before the words of a silent clip: the tool was chosen
         if (ClipAt(at) is { } filled && e.ChangedButton == MouseButton.Left && SilenceOf(filled.Clip) is not null
             && SilentRect(ClipRect(RowAt(at.Y)!, filled.Clip.Start, filled.Clip.Span)).Contains(at))
         {
@@ -68,9 +69,10 @@ public sealed partial class PlaylistView
             return true;
         }
 
-        if (!RackGestures.Nectar || row is not { Kind: RowKind.Line, Line: { } line }) return false;
+        if (row is not { Kind: RowKind.Line, Line: { } line }) return false;
         if (e.ChangedButton == MouseButton.Right)
         {
+            if (!RackGestures.Nectar) return false;
             if (ClipAt(at) is { } hit)
             {
                 Rect box = ClipRect(row, hit.Clip.Start, hit.Clip.Span);
@@ -88,7 +90,7 @@ public sealed partial class PlaylistView
         if (e.ChangedButton != MouseButton.Left) return false;
         if (ClipAt(at) is { } chosen)
         {
-            if (e.ClickCount != 2 || chosen.Clip.Implicit) return false;
+            if (!RackGestures.Nectar || e.ClickCount != 2 || chosen.Clip.Implicit) return false;
             dragging = null;
             Choose(chosen.Line, chosen.Clip);
             // the notes of the clip, as in the web; a clip without notes has its menu here, because the right button deletes
@@ -98,6 +100,7 @@ public sealed partial class PlaylistView
             return true;
         }
 
+        if (!Draws) return false;
         if (e.ClickCount > 1) return true;   // the second click of a double click does not place a second clip
         if (ClipBlock(line) is not { } block || line.Clips.Any(c => c.Implicit)) return false;
         Choose(line, null, null);
@@ -153,7 +156,7 @@ public sealed partial class PlaylistView
         }
 
         (PlaylistLine, int)? spot = null;
-        if (RackGestures.Nectar && dragging is null && at.X >= HeaderWidth && ClipAt(at) is null && RowAt(at.Y) is { Kind: RowKind.Line, Line: { } line } && ClipBlock(line) is not null)
+        if (Draws && dragging is null && at.X >= HeaderWidth && ClipAt(at) is null && RowAt(at.Y) is { Kind: RowKind.Line, Line: { } line } && ClipBlock(line) is not null)
         {
             spot = (line, Math.Max(1, (int)Math.Floor(BarAt(at.X)) + 1));
         }
@@ -190,8 +193,9 @@ public sealed partial class PlaylistView
     protected override void OnMouseLeave(MouseEventArgs e)
     {
         base.OnMouseLeave(e);
-        if (hoverSpot is null) return;
+        if (hoverSpot is null && cutSpot is null) return;
         hoverSpot = null;
+        cutSpot = null;
         InvalidateVisual();
     }
 
@@ -200,7 +204,7 @@ public sealed partial class PlaylistView
     {
         void Ghost(PlaylistLine line, double at, double length, string text)
         {
-            if (rows.FirstOrDefault(r => r.Kind == RowKind.Line && r.Line?.Id == line.Id) is not { } row) return;
+            if (rows.FirstOrDefault(r => r.Kind is RowKind.Line or RowKind.Part && r.Line?.Id == line.Id) is not { } row) return;
             Rect box = ClipRect(row, at, length);
             dc.DrawRoundedRectangle(GhostFill, GhostPen, box, 4, 4);
             if (box.Width > 24) dc.DrawText(Text(text, SmallFace, 11.5, TextBrush, dpi, box.Width - 12), new Point(box.Left + 6, box.Top + ((box.Height - 16) / 2)));
@@ -210,9 +214,9 @@ public sealed partial class PlaylistView
         else if (sweep is null && dragging is null && hoverSpot is { } spot && IsMouseOver) Ghost(spot.Line, spot.Bar, UsualLength(spot.Line), spot.Line.Name);
         if (sweep is { Line: null } wipe)
         {
-            foreach (Row row in rows.Where(r => r.Kind == RowKind.Line && r.Line is not null))
+            foreach (Row row in rows.Where(r => r.Kind is RowKind.Line or RowKind.Part && r.Line is not null))
             {
-                foreach (PlaylistClip clip in row.Line!.Clips.Where(c => wipe.Wiped.Contains((c.Block, c.Index)))) dc.DrawRoundedRectangle(WipeFill, null, ClipRect(row, clip.Start, clip.Span), 4, 4);
+                foreach (PlaylistClip clip in row.Line!.Clips.Where(c => wipe.Wiped.Contains((c.Block, c.Index)) && ShowsClip(row, c))) dc.DrawRoundedRectangle(WipeFill, null, ClipRect(row, clip.Start, clip.Span), 4, 4);
             }
         }
 
@@ -221,6 +225,7 @@ public sealed partial class PlaylistView
             Ghost(from, copy.At, copy.Length, $"Copy to {SaidPlace(copy.At)}");
         }
 
+        DrawCut(dc);
         if (drop is { } sound) DrawDrop(dc, sound, dpi);
     }
 
@@ -231,9 +236,11 @@ public sealed partial class PlaylistView
     {
         if (SilenceOf(clip) is null) return;
         dc.DrawRoundedRectangle(Back, SilentPen, box, 4, 4);
-        Rect words = SilentRect(box);
-        if (box.Width >= 40) dc.DrawText(Text(box.Width >= 150 ? "! no notes here" : "! silent", SmallFace, 10.5, SilentText, dpi, words.Width),
-            new Point(words.Left, box.Top + ((box.Height - 15) / 2)));
+        FormattedText words = Text(box.Width >= 150 && !IsSoundFile(clip.Block) ? "! no notes here" : "! silent", SmallFace, 10.5, SilentText, dpi, SilentWidth * 2);
+        if (words.Width > box.Width - 12) words = Text("!", SmallFace, 10.5, SilentText, dpi, SilentWidth);   // no room for the word: the mark alone, whole
+        if (words.Width > box.Width - 4) return;
+        double left = Math.Max(box.Left + ((box.Width - words.Width) / 2), box.Right - words.Width - 8);
+        dc.DrawText(words, new Point(left, box.Top + ((box.Height - words.Height) / 2)));
     }
 
     // a sweep of the mouse: the clips it places on a line, or (no line) the clips it wipes

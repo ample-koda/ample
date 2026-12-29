@@ -42,9 +42,10 @@ export const factorInRange = (numerator, denominator) => 4n * numerator >= denom
 
 /**
  * How many bars a number of frames from the start of the block needs, at least 1 (BlockClock.BarsFor). A bar is rounded down to whole frames, so music of exactly two
- * bars can be a frame longer than two of those: that is no third bar.
+ * bars can be a frame longer than two of those: that is no third bar. song: the SongClock of the block when the song has later tempos or meters.
  */
-export function barsFor(frames, samplesPerBar) {
+export function barsFor(frames, { samplesPerBar, song = null }) {
+  if (song) return frames <= 0 ? 1 : song.barAt(frames - 1);
   const bars = Math.trunc(frames / samplesPerBar), over = frames - bars * samplesPerBar;
   return Math.max(1, over === 0 || (bars > 0 && over <= bars && over <= samplesPerBar / 1000) ? bars : bars + 1);
 }

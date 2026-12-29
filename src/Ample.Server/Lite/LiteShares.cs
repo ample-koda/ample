@@ -194,6 +194,17 @@ public sealed class LiteShares
         return new IPAddress(bytes) + "/64";
     }
 
+    /// <summary>The network an address belongs to, for its part of the store: an IPv4 address as it is, an IPv6 address by its /48 (what one customer can get).</summary>
+    /// <param name="ip">The address, also an aged one.</param>
+    /// <returns>The key.</returns>
+    public static string NetworkKey(string ip)
+    {
+        ArgumentNullException.ThrowIfNull(ip);
+        if (!IPAddress.TryParse(ip.Split('/')[0], out IPAddress? address)) return ip;
+        if (address.IsIPv4MappedToIPv6) address = address.MapToIPv4();
+        return address.AddressFamily == System.Net.Sockets.AddressFamily.InterNetworkV6 ? AgeIp(address.ToString(), 2) : address.ToString();
+    }
+
     /// <summary>An address aged to a stage: stage 1 (after 14 days) drops the last part (IPv4 <c>a.b.c.x</c>, IPv6 the last 64 bits), stage 2 (after 30 days) more (<c>a.b.x.x</c>, IPv6 the last 80 bits).</summary>
     /// <param name="ip">The address.</param>
     /// <param name="stage">0, 1 or 2.</param>
@@ -246,6 +257,7 @@ public sealed class LiteShares
         {
             long add = listed.Where(f => !f.Demo && !blobSizes.ContainsKey(f.Sha256)).Select(f => f.Sha256).Distinct(StringComparer.Ordinal).Sum(h => listed.First(f => f.Sha256 == h).Size);
             if (blobSizes.Values.Sum() + add > limits.CeilingBytes) throw new LiteRejectedException("AMPL946", 503, "Sharing is not available for a moment: the store is full. Try again later.");
+            CheckNetworkPart(ip, listed, own);
             ChargeIp(IpKey(ip), own, stamp);
             foreach ((string path, byte[] data, bool demo) in files)
             {
@@ -515,6 +527,20 @@ public sealed class LiteShares
             secret.Logged = reason;
             Save(share, secret);
         }
+    }
+
+    // one network holds at most a quarter of the store: more would push the shares of others out
+    private void CheckNetworkPart(string ip, IReadOnlyList<ShareFile> listed, long own)
+    {
+        Recompute();
+        // an address in a share of 14 days or older has lost its last part (AgeIp), so such a share counts for all 256 addresses beside it
+        string network = NetworkKey(ip), aged = AgeIp(ip, 1);
+        HashSet<string> fresh = [.. listed.Select(f => f.Sha256)];
+        long held = shares.Values.Where(s => !s.Permanent && StateOf(s) == "available" && secrets.TryGetValue(s.Id, out SharePrivate? secret)
+                && (NetworkKey(secret.Ip) == network || secret.Ip == aged))
+            .SelectMany(s => s.Files).Where(f => !f.Demo && !fresh.Contains(f.Sha256)).DistinctBy(f => f.Sha256).Sum(f => f.Size);
+        if (held == 0 || held + own <= limits.StoreBytes / 4) return;   // a first share is held by the limit per hour
+        throw new LiteRejectedException("AMPL944", 429, "The shares from your network take a quarter of the store. Take one down, or wait until one expires.");
     }
 
     /// <summary>Counts the bytes of own files that an address put in shares in the last hour; a limit that is passed says in how many seconds there is room again.</summary>

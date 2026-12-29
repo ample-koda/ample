@@ -20,13 +20,13 @@ public static class AudioFile
     /// and says where the stretch begins in the file. Anything else (another format, another rate that would need resampling with its context, no stretch asked for, the whole file) is read as
     /// <see cref="ReadWav"/> does, with a window start of 0 (issue 293). The stretch is cut with the same rounding as <see cref="AudioCut.Range"/>.
     /// </summary>
-    internal static (byte[] Wav, int WindowStart, bool Windowed) ReadWavWindow(string path, int sampleRate, string? start, string? end)
+    internal static (byte[] Wav, int WindowStart, bool Windowed) ReadWavWindow(string path, int sampleRate, string? start, string? end, CancellationToken token = default)
     {
         double? startSeconds = AudioCut.Seconds(start), endSeconds = AudioCut.Seconds(end);
         bool asked = startSeconds is > 0 || endSeconds is > 0;
         if (!asked || !TryReadHeader(path, out WavHeader header) || header.Rate != sampleRate)
         {
-            return (ReadWav(path), 0, false);
+            return (ReadWav(path, token), 0, false);
         }
 
         long total = header.DataBytes / header.BlockAlign;
@@ -35,7 +35,7 @@ public static class AudioFile
         to = Math.Max(from, to);
         if ((from == 0 && to == total) || to == from)
         {
-            return (ReadWav(path), 0, false);
+            return (ReadWav(path, token), 0, false);
         }
 
         byte[] data = new byte[(to - from) * header.BlockAlign];
@@ -49,7 +49,7 @@ public static class AudioFile
         Buffer.BlockCopy(data, 0, samples, 0, data.Length);
         if (header.Channels == 1)
         {
-            return (Wav.Encode(samples, sampleRate), (int)from, true);
+            return (Wav.Encode(samples, sampleRate, token), (int)from, true);
         }
 
         short[] left = new short[samples.Length / 2], right = new short[samples.Length / 2];
@@ -119,16 +119,22 @@ public static class AudioFile
     }
 
     /// <summary>Reads the file as WAV bytes (decoding it with ffmpeg when it is not a WAV file).</summary>
-    /// <exception cref="AmpleException">AMP5350 when the file cannot be decoded.</exception>
-    internal static byte[] ReadWav(string path)
+    /// <param name="path">The full path.</param>
+    /// <param name="token">Ends the decoder.</param>
+    /// <returns>The WAV bytes.</returns>
+    /// <exception cref="AmpleException">AMP5350 when the file cannot be decoded, or unpacks to more than <see cref="PackedAudio.MostBytes"/>.</exception>
+    internal static byte[] ReadWav(string path, CancellationToken token = default)
     {
-        byte[] bytes = File.ReadAllBytes(path);
-        if (IsWav(bytes))
+        long packed;
+        using (FileStream stream = new(path, FileMode.Open, FileAccess.Read, FileShare.Read))
         {
-            return bytes;
+            Span<byte> head = stackalloc byte[12];
+            if (IsWav(head[..stream.ReadAtLeast(head, head.Length, throwOnEndOfStream: false)])) return File.ReadAllBytes(path);
+            packed = stream.Length;
         }
 
-        return Decoded(path, Path.GetFileName(path), long.MaxValue, CancellationToken.None);
+        string name = Path.GetFileName(path);
+        return Decoded(path, name, PackedAudio.MostBytes(packed), token, () => new AmpleException("AMP5350", PackedAudio.TooMuch(name, packed)));
     }
 
     /// <summary>
@@ -181,7 +187,7 @@ public static class AudioFile
         new("AMP5350", FormattableString.Invariant($"The audio file '{name}' is larger than the {most} bytes that are read or decoded."));
 
     // ffmpeg stops writing soon after the limit, so a small file that holds hours of silence fills neither the disk nor the memory
-    private static byte[] Decoded(string path, string name, long most, CancellationToken token)
+    private static byte[] Decoded(string path, string name, long most, CancellationToken token, Func<AmpleException>? tooLarge = null)
     {
         token.ThrowIfCancellationRequested();
         string temp = Path.Combine(Path.GetTempPath(), "ample-decode-" + Guid.NewGuid().ToString("N") + ".wav");
@@ -190,10 +196,10 @@ public static class AudioFile
             string ffmpeg = ProgramSearch.Ffmpeg()
                 ?? throw new AmpleException("AMP5350", $"The audio file '{name}' is not a WAV file and ffmpeg was not found to decode it.");
             ProcessStartInfo start = new(ffmpeg) { RedirectStandardError = true, RedirectStandardOutput = true, UseShellExecute = false, CreateNoWindow = true };
-            string[] limit = most == long.MaxValue ? [] : ["-fs", most.ToString(System.Globalization.CultureInfo.InvariantCulture)];
+            string limit = most.ToString(System.Globalization.CultureInfo.InvariantCulture);
             string[] arguments =
             [
-                "-v", "error", "-nostdin", "-y", "-protocol_whitelist", "file", "-i", path, "-vn", "-c:a", "pcm_s16le", .. limit, "-f", "wav", temp,
+                "-v", "error", "-nostdin", "-y", "-protocol_whitelist", "file", "-i", path, "-vn", "-c:a", "pcm_s16le", "-fs", limit, "-f", "wav", temp,
             ];
             foreach (string argument in arguments)
             {
@@ -208,7 +214,7 @@ public static class AudioFile
                 throw new AmpleException("AMP5350", $"The audio file '{name}' cannot be decoded: {why}.");
             }
 
-            if (new FileInfo(temp).Length >= most) throw TooLarge(name, most);
+            if (new FileInfo(temp).Length >= most) throw tooLarge?.Invoke() ?? TooLarge(name, most);
             return File.ReadAllBytes(temp);
         }
         catch (Win32Exception)

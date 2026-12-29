@@ -10,10 +10,12 @@ public sealed class NativeTitleBarTests
     }
 
     [Fact]
-    public void The_two_themes_have_different_captions_and_borders()
+    public void The_themes_have_different_captions_and_borders()
     {
         Assert.NotEqual(NativeTitleBar.CaptionRef(StudioTheme.Dark), NativeTitleBar.CaptionRef(StudioTheme.Neon));
         Assert.NotEqual(NativeTitleBar.BorderRef(StudioTheme.Dark), NativeTitleBar.BorderRef(StudioTheme.Neon));
+        Assert.Equal(0x473B3F, NativeTitleBar.CaptionRef(StudioTheme.Metal));
+        Assert.Equal(0x0C090A, NativeTitleBar.BorderRef(StudioTheme.Metal));
         Assert.NotEqual(NativeTitleBar.TextRef(StudioTheme.Dark), NativeTitleBar.CaptionRef(StudioTheme.Dark));
     }
 }

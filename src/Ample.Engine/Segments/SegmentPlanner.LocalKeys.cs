@@ -29,9 +29,10 @@ internal sealed partial class SegmentPlanner
 
     private bool IsInstrument(string name) => InstrumentLike(Block(name));
 
+    // a plugin instrument is one in a program without plugins too: how long an effect after it lasts is asked of it
     // an instrument, or a speech or sequencer block that has no twin and plays the take PulseSession rendered when the song opened (like an instrument that has no twin)
     private bool InstrumentLike(BlockNode block) =>
-        StreamingInstruments.Types.Contains(block.Type) || (StreamingInstruments.RendersOnOpen(block.Type) && Takes is not null && Takes.ContainsKey(block.Name));
+        StreamingInstruments.Types.Contains(block.Type) || block.Type == "plugin-instrument" || (StreamingInstruments.RendersOnOpen(block.Type) && Takes is not null && Takes.ContainsKey(block.Name));
 
     /// <summary>What a block is, apart from what it reads: type, values, rate, song bars, length, and for an instrument its bars and seed; for the master where its input sits.</summary>
     private string Fingerprint(string name)
@@ -77,6 +78,9 @@ internal sealed partial class SegmentPlanner
 
             // the notes that cut a sampler 2.0 reach every hit before them: any of them is a change of the whole take
             if (block.Type == "sampler") key.Append(ChokeIdentity(block));
+
+            // a free LFO or oscillator counts from the song: where the block starts decides its sound (and only then, so the key of an older song stays)
+            if (FreePhase.OriginIn(block, doc.Blocks) is int freeFrom) key.Append(CultureInfo.InvariantCulture, $";freePhaseFrom={freeFrom}");
 
             key.Append(CultureInfo.InvariantCulture, $";channels={Facts(name).Channels}");
             // the volume, expression and pan of the clip change every bar: a kept segment of the old level must not play again (#3152)
@@ -368,6 +372,22 @@ internal sealed partial class SegmentPlanner
         // a synth 2.0 has a live twin, but its segment key (chains, LFOs on the song clock, free phases) is not audited: the exact segments play its take
         if (block.Type == "synth" && block.Sections.Count > 0) return "the exact key of a synth 2.0 is not audited";
         return StreamingInstruments.Types.Contains(block.Type) && !KeyAudited(block.Type) ? $"the exact key of a {block.Type} is not audited" : null;
+    }
+
+    /// <summary>
+    /// Why a plugin block plays its take, or null for every other block and for one that plays live: a plugin is never exact, and a program that runs no plugins has only the take
+    /// (the one made here, or the sound that came with a package).
+    /// </summary>
+    /// <param name="block">The block.</param>
+    /// <param name="exact">Whether the session plays exact.</param>
+    /// <returns>The reason, or null.</returns>
+    internal static string? PluginTakeReason(BlockNode block, bool exact)
+    {
+        ArgumentNullException.ThrowIfNull(block);
+        if (block.Type is not ("plugin-instrument" or "plugin-effect")) return null;
+        if (exact) return "a plugin plays its take in exact";
+        IReadOnlyDictionary<string, string> live = block.Type == "plugin-effect" ? StreamingEffects.ExtendedLabels : StreamingInstruments.ExtendedLabels;
+        return live.ContainsKey(block.Type) ? null : "plugins do not run here";
     }
 
     /// <summary>
@@ -931,6 +951,9 @@ internal sealed partial class SegmentPlanner
         long shift = Shift(block);
         if (UsesFloat(ctx, block, keyFrom is not null)) return AdvanceFloat(ctx, block, twin, keyFrom, at0);   // the state Build's float effect has, not that of rounded steps
         short[][] heard = CutAtEnd(block, Range(ctx, Input(block).Block, at0 - shift, at0 + Bar - shift), at0);
+        // the master of a float song reads the float take of its input, here as when its frames are made (ComputeCore)
+        float[][]? feed = FloatMixes?.GetValueOrDefault(Input(block).Block);
+        if (feed is not null && twin is IFloatStreamingEffect master && master.TakesFloat(true)) return AdvanceFloat(ctx, block, twin, keyFrom, at0);
         int[]? keyBuffer = KeyFrames(ctx, keyFrom, at0 - shift, at0 + Bar - shift, Bar, Length(name));
         t0 = Stopwatch.GetTimestamp();
         int[] chunk = new int[2 * 377];

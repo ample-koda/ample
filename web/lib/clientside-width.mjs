@@ -1,6 +1,7 @@
 import { pause } from './yield-slice.mjs';
 import { barBeats } from './meter.mjs';
 import { curvePerSample } from './curve-reader.mjs';
+import { curveAt } from './clientside-control-curves.mjs';
 import { readWidth, sectionsOfText } from './effect-sections.mjs';
 import { floatAll } from './float-all.mjs';
 import { exp } from './engine-math.mjs';   // EngineMath of the build (WidthTwo.cs) in every song version (no math word)
@@ -9,9 +10,11 @@ import { exp } from './engine-math.mjs';   // EngineMath of the build (WidthTwo.
 export async function widthAudio(audio, params, signal, tempo = 120, firstBar = 1, options = {}) {
   if (params.enabled === 'off' || audio.channels.length < 2) return audio;
   if (params.$sections !== undefined || options.sections) return widthWithSections(audio, params, signal, tempo, firstBar, options);
-  const parsed = Number.parseFloat(params.width), width = Math.max(0, Math.min(200, Number.isFinite(parsed) ? parsed : 100));
+  const points = Array.isArray(params.width) ? params.width : null, parsed = points ? 100 : Number.parseFloat(params.width), width = Math.max(0, Math.min(200, Number.isFinite(parsed) ? parsed : 100));
   const samplesPerBar = Math.floor(audio.sampleRate * (barBeats() * 60) / (Number(tempo) || 120));
-  const curve = curvePerSample(params.width, samplesPerBar, audio.sampleRate, firstBar, audio.channels[0].length, 0, 200);   // a curve on the width: percent per sample
+  // a control on the width comes as points (WidthControl)
+  const curve = points ? curveAt(points, firstBar, samplesPerBar, audio.channels[0].length, (v) => Math.max(0, Math.min(200, v)))
+    : curvePerSample(params.width, samplesPerBar, audio.sampleRate, firstBar, audio.channels[0].length, 0, 200);   // a curve on the width: percent per sample
   // ample 3 (float-all): the build's order of Effects.WidthD (the side times the width in hundredths over 20000, or the curve in percent over 200);
   // a 16-bit song keeps the order it always had (side times the percent over 200), so its bytes do not move
   const fl = floatAll(), hundredths = Math.round(width * 100);

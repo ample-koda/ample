@@ -54,6 +54,19 @@ public static class BuildParallelism
     /// <summary>The part of the memory that is free when the build starts that the blocks rendering at the same time may use; the rest stays for the program and the machine.</summary>
     public const double MemoryShare = 0.7;
 
+    /// <summary>The part in the Studio, where other programs work beside it (2026-12-25: a build of a 7-minute song took 5.9 GB).</summary>
+    public const double StudioMemoryShare = 0.5;
+
+    private static double memoryShare = MemoryShare;
+
+    /// <summary>Sets the part of the free memory for the builds of this program.</summary>
+    /// <param name="share">More than 0 and at most 1.</param>
+    public static void ConfigureMemoryShare(double share)
+    {
+        if (!(share > 0 && share <= 1)) throw new ArgumentOutOfRangeException(nameof(share), share, "More than 0 and at most 1.");
+        Volatile.Write(ref memoryShare, share);
+    }
+
     /// <summary>
     /// How many blocks may render at the same time so that their buffers fit in the memory (owner, 2026-12-19: a 7-minute song of 142 blocks took 21 GB):
     /// the budget over the bytes of one block, at least 1. A short song gets the full number; only a long song on a machine with little free memory gets fewer.
@@ -70,7 +83,8 @@ public static class BuildParallelism
 
     /// <summary>
     /// The bytes the blocks of a build may use together: <c>AMPLE_BUILD_MEMORY_GB</c> when it is set (a number of GB; 0 switches the budget off), else the
-    /// project's <c>settings.build.memoryGb</c>, else <see cref="MemoryShare"/> of the memory that is free (what the runtime reports: the machine's memory or
+    /// project's <c>settings.build.memoryGb</c>, else the part of this program (<see cref="MemoryShare"/>, or <see cref="ConfigureMemoryShare"/>)
+    /// of the memory that is free (what the runtime reports: the machine's memory or
     /// the limit of its container, less what is in use).
     /// </summary>
     /// <param name="projectRoot">The project folder, or null.</param>
@@ -94,11 +108,11 @@ public static class BuildParallelism
         }
 
         long hardLimit = GC.GetConfigurationVariables().TryGetValue("GCHeapHardLimit", out object? limit) && limit is long l ? l : 0;
-        return FreeBudget(info.TotalAvailableMemoryBytes, info.MemoryLoadBytes, info.TotalCommittedBytes, hardLimit);
+        return FreeBudget(info.TotalAvailableMemoryBytes, info.MemoryLoadBytes, info.TotalCommittedBytes, hardLimit, Volatile.Read(ref memoryShare));
     }
 
     /// <summary>
-    /// The budget from what the runtime reports: <see cref="MemoryShare"/> of the free memory, at least a tenth of the total. Under a heap limit
+    /// The budget from what the runtime reports: a part of the free memory, at least a tenth of the total. Under a heap limit
     /// (<c>DOTNET_GCHeapHardLimit</c>, or its percent) the total is the limit while the load is still the machine's, so the free part is the limit less
     /// what the heap has taken (2026-12-22: under a limit of 8 GB on a machine with 19 GB in use the build made one block at a time, 55 s instead of 12 s).
     /// </summary>
@@ -106,13 +120,14 @@ public static class BuildParallelism
     /// <param name="load">The memory in use on the machine.</param>
     /// <param name="committed">The memory the heap of this process has taken.</param>
     /// <param name="hardLimit">The heap limit, or 0 for none.</param>
+    /// <param name="share">The part of the free memory.</param>
     /// <returns>The bytes, or 0 when the total is not known.</returns>
-    internal static long FreeBudget(long total, long load, long committed, long hardLimit)
+    internal static long FreeBudget(long total, long load, long committed, long hardLimit, double share = MemoryShare)
     {
         if (total <= 0) return 0;
         long free = hardLimit > 0 ? hardLimit - committed : total - load;
         free = Math.Max(free, total / 10);   // a machine that reports nearly everything in use still builds, one block at a time
-        return (long)(free * MemoryShare);
+        return (long)(free * share);
     }
 
     private static string ProjectFile(string projectRoot) =>

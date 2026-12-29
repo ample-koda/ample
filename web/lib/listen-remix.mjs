@@ -61,6 +61,6 @@ export function statusText(state, extra = {}) {
 
 /** The beats of a bar in quarter notes for the meter on the composition line of a song text (3/4 and 6/8: 3; none: 4). Nothing is set anywhere. */
 export function meterBeats(songText) {
-  const m = /^\s*(?:composition|project)\s+"(?:[^"\\]|\\.)*"\s*\{[^}\n]*?\bmeter\s+(\d+)\/(\d+)\b/m.exec(String(songText ?? ''));
+  const m = /^[ \t]*(?:composition|project)\s+"(?:[^"\\]|\\.)*"\s*\{[^}\n]*?\bmeter\s+(\d+)\/(\d+)\b/m.exec(String(songText ?? ''));
   return m ? meterBeatsOf(m[1], m[2]) : 4;   // the rule of the server (meter.mjs): half-note meters up to 16/2, a meter it refuses is 4/4
 }

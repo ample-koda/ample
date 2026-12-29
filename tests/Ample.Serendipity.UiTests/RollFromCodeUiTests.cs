@@ -64,7 +64,9 @@ public sealed class RollFromCodeUiTests
             "status: " + studio.StatusText());
         Assert.Null(studio.FindAnywhere(Title("pad")));
 
-        // the clip: the piano roll window opens on it, pinned
+        // the clip: the piano roll window opens on it, pinned. The mouse waits in the corner: over the notes the status bar says the place under it instead
+        System.Drawing.Rectangle main = studio.Main.BoundingRectangle;
+        studio.MoveTo(new System.Drawing.Point(main.Left + 12, main.Top + 6));
         CaretOn(studio, editor, 4);
         studio.Keys(VirtualKeyShort.CONTROL, VirtualKeyShort.ALT, VirtualKeyShort.KEY_P);
         AutomationElement roll = Retry.WhileNull(() => studio.FindAnywhere(Title("melody")), Patience, Poll).Result

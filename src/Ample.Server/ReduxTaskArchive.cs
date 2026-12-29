@@ -1,7 +1,6 @@
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
-using System.Text.RegularExpressions;
 using Ample.Storage.BlackBox;
 
 namespace Ample.Server;
@@ -9,17 +8,9 @@ namespace Ample.Server;
 /// <summary>Stores assistant task summaries and content-addressed, redacted proposal text in AMPLE Redux.</summary>
 internal sealed class ReduxTaskArchive(string projectRoot, Journal journal)
 {
-    private static readonly Regex SecretAssignment = new("(?i)((?:\"?)(?:password|passwd|secret|token|api[_-]?key|access[_-]?key|client[_-]?secret|authorization)(?:\"?)\\s*[:=]\\s*)(\"[^\"]*\"|'[^']*'|[^\\s,;]+)", RegexOptions.Compiled | RegexOptions.CultureInvariant);
-    private static readonly Regex Bearer = new("(?i)\\bBearer\\s+[A-Za-z0-9._~+/-]+=*", RegexOptions.Compiled | RegexOptions.CultureInvariant);
-    private static readonly Regex GithubToken = new("\\b(?:gh[pousr]_[A-Za-z0-9_]{20,}|sk-[A-Za-z0-9_-]{20,})\\b", RegexOptions.Compiled | RegexOptions.CultureInvariant);
     private readonly string artifacts = Path.Combine(projectRoot, ".ample", "blackbox", "artifacts");
 
-    public static string Redact(string text)
-    {
-        string redacted = Bearer.Replace(text, "Bearer [REDACTED]");
-        redacted = SecretAssignment.Replace(redacted, match => match.Groups[1].Value + (match.Groups[2].Value[0] is '\"' or '\'' ? match.Groups[2].Value[..1] + "[REDACTED]" + match.Groups[2].Value[..1] : "\"[REDACTED]\""));
-        return GithubToken.Replace(redacted, "[REDACTED]");
-    }
+    public static string Redact(string text) => SecretText.Redact(text);
 
     public void RecordTask(AiTask task, string status) => RecordTask(task, status, null);
 

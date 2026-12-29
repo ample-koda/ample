@@ -25,7 +25,10 @@ public partial class MainWindow
     {
         ShowStartMode();
         PatSong.Chosen += pattern => SetPlaysPattern(pattern);
+        PatSong.LookRequested += rack => ActiveSong?.ShowLane(rack ? LanePart.Rack : LanePart.Playlist);
         PatSong.ModeChosen += ChoosePlayMode;
+        PatSong.PatternsRequested += at => ActiveSong?.OpenPatternList(at);
+        PatSong.PatternStepped += by => ActiveSong?.StepPattern(by);
         Tempo.TempoCommitted += tempo =>
         {
             if (ActiveSong is { } song && !song.SetSongTempo(TempoTyping.Text(tempo))) ShowTempoOf(song);   // refused: the old number comes back
@@ -33,6 +36,7 @@ public partial class MainWindow
         Tempo.Refused += text => Say(text);
         Tempo.AskedFor += what =>
         {
+            if (what == "lane") ActiveSong?.AskTempoRow();
             if (what == "lane") ShowView(2);   // the tempo lane stands above the ruler of the arrangement
             else ShowSongProperties();
         };
@@ -96,6 +100,7 @@ public partial class MainWindow
     {
         MetronomeButton.IsChecked = PlayMetronomeItem.IsChecked = LiveAdapter.HasMetronome;
         TypingKeysItem.IsChecked = TypingKeysOn;
+        ShowCountIn();
     }
 
     // ---- the modes ----
@@ -123,13 +128,19 @@ public partial class MainWindow
     private void ShowTransportModes()
     {
         bool patterns = StudioBehaviour.Of("transport.modes") == "pattern-song";
+        patterns |= StudioMaterials.On;   // AMPLE Metal has both: Pattern and Song in the plate, the three modes in one key beside it
         ModeWell.Visibility = patterns ? Visibility.Collapsed : Visibility.Visible;
         PatSong.Visibility = patterns ? Visibility.Visible : Visibility.Collapsed;
         if (!patterns) playsPattern = false;   // without the switch nobody would see why only a pattern plays
         ShowPatternSwitch();
     }
 
-    private void ShowPatternSwitch() => PatSong.Show(playsPattern, WhyNoPattern(), playModeNow);
+    private void ShowPatternSwitch()
+    {
+        PatSong.Show(playsPattern, WhyNoPattern(), playModeNow);
+        (string Name, string Block)? open = StudioMaterials.On && ActiveSong?.Parsed is not null ? ActiveSong.PatternNow() : null;
+        PatSong.ShowPattern(open?.Name, open?.Block);
+    }
 
     private readonly System.Runtime.CompilerServices.ConditionalWeakTable<SongDocument, string> lastPatterns = [];   // per song, the block with a pattern that was chosen last
 
@@ -232,16 +243,14 @@ public partial class MainWindow
             ? "This version is read-only: its tempo cannot be changed." : null;
         // song-clock-ok: the box shows and changes the tempo of the composition line, and says when the song has more
         Tempo.Show(project?.Tempo ?? 120, project?.Timeline?.Entries.Any(e => !e.IsMeter) == true, why);
+        ShowSongFacts(song);
+        FollowStrum(song);
     }
 
     // a block was opened that has no window: its values are in Properties, and the keyboard goes there
     private void ShowPropertiesOfChosen()
     {
-        if (!ShowRightItem.IsChecked)
-        {
-            ShowRightItem.IsChecked = true;
-            TogglePropertiesClick(this, new RoutedEventArgs());
-        }
+        if (Panel("properties")?.IsVisible != true) TogglePanel("properties", true);
 
         ShowProperties();
         Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Input,
@@ -309,16 +318,27 @@ public partial class MainWindow
         foreach (double db in new[] { -24.0, -18, -12, -6 })
         {
             MenuItem choice = new() { Header = $"{db:0} dB", IsCheckable = true, IsChecked = settings.Playback.ClickDb == db };
-            choice.Click += (_, _) =>
-            {
-                settings.Playback.ClickDb = db;
-                ShowClickLevel();
-                if (!PictureRun) _ = settings.Save(StudioSettings.DefaultPath);
-            };
+            choice.Click += (_, _) => SetClickLevel(db);
             level.Items.Add(choice);
         }
 
         menu.Items.Add(level);
+    }
+
+    private void ClickLevelClick(object sender, RoutedEventArgs e)
+    {
+        if (sender is not MenuItem { Tag: string tag }) return;
+        SetClickLevel(ClickLevelOf(tag));
+        SyncPlayMenu();
+    }
+
+    private static double ClickLevelOf(string tag) => double.Parse(tag["click:".Length..], System.Globalization.CultureInfo.InvariantCulture);
+
+    private void SetClickLevel(double db)
+    {
+        settings.Playback.ClickDb = db;
+        ShowClickLevel();
+        if (!PictureRun) _ = settings.Save(StudioSettings.DefaultPath);
     }
 
     // the click of a song that plays and that of a take have one level
@@ -416,7 +436,8 @@ public partial class MainWindow
             + $"swaps {audio.Swaps}, underruns {audio.Underruns}, last {(lines.Count > 0 ? lines[^1] : "none")}"));
         bool swapping = audio.Swapping;
         StopAudio();
-        Say(swapping ? "The change could not come in; press Space to start again." : "The sound stopped; press Space to start again.", ToastKind.Info);
+        string again = KeyMap.Now("play-pause") is { } keys ? "; press " + keys + " to start again." : ".";
+        Say((swapping ? "The change could not come in" : "The sound stopped") + again, ToastKind.Info);
         return true;
     }
 }

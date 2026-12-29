@@ -2,14 +2,59 @@
 
 ## Unreleased
 
+### Changed
+- The version of the language definition is `4.0` (it was `1.1`): its first number is now the `ample N` of the songs. No song changes. An `.ampletx` package made before this gives the notice that its language data has another version.
+
+### Fixed
+- Migrating gives the same song from `ample migrate`, the dialog and the quick fix of the editor. The quick fix refused a song with a `variants` block, a caught `fail` or an imported component, and left old port names.
+- Migrating writes the old words into the process of a component that the song itself declares, so its blocks keep their sound. It used to write them in blocks of the song and in component files only.
+  An eq, filter, bitcrusher, deesser, width, duck, stretch or pitch in a process takes the word `takes="ample-legacy-v0.3.0"`, so a component file with one can be migrated too.
+- Migrating keeps a comment after the composition line; such a song was refused.
+- Migrating refuses a song that would get an error it did not have, also when the song has the same error elsewhere, and a `from` line that reads a `variants` block which nothing feeds.
+- Migrating refuses to rename a block named `default` that draws from its name (drums without a `seed`, `midi-humanize`): under another name it sounds different. Rename it yourself first.
+- More than 1,000 constants that read each other in a row (`let a = b`, `let b = c` and so on) always give `AMP5712`. Before, the same song passed or failed as the evaluator happened to be optimized.
+- A lone `|` in the `melody` of a midi-clip is a bar line that takes no time from `ample 4` (it used to shift everything after it by one beat). `AMP1159` warns when it is not on a bar line of the clip and names the bar. Any other word that is not a note, a rest or a dynamics marker (`c` without an octave) is the error `AMP1158`. Ample 3 and older keep the sound, a rest of one beat, and get the warning `AMP1160`; migrating writes `r` for the `|`. The build, `ample check` and the melody editor read a word with one function (`ClipShorthand.WordKind`).
+- A `|> bake` stage writes its notes as bars of the song's meter (3 beats in 3/4) from `ample 4`. Ample 3 and older keep 4/4 bars.
+
 ### Added
+- View block: `track 2 "Ideas"` names a free track of the Playlist, `on 2 bass 5` puts the clip of `bass` at bar 5 on it, and `color beat kick lightcoral` gives a voice of a `drums` block a
+  colour. They change no sound. An older AMPLE refuses these lines with `AMP1114`.
+- View block: `marker "Drop" at 33` names a bar on the ruler of the Playlist. It changes no sound. An older AMPLE refuses the line with `AMP1114`.
+- `drums` and `guitar`: `rest` in a `song` line is a bar without a hit or a strum (`song pattern*4 rest*2 fill`). A block with a pattern of its own that is called rest plays that one, as before. An older AMPLE refuses the word with `AMP5351`.
+- `tint`: a colour of your own, in quotes (`tint "#ff8800"`), next to the names. An older AMPLE refuses it with `AMP2022`.
+- `mixer` and `bus`: up to 512 inputs (it was 16). `audio17` to `audio512` are inputs, `inputs` takes up to 512, and `gain17` to `gain512` and `pan17` to `pan512` are the level and the place of those inputs. A mixer grows by one input for every sound that is connected to it. `audio513` is an error (`AMP2006`) and `gain513` an unknown parameter (`AMP2003`); `gain17` on a mixer that has fewer inputs gives the warning `AMP2120`, as `gain9` does on a mixer of four. A song with 16 inputs or fewer keeps its text, its sound and its takes; the `send` still has 4 inputs and the `join` 8.
+- `ample check` reads more with the readers of the build, so it says these before a build does: an option of a section that cannot be read (`AMP5351`), a drum grid (`AMP5351`), the text or the file of a sequence (`AMP5380`) and
+  the points of a `curve` block (`AMP5371`). New warnings: `AMP2293` (bars after bar 8 are not played), `AMP2294` (sections of a module block are left out), `AMP2295` (a parameter does not follow the control it
+  reads), `AMP2296` (a melody note stops at its bar line), `AMP2297` (a `fire` block that never fires) and `AMP2298` (a wave that a sequence channel does not have).
+- A point of `auto(...)` takes `%` where the parameter is in `%`, the time of an envelope point takes `ms` and `s`, and the vowel of a formant filter may be its letter (`vowel a`). The build stopped on them.
+- `AMP1161` (info): all points of a curve lie on or after the bar where the placed block before it starts, so they may be meant as bars of the song. The message names the bar of the song; the fix rewrites the points.
+- `AMP2021` also looks at `vowel`, `voice` and `mouth` of a `delay-llama`. The points of a `pitch` curve have their own scale: -100 to 100 with `range`, else -48 to 48 semitones.
+- `AMP2299` (warning): a row in a pattern of a sequence for a channel that does not exist (`leed` for `lead`). The row is silent, in the build too.
+- `L016` says for `Em:3` that a chord takes no length.
+- `AMP2292` (error): a value of `lfo(...)` or `env(...)` with a unit other than dB (`lfo(4, -12 %, 0)`; `%`, `Hz`, `ms`, `st`). The build already refused it (`AMP5371`); `ample check` now says so first, from the same rule (`CurveUnits`). A song of an earlier `ample N` that now fails the check did not build either.
+- `AMP2291` (error): a compressor, chorus, gate or limiter without sections in an ample 2 song or later, with a plain value outside its 1.x range (`chorus c { depth 25 }`). The build already refused it (`AMP5351`); `ample check` now says so first.
+- `import-audio`: `placements continue | restart` (default `continue`). With `restart` the file begins again at every placement (`at 4 for 4, 10 for 4`), with its `offset` and its `loop`. A song without
+  the word keeps its text, its sound and its takes. An older AMPLE refuses the word with `AMP2003`.
+- `import-audio`: `tail-bars <bars>` (default 0): the file sounds on after its placement, into the tail of the master, and the song is not longer for it. A Derived package writes it for a baked
+  reverb that rings past the last bar. A song without the word keeps its text, its sound and its takes. An older AMPLE refuses the word with `AMP2003`.
+- `import-audio` with `placements restart`: two placements may overlap (`at 1 for 4, 4 for 4`). The first flows into the second over the bars they share, with `crossfade_curve`. `L004` stays for three at the same time and for one inside another.
 - `midi-clip`, `midi`, `sequencer` and `drums`: `placements continue | restart` (default `continue`), the word the tracker has. With `restart` the notes, the melody, the chords, the file, the song of patterns or the playlist, and the curves of a clip, begin again at every placement
   (`at 1 for 4, 15 for 4`), with their loop, so a change of the pattern is heard at each. A song without it keeps its text, its sound and its takes. An older AMPLE refuses the word with `AMP2003`.
 - `shift(length, of=clip)` in a note pipeline and `of clip` on a `shift` block mark a shift as the place of a clip. The sound is that of a plain shift. The Playlist writes it.
 - `L015 clip-without-notes`: a clip of an instrument lies where its notes are over.
+- `L016 chord-not-built`: a name in the `chords` line of a midi-clip that is not a chord symbol.
+- `midi-clip` `chords` and the `chords(...)` helper know more qualities: 5, M, -, +, sus, 7sus4, 9sus4, 69, m69, madd9, add11, M7, min7, mMaj7, 7b5, 7#5, aug7, maj9,
+  m9, 7b9, 7#9, maj7#11, 11, m11, 13, maj13, m13.
 - `AMP2264` counts the notes of a block with several placements up to the end of the last one, not of the longest.
 
 ### Changed
+- `midi-clip`: new `chord-symbols full | ample-legacy-v0.3.1` (default `full` in ample 4). A chord symbol builds its whole chord: Cmaj9, Gm11, D7sus4, C13 and Ab5 play
+  all their tones. Ample 3 knew the qualities up to 9 and played any other as a triad without a word, and a quality that starts with m as minor (Cmaj9 played C Eb G).
+  Migrating to ample 4 writes `chord-symbols ample-legacy-v0.3.1` into a clip whose chords the two readings play differently.
+- A length in bars written in a helper (`4bars`, a default of a parameter, a returned duration) is a bar of the song's meter from ample 4: in 6/8 or 3/4 `place(src.notes, 4bars)` lands where `src.notes |> shift(4bars)` does. Ample 3 and older counted such a bar as 4 beats and keep that result (issue #3360).
+  The steps in a helper (`bars`, `repeat`, `concat`), notes written or baked there and the span of `Note()` and `emptyNotes()` count the same bars.
+  `midi-clip`: new `helper-bars meter | ample-legacy-v0.3.2` (default `meter` in ample 4). Outside 4/4, migrating to ample 4 writes `helper-bars ample-legacy-v0.3.2` into every clip whose notes a
+  helper, a constant or a sum works out, unless the author takes the new sound. An `assert` in an ample 3 song counts these bars as its build does.
 - `sequencer`: new `meter song | ample-legacy-v0.3.0 | ample-legacy-v0.2.2` (default `song` in ample 4). The notes, bends and formula rows of its channels now count
   in bars of the song's meter: in 3/4 beat 1 comes one quarter after the bar line. Ample 3 squeezed four quarters into every bar of a tone, sample or llama channel,
   so those notes came too early and drifted from the `gm` channels of the same pattern. In 4/4 nothing changes, and drum steps and strums always followed the meter.
@@ -27,6 +72,34 @@
 - `midi-clip`: new `loop-count exact | ample-legacy-v0.3.1` (default `exact` in ample 4). `loop 2` in a clip whose notes are a pipeline (`notes riff.notes |> transpose(5)`) plays the notes twice.
   A build of ample 3 looped them two times over, so they played four times when the clip was long enough; `loop on`, `loop until` and written notes were right. Migrating to ample 4 writes
   `loop-count ample-legacy-v0.3.1` into such a clip, unless the author takes the new sound; an `ample 3` song plays as before.
+- `delay`, `reverb`, `convolution` and `galactic`: new `ring-out on | ample-legacy-v0.3.2` (default `on` in ample 4). Without a placement such a block goes on after the sound that feeds it, in whole bars, until it
+  is 60 dB down and at most 20 seconds; ample 3 built it as long as its input and cut the echo off. The end does not change for a block with `at/for`, after a mixer, or when a reader works with the whole
+  length of its sound (`join`, `crossfade`, `reverse`, `stretch`, `fade`, a `fadeout`). An `ample 3` song keeps its sound and its takes; migrating writes `ring-out ample-legacy-v0.3.2` where the end can be
+  heard, unless the author takes the new sound.
+- `import-audio`: new `file-start exact | ample-legacy-v0.3.2` (default `exact` in ample 4). `offset 1 s` waits a second before the sound for every file. Ample 3 counted it the other way for a WAV of 24 bits
+  or more at 44.1 kHz without `loop` (it cut the first second off), and began further on in such a file when the first written placement is not the earliest. An `ample 3` song keeps its sound and its takes;
+  migrating writes `file-start ample-legacy-v0.3.2` into a block where that can be heard, unless the author takes the new sound. A block with `placements restart` is right in every version.
+- New words for readings that change with ample 4. Each is a **sound choice** with a word of its own. The word of the block decides, else the version of the song. An older song keeps its sound and its takes; migrating writes
+  `ample-legacy-v0.3.2` into each block where the difference can be heard, or nothing for a block that takes the new sound.
+  - `long-time exact` (`delay` with sections): the echo comes at the written `time`. Ample 3 played a time above 486.95 ms at once, without an echo.
+  - `open-length content` (`midi-clip`, `drums`, `send`): a block without a placement and without `bars` is as long as what it holds, at least 8 bars: its notes, its `song` line, or the whole song for a send behind a mixer or a
+    bus. Ample 3 stopped it after 8 bars; `AMP2293` says so where something is lost.
+  - `note-steps exact` (`midi-clip` with a pipeline): `repeat`, `shift` in bars and `bars(a..b)` count the bars of the song, also after a change of the meter, and every pass of `repeat` strikes a tied note again.
+  - `long-notes full` (`midi-clip` with a `melody`): a note sounds as long as it says, also over a bar line, at most to the end of the clip. Ample 3 stopped it at the bar line (`AMP2296`).
+  - `key-input used` (`gate` and `limiter` without sections): a connected `key` decides, as in a compressor. Ample 3 ignored it.
+  - `step-grid beat` (`chop`): every step starts on its own place on the beat. In ample 3 all steps had the length of the first in whole samples, so a long pattern drifted.
+  - `width-control follow` (`width` without sections): `width 90 + 70 * k.level` follows its control. Ample 3 played the first number.
+  - `bow-loop steady` (`modal`, model `modal`): every note dies out. In ample 3 some pitches with some geometries went on as a tone near 10 kHz.
+  - `high-notes held` (`physical`, flute presets `velvet` and `velvet-pure`): held notes above g5 keep their tone.
+  - `tone-level headroom` (`sequencer`): the built-in tones are 6 dB softer, so a note at velocity 127 stays below full scale.
+  - `last-notes ring` (`master` with its `tail`): an instrument without a placement that plays to the end of the song sounds on with its release. A drum pattern, a sequence, a tracker and a placed block stop at their end.
+  - `free-phase song` (`synth` and `sampler` with sections): a free LFO (`retrigger free`), oscillator or operator (`phase-mode free`) runs on the clock of the song, from bar 1, also with later tempos and meters, so a clip that begins in bar 4 meets it a few bars on and a range of the song has the phase of the whole. Ample 3 counted from the first bar of the block, so a clip in bar 4 sounded as one in bar 1.
+  - `clap-render offline` (`plugin-instrument` and `plugin-effect` with a CLAP plugin): a build tells the plugin that it renders, so it may take the time for a better sound. Ample 3 told it nothing.
+  - `sfz-keys control` (`sampler`, `drums`, `bass`, `piano`, `guitar` and `sequencer` with an `.sfz` file): `note_offset` and `octave_offset` in
+    the `<control>` of the file move its keys, and hold until a later `<control>` writes another value, as in sfizz. With `sfz-keys linuxsampler` a
+    new `<control>` begins without them, as in LinuxSampler. Ample 3 played the keys as they are written.
+- The sections of a block in a module (`osc`, `amp`, `filter`) play when the module file says `ample 4`. An older module file plays without them, and `AMP2294` says which are left out.
+- `opl`: the block is 20 dB louder, as loud as the other instruments at the same `gain`. This holds for every version; the block is not in a release yet.
 - `midi-clip` and `sequencer`: new `bends joined | ample-legacy-v0.3.1` (default `joined` in ample 4). A bent note over a bar line (tied pieces with the same `;bend=`) is one glide
   over the whole note; ample 3 began the bend again in every piece. An `ample 3` song keeps its sound; migrating writes `bends ample-legacy-v0.3.1` where such a note may be,
   unless the author takes the new sound. The same choice holds the place of a bend outside 4/4: in ample 4 the bend of a note of a `midi-clip` lies on its note in every meter; ample 3 counted

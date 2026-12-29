@@ -81,7 +81,7 @@ public sealed record MidiDevicesHost
     public IReadOnlyList<(string Label, IReadOnlyList<string> Names, Func<int> Chosen, Action<int> Choose)> Pressure { get; init; } = [];
 }
 
-/// <summary>View > MIDI Devices (the design contract of M25, section 8): the devices at the left, the chosen one at the right, who leads the clock at the bottom.</summary>
+/// <summary>View > MIDI panels > MIDI Devices (the design contract of M25, section 8): the devices at the left, the chosen one at the right, who leads the clock at the bottom.</summary>
 public sealed class MidiDevicesPanel : UserControl, IStudioPanel
 {
     /// <summary>Under this width the details stand below the list.</summary>

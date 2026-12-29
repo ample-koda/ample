@@ -72,6 +72,12 @@ public sealed partial class FuseChainHost
             {
                 // one parse for play of this text, shared with the notes made on open and the tree (Pulse's own; the song was read twice more here)
                 IFuseProject parser = Project() ?? studio;
+                // a sequence changed a moment ago is on the disk before the song is read; when it cannot be written the person is told what plays
+                if (await studio.Sequences.SettleAsync() is { } unwritten)
+                {
+                    Log("warning", "Pulse plays the file as it is on the disk: " + unwritten, null);
+                }
+
                 AmpleDocument parsed = await Task.Run(() => parser.ParseForPlay(text));
                 Trace?.Invoke("start: parsed");
                 PulseOptions options = await studio.PulseOptionsAsync(parsed);
@@ -79,7 +85,7 @@ public sealed partial class FuseChainHost
                 if (mine != version || !pulse) return;
                 FusePlan.LongConvolution = LongConvolutionFor(options);
                 bool mapped = PulseSession.IsMapped(parsed);
-                if (options.Mode != Ample.Language.PulseMode.Jam || mapped)
+                if (options.Mode != Ample.Language.PulseMode.Jam)
                 {
                     // takes float: the planner plays the take of a float block and the master reads its float input, so the segment modes play a float song too
                     if (mine != version || !pulse) return;
@@ -92,9 +98,9 @@ public sealed partial class FuseChainHost
                     {
                         long asked = version;
                         if (SampleGate?.Invoke() == false || asked != version) return;
-                        // the live tree works in bars of one length: a song whose tempo or meter changes later plays what the build makes of it, in every mode
+                        // the planner works in bars of one length: a song whose tempo or meter changes later plays its takes in these modes (Jam plays it live)
                         if (mapped) Log("info", PulseSession.MappedLine, null);
-                        await StartSegmentsAsync(studio, song, master, mapped && options.Mode == Ample.Language.PulseMode.Jam ? options with { Mode = Ample.Language.PulseMode.Exact } : options);
+                        await StartSegmentsAsync(studio, song, master, options);
                         return;
                     }
                 }

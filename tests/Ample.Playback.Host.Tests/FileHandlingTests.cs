@@ -170,6 +170,47 @@ public class PlaybackOpenerTests : IDisposable
         Assert.Equal([1, 2, 3], await File.ReadAllBytesAsync(Path.Combine(prepared.Root, "a.bin")));
     }
 
+    private static TxSource PluginSound(string? key = null, string output = "audio", string plugin = "maker.tone", string toolprint = "{}", string path = "plugin-sounds/x.wav") =>
+        new(path, AmpleTx.Roles.PluginSound, "audio/wav", "x.wav", "p", Bytes: [1, 2, 3], Info: new JsonObject
+        {
+            ["key"] = key ?? new string('a', 64),
+            ["output"] = output,
+            ["printName"] = plugin,
+            ["print"] = System.Text.Json.JsonSerializer.SerializeToNode(
+                new Ample.Audio.Engine.StoredToolprint(plugin, "plugin." + plugin, "1.0.0", "unverified", toolprint, "Tone", "1")),
+        });
+
+    [Fact]
+    public async Task The_sound_of_a_plugin_block_goes_where_the_build_looks_for_it()
+    {
+        using PreparedSong prepared = await PlaybackOpener.PrepareAsync(MakePackage(Song(), PluginSound()), Stage, CancellationToken.None);
+        string folder = Path.Combine(prepared.Root, ".ample", "plugin-sounds");
+        Assert.Equal([1, 2, 3], await File.ReadAllBytesAsync(Path.Combine(folder, new string('a', 64) + ".audio.wav")));
+        Assert.Equal("Tone", Ample.Audio.Engine.PluginSounds.Print(prepared.Root, "maker.tone")?.Name);
+        Assert.False(Directory.Exists(Path.Combine(prepared.Root, "plugin-sounds")));
+        Assert.Empty(prepared.Warnings);
+    }
+
+    [Theory]
+    [InlineData("../../x", "audio", "maker.tone", "{}")]
+    [InlineData(null, "../audio", "maker.tone", "{}")]
+    [InlineData(null, "audio", "../x", "{}")]
+    [InlineData(null, "audio", "maker.tone", "[]")]
+    [InlineData(null, "audio", "maker.tone", "no json")]
+    public async Task A_plugin_sound_that_names_another_place_or_print_is_refused(string? key, string output, string plugin, string toolprint)
+    {
+        PlaybackException refused = await Refused(PlaybackOpener.PrepareAsync(MakePackage(Song(), PluginSound(key, output, plugin, toolprint)), Stage, CancellationToken.None));
+        Assert.Equal(WireError.InvalidPackage, refused.Code);
+        Assert.Empty(Directory.GetDirectories(Stage));
+    }
+
+    [Fact]
+    public async Task Two_sounds_for_one_output_of_a_block_are_refused()
+    {
+        string package = MakePackage(Song(), PluginSound(), PluginSound(path: "plugin-sounds/y.wav"));
+        Assert.Equal(WireError.InvalidPackage, (await Refused(PlaybackOpener.PrepareAsync(package, Stage, CancellationToken.None))).Code);
+    }
+
     [Fact]
     public async Task Packs_externals_settings_and_the_master_are_not_unpacked_and_the_player_is_told()
     {
@@ -208,7 +249,11 @@ public class PlaybackOpenerTests : IDisposable
     [Fact]
     public async Task Two_entries_that_differ_only_in_case_are_refused()
     {
-        string package = MakePackage(Song(), Source("a.bin", [1]), Source("A.bin", [2]));
+        // AMPLE does not write such a package, so the name is changed afterwards
+        string package = MakePackage(Song(), Source("a.bin", [1]), Source("b.bin", [2]));
+        string text = await File.ReadAllTextAsync(package);
+        Assert.Contains("\"b.bin\"", text, StringComparison.Ordinal);
+        await File.WriteAllTextAsync(package, text.Replace("\"b.bin\"", "\"A.bin\"", StringComparison.Ordinal));
         Assert.Equal(WireError.InvalidPackage, (await Refused(PlaybackOpener.PrepareAsync(package, Stage, CancellationToken.None))).Code);
     }
 

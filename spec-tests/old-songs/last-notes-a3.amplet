@@ -1,0 +1,19 @@
+composition "Old song last-notes a3" { ample 3  takes 16  tempo 240  master-seed 2515 }
+
+# A song that ends on held notes, with the tail of the master (LastNotes).
+
+midi-clip tune {
+  bars 2
+  notes 1:0:4:57:100 2:0:4:60:100 2:0:4:64:100
+}
+
+synth lead {
+  wave saw
+  gain -12 dB
+  release 1500 ms
+  from tune.notes -> notes
+}
+
+master master {
+  from lead.audio -> audio
+}

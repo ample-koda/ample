@@ -30,6 +30,7 @@ public sealed class TrackerPackageTests : IAsyncLifetime
 
         """;
 
+    private const string Notes = "midi-clip n {\n  bars 1\n  notes 1:0:1:60:100 1:1:1:62:100\n}\n";
     private const string Master = "master m {\n  from t.audio -> audio\n}\n";
 
     // the three files that tiny.ampletracker names, by their place next to it
@@ -170,6 +171,34 @@ public sealed class TrackerPackageTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task A_tracker_goes_to_the_chosen_folder_with_all_its_samples()
+    {
+        ProjectSession to = await ProjectAsync("to");
+        Directory.CreateDirectory(At(to, "sounds"));
+        await File.WriteAllBytesAsync(At(to, "sounds/saw.wav"), Bytes("saw"));   // the same sound under another name: the tracker still finds its own next to it
+        using TxPackage p = Package("composition \"t\" { ample 4  tempo 125  master-seed 1 }\ntracker t {\n  file trackers/tiny.ampletracker\n}\n" + Master,
+            [Text("tiny"), Wav("pluck"), Wav("saw"), Wav("tick")]);
+        await TxImport.ApplyAsync(to, p, Into(to) with { SamplesFolder = "music/new" }, CancellationToken.None);
+        Assert.Contains("file music/new/tiny.ampletracker\n", await File.ReadAllTextAsync(At(to, "in.amplet")), StringComparison.Ordinal);
+        foreach (string sample in (string[])["pluck", "saw", "tick"]) Assert.True(File.Exists(At(to, $"music/new/samples/{sample}.wav")), sample);
+        Assert.False(Directory.Exists(At(to, "trackers")));
+        await PrepareAsync(to, "full", "in.amplet");
+    }
+
+    [Fact]
+    public async Task Samples_a_tracker_finds_by_its_own_name_keep_their_place()
+    {
+        ProjectSession to = await ProjectAsync("to");
+        TxSource own = new("t-samples/hat.wav", AmpleTx.Roles.Source, "audio/wav", "hat.wav", "t-samples/hat.wav", Bytes: Bytes("tick"));
+        TxSource other = new("audio/b.wav", AmpleTx.Roles.Source, "audio/wav", "b.wav", "audio/b.wav", Bytes: Bytes("saw"));
+        string song = "composition \"t\" { ample 4  tempo 125  master-seed 1 }\ntracker t {\n}\nimport-audio b at 1 for 1 {\n  file audio/b.wav\n}\n" + Master;
+        using TxPackage p = Package(song, [own, other]);
+        await TxImport.ApplyAsync(to, p, Into(to) with { SamplesFolder = "music/new" }, CancellationToken.None);
+        Assert.True(File.Exists(At(to, "t-samples/hat.wav")));
+        Assert.True(File.Exists(At(to, "music/new/b.wav")));
+    }
+
+    [Fact]
     public async Task A_sample_the_project_has_under_another_name_is_still_put_next_to_its_tracker()
     {
         ProjectSession to = await ProjectAsync("to");
@@ -204,6 +233,104 @@ public sealed class TrackerPackageTests : IAsyncLifetime
     }
 
     private static string At(ProjectSession session, string path) => Path.Combine(session.Root, path.Replace('/', Path.DirectorySeparatorChar));
+
+    [Theory]
+    [InlineData(null, "<global> default_path=../Samples/\n")]
+    [InlineData("music/new", "<global> default_path=../Samples/\n")]
+    [InlineData(null, "<control> default_path=../Samples/\n")]
+    [InlineData("music/new", "<control> default_path=../Samples/\n")]
+    public async Task The_samples_of_an_sfz_map_go_where_the_map_looks_for_them(string? folder, string header)
+    {
+        ProjectSession to = await ProjectAsync("to");
+        Directory.CreateDirectory(At(to, "own"));
+        await File.WriteAllBytesAsync(At(to, "own/my-saw.wav"), Bytes("saw"));   // the project has the sound already, but the map does not look there
+        const string Map = "#include \"map/keys.sfz\"\n<region> sample=pluck.wav key=62\n";
+        static TxSource File_(string path, string? text, byte[]? bytes) =>
+            new(path, AmpleTx.Roles.Source, text is null ? "audio/wav" : "text/plain", Path.GetFileName(path), path, Text: text, Bytes: bytes);
+        using TxPackage p = Package("composition \"t\" { ample 4  tempo 125  master-seed 1 }\npiano t {\n  set kit/Programs/i.sfz\n  from n.notes -> notes\n}\n" + Notes + Master,
+        [
+            File_("kit/Programs/i.sfz", Map, null),
+            File_("kit/Programs/map/keys.sfz", header + "<region> sample=saw.wav key=60\n", null),
+            File_("kit/Samples/saw.wav", null, Bytes("saw")),
+            File_("kit/Samples/pluck.wav", null, Bytes("pluck")),
+        ]);
+        await TxImport.ApplyAsync(to, p, Into(to) with { SamplesFolder = folder }, CancellationToken.None);
+        string at = folder ?? "kit";
+        Assert.Contains($"set {at}/Programs/i.sfz\n", await File.ReadAllTextAsync(At(to, "in.amplet")), StringComparison.Ordinal);
+        Assert.Equal(Map, await File.ReadAllTextAsync(At(to, at + "/Programs/i.sfz")));
+        Assert.Equal(Bytes("saw"), await File.ReadAllBytesAsync(At(to, at + "/Samples/saw.wav")));
+        Assert.Equal(Bytes("pluck"), await File.ReadAllBytesAsync(At(to, at + "/Samples/pluck.wav")));
+        Assert.True(File.Exists(At(to, at + "/Programs/map/keys.sfz")));
+        await PrepareAsync(to, "full", "in.amplet");   // it builds
+    }
+
+    // security finding 271: what an import keeps of a map is the files, not every way the map writes their paths
+    [Theory]
+    [InlineData("<control>", 200_000)]
+    [InlineData("<global>", 200_000)]
+    [InlineData("<control>", 4_000)]
+    [InlineData("<global>", 4_000)]
+    public void The_paths_of_an_sfz_map_do_not_fill_the_memory_of_an_import(string header, int length)
+    {
+        string map = $"{header} default_path={string.Concat(Enumerable.Repeat("./", length / 2))}\n"
+            + string.Concat(Enumerable.Range(0, 5_000).Select(i => $"<region>sample={i:x}/../saw.wav key=60\n"));
+        using TxPackage p = Package("composition \"t\" { ample 4  tempo 125  master-seed 1 }\npiano t {\n  set kit/i.sfz\n  from n.notes -> notes\n}\n" + Notes + Master,
+        [
+            new("kit/i.sfz", AmpleTx.Roles.Source, "text/plain", "i.sfz", "kit/i.sfz", Text: map),
+            new("kit/saw.wav", AmpleTx.Roles.Source, "audio/wav", "saw.wav", "kit/saw.wav", Bytes: Bytes("saw")),
+        ]);
+        Dictionary<string, TxImportItem> byPath = p.Entries.ToDictionary(TxTrackers.Logical, e => new TxImportItem { Entry = e });
+        Assert.InRange(TxTrackers.MapPaths(p, new TxTrackers.PackagePaths(byPath), "kit/i.sfz").Sum(path => (long)path.Length), 0, 1_000);
+    }
+
+    // a map may write a name in other letters, and Linux needs a file for each; without a limit a package of 2 MB wrote gigabytes (security finding 272)
+    [Theory]
+    [InlineData(16, 1, "<control>", true)]
+    [InlineData(17, 1, "<control>", false)]
+    [InlineData(17, 1, "<global>", false)]
+    [InlineData(4_000, 1, "<control>", false)]
+    [InlineData(8, 2, "<control>", true)]
+    [InlineData(8, 40, "<control>", false)]
+    public async Task One_file_goes_to_a_few_places_at_most(int ways, int maps, string header, bool taken)
+    {
+        ProjectSession to = await ProjectAsync("to");
+        static string Name(int i) => string.Concat("abcdefghijklmnop".Select((c, bit) => (i >> bit & 1) == 1 ? char.ToUpperInvariant(c) : c));
+        Directory.CreateDirectory(At(to, "kit"));
+        await File.WriteAllTextAsync(At(to, "kit/" + Name(0) + ".wav"), "another file");   // the places are taken, so all of them move
+        for (int m = 0; m < maps; m++) await File.WriteAllTextAsync(At(to, $"kit/i{m}.sfz"), "another map");
+        TxSource[] sources =
+        [
+            .. Enumerable.Range(0, maps).Select(m => new TxSource($"kit/i{m}.sfz", AmpleTx.Roles.Source, "text/plain", $"i{m}.sfz", $"kit/i{m}.sfz",
+                Text: header + " default_path=./\n" + string.Concat(Enumerable.Range(m * ways, ways).Select(i => $"<region> sample={Name(i)}.wav key=60\n")))),
+            new($"kit/{Name(0)}.wav", AmpleTx.Roles.Source, "audio/wav", "saw.wav", $"kit/{Name(0)}.wav", Bytes: Bytes("saw")),
+        ];
+        using TxPackage p = Package(
+            "composition \"t\" { ample 4  tempo 125  master-seed 1 }\npiano t {\n  set kit/i0.sfz\n  from n.notes -> notes\n}\n" + Notes + Master, sources);
+        Task Import() => TxImport.ApplyAsync(to, p, Into(to), CancellationToken.None);
+        bool oneFile = OperatingSystem.IsWindows() || OperatingSystem.IsMacOS();   // there every way is the same file
+        taken |= oneFile && ways <= TxTrackers.MaxPlaces;
+        if (taken) await Import();
+        else Assert.Contains("16 places", (await Assert.ThrowsAsync<AmpleException>(Import)).Message, StringComparison.Ordinal);
+        string made = At(to, "imported");
+        int files = Directory.Exists(made) ? Directory.GetFiles(made, "*.wav", SearchOption.AllDirectories).Length : 0;
+        Assert.Equal(!taken ? 0 : oneFile ? 1 : ways * maps, files);   // every way finds its sample
+    }
+
+    [Fact]
+    public async Task When_the_place_of_a_sample_is_taken_the_sfz_map_moves_with_all_its_samples()
+    {
+        ProjectSession to = await ProjectAsync("to");
+        Directory.CreateDirectory(At(to, "kit"));
+        await File.WriteAllTextAsync(At(to, "kit/saw.wav"), "another file");
+        TxSource map = new("kit/i.sfz", AmpleTx.Roles.Source, "text/plain", "i.sfz", "kit/i.sfz", Text: "<region> sample=saw.wav key=60\n");
+        TxSource saw = new("kit/saw.wav", AmpleTx.Roles.Source, "audio/wav", "saw.wav", "kit/saw.wav", Bytes: Bytes("saw"));
+        using TxPackage p = Package("composition \"t\" { ample 4  tempo 125  master-seed 1 }\npiano t {\n  set kit/i.sfz\n  from n.notes -> notes\n}\n" + Notes + Master, [map, saw]);
+        await TxImport.ApplyAsync(to, p, Into(to), CancellationToken.None);
+        Assert.Contains("set imported/pkg/kit/i.sfz\n", await File.ReadAllTextAsync(At(to, "in.amplet")), StringComparison.Ordinal);
+        Assert.Equal(Bytes("saw"), await File.ReadAllBytesAsync(At(to, "imported/pkg/kit/saw.wav")));
+        Assert.Equal("another file", await File.ReadAllTextAsync(At(to, "kit/saw.wav")));
+        await PrepareAsync(to, "full", "in.amplet");
+    }
 
     private static byte[] Bytes(string sample) => File.ReadAllBytes(Path.Combine(TrackerSongs.Folder, "samples", sample + ".wav"));
 

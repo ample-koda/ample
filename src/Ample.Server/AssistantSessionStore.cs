@@ -1,5 +1,5 @@
-using System.Text;
 using System.Text.Json;
+using Ample.Core.Abstractions;
 using Ample.Storage.Projects;
 
 namespace Ample.Server;
@@ -53,6 +53,16 @@ internal sealed record AssistantTaskSnapshot(
     public Dictionary<string, string?> Written { get; init; } = new(StringComparer.Ordinal);
     public string[] IncludedPaths { get; init; } = [];
 
+    /// <summary>What the Accept that was busy wrote or was going to write; empty in a record of an older version.</summary>
+    public AcceptWrite[] Writing { get; init; } = [];
+
+    /// <summary>The moves of the proposal, with which of them are approved and made; empty in a record of an older version.</summary>
+    public AiMove[] Moves { get; init; } = [];
+
+    /// <summary>The moves that the Accept that was busy made or was going to make; empty in a record of an older version.</summary>
+    public AcceptMove[] Moving { get; init; } = [];
+    public Dictionary<string, string> Settled { get; init; } = new(StringComparer.Ordinal);
+
     /// <summary>Set while Accept writes the files: a task that is read back with it set was interrupted half way, and the files are put back (issue 197).</summary>
     public bool Applying { get; init; }
     public string? SongBefore { get; init; }
@@ -87,9 +97,28 @@ internal sealed class AssistantSessionStore
         folder = Path.Combine(projectRoot, ProjectLayout.AmpleFolder, "ai", "assistant-sessions");
         indexPath = Path.Combine(folder, "index.json");
         this.projectRoot = projectRoot;
-        sessions = File.Exists(indexPath)
-            ? JsonSerializer.Deserialize<Dictionary<string, AssistantSession>>(File.ReadAllText(indexPath)) ?? new(StringComparer.Ordinal)
-            : new(StringComparer.Ordinal);
+        sessions = new(StringComparer.Ordinal);
+        if (!Reachable(indexPath) || !File.Exists(indexPath)) return;
+        foreach ((string id, AssistantSession? session) in JsonSerializer.Deserialize<Dictionary<string, AssistantSession?>>(File.ReadAllText(indexPath)) ?? [])
+        {
+            // the id becomes the name of a folder, and the index comes from anywhere the project does (finding 233)
+            if (session is null || session.Id != id || !OwnTaskStore.IsId(id)) continue;
+            sessions[id] = session with { Title = session.Title ?? string.Empty, Tasks = [.. (session.Tasks ?? []).Where(x => x is not null && OwnTaskStore.IsId(x.Id))] };
+        }
+    }
+
+    // a link on the way to a file of the conversations leads out of the project: nothing is read, written or deleted through it (findings 221 and 233)
+    private bool Reachable(string file)
+    {
+        try
+        {
+            Ample.Audio.IO.PrivateFile.Refuse(projectRoot, file);
+            return true;
+        }
+        catch (AmpleException)
+        {
+            return false;
+        }
     }
 
     public bool BrowserAllowedForProject()
@@ -153,9 +182,12 @@ internal sealed class AssistantSessionStore
     {
         lock (gate)
         {
-            if (!sessions.Remove(id)) throw new Ample.Core.Abstractions.AmpleException("AMP5458", "There is no assistant session with that id.");
+            if (!sessions.ContainsKey(id)) throw new Ample.Core.Abstractions.AmpleException("AMP5458", "There is no assistant session with that id.");
             string path = TaskPath(id);
+            Ample.Audio.IO.PrivateFile.Refuse(projectRoot, path);   // the ids are plain names (see the constructor); a link in the place of a folder is refused here
+            sessions.Remove(id);
             if (Directory.Exists(path)) Directory.Delete(path, true);
+            OwnTaskStore.Forget(projectRoot, id);
             SaveIndex();
         }
     }
@@ -215,14 +247,21 @@ internal sealed class AssistantSessionStore
     {
         lock (gate)
         {
-            Directory.CreateDirectory(TaskPath(sessionId));
-            File.AppendAllText(Path.Combine(TaskPath(sessionId), task.Id + ".jsonl"), JsonSerializer.Serialize(entry) + "\n", new UTF8Encoding(false));
+            try
+            {
+                Ample.Audio.IO.PrivateFile.AppendText(projectRoot, Path.Combine(TaskPath(sessionId), task.Id + ".jsonl"), JsonSerializer.Serialize(entry) + "\n");
+            }
+            catch (AmpleException)
+            {
+                // the folder of the conversations is a link to another place (finding 221): the log is not kept there, the task goes on
+            }
         }
     }
 
     public void SaveTask(AiTask task)
     {
-        if (task.SessionId is null) return;
+        // a task that was not made here is never written: that would make it ours
+        if (task.SessionId is null || task.ReadOnly) return;
         AssistantTaskSnapshot snapshot = new(
             task.Id,
             task.SessionId,
@@ -255,6 +294,10 @@ internal sealed class AssistantSessionStore
             Undo = new(task.Undo, StringComparer.Ordinal),
             Written = new(task.Written, StringComparer.Ordinal),
             IncludedPaths = [.. task.IncludedPaths],
+            Writing = [.. task.Writing],
+            Moves = task.MovesNow(),
+            Moving = [.. task.Moving],
+            Settled = new(task.Settled, StringComparer.Ordinal),
             Applying = task.Applying,
             AcceptedChanges = [.. task.AcceptedChanges],
             SongBefore = task.SongBefore,
@@ -263,19 +306,41 @@ internal sealed class AssistantSessionStore
         };
         lock (gate)
         {
-            Directory.CreateDirectory(TaskPath(task.SessionId));
-            WriteAtomic(Path.Combine(TaskPath(task.SessionId), task.Id + ".json"), JsonSerializer.Serialize(snapshot, Json));
+            string text = JsonSerializer.Serialize(snapshot, Json);
+            byte[] record = System.Text.Encoding.UTF8.GetBytes(text);
+            OwnTaskStore.Expect(projectRoot, task.SessionId, task.Id, record);
+            WriteAtomic(Path.Combine(TaskPath(task.SessionId), task.Id + ".json"), text);
+            OwnTaskStore.Settle(projectRoot, task.SessionId, task.Id, record);
         }
     }
 
-    public IReadOnlyList<AssistantTaskSnapshot> SavedTasks(string sessionId)
+    public IReadOnlyList<AssistantTaskSnapshot> SavedTasks(string sessionId) => [.. SavedTasksWithOrigin(sessionId).Select(x => x.Saved)];
+
+    /// <summary>The saved tasks of a conversation, each with whether this AMPLE wrote the record exactly as it is now (<see cref="OwnTaskStore"/>).</summary>
+    /// <param name="sessionId">The conversation.</param>
+    /// <returns>The tasks; a file that is no record of this conversation is left out.</returns>
+    public IReadOnlyList<(AssistantTaskSnapshot Saved, bool Own)> SavedTasksWithOrigin(string sessionId)
     {
         lock (gate)
         {
             AssistantSession session = Get(sessionId);
             string path = TaskPath(session.Id);
-            if (!Directory.Exists(path)) return [];
-            return [.. Directory.EnumerateFiles(path, "*.json").Select(file => JsonSerializer.Deserialize<AssistantTaskSnapshot>(File.ReadAllText(file))).Where(x => x is not null).Select(x => x!)];
+            if (!Reachable(path) || !Directory.Exists(path)) return [];
+            List<(AssistantTaskSnapshot, bool)> found = [];
+            foreach (string file in Directory.EnumerateFiles(path, "*.json").Where(Reachable))
+            {
+                byte[] record = File.ReadAllBytes(file);
+                AssistantTaskSnapshot? saved;
+                try { saved = JsonSerializer.Deserialize<AssistantTaskSnapshot>(record); }
+                catch (JsonException) { continue; }   // a damaged file must not keep the other conversations away
+
+                // the id becomes part of a path (the working copy, the log, the clips): it is the name of the file, which is a plain one
+                // a file with "Request": null is damaged too: the restore of the other tasks went on its null (security finding 253)
+                if (saved is null || saved.Request is null || saved.SessionId != sessionId || saved.Id != Path.GetFileNameWithoutExtension(file) || !OwnTaskStore.IsId(saved.Id)) continue;
+                found.Add((saved, OwnTaskStore.IsOwn(projectRoot, sessionId, saved.Id, record)));
+            }
+
+            return found;
         }
     }
 
@@ -284,7 +349,7 @@ internal sealed class AssistantSessionStore
         lock (gate)
         {
             string path = Path.Combine(TaskPath(Get(sessionId).Id), taskId + ".jsonl");
-            if (!File.Exists(path)) return [];
+            if (!Reachable(path) || !File.Exists(path)) return [];
             bool archiveConversation = Get(sessionId).ArchiveConversation;
             DateTimeOffset? from = Get(sessionId).ConversationArchiveFrom;
             return [.. File.ReadLines(path).Select(line => JsonSerializer.Deserialize<AiLog>(line)).Where(x => x is not null).Select(x => x!).Where(x => !IsConversation(x.Kind) || archiveConversation && (from is null || x.At >= from)).TakeLast(400)];
@@ -296,7 +361,7 @@ internal sealed class AssistantSessionStore
         lock (gate)
         {
             string path = Path.Combine(TaskPath(Get(sessionId).Id), taskId + ".jsonl");
-            if (!File.Exists(path)) return [];
+            if (!Reachable(path) || !File.Exists(path)) return [];
             DateTimeOffset? from = Get(sessionId).ConversationArchiveFrom;
             return [.. File.ReadLines(path).Select(line => JsonSerializer.Deserialize<AiLog>(line)).Where(x => x is not null).Select(x => x!).Where(x => IsConversation(x.Kind) && (from is null || x.At < from)).TakeLast(400)];
         }
@@ -315,9 +380,5 @@ internal sealed class AssistantSessionStore
         return clean.Length > 100 ? clean[..100] : clean;
     }
 
-    private static void WriteAtomic(string path, string text)
-    {
-        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-        Ample.Audio.IO.AtomicFile.ReplaceText(path, text);
-    }
+    private void WriteAtomic(string path, string text) => Ample.Audio.IO.PrivateFile.ReplaceText(projectRoot, path, text);
 }

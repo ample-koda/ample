@@ -6,6 +6,7 @@ import { S, editSerial, flat, notify, readOnly, select, songEdits, undo } from '
 import { songPlaces } from './song-time.js';
 import { behaviour, setBehaviour } from './workflow.js';
 import { isSound, soundTargets } from '../lib/route-targets.mjs';
+import { readSound } from './sound-source.js';
 
 /**
  * Whether every new sound is connected to the mixer by itself. The other values: `files` (the AMPLE workflow) connects a sound file or a module that is dropped on the board, as it always did,
@@ -70,7 +71,7 @@ export async function asWav(path) {
 
 /** How long an audio file of the project lasts, in seconds. */
 export async function fileSeconds(path) {
-  const answer = await fetch(`/api/project/audio?path=${encodeURIComponent(path)}`);
+  const answer = await readSound(`/api/project/audio?path=${encodeURIComponent(path)}`);
   if (!answer.ok) throw new Error(`${path} cannot be read.`);
   const buffer = await new OfflineAudioContext(1, 1, 44100).decodeAudioData(await answer.arrayBuffer());
   return buffer.duration;

@@ -164,9 +164,10 @@ public sealed class CardMeterLayer : FrameworkElement
         {
             if (!readings.TryGetValue(block, out CardMeterReading r) || !r.Live || board.CardRect(block) is not { } card) continue;
             Rect bar = Rect.Transform(new Rect(card.X + 8, card.Y + BlockGraph.HeadHeight + BlockGraph.ToolbarHeight + 1, card.Width - 16, 3), place);
-            drawingContext.DrawRectangle(Track, null, bar);
             double fill = LiveLevels.Fill(r.LevelDb);
-            if (fill > 0) drawingContext.DrawRectangle(r.LevelDb > -1 ? Hot : Level, null, new Rect(bar.X, bar.Y, bar.Width * fill, bar.Height));
+            if (StudioMaterials.On) StudioMaterials.Meter(drawingContext, bar, fill, upright: false);
+            else drawingContext.DrawRectangle(Track, null, bar);
+            if (fill > 0 && !StudioMaterials.On) drawingContext.DrawRectangle(r.LevelDb > -1 ? Hot : Level, null, new Rect(bar.X, bar.Y, bar.Width * fill, bar.Height));
             if (r.ReductionDb is double cut && cut > 0.05)
             {
                 double w = bar.Width * Math.Clamp(cut / MaxReduction, 0, 1);

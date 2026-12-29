@@ -13,6 +13,7 @@
 import { activeWordsAt, rawSpan, sampleAt } from './speech-timing.mjs';
 import { ClipBars } from './clip-bars.mjs';
 import { parseGridLenient } from './drum-grid.mjs';
+import { SOUND_LEGACY } from './sound-words.mjs';
 
 const DECLARATION = /^[\t ]*[A-Za-z0-9_.-]+\s+("(?:\\.|[^"\\])*"|[A-Za-z0-9_-]+)[^\n]*\{/gm;
 const MICRO = 1e6;
@@ -168,8 +169,9 @@ const lengthBeats = (word, legacy) => {
   return f ? (legacy || +f[1] === 0 || +f[2] === 0 ? 1 : (4 * +f[1]) / +f[2]) : Number(word);
 };
 const DYNAMICS = /^(pp|p|mp|mf|f|ff|<|>)$/i;
-/** melody: words of name:beats from the first bar of the request on, no repeat; a note stops at the end of its bar (Renderers.MelodyWithVelocity). */
-export function melodyMarks(text, span, bar, first = 1, quartersPerBar = 4, legacyFractions = false, bars = ClipBars.ofBeats(quartersPerBar)) {
+/** melody: words of name:beats from the first bar of the request on, no repeat; a note sounds as long as it says, or stops at the end of its
+ * bar with `cut` (LongNotes, the reading of ample 3; Renderers.MelodyWithVelocity). */
+export function melodyMarks(text, span, bar, first = 1, quartersPerBar = 4, legacyFractions = false, bars = ClipBars.ofBeats(quartersPerBar), cut = false) {
   const line = bodyLines(text, span).map((l) => words(l, 'melody')).find(Boolean);
   if (!line?.length) return [];
   const now = beatsBefore(bars, bar - first + 1);   // beats since the first bar of the request
@@ -180,7 +182,7 @@ export function melodyMarks(text, span, bar, first = 1, quartersPerBar = 4, lega
     const length = parts[1] === undefined ? NaN : lengthBeats(parts[1], legacyFractions);
     const beats = length > 0 ? length : 1, within = bars.place(Math.round(at * MICRO)).bar;
     const isNote = parts[0] !== 'r' && /^[a-g](#|b(?=-?\d))?-?\d+$/.test(parts[0]);
-    const end = at + Math.min(beats, bars.start(within + 1) / MICRO - at);
+    const end = cut ? at + Math.min(beats, bars.start(within + 1) / MICRO - at) : at + beats;
     if (isNote && now >= at && now < end) return [mark(w)];
     if (now < at) return [];
     at += beats;
@@ -325,7 +327,9 @@ export function playbackMarks({
     if (!notes.length && span.type === 'midi-clip') {
       // ample 1 reads a fraction as one beat (AmpleVersions: the step writes melody-lengths ample-legacy-v0.1.32)
       const legacyLengths = textVersion(text) < 2 || bodyLines(text, span).some((l) => words(l, 'melody-lengths')?.[0]?.word === 'ample-legacy-v0.1.32');
-      const melody = melodyMarks(text, span, bar, first, quartersPerBar, legacyLengths, bars);
+      const said = bodyLines(text, span).map((l) => words(l, 'long-notes')?.[0]?.word).find(Boolean);
+      const cut = said ? said === SOUND_LEGACY : textVersion(text) < 4;   // LongNotes.Word
+      const melody = melodyMarks(text, span, bar, first, quartersPerBar, legacyLengths, bars, cut);
       const hasMelody = bodyLines(text, span).some((l) => words(l, 'melody')?.length);
       add(melody.length ? melody : (hasMelody ? [] : chordMarks(text, span, bar, quartersPerBar)));
     }

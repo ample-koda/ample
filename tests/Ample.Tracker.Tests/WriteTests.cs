@@ -107,6 +107,14 @@ public sealed class WriteTests
         }
 
         if (one.TryGetProperty("same", out _)) Assert.Empty(Differences(module, back));
+        // a list of losses that says the same is not the same plan
+        string[] others = one.TryGetProperty("not_plan_of", out JsonElement names) ? [.. names.EnumerateArray().Select(n => n.GetString()!)] : [];
+        foreach (JsonElement other in others.Select(Case))
+        {
+            TrackerWritePlan seen = TrackerFormats.PlanWrite(Read(other.Str("text")), Options(other), CancellationToken.None);
+            Assert.Equal(plan.Losses.Select(l => (l.What, l.Count, l.ChangesSound)), seen.Losses.Select(l => (l.What, l.Count, l.ChangesSound)));
+            Assert.Throws<ArgumentException>(() => TrackerFormats.Write(module, options, seen.PlanId, CancellationToken.None));
+        }
     }
 
     private static void CheckLosses(JsonElement one, TrackerWritePlan plan)
@@ -214,6 +222,22 @@ public sealed class WriteTests
     }
 
     [Fact]
+    [Trait("Matrix", "KF-22")]
+    public void The_untouched_file_and_one_that_is_written_again_are_two_plans()
+    {
+        TrackerModule module = TrackerFixtures.Module("it-214");
+        TrackerWriteOptions copy = new(module.Profile.Format);
+        TrackerWritePlan plan = TrackerFormats.PlanWrite(module, copy, CancellationToken.None);
+        TrackerWriteOptions again = copy with { Flavour = plan.Flavour };
+        TrackerWritePlan other = TrackerFormats.PlanWrite(module, again, CancellationToken.None);
+        Assert.Equal(plan.Flavour, other.Flavour);
+        Assert.Empty(other.Losses);
+        byte[] kept = TrackerFormats.Write(module, copy, plan.PlanId, CancellationToken.None);
+        Assert.False(kept.AsSpan().SequenceEqual(TrackerFormats.Write(module, again, other.PlanId, CancellationToken.None)));
+        Assert.Throws<ArgumentException>(() => TrackerFormats.Write(module, again, plan.PlanId, CancellationToken.None));
+    }
+
+    [Fact]
     [Trait("Matrix", "KF-24")]
     public void A_file_that_is_not_the_song_is_not_given()
     {
@@ -271,7 +295,7 @@ public sealed class WriteTests
                 {
                     List<byte> packed = [];
                     for (int c = 0; c < channels; c++) packed.AddRange(ItCompression.Pack(data, c, channels, frames, wide, twice, CancellationToken.None));
-                    DecodedSample back = ItCompression.Unpack(new Bytes([.. packed], packed.Count), 0, frames, channels, wide, twice);
+                    DecodedSample back = ItCompression.Unpack(TrackerFixtures.Context([.. packed]), 0, frames, channels, wide, twice);
                     Assert.True(data.AsSpan().SequenceEqual(back.Data), $"{kind} {frames} frames, {channels} channels, wide {wide}, twice {twice}");
                     if (kind == "silence" && frames > 1000) Assert.True(packed.Count < frames * channels / 4, "silence is packed");
                 }

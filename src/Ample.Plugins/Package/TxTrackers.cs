@@ -1,5 +1,6 @@
 using System.Text.Json.Nodes;
 using Ample.Audio.Engine;
+using Ample.Audio.Engine.Sfz;
 using Ample.Audio.Tracker;
 using Ample.Core.Abstractions;
 using Ample.Language;
@@ -15,7 +16,8 @@ internal sealed record TxTrackerPlugins(string Block, IReadOnlyList<TrackerPlugi
 
 /// <summary>
 /// What a package must know of tracker blocks. An export says which files are gone and which plugins the music needs. An import keeps a tracker file and its samples together: the
-/// samples are found by their place next to the file, so when one of them has to go somewhere else all of them go, and the file itself never changes.
+/// samples are found by their place next to the file, so when one of them has to go somewhere else all of them go, and the file itself never changes. An .sfz map and its samples
+/// are kept together in the same way.
 /// </summary>
 internal static class TxTrackers
 {
@@ -92,8 +94,8 @@ internal static class TxTrackers
     }
 
     /// <summary>
-    /// Keeps every tracker file of a package and its samples together. A sample that is already in the project under another name is still written next to its tracker, and when
-    /// the place of one of the files is taken, the tracker goes to the folder of the import with all its samples.
+    /// Keeps every tracker file and every .sfz map of a package together with its samples. A sample that is already in the project under another name is still written where its
+    /// tracker or map looks for it, and when the place of one of the files is taken, they all go to the folder of the import.
     /// </summary>
     /// <param name="p">The package.</param>
     /// <param name="items">What the import does with every file; changed in place.</param>
@@ -104,16 +106,24 @@ internal static class TxTrackers
     {
         Dictionary<string, TxImportItem> byPath = new(StringComparer.Ordinal);
         foreach (TxImportItem item in items.Where(i => i.Entry.Role != AmpleTx.Roles.Settings)) byPath.TryAdd(Logical(item.Entry), item);
-        HashSet<TxImportItem> placed = [];
+        HashSet<TxImportItem> placed = [], settled = [];
+        PackagePaths files = new(byPath);
+        Dictionary<TxEntry, List<TxImportItem>> places = new(ReferenceEqualityComparer.Instance);   // every place of a file: at most MaxPlaces
+        foreach (TxImportItem item in items)
+        {
+            if (places.TryGetValue(item.Entry, out List<TxImportItem>? known)) known.Add(item);
+            else places[item.Entry] = [item];
+        }
+
         foreach (BlockNode block in Blocks(Song(p, spec)))
         {
             if (TrackerFiles.Value(block, "samples") is { Length: > 0 } chosen) Whole(Below(byPath, chosen), folder);
             if (TrackerFiles.Value(block, "source", raw: true) is { } source && source.Trim().Length > 0) Inline(block, source, byPath, folder);
         }
 
-        foreach ((string path, TxImportItem main) in byPath.Where(x => IsText(x.Key) || IsModule(x.Key)).ToArray())
+        foreach ((string path, TxImportItem main) in byPath.Where(x => FindsOthers(x.Key)).ToArray())
         {
-            List<(TxImportItem Item, string? Written)> members = [.. Below(byPath, TrackerPaths.SamplesOf(path)).Select(i => (i, (string?)null))];
+            List<(TxImportItem Item, string? Written)> members = IsMap(path) ? [] : [.. Below(byPath, TrackerPaths.SamplesOf(path)).Select(i => (i, (string?)null))];
             if (IsText(path))
             {
                 foreach (string written in SamplePaths(p.ReadText(main.Entry)))
@@ -122,29 +132,46 @@ internal static class TxTrackers
                 }
             }
 
+            if (IsMap(path))
+            {
+                foreach (string written in MapPaths(p, files, path)) members.Add((byPath[files.Of(path, written)!], written));
+            }
+
             main.MapsFolder = false;
             foreach ((TxImportItem item, string? written) in members) if (written is not null) item.MapsFolder = false;
             // the same file elsewhere in the project has no samples next to it
-            if (main.Action == "relink" && members.Count > 0) Here(main, path);
-            bool moves = main.Action == "relocate" || main.Destination != path || members.Any(m => m.Item.Action == "relocate" && !placed.Contains(m.Item));
+            if (main.Action == "relink" && members.Count > 0) Here(main);
+            bool moves = main.Action == "relocate" || main.Destination != path || members.Any(m => Away(m.Item) && !placed.Contains(m.Item));
             if (!moves)
             {
-                foreach ((TxImportItem item, _) in members.Where(m => m.Item.Action == "relink")) Here(item, Logical(item.Entry));
+                foreach ((TxImportItem item, _) in members.Where(m => m.Item.Action == "relink")) Here(item);
                 continue;
             }
 
             string to = main.Destination != path ? main.Destination : folder + "/" + path;
-            if (main.Destination == path) Move(main, to, path, "A sample of this tracker cannot go to its own place, so the tracker goes along with it. Nothing is overwritten.");
+            if (main.Destination == path) Move(main, to, path, "A sample of this file cannot go to its own place, so the file goes along with it. Nothing is overwritten.");
             foreach ((TxImportItem item, string? written) in members)
             {
                 string from = Logical(item.Entry);
                 string? place = written is null ? TrackerPaths.SamplesOf(to) + from[TrackerPaths.SamplesOf(path).Length..] : TrackerPaths.Beside(TrackerPaths.Folder(to), written);
-                if (place is null || items.Any(i => i.Entry == item.Entry && i.Destination == place && i.Action is "extract" or "relocate")) continue;
-                bool only = !placed.Contains(item) && item.Entry.Info?["usedBy"] is not JsonArray { Count: > 1 };
+                if (place is null) continue;
+                if (places[item.Entry].FirstOrDefault(i => string.Equals(i.Destination, place, OnePlace) && i.Action is "extract" or "relocate") is { } there)
+                {
+                    settled.Add(there);   // another way to write its name gets a file of its own, this one stays
+                    continue;
+                }
+
+                bool only = !placed.Contains(item) && !settled.Contains(item) && item.Entry.Info.List("usedBy").Count <= 1;
                 TxImportItem use = only ? item : new TxImportItem { Entry = item.Entry };
-                if (!only) items.Add(use);
+                if (!only)
+                {
+                    if (places[item.Entry].Count >= MaxPlaces) throw TooManyPlaces(from);
+                    places[item.Entry].Add(use);
+                    items.Add(use);
+                }
+
                 placed.Add(use);
-                Move(use, place, only ? from : string.Empty, $"Goes with the tracker {to}.");
+                Move(use, place, only ? from : string.Empty, $"Goes with {to}, which finds it by its place.");
                 use.MapsFolder = false;
                 if (!same(place, Sha(item.Entry))) continue;
                 use.Action = "same";
@@ -156,7 +183,7 @@ internal static class TxTrackers
     /// <summary>The path the song knows a file of a package by: a FLAC entry stands for the WAV it was.</summary>
     /// <param name="e">The entry.</param>
     /// <returns>The path.</returns>
-    public static string Logical(TxEntry e) => e.Info?["decodedPath"]?.GetValue<string>() ?? e.Path;
+    public static string Logical(TxEntry e) => e.Info.Text("decodedPath") ?? e.Path;
 
     /// <summary>The plugins of the trackers as a manifest names them, so a person knows what the music wants before it is imported.</summary>
     /// <param name="trackers">The trackers.</param>
@@ -167,12 +194,103 @@ internal static class TxTrackers
         ["uniqueId"] = n.UniqueId.ToString("x8", System.Globalization.CultureInfo.InvariantCulture),
     }))]);
 
-    private static string Sha(TxEntry e) => e.Info?["wavSha256"]?.GetValue<string>() ?? e.Sha256;
+    /// <summary>The hash of the file the song knows: of the WAV a FLAC entry was.</summary>
+    /// <param name="e">The entry.</param>
+    /// <returns>The hash.</returns>
+    public static string Sha(TxEntry e) => e.Info.Text("wavSha256") ?? e.Sha256;
 
     /// <summary>Whether a file is a tracker text.</summary>
     /// <param name="path">The path.</param>
     /// <returns>True for <c>.ampletracker</c>.</returns>
     public static bool IsText(string path) => path.EndsWith(".ampletracker", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>Whether a file finds other files by their place next to it: a tracker, or the map of a sampler.</summary>
+    /// <param name="path">The path.</param>
+    /// <returns>True when it does.</returns>
+    public static bool FindsOthers(string path) => IsText(path) || IsModule(path) || IsMap(path);
+
+    private static bool IsMap(string path) => SampleSet.IsSfz(path);
+
+    /// <summary>
+    /// The most places an import writes one file of a package to. A map may write a name in other letters than its file has, and Linux needs a file for each way; one or two are
+    /// normal. Without a limit a package of 2 MB wrote gigabytes (security finding 272).
+    /// </summary>
+    internal const int MaxPlaces = 16;
+
+    // two ways to write a name that are one file on this computer: written twice, the second stopped the import with "already exists"
+    private static readonly StringComparison OnePlace =
+        OperatingSystem.IsWindows() || OperatingSystem.IsMacOS() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+
+    private static AmpleException TooManyPlaces(string file) =>
+        new("AMP5395", $"The .sfz files of the package need '{file}' in more than {MaxPlaces} places, for instance with other capitals each time. Nothing was imported.");
+
+    /// <summary>The files of a package by the path a map writes; on Windows a name finds its file in other letters too, and it is then written as the map says it.</summary>
+    /// <param name="byPath">The files by their path.</param>
+    internal sealed class PackagePaths(IReadOnlyDictionary<string, TxImportItem> byPath)
+    {
+        private readonly Dictionary<string, string> anyLetters =
+            byPath.Keys.GroupBy(k => k, StringComparer.OrdinalIgnoreCase).ToDictionary(g => g.Key, g => g.First(), StringComparer.OrdinalIgnoreCase);
+
+        /// <summary>The entry of a path.</summary>
+        /// <param name="path">The path in the package.</param>
+        /// <returns>The entry.</returns>
+        public TxEntry this[string path] => byPath[path].Entry;
+
+        /// <summary>The path in the package of what a map writes, or null when it is not there.</summary>
+        /// <param name="map">The map.</param>
+        /// <param name="written">The path as the map writes it.</param>
+        /// <returns>The path.</returns>
+        public string? Of(string map, string written) =>
+            TrackerPaths.Beside(TrackerPaths.Folder(map), written) is not { } at ? null : byPath.ContainsKey(at) ? at : anyLetters.GetValueOrDefault(at);
+    }
+
+    // a path without the steps that lead nowhere (./ and x/../); the ones up at the start stay, so it still points from the folder of the map
+    private static string Short(string written)
+    {
+        List<string> parts = [];
+        foreach (string part in written.Replace('\\', '/').Split('/', StringSplitOptions.RemoveEmptyEntries))
+        {
+            if (part == ".") continue;
+            if (part == ".." && parts.Count > 0 && parts[^1] != "..") parts.RemoveAt(parts.Count - 1);
+            else parts.Add(part);
+        }
+
+        return string.Join('/', parts);
+    }
+
+    // the samples and includes of a map that are in the package, as the map writes them, each file once however many ways the map writes it (security finding 271).
+    // The player reads the map with the same code; one that it refuses has no files to keep
+    internal static List<string> MapPaths(TxPackage p, PackagePaths files, string map)
+    {
+        HashSet<string> found = new(StringComparer.Ordinal);
+        Dictionary<string, int> ways = new(StringComparer.Ordinal);
+        string? over = null;
+        bool Add(string written)
+        {
+            if (files.Of(map, written) is not { } at || at == map || !found.Add(Short(written))) return true;
+            if ((ways[at] = ways.GetValueOrDefault(at) + 1) > MaxPlaces) over = at;
+            return over is null;
+        }
+
+        try
+        {
+            IReadOnlyList<SfzDocument.SfzRegion> regions = SfzDocument.Parse(p.ReadText(files[map]), include =>
+            {
+                Add(include);
+                return files.Of(map, include) is { } at ? p.ReadText(files[at]) : string.Empty;
+            });
+            foreach (string? sample in SfzDocument.SamplePaths(regions, path => files.Of(map, path) is not null))
+            {
+                if (sample is not null && !Add(sample)) break;
+            }
+        }
+        catch (AmpleException)
+        {
+            // the build says what is wrong with the map
+        }
+
+        return over is null ? [.. found] : throw TooManyPlaces(over);
+    }
 
     private static bool IsModule(string path) => TrackerFormats.Extensions.Contains(Path.GetExtension(path), StringComparer.OrdinalIgnoreCase);
 
@@ -200,6 +318,13 @@ internal static class TxTrackers
         return paths;
     }
 
+    /// <summary>The folders a tracker of the song finds by its own name: nothing in the song says where they are, so they cannot go to another place.</summary>
+    /// <param name="p">The package.</param>
+    /// <param name="spec">The language.</param>
+    /// <returns>The folders.</returns>
+    public static IReadOnlyList<string> OwnFolders(TxPackage p, SpecData spec) =>
+        [.. Blocks(Song(p, spec)).Where(b => TrackerFiles.Value(b, "samples").Length == 0).Select(b => TrackerPaths.SamplesOf(b.Name))];
+
     // as the player finds a sample: next to the text first, then from the project
     private static string? Find(IReadOnlyCollection<string> entries, string folder, string written) =>
         new[] { TrackerPaths.Beside(folder, written), TrackerPaths.Beside(string.Empty, written) }.OfType<string>().FirstOrDefault(entries.Contains);
@@ -213,12 +338,12 @@ internal static class TxTrackers
     // a folder the song names: its files stay in one folder, or go to one other
     private static void Whole(List<TxImportItem> files, string folder)
     {
-        bool moves = files.Any(i => i.Action == "relocate");
+        bool moves = files.Any(Away);
         foreach (TxImportItem item in files)
         {
             string path = Logical(item.Entry);
-            if (moves && item.Action != "relocate") Move(item, folder + "/" + path, path, "Goes with the other samples of its folder.");
-            else if (item.Action == "relink") Here(item, path);
+            if (moves && !Away(item)) Move(item, folder + "/" + path, path, "Goes with the other samples of its folder.");
+            else if (item.Action == "relink") Here(item);
         }
     }
 
@@ -239,13 +364,17 @@ internal static class TxTrackers
         }
     }
 
-    private static void Here(TxImportItem item, string path)
+    // its own place is taken: it goes to the folder of the import, or is there already from the time before
+    private static bool Away(TxImportItem item) => item.Action == "relocate" || (item.Action == "same" && item.Destination != item.Wanted);
+
+    private static void Here(TxImportItem item)
     {
+        string path = Logical(item.Entry);
         item.Action = "extract";
-        item.Destination = path;
-        item.OldReference = string.Empty;
+        item.Destination = item.Wanted;
+        item.OldReference = item.Wanted == path ? string.Empty : path;
         item.FoundAt = null;
-        item.Note = "Extracted from the package: a tracker finds its samples by their place.";
+        item.Note = "Extracted from the package: another file finds it by its place.";
     }
 
     private static void Move(TxImportItem item, string to, string from, string note)

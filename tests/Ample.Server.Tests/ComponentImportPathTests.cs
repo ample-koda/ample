@@ -1,4 +1,3 @@
-using Ample.Plugins.Package;
 
 namespace Ample.Server.Tests;
 
@@ -26,6 +25,9 @@ public sealed class ComponentImportPathTests : IDisposable
 
     public void Dispose()
     {
+        // a recursive delete stops at a junction (UnauthorizedAccessException), so the link goes first; what it leads to stays
+        string link = Path.Combine(root, "shared");
+        if (Directory.Exists(link)) Directory.Delete(link, false);
         try { Directory.Delete(parent, true); } catch (IOException) { /* a locked file must not fail the run */ }
     }
 
@@ -63,12 +65,14 @@ public sealed class ComponentImportPathTests : IDisposable
     [Fact]
     public void A_package_takes_no_component_from_outside_the_project_or_through_a_link()
     {
-        Assert.Null(TxExport.ComponentFile(root, "../outside/secret.amplec"));
-        Assert.Null(TxExport.ComponentFile(root, Path.Combine(outside, "secret.amplec")));
-        Assert.Null(TxExport.ComponentFile(root, ".ample/private.amplec"));
-        Assert.NotNull(TxExport.ComponentFile(root, "components/a.amplec"));
+        File.WriteAllText(Path.Combine(root, "components", "a.amplec"), "\n");
+        using Ample.Engine.Modules.ModuleService modules = new(root, (Ample.Storage.Library.Library?)null);
+        Assert.Null(modules.ComponentFile("../outside/secret.amplec"));
+        Assert.Null(modules.ComponentFile(Path.Combine(outside, "secret.amplec")));
+        Assert.Null(modules.ComponentFile(".ample/private.amplec"));
+        Assert.NotNull(modules.ComponentFile("components/a.amplec"));
         TestLinks.Folder(Path.Combine(root, "shared"), outside);
-        Assert.Null(TxExport.ComponentFile(root, "shared/secret.amplec"));
+        Assert.Null(modules.ComponentFile("shared/secret.amplec"));
         Assert.Contains("shared/secret.amplec=missing", Stamp("shared/secret.amplec"), StringComparison.Ordinal);
     }
 }

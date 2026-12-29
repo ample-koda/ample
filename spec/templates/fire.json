@@ -45,7 +45,7 @@
       "type": "text",
       "default": "0.5",
       "kind": "text",
-      "doc": "The level that fires a note (a general control runs from 0 to 1; a typed one uses its own unit)."
+      "doc": "The level that fires a note. For a general control 1 is its full level, so 0.5 is crossed by a curve that passes 500 (a curve without a unit is written from 0 to 1000). A typed control uses its own unit."
     },
     {
       "name": "direction",

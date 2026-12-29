@@ -70,7 +70,7 @@ public sealed class PluginCardShotTests
         Directory.CreateDirectory(dir);
         WpfThread.Run(() =>
         {
-            StudioTheme.Apply(Application.Current.Resources, Environment.GetEnvironmentVariable("AMPLE_SHOT_THEME"));
+            using InTheme colours = new(Environment.GetEnvironmentVariable("AMPLE_SHOT_THEME") ?? StudioTheme.Dark);
             PluginControlDialog dialog = new(Plugin.Params[0], Plugin.Id, _ => "fader alt label \"Agjpqy ÉÅ\" group \"Envelope\" scale 1.25 color cyan");
             UIElement content = (UIElement)dialog.Content;
             dialog.Content = null;

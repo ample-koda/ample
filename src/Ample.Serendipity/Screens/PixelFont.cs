@@ -41,7 +41,7 @@ public sealed class PixelText
 public static class PixelFont
 {
     /// <summary>The most letters of a text that are looked at.</summary>
-    public const int MostLetters = 64;
+    public const int MostLetters = 200;
 
     private const int Origin = 3, Ring = 0x30A, Dots = 0x2026;
 
@@ -200,14 +200,7 @@ public static class PixelFont
         {
             Letter letter = face.Letters[text.Letters[i]];
             if (cut && at + letter.Width + face.Gap > room) break;
-            Paint(canvas, x + at, y, letter, on);
-            if (text.Marks[i] >= 0)
-            {
-                Letter mark = face.Letters[text.Marks[i]];
-                int up = mark.Below ? 0 : -face.Origin + (letter.Tall ? 0 : mark.Ring ? face.LowRing : face.LowMark);
-                Paint(canvas, x + at + ((letter.Width - mark.Width) / 2), y + up, mark, on);
-            }
-
+            PutLetter(canvas, x + at, y, face, letter, text.Marks[i], on, int.MinValue, int.MaxValue);
             at += letter.Width + face.Gap;
         }
 
@@ -216,12 +209,47 @@ public static class PixelFont
         return at + face.Letters[Ellipsis].Width;
     }
 
-    private static void Paint(PixelCanvas canvas, int x, int y, Letter letter, bool on)
+    /// <summary>Draws the part of a text that is in a window; nothing falls beside it. Allocates nothing.</summary>
+    /// <param name="canvas">The canvas.</param>
+    /// <param name="x">The left of the window.</param>
+    /// <param name="y">The top of a capital.</param>
+    /// <param name="text">The text.</param>
+    /// <param name="size">The size.</param>
+    /// <param name="room">The pixels of the window.</param>
+    /// <param name="offset">How far the text went to the left.</param>
+    public static void DrawPart(PixelCanvas canvas, int x, int y, PixelText text, PixelSize size, int room, int offset)
+    {
+        ArgumentNullException.ThrowIfNull(canvas);
+        ArgumentNullException.ThrowIfNull(text);
+        Face face = Faces[(int)size];
+        int at = x - offset, right = x + room, beside = 4 * face.Gap;   // an accent can stick out of a narrow letter
+        for (int i = 0; i < text.Letters.Length && at < right + beside; i++)
+        {
+            Letter letter = face.Letters[text.Letters[i]];
+            if (at + letter.Width + beside > x) PutLetter(canvas, at, y, face, letter, text.Marks[i], true, x, right);
+            at += letter.Width + face.Gap;
+        }
+    }
+
+    // a letter and its accent; the columns outside left and right are left out
+    private static void PutLetter(PixelCanvas canvas, int x, int y, Face face, Letter letter, int accent, bool on, int left, int right)
+    {
+        Paint(canvas, x, y, letter, on, left, right);
+        if (accent < 0) return;
+        Letter mark = face.Letters[accent];
+        int up = mark.Below ? 0 : -face.Origin + (letter.Tall ? 0 : mark.Ring ? face.LowRing : face.LowMark);
+        Paint(canvas, x + ((letter.Width - mark.Width) / 2), y + up, mark, on, left, right);
+    }
+
+    private static void Paint(PixelCanvas canvas, int x, int y, Letter letter, bool on, int left = int.MinValue, int right = int.MaxValue)
     {
         for (int row = 0; row < letter.Rows.Length; row++)
         {
             uint bits = letter.Rows[row];
-            for (int column = letter.Width - 1; bits != 0; column--, bits >>= 1) if ((bits & 1) != 0) canvas.Set(x + column, y + row, on);
+            for (int column = letter.Width - 1; bits != 0; column--, bits >>= 1)
+            {
+                if ((bits & 1) != 0 && x + column >= left && x + column < right) canvas.Set(x + column, y + row, on);
+            }
         }
     }
 

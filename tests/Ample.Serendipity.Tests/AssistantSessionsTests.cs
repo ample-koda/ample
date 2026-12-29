@@ -41,6 +41,57 @@ public sealed class AssistantSessionsTests : IDisposable
     }
 
     [Fact]
+    public async Task A_conversation_that_rests_lets_go_of_its_process_and_the_list_keeps_what_the_person_typed()
+    {
+        AssistantJournal journal = new(Path.Combine(temp, "journal"), project);
+        string id;
+        DateTime said;
+        await using (CodexAssistantBackend first = new(project, work, fake) { Journal = journal.For(AssistantRecord.FromPanel, "codex") })
+        {
+            AssistantRequest request = new("Add a comment.\n\n(what the model gets)", string.Empty, Said: new AssistantSaid("Add a comment.", ["bass"]));
+            AssistantTask started = await first.StartAsync(request, CancellationToken.None);
+            id = (await WaitAsync(first, started.Id, t => !t.Active)).Id;
+            for (int i = 0; i < 200 && journal.Find(id)!.State != "ready"; i++) await Task.Delay(25);   // written just after the status changed
+            AssistantRecord ready = Assert.Single(journal.Load());
+            Assert.Equal((id, "Add a comment.", "ready", 1), (ready.Id, ready.Title, ready.State, ready.Proposed));
+            Assert.Equal("Add a comment.", ready.Lines.First(l => l.Kind == "user").Text);
+            Assert.Equal(["bass"], ready.Looked);
+            said = ready.Updated;
+
+            await first.PauseAsync(id);
+            Assert.Equal(new AssistantStanding(id, "interrupted", 1), Assert.Single(first.Standing()));
+            Assert.Equal("interrupted", journal.Find(id)!.State);
+            AssistantTask back = await first.ResumeAsync(id, CancellationToken.None);   // in the same run of the Studio
+            Assert.Equal("ready", back.Status);
+            Assert.Single(back.Changes);
+        }
+
+        await using CodexAssistantBackend second = new(project, work, fake) { Journal = journal.For(AssistantRecord.FromPanel, "codex") };
+        await second.Adopted;
+        AssistantRecord kept = Assert.Single(journal.Load());
+        Assert.Equal(("interrupted", 1), (kept.State, kept.Proposed));
+        Assert.Equal(said, kept.Updated);   // when it was said, not when the Studio closed
+        await second.RejectAsync(id, CancellationToken.None);
+        Assert.Equal("rejected", journal.Find(id)!.State);
+    }
+
+    [Fact]
+    public async Task A_conversation_of_before_the_list_comes_into_it()
+    {
+        await using (CodexAssistantBackend old = new(project, work, fake))
+        {
+            AssistantTask started = await old.StartAsync(new AssistantRequest("Add a comment.", string.Empty), CancellationToken.None);
+            await WaitAsync(old, started.Id, t => !t.Active);
+        }
+
+        AssistantJournal journal = new(Path.Combine(temp, "journal"), project);
+        await using CodexAssistantBackend now = new(project, work, fake) { Journal = journal.For(AssistantRecord.FromKoda, "codex") };
+        await now.Adopted;
+        AssistantRecord kept = Assert.Single(journal.Load());
+        Assert.Equal((true, "Add a comment.", "interrupted", 1), (kept.Koda, kept.Title, kept.State, kept.Proposed));
+    }
+
+    [Fact]
     public async Task A_proposal_survives_a_restart_and_the_same_thread_is_resumed()
     {
         string log = Path.Combine(temp, "codex.log");
@@ -67,7 +118,7 @@ public sealed class AssistantSessionsTests : IDisposable
             JsonNode resume = JsonNode.Parse(File.ReadAllLines(log).Last(c => c.Contains("\"kind\":\"resume\"", StringComparison.Ordinal)))!;
             Assert.Equal("t1", (string?)resume["params"]!["threadId"]);
             Assert.NotNull(resume["params"]!["sandbox"]);   // the sandbox and the policy are given again
-            AssistantAccepted accepted = await second.AcceptAsync(id, null, CancellationToken.None);
+            AssistantAccepted accepted = await second.AcceptAsync(id, resumed.Changes, CancellationToken.None);
             Assert.Equal(["song.amplet"], accepted.Paths);
             Assert.Contains("a comment from the fake Codex", File.ReadAllText(Path.Combine(project, "song.amplet")), StringComparison.Ordinal);
         }
@@ -221,6 +272,23 @@ public sealed class AssistantSessionsTests : IDisposable
         JsonArray good = [new JsonObject { ["op"] = "set_parts", ["block"] = "lead", ["parts"] = new JsonArray(new JsonObject { ["at"] = 5, ["length"] = 2 }) }];
         Assert.Contains("Applied 1 operation", Call(tools, "ample_edit", new JsonObject { ["path"] = "song.amplet", ["ops"] = good }), StringComparison.Ordinal);
         Assert.Contains("synth lead at 5 for 2", File.ReadAllText(Path.Combine(project, "song.amplet")), StringComparison.Ordinal);
+
+        JsonArray time = [new JsonObject { ["op"] = "set_tempo", ["tempo"] = 96.5 }, new JsonObject { ["op"] = "set_meter", ["top"] = 3, ["bottom"] = 4 }];
+        string timed = Call(tools, "ample_edit", new JsonObject { ["path"] = "song.amplet", ["ops"] = time });
+        Assert.Contains("Applied 2 operation", timed, StringComparison.Ordinal);
+        Assert.Contains("Tempo 96.5 BPM, meter 3/4", Call(tools, "ample_arrangement", new JsonObject { ["path"] = "song.amplet" }), StringComparison.Ordinal);
+        foreach (JsonObject wrong in new JsonObject[]
+        {
+            new() { ["op"] = "set_tempo", ["tempo"] = 0 },
+            new() { ["op"] = "set_tempo", ["tempo"] = "fast" },
+            new() { ["op"] = "set_tempo", ["tempo"] = 120, ["at"] = 0 },
+            new() { ["op"] = "set_meter", ["top"] = 3.5, ["bottom"] = 4 },
+        })
+        {
+            string kept = File.ReadAllText(Path.Combine(project, "song.amplet"));
+            Assert.DoesNotContain("Applied", Call(tools, "ample_edit", new JsonObject { ["path"] = "song.amplet", ["ops"] = new JsonArray(wrong) }), StringComparison.Ordinal);
+            Assert.Equal(kept, File.ReadAllText(Path.Combine(project, "song.amplet")));
+        }
 
         foreach (string path in new[] { "../song.amplet", ".ample/x.amplet", "C:/Windows/win.ini", "song.txt" })
         {

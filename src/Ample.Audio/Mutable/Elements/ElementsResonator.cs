@@ -88,6 +88,15 @@ internal sealed class ElementsResonator
         clockDivider = 0;
     }
 
+    // AMPLE addition (BowLoop). A mode of the bowed part goes round with 0.99 over its own delay and with at most 0.245 through the bow table. Its delay is a whole number of samples: with
+    // a short one the two can add up to more than 1, which is a tone that never stops. 0.75 + 0.245 cannot.
+    private const int ShortPeriod = 9;
+    private const float LongLoop = 0.99f, ShortLoop = 0.75f;
+    private readonly float[] loopGain = new float[MaxBowedModes];
+
+    /// <summary>Gets or sets a value indicating whether the bowed modes with a short delay go round with less, so that every note dies out.</summary>
+    public bool Steady { get; set; }
+
     public void SetFrequency(float value) => frequency = value;
 
     public void SetGeometry(float value) => geometry = value;
@@ -150,6 +159,7 @@ internal sealed class ElementsResonator
                     int period = (int)(1.0f / partialFrequency);
                     while (period >= MaxDelayLineSize) period >>= 1;
                     dBow[i].SetDelay(period);
+                    loopGain[i] = Steady && period < ShortPeriod ? ShortLoop : LongLoop;
                     fBow[i].SetGQ(f[i].G, 1.0f + (partialFrequency * 1500.0f));
                 }
             }
@@ -203,7 +213,7 @@ internal sealed class ElementsResonator
             amplitudes.Start();
             for (int i = 0; i < bandedWaveguides; i++)
             {
-                float s = 0.99f * dBow[i].Read();
+                float s = loopGain[i] * dBow[i].Read();
                 bow += s;
                 s = fBow[i].Process(FilterMode.BandPassNormalized, x + s);
                 dBow[i].Write(s);

@@ -1,14 +1,14 @@
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
-using System.Windows.Threading;
 
 namespace Ample.Serendipity;
 
 /// <summary>
-/// The patterns view of a drums or guitar block (plan/native-studio-gaps.md I2, the web's <c>web/app/patternview.js</c> and <c>section-timeline.js</c>): the step editor of
-/// Properties in a window of its own, wide enough for long grids, with the patterns, the sections of the song as a timeline, the voices and their lanes. It follows the song:
-/// every change (here, in Properties or in the text) draws it again.
+/// The patterns view of a drums block (a guitar has the Patterns panel, <see cref="StrumPanel"/>; the web's
+/// <c>web/app/patternview.js</c> and <c>section-timeline.js</c>): the step editor of Properties in a window of its own, wide enough for
+/// long grids, with the patterns, the sections of the song as a timeline, the voices and their lanes. It follows the song: every change
+/// (here, in Properties or in the text) draws it again.
 /// </summary>
 public sealed class PatternsViewWindow : Window
 {
@@ -16,12 +16,15 @@ public sealed class PatternsViewWindow : Window
     private readonly string block;
     private readonly Border host = new();
     private readonly SectionTimeline timeline = new();
-    private readonly DispatcherTimer pause = new() { Interval = TimeSpan.FromMilliseconds(150) };
+    private ChannelRackView? rack;
+    private string shown = DrumPatternSet.Main;
+    private int barSteps = 16;
+    private bool looping, waiting;
     private bool arrange;   // the sections of the song shown under the bar of the rack
 
     /// <summary>Initializes a new instance of the <see cref="PatternsViewWindow"/> class.</summary>
     /// <param name="song">The song.</param>
-    /// <param name="block">The drums or guitar block.</param>
+    /// <param name="block">The drums block; a guitar has the Patterns panel (<see cref="StrumPanel"/>).</param>
     public PatternsViewWindow(SongDocument song, string block)
     {
         this.song = song ?? throw new ArgumentNullException(nameof(song));
@@ -38,19 +41,18 @@ public sealed class PatternsViewWindow : Window
         root.Children.Add(timeline);
         root.Children.Add(host);
         Content = root;
-        pause.Tick += (_, _) =>
+        void Checked(IReadOnlyList<Ample.Language.Diagnostic> problems) => Draw();
+        song.Checked += Checked;   // a change is seen at once in the rack itself, and drawn again when the song was read
+        song.ReadBack += Draw;
+        song.HeardMoved += ShowPlace;
+        song.LoopShown += ShowPlace;   // a loop that could not start moves nothing
+        Closed += (_, _) =>
         {
-            pause.Stop();
-            Draw();
+            song.Checked -= Checked;
+            song.ReadBack -= Draw;
+            song.HeardMoved -= ShowPlace;
+            song.LoopShown -= ShowPlace;
         };
-        void Changed()
-        {
-            pause.Stop();
-            pause.Start();   // the song is checked after a change; the view is drawn from the newest parse a moment later
-        }
-
-        song.TextChanged += Changed;
-        Closed += (_, _) => song.TextChanged -= Changed;
         timeline.SectionChosen += name =>
         {
             song.ChoosePattern(block, name);
@@ -59,19 +61,69 @@ public sealed class PatternsViewWindow : Window
         Loaded += (_, _) => Draw();
     }
 
-    private void Draw()
+    // the line of the sound in the rack, and the button that says what plays
+    private void ShowPlace()
     {
-        if (song.StepContext(block) is not { } made)
+        if (looping != (song.LoopingBlock == block)) Draw();
+        rack?.ShowPlace(song.PlaceIn(block, shown, Math.Max(1, rack.Steps / barSteps)) * barSteps);
+    }
+
+    private void Commit(Action<IReadOnlyList<(string Name, string Value)>> write, IReadOnlyList<(string Name, string Value)> changes)
+    {
+        long before = song.Revision;
+        write(changes);
+        if (song.Revision == before) Draw();   // refused, or nothing to change: what the song has comes back
+    }
+
+    /// <summary>Draws the window from the song as it was read last.</summary>
+    internal void Draw()
+    {
+        if (rack is { Dragging: true })
         {
-            host.Child = new TextBlock { Text = $"{block} is not a drums or guitar block of the song any more.", Margin = new Thickness(12) };
+            waiting = true;   // a button is down on a step: the rack stays until it comes up
             return;
         }
 
-        host.Child = made.Drums
-            ? StepEditors.Rack(made.Context, Draw, arrange, () => { arrange = !arrange; Draw(); })
-            : new ScrollViewer { Content = StepEditors.Strum(made.Context), HorizontalScrollBarVisibility = ScrollBarVisibility.Auto, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
+        waiting = false;
+        rack = null;
+        looping = song.LoopingBlock == block;
+        if (song.StepContext(block) is not { Drums: true } made)
+        {
+            host.Child = new TextBlock { Text = $"{block} is not a drums block of the song any more.", Margin = new Thickness(12) };
+            return;
+        }
+
+        barSteps = Math.Max(1, made.Context.Width);
+        StepEditorContext context = made.Context with
+        {
+            Commit = changes => Commit(made.Context.Commit, changes),
+            Loop = () =>
+            {
+                song.RequestPatternLoop(block);
+                Draw();
+            },
+            LoopTip = "Loop this pattern; changes play next loop",
+            Made = view =>
+            {
+                rack = view;
+                view.DragEnded += () => { if (waiting) Draw(); };
+            },
+        };
+        host.Child = StepEditors.Rack(context, Draw, arrange, () =>
+        {
+            arrange = !arrange;
+            Draw();
+        });
         (IReadOnlyList<PatternSection> sections, _) = DrumPatternSet.ParseSong(made.Context.Value("song"));
-        timeline.Show(sections, StepEditors.ChosenPattern(made.Context.Key), made.Bars);
+        string now = StepEditors.ChosenPattern(made.Context.Key);
+        timeline.Show(sections, now, made.Bars);
+        if (now != shown)
+        {
+            shown = now;
+            song.TellPatternShown(block);
+        }
+
+        ShowPlace();
     }
 }
 

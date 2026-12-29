@@ -227,7 +227,7 @@ public sealed partial class SongDocument
     // so a closed roll window leaves no handler behind
     private Button PreviewButton()
     {
-        Button button = new() { Content = "▶ Play", Margin = new Thickness(0, 3, 8, 3), Padding = new Thickness(10, 1, 10, 1), Focusable = false };
+        Button button = new() { Content = "▶ Play", Margin = new Thickness(0, 0, 4, 0), Padding = new Thickness(10, 1, 10, 1), Height = 22, VerticalAlignment = VerticalAlignment.Center, Focusable = false };
         button.ToolTip = "Play the clip in a loop with its instrument (Space in the roll window)";
         System.Windows.Automation.AutomationProperties.SetName(button, "Play the clip");
         button.Click += (_, _) => ToggleRollPreview();

@@ -51,7 +51,7 @@ html[data-rx-theme="dark"] {
 }
 
 /* ---- components (no colour literal below this line) */
-body.rx { grid-template-rows: auto auto auto minmax(0, 1fr) var(--rx-foot-h, 28vh); background: var(--rx-bg); color: var(--rx-text); }
+body.rx { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto auto auto minmax(0, 1fr) var(--rx-foot-h, 28vh); background: var(--rx-bg); color: var(--rx-text); }
 body.rx button:focus-visible, body.rx select:focus-visible, body.rx input:focus-visible, body.rx [tabindex]:focus-visible {
   outline: 2px solid var(--rx-focus);
   outline-offset: 1px;
@@ -433,6 +433,7 @@ body.rx button:focus-visible, body.rx select:focus-visible, body.rx input:focus-
   color: var(--rx-text-hi);
 }
 #lite-usage { border-top: 1px solid var(--rx-edge); }
+#lite-filebar { flex-wrap: wrap; }   /* in a narrow window the actions go on a second row: one row made the page wider than the window */
 #lite-filebar, .lite-listenbar, .lp-users {
   background: linear-gradient(var(--rx-menubar-b), var(--rx-bg));
   border-bottom: 1px solid var(--rx-edge);
@@ -655,7 +656,8 @@ body.rx button:focus-visible, body.rx select:focus-visible, body.rx input:focus-
   body:not(.rx-gutters-off) #lite-editor .cm-content { padding-left: 5px; }
   /* the compact line numbers: right-aligned, dimmed, a little padding, a 1 px line to the code; a problem is a small dot in front of its number */
   #lite-editor .cm-ample-gutter-compact { background: var(--rx-panel-a); border-right: 1px solid var(--rx-edge-hi); color: var(--rx-dim); }
-  #lite-editor .cm-ample-gutter-compact .cm-gutterElement { padding: 0 2px 0 6px; text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+  /* 3 px before the dot: three digits of a wide font (DejaVu Sans Mono, 9 px each) still leave the code within 48 px of the edge */
+  #lite-editor .cm-ample-gutter-compact .cm-gutterElement { padding: 0 2px 0 3px; text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
   #lite-editor .cm-ample-dot {
     display: inline-block;
     width: 5px;

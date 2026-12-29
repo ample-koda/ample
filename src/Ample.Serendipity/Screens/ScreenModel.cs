@@ -36,6 +36,9 @@ public enum ScreenKind
     /// <summary>A name and a value: a loop, the zoom, a section, the tempo.</summary>
     Place,
 
+    /// <summary>The sound that was chosen for the keys.</summary>
+    Choice,
+
     /// <summary>A short message.</summary>
     Message,
 }
@@ -65,6 +68,27 @@ public sealed class ScreenModel
 
     /// <summary>Gets or sets its value.</summary>
     public string Value { get; set; } = string.Empty;
+
+    /// <summary>Gets or sets how the splash looks; <see cref="Count"/> is which start it is for <see cref="SplashLook.Hundredth"/>.</summary>
+    public SplashLook Look { get; set; }
+
+    /// <summary>Gets or sets when <see cref="Title"/> came on the screen, in milliseconds: a text that is too wide moves from there.</summary>
+    public long TitleSince { get; set; }
+
+    /// <summary>Gets or sets when <see cref="Name"/> came on the screen.</summary>
+    public long NameSince { get; set; }
+
+    /// <summary>Gets or sets when <see cref="Value"/> came on the screen.</summary>
+    public long ValueSince { get; set; }
+
+    /// <summary>Gets or sets a value indicating whether a text that is too wide moves; else it ends in three dots.</summary>
+    public bool Scrolls { get; set; }
+
+    /// <summary>Gets or sets the place of a chosen sound in its list, "Song 3 / 12".</summary>
+    public string Place { get; set; } = string.Empty;
+
+    /// <summary>Gets or sets how far the sound of the keys is.</summary>
+    public MidiLive.LiveStage Stage { get; set; }
 
     /// <summary>Gets or sets the position of a parameter, 0 to 1.</summary>
     public double Norm { get; set; }
@@ -125,7 +149,8 @@ public sealed class ScreenModel
         (Kind, Since, Title, Name, Value, Norm) = (other.Kind, other.Since, other.Title, other.Name, other.Value, other.Norm);
         (Tempo, Beat, BeatsPerBar, Left, Right, Playing) = (other.Tempo, other.Beat, other.BeatsPerBar, other.Left, other.Right, other.Playing);
         (Count, Length, BarCount, Marked, Lit, Cells) = (other.Count, other.Length, other.BarCount, other.Marked, other.Lit, other.Cells);
-        (Fresh, Over) = (other.Fresh, other.Over);
+        (Fresh, Over, Look) = (other.Fresh, other.Over, other.Look);
+        (TitleSince, NameSince, ValueSince, Scrolls, Place, Stage) = (other.TitleSince, other.NameSince, other.ValueSince, other.Scrolls, other.Place, other.Stage);
         other.Bars.AsSpan().CopyTo(Bars);
         Curve.CopyFrom(other.Curve);
     }

@@ -17,6 +17,15 @@ public sealed record PeekedRevision(string NodeId, string Kind, string Message, 
 /// </summary>
 public static class HistoryPeek
 {
+    /// <summary>
+    /// Opens the database of a project to read it, for a reader that has its own questions. The one way in outside the takebank: it refuses a database that holds code AMPLE
+    /// did not write (security finding 261).
+    /// </summary>
+    /// <param name="file">The database: <c>.ample/history.db</c> of a project.</param>
+    /// <returns>The connection; the caller closes it.</returns>
+    /// <exception cref="Ample.Core.Abstractions.AmpleException">AMP5217, or AMP5206 when a newer AMPLE wrote the database.</exception>
+    public static SqliteConnection OpenReadOnly(string file) => Takes.TakeDatabase.OpenReadOnly(file);
+
     /// <summary>The newest points, newest first; empty when the project has no history yet.</summary>
     /// <param name="projectRoot">The project.</param>
     /// <param name="max">The most points.</param>
@@ -26,9 +35,7 @@ public static class HistoryPeek
         if (Ample.Storage.Security.ProjectEncryption.IsEnabled(projectRoot)) return [];   // as JournalPeek: an encrypted project is not read
         string file = Path.Combine(projectRoot, ProjectLayout.AmpleFolder, "history.db");
         if (!File.Exists(file)) return [];
-        SqliteConnectionStringBuilder how = new() { DataSource = file, Mode = SqliteOpenMode.ReadOnly, Pooling = false };
-        using SqliteConnection connection = new(how.ToString());
-        connection.Open();
+        using SqliteConnection connection = OpenReadOnly(file);
         using SqliteCommand command = connection.CreateCommand();
         command.CommandText = "SELECT n.node_id, n.kind, n.message, n.at, n.files_json, p.files_json FROM h_nodes n LEFT JOIN h_nodes p ON p.node_id = n.parent_id ORDER BY n.at DESC LIMIT $max";
         command.Parameters.AddWithValue("$max", Math.Clamp(max, 1, 200));
@@ -55,9 +62,7 @@ public static class HistoryPeek
         if (Ample.Storage.Security.ProjectEncryption.IsEnabled(projectRoot)) return null;
         string file = Path.Combine(projectRoot, ProjectLayout.AmpleFolder, "history.db");
         if (!File.Exists(file)) return null;
-        SqliteConnectionStringBuilder how = new() { DataSource = file, Mode = SqliteOpenMode.ReadOnly, Pooling = false };
-        using SqliteConnection connection = new(how.ToString());
-        connection.Open();
+        using SqliteConnection connection = OpenReadOnly(file);
         using SqliteCommand command = connection.CreateCommand();
         command.CommandText = "SELECT n.node_id, n.kind, n.message, n.at, n.files_json, p.files_json FROM h_nodes n LEFT JOIN h_nodes p ON p.node_id = n.parent_id"
             + " WHERE substr(n.node_id, 1, length($id)) = $id LIMIT 2";

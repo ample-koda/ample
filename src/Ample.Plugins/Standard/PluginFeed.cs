@@ -46,6 +46,8 @@ internal sealed class PluginFeed
     private bool reading;
     private volatile bool ended;
     private string message = string.Empty;
+    private string told = string.Empty;   // the line that was said last, under the lock of troubles
+    private bool telling;   // one thread at a time says lines, so the last one said is the message
 
     /// <summary>Initializes a new instance of the <see cref="PluginFeed"/> class.</summary>
     /// <param name="values">Every parameter as the first copy is set up.</param>
@@ -168,15 +170,41 @@ internal sealed class PluginFeed
     public void Say(FollowTrouble about, string why)
     {
         ArgumentNullException.ThrowIfNull(why);
-        string first;
         lock (troubles)
         {
             troubles[(int)about] = why;
-            first = Array.Find(troubles, t => t.Length > 0) ?? string.Empty;
+            string first = Array.Find(troubles, t => t.Length > 0) ?? string.Empty;
+            // under the lock: the copy and the reader of the state say at the same time, and an older line must not go over a newer one
+            Volatile.Write(ref message, first.Length == 0 ? string.Empty : $"The keys play this plugin with the settings it had: {first}.");
+            if (telling) return;   // the thread that tells sees this line too
+            telling = true;
         }
 
-        string line = first.Length == 0 ? string.Empty : $"The keys play this plugin with the settings it had: {first}.";
-        if (Interlocked.Exchange(ref message, line) != line) said(line);
+        while (true)
+        {
+            string line;
+            lock (troubles)
+            {
+                line = message;
+                if (told == line)
+                {
+                    telling = false;
+                    return;
+                }
+
+                told = line;
+            }
+
+            try
+            {
+                said(line);   // outside the lock: whoever listens may ask or say something here
+            }
+            catch
+            {
+                lock (troubles) telling = false;
+                throw;
+            }
+        }
     }
 
     /// <summary>No copy follows any more.</summary>

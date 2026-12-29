@@ -1,4 +1,5 @@
 using System.Globalization;
+using Ample.Serendipity.MidiLive;
 
 namespace Ample.Serendipity.Screens;
 
@@ -19,6 +20,9 @@ public interface IScreenFeed
 
     /// <summary>Gets the name of the own sound of the keys while they play it, or null.</summary>
     string? Sound => null;
+
+    /// <summary>Gets how far the sound is that was chosen last for the keys.</summary>
+    LiveStage Stage => LiveStage.None;
 
     /// <summary>Gets the beats of a bar.</summary>
     double BeatsPerBar { get; }
@@ -82,7 +86,19 @@ public sealed class ScreenDirector(IScreenFeed feed, Func<long> now)
     /// <summary>How long a chosen sound is shown, in milliseconds; also from the moment Shift goes up.</summary>
     public const int ChoiceMs = 2000;
 
+    /// <summary>The longest a chosen sound is shown while it is being made.</summary>
+    public const int ChoiceMostMs = 10_000;
+
+    /// <summary>The longest it is shown to let its name go by once. A name that needs more goes on at rest, where it moves for as long as it is there.</summary>
+    public const int ChoiceNameMs = 30_000;
+
+    /// <summary>How long a chosen sound stays after it became ready.</summary>
+    public const int ChoiceReadyMs = 1000;
+
+    private const int Corners = 1 | (1 << (ScreenModel.MostCells - 1));   // the first and the last pad
     private const int LookMs = 100;   // how often Perform is asked
+
+    private static readonly int[] Tune = [0, 4, 7, 12];   // C, E, G and C, upwards
 
     private readonly ScreenModel moment = new();
     private bool momentOn;
@@ -91,7 +107,13 @@ public sealed class ScreenDirector(IScreenFeed feed, Func<long> now)
     private int fresh;
     private int over;
     private bool splashWaits;   // no screen took the logo yet
+    private int tune;       // how many notes of the tune were played
+    private int tuneFrom;   // its first C
     private long momentEnds;
+    private long choiceLasts = ChoiceMs;
+    private long choiceMost;
+    private LiveStage stage;
+    private bool again = true;   // every text begins at its start
     private bool known;   // whether Play and Record were read before: the first look is no change
     private bool played;
     private bool recorded;
@@ -107,6 +129,15 @@ public sealed class ScreenDirector(IScreenFeed feed, Func<long> now)
 
     /// <summary>Gets or sets a value indicating whether there is a screen. Without one nothing is read or made.</summary>
     public bool On { get; set; }
+
+    /// <summary>Gets or sets a value indicating whether a text that is too wide for its place moves.</summary>
+    public bool Scrolls { get; set; } = true;
+
+    /// <summary>Gets or sets what chooses the splash: whether a device was connected just now, and whether a song plays or is recorded.</summary>
+    public Func<bool, bool, SplashPick> Splashes { get; set; } = (_, _) => default;
+
+    /// <summary>Gets or sets a value indicating whether keys and pads can call an easter egg while a splash is on.</summary>
+    public bool Eggs { get; set; }
 
     /// <summary>Gets what is shown.</summary>
     public ScreenModel Model { get; } = new();
@@ -126,9 +157,14 @@ public sealed class ScreenDirector(IScreenFeed feed, Func<long> now)
     /// <param name="product">The name below the logo, or empty.</param>
     /// <param name="line">What happened ("Connected").</param>
     /// <param name="device">The device.</param>
-    public void Splash(string product, string line, string device)
+    /// <param name="arrives">Whether the device was connected just now.</param>
+    /// <param name="asked">The one to show, or null for the one of <see cref="Splashes"/>.</param>
+    public void Splash(string product, string line, string device, bool arrives = false, SplashPick? asked = null)
     {
-        splashWaits = On;
+        if (!On) return;
+        splashWaits = true;
+        tune = 0;
+        (moment.Look, moment.Count) = asked ?? Splashes(arrives, IsBusy());
         Begin(ScreenKind.Splash, SplashWaitMs, product, line, device);
     }
 
@@ -152,6 +188,22 @@ public sealed class ScreenDirector(IScreenFeed feed, Func<long> now)
         if (!On || !momentOn || moment.Kind != ScreenKind.Splash || IsSplashNew(now())) return;
         momentOn = false;
         Tell();
+    }
+
+    /// <summary>A key was played, which goes on to the music whatever this does. It ends the logo as <see cref="Touch"/>; C, E, G and C upwards call an easter egg.</summary>
+    /// <param name="note">Its note.</param>
+    public void Key(int note)
+    {
+        if (!On) return;
+        if (Listens() && tune > 0 && note == tuneFrom + Tune[tune])
+        {
+            tune++;
+            if (tune == Tune.Length) Egg(SplashLook.Dance);
+            return;   // the logo stays for the rest of the tune
+        }
+
+        (tune, tuneFrom) = (note % 12 == 0 ? 1 : 0, note);
+        Touch();
     }
 
     /// <summary>A parameter turns.</summary>
@@ -206,7 +258,8 @@ public sealed class ScreenDirector(IScreenFeed feed, Func<long> now)
         if (!On || cell is < 0 or >= ScreenModel.MostCells) return;
         int lit = on ? moment.Lit | (1 << cell) : moment.Lit & ~(1 << cell);
         moment.Lit = lit;
-        if (on) Begin(ScreenKind.Drums, MomentMs, string.Empty, name, string.Empty);
+        if (on && (lit & Corners) == Corners && Listens()) Egg(SplashLook.Run);
+        else if (on) Begin(ScreenKind.Drums, MomentMs, string.Empty, name, string.Empty);
         else if (momentOn && moment.Kind == ScreenKind.Drums) Tell();
     }
 
@@ -235,8 +288,10 @@ public sealed class ScreenDirector(IScreenFeed feed, Func<long> now)
             if (held == value) return;
             held = value;
             if (held || !On || !momentOn || !inHeld) return;
-            momentEnds = now() + ChoiceMs;
+            momentEnds = now() + (moment.Kind == ScreenKind.Choice ? choiceLasts : ChoiceMs);
+            choiceMost = now() + ChoiceMostMs;
             inHeld = false;
+            again = true;   // it was covered until now
             fresh++;
             Tell();
         }
@@ -245,14 +300,19 @@ public sealed class ScreenDirector(IScreenFeed feed, Func<long> now)
     /// <summary>A sound was chosen.</summary>
     /// <param name="title">What it is.</param>
     /// <param name="name">Its name.</param>
-    /// <param name="again">Whether the button is held and this is not its first step.</param>
-    public void Choice(string title, string name, bool again = false)
+    /// <param name="step">Whether the button is held and this is not its first step.</param>
+    /// <param name="from">Where it is from: the song, or General MIDI.</param>
+    /// <param name="place">Its place in the list, "Song 3 / 12".</param>
+    public void Choice(string title, string name, bool step = false, string from = "", string place = "")
     {
-        if (held && !again) over++;
-        Begin(ScreenKind.Place, ChoiceMs, title, name, string.Empty);
+        if (!On) return;
+        if (held && !step) over++;
+        choiceLasts = Math.Max(ChoiceMs, Scrolls ? Math.Min(ChoiceNameMs, Marquee.FirstPassMs(ScreenPainter.ChoiceOver(name))) : 0);
+        choiceMost = now() + ChoiceMostMs;
+        Begin(ScreenKind.Choice, (int)choiceLasts, title, name, from, place);
     }
 
-    private void Begin(ScreenKind kind, int lasts, string title, string name, string value)
+    private void Begin(ScreenKind kind, int lasts, string title, string name, string value, string place = "")
     {
         if (!On) return;
         long at = now();
@@ -260,10 +320,28 @@ public sealed class ScreenDirector(IScreenFeed feed, Func<long> now)
         if (!momentOn || moment.Kind != kind) moment.Since = at;
         if (kind == ScreenKind.Splash) moment.Since = at;
         if (kind != ScreenKind.Knob) moment.Curve.Clear();
-        (moment.Kind, moment.Title, moment.Name, moment.Value) = (kind, title, name, value);
+        (moment.Kind, moment.Title, moment.Name, moment.Value, moment.Place) = (kind, title, name, value, place);
         momentOn = true;
         momentEnds = at + lasts;
         inHeld = held;
+        Tell();
+    }
+
+    // whether a key or a pad can call an easter egg now
+    private bool Listens() => Eggs && momentOn && moment.Kind == ScreenKind.Splash && !SplashLooks.IsEgg(moment.Look) && !IsBusy();
+
+    private bool IsBusy() => feed.Playing || feed.Recording || feed.CountIn > 0;
+
+    // in the place of the splash that is on, with a time of its own when a screen took that already
+    private void Egg(SplashLook look)
+    {
+        (moment.Look, tune) = (look, 0);
+        if (!splashWaits)
+        {
+            moment.Since = now();
+            momentEnds = moment.Since + SplashMs;
+        }
+
         Tell();
     }
 
@@ -273,10 +351,20 @@ public sealed class ScreenDirector(IScreenFeed feed, Func<long> now)
     {
         long at = now();
         Follow(at);
+        Watch(at);
         if (momentOn && at >= momentEnds && !(held && inHeld)) momentOn = false;
         bool counting = countSince is not null, splash = momentOn && moment.Kind == ScreenKind.Splash;
+        (ScreenKind kind, string title, string name, string value) = (Model.Kind, Model.Title, Model.Name, Model.Value);
+        (long titleSince, long nameSince, long valueSince) = (Model.TitleSince, Model.NameSince, Model.ValueSince);
         if (momentOn && (splash || !counting)) Model.CopyFrom(moment);
         else Last(at, counting);
+        // a text keeps its time while it stays on the same screen, whatever changes beside it
+        bool anew = again || Model.Kind != kind;
+        Model.TitleSince = anew || Model.Title != title ? at : titleSince;
+        Model.NameSince = anew || Model.Name != name ? at : nameSince;
+        Model.ValueSince = anew || Model.Value != value ? at : valueSince;
+        again = false;
+        (Model.Scrolls, Model.Stage) = (Scrolls, stage);
         (Model.Fresh, Model.Over) = (fresh, over);
         Model.Tempo = feed.Tempo;
         Model.BeatsPerBar = feed.BeatsPerBar;
@@ -288,6 +376,18 @@ public sealed class ScreenDirector(IScreenFeed feed, Func<long> now)
         Changed?.Invoke();
     }
 
+    // a chosen sound stays while it is being made, and a moment after it became ready
+    private void Watch(long at)
+    {
+        LiveStage before = stage;
+        stage = feed.Stage;
+        if (!momentOn || moment.Kind != ScreenKind.Choice) return;
+        if (IsBusy(stage)) momentEnds = Math.Max(momentEnds, Math.Min(choiceMost, at + 1));
+        else if (IsBusy(before)) momentEnds = Math.Max(momentEnds, Math.Min(choiceMost, at + ChoiceReadyMs));
+    }
+
+    private static bool IsBusy(LiveStage stage) => stage is LiveStage.Preparing or LiveStage.Playable;
+
     // what stays: a count-in, a take or the resting screen
     private void Last(long at, bool counting)
     {
@@ -295,8 +395,8 @@ public sealed class ScreenDirector(IScreenFeed feed, Func<long> now)
         Model.Since = 0;
         Model.Value = string.Empty;
         (string title, string name) = Resting(feed.Block, feed.Song, feed.Sound);
-        bool both = feed.Block is null && title != Product.Brand;   // the song and the sound: two lines
-        (Model.Name, Model.Title) = both ? (title, name) : (name.Length > 0 ? name : title, string.Empty);
+        bool both = feed.Block is null && title != Product.Brand;   // the sound, and the song below it
+        (Model.Name, Model.Title) = both ? (name, title) : (name.Length > 0 ? name : title, string.Empty);
         double perMinute = feed.Tempo;
         if (counting) Model.Count = (int)Math.Max(1, Math.Ceiling(feed.CountIn - ((at - countSince!.Value) * perMinute / 60_000)));
         if (recorded) Model.Length = (at - takeSince) * perMinute / 60_000;
@@ -309,6 +409,8 @@ public sealed class ScreenDirector(IScreenFeed feed, Func<long> now)
         if (counting) countSince ??= at;
         else countSince = null;
         if (recording && (!recorded || counting)) takeSince = at;
+        bool begins = (playing && !played) || (recording && !recorded) || counting;
+        if (known && begins && momentOn && moment.Kind == ScreenKind.Splash && SplashLooks.IsEgg(moment.Look)) momentOn = false;   // none over a song
         if (known && playing != played && !recording && !(momentOn && moment.Kind == ScreenKind.Splash))
         {
             moment.Curve.Clear();
@@ -361,7 +463,7 @@ public sealed class ScreenDirector(IScreenFeed feed, Func<long> now)
         Text = Model.Kind switch
         {
             ScreenKind.Splash => new("AMPLE", Model.Name, Model.Value),
-            ScreenKind.Knob or ScreenKind.Bars or ScreenKind.Place or ScreenKind.Message => new(Model.Title, Model.Name, Model.Value),
+            ScreenKind.Knob or ScreenKind.Bars or ScreenKind.Place or ScreenKind.Choice or ScreenKind.Message => new(Model.Title, Model.Name, Model.Value),
             _ => RestingText(),
         };
     }

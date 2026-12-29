@@ -46,7 +46,7 @@ internal sealed class ModalModule
         Length = length;
         StmRandom random = new();
         random.Seed(seed == 0 ? 0x21u : (uint)(seed ^ (seed >> 32)));
-        part = new ElementsPart(k.Voices, random);
+        part = new ElementsPart(k.Voices, random, k.SteadyBow);
         part.Init(k.Model);
         if (k.Serial != 0) part.Seed([k.Serial]);
         SetPatch();

@@ -48,25 +48,37 @@ public static class RenderClock
         "variants", "vocoder", "voice-clone", "volume", "width",
     };
 
-    // the effects whose sound does not depend on where a bar or a beat lies, as long as no value of theirs is counted in them
-    private static readonly HashSet<string> Clockless = new(StringComparer.Ordinal)
+    /// <summary>Gets the instruments and sources whose live twin makes its plan from the request Build renders, so it follows the clock of the song as the take does.</summary>
+    public static IReadOnlySet<string> Instruments { get; } = new HashSet<string>(StringComparer.Ordinal)
     {
-        "bitcrusher", "chorus", "compressor", "deesser", "delay", "distortion", "eq", "filter", "galactic", "gate", "limiter", "pan", "peq", "reverb", "ringmod", "tape",
-        "volume", "width",
+        "ambience", "bass", "click", "delay-llama", "drum-voice", "drums", "gm", "guitar", "import-audio", "macro", "mda-dx10", "mda-epiano", "mda-piano", "miauw", "midi",
+        "midi-render", "modal", "opl", "physical", "piano", "sampler", "sequencer", "silence", "synth", "tracker",
     };
 
+    // the effects and sums whose twin gives the build's sound on the clock: they count nothing in bars, or they ask the clock (StreamingEffects.OnClock); what cuts, moves or
+    // joins bars (cut, trim, shift, reverse, rewind, scratch, chop, stretch, join) and what the build works out over its whole input plays its take
+    private static readonly HashSet<string> LiveEffects = new(StringComparer.Ordinal)
+    {
+        "basskit", "bitcrusher", "bus", "chorus", "compressor", "deesser", "delay", "distortion", "duck", "eq", "fade", "filter", "flanger", "galactic", "gate", "limiter", "master",
+        "mda-leslie", "mda-loudness", "mda-subsynth", "meter", "mixer", "orbitkick", "pan", "peq", "phaser", "reverb", "ringmod", "send", "splitter", "tape", "tremolo", "volume", "width",
+    };
+
+    // the effects with a note value whose twin counts it in quarter notes on the clock, when they have no sections
+    private static readonly HashSet<string> Synced = new(StringComparer.Ordinal) { "delay", "duck", "fade", "filter", "tremolo" };
+
     /// <summary>
-    /// Whether a block can run live in a song with later tempos or meters: an effect that counts nothing in bars or beats but its curves, which its twin reads on the
-    /// clock of the song. Every other block plays what the build made of it, which follows the clock.
+    /// Whether a block can run live in a song with later tempos or meters: an instrument whose plan is Build's (<see cref="Instruments"/>), or an effect that counts nothing in
+    /// bars or beats but what its twin reads on the clock of the song. Every other block plays what the build made of it, which follows the clock.
     /// </summary>
     /// <param name="block">The block.</param>
     /// <returns>True when its live twin is the build's sound there too.</returns>
     public static bool PlaysLive(BlockNode block)
     {
         ArgumentNullException.ThrowIfNull(block);
-        return Clockless.Contains(block.Type) && block.ControlRefs.Count == 0
-            && !block.Parameters.Any(p => Counts(p.Name, p.Value))
-            && !block.Sections.SelectMany(s => s.All().Prepend(s)).Any(s => s.Parameters.Any(o => Counts(o.Name, o.Value) || o.Value.Contains('(', StringComparison.Ordinal)));
+        if (Instruments.Contains(block.Type)) return block.ControlRefs.Count == 0;
+        return LiveEffects.Contains(block.Type) && block.ControlRefs.Count == 0
+            && ((block.Sections.Count == 0 && Synced.Contains(block.Type)) || !block.Parameters.Any(p => Counts(p.Name, p.Value)))
+            && !block.Sections.SelectMany(s => s.All().Prepend(s)).Any(s => s.Parameters.Any(o => Counts(o.Name, o.Value)));
     }
 
     // a value that is, or may be, a number of bars, beats or steps: a rate that is on the beat, a note value
@@ -78,6 +90,56 @@ public static class RenderClock
         return !v.Contains('(', StringComparison.Ordinal)
             && (v.Contains('/', StringComparison.Ordinal) || v.Contains("bar", StringComparison.Ordinal) || v.Contains("beat", StringComparison.Ordinal)
                 || v.Contains("step", StringComparison.Ordinal));
+    }
+
+    /// <summary>
+    /// An instrument of a song with later tempos or meters as its live twin reads it: the block, its notes and its timing in the form of <see cref="Prepare"/>, which is what
+    /// Build renders, so the plan of the twin is the plan of the take.
+    /// </summary>
+    /// <param name="block">The block as the song has it.</param>
+    /// <param name="template">Its template.</param>
+    /// <param name="notes">The notes it gets, or null.</param>
+    /// <param name="chokes">The notes that cut it, by input name, or null.</param>
+    /// <param name="timing">The timing with the clock of the block (<see cref="Streaming.StreamTiming.Song"/>).</param>
+    /// <param name="bars">The bars of the block.</param>
+    /// <param name="projectRoot">The project folder.</param>
+    /// <returns>The block as one bar, or null when it plays its take: a type whose twin is not made from Build's request, or a device at another rate than the song.</returns>
+    internal static (BlockNode Block, byte[]? Notes, IReadOnlyDictionary<string, byte[]>? Chokes, Streaming.StreamTiming Timing)? Live(
+        BlockNode block, TemplateSpec template, byte[]? notes, IReadOnlyDictionary<string, byte[]>? chokes, Streaming.StreamTiming timing, int bars, string projectRoot)
+    {
+        if (timing.Song is not { } clock || timing.DeviceRate != timing.SongRate || !Instruments.Contains(block.Type)) return null;
+        Dictionary<string, byte[]> inputs = new(StringComparer.Ordinal);
+        if (notes is not null) inputs["notes"] = notes;
+        foreach ((string name, byte[] cut) in chokes ?? new Dictionary<string, byte[]>()) inputs[name] = cut;
+        int count = Math.Max(1, bars);
+        SongSpan span = new(clock, count, new HashSet<int>(Enumerable.Range(1, count)), inputs);
+        BlockNode read = ClockText.Rewrite(UnitValues.Normalize(FromBarOne(block), template.Sections), template, clock);
+        RenderRequest whole = Prepare(new RenderRequest(read, template, clock.Rate, 0, 1, count, span.Active, inputs, 0, projectRoot) { Span = span, BeatsPerBar = 0 });
+        return (whole.Block, whole.Inputs.GetValueOrDefault("notes"), chokes?.Keys.ToDictionary(n => n, n => whole.Inputs[n], StringComparer.Ordinal), timing with
+        {
+            FirstBar = 1,
+            Song = null,
+            SamplesPerBar = whole.SamplesPerBar,
+            BeatsPerBar = whole.BeatsPerBar,
+            TempoMilli = 0,
+            Span = whole.Span,
+        });
+    }
+
+    /// <summary>The block with its first part at bar 1, as Build renders it (<c>BlockTiming.Local</c>); the take is placed in the song afterwards.</summary>
+    /// <param name="block">The block.</param>
+    /// <returns>The same block when it starts there.</returns>
+    internal static BlockNode FromBarOne(BlockNode block)
+    {
+        int offset = block.Parts.Count == 0 ? 0 : block.Parts.Min(p => p.At) - 1;
+        if (offset == 0) return block;
+        BlockNode copy = block.CopyHeader();
+        copy.Parts.AddRange(block.Parts.Select(p => p with { At = p.At - offset }));
+        copy.Flags.AddRange(block.Flags);
+        copy.Froms.AddRange(block.Froms);
+        copy.ControlRefs.AddRange(block.ControlRefs);
+        copy.Parameters.AddRange(block.Parameters);
+        return copy;
     }
 
     /// <summary>The request in the form its block reads.</summary>
@@ -134,9 +196,10 @@ public static class RenderClock
     /// <summary>LFOs that count a synced rate on the clock of the song (<see cref="LfoSpec.Clock"/>).</summary>
     /// <param name="lfos">The LFOs of a patch.</param>
     /// <param name="span">The bars of the block, or null in a song with one tempo and one meter.</param>
+    /// <param name="onSong">Whether a free LFO counts from bar 1 of the song and not from the start of the block (<see cref="FreePhase"/>): its clock is the one of the whole song.</param>
     /// <returns>The same LFOs when no clock is needed.</returns>
-    internal static LfoSpec?[] OnClock(IReadOnlyList<LfoSpec?> lfos, SongSpan? span) =>
-        [.. lfos.Select(l => l is null || span is null || l.Sync.Length == 0 ? l : l with { Clock = span.Clock })];
+    internal static LfoSpec?[] OnClock(IReadOnlyList<LfoSpec?> lfos, SongSpan? span, bool onSong = false) =>
+        [.. lfos.Select(l => l is null || span is null || l.Sync.Length == 0 ? l : l with { Clock = onSong && l.Retrigger == "free" ? span.Clock.Root() : span.Clock })];
 
     /// <summary>The error of a block that asks for one bar length or one meter in a song that has several.</summary>
     /// <param name="block">The block.</param>

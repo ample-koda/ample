@@ -13,7 +13,7 @@ namespace Ample.Serendipity;
 /// shows its files with their changes and a choice to accept or reject. It knows only <see cref="IAssistantBackend"/>, so another way of reaching an assistant
 /// needs no change here. While a task is active the panel asks the backend every 400 ms (an in-memory read for Codex); the timer stops when it ends.
 /// </summary>
-public sealed class AssistantPanel : DockPanel
+public sealed partial class AssistantPanel : DockPanel
 {
     private static readonly Brush Back = Solid(0x25, 0x25, 0x26);
     private static readonly Brush HoverBack = Solid(0x3E, 0x3E, 0x40);
@@ -27,6 +27,7 @@ public sealed class AssistantPanel : DockPanel
     private static readonly Brush WarningBrush = Solid(0xCC, 0xA7, 0x00);
     private static readonly Brush AddBrush = Solid(0x89, 0xD1, 0x85);
     private static readonly FontFamily UiFont = new("Segoe UI");
+    private static readonly FontFamily IconFont = new("Segoe Fluent Icons, Segoe MDL2 Assets");
     private static readonly FontFamily CodeFont = new("Cascadia Mono, Consolas");
 
     private readonly TextBlock statusText = new()
@@ -34,9 +35,11 @@ public sealed class AssistantPanel : DockPanel
         Foreground = Muted,
         FontFamily = UiFont,
         FontSize = 12,
-        VerticalAlignment = VerticalAlignment.Center,
-        TextTrimming = TextTrimming.CharacterEllipsis,
+        TextWrapping = TextWrapping.Wrap,
+        Margin = new Thickness(6, 2, 4, 4),
     };
+    private readonly DockPanel noticeRow = new() { LastChildFill = true };
+    private readonly Button moreButton;
     private readonly StackPanel list = new();
     private readonly ScrollViewer scroller;
     private readonly StackPanel approvals = new();
@@ -59,12 +62,13 @@ public sealed class AssistantPanel : DockPanel
     private readonly HashSet<string> left = new(StringComparer.Ordinal);   // the proposed files the person unticked
     private Button? acceptButton;
     private readonly Button riskButton;
+    private readonly Button whoButton;
+    private string who = "codex";
     private string risk = KodaRisk.Safe;
     private string startedRisk = KodaRisk.Safe;   // the state the conversation was started in (a change of the switch applies to the next one)
     private readonly HashSet<string> autoApplied = new(StringComparer.Ordinal);
     private readonly List<string> attachments = [];   // R1: the files attached to the next new request
     private readonly TextBlock attachedText = new() { Foreground = TextBrush, FontFamily = UiFont, FontSize = 12, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(8, 0, 8, 4) };
-    private readonly Button earlierButton;
 
     /// <summary>The most lines of a conversation that stay on screen.</summary>
     public const int MaxRowsShown = 500;
@@ -74,38 +78,35 @@ public sealed class AssistantPanel : DockPanel
         Background = Back;
         System.Windows.Automation.AutomationProperties.SetName(this, "Assistant");
 
-        sendButton = Button("Send", "Send to the assistant (Ctrl+Enter)", Send, primary: true);
-        System.Windows.Automation.AutomationProperties.SetName(sendButton, "Send to assistant");
-        stopButton = Button("Stop", "Stop the assistant: nothing in the project changes", Stop);
-        System.Windows.Automation.AutomationProperties.SetName(stopButton, "Stop assistant");
+        sendButton = IconButton("\uE74A", "Send to assistant", "Send (Ctrl+Enter)", Send);
+        sendButton.Background = Accent;
+        stopButton = IconButton("\uE71A", "Stop assistant", "Stop the assistant: nothing in the project changes", Stop);
         stopButton.Visibility = Visibility.Collapsed;
-        Button newButton = Button("New", "Start a new conversation", NewConversation);
-        System.Windows.Automation.AutomationProperties.SetName(newButton, "New assistant conversation");
         signInButton = Button("Sign in", "Sign in to Codex with a code (nothing is typed here)", SignIn, primary: true);
         System.Windows.Automation.AutomationProperties.SetName(signInButton, "Sign in to Codex");
         signInButton.Visibility = Visibility.Collapsed;
-
-        riskButton = Button("Changes: draft", KodaRisk.Title, () => RiskRequested?.Invoke(KodaRisk.Next(risk)));
+        riskButton = Quiet(Button("draft", KodaRisk.Title, () => RiskRequested?.Invoke(KodaRisk.Next(risk))));
         System.Windows.Automation.AutomationProperties.SetAutomationId(riskButton, "AssistantRiskSwitch");
-        SetDock(riskButton, Dock.Right);
         PaintRisk();
+        whoButton = Quiet(Button(WhoText("codex"), "Codex or Claude, and the settings of the assistant", ShowWho));
+        System.Windows.Automation.AutomationProperties.SetName(whoButton, "Which assistant");
 
-        earlierButton = Button("Earlier", "Conversations of an earlier run of the Studio: resume one", ShowEarlier);
-        System.Windows.Automation.AutomationProperties.SetName(earlierButton, "Earlier assistant conversations");
-        earlierButton.Visibility = Visibility.Collapsed;
-        SetDock(earlierButton, Dock.Right);
-
+        // one line above: the list, the title, a new conversation, and the menu with everything else
+        listButton = IconButton("\uE8FD", "Conversations", "Conversations of this project", ToggleList);
+        Button newButton = IconButton("\uE710", "New assistant conversation", "New conversation", NewConversation);
+        moreButton = IconButton("\uE712", "More", "What can be done with this conversation", ShowMore);
         DockPanel bar = new() { LastChildFill = true };
-        bar.Children.Add(riskButton);
-        bar.Children.Add(earlierButton);
+        SetDock(listButton, Dock.Left);
+        SetDock(moreButton, Dock.Right);
         SetDock(newButton, Dock.Right);
-        SetDock(stopButton, Dock.Right);
+        foreach (UIElement each in new UIElement[] { listButton, moreButton, newButton, titleText }) bar.Children.Add(each);
         SetDock(signInButton, Dock.Right);
-        bar.Children.Add(newButton);
-        bar.Children.Add(stopButton);
-        bar.Children.Add(signInButton);
-        bar.Children.Add(statusText);
-        Border toolbar = new() { Background = Back, BorderBrush = LineBrush, BorderThickness = new Thickness(0, 0, 0, 1), Padding = new Thickness(8, 4, 6, 4), Child = bar };
+        noticeRow.Children.Add(signInButton);
+        noticeRow.Children.Add(statusText);
+        StackPanel head = new();
+        head.Children.Add(bar);
+        head.Children.Add(noticeRow);
+        Border toolbar = new() { Background = Back, BorderBrush = LineBrush, BorderThickness = new Thickness(0, 0, 0, 1), Padding = new Thickness(4, 2, 4, 2), Child = head };
         SetDock(toolbar, Dock.Top);
         Children.Add(toolbar);
 
@@ -120,17 +121,17 @@ public sealed class AssistantPanel : DockPanel
 
         composer = new TextBox
         {
-            Background = FieldBack,
+            Background = Brushes.Transparent,   // the box around it is that of the whole row
             Foreground = TextBrush,
             CaretBrush = TextBrush,
-            BorderBrush = LineBrush,
-            BorderThickness = new Thickness(1),
-            Padding = new Thickness(6, 4, 6, 4),
+            BorderThickness = default,
+            Padding = new Thickness(4, 4, 4, 4),
+            VerticalContentAlignment = VerticalAlignment.Center,
             FontFamily = UiFont,
             FontSize = 13,
             AcceptsReturn = true,
             TextWrapping = TextWrapping.Wrap,
-            MinHeight = 56,
+            MinHeight = 30,
             MaxHeight = 140,
             VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
             ToolTip = "Write what you want: Ctrl+Enter sends",
@@ -144,32 +145,25 @@ public sealed class AssistantPanel : DockPanel
                 e.Handled = true;
             }
         };
-        DockPanel input = new() { LastChildFill = true, Margin = new Thickness(8, 6, 8, 8) };
-        SetDock(sendButton, Dock.Right);
-        sendButton.VerticalAlignment = VerticalAlignment.Bottom;
-        sendButton.Margin = new Thickness(6, 0, 0, 0);
-        Button attachButton = Button("Attach", "Attach files to the next request (pictures are shown to the assistant; nothing goes into the project)", Attach);
-        System.Windows.Automation.AutomationProperties.SetName(attachButton, "Attach files to the assistant request");
-        SetDock(attachButton, Dock.Right);
-        attachButton.VerticalAlignment = VerticalAlignment.Bottom;
-        attachButton.Margin = new Thickness(6, 0, 0, 0);
-        input.Children.Add(sendButton);
-        input.Children.Add(attachButton);
-        input.Children.Add(composer);
+        Button attachButton = IconButton(
+            "\uE723", "Attach files to the assistant request", "Attach files to the next request (pictures are shown to the assistant; nothing goes into the project)", Attach);
+        BuildInput(attachButton);
+        Border input = inputBox;
         SetDock(input, Dock.Bottom);
-        Children.Add(input);
+        talkSide.Children.Add(input);
         attachedText.Visibility = Visibility.Collapsed;
         System.Windows.Automation.AutomationProperties.SetName(attachedText, "Attached files");
         SetDock(attachedText, Dock.Bottom);
-        Children.Add(attachedText);
+        talkSide.Children.Add(attachedText);
 
         proposal.Visibility = Visibility.Collapsed;
         approvals.Visibility = Visibility.Collapsed;
         StackPanel below = new();
         below.Children.Add(approvals);
         below.Children.Add(proposal);
-        SetDock(below, Dock.Bottom);
-        Children.Add(below);
+        underRow.Child = below;
+        SetDock(underRow, Dock.Bottom);
+        talkSide.Children.Add(underRow);
 
         scroller = new ScrollViewer
         {
@@ -178,21 +172,27 @@ public sealed class AssistantPanel : DockPanel
             Content = list,
             Padding = new Thickness(0, 4, 0, 4),
         };
-        Children.Add(scroller);
+        Grid shown = new();
+        shown.Children.Add(scroller);
+        shown.Children.Add(reader);
+        talkSide.Children.Add(shown);
+        BuildBody();
         timer.Tick += async (_, _) => await PollAsync();
         Unloaded += (_, _) => timer.Stop();
         IsVisibleChanged += (_, e) =>
         {
-            if (e.NewValue is true) CheckWhenShown();
+            if (e.NewValue is not true) return;
+            CheckWhenShown();
+            AskForList();
         };
         ShowStatus("The assistant is not connected.", false);
     }
 
-    /// <summary>The proposal was accepted: these files of the project changed on disk.</summary>
-    public event Action<IReadOnlyList<string>>? Accepted;
+    /// <summary>The proposal was accepted: files on the disk changed, and some changes belong in an open editor.</summary>
+    public event Action<AssistantAccepted>? Accepted;
 
-    /// <summary>A live change was undone: these files of the project are back as they were.</summary>
-    public event Action<IReadOnlyList<string>>? Reverted;
+    /// <summary>A live change was undone: these files of the project are back as they were, and these edits take the open editors back.</summary>
+    public event Action<IReadOnlyList<string>, IReadOnlyList<AssistantEdit>>? Reverted;
 
     /// <summary>The person pressed the draft / live switch: the state it asks for (the window asks the acknowledgement once and calls <see cref="SetRisk"/>).</summary>
     public event Action<string>? RiskRequested;
@@ -214,11 +214,12 @@ public sealed class AssistantPanel : DockPanel
     {
         if (riskButton.Content is TextBlock text)
         {
-            text.Text = "Changes: " + KodaRisk.Label(risk);
-            text.Foreground = KodaRisk.IsBare(risk) ? Solid(0xFF, 0x7A, 0xD9) : KodaRisk.IsLive(risk) ? Solid(0xFF, 0x8F, 0x9C) : TextBrush;   // Koda's neon colours
+            text.Text = KodaRisk.Label(risk);
+            text.Foreground = KodaRisk.IsBare(risk) ? Solid(0xFF, 0x7A, 0xD9) : KodaRisk.IsLive(risk) ? Solid(0xFF, 0x8F, 0x9C) : Muted;   // Koda's neon colours
         }
 
         System.Windows.Automation.AutomationProperties.SetName(riskButton, "Assistant mode: " + KodaRisk.Label(risk));
+        Hint.Now(riskButton, KodaRisk.HintOf(risk));
     }
 
     /// <summary>The models the assistant offered (to keep for the list of choices in the settings).</summary>
@@ -233,6 +234,46 @@ public sealed class AssistantPanel : DockPanel
     /// <summary>Gets whether the assistant works on a task (or waits for an answer) now.</summary>
     public bool Busy => task is { Active: true };
 
+    /// <summary>The person chose an assistant in the menu of the panel: codex or claude (the window asks what has to be accepted, and calls <see cref="SetWho"/>).</summary>
+    public event Action<string>? WhoRequested;
+
+    /// <summary>The person wants the settings of the assistant.</summary>
+    public event Action? SettingsRequested;
+
+    /// <summary>Shows which assistant the panel talks to.</summary>
+    /// <param name="provider">codex or claude.</param>
+    public void SetWho(string provider)
+    {
+        who = provider;
+        if (whoButton.Content is TextBlock text) text.Text = WhoText(who);
+        System.Windows.Automation.AutomationProperties.SetName(whoButton, "Which assistant: " + NameOf(who));
+    }
+
+    private static string WhoText(string provider) => NameOf(provider) + " ▾";
+
+    /// <summary>The menu of the assistants and the way to their settings.</summary>
+    internal ContextMenu WhoMenu()
+    {
+        ContextMenu menu = new() { PlacementTarget = whoButton, Placement = System.Windows.Controls.Primitives.PlacementMode.Top };
+        foreach (string provider in new[] { "codex", "claude" })
+        {
+            string chosen = provider;
+            MenuItem item = new() { Header = NameOf(chosen), IsCheckable = false, IsChecked = who == chosen, IsEnabled = who == chosen || !Busy };
+            Hint.SetText(item, Busy && who != chosen ? "The assistant is working: stop it first" : "Talk to " + NameOf(chosen) + ", here and in Koda");
+            item.Click += (_, _) => { if (who != chosen) WhoRequested?.Invoke(chosen); };
+            menu.Items.Add(item);
+        }
+
+        menu.Items.Add(new Separator());
+        MenuItem settings = new() { Header = "Assistant settings…" };
+        Hint.SetText(settings, "The model, the reasoning effort and what the assistant may do");
+        settings.Click += (_, _) => SettingsRequested?.Invoke();
+        menu.Items.Add(settings);
+        return menu;
+    }
+
+    private void ShowWho() => WhoMenu().IsOpen = true;
+
     /// <summary>The way to the assistant; setting it asks where it stands.</summary>
     public IAssistantBackend? Backend
     {
@@ -241,7 +282,10 @@ public sealed class AssistantPanel : DockPanel
         {
             backend = value;
             needsCheck = true;
+            continuing = null;
+            CloseReader();
             Reset();
+            AskForList();
             ShowStatus(value is null ? "The assistant is not connected." : value.Title + " is checked when you open this tab or send a request.", false);
             if (value is not null && IsVisible) CheckWhenShown();
         }
@@ -268,7 +312,6 @@ public sealed class AssistantPanel : DockPanel
         {
             AssistantStatus status = await System.Threading.Tasks.Task.Run(() => backend.StatusAsync(CancellationToken.None));
             ShowStatus(status.Message, status.Ready);
-            ShowEarlierButton();
             bool canSignIn = backend is IAssistantSignIn || backend is IAssistantTerminalSignIn { NeedsSignIn: true };
             signInButton.ToolTip = backend is IAssistantTerminalSignIn
                 ? "Opens Claude's own sign-in in a terminal window (nothing is typed or kept here)"
@@ -356,11 +399,15 @@ public sealed class AssistantPanel : DockPanel
         ready = isReady;
         statusText.Text = text;
         statusText.Foreground = isReady ? Muted : WarningBrush;
-        statusText.ToolTip = text;
+        noticeRow.Visibility = isReady ? Visibility.Collapsed : Visibility.Visible;   // while all is well there is nothing to say
+        System.Windows.Automation.AutomationProperties.SetHelpText(whoButton, text);   // a screen reader finds it there: the panel itself is no element for it
         sendButton.Opacity = isReady ? 1 : 0.5;
     }
 
-    private async void Send()
+    private void Send() => Follow(SendAsync());
+
+    /// <summary>Sends what stands in the box: a new question, or a message to the conversation that is open.</summary>
+    internal async System.Threading.Tasks.Task SendAsync()
     {
         string text = composer.Text.Trim();
         if (text.Length == 0 || backend is null || working) return;
@@ -370,6 +417,9 @@ public sealed class AssistantPanel : DockPanel
             if (!ready) return;
         }
 
+        if (reading is { } read && (RowOf(read.Id) is not { CanResume: true } || !await ResumeAsync(read.Id))) return;   // a message to a conversation that rests goes on with it
+        if (backend is null || working) return;
+        IAssistantBackend way = backend;
         working = true;
         try
         {
@@ -378,18 +428,31 @@ public sealed class AssistantPanel : DockPanel
             {
                 composer.Clear();
                 autoApplied.Remove(current.Id);   // live: the next proposal of the same conversation is taken over at once too
-                AssistantTask next = await System.Threading.Tasks.Task.Run(() => backend.MessageAsync(current.Id, text, CancellationToken.None));
+                IReadOnlyList<AssistantEditor>? open = Editors?.Invoke();
+                AssistantTask next = await System.Threading.Tasks.Task.Run(() => way.MessageAsync(current.Id, text, CancellationToken.None, open));
+                if (!IsNow(way, current.Id)) return;
                 Apply(next, includeNew: false);
                 timer.Start();
             }
             else
             {
                 composer.Clear();
+                AssistantRecord? from = continuing;
                 Reset();
+                continuing = from;   // until it has started: a question that did not arrive still goes on with that conversation
+                if (from is not null) AddRow(ContinuesLine(from));
                 string file = CurrentFile?.Invoke() ?? string.Empty;
                 startedRisk = risk;
                 IReadOnlyList<string> attached = [.. attachments];
-                AssistantTask first = await System.Threading.Tasks.Task.Run(() => backend.StartAsync(new AssistantRequest(text, file, Attachments: attached), CancellationToken.None));
+                AssistantRequest request = new(
+                    from is null ? text : text + AssistantContinue.Note(from, ProjectRoot ?? string.Empty),
+                    file,
+                    Attachments: attached,
+                    Editors: Editors?.Invoke(),
+                    Said: from is null ? null : new AssistantSaid(text, From: from.Id));   // read here: the editors belong to this thread
+                AssistantTask first = await System.Threading.Tasks.Task.Run(() => way.StartAsync(request, CancellationToken.None));
+                if (!ReferenceEquals(way, backend)) return;   // another project was opened: its assistant ended what it was asked
+                continuing = null;
                 ClearAttachments();
                 task = first;
                 seen = 0;
@@ -399,7 +462,9 @@ public sealed class AssistantPanel : DockPanel
         }
         catch (AssistantException exception)
         {
+            if (!ReferenceEquals(way, backend)) return;
             AddRow(new AssistantLine(0, "error", exception.Message));
+            if (composer.Text.Length == 0) composer.Text = text;   // it did not arrive: what was written is not lost
         }
         finally
         {
@@ -437,59 +502,13 @@ public sealed class AssistantPanel : DockPanel
         attachedText.Visibility = Visibility.Collapsed;
     }
 
-    // R1: the button shows when the backend kept conversations of an earlier run
-    private void ShowEarlierButton()
-    {
-        int count = backend is IAssistantSessions sessions ? sessions.Saved().Count : 0;
-        earlierButton.Content = count == 0 ? "Earlier" : $"Earlier ({count})";
-        earlierButton.Visibility = count == 0 ? Visibility.Collapsed : Visibility.Visible;
-    }
-
-    private void ShowEarlier()
-    {
-        if (backend is not IAssistantSessions sessions) return;
-        ContextMenu menu = new() { PlacementTarget = earlierButton, Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom };
-        foreach (AssistantTask saved in sessions.Saved())
-        {
-            string title = saved.Prompt.Length > 60 ? saved.Prompt[..60] + "…" : saved.Prompt;
-            MenuItem item = new() { Header = title + (saved.Changes.Count > 0 ? $" ({saved.Changes.Count} proposed)" : string.Empty) };
-            string id = saved.Id;
-            item.Click += async (_, _) => await ResumeAsync(sessions, id);
-            menu.Items.Add(item);
-        }
-
-        menu.IsOpen = menu.Items.Count > 0;
-    }
-
-    private async System.Threading.Tasks.Task ResumeAsync(IAssistantSessions sessions, string id)
-    {
-        if (working || task is { Active: true }) return;
-        working = true;
-        try
-        {
-            Reset();
-            AssistantTask resumed = await System.Threading.Tasks.Task.Run(() => sessions.ResumeAsync(id, CancellationToken.None));
-            task = resumed;
-            seen = 0;
-            Apply(resumed, includeNew: true);
-            ShowEarlierButton();
-        }
-        catch (AssistantException exception)
-        {
-            AddRow(new AssistantLine(0, "error", exception.Message));
-        }
-        finally
-        {
-            working = false;
-        }
-    }
-
     private async void Stop()
     {
-        if (backend is null || task is null) return;
+        if (backend is not { } way || task is not { } current) return;
         try
         {
-            Apply(await System.Threading.Tasks.Task.Run(() => backend.StopAsync(task.Id, CancellationToken.None)), includeNew: true);
+            AssistantTask next = await System.Threading.Tasks.Task.Run(() => way.StopAsync(current.Id, CancellationToken.None));
+            if (IsNow(way, current.Id)) Apply(next, includeNew: true);
         }
         catch (AssistantException exception)
         {
@@ -497,10 +516,16 @@ public sealed class AssistantPanel : DockPanel
         }
     }
 
-    private void NewConversation()
+    /// <summary>Puts the panel at a new conversation; the one that rests stays in the list.</summary>
+    internal void NewConversation()
     {
         if (task is { Active: true }) Stop();
+        else Follow(LeaveAsync());
+        continuing = null;
+        CloseReader();
         Reset();
+        if (!wide) listWanted = false;
+        DrawList();
         composer.Focus();
     }
 
@@ -511,7 +536,7 @@ public sealed class AssistantPanel : DockPanel
         seen = 0;
         list.Children.Clear();
         clipRows.Clear();
-        player.Stop();
+        StopSound();
         approvals.Children.Clear();
         approvals.Visibility = Visibility.Collapsed;
         proposal.Children.Clear();
@@ -527,8 +552,9 @@ public sealed class AssistantPanel : DockPanel
         {
             string id = task.Id;
             long since = seen;
-            AssistantTask next = await System.Threading.Tasks.Task.Run(() => backend.GetAsync(id, since, CancellationToken.None));
-            if (task is null || task.Id != id) return;
+            IAssistantBackend way = backend;
+            AssistantTask next = await System.Threading.Tasks.Task.Run(() => way.GetAsync(id, since, CancellationToken.None));
+            if (!IsNow(way, id)) return;
             Apply(next, includeNew: true);
             if (!next.Active) timer.Stop();
             if (!next.Active && KodaRisk.ShouldAutoApply(startedRisk, next) && autoApplied.Add(next.Id)) await ApplyLiveAsync(next);
@@ -556,6 +582,33 @@ public sealed class AssistantPanel : DockPanel
     }
 
     private readonly System.Media.SoundPlayer player = new();
+    private string? sounding;   // the sound that was started last
+
+    /// <summary>Gets or sets what plays a file; null for none (a test hears nothing).</summary>
+    internal Action<string?>? Sound { get; set; }
+
+    /// <summary>Stops the sound of the assistant. The Stop of the Studio does this too: this sound has an output of its own.</summary>
+    public void StopSound()
+    {
+        if (sounding is null) return;
+        sounding = null;
+        Send(null);
+    }
+
+    private void Send(string? file)
+    {
+        if (Sound is { } other)
+        {
+            other(file);
+            return;
+        }
+
+        player.Stop();
+        if (file is null) return;
+        player.SoundLocation = file;
+        player.Play();
+    }
+
     private readonly Dictionary<string, FrameworkElement> clipRows = new(StringComparer.OrdinalIgnoreCase);
 
     // a play button per presented sound; a sound that was taken back loses its button
@@ -566,13 +619,14 @@ public sealed class AssistantPanel : DockPanel
         {
             list.Children.Remove(clipRows[gone]);
             clipRows.Remove(gone);
+            if (string.Equals(gone, sounding, StringComparison.OrdinalIgnoreCase)) StopSound();   // its Stop button is gone too
         }
 
         foreach (AssistantClip clip in clips.Where(c => !clipRows.ContainsKey(c.File)))
         {
             StackPanel row = new() { Orientation = Orientation.Horizontal, Margin = new Thickness(8, 2, 8, 4) };
             row.Children.Add(Button("Play: " + clip.Label, "Play what the assistant made", () => PlayClip(clip.File), primary: true));
-            row.Children.Add(Button("Stop sound", "Stop playing", player.Stop));
+            row.Children.Add(Button("Stop sound", "Stop playing", StopSound));
             list.Children.Add(row);
             clipRows[clip.File] = row;
         }
@@ -582,9 +636,8 @@ public sealed class AssistantPanel : DockPanel
     {
         try
         {
-            player.Stop();
-            player.SoundLocation = file;
-            player.Play();
+            sounding = file;
+            Send(file);
         }
         catch (Exception exception) when (exception is System.IO.IOException or InvalidOperationException or TimeoutException or UnauthorizedAccessException)
         {
@@ -596,9 +649,11 @@ public sealed class AssistantPanel : DockPanel
     {
         ShowLive(string.Empty);
         bool atEnd = scroller.VerticalOffset >= scroller.ScrollableHeight - 2;
+        bool other = task?.Id != next.Id || task.Status != next.Status || !ReferenceEquals(task, next) && task.Changes.Count != next.Changes.Count;
         task = next;
         if (includeNew)
         {
+            atEnd |= next.Lines.Any(l => l.Seq > seen && l.Kind == "user");   // someone who reads back is left where they are
             foreach (AssistantLine line in next.Lines.Where(l => l.Seq > seen)) AddRow(line);
             if (next.Lines.Count > 0) seen = Math.Max(seen, next.Lines[^1].Seq);
         }
@@ -615,7 +670,8 @@ public sealed class AssistantPanel : DockPanel
         ShowLive(next.Live);
         ShowApprovals(next);
         ShowProposal(next);
-        if (atEnd || includeNew) scroller.ScrollToEnd();
+        if (atEnd) scroller.ScrollToEnd();
+        if (other) AskForList();
     }
 
     private void ShowApprovals(AssistantTask next)
@@ -639,7 +695,7 @@ public sealed class AssistantPanel : DockPanel
             string id = ask.Id;
             buttons.Children.Add(Button("Allow once", "Let it do this once", () => Answer(id, "accept"), primary: true));
             buttons.Children.Add(Button("Allow for this task", "Let it do this for the rest of the task", () => Answer(id, "acceptForSession")));
-            if (ask.CanProject) buttons.Children.Add(Button("Always for this project", "Remember it; take it back with View > Assistant permissions", () => Answer(id, "acceptForProject")));
+            if (ask.CanProject) buttons.Children.Add(Button("Always for this project", "Remember it; take it back with Assistance > Assistant permissions", () => Answer(id, "acceptForProject")));
             buttons.Children.Add(Button("Deny", "Refuse: it goes on without", () => Answer(id, "decline")));
             box.Children.Add(buttons);
             approvals.Children.Add(new Border { Child = box, Background = FieldBack, BorderBrush = WarningBrush, BorderThickness = new Thickness(0, 1, 0, 0) });
@@ -650,9 +706,11 @@ public sealed class AssistantPanel : DockPanel
     {
         if (backend is null || task is null) return;
         string id = task.Id;
+        IAssistantBackend way = backend;
         try
         {
-            Apply(await System.Threading.Tasks.Task.Run(() => backend.AnswerAsync(id, approval, decision, CancellationToken.None)), includeNew: true);
+            AssistantTask next = await System.Threading.Tasks.Task.Run(() => way.AnswerAsync(id, approval, decision, CancellationToken.None));
+            if (IsNow(way, id)) Apply(next, includeNew: true);
         }
         catch (AssistantException exception)
         {
@@ -694,6 +752,8 @@ public sealed class AssistantPanel : DockPanel
         if (acceptButton?.Content is TextBlock text) text.Text = left.Count == 0 ? "Accept" : $"Accept {total - left.Count} of {total}";
     }
 
+    private const int MostDiffLines = 400;
+
     private FrameworkElement ChangeRow(AssistantChange change)
     {
         TextBlock head = new() { FontFamily = UiFont, FontSize = 12, Foreground = TextBrush, Cursor = Cursors.Hand };
@@ -701,10 +761,14 @@ public sealed class AssistantPanel : DockPanel
         head.Inlines.Add(new Run(change.Path));
         head.Inlines.Add(new Run($"   +{change.Added} -{change.Removed}") { Foreground = Muted, FontFamily = CodeFont, FontSize = 11 });
         TextBlock diff = new() { FontFamily = CodeFont, FontSize = 11, Foreground = Muted, Margin = new Thickness(14, 2, 0, 2) };
-        foreach (string line in change.Diff.Split('\n').Take(400))
+        (IReadOnlyList<string> lines, int hidden) = change.FirstLines(MostDiffLines);
+        foreach (string line in lines)
         {
-            diff.Inlines.Add(new Run(line.TrimEnd('\r') + "\n") { Foreground = line.StartsWith('+') ? AddBrush : line.StartsWith('-') ? ErrorBrush : Muted });
+            diff.Inlines.Add(new Run(line + "\n") { Foreground = line.StartsWith('+') ? AddBrush : line.StartsWith('-') ? ErrorBrush : Muted });
         }
+
+        string? rest = hidden > 0 ? AssistantChange.NotShown(hidden) : null;
+        if (rest is not null) diff.Inlines.Add(new Run(rest + "\n") { Foreground = TextBrush });
 
         ScrollViewer view = new()
         {
@@ -738,28 +802,46 @@ public sealed class AssistantPanel : DockPanel
         return box;
     }
 
+    /// <summary>Gets or sets the open files as their editors show them now.</summary>
+    public Func<IReadOnlyList<AssistantEditor>>? Editors { get; set; }
+
+    /// <summary>Gets or sets the question which text stays when the person and the assistant changed the same lines (true: the proposal).</summary>
+    public Func<AssistantConflict, bool>? ChooseText { get; set; }
+
+    private bool accepting;
+
+    // whether this conversation is still the one in the panel: another project brings another assistant, and "New" another conversation
+    private bool IsNow(IAssistantBackend way, string id) => ReferenceEquals(way, backend) && task?.Id == id;
+
     private async void AcceptProposal()
     {
-        if (backend is null || task is null) return;
+        if (backend is not { } way || task is null || accepting) return;   // one yes: a second press does not take it over twice
         string id = task.Id;
+        accepting = true;
         try
         {
-            string[] chosen = [.. task.Changes.Select(c => c.Path).Where(p => !left.Contains(p))];
+            AssistantChange[] chosen = [.. task.Changes.Where(c => !left.Contains(c.Path))];   // as shown: other content is refused
             if (chosen.Length == 0)
             {
                 AddRow(new AssistantLine(0, "error", "Tick at least one file to take over."));
                 return;
             }
 
-            AssistantAccepted done = await System.Threading.Tasks.Task.Run(() => backend.AcceptAsync(id, chosen, CancellationToken.None));
-            AddRow(new AssistantLine(0, done.Paths.Count > 0 ? "info" : "error", done.Message));
-            if (done.Paths.Count > 0) Accepted?.Invoke(done.Paths);
+            AssistantAccepted done = await AssistantTaking.AcceptAsync(way, id, chosen, Editors, ChooseText);
+            if (!ReferenceEquals(way, backend)) return;
+            AddRow(new AssistantLine(0, done.Count > 0 ? "info" : "error", done.Message));
+            if (done.Count > 0) Accepted?.Invoke(done);
             left.Clear();
-            Apply(await System.Threading.Tasks.Task.Run(() => backend.GetAsync(id, long.MaxValue, CancellationToken.None)), includeNew: false);
+            AssistantTask next = await System.Threading.Tasks.Task.Run(() => way.GetAsync(id, long.MaxValue, CancellationToken.None));
+            if (IsNow(way, id)) Apply(next, includeNew: false);
         }
         catch (AssistantException exception)
         {
             AddRow(new AssistantLine(0, "error", exception.Message));
+        }
+        finally
+        {
+            accepting = false;
         }
     }
 
@@ -769,15 +851,18 @@ public sealed class AssistantPanel : DockPanel
         if (backend is not { } way || ProjectRoot is not { Length: > 0 } root) return;
         try
         {
-            (AssistantAccepted done, LiveChange change) = await System.Threading.Tasks.Task.Run(() => LiveApply.AcceptAllAsync(way, ready, root, CancellationToken.None));
-            AddRow(new AssistantLine(0, done.Paths.Count > 0 ? "info" : "error", "Done at once (" + KodaRisk.Label(startedRisk) + "): " + done.Message));
-            if (done.Paths.Count > 0)
+            IReadOnlyList<AssistantEditor> open = Editors?.Invoke() ?? [];
+            (AssistantAccepted done, LiveChange change) = await System.Threading.Tasks.Task.Run(() => LiveApply.AcceptAllAsync(way, ready, root, CancellationToken.None, open));
+            if (!ReferenceEquals(way, backend)) return;
+            AddRow(new AssistantLine(0, done.Count > 0 ? "info" : "error", "Done at once (" + KodaRisk.Label(startedRisk) + "): " + done.Message));
+            if (done.Count > 0)
             {
-                Accepted?.Invoke(done.Paths);
+                Accepted?.Invoke(done);
                 AddUndoRow(change);
             }
 
-            Apply(await System.Threading.Tasks.Task.Run(() => way.GetAsync(ready.Id, long.MaxValue, CancellationToken.None)), includeNew: false);
+            AssistantTask next = await System.Threading.Tasks.Task.Run(() => way.GetAsync(ready.Id, long.MaxValue, CancellationToken.None));
+            if (IsNow(way, ready.Id)) Apply(next, includeNew: false);
         }
         catch (AssistantException exception)
         {
@@ -793,13 +878,13 @@ public sealed class AssistantPanel : DockPanel
         {
             undo.IsEnabled = false;
             (IReadOnlyList<string> restored, IReadOnlyList<string> skipped) = change.Undo();
-            AddRow(new AssistantLine(0, skipped.Count == 0 ? "info" : "error", LiveApply.UndoMessage(restored, skipped)));
-            if (restored.Count > 0) Reverted?.Invoke(restored);
+            AddRow(new AssistantLine(0, skipped.Count == 0 ? "info" : "error", LiveApply.UndoMessage([.. restored, .. change.Edits.Select(e => e.Path)], skipped)));
+            if (restored.Count + change.Edits.Count > 0) Reverted?.Invoke(restored, change.Back());
         };
         StackPanel row = new() { Orientation = Orientation.Horizontal, Margin = new Thickness(8, 2, 8, 4) };
         row.Children.Add(new TextBlock
         {
-            Text = $"Changed {change.Paths.Count} file(s) at once. ",
+            Text = $"Changed {change.Count} file(s) at once. ",
             Foreground = Muted,
             FontFamily = UiFont,
             FontSize = 12,
@@ -826,16 +911,23 @@ public sealed class AssistantPanel : DockPanel
 
     private void AddRow(AssistantLine line)
     {
-        TextBlock text = new() { FontFamily = UiFont, FontSize = 12.5, Foreground = TextBrush, TextWrapping = TextWrapping.Wrap, Text = line.Text };
+        Show(line, list);
+        while (list.Children.Count > MaxRowsShown) list.Children.RemoveAt(0);   // R1: a long conversation keeps its newest lines on screen
+    }
+
+    // a text field that cannot be changed: the mouse selects in it, Ctrl+C copies
+    private static Border LineView(AssistantLine line, Panel conversation)
+    {
+        System.Windows.Controls.Primitives.TextBoxBase text = line.Kind is "assistant" or "thinking" ? new MarkdownBox { Text = line.Text }
+            : new TextBox { Text = line.Text, TextWrapping = TextWrapping.Wrap };
+        Readable(text, line.Text, conversation);
         Brush? background = null;
         switch (line.Kind)
         {
             case "user":
                 background = UserBack;
                 break;
-            case "command" or "tool":
-                text.FontFamily = CodeFont;
-                text.FontSize = 11.5;
+            case "thinking":
                 text.Foreground = Muted;
                 break;
             case "info":
@@ -850,11 +942,47 @@ public sealed class AssistantPanel : DockPanel
                 break;
         }
 
-        Border row = new() { Child = text, Padding = new Thickness(10, 3, 10, 3), Margin = new Thickness(0, line.Kind == "user" ? 6 : 0, 0, 0), Background = background ?? Brushes.Transparent };
+        Border row = new()
+        {
+            Child = text,
+            Tag = line.Text,
+            Padding = new Thickness(10, 3, 10, 3),
+            Margin = new Thickness(0, line.Kind == "user" ? 6 : 0, 0, 0),
+            Background = background ?? Brushes.Transparent,
+        };
+        if (line.Kind == "thinking")   // a bubble of its own
+        {
+            (row.Background, row.CornerRadius, row.Margin, row.HorizontalAlignment) = (FieldBack, new CornerRadius(10), new Thickness(10, 4, 10, 4), HorizontalAlignment.Left);
+            row.Padding = new Thickness(12, 6, 12, 6);
+        }
+
         System.Windows.Automation.AutomationProperties.SetName(row, line.Text);
-        list.Children.Add(row);
-        while (list.Children.Count > MaxRowsShown) list.Children.RemoveAt(0);   // R1: a long conversation keeps its newest lines on screen
+        return row;
     }
+
+    // a text that is read, selected and copied, and never changed
+    private static void Readable(System.Windows.Controls.Primitives.TextBoxBase text, string said, Panel conversation)
+    {
+        (text.IsReadOnly, text.IsReadOnlyCaretVisible, text.IsTabStop, text.IsUndoEnabled) = (true, false, false, false);
+        (text.BorderThickness, text.Padding, text.Background) = (default, default, Brushes.Transparent);
+        (text.FontFamily, text.FontSize, text.Foreground, text.SelectionBrush) = (UiFont, 12.5, TextBrush, Accent);
+        text.VerticalScrollBarVisibility = ScrollBarVisibility.Disabled;   // the conversation scrolls
+        text.RequestBringIntoView += (_, e) => e.Handled = e.TargetRect.IsEmpty;   // a click in a long answer does not scroll to its top
+        ListMenu.Attach(text, _ =>
+        [
+            new("Copy", text.Copy, HasSelection(text)),
+            new("Copy message", () => ListMenu.Copy(said)),
+            new("Copy conversation", () => ListMenu.Copy(TextOf(conversation))),
+        ]);
+        System.Windows.Automation.AutomationProperties.SetName(text, said);
+    }
+
+    private static bool HasSelection(System.Windows.Controls.Primitives.TextBoxBase text) =>
+        text is RichTextBox rich ? !rich.Selection.IsEmpty : text is TextBox { SelectionLength: > 0 };
+
+    /// <summary>The lines of a conversation as text, with an empty line between them.</summary>
+    internal static string TextOf(Panel conversation) =>
+        string.Join(Environment.NewLine + Environment.NewLine, conversation.Children.OfType<Border>().Select(r => r.Tag).OfType<string>());
 
     /// <summary>A flat button (a real button, so a screen reader and the UI tests can press it).</summary>
     private static Button Button(string label, string tip, Action run, bool primary = false)
@@ -874,16 +1002,45 @@ public sealed class AssistantPanel : DockPanel
         return button;
     }
 
-    private static ControlTemplate FlatTemplate(Brush hover)
+    // a button that is an icon: its name is for a screen reader and its tip for the pointer
+    private static Button IconButton(string glyph, string name, string tip, Action run)
+    {
+        Button button = Button(glyph, tip, run);
+        TextBlock icon = (TextBlock)button.Content;
+        icon.FontFamily = IconFont;
+        icon.FontSize = 14;
+        icon.LineHeight = double.NaN;
+        button.Background = Brushes.Transparent;
+        button.Padding = new Thickness(7, 6, 7, 6);
+        button.Margin = new Thickness(1, 0, 1, 0);
+        button.VerticalAlignment = VerticalAlignment.Center;
+        System.Windows.Automation.AutomationProperties.SetName(button, name);
+        return button;
+    }
+
+    // a choice in words without a plate of its own
+    private static Button Quiet(Button button)
+    {
+        button.Background = Brushes.Transparent;
+        button.Padding = new Thickness(6, 4, 6, 5);
+        button.Margin = default;
+        button.VerticalAlignment = VerticalAlignment.Center;
+        TextBlock text = (TextBlock)button.Content;
+        text.Foreground = Muted;
+        text.FontSize = 11.5;
+        return button;
+    }
+
+    private static ControlTemplate FlatTemplate(Brush hover, bool stretch = false)
     {
         ControlTemplate template = new(typeof(Button));
         FrameworkElementFactory border = new(typeof(Border)) { Name = "face" };
         System.Windows.Data.RelativeSource parent = new(System.Windows.Data.RelativeSourceMode.TemplatedParent);
         border.SetBinding(Border.BackgroundProperty, new System.Windows.Data.Binding("Background") { RelativeSource = parent });
         border.SetBinding(Border.PaddingProperty, new System.Windows.Data.Binding("Padding") { RelativeSource = parent });
-        border.SetValue(Border.CornerRadiusProperty, new CornerRadius(2));
+        border.SetValue(Border.CornerRadiusProperty, new CornerRadius(4));
         FrameworkElementFactory content = new(typeof(ContentPresenter));
-        content.SetValue(HorizontalAlignmentProperty, HorizontalAlignment.Center);
+        content.SetValue(HorizontalAlignmentProperty, stretch ? HorizontalAlignment.Stretch : HorizontalAlignment.Center);
         content.SetValue(VerticalAlignmentProperty, VerticalAlignment.Center);
         border.AppendChild(content);
         template.VisualTree = border;

@@ -38,6 +38,7 @@ public sealed class ScreenPainterTests
                     BarCount = 8,
                     Marked = 40,
                     Lit = -1,
+                    Place = "Song 1 / 2",
                 };
                 painter.Draw(canvas, model, 1000);
                 if (kind != ScreenKind.Blank && width >= 128) Assert.Contains((byte)1, canvas.Cells.ToArray());
@@ -70,13 +71,38 @@ public sealed class ScreenPainterTests
         Assert.Equal(string.Empty, missing);
     }
 
-    [Fact]
-    public void A_warm_frame_makes_no_garbage()
+    // a text in its window is the same text drawn whole and cut: the letters, the accents and the descenders
+    [Theory]
+    [InlineData(PixelSize.Small)]
+    [InlineData(PixelSize.Medium)]
+    [InlineData(PixelSize.Large)]
+    public void A_part_of_a_text_is_the_whole_text_seen_through_a_window(PixelSize size)
+    {
+        PixelText text = PixelFont.Shape("Ìjï Agjpqy ÉÅ ïìÎ l");
+        int wide = PixelFont.Width(text, size), high = PixelFont.LineHeight(size), above = PixelFont.Above(size);
+        const int Left = 11, Room = 37;
+        PixelCanvas whole = new(wide + 40, high), part = new(Left + Room + 30, high);
+        PixelFont.Draw(whole, 20, above, text, size);
+        for (int offset = 0; offset <= wide - Room; offset++)
+        {
+            part.Clear();
+            PixelFont.DrawPart(part, Left, above, text, size, Room, offset);
+            for (int y = 0; y < high; y++)
+            {
+                for (int x = 0; x < part.Width; x++) Assert.Equal(x is >= Left and < Left + Room && whole.At(x - Left + offset + 20, y), part.At(x, y));
+            }
+        }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void A_warm_frame_makes_no_garbage(bool scrolls)
     {
         long clock = 0;
         CountingScreen screen = new();
         using FramePump pump = new(screen, () => clock);
-        ScreenModel model = new() { Kind = ScreenKind.Rest, Name = "bass", Playing = true };
+        ScreenModel model = new() { Kind = ScreenKind.Rest, Name = scrolls ? string.Concat(Enumerable.Repeat("Agj ÉÅ ", 28)) : "bass", Playing = true, Scrolls = scrolls };
         void Frame(int i)
         {
             clock += 50;

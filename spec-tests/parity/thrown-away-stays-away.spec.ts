@@ -88,7 +88,7 @@ test('Revert in the row of tabs also takes text that was typed and not applied o
   await type(page, `drums {{ # ${TYPED}`);
   await page.waitForTimeout(700);
   await page.locator('.tab').first().click({ button: 'right' });
-  await page.locator('#menu .menu-item-with-icon').filter({ hasText: /^Revert$/ }).evaluate((el) => (el as HTMLElement).click());
+  await page.locator('#menu .menu-item-with-icon').filter({ hasText: /^Revert…$/ }).evaluate((el) => (el as HTMLElement).click());
   await expect.poll(() => srcText(page)).not.toContain(TYPED);
   await page.waitForTimeout(2000);
   expect(await srcText(page)).not.toContain(TYPED);

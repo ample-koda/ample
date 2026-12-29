@@ -43,8 +43,10 @@ public partial class MainWindow
         LettersPlay = () => TypingKeysOn,
         Audition = (target, pitch, velocity) => LiveMidi.Router.Audition(target, pitch, velocity),   // the router of now: the panel can be made before it
         LiveSound = () => (LiveInstruments.Shared.SoundOf(LiveTarget.Melody), LiveInstruments.Shared.InsteadOf(LiveTarget.Melody)),
-        AllNotesOff = () => LiveMidi.Router.AllNotesOff(),
+        AllNotesOff = () => LiveMidi.Router.AllSoundOff(),
         Takes = takes,
+        AskMidiFile = name => AskSaveFile("Export to MIDI", MidiExport.Filter, name),
+        Sets = SoundSetHostOf(),
         SettingsChanged = () => SaveMidiChoices(),
         OwnProgramChanged = UseOwnProgram,
         Open = id =>
@@ -86,6 +88,7 @@ public partial class MainWindow
         TemplatesView.Show(song);
         OutlineView.Host ??= HistoryHostNow();
         OutlineView.Show(song);
+        SoundsView.Show(session?.ProjectRoot);
     }
 
     /// <summary>

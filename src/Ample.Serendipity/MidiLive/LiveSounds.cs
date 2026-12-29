@@ -13,16 +13,20 @@ namespace Ample.Serendipity.MidiLive;
 /// <param name="Font">The SoundFont, for a block (or an own sound) that plays one; else null.</param>
 /// <param name="Name">What is played, for a label.</param>
 /// <param name="Instead">Why the chosen block does not play itself, or an empty text.</param>
-public sealed record LiveSound(BlockNode? Block, LiveSoundFontChoice? Font, string Name, string Instead = "");
+public sealed record LiveSound(BlockNode? Block, LiveSoundFontChoice? Font, string Name, string Instead = "")
+{
+    /// <summary>Gets the sound set the block is of, or null for a block of the song that is open: Keep brings it from there.</summary>
+    public SoundSet? Set { get; init; }
+}
 
 /// <summary>Chooses the live sound of a target from the song (plan M25, LK1 and LK3) and makes it. The choice reads text only; making it reads files.</summary>
 public static class LiveSounds
 {
     /// <summary>
-    /// Gets or sets whether the own sounds of the keys and the kit are brought to one loudness (<see cref="Ample.Audio.Live.SoundLevel"/>). Off until the owner chose:
-    /// the numbers are in <c>plan/sound-levels.md</c>.
+    /// Gets or sets whether the own sounds of the keys and the kit are brought to one loudness (<see cref="Ample.Audio.Live.SoundLevel"/>: about -20 LUFS, peak at most
+    /// -6 dBFS). On by default (owner, 2026-12-24); the numbers are in <c>plan/sound-levels.md</c>. The blocks of a song never take part: <c>FontOf</c> leaves it off.
     /// </summary>
-    internal static bool EvenOwn { get; set; }
+    internal static bool EvenOwn { get; set; } = true;
 
     private const int MostSteps = 16;   // note effects between a clip and its instrument that are followed
 

@@ -140,8 +140,8 @@ public sealed class CodexIdentityTests : IAsyncLifetime
         string file = Path.Combine(projectFolder, ProjectLayout.AmpleFolder, ProjectLayout.ProjectFile);
         JsonObject project = JsonNode.Parse(File.ReadAllText(file))!.AsObject();
         project["settings"]!["ai"]!["assistant"] = "codex-server";
-        project["settings"]!["ai"]!["acknowledged"] = DateTimeOffset.UtcNow.ToString("O");
         File.WriteAllText(file, project.ToJsonString());
+        ProjectAccessStore.Update(projectFolder, r => r with { Acknowledged = DateTimeOffset.UtcNow });
 
         IDisposable other = await CodexGate.AcquireAsync(Home, CodexGate.KeyOf(null), CancellationToken.None);   // another task on the same account
         AiTask task = await session.Ai.StartTaskAsync(

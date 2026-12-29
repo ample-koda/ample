@@ -14,26 +14,6 @@ public sealed class ProjectFilesTests
         return global::Ample.Testing.RepoRoot.Folder;
     }
 
-    // the file actions record a Redux step that is written in the background after the session is closed: the folder is removed once it is free
-    private static async Task DeleteWhenFreeAsync(string folder)
-    {
-        for (int attempt = 0; attempt < 50 && Directory.Exists(folder); attempt++)
-        {
-            try
-            {
-                Directory.Delete(folder, recursive: true);
-            }
-            catch (IOException)
-            {
-                await Task.Delay(100);
-            }
-            catch (UnauthorizedAccessException)
-            {
-                await Task.Delay(100);
-            }
-        }
-    }
-
     [Theory]
     [InlineData("../outside.wav")]
     [InlineData("a/../../outside.wav")]
@@ -147,7 +127,7 @@ public sealed class ProjectFilesTests
         }
         finally
         {
-            await DeleteWhenFreeAsync(folder);
+            TestFolders.DeleteWhenFree(folder);
         }
     }
 
@@ -178,7 +158,7 @@ public sealed class ProjectFilesTests
         }
         finally
         {
-            await DeleteWhenFreeAsync(folder);
+            TestFolders.DeleteWhenFree(folder);
         }
     }
 
@@ -213,7 +193,7 @@ public sealed class ProjectFilesTests
         }
         finally
         {
-            await DeleteWhenFreeAsync(folder);
+            TestFolders.DeleteWhenFree(folder);
         }
     }
 
@@ -235,7 +215,7 @@ public sealed class ProjectFilesTests
         }
         finally
         {
-            await DeleteWhenFreeAsync(folder);
+            TestFolders.DeleteWhenFree(folder);
         }
     }
 }

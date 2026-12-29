@@ -46,6 +46,23 @@ public sealed class KodaGaze : FrameworkElement
         Add(new Line("look", target, alive, 0));
     }
 
+    /// <summary>The line that follows the pointer while Koda is aimed: the lines to what Koda looks at stay beside it.</summary>
+    /// <param name="target">Where the pointer is in this layer.</param>
+    /// <param name="alive">Whether the aim goes on.</param>
+    public void Aim(Func<Rect?> target, Func<bool> alive) => Add(new Line("aim", target, alive, 0));
+
+    /// <summary>Koda looks at one more thing: a line next to the ones that are there (Ctrl+Shift, or several things chosen together).</summary>
+    /// <param name="target">Where the thing is in this layer, or null while it is out of sight.</param>
+    /// <param name="alive">Whether Koda still looks at it.</param>
+    public void LookAlso(Func<Rect?> target, Func<bool> alive)
+    {
+        if (lines.Count(l => l.Kind == "look" && !l.Dying) >= KodaItems.Most) return;
+        Add(new Line("look", target, alive, 0));
+    }
+
+    /// <summary>Gets how many things Koda looks at with a line that stays.</summary>
+    public int Looks => lines.Count(l => l.Kind == "look" && !l.Dying);
+
     /// <summary>Koda glances at something while it thinks: a thin line that fades by itself after <paramref name="lifeMs"/>.</summary>
     public void Glance(Func<Rect?> target, double lifeMs = 2400)
     {

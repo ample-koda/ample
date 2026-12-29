@@ -121,6 +121,8 @@ public static class ComponentAttributes
 /// <summary>The checks of the contract of a component (types, names, defaults, attributes, process) and the template an instance is checked against.</summary>
 public static class ComponentChecker
 {
+    private const int MaxTypeDepth = 8;
+
     private static readonly HashSet<string> Words = new(StringComparer.Ordinal) { "process", "input", "output", "property", "ui", "id", "version", "current", "requires", "deprecated", "migrate", "seal", "connected" };
 
     private static readonly HashSet<string> Capabilities = new(StringComparer.Ordinal) { "clock", "os-random", "environment", "network", "filesystem", "external-process", "external-plugin" };
@@ -128,12 +130,16 @@ public static class ComponentChecker
     /// <summary>Whether a type may be written in the contract of a component: every type of the musical type model and the built-in types, and List and Range of those.</summary>
     /// <param name="type">The type as written.</param>
     /// <returns>True when public.</returns>
-    public static bool IsPublicType(string type)
+    public static bool IsPublicType(string type) => IsPublicType(type, 0);
+
+    /// <summary>The same, for a type inside others: eight levels are more than any port or property has, and the text comes from outside.</summary>
+    private static bool IsPublicType(string type, int depth)
     {
+        if (depth > MaxTypeDepth) return false;
         string t = type.Trim().TrimEnd('?');
         if (IsControlType(t)) return true;
         int open = t.IndexOf('<', StringComparison.Ordinal);
-        if (open > 0 && t.EndsWith('>')) return t[..open] is "List" or "Range" && DocTypes.SplitTop(t[(open + 1)..^1], ',').All(IsPublicType);
+        if (open > 0 && t.EndsWith('>')) return t[..open] is "List" or "Range" && DocTypes.SplitTop(t[(open + 1)..^1], ',').All(inner => IsPublicType(inner, depth + 1));
         return NoteCatalog.Types.ContainsKey(t) || Comments.BuiltinTypes.Contains(t) || t is "Bool" or "Seed" or "RandomSource" or "StableSeed" or "Audio" || IsControlType(t) || t == "Region";
     }
 

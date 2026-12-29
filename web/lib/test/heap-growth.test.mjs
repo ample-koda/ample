@@ -21,6 +21,8 @@ test('a block that makes an array is seen, whatever is collected meanwhile', asy
 });
 
 test('a block that makes nothing is quiet', async () => {
-  const { grown, collections } = await heapGrowth(() => { for (let b = 0; b < BLOCKS; b++) kept.sum[0] += b; }, 2, 1, 4096);
+  // this block is so small that V8 does not compile it within ten seconds of it, and keeps its sum in boxes until
+  // then (11 KB a second; 0.3 KB from the 20th second on): warm it longer
+  const { grown, collections } = await heapGrowth(() => { for (let b = 0; b < BLOCKS; b++) kept.sum[0] += b; }, 200, 1, 4096);
   assert.ok(grown < 4096 && collections === 0, `the heap grew ${grown} bytes`);
 });

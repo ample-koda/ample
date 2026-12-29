@@ -43,6 +43,19 @@ public sealed partial class SongDocument
         _ => name,
     };
 
+    private (string Text, ViewData Data)? songView;
+
+    /// <summary>Gets the view block of the text in the editor, read once for a text.</summary>
+    internal ViewData SongView
+    {
+        get
+        {
+            string text = editor.Text;
+            if (songView is not { } kept || !string.Equals(kept.Text, text, StringComparison.Ordinal)) songView = kept = (text, ViewLines.Parse(text));
+            return kept.Data;
+        }
+    }
+
     // the groups of the text in the editor: its view groups, else the Studio's older groups of this song. The older groups are read once, and only when the song
     // had no view groups then: a song that holds view groups never shows them, also after its last view group is ungrouped.
     private IReadOnlyList<BoardGroup> LoadGroups()
@@ -50,7 +63,7 @@ public sealed partial class SongDocument
         string text = editor.Text;
         if (viewGroups is not { } kept || !string.Equals(kept.Text, text, StringComparison.Ordinal))
         {
-            kept = (text, BlockGroups.FromView(ViewLines.Parse(text)));
+            kept = (text, BlockGroups.FromView(SongView));
             viewGroups = kept;
         }
 
@@ -61,6 +74,35 @@ public sealed partial class SongDocument
         }
 
         return kept.Groups.Count > 0 ? kept.Groups : [.. legacyGroups.Select(BlockGroups.FromView)];
+    }
+
+    private (IReadOnlyList<BoardGroup> Groups, IReadOnlyDictionary<string, System.Windows.Media.Color> Tints, GroupColours Colours)? coloured;
+    private (Ample.Language.AmpleDocument? Of, IReadOnlyDictionary<string, System.Windows.Media.Color> Tints) tinted = (null, new Dictionary<string, System.Windows.Media.Color>());
+
+    /// <summary>Gets the colours of the groups of the song (AMPLE Metal; none in another theme), with the tints of its blocks; the same object until one of them changes.</summary>
+    internal GroupColours GroupColours
+    {
+        get
+        {
+            if (!StudioMaterials.On) return GroupColours.None;
+            IReadOnlyList<BoardGroup> now = LoadGroups();
+            if (Parsed is { } song && !ReferenceEquals(song, tinted.Of)) tinted = (song, BlockTints.Of(song));
+            if (coloured is not { } kept || !SameGroups(kept.Groups, now) || !SameTints(kept.Tints, tinted.Tints)) coloured = kept = (now, tinted.Tints, GroupColours.For(now, tinted.Tints));
+            return kept.Colours;
+        }
+    }
+
+    private static bool SameTints(IReadOnlyDictionary<string, System.Windows.Media.Color> a, IReadOnlyDictionary<string, System.Windows.Media.Color> b) =>
+        ReferenceEquals(a, b) || (a.Count == b.Count && a.All(p => b.TryGetValue(p.Key, out System.Windows.Media.Color other) && other == p.Value));
+
+    private static bool SameGroups(IReadOnlyList<BoardGroup> a, IReadOnlyList<BoardGroup> b) =>
+        ReferenceEquals(a, b) || (a.Count == b.Count && a.Zip(b).All(p => p.First.Id == p.Second.Id && p.First.Members.SequenceEqual(p.Second.Members)));
+
+    // every view of the song gets the colours of the groups, before it shows the song
+    private void ShowGroupColours()
+    {
+        if (!StudioMaterials.On) return;
+        board.Groups = playlist.Groups = mixer.Groups = timeline.Groups = GroupColours;
     }
 
     /// <summary>Gets the folder of the Studio's older groups per project folder, for a test (no entry: the folder next to the settings).</summary>
@@ -126,6 +168,7 @@ public sealed partial class SongDocument
     private void ShowGrouped()
     {
         if (lastShown is not { } shown) return;
+        ShowGroupColours();
         IReadOnlyList<BoardGroup> pruned = BlockGroups.Prune(LoadGroups(), shown.Nodes.Select(n => n.Name));
         // pruned for the view only: a song that is half typed has no blocks for a moment, and its groups must not be lost (only a deletion takes a block out of its group)
         if (openGroup is not null && pruned.FirstOrDefault(g => g.Id == openGroup) is { } open)
@@ -140,6 +183,7 @@ public sealed partial class SongDocument
 
         openGroup = null;
         shownBoard = BlockGroups.Shown(shown, pruned, null);
+        if (StudioMaterials.On) shownBoard = BoardColumns.Place(shownBoard, pruned);
         Quietly(() => board.Show(shownBoard));
         KeepChoice();
         board.SetCrumbs([songTitle]);
@@ -161,9 +205,10 @@ public sealed partial class SongDocument
         string? was = openGroup;
         openGroup = id;
         ShowGrouped();
-        board.Fit();
+        board.FitToRead();
         if (id is null && was is not null) board.SelectBlock(was);   // back at the song level the group that was open is chosen
-        if (id is not null && openGroup == id) StatusChanged?.Invoke($"Inside {Shown(id)}. Alt+Up, Esc or the breadcrumb goes back.");
+        if (id is not null && openGroup == id) StatusChanged?.Invoke($"Inside {Shown(id)}. {(KeyMap.Now("board-group-up") is { } keys ? keys + ", " : string.Empty)}Esc or the breadcrumb goes back.");
+        GroupShown?.Invoke();
     }
 
     // the key of the board that goes up a level: true when it did

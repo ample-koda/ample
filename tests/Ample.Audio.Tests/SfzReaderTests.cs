@@ -57,6 +57,37 @@ public sealed class SfzReaderTests : IDisposable
     }
 
     [Fact]
+    public void Many_regions_of_one_file_share_one_decoded_sound()
+    {
+        WriteWav(Path.Combine(dir, "one.wav"), [1, 2, 3, 4], 22050);
+        File.WriteAllText(Path.Combine(dir, "kit.sfz"), string.Concat(Enumerable.Range(0, 50).Select(i => $"<region> sample=one.wav key={i + 30}\n")));
+        SfzReader.Result result = SfzReader.Read(Path.Combine(dir, "kit.sfz"), 44100);
+        Assert.Equal(50, result.Instrument.Regions.Count);
+        Assert.Single(result.Instrument.Regions.Select(r => r.Sample.Samples).Distinct());   // 3,000 regions of 512 KB took 2 GB (security finding 206)
+    }
+
+    [Fact]
+    public void The_regions_of_a_file_hold_a_limited_number_of_opcodes_together()
+    {
+        // every region also holds the opcodes of its <global>: 2,100 regions times 2,000 are 4,200,000 from a file of 60 KB
+        string global = "<global> " + string.Concat(Enumerable.Range(0, 1999).Select(i => $"o{i}=1 "));
+        string attack = global + string.Concat(Enumerable.Repeat("\n<region> sample=a.wav", 2100));
+        AmpleException refused = Assert.Throws<AmpleException>(() => SfzDocument.Parse(attack, _ => string.Empty));
+        Assert.Equal("AMP5395", refused.DiagnosticCode);
+    }
+
+    [Fact]
+    public void A_large_real_instrument_stays_under_the_limit_of_opcodes()
+    {
+        // larger than any set we know: 10,000 regions of 60 opcodes, of which 30 come from the headers
+        string headers = "<global> " + string.Concat(Enumerable.Range(0, 30).Select(i => $"g{i}=1 "));
+        string own = string.Concat(Enumerable.Range(0, 29).Select(i => $" r{i}=1"));
+        IReadOnlyList<SfzDocument.SfzRegion> regions = SfzDocument.Parse(headers + string.Concat(Enumerable.Repeat("\n<region> sample=a.wav" + own, 10_000)), _ => string.Empty);
+        Assert.Equal(10_000, regions.Count);
+        Assert.Equal(60, regions[^1].Opcodes.Count);
+    }
+
+    [Fact]
     public void Velocity_layers_lovel_hivel_are_honoured()
     {
         WriteWav(Path.Combine(dir, "soft.wav"));

@@ -1,6 +1,6 @@
 import { expect, Page, test } from '@playwright/test';
 import {
-  at, BAR, becomesRow, fileText, grid, isHeard, keys, listen, loudness, plays, putSong, readWav, record, startWith, tool, trackerServer,
+  at, BAR, becomesRow, fileText, grid, isHeard, keys, listen, loudness, plays, putSong, readWav, record, startWith, tool, trackerServer, wholeRecording,
 } from './tracker-support';
 import { bandLevels } from '../../web/lib/test/sound-bands.mjs';
 
@@ -48,7 +48,7 @@ test('X-01 KJ-05 the preview is the build to the bit', async ({ page }) => {
 });
 
 test('X-02 so are lanes, a curve on the gain, a placement that begins again, and a range', async ({ page }) => {
-  test.setTimeout(90_000);
+  test.setTimeout(240_000);   // every sample goes over to the test: 84 s on a quiet machine, 2 minutes on a busy one
   // a take holds the lanes that something plays, so each lane goes to a block here
   const more = 'volume first {\n  from t.lane1 -> audio\n}\n\nvolume second {\n  from t.lane2 -> audio\n}';
   await startWith(page, 'two', { open: false, place: 'at 1 for 4 ', body: 'lanes lane1=1 lane2=2+3\ngain auto(1:0, 2:-12, 4:3)\nend loop', more });
@@ -62,6 +62,7 @@ test('X-02 so are lanes, a curve on the gain, a placement that begins again, and
 });
 
 test('X-02 a placement that begins again and one that goes on', async ({ page }) => {
+  test.setTimeout(150_000);
   for (const placements of ['restart', 'continue']) {
     const file = await startWith(page, 'two', { open: false });
     await putSong(['composition "host" { ample 4  tempo 125  master-seed 1 }', '', `tracker t at 1 for 1, 3 for 1 {`, `  file "${file}"`, `  placements ${placements}`, '}', '',
@@ -109,7 +110,7 @@ async function liveLoop(page: Page, body = '') {
   expect(await page.evaluate(async () => (await import('/app/live-chain.js' as string)).startChain('soft'))).toBe(true);
   await expect.poll(() => page.evaluate(async () => (await import('/app/live-chain.js' as string)).chainLevels('soft')?.left ?? 0), { timeout: 20_000 }).toBeGreaterThan(0.005);
   const loop: number = await page.evaluate(async () => (await import('/app/live-chain.js' as string)).chainState().loop);
-  const heard = await recordPage(page, loop);
+  const heard = await wholeRecording(() => recordPage(page, loop));
   expect([heard.rate, heard.missing]).toEqual([48_000, 0]);
   await page.evaluate(async () => (await import('/app/live-chain.js' as string)).stopChain());
   return { live: bandLevels(heard.sound, 48_000, BANDS), loop };

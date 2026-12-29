@@ -331,11 +331,11 @@ function histMenu(e, n) {
   showMenu(e.clientX, e.clientY, [
     { head: `${shortId(n.nodeId)} ${n.message}` },
     { label: line ? `Go to ${line.name}` : 'Fork from here and go', fn: () => goToNode(n.nodeId) },
-    { label: 'Look only (read-only)', fn: () => enterPeek(n.nodeId) },
-    { label: 'Compare with here...', fn: () => compareDialog(n.nodeId, m.h.current) },
-    { label: 'Fork a branch from here...', fn: () => forkFrom(n.nodeId, false) },
-    { label: 'Tag...', fn: () => tagNode(n.nodeId) },
-  ]);
+    { label: 'Look only', fn: () => enterPeek(n.nodeId) },
+    { label: 'Compare with here…', fn: () => compareDialog(n.nodeId, m.h.current) },
+    { label: 'Fork a branch from here…', fn: () => forkFrom(n.nodeId, false) },
+    { label: 'Tag…', fn: () => tagNode(n.nodeId) },
+  ], { plan: 'plain' });
 }
 
 export function renderHistory() {
@@ -620,7 +620,13 @@ export function appendHistoryStructure(box) {
     r.onclick = () => openBranch(name);
     activatable(r, `Show branch ${name}`);
     r.ondblclick = () => goToLine(name);
-    r.oncontextmenu = (e) => { e.preventDefault(); showMenu(e.clientX, e.clientY, [{ head: name }, { label: 'Show this branch laid out', fn: () => openBranch(name) }, { label: 'Go to its tip', fn: () => goToLine(name) }, { label: 'Look only', fn: () => enterPeek(l.head) }, ...(name !== 'studio' && !l.archived ? [{ label: 'Drop...', fn: () => dropLine(name) }] : [])]); };
+    r.oncontextmenu = (e) => { e.preventDefault(); showMenu(e.clientX, e.clientY, [
+      { head: name },
+      { label: 'Show this branch laid out', fn: () => openBranch(name) },
+      { label: 'Go to its tip', fn: () => goToLine(name) },
+      { label: 'Look only', fn: () => enterPeek(l.head) },
+      ...(name !== 'studio' && !l.archived ? [{ label: 'Drop…', fn: () => dropLine(name) }] : []),
+    ], { plan: 'plain' }); };
     box.append(r);
   };
   if (S.adv) {

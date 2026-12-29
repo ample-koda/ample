@@ -17,6 +17,8 @@ public sealed class CodexRpc : IAsyncDisposable
     private readonly SemaphoreSlim writer = new(1, 1);
     private readonly StringBuilder stderr = new();
     private readonly Task reading;
+    private readonly TaskCompletionSource closed = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private int closing;
     private long nextId;
 
     internal CodexRpc(CodexHost host, Process process, Action<string>? raw)
@@ -53,6 +55,9 @@ public sealed class CodexRpc : IAsyncDisposable
 
     /// <summary>Ends when Codex has closed its output: the process stopped, by itself or because it was told to.</summary>
     public Task Ended => reading;
+
+    /// <summary>For the tests: runs each time the process is about to be let go of.</summary>
+    internal Action? BeforeLetGo { get; set; }
 
     /// <summary>What this process was started with, or null for a connection that is not for a conversation.</summary>
     public CodexAccess? Access { get; private set; }
@@ -307,8 +312,30 @@ public sealed class CodexRpc : IAsyncDisposable
         }
     }
 
-    /// <inheritdoc />
+    /// <summary>
+    /// Stops Codex and lets go of the process, once. Whoever cancels a sign-in and whoever waits for it both come here, at the same moment: closing one
+    /// <see cref="Process"/> from two threads can throw a NullReferenceException, so a second caller only waits until the first is done.
+    /// </summary>
+    /// <returns>When the process is let go of.</returns>
     public async ValueTask DisposeAsync()
+    {
+        if (Interlocked.Exchange(ref closing, 1) != 0)
+        {
+            await closed.Task.ConfigureAwait(false);
+            return;
+        }
+
+        try
+        {
+            await CloseAsync().ConfigureAwait(false);
+        }
+        finally
+        {
+            closed.TrySetResult();
+        }
+    }
+
+    private async Task CloseAsync()
     {
         try
         {
@@ -335,6 +362,7 @@ public sealed class CodexRpc : IAsyncDisposable
             // the reader ends with the process
         }
 
+        BeforeLetGo?.Invoke();
         process.Dispose();
     }
 }

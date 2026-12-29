@@ -258,6 +258,13 @@ public static class StreamingInstruments
         ArgumentNullException.ThrowIfNull(block);
         ArgumentNullException.ThrowIfNull(template);
         ArgumentNullException.ThrowIfNull(timing);
+        if (timing.Song is not null)
+        {
+            // a song with later tempos or meters: the twin sees the block as Build does, its bars as one (RenderClock.Prepare), so every plan below is the plan of the take
+            if (RenderClock.Live(block, template, notes, chokeInputs, timing, bars, projectRoot) is not { } whole) return null;
+            return Create(whole.Block, template, whole.Notes, whole.Timing, 1, seed, projectRoot, midi, measures, key, voiceBlocks, whole.Chokes, output, trackers);
+        }
+
         IStreamingInstrument? Straight(byte[]? played) =>
             CreateBare(block, template, played, timing, bars, seed, projectRoot, midi, measures, key, voiceBlocks, chokeInputs, output, trackers) is { } bare
                 // the volume, expression and pan of the clip come right after the instrument, as in the build: every twin is made here, so none can miss them
@@ -294,6 +301,10 @@ public static class StreamingInstruments
                 ? ExtendedAuxTwin?.Invoke(block, template, notes, timing, bars, seed, projectRoot, output!)
                 : ExtendedTwin?.Invoke(block, template, notes, timing, bars, seed, projectRoot);
         }
+
+        // Build hands a renderer the block with its first part at bar 1 and places the take in the song: a source that finds its place itself (import-audio, ambience) would
+        // else start its file that many bars into the take
+        block = RenderClock.FromBarOne(block);
 
         // ample 3: an instrument that writes a float take has no 16-bit twin (a synth carries its own float twin): its take plays
         // (the sample, drum, bass, piano, guitar and source twins play the floats of the take: see ToneStream and FloatFrameStream)
@@ -402,9 +413,10 @@ public static class StreamingInstruments
     /// <param name="shift">The shift of the channel in semitones.</param>
     /// <param name="length">The frames of the empty take.</param>
     /// <param name="rate">The rate.</param>
+    /// <param name="step">What one step of velocity adds (<see cref="Ample.Language.ToneLevel.StepOf"/>).</param>
     /// <returns>The twin.</returns>
-    public static IStreamingInstrument ChannelTone(string wave, int shift, long length, int rate) => new ToneStream(
-        "sequencer", [[]], 0, length, (p, v, _) => [new SequenceToneHit(wave, Math.Clamp(p + shift, 0, 127), v, 0, rate * 8, rate)]);
+    public static IStreamingInstrument ChannelTone(string wave, int shift, long length, int rate, long step) => new ToneStream(
+        "sequencer", [[]], 0, length, (p, v, _) => [new SequenceToneHit(wave, Math.Clamp(p + shift, 0, 127), v, 0, rate * 8, rate, step)]);
 
     /// <summary>A twin that is played by hand only: a module that runs free without notes (the macro in its free mode) is silent until a key goes down.</summary>
     /// <param name="twin">A twin made without notes.</param>
@@ -895,7 +907,7 @@ public static class StreamingInstruments
         r.Block.Type == "drums" ? SampledInstruments.LiveKit(r, folder) : SampledInstruments.LiveSet(r, folder);
 
     // the request a twin is made from: what Create plays and what GmIdentity names are the same take
-    private static RenderRequest RequestOf(BlockNode block, TemplateSpec template, byte[]? notes, StreamTiming timing, int bars, ulong seed, string projectRoot)
+    internal static RenderRequest RequestOf(BlockNode block, TemplateSpec template, byte[]? notes, StreamTiming timing, int bars, ulong seed, string projectRoot)
     {
         int rate = timing.DeviceRate;
         int samplesPerBar = timing.DeviceRate == timing.SongRate
@@ -911,8 +923,10 @@ public static class StreamingInstruments
             AmpleVersion = timing.AmpleVersion,
             FloatTakes = timing.FloatTakes,
             FloatAll = timing.FloatAll,
+            Span = timing.Span,
+            SongOrigin = timing.DeviceRate == timing.SongRate ? timing.ClockStart : timing.ClockStart * timing.DeviceRate / Math.Max(1, timing.SongRate),
             // as Build: a tracker that follows the song works its tempo out from the exact length of a bar
-            ExactSamplesPerBar = block.Type == "tracker" && timing.TempoMilli > 0 ? timing.BeatsPerBar * 60.0 * rate * 1000 / timing.TempoMilli : 0,
+            ExactSamplesPerBar = timing.Span is not null ? samplesPerBar : block.Type == "tracker" && timing.TempoMilli > 0 ? timing.BeatsPerBar * 60.0 * rate * 1000 / timing.TempoMilli : 0,
         };
     }
 
@@ -989,10 +1003,9 @@ public static class StreamingInstruments
         }
 
         // the module and every sample beside it, by what they hold; the text of the song is in the key already
-        // the instrument file of an opl block, and the scale of a tuning; the text of a block without them is as it was
-        string named = block.Type == "opl" || block.Sections.Any(s => s.Kind == "voice" && s.Parameters.Any(p => p.Name == "tuning"))
-            ? string.Concat(Voice.SynthFiles.Of(block).Select(NamedFile))
-            : string.Empty;
+        // every file the block names in or beside its sections, by the list of the build (SynthFiles); the text of a block without them is as it was
+        (IReadOnlyList<string> zones, string? sfz) = Voice.SamplerFiles.Names(block);
+        string named = string.Concat(Voice.SynthFiles.Of(block).Concat(zones).Select(NamedFile)) + (sfz is null ? string.Empty : NamedSfz(sfz));
         string NamedFile(string file)
         {
             try
@@ -1002,6 +1015,21 @@ public static class StreamingInstruments
             catch (Ample.Core.Abstractions.AmpleException)
             {
                 return "named=refused\n";   // Build refuses it with its own message
+            }
+        }
+
+        string NamedSfz(string file)
+        {
+            try
+            {
+                string full = EngineFiles.Resolve(projectRoot, file);
+                string text = NamedFile(file) + "reading=" + SampleSet.SfzReading + "\n";
+                if (listOnly || !File.Exists(full)) return text;
+                return text + string.Concat(Engine.Sfz.SfzReader.UsedFiles(full, EngineFiles.ReadRootOf(projectRoot), projectJail: true).Select(f => f.RelativePath + "=" + f.Hash + "\n"));
+            }
+            catch (Exception ex) when (ex is Ample.Core.Abstractions.AmpleException or IOException or InvalidDataException)
+            {
+                return "sfz=refused\n";   // Build refuses it with its own message
             }
         }
 
@@ -1015,6 +1043,8 @@ public static class StreamingInstruments
             return ImportAudioRenderer.FileOf(projectRoot, block) is { } wav ? named + "file=" + Stat(wav) : named + "file=missing";
         }
 
+        // the recording of an ambience block (without one it is silent, or Build refuses it)
+        if (block.Type == "ambience" && ImportAudioRenderer.FileOf(projectRoot, block) is { } recording) return named + "file=" + Stat(recording);
         if (folder is null) return named;
         if (folder.EndsWith(".ampledrum", StringComparison.OrdinalIgnoreCase))
         {

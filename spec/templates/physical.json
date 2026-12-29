@@ -598,6 +598,17 @@
         "ample-legacy-v0.2.2"
       ],
       "doc": "Which maths the samples are made with. exact: the engine's own functions, the same bits on every machine (the default from ample 3). ample-legacy-v0.2.2: the functions of the platform's C library, as ample 1 and 2 played them (they may differ in the last bit between machines). The renderer of this block uses fixed maths on every machine, so the word only steers the pitch-bend step (a bend that comes with its notes bends the sound with the chosen maths)."
+    },
+    {
+      "name": "high-notes",
+      "type": "text",
+      "default": "held",
+      "kind": "choice",
+      "options": [
+        "held",
+        "ample-legacy-v0.3.2"
+      ],
+      "doc": "The notes above g5 of the flute presets velvet and velvet-pure. held: they keep their tone (the default from ample 4). ample-legacy-v0.3.2: the breath of ample 3, where a held note above b5 lost its tone. A block without the line plays the reading of its song's version."
     }
   ],
   "innerGraph": null,

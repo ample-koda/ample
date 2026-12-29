@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { zoomAnchor, centerOnNotes, zoomPreset, fitRange, pasteTick, serializeView, restoreView, readViews, writeViews, defaultView, selectionKeys, keysToIndexes, LIMITS } from '../lite-flow.mjs';
+import { zoomAnchor, zoomWholeOrBack, centerOnNotes, zoomPreset, fitRange, pasteTick, serializeView, restoreView, readViews, writeViews, defaultView, selectionKeys, keysToIndexes, LIMITS } from '../lite-flow.mjs';
 import { mergedRows, quantizeRows, copyItems, pasteRows, duplicateRows, adjustRows, removeRows } from '../lite-gestures.mjs';
 import { sliceNote } from '../lite-roll-model.mjs';
 import { parse, format } from '../notes-model.mjs';
@@ -177,4 +177,27 @@ test('slice at a snapped point makes two notes and keeps the fields', () => {
 test('removeRows still works on duplicated rows (sanity)', () => {
   const m = mk('1:0:500:60:96 1:500:500:64:90');
   assert.equal(rowsOf(removeRows(m, [rowsOf(m)[0]])).length, 1);
+});
+
+test('zoomWholeOrBack: the whole clip, then the view of before, then the whole clip again after a move', () => {
+  const whole = { pxBeat: 10, rowH: 14, scrollX: 0, scrollY: 20 }, start = { pxBeat: 80, rowH: 20, scrollX: 300, scrollY: 50 };
+  let shown = 0;
+  const showWhole = () => { shown++; return whole; };
+  const a = zoomWholeOrBack(null, start, showWhole);
+  assert.deepEqual(a.view, whole); assert.equal(shown, 1);   // sample-compare-ok: a view, not samples
+  const b = zoomWholeOrBack(a.memory, whole, showWhole);   // nothing moved: back
+  assert.deepEqual(b.view, start); assert.equal(b.memory, null); assert.equal(shown, 1);
+  const c = zoomWholeOrBack(b.memory, start, showWhole);   // after the way back the next click shows the whole clip
+  assert.deepEqual(c.view, whole);   // sample-compare-ok: a view, not samples
+  const moved = { ...whole, scrollX: 5 };   // the person scrolled in between
+  const d = zoomWholeOrBack(c.memory, moved, showWhole);
+  assert.deepEqual(d.view, whole); assert.deepEqual(d.memory.before, moved);   // sample-compare-ok: a view, not samples
+  const zoomed = { ...whole, pxBeat: 12 };   // or zoomed
+  assert.deepEqual(zoomWholeOrBack(d.memory, zoomed, showWhole).view, whole);   // sample-compare-ok: a view, not samples
+});
+
+test('zoomWholeOrBack: a view that already shows the whole clip keeps nothing to go back to', () => {
+  const whole = { pxBeat: 10, rowH: 14, scrollX: 0, scrollY: 20 };
+  const a = zoomWholeOrBack(null, { ...whole }, () => whole);
+  assert.equal(a.memory, null); assert.deepEqual(a.view, whole);   // sample-compare-ok: a view, not samples
 });

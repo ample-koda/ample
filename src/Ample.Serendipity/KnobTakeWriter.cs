@@ -13,7 +13,11 @@ public readonly record struct KnobPoint(double Beat, double Value, int Lap);
 /// <param name="Block">The block.</param>
 /// <param name="Parameter">The parameter.</param>
 /// <param name="Points">Where it stood, in the order it was turned.</param>
-public sealed record KnobLane(string Block, string Parameter, IReadOnlyList<KnobPoint> Points);
+public sealed record KnobLane(string Block, string Parameter, IReadOnlyList<KnobPoint> Points)
+{
+    /// <summary>Gets where the knob stood before its first point when the song does not have that value any more (Capture), or null: then the song says it.</summary>
+    public double? From { get; init; }
+}
 
 /// <summary>What a take wrote on a parameter, so that keeping it again begins from what was there before.</summary>
 /// <param name="Block">The block.</param>
@@ -51,16 +55,18 @@ public static class KnobTakeWriter
         foreach (IGrouping<(string Block, string Parameter), KnobTurn> knob in turns.GroupBy(t => (t.Block, t.Parameter)))
         {
             List<KnobPoint> points = [];
+            double? from = null;
             foreach (KnobTurn turn in knob)
             {
                 double beat = beatOf(turn.Ticks);
                 if (beat < first || beat >= last) continue;
                 double length = loopTo - loopFrom;
                 int lap = length > 0 && beat >= loopTo ? (int)Math.Floor(((beat - loopFrom) / length) + 1e-9) : 0;
+                if (points.Count == 0) from = turn.From;
                 points.Add(new KnobPoint(beat - (lap * length), turn.Value, lap));
             }
 
-            if (points.Count > 0) lanes.Add(new KnobLane(knob.Key.Block, knob.Key.Parameter, points));
+            if (points.Count > 0) lanes.Add(new KnobLane(knob.Key.Block, knob.Key.Parameter, points) { From = from });
         }
 
         return lanes;
@@ -156,6 +162,8 @@ public static class KnobTakeWriter
         if (moves.Count == 0) return (null, $"{lane.Block} does not play there: the moves of {lane.Parameter} were not kept.", 0);
         IReadOnlyList<AutoPoint> movement = KnobCurve.Movement(moves, range);
         IReadOnlyList<AutoPoint> all = KnobCurve.Spliced(points, movement, range);
+        // the song has the last value already: what was heard before the first turn is written in front of it
+        if (points is null && lane.From is { } stood && all[0].Bar > 1) all = [new AutoPoint(1, AutomationModel.Rounded(stood, range), "hold"), .. all];
         (string? made, string? error) = CurveEdits.TextOf(doc, spec, lane.Block, lane.Parameter, [.. all.Select(p => new CurvePoint(p.Bar, p.Value, p.Shape))]);
         return made is null ? (null, $"{of} was not kept: {error}", 0) : (made, null, movement.Count);
     }

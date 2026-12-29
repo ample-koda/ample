@@ -93,11 +93,13 @@ public partial class MainWindow
         defaultDockXml = SerializeDock();
         if (PictureRun)
         {
+            if (StudioMaterials.On) StudioPanels();
             // a picture run starts from the default layout; AMPLE_STUDIO_SHOT_HIDE=explorer,toolbox,properties,errors hides panels for a picture of that
             foreach (string id in (Environment.GetEnvironmentVariable("AMPLE_STUDIO_SHOT_HIDE") ?? string.Empty).Split(',', StringSplitOptions.RemoveEmptyEntries)) Panel(id)?.Hide();
             // AMPLE_STUDIO_SHOT_WIDTH=900: a window that many units wide (a picture of the bar when it folds)
             if (Environment.GetEnvironmentVariable("AMPLE_STUDIO_SHOT_LABELS") == "1") settings.Appearance.ShowLabels = true;   // a picture with Show labels on
             if (double.TryParse(Environment.GetEnvironmentVariable("AMPLE_STUDIO_SHOT_WIDTH"), System.Globalization.CultureInfo.InvariantCulture, out double shotWidth)) Width = shotWidth;
+            if (double.TryParse(Environment.GetEnvironmentVariable("AMPLE_STUDIO_SHOT_HEIGHT"), System.Globalization.CultureInfo.InvariantCulture, out double shotHeight)) Height = shotHeight;   // and that high
             if (Environment.GetEnvironmentVariable("AMPLE_STUDIO_SHOT_DOCKROUNDTRIP") == "1" && defaultDockXml is not null) RestoreDock(defaultDockXml);
             return;
         }
@@ -113,13 +115,14 @@ public partial class MainWindow
             Height = height;
         }
 
-        if (layout.Maximized) WindowState = WindowState.Maximized;
+        if (layout.Maximized) FillItsScreen(this);
         layoutNow = StudioBehaviour.Of("layout");
         SongDocument.Lanes = layout.Lanes;
         SongDocument.LanesChanged += LanesMoved;
         Closed += (_, _) => SongDocument.LanesChanged -= LanesMoved;
-        if (layout.DockOf(layoutNow) is { } xml) RestoreDock(xml);
-        else if (layoutNow == Workflow.Nectar) RestoreDefaultPanels();
+        if (layout.DockOf(DockName) is { } xml) RestoreDock(xml);
+        else if (layoutNow == Workflow.Nectar || StudioMaterials.On) RestoreDefaultPanels();
+        if (StudioMaterials.On) AssistantUnderTheSong(layout);
         // the monitor opens every device: with MIDI in off that waits until the person opens it, or another program would lose its keyboard at our start
         if (!settings.Midi.On) Panel("midi-monitor")?.Hide();
     }
@@ -129,9 +132,9 @@ public partial class MainWindow
     {
         string next = StudioBehaviour.Of("layout");
         if (next == layoutNow || PictureRun || defaultDockXml is null) return;
-        if (SerializeDock() is { Length: <= PanelLayout.MaxDockXml } xml) settings.Layout.KeepDock(layoutNow, xml);
+        if (SerializeDock() is { Length: <= PanelLayout.MaxDockXml } xml) settings.Layout.KeepDock(DockName, xml);
         layoutNow = next;
-        if (settings.Layout.DockOf(next) is { } kept) RestoreDock(kept);
+        if (settings.Layout.DockOf(DockName) is { } kept) RestoreDock(kept);
         else RestoreDefaultPanels();
         ShowProblemCount(problemCount);
     }
@@ -141,14 +144,24 @@ public partial class MainWindow
     {
         if (defaultDockXml is null) return;
         RestoreDock(defaultDockXml);
+        if (StudioMaterials.On)
+        {
+            StudioPanels();
+            return;
+        }
+
         if (layoutNow != Workflow.Nectar) return;
         foreach (string id in PanelLayout.ClosedInNectar) Panel(id)?.Hide();
         if (Panel("explorer") is { } files) files.IsSelected = true;
     }
 
+    // AMPLE Metal keeps its panels apart: its default is another one
+    private string DockName => StudioMaterials.On ? PanelLayout.OfMetal : layoutNow;
+
     private void LanesMoved(SongDocument from)
     {
         foreach (SongDocument song in OpenDocuments().OfType<SongDocument>().Where(s => !ReferenceEquals(s, from))) song.ShowLanes();
+        FollowMixerPanel();
     }
 
     private (int Errors, int Warnings) problemCount;
@@ -158,7 +171,7 @@ public partial class MainWindow
     private void ShowProblemCount((int Errors, int Warnings) count)
     {
         problemCount = count;
-        bool say = layoutNow == Workflow.Nectar && count is not (0, 0) && Panel("errors")?.IsVisible != true;
+        bool say = (layoutNow == Workflow.Nectar || StudioMaterials.On) && count is not (0, 0) && (Panel("errors") is not { IsVisible: true } list || list.IsAutoHidden);
         ProblemsButton.Visibility = say ? Visibility.Visible : Visibility.Collapsed;
         ProblemsText.Text = (count.Errors, count.Warnings) switch
         {
@@ -196,6 +209,7 @@ public partial class MainWindow
     private object? ContentOf(string? id) => id switch
     {
         "explorer" => Explorer,
+        "sounds" => SoundsView,
         "toolbox" => Toolbox,
         "errors" => ErrorList,
         "buildlog" => BuildLogView,
@@ -282,7 +296,7 @@ public partial class MainWindow
     }
 
     /// <summary>Finds a panel of the current layout by its id (the layout can have been replaced by a saved one).</summary>
-    private LayoutAnchorable? Panel(string id) => Dock.Layout.Descendents().OfType<LayoutAnchorable>().FirstOrDefault(a => a.ContentId == id);
+    internal LayoutAnchorable? Panel(string id) => Dock.Layout.Descendents().OfType<LayoutAnchorable>().FirstOrDefault(a => a.ContentId == id);
 
     /// <summary>Shows a panel (also a hidden or closed one) and makes it the selected tab of its pane.</summary>
     private void ShowPanel(string id)
@@ -296,8 +310,20 @@ public partial class MainWindow
 
         if (panel is null) return;
         panel.Show();
+        if (panel.IsAutoHidden) panel.ToggleAutoHide();   // asked for by its name: it opens in its place, not for a moment
         panel.IsSelected = true;
         panel.IsActive = true;
+    }
+
+    /// <summary>
+    /// Lets a window fill the screen it stands on. A window that is made as filling the screen goes to the first screen, whatever its place: it is made at its place first and fills the screen
+    /// from there.
+    /// </summary>
+    /// <param name="window">The window, not shown yet.</param>
+    internal static void FillItsScreen(Window window)
+    {
+        if (new System.Windows.Interop.WindowInteropHelper(window).Handle != IntPtr.Zero) window.WindowState = WindowState.Maximized;
+        else window.SourceInitialized += (_, _) => window.WindowState = WindowState.Maximized;
     }
 
     /// <summary>Writes what the window looks like now into the settings and saves them (not for a picture run).</summary>
@@ -305,7 +331,7 @@ public partial class MainWindow
     {
         if (PictureRun) return;
         PanelLayout layout = settings.Layout;
-        if (SerializeDock() is { Length: <= PanelLayout.MaxDockXml } xml) layout.KeepDock(layoutNow, xml);
+        if (SerializeDock() is { Length: <= PanelLayout.MaxDockXml } xml) layout.KeepDock(DockName, xml);
         layout.Maximized = WindowState == WindowState.Maximized;
         Rect bounds = layout.Maximized ? RestoreBounds : new Rect(Left, Top, Width, Height);
         if (WindowState != WindowState.Minimized && !bounds.IsEmpty)
@@ -325,8 +351,12 @@ public partial class MainWindow
         ShowRightItem.IsChecked = Panel("properties")?.IsVisible == true;
         ShowBottomItem.IsChecked = Panel("errors")?.IsVisible == true;
         PlayLightsItem.IsChecked = settings.Appearance.PlayLights;
+        WaveformsItem.IsChecked = settings.Appearance.BlockWaveforms;
+        FillWaveStyles();
         SimulatorItem.IsChecked = displays?.SimulatorOpen == true;
-        foreach (System.Windows.Controls.MenuItem item in ViewMenu.Items.OfType<System.Windows.Controls.MenuItem>())
+        ShowLabelsItem.IsChecked = settings.Appearance.ShowLabels;
+        PlayWaveItem.IsChecked = WaveToggle.IsChecked == true;
+        foreach (System.Windows.Controls.MenuItem item in ItemsUnder(ViewMenu))
         {
             if (item.Tag is string tag && tag.StartsWith("panel:", StringComparison.Ordinal)) item.IsChecked = Panel(tag[6..])?.IsVisible == true;
         }
@@ -393,6 +423,7 @@ public partial class MainWindow
         "assistant" => AssistantItem,
         "templates" => TemplatesItem,
         "outline" => OutlineItem,
+        "sounds" => SoundsItem,
         "source-control" => SourceControlPanelItem,
         _ => null,
     };
@@ -405,7 +436,7 @@ public partial class MainWindow
 
     private void ResetLayoutClick(object sender, RoutedEventArgs e)
     {
-        settings.Layout.ResetPanels(layoutNow);
+        settings.Layout.ResetPanels(DockName);
         SongDocument.Lanes = settings.Layout.Lanes;
         RestoreDefaultPanels();
         foreach (SongDocument song in OpenDocuments().OfType<SongDocument>()) song.ShowLanes();

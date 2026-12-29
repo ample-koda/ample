@@ -49,6 +49,17 @@ public readonly record struct CubicBezier(double X1, double Y1, double X2, doubl
     private static double Slope(double u, double a, double b) => (3 * ((1 - (3 * b)) + (3 * a)) * u * u) + (2 * ((3 * b) - (6 * a)) * u) + (3 * a);
 }
 
+/// <summary>How far the things of a thinking Koda are there.</summary>
+/// <param name="Note">The opacity of the second note.</param>
+/// <param name="NoteX">How far to the right the second note still is.</param>
+/// <param name="Beam">The part of the beam that is drawn, from the first note on.</param>
+/// <param name="Walkers">The opacity of the little notes on the beam.</param>
+public readonly record struct KodaThink(double Note, double NoteX, double Beam, double Walkers)
+{
+    /// <summary>Gets everything fully there.</summary>
+    public static KodaThink There => new(1, 0, 1, 1);
+}
+
 /// <summary>One keyframe of a body animation: where in the cycle (0..1), and the translation, scale and rotation (degrees) there.</summary>
 public readonly record struct KodaPose(double At, double Tx = 0, double Ty = 0, double Sx = 1, double Sy = 1, double Rot = 0);
 
@@ -60,6 +71,12 @@ public static class KodaMotion
 {
     /// <summary>The point the body moves around (the transform-origin of the web).</summary>
     public const double OriginX = 130, OriginY = 214;
+
+    /// <summary>How long one jump of koda-jump takes, and how often it plays (the web: <c>.95s ... 2</c>); after that Koda stands.</summary>
+    public const double JumpSeconds = 0.95;
+
+    /// <summary>How often the jump plays.</summary>
+    public const int JumpTimes = 2;
 
     private static readonly KodaPose[] Bob = [new(0, Sx: 1.03, Sy: 0.97), new(0.5, Ty: -9, Sx: 0.98, Sy: 1.03), new(1, Sx: 1.03, Sy: 0.97)];
 
@@ -78,6 +95,9 @@ public static class KodaMotion
         ["shy"] = (3.0, CubicBezier.EaseInOut, [new(0, Sx: 0.96, Sy: 0.96, Rot: 7), new(0.5, Ty: 2, Sx: 0.95, Sy: 0.95, Rot: 11), new(1, Sx: 0.96, Sy: 0.96, Rot: 7)]),
         ["sad"] = (3.0, CubicBezier.EaseInOut, [new(0, Ty: 2, Sx: 1.03, Sy: 0.95), new(0.5, Ty: 8, Sx: 1.05, Sy: 0.92), new(1, Ty: 2, Sx: 1.03, Sy: 0.95)]),
         ["sleepy"] = (3.6, CubicBezier.EaseInOut, [new(0, Ty: 2, Rot: -3), new(0.45, Ty: 8, Rot: 7), new(0.55, Ty: 8, Rot: 7), new(1, Ty: 2, Rot: -3)]),
+        // koda-jump: Koda comes back out of the edge (it plays twice and ends, see JumpTimes)
+        ["jump"] = (JumpSeconds, new CubicBezier(0.3, 0.9, 0.4, 1),
+            [new(0, Sx: 1.12, Sy: 0.86), new(0.28, Ty: -58, Sx: 0.92, Sy: 1.12, Rot: -4), new(0.6, Sx: 1.12, Sy: 0.86), new(0.78, Sx: 0.97, Sy: 1.04), new(1)]),
         ["surprised"] = (1.8, new CubicBezier(0.3, 1.5, 0.5, 1),
             [new(0, Sx: 0.98, Sy: 1.02), new(0.08, Ty: -34, Sx: 0.9, Sy: 1.14), new(0.22, Sx: 1.08, Sy: 0.92), new(0.34, Sx: 1.02, Sy: 0.99), new(1, Sx: 0.98, Sy: 1.02)]),
     };
@@ -112,6 +132,7 @@ public static class KodaMotion
         }
 
         (double length, CubicBezier easing, KodaPose[] keys) = Bodies.TryGetValue(emotion, out var found) ? found : Bodies["neutral"];
+        if (emotion == "jump" && (still || seconds >= JumpSeconds * JumpTimes)) return new KodaPose(1);   // an animation that ends leaves no pose
         return still ? keys[0] : Sample(keys, easing, Cycle(seconds, length));
     }
 
@@ -148,6 +169,39 @@ public static class KodaMotion
     /// <summary>A head hops while Koda thinks (koda-hop, 0.8 s): its vertical offset, the second head 0.4 s later.</summary>
     public static double Hop(double seconds, double delay = 0) =>
         Sample([new(0), new(0.25, Ty: -16), new(0.55), new(1)], new CubicBezier(0.3, 1.4, 0.5, 1), Cycle(seconds, 0.8, delay)).Ty;
+
+    /// <summary>The length of the way the second note, the beam and the little notes come and go (the longest of the web's transitions).</summary>
+    public const double ThinkSeconds = 0.8;
+
+    /// <summary>
+    /// The second note, the beam and the little notes come when Koda starts to think and go when it stops, as the transitions of koda.css: the note fades in .35 s
+    /// and slides in from 46 to the right in .55 s with a bounce, the beam is drawn in .5 s after .25 s (a dash of 100 over a line of 83), the little notes fade in
+    /// .3 s after .5 s. Going is the same the other way round.
+    /// </summary>
+    /// <param name="since">The seconds since Koda started or stopped thinking.</param>
+    /// <param name="thinking">Whether Koda thinks now.</param>
+    public static KodaThink Think(double since, bool thinking)
+    {
+        double note = CubicBezier.Ease.At(Math.Clamp(since / 0.35, 0, 1));
+        double slide = new CubicBezier(0.3, 1.6, 0.5, 1).At(Math.Clamp(since / 0.55, 0, 1));
+        double dash = CubicBezier.EaseOut.At(Math.Clamp((since - 0.25) / 0.5, 0, 1));
+        double walkers = CubicBezier.Ease.At(Math.Clamp((since - 0.5) / 0.3, 0, 1));
+        return thinking
+            ? new KodaThink(note, 46 * (1 - slide), Math.Min(1, 100 * dash / BeamLength), walkers)
+            : new KodaThink(1 - note, 46 * slide, Math.Min(1, 100 * (1 - dash) / BeamLength), 1 - walkers);
+    }
+
+    // the beam goes from (124, 52) to (205, 70)
+    private static readonly double BeamLength = Math.Sqrt((81 * 81) + (18 * 18));
+
+    /// <summary>A little note on the beam hops (koda-walkhop: .35 s up with ease-out and the same way back, the second one .17 s ahead).</summary>
+    /// <param name="seconds">The time.</param>
+    /// <param name="ahead">How far ahead this note is, in seconds.</param>
+    public static double WalkHop(double seconds, double ahead = 0)
+    {
+        double f = Cycle(seconds + ahead, 0.7) * 2;
+        return -6 * CubicBezier.EaseOut.At(f <= 1 ? f : 2 - f);
+    }
 
     /// <summary>The pupils look around while Koda thinks (koda-look, 1.4 s).</summary>
     public static (double X, double Y) Look(double seconds)

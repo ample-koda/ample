@@ -41,6 +41,20 @@ public sealed record RenderRequest(BlockNode Block, TemplateSpec Template, int S
     /// <summary>Gets the bars of the block on the clock of a song with later tempos or meters, or null in a song with one tempo and one meter.</summary>
     public SongSpan? Span { get; init; }
 
+    /// <summary>
+    /// Gets the frames of the song before bar 1 of the block: where its take lies on the clock of the song. 0 for a block that starts with the song and for a request that does not know
+    /// (a live block played by hand). A free phase counts from the song with it (<see cref="FreePhase"/>).
+    /// </summary>
+    public long SongOrigin { get; init; }
+
+    /// <summary>The frame of the song a free phase counts from at the start of the take: its place in the song, or with <c>free-phase ample-legacy-v0.3.2</c> the start of the block.</summary>
+    /// <param name="own">The frame the count started at before ample 4 (the start of the take, from the first bar the request has).</param>
+    /// <returns>The frame.</returns>
+    public long FreeStart(long own) => FreePhase.Word.IsLegacy(Block) ? own : own + SongOrigin;
+
+    /// <summary>Whether the free LFOs that follow the tempo count on the clock of the song (<see cref="RenderClock.OnClock"/>).</summary>
+    public bool FreeOnSong => SongOrigin != 0 && !FreePhase.Word.IsLegacy(Block);
+
     /// <summary>The first frame of a bar of the block, whatever form the request has.</summary>
     /// <param name="bar">From <see cref="FirstBar"/> in a song with one tempo; from 1 on the clock of a song with more.</param>
     /// <returns>The frame in the take.</returns>
@@ -134,7 +148,7 @@ public sealed record RenderRequest(BlockNode Block, TemplateSpec Template, int S
     public int PanSide { get; init; }
 }
 
-/// <summary>Set by <see cref="SampleSet.Load(string, string?, string, int, int, bool, bool, ProjectFileWhere?)"/> users when a stereo sample file was loaded during a render.</summary>
+/// <summary>Set by <see cref="SampleSet.Load(string, string?, string, int, int, bool, bool, ProjectFileWhere?, SfzKeyReading)"/> users when a stereo sample file was loaded during a render.</summary>
 public sealed class StereoProbe
 {
     /// <summary>Gets or sets a value indicating whether a stereo sample file was loaded.</summary>
@@ -284,17 +298,17 @@ public static partial class BuiltInRenderers
             : r.Template.Parameters.GetValueOrDefault("chords") is { Length: > 0 } fallback ? fallback : "C");
 
     /// <summary>The tones of one chord symbol (<see cref="ClipShorthand.ChordTones"/>).</summary>
-    public static int[] ChordTones(string symbol) => ClipShorthand.ChordTones(symbol);
+    public static int[] ChordTones(string symbol) => ClipShorthand.ChordTones(symbol, false);
 
     /// <summary>The chords of a bar: one symbol, or several joined by <c>.</c> (<c>Am.F</c> is two chords of two beats) that share the bar evenly.</summary>
     private static IEnumerable<(int Bar, int[] Notes, double Beat, double Beats)> ChordBars(RenderRequest r, List<string> chords) => ClipPlaces.Of(r.Block) is { } places
         ? ClipPlaces.ChordBars(places, ClipLoopOf(r), chords.Count)
             .Where(b => b.Bar >= r.FirstBar && b.Bar < r.FirstBar + r.BarCount)
-            .SelectMany(b => ClipShorthand.ChordsOfBar(chords, b.Source, r.BeatsOf(b.Bar)).Select(c => (b.Bar, c.Notes, c.Beat, c.Beats)))
+            .SelectMany(b => ClipShorthand.ChordsOfBar(chords, b.Source, r.BeatsOf(b.Bar), ClipChords.IsLegacy(r.Block)).Select(c => (b.Bar, c.Notes, c.Beat, c.Beats)))
         : r.ActiveBars.Where(b => b >= r.FirstBar && b < r.FirstBar + r.BarCount)
             .Where(b => ClipLoopOf(r) is not { } loop || loop.Allows(b - r.FirstBar, chords.Count))
             .Order()
-            .SelectMany(b => ClipShorthand.ChordsOfBar(chords, b, r.BeatsOf(b)).Select(c => (b, c.Notes, c.Beat, c.Beats)));
+            .SelectMany(b => ClipShorthand.ChordsOfBar(chords, b, r.BeatsOf(b), ClipChords.IsLegacy(r.Block)).Select(c => (b, c.Notes, c.Beat, c.Beats)));
 
     private static int[] Notes(RenderRequest r, int bar)
     {
@@ -313,7 +327,7 @@ public static partial class BuiltInRenderers
     /// <summary>The velocity of a dynamic marker word in a melody (<see cref="ClipShorthand.DynamicMarkers"/>).</summary>
     public static IReadOnlyDictionary<string, int> DynamicMarkers => ClipShorthand.DynamicMarkers;
 
-    /// <summary>A melody with velocities (<see cref="ClipShorthand.MelodyWithVelocity(string, int, int, double, bool)"/>).</summary>
+    /// <summary>A melody with velocities (<see cref="ClipShorthand.MelodyWithVelocity(string, int, int, double, bool, bool)"/>).</summary>
     public static IEnumerable<(int Bar, int Pitch, double Beat, double Beats, int Velocity)> MelodyWithVelocity(string text, int firstBar, int barCount, double beatsPerBar = 4.0) =>
         ClipShorthand.MelodyWithVelocity(text, firstBar, barCount, beatsPerBar);
 
@@ -561,10 +575,13 @@ public static partial class BuiltInRenderers
             else if (melody.Length > 0)
             {
                 bool legacyLengths = ClipShorthand.IsLegacyLengths(r.Block.Parameters.FirstOrDefault(p => p.Name == "melody-lengths")?.Value);
+                bool legacyBarLine = ClipShorthand.IsLegacyBarLine(r.Block, r.AmpleVersion), longNotes = LongNotes.Word.IsNew(r.Block, r.AmpleVersion);
                 var looped = places is null
-                    ? ClipShorthand.MelodyLooped(melody, r.FirstBar, r.BarCount, meter, ClipLoopOf(r), legacyLengths)
-                    : ClipPlaces.Melody(places, melody, meter, ClipLoopOf(r), legacyLengths).Where(n => n.Bar < r.FirstBar + r.BarCount);
-                foreach ((int bar, int pitch, double beat, double beats, int velocity) in looped)
+                    ? ClipShorthand.MelodyLooped(melody, r.FirstBar, r.BarCount, meter, ClipLoopOf(r), legacyLengths, longNotes, legacyBarLine)
+                    : ClipPlaces.Melody(places, melody, meter, ClipLoopOf(r), legacyLengths, longNotes, legacyBarLine);
+                IEnumerable<(int, int, double, double, int, int, bool)> pieces = LongNotes.Pieces(looped, meter, places is null ? r.FirstBar : 1)
+                    .Where(n => n.Bar < r.FirstBar + r.BarCount);
+                foreach ((int bar, int pitch, double beat, double beats, int velocity, int _, bool more) in pieces)
                 {
                     writer.WriteStartObject();
                     writer.WriteNumber("bar", bar);
@@ -572,6 +589,7 @@ public static partial class BuiltInRenderers
                     writer.WriteNumber("beat", decimal.Parse(beat.ToString("0.###", CultureInfo.InvariantCulture), CultureInfo.InvariantCulture));
                     writer.WriteNumber("beats", decimal.Parse(beats.ToString("0.###", CultureInfo.InvariantCulture), CultureInfo.InvariantCulture));
                     writer.WriteNumber("velocity", velocity);
+                    if (more) writer.WriteBoolean("tie", true);
                     writer.WriteEndObject();
                 }
             }
@@ -1302,6 +1320,7 @@ public static partial class BuiltInRenderers
                 int own = ClipPlaces.SourceBar(places, bar);   // placements restart: the song and a long grid begin again at every placement
                 if (places is not null && own == 1) barsPlayed.Clear();
                 string barPattern = DrumSong.NameAtBar(sequence, (own == 0 ? bar : own) - 1);
+                if (song.IsRest(barPattern)) continue;
                 string chosen = barPattern == DrumSong.MainName ? pattern : song.Patterns.TryGetValue(barPattern, out string? definedGrid) ? definedGrid : barPattern;
                 string named = chosen.Trim().Trim('"');
                 if (!plainSteps && NamedGrids.TryGetValue(named, out string? namedGrid))
@@ -1694,6 +1713,7 @@ public static partial class BuiltInRenderers
             // without two arrays of doubles as long as the song
             bool two = stereo && !mono;
             long origin = (long)(r.FirstBar - 1) * r.SamplesPerBar;   // the song sample of the first one of the mix, for the curves of the inputs
+            int top = MixChannels.Top(r.Block);   // the inputs that exist: 16, or more when the block has more
             byte[] take = FloatTake.Header(mixLength, two, r.SampleRate);
             double[] sum = new double[Math.Min(MixChunk, mixLength)];
             double[]? rightSum = stereo ? new double[sum.Length] : null;
@@ -1702,7 +1722,7 @@ public static partial class BuiltInRenderers
                 int n = Math.Min(MixChunk, mixLength - c0);
                 Array.Clear(sum, 0, n);
                 if (rightSum is not null) Array.Clear(rightSum, 0, n);
-                for (int k = 1; k <= 16; k++)
+                for (int k = 1; k <= top; k++)
                 {
                     if (!r.Inputs.TryGetValue("in" + k, out byte[]? data)) continue;
                     int gain = gainOf(k);
@@ -1793,6 +1813,7 @@ public static partial class BuiltInRenderers
         {
             string[] gains = (r.Block.Parameters.FirstOrDefault(p => p.Name == "gains")?.Value ?? "0 0 0 0").Trim('"').Split(' ', StringSplitOptions.RemoveEmptyEntries);
             int mixLength = r.BarCount * r.SamplesPerBar;   // the length of the mix
+            int top = MixChannels.Top(r.Block);   // the inputs that exist: 16, or more when the block has more
             long[] sum = ScratchPool.Rent<long>(Math.Min(MixChunk, mixLength), clear: true);   // scratch: one chunk of the mix at a time (plan D step 10)
             long[]? rightRented = null;
             try
@@ -1816,9 +1837,9 @@ public static partial class BuiltInRenderers
                 string[] mutes = (r.Block.Parameters.FirstOrDefault(p => p.Name == "mutes")?.Value ?? "").Trim('"').Split(' ', StringSplitOptions.RemoveEmptyEntries);
                 string[] solos = (r.Block.Parameters.FirstOrDefault(p => p.Name == "solos")?.Value ?? "").Trim('"').Split(' ', StringSplitOptions.RemoveEmptyEntries);
                 bool On(string[] list, int k) => k - 1 < list.Length && list[k - 1].Equals("on", StringComparison.OrdinalIgnoreCase);
-                bool anySolo = Enumerable.Range(1, 16).Any(k => On(solos, k));
-                ChannelCurves? moving = ChannelCurves.Of(Written, r.SamplesPerBar, r.SampleRate, k => On(mutes, k) || (anySolo && !On(solos, k)));
-                bool placed = moving is { Placed: true } || Enumerable.Range(1, 16).Any(k => PanOf(k) != 0) || r.Block.Parameters.FirstOrDefault(p =>
+                bool anySolo = Enumerable.Range(1, MixChannels.SoloTop(r.Block)).Any(k => On(solos, k));
+                ChannelCurves? moving = ChannelCurves.Of(Written, r.SamplesPerBar, r.SampleRate, k => On(mutes, k) || (anySolo && !On(solos, k)), top);
+                bool placed = moving is { Placed: true } || Enumerable.Range(1, top).Any(k => PanOf(k) != 0) || r.Block.Parameters.FirstOrDefault(p =>
                     p.Name == "channels")?.Value.Trim().Trim('"') == "stereo";
                 bool two = placed || r.Inputs.Values.Any(data => ChannelAudio.IsStereo(data));
                 long[]? rightSum = two ? (rightRented = ScratchPool.Rent<long>(Math.Min(MixChunk, mixLength), clear: true)) : null;
@@ -1846,7 +1867,7 @@ public static partial class BuiltInRenderers
                 // same integers as over the whole mix, without the inputs decoded again, sums as long as the song and the samples in arrays before the file
                 List<(int Lane, Pcm16 Input, int Gain, int LeftScale, int RightScale, int From, int To, long Shift)> parts = [];
                 long origin = (long)(r.FirstBar - 1) * r.SamplesPerBar;
-                for (int k = 1; k <= 16; k++)
+                for (int k = 1; k <= top; k++)
                 {
                     if (!r.Inputs.TryGetValue("in" + k, out byte[]? data))
                     {

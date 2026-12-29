@@ -15,6 +15,8 @@ public sealed class SettledStateTests
     [Theory]
     [InlineData("peq", "band1_type=lowcut;band1_hz=220;band2_hz=520;band2_gain=-2;band3_hz=3200;band3_gain=1")]
     [InlineData("filter", "type=lowpass;slope=24;resonance=16;cutoff=5200")]
+    [InlineData("filter", "model=clean;type=lowpass;slope=24;resonance=16;cutoff=5200")]
+    [InlineData("filter", "model=clean;type=comb+;resonance=50;cutoff=5200")]
     public void After_sound_and_silence_the_memory_is_the_one_of_silence(string type, string values)
     {
         IStatefulEffect heard = Twin(type, values), quiet = Twin(type, values);

@@ -229,6 +229,9 @@ function metalOf(label, sections, current) {
   };
 }
 
+/** What a control writes for the cutoff ("1500 Hz"): a cutoff that sweeps keeps the end of its sweep (1500Hz..190Hz), as DrumVoiceKnobs.Write does. */
+export const cutoffText = (voice, text) => (typeof voice.noiseCutoffEnd === 'number' ? `${text.replace(/\s/g, '')}..${voice.noiseCutoffEnd}Hz` : text);
+
 /**
  * The drum voice of a voice section's options { name: value } (twin of DrumVoiceRenderer.Of): the preset changed by the options; throws on a bad value.
  * sections are the sections inside the voice as readSection gives them (mode 1 { ... }, metal { ... }).

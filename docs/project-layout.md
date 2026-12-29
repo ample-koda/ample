@@ -26,6 +26,10 @@ The demo song uses built-in sounds only, so it plays without a sound pack.
 
 The settings in `project.json` can hold `workflow` (`ample` or `nectar`): the [workflow](workflow.md) the project prefers. Without the field it prefers none. A song file never holds it.
 
+They can also hold how the Playlist and the mixer show a song with many lines: `manyLines` (`auto`, `open` or `sounding`; without the field `auto`) and `manyLinesFrom` (2 to 512; without the field 17). With `auto` a song with that many lines or more opens with its groups closed, and lines without a group stand in blocks of 16. `open` shows every line, `sounding` the lines that have a clip at the playhead. The sound stays the same.
+
+`blockWaves` says how the blocks on the board show their waveform: `head` (behind the name; also without the field), `bars`, `hills`, `leds` or `row` (in a row below the ports). The native Studio reads it.
+
 ## project.json
 Canonical JSON (fixed property order, indented, LF). The master seed is stored as a decimal string. A new project's master seed is derived from its id unless given. The id never changes when the folder is moved or renamed. Settings: AMPLE Redux (budget 10 GiB, 90 days full detail, a year thinned), cleanup (no automatic age limit), mounts (filled by the library, chunk 85), default engine.
 
@@ -39,7 +43,7 @@ The writer holds an operating-system lock on `.ample/locks/instance.lock` and wr
 Project files are written to a temporary file (`*.ample-tmp`) in the same folder, flushed to disk, renamed over the target, and the folder is flushed where the platform allows it. A crash leaves the old file, the new file, or a harmless leftover that the doctor reports (`AMP5213`).
 
 ## Safe paths
-All project paths go through `ProjectPath`: relative only, no `..` escape (`AMP5201`), no invalid characters, trailing dot or space or Windows reserved name (`AMP5202`), and no symbolic link or junction that leads outside the project or a registered link (`AMP5203`).
+All project paths go through `ProjectPath`: relative only, no `..` escape (`AMP5201`), no invalid characters, trailing dot or space, Windows reserved name or short (8.3) Windows name (`AMP5202`), and no symbolic link or junction that leads outside the project or a registered link (`AMP5203`).
 
 ## Control: seeds, freeze, variants, regeneration (as built, chunk 58)
 **Seeds** are stored per block and locked by default (derived from the master seed); changing one needs an unlock first (`AMP5260`: it probably makes reproduction impossible), and every change is kept in the seed history. The **freeze ladder** is read from the block header: nothing (free), `freeze seeds`, `freeze plan` (the melody output of the selected take is passed back to the renderer as a pinned input and becomes part of the plan), or `bake` with a selected take (that exact take is used and nothing is rendered; if its data is missing the build says so with `AMP5221` and does not render). **Variants**: `ample variants` makes several takes of one block, each with its own seed derived from the master seed; asking again gives the same ones; you choose one, keep others and discard the rest (a tombstone). **Safe regeneration** (`ample regen`, see [Regeneration safety](regeneration.md)): the selected take is never touched; the new result is verified against it; identical means "same result"; different becomes an open decision, stored in the database, whose default is to restore (keep) the previous take, so a crash or a closed dialog leaves the old take in place. Replacing the take is a dangerous act. `ample verify-reproduction` re-renders the take's own plan only to check, and the result goes into the take's reproduction history. `ample explain` says what each kind of edit does at the block's freeze level.

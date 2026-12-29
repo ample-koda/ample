@@ -89,7 +89,8 @@ internal static class RemoteCommands
                     projectFile = AmpleCli.ProjectFileIn(folder);
                 }
 
-                message = "AMPLE: connected, " + pulled.Fetched.Count + " files fetched" + (pulled.Skipped.Count > 0 ? ", " + pulled.Skipped.Count + " too big to fetch" : string.Empty) + ".";
+                message = "AMPLE: connected, " + pulled.Fetched.Count + " files fetched" + (pulled.Skipped.Count > 0 ? ", " + pulled.Skipped.Count + " too big to fetch" : string.Empty)
+                    + NotTaken(pulled) + ".";
             }
             catch (System.Exception ex)
             {
@@ -101,6 +102,14 @@ internal static class RemoteCommands
             dte.StatusBar.Text = message;
             if (projectFile is not null) dte.Solution.AddFromFile(projectFile, false);
         }).FileAndForget("ample/remote/connect");
+    }
+
+    // the names are in the log: a server decides how long they are
+    private static string NotTaken(SyncResult result)
+    {
+        if (result.Refused.Count == 0) return string.Empty;
+        AmpleLog.Write("not taken (no file of an AMPLE project, or not what the server listed): " + string.Join(", ", result.Refused.Take(100)));
+        return ", " + result.Refused.Count + " not taken (see the log)";
     }
 
     private static void AmpleCommandsInit(string folder)
@@ -161,8 +170,12 @@ internal static class RemoteCommands
                 RemoteSync sync = new(client, folder);
                 SyncResult result = push ? await sync.PushAsync() : await sync.PullAsync();
                 message = push
-                    ? "AMPLE: " + result.Pushed.Count + " files sent" + (result.Conflicts.Count > 0 ? ", " + result.Conflicts.Count + " changed on the server too (pull first): " + string.Join(", ", result.Conflicts) : string.Empty) + "."
-                    : "AMPLE: " + result.Fetched.Count + " files fetched" + (result.Conflicts.Count > 0 ? ", " + result.Conflicts.Count + " conflicts: your version is in _conflicts\\" + result.ConflictId + "\\" : string.Empty) + ".";
+                    ? "AMPLE: " + result.Pushed.Count + " files sent"
+                        + (result.Conflicts.Count > 0 ? ", " + result.Conflicts.Count + " changed on the server too (pull first): " + string.Join(", ", result.Conflicts) : string.Empty)
+                        + NotTaken(result) + "."
+                    : "AMPLE: " + result.Fetched.Count + " files fetched"
+                        + (result.Conflicts.Count > 0 ? ", " + result.Conflicts.Count + " conflicts: your version is in _conflicts\\" + result.ConflictId + "\\" : string.Empty)
+                        + NotTaken(result) + ".";
             }
             catch (System.Exception ex)
             {

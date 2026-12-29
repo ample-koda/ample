@@ -54,8 +54,11 @@ public static partial class NotePipeline
             Context fork = new()
             {
                 Tempo = context.Tempo,
+                AmpleVersion = context.AmpleVersion,
+                ExactSteps = context.ExactSteps,
                 BeatsPerBar = context.BeatsPerBar,
                 Bars = context.Bars,
+                HelperBarsInMeter = context.HelperBarsInMeter,
                 Limit = context.Limit,
                 MasterSeed = context.MasterSeed,
                 Streams = context.Streams,
@@ -109,7 +112,7 @@ public static partial class NotePipeline
             }
         }
 
-        internal AssertionCondition CheckAssertionCondition(Node condition) => EvaluationStack.Run(() => CheckAssertionCondition(condition, new Env(null)));
+        internal AssertionCondition CheckAssertionCondition(Node condition) => OnStack(() => CheckAssertionCondition(condition, new Env(null)));
 
         private AssertionCondition CheckAssertionCondition(Node condition, Env environment)
         {

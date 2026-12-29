@@ -52,7 +52,7 @@ public sealed class CardMeterUiTests
         string Status() => card.Properties.ItemStatus.ValueOrDefault ?? string.Empty;
         UiAssert.True(!Status().Contains("meter", StringComparison.Ordinal), "a meter before play: " + Status());
 
-        studio.Menu("Play", "Mode: Pulse");
+        studio.Menu("Play", "Play mode", "Pulse");
         studio.Menu("Play", "Play or pause");
         bool live = Retry.WhileFalse(() => Status().Contains("meter live; out ", StringComparison.Ordinal), TimeSpan.FromSeconds(90), Poll).Result;
         UiAssert.True(live, $"the card of comp never showed a live meter: '{Status()}', status '{studio.StatusText()}'");
@@ -127,7 +127,7 @@ public sealed class CardMeterUiTests
         AutomationElement space = Card("space"), comp = Card("comp");
         string Status(AutomationElement card) => card.Properties.ItemStatus.ValueOrDefault ?? string.Empty;
 
-        studio.Menu("Play", "Mode: Pulse");
+        studio.Menu("Play", "Play mode", "Pulse");
         studio.Menu("Play", "Play or pause");
         bool live = Retry.WhileFalse(
             () => Status(space).Contains("meter live; out ", StringComparison.Ordinal) && Status(comp).Contains("meter live; out ", StringComparison.Ordinal),

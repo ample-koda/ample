@@ -247,7 +247,7 @@ public sealed class TempoLane : DockPanel
             menu.Items.Add(item);
         }
 
-        menu.IsOpen = true;
+        ThingMenu.Open(menu, "plain");
     }
 
     /// <summary>Asks for a new tempo or meter from a bar on.</summary>

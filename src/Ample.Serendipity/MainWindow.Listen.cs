@@ -61,6 +61,14 @@ public partial class MainWindow
             FuseChainHost.Shared.SampleGate = SampleGate;
             FuseChainHost.Shared.ExactWaitStarted += wait => _ = ShowExactWaitAsync(wait);
             // the takes Fuse builds show in the Build Log like any other build (they showed nothing)
+            // the result of the second render of a plugin block ends after the build: it goes into the Build Log as a line of its own
+            Ample.Plugins.Standard.ReproCheck.Logged += (_, block, line) => Dispatcher.BeginInvoke(() =>
+            {
+                if (ActiveSong is not { } song) return;
+                BuildRun run = BeginBuildLog(song, block, "Plugin check");
+                run.Note("info", line, block);
+                run.Close();
+            });
             FuseChainHost.OpenLog = (block, kind) => Dispatcher.Invoke(() => ActiveSong is { } song ? BeginBuildLog(song, block, kind) : null);
             FuseChainHost.Shared.RecordingFinished += RecordingFinished;
             FuseChainHost.Shared.StatesChanged += states =>
@@ -329,7 +337,7 @@ public partial class MainWindow
                 if (listenDoc is { } older && !ReferenceEquals(older, doc)) older.Listen.IsOn = false;   // one song listens at a time
                 listenDoc = doc;
                 listenPlayer.DeviceId = settings.Playback.OutputDeviceId;
-                listenPlayer.Volume = PictureRun ? 0f : (float)settings.Playback.ListenVolume;   // a picture run makes no sound
+                listenPlayer.Volume = PictureRun ? 0f : 1f;   // a picture run makes no sound; the listening volume is on the output
                 listenPlayer.SetLoop(null);
                 listenPlayer.Play(stream, TimeSpan.Zero);
                 if (ListenModel.LoopOf(job, parsed.Project, listenPlayer.Length) is { } loop) listenPlayer.Position = loop.From;

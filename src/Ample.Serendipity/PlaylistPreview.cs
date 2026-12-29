@@ -12,7 +12,7 @@ public sealed record PlaylistPlay(string Block, string Text, string Description)
 /// Mute and solo of the Playlist are a preview only (plan/playlist-view section 11.2): they never change the song text, a plan, a take or the build of the song. One soloed line
 /// plays the sound of its last chain block on its own (the block player); any other mute or solo builds the mix block of a copy of the text in which the route of every line
 /// that is not heard into its bus is switched off (<c>from ... -&gt; audioN disabled</c>, the connection switch of the language), so the bus and master processing is exact.
-/// Plan/native-studio-fuse.md: in Fuse the same sets become live parameters of the graph and no copy is built.
+/// This is what Hear plays. While the song itself plays live, the same marks are heard in it at once and nothing is built (<see cref="Playback.SilentLines"/>).
 /// </summary>
 public static class PlaylistPreview
 {

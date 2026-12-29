@@ -43,6 +43,7 @@ public sealed class ChannelRackView : FrameworkElement
     /// <summary>Initializes a new instance of the <see cref="ChannelRackView"/> class.</summary>
     public ChannelRackView()
     {
+        AddVisualChild(head);
         Focusable = true;
         ClipToBounds = true;
         AutomationProperties.SetName(this, "Channel rack");
@@ -80,6 +81,47 @@ public sealed class ChannelRackView : FrameworkElement
         InvalidateVisual();
     }
 
+    /// <summary>Gets a value indicating whether a button is down on a step or a knob: then the rack is not made again.</summary>
+    public bool Dragging => dragRow >= 0;
+
+    /// <summary>Raised when that button came up.</summary>
+    public event Action? DragEnded;
+
+    /// <summary>Gets the steps of the pattern, all its bars.</summary>
+    public int Steps => width;
+
+    /// <summary>Shows voices that were just written: the song is read again a moment later, and a click has to be seen at once.</summary>
+    /// <param name="next">The voices.</param>
+    public void Put(IReadOnlyList<DrumVoice> next)
+    {
+        if (next.Count != voices.Count) InvalidateMeasure();
+        voices = next;
+        InvalidateVisual();
+    }
+
+    // the line that goes with the sound, on its own layer
+    private readonly DrawingVisual head = new();
+
+    /// <summary>Gets where the line stands, or null when the pattern is not heard.</summary>
+    internal double? HeadX { get; private set; }
+
+    /// <inheritdoc/>
+    protected override int VisualChildrenCount => 1;
+
+    /// <inheritdoc/>
+    protected override Visual GetVisualChild(int index) => index == 0 ? head : throw new ArgumentOutOfRangeException(nameof(index));
+
+    /// <summary>Shows where the sound is in the pattern.</summary>
+    /// <param name="step">The steps since its start with their fraction, or null when it is not heard.</param>
+    public void ShowPlace(double? step)
+    {
+        double? x = step is >= 0 and { } at && at < width ? StepLeft((int)at) + ((at - (int)at) * (StepWidth + StepGap)) : null;
+        if (x == HeadX) return;
+        HeadX = x;
+        using DrawingContext dc = head.RenderOpen();
+        if (x is { } line) dc.DrawLine(StudioMaterials.PlayLine, new Point(line, 18), new Point(line, 20 + (voices.Count * RowHeight)));
+    }
+
     /// <summary>The left edge of a step (for the tests and the ruler).</summary>
     /// <param name="step">The step.</param>
     /// <returns>The x.</returns>
@@ -102,6 +144,7 @@ public sealed class ChannelRackView : FrameworkElement
         Color backColour = back is SolidColorBrush bc ? bc.Color : Color.FromRgb(0x1E, 0x1E, 0x1E);
         dc.DrawRectangle(new LinearGradientBrush(Lighter(backColour, 10), Darker(backColour, 8), 90), null, new Rect(0, 0, ActualWidth, ActualHeight));
         double dpi = VisualTreeHelper.GetDpi(this).PixelsPerDip;
+        bool metal = StudioMaterials.On;
 
         // the beat numbers over the groups
         for (int b = 0; b * perBeat < width; b++)
@@ -121,18 +164,21 @@ public sealed class ChannelRackView : FrameworkElement
             // the strip of the row: a raised panel with a light top edge and a dark bottom edge
             Rect strip = new(4, top + 1, StepsX - 12, RowHeight - 2);
             Color panelColour = panel is SolidColorBrush pc ? pc.Color : Color.FromRgb(0x2D, 0x2D, 0x30);
-            dc.DrawRoundedRectangle(Shade, null, new Rect(strip.X + 1, strip.Y + 2, strip.Width, strip.Height), 4, 4);
-            dc.DrawRoundedRectangle(new LinearGradientBrush(Lighter(panelColour, 18), Darker(panelColour, 6), 90), null, strip, 4, 4);
-            dc.DrawLine(Highlight, new Point(strip.X + 4, strip.Y + 0.5), new Point(strip.Right - 4, strip.Y + 0.5));
+            if (metal)
+            {
+                StudioMaterials.Plate(dc, strip, StudioMaterials.StripFace(null));
+            }
+            else
+            {
+                dc.DrawRoundedRectangle(Shade, null, new Rect(strip.X + 1, strip.Y + 2, strip.Width, strip.Height), 4, 4);
+                dc.DrawRoundedRectangle(new LinearGradientBrush(Lighter(panelColour, 18), Darker(panelColour, 6), 90), null, strip, 4, 4);
+                dc.DrawLine(Highlight, new Point(strip.X + 4, strip.Y + 0.5), new Point(strip.Right - 4, strip.Y + 0.5));
+            }
 
             // the mute light: green when the voice plays
             Point ledAt = new(LedX + 6, mid);
-            if (!voice.Mute) dc.DrawEllipse(new RadialGradientBrush(Color.FromArgb(0x90, 0x4C, 0xE0, 0x6A), Color.FromArgb(0, 0x4C, 0xE0, 0x6A)), null, ledAt, 10, 10);
-            dc.DrawEllipse(Shade, null, new Point(ledAt.X, ledAt.Y + 1), 6, 6);
-            Brush led = voice.Mute
-                ? new RadialGradientBrush(Color.FromRgb(0x3A, 0x44, 0x3A), Color.FromRgb(0x18, 0x1E, 0x18)) { GradientOrigin = new Point(0.35, 0.3) }
-                : new RadialGradientBrush(Color.FromRgb(0xC8, 0xFF, 0xD0), Color.FromRgb(0x2A, 0xB0, 0x48)) { GradientOrigin = new Point(0.35, 0.3) };
-            dc.DrawEllipse(led, new Pen(Brushes.Black, 1), ledAt, 5, 5);
+            if (metal) StudioMaterials.Led(dc, ledAt, 5, voice.Mute ? null : StudioMaterials.Green);
+            else DrawLed(dc, ledAt, voice.Mute);
 
             int pan = dragRow == r && dragKnob == "pan" ? dragValue : voice.Pan;
             int level = dragRow == r && dragKnob == "vol" ? dragValue : voice.Level;
@@ -143,10 +189,19 @@ public sealed class ChannelRackView : FrameworkElement
             Rect name = new(NameX, top + 4, NameWidth, RowHeight - 8);
             bool overName = hover is { Step: -2 } h && h.Row == r;
             Color nameColourBack = overName ? Color.FromRgb(0x52, 0x52, 0x5C) : Color.FromRgb(0x40, 0x40, 0x4A);
-            dc.DrawRoundedRectangle(Shade, null, new Rect(name.X + 1, name.Y + 2, name.Width, name.Height), 4, 4);
-            dc.DrawRoundedRectangle(new LinearGradientBrush(Lighter(nameColourBack, 22), Darker(nameColourBack, 14), 90), Edge, name, 4, 4);
-            dc.DrawLine(Highlight, new Point(name.X + 4, name.Y + 1.5), new Point(name.Right - 4, name.Y + 1.5));
-            Brush nameColour = Missing.Contains(voice.Name) ? warning : voice.Mute ? muted : text;
+            if (metal)
+            {
+                StudioMaterials.Key(dc, name, null);
+                if (overName) dc.DrawRoundedRectangle(null, StudioMaterials.Mark, name, 3, 3);
+            }
+            else
+            {
+                dc.DrawRoundedRectangle(Shade, null, new Rect(name.X + 1, name.Y + 2, name.Width, name.Height), 4, 4);
+                dc.DrawRoundedRectangle(new LinearGradientBrush(Lighter(nameColourBack, 22), Darker(nameColourBack, 14), 90), Edge, name, 4, 4);
+                dc.DrawLine(Highlight, new Point(name.X + 4, name.Y + 1.5), new Point(name.Right - 4, name.Y + 1.5));
+            }
+
+            Brush nameColour = Missing.Contains(voice.Name) ? warning : voice.Mute ? (metal ? StudioMaterials.DimInkBrush : muted) : text;
             FormattedText label = Label(voice.Name, 12, nameColour, dpi);
             label.MaxTextWidth = NameWidth - 12;
             label.Trimming = TextTrimming.CharacterEllipsis;
@@ -162,6 +217,15 @@ public sealed class ChannelRackView : FrameworkElement
                 bool beyond = i >= voice.Length;
                 char value = i < steps.Length ? steps[i] : '.';
                 int strength = ChannelRack.Level(value);
+                if (metal)
+                {
+                    dc.PushOpacity(beyond ? 0.35 : voice.Mute ? 0.6 : 1);
+                    StudioMaterials.Step(dc, cell, StudioMaterials.StepLight(StudioMaterials.Pink, strength), odd);
+                    if (hover is { } at && at.Row == r && at.Step == i) dc.DrawRoundedRectangle(null, StudioMaterials.Mark, cell, 3, 3);
+                    dc.Pop();
+                    continue;
+                }
+
                 Color off = odd ? Color.FromRgb(0x5A, 0x3C, 0x48) : Color.FromRgb(0x48, 0x48, 0x52);
                 Brush face;
                 Color on = Mix(off, accent, 0.35 + (0.65 * strength / 9.0));
@@ -239,7 +303,7 @@ public sealed class ChannelRackView : FrameworkElement
     protected override void OnMouseLeftButtonDown(MouseButtonEventArgs e)
     {
         base.OnMouseLeftButtonDown(e);
-        Focus();
+        MouseFocus.Take(this);
         Point at = e.GetPosition(this);
         if (HitTest(at) is not { } hit) return;
         DrumVoice voice = voices[hit.Row];
@@ -307,7 +371,7 @@ public sealed class ChannelRackView : FrameworkElement
 
         ContextMenu menu = new() { PlacementTarget = this, Placement = System.Windows.Controls.Primitives.PlacementMode.MousePoint };
         FillMenu?.Invoke(hit.Row, menu);
-        if (menu.Items.Count > 0) menu.IsOpen = true;
+        ThingMenu.Open(menu, "step-editor-row");
         e.Handled = true;
     }
 
@@ -354,6 +418,13 @@ public sealed class ChannelRackView : FrameworkElement
     }
 
     private void EndDrag()
+    {
+        bool was = Dragging;
+        TakeDrag();
+        if (was && !Dragging) DragEnded?.Invoke();
+    }
+
+    private void TakeDrag()
     {
         int row = dragRow;
         if (row < 0 || row >= voices.Count)
@@ -422,6 +493,16 @@ public sealed class ChannelRackView : FrameworkElement
         };
     }
 
+    private static void DrawLed(DrawingContext dc, Point ledAt, bool mute)
+    {
+        if (!mute) dc.DrawEllipse(new RadialGradientBrush(Color.FromArgb(0x90, 0x4C, 0xE0, 0x6A), Color.FromArgb(0, 0x4C, 0xE0, 0x6A)), null, ledAt, 10, 10);
+        dc.DrawEllipse(Shade, null, new Point(ledAt.X, ledAt.Y + 1), 6, 6);
+        Brush led = mute
+            ? new RadialGradientBrush(Color.FromRgb(0x3A, 0x44, 0x3A), Color.FromRgb(0x18, 0x1E, 0x18)) { GradientOrigin = new Point(0.35, 0.3) }
+            : new RadialGradientBrush(Color.FromRgb(0xC8, 0xFF, 0xD0), Color.FromRgb(0x2A, 0xB0, 0x48)) { GradientOrigin = new Point(0.35, 0.3) };
+        dc.DrawEllipse(led, new Pen(Brushes.Black, 1), ledAt, 5, 5);
+    }
+
     private static string PanText(int pan) => pan == 0 ? "Pan centre" : pan < 0 ? $"Pan {-pan} left" : $"Pan {pan} right";
 
     private static string LevelText(int level) => string.Create(CultureInfo.InvariantCulture, $"Level {level} dB");
@@ -429,6 +510,12 @@ public sealed class ChannelRackView : FrameworkElement
     private void Knob(DrawingContext dc, Point centre, double share, bool fromMiddle, Brush line, Color accent)
     {
         share = Math.Clamp(share, 0, 1);
+        if (StudioMaterials.On)
+        {
+            StudioMaterials.Knob(dc, centre, KnobRadius, share, fromMiddle ? 0.5 : 0, StudioMaterials.Pink, marks: false);
+            return;
+        }
+
         dc.DrawEllipse(Shade, null, new Point(centre.X + 1, centre.Y + 2), KnobRadius - 1, KnobRadius - 1);
         dc.DrawEllipse(new SolidColorBrush(Color.FromRgb(0x14, 0x14, 0x18)), null, centre, KnobRadius + 1, KnobRadius + 1);
         dc.DrawEllipse(KnobFace, Edge, centre, KnobRadius - 2, KnobRadius - 2);

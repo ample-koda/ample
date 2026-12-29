@@ -47,6 +47,25 @@ public sealed partial class TimelineView : FrameworkElement
         Family(0x68, 0x68, 0x70),
     ];
 
+    /// <summary>Gets or sets the colours of the groups of the song (AMPLE Metal).</summary>
+    internal GroupColours Groups
+    {
+        get => groupColours;
+        set
+        {
+            if (ReferenceEquals(value, groupColours)) return;
+            groupColours = value;
+            InvalidateVisual();
+        }
+    }
+
+    private GroupColours groupColours = GroupColours.None;
+
+    /// <summary>Gets or sets what gives the notes of a block as a small drawing (AMPLE Metal).</summary>
+    internal Func<string, NoteArt?>? NoteArtOf { get; set; }
+
+    private readonly ClipNotes clipNotes = new();
+
     private const double HeaderWidth = 180;
     private const double RulerHeight = 40;   // the strip of the sections (SectionHeight) and the ruler under it; the lanes start here
     private const double LaneHeight = 36;
@@ -139,7 +158,7 @@ public sealed partial class TimelineView : FrameworkElement
     /// <param name="controlBlocks">The blocks that make a control (they get a lane with their curve), or null for none.</param>
     public void Show(AmpleDocument doc, IReadOnlyList<string>? controlBlocks = null)
     {
-        lanes = [.. doc.Blocks.Where(b => b.Parts.Count > 0).Select(b => new Lane(b.Name, b.Type, [.. b.Parts], TakeStart(doc, b)))];
+        lanes = [.. doc.Blocks.Where(b => b.Parts.Count > 0).Select(b => new Lane(b.Name, b.Type, [.. b.Parts], TakeStart(doc, b), ClipPlaces.Flows(b)))];
         controls = [.. (controlBlocks ?? []).Where(c => lanes.All(l => l.Name != c))];
         slice = MasterSlice.Read(doc);
         hasMaster = MasterSlice.MasterOf(doc) is not null;
@@ -152,8 +171,16 @@ public sealed partial class TimelineView : FrameworkElement
         }
 
         if (dragging is { } d && (d.Lane >= lanes.Count || lanes[d.Lane].Name != d.Block || d.Part >= lanes[d.Lane].Parts.Count)) dragging = null;
-        if (SelectedBlock is not null && lanes.All(l => l.Name != SelectedBlock) && !controls.Contains(SelectedBlock)) Select(null, -1);
-        else if (SelectedBlock is not null && lanes.First(l => l.Name == SelectedBlock).Parts.Count <= selectedPart) selectedPart = -1;
+        if (SelectedBlock is { } block)
+        {
+            if (lanes.Find(l => l.Name == block) is { } lane)
+            {
+                if (lane.Parts.Count <= selectedPart) selectedPart = -1;
+            }
+            else if (controls.Contains(block)) selectedPart = -1;   // the lane of a control has no clips
+            else Select(null, -1);
+        }
+
         ClampScroll();
         InvalidateVisual();
     }
@@ -352,6 +379,7 @@ public sealed partial class TimelineView : FrameworkElement
     {
         FullRenders++;
         TellBars();
+        TellRows();
         DrawBand();   // the scroll, zoom or size may have changed: the play layers follow
         DrawHead();
         double w = ActualWidth, h = ActualHeight;
@@ -427,16 +455,20 @@ public sealed partial class TimelineView : FrameworkElement
                 Rect box = ClipRect(i, at, length);
                 if (box.Right < HeaderWidth || box.Left > w) continue;
                 bool chosen = lane.Name == SelectedBlock && (selectedPart < 0 || selectedPart == j);
-                dc.DrawRoundedRectangle(fill, chosen ? SelectedPen : edge, box, 4, 4);
+                bool metal = StudioMaterials.On;
+                if (metal) StudioMaterials.Clip(dc, box, Groups.OfBlock(lane.Name) ?? ((SolidColorBrush)fill).Color, chosen ? StudioMaterials.Chosen : null, false);
+                else dc.DrawRoundedRectangle(fill, chosen ? SelectedPen : edge, box, 4, 4);
                 Part part = lane.Parts[j];
-                bool waved = showWaves && clipWaves.TryGetValue(lane.Name, out WavePyramid? wave)
+                NoteArt? art = metal ? NoteArtOf?.Invoke(lane.Name) : null;
+                if (art is not null) clipNotes.Draw(dc, lane.Name, art, (at, length), box, (HeaderWidth, w), barWidth, BarX, Groups.OfBlock(lane.Name) ?? ((SolidColorBrush)fill).Color);
+                bool waved = art is null && showWaves && clipWaves.TryGetValue(lane.Name, out WavePyramid? wave)
                     && DrawClipWave(dc, lane.Name, ClipWaveSeconds(i, j), ClipWaveMap(i, j), new Rect(box.Left, box.Top + 11, box.Width, Math.Max(4, box.Height - 11)), wave, w);
                 string name = part.Name.Length > 0 ? part.Name : lane.Name;
                 if (part.Auto && length == part.Length) name += " (auto)";   // a resize writes a number instead of auto
                 double textLeft = Math.Max(box.Left, HeaderWidth) + 6;
                 double room = box.Right - 6 - textLeft;
-                double textTop = waved ? box.Top - 1 : box.Top + ((box.Height - 16) / 2);   // with a waveform the name goes to the top, the sound below it
-                if (room >= 14) dc.DrawText(Text(name, SmallFace, waved ? 10.5 : 11.5, TextBrush, dpi, room), new Point(textLeft, textTop));
+                double textTop = waved || metal ? box.Top - 1 : box.Top + ((box.Height - 16) / 2);   // with a waveform the name goes to the top, the sound below it
+                if (room >= 14) dc.DrawText(Text(name, SmallFace, waved || metal ? 10.5 : 11.5, metal ? StudioMaterials.DarkInkBrush : TextBrush, dpi, room), new Point(textLeft, textTop));
             }
         }
 
@@ -446,7 +478,8 @@ public sealed partial class TimelineView : FrameworkElement
         if (ShotFocus.Shows(this) && keyboardUsed) dc.DrawRectangle(null, SelectedPen, new Rect(1, 1, Math.Max(0, w - 2), Math.Max(0, h - 2)));   // the keyboard focus
 
         // ruler
-        dc.DrawRectangle(RulerBack, null, new Rect(0, 0, w, RulerHeight));
+        if (StudioMaterials.On) StudioMaterials.Plate(dc, new Rect(0, 0, w, RulerHeight), StudioMaterials.StripFace(null));
+        else dc.DrawRectangle(RulerBack, null, new Rect(0, 0, w, RulerHeight));
         dc.PushClip(new RectangleGeometry(new Rect(HeaderWidth, 0, areaWidth, RulerHeight)));
         foreach ((double at, double room, string text) in axis.Ruler(this, firstBar - (firstBar % label), lastBar, label))
         {
@@ -675,8 +708,7 @@ public sealed partial class TimelineView : FrameworkElement
         int lane = LaneAt(at.Y);
         if (at.X < HeaderWidth)
         {
-            Select(lane >= 0 ? lanes[lane].Name : ControlAt(at.Y), -1);   // a control lane selects its block too
-            InvalidateVisual();
+            PressHeader(at.Y);
             return;
         }
 
@@ -759,6 +791,7 @@ public sealed partial class TimelineView : FrameworkElement
                 DragMode.Start => StartDrag(d, delta),
                 _ => ArrangementKeys.Resized(d.OrigAt, d.OrigLength, delta),
             };
+            (nextAt, nextLength) = InRoom(lanes[d.Lane].Parts, d.Part, (d.OrigAt, d.OrigLength), (nextAt, nextLength), lanes[d.Lane].Flows);
             if (nextAt != d.At || nextLength != d.Length)
             {
                 dragging = d with { At = nextAt, Length = nextLength };
@@ -887,6 +920,23 @@ public sealed partial class TimelineView : FrameworkElement
         ClampScroll();
     }
 
+    // a clip stays clear of the other clips of its block
+    internal static (int At, int Length) InRoom(IReadOnlyList<Part> parts, int part, (int At, int Length) old, (int At, int Length) wish, bool flows)
+    {
+        List<(double At, double End)> others = [.. parts.Where((_, i) => i != part).Select(p => ((double)p.At, (double)p.At + p.Length))];
+        int end = old.At + old.Length;
+        if (flows && Ample.Language.ClipPlaces.InTurn(others.Append((old.At, end))))
+        {
+            (double to, double stop) = ClipRoom.Flowing(others, (old.At, end), (wish.At, wish.At + wish.Length), Math.Max(TimelineEdits.MaxBar + 1, end));
+            return ((int)to, (int)(stop - to));
+        }
+
+        if (wish.Length == old.Length) return ((int)ClipRoom.Moved(others, old.At, old.Length, wish.At, Math.Max(TimelineEdits.MaxBar + 1, end)), old.Length);
+        if (wish.At == old.At) return (old.At, (int)ClipRoom.End(others, old.At, end, wish.At + wish.Length) - old.At);
+        int start = (int)ClipRoom.Start(others, old.At, end, wish.At);
+        return (start, end - start);
+    }
+
     private static (int At, int Length) StartDrag(Drag d, int delta)
     {
         int end = d.OrigAt + d.OrigLength - 1;   // the last bar stays where it is
@@ -954,6 +1004,15 @@ public sealed partial class TimelineView : FrameworkElement
         IEnumerable<((int Lane, int Part) Item, Rect Box)> candidates = direction is NavDirection.Left or NavDirection.Right ? boxes.Where(b => b.Item.Lane == now.Lane) : boxes;
         if (KeyboardNav.Nearest(candidates.Select(b => (((int Lane, int Part)?)b.Item, b.Box)), from, direction) is { } target) ChooseClip(target);
         return true;
+    }
+
+    /// <summary>Chooses the block of the lane whose name was pressed; the lane of a control too.</summary>
+    /// <param name="y">Where it was pressed.</param>
+    internal void PressHeader(double y)
+    {
+        int lane = LaneAt(y);
+        Select(lane >= 0 ? lanes[lane].Name : ControlAt(y), -1);
+        InvalidateVisual();
     }
 
     private void ChooseClip((int Lane, int Part)? clip)
@@ -1137,10 +1196,13 @@ public sealed partial class TimelineView : FrameworkElement
         return step;
     }
 
+    private double RowsHeight => (lanes.Count + controls.Count) * LaneHeight;
+
+    private double RoomForRows => Math.Max(0, ActualHeight - RulerHeight);
+
     private void ClampScroll()
     {
-        double visible = Math.Max(0, ActualHeight - RulerHeight);
-        scrollY = Math.Clamp(scrollY, 0, Math.Max(0, ((lanes.Count + controls.Count) * LaneHeight) - visible));
+        scrollY = Math.Clamp(scrollY, 0, Math.Max(0, RowsHeight - RoomForRows));
         scrollBars = Math.Clamp(scrollBars, 0, axis.Measures(TimelineEdits.MaxBar));
         if (double.IsNaN(scrollBars)) scrollBars = 0;
         if (double.IsNaN(scrollY)) scrollY = 0;
@@ -1180,7 +1242,7 @@ public sealed partial class TimelineView : FrameworkElement
         return freezable;
     }
 
-    private sealed record Lane(string Name, string Type, List<Part> Parts, int TakeStart = 1);
+    private sealed record Lane(string Name, string Type, List<Part> Parts, int TakeStart = 1, bool Flows = false);
 
     private readonly record struct Drag(int Lane, int Part, string Block, DragMode Mode, double GrabBar, int OrigAt, int OrigLength, int At, int Length);
 }

@@ -52,7 +52,7 @@ public sealed class ShellUiTests
     {
         using StudioApp studio = StudioApp.Start();
         studio.WaitForTab("song.amplet");
-        studio.Menu("Help", "Keyboard shortcuts…");
+        studio.Menu("Options", "Keyboard shortcuts…");
         AutomationElement window = Retry.WhileNull(() => studio.FindAnywhere("Keyboard shortcuts"), Wait, Step).Result
             ?? throw new TimeoutException("the shortcut overview did not open");
         AutomationElement search = Retry.WhileNull(
@@ -80,6 +80,7 @@ public sealed class ShellUiTests
         Assert.Contains(tabs, t => t!["Path"]!.GetValue<string>() == "song.amplet");
 
         // a second tab, the active one, as if it had been open too: both come back and the notes are in front
+        documents["ReopenLast"] = true;   // a first start has it off: a new person chooses a project
         foreach (JsonNode? tab in tabs) tab!["Active"] = false;
         tabs.Add(new JsonObject { ["Path"] = "notes.md", ["Caret"] = 3, ["Active"] = true });
         tabs.Add(new JsonObject { ["Path"] = "../outside.md", ["Active"] = false });   // text from the file: never opened

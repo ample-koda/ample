@@ -36,6 +36,45 @@ public sealed class AfterBuildReliefTests
         Assert.Equal(11, LooksUntilTrue(relief, clock, 60));
     }
 
+    [Theory]
+    [InlineData(true, 61)]
+    [InlineData(false, 0)]
+    public void Someone_who_works_on_without_a_rest_gets_it_in_a_short_one_when_the_studio_is_large(bool large, int expected)
+    {
+        Clock clock = new();
+        DateTimeOffset start = clock.Now;
+        // a click every five seconds: never ten quiet seconds
+        string? Busy() => (clock.Now - start).TotalSeconds % 5 < 1 ? "input" : null;
+        AfterBuildRelief relief = new(Busy, clock, () => large);
+        relief.Ended();
+        int looks = LooksUntilTrue(relief, clock, 300);
+        if (expected == 0)
+        {
+            Assert.Equal(0, looks);
+            Assert.True(relief.Waiting);
+        }
+        else
+        {
+            Assert.InRange(looks, expected, expected + 5);
+        }
+    }
+
+    [Fact]
+    public void A_large_studio_that_plays_is_left_alone_and_builds_in_a_row_do_not_start_the_wait_again()
+    {
+        Clock clock = new();
+        string? busy = "sound";
+        AfterBuildRelief relief = new(() => busy, clock, () => true);
+        relief.Ended();
+        Assert.Equal(0, LooksUntilTrue(relief, clock, 600));
+        relief.Ended();
+        Assert.Equal("sound", relief.HeldBy);
+        Assert.True(relief.Waited >= AfterBuildRelief.Patience);
+        busy = null;
+        Assert.InRange(LooksUntilTrue(relief, clock, 60), 2, 4);
+        Assert.Equal(TimeSpan.Zero, relief.Waited);
+    }
+
     [Fact]
     public void A_sound_device_that_plays_is_seen_and_one_that_is_gone_is_not_kept()
     {

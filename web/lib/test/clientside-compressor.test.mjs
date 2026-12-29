@@ -121,7 +121,7 @@ test('compressor: a value outside the range is refused as the build does (AMP535
   await assert.rejects(() => wide({ makeup: '31 dB' }), { code: 'AMP5351' });
 });
 
-// mode nectar against kit 38 (plan/flp-import/compressor-nectar.md): 220 Hz at RMS -18 dBFS, threshold -24 dB, ratio 4, 44.1 kHz
+// mode nectar against measured numbers: 220 Hz at RMS -18 dBFS, threshold -24 dB, ratio 4, 44.1 kHz
 const NECTAR_RATE = 44100;
 const nectarTone = (frames, loud, quietDb = -18) => {
   const at = (db) => Math.round(10 ** (db / 20) * Math.SQRT2 * 32768);

@@ -13,6 +13,7 @@ internal sealed class Scan
     private readonly long from;
     private readonly IssueList issues;
     private readonly Dictionary<long, long> visited = [];
+    private readonly Dictionary<int, bool> reached = [];
     private readonly List<long> passes = [];
     private readonly List<int> ticks = [];
     private Engine engine;
@@ -297,8 +298,20 @@ internal sealed class Scan
         return false;
     }
 
-    /// <summary>Whether a channel, an instrument, the sum or a slot before it leads to a slot.</summary>
+    /// <summary>Whether a channel, an instrument, the sum or a slot before it leads to a slot. Each slot is worked out once: a file can have more ways through its
+    /// slots than anyone can walk (issue 3272).</summary>
     private bool IsReached(int slot)
+    {
+        if (!reached.TryGetValue(slot, out bool known))
+        {
+            known = LeadsTo(slot);
+            reached[slot] = known;
+        }
+
+        return known;
+    }
+
+    private bool LeadsTo(int slot)
     {
         foreach (TrackerPlugin plugin in score.Module.Plugins)
         {

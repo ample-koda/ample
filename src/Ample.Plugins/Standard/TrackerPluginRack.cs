@@ -92,7 +92,11 @@ internal sealed class TrackerPluginHosting(
             {
                 if (match.Why.Length > 0) continue;   // it was said before this call: the block stops, or the slot is silent
                 byte[]? state = StateOf(request.ProjectRoot, request.Module, match);
-                PluginSetup setup = new(request.SampleRate, TrackerPluginSlots.Quantum, clock.FirstTempo, 0UL, new Dictionary<string, double>(StringComparer.Ordinal), state);
+                PluginSetup setup = new(request.SampleRate, TrackerPluginSlots.Quantum, clock.FirstTempo, 0UL, new Dictionary<string, double>(StringComparer.Ordinal), state)
+                {
+                    Live = request.Live,
+                    Offline = !request.Live && match.Plugin!.Foreign?.Format == "clap",   // a tracker is ample 4 only
+                };
                 try
                 {
                     slots.Add(match, start(match.Plugin!, setup, token), state);
@@ -499,7 +503,7 @@ internal sealed class TrackerPluginSlots(TrackerPluginRequest request, TrackerPl
     }
 
     // the value a controller has before anybody moves it (the General MIDI and RP-015 defaults)
-    private static int ControllerAtRest(int number) => number switch
+    internal static int ControllerAtRest(int number) => number switch
     {
         7 => 100,
         8 or 10 or (>= 70 and <= 79) => 64,
@@ -592,7 +596,7 @@ internal sealed class TrackerPluginSlots(TrackerPluginRequest request, TrackerPl
     }
 
     private void Remember(Slot s) => PluginToolprints.Write(request.ProjectRoot, s.Match.Key, new StoredToolprint(
-        s.Plugin.Id, "tracker", s.Plugin.Version, "machine-exact", PluginRender.Toolprint(s.Plugin), s.Plugin.Name,
+        s.Plugin.Id, "tracker", s.Plugin.Version, "unverified", PluginRender.Toolprint(s.Plugin), s.Plugin.Name,
         s.Plugin.Foreign?.VersionText is { Length: > 0 } text ? text : s.Plugin.Version));
 
     private sealed class Slot(TrackerPluginMatch match, InstalledPlugin plugin, IPluginEffectBlocks blocks, byte[]? state)

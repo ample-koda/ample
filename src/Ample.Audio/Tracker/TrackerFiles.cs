@@ -235,7 +235,7 @@ public static class TrackerFiles
             return Refused("AMP5810", $"\"{path}\" cannot be read as a module" + (first is null ? "." : $": {first.Message} ({first.Code})"), read.Issues, files: [file]);
         }
 
-        return Finished(reader, module, TrackerFormats.Sniff(bytes), null, null, null, read.Issues, [file], [], samples, limits, token);
+        return Finished(reader, module, TrackerFormats.Sniff(bytes), null, null, null, read.Issues, [file], null, samples, limits, token);
     }
 
     private static TrackerLoadResult Text(
@@ -268,23 +268,30 @@ public static class TrackerFiles
             return Refused("AMP5810", $"{name} cannot be read{where}: {error?.Message ?? "it has no music"}" + (error is null ? string.Empty : $" ({error.Code})"), parse.Issues, fill, files);
         }
 
-        return Finished(reader, module, null, text, parse, fill, parse.Issues, files, source.Missing, samples, limits, token);
+        return Finished(reader, module, null, text, parse, fill, parse.Issues, files, source, samples, limits, token);
     }
 
     // the samples a module names outside itself, taken from the folder a person chose by their safe file name and never by the path in the module
     private static TrackerLoadResult Finished(
         TrackerFileReader reader, TrackerModule module, TrackerSniff? sniff, string? text, TrackerParse? parse, TrackerFillResult? fill,
-        IReadOnlyList<TrackerIssue> issues, List<TrackerFile> files, List<TrackerMissingSample> missing, string samples, TrackerLimits limits, CancellationToken token)
+        IReadOnlyList<TrackerIssue> issues, List<TrackerFile> files, Samples? named, string samples, TrackerLimits limits, CancellationToken token)
     {
+        List<TrackerMissingSample> missing = named?.Missing ?? [];
         Samples outside = new(reader, samples, limits, token);
+        // a file that many samples name is read and decoded once, and all samples together stay under the limit of the module
+        Dictionary<string, TrackerSampleBytes?> read = [];
+        TrackerOutsideSamples sounds = new(module, limits);
         List<string> identity = [module.ContentHash];
         foreach (TrackerExternalSample sample in TrackerDependencies.Samples(module))
         {
-            if (outside.In(samples, sample.SafeName) is { } bytes)
+            token.ThrowIfCancellationRequested();
+            if (!read.TryGetValue(sample.SafeName, out TrackerSampleBytes? known)) read[sample.SafeName] = known = outside.In(samples, sample.SafeName);
+            if (known is { } bytes)
             {
                 try
                 {
-                    module = TrackerDependencies.WithSample(module, sample.Sample, bytes);
+                    read[sample.SafeName] = bytes with { Wav = default };   // the sound is known from here on
+                    sounds.Put(sample.Sample, sample.SafeName, bytes);
                     identity.Add(FormattableString.Invariant($"{sample.Sample}={bytes.Sha256}"));
                     continue;
                 }
@@ -300,6 +307,7 @@ public static class TrackerFiles
             identity.Add(FormattableString.Invariant($"{sample.Sample}=-"));
         }
 
+        module = sounds.Module;
         foreach (TrackerMissingSample gone in missing.Where(m => m.Sample == 0)) identity.Add("-" + gone.Name);
         // a text names its samples by their path: the number of the sample is what an editor needs to put a file in its place
         for (int i = 0; i < missing.Count; i++)
@@ -314,6 +322,7 @@ public static class TrackerFiles
             module, sniff, text, parse, fill, issues, [.. files.DistinctBy(f => f.Path)], identity.Count == 1 ? identity[0] : string.Join('+', identity), missing)
         {
             Sent = reader.Scope.Length == 0,
+            Passed = [.. (named?.Passed ?? []).Union(outside.Passed)],
         };
         return new TrackerLoadResult(loaded, null, null, issues, fill, loaded.Files);
     }
@@ -321,9 +330,16 @@ public static class TrackerFiles
     /// <summary>The sample files of one load: where they are, their bytes as the core wants them, and what is missing.</summary>
     private sealed class Samples(TrackerFileReader reader, string folder, TrackerLimits limits, CancellationToken token)
     {
+        private const long MostKept = 64L << 20;
+        private readonly Dictionary<string, TrackerSampleBytes> kept = [];
+        private long keptBytes;
+
         public List<TrackerFile> Files { get; } = [];
 
         public List<TrackerMissingSample> Missing { get; } = [];
+
+        /// <summary>The places that were looked at where nothing could be read.</summary>
+        public HashSet<string> Passed { get; } = new(StringComparer.Ordinal);
 
         /// <summary>A sample by the path a text writes.</summary>
         public TrackerSampleBytes? Take(string path, bool silentWhenMissing)
@@ -343,7 +359,25 @@ public static class TrackerFiles
         /// <summary>A sample by its file name in a folder.</summary>
         public TrackerSampleBytes? In(string place, string name) => TrackerPaths.Beside(place, name) is { } at ? Bytes(at, name) : null;
 
+        // a text can name one file thousands of times: the last files are kept, up to a size
         private TrackerSampleBytes? Bytes(string at, string name)
+        {
+            if (kept.TryGetValue(at, out TrackerSampleBytes? known)) return known;
+            TrackerSampleBytes? found = Read(at, name);
+            long size = found?.Wav.Length ?? 0;
+            if (found is null || size > MostKept) return found;
+            if (keptBytes + size > MostKept)
+            {
+                kept.Clear();
+                keptBytes = 0;
+            }
+
+            kept[at] = found;
+            keptBytes += size;
+            return found;
+        }
+
+        private TrackerSampleBytes? Read(string at, string name)
         {
             (byte[] Bytes, TrackerFile File)? read;
             token.ThrowIfCancellationRequested();
@@ -353,11 +387,17 @@ public static class TrackerFiles
             }
             catch (AmpleException ex)
             {
+                Passed.Add(at);
                 Missing.Add(new TrackerMissingSample(0, name, folder, ex.Message));   // a path that is refused, or a file over the limit
                 return null;
             }
 
-            if (read is not { } found) return null;
+            if (read is not { } found)
+            {
+                Passed.Add(at);
+                return null;
+            }
+
             if (!Files.Any(f => f.Path == found.File.Path)) Files.Add(found.File);
             if (AudioFile.IsWav(found.Bytes) || !IsFlac(found.Bytes)) return new TrackerSampleBytes(found.Bytes, found.File.Sha256);
             try

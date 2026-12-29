@@ -82,21 +82,21 @@ public sealed class LiveTwinImportsTests
         using Stream data = rig.Bank.OpenData(take.Data.First(d => d.Role is "mix" or "audio" or "out").DataId);
         using MemoryStream ms = new();
         data.CopyTo(ms);
-        return (doc.Blocks.Single(b => b.Name == "inst"), doc, ms.ToArray(), rig.ProjectRoot, rig);
+        return (AmpleVersions.ForBuild(doc).Blocks.Single(b => b.Name == "inst"), doc, ms.ToArray(), rig.ProjectRoot, rig);
     }
 
-    private static IStreamingInstrument TwinOf(AmpleDocument doc, BlockNode node, string root)
+    private static IStreamingInstrument TwinOf(AmpleDocument doc, BlockNode node, string root, int bars = Bars)
     {
         StreamTiming timing = new(1, P.Bar, P.Rate, P.Rate, 4, AmpleVersions.Of(doc), false, AmpleVersions.Of(doc) >= 3);
-        return StreamingInstruments.Create(node, EngineRig.Spec.Templates[node.Type], null, timing, Bars, BuildEngine.SongSeed(doc, node), root)
+        return StreamingInstruments.Create(node, EngineRig.Spec.Templates[node.Type], null, timing, bars, BuildEngine.SongSeed(doc, node), root)
             ?? throw new InvalidOperationException(node.Type + ": no twin");
     }
 
     // the twin against the take, every frame of the block, pulled in odd sizes: floats for a float take, else the 16-bit samples
-    private static void SameAsTake(IStreamingInstrument twin, byte[] take, bool expectFloat, string what)
+    private static void SameAsTake(IStreamingInstrument twin, byte[] take, bool expectFloat, string what, int bars = Bars)
     {
         Assert.Equal(expectFloat, FloatTake.Is(take));
-        int frames = Bars * P.Bar;
+        int frames = bars * P.Bar;
         float[]? gotFloat = null;
         int[]? gotInt = null;
         if (expectFloat)
@@ -176,6 +176,25 @@ public sealed class LiveTwinImportsTests
             await File.WriteAllBytesAsync(Path.Combine(r, "samples", "a.wav"), Wav(bits, channels, rate, 3));
         });
         using (rig) SameAsTake(TwinOf(doc, node, root), take, floatTake, what);
+    }
+
+    // three clips over eight bars, the first on bar 3: a file that is longer than a clip, with and without beginning again, looped, and in float
+    [Theory]
+    [InlineData("", 3, 24, true)]
+    [InlineData("  placements restart\n", 3, 24, true)]
+    [InlineData("  placements restart\n", 3, 16, false)]
+    [InlineData("  placements restart\n  loop on\n  crossfade 0.05\n", 3, 16, false)]
+    [InlineData("  placements restart\n  offset 0.3\n", 2, 16, false)]
+    [Trait("Speed", "Slow")]
+    public async Task Import_audio_twin_with_several_clips_plays_the_take(string lines, int ample, int bits, bool floatTake)
+    {
+        string block = $"import-audio inst at 3 for 2, 6 for 1, 8 for 3 {{\n  file samples/a.wav\n{lines}}}\n";
+        (BlockNode node, AmpleDocument doc, byte[] take, string root, EngineRig rig) = await BuildAsync(ample, block, async r =>
+        {
+            Directory.CreateDirectory(Path.Combine(r, "samples"));
+            await File.WriteAllBytesAsync(Path.Combine(r, "samples", "a.wav"), Wav(bits, 2, 44100, 5));
+        });
+        using (rig) SameAsTake(TwinOf(doc, node, root, 8), take, floatTake, "several clips " + lines, 8);
     }
 
     [Fact]

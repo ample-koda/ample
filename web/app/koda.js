@@ -127,8 +127,10 @@ setLiveHooks({
   async show(text) {
     if (live.start === null) live.start = S.undo.length;
     live.applying = true;
-    try { await applyText(text); live.did = true; } finally { live.applying = false; }
+    let shown = null;
+    try { shown = await applyText(text); live.did ||= shown !== null; } finally { live.applying = false; }
     live.known = activeText();
+    return shown !== null;
   },
   paused() { toast(tx('bare.paused')); },
   end() {
@@ -861,11 +863,11 @@ function showResultNow(kind, subject, result) {
       if (result.proposed && off.size) {
         // some changes are switched off: only the others are put in the song (all off: nothing happens)
         const text = chosen();
+        if (text === base()) { finish(); result.discard?.(); openNote({ label: tx('notyet.label'), text: tx('draft.none') }, () => closeBubble()); return; }
+        let done, why = '';
+        try { done = await result.applyPartial?.(text); } catch (error) { done = false; why = error?.message || String(error); }
+        if (done === false) { unlock(); toast(why || tx('kept.failed.text'), 'error'); return; }   // the draft stays, with the reason
         finish();
-        if (text === base()) { result.discard?.(); openNote({ label: tx('notyet.label'), text: tx('draft.none') }, () => closeBubble()); return; }
-        let done;
-        try { done = await result.applyPartial?.(text); } catch { done = false; }
-        if (done === false) { openNote({ kind: 'error', label: tx('kept.failed.label'), text: tx('kept.failed.text'), emotion: 'sad' }, () => closeBubble()); return; }
         keptBubble(subject, result.taskId);
         return;
       }

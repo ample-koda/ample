@@ -68,6 +68,7 @@ internal static class PulseIcons
     {
         Button button = new() { Template = Bare(), Background = Brushes.Transparent, Cursor = System.Windows.Input.Cursors.Hand, VerticalAlignment = VerticalAlignment.Center };
         Popup popup = new() { PlacementTarget = button, Placement = PlacementMode.Top, StaysOpen = false, AllowsTransparency = true };
+        MenuToggle.Of(popup);
         button.Click += (_, _) =>
         {
             if (button.ToolTip is ToolTip tip) tip.IsOpen = false;

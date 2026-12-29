@@ -295,7 +295,11 @@ public sealed class TakeVoice : IAudioVoice, MidiLive.ISongVoice
             // the boundary passed. When the old take loops and the boundary lies inside its loop (a swap at the loop return), it comes round again: a new take that is ready on it waits for that
             long loopStart = current.LoopStart, loopEnd = current.LoopEnd;
             bool looping = loopEnd > loopStart;
-            if (looping && swapAt >= loopStart && swapAt < loopEnd && next.ReadyNow() && next.NextFrame() == swapAt) return current.ReadAdd(own, n);
+            if (looping && swapAt >= loopStart && swapAt < loopEnd && next.ReadyNow() && next.NextFrame() == swapAt)
+            {
+                // up to the end of the loop and no further: a read over it lands behind the boundary, and the new take would wait for ever
+                return current.ReadAdd(own, at < loopEnd ? (int)Math.Min(n, loopEnd - at) : n);
+            }
 
             // otherwise the new take cannot come in on it (it was not ready, or the old take does not come round to it): a new boundary a little later; before this a take that was ready
             // on the boundary frame waited for a frame that never came again. When the old take wraps before that point, the boundary is the loop start, which the old take reaches next.

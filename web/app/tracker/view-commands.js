@@ -146,7 +146,7 @@ export class TrackerCommands {
     const { controller, around } = this.view, { document, grid, module } = controller;
     if (!module) return;
     const { scheme, ownKeys } = trackerSettings(), row = (id) => KEY_ROWS.find((r) => r.id === id);
-    const item = (id) => { const key = keysOf(row(id), scheme, ownKeys).split(' ')[0]; return { label: `${row(id).title}${key ? `  (${key})` : ''}`, fn: () => this.do(id) }; };
+    const item = (id) => { const key = keysOf(row(id), scheme, ownKeys).split(' ')[0]; return { label: row(id).title, hint: key || undefined, fn: () => this.do(id) }; };
     const pattern = () => {
       if (!document?.isText) return [];
       const s = rangeOf(grid), touched = fillsTouching(document.text, grid.pattern, [s.row1, s.row2], [s.channel1, s.channel2]);
@@ -155,15 +155,15 @@ export class TrackerCommands {
           fn: () => controller.bake(touched) }] : []),
         ...(controller.editable && hasFill(document.text) ? [{ label: 'Bake every fill line', fn: () => controller.bake(null) }] : []),
         ...(controller.editable ? [
-          { label: 'Take from another module...', title: 'Patterns and instruments of another file, with new numbers', fn: () => this.takeFrom() },
-          { label: 'Paste the notes of a clip...', title: 'Notes as a midi-clip writes them, from the cursor on', fn: () => this.pasteNotes() },
-          ...(around.there ? [{ label: 'Notes of a block of the song...', title: 'The notes that a clip or an instrument of the song plays', fn: () => around.notes() }] : []),
+          { label: 'Take from another module…', title: 'Patterns and instruments of another file, with new numbers', fn: () => this.takeFrom() },
+          { label: 'Paste the notes of a clip…', title: 'Notes as a midi-clip writes them, from the cursor on', fn: () => this.pasteNotes() },
+          ...(around.there ? [{ label: 'Notes of a block of the song…', title: 'The notes that a clip or an instrument of the song plays', fn: () => around.notes() }] : []),
         ] : []),
       ];
     };
     this.view.menu(x, y, [
       ...['cut', 'copy', 'paste', 'paste-mix', 'paste-overflow', 'paste-insert'].map(item),
-      { label: 'Copy for OpenMPT', fn: () => this.#toClipboard(copyForOpenMpt(controller.grid, controller.module)) },
+      { label: 'Copy for another tracker', fn: () => this.#toClipboard(copyForOpenMpt(controller.grid, controller.module)) },
       item('find'), item('effect-help'), '-',
       ...SUBMENUS.map((name) => ({ label: name, children: [...this.items(name), ...(name === 'Pattern' ? pattern() : [])] })),
       ...this.#koda(),

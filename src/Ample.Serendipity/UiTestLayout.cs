@@ -12,6 +12,9 @@ internal static class UiTestLayout
 {
     internal const string Variable = "AMPLE_STUDIO_UITEST_LAYOUT";
 
+    /// <summary>The theme a UI test asks for (only together with <see cref="Variable"/>), or null: its settings file stays away, so a first start stays one.</summary>
+    internal static string? Theme => Environment.GetEnvironmentVariable(Variable) == "1" && Environment.GetEnvironmentVariable("AMPLE_STUDIO_UITEST_THEME") is { Length: > 0 } name ? name : null;
+
     /// <summary>The test hook of a slow first start: the UI thread is held this many milliseconds right after the window is shown (a cold start on a slow PC).</summary>
     internal const string HoldVariable = "AMPLE_STUDIO_UITEST_HOLD_MS";
 

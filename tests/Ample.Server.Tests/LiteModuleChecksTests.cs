@@ -93,6 +93,22 @@ public sealed class LiteModuleChecksTests : IDisposable
         Assert.Equal(0, turns.Waiting);
     }
 
+    [Fact]
+    public async Task A_share_whose_modules_take_too_long_is_refused_and_gives_its_turn_back()
+    {
+        LiteChecks turns = Turns();
+        LiteFile[] files = [Song, Module("a.it")];
+        IResult late = await Share("a", files, turns, CancellationToken.None, LiteLimits.Default with { ShareCheckSeconds = 0 });
+        Assert.Equal(413, StatusOf(late));
+        Assert.Contains("AMPL950", JsonSerializer.Serialize(((IValueHttpResult)late).Value), StringComparison.Ordinal);
+        Assert.Empty(Directory.GetFiles(Path.Combine(folder, "a", "manifests")));
+        Assert.Equal(200, StatusOf(await Share("b", files, turns, CancellationToken.None)));
+
+        using CancellationTokenSource soon = LiteSharesApi.Within(0.05, CancellationToken.None);
+        Assert.True(soon.Token.WaitHandle.WaitOne(Patience));
+        Assert.True(LiteLimits.Default.ShareCheckSeconds is > 0 and <= 30);
+    }
+
     [Theory]
     [InlineData(TrackerFormat.It, true)]
     [InlineData(TrackerFormat.It, false)]
@@ -196,7 +212,7 @@ public sealed class LiteModuleChecksTests : IDisposable
     private static LiteChecks Turns() => new(LiteLimits.Default with { ConcurrentChecks = 1, CheckWaitSeconds = (int)Patience.TotalSeconds }, mayWait: 1);
 
     // the share route with the request of one visitor; each has a store of its own
-    private Task<IResult> Share(string visitor, LiteFile[] files, LiteChecks turns, CancellationToken aborted)
+    private Task<IResult> Share(string visitor, LiteFile[] files, LiteChecks turns, CancellationToken aborted, LiteLimits? limits = null)
     {
         string manifest = JsonSerializer.Serialize(new
         {
@@ -214,7 +230,7 @@ public sealed class LiteModuleChecksTests : IDisposable
         context.Request.ContentType = "multipart/form-data; boundary=x";
         context.Request.Form = new FormCollection(new Dictionary<string, Microsoft.Extensions.Primitives.StringValues> { ["manifest"] = manifest }, parts);
         LiteShares store = new(Path.Combine(folder, visitor), new ShareLimits(1L << 30, 1L << 30, 1L << 30));
-        return LiteSharesApi.ShareAsync(context, store, new LiteBlobs(null, 1L << 26, TimeSpan.FromMinutes(5)), LiteLimits.Default with { SharesPerMinute = 100 }, governor, turns);
+        return LiteSharesApi.ShareAsync(context, store, new LiteBlobs(null, 1L << 26, TimeSpan.FromMinutes(5)), (limits ?? LiteLimits.Default) with { SharesPerMinute = 100 }, governor, turns);
     }
 
     private static int StatusOf(IResult result) => ((IStatusCodeHttpResult)result).StatusCode ?? 200;

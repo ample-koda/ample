@@ -1,6 +1,7 @@
 // The graph the canvas draws, derived from the server's document view. Pure functions, no DOM.
 // @ample:groups @ample:ports-links
 
+import { MOST_INPUTS } from '../lib/mix-channels.mjs';
 import { autoLayout } from './geometry.js';
 import { tieGroups } from '../lib/midi-events.js';
 import { hasVoiceOptions } from '../lib/drum-grid.mjs';
@@ -58,6 +59,7 @@ export function flatGraph(doc, templates) {
       hasSections: Array.isArray(b.sections) && b.sections.length > 0,   // a synth 2.0: the browser preview of the 1.x synth is not its sound
       hasVoiceOptions: hasVoiceOptions(b.type, b.sections),   // new-note, sustain-loop, tuning and the like: the block reads as ample 4
       ampleVersion: b.ampleVersion ?? null,   // a block written in a module or component file: that file's ample version
+      openBars: b.openBars ?? null,   // OpenLength: the bars of a clip or a drum song without a length, when that is more than 8
       saturationModel: b.saturationModel ?? null,   // a distortion's saturation model (DistortionVersions.ModelOf): the 2 -> 3 step leaves it as it is
       flags: b.flags,
       disabledBy: disabled.get(b.name) || null,
@@ -254,7 +256,7 @@ export function pruneGroups(groups, flat) {
   return out;
 }
 
-/** The inputs a block shows: all of them, except a mixer, which shows as many lanes as its `inputs` says (2 to 16), and never fewer than the highest one in use. */
+/** The inputs a block shows: all of them, except a mixer, which shows as many lanes as its `inputs` says (2 to 512), and never fewer than the highest one in use. The template lists 16; the lanes above are made here, as WideTemplates does in C#. */
 export function visibleInputs(block, template) {
   if (block.type !== 'mixer' && block.type !== 'bus') {
     const steered = (template.controlInputs || []).filter((q) => regionReveal.control || (block.froms || []).some((f) => f.input === q.name) || (block.controlRefs || []).some((c) => c.parameter === q.name));
@@ -262,5 +264,7 @@ export function visibleInputs(block, template) {
   }
   const used = Math.max(0, ...(block.froms || []).map((f) => Number(/^in(\d+)$/.exec(f.input)?.[1]) || 0));
   const asked = Number((block.parameters || []).find((p) => p.name === 'inputs')?.value) || 4;
-  return template.inputs.slice(0, Math.max(2, Math.min(16, Math.max(asked, used))));
+  const lanes = Math.max(2, Math.min(MOST_INPUTS, Math.max(asked, used)));
+  const more = Array.from({ length: Math.max(0, lanes - template.inputs.length) }, (_, i) => ({ ...template.inputs.at(-1), name: `in${template.inputs.length + i + 1}` }));
+  return [...template.inputs.slice(0, lanes), ...more];
 }

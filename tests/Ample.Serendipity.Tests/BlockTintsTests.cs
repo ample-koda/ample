@@ -6,8 +6,12 @@ public sealed class BlockTintsTests
     [Fact]
     public void The_names_are_the_ones_of_the_web_and_the_language()
     {
-        Assert.Equal(["red", "orange", "yellow", "green", "teal", "blue", "purple", "pink"], BlockTints.All.Select(t => t.Name));
-        foreach (string name in BlockTints.All.Select(t => t.Name)) Assert.Contains(name, Ample.Language.Parser.TintNames);
+        Assert.Equal(Ample.Language.Parser.TintNames, BlockTints.All.Select(t => t.Name));
+        Assert.Equal(24, BlockTints.All.Select(t => t.Colour).Distinct().Count());
+        Assert.Equal("Light coral", BlockTints.LabelOf("lightcoral"));
+        Assert.Equal(System.Windows.Media.Color.FromRgb(0x66, 0x33, 0x99), BlockTints.ColourOf("rebeccapurple"));   // a name of HTML that WPF does not know
+        foreach ((string name, System.Windows.Media.Color colour) in BlockTints.All.Skip(8).Where(t => t.Name != "rebeccapurple"))
+            Assert.Equal((System.Windows.Media.Color)System.Windows.Media.ColorConverter.ConvertFromString(name), colour);
         Assert.Equal(System.Windows.Media.Color.FromRgb(0x4C, 0x9B, 0xFF), BlockTints.ColourOf("blue"));
     }
 
@@ -15,6 +19,8 @@ public sealed class BlockTintsTests
     [InlineData("blue", "blue")]
     [InlineData("\"teal\"", "teal")]
     [InlineData("  red ", "red")]
+    [InlineData("royalblue", "royalblue")]
+    [InlineData("royal blue", "")]
     [InlineData("magenta", "")]
     [InlineData(null, "")]
     public void A_written_value_gives_its_name(string? value, string name)

@@ -27,6 +27,12 @@ internal sealed partial class SegmentPlanner
     public long FloatDiskBytes { get; init; } = 4L << 30;
 
     /// <summary>
+    /// Gets whether an instrument that plays live in a quick start gives the floats of its float take. Off, it gives 16-bit steps, cut at full scale, as the exact
+    /// side of the planner does; a session that plays its instruments from their takes needs neither.
+    /// </summary>
+    public bool FloatInstruments { get; init; }
+
+    /// <summary>
     /// Gets the function that gives the exact float segment of a block for a <see cref="SegmentInput"/> (null for a 16-bit song). A segment the float store does not
     /// hold (a 16-bit one from an earlier session or an older AMPLE) is a miss: it is made again as floats here, never widened from its 16-bit steps.
     /// </summary>
@@ -47,6 +53,8 @@ internal sealed partial class SegmentPlanner
     private bool UsesFloat(PlanContext ctx, BlockNode block, bool keyed)
     {
         if (!BlockFloat(block) || InstrumentLike(block)) return false;
+        if (PlayOf(ctx, block) is not null) return true;
+        if (IsPluginBlock(block.Type) && PlaysTake(block.Name)) return false;   // asking its live form would start the plugin
         if (block.Type is "mixer" or "bus" or "crossfade" or "send" or "join" or "vocoder" or "reverse") return true;
         if (InputGuarded(block) && !TakeIsFloat(Input(block).Block, 0)) return false;   // ample 3: Build makes a 16-bit take from a 16-bit input
         return floatCapable.GetOrAdd((block.Name, keyed), _ =>
@@ -66,7 +74,7 @@ internal sealed partial class SegmentPlanner
         if (FloatMixes is not null && FloatMixes.ContainsKey(name)) return true;
         BlockNode block = Block(name);
         if (depth > 64 || !TakePrecision.Makes(block.Type, block.Sections.Count > 0, BlockModeOf(block))) return false;
-        return !InputGuarded(block) || TakeIsFloat(Input(block).Block, depth + 1);
+        return !InputGuarded(block) || TakeIsFloat(InputOf(block).Block, depth + 1);
     }
 
     /// <summary>Frames [a, b) of the block's take as floats per channel (two): the float segments of a float block, else the 16-bit range widened exactly.</summary>
@@ -84,6 +92,8 @@ internal sealed partial class SegmentPlanner
     {
         BlockNode block = Block(name);
         if (FloatMixes is not null && FloatMixes.TryGetValue(name, out float[][]? take)) return SliceFloat(take, a, b);   // a float take as Build wrote it
+        // a quick start: an instrument that plays live is not cut at full scale either, as its float take is not
+        if (FloatInstruments && ctx.Adaptive is { } playing && b > a && InstrumentLike(block) && BlockFloat(block)) return AdaptiveFloat(ctx, playing, name, a, b);
         if (b <= a || !UsesFloat(ctx, block, KeyOf(block) is not null)) return WidenSteps(Range(ctx, name, a, b));
         if (a < 0 || b > Length(name))
         {
@@ -127,6 +137,8 @@ internal sealed partial class SegmentPlanner
     {
         ctx.Check();
         BlockNode block = Block(name);
+        if (PlayOf(ctx, block) is { } play) return PluginRange(ctx, block, play, a, b);
+        if (InstrumentLike(block)) return InstrumentFloat(ctx, block, a, b);
         return block.Type switch
         {
             "mixer" or "bus" => MixFloat(ctx, block, a, b),
@@ -138,6 +150,15 @@ internal sealed partial class SegmentPlanner
             "convolution" => ConvolutionFloat(ctx, block, a, b, Input(block)),
             _ => EffectFloat(ctx, name, a, b),
         };
+    }
+
+    // an instrument of a quick start as floats; outside its take is silence
+    private float[][] InstrumentFloat(PlanContext ctx, BlockNode block, long a, long b)
+    {
+        if (shared.PlaysPluginsLive(block.Name)) NoteApproximate(ctx);
+        float[][] y = [new float[b - a], new float[b - a]];
+        Jump(ctx, block, a, b, y);
+        return y;
     }
 
     private float[][] FloatCached(PlanContext ctx, string name, long a, long b)

@@ -64,20 +64,21 @@ test('playlist lines: an effect moves along its chain, and one undo takes it bac
   await open(page);
   await label(page, 'beat').locator('xpath=..').locator('.pl-fold').click();
   await page.locator('#b-playlist .pl-sub[data-block="beat-level"] .pl-label').click({ button: 'right' });
-  await chooseMenu(page, /^Move up/);
+  await chooseMenu(page, 'Earlier');
   await expect.poll(() => text(page)).toMatch(/volume beat-level \{[^}]*from beat\.audio -> audio/);
   expect(await text(page)).toMatch(/from beat-level\.audio -> audio\n/);
   await undone(page);
   await page.locator('#b-playlist .pl-sub[data-block="beat-eq"] .pl-label').click({ button: 'right' });
-  await chooseMenu(page, /^Move up/);
-  await expect(page.locator('#toast').filter({ hasText: 'It is already first.' })).toBeVisible();
+  const earlier = page.locator('#menu .menu-ibtn[aria-label="Earlier"]');
+  await expect(earlier).toHaveAttribute('aria-disabled', 'true');   // grey, with its reason
+  await expect(earlier).toHaveAttribute('title', /It is already first/);
   expect(await text(page)).toBe(SONG);
 });
 
 test('playlist lines: a new effect and a new line are the chosen block', async ({ page }) => {
   await open(page);
   await label(page, 'hats').click({ button: 'right' });
-  await chooseMenu(page, /^Add an effect at the end/);
+  await chooseMenu(page, 'Add effect');
   await chooseMenu(page, /^Reverb$/);
   await expect.poll(() => text(page)).toMatch(/reverb hatbus-reverb \{/);
   expect((await state(page)).sel).toEqual(['hatbus-reverb']);
@@ -155,16 +156,16 @@ test('playlist lines: a clip goes to another line as a copy, and a copy of its b
 test('playlist lines: a line gets a send and another bus, and is removed with its cable', async ({ page }) => {
   await open(page);
   await label(page, 'hats').click({ button: 'right' });
-  await chooseMenu(page, 'Add a send to...', 'beatbus');
+  await chooseMenu(page, 'Routing', 'Add a send to', 'beatbus');
   await expect.poll(() => text(page)).toContain('from hatbus.audio -> audio2\n}\n\ndrums hats');
   expect(await text(page)).toMatch(/bus mix \{[^}]*from hatbus\.audio -> audio2/);
   await undone(page);
   await label(page, 'hats').click({ button: 'right' });
-  await chooseMenu(page, 'Route to another bus', 'beatbus');
+  await chooseMenu(page, 'Routing', 'Route into', 'beatbus');
   await expect.poll(() => text(page)).not.toMatch(/bus mix \{[^}]*from hatbus/);
   await undone(page);
   await label(page, 'hats').click({ button: 'right' });
-  await chooseMenu(page, 'Remove the line...');
+  await chooseMenu(page, 'Delete…');
   await dialog(page, 'Remove');
   await expect.poll(() => text(page)).toBe(SONG.replace(/drums hats [^]*?bus hatbus \{[^}]*\}\n\n/, '\n\n').replace('  from hatbus.audio -> audio2\n', ''));   // an empty line between blocks stays
   await undone(page);

@@ -8,7 +8,7 @@ using Ample.Serendipity.Playback;
 namespace Ample.Serendipity;
 
 /// <summary>
-/// The Visualiser window (Play > Visualiser, Ctrl+Shift+Y). It follows whatever Serendipity plays and reads what is already there: the level envelopes of the stems that the mixer
+/// The Visualiser window (View > Windows > Visualiser, Ctrl+Shift+Y). It follows whatever Serendipity plays and reads what is already there: the level envelopes of the stems that the mixer
 /// lane meters use (<see cref="LaneLevels"/>), the play position of the song player (or of Fuse and Pulse), the live peaks of the Fuse and Pulse blocks, the recent output of the one audio
 /// output for the spectrum, and the sections of the song text. Nothing is rendered a second time.
 /// </summary>

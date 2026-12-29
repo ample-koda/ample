@@ -122,7 +122,7 @@ public partial class MainWindow
     private async Task CloseProjectAsync()
     {
         if (session is not { } closing) return;
-        if (!await SettleEditsAsync([.. OpenDocuments()]) || !ReferenceEquals(session, closing)) return;
+        if (!await SettleEditsAsync([.. OpenDocuments()]) || !await SettleFilesAsync() || !ReferenceEquals(session, closing)) return;
         if (!AskAboutUnsaved(out bool save)) return;
         if (save && !await SaveAllAsync()) return;
         if (!ReferenceEquals(session, closing)) return;
@@ -152,6 +152,7 @@ public partial class MainWindow
         DisconnectServer();
         if (AssistantView.Backend is IAsyncDisposable old) _ = old.DisposeAsync().AsTask();
         if (KodaHelper.Backend is IAsyncDisposable oldKoda) _ = oldKoda.DisposeAsync().AsTask();
+        AssistantView.Conversations = null;
         AssistantView.Backend = null;
         KodaHelper.Backend = null;
         AssistantView.ProjectRoot = null;
@@ -204,6 +205,7 @@ internal static class SampleCheckIcon
             popup.IsOpen = false;
             checkNow();
         });
+        MenuToggle.Of(popup);
         button.Tag = popup;
         button.Click += (_, _) =>
         {

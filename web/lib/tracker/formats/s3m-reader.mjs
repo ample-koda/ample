@@ -8,7 +8,6 @@ import { sampleCodingRead, sampleCodingReadAdpcm } from './sample-coding.mjs';
 import { SampleFit } from './sample-fit.mjs';
 import { CodePage, textCodecStop } from './text-codec.mjs';
 import { WriterMark } from './writer-mark.mjs';
-import { oplPatch } from '../foundations/opl-patch.mjs';
 import { TrackerEffect, TrackerNote, VolumeCommand, emptyCell, trackerCell } from '../model/cell.mjs';
 import { TrackerFormat, TrackerPlaceK, trackerPlace } from '../model/enums.mjs';
 import { hashingOfSamples } from '../model/hashing.mjs';
@@ -122,7 +121,7 @@ export function s3mReaderRead(r) {
   d.orders.push(...orders);
   d.extras.push(...extras);
   oldOpenMptUpgrade(r, d);
-  return d.build();
+  return d.buildWithin(r);
 }
 
 // The profile with the behaviours of the program that wrote the file: others than Scream Tracker do not have all its faults.
@@ -288,7 +287,7 @@ export function s3mReaderSample(r, number, at, page) {
   }
 
   if (type === 2) {
-    return ({ ...named, encoding: SampleEncoding.Opl, opl: oplPatch([...b.take(at + 0x10, 12)]) });
+    return ({ ...named, encoding: SampleEncoding.Opl, opl: r.opl(number, at + 0x10) });
   }
   if (type !== 1) return named;
   let flags = b.u8(at + 0x1F), channels = (flags & 2) !== 0 ? 2 : 1;

@@ -4,7 +4,7 @@ import { panGains } from './mix-laws.mjs';
 import { serverDb } from './server-int.mjs';
 import { faderGain } from './volume-auto.mjs';
 import { floatAll } from './float-all.mjs';
-import { channelCurves, channelList, channelOwn, isChannelCurve, sendLevel, wholeCurve } from './mix-channels.mjs';
+import { LISTED_INPUTS, channelCurves, channelList, channelOwn, isChannelCurve, sendLevel, wholeCurve } from './mix-channels.mjs';
 import { barBeats } from './meter.mjs';
 import { exp10 } from './engine-math.mjs';   // EngineMath of the build in every song version (no math word)
 const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
@@ -38,7 +38,7 @@ export function balanceGains(pan) {
 export function audibleLanes(params, lanes) {
   const on = (list, k) => String(list[k] ?? 'off').toLowerCase() === 'on';
   const mutes = words(params.mutes, 'off'), solos = words(params.solos, 'off');
-  const anySolo = Array.from({ length: 16 }, (_, k) => on(solos, k)).some(Boolean);
+  const anySolo = Array.from({ length: Math.max(LISTED_INPUTS, lanes) }, (_, k) => on(solos, k)).some(Boolean);   // as many as the mixer has: 16, or more
   return Array.from({ length: lanes }, (_, k) => !on(mutes, k) && (!anySolo || on(solos, k)));
 }
 

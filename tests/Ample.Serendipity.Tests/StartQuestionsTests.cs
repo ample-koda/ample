@@ -53,6 +53,27 @@ public sealed class StartQuestionsTests
     public void With_the_main_window_on_the_screen_a_dialog_leaves_the_button_to_it(string dialog) => Assert.False(Shown(() => Make(dialog), mainIsSeen: true).Button);
 
     [Fact]
+    public void A_question_that_comes_when_the_start_window_is_gone_has_a_button_and_the_middle_of_the_screen_though_the_main_window_is_seen()
+    {
+        (bool button, double left, double width) = (false, 0, 0);
+        WpfThread.Run(() =>
+        {
+            Window dialog = Make("choice");
+            dialog.ContentRendered += (_, _) =>
+            {
+                StartQuestions.BringToFront(dialog);
+                (button, left, width) = (dialog.ShowInTaskbar, dialog.Left, dialog.ActualWidth);
+                Assert.False(dialog.Topmost);   // only for the moment of the bringing
+                dialog.Close();
+            };
+            using (StartQuestions.Watch(() => true)) dialog.ShowDialog();
+        });
+        Assert.True(button);
+        Rect area = SystemParameters.WorkArea;
+        Assert.InRange(left + (width / 2), area.Left + (area.Width / 2) - 2, area.Left + (area.Width / 2) + 2);
+    }
+
+    [Fact]
     public void A_window_that_waits_for_nothing_gets_no_button() => WpfThread.Run(() =>
     {
         Window tool = new() { ShowInTaskbar = false, ShowActivated = false, Width = 200, Height = 100 };

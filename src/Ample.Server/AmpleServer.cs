@@ -48,6 +48,9 @@ public sealed class RunningServer : IAsyncDisposable
     /// <summary>Gets whether this server was written to the optional per-user instance registry.</summary>
     public bool IsRegistered => registry is not null;
 
+    /// <summary>Gets the open project (for tests).</summary>
+    internal ProjectSession Session => session;
+
     /// <summary>Gets a task that ends when the server has stopped.</summary>
     public Task Completion => completion.Task;
 
@@ -250,6 +253,19 @@ public static class AmpleServer
 
                     context.Response.Headers["Cache-Control"] = "no-store";
                     context.Response.Headers["X-Content-Type-Options"] = "nosniff";
+                    if (NeedsToken(context.Request.Path) && context.Request.Headers["X-Ample-Token"].FirstOrDefault() is { Length: > 0 } sent && !publicPing)
+                    {
+                        string given = sent;
+                        context.Response.OnStarting(() =>
+                        {
+                            // only an answer to a token that was accepted carries the key of that token
+                            if (context.Response.StatusCode >= 400) return Task.CompletedTask;
+                            string cookie = StreamCookie.Header(given, context.Connection.LocalPort, StreamCookie.IsSecure(context));
+                            context.Response.Headers.Append("Set-Cookie", cookie);
+                            return Task.CompletedTask;
+                        });
+                    }
+
                     await next().ConfigureAwait(false);
                 }
                 catch (AmpleException ex)
@@ -336,7 +352,8 @@ public static class AmpleServer
             app.Lifetime.ApplicationStopped.Register(liteGovernor.Dispose);
             Lite.LiteChecks liteTurns = new(liteLimits);
             Lite.LiteApi.Map(app, session.Spec, options.LibraryHome ?? Ample.Storage.Library.Library.DefaultHome(), liteLimits, liteGovernor,
-                options.LiteOnly, options.AmpleRoot, options.LiteOnly || Environment.GetEnvironmentVariable("AMPLE_LITE_ISOLATE") == "1", liteTurns);
+                options.LiteOnly, options.AmpleRoot, options.LiteOnly || Environment.GetEnvironmentVariable("AMPLE_LITE_ISOLATE") == "1", liteTurns,
+                options.LiteBuildsInProcess);
             // the language help of Lite does not know the plugin blocks (ACE-Step, voice cloning, ...): not in completion; a build still refuses them with AMPL911
             Lite.LiteLanguage.Map(app, session.Spec.WithoutTemplates(Lite.LitePolicy.IsForbidden), liteLimits, liteGovernor, liteTurns);
             await app.StartAsync(cancellationToken).ConfigureAwait(false);
@@ -384,20 +401,21 @@ public static class AmpleServer
         if ((path.StartsWithSegments("/lib/tracker", StringComparison.Ordinal) || path.StartsWithSegments("/lib/tracker-host", StringComparison.Ordinal)
             || path.StartsWithSegments("/app/tracker", StringComparison.Ordinal)) && (value.EndsWith(".mjs", StringComparison.Ordinal) || value.EndsWith(".js", StringComparison.Ordinal))) return true;
         return value is "/remix" or "/lsp/remix" or "/styles/tokens.css" or "/app/api.js" or "/app/lsp.js" or "/app/editor-touch-menu.js" or
-          "/lib/notes-model.mjs" or "/lib/meter.mjs" or "/lib/song-clock.mjs" or "/lib/song-timeline.mjs" or
+          "/lib/notes-model.mjs" or "/lib/meter.mjs" or "/lib/song-clock.mjs" or "/lib/render-clock.mjs" or "/lib/song-timeline.mjs" or
           "/lib/file-refs.mjs" or "/lib/log-view.mjs" or "/vendor/codemirror-ample.js" or
           "/lib/listen-session.mjs" or "/lib/listen-cancel.mjs" or "/lib/listen-loop.mjs" or "/lib/listen-segments.mjs" or "/lib/listen-highlight.mjs"
-          or "/lib/clip-bars.mjs" or "/lib/bar-ticks.mjs" or "/lib/song-places.mjs" or "/lib/listen-remix.mjs"
+          or "/lib/sound-words.mjs" or "/lib/delay-time.mjs" or "/lib/clip-bars.mjs" or "/lib/bar-ticks.mjs" or "/lib/song-places.mjs" or "/lib/listen-remix.mjs"
           or "/lib/listen-users.mjs" or "/lib/speech-timing.mjs" or "/lib/auto-points.mjs" or "/lib/note-curves.mjs" or "/lib/chord-voicings.mjs" or "/lib/drum-grid.mjs"
           or "/app/value-details.js" or "/lib/tip-place.mjs" or "/lib/quick-fixes.mjs" or "/lib/preview-tone.mjs"
           or "/app/note-view.js" or "/lib/note-view-model.mjs" or "/lib/note-lines.mjs" or "/lib/line-actions.mjs"
           or "/lib/drum-kit-names.mjs" or "/lib/drum-kits-table.mjs" or "/lib/take-precision.mjs"
           or "/styles/tracker.css" or "/app/tracker-sound.js" or "/app/song-helpers.js"
-          or "/lib/automation-shapes.mjs" or "/lib/block-header.mjs" or "/lib/deterministic-math.mjs" or "/lib/doc-comments.mjs" or "/lib/fixed-math.mjs"
+          or "/lib/automation-shapes.mjs" or "/lib/block-header.mjs" or "/lib/deterministic-math.mjs" or "/lib/doc-comments.mjs" or "/lib/fixed-math.mjs" or "/lib/helper-bars.mjs"
           or "/lib/live-pan-auto.mjs" or "/lib/note-catalog.mjs" or "/lib/note-frames.mjs" or "/lib/note-lang.mjs" or "/lib/note-pipeline.mjs"
           or "/lib/note-random.mjs" or "/lib/note-typed.mjs" or "/lib/observation-config.mjs" or "/lib/sha256.mjs" or "/lib/swing.mjs"
           or "/lib/unit-values.mjs"
           or "/lib/drum-line-actions.mjs" or "/lib/drum-pattern-block.mjs" or "/lib/zip.mjs"
+          or "/lib/menu-shell.mjs" or "/lib/thing-menu.mjs" or "/lib/menu-plan.gen.mjs" or "/lib/plain-hints.mjs" or "/lib/touch-gestures.mjs" or "/styles/menu.css"
           or "/lib/stepseq-model.js" or "/lib/pattern-model.mjs" or "/lib/workflow.mjs" or "/app/workflow.js"
             || path.StartsWithSegments("/remix", StringComparison.Ordinal) || path.StartsWithSegments("/api/remix", StringComparison.Ordinal);
     }
@@ -440,6 +458,15 @@ public static class AmpleServer
         // the page names its cookie after its own port and token: behind a proxy the port differs and a signed-in session has its own token, so any of the page's cookies may carry a valid one
         if (context.Request.Method == "GET" && context.Request.Headers["X-Ample-Token"].Count == 0)
         {
+            // the page keeps only a key that opens the event stream and the language server socket, not the token (security finding 254): the browser
+            // sends cookies of 127.0.0.1 to every port on it
+            bool KeyOk(KeyValuePair<string, string> c) =>
+                c.Key.StartsWith(StreamCookie.Prefix, StringComparison.Ordinal) && (StreamCookie.Matches(c.Value, token) || (auth?.IsSessionStreamKey(c.Value) ?? false));
+            if (StreamCookie.ServesPath(context.Request.Path) && context.Request.Cookies.Any(KeyOk))
+            {
+                return true;
+            }
+
             foreach (KeyValuePair<string, string> cookie in context.Request.Cookies)
             {
                 if (cookie.Key.StartsWith("ample-token-", StringComparison.Ordinal) && Matches(cookie.Value))

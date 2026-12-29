@@ -5,6 +5,24 @@ namespace Ample.Server.Tests;
 /// <summary>The build worker of Remix runs what a visitor uploaded; it does not get the secrets of the server in its environment.</summary>
 public sealed class LiteWorkerEnvironmentTests
 {
+    /// <summary>On Linux the program has no extension, so ".Cli" was cut off its name and no worker was found (issue 3331).</summary>
+    [Theory]
+    [InlineData("/opt/ample-remix/current/Ample.Cli", true)]
+    [InlineData("/opt/ample-remix/current/Ample.Cli.exe", true)]
+    [InlineData("/opt/ample-remix/current/Ample", false)]
+    [InlineData("/opt/ample-remix/current/Ample.Cli.dll", false)]
+    [InlineData("/usr/bin/dotnet", false)]
+    [InlineData("/opt/Ample.Cli/testhost", false)]
+    public void The_program_of_the_server_is_a_worker_by_its_whole_name(string program, bool worker) => Assert.Equal(worker, LiteIsolation.IsWorker(program));
+
+    /// <summary>The runtime cleans up hard only near its own limit: with both at one number, a build that could still give memory back was stopped (2026-12-27).</summary>
+    [Fact]
+    public void A_worker_cleans_up_well_before_the_memory_at_which_it_is_stopped()
+    {
+        long stop = LiteLimits.Public.MaxBuildMemoryMegabytes * 1024L * 1024, heap = LiteIsolation.HeapBytes(LiteLimits.Public);
+        Assert.InRange(heap, stop / 2, stop * 9 / 10);
+    }
+
     [Fact]
     public void Secrets_are_taken_out_and_the_rest_stays()
     {

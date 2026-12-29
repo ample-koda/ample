@@ -265,7 +265,11 @@ export function showLlamaAvatar(block, scheme = null) {
   const end = () => { if (!drag) return; const moved = drag.moved; drag = null; host.classList.remove('drag'); if (moved) { write(block, { ...read(block), open: true, x: parseFloat(host.style.left), y: parseFloat(host.style.top) }); lastTap = 0; } };
   host.addEventListener('pointerup', end);
   host.addEventListener('pointercancel', end);
-  host.addEventListener('contextmenu', (event) => { event.preventDefault(); event.stopPropagation(); showMenu(event.clientX, event.clientY, [{ head: `Llama of ${block}` }, { label: 'Resize…', fn: () => startLlamaResize(block) }, { label: 'Put away', fn: () => hideLlamaAvatar(block) }]); });
+  host.addEventListener('contextmenu', (event) => { event.preventDefault(); event.stopPropagation(); showMenu(event.clientX, event.clientY, [
+    { head: `Llama of ${block}` },
+    { label: 'Resize…', fn: () => startLlamaResize(block) },
+    { label: 'Put away', fn: () => hideLlamaAvatar(block) },
+  ], { plan: 'plain' }); });
   document.dispatchEvent(new CustomEvent('ample:llama-avatar', { detail: { block, open: true } }));
   wake();
 }

@@ -3,6 +3,7 @@ using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
+using System.Windows.Input;
 using System.Windows.Shapes;
 using System.Windows.Threading;
 using Ample.Engine.Tracker;
@@ -141,14 +142,14 @@ public sealed partial class TrackerView
     private WrapPanel Transport()
     {
         WrapPanel bar = new() { Margin = new Thickness(8, 6, 8, 2) };
-        bar.Children.Add(Tool("▶ Song", "Play song", "Plays the song from its start", () => Start(PlaySongAsync())));
-        bar.Children.Add(Tool("▶ Pattern", "Play pattern", "Plays this pattern again and again (Shift+F6)", () => Start(PlayPatternAsync())));
-        bar.Children.Add(Tool("▶ Here", "Play from here", "Plays the song from the cursor (F7)", () => Start(PlayHereAsync())));
-        bar.Children.Add(Tool("■ Stop", "Stop", "Stops the sound (F8)", Stop));
+        bar.Children.Add(ThenPattern(Tool("▶ Song", "Play song", "Plays the song from its start", () => Start(PlaySongAsync()))));
+        bar.Children.Add(ThenPattern(Tool("▶ Pattern", "Play pattern", "Plays this pattern again and again (Shift+F6)", () => Start(PlayPatternAsync()))));
+        bar.Children.Add(ThenPattern(Tool("▶ Here", "Play from here", "Plays the song from the cursor (F7)", () => Start(PlayHereAsync()))));
+        bar.Children.Add(ThenPattern(Tool("■ Stop", "Stop", "Stops the sound (F8)", Stop)));
         recordButton = Toggle("● Record", "Record", "While it is on, the keys write in the pattern (Ctrl+Space)", on => Controller.Set(g => g with { Record = on }));
         followButton = Toggle("Follow", "Follow", "The pattern goes along with the row that sounds", on => Controller.Set(g => g with { Follow = on }));
-        bar.Children.Add(recordButton);
-        bar.Children.Add(followButton);
+        bar.Children.Add(ThenPattern(recordButton));
+        bar.Children.Add(ThenPattern(followButton));
         octave = Small(bar, new TrackerField("octave", "Octave", "int", 0, 9, "4"), text => Controller.Set(g => g with { Octave = int.Parse(text, CultureInfo.InvariantCulture) }));
         step = Small(bar, new TrackerField("step", "Step", "int", 0, 64, "1"), text => Controller.Set(g => g with { EditStep = int.Parse(text, CultureInfo.InvariantCulture) }));
         instrument = Small(bar, new TrackerField("ins", "Instrument", "int", 0, 3999, "1"), text => Controller.Set(g => g with { Instrument = int.Parse(text, CultureInfo.InvariantCulture) }));
@@ -165,6 +166,15 @@ public sealed partial class TrackerView
         if (Host.ShowSource is { } source) bar.Children.Add(Tool("Text", "Show the text", "Shows the text of the row under the cursor", () => source(LineOfCursor())));
         bar.Children.Add(Tool("Export…", "Export", "Saves the module for another tracker, or its sound as WAV, FLAC or MP3, whole or in parts", Export));
         return bar;
+    }
+
+    // After a click with the mouse the note keys go to the pattern again; whoever walks the bar with the keyboard stays where they are.
+    private T ThenPattern<T>(T button)
+        where T : ButtonBase
+    {
+        // the button has clicked by then, and marks the event as handled
+        button.AddHandler(MouseLeftButtonUpEvent, new MouseButtonEventHandler((_, _) => Grid.Focus()), handledEventsToo: true);
+        return button;
     }
 
     /// <summary>Asks what to export, and where.</summary>

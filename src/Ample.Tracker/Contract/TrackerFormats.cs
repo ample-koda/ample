@@ -36,7 +36,7 @@ public sealed record TrackerReadResult(TrackerModule? Module, IReadOnlyList<Trac
 /// <summary>One kind of thing an export loses: what, how often, where first, and whether it can be heard.</summary>
 public sealed record TrackerLoss(string Code, string What, int Count, TrackerPlace First, bool ChangesSound);
 
-/// <summary>What an export would do. PlanId names the losses a person has seen; Write asks for it.</summary>
+/// <summary>What an export would do. PlanId names what a person has seen: the song and its sequence, the format and the losses. Write asks for it.</summary>
 public sealed record TrackerWritePlan(
     TrackerFormat Target,
     string Flavour,

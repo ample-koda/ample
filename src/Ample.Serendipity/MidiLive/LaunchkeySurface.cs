@@ -54,6 +54,7 @@ public sealed class LaunchkeySurface
     private readonly (int Left, long At)[] notches = new (int, long)[2];
     private (LaunchkeyButton Button, long Since, long At, int Steps)? going;   // the button that goes through the sounds
     private bool saidInShift;
+    private RollScale? sentScale;
     private (double Beats, long At)? seeked;
     private (int Bpm, long At)? tempo;
 
@@ -120,6 +121,7 @@ public sealed class LaunchkeySurface
         if (!clips) SetPadMode(LaunchkeyProtocol.PadModeDrum);
         knobMode = LaunchkeyProtocol.KnobModePlugin;
         saidInShift = false;
+        sentScale = null;
         SetShift(false);
         going = null;
         held.Clear();
@@ -135,6 +137,17 @@ public sealed class LaunchkeySurface
         if (StillText) send(LaunchkeyProtocol.Show(mini, LaunchkeyProtocol.ScreenStill));
         send(LaunchkeyProtocol.AskPadMode());   // the first answer says that the device listens
         send(LaunchkeyProtocol.AskKnobMode());
+        TellScale();
+    }
+
+    // The scale button and the chords of the device follow the song. Only a change goes out: what the person chooses on the device stays until then, and the scale is never turned on here
+    private void TellScale()
+    {
+        if (studio.Scale is not { } scale || scale == sentScale) return;
+        sentScale = scale;
+        if (LaunchkeyProtocol.ScaleNumber(scale.Id) is not { } number) return;
+        send(LaunchkeyProtocol.ScaleRoot(scale.Root));
+        send(LaunchkeyProtocol.ScaleType(number));
     }
 
     private void ForgetPads()
@@ -261,7 +274,8 @@ public sealed class LaunchkeySurface
     {
         if (e.Kind == LaunchkeyEventKind.Pad && !clips) e = e with { Kind = LaunchkeyEventKind.Drum };   // no clip to start: a hit is never dead
         bool answers = (e.Kind == LaunchkeyEventKind.PadMode && Confirms(e.Value)) || (e.Kind == LaunchkeyEventKind.KnobMode && e.Value == knobMode);
-        if (!answers && (e.Value != 0 || e.Kind == LaunchkeyEventKind.Knob)) Screens?.Touch();   // an answer says what the device has: nobody touched it
+        bool strikes = e.Kind == LaunchkeyEventKind.Drum;   // it says so itself, below
+        if (!answers && !strikes && (e.Value != 0 || e.Kind == LaunchkeyEventKind.Knob)) Screens?.Touch();   // an answer says what the device has: nobody touched it
         switch (e.Kind)
         {
             case LaunchkeyEventKind.Drum:
@@ -336,6 +350,7 @@ public sealed class LaunchkeySurface
             send(LaunchkeyProtocol.AskPadMode());
         }
 
+        TellScale();
         GoOn();
         RefreshOne();
         Refresh();
@@ -347,8 +362,10 @@ public sealed class LaunchkeySurface
     private void SayChosen(string? name, bool again = false)
     {
         saidInShift = shift;
+        LaunchkeyChosen? chosen = name is null || Screens is not { On: true } ? null : studio.Chosen;
         name ??= "No instruments";
-        Screens?.Choice("Instrument", name, again);
+        string place = chosen is null ? string.Empty : string.Create(CultureInfo.InvariantCulture, $"{chosen.List} {chosen.Place} / {chosen.Count}");
+        Screens?.Choice("Instrument", chosen?.Name ?? name, again, chosen?.From ?? string.Empty, place);
         if (display == DisplayMode.Text) Lines("Instrument", name, string.Empty);
     }
 

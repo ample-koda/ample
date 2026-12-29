@@ -5,6 +5,7 @@ import { profilesOf } from '../model/profiles.mjs';
 import { Mixer } from './mixer.mjs';
 import { TrackerTicks } from './options.mjs';
 import { Score } from './score.mjs';
+import { OuterClock } from './outer-clock.mjs';
 
 // Which options can be played, and their canonical text.
 export const OptionRules = {
@@ -34,6 +35,8 @@ export function optionRulesCheck(module, o) {
   optionRulesNeed(o.ticks === undefined || o.ticks === TrackerTicks.Exact || o.ticks === TrackerTicks.OpenMpt, `Ticks ${o.ticks} is no choice.`);
   optionRulesNeed(optionRulesIsFactor(o.tempoFactor), 'TempoFactor is outside 1/4 to 4.');
   optionRulesNeed(optionRulesIsFactor(o.pitchFactor), 'PitchFactor is outside 1/4 to 4.');
+  optionRulesNeed(OuterClock.isPossible(o.tempoMap),
+    'TempoMap has fewer than two points, does not begin at 0 or before it, does not rise or has a stretch that is too long.');
   for (const lane of o.laneOfChannel) {
     optionRulesNeed(lane >= 0 && lane <= Mixer.lanes, `LaneOfChannel ${lane} is outside 0 to ${Mixer.lanes}.`);
   }
@@ -77,6 +80,7 @@ export function optionRulesText(o) {
   // only when it is chosen: every song from before the choice keeps its text
   if ((o.ticks ?? TrackerTicks.Exact) !== TrackerTicks.Exact) parts.push(`ticks ${o.ticks}`);
   parts.push(notes.length === 0 ? 'notes none' : `notes ${hashingOfText(notes.join('\n'))}`);
+  if (o.tempoMap?.length > 0) parts.push(`map ${hashingOfText(o.tempoMap.map((p) => `${p.steady} ${p.frame}`).join('\n'))}${o.tempoMapMovesPitch ? ' pitch' : ''}`);
   return parts.join('; ');
 }
 

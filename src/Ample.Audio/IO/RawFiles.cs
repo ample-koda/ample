@@ -3,13 +3,18 @@ namespace Ample.Audio.IO;
 /// <summary>
 /// Plain file writes for the few places that are not project state: the marker file inside a catalog folder the user chose to
 /// make writable, and the provenance file of an import (which already runs inside a journaled command). Everything that
-/// changes a project goes through the command bus instead.
+/// changes a project goes through the command bus instead. A link in the place of the file is replaced, never written through (finding 221).
 /// </summary>
 internal static class RawFiles
 {
-    public static void WriteText(string path, string text) => File.WriteAllText(path, text);
+    public static void WriteText(string path, string text) => AtomicFile.ReplaceText(path, text);
 
-    public static Task WriteTextAsync(string path, string text, CancellationToken cancellationToken) => File.WriteAllTextAsync(path, text, cancellationToken);
+    public static Task WriteTextAsync(string path, string text, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        AtomicFile.ReplaceText(path, text);
+        return Task.CompletedTask;
+    }
 
     /// <summary>
     /// Copies <paramref name="source"/> to <paramref name="path"/>, which must not exist: into a new temporary file under a name nobody can know, then a move that

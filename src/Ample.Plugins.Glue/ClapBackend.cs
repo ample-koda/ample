@@ -3,7 +3,11 @@ using System.Runtime.InteropServices;
 
 namespace Ample.Plugins.Glue;
 
-/// <summary>Hosts a CLAP plugin (MIT licensed interface): entry, factory, plugin, params, state, audio ports, latency, tail and a floating window.</summary>
+/// <summary>
+/// Hosts a CLAP plugin (MIT licensed interface): entry, factory, plugin, params, state, audio ports, latency, tail and a floating window. Two threads call it: the one
+/// that renders asks for blocks and for events (<see cref="Process"/>, <see cref="Flush"/>), the one of the window only serves the window (<see cref="Idle"/>). CLAP
+/// does not allow a flush beside a block, so that is never the work of the window.
+/// </summary>
 internal sealed unsafe class ClapBackend : IBackend
 {
     [StructLayout(LayoutKind.Sequential)]
@@ -125,11 +129,8 @@ internal sealed unsafe class ClapBackend : IBackend
     // one plugin per glue process: the callbacks the plugin makes find their way back through these
     private static ClapBackend? active;
     private static System.IO.MemoryStream? stateStream;
-    private static byte[] eventBuffer = new byte[EventBytes * 4096];
-    private static int eventCount;
-    private static readonly List<(uint Id, double Value)> Edits = [];
+    private static readonly EventRoom EventsNow = new(EventBytes);   // only the thread that renders touches it
 
-    private readonly nint library;
     private readonly nint entry;
     private readonly nint plugin;
     private readonly nint host;
@@ -137,8 +138,10 @@ internal sealed unsafe class ClapBackend : IBackend
     private readonly nint hostParams;
     private readonly nint hostState;
     private readonly List<nint> strings = [];
+    private readonly nint extParams, extState, extGui, extLatency, extTail;
+    private readonly WaitingValues edits = new();   // what the plugin told of its window and the host did not hear yet; under its own lock
     private readonly Dictionary<string, (uint Id, nint Cookie)> keys = [];
-    private readonly List<(string Key, double Value)> pending = [];
+    private readonly WaitingValues pending = new();
     private readonly byte[] stateBuffer = [];
     private nint inputChannels, outputChannels, inBuffers, outBuffers;
     private int maxFrames, outCount, inCount;
@@ -150,13 +153,17 @@ internal sealed unsafe class ClapBackend : IBackend
     private Transport transport;
     private bool hasTransport;
     private Action? closedCallback;
-    private Action<string, double, string>? editedCallback;
+    private Action<string, double?, string>? editedCallback;
 
     private ClapBackend(string path, int index)
+        : this(Native.Export(Native.Load(path), "clap_entry"), path, index)
+    {
+    }
+
+    private ClapBackend(nint entry, string path, int index)
     {
         active = this;
-        library = Native.Load(path);
-        entry = Native.Export(library, "clap_entry");
+        this.entry = entry;
         if (entry == 0) throw new InvalidOperationException("It is not a CLAP plugin (no clap_entry).");
         int at = (12 + nint.Size - 1) / nint.Size * nint.Size / nint.Size;
         nint* e = (nint*)entry;
@@ -202,31 +209,61 @@ internal sealed unsafe class ClapBackend : IBackend
         ((nint*)hostState)[0] = (nint)(delegate* unmanaged[Cdecl]<nint, void>)&StateDirty;
         *(Host*)host = new Host
         {
-            Major = 1, Minor = 2, Revision = 0, HostData = 0, Name = Alloc("AMPLE"), Vendor = Alloc("AMPLE"), Url = Alloc(string.Empty), Version = Alloc("1"),
+            Major = 1,
+            Minor = 2,
+            Revision = 0,
+            HostData = 0,
+            Name = Alloc("AMPLE"),
+            Vendor = Alloc("AMPLE"),
+            Url = Alloc(string.Empty),
+            Version = Alloc("1"),
             GetExtension = (nint)(delegate* unmanaged[Cdecl]<nint, nint, nint>)&GetHostExtension,
-            RequestRestart = (nint)(delegate* unmanaged[Cdecl]<nint, void>)&Nothing,
+            RequestRestart = (nint)(delegate* unmanaged[Cdecl]<nint, void>)&WantRestart,
             RequestProcess = (nint)(delegate* unmanaged[Cdecl]<nint, void>)&Nothing,
             RequestCallback = (nint)(delegate* unmanaged[Cdecl]<nint, void>)&Nothing,
         };
         plugin = ((delegate* unmanaged[Cdecl]<nint, nint, nint, nint>)f[2])(factory, host, dp[0]);
         if (plugin == 0) throw new InvalidOperationException("The plugin could not be made.");
         if (((delegate* unmanaged[Cdecl]<nint, byte>)P(2))(plugin) == 0) throw new InvalidOperationException("The plugin did not initialise.");
+        extParams = Extension("clap.params");
+        extState = Extension("clap.state");
+        extGui = Extension("clap.gui");
+        extLatency = Extension("clap.latency");
+        extTail = Extension("clap.tail");
         ReadParams();
         ReadBuses();
-        Info.HasWindow = Extension("clap.gui") != 0;
-        Info.HasState = Extension("clap.state") != 0;
+        Info.HasWindow = extGui != 0;
+        Info.HasState = extState != 0;
     }
 
     public ScanInfo Info { get; } = new();
 
     public float[][] Aux { get; private set; } = [];
 
-    public int Latency => Extension("clap.latency") is var l and not 0 ? (int)((delegate* unmanaged[Cdecl]<nint, uint>)((nint*)l)[0])(plugin) : 0;
+    public bool HasOwnEdits => true;
 
-    public int Tail => Extension("clap.tail") is var t and not 0 ? (int)Math.Min(int.MaxValue, ((delegate* unmanaged[Cdecl]<nint, uint>)((nint*)t)[0])(plugin)) : 0;
+    public bool Offline { get; set; }
+
+    // clap_plugin_render: has_hard_realtime_requirement, set; both on the main thread. A plugin that must run in real time (it drives a device) is left alone
+    private void TellRender()
+    {
+        const int OfflineMode = 1;
+        nint render = Offline ? Extension("clap.render") : 0;
+        if (render == 0) return;
+        nint* r = (nint*)render;
+        if (r[0] != 0 && ((delegate* unmanaged[Cdecl]<nint, byte>)r[0])(plugin) != 0) return;
+        if (r[1] != 0) ((delegate* unmanaged[Cdecl]<nint, int, byte>)r[1])(plugin, OfflineMode);
+    }
+
+    public int Latency => extLatency != 0 ? (int)((delegate* unmanaged[Cdecl]<nint, uint>)((nint*)extLatency)[0])(plugin) : 0;
+
+    public int Tail => extTail != 0 ? (int)Math.Min(int.MaxValue, ((delegate* unmanaged[Cdecl]<nint, uint>)((nint*)extTail)[0])(plugin)) : 0;
 
     /// <summary>Opens a file and makes the plugin at an index of it.</summary>
     public static IBackend Open(string path, int index) => new ClapBackend(path, index);
+
+    /// <summary>Makes the plugin of an entry that is in memory already: the tests bring a plugin of their own (<c>FakeClapPlugin</c>).</summary>
+    internal static ClapBackend OpenEntry(nint entry) => new(entry, "test.clap", 0);
 
     /// <summary>Lists what a file holds.</summary>
     public static List<ScanInfo> ScanFile(string path)
@@ -258,12 +295,14 @@ internal sealed unsafe class ClapBackend : IBackend
     {
         this.maxFrames = maxFrames;
         rate = sampleRate;
+        TellRender();
         if (((delegate* unmanaged[Cdecl]<nint, double, uint, uint, byte>)P(4))(plugin, sampleRate, 1, (uint)maxFrames) == 0)
         {
             throw new InvalidOperationException("The plugin did not activate.");
         }
 
         activated = true;
+        wantsRestart = false;
 
         inBuffers = Marshal.AllocHGlobal(Math.Max(1, inCount) * sizeof(AudioBuffer));
         outBuffers = Marshal.AllocHGlobal(Math.Max(1, outCount) * sizeof(AudioBuffer));
@@ -281,12 +320,51 @@ internal sealed unsafe class ClapBackend : IBackend
             ((AudioBuffer*)outBuffers)[i] = new AudioBuffer { Data32 = outputChannels + (i * 8 * nint.Size), Channels = (uint)outWidth[i] };
         }
 
-        if (((delegate* unmanaged[Cdecl]<nint, byte>)P(6))(plugin) == 0) throw new InvalidOperationException("The plugin did not start processing.");
         Aux = [.. Enumerable.Range(0, Math.Max(0, outCount - 1)).Select(_ => new float[maxFrames * 2])];
+    }
+
+    // CLAP: start_processing and stop_processing belong to the thread that renders, activate and deactivate to the main thread
+    public void StartRendering()
+    {
+        if (!activated || started) return;
+        if (((delegate* unmanaged[Cdecl]<nint, byte>)P(6))(plugin) == 0) throw new InvalidOperationException("The plugin did not start processing.");
         started = true;
     }
 
-    public void SetParam(string key, double value) => pending.Add((key, value));
+    public void StopRendering()
+    {
+        if (!started) return;
+        started = false;
+        ((delegate* unmanaged[Cdecl]<nint, void>)P(7))(plugin);
+    }
+
+    private volatile bool wantsRestart;
+
+    public bool WantsRestart => wantsRestart;
+
+    public void Restart()
+    {
+        wantsRestart = false;
+        ((delegate* unmanaged[Cdecl]<nint, void>)P(5))(plugin);
+        activated = ((delegate* unmanaged[Cdecl]<nint, double, uint, uint, byte>)P(4))(plugin, rate, 1, (uint)maxFrames) != 0;
+        if (!activated) throw new InvalidOperationException("The plugin did not activate again.");
+    }
+
+    // clap_plugin_params.get_value
+    public IReadOnlyList<(string Key, double Value)> Values()
+    {
+        if (extParams == 0 || ((nint*)extParams)[2] == 0) return [];
+        List<(string, double)> now = [];
+        foreach ((string key, (uint id, _)) in keys)
+        {
+            double value;
+            if (((delegate* unmanaged[Cdecl]<nint, uint, double*, byte>)((nint*)extParams)[2])(plugin, id, &value) != 0) now.Add((key, value));
+        }
+
+        return now;
+    }
+
+    public void SetParam(string key, double value) => pending.Set(key, value);
 
     // clap_plugin.reset (slot 8 of the table, after stop_processing at 7): only while the plugin is processing; the parameters stay
     public bool Reset()
@@ -298,7 +376,7 @@ internal sealed unsafe class ClapBackend : IBackend
 
     public byte[]? GetState()
     {
-        nint ext = Extension("clap.state");
+        nint ext = extState;
         if (ext == 0) return null;
         stateStream = new System.IO.MemoryStream();
         Stream stream = new() { Ctx = 0, Io = (nint)(delegate* unmanaged[Cdecl]<nint, nint, ulong, long>)&WriteState };
@@ -310,7 +388,7 @@ internal sealed unsafe class ClapBackend : IBackend
 
     public bool SetState(byte[] state)
     {
-        nint ext = Extension("clap.state");
+        nint ext = extState;
         if (ext == 0) return false;
         stateStream = new System.IO.MemoryStream(state);
         Stream stream = new() { Ctx = 0, Io = (nint)(delegate* unmanaged[Cdecl]<nint, nint, ulong, long>)&ReadState };
@@ -322,12 +400,10 @@ internal sealed unsafe class ClapBackend : IBackend
     public void Process(int frames, IReadOnlyList<Ev> events, float[]? input, float[]? key, float[] output)
     {
         if (!started || frames > maxFrames) throw new InvalidOperationException("The plugin is not running.");
-        eventCount = 0;
-        foreach ((string k, double v) in pending) AddParam(0, k, v);
-        pending.Clear();
+        EventsNow.Clear();
+        foreach ((string k, double v) in pending.Take()) AddParam(0, k, v);
         foreach (Ev e in events)
         {
-            if (eventCount >= 4000) break;
             if (e.Type == "param") AddParam((uint)e.At, e.Param, e.Value);
             else if (e.Type is "on" or "off") AddNote((uint)e.At, e.Type == "on", e.Note, e.Velocity / 127.0, e.Channel);
             else if (e.Midi() is { } midi) AddMidi((uint)e.At, midi);
@@ -347,22 +423,25 @@ internal sealed unsafe class ClapBackend : IBackend
             }
         }
 
-        fixed (byte* buffer = eventBuffer)
+        InputEvents inEvents = new() { Ctx = 0, Size = (nint)(delegate* unmanaged[Cdecl]<nint, uint>)&EventsSize, Get = (nint)(delegate* unmanaged[Cdecl]<nint, uint, nint>)&EventsGet };
+        OutputEvents outEvents = new() { Ctx = 0, TryPush = (nint)(delegate* unmanaged[Cdecl]<nint, nint, byte>)&TryPush };
+        ClapProcess data = new()
         {
-            InputEvents inEvents = new() { Ctx = (nint)buffer, Size = (nint)(delegate* unmanaged[Cdecl]<nint, uint>)&EventsSize, Get = (nint)(delegate* unmanaged[Cdecl]<nint, uint, nint>)&EventsGet };
-            OutputEvents outEvents = new() { Ctx = 0, TryPush = (nint)(delegate* unmanaged[Cdecl]<nint, nint, byte>)&TryPush };
-            ClapProcess data = new()
-            {
-                SteadyTime = steady, Frames = (uint)frames, Transport = hasTransport ? (nint)(&clapTransport) : 0,
-                AudioIn = inBuffers, AudioOut = outBuffers, InCount = (uint)inCount, OutCount = (uint)outCount,
-                InEvents = (nint)(&inEvents), OutEvents = (nint)(&outEvents),
-            };
-            steady += frames;
-            int status = ((delegate* unmanaged[Cdecl]<nint, ClapProcess*, int>)P(9))(plugin, &data);
-            foreach (nint bytes in messages) Marshal.FreeHGlobal(bytes);
-            messages.Clear();
-            if (status == 0) throw new InvalidOperationException("The plugin failed while rendering.");
-        }
+            SteadyTime = steady,
+            Frames = (uint)frames,
+            Transport = hasTransport ? (nint)(&clapTransport) : 0,
+            AudioIn = inBuffers,
+            AudioOut = outBuffers,
+            InCount = (uint)inCount,
+            OutCount = (uint)outCount,
+            InEvents = (nint)(&inEvents),
+            OutEvents = (nint)(&outEvents),
+        };
+        steady += frames;
+        int status = ((delegate* unmanaged[Cdecl]<nint, ClapProcess*, int>)P(9))(plugin, &data);
+        foreach (nint bytes in messages) Marshal.FreeHGlobal(bytes);
+        messages.Clear();
+        if (status == 0) throw new InvalidOperationException("The plugin failed while rendering.");
 
         for (int i = 0; i < frames; i++)
         {
@@ -399,12 +478,12 @@ internal sealed unsafe class ClapBackend : IBackend
         }
     }
 
-    public bool OpenWindow(string title, nint owner, bool embedded, Action<string, double, string> edited, Action closed)
+    public bool OpenWindow(string title, nint owner, bool embedded, Action<string, double?, string> edited, Action closed)
     {
-        nint ext = Extension("clap.gui");
-        if (ext == 0) return false;
-        nint* g = (nint*)ext;
+        if (extGui == 0) return false;
+        nint* g = (nint*)extGui;
         nint api = Alloc("win32");
+        lock (edits) edits.Take();   // nothing of an earlier window
         editedCallback = edited;
         closedCallback = closed;
         if (!embedded
@@ -438,7 +517,7 @@ internal sealed unsafe class ClapBackend : IBackend
         childFrame = child;
         frameSize = ((int)width, (int)height);
         hostWindow = child
-            ? Native.CreateWindowEx(0, "STATIC", string.Empty, Native.WsChild | Native.WsVisible, 0, 0, (int)width, (int)height, owner, 0, 0, 0)
+            ? Native.CreateWindowEx(0, "STATIC", string.Empty, Native.WsChild | Native.WsVisible | Native.WsClipChildren, 0, 0, (int)width, (int)height, owner, 0, 0, 0)
             : Native.CreateWindowEx(
                 0, "STATIC", title, Native.WsPluginFrame | Native.WsVisible, 100, 100, frame.Right - frame.Left, frame.Bottom - frame.Top, owner, 0, 0, 0);
         if (hostWindow == 0)
@@ -473,7 +552,7 @@ internal sealed unsafe class ClapBackend : IBackend
 
         if (hostWindow != 0 && ++traceTicks % 70 == 0) Native.Trace($"tick: host {Native.RectSize(hostWindow)}, child {Native.FirstChildSize(hostWindow)}");
         // the frame follows a plugin that changed the size of its window
-        if (hostWindow != 0 && WindowSize is (> 0, > 0) size && size != frameSize)
+        if (hostWindow != 0 && WindowSize is ( > 0, > 0) size && size != frameSize)
         {
             frameSize = size;
             Native.Trace($"follow: child {size}, host before {Native.RectSize(hostWindow)}");
@@ -481,31 +560,37 @@ internal sealed unsafe class ClapBackend : IBackend
             else Native.FitClient(hostWindow, size.Width, size.Height);
         }
 
+        TellEdits();
         if (!guiOpen && !started) return;
-        // the plugin hands edits made in its window over when it is asked to flush
-        nint ext = Extension("clap.params");
-        if (ext == 0) return;
-        eventCount = 0;
-        InputEvents none = new() { Ctx = 0, Size = (nint)(delegate* unmanaged[Cdecl]<nint, uint>)&EventsSize, Get = (nint)(delegate* unmanaged[Cdecl]<nint, uint, nint>)&EventsGet };
-        OutputEvents sink = new() { Ctx = 0, TryPush = (nint)(delegate* unmanaged[Cdecl]<nint, nint, byte>)&TryPush };
-        Edits.Clear();
-        ((delegate* unmanaged[Cdecl]<nint, InputEvents*, OutputEvents*, void>)((nint*)ext)[5])(plugin, &none, &sink);
-        foreach ((uint id, double value) in Edits.ToArray())
-        {
-            editedCallback?.Invoke(id.ToString(CultureInfo.InvariantCulture), value, "end");
-        }
-
-        Edits.Clear();
         nint onMain = P(11);
         ((delegate* unmanaged[Cdecl]<nint, void>)onMain)(plugin);
     }
 
+    // a plugin tells the moves in its window in the events a block or a flush gives back
+    public void Flush()
+    {
+        if (!started || extParams == 0) return;
+        EventsNow.Clear();
+        InputEvents none = new() { Ctx = 0, Size = (nint)(delegate* unmanaged[Cdecl]<nint, uint>)&EventsSize, Get = (nint)(delegate* unmanaged[Cdecl]<nint, uint, nint>)&EventsGet };
+        OutputEvents sink = new() { Ctx = 0, TryPush = (nint)(delegate* unmanaged[Cdecl]<nint, nint, byte>)&TryPush };
+        ((delegate* unmanaged[Cdecl]<nint, InputEvents*, OutputEvents*, void>)((nint*)extParams)[5])(plugin, &none, &sink);
+    }
+
+    // tells the host the moves so far, the newest value of each parameter
+    private void TellEdits()
+    {
+        (string Key, double Value)[] moved;
+        lock (edits) moved = edits.Take();
+        foreach ((string key, double value) in moved) editedCallback?.Invoke(key, value, "end");
+    }
+
     public void CloseWindow()
     {
-        nint ext = Extension("clap.gui");
-        if (ext == 0 || !guiOpen) return;
+        TellEdits();
+        editedCallback = null;
+        if (extGui == 0 || !guiOpen) return;
         guiOpen = false;
-        nint* g = (nint*)ext;
+        nint* g = (nint*)extGui;
         ((delegate* unmanaged[Cdecl]<nint, void>)g[14])(plugin);
         ((delegate* unmanaged[Cdecl]<nint, void>)g[3])(plugin);
         if (hostWindow != 0)
@@ -519,8 +604,10 @@ internal sealed unsafe class ClapBackend : IBackend
     {
         try
         {
+            editedCallback = null;   // the host is gone, also for a plugin that says at its end that its window closed
+            closedCallback = null;
             CloseWindow();
-            if (started) ((delegate* unmanaged[Cdecl]<nint, void>)P(7))(plugin);
+            StopRendering();   // for a caller with one thread; the glue did it on the thread that renders
             if (activated) ((delegate* unmanaged[Cdecl]<nint, void>)P(5))(plugin);
             ((delegate* unmanaged[Cdecl]<nint, void>)P(3))(plugin);
             nint deinit = ((nint*)entry)[((12 + nint.Size - 1) / nint.Size) + 1];
@@ -537,6 +624,13 @@ internal sealed unsafe class ClapBackend : IBackend
     {
     }
 
+    // clap_host.request_restart, from any thread: the plugin is switched off and on before a next block
+    [UnmanagedCallersOnly(CallConvs = [typeof(System.Runtime.CompilerServices.CallConvCdecl)])]
+    private static void WantRestart(nint x)
+    {
+        if (active is { } a) a.wantsRestart = true;
+    }
+
     [UnmanagedCallersOnly(CallConvs = [typeof(System.Runtime.CompilerServices.CallConvCdecl)])]
     private static byte Refuse(nint x, uint a, uint b) => 0;
 
@@ -549,6 +643,7 @@ internal sealed unsafe class ClapBackend : IBackend
         if (active is { } a)
         {
             a.guiOpen = false;
+            a.TellEdits();
             a.closedCallback?.Invoke();
         }
     }
@@ -580,18 +675,22 @@ internal sealed unsafe class ClapBackend : IBackend
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(System.Runtime.CompilerServices.CallConvCdecl)])]
-    private static uint EventsSize(nint list) => (uint)eventCount;
+    private static uint EventsSize(nint list) => (uint)EventsNow.Count;
 
     [UnmanagedCallersOnly(CallConvs = [typeof(System.Runtime.CompilerServices.CallConvCdecl)])]
-    private static nint EventsGet(nint list, uint index) => index < eventCount ? ((InputEvents*)list)->Ctx + ((nint)index * EventBytes) : 0;
+    private static nint EventsGet(nint list, uint index) => EventsNow.At(index);
 
     [UnmanagedCallersOnly(CallConvs = [typeof(System.Runtime.CompilerServices.CallConvCdecl)])]
     private static byte TryPush(nint list, nint header)
     {
-        if (((ushort*)header)[3] == EventParamValue)
+        EventParam* p = (EventParam*)header;
+        if (p->Space == 0 && p->Type == EventParamValue && active is { editedCallback: not null } a)
         {
-            EventParam* p = (EventParam*)header;
-            Edits.Add((p->ParamId, p->Value));
+            string key = p->ParamId.ToString(CultureInfo.InvariantCulture);
+            lock (a.edits)
+            {
+                if (a.keys.ContainsKey(key)) a.edits.Set(key, p->Value);   // not a meter or a hidden one: the host does not know those
+            }
         }
 
         return 1;
@@ -629,15 +728,17 @@ internal sealed unsafe class ClapBackend : IBackend
 
     private static void AddMidi(uint at, (byte Status, byte Data1, byte Data2) midi)
     {
-        fixed (byte* b = eventBuffer)
+        *(EventMidi*)EventsNow.Add() = new EventMidi
         {
-            *(EventMidi*)(b + (eventCount * EventBytes)) = new EventMidi
-            {
-                Size = (uint)sizeof(EventMidi), Time = at, Space = 0, Type = EventMidiType, Port = 0, Data0 = midi.Status, Data1 = midi.Data1, Data2 = midi.Data2,
-            };
-        }
-
-        eventCount++;
+            Size = (uint)sizeof(EventMidi),
+            Time = at,
+            Space = 0,
+            Type = EventMidiType,
+            Port = 0,
+            Data0 = midi.Status,
+            Data1 = midi.Data1,
+            Data2 = midi.Data2,
+        };
     }
 
     // the bytes of system messages: the plugin may read them until the block is made
@@ -654,15 +755,16 @@ internal sealed unsafe class ClapBackend : IBackend
         nint bytes = Marshal.AllocHGlobal(message.Length);
         Marshal.Copy(message, 0, bytes, message.Length);
         messages.Add(bytes);
-        fixed (byte* b = eventBuffer)
+        *(EventSystem*)EventsNow.Add() = new EventSystem
         {
-            *(EventSystem*)(b + (eventCount * EventBytes)) = new EventSystem
-            {
-                Size = (uint)sizeof(EventSystem), Time = at, Space = 0, Type = EventSystemType, Port = 0, Buffer = bytes, Length = (uint)message.Length,
-            };
-        }
-
-        eventCount++;
+            Size = (uint)sizeof(EventSystem),
+            Time = at,
+            Space = 0,
+            Type = EventSystemType,
+            Port = 0,
+            Buffer = bytes,
+            Length = (uint)message.Length,
+        };
     }
 
     // what the host says of the transport for this block; the positions are fixed point numbers with 31 bits after the point
@@ -672,47 +774,59 @@ internal sealed unsafe class ClapBackend : IBackend
         double barNumber = barBeats > 0 ? Math.Floor(t.Beats / barBeats) : 0;
         return new EventTransport
         {
-            Size = (uint)sizeof(EventTransport), Time = 0, Space = 0, Type = EventTransportType,
+            Size = (uint)sizeof(EventTransport),
+            Time = 0,
+            Space = 0,
+            Type = EventTransportType,
             TransportFlags = TransportHasTempo | TransportHasBeats | TransportHasSeconds | TransportHasSignature | (t.Playing ? TransportPlaying : 0),
-            SongPosBeats = (long)Math.Round(t.Beats * Fixed), SongPosSeconds = (long)Math.Round(t.Frame / Math.Max(1.0, rate) * Fixed),
-            Tempo = t.Tempo, BarStart = (long)Math.Round(barNumber * barBeats * Fixed), BarNumber = (int)barNumber,
-            SignatureNumerator = (ushort)Math.Clamp(t.Num, 1, ushort.MaxValue), SignatureDenominator = (ushort)Math.Clamp(t.Den, 1, ushort.MaxValue),
+            SongPosBeats = (long)Math.Round(t.Beats * Fixed),
+            SongPosSeconds = (long)Math.Round(t.Frame / Math.Max(1.0, rate) * Fixed),
+            Tempo = t.Tempo,
+            BarStart = (long)Math.Round(barNumber * barBeats * Fixed),
+            BarNumber = (int)barNumber,
+            SignatureNumerator = (ushort)Math.Clamp(t.Num, 1, ushort.MaxValue),
+            SignatureDenominator = (ushort)Math.Clamp(t.Den, 1, ushort.MaxValue),
         };
     }
 
     private static void AddNote(uint at, bool on, int note, double velocity, int channel)
     {
-        fixed (byte* b = eventBuffer)
+        *(EventNote*)EventsNow.Add() = new EventNote
         {
-            *(EventNote*)(b + (eventCount * EventBytes)) = new EventNote
-            {
-                Size = (uint)sizeof(EventNote), Time = at, Space = 0, Type = on ? EventNoteOn : EventNoteOff, NoteId = -1, Port = 0, Channel = (short)channel,
-                Key = (short)note,
-                Velocity = velocity,
-            };
-        }
-
-        eventCount++;
+            Size = (uint)sizeof(EventNote),
+            Time = at,
+            Space = 0,
+            Type = on ? EventNoteOn : EventNoteOff,
+            NoteId = -1,
+            Port = 0,
+            Channel = (short)channel,
+            Key = (short)note,
+            Velocity = velocity,
+        };
     }
 
     private void AddParam(uint at, string key, double value)
     {
         if (!keys.TryGetValue(key, out (uint Id, nint Cookie) known)) return;
-        fixed (byte* b = eventBuffer)
+        *(EventParam*)EventsNow.Add() = new EventParam
         {
-            *(EventParam*)(b + (eventCount * EventBytes)) = new EventParam
-            {
-                Size = (uint)sizeof(EventParam), Time = at, Space = 0, Type = EventParamValue, ParamId = known.Id, Cookie = known.Cookie, NoteId = -1,
-                Port = -1, Channel = -1, Key = -1, Value = value,
-            };
-        }
-
-        eventCount++;
+            Size = (uint)sizeof(EventParam),
+            Time = at,
+            Space = 0,
+            Type = EventParamValue,
+            ParamId = known.Id,
+            Cookie = known.Cookie,
+            NoteId = -1,
+            Port = -1,
+            Channel = -1,
+            Key = -1,
+            Value = value,
+        };
     }
 
     private void ReadParams()
     {
-        nint ext = Extension("clap.params");
+        nint ext = extParams;
         if (ext == 0) return;
         nint* e = (nint*)ext;
         uint count = ((delegate* unmanaged[Cdecl]<nint, uint>)e[0])(plugin);
@@ -731,7 +845,13 @@ internal sealed unsafe class ClapBackend : IBackend
             keys[key] = (id, cookie);
             Info.Params.Add(new ParamInfo
             {
-                Key = key, Name = name, Module = module, Min = min, Max = max, Default = def, Steps = (flags & 1) != 0 ? (int)Math.Min(1000, max - min + 1) : 0,
+                Key = key,
+                Name = name,
+                Module = module,
+                Min = min,
+                Max = max,
+                Default = def,
+                Steps = (flags & 1) != 0 ? (int)Math.Min(1000, max - min + 1) : 0,
                 Automatable = (flags & 32) != 0,
             });
         }

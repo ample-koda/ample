@@ -33,8 +33,15 @@ public static partial class StepEditors
         string gridText = current == DrumPatternSet.Main ? (main.Trim().Length > 0 ? main : "beat-A") : defined.First(p => p.Name == current).Grid;
         int width = StepPatterns.GridWidth(gridText, bar, context.Version);   // every bar of the pattern
         void WriteGrid(string grid) => context.Commit(ShownWrite(current, "pattern", grid, defined));
-        void Write(IReadOnlyList<DrumVoice> next) =>
+        (IReadOnlyList<DrumVoice> voices, string? named, string? error) = StepPatterns.ParseDrums(gridText, width, context.Version);
+        ChannelRackView rack = new();
+        void Write(IReadOnlyList<DrumVoice> next)
+        {
+            voices = next;   // the next change starts from this one, also when the song is not read again yet
+            rack.Put(next);
             WriteGrid(current == DrumPatternSet.Main ? StepPatterns.NameOf(next, width) ?? StepPatterns.FormatDrums(next, context.Version) : StepPatterns.FormatDrums(next, context.Version));
+        }
+
         void WriteSet(IReadOnlyList<NamedPattern> patterns, IReadOnlyList<PatternSection> song) =>
             context.Commit([("patterns", DrumPatternSet.FormatPatterns(patterns)), ("song", DrumPatternSet.FormatSong(song))]);
         void Select(string name)
@@ -45,7 +52,6 @@ public static partial class StepEditors
 
         DockPanel root = new();
         AutomationProperties.SetName(root, "Channel rack of the block");
-        (IReadOnlyList<DrumVoice> voices, string? named, string? error) = StepPatterns.ParseDrums(gridText, width, context.Version);
         DrumKit kit = context.Kit ?? new DrumKit(CommonVoices, false, false);
 
         // the bar
@@ -133,17 +139,7 @@ public static partial class StepEditors
         };
         tools.Children.Add(addVoice);
         Button preset = MenuButton("Preset ▾", "Preset pattern", "Replace the pattern with a preset");
-        preset.Click += (_, _) =>
-        {
-            ContextMenu menu = Menu(preset);
-            foreach (string name in StepPatterns.Named.Keys)
-            {
-                string chosen = name;
-                Add(menu, name, true, () => WriteGrid(current == DrumPatternSet.Main ? chosen : StepPatterns.Named[chosen]));
-            }
-
-            menu.IsOpen = true;
-        };
+        preset.Click += (_, _) => DrumPresetMenu.Make(preset, kit, WriteGrid).IsOpen = true;
         tools.Children.Add(preset);
         Button clear = MenuButton("Clear", "Clear", "Every step a rest");
         clear.IsEnabled = error is null;
@@ -168,7 +164,14 @@ public static partial class StepEditors
         {
             Border strip = new() { Padding = new Thickness(8, 4, 8, 6), BorderThickness = new Thickness(0, 0, 0, 1) };
             strip.SetResourceReference(Border.BorderBrushProperty, "Line");
-            strip.Child = SectionStrip(defined, sections, current, true, WriteSet, Select);
+            strip.Child = new ScrollViewer
+            {
+                Content = SectionStrip(defined, sections, current, true, WriteSet, Select),
+                MaxHeight = 170,
+                MaxWidth = 420,
+                HorizontalAlignment = HorizontalAlignment.Left,
+                VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+            };
             DockPanel.SetDock(strip, Dock.Top);
             root.Children.Add(strip);
         }
@@ -193,12 +196,19 @@ public static partial class StepEditors
             notes.Children.Add(Note("Some voices are written as lines (hat = every(1/8)); Properties shows them and bakes them into the grid."));
         }
 
+        if (sections.Count > 0 && sections.All(s => s.Name != current))
+        {
+            notes.Children.Add(Note($"The song does not play {(current == DrumPatternSet.Main ? "the main pattern" : current)}. Loop plays it on its own."));
+        }
+
         if (named is not null) notes.Children.Add(Note($"The preset {named}; a change writes it out as steps."));
 
         IReadOnlyDictionary<string, string> map = StepPatterns.ParseVoiceMap(context.Value("map"));
         IReadOnlyDictionary<string, IReadOnlyList<string>> choke = StepPatterns.ParseChoke(context.Value("choke"));
-        ChannelRackView rack = new() { Missing = [.. missing], Write = Write };
+        rack.Missing = [.. missing];
+        rack.Write = Write;
         rack.Show(voices, width, context.BeatsPerBar * width / bar);
+        context.Made?.Invoke(rack);
         if (context.ListenVoice is { } hear) rack.Listen = hear;
         else if (context.Listen is { } listen)
         {

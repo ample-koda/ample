@@ -1,3 +1,4 @@
+using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Threading;
 using Ample.Serendipity.Plugins;
@@ -20,6 +21,59 @@ public sealed class PluginHostWindowTests
         _ = frame.ShowAndGetHandleAsync();
         return frame;
     }
+
+    [DllImport("gdi32.dll")]
+    private static extern IntPtr CreateCompatibleDC(IntPtr dc);
+
+    [DllImport("gdi32.dll")]
+    private static extern IntPtr CreateBitmap(int width, int height, uint planes, uint bits, IntPtr data);
+
+    [DllImport("gdi32.dll")]
+    private static extern IntPtr SelectObject(IntPtr dc, IntPtr what);
+
+    [DllImport("gdi32.dll")]
+    private static extern bool DeleteObject(IntPtr what);
+
+    [DllImport("gdi32.dll")]
+    private static extern bool DeleteDC(IntPtr dc);
+
+    [DllImport("gdi32.dll")]
+    private static extern int GetPixel(IntPtr dc, int x, int y);
+
+    [DllImport("user32.dll", EntryPoint = "SendMessageW")]
+    private static extern IntPtr SendMessage(IntPtr window, int message, IntPtr first, IntPtr second);
+
+    [Fact]
+    public void The_empty_frame_is_dark_and_says_what_opens_until_the_plugin_gave_its_size() => WpfThread.Run(() =>
+    {
+        PluginHostWindow frame = Frame("Name gjpqy · block", string.Empty);
+        IntPtr dc = CreateCompatibleDC(IntPtr.Zero), map = CreateBitmap(400, 300, 1, 32, IntPtr.Zero), before = SelectObject(dc, map);
+        try
+        {
+            IntPtr area = frame.ShowAndGetHandleAsync().Result;
+            Flush();
+            Assert.True(Inked() > 50, "the words are not there");
+            frame.SetPluginSize(400, 300);
+            Assert.Equal(0, Inked());
+
+            // how many points are lighter than the back; none may be as light as the grey of an empty window
+            int Inked()
+            {
+                SendMessage(area, 0x0318, dc, 4);
+                int inked = 0, back = GetPixel(dc, 1, 1);
+                Assert.True((back & 0xFF) < 60, "the back is light");
+                for (int y = 100; y < 200; y++) for (int x = 0; x < 400; x++) if (GetPixel(dc, x, y) != back) inked++;
+                return inked;
+            }
+        }
+        finally
+        {
+            SelectObject(dc, before);
+            DeleteObject(map);
+            DeleteDC(dc);
+            frame.Close();
+        }
+    });
 
     private static void Flush() => Dispatcher.CurrentDispatcher.Invoke(() => { }, DispatcherPriority.ApplicationIdle);
 

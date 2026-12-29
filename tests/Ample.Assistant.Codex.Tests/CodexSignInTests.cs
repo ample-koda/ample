@@ -98,4 +98,27 @@ public sealed class CodexSignInTests : IDisposable
         Assert.True((await waits.WaitAsync(Patience)).Cancelled);
         Assert.True(signIn.Rpc.Ended.IsCompleted);
     }
+
+    [Fact]
+    public async Task Whoever_cancels_and_whoever_waits_close_the_process_once()
+    {
+        CodexSignIn signIn = Start("https://auth.openai.com/codex/device");
+        await signIn.BeginAsync(CancellationToken.None);
+        int closed = 0;
+        signIn.Rpc.BeforeLetGo = () => Interlocked.Increment(ref closed);
+
+        // as the server does it: a cancel closes the sign-in, which lets the one that waits go, and that one closes it as well
+        async Task Follow()
+        {
+            await signIn.WaitAsync(CodexSignIn.Limit);
+            await signIn.DisposeAsync();
+            Assert.Equal(1, Volatile.Read(ref closed));   // the second one waits until the process is let go of
+        }
+
+        Task follows = Follow();
+        await signIn.DisposeAsync();
+        await follows.WaitAsync(Patience);
+        await signIn.DisposeAsync();
+        Assert.Equal(1, closed);
+    }
 }

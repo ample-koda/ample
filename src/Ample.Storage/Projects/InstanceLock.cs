@@ -35,6 +35,7 @@ public sealed class InstanceLock : IDisposable
     {
         ArgumentNullException.ThrowIfNull(fs);
         ArgumentNullException.ThrowIfNull(clock);
+        Takes.StorageFolders.EnsureOwn(projectRoot);
         string locks = Path.Combine(projectRoot, ProjectLayout.AmpleFolder, "locks");
         fs.CreateDirectory(locks);
         string infoPath = Path.Combine(locks, "instance.json");

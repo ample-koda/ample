@@ -63,7 +63,7 @@ internal sealed class MixerPage : ScrollViewer
         protected override Size MeasureOverride(Size availableSize)
         {
             effects.Measure(new Size(availableSize.Width, double.PositiveInfinity));
-            (high, double under) = MixerStripPlan.Share(double.IsFinite(room) ? room : 480, effects.DesiredSize.Height);
+            (high, double under) = MixerStripPlan.Share(double.IsFinite(room) ? room : 480, effects.DesiredSize.Height, StudioMaterials.On);
             strips.Measure(new Size(availableSize.Width, high));
             return new Size(double.IsFinite(availableSize.Width) ? availableSize.Width : strips.DesiredSize.Width, high + under);
         }

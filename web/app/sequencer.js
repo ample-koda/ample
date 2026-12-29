@@ -4,7 +4,8 @@
 // It is an advanced view, opened from a sequencer block; the node editor and the source stay the main ways to work. @ample:sequencer
 
 import { api } from './api.js';
-import { $, ask, el, showMenu, toast } from './ui.js';
+import { $, ask, el, openThingMenu, toast, wireThingMenu } from './ui.js';
+import { markThing, wireOnce } from '../lib/view-menu.mjs';
 import { withJamIcon } from './window-chrome.js';
 import { songBarNow } from './play-fx.js';
 import { openSoundBox } from './sound-box.js';
@@ -1113,27 +1114,25 @@ function openSound(c, row, locked) {
   if (!loopState().playing) hearChannel(now()).catch(say);
 }
 
-/** The menu of a channel: on its card, on its row of steps, with the menu key and with a long press. */
-function channelMenu(event, c, locked) {
+/** The items of the menu of a channel (sequencer-channel in ThingMenus.txt gives their order); `where` is what was pressed, for the window of its sound. */
+function channelItems(c, locked, where) {
   const drum = c.type === 'drum', notes = isNoteChannel(c) || c.type === 'guitar';
   const row = [...document.querySelectorAll('#sq-rack .sqchannel')].find((x) => x.dataset.channel === c.name);
   const jam = [...document.querySelectorAll('#sq-patterns .sqgridrow')].find((x) => x.dataset.voice === c.name)?.querySelector('button.sqlite');
-  const box = event.currentTarget?.getBoundingClientRect?.() ?? { left: 40, bottom: 40 };
-  const x = event.clientX || box.left + 20, y = event.clientY || box.bottom;
-  const fill = (every) => ({ label: `Every ${every} steps`, fn: () => change([{ type: 'seq.row-fill', pattern: Q.pattern, channel: c.name, every, sixteenths: stepsPerBar() }]) });
-  showMenu(x, y, [
-    { head: `${c.name} · channel ${Q.seq.channels.indexOf(c) + 1}` },
-    { label: 'Open the sound', fn: () => openSound(c, row ?? event.target, locked) },
+  const fill = (every) => ({ label: `Every ${every} steps`, edits: true, fn: () => change([{ type: 'seq.row-fill', pattern: Q.pattern, channel: c.name, every, sixteenths: stepsPerBar() }]) });
+  return [
+    { label: 'Open', fn: () => openSound(c, row ?? where, locked) },
     ...(notes && jam && !jam.disabled ? [{ label: 'Piano roll', fn: () => jam.click() }] : []),
-    ...(locked ? [] : [
-      { label: 'Rename (F2)', fn: () => renameHere(c) },
-      { label: 'Colour...', fn: () => row?.querySelector('.sqcolor')?.click() },
-      ...(drum && Q.pattern ? [{ label: 'Fill steps', children: [2, 4, 8].map(fill) }, { label: 'Clear the row', fn: () => setRow(Q.pattern, c.name, '') }] : []),
-      { label: 'Duplicate', fn: () => change([{ type: 'seq.channel-copy', channel: c.name }]) },
-      '-', { label: 'Delete', danger: true, fn: () => removeChannel(c) },
-    ]),
-  ]);
+    { label: 'Rename…', hint: 'F2', edits: true, fn: () => renameHere(c) },
+    { label: 'Colour…', edits: true, fn: () => row?.querySelector('.sqcolor')?.click() },
+    ...(drum && Q.pattern ? [{ label: 'Fill steps', children: [2, 4, 8].map(fill) }, { label: 'Clear the row', edits: true, fn: () => setRow(Q.pattern, c.name, '') }] : []),
+    { label: 'Duplicate', edits: true, fn: () => change([{ type: 'seq.channel-copy', channel: c.name }]) },
+    { label: 'Delete', danger: true, edits: true, fn: () => removeChannel(c) },
+  ];
 }
+/** Gives an element the menu of a channel: right click, Shift+F10, the menu key and a long press. `skip` says which presses are no menu (a field keeps its own). */
+const wireChannel = (element, c, locked, skip) => wireThingMenu(element, 'sequencer-channel', (event) => (skip(event) ? null : element),
+  (thing) => channelItems(c, locked, thing), { readOnly: locked, label: `Actions of ${c.name}` });
 
 function paintRack(host, locked) {
   dropOnRack(host, locked);
@@ -1172,11 +1171,7 @@ function paintRack(host, locked) {
       event.preventDefault(); event.stopPropagation();
       if (event.key === 'F2') renameHere(c); else removeChannel(c);
     });
-    row.addEventListener('contextmenu', (event) => {
-      if (event.target.closest('input, select')) return;   // a field keeps the menu of the browser: paste
-      event.preventDefault();
-      channelMenu(event, c, locked);
-    });
+    wireChannel(row, c, locked, (event) => event.target?.closest?.('input, select'));   // a field keeps the menu of the browser: paste
     const type = el('select', { disabled: locked, 'aria-label': `Type of ${c.name}` }, TYPES.map((t) => el('option', { value: t, textContent: t, selected: t === c.type })));
     type.onchange = () => change([{ type: 'seq.channel-set', channel: c.name, kind: type.value }]);
     const isOn = (seq, key) => seq.channels.find((x) => x.name === c.name)?.settings[key] === 'on';
@@ -1286,14 +1281,13 @@ function thumbOf(text, bars, colour) {
 }
 let draggingPattern = null;   // the name of the pattern tab that is being dragged (to another place in the row, or onto a track of the playlist)
 /** The menu of a pattern tab: the same actions as the buttons beside the tabs, which it presses. */
-function patternMenu(event, p, locked) {
+function patternItems(p) {
   const press = (id) => () => { Q.pattern = p.name; render(); document.getElementById(id)?.click(); };
-  showMenu(event.clientX, event.clientY, [
-    { head: p.name },
-    ...(locked ? [] : [{ label: 'Rename...', fn: press('sq-pattern-rename') }, { label: 'Duplicate', fn: press('sq-pattern-copy') }, { label: 'Variation', fn: press('sq-pattern-variation') }]),
-    { label: 'Play pattern', fn: press('sq-pattern-play') },
-    ...(locked ? [] : ['-', { label: 'Delete', danger: true, fn: press('sq-pattern-delete') }]),
-  ]);
+  return [
+    { label: 'Rename…', edits: true, fn: press('sq-pattern-rename') }, { label: 'Duplicate', edits: true, fn: press('sq-pattern-copy') },
+    { label: 'Variation', edits: true, fn: press('sq-pattern-variation') }, { label: 'Play pattern', fn: press('sq-pattern-play') },
+    { label: 'Delete…', danger: true, edits: true, fn: press('sq-pattern-delete') },
+  ];
 }
 const isNoteChannel = (c) => c.type !== 'drum' && c.type !== 'loop' && c.type !== 'guitar';
 /** How many notes a pattern has in all its rows of notes. */
@@ -1327,7 +1321,7 @@ function paintPatterns(host, locked) {
   Q.seq.patterns.forEach((p, i) => {
     const tab = el('button', { className: `sqtab${p.name === Q.pattern ? ' on' : ''}`, textContent: p.name, role: 'tab', 'aria-selected': String(p.name === Q.pattern), onclick: () => { if (Q.pattern === p.name) return; Q.pattern = p.name; render(); if (Q.playMode === 'pattern' && loopState().playing) playNow().catch((e) => toast(e.message || String(e))); } });
     tab.dataset.pattern = p.name;
-    tab.addEventListener('contextmenu', (event) => { event.preventDefault(); patternMenu(event, p, locked); });
+    wireThingMenu(tab, 'sequencer-pattern', () => tab, () => patternItems(p), { readOnly: locked, label: `Actions of ${p.name}` });
     if (!locked) {
       tab.addEventListener('dblclick', () => { Q.pattern = p.name; document.getElementById('sq-pattern-rename')?.click(); });
       tab.draggable = true;
@@ -1398,7 +1392,7 @@ function paintPatterns(host, locked) {
     const row = el('div', { className: `seqrow sqgridrow${current.from && !(c.name in current.rows) ? ' inherited' : ''}` });
     row.dataset.voice = c.name;
     row.style.setProperty('--vc', /^#[0-9a-f]{6}$/i.test(c.color) ? c.color : colorOf(channelIndex));   // the colour of the channel, the same as in the list on the left
-    row.addEventListener('contextmenu', (event) => { event.preventDefault(); if (!event.target.closest('.seqc')) channelMenu(event, c, locked); });   // on a step the right button clears it
+    wireChannel(row, c, locked, (event) => event.target?.closest?.('.seqc'));   // on a step the right button clears it
     row.append(el('span', { className: 'seqname', textContent: c.name, title: c.type === 'gm' && Number(c.settings.bank ?? 0) === 0 ? `gm · ${gmProgramName(Number(c.settings.program ?? 0))}` : c.type }));
     const text = rows[c.name] ?? '';
     const own = c.name in current.rows;
@@ -1514,32 +1508,40 @@ function wireSqTip(node, build) {
 const tipCard = (kind, color, title, lines, hint) => [el('div', { className: 'sq-tip-kind', style: `--kc:${color}`, textContent: kind }), el('strong', { textContent: title }), ...lines.map((text) => el('p', { textContent: text })), el('em', { className: 'sq-tip-hint', textContent: hint })];
 const sectionTip = (s, i) => tipCard('SECTION', s.color || colorOf(i + 3), s.name, [`Bars ${s.at} to ${s.at + s.bars - 1} (${s.bars} bars) · ${clockOf(s.at, s.bars)}`, 'A section plays nothing by itself: it labels the part so you can see the structure and repeat just that part with the loop button.'], 'Click to rename, move or recolour it · ⟳ repeats it · right-click for more');
 const clipTip = (c, p, track) => tipCard(`CLIP · TRACK ${track}`, p?.color || colorOf(Q.seq.patterns.indexOf(p)), c.pattern, [`Starts at bar ${c.at} for ${c.bars} bars · ${clockOf(c.at, c.bars)}`, `Plays the pattern "${c.pattern}"${p ? ` (${p.bars} bar${p.bars === 1 ? '' : 's'} long)` : ' (this pattern is missing)'} at this place. A pattern holds the steps and notes of the channels; the clip puts it on the timeline.`], 'Drag to move · drag the right edge to resize · double-click edits the pattern · right-click for more');
-function sectionMenu(event, s, i) {
-  showMenu(event.clientX, event.clientY, [{ head: s.name }, { label: 'Repeat this section', fn: () => repeatRange({ at: s.at, bars: s.bars }) }, { label: 'Name, place or colour...', fn: () => sectionDialog(i) }]);
-}
-function clipMenu(event, index, c, locked) {
+/** The items of the menu of a section band and of a marker of the playlist of the Sequencer; the plans `sections` and `marker` put them in place. */
+const sectionItems = (s, i) => [
+  { label: 'Repeat this section', fn: () => repeatRange({ at: s.at, bars: s.bars }) },
+  { label: 'Rename…', edits: true, title: 'Name, place and colour of the section', fn: () => sectionDialog(i) },
+  { label: 'Delete', edits: true, danger: true, fn: () => change([{ type: 'seq.section-remove', index: i }]) },
+];
+const markerItems = (i) => [
+  { label: 'Rename…', edits: true, title: 'Name and bar of the marker', fn: () => markerDialog(i) },
+  { label: 'Delete', edits: true, danger: true, fn: () => change([{ type: 'seq.marker-remove', index: i }]) },
+];
+let sqLocked = false;   // whether the song of the Sequencer is locked now: its sections and markers keep their menus, the rows that change them are grey
+/** The items of the menu of a clip of a track (track-clip in ThingMenus.txt). */
+function clipItems(index, c) {
   const others = Q.seq.patterns.filter((p) => p.name !== c.pattern);
   const tracks = Array.from({ length: Math.min(MAX_TRACK, trackCount(Q.seq) + 1) }, (_, i) => i + 1).filter((t) => t !== c.track);
-  const box = event.currentTarget?.getBoundingClientRect?.() ?? { left: 40, bottom: 40 };
-  showMenu(event.clientX || box.left + 10, event.clientY || box.bottom, [
-    { head: c.pattern },
-    { label: 'Edit this pattern', fn: () => { Q.pattern = c.pattern; render(); } },
-    ...(locked ? [] : [
-      { label: 'Duplicate after this one', fn: () => addClip(c.pattern, c.at + c.bars, c.bars, c.track) },
-      ...(others.length ? [{ label: 'Use another pattern', children: others.map((p) => ({ label: p.name, fn: () => setClip(index, { pattern: p.name }) })) }] : []),
-      { label: 'Move to track', children: tracks.map((t) => ({ label: `Track ${t}`, fn: () => setClip(index, { track: t }) })) },
-      '-', { label: 'Delete clip', danger: true, fn: () => change([{ type: 'seq.clip-remove', index }]) },
-    ]),
-  ]);
+  return [
+    { label: 'Open', fn: () => { Q.pattern = c.pattern; render(); } },
+    { label: 'Duplicate', edits: true, fn: () => addClip(c.pattern, c.at + c.bars, c.bars, c.track) },
+    ...(others.length ? [{ label: 'Pattern', edits: true, children: others.map((p) => ({ label: p.name, edits: true, fn: () => setClip(index, { pattern: p.name }) })) }] : []),
+    { label: 'Move to track', edits: true, children: tracks.map((t) => ({ label: `Track ${t}`, edits: true, fn: () => setClip(index, { track: t }) })) },
+    { label: 'Delete', danger: true, edits: true, fn: () => change([{ type: 'seq.clip-remove', index }]) },
+  ];
 }
-function trackMenu(event, track, bar, locked) {
-  if (locked || !Q.seq.patterns.length) return;
-  showMenu(event.clientX, event.clientY, [
-    { head: `Bar ${bar} · track ${track}` },
-    ...(Q.pattern ? [{ label: `Add "${Q.pattern}" here`, fn: () => { const p = Q.seq.patterns.find((x) => x.name === Q.pattern); addClip(Q.pattern, bar, p?.bars ?? 1, track); } }] : []),
-    { label: 'Add a pattern here', children: Q.seq.patterns.map((p) => ({ label: p.name, fn: () => addClip(p.name, bar, p.bars ?? 1, track) })) },
-  ]);
+/** The items of the menu of a track at a bar (track in ThingMenus.txt); no pattern in the song: no menu. */
+function trackItems(bar, track) {
+  if (!Q.seq.patterns.length) return [];
+  const place = (name) => { const p = Q.seq.patterns.find((x) => x.name === name); addClip(name, bar, p?.bars ?? 1, track); };
+  return [
+    ...(Q.pattern ? [{ label: `Place ${Q.pattern} at bar ${bar}`, edits: true, fn: () => place(Q.pattern) }] : []),
+    { label: `Place a pattern at bar ${bar}`, edits: true, children: Q.seq.patterns.map((p) => ({ label: p.name, edits: true, fn: () => addClip(p.name, bar, p.bars ?? 1, track) })) },
+  ];
 }
+const openTrackMenu = (lane, track, event, locked, axis) => openThingMenu('track', lane, event,
+  () => trackItems(axis.barIn((event.clientX ?? event.x) - lane.getBoundingClientRect().left), track), { label: `Actions of track ${track}`, readOnly: locked });
 /** A pattern tab or a sound that is dropped on a track. A clip places a pattern, so a sound gets a channel and a pattern of its own, all in one step (seq.sound-clip). */
 let dropGhost = null;
 const noGhost = () => { dropGhost?.remove(); dropGhost = null; hideTag();
@@ -1609,6 +1611,8 @@ function focusClip(made, index) {
 }
 
 function paintPlaylist(host, locked) {
+  sqLocked = locked;
+  wireOnce(host, ['sections', 'marker'], { get readOnly() { return sqLocked; } });
   const total = Math.max(16, songBars(Q.seq) + 4);
   const px = Q.barPx, axis = barAxis();
   const box = el('div', { className: 'sqplaylist', id: 'sq-playlist', role: 'region', tabIndex: 0, 'aria-label': 'Sequencer playlist' });
@@ -1672,7 +1676,7 @@ function paintPlaylist(host, locked) {
     across(band, s.at, s.bars);
     band.style.setProperty('--c', s.color || colorOf(i + 3));
     wireSqTip(band, () => sectionTip(s, i));
-    band.oncontextmenu = (event) => { event.preventDefault(); sectionMenu(event, s, i); };
+    markThing(band, 'sections', () => sectionItems(s, i));
     sections.append(band);
   });
   Q.seq.sections.forEach((sec) => {
@@ -1695,6 +1699,7 @@ function paintPlaylist(host, locked) {
       const title = `${m.name}: bar ${m.at}`;
       const flag = el('button', { className: 'sqmarker', textContent: `⚑ ${m.name}`, title, onclick: () => markerDialog(i) });
       flag.dataset.marker = String(i);
+      markThing(flag, 'marker', () => markerItems(i));
       flag.style.left = `${axis.x(m.at)}px`;
       marks.append(flag);
     });
@@ -1713,7 +1718,7 @@ function paintPlaylist(host, locked) {
     const lane = event.target;
     sweepClips(event, {
       clipAt,
-      none: () => trackMenu(event, Number(lane.dataset.track), axis.barIn(event.clientX - lane.getBoundingClientRect().left), locked),
+      none: () => openTrackMenu(lane, Number(lane.dataset.track), { clientX: event.clientX, clientY: event.clientY, preventDefault() {} }, locked, axis),
       done: (clips) => {
         const last = clips.map((clip) => Number(clip.dataset.clip)).sort((a, b) => b - a);   // the last one first: the numbers before it stay
         change(last.map((index) => ({ type: 'seq.clip-remove', index }))).then((made) => { if (made) toast(`${last.length} clip${last.length === 1 ? '' : 's'} deleted.`,
@@ -1736,7 +1741,9 @@ function paintPlaylist(host, locked) {
       addClip(Q.pattern, bar, p?.bars ?? 1, t);
     };
     dropOnTrack(lane, t, { axis, locked });
-    lane.oncontextmenu = (event) => { if (event.target !== lane) return; event.preventDefault(); trackMenu(event, t, axis.barIn(event.clientX - lane.getBoundingClientRect().left), locked); };
+    // the menu of the empty part of a track: where a clip would go is where the press was (a key or a finger: the middle of the lane that is in view)
+    const barAt = (event) => axis.barIn((event.clientX ?? event.x ?? lane.getBoundingClientRect().left) - lane.getBoundingClientRect().left);
+    wireThingMenu(lane, 'track', (event) => (event.target === lane ? lane : null), (thing, event) => trackItems(barAt(event), t), { readOnly: locked, label: `Actions of track ${t}` });
     Q.seq.clips.forEach((c, index) => {
       if (c.track !== t) return;
       const p = Q.seq.patterns.find((x) => x.name === c.pattern);
@@ -1745,13 +1752,16 @@ function paintPlaylist(host, locked) {
       wireSqTip(clip, () => clipTip(c, p, t));
       let touched = false;
       clip.addEventListener('pointerdown', (event) => { touched = event.pointerType === 'touch'; }, true);
-      clip.oncontextmenu = (event) => {
-        event.preventDefault(); event.stopPropagation();
+      // a right click is a menu or deletes the clip by the mouse scheme (the names of a clip, Alt, a finger and a locked song have the menu); a key and a long press are always the menu
+      wireThingMenu(clip, 'track-clip', (event) => {
         Q.clip = index;
-        if (swept) return;   // the sweep of the right button took it, or took nothing with Escape
-        if (clipRightClick(event, clip, locked, touched) === 'menu') { clipMenu(event, index, c, locked); return; }
+        if (event.type !== 'contextmenu') return clip;
+        event.preventDefault(); event.stopPropagation();
+        if (swept) return null;   // the sweep of the right button took it, or took nothing with Escape
+        if (clipRightClick(event, clip, locked, touched) === 'menu') return clip;
         change([{ type: 'seq.clip-remove', index }]).then((made) => { if (made) toast(`Clip ${c.pattern} deleted (bar ${c.at} to ${c.at + c.bars - 1}).`, { label: 'Undo', run: undoEdit }); });
-      };
+        return null;
+      }, () => clipItems(index, c), { readOnly: locked, label: `Actions of clip ${c.pattern}` });
       clip.style.left = `${axis.x(c.at)}px`; clip.style.width = `${Math.max(px * 0.8, axis.width(c.at, c.bars) - 2)}px`;
       clip.style.setProperty('--c', p?.color || colorOf(Q.seq.patterns.indexOf(p)));
       const grip = el('span', { className: 'sqgrip', title: 'Resize' });

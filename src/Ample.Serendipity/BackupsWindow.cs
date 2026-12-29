@@ -7,7 +7,7 @@ using Ample.Core.Abstractions;
 namespace Ample.Serendipity;
 
 /// <summary>
-/// M6: Tools > Backups: the age of the last backup, a folder the person chooses, make a backup, list what the folder holds, verify one and restore one into a new
+/// M6: Project > Backups: the age of the last backup, a folder the person chooses, make a backup, list what the folder holds, verify one and restore one into a new
 /// folder, and the dangerous acts (a dry run first, then a button that names exactly what it does): remove old backups, restore into this project, and the
 /// automatic backup into the chosen folder before every dangerous act.
 /// </summary>

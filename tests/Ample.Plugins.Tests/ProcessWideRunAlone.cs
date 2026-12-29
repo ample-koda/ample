@@ -11,6 +11,18 @@ public sealed class RunAlone0Definition;
 [CollectionDefinition("ProcessWide", DisableParallelization = true)]
 public sealed class RunAloneProcessWideDefinition;
 
+/// <summary>The tests that close the plugins of every project: beside another test they end the plugin that one is playing.</summary>
+[CollectionDefinition("Plugin sessions (process-wide registry)", DisableParallelization = true)]
+public sealed class RunAlonePluginSessionsDefinition;
+
+/// <summary>The tests that use the hooks of the live instruments.</summary>
+[CollectionDefinition("Plugin live instrument hooks (process-wide statics)", DisableParallelization = true)]
+public sealed class RunAlonePluginHooksDefinition;
+
 /// <summary>The tests that write the approvals list, the scan folders or the glue folder.</summary>
 [CollectionDefinition("Plugin approvals (process-wide environment variable)", DisableParallelization = true)]
 public sealed class RunAlonePluginApprovalsDefinition;
+
+/// <summary>The tests that run the glue in this process: it serves one plugin at a time, through statics.</summary>
+[CollectionDefinition("Glue (one plugin per process)", DisableParallelization = true)]
+public sealed class RunAloneGlueDefinition;

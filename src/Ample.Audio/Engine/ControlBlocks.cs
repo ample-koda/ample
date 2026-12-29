@@ -50,7 +50,8 @@ public static partial class ControlBlocks
         Match m = NumberPattern().Match(text.Trim());
         if (!m.Success) return fallback;
         long fixedValue = Fixed(text, fallback * 1000L);
-        return (int)(m.Groups[4].Value.Equals("s", StringComparison.OrdinalIgnoreCase) ? fixedValue : (fixedValue + 500) / 1000);
+        long milliseconds = m.Groups[4].Value.Equals("s", StringComparison.OrdinalIgnoreCase) ? fixedValue : (fixedValue + 500) / 1000;
+        return (int)Math.Clamp(milliseconds, int.MinValue, int.MaxValue);   // a longer time than an int holds is the longest one, not another (it wrapped)
     }
 
     /// <summary>The two numbers of <c>a .. b</c> as fixed point.</summary>

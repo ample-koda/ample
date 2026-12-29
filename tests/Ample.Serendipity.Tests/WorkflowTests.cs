@@ -157,6 +157,29 @@ public sealed class StudioBehaviourTests : IDisposable
     }
 
     [Fact]
+    public void An_own_value_stays_when_the_workflow_changes_until_it_is_given_back()
+    {
+        StudioSettings settings = new();
+        StudioBehaviour.Attach(settings);
+        StudioBehaviour.Choose(Workflow.Nectar);
+        StudioBehaviour.Set("block.open", "source");
+        WorkflowRules.Set(settings, WorkflowRules.Keys, Workflow.Ample, StudioBehaviour.Current);
+        Assert.Equal("editor", WorkflowRules.WorkflowValue(settings, "block.open"));
+        Assert.Null(WorkflowRules.WorkflowValue(settings, "layout"));
+        StudioBehaviour.Choose(Workflow.Ample);
+        StudioBehaviour.Choose(Workflow.Nectar);
+        Assert.Equal("source", StudioBehaviour.Of("block.open"));
+        Assert.Equal(KeyMap.ProfileVisualStudio, WorkflowRules.ProfileNow(settings));
+        Assert.Equal(Workflow.Nectar, StudioBehaviour.Of("layout"));
+        WorkflowRules.GiveBack(settings, "block.open");
+        WorkflowRules.GiveBack(settings, WorkflowRules.Keys);
+        StudioBehaviour.Refresh();
+        Assert.Equal("editor", StudioBehaviour.Of("block.open"));
+        Assert.Equal(KeyMap.ProfileFlStudio, WorkflowRules.ProfileNow(settings));
+        Assert.Null(WorkflowRules.WorkflowValue(settings, "block.open"));
+    }
+
+    [Fact]
     public void A_project_chooses_while_it_is_open_and_only_when_the_person_lets_it()
     {
         StudioSettings settings = new();

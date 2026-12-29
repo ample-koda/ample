@@ -1,3 +1,5 @@
+using Ample.Language;
+
 namespace Ample.Serendipity.MidiLive;
 
 /// <summary>
@@ -53,7 +55,8 @@ public static class LaunchkeyPages
     // whole names (also type.name) that do the same, or that make a block silent
     private static readonly HashSet<string> ChoosesAsAWhole = new(StringComparer.Ordinal)
     {
-        "enabled", "math", "voice", "swap", "linked", "link", "missing", "placements", "play", "end", "fingerprint", "auto_detect", "macro.output",
+        "enabled", "math", "voice", "swap", "linked", "link", "missing", "placements", "play", "end", "fingerprint", "file-start", "tail-bars", "ring-out",
+        "auto_detect", "macro.output",
     };
 
     /// <summary>
@@ -66,7 +69,7 @@ public static class LaunchkeyPages
     public static bool NeverOnAnEncoder(string type, string name)
     {
         ArgumentNullException.ThrowIfNull(name);
-        return ChoosesAsAWhole.Contains(name) || ChoosesAsAWhole.Contains(type + "." + name) || name.Split('-', '_').Any(Chooses.Contains);
+        return SoundWords.IsLine(type, name) || ChoosesAsAWhole.Contains(name) || ChoosesAsAWhole.Contains(type + "." + name) || name.Split('-', '_').Any(Chooses.Contains);
     }
 
     /// <summary>The parameters of a block as the encoders turn them, eight to a page: those of the table first, the rest in the order they have.</summary>

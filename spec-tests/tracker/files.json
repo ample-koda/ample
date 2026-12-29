@@ -651,6 +651,13 @@
    }
   },
   {
+   "name": "s3m-cut-opl",
+   "ids": "KS-04",
+   "bytes": "eNpzKcrPS2XADqQEGBiYGBjBbAVhJoZg5yBfB7baDQLIijgYOf/jAQz/2VHMZPJxdXRB4isa+jMAAMeoI8g=",
+   "expect": {"samples.0.encoding": 2, "samples.0.opl.bytes": [33, 49, 79, 0, 0, 0, 0, 0, 0, 0, 0, 0]},
+   "issues": ["AMP7044"]
+  },
+  {
    "name": "s3m-cut",
    "ids": "KS-04",
    "bytes": "eNpzKcrPS2XADqQEGBjYGNgZGIFsBWEmhmDnIF8HttoNAsiKOBg5/+MBDP8YgCQHAy+DEIM4gwyDIoMagw6SdsYQfz9XvWDfADBPmwFkNgsQ8wCxAVB6tQJUHVR9CW7ngtwXzOTj6uiCJKZo6M/w6VJQMchEGyAfZh4MpOUq5KQmpuAyz5OZyuaxUNk8Viqbx0Yl8wBk8FiO",
@@ -983,6 +990,20 @@
    "ids": "KF-15",
    "bytes": "eNrt1c9qE0EcB/CZmlhzqoSAeAtIIb2EPICHBCKYlNi/6iX3XiT1BYRscsrNQ8GLp4KnvkCvvbVv0UfwBdQurTQpJFEJS1r5zMLO8GNhvzPDzKfV2e40euXWfpjWck9j+o7pU1oprRTScb/2+FN/4ovygq2+YAsXaYjnacpWZ3tvf+vNq+r7xrvrZPVC/cNh72DqvEIslyZmcVIej5vxpn8R8td9svYy1nKDYXwdku8hebL6KCT5X4Nh/ud5SOKPYRyE8Plr+6iyc5z7UlxvH13uHjdHxfXTcaVy9u220ixU51XaHzduKzuDzTmVUbE7rvz+6YzKzGCZRL0TY37UOzG6f72Gf4g6GSybqJmv4dK3O/s1XPZ236cjk03Ue3VkMon6QG/If4j6UG/ILhCBCEQgAhGIQAQiEIEIRCACEYhABCIQgQhEIAIRiEAEIhCBCEQgAhGIQAQiEIEIRCACEYhABCIQgQhEIAIRiEAEIhCBCEQgAhGIQAQiEIEIRCACEYhABCIQgQhEIAIRiEAEIhCBCEQgAhGIQAQiEIEIRCACEYhABCIQgQhEIAIRiEAEIhCBCEQgAhGIQAQiEIEIRCACEYhABCIQgQhEIAIRiEAEIhCBCEQgAhGIQAQiEIEIRCACEYhA/N9BfBbeTg0brwAtb/yN",
    "expect": {"samples.0.frames": 32788, "samples.0.data.32767": 48, "samples.0.data.32768": 85, "samples.0.data.32787": -16}
+  },
+  {
+   "name": "it-cut-opl",
+   "ids": "KS-04",
+   "bytes": "eNrz9A3wdcxT8AxhwAZYBBiBJCMQijCJMHEC2Q0GbLUNSCoUKAQOFAKGk0BHSAJd6ekbEBzi7+eqF+4YBnaZA6NDWi4DDuCgwIPEW62AYLswQmhlBlYw3chvw2jA0tTM6MHQ+IGhkYOdmaGR9X9TM+u/EwyNjH+bGZsYFA39GQBSGS/T",
+   "expect": {"samples.0.encoding": 2, "samples.0.opl.bytes": [33, 49, 79, 0, 0, 0, 0, 0, 0, 0, 0, 0]},
+   "issues": ["AMP7044"]
+  },
+  {
+   "name": "it-plugin-twice",
+   "ids": "KS-04",
+   "bytes": "eNrz9A3wdcxT8AxhwAZYBBiBJCMQGgSKMHEyMDE0GLDVNiCpUKAQOFAIGB4DXWjMBHKKW4SBUQuQ9veNcNGZbPeegYGLoRmLp9wyi4pLGHADQvLEAGxuacGiLjg1OT8vBbc5hOSJAZ6+AcEh/n6ueuGOYWABI0ON1Mz0DOx+ZNwgAIp4IOYBYiWIDgaQWBwwlFnb5JiUGVjBYo38NowGLE3NjB4MjR8YGjnYmRkaWf83NbP+O8HQyPi3mbGJgcEwqrS+NMqQ4fyy7sbuZecB8/lMOA==",
+   "expect": {"plugins.length": 1, "plugins.0.slot": 3, "plugins.0.name": "First", "plugins.0.output": 4},
+   "issues": ["AMP7046", "AMP7051"]
   },
   {
    "name": "it-odd-samples",

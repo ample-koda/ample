@@ -24,7 +24,15 @@ namespace Ample.Plugins.Package;
 /// <param name="WholeSets">Whether whole sample sets and SoundFonts go in; by default only what this build uses (the presets, instruments and samples it played).</param>
 /// <param name="Flac">Whether the rendered audio inputs of a Derived export are stored as FLAC (needs the approval of a listening test; there is no guarantee that the audio stays identical).</param>
 /// <param name="FlacApproval">The id of the approved FLAC listening test.</param>
-internal sealed record TxExportRequest(string Path, string Mode, bool IncludeMaster, bool Compress, string? Folder, string? Name, bool WholeSets = false, bool Flac = false, string? FlacApproval = null);
+internal sealed record TxExportRequest(string Path, string Mode, bool IncludeMaster, bool Compress, string? Folder, string? Name,
+    bool WholeSets = false, bool Flac = false, string? FlacApproval = null)
+{
+    /// <summary>Gets the package file to write, a full path that may lie outside the project (the command line, where a person names it); null: in the project, by Folder and Name.</summary>
+    public string? Target { get; init; }
+
+    /// <summary>Gets whether only the zip stays (with Compress).</summary>
+    public bool ZipOnly { get; init; }
+}
 
 /// <summary>One file that goes into the package.</summary>
 internal sealed class TxAsset
@@ -48,6 +56,9 @@ internal sealed class TxAsset
     /// <summary>Gets or sets whether the file belongs to a sample set (a folder that is played by note or by name).</summary>
     public bool IsSetFile { get; set; }
 
+    /// <summary>Gets or sets a value indicating whether a block reads this file by its own name: it stays in the package, also when it lies in the folder of a set that does not play it.</summary>
+    public bool ReadByName { get; set; }
+
     /// <summary><c>whole</c> or <c>needed</c> (only the part of it this build uses).</summary>
     public string Selection { get; set; } = "whole";
 
@@ -69,6 +80,9 @@ internal sealed class TxAsset
     public int SubsetSamples { get; set; }
 
     public List<string> Presets { get; } = [];
+
+    /// <summary>Gets or sets whether an imported song uses the file too: what that song needs of it is not traced, so the whole file goes in.</summary>
+    public bool Nested { get; set; }
 
     /// <summary>The file the package reads its content from.</summary>
     public string Source => SubsetFile ?? FullPath;
@@ -93,6 +107,15 @@ internal sealed class TxDerivedAsset
 
     public int Bars { get; set; }
 
+    /// <summary>Gets the bar of the song where the sound starts.</summary>
+    public int At { get; init; } = 1;
+
+    /// <summary>Gets or sets the bars the sound lasts, also after the end of the song.</summary>
+    public int SoundBars { get; set; }
+
+    /// <summary>Gets the bars it sounds on after its placement, into the tail of the master.</summary>
+    public int TailBars => Math.Max(0, SoundBars - Bars);
+
     public double Seconds { get; set; }
 
     public bool Identity { get; set; }
@@ -113,6 +136,9 @@ internal sealed class TxPrepared
     public TxDoc Doc { get; init; } = null!;
 
     public AmpleDocument Parsed { get; init; } = null!;
+
+    /// <summary>Gets the song as the build read it (<see cref="Parsed"/> can be the text with every module written out).</summary>
+    public AmpleDocument Built { get; init; } = null!;
 
     public TxGraph Graph { get; init; } = null!;
 
@@ -141,6 +167,9 @@ internal sealed class TxPrepared
     public ControlService Control { get; set; } = null!;
 
     public List<TxAsset> Left { get; } = [];
+
+    /// <summary>Gets or sets the blocks that play plugins of this computer.</summary>
+    public IReadOnlyList<TxPluginBlock> PluginBlocks { get; set; } = [];
 
     /// <summary>Gets the trackers that play plugins of this computer.</summary>
     public List<TxTrackerPlugins> TrackerPlugins { get; } = [];
@@ -172,7 +201,7 @@ internal static class TxExport
             throw new AmpleException("AMP5430", "These files of the project have changes that are not saved: " + string.Join(", ", others.Take(5)) + (others.Length > 5 ? $" and {others.Length - 5} more" : string.Empty) + ". Save them first: a package is made from the saved files only.");
         }
 
-        string onDisk = await File.ReadAllTextAsync(ProjectPath.Resolve(s.Fs, s.Root, request.Path), ct).ConfigureAwait(false);
+        string onDisk = await File.ReadAllTextAsync(s.SongFile(request.Path), ct).ConfigureAwait(false);
         if (onDisk != d.Saved)
         {
             throw new AmpleException("AMP5430", "The file on disk is not the saved song of this session. Reload the song and save it first.");
@@ -203,9 +232,11 @@ internal static class TxExport
             throw new AmpleException("AMP5431", "The song cannot be built, so it cannot be exported: " + string.Join("; ", problems));
         }
 
+        // what the build is about to read: a file that changes before it is packed would be another sound than the master
+        string reads = BlockFiles.Stamp(TxFiles.Reads(s, parsed, d.Saved, ct));
         IReadOnlyList<IBlockRenderer> renderers = await s.RenderersAsync(ct).ConfigureAwait(false);
         ControlService control = s.NewControl(parsed, renderers);
-        BuildReport report = await s.Engine.BuildAsync(parsed, new BuildOptions("bake", null, null, 0, renderers, null, control, null, null), ct).ConfigureAwait(false);
+        BuildReport report = await s.Engine.BuildAsync(parsed, new BuildOptions("bake", null, null, 0, renderers, null, control, null, null) { Store = s.Store }, ct).ConfigureAwait(false);
         List<string> failed = [];
         foreach (string name in graph.Active.Order(StringComparer.Ordinal))
         {
@@ -223,24 +254,38 @@ internal static class TxExport
         }
 
         string fallback = string.Empty;
+        AmpleDocument built = parsed;
         string songText = d.Saved;
         if (request.Mode == "derived")
         {
             // module instances (use ... as ...) are cut like ordinary blocks: the Derived song is made from the text in which every use is expanded into its blocks
             ExpandedSong expanded = s.Modules().Expand(d.Saved, s.Spec);
-            if (expanded.Used.Count > 0 && expanded.Diagnostics.Count == 0)
+            if ((expanded.Used.Count > 0 || expanded.Components is { Count: > 0 }) && !expanded.Diagnostics.Any(x => x.Severity == Severity.Error))
             {
                 songText = expanded.Text;
                 parsed = Parser.Parse(songText, s.Spec);
                 graph = new TxGraph(parsed, s.Spec);
-                fallback = "The module instances (use ... as ...) are written out as ordinary blocks in this Derived package, so the package needs no module files.";
+                fallback = "The module and component instances (use ... as ...) are written out as ordinary blocks in this Derived package, so the package needs no files for them.";
             }
         }
 
-        TxPrepared p = new() { Renderers = renderers, Control = control, Request = request, Doc = d, Parsed = parsed, Graph = graph, Marks = TxMarks.Parse(songText), Report = report, SongText = songText, MasterTakeId = report.MasterTakeId };
+        TxPrepared p = new()
+        {
+            Renderers = renderers,
+            Control = control,
+            Request = request,
+            Doc = d,
+            Parsed = parsed,
+            Built = built,
+            Graph = graph,
+            Marks = TxMarks.Parse(songText),
+            Report = report,
+            SongText = songText,
+            MasterTakeId = report.MasterTakeId
+        };
         if (report.MasterTakeId is not null)
         {
-            p.MasterDataId = AudioData(s, report.MasterTakeId, null);
+            p.MasterDataId = AudioData(s.Bank, report.MasterTakeId, null);
         }
 
         if (fallback.Length > 0)
@@ -256,13 +301,56 @@ internal static class TxExport
                 + ": where they are not installed this song does not build. A Derived package holds the frozen sound of these trackers and plays anywhere.");
         }
 
-        p.TempFolder = Path.Combine(s.Root, ProjectLayout.AmpleFolder, "tmp", "tx-" + Guid.NewGuid().ToString("N")[..12]);
+        p.TempFolder = Path.Combine(s.TempRoot, "tx-" + Guid.NewGuid().ToString("N")[..12]);
+        try
+        {
+            await PrepareFilesAsync(s, p, ct).ConfigureAwait(false);
+            if (BlockFiles.Stamp(TxFiles.Reads(s, p.Built, d.Saved, ct)) != reads)
+            {
+                throw new AmpleException("AMP5436", "A file of the song changed while the package was made. Nothing was written; export again.");
+            }
+
+            if (request.Mode == "derived") await TxDerivedCheck.AddAsync(s, p, ct).ConfigureAwait(false);
+            p.PluginBlocks = TxPlugins.Of(s, p);
+            p.Warnings.AddRange(TxPlugins.Warnings(p.PluginBlocks));
+        }
+        catch
+        {
+            DropTemp(p);
+            throw;
+        }
+
+        foreach (BlockNode b in graph.All.Where(b => !graph.Active.Contains(b.Name) && !graph.Needed.Contains(b.Name)))
+        {
+            p.Warnings.Add($"{b.Name} is not part of the final result: it is {(request.Mode == "derived" ? "left out" : "kept in the package, but not built")}.");
+        }
+
+        return p;
+    }
+
+    /// <summary>Removes the temporary files of an export.</summary>
+    /// <param name="p">The export.</param>
+    public static void DropTemp(TxPrepared p)
+    {
+        try
+        {
+            if (Directory.Exists(p.TempFolder)) Directory.Delete(p.TempFolder, true);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // a temporary folder that cannot be removed now is removed with .ample/tmp later
+        }
+    }
+
+    private static async Task PrepareFilesAsync(ITxProject s, TxPrepared p, CancellationToken ct)
+    {
+        TxExportRequest request = p.Request;
         if (request.Mode == "derived")
         {
             await PrepareDerivedAsync(s, p, ct).ConfigureAwait(false);
         }
 
-        CollectAssets(s, p, ct);
+        TxFiles.Collect(s, p, ct);
         foreach (TxAsset a in p.Assets)
         {
             FileInfo info = new(a.FullPath);
@@ -291,22 +379,22 @@ internal static class TxExport
             }
         }
 
-        foreach (BlockNode b in graph.All.Where(b => !graph.Active.Contains(b.Name)))
+        foreach (IGrouping<string, TxAsset> same in p.Assets.GroupBy(a => a.EntryPath, StringComparer.OrdinalIgnoreCase).Where(g => g.Count() > 1))
         {
-            p.Warnings.Add($"{b.Name} is not part of the final result: it is {(request.Mode == "derived" ? "left out" : "kept in the package, but not built")}.");
+            p.Warnings.Add($"{string.Join(" and ", same.Select(a => a.EntryPath))} differ only in capitals. A package cannot hold both, because many computers see one file: "
+                + "give one of them another name first.");
         }
-
-        return p;
     }
 
-    private static string? AudioData(ITxProject s, string takeId, string? role)
+    /// <summary>The id of the sound of a take: the output with this role, or the main one.</summary>
+    internal static string? AudioData(Takebank bank, string takeId, string? role)
     {
-        TakeRead take = s.Bank.ReadTake(s.Bank.ResolveTakeId(takeId));
+        TakeRead take = bank.ReadTake(bank.ResolveTakeId(takeId));
         string[] preferred = ["master", "mix", "mixed", "audio", "out"];
         IEnumerable<TakeDataRef> data = role is not null ? take.Take.Data.Where(x => x.Role == role) : take.Take.Data.OrderBy(x => { int i = Array.IndexOf(preferred, x.Role); return i < 0 ? preferred.Length : i; });
         foreach (TakeDataRef d in data)
         {
-            using Stream st = s.Bank.OpenData(d.DataId);
+            using Stream st = bank.OpenData(d.DataId);
             byte[] head = new byte[4];
             if (st.Read(head, 0, 4) == 4 && head[0] == 'R' && head[1] == 'I' && head[2] == 'F' && head[3] == 'F')
             {
@@ -321,7 +409,8 @@ internal static class TxExport
     {
         TxDerivedPlan plan = p.Graph.PlanDerived(
             p.Marks,
-            b => p.TrackerPlugins.Any(t => t.Block == b.Name) || BlockFiles.Of(s.Root, s.AmpleRoot, p.Parsed, b, null, s.Spec, ct).Count > 0);
+            // a plugin block goes along with its sound
+            b => p.TrackerPlugins.Any(t => t.Block == b.Name) || (!TxPlugins.Is(b) && BlockFiles.Of(s.Root, s.AmpleRoot, p.Parsed, b, null, s.Spec, ct).Count > 0));
         p.Derived = plan;
         if (plan.Conflicts.Count > 0)
         {
@@ -330,17 +419,23 @@ internal static class TxExport
 
         Directory.CreateDirectory(p.TempFolder);
         Dictionary<string, TxDerivedAsset> byData = new(StringComparer.Ordinal);
-        Dictionary<string, string> inputName = new(StringComparer.Ordinal);
-        Dictionary<string, (string File, int Bars)> files = new(StringComparer.Ordinal);
+        Dictionary<string, TxInput> inputs = new(StringComparer.Ordinal);
+        HashSet<string> names = new(p.Graph.All.Select(b => b.Name), StringComparer.OrdinalIgnoreCase);
+        int songBars = s.Engine.SongBars(p.Parsed);
         foreach (TxCut cut in plan.Cuts)
         {
             BlockResult result = p.Report.Blocks.First(b => b.Block == cut.Block);
-            string dataId = AudioData(s, result.TakeId!, cut.Port) ?? throw new AmpleException("AMP5433", $"The output {cut.Key} has no audio that can be rendered, so it cannot be a Derived boundary.");
-            if (!byData.TryGetValue(dataId, out TxDerivedAsset? asset))
+            string dataId = AudioData(s.Bank, result.TakeId!, cut.Port) ?? throw new AmpleException("AMP5433",
+                $"The output {cut.Key} has no audio that can be rendered, so it cannot be a Derived boundary.");
+            BlockNode? cutNode = p.Graph.Block(cut.Block);
+            int at = cutNode is null ? 1 : BuildEngine.FirstBarOf(p.Parsed, cutNode);
+            string place = FormattableString.Invariant($"{dataId}|{at}");   // the same sound at two places of the song is two inputs
+            if (!byData.TryGetValue(place, out TxDerivedAsset? asset))
             {
                 // the sound of plugins that another computer may not have is called what it is: frozen
                 bool frozen = p.TrackerPlugins.Any(t => t.Block == cut.Block || p.Graph.Reaches(t.Block, null, cut.Block));
-                string name = Safe((frozen ? "frozen_" : "derived_") + cut.Block + (cut.Port is "out" or "audio" ? string.Empty : "_" + cut.Port));
+                string wanted = Safe((frozen ? "frozen_" : "derived_") + cut.Block + (cut.Port is "out" or "audio" ? string.Empty : "_" + cut.Port)), name = wanted;
+                for (int n = 2; !names.Add(name); n++) name = FormattableString.Invariant($"{wanted}_{n}");   // never the name of a block that stays
                 string tempFile = Path.Combine(p.TempFolder, name + ".wav");
                 await using (Stream source = s.Bank.OpenData(dataId))
                 await using (FileStream target = new(tempFile, FileMode.Create, FileAccess.Write, FileShare.None, 1 << 20))
@@ -359,20 +454,40 @@ internal static class TxExport
                     TempFile = tempFile,
                     DataId = dataId,
                     Seconds = seconds,
-                    Bars = BarsOf(p.Parsed, cut.Block, seconds),
+                    At = at,
+                    // placed no longer than the song, or it would make the song longer; what sounds after its end goes into the tail of the master
+                    SoundBars = BarsOf(p.Parsed, at, seconds),
+                    Bars = Math.Max(1, Math.Min(BarsOf(p.Parsed, at, seconds), songBars - at + 1)),
                 };
                 FileInfo info = new(tempFile);
                 asset.Size = info.Length;
                 await using FileStream hashed = new(tempFile, FileMode.Open, FileAccess.Read, FileShare.Read, 1 << 20);
                 asset.Sha256 = Convert.ToHexStringLower(await SHA256.HashDataAsync(hashed, ct).ConfigureAwait(false));
                 asset.Baked = [.. p.Graph.BakedBy(cut, plan.Live)];
-                byData[dataId] = asset;
+                byData[place] = asset;
                 p.DerivedAssets.Add(asset);
             }
 
             asset.Keys.Add(cut.Key);
-            inputName[cut.Key] = asset.InputName;
-            files[cut.Key] = (asset.File, asset.Bars);
+        }
+
+        // what said how long the song is can be in the sound now: the input that ends last then lasts until the end of the song
+        string Text()
+        {
+            foreach (TxDerivedAsset a in p.DerivedAssets)
+            {
+                foreach (string key in a.Keys) inputs[key] = new TxInput(a.InputName, a.File, a.At, a.Bars, a.TailBars);
+            }
+
+            return p.Graph.DerivedText(plan, inputs);
+        }
+
+        AmpleDocument Read(string text) => Parser.Parse(text, s.Spec, new ParseOptions { RequireProjectLine = true });
+        p.SongText = Text();
+        if (p.DerivedAssets.MaxBy(a => a.At + a.Bars) is { } last && s.Engine.SongBars(Read(p.SongText)) < songBars)
+        {
+            last.Bars = songBars - last.At + 1;
+            p.SongText = Text();
         }
 
         foreach (TxDerivedAsset a in p.DerivedAssets)
@@ -387,7 +502,7 @@ internal static class TxExport
             else if (cutBlock is not null && p.Graph.MainIn(cutBlock) is { } mainIn)
             {
                 TxEdge? feeder = p.Graph.Edges.FirstOrDefault(e => e.ToBlock == cut.Block && e.ToInput == mainIn && !e.Disabled);
-                if (feeder is not null && p.Report.Blocks.FirstOrDefault(b => b.Block == feeder.FromBlock)?.TakeId is { } feederTake && AudioData(s, feederTake, feeder.FromPort) == a.DataId)
+                if (feeder is not null && p.Report.Blocks.FirstOrDefault(b => b.Block == feeder.FromBlock)?.TakeId is { } feederTake && AudioData(s.Bank, feederTake, feeder.FromPort) == a.DataId)
                 {
                     a.Identity = true;
                     p.Warnings.Add($"{cut.Key}: the boundary changed nothing audible; the exported audio is identical to the audio that went in ({feeder.FromBlock}.{feeder.FromPort}).");
@@ -395,8 +510,7 @@ internal static class TxExport
             }
         }
 
-        p.SongText = p.Graph.DerivedText(plan, files, inputName);
-        AmpleDocument reparsed = Parser.Parse(p.SongText, s.Spec, new ParseOptions { RequireProjectLine = true });
+        AmpleDocument reparsed = Read(p.SongText);
         string[] errors = [.. reparsed.Diagnostics.Where(x => x.Severity == Severity.Error).Select(x => $"line {x.Line}: {x.Message}")];
         if (errors.Length > 0)
         {
@@ -439,14 +553,16 @@ internal static class TxExport
     private static Task SelectNeededAsync(TxPrepared p, UsageTrace trace, CancellationToken ct)
     {
         Directory.CreateDirectory(p.TempFolder);
-        bool Traced(TxAsset a) => a.UsedBy.All(b => p.Graph.Active.Contains(b));
+        bool Traced(TxAsset a) => !a.Nested && a.UsedBy.All(b => p.Graph.Active.Contains(b));
+        static string Untraced(IEnumerable<TxAsset> of, string what) =>
+            of.Any(a => a.Nested) ? $"a song that this song imports also uses {what}" : $"a block that is not part of the final result also uses {what}";
         List<TxAsset> drop = [];
         foreach (TxAsset a in p.Assets.Where(x => x.EntryPath.EndsWith(".sf2", StringComparison.OrdinalIgnoreCase)))
         {
             ct.ThrowIfCancellationRequested();
             if (!Traced(a))
             {
-                a.Reason = "a block that is not part of the final result also uses it";
+                a.Reason = Untraced([a], "it");
                 continue;
             }
 
@@ -476,7 +592,7 @@ internal static class TxExport
             {
                 foreach (TxAsset a in folder)
                 {
-                    a.Reason = "a block that is not part of the final result also uses this set";
+                    a.Reason = Untraced(folder, "this set");
                 }
 
                 continue;
@@ -497,7 +613,7 @@ internal static class TxExport
             foreach (TxAsset a in folder)
             {
                 string name = Ample.Audio.Engine.Instrument.ParseName(System.IO.Path.GetFileNameWithoutExtension(a.FullPath).ToLowerInvariant()).Name;
-                if (keptNames.Contains(name))
+                if (a.ReadByName || keptNames.Contains(name))
                 {
                     a.Selection = "needed";
                 }
@@ -517,82 +633,10 @@ internal static class TxExport
         return Task.CompletedTask;
     }
 
-    /// <summary>Collects the files the package must hold: every file a block reads (Full: all blocks; Derived: the blocks that stay), the settings that influence the sound, and the derived audio.</summary>
-    private static void CollectAssets(ITxProject s, TxPrepared p, CancellationToken ct)
+    /// <summary>The place of a file in the package, by where it lies.</summary>
+    internal static TxAsset Classify(string full, string root, IReadOnlyList<string> packs)
     {
-        IEnumerable<BlockNode> blocks = p.Request.Mode == "derived" ? p.Graph.All.Where(b => p.Derived!.Live.Contains(b.Name)) : p.Graph.All;
-        Dictionary<string, TxAsset> found = new(StringComparer.OrdinalIgnoreCase);
-        string root = Path.GetFullPath(s.Root).TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
-        IReadOnlyList<string> packs = AmpleHome.PackFolders(AmpleHome.DefaultPath(), s.AmpleRoot, s.Root);
-        foreach (BlockNode b in blocks)
-        {
-            HashSet<string> setFiles = new(StringComparer.OrdinalIgnoreCase);
-            foreach (string full in BlockFiles.Of(s.Root, s.AmpleRoot, p.Parsed, b, setFiles, s.Spec, ct))
-            {
-                string path = Path.GetFullPath(full);
-                if (!found.TryGetValue(path, out TxAsset? asset))
-                {
-                    asset = Classify(path, root, packs);
-                    found[path] = asset;
-                    p.Assets.Add(asset);
-                }
-
-                asset.UsedBy.Add(b.Name);
-                if (setFiles.Contains(full) || setFiles.Contains(path))
-                {
-                    asset.IsSetFile = true;
-                }
-            }
-        }
-
-        foreach (UseNode use in p.Parsed.Uses)
-        {
-            string module = Path.Combine(s.Root, "modules", use.Module + ".module");
-            if (File.Exists(module) && !found.ContainsKey(Path.GetFullPath(module)))
-            {
-                TxAsset asset = Classify(Path.GetFullPath(module), root, packs);
-                found[asset.FullPath] = asset;
-                p.Assets.Add(asset);
-            }
-        }
-
-        // the component files the song imports (and the files they import): the package must build without the project folder
-        string? ReadComponentFile(string target) => ComponentFile(s.Root, target) is { } full ? ProjectPath.ReadImportText(full) : null;
-
-        foreach (ComponentSource source in ComponentRegistry.Resolve(p.SongText, p.Request.Path, ReadComponentFile, s.Spec).Sources)
-        {
-            if (ComponentFile(s.Root, source.Origin) is not { } component || !File.Exists(component) || found.ContainsKey(component)) continue;
-            TxAsset asset = Classify(component, root, packs);
-            found[component] = asset;
-            p.Assets.Add(asset);
-        }
-
-        TxPluginSettings.Add(s, p, blocks);
-        p.Assets.Sort((a, b) => string.CompareOrdinal(a.EntryPath, b.EntryPath));
-    }
-
-    /// <summary>
-    /// The file an import names, or null when it lies outside the project, in its private folder or behind a link that leads there: a package never
-    /// takes such a file along (security finding 170).
-    /// </summary>
-    /// <param name="root">The project folder.</param>
-    /// <param name="target">The path as the song or the component writes it.</param>
-    /// <returns>The full path, or null.</returns>
-    internal static string? ComponentFile(string root, string target)
-    {
-        try
-        {
-            return Ample.Audio.Engine.EngineFiles.Resolve(root, target);
-        }
-        catch (AmpleException)
-        {
-            return null;
-        }
-    }
-
-    private static TxAsset Classify(string full, string root, IReadOnlyList<string> packs)
-    {
-        if (full.StartsWith(root, StringComparison.OrdinalIgnoreCase))
+        if (full.StartsWith(root, TxFiles.Compare))
         {
             string rel = full[root.Length..].Replace('\\', '/');
             return new TxAsset { EntryPath = rel, FullPath = full, OriginalPath = rel, Kind = "project" };
@@ -601,7 +645,7 @@ internal static class TxExport
         foreach (string pack in packs)
         {
             string prefix = Path.GetFullPath(pack).TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
-            if (full.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+            if (full.StartsWith(prefix, TxFiles.Compare))
             {
                 string rel = full[prefix.Length..].Replace('\\', '/');
                 string reference = rel == "licensed/musescore-general/MuseScore_General.sf2" ? "pack:musescore-general" : "pack:" + rel;
@@ -676,9 +720,11 @@ internal static class TxExport
             ["wholeSets"] = p.Request.WholeSets,
             ["suggestedMode"] = p.TrackerPlugins.Count > 0 ? "derived" : "full",
             ["trackerPlugins"] = TxTrackers.Manifest(p.TrackerPlugins),
+            ["blockPlugins"] = TxPlugins.Manifest(p.PluginBlocks),
             ["warnings"] = new JsonArray([.. p.Warnings.Select(x => (JsonNode)x)]),
         };
-        long total = p.Assets.Sum(a => a.Size) + p.DerivedAssets.Sum(a => a.Size) + (p.Request.IncludeMaster && p.MasterDataId is not null ? MasterSize(s, p) : 0);
+        long total = p.Assets.Sum(a => a.Size) + p.DerivedAssets.Sum(a => a.Size)
+            + p.PluginBlocks.DistinctBy(b => b.Key).Sum(b => b.Sounds.Sum(x => x.Size)) + (p.Request.IncludeMaster && p.MasterDataId is not null ? MasterSize(s, p) : 0);
         o["approximateBytes"] = (total + 2) / 3 * 4 + (total / 57 * 1);
         o["master"] = new JsonObject { ["included"] = p.Request.IncludeMaster && p.MasterDataId is not null, ["state"] = p.MasterDataId is null ? "none" : "current", ["takeId"] = p.MasterTakeId };
         if (p.Request.Mode == "derived" && p.Derived is { } plan)
@@ -732,15 +778,27 @@ internal static class TxExport
         return st.Length;
     }
 
-    /// <summary>Writes the package.</summary>
+    /// <summary>Writes the package. The temporary files of the export are gone afterwards, whatever happens.</summary>
     public static async Task<JsonObject> WriteAsync(ITxProject s, TxPrepared p, CancellationToken ct)
+    {
+        try
+        {
+            return await WritePackageAsync(s, p, ct).ConfigureAwait(false);
+        }
+        finally
+        {
+            DropTemp(p);
+        }
+    }
+
+    private static async Task<JsonObject> WritePackageAsync(ITxProject s, TxPrepared p, CancellationToken ct)
     {
         TxExportRequest r = p.Request;
         string folder = (r.Folder ?? "exports").Replace('\\', '/').Trim('/');
         string songName = System.IO.Path.GetFileNameWithoutExtension(r.Path);
         string name = Safe(string.IsNullOrWhiteSpace(r.Name) ? $"{songName}-{r.Mode}" : r.Name!);
-        string relative = (folder.Length == 0 ? name : folder + "/" + name) + ".ampletx";
-        string target = ProjectPath.Resolve(s.Fs, s.Root, relative);
+        string relative = r.Target ?? (folder.Length == 0 ? name : folder + "/" + name) + ".ampletx";
+        string target = r.Target ?? ProjectPath.Resolve(s.Fs, s.Root, relative);
         if (File.Exists(target) || File.Exists(target + ".zip"))
         {
             throw new AmpleException("AMP5435", $"There is already a package called {relative}. Choose another name: an existing package is never overwritten.");
@@ -751,10 +809,11 @@ internal static class TxExport
         sources.Add(new TxSource(r.Path, AmpleTx.Roles.Song, "text/plain", System.IO.Path.GetFileName(r.Path), r.Path, Text: p.SongText, Info: r.Mode == "derived" ? new JsonObject { ["derivedFrom"] = Sha(p.Doc.Saved), ["note"] = "The song of a Derived export: the graph before the audio inputs below is not in this package." } : null));
         foreach (TxAsset a in p.Assets)
         {
-            sources.Add(new TxSource(a.EntryPath, a.Role, MediaOf(a.EntryPath), System.IO.Path.GetFileName(a.FullPath), a.OriginalPath, File: a.Source, Info: AssetInfo(a)));
+            sources.Add(new TxSource(a.EntryPath, a.Role, MediaOf(a.EntryPath), System.IO.Path.GetFileName(a.FullPath), a.OriginalPath, File: a.Source, Info: AssetInfo(a),
+                ExpectedSha256: a.Sha256));
         }
 
-        FlacPreview? flac = r.Flac && r.Mode == "derived" ? TxFlac.Approved(r.FlacApproval, p) : null;
+        FlacPreview? flac = r.Flac && r.Mode == "derived" ? await TxFlac.ApprovedAsync(r.FlacApproval, s, p, ct).ConfigureAwait(false) : null;
         foreach (TxDerivedAsset a in p.DerivedAssets)
         {
             FlacStem? stem = flac?.Stems.FirstOrDefault(x => x.File == a.File && x.Supported);
@@ -777,9 +836,12 @@ internal static class TxExport
                 ["identity"] = a.Identity,
                 ["seconds"] = Math.Round(a.Seconds, 3),
                 ["bars"] = a.Bars,
-            }));
+                ["tailBars"] = a.TailBars,
+                ["at"] = a.At,
+            }, ExpectedSha256: stem?.FlacSha256 ?? a.Sha256));
         }
 
+        sources.AddRange(await TxPlugins.SourcesAsync(s, p.PluginBlocks, System.IO.Path.Combine(p.TempFolder, "plugin-sounds"), ct).ConfigureAwait(false));
         JsonObject? masterInfo = null;
         string? masterTemp = null;
         if (r.IncludeMaster && p.MasterDataId is not null)
@@ -817,23 +879,25 @@ internal static class TxExport
         {
             manifest["flac"] = true;
         }
-        string sha;
-        try
-        {
-            sha = TxWriter.Write(target, r.Mode, manifest, sources);
-        }
-        finally
-        {
-            try { Directory.Delete(p.TempFolder, true); } catch (IOException) { /* a temporary folder that cannot be removed now is removed with .ample/tmp later */ }
-        }
+
+        string sha = TxWriter.Write(target, r.Mode, manifest, sources, ct);
 
         JsonObject result = new() { ["path"] = relative, ["sha256"] = sha, ["size"] = new FileInfo(target).Length, ["mode"] = r.Mode, ["masterIncluded"] = masterInfo is not null, ["entries"] = sources.Count };
         if (r.Compress)
         {
-            string zip = TxPackage.Compress(target);
+            string zip;
+            try
+            {
+                zip = TxPackage.Compress(target);
+            }
+            finally
+            {
+                if (r.ZipOnly) File.Delete(target);   // made just above
+            }
+
             result["zip"] = relative + ".zip";
             result["zipSize"] = new FileInfo(zip).Length;
-            result["zipSha256"] = Convert.ToHexStringLower(SHA256.HashData(File.ReadAllBytes(zip)));
+            result["zipSha256"] = TxFiles.Sha(zip);
         }
 
         return result;
@@ -914,11 +978,9 @@ internal static class TxExport
         return Sha(text.ToString());
     }
 
-    // how many bars the sound of a block lasts, from the bar where its take starts
-    private static int BarsOf(AmpleDocument doc, string name, double seconds)
+    // how many bars a sound lasts, from the bar where it starts
+    private static int BarsOf(AmpleDocument doc, int origin, double seconds)
     {
-        BlockNode? block = doc.Blocks.FirstOrDefault(b => !b.Skipped && b.Name == name);
-        int origin = block is null ? 1 : BuildEngine.FirstBarOf(doc, block);
         double end = SongPlaces.BarsAt(doc.Project, SongPlaces.SecondsAt(doc.Project, origin) + seconds);
         return Math.Max(1, (int)Math.Ceiling(end - origin - 1e-6));
     }
@@ -971,10 +1033,12 @@ internal static class TxExport
         JsonObject settings = new() { ["song"] = song, ["project"] = projectSettings, ["render"] = render };
         string settingsFingerprint = Sha(settings.ToJsonString());
 
+        // a Derived package asks only for what is in it: a baked block needs no renderer or plugin any more
+        bool InPackage(BlockNode b) => p.Derived is null || p.Derived.Live.Contains(b.Name);
         JsonArray blocks = [];
         SortedDictionary<string, JsonObject> renderers = new(StringComparer.Ordinal);
         SortedSet<string> toolprints = new(StringComparer.Ordinal);
-        foreach (BlockNode b in doc.Blocks.Where(b => !b.Skipped).OrderBy(b => b.Name, StringComparer.Ordinal))
+        foreach (BlockNode b in doc.Blocks.Where(b => !b.Skipped && InPackage(b)).OrderBy(b => b.Name, StringComparer.Ordinal))
         {
             JsonObject entry = new() { ["name"] = b.Name, ["type"] = b.Type, ["class"] = b.Class, ["version"] = b.Version, ["inFinalResult"] = p.Graph.Active.Contains(b.Name) };
             if (s.Spec.Templates.TryGetValue(b.Type, out TemplateSpec? template))
@@ -1006,8 +1070,23 @@ internal static class TxExport
             blocks.Add(entry);
         }
 
+        foreach (TxDerivedAsset a in p.DerivedAssets)
+        {
+            TemplateSpec? template = s.Spec.Templates.GetValueOrDefault("import-audio");
+            blocks.Add(new JsonObject
+            {
+                ["name"] = a.InputName,
+                ["type"] = "import-audio",
+                ["templateVersion"] = template is null ? null
+                : template.Class + "@" + template.Version,
+                ["inFinalResult"] = true
+            });
+        }
+
         JsonArray plugins = [];
-        IEnumerable<string> usedPlugins = p.Graph.All.Where(b => p.Graph.Active.Contains(b.Name) && s.Spec.Templates.TryGetValue(b.Type, out TemplateSpec? t) && t.Plugin is not null).Select(b => s.Spec.Templates[b.Type].Plugin!).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal);
+        IEnumerable<string> usedPlugins = p.Graph.All.Where(b => p.Graph.Active.Contains(b.Name) && InPackage(b)
+            && s.Spec.Templates.TryGetValue(b.Type, out TemplateSpec? t) && t.Plugin
+            is not null).Select(b => s.Spec.Templates[b.Type].Plugin!).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal);
         (IReadOnlyList<Ample.Plugins.DiscoveredPlugin> found, _) = Ample.Plugins.PluginHost.Discover(Ample.Plugins.Analysis.AudioTranscriptionJob.InstalledPluginFolders(s.AmpleRoot));
         foreach (string id in usedPlugins)
         {
@@ -1037,6 +1116,7 @@ internal static class TxExport
                 ["toolprints"] = new JsonArray([.. toolprints.Select(x => JsonNode.Parse(x)!)]),
                 ["plugins"] = plugins,
                 ["trackerPlugins"] = TxTrackers.Manifest(p.TrackerPlugins.Where(t => p.Derived is null || p.Derived.Live.Contains(t.Block))),
+                ["blockPlugins"] = TxPlugins.Manifest(p.PluginBlocks),
                 ["models"] = models,
                 ["assets"] = new JsonArray([.. p.Assets.Select(a => (JsonNode)new JsonObject { ["path"] = a.EntryPath, ["sha256"] = a.Sha256, ["size"] = a.Size })]),
             },
@@ -1053,6 +1133,9 @@ internal static class TxExport
                 ["inputs"] = new JsonArray([.. p.DerivedAssets.Select(a => (JsonNode)new JsonObject { ["inputBlock"] = a.InputName, ["file"] = a.File, ["sha256"] = a.Sha256, ["renderedFrom"] = a.Cut.Key, ["boundary"] = a.Cut.Explicit ? "explicit" : a.Cut.RawSource ? "source" : "automatic", ["bakedBlocks"] = new JsonArray([.. a.Baked.Select(x => (JsonNode)x)]), ["identity"] = a.Identity })]),
                 ["keptSources"] = new JsonArray([.. plan2.KeptSources.Select(x => (JsonNode)x)]),
                 ["editableBlocks"] = new JsonArray([.. plan2.Live.Select(x => (JsonNode)x)]),
+                ["bakedFrom"] = new JsonArray([.. p.Graph.All.Where(b => !plan2.Live.Contains(b.Name)
+                    && p.DerivedAssets.Any(a => a.Baked.Contains(b.Name))).OrderBy(b => b.Name, StringComparer.Ordinal)
+                    .Select(b => (JsonNode)new JsonObject { ["name"] = b.Name, ["type"] = b.Type, ["class"] = b.Class, ["version"] = b.Version })]),
                 ["droppedBlocks"] = new JsonArray([.. p.Graph.All.Where(b => !plan2.Live.Contains(b.Name)).Select(b => (JsonNode)b.Name)]),
             };
         }

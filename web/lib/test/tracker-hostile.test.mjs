@@ -6,11 +6,11 @@ import { TrackerFormat, TrackerSeverity } from '../tracker/model/enums.mjs';
 import { TrackerControlKind } from '../tracker/model/notes.mjs';
 import { ExtraPlace, trackerPlugin } from '../tracker/model/plugin.mjs';
 import { Bytes } from '../tracker/formats/bytes.mjs';
-import { itCompressionUnpack } from '../tracker/formats/it-compression.mjs';
+import { itCompressionPack, itCompressionUnpack } from '../tracker/formats/it-compression.mjs';
 import { Box } from '../tracker/formats/mptm-container.mjs';
 import { trackerPlayOptions } from '../tracker/playing/options.mjs';
 import { TrackerEnd } from '../tracker/playing/plan.mjs';
-import { bytesOf, files } from './tracker-fixtures.mjs';
+import { bytesOf, contextOf, files } from './tracker-fixtures.mjs';
 import { differs, isHeard, isStopped, nextOf, optionsOf, planOf, songPlan, songs, textPlan, wholeOf } from './tracker-play.mjs';
 import { moduleOfText } from './tracker-tracer.mjs';
 
@@ -93,11 +93,74 @@ test('KS-05 a packed block with an impossible width ends', () => {
     for (const fill of [0x00, 0xFF, 0x80, 0x01]) {
       const block = new Uint8Array(66).fill(fill, 2);
       block[0] = 64;
-      const made = itCompressionUnpack(new Bytes(block, block.length), 0, 1_000_000, 1, wide, true);
+      const made = itCompressionUnpack(contextOf(block), 0, 1_000_000, 1, wide, true);
       assert.ok(made.cut && made.data.length <= block.length * 8);
     }
-    assert.ok(itCompressionUnpack(new Bytes(new Uint8Array(64), 64), 0, 400, 1, wide, false).cut);
+    assert.ok(itCompressionUnpack(contextOf(new Uint8Array(64)), 0, 400, 1, wide, false).cut);
   }
+});
+
+// an IT file with nothing in it but tables of places, and room behind them
+const itFile = (patterns, samples, room) => {
+  const file = new Uint8Array(0xC0 + (patterns + samples) * 4 + room), view = new DataView(file.buffer);
+  file.set(Buffer.from('IMPM'));
+  view.setUint16(0x24, samples, true);
+  view.setUint16(0x26, patterns, true);
+  view.setUint32(0x28, 0x02140214, true);
+  file[0x32] = 6;
+  file[0x33] = 125;
+  return { file, view };
+};
+
+for (const [mark, channels, fits] of [['STPM', 128, false], ['STPM', 4, true], ['', 0, true]]) {
+  test(`KS-03 the cells are counted with the channels the song ends with: ${channels}`, () => {
+    // three patterns of 1024 rows that name one channel, at one place in the file, and behind them the extension with the channels of the song
+    const { file, view } = itFile(3, 0, 8 + (mark ? 12 : 0)), at = file.length - 8 - (mark ? 12 : 0);
+    for (let p = 0; p < 3; p++) view.setUint32(0xC0 + p * 4, at, true);
+    view.setUint16(at + 2, 1024, true);
+    if (mark) {
+      file.set(Buffer.from(`${mark}...C`), at + 8);
+      view.setUint16(at + 16, 2, true);
+      view.setUint16(at + 18, channels, true);
+    }
+    const made = read(file, limits.of({ maxCells: 100_000 }));
+    assert.equal(made.module !== null, fits, JSON.stringify(made.issues));
+    if (fits) assert.ok(made.module.patterns.every((p) => p.cells.length === 1024 * Math.max(1, channels)));
+    else assert.ok(made.issues.some((i) => i.code === 'AMP7047' && i.message.startsWith('393216 cells')));
+  });
+}
+
+test('KS-05 an empty packed block ends the channel', () => {
+  const good = itCompressionPack(new Int16Array(0x8000), 0, 1, 0x8000, false, false, null);
+  const r = contextOf(Uint8Array.from([...good, 0, 0, ...good]));
+  assert.ok(itCompressionUnpack(r, 0, 0x18000, 1, false, false).cut);
+  assert.equal(r.packedBytes, good.length + 2);
+  const nothing = contextOf(new Uint8Array(1 << 20));
+  assert.ok(itCompressionUnpack(nothing, 0, 1 << 22, 2, false, false).cut);
+  assert.equal(nothing.packedBytes, 4);
+});
+
+test('KS-05 samples that all read the same packed data have a limit together', () => {
+  const song = (samples) => {
+    const { file, view } = itFile(0, samples, samples * 80 + 0x10000);
+    const data = file.length - 0x10000, heads = data - samples * 80;
+    for (let s = 0; s < samples; s++) {
+      const at = heads + s * 80;
+      view.setUint32(0xC0 + s * 4, at, true);
+      file[at + 0x12] = 9;   // there is data, and it is packed
+      file[at + 0x2E] = 1;
+      view.setUint32(at + 0x30, 1000, true);
+      view.setUint32(at + 0x3C, 8363, true);
+      view.setUint32(at + 0x48, data, true);
+    }
+    file.fill(0xFF, data + 2);
+    view.setUint16(data, 0xFFFE, true);
+    return file;
+  };
+  assert.ok(read(song(8)).module !== null);   // samples may share their data
+  const many = read(song(60));
+  assert.equal(many.module, null);
+  assert.ok(many.issues.some((i) => i.code === 'AMP7047' && i.message.includes('again and again')));
 });
 
 test('KS-06 a container that points at itself or counts to a billion ends', () => {
@@ -142,6 +205,21 @@ rounds.forEach(([rows, head, speed], i) => test(`KS-08 a song that goes round in
   assert.ok(plan.lengthFrames >= 1 && plan.lengthFrames <= 2 ** 28);
   assert.ok([TrackerEnd.LoopsBack, TrackerEnd.LimitReached, TrackerEnd.Finished].includes(plan.end));
 }));
+
+// 3,990 orders of 1,024 rows, each played 16 times by a pattern loop: 65 million rows in a text of 8 KB (HostileTests.LongWalk)
+const longWalk = (tempo) => moduleOfText(`tracker 1\nformat mptm\n${tempo}channel 1 pan 128\nsample 1 empty\npattern 0 rows 1024 {\n  0 1 ... .. ... SB0\n`
+  + `  1023 1 ... .. ... SBF\n}\nsequence 1 { ${Array(3990).fill(0).join(' ')} } speed 1\n`, 'walk');
+
+test('KS-08 a small module that asks for millions of ticks is cut with a message, at the frame of C#', () => {
+  const plan = planOf(longWalk('tempo 1000\ntempo-mode modern\nrows-per-beat 255\n'), cut(), limits.default);
+  assert.equal(plan.end, TrackerEnd.LimitReached);
+  assert.equal(plan.songFrames, 10_376_470);
+  assert.ok(plan.issues.some((i) => i.code === 'AMP5800' && i.message.includes('1000000 ticks')));
+});
+
+test('KS-08 at the fastest tempo of the old formats a song is as long as the frames allow', () => {
+  assert.equal(planOf(longWalk('tempo 255\n'), cut(), limits.default).songFrames, 2 ** 28);
+});
 
 test('KS-09 every long function stops when it is told to', () => {
   const stop = AbortSignal.abort(), module = songs.get('it'), plan = songPlan('it'), text = trackerText.format(module);
@@ -188,3 +266,48 @@ for (const id of [0xEFE6629C, 0xEF011F79, 0xEF3E932C, 0xDAFD8210, 0xEF985E71, 0x
     }
   });
 }
+
+for (const name of ['s3m-cut-opl', 'it-cut-opl']) {
+  test(`KS-04 ${name}: an FM sound that is cut off can still be played`, () => {
+    const made = read(bytesOf(name)).module;
+    assert.deepEqual(made.samples.filter((s) => s.opl).map((s) => s.opl.bytes.length), [12]);
+    const song = moduleOfText('tracker 1\nformat it\nchannel 1\nsample 1 opl 21 31 4F 00 F2 D2 52 73 00 00 0C 00 rate 8363 volume 64\n'
+      + 'pattern 0 rows 4 {\n  0 1 C-5 01\n}\nsequence 1 { 0 } speed 6\n', 'fm');
+    const sound = wholeOf(planOf({ ...song, samples: [{ ...song.samples[0], opl: made.samples[0].opl }] }, cut()));
+    assert.ok(sound.length > 0 && sound.every(Number.isFinite));
+  });
+}
+
+const ways = (plugins, channel) => ({ ...textPlan('tracker 1\nformat it\nchannel 1 plugin 1\nsample 1 empty\npattern 0 rows 1 { }\nsequence 1 { 0 } speed 6\n').module,
+  plugins, ...(channel ? {} : { channels: [] }) });
+
+test('KS-08 many ways through the plugin slots are walked once', () => {
+  // every slot twice, every slot to the next one: 2 to the power 90 ways. The list counts how often it is walked, and stops a walk that never ends.
+  let walked = 0;
+  class Counted extends Array {
+    * [Symbol.iterator]() {
+      if (++walked > 20_000) throw new Error('the slots are walked again for every way');
+      for (let i = 0; i < this.length; i++) yield this[i];
+    }
+  }
+  const slots = new Counted();
+  for (let slot = 1; slot <= 90; slot++) for (let n = 0; n < 2; n++) slots.push(trackerPlugin(slot, 0x56737450, 1, { name: `p${slot}`, output: slot + 1 }));
+  const module = ways(slots, true);
+  assert.equal(planOf(module, cut()).issues.filter((i) => i.code === 'AMP7051').length, 180);
+  assert.deepEqual(trackerDependencies.plugins(module).map((p) => p.uses), Array.from(slots, (p) => p.slot === 1 ? 1 : 2));
+});
+
+test('KS-08 the uses of a slot are counted as before', () => {
+  const uses = (module, slot) => module.channels.filter((c) => c.plugin === slot).length + module.instruments.filter((i) => i.plugin === slot).length
+    + module.plugins.filter((p) => p.slot === slot && (p.routing & 1)).length
+    + module.plugins.filter((p) => p.output === slot && p.slot < slot && uses(module, p.slot) > 0).length;
+  let random = 1;
+  const next = (most) => (random = (Math.imul(random, 1664525) + 1013904223) >>> 0) % 65521 % most;
+  for (let round = 0; round < 300; round++) {
+    const plugins = Array.from({ length: 1 + next(9) }, () => trackerPlugin(1 + next(7), 0x56737450, 1, { output: next(9), routing: next(4) === 0 ? 1 : 0, name: 'x' }));
+    const module = ways(plugins, round % 3 > 0);
+    assert.deepEqual(trackerDependencies.plugins(module).map((p) => p.uses), plugins.map((p) => uses(module, p.slot)));
+    const told = planOf(module, cut()).issues.filter((i) => i.code === 'AMP7051').map((i) => Number(/^Slot (\d+)/.exec(i.message)[1]));
+    assert.deepEqual(told, plugins.map((p) => p.slot).filter((slot) => uses(module, slot) > 0));
+  }
+});

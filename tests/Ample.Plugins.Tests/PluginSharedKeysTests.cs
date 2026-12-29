@@ -101,6 +101,34 @@ public sealed class PluginSharedKeysTests : IDisposable
         }
     }
 
+    // Failed before: a plugin was asked for blocks only while a key sounded, so what was played in its own window was never heard.
+    [Fact]
+    public async Task An_open_window_gets_blocks_without_a_key_and_that_alone_does_not_count_as_playing()
+    {
+        PluginLiveSession session = Session();
+        Assert.Null(await session.KeysBlockAsync(64, CancellationToken.None));
+        session.Notes.Window = true;
+        Assert.Equal(128, (await session.KeysBlockAsync(64, CancellationToken.None))!.Length);
+        Assert.False(session.Notes.Used);   // its process ends with the window
+        session.Notes.Window = false;
+        Assert.Null(await session.KeysBlockAsync(64, CancellationToken.None));
+    }
+
+    [Fact]
+    public void One_asks_for_the_blocks_and_the_keys_go_before_the_window()
+    {
+        PluginNotes notes = new();
+        object window = new(), keys = new(), other = new();
+        Assert.True(notes.Speaks(window, true));
+        Assert.True(notes.Speaks(keys, false));
+        Assert.False(notes.Speaks(window, true));
+        Assert.False(notes.Speaks(other, false));
+        notes.Leaves(window);   // not the one that has it
+        Assert.False(notes.Speaks(window, true));
+        notes.Leaves(keys);
+        Assert.True(notes.Speaks(window, true));
+    }
+
     // the notes of one plugin with a clock of the test: a tick is a frame
     private static (PluginNotes Notes, long[] Now) Notes()
     {
@@ -214,6 +242,25 @@ public sealed class PluginSharedKeysTests : IDisposable
         Assert.Equal((40, 0.0), ((int)rest[0]!["value"]!, (double)rest[2]!["value"]!));
     }
 
+    // one key comes 300 frames late; the keys after it are all early enough
+    [Theory]
+    [InlineData(false, 300)]
+    [InlineData(true, 0)]
+    public void The_delay_of_one_late_key_goes_away_with_the_short_delay_only(bool small, int left)
+    {
+        PluginNotes notes = new(Rate) { Rate = Rate, Clock = () => 0, Short = small };
+        List<int> at = [];
+        for (int press = 0; press < 40; press++)
+        {
+            long asked = press * 1000;   // the frame of the block, and the moment it is asked for
+            notes.Play(On(60, asked - (press == 1 ? 300 : 0)));
+            at.Add((int)notes.Merge([], PluginDriver.Keys, 1000).First(e => (string?)e!["type"] == "on")!["at"]!);
+        }
+
+        Assert.Equal((0, 0, 300), (at[0], at[1], at[2]));
+        Assert.Equal((left, left), (at[^1], notes.Late));
+    }
+
     [Fact]
     public void The_calls_of_the_keys_allocate_nothing_and_wait_for_nobody()
     {
@@ -241,6 +288,13 @@ public sealed class PluginSharedKeysTests : IDisposable
 
     private static bool Until(Func<bool> done) => SpinWait.SpinUntil(done, TimeSpan.FromSeconds(20));
 
+    // one stroke, when the plugin is there: a key before that has nothing to play. It is never struck again because it does not sound yet: it may be on its way
+    private static void Strike(PluginSharedKeys keys, int pitch)
+    {
+        Assert.True(Until(() => keys.IsReady));
+        keys.NoteOn(pitch, 100, Stopwatch.GetTimestamp());
+    }
+
     private static float Last(PluginSharedKeys keys)
     {
         float[] sound = new float[256];
@@ -255,15 +309,53 @@ public sealed class PluginSharedKeysTests : IDisposable
         return sound[254];
     }
 
+    // a key left the queue before it counted as held: whoever asked in between heard that nothing sounds
+    [Fact]
+    public async Task A_key_that_is_taken_from_the_queue_counts_all_the_time()
+    {
+        (PluginNotes notes, _) = Notes();
+        notes.Rate = 128;   // a block is a second
+        float[] silence = new float[256];
+        using CancellationTokenSource stop = new();
+        int turn = 0, missed = 0;   // an odd turn: a key was pressed and is not let go yet
+        Task asks = Task.Run(() =>
+        {
+            while (!stop.IsCancellationRequested)
+            {
+                int before = Volatile.Read(ref turn);
+                bool needs = notes.KeysNeed;
+                if (!needs && (before & 1) == 1 && Volatile.Read(ref turn) == before) Interlocked.Increment(ref missed);
+            }
+        });
+        try
+        {
+            for (int i = 0; i < 20_000; i++)
+            {
+                notes.Play(new KeyStep(KeyAct.On, 50, 100, 0, 0));
+                Interlocked.Increment(ref turn);
+                notes.Merge([], PluginDriver.Keys, 128);
+                Interlocked.Increment(ref turn);
+                notes.Play(new KeyStep(KeyAct.Off, 50, 0, 0, 0));
+                notes.Merge([], PluginDriver.Keys, 128);
+                notes.Heard(silence);   // a second without sound: the keys need no more
+                Assert.False(notes.KeysNeed);
+            }
+        }
+        finally
+        {
+            await stop.CancelAsync();
+            await asks;
+        }
+
+        Assert.Equal(0, missed);
+    }
+
     [Fact]
     public void While_the_song_stands_still_the_keys_play_the_one_plugin()
     {
         using PluginSharedKeys keys = Keys();
-        Assert.True(Until(() =>
-        {
-            if (!keys.Sounds) keys.NoteOn(50, 100, Stopwatch.GetTimestamp());   // the plugin may still be starting
-            return Math.Abs(Last(keys) - 0.05f) < 1e-6;
-        }));
+        Strike(keys, 50);
+        Assert.True(Until(() => Math.Abs(Last(keys) - 0.05f) < 1e-6));
         Assert.False(keys.InSong);
         keys.Rest(Stopwatch.GetTimestamp());
         Assert.True(Until(() => Last(keys) == 0));
@@ -275,11 +367,8 @@ public sealed class PluginSharedKeysTests : IDisposable
     {
         using PluginSharedKeys keys = Keys();
         Assert.True(Until(() => Instances == 1));
-        Assert.True(Until(() =>
-        {
-            if (!keys.Sounds) keys.NoteOn(50, 100, Stopwatch.GetTimestamp());
-            return Math.Abs(Last(keys) - 0.05f) < 1e-6;
-        }));
+        Strike(keys, 50);
+        Assert.True(Until(() => Math.Abs(Last(keys) - 0.05f) < 1e-6));
         PluginLiveInstrument song = SongTwin((0, true, 60, 100));
         Assert.True(Until(() => Math.Abs(Last(song) - 0.11f) < 1e-6));   // its 60 and the 50 of the key, once
         Assert.True(Until(() =>
@@ -330,11 +419,8 @@ public sealed class PluginSharedKeysTests : IDisposable
         Assert.True(Until(() => Instances == 1));
         using PluginLiveInstrument song = SongTwin((0, true, 60, 100));
         Assert.True(Until(() => Math.Abs(Last(song) - 0.06f) < 1e-6));
-        Assert.True(Until(() =>
-        {
-            if (!keys.Sounds) keys.NoteOn(50, 100, Stopwatch.GetTimestamp());
-            return Math.Abs(Last(song) - 0.11f) < 1e-6;
-        }));
+        Strike(keys, 50);
+        Assert.True(Until(() => Math.Abs(Last(song) - 0.11f) < 1e-6));
         keys.Dispose();   // with the key down
         Assert.True(Until(() => Math.Abs(Last(song) - 0.06f) < 1e-6));
         Assert.False(song.Failed);

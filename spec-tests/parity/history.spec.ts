@@ -67,7 +67,7 @@ test('a revision can be tagged and the tag is listed', async ({ page }) => {
   const tag = `v-${Date.now()}`;
   await bottomTab(page, 'hist');
   await page.locator('#hist g[data-node] circle').first().click({ button: 'right' });
-  await page.locator('#menu div', { hasText: 'Tag...' }).click();
+  await page.locator('#menu div', { hasText: 'Tag…' }).click();
   await dialog(page, 'Tag', [tag, 'test']);
   await expect.poll(async () => (await graph()).tags.map((t) => t.name)).toContain(tag);
   await expect(page.locator('#hist')).toContainText(`tag ${tag}`);

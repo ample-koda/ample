@@ -182,7 +182,7 @@ public sealed partial class TrackerView
             menu.Items.Add(ask);
         }
 
-        menu.IsOpen = true;
+        ThingMenu.Open(menu, "plain");
     }
 
     private void AddPatternItems(ItemCollection items)

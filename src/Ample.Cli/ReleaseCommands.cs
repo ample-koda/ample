@@ -65,7 +65,7 @@ internal static class ReleaseCommands
             throw new FileNotFoundException($"The language version file '{specPath}' was not found.");
         }
 
-        string language = JsonNode.Parse(File.ReadAllText(specPath))?["specVersion"]?.GetValue<string>() ?? "unknown";
+        string language = Ample.Core.Abstractions.StrictJson.Parse(File.ReadAllText(specPath))?["specVersion"]?.GetValue<string>() ?? "unknown";
         JsonArray items = [];
         foreach (string a in artefacts.OrderBy(Path.GetFileName, StringComparer.Ordinal))
         {

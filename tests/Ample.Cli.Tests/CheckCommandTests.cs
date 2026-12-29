@@ -48,6 +48,17 @@ public sealed class CheckCommandTests : IDisposable
         }
         """;
 
+    [Theory]
+    [InlineData("curve c {\n  value auto(1:0, 5:0.5)\n}", 1, "AMP5371")]
+    [InlineData("curve c {\n  value auto(1:0, 5:1)\n}\nfire f {\n  from c.level -> input\n}", 0, "AMP2297")]
+    [InlineData("sequencer s at 1 for 1 {\n  sequence {\n    sequencer 1\n    channel k drum\n    pattern a\n      k x..x\n    playlist\n      clip b track=1 at=1 for=1\n  }\n}", 1, "AMP5380")]
+    public void Check_reads_the_values_of_the_blocks_as_the_build_does(string blocks, int expected, string says)
+    {
+        (int code, string text) = Run("check", Write("reads.amplet", "composition \"r\" { ample 4  tempo 120  master-seed 1 }\n" + blocks + "\n"));
+        Assert.Contains(says, text, StringComparison.Ordinal);
+        Assert.Equal(expected, code);
+    }
+
     [Fact]
     public void Check_reads_a_component_file_as_a_component_file_without_a_project_line()
     {
@@ -57,6 +68,19 @@ public sealed class CheckCommandTests : IDisposable
         Assert.DoesNotContain("AMP1001", text, StringComparison.Ordinal);
         string bad = Write("bad.amplec", UpComponent.Replace("transpose(12)", "transpos(12)", StringComparison.Ordinal));
         Assert.Equal(1, Run("check", bad).Code);
+    }
+
+    // a drum grid and an option of a section stop a build, so they are an error here too (#3403)
+    [Theory]
+    [InlineData("drums k {\n  pattern \"kick:x... hat:..x...>...x...<.\"\n}", "AMP5351", "hat")]
+    [InlineData("synth k {\n  amp { release loud }\n}", "AMP5351", "release loud")]
+    [InlineData("drums k {\n  pattern \"kick:x... hat:..x>...x<..x...\"\n}", null, "")]
+    public void Check_says_what_the_build_refuses(string block, string? expected, string named)
+    {
+        (int code, string text) = Run("check", Write("readers.amplet", "composition \"x\" { ample 4  tempo 90  master-seed 1 }\n" + block + "\n"));
+        Assert.Equal(expected is null ? 0 : 1, code);
+        if (expected is null) Assert.DoesNotContain(" error ", text, StringComparison.Ordinal);
+        else Assert.Contains(text.Split('\n'), l => l.Contains("error " + expected, StringComparison.Ordinal) && l.Contains(named, StringComparison.Ordinal));
     }
 
     [Theory]

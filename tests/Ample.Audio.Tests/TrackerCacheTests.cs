@@ -51,7 +51,10 @@ public sealed class TrackerCacheTests(ITestOutputHelper output) : IDisposable
             if (++opened > 1) return;
             string target = replaced ? full + ".new" : full;
             using (FileStream grow = new(target, FileMode.OpenOrCreate, FileAccess.Write, FileShare.ReadWrite)) grow.SetLength(huge);
-            if (replaced) File.Move(target, full, overwrite: true);
+            if (!replaced) return;
+            // as an editor saves on Windows: the open file (shared for delete) may be renamed, but not overwritten while it is open
+            File.Move(full, full + ".old");
+            File.Move(target, full);
         };
         try
         {
@@ -107,6 +110,39 @@ public sealed class TrackerCacheTests(ITestOutputHelper output) : IDisposable
         using CancellationTokenSource stop = new();
         stop.Cancel();
         Assert.ThrowsAny<OperationCanceledException>(() => AudioFile.DecodeWav(flac, "tick.flac", 1 << 20, stop.Token));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void A_plan_of_other_limits_does_not_answer(bool strictFirst)
+    {
+        TrackerPlanCache.Clear();
+        TrackerPlayOptions options = new();
+        TrackerPlan Ask(TrackerLimits limits) => TrackerPlanCache.Get(Tiny, options, limits, CancellationToken.None);
+        void Refuse() => Assert.Equal("AMP5813", Assert.Throws<AmpleException>(() => Ask(new TrackerLimits { MaxTicks = 4 })).DiagnosticCode);
+        if (strictFirst) Refuse();
+        TrackerPlan plan = Ask(TrackerLimits.Default);
+        Assert.Equal(TrackerPlayer.Prepare(Tiny.Module, options, TrackerLimits.Default, CancellationToken.None).LengthFrames, plan.LengthFrames);
+        Refuse();
+        Assert.Same(plan, Ask(new TrackerLimits()));
+    }
+
+    [Fact]
+    public void Every_limit_that_a_player_works_with_has_a_plan_of_its_own()
+    {
+        TrackerPlanCache.Clear();
+        TrackerPlan Ask(TrackerLimits limits) => TrackerPlanCache.Get(Tiny, new TrackerPlayOptions(), limits, CancellationToken.None);
+        TrackerPlan plan = Ask(TrackerLimits.Default);
+        string[] reading = [nameof(TrackerLimits.MaxFileBytes), nameof(TrackerLimits.MaxSampleBytes), nameof(TrackerLimits.MaxCells)];   // the module is there already
+        foreach (System.Reflection.PropertyInfo limit in typeof(TrackerLimits).GetProperties().Where(p => p.GetMethod is { IsStatic: false }))
+        {
+            TrackerLimits half = new();
+            limit.SetValue(half, Convert.ChangeType(Convert.ToInt64(limit.GetValue(half), null) / 2, limit.PropertyType, null));
+            TrackerPlan other = Ask(half);
+            Assert.True(ReferenceEquals(plan, other) == reading.Contains(limit.Name), limit.Name);
+            Assert.Same(other, Ask(half));
+        }
     }
 
     [Theory]

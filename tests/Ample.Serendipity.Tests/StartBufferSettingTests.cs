@@ -24,7 +24,7 @@ public sealed class StartBufferSettingTests
     public void The_setting_is_read_and_written_through_the_catalog_and_held_inside_its_limits()
     {
         SettingItem item = SettingsCatalog.Items.Single(i => i.Title == "Pulse start buffer (ms)");
-        Assert.Equal("Audio & playback", item.Category);
+        Assert.Equal(SettingsCatalog.Audio, item.Category);
         StudioSettings s = new();
         Assert.Equal(1000.0, (double)item.Get(s));
         item.Set(s, 1500.0);

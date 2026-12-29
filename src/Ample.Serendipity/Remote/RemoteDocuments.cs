@@ -247,7 +247,9 @@ public sealed class RemoteDocuments
     public async Task<string> ReadFileAsync(string relative, CancellationToken cancellationToken = default)
     {
         _ = LocalPath(Root, relative);
-        string body = await client.GetStringAsync("/api/file?path=" + Uri.EscapeDataString(relative), cancellationToken).ConfigureAwait(false);
+        // the answer is read with a counted limit: the check below came after the whole body was in memory (security finding 258); a character takes up to four bytes
+        byte[] raw = await client.GetBytesAsync("/api/file?path=" + Uri.EscapeDataString(relative), MaxFileBytes * 4, cancellationToken).ConfigureAwait(false);
+        string body = Encoding.UTF8.GetString(raw);
         if (body.Length > MaxFileBytes) throw new InvalidDataException(relative + " is bigger than " + MaxFileBytes + " bytes; it is not read.");
         using JsonDocument json = JsonDocument.Parse(body);
         return Text(json.RootElement, "text") ?? throw new InvalidDataException("The server gave no text for " + relative + ".");

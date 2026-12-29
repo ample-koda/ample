@@ -91,6 +91,7 @@ public sealed class Journal : IDisposable
     public static async ValueTask<Journal> OpenAsync(IFileSystem fs, IClock clock, string projectRoot, string projectId, JournalOptions? options = null, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(fs);
+        Takes.StorageFolders.EnsureOwn(projectRoot, deep: false);   // finding 185
         Journal j = new(fs, clock, projectRoot, projectId, options ?? new JournalOptions());
         fs.CreateDirectory(j.folder);
         DataCipher? cipher = j.Cipher();

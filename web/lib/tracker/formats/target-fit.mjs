@@ -100,6 +100,7 @@ export class TargetFit {
     checkToken(this.token);
     if (this.rules.format === TrackerFormat.S3m) rateFitRun(this.d, this.losses);
     this.cells();
+    if (this.rules.format === TrackerFormat.S3m) this.mixedChannels();
     this.patternSettings();
     if (this.rules.format !== TrackerFormat.Mptm) this.orders(sequence);
     this.modEnd();
@@ -516,6 +517,24 @@ export class TargetFit {
       }
 
       if (cells !== null) this.d.patterns[p] = ({ ...old, cells: [...cells] });
+    }
+  }
+
+  // Scream Tracker 3 gives a channel to samples or to the FM chip. The file holds both and other players play both, so this is said and nothing changes.
+  mixedChannels() {
+    let first = new Array(this.d.channels.length).fill(0);
+    for (let p = 0; p < this.d.patterns.length; p++) {
+      let { cells, channels } = this.d.patterns[p];
+      for (let i = 0; i < cells.length; i++) {
+        let sample = this.d.samples[cells[i].instrument - 1], channel = i % channels;
+        if (sample === undefined || (sample.opl === null && sample.frames === 0)) continue;
+        let kind = sample.opl === null ? 1 : 2;
+        if (first[channel] === 0) first[channel] = kind;
+        if (first[channel] === kind || first[channel] === 3) continue;
+        first[channel] = 3;
+        this.losses.add('Channels that play samples and FM instruments: Scream Tracker 3 does not support that. OpenMPT plays them.',
+          trackerPlace(undefined, undefined, undefined, undefined, undefined, undefined, undefined, p, Math.trunc(i / channels), channel + 1), false);
+      }
     }
   }
 

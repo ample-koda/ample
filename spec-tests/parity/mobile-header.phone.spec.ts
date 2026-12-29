@@ -115,3 +115,14 @@ test('the arrangement tools are one row of icons above the transport and the lan
   expect(bars).toBe(1);
   expect((await page.locator('.arr-labels').boundingBox())!.width).toBeLessThanOrEqual(100);
 });
+
+test('Transport… in the more menu opens what the bar of a wide screen has: repeat, live or exact, and the metronome', async ({ page }) => {
+  await page.locator('#btn-more').tap();
+  await page.locator('#more-popup').getByRole('menuitem', { name: 'Transport…' }).tap();
+  const menu = page.locator('#menu');
+  await expect(menu.getByText('Repeat')).toBeVisible();
+  await expect(menu.getByText('Metronome').first()).toBeVisible();   // its key is in the same line
+  const box = (await menu.boundingBox())!;
+  expect(box.x).toBeGreaterThanOrEqual(0);
+  expect(box.x + box.width).toBeLessThanOrEqual(390);
+});

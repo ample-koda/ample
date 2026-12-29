@@ -106,7 +106,7 @@ internal static class TrackerSize
             size += Of(fill.Text, seen) + fill.Lines.Sum(l => 80L + (8L * l.Inserted.Count)) + fill.Issues.Sum(i => Small + Of(i.Message, seen));
         }
 
-        size += loaded.Files.Sum(f => Small + Of(f.Path, seen) + Of(f.Full, seen));
+        size += loaded.Files.Sum(f => Small + Of(f.Path, seen) + Of(f.Full, seen)) + loaded.Passed.Sum(p => Of(p, seen));
         return size + loaded.Missing.Sum(m => Small + Of(m.Name, seen) + Of(m.Folder, seen) + Of(m.Why, seen));
     }
 

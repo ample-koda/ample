@@ -42,8 +42,9 @@
 {"name":"space-at-top","rate":44100,"length":13230,"seed":"0","text":{"space":"200 %"},"notes":[[2205,6615,60,100]],"hash":"0x5fa89256"},
 {"name":"space-above-range","rate":44100,"length":13230,"seed":"0","text":{"space":"300 %"},"notes":[[2205,6615,60,100]],"same":"space-at-top","hash":"0x5fa89256"},
 {"name":"space-freeze","rate":44100,"length":13230,"seed":"0","text":{"space":"180 %"},"notes":[[0,2205,60,100],[6615,2205,64,100]],"hash":"0x683b8274"},
-{"name":"geometry-at-top","rate":44100,"length":13230,"seed":"0","text":{"geometry":"100 %"},"notes":[[2205,6615,60,100]],"hash":"0xcc8f81c0"},
-{"name":"geometry-above-range","rate":44100,"length":13230,"seed":"0","text":{"geometry":"150 %"},"notes":[[2205,6615,60,100]],"same":"geometry-at-top","hash":"0xcc8f81c0"},
+{"name":"geometry-at-top","rate":44100,"length":13230,"seed":"0","text":{"geometry":"100 %"},"notes":[[2205,6615,60,100]],"hash":"0x6511606b"},
+{"name":"geometry-at-top-in-ample-3","rate":44100,"length":13230,"seed":"0","text":{"geometry":"100 %","bow-loop":"ample-legacy-v0.3.2"},"notes":[[2205,6615,60,100]],"hash":"0xcc8f81c0"},
+{"name":"geometry-above-range","rate":44100,"length":13230,"seed":"0","text":{"geometry":"150 %"},"notes":[[2205,6615,60,100]],"same":"geometry-at-top","hash":"0x6511606b"},
 {"name":"velocity-0","rate":44100,"length":13230,"seed":"0","text":{"velocity":"0 %"},"notes":[[2205,6615,60,30]],"hash":"0xb0028249"},
 {"name":"velocity-full","rate":44100,"length":13230,"seed":"0","text":{},"notes":[[2205,6615,60,30]],"hash":"0x9008e9ff"},
 {"name":"voices-3","rate":44100,"length":13230,"seed":"0","text":{"voices":"3"},"notes":[[0,8000,60,100],[2000,8000,64,90],[4000,8000,67,110]],"hash":"0x1a62f36b"},
@@ -73,5 +74,6 @@
 {"name":"contour-edge","rate":44100,"length":13230,"seed":"0","text":{"contour":"38 %","bow":"50 %"},"notes":[[2205,6615,60,100]],"hash":"0x9f327c62"},
 {"name":"strings-chord-10","rate":44100,"length":13230,"seed":"0","text":{"model":"strings","geometry":"10 %"},"notes":[[2205,6615,60,100]],"hash":"0x8ae581d0"},
 {"name":"space-raw-edge","rate":44100,"length":13230,"seed":"0","text":{"space":"4.5 %"},"notes":[[2205,6615,60,100]],"same":"space-raw","hash":"0x68b65a09"},
-{"name":"sleep","rate":44100,"length":88200,"seed":"0","text":{},"notes":[[0,2205,72,100]],"hash":"0x9bd13de7"}
+{"name":"sleep","rate":44100,"length":88200,"seed":"0","text":{},"notes":[[0,2205,72,100]],"hash":"0xc7b446c7"},
+{"name":"sleep-in-ample-3","rate":44100,"length":88200,"seed":"0","text":{"bow-loop":"ample-legacy-v0.3.2"},"notes":[[0,2205,72,100]],"hash":"0x9bd13de7"}
 ]}

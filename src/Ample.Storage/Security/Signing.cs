@@ -38,7 +38,7 @@ public sealed class SigningKeys
         Directory.CreateDirectory(folder);
         KeyFile file = new() { KeyId = keyId, Algorithm = "ecdsa-p256-sha256", PublicKey = Convert.ToBase64String(publicKey), Created = now, Iterations = iterations, Salt = Convert.ToBase64String(salt), PrivateKey = Convert.ToBase64String(Crypto.Seal(kek, ecdsa.ExportPkcs8PrivateKey(), Encoding.UTF8.GetBytes(keyId))) };
         Write(file);
-        File.WriteAllText(Path.Combine(folder, "active.txt"), keyId + "\n");
+        Ample.Audio.IO.AtomicFile.ReplaceText(Path.Combine(folder, "active.txt"), keyId + "\n");
         return Info(file);
     }
 
@@ -211,8 +211,7 @@ public static class Signatures
 
         (string keyId, string publicKey, string signature) = keys.Sign(passphrase, Message(projectId, seq, head, now));
         string line = JsonSerializer.Serialize(new { keyId, publicKey, seq, head, at = now.UtcDateTime.ToString("O", CultureInfo.InvariantCulture), signature }, Options);
-        Directory.CreateDirectory(Path.GetDirectoryName(LogOf(projectRoot))!);
-        File.AppendAllText(LogOf(projectRoot), line + "\n");
+        Ample.Audio.IO.PrivateFile.AppendText(projectRoot, LogOf(projectRoot), line + "\n");
         return (seq, keyId);
     }
 
@@ -318,7 +317,8 @@ public static class Signatures
         string hash = FileHash(file);
         (string keyId, string publicKey, string signature) = keys.Sign(passphrase, Encoding.UTF8.GetBytes($"ample-file-sig1|{hash}"));
         string sig = file + ".sig";
-        File.WriteAllText(sig, JsonSerializer.Serialize(new { keyId, publicKey, sha256 = hash, at = now.UtcDateTime.ToString("O", CultureInfo.InvariantCulture), signature }, Indented) + "\n");
+        string at = now.UtcDateTime.ToString("O", CultureInfo.InvariantCulture);
+        Ample.Audio.IO.AtomicFile.ReplaceText(sig, JsonSerializer.Serialize(new { keyId, publicKey, sha256 = hash, at, signature }, Indented) + "\n");
         return sig;
     }
 

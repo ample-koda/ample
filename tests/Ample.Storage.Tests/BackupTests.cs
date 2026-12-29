@@ -178,6 +178,39 @@ public sealed class BackupTests : IDisposable
     }
 
     [Fact]
+    public void Opening_a_store_writes_nothing_and_a_folder_without_a_backup_is_not_pruned()
+    {
+        // the folder of a git repository has an "objects" of its own: a prune emptied it, and the dry run said 0 files
+        string target = Path2("repo", ".git"), theirs = Path.Combine(target, "objects", "ab", new string('c', 38));
+        Put(target, "objects/ab/" + new string('c', 38), "a git object");
+        BackupStore store = new(target, clock);
+        Assert.Empty(store.List());
+        Assert.False(Directory.Exists(Path.Combine(target, "backups")));
+        Assert.Equal("AMP5303", Assert.Throws<AmpleException>(() => store.PlanPrune(new PruneRules(1, 0))).DiagnosticCode);
+        Assert.True(File.Exists(theirs));
+    }
+
+    [Fact]
+    public async Task A_prune_deletes_and_counts_only_files_with_the_shape_of_a_stored_file()
+    {
+        string root = await ProjectWithFilesAsync(), target = Path2("target");
+        (Guid id, string name) = Identity(root);
+        BackupStore store = new(target, clock);
+        store.Create(root, id, name);
+        string hash = "ab" + new string('0', 62);
+        string[] others = ["objects/ab/" + new string('c', 38), "objects/cd/" + hash, "objects/" + hash, "objects/ab/deeper/" + hash, "objects/ab/" + hash + ".part"];
+        foreach (string other in others) Put(target, other, "not ours");
+        Put(target, "objects/ab/" + hash, "left by a stopped backup");
+        PrunePlan plan = store.PlanPrune(new PruneRules(1, 0));
+        Assert.Empty(plan.Remove);
+        Assert.Equal((1, 24L), (plan.ObjectsFreed, plan.BytesFreed));
+        store.Prune(plan);
+        Assert.False(File.Exists(Path.Combine(target, "objects", "ab", hash)));
+        Assert.All(others, o => Assert.True(File.Exists(Path.Combine(target, o)), o));
+        Assert.True(store.Verify("latest").Ok);
+    }
+
+    [Fact]
     public async Task Prune_is_a_dangerous_act_with_a_dry_run_and_never_removes_the_last_good_backup()
     {
         string root = await ProjectWithFilesAsync();

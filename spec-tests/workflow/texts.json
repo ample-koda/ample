@@ -80,6 +80,14 @@
         "solo": "Plays only that channel"
       }
     },
+    "playlist.view": {
+      "title": "The Playlist opens with",
+      "values": {
+        "lines": "A line for each sound",
+        "tracks": "Free tracks"
+      },
+      "only": "studio"
+    },
     "transport.modes": {
       "title": "Choices beside Play",
       "values": {
@@ -190,5 +198,5 @@
     }
   },
   "note": "This changes the layout, the keys and the mouse. Your song stays the same. You can switch later in the settings.",
-  "settingsNote": "This changes the layout, the keys, the mouse and the settings below. Your song stays the same, and so do the shortcut keys you changed yourself."
+  "settingsNote": "This changes the layout, the keys, the mouse and the settings below. Your song stays the same, and so does everything you changed yourself."
 }

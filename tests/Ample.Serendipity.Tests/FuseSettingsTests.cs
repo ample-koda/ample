@@ -104,16 +104,29 @@ public sealed class FuseSettingsTests
         Assert.Equal("TAKE", BlockGraphView.FuseBadge(FuseKind.Cached));
     }
 
+    [Theory]
+    [InlineData(110, false)]   // normalize v1.0: beside the button
+    [InlineData(172, true)]    // a long type: in the head
+    public void The_chip_on_a_card_is_clear_of_the_light_of_the_power(double used, bool inHead)
+    {
+        System.Windows.Point card = new(100, 50);
+        double button = card.X + 180;
+        (System.Windows.Rect chip, bool head) = BlockGraphView.FuseChip(card, card.X + used, button, 30, new(44, 14));
+        Assert.Equal(inHead, head);
+        Assert.False(chip.IntersectsWith(BlockGraphView.PowerRect(card)));
+        Assert.True(head ? chip.Bottom < card.Y + BlockGraph.HeadHeight && chip.X >= card.X + 25 : chip.X >= card.X + used && chip.Right <= button && chip.Top > card.Y + BlockGraph.HeadHeight);
+    }
+
     [Fact]
     public void The_approximation_settings_have_rows_in_the_settings_window()
     {
         // Z61: the switch and the per-block list of W11 can be changed in the settings window, not only in settings.json
         StudioSettings settings = new();
-        SettingItem all = SettingsCatalog.Items.Single(i => i.Category == "Fuse" && i.Title == "Approximations");
+        SettingItem all = SettingsCatalog.Items.Single(i => i.Id == "fuse.approximations");
         all.Set(settings, false);
         Assert.False(settings.Fuse.Approximations);
         Assert.False((bool)all.Get(settings));
-        SettingItem exact = SettingsCatalog.Items.Single(i => i.Category == "Fuse" && i.Kind == SettingKind.Text);
+        SettingItem exact = SettingsCatalog.Items.Single(i => i.Id == "fuse.exact-blocks");
         exact.Set(settings, " echo, wall;echo  hall ");
         Assert.Equal(["echo", "wall", "hall"], settings.Fuse.ExactBlocks);
         Assert.Equal("echo, wall, hall", exact.Get(settings));

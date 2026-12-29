@@ -10,9 +10,10 @@ public sealed class LaneLevelsTests
     [InlineData("audio1", 0)]
     [InlineData("in1", 0)]
     [InlineData("audio64", 63)]
+    [InlineData("audio512", 511)]
     [InlineData("in12", 11)]
     [InlineData("audio0", -1)]
-    [InlineData("audio65", -1)]
+    [InlineData("audio513", -1)]
     [InlineData("audio", -1)]
     [InlineData("input1", -1)]
     [InlineData("in-1", -1)]
@@ -51,6 +52,21 @@ public sealed class LaneLevelsTests
         float[] envelope = [0.5f, 0.5f];
         Assert.Equal(0f, LaneLevels.PeakAt(envelope, TimeSpan.FromSeconds(5)));
         Assert.Equal(0f, LaneLevels.PeakAt(envelope, TimeSpan.FromMilliseconds(-10)));
+    }
+
+    // a synth at bar 9 has a take from bar 9 on, and the meters ask by the time of the song
+    [Fact]
+    public void A_take_that_begins_later_is_silent_until_its_start()
+    {
+        float[] take = [0.5f, 0.25f];
+        float[] song = LaneLevels.InSong(take, 16);
+        Assert.Equal(0f, LaneLevels.PeakAt(song, TimeSpan.Zero));
+        Assert.Equal(0f, LaneLevels.PeakAt(song, TimeSpan.FromSeconds(15.9)));
+        Assert.Equal(0.5f, LaneLevels.PeakAt(song, TimeSpan.FromSeconds(16.01)));
+        Assert.Equal(0.25f, LaneLevels.PeakAt(song, TimeSpan.FromSeconds(16.06)));
+        Assert.Same(take, LaneLevels.InSong(take, 0));
+        Assert.Same(take, LaneLevels.InSong(take, double.NaN));
+        Assert.Empty(LaneLevels.InSong([], 16));
     }
 
     [Fact]

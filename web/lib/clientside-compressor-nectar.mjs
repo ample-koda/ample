@@ -1,4 +1,4 @@
-// The compressor of mode nectar in the browser (twin of CompressorNectar): the law measured in kit 38 (plan/flp-import/compressor-nectar.md).
+// The compressor of mode nectar in the browser (twin of CompressorNectar): a measured law.
 // Deterministic. @ample:compressor-nectar
 import { exp, exp10, log } from './engine-math.mjs';   // EngineMath of the build in every song version (no math word)
 

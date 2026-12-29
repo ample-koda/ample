@@ -1,11 +1,10 @@
 // Writing module files in JavaScript: the same cases as WriteTests.cs.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { assertExpect, bytesOf, corpusJson, files, moduleOf } from './tracker-fixtures.mjs';
+import { assertExpect, bytesOf, contextOf, corpusJson, files, moduleOf } from './tracker-fixtures.mjs';
 import { trackerFormats } from '../tracker/formats/facade.mjs';
 import { writePlannerMake } from '../tracker/formats/write-planner.mjs';
 import { itCompressionPack, itCompressionUnpack } from '../tracker/formats/it-compression.mjs';
-import { Bytes } from '../tracker/formats/bytes.mjs';
 import { trackerText } from '../tracker/text/facade.mjs';
 import { TrackerFormat, trackerWriteOptions } from '../tracker/model/enums.mjs';
 import { moduleDifferenceFind } from '../tracker/model/difference.mjs';
@@ -72,6 +71,13 @@ for (const one of writes.cases) {
       assert.equal(Buffer.from(file.subarray(from, from + hex.length / 2)).toString('hex').toUpperCase(), hex, `at ${at}`);
     }
 
+    // a list of losses that says the same is not the same plan
+    for (const name of one.not_plan_of ?? []) {
+      const other = caseOf(name), seen = trackerFormats.planWrite(readText(other.text), { target: formatOf(other.target), sequence: other.sequence ?? 0 });
+      assert.deepEqual(seen.losses.map((l) => [l.what, l.count, l.changesSound]), plan.losses.map((l) => [l.what, l.count, l.changesSound]));
+      assert.throws(() => trackerFormats.write(module, options, seen.planId), RangeError);
+    }
+
     if (one.same) {
       const other = moduleDifferenceFind(module, again).map((d) => d.what);
       assert.deepEqual(other.filter((w) => w !== 'made with' && w !== 'saved with' && !w.endsWith('way it is stored')), []);
@@ -125,6 +131,14 @@ test('KF-22 only the plan that was seen is written', () => {
   assert.throws(() => trackerFormats.write({ ...module, title: 'x' }, options, plan.planId), RangeError);
 });
 
+test('KF-22 the untouched file and one that is written again are two plans', () => {
+  const module = moduleOf('it-214'), copy = { target: module.profile.format }, plan = trackerFormats.planWrite(module, copy);
+  const again = { ...copy, flavour: plan.flavour }, other = trackerFormats.planWrite(module, again);
+  assert.deepEqual([other.flavour, other.losses], [plan.flavour, plan.losses]);
+  assert.ok(!same(trackerFormats.write(module, copy, plan.planId), trackerFormats.write(module, again, other.planId)));
+  assert.throws(() => trackerFormats.write(module, again, plan.planId), RangeError);
+});
+
 test('KF-24 a file that is not the song is not given', () => {
   const module = readText(caseOf('a period between two notes').text), options = trackerWriteOptions(TrackerFormat.Mod);
   assert.equal(writePlannerMake(module, options, -1, null).plan.refusals.length, 0);
@@ -155,7 +169,7 @@ for (const kind of Object.keys(value)) {
             const parts = [];
             for (let c = 0; c < channels; c++) parts.push(Buffer.from(itCompressionPack(data, c, channels, frames, wide, twice, null)));
             const packed = new Uint8Array(Buffer.concat(parts));
-            const made = itCompressionUnpack(new Bytes(packed, packed.length), 0, frames, channels, wide, twice);
+            const made = itCompressionUnpack(contextOf(packed), 0, frames, channels, wide, twice);
             assert.ok(same(data, made.data), `${frames} frames, ${channels} channels, wide ${wide}, twice ${twice}`);
           }
         }

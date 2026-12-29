@@ -27,6 +27,14 @@ public partial class MainWindow
         Explorer.WhereUsedRequested += ShowWhereUsed;
         Explorer.PlayRequested += full => OpenSoundPreview(full);
         Explorer.RecordRequested += RecordInto;   // K4
+        SoundsView.Audition.Problem += line => Say(line, ToastKind.Error);
+        SoundsView.Audition.ChoiceMade += () => { if (!PictureRun) _ = settings.Save(StudioSettings.DefaultPath); };
+        SoundsView.PacksRequested += () => ShowPacks([]);
+        SoundsView.Use += (path, use) =>
+        {
+            if ((ActiveSong ?? lastSong) is not { } song) Say("Open a song first.", ToastKind.Error);
+            else song.UseSound(path, use);
+        };
         Explorer.Audition.Problem += line => Say(line, ToastKind.Error);
         Explorer.Audition.ChoiceMade += () => { if (!PictureRun) _ = settings.Save(StudioSettings.DefaultPath); };
     }
@@ -284,6 +292,30 @@ public partial class MainWindow
         current.RecordProject("Recorded " + saved);
         Say("Saved the recording as " + saved + ".");
         RevealSoon(ProjectPathRules.Resolve(current.ProjectRoot, saved));
+    }
+
+    // a recording on a track of the song, which can play along from that bar
+    private void RecordOnTrack(SongDocument song, int? track, int bar)
+    {
+        if (session is not { } current) return;
+        const string folder = "recordings";
+        System.IO.Directory.CreateDirectory(ProjectPathRules.Resolve(current.ProjectRoot, folder));
+        bool Plays() => FuseChainHost.Shared is { Playing: true } || audio.Playing;
+        RecordAlong with = new(
+            () =>
+            {
+                if (Plays()) Run("stop");   // a pattern or a sound on its own is not the song
+                song.SeekTo(bar);
+                Run("play-pause");
+            },
+            () =>
+            {
+                if (Plays()) Run("stop");
+            },
+            () => Plays() ? SongSeconds() : null);
+        RecorderWindow window = new(current.ProjectRoot, folder, with, $"Record at bar {bar}") { Owner = this };
+        if (window.ShowDialog() != true || window.Saved is not { } saved) return;
+        song.PlaceRecording(saved, track, bar, with.Start);
     }
 
     // the explorer follows the disk 300 ms after a change: the new path is chosen once it is in the tree

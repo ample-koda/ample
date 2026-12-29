@@ -203,10 +203,12 @@ public sealed partial class TimelineView
                 return true;
             case "arr-move-earlier" or "arr-move-later":
                 (int movedAt, int movedLength) = ArrangementKeys.Moved(part.At, part.Length, id == "arr-move-later" ? 1 : -1);
+                (movedAt, movedLength) = InRoom(lanes.First(l => l.Name == block).Parts, selectedPart, (part.At, part.Length), (movedAt, movedLength), lanes.First(l => l.Name == block).Flows);
                 if (movedAt != part.At) PartChanged?.Invoke(block, selectedPart, movedAt, movedLength);
                 return true;
             case "arr-shorter" or "arr-longer":
                 (int sizedAt, int sizedLength) = ArrangementKeys.Resized(part.At, part.Length, id == "arr-longer" ? 1 : -1);
+                (sizedAt, sizedLength) = InRoom(lanes.First(l => l.Name == block).Parts, selectedPart, (part.At, part.Length), (sizedAt, sizedLength), lanes.First(l => l.Name == block).Flows);
                 if (sizedLength != part.Length) PartChanged?.Invoke(block, selectedPart, sizedAt, sizedLength);
                 return true;
             case "arr-split":
@@ -303,6 +305,7 @@ public sealed partial class TimelineView
         int? splitAt = barUnderMouse > p.At && barUnderMouse < p.At + p.Length ? barUnderMouse : ArrangementKeys.SplitBar(p.At, p.Length, playBar);
         string timing = $"Edit timing · bar {p.At.ToString(CultureInfo.InvariantCulture)}, {p.Length.ToString(CultureInfo.InvariantCulture)} bars";
         ShowMenu(
+            "playlist-clip",
             (timing, Keys("arr-timing"), true, () => TimingRequested?.Invoke(block, partIndex)),
             (splitAt is { } s ? $"Split at bar {s.ToString(CultureInfo.InvariantCulture)}" : "Split (the clip is one bar)", Keys("arr-split"), splitAt is not null,
                 () => { if (splitAt is { } bar) ClipSplitRequested?.Invoke(block, partIndex, bar); }
@@ -326,12 +329,12 @@ public sealed partial class TimelineView
             }
 
             items.Add(("Remove section", string.Empty, true, () => SectionsEdited?.Invoke(t => ViewEdits.SectionRemove(t, index))));
-            ShowMenu([.. items]);
+            ShowMenu("sections", [.. items]);
             return;
         }
 
         int at = loop?.Start ?? bar, length = loop is { } chosen ? chosen.End - chosen.Start + 1 : 8;
-        ShowMenu(($"New section at bars {at.ToString(CultureInfo.InvariantCulture)} to {(at + length - 1).ToString(CultureInfo.InvariantCulture)}...", string.Empty, true, () =>
+        ShowMenu("plain", ($"New section at bars {at.ToString(CultureInfo.InvariantCulture)} to {(at + length - 1).ToString(CultureInfo.InvariantCulture)}...", string.Empty, true, () =>
         {
             if (ArrangementDialogs.AskName(Window.GetWindow(this), "New section", SongSections.FreshName(sections)) is { Length: > 0 } name)
             {
@@ -351,7 +354,7 @@ public sealed partial class TimelineView
     }
 
     // a context menu at the mouse, in the font of the Studio
-    private void ShowMenu(params (string Header, string Keys, bool Enabled, Action Run)[] items)
+    private void ShowMenu(string plan, params (string Header, string Keys, bool Enabled, Action Run)[] items)
     {
         ContextMenu menu = new() { PlacementTarget = this, Placement = System.Windows.Controls.Primitives.PlacementMode.MousePoint, FontFamily = new FontFamily("Segoe UI"), FontSize = 12 };
         foreach ((string header, string keys, bool enabled, Action run) in items)
@@ -361,6 +364,6 @@ public sealed partial class TimelineView
             menu.Items.Add(item);
         }
 
-        menu.IsOpen = true;
+        ThingMenu.Open(menu, plan);
     }
 }

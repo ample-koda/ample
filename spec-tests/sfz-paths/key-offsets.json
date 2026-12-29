@@ -1,0 +1,162 @@
+{
+  "doc": "The note_offset and octave_offset of a <control> in an SFZ file (sfz-keys, SfzKeys). a.wav is there. 'moved' is [low key, high key, root] of every region of a sampler or a set in the reading of ample 4 (control), 'linuxsampler' with that word (left out where it is the same as 'moved'), 'written' in that of ample 3; 'movedVoices', 'linuxsamplerVoices' and 'writtenVoices' are the voices of a drums kit. 'files' are the includes. Read by web/lib/test/sfz-keys.test.mjs and tests/Ample.Audio.Tests/SfzKeyOffsetTests.cs.",
+  "cases": [
+    {
+      "name": "note_offset moves key, lokey, hikey and pitch_keycenter up",
+      "sfz": "<control> note_offset=12 <region> sample=a.wav key=60 <region> sample=a.wav lokey=30 hikey=40 pitch_keycenter=36",
+      "moved": [[72, 72, 72], [42, 52, 48]],
+      "written": [[60, 60, 60], [30, 40, 36]],
+      "movedVoices": ["key72", "tom"],
+      "writtenVoices": ["key60", "kick"]
+    },
+    {
+      "name": "octave_offset counts twelve semitones, and both add up",
+      "sfz": "<control> note_offset=2 octave_offset=-1 <region> sample=a.wav key=46",
+      "moved": [[36, 36, 36]],
+      "written": [[46, 46, 46]],
+      "movedVoices": ["kick"],
+      "writtenVoices": ["hat-open"]
+    },
+    {
+      "name": "a new control that writes no offset keeps them, or begins without",
+      "sfz": "<control> note_offset=2 <region> sample=a.wav key=36 <control> set_cc7=1 <region> sample=a.wav key=36",
+      "moved": [[38, 38, 38], [38, 38, 38]],
+      "linuxsampler": [[38, 38, 38], [36, 36, 36]],
+      "written": [[36, 36, 36], [36, 36, 36]],
+      "movedVoices": ["snare", "snare"],
+      "linuxsamplerVoices": ["snare", "kick"],
+      "writtenVoices": ["kick", "kick"]
+    },
+    {
+      "name": "three controls: an offset holds until another value of the same one",
+      "sfz": "<control> note_offset=2 <region> sample=a.wav key=36 <control> octave_offset=1 <region> sample=a.wav key=36 <control> <region> sample=a.wav key=36",
+      "moved": [[38, 38, 38], [50, 50, 50], [50, 50, 50]],
+      "linuxsampler": [[38, 38, 38], [48, 48, 48], [36, 36, 36]],
+      "written": [[36, 36, 36], [36, 36, 36], [36, 36, 36]],
+      "movedVoices": ["snare", "tom", "tom"],
+      "linuxsamplerVoices": ["snare", "tom", "kick"],
+      "writtenVoices": ["kick", "kick", "kick"]
+    },
+    {
+      "name": "a zero stops one offset and leaves the other",
+      "sfz": "<control> note_offset=2 octave_offset=1 <region> sample=a.wav key=36 <control> note_offset=0 <region> sample=a.wav key=36 <control> octave_offset=0 <region> sample=a.wav key=36",
+      "moved": [[50, 50, 50], [48, 48, 48], [36, 36, 36]],
+      "linuxsampler": [[50, 50, 50], [36, 36, 36], [36, 36, 36]],
+      "written": [[36, 36, 36], [36, 36, 36], [36, 36, 36]],
+      "movedVoices": ["tom", "tom", "kick"],
+      "linuxsamplerVoices": ["tom", "kick", "kick"],
+      "writtenVoices": ["kick", "kick", "kick"]
+    },
+    {
+      "name": "a value that is no whole number ends the offset from before",
+      "sfz": "<control> note_offset=2 octave_offset=1 <region> sample=a.wav key=36 <control> note_offset=x <region> sample=a.wav key=36",
+      "moved": [[50, 50, 50], [48, 48, 48]],
+      "linuxsampler": [[50, 50, 50], [36, 36, 36]],
+      "written": [[36, 36, 36], [36, 36, 36]],
+      "movedVoices": ["tom", "tom"],
+      "linuxsamplerVoices": ["tom", "kick"],
+      "writtenVoices": ["kick", "kick"]
+    },
+    {
+      "name": "controls without a region between them count too",
+      "sfz": "<control> note_offset=2 <control> octave_offset=-1 <control> <region> sample=a.wav key=46",
+      "moved": [[36, 36, 36]],
+      "linuxsampler": [[46, 46, 46]],
+      "written": [[46, 46, 46]],
+      "movedVoices": ["kick"],
+      "linuxsamplerVoices": ["hat-open"],
+      "writtenVoices": ["hat-open"]
+    },
+    {
+      "name": "the control of an include stands where the include stands",
+      "sfz": "<control> note_offset=2\n#include \"part.sfz\"\n<region> sample=a.wav key=36",
+      "files": {"part.sfz": "<control> octave_offset=1 <region> sample=a.wav key=36\n"},
+      "moved": [[50, 50, 50], [50, 50, 50]],
+      "linuxsampler": [[48, 48, 48], [48, 48, 48]],
+      "written": [[36, 36, 36], [36, 36, 36]],
+      "movedVoices": ["tom", "tom"],
+      "linuxsamplerVoices": ["tom", "tom"],
+      "writtenVoices": ["kick", "kick"]
+    },
+    {
+      "name": "a control in the middle leaves the regions above it",
+      "sfz": "<global> hivel=100 <region> sample=a.wav key=38 <control> note_offset=-2 <region> sample=a.wav key=38",
+      "moved": [[38, 38, 38], [36, 36, 36]],
+      "written": [[38, 38, 38], [38, 38, 38]],
+      "movedVoices": ["snare", "kick"],
+      "writtenVoices": ["snare", "snare"]
+    },
+    {
+      "name": "a key from a group moves too",
+      "sfz": "<control> note_offset=1 <group> pitch_keycenter=60 <region> sample=a.wav lokey=58 hikey=62",
+      "moved": [[59, 63, 61]],
+      "written": [[58, 62, 60]],
+      "movedVoices": ["key61"],
+      "writtenVoices": ["key60"]
+    },
+    {
+      "name": "the same opcodes in a region are no control",
+      "sfz": "<region> sample=a.wav key=36 note_offset=12 octave_offset=1",
+      "moved": [[36, 36, 36]],
+      "written": [[36, 36, 36]],
+      "movedVoices": ["kick"],
+      "writtenVoices": ["kick"]
+    },
+    {
+      "name": "a value that is no whole number moves nothing",
+      "sfz": "<control> note_offset=1.5 octave_offset=x <region> sample=a.wav key=36",
+      "moved": [[36, 36, 36]],
+      "written": [[36, 36, 36]],
+      "movedVoices": ["kick"],
+      "writtenVoices": ["kick"]
+    },
+    {
+      "name": "one bad value leaves the other one",
+      "sfz": "<control> note_offset=99999999999999999999 octave_offset=+1 <region> sample=a.wav key=36",
+      "moved": [[48, 48, 48]],
+      "written": [[36, 36, 36]],
+      "movedVoices": ["tom"],
+      "writtenVoices": ["kick"]
+    },
+    {
+      "name": "a value past the limit counts as the limit",
+      "sfz": "<control> note_offset=2147483647 octave_offset=-10 <region> sample=a.wav key=30",
+      "moved": [[37, 37, 37]],
+      "written": [[30, 30, 30]],
+      "movedVoices": ["rim"],
+      "writtenVoices": ["key30"]
+    },
+    {
+      "name": "a range stops at the end of the keyboard",
+      "sfz": "<control> note_offset=20 <region> sample=a.wav lokey=100 hikey=120 pitch_keycenter=36 <control> note_offset=-20 <region> sample=a.wav lokey=10 hikey=60 pitch_keycenter=56",
+      "moved": [[120, 127, 56], [0, 40, 36]],
+      "written": [[100, 120, 36], [10, 60, 56]],
+      "movedVoices": ["cowbell", "kick"],
+      "writtenVoices": ["kick", "cowbell"]
+    },
+    {
+      "name": "a region off the keyboard is left out",
+      "sfz": "<control> note_offset=100 <region> sample=a.wav key=60 <control> note_offset=-100 <region> sample=a.wav key=60 <control> note_offset=0 octave_offset=0 <region> sample=a.wav key=36",
+      "moved": [[36, 36, 36]],
+      "written": [[60, 60, 60], [60, 60, 60], [36, 36, 36]],
+      "movedVoices": ["kick"],
+      "writtenVoices": ["key60", "key60", "kick"]
+    },
+    {
+      "name": "the largest key does not overflow",
+      "sfz": "<control> note_offset=127 octave_offset=10 <region> sample=a.wav key=2147483647 <control> note_offset=0 octave_offset=0 <region> sample=a.wav key=36",
+      "moved": [[36, 36, 36]],
+      "written": [[2147483647, 2147483647, 2147483647], [36, 36, 36]],
+      "movedVoices": ["kick"],
+      "writtenVoices": ["key2147483647", "kick"]
+    },
+    {
+      "name": "-1 is no key and stays that",
+      "sfz": "<control> note_offset=60 <region> sample=a.wav lokey=36 hikey=-1 pitch_keycenter=36 <region> sample=a.wav key=-1 <control> note_offset=0 octave_offset=0 <region> sample=a.wav key=36",
+      "moved": [[96, -1, 96], [36, 36, 36]],
+      "written": [[36, -1, 36], [36, 36, 36]],
+      "movedVoices": ["key96", "kick"],
+      "writtenVoices": ["kick", "key-1", "kick"]
+    }
+  ]
+}

@@ -1,6 +1,7 @@
 // The way from the page to the sound of a tracker: one worker for everything that plays (web/lib/tracker-host/sound-worker.js), one that walks through new versions of the
 // music meanwhile (sound-maker.js), and an audio node per player that copies what the first one makes. @ample:tracker-sound
 import { ModulePacker } from '../lib/tracker-host/module-pack.mjs';
+import { sentClock } from '../lib/tracker-host/song-time.mjs';
 
 const ready = new WeakMap(), players = new Map();
 let worker = null, maker = null, next = 0;
@@ -53,7 +54,7 @@ class Player {
   /** Both workers get the state, with a number. state: { block, loaded, clock, bars, notes }: the settings and the music. */
   give({ block, loaded, clock, bars = 1, notes = null }, message) {
     if (!players.has(this.id)) return;
-    const { module, names, missing } = loaded, v = ++this.version, state = { block, names, missing, clock, bars, notes };
+    const { module, names, missing } = loaded, v = ++this.version, state = { block, names, missing, clock: sentClock(clock), bars, notes };
     if (module.patterns.reduce((n, p) => n + p.cells.length, 0) > BIG) this.tell({ do: 'soon' });
     theWorker();
     maker.postMessage({ id: this.id, v, state: { ...state, packed: this.packers[1].pack(module) } });

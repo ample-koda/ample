@@ -11,6 +11,9 @@ public sealed record PaletteEntry(string Title, string Group, string Keys, objec
 {
     /// <summary>Gets the text that is searched and shown: "File > Save all".</summary>
     public string FullTitle => Group.Length > 0 ? Group + " > " + Title : Title;
+
+    /// <summary>Gets what it does, for the hint panel, when its target does not say it.</summary>
+    public string Hint { get; init; } = string.Empty;
 }
 
 /// <summary>
@@ -49,8 +52,9 @@ public static class CommandPalette
     /// </summary>
     /// <param name="menu">The menu entries, in menu order, with the key map id their item names (or null).</param>
     /// <param name="keysOf">Gives the keys of a command id now.</param>
+    /// <param name="off">The commands whose menu item is off now: they are not offered as a key either.</param>
     /// <returns>The entries.</returns>
-    public static IReadOnlyList<PaletteEntry> Entries(IReadOnlyList<(PaletteEntry Entry, string? CommandId)> menu, Func<string, string> keysOf)
+    public static IReadOnlyList<PaletteEntry> Entries(IReadOnlyList<(PaletteEntry Entry, string? CommandId)> menu, Func<string, string> keysOf, IReadOnlyCollection<string>? off = null)
     {
         ArgumentNullException.ThrowIfNull(menu);
         ArgumentNullException.ThrowIfNull(keysOf);
@@ -58,7 +62,7 @@ public static class CommandPalette
         List<PaletteEntry> all = [.. menu.Select(m => m.Entry)];
         foreach (StudioCommand command in KeyMap.Commands)
         {
-            if (command.View is not null || command.BoardOnly || named.Contains(command.Id)) continue;
+            if (command.View is not null || command.BoardOnly || named.Contains(command.Id) || off?.Contains(command.Id) == true) continue;
             all.Add(new PaletteEntry(command.Title, "Keys", keysOf(command.Id), command.Id));
         }
 
@@ -88,7 +92,7 @@ public static class CommandPalette
     /// <summary>The names a command had before it was renamed, by its full title: the old name still finds it.</summary>
     private static readonly Dictionary<string, string> OldNames = new(StringComparer.Ordinal)
     {
-        ["View > Project"] = "View > Solution Explorer",
+        ["View > Panels > Project"] = "View > Solution Explorer",
         ["Keys > Show Project"] = "Keys > Show Solution Explorer",
     };
 
@@ -109,7 +113,7 @@ public static class CommandPalette
 public sealed record ShortcutLine(string Title, string Keys, string Where, bool Own);
 
 /// <summary>
-/// The shortcut overview (U2, Help > Keyboard shortcuts): every command that has keys in the active profile with the person's own keys on top, searchable, and as
+/// The shortcut overview (U2, Options > Keyboard shortcuts): every command that has keys in the active profile with the person's own keys on top, searchable, and as
 /// plain text to copy, save or print. Pure: the window shows what this lists.
 /// </summary>
 public static class ShortcutSheet

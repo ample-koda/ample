@@ -8,6 +8,7 @@ namespace Ample.Serendipity.Tests;
 /// Pulse on a cold start (PULSE2): a branch used in two places of the tree is made once and still gives the build's samples in both; the notes of each
 /// note block are handed on as soon as that block is built (not after the whole pass); a landing tries again only the branches that wait for it.
 /// </summary>
+[Collection(SharedChainAlone.Name)]
 public sealed class PulseColdStartTests : IAsyncLifetime
 {
     // the lead's chain (lead, tone) feeds two mixers: the plan has it twice

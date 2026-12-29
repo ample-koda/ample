@@ -61,6 +61,27 @@ public sealed class RandomCurveTests
     public void A_malformed_random_curve_is_refused_with_AMP5371(string text) =>
         Assert.Equal("AMP5371", Assert.Throws<Ample.Core.Abstractions.AmpleException>(() => RandomCurves.Points(text, PerBar, Rate)).DiagnosticCode);
 
+    // #3229: the migration asks how many values a curve has before a song is built; it has to count what the build counts, also with later tempos and meters and from a later bar
+    [Theory]
+    [InlineData("tempo 120")]
+    [InlineData("tempo 200  tempo 40 at 2")]
+    [InlineData("tempo 40  tempo 200 at 2")]
+    [InlineData("tempo 90  tempo 180 at 100  meter 7/8 at 9")]
+    public void The_count_before_a_build_is_the_count_of_the_build(string tempo)
+    {
+        Ample.Language.SongClock song = Ample.Language.SongClock.Of(EngineRig.Parse($"composition \"x\" {{ ample 4  {tempo}  master-seed 1 }}\n").Project, Rate);
+        foreach (int bar in new[] { 1, 5 })
+        {
+            Ample.Language.SongClock clock = song.From(bar);
+            foreach (string rate in new[] { "0.01", "0.03", "0.04", "0.1", "1", "0.01s", "0.03s", "0.06s", "0.1s", "0.2s", "2s" })
+            {
+                string text = $"random({rate}, 0, 9, seed=1)";
+                bool counted = Ample.Language.RandomCurveText.Read(text)!.ValuesOn(clock) >= Ample.Language.RandomCurveText.MaxValues;
+                Assert.True(counted == Record.Exception(() => RandomCurves.Points(text, clock)) is Ample.Core.Abstractions.AmpleException, $"{tempo}, bar {bar}: {text}");
+            }
+        }
+    }
+
     [Fact]
     public async Task The_curve_block_builds_the_same_values_as_the_browser_preview()
     {

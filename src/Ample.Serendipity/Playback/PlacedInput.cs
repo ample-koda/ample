@@ -4,12 +4,17 @@ namespace Ample.Serendipity.Playback;
 /// The bottom of a chain that the build places at a bar of the song (an input of a mixer or bus, BuildEngine.PlacedAt): silent before that frame, then
 /// its source from the source's frame 0, and silent again after the source's own length, as the build places a take of the block's own length. Its frames
 /// are song frames, so the inputs of a live sum stay on the same song frame; the effects of the chain get the frames of its own time
-/// (<see cref="FuseChainVoice.PlacedAt"/>). Without it a placed part would sound from bar 1 (Pulse plays the whole song live).
+/// (<see cref="FuseChainVoice.PlacedAt"/>). Without it a placed part would sound from bar 1 (Pulse plays the whole song live), and one that is over would begin again
+/// at its own end. With a lap it begins again with the song.
 /// </summary>
 /// <param name="inner">The source on its own time (a take, a live instrument, a silent stand-in).</param>
 /// <param name="at">The song frame it is placed at.</param>
 /// <param name="length">The frames of its own time it lasts (the take's length; an instrument's), or <see cref="long.MaxValue"/>.</param>
-public sealed class PlacedInput(IFuseInput inner, long at, long length) : IFuseInput
+/// <param name="lap">
+/// The frames of the song, after which it plays from the start of the song again; 0 when they are not known: it is then silent after its end. The source must stand
+/// at its own start when it has given its length, as a take and an instrument do: nothing seeks on the audio thread.
+/// </param>
+public sealed class PlacedInput(IFuseInput inner, long at, long length, long lap = 0) : IFuseInput
 {
     private const int Gap = 4096;
     private long frame;   // the song frame of the next pull
@@ -19,6 +24,9 @@ public sealed class PlacedInput(IFuseInput inner, long at, long length) : IFuseI
 
     /// <summary>Gets the song frame it is placed at.</summary>
     public long At => at;
+
+    /// <summary>Gets the frames of the song after which it begins again, or 0: a lap that would cut the sound off is none.</summary>
+    public long Lap { get; } = lap > 0 && length <= lap - at ? lap : 0;
 
     /// <inheritdoc/>
     public int Channels => inner.Channels;
@@ -32,13 +40,15 @@ public sealed class PlacedInput(IFuseInput inner, long at, long length) : IFuseI
     /// <inheritdoc/>
     public int SampleRate => inner.SampleRate;
 
+    private long ToLap => Lap > 0 ? Lap - frame : long.MaxValue;   // never 0: the lap starts as soon as it is reached
+
     private long End => length >= long.MaxValue - at ? long.MaxValue : at + length;
 
     /// <inheritdoc/>
     public int Contiguous()
     {
         if (frame < at) return (int)Math.Min(Gap, at - frame);
-        if (frame >= End) return Gap;
+        if (frame >= End) return (int)Math.Min(Gap, ToLap);
         int ready = inner.Contiguous();
         return ready <= 0 ? 0 : (int)Math.Min(ready, End - frame);
     }
@@ -52,15 +62,21 @@ public sealed class PlacedInput(IFuseInput inner, long at, long length) : IFuseI
         int c = Channels;
         if (frame < at || frame >= End)
         {
-            int n = frame < at ? (int)Math.Min(frames, at - frame) : frames;
+            int n = (int)Math.Min(frames, frame < at ? at - frame : ToLap);
             into[..(n * c)].Clear();
-            frame += n;
+            Moved(n);
             return n;
         }
 
         int got = inner.Pull(into, (int)Math.Min(frames, End - frame));
-        if (got > 0) frame += got;
+        if (got > 0) Moved(got);
         return got;
+    }
+
+    private void Moved(int frames)
+    {
+        frame += frames;
+        if (Lap > 0 && frame >= Lap) frame = 0;
     }
 
     /// <inheritdoc/>
@@ -72,7 +88,7 @@ public sealed class PlacedInput(IFuseInput inner, long at, long length) : IFuseI
     /// <inheritdoc/>
     public void SeekTo(long songFrame)
     {
-        frame = Math.Max(0, songFrame);
+        frame = Lap > 0 ? ((songFrame % Lap) + Lap) % Lap : Math.Max(0, songFrame);
         long own = frame - at;
         inner.SeekTo(own > 0 && own < length ? own : 0);   // before its place: ready at its start
     }

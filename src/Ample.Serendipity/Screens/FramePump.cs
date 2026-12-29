@@ -166,9 +166,13 @@ public sealed class FramePump : IDisposable
         long age = Math.Max(0, at - drawn.Since);
         if (paint == ScreenContent.Text) painter.Text(canvas, text.Title, text.Name, text.Value);
         else painter.Draw(canvas, drawn, age);
-        bool moves = paint == ScreenContent.Picture && ScreenPainter.Moves(drawn, age);
+        int change = painter.Next;   // a text or a sign that moves: the picture changes without a new state
         long rest = output.RefreshMs > 0 ? output.RefreshMs - (at - sentAt) : -1;   // until the same picture goes again
-        if (shown && !again && drawn.Fresh == freshSent && canvas.Same(sent) && (output.RefreshMs == 0 || rest > 0)) return moves ? pace : (int)rest;
+        if (shown && !again && drawn.Fresh == freshSent && canvas.Same(sent) && (output.RefreshMs == 0 || rest > 0))
+        {
+            return change == 0 ? pace : change < 0 ? (int)rest : rest < 0 ? change : (int)Math.Min(change, rest);
+        }
+
         if (output.IsBusy) return FrameMs;   // at most one frame waits for the driver; the one that goes then is the newest
         again = false;
         lock (sending)

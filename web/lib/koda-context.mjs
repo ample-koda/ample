@@ -151,7 +151,7 @@ export function explainLocally(s, templates) {
 export const multiSubject = (items) => ({ kind: 'multi', items });
 
 /** The lines that say what the user is looking at. */
-function describe(subject) {
+export function describe(subject) {
   const lines = [];
   if (subject.kind === 'multi') {
     lines.push(`The user is looking at ${subject.items.length} things together, and the request is about how they relate:`);
@@ -176,7 +176,14 @@ function describe(subject) {
   else if (subject.kind === 'bar') lines.push(`The user is looking at the part of the block ${subject.block} that is placed in the arrangement at bar ${subject.at} for ${subject.length} bars${subject.name ? ` (${subject.name})` : ''}. In the song it is the \`at ${subject.at} for ${subject.length}\` of that block.`);
   else if (subject.kind === 'song') lines.push(`The user is looking at the whole song${subject.name ? ` ${subject.name}` : ''}${subject.path ? ` (file ${subject.path})` : ''}: every block in it and how they work together, not one block. Read the song (ample_song) before answering.`);
   else if (subject.kind === 'arrangement') lines.push(`The user is looking at the arrangement (the timeline of the song with the bars of every block)${subject.bar ? `, around bar ${subject.bar}` : ''}.`);
-  else if (subject.kind === 'port') lines.push(`The user is looking at the ${subject.dir === 'in' ? 'input' : 'output'} port "${subject.name}"${subject.title ? ` (shown as "${subject.title}")` : ''} of the block ${subject.block}; it carries ${subject.type}${subject.description ? `: ${subject.description}` : ''}${subject.chain ? ` Along the way it passes ${subject.chain}.` : ''}${subject.type === 'region' ? ' A region is a part of the timeline (the joins of a loop): effects can be chained on it, it never connects to an audio input, and only a region-merge block turns it back into audio.' : ''}`);
+  else if (subject.kind === 'port') {
+    const shown = subject.title ? ` (shown as "${subject.title}")` : '', what = subject.description ? `: ${subject.description}` : '.';
+    lines.push(`The user is looking at the ${subject.dir === 'in' ? 'input' : 'output'} port "${subject.name}"${shown} of the block ${subject.block}; `
+      + `it carries ${subject.type}${what}`
+      + (subject.chain ? ` Along the way it passes ${subject.chain}.` : '')
+      + (subject.type === 'region' ? ' A region is a part of the timeline (the joins of a loop): effects can be chained on it, '
+        + 'it never connects to an audio input, and only a region-merge block turns it back into audio.' : ''));
+  }
   else if (subject.kind === 'tab') lines.push(`The user is looking at the tab ${subject.path}: a file that is open in the studio's tab row. Its text as it is on the screen (unsaved changes included), and what changed, is given below.`);
   else if (subject.kind === 'file') lines.push(`The user is looking at the ${subject.isDir ? 'folder' : 'file'} ${subject.path} of the project.`);
   else lines.push(`The user selected ${subjectName(subject)}${subject.block ? `, inside the block ${subject.block.name}` : ''}:`, subject.text);
@@ -215,12 +222,22 @@ export const ANSWER_FORM = 'Deliver your answer with the ample_answer tool, and 
 /** Added when the question is about several things together: there is always something to unfold then. */
 export const ANSWER_FORM_MANY = ' This question is about several things at once, so the part to unfold is always there: one bullet per thing about its impact here (look it up first, with ample_song or ample_block, so what you say is exact), then a heading "Summary" with a more detailed account of how they work together.';
 
-/** The title the model gave (a first line "Title: ..." or "# ..."), and the rest of its answer. */
+/**
+ * The title the model gave (a first line "Title: ..." or "# ..."), and the rest of its answer. A line that is too long for a title, or that is all there is, stays in
+ * the text: no word of the answer is lost. "#5" is a number, not a heading.
+ */
 export function splitTitle(text) {
-  const t = String(text ?? '').trim();
-  const m = /^(?:#{1,3}\s*|title:\s*)(.+?)\s*(?:\n|$)/i.exec(t);
-  if (!m) return { title: '', text: t };
-  return { title: m[1].replace(/^\*\*|\*\*$/g, '').trim().slice(0, 80), text: t.slice(m[0].length).trim() };
+  const t = String(text ?? '').replace(/\r\n/g, '\n').trim();
+  const m = /^(?:#{1,3}\s+|title:\s*)([^\n]+)(?:\n|$)/i.exec(t);
+  const title = m ? m[1].replaceAll('**', '').trim() : '', rest = m ? t.slice(m[0].length).trim() : '';
+  return title && title.length <= 80 && rest ? { title, text: rest } : { title: '', text: t };
+}
+
+/** An answer in the parts the bubble shows: its title, the short answer and the rest to unfold (KodaAnswer.cs has the same rules). */
+export function answerParts(text) {
+  const t = splitTitle(text);
+  const [short, more] = splitLong(...splitAnswer(t.text));
+  return { title: t.title, text: short, more };
 }
 
 /** What Koda is told: the subject in a few lines, and the question or the instruction. */

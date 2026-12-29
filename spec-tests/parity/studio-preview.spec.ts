@@ -34,10 +34,10 @@ test('the current block arrow opens its GUI and the context menu toggles bypass'
   await expect(page.locator('#studio')).toBeVisible();
   await page.locator('#studio').getByRole('button', { name: 'Close advanced controls' }).click();
   await node.click({ button: 'right' });
-  await chooseMenu(page, 'Edit', 'Bypass effect');
+  await chooseMenu(page, 'Block tools', 'Bypass effect');
   await expect.poll(() => page.evaluate(() => (window as any).AMPLE_STATE.doc.blocks.find((block: any) => block.name === 'shortcut-comp').parameters.find((param: any) => param.name === 'enabled')?.value)).toBe('off');
   await node.click({ button: 'right' });
-  await chooseMenu(page, 'Edit', 'Enable effect');
+  await chooseMenu(page, 'Block tools', 'Enable effect');
   await expect.poll(() => page.evaluate(() => (window as any).AMPLE_STATE.doc.blocks.find((block: any) => block.name === 'shortcut-comp').parameters.find((param: any) => param.name === 'enabled')?.value)).toBe('on');
 });
 
@@ -78,8 +78,8 @@ test('an audio node lists its connected effects and focuses the chosen block and
   }).toPass({ timeout: 20_000 });
   await expect(page.locator('#props input').first()).toHaveValue('chain-eq');
   await page.locator('.node[data-id="chain-comp"]').click({ button: 'right' });
-  await chooseMenu(page, 'Edit', 'Disable block');
-  await arrow.click();
+  await chooseMenu(page, 'Block tools', 'Disable block');
+  if (!(await options.count())) await arrow.click();   // the list stays open now that the menu gives the focus back
   await expect(options.nth(1)).toContainText('chain-comp · compressor · disabled');
   await expect(options.nth(1)).toHaveClass(/effect-off/);
   await options.nth(1).dispatchEvent('click');
@@ -165,10 +165,10 @@ test('a disabled block stays visible but does not produce output', async ({ page
   const node = page.locator('.node[data-id="comp"]');
   await page.getByRole('button', { name: 'Fit', exact: true }).click();   // earlier tests of this file left blocks on the canvas
   await node.locator('.nh .t').dispatchEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 400, clientY: 300 });   // the block can sit under the side panel, so the menu is asked for directly
-  await chooseMenu(page, 'Edit', 'Disable block');
+  await chooseMenu(page, 'Block tools', 'Disable block');
   await expect(page.locator('.node[data-id="comp"]')).toHaveClass(/is-disabled/);
   await page.locator('.node[data-id="comp"] .nh .t').dispatchEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 400, clientY: 300 });
-  await page.locator('#menu > .sub').filter({ hasText: /^Edit ›/ }).hover();
+  await page.locator('#menu > .sub').filter({ hasText: /^Block tools ›/ }).hover();
   await expect(page.locator('#menu .flyout').getByText('Enable block')).toBeVisible();
 });
 

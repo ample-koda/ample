@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using System.Diagnostics;
+using Ample.Audio.Streaming;
 using Ample.Language;
 
 namespace Ample.Engine.Segments;
@@ -61,13 +62,14 @@ internal sealed class AdaptiveRun(long pre, int parallelism)
 }
 
 /// <summary>An instrument's take as far as it has been played from frame 0; guarded by itself.</summary>
-internal sealed class TakePrefix(Ample.Audio.Streaming.IStreamingInstrument twin, int length)
+/// <typeparam name="T">A sample: a 16-bit step, or a float.</typeparam>
+internal sealed class TakePrefix<T>(IStreamingInstrument twin, int length)
 {
-    public Ample.Audio.Streaming.IStreamingInstrument Twin { get; } = twin;
+    public IStreamingInstrument Twin { get; } = twin;
 
-    public short[] Left { get; } = new short[length];
+    public T[] Left { get; } = new T[length];
 
-    public short[] Right { get; } = new short[length];
+    public T[] Right { get; } = new T[length];
 
     public long Made { get; set; }
 }
@@ -245,36 +247,65 @@ internal sealed partial class SegmentPlanner : IApproximatePlanner
         return made;
     }
 
-    // [a, b) of an instrument's take played from frame 0 and kept: it only ever goes forward from where it stood, so every unit after the first adds its own stretch
-    private short[][] FromStartOfTake(PlanContext ctx, BlockNode block, long a, long b, long to)
+    // [a, b) of an instrument's take played from frame 0 and kept: it only ever goes forward from where it stood, so every unit after the first adds its own stretch.
+    // With floats given the frames go there, from a run of its own
+    private short[][] FromStartOfTake(PlanContext ctx, BlockNode block, long a, long b, long to, float[][]? floats)
     {
-        TakePrefix kept = shared.Prefixes.GetOrCompute(block.Name, () => new TakePrefix(Make(block), (int)TakeFrames(block)));
-        lock (kept)
+        if (floats is null)
         {
-            int[] buffer = new int[2 * 512];
-            while (kept.Made < to)
-            {
-                ctx.Check();
-                int n = (int)Math.Min(512, to - kept.Made);
-                long t0 = Stopwatch.GetTimestamp();
-                kept.Twin.Render(buffer, n, 2);
-                for (int k = 0; k < n; k++)
-                {
-                    kept.Left[kept.Made + k] = (short)buffer[2 * k];
-                    kept.Right[kept.Made + k] = (short)buffer[(2 * k) + 1];
-                }
-
-                kept.Made += n;
-                ctx.Adaptive!.AddFrames(n);
-                AddInstrumentCost(ctx, n, Stopwatch.GetElapsedTime(t0));
-            }
-
             short[][] y = [new short[b - a], new short[b - a]];
-            long from = Math.Max(0, a);
-            Array.Copy(kept.Left, from, y[0], from - a, to - from);
-            Array.Copy(kept.Right, from, y[1], from - a, to - from);
+            Extend(shared.Prefixes.GetOrCompute(block.Name, () => new TakePrefix<short>(Make(block), (int)TakeFrames(block))), y);
             return y;
         }
+
+        Extend(shared.FloatPrefixes.GetOrCompute(block.Name, () => new TakePrefix<float>(Make(block), (int)TakeFrames(block))), floats);
+        return [];
+
+        void Extend<T>(TakePrefix<T> kept, T[][] y)
+        {
+            lock (kept)
+            {
+                int[] buffer = new int[2 * 512];
+                while (kept.Made < to)
+                {
+                    ctx.Check();
+                    int n = (int)Math.Min(512, to - kept.Made);
+                    long t0 = Stopwatch.GetTimestamp();
+                    if (kept is TakePrefix<float> wide)
+                    {
+                        RenderWide(kept.Twin, buffer, n);
+                        Span<float> made = FloatLane.As(buffer.AsSpan());
+                        for (int k = 0; k < n; k++) (wide.Left[kept.Made + k], wide.Right[kept.Made + k]) = (made[2 * k], made[(2 * k) + 1]);
+                    }
+                    else if (kept is TakePrefix<short> steps)
+                    {
+                        kept.Twin.Render(buffer, n, 2);
+                        for (int k = 0; k < n; k++) (steps.Left[kept.Made + k], steps.Right[kept.Made + k]) = ((short)buffer[2 * k], (short)buffer[(2 * k) + 1]);
+                    }
+
+                    kept.Made += n;
+                    ctx.Adaptive!.AddFrames(n);
+                    AddInstrumentCost(ctx, n, Stopwatch.GetElapsedTime(t0));
+                }
+
+                long from = Math.Max(0, a);
+                Array.Copy(kept.Left, from, y[0], from - a, to - from);
+                Array.Copy(kept.Right, from, y[1], from - a, to - from);
+            }
+        }
+    }
+
+    // the next n frames of an instrument as floats for two channels, in the bits of the buffer: those of its float take, or its 16-bit steps widened when it has none
+    private static void RenderWide(IStreamingInstrument live, int[] buffer, int n)
+    {
+        if (live is IFloatInstrument { GivesFloat: true } giving)
+        {
+            giving.RenderFloat(FloatLane.As(buffer.AsSpan(0, 2 * n)), n, 2);
+            return;
+        }
+
+        live.Render(buffer, n, 2);
+        FloatLane.Widen(buffer.AsSpan(0, 2 * n));
     }
 
     // the last n frames of two channels

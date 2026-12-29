@@ -15,7 +15,6 @@ namespace Ample.Serendipity;
 public sealed partial class SequencerView
 {
     private (int At, int Bars)? rulerRange;
-    private GmNoteSounds? gmSounds;
 
     /// <summary>Gets the bars a drag on the ruler chose: the loop player repeats them while the playlist plays (null: the whole playlist).</summary>
     internal (int At, int Bars)? RulerRange => rulerRange;
@@ -147,18 +146,29 @@ public sealed partial class SequencerView
     /// <returns>The task.</returns>
     internal async Task HearChannelAsync(string name, int? at = null)
     {
-        if (Sequence?.Channels.FirstOrDefault(c => c.Name == name) is not { } channel) return;
+        if (Sequence?.Channels.FirstOrDefault(c => c.Name == name) is { } channel) await HearChannelAsync(session, channel, at, Say);
+    }
+
+    /// <summary>Hears a channel on its own, also where no sequencer is open (the channel rack).</summary>
+    /// <param name="session">The project.</param>
+    /// <param name="channel">The channel.</param>
+    /// <param name="at">The pitch, or null for the one that suits the channel.</param>
+    /// <param name="say">The status line.</param>
+    /// <returns>The task.</returns>
+    internal static async Task HearChannelAsync(StudioSession session, SeqChannel channel, int? at, Action<string> say)
+    {
+        string name = channel.Name;
         int pitch = at ?? SequencerChannels.AuditionPitch(channel);
         if (SequencerChannels.SoundFile(channel) is { } file)
         {
-            if (DrumKitVoices.ReadSample(session.ProjectRoot, file) is { } wav)
+            if ((SampleLibrary.Read(session.ProjectRoot, file) ?? SampleLibrary.Read(session.ProjectRoot, SoundShelf.FileValue(file))) is { } wav)
             {
                 NotePreview.Shared.PlaySound(wav, pitch, 100);
-                Say($"Hearing {name}: {file}.");
+                say($"Hearing {name}: {file}.");
             }
             else
             {
-                Say($"{file} cannot be played: it is not in the project, or it is not a small WAV.");
+                say($"{file} cannot be played: it is not in the project, or it is not a small WAV.");
             }
 
             return;
@@ -166,22 +176,21 @@ public sealed partial class SequencerView
 
         if (SequencerChannels.NoSound(channel) is { } none)
         {
-            Say(none.Tip);
+            say(none.Tip);
             return;
         }
 
         if (SequencerChannels.VoiceOf(channel) is { } voice)
         {
-            gmSounds ??= new GmNoteSounds(session.Spec, session.ProjectRoot);
-            Say($"Hearing {name}: {GmPrograms.NameOf(voice.Program)}…");
-            byte[]? note = await gmSounds.RenderAsync(voice, pitch);
+            say($"Hearing {name}: {GmPrograms.NameOf(voice.Program)}…");
+            byte[]? note = await session.NoteSounds.RenderAsync(voice, pitch);
             if (note is not null) NotePreview.Shared.PlaySound(note, pitch, 100);
             else NotePreview.Shared.Play(pitch, 100);   // the soundfont cannot be read: the simple tone
             return;
         }
 
         NotePreview.Shared.Play(pitch, 100);   // a notes channel: its pitch (a set or llama is heard in the build)
-        Say($"Hearing {name} at note {pitch} (the tone; its set or voice is heard when it plays).");
+        say($"Hearing {name} at note {pitch} (the tone; its set or voice is heard when it plays).");
     }
 
     // a file that was dropped, in the project: one from outside is copied into it after the question; null when that was refused

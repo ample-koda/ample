@@ -1,3 +1,6 @@
+#pragma warning disable IDE0005 // the Studio tests have no implicit System.IO
+using System.IO;
+#pragma warning restore IDE0005
 using System.Text.RegularExpressions;
 using Ample.Audio.IO;
 

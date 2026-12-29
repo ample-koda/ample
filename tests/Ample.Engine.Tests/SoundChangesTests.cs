@@ -83,6 +83,36 @@ public sealed partial class SoundChangesTests
         }
     }
 
+    [Theory]
+    [InlineData(3, "c4:4 | d4:4", true)]
+    [InlineData(4, "c4:4 | d4:4", false)]   // read as a bar line already
+    [InlineData(3, "c4:4 r d4:4", false)]
+    [InlineData(3, "c4:4|d4:4", false)]     // not a lone |: the error AMP1158, no change of sound
+    public void A_clip_with_a_lone_bar_line_is_listed_as_a_choice(int ample, string melody, bool listed)
+    {
+        AmpleDocument song = EngineRig.Parse($"composition \"m\" {{ ample {ample}  tempo 120  master-seed 1 }}\n\nmidi-clip tune at 1 for 2 {{\n  melody \"{melody}\"\n}}\n");
+        SoundChangeHit[] hits = [.. SoundChanges.Rows(song, 4).Where(r => r.Change.Key == "AmpleVersions.BarLineFrom").Select(r => r.Hit)];
+        Assert.Equal(listed ? ["tune"] : [], hits.Select(h => h.Block).ToArray());
+        Assert.All(hits, h => Assert.True(h.Certain));
+    }
+
+    [Theory]
+    [InlineData("6/8", "place(src.notes, 4bars)", true)]
+    [InlineData("3/4", "src.notes |> place(4bars)", true)]
+    [InlineData("4/4", "place(src.notes, 4bars)", false)]   // a bar is four beats in both versions
+    [InlineData("6/8", "src.notes |> shift(2 * 2bars)", true)]   // no helper, but the language works the sum out
+    [InlineData("6/8", "place(src.notes, 4beats)", true)]   // the span of what the language works out is in whole bars
+    [InlineData("6/8", "src.notes |> shift(4bars)", false)]   // no helper: it used the meter already
+    public void A_clip_that_calls_a_helper_may_move_in_a_song_that_is_not_in_4_4(string meter, string notes, bool listed)
+    {
+        AmpleDocument song = EngineRig.Parse($"composition \"m\" {{ ample 3  tempo 120  meter {meter}  master-seed 1 }}\n\n"
+            + "helper place(Notes part, Duration at) -> Notes {\n  part |> shift(at)\n}\n\n"
+            + $"midi-clip src {{\n  notes 1:0:1:60:100\n  bars 1\n}}\n\nmidi-clip c {{\n  notes {notes}\n  bars 8\n}}\n");
+        SoundChangeHit[] hits = [.. SoundChanges.Rows(song, 4).Where(r => r.Change.Key == "AmpleVersions.HelperBarsMeterFrom").Select(r => r.Hit)];
+        Assert.Equal(listed ? ["c"] : [], hits.Select(h => h.Block).ToArray());
+        Assert.All(hits, h => Assert.False(h.Certain));
+    }
+
     // the effect after a mixer whose take is 16 bit or float, read as ample 3
     private static AmpleDocument Song(string effect, string settings, string sourceTakes) =>
         EngineRig.Parse("composition \"migrate\" { ample 3  tempo 120  master-seed 7 }\n"
@@ -115,7 +145,7 @@ public sealed partial class SoundChangesTests
     [MemberData(nameof(Cases))]
     public void A_block_after_a_16_bit_input_will_change_and_after_a_float_input_it_does_not(string effect, string settings, bool listed, bool certain)
     {
-        IReadOnlyList<(SoundChange Change, SoundChangeHit Hit)> rows = SoundChanges.Rows(Song(effect, settings, "takes 16"), AmpleVersions.FloatByTypeFrom);
+        List<(SoundChange Change, SoundChangeHit Hit)> rows = FloatRows(Song(effect, settings, "takes 16"));
         Assert.Equal(listed ? 1 : 0, rows.Count);
         if (listed)
         {
@@ -125,20 +155,24 @@ public sealed partial class SoundChangesTests
             Assert.Contains("duo", rows[0].Hit.Detail, StringComparison.Ordinal);
         }
 
-        Assert.Empty(SoundChanges.Rows(Song(effect, settings, string.Empty), AmpleVersions.FloatByTypeFrom));
+        Assert.Empty(FloatRows(Song(effect, settings, string.Empty)));
     }
+
+    // the rows of the float takes: ample 4 changes more than those
+    private static List<(SoundChange Change, SoundChangeHit Hit)> FloatRows(AmpleDocument doc) =>
+        [.. SoundChanges.Rows(doc, AmpleVersions.FloatByTypeFrom).Where(r => r.Change.Key == "AmpleVersions.FloatByTypeFrom")];
 
     [Fact]
     public void Nothing_is_listed_for_a_song_that_is_already_ample_4_or_a_16_bit_song()
     {
         AmpleDocument doc = Song("eq", "low 6", "takes 16");
-        Assert.Empty(SoundChanges.Rows(doc.WithProject(doc.Project! with { Ample = AmpleVersions.FloatByTypeFrom }), AmpleVersions.FloatByTypeFrom));
+        Assert.Empty(FloatRows(doc.WithProject(doc.Project! with { Ample = AmpleVersions.FloatByTypeFrom })));
         Assert.Empty(SoundChanges.Rows(doc, AmpleVersions.FloatAllFrom));   // a migration to ample 3 does not reach the rule
         string text = "composition \"all 16\" { ample 3  takes 16  tempo 120 }\n"
             + "synth s {\n  wave saw\n}\n"
             + "eq fx {\n  low 6\n  from s.audio -> audio\n}\n"
             + "master final {\n  from fx.audio -> audio\n}\n";
-        Assert.Empty(SoundChanges.Rows(EngineRig.Parse(text), AmpleVersions.FloatByTypeFrom));   // takes 16 for the song: the eq stays 16 bit
+        Assert.Empty(FloatRows(EngineRig.Parse(text)));   // takes 16 for the song: the eq stays 16 bit
     }
 
     [Fact]
@@ -150,7 +184,7 @@ public sealed partial class SoundChangesTests
             + "eq fx {\n  low 6\n  from w.audio -> audio\n}\n"
             + "eq loose {\n  low 3\n}\n"
             + "master final {\n  from fx.audio -> audio\n}\n";
-        IReadOnlyList<(SoundChange Change, SoundChangeHit Hit)> rows = SoundChanges.Rows(EngineRig.Parse(text), AmpleVersions.FloatByTypeFrom);
+        List<(SoundChange Change, SoundChangeHit Hit)> rows = FloatRows(EngineRig.Parse(text));
         Assert.Equal(["w", "fx", "loose"], rows.Select(r => r.Hit.Block));
         Assert.Equal(6, rows[0].Hit.Line);   // counted from 1, as the editor shows it
         Assert.False(rows[0].Hit.Certain);   // a width: only a stereo input changes
@@ -172,7 +206,7 @@ public sealed partial class SoundChangesTests
         // a rig of its own: the version is set on the parsed song, not in its text, so a shared take bank would hand back the take of ample 3
         using (EngineRig rig = await EngineRig.CreateAsync()) after = FloatTake.Is(TakeBytes(rig, await rig.Engine.BuildAsync(migrated), "fx"));
         Assert.Equal(certain, before != after);   // a will-change row is a take that changes, and a take that changes has one
-        IReadOnlyList<(SoundChange Change, SoundChangeHit Hit)> rows = SoundChanges.Rows(old, AmpleVersions.FloatByTypeFrom);
+        List<(SoundChange Change, SoundChangeHit Hit)> rows = FloatRows(old);
         Assert.Equal(listed, rows.Count == 1);
         Assert.Equal(certain, rows.Any(r => r.Hit.Certain));
     }

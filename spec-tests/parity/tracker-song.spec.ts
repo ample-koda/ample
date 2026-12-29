@@ -3,7 +3,7 @@ import path from 'node:path';
 import { expect, test } from '@playwright/test';
 import { api, bottomTab, chooseMenu, node, ownServer } from '../../web/tests/support';
 import {
-  at, becomes, bytesOf, dropFiles, editor, fileText, files, grid, inView, isHeard, isSilent, isThere, keys, listen, moduleBytes, newFolder, onDisk,
+  at, becomes, becomesRow, bytesOf, dropFiles, editor, fileText, files, grid, inView, isHeard, isSilent, isThere, keys, listen, moduleBytes, newFolder, onDisk,
   openTracker, panel, picks, plays, put, record, rowsOf, songOf, songText, startSong, startWith, status, tool, trackerServer, undoGivesBack, window_, write,
 } from './tracker-support';
 
@@ -307,7 +307,7 @@ test('W-UI-48 notes of a clip become cells, and a fill line is baked', async ({ 
   await at(page, 0, 4);
   const before = await fileText(file);
   await tool(page, 'Pattern menu').click();
-  await chooseMenu(page, 'Pattern', 'Paste the notes of a clip...');
+  await chooseMenu(page, 'Pattern', 'Paste the notes of a clip…');
   await window_(page, 'Notes from a clip or a formula').getByRole('button', { name: 'OK' }).click();
   await becomes(() => fileText(file), /fill/);
   const filled = await fileText(file);
@@ -335,11 +335,11 @@ test('W-UI-50 the text of a block goes to a file and comes back as it was', asyn
   await startSong(page, songOf(`samples "${folder}"\nsource {\n${music}\n}`));
   const before = await songText();
   await node(page, 't').click({ button: 'right' });
-  await chooseMenu(page, 'Block tools', 'Extract the music to a file');
+  await chooseMenu(page, 'Tracker', 'Extract the music to a file');
   await becomes(songText, /file "?trackers\/[^"\n]+\.ampletracker/);
   expect(await songText()).not.toContain('source {');
   await node(page, 't').click({ button: 'right' });
-  await chooseMenu(page, 'Block tools', 'Keep the music in the song');
+  await chooseMenu(page, 'Tracker', 'Keep the music in the song');
   await becomes(songText, 'source {');
   // the rows and the samples are the same words again; only the line of the folder may stand elsewhere
   const rows = (text: string) => text.split('\n').filter((l) => /^\s+\d+ {2}/.test(l));
@@ -386,6 +386,30 @@ test('W-UI-55 a file that another program writes while an edit waits asks which 
   await keys(page, 'Control+z');   // mine is one Undo away
   await becomes(() => fileText(file), 'C-4 01');   // z in octave 4, as the editor opens
   await expect.poll(async () => rowsOf(await fileText(file))[1]).toBe('4 C-4 01');
+});
+
+test('W-UI-55 a change that comes while the one before is being saved is saved too, and so are those after it', async ({ page }) => {
+  const file = await startWith(page);
+  await record(page);
+  let begun = () => {}, go = () => {};
+  const underWay = new Promise<void>((done) => { begun = done; }), wait = new Promise<void>((done) => { go = done; });
+  await page.route('**/api/file', async (route) => {
+    if (route.request().method() !== 'PUT') return route.fallback();
+    begun();
+    await wait;
+    return route.continue();
+  });
+  await at(page, 1, 4);
+  await keys(page, 'z');
+  await underWay;   // the first save is on its way and gets no answer yet
+  await at(page, 2, 4);
+  await keys(page, 'x');
+  await expect.poll(() => inView<boolean>(page, 'v => !v.controller.waiting && /D-4/.test(v.controller.document.host)')).toBe(true);
+  go();
+  await becomesRow(file, 2, '4 D-4 01');
+  await at(page, 3, 4);
+  await keys(page, 'c');
+  await becomesRow(file, 3, '4 E-4 01');
 });
 
 test('W-UI-08b the values of a block that are refused give their reason and the old value comes back', async ({ page }) => {

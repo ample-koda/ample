@@ -26,3 +26,13 @@ test('every other demo has all its files in all-demos, and its sounds are listed
   }
   assert.ok(all.files.length + all.assets.reduce((n, a) => n + a.files.length, 0) <= 200, 'a Remix project has at most 200 files');
 });
+
+// Remix opens this song first. It stayed at ample 2 while the docs said ample 4, so the first build of a visitor gave the note to migrate (AMP1150).
+test('Welcome to AMPLE states the current version of the language', () => {
+  const versions = fs.readFileSync(path.resolve(demos, '../../../src/Ample.Language/AmpleVersions.cs'), 'utf8');
+  const current = /const int Current = (\d+);/.exec(versions);
+  assert.ok(current, 'AmpleVersions.Current was not found');
+  const welcome = fs.readFileSync(path.join(demos, 'welcome-to-ample/song.amplet'), 'utf8');
+  assert.match(welcome, new RegExp(`^composition "[^"]+" \\{ ample ${current[1]} `),
+    'migrate the song (ample migrate <file> --write) and run node tools/lite-demos/make-all-demos.mjs');
+});

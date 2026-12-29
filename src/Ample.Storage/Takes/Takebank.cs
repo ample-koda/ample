@@ -68,6 +68,7 @@ public sealed partial class Takebank
     {
         ArgumentNullException.ThrowIfNull(fs);
         ArgumentNullException.ThrowIfNull(clock);
+        StorageFolders.EnsureOwn(projectRoot, deep: false);   // also for a caller that did not open the project (finding 185)
         Takebank bank = new(fs, clock, projectRoot, false, scratch);
         fs.CreateDirectory(Path.Combine(projectRoot, ProjectLayout.AmpleFolder));
         foreach (string folder in new[] { "data", "takes", "tmp" })
@@ -86,6 +87,7 @@ public sealed partial class Takebank
     {
         ArgumentNullException.ThrowIfNull(fs);
         ArgumentNullException.ThrowIfNull(clock);
+        StorageFolders.EnsureOwn(projectRoot, deep: false);
         Takebank bank = new(fs, clock, projectRoot, true);
         if (!fs.FileExists(bank.databasePath)) throw new AmpleException("AMP5223", "The project takebank is not available for read-only cache lookup.");
         using SqliteConnection connection = TakeDatabase.OpenReadOnly(bank.databasePath);
@@ -236,6 +238,87 @@ public sealed partial class Takebank
         {
             TryDelete(temp);
             throw;
+        }
+    }
+
+    /// <summary>
+    /// Stores a blob of another takebank as the file it is there: packed data stays packed. Packing costs more than rendering many blocks, so a take that was found
+    /// in the cache of Remix cost half a second (2026-12-27). The content is compared with its id first. False when it does not fit or is gone: nothing is stored then.
+    /// </summary>
+    private async ValueTask<bool> PutStoredAsync(Takebank source, string dataId, TakeStore store, CancellationToken cancellationToken)
+    {
+        byte[] file;
+        try
+        {
+            file = await File.ReadAllBytesAsync(source.DataPath(dataId), cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return false;
+        }
+
+        long size = file.Length;
+        if (TakeCodec.IsContainer(file.AsSpan(0, Math.Min(4, file.Length))))
+        {
+            byte[] content;
+            try
+            {
+                using MemoryStream packed = new(file, writable: false);
+                content = TakeCodec.Decode(packed);
+            }
+            catch (Exception ex) when (ex is InvalidDataException or EndOfStreamException or AmpleException)
+            {
+                return false;
+            }
+
+            if (IdOf(content) != dataId) return false;
+            size = content.Length;
+        }
+        else if (IdOf(file) != dataId)
+        {
+            return false;
+        }
+
+        bool exists = fs.FileExists(DataPath(dataId));
+        string? into = ChooseRoot();
+        string temp = TempFor(into);
+        try
+        {
+            if (!exists)
+            {
+                await using Stream output = Writer(store, temp);
+                await output.WriteAsync(file, cancellationToken).ConfigureAwait(false);
+            }
+
+            PublishData(temp, dataId, size, exists, into);
+            return true;
+        }
+        catch
+        {
+            TryDelete(temp);
+            throw;
+        }
+    }
+
+    /// <summary>Commits a take of another takebank with its data as it is stored there (<see cref="PutStoredAsync"/>), or gives null when some of it is damaged or gone.</summary>
+    internal async ValueTask<TakeRecord?> CommitCopyAsync(Guid attempt, string planId, Takebank source, TakeRecord take, TakeStore store, CancellationToken cancellationToken)
+    {
+        EnsureWritable();
+        lock (commitGate) commitsRunning++;
+        try
+        {
+            foreach (string dataId in take.Data.Select(d => d.DataId).Distinct(StringComparer.Ordinal))
+            {
+                if (!await PutStoredAsync(source, dataId, store, cancellationToken).ConfigureAwait(false)) return null;
+            }
+
+            string takeId = TakeIdOf(planId, take.Data);
+            await WriteTakeAsync(attempt, planId, takeId, take.Data, CanonicalMeta(take.MetaJson), Now(), cancellationToken).ConfigureAwait(false);
+            return GetTake(takeId);
+        }
+        finally
+        {
+            lock (commitGate) commitsRunning--;
         }
     }
 
@@ -1350,6 +1433,29 @@ public sealed class TakeTicket
         try
         {
             return await bank.CommitAsync(AttemptId, PlanId, outputs, metaJson, store, cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (Failed(ex) is { } said)
+        {
+            throw said;
+        }
+    }
+
+    /// <summary>Creates the take as a copy of a take of another takebank with the same plan: the data is copied as it is stored there, and not packed again.</summary>
+    /// <param name="source">The takebank that has the take.</param>
+    /// <param name="take">The take there.</param>
+    /// <param name="store">How the data is stored; only whether it is flushed counts here.</param>
+    /// <param name="cancellationToken">Cancellation.</param>
+    /// <returns>The take, or null when the data there is damaged or gone; the attempt is closed then.</returns>
+    public async ValueTask<TakeRecord?> CommitCopyAsync(Takebank source, TakeRecord take, TakeStore store, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(take);
+        Claim();
+        try
+        {
+            TakeRecord? made = await bank.CommitCopyAsync(AttemptId, PlanId, source, take, store, cancellationToken).ConfigureAwait(false);
+            if (made is null) bank.Finish(AttemptId, "cancelled", "the data of the take to copy is damaged or gone");
+            return made;
         }
         catch (Exception ex) when (Failed(ex) is { } said)
         {

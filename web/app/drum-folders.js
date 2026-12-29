@@ -1,11 +1,12 @@
 // The sample folders a drums block plays from (a kit folder of the project or of an installed pack, and the folders of map and fallback), loaded through the read-only
 // sample folder routes and decoded at the rate of the take. @ample:drum-folders
 import { loadFolderData } from '../lib/drum-sample-set.mjs';
-import { sfzDrumKit, MissingFile } from '../lib/sfz-twin.mjs';
+import { sfzDrumKit, loadAsked } from '../lib/sfz-twin.mjs';
 import { folderNames, missingKit, setName } from '../lib/drum-kits.mjs';
 import { neededFiles, sectionFolders as sectionFolderNames, synthRequests } from '../lib/drum-sources.mjs';
 import { kitOf, isFolderKit, LEGACY_KITS } from '../lib/clientside-drums.mjs';
 import { makeFolderCache } from '../lib/folder-cache.mjs';
+import { sfzKeyReading } from '../lib/sound-words.mjs';
 import { getToken } from './api.js';
 
 const LIMIT = 6, BUDGET = 192 * 1024 * 1024;   // folders kept, and the bytes their decoded samples may hold together
@@ -25,24 +26,21 @@ export async function folderData(folder, rate, signal) {
   return cache.get(key, async () => (await loadFolderData(folder, listing, (name) => ask(`/api/sampleset/file?${query(folder, name)}`, signal, 'bytes'), rate)).data);
 }
 
-/** The kit of an .sfz file of the project at a rate: { folder, regions, chokeFadeMs }; the file names its includes and samples, loaded as the reader asks for them. */
-export async function sfzKitData(path, rate, signal) {
+/** The kit of an .sfz file of the project at a rate: { folder, regions, chokeFadeMs }; the file names its includes and samples, loaded as the reader asks for them.
+ * sfzKeys: what the offsets of a <control> do with the keys (sfzKeyReading of the block). */
+export async function sfzKitData(path, rate, signal, sfzKeys) {
   const files = {};
   const load = async (name) => {
     const response = await fetch(`/api/project/audio?${new URLSearchParams({ path: name })}`, { headers: { 'X-Ample-Token': getToken() }, signal });
-    if (!response.ok) throw Object.assign(new Error(`The file ${name} could not be read (${response.status}).`), { missing: response.status >= 400 && response.status < 500 && name === path });
+    if (!response.ok) throw Object.assign(new Error(`The file ${name} could not be read (${response.status}).`),
+      { status: response.status, missing: response.status >= 400 && response.status < 500 && name === path });
     if (Number(response.headers.get('content-length')) > 32 * 1024 * 1024) throw new Error(`The file ${name} is too large for the preview.`);
     return new Uint8Array(await response.arrayBuffer());
   };
   files[path] = await load(path);
-  for (let asked = 0; asked < 700; asked++) {
-    try { sfzDrumKit({ files, rate, dry: true }, path); break; } catch (error) {
-      if (!(error instanceof MissingFile)) throw error;
-      files[error.path] = await load(error.path);
-    }
-  }
-  const stamp = Object.entries(files).map(([name, bytes]) => `${name}:${bytes.length}`).join('|');
-  return cache.get(`sfz|${path}|${rate}|${stamp}`, async () => sfzDrumKit({ files, rate }, path));
+  await loadAsked(files, load, () => sfzDrumKit({ files, rate, dry: true }, path));
+  const stamp = Object.entries(files).map(([name, bytes]) => `${name}:${bytes?.length ?? '-'}`).join('|');
+  return cache.get(`sfz|${path}|${rate}|${sfzKeys ?? 'written'}|${stamp}`, async () => sfzDrumKit({ files, rate, sfzKeys }, path));
 }
 
 /** The voices of a .ampledrum file of the project: { folder, voicesText }. */
@@ -69,7 +67,10 @@ export async function resolveDrums(params, rate, signal, song = {}) {
   for (const folder of [...folderNames(params, main), ...sectionFolders.filter((f) => !folderNames(params, main).includes(f))]) {
     const optional = sectionFolders.includes(folder) && folder !== main;
     if ((/\.sfz$/i.test(folder) && (folder !== main || /^pack:/.test(folder))) || /^synth:/.test(folder)) throw new Error(`The sample file ${folder} is built by the server.`);
-    const read = () => (/\.ampledrum$/i.test(folder) ? voiceFileData(folder, signal) : /\.sfz$/i.test(folder) ? sfzKitData(folder, rate, signal) : folderData(folder, rate, signal));
+    const read = () => {
+      if (/\.ampledrum$/i.test(folder)) return voiceFileData(folder, signal);
+      return /\.sfz$/i.test(folder) ? sfzKitData(folder, rate, signal, sfzKeyReading(params, song.version)) : folderData(folder, rate, signal);
+    };
     try { loaded.push(await read()); } catch (error) {
       if (!error.missing) throw error;
       if (folder === main && LEGACY_KITS.includes(folder)) return { params: { ...params, kit: 'builtin' }, folders: [], silent: null, missing: [] };

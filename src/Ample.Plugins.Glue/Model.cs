@@ -124,6 +124,39 @@ internal interface IBackend : IDisposable
     /// <summary>Gets the frames of tail the plugin reports (0: unknown).</summary>
     int Tail { get; }
 
+    /// <summary>Gets or sets a value indicating whether the plugin plays live; else it renders a build. Set before <see cref="Setup"/>.</summary>
+    bool Live
+    {
+        get => false;
+        set { }
+    }
+
+    /// <summary>Gets or sets a value indicating whether the plugin is told that it renders a build and may take its time. Set before <see cref="Setup"/>.</summary>
+    bool Offline
+    {
+        get => false;
+        set { }
+    }
+
+    /// <summary>Gets or sets a value indicating whether a key is connected to the block: a VST3 plugin gets its second input on for it. Set before <see cref="Setup"/>.</summary>
+    bool Keyed
+    {
+        get => false;
+        set { }
+    }
+
+    /// <summary>Gets a value indicating whether the plugin asked to be switched off and on (another latency). For the thread that renders.</summary>
+    bool WantsRestart => false;
+
+    /// <summary>Switches the plugin off and on, as it asked. Only on the main thread, between <see cref="StopRendering"/> and <see cref="StartRendering"/>.</summary>
+    void Restart()
+    {
+    }
+
+    /// <summary>Gives the value every parameter has now, by its key. Only on the main thread.</summary>
+    /// <returns>The values; none for a format that cannot say.</returns>
+    IReadOnlyList<(string Key, double Value)> Values() => [];
+
     /// <summary>Starts the plugin at a rate and a block size.</summary>
     void Setup(int sampleRate, int maxFrames, double tempo);
 
@@ -155,16 +188,37 @@ internal interface IBackend : IDisposable
     /// <param name="edited">Gets an edit made in the window.</param>
     /// <param name="closed">Called when the window closed.</param>
     /// <returns>Whether the window opened.</returns>
-    bool OpenWindow(string title, IntPtr owner, bool embedded, Action<string, double, string> edited, Action closed);
+    bool OpenWindow(string title, IntPtr owner, bool embedded, Action<string, double?, string> edited, Action closed);
 
     /// <summary>Gets the size in pixels of the open window's client area.</summary>
     (int Width, int Height) WindowSize { get; }
 
-    /// <summary>Lets an open window do its timer work.</summary>
+    /// <summary>Lets an open window do its timer work. On the thread of the window, also while a block is made.</summary>
     void Idle();
+
+    /// <summary>Starts the work of the thread that renders, once the plugin is set up. Only on that thread.</summary>
+    void StartRendering()
+    {
+    }
+
+    /// <summary>Ends it, before the plugin is closed. Only on the thread that renders.</summary>
+    void StopRendering()
+    {
+    }
+
+    /// <summary>Asks for the moves made in the window while no block is asked for. Only on the thread that calls <see cref="Process"/>.</summary>
+    void Flush()
+    {
+    }
+
+    /// <summary>Gets a value indicating whether the sound of the plugin already has what was moved in its window, so it is not given back with the next block.</summary>
+    bool HasOwnEdits => false;
 
     /// <summary>Closes the window.</summary>
     void CloseWindow();
+
+    /// <summary>Gets a value indicating whether <see cref="Reset"/> is a call for the main thread of the plugin; else it is for the thread that renders.</summary>
+    bool ResetsOnMain => false;
 
     /// <summary>Clears what rings inside the plugin (delay lines, reverb tail, envelopes) and keeps its parameters, state and window.</summary>
     /// <returns>False when this format has no such call; the caller then starts the plugin again.</returns>

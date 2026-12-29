@@ -6,6 +6,7 @@ import { el, toast } from './ui.js';
 import { api } from './api.js';
 import { S } from './store.js';
 import { openRecorder } from './recorder.js';
+import { clearSound, setSound } from './sound-source.js';
 
 const NAMES = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
 export const noteName = (pitch) => `${NAMES[((pitch % 12) + 12) % 12]}${Math.floor(pitch / 12) - 1}`;
@@ -156,12 +157,12 @@ export function humAttachment({ onChange } = {}) {
 let listening = null;
 /** Plays or stops a kept audio file of the user (an offered sound or a hum). */
 export function previewAttachment(id, button) {
-  if (listening) { listening.audio.pause(); listening.button.textContent = '▶'; const same = listening.id === id; listening = null; if (same) return; }
-  const audio = registerPlaybackAudio(new Audio(`/api/ai/attachment/${id}/audio`));
+  if (listening) { listening.audio.pause(); clearSound(listening.audio); listening.button.textContent = '▶'; const same = listening.id === id; listening = null; if (same) return; }
+  const audio = registerPlaybackAudio(new Audio());
   listening = { id, audio, button };
   button.textContent = '■';
   audio.onended = () => { button.textContent = '▶'; if (listening?.id === id) listening = null; };
-  audio.play().catch(() => { button.textContent = '▶'; });
+  setSound(audio, `/api/ai/attachment/${id}/audio`).then((mine) => { if (mine) return audio.play(); }).catch(() => { button.textContent = '▶'; });
 }
 
 /**

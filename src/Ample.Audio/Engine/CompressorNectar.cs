@@ -1,7 +1,7 @@
 namespace Ample.Audio.Engine;
 
 /// <summary>
-/// The compressor of <c>mode nectar</c>: the law measured in kit 38 (plan/flp-import/compressor-nectar.md). A short power detector (0.4 ms, the same up and
+/// The compressor of <c>mode nectar</c>: a measured law. A short power detector (0.4 ms, the same up and
 /// down) over the mean of the channels, a static curve with the threshold read 1.25 dB lower and a quadratic knee of 5.5 dB, and the LINEAR gain smoothed:
 /// towards less gain with 1 - e^(-1.95 / (attack x rate / 1000)), back with 1 - e^(-ln 10 / (release x rate / 1000)), so the written release is the time to
 /// 90 % recovery. Stereo linked, no look-ahead.

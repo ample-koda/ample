@@ -297,4 +297,31 @@ public sealed class CreditsTests
         Assert.True(File.Exists(Path.Combine(rig.Root, ".ample", "credits", "CREDITS.md")));
         Assert.Contains(Ample.Storage.Backup.BackupStore.ProjectFiles(rig.Root, true), f => f.Rel == ".ample/credits/credits.json");
     }
+
+    [UnixFact]
+    public void The_credits_replace_a_link_and_never_go_through_a_linked_folder()
+    {
+        string folder = Directory.CreateTempSubdirectory("ample-credits-").FullName;
+        try
+        {
+            string root = Path.Combine(folder, "project"), credits = Path.Combine(root, ".ample", "credits"), mine = Path.Combine(folder, "home", "CREDITS.md");
+            Directory.CreateDirectory(credits);
+            Directory.CreateDirectory(Path.GetDirectoryName(mine)!);
+            File.WriteAllText(mine, "mine\n");
+            CreditSheet sheet = new("demo", DateTimeOffset.UnixEpoch, false, [], [], [], [], []);
+            File.CreateSymbolicLink(Path.Combine(credits, "CREDITS.md"), mine);
+            CreditsService.WriteSheet(root, sheet);
+            Assert.Equal("mine\n", File.ReadAllText(mine));   // security finding 221
+            Assert.Contains("# Credits: demo", File.ReadAllText(Path.Combine(credits, "CREDITS.md")), StringComparison.Ordinal);
+
+            Directory.Delete(credits, true);
+            Directory.CreateSymbolicLink(credits, Path.GetDirectoryName(mine)!);
+            Assert.Equal("AMP5203", Assert.Throws<AmpleException>(() => CreditsService.WriteSheet(root, sheet)).DiagnosticCode);
+            Assert.Equal("mine\n", File.ReadAllText(mine));
+        }
+        finally
+        {
+            Directory.Delete(folder, true);
+        }
+    }
 }

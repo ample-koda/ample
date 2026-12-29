@@ -10,7 +10,7 @@ namespace Ample.Serendipity.UiTests;
 /// <summary>The piano roll of a channel of the sequencer with a real mouse: it is the roll of a clip, over a row of the sequence, so a note crosses the bar line and one sweep wipes.</summary>
 public sealed class ChannelRollUiTests
 {
-    private const double KeysWidth = 56, RulerHeight = 22, LaneHeight = 112, RowHeight = 12, PixelsPerBeat = 40;
+    private const double KeysWidth = 68, RulerHeight = 22, LaneHeight = 80, RowHeight = 16, PixelsPerBeat = 40;
 
     private const string Sequence = "sequencer 1\nchannel lead notes\nchannel pad gm program=4\npattern a bars=2\n"
         + "  lead 1:0:1:66:96 1:2:1:66:96\n  pad 1:0:4:66:96\nplaylist\n  clip a track=1 at=1 for=2\n";
@@ -37,7 +37,7 @@ public sealed class ChannelRollUiTests
         AutomationElement rack = studio.WaitFor("Channel rack");
         Rectangle place = rack.BoundingRectangle;
         studio.Click(new Point(place.Left + 60, place.Top + 15), MouseButton.Right);   // the card of lead, the first channel
-        studio.Need(Retry.WhileNull(() => studio.FindAnywhere("Open the roll…"), Wait, Poll).Result).AsMenuItem().Invoke();
+        studio.Need(Retry.WhileNull(() => studio.FindMenuItem("Piano roll"), Wait, Poll).Result).AsMenuItem().Invoke();
         AutomationElement window = studio.Need(Retry.WhileNull(() => studio.FindAnywhere("Piano roll of lead in a"), Wait, Poll).Result);
         work(studio, studio.Need(Retry.WhileNull(() => window.FindFirstDescendant(studio.By.ByClassName("PianoRollView")), Wait, Poll).Result));
     }

@@ -2,6 +2,7 @@
 // starts over a newer one. @ample:sounds
 import { getToken } from './api.js';
 import { registerPlaybackAudio } from './playback-volume.js';
+import { soundUrl } from './sound-source.js';
 
 const audio = typeof Audio === 'undefined' ? null : new Audio();
 if (audio) audio.preload = 'auto';
@@ -17,9 +18,9 @@ export const state = () => ({
 export function onSound(listener) { listeners.add(listener); return () => listeners.delete(listener); }
 if (audio) for (const name of ['play', 'pause', 'ended', 'timeupdate', 'loadedmetadata']) audio.addEventListener(name, tell);
 
-/** The address a sound is read from; a sound of a pack is fetched whole, it has no address of its own. */
+/** The address a sound is read from; read whole, with the token. */
 async function sourceOf(file) {
-  if (!file.startsWith('pack:')) return `/api/project/audio?path=${encodeURIComponent(file)}`;
+  if (!file.startsWith('pack:')) return soundUrl(`/api/project/audio?path=${encodeURIComponent(file)}`);
   const cut = file.lastIndexOf('/'), query = new URLSearchParams({ folder: file.slice(0, cut), name: file.slice(cut + 1).replace(/\.wav$/i, '') });
   const answer = await fetch(`/api/sampleset/file?${query}`, { headers: { 'X-Ample-Token': getToken() } });
   if (!answer.ok) throw new Error(`${file} cannot be played.`);

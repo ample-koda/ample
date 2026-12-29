@@ -4,7 +4,7 @@ import { HEADER_TAIL } from '../lib/block-header.mjs';
 import { levelOf, parseGrid } from '../lib/drum-grid.mjs';
 import { collapsePattern, expandPattern, hasComment, isOpener, withoutComment } from '../lib/drum-pattern-block.mjs';
 import { NAMED, formatDrums, parseDrums, stepsOfBlock, stepsPerBeat, toggleSolo } from '../lib/stepseq-model.js';
-import { barBeats, setBarBeatsFromText } from '../lib/meter.mjs';
+import { barBeats, compositionFact, setBarBeatsFromText } from '../lib/meter.mjs';
 import { parseSong } from '../lib/pattern-model.mjs';
 
 const NAME = String.raw`("[^"]*"|[A-Za-z_][\w-]*)`;
@@ -14,7 +14,7 @@ const ANY = new RegExp(String.raw`^\s*[A-Za-z][\w.-]*\s+${NAME}` + HEADER_TAIL);
 const bare = (name) => name.replace(/^"|"$/g, '');
 
 /** The version of the language the song asks for on its composition line (1 when it says none). */
-export const versionOf = (text) => Number(/^\s*(?:project|composition)\s[^\n]*?\{[^}]*\bample\s+(\d+)/m.exec(text)?.[1] ?? /^\s*ample\s+(\d+)/m.exec(text)?.[1] ?? 1);
+export const versionOf = (text) => Number(compositionFact(text, /\bample\s+(\d+)/g) ?? /^[ \t]*ample\s+(\d+)/m.exec(text)?.[1] ?? 1);
 
 function linesOf(text) {
   const lines = [];
@@ -91,10 +91,10 @@ function namedRacks(base, value, start) {
   const racks = [];
   let at = 0;
   for (const part of value.split('/')) {
-    const named = /^(["\s]*)([A-Za-z0-9_-]+)(\s*=\s*)([^"]*?)["\s]*$/.exec(part);
-    if (named?.[4]) {
+    const named = /^(["\s]*)([A-Za-z0-9_-]+)(\s*=\s*)(?!\s)([^"]*)["\s]*$/.exec(part), grid = named?.[4].trimEnd();
+    if (grid) {
       const from = start + at + named[1].length + named[2].length + named[3].length;
-      racks.push(read({ ...base, pattern: named[2], from, to: from + named[4].length, value: named[4] }));
+      racks.push(read({ ...base, pattern: named[2], from, to: from + grid.length, value: grid }));
     }
     at += part.length + 1;
   }

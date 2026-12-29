@@ -69,5 +69,5 @@ test('sections: add, move, remove and the repeat stay between 1 and 999', () => 
 test('a section that names no pattern is a problem and the names to choose from include the engine ones', () => {
   const { patterns } = parsePatterns(text);
   assert.deepEqual(check(patterns, parseSong('verse chorus').entries), ["the song names 'chorus', which is not a pattern"]);
-  assert.deepEqual(sectionNames(patterns), [MAIN, 'verse', 'fill', 'beat-A', 'beat-B']);
+  assert.deepEqual(sectionNames(patterns), [MAIN, 'verse', 'fill', 'beat-A', 'beat-B', 'rest']);
 });

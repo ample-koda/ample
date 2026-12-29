@@ -6,6 +6,7 @@ import { registerPlaybackAudio } from './playback-volume.js';
 
 import { audioDataId, setExternalPlayer, stop as stopPlayer } from './player.js';
 import { stopAtOf } from '../lib/loop-model.mjs';
+import { soundUrl } from './sound-source.js';
 
 const audio = registerPlaybackAudio(new Audio());
 audio.preload = 'auto';
@@ -14,7 +15,9 @@ const listeners = new Set();
 const emit = () => listeners.forEach((f) => f(state()));
 export const onLoopPlayer = (f) => { listeners.add(f); return () => listeners.delete(f); };
 
-const urlOf = async (takeId) => `/api/data/${await audioDataId(takeId)}`;
+const urlOf = async (takeId) => soundUrl(`/api/data/${await audioDataId(takeId)}`);
+let heldUrl = '';   // the object URL that the element plays
+const letGo = (next) => { if (next?.url) URL.revokeObjectURL(next.url); };
 const duration = () => (Number.isFinite(audio.duration) ? audio.duration : 0);
 const clamp = (loop, total) => (loop && total && loop.start < total - 0.05 ? { start: Math.max(0, loop.start), end: Math.min(loop.end, total) } : null);
 /** The loop that really plays: the chosen stretch, or the whole take. */
@@ -25,6 +28,8 @@ function loaded(url) {
     const done = () => { audio.removeEventListener('loadedmetadata', done); audio.removeEventListener('error', fail); resolve(); };
     const fail = () => { audio.removeEventListener('loadedmetadata', done); audio.removeEventListener('error', fail); reject(new Error('The audio of this take could not be loaded.')); };
     audio.addEventListener('loadedmetadata', done); audio.addEventListener('error', fail);
+    if (heldUrl && heldUrl !== url) URL.revokeObjectURL(heldUrl);
+    heldUrl = url;
     audio.src = url;
   });
 }
@@ -72,10 +77,11 @@ export async function startLoopPlayer(takeId, { from = 0, loop = null, looping =
   stopPlayer();   // the other player and this one: one sound at a time
   const version = ++L.version;
   const url = await urlOf(takeId);
+  if (version !== L.version) { URL.revokeObjectURL(url); return; }   // Stop or another take came while it was read
   audio.pause();
   await loaded(url);
   if (version !== L.version) return;
-  L.take = takeId; L.loop = loop; L.looping = looping; L.pending = null;
+  L.take = takeId; L.loop = loop; L.looping = looping; letGo(L.pending); L.pending = null;
   const now = effectiveLoop();
   audio.currentTime = now && (from < now.start || from >= now.end) ? now.start : from;
   await audio.play();
@@ -85,7 +91,7 @@ export async function startLoopPlayer(takeId, { from = 0, loop = null, looping =
 }
 
 export function stopLoopPlayer() {
-  L.version++; L.active = false; L.pending = null; clearInterval(L.timer);
+  L.version++; L.active = false; letGo(L.pending); L.pending = null; clearInterval(L.timer);
   audio.pause();
   emit();
 }
@@ -109,9 +115,9 @@ export function seekLoopPlayer(seconds) {
 /** Brings a new take in while the old one plays: it waits for the next return of the loop (at once when nothing loops). */
 export async function swapTake(takeId) {
   if (!L.active) return false;
-  const url = await urlOf(takeId);
-  if (!L.active) return false;
-  await fetch(url).then((r) => r.arrayBuffer()).catch(() => {});   // warm the cache so the swap at the return does not wait
+  const url = await urlOf(takeId);   // read whole, so the swap at the return does not wait
+  if (!L.active) { URL.revokeObjectURL(url); return false; }
+  letGo(L.pending);
   L.pending = { take: takeId, url };
   if (!effectiveLoop()) await swapNow();
   emit();

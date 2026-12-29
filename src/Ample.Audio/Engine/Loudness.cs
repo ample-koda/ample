@@ -261,7 +261,7 @@ public static class Loudness
 
         public double Next(double x)
         {
-            double v = (b0 * x) + (b1 * x1) + (b2 * x2) - (a1 * y1) - (a2 * y2);
+            double v = Vanishing.Settled((b0 * x) + (b1 * x1) + (b2 * x2) - (a1 * y1) - (a2 * y2));
             x2 = x1;
             x1 = x;
             y2 = y1;

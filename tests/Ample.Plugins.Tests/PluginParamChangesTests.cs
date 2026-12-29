@@ -11,9 +11,9 @@ public sealed class PluginParamChangesTests
     {
         PluginParamChanges queue = new(8);
         Assert.True(queue.IsEmpty);
-        Assert.True(queue.TryWrite("a", 1));
-        Assert.True(queue.TryWrite("b", 2));
-        Assert.True(queue.TryWrite("a", 3));
+        queue.Write("a", 1);
+        queue.Write("b", 2);
+        queue.Write("a", 3);
         Assert.False(queue.IsEmpty);
 
         List<(string, double)> got = [];
@@ -25,21 +25,80 @@ public sealed class PluginParamChangesTests
     }
 
     [Fact]
-    public void A_full_queue_drops_the_new_change_counts_it_and_keeps_the_old_ones()
+    public void A_full_queue_keeps_the_newest_value_of_each_parameter_and_counts_the_ones_in_between()
     {
         PluginParamChanges queue = new(4);
-        for (int i = 0; i < 4; i++) Assert.True(queue.TryWrite("k", i));
-        Assert.False(queue.TryWrite("k", 99));
-        Assert.False(queue.TryWrite("k", 100));
-        Assert.Equal(2, queue.Dropped);
+        for (int i = 0; i < 4; i++) queue.Write("k", i);
+        queue.Write("k", 99);
+        queue.Write("other", 7);
+        queue.Write("k", 100);
+        Assert.Equal(1, queue.Dropped);
+        Assert.Equal(["k", "other"], queue.Waiting().Order());
 
-        List<double> got = [];
-        while (queue.TryRead(out _, out double value)) got.Add(value);
-        Assert.Equal([0.0, 1.0, 2.0, 3.0], got);
+        Assert.Equal([("k", 0.0), ("k", 1.0), ("k", 2.0), ("k", 3.0), ("other", 7.0), ("k", 100.0)], All(queue));
+        Assert.True(queue.IsEmpty);
+        Assert.Empty(queue.Waiting());
+        queue.Write("k", 5);   // room again
+        Assert.Equal([("k", 5.0)], All(queue));
+    }
 
-        // room again after reading
-        Assert.True(queue.TryWrite("k", 5));
-        Assert.Equal(2, queue.Dropped);
+    [Fact]
+    public void A_value_written_while_something_waits_behind_the_queue_comes_out_after_it()
+    {
+        PluginParamChanges queue = new(2);
+        queue.Write("k", 1);
+        queue.Write("k", 2);
+        queue.Write("k", 3);   // behind the queue
+        Assert.True(queue.TryRead(out _, out double first));
+        queue.Write("k", 4);   // there is a place in the queue now: it must not go in front of the 3
+        Assert.Equal(1, first);
+        Assert.Equal([("k", 2.0), ("k", 4.0)], All(queue));
+    }
+
+    [Fact]
+    public void A_queue_that_fills_up_after_the_reader_saw_it_empty_is_read_before_what_waits_behind_it()
+    {
+        PluginParamChanges queue = new(2);
+        queue.SeenEmpty = () =>
+        {
+            queue.SeenEmpty = null;
+            for (int i = 1; i <= 3; i++) queue.Write("k", i);   // two in the queue, the newest behind it
+        };
+        Assert.Equal([("k", 1.0), ("k", 2.0), ("k", 3.0)], All(queue));
+    }
+
+    [Fact]
+    public async Task The_last_value_of_every_writer_comes_out_last_while_the_queue_is_read()
+    {
+        PluginParamChanges queue = new(4);
+        using Barrier start = new(5);
+        Task[] writers = [.. Enumerable.Range(0, 4).Select(t => Task.Factory.StartNew(
+            () =>
+            {
+                start.SignalAndWait();
+                for (int i = 0; i < 20000; i++) queue.Write("t" + t, i);
+            },
+            TaskCreationOptions.LongRunning))];
+        Dictionary<string, double> last = [];
+        start.SignalAndWait();
+        while (!Task.WhenAll(writers).IsCompleted || !queue.IsEmpty)
+        {
+            foreach ((string key, double value) in All(queue))
+            {
+                Assert.True(value > last.GetValueOrDefault(key, -1), "an older value came out after a newer one");
+                last[key] = value;
+            }
+        }
+
+        await Task.WhenAll(writers);
+        Assert.Equal([19999.0, 19999.0, 19999.0, 19999.0], last.Values);
+    }
+
+    private static List<(string Key, double Value)> All(PluginParamChanges queue)
+    {
+        List<(string Key, double Value)> got = [];
+        while (queue.TryRead(out string key, out double value)) got.Add((key, value));
+        return got;
     }
 
     [Fact]
@@ -48,7 +107,7 @@ public sealed class PluginParamChangesTests
         PluginParamChanges queue = new(3);
         for (int i = 0; i < 100; i++)
         {
-            Assert.True(queue.TryWrite("k" + i, i));
+            queue.Write("k" + i, i);
             Assert.True(queue.TryRead(out string key, out double value));
             Assert.Equal("k" + i, key);
             Assert.Equal(i, value);
@@ -64,7 +123,7 @@ public sealed class PluginParamChangesTests
         Task[] writers = [.. Enumerable.Range(0, 4).Select(t => Task.Factory.StartNew(
             () =>
             {
-                for (int i = 0; i < 1000; i++) Assert.True(queue.TryWrite("t" + t, i));
+                for (int i = 0; i < 1000; i++) queue.Write("t" + t, i);
             },
             TaskCreationOptions.LongRunning))];
         await Task.WhenAll(writers);

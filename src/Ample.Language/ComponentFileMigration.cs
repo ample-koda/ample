@@ -88,6 +88,23 @@ public static class ComponentFileMigration
         return ComponentReader.Read(lines, Comments.DocsOf(original), "file");
     }
 
+    /// <summary>The changes to the calls in the processes of a song's own components, gathered from every instance and written once (<see cref="AmpleMigration"/>).</summary>
+    internal sealed class CallSites(string[] lines)
+    {
+        private readonly Dictionary<int, Dictionary<string, Site>> sites = [];
+
+        /// <summary>Notes that a processor needs a value: a new argument when <paramref name="old"/> is null, else another value for the one that is written.</summary>
+        public void Change(ComponentDefinition def, AudioNode node, string name, string? old, string value)
+        {
+            Site site = SiteOf(sites, lines, def, node);
+            if (old is null) AddAgreeing(site, node, name, value);
+            else ReplaceAgreeing(site, node, name, old, value);
+        }
+
+        /// <summary>The text with the changes in it; the lines stay where they are.</summary>
+        public string Write() => string.Join('\n', ComponentFileMigration.Write(lines, sites));
+    }
+
     // what to write into one call of a process: the arguments to add and the literal values to replace
     private sealed class Site
     {

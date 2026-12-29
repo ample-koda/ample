@@ -38,6 +38,23 @@ export function trackOf({ nodes, links, isEffect }, block) {
   return null;
 }
 
+/**
+ * Whether a sound without a strip is heard all the same: it goes straight to the master, through the effects behind it. A strip of a mixer comes first, so ask trackOf before.
+ * @param {{ nodes: { id: string, tpl: string }[], links: { from: string, to: string, inName?: string, disabled?: boolean }[], isEffect: (tpl: string) => boolean }} graph @param {string} block
+ */
+export function goesToMaster({ nodes, links, isEffect }, block) {
+  if (trackOf({ nodes, links, isEffect }, block)) return false;
+  const typeOf = new Map(nodes.map((n) => [n.id, n.tpl])), ahead = [block];
+  for (let i = 0; i < ahead.length; i++) {
+    for (const l of links) {
+      if (l.from !== ahead[i] || l.disabled || l.inName === 'key') continue;
+      if (typeOf.get(l.to) === 'master') return true;
+      if (isEffect(typeOf.get(l.to)) && !ahead.includes(l.to)) ahead.push(l.to);
+    }
+  }
+  return false;
+}
+
 const SIDE = new Set(['key', 'reference', 'trigger']);
 /** Whether a type of block is a sound of its own: audio out, and no audio in apart from a key or a voice to imitate. */
 export function isSound(template) {

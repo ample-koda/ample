@@ -30,14 +30,7 @@ public static partial class BackupRules
     /// <param name="status">What the project remembers, or null.</param>
     /// <param name="chosen">The folder the window uses.</param>
     /// <returns>The folder, or null for no automatic backup.</returns>
-    public static string? AutoTarget(BackupStatus? status, string? chosen)
-    {
-        if (status is not { Auto: true } || string.IsNullOrWhiteSpace(chosen) || !Path.IsPathFullyQualified(chosen)) return null;
-        if (string.IsNullOrWhiteSpace(status.Target) || !Path.IsPathFullyQualified(status.Target)) return null;
-        string a = Path.TrimEndingDirectorySeparator(Path.GetFullPath(status.Target));
-        string b = Path.TrimEndingDirectorySeparator(Path.GetFullPath(chosen));
-        return string.Equals(a, b, StringComparison.OrdinalIgnoreCase) ? b : null;
-    }
+    public static string? AutoTarget(BackupStatus? status, string? chosen) => BackupPolicy.AutoTarget(status, chosen);
 
     /// <summary>Reads the keep numbers of a prune as the person typed them.</summary>
     /// <param name="keep">The newest N to keep (1 or more).</param>

@@ -102,19 +102,7 @@ public sealed class TextFileDocument : UserControl, IStudioDocument
                     return false;
                 }
             };
-            sequenceSave.Tick += async (_, _) =>
-            {
-                sequenceSave.Stop();
-                if (closed || !Dirty) return;
-                try
-                {
-                    await WriteAsync(announce: false);   // a change made in the sequencer is written to the file after a short pause
-                }
-                catch (Exception ex) when (ex is System.IO.IOException or UnauthorizedAccessException)
-                {
-                    StatusChanged?.Invoke("Could not save " + System.IO.Path.GetFileName(Path) + ": " + ex.Message);
-                }
-            };
+            sequenceSave.Tick += async (_, _) => await SaveSequenceAsync();   // a change made in the sequencer is written to the file after a short pause
             Sequencer.Show(text);
             Content = views;
         }
@@ -207,7 +195,7 @@ public sealed class TextFileDocument : UserControl, IStudioDocument
     }
 
     private readonly TabControl? views;
-    private readonly DispatcherTimer sequenceSave = new() { Interval = TimeSpan.FromMilliseconds(600) };
+    private readonly DispatcherTimer sequenceSave = UiTurn.Rest(TimeSpan.FromMilliseconds(600));
 
     /// <summary>Gets whether the file is shown read-only (the generated lock, a file of an older state): typing and saving are refused.</summary>
     public bool IsReadOnly { get; }
@@ -228,7 +216,7 @@ public sealed class TextFileDocument : UserControl, IStudioDocument
     public event Action<IReadOnlyList<Diagnostic>>? Checked;
 
     private readonly bool componentFile;
-    private readonly DispatcherTimer checkTimer = new() { Interval = TimeSpan.FromMilliseconds(400) };
+    private readonly DispatcherTimer checkTimer = UiTurn.Rest(TimeSpan.FromMilliseconds(400));
     private IReadOnlyList<Diagnostic> diagnostics = Array.Empty<Diagnostic>();
     private long checkVersion;
     private bool closed;
@@ -280,6 +268,26 @@ public sealed class TextFileDocument : UserControl, IStudioDocument
         savedText = text;
         NotifyDirty();
         _ = draftKeeper.KeepLater(savedText, editor.Text, Dirty);
+    }
+
+    /// <summary>Writes a change of the sequence that waits for its short pause at once: a build that starts now waits for it.</summary>
+    internal void SaveSequenceNow()
+    {
+        if (sequenceSave.IsEnabled) session.Sequences.Follow(SaveSequenceAsync());
+    }
+
+    private async Task SaveSequenceAsync()
+    {
+        sequenceSave.Stop();
+        if (closed || !Dirty) return;
+        try
+        {
+            await WriteAsync(announce: false);
+        }
+        catch (Exception ex) when (ex is System.IO.IOException or UnauthorizedAccessException)
+        {
+            StatusChanged?.Invoke("Could not save " + System.IO.Path.GetFileName(Path) + ": " + ex.Message);
+        }
     }
 
     private async Task WriteAsync(bool announce)

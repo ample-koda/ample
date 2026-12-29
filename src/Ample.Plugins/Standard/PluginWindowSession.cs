@@ -12,7 +12,7 @@ public sealed class PluginWindowSession : IDisposable
     private readonly PluginProcess process;
     private readonly CancellationTokenSource stop = new();
     private readonly object gate = new();
-    private TaskCompletionSource<byte[]?>? stateWait;
+    private TaskCompletionSource<(PluginAnswer Answer, bool Busy)>? stateWait;
     private bool disposed;
 
     private PluginWindowSession(PluginProcess process, InstalledPlugin plugin)
@@ -29,8 +29,11 @@ public sealed class PluginWindowSession : IDisposable
 
     private PluginLiveSession? Lookup() => Volatile.Read(ref followed) is { } at ? PluginLiveSessions.FindFor(at.Root, at.Block) : null;
 
-    /// <summary>Raised when a parameter was moved in the window: the plugin's key, the value in its unit, and begin or end of the gesture. Not on the UI thread.</summary>
-    public event Action<string, double, string>? Edited;
+    /// <summary>
+    /// Raised when a parameter was moved in the window: the plugin's key, the value in its unit (null when only the hand took it or let go), and begin or end of the
+    /// gesture. Not on the UI thread.
+    /// </summary>
+    public event Action<string, double?, string>? Edited;
 
     /// <summary>Raised when the plugin says its state changed. Not on the UI thread.</summary>
     public event Action? StateChanged;
@@ -84,16 +87,36 @@ public sealed class PluginWindowSession : IDisposable
     /// <summary>Asks the plugin for its state (what the window made).</summary>
     /// <param name="cancellationToken">Cancels it.</param>
     /// <returns>The state, or null when the plugin has none.</returns>
-    public async Task<byte[]?> GetStateAsync(CancellationToken cancellationToken)
+    public async Task<byte[]?> GetStateAsync(CancellationToken cancellationToken) => (await AnswerAsync(cancellationToken).ConfigureAwait(false)).State;
+
+    /// <summary>Gives the plugin what the song says after an Undo or a typed line.</summary>
+    /// <param name="taken">The state and the values.</param>
+    /// <param name="cancellationToken">Cancels it.</param>
+    /// <returns>A task.</returns>
+    internal async Task TakeAsync(PluginTaken taken, CancellationToken cancellationToken)
+    {
+        if (taken.State is { } state) await process.SetStateAsync(state, cancellationToken).ConfigureAwait(false);
+        foreach ((string key, double value) in taken.Values) await process.SetParamAsync(key, value, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>As <see cref="GetStateAsync"/>, with what every knob says.</summary>
+    /// <param name="cancellationToken">Cancels it.</param>
+    /// <returns>The answer.</returns>
+    internal async Task<PluginAnswer> AnswerAsync(CancellationToken cancellationToken)
     {
         // one question at a time: the song and the keys both ask, and an answer does not say to whom it is
         await stateTurn.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
-            TaskCompletionSource<byte[]?> wait = new(TaskCreationOptions.RunContinuationsAsynchronously);
-            lock (gate) stateWait = wait;
-            await process.Session.SendAsync(new JsonObject { ["type"] = "state.get" }, cancellationToken).ConfigureAwait(false);
-            return await wait.Task.WaitAsync(TimeSpan.FromSeconds(20), cancellationToken).ConfigureAwait(false);
+            while (true)
+            {
+                TaskCompletionSource<(PluginAnswer Answer, bool Busy)> wait = new(TaskCreationOptions.RunContinuationsAsynchronously);
+                lock (gate) stateWait = wait;
+                await process.Session.SendAsync(new JsonObject { ["type"] = "state.get" }, cancellationToken).ConfigureAwait(false);
+                (PluginAnswer answer, bool busy) = await wait.Task.WaitAsync(TimeSpan.FromSeconds(20), cancellationToken).ConfigureAwait(false);
+                if (!busy) return answer;
+                await Task.Delay(PluginLiveSession.StateAgain, cancellationToken).ConfigureAwait(false);   // a menu of the plugin is open
+            }
         }
         finally
         {
@@ -134,10 +157,10 @@ public sealed class PluginWindowSession : IDisposable
                 {
                     case "edited":
                         string edited = Text(message, "id");
-                        double moved = message["value"] is JsonValue v && v.TryGetValue(out double d) ? d : 0;
+                        double? moved = message["value"] is JsonValue v && v.TryGetValue(out double d) ? d : null;
                         string gesture = Text(message, "gesture");
                         if ((Volatile.Read(ref live) ?? Lookup()) is { } playing) playing.WindowEdited(edited, moved, gesture);
-                        else if (Volatile.Read(ref followed) is { } alone) PluginFollow.Turned(alone.Root, alone.Block, edited, moved);   // only the keys play it
+                        else if (moved is { } turned && Volatile.Read(ref followed) is { } alone) PluginFollow.Turned(alone.Root, alone.Block, edited, turned);   // only the keys play it
                         Edited?.Invoke(edited, moved, gesture);
                         break;
                     case "stateDirty":
@@ -145,14 +168,15 @@ public sealed class PluginWindowSession : IDisposable
                         StateChanged?.Invoke();
                         break;
                     case "state":
-                        TaskCompletionSource<byte[]?>? wait;
+                        TaskCompletionSource<(PluginAnswer Answer, bool Busy)>? wait;
                         lock (gate)
                         {
                             wait = stateWait;
                             stateWait = null;
                         }
 
-                        wait?.TrySetResult(PluginState.DecodeFromPlugin(Text(message, "data")));
+                        PluginAnswer said = new(PluginState.DecodeFromPlugin(Text(message, "data")), PluginProcess.ValuesOf(message), PluginAnswer.None.Waiting);
+                        wait?.TrySetResult((said, PluginProcess.IsBusy(message)));
                         break;
                     case "gui.size":
                         Size = ((int)Number(message, "width"), (int)Number(message, "height"));
@@ -172,7 +196,7 @@ public sealed class PluginWindowSession : IDisposable
             // the plugin went away
         }
 
-        lock (gate) stateWait?.TrySetResult(null);
+        lock (gate) stateWait?.TrySetResult((PluginAnswer.None, false));
         Closed?.Invoke();
     }
 

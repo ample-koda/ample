@@ -6,6 +6,7 @@ import { blockSectionsAsRead as blockSections } from './synth-editing.mjs';
 import { readSynthPatch } from './voice-synth-patch.mjs';
 import { mathOf } from './sample-math.mjs';
 import { songVersionOf } from './statements.mjs';
+import { freePhaseBar } from './sound-words.mjs';
 import { voiceVersion } from './drum-grid.mjs';
 import { blockParameters } from './clientside-sampler-two.mjs';
 import { renderSynth, mixSynthChains } from './voice-synth.mjs';
@@ -108,7 +109,7 @@ export async function renderSynth2InParts(args, count, renderPart) {
 export const renderSynth2Chains = (partArgs) => renderRange(partArgs);
 
 function renderRange({ lines, header, block, specs, notes, rate, firstBar, bars, samplesPerBar, beatsPerBar = 4, bpm = 120, gainDb = -6, seed = 0,
-  files: given = null, controls = [], ctlPoints = null, exactSamplesPerBar = beatsPerBar * 60 * rate / bpm, ghosts = false, part = null, tieFrames = TIE_JOIN_FRAMES }) {
+  files: given = null, controls = [], ctlPoints = null, exactSamplesPerBar = beatsPerBar * 60 * rate / bpm, ghosts = false, part = null, tieFrames = TIE_JOIN_FRAMES, origin = 1 }) {
   const frames = bars * samplesPerBar;
   if (!Number.isSafeInteger(frames) || frames < 1 || synth2WorkingSetBytes(frames) > 256 * 1024 * 1024) throw new Error('Synth preview exceeds its working-set limit.');
   const sections = blockSections(lines, header);
@@ -150,7 +151,9 @@ function renderRange({ lines, header, block, specs, notes, rate, firstBar, bars,
     placed.push(note);
   }
   // the engine hands the voice engine (int)BeatsPerBar (Synth2.cs): a bar of 7/8 is 3 quarter notes for an LFO synced to bars (#2018 review 3)
-  const out = renderSynth(patch, placed, frames, rate, seed, { bpm, beatsPerBar: Math.trunc(beatsPerBar), songStart: (firstBar - 1) * samplesPerBar, filterCurves,
+  // a free LFO or oscillator counts from the song's bar 1 (FreePhase), or with the older word from the bar the block starts at
+  const freeFrom = freePhaseBar(blockParameters(lines, header), songVersionOf(lines), origin);
+  const out = renderSynth(patch, placed, frames, rate, seed, { bpm, beatsPerBar: Math.trunc(beatsPerBar), songStart: (firstBar - freeFrom) * samplesPerBar, filterCurves,
     cc: readCcLanes(controls, firstBar, samplesPerBar, rate, frames, ctlPoints), ...loaded, part });
   if (part) return out;
   return { left: Float32Array.from(out.left), right: Float32Array.from(out.right) };

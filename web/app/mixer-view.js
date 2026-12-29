@@ -1,15 +1,17 @@
 // GUI flow 4: one mixer for the whole song, as the "Mixer" tab of the bottom panel: a strip for every mixer, bus and master block of the song (faders and pans written into the
 // song like the Advanced panel does), and the level of the song that is playing on the right. Everything it shows is read from the song again whenever the song changes.
 // Nothing here is state of the screen only: gain, pan, mute and solo are the `gains`, `pan`, `mutes` and `solos` of the mixer block, the master fader is the `limiter` of the master.
-import { el, showMenu, toast } from './ui.js';
+import { FoldState, folds as foldsAt, many, onMany, parts as partsOf, shows } from '../lib/many-lines.mjs';
+import { el, showMenu, toast, wireThingMenu } from './ui.js';
+import { liveMenu } from './menu-options.js';
 import { keepFocus } from './keep-focus.js';
 import { openBlock, openBlockEditor, showBlockSource } from './open-block.js';
-import { openControlMenu } from './control-menu.js';
+import { wireControlMenu } from './control-menu.js';
 import { openEffectPicker } from './effect-picker.js';
 import { curveHeld, curveValue, heldValue, knobHeld, knobMoved } from './knob-tape.js';
 import { behaviour } from './workflow.js';
 import { channelSteered, channelText, firstCurveValue, isChannelCurve } from '../lib/mix-channels.mjs';
-import { TINTS, tintOf } from '../lib/tint.mjs';
+import { tintColour, tintOf, tintWritten } from '../lib/tint.mjs';
 import { QUICK, fitsStrip } from '../lib/effect-list.mjs';
 import { S, edit, flat, readOnly, songEdits, subscribe } from './store.js';
 import { laneCount, laneOf, sendOf } from '../lib/mixer-lanes.mjs';
@@ -24,7 +26,7 @@ const STRIP_TYPES = ['mixer', 'bus', 'master', 'volume'];
 const parts = (value, fallback) => String(value || fallback).replace(/^"|"$/g, '').trim().split(/\s+/);
 const dbOf = (level) => (level > 0.00001 ? Math.max(-60, 20 * Math.log10(level)) : -60);
 /**
- * A mixer on the page: { host, shown(): whether it is on the screen, bars, stripMeters: [{ meter, id, master }] of every bus, volume and master strip, chanMeters: [{ meter, src }] of every input }.
+ * A mixer on the page: { host, shown(): whether it is on the screen, bars, stripMeters: [{ meter, id, master }] of every bus, volume and master strip, foldMeters: [{ meter, sources }] of every group, chanMeters: [{ meter, src }] of every input }.
  * The tab at the bottom is one; mountMixer makes more (the layout of the workspace gives them a place).
  */
 const views = new Set();
@@ -79,6 +81,17 @@ const effectItems = (add, x, y, back) => [
   ...QUICK.filter(([id]) => S.tpl[id]).map(([id, label]) => ({ label, fn: () => add(id) })), '-',
   { label: 'All effects…', fn: () => openEffectPicker(x, y, { choose: add, back }) },
 ];
+/** The menu of an effect chip (plan mixer-effect): the lines of its buttons. `first` and `last` say where it stands in its chain. */
+function wireEffectMenu(chip, fx, { off, first, last, toggle, move, remove }) {
+  wireThingMenu(chip, 'mixer-effect', () => chip, () => [
+    { label: 'Open', fn: () => openBlockEditor(fx.id) },
+    ...(hasEnabled(fx.tpl) ? [{ label: off ? 'Switch on' : 'Bypass', edits: true, fn: toggle }] : []),
+    { label: 'Earlier', edits: true, disabled: first, reason: first ? 'It is the first effect of the chain' : '', fn: () => move(-1) },
+    { label: 'Later', edits: true, disabled: last, reason: last ? 'It is the last effect of the chain' : '', fn: () => move(1) },
+    { label: 'Go to its line in Source', fn: () => showBlockSource(fx.id) },
+    { label: 'Remove', danger: true, edits: true, fn: remove },
+  ], liveMenu({ label: `Actions of ${fx.title || fx.id}` }));
+}
 const hasEnabled = (tpl) => (S.tpl[tpl]?.parameters || []).some((p) => p.name === 'enabled');
 function fxBox(lane, mixerId, i) {
   const box = el('div', { className: 'mixfx', role: 'group', 'aria-label': `${mixerId} input ${i + 1} effects` });
@@ -96,7 +109,10 @@ function fxBox(lane, mixerId, i) {
       button('‹', `${fx.id} earlier`, 'Move earlier in the chain', () => chain('chain.move', fx.id, { by: -1 }), { disabled: k === 0 }),
       button('›', `${fx.id} later`, 'Move later in the chain', () => chain('chain.move', fx.id, { by: 1 }), { disabled: k === lane.chain.length - 1 }),
       button('×', `${fx.id} remove`, 'Remove this effect from the chain', () => chain('chain.remove', fx.id))]);
-    box.append(el('div', { className: `mixfxchip${off ? ' off' : ''}`, 'data-fx': fx.id }, [el('div', { className: 'mixfxrow' }, row), tools]));
+    const chip = el('div', { className: `mixfxchip${off ? ' off' : ''}`, 'data-fx': fx.id }, [el('div', { className: 'mixfxrow' }, row), tools]);
+    wireEffectMenu(chip, fx, { off, first: k === 0, last: k === lane.chain.length - 1, toggle: () => songEdits([{ type: 'chain.enable', block: fx.id, on: off }]),
+      move: (by) => chain('chain.move', fx.id, { by }), remove: () => chain('chain.remove', fx.id) });
+    box.append(chip);
   }
   const add = button('+', `${mixerId} input ${i + 1} add effect`, 'Add an effect between the source and the mixer', (ev) => {
     ev.stopPropagation();
@@ -192,9 +208,11 @@ function faderMenu(range, { neutral, typeMin = MIN_DB, typeMax = MAX_DB, ...cont
       toast(`"${field.value.trim()}" is no level from ${typeMin} to ${typeMax} dB: nothing changed.`); return; }
     set(next);
   };
-  const open = (x, y) => openControlMenu(x, y, { unit: 'dB', element: range.parentElement, disabled: range.disabled, value: () => levelNow(range), set, type, defaultValue: neutral, ...control });
-  range.addEventListener('contextmenu', (event) => { event.preventDefault(); event.stopPropagation(); if (event.shiftKey) return;
-    const r = range.getBoundingClientRect(), byKey = event.clientX === 0; open(byKey ? r.right : event.clientX, byKey ? r.top : event.clientY); });
+  // Shift with the right button is MIDI Learn; the rest opens the menu of the control, also from the keyboard and by a long press
+  // a fader is an input: `text` keeps it from being taken for a field
+  wireControlMenu(range, () => ({
+    unit: 'dB', element: range.parentElement, disabled: range.disabled, value: () => levelNow(range), set, type, defaultValue: neutral, ...control,
+  }), () => [], { text: true });
 }
 
 // ---- the menu of a strip, its name and which one is chosen (issue 77) ----
@@ -225,28 +243,24 @@ function renameIn(holder, block) {
   for (const type of ['pointerdown', 'click', 'dblclick', 'contextmenu']) input.addEventListener(type, (event) => event.stopPropagation());
   holder.replaceChildren(input); input.focus(); input.select();
 }
-const colourItems = (block) => { const now = tintOf(flat().nodes.find((n) => n.id === block)?.params); return [
-  ...Object.keys(TINTS).map((name) => ({ label: `${name === now ? '✓ ' : ''}${name[0].toUpperCase()}${name.slice(1)}`,
-    icon: el('i', { className: 'tint-dot', style: `--tint:${TINTS[name]}` }), fn: () => edit([{ type: 'setParameter', block, name: 'tint', value: name }]) })),
-  '-', { label: 'No colour', disabled: !now, fn: () => edit([{ type: 'removeParameter', block, name: 'tint' }]) }]; };
+/** The colour row of a strip: the tint of its block, a picker, and the way back to the colour of its kind. */
+const colourOf = (block) => {
+  const now = tintOf(flat().nodes.find((n) => n.id === block)?.params);
+  return { colour: { now: now ? tintColour(now) : null, own: Boolean(now),
+    set: (hex) => edit(hex ? [{ type: 'setParameter', block, name: 'tint', value: tintWritten(hex) }] : [{ type: 'removeParameter', block, name: 'tint' }]) }, edits: true };
+};
 /** Makes an element of a strip choose it, open its menu and rename its block; items(x, y) gives the lines in the middle of the menu. */
 function stripGestures(root, { key, block, nameHolder, items }) {
   root.dataset.strip = key;
   root.classList.toggle('chosen', chosen === key);
   root.tabIndex = -1;
   root.addEventListener('pointerdown', () => { chosen = key; for (const one of document.querySelectorAll('[data-strip]')) one.classList.toggle('chosen', one.dataset.strip === key); }, true);
-  const off = readOnly();
-  const menu = (x, y) => showMenu(x, y, [
-    ...(block ? [{ label: 'Rename…', hint: 'F2', disabled: off, fn: () => renameIn(nameHolder, block) }, { label: 'Colour', children: colourItems(block) }] : []),
-    ...items(x, y),
-    ...(block ? ['-', { label: 'Open the block', fn: () => openBlock(block) }, { label: 'Go to its line in Source', fn: () => showBlockSource(block) }] : []),
-  ]);
-  root.addEventListener('contextmenu', (event) => {
-    if (event.defaultPrevented || event.target.closest('input[type=text]')) return;
-    event.preventDefault(); event.stopPropagation();
-    const r = root.getBoundingClientRect(), byKey = event.clientX === 0;
-    menu(byKey ? r.left + 8 : event.clientX, byKey ? r.top + 24 : event.clientY);
-  });
+  // the plan (mixer-strip in ThingMenus.txt) gives the order and the rows of buttons; `items(x, y)` gives the lines of the strip where it sits (x, y: where a list may open)
+  wireThingMenu(root, 'mixer-strip', () => root, () => { const r = root.getBoundingClientRect(); return [
+    ...(block ? [{ label: 'Rename…', hint: 'F2', edits: true, fn: () => renameIn(nameHolder, block) }, colourOf(block)] : []),
+    ...items(r.left + 8, r.top + 24),
+    ...(block ? [{ label: 'Open the block', fn: () => openBlock(block) }, { label: 'Go to its line in Source', fn: () => showBlockSource(block) }] : []),
+  ]; }, liveMenu({ label: 'Actions of this strip' }));
   if (block) nameHolder.addEventListener('dblclick', (event) => { event.preventDefault(); event.stopPropagation(); renameIn(nameHolder, block); });
   root.renameStrip = () => block && renameIn(nameHolder, block);
 }
@@ -312,11 +326,10 @@ function laneStrip(node, i, ctx) {
   const strip = el('div', attrs, [
     head, panKnob, el('div', { className: 'mixfw' }, [faderScale(-60, 12), range, meter.root]), readout, el('div', { className: 'mixms' }, [mute, solo]),
     ...(sendable ? [sendKnobs(node, i, lane, graph)] : []), ...(lane ? [fxBox(lane, node.id, i)] : [])]);
-  const off = readOnly();
   stripGestures(strip, { key: `${node.id}:${i}`, block: src?.id ?? null, nameHolder: head.querySelector('.mixsrc'), items: (x, y) => [
-    ...(lane ? [{ label: 'Add effect', children: effectItems((id) => songEdits([{ type: 'chain.add', mixer: node.id, lane: i, effect: id }]), x, y, strip) }, '-'] : []),
-    { label: muted ? 'Unmute' : 'Mute', disabled: off, fn: () => mute.onclick() }, { label: soloed ? 'End solo' : 'Solo', disabled: off, fn: () => solo.onclick() },
-    { label: 'Fader back to 0 dB', disabled: off || level === 0, fn: () => range.ondblclick() },
+    ...(lane ? [{ label: 'Add effect', edits: true, children: effectItems((id) => songEdits([{ type: 'chain.add', mixer: node.id, lane: i, effect: id }]), x, y, strip) }] : []),
+    { label: muted ? 'Unmute' : 'Mute', edits: true, fn: () => mute.onclick() }, { label: soloed ? 'End solo' : 'Solo', edits: true, fn: () => solo.onclick() },
+    { label: 'Fader back to 0 dB', edits: true, disabled: level === 0, reason: level === 0 ? 'It is at 0 dB already' : '', fn: () => range.ondblclick() },
   ] });
   return strip;
 }
@@ -337,7 +350,7 @@ function masterFx(master, graph) {
   const button = (textContent, label, title, onclick, more) => el('button', { type: 'button', textContent, 'aria-label': label, title, onclick, disabled: off, ...more });
   effects.forEach((fx, k) => {
     const isOff = String(fx.params.enabled ?? 'on').replace(/"/g, '') === 'off', move = (by) => songEdits([{ type: 'line.move-effect', chain: [from, ...names].filter(Boolean), block: fx.id, by }]);
-    box.append(el('div', { className: `mixfxchip${isOff ? ' off' : ''}`, 'data-fx': fx.id }, [
+    const chip = el('div', { className: `mixfxchip${isOff ? ' off' : ''}`, 'data-fx': fx.id }, [
       el('div', { className: 'mixfxrow' }, [
         ...(hasEnabled(fx.tpl) ? [button('', `${fx.id} ${isOff ? 'switch on' : 'bypass'}`, isOff ? 'Bypassed: click to switch the effect on'
           : 'On: click to bypass it (enabled off)', () => songEdits([{ type: 'chain.enable', block: fx.id, on: isOff }]),
@@ -345,7 +358,10 @@ function masterFx(master, graph) {
         el('button', { type: 'button', className: 'mixfxname', textContent: fx.title || fx.id, title: `${fx.tpl}: open its controls`, onclick: () => openBlockEditor(fx.id) })]),
       el('span', { className: 'mixfxtools' }, [button('‹', `${fx.id} earlier`, 'Move earlier in the chain', () => move(-1), { disabled: off || k === 0 }),
         button('›', `${fx.id} later`, 'Move later in the chain', () => move(1), { disabled: off || k === effects.length - 1 }),
-        button('×', `${fx.id} remove`, 'Remove this effect from the chain', () => songEdits([{ type: 'line.remove-effect', block: fx.id }]))])]));
+        button('×', `${fx.id} remove`, 'Remove this effect from the chain', () => songEdits([{ type: 'line.remove-effect', block: fx.id }]))])]);
+    wireEffectMenu(chip, fx, { off: isOff, first: k === 0, last: k === effects.length - 1, toggle: () => songEdits([{ type: 'chain.enable', block: fx.id, on: isOff }]), move,
+      remove: () => songEdits([{ type: 'line.remove-effect', block: fx.id }]) });
+    box.append(chip);
   });
   const add = button('+', `${master.id} add effect`, last ? 'Add an effect on the whole song, right in front of the master' : 'Nothing plays into the master yet', (event) => {
     event.stopPropagation();
@@ -354,6 +370,47 @@ function masterFx(master, graph) {
   }, { className: 'mixfxadd', disabled: off || !last });
   box.append(add);
   return box;
+}
+
+// ---- a mixer with many inputs (web/lib/many-lines.mjs): one closed strip for each group, and one for every 16 inputs without a group ----
+
+const foldsOf = new Map();   // mixer id -> which of its groups are open, and the sources it had
+const groupTitle = (block) => { const g = Object.values(S.groups || {}).find((x) => x.members.includes(block)); return g ? g.title || g.id : null; };
+
+function laneStrips(node, count, ctx) {
+  const own = foldsOf.get(node.id) ?? { state: new FoldState(), known: new Set() };
+  foldsOf.set(node.id, own);
+  const sources = Array.from({ length: count }, (_, i) => laneOf(ctx.graph, node.id, i)?.source?.id ?? null);
+  const kept = (i) => ctx.solos[i] === 'on' || chosen === `${node.id}:${i}`;
+  own.state.folds = view.folds;
+  const added = sources.filter((s) => s && !own.known.has(s)), fresh = own.known.size === 0 || added.length === sources.filter(Boolean).length;
+  own.known = new Set(sources.filter(Boolean));
+  if (many.choice === 'sounding' && many.sounding) return sources.flatMap((s, i) => (kept(i) || many.sounding.has(s) ? [laneStrip(node, i, ctx)] : []));
+  if (!view.folds) return sources.map((_, i) => laneStrip(node, i, ctx));
+  return partsOf(sources.map((s, i) => ({ group: s ? groupTitle(s) : null, number: i + 1 }))).flatMap((part) => {
+    if (!fresh && part.lines.some((i) => added.includes(sources[i]))) own.state.set(part.title, true);   // a new sound opens its group
+    const open = own.state.isOpen(part.title);
+    return [foldStrip(node, part, open, sources, ctx, own.state), ...part.lines.filter((i) => shows(true, open, kept(i))).map((i) => laneStrip(node, i, ctx))];
+  });
+}
+
+function foldStrip(node, part, open, sources, ctx, state) {
+  const inputs = `${part.lines.length} input${part.lines.length === 1 ? '' : 's'}`;
+  const toggle = el('button', { type: 'button', className: 'mixfold', textContent: `${open ? '▾' : '▸'} ${part.title}`, title: part.title, 'aria-expanded': String(open), 'aria-label': `${node.id} ${part.title}, ${inputs}: ${open ? 'close' : 'open'}`,
+    onclick: () => { state.set(part.title, !open); renderMixerView(true); } });
+  toggle.dataset.focusName = `fold ${node.id} ${part.title}`;
+  const flag = (name, label, list, cls) => {
+    const on = part.lines.every((i) => list[i] === 'on');
+    const b = el('button', { type: 'button', className: `${cls}${on ? ' on' : ''}`, textContent: label, title: name === 'mutes' ? 'Mute all inputs of the group' : 'Solo all inputs of the group',
+      disabled: readOnly(), 'aria-pressed': String(on), 'aria-label': `${node.id} ${part.title} ${name === 'mutes' ? 'mute' : 'solo'} all` });
+    b.onclick = () => writeFlags(node, name, list.map((x, i) => (part.lines.includes(i) ? (on ? 'off' : 'on') : x)));   // one write, so one step of Undo
+    return b;
+  };
+  const meter = makeMeter('mixchm');
+  view.foldMeters.push({ meter: meter.state, sources: part.lines.map((i) => sources[i]).filter(Boolean) });
+  return el('div', { className: `mixchan mixfoldstrip${open ? ' open' : ''}`, role: 'group', 'aria-label': `${part.title}, ${inputs}` }, [
+    toggle, el('span', { className: 'note', textContent: inputs }), el('div', { className: 'mixfw' }, [meter.root]),
+    el('div', { className: 'mixms' }, [flag('mutes', 'M', ctx.mutes, 'mixmute'), flag('solos', 'S', ctx.solos, 'mixsolo')])]);
 }
 
 function stripFor(node, graph) {
@@ -369,7 +426,7 @@ function stripFor(node, graph) {
     let shown = n;
     while (shown > 1 && !laneOf(graph, node.id, shown - 1) && ctx.mutes[shown - 1] !== 'on' && ctx.solos[shown - 1] !== 'on') shown--;
     const hidden = n - shown, open = showEmpty.has(node.id);
-    for (let i = 0; i < (open ? n : shown); i++) faders.append(laneStrip(node, i, ctx));
+    faders.append(...laneStrips(node, open ? n : shown, ctx));
     const empties = hidden === 0 ? null : el('button', { type: 'button', className: 'mixempties',
         textContent: open ? '- hide empty' : `+ ${hidden} empty input${hidden === 1 ? '' : 's'}`,
         'aria-expanded': String(open), 'data-focus-name': `empty inputs ${node.id}`,
@@ -469,6 +526,14 @@ function animate() {
       const level = levels && m.src ? levels.get(m.src) || 0 : 0;
       paintMeter(m.meter, level, level, now);
     }
+    for (const m of on.flatMap((v) => v.foldMeters)) {   // a closed group shows its loudest input
+      let left = 0, right = 0;
+      for (const src of m.sources) {
+        const own = chainActive() ? chainLevels(src) : null, level = levels?.get(src) || 0;
+        left = Math.max(left, own ? own.left : level); right = Math.max(right, own ? own.right : level);
+      }
+      paintMeter(m.meter, left, right, now);
+    }
     for (const m of on.flatMap((v) => v.stripMeters)) {
       if (m.master) {
         paintMeter(m.meter, left, right, now, state.playing ? [state.leftPeak || 0, state.rightPeak || 0] : null);
@@ -494,7 +559,7 @@ export function renderMixerView(force = false) { for (const one of views) if (on
 function renderView(one, force) {
   const box = one.host;
   if (!force && box.querySelector('input:focus, select:focus')) return;   // never redraw under a fader that is being used
-  view = one; one.chanMeters = []; one.stripMeters = [];
+  view = one; one.chanMeters = []; one.stripMeters = []; one.foldMeters = [];
   const giveBack = keepFocus(box);   // a knob, fader or button that is used with the keys keeps them
   const keepLeft = box.querySelector('.mixview')?.scrollLeft || 0;   // a redraw must not throw the row back to the start
   const graph = flat();
@@ -503,6 +568,7 @@ function renderView(one, force) {
   let scope = scopeGet();
   if (!all.some((n) => n.id === scope)) scope = '';
   const nodes = scope ? all.filter((n) => n.id === scope) : all;
+  one.folds = foldsAt(many.choice, graph.links.filter((l) => nodes.some((n) => n.id === l.to && (n.tpl === 'mixer' || n.tpl === 'bus'))).length, many.from);
   const picker = el('select', { className: 'mixscope', 'aria-label': 'Which mixer to show', title: 'All mixers, or one mixer block with its inputs and output' }, [el('option', { value: '', textContent: 'All mixers' }), ...all.filter((n) => n.tpl !== 'master').map((n) => el('option', { value: n.id, textContent: n.title || n.id, selected: n.id === scope }))]);
   picker.onchange = () => { scopeSet(picker.value); renderMixerView(true); };
   box.replaceChildren(...(all.length > 1 ? [el('div', { className: 'mixscopebar' }, [picker])] : []), el('div', { className: 'mixview' }, [
@@ -521,7 +587,7 @@ function renderView(one, force) {
  * @param {HTMLElement} host
  */
 export function mountMixer(host) {
-  const one = { host, shown: () => host.isConnected && host.offsetParent !== null, bars: null, stripMeters: [], chanMeters: [] };
+  const one = { host, shown: () => host.isConnected && host.offsetParent !== null, bars: null, stripMeters: [], chanMeters: [], foldMeters: [] };
   views.add(one);
   host.classList.add('mix-host');
   renderView(one, true);
@@ -538,12 +604,13 @@ export function showStrip(block) {
 export function initMixerView() {
   const tab = document.querySelector('#b-mixer');
   if (tab) {
-    const own = { host: tab, shown: () => tab.classList.contains('on'), bars: null, stripMeters: [], chanMeters: [] };
+    const own = { host: tab, shown: () => tab.classList.contains('on'), bars: null, stripMeters: [], chanMeters: [], foldMeters: [] };
     views.add(own);
     // this click comes before the one that shows the tab, so the view is drawn whether it shows yet or not
     document.querySelector('#btabs button[data-t="mixer"]')?.addEventListener('click', () => renderView(own, true));
   }
   subscribe(() => renderMixerView());
+  onMany(() => renderMixerView());
   onChain(() => renderMixerView(true));   // the Hear live button and the meters follow the chain
   // F2 renames the strip that was used last, while the mixer has the focus or the last click was in it
   let inside = false;

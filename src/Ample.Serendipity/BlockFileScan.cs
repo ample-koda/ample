@@ -16,12 +16,23 @@ namespace Ample.Serendipity;
 /// <param name="Sha">Its hash then.</param>
 public sealed record BlockFileCopy(string Source, string Destination, long Size, string Sha);
 
+/// <summary>A file (or a folder of samples) of this project that a paste uses as it is: the same content was there already. It is looked at again right before the song is written.</summary>
+/// <param name="Destination">Its place in this project, with forward slashes.</param>
+/// <param name="Size">Its size when the paste was worked out.</param>
+/// <param name="Sha">Its hash then; empty for a folder.</param>
+/// <param name="Sounds">For a folder that is played as a whole: the sounds it holds, and no others.</param>
+public sealed record BlockFileUse(string Destination, long Size, string Sha, IReadOnlyList<string>? Sounds = null);
+
 /// <summary>The files of a paste from another project.</summary>
 /// <param name="Source">The copy, with the names that the files have in this project.</param>
 /// <param name="Copies">What is written.</param>
 /// <param name="Notes">What is said about them.</param>
 /// <param name="Error">Why the paste cannot be made, or null.</param>
-public sealed record BlockFilePlan(BlockPasteSource Source, IReadOnlyList<BlockFileCopy> Copies, IReadOnlyList<BlockPasteNote> Notes, string? Error);
+public sealed record BlockFilePlan(BlockPasteSource Source, IReadOnlyList<BlockFileCopy> Copies, IReadOnlyList<BlockPasteNote> Notes, string? Error)
+{
+    /// <summary>Gets the files of this project that are used as they are, for <see cref="BlockFileScan.Check"/>.</summary>
+    public IReadOnlyList<BlockFileUse> Uses { get; init; } = [];
+}
 
 /// <summary>
 /// The files that copied blocks read in another project, compared with the project that gets them by content (plan/block-clipboard/PLAN.md, section 4): the same file is used where it
@@ -37,6 +48,8 @@ public sealed class BlockFileScan
     private readonly Dictionary<string, Found> files = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, List<string>> ofBlock = new(StringComparer.Ordinal);
     private readonly Dictionary<string, List<string>> missing = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, string> places = new(StringComparer.OrdinalIgnoreCase);   // a new name stays the same, also after its file was written
+    private readonly HashSet<string> written = new(StringComparer.OrdinalIgnoreCase);
 
     private BlockFileScan(BlockPasteSource source, SpecData spec, string to)
     {
@@ -117,7 +130,8 @@ public sealed class BlockFileScan
         // a file or folder that the text names can get another name; what is only named inside another file cannot
         IEnumerable<string> read = blocks.SelectMany(b => ofBlock.GetValueOrDefault(b.Name, [])).Distinct(StringComparer.OrdinalIgnoreCase);
         ILookup<string, string> units = read.ToLookup(r => Unit(text, r), StringComparer.OrdinalIgnoreCase);
-        List<BlockFileCopy> copies = [];
+        List<BlockFileCopy> copies = [], all = [];   // all: every file the blocks read, at its place in this project
+        List<BlockFileUse> folders = [];
         List<(string Old, string New)> renamed = [];
         foreach (IGrouping<string, string> unit in units)
         {
@@ -129,15 +143,18 @@ public sealed class BlockFileScan
                 return Refuse($"{first} is another file in this project, and a file of the copy names it. Rename one of the two first.");
             }
 
-            string place = another ? FreePlace(unit.Key, folder) : unit.Key;
+            string place = unit.Key;
+            if (another && !places.TryGetValue(unit.Key, out place!)) places[unit.Key] = place = FreePlace(unit.Key, folder, [.. unit]);
             if (another)
             {
                 renamed.Add((unit.Key, place));
                 notes.Add(new("file", string.Empty, $"{unit.Key} is in this project with other content. The copy goes to {place}."));
             }
 
-            copies.AddRange(unit.Where(r => another || files[r].State == State.Free)
-                .Select(r => new BlockFileCopy(files[r].Full, another ? place + r[unit.Key.Length..] : r, files[r].Size, files[r].Sha)));
+            BlockFileCopy At(string r) => new(files[r].Full, another ? place + r[unit.Key.Length..] : r, files[r].Size, files[r].Sha);
+            copies.AddRange(unit.Where(r => another || files[r].State == State.Free).Select(At));
+            all.AddRange(unit.Select(At));
+            if (folder) folders.Add(new(place, 0, string.Empty, [.. unit.Select(r => Path.GetFileName(r))]));
         }
 
         foreach (ComponentImport i in BlockPaste.ImportsOf(source.Document, taken))
@@ -146,12 +163,23 @@ public sealed class BlockFileScan
             if (!files.TryGetValue(relative.StartsWith("./", StringComparison.Ordinal) ? relative[2..] : relative, out Found? file)) return Refuse($"{i.Target} is not in the other project.");
             if (file.State == State.Taken) return Refuse($"{i.Target} is another file in this project. Rename one of the two first.");
             if (file.State == State.Free) copies.Add(new(file.Full, relative, file.Size, file.Sha));
+            all.Add(new(file.Full, relative, file.Size, file.Sha));
         }
 
-        copies = [.. copies.DistinctBy(c => c.Destination, StringComparer.OrdinalIgnoreCase)];
+        PhysicalFileSystem fs = new();
+        copies = [.. copies.DistinctBy(c => c.Destination, StringComparer.OrdinalIgnoreCase).Where(c => !written.Contains(c.Destination) || !File.Exists(Place(fs, to, c.Destination)))];
         if (copies.Count > 0) notes.Add(new("file", string.Empty, $"Copied into this project: {Count(copies)}."));
-        return new(renamed.Count == 0 ? source : Renamed(blocks, lines, renamed), copies, notes, null);
+        HashSet<string> coming = new(copies.Select(c => c.Destination), StringComparer.OrdinalIgnoreCase);
+        IEnumerable<BlockFileUse> uses = all.Where(c => !coming.Contains(c.Destination)).Select(c => new BlockFileUse(c.Destination, c.Size, c.Sha));
+        return new(renamed.Count == 0 ? source : Renamed(blocks, lines, renamed), copies, notes, null)
+        {
+            Uses = [.. uses.Concat(folders).DistinctBy(u => u.Destination, StringComparer.OrdinalIgnoreCase)],
+        };
     }
+
+    /// <summary>Files of this plan that were written: they are not copied again.</summary>
+    /// <param name="copies">The files.</param>
+    internal void Wrote(IReadOnlyList<BlockFileCopy> copies) => written.UnionWith(copies.Select(c => c.Destination));
 
     /// <summary>How many files, and how much.</summary>
     /// <param name="copies">The files.</param>
@@ -214,6 +242,48 @@ public sealed class BlockFileScan
         List<string> Made() => [.. made, .. folders.Distinct().OrderByDescending(f => f.Length)];
     }
 
+    /// <summary>Writes the files and then looks once more at the ones that are used as they are (<see cref="Check"/>); when one of those changed, what was written goes again.</summary>
+    /// <param name="copies">What is written.</param>
+    /// <param name="uses">What is used as it is.</param>
+    /// <param name="toRoot">The folder of the project.</param>
+    /// <param name="token">Cancels the work.</param>
+    /// <returns>What was made, for <see cref="TakeBack"/>.</returns>
+    public static IReadOnlyList<string> WriteAndCheck(IReadOnlyList<BlockFileCopy> copies, IReadOnlyList<BlockFileUse> uses, string toRoot, CancellationToken token)
+    {
+        IReadOnlyList<string> made = Write(copies, toRoot, token);
+        try
+        {
+            Check(uses, toRoot, token);
+            return made;
+        }
+        catch
+        {
+            TakeBack(made);
+            throw;
+        }
+    }
+
+    /// <summary>
+    /// Looks once more at the files of this project that a paste uses as they are: the plan can be minutes old, and another file under the same name would give the song another sound without a word.
+    /// It reads every one of them: not on the UI thread, and after the copies were written.
+    /// </summary>
+    /// <param name="uses">The files.</param>
+    /// <param name="toRoot">The folder of the project.</param>
+    /// <param name="token">Cancels the work.</param>
+    /// <exception cref="IOException">One of them is gone or has other content now.</exception>
+    public static void Check(IReadOnlyList<BlockFileUse> uses, string toRoot, CancellationToken token)
+    {
+        ArgumentNullException.ThrowIfNull(uses);
+        PhysicalFileSystem fs = new();
+        foreach (BlockFileUse use in uses)
+        {
+            token.ThrowIfCancellationRequested();
+            string full = Place(fs, toRoot, use.Destination);
+            bool same = use.Sounds is { } sounds ? !HasOthers(full, sounds) : File.Exists(full) && new FileInfo(full).Length == use.Size && Hash(full) == use.Sha;
+            if (!same) throw new IOException($"{use.Destination} changed in this project since it was compared with the copy.");
+        }
+    }
+
     /// <summary>Takes away what a paste wrote, when the paste is not made after all.</summary>
     /// <param name="made">What <see cref="Write"/> gave.</param>
     public static void TakeBack(IReadOnlyList<string> made)
@@ -236,6 +306,8 @@ public sealed class BlockFileScan
     private static string Place(PhysicalFileSystem fs, string root, string relative)
     {
         if (ProjectPath.IsPrivate(relative, anyDepth: true)) throw new IOException($"{relative} is in the private folder of the project.");
+        // a pasted block is text of somebody else: a file it names never becomes the settings of git, an assistant or an editor (security finding 204)
+        if (SteeringFiles.Steers(relative)) throw new IOException($"{relative} would steer git, an assistant or an editor that opens the project folder.");
         return ProjectPath.Resolve(fs, root, relative);
     }
 
@@ -330,13 +402,18 @@ public sealed class BlockFileScan
     // a folder of samples is played as a whole: one that has other sounds beside the same ones is another folder
     private bool OtherSounds(string folder, IEnumerable<string> own)
     {
-        string full = Place(new PhysicalFileSystem(), to, folder);
+        return HasOthers(Place(new PhysicalFileSystem(), to, folder), own.Select(r => Path.GetFileName(r)));
+    }
+
+    private static bool HasOthers(string full, IEnumerable<string> sounds)
+    {
         if (!Directory.Exists(full)) return false;
-        HashSet<string> mine = new(own.Select(r => Path.GetFileName(r)), StringComparer.OrdinalIgnoreCase);
+        HashSet<string> mine = new(sounds, StringComparer.OrdinalIgnoreCase);
         return Directory.EnumerateFiles(full, "*.wav").Any(f => !mine.Contains(Path.GetFileName(f)));
     }
 
-    private string FreePlace(string path, bool folder)
+    // a name that nothing has, or that has the same files already: a copy of an earlier paste is used again
+    private string FreePlace(string path, bool folder, IReadOnlyList<string> own)
     {
         PhysicalFileSystem fs = new();
         string extension = folder ? string.Empty : Path.GetExtension(path), stem = path[..^extension.Length];
@@ -344,8 +421,14 @@ public sealed class BlockFileScan
         {
             string free = string.Create(CultureInfo.InvariantCulture, $"{stem}-{n}{extension}"), full = Place(fs, to, free);
             if (!File.Exists(full) && !Directory.Exists(full)) return free;
+            List<(string Copy, Found File)> copies = [.. own.Select(r => (free + r[path.Length..], files[r]))];
+            if (!copies.All(c => IsCopy(Place(fs, to, c.Copy), c.File)) || (folder && OtherSounds(free, own))) continue;
+            written.UnionWith(copies.Select(c => c.Copy));
+            return free;
         }
     }
+
+    private static bool IsCopy(string full, Found file) => File.Exists(full) && new FileInfo(full).Length == file.Size && Hash(full) == file.Sha;
 
     private BlockPasteSource Renamed(List<BlockNode> blocks, string[] lines, List<(string Old, string New)> renamed)
     {

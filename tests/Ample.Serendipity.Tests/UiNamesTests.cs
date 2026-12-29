@@ -190,7 +190,11 @@ public sealed class UiNamesTests
     /// (Called from the test below.) Every literal name a UI test file looks up (ByName, WaitFor, FindAnywhere, ViewTab) is in the Synth editor or the Properties panel of its song. The names are
     /// read from the test source, so a new lookup is checked without a list to keep.
     /// </summary>
-    private static void CheckNames(StudioSession session, string file, string block, Func<SongDocument, Window>? open, params string[] afterAction)
+    // each file has a turn of its own on the shared thread, so its time limit is for one file and not for the whole list, which grows
+    private static void CheckNames(StudioSession session, string file, string block, Func<SongDocument, Window>? open, params string[] afterAction) =>
+        WpfThread.Run(() => CheckNamesHere(session, file, block, open, afterAction));
+
+    private static void CheckNamesHere(StudioSession session, string file, string block, Func<SongDocument, Window>? open, string[] afterAction)
     {
         Checked.Add(file);
         string source = File.ReadAllText(Path.Combine(Root(), file));
@@ -320,72 +324,74 @@ public sealed class UiNamesTests
         string synth = Head + "synth lead at 1 for 2 {\n  osc 1 { wave saw }\n  filter 1 { type lowpass  cutoff 800 Hz }\n  lfo 1 { shape sine  rate 2 Hz }\n"
             + "  mod 1 { from lfo1  to filter1.cutoff  amount 20 % }\n}\n\nmaster master {\n  from lead.audio -> audio\n}\n";
         string filter = Head + "filter lp at 1 for 4 {\n  cutoff 1200\n}\n";
-        Exception? failed = null;
         HashSet<string> synthNames = [], filterNames = [];
         Dictionary<double, HashSet<string>> narrow = [];
-        WpfThread.Run(() =>
+        try
         {
-            try
+            WpfThread.Run(() =>
             {
                 synthNames = NamesOf(session, synth, "lead");
                 filterNames = NamesOf(session, filter, "lp");
                 // the real pane is about 300 px wide and 500 px high (240 px when narrowed)
                 foreach (double width in PaneWidths) narrow[width] = NamesOf(session, synth, "lead", width, 500);
-                // on this thread: the windows share the resources of one App. A UI test file with a Song constant is listed here with its block, the editor
-                // window it opens and the names that exist only after an action of the test (a preset is used, a chooser opens).
-                // the synth editor's names after an action: the preset Slow pad adds amp and env1 (and its stage faders), the show keys of a
-                // folded section, the + Section menu and the remove key of the added envelope
-                CheckNames(session, "SynthEditorUiTests.cs", "lead", d => new SynthWindow(d, "lead"), "Section env1", "Section amp", "attack fader of env1",
-                    "Show filter1", "Show modulation", "Add section env", "Remove env1");
-                CheckNames(session, "DrumVoiceEditorUiTests.cs", "kit", d => new DrumVoiceWindow(d, "kit"),
-                    "mode 1 of kick", "metal of kick", "Choose kit", "ample-circuit");   // the cards after the Add buttons; the kit button and its menu belong to a drums block
-                CheckNames(session, "ControlSteeringUiTests.cs", "lp", null, "Steer");
-                CheckNames(session, "AutoFormatUiTests.cs", "lead", null, "Auto format…", "Compact grid", "Format");   // the menu item and the chooser
-                CheckNames(session, "SamplerEditorUiTests.cs", "s", d => new SynthWindow(d, "s", "sampler"), "Section zone1.loop");
-                CheckNames(session, "EffectPanelUiTests.cs", "d", null);
-                // after the search; band 2 and the unwritten band 8 are of eq3, shown once the test chooses it
-                CheckNames(session, "PropertiesSearchUiTests.cs", "eq2", null, "hz of band7", "hz of band2", "Section band8 (not written)");
-                // the piano roll is a tab of the main window, opened by the test: its names come after that action
-                CheckNames(session, "RollChordKeysUiTests.cs", "a", null, "Piano roll");
-                CheckNames(session, "RollAuditionUiTests.cs", "keys", null, "Piano roll");
-                // Find and replace is a bar of the editor, opened by the test through the Edit menu: its names come after that action
-                CheckNames(session, "SegmentEditUiTests.cs", "echo", null, "Find", "Replace with", "Replace all");
-                // the sampler editor opens from the block's card; its window and title exist only after that action
-                CheckNames(session, "EditorLookUiTests.cs", "eq3", null, "Sampler s", "Sampler editor");
-                // every name of this file belongs to a plugin's own window or its control dialog, opened by the test (it needs the test plugins)
-                CheckNames(session, "PluginWindowUiTests.cs", "notes-a", null, "Plugin editor…", "Plugin editor · surge", "Plugin editor · lama", "Search",
-                    "Search parameters");
-                // these play their song through the menus and read the status line and the board: they look up no name of a panel (said, and checked)
-                // the piano roll window, its strip and the write-out question open from Ctrl+Alt+P and a click: their names come after those actions
-                CheckNames(session, "RollFromCodeUiTests.cs", "melody", null, "Source editor", "written with melody", "Write as notes", "Write 4 notes",
-                    "Write the clip as notes?");
-                // the choices of the snap and the question over chords open from a click
-                CheckNames(session, "RollNectarUiTests.cs", "tune", null, "Piano roll", "1/3 beat, 1/8 T", "Turn into notes and edit");
-                // views, the search of the Project panel and the code belong to the window, not to a panel of the block
-                CheckNames(session, "TypingKeysUiTests.cs", "tune", null, "Playlist", "Source editor", "Search Project",
-                    "Piano roll in a window", "Blocks", "Cancel");   // a line of the View menu, a tab of the views, and the dialog of a new song
-                // the rack and the roll belong to the window of the sequence, opened from the Project panel
-                CheckNames(session, "ChannelRollUiTests.cs", "beat", null, "Channel rack", "Open the roll…", "Piano roll of lead in a");
-                // the drum window opens from its card, and the Project panel belongs to the window
-                CheckNames(session, "NectarGesturesUiTests.cs", "beat", null, "Patterns of beat", "Arrange", "Project");
-                // the transport bar, the menu of the mixer, the views and the window of the synth
-                CheckNames(session, "NectarTransportUiTests.cs", "lead", null, "lead", "Tempo", "Tempo in beats per minute", "Metronome", "Blocks", "Lanes",
-                    "Arrangement", "Play this block", "Create automation clip", "Rename…");
-                NoPanelNames("CardMeterUiTests.cs");
-                NoPanelNames("PulseQuickPlayUiTests.cs");
-                // a UI test file with a Song constant needs a CheckNames call above (its block, editor and names after an action differ per file, so
-                // it cannot be checked without one); the files checked are the calls themselves, not a second list
-                string[] unlisted = [.. Directory.GetFiles(Root(), "*.cs").Where(p => File.ReadAllText(p).Contains("private const string Song =", StringComparison.Ordinal))
-                    .Select(Path.GetFileName).Where(n => !Checked.Contains(n!))!];
-                Assert.True(unlisted.Length == 0, "UI test files with a Song constant that the name check does not cover: " + string.Join(", ", unlisted));
-            }
-            catch (Exception ex) { failed = ex; }
-        });
+            });
+            // the windows share the resources of one App. A UI test file with a Song constant is listed here with its block, the editor
+            // window it opens and the names that exist only after an action of the test (a preset is used, a chooser opens).
+            // the synth editor's names after an action: the preset Slow pad adds amp and env1 (and its stage faders), the show keys of a
+            // folded section, the + Section menu and the remove key of the added envelope
+            CheckNames(session, "SynthEditorUiTests.cs", "lead", d => new SynthWindow(d, "lead"), "Section env1", "Section amp", "attack fader of env1",
+                "Show filter1", "Show modulation", "Add section env", "Remove env1");
+            CheckNames(session, "DrumVoiceEditorUiTests.cs", "kit", d => new DrumVoiceWindow(d, "kit"),
+                "mode 1 of kick", "metal of kick", "Choose kit", "ample-circuit");   // the cards after the Add buttons; the kit button and its menu belong to a drums block
+            CheckNames(session, "ControlSteeringUiTests.cs", "lp", null, "Steer");
+            CheckNames(session, "AutoFormatUiTests.cs", "lead", null, "Auto format…", "Compact grid", "Format");   // the menu item and the chooser
+            CheckNames(session, "SamplerEditorUiTests.cs", "s", d => new SynthWindow(d, "s", "sampler"), "Section zone1.loop");
+            CheckNames(session, "EffectPanelUiTests.cs", "d", null);
+            // after the search; band 2 and the unwritten band 8 are of eq3, shown once the test chooses it
+            CheckNames(session, "PropertiesSearchUiTests.cs", "eq2", null, "hz of band7", "hz of band2", "Section band8 (not written)");
+            // the piano roll is a tab of the main window, opened by the test: its names come after that action
+            CheckNames(session, "RollChordKeysUiTests.cs", "a", null, "Piano roll");
+            CheckNames(session, "RollAuditionUiTests.cs", "keys", null, "Piano roll");
+            // Find and replace is a bar of the editor, opened by the test through the Edit menu: its names come after that action
+            CheckNames(session, "SegmentEditUiTests.cs", "echo", null, "Find", "Replace with", "Replace all");
+            // the sampler editor opens from the block's card; its window and title exist only after that action
+            CheckNames(session, "EditorLookUiTests.cs", "eq3", null, "Sampler s", "Sampler editor");
+            // every name of this file belongs to a plugin's own window or its control dialog, opened by the test (it needs the test plugins)
+            CheckNames(session, "PluginWindowUiTests.cs", "notes-a", null, "Plugin editor…", "Plugin editor · surge", "Plugin editor · lama", "Search",
+                "Search parameters");
+            // these play their song through the menus and read the status line and the board: they look up no name of a panel (said, and checked)
+            // the piano roll window, its strip and the write-out question open from Ctrl+Alt+P and a click: their names come after those actions
+            CheckNames(session, "RollFromCodeUiTests.cs", "melody", null, "Source editor", "written with melody", "Write as notes", "Write 4 notes",
+                "Write the clip as notes?");
+            // the choices of the snap and the question over chords open from a click
+            CheckNames(session, "RollNectarUiTests.cs", "tune", null, "Piano roll", "1/3 beat, 1/8 T", "Turn into notes and edit");
+            // views, the search of the Project panel and the code belong to the window, not to a panel of the block
+            CheckNames(session, "TypingKeysUiTests.cs", "tune", null, "Playlist", "Source editor", "Search Project",
+                "Piano roll in a window", "Blocks", "Cancel");   // a line of the View menu, a tab of the views, and the dialog of a new song
+            // the rack and the roll belong to the window of the sequence, opened from the Project panel
+            CheckNames(session, "ChannelRollUiTests.cs", "beat", null, "Channel rack", "Open the roll…", "Piano roll of lead in a");
+            // the drum window opens from its card, and the Project panel belongs to the window
+            CheckNames(session, "NectarGesturesUiTests.cs", "beat", null, "Patterns of beat", "Arrange", "Project");
+            // the transport bar, the menu of the mixer, the views and the window of the synth
+            CheckNames(session, "NectarTransportUiTests.cs", "lead", null, "lead", "Tempo", "Tempo in beats per minute", "Metronome", "Blocks", "Lanes",
+                "Arrangement", "Play this block", "Create automation clip", "Rename…");
+            // the Patterns panel stands beside the mixer; its keys are there once a guitar is chosen, and the message after a wrong number
+            CheckNames(session, "StrumPanelUiTests.cs", "parts", null, "Patterns panel", "Stroke Down", "Loop the guitar", "Stop the loop of the guitar", "OK");
+            // Koda belongs to the window
+            CheckNames(session, "KodaAimUiTests.cs", "lead", null, "Koda helper");
+            NoPanelNames("CardMeterUiTests.cs");
+            NoPanelNames("PulseQuickPlayUiTests.cs");
+            // a UI test file with a Song constant needs a CheckNames call above (its block, editor and names after an action differ per file, so
+            // it cannot be checked without one); the files checked are the calls themselves, not a second list
+            string[] unlisted = [.. Directory.GetFiles(Root(), "*.cs").Where(p => File.ReadAllText(p).Contains("private const string Song =", StringComparison.Ordinal))
+                .Select(Path.GetFileName).Where(n => !Checked.Contains(n!))!];
+            Assert.True(unlisted.Length == 0, "UI test files with a Song constant that the name check does not cover: " + string.Join(", ", unlisted));
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable("AMPLE_EXPERIMENTAL", experimentalBefore);   // the variable is process-wide: later tests must not see it
+        }
 
-
-
-        Environment.SetEnvironmentVariable("AMPLE_EXPERIMENTAL", experimentalBefore);   // the variable is process-wide: later tests must not see it
-        Assert.Null(failed);
         Assert.Contains("Synth editor", synthNames);
         Assert.Contains("cutoff of filter1", synthNames);
         Assert.Contains("Steer cutoff with a control", filterNames);

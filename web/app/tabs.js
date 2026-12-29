@@ -5,7 +5,7 @@
 import { api, getToken } from './api.js';
 import { planSaveAll } from '../lib/source-guards.mjs';
 import { S, editSerial, notify, select, subscribe, throwAway, undoHooks } from './store.js';
-import { $, ask, el, showMenu, toast } from './ui.js';
+import { $, ask, el, toast, wireThingMenu } from './ui.js';
 import { createRecentFilesToggle, recentFilePaths } from './recent-files.js';
 import { isOpenable } from '../lib/file-types.mjs';
 
@@ -263,12 +263,13 @@ async function closeTabNow(path, tab) {
   save(); refreshState(); render();
 }
 
-function tabMenu(x, y, path) {
+/** The items of the menu of a tab; the plan (file-tab) puts them in order. */
+function tabItems(path) {
   const mobile = window.matchMedia('(max-width: 700px)').matches;
-  const items = [{ head: baseName(path) }];
-  if (T.remote.has(path)) items.push({ label: 'Bring the window to the front', fn: () => post({ type: 'focus', path }) }, { label: 'Take it back into this window', fn: () => post({ type: 'putback', path }) });
+  const items = [];
+  if (T.remote.has(path)) items.push({ label: 'Bring the window to the front', fn: () => post({ type: 'focus', path }) }, { label: 'Back as a tab', fn: () => post({ type: 'putback', path }) });
   else {
-    if (!mobile && !detachedPath()) items.push({ label: 'Open in a window', fn: () => detach(path) });
+    if (!mobile && !detachedPath()) items.push({ label: 'In its own window', fn: () => detach(path) });
     items.push({ label: 'Save', fn: async () => { try { if (isUntitled(path)) { await placeUntitled(path); refreshState(); return; } await api.post(kindOf(path) === 'song' ? '/api/doc/save' : '/api/wc/save', { path }); refreshState(); } catch (e) { toast(e.message || String(e)); } } },
       { label: 'Revert', fn: async () => {
         try { await throwAway(path, { song: kindOf(path) === 'song' }); } catch (e) { toast(e.message || String(e)); return; }
@@ -276,10 +277,14 @@ function tabMenu(x, y, path) {
         if (path === S.path) document.dispatchEvent(new CustomEvent('ample:open', { detail: path }));
       } });
   }
-  items.push({ label: 'Close', fn: () => closeTab(path) }, { label: 'Close others', fn: async () => { for (const t of [...T.tabs]) if (t.path !== path && !T.remote.has(t.path)) await closeTab(t.path); } },
-    { label: 'Close saved', fn: async () => { for (const t of [...T.tabs]) if (!factsOf(t.path).dirty && t.path !== path && !T.remote.has(t.path)) await closeTab(t.path); } },
-    { label: 'Copy path', fn: () => navigator.clipboard?.writeText(path).catch(() => {}) });
-  showMenu(x, y, items);
+  const closeWhere = (keep) => async () => { for (const t of [...T.tabs]) if (keep(t) && !T.remote.has(t.path)) await closeTab(t.path); };
+  items.push({ label: 'Close', fn: () => closeTab(path) },
+    { label: 'Close others', fn: closeWhere((t) => t.path !== path) },
+    { label: 'Close all', fn: closeWhere(() => true) },
+    { label: 'Close saved', fn: closeWhere((t) => !factsOf(t.path).dirty && t.path !== path) },
+    { label: 'Copy full path', fn: () => import('./copy-path.js').then((m) => m.copyText(m.fullPath(path), 'full path')) });
+  if (!isUntitled(path)) items.push({ label: 'Project panel', fn: () => import('./projectpanel.js').then((m) => m.revealInProject(path)) });
+  return items;
 }
 
 /** A tab in a window of its own: the same studio address with ?tab=<path>, the same session and the same server working copy. The tab stays in the row as a placeholder. */
@@ -403,7 +408,7 @@ function tabElement(tab) {
   div.append(el('span', { className: 'tab-kind', textContent: { song: '♪', component: '◇', module: '▣', audio: '🔊', image: '🖼', text: '≡' }[kindOf(path)] || '≡' }), el('span', { className: 'tab-name', textContent: label(path) }), ...marks(path),
     el('button', { type: 'button', className: 'tab-x', textContent: '×', title: 'Close (middle click)', 'aria-label': `Close ${baseName(path)}`, onclick: (e) => { e.stopPropagation(); closeTab(path); } }));
   div.onclick = () => activate(path);
-  div.oncontextmenu = (e) => { e.preventDefault(); tabMenu(e.clientX, e.clientY, path); };
+  wireThingMenu(div, 'file-tab', () => div, () => tabItems(path));
   if (T.remote.has(path)) { div.classList.add('remote'); div.title = `${path} (open in another window: click to bring it to the front)`; }
   div.onauxclick = (e) => { if (e.button === 1) { e.preventDefault(); closeTab(path); } };
   div.onkeydown = (e) => { if (e.target !== div) return; const sibs = [...div.parentElement.children].filter((n) => !n.hidden); const at = sibs.indexOf(div); const go = (n) => { if (n) { e.preventDefault(); n.focus(); } }; if (e.key === 'ArrowRight') go(sibs[(at + 1) % sibs.length]); else if (e.key === 'ArrowLeft') go(sibs[(at - 1 + sibs.length) % sibs.length]); else if (e.key === 'Home') go(sibs[0]); else if (e.key === 'End') go(sibs[sibs.length - 1]); else if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); activate(path); } else if (e.key === 'Delete') closeTab(path); };

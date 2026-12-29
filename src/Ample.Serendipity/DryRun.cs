@@ -50,7 +50,7 @@ public sealed record DryRunPlan(string Title, string Summary, IReadOnlyList<DryR
         }
     }
 
-    /// <summary>The plan of Tools > Clear the takes of this song: every take that goes (by block), what it frees.</summary>
+    /// <summary>The plan of Build > Clear the takes of this song: every take that goes (by block), what it frees.</summary>
     /// <param name="name">The song's file name.</param>
     /// <param name="plan">The takebank's dry run.</param>
     /// <returns>The plan.</returns>
@@ -70,7 +70,7 @@ public sealed record DryRunPlan(string Title, string Summary, IReadOnlyList<DryR
             ["Clear the takes"]);
     }
 
-    /// <summary>The plan of Tools > Project storage > Clean up: the takes by reason and the temporary folders.</summary>
+    /// <summary>The plan of Project > Project storage > Clean up: the takes by reason and the temporary folders.</summary>
     /// <param name="plan">The takebank's dry run of the whole project.</param>
     /// <returns>The plan.</returns>
     public static DryRunPlan ForProjectClean(StorageCleanPlan plan)

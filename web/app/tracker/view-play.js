@@ -35,11 +35,13 @@ export class TrackerTransport {
     this.meter = [el('i'), el('i')];
     this.silence = el('span', { className: 'tksilence', role: 'status' });
     const small = (text, box) => el('span', { className: 'tksmall' }, [el('span', { className: 'tklabel', textContent: text }), box]);
+    // After a click with the mouse the note keys go to the pattern again; whoever walks the bar with the keyboard (detail 0) stays where they are.
+    const thenPattern = (button) => { button.addEventListener('click', (e) => { if (e.detail > 0) view.focus(); }); return button; };
     this.element = bar(
-      tool('▶ Song', 'Play song', 'Plays the song from its start', () => this.play('song')),
-      tool('▶ Pattern', 'Play pattern', 'Plays this pattern again and again (Shift+F6)', () => this.play('pattern')),
-      tool('▶ Here', 'Play from here', 'Plays the song from the cursor (F7)', () => this.play('here')),
-      tool('■ Stop', 'Stop', 'Stops the sound (F8)', () => this.stop()), this.record, this.follow,
+      thenPattern(tool('▶ Song', 'Play song', 'Plays the song from its start', () => this.play('song'))),
+      thenPattern(tool('▶ Pattern', 'Play pattern', 'Plays this pattern again and again (Shift+F6)', () => this.play('pattern'))),
+      thenPattern(tool('▶ Here', 'Play from here', 'Plays the song from the cursor (F7)', () => this.play('here'))),
+      thenPattern(tool('■ Stop', 'Stop', 'Stops the sound (F8)', () => this.stop())), thenPattern(this.record), thenPattern(this.follow),
       small('Octave', this.octave), small('Step', this.step), small('Instrument', this.instrument), this.tempo,
       el('span', { className: 'tkmeter', role: 'img', 'aria-label': 'Level' }, this.meter),
       ...(view.page.playInSong && host.block ? [tool('In the song', 'Play in the song', 'Plays the whole song that this block is in', () => view.page.playInSong(host.block))] : []),

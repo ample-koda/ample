@@ -17,21 +17,26 @@ public sealed class AuthService
     private static readonly TimeSpan LockLife = TimeSpan.FromMinutes(1);
     private const int MaxTrackedClients = 10_000;
 
-    private readonly string user;
-    private readonly byte[] salt;
-    private readonly byte[] hash;
-    private readonly int iterations;
+    /// <summary>The most sign-in attempts of all addresses together in one lock life (security finding 250): a program on this machine can name any address
+    /// in the header the proxy sets, so a count per address alone does not hold it.</summary>
+    internal const int MaxAttemptsInTotal = 30;
+
+    private readonly string path;
+    private Credentials? current;
+    private (DateTime Written, long Length) read;
     private readonly ConcurrentDictionary<string, DateTime> sessions = new();
     private readonly ConcurrentDictionary<string, (int Failures, DateTime LockedUntil)> throttle = new();
+    private readonly Queue<DateTime> attemptTimes = new();
     private readonly object gate = new();
 
-    private AuthService(string user, byte[] salt, byte[] hash, int iterations)
+    private AuthService(string path)
     {
-        this.user = user;
-        this.salt = salt;
-        this.hash = hash;
-        this.iterations = iterations;
+        this.path = path;
+        read = StampOf(path);
+        current = Read(path);
     }
+
+    private sealed record Credentials(string User, byte[] Salt, byte[] Hash, int Iterations);
 
     /// <summary>Gets the file that holds the user name and the password hash.</summary>
     /// <param name="home">The AMPLE user data folder.</param>
@@ -83,9 +88,45 @@ public sealed class AuthService
             return null;
         }
 
+        return new AuthService(path);
+    }
+
+    private static Credentials Read(string path)
+    {
         using JsonDocument doc = JsonDocument.Parse(File.ReadAllText(path));
         JsonElement r = doc.RootElement;
-        return new AuthService(r.GetProperty("user").GetString()!, Convert.FromBase64String(r.GetProperty("salt").GetString()!), Convert.FromBase64String(r.GetProperty("hash").GetString()!), r.GetProperty("iterations").GetInt32());
+        byte[] Bytes(string name) => Convert.FromBase64String(r.GetProperty(name).GetString()!);
+        return new Credentials(r.GetProperty("user").GetString()!, Bytes("salt"), Bytes("hash"), r.GetProperty("iterations").GetInt32());
+    }
+
+    private static (DateTime Written, long Length) StampOf(string path)
+    {
+        FileInfo file = new(path);
+        return file.Exists ? (file.LastWriteTimeUtc, file.Length) : (DateTime.MinValue, -1);
+    }
+
+    // the credentials as the file has them now: after set-password the old password and every session of before end at once.
+    // A file that is gone or cannot be read lets nobody in
+    private Credentials? Current()
+    {
+        lock (gate)
+        {
+            (DateTime Written, long Length) now = StampOf(path);
+            if (now == read && current is not null) return current;
+            sessions.Clear();
+            current = null;
+            try
+            {
+                if (now.Length >= 0) current = Read(path);
+                read = now;
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException or KeyNotFoundException or FormatException or InvalidOperationException)
+            {
+                // read again at the next question
+            }
+
+            return current;
+        }
     }
 
     /// <summary>Checks the credentials and, when they match, returns a new session token; null when wrong or locked out.</summary>
@@ -101,6 +142,14 @@ public sealed class AuthService
         {
             // the attempt is counted BEFORE the slow hash is computed: counting after it let a burst of parallel requests all pass the check and
             // so guess without a limit (the lockout only started once the first answers came back)
+            while (attemptTimes.Count > 0 && attemptTimes.Peek() <= now - LockLife) attemptTimes.Dequeue();
+            if (attemptTimes.Count >= MaxAttemptsInTotal)
+            {
+                locked = true;
+                return null;
+            }
+
+            attemptTimes.Enqueue(now);
             int attempts = 0;
             if (throttle.TryGetValue(client, out (int Failures, DateTime LockedUntil) t))
             {
@@ -131,8 +180,10 @@ public sealed class AuthService
         }
 
         // the hash is always computed, so a wrong user name takes as long as a wrong password
-        byte[] given = Rfc2898DeriveBytes.Pbkdf2(password, salt, iterations, HashAlgorithmName.SHA256, hash.Length);
-        bool ok = CryptographicOperations.FixedTimeEquals(given, hash) & CryptographicOperations.FixedTimeEquals(Encoding.UTF8.GetBytes(name.Trim()), Encoding.UTF8.GetBytes(user));
+        if (Current() is not { } known) return null;
+        byte[] given = Rfc2898DeriveBytes.Pbkdf2(password, known.Salt, known.Iterations, HashAlgorithmName.SHA256, known.Hash.Length);
+        bool ok = CryptographicOperations.FixedTimeEquals(given, known.Hash)
+            & CryptographicOperations.FixedTimeEquals(Encoding.UTF8.GetBytes(name.Trim()), Encoding.UTF8.GetBytes(known.User));
         if (!ok)
         {
             return null;   // the attempt was already counted
@@ -140,22 +191,30 @@ public sealed class AuthService
 
         lock (gate)
         {
+            if (!ReferenceEquals(Current(), known)) return null;   // the password was changed while this one was checked
             throttle.TryRemove(client, out _);
-        }
+            foreach (KeyValuePair<string, DateTime> old in sessions.Where(s => s.Value < now).ToArray())
+            {
+                sessions.TryRemove(old.Key, out _);
+            }
 
-        foreach (KeyValuePair<string, DateTime> old in sessions.Where(s => s.Value < now).ToArray())
-        {
-            sessions.TryRemove(old.Key, out _);
+            string token = Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(24));
+            sessions[token] = now + SessionLife;
+            return token;
         }
+    }
 
-        string token = Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(24));
-        sessions[token] = now + SessionLife;
-        return token;
+    /// <summary>Gets whether the value is the event-stream key (<see cref="StreamCookie.KeyOf"/>) of a live session token.</summary>
+    /// <param name="key">The value given.</param>
+    internal bool IsSessionStreamKey(string key)
+    {
+        DateTime now = DateTime.UtcNow;
+        return Current() is not null && sessions.Any(s => s.Value > now && StreamCookie.Matches(key, s.Key));
     }
 
     /// <summary>Gets whether the token is a live session token.</summary>
     /// <param name="token">The token given.</param>
-    public bool IsSession(string token) => sessions.TryGetValue(token, out DateTime until) && until > DateTime.UtcNow;
+    public bool IsSession(string token) => sessions.ContainsKey(token) && Current() is not null && sessions.TryGetValue(token, out DateTime until) && until > DateTime.UtcNow;
 
     /// <summary>Ends a session.</summary>
     /// <param name="token">The token to end.</param>

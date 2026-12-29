@@ -28,6 +28,9 @@ public sealed record HelperInfo(string Name, string Kind, bool Dynamic, string E
     /// <summary>Gets whether the word bend stands in the declaration: without it its notes have no bend of their own (<see cref="SongFacts.MayBendNotes"/>).</summary>
     internal bool MayBend { get; init; }
 
+    /// <summary>Gets whether the word tie stands in the declaration: without it its notes are no pieces of a tied note (<see cref="SongFacts.ElsewhereMayTie"/>).</summary>
+    internal bool MayTie { get; init; }
+
     /// <summary>Gets what the helper depends on, with its callees: master-seed (stable seeds), tempo (times in seconds), random (anything that draws random numbers), clock, os-random. Dependencies decide what a bake must record; only the dynamic effect decides the stability of a song.</summary>
     public IReadOnlyList<string> Dependencies { get; init; } = [];
 }
@@ -620,6 +623,7 @@ public static partial class NotePipeline
         if (!includeObservation && node is ObserveStmt { Semantic: false }) yield break;
         foreach (Node child in Children(node))
         {
+            EvaluationAllowance.Read();
             yield return child;
             foreach (Node deeper in Descendants(child, includeObservation)) yield return deeper;
         }
@@ -682,6 +686,22 @@ public static partial class NotePipeline
         /// <returns>True for a helper.</returns>
         public bool IsHelper(string name) => helpers.ContainsKey(name);
 
+        /// <summary>Whether the language works out this expression (a helper, a constant, a sum, <c>Note()</c>), and not its steps alone (<see cref="HelperBars"/>).</summary>
+        /// <param name="text">The expression.</param>
+        /// <returns>True when it does; also for a text that cannot be read.</returns>
+        internal bool WorksOut(string text)
+        {
+            string clean = StripComments(text);
+            try
+            {
+                return NeedsLang(Typed(new ExprParser(clean, Tokenize(clean)).Parse(), this), new Context { Helpers = this });
+            }
+            catch (SyntaxError)
+            {
+                return true;
+            }
+        }
+
         /// <summary>Whether a name is a constant of the file.</summary>
         /// <param name="name">The name.</param>
         /// <returns>True for a constant.</returns>
@@ -710,8 +730,9 @@ public static partial class NotePipeline
             foreach (ComponentDefinition component in components.Where(c => !c.IsAudio && c.PrivateProperties.Count > 0))
             {
                 HashSet<string> used = ComponentHelper.UsedPrivate(component).Select(property => property.Name).ToHashSet(StringComparer.Ordinal);
+                // a name that is there twice has its error (AMP2201) from the check of the component
                 table.observerProperties.TryAdd(component.HelperName,
-                    component.PrivateProperties.Where(property => !used.Contains(property.Name)).ToDictionary(
+                    component.PrivateProperties.Where(property => !used.Contains(property.Name)).DistinctBy(property => property.Name).ToDictionary(
                         property => property.Name, StringComparer.Ordinal));
             }
             List<Decl> all = [];
@@ -803,25 +824,45 @@ public static partial class NotePipeline
         }
 
         /// <summary>The error type with its chain (the type first, then its parents, ending in Error) and all fields, parents first; false when the name is not an error type.</summary>
-        internal bool TryErrorSpec(string name, out List<string> chain, out List<ErrorFieldDecl> fields)
+        internal bool TryErrorSpec(string name, out IReadOnlyList<string> chain, out IReadOnlyList<ErrorFieldDecl> fields)
         {
-            chain = [];
-            fields = [];
-            if (name.Equals("Error", StringComparison.Ordinal)) { chain = ["Error"]; return true; }
-            if (name.Equals("RequirementError", StringComparison.Ordinal)) { chain = ["RequirementError", "Error"]; return true; }
+            ErrorSpec spec = SpecOfError(name);
+            (chain, fields) = (spec.Chain, spec.Fields);
+            return spec.Fault is null;
+        }
+
+        /// <summary>The most parents an error type may have, and the most fields with those of its parents: every type is worked out with all of them. The browser has the same numbers.</summary>
+        internal const int MaxErrorParents = 32, MaxErrorFields = 256;
+
+        // worked out once for each type: the declarations do not change after the file is read
+        private readonly System.Collections.Concurrent.ConcurrentDictionary<string, ErrorSpec> errorSpecs = new(StringComparer.Ordinal);
+        private HashSet<(string Type, string Field)>? dynamicErrorFields;
+
+        private sealed record ErrorSpec(IReadOnlyList<string> Chain, IReadOnlyList<ErrorFieldDecl> Fields, string? Fault);
+
+        private ErrorSpec SpecOfError(string name) => errorSpecs.GetOrAdd(name, ReadErrorSpec);
+
+        private ErrorSpec ReadErrorSpec(string name)
+        {
+            if (name.Equals("Error", StringComparison.Ordinal)) return new(["Error"], [], null);
+            if (name.Equals("RequirementError", StringComparison.Ordinal)) return new(["RequirementError", "Error"], [], null);
+            List<string> chain = [];
+            List<ErrorFieldDecl> fields = [];
             string? at = name;
             while (at is not null && errors.TryGetValue(at, out ErrorDeclNode? node))
             {
-                if (chain.Contains(node.Name, StringComparer.OrdinalIgnoreCase)) return false;   // a cycle: reported by the declaration check
+                if (chain.Contains(node.Name, StringComparer.OrdinalIgnoreCase)) return new([], [], "extends itself through its parents");
+                if (chain.Count > MaxErrorParents) return new([], [], $"has more than {MaxErrorParents} parents");
+                if (fields.Count + node.Fields.Count > MaxErrorFields) return new([], [], $"has more than {MaxErrorFields} fields with those of its parents");
                 chain.Add(node.Name);
                 fields.InsertRange(0, node.Fields);
                 at = node.Parent;
             }
 
-            if (chain.Count == 0) return false;
+            if (chain.Count == 0) return new([], [], "is not an error type");
             if (at is not null && at.Equals("RequirementError", StringComparison.Ordinal)) chain.Add("RequirementError");
             chain.Add("Error");
-            return true;
+            return new(chain, fields, null);
         }
 
         internal bool IsErrorType(string name) => name is "Error" or "RequirementError" || errors.ContainsKey(name);
@@ -830,13 +871,13 @@ public static partial class NotePipeline
         private bool MayHaveDynamicField(string type, string field)
         {
             if (!IsErrorType(type)) return false;   // a record, a number, notes ...: not an error, so no declared field
-            foreach (ErrorDeclNode e in errors.Values)
-            {
-                if (TryErrorSpec(e.Name, out List<string> chain, out List<ErrorFieldDecl> fields) && chain.Contains(type, StringComparer.OrdinalIgnoreCase)
-                    && fields.Any(f => f.Dynamic && f.Name == field)) return true;
-            }
-
-            return false;
+            // a field of its own or of a parent is in the spec of the type; the set has only what each type adds for its parents, so it does not grow with what is inherited
+            dynamicErrorFields ??=
+            [
+                .. errors.Values.Where(e => e.Fields.Any(f => f.Dynamic))
+                    .SelectMany(e => e.Fields.Where(f => f.Dynamic).SelectMany(f => SpecOfError(e.Name).Chain.Select(c => (c.ToUpperInvariant(), f.Name)))),
+            ];
+            return SpecOfError(type).Fields.Any(f => f.Dynamic && f.Name.Equals(field, StringComparison.Ordinal)) || dynamicErrorFields.Contains((type.ToUpperInvariant(), field));
         }
 
         /// <summary>
@@ -905,11 +946,13 @@ public static partial class NotePipeline
                 void Problem(string message) => issues.Add(new HelperIssue(d.Line, new PipeIssue("error-decl", message, e.Start, e.End)));
                 if (e.Parent is not null && !IsErrorType(e.Parent))
                     Problem($"\"{e.Name}\" extends \"{e.Parent}\", which is not an error type (Error, RequirementError or an error of this file)");
-                else if (!TryErrorSpec(e.Name, out _, out List<ErrorFieldDecl> all2)) Problem($"\"{e.Name}\" extends itself through its parents");
+                else if (SpecOfError(e.Name) is { Fault: { } fault }) Problem($"\"{e.Name}\" {fault}");
                 else
                 {
-                    foreach (IGrouping<string, ErrorFieldDecl> group in all2.GroupBy(f => f.Name,
-                        StringComparer.Ordinal).Where(g => g.Count() > 1)) Problem($"The field \"{group.Key}\" is declared twice (also by a parent)");
+                    // two fields of a parent are said at the parent
+                    HashSet<string> own = [.. e.Fields.Select(f => f.Name)];
+                    foreach (IGrouping<string, ErrorFieldDecl> group in SpecOfError(e.Name).Fields.GroupBy(f => f.Name,
+                        StringComparer.Ordinal).Where(g => g.Count() > 1 && own.Contains(g.Key))) Problem($"The field \"{group.Key}\" is declared twice (also by a parent)");
                 }
 
                 foreach (ErrorFieldDecl field in e.Fields)
@@ -940,17 +983,21 @@ public static partial class NotePipeline
         {
             HashSet<string> seen = new(StringComparer.OrdinalIgnoreCase);
             List<string> hashes = [];
+            // the texts still to read wait in a list: helpers that call each other in a long row must not be a row of calls here
+            Stack<string> pending = new();
             void Visit(string t)
             {
+                EvaluationAllowance.Read(1 + (t.Length / 16));
                 foreach (Match m in Regex.Matches(StripComments(t), @"[A-Za-z_][\w-]*", RegexOptions.None, TimeSpan.FromSeconds(1)))
                 {
                     if (!seen.Add(m.Value)) continue;
-                    if (helpers.TryGetValue(m.Value, out Decl? h) && !h.Name.StartsWith("__c_", StringComparison.Ordinal)) { hashes.Add(h.Hash); Visit(h.SemanticText); }
-                    else if (constants.TryGetValue(m.Value, out Decl? c)) { hashes.Add(c.Hash); Visit(c.SemanticText); }
+                    if (helpers.TryGetValue(m.Value, out Decl? h) && !h.Name.StartsWith("__c_", StringComparison.Ordinal)) { hashes.Add(h.Hash); pending.Push(h.SemanticText); }
+                    else if (constants.TryGetValue(m.Value, out Decl? c)) { hashes.Add(c.Hash); pending.Push(c.SemanticText); }
                 }
             }
 
-            Visit(BlankObservationStatements(text) ?? text);
+            pending.Push(BlankObservationStatements(text) ?? text);
+            while (pending.Count > 0) Visit(pending.Pop());
             hashes.Sort(StringComparer.Ordinal);
 
             // the source tier (plan R1.1): what only the observation or assert statements reach, and helpers whose full text differs
@@ -959,23 +1006,25 @@ public static partial class NotePipeline
             List<string> extras = [];
             void VisitSource(string t)
             {
+                EvaluationAllowance.Read(1 + (t.Length / 16));
                 foreach (Match m in Regex.Matches(StripComments(t), @"[A-Za-z_][\w-]*", RegexOptions.None, TimeSpan.FromSeconds(1)))
                 {
                     if (!seenSource.Add(m.Value)) continue;
                     if (helpers.TryGetValue(m.Value, out Decl? h) && !h.Name.StartsWith("__c_", StringComparison.Ordinal))
                     {
                         if (h.SourceHash != h.Hash || !seen.Contains(m.Value)) extras.Add("source:" + h.SourceHash);
-                        VisitSource(h.Text);
+                        pending.Push(h.Text);
                     }
                     else if (constants.TryGetValue(m.Value, out Decl? c))
                     {
                         if (c.SourceHash != c.Hash || !seen.Contains(m.Value)) extras.Add("source:" + c.SourceHash);
-                        VisitSource(c.Text);
+                        pending.Push(c.Text);
                     }
                 }
             }
 
-            VisitSource(text);
+            pending.Push(text);
+            while (pending.Count > 0) VisitSource(pending.Pop());
             extras.Sort(StringComparer.Ordinal);
             hashes.AddRange(extras);
             return hashes;
@@ -991,6 +1040,7 @@ public static partial class NotePipeline
             int bestDistance = 3;
             foreach (string candidate in candidates)
             {
+                EvaluationAllowance.Read(1 + (word.Length / 16));
                 int d = NotePipeline.Distance(word.ToLowerInvariant(), candidate.ToLowerInvariant());
                 if (d < bestDistance) { best = candidate; bestDistance = d; }
             }
@@ -1000,7 +1050,7 @@ public static partial class NotePipeline
 
         private void Analyze(List<Decl> all, List<HelperIssue> issues)
         {
-            IEnumerable<string> known = LangFunctions.Concat(OperatorNames).Concat(helpers.Values.Select(h => h.Name)).Concat(errors.Keys).Concat(["bars", "beats", "time"]);
+            KnownNames known = new(LangFunctions.Concat(OperatorNames).Concat(helpers.Values.Select(h => h.Name)).Concat(errors.Keys).Concat(["bars", "beats", "time"]));
             Dictionary<string, HashSet<string>> calls = new(StringComparer.OrdinalIgnoreCase);
             foreach (Decl d in all)
             {
@@ -1129,6 +1179,7 @@ public static partial class NotePipeline
                 Dependencies = [.. deps[d.Name].Order(StringComparer.Ordinal)],
                 Baked = d.Node is HelperDeclNode { Baked: not null },
                 MayBend = d.Text.Contains("bend", StringComparison.OrdinalIgnoreCase),
+                MayTie = d.Text.Contains("tie", StringComparison.OrdinalIgnoreCase),
             })];
         }
 
@@ -1140,13 +1191,33 @@ public static partial class NotePipeline
             issues.Add(new HelperIssue(d.Line, new PipeIssue("unknown-type", $"\"{name}\" is not a type", start, end, near)));
         }
 
-        private void CheckCall(Decl d, CallNode c, IEnumerable<string> known, List<HelperIssue> issues)
+        // the names a call can have, and for every name in any casing the first way it is written
+        private sealed class KnownNames
         {
-            if (known.Contains(c.Name, StringComparer.Ordinal)) return;
-            string? same = known.FirstOrDefault(k => string.Equals(k, c.Name, StringComparison.OrdinalIgnoreCase));
+            private readonly HashSet<string> exact;
+            private readonly Dictionary<string, string> written = new(StringComparer.OrdinalIgnoreCase);
+
+            public KnownNames(IEnumerable<string> names)
+            {
+                All = [.. names];
+                exact = new HashSet<string>(All, StringComparer.Ordinal);
+                foreach (string name in All) written.TryAdd(name, name);
+            }
+
+            public IReadOnlyList<string> All { get; }
+
+            public bool Has(string name) => exact.Contains(name);
+
+            public string? Written(string name) => written.GetValueOrDefault(name);
+        }
+
+        private void CheckCall(Decl d, CallNode c, KnownNames known, List<HelperIssue> issues)
+        {
+            if (known.Has(c.Name)) return;
+            string? same = known.Written(c.Name);
             if (same is not null && helpers.ContainsKey(c.Name)) { issues.Add(new HelperIssue(d.Line, new PipeIssue("helper-casing", $"Helper \"{same}\" found, but the casing differs", c.Start, c.NameEnd, same))); return; }
             if (same is not null) { issues.Add(new HelperIssue(d.Line, new PipeIssue("helper-casing", $"\"{same}\" is written with other casing", c.Start, c.NameEnd, same))); return; }
-            issues.Add(new HelperIssue(d.Line, new PipeIssue("unknown-helper", $"There is no helper or operator \"{c.Name}\"", c.Start, c.NameEnd, Nearest(c.Name, known))));
+            issues.Add(new HelperIssue(d.Line, new PipeIssue("unknown-helper", $"There is no helper or operator \"{c.Name}\"", c.Start, c.NameEnd, Nearest(c.Name, known.All))));
         }
 
         /// <summary>The lowerCamelCase form of a helper name (my-helper becomes myHelper); empty parts of the name (a-, a--b) are skipped.</summary>
@@ -1157,7 +1228,7 @@ public static partial class NotePipeline
             return char.ToLowerInvariant(parts[0][0]) + parts[0][1..] + string.Concat(parts.Skip(1).Select(x => char.ToUpperInvariant(x[0]) + x[1..]));
         }
 
-        private void Check(Decl d, HelperDeclNode h, IEnumerable<string> known, HashSet<string> calledNames, List<HelperIssue> issues)
+        private void Check(Decl d, HelperDeclNode h, KnownNames known, HashSet<string> calledNames, List<HelperIssue> issues)
         {
             foreach (ParamNode prm in h.Params) CheckType(d, prm.Type, prm.Start, prm.End, issues);
             if (h.Returns is not null) CheckType(d, h.Returns, h.NameStart, h.NameEnd, issues);

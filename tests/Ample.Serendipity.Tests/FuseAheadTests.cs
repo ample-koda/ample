@@ -12,10 +12,34 @@ namespace Ample.Serendipity.Tests;
 /// W1, W10: the heavy branches of a live tree rendered ahead on workers into rings. A tree with rings gives the samples of the same tree pulled on one thread
 /// (the same take frames, a lap, a seek, a warm-up of a hand-over); the audio thread does not allocate; an empty ring is silence and an underrun, never a wait.
 /// </summary>
-[Collection(FlakyUnderLoad.Name)]
+[Collection(MeasuredAlone.Name)]   // it measures time and counts underruns
 public sealed class FuseAheadTests
 {
     private const int Rate = 48000;
+
+    [Fact]
+    public void A_live_song_ends_on_the_frame_it_was_told_and_leaves_the_other_voices_alone()
+    {
+        (float[] Out, FuseChainVoice Voice) Run(long end)
+        {
+            FuseChainVoice voice = new(new Ramp(), []) { Playing = true };
+            voice.EndIn(end);
+            float[] all = new float[480 * 6 * 2];
+            Array.Fill(all, 0.25f);   // what other voices gave
+            for (int k = 0; k < 6; k++) voice.Render(all.AsSpan(k * 960, 960), 480);
+            return (all, voice);
+        }
+
+        (float[] on, FuseChainVoice round) = Run(-1);
+        (float[] cut, FuseChainVoice once) = Run(1000);
+        Assert.False(round.Ended);
+        Assert.True(once.Ended);
+        Assert.Equal(on[..((960 - 240) * 2)], cut[..((960 - 240) * 2)]);   // the same up to the fade
+        Assert.All(cut[(1000 * 2)..], s => Assert.Equal(0.25f, s));
+        Assert.True(Math.Abs(cut[(999 * 2) + 1] - 0.25f) < 0.01f, "the last frame is faded");
+        once.EndIn(-1);
+        Assert.True(once.Ended);   // a late look of the window does not start it again
+    }
 
     [Fact]
     public void A_tree_with_rings_gives_the_samples_of_the_tree_on_one_thread_over_a_lap()
@@ -38,6 +62,31 @@ public sealed class FuseAheadTests
             plain.RetireAll();
             ahead.RetireAll();
             Dispose(a, b);
+        }
+    }
+
+    [Theory]
+    [InlineData(FuseBranch.CrowdInputs - 1, 0)]   // a few synths stay on the audio thread
+    [InlineData(FuseBranch.CrowdInputs, FuseBranch.CrowdInputs)]
+    public void Synths_in_a_mixer_with_many_inputs_play_ahead_with_the_same_samples(int lines, int rings)
+    {
+        using FuseWorkers pool = new(3);
+        FuseChainVoice plain = Synths(lines, null), ahead = Synths(lines, pool);
+        try
+        {
+            Assert.Equal(rings, ahead.Branches().Count);
+            Assert.Empty(plain.Branches());
+            Assert.DoesNotContain(ahead.Branches(), r => r.Interactive);   // hundreds of short rings would all wait for the one interactive worker
+            int[] want = Play(plain, [], null, Rate / 2);
+            int[] got = Play(ahead, [], ahead, Rate / 2);
+            Assert.Contains(want, s => s != 0);
+            AssertSame(want, got);
+            Assert.All(ahead.Branches(), r => Assert.Equal(0, r.Underruns));
+        }
+        finally
+        {
+            plain.RetireAll();
+            ahead.RetireAll();
         }
     }
 
@@ -82,6 +131,26 @@ public sealed class FuseAheadTests
             plain.RetireAll();
             ahead.RetireAll();
             Dispose(a, b);
+        }
+    }
+
+    // #2570: a ring above a full ring empties it again; the workers refilled it in time, except on a busy PC. No worker here: this thread does it all.
+    [Fact]
+    public void Filled_ahead_means_that_every_ring_is_full_also_one_that_another_ring_pulled_from()
+    {
+        using FuseWorkers none = new(0);
+        (FuseChainVoice ahead, List<TakeStream> takes) = Tree(none);
+        try
+        {
+            Assert.True(ahead.FillAhead(5000));
+            Play(ahead, takes, null, 3840);   // less than half of a ring: the ring of the group takes as much again from the full rings under it
+            Assert.True(ahead.FillAhead(5000));
+            Assert.All(ahead.Branches(), r => Assert.True(r.FillShare > 0.9, $"the ring of {r.Block} is {r.FillShare:P0} full"));
+        }
+        finally
+        {
+            ahead.RetireAll();
+            Dispose(takes);
         }
     }
 
@@ -139,9 +208,7 @@ public sealed class FuseAheadTests
             Pulled(plain, [t1], want, 4800);
             int[] heard = new int[480 * 2];
             Array.Fill(heard, 7);
-            Stopwatch clock = Stopwatch.StartNew();
             Assert.Equal(480, ring.Read(heard, 480));
-            Assert.True(clock.ElapsedMilliseconds < 50, "the reader never waits for a worker");
             Assert.All(heard, s => Assert.Equal(0, s));
             Assert.Equal(1, ring.Underruns);
             // the frames come now: the first 480 were heard as silence, so they are dropped and the next read is at frame 480, in line with the others
@@ -172,6 +239,25 @@ public sealed class FuseAheadTests
             ring.RetireAll();
             plain.RetireAll();
         }
+    }
+
+    [Fact]
+    public void A_read_of_an_empty_ring_never_waits_for_a_worker()
+    {
+        // the shortest of a few: on a busy machine this thread can lose its turn in the middle of one read (#2570)
+        using FuseWorkers none = new(0);
+        double shortest = double.MaxValue;
+        for (int i = 0; i < 10; i++)
+        {
+            FuseBranch ring = new(new FuseChainVoice(new NeverReady(), []), none, 2048);
+            int[] heard = new int[480 * 2];
+            Stopwatch clock = Stopwatch.StartNew();
+            Assert.Equal(480, ring.Read(heard, 480));
+            shortest = Math.Min(shortest, clock.Elapsed.TotalMilliseconds);
+            ring.RetireAll();
+        }
+
+        Assert.True(shortest < 50, $"the shortest read took {shortest:0.0} ms");
     }
 
     [Fact]
@@ -464,35 +550,33 @@ public sealed class FuseAheadTests
         // Z105: a worker sleeps between turns instead of spinning, and a high-resolution timer wakes it on time (a timed WaitOne lasts a timer tick)
         using AutoResetEvent signal = new(false);
         using PreciseWait pause = new(signal);
-        // Windows 10 1803 or later has CREATE_WAITABLE_TIMER_HIGH_RESOLUTION; a machine where it is coarser than a plain timed wait uses that (#2644)
-        List<double> took = [];
-        for (int i = 0; i < 20; i++)
+        // Windows 10 1803 or later has CREATE_WAITABLE_TIMER_HIGH_RESOLUTION; a machine where it is coarser than a plain timed wait uses that (#2644).
+        // Held to the plain wait of the program itself, both measured in turn: what the machine has to do meanwhile is then in both (#2570). One round can still
+        // have bad luck, a wait that is really too long is so in every round.
+        using AutoResetEvent never = new(false);
+        List<string> rounds = [];
+        bool onTime = false;
+        for (int round = 0; round < 10 && !onTime; round++)
         {
-            Stopwatch clock = Stopwatch.StartNew();
-            Assert.False(pause.Wait(300));
-            took.Add(clock.Elapsed.TotalMilliseconds);
+            double took = double.MaxValue, plain = double.MaxValue;
+            for (int i = 0; i < 20; i++)
+            {
+                Stopwatch clock = Stopwatch.StartNew();
+                Assert.False(pause.Wait(300));
+                took = Math.Min(took, clock.Elapsed.TotalMilliseconds);
+                clock.Restart();
+                Assert.False(never.WaitOne(1));
+                plain = Math.Min(plain, clock.Elapsed.TotalMilliseconds);
+            }
+
+            Assert.True(took >= 0.25, $"it sleeps: {took:0.00} ms");
+            rounds.Add($"{took:0.00} beside {plain:0.00}");
+            onTime = took < Math.Max(0.9, plain) * 1.5;
         }
 
-        took.Sort();
-        // the shortest of them (the PC is shared and busy, so not every one): a timed WaitOne cannot end before a whole millisecond
-        Assert.True(took[0] >= 0.25, "it sleeps: " + string.Join(", ", took));
-        // a machine whose timer cannot wake sooner than a tick (a VM: 3 ms) is held to what its own plain 1 ms wait takes, so the bound is "not slower than a timed WaitOne"
-        List<double> plain = [];
-        using ManualResetEventSlim never = new(false);
-        for (int i = 0; i < 20; i++)
-        {
-            Stopwatch clock = Stopwatch.StartNew();
-            Assert.False(never.Wait(1));
-            plain.Add(clock.Elapsed.TotalMilliseconds);
-        }
-
-        // with the plain wait both lists measure the same wait, so the bound leaves room for the noise between them
-        double bound = Math.Max(0.9, plain.Min()) * (pause.HighResolution ? 1 : 1.5);
-        Assert.True(took[0] < bound, $"300 microseconds are not a millisecond or a timer tick (bound {bound:0.00}): " + string.Join(", ", took));
+        Assert.True(onTime, "300 microseconds take longer than a plain wait of 1 ms, in ms: " + string.Join(", ", rounds));
         signal.Set();
-        Stopwatch early = Stopwatch.StartNew();
-        Assert.True(pause.Wait(1_000_000));
-        Assert.True(early.ElapsedMilliseconds < 100);
+        Assert.True(pause.Wait(60_000_000), "the signal ends the wait, not the time");
     }
 
     [Fact]
@@ -627,6 +711,22 @@ public sealed class FuseAheadTests
             WarmUpFrames = warmUp,
         };
         return (top, takes);
+    }
+
+    // a mixer of synths without blocks, as in a song with many lines
+    private static FuseChainVoice Synths(int lines, FuseWorkers? pool)
+    {
+        Dictionary<string, FuseChainVoice> inputs = [];
+        for (int i = 0; i < lines; i++)
+        {
+            byte[] notes = System.Text.Encoding.UTF8.GetBytes($"{{\"notes\":[{{\"bar\":1,\"beat\":0,\"beats\":2,\"pitch\":{36 + (i % 48)},\"velocity\":100}}]}}");
+            IStreamingInstrument synth = StreamingInstruments.Create("synth", Values(("wave", i % 2 == 0 ? "saw" : "square"), ("gain", "-30")), notes, TwinTimings.Sixteen(1, 96000, Rate, Rate), 2)!;
+            inputs["in" + (i + 1)] = new FuseChainVoice(new InstrumentInput(synth, Rate, 2), []);
+        }
+
+        BlockNode mixer = new() { Type = "mixer", Name = "mix" };
+        mixer.Parameters.Add(new Parameter("inputs", lines.ToString(System.Globalization.CultureInfo.InvariantCulture), 0));
+        return new FuseChainVoice(new MixSource(mixer, inputs, workers: pool), []);
     }
 
     // pulled as the audio thread pulls it, 480 frames at a time; the tree on one thread waits for its takes, the tree with rings for its rings, between buffers

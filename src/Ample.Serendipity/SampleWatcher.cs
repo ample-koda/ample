@@ -63,7 +63,7 @@ public static class StaleReaders
 /// <summary>
 /// Watches the files of the open project that a song reads (H9): when a sample, a sound, a MIDI file or a SoundFont is written or replaced, the project paths are
 /// gathered for a short moment (a copy writes a file in several steps) and given at once on the window's thread. The private folder (<c>.ample</c>, the take bank
-/// and the black box) and the song texts are not watched: a song's own text is followed by its editor.
+/// and the black box) is not watched. A song and a sequence are: another song can read them. A song's own text is followed by its editor.
 /// </summary>
 public sealed class SampleWatcher : IDisposable
 {
@@ -105,12 +105,13 @@ public sealed class SampleWatcher : IDisposable
 
     /// <summary>Whether a file is one a song reads and that is watched (a pure rule, for the tests).</summary>
     /// <param name="relative">Its project path.</param>
-    /// <returns>True for a sound, MIDI, SoundFont or other file a block takes, outside the private folder; false for a song or module text.</returns>
+    /// <returns>True for a sound, MIDI, SoundFont, sequence, song or other file a block takes, and for a component, outside the private folder.</returns>
     public static bool Watches(string relative)
     {
         if (string.IsNullOrEmpty(relative) || ProjectPath.IsPrivate(relative)) return false;
         string ext = Path.GetExtension(relative).ToLowerInvariant();
-        if (ext is ".amplet" or ".ample" or ".ampleseq" or ".tmp" or ".part" or AtomicFile.TempSuffix or "") return false;
+        if (ext is ".amplec") return true;   // a component: no file of a block, and what a song plays all the same
+        if (ext is ".ample" or ".tmp" or ".part" or AtomicFile.TempSuffix or "") return false;
         return FileKinds.KindOf(relative) is not null;
     }
 

@@ -1,7 +1,7 @@
 namespace Ample.Storage.Projects;
 
 /// <summary>A starting point for a new song.</summary>
-/// <param name="Id">The id kept in the settings (<c>blank</c>, <c>beat</c>, <c>loop</c>, <c>demo</c>, <c>full</c> or <c>advanced</c>).</param>
+/// <param name="Id">The id kept in the settings (<c>blank</c>, <c>beat</c>, <c>patterns</c>, <c>loop</c>, <c>demo</c>, <c>full</c> or <c>advanced</c>).</param>
 /// <param name="Label">The name in the New song dialog.</param>
 /// <param name="Description">One line under the name.</param>
 /// <param name="Tempo">The tempo the dialog suggests for it (the person can change it).</param>
@@ -20,6 +20,9 @@ public static class SongTemplates
     /// <summary>The id of the template with four empty drum channels: the one the Nectar workflow starts from.</summary>
     public const string BeatId = "beat";
 
+    /// <summary>The id of the template with one sequencer whose patterns lie on tracks.</summary>
+    public const string PatternsId = "patterns";
+
     /// <summary>The tempo the dialog starts with.</summary>
     public const double DefaultTempo = 100;
 
@@ -30,7 +33,8 @@ public static class SongTemplates
     public static IReadOnlyList<SongTemplate> All { get; } =
     [
         new("blank", "Blank", "Only the composition line.", DefaultTempo),
-        new(BeatId, "Beat", "Four drum channels without steps, with a bass and a synth.", 130),
+        new(BeatId, "Beat", "A line for every sound: four drum channels without steps, a bass and a synth.", 130),
+        new(PatternsId, "Patterns", "One sequencer whose patterns lie on tracks, with a drum block.", 124),
         new("loop", "Basic loop", "Chords, bass, kick and hat through a mixer. Plays at once.", DefaultTempo),
         new("demo", "Demo song (short)", "Eight bars of house beat: kick, clap, hats, bass, stabs and a lead.", 124),
         new("full", "Demo song (full)", "Sixteen bars that build up: intro, beat, lead and arpeggio.", 128),
@@ -70,7 +74,7 @@ public static class SongTemplates
         return Find(templateId).Id switch
         {
             "blank" => $"composition \"{title}\" {{ {Ample.Language.AmpleVersions.Stated}  tempo {tempoText}  master-seed {seedText} }}\n\n",
-            BeatId or "demo" or "full" or "advanced" => $"composition \"{title}\" {{ {Ample.Language.AmpleVersions.Stated}  tempo {tempoText}  master-seed {seedText} }}\n"
+            BeatId or PatternsId or "demo" or "full" or "advanced" => $"composition \"{title}\" {{ {Ample.Language.AmpleVersions.Stated}  tempo {tempoText}  master-seed {seedText} }}\n"
                 + Body(Find(templateId).Id).ReplaceLineEndings("\n") + "\n",
             _ => StarterSong.Text(title, tempoText, seedText),
         };

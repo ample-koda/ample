@@ -2,6 +2,7 @@ using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
+using System.Windows.Input;
 using System.Windows.Threading;
 using Ample.Serendipity.Controls;
 using Ample.Serendipity.MidiLive;
@@ -256,24 +257,146 @@ public sealed class AudioSetupTests
     public void The_window_and_the_settings_rows_are_the_same_values() => With((window, settings, _, applied) =>
     {
         Named<RadioButton>(window, "Mode: Exclusive").IsChecked = true;
-        Named<ComboBox>(window, "Buffer").SelectedIndex = 1;
+        Named<RadioButton>(window, "Buffer: 5 ms").IsChecked = true;
         Named<RadioButton>(window, "Effects while playing: All effects").IsChecked = true;
         Assert.Equal(("exclusive", 5, "all", 3), (settings.Playback.LiveLatency, settings.Playback.LiveBufferMs, settings.Playback.LiveEffects, applied()));
+        Named<RadioButton>(window, "Plugin delay: Short").IsChecked = true;
+        Assert.Equal(("short", 4), (settings.Playback.PluginDelay, applied()));
         SettingsCatalog.Items.Single(i => i.Title == "Live buffers").Set(settings, "safe");   // the settings window changed it
         window.Refresh();
         Assert.True(Named<RadioButton>(window, "Mode: Normal").IsChecked);
-        Assert.False(Named<ComboBox>(window, "Buffer").IsEnabled);
-        Assert.Equal(3, applied());   // showing a value is no change
+        Assert.False(IsShown(Named<RadioButton>(window, "Buffer: 5 ms")));   // normal mode has one size
+        Assert.True(IsShown(All<TextBlock>(window).Single(t => t.Text == "Normal mode has buffers of 40 ms")));
+        Assert.Equal(4, applied());   // showing a value is no change
+    });
+
+    private static (string, int, string, string) Choices(StudioSettings s) => (s.Playback.LiveLatency, s.Playback.LiveBufferMs, s.Playback.LiveEffects, s.Playback.PluginDelay);
+
+    private static readonly string[] PresetNames = ["Fastest", "Recommended", "Safe"], StepNames = ["Effects", "Buffer", "Output", "Round trip"];
+
+    private static RadioButton PresetOf(AudioSetupWindow window, string name) => Named<RadioButton>(window, "Settings in one go: " + name);
+
+    [Theory]
+    [InlineData("Fastest", "exclusive", "off", "short")]
+    [InlineData("Recommended", "small", "fast", "normal")]
+    [InlineData("Safe", "safe", "all", "normal")]
+    public void A_preset_sets_all_four_and_can_be_undone(string name, string mode, string effects, string delay) => With((window, settings, _, _) =>
+    {
+        (settings.Playback.LiveLatency, settings.Playback.LiveBufferMs, settings.Playback.LiveEffects, settings.Playback.PluginDelay) = ("small", 10, "off", "short");
+        window.Refresh();
+        Assert.All(PresetNames, p => Assert.False(PresetOf(window, p).IsChecked));   // own settings are no preset
+        PresetOf(window, name).IsChecked = true;
+        Assert.Equal((mode, 0, effects, delay), Choices(settings));
+        Assert.Equal("a", settings.Playback.OutputDeviceId);
+        Assert.True(PresetOf(window, name).IsChecked);
+        Press(Named<Button>(window, "Undo"));
+        Assert.Equal(("small", 10, "off", "short"), Choices(settings));
+        Assert.False(PresetOf(window, name).IsChecked);
+    });
+
+    // the arrow keys go through the presets one by one, and each of them is chosen on the way
+    [Fact]
+    public void Undo_after_two_presets_goes_back_to_the_own_settings_and_a_choice_by_hand_ends_it() => With((window, settings, _, _) =>
+    {
+        (settings.Playback.LiveLatency, settings.Playback.LiveBufferMs) = ("exclusive", 10);
+        window.Refresh();
+        PresetOf(window, "Fastest").IsChecked = true;
+        PresetOf(window, "Safe").IsChecked = true;
+        Press(Named<Button>(window, "Undo"));
+        Assert.Equal(("exclusive", 10, "fast", "normal"), Choices(settings));
+        PresetOf(window, "Safe").IsChecked = true;
+        Named<RadioButton>(window, "Mode: Exclusive").IsChecked = true;
+        Assert.Equal(string.Empty, window.Says.Done);
+    });
+
+    private static RadioButton StepOf(AudioSetupWindow window, string step) =>
+        All<RadioButton>(window).Single(b => AutomationProperties.GetName(b).StartsWith(step + ": ", StringComparison.Ordinal) && b.Parent is SignalPath);
+
+    private static void Open(AudioSetupWindow window, string step) => StepOf(window, step).IsChecked = true;
+
+    [Fact]
+    public void A_step_opens_its_own_settings_and_only_those() => With((window, _, _, _) =>
+    {
+        (string Step, Func<FrameworkElement> Control)[] all =
+        [
+            ("Effects", () => Named<RadioButton>(window, "Plugin delay: Short")), ("Buffer", () => Named<RadioButton>(window, "Mode: Exclusive")),
+            ("Output", () => Named<ComboBox>(window, "Output")), ("Round trip", () => Named<StateButton>(window, "Measure with a cable…")),
+        ];
+        Assert.True(IsShown(all[1].Control()));   // where the dropouts are
+        foreach ((string step, _) in all)
+        {
+            Open(window, step);
+            Assert.Equal([step], all.Where(a => IsShown(a.Control())).Select(a => a.Step));
+        }
+    });
+
+    // the message is in the details of its step, which can be closed: the step itself says that something is wrong
+    [Fact]
+    public void A_step_with_a_problem_says_it_while_another_one_is_open() => With(
+        (window, _, _, _) =>
+        {
+            Assert.Equal(PathPart.Buffer, window.Path.Chosen);
+            PathState output = window.Path[PathPart.Output];
+            Assert.Equal(("Not connected", true, window.Says.Device), (output.Note, output.Warns, output.Tip));
+            Assert.False(window.Path[PathPart.Buffer].Warns);
+        },
+        device: "gone");
+
+    [Fact]
+    public void The_steps_and_the_total_show_what_is_known() => With((window, settings, output, _) =>
+    {
+        Assert.Equal("From key to sound", window.Total);
+        AudioMix mix = new(48000, 2);
+        output.AttachForTests(mix);
+        mix.Add(new Song());
+        Assert.NotNull(output.BeginLive());
+        settings.Playback.LastLoopback = new LoopbackNote { RoundTripMs = 14.24, Mode = "small", DeviceId = "elsewhere", BufferMs = 3 };
+        window.Refresh();
+        Assert.Equal("From key to sound: over 40 ms", window.Total);   // the device did not tell its part
+        Assert.Contains(All<TextBlock>(window), t => t.Text == "Estimated, without the output. The way from the keyboard to the PC is not in it.");
+        Assert.Equal(("40 ms", "set", "Waits"), (window.Path[PathPart.Buffer].Value, window.Path[PathPart.Buffer].How, window.Path[PathPart.Buffer].Note));
+        Assert.Equal(("-", "not measured"), (window.Path[PathPart.Output].Value, window.Path[PathPart.Output].How));
+        Assert.Equal(("14.2 ms", "Other settings"), (window.Path[PathPart.RoundTrip].Value, window.Path[PathPart.RoundTrip].Note));
+        // how each number is known stands in its step; a step without a number shows no word
+        string[] Shown(string step) => [.. All<TextBlock>(StepOf(window, step))
+            .Where(t => t.Visibility == Visibility.Visible).Select(t => t.Text)];
+        Assert.Equal(["Buffer", "40 ms", "set", "Waits"], Shown("Buffer"));
+        Assert.Equal(["Output", "-", "Chosen"], Shown("Output"));
+        Assert.Equal(["Round trip", "14.2 ms", "measured", "Other settings"], Shown("Round trip"));
+        output.EndLive();
     });
 
     [Fact]
-    public void Recommended_settings_can_be_undone() => With((window, settings, _, _) =>
+    public void Another_step_stops_the_clicks_and_the_guide_opens_its_own() => With(
+        (window, _, _, _) =>
+        {
+            Wait(window.Guide.OpenAsync());
+            Assert.Equal(PathPart.RoundTrip, window.Path.Chosen);
+            Open(window, "Buffer");
+            Assert.Equal(GuideStep.Cable, window.Guide.Step);   // nothing sounds yet: the guide waits
+            Open(window, "Round trip");
+            Wait(window.Guide.NextAsync());
+            Task measuring = window.Guide.NextAsync();
+            Assert.Equal(GuideStep.Measuring, window.Guide.Step);
+            Open(window, "Effects");
+            Wait(measuring);
+            Assert.Equal((GuideStep.Closed, PathPart.Effects), (window.Guide.Step, window.Path.Chosen));
+        },
+        new Cable(-40) { Before = token => Task.Delay(Timeout.Infinite, token) });
+
+    [Theory]
+    [InlineData("Round trip", false)]   // Esc closes the guide, the window stays
+    [InlineData("Buffer", true)]        // the guide is out of sight: Esc is for the window
+    public void Esc_closes_what_is_in_view(string step, bool closes) => With((window, _, _, _) =>
     {
-        (settings.Playback.LiveLatency, settings.Playback.LiveBufferMs, settings.Playback.LiveEffects) = ("safe", 10, "off");
-        Press(Named<Button>(window, "Recommended settings"));
-        Assert.Equal(("small", 0, "fast", "a"), (settings.Playback.LiveLatency, settings.Playback.LiveBufferMs, settings.Playback.LiveEffects, settings.Playback.OutputDeviceId));
-        Press(Named<Button>(window, "Undo"));
-        Assert.Equal(("safe", 10, "off"), (settings.Playback.LiveLatency, settings.Playback.LiveBufferMs, settings.Playback.LiveEffects));
+        bool closed = false;
+        window.Closed += (_, _) => closed = true;
+        (window.Left, window.Top, window.ShowActivated, window.ShowInTaskbar) = (-9000, 0, false, false);
+        window.Show();
+        Wait(window.Guide.OpenAsync());
+        Open(window, step);
+        window.RaiseEvent(new KeyEventArgs(Keyboard.PrimaryDevice, PresentationSource.FromVisual(window), 0, Key.Escape) { RoutedEvent = Keyboard.PreviewKeyDownEvent });
+        Assert.Equal((closes, GuideStep.Closed), (closed, window.Guide.Step));
     });
 
     [Fact]
@@ -433,9 +556,15 @@ public sealed class AudioSetupTests
         Assert.All(All<TextBlock>(window), t => Assert.True(double.IsNaN(t.Height)));
         Assert.All(All<Control>(window).Where(c => c is ButtonBase or Selector && IsShown(c)), c =>
             Assert.NotEqual(string.Empty, AutomationProperties.GetName(c)));
-        Assert.Single(All<StateButton>(window), b => b.IsPrimary && IsShown(b));
+        Assert.DoesNotContain(All<StateButton>(window), b => b.IsPrimary && IsShown(b));   // the one main act is of the round trip
         FrameworkElement body = (FrameworkElement)((ScrollViewer)window.Content).Content;
-        body.Measure(new Size(456, double.PositiveInfinity));
-        Assert.InRange(body.DesiredSize.Width, 1, 456);
+        foreach (string step in StepNames)
+        {
+            Open(window, step);
+            body.Measure(new Size(456, double.PositiveInfinity));
+            Assert.InRange(body.DesiredSize.Width, 1, 456);
+        }
+
+        Assert.Single(All<StateButton>(window), b => b.IsPrimary && IsShown(b));
     });
 }

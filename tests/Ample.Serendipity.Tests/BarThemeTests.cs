@@ -6,7 +6,7 @@ using System.Windows.Media;
 namespace Ample.Serendipity.Tests;
 
 /// <summary>
-/// The transport bar and the menus in both themes (owner, 2026-12-08): App.xaml holds the AMPLE Dark colour of every bar and menu brush, StudioTheme.NeonBar
+/// The transport bar and the menus in each theme (owner, 2026-12-08): App.xaml holds the AMPLE Dark colour of every bar and menu brush, StudioTheme.NeonBar
 /// the AMPLE Neon one, and no template or bar element writes a colour of its own.
 /// </summary>
 public sealed partial class BarThemeTests
@@ -24,6 +24,12 @@ public sealed partial class BarThemeTests
                 Assert.True(keys.Count > 40, "the bar and menu brushes are found (" + keys.Count + ")");
                 foreach (string key in keys) Assert.True(StudioTheme.NeonBar.ContainsKey(key), key + " has no AMPLE Neon colour in StudioTheme.NeonBar");
                 foreach (string key in StudioTheme.NeonBar.Keys) Assert.True(keys.Contains(key), key + " of NeonBar is not a brush of App.xaml");
+
+                Assert.Equal(StudioTheme.NeonBar.Keys.Order(StringComparer.Ordinal), StudioTheme.MetalBar.Keys.Order(StringComparer.Ordinal));
+                ResourceDictionary studio = Copy(app, keys);
+                StudioTheme.BarColours(studio, StudioTheme.Metal);
+                foreach (string key in keys)
+                    Assert.Equal([.. StudioTheme.MetalBar[key].Select(v => Color.FromArgb((byte)(v >> 24), (byte)(v >> 16), (byte)(v >> 8), (byte)v))], Colours((Brush)studio[key]));
 
                 ResourceDictionary dark = Copy(app, keys), neon = Copy(app, keys);
                 StudioTheme.BarColours(dark, StudioTheme.Dark);
@@ -60,7 +66,7 @@ public sealed partial class BarThemeTests
             Window? win = null;
             try
             {
-                foreach (string theme in new[] { StudioTheme.Dark, StudioTheme.Neon })
+                foreach (string theme in new[] { StudioTheme.Dark, StudioTheme.Neon, StudioTheme.Metal })
                 {
                     foreach (string key in keys) app[key] = before[key];
                     StudioTheme.BarColours(app, theme);
@@ -79,7 +85,7 @@ public sealed partial class BarThemeTests
                     }
 
                     Assert.Equal(Colours((Brush)app["BarButtonOnBorder"]), Colours(face.BorderBrush));
-                    if (theme == StudioTheme.Neon) Assert.NotEqual(Color.FromRgb(0x00, 0x7A, 0xCC), Colours(face.BorderBrush)[0]);   // never the Dark accent
+                    if (theme != StudioTheme.Dark) Assert.NotEqual(Color.FromRgb(0x00, 0x7A, 0xCC), Colours(face.BorderBrush)[0]);   // never the Dark accent
                     win.Close();
                     win = null;
                 }

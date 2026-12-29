@@ -74,6 +74,7 @@ export class Scan {
   ticks = [];
   engine = null;
   reader = null;
+  reached = new Map();
   worked = 0;
   voices = 0;
   loopStart = -1;
@@ -392,7 +393,18 @@ export class Scan {
   }
 
   // Whether a channel, an instrument, the sum or a slot before it leads to a slot.
+  // Each slot is worked out once: a file can have more ways through its slots than anyone can walk (issue 3272).
   isReached(slot) {
+    let known = this.reached.get(slot);
+    if (known === undefined) {
+      known = this.leadsTo(slot);
+      this.reached.set(slot, known);
+    }
+
+    return known;
+  }
+
+  leadsTo(slot) {
     for (const plugin of this.score.module.plugins) {
       if (plugin.slot === slot && (plugin.routing & 1) !== 0) return true;
       if (plugin.output === slot && plugin.slot < slot && this.isReached(plugin.slot)) return true;

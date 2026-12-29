@@ -451,6 +451,7 @@ async function start() {
       setView('src', true);
       toast('This project opened with errors that stop the blocks from being read, so it starts in the code view. Fix them to use the Blocks view.');
     } else startLanes();
+    import('./package.js').then((m) => m.askStoppedImports()).catch(() => {});
     setTimeout(() => import('./storage.js').then((m) => m.storageHint()), 4000);
     setTimeout(() => import('./browser-view.js').then((m) => m.watchBrowserView()), 3000);   // the browser of the assistant shows here when it waits for a person (sign-in, a human check)
     api.get('/api/health').then((h) => { if ((h.pendingRegens || []).length || h.pendingRegens > 0) toast('A regeneration is waiting for your decision: select the block and look at its controls. The previous take is still the one in use.'); }).catch(() => {});

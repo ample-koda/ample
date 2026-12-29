@@ -165,7 +165,7 @@ public sealed class SourceControlWindowTests
     public void The_panel_is_a_tab_beside_the_solution_explorer_which_stays_in_front() => Check(rig =>
     {
         LayoutAnchorable[] left = Beside(rig.Window, "explorer");
-        Assert.Equal(["explorer", "source-control", "toolbox", "templates", "outline"], left.Select(p => p.ContentId));
+        Assert.Equal(["explorer", "source-control", "sounds", "toolbox", "templates", "outline"], left.Select(p => p.ContentId));
         Assert.True(left[0].IsSelected);
         Assert.Equal(["properties"], Beside(rig.Window, "properties").Select(p => p.ContentId));
         rig.Window.ShowSourceControlPanel();
@@ -193,7 +193,8 @@ public sealed class SourceControlWindowTests
             TurnOn(rig);
 
             WpfThread.PumpUntil(() => !window.SourceControlView.OnStartPage, 0);
-            Assert.Equal(ids.Except(["source-control-on"]).Order(StringComparer.Ordinal), Palette(window));
+            // no older state is shown: there is no preview to leave, and the palette leaves out what cannot run
+            Assert.Equal(ids.Except(["source-control-on", "exit-preview"]).Order(StringComparer.Ordinal), Palette(window));
             Assert.True(window.Run("branches"));
             Assert.True(window.Run("compare"));
             Assert.Equal(["Branches", "Compare"], HistoryTabs(window).Order(StringComparer.Ordinal));

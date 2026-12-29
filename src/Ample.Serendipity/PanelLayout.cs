@@ -18,6 +18,7 @@ public sealed class PanelLayout
         new("templates", "Templates", "explorer"),   // 2026-11-27, the web's Templates tab (agent OS)
         new("outline", "Outline", "explorer"),   // 2026-11-27, the web's Structure tab: branches, tags, blocks (agent OS)
         new("source-control", "Source Control", "explorer", Directly: true),   // 2026-12-22, on the left as in Visual Studio (SideTabs.cs)
+        new("sounds", "Sounds", "source-control", Directly: true),   // 2026-12-27, the sounds of the project and the packs
     ];
 
     /// <summary>
@@ -31,6 +32,7 @@ public sealed class PanelLayout
         new("pad-mapping", "Pad Mapping", "errors"),
         new("midi-mappings", "MIDI Mappings", "errors"),
         new("midi-monitor", "MIDI Monitor", "errors"),
+        new("patterns", "Patterns", "mixer", Directly: true),   // 2026-12-28, the strum of a guitar (StrumPanel.cs)
     ];
 
     /// <summary>
@@ -63,6 +65,15 @@ public sealed class PanelLayout
     /// <summary>Gets or sets the layout of the panels in the Nectar layout, or null for its default one. Each layout keeps its own, so trying the other changes nothing here.</summary>
     public string? NectarDockXml { get; set; }
 
+    /// <summary>Gets or sets the layout of the panels in AMPLE Metal, or null for its default one.</summary>
+    public string? MetalDockXml { get; set; }
+
+    /// <summary>Gets or sets whether <see cref="MetalDockXml"/> had its Assistant put under the song, its default place since 2026-12-27.</summary>
+    public bool AssistantBelow { get; set; }
+
+    /// <summary>The name of the panel layout of AMPLE Metal, for <see cref="DockOf"/> and <see cref="KeepDock"/>.</summary>
+    public const string OfMetal = "metal";
+
     /// <summary>Gets or sets the parts of the lanes view of a song.</summary>
     public LanesLayout Lanes { get; set; } = new();
 
@@ -72,19 +83,29 @@ public sealed class PanelLayout
     /// <summary>Gives the panel layout that is kept for a layout.</summary>
     /// <param name="layout">The value of the behaviour <c>layout</c>.</param>
     /// <returns>The XML, or null for the default.</returns>
-    public string? DockOf(string layout) => layout == Workflow.Nectar ? NectarDockXml : DockXml;
+    public string? DockOf(string layout) => layout == OfMetal ? MetalDockXml : layout == Workflow.Nectar ? NectarDockXml : DockXml;
 
     /// <summary>Keeps the panel layout of a layout.</summary>
     /// <param name="layout">The value of the behaviour <c>layout</c>.</param>
     /// <param name="xml">The XML, or null for the default.</param>
     public void KeepDock(string layout, string? xml)
     {
-        if (layout == Workflow.Nectar) NectarDockXml = xml;
+        if (layout == OfMetal) MetalDockXml = xml;
+        else if (layout == Workflow.Nectar) NectarDockXml = xml;
         else DockXml = xml;
     }
 
     /// <summary>Gets or sets the height of the lower lane of the piano rolls (the user drags its top edge), or null for the default.</summary>
     public double? RollLaneHeight { get; set; }
+
+    /// <summary>Gets or sets the height of a line of the Playlist, or null for the first one.</summary>
+    public double? PlaylistLineHeight { get; set; }
+
+    /// <summary>Gets or sets the height of a row of the channel rack, or null for the first one.</summary>
+    public double? RackRowHeight { get; set; }
+
+    /// <summary>Gets or sets how many bars the drawings in the channel rack have, or null for the first number.</summary>
+    public int? RackBars { get; set; }
 
     /// <summary>Gets or sets the left edge of the window when it is not maximized, or null for the default place.</summary>
     public double? WindowLeft { get; set; }
@@ -106,7 +127,7 @@ public sealed class PanelLayout
     public void ResetPanels(string layout = Workflow.Ample)
     {
         KeepDock(layout, null);
-        if (layout == Workflow.Nectar) Lanes = new LanesLayout();
+        if (layout is Workflow.Nectar or OfMetal) Lanes = new LanesLayout();
     }
 
     /// <summary>
@@ -141,9 +162,13 @@ public sealed class PanelLayout
     public void Normalize(double screenLeft, double screenTop, double screenWidth, double screenHeight)
     {
         if (RollLaneHeight is { } lane && (double.IsNaN(lane) || lane < 80 || lane > 2000)) RollLaneHeight = null;
+        if (PlaylistLineHeight is { } line && (double.IsNaN(line) || line < 16 || line > PlaylistView.MostLine)) PlaylistLineHeight = null;
+        if (RackRowHeight is { } row && (double.IsNaN(row) || row < 16 || row > SongRackView.MostRow)) RackRowHeight = null;
+        if (RackBars is < 1 or > SongRackView.MostBars) RackBars = null;
         if (DockXml is { Length: > MaxDockXml }) DockXml = null;
         if (string.IsNullOrWhiteSpace(DockXml)) DockXml = null;
         if (NectarDockXml is { Length: > MaxDockXml } || string.IsNullOrWhiteSpace(NectarDockXml)) NectarDockXml = null;
+        if (MetalDockXml is { Length: > MaxDockXml } || string.IsNullOrWhiteSpace(MetalDockXml)) MetalDockXml = null;
         Lanes ??= new LanesLayout();
         Lanes.Normalize();
         if (WindowLeft is not { } left || WindowTop is not { } top || WindowWidth is not { } width || WindowHeight is not { } height

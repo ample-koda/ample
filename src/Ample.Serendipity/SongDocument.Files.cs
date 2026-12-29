@@ -19,9 +19,6 @@ public sealed partial class SongDocument
     /// <param name="After">The text after it.</param>
     private sealed record FileStep(string Path, string Before, string After);
 
-    private readonly Dictionary<string, string> writing = new(StringComparer.OrdinalIgnoreCase);   // the text of a file whose write is on its way: the next change is made on it
-    private Task writes = Task.CompletedTask;
-
     /// <summary>Gets or sets what gives the text of a file that is open in a tab of the window (by its full path), or null when it is not open.</summary>
     internal static Func<string, string?>? OpenText { get; set; }
 
@@ -54,7 +51,7 @@ public sealed partial class SongDocument
 
         if (made.Text == text) return true;
         if (file is null) return WriteKeptSequence(block, text, made.Text!, done);
-        if (!PutFile(file, made.Text!, done)) return false;
+        if (!PutFile(file, text, made.Text!, done)) return false;
         undo.Push(new UndoStep(null, new FileStep(file, text, made.Text!)));
         redo.Clear();
         typing = false;
@@ -76,13 +73,13 @@ public sealed partial class SongDocument
             return false;
         }
 
-        if (!PutFile(step.Path, next, back ? "Undone." : "Redone.")) return false;
+        if (!PutFile(step.Path, now, next, back ? "Undone." : "Redone.")) return false;
         Say($"{(back ? "Took back" : "Made again")} the change of {step.Path}.");
         FileOfSongChanged?.Invoke();
         return true;
     }
 
-    private bool PutFile(string relative, string text, string done)
+    private bool PutFile(string relative, string before, string text, string done)
     {
         (string? full, string? error) = PlaylistEditors.ResolveFile(new Ample.Audio.IO.PhysicalFileSystem(), session.ProjectRoot, relative);
         if (full is null)
@@ -97,29 +94,19 @@ public sealed partial class SongDocument
             return true;
         }
 
-        writing[full] = text;
-        writes = WriteAfterAsync(writes, full, relative, text);
+        // fire-and-forget-ok: SayWrittenAsync says what went wrong; the change stays in the session until it is on the disk
+        _ = SayWrittenAsync(session.Sequences.PutAsync(full, before, text));
         return true;
     }
 
-    private async Task WriteAfterAsync(Task before, string full, string relative, string text)
+    private async Task SayWrittenAsync(Task<string?> write)
     {
-        await before;   // never throws: what went wrong was said there
-        try
-        {
-            await session.SaveFileAsync(full, text);
-        }
-        catch (Exception ex) when (ex is System.IO.IOException or UnauthorizedAccessException or InvalidOperationException or Ample.Core.Abstractions.AmpleException)
-        {
-            Say($"{relative} was not written: {ex.Message}");
-        }
-        finally
-        {
-            if (writing.TryGetValue(full, out string? last) && last == text) writing.Remove(full);   // a later change is still on its way
-        }
+        if (await write is not { } problem) return;
+        Say(problem);
+        FileOfSongChanged?.Invoke();   // the rack and the Playlist show what the file says now
     }
 
-    /// <summary>The writes that are on their way (a build and a test wait for them).</summary>
+    /// <summary>The changes of files that are on their way (a test waits for them; a build asks the session).</summary>
     /// <returns>When they are done.</returns>
-    internal Task FilesWritten() => writes;
+    internal Task FilesWritten() => session.Sequences.SettleAsync();
 }

@@ -65,10 +65,21 @@ public partial class MainWindow : Window
     private string? shotSong;
     private bool shotQueued;
 
+    /// <summary>Initializes a new instance of the <see cref="MainWindow"/> class.</summary>
     public MainWindow()
+        : this(null)
     {
+    }
+
+    /// <summary>Initializes a new instance of the <see cref="MainWindow"/> class behind the window of the start.</summary>
+    /// <param name="stage">The start, or null for none.</param>
+    internal MainWindow(Startup.StartStage? stage)
+    {
+        this.stage = stage;
         StartupTrace.Mark("MainWindow fields made (settings read)");
         using (StartupTrace.Phase("InitializeComponent (the XAML of the window)")) InitializeComponent();
+        stage?.Done(Startup.StartStep.Window);
+        DressBar();   // AMPLE Metal only (MainWindow.Studio.cs)
         AttachWorkflow();   // before the first view asks what it does (MainWindow.Workflow.cs)
         Serendipity.Tracker.TrackerEditorSettings.Use(settings.Tracker);
         Serendipity.Tracker.TrackerExportWindow.Encoder = format => settings.Export.For(format);
@@ -77,12 +88,18 @@ public partial class MainWindow : Window
         BrandMark.Fill(ProjectChipText, 13);   // until a project opens
         AddExtraMenuItems();
         AddPluginMenuItem();
+        AddImportMenuItem(ImportProjectItem);
+        if (ImportProjectItem.Parent is ItemsControl files && files.Items[files.Items.IndexOf(ImportProjectItem) + 1] is MenuItem added && Hint.GetText(added) is null)
+        {
+            Hint.SetText(added, "Make a song from the project file of another program");
+        }
+
         playTimer = new PlayClock(frameLoop, Environment.GetEnvironmentVariable("AMPLE_STUDIO_UI_LEGACY") == "1" ? ShowPosition : null);   // the old timer only to measure the difference
         using IDisposable? ctorRest = StartupTrace.Phase("constructor after InitializeComponent");
 #if DEBUG
         AddSlowDownMenu();
 #endif
-        AddEditorMenuItems();   // agent FI: templates, beats, samples and the editors of the chosen block (MainWindow.Editors.cs)
+        EditFocus.Watch();
         // the docking panels' own colours, by the keys of their theme
         using (StartupTrace.Phase("retint the dock theme")) StudioTheme.RetintKeys(Dock, typeof(AvalonDock.Themes.VS2013.Themes.ResourceKeys));
         // a panel or file that floats gets a window of its own with the theme loaded again: the same colours for it (Z12)
@@ -111,11 +128,12 @@ public partial class MainWindow : Window
         if (!PictureRun)
         {
             LiveToggle.IsChecked = settings.Playback.LiveRebuild;
-            LoopToggle.IsChecked = settings.Playback.LoopSong;
+            LoopToggle.IsChecked = loopSetting = settings.Playback.LoopSong;
         }
 
         BlockGraphView.LightsOn = settings.Appearance.PlayLights;   // the Lights button of the zoom bar and the setting are one
         BlockGraphView.LightsSwitched += SetPlayLights;
+        BlockGraphView.WavesSwitched += SetBlockWaveforms;
         BlockGraphView.ZoomLimits = settings.Appearance.BoardZoomLimits();   // how far the boards zoom out and in
         BlockGraphView.MiniMapOn = settings.Appearance.BoardMiniMap;
         BlockGraphView.MiniMapSwitched += on =>
@@ -126,6 +144,7 @@ public partial class MainWindow : Window
         };
 
         Ample.Audio.Engine.ScratchPool.BudgetBytes = settings.Playback.BackgroundBuildMemoryMb * 1024L * 1024;   // the pool of scratch arrays of the engine
+        Ample.Engine.Engine.BuildParallelism.ConfigureMemoryShare(Ample.Engine.Engine.BuildParallelism.StudioMemoryShare);
         Playback.FuseBranch.BackgroundMs = PlaybackSettings.RingMs(settings.Playback.StartBufferMs);   // the start buffer of Pulse: how far ahead a heavy branch renders
         Playback.PulseProject.BackgroundParallelism = settings.Playback.EffectiveBackgroundThreads();   // the setting; changed in Settings it applies at the next start
         WireMemoryRelief();
@@ -133,6 +152,7 @@ public partial class MainWindow : Window
         frameLoop.OnFrame(ShowPlayBar);
         frameLoop.OnData(ShowPosition);
         soloTimer.Tick += (_, _) => SoloTick();
+        soloFrames.OnFrame(SoloFrame);
         liveTimer.Tick += async (_, _) =>
         {
             liveTimer.Stop();
@@ -143,6 +163,7 @@ public partial class MainWindow : Window
         };
         WireTypingKeys();   // before the shortcuts: a letter that plays a note is no shortcut (MainWindow.TypingKeys.cs)
         PreviewKeyDown += GlobalKeys;
+        PreviewMouseDown += (_, e) => SideButton(e);
         if (RenderTrace.On)
         {
             RenderTrace.WatchDispatcher(Dispatcher);
@@ -166,11 +187,30 @@ public partial class MainWindow : Window
         // a sequence file that the rack of a song changes while it is open in a tab: the tab has the change too, with an Undo of its own
         TextFileDocument? Tab(string full) => OpenDocuments().OfType<TextFileDocument>().FirstOrDefault(d => string.Equals(Path.GetFullPath(d.Path), full, StringComparison.OrdinalIgnoreCase));
         SongDocument.OpenText = full => Tab(full)?.Text;
-        SongDocument.ReplaceOpenText = (full, text, done) => Tab(full)?.RestoreText(text, done);
+        SongDocument.ReplaceOpenText = (full, text, done) =>
+        {
+            Tab(full)?.RestoreText(text, done);
+            (Tab(full) as TextFileDocument)?.SaveSequenceNow();   // the song plays it: not only after the short pause of typing
+        };
         TimelineView.OwnKeys = () => settings.Shortcuts.Keys;   // the arrangement runs its clip keys (split, copy, move, timing) from the key map too
         if (settings.Layout.RollLaneHeight is { } savedLane) PianoRollView.LaneHeightDefault = savedLane;
         PianoRollView.LaneHeightChanged += height => { settings.Layout.RollLaneHeight = height; if (!PictureRun) _ = settings.Save(StudioSettings.DefaultPath); };
+        PlaylistView.LineHeightChoice = settings.Layout.PlaylistLineHeight;
+        PlaylistView.LineHeightChosen += height => { settings.Layout.PlaylistLineHeight = height; if (!PictureRun) _ = settings.Save(StudioSettings.DefaultPath); };
+        SongRackView.RowHeightChoice = settings.Layout.RackRowHeight;
+        SongRackView.BarsChoice = settings.Layout.RackBars;
+        SongRackView.ZoomChosen += () =>
+        {
+            (settings.Layout.RackRowHeight, settings.Layout.RackBars) = (SongRackView.RowHeightChoice, SongRackView.BarsChoice);
+            if (!PictureRun) _ = settings.Save(StudioSettings.DefaultPath);
+        };
         PianoRollView.SnapDefault = settings.Roll.Snap;
+        PianoRollView.ToolDefault = RollGesture.ToolOf(settings.Roll.Tool);
+        PianoRollView.RowHeightDefault = settings.Roll.RowHeight is { } savedRow ? RollGesture.ClampRow(savedRow) : RollGesture.FirstRow;
+        PianoRollView.LanesOpenDefault = settings.Roll.LanesOpen ?? false;
+        PianoRollView.ToolChosen += chosen => { settings.Roll.Tool = RollGesture.Info(chosen).Id; if (!PictureRun) _ = settings.Save(StudioSettings.DefaultPath); };
+        PianoRollView.RowHeightChosen += height => { settings.Roll.RowHeight = height; PianoRollView.RowHeightDefault = height; if (!PictureRun) _ = settings.Save(StudioSettings.DefaultPath); };
+        PianoRollView.LanesChosen += open => { settings.Roll.LanesOpen = open; if (!PictureRun) _ = settings.Save(StudioSettings.DefaultPath); };
         PianoRollView.OwnKeys = () => settings.Shortcuts.Keys;   // the piano rolls run their own keys (copy, paste, quantize)   // the right-click menu of the editor shows the person's own keys
         ShowMenuKeys();
         Loaded += async (_, _) =>
@@ -178,15 +218,12 @@ public partial class MainWindow : Window
             // for the performance goal: how long after the process started the window is up (written only for a picture run)
             Trace($"window loaded {(DateTime.Now - System.Diagnostics.Process.GetCurrentProcess().StartTime).TotalMilliseconds:0} ms after the process started");
             StartupTrace.Mark("Loaded");
-            AskFirstStart();   // before the first project: its first song is that of the workflow (MainWindow.Workflow.cs)
-            await OpenProjectAsync(shotProject ?? StartFile?.Project ?? StartProject(), atStart: shotProject is null);   // the last project and its tabs (H4)
-            if (StartFile is { } named) await OpenStartFileAsync(named);
-            if (ActiveSong is not { IsChecking: true }) WarmUpAfter(TimeSpan.Zero);   // with a song, its first check starts the warm-up (SongChecked)
-            // where the settings folder of the earlier Studio stands (taken over, kept, or not possible now): said once, never in a picture run
-            if (!PictureRun && StudioFolder.Notice is { } folderNotice) Say(folderNotice, StudioFolder.Result == FolderMigration.Failed ? ToastKind.Error : ToastKind.Info);
+            await StartAsync();   // the first project (MainWindow.Start.cs)
         };
         Closing += WindowClosing;
         Loaded += (_, _) => StartWaitingNotes();
+        if (stage is { IsOver: false }) stage.Finished += SayAtStart;
+        else Loaded += (_, _) => SayAtStart();
         Closed += (_, _) =>
         {
             waitTimer?.Stop();
@@ -213,8 +250,11 @@ public partial class MainWindow : Window
             session?.Dispose();
         };
         Explorer.OpenRequested += path => _ = OpenFileAsync(path);
+        Explorer.GroupColoursOf = path => (ActiveSong ?? lastSong) is { } shown && string.Equals(shown.Path, path, StringComparison.OrdinalIgnoreCase) ? shown.GroupColours : null;
         Explorer.OutlineReader = path => session?.Spec is { } spec ? SongOutline.Read(File.ReadAllText(path), spec) : [];
         Explorer.BlockRequested += (path, block) => _ = GoToBlockAsync(path, block);
+        Explorer.BlockActionRequested += (path, block, action) => _ = OnBlockAsync(path, block, action);
+        OutlineView.BlockActionRequested += (path, block, action) => _ = OnBlockAsync(path, block, action);
         Explorer.PreviewRequested += path => { if (AuditionSound(path)) return; if (settings.Documents.PreviewTab) _ = OpenFileAsync(path, preview: true); };
         Explorer.NewSongRequested += folder => _ = NewSongAsync(folder);
         WireProject();   // the file actions of the Project panel (MainWindow.Project.cs)
@@ -229,6 +269,9 @@ public partial class MainWindow : Window
             else Status.Text = "Open a song to add a block to it.";
         };
         ErrorList.GoToRequested += (line, col) => ActiveDocument?.GoToLine(line, col);
+        ErrorList.HelpRequested += () => HelpForProblemClick(ErrorList, new RoutedEventArgs());
+        Toolbox.LayerOf = type => ActiveSong?.LayerFor(type);
+        Toolbox.LayerRequested += type => { if (ActiveSong is { ChosenBlock: { } block } song) song.AddLayer(block, type); };
         BuildLogView.Log = buildLog;
         SongLogView.LineRequested += line => (songLogSong ?? ActiveSong)?.GoToLine(line, 1);
         WireSongLog();   // the session switches and the CLI output of the song log (Z10)
@@ -240,6 +283,7 @@ public partial class MainWindow : Window
         LoadMeter.Attach(StudioAudioOutput.Shared.Load);
         WireTransport();   // the mode at the start, pattern or song, the tempo, the metronome (MainWindow.Transport.cs)
         Hints.Watch(this);
+        LoadMeter.HintChanged += Hints.Again;
         Lcd.HintElsewhere = () => !BarRow.Folded.Contains(Hints);
         ShowLabels(settings.Appearance.ShowLabels);
         MenuMirror.RouteAccessKeys(MainMenu, MenuMore, () => FindPanel<MenuFold>(MainMenu)?.Folded ?? []);   // Alt+H while Help is in »
@@ -263,9 +307,19 @@ public partial class MainWindow : Window
         buildLogTimer.Tick += (_, _) => PullBuildLog();
         AssistantView.CurrentFile = () => session is { } open && ActiveDocument is { } doc ? open.RelativePath(doc.Path) : string.Empty;
         AssistantView.StatusChanged += text => { if (text.Length > 0) Status.Text = text; };
+        WireAssistantEditors();
         AssistantView.Accepted += AssistantAccepted;
         AssistantView.Reverted += LiveReverted;
         AssistantView.RiskRequested += ChooseRisk;
+        AssistantView.WhoRequested += ChooseAssistant;
+        AssistantView.ListWidth = settings.Assistant.ListWidth;
+        AssistantView.ListSized += width =>
+        {
+            settings.Assistant.ListWidth = width;
+            if (!PictureRun) _ = settings.Save(StudioSettings.DefaultPath);
+        };
+        KodaHelper.OpenInAssistant += OpenKodaConversation;
+        AssistantView.SettingsRequested += () => OpenSettings(string.Empty, "Assistant");
         KodaHelper.Applied += AssistantAccepted;
         KodaHelper.DraftShown += ShowKodaDraft;   // R3: ghosts on the board and the bar of the source
         KodaHelper.Reverted += LiveReverted;
@@ -280,11 +334,18 @@ public partial class MainWindow : Window
         KodaLines.Head = () => KodaHelper.HeadIn(KodaLines);
         KodaHelper.LookAt += KodaLookAt;
         KodaHelper.Aimed += KodaAimed;
+        KodaHelper.LetGo += KodaLetGo;   // the cross on a chip of the bubble
+        KodaHelper.BubbleSized += (width, height) =>
+        {
+            settings.Assistant.KodaBubbleWidth = width;
+            settings.Assistant.KodaBubbleHeight = height;
+            if (!PictureRun) _ = settings.Save(StudioSettings.DefaultPath);
+        };
+        KodaInMenus();
         WireMidiDrop();
         KodaHelper.Aiming += KodaAiming;   // Ctrl and drag from Koda (or a quick tap, then drag) points Koda at a block or a line
         KodaHelper.WorkLine += KodaGlance;
         KodaHelper.AssistantBusy = () => AssistantView.Busy;
-        KodaHelper.HideRequested += () => SetKoda(false);
         KodaHelper.MuteChanged += on => { settings.Assistant.KodaMuted = on; if (!PictureRun) _ = settings.Save(StudioSettings.DefaultPath); };   // R3
         KodaHelper.EdgeChanged += on => { settings.Assistant.KodaAtEdge = on; if (!PictureRun) _ = settings.Save(StudioSettings.DefaultPath); };
         KodaHelper.Moved += (_, _) => OfferTip("koda-moved");   // Q3: the tip that Koda can also aim
@@ -301,6 +362,7 @@ public partial class MainWindow : Window
         RestoreMidiIn();   // K2: the channel menu, and MIDI in back on when it was on
         AssistantSettingsLists.Known = settings.Assistant.KnownModels;
         ErrorList.DetailsRequested += d => (ActiveDocument as SongDocument)?.ShowProblemTip(d);
+        stage?.Done(Startup.StartStep.AudioAndLayout);
     }
 
     /// <summary>Gets the song of the selected tab, or null when no song is active.</summary>
@@ -313,6 +375,8 @@ public partial class MainWindow : Window
         shotProject = project;
         shotBlock = block;
     }
+
+    private int shotWaits;
 
     /// <summary>Draws the settings window (with default settings) into its own PNG, for a picture of it.</summary>
     private void ShotSettingsWindow(string path, string search)
@@ -443,6 +507,19 @@ public partial class MainWindow : Window
 
     private void TakeShot()
     {
+        if (shotWaits < 100 && ActiveSong?.NoteArtsBusy == true)
+        {
+            shotWaits++;   // the small drawings of the notes are still being made
+            DispatcherTimer again = new() { Interval = TimeSpan.FromMilliseconds(200) };
+            again.Tick += (_, _) =>
+            {
+                again.Stop();
+                TakeShot();
+            };
+            again.Start();
+            return;
+        }
+
         if (shotPath is null) return;
         Trace("shot");
         if (Environment.GetEnvironmentVariable("AMPLE_STUDIO_SHOT_MELODY")?.Split(':') is [var melodyBlock, var melodyLine] && ActiveSong is { } melodySong)
@@ -926,11 +1003,15 @@ public partial class MainWindow : Window
         Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyMusic), "AMPLE native", "first-song");
 
     /// <summary>Opens a project folder (made when it is not a project yet): the explorer shows it and its first song opens.</summary>
-    internal async Task OpenProjectAsync(string folder, bool atStart = false)
+    /// <param name="folder">The folder.</param>
+    /// <param name="atStart">Whether it is the first project, whose tabs come back.</param>
+    /// <param name="load">Hears the steps, and why it did not open; null: that is said in this window.</param>
+    /// <returns>A task.</returns>
+    internal async Task OpenProjectAsync(string folder, bool atStart = false, ProjectLoad? load = null)
     {
         long mine = projectOpens.Next();
         fileOpens.Next();
-        if (!await SettleEditsAsync([.. OpenDocuments()]) || !projectOpens.Owns(mine)) return;
+        if (!await SettleEditsAsync([.. OpenDocuments()]) || !await SettleFilesAsync() || !projectOpens.Owns(mine)) return;
         if (!takes.CanStore && !SettleLastTake()) return;   // with a project that can be written the take goes to its Takes (UseProject)
         if (!AskAboutUnsaved(out bool save)) return;
         if (save && !await SaveAllAsync()) return;
@@ -939,11 +1020,26 @@ public partial class MainWindow : Window
         {
             Trace("open " + folder);
             Status.Text = "Opening " + folder + "…";
+            // the window of the question needs its owner on the screen; without an answer the open below says what is wrong and what to do
+            if (!PictureRun && IsVisible && Ample.Storage.Takes.StorageFolders.HasOwnToAccept(folder)
+                && !AskOwnFolders(folder)) Trace("the links of the project were not accepted");
             StudioSession next;
             using CancellationTokenSource cancelOpen = new();
             using (StartupTrace.Phase("project open (StudioSession.OpenAsync, await)"))
             using (BeginBusy("Opening the project…", cancelOpen.Cancel))
+            {
+                load?.CancelWith(cancelOpen.Cancel);
                 next = await StudioSession.OpenAsync(folder, StudioSession.FindAmpleRoot(), cancelOpen.Token, StudioBehaviour.Of("song.template"));
+                load?.CancelWith(null);
+            }
+
+            if (load is not null && cancelOpen.IsCancellationRequested)
+            {
+                next.Dispose();   // the folder was read before Cancel was heard: nothing of it is shown
+                throw new OperationCanceledException(cancelOpen.Token);
+            }
+
+            load?.Reach(Startup.LoadStep.Panels);
             using IDisposable? afterOpen = StartupTrace.Phase("project shown (explorer, watchers, assistant, toolbox)");
             if (!projectOpens.Owns(mine)) { next.Dispose(); return; }
             StopDebugging();   // a Debug build of the old project ends (MainWindow.Debug.cs)
@@ -992,10 +1088,12 @@ public partial class MainWindow : Window
             Explorer.Show(next.ProjectRoot);
             WatchSamples(next);   // H9: a replaced sample makes only its readers out of date
             UseMidiLearn(next.ProjectRoot);   // K3: the controllers of this project
+            soundSets?.Close();   // a set belongs to the project it was chosen in
             UseAssistant(next.ProjectRoot);
             EditorButtons.ApplyApp(Ample.Engine.Modules.ModuleService.ProjectLookAt(next.ProjectRoot));   // the project is the workspace: its look
             AskStorageFolders(next);   // SA-05: folders outside the project need a yes first (MainWindow.Approvals.cs)
             AskPluginApprovals(next);   // finding 81: programs a project names need a yes (MainWindow.Approvals.cs)
+            AskStoppedImports(next);   // MainWindow.TxExchange.cs
             ProjectChipText.Text = Path.GetFileName(next.ProjectRoot.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar));   // the project in the title bar, as in Visual Studio
             FillToolbox();
             ShowActive();
@@ -1006,7 +1104,8 @@ public partial class MainWindow : Window
             afterOpen?.Dispose();
             if (shotPath is not null) shotSong = next.FirstSong;
             using IDisposable? tabsPhase = StartupTrace.Phase("tabs restore / first song open (await)");
-            IStudioDocument? first = atStart && StartTabs(next.ProjectRoot) is { } tabs ? await RestoreTabsAsync(next, tabs) : null;
+            IStudioDocument? first = atStart && StartTabs(next.ProjectRoot) is { } tabs ? await RestoreTabsAsync(next, tabs, load) : null;
+            if (first is null) load?.Reach(Startup.LoadStep.Tabs, 1, 1);
             first ??= ReferenceEquals(next, session) ? await OpenFileAsync(next.FirstSong) : null;
             if (Environment.GetEnvironmentVariable("AMPLE_STUDIO_SHOT_REDUX") is { Length: > 0 } reduxShot)   // a picture of the Redux tab (history: with a change and its preview)
             {
@@ -1025,12 +1124,19 @@ public partial class MainWindow : Window
         }
         catch (OperationCanceledException)
         {
+            if (load is not null) load.Cancelled = true;
             Status.Text = "Opening the project was cancelled.";   // the person pressed Cancel on the busy screen: what was open stays open
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or AmpleException or DirectoryNotFoundException)
         {
             if (!projectOpens.Owns(mine)) return;
             Trace("open failed " + ex.Message);
+            if (load is not null)
+            {
+                load.Failure = ex.Message;   // the window of the start says it, and offers another project
+                return;
+            }
+
             if (shotPath is not null) { Close(); return; }
             Say("Could not open the project: " + ex.Message, ToastKind.Error);
         }
@@ -1040,6 +1146,19 @@ public partial class MainWindow : Window
     private async Task GoToBlockAsync(string path, string block)
     {
         if (await OpenFileAsync(path) is SongDocument song) song.GoToBlockSource(block);
+    }
+
+    // an action of the menu of a block in the Project panel: the song opens first
+    private async Task OnBlockAsync(string path, string block, string action)
+    {
+        if (await OpenFileAsync(path) is not SongDocument song) return;
+        if (action == "open") song.OpenBlock(block);
+        else if (action == "rack") song.ShowBlockInRack(block);
+        else if (action == "play") song.PlayAlone(block);
+        else if (song.ShowItems(block, null).FirstOrDefault(i => i.Header == action).Run is { } show) show();
+        else if (song.IsReadOnly) return;
+        else if (action == "duplicate") song.DuplicateBlock(block);
+        else if (action == "delete") song.RemoveBlock(block);
     }
 
     /// <summary>Opens a file of the project as a document tab, or shows its tab when it is open already. Returns the document, or null.</summary>
@@ -1059,6 +1178,13 @@ public partial class MainWindow : Window
         }
 
         if (ShowOpen(full) is { } open) return preview ? open : KeepPreview(open);
+        if (MigrationWindow.IsForeignProject(full))
+        {
+            bool taken = false;
+            TakeProject([full], ref taken);
+            if (taken) return null;
+        }
+
         if (OpenSoundPreview(full)) return null;   // a sound file opens in its preview window (J4)
         if (SoundFontDocument.Is(full)) return await OpenSoundFontAsync(session, full);   // V5: a SoundFont opens in its read-only viewer
         if (TxPackageDocument.Is(full)) return await OpenTxPackageAsync(session, full);   // V4: an .ampletx package opens in its read-only viewer
@@ -1077,6 +1203,8 @@ public partial class MainWindow : Window
         try
         {
             using CancellationTokenSource cancelRead = new();
+            // a change of this file from a song is on the disk first, or a draft that the tab offers
+            if ((await current.LeaveFilesAsync(full)).Said is { } kept) Say(kept, ToastKind.Error);
             using (BeginBusy("Opening " + Path.GetFileName(full) + "…", cancelRead.Cancel)) text = await File.ReadAllTextAsync(full, cancelRead.Token);
         }
         catch (OperationCanceledException)
@@ -1167,6 +1295,7 @@ public partial class MainWindow : Window
 
         string changed = draft.BaseHash == ReduxPatch.Hash(fileText) ? string.Empty : " The file changed after the draft was made (saved or changed elsewhere): compare before you restore.";
         string when = draft.At.ToLocalTime().ToString("g", System.Globalization.CultureInfo.CurrentCulture);
+        stage?.Finish();   // the question belongs to this window
         int answer = ChoiceDialog.Ask(
             this,
             "Recovery draft",
@@ -1190,20 +1319,27 @@ public partial class MainWindow : Window
     {
         _ = ShowBuiltOnOpenAsync(doc);   // H8: the cards say what is in the cache before anything is built
         WireTips(doc);   // Q3
+        WirePlaces(doc);
         doc.ViewShown += _ => { if (ReferenceEquals(doc, ActiveDocument)) SyncViewButtons(); else SyncFloatingHeaders(); };   // the lit view button of the bar
         doc.Checked += found => SongChecked(doc, found);
         doc.Checked += _ => { if (ReferenceEquals(doc, ActiveDocument)) ShowLcdSong(doc); };   // the 120 BPM of an unparsed song gives way to its own
+        doc.Checked += _ => { if (ReferenceEquals(doc, ActiveDocument)) Explorer.FollowColours(doc.Path); };
         doc.Checked += _ => RefreshControlsWindows(doc);   // B12: a controls window follows its block, and closes when the block is gone
         doc.Closed += () => CloseControlsWindows(doc);
         doc.ControlsWindowRequested += block => OpenControlsWindow(doc, block);
         doc.PortListenRequested += (block, port, main) => _ = ListenToPortAsync(doc, block, port, main);   // J3
         WireListen(doc);   // J1
+        doc.BlockHelpRequested += type => { if (HelpAnchors.ForBlock(type) is { } anchor) OpenHelp(anchor); };
         doc.TypeDropped += (key, at) => DropOnSong(doc, key, at);
+        doc.AddMenu = at => doc.IsReadOnly ? null : AddBlockMenu(doc, at);
         doc.PropertiesRequested += _ => ShowPropertiesOfChosen();   // a block without a window of its own was opened
+        doc.ChosenAgain += () => { if (ReferenceEquals(doc, ActiveDocument)) soundSets?.Close(); };   // a set ends at any click on a block of the song (plan/sound-sets, rule 1)
         doc.SelectionChanged += block =>
         {
             if (ReferenceEquals(doc, ActiveDocument)) ShowPatternSwitch();
+            if (ReferenceEquals(doc, ActiveDocument)) FollowStrum(doc);
             if (ReferenceEquals(doc, ActiveDocument)) ShowProperties();
+            if (ReferenceEquals(doc, ActiveDocument) && block is not null) Explorer.FollowSong(doc.Path, block);
             if (ReferenceEquals(doc, ActiveDocument)) RefreshLiveSounds();   // the keys play the chosen block
             if (ReferenceEquals(doc, playingSong)) _ = ShowStripForAsync(block);
         };
@@ -1219,12 +1355,17 @@ public partial class MainWindow : Window
             if (!onFuse && !ReferenceEquals(doc, playingSong)) return;
             SeekTo(SongPlaces.SecondsAt(soundingProject, bar));   // Build, Fuse and Pulse alike
         };
+        doc.PauseRequested += () =>
+        {
+            if (PatternLoops || ActNow() == TransportAct.Pause) PlayPauseClick(this, new RoutedEventArgs());   // never starts anything
+        };
         doc.LoopChanged += range => LoopRangeChanged(doc, range);
         WireLlamas(doc);
         doc.OpenFileAt += target => _ = OpenFileAtAsync(target);
         doc.AskKodaRequested += AskKodaNow;
         doc.OpenRequested += path => _ = OpenFileAsync(path);
         doc.BlockPlayRequested += (block, part) => _ = PlayBlockAsync(doc, block, part);
+        doc.RecordRequested += (track, bar) => RecordOnTrack(doc, track, bar);
         doc.BlockRenamed += KitRenamed;
         doc.BlockRenamed += (from, to) => takes.Renamed(doc, from, to);   // a block that came along with a take is still that block
         doc.BlockFailureRequested += block =>
@@ -1239,6 +1380,7 @@ public partial class MainWindow : Window
         doc.TrackerNotesRequested += block => _ = SendNotesToTrackerAsync(doc, block);
         WireStepLoop(doc);   // F7: the Loop of a step editor
         doc.PreviewPlayRequested += (block, text) => _ = PlayBlockAsync(doc, block, null, text);
+        doc.LineMarksChanged += byHand => HearLineMarks(doc, byHand);
         doc.LiveLinesRequested = (lines, muted, solo) => TryLiveLines(doc, lines, muted, solo);   // L1.6: live from the last build   // the Playlist preview (L1): a text that is never saved
         doc.TextChanged += () =>
         {
@@ -1326,14 +1468,14 @@ public partial class MainWindow : Window
         // an edit of a tracker needs a moment: the window closes again once the text has it
         bool settled = editsSettled;
         editsSettled = false;
-        if (!settled && TrackersOf(OpenDocuments()).Exists(t => t.HasWork))
+        if (!settled && (TrackersOf(OpenDocuments()).Exists(t => t.HasWork) || session is { Sequences.Any: true }))
         {
             e.Cancel = true;
             if (settling) return;
             settling = true;
             try
             {
-                editsSettled = await SettleEditsAsync([.. OpenDocuments()]);
+                editsSettled = await SettleEditsAsync([.. OpenDocuments()]) && await SettleFilesAsync();
             }
             finally
             {
@@ -1356,6 +1498,7 @@ public partial class MainWindow : Window
     /// <summary>Shows the active document in the tool windows: its problems, its chosen block, its path, and its place in the explorer.</summary>
     private void ShowActive()
     {
+        NotePlaceSoon();
         FollowHistory();
         IStudioDocument? doc = ActiveDocument;
         if (doc is SongDocument song && !LookOnly) lastSong = song;   // a song that is only looked at is never the one to build or play
@@ -1370,6 +1513,7 @@ public partial class MainWindow : Window
         RefreshLiveSounds();
         SyncViewButtons();
         if (doc is not null && !LookOnly) Explorer.Reveal(doc.Path);
+        if (doc is SongDocument opened && !LookOnly) Explorer.FollowSong(opened.Path, opened.SelectedNode?.Name);
         if (reduxView is not null && session is { } current) reduxView.SetCurrentFile(doc is null ? null : current.RelativePath(doc.Path));
     }
 
@@ -1392,6 +1536,7 @@ public partial class MainWindow : Window
         shotQueued = true;
         if (shotBlock is not null) doc.SelectBlock(shotBlock);
         if (Environment.GetEnvironmentVariable("AMPLE_STUDIO_SHOT_TOOLBOX") == "1") ShowPanel("toolbox");   // a picture of the Toolbox instead of the Project panel
+        if (Environment.GetEnvironmentVariable("AMPLE_STUDIO_SHOT_PANEL") is { Length: > 0 } shotPanel) ShowPanel(shotPanel);   // or of another panel, by its id
         if (int.TryParse(Environment.GetEnvironmentVariable("AMPLE_STUDIO_SHOT_TAB"), out int shotTab)) doc.ViewIndex = shotTab;
         if (Environment.GetEnvironmentVariable("AMPLE_STUDIO_SHOT_KEYS") is { Length: > 0 } shotKeys)
         {
@@ -1399,7 +1544,9 @@ public partial class MainWindow : Window
             Key[] pressed = [.. shotKeys.Split(',').Select(k => Enum.TryParse(k.Trim(), out Key key) ? key : Key.None).Where(k => k != Key.None)];
             Dispatcher.BeginInvoke(() => doc.PressForPicture(pressed), DispatcherPriority.ApplicationIdle);
         }
-        if (Environment.GetEnvironmentVariable("AMPLE_STUDIO_SHOT_MIXER") == "1") Dispatcher.BeginInvoke(doc.MixerForPicture, DispatcherPriority.ApplicationIdle);
+        string shotMixer = Environment.GetEnvironmentVariable("AMPLE_STUDIO_SHOT_MIXER") ?? string.Empty;
+        if (shotMixer == "1") Dispatcher.BeginInvoke(doc.MixerForPicture, DispatcherPriority.ApplicationIdle);
+        else if (shotMixer.Length > 0) Dispatcher.BeginInvoke(() => doc.OpenMixerForPicture(shotMixer), DispatcherPriority.ApplicationIdle);
         if (Environment.GetEnvironmentVariable("AMPLE_STUDIO_SHOT_PLAYLIST") is { Length: > 0 } shotPlaylist)
         {
             Dispatcher.BeginInvoke(() => doc.PlaylistForPicture(shotPlaylist), DispatcherPriority.ApplicationIdle);   // a picture of the Playlist (L1)
@@ -1680,8 +1827,7 @@ public partial class MainWindow : Window
         string path = doc.Path, text = doc.Text;   // read here: a window control is only for the UI thread
         try
         {
-            BlockBuildStates shotStates = doc.BuildStates;
-            doc.BuildStarted(text);   // the picture shows the build states of the cards
+            BlockBuildRun shotStates = doc.BuildStarted(text);   // the picture shows the build states of the cards
             bool logShot = Environment.GetEnvironmentVariable("AMPLE_STUDIO_SHOT_BUILDLOG") == "1";
             if (logShot)
             {
@@ -1721,7 +1867,7 @@ public partial class MainWindow : Window
                 ShotWindow(this, shotPath + ".debugwatch.png");
             }
 
-            doc.BuildEnded();
+            doc.BuildEnded(shotStates);
             outcome.Audio?.Dispose();
             if (Environment.GetEnvironmentVariable("AMPLE_STUDIO_SHOT_ANALYSE") is { Length: > 0 } analyseKind && built.LastMasterTakeId is not null)
             {
@@ -1835,6 +1981,17 @@ public partial class MainWindow : Window
         if (!PictureRun) _ = settings.Save(StudioSettings.DefaultPath);
     }
 
+    // the waveform button of the zoom bar, the key and View > Waveforms on the blocks: one setting for every board
+    private void SetBlockWaveforms(bool on)
+    {
+        foreach (SongDocument song in OpenDocuments().OfType<SongDocument>()) song.ShowWaveforms(on);
+        if (settings is null || settings.Appearance.BlockWaveforms == on) return;
+        settings.Appearance.BlockWaveforms = on;
+        if (!PictureRun) _ = settings.Save(StudioSettings.DefaultPath);
+    }
+
+    private void WaveformsMenuClick(object sender, RoutedEventArgs e) => SetBlockWaveforms(!settings.Appearance.BlockWaveforms);
+
     private void PlayLightsMenuClick(object sender, RoutedEventArgs e) => SetPlayLights(!settings.Appearance.PlayLights);
 
     private void WaveToggleClick(object sender, RoutedEventArgs e)
@@ -1916,9 +2073,17 @@ public partial class MainWindow : Window
         sampleWatcher.Changed += paths =>
         {
             if (!ReferenceEquals(session, next)) return;
-            FuseChainHost.Shared?.FilesChanged(paths);   // Pulse keeps a pass and controls per text: a changed file under the same text needs them again
+            // Pulse keeps a pass, a parse and controls per text: a changed file under the same text needs them again (what this Studio wrote was told then)
+            string[] untold = [.. paths.Where(p => !next.KnowsWrite(p))];
+            if (untold.Any(p => !p.EndsWith(".amplet", StringComparison.OrdinalIgnoreCase))) next.FilesTouched();
+            FuseChainHost.Shared?.FilesChanged(paths, untold);
             int stale = 0;
-            foreach (SongDocument song in OpenDocuments().OfType<SongDocument>()) stale += song.FilesChanged(paths);
+            foreach (SongDocument song in OpenDocuments().OfType<SongDocument>())
+            {
+                string[] read = [.. paths.Where(p => !string.Equals(p, next.RelativePath(song.Path), StringComparison.OrdinalIgnoreCase))];
+                if (read.Length > 0) stale += song.FilesChanged(read);
+            }
+
             if (stale > 0) Status.Text = $"{paths[0]}{(paths.Count > 1 ? $" and {paths.Count - 1} more" : "")} changed: {stale} block{(stale == 1 ? "" : "s")} out of date.";
         };
     }
@@ -1994,9 +2159,15 @@ public partial class MainWindow : Window
     {
         int mine = ++laneGeneration;
         Dictionary<(string Mixer, int Index), float[]> envelopes;
-        try { envelopes = await Task.Run(() => current.LaneEnvelopes(lanes, CancellationToken.None)); }
+        bool Mine() => mine == laneGeneration && current == session && ReferenceEquals(song, playingSong);   // else another build, project or song owns the meters now
+
+        // the mixer in view first, and each meter starts when its lane is read: all of them together took half a minute on a long song
+        string? inView = song.OpenedMixer;
+        LaneSource[] order = [.. lanes.OrderBy(l => l.Mixer == inView ? 0 : 1)];
+        void Give(LaneSource lane, float[] envelope) => Dispatcher.BeginInvoke(() => { if (Mine()) song.SetLaneEnvelope(lane, envelope); });
+        try { envelopes = await Task.Run(() => current.LaneEnvelopes(order, CancellationToken.None, Give)); }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException or OperationCanceledException) { return; }
-        if (mine != laneGeneration || current != session || !ReferenceEquals(song, playingSong)) return;   // another build, project or song owns the meters now
+        if (!Mine()) return;
         song.SetLaneEnvelopes(envelopes);
         KeepVisualiserStems(song, lanes, envelopes);
     }
@@ -2026,6 +2197,29 @@ public partial class MainWindow : Window
         else doc.AddBlock(key, null, at);
     }
 
+    private IReadOnlyList<ToolboxItem> toolboxItems = [];
+
+    // the Toolbox as a menu: a block comes where the menu was opened
+    private MenuItem AddBlockMenu(SongDocument doc, Point at)
+    {
+        MenuItem add = new() { Header = "Add block" };
+        foreach (IGrouping<string, ToolboxItem> group in toolboxItems.GroupBy(i => i.Category).OrderBy(g => g.Key, StringComparer.Ordinal))
+        {
+            MenuItem part = new() { Header = group.Key };
+            foreach (ToolboxItem item in group.OrderBy(i => i.Title, StringComparer.CurrentCultureIgnoreCase))
+            {
+                MenuItem one = new() { Header = item.Title, ToolTip = item.Description.Length > 0 ? item.Description : null };
+                one.Click += (_, _) => DropOnSong(doc, item.Type, at);
+                part.Items.Add(one);
+            }
+
+            add.Items.Add(part);
+        }
+
+        add.IsEnabled = add.Items.Count > 0;
+        return add;
+    }
+
     // the components the Toolbox offers for the active song, by the key its items carry
     private Dictionary<string, ComponentEntry> components = new(StringComparer.Ordinal);
     private string componentsKey = string.Empty;
@@ -2046,6 +2240,7 @@ public partial class MainWindow : Window
         }
 
         AddInstalledPlugins(items);
+        toolboxItems = items;
         Toolbox.Show(items);
     }
 
@@ -2216,7 +2411,8 @@ public partial class MainWindow : Window
         PlayIcon.Data = (System.Windows.Media.Geometry)FindResource(TransportRules.Icon(act));
         PlayLabel.Text = TransportRules.Label(act, playModeNow);
         Hints.Mode = playModeNow;
-        Hints.RestText = LookOnly && act == TransportAct.Play ? TransportRules.LookRest
+        Hints.RestText = StudioMaterials.On && !starting && !LookOnly ? string.Empty   // the button, the key of the mode and the time say it there
+            : LookOnly && act == TransportAct.Play ? TransportRules.LookRest
             : TransportRules.Rest(act, playModeNow, starting, KeyMap.PlayKeyOf(settings.Shortcuts.Keys));   // the second line of the hint panel at rest
         PlayButton.ToolTip = TransportRules.Tip(act, playModeNow, KeyMap.PlayKeyOf(settings.Shortcuts.Keys), KeyMap.Now("play-pause"));
         System.Windows.Automation.AutomationProperties.SetName(PlayButton, PlayLabel.Text);
@@ -2381,13 +2577,14 @@ public partial class MainWindow : Window
     // Loop and Live: a click is kept in the settings (a loop region that turns Loop on is not a click and is not kept)
     private void PlaybackToggleClick(object sender, RoutedEventArgs e)
     {
-        if (ReferenceEquals(sender, LoopToggle)) settings.Playback.LoopSong = LoopToggle.IsChecked == true;
+        if (ReferenceEquals(sender, LoopToggle)) settings.Playback.LoopSong = loopSetting = LoopToggle.IsChecked == true;
         else if (ReferenceEquals(sender, LiveToggle)) settings.Playback.LiveRebuild = LiveToggle.IsChecked == true;
         else return;
         if (!PictureRun) _ = settings.Save(StudioSettings.DefaultPath);
     }
 
-    private async void BuildAndPlayClick(object sender, RoutedEventArgs e) => await BuildAndPlayAsync();
+    // the same as its key: a Debug build that waits goes on
+    private void BuildAndPlayClick(object sender, RoutedEventArgs e) => Run("build-play");
 
     // the mode switch: one of Build, Fuse, Pulse (Pulse turns Fuse on with it); the rules are in PlayModes, this only applies them
     private void ModeClick(object sender, RoutedEventArgs e) =>
@@ -2436,6 +2633,10 @@ public partial class MainWindow : Window
 
     partial void AddPluginMenuItem();
 
+    partial void AddImportMenuItem(MenuItem after);
+
+    partial void TakeProject(IReadOnlyList<string> files, ref bool taken);
+
     partial void ExtraShots(string shotPath);
 
     partial void SongStarted();
@@ -2477,6 +2678,7 @@ public partial class MainWindow : Window
         }
 
         if (song is null) { Status.Text = "Open a song to build it."; return; }
+        SaveSequenceTabs();
         song.FlushRedux();   // a build ends the typing group: what was typed is in Redux before the take that was made from it
         BuildTicket? ticket = builds.Start(kind, song);
         if (ticket is null)
@@ -2499,8 +2701,7 @@ public partial class MainWindow : Window
         Stream? candidate = null;
         try
         {
-            BlockBuildStates states = song.BuildStates;
-            song.BuildStarted(text);   // the cards show what the engine does, batched (not per report)
+            BlockBuildRun states = song.BuildStarted(text);   // the cards show what the engine does, batched (not per report)
             BuildOutcome outcome;
             try
             {
@@ -2508,7 +2709,7 @@ public partial class MainWindow : Window
             }
             finally
             {
-                song.BuildEnded();
+                song.BuildEnded(states);
             }
 
             // fire-and-forget-ok: KeepTakesUnderLimitAsync catches and shows its own failure in the status line
@@ -2620,7 +2821,7 @@ public partial class MainWindow : Window
     {
         // Escape ends MIDI Learn, and during a mixer drag it takes the drag back, before the global stop
         if (e.Key == Key.Escape && KnobLearn.Cancel()) e.Handled = true;
-        else if (DragEscape.Route(e.Key, Mouse.Captured, () => Shortcut(e))) e.Handled = true;
+        else if (DragEscape.Route(e.Key, Mouse.Captured, () => Shortcut(e), Keyboard.FocusedElement)) e.Handled = true;
     }
 
     /// <summary>Runs the shortcut of a key pressed in a window of a song (the piano roll window): Ctrl+Z, Ctrl+Y and the others work there as in this window.</summary>
@@ -2639,6 +2840,7 @@ public partial class MainWindow : Window
         if (keyboardPanel is { IsKeyboardFocusWithin: true } && OwnsKey(e.Key, Keyboard.Modifiers)) return false;   // the letters play notes there (L is a D)
         if (SongLearn.Owns(Keyboard.FocusedElement, e.Key, Keyboard.Modifiers)) return false;   // L on a control learns it
         if (Keyboard.FocusedElement is BlockGraphView && BoardKeys.Owns(e.Key, Keyboard.Modifiers)) return false;   // K on the board goes through the links (L stays the play mode)
+        if (Keyboard.FocusedElement is MixerView strips && strips.Owns(e.Key == Key.System ? e.SystemKey : e.Key, Keyboard.Modifiers)) return false;   // it moves a strip
         if (Keyboard.FocusedElement is Tracker.TrackerGrid grid && grid.Owns(e)) return false;   // notes, digits and the keys of the pattern are its own
         return Run(command.Id);
     }
@@ -2649,6 +2851,8 @@ public partial class MainWindow : Window
     private CancellationTokenSource? blockBuild;
     private (SongDocument Doc, string Block)? pendingBlock;
     private string soloText = string.Empty;   // the text the sound of the block that plays on its own was made from   // the block that is being built to play
+    private readonly UiFrameLoop soloFrames = new();   // the play line of a block or a pattern on its own, on every frame of the screen as that of the song
+    private readonly PlayheadInterpolator soloHead = new();
     private readonly DispatcherTimer soloTimer = new() { Interval = TimeSpan.FromMilliseconds(33) };
     private Stream? soloStream;
     private (SongDocument Doc, string Block)? solo;
@@ -2661,6 +2865,18 @@ public partial class MainWindow : Window
     private async Task PlayBlockAsync(SongDocument doc, string block, double? part, string? previewText = null)
     {
         if (RefusedInLook("Play a block")) return;
+        if (session is { } templates)
+        {
+            string asked = block;
+            if (BlockHeard.Of(doc.Parsed, doc.Parsed?.Spec ?? templates.Spec, asked) is not { } heard)
+            {
+                Status.Text = asked + " only gives notes, and no instrument plays them.";
+                return;
+            }
+
+            block = heard;
+        }
+
         if (part is null && pendingBlock is { } waiting && ReferenceEquals(waiting.Doc, doc) && waiting.Block == block)
         {
             blockBuild?.Cancel();   // the stop button while the block is being built: no build, no sound
@@ -2788,6 +3004,8 @@ public partial class MainWindow : Window
         soloText = text;
         doc.ShowSoloPlay(block, part ?? 0);
         soloTimer.Start();
+        soloHead.Reset();
+        soloFrames.Start();
         Status.Text = "Playing " + block + " on its own (press its button again, or Esc, to stop).";
     }
 
@@ -2816,10 +3034,18 @@ public partial class MainWindow : Window
         now.Doc.SetSoloLights(lit ? now.Block : null, length, soloAudio.Position.TotalSeconds);
     }
 
+    private void SoloFrame()
+    {
+        if (solo is not { } now || !soloAudio.Playing) return;
+        double at = soloHead.Now(soloAudio.Position.TotalSeconds, System.Diagnostics.Stopwatch.GetElapsedTime(0).TotalSeconds);
+        now.Doc.ShowSoloHeard(now.Block, soloAudio.Length.TotalSeconds, at, PatternAlone(now.Doc, now.Block));
+    }
+
     private void StopSolo()
     {
         soloVersion++;
         soloTimer.Stop();
+        soloFrames.Stop();
         soloAudio.Stop();
         soloStream?.Dispose();
         soloStream = null;
@@ -2828,6 +3054,7 @@ public partial class MainWindow : Window
             was.Doc.ShowSoloPlay(null, 0);
             was.Doc.ShowPreviewPosition(null);
             was.Doc.SetSoloLights(null, 0, 0);
+            was.Doc.ShowHeard(null);
         }
 
         solo = null;
@@ -2869,7 +3096,8 @@ public partial class MainWindow : Window
             case "export-audio": ExportSongClick(this, none); return true;
             case "play-mode": NextPlayModeClick(this, none); return true;
             case "plugins-on-keys": TogglePluginsOnKeys(); return true;
-            case "view-properties": ShowRightItem.IsChecked = !ShowRightItem.IsChecked; TogglePropertiesClick(this, none); return true;
+            case "ask-koda": AskKodaAboutFocus(); return true;
+            case "view-properties": TogglePanel("properties", Panel("properties")?.IsVisible != true); return true;   // the panel itself, not a check mark of the menu
             case "view-explorer": ViewExplorerClick(this, none); return true;
             case "view-toolbox": ViewToolboxClick(this, none); return true;
             case "file-switcher-alt": ShowFileSwitcher(); return true;
@@ -2882,10 +3110,13 @@ public partial class MainWindow : Window
             case "save-all": SaveAllCommand.Execute(null, this); return true;
             case "close": ApplicationCommands.Close.Execute(null, this); return true;
             case "pattern-song": TogglePatternSong(); return true;
+            case "new-pattern": ActiveSong?.NewPatternNow(); return true;
+            case "pattern-next" or "pattern-previous": ActiveSong?.StepPattern(id == "pattern-next" ? 1 : -1); return true;
             case "record": ArmRecord(); return true;
             case "metronome": ToggleMetronome(); return true;
             case "count-in": ToggleCountIn(); return true;
             case "typing-keyboard": ToggleTypingKeys(); return true;
+            case "view-waveforms": SetBlockWaveforms(!settings.Appearance.BlockWaveforms); return true;
             case "view-rack":
                 if (ActiveSong is not { } rackSong) return false;
                 if (!rackSong.ToggleLane(LanePart.Rack)) rackSong.ShowRack();
@@ -2927,6 +3158,7 @@ public partial class MainWindow : Window
                 zoomed.ZoomArrangement(id == "bars-wider" ? 1 : -1);
                 return true;
             case "tracker-window": if (ActiveSong is not { } trackerSong) return false; trackerSong.OpenChosenTracker(); return true;
+            case "go-back" or "go-forward": GoToPlace(id == "go-back"); return true;
             case "roll-window": if (ActiveSong is not { } rollSong) return false; rollSong.OpenRollWindow(this); return true;
             case "view-blocks" or "view-source" or "view-arrangement" or "view-roll" or "view-mixer" or "view-playlist":
                 if (ActiveSong is null) return false;
@@ -2942,6 +3174,7 @@ public partial class MainWindow : Window
     private void ShowMenuKeys()
     {
         foreach (MenuItem top in MainMenu.Items.OfType<MenuItem>()) MenuKeys.Show(top, id => KeyMap.KeysOf(settings.Shortcuts.Keys, id));
+        ShowBarKeys();
         NewSongItem.ToolTip = KeyMap.NewSongTip(KeyMap.KeysOf(settings.Shortcuts.Keys, "new-song"), KeyMap.KeysOf(settings.Shortcuts.Keys, "save-new-version"));
     }
 
@@ -2959,7 +3192,12 @@ public partial class MainWindow : Window
 
     private async void SaveActive(object sender, ExecutedRoutedEventArgs e)
     {
-        if (RefusedInLook("Save") || ActiveDocument is not { } doc) return;
+        if (ActiveDocument is { } doc) await SaveDocumentAsync(doc);
+    }
+
+    private async Task SaveDocumentAsync(IStudioDocument doc)
+    {
+        if (RefusedInLook("Save")) return;
         if (doc is SongDocument song && IsUnnamed(song.Path)) await NameSongAsync(song);   // the first save of a song that was made at once asks for its name
         else await TrySaveAsync(doc);
     }
@@ -3221,6 +3459,14 @@ public partial class MainWindow : Window
 
     private void ShowFusePosition(FuseChainHost fuse)
     {
+        if (fuse.EndsOnce(LoopToggle.IsChecked == true || fuse.Recording))
+        {
+            SongDocument? song = fuse.PlayingSong;
+            StopAudio();
+            StoppedAt(song, played: true);
+            return;
+        }
+
         // the play lights and the play bar follow the Fuse position too (they stayed dark in Fuse play); an edit runs live, so they stay on
         if (fuse.PlayingSong is { } playing)
         {
@@ -3232,6 +3478,7 @@ public partial class MainWindow : Window
             // a segment mode keeps its voice at the end of the song (a seek brings it back): the lights go out there
             bool ended = fuse.SegmentMode && fuse.LengthSeconds > 0 && fuse.PositionSeconds >= fuse.LengthSeconds - 0.05;
             playing.SetLights(settings.Appearance.PlayLights && waiting == Wait.None && !ended ? fuseBar : null, fuse.PositionSeconds, tempo, beatsPerBar);
+            playing.SetLiveLevels(StudioAudioOutput.Shared.Peak);   // nothing is built for a song that plays live: its strips read the tree (issue 3309)
         }
 
         double length = fuse.LengthSeconds;
@@ -3267,6 +3514,8 @@ public partial class MainWindow : Window
         StopSolo();   // the song and a block on its own never play together
         FilePreviewWindow.StopAll();   // nor a preview of a sound file
         Explorer.Audition.Stop();
+        SoundsView.Audition.Stop();
+        AssistantView.StopSound();
         if (!listenStarting) StopListening();   // nor listening while editing (J1)
         if (FuseChainHost.Shared is { Sounding: true })
         {
@@ -3320,9 +3569,11 @@ public partial class MainWindow : Window
 
         RecentMenu.Items.Add(new Separator());
         MenuItem clear = new() { Header = "_Clear the list" };
+        Hint.SetText(clear, "Forget the recent projects; the projects stay");
         clear.Click += (_, _) =>
         {
             settings.RecentProjects.Clear();
+            settings.Start.Opened.Clear();
             _ = settings.Save(StudioSettings.DefaultPath);
         };
         RecentMenu.Items.Add(clear);
@@ -3334,15 +3585,42 @@ public partial class MainWindow : Window
         if (dialog.ShowDialog(this) == true) await OpenProjectAsync(dialog.FolderName);
     }
 
+    // the name and the folder of a new project, made and remembered; null: cancelled, or it could not be made (then with the reason)
+    private string? NameNewProject(Window? owner, out string? why)
+    {
+        why = null;
+        if (NewProjectDialog.Ask(owner, settings.LastProjectParent) is not { } target) return null;
+        try
+        {
+            Directory.CreateDirectory(target);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            why = "Could not make the folder: " + ex.Message;
+            return null;
+        }
+
+        settings.LastProjectParent = Path.GetDirectoryName(target) ?? string.Empty;
+        _ = settings.Save(StudioSettings.DefaultPath);
+        return target;
+    }
+
     // M1: File > New project: the name and the folder (typed or chosen with Browse); a folder with that name is made and opened
     private async void NewProjectClick(object sender, RoutedEventArgs e)
     {
-        if (NewProjectDialog.Ask(this, settings.LastProjectParent) is not { } target) return;
-        try { Directory.CreateDirectory(target); }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { Say("Could not make the folder: " + ex.Message, ToastKind.Error); return; }
-        settings.LastProjectParent = Path.GetDirectoryName(target) ?? string.Empty;
-        _ = settings.Save(StudioSettings.DefaultPath);
+        if (NameNewProject(this, out string? why) is not { } target)
+        {
+            if (why is not null) Say(why, ToastKind.Error);
+            return;
+        }
+
         await OpenProjectAsync(target);
+        await StartKeysAsync(target);
+    }
+
+    // a project that was just made: whether the keys play plugins
+    private async Task StartKeysAsync(string target)
+    {
         if (session is { } made && string.Equals(Path.GetFullPath(made.ProjectRoot), Path.GetFullPath(target), StringComparison.OrdinalIgnoreCase))
         {
             await PluginKeysChoice.StartProjectAsync(made, settings.Playback);

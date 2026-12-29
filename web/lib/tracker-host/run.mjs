@@ -12,16 +12,18 @@ const LIMIT_REACHED = 3;   // TrackerEnd.LimitReached
 
 /**
  * Where a block sounds, in frames of its own time (frame 0 is the first bar of its first placement): { parts: [{ start, end }], restart, frames, longest }.
- * parts: [{ at, length }] in bars of the song; bars: the bars of a block without a placement; restart: whether the module begins again at every placement.
+ * parts: [{ at, length }] in bars of the song; bars: the bars of a block without a placement; restart: whether the module begins again at every placement;
+ * song: the SongClock from the first bar of the block when the song has later tempos.
  */
-export function trackerPlaces(parts, samplesPerBar, bars, restart) {
+export function trackerPlaces(parts, samplesPerBar, bars, restart, song = null) {
+  const lineOf = (bar) => (song ? song.barStart(bar + 1) : bar * samplesPerBar);   // bar 0 is the first
   if (!parts || parts.length === 0) {
-    const whole = Math.max(1, bars) * samplesPerBar;
+    const whole = lineOf(Math.max(1, bars));
     return { parts: [{ start: 0, end: whole }], restart, frames: whole, longest: whole };
   }
   const origin = Math.min(...parts.map((p) => p.at)), out = [];
   for (const part of parts.filter((p) => p.length > 0).map((p, i) => ({ ...p, i })).sort((a, b) => a.at - b.at || a.i - b.i)) {
-    const start = (part.at - origin) * samplesPerBar, end = start + part.length * samplesPerBar, last = out[out.length - 1];
+    const start = lineOf(part.at - origin), end = lineOf(part.at - origin + part.length), last = out[out.length - 1];
     if (last && start < last.end && restart) {
       last.end = start;
       if (last.start === start) out.pop();
@@ -31,9 +33,15 @@ export function trackerPlaces(parts, samplesPerBar, bars, restart) {
     }
     out.push({ start, end });
   }
-  const frames = out.length === 0 ? samplesPerBar : Math.max(...out.map((p) => p.end));
+  const frames = out.length === 0 ? lineOf(1) : Math.max(...out.map((p) => p.end));
   return { parts: out, restart, frames, longest: restart && out.length > 0 ? Math.max(...out.map((p) => p.end - p.start)) : frames };
 }
+
+/** The plan of a placement: its own when the module begins again at another tempo of the song (prepared.plans), else the one of the block. */
+export const planOf = (prepared, part) => (part > 0 ? prepared.plans?.[part] ?? prepared.plan : prepared.plan);
+
+/** Every plan of a block once, in the order prepareTracker makes them. */
+export const plansOf = (prepared) => (prepared.plans?.length > 0 ? [...new Set(prepared.plans)] : [prepared.plan]);
 
 const gainOf = (settings) => (settings.gainText === null ? new TrackerCurve(settings.gain) : TrackerCurve.of(settings.gainText, settings.clock, LEAST_GAIN, MOST_GAIN));
 
@@ -46,7 +54,7 @@ export function silentChannel(settings, channel) {
 
 /** prepared: { module, settings, plan, places }, as prepareTracker of prepared.mjs makes it. */
 export class TrackerRun {
-  #player; #parts; #restart; #mix = new Float32Array(2 * CHUNK); #lanes = new Array(OUTPUTS - 1).fill(null); #whole = new Array(OUTPUTS).fill(false);
+  #player; #players; #parts; #restart; #mix = new Float32Array(2 * CHUNK); #lanes = new Array(OUTPUTS - 1).fill(null); #whole = new Array(OUTPUTS).fill(false);
   #controls; #gain; #fixed; #lastDb = NaN; #lastFactor = 1; #state = Float64Array.of(1, 1);
   // a gain that was replaced while it played glides to the new one over glide frames from glideAt
   #glide; #oldGain = null; #oldFactor = 1; #glideAt = -1;
@@ -58,7 +66,14 @@ export class TrackerRun {
     this.#gain = gainOf(s);
     this.#fixed = this.#gain.moves ? 1 : gainFactor(this.#gain.at(0));
     this.#glide = Math.max(1, Math.trunc(s.clock.rate / 100));
-    this.#player = new TrackerPlayer(prepared.plan, plugins, events, this.#controls);
+    // one player for all placements, or one for each that has a plan of its own
+    const made = new Map();
+    this.#players = Array.from({ length: Math.max(1, prepared.plans?.length ?? 0) }, (_, i) => {
+      const plan = planOf(prepared, i);
+      if (!made.has(plan)) made.set(plan, new TrackerPlayer(plan, plugins, events, this.#controls));
+      return made.get(plan);
+    });
+    this.#player = this.#players[0];
     this.#parts = prepared.places.parts;
     this.#restart = prepared.places.restart;
     for (const lane of s.routing.lanes.keys()) {
@@ -69,7 +84,17 @@ export class TrackerRun {
   }
 
   get player() { return this.#player; }
-  get #goesOn() { return this.prepared.plan.end === LIMIT_REACHED; }   // asked when it plays: the plan may still be open (open-plan.mjs)
+
+  /** What a plan that is still open (open-plan.mjs) must know at a frame: the plan that sounds there and the one of the next placement, each with a frame of its own. */
+  needsAt(frame) {
+    if (this.#players.length === 1) return [{ plan: this.prepared.plan, frame }];
+    const part = this.#lastPart(frame), next = this.#players[part + 1];
+    return [{ plan: this.#players[part].plan, frame: Math.max(0, frame - this.#parts[part].start) }, ...(next ? [{ plan: next.plan, frame: 0 }] : [])];
+  }
+
+  /** The walk of an open plan is done: its player knows the end now. */
+  planGrew() { for (const player of new Set(this.#players)) if (!player.plan.open) player.planGrew(); }
+
   get lengthFrames() { return this.prepared.places.frames; }
 
   /** Writes the next frames. outputs: [mix, lane 1 … 8], interleaved stereo Float32Array or null. It makes no garbage. */
@@ -94,11 +119,11 @@ export class TrackerRun {
   }
 
   /** { revision, position, player }: never in the audio callback. */
-  saveState() { return { revision: RUN_REVISION, position: this.position, player: this.#player.saveState() }; }
+  saveState() { return { revision: RUN_REVISION, position: this.position, player: this.#playerAt(this.position).saveState() }; }
 
   restoreState(state) {
     this.#check(state);
-    this.#player.restoreState(state.player);
+    this.#playerAt(state.position).restoreState(state.player);
     this.#stand(state.position);
   }
 
@@ -108,7 +133,7 @@ export class TrackerRun {
     if (from.places.restart !== this.#restart || parts.length !== this.#parts.length || parts.some((p, i) => p.start !== this.#parts[i].start || p.end !== this.#parts[i].end)) {
       throw new Error('The block sounds in other bars than the state it is given (AMP5802).');
     }
-    this.#player.adoptState(state.player, from.plan);
+    this.#playerAt(state.position).adoptState(state.player, planOf(from, this.#lastPart(state.position)));
     this.#stand(state.position);
   }
 
@@ -134,8 +159,10 @@ export class TrackerRun {
     this.#glideAt = this.position;
     this.#gain = gainOf(next.settings);
     this.#fixed = this.#gain.moves ? 1 : gainFactor(this.#gain.at(0));
-    for (let channel = 1; channel <= this.prepared.module.channels.length; channel++) this.#player.setMute(channel, silentChannel(next.settings, channel));
-    this.prepared = { ...next, plan: this.prepared.plan };
+    for (let channel = 1; channel <= this.prepared.module.channels.length; channel++) {
+      for (const player of this.#players) player.setMute(channel, silentChannel(next.settings, channel));
+    }
+    this.prepared = { ...next, plan: this.prepared.plan, plans: this.prepared.plans };
     return true;
   }
 
@@ -145,14 +172,25 @@ export class TrackerRun {
 
   #stand(position) {
     this.position = position;
+    this.#player = this.#playerAt(position);
     const part = this.#restart ? this.#partAt(position) : -1;
     this.#controls.offset = part >= 0 ? this.#parts[part].start : 0;
   }
 
   #begin(part) {
+    this.#player = this.#players[part > 0 && part < this.#players.length ? part : 0];
     this.#player.restart();
     this.#controls.offset = part >= 0 && this.#restart ? this.#parts[part].start : 0;
   }
+
+  // the last placement that has begun
+  #lastPart(frame) {
+    let last = 0;
+    for (let i = 1; i < this.#parts.length && this.#parts[i].start <= frame; i++) last = i;
+    return last;
+  }
+
+  #playerAt(frame) { return this.#players.length === 1 ? this.#player : this.#players[this.#lastPart(frame)]; }
 
   #partAt(frame) {
     for (let i = 0; i < this.#parts.length; i++) if (frame >= this.#parts[i].start && frame < this.#parts[i].end) return i;
@@ -170,7 +208,8 @@ export class TrackerRun {
     if (this.#restart && this.position === start) this.#begin(part);
     this.#player.render(this.#mix, this.#lanes, count);
     if (this.#glideAt >= 0 && (this.position < this.#glideAt || this.position >= this.#glideAt + this.#glide)) this.#glideAt = -1;
-    const cut = this.#goesOn || end - (this.#restart ? start : 0) < this.#player.lengthFrames, from = !this.#restart && start > 0;
+    // the end is asked when it plays: the plan may still be open (open-plan.mjs)
+    const cut = planOf(this.prepared, this.#players.length > 1 ? part : 0).end === LIMIT_REACHED || end - (this.#restart ? start : 0) < this.#player.lengthFrames, from = !this.#restart && start > 0;
     if (outputs[0]) this.#write(this.#mix, outputs[0], at, count, start, end, cut, from);
     for (let o = 1; o < outputs.length; o++) {
       const output = outputs[o];

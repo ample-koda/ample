@@ -1,0 +1,67 @@
+/* The right-click menus of every page that loads web/lib/menu-shell.mjs: the main page, Remix and the public Lite. One file, so that the Lite (which serves only a short list of files)
+   draws the same menu as the Studio. The rules keep the order they had in app.css, extra.css, mobile.css and nectar-4.css. */
+#menu {
+  position:fixed; inset:auto; margin:0; display:none; background:var(--panel); border:1px solid var(--line); border-radius:8px; min-width:210px;
+  padding:4px; z-index:90; box-shadow:var(--shadow-2);
+}
+#menu div{padding:5px 10px;border-radius:5px;cursor:pointer}
+#menu div:hover{background:var(--panel2)}
+#menu hr{border:0;border-top:1px solid var(--line);margin:4px 0}
+#menu .danger{color:var(--bad)}
+#menu .hd{color:var(--dim);font-size:11px;cursor:default}
+#menu .sub{color:inherit}#menu .back{color:var(--dim)}
+#menu .sub{position:relative}
+#menu>div:not(.flyout),#menu .flyout>div{padding:7px 10px;min-height:30px;box-sizing:border-box}
+#menu .menu-item-with-icon{display:flex;align-items:center;gap:10px}
+#menu .menu-item-with-icon .project-item-icon,#menu .menu-icon{width:17px;height:17px;flex:none}
+#menu .menu-icon{opacity:.82}
+#menu hr{margin:6px 0}
+#menu .flyout {
+  display:none; position:absolute; left:100%; top:-5px; margin-left:-2px; min-width:210px; overflow:visible; padding:4px; background:var(--panel);
+  border:1px solid var(--line); border-radius:8px; box-shadow:var(--shadow-2); z-index:2; cursor:default;
+}
+#menu .flyout.left{left:auto;right:100%;margin-left:0;margin-right:-2px}
+#menu .sub:hover>.flyout,#menu .sub.open>.flyout{display:block}
+#menu .flyout:hover{background:var(--panel)}
+/* the rows of the menus with a plan (web/lib/menu-shell.mjs): a field to search in, rows of icon buttons, the colour row */
+#menu>div.menu-search{padding:4px 6px 6px;min-height:0;cursor:default}
+#menu>div.menu-search:hover,#menu>div.menu-iconrow:hover{background:none}
+#menu .menu-search-field{width:100%;box-sizing:border-box;padding:5px 8px;border:1px solid var(--line);border-radius:6px;background:var(--bg);color:inherit;font:inherit}
+#menu>div.menu-iconrow{display:flex;flex-wrap:wrap;align-items:center;gap:4px;padding:4px 6px;min-height:0;cursor:default}
+#menu .menu-iconrow-label{font-size:11px;color:var(--dim);margin-right:auto;padding-right:8px}
+#menu .menu-ibtn{min-width:32px;height:32px;display:inline-flex;align-items:center;justify-content:center;box-sizing:border-box;padding:0 6px;
+  border:1px solid var(--line);background:var(--panel2);color:inherit;border-radius:6px;cursor:pointer;font:inherit;font-size:12px}
+#menu .menu-ibtn:hover,#menu .menu-ibtn:focus-visible{border-color:var(--acc);outline:none}
+#menu .menu-ibtn.on{background:var(--acc);border-color:var(--acc);color:var(--on-accent)}
+#menu .menu-ibtn.disabled{opacity:.45;cursor:default}
+#menu .menu-ibtn-icon{width:18px;height:18px}
+#menu .menu-swatch{display:inline-block;width:18px;height:18px;border-radius:4px;border:1px solid var(--line);box-sizing:border-box}
+#menu .menu-swatch.mixed{background:repeating-linear-gradient(45deg,var(--panel2) 0 4px,var(--line) 4px 8px)}
+#menu>div.menu-colourpick{padding:2px 8px 6px;min-height:0;cursor:default}#menu>div.menu-colourpick:hover{background:none}
+#menu .menu-colourpick input{width:100%;height:30px;padding:0;border:1px solid var(--line);background:none}
+#menu .chosen,#menu [role="menuitem"]:focus-visible{background:var(--panel2);outline:1px solid var(--acc);outline-offset:-1px}
+#menu .menu-away{display:none!important}
+#menu .menu-info{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+#menu [aria-disabled="true"]:focus-visible{outline-style:dashed}
+@media (max-width:700px),(pointer:coarse){
+  #menu>div:not(.flyout),#menu .flyout>div{min-height:44px;display:flex;align-items:center}
+}
+/* context menus on a small screen: a sheet at the bottom, submenus unfold under their item (ui.js: compactMenus) */
+#menu.sheet {
+  left: 8px !important; right: 8px; top: auto !important; bottom: calc(8px + env(safe-area-inset-bottom, 0px)); max-height: 72vh !important;
+  min-width: 0; border-radius: 14px; padding: 6px; box-shadow: 0 0 0 100vmax rgba(0, 0, 0, .45), var(--shadow-2);
+}
+#menu.sheet > div:not(.flyout), #menu.sheet .flyout > div { min-height: 46px; font-size: 15px; }
+#menu.sheet .flyout {
+  position: static !important; display: none; margin: 0 0 4px 14px; padding: 0 0 0 8px; min-width: 0; border: 0; border-left: 2px solid var(--line);
+  border-radius: 0; box-shadow: none; max-height: none !important; overflow: visible !important;
+}
+#menu.sheet .sub:hover > .flyout { display: none; }
+#menu.sheet .sub.open > .flyout { display: block; }
+#menu.sheet .menu-ibtn { min-width: 44px; height: 44px; }
+#menu.sheet > div.menu-search { padding: 6px 8px 8px; }
+#menu.sheet .menu-search-field { min-height: 40px; font-size: 16px; }   /* 16 px: a phone does not zoom the page when the field is tapped */
+/* a menu line that cannot be chosen, and its key or reason at the right */
+#menu .menu-hint{margin-left:auto;padding-left:18px;font-size:11px;color:var(--dim);white-space:nowrap}
+#menu .disabled{opacity:.5;cursor:default}
+

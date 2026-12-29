@@ -1,0 +1,37 @@
+composition "Old song open-length a3" { ample 3  takes 16  tempo 240  master-seed 2515 }
+
+# A clip, a drum song and a send of more than 8 bars, none with a length (OpenLength).
+
+midi-clip long {
+  notes 1:0:1:60:100 5:0:1:64:100 10:0:1:67:100
+}
+
+drums beat {
+  patterns "a=kick:x...x...x...x... / b=snare:x.x.x.x.x.x.x.x."
+  song a*9 b
+}
+
+synth lead {
+  gain -12 dB
+  from long.notes -> notes
+}
+
+mixer sum {
+  from lead.audio -> audio1
+  from beat.audio -> audio2
+}
+
+send room {
+  levels -6
+  from sum.audio -> audio1
+}
+
+mixer all {
+  from sum.audio -> audio1
+  from room.send -> audio2
+}
+
+master master {
+  tail off
+  from all.audio -> audio
+}

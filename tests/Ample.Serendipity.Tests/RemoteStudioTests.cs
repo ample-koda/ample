@@ -406,7 +406,8 @@ public sealed class RemoteStudioTests : IAsyncLifetime, IDisposable
             while (at < all.Length)
             {
                 Assert.True(SpinWait.SpinUntil(voice.Ready, 10000), "the takes of the tree did not read ahead");
-                int n = voice.Pull(all.AsSpan(at), Math.Min(480, (all.Length - at) / 2));
+                // no more than there is: this reads faster than a sound card, and what is not read ahead yet would be silence
+                int n = voice.Pull(all.AsSpan(at), Math.Min(Math.Min(480, voice.Input.Contiguous()), (all.Length - at) / 2));
                 Assert.True(n > 0);
                 at += n * 2;
             }

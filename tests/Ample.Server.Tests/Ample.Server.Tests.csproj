@@ -20,5 +20,6 @@
     <ProjectReference Include="../Ample.Testing/Ample.Testing.csproj" />
     <ProjectReference Include="../../src/Ample.Server/Ample.Server.csproj" />
     <ProjectReference Include="../../src/Ample.Engine/Ample.Engine.csproj" />
+    <ProjectReference Include="../../src/Ample.Playback.Host/Ample.Playback.Host.csproj" />
   </ItemGroup>
 </Project>

@@ -42,7 +42,7 @@ public sealed class PropertiesPanelKeptTests
         WpfThread.Run(() =>
         {
             SongDocument doc = new(session, Path.Combine(project, "kept.amplet"), Song);
-            WpfThread.PumpUntil(() => doc.Parsed is not null, 0, 60_000);
+            Settle(doc);
             PropertiesPanel panel = new();
             Window win = new() { Width = 400, Height = 700, Content = panel };
             win.Show();

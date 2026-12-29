@@ -132,7 +132,7 @@ public sealed class HistoryActsWindowTests
     {
         Do(rig.Session.ForkAsync("idea", null));
         Do(rig.Session.GoAsync("idea"));
-        File.WriteAllText(rig.File("song.amplet"), Edited);
+        WriteAsAnotherProgram(rig.File("song.amplet"), Edited);
         Do(rig.Session.CheckpointAsync("a dead end"));
         Do(rig.Session.GoAsync("garage"));
         rig.Expect("Drop the line 'idea'", Accept);
@@ -143,6 +143,24 @@ public sealed class HistoryActsWindowTests
         Assert.True(Now(rig).Nodes.All(n => n.NodeId != dead || n.Reclaimed));
         Assert.Equal((Two, Two), (File.ReadAllText(rig.File("song.amplet")), rig.Song.Text));
     });
+
+    // after a switch the Studio looks at the files it wrote, in the background, for some milliseconds: a program that writes then is refused and tries again
+    private static void WriteAsAnotherProgram(string file, string text) => WpfThread.PumpUntil(
+        () =>
+        {
+            try
+            {
+                File.WriteAllText(file, text);
+                return true;
+            }
+            catch (IOException)
+            {
+                return false;
+            }
+        },
+        0,
+        10_000,
+        file + " is free to write");
 
     private static HistorySnapshot Now(MainWindowRig rig) => Do(rig.Session.ReadHistoryAsync());
 

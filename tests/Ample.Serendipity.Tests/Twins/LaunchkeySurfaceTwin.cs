@@ -24,6 +24,7 @@ public sealed class LaunchkeySurfaceTwin : TwinAdapter
         {
             Block = song.Text("block"),
             BeatsPerBar = song.Num("beatsPerBar"),
+            Scale = RollScale.Parse(song.Text("scale")),
             Loop = song.Text("loop"),
             PlaysOwn = song["own"]?.GetValue<bool>(),
             Drums = song["drums"]?.AsObject().ToDictionary(d => int.Parse(d.Key, System.Globalization.CultureInfo.InvariantCulture), d => d.Value!.GetValue<int>()) ?? [],
@@ -74,6 +75,7 @@ public sealed class LaunchkeySurfaceTwin : TwinAdapter
                 case "at": clock = step[1]!.GetValue<int>(); break;
                 case "perform": studio.Clips = step[1]!.GetValue<bool>() ? whole : null; break;
                 case "take": studio.Take = TakeOf(step[1]); break;
+                case "scale": studio.Scale = RollScale.Parse(step[1]?.GetValue<string>()); break;
                 case "song": studio.Song(Word(step, 1), TwinVectors.Number(step[2]!)); break;
                 case "do": surface.Handle(Event(step)); break;
                 case "showMapped": surface.ShowMapped(step[1]!.GetValue<int>(), step[2]!.GetValue<int>()); break;

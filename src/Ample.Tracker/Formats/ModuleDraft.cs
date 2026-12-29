@@ -94,15 +94,21 @@ internal sealed class ModuleDraft
     /// <summary>What is kept.</summary>
     internal List<TrackerExtra> Extras { get; } = [];
 
+    // how many parts each place has, once one was kept there: a part does not count the ones before it (finding 217)
+    private readonly Dictionary<ExtraPlace, int> kept = [];
+
     /// <summary>Keeps a piece that we do not play, and says so.</summary>
     internal void Keep(ReadContext r, string id, ExtraPlace place, long at, byte[] data)
     {
-        int order = 0;
-        foreach (TrackerExtra e in Extras)
+        if (!kept.TryGetValue(place, out int order))
         {
-            if (e.Place == place) order++;
+            foreach (TrackerExtra e in Extras)
+            {
+                if (e.Place == place) order++;
+            }
         }
 
+        kept[place] = order + 1;
         Extras.Add(new TrackerExtra(id, place, order, data));
         r.Issues.Note("AMP7053", $"The part {id} ({data.Length} bytes) is not known to AMPLE: it is kept as it is.", new TrackerPlace(ByteOffset: at, Chunk: id));
     }
@@ -113,7 +119,24 @@ internal sealed class ModuleDraft
         while (Channels.Count < Math.Min(count, ModelLimits.Channels)) Channels.Add(new TrackerChannel());
     }
 
-    /// <summary>The finished module.</summary>
+    /// <summary>Whether all patterns with all the channels stay within the limits: every pattern is made as wide as the song, so what counts is the
+    /// number of channels at the end, not the one a pattern was read with. Reports it when they do not.</summary>
+    internal bool Fits(ReadContext r)
+    {
+        long rows = 0;
+        foreach (TrackerPattern p in Patterns)
+        {
+            NeedChannels(p.Channels);
+            rows += p.Rows;
+        }
+
+        return r.Within(Patterns.Count, 0, Channels.Count, 0, 0, rows * Channels.Count, 0);
+    }
+
+    /// <summary>The finished module of a reader, or null with the reason in the issues when it is over the limits.</summary>
+    internal TrackerModule? Build(ReadContext r) => Fits(r) ? Build() : null;
+
+    /// <summary>The finished module. A reader of a file uses the one with its context, which looks at the limits first.</summary>
     internal TrackerModule Build()
     {
         foreach (TrackerPattern p in Patterns) NeedChannels(p.Channels);

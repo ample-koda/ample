@@ -263,11 +263,65 @@ public sealed class TrackerImportTests
         AmpleDocument doc = TrackerRig.Parse(made.Song!);
         BlockNode chip = Assert.Single(doc.Blocks, b => b.Type == "opl");
         Assert.Equal(chip.Name, made.Block);
-        Assert.Equal(bytes, OplPresets.SoundOf(rig.Root, chip, EngineRig.Spec.Templates["opl"]).Patch.ToHex());
+        // the clip of this action has notes of its own, so the block has the volume: in the operators, as on the chip
+        Assert.Equal(TrackerBalance.ChipAtLevel(module.Samples[0].Opl!, volume / 64.0).ToHex(), OplPresets.SoundOf(rig.Root, chip, EngineRig.Spec.Templates["opl"]).Patch.ToHex());
         Assert.Equal(semitones != 0, doc.Blocks.Any(b => b.Type == "transpose" && b.Parameters.Any(p => p.Name == "semitones" && p.Value.Trim() == "12")));
-        Assert.Equal(volume != 64, chip.Parameters.Any(p => p.Name == "gain" && p.Value.StartsWith("-6", StringComparison.Ordinal)));
+        double gain = double.Parse(chip.Parameters.Single(p => p.Name == "gain").Value.Replace("dB", string.Empty, StringComparison.Ordinal), System.Globalization.CultureInfo.InvariantCulture);
+        Assert.Equal(20 * Math.Log10(TrackerBalance.ChipAgainstSamples(module) / 5.82), gain, 0.01);
         BuildReport report = await rig.BuildAsync(made.Song!);
         Assert.True(TrackerRig.Peak(rig.Sound(report, block: chip.Name)) > 0.01);
+    }
+
+    // an FM sound and a sample, in the module and as tracks: one is as much louder than the other in both
+    [Theory, Trait("Tracker", "I-15"), Trait("Speed", "Slow")]
+    [InlineData("mptm", 48, 64, 64)]
+    [InlineData("mptm", 48, 64, 64, 32)]
+    [InlineData("mptm", 48, 32, 64, 48)]
+    [InlineData("mptm", 24, 64, 64)]
+    [InlineData("mptm", 96, 64, 64)]
+    [InlineData("s3m", 48, 64, 64)]
+    [InlineData("mptm", 48, 32, 64)]
+    [InlineData("mptm", 48, 64, 32)]
+    public async Task An_FM_sound_and_a_sample_keep_their_balance_as_tracks(string format, int mix, int chip, int tone, int global = 64)
+    {
+        using TrackerRig rig = await TrackerRig.CreateAsync();
+        Directory.CreateDirectory(Path.Combine(rig.Root, "trackers"));
+        short[] wave = [.. Enumerable.Range(0, 88_200).Select(i => (short)(20_000 * Math.Exp(-i / 44_100.0) * Math.Sin(i * 2 * Math.PI * 261.6256 / 44_100)))];
+        File.WriteAllBytes(Path.Combine(rig.Root, "trackers", "tone.wav"), StereoWav.Encode(new StereoBuffer(wave, wave), 44_100));
+        TrackerModule both = Load(true, true);
+        double inModule = 20 * Math.Log10(Loud(Render(Load(true, false))) / Loud(Render(Load(false, true))));
+
+        TrackerImportResult made = Importer.Import(
+            new TrackerImportSource("both." + format, null, [], both), new TrackerImportOptions(TrackerImportMode.Tracks), Song, w => TrackerNewFiles.Free(rig.Root, w), CancellationToken.None);
+        Assert.Null(made.Problem);
+        Assert.Null(TrackerNewFiles.Write(rig.Root, made.Files));
+        BuildReport report = await rig.BuildAsync(made.Song!);
+        BlockNode[] blocks = [.. TrackerRig.Parse(made.Song!).Blocks];
+        double asTracks = 20 * Math.Log10(Loud(rig.Sound(report, block: blocks.Single(b => b.Type == "opl").Name)) / Loud(rig.Sound(report, block: blocks.Single(b => b.Type == "sampler").Name)));
+        Assert.True(Math.Abs(asTracks - inModule) < 1, FormattableString.Invariant($"the FM sound against the sample: {inModule:0.00} dB in the module, {asTracks:0.00} dB as tracks"));
+
+        TrackerModule Load(bool fm, bool sample)
+        {
+            int[] notes = [5, 5, 5, 6];
+            string rows = string.Concat(Enumerable.Range(0, 4).Select(i => FormattableString.Invariant(
+                $"  {i * 16}  1 {(fm ? $"C-{notes[i]} 01" : "...")} | 2 {(sample ? $"C-{notes[i]} 02" : "...")}\n")));
+            string name = FormattableString.Invariant($"trackers/both{(fm ? "-fm" : string.Empty)}{(sample ? "-tone" : string.Empty)}.ampletracker");
+            File.WriteAllText(Path.Combine(rig.Root, name), FormattableString.Invariant(
+                $"tracker 1\nformat {format}\nspeed 6  tempo 125  mix {mix}\nchannel 1 \"Fm\" pan 128\nchannel 2 \"Tone\" pan 128\n")
+                + FormattableString.Invariant($"sample 1 \"bell\" opl 21 31 4F 00 F2 D2 52 73 00 00 0C 00 rate 8363 volume {chip}{(global == 64 ? string.Empty : " global " + global)}\n")
+                + FormattableString.Invariant($"sample 2 \"tone\" file \"tone.wav\" rate 44100 volume {tone}\npattern 0 \"A\" rows 64 {{\n{rows}}}\nsequence 1 \"Main\" {{ 0 }}\n"));
+            return TrackerFiles.TryLoadFile(BuildFiles.Of(rig.Root, null), name, null, TrackerLimits.Default, CancellationToken.None).Loaded!.Module;
+        }
+
+        static float[] Render(TrackerModule module)
+        {
+            TrackerPlan plan = TrackerPlayer.Prepare(module, new TrackerPlayOptions(), TrackerLimits.Default, CancellationToken.None);
+            float[] sound = new float[2 * 44_100 * 7];
+            new TrackerPlayer(plan).Render(sound, 44_100 * 7);
+            return sound;
+        }
+
+        static double Loud(float[] sound) => Math.Sqrt(sound.Sum(v => (double)v * v));
     }
 
     [Fact, Trait("Tracker", "I-10")]

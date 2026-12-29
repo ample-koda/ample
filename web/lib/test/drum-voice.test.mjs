@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { renderDrumVoice, drumPattern, DRUM_VOICE_PRESETS } from '../drum-voice.mjs';
+import { cutoffText, renderDrumVoice, drumPattern, drumVoiceOf, DRUM_VOICE_PRESETS } from '../drum-voice.mjs';
 import { sameSamples } from './sample-compare.mjs';
 import { EXACT } from '../sample-math.mjs';
 
@@ -29,4 +29,16 @@ test('the step row puts the hit on every step that is on (twin of DrumVoice.Patt
   assert.deepEqual(Array.from(drumPattern([1, 0.5], [true, false, true, false], 120, 8)), [1, 0.5, 1, 0.5, 0, 0]);
   assert.deepEqual(Array.from(drumPattern([1, 0.5, 0.25], [true, true], 120, 8)), [1, 1.5, 0.75, 0.25, 0]);   // overlapping hits are added
   assert.equal(drumPattern([1], [false, false], 120, 44100).length, 2 * 5513 + 1);
+});
+
+test('a cutoff that sweeps keeps the end of its sweep when its start is written (twin of DrumVoiceKnobs.Write, #3294)', () => {
+  const swept = drumVoiceOf({ cutoff: '2200Hz..190Hz' });
+  assert.equal(cutoffText(swept, '1500 Hz'), '1500Hz..190Hz');
+  assert.equal(drumVoiceOf({ cutoff: cutoffText(swept, '1500 Hz') }).noiseCutoffEnd, 190);
+  assert.equal(cutoffText(drumVoiceOf({ cutoff: '2200 Hz' }), '1500 Hz'), '1500 Hz');   // a fixed cutoff stays one
+});
+
+test('every control of the drum voice panel that writes the cutoff goes through cutoffText', () => {
+  const panel = readFileSync(new URL('../../app/studio/panels/drum-voice.js', import.meta.url), 'utf8');
+  assert.equal(panel.match(/cutoffText\(/g)?.length, 2);   // the knob and Randomize a little
 });

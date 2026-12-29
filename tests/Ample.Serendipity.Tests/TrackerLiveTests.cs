@@ -82,6 +82,7 @@ public sealed class TrackerLiveTests : IAsyncLifetime
         songPath = session.FirstSong;
         Directory.CreateDirectory(Path.Combine(project, "trackers", "samples"));
         File.Copy(Path.Combine(from, "two.ampletracker"), Path.Combine(project, "trackers", "two.ampletracker"));
+        File.Copy(Path.Combine(from, "seven.ampletracker"), Path.Combine(project, "trackers", "seven.ampletracker"));
         foreach (string wav in Directory.GetFiles(Path.Combine(from, "samples"))) File.Copy(wav, Path.Combine(project, "trackers", "samples", Path.GetFileName(wav)));
     }
 
@@ -117,12 +118,32 @@ public sealed class TrackerLiveTests : IAsyncLifetime
     [InlineData("blend")]
     [InlineData("out")]
     [Trait("Tracker", "V-09")]
-    public async Task Every_block_after_the_lanes_is_the_build(string target)
+    public Task Every_block_after_the_lanes_is_the_build(string target) => IsTheBuildAsync(Song, target);
+
+    /// <summary>
+    /// A tracker without a placement is as long as its module, and a tremolo behind it as long as that, by the clock of a song whose tempo changes. The chain asked the length
+    /// without the templates of the project and got 8 bars (-53 dB off the take).
+    /// </summary>
+    /// <param name="lines">The settings of the tracker.</param>
+    /// <param name="mixer">Whether a mixer stands between the two.</param>
+    /// <returns>The task.</returns>
+    [Theory]
+    [InlineData("", false)]
+    [InlineData("  repeats 6\n", false)]
+    [InlineData("  repeats 6\n", true)]
+    [Trait("Tracker", "V-09")]
+    public Task An_effect_behind_a_tracker_that_is_not_placed_is_the_build_when_the_tempo_changes(string lines, bool mixer) => IsTheBuildAsync(
+        "composition \"t\" { ample 4  tempo 120  tempo 151.3 at 2  tempo 90 at 3 over 1  meter 7/8 at 4  master-seed 1 }\n\n"
+        + $"tracker t {{\n  file trackers/seven.ampletracker\n  tempo song\n{lines}}}\n\n" + (mixer ? "mixer mix {\n  from t.audio -> audio1\n}\n\n" : string.Empty)
+        + $"tremolo gate {{\n  sync 1/8\n  depth 100 %\n  shape gate\n  from {(mixer ? "mix" : "t")}.audio -> audio\n}}\n\nmaster final {{\n  tail off\n  from gate.audio -> audio\n}}\n",
+        "gate");
+
+    private async Task IsTheBuildAsync(string song, string target)
     {
-        (float[] want, bool wasFloat) = await TakeOf(Song, target);
+        (float[] want, bool wasFloat) = await TakeOf(song, target);
         Assert.True(wasFloat);
         List<Stream> opened = [];
-        FuseChainVoice voice = await VoiceAsync(Song, target, opened);
+        FuseChainVoice voice = await VoiceAsync(song, target, opened);
         bool waiting = FuseWorkers.BeginWait();
         try
         {

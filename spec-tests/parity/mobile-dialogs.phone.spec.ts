@@ -142,7 +142,7 @@ test('more dialogs fit 390 px: sound check and the export dialog', async ({ page
   await page.waitForTimeout(300);
   await fullScreen(page, 'dialog.soundcheck');
   await sound.locator('> .mob-back .mob-back-btn').tap();
-  await expect(sound).toHaveJSProperty('open', false);
+  await expect(page.locator('dialog.soundcheck[open]')).toHaveCount(0);
   await page.evaluate(() => import('/app/package.js').then((m) => { m.openExportDialog(); }));
   const exp = page.locator('dialog[open]').last();
   await expect(exp).toBeVisible();

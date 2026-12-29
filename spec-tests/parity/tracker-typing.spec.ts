@@ -112,6 +112,17 @@ test('W-UI-22 a note while the song plays goes to the row that is heard, and a c
   await plays(page, false);
 });
 
+test('W-UI-22 after a click on the transport the note keys go to the pattern, and after a key they stay', async ({ page }) => {
+  await startWith(page);
+  for (const name of ['Play song', 'Play pattern', 'Play from here', 'Record', 'Follow', 'Stop']) {
+    await tool(page, name).click();
+    await expect(grid(page), name).toBeFocused();
+    await tool(page, name).focus();
+    await page.keyboard.press('Space');
+    await expect(tool(page, name), name).toBeFocused();
+  }
+});
+
 test('W-UI-23 select, cut, paste, and a paste that keeps what is there', async ({ page, context }) => {
   await context.grantPermissions(['clipboard-read', 'clipboard-write']);
   const file = await startWith(page), before = await fileText(file);
@@ -143,7 +154,7 @@ test('W-UI-24 cells of OpenMPT come in, and go out as OpenMPT reads them', async
   await at(page, 1, 4);
   await keys(page, 'Shift+ArrowDown', 'Shift+ArrowDown');
   await tool(page, 'Pattern menu').click();
-  await chooseMenu(page, 'Copy for OpenMPT');
+  await chooseMenu(page, 'Copy for another tracker');
   await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toMatch(/^ModPlug Tracker\s+IT\r?\n\|G-5/);
 });
 
@@ -151,7 +162,7 @@ test('W-UI-25 transpose, interpolate and shrink through the menu', async ({ page
   const file = await startWith(page), before = await fileText(file);
   await at(page, 0, 1);
   await keys(page, 'Shift+End');
-  await command(page, 'Selection', 'Transpose...');
+  await command(page, 'Selection', 'Transpose…');
   await answer(page, 'Transpose', { Semitones: '3' });
   await becomesRow(file, 12, '1 D#5 01 v64');
   await undoGivesBack(page, () => fileText(file), before);

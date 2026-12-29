@@ -256,7 +256,7 @@ function rewindPanel(context) {
           { label: 'Play from here', fn: () => { seek(t); if (!live.source) startLive(live.offset); } });
         if (live.range) items.push({ label: 'Clear the loop range', fn: () => { live.range = null; if (live.source) startLive(here()); draw(); } });
       }
-      showMenu(event.clientX, event.clientY, items);
+      showMenu(event.clientX, event.clientY, items, { plan: 'plain' });
     };
   }
 

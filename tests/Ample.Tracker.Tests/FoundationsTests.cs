@@ -27,6 +27,19 @@ public class FoundationsTests
         }
     }
 
+    // security finding 203: halving and doubling never ended for these
+    [Fact]
+    [Trait("Matrix", "KG-01")]
+    public void The_logarithm_ends_for_every_number()
+    {
+        Assert.Equal(double.NegativeInfinity, Logs.Log2(0));
+        Assert.Equal(double.PositiveInfinity, Logs.Log2(double.PositiveInfinity));
+        Assert.All([-1, double.NegativeInfinity, double.NaN], value => Assert.Equal(double.NaN, Logs.Log2(value)));
+        Assert.Equal(-1074, Logs.Log2(double.Epsilon));
+        Assert.Equal(1024, Logs.Log2(double.MaxValue), 9);
+        Assert.Equal(3, Logs.Log2(8));
+    }
+
     [Fact]
     [Trait("Matrix", "KG-02")]
     public void A_place_of_a_frame_gives_the_frame_back()

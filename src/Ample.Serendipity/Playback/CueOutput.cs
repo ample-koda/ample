@@ -44,7 +44,7 @@ public sealed class CueOutput : IDisposable, ISoundDevice
     public static string? WhyNot(string? cueDeviceId, string? masterDeviceId, IReadOnlyList<(string Id, string Name)> available)
     {
         ArgumentNullException.ThrowIfNull(available);
-        if (string.IsNullOrEmpty(cueDeviceId)) return "No headphone device is chosen (Settings, Audio & playback, Headphone cue device).";
+        if (string.IsNullOrEmpty(cueDeviceId)) return "No headphone device is chosen (Settings, Audio and playback, Headphone cue device).";
         if (!available.Any(d => string.Equals(d.Id, cueDeviceId, StringComparison.Ordinal))) return "The headphone device is not connected.";
         if (string.Equals(cueDeviceId, masterDeviceId, StringComparison.OrdinalIgnoreCase))
         {

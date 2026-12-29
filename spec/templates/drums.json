@@ -46,7 +46,7 @@
       "name": "pattern",
       "type": "text",
       "default": "beat-A",
-      "doc": "A pattern name (beat-A, beat-B) or voice grids like kick:x...x... snare:....x...: one character per sixteenth note (x hit, X accent, o ghost, . rest). 16 steps fill a 4/4 bar, a shorter grid repeats inside the bar, a longer grid goes on over the next bars (32 steps are two bars). A step can say more (every addition is optional): a strength after the letter (x7, 0 silent to 9 full), < or << earlier and > or >> later (by the nudge parameter), f a flam (a soft grace hit just before), r3 a roll (3 even hits in the step, r2 to r32; r3-10 softer at every hit), ? or ?30% a chance in percent that it plays (the number always with its percent sign) (seeded, the same every build), _ per step the hit lasts longer (the built-in sound; a sample plays in full). Use the expanded editor for longer definitions.",
+      "doc": "A pattern name (beat-A, beat-B) or voice grids like kick:x...x... snare:....x...: one step per sixteenth note: x hit, X accent, o ghost, . rest, f a flam (a soft grace hit just before), r3 a roll (3 even hits in the step, r2 to r32; r3-10 softer at every hit). f and r3 take the place of the x: snare:x...r3.. is 8 steps, xr3 is two. 16 steps fill a 4/4 bar, a shorter grid repeats inside the bar, a longer grid goes on over the next bars (32 steps are two bars). A step can say more (every addition is optional): a strength after the letter (x7, 0 silent to 9 full), < or << earlier and > or >> later (by the nudge parameter), ? or ?30% a chance in percent that it plays (the number always with its percent sign) (seeded, the same every build), _ per step the hit lasts longer (the built-in sound; a sample plays in full). Use the expanded editor for longer definitions.",
       "modalEditor": true,
       "multiline": true,
       "kind": "pattern"
@@ -58,7 +58,7 @@
       "kind": "number",
       "min": 1,
       "max": 512,
-      "doc": "Length of the drum block in bars."
+      "doc": "Length of the drum block in bars. A new block says 16. Without the line it is 8 bars, or as long as its song line when that is longer (from ample 4)."
     },
     {
       "name": "steps",
@@ -162,7 +162,7 @@
       "type": "text",
       "default": "",
       "kind": "text",
-      "doc": "The sections in order: a pattern name with an optional number of bars, for example verse*4 fill chorus*8. The word pattern is the plain pattern of the block. The sequence repeats when the block is longer. Empty: the plain pattern plays on every bar.",
+      "doc": "The sections in order: a pattern name with an optional number of bars, for example verse*4 fill chorus*8. The word pattern is the plain pattern of the block, and rest is a bar without a hit (pattern*4 rest*2). The sequence repeats when the block is longer. Empty: the plain pattern plays on every bar.",
       "placeholder": "verse*4 fill chorus*8"
     },
     {
@@ -197,6 +197,29 @@
         "ample-legacy-v0.2.2"
       ],
       "doc": "Which maths the samples are made with. exact: the engine's own functions, the same bits on every machine (the default from ample 3). ample-legacy-v0.2.2: the functions of the platform's C library, as ample 1 and 2 played them (they may differ in the last bit between machines)."
+    },
+    {
+      "name": "open-length",
+      "type": "text",
+      "default": "content",
+      "kind": "choice",
+      "options": [
+        "content",
+        "ample-legacy-v0.3.2"
+      ],
+      "doc": "The length of a block without a placement and without bars. content: as long as what it holds when that is more than 8 bars (the default from ample 4). ample-legacy-v0.3.2: 8 bars, as ample 3 played it. A block without the line plays the reading of its song's version."
+    },
+    {
+      "name": "sfz-keys",
+      "type": "text",
+      "default": "control",
+      "kind": "choice",
+      "options": [
+        "control",
+        "linuxsampler",
+        "ample-legacy-v0.3.2"
+      ],
+      "doc": "The keys of an SFZ file (kit, map, fallback or a voice) with a note_offset or octave_offset in its <control>. control: the offset is added to the keys that are written in the file, and it holds until a later <control> writes another value (the default from ample 4; so in sfizz, and in ARIA by the description on sfzformat.com). linuxsampler: the same, but a new <control> begins without offsets, as in LinuxSampler. ample-legacy-v0.3.2: the keys as they are written, as ample 3 played them. A file with one <control> sounds the same in the first two, and an SFZ file without such an offset in all three. A block without the line plays the reading of its song's version."
     }
   ],
   "sections": [

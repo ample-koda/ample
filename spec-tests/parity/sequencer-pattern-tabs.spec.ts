@@ -29,7 +29,7 @@ test('a double-click on the chosen tab asks for a new name', async ({ page }) =>
 
 test('a right-click on a tab has the actions of the buttons beside the tabs', async ({ page }) => {
   await page.locator('#sq-patterns .sqtab[data-pattern="chorus"]').click({ button: 'right' });
-  await expect(page.locator('#menu')).toContainText('Rename...');
+  await expect(page.locator('#menu')).toContainText('Rename…');
   await expect(page.locator('#menu')).toContainText('Duplicate');
   await page.locator('#menu').getByText('Duplicate', { exact: true }).click();
   await expect(page.locator('#sq-patterns .sqtab')).toHaveCount(4);

@@ -51,9 +51,10 @@ public static class TrackerLiveEdit
     /// <summary>Whether a twin was made from a file.</summary>
     /// <param name="twin">The twin.</param>
     /// <param name="path">The file, from the project, with <c>/</c>.</param>
-    /// <returns>True when it reads the file.</returns>
+    /// <returns>True when it reads the file, or would if it were there.</returns>
     public static bool Reads(IStreamingInstrument twin, string path) =>
         Of(twin) is { } tracker && (tracker.Tiles.Prepared.Loaded.Files.Any(f => string.Equals(f.Path, path, StringComparison.OrdinalIgnoreCase))
+            || tracker.Tiles.Prepared.Loaded.Passed.Contains(path, StringComparer.OrdinalIgnoreCase)
             || tracker.Tiles.Prepared.Loaded.Missing.Any(m => path.EndsWith(m.Name.Replace('\\', '/'), StringComparison.OrdinalIgnoreCase)));
 
     /// <summary>Why a block has no twin: the refusal of the build, as a sentence with its code.</summary>
@@ -85,8 +86,8 @@ public static class TrackerLiveEdit
         ArgumentNullException.ThrowIfNull(before);
         ArgumentNullException.ThrowIfNull(after);
         long module = TrackerTiles.ModuleFrame(before.Places, frame), origin = frame - module;
-        if (module >= before.Plan.LengthFrames) return frame;
-        long there = origin + PlaceOf(before.Plan, after.Plan, module);
+        if (module >= before.PlanAt(frame).LengthFrames) return frame;
+        long there = origin + PlaceOf(before.PlanAt(frame), after.PlanAt(frame), module);
         // a placement that begins the module again ends where it ends: a place behind it is not heard there
         return TrackerTiles.ModuleFrame(after.Places, there) == there - origin && there < after.Places.Frames ? there : frame;
     }

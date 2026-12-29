@@ -266,6 +266,7 @@ public sealed class MixerFxRow : Canvas
         {
             Button bypass = Small(off ? "○" : "●", $"{fx} {(off ? "switch on" : "bypass")}", off ? "Bypassed: click to switch the effect on" : "On: click to bypass it (enabled off)");
             bypass.Foreground = off ? EffectPlot.Paint(0x9D, 0x9D, 0x9D) : EffectPlot.Paint(0x00, 0x7A, 0xCC);
+            if (StudioMaterials.On) bypass.Content = StudioMaterials.Lamp(!off);
             bypass.Click += (_, _) => SongEdited?.Invoke((text, context) => ChainEdits.Enable(text, context, fx, off), off ? $"{fx} on." : $"{fx} bypassed.");
             SongLearn.For(Document, fx)?.Invoke(bypass, "enabled");
             top.Children.Add(bypass);
@@ -305,6 +306,31 @@ public sealed class MixerFxRow : Canvas
             Background = EffectPlot.Paint(0x25, 0x25, 0x26),
             Opacity = off ? 0.6 : 1,
         };
+        ContextMenu menu = new();
+        void Add(string header, Action run, bool enabled = true)
+        {
+            MenuItem item = new() { Header = header, IsEnabled = enabled };
+            item.Click += (_, _) => run();
+            menu.Items.Add(item);
+        }
+
+        bool free = Song is { IsReadOnly: false };
+        Add("Open", () => Song?.OpenBlock(fx), Song is not null);
+        Add(off ? "Switch on" : "Bypass", () => SongEdited?.Invoke((text, context) => ChainEdits.Enable(text, context, fx, off), off ? $"{fx} on." : $"{fx} bypassed."), canBypass && free);
+        menu.Items.Add(new Separator());
+        Add("Earlier", () => Move(-1), k > 0 && free);
+        Add("Later", () => Move(1), k < effects.Count - 1 && free);
+        Add("Go to its line in Source", () => Song?.ShowBlockSource(fx), Song is not null);
+        menu.Items.Add(new Separator());
+        Add("Remove", () => SongEdited?.Invoke((text, context) => remove(text, context, fx), $"Took {fx} out of the chain."), free);
+        if (Song is { } song)
+        {
+            Add("Play on its own", () => song.PlayAlone(fx));
+            foreach ((string header, _, Action run) in song.ShowItems(fx, "Mixer").Where(i => i.Header == "Board")) Add(header, run);
+        }
+
+        ThingMenu.Keep(menu, "mixer-effect");
+        chip.ContextMenu = menu;
         AutomationProperties.SetName(chip, fx);
         AutomationProperties.SetItemStatus(chip, off ? "bypassed" : "on");
         return chip;

@@ -23,10 +23,7 @@ internal static class NoteBakeCommands
                 string path = Path.GetFullPath(parse.GetValue(song)!);
                 string folder = Path.GetDirectoryName(path)!;
                 // project files (a bake kept in a file) are relative to the project: the folder above the song that has .ample
-                for (string? up = folder; up is not null; up = Path.GetDirectoryName(up))
-                {
-                    if (Directory.Exists(Path.Combine(up, ".ample"))) { folder = up; break; }
-                }
+                folder = Ample.Storage.Projects.ProjectLayout.ProjectAbove(folder) ?? folder;
 
                 SpecData spec = (parse.GetValue(root) is { } r ? SpecRoot.At(r) : SpecRoot.Find()).LoadSpecData();
                 using Ample.Engine.Modules.ModuleService modules = Ample.Engine.Modules.ModuleService.WithUserLibrary(folder, new Ample.Audio.IO.SystemClock());

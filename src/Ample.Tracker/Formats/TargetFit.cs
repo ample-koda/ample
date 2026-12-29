@@ -82,6 +82,7 @@ internal sealed class TargetFit
         token.ThrowIfCancellationRequested();
         if (rules.Format == TrackerFormat.S3m) RateFit.Run(d, losses);
         Cells();
+        if (rules.Format == TrackerFormat.S3m) MixedChannels();
         PatternSettings();
         if (rules.Format != TrackerFormat.Mptm) Orders(sequence);
         ModEnd();
@@ -497,6 +498,29 @@ internal sealed class TargetFit
             }
 
             if (cells is not null) d.Patterns[p] = old with { Cells = [.. cells] };
+        }
+    }
+
+    // Scream Tracker 3 gives a channel to samples or to the FM chip. The file holds both and other players play both, so this is said and nothing changes.
+    private void MixedChannels()
+    {
+        int[] first = new int[d.Channels.Count];
+        for (int p = 0; p < d.Patterns.Count; p++)
+        {
+            TrackerPattern pattern = d.Patterns[p];
+            for (int i = 0; i < pattern.Cells.Length; i++)
+            {
+                int number = pattern.Cells[i].Instrument, channel = i % pattern.Channels;
+                if (number < 1 || number > d.Samples.Count) continue;
+                TrackerSample sample = d.Samples[number - 1];
+                if (sample.Opl is null && sample.Frames == 0) continue;
+                int kind = sample.Opl is null ? 1 : 2;
+                if (first[channel] == 0) first[channel] = kind;
+                if (first[channel] == kind || first[channel] == 3) continue;
+                first[channel] = 3;
+                losses.Add("Channels that play samples and FM instruments: Scream Tracker 3 does not support that. OpenMPT plays them.",
+                    new TrackerPlace(Pattern: p, Row: i / pattern.Channels, Channel: channel + 1), false);
+            }
         }
     }
 

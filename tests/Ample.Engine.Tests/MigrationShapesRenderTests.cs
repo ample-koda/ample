@@ -98,4 +98,32 @@ public sealed class MigrationShapesRenderTests
             Assert.True(rig.MasterSha(joined) != rig.MasterSha(after), shape + ": the song without the word should join the tie");
         }
     }
+
+    private const string Notes = "midi-clip c at 1 for 1 {\n  notes 1:0:1:60:100 1:2:1:64:100\n}\n";
+    private const string Keys = "component koda.fx.keys version 1.0.0 current {\n  input notes: Notes\n  output audio: Audio\n  process {\n    emit notes\n      |> piano()\n"
+        + "      |> compressor(ratio=40, threshold=-30dB)\n  }\n}\n";
+
+    // the blocks a component of the song makes follow the version of the song: the migration writes their old words into the process
+    [Theory]
+    [InlineData("a component of the song", Keys + Notes + "koda.fx.keys d at 1 for 1 {\n  from c.notes -> notes\n}\n")]
+    [InlineData("a block named default that draws nothing", "midi-clip default at 1 for 1 {\n  notes 1:0:1:60:100\n}\nsynth d at 1 for 1 {\n  from default.notes -> notes\n}\n")]
+    public async Task A_song_that_is_expanded_or_renamed_migrates_and_plays_the_same_bytes(string shape, string body)
+    {
+        string old = Head + body + Master, migrated = AmpleMigration.Plan(old, EngineRig.Spec).Text;
+        Assert.NotEqual(old, migrated);
+        using EngineRig rig = await EngineRig.CreateAsync();
+        using Ample.Engine.Modules.ModuleService modules = new(rig.ProjectRoot, (Ample.Storage.Library.Library?)null);
+        BuildReport played = await rig.Engine.BuildAsync(modules.ParseExpanded(old, EngineRig.Spec));
+        BuildReport after = await rig.Engine.BuildAsync(modules.ParseExpanded(migrated, EngineRig.Spec));
+        Assert.All(played.Blocks.Concat(after.Blocks), b => Assert.Contains(b.Status, Built));
+        Assert.True(rig.MasterSha(played) == rig.MasterSha(after), shape);
+    }
+
+    [Fact]
+    public void A_block_the_migration_may_rename_draws_nothing_from_its_name() =>
+        Assert.All(AmpleMigration.NameIsNoSeed, type =>
+        {
+            Assert.True(BuildEngine.IsSeedFree(type), type);
+            Assert.Contains(type, EngineRig.Spec.Templates.Keys);
+        });
 }

@@ -158,7 +158,7 @@ public static partial class ClipLevels
         ArgumentNullException.ThrowIfNull(song);
         // in a song with later tempos the build writes a random curve as points, which every instrument follows in every version
         if (!Types.Contains(clip.Type) || Said(clip, DrawnParameter).Length > 0 || !song.OneTempo) return [];
-        List<ClipController> drawn = [.. Controllers(clip).Where(c => IsDrawnSound(c.Unit, c.Value) && !TooMany(c, song))];
+        List<ClipController> drawn = [.. Controllers(clip).Where(c => IsDrawnSound(c.Unit, c.Value) && !TooMany(clip, c, song))];
         if (drawn.Count == 0) return [];
         return
         [
@@ -251,7 +251,7 @@ public static partial class ClipLevels
     private static List<ClipController> Unusable(BlockNode clip, SongFacts song)
     {
         if (!Types.Contains(clip.Type) || Said(clip, DrawnParameter).Length > 0) return [];
-        List<ClipController> calls = [.. Controllers(clip).Where(c => CallOf(c.Value) is LevelCall.Malformed or LevelCall.Unknown || TooMany(c, song))];
+        List<ClipController> calls = [.. Controllers(clip).Where(c => CallOf(c.Value) is LevelCall.Malformed or LevelCall.Unknown || TooMany(clip, c, song))];
         if (calls.Count == 0) return [];
         // a gm, a midi-render, a plugin and a synth or sampler with sections read every controller, so they refused a malformed random
         bool refused = Readers(clip, song).Any(r => r.Kind == ClipLevelReader.Controllers || r.Block.Type == PluginSchema.BlockType
@@ -286,10 +286,11 @@ public static partial class ClipLevels
         return AmpleVersions.WithValues(block, p => values.TryGetValue(p.Name, out string? value) ? value + After(p) : p.Value);
     }
 
-    // more values than a random curve may have (RandomCurves.MaxPoints, counted from bar 1 to bar 257): the build refuses it where it is followed
-    private static bool TooMany(ClipController c, SongFacts song) =>
+    // more values than a random curve may have, or so close to it that a sample rate decides: the build refuses it where it is followed. Counted as the build does, on the
+    // clock of the song from the bar where the clip starts (#3229)
+    private static bool TooMany(BlockNode clip, ClipController c, SongFacts song) =>
         CallOf(c.Value) == LevelCall.Drawn && RandomCurveText.Read(Text(c.Value)) is { } curve
-        && 256.0 * (curve.Seconds ? song.SecondsPerBar : 1) / curve.Rate >= 8190;
+        && curve.ValuesOn(song.Clock.From(clip.Parts.Count > 0 ? Math.Max(1, clip.Parts.Min(p => p.At)) : 1)) >= RandomCurveText.MaxValues - 2;
 
     // a text for a value that needs quotes: they stand in the song already when the parser took them off
     private static string Quoted(Parameter p, string text) => p.Written is null ? "\"" + text + "\"" : text;

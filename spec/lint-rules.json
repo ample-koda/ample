@@ -119,6 +119,14 @@
       "description": "A part of an instrument lies where its midi-clip has no notes any more: a second part goes on in the notes, unless the midi-clip says placements restart, so nothing is heard there.",
       "autofix": null,
       "since": "1.0"
+    },
+    {
+      "code": "L016",
+      "name": "chord-not-built",
+      "defaultLevel": "warning",
+      "description": "A name in the chords line of a midi-clip is not a chord symbol (a root, a quality the clip knows and an optional /bass), so the clip plays the triad of its root there.",
+      "autofix": null,
+      "since": "1.0"
     }
   ]
 }

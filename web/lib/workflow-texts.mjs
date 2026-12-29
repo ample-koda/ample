@@ -20,6 +20,7 @@ export const BEHAVIOUR_TEXTS = Object.freeze({
     values: { on: 'On', off: 'Off', window: 'Open the preview window' } },
   'mixer.mute-right': { title: 'Right click on M in the mixer',
     values: { menu: 'Opens the menu of the channel', solo: 'Plays only that channel' } },
+  'playlist.view': { title: 'The Playlist opens with', values: { lines: 'A line for each sound', tracks: 'Free tracks' }, only: 'studio' },
   'transport.modes': { title: 'Choices beside Play', values: { engines: 'Build, Fuse and Pulse', 'pattern-song': 'Pattern and song' } },
   'transport.start': { title: 'Play starts with', values: { last: 'The mode that was used last', build: 'Build', fuse: 'Fuse', pulse: 'Pulse' },
     web: { last: 'The way that was used last', build: 'Exact: builds the song first and sounds like the export', pulse: 'Live: plays without a build, as far as the browser can' } },
@@ -44,4 +45,4 @@ export const WORKFLOW_TEXTS = Object.freeze({
 export const WORKFLOW_NOTE = 'This changes the layout, the keys and the mouse. Your song stays the same. You can switch later in the settings.';
 /** What stands under the same choice in the settings. */
 export const WORKFLOW_SETTINGS_NOTE =
-  'This changes the layout, the keys, the mouse and the settings below. Your song stays the same, and so do the shortcut keys you changed yourself.';
+  'This changes the layout, the keys, the mouse and the settings below. Your song stays the same, and so does everything you changed yourself.';

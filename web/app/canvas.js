@@ -2,12 +2,14 @@
 // Every change of the song is an edit call to the server; this file keeps no authoritative state.
 // @ample:canvas @ample:ports-links @ample:groups
 
+import { MOST_INPUTS } from '../lib/mix-channels.mjs';
 import { offeredTemplates } from '../lib/hidden-blocks.mjs';
 import { llamaAvatarButton } from './llama-avatar.js';
 import { catAvatarButton } from './miauw-avatar.js';
 import { derivedChips, derivedMenuItems } from './package.js';
 import { aiItems } from './ai.js';
 import { $, el, showMenu, toast, ask } from './ui.js';
+import { markThing, wireThings } from '../lib/view-menu.mjs';
 import './board-zoom.js';
 import { addSound, asWav, barsFor, connectsNew, fileSeconds, placeSoundFile, setConnectsNew } from './new-sound.js';
 import { isSound } from '../lib/route-targets.mjs';
@@ -38,7 +40,7 @@ import { isExpression, seedSites, stableNameOf } from '../lib/note-pipeline.mjs'
 import { refKey } from '../lib/block-activity.mjs';
 import { openMidiCompare } from './midi-compare-view.js';
 import { V, setView } from './views.js';
-import { commandsOf, pressed, registerBoardCommands } from './keymap.js';
+import { commandsOf, pressed, registerBoardCommands, registerThingActions } from './keymap.js';
 import { openStudioPanel } from './studio/modal.js';
 import { hasStudioPanel } from './studio/panels/registry.js';
 import { volumeControls } from './studio/panels/volume.js';
@@ -58,9 +60,10 @@ import { importModule, isModulePath } from './tracker-import.js';
 import { isForeignProject } from '../lib/migrate-files.mjs';
 import { trackerMoveItems } from './tracker-moves.js';
 import { renderBlockToFile } from './renderfile.js';
-import { TINTS, tintOf } from '../lib/tint.mjs';
+import { tintColour, tintOf } from '../lib/tint.mjs';
 import { songPlaces, tempoOfBlock } from './song-time.js';
 import { centredOn, miniFit, visibleBoard } from '../lib/mini-map.mjs';
+import { soundOnApproach } from './sound-source.js';
 
 /** The edits for a list of { name, value } (set) and { name, remove: true } (remove the line) of one block. */
 const parameterEdits = (block, values) => values.map(({ name, value, remove }) => (remove
@@ -147,7 +150,11 @@ export function showConnectionContextMenu(to, source, output, input) {
   if (!a || !b) return;
   const from = portPos(a, 'out', l[1]), toPos = portPos(b, 'in', l[3]), r = canvasRect(), mid = { x: (from.x + toPos.x) / 2, y: (from.y + toPos.y) / 2 };
   S.view.x = r.width / 2 - mid.x * S.view.k; S.view.y = r.height / 2 - mid.y * S.view.k; applyView();
-  showMenu(r.left + r.width / 2, r.top + r.height / 2, [{ head: `${real.type} connection` }, { label: real.disabled ? 'Enable connection' : 'Disable connection', fn: () => edit([{ type: 'setConnectionDisabled', to: real.to, input: real.inName, disabled: !real.disabled }]) }, { label: 'Delete link', danger: true, fn: () => edit([...pinUnplaced(), { type: 'disconnect', to: real.to, input: real.inName }]) }]);
+  showMenu(r.left + r.width / 2, r.top + r.height / 2, [
+    { head: `${real.type} connection` },
+    { label: real.disabled ? 'Enable connection' : 'Disable connection', fn: () => edit([{ type: 'setConnectionDisabled', to: real.to, input: real.inName, disabled: !real.disabled }]) },
+    { label: 'Delete link', danger: true, fn: () => edit([...pinUnplaced(), { type: 'disconnect', to: real.to, input: real.inName }]) },
+  ], { plan: 'plain' });
 }
 
 /* ---------- drawing ---------- */
@@ -348,7 +355,7 @@ function growMixer(n, event, grip) {
   const clearGhosts = () => { ghosts.splice(0).forEach((ghost) => ghost.remove()); box.style.paddingBottom = ''; };
   const updateLanes = (move) => {
     if (move.pointerId !== pointerId) return;
-    lanes = Math.max(2, used, Math.min(16, lanes0 + Math.round((move.clientY - y0) / S.view.k / ROW)));
+    lanes = Math.max(2, used, Math.min(MOST_INPUTS, lanes0 + Math.round((move.clientY - y0) / S.view.k / ROW)));
     grip.title = `${lanes} input lanes${lanes === used && lanes > 4 ? ' (the lanes in use cannot be taken away)' : ''}`;
     // show the new lanes while dragging: the block grows and the lanes to come appear as dimmed ports
     clearGhosts();
@@ -530,7 +537,7 @@ function nodeEl(n) {
   }
   d.tabIndex = n.proxy ? -1 : 0;
   d.setAttribute('role', 'group');
-  { const tint = n.proxy ? '' : tintOf(n.params); if (tint) { d.classList.add('tinted'); d.style.setProperty('--tint', TINTS[tint]); d.dataset.tint = tint; } }
+  { const tint = n.proxy ? '' : tintOf(n.params); if (tint) { d.classList.add('tinted'); d.style.setProperty('--tint', tintColour(tint)); d.dataset.tint = tint; } }
   d.setAttribute('aria-label', n.proxy ? n.title : `${n.title}, ${S.tpl[n.tpl]?.component ? `${S.tpl[n.tpl].title} (${n.tpl})` : n.tpl}, ${n.cls}${n.flags.includes('disabled') ? ', disabled' : ''}`);
   d.setAttribute('aria-disabled', String(!n.proxy && !!(n.disabledBy || n.flags.includes('disabled'))));
   d.onfocus = () => { if (!n.proxy && !S.selSet.has(n.id)) { select(n.id); notifySelection(); } };
@@ -843,11 +850,12 @@ function nodeEl(n) {
     }
     if (S.peek?.ai && !n.isGroup && !n.proxy && S.peek.audio?.has(n.id)) {
       // a block of the AI proposal that was built: it plays (and can be scrubbed and repeated) from the temporary project of the proposal, without building again
-      const au = el('audio', { controls: true, preload: 'none', className: 'ai-peek-audio', src: `/api/ai/tasks/${S.peek.ai}/audio?block=${encodeURIComponent(n.id)}`, 'aria-label': `${n.title} of the AI proposal` });
+      const player = el('audio', { controls: true, preload: 'none', className: 'ai-peek-audio', 'aria-label': `${n.title} of the AI proposal` });
+      const au = soundOnApproach(player, `/api/ai/tasks/${S.peek.ai}/audio?block=${encodeURIComponent(n.id)}`);
       registerPlaybackAudio(au);
       au.onpointerdown = (ev) => ev.stopPropagation();
       au.onclick = (ev) => ev.stopPropagation();
-      au.onplay = () => { import('./ai.js').then((m) => m.stopPreview()); document.querySelectorAll('.ai-peek-audio').forEach((a) => { if (a !== au) a.pause(); }); };   // one sound at a time
+      au.onplay = () => { import('./ai.js').then((m) => m.stopPreview(au)); };   // one sound at a time
       f.append(au);
     } else if (S.peek?.ai && !n.isGroup && !n.proxy && n.outs.some((o) => o[1] === 'audio') && !take) {
       // in the read-only preview of an AI proposal a block has no take of its own: this builds it in the proposal and plays it
@@ -866,7 +874,7 @@ function nodeEl(n) {
     if (st.st) d.classList.add(`st-${st.st}`);
     if (st.bad) d.classList.add('st-failed');
   }
-  d.oncontextmenu = (e) => { e.preventDefault(); e.stopPropagation(); if (!S.selSet.has(n.id)) select(n.id); notify(); nodeMenu(e, n); };
+  markThing(d, boardPlanOf(n), (e) => { if (!S.selSet.has(n.id)) select(n.id); notify(); return nodeMenuItems(n, whereOf(e)); });
   d.ondblclick = (e) => {
     e.stopPropagation();
     if (n.isGroup) enter(n);
@@ -957,7 +965,11 @@ export function drawLinks() {
     hit.oncontextmenu = (e) => {
       e.preventDefault(); e.stopPropagation();
       S.selLink = linkId(l);
-      showMenu(e.clientX, e.clientY, [{ head: `${type} link${l[4]?.disabled ? ' · disabled' : ''}` }, { label: l[4]?.disabled ? 'Enable connection' : 'Disable connection', fn: () => l[4] && edit([{ type: 'setConnectionDisabled', to: l[4].to, input: l[4].inName, disabled: !l[4].disabled }]) }, { label: 'Delete link', danger: true, fn: () => deleteLink(l) }]);
+      showMenu(e.clientX, e.clientY, [
+        { head: `${type} link${l[4]?.disabled ? ' · disabled' : ''}` },
+        { label: l[4]?.disabled ? 'Enable connection' : 'Disable connection', fn: () => l[4] && edit([{ type: 'setConnectionDisabled', to: l[4].to, input: l[4].inName, disabled: !l[4].disabled }]) },
+        { label: 'Delete link', danger: true, fn: () => deleteLink(l) },
+      ], { plan: 'plain' });
     };
     linksSvg.append(vis, hit);
   });
@@ -1788,20 +1800,36 @@ function lineNameItems(n) {
   } }));
 }
 
-function nodeMenu(e, n) {
+/** Where a menu asked from a key or a long press opens: at the pointer when the event has one, else in the middle of the board. */
+const whereOf = (e) => {
+  const x = e?.clientX ?? e?.x, y = e?.clientY ?? e?.y;
+  if (typeof x === 'number' && typeof y === 'number') return { clientX: x, clientY: y };
+  const r = canvasRect();
+  return { clientX: r.left + r.width / 2, clientY: r.top + r.height / 2 };
+};
+
+/** The plan of the menu of a block on the board: a group has its own card, the lines inside a group (proxies) have a plain menu. */
+const boardPlanOf = (n) => (n.proxy ? 'plain' : n.isGroup ? 'board-group-card' : 'board-block');
+
+/** The items of the menu of a block, in any order: the plan of its kind puts them in place (ThingMenus.txt). What changes the song has `edits`: grey in a read-only song. */
+function nodeMenuItems(n, e) {
+  const ed = (item) => ({ ...item, edits: true });
   if (n.proxy) {
     const groupId = n.groupId;
     const own = (n.bound || []).map((b, i) => (b ? { b, i } : null)).filter(Boolean);
     const remove = (b) => (n.id === 'out' ? exposeOutput(groupId, b.block, b.out, null, null, false) : exposeInput(groupId, b.block, b.input, null, false));
     const away = own.map(({ b, i }) => ({ label: `Remove the line "${(n.id === 'out' ? n.ins[i] : n.outs[i])[0]}"`, fn: () => remove(b) }));
-    showMenu(e.clientX, e.clientY, [{ head: n.title }, ...lineNameItems(n), ...away, { label: 'Up one level', fn: up }]);
-    return;
+    return [{ head: n.title }, ...lineNameItems(n), ...away, { label: 'Up one level', fn: up }];
   }
-  if (n.isMidiEventNode) { showMenu(e.clientX, e.clientY, [{ head: n.title }, { label: 'Edit track events', fn: () => { select(n.id); notifySelection(); } }, { label: 'Show in the source editor', fn: () => gotoSource(n) }]); return; }
-  if (n.isModule) { showMenu(e.clientX, e.clientY, [{ head: `${n.title}  (module)` }, ...(n.isMidiModule ? [{ label: 'Convert and download MIDI', fn: () => api.downloadMidiModule(n.moduleName).then(warnings => { if (warnings) toast(warnings); }).catch(error => toast(error.message)) }] : []), { label: 'Open module (double-click)', fn: () => enter(n) }, { label: 'Show in the source editor', fn: () => gotoSource(n) }]); return; }
-  const ro = readOnly();
-  if (ro) { showMenu(e.clientX, e.clientY, [{ head: `${n.title} (read-only)` }, { label: 'Show in the source editor', fn: () => gotoSource(n) }, ...(S.peek?.ai && !n.isGroup && !n.proxy ? [{ label: 'Build and listen to this block (AI proposal)', fn: () => import('./ai.js').then((m) => m.buildAndListen(S.peek.ai, n.id)) }] : [])]); return; }
+  const showSource = { label: 'Show source', fn: () => gotoSource(n) };
+  if (n.isMidiEventNode) return [{ label: 'Track events…', fn: () => { select(n.id); notifySelection(); } }, showSource];
+  if (n.isModule) {
+    return [{ label: 'Open', hint: 'Double-click', fn: () => enter(n) }, showSource,
+      ...(n.isMidiModule ? [{ label: 'Block tools', children: [{ label: 'Convert and download MIDI', fn: () => downloadMidiModule(n) }] }] : [])];
+  }
   const many = S.selSet.size > 1 && S.selSet.has(n.id);
+  const count = S.selSet.size;
+  const editorOpens = behaviour('block.open') === 'editor';
   const aiBlocks = [];
   const collectAiBlock = (id) => {
     const group = S.groups[id];
@@ -1811,76 +1839,125 @@ function nodeMenu(e, n) {
   };
   for (const id of many ? S.selSet : [n.id]) collectAiBlock(id);
   const aiLabel = n.isGroup ? `group “${n.title}”` : many ? `${aiBlocks.length} selected blocks` : `block “${n.title}”`;
-  const tools = [
-    ...(n.tpl === 'midi' && n.params.file ? [{ label: 'Edit MIDI variant...', fn: () => editMidiVariant(n) }] : []),
-    ...(n.tpl === 'midi' && n.params['source-file'] ? [{ label: 'Use original MIDI', fn: () => switchMidiVariant(n, false) }] : []),
-    ...(n.tpl === 'midi' && n.params['variant-file'] ? [{ label: 'Use edited MIDI variant', fn: () => switchMidiVariant(n, true) }] : []),
-    ...(n.tpl === 'midi' && n.params.file ? [{ label: 'MIDI file details', fn: async () => { try { const m = await api.get(`/api/midi/info?file=${encodeURIComponent(n.params.file)}`); toast(`${m.tracks} tracks · ${Math.round(60_000_000 / m.microsecondsPerQuarter)} BPM · ${m.bars} bars · ${m.lengthTicks} ticks`); } catch (error) { toast(error.message); } } }] : []),
-    ...(n.tpl === 'midi' && n.params.file ? [{ label: 'Convert and download MIDI', fn: () => api.downloadMidi(n.params.file).catch(error => toast(error.message)) }] : []),
-    ...(n.tpl === 'sequencer' ? [{ label: 'Open the sequencer', fn: () => import('./sequencer.js').then((m) => m.openSequencer(n.id)) }] : []),
-    ...(n.tpl === 'tracker' ? [{ label: 'Open the tracker', fn: () => import('./tracker.js').then((m) => m.openTracker(n.id)) }, ...trackerMoveItems(n),
-      { label: 'Export the module or its sound...', fn: () => import('./tracker.js').then((m) => m.exportTracker(n.id)) }] : []),
-    ...(n.tpl === 'drums' ? [{ label: 'Patterns view', fn: () => import('./patternview.js').then((m) => m.openPatternView(n.id)) }] : []),
-    ...(n.tpl === 'midi' && n.params.file ? [{ label: 'Compare A/B...', fn: () => openMidiCompare(n.params.file, S.build.takes[n.id], S.build.takes[n.id], S.build.takes) }] : []),
-    ...(n.tpl === 'midi' && n.params.file ? [{ label: 'Convert to song...', fn: () => convertMidiToSong(n) }] : []),
-    ...(n.tpl === 'import-audio' && n.params.file ? [{ label: 'Make the block as long as the audio', fn: async () => { try { const part = Number(n.params.end) > 0 ? Number(n.params.end) - (Number(n.params.start) || 0) : (await fileSeconds(String(n.params.file).trim().replace(/^"|"$/g, ''))) - (Number(n.params.start) || 0); await fitLengthToAudio(n, part); toast('The block now lasts as long as the audio it plays.'); } catch (error) { toast(error.message || String(error)); } } }] : []),
-    ...(n.isGroup || n.proxy || many ? [] : derivedMenuItems(n)),
-    ...(n.isGroup ? lineNameItems(n) : []),
-    ...(n.isGroup || n.proxy || many ? [] : componentMenuItems(n)),
-    ...exposeItems(n),
-    ...(n.isGroup ? [
-      { label: 'Open (double-click)', fn: () => enter(n) },
-      { label: 'Ungroup (Ctrl+Shift+G)', fn: () => ungroupNode(n) },
-      { label: n.expanded ? 'Hide contents' : 'Show contents', fn: () => expandGroup(n.id, !n.expanded) },
-    ] : []),
-    ...(!n.isGroup && n.dyn ? [{ label: 'Make variants...', fn: () => openVariants(n.id) }] : []),
-    ...(n.tpl === 'lyrics' ? [{ label: 'Edit lyrics...  (double-click)', fn: () => openLyrics(n) }] : []),
-  ];
-  const layoutItems = [
-    ...(!(n.isGroup || n.proxy) ? [(() => { const ids = (many ? [...S.selSet] : [n.id]).filter((id) => { const x = nodeById(id); return x && !x.proxy && !x.isGroup; }); const allPinned = ids.every((id) => S.pins.has(id)); return { label: allPinned ? (ids.length > 1 ? `Unpin ${ids.length} blocks` : 'Unpin') : (ids.length > 1 ? `Pin ${ids.length} blocks in place` : 'Pin in place'), title: 'A pinned block keeps its place: it is not moved by dragging or by Auto format, and Auto format arranges the others around it', fn: () => setPinned(ids, !allPinned) }; })()] : []),
-    ...(many ? [{ label: `Auto format ${S.selSet.size} blocks`, fn: autoArrangeSelected }] : []),
-  ];
-  const editItems = [
-    ...(!n.isGroup && !n.proxy ? openItems(n) : []),
-    ...(many ? [{ label: `Group selected (${S.selSet.size} blocks) (Ctrl+G)`, fn: groupSelected }] : []),
-    ...(missingSetting(n) ? [{ label: `Use the project default (${missingSetting(n).key} ${missingSetting(n).value})`, fn: () => useProjectDefault(n) }] : []),
-    ...(!n.isGroup ? [
-      ...(['eq', 'filter', 'compressor', 'duck', 'distortion', 'delay', 'reverb'].includes(n.tpl) ? [{ label: n.params.enabled === 'off' ? 'Enable effect' : 'Bypass effect', fn: () => edit([{ type: 'setParameter', block: n.id, name: 'enabled', value: n.params.enabled === 'off' ? 'on' : 'off' }]) }] : []),
-      ...(blockReadsClock(n.id) && !readOnly() ? [{ label: 'Bake clock values of this block…', fn: () => bakeDynamicHelpers(n.id) }] : []),
-      ...(n.dyn ? [{ label: n.flags.includes('bake') ? 'Unbake (back to recipe only)' : 'Bake (freeze the result into the project)', fn: () => toggleFlag(n, 'bake') }] : []),
-      { label: n.flags.includes('disabled') ? 'Enable block' : 'Disable block', fn: () => toggleFlag(n, 'disabled') },
-      { label: 'Save selection as template…', fn: () => { if (!S.selSet.has(n.id)) select(n.id); import('./project-templates.js').then((m) => m.openSaveTemplate()); } },
+  const items = [];
+  if (n.isGroup) {
+    items.push({ label: 'Open', hint: 'Double-click', fn: () => enter(n) }, ed({ label: 'Ungroup', hint: 'Ctrl+Shift+G', fn: () => ungroupNode(n) }),
+      { label: n.expanded ? 'Hide contents' : 'Show contents', fn: () => expandGroup(n.id, !n.expanded) });
+    const lines = [...lineNameItems(n), ...exposeItems(n)].map(ed);
+    if (lines.length) items.push({ label: 'Lines of the group', children: lines });
+  } else {
+    items.push({ label: 'Open', ...(editorOpens ? { hint: 'Double-click' } : {}), fn: () => openBlockEditor(n) }, { ...showSource, ...(editorOpens ? {} : { hint: 'Double-click' }) });
+    const ids = (many ? [...S.selSet] : [n.id]).filter((id) => { const x = nodeById(id); return x && !x.proxy && !x.isGroup; });
+    const allPinned = ids.every((id) => S.pins.has(id));
+    items.push(ed({ label: allPinned ? (ids.length > 1 ? `Unpin ${ids.length} blocks` : 'Unpin') : (ids.length > 1 ? `Pin ${ids.length} blocks in place` : 'Pin in place'),
+      title: 'A pinned block keeps its place: it is not moved by dragging or by Auto format, and Auto format arranges the others around it', fn: () => setPinned(ids, !allPinned) }));
+    items.push(ed(many ? { label: `Duplicate ${count} blocks`, fn: duplicateSelected } : { label: 'Duplicate', fn: () => duplicate(n) }));
+    if (many) items.push(ed({ label: `Group ${count} blocks`, hint: 'Ctrl+G', fn: groupSelected }));
+    if (missingSetting(n)) items.push(ed({ label: `Use the project default (${missingSetting(n).key} ${missingSetting(n).value})`, fn: () => useProjectDefault(n) }));
+    const tpl = n.tpl, file = n.params.file, midiFile = tpl === 'midi' && file;
+    const notes = [
+      ...(midiFile ? [ed({ label: 'Edit MIDI variant…', fn: () => editMidiVariant(n) })] : []),
+      ...(tpl === 'midi' && n.params['source-file'] ? [ed({ label: 'Use original MIDI', fn: () => switchMidiVariant(n, false) })] : []),
+      ...(tpl === 'midi' && n.params['variant-file'] ? [ed({ label: 'Use edited MIDI variant', fn: () => switchMidiVariant(n, true) })] : []),
+    ];
+    items.push(...notes);
+    items.push(
+      ...(tpl === 'sequencer' ? [{ label: 'Sequencer…', fn: () => import('./sequencer.js').then((m) => m.openSequencer(n.id)) }] : []),
+      ...(tpl === 'tracker' ? [{ label: 'Tracker…', fn: () => import('./tracker.js').then((m) => m.openTracker(n.id)) },
+        ...trackerMoveItems(n).map(ed), { label: 'Export the module…', fn: () => import('./tracker.js').then((m) => m.exportTracker(n.id)) }] : []),
+      ...(tpl === 'drums' ? [{ label: 'Patterns…', fn: () => import('./patternview.js').then((m) => m.openPatternView(n.id)) }] : []),
+      ...(tpl === 'lyrics' ? [{ label: 'Lyrics…', fn: () => openLyrics(n) }] : []),
+      ...(n.dyn ? [ed({ label: 'Variants…', fn: () => openVariants(n.id) })] : []),
+      ...(blockReadsClock(n.id) ? [ed({ label: 'Bake clock values of this block…', fn: () => bakeDynamicHelpers(n.id) })] : []),
+      ...(n.dyn ? [ed({ label: n.flags.includes('bake') ? 'Unbake (back to recipe only)' : 'Bake (freeze the result into the project)', fn: () => toggleFlag(n, 'bake') })] : []),
+      ed({ label: 'Save selection as template…', fn: () => { if (!S.selSet.has(n.id)) select(n.id); import('./project-templates.js').then((m) => m.openSaveTemplate()); } }),
       { label: 'Ask Koda about this block', fn: () => import('./koda.js').then((m) => m.ask(m.subjectOfBlock(n.id))) },
-      { label: n.flags.includes('lock') ? 'Unlock' : 'Lock (freeze parameters)', fn: () => toggleFlag(n, 'lock') },
-      { label: 'Duplicate', fn: () => duplicate(n) },
-    ] : []),
-  ];
-  const buildItems = [
-    ...(n.isGroup ? [{ label: 'Build the group', fn: async () => { try { const outputs = [...new Set((n.outKeys || []).map((key) => key.slice(0, key.lastIndexOf(':'))))]; for (const id of outputs.length ? outputs : S.groups[n.id].members) await build(id); toast(`Built ${n.title}.`); } catch (error) { toast(error.message || String(error)); } } }] : [{ label: 'Build only this block', fn: () => build(n.id) }]),
-    { label: n.isGroup ? 'Render the chosen line to file...' : 'Render to file...', fn: () => { const id = n.isGroup ? chosenLine(n)?.block : n.id; if (!id) { toast('This group has no sound line to render.'); return; } renderBlockToFile(id).catch((error) => toast(error.message || String(error))); } },
-    { label: S.selSet.size > 1 ? `Save ${S.selSet.size} blocks as a bundle...` : 'Save as bundle...', fn: () => import('./bundles.js').then((m) => m.saveAsBundle(S.selSet.size > 1 ? [...S.selSet] : [n.id])) },
-  ];
-  const addItems = n.outs.length ? n.isGroup ? groupChildItems(n, e) : childMenuItems(n) : [];
-  showMenu(e.clientX, e.clientY, [
-    { head: `${n.title}  (${n.cls} v${n.ver})` },
-    { label: 'Properties', fn: () => { select(n.id); notifySelection(); notify(); } },
+      ...componentMenuItems(n).flatMap((item) => (item.label === 'Migrate to version' && item.children
+        ? item.children.map((child) => ed({ ...child, label: `Migrate to version ${child.label}` })) : [item.label === 'Show internal graph…' ? item : ed(item)])),
+    );
+    const tools = [
+      ...(midiFile ? [{ label: 'MIDI file details', fn: () => showMidiDetails(file) },
+        { label: 'Convert and download MIDI', fn: () => api.downloadMidi(file).catch((error) => toast(error.message)) },
+        { label: 'Compare A/B...', fn: () => openMidiCompare(file, S.build.takes[n.id], S.build.takes[n.id], S.build.takes) },
+        ed({ label: 'Convert to song...', fn: () => convertMidiToSong(n) })] : []),
+      ...(tpl === 'import-audio' && file ? [ed({ label: 'Make the block as long as the audio', fn: () => makeAsLongAsAudio(n, file) })] : []),
+      ...derivedMenuItems(n).map(ed),
+      ...exposeItems(n).map(ed),
+      ...(BYPASSABLE.includes(tpl) ? [ed({ label: n.params.enabled === 'off' ? 'Enable effect' : 'Bypass effect', fn: () => toggleEffect(n) })] : []),
+      ed({ label: n.flags.includes('disabled') ? 'Enable block' : 'Disable block', fn: () => toggleFlag(n, 'disabled') }),
+      ed({ label: n.flags.includes('lock') ? 'Unlock' : 'Lock (freeze parameters)', fn: () => toggleFlag(n, 'lock') }),
+    ];
+    items.push({ label: 'Block tools', children: tools });
+    const addItems = n.outs.length ? childMenuItems(n) : [];
+    if (addItems.length) items.push({ label: 'Add', children: addItems.map(ed) });
+    items.push({ label: 'Build & export', children: buildItems(n) });
+    const remove = (force) => () => { if (!S.selSet.has(n.id)) select(n.id); notify(); deleteSelected(force); };
+    items.push(ed({ label: many ? `Delete ${count} blocks` : 'Delete', danger: true, fn: remove(false) }),
+      ed({ label: 'Delete and disconnect', hint: 'Ctrl+Delete', danger: true, fn: remove(true) }));
+  }
+  if (n.isGroup) {
+    const addItems = n.outs.length ? groupChildItems(n, e) : [];
+    if (addItems.length) items.push({ label: 'Add', children: addItems.map(ed) });
+    items.push({ label: 'Build & export', children: buildItems(n) });
+  }
+  if (many) items.push(ed({ label: 'Auto format…', fn: autoArrangeSelected }));
+  items.push({ label: 'Properties', fn: () => { select(n.id); notifySelection(); notify(); } },
     { label: 'Koda', children: [
       { label: 'Look at this', fn: () => import('./koda.js').then((m) => m.lookAtBlock(n.id)) },
-      { label: 'Ask Koda about this', fn: () => import('./koda.js').then((m) => { m.lookAtBlock(n.id); setTimeout(() => m.ask(m.subjectOfBlock(n.id)), 1300); }) },
       { label: 'Look at something else...', fn: () => import('./koda.js').then((m) => m.pickLook()) },
       { label: 'Show or hide Koda', fn: () => import('./koda.js').then((m) => m.toggleKoda()) },
-    ] },
-    ...(addItems.length ? [{ label: 'Add', children: addItems }] : []),
-    { label: 'Build & export', children: buildItems },
-    ...(layoutItems.length ? [{ label: 'Layout', children: layoutItems }] : []),
-    ...(editItems.length ? [{ label: 'Edit', children: editItems }] : []),
-    ...(tools.length ? [{ label: 'Block tools', children: tools }] : []),
-    ...(aiBlocks.length ? [{ label: 'AI', children: aiItems({ context: 'blocks', blocks: aiBlocks, contextLabel: aiLabel, path: S.path, song: S.path }) }] : []),
-    { label: 'Remove', children: [
-      { label: n.isGroup ? 'Ungroup and remove the group' : 'Delete', danger: true, fn: n.isGroup ? () => ungroupNode(n) : () => { select(n.id); notify(); deleteSelected(); } },
-      ...(!n.isGroup ? [{ label: 'Delete and disconnect (Ctrl+Delete)', danger: true, fn: () => { if (!S.selSet.has(n.id)) select(n.id); notify(); deleteSelected(true); } }] : []),
-    ] },
-  ]);
+    ] });
+  if (n.isGroup) items.push({ label: 'Ask Koda about this block', fn: () => import('./koda.js').then((m) => m.ask(m.subjectOfBlock(n.id))) });
+  const ai = readOnly() ? (S.peek?.ai && !n.isGroup ? [{ label: 'Build and listen to this block (AI proposal)', fn: () => import('./ai.js').then((m) => m.buildAndListen(S.peek.ai, n.id)) }] : [])
+    : aiBlocks.length ? aiItems({ context: 'blocks', blocks: aiBlocks, contextLabel: aiLabel, path: S.path, song: S.path }) : [];
+  if (ai.length) items.push({ label: 'AI', children: ai });
+  return items;
+}
+
+const BAKE_SONG_TITLE = 'Write the values the clock gave in the last build into the source (in this song or in a new one)';
+const BYPASSABLE = ['eq', 'filter', 'compressor', 'duck', 'distortion', 'delay', 'reverb'];
+const toggleEffect = (n) => edit([{ type: 'setParameter', block: n.id, name: 'enabled', value: n.params.enabled === 'off' ? 'on' : 'off' }]);
+const downloadMidiModule = (n) => api.downloadMidiModule(n.moduleName).then((warnings) => { if (warnings) toast(warnings); }).catch((error) => toast(error.message));
+
+async function showMidiDetails(file) {
+  try {
+    const m = await api.get(`/api/midi/info?file=${encodeURIComponent(file)}`);
+    toast(`${m.tracks} tracks · ${Math.round(60_000_000 / m.microsecondsPerQuarter)} BPM · ${m.bars} bars · ${m.lengthTicks} ticks`);
+  } catch (error) { toast(error.message); }
+}
+
+async function makeAsLongAsAudio(n, file) {
+  try {
+    const start = Number(n.params.start) || 0;
+    const whole = Number(n.params.end) > 0 ? Number(n.params.end) : await fileSeconds(String(file).trim().replace(/^"|"$/g, ''));
+    await fitLengthToAudio(n, whole - start);
+    toast('The block now lasts as long as the audio it plays.');
+  } catch (error) { toast(error.message || String(error)); }
+}
+
+async function buildGroup(n) {
+  try {
+    const outputs = [...new Set((n.outKeys || []).map((key) => key.slice(0, key.lastIndexOf(':'))))];
+    for (const id of outputs.length ? outputs : S.groups[n.id].members) await build(id);
+    toast(`Built ${n.title}.`);
+  } catch (error) { toast(error.message || String(error)); }
+}
+
+function renderChosen(n) {
+  const id = n.isGroup ? chosenLine(n)?.block : n.id;
+  if (!id) { toast('This group has no sound line to render.'); return; }
+  renderBlockToFile(id).catch((error) => toast(error.message || String(error)));
+}
+
+/** What a block can build, render and bundle: the rows of the web-only submenu "Build & export". */
+function buildItems(n) {
+  const several = S.selSet.size > 1;
+  const saveBundle = () => import('./bundles.js').then((m) => m.saveAsBundle(several ? [...S.selSet] : [n.id]));
+  return [
+    n.isGroup ? { label: 'Build the group', fn: () => buildGroup(n) } : { label: 'Build only this block', fn: () => build(n.id) },
+    { label: n.isGroup ? 'Render the chosen line to file...' : 'Render to file...', fn: () => renderChosen(n) },
+    { label: several ? `Save ${S.selSet.size} blocks as a bundle...` : 'Save as bundle...', fn: saveBundle },
+  ];
 }
 
 /* ---------- canvas events ---------- */
@@ -2028,21 +2105,40 @@ export function initCanvas() {
     const id = e.dataTransfer.getData('text/plain');
     if (S.tpl[id]) { const p = point(e.clientX, e.clientY); addBlock(id, p.x - W / 2, p.y - 14, undefined, { alone: e.altKey }); }
   };
-  cv.oncontextmenu = (e) => {
-    e.preventDefault();
-    const p = point(e.clientX, e.clientY);
+  const emptyBoardItems = (ev) => {
+    const at = whereOf(ev), p = point(at.clientX, at.clientY);
     // the blocks by category (A to Z), each category a list that opens beside it, and the blocks in it A to Z
     const byName = (a, b) => a.localeCompare(b, 'en', { sensitivity: 'base' });
     const categories = [...new Set(offeredTemplates(S.templates).map((t) => t.category))].sort(byName);
-    const items = readOnly() ? [] : categories.map((category) => {
+    const add = categories.map((category) => {
       const templates = offeredTemplates(S.templates).filter((t) => t.category === category).sort((a, b) => byName(a.title, b.title));
-      const item = (t) => ({ label: t.title, title: t.description || '', fn: () => addBlock(t.id, p.x, p.y) });
+      const item = (t) => ({ label: t.title, title: t.description || '', edits: true, fn: () => addBlock(t.id, p.x, p.y) });
       return { label: category, children: category === 'Effects' ? effectMenuGroups(templates, item, byName) : templates.map(item) };
     });
-    if (!readOnly()) items.push({ label: 'AI', children: aiItems({ context: 'canvas', path: S.path, song: S.path }) }, { label: 'Layout', children: [{ label: 'Fit', fn: fit }] });
-    items.sort((a, b) => byName(a.label, b.label));
-    showMenu(e.clientX, e.clientY, [{ head: 'Add block here' }, { label: 'Koda', children: [{ label: 'Look at something...', fn: () => import('./koda.js').then((m) => m.pickLook()) }, { label: 'Show or hide Koda', fn: () => import('./koda.js').then((m) => m.toggleKoda()) }] }, ...(S.tpl.midi && !readOnly() ? [{ label: 'Import MIDI file...', fn: () => importMidiBlock(p.x, p.y) }] : []), ...items, '-', { label: 'Bundle library...', fn: () => import('./bundles.js').then((m) => m.openBundleLibrary()) }, ...(!readOnly() && $('#btn-bake-dyn') && !$('#btn-bake-dyn').disabled ? [{ label: 'Bake clock values of this song…', title: 'Write the values the clock gave in the last build into the source (in this song or in a new one)', fn: () => bakeDynamicHelpers() }] : []), { label: 'Select all (Ctrl+A)', fn: selectAll }, ...(S.selSet.size > 1 ? [{ label: `Group selected (${S.selSet.size}) (Ctrl+G)`, fn: groupSelected }] : [])]);
+    const bake = !readOnly() && $('#btn-bake-dyn') && !$('#btn-bake-dyn').disabled;
+    return [
+      { label: 'Add block', children: add },
+      { label: 'Select all', hint: 'Ctrl+A', fn: selectAll },
+      { label: 'Fit to view', fn: () => fit() },
+      ...(S.selSet.size > 1 ? [{ label: `Group ${S.selSet.size} blocks`, hint: 'Ctrl+G', edits: true, fn: groupSelected }] : []),
+      { label: 'Koda', children: [
+        { label: 'Look at something...', fn: () => import('./koda.js').then((m) => m.pickLook()) },
+        { label: 'Show or hide Koda', fn: () => import('./koda.js').then((m) => m.toggleKoda()) },
+      ] },
+      ...(S.tpl.midi ? [{ label: 'Import MIDI file…', edits: true, fn: () => importMidiBlock(p.x, p.y) }] : []),
+      { label: 'Bundle library…', fn: () => import('./bundles.js').then((m) => m.openBundleLibrary()) },
+      ...(bake ? [{ label: 'Bake clock values of this song…', title: BAKE_SONG_TITLE, fn: () => bakeDynamicHelpers() }] : []),
+      ...(readOnly() ? [] : [{ label: 'AI', children: aiItems({ context: 'canvas', path: S.path, song: S.path }) }]),
+    ];
   };
+  markThing(cv, 'board-empty', emptyBoardItems);
+  // the command palette lists the actions of the chosen block with its name in front, while the board is the view in front
+  registerThingActions('board', () => {
+    const n = S.sel && nodeById(S.sel);
+    return n && !n.proxy && cv.offsetParent !== null ? { name: n.title || n.id, plan: boardPlanOf(n), items: nodeMenuItems(n, whereOf(null)) } : null;
+  });
+  // one wiring for the whole board: right click, Shift+F10, the menu key and a long press (the board's own long press in mobile.js only shows tooltips now)
+  wireThings(cv, ['board-block', 'board-group-card', 'plain', 'board-empty'], { get readOnly() { return readOnly(); } });
   const m = $('#mini');
   m.onpointerdown = (e) => {
     m.setPointerCapture(e.pointerId);

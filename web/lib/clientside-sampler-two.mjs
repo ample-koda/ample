@@ -5,18 +5,19 @@ import { blockSectionsAsRead as blockSections } from './synth-editing.mjs';
 import { splitStatements, songVersionOf } from './statements.mjs';
 import { readSampler, playBesideZones } from './voice-sampler-patch.mjs';
 import { renderSampler } from './voice-sampler.mjs';
-import { sfzZones, MissingFile } from './sfz-twin.mjs';
+import { sfzZones, loadAsked } from './sfz-twin.mjs';
 import { cutRange } from './pre-roll.mjs';
 import { splitAtBars } from './note-frames.mjs';
 import { gainCurvePlan } from './gain-curve.mjs';
 import { foldChannels } from './clientside-note-preview.mjs';
 import { mathOf } from './sample-math.mjs';
+import { freePhaseBar, sfzKeyReading } from './sound-words.mjs';
 import { voiceVersion } from './drum-grid.mjs';
 
 export { splitAtBars };
 
 export const sampler2WorkingSetBytes = (frames) => frames * 2 * 8 * 3;
-const PARAMETERS = ['enabled', 'file', 'root', 'mode', 'gain', 'release', 'ties'];
+const PARAMETERS = ['enabled', 'file', 'root', 'mode', 'gain', 'release', 'ties', 'free-phase', 'sfz-keys'];
 
 /** The parameters written directly in a block (not in a section): { file, root, ... } as written, without quotes. `names` are the words of the block, or null for all. */
 export function blockParameters(lines, header, version = songVersionOf(lines), names = PARAMETERS) {
@@ -66,12 +67,15 @@ function sectionsAsBuilt(lines, header) {
 }
 
 export function renderSampler2Channels(given) {
-  const args = { ...given, notes: splitAtBars(given.notes ?? [], given.beatsPerBar ?? 4) };
+  // onSpan: the notes of a block made on the clock of a song with later tempos or meters stand on one long bar and are not split (the build does not split them)
+  const args = { ...given, notes: given.onSpan ? (given.notes ?? []) : splitAtBars(given.notes ?? [], given.beatsPerBar ?? 4) };
   // the build makes the take from bar 1 and the range is cut from it (#1813); a sampler carries state from note to note (round robins, random picks, the choke and
   // the release of a held note), so a range with a note before it is cut from a render from bar 1; so is a free LFO (#2018 review: it read the frame of the render)
   const { notes, firstBar, bars, samplesPerBar, rate, beatsPerBar = 4, maxPreRollBars = Infinity } = args;
-  const patch = readSampler(args.block, sectionsAsBuilt(args.lines, args.header), args.specs, rate * 60 * beatsPerBar / samplesPerBar, Math.trunc(beatsPerBar));
-  const from = notes.some((n) => (n.bar ?? 1) < firstBar) || sampler2RunsFree(patch) ? 1 : firstBar;
+  // plain: a block without sections is a 1.x sampler in the build (no patch: the hold note fades inside its length, no release after it)
+  const patch = args.plain ? null : readSampler(args.block, sectionsAsBuilt(args.lines, args.header), args.specs,
+    args.readBpm ?? rate * 60 * beatsPerBar / samplesPerBar, args.readBeats ?? Math.trunc(beatsPerBar));
+  const from = notes.some((n) => (n.bar ?? 1) < firstBar) || (patch && sampler2RunsFree(patch)) ? 1 : firstBar;
   if (firstBar - from > maxPreRollBars) throw new Error(`Sampler preview: the range needs ${firstBar - from} bars before it (limit ${maxPreRollBars}).`);
   // the working set of the render from bar 1 and the cut range, checked before the render (#2018 review)
   const budget = { bytes: sampler2WorkingSetBytes, limit: 256 * 1024 * 1024, name: 'Sampler preview' };
@@ -79,7 +83,8 @@ export function renderSampler2Channels(given) {
     (first, count) => renderSamplerBars({ ...args, firstBar: first, bars: count }));
 }
 
-function renderSamplerBars({ lines, header, block, specs, notes, files, rate, firstBar, bars, samplesPerBar, beatsPerBar = 4, seed = 0n, chokeNotes = [], controls = [], ctlPoints = null }) {
+function renderSamplerBars({ plain = false, wide = false, readBpm = null, readBeats = null, lines, header, block, specs, notes, files, rate, firstBar, bars,
+  samplesPerBar, beatsPerBar = 4, seed = 0n, chokeNotes = [], controls = [], ctlPoints = null, origin = 1 }) {
   const frames = bars * samplesPerBar;
   if (!Number.isSafeInteger(frames) || frames < 1 || sampler2WorkingSetBytes(frames) > 256 * 1024 * 1024) throw new Error('Sampler preview exceeds its working-set limit.');
   const bpm = rate * 60 * beatsPerBar / samplesPerBar;
@@ -89,9 +94,10 @@ function renderSamplerBars({ lines, header, block, specs, notes, files, rate, fi
   // ReadSampler and SamplerVoice.Shape get (int)r.BeatsPerBar in the engine (OneShotSampler.cs): a bar of 7/8 is 3 quarter notes there (#2018 review 3)
   const sections = sectionsAsBuilt(lines, header), version = voiceVersion('sampler', sections, songVersionOf(lines));
   const maths = mathOf(blockParameters(lines, header), version);   // the block's maths (#2515): the voice, its filters and its gains
-  const patch = readSampler(block, sections, specs, bpm, Math.trunc(beatsPerBar), maths);
-  const out = renderSampler({ params, patch, notes, chokeNotes, files, rate, firstBar, bars, samplesPerBar, beatsPerBar, bpm, seed, block, controls, ctlPoints,
-    ampleVersion: version, maths });
+  const patch = plain ? null : readSampler(block, sections, specs, readBpm ?? bpm, readBeats ?? Math.trunc(beatsPerBar), maths);
+  const out = renderSampler({ wide, params, patch, notes, chokeNotes, files, rate, firstBar, bars, samplesPerBar, beatsPerBar, bpm, seed, block, controls, ctlPoints,
+    ampleVersion: version, maths, freeBar: freePhaseBar(blockParameters(lines, header), songVersionOf(lines), origin),
+    sfzKeys: sfzKeyReading(blockParameters(lines, header), songVersionOf(lines)) });
   if (!gain.curve) return out;
   const [left, right] = gain.apply([out.left, out.right]);
   return { ...out, left, right };
@@ -109,12 +115,7 @@ export async function previewSampler2({ load, costLimit = Infinity, ...args }) {
   if (sfz?.startsWith('pack:')) throw new Error('The SFZ file of an installed pack is played by the build, not by the preview.');
   const files = await loadProjectFiles(names, load);
   // the SFZ file names its includes and samples: they are loaded as the reader asks for them
-  for (let asked = 0; sfz && asked < 700; asked++) {
-    try { sfzZones({ files, rate: args.rate, dry: true }, sfz, 0); break; } catch (error) {
-      if (!(error instanceof MissingFile)) throw error;
-      files[error.path] = await load(error.path);
-    }
-  }
+  if (sfz) await loadAsked(files, load, () => sfzZones({ files, rate: args.rate, dry: true }, sfz, 0));
   return renderSampler2Channels({ ...args, files });
 }
 

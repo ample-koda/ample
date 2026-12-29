@@ -38,6 +38,15 @@ public sealed class SyncedDelay
     /// <summary>Gets the longest time in frames.</summary>
     public double Longest { get; }
 
+    /// <summary>Whether another delay has the same time at every frame.</summary>
+    /// <param name="other">The other delay.</param>
+    /// <returns>True for the same note value on the same clock.</returns>
+    public bool Same(SyncedDelay other)
+    {
+        ArgumentNullException.ThrowIfNull(other);
+        return clock.Identity == other.clock.Identity && quarters == other.quarters && step == other.step && scale == other.scale && most == other.most;
+    }
+
     /// <summary>The time of the echo at a frame of the sound.</summary>
     /// <param name="frame">The frame from the start of the block.</param>
     /// <returns>The frames, at least 1.</returns>

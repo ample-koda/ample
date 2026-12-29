@@ -263,7 +263,7 @@ internal sealed class ModalStream : IRetunableInstrument, IFloatInstrument
         (double b0, double b1, double a1, double a2) = stages[stage];
         double[] st = core.Filter;
         int o = ((stage * 2) + channel) * 4;
-        double y = (b0 * x) + (b1 * st[o]) + (b0 * st[o + 1]) - (a1 * st[o + 2]) - (a2 * st[o + 3]);
+        double y = Engine.Vanishing.Settled((b0 * x) + (b1 * st[o]) + (b0 * st[o + 1]) - (a1 * st[o + 2]) - (a2 * st[o + 3]));
         st[o + 1] = st[o];
         st[o] = x;
         st[o + 3] = st[o + 2];

@@ -218,7 +218,7 @@ public static class LiteSharesApi
             await CheckFilesAsync(request.Entry, files, lim, turns, keys, context.RequestAborted).ConfigureAwait(false);
             string agent = context.Request.Headers.UserAgent.ToString();
             List<(string Path, byte[] Data, bool Demo)> given = [.. files.Select(f => (f.Path, f.Data, blobs.IsDemo(LiteBlobs.Hash(f.Data))))];
-            ShareCreated made = shares.Create(request, given, AddressOf(context), agent.Length > 300 ? agent[..300] : agent, keys[0]);
+            ShareCreated made = shares.Create(request, given, LiteClient.AddressOf(context), agent.Length > 300 ? agent[..300] : agent, keys[0]);
             return Results.Json(new { id = made.Id, code = made.Code, expires = made.Expires, url = "/mix/" + made.Id }, Json);
         }
         catch (LiteRejectedException rejected)
@@ -231,11 +231,29 @@ public static class LiteSharesApi
         }
     }
 
-    // the files of a share, checked in the request itself: one with modules waits for a turn, and the work ends when the visitor leaves
+    // the files of a share, checked in the request itself: one with modules waits for a turn, and the work ends when the visitor leaves or its time is over
     private static async Task CheckFilesAsync(string entry, IReadOnlyList<LiteFile> files, LiteLimits lim, LiteChecks turns, IReadOnlyList<string> keys, CancellationToken token)
     {
         using IDisposable? turn = files.Any(LitePolicy.IsModule) ? await turns.EnterRequestAsync(keys, token).ConfigureAwait(false) : null;
-        LitePolicy.CheckFiles(entry, files, lim, LiteTrackerAllowance.ForProject(), token);
+        using CancellationTokenSource limit = Within(lim.ShareCheckSeconds, token);
+        try
+        {
+            LitePolicy.CheckFiles(entry, files, lim, LiteTrackerAllowance.ForProject(), limit.Token);
+        }
+        catch (OperationCanceledException) when (!token.IsCancellationRequested)
+        {
+            string seconds = lim.ShareCheckSeconds.ToString("0.#", System.Globalization.CultureInfo.InvariantCulture);
+            throw new LiteRejectedException("AMPL950", 413, $"Reading the modules of this project took longer than {seconds} seconds. Share a project with fewer or smaller modules.");
+        }
+    }
+
+    /// <summary>A token that ends when the given one ends or when the time is over (at once for no time).</summary>
+    internal static CancellationTokenSource Within(double seconds, CancellationToken token)
+    {
+        CancellationTokenSource limit = CancellationTokenSource.CreateLinkedTokenSource(token);
+        if (seconds <= 0) limit.Cancel();
+        else limit.CancelAfter(TimeSpan.FromSeconds(seconds));
+        return limit;
     }
 
     private static void Upkeep(LiteShares shares)
@@ -281,14 +299,6 @@ public static class LiteSharesApi
         {
             throw new LiteRejectedException("AMPL900", 400, "The manifest is not valid: title, author, description, expires, rights, entry and files [{path, sha256}].");
         }
-    }
-
-    private static string AddressOf(HttpContext context)
-    {
-        string? forwarded = context.Request.Headers["X-Forwarded-For"].FirstOrDefault();
-        bool fromProxy = context.Connection.RemoteIpAddress is { } remote && System.Net.IPAddress.IsLoopback(remote);
-        string first = (forwarded ?? string.Empty).Split(',')[0].Trim();
-        return fromProxy && first.Length > 0 ? first : context.Connection.RemoteIpAddress?.ToString() ?? "unknown";
     }
 
     /// <summary>How many share archives may be written to visitors at the same moment (each holds its connection while a slow visitor reads it).</summary>

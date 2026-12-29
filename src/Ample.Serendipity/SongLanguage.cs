@@ -76,6 +76,11 @@ public sealed partial class SongLanguage(
         return model;
     }
 
+    /// <summary>Parses a text that is not the editor's (a text with a suggestion in it) without keeping it, so the kept model stays the editor's.</summary>
+    /// <param name="text">The text.</param>
+    /// <returns>Its model.</returns>
+    internal AmpleDocument ModelOfOther(string text) => parse(text);
+
     /// <summary>Tells the service a model that is already known for a text (the last check), so it is not parsed again.</summary>
     /// <param name="text">The text.</param>
     /// <param name="model">Its model.</param>

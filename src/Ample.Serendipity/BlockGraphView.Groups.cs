@@ -55,10 +55,10 @@ public sealed partial class BlockGraphView
     private static Rect PortsRect(Point p) { Rect open = SourceRect(p); return new Rect(open.X - 36, open.Y, 32, open.Height); }
 
     // the text of a port: the port name, and the block it belongs to small and dimmed toward the inside of the card (cut in its middle when there is no room)
-    private void DrawPortLabel(DrawingContext dc, string name, string block, double edge, double y, bool input, double dpi)
+    private void DrawPortLabel(DrawingContext dc, string name, string block, double edge, double y, bool input, double dpi, bool overWave = false)
     {
         const double Room = 88;
-        FormattedText main = Text(name, PortStyle, Room, dpi);
+        FormattedText main = Text(name, overWave ? WavePortStyle : PortStyle, Room, dpi);
         double nameWidth = main.WidthIncludingTrailingWhitespace;
         FormattedText sep = Text(PortLabels.Separator, PortBlockStyle, 20, dpi);
         double rest = Room - nameWidth - sep.WidthIncludingTrailingWhitespace;
@@ -97,6 +97,112 @@ public sealed partial class BlockGraphView
     /// <summary>Gets or sets what handles a key on the board for the groups first (open, back up, ungroup); true when it did.</summary>
     public Func<Key, ModifierKeys, bool>? GroupKeys { get; set; }
 
+    // whether a link runs between two cards of groups: AMPLE Metal draws all of those between the same two as one cable
+    private static bool IsCable(GraphLink link, Dictionary<string, GraphNode> byName) =>
+        byName.TryGetValue(link.From, out GraphNode? from) && byName.TryGetValue(link.To, out GraphNode? to) && from.Type == BlockGraph.GroupCardType && to.Type == BlockGraph.GroupCardType;
+
+    // the card that the way is shown of: the chosen one, or the closed group that holds the chosen block
+    private string? ChosenCard(Dictionary<string, GraphNode> byName) =>
+        selected.Count == 1 && SelectedBlock is { } one && byName.ContainsKey(one) ? one : selected.Count <= 1 && holder is { } group && byName.ContainsKey(group) ? group : null;
+
+    private readonly Dictionary<(Point Start, Point End, int Cards), (StreamGeometry Curve, Point Last)> cableCurves = [];
+
+    // The way of a cable: through the room between two cards of each column it passes, never behind a card. The last point is where it leaves the last column.
+    private (StreamGeometry Curve, Point Last) CableCurve(Point start, Point end)
+    {
+        List<Rect> cards = [.. graph.Nodes.Where(n => n.Type == BlockGraph.GroupCardType).Select(n => new Rect(Where(n), new Size(BlockGraph.NodeWidth, n.Height)))
+            .Where(r => r.Left > start.X + 8 && r.Right < end.X - 8).OrderBy(r => r.Left).ThenBy(r => r.Top)];
+        if (cards.Count == 0) return (Curve(start, end), start);
+        HashCode hash = default;
+        foreach (Rect r in cards) hash.Add(r);
+        (Point, Point, int) key = (start, end, hash.ToHashCode());
+        if (cableCurves.TryGetValue(key, out (StreamGeometry Curve, Point Last) known)) return known;
+        if (cableCurves.Count > 512) cableCurves.Clear();
+        List<(Point In, Point Out)> gates = [];
+        double y = start.Y;
+        foreach (IGrouping<double, Rect> column in cards.GroupBy(r => Math.Round(r.Left / 40)))
+        {
+            Rect[] down = [.. column];
+            List<double> gaps = [down[0].Top - 12, down[^1].Bottom + 12];
+            for (int i = 1; i < down.Length; i++) if (down[i].Top - down[i - 1].Bottom >= 10) gaps.Add((down[i].Top + down[i - 1].Bottom) / 2);
+            double gap = gaps.MinBy(g => Math.Abs(g - y));
+            gap += Math.Sign(start.Y - gap) * 3;   // two cables in one gap lie beside each other
+            gates.Add((new Point(down.Min(r => r.Left) - 6, gap), new Point(down.Max(r => r.Right) + 6, gap)));
+            y = gap;
+        }
+
+        StreamGeometry curve = new();
+        Point at = start;
+        using (StreamGeometryContext g = curve.Open())
+        {
+            g.BeginFigure(start, false, false);
+            foreach ((Point into, Point outof) in gates)
+            {
+                double bend = Math.Max(8, (into.X - at.X) * 0.6);
+                g.BezierTo(new Point(at.X + bend, at.Y), new Point(into.X - bend, into.Y), into, true, true);
+                g.LineTo(outof, true, true);
+                at = outof;
+            }
+
+            double last = Math.Max(20, (end.X - at.X) / 2);
+            g.BezierTo(new Point(at.X + last, at.Y), new Point(end.X - last, end.Y), end, true, true);
+        }
+
+        curve.Freeze();
+        return cableCurves[key] = (curve, at);
+    }
+
+    // the pictures on the keys of a group card, drawn: one box with a line (its ports) and one arrow to two corners (what is inside)
+    private static void DrawPortsSign(DrawingContext dc, Rect key, bool collapsed)
+    {
+        Pen pen = StudioMaterials.Line(StudioMaterials.LightInk, 1.3);
+        double x = key.X + (key.Width / 2), y = key.Y + (key.Height / 2);
+        dc.DrawRectangle(null, pen, new Rect(x - 5, y - 5, 10, 10));
+        dc.DrawLine(pen, new Point(x - 2.5, y), new Point(x + 2.5, y));
+        if (collapsed) dc.DrawLine(pen, new Point(x, y - 2.5), new Point(x, y + 2.5));
+    }
+
+    private static void DrawOpenSign(DrawingContext dc, Rect key)
+    {
+        Pen pen = StudioMaterials.Line(StudioMaterials.LightInk, 1.3);
+        double x = key.X + (key.Width / 2), y = key.Y + (key.Height / 2);
+        foreach ((double ax, double ay, double bx, double by) in new[] { (-4.5, 4.5, 4.5, -4.5), (0.5, -4.5, 4.5, -4.5), (4.5, -4.5, 4.5, -0.5), (-4.5, 0.5, -4.5, 4.5), (-4.5, 4.5, -0.5, 4.5) })
+            dc.DrawLine(pen, new Point(x + ax, y + ay), new Point(x + bx, y + by));
+    }
+
+    private static readonly Geometry HeadRight = StaticFrozen.Of(Geometry.Parse("M-2.5,-4.5 L3,0 L-2.5,4.5 Z")), HeadDown = StaticFrozen.Of(Geometry.Parse("M-4.5,-2.5 L0,3 L4.5,-2.5 Z"));
+
+    private void DrawCables(DrawingContext dc, Dictionary<string, GraphNode> byName, Rect visible, HashSet<string>? way, double dpi)
+    {
+        foreach (IGrouping<(string From, string To), GraphLink> bundle in graph.Links.Where(l => IsCable(l, byName)).GroupBy(l => (l.From, l.To)))
+        {
+            List<(Point Start, Point End)> ends = [.. bundle.Select(l => LinkEnds(l, byName)).OfType<(Point Start, Point End)>()];
+            if (ends.Count == 0) continue;
+            Point start = new(ends[0].Start.X, ends.Average(e => e.Start.Y)), end = new(ends[0].End.X, ends.Average(e => e.End.Y));
+            Rect around = new(start, end);
+            around.Inflate(Math.Max(40, Math.Abs(end.X - start.X) / 2), 200);
+            if (!around.IntersectsWith(visible)) continue;
+            Color colour = HeadColour(byName[bundle.Key.From]) ?? StudioMaterials.Pink;
+            double thick = Math.Min(StudioSizes.CableMost, StudioSizes.Cable + (StudioSizes.CableMore * (ends.Count - 1)));
+            bool aside = way is not null && !(way.Contains(bundle.Key.From) && way.Contains(bundle.Key.To));
+            (StreamGeometry curve, Point last) = CableCurve(start, end);
+            thick = Math.Max(thick, 3 / zoom);   // far out a cable stays a cable
+            if (aside) dc.PushOpacity(StudioSizes.OffTheWay);
+            dc.DrawGeometry(null, StudioMaterials.Line(StudioMaterials.DarkInk, thick + 3, round: true), curve);
+            dc.DrawGeometry(null, StudioMaterials.Line(colour, thick, round: true), curve);
+            if (ends.Count > 1 && zoom >= 0.3)
+            {
+                FormattedText count = Text(ends.Count.ToString(System.Globalization.CultureInfo.InvariantCulture), InkTitleStyle, 60, dpi);
+                double w = Math.Max(24, count.WidthIncludingTrailingWhitespace + 12), h = count.Height + 4;
+                Rect plate = new(((last.X + end.X) / 2) - (w / 2), ((last.Y + end.Y) / 2) - (h / 2), w, h);
+                dc.DrawRoundedRectangle(StudioMaterials.LitKey(colour), StudioMaterials.Edge, plate, h / 2, h / 2);
+                DrawText(dc, count, new Point(plate.X + ((w - count.WidthIncludingTrailingWhitespace) / 2), plate.Y + 2));
+            }
+
+            if (aside) dc.Pop();
+        }
+    }
+
     private void DrawGroupCard(DrawingContext dc, GraphNode node, HashSet<string> usedIn, HashSet<string> usedOut, string? draftType, double dpi)
     {
         Point p = Where(node);
@@ -108,24 +214,46 @@ public sealed partial class BlockGraphView
         if (isSelected) dc.DrawRoundedRectangle(null, SelectedHalo, box, Corner + 1, Corner + 1);
         BlockBadge? problems = card ? graph.Badges.GetValueOrDefault(node.Name) : null;   // the badges of its blocks added up (BlockBadges.ForGroup)
         Pen edge = isSelected ? SelectedPen : !card ? ProxyEdge : problems?.Errors > 0 ? FailedPen : GroupEdge;
-        dc.DrawRoundedRectangle(card ? GroupFill : null, edge, box, Corner, Corner);
+        bool metal = StudioMaterials.On && card;
+        Color? colour = metal ? HeadColour(node) : null;
+        if (metal)
+        {
+            StudioMaterials.Plate(dc, box, StudioMaterials.StripFace(colour), grain: zoom >= 0.7);
+            StudioMaterials.Head(dc, new Rect(p.X, p.Y, w, BlockGraph.HeadHeight), colour);
+            if (colour is { } own && ReferenceEquals(edge, GroupEdge)) edge = StudioMaterials.Line(own, 2);
+        }
+
+        dc.DrawRoundedRectangle(card && !metal ? GroupFill : null, edge, box, metal ? 1 : Corner, metal ? 1 : Corner);
         if (card) dc.DrawRectangle(HeadLine, null, new Rect(p.X + 2, p.Y + BlockGraph.HeadHeight - 1, w - 4, 1));
+        if (card) DrawWaveOnCard(dc, node, p, colour is not null);
         DrawPorts(dc, node, p, usedIn, usedOut, draftType, dpi);
         if (problems is not null) DrawBadge(dc, node, problems, dpi);
         if (zoom < 0.3) return;   // far out a card is a shape without text
         if (card)
         {
             CardBuildState? state = GroupState(node);
-            dc.DrawEllipse(LedOf(state), null, new Point(p.X + 14, p.Y + (BlockGraph.HeadHeight / 2)), 3.5, 3.5);
-            FormattedText arrow = Text(node.Expanded ? "▾" : "▸", ButtonStyle, 20, dpi);
+            dc.DrawEllipse(LedOf(state), metal ? StudioMaterials.Edge : null, new Point(p.X + 14, p.Y + (BlockGraph.HeadHeight / 2)), 3.5, 3.5);
+            FormattedText arrow = Text(node.Expanded ? "▾" : "▸", colour is null ? ButtonStyle : InkButtonStyle, 20, dpi);
             Rect toggle = PowerRect(p);
-            if (hoverButton2 == (node.Name, "contents")) dc.DrawRoundedRectangle(ButtonHover, null, toggle, 4, 4);
-            DrawText(dc, arrow, new Point(toggle.X + ((toggle.Width - arrow.WidthIncludingTrailingWhitespace) / 2), toggle.Y + ((toggle.Height - arrow.Height) / 2)));
+            if (hoverButton2 == (node.Name, "contents")) dc.DrawRoundedRectangle(metal ? null : ButtonHover, metal ? StudioMaterials.Line(StudioMaterials.DarkInk, 1) : null, toggle, 4, 4);
+            if (metal)
+            {
+                dc.PushTransform(new TranslateTransform(toggle.X + (toggle.Width / 2), toggle.Y + (toggle.Height / 2)));
+                dc.DrawGeometry(colour is null ? StudioMaterials.LightInkBrush : StudioMaterials.DarkInkBrush, null, node.Expanded ? HeadDown : HeadRight);
+                dc.Pop();
+            }
+            else DrawText(dc, arrow, new Point(toggle.X + ((toggle.Width - arrow.WidthIncludingTrailingWhitespace) / 2), toggle.Y + ((toggle.Height - arrow.Height) / 2)));
         }
 
-        double room = w - 60 - (problems is not null ? (BadgeRadius * 2) + 6 : 0);
-        FormattedText title = Text(node.Title.Length > 0 ? node.Title : node.Name, card ? TitleStyle : TypeStyle, room, dpi);
-        DrawText(dc, title, new Point(p.X + ((w - title.WidthIncludingTrailingWhitespace) / 2), p.Y + ((BlockGraph.HeadHeight - title.Height) / 2)));
+        double room = w - (metal ? 84 : 60) - (problems is not null ? (BadgeRadius * 2) + 6 : 0);
+        FormattedText title = Text(node.Title.Length > 0 ? node.Title : node.Name, !card ? TypeStyle : !metal ? TitleStyle : colour is null ? MetalTitleStyle : InkTitleStyle, room, dpi);
+        DrawText(dc, title, new Point(metal ? p.X + 24 : p.X + ((w - title.WidthIncludingTrailingWhitespace) / 2), p.Y + ((BlockGraph.HeadHeight - title.Height) / 2)));
+        if (metal && problems is null)
+        {
+            FormattedText many = Text(node.GroupMembers.Count.ToString(System.Globalization.CultureInfo.InvariantCulture), colour is null ? MetalTitleStyle : InkTitleStyle, 30, dpi);
+            DrawText(dc, many, new Point(PowerRect(p).X - many.WidthIncludingTrailingWhitespace - 4, p.Y + ((BlockGraph.HeadHeight - many.Height) / 2)));
+        }
+
         if (!card) return;
         double ty = p.Y + BlockGraph.HeadHeight + (BlockGraph.ToolbarHeight / 2);
         int members = node.GroupMembers.Count;
@@ -133,13 +261,15 @@ public sealed partial class BlockGraphView
         FormattedText count = Text($"{members} block{(members == 1 ? string.Empty : "s")} · {ins} in, {outs} out", TypeStyle, w - 96, dpi);
         DrawText(dc, count, new Point(p.X + 10, ty - (count.Height / 2)));
         Rect ports = PortsRect(p);
-        dc.DrawRoundedRectangle(hoverButton2 == (node.Name, "ports") ? ButtonHover : ButtonFill, WellPen, ports, 4, 4);
+        DrawCardButton(dc, ports, hoverButton2 == (node.Name, "ports"), 4);
         FormattedText portsGlyph = Text(node.PortsCollapsed ? "⊞" : "⊟", ButtonStyle, 30, dpi);
-        DrawText(dc, portsGlyph, new Point(ports.X + ((ports.Width - portsGlyph.WidthIncludingTrailingWhitespace) / 2), ports.Y + ((ports.Height - portsGlyph.Height) / 2)));
+        if (metal) DrawPortsSign(dc, ports, node.PortsCollapsed);
+        else DrawText(dc, portsGlyph, new Point(ports.X + ((ports.Width - portsGlyph.WidthIncludingTrailingWhitespace) / 2), ports.Y + ((ports.Height - portsGlyph.Height) / 2)));
         Rect open = SourceRect(p);
-        dc.DrawRoundedRectangle(hoverButton2 == (node.Name, "open") ? ButtonHover : ButtonFill, WellPen, open, 4, 4);
+        DrawCardButton(dc, open, hoverButton2 == (node.Name, "open"), 4);
         FormattedText glyph = Text("⤢", ButtonStyle, 40, dpi);
-        DrawText(dc, glyph, new Point(open.X + ((open.Width - glyph.WidthIncludingTrailingWhitespace) / 2), open.Y + ((open.Height - glyph.Height) / 2)));
+        if (metal) DrawOpenSign(dc, open);
+        else DrawText(dc, glyph, new Point(open.X + ((open.Width - glyph.WidthIncludingTrailingWhitespace) / 2), open.Y + ((open.Height - glyph.Height) / 2)));
         if (node.Expanded && node.PreviewBoxes.Count > 0)
         {
             Rect area = new(p.X + 8, box.Bottom - BlockGroups.PreviewHeight + 2, w - 16, BlockGroups.PreviewHeight - 10);

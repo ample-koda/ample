@@ -576,6 +576,46 @@ public sealed class PulseAdaptiveLiveTests(ITestOutputHelper output)
         Assert.Equal(0, rig.Input.HandOvers);   // quick: nothing exact takes over
     }
 
+    [Theory]
+    [InlineData(0L)]
+    [InlineData(1L << 27)]
+    public async Task In_quick_mode_a_jump_back_plays_the_frames_of_before_and_makes_none_of_them_again(long kept)
+    {
+        using Corpus.Built built = await Corpus.Built.CreateAsync(Song);
+        using ManualResetEventSlim gate = new(false);
+        AdaptiveLiveOptions quick = new() { PreRollBars = 1, StayApproximate = true, Check = false, FirstUnitBars = 1, Grace = TimeSpan.Zero, KeepPlayedBytes = kept };
+        using Rig rig = new(built, quick, gate);
+        long place = (5L * P.Bar) + 4321;
+        short[][] Bar(long at)
+        {
+            rig.Input.Seek(at);
+            short[][] got = [new short[P.Bar], new short[P.Bar]];
+            for (int have = 0, n; have < P.Bar; have += n)
+            {
+                n = 0;
+                Assert.True(SpinWait.SpinUntil(() => (n = rig.Input.Pull(got[0].AsSpan(have), got[1].AsSpan(have))) > 0, TimeSpan.FromSeconds(60)), $"no sound after {have} frames");
+            }
+
+            return got;
+        }
+
+        short[][] first = Bar(place);
+        Bar(P.Bar);
+        while (rig.Log.TryDequeue(out _))
+        {
+        }
+
+        short[][] again = Bar(place);
+        // the line of a unit is said after its frames are given: they can be heard before it is there
+        string? unit = null;
+        Assert.True(SpinWait.SpinUntil(
+            () => (unit = rig.Log.FirstOrDefault(x => x.StartsWith($"adaptive: master [{place}, ", StringComparison.Ordinal))) is not null, TimeSpan.FromSeconds(60)), "no unit was told");
+        output.WriteLine(unit);
+        Assert.Equal(kept > 0, unit!.Contains(" 0 frames computed, 0 block ranges", StringComparison.Ordinal));
+        for (int c = 0; c < 2; c++) Assert.Equal(first[c], again[c]);
+        Assert.Contains(first[0], v => Math.Abs((int)v) > 500);
+    }
+
     [Fact]
     [Trait("Speed", "Slow")]
     public async Task Adaptive_Live_is_heard_without_a_measuring_wait_when_its_first_unit_is_made_faster_than_real_time()

@@ -58,6 +58,7 @@ public static partial class NotePipeline
         {
             if (onEvaluationThread) return work();
             EvaluationAllowance? allowance = EvaluationAllowance.Current;   // what the host gives the whole task counts on this thread too
+            SyntaxFeatures? features = SyntaxGate.IsScoped ? SyntaxGate.Enabled : null;   // a chain of clips is parsed there too
             T result = default!;
             ExceptionDispatchInfo? failure = null;
             CultureInfo culture = CultureInfo.CurrentCulture, uiCulture = CultureInfo.CurrentUICulture;
@@ -66,6 +67,7 @@ public static partial class NotePipeline
                 {
                     onEvaluationThread = true;
                     using IDisposable? inForce = allowance?.Use();
+                    using IDisposable? gate = features is { } on ? SyntaxGate.Use(on) : null;
                     try
                     {
                         result = work();

@@ -1,3 +1,4 @@
+using System.Buffers.Binary;
 using System.Text.Json.Nodes;
 using Ample.Audio.Instruments;
 using Ample.Audio.Voice;
@@ -98,29 +99,24 @@ internal sealed partial class SynthRenderer : IBlockRenderer
             if (FloatTake.Makes("synth", false, r.FloatMode))
             {
                 // ample 3: the integer sum of the voices as it is, without the clip to 16 bits
-                float[] fl = new float[length], fr = new float[length];
+                byte[] take = FloatTake.Header(length, right is not null, rate);
                 for (int i = 0; i < length; i++)
                 {
-                    fl[i] = mix[i] / 32768f;
-                    fr[i] = right is null ? fl[i] : right[i] / 32768f;
+                    FloatTake.Write(take, i, 0, right is not null, mix[i] / 32768f);
+                    if (right is not null) FloatTake.Write(take, i, 1, true, right[i] / 32768f);
                 }
 
-                return ValueTask.FromResult<IReadOnlyList<RenderOutput>>([new RenderOutput("audio", FloatTake.Encode(fl, right is null ? null : fr, rate))]);
+                return ValueTask.FromResult<IReadOnlyList<RenderOutput>>([new RenderOutput("audio", take)]);
             }
 
-            short[] pcm = new short[length];
-            for (int i = 0; i < length; i++) pcm[i] = FixedAudio.Clip(mix[i]);
-            byte[] audio;
-            if (right is null)
+            byte[] audio = right is null ? Wav.Header(length, rate) : StereoWav.Header(length, rate);
+            int stride = right is null ? 2 : 4;
+            for (int i = 0; i < length; i++)
             {
-                audio = Wav.Encode(pcm, rate, cancellationToken);
+                BinaryPrimitives.WriteInt16LittleEndian(audio.AsSpan(44 + (i * stride)), FixedAudio.Clip(mix[i]));
+                if (right is not null) BinaryPrimitives.WriteInt16LittleEndian(audio.AsSpan(46 + (i * stride)), FixedAudio.Clip(right[i]));
             }
-            else
-            {
-                short[] pcmRight = new short[length];
-                for (int i = 0; i < length; i++) pcmRight[i] = FixedAudio.Clip(right[i]);
-                audio = StereoWav.Encode(new StereoBuffer(pcm, pcmRight), rate);
-            }
+
             return ValueTask.FromResult<IReadOnlyList<RenderOutput>>([new RenderOutput("audio", audio)]);
         }
         finally

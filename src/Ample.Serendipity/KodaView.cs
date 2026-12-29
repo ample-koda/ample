@@ -45,6 +45,9 @@ public enum KodaEmotion
 
     /// <summary>Koda made a mistake and says sorry (web: shy).</summary>
     Shy,
+
+    /// <summary>Koda jumps back out of the edge: happy eyes, an open smile, two jumps (web: jump).</summary>
+    Jumping,
 }
 
 /// <summary>What Koda feels, from the state of the task behind it (pure, tested as a table).</summary>
@@ -79,6 +82,7 @@ public static class KodaMood
         KodaEmotion.InLove => "love",
         KodaEmotion.Grumpy => "angry",
         KodaEmotion.Shy => "shy",
+        KodaEmotion.Jumping => "jump",
         _ => "neutral",
     };
 }
@@ -93,7 +97,8 @@ public sealed class KodaView : FrameworkElement
 {
     /// <summary>The emotion that is drawn.</summary>
     public static readonly DependencyProperty EmotionProperty = DependencyProperty.Register(
-        nameof(Emotion), typeof(KodaEmotion), typeof(KodaView), new FrameworkPropertyMetadata(KodaEmotion.Rest, FrameworkPropertyMetadataOptions.AffectsRender));
+        nameof(Emotion), typeof(KodaEmotion), typeof(KodaView),
+        new FrameworkPropertyMetadata(KodaEmotion.Rest, FrameworkPropertyMetadataOptions.AffectsRender, (d, e) => ((KodaView)d).EmotionChanged((KodaEmotion)e.OldValue)));
 
     private static readonly Color TealColor = Color.FromRgb(0x19, 0xE3, 0xC8);
     private static readonly Brush ShadowBrush = Frozen(Color.FromArgb(0x59, 0, 0, 0));
@@ -114,6 +119,7 @@ public sealed class KodaView : FrameworkElement
         ["love"] = Path("M84 183q8 8 16 0"),
         ["angry"] = Path("M84 187q8-4 16 0"),
         ["shy"] = Path("M86 185q6 5 12 0"),
+        ["jump"] = Path("M80 181q12 17 24 0z"),
     };
 
     // R3: the eyes of the other emotions (web/app/koda-art.js e-love, e-angry) and their marks (heart(), x-anger)
@@ -169,6 +175,7 @@ public sealed class KodaView : FrameworkElement
     private bool live;
     private bool bare;
     private double switchedAt = double.NegativeInfinity;   // when the draft / live switch changed while Koda was shown (the transformation runs from there)
+    private double emotionAt;   // when the emotion changed: its movement starts there, as a CSS animation starts when data-emo changes
 
     public KodaView()
     {
@@ -207,6 +214,35 @@ public sealed class KodaView : FrameworkElement
     {
         get => (KodaEmotion)GetValue(EmotionProperty);
         set => SetValue(EmotionProperty, value);
+    }
+
+    /// <summary>Gets how long the emotion of now is shown, in seconds (its movement runs from its start, as on the web).</summary>
+    public double EmotionSeconds => Math.Max(0, seconds - emotionAt);
+
+    // the second note and the beam come and go with a movement only after a change of emotion (a Koda that is made thinking has them at once, as a page does)
+    private bool thinkMoves;
+    private bool thinkLeft;
+
+    private void EmotionChanged(KodaEmotion was)
+    {
+        emotionAt = running ? clock.Seconds : seconds;
+        thinkLeft = was == KodaEmotion.Thinking;
+        thinkMoves = thinkLeft || Emotion == KodaEmotion.Thinking;
+    }
+
+    /// <summary>Gets or sets whether things move (null: as Windows says); a test says it, because Windows Sandbox has its animations off.</summary>
+    internal bool? Moves { get; set; }
+
+    /// <summary>Gets how far the second note, the beam and the little notes are there, or null when Koda does not think and they are gone.</summary>
+    internal KodaThink? ThinkNow
+    {
+        get
+        {
+            bool thinking = Emotion == KodaEmotion.Thinking;
+            bool moves = thinkMoves && (Moves ?? SystemParameters.ClientAreaAnimation) && EmotionSeconds < KodaMotion.ThinkSeconds;
+            if (moves) return KodaMotion.Think(EmotionSeconds, thinking);
+            return thinking ? KodaThink.There : null;
+        }
     }
 
     /// <summary>Gets whether the frame loop runs (only while Koda is shown).</summary>
@@ -274,26 +310,42 @@ public sealed class KodaView : FrameworkElement
     {
         string emo = KodaMood.WebName(Emotion);
         bool still = !SystemParameters.ClientAreaAnimation;
-        double t = still ? 0 : seconds;
+        double t = still ? 0 : EmotionSeconds;
         KodaLookFrame look = KodaLook.At(live, seconds - switchedAt, still);
         double burn = BareMix;
         Paint paint = look.Brightness != 1 ? Paint.Make(c => KodaLook.Brighten(c, look.Brightness))   // the flash
             : burn > 0 ? FirePaint(t, still, burn) : Plain;
         dc.PushTransform(new ScaleTransform(ActualWidth / 260, ActualHeight / 240));
         if (!maskOnly && !liveGlowOn) CachedGlow(dc, emo, t, still);
-        dc.DrawEllipse(ShadowBrush, null, new Point(130, 222), 56, 7);
-        dc.DrawGeometry(paint.Teal, paint.TailPen, TailGeometry());
+        if (!maskOnly)
+        {
+            dc.DrawEllipse(ShadowBrush, null, new Point(130, 222), 56, 7);   // the shadow on the ground does not glow
+            Geometry flag = TailGeometry();
+            if (!liveGlowOn) MovingGlow(dc, g => dc.DrawGeometry(null, g, flag));
+            dc.DrawGeometry(paint.Teal, paint.TailPen, flag);
+        }
+
         dc.PushTransform(new MatrixTransform(BodyMatrix(emo, t, still, live)));
         bool think = emo == "think";
-        if (think)
+        KodaThink? thinks = ThinkNow;
+        if (thinks is { } th)
         {
-            dc.PushTransform(new TranslateTransform(0, KodaMotion.Hop(t, 0.4)));
+            dc.PushOpacity(th.Note);
+            dc.PushTransform(new TranslateTransform(th.NoteX, 0));
+            dc.PushTransform(new TranslateTransform(0, think ? KodaMotion.Hop(t, 0.4) : 0));
             dc.PushTransform(new RotateTransform(-20, 186, 184));
-            dc.DrawEllipse(paint.Teal, null, new Point(186, 184), 21, 15);
+            if (!maskOnly)
+            {
+                if (!liveGlowOn) MovingGlow(dc, g => dc.DrawEllipse(null, g, new Point(186, 184), 21, 15));
+                dc.DrawEllipse(paint.Teal, null, new Point(186, 184), 21, 15);
+            }
+
             dc.Pop();
             dc.Pop();
             dc.DrawLine(paint.Stem2, new Point(205, 176), new Point(205, 72));
-            dc.DrawLine(paint.BeamPen, new Point(124, 52), new Point(205, 70));
+            dc.Pop();
+            dc.Pop();
+            if (th.Beam > 0) dc.DrawLine(paint.BeamPen, new Point(124, 52), new Point(124 + (81 * th.Beam), 52 + (18 * th.Beam)));
         }
 
         dc.DrawLine(paint.Stem1, new Point(124, 164), new Point(124, 52));
@@ -304,16 +356,37 @@ public sealed class KodaView : FrameworkElement
         dc.Pop();
         Face(dc, paint, look, emo, t, still);
         dc.Pop();
-        if (think) Walkers(dc, paint, t);
+        if (thinks is { Walkers: > 0 } walk && !maskOnly)
+        {
+            dc.PushOpacity(walk.Walkers);
+            Walkers(dc, paint, still ? 0 : seconds);   // they walk on while they fade
+            dc.Pop();
+        }
         dc.Pop();
-        Transformation(dc, paint, look);
-        Extras(dc, paint, emo, t, still);
-        if (muted) MuteBadge(dc);
+        if (!maskOnly)
+        {
+            Transformation(dc, paint, look);
+            Extras(dc, paint, emo, t, still);
+            if (muted) MuteBadge(dc);
+        }
+
         dc.Pop();
     }
 
+    // the glow of a part that moves by itself (the flag, the second note): faint strokes around it as it is drawn now, so its glow never stays behind
+    private void MovingGlow(DrawingContext dc, Action<Pen> outline)
+    {
+        double k = ActualWidth > 0 ? 260 / ActualWidth : 1;
+        for (double reach = GlowBlur; reach >= 1; reach--)
+        {
+            dc.PushOpacity(0.07);   // each stroke by itself: together they fade to the outside
+            outline(new Pen(glowBrush, 2 * reach * k) { LineJoin = PenLineJoin.Round });
+            dc.Pop();
+        }
+    }
+
     // the glow: a blurred picture of Koda at rest (made once per look, in white), moved with the body and coloured with the glow colour; the live blur of
-    // every frame cost about a third of a shown Koda. The tail and the extras glow where they are at rest, a few pixels off while they move.
+    // every frame cost about a third of a shown Koda. It holds only what moves with the body: a flag or a note in it left its glow behind, as a smear.
     private void CachedGlow(DrawingContext dc, string emo, double t, bool still)
     {
         if (ActualWidth <= 0 || ActualHeight <= 0) return;
@@ -383,7 +456,7 @@ public sealed class KodaView : FrameworkElement
         double pupil = look.PupilScale;   // live: smaller pupils for every face with pupils, narrower eyes where they are open or wide
         switch (emo)
         {
-            case "happy":
+            case "happy" or "jump":
                 dc.DrawGeometry(null, paint.InkLine, HappyEyes);
                 break;
             case "sleepy":
@@ -432,7 +505,7 @@ public sealed class KodaView : FrameworkElement
 
         dc.PushTransform(new RotateTransform(-20, 92, 184));
         Geometry mouthShape = Mouths.TryGetValue(emo, out Geometry? mouth) ? mouth : Mouths["neutral"];
-        dc.DrawGeometry(emo == "excited" ? paint.Ink : null, paint.InkLine, mouthShape);   // the open smile of excited is filled, as the web's closed path
+        dc.DrawGeometry(emo is "excited" or "jump" ? paint.Ink : null, paint.InkLine, mouthShape);   // the open smile of excited is filled, as the web's closed path
         Tape(dc, t, still);
         dc.Pop();
         bool openEyes = emo is "neutral" or "think" or "asking" or "surprised";   // the web shows .sharp only with data-eyes open or wide
@@ -592,13 +665,13 @@ public sealed class KodaView : FrameworkElement
         if (gleam) dc.DrawEllipse(paint.Gleam, null, new Point(px + 2.4, py - 2.6), 1.7, 1.7);
     }
 
-    // two little notes walk along the beam while Koda thinks (animateMotion over 1.5 s, the second half a cycle later, each hopping)
+    // two little notes walk along the beam while Koda thinks (animateMotion over 1.5 s, the second half a cycle ahead, each hopping: koda-walkhop)
     private static void Walkers(DrawingContext dc, Paint paint, double t)
     {
         foreach ((double delay, Brush colour, Pen stem) in new[] { (0.0, paint.White, paint.WalkWhite), (0.75, paint.Pink, paint.WalkPink) })
         {
             double f = KodaMotion.Cycle(t, 1.5, -delay);
-            double hop = KodaMotion.Sample([new(0), new(0.5, Ty: -6), new(1)], CubicBezier.EaseInOut, KodaMotion.Cycle(t, 0.34, -delay)).Ty;
+            double hop = KodaMotion.WalkHop(t, delay > 0 ? 0.17 : 0);
             Point at = new(124 + (81 * f), 40 + (18 * f) + hop);
             dc.PushTransform(new RotateTransform(-20, at.X, at.Y));
             dc.DrawEllipse(colour, null, at, 5.5, 4);
@@ -760,7 +833,7 @@ public sealed class KodaView : FrameworkElement
     {
         string emo = KodaMood.WebName(Emotion);
         bool still = !SystemParameters.ClientAreaAnimation;
-        Matrix body = BodyMatrix(emo, still ? 0 : t, still, live);
+        Matrix body = BodyMatrix(emo, still ? 0 : Math.Max(0, t - emotionAt), still, live);
         Point basePoint = body.Transform(new Point(124, 52));
         tail.Step(basePoint.X, basePoint.Y, Math.Atan2(body.M12, body.M11), t * 1000, dx, dy, KodaTail.ShapeOf(emo, 0.5, live), still);
     }
@@ -786,6 +859,8 @@ public sealed class KodaView : FrameworkElement
         if (on)
         {
             clock.Restart();
+            emotionAt = 0;
+            for (int i = 0; i < 120; i++) StepTail(i / 60.0, 0, 0);   // Koda comes in with a tail that hangs as it should
             CompositionTarget.Rendering += Frame;
         }
         else
@@ -793,6 +868,12 @@ public sealed class KodaView : FrameworkElement
             CompositionTarget.Rendering -= Frame;
         }
     }
+
+    /// <summary>Koda was put somewhere else by the way to the edge or back: the tail goes along, as nobody pulled at Koda.</summary>
+    internal void Carried() => lastScreen = null;
+
+    /// <summary>Gets the tail (for a test).</summary>
+    internal KodaTail Tail => tail;
 
     private void Frame(object? sender, EventArgs e)
     {

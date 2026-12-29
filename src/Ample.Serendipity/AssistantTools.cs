@@ -207,6 +207,7 @@ public sealed partial class AssistantTools
         if (new FileInfo(full).Length > 2 * 1024 * 1024) throw new ArgumentException("That file is too big to check (over 2 MB).");
         string text = File.ReadAllText(full);
         using Ample.Engine.Modules.ModuleService modules = Ample.Engine.Modules.ModuleService.WithUserLibrary(root, new SystemClock(), assetRoot);
+        modules.ReadsBlocks = true;
         AmpleDocument document = modules.ParseExpanded(text, spec);
         IReadOnlyList<Diagnostic> problems = [.. document.Diagnostics.OrderBy(d => d.Severity).ThenBy(d => d.Line)];
         if (problems.Count == 0) return $"{path}: no problems.";

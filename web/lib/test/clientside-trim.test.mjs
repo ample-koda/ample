@@ -25,3 +25,9 @@ test('no sound: nothing is cut; fades shape the ends; silence has the length ask
   assert.equal(silenceAudio({ length: '250 ms' }, 99, 1000).channels[0].length, 250);
   assert.equal(silenceAudio({ length: 'auto' }, 99, 1000).channels[0].length, 99);
 });
+
+test('a silence longer than a render may be is refused before its array is made (finding 207)', () => {
+  assert.throws(() => silenceAudio({ length: '12000 s' }, 100, 44100), /too long to render/);
+  assert.throws(() => silenceAudio({ length: '90000 s' }, 100, 44100), /too long to render/);
+  assert.equal(silenceAudio({ length: '2 s' }, 100, 44100).channels[0].length, 88200);
+});

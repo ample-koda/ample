@@ -36,7 +36,7 @@
     "headerWords": { "doc": "Words of a block header, after the name.", "words": ["at", "for", "as", "auto", "bake", "lock", "refresh", "disabled", "freeze", "seeds", "plan"] },
     "valueWords": { "doc": "Words that are a keyword as the value of a parameter.", "words": ["on", "off", "auto", "default", "disabled", "bake", "at", "for", "as", "lock"] },
     "moduleWords": { "doc": "What a features line switches.", "from": ["tokens.modules"], "words": ["assist"] },
-    "viewWords": { "doc": "Words that start a line of the view.", "words": ["section", "line", "order", "group", "size", "pin", "member", "title", "label", "x", "y"] },
+    "viewWords": { "doc": "Words that start a line of the view.", "words": ["section", "marker", "line", "order", "group", "size", "pin", "member", "title", "label", "x", "y"] },
     "gridSections": { "doc": "Parameters and sections that hold drum grids.", "words": ["pattern", "patterns", "sequence"] },
     "gridOptions": { "doc": "Options after the grid of a voice.", "words": ["muted", "level", "pan", "swing", "tune"] },
     "definitionWords": { "doc": "The declaration words of the code language.", "from": ["tokens.codeKeywords.definition"] },

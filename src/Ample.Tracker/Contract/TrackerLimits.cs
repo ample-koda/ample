@@ -22,8 +22,9 @@ public sealed record TrackerLimits
     public long MaxCells { get; init; } = 16_777_216;
     /// <summary>Voices that sound at once, 1 to 1024.</summary>
     public int MaxVoices { get; init; } = 256;
-    /// <summary>Ticks of one scan or render.</summary>
-    public long MaxTicks { get; init; } = 50_000_000;
+    /// <summary>Ticks of one scan or render. A module of a few KB can ask for tens of millions of them. A million is 5.5 hours at 125 bpm
+    /// and 2.7 hours at 255 bpm, the fastest tempo of MOD, S3M and XM: longer than the frames that a block plays.</summary>
+    public long MaxTicks { get; init; } = 1_000_000;
     /// <summary>One saved state, in bytes.</summary>
     public long MaxStateBytes { get; init; } = 64L << 20;
     /// <summary>Copied sample pages of one player (inverted loops), in bytes.</summary>

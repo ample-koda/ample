@@ -3,6 +3,7 @@ using System.Reflection.Metadata;
 using System.Reflection.PortableExecutable;
 using System.Text;
 using Ample.Tracker.Formats;
+using Ample.Tracker.Foundations;
 
 namespace Ample.Tracker.Tests;
 
@@ -115,13 +116,117 @@ public class HostileTests
             byte[] block = new byte[66];
             BinaryPrimitives.WriteUInt16LittleEndian(block, 64);
             block.AsSpan(2).Fill(fill);
-            DecodedSample made = ItCompression.Unpack(new Bytes(block, block.Length), 0, 1_000_000, 1, wide, true);
+            DecodedSample made = ItCompression.Unpack(TrackerFixtures.Context(block), 0, 1_000_000, 1, wide, true);
             Assert.True(made.Cut);
             Assert.InRange(made.Data.Length, 0, block.Length * 8);
         }
 
         byte[] empty = new byte[64];
-        Assert.True(ItCompression.Unpack(new Bytes(empty, empty.Length), 0, 400, 1, wide, false).Cut);
+        Assert.True(ItCompression.Unpack(TrackerFixtures.Context(empty), 0, 400, 1, wide, false).Cut);
+    }
+
+    [Theory]
+    [InlineData("STPM", 128, false)]
+    [InlineData("STPM", 4, true)]
+    [InlineData("", 0, true)]
+    [Trait("Matrix", "KS-03")]
+    public void The_cells_are_counted_with_the_channels_the_song_ends_with(string mark, int channels, bool fits)
+    {
+        // three patterns of 1024 rows that name one channel, all at one place in the file, and behind them the extension that says how many channels the song has
+        byte[] file = ItFile(3, 0, 8 + (mark.Length == 0 ? 0 : 12));
+        int at = file.Length - 8 - (mark.Length == 0 ? 0 : 12);
+        for (int p = 0; p < 3; p++) BinaryPrimitives.WriteUInt32LittleEndian(file.AsSpan(0xC0 + p * 4), (uint)at);
+        BinaryPrimitives.WriteUInt16LittleEndian(file.AsSpan(at + 2), 1024);
+        if (mark.Length > 0)
+        {
+            Encoding.ASCII.GetBytes(mark + "...C").CopyTo(file, at + 8);
+            BinaryPrimitives.WriteUInt16LittleEndian(file.AsSpan(at + 16), 2);
+            BinaryPrimitives.WriteUInt16LittleEndian(file.AsSpan(at + 18), (ushort)channels);
+        }
+
+        TrackerLimits few = new() { MaxCells = 100_000 };
+        Read(file, few);
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        TrackerReadResult read = Read(file, few);
+        long used = GC.GetAllocatedBytesForCurrentThread() - before;
+        Assert.Equal(fits, read.Module is not null);
+        if (fits)
+        {
+            Assert.Equal(Math.Max(1, channels), read.Module!.Channels.Length);
+            Assert.All(read.Module.Patterns, p => Assert.Equal(1024 * Math.Max(1, channels), p.Cells.Length));
+            return;
+        }
+
+        Assert.Contains(read.Issues, i => i.Code == "AMP7047" && i.Message.StartsWith("393216 cells", StringComparison.Ordinal));
+        Assert.InRange(used, 0, 1 << 20);   // refused before the patterns were made wide
+    }
+
+    [Fact]
+    [Trait("Matrix", "KS-05")]
+    public void An_empty_packed_block_ends_the_channel()
+    {
+        // one good block, an empty one, and then one that would be read again if the empty one only took its two bytes
+        byte[] good = ItCompression.Pack(new short[0x8000], 0, 1, 0x8000, false, false, CancellationToken.None);
+        ReadContext r = TrackerFixtures.Context([.. good, 0, 0, .. good]);
+        DecodedSample made = ItCompression.Unpack(r, 0, 0x18000, 1, false, false);
+        Assert.True(made.Cut);
+        Assert.Equal(good.Length + 2, r.PackedBytes);
+
+        ReadContext nothing = TrackerFixtures.Context(new byte[1 << 20]);
+        Assert.True(ItCompression.Unpack(nothing, 0, 1 << 22, 2, false, false).Cut);
+        Assert.Equal(4, nothing.PackedBytes);
+    }
+
+    [Fact]
+    [Trait("Matrix", "KS-05")]
+    public void Samples_that_all_read_the_same_packed_data_have_a_limit_together()
+    {
+        // a block of 64 KB that gives nothing, which every sample reads
+        byte[] Song(int samples)
+        {
+            byte[] file = ItFile(0, samples, (samples * 80) + 0x10000);
+            int heads = file.Length - 0x10000 - (samples * 80), data = file.Length - 0x10000;
+            for (int s = 0; s < samples; s++)
+            {
+                int at = heads + (s * 80);
+                BinaryPrimitives.WriteUInt32LittleEndian(file.AsSpan(0xC0 + s * 4), (uint)at);
+                file[at + 0x12] = 9;   // there is data, and it is packed
+                file[at + 0x2E] = 1;
+                BinaryPrimitives.WriteUInt32LittleEndian(file.AsSpan(at + 0x30), 1000);
+                BinaryPrimitives.WriteUInt32LittleEndian(file.AsSpan(at + 0x3C), 8363);
+                BinaryPrimitives.WriteUInt32LittleEndian(file.AsSpan(at + 0x48), (uint)data);
+            }
+
+            BinaryPrimitives.WriteUInt16LittleEndian(file.AsSpan(data), 0xFFFE);
+            file.AsSpan(data + 2).Fill(0xFF);
+            return file;
+        }
+
+        Assert.NotNull(Read(Song(8)).Module);   // samples may share their data
+        TrackerReadResult many = Read(Song(60));
+        Assert.Null(many.Module);
+        Assert.Contains(many.Issues, i => i.Code == "AMP7047" && i.Message.Contains("again and again", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    [Trait("Matrix", "KS-05")]
+    public void Unpacking_a_sample_stops_when_it_is_told_to()
+    {
+        byte[] good = ItCompression.Pack(new short[0x8000], 0, 1, 0x8000, false, false, CancellationToken.None);
+        Assert.Throws<OperationCanceledException>(() => ItCompression.Unpack(TrackerFixtures.Context(good, new CancellationToken(true)), 0, 0x8000, 1, false, false));
+    }
+
+    // an IT file with nothing in it but tables of places, and room behind them
+    private static byte[] ItFile(int patterns, int samples, int room)
+    {
+        byte[] file = new byte[0xC0 + ((patterns + samples) * 4) + room];
+        "IMPM"u8.CopyTo(file);
+        BinaryPrimitives.WriteUInt16LittleEndian(file.AsSpan(0x24), (ushort)samples);
+        BinaryPrimitives.WriteUInt16LittleEndian(file.AsSpan(0x26), (ushort)patterns);
+        BinaryPrimitives.WriteUInt32LittleEndian(file.AsSpan(0x28), 0x02140214);
+        file[0x32] = 6;
+        file[0x33] = 125;
+        return file;
     }
 
     [Fact]
@@ -208,6 +313,31 @@ public class HostileTests
         Assert.Contains(plan.End, new[] { TrackerEnd.LoopsBack, TrackerEnd.LimitReached, TrackerEnd.Finished });
     }
 
+    // 3,990 orders of 1,024 rows, each played 16 times by a pattern loop: 65 million rows in a text of 8 KB
+    private static string LongWalk(string tempo) =>
+        $"tracker 1\nformat mptm\n{tempo}channel 1 pan 128\nsample 1 empty\npattern 0 rows 1024 {{\n  0 1 ... .. ... SB0\n  1023 1 ... .. ... SBF\n}}\n"
+        + $"sequence 1 {{ {string.Join(' ', Enumerable.Repeat("0", 3990))} }} speed 1\n";
+
+    [Fact]
+    [Trait("Matrix", "KS-08")]
+    public void A_small_module_that_asks_for_millions_of_ticks_is_cut_with_a_message()
+    {
+        // ticks of some 10 frames: the limit on frames alone let the planner walk through 26 million of them (security finding 210)
+        string text = LongWalk("tempo 1000\ntempo-mode modern\nrows-per-beat 255\n");
+        TrackerPlan plan = TrackerPlayer.Prepare(CaseFiles.Module(text, "walk"), new TrackerPlayOptions { Tail = TrackerTail.Cut }, TrackerLimits.Default, CancellationToken.None);
+        Assert.Equal(TrackerEnd.LimitReached, plan.End);
+        Assert.Equal(10_376_470, plan.SongFrames);   // the same frame in the browser twin
+        Assert.Contains(plan.Issues, i => i.Code == "AMP5800" && i.Message.Contains("1000000 ticks", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    [Trait("Matrix", "KS-08")]
+    public void At_the_fastest_tempo_of_the_old_formats_a_song_is_as_long_as_the_frames_allow()
+    {
+        TrackerPlan plan = TrackerPlayer.Prepare(CaseFiles.Module(LongWalk("tempo 255\n"), "walk"), new TrackerPlayOptions { Tail = TrackerTail.Cut }, TrackerLimits.Default, CancellationToken.None);
+        Assert.Equal(1L << 28, plan.SongFrames);
+    }
+
     [Fact]
     [Trait("Matrix", "KS-09")]
     public void Every_long_method_stops_when_it_is_told_to()
@@ -281,5 +411,106 @@ public class HostileTests
             TrackerModule wrong = module with { Plugins = [new TrackerPlugin(1, plugin.Magic, id) { Data = plugin.Data, DryWet = plugin.DryWet }] };
             Assert.All(Songs.Whole(Songs.Plan(wrong, new TrackerPlayOptions { Tail = TrackerTail.Cut })), x => Assert.True(float.IsFinite(x)));
         }
+    }
+
+    // An IT file with a list of properties behind it: the mark, then a chunk of six bytes and no data for every name.
+    private static byte[] WithParts(string list, int count) =>
+        [.. TrackerFixtures.Bytes("it-214"), .. Encoding.ASCII.GetBytes(list), .. Enumerable.Repeat("Zz9?\0\0"u8.ToArray(), count).SelectMany(b => b)];
+
+    [Theory]
+    [InlineData("STPM", ExtraPlace.Song)]
+    [InlineData("XTPM", ExtraPlace.Instruments)]
+    public void A_list_of_unknown_parts_is_kept_up_to_the_limit_and_the_rest_stays_in_one_piece(string list, ExtraPlace place)
+    {
+        // finding 217: every part counted all parts before it (40,000 parts: 8.7 s), and there was no end to their number
+        TrackerReadResult most = Read(WithParts(list, OpenMptExtensions.MostParts));
+        Assert.Equal(Enumerable.Range(0, OpenMptExtensions.MostParts), most.Module!.Extras.Where(e => e.Place == place).Select(e => e.Order));
+        Assert.DoesNotContain(most.Module.Extras, e => e.Place == ExtraPlace.End);
+
+        byte[] file = WithParts(list, 40_000);
+        TrackerReadResult more = Read(file);
+        Assert.Equal(OpenMptExtensions.MostParts, more.Module!.Extras.Count(e => e.Place == place));
+        TrackerExtra tail = Assert.Single(more.Module.Extras, e => e.Place == ExtraPlace.End);
+        Assert.Equal((40_000 - OpenMptExtensions.MostParts) * 6, tail.Data.Length);   // nothing is lost
+        Assert.Contains(more.Issues, i => i.Code == "AMP7055" || i.Message.Contains("the list ends here", StringComparison.Ordinal));
+    }
+
+    [Theory]
+    [InlineData("STPM")]
+    [InlineData("XTPM")]
+    public void A_list_of_parts_stops_when_it_is_told_to(string list)
+    {
+        Bytes file = new([.. Encoding.ASCII.GetBytes(list), .. "Zz9?\0\0"u8], 10);
+        ReadContext r = new(file, TrackerFormats.Sniff(TrackerFixtures.Bytes("it-214"))!, TrackerLimits.Default, new CancellationToken(true), null);
+        ModuleDraft d = new(Read(TrackerFixtures.Bytes("it-214")).Module!.Profile);
+        Assert.Throws<OperationCanceledException>(() => OpenMptExtensions.Read(r, d));
+    }
+
+    [Theory]
+    [InlineData("s3m-cut-opl")]
+    [InlineData("it-cut-opl")]
+    [Trait("Matrix", "KS-04")]
+    public void An_FM_sound_that_is_cut_off_can_still_be_played(string name)
+    {
+        TrackerModule cut = Read(TrackerFixtures.Bytes(name)).Module!;
+        OplPatch patch = Assert.Single(cut.Samples).Opl!;
+        TrackerModule song = CaseFiles.Module("tracker 1\nformat it\nchannel 1\nsample 1 opl 21 31 4F 00 F2 D2 52 73 00 00 0C 00 rate 8363 volume 64\n"
+            + "pattern 0 rows 4 {\n  0 1 C-5 01\n}\nsequence 1 { 0 } speed 6\n", "fm");
+        TrackerModule broken = song with { Samples = [song.Samples[0] with { Opl = patch }] };
+        float[] sound = Songs.Whole(Songs.Plan(broken, new TrackerPlayOptions { Tail = TrackerTail.Cut }));
+        Assert.NotEmpty(sound);
+        Assert.All(sound, x => Assert.True(float.IsFinite(x)));
+        Assert.Equal(12, patch.Bytes.Length);
+    }
+
+    // A module whose only sound goes through slot 1, or that has no channels.
+    private static TrackerModule Ways(IEnumerable<TrackerPlugin> plugins, bool channel)
+    {
+        TrackerModule module = CaseFiles.Module(
+            "tracker 1\nformat it\nchannel 1 plugin 1\nsample 1 empty\npattern 0 rows 1 { }\nsequence 1 { 0 } speed 6\n", "ways");
+        return module with { Plugins = [.. plugins], Channels = channel ? module.Channels : [] };
+    }
+
+    [Fact]
+    [Trait("Matrix", "KS-08")]
+    public void Many_ways_through_the_plugin_slots_are_walked_once()
+    {
+        // every slot twice, every slot to the next one: 2 to the power 26 ways, which took minutes when each way was walked
+        TrackerPlugin[] slots = [.. Enumerable.Range(1, 26).SelectMany(s => Enumerable.Repeat(new TrackerPlugin(s, TrackerPlugin.Vst2, 1) { Name = "p", Output = s + 1 }, 2))];
+        TrackerModule module = Ways(slots, true);
+        System.Diagnostics.Stopwatch clock = System.Diagnostics.Stopwatch.StartNew();
+        TrackerPlan plan = Songs.Plan(module, new TrackerPlayOptions { Tail = TrackerTail.Cut });
+        int[] uses = [.. TrackerDependencies.Plugins(module).Select(p => p.Uses)];
+
+        // test-pattern-ok: a liveness bound: the work is under a millisecond, walking every way is minutes
+        Assert.True(clock.Elapsed < TimeSpan.FromSeconds(5), $"{clock.Elapsed}");
+        Assert.Equal(52, plan.Issues.Count(i => i.Code == "AMP7051"));
+        Assert.Equal(slots.Select(p => p.Slot == 1 ? 1 : 2), uses);
+    }
+
+    [Fact]
+    [Trait("Matrix", "KS-08")]
+    public void The_uses_of_a_slot_are_counted_as_before()
+    {
+        uint random = 1;
+        for (int round = 0; round < 300; round++)
+        {
+            TrackerPlugin[] plugins = [.. Enumerable.Range(0, 1 + Next(9)).Select(_ => new TrackerPlugin(1 + Next(7), TrackerPlugin.Vst2, 1)
+            {
+                Name = "x",
+                Output = Next(9),
+                Routing = (byte)(Next(4) == 0 ? 1 : 0),
+            })];
+            TrackerModule module = Ways(plugins, round % 3 > 0);
+            Assert.Equal(plugins.Select(p => Uses(module, p.Slot)), TrackerDependencies.Plugins(module).Select(p => p.Uses));
+            string[] told = [.. Songs.Plan(module, new TrackerPlayOptions { Tail = TrackerTail.Cut }).Issues.Where(i => i.Code == "AMP7051").Select(i => i.Message.Split(' ')[1])];
+            Assert.Equal(plugins.Where(p => Uses(module, p.Slot) > 0).Select(p => $"{p.Slot}"), told);
+        }
+
+        int Next(int most) => (int)((random = unchecked((random * 1664525) + 1013904223)) % 65521 % (uint)most);
+
+        // the rule in its plainest form: every way is walked
+        static int Uses(TrackerModule m, int slot) => m.Channels.Count(c => c.Plugin == slot) + m.Instruments.Count(i => i.Plugin == slot)
+            + m.Plugins.Count(p => p.Slot == slot && (p.Routing & 1) != 0) + m.Plugins.Count(p => p.Output == slot && p.Slot < slot && Uses(m, p.Slot) > 0);
     }
 }

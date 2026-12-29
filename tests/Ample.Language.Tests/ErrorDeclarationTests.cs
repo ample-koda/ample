@@ -84,6 +84,55 @@ public sealed class ErrorDeclarationTests
         Assert.NotEmpty(issues);
     }
 
+    private static string[] ErrorChain(int count) =>
+        [.. Enumerable.Range(0, count).Select(i => i == count - 1 ? $"error E{i} {{ Int f{i} }}" : $"error E{i} extends E{i + 1} {{ Int f{i} }}")];
+
+    [Fact]
+    public void An_error_type_has_at_most_32_parents()
+    {
+        Assert.Empty(Run("1", ErrorChain(33)).Issues);
+        HelperIssue issue = Assert.Single(Run("1", ErrorChain(34)).Issues);
+        Assert.Equal("\"E0\" has more than 32 parents", issue.Issue.Message);
+    }
+
+    [Fact]
+    public void An_error_type_has_at_most_256_fields_with_those_of_its_parents()
+    {
+        string parent = "error Wide { " + string.Join(", ", Enumerable.Range(0, 200).Select(i => "Int a" + i)) + " }";
+        string Child(int fields) => "error Child extends Wide { " + string.Join(", ", Enumerable.Range(0, fields).Select(i => "Int b" + i)) + " }";
+        Assert.Empty(Run("1", parent, Child(56)).Issues);
+        Assert.Contains("more than 256 fields", Assert.Single(Run("1", parent, Child(57)).Issues).Issue.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void A_field_twice_in_a_parent_is_said_at_the_parent_only()
+    {
+        string[] all = ["error Base { Int n }", "error Twice extends Base { Int n }", .. Enumerable.Range(0, 20).Select(i => $"error Child{i} extends Twice {{ Int m }}")];
+        Assert.Single(Run("1", all).Issues);
+    }
+
+    [Fact]
+    public void Thousands_of_error_types_that_extend_each_other_are_read_at_once()
+    {
+        // 6,000 types in one chain took more than two minutes: every type walked all its parents, more than once. A wide margin
+        string[] all = [.. ErrorChain(6000), "helper read(E3 e) -> Int {\n  return e.f3 + e.f3 + e.f3\n}"];
+        System.Diagnostics.Stopwatch time = System.Diagnostics.Stopwatch.StartNew();
+        Assert.NotEmpty(Run("1", all).Issues);
+        Assert.InRange(time.Elapsed.TotalSeconds, 0, 20);   // test-pattern-ok: a generous bound, the reading takes well under a second
+    }
+
+    [Fact]
+    public void Dynamic_fields_that_thousands_of_types_inherit_are_read_at_once()
+    {
+        // each of the types under a chain of 31 has the 255 dynamic fields of the root: a set of all of them for the whole chain took 15 seconds
+        string fields = string.Join(", ", Enumerable.Range(0, 255).Select(n => "dynamic Int d" + n));
+        string[] parents = [.. Enumerable.Range(0, 30).Select(i => $"error P{i} extends P{i + 1} {{ }}"), "error P30 { " + fields + " }"];
+        string[] all = [.. parents, .. Enumerable.Range(0, 6000).Select(i => $"error C{i} extends P0 {{ }}"), "helper read(C7 e) -> Int {\n  return e.d3\n}"];
+        System.Diagnostics.Stopwatch time = System.Diagnostics.Stopwatch.StartNew();
+        Run("1", all);
+        Assert.InRange(time.Elapsed.TotalSeconds, 0, 6);   // test-pattern-ok: a generous bound between the 15 seconds of before and the second of now
+    }
+
     [Fact]
     public void Errors_that_extend_each_other_in_a_circle_are_reported()
     {

@@ -25,8 +25,8 @@ public sealed class StudioLevel
     /// <summary>Gets the volume of the keys, the pads and Play take, in dB: -36 to 12.</summary>
     public static StudioLevel Keys { get; } = new("keysVolume", "Keys volume", -36, 12, 0, 0.5, decibels: true);
 
-    /// <summary>Gets the listening volume of the Studio, 0 to 1 as the slider of the toolbar has it.</summary>
-    public static StudioLevel Studio { get; } = new("studioVolume", "Studio volume", 0, 1, 1, 0.02, decibels: false);
+    /// <summary>Gets the listening volume of the Studio, 0 to 2 (1 is the level of the song) as the slider of the toolbar has it.</summary>
+    public static StudioLevel Studio { get; } = new("studioVolume", "Studio volume", 0, Playback.ListeningVolume.Most, 1, 0.02, decibels: false);
 
     /// <summary>Gets both.</summary>
     public static IReadOnlyList<StudioLevel> All { get; } = [Keys, Studio];
@@ -46,7 +46,7 @@ public sealed class StudioLevel
     /// <summary>Gets the default.</summary>
     public double Start { get; }
 
-    /// <summary>Gets the value: dB for the keys, 0 to 1 for the Studio.</summary>
+    /// <summary>Gets the value: dB for the keys, 0 to 2 for the Studio.</summary>
     public double Value => Volatile.Read(ref now);
 
     /// <summary>Gets where the value stands in its range, 0 to 1: a slider, a knob, the bar of a display.</summary>
@@ -75,7 +75,7 @@ public sealed class StudioLevel
     public static StudioLevel? Find(string? key) => All.FirstOrDefault(l => l.Key == key);
 
     /// <summary>Sets the value; one out of the range goes to its end, one that is no number is refused.</summary>
-    /// <param name="value">dB for the keys, 0 to 1 for the Studio.</param>
+    /// <param name="value">dB for the keys, 0 to 2 for the Studio.</param>
     public void Set(double value)
     {
         if (!double.IsFinite(value)) return;

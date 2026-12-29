@@ -10,17 +10,54 @@ public sealed class PluginProcess : IDisposable
     private readonly Process process;
     private readonly StandardSession session;
 
-    private PluginProcess(Process process, StandardSession session, int latency, int tail, IReadOnlyList<(string Name, string Direction, int Channels)> buses)
+    private PluginProcess(Process process, StandardSession session, int sampleRate, int latency, int tail, IReadOnlyList<(string Name, string Direction, int Channels)> buses)
     {
         this.process = process;
         this.session = session;
+        session.Notice += notice =>
+        {
+            if (Text(notice, "type") == "latency") Latency = Math.Clamp(Int(notice, "latency"), 0, sampleRate);
+        };
         Latency = latency;
         Tail = tail;
         Buses = buses;
     }
 
-    /// <summary>Gets the frames the plugin's output is behind its input; cut from the start of a take.</summary>
-    public int Latency { get; }
+    // what runs, with the list that allowed it and the file: taking an approval back ends it
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<PluginProcess, (PluginApprovals List, string Format, string Hash)> Running = new();
+
+    /// <summary>Ends the plugins that a list allowed when they started and does not allow any more.</summary>
+    /// <param name="list">The list.</param>
+    internal static void EndUnapproved(PluginApprovals list)
+    {
+        foreach ((PluginProcess running, (PluginApprovals by, string format, string hash)) in Running)
+        {
+            if (!ReferenceEquals(by, list) || list.Allows(format, hash)) continue;
+            try
+            {
+                running.process.Kill(entireProcessTree: true);   // whoever waits for its answer hears that it stopped
+            }
+            catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception)
+            {
+                // it ended by itself
+            }
+        }
+    }
+
+    // from here on taking the approval back ends the plugin; one that was taken back while it started ends now
+    private PluginProcess Watched(InstalledPlugin plugin)
+    {
+        PluginApprovals list = PluginApprovals.Current;
+        if (plugin.BuiltIn || list.Everything) return this;
+        (string format, string hash) = (PluginApprovals.FormatOf(plugin), PluginApprovals.HashOf(plugin));
+        Running[this] = (list, format, hash);
+        if (list.Allows(format, hash)) return this;
+        Dispose();
+        throw new AmpleException("AMP5006", $"{plugin.Name} is not approved on this computer: {list.Why(plugin)}");
+    }
+
+    /// <summary>Gets the frames the plugin's output is behind its input; cut from the start of a take. A plugin that plays live can get another one while it runs.</summary>
+    public int Latency { get; private set; }
 
     /// <summary>Gets the frames of tail the plugin says it has (0: it does not say).</summary>
     public int Tail { get; }
@@ -44,7 +81,8 @@ public sealed class PluginProcess : IDisposable
     {
         ArgumentNullException.ThrowIfNull(plugin);
         ArgumentNullException.ThrowIfNull(setup);
-        PluginApprovals.Current.Require(plugin);   // native code of another maker: only a file the person approved, read again now
+        // native code of another maker: only a file the person approved, read now, and kept as it is until the plugin is loaded (its ready answer)
+        using IDisposable? held = PluginApprovals.Current.Hold(plugin);
         ProcessStartInfo info = new(plugin.Program)
         {
             WorkingDirectory = plugin.Folder,
@@ -67,21 +105,11 @@ public sealed class PluginProcess : IDisposable
             throw new AmpleException("AMP5270", "The plugin did not start (" + plugin.Program + "): " + ex.Message, ex);
         }
 
-        System.Text.StringBuilder errors = new();
+        PluginErrorText errors = new(process.StandardError);
         try
         {
-            process.ErrorDataReceived += (_, e) =>
-            {
-                lock (errors)
-                {
-                    if (e.Data is not null && errors.Length < 2000) errors.Append(e.Data).Append(' ');
-                }
-            };
-            process.BeginErrorReadLine();
             StandardSession session = new(process.StandardInput.BaseStream, process.StandardOutput.BaseStream, patience);
-            await session.SendAsync(new JsonObject { ["type"] = "hello", ["standard"] = new JsonArray(StandardPlugins.Standard, "0.2"), ["host"] = "AMPLE" }, cancellationToken)
-                .ConfigureAwait(false);
-            JsonObject greeting = await session.ExpectAsync("hello", cancellationToken).ConfigureAwait(false);
+            JsonObject greeting = await session.GreetAsync(cancellationToken).ConfigureAwait(false);
             // a glue that can open the plugin's own window in the process that renders says so; no answer means the window needs a process of its own
             bool shared = greeting["sharedEditor"] is JsonValue sharedValue && sharedValue.TryGetValue(out bool yes) && yes;
             JsonObject values = [];
@@ -95,6 +123,9 @@ public sealed class PluginProcess : IDisposable
                 ["tempo"] = setup.Tempo,
                 ["params"] = values,
             };
+            if (setup.Live) message["live"] = true;
+            else if (setup.Offline) message["offline"] = true;
+            if (setup.Keyed) message["keyed"] = true;
             if (setup.State is { Length: > 0 }) message["state"] = Convert.ToBase64String(setup.State);
             await session.SendAsync(message, cancellationToken).ConfigureAwait(false);
             JsonObject ready = await session.ExpectAsync("ready", cancellationToken).ConfigureAwait(false);
@@ -108,7 +139,8 @@ public sealed class PluginProcess : IDisposable
                 }
             }
 
-            return new PluginProcess(process, session, Math.Clamp(latency, 0, setup.SampleRate), Math.Clamp(tail, 0, setup.SampleRate * 60), buses) { SharedEditor = shared };
+            int late = Math.Clamp(latency, 0, setup.SampleRate), rings = Math.Clamp(tail, 0, setup.SampleRate * 60);
+            return new PluginProcess(process, session, setup.SampleRate, late, rings, buses) { SharedEditor = shared }.Watched(plugin);
         }
         catch (AmpleException failed) when (failed.DiagnosticCode == "AMP5270")
         {
@@ -128,7 +160,7 @@ public sealed class PluginProcess : IDisposable
     }
 
     // what is known when the program ended before it answered: its exit code, what it wrote, and the usual reason for a glue (a missing .NET runtime)
-    private static string StoppedBecause(Process process, System.Text.StringBuilder errors, InstalledPlugin plugin)
+    private static string StoppedBecause(Process process, PluginErrorText errors, InstalledPlugin plugin)
     {
         int? code = null;
         try
@@ -136,8 +168,7 @@ public sealed class PluginProcess : IDisposable
             if (process.WaitForExit(1500))
             {
                 code = process.ExitCode;
-                // the lines it wrote arrive on another thread: wait for the end of the stream, but not for a child that keeps the pipe open
-                Task.Run(process.WaitForExit).Wait(300);
+                errors.WaitForEnd(TimeSpan.FromSeconds(1));   // not longer: a child can keep the pipe open
             }
         }
         catch (InvalidOperationException)
@@ -145,8 +176,7 @@ public sealed class PluginProcess : IDisposable
             // no exit code to read
         }
 
-        string said;
-        lock (errors) said = errors.ToString().Trim();
+        string said = errors.Text;
         if (said.Length > 300) said = said[..300];
         // 0x80008096 and 0x8000809C: the host of .NET found no runtime that fits (for the 32-bit glue: the x86 runtime is not installed)
         bool noRuntime = code is -2147450730 or -2147450724 || said.Contains(".NET", StringComparison.OrdinalIgnoreCase);
@@ -225,8 +255,46 @@ public sealed class PluginProcess : IDisposable
     {
         await session.SendAsync(new JsonObject { ["type"] = "state.get" }, cancellationToken).ConfigureAwait(false);
         JsonObject answer = await session.ExpectAsync("state", cancellationToken).ConfigureAwait(false);
+        StateBusy = IsBusy(answer);
+        LastValues = ValuesOf(answer);
         return PluginState.DecodeFromPlugin(answer["data"] is JsonValue v && v.TryGetValue(out string? text) ? text : null);
     }
+
+    /// <summary>Gives the plugin a value outside a block.</summary>
+    /// <param name="key">The key the plugin knows the parameter by.</param>
+    /// <param name="value">The value.</param>
+    /// <param name="cancellationToken">Cancels it.</param>
+    /// <returns>A task.</returns>
+    public Task SetParamAsync(string key, double value, CancellationToken cancellationToken) =>
+        session.SendAsync(new JsonObject { ["type"] = "param", ["id"] = key, ["value"] = value }, cancellationToken);
+
+    /// <summary>Gets what every knob said with the last state, by its key; none from a plugin that does not say.</summary>
+    public IReadOnlyDictionary<string, double> LastValues { get; private set; } = NoValues;
+
+    private static readonly Dictionary<string, double> NoValues = [];
+
+    /// <summary>The values that came with a state.</summary>
+    /// <param name="answer">The answer to state.get.</param>
+    /// <returns>The values by key.</returns>
+    internal static IReadOnlyDictionary<string, double> ValuesOf(JsonObject answer)
+    {
+        if (answer["values"] is not JsonObject values) return NoValues;
+        Dictionary<string, double> read = new(StringComparer.Ordinal);
+        foreach ((string key, JsonNode? node) in values.Take(StandardPlugins.MaxParams))
+        {
+            if (node is JsonValue v && v.TryGetValue(out double value) && double.IsFinite(value)) read[key] = value;
+        }
+
+        return read;
+    }
+
+    /// <summary>Gets a value indicating whether the last question for the state found the plugin busy: ask again later.</summary>
+    public bool StateBusy { get; private set; }
+
+    /// <summary>Whether an answer to state.get says that the plugin was busy (a menu of it is open).</summary>
+    /// <param name="answer">The answer.</param>
+    /// <returns>True when the question is asked again later.</returns>
+    internal static bool IsBusy(JsonObject answer) => answer["busy"] is JsonValue v && v.TryGetValue(out bool busy) && busy;
 
     /// <summary>Loads a state into the running plugin. A glue that does not know the message ignores it (and the answer is still true: there is no reply to wait for).</summary>
     /// <param name="state">The state.</param>
@@ -242,6 +310,7 @@ public sealed class PluginProcess : IDisposable
     /// <summary>Ends the plugin politely, then for good.</summary>
     public void Dispose()
     {
+        Running.TryRemove(this, out _);
         try
         {
             session.SendAsync(new JsonObject { ["type"] = "end" }, CancellationToken.None).Wait(500);
@@ -295,4 +364,14 @@ public sealed class PluginProcess : IDisposable
 /// <param name="Seed">The seed of the block.</param>
 /// <param name="Values">The values by the key the plugin knows them by.</param>
 /// <param name="State">The state to load first, or null.</param>
-public sealed record PluginSetup(int SampleRate, int MaxFrames, double Tempo, ulong Seed, IReadOnlyDictionary<string, double> Values, byte[]? State);
+public sealed record PluginSetup(int SampleRate, int MaxFrames, double Tempo, ulong Seed, IReadOnlyDictionary<string, double> Values, byte[]? State)
+{
+    /// <summary>Gets a value indicating whether the plugin plays live: a plugin may then take less work for its sound than in a build, where it takes the time it needs.</summary>
+    public bool Live { get; init; }
+
+    /// <summary>Gets a value indicating whether a CLAP plugin is told that it renders a build (<see cref="Ample.Language.ClapRender"/>); another format needs no word for it.</summary>
+    public bool Offline { get; init; }
+
+    /// <summary>Gets a value indicating whether a key is connected: the input for it is off in a VST3 plugin that gets none.</summary>
+    public bool Keyed { get; init; }
+}

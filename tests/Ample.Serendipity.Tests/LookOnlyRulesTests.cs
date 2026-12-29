@@ -40,12 +40,13 @@ public sealed class LookOnlyRulesTests
         HashSet<string> paths = [.. items.Select(i => Plain(i.Menu) + "/" + Plain(i.Item))];
         Assert.DoesNotContain(LookOnlyRules.NamedItems, n => !paths.Contains(n));
         string[] on = [.. items.Where(i => LookOnlyRules.AllowsMenu(i.Menu, i.Item, i.Tag)).Select(i => Plain(i.Menu) + "/" + Plain(i.Item))];
-        Assert.Contains("Source Control/Exit preview", on);
-        Assert.Contains("Source Control/Compare two states", on);
+        Assert.Contains("Project/Exit preview", on);
+        Assert.Contains("Project/Compare two states", on);
         Assert.Contains("File/Exit", on);
         string[] changing =
         [
-            "File/Save", "File/Save all", "File/Save as", "Source Control/Checkpoint", "Source Control/New branch from here", "Play/Record", "Play/Capture", "Project/Delete", "Project/Rename",
+            "File/Save", "File/Save all", "File/Save as", "Project/Checkpoint", "Project/New branch from here", "Play/Record", "Play/Capture", "Project/New folder",
+            "Edit/Cut", "Edit/Paste", "Edit/Delete", "Edit/Duplicate", "Build/Debug build", "Assistance/Doctor",
         ];
         foreach (string off in changing)
         {

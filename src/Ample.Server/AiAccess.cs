@@ -407,7 +407,7 @@ internal sealed partial class AiService
     /// <summary>Asks Codex to compact its conversation now (before a big step, so it does not happen in the middle of it).</summary>
     public async Task<AiTask> CompactAsync(string id)
     {
-        AiTask task = GetTask(id);
+        AiTask task = OwnTask(id);
         if (task.Rpc is null || task.ThreadId is null || task.Status is "running" or "preparing" or "queued")
         {
             throw new AmpleException("AMP5458", "Codex can be asked to compact between its turns: wait until it is ready, or has finished.");
@@ -466,7 +466,7 @@ internal sealed partial class AiService
     /// </summary>
     public AiTask ChangeAssistant(string id, string? model, string? effort)
     {
-        AiTask task = GetTask(id);
+        AiTask task = OwnTask(id);
         if (effort is { Length: > 0 } && !Efforts.Contains(effort, StringComparer.OrdinalIgnoreCase))
         {
             throw new AmpleException("AMP5285", "The reasoning effort must be one of: " + string.Join(", ", Efforts) + ".");

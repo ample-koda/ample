@@ -96,12 +96,12 @@ public sealed class TakeStoreTests
     [Fact]
     public void A_take_with_only_knobs_comes_back_with_its_curves() => InProject(root =>
     {
-        Take take = new([], 0, 8, 4, 0, 0, 1, true) { Knobs = [new KnobLane("lead", "cutoff", [new KnobPoint(1.5, 800.25, 0), new KnobPoint(2, 900, 0)])] };
+        Take take = new([], 0, 8, 4, 0, 0, 1, true) { Knobs = [new KnobLane("lead", "cutoff", [new KnobPoint(1.5, 800.25, 0), new KnobPoint(2, 900, 0)]) { From = 8000.5 }] };
         KeptTake kept = new(take, [], "a.amplet", "a.amplet") { Curves = [new WrittenCurve("lead", "cutoff", null, "auto(1:800)"), new WrittenCurve("mix", "gains", "\"0 0\"", "\"0 -3\"")] };
         Assert.Null(TakeStore.Save(root, [kept]));
         KeptTake back = Assert.Single(TakeStore.Load(root));
         KnobLane lane = Assert.Single(back.Take.Knobs);
-        Assert.Equal(("lead", "cutoff"), (lane.Block, lane.Parameter));
+        Assert.Equal(("lead", "cutoff", 8000.5), (lane.Block, lane.Parameter, lane.From!.Value));
         Assert.Equal([new KnobPoint(1.5, 800.25, 0), new KnobPoint(2, 900, 0)], lane.Points);
         Assert.Equal(kept.Curves, back.Curves);
         Assert.True(back.IsWritten);

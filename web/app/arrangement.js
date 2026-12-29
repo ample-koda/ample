@@ -6,7 +6,8 @@ import { createPendingSteps } from '../lib/pending-steps.mjs';
 import { $, activatable, ask, el, showMenu, toast } from './ui.js';
 import { api } from './api.js';
 import { S, build, edit, flat, notify, readOnly, select } from './store.js';
-import { drawSections, sectionMenu } from './view-sections.js';
+import { markThing, wireOnce } from '../lib/view-menu.mjs';
+import { barOfRuler, drawSections, markSection, sectionWiring } from './view-sections.js';
 import { sectionAt } from '../lib/view-sections.mjs';
 import { sectionsOf } from './store.js';
 import { seamSpans, seamText } from '../lib/seam-spans.mjs';
@@ -132,6 +133,7 @@ export function renderArrangement() {
   lastTransport = null;   // the players are new elements
   const box = $('#b-arr');
   if (!box) return;
+  wireOnce(box, ['sections', 'playlist-clip'], sectionWiring);   // the rulers and bands of the sections: right click, Shift+F10, the menu key and a long press
   const scrollBar = axis.barAt($('#arr')?.scrollLeft || 0);   // on the axis that was drawn
   const places = songPlaces();
   axis = new BarAxis(places, bw);
@@ -279,7 +281,7 @@ export function renderArrangement() {
   const strip = el('div', { className: 'arr-sections', role: 'group', 'aria-label': 'Sections of the song' });
   drawSections(strip, axis);
   ruler.append(strip);
-  ruler.oncontextmenu = (e) => { e.preventDefault(); const bar = axis.barIn(e.clientX - ruler.getBoundingClientRect().left); sectionMenu(e, bar, sectionAt(sectionsOf(), bar)); };
+  markSection(ruler, (e) => barOfRuler(axis, ruler, e), (e) => sectionAt(sectionsOf(), barOfRuler(axis, ruler, e)));
   const sel = el('div', { id: 'arr-range', style: `position:absolute;top:0;bottom:0;background:color-mix(in srgb,var(--acc) 20%,transparent);border-left:2px solid var(--acc);border-right:2px solid var(--acc);pointer-events:none;display:${S.range ? 'block' : 'none'}` });
   if (S.range) { sel.style.left = `${axis.x(S.range.firstBar)}px`; sel.style.width = `${axis.width(S.range.firstBar, S.range.bars)}px`; }
   ruler.append(sel, ...[startMark((bar) => axis.x(bar))].filter(Boolean));
@@ -386,13 +388,10 @@ export function renderArrangement() {
       b.append(el('span', { className: 'h l', ariaHidden: 'true' }), el('span', { className: 'h r', ariaHidden: 'true' }));
       b.onclick = () => { select(n.id); notify(); focusNode(n); };
       b.ondblclick = () => editPartTiming(n, parts, Number(b.dataset.part));
-      b.oncontextmenu = (event) => {
-        event.preventDefault();
-        showMenu(event.clientX, event.clientY, [
-          { label: `Edit timing · bar ${p.at}, ${p.length} bars`, fn: () => editPartTiming(n, parts, Number(b.dataset.part)) },
-          { label: 'Show in the source editor', fn: () => gotoSource(n) },
-        ]);
-      };
+      markThing(b, 'playlist-clip', () => [
+        { label: `Edit timing · bar ${p.at}, ${p.length} bars`, edits: true, fn: () => editPartTiming(n, parts, Number(b.dataset.part)) },
+        { label: 'Show in the source editor', fn: () => gotoSource(n) },
+      ]);
       b.onkeydown = async (event) => {
         // Ctrl+Enter opens or closes the player of the block, as Ctrl+click does (it only plays: it is allowed in a read-only view too)
         if (event.key === 'Enter' && (event.ctrlKey || event.metaKey) && event.target === b) {

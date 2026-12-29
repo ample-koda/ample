@@ -39,6 +39,18 @@ public sealed class MemoryReliefTests
     }
 
     [Fact]
+    public void Something_that_starts_while_the_caches_are_let_go_stops_the_pause_and_the_next_look_may_collect()
+    {
+        Clock clock = new();
+        FakeMemory memory = new() { PrivateBytes = 2000 * Mb, After = 200 * Mb };
+        MemoryRelief relief = new(memory, clock);
+        Assert.Null(relief.CollectWhenLarge(Rule, () => false));   // a note came in after the look before it
+        Assert.Equal(0, memory.Collections);
+        Assert.NotNull(relief.CollectWhenLarge(Rule, () => true));   // no wait of the rule's minute: nothing was collected
+        Assert.Equal(1, memory.Collections);
+    }
+
+    [Fact]
     public void Two_collections_are_the_time_of_the_rule_apart()
     {
         Clock clock = new();

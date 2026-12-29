@@ -3,10 +3,12 @@ using System.IO;
 using Ample.Audio.Live;
 using Ample.Serendipity.MidiLive;
 using Ample.Serendipity.Playback;
+using NAudio.CoreAudioApi;
+using NAudio.Wave;
 
 namespace Ample.Serendipity.Tests;
 
-/// <summary>M25 LK4: when the output takes bigger buffers, what it asks of the device, what the loopback test makes of a recording. No device is opened.</summary>
+/// <summary>M25 LK4: when the output takes bigger buffers, what it asks of the device, what the loopback test makes of a recording. One test opens the device, without sound.</summary>
 public sealed class LiveLatencyTests
 {
     private sealed class Clock : TimeProvider
@@ -245,6 +247,91 @@ public sealed class LiveLatencyTests
             .Where(f => File.ReadAllText(f).Contains("new LowLatencyOutput(", StringComparison.Ordinal))
             .Select(Path.GetFileName)!];
         Assert.Equal(["StudioAudioOutput.cs"], makers);   // the file OneAudioOutputTests allows to open a device
+    }
+
+    private sealed class Silence(WaveFormat format) : IWaveProvider, IDisposable
+    {
+        public CountdownEvent Read3 { get; } = new(3);
+
+        public WaveFormat WaveFormat => format;
+
+        public int Read(byte[] buffer, int offset, int count)
+        {
+            Array.Clear(buffer, offset, count);
+            if (!Read3.IsSet) Read3.Signal();
+            return count;
+        }
+
+        public void Dispose() => Read3.Dispose();
+    }
+
+    [AudioDeviceFact]
+    public void Small_buffers_open_while_the_devices_are_listed()
+    {
+        using MMDeviceEnumerator devices = new();   // of NAudio, as the list of Audio Setup
+        using MMDevice device = devices.GetDefaultAudioEndpoint(DataFlow.Render, Role.Multimedia);
+        using AudioClient probe = device.AudioClient;
+        using LowLatencyOutput output = new(device.ID, new LatencyStep(OutputShare.Shared, 0));
+        output.Init(new SilenceProvider(WaveFormat.CreateIeeeFloatWaveFormat(probe.MixFormat.SampleRate, probe.MixFormat.Channels)));
+        Assert.True(output.PeriodMs > 0);
+        output.Stop();
+        Assert.NotEmpty(devices.EnumerateAudioEndPoints(DataFlow.Render, DeviceState.Active));   // the list still works
+    }
+
+    // in Wine every GetDevice gives the same object: the output let go of the one the Studio still held, and the keys stayed silent
+    [AudioDeviceTheory]
+    [InlineData(LiveLatencyChoices.Small)]
+    [InlineData(LiveLatencyChoices.Exclusive)]
+    [InlineData(LiveLatencyChoices.Safe)]
+    public void Live_playing_opens_in_every_mode_also_where_the_device_refuses_small_buffers(string mode)
+    {
+        using StudioAudioOutput output = StudioAudioOutput.ForTests();
+        output.SilentDevice = true;
+        output.LiveLatency = mode;
+        Assert.NotNull(output.BeginLive());
+        Assert.True(output.IsOpen);
+        output.EndLive();
+        Assert.NotNull(output.BeginLive());   // and again
+    }
+
+    [AudioDeviceFact]
+    public void The_device_of_another_owner_lives_on_after_the_low_latency_output()
+    {
+        using MMDevice held = AudioDevices.Open(null);
+        using AudioClient probe = held.AudioClient;
+        WaveFormat format = WaveFormat.CreateIeeeFloatWaveFormat(probe.MixFormat.SampleRate, probe.MixFormat.Channels);
+        using (LowLatencyOutput output = new(held.ID, new LatencyStep(OutputShare.Shared, 10)))
+        {
+            _ = Record.Exception(() => output.Init(new SilenceProvider(format)));   // a refused step lets go of the device too
+        }
+
+        Assert.NotEmpty(held.ID);
+        using AudioClient next = held.AudioClient;
+    }
+
+    // holds the rule on a machine without a sound device, and on Windows, where nothing may be seen of a break
+    [Fact]
+    public void A_device_that_is_let_go_for_good_is_an_object_of_our_own()
+    {
+        string source = File.ReadAllText(Path.Combine(global::Ample.Testing.RepoRoot.Folder, "src", "Ample.Serendipity", "Playback", "LowLatencyOutput.cs"));
+        Assert.Contains("int GetDevice([MarshalAs(UnmanagedType.LPWStr)] string id, out nint device);", source, StringComparison.Ordinal);
+        Assert.Contains("IMMDevice device = Own<IMMDevice>(found);", source, StringComparison.Ordinal);
+    }
+
+    [ExclusiveDeviceFact]
+    public void After_exclusive_mode_the_device_is_free_at_once()
+    {
+        using MMDeviceEnumerator devices = new();
+        using MMDevice device = devices.GetDefaultAudioEndpoint(DataFlow.Render, Role.Multimedia);
+        using LowLatencyOutput output = new(device.ID, new LatencyStep(OutputShare.Exclusive, 0));
+        using AudioClient probe = device.AudioClient;
+        using Silence silence = new(WaveFormat.CreateIeeeFloatWaveFormat(probe.MixFormat.SampleRate, probe.MixFormat.Channels));
+        output.Init(silence);
+        output.Play();
+        Assert.True(silence.Read3.Wait(TimeSpan.FromSeconds(10)));   // it plays
+        output.Stop();
+        using AudioClient next = device.AudioClient;
+        next.Initialize(AudioClientShareMode.Shared, AudioClientStreamFlags.None, 400_000, 0, next.MixFormat, Guid.Empty);   // it throws "in use" while the device is held
     }
 
     [Fact]

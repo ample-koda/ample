@@ -32,7 +32,8 @@ public sealed record ParameterRange(double Min, double Max, string Unit, int Dec
 /// Undo when the control rests. On the window's thread.
 /// </summary>
 /// <param name="song">Gives the song, or null.</param>
-public sealed class SongKnobs(Func<SongDocument?> song)
+/// <param name="sets">Gives what the keys play from a sound set, or null: while a set is chosen a block of its way is turned for now, in the set and never in a song (plan decision C).</param>
+public sealed class SongKnobs(Func<SongDocument?> song, Func<SoundSetState?>? sets = null)
 {
     private static readonly TimeSpan Rest = TimeSpan.FromMilliseconds(450);
     private readonly Dictionary<string, IReadOnlyList<LaunchkeyParameter>> blocks = new(StringComparer.Ordinal);
@@ -61,6 +62,12 @@ public sealed class SongKnobs(Func<SongDocument?> song)
     /// <returns>The parameter, or null.</returns>
     public LearnTarget? Chosen(int knob)
     {
+        if (OfSet(null) is { } inSet && inSet.Doc.Blocks.FirstOrDefault(b => b.Name == inSet.Instrument) is { } played)
+        {
+            IReadOnlyList<LaunchkeyParameter> page = LaunchkeyPages.PageOf(played.Type, LaunchkeyParameters.OfBlock(inSet.Doc, inSet.Spec, played.Name));
+            return knob < 1 || knob > page.Count ? null : new LearnTarget(played.Name, LaunchkeyPages.NameOf(page[knob - 1]));
+        }
+
         if (song()?.SelectedNode is not { } node || Of(node.Name) is not { } all || knob < 1) return null;
         IReadOnlyList<LaunchkeyParameter> found = LaunchkeyPages.PageOf(node.Type, all);   // the same eight as on a Launchkey
         return knob > found.Count ? null : new LearnTarget(node.Name, LaunchkeyPages.NameOf(found[knob - 1]));
@@ -72,6 +79,7 @@ public sealed class SongKnobs(Func<SongDocument?> song)
     public double? Place(LearnTarget target)
     {
         ArgumentNullException.ThrowIfNull(target);
+        if (OfSet(target.Block) is { } placed) return placed.State.HeldOf(target.Block, target.Name)?.Norm ?? Find(target)?.Knob.Norm;
         return turning.TryGetValue(target.Key, out (LearnTarget Target, SongDocument Song, LaunchkeyWrite Write, double Place) now) ? now.Place
             : (OnCurve(target) ?? Find(target)?.Knob)?.Norm;
     }
@@ -82,6 +90,7 @@ public sealed class SongKnobs(Func<SongDocument?> song)
     public string? Text(LearnTarget target)
     {
         ArgumentNullException.ThrowIfNull(target);
+        if (OfSet(target.Block) is { } shownSet) return shownSet.State.HeldOf(target.Block, target.Name)?.Text ?? Find(target)?.Knob.Text;
         return turning.TryGetValue(target.Key, out (LearnTarget Target, SongDocument Song, LaunchkeyWrite Write, double Place) now) ? now.Write.Text : (OnCurve(target) ?? Find(target)?.Knob)?.Text;
     }
 
@@ -111,9 +120,14 @@ public sealed class SongKnobs(Func<SongDocument?> song)
     public ParameterRange? Range(LearnTarget target)
     {
         ArgumentNullException.ThrowIfNull(target);
-        if (song() is not { Parsed: { } doc } shown || doc.Blocks.FirstOrDefault(b => b.Name == target.Block) is not { } node) return null;
-        if (SongValues.RangeOf(doc, shown.Spec, target) is { } own) return own;
-        if (ComponentTemplates.For(doc, node, shown.Spec) is not { } template || !template.ParameterSpecs.TryGetValue(target.Name, out TemplateParameterSpec? p)) return null;
+        AmpleDocument doc;
+        SpecData spec;
+        if (OfSet(target.Block) is { } inSet) (doc, spec) = (inSet.Doc, inSet.Spec);
+        else if (song() is { Parsed: { } own0 } shown0) (doc, spec) = (own0, shown0.Spec);
+        else return null;
+        if (doc.Blocks.FirstOrDefault(b => b.Name == target.Block) is not { } node) return null;
+        if (SongValues.RangeOf(doc, spec, target) is { } own) return own;
+        if (ComponentTemplates.For(doc, node, spec) is not { } template || !template.ParameterSpecs.TryGetValue(target.Name, out TemplateParameterSpec? p)) return null;
         if (p.Kind != "number" || p.Min is not double lo || p.Max is not double hi || hi <= lo) return null;
         string unit = p.Unit ?? string.Empty;
         return new ParameterRange(lo, hi, unit, EffectPanels.Decimals(node.Type, p.Name, unit, lo, p.Step), LaunchkeyParameters.IsLog(lo, hi));
@@ -127,6 +141,7 @@ public sealed class SongKnobs(Func<SongDocument?> song)
     {
         ArgumentNullException.ThrowIfNull(target);
         Forget();
+        if (OfSet(target.Block) is { } inSet) return TurnSet(inSet.State, target, place);
         if (song() is not { } shown || Find(target) is not { } parameter) return false;
         LaunchkeyWrite write = parameter.At(place);
         turning[target.Key] = (target, shown, write, Math.Clamp(place, 0, 1));
@@ -191,6 +206,23 @@ public sealed class SongKnobs(Func<SongDocument?> song)
         return knob is not null && held is not null ? knob with { Text = held } : knob;
     }
 
+    // a block of the sound set that plays: what the song of the set has now, with the values changed on this sound
+    private (AmpleDocument Doc, SpecData Spec, string Instrument, SoundSetState State)? OfSet(string? block)
+    {
+        if (sets?.Invoke() is not { IsOn: true, Set: { } set, Block: { } instrument } state || song() is not { } shown) return null;
+        AmpleDocument doc = set.Document;
+        if (block is not null && !LiveSong.ChainOf(doc, instrument, out _).Contains(block)) return null;   // a block of the own song
+        return (doc, doc.Spec ?? shown.Spec, instrument, state);
+    }
+
+    // heard at once and kept for this sound only; the song of the set is not written
+    private bool TurnSet(SoundSetState state, LearnTarget target, double place)
+    {
+        if (Find(target) is not { } parameter) return false;
+        LaunchkeyWrite write = parameter.At(place);
+        return write.SendDb is null && parameter.Knob.Title != "Curve" && state.Edit(write.Block, write.Name, write.Value, Math.Clamp(place, 0, 1), write.Text) is null;
+    }
+
     // two faders of one mixer that turn at once are one list for the ear
     private string Together(SongDocument shown, LaunchkeyWrite write) => write.Item is null ? write.Value : SongValues.WithItems(
         write.List, write.Fallback, turning.Values.Where(t => ReferenceEquals(t.Song, shown) && t.Write.Block == write.Block && t.Write.Name == write.Name && t.Write.Item is not null)
@@ -198,14 +230,16 @@ public sealed class SongKnobs(Func<SongDocument?> song)
 
     private DispatcherTimer Timer()
     {
-        DispatcherTimer made = new() { Interval = Rest };
+        DispatcherTimer made = UiTurn.Rest(Rest);
         made.Tick += (_, _) => Land();
         return made;
     }
 
     // a switch, a lane and an option in a section first: on is the high end there, whatever the order of the words
     private LaunchkeyParameter? Find(LearnTarget target) =>
-        song() is { Parsed: { } doc } shown && SongValues.Find(doc, shown.Spec, target) is { } own ? own : Of(target.Block)?.FirstOrDefault(p => LaunchkeyPages.NameOf(p) == target.Name);
+        OfSet(target.Block) is { } inSet
+            ? SongValues.Find(inSet.Doc, inSet.Spec, target) ?? LaunchkeyParameters.OfBlock(inSet.Doc, inSet.Spec, target.Block).FirstOrDefault(p => LaunchkeyPages.NameOf(p) == target.Name)
+            : song() is { Parsed: { } doc } shown && SongValues.Find(doc, shown.Spec, target) is { } own ? own : Of(target.Block)?.FirstOrDefault(p => LaunchkeyPages.NameOf(p) == target.Name);
 
     private IReadOnlyList<LaunchkeyParameter>? Of(string block)
     {

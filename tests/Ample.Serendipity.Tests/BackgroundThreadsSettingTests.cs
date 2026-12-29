@@ -28,7 +28,7 @@ public sealed class BackgroundThreadsSettingTests
     public void The_setting_is_in_the_catalogue_and_survives_a_save()
     {
         SettingItem entry = SettingsCatalog.Items.Single(d => d.Title == "Background build threads");
-        Assert.Equal("Audio & playback", entry.Category);
+        Assert.Equal(SettingsCatalog.Advanced, entry.Category);
         StudioSettings settings = new();
         entry.Set(settings, 2.0);
         string json = System.Text.Json.JsonSerializer.Serialize(settings);

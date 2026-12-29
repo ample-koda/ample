@@ -3,12 +3,13 @@ using Ample.Audio.Engine;
 using Ample.Audio.Tracker;
 using Ample.Language;
 using Ample.Serendipity.Playback;
+using Xunit.Abstractions;
 
 namespace Ample.Serendipity.Tests;
 
 /// <summary>Real foreign plugins through the glue. Runs only when AMPLE_PLUGIN_TEST_DIR holds plugins/ and glue/ (x64, x86).</summary>
 [Collection("Foreign plugins (process-wide environment variables)")]
-public sealed class ForeignPluginRealTests
+public sealed partial class ForeignPluginRealTests(ITestOutputHelper output)
 {
     private static readonly string? Dir = Environment.GetEnvironmentVariable("AMPLE_PLUGIN_TEST_DIR");
 
@@ -45,7 +46,7 @@ public sealed class ForeignPluginRealTests
             byte[] notes = System.Text.Encoding.UTF8.GetBytes("{\"notes\":[{\"bar\":1,\"pitch\":60,\"beat\":0,\"beats\":2,\"velocity\":100}]}");
             SpecData spec = Ample.Docs.SpecRoot.At(StudioSession.FindAmpleRoot()).LoadSpecData();
             RenderRequest request = new(block, spec.Templates["plugin-instrument"], 44_100, 88_200, 1, 1, new HashSet<int> { 1 },
-                new Dictionary<string, byte[]> { ["notes"] = notes }, 5, Path.GetTempPath());
+                new Dictionary<string, byte[]> { ["notes"] = notes }, 5, NoProject);
             byte[] audio = (await new StandardRenderer(plugin).RenderAsync(request, CancellationToken.None)).Single(o => o.Role == "audio").Data;
             if (previous is not null) Assert.Equal(previous, audio);
             (float[] left, _, _, _) = FloatTake.Decode(audio);
@@ -59,7 +60,14 @@ public sealed class ForeignPluginRealTests
         }
     }
 
-    private static async Task WithPluginAsync(string idPart, Func<InstalledPlugin, Task> run, string? kind = null)
+    private static Task WithPluginAsync(string idPart, Func<InstalledPlugin, Task> run, string? kind = null, string plays = "instrument") => WithPluginsAsync(async (plugins, problems) =>
+    {
+        Assert.True(plugins.Any(p => p.Id.Contains(idPart, StringComparison.Ordinal)), string.Join(" | ", problems));
+        await run(plugins.First(p => p.Kind == plays && p.Id.Contains(idPart, StringComparison.Ordinal) && (kind is null || p.Foreign?.Format == kind)));
+    });
+
+    // with the plugins of the test folder, approved for this run only
+    private static async Task WithPluginsAsync(Func<IReadOnlyList<InstalledPlugin>, IReadOnlyList<string>, Task> run)
     {
         string? oldFolders = Environment.GetEnvironmentVariable("AMPLE_PLUGIN_SCAN_FOLDERS");
         string? oldGlue = Environment.GetEnvironmentVariable("AMPLE_PLUGIN_GLUE");
@@ -73,8 +81,7 @@ public sealed class ForeignPluginRealTests
             using IDisposable approvals = PluginApprovals.Use(own);
             foreach ((string format, string path, string hash, int _) in ForeignPlugins.Pending()) own.Approve(format, hash, Path.GetFileName(path));
             (IReadOnlyList<InstalledPlugin> plugins, IReadOnlyList<string> problems) = PluginCatalog.Scan();
-            Assert.True(plugins.Any(p => p.Id.Contains(idPart, StringComparison.Ordinal)), string.Join(" | ", problems));
-            await run(plugins.First(p => p.Kind == "instrument" && p.Id.Contains(idPart, StringComparison.Ordinal) && (kind is null || p.Foreign?.Format == kind)));
+            await run(plugins, problems);
         }
         finally
         {
@@ -131,6 +138,9 @@ public sealed class ForeignPluginRealTests
         });
     }
 
+    // a folder of its own: a render writes .ample/plugin-toolprints into the project folder, and in the temp root that made every song below it a project (#3154)
+    private static readonly string NoProject = Path.Combine(Path.GetTempPath(), "ample-real-plugin-tests");
+
     private static float Peak(byte[] audio)
     {
         (float[] left, _, _, _) = FloatTake.Decode(audio);
@@ -155,11 +165,31 @@ public sealed class ForeignPluginRealTests
         {
             SpecData spec = Ample.Docs.SpecRoot.At(StudioSession.FindAmpleRoot()).LoadSpecData();
             BlockNode block = Parser.Parse("plugin-instrument p {\n  plugin \"" + plugin.Id + "\"\n}\n", spec).Blocks.Single();
-            byte[] first = await RenderBlockAsync(plugin, block, spec, Path.GetTempPath());
-            byte[] second = await RenderBlockAsync(plugin, block, spec, Path.GetTempPath());
+            byte[] first = await RenderBlockAsync(plugin, block, spec, NoProject);
+            byte[] second = await RenderBlockAsync(plugin, block, spec, NoProject);
             Assert.True(first.AsSpan().SequenceEqual(second), "two renders of one block in one process differ");
         });
     }
+
+    // #3425: Surge XT as VST3 asks the state stream for another interface than IBStream; answering "yes" for every interface crashed the glue (0xC0000005)
+    [RealPluginFact]
+    public Task Surge_XT_as_VST3_loads_its_own_state_and_renders() => WithPluginAsync(
+        "surge",
+        async plugin =>
+        {
+            byte[]? state;
+            using (PluginProcess first = await PluginProcess.StartAsync(plugin, new PluginSetup(44_100, 2048, 120, 0, new Dictionary<string, double>(), null),
+                TimeSpan.FromSeconds(60), CancellationToken.None))
+            {
+                state = await first.GetStateAsync(CancellationToken.None);
+            }
+
+            Assert.NotEmpty(state!);
+            using PluginProcess second = await PluginProcess.StartAsync(plugin, new PluginSetup(44_100, 2048, 120, 0, new Dictionary<string, double>(), state),
+                TimeSpan.FromSeconds(60), CancellationToken.None);
+            Assert.NotEmpty((await second.GetStateAsync(CancellationToken.None))!);
+        },
+        kind: "vst3");
 
     [RealPluginFact]
     public Task Surge_XT_state_goes_into_the_song_and_plays_the_same_from_a_file() => StateRoundTripAsync("surge", sameBytes: false);
@@ -261,11 +291,55 @@ public sealed class ForeignPluginRealTests
                 string text = FormattableString.Invariant($"plugin-instrument p {{\n  plugin \"{plugin.Id}\"\n  settings {{\n    {volume.Id} {value}\n  }}\n}}\n");
                 byte[] notes = System.Text.Encoding.UTF8.GetBytes("{\"notes\":[{\"bar\":1,\"pitch\":60,\"beat\":0,\"beats\":2,\"velocity\":100}]}");
                 RenderRequest request = new(Parser.Parse(text, spec).Blocks.Single(), spec.Templates["plugin-instrument"], 44_100, 88_200, 1, 1, new HashSet<int> { 1 },
-                    new Dictionary<string, byte[]> { ["notes"] = notes }, 5, Path.GetTempPath());
+                    new Dictionary<string, byte[]> { ["notes"] = notes }, 5, NoProject);
                 return Peak((await new StandardRenderer(plugin).RenderAsync(request, CancellationToken.None)).Single(o => o.Role == "audio").Data);
             }
         },
         "vst3");
+
+    // PLA-19: the vocoder of Surge XT Effects takes its voice from the sidechain, so it is silent as long as the key is
+    [RealPluginFact]
+    public Task Surge_XT_Effects_as_VST3_hears_its_sidechain() => SidechainAsync("vst3");
+
+    [RealPluginFact]
+    public Task Surge_XT_Effects_as_CLAP_hears_its_sidechain() => SidechainAsync("clap");
+
+    private static Task SidechainAsync(string format) => WithPluginAsync(
+        "surge",
+        async plugin =>
+        {
+            const int Length = 88_200;
+            float[] noise = new float[Length], none = new float[Length];
+            Random random = new(5);
+            for (int i = 0; i < Length; i++) noise[i] = (float)(random.NextDouble() - 0.5);
+            SpecData spec = Ample.Docs.SpecRoot.At(StudioSession.FindAmpleRoot()).LoadSpecData();
+            PluginParam type = plugin.Params.First(p => p.Name.Contains("Type", StringComparison.OrdinalIgnoreCase));
+            List<string> heard = [];
+            // the number of the vocoder is another one in each version: every effect is asked once
+            for (int step = 0; step < 32; step++)
+            {
+                double value = type.Min + ((type.Max - type.Min) * step / 31);
+                float with = await PeakAsync(value, noise), without = await PeakAsync(value, none);
+                heard.Add(FormattableString.Invariant($"{value:0.###}: {with:0.####} / {without:0.####}"));
+                if (with > 0.01f && with > 20 * without) return;
+            }
+
+            Assert.Fail(plugin.Name + " never hears the key. " + type.Name + ", peak with / without: " + string.Join(", ", heard));
+
+            async Task<float> PeakAsync(double value, float[] key)
+            {
+                string text = FormattableString.Invariant(
+                    $"plugin-effect p {{\n  from a.audio -> in\n  from b.audio -> key\n  plugin \"{plugin.Id}\"\n  settings {{\n    {type.Id} {value:0.######}\n  }}\n}}\n");
+                Dictionary<string, byte[]> inputs = new() { ["in"] = FloatTake.Encode(noise, noise, 44_100), ["key"] = FloatTake.Encode(key, key, 44_100) };
+                RenderRequest request = new(
+                    Parser.Parse(text, spec).Blocks.Single(b => b.Name == "p"), spec.Templates["plugin-effect"], 44_100, Length, 1, 1, new HashSet<int> { 1 }, inputs, 5, NoProject);
+                IReadOnlyList<RenderOutput> outputs = await new StandardEffectRenderer(plugin).RenderAsync(request, CancellationToken.None);
+                Assert.DoesNotContain(outputs, o => o.Role == "warnings" && System.Text.Encoding.UTF8.GetString(o.Data).Contains("no sidechain", StringComparison.Ordinal));
+                return Peak(outputs.Single(o => o.Role == "audio").Data);
+            }
+        },
+        format,
+        "effect");
 
     [RealPluginFact]
     public async Task Delay_Lama_32_bit_sings()

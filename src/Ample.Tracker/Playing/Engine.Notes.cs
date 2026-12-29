@@ -88,7 +88,8 @@ internal sealed partial class Engine
         {
             Vi[v + V.Sample] = 0;
             Vi[v + V.InstVolume] = 0;
-            Vi[v + V.Length] = 0;
+            // OpenMPT forgets the sound here and its length a tick later, so the envelopes go on for one more tick, and a carried one with them
+            if (!Score.IsIt || !Score.ByInstruments) Vi[v + V.Length] = 0;
             return;
         }
 

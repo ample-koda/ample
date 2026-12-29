@@ -25,7 +25,7 @@ public sealed class SamplesWindow : Window
     public SamplesWindow(SongDocument song)
     {
         this.song = song ?? throw new ArgumentNullException(nameof(song));
-        Title = "Samples and packs";
+        Title = "Choose a sample";
         Width = 860;
         Height = 600;
         ShowInTaskbar = false;

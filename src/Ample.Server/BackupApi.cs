@@ -17,14 +17,24 @@ internal static class BackupApi
     internal static IResult Status(ProjectSession s)
     {
         Ample.Storage.Backup.BackupStatus? status = Ample.Storage.Backup.BackupPolicy.Read(s.Root, s.Clock);
-        IReadOnlyList<Ample.Storage.Backup.BackupManifest> list = status is not null && Directory.Exists(status.Target) ? new Ample.Storage.Backup.BackupStore(status.Target, s.Clock).List() : [];
+        string? target = Ample.Storage.Backup.BackupPolicy.Chosen(s.Library.Home, status?.Target);
+        IReadOnlyList<Ample.Storage.Backup.BackupManifest> list = target is not null && Directory.Exists(target) ? new Ample.Storage.Backup.BackupStore(target, s.Clock).List() : [];
         return Ok(new
         {
-            status,
+            status = Shown(status),
+            chosen = target is not null,
             suggestion = Ample.Storage.Backup.BackupPolicy.Suggestion(s.Root, s.Clock),
             backups = list.Select(m => new { m.Id, m.Created, m.ProjectName, files = m.Entries.Count, bytes = m.Entries.Sum(e => e.Size), m.IncludesTakes }),
         });
     }
+
+    // before the first backup there is no age: JSON has no number for it, and the answer was an error 500
+    private static object? Shown(Ample.Storage.Backup.BackupStatus? s) =>
+        s is null ? null : new { s.Target, s.Id, s.Created, ageDays = double.IsFinite(s.AgeDays) ? s.AgeDays : (double?)null, s.Auto };
+
+    // the folder of the project's note, when the person chose it: the note comes with the project and names no folder by itself
+    private static string? Remembered(ProjectSession s) =>
+        Ample.Storage.Backup.BackupPolicy.Chosen(s.Library.Home, Ample.Storage.Backup.BackupPolicy.Read(s.Root, s.Clock)?.Target);
 
     /// <summary>Makes a backup (into the remembered target, or the target given). (POST /api/backup/create)</summary>
     /// <param name="s">The project.</param>
@@ -33,11 +43,11 @@ internal static class BackupApi
     internal static async Task<IResult> Create(ProjectSession s, HttpContext c)
     {
         JsonElement b = Obj(await Body(c));
-        string given = Opt(b, "target") ?? Ample.Storage.Backup.BackupPolicy.Read(s.Root, s.Clock)?.Target
-            ?? throw new AmpleException("AMP5285", "Say where the backups go (target).");
+        string given = Opt(b, "target") ?? Remembered(s) ?? throw new AmpleException("AMP5285", "Say where the backups go (target).");
         string target = ServerPaths.Folder(given, "backup target");
         bool includeTakes = !(b.TryGetProperty("includeTakes", out JsonElement t) && t.ValueKind == JsonValueKind.False);
         Ample.Storage.Backup.BackupReport r = new Ample.Storage.Backup.BackupStore(target, s.Clock).Create(s.Root, s.Manifest.Id, s.Manifest.Name, includeTakes, c.RequestAborted);
+        Ample.Storage.Backup.BackupPolicy.Choose(s.Library.Home, target);
         Ample.Storage.Backup.BackupPolicy.Remember(s.Root, Path.GetFullPath(target), r.Id, s.Clock.UtcNow);
         return Ok(r);
     }
@@ -49,8 +59,7 @@ internal static class BackupApi
     internal static async Task<IResult> Verify(ProjectSession s, HttpContext c)
     {
         JsonElement b = Obj(await Body(c));
-        string given = Opt(b, "target") ?? Ample.Storage.Backup.BackupPolicy.Read(s.Root, s.Clock)?.Target
-            ?? throw new AmpleException("AMP5285", "Say where the backups are (target).");
+        string given = Opt(b, "target") ?? Remembered(s) ?? throw new AmpleException("AMP5285", "Say where the backups are (target).");
         string target = ServerPaths.Folder(given, "backup target");
         return Ok(new Ample.Storage.Backup.BackupStore(target, s.Clock).Verify(Opt(b, "id") ?? "latest", c.RequestAborted));
     }
@@ -63,8 +72,9 @@ internal static class BackupApi
     {
         JsonElement b = await Body(c);
         string policyTarget = ServerPaths.Folder(Str(b, "target"), "backup target");
+        Ample.Storage.Backup.BackupPolicy.Choose(s.Library.Home, policyTarget);
         Ample.Storage.Backup.BackupPolicy.SetAuto(s.Root, policyTarget, !(b.TryGetProperty("auto", out JsonElement a) && a.ValueKind == JsonValueKind.False));
-        return Ok(Ample.Storage.Backup.BackupPolicy.Read(s.Root, s.Clock)!);
+        return Ok(Shown(Ample.Storage.Backup.BackupPolicy.Read(s.Root, s.Clock))!);
     }
 
     /// <summary>Writes the project into an archive file. (POST /api/export)</summary>

@@ -51,14 +51,14 @@ internal sealed class ElementsPart
     private bool easterEgg;
     private float resonatorLevel;
 
-    public ElementsPart(int voiceCount, StmRandom random)
+    public ElementsPart(int voiceCount, StmRandom random, bool steadyBow = false)
     {
         voices = new ElementsVoice[voiceCount];
         voicePeak = new float[voiceCount];
         ominousVoices = new ElementsOminousVoice[voiceCount];
         for (int i = 0; i < voiceCount; i++)
         {
-            voices[i] = new ElementsVoice(random);
+            voices[i] = new ElementsVoice(random, steadyBow);
             ominousVoices[i] = new ElementsOminousVoice();
         }
     }

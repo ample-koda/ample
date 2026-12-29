@@ -49,8 +49,8 @@ public sealed class OplWindow : Window
         WrapPanel bar = new();
         bar.Children.Add(new TextBlock { Text = "Preset", VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 6, 0) });
         bar.Children.Add(presets);
-        bar.Children.Add(TrackerView.Tool("Undo", "Undo", "Undo (Ctrl+Z)", song.Undo));
-        bar.Children.Add(TrackerView.Tool("Redo", "Redo", "Redo (Ctrl+Y)", song.Redo));
+        bar.Children.Add(TrackerView.Tool("Undo", "Undo", "Undo" + KeyMap.Hint("undo"), song.Undo));
+        bar.Children.Add(TrackerView.Tool("Redo", "Redo", "Redo" + KeyMap.Hint("redo"), song.Redo));
         StackPanel all = new() { Margin = new Thickness(12) };
         all.Children.Add(bar);
         all.Children.Add(note);

@@ -22,9 +22,24 @@ export function meterBeats(top, bottom) {
   return Number.isInteger(n) && n >= 1 && n <= 16 && [2, 4, 8, 16].includes(d) ? (4 * n) / d : 4;
 }
 
+/**
+ * The last number a pattern finds in the braces of the composition line of a song text (`composition "x" { tempo 120, ample 3 }`), or null. One walk over the text: the search
+ * goes on after the braces, so a page can ask it on every key (security finding 208: a pattern that starts with \s* reads a run of empty lines again from every line of it).
+ */
+export function compositionFact(text, pattern) {
+  const head = /^[ \t]*(?:project|composition)\s(?:"[^"\n]*"|[^"{\n])*\{/gm;
+  while (head.exec(text)) {
+    const close = text.indexOf('}', head.lastIndex), end = close < 0 ? text.length : close;
+    const found = [...text.slice(head.lastIndex, end).matchAll(pattern)].at(-1);
+    if (found) return found[1];
+    head.lastIndex = end;
+  }
+  return null;
+}
+
 /** Reads the meter of a song text (the composition line) and sets it: meter 3/4 gives 3, 6/8 gives 3, none gives 4. Returns the beats. */
 export function setBarBeatsFromText(text) {
-  const m = /^\s*(?:composition|project)\s+"(?:[^"\\]|\\.)*"\s*\{[^}\n]*?\bmeter\s+(\d+)\/(\d+)\b(?!\s+at\b)/m.exec(String(text ?? ''));
+  const m = /^[ \t]*(?:composition|project)\s+"(?:[^"\\]|\\.)*"\s*\{[^}\n]*?\bmeter\s+(\d+)\/(\d+)\b(?!\s+at\b)/m.exec(String(text ?? ''));
   setBarBeats(m ? meterBeats(m[1], m[2]) : 4);
   return beats;
 }

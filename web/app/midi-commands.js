@@ -33,6 +33,12 @@ export function chooseBlock(step) {
   ownSound.set({ program }); notifySelection();
   return GM_PROGRAMS[program];
 }
+/** What the keys play, with its place in the list that chooseBlock goes through; null without one. from: the name of the song. */
+export function chosenSound(from) {
+  if (goesOwn()) return { name: GM_PROGRAMS[ownSound.state.program], from: 'General MIDI', list: 'GM', place: ownSound.state.program + 1, count: GM_PROGRAMS.length };
+  const blocks = songInstruments(), at = blocks.findIndex((one) => one.current);
+  return at < 0 ? null : { name: blocks[at].title, from: from ?? '', list: 'Song', place: at + 1, count: blocks.length };
+}
 /** Whether the keys play their own sound; null without an instrument in the song. */
 export const playsOwn = () => (songInstruments().length ? goesOwn() : null);
 /** From the own sound to the instrument that was played last, or the other way. Gives the name of what the keys play now. */

@@ -66,10 +66,17 @@ public static class NoteBake
         if (entry.Result.Errors.Count > 0) throw new NoteBakeException("AMP2024", entry.Result.Errors[0].Message + ".");
         PipeValue value = entry.Stopped ?? throw new NoteBakeException("AMP2034", $"The stage \"{name}\" was not reached.");
         BakeStage target = stages.First(s => s.Name == name);
+        // the notes are written as a bar and a beat in the bars the flow reads them in: those of the clip where the language works out the notes with the meter (HelperBars), and in a
+        // pipeline of steps alone from ample 4; older songs wrote 4/4 bars
+        BlockNode clip = doc.Blocks.First(b => b.Name == block);
+        int version = AmpleVersions.Of(doc);
+        bool inMeter = doc.HelperTable.WorksOut(p.Value) ? HelperBars.InMeter(clip, version) : version >= AmpleVersions.HelperBarsMeterFrom;
+        using IDisposable meter = inMeter ? NotePipeline.UseMeter(ClipBars.Of(doc.Project, clip)) : NotePipeline.UseMeter(4m);
         string notes = NotePipeline.WriteNotes(value.Events);
         string notesHash = NotePipeline.NotesHash(value);
         string input = entry.StoppedInputHash ?? string.Empty;
-        string body = StageText(name, target.Strict, input, notesHash, NoteFlow.SpanText(value.Span), filePath is null ? notes : null, filePath, Indent(doc, p, target.Start));
+        bool barsAreFour = (doc.Project?.BeatsPerBar ?? 4.0) == 4.0 && !SongPlaces.Changes(doc.Project);   // song-clock-ok: the next part asks the changes
+        string body = StageText(name, target.Strict, input, notesHash, NoteFlow.SpanText(value.Span, barsAreFour), filePath is null ? notes : null, filePath, Indent(doc, p, target.Start));
         string newValue = p.Value[..target.Start] + body + p.Value[target.End..];
         string result = Replace(text, doc, p, newValue);
         return new BakeOutcome(crlf ? result.Replace("\n", "\r\n", StringComparison.Ordinal) : result, filePath, filePath is null ? null : notes + "\n", value.Events.Count, name, notesHash, input);
@@ -163,12 +170,7 @@ public static class NoteBake
         try
         {
             _ = Find(songText.Replace("\r\n", "\n", StringComparison.Ordinal), spec, block, options, out AmpleDocument doc);
-            string tempo = (doc.Project?.Tempo ?? 120).ToString(CultureInfo.InvariantCulture);
-            FlowEntry entry = NoteFlow.Analyze(
-                doc.Blocks, tempo, options.NoteLimit, options.ReadFile, null, null, options.MidiSource, doc.Project?.MasterSeed ?? 0,
-                cancellation, doc.HelperTable, LangLimits.From(doc.Settings), null,
-                doc.CapabilityPolicy, null, null, doc.Project?.BeatsPerBar ?? 4.0,
-                version: AmpleVersions.Of(doc), bars: b => ClipBars.Of(doc.Project, b))[block];
+            FlowEntry entry = Entries(doc, options, cancellation)[block];
             return entry.IsExpression && entry.Result.Value is not null && entry.Result.Notes is { } text ? (text, entry.Result.NoteSteps) : null;
         }
         catch (NoteBakeException)
@@ -176,6 +178,27 @@ public static class NoteBake
             return null;
         }
     }
+
+    /// <summary>What the pipelines of all clips make, with one reading of the song: for a view that shows many clips.</summary>
+    /// <param name="songText">The text of the song.</param>
+    /// <param name="spec">The language specification.</param>
+    /// <param name="options">The options of the project.</param>
+    /// <param name="cancellation">Cancellation.</param>
+    /// <returns>The notes text of every clip with a pipeline that gives notes, by its name.</returns>
+    public static IReadOnlyDictionary<string, string> MadeAll(string songText, SpecData spec, ParseOptions options, CancellationToken cancellation = default)
+    {
+        ArgumentNullException.ThrowIfNull(songText);
+        ArgumentNullException.ThrowIfNull(options);
+        AmpleDocument doc = Parser.Parse(songText.Replace("\r\n", "\n", StringComparison.Ordinal), spec, options);
+        return Entries(doc, options, cancellation).Where(e => e.Value.IsExpression && e.Value.Result.Value is not null && e.Value.Result.Notes is not null)
+            .ToDictionary(e => e.Key, e => e.Value.Result.Notes!, StringComparer.Ordinal);
+    }
+
+    private static IReadOnlyDictionary<string, FlowEntry> Entries(AmpleDocument doc, ParseOptions options, CancellationToken cancellation) => NoteFlow.Analyze(
+        doc.Blocks, (doc.Project?.Tempo ?? 120).ToString(CultureInfo.InvariantCulture), options.NoteLimit, options.ReadFile, null, null, options.MidiSource,
+        doc.Project?.MasterSeed ?? 0, cancellation, doc.HelperTable, LangLimits.From(doc.Settings), null,
+        doc.CapabilityPolicy, null, null, doc.Project?.BeatsPerBar ?? 4.0,
+        version: AmpleVersions.Of(doc), bars: b => ClipBars.Of(doc.Project, b));
 
     /// <summary>The hover tip of a note of a pipeline (NT18, owner): "E3 · made by echo#1", or "E3 · from the source (no step changed it)"; null without a step
     /// list (the web says the same with <c>whyNoteTip</c>).</summary>
@@ -339,10 +362,13 @@ public static class NoteBake
         if (b.CloseLine < b.Line) throw new NoteBakeException("AMP5501", $"The block \"{block}\" is not closed.");
         List<string> lines = [.. text.Split('\n')];
         List<string> copy = lines.GetRange(b.Line, b.CloseLine - b.Line + 1);
-        copy[0] = System.Text.RegularExpressions.Regex.Replace(copy[0], "^(\\s*\\S+\\s+)(\"?)" + System.Text.RegularExpressions.Regex.Escape(b.RawName.Trim('"')) + "(\"?)", "${1}${2}" + newName + "${3}", System.Text.RegularExpressions.RegexOptions.None, TimeSpan.FromSeconds(1));
+        string header = "^(\\s*\\S+\\s+)(\"?)" + System.Text.RegularExpressions.Regex.Escape(b.RawName.Trim('"')) + "(\"?)";
+        copy[0] = System.Text.RegularExpressions.Regex.Replace(copy[0], header, Renamed, System.Text.RegularExpressions.RegexOptions.None, TimeSpan.FromSeconds(1));
         lines.InsertRange(b.CloseLine + 1, ["", .. copy]);
         string result = CopySeeds(string.Join('\n', lines), spec, newName, mode);
         return crlf ? result.Replace("\n", "\r\n", StringComparison.Ordinal) : result;
+
+        string Renamed(System.Text.RegularExpressions.Match m) => m.Groups[1].Value + m.Groups[2].Value + newName + m.Groups[3].Value;
     }
 
     /// <summary>Where the randomness of a clip comes from: every use of a seed (operator, seed, derived key, values drawn), its random-streams, and the stable names of the whole song with how often each is used.</summary>

@@ -37,10 +37,11 @@ internal sealed partial class SegmentPlanner
         }
     }
 
-    /// <summary>The key input of a compressor (its sidechain) or the voice of a talkbox (its modulator, read at the same frames as a key), or null.</summary>
+    /// <summary>The key input of a compressor (its sidechain), a gate, a limiter or a plugin, or the voice of a talkbox (its modulator, read at the same frames as a key), or null.</summary>
     internal static FromLine? KeyOf(BlockNode block) => block.Type switch
     {
-        "compressor" => block.Froms.FirstOrDefault(f => !f.Disabled && f.Input == "key"),
+        "compressor" or "plugin-effect" => block.Froms.FirstOrDefault(f => !f.Disabled && f.Input == "key"),
+        "gate" or "limiter" when block.Sections.Count > 0 || !KeyInput.Word.IsLegacy(block) => block.Froms.FirstOrDefault(f => !f.Disabled && f.Input == "key"),
         "talkbox" => block.Froms.FirstOrDefault(f => !f.Disabled && f.Input == "modulator"),
         _ => null,
     };
@@ -135,7 +136,7 @@ internal sealed partial class SegmentPlanner
     /// <summary>Whether the block sums or blends several inputs frame by frame, with no memory and no look-ahead (a mixer, a bus, a crossfade).</summary>
     private static bool IsSumming(BlockNode block) => block.Type is "mixer" or "bus" or "crossfade" or "send" or "join";
 
-    // the shape the planner plays: no control on it, and only the inputs it knows (a mixer's in1..in16, a crossfade's a and b); anything else is refused, not guessed
+    // the shape the planner plays: no control on it, and only the inputs it knows (a mixer's in1 to in512, a crossfade's a and b); anything else is refused, not guessed
     private static void RefuseMixShape(BlockNode block)
     {
         if (block.Type == "crossfade")
@@ -180,7 +181,7 @@ internal sealed partial class SegmentPlanner
     // the lane number of a mixer input ("in3" is 3), or a refusal
     private static int MixLane(BlockNode block, FromLine f)
     {
-        if (!f.Input.StartsWith("in", StringComparison.Ordinal) || !int.TryParse(f.Input.AsSpan(2), NumberStyles.None, CultureInfo.InvariantCulture, out int k) || k is < 1 or > 16)
+        if (!f.Input.StartsWith("in", StringComparison.Ordinal) || !int.TryParse(f.Input.AsSpan(2), NumberStyles.None, CultureInfo.InvariantCulture, out int k) || k is < 1 or > MixChannels.Most)
         {
             throw new NotSupportedException($"{block.Name}: the input '{f.Input}' is not one of the mixer's sound inputs");
         }
@@ -253,11 +254,12 @@ internal sealed partial class SegmentPlanner
         string[] mutes = (Text("mutes") ?? string.Empty).Trim('"').Split(' ', StringSplitOptions.RemoveEmptyEntries);
         string[] solos = (Text("solos") ?? string.Empty).Trim('"').Split(' ', StringSplitOptions.RemoveEmptyEntries);
         bool On(string[] list, int k) => k - 1 < list.Length && list[k - 1].Equals("on", StringComparison.OrdinalIgnoreCase);
-        bool anySolo = Enumerable.Range(1, 16).Any(k => On(solos, k));
+        int top = MixChannels.Top(block);   // the inputs that exist: 16, or more when the block has more
+        bool anySolo = Enumerable.Range(1, MixChannels.SoloTop(block)).Any(k => On(solos, k));
         // gain2 and pan2 go before the item of the list, as in Build's mixer
         string? Level(int k) => MixChannels.Own(Text, "gain", k) is { } own ? ChannelCurves.IsCurve(own) ? "0" : own : k - 1 < gains.Length ? gains[k - 1] : null;
         string? Place(int k) => MixChannels.Own(Text, "pan", k) is { } own ? ChannelCurves.IsCurve(own) ? "c" : own : k - 1 < pans.Length ? pans[k - 1] : null;
-        ChannelCurves? channels = ChannelCurves.Of(Text, Bar, Rate, k => On(mutes, k) || (anySolo && !On(solos, k)));
+        ChannelCurves? channels = ChannelCurves.Of(Text, Bar, Rate, k => On(mutes, k) || (anySolo && !On(solos, k)), top);
         int PanOf(int k) => Place(k) is { } place
             ? place.ToLowerInvariant() switch
             {

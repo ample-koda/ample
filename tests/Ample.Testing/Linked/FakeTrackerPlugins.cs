@@ -39,6 +39,9 @@ internal sealed class FakeTrackerPlugins : IDisposable
     /// <summary>Gets or sets whether a live plugin does not start.</summary>
     internal bool Refuses { get; set; }
 
+    /// <summary>Gets or sets what the end of a live plugin waits for (a program that does not answer), or null.</summary>
+    internal ManualResetEventSlim? Ends { get; set; }
+
     /// <summary>Gets the sets of plugins that were started for live play, the oldest first.</summary>
     internal IReadOnlyList<Rack> Live
     {
@@ -60,7 +63,13 @@ internal sealed class FakeTrackerPlugins : IDisposable
         if (Refuses && request.Live) throw new AmpleException("AMP5812", "Slot 1: the plugin Fake did not start.");
         Rack rack = new(request.Live, Latency, request.Live ? DiesAt : int.MaxValue, Instrument);
         lock (gate) racks.Add(rack);
-        return new TrackerPluginRack(rack, rack.Release) { Watch = rack.Watch, Place = (_, _, frame) => rack.PlacedAt(frame) };
+        return new TrackerPluginRack(rack, () => End(rack)) { Watch = rack.Watch, Place = (_, _, frame) => rack.PlacedAt(frame) };
+    }
+
+    private void End(Rack rack)
+    {
+        if (rack.IsLive) Ends?.Wait(TimeSpan.FromSeconds(30));
+        rack.Release();
     }
 
     /// <summary>One running set.</summary>

@@ -225,7 +225,7 @@ public static class Vocoder
     // stage one of a band: the state is kept in the coefficient array (indexes 3 to 6: x1, x2, y1, y2)
     private static double Biquad(double[] k, double x)
     {
-        double y = (k[0] * x) - (k[0] * k[4]) - (k[1] * k[5]) - (k[2] * k[6]);
+        double y = Vanishing.Settled((k[0] * x) - (k[0] * k[4]) - (k[1] * k[5]) - (k[2] * k[6]));
         k[4] = k[3]; k[3] = x; k[6] = k[5]; k[5] = y;
         return y;
     }
@@ -245,7 +245,7 @@ public static class Vocoder
     // stage two: the same coefficients, its own state
     private static double Biquad2(double[] k, double[] state, double x)
     {
-        double y = (k[0] * x) - (k[0] * state[1]) - (k[1] * state[2]) - (k[2] * state[3]);
+        double y = Vanishing.Settled((k[0] * x) - (k[0] * state[1]) - (k[1] * state[2]) - (k[2] * state[3]));
         state[1] = state[0]; state[0] = x; state[3] = state[2]; state[2] = y;
         return y;
     }
@@ -361,7 +361,7 @@ public static class Vocoder
                 double y = Biquad(voiceBank[b], m);
                 y = Biquad2(voiceBank[b], voiceSecond[b], y);
                 double level = Math.Abs(y);
-                envelope[b] += (level > envelope[b] ? attack : release) * (level - envelope[b]);
+                envelope[b] = Vanishing.Settled(envelope[b] + ((level > envelope[b] ? attack : release) * (level - envelope[b])));
             }
 
             // the s, f and t of the voice (plan/findings.md 2026-12-02): an unvoiced detector, as classic vocoders have. The power of the voice above 5 kHz
@@ -369,10 +369,10 @@ public static class Vocoder
             // opens only where the high part is a large share of the voice (an s has most of its power up there, a vowel under one percent), and its level is
             // the level of that high part. Noise that followed a peak follower of the high part, as before, sounded on every vowel and fluttered at its pitch.
             double hf = HighPassed(highPass, voiceHigh, m);
-            highPower1 += smooth * ((hf * hf) - highPower1);
-            highPower += smooth * (highPower1 - highPower);
-            fullPower1 += smooth * ((m * m) - fullPower1);
-            fullPower += smooth * (fullPower1 - fullPower);
+            highPower1 = Vanishing.Settled(highPower1 + (smooth * ((hf * hf) - highPower1)));
+            highPower = Vanishing.Settled(highPower + (smooth * (highPower1 - highPower)));
+            fullPower1 = Vanishing.Settled(fullPower1 + (smooth * ((m * m) - fullPower1)));
+            fullPower = Vanishing.Settled(fullPower + (smooth * (fullPower1 - fullPower)));
             double unvoiced = Math.Clamp(((highPower / (fullPower + 1e-9)) - UnvoicedFrom) / (UnvoicedFull - UnvoicedFrom), 0, 1);
             // the hiss is a voice level, the bands a voice level times a carrier sample: the hiss is put on the level of the carrier, so both are in the same units
             // (before 2026-12-02 it was not, and it was some 10,000 times too quiet to hear: the sibilance did nothing)
@@ -381,7 +381,7 @@ public static class Vocoder
             {
                 double x = carrier[c], sum = 0;
                 // a slow follower of the carrier (the release both ways), so the hiss does not ripple with the waves of the carrier
-                carrierLevel[c] += release * (Math.Abs(x) - carrierLevel[c]);
+                carrierLevel[c] = Vanishing.Settled(carrierLevel[c] + (release * (Math.Abs(x) - carrierLevel[c])));
                 for (int b = 0; b < bands; b++)
                 {
                     double y = Biquad(carrierBank[c][b], x);
@@ -505,7 +505,7 @@ public static class Vocoder
         {
             for (int stage = 0; stage < 8; stage += 4)
             {
-                double y = (k[0] * x) + (k[1] * s[stage]) + (k[0] * s[stage + 1]) - (k[2] * s[stage + 2]) - (k[3] * s[stage + 3]);
+                double y = Vanishing.Settled((k[0] * x) + (k[1] * s[stage]) + (k[0] * s[stage + 1]) - (k[2] * s[stage + 2]) - (k[3] * s[stage + 3]));
                 s[stage + 1] = s[stage]; s[stage] = x; s[stage + 3] = s[stage + 2]; s[stage + 2] = y;
                 x = y;
             }

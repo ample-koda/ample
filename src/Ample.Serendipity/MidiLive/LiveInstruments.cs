@@ -17,8 +17,7 @@ public sealed class LiveInstruments : ILiveInstruments, IDisposable
 
     private readonly object gate = new();   // the window's side only: no note waits for it, and nothing is read from disk under it
     private readonly StudioAudioOutput output;
-    private readonly Slot melody = new();
-    private readonly Slot drums = new();
+    private readonly Slot melody, drums;
     private readonly List<LiveVoice> leaving = [];
     private SpecData? spec;
     private LivePressure keysPressure = LivePressure.Sound;
@@ -42,6 +41,8 @@ public sealed class LiveInstruments : ILiveInstruments, IDisposable
     {
         this.output = output ?? throw new ArgumentNullException(nameof(output));
         this.spec = spec;
+        melody = new Slot { Silenced = () => Fresh(LiveTarget.Melody) };
+        drums = new Slot { Silenced = () => Fresh(LiveTarget.Drums) };
         LiveBends.Moved += Bent;
         output.LiveLost += Again;
         Ample.Plugins.Standard.PluginFollow.Said += PluginSaid;
@@ -90,6 +91,14 @@ public sealed class LiveInstruments : ILiveInstruments, IDisposable
 
         return new LiveEffectsReport(slot.Voice is null ? string.Empty : slot.Name, liveEffects, left.Blocks, left.SavesMs, delay, Failed: left.Failed);
     }
+
+    /// <summary>Gets how far the sound is that was chosen last for a target (any thread). A sound that was chosen before it has no part in the answer.</summary>
+    /// <param name="target">The target.</param>
+    /// <returns>The stage.</returns>
+    public LiveStage StageOf(LiveTarget target) => SlotOf(target).Stage;
+
+    /// <summary>Gets or sets what the making of the effects waits for (a test).</summary>
+    internal Func<Task>? BeforeEffects { get; set; }
 
     /// <summary>Raised (on any thread) when the effects after a live sound were made: <see cref="EffectsOf"/> has their list.</summary>
     public event Action? EffectsChanged;
@@ -166,6 +175,7 @@ public sealed class LiveInstruments : ILiveInstruments, IDisposable
     {
         ArgumentNullException.ThrowIfNull(settings);
         output.UseLiveBuffers(settings.LiveLatency, settings.LiveBufferMs);
+        Ample.Plugins.Standard.PluginSharedKeys.ShortDelay = settings.PluginDelay == PluginDelayChoices.Short;
         string chosen = LiveEffectChoices.Known(settings.LiveEffects);
         if (chosen != liveEffects)
         {
@@ -206,7 +216,7 @@ public sealed class LiveInstruments : ILiveInstruments, IDisposable
 
     /// <inheritdoc/>
     public ILiveInstrument? For(LiveTarget target, SongDocument? song, string? block, int ownProgram) =>
-        Give(target, RequestOf(song, block, ownProgram), SlotOf(target).Ask());
+        Asked(target, RequestOf(song, block, ownProgram));
 
     /// <summary>As <see cref="For"/>, with the samples read off the window's thread: the sound before plays until the new one is ready.</summary>
     /// <param name="target">Melody or drums.</param>
@@ -218,7 +228,29 @@ public sealed class LiveInstruments : ILiveInstruments, IDisposable
     {
         // what the window owns is read here, on its thread
         Request request = RequestOf(song, block, ownProgram);
-        long ticket = SlotOf(target).Ask();
+        long ticket = SlotOf(target).Ask(request);
+        return Task.Run<ILiveInstrument?>(() => Give(target, request, ticket));
+    }
+
+    /// <summary>As <see cref="ForAsync"/>, for an instrument of a sound set: the song of the set as it was chosen, with its effects, at the tempo of the song that is open.</summary>
+    /// <param name="target">Melody or drums.</param>
+    /// <param name="set">The set.</param>
+    /// <param name="block">The instrument of the set, or null for the drums of the set.</param>
+    /// <param name="ownProgram">The own General MIDI program.</param>
+    /// <param name="tempo">The tempo of the song that is open: effects in beats follow it, times in milliseconds stay.</param>
+    /// <returns>The sound, or null when no device could be opened or nothing can sound.</returns>
+    public Task<ILiveInstrument?> ForSetAsync(LiveTarget target, SoundSet set, string? block, int ownProgram, double tempo)
+    {
+        ArgumentNullException.ThrowIfNull(set);
+        // a set of another project has no project of the Fuse chain: its instrument plays alone
+        IFuseProject? project = set.OtherProject ? null : FuseChainHost.Shared?.OpenProject;
+        Request request = new(set.Document, set.Document.Spec, set.Root, block, ownProgram, project, set.Path, set.Text)
+        {
+            Set = set,
+            Tempo = tempo,
+            ToMixer = true,   // plan decision B: the effects up to the first mixer, which is also what Keep writes
+        };
+        long ticket = SlotOf(target).Ask(request);
         return Task.Run<ILiveInstrument?>(() => Give(target, request, ticket));
     }
 
@@ -235,7 +267,9 @@ public sealed class LiveInstruments : ILiveInstruments, IDisposable
     /// <returns>The sound, or null.</returns>
     public ILiveInstrument? ForSong(
         LiveTarget target, AmpleDocument? doc, SpecData? words, string projectRoot, string? block, int ownProgram, IFuseProject? project = null, string path = "", string text = "") =>
-        Give(target, new Request(doc, words, projectRoot, block, ownProgram, project, path, text), SlotOf(target).Ask());
+        Asked(target, new Request(doc, words, projectRoot, block, ownProgram, project, path, text));
+
+    private Slot? Asked(LiveTarget target, Request request) => Give(target, request, SlotOf(target).Ask(request));
 
     private static Request RequestOf(SongDocument? song, string? block, int ownProgram) => new(
         song?.Parsed, song?.Spec, song?.ProjectRoot ?? string.Empty, block, ownProgram,
@@ -255,7 +289,7 @@ public sealed class LiveInstruments : ILiveInstruments, IDisposable
         {
             foreach (Slot slot in new[] { melody, drums })
             {
-                slot.Ask();   // a sound that is still being read does not come in any more
+                slot.Forget();   // a sound that is still being read does not come in any more
                 slot.Request = null;
                 if (slot.Take() is { } voice) leaving.Add(voice);
             }
@@ -348,13 +382,29 @@ public sealed class LiveInstruments : ILiveInstruments, IDisposable
         drums.Bend(channel, semitones);
     }
 
+    // silence at once: the sound of now stays silent, and a new one without its tail comes in its place; a plugin has one instance and rings out unheard
+    private void Fresh(LiveTarget target)
+    {
+        Slot slot = SlotOf(target);
+        lock (gate)
+        {
+            if (disposed || slot.Voice is null || slot.IsPlugin) return;
+            slot.Outdate();
+        }
+
+        Effects = Aside(() =>
+        {
+            if (slot.AskAgain() is var (request, ticket)) Give(target, request, ticket);
+            return Task.CompletedTask;
+        });
+    }
+
     // the device went away or came back with another rate: the sounds are made again for the output of now
     private void Again()
     {
         foreach (LiveTarget target in new[] { LiveTarget.Melody, LiveTarget.Drums })
         {
-            Slot slot = SlotOf(target);
-            if (slot.Request is { } request) Give(target, request, slot.Ask());
+            if (SlotOf(target).AskAgain() is var (request, ticket)) Give(target, request, ticket);
         }
     }
 
@@ -362,6 +412,19 @@ public sealed class LiveInstruments : ILiveInstruments, IDisposable
     {
         if (target == LiveTarget.None) return null;
         Slot slot = SlotOf(target);
+        try
+        {
+            return Give(slot, target, request, ticket);
+        }
+        catch
+        {
+            slot.Reach(ticket, LiveStage.Failed);
+            throw;
+        }
+    }
+
+    private Slot? Give(Slot slot, LiveTarget target, Request request, long ticket)
+    {
         AmpleDocument? doc = request.Played();   // the parts of a component are blocks of their own here, as in a build
         SpecData words;
         LiveSound sound;
@@ -369,25 +432,42 @@ public sealed class LiveInstruments : ILiveInstruments, IDisposable
         string key, wayKey, effects;
         int deviceRate, channels, rate;
         long frame;
+
+        // under the gate: what comes after the instrument is made beside it. The voice counts it at once, so the sound is not told ready before that is heard
+        void StartWay(LiveVoice voice)
+        {
+            int number = voice.AskWay();
+            Effects = Aside(() => MakeWayAsync(slot, voice, number, request, doc, way, sound.Block?.Name, effects, rate, frame), () => LoseWay(slot, voice, number));
+        }
+
         lock (gate)
         {
             if (disposed || !slot.IsLast(ticket)) return Playing(slot);
             slot.Request = request;
             words = request.Words ?? spec ?? SpecRoot.Find().LoadSpecData();
             spec = words;
-            if (output.BeginLive() is not { } format) return null;
+            if (output.BeginLive() is not { } format)
+            {
+                slot.Reach(ticket, LiveStage.Failed);
+                return null;
+            }
+
             (deviceRate, channels) = format;
             rate = doc is null ? deviceRate : FusePlan.TimingOf(doc, 1).SongRate;   // the rate of the song: what is heard is what a build makes
             frame = PlaceOf(rate);
             sound = LiveSounds.Choose(target, doc, request.Block, request.Own);
+            if (request.Set is not null && sound.Block is not null) sound = sound with { Set = request.Set };
             effects = liveEffects;
             way = effects == LiveEffectChoices.Off || doc is null || sound.Block is null || request.Project is null
                 ? null
                 : LiveSong.Of(doc, words, sound.Block.Name, frame, rate);
-            key = LiveSounds.KeyOf(sound, null, doc, request.Root, rate, ExtraOf(sound.Block, request.Root, sequencerChannel));
+            if (request.ToMixer && way is { } whole) way = LiveSong.UpToFirstMixer(whole.Song, sound.Block!.Name);
+            // the same block name in another song, or in a sound set, is another sound: the song of the set is in both keys
+            string setPath = request.Set?.Path ?? string.Empty;
+            key = LiveSounds.KeyOf(sound, null, doc, request.Root, rate, ExtraOf(sound.Block, request.Root, sequencerChannel) + "|set:" + setPath);
             // the effects stay when only the instrument changed, unless one of them is measured on its sound
             bool measured = way?.Song.Blocks.Any(b => Ample.Audio.Streaming.StreamingEffects.Measured(b.Type)) == true;
-            wayKey = LiveSounds.KeyOf(sound, way?.Song, doc, request.Root, rate, effects, own: measured);
+            wayKey = LiveSounds.KeyOf(sound, way?.Song, doc, request.Root, rate, effects + "|set:" + setPath, own: measured);
             if (slot.Voice is { } now && slot.Key == key && now.Channels == channels && now.DeviceRate == deviceRate && output.Has(now))
             {
                 slot.Accept();
@@ -407,9 +487,13 @@ public sealed class LiveInstruments : ILiveInstruments, IDisposable
                     });
                 }
 
-                if (slot.WayKey == wayKey) return slot;
-                slot.WayKey = wayKey;
-                Effects = Aside(() => MakeWayAsync(slot, now, request, doc, way, sound.Block?.Name, effects, rate, frame));   // the same instrument, other effects: its notes go on
+                if (slot.WayKey != wayKey)
+                {
+                    slot.WayKey = wayKey;
+                    StartWay(now);   // the same instrument, other effects: its notes go on
+                }
+
+                slot.Reach(ticket, slot.Home.Length > 0 ? LiveStage.Ready : LiveStage.Failed);   // no home: another sound plays in its place
                 return slot;
             }
         }
@@ -432,9 +516,10 @@ public sealed class LiveInstruments : ILiveInstruments, IDisposable
             if (slot.WayKey != wayKey || mono != voice.Hub.Mono)
             {
                 slot.WayKey = wayKey;
-                Effects = Aside(() => MakeWayAsync(slot, voice, request, doc, way, sound.Block.Name, effects, rate, frame));
+                StartWay(voice);
             }
 
+            slot.Reach(ticket, LiveStage.Ready);
             return true;
         }
 
@@ -443,6 +528,7 @@ public sealed class LiveInstruments : ILiveInstruments, IDisposable
         {
             if (disposed || !slot.IsLast(ticket)) return Playing(slot);
             stays = Stays(v => v.Font is { } font && LiveSounds.Follow(font, sound, from, take));
+            if (!stays) slot.Reach(ticket, LiveStage.Preparing);   // also the same block with other values: until it is made the keys have the one before
         }
 
         if (stays)
@@ -484,13 +570,19 @@ public sealed class LiveInstruments : ILiveInstruments, IDisposable
             {
                 (made?.Engine as IDisposable)?.Dispose();
                 slot.Refuse(made?.Sound.Instead ?? LiveSounds.NotMade(wanted, request.Root));
+                slot.Reach(ticket, LiveStage.Failed);
                 // fire-and-forget-ok: Tell writes what fails to the Build Log
                 _ = Task.Run(() => Tell(target));   // not under the gate
                 return slot;
             }
 
             Leave(slot);
-            if (made is not { } ready) return null;
+            if (made is not { } ready)
+            {
+                slot.Reach(ticket, LiveStage.Failed);
+                return null;
+            }
+
             LiveVoice voice = new(ready.Engine, deviceRate, channels, target == LiveTarget.Drums ? "live drums" : "live keys", sends, Volume);
             voice.UsePressure(target == LiveTarget.Drums ? padsPressure : keysPressure);
             voice.RollEvery(rollSeconds);
@@ -504,6 +596,7 @@ public sealed class LiveInstruments : ILiveInstruments, IDisposable
             if (!output.Add(voice))
             {
                 voice.Dispose();
+                slot.Reach(ticket, LiveStage.Failed);
                 return null;
             }
 
@@ -514,7 +607,8 @@ public sealed class LiveInstruments : ILiveInstruments, IDisposable
             slot.WayKey = wayKey;
             slot.LevelOf = request.Doc;
             slot.Song = request.Path;
-            if (ready.Sound.Block is not null) Effects = Aside(() => MakeWayAsync(slot, voice, request, doc, way, sound.Block?.Name, effects, rate, frame));
+            if (ready.Sound.Block is not null) StartWay(voice);   // after an own sound comes nothing
+            slot.Reach(ticket, ReferenceEquals(ready.Sound, sound) ? LiveStage.Ready : LiveStage.Failed);   // another sound in its place
         }
 
         Changed?.Invoke(target);
@@ -523,13 +617,14 @@ public sealed class LiveInstruments : ILiveInstruments, IDisposable
 
     // the effects of the song after the instrument, made beside it; the instrument is heard alone until they are there
     private async Task MakeWayAsync(
-        Slot slot, LiveVoice voice, Request request, AmpleDocument? doc, (AmpleDocument Song, string Target)? way, string? instrument, string effects, int rate, long frame)
+        Slot slot, LiveVoice voice, int number, Request request, AmpleDocument? doc, (AmpleDocument Song, string Target)? way, string? instrument, string effects, int rate, long frame)
     {
         LiveVoice.LiveUse use = new();
         FuseChainVoice? tree = null;
         AmpleDocument? song = null;
         LiveLeftOutList skipped = LiveLeftOutList.None;
         LiveControls controls = LiveControls.None;
+        if (BeforeEffects is { } hold) await hold().ConfigureAwait(false);
         if (way is { } found && doc is not null && request.Project is { } project)
         {
             controls = await LiveControls.OfAsync(project, request.Path, request.Text, doc, found.Song).ConfigureAwait(false);
@@ -543,9 +638,9 @@ public sealed class LiveInstruments : ILiveInstruments, IDisposable
 
         lock (gate)
         {
-            if (disposed || !ReferenceEquals(slot.Voice, voice)) return;
+            if (disposed || !ReferenceEquals(slot.Voice, voice) || !voice.IsLastWay(number)) return;   // of a sound, or of effects, that were changed meanwhile
             tree ??= new FuseChainVoice(new LiveTap(voice.Hub, null, () => use.Ended, frame), []);
-            voice.Through(tree, use);
+            voice.Through(tree, use, number);
             slot.LeftOut = skipped;
             slot.Moving = song is null || doc is null ? null : new Moving(doc, song, controls, rate, new Dictionary<string, string>(StringComparer.Ordinal));
             if (slot.Moving?.Any == true) follow ??= new Timer(_ => Follow(), null, FollowEvery, FollowEvery);
@@ -572,7 +667,7 @@ public sealed class LiveInstruments : ILiveInstruments, IDisposable
     }
 
     // a failure of the effects leaves the instrument alone; it is said where the reason of a missing sound is said
-    private async Task Aside(Func<Task> work)
+    private async Task Aside(Func<Task> work, Action? failed = null)
     {
         try
         {
@@ -589,13 +684,21 @@ public sealed class LiveInstruments : ILiveInstruments, IDisposable
                 run.Close();
             }
 
-            foreach (Slot slot in new[] { melody, drums })
-            {
-                if (slot.Voice is not null) slot.LeftOut = new LiveLeftOutList([], 0, Failed: true);
-            }
-
-            EffectsChanged?.Invoke();
+            failed?.Invoke();
         }
+    }
+
+    // only of the sound it was made for: a failure of another instrument, or of effects that were changed meanwhile, says nothing about this one
+    private void LoseWay(Slot slot, LiveVoice voice, int number)
+    {
+        lock (gate)
+        {
+            if (!ReferenceEquals(slot.Voice, voice) || !voice.IsLastWay(number)) return;
+            slot.LeftOut = new LiveLeftOutList([], 0, Failed: true);
+            voice.LoseWay(number);
+        }
+
+        EffectsChanged?.Invoke();
     }
 
     // ten times a second while a value on the way moves: its value at the playhead goes to the effect, which glides to it
@@ -669,6 +772,7 @@ public sealed class LiveInstruments : ILiveInstruments, IDisposable
     {
         "sequencer" => channel ?? string.Empty,
         "tracker" => ModuleOf(block, root),   // its instrument is in the block; the module it comes from can be a file
+        "macro" => ModuleOf(block, root),   // its wave tables, terrain and FM bank can be files
         "plugin-instrument" => PluginKeysChoice.Of(root),
         _ => string.Empty,
     };
@@ -743,7 +847,27 @@ public sealed class LiveInstruments : ILiveInstruments, IDisposable
     {
         /// <summary>The song as a build plays it.</summary>
         /// <returns>The song, or null.</returns>
-        public AmpleDocument? Played() => Doc is null ? null : Project is not null && Text.Length > 0 ? Project.ParseForPlay(Text) : AmpleVersions.ForBuild(Doc);
+        public AmpleDocument? Played()
+        {
+            AmpleDocument? song = Doc is null ? null : Project is not null && Text.Length > 0 ? Project.ParseForPlay(Text) : AmpleVersions.ForBuild(Doc);
+            // a set plays at the tempo of the song that is open: a time in beats follows it, a time in milliseconds does not
+            return Tempo is { } tempo && song?.Project is { } line ? song.WithProject(line with { Tempo = tempo, Timeline = null }) : song;
+        }
+
+        /// <summary>Whether it asks for the same instrument: of the same song, or the same own sound.</summary>
+        /// <param name="other">The other.</param>
+        /// <returns>True when it does; its values can differ.</returns>
+        public bool IsSameSound(Request other) =>
+            (Root, Path, Set?.Path, Block) == (other.Root, other.Path, other.Set?.Path, other.Block) && (Block is not null || Own == other.Own);
+
+        /// <summary>Gets the sound set the block is of, or null.</summary>
+        public SoundSet? Set { get; init; }
+
+        /// <summary>Gets the tempo the song is played at, or null for its own.</summary>
+        public double? Tempo { get; init; }
+
+        /// <summary>Gets a value indicating whether the effects stop at the first mixer.</summary>
+        public bool ToMixer { get; init; }
     }
 
     // the values on the way that move, and what was sent last
@@ -764,7 +888,10 @@ public sealed class LiveInstruments : ILiveInstruments, IDisposable
 
         public LiveSound? Sounding => Volatile.Read(ref sounding);
 
+        private readonly object choosing = new();   // which sound was chosen last, and how far that one is
         private LiveVoice? voice;
+        private Request? latest;
+        private LiveStage reached;
         private long asked;
         private bool refused;
 
@@ -812,7 +939,49 @@ public sealed class LiveInstruments : ILiveInstruments, IDisposable
 
         public Request? Request { get; set; }
 
-        public long Ask() => Interlocked.Increment(ref asked);
+        // the stage of the sound that was chosen last. What is told of a sound before it is not heard (Reach), so a slow one never says that this one is ready
+        public LiveStage Stage
+        {
+            get
+            {
+                lock (choosing)
+                {
+                    if (reached != LiveStage.Ready) return reached;
+                    return Voice?.Stage ?? LiveStage.Preparing;
+                }
+            }
+        }
+
+        // the same sound asked for again (an edit of the song) keeps its stage
+        public long Ask(Request request)
+        {
+            lock (choosing)
+            {
+                if (latest is null || !latest.IsSameSound(request)) reached = LiveStage.Preparing;
+                latest = request;
+                return Interlocked.Increment(ref asked);
+            }
+        }
+
+        // the last question once more; one that comes in meanwhile stays the last
+        public (Request Request, long Ticket)? AskAgain()
+        {
+            lock (choosing) return latest is { } request ? (request, Interlocked.Increment(ref asked)) : null;
+        }
+
+        public void Forget()
+        {
+            lock (choosing)
+            {
+                (latest, reached) = (null, LiveStage.None);
+                Interlocked.Increment(ref asked);
+            }
+        }
+
+        public void Reach(long ticket, LiveStage stage)
+        {
+            lock (choosing) if (asked == ticket) reached = stage;
+        }
 
         public bool IsLast(long ticket) => Interlocked.Read(ref asked) == ticket;
 
@@ -840,5 +1009,24 @@ public sealed class LiveInstruments : ILiveInstruments, IDisposable
         public void Pressure(int channel, int pitch, int value) => Voice?.Pressure(channel, pitch, value);
 
         public void AllNotesOff() => Voice?.AllNotesOff();
+
+        // what the sound is made again for
+        public Action? Silenced { get; init; }
+
+        public void AllSoundOff()
+        {
+            if (Voice is not { } sounds) return;
+            if (sounds.Idle)
+            {
+                sounds.AllNotesOff();   // nothing rings
+                return;
+            }
+
+            sounds.AllSoundOff();
+            Silenced?.Invoke();
+        }
+
+        // the same sound asked for again is a new one: the one of now has a tail
+        public void Outdate() => (Key, Home, WayKey) = (string.Empty, string.Empty, string.Empty);
     }
 }

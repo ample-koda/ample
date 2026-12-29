@@ -39,6 +39,11 @@ public static class FilterVersions
         return block.Type == "filter" && !pinnedOne && Written(block, "model") is not null;
     }
 
+    /// <summary>The model a filter runs with: the written one, or nothing for a 1.x filter (also one whose model is ignored by its pin).</summary>
+    /// <param name="block">The block.</param>
+    /// <returns>The model, or an empty text.</returns>
+    public static string ModelOf(BlockNode block) => IsTwo(block) ? Written(block, "model")! : string.Empty;
+
     /// <summary>What is wrong with the version words of a filter block: (parameter, code, message, hint).</summary>
     /// <param name="block">The block.</param>
     /// <param name="sectionsOn">Whether the sections switch is on (the 2.0 filter ships with the instrument-depth track).</param>

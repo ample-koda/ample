@@ -25,6 +25,12 @@ public sealed record ProjectSettingsForm(string BudgetGb, string FullDetailDays,
 
     /// <summary>Gets how the keys play a plugin of the song (<see cref="ProjectPluginKeys"/>); null leaves what there is.</summary>
     public string? PluginKeys { get; init; }
+
+    /// <summary>Gets how a song with many lines is shown (<see cref="ProjectManyLines"/>); null leaves what there is.</summary>
+    public string? ManyLines { get; init; }
+
+    /// <summary>Gets from how many lines on they are folded, as typed; null leaves what there is.</summary>
+    public string? ManyLinesFrom { get; init; }
 }
 
 /// <summary>The words under the Safe mode option; the web page shows the same text (<c>web/app/projects.js</c>).</summary>
@@ -45,6 +51,9 @@ public static class ProjectSettingsField
 
     /// <summary>The time summaries are kept.</summary>
     public const string Summaries = "summaries";
+
+    /// <summary>From how many lines on a song is folded.</summary>
+    public const string ManyLinesFrom = "manyfrom";
 
     /// <summary>The age of archived lines.</summary>
     public const string ArchivedLines = "archived";
@@ -87,6 +96,12 @@ public static class ProjectSettingsText
 
     /// <summary>Gets the name of the workflow.</summary>
     public const string Workflow = "Workflow";
+
+    /// <summary>Gets the name of how a song with many lines is shown.</summary>
+    public const string ManyLines = "Many lines";
+
+    /// <summary>Gets the name of the number of lines from which they are folded.</summary>
+    public const string ManyLinesFrom = "Fold them from";
 }
 
 /// <summary>The plain names of the Pulse settings in the window (the setting's own words come from <see cref="Ample.Language.PulseOptions.Settings"/>).</summary>
@@ -140,7 +155,7 @@ public static class ProjectSettingsRules
     {
         ArgumentNullException.ThrowIfNull(settings);
         return new ProjectSettingsForm(
-            (settings.BlackBox.BudgetBytes / Gib).ToString("0.##", CultureInfo.InvariantCulture),
+            ShownBudget(settings),
             settings.BlackBox.FullDetailDays.ToString(CultureInfo.InvariantCulture),
             settings.BlackBox.ThinnedDays.ToString(CultureInfo.InvariantCulture),
             settings.Cleanup.ArchivedLeafDays?.ToString(CultureInfo.InvariantCulture) ?? string.Empty,
@@ -151,8 +166,12 @@ public static class ProjectSettingsRules
             Workflow = settings.Workflow ?? string.Empty,
             SafePluginMode = settings.SafePluginMode,
             PluginKeys = settings.PluginKeys,
+            ManyLines = settings.ManyLines,
+            ManyLinesFrom = settings.ManyLinesFrom.ToString(CultureInfo.InvariantCulture),
         };
     }
+
+    private static string ShownBudget(ProjectSettings settings) => (settings.BlackBox.BudgetBytes / Gib).ToString("0.##", CultureInfo.InvariantCulture);
 
     /// <summary>Reads the form into the settings; everything the form does not ask (Faer routes, mounts, assistant, capabilities ...) stays as it was.</summary>
     /// <param name="old">The settings now.</param>
@@ -172,10 +191,11 @@ public static class ProjectSettingsRules
     {
         ArgumentNullException.ThrowIfNull(old);
         ArgumentNullException.ThrowIfNull(form);
+        bool untouched = form.BudgetGb == ShownBudget(old);   // the box shows two decimals: left as it is, the budget keeps its bytes
         if (!double.TryParse(form.BudgetGb.Replace(',', '.'), NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out double gb) || double.IsNaN(gb) || gb > 100_000)
             return (null, ProjectSettingsText.Budget + ": enter a number of GB.", ProjectSettingsField.Budget);
-        long bytes = (long)(gb * Gib);
-        if (bytes < 1024 * 1024) return (null, ProjectSettingsText.Budget + ": at least 1 MiB (0.001 GB).", ProjectSettingsField.Budget);
+        long bytes = untouched ? old.BlackBox.BudgetBytes : (long)(gb * Gib);
+        if (!untouched && bytes < 1024 * 1024) return (null, ProjectSettingsText.Budget + ": at least 1 MiB (0.001 GB).", ProjectSettingsField.Budget);
         if (!int.TryParse(form.FullDetailDays, NumberStyles.None, CultureInfo.InvariantCulture, out int full) || full < 1 || full > 36_500) return (null, ProjectSettingsText.FullDetail + ": enter a number of days, at least 1.", ProjectSettingsField.FullDetail);
         if (!int.TryParse(form.ThinnedDays, NumberStyles.None, CultureInfo.InvariantCulture, out int thinned) || thinned > 36_500) return (null, ProjectSettingsText.Summaries + ": enter a number of days.", ProjectSettingsField.Summaries);
         if (thinned < full) return (null, ProjectSettingsText.Summaries + ": at least as many days as \"" + ProjectSettingsText.FullDetail + "\".", ProjectSettingsField.Summaries);
@@ -203,6 +223,14 @@ public static class ProjectSettingsRules
 
         if (form.SafePluginMode is { } safe) made = made with { SafePluginMode = safe };
         if (form.PluginKeys is { } keys) made = made with { PluginKeys = ProjectPluginKeys.Known(keys) };
+        if (form.ManyLines is { } many) made = made with { ManyLines = ProjectManyLines.Known(many) };
+        if (form.ManyLinesFrom is { } typed)
+        {
+            if (!int.TryParse(typed.Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out int from) || from is < ProjectManyLines.LeastFrom or > ProjectManyLines.MostFrom)
+                return (null, ProjectSettingsText.ManyLinesFrom + $": enter a number of lines from {ProjectManyLines.LeastFrom} to {ProjectManyLines.MostFrom}.", ProjectSettingsField.ManyLinesFrom);
+            made = made with { ManyLinesFrom = from };
+        }
+
         if (form.Pulse is null) return (made, null, null);
         Dictionary<string, string> pulse = old.Pulse.ToDictionary(p => p.Key, p => p.Value, StringComparer.Ordinal);   // a key this window does not ask stays
         foreach (Ample.Language.PulseSetting setting in Ample.Language.PulseOptions.Settings)

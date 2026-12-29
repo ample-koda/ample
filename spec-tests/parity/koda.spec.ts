@@ -298,7 +298,7 @@ test('the language of Koda is a project setting in the project settings: Dutch w
   await page.locator('#open-settings').click();
   await page.locator('#ps-koda-language').selectOption('nl');
   await page.locator('#ps-save').click();
-  await expect.poll(async () => page.evaluate(async () => (await (await fetch('/api/project/settings')).json()).koda.language), { timeout: 60000 }).toBe('nl');
+  await expect.poll(async () => page.evaluate(async () => (await (await import('/app/api.js')).api.get('/api/project/settings')).koda.language), { timeout: 60000 }).toBe('nl');
   await page.reload();
   await expect.poll(async () => (await state(page)).presence).toBe('visible');
   await page.locator('.node').first().click();
@@ -312,6 +312,7 @@ test('the language of Koda is a project setting in the project settings: Dutch w
 test('Ctrl and drag from Koda to a block: Koda looks there, a neon line stays while the block is selected and fades when it is not', async ({ page }) => {
   await page.locator('#btn-koda').click();
   await expect.poll(async () => (await state(page)).presence).toBe('visible');
+  await expect(page.locator('#koda-layer .bub')).toContainText('I am Koda');   // the hello comes after a second: a click on Koda at that moment closes it and opens no menu
   const koda = await page.locator('#koda-layer .pet').boundingBox();
   const node = page.locator('.node').nth(1);
   const nb = await node.boundingBox();

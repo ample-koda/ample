@@ -114,6 +114,7 @@ public sealed class TransportLcd : UserControl
     private double seekLength;
     private bool tempoBeside;
     private bool oneLine;
+    private bool stacked;
     private IReadOnlyList<BlockCell> shownCells = [];
     private readonly List<TransportLcd> followers = [];
 
@@ -330,6 +331,33 @@ public sealed class TransportLcd : UserControl
         }
     }
 
+    /// <summary>Gets or sets whether the display is the small one of AMPLE Metal: the time above, the bar and the beat below, both in the colour of the digits.</summary>
+    internal bool Stacked
+    {
+        get => stacked;
+        set
+        {
+            stacked = value;
+            if (!value) return;
+            Border face = (Border)Content;
+            (face.Width, face.Height) = (StudioSizes.TimeDisplay, StudioSizes.Display);
+            ((Border)((Grid)face.Child).Children[0]).Padding = new Thickness(8, 0, 4, 0);
+            position.FontSize = glow.FontSize = 13;
+            position.FontWeight = glow.FontWeight = FontWeights.SemiBold;
+            foreach ((TextBlock line, double high) in new[] { (glow, 16.0), (position, 16.0), (sub, 13.0) })
+            {
+                line.LineHeight = high;
+                line.LineStackingStrategy = LineStackingStrategy.BlockLineHeight;
+            }
+
+            glow.Visibility = Visibility.Collapsed;   // a second copy half a pixel aside makes small digits unclear
+            sub.Padding = default;
+            sub.SetResourceReference(TextBlock.ForegroundProperty, "BarDigits");
+            sub.Opacity = 0.85;
+            ShowSub();
+        }
+    }
+
     /// <summary>Makes another display show what this one shows, until <see cref="Unfollow"/>; a format chosen on one is chosen on both.</summary>
     /// <param name="display">The other display.</param>
     public void Follow(TransportLcd display)
@@ -531,6 +559,7 @@ public sealed class TransportLcd : UserControl
         string text = map is { } song ? FormatIn(format, at, song) : FormatIn(format, at, songTempo, meterTop, meterBottom);
         SetText(position, text);
         SetText(glow, text);
+        if (stacked && words.Length == 0) ShowSub();
     }
 
     /// <summary>Goes to the next format, as a click does, and raises <see cref="FormatChanged"/>.</summary>
@@ -577,6 +606,14 @@ public sealed class TransportLcd : UserControl
 
     private void ShowSub()
     {
+        if (stacked)
+        {
+            // the time and the place in bars, whichever of the two is the large one
+            string other = format == PositionFormats.Time ? PositionFormats.Bars : PositionFormats.Time;
+            SetText(sub, words.Length > 0 ? words : map is { } song ? FormatIn(other, seconds, song) : FormatIn(other, seconds, songTempo, meterTop, meterBottom));
+            return;
+        }
+
         string unit = format switch { PositionFormats.Bars => "bar:beat", PositionFormats.Steps => "bar:beat:step", _ => "min:sec" };
         SetText(sub, words.Length > 0
             ? string.Create(CultureInfo.InvariantCulture, $"{words} · {FormatTempo(songTempo)}")

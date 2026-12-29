@@ -22,8 +22,8 @@ public sealed class PhysicalFlutePresetPinTests : IDisposable
     /// <summary>The cases: the lines of the block, and the pin.</summary>
     public static TheoryData<string, string> Cases() => new()
     {
-        { "preset velvet", "da83a17a472f005b" },
-        { "preset velvet-pure", "823bdedbed449872" },
+        { "preset velvet|high-notes ample-legacy-v0.3.2", "da83a17a472f005b" },
+        { "preset velvet-pure|high-notes ample-legacy-v0.3.2", "823bdedbed449872" },
         { "preset crystal", "d25d86b855ecf4ab" },
         { Options, "79c1fb973b119524" },
     };

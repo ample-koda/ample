@@ -1,0 +1,137 @@
+using System.Security.Cryptography;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using Ample.Audio.Engine;
+using Ample.Core.Abstractions;
+
+namespace Ample.Plugins.Standard;
+
+/// <summary>
+/// The plugin of one block that plays on, a piece at a time (Pulse quick). It is told what a render tells it (<see cref="PluginRecipe"/>, <see cref="PluginRender.EventsAt"/>), in
+/// pieces of the same length at the same places, and every piece waits for the answer, as a render does and as the plugins of a tracker do.
+/// </summary>
+/// <param name="plugin">The plugin.</param>
+/// <param name="blocks">The running plugin.</param>
+/// <param name="hang">How long a piece may take before the plugin counts as stopped.</param>
+internal sealed class PluginContinuousRun(InstalledPlugin plugin, IPluginEffectBlocks blocks, TimeSpan hang) : IContinuousRun
+{
+    /// <summary>How long a piece may take: longer than live, because the plugin works as it does for a render.</summary>
+    internal static readonly TimeSpan Hang = TimeSpan.FromSeconds(5);
+
+    private readonly HashSet<int> moved = [];   // the controllers the plugin was given
+    private JsonArray first = [];
+    private PluginRecipe? recipe;
+    private double gain = 1;
+    private long at;
+    private int note, controller;
+    private bool used;
+
+    /// <inheritdoc/>
+    public int BlockFrames => PluginRender.Block;
+
+    /// <inheritdoc/>
+    public int LatencyFrames => blocks.Latency;
+
+    /// <summary>What decides how a plugin starts: its files, its values, its state, the seed, the tempo, the rate and all else that is only said at the start.</summary>
+    /// <param name="plugin">The plugin.</param>
+    /// <param name="request">The block.</param>
+    /// <returns>The key.</returns>
+    public static string KeyOf(InstalledPlugin plugin, RenderRequest request)
+    {
+        PluginSetup setup = PluginRecipe.Of(plugin, request, 0).Setup;
+        string values = JsonSerializer.Serialize(setup.Values.OrderBy(v => v.Key, StringComparer.Ordinal));
+        string state = setup.State is { } bytes ? Convert.ToHexString(SHA256.HashData(bytes)) : "none";
+        // the whole set-up as a record writes itself: a word that is added to it later counts without a change here
+        return $"{PluginRender.Toolprint(plugin)} {setup with { State = null, Values = new Dictionary<string, double>() }} {state} {values}";
+    }
+
+    /// <summary>Starts the plugin of a block as a render does.</summary>
+    /// <param name="plugin">The plugin.</param>
+    /// <param name="request">The block.</param>
+    /// <param name="cancellationToken">Stops the start.</param>
+    /// <returns>The run.</returns>
+    public static async Task<IContinuousRun> StartAsync(InstalledPlugin plugin, RenderRequest request, CancellationToken cancellationToken) =>
+        new PluginContinuousRun(plugin, new ProcessBlocks(
+            await PluginProcess.StartAsync(plugin, PluginRecipe.Of(plugin, request, 0).Setup, TimeSpan.FromSeconds(20), cancellationToken).ConfigureAwait(false)), Hang);
+
+    /// <inheritdoc/>
+    public void Begin(RenderRequest request, int length, long frame)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        PluginRecipe next = PluginRecipe.Of(plugin, request, length);
+        // a request of the player starts at bar 1 and says beside it where the block lies in the song
+        recipe = next with { Timeline = next.Timeline with { FirstFrame = Math.Max(next.Timeline.FirstFrame, request.SongOrigin) } };
+        gain = PluginRender.Gain(request);
+        at = frame;
+        first = [];
+        if (used) Wait(token => Nothing(blocks.ResetAsync(token)));   // a plugin that just started has nothing to forget: it goes on as in a render
+        controller = recipe.Controllers.TakeWhile(c => c.At < frame).Count();
+        Dictionary<int, int> values = moved.Where(n => n < PluginExpression.PolyBase).ToDictionary(n => n, TrackerPluginSlots.ControllerAtRest);
+        foreach ((_, int number, int value) in recipe.Controllers.Take(controller).Where(c => c.Number < PluginExpression.PolyBase)) values[number] = value;
+        foreach ((int number, int value) in values.OrderBy(v => v.Key)) first.Add(PluginExpression.Event(0, number, value));
+        moved.Clear();
+        moved.UnionWith(values.Keys);
+        note = recipe.Events.TakeWhile(e => e.At < frame).Count();
+        Dictionary<int, int> held = [];
+        foreach ((_, bool on, int pitch, int velocity) in recipe.Events.Take(note))
+        {
+            if (on) held[pitch] = velocity;
+            else held.Remove(pitch);
+        }
+
+        foreach ((int pitch, int velocity) in held.OrderBy(h => h.Key)) first.Add(PluginRender.NoteEvent(0, true, pitch, velocity));
+    }
+
+    /// <inheritdoc/>
+    public float[] Play(float[]? input, float[]? key)
+    {
+        PluginRecipe plays = recipe ?? throw new InvalidOperationException("Begin comes first");
+        used = true;
+        int before = controller;
+        JsonArray events = PluginRender.EventsAt(plays, at, BlockFrames, ref note, ref controller, first);
+        first = [];
+        moved.UnionWith(plays.Controllers.Skip(before).Take(controller - before).Select(c => c.Number));
+        float[] made = Wait(token => blocks.ProcessAsync(BlockFrames, events, input, key, token));
+        at += BlockFrames;
+        // a value that is not a number would stay in every echo after it: the plugin is broken, as live
+        if (!Array.TrueForAll(made, float.IsFinite)) throw new AmpleException("AMP5270", $"{plugin.Name} stopped: it gave a value that is not a number");
+        if (gain == 1) return made;
+        float[] louder = new float[made.Length];
+        for (int i = 0; i < made.Length; i++) louder[i] = (float)(made[i] * gain);
+        return louder;
+    }
+
+    /// <inheritdoc/>
+    public void Dispose() => blocks.Dispose();
+
+    private static async Task<bool> Nothing(Task work)
+    {
+        await work.ConfigureAwait(false);
+        return true;
+    }
+
+    private T Wait<T>(Func<CancellationToken, Task<T>> ask)
+    {
+        using CancellationTokenSource limit = new();
+        try
+        {
+            return AskAsync().GetAwaiter().GetResult();
+        }
+        catch (OperationCanceledException late)
+        {
+            throw new AmpleException("AMP5270", FormattableString.Invariant($"{plugin.Name} gave no sound for {hang.TotalSeconds:0.#} seconds."), late);
+        }
+        catch (Exception gone) when (gone is IOException or ObjectDisposedException or InvalidOperationException)
+        {
+            throw new AmpleException("AMP5270", $"{plugin.Name} stopped: {gone.Message}", gone);
+        }
+
+        async Task<T> AskAsync()
+        {
+            Task<T> work = ask(limit.Token);
+            // a thread pool that AMPLE keeps busy makes an answer late, and that is not the plugin's fault: the same patience as live
+            if (!await PluginLiveSession.AnsweredAsync(work, hang).ConfigureAwait(false)) await limit.CancelAsync().ConfigureAwait(false);
+            return await work.ConfigureAwait(false);
+        }
+    }
+}

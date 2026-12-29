@@ -73,8 +73,8 @@ test('a selection is moved into a folder after a confirmation that lists the mov
   await pick(page, 'm1.wav');
   await pick(page, 'm2.wav', { modifiers: ['Control'] });
   await pick(page, 'm2.wav', { button: 'right' });
-  await expect(page.locator('#menu')).toContainText('2 items selected');
-  await page.locator('#menu div', { hasText: 'Move to...' }).first().click();
+  await expect(page.locator('#menu')).toContainText('Move 2 items to folder…');
+  await page.locator('#menu div', { hasText: 'Move 2 items to folder…' }).first().click();
   await page.locator('#dlg-extra input').fill('kit');
   await page.locator('#dlg-btns button', { hasText: 'Next' }).click();
   // the confirmation lists every move before anything happens

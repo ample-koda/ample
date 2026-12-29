@@ -258,7 +258,7 @@ internal abstract class ExtraEffect : IBlockRenderer
             end++;
         }
 
-        return double.TryParse(t[..end], NumberStyles.Float, CultureInfo.InvariantCulture, out double v) ? v : fallback;
+        return double.TryParse(t[..end], NumberStyles.Float, CultureInfo.InvariantCulture, out double v) && double.IsFinite(v) ? v : fallback;
     }
 
     protected static (short[] Left, short[] Right, int Rate, bool Stereo) Input(RenderRequest r)

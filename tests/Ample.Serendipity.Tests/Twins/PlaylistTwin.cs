@@ -26,7 +26,11 @@ public sealed class PlaylistTwin : TwinAdapter
         ["lines"] = TwinVectors.List(p.Lines, Line),
         ["tail"] = Names(p.Tail),
         ["terminals"] = Names(p.Terminals),
-        ["loose"] = TwinVectors.List(p.Loose, l => new JsonObject { ["block"] = l.Block, ["reason"] = l.Reason }),
+        ["loose"] = TwinVectors.List(
+            p.Loose,
+            l => l.Reader is { } by
+                ? new JsonObject { ["block"] = l.Block, ["reason"] = l.Reason, ["reader"] = by }
+                : new JsonObject { ["block"] = l.Block, ["reason"] = l.Reason }),
         ["groups"] = TwinVectors.List(p.Groups, g => new JsonObject { ["title"] = g.Title, ["custom"] = g.Custom, ["partial"] = g.Partial, ["lines"] = Names(g.Lines) }),
         ["links"] = TwinVectors.List(
             p.Links,

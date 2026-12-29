@@ -57,7 +57,7 @@ public partial class MainWindow
             settings.Tips.On = false;
             _ = settings.Save(StudioSettings.DefaultPath);
             CloseTip();
-            Status.Text = "Tips are off. Help > Show the tips again turns them back on.";
+            Status.Text = "Tips are off. Assistance > Show the tips again turns them back on.";
         };
         StackPanel buttons = new() { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Children = { gotIt, off } };
         Border box = new()
@@ -94,7 +94,7 @@ public partial class MainWindow
         tipPopup = null;
     }
 
-    // Help > Show the tips again
+    // Assistance > Show the tips again
     private void ResetTipsClick(object sender, RoutedEventArgs e)
     {
         GestureTips.Reset(settings.Tips);

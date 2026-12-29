@@ -68,7 +68,7 @@ test('renaming a folder updates the songs that point at it after a preview; the 
   await page.locator('.project-panel-tree [role=treeitem]', { hasText: 'samples' }).first().click();
   const folder = page.locator('.project-tile').filter({ hasText: 'kit' }).first();
   await folder.click({ button: 'right' });
-  await menuItem(page, 'Rename...').click();
+  await menuItem(page, 'Rename…').click();
   await dialogInput(page).fill('rusty');
   await dialogButton(page, 'Next').click();
   await expect(page.locator('#dlg-b')).toContainText('1 line(s) that point at it will be updated');
@@ -245,7 +245,11 @@ test('an uploaded MP3 also gets a WAV next to it, because blocks play WAV files'
   }, base64);
   expect(result.path).toBe('samples/tone.mp3');
   expect(result.converted).toBe('samples/tone.wav');
-  const head = await page.evaluate(async () => { const r = await fetch('/api/project/audio?path=samples/tone.wav'); const b = new Uint8Array(await r.arrayBuffer()); return { riff: String.fromCharCode(...b.slice(0, 4)), size: b.length }; });
+  const head = await page.evaluate(async () => {
+    const { readSound } = await import('/app/sound-source.js');
+    const b = new Uint8Array(await (await readSound('/api/project/audio?path=samples/tone.wav')).arrayBuffer());
+    return { riff: String.fromCharCode(...b.slice(0, 4)), size: b.length };
+  });
   expect(head.riff).toBe('RIFF');
   expect(head.size).toBeGreaterThan(50000);   // 0.5 s of 44.1 kHz stereo 16-bit
 });

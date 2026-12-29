@@ -54,6 +54,8 @@ export class ModuleDraft {
   owned = [];
   // What is kept.
   extras = [];
+  // How many parts each place has, once one was kept there: a part does not count the ones before it.
+  kept = new Map();
 
   // Makes it.
   constructor(profile) {
@@ -78,11 +80,8 @@ export class ModuleDraft {
 
   // Keeps a piece that we do not play, and says so.
   keep(r, id, place, at, data) {
-    let order = 0;
-    for (const e of this.extras) {
-      if (e.place === place) order++;
-    }
-
+    let order = this.kept.get(place) ?? this.extras.filter((e) => e.place === place).length;
+    this.kept.set(place, order + 1);
     this.extras.push(trackerExtra(id, place, order, data));
     r.issues.note('AMP7053', `The part ${id} (${data.length} bytes) is not known to AMPLE: it is kept as it is.`,
       trackerPlace(undefined, undefined, undefined, at, id));
@@ -93,7 +92,22 @@ export class ModuleDraft {
     while (this.channels.length < Math.min(count, ModelLimits.Channels)) this.channels.push(trackerChannel());
   }
 
-  // The finished module.
+  // Whether all patterns with all the channels stay within the limits: every pattern is made as wide as the song, so what counts is the
+  // number of channels at the end, not the one a pattern was read with. Reports it when they do not.
+  fits(r) {
+    let rows = 0;
+    for (const p of this.patterns) {
+      this.needChannels(p.channels);
+      rows += p.rows;
+    }
+
+    return r.within(this.patterns.length, 0, this.channels.length, 0, 0, rows * this.channels.length, 0);
+  }
+
+  // The finished module of a reader, or null with the reason in the issues when it is over the limits.
+  buildWithin(r) { return this.fits(r) ? this.build() : null; }
+
+  // The finished module. A reader of a file uses buildWithin, which looks at the limits first.
   build() {
     for (const p of this.patterns) this.needChannels(p.channels);
     for (let i = 0; i < this.patterns.length; i++) this.patterns[i] = ModuleDraft.widen(this.patterns[i], this.channels.length);

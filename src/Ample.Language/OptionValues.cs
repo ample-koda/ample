@@ -42,6 +42,9 @@ public sealed record OptionLimits(
     /// <summary>Gets a value indicating whether the number may also be the word auto (a template default of auto: physical voices, the flute's jet).</summary>
     public bool TakesAuto { get; init; }
 
+    /// <summary>Gets a value indicating whether the number may also be a start and an end (<c>2200Hz..190Hz</c>, <see cref="SectionOption.Range"/>).</summary>
+    public bool TakesRange { get; init; }
+
     /// <summary>Gets a value indicating whether the unit is only a label: the name of the parameter (<c>bank</c>), which the song does not write after the number.</summary>
     public bool UnitIsLabel { get; init; }
 
@@ -76,7 +79,11 @@ public sealed record OptionLimits(
     {
         ArgumentNullException.ThrowIfNull(option);
         string kind = option.Choices is { Count: > 0 } ? "choice" : option.Kind;
-        return new OptionLimits(kind, option.Min, option.Max, null, false, option.Unit, option.Choices is { Count: > 0 } c ? c : null) { Units = option.Units };
+        return new OptionLimits(kind, option.Min, option.Max, null, false, option.Unit, option.Choices is { Count: > 0 } c ? c : null)
+        {
+            Units = option.Units,
+            TakesRange = option.Range,
+        };
     }
 }
 
@@ -105,6 +112,14 @@ public static partial class OptionValues
         }
 
         if (limits.Kind != "number" || (limits.TakesAuto && t == "auto")) return new(OptionValueState.Valid, null, null);
+        if (limits.TakesRange && UnitValues.RangeParts(t) is var (start, end))
+        {
+            // no single number stands for a start and an end; a bad one of the two makes the value invalid
+            OptionLimits one = limits with { TakesRange = false };
+            OptionJudgement[] ends = [Judge(one, start), Judge(one, end)];
+            return ends.FirstOrDefault(e => e.State == OptionValueState.Invalid) ?? new(OptionValueState.Expression, null, null);
+        }
+
         string? own = limits.WrittenUnit;
         if (UnitValues.NotTaken(t, "number", own, limits.Units) is { } unit) return new(OptionValueState.Invalid, Lead(t), $"the unit {unit} is not taken");
         Match m = NumberAndUnit().Match(UnitValues.Normalize(t, own).Trim());

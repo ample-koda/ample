@@ -16,18 +16,22 @@ public sealed class PluginSharedKeys : ISharedKeys
     private const double BendRange = 2;   // the semitones of a full wheel in a plugin that is not told otherwise
 
     private static readonly ConcurrentDictionary<PluginSharedKeys, byte> Open = new();
+    private static bool shortDelay;
 
     private readonly Func<CancellationToken, PluginLiveSession> open;
     private readonly string root;
     private readonly string block;
     private readonly int rate;
-    private readonly PluginLead lead;
+    private readonly int device;
+    private PluginLead lead;
     private readonly int fixedLead;
     private readonly float[] ring = new float[RingFrames * 2];
     private readonly AutoResetEvent wake = new(false);
     private readonly CancellationTokenSource stop = new();
     private readonly PluginFeed? text;
+    private readonly bool forWindow;
     private PluginNotes? notes;
+    private volatile bool failed;
     private long produced;
     private long position;
     private int latency;
@@ -41,13 +45,27 @@ public sealed class PluginSharedKeys : ISharedKeys
     /// <param name="rate">The rate it runs at.</param>
     /// <param name="deviceBufferFrames">The frames of a buffer of the device; 0 for the long, fixed buffer of Safe mode.</param>
     /// <param name="text">What the text of the song says of the block, or null.</param>
-    internal PluginSharedKeys(string root, string block, Func<CancellationToken, PluginLiveSession> open, int rate, int deviceBufferFrames, PluginFeed? text = null)
+    /// <param name="forWindow">Whether it is there so that the window of the plugin can be played, not for keys.</param>
+    internal PluginSharedKeys(
+        string root, string block, Func<CancellationToken, PluginLiveSession> open, int rate, int deviceBufferFrames, PluginFeed? text = null, bool forWindow = false)
     {
+        this.forWindow = forWindow;
         (this.root, this.block, this.open, this.rate, this.text) = (root, block, open, rate, text);
-        lead = new PluginLead(PluginLead.BlockFor(Math.Max(1, deviceBufferFrames)), TimeProvider.System);
+        device = Math.Max(1, deviceBufferFrames);
+        lead = PluginLead.OfKeys(device, ShortDelay && deviceBufferFrames > 0, TimeProvider.System);
         fixedLead = deviceBufferFrames <= 0 ? 8192 : 0;
         Open[this] = 0;
         PluginAside.StartLong(Run, "keys of " + block, stop.Token);
+    }
+
+    /// <summary>
+    /// Gets or sets a value indicating whether a plugin on the keys runs less far ahead (a setting of the person): less delay and more risk of gaps. It counts at once, also
+    /// for the keys' own copy of a plugin. Safe mode of a project has its long buffer in both, and in the song the keys have the delay of the song.
+    /// </summary>
+    public static bool ShortDelay
+    {
+        get => Volatile.Read(ref shortDelay);
+        set => Volatile.Write(ref shortDelay, value);
     }
 
     /// <summary>Raised with the project and the block when a key sounds in the song. On any thread.</summary>
@@ -60,9 +78,18 @@ public sealed class PluginSharedKeys : ISharedKeys
     public bool InSong => Volatile.Read(ref notes)?.InSong == true;
 
     /// <inheritdoc/>
-    public bool Sounds => Volatile.Read(ref notes)?.KeysNeed == true;
+    public bool IsReady => Volatile.Read(ref notes) is not null;
 
-    private int Lead => fixedLead > 0 ? fixedLead : lead.LeadFrames;
+    /// <inheritdoc/>
+    public bool HasFailed => failed;
+
+    /// <inheritdoc/>
+    public bool Sounds => Volatile.Read(ref notes) is { } mine && (mine.KeysNeed || mine.Window);
+
+    /// <summary>Gets how often the output found nothing while a key sounded.</summary>
+    internal int Underruns => Volatile.Read(ref underruns);
+
+    private int Lead => fixedLead > 0 ? fixedLead : Volatile.Read(ref lead).LeadFrames;
 
     /// <summary>The keys on the plugin of a block.</summary>
     /// <param name="block">The block, with the name it has in the song.</param>
@@ -76,7 +103,7 @@ public sealed class PluginSharedKeys : ISharedKeys
     {
         ArgumentNullException.ThrowIfNull(block);
         if (Environment.GetEnvironmentVariable("AMPLE_PLUGIN_LIVE") == "0") return null;
-        if (PluginCatalog.Find(block, songVersion) is not { Kind: "instrument" } plugin) return null;
+        if (PluginCatalog.Find(block, songVersion, projectRoot) is not { Kind: "instrument" } plugin) return null;
         PluginFeed text = new(PluginFollow.ValuesOf(plugin, block, []), StandardHost.Value(block, "state"), TimeSpan.Zero, _ => { });
         return new PluginSharedKeys(
             projectRoot, block.Name, token => PluginLiveInstrument.SessionOf(plugin, block, projectRoot, rate, tempo, seed, token), rate,
@@ -90,7 +117,7 @@ public sealed class PluginSharedKeys : ISharedKeys
     public static void Written(string projectRoot, BlockNode block, int songVersion)
     {
         ArgumentNullException.ThrowIfNull(block);
-        if (PluginCatalog.Find(block, songVersion) is { } plugin) Written(projectRoot, block, plugin);
+        if (PluginCatalog.Find(block, songVersion, projectRoot) is { } plugin) Written(projectRoot, block, plugin);
     }
 
     /// <inheritdoc/>
@@ -137,8 +164,9 @@ public sealed class PluginSharedKeys : ISharedKeys
         Open.TryRemove(this, out _);
         if (Volatile.Read(ref notes) is { } mine)
         {
-            mine.Play(new KeyStep(KeyAct.Rest, 0, 0, 0, mine.Clock()));   // the session goes on: whoever asks for its next block lets the keys go
+            if (!forWindow) mine.Play(new KeyStep(KeyAct.Rest, 0, 0, 0, mine.Clock()));   // the session goes on: whoever asks for its next block lets the keys go
             mine.Joined -= OnJoined;
+            mine.Leaves(this);
         }
 
         stop.Cancel();
@@ -195,17 +223,20 @@ public sealed class PluginSharedKeys : ISharedKeys
             {
                 PluginLiveSession session = open(token);
                 session.Notes.Rate = rate;
-                session.Notes.Wanted = true;
+                if (!forWindow) session.Notes.Wanted = true;
                 Volatile.Write(ref latency, session.Latency);
                 session.Notes.Joined += OnJoined;
                 Volatile.Write(ref notes, session.Notes);
+                failed = false;
                 while (!token.IsCancellationRequested && session.State is not (PluginSessionState.Failed or PluginSessionState.Disposed)) Step(session, ref taken, ref heard, token);
                 session.Notes.Joined -= OnJoined;
+                session.Notes.Leaves(this);
                 closed = session.State == PluginSessionState.Disposed;
+                failed = !closed;
             }
             catch (Exception ex) when (ex is AmpleException or IOException or ObjectDisposedException or InvalidOperationException or OperationCanceledException)
             {
-                // the plugin stopped or did not start; the session says so in the Build Log
+                failed = true;   // it stopped or did not start; the session says so in the Build Log
             }
 
             Volatile.Write(ref notes, null);
@@ -219,6 +250,8 @@ public sealed class PluginSharedKeys : ISharedKeys
     private void Step(PluginLiveSession session, ref long taken, ref int heard, CancellationToken token)
     {
         if (text is not null) TakeText(session, ref taken, token);
+        if (lead.IsShort != ShortDelay && fixedLead == 0) Volatile.Write(ref lead, PluginLead.OfKeys(device, ShortDelay, TimeProvider.System));
+        session.Notes.Short = lead.IsShort;
         int late = Volatile.Read(ref underruns);
         if (late != heard)
         {
@@ -236,7 +269,7 @@ public sealed class PluginSharedKeys : ISharedKeys
         }
 
         int frames = lead.BlockFrames;
-        float[]? audio = session.KeysBlockAsync(frames, token).GetAwaiter().GetResult();
+        float[]? audio = session.Notes.Speaks(this, forWindow) ? session.KeysBlockAsync(frames, token).GetAwaiter().GetResult() : null;
         for (int i = 0; i < frames; i++)
         {
             int to = (int)((made + i) % RingFrames) * 2;

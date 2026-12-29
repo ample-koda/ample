@@ -36,6 +36,8 @@ public sealed class ProjectSettingsWindow : Window
     private readonly ComboBox look = new() { Width = 200, ItemsSource = ProjectLooks.All };
     private readonly ComboBox workflow = new() { Width = 200, ItemsSource = new[] { "No preference", "AMPLE", "Nectar" }, SelectedIndex = 0 };
     private readonly ComboBox pluginKeys = new() { Width = 200 };
+    private readonly ComboBox manyLines = new() { Width = 200 };
+    private readonly TextBox manyFrom = new() { Width = 200, Text = ProjectManyLines.DefaultFrom.ToString(System.Globalization.CultureInfo.InvariantCulture) };
     private readonly CheckBox safePlugins = new() { Content = "Safe mode for live plugins", VerticalAlignment = VerticalAlignment.Center };
     private readonly StackPanel sourceControl = new() { Margin = new Thickness(0, 0, 0, SectionGap) };
     private readonly Fold advanced = new("Advanced");
@@ -96,6 +98,13 @@ public sealed class ProjectSettingsWindow : Window
         bar.SetResourceReference(Border.BackgroundProperty, "Chrome");
         Grid.SetRow(bar, 1);
         settingsScroll.Content = root;
+        // one width from the start on, with room for the bar that comes when Advanced opens
+        Loaded += (_, _) =>
+        {
+            double wide = ActualWidth + (settingsScroll.ComputedVerticalScrollBarVisibility == Visibility.Visible ? 0 : SystemParameters.VerticalScrollBarWidth);
+            SizeToContent = SizeToContent.Height;
+            Width = wide;
+        };
         page.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
         page.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         page.Children.Add(settingsScroll);
@@ -133,6 +142,10 @@ public sealed class ProjectSettingsWindow : Window
         StackPanel part = Section(root, "Workflow and look");
         AddRow(part, ProjectSettingsText.Workflow, workflow, null, "The layout, the keys and the mouse while this project is open. Your songs stay the same.", ProjectSettingsField.Workflow);
         AddRow(part, ProjectSettingsText.Look, look, null, null, ProjectSettingsField.Look);
+        foreach ((string value, string label, string tip) in ManyLines.Choices) manyLines.Items.Add(new ComboBoxItem { Content = label, Tag = value, ToolTip = tip });
+        manyLines.SelectedIndex = 0;   // what a project without the setting has
+        AddRow(part, ProjectSettingsText.ManyLines, manyLines, null, "How the Playlist and the mixer show a song with many lines. The sound stays the same.", null);
+        AddRow(part, ProjectSettingsText.ManyLinesFrom, manyFrom, "lines", null, ProjectSettingsField.ManyLinesFrom);
     }
 
     // the project's defaults of live play: a choice or a number per setting, with what it does under it and on hover
@@ -213,6 +226,36 @@ public sealed class ProjectSettingsWindow : Window
         safePlugins.Margin = new Thickness(0, 8, 0, 0);
         part.Children.Add(safePlugins);
         part.Children.Add(Note(PluginSafeModeText.Note));
+        part.Children.Add(new TextBlock { Text = "Plugin rules of this project", Margin = new Thickness(0, 12, 0, 4), FontWeight = FontWeights.SemiBold });
+        StackPanel rules = new();
+        System.Windows.Automation.AutomationProperties.SetAutomationId(rules, "PluginRulesList");
+        part.Children.Add(rules);
+        ShowPluginRules(rules);
+    }
+
+    // the project list of plugin rules (built-in rules are not listed); a row is removed at once
+    private void ShowPluginRules(StackPanel rules)
+    {
+        rules.Children.Clear();
+        IReadOnlyList<Ample.Plugins.Standard.PluginRuleEntry> list = Ample.Plugins.Standard.PluginRules.ReadProject(session.ProjectRoot);
+        if (list.Count == 0) rules.Children.Add(new TextBlock { Text = "No rules", Opacity = 0.7 });
+        foreach (Ample.Plugins.Standard.PluginRuleEntry entry in list)
+        {
+            string pattern = entry.Match[0];
+            DockPanel row = new() { Margin = new Thickness(0, 2, 0, 2) };
+            Button remove = new() { Content = "Remove", Padding = new Thickness(8, 2, 8, 2), Margin = new Thickness(8, 0, 0, 0) };
+            System.Windows.Automation.AutomationProperties.SetName(remove, "Remove " + pattern);
+            remove.Click += (_, _) =>
+            {
+                Ample.Plugins.Standard.PluginRules.RemoveProject(session.ProjectRoot, pattern);
+                ShowPluginRules(rules);
+            };
+            DockPanel.SetDock(remove, Dock.Right);
+            row.Children.Add(remove);
+            string said = string.Join(", ", new[] { entry.Check is { } c ? "check " + c : null, entry.Notice is { } n ? "notice " + n : null }.Where(x => x is not null));
+            row.Children.Add(new TextBlock { Text = (entry.Name ?? pattern) + ": " + said, VerticalAlignment = VerticalAlignment.Center, TextWrapping = TextWrapping.Wrap });
+            rules.Children.Add(row);
+        }
     }
 
     // the tools of the person's own Codex in this project: a system-user setting, so it is kept on this computer and a downloaded project cannot switch it on
@@ -342,6 +385,8 @@ public sealed class ProjectSettingsWindow : Window
         workflow.SelectedIndex = form.Workflow switch { Serendipity.Workflow.Ample => 1, Serendipity.Workflow.Nectar => 2, _ => 0 };
         safePlugins.IsChecked = form.SafePluginMode ?? false;
         pluginKeys.SelectedIndex = ProjectPluginKeys.Known(form.PluginKeys) == ProjectPluginKeys.Own ? 1 : 0;
+        manyLines.SelectedIndex = Math.Max(0, ManyLines.Choices.ToList().FindIndex(c => c.Value == form.ManyLines));
+        manyFrom.Text = form.ManyLinesFrom ?? string.Empty;
         foreach ((string name, Action<string> show) in pulseShow) show(settings.Pulse.GetValueOrDefault(name, string.Empty));
         advanced.Refresh();
     }
@@ -373,15 +418,18 @@ public sealed class ProjectSettingsWindow : Window
             Workflow = workflow.SelectedIndex switch { 1 => Serendipity.Workflow.Ample, 2 => Serendipity.Workflow.Nectar, _ => string.Empty },
             SafePluginMode = safePlugins.IsChecked == true,
             PluginKeys = pluginKeys.SelectedIndex == 1 ? ProjectPluginKeys.Own : ProjectPluginKeys.Shared,
+            ManyLines = ManyLines.Choices[Math.Max(0, manyLines.SelectedIndex)].Value,
+            ManyLinesFrom = manyFrom.Text,
         });
         if (next is null) { Refuse(error ?? "That cannot be saved.", field); return; }
         SourceControlPreferences? wanted = sourcePreferences?.Read();
         if (wanted is not null && SourceControlWizardModel.PreferencesProblem(session.ProjectRoot, wanted) is { } wrong) { problem.Text = wrong; return; }
         try
         {
-            ProjectDefaults.KeepOwnTools(AmpleHome.DefaultPath(), session.ProjectRoot, ownTools.SelectedIndex);
             await session.SaveProjectSettingsAsync(next, current);
+            ProjectDefaults.KeepOwnTools(AmpleHome.DefaultPath(), session.ProjectRoot, ownTools.SelectedIndex);   // after the project: a save that fails gives no right
             MidiLive.PluginKeysChoice.Told(session.ProjectRoot, next.PluginKeys);
+            ManyLines.Use(next.ManyLines, next.ManyLinesFrom);
             SampleChoice chosen = (SampleChoice)Math.Max(0, samples.SelectedIndex);
             SampleCheckStore.Remember(session.ProjectRoot, chosen);
             session.Fingerprints.Mode = SampleCheckStore.Mode(chosen);

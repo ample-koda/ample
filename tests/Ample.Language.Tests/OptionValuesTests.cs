@@ -215,4 +215,16 @@ public sealed class OptionValuesTests
         bool outside = Parser.Parse(song, Corpus.Spec).Diagnostics.Any(d => d.Line == ParameterLine && d.Code == "AMP2021");
         Assert.Equal(refused, outside);
     }
+
+    // a start and an end (the cutoff of a drum voice, #3294) is a value no single control stands for: not faded as invalid, and not judged as one number
+    [Theory]
+    [InlineData("2200Hz..190Hz", OptionValueState.Expression)]
+    [InlineData("2200Hz..", OptionValueState.Invalid)]
+    [InlineData("2200Hz..190ms", OptionValueState.Invalid)]
+    [InlineData("2200 Hz", OptionValueState.Valid)]
+    public void A_range_is_judged_where_the_option_takes_one(string text, OptionValueState state)
+    {
+        SectionOption cutoff = Corpus.Spec.Templates["drum-voice"].Sections.First(s => s.Kind == "voice").Options!.First(o => o.Name == "cutoff");
+        Assert.Equal(state, OptionValues.Judge(OptionLimits.Of(cutoff), text).State);
+    }
 }

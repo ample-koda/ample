@@ -21,6 +21,10 @@ internal static class TrackerFixtures
         Files.List("files").Concat(Files.List("refused")).First(f => f.Str("name") == name);
 
     /// <summary>The bytes of a file.</summary>
+    /// <summary>What a reader works with, over these bytes as the whole file.</summary>
+    internal static Ample.Tracker.Formats.ReadContext Context(byte[] file, CancellationToken token = default) => new(
+        new Ample.Tracker.Formats.Bytes(file, file.Length), new TrackerSniff(TrackerFormat.It, "", "it", "", true, ""), TrackerLimits.Default, token, null);
+
     public static byte[] Bytes(string name) => Unpack(File(name).Str("bytes"));
 
     /// <summary>Bytes that a corpus file holds as base64 of zlib data.</summary>

@@ -462,7 +462,7 @@ export const ENGINE_ONLY_PARAMS = {
 const FM_SONG = (body) => 'composition "vec" { ample 1  tempo 120  master-seed 17 }' + String.fromCharCode(10) + String.fromCharCode(10)
   + 'midi-clip m at 1 for 1 {' + String.fromCharCode(10) + '  melody C4:1 E4:1 G4:1' + String.fromCharCode(10) + '  bars 1' + String.fromCharCode(10) + '}' + String.fromCharCode(10)
   + String.fromCharCode(10) + 'synth fx {' + String.fromCharCode(10) + '  from m.notes -> notes' + String.fromCharCode(10) + body + '}' + String.fromCharCode(10) + String.fromCharCode(10)
-  + 'master master {' + String.fromCharCode(10) + '  from fx.audio -> audio' + String.fromCharCode(10) + '}' + String.fromCharCode(10);
+  + 'master master {' + String.fromCharCode(10) + '  tail off' + String.fromCharCode(10) + '  from fx.audio -> audio' + String.fromCharCode(10) + '}' + String.fromCharCode(10);
 const NECTAR_SONG = (body, tempo = 120) => FM_SONG(body).replace('tempo 120', 'tempo ' + tempo);
 const OP6 = [1, 2, 3, 4, 5, 6].map((n) => '  op ' + n + ' { ratio ' + n + '  feedback 1  decay 300 ms  sustain 30 % }' + String.fromCharCode(10)).join('');
 /** Whole songs with the synth 2.0 block 'fx' (an FM instrument): the vector is the engine's render of the block, the twin renders the same song text. */
@@ -569,7 +569,7 @@ const SOURCE_FILES = {
   'recordings/rain.wav': 'docs-site/example-assets/files/rain-room.wav',
 };
 const SOURCE_SONG = (type, body) => 'composition "vec" { ample 1  tempo 120  master-seed 17 }' + NL + NL + type + ' fx at 1 for 1 {' + NL + body + '}' + NL
-  + NL + 'master master {' + NL + '  from fx.audio -> audio' + NL + '}' + NL;
+  + NL + 'master master {' + NL + '  tail off' + NL + '  from fx.audio -> audio' + NL + '}' + NL;
 const sourceCase = (type, lines) => ({ song: SOURCE_SONG(type, lines.map((l) => '  ' + l + NL).join('')), copyFiles: SOURCE_FILES });
 Object.assign(CONFORMANCE_SONGS, {
   click: sourceCase('click', []),
@@ -589,7 +589,7 @@ export const SAMPLER_SAMPLE = { 'recordings/guitar-c4.wav': 'docs-site/example-a
 const SAMPLER_SONG = (body) => 'composition "vec" { ample 1  tempo 120  master-seed 17 }' + NL + NL
   + 'midi-clip m at 1 for 1 {' + NL + '  melody C4:1 E4:1 G4:1' + NL + '  bars 1' + NL + '}' + NL
   + NL + 'sampler fx {' + NL + '  from m.notes -> notes' + NL + '  file recordings/guitar-c4.wav' + NL + '  root 60' + NL + '  mode hold' + NL + body + '}' + NL + NL
-  + 'master master {' + NL + '  from fx.audio -> audio' + NL + '}' + NL;
+  + 'master master {' + NL + '  tail off' + NL + '  from fx.audio -> audio' + NL + '}' + NL;
 const SFZ_FILES = Object.fromEntries(['guitar', 'extra', 'groups', 'random', 'voices', 'controllers'].map((n) => [`recordings/${n}.sfz`, `tools/dsp-fixtures/${n}.sfz`]));
 const SAMPLER = (body, copyFiles = SAMPLER_SAMPLE, masterSeed = 17) => ({ song: SAMPLER_SONG(body).replace('master-seed 17', `master-seed ${masterSeed}`), copyFiles });
 // two seconds of drum hits (tools/dsp-fixtures/hits.wav) for the transient slices
@@ -686,11 +686,11 @@ Object.assign(CONFORMANCE_SONGS, {
 // curves step 4d: the gain of piano, sampler and sequencer as a number, as a flat curve (the same samples) and as a moving curve
 const PIANO_SONG = (body) => 'composition "vec" { ample 1  tempo 120  master-seed 17 }' + NL + NL
   + 'midi-clip m at 1 for 1 {' + NL + '  melody C4:1 E4:1 G4:1 C5:1' + NL + '  bars 1' + NL + '}' + NL
-  + NL + 'piano fx {' + NL + '  from m.notes -> notes' + NL + body + '}' + NL + NL + 'master master {' + NL + '  from fx.audio -> audio' + NL + '}' + NL;
+  + NL + 'piano fx {' + NL + '  from m.notes -> notes' + NL + body + '}' + NL + NL + 'master master {' + NL + '  tail off' + NL + '  from fx.audio -> audio' + NL + '}' + NL;
 const SAMPLER_AMP = '  amp { pan 0 % }' + NL;
 const SEQUENCER_SONG = (body) => 'composition "vec" { ample 1  tempo 120  master-seed 17 }' + NL + NL + 'sequencer fx at 1 for 1 {' + NL + body
   + ['  sequence {', '    sequencer 1', '    channel lead notes wave=triangle vol=0', '    pattern a bars=1', '      lead 1:0:1:60:100 1:1:1:64:100 1:2:1:67:100 1:3:1:72:100',
-    '    playlist', '      clip a track=1 at=1 for=1', '  }'].join(NL) + NL + '}' + NL + NL + 'master master {' + NL + '  from fx.audio -> audio' + NL + '}' + NL;
+    '    playlist', '      clip a track=1 at=1 for=1', '  }'].join(NL) + NL + '}' + NL + NL + 'master master {' + NL + '  tail off' + NL + '  from fx.audio -> audio' + NL + '}' + NL;
 Object.assign(CONFORMANCE_SONGS, {
   'piano~gain': { song: PIANO_SONG('  gain -5' + NL) }, 'piano~gain-flat': { song: PIANO_SONG('  gain auto(1:-5, 2:-5)' + NL) },
   'piano~gain-curve': { song: PIANO_SONG('  gain auto(1:-24, 1.5:6)' + NL) },
@@ -703,25 +703,26 @@ Object.assign(CONFORMANCE_SONGS, {
 // the bass block (set analog-808, pattern bass-A): the default, and a gain
 const BASS_SONG = (body) => 'composition "vec" { ample 1  tempo 120  master-seed 17 }' + NL + NL
   + 'midi-clip m at 1 for 1 {' + NL + '  melody C3:2 G2:2' + NL + '  bars 1' + NL + '}' + NL
-  + NL + 'bass fx {' + NL + '  from m.notes -> notes' + NL + body + '}' + NL + NL + 'master master {' + NL + '  from fx.audio -> audio' + NL + '}' + NL;
+  + NL + 'bass fx {' + NL + '  from m.notes -> notes' + NL + body + '}' + NL + NL + 'master master {' + NL + '  tail off' + NL + '  from fx.audio -> audio' + NL + '}' + NL;
 Object.assign(CONFORMANCE_SONGS, { bass: { song: BASS_SONG('') }, 'bass~gain': { song: BASS_SONG('  gain -6 dB' + NL) } });
 // the guitar block: a C major chord strummed from the CC0 guitar notes (docs-site/example-assets/files/guitar, copied as the set recordings/guitar);
 // the default (open voicing, stagger 22 ms) and power chords with another strum, a shorter stagger and a gain
 const GUITAR_FILES = Object.fromEntries(['e2', 'gb2', 'a2', 'c3', 'eb3', 'gb3', 'a3', 'c4', 'a4'].map((n) => [`recordings/guitar/${n}.wav`, `docs-site/example-assets/files/guitar/${n}.wav`]));
 const GUITAR_SONG = (body) => 'composition "vec" { ample 1  tempo 120  master-seed 17 }' + NL + NL
   + 'midi-clip m at 1 for 1 {' + NL + '  notes "1:0:4:48:96 1:0:4:52:96 1:0:4:55:96"' + NL + '  bars 1' + NL + '}' + NL
-  + NL + 'guitar fx {' + NL + '  set recordings/guitar' + NL + '  from m.notes -> notes' + NL + body + '}' + NL + NL + 'master master {' + NL + '  from fx.audio -> audio' + NL + '}' + NL;
+  + NL + 'guitar fx {' + NL + '  set recordings/guitar' + NL + '  from m.notes -> notes' + NL + body + '}' + NL
+  + NL + 'master master {' + NL + '  tail off' + NL + '  from fx.audio -> audio' + NL + '}' + NL;
 // the vocoder: two recordings at 44.1 kHz (the drum hits of tools/dsp-fixtures speak through the synth minuet of docs-site/example-assets), the defaults and fewer bands with a shift
 const VOCODER_FILES = { 'recordings/voice.wav': 'tools/dsp-fixtures/hits.wav', 'recordings/sound.wav': 'docs-site/example-assets/files/minuet-synth.wav' };
 const VOCODER_SONG = (body) => 'composition "vec" { ample 1  tempo 120  master-seed 17 }' + NL + NL
   + 'import-audio voice at 1 for 1 {' + NL + '  file recordings/voice.wav' + NL + '}' + NL + NL + 'import-audio sound at 1 for 1 {' + NL + '  file recordings/sound.wav' + NL + '}' + NL
   + NL + 'vocoder fx {' + NL + '  from voice.audio -> modulator' + NL + '  from sound.audio -> carrier' + NL + body + '}' + NL
-  + NL + 'master master {' + NL + '  from fx.audio -> audio' + NL + '}' + NL;
+  + NL + 'master master {' + NL + '  tail off' + NL + '  from fx.audio -> audio' + NL + '}' + NL;
 // the talkbox: the same two recordings, the sound that speaks on audio and the voice on modulator; the defaults, and every option away from its default
 const TALKBOX_SONG = (body) => 'composition "vec" { ample ' + CURRENT_AMPLE + '  takes 16  tempo 120  master-seed 17 }' + NL + NL
   + 'import-audio voice at 1 for 1 {' + NL + '  file recordings/voice.wav' + NL + '}' + NL + NL + 'import-audio sound at 1 for 1 {' + NL + '  file recordings/sound.wav' + NL + '}' + NL
   + NL + 'talkbox fx {' + NL + '  from sound.audio -> audio' + NL + '  from voice.audio -> modulator' + NL + body + '}' + NL
-  + NL + 'master master {' + NL + '  from fx.audio -> audio' + NL + '}' + NL;
+  + NL + 'master master {' + NL + '  tail off' + NL + '  from fx.audio -> audio' + NL + '}' + NL;
 Object.assign(CONFORMANCE_SONGS, {
   talkbox: { song: TALKBOX_SONG(''), copyFiles: VOCODER_FILES },
   'talkbox~options': { song: TALKBOX_SONG('  wet 150 %' + NL + '  dry 20 %' + NL + '  quality 60 %' + NL + '  gain 6 dB' + NL), copyFiles: VOCODER_FILES },
@@ -740,7 +741,7 @@ Object.assign(CONFORMANCE_PARAMS, CONFORMANCE_SONGS);
 // song path: the notes of a clip, the options as text, curves, the user data files, the seed and the gain
 const MACRO_SONG = (body, melody = 'C4:1 E4:1 G4:1 C5:1') => 'composition "vec" { ample 1  tempo 120  master-seed 17 }' + NL + NL
   + 'midi-clip m at 1 for 1 {' + NL + '  melody ' + melody + NL + '  bars 1' + NL + '}' + NL
-  + NL + 'macro fx {' + NL + '  from m.notes -> notes' + NL + body + '}' + NL + NL + 'master master {' + NL + '  from fx.audio -> audio' + NL + '}' + NL;
+  + NL + 'macro fx {' + NL + '  from m.notes -> notes' + NL + body + '}' + NL + NL + 'master master {' + NL + '  tail off' + NL + '  from fx.audio -> audio' + NL + '}' + NL;
 const MACRO_DATA = { 'data/terrain.bin': 'tools/dsp-fixtures/macro-terrain.bin', 'data/waves.bin': 'tools/dsp-fixtures/macro-wavetable.bin',
   'data/bank.syx': 'tools/dsp-fixtures/macro-bank.syx' };
 Object.assign(CONFORMANCE_SONGS, {
@@ -761,7 +762,7 @@ Object.assign(CONFORMANCE_PARAMS, CONFORMANCE_SONGS);
 // of the pilot, group 1 and group 2 with its own options written, a pressure curve with a gain, and the block off
 const PHYSICAL_SONG = (body, melody = 'C4:1 E4:1 G4:1 C5:1') => 'composition "vec" { ample ' + CURRENT_AMPLE + '  takes 16  tempo 120  master-seed 17 }' + NL + NL
   + 'midi-clip m at 1 for 1 {' + NL + '  melody ' + melody + NL + '  bars 1' + NL + '}' + NL
-  + NL + 'physical fx {' + NL + '  from m.notes -> notes' + NL + body + '}' + NL + NL + 'master master {' + NL + '  from fx.audio -> audio' + NL + '}' + NL;
+  + NL + 'physical fx {' + NL + '  from m.notes -> notes' + NL + body + '}' + NL + NL + 'master master {' + NL + '  tail off' + NL + '  from fx.audio -> audio' + NL + '}' + NL;
 const physicalCase = (model, options = '', melody = undefined) => ({ song: PHYSICAL_SONG('  model ' + model + NL
   + options.split(';').filter(Boolean).map((o) => '  ' + o.trim() + NL).join(''), melody) });
 Object.assign(CONFORMANCE_SONGS, {
@@ -802,7 +803,7 @@ Object.assign(CONFORMANCE_SONGS, {
 // the audio inputs); these songs add the song path: the notes of a clip, the options as text, the seed and the gain
 const MODAL_SONG = (body, melody = 'C4:1 E4:1 G4:1 C5:1') => 'composition "vec" { ample 1  tempo 120  master-seed 17 }' + NL + NL
   + 'midi-clip m at 1 for 1 {' + NL + '  melody ' + melody + NL + '  bars 1' + NL + '}' + NL
-  + NL + 'modal fx {' + NL + '  from m.notes -> notes' + NL + body + '}' + NL + NL + 'master master {' + NL + '  from fx.audio -> audio' + NL + '}' + NL;
+  + NL + 'modal fx {' + NL + '  from m.notes -> notes' + NL + body + '}' + NL + NL + 'master master {' + NL + '  tail off' + NL + '  from fx.audio -> audio' + NL + '}' + NL;
 Object.assign(CONFORMANCE_SONGS, {
   modal: { song: MODAL_SONG('') },
   'modal~bow-strings': { song: MODAL_SONG('  model strings' + NL + '  bow 70 %' + NL + '  bow-speak 30 %' + NL + '  geometry 40 %' + NL + '  voices 3' + NL
@@ -820,7 +821,7 @@ Object.assign(CONFORMANCE_SONGS, {
 // spec-tests/mda/epiano-reference.json); these songs add the song path: the notes of a clip, the options as text and the gain
 const EPIANO_SONG = (body, melody = 'C4:1 E4:1 G4:1 C5:1') => 'composition "vec" { ample 1  tempo 120  master-seed 17 }' + NL + NL
   + 'midi-clip m at 1 for 1 {' + NL + '  melody ' + melody + NL + '  bars 1' + NL + '}' + NL
-  + NL + 'mda-epiano fx {' + NL + '  from m.notes -> notes' + NL + body + '}' + NL + NL + 'master master {' + NL + '  from fx.audio -> audio' + NL + '}' + NL;
+  + NL + 'mda-epiano fx {' + NL + '  from m.notes -> notes' + NL + body + '}' + NL + NL + 'master master {' + NL + '  tail off' + NL + '  from fx.audio -> audio' + NL + '}' + NL;
 Object.assign(CONFORMANCE_SONGS, {
   'mda-epiano': { song: EPIANO_SONG('') },
   'mda-epiano~tremolo': { song: EPIANO_SONG('  preset tremolo' + NL + '  gain -6 dB' + NL + '  lfo-rate 80 %' + NL) },

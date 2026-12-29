@@ -157,6 +157,7 @@ public sealed partial class ParseOptionsFactoryTests : IDisposable
         LiveProjectSettings live = new(folder, () => null);
         string two = File.ReadAllText(ProjectFilePath), five = two.Replace("\"oscillators\": \"2\"", "\"oscillators\": \"5\"", StringComparison.Ordinal);
         Assert.NotEqual(two, five);
+        Assert.Equal("2", live.Read()!.Limits["oscillators"]);   // read once before: a file that is half written at every look has no settings to keep
         using Barrier start = new(5);
         Task writer = Task.Factory.StartNew(() =>
         {
@@ -216,6 +217,7 @@ public sealed partial class ParseOptionsFactoryTests : IDisposable
 
         Assert.Equal(0, all["editor"].SetShift!("no/such/set", AmpleVersions.Current));
         Assert.NotNull(all["editor"].SequenceBends);   // the migration reads the file of a sequencer (TiedBends)
+        Assert.NotNull(all["editor"].SfzOffsets);   // and the SFZ files (SfzKeys)
         BlockNode hook = Parser.Parse(text, spec, all["notes"]).Blocks.Single(b => b.Name == "hook");
         Assert.Equal(60, Assert.Single(all["notes"].MidiSource!(hook)!.Events).Pitch);
         Assert.Contains(":72:", NoteBake.Detach(text, spec, "a", all["notes"]).Text, StringComparison.Ordinal);
@@ -418,8 +420,7 @@ public sealed partial class ParseOptionsFactoryTests : IDisposable
         ["src/Ample.Engine/Modules/ComponentCatalog.cs"] = (3, "lists the components of a file"),
         ["src/Ample.Engine/Modules/LatencyCompensation.cs"] = (1, "finds the block an edit writes to"),
         ["src/Ample.Engine/Tracker/TrackerSoundOfSong.cs"] = (1, "finds the blocks an edit of its own copy of the song writes to"),
-        ["src/Ample.Language/AmpleMigration.Statements.cs"] = (2, "compares two readings of one text"),
-        ["src/Ample.Language/AmpleMigration.cs"] = (10, "compares two readings of one text and shows the lines a choice changes"),
+        ["src/Ample.Language/AmpleMigration.cs"] = (2, "the options of a host, or what a plan is given of them, for the parses of a migration (ForMigration)"),
         ["src/Ample.Language/ComponentEdits.cs"] = (1, "finds the component an edit writes to"),
         ["src/Ample.Language/ComponentEmbedding.cs"] = (6, "finds the component an edit writes to"),
         ["src/Ample.Language/ComponentExpander.cs"] = (2, "finds the instances; the expanded text is read again with the options of the caller"),
@@ -433,6 +434,8 @@ public sealed partial class ParseOptionsFactoryTests : IDisposable
         ["src/Ample.Language/SongEdits/BlockPasteOutside.cs"] = (1, "finds the blocks of a text from the clipboard; the song with the paste is read with the options of the caller"),
         ["src/Ample.Lsp/LspServer.cs"] = (1, "a language server without a project (every host with one passes the factory)"),
         ["src/Ample.Plugins/Package/TxExport.cs"] = (2, "lists the files a package takes"),
+        ["src/Ample.Plugins/Package/TxFiles.cs"] = (1, "lists the files a package takes"),
+        ["src/Ample.Plugins/Package/TxImport.cs"] = (1, "compares the errors of a song before and after a change of its file names"),
         ["src/Ample.Plugins/Package/TxTrackers.cs"] = (1, "lists the files a package takes"),
         ["src/Ample.Serendipity/AssistantTools.Song.cs"] = (1, "finds the block an edit writes to"),
         ["src/Ample.Serendipity/Bench.cs"] = (1, "measures the reader alone"),
@@ -462,6 +465,7 @@ public sealed partial class ParseOptionsFactoryTests : IDisposable
         ["src/Ample.Cli/ModuleCommands.cs"] = (1, "lists and expands modules, the text is not read"),
         ["src/Ample.Engine/Credits/CreditsService.cs"] = (1, "lists what a song uses"),
         ["src/Ample.Engine/Engine/ImportAmplet.cs"] = (1, "expands the modules of a song for its text; the song is read with ForImportedSong"),
+        ["src/Ample.Plugins/Package/TxFiles.cs"] = (1, "lists the files of the songs a song imports, the text is not read"),
         ["src/Ample.Server/Lite/LiteBuilder.cs"] = (1, "a song in the browser is in no project on this machine"),
     };
 

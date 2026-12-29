@@ -11,13 +11,16 @@
     }
   ],
   "cases": [
-    {"fn":"tints","name":"all","in":{},"out":{"red":"#e5484d","orange":"#f08a24","yellow":"#e2c744","green":"#46c28e","teal":"#2bb5b0","blue":"#4c9bff","purple":"#a07cf0","pink":"#ec6ab2"}},
+    {"fn":"tints","name":"all","in":{},"out":{"red":"#e5484d","orange":"#f08a24","yellow":"#e2c744","green":"#46c28e","teal":"#2bb5b0","blue":"#4c9bff","purple":"#a07cf0","pink":"#ec6ab2","lightcoral":"#f08080","sandybrown":"#f4a460","khaki":"#f0e68c","lightgreen":"#90ee90","paleturquoise":"#afeeee","lightskyblue":"#87cefa","plum":"#dda0dd","lightpink":"#ffb6c1","firebrick":"#b22222","saddlebrown":"#8b4513","darkgoldenrod":"#b8860b","seagreen":"#2e8b57","darkcyan":"#008b8b","royalblue":"#4169e1","rebeccapurple":"#663399","mediumvioletred":"#c71585"}},
     {"fn":"tintOf","name":"red","in":{"tint":"red"},"out":"red"},
     {"fn":"tintOf","name":" \"teal\" ","in":{"tint":" \"teal\" "},"out":"teal"},
     {"fn":"tintOf","name":"Red","in":{"tint":"Red"},"out":""},
     {"fn":"tintOf","name":"pink ","in":{"tint":"pink "},"out":"pink"},
     {"fn":"tintOf","name":"(empty)","in":{"tint":""},"out":""},
     {"fn":"tintOf","name":"magenta","in":{"tint":"magenta"},"out":""},
+    {"fn":"tintOf","name":"\"#FF8800\"","in":{"tint":"\"#FF8800\""},"out":"#ff8800"},
+    {"fn":"tintOf","name":"#ff880","in":{"tint":"#ff880"},"out":""},
+    {"fn":"tintOf","name":"#gg8800","in":{"tint":"#gg8800"},"out":""},
     {"fn":"tintOf","name":"\"\"","in":{"tint":"\"\""},"out":""},
     {"fn":"tintOf","name":"\" blue \"","in":{"tint":"\" blue \""},"out":"blue"},
     {"fn":"hue","name":"kick","in":{"block":"kick"},"out":231},

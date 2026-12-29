@@ -10,8 +10,12 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="../Ample.Testing/Linked/TwinTimings.cs" Link="Linked/TwinTimings.cs" />
+    <Compile Include="../Ample.Testing/Linked/InstalledPacks.cs" Link="Linked/InstalledPacks.cs" />
+    <Compile Include="../Ample.Testing/Linked/StaleBuild.cs" Link="Linked/StaleBuild.cs" />
     <Compile Include="../Ample.Testing/Linked/TrackerSongs.cs" Link="Linked/TrackerSongs.cs" />
     <Compile Include="../Ample.Testing/Linked/FakeTrackerPlugins.cs" Link="Linked/FakeTrackerPlugins.cs" />
+    <!-- the measuring code of tools/plugins/surge, also run by the Sandbox and the VM; not in every source tree, and neither is its test -->
+    <Compile Include="../../tools/plugins/surge/SurgeProbe/Probe.cs" Link="Linked/SurgeProbe.cs" Condition="Exists('../../tools/plugins/surge/SurgeProbe/Probe.cs')" />
     <!-- a second source control system, only for tests -->
     <Compile Include="../Ample.Storage.Tests/Serendipity/FakeSourceControl.cs" Link="Linked/FakeSourceControl.cs" />
     <Compile Include="../Ample.Testing/Linked/CodexTurnsFake.cs" Link="Linked/CodexTurnsFake.cs" />
@@ -26,7 +30,9 @@
     <PackageReference Include="xunit.runner.visualstudio" PrivateAssets="all" />
     <!-- the tests cover Perform too, so the Studio is built with it (src/Ample.Serendipity/Experimental.cs) -->
     <ProjectReference Include="../Ample.Testing/Ample.Testing.csproj" />
-    <ProjectReference Include="../../src/Ample.Serendipity/Ample.Serendipity.csproj" AdditionalProperties="Experimental=true" />
+    <!-- Debug (Fast) builds the Studio with it already; the switch there would build the Studio twice into one folder -->
+    <ProjectReference Include="../../src/Ample.Serendipity/Ample.Serendipity.csproj" Condition="'$(Configuration)' == 'DebugFast'" />
+    <ProjectReference Include="../../src/Ample.Serendipity/Ample.Serendipity.csproj" AdditionalProperties="Experimental=true" Condition="'$(Configuration)' != 'DebugFast'" />
     <!-- W41: the remote Fuse tests start an AMPLE server in this process -->
     <ProjectReference Include="../../src/Ample.Server/Ample.Server.csproj" />
     <Compile Include="..\Ample.Audio.Tests\Instruments\Sf2Fixture.cs" Link="Shared\Sf2Fixture.cs" />

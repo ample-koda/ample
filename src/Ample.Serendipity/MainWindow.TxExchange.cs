@@ -3,7 +3,7 @@ using System.Windows;
 
 namespace Ample.Serendipity;
 
-/// <summary>M3: File &gt; Export as .ampletx and File &gt; Import .ampletx (also from the package viewer).</summary>
+/// <summary>M3: File &gt; Export &gt; Shared song (.ampletx) and File &gt; Import &gt; Shared song (.ampletx) (also from the package viewer).</summary>
 public partial class MainWindow
 {
     private void ExportTxClick(object sender, RoutedEventArgs e)
@@ -23,6 +23,12 @@ public partial class MainWindow
     {
         if (session is not { } current) { Status.Text = "Open a project first."; return; }
         new TxImportWindow(current, packagePath, full => _ = OpenFileAsync(full)) { Owner = this }.Show();
+    }
+
+    // an import that stopped halfway: the import window shows it with the choice to finish it or to take it back
+    private void AskStoppedImports(StudioSession opened)
+    {
+        if (!PictureRun && opened.TxStoppedImports().Count > 0) ShowTxImport(null);
     }
 
     // the open song tabs as the export sees them: their text and whether they have changes that are not saved

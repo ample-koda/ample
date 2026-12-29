@@ -96,7 +96,7 @@ export function tempoBox() {
       { label: 'Type a tempo…', hint: 'Enter', disabled: off(), fn: type },
       { label: `Back to ${tempoText(opened.tempo)}`, title: 'The tempo when this song was opened', disabled: off() || opened.tempo === written(), fn: () => commit(opened.tempo) },
       '-', { label: 'Tempo changes over the song…', fn: showTempoLane },
-    ]);
+    ], { plan: 'plain' });
   };
   subscribe(paint);
   paint();

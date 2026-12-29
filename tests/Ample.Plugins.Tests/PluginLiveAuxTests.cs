@@ -19,13 +19,14 @@ public sealed class PluginLiveAuxTests
         return audio;
     }
 
-    private static void WaitFor(Func<bool> done) => Assert.True(SpinWait.SpinUntil(done, TimeSpan.FromSeconds(20)), "the plugin thread did not get there");
+    private static void WaitFor(PluginLiveEffect driver, long produced) =>
+        Assert.True(SpinWait.SpinUntil(() => driver.ProducedFrames >= produced, TimeSpan.FromSeconds(20)), "the plugin thread did not get there: " + driver.Message);
 
     // two blocks of 2048 frames: the first is pushed and processed, the second is read; the main output of the second block is 0.4 (input 0.8, gain 0.5)
     private static void Feed(PluginLiveEffect driver)
     {
         driver.ProcessFloat(Constant(2048, 0.8f), 2048, 0);
-        WaitFor(() => driver.ProducedFrames >= 2048);
+        Assert.True(SpinWait.SpinUntil(() => driver.ProducedFrames >= 2048, TimeSpan.FromSeconds(20)), "the plugin thread did not get there: " + driver.Message);
     }
 
     [Fact]
@@ -64,7 +65,7 @@ public sealed class PluginLiveAuxTests
         using PluginLiveEffect main = new(session, floats: true);
         using PluginLiveEffect reader = new(session, floats: true, output: "out2");
         Feed(main);
-        WaitFor(() => main.ProducedFrames >= 2048);
+        WaitFor(main, 2048);
 
         reader.ProcessFloat(Constant(2048, 0.8f), 2048, 2048);
         reader.ProcessFloat(Constant(2048, 0.8f), 2048, 4096);
@@ -109,7 +110,7 @@ public sealed class PluginLiveAuxTests
         Assert.All(early, v => Assert.Equal(0f, v));   // nothing of the old place, no exception
         Assert.True(reader.Misses >= 256);
         main.ProcessFloat(Constant(2048, 0.8f), 2048, 50000);
-        WaitFor(() => main.ProducedFrames >= 1792);
+        WaitFor(main, 1792);
         float[] later = Constant(2048, 0f);
         reader.ProcessFloat(later, 2048, 52048);
         Assert.Equal(0.2f, later[0], 4);   // delayed input 0.8 times 0.25
@@ -123,10 +124,10 @@ public sealed class PluginLiveAuxTests
         using PluginLiveEffect main = new(session, floats: true);
         using PluginLiveEffect reader = new(session, floats: true, output: "out2");
         main.ProcessFloat(Constant(2048, 0.2f), 2048, 0);
-        WaitFor(() => main.ProducedFrames >= 2048);
+        WaitFor(main, 2048);
         main.Wrapped(1024);   // the take looped: the next frames stand for take frame 1024 on
         main.ProcessFloat(Constant(2048, 0.8f), 2048, 1024);
-        WaitFor(() => main.ProducedFrames >= 4096);
+        WaitFor(main, 4096);
         float[] lap2 = Constant(256, 0f);
 
         // take frame 2048 exists in both laps (index 2048 of lap 1, index 3072 of lap 2); the reader's own chain went round the loop too: it gets the lap in
@@ -146,10 +147,10 @@ public sealed class PluginLiveAuxTests
         using PluginLiveEffect main = new(session, floats: true);
         using PluginLiveEffect reader = new(session, floats: true, output: "out2");
         main.ProcessFloat(Constant(2048, 0.2f), 2048, 0);
-        WaitFor(() => main.ProducedFrames >= 2048);
+        WaitFor(main, 2048);
         main.Wrapped(1024);
         main.ProcessFloat(Constant(2048, 0.8f), 2048, 1024);
-        WaitFor(() => main.ProducedFrames >= 4096);
+        WaitFor(main, 4096);
         float[] lap1 = Constant(256, 0f);
 
         // the reader's chain is behind: it has not reached the loop point, so take frame 2048 is the first lap's (input 0.2 times 0.25)
@@ -185,13 +186,13 @@ public sealed class PluginLiveAuxTests
         using PluginLiveEffect main = new(session, floats: true);
         using PluginLiveEffect reader = new(session, floats: true, output: "out2");
         main.ProcessFloat(Constant(2048, 0.2f), 2048, 0);
-        WaitFor(() => main.ProducedFrames >= 2048);
+        WaitFor(main, 2048);
         main.Wrapped(1024);
         main.ProcessFloat(Constant(2048, 0.5f), 2048, 1024);
-        WaitFor(() => main.ProducedFrames >= 4096);
+        WaitFor(main, 4096);
         main.Wrapped(1024);
         main.ProcessFloat(Constant(2048, 0.8f), 2048, 1024);
-        WaitFor(() => main.ProducedFrames >= 6144);
+        WaitFor(main, 6144);
         float[] second = Constant(256, 0f), third = Constant(256, 0f);
 
         // take frame 2048 is in the second and the third lap (and its stamp is in the ring for both): the reader reads the lap of its own chain
@@ -212,11 +213,11 @@ public sealed class PluginLiveAuxTests
         PluginLiveEffect main = new(session, floats: true);
         using PluginLiveEffect reader = new(session, floats: true, output: "out2");
         Feed(main);
-        WaitFor(() => main.ProducedFrames >= 2048);
+        WaitFor(main, 2048);
 
         main.Dispose();
         reader.ProcessFloat(Constant(2048, 0.8f), 2048, 2048);
-        WaitFor(() => reader.ProducedFrames >= 4096);
+        WaitFor(reader, 4096);
 
         Assert.True(reader.IsDriver);
         Assert.False(reader.Stopped);
@@ -247,7 +248,7 @@ public sealed class PluginLiveAuxTests
         using PluginLiveSession session = SessionOf(fake);
         using PluginLiveEffect only = new(session, floats: true, output: "out2");
         only.ProcessFloat(Constant(2048, 0.8f), 2048, 0);
-        WaitFor(() => only.ProducedFrames >= 1792);
+        WaitFor(only, 1792);
         float[] second = Constant(2048, 0f);
 
         only.ProcessFloat(second, 2048, 2048);

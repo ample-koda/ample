@@ -1,3 +1,4 @@
+using System.Text.Json.Serialization;
 using Ample.Serendipity.MidiLive;
 
 namespace Ample.Serendipity.Screens;
@@ -15,6 +16,26 @@ public sealed class DisplaySettings
 
     /// <summary>Gets or sets a value indicating whether the device shows it too, besides the simulator.</summary>
     public bool OnDevice { get; set; } = true;
+
+    /// <summary>Gets or sets a value indicating whether a text that is too wide moves; else it ends in three dots.</summary>
+    public bool ScrollText { get; set; } = true;
+
+    /// <summary>Gets or sets which splash the display shows: a name of <see cref="SplashLooks"/>, or <see cref="SplashLooks.Random"/>.</summary>
+    /// <remarks>Not "Splash" in the file: builds of 27 December 2026 wrote the logo there without a choice.</remarks>
+    [JsonPropertyName("SplashChoice")]
+    public string Splash { get; set; } = SplashLooks.Random;
+
+    /// <summary>Gets or sets a value indicating whether an easter egg can take the place of the splash.</summary>
+    public bool EasterEggs { get; set; } = true;
+
+    /// <summary>Gets or sets how often AMPLE started on this computer.</summary>
+    public int Starts { get; set; }
+
+    /// <summary>Gets or sets the splash that <see cref="SplashLooks.Random"/> took last, or empty.</summary>
+    public string LastSplash { get; set; } = string.Empty;
+
+    /// <summary>Gets or sets the night the splash for the night was shown last, as a date, or empty.</summary>
+    public string LastNight { get; set; } = string.Empty;
 
     /// <summary>Gets or sets which device a port belongs to (<see cref="LaunchkeyProfiles"/>), by the name of the port; a port that is left to its name is not in it.</summary>
     public Dictionary<string, string> Profiles { get; set; } = [];
@@ -47,6 +68,9 @@ public sealed class DisplaySettings
         Mode = ReadMode().ToString().ToLowerInvariant();
         Profiles = (Profiles ?? []).Where(p => p.Key.Length is > 0 and <= 200 && LaunchkeyProfiles.Known(p.Value) != LaunchkeyProfiles.Automatic)
             .Take(MostPorts).ToDictionary(p => p.Key, p => p.Value);
+        Splash = SplashLooks.Known(Splash);
+        Starts = Math.Max(0, Starts);
+        (LastSplash, LastNight) = (LastSplash ?? string.Empty, LastNight ?? string.Empty);
         SimulatorStep = Math.Clamp(SimulatorStep, SimulatorSize.Least, SimulatorSize.Most);
         if (ScreenProfiles.All.All(p => p.Id != SimulatorProfile)) SimulatorProfile = Follow;
         if (SimulatorLeft is { } left && !double.IsFinite(left)) SimulatorLeft = null;

@@ -178,5 +178,41 @@ public sealed partial class SongDocument
         {
             yield return ("Turn into plain notes", string.Empty, () => BakeNotes(name, true));
         }
+
+        if (block.Type == "midi-clip") yield return ("Export to MIDI…", string.Empty, () => ExportMidi(name));
+    }
+
+    /// <summary>Gets or sets what asks where a MIDI file is saved (a test gives the answer).</summary>
+    internal Func<string, string?>? AskMidiFile { get; set; }
+
+    /// <summary>Writes the notes of a midi-clip in a MIDI file, from its own first bar.</summary>
+    /// <param name="clip">The name of the clip.</param>
+    internal void ExportMidi(string clip)
+    {
+        if (Parsed is not { } doc || doc.Blocks.FirstOrDefault(b => b.Name == clip) is not { } block) return;
+        MidiLive.MadeNotes made = MidiLive.ClipOutNotes.Evaluate(editor.Text, session.Spec, session.NoteOptions());
+        (MidiLive.MidiExportTrack? track, string? why) = MidiLive.MidiExport.OfClip(doc, clip, made.Notes);
+        if (track is null)
+        {
+            StatusChanged?.Invoke("Not exported. " + why);
+            return;
+        }
+
+        if ((AskMidiFile ?? SaveAs)(clip + ".mid") is not { } file) return;
+        try
+        {
+            AtomicFile.WriteNew(file, MidiLive.MidiExport.Write([track], SongPlaces.From(doc.Project, SongPlaces.Origin(block))), overwrite: true);
+            StatusChanged?.Invoke($"{track.Notes.Count} notes in {System.IO.Path.GetFileName(file)}.");
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or SmfFormatException)
+        {
+            StatusChanged?.Invoke("Not exported: " + exception.Message);
+        }
+
+        string? SaveAs(string name)
+        {
+            Microsoft.Win32.SaveFileDialog dialog = new() { Title = "Export to MIDI", Filter = MidiLive.MidiExport.Filter, FileName = name };
+            return dialog.ShowDialog(System.Windows.Window.GetWindow(this)) == true ? dialog.FileName : null;
+        }
     }
 }

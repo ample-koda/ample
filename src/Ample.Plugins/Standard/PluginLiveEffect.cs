@@ -50,7 +50,7 @@ public static class PluginEffectLiveRules
 /// The rings and the pump of a plugin effect. It is apart from <see cref="PluginLiveEffect"/> so that the thread holds only this object: when the chain drops the
 /// effect (nothing ends a twin there) the finalizer of the effect stops the thread.
 /// </summary>
-internal sealed class PluginLiveEffectCore : IDisposable
+internal sealed class PluginLiveEffectCore : IDisposable, IPluginCounts
 {
     private const int RingFrames = 1 << 16;
     private const int LapSlots = 16;   // the laps a reader may be behind the driver and still be found
@@ -96,6 +96,7 @@ internal sealed class PluginLiveEffectCore : IDisposable
         this.jitterFrames = jitterFrames;
         schedule = new PluginRestartSchedule(clock);
         schedule.Started();
+        PluginLiveCounts.Add(session.Key.Block, this);
         pump = new Thread(PumpGuarded) { IsBackground = true, Name = "plugin effect " + session.Key.Block };
         pump.Start();
     }
@@ -111,6 +112,12 @@ internal sealed class PluginLiveEffectCore : IDisposable
     }
 
     public bool Stopped => stop.IsCancellationRequested;
+
+    /// <inheritdoc/>
+    public bool Ended => Stopped || Volatile.Read(ref disposed) != 0;
+
+    /// <inheritdoc/>
+    public PluginLiveCount CountsOf(string block) => new(block, Underruns, Restarts, Misses, Session.Changes.Dropped);
 
     public long Produced => Volatile.Read(ref produced);
 
@@ -606,7 +613,7 @@ internal sealed class PluginLiveEffectCore : IDisposable
 /// (the plugin's own latency plus the blocks of look-ahead) as <see cref="LatencyFrames"/>, so the chain runs the sound that far ahead and the output stays in time
 /// with the take. When the plugin fails, or <see cref="Bypass"/> is set, the input comes out delayed by the same frames. It is an audition: the take is the truth.
 /// </summary>
-internal sealed class PluginLiveEffect : IKeyedStreamingEffect, IFloatStreamingEffect, IRetunableEffect, ILiveParameters, ITailedEffect, IPlaceAwareEffect, IDisposable
+internal sealed class PluginLiveEffect : IFloatKeyedStreamingEffect, IRetunableEffect, ILiveParameters, ITailedEffect, IPlaceAwareEffect, IDisposable
 {
     /// <summary>The frames of one block sent to the plugin.</summary>
     internal const int Block = 256;
@@ -706,6 +713,8 @@ internal sealed class PluginLiveEffect : IKeyedStreamingEffect, IFloatStreamingE
     {
         if (hub.Drives(id, takeFrame))
         {
+            // a key that ended is silence from there, as in the build (what is not given goes in as zeros)
+            if (KeyFrames >= 0 && takeFrame >= 0) key = key[..(int)Math.Min(key.Length, Math.Max(0, KeyFrames - takeFrame) * 2)];
             if (bus == 0) core.Move(io, key, frames);
             else core.MoveBus(io, key, frames, bus);
         }
@@ -798,6 +807,9 @@ internal sealed class PluginLiveEffect : IKeyedStreamingEffect, IFloatStreamingE
 
     /// <inheritdoc/>
     public void ProcessFloat(Span<float> interleaved, int frames, long takeFrame) => Step(interleaved, default, frames, takeFrame);
+
+    /// <inheritdoc/>
+    public void ProcessFloat(Span<float> interleaved, ReadOnlySpan<float> key, int frames, long takeFrame) => Step(interleaved, key, frames, takeFrame);
 
     // place, loop and seek belong to the driver: a reader follows through the frame stamps of the core and never resets it (it takes over only when no driver is left)
     /// <inheritdoc/>
@@ -975,14 +987,12 @@ internal static class PluginEffectTwins
 
     private static PluginLiveEffect? MakeAuxTwin(Func<string, string> text, int rate, StreamTiming? timing, bool keyed, EffectHost host, string output)
     {
-        _ = keyed;   // as the main twin: the key reaches the plugin with every block, pushed by the driver
         return Make(text, rate, timing, host, output);
     }
 
     private static PluginLiveEffect? MakeTwin(Func<string, string> text, int rate, StreamTiming? timing, bool keyed, EffectHost host)
     {
-        _ = keyed;   // the key reaches the plugin with every block (a connected key is read from the chain at process time)
-        return Make(text, rate, timing, host, "audio");
+        return Make(text, rate, timing, host, "audio");   // a connected key is read from the chain at process time and reaches the plugin with every block
     }
 
     /// <summary>Why a plugin effect block plays its take live, or null when its plugin is here (for the desktop, the web page and the server).</summary>
@@ -1000,8 +1010,9 @@ internal static class PluginEffectTwins
     private static PluginLiveEffect? Make(Func<string, string> text, int rate, StreamTiming? timing, EffectHost host, string output)
     {
         if (timing is null || PluginLiveEffect.BusOf(output) is not { } bus) return null;
-        InstalledPlugin? plugin = PluginCatalog.Find(host.Block, timing.AmpleVersion);
+        InstalledPlugin? plugin = PluginCatalog.Find(host.Block, timing.AmpleVersion, host.ProjectRoot);
         if (plugin is not { Kind: "effect" }) return null;
+        bool second = PluginFormats.StartsWithKey(plugin, host.Block);
         try
         {
             HashSet<string> written = [];
@@ -1009,8 +1020,9 @@ internal static class PluginEffectTwins
             byte[]? state = PluginState.Read(host.ProjectRoot, host.Block);
             int perBar = rate == timing.SongRate ? timing.SamplesPerBar : (int)((long)timing.SamplesPerBar * rate / timing.SongRate);
             double tempo = 60.0 * rate * timing.BeatsPerBar / Math.Max(1, perBar);
-            PluginSetup setup = new(rate, PluginLiveEffect.Block, tempo, 0, PluginValues.Sent(plugin, values, written, state is not null), state);
-            PluginSessionKey key = new(host.ProjectRoot, host.Block.Name, plugin.PrintName, plugin.Version, "in:2,out:2");
+            PluginSetup setup = new(rate, PluginLiveEffect.Block, tempo, 0, PluginValues.Sent(plugin, values, written, state is not null), state) { Live = true, Keyed = second };
+            // a key that is connected or taken away starts the plugin again: its second input goes on or off only then
+            PluginSessionKey key = new(host.ProjectRoot, host.Block.Name, plugin.PrintName, plugin.Version, second ? "in:2,key:2,out:2" : "in:2,out:2");
             PluginLiveSession session = PluginLiveSessions.For(host.ProjectRoot).Acquire(
                 key, () => new ProcessBlocks(PluginProcess.StartAsync(plugin, setup, TimeSpan.FromSeconds(20), CancellationToken.None).GetAwaiter().GetResult()));
             if (session.AuxBuses < bus) return null;   // the plugin has no such output: its link plays the take (WhyAuxTake says why)

@@ -36,6 +36,8 @@ public partial class MainWindow
     // before a layout is read: the layout can hold these panels
     private void WirePanels()
     {
+        if (StudioMaterials.On) AddPanelMaker(MixerId, MakeMixerPanel);
+        AddPanelMaker(PatternsId, MakeStrumPanel);
         AddPanelMaker("keyboard", MakeKeyboard);
         AddPanelMaker("midi-mappings", () => new MappingsPanel(new MappingsHost
         {
@@ -78,6 +80,7 @@ public partial class MainWindow
         LaunchkeyStudio studio = new(() => ActiveSong ?? lastSong, OpenPerform, SetShownLoop, () => transport.PositionBeats)
         {
             OwnSound = OwnSoundOfKeys,
+            Sets = () => soundSets,
             OwnProgram = () => settings.Midi.OwnProgram,
             Looks = note => padLooks.GetValueOrDefault(note),
         };
@@ -93,7 +96,10 @@ public partial class MainWindow
                 studio,
                 transport,
                 () => audio.Playing ? (audio.PeakLeft, audio.PeakRight) : (StudioAudioOutput.Shared.PeakLeft, StudioAudioOutput.Shared.PeakRight),
-                () => takes.CountIn?.Beats ?? 0),
+                () => takes.CountIn?.Beats ?? 0)
+            {
+                StageNow = () => LiveInstruments.Shared.StageOf(LiveTarget.Melody),
+            },
             PortsChanged = () =>
             {
                 LiveMidi.Ports.Refresh();
@@ -101,7 +107,9 @@ public partial class MainWindow
             },
             Owner = () => this,
         });
-        if (!PictureRun) Dispatcher.BeginInvoke(displays.Restore);
+        if (PictureRun) return;
+        displays.CountStart();
+        Dispatcher.BeginInvoke(displays.Restore);
     }
 
     private void SimulatorClick(object sender, RoutedEventArgs e) => displays?.ShowSimulator(sender is MenuItem { IsChecked: true });
@@ -146,7 +154,15 @@ public partial class MainWindow
             shows.Margin = new Thickness(0, 0, 8, 0);
             row.Children.Add(shows);
             row.Children.Add(DisplayControls.Simulator(d));
-            return new FieldRow("Display", row);
+            StackPanel splash = new() { Orientation = Orientation.Horizontal };
+            ComboBox which = DisplayControls.Splash(d);
+            which.Margin = new Thickness(0, 0, 8, 0);
+            splash.Children.Add(which);
+            splash.Children.Add(DisplayControls.EasterEggs(d));
+            StackPanel rows = new();
+            rows.Children.Add(new FieldRow("Display", row));
+            rows.Children.Add(new FieldRow("Splash", splash));
+            return rows;
         },
         Retry = () =>
         {
@@ -229,12 +245,12 @@ public partial class MainWindow
         LayoutAnchorable added = new() { ContentId = id, Title = row.Title, CanClose = true };
         HoldPanel(added);
         added.Content = view;
-        IEnumerable<string> beside = PanelLayout.OnDemand.Select(p => p.Id).Prepend(row.NextTo);
+        IEnumerable<string> beside = PanelLayout.OnDemand.Select(p => p.Id).Prepend("errors").Prepend(row.NextTo);
         // the panels of MIDI need more than the three lines the Error List opens with; a height the person gave stays
         const double fits = 280;
-        if (beside.Where(b => b != id).Select(Panel).FirstOrDefault(p => p is { Parent: LayoutAnchorablePane }) is { Parent: LayoutAnchorablePane pane })
+        if (beside.Where(b => b != id).Select(Panel).FirstOrDefault(p => p is { Parent: LayoutAnchorablePane }) is { Parent: LayoutAnchorablePane pane } neighbour)
         {
-            pane.Children.Add(added);
+            pane.Children.Insert(row.Directly && neighbour.ContentId == row.NextTo ? pane.Children.IndexOf(neighbour) + 1 : pane.Children.Count, added);
             if (pane.DockHeight is { IsAbsolute: true, Value: 180 }) pane.DockHeight = new GridLength(fits);
         }
         else added.AddToLayout(Dock, AnchorableShowStrategy.Bottom);

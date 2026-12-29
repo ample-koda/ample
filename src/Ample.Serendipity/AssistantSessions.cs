@@ -16,6 +16,14 @@ public interface IAssistantSessions
     /// <param name="cancellationToken">Stops the resume.</param>
     /// <returns>The task.</returns>
     Task<AssistantTask> ResumeAsync(string id, CancellationToken cancellationToken);
+
+    /// <summary>Lets go of the process of a conversation that rests, so another one can be opened; the next message or a resume goes on with it. One that works stays as it is.</summary>
+    /// <param name="id">The task id.</param>
+    Task PauseAsync(string id);
+
+    /// <summary>How every conversation stands that is held here, without its text and its changes.</summary>
+    /// <returns>The conversations.</returns>
+    IReadOnlyList<AssistantStanding> Standing();
 }
 
 /// <summary>A conversation as it is kept in the work folder.</summary>
@@ -28,9 +36,10 @@ public interface IAssistantSessions
 /// <param name="Lines">The last lines of the conversation.</param>
 /// <param name="Project">The full path of the project it belongs to (finding 68: a session of one project is never offered in another).</param>
 /// <param name="CodexHome">The Codex home its thread is kept in: empty for the usual one of the person, null in an older record.</param>
+/// <param name="Browser">Whether Claude had the person's Chrome in it: a conversation never gets it later.</param>
 public sealed record SavedAssistantSession(
     string Id, string Prompt, string ThreadId, string Kind, string Summary, DateTime SavedUtc, IReadOnlyList<AssistantLine> Lines, string Project = "",
-    string? CodexHome = null);
+    string? CodexHome = null, bool Browser = false);
 
 /// <summary>
 /// The file of the saved conversations of a project (<c>sessions.json</c> in the assistant's work folder, outside the project): read back with every value checked,
@@ -68,14 +77,41 @@ public static partial class AssistantSessionStore
             {
                 if (!AssistantSessionStore.IsId(old.Name) || open.Contains(old.Name) || kept.Contains(old.Name) || (old.Attributes & FileAttributes.ReparsePoint) != 0) continue;
                 if (DateTime.UtcNow - old.LastWriteTimeUtc < AssistantSessionStore.LeftoverAge) continue;   // it may belong to a Studio that still runs
-                old.Delete(recursive: true);   // a work folder of a task of an earlier run that was not kept (a link is never followed: it is skipped above)
-                string baseline = AssistantWorkspace.BaselineOf(old.FullName);
-                if (File.Exists(baseline)) File.Delete(baseline);
+                DeleteCopy(old);   // a work folder of a task of an earlier run that was not kept (a link is never followed: it is skipped above)
             }
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
             // what cannot be removed now is tried at the next start
+        }
+    }
+
+    private static void DeleteCopy(DirectoryInfo copy)
+    {
+        copy.Delete(recursive: true);
+        string baseline = AssistantWorkspace.BaselineOf(copy.FullName);
+        if (File.Exists(baseline)) File.Delete(baseline);
+        AssistantWorkspace.DeleteGiven(copy.FullName);
+    }
+
+    /// <summary>Forgets a saved conversation of an assistant that is not in use now: its entry and its copy. Only an id names the folder, and a link is never followed.</summary>
+    /// <param name="workFolder">The work folder of that assistant.</param>
+    /// <param name="id">The task id.</param>
+    /// <returns>What went wrong, or null.</returns>
+    public static string? Forget(string workFolder, string id)
+    {
+        if (!IsId(id)) return "This is not a conversation.";
+        try
+        {
+            IReadOnlyList<SavedAssistantSession> all = Load(workFolder);
+            if (all.Any(s => s.Id == id)) Save(workFolder, all.Where(s => s.Id != id));
+            DirectoryInfo copy = new(Path.Combine(Path.GetFullPath(workFolder), id));
+            if (copy.Exists && (copy.Attributes & FileAttributes.ReparsePoint) == 0) DeleteCopy(copy);
+            return null;
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            return "Its copy could not be removed: " + exception.Message;
         }
     }
 
@@ -145,7 +181,13 @@ public static partial class AssistantSessionStore
     private static AssistantLine TrimLine(AssistantLine l)
     {
         string kind = l.Kind ?? "info";
-        return l with { Kind = kind.Length > 20 ? kind[..20] : kind, Text = Cut(l.Text ?? string.Empty) };
+        return l with
+        {
+            Kind = kind.Length > 20 ? kind[..20] : kind,
+            Text = Cut(l.Text ?? string.Empty),
+            Detail = Cut(l.Detail ?? string.Empty),
+            Step = l.Step is { Length: <= 100 } step ? step : string.Empty,
+        };
     }
 
     private static string Cut(string text) => text.Length > MaxText ? text[..MaxText] : text;

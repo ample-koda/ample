@@ -33,12 +33,20 @@ export const nameOf = (midi) => `${SHARP_NAMES[((midi % 12) + 12) % 12]}${Math.f
 const lengthOf = (text) => { const n = text === undefined ? 1 : Number(text); return n > 0 && n <= 4096 ? n : null; };
 const velocityOf = (text) => (text === undefined ? null : Number(text));
 
+const BAR_LINE_FROM = 4;
+const CURRENT_AMPLE = 4;
+
 /** Parses melody text (with or without its quotes). ok is false (with reasons) when a word is not understood: the editor then leaves the text alone. */
-export function parseMelody(text) {
+export function parseMelody(text, { ample = CURRENT_AMPLE } = {}) {
   const body = String(text ?? '').trim().replace(/^"([\s\S]*)"$/, '$1');
   const notes = [], marks = [], reasons = [];
   let at = 0, trailingRest = 0;
   for (const word of body.split(/\s+/).filter(Boolean)) {
+    if (word === '|') {
+      // a lone | is a bar line without time from ample 4 (ClipShorthand.WordKind); before it is a rest of one beat, written back as r:1
+      if (ample < BAR_LINE_FROM) { at += 1; trailingRest += 1; }
+      continue;
+    }
     const note = NOTE.exec(word), rest = REST.exec(word);
     const midi = note && midiOf(note[1] + note[2] + note[3]), len = lengthOf(note ? note[4] : rest?.[1]), vel = velocityOf(note?.[5]);
     if (note && midi !== null && len !== null && !(vel > 127)) {

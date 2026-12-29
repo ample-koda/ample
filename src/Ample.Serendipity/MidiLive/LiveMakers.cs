@@ -312,14 +312,15 @@ public static class LiveMakers
 
         SequenceFile sequence = SequenceFile.Parse(text);
         SeqChannel? channel = sequence.Channels.FirstOrDefault(c => c.Name == from.Channel) ?? sequence.Channels.FirstOrDefault();
-        return channel is null ? null : ChannelOf(channel, from);
+        return channel is null ? null : ChannelOf(channel, from, ToneLevel.StepOf(block));
     }
 
     /// <summary>The live sound of a channel of a sequencer.</summary>
     /// <param name="channel">The channel.</param>
     /// <param name="from">The song.</param>
+    /// <param name="step">What one step of velocity adds to a built-in tone (<see cref="ToneLevel.StepOf"/>).</param>
     /// <returns>The sound, or null when its file is missing.</returns>
-    public static LiveEngine? ChannelOf(SeqChannel channel, LiveSource from)
+    public static LiveEngine? ChannelOf(SeqChannel channel, LiveSource from, long step)
     {
         ArgumentNullException.ThrowIfNull(channel);
         ArgumentNullException.ThrowIfNull(from);
@@ -347,7 +348,7 @@ public static class LiveMakers
             "llama" => LlamaOf(Like("delay-llama", [.. channel.Settings.Select(k => (k.Key, k.Value))]), from),
             "guitar" => TwinOf(Like("guitar", ("set", set), ("tuning", channel.Get("tuning"))), from),
             _ when set.Contains('/', StringComparison.Ordinal) => TwinOf(Like("piano", ("set", set), ("tuning", channel.Get("tuning"))), from),
-            _ => new LiveTwin(() => StreamingInstruments.ChannelTone(wave, shift, TwinFrames, from.Rate), from.Rate),
+            _ => new LiveTwin(() => StreamingInstruments.ChannelTone(wave, shift, TwinFrames, from.Rate, step), from.Rate),
         };
     }
 }

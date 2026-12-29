@@ -18,12 +18,34 @@ internal static class EffectsApi
     private static readonly System.Collections.Concurrent.ConcurrentQueue<string> EffectPreviewCacheOrder = new();
     private static readonly SemaphoreSlim EffectPreviewGate = new(2, 2);
     private static long EffectPreviewCacheBytes;
-    // the tempo of the song where a preview starts; null when the song has one tempo
-    private static double? TempoAtPreview(AmpleDocument document, string source, int fromMs)
+
+    // where a preview starts in a song with later tempos or meters: the clock from a bar line before it, and the frames from that line; null when the song has one of each
+    private static (SongClock Clock, int Lead)? PlaceOf(AmpleDocument document, string source, int rate, int firstSample)
     {
-        if (!SongPlaces.Changes(document.Project) || document.Blocks.FirstOrDefault(b => !b.Skipped && b.Name == source) is not { } heard) return null;
-        double start = SongPlaces.SecondsAt(document.Project, BuildEngine.FirstBarOf(document, heard));
-        return SongPlaces.TempoAt(document.Project, SongPlaces.BarsAt(document.Project, start + (fromMs / 1000.0)));
+        SongClock song = SongClock.Of(document.Project, rate);
+        if (song.IsConstant || document.Blocks.FirstOrDefault(b => !b.Skipped && b.Name == source) is not { } heard) return null;
+        SongClock own = song.From(BuildEngine.FirstBarOf(document, heard));
+        // back to a bar line a whole number of whole notes in, so a cycle that runs from the first bar begins there too (a bar of 7/8 ends halfway a quarter note)
+        int bar = own.BarAt(firstSample);
+        while (bar > 1 && Math.Abs(Math.IEEERemainder(own.QuartersAt(own.BarStart(bar)), 4)) > 1e-3) bar--;
+        return (own.From(bar), (int)(firstSample - own.BarStart(bar)));
+    }
+
+    // the request of a preview over a tempo map: the bars it touches as the build renders them, and only those (the range itself is cut out of the result)
+    private static RenderRequest OnClock(RenderRequest request, SongClock clock, int frames)
+    {
+        int bars = clock.BarAt(Math.Max(0, frames - 1));
+        HashSet<int> active = [.. Enumerable.Range(1, bars)];
+        return RenderClock.Prepare(request with
+        {
+            Block = UnitValues.Normalize(request.Block, request.Template.Sections),
+            SamplesPerBar = 0,
+            BeatsPerBar = 0,
+            ExactSamplesPerBar = 0,
+            BarCount = bars,
+            ActiveBars = active,
+            Span = new SongSpan(clock, bars, active, request.Inputs),
+        });
     }
 
     /// <summary>An impulse response for an effect. (POST /api/effects/impulse)</summary>
@@ -131,6 +153,10 @@ internal static class EffectsApi
         catch (Exception error) when (error is InvalidDataException or ArgumentOutOfRangeException) { throw new AmpleException("AMP5530", "The source take is not a supported mono WAV file."); }
         (int firstSample, int lastSample) = EffectPreviewRange.Bounds(inputSamples.Length, sampleRate, fromMs, toMs);
         if (lastSample <= firstSample) throw new AmpleException("AMP5530", "The requested preview range contains no audio.");
+        // over a tempo map the effect begins at a bar line before the range, so what counts beats is where the song has it
+        (SongClock Clock, int Lead)? place = PlaceOf(document, selectedInput.Block, sampleRate, firstSample);
+        int lead = place?.Lead ?? 0;
+        firstSample -= lead;
         short[] rangeSamples = inputSamples[firstSample..lastSample];
         byte[] rangeBytes = Wav.Encode(rangeSamples, sampleRate);
         byte[] originalBytes = inputBuffer.ToArray();
@@ -154,16 +180,15 @@ internal static class EffectsApi
                 await using Stream keyStream = s.Bank.OpenData(keyData.DataId);
                 using MemoryStream keyBuffer = new();
                 await keyStream.CopyToAsync(keyBuffer, c.RequestAborted).ConfigureAwait(false);
-                keyBytes = EffectPreviewRange.Cut(keyBuffer.ToArray(), fromMs, toMs);
+                keyBytes = EffectPreviewRange.Cut(keyBuffer.ToArray(), fromMs, toMs, lead / (double)sampleRate);
             }
         }
 
         // the render uses the tempo and the meter of the song, so a preview made at another tempo or meter is another preview (issue 169)
-        // in a song with later tempos it is the tempo of the place where the preview starts
-        double tempoThere = TempoAtPreview(document, selectedInput.Block, fromMs) ?? document.Project?.Tempo ?? 100;
+        double tempoThere = document.Project?.Tempo ?? 100;
         string tempoText = tempoThere.ToString(System.Globalization.CultureInfo.InvariantCulture);
         string meterText = (document.Project?.BeatsPerBar ?? 4.0).ToString(System.Globalization.CultureInfo.InvariantCulture);
-        string timing = tempoText + "/" + meterText;
+        string timing = tempoText + "/" + meterText + (place is { } at ? "/" + at.Clock.Identity : string.Empty);
         string inputHash = Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(rangeBytes));
         if (keyBytes is not null)
         {
@@ -194,6 +219,7 @@ internal static class EffectsApi
                         FloatTakes = document.Project?.FloatTakes == true,
                         FloatAll = document.Project?.FloatAll == true,
                     };
+                    if (place is { } there) request = OnClock(request, there.Clock, rangeSamples.Length);
                     IReadOnlyList<RenderOutput> outputs = await renderer.RenderAsync(request, c.RequestAborted).ConfigureAwait(false);
                     byte[] rendered = outputs.FirstOrDefault(output => output.Role == "out")?.Data ?? throw new AmpleException("AMP5530", "The effect renderer returned no audio preview.");
                     short[] renderedSamples;
@@ -203,12 +229,12 @@ internal static class EffectsApi
                     {
                         throw new AmpleException("AMP5530", "The effect renderer returned an unsupported WAV preview.");
                     }
-                    int previewSamples = (int)Math.Min(renderedSamples.Length, (long)renderedRate * 30);
-                    preview = Wav.Encode(renderedSamples.AsSpan(0, previewSamples), renderedRate);
+                    int begin = Math.Min(lead, renderedSamples.Length), previewEnd = begin + (int)Math.Min(renderedSamples.Length - begin, (long)renderedRate * 30);
+                    preview = Wav.Encode(renderedSamples.AsSpan(begin, previewEnd - begin), renderedRate);
                     if (rendered.Length >= 44 && System.Buffers.Binary.BinaryPrimitives.ReadInt16LittleEndian(rendered.AsSpan(22)) == 2)
                     {
                         (StereoBuffer channels, _) = StereoWav.Decode(rendered);
-                        preview = StereoWav.Encode(new StereoBuffer(channels.Left[..previewSamples], channels.Right[..previewSamples]), renderedRate);
+                        preview = StereoWav.Encode(new StereoBuffer(channels.Left[begin..previewEnd], channels.Right[begin..previewEnd]), renderedRate);
                     }
                     if (preview.Length <= 64 * 1024 * 1024)
                     {

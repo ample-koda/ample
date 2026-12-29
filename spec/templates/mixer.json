@@ -11,7 +11,7 @@
     ]
   },
   "plugin": null,
-  "description": "Sums several tracks into one, each with its own gain and pan. Has 2 to 16 input lanes (inputs).",
+  "description": "Sums several tracks into one, each with its own gain and pan. Has 2 to 512 input lanes (inputs): audio1 up to audio512.",
   "inputs": [
     {
       "name": "audio1",
@@ -252,8 +252,8 @@
       "default": "4",
       "kind": "number",
       "min": 2,
-      "max": 16,
-      "doc": "How many input lanes the block has (2 to 16)."
+      "max": 512,
+      "doc": "How many input lanes the block has (2 to 512). The first 16 are listed; audio17 and up are taken by name."
     },
     {
       "name": "fader",

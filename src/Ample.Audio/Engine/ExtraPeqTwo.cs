@@ -181,7 +181,7 @@ internal sealed partial class PeqRenderer
                 {
                     double[] st = state[c][s];
                     (double b0, double b1, double b2, double a1, double a2) = stages[s];
-                    double y = (b0 * x) + (b1 * st[0]) + (b2 * st[1]) - (a1 * st[2]) - (a2 * st[3]);
+                    double y = Vanishing.Settled((b0 * x) + (b1 * st[0]) + (b2 * st[1]) - (a1 * st[2]) - (a2 * st[3]));
                     st[1] = st[0]; st[0] = x; st[3] = st[2]; st[2] = y;
                     x = y;
                 }

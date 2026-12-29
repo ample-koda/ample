@@ -234,7 +234,8 @@ public sealed class KeyboardPanelShotTests
             for (double high = 180; high <= 320; high += 20)
             {
                 shown.Size(wide, high);
-                IReadOnlyList<string> wrong = CutText.Of(shown.Panel);
+                List<string> wrong = [.. CutText.Of(shown.Panel)];
+                if (shown.Panel.IsReviewing && !shown.Panel.PlanIsInView) wrong.Add("what Keep does is not on the screen");
                 if (wrong.Count == 0) continue;
                 faults.AddRange(wrong.Select(w => $"{state}, {theme}, {wide:0} x {high:0}: {w}"));
                 Save(shown.Frame, dir, $"wrong-{state}-{wide:0}x{high:0}", 1);

@@ -142,3 +142,10 @@ export function visibleRows(count, height, top, room, spare = 8) {
   const first = Math.max(0, Math.floor(top / height) - spare), last = Math.min(count, Math.ceil((top + room) / height) + spare);
   return { first, last: Math.max(first, last) };
 }
+
+/** What the row of a sound without a clip of its own says: short, for the width of the row (twin of ChannelRackSong.WithoutClip). */
+export function withoutClip(node, template, links) {
+  if (!template?.inputs?.some((p) => p.name === 'notes')) return 'Makes its own sound';
+  const from = links.find((l) => l.to === node.id && l.inName === 'notes' && !l.disabled);
+  return from ? `Notes from ${from.from}` : 'No notes yet';
+}

@@ -12,19 +12,19 @@ public static class LookOnlyRules
         "stop", "play-pause", "debug-stop", "view-properties", "view-explorer", "view-toolbox", "settings", "view-blocks", "view-source", "view-arrangement",
         "view-roll", "view-mixer", "view-playlist", "roll-window", "redux", "history", "branches", "history-graph", "compare", "look-only", "exit-preview", "close",
         "find-replace", "command-palette", "keyboard-shortcuts", "visualiser", "source-control", "bars-wider", "bars-narrower", "play-mode",
-        "pattern-song", "view-rack", "close-windows", "go-definition", "find-references",
+        "pattern-song", "pattern-next", "pattern-previous", "view-rack", "view-waveforms", "close-windows", "go-definition", "find-references",
         "show-on-board", "roll-at-caret", "ignore-session", "show-ignored", "check-output", "board-copy",
     };
 
     // menus whose items show or explain; the items in them that do more are named below
-    private static readonly HashSet<string> Menus = new(StringComparer.Ordinal) { "AMPLE", "View", "Play", "Help" };
+    private static readonly HashSet<string> Menus = new(StringComparer.Ordinal) { "View", "Play", "Options", "Assistance" };
 
     private static readonly HashSet<string> Never = new(StringComparer.Ordinal)
     {
-        "Play/Record", "Play/Capture", "Play/Plugins on the keys", "Play/Shared with the song", "Play/Own copy", "Help/Doctor",
+        "Play/Record", "Play/Capture", "Play/Plugins on the keys", "Play/Shared with the song", "Play/Own copy", "Assistance/Doctor", "View/Waveform style",
     };
 
-    private static readonly HashSet<string> Single = new(StringComparer.Ordinal) { "File/Exit" };
+    private static readonly HashSet<string> Single = new(StringComparer.Ordinal) { "File/Exit", "Edit/Copy", "Edit/Select all" };
 
     /// <summary>Gets the ids of the allowed commands.</summary>
     public static IReadOnlyCollection<string> AllowedCommands => Commands;
@@ -48,6 +48,12 @@ public static class LookOnlyRules
         string path = Plain(menu) + "/" + Plain(item);
         return !Never.Contains(path) && (Menus.Contains(Plain(menu)) || Single.Contains(path));
     }
+
+    /// <summary>Whether a submenu stays shut, whatever is in it.</summary>
+    /// <param name="menu">The name of the top menu.</param>
+    /// <param name="item">The header of the submenu.</param>
+    /// <returns>True when nothing in it may be chosen.</returns>
+    public static bool Closes(string? menu, string? item) => Never.Contains(Plain(menu) + "/" + Plain(item));
 
     /// <summary>Whether a file of a revision can be shown (a text the Studio opens; the binary ones are kept in the history as well).</summary>
     /// <param name="path">The project path.</param>

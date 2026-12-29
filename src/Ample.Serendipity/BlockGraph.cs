@@ -60,6 +60,9 @@ public sealed record GraphNode(string Name, string Type, double X, double Y, int
     /// <summary>Gets the blocks of a group card (empty for a block).</summary>
     public IReadOnlyList<string> GroupMembers { get; init; } = [];
 
+    /// <summary>Gets the blocks of a group card that make its sound: those whose sound leaves the group, else the last ones inside (a master).</summary>
+    public IReadOnlyList<string> Heard { get; init; } = [];
+
     /// <summary>Gets whether a group card shows a small picture of its inside (the web's "show contents").</summary>
     public bool Expanded { get; init; }
 
@@ -112,7 +115,7 @@ public sealed record GraphNode(string Name, string Type, double X, double Y, int
     public string OutputType(string output) => IndexIn(Outputs, output) is var i and >= 0 && i < OutputTypes.Count ? OutputTypes[i] : BundledTypes.GetValueOrDefault(output, "");
 
     /// <summary>Gets the height of the block: the header and one row per port on its longest side.</summary>
-    public double Height => BlockGraph.PortsTop + (Math.Max(1, Math.Max(Inputs.Count, Outputs.Count)) * BlockGraph.PortRow) + 8 + (HasAudio ? BlockGraph.FooterHeight : 0) + ExtraHeight;
+    public double Height => BlockGraph.PortsTop + (Math.Max(1, Math.Max(Inputs.Count, Outputs.Count)) * BlockGraph.PortRow) + 8 + (HasAudio ? BlockGraph.WaveRow : 0) + ExtraHeight;
 
     private static int IndexIn(IReadOnlyList<string> list, string name)
     {
@@ -159,6 +162,9 @@ public sealed class BlockGraph
 
     /// <summary>The height of the footer of a block that makes sound (the play button and its waveform).</summary>
     public const double FooterHeight = 36;
+
+    /// <summary>Gets the height of that footer now: 0 when the waveform stands behind the text of the card (<see cref="BlockWaves"/>).</summary>
+    public static double WaveRow => BlockWaves.InRow ? FooterHeight : 0;
 
     /// <summary>The height of one port row.</summary>
     public const double PortRow = 18;
@@ -256,8 +262,10 @@ public sealed class BlockGraph
     /// <param name="spec">The templates (for the ports).</param>
     public static BlockGraph From(AmpleDocument doc, SpecData spec)
     {
-        HashSet<string> names = [.. doc.Blocks.Select(b => b.Name)];
-        List<GraphLink> links = [.. doc.Blocks.SelectMany(b => b.Froms.Where(f => names.Contains(f.Block)).Select(f => new GraphLink(f.Block, f.Output, b.Name, f.Input)))];
+        // two blocks with one name (a typing slip, the parser reports it): the board shows the first, one card per name
+        List<BlockNode> blocks = [.. doc.Blocks.DistinctBy(b => b.Name, StringComparer.Ordinal)];
+        HashSet<string> names = [.. blocks.Select(b => b.Name)];
+        List<GraphLink> links = [.. blocks.SelectMany(b => b.Froms.Where(f => names.Contains(f.Block)).Select(f => new GraphLink(f.Block, f.Output, b.Name, f.Input)))];
 
         // depth: how many blocks feed this one in the longest chain (sources at 0), for blocks without a layout line
         Dictionary<string, int> depth = names.ToDictionary(n => n, _ => 0);
@@ -278,7 +286,7 @@ public sealed class BlockGraph
 
         Dictionary<int, double> columnBottom = [];
         List<GraphNode> nodes = [];
-        foreach (BlockNode block in doc.Blocks)
+        foreach (BlockNode block in blocks)
         {
             TemplateSpec? template = ComponentTemplates.For(doc, block, spec);
             IReadOnlyList<string> inputs = Ports(template?.Inputs.Select(p => p.Name), links.Where(l => l.To == block.Name).Select(l => l.Input));

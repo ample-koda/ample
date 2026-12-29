@@ -89,7 +89,7 @@ public static class SampleSetTools
     /// <param name="envelope">An ADSR object <c>{ attack, hold, decay, sustain, release }</c> to write for the whole set, or null.</param>
     public static string MergeSettings(string existing, string baseName, LoopPoints? loop, JsonElement? envelope)
     {
-        JsonObject root = string.IsNullOrWhiteSpace(existing) ? [] : JsonNode.Parse(existing) as JsonObject ?? [];
+        JsonObject root = string.IsNullOrWhiteSpace(existing) ? [] : Ample.Core.Abstractions.StrictJson.Parse(existing) as JsonObject ?? [];
         if (loop is not null)
         {
             JsonObject loops = root["loops"] as JsonObject ?? [];

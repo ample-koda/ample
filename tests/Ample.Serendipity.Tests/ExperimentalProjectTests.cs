@@ -16,7 +16,7 @@ public sealed class ExperimentalProjectTests : IDisposable
     public void Dispose()
     {
         Environment.SetEnvironmentVariable("AMPLE_EXPERIMENTAL", variableBefore);
-        Directory.Delete(folder, true);
+        TestFolders.DeleteWhenFree(folder);
     }
 
     private async Task<string> MakeProjectAsync(string[] experimental)

@@ -7,23 +7,28 @@
     "files": [
       {
         "file": "kick.wav",
-        "bytes": 149892
+        "bytes": 149892,
+        "sha256": "630206534244158879be373752609e5301e4e6f233f8f375ae52c7a4e01f7d59"
       },
       {
         "file": "snare.wav",
-        "bytes": 170084
+        "bytes": 170084,
+        "sha256": "1c8165196176ac5205ef80714ae2c94a811544729f199254b754cbd436cbf2a0"
       },
       {
         "file": "hat.wav",
-        "bytes": 109654
+        "bytes": 109654,
+        "sha256": "06ea9e10147c1aba71a314c1b526a61a5991b42824221dc0c01be907299b37d1"
       },
       {
         "file": "open.wav",
-        "bytes": 334362
+        "bytes": 334362,
+        "sha256": "a5ee2491fe7a0a0e807f1c0abc2e2c040f759f38ce2656d8f99043cc106f2b03"
       },
       {
         "file": "tom.wav",
-        "bytes": 220288
+        "bytes": 220288,
+        "sha256": "0e2cf6d2f90db3013561b364cf949a49be03691a15920b9219acca87dc9aedcf"
       }
     ]
   },
@@ -35,31 +40,38 @@
     "files": [
       {
         "file": "a1.wav",
-        "bytes": 361698
+        "bytes": 361698,
+        "sha256": "05bd278aec36d9657ca0770485b37f3d6302c227797e027e42b2a75e9a4aa755"
       },
       {
         "file": "c2.wav",
-        "bytes": 352878
+        "bytes": 352878,
+        "sha256": "014c9a1e1bb6ab5cd6cc2be1652fff82a676f134da1304b6357db8bdd88808f3"
       },
       {
         "file": "eb1.wav",
-        "bytes": 405798
+        "bytes": 405798,
+        "sha256": "445dbb47e8d4dd8b965d35b68c16271dc852f56a72f1fb9b7ac3d15b9553dd1d"
       },
       {
         "file": "gb1.wav",
-        "bytes": 370518
+        "bytes": 370518,
+        "sha256": "ffc62cb4a9c4b4e3810e8937d0865a9e8a769bb37ac0067cdec1fb0f672c0c56"
       },
       {
         "file": "a2.wav",
-        "bytes": 335238
+        "bytes": 335238,
+        "sha256": "5ac69ed4c32199a59c6881888d37c7e0a56333004f8a305967539ecdd1c93fdf"
       },
       {
         "file": "c3.wav",
-        "bytes": 335238
+        "bytes": 335238,
+        "sha256": "857242f85a7993e7f04af031446d0cb46fdbdf450a6b813a480187dcb150f13f"
       },
       {
         "file": "gb2.wav",
-        "bytes": 352878
+        "bytes": 352878,
+        "sha256": "880cf9dcd1dad95bf75471ae13dbca53f5f245f6715185a014b2ff673c368f71"
       }
     ]
   },
@@ -71,39 +83,48 @@
     "files": [
       {
         "file": "a2.wav",
-        "bytes": 372174
+        "bytes": 372174,
+        "sha256": "a6d4f2d45fb61ac9f8009d76f0d1cd02339ae8b70c353b30668ce3c43b82a34f"
       },
       {
         "file": "c3.wav",
-        "bytes": 372174
+        "bytes": 372174,
+        "sha256": "ec32f69fd68c54863db5a9f3e6aee360f58e25d1a148dd259eb0efcc3cb689ec"
       },
       {
         "file": "e2.wav",
-        "bytes": 372174
+        "bytes": 372174,
+        "sha256": "d4124f901efa7d256d820de4913e7a511f936a6cc236393139b348d9676febc1"
       },
       {
         "file": "eb3.wav",
-        "bytes": 372174
+        "bytes": 372174,
+        "sha256": "946f05b6b606a3a50776b38391f7f1a9f57877bf022c6f41f0a76f160a87218d"
       },
       {
         "file": "gb2.wav",
-        "bytes": 372174
+        "bytes": 372174,
+        "sha256": "03d0ec582b79e1f971e1356908660669dc3c6650b7164d95883f5cfe5c8c89ba"
       },
       {
         "file": "a3.wav",
-        "bytes": 372174
+        "bytes": 372174,
+        "sha256": "dcdabf194da2de8727d622651f5beb7db69cb6caf9f63ddd02a36ee563b9fb3a"
       },
       {
         "file": "c4.wav",
-        "bytes": 372174
+        "bytes": 372174,
+        "sha256": "d55635537718ee6b9f3eee2976d2438fbe7e3b0f3025deaab54e9738cdb05b85"
       },
       {
         "file": "gb3.wav",
-        "bytes": 372174
+        "bytes": 372174,
+        "sha256": "56dc0f36ea75bf1fcdaf132a55f14133381222fd45373de637fdf2fa007f5bb0"
       },
       {
         "file": "a4.wav",
-        "bytes": 372174
+        "bytes": 372174,
+        "sha256": "6776ec02f9ce9ed9e311f2b2fa1ca1227ece63ccb3ccdafb3821ab5de25812d1"
       }
     ]
   },
@@ -115,7 +136,8 @@
     "files": [
       {
         "file": "piano.sf2",
-        "bytes": 2383268
+        "bytes": 2383268,
+        "sha256": "81070c0e4359d0b36c7229848e2efec4da85b3233d43fa6cef858adbcd7d5eea"
       }
     ]
   },
@@ -127,11 +149,13 @@
     "files": [
       {
         "file": "rain.wav",
-        "bytes": 2116844
+        "bytes": 2116844,
+        "sha256": "ed09fa1069619b005a812c1788fb22b19042a64f3d57476a37a23f15672729a8"
       },
       {
         "file": "car.wav",
-        "bytes": 508062
+        "bytes": 508062,
+        "sha256": "6d049b335ae6a5c05a7ae0ab957bdb7ba62ec52bc863c9e30bd19e87fab46d7d"
       }
     ]
   },
@@ -143,35 +167,43 @@
     "files": [
       {
         "file": "bass.wav",
-        "bytes": 17568
+        "bytes": 17568,
+        "sha256": "9288719251209e4d676f32a87d20d38a67e02a468129dd28a922c5a2915100cd"
       },
       {
         "file": "bell.wav",
-        "bytes": 176444
+        "bytes": 176444,
+        "sha256": "36bc66974292f2c4d122f892a55622282853a994a78321a7b67cfeba50e5658a"
       },
       {
         "file": "hat.wav",
-        "bytes": 9746
+        "bytes": 9746,
+        "sha256": "06e47114e2aa54ac73f502cd15bab232de25d3950c3bebd7b070b81170581b61"
       },
       {
         "file": "kick.wav",
-        "bytes": 30032
+        "bytes": 30032,
+        "sha256": "9f8f4bcb10191666f46b527f45a68a9de9a483a29f8ececc1b6e5f4f4a833f95"
       },
       {
         "file": "lead.wav",
-        "bytes": 4764
+        "bytes": 4764,
+        "sha256": "5e4080581490fcc496ffc96c6f8f15bebc41f219e89e97a874deefec3b11c86c"
       },
       {
         "file": "pad.wav",
-        "bytes": 176444
+        "bytes": 176444,
+        "sha256": "bad9ec961bae763e0a7c1cb73539daccf04e0168dd9470a568a7fd05d6bfd19a"
       },
       {
         "file": "pluck.wav",
-        "bytes": 114704
+        "bytes": 114704,
+        "sha256": "ce518ed12fd99795c5a7aa87edda5d96a8796cc047838964c96811738aae1e21"
       },
       {
         "file": "snare.wav",
-        "bytes": 22976
+        "bytes": 22976,
+        "sha256": "119bdc06da734fbcb1eb35e9b9bfc1a68b4379f348a38c5f8dc606fbd9fcf065"
       }
     ]
   }

@@ -35,6 +35,10 @@ public sealed class EffectStateOnTheSongClockTests(ITestOutputHelper output)
         { "filter", "type=lowpass;cutoff=100.3 Hz;lfo_rate=1/16t;lfo_depth=0.7;lfo_shape=saw;resonance=20.3", 3 },
         { "filter", "type=notch;cutoff=100.3 Hz;lfo_rate=1/2;lfo_depth=3.1;lfo_shape=square", 1 },
         { "filter", "type=bandpass;cutoff=" + Curve + ";lfo_rate=1/8;lfo_depth=1.1;resonance=" + Peak, 5 },
+        // the filter with a model: a drawn cutoff and peak, a wobble, a comb with its line
+        { "filter", "model=ladder;type=lowpass;slope=24;resonance=" + Peak + ";cutoff=" + Curve, 4 },
+        { "filter", "model=diode;type=lowpass;cutoff=100.3 Hz;lfo_rate=1/8t;lfo_depth=1.7;drive=40;resonance=55.5", 2 },
+        { "filter", "model=clean;type=comb+;cutoff=" + Curve + ";resonance=80", 1 },
         // the tremolo and the auto-pan: a sine, a triangle, a square, a gate pattern, a synced rate; a rate and a phase that no bar divides
         { "tremolo", "rate=0.7;depth=83;phase=33.3", 1 },
         { "tremolo", "rate=5.3;depth=61;shape=triangle;mode=autopan", 3 },

@@ -2,10 +2,11 @@
 // the keys of the person on top of them (localStorage `ample.keymap`: { "<command id>": ["Ctrl+K"] }; the keys sheet has a Change button per command), the sheet that lists
 // them (? or F1) and the command palette (Ctrl+Shift+P).
 import { el, toast } from './ui.js';
-import { S, flat, notify, select } from './store.js';
+import { S, flat, notify, readOnly, select } from './store.js';
 import { behaviour, onBehaviour, setBehaviour } from './workflow.js';
 import { clashes, commandId, KEY_SETS, KEY_SET_TITLES, keyText, scopeOf, scopesMeet, setKeysOf } from '../lib/key-sets.mjs';
 import { emptyText, findEntries } from '../lib/command-search.mjs';
+import { arrange } from '../lib/thing-menu.mjs';
 import { openLeft } from './layout.js';
 import { V } from './views.js';
 import { leavesSpace } from './keep-focus.js';
@@ -24,6 +25,26 @@ const readOverrides = () => { try { return JSON.parse(localStorage.getItem(STORE
  */
 export function registerCommand(command) { commands.set(command.id, { group: 'General', keys: [], words: [], ...command }); }
 export const listCommands = () => [...commands.values()];
+
+// The actions of the thing that is chosen in the view that has the focus: the palette lists them with the name of the thing in front (the same rows as its menu).
+const thingProviders = new Map();
+/** `provider()` gives `{ name, plan, items }` of the chosen thing of a view, or null when the view is not the one in front. */
+export function registerThingActions(id, provider) { thingProviders.set(id, provider); }
+function thingEntries() {
+  const out = [];
+  for (const provider of thingProviders.values()) {
+    const thing = provider();
+    if (!thing) continue;
+    for (const action of arrange(thing.plan, thing.items).actions) {
+      const item = action.item ?? {};
+      if (item.colour || !item.fn) continue;
+      const why = item.reason || (item.disabled ? 'Not possible now' : readOnly() && item.edits ? 'The song is read-only' : null);
+      const hint = action.inside || action.keys || 'action';
+      out.push({ label: `${thing.name}: ${action.name}`, words: [action.inside, 'menu'], hint, kind: 'action', why, run: () => (why ? toast(why) : item.fn()) });
+    }
+  }
+  return out;
+}
 /** The set of keys that holds now: `ample` or `nectar`. */
 export const keySet = () => behaviour('keys.profile');
 /** The keys a command has when the person changed nothing: those of the set, else the ones it was registered with. */
@@ -327,6 +348,7 @@ export function openPalette() {
       label: n.title || n.id, words: [], hint: `${n.tpl} block`, kind: 'block', why: null,
       run: () => { select(n.id); notify(); document.dispatchEvent(new CustomEvent('ample:reveal', { detail: n.id })); },
     })),
+    ...thingEntries(),
   ];
   const link = (id, textContent, onclick) => el('button', { type: 'button', id, className: 'cmdk-link', textContent, onclick });
   const draw = () => {

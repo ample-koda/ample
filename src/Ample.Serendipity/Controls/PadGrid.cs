@@ -160,7 +160,7 @@ public sealed class PadGrid : Grid
             {
                 Selected = at;
                 pad.ContextMenu = MenuFor?.Invoke(at);
-                if (pad.ContextMenu is { } menu) menu.IsOpen = true;
+                if (pad.ContextMenu is { } menu) ThingMenu.Open(menu, "plain");
                 e.Handled = true;
             };
             pad.ContextMenu = new ContextMenu();   // without one WPF never asks

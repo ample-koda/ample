@@ -58,10 +58,43 @@ public sealed record RollScale(int Root, string Id)
         return root < 0 ? null : new RollScale(root, parts[1]);
     }
 
+    /// <summary>The scale of a song: that of the chosen clip, else the one that every clip with a scale has. Null when there is none, or when the clips differ.</summary>
+    /// <param name="doc">The song.</param>
+    /// <param name="chosen">The chosen block, or null.</param>
+    /// <returns>The scale.</returns>
+    public static RollScale? OfSong(AmpleDocument? doc, string? chosen)
+    {
+        RollScale? only = null;
+        bool differ = false;
+        foreach (BlockNode clip in doc?.Blocks.Where(b => b.Type == "midi-clip") ?? [])
+        {
+            if (Parse(clip.Parameters.LastOrDefault(p => p.Name == "scale")?.Value) is not { } scale) continue;
+            if (clip.Name == chosen) return scale;
+            differ |= only is not null && only != scale;
+            only = scale;
+        }
+
+        return differ ? null : only;
+    }
+
     /// <summary>Whether a pitch is a tone of the scale.</summary>
     /// <param name="pitch">The MIDI pitch.</param>
     /// <returns>True for a tone.</returns>
     public bool Has(int pitch) => NoteTheory.Scales[Id].Contains(((pitch - Root) % 12 + 12) % 12);
+
+    /// <summary>The tone of the scale nearest to a pitch; the lower one when two are as near.</summary>
+    /// <param name="pitch">The MIDI pitch.</param>
+    /// <returns>The tone.</returns>
+    public int Nearest(int pitch)
+    {
+        for (int by = 0; by < 12; by++)
+        {
+            if (pitch - by >= 0 && Has(pitch - by)) return pitch - by;
+            if (pitch + by <= 127 && Has(pitch + by)) return pitch + by;
+        }
+
+        return pitch;
+    }
 
     /// <summary>Whether a pitch is the root.</summary>
     /// <param name="pitch">The MIDI pitch.</param>

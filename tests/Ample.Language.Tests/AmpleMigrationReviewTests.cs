@@ -24,14 +24,177 @@ public sealed class AmpleMigrationReviewTests
         SongMigrationPlan plan = AmpleMigration.Plan(old, Corpus.Spec);
         string lf = old.Replace("\r\n", "\n", StringComparison.Ordinal);
         AmpleDocument before = Parse(lf), after = Parse(plan.Text);
-        // the editor offers the fix only where the song reads differently (AMP1133); the fix itself must exist for every song
-        Assert.NotNull(AmpleMigration.MigrateFix(lf.Split('\n'), before.Project!, before.Blocks, Corpus.Spec, before));
+        // the editor offers the fix only where the song reads differently (AMP1133); the fix itself must exist for every song, and applied it gives the song of the plan
+        Fix? offered = AmpleMigration.MigrateFix(lf.Split('\n'), before.Project!, before.Blocks, Corpus.Spec, before);
+        (Fix? asked, string? reason) = AmpleMigration.CheckFix(old, Corpus.Spec);
+        Assert.Null(reason);
+        Assert.Equal(plan.Text, Applied(lf, offered!));
+        Assert.Equal(plan.Text, Applied(lf, asked!));
+        if (Migration(before) is { } shown) Assert.Equal(plan.Text, Applied(lf, shown));
+        if (Migration(Parser.Parse(old, Corpus.Spec, new ParseOptions { MigrationCheck = false })) is { } typed) Assert.Equal(plan.Text, Applied(lf, typed));
+        Assert.Equal(plan.Text, AmpleMigration.Plan(plan.Text, Corpus.Spec).Text);
         Assert.Equal(AmpleVersions.Current, after.Project!.Ample);
         Assert.Empty(Errors(after).Except(Errors(before)));
         Dictionary<string, Dictionary<string, string>> want = Read(AmpleVersions.ForBuild(before)), got = Read(after);
+        foreach (BlockNode gone in before.Blocks.Where(b => b.Type == "variants")) want.Remove(gone.Name);   // it makes no sound and goes
         Assert.Equal(want.Keys.Order(), got.Keys.Order());
         foreach ((string block, Dictionary<string, string> ps) in want) Assert.Equal(ps.OrderBy(k => k.Key), got[block].OrderBy(k => k.Key));
     }
+
+    // the migration that the problems of a song offer, or null
+    private static Fix? Migration(AmpleDocument doc) =>
+        doc.Diagnostics.SelectMany(d => (d.Alternatives ?? []).Prepend(d.Fix)).FirstOrDefault(f => f?.Label.StartsWith("Migrate", StringComparison.Ordinal) == true);
+
+    // a replacement as an editor applies it (columns are code points; the lines of these songs up to the change are plain, or the change ends at the end of a line)
+    private static string Applied(string text, Fix fix)
+    {
+        string[] lines = text.Split('\n');
+        int last = (fix.EndLine == 0 ? fix.Line : fix.EndLine) - 1;
+        Assert.Equal(("replace", 1, lines[last].EnumerateRunes().Count() + 1), (fix.Kind, fix.Col, fix.EndCol));
+        return string.Join('\n', [.. lines.Take(fix.Line - 1), fix.Text, .. lines.Skip(last + 1)]);
+    }
+
+    // every entry point refuses, and no migration is offered as checked
+    private static void Refused(string old, string because)
+    {
+        Assert.Contains(because, Assert.Throws<InvalidOperationException>(() => AmpleMigration.Plan(old, Corpus.Spec)).Message, StringComparison.Ordinal);
+        (Fix? asked, string? reason) = AmpleMigration.CheckFix(old, Corpus.Spec);
+        Assert.Null(asked);
+        Assert.Contains(because, reason, StringComparison.Ordinal);
+        Assert.Null(Migration(Parse(old)));
+    }
+
+    private const string Synth = "synth s at 1 for 1 {\n  wave saw\n}\n\n";
+    private const string Reader = "volume g {\n  from v.pick -> audio   # what was picked\n  gain -3\n}\n";
+    private const string Pass = "component koda.fx.t version 1.0.0 current {\n  input audio: Audio\n  output audio: Audio\n  property hard: Bool = false\n  process {\n";
+    private const string EndPass = "  }\n}\n\n";
+    private const string Uses = Synth + "koda.fx.t g {\n  from s.audio -> audio\n}\n\nkoda.fx.t h {\n  hard true\n  from s.audio -> audio\n}\n";
+
+    public static TheoryData<string, string> Forms => new()
+    {
+        { "a variants block", Synth + "variants v {\n  count 3\n  from s.audio -> block   # take one\n}\n\n" + Reader },
+        { "a variants block with a quoted name", Synth + "variants \"my v\" {\n  from s.audio -> block\n}\n\n" + Reader.Replace("v.pick", "\"my v\".pick", StringComparison.Ordinal) },
+        { "a variants block in a comment", "/* later\nvariants v {\n}\n*/\n" + Synth + Reader.Replace("v.pick", "s.audio", StringComparison.Ordinal) },
+        { "internal port names", Synth + "volume g {\n  from s.out -> in\n  gain -3\n}\n" },
+        { "a header with its class and number", "synth s stable@1.0 at 1 for 1 {\n  wave saw\n}\n\neq e {\n  from s.audio -> audio\n  low 3\n}\n" },
+        { "a fail that is caught", Pass + "    try {\n      fail \"boom\"\n    } catch (e) {\n      emit audio\n    }\n" + EndPass + Uses },
+        { "a component of the song", Pass + "    emit audio\n      |> eq(low=3dB)   # warm\n" + EndPass + Uses },
+        { "a component with a branch", Pass + "    if hard {\n      emit audio |> compressor(ratio=4)\n    } else {\n      emit audio |> eq(low=3dB)\n    }\n" + EndPass + Uses },
+        { "an error the song has", "midi-clip c at 1 for 1 {\n  notes 1:0:1:60:100\n}\n\neq e {\n  from nosuch.audio -> audio\n  low 3\n}\n" },
+        { "strict", Synth + "eq e {\n  from s.audio -> audio\n  low 3\n}\n" },
+    };
+
+    [Theory]
+    [MemberData(nameof(Forms))]
+    public void Every_entry_point_gives_the_same_migration(string form, string body)
+    {
+        string strict = form == "strict" ? "  strict on" : string.Empty;
+        for (int from = 1; from < AmpleVersions.Current; from++) Same($"composition \"x\" {{ ample {from}  tempo 100  master-seed 1{strict} }}\n\n{body}");
+        if (strict.Length == 0) Same("project \"x\" { tempo 100  master-seed 1 }\n\n" + body);
+    }
+
+    private const string Head3 = "composition \"x\" { ample 3  tempo 100  master-seed 1 }\n\n";
+
+    [Theory]
+    [InlineData("variants v {\n  count 3\n}\n\n", "AMP2004")]                       // nothing feeds the block: the link has no place to go
+    [InlineData("variants v {\n  count 3; from s.audio -> block\n}\n\n", "AMP2004")]
+    [InlineData("variants v {\n  count 3; from nosuch.audio -> block\n}\n\n", "named \"v\"")]   // the old song has an AMP2004 too, about another block
+    public void A_link_that_a_migration_would_leave_without_its_block_is_refused_everywhere(string variants, string because) =>
+        Refused(Head3 + Synth + variants + Reader, because);
+
+    [Fact]
+    public void A_caught_fail_whose_code_is_read_is_refused_everywhere() =>
+        Refused(Head3 + Pass + "    try {\n      fail \"boom\"\n    } catch (e) {\n      warn e.code\n    }\n    emit audio\n" + EndPass + Uses, "reads e.code");
+
+    [Fact]
+    public void A_component_of_the_song_keeps_its_old_reading_in_its_process()
+    {
+        string old = Head3 + Pass + "    emit audio |> eq(low=3dB)\n" + EndPass + Uses;
+        Assert.Contains($"eq(low=3dB, takes=\"{AmpleVersions.FloatInputLegacy}\")", AmpleMigration.Plan(old, Corpus.Spec).Text, StringComparison.Ordinal);
+    }
+
+    // the clip a Notes component makes has no place for the old word: a step whose reading changed is refused, a component without one migrates
+    [Theory]
+    [InlineData("emit 1:0:4:60:100;tie=1 2:0:4:60:100;tie=1", false)]
+    [InlineData("emit \"1:0:4:60:100;tie=1 2:0:4:60:100;tie=1\" |> repeat(2)", true)]
+    public void A_notes_component_of_the_song_that_would_read_otherwise_is_refused(string emit, bool refused)
+    {
+        string old = Head3 + "component demo.x.held version 1.0.0 current {\n  output notes: Notes\n  process {\n    " + emit + "\n  }\n}\n"
+            + "demo.x.held held at 1 for 4 {\n}\nsynth s at 1 for 4 {\n  from held.notes -> notes\n}\n";
+        if (refused) Refused(old, "a component of this song");
+        else Same(old);
+    }
+
+    [Fact]
+    public void A_component_file_keeps_the_take_rule_of_an_effect_and_only_the_migration_writes_that_word()
+    {
+        string file = "ample 3\n\n" + Pass + "    emit audio |> eq(low=3dB)\n" + EndPass;
+        string migrated = ComponentFileMigration.Plan(file, Corpus.Spec).Text;
+        Assert.Contains($"takes=\"{AmpleVersions.FloatInputLegacy}\"", migrated, StringComparison.Ordinal);
+        foreach (string other in new[] { "eq(low=3dB, takes=16)", $"reverb(takes=\"{AmpleVersions.FloatInputLegacy}\")" })
+        {
+            Assert.Contains("AMP2235", Errors(Parse(Head3 + Pass + "    emit audio |> " + other + "\n" + EndPass + Uses)));
+        }
+    }
+
+    [Fact]
+    public void A_comment_after_the_composition_line_stays() =>
+        Assert.StartsWith("composition \"x\" { ample 4  takes 16  tempo 100  master-seed 1 }   # the song\n",
+            AmpleMigration.Plan("composition \"x\" { ample 2  tempo 100  master-seed 1 }   # the song\n", Corpus.Spec).Text, StringComparison.Ordinal);
+
+    [Theory]
+    [InlineData("composition \"x\" { ample 999  tempo 100  master-seed 1 }\n", "AMPLE 999")]
+    [InlineData("composition \"x\" { }\n", "version cannot be written")]
+    public void A_version_that_cannot_be_moved_is_refused_everywhere(string song, string because) => Refused(song, because);
+
+    // a conversion alone is no other reading: the problems do not say that blocks read differently
+    [Fact]
+    public void A_song_that_is_only_converted_gets_no_note_about_its_blocks() =>
+        Assert.DoesNotContain(Parse(Head3 + "synth s at 1 for 1 {\n  wave saw\n}\n\nvolume g {\n  from s.out -> in\n  gain -3\n}\n").Diagnostics, d => d.Code == "AMP1150");
+
+    // the seed of a block is made from its name: the rename that ample 2 asks for would change what it draws
+    [Theory]
+    [InlineData("drums default at 1 for 1 {\n  kit 808\n}\n")]
+    [InlineData("midi-clip c at 1 for 1 {\n  notes 1:0:1:60:100\n}\nmidi-humanize default {\n  from c.notes -> notes\n}\n")]
+    public void A_block_named_default_that_draws_from_its_name_is_not_renamed_without_a_word(string body) => Refused(Head1 + body, "named default");
+
+    [Theory]
+    [InlineData("midi-clip default at 1 for 1 {\n  notes 1:0:1:60:100\n}\nsynth s at 1 for 1 {\n  from default.notes -> notes\n}\n")]
+    [InlineData("drums default at 1 for 1 {\n  kit 808\n  seed 5\n}\n")]
+    public void A_block_named_default_that_draws_nothing_from_its_name_is_renamed_everywhere(string body)
+    {
+        SongMigrationPlan plan = AmpleMigration.Plan(Head1 + body, Corpus.Spec);
+        Assert.Contains(" default-1 ", plan.Text, StringComparison.Ordinal);
+        Assert.Equal(plan.Text, Applied(Head1 + body, AmpleMigration.CheckFix(Head1 + body, Corpus.Spec).Fix!));
+    }
+
+    [Theory]
+    [InlineData("composition \"x\" { ample 3  tempo 100  master-seed 1 }\n\neq e {\n  low 3\n}\n")]
+    [InlineData("composition \"x\" { ample 4  tempo 100  master-seed 1 }\n")]   // returns early
+    [InlineData("no song")]
+    public void The_check_leaves_the_options_of_the_caller_as_they_are(string text)
+    {
+        int preflights = 0;
+        ParseOptions options = new()
+        {
+            Preflight = (_, _) => { preflights++; return []; },
+            ExtraDiagnostics = [new Diagnostic("AMP2004", Severity.Error, 1, 1, 2, "of the host", string.Empty, null, null)],
+            NoteFlowCache = new NoteFlowCache(),
+        };
+        Dictionary<string, object?> before = Values(options);
+        _ = AmpleMigration.CheckFix(text, Corpus.Spec, options);
+        Assert.Equal(before, Values(options));
+        Assert.Equal(0, preflights);   // a check of the host on one parse is no part of how the song reads
+        using CancellationTokenSource stop = new();
+        stop.Cancel();
+        options.Cancel = stop.Token;
+        before = Values(options);
+        Assert.Throws<OperationCanceledException>(() => AmpleMigration.CheckFix(text, Corpus.Spec, options));
+        Assert.Equal(before, Values(options));
+    }
+
+    private static Dictionary<string, object?> Values(ParseOptions options) => typeof(ParseOptions).GetProperties().Where(p => p.GetMethod is { IsStatic: false })
+        .ToDictionary(p => p.Name, p => p.GetValue(options), StringComparer.Ordinal);
 
     [Fact]
     public void Probe_a_song_for_a_future_version_is_not_moved_down_by_migrate()

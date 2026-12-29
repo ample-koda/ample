@@ -660,6 +660,8 @@ public sealed class StreamingTwinTests : IAsyncLifetime
     [InlineData("filter", "cutoff auto(1:400.5, 2:2000.25)")]
     [InlineData("filter", "cutoff auto(1:400, 2:2000)|resonance auto(1:10.5, 2:60.5)")]
     [InlineData("filter", "cutoff 700.5|lfo_rate 1/4|lfo_depth 1.5")]
+    [InlineData("filter", "model ladder|slope 24|cutoff 700.5|resonance 60.5|drive 20.5")]
+    [InlineData("filter", "model diode|cutoff auto(1:400.5, 2:2000.25)|resonance 70|lfo_rate 1/4|lfo_depth 1.5")]
     [InlineData("delay", "time 130.5|feedback 40.5|mix 33.3")]
     [InlineData("delay", "time 130|mix auto(1:10.5, 2:80.5)")]
     [InlineData("reverb", "size 50.5|decay 60.5|mix 25.5")]
@@ -811,12 +813,14 @@ public sealed class StreamingTwinTests : IAsyncLifetime
         }
 
         int from = expected[0].Length / 2;
+        source.Pump();   // the ring is full of the old place, as the feeder thread leaves it when it comes first
         source.Seek(from);
+        Assert.False(source.ReadyNow());   // the reader lets go of the old place, so that the ring has room for the new one
         int frames = expected[0].Length - from;
         float[] mix = new float[frames * 2];
         for (int at = 0; at < frames; at += 480)
         {
-            for (int guard = 0; guard < 1000 && source.Contiguous() == 0; guard++) source.Pump();   // after the seek the ring fills first (no underrun in the test)
+            source.Pump();   // after the seek the ring fills first, and it stays full: this reads faster than a sound card (no underrun in the test)
             int n = Math.Min(480, frames - at);
             voice.Render(mix.AsSpan(at * 2, n * 2), n);
         }
@@ -841,7 +845,7 @@ public sealed class StreamingTwinTests : IAsyncLifetime
         float[] mix = new float[frames * 2];
         for (int at = 0; at < frames; at += 480)
         {
-            for (int guard = 0; guard < 1000 && source.Contiguous() == 0; guard++) source.Pump();
+            source.Pump();   // keeps the ring full: this reads faster than a sound card, and a buffer can go over the end of a chunk
             int n = Math.Min(480, frames - at);
             voice.Render(mix.AsSpan(at * 2, n * 2), n);
         }

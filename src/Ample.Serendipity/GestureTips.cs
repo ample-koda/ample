@@ -66,7 +66,8 @@ public static class GestureTips
             return "Tip: a double click on a card opens its editor; the button with the brackets shows its line in the source.";
         }
 
-        return tip.Text.Replace(" (F12 too)", KeyMap.Now("go-definition") is { } keys ? " (" + keys + " too)" : string.Empty, StringComparison.Ordinal);
+        return tip.Text.Replace(" (F12 too)", KeyMap.Now("go-definition") is { } keys ? " (" + keys + " too)" : string.Empty, StringComparison.Ordinal)
+            .Replace(", and Ctrl+Space shows what fits here", KeyMap.Now("complete") is { } complete ? ", and " + complete + " shows what fits here" : string.Empty, StringComparison.Ordinal);
     }
 
     /// <summary>The tip with an id, or null.</summary>
@@ -120,7 +121,7 @@ public static class GestureTips
         if (!settings.Dismissed.Contains(tip.Id)) settings.Dismissed.Add(tip.Id);
     }
 
-    /// <summary>Shows the tips again from the start (Help > Show the tips again).</summary>
+    /// <summary>Shows the tips again from the start (Assistance > Show the tips again).</summary>
     /// <param name="settings">The settings.</param>
     public static void Reset(TipSettings settings)
     {

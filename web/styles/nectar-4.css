@@ -27,19 +27,15 @@ body:not([data-transport=pattern-song]) .tb-mode{display:none}
 .tb-tempo input[aria-invalid=true]{border-color:#e14b4b}
 .tb-error{position:absolute;left:0;top:calc(100% + 4px);z-index:60;width:max-content;max-width:280px;padding:5px 8px;border-radius:6px;background:var(--panel2);border:1px solid #e14b4b;font-size:12px}
 .tb-meter{font-size:12px;color:var(--dim);min-width:26px;text-align:center}
-/* room for the longest words of Play (Build and play) and Stop (Cancel build): the header does not move when a build starts */
-@media (min-width:900px){#transport-bar>.transport-combo{min-width:168px}#transport-bar>#btn-stop{min-width:128px}}
 @media (max-width:1100px){#tb-tap,#tb-meter,#tb-repeat{display:none}}
-@media (max-width:700px){#tb-record,.tb-mode,#tb-place,#tb-click,.tb-tempo{display:none}}
+@media (max-width:700px){#tb-record,.tb-mode,#tb-place,#tb-click,.tb-tempo,#tb-more{display:none}.transport-bar{flex-wrap:nowrap}}   /* a phone has them in its own menu */
+@media (max-width:700px),(pointer:coarse){.transport-bar button{min-height:44px}}
 /* one Play on the screen where the bar plays the pattern and the song (transport.modes): the views keep their buttons, the names stay for keys and tests */
 body[data-transport=pattern-song] :is(#sq-play,#sq-stop,.sqmode,#tp-play){display:none}
 body[data-transport=pattern-song] .pl-toolbar>button:is([aria-label^="Build if needed"],[aria-label=Stop]){display:none}
 .start-mark{position:absolute;top:0;bottom:0;width:0;border-left:2px solid #f0932b;pointer-events:none;z-index:3}
 .start-mark::before{content:'';position:absolute;left:-8px;top:0;border:7px solid transparent;border-top:9px solid #f0932b}
 
-/* a menu line that cannot be chosen, and its key or reason at the right */
-#menu .menu-hint{margin-left:auto;padding-left:18px;font-size:11px;color:var(--dim);white-space:nowrap}
-#menu .disabled{opacity:.5;cursor:default}
 .control-menu-open{outline:1px solid #ff5fb0;outline-offset:2px;border-radius:6px}
 
 .mixer-strip-chosen,.mixchan.chosen,.mixstrip.chosen{box-shadow:inset 0 0 0 1px var(--acc)}

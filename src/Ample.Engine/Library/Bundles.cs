@@ -182,14 +182,17 @@ public static class Bundles
                         string relative = "takes/" + block.Name + "/" + role + ".bin";
                         string target = Path.Combine(folder, relative.Replace('/', Path.DirectorySeparatorChar));
                         Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+                        // security-ok: the new folder of this bundle in the library of the person, not a project
                         File.WriteAllBytes(target, data);
                         takes.Add(new BundleTakeRef(block.Name, role, relative, Hash(data)));
                     }
                 }
             }
 
+            // security-ok: the new folder of this bundle in the library of the person, not a project
             File.WriteAllBytes(Path.Combine(folder, "blocks.amplet"), Encoding.UTF8.GetBytes(text.ToString().TrimEnd() + "\n"));   // the library home is not a project: no command bus
             BundleInfo info = new(1, id, name.Trim(), description.Trim(), created, [.. chosen.OrderBy(b => b.Line).Select(b => b.Name)], slots, [.. files.Select(f => new BundleFileRef(f.Key, f.Value))], takes, [.. open.Distinct(StringComparer.Ordinal)], seeds);
+            // security-ok: the new folder of this bundle in the library of the person, not a project
             File.WriteAllBytes(Path.Combine(folder, "bundle.json"), Encoding.UTF8.GetBytes(JsonSerializer.Serialize(info, Json)));
             return info;
         }
@@ -231,6 +234,8 @@ public static class Bundles
         HashSet<string> conflicts = new(StringComparer.Ordinal);
         foreach (BundleFileRef file in info.Files)
         {
+            // a bundle can come from somebody else: a file of it never becomes the settings of git, an assistant or an editor (security finding 204)
+            if (Ample.Audio.IO.SteeringFiles.Steers(file.Path)) throw new AmpleException("AMP5201", $"The bundle has a file that would steer git, an assistant or an editor: '{file.Path}'.");
             string target = Ample.Audio.Engine.EngineFiles.Resolve(projectRoot, file.Path);
             if (File.Exists(target))
             {

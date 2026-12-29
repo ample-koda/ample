@@ -19,6 +19,7 @@ public sealed class SegmentHandOver : IAudioVoice, MidiLive.ISongVoice
     private readonly int channels;
     private readonly int fade;
     private readonly long patience;
+    private readonly Func<long, long>? placeOf;
     private readonly short[] skip = new short[Chunk], skipRight = new short[Chunk];
     private readonly float[] before, after;
     private int stage;   // 0: the old sound, while the new one catches up; 1: the fade; 2: the new sound alone
@@ -33,8 +34,11 @@ public sealed class SegmentHandOver : IAudioVoice, MidiLive.ISongVoice
     /// <param name="channels">The channels of the output.</param>
     /// <param name="fadeFrames">The frames of the fade (output frames).</param>
     /// <param name="patienceFrames">After this many output frames the new sound takes over as it is, ready at the place or not.</param>
-    public SegmentHandOver(IAudioVoice old, SegmentInput oldInput, SegmentVoice next, int channels, int fadeFrames, long patienceFrames)
+    /// <param name="placeOf">The frame of the new session for a frame of the old one, or null when they are the same.</param>
+    public SegmentHandOver(
+        IAudioVoice old, SegmentInput oldInput, SegmentVoice next, int channels, int fadeFrames, long patienceFrames, Func<long, long>? placeOf = null)
     {
+        this.placeOf = placeOf;
         this.old = old ?? throw new ArgumentNullException(nameof(old));
         this.oldInput = oldInput ?? throw new ArgumentNullException(nameof(oldInput));
         this.next = next ?? throw new ArgumentNullException(nameof(next));
@@ -109,7 +113,7 @@ public sealed class SegmentHandOver : IAudioVoice, MidiLive.ISongVoice
     private bool Ready()
     {
         SegmentInput input = next.Input;
-        long at = oldInput.Position;
+        long at = placeOf is null ? oldInput.Position : placeOf(oldInput.Position);
         while (input.Position < at)
         {
             int n = input.Pull(skip.AsSpan(0, (int)Math.Min(Chunk, at - input.Position)), skipRight.AsSpan(0, (int)Math.Min(Chunk, at - input.Position)));

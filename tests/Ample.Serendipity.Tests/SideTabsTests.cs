@@ -19,7 +19,7 @@ namespace Ample.Serendipity.Tests;
 [Collection("Studio settings (process-wide AMPLE_STUDIO_SETTINGS)")]
 public sealed class SideTabsTests
 {
-    private static readonly string[] Names = ["Project", "Source Control", "Toolbox", "Templates", "Outline"];
+    private static readonly string[] Names = ["Project", "Source Control", "Sounds", "Toolbox", "Templates", "Outline"];
 
     [Fact]
     public void The_left_panels_stand_in_one_strip_with_whole_names_and_the_other_panes_keep_their_row() => Check(rig =>
@@ -43,6 +43,20 @@ public sealed class SideTabsTests
         Assert.NotEmpty(rest);
         Assert.All(rest, p => Assert.Equal(Dock.Bottom, p.TabStripPlacement));
         Assert.DoesNotContain(rest, p => Drawn<SideTabPanel>(p).Any());
+    });
+
+    [Fact]
+    public void In_ample_metal_the_strips_with_names_are_metal_and_not_the_black_between_the_panels() => WpfThread.Run(() =>
+    {
+        using InTheme _ = new(StudioTheme.Metal);
+        Check(rig =>
+        {
+            LayoutAnchorablePaneControl[] panes = [.. Drawn<LayoutAnchorablePaneControl>(rig.Window.Dock).Where(p => p.Items.Count > 1)];
+            Assert.NotEmpty(panes);
+            WpfThread.PumpUntil(() => panes.All(p => Drawn<AnchorablePaneTabPanel>(p).First().Background == StudioMaterials.TabStrip), 0);
+            rig.Window.Dock.Layout.Descendents().OfType<LayoutAnchorable>().First(a => a.ContentId == "errors").ToggleAutoHide();
+            WpfThread.PumpUntil(() => Drawn<StackPanel>(rig.Window.Dock.BottomSidePanel).FirstOrDefault()?.Background == StudioMaterials.TabStrip, 0);
+        });
     });
 
     [Fact]
@@ -114,7 +128,7 @@ public sealed class SideTabsTests
         TabItem second = Tabs(left)[1];
         Assert.True(second.Focus());
         Assert.True(second.MoveFocus(new TraversalRequest(FocusNavigationDirection.Down)));
-        Assert.True(Item(rig.Window, "toolbox").IsSelected);
+        Assert.True(Item(rig.Window, "sounds").IsSelected);
     });
 
     [Theory]
@@ -174,6 +188,32 @@ public sealed class SideTabsTests
     }
 
     private static LayoutAnchorable Item(MainWindow window, string id) => window.Dock.Layout.Descendents().OfType<LayoutAnchorable>().Single(p => p.ContentId == id);
+
+    [Fact]
+    public void The_assistant_stands_with_the_mixer_and_a_kept_layout_gets_it_there_once() => MainWindowRig.Check(rig =>
+    {
+        MainWindow window = rig.Window;
+        System.Reflection.BindingFlags own = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
+        typeof(MainWindow).GetMethod("StudioPanels", own)!.Invoke(window, null);
+        LayoutAnchorablePane low = (LayoutAnchorablePane)Item(window, "errors").Parent, right = (LayoutAnchorablePane)Item(window, "properties").Parent;
+        Assert.Same(low, Item(window, "assistant").Parent);
+
+        LayoutAnchorable assistant = Item(window, "assistant");
+        PanelLayout kept = new();
+        void Beside()
+        {
+            ((LayoutAnchorablePane)assistant.Parent).Children.Remove(assistant);
+            right.Children.Add(assistant);
+        }
+
+        void Restored() => typeof(MainWindow).GetMethod("AssistantUnderTheSong", own)!.Invoke(window, [kept]);
+        Beside();
+        Restored();
+        Assert.Same(low, assistant.Parent);
+        Beside();   // the person puts it back: it stays
+        Restored();
+        Assert.Same(right, assistant.Parent);
+    });
 
     private static LayoutAnchorablePaneControl Strip(MainWindow window) => Settled(window, (ILayoutElement)Item(window, "outline").Parent, Dock.Left);
 

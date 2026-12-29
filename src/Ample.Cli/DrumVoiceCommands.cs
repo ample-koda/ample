@@ -29,10 +29,7 @@ internal static class DrumVoiceCommands
         {
             string path = Path.GetFullPath(parse.GetValue(song)!);
             string project = Path.GetDirectoryName(path)!;
-            for (string? up = project; up is not null; up = Path.GetDirectoryName(up))
-            {
-                if (Directory.Exists(Path.Combine(up, ".ample"))) { project = up; break; }
-            }
+            project = Ample.Storage.Projects.ProjectLayout.ProjectAbove(project) ?? project;
 
             SpecData spec = (parse.GetValue(root) is { } r ? SpecRoot.At(r) : SpecRoot.Find()).LoadSpecData();
             string text = File.ReadAllText(path);

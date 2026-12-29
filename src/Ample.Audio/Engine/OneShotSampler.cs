@@ -19,13 +19,41 @@ internal sealed class OneShotSamplerRenderer : IBlockRenderer
 
     public string Version => "3";
 
-    public ValueTask<IReadOnlyList<RenderOutput>> RenderAsync(RenderRequest r, CancellationToken cancellationToken)
+    public async ValueTask<IReadOnlyList<RenderOutput>> RenderAsync(RenderRequest r, CancellationToken cancellationToken)
+    {
+        IReadOnlyList<RenderOutput> made = await PlayAsync(r, cancellationToken).ConfigureAwait(false);
+        bool whole = r.Probe is null && r.SampleChannel == 0 && r.PanSide == 0;   // not one side of it
+        return whole && ControlWarnings(r) is { Count: > 0 } said
+            ? [.. made, new RenderOutput("warnings", System.Text.Encoding.UTF8.GetBytes(string.Join('\n', said)))]
+            : made;
+    }
+
+    // what the <control> of the SFZ file of a 2.0 sampler asks and does not get
+    private static IReadOnlyList<string> ControlWarnings(RenderRequest r)
+    {
+        if (r.Block.Sections.Count == 0) return [];
+        SamplerPatch two = SynthPatchReader.ReadSampler(r.Block.Name, r.Block.Sections, r.Template.Sections, SampleMath.Of(r), r.BaseTempo, (int)r.BaseBeats);
+        if (two.Sfz is not { } sfz) return [];
+        string root = r.ProjectRoot ?? string.Empty, path = SampleSet.ResolveFolder(root, r.AmpleRoot, sfz);
+        if (!File.Exists(path)) return [];
+        return ReadSfz(r, path, sfz, 0).ControlWarnings;
+    }
+
+    // the SFZ file of the sfz section, in the reading of the block (SfzKeys)
+    private static Sfz.SfzReader.Result ReadSfz(RenderRequest r, string path, string sfz, int channel)
+    {
+        string jail = SampleSet.JailRoot(r.ProjectRoot ?? string.Empty, r.AmpleRoot, sfz);
+        bool project = !sfz.StartsWith("pack:", StringComparison.Ordinal);
+        return Sfz.SfzReader.Read(path, r.SampleRate, channel, false, jail, project, SfzKeys.ReadingOf(r.Block));
+    }
+
+    private ValueTask<IReadOnlyList<RenderOutput>> PlayAsync(RenderRequest r, CancellationToken cancellationToken)
     {
         r = r with { Stop = cancellationToken };
         // sampler 2.0 with a pan: one pass for each side of the output, the pan gains in the voice
         if (r.Probe is null && r.SampleChannel == 0 && r.PanSide == 0 && Panned(r)) return PannedAsync(r, cancellationToken);
         // a stereo file is played once per channel and the two renders are joined (A02)
-        if (r.Probe is null && r.SampleChannel == 0) return SampledInstruments.Stereo(r, pass => RenderAsync(pass, cancellationToken));
+        if (r.Probe is null && r.SampleChannel == 0) return SampledInstruments.Stereo(r, pass => PlayAsync(pass, cancellationToken));
         if (InstrumentOut.Floats("sampler", r))
         {
             // ample 3: the hits added without a clip, a float take
@@ -46,15 +74,15 @@ internal sealed class OneShotSamplerRenderer : IBlockRenderer
         if (two.Sfz is not { } sfz) return false;
         string root = r.ProjectRoot ?? string.Empty;
         string path = SampleSet.ResolveFolder(root, r.AmpleRoot, sfz);   // pack: names a file of an installed pack, anything else a path in the project
-        return File.Exists(path) && Sfz.SfzReader.Read(path, r.SampleRate, 0, false, SampleSet.JailRoot(root, r.AmpleRoot, sfz), !sfz.StartsWith("pack:", StringComparison.Ordinal)).Instrument.Regions
+        return File.Exists(path) && ReadSfz(r, path, sfz, 0).Instrument.Regions
             .Any(region => region.Pan != 0 || (region.Two?.Voice?.Mods.Any(m => m.Destination == "amp.pan") ?? false));
     }
 
     private async ValueTask<IReadOnlyList<RenderOutput>> PannedAsync(RenderRequest r, CancellationToken cancellationToken)
     {
         StereoProbe probe = new();
-        IReadOnlyList<RenderOutput> left = await RenderAsync(r with { PanSide = 1, SampleChannel = 1, Probe = probe }, cancellationToken).ConfigureAwait(false);
-        IReadOnlyList<RenderOutput> right = await RenderAsync(r with { PanSide = 2, SampleChannel = 2, Probe = probe }, cancellationToken).ConfigureAwait(false);
+        IReadOnlyList<RenderOutput> left = await PlayAsync(r with { PanSide = 1, SampleChannel = 1, Probe = probe }, cancellationToken).ConfigureAwait(false);
+        IReadOnlyList<RenderOutput> right = await PlayAsync(r with { PanSide = 2, SampleChannel = 2, Probe = probe }, cancellationToken).ConfigureAwait(false);
         RenderOutput a = left.First(o => o.Role == "audio"), b = right.First(o => o.Role == "audio");
         byte[] joined = SampledInstruments.JoinPasses(a.Data, b.Data);
         return [.. left.Select(o => o.Role == "audio" ? o with { Data = joined } : o)];
@@ -185,7 +213,7 @@ internal sealed class OneShotSamplerRenderer : IBlockRenderer
 
                 // an SFZ region with its own sound: its amplifier envelope, filter, LFOs and velocity response replace the ones of the block
                 SamplerVoiceSpec? voiceSpec = SamplerVoice.Of(zone.Voice?.Voice, two?.Voice);
-                if (r.Span is not null && voiceSpec is not null) voiceSpec = voiceSpec with { Lfos = RenderClock.OnClock(voiceSpec.Lfos, r.Span) };
+                if (r.Span is not null && voiceSpec is not null) voiceSpec = voiceSpec with { Lfos = RenderClock.OnClock(voiceSpec.Lfos, r.Span, r.FreeOnSong) };
                 EnvelopeSpec? zoneAmp = zone.Voice?.Amp ?? two?.Amp;
                 long noteGain = zone.Voice?.VelGain is { } velGain ? ((long)velGain[velocity] * gain >> 15) * zone.Gain >> 15 : ((long)velocity * gain / 127 * zone.Gain) >> 15;
                 // the expression marks of the note: x, y, pressure and timbre are sources of the matrix, the gain (tenths of a dB) scales the note
@@ -215,7 +243,7 @@ internal sealed class OneShotSamplerRenderer : IBlockRenderer
                         Reserved(heard, SamplerVoice.WorstLength(heard.Length, SamplerVoice.Bends(SpecAt(at), noteCurves))),
                         SpecAt(at) ?? SamplerVoiceSpec.Empty, r.SampleRate, notePitch, noteVelocity, held ? Math.Max(1, noteLength) : long.MaxValue, at,
                         r.SampleRate * 60.0 * r.BeatsPerBar / r.SamplesPerBar, (int)r.BaseBeats, r.PanSide, r.Probe?.Seen ?? false, Math.Clamp(two.Pan + zone.Pan, -1, 1),
-                        noteX / 100.0, noteY / 100.0, notePressure / 100.0, (noteTimbre - 50) / 50.0, noteCurves, cc);
+                        noteX / 100.0, noteY / 100.0, notePressure / 100.0, (noteTimbre - 50) / 50.0, noteCurves, cc, r.FreeStart(0));
                 short[] Reserved(short[] part, long frames)
                 {
                     shapedFrames = SamplerVoice.Reserve(shapedFrames, frames);
@@ -417,7 +445,7 @@ internal sealed class OneShotSamplerRenderer : IBlockRenderer
         short[] sample;
         try
         {
-            byte[] wav = AudioFile.ReadWav(path);
+            byte[] wav = AudioFile.ReadWav(path, r.Stop);
             if (ChannelAudio.IsStereo(wav) && r.Probe is { } probe) probe.Seen = true;
             sample = DecodedSamples.Shared.Get(wav, r.SampleRate, r.SampleChannel);   // a twin made for every segment decodes its file once
         }
@@ -434,7 +462,7 @@ internal sealed class OneShotSamplerRenderer : IBlockRenderer
     // the starts of the parts of slices { mode transients }: found on both sides of the file mixed, so every side of a stereo file is cut at the same places
     private static int[] Onsets(string path, RenderRequest r, SamplerPatch two, SamplerSlices cut)
     {
-        short[] mono = Region(SampleSet.ReadWav(AudioFile.ReadWav(path), r.SampleRate, 0), two, r.SampleRate, r.Block.Name);
+        short[] mono = Region(SampleSet.ReadWav(AudioFile.ReadWav(path, r.Stop), r.SampleRate, 0), two, r.SampleRate, r.Block.Name);
         int gap = Math.Max(1, (int)Math.Round(cut.GapMs * r.SampleRate / 1000.0));
         return SampleOnsets.Find(mono, r.SampleRate, cut.Sensitivity, gap, cut.Count == 0 ? SampleOnsets.MaxParts : cut.Count);
     }
@@ -454,7 +482,7 @@ internal sealed class OneShotSamplerRenderer : IBlockRenderer
         {
             string path = SampleSet.ResolveFolder(root, r.AmpleRoot, sfz);   // pack: names a file of an installed pack, anything else a path in the project
             if (!File.Exists(path)) throw new AmpleException("AMP5395", $"{r.Block.Name}: the SFZ file '{sfz}' is not in the project.");
-            Sfz.SfzReader.Result read = Sfz.SfzReader.Read(path, r.SampleRate, r.SampleChannel, false, SampleSet.JailRoot(root, r.AmpleRoot, sfz), !sfz.StartsWith("pack:", StringComparison.Ordinal));
+            Sfz.SfzReader.Result read = ReadSfz(r, path, sfz, r.SampleChannel);
             if (read.Stereo && SampledInstruments.SfzStereo(r) && r.Probe is { } probe) probe.Seen = true;   // ample 2: a stereo sample plays per side
             foreach (Region region in read.Instrument.Regions)
             {
@@ -481,7 +509,7 @@ internal sealed class OneShotSamplerRenderer : IBlockRenderer
         if (!File.Exists(path)) throw ProjectFileMessages.NotInProject($"{r.Block.Name}: the {what} file '{file}'", file, projectRoot, ProjectFileWhere.Of(r));
         try
         {
-            byte[] wav = AudioFile.ReadWav(path);
+            byte[] wav = AudioFile.ReadWav(path, r.Stop);
             if (ChannelAudio.IsStereo(wav) && r.Probe is { } probe) probe.Seen = true;
             return DecodedSamples.Shared.Get(wav, r.SampleRate, r.SampleChannel);   // one copy in memory for the song and the keys
         }
@@ -578,7 +606,7 @@ internal sealed class OneShotSamplerRenderer : IBlockRenderer
         try
         {
             // the channel of the pass, like the attack: a stereo release keeps its sides and makes the block stereo
-            byte[] wav = AudioFile.ReadWav(path);
+            byte[] wav = AudioFile.ReadWav(path, r.Stop);
             if (ChannelAudio.IsStereo(wav) && r.Probe is { } probe) probe.Seen = true;
             return DecodedSamples.Shared.Get(wav, r.SampleRate, r.SampleChannel);   // one copy in memory for the song and the keys
         }

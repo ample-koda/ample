@@ -74,6 +74,12 @@ public sealed class AssistantTests : IDisposable
           if (prompt.includes('NEW')) fs.writeFileSync(path.join(process.cwd(), 'project', 'new.amplet'), 'tempo 90' + NL);
           if (prompt.includes('DELETE')) fs.unlinkSync(path.join(process.cwd(), 'project', 'old.txt'));
           send({ method: 'item/started', params: { item: { type: 'commandExecution', command: 'edit song.amplet' } } });
+          send({ method: 'item/completed', params: { item: { type: 'reasoning', id: 'r1', summary: ['**Reading** the song'] } } });
+          send({ method: 'item/started', params: { item: { type: 'mcpToolCall', id: 's1', tool: 'ample_block', arguments: { name: 'lead', thinking: 'x' } } } });
+          send({ method: 'item/completed', params: { item: { type: 'mcpToolCall', id: 's1', tool: 'ample_block', status: 'completed', durationMs: 420, arguments: { name: 'lead' },
+            result: { content: [{ type: 'text', text: 'synth lead, password=hunter2' }] } } } });
+          send({ method: 'item/started', params: { item: { type: 'commandExecution', id: 's2', command: 'dir nowhere' } } });
+          send({ method: 'item/completed', params: { item: { type: 'commandExecution', id: 's2', command: 'dir nowhere', status: 'failed', exitCode: 1, aggregatedOutput: 'no such folder' } } });
           send({ method: 'item/completed', params: { item: { type: 'agentMessage', text: 'Added a comment.' } } });
           send({ method: 'turn/completed', params: { turn: { id: 'u1', status: 'completed' } } });
         }
@@ -145,7 +151,9 @@ public sealed class AssistantTests : IDisposable
         File.WriteAllText(Path.Combine(space.CopyRoot, "new.amplet"), "tempo 90\n");
         File.Delete(Path.Combine(space.CopyRoot, "old.txt"));
         File.WriteAllText(Path.Combine(project, "old.txt"), "the person edited this\n");   // changed in the project meanwhile
-        (IReadOnlyList<string> written, IReadOnlyList<string> skipped) = space.Apply(["new.amplet", "old.txt", "song.amplet"]);
+        IReadOnlyList<AssistantChange> shown = space.Changes();
+        Assert.Equal(["new.amplet", "old.txt", "song.amplet"], shown.Select(c => c.Path));
+        (IReadOnlyList<string> written, IReadOnlyList<string> skipped) = space.Apply(shown);
         Assert.Equal(["new.amplet", "song.amplet"], written);
         Assert.Contains("old.txt: it changed in the project", Assert.Single(skipped));
         Assert.Equal("tempo 120\nmix 30\n", File.ReadAllText(Path.Combine(project, "song.amplet")));
@@ -156,13 +164,78 @@ public sealed class AssistantTests : IDisposable
         string[] bad = ["../escaped.txt", "..\\escaped.txt", "a/../../escaped.txt", ".ample/x.txt", "./.ample/x.txt", ".AMPLE/x.txt", "bin/x.txt", outside, "C:/escaped.txt", "/escaped.txt", ""];
         foreach (string path in bad)
         {
-            (IReadOnlyList<string> none, IReadOnlyList<string> refused) = space.Apply([path]);
+            (IReadOnlyList<string> none, IReadOnlyList<string> refused) = space.Apply([new AssistantChange(path, "added", 1, 0, string.Empty, string.Empty)]);
             Assert.Empty(none);
             Assert.Single(refused);
         }
 
         Assert.False(File.Exists(outside));
         Assert.False(File.Exists(Path.Combine(project, ".ample", "x.txt")));
+    }
+
+    [Fact]
+    public void Apply_refuses_what_is_not_what_was_shown_any_more()
+    {
+        AssistantWorkspace space = AssistantWorkspace.Create(project, Path.Combine(work, "late"));
+        string song = Path.Combine(space.CopyRoot, "song.amplet"), fresh = Path.Combine(space.CopyRoot, "new.amplet"), old = Path.Combine(space.CopyRoot, "old.txt");
+        string wav = Path.Combine(space.CopyRoot, "hit.wav");
+        byte[] sound = [.. "RIFF"u8, 0, 0, 0, 0, .. "WAVE"u8, 1];
+        File.WriteAllText(song, "tempo 120\nmix 30\n");
+        File.WriteAllText(fresh, "tempo 90\n");
+        File.WriteAllBytes(wav, sound);
+        File.Delete(old);
+        IReadOnlyList<AssistantChange> shown = space.Changes();
+        Assert.Equal(["hit.wav", "new.amplet", "old.txt", "song.amplet"], shown.Select(c => c.Path));
+
+        // a program the assistant left running: other text, a deletion, other bytes in a sound, and a deleted file that is back
+        File.WriteAllText(song, "tempo 120\nmix 31\n");
+        File.Delete(fresh);
+        File.WriteAllBytes(wav, [.. sound, 2]);
+        File.WriteAllText(old, "not deleted after all\n");
+        (IReadOnlyList<string> written, IReadOnlyList<string> skipped) = space.Apply(shown);
+        Assert.Empty(written);
+        Assert.Equal(4, skipped.Count);
+        Assert.All(skipped, s => Assert.Contains("not what was shown any more", s, StringComparison.Ordinal));
+        Assert.Equal("tempo 120\n", File.ReadAllText(Path.Combine(project, "song.amplet")));
+        Assert.True(File.Exists(Path.Combine(project, "old.txt")));
+        Assert.False(File.Exists(Path.Combine(project, "hit.wav")));
+
+        // shown again, it is taken
+        (written, skipped) = space.Apply(space.Changes());
+        Assert.Empty(skipped);
+        Assert.Equal(["hit.wav", "old.txt", "song.amplet"], written);
+        Assert.Equal("tempo 120\nmix 31\n", File.ReadAllText(Path.Combine(project, "song.amplet")));
+    }
+
+    [Theory]
+    [InlineData(300, 0, 0)]
+    [InlineData(1000, 602, 0)]   // two lines name the file, 398 lines of the change
+    [InlineData(2501, 2103, 501)]
+    public void A_long_change_says_how_many_lines_are_not_shown(int lines, int hiddenInThePanel, int hiddenInTheDiff)
+    {
+        AssistantWorkspace space = AssistantWorkspace.Create(project, Path.Combine(work, "long"));
+        File.WriteAllText(Path.Combine(space.CopyRoot, "new.amplet"), string.Concat(Enumerable.Range(1, lines).Select(i => $"# line {i}\n")));
+        AssistantChange change = Assert.Single(space.Changes());
+        Assert.Equal(lines, change.Added);
+        Assert.Equal(hiddenInThePanel, change.FirstLines(400).Hidden);
+        Assert.Equal(Math.Min(lines + 2, 400), change.FirstLines(400).Lines.Count);
+        if (hiddenInTheDiff == 0) Assert.DoesNotContain("not shown", change.Diff, StringComparison.Ordinal);
+        else Assert.EndsWith($"({hiddenInTheDiff} more changed lines are not shown)", change.Diff.TrimEnd(), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Accept_of_a_proposal_that_changed_after_it_was_shown_takes_nothing_over_and_keeps_it_proposed()
+    {
+        await using CodexAssistantBackend backend = new(project, work, fake);
+        AssistantTask task = await WaitAsync(backend, (await backend.StartAsync(new AssistantRequest("Add a comment.", string.Empty), CancellationToken.None)).Id, t => !t.Active);
+        File.AppendAllText(Path.Combine(work, task.Id, AssistantWorkspace.CopyName, "song.amplet"), "# written after the review\n");
+        AssistantAccepted done = await backend.AcceptAsync(task.Id, task.Changes, CancellationToken.None);
+        Assert.Empty(done.Paths);
+        Assert.Contains("not what was shown any more", done.Message, StringComparison.Ordinal);
+        Assert.Equal("tempo 120\n", File.ReadAllText(Path.Combine(project, "song.amplet")));
+        task = await backend.GetAsync(task.Id, 0, CancellationToken.None);
+        Assert.Equal("ready", task.Status);
+        Assert.Contains("+# written after the review", Assert.Single(task.Changes).Diff, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -175,9 +248,15 @@ public sealed class AssistantTests : IDisposable
         Assert.Equal(["new.amplet", "old.txt", "song.amplet"], task.Changes.Select(c => c.Path));
         Assert.Contains(task.Lines, l => l.Kind == "assistant" && l.Text == "Added a comment.");
         Assert.Contains(task.Lines, l => l.Kind == "command" && l.Text.Contains("edit song.amplet", StringComparison.Ordinal));
+        Assert.Equal("**Reading** the song", Assert.Single(task.Lines, l => l.Kind == "thinking").Text);
+        Assert.Equal("name: lead", Assert.Single(task.Lines, l => l is { Kind: "tool", Step: "s1" }).Detail);
+        AssistantLine read = Assert.Single(task.Lines, l => l is { Kind: "result", Step: "s1" });
+        Assert.Equal(("done · 420 ms", "synth lead, password=\"[REDACTED]\""), (read.Text, read.Detail));
+        AssistantLine wrong = Assert.Single(task.Lines, l => l is { Kind: "result", Step: "s2" });
+        Assert.Equal(("failed", "no such folder\nExit code 1"), (wrong.Text, wrong.Detail));
         Assert.Equal("tempo 120\n", File.ReadAllText(Path.Combine(project, "song.amplet")));   // not yet
         Assert.True(File.Exists(Path.Combine(project, "old.txt")));
-        AssistantAccepted done = await backend.AcceptAsync(task.Id, null, CancellationToken.None);
+        AssistantAccepted done = await backend.AcceptAsync(task.Id, task.Changes, CancellationToken.None);
         Assert.Equal(["new.amplet", "old.txt", "song.amplet"], done.Paths);
         Assert.Equal("tempo 120\n# a comment from the fake Codex\n", File.ReadAllText(Path.Combine(project, "song.amplet")).ReplaceLineEndings("\n"));
         Assert.False(File.Exists(Path.Combine(project, "old.txt")));
@@ -190,8 +269,9 @@ public sealed class AssistantTests : IDisposable
         await using CodexAssistantBackend backend = new(project, work, fake);
         AssistantTask task = await WaitAsync(backend, (await backend.StartAsync(new AssistantRequest("Add a comment. NEW DELETE", string.Empty), CancellationToken.None)).Id, t => !t.Active);
         Assert.Equal(3, task.Changes.Count);
-        await Assert.ThrowsAsync<AssistantException>(() => backend.AcceptAsync(task.Id, ["not-proposed.txt"], CancellationToken.None));   // nothing of what was chosen is proposed
-        AssistantAccepted first = await backend.AcceptAsync(task.Id, ["song.amplet"], CancellationToken.None);
+        await Assert.ThrowsAsync<AssistantException>(() => backend.AcceptAsync(
+            task.Id, [task.Changes[0] with { Path = "not-proposed.txt" }], CancellationToken.None));   // nothing of what was chosen is proposed
+        AssistantAccepted first = await backend.AcceptAsync(task.Id, [task.Changes.Single(c => c.Path == "song.amplet")], CancellationToken.None);
         Assert.Equal(["song.amplet"], first.Paths);
         Assert.Contains("2 file(s) are still proposed", first.Message, StringComparison.Ordinal);
         Assert.True(File.Exists(Path.Combine(project, "old.txt")));   // the deletion was not chosen
@@ -199,7 +279,7 @@ public sealed class AssistantTests : IDisposable
         task = await backend.GetAsync(task.Id, 0, CancellationToken.None);
         Assert.Equal("ready", task.Status);
         Assert.Equal(["new.amplet", "old.txt"], task.Changes.Select(c => c.Path));
-        AssistantAccepted second = await backend.AcceptAsync(task.Id, null, CancellationToken.None);
+        AssistantAccepted second = await backend.AcceptAsync(task.Id, task.Changes, CancellationToken.None);
         Assert.Equal(["new.amplet", "old.txt"], second.Paths);
         Assert.False(File.Exists(Path.Combine(project, "old.txt")));
         Assert.True(File.Exists(Path.Combine(project, "new.amplet")));
@@ -243,7 +323,7 @@ public sealed class AssistantTests : IDisposable
         task = await backend.StopAsync(task.Id, CancellationToken.None);
         Assert.Equal("cancelled", task.Status);
         Assert.Equal("tempo 120\n", File.ReadAllText(Path.Combine(project, "song.amplet")));
-        await Assert.ThrowsAsync<AssistantException>(() => backend.AcceptAsync(task.Id, null, CancellationToken.None));
+        await Assert.ThrowsAsync<AssistantException>(() => backend.AcceptAsync(task.Id, task.Changes, CancellationToken.None));
     }
 
     [Fact]
@@ -375,9 +455,9 @@ public sealed class AssistantTests : IDisposable
         AssistantSettings good = new() { Mode = "manual", Effort = "low", Identity = "own", Model = "gpt-5.1-codex" };
         good.Normalize();
         Assert.Equal(("manual", "low", "own", "gpt-5.1-codex"), (good.Mode, good.Effort, good.Identity, good.Model));
-        Assert.Contains("Assistant", SettingsCatalog.Categories);
-        Assert.Equal(14, SettingsCatalog.Items.Count(i => i.Category == "Assistant"));
-        Assert.Contains(SettingsCatalog.Items, i => i.Category == "Assistant" && i.Title == "More than one Codex task");
+        Assert.Contains(SettingsCatalog.Assistant, SettingsCatalog.Categories);
+        Assert.Equal(15, SettingsCatalog.Items.Count(i => i.Category == SettingsCatalog.Assistant));   // with the own tools of Codex
+        Assert.Contains(SettingsCatalog.Items, i => i.Category == SettingsCatalog.Assistant && i.Title == "More than one Codex task");
         Assert.False(new AssistantSettings().KodaOn);   // Koda is off until the person turns it on
         string file = Path.Combine(temp, "settings.json");
         File.WriteAllText(file, "{\"assistant\":{\"mode\":\"x\",\"effort\":\"ultra\"}}");

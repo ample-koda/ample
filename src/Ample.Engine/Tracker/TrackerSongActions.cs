@@ -99,11 +99,12 @@ public sealed partial class TrackerSongActions(Func<string, AmpleDocument> parse
     /// <param name="free">Gives a path that no file has.</param>
     /// <returns>The song with the sampler, its files and what does not translate.</returns>
     public TrackerSongAction MakeSampler(string song, string block, TrackerModule module, int instrument, string folder, Func<string, string?> free) =>
-        MakeSampler(song, block, module, instrument, folder, free, Phrase, true);
+        MakeSampler(song, block, module, instrument, folder, free, Phrase, true, false);
 
-    // the same with other notes: the lines inside the midi-clip. perChannel: a note says which channel it is on, so a new note can meet the ones before it there
+    // the same with other notes: the lines inside the midi-clip. perChannel: a note says which channel it is on, so a new note can meet the ones before it there.
+    // struck: the velocities of the notes hold the volume of the sample already (TrackerNotes), so the block does not turn it down again
     internal TrackerSongAction MakeSampler(
-        string song, string block, TrackerModule module, int instrument, string folder, Func<string, string?> free, string notes, bool perChannel)
+        string song, string block, TrackerModule module, int instrument, string folder, Func<string, string?> free, string notes, bool perChannel, bool struck)
     {
         ArgumentNullException.ThrowIfNull(module);
         ArgumentNullException.ThrowIfNull(free);
@@ -116,7 +117,7 @@ public sealed partial class TrackerSongActions(Func<string, AmpleDocument> parse
             Map = [.. Enumerable.Range(TrackerNote.Min, TrackerNote.Max).Select(n => new NoteMapEntry((byte)n, (ushort)instrument))],
         };
         TrackerSample[] played = [.. Ranges(sound.Map).Select(r => r.Sample).Distinct().Where(n => n <= module.Samples.Length).Select(n => module.Samples[n - 1])];
-        if (played.Any(s => s.Opl is not null) && played.All(s => s.Opl is not null || s.Frames == 0)) return MakeOpl(song, doc, block, module, instrument, sound, folder, free, notes);
+        if (played.Any(s => s.Opl is not null) && played.All(s => s.Opl is not null || s.Frames == 0)) return MakeOpl(song, doc, block, module, instrument, sound, folder, free, notes, struck);
         List<string> lost = [];
         Dictionary<int, string> files = [];
         List<(string, byte[])> made = [];
@@ -145,7 +146,7 @@ public sealed partial class TrackerSongActions(Func<string, AmpleDocument> parse
             zones.Append(CultureInfo.InvariantCulture, $"    keys {N(from - 1)}-{N(to - 1)}\n    root {N(Math.Clamp(60 - shift - s.RelativeNote, 0, 127))}\n");
             int cents = (int)Math.Round(s.Finetune * 100 / 128.0, MidpointRounding.AwayFromZero);
             if (cents != 0) zones.Append(CultureInfo.InvariantCulture, $"    tune {N(cents)} cents\n");
-            double level = s.Volume / 64.0 * (s.GlobalVolume / 64.0) * (sound.GlobalVolume / 128.0);
+            double level = LevelOf(s, sound, struck);
             // sample-math-ok: a number that is rounded into the text of the song, not a sample
             if (level is > 0 and not 1) zones.Append(CultureInfo.InvariantCulture, $"    gain {F(20 * Math.Log10(level))} dB\n");
             // with a loop for the held key in a section of its own, the loop of the zone is the one after it
@@ -196,6 +197,9 @@ public sealed partial class TrackerSongActions(Func<string, AmpleDocument> parse
             if (!lost.Contains(line)) lost.Add(line);
         }
     }
+
+    // sample-math-ok: a number for the text of the song, not a sample
+    private static double LevelOf(TrackerSample s, TrackerInstrument sound, bool struck) => (struck ? 1 : s.Volume / 64.0) * (s.GlobalVolume / 64.0) * (sound.GlobalVolume / 128.0);
 
     /// <summary>The key ranges of a map that play one sample at one distance.</summary>
     /// <param name="map">The map, a key per entry.</param>

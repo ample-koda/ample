@@ -55,7 +55,7 @@ public sealed class Knob : FrameworkElement
         Cursor = Cursors.SizeNS;
         ToolTip = $"{label}: drag up or down (Shift: fine), the wheel or the arrow keys";
         AutomationProperties.SetName(this, label);
-        wheelCommit = new DispatcherTimer(DispatcherPriority.Background, Dispatcher) { Interval = TimeSpan.FromMilliseconds(450) };
+        wheelCommit = UiTurn.Rest(TimeSpan.FromMilliseconds(450));
         wheelCommit.Tick += (_, _) =>
         {
             wheelCommit.Stop();
@@ -70,6 +70,9 @@ public sealed class Knob : FrameworkElement
 
     /// <summary>The value when a gesture ends (once per gesture, only when it changed).</summary>
     public event Action<double>? Committed;
+
+    /// <summary>The value another control of the same parameter moved it to (<see cref="Follow"/>): it is shown, not heard or written again.</summary>
+    internal event Action<double>? Followed;
 
     /// <summary>Gets the name above the dial.</summary>
     public string Label { get; }
@@ -139,6 +142,22 @@ public sealed class Knob : FrameworkElement
         wheelCommit.Start();   // one change when the controller rests, as the wheel
     }
 
+    /// <summary>
+    /// Shows the value that another control of the same parameter has now. That control is the one that is heard and writes; this knob does neither. A knob that is turned
+    /// itself keeps its own value.
+    /// </summary>
+    /// <param name="next">The value.</param>
+    internal void Follow(double next)
+    {
+        if (dragging || wheelCommit.IsEnabled) return;
+        double snapped = Snap(next);
+        committed = snapped;
+        if (snapped == value) return;
+        value = snapped;
+        InvalidateVisual();
+        Followed?.Invoke(value);
+    }
+
     /// <summary>Writes a turn of a controller or of the wheel that still waits.</summary>
     internal void Land()
     {
@@ -183,6 +202,21 @@ public sealed class Knob : FrameworkElement
         return t == "-0" ? "0" : t;
     }
 
+    /// <summary>
+    /// The largest size at which a text fits. It is measured again at every size: the width of a font does not shrink exactly with its size, and a text that is a
+    /// fraction too wide loses its last letters.
+    /// </summary>
+    /// <param name="room">The room.</param>
+    /// <param name="largest">The size to begin with.</param>
+    /// <param name="smallest">The size to stop at.</param>
+    /// <param name="widthAt">The width at a size.</param>
+    internal static double FitSize(double room, double largest, double smallest, Func<double, double> widthAt)
+    {
+        double size = largest;
+        while (size > smallest && widthAt(size) > room) size = Math.Max(smallest, size - 0.25);
+        return size;
+    }
+
     /// <inheritdoc/>
     protected override AutomationPeer OnCreateAutomationPeer() => new KnobPeer(this);
 
@@ -213,11 +247,16 @@ public sealed class Knob : FrameworkElement
         double lcdWidth = Math.Min(ActualWidth - 2, 62), lcdTop = 18 + Dial + 8;
         Rect lcd = new((ActualWidth - lcdWidth) / 2, lcdTop, lcdWidth, 17);
         Skin.DrawInset(dc, lcd);
-        Brush lcdText = new SolidColorBrush(Color.FromRgb((byte)Math.Min(255, glow.R + 70), (byte)Math.Min(255, glow.G + 70), (byte)Math.Min(255, glow.B + 70)));
+        Brush lcdText = StudioMaterials.On ? StudioMaterials.CyanBrush : new SolidColorBrush(Color.FromRgb((byte)Math.Min(255, glow.R + 70), (byte)Math.Min(255, glow.G + 70), (byte)Math.Min(255, glow.B + 70)));
         // one line in the box: a value wider than the box is drawn smaller (down to 8), never wrapped onto a second line under the box
         FormattedText shown = new(Text, CultureInfo.CurrentCulture, FlowDirection.LeftToRight, new Typeface("Consolas"), 11, lcdText, pixels);
         double room = Math.Max(10, lcd.Width - 4);
-        if (shown.Width > room) shown.SetFontSize(Math.Max(8, 11 * room / shown.Width));
+        double size = FitSize(room, 11, 8, s =>
+        {
+            shown.SetFontSize(s);
+            return shown.WidthIncludingTrailingWhitespace;
+        });
+        shown.SetFontSize(size);
         shown.MaxTextWidth = room;
         shown.MaxLineCount = 1;
         shown.Trimming = TextTrimming.CharacterEllipsis;
@@ -657,6 +696,7 @@ public sealed class EffectPlot : FrameworkElement
             default: return;
         }
 
+        if (e.Key is not Key.Tab) HandleMoved?.Invoke();   // an arrow key that is held is heard and shown as a drag
         InvalidateVisual();
         e.Handled = true;
     }
@@ -830,7 +870,7 @@ public sealed class StepRow : UniformGrid
     {
         try
         {
-            return System.Windows.Markup.XamlReader.Parse(StepXaml) as ControlTemplate;
+            return System.Windows.Markup.XamlReader.Parse(StudioTheme.InTheme(StepXaml)) as ControlTemplate;
         }
         catch (System.Windows.Markup.XamlParseException)
         {

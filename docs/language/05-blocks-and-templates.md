@@ -69,7 +69,11 @@ Compact notes additionally accept `;tie=N` (integer 0 through 2000000) to join c
 
 A `mixer` (and a `bus`) has one level, one place and one mute and solo per input, each written as a list in input order: `gains 0 -3`, `pan l r`, `mutes off on`, `solos off off`. `mutes` and `solos` take `on` or `off` per input (a shorter list means off for the rest). A muted input is silent and keeps its gain; when any input of the block has solo on, only the soloed inputs are heard; a mute wins over a solo. The `bus` also has a block-wide `mute` and `solo` (solo there silences the other buses). Both have `fader` and `fader-curve` on the whole mix, as the volume block: a knob from 0 to 100 % (default 100 %), `linear` or `nectar` ((11^x - 1) / 10, 42.19 % is -15.14 dB); on a bus it multiplies `gain`. A curve or a control moves it in a straight line in knob space at every sample.
 
-One input can have its level and its place as parameters of their own: `gain1` to `gain16` in decibels and `pan1` to `pan16` (l, c, r or -32 to 32). The number is that of the input, so `gain2` and `pan2` belong to `audio2`. They can follow a curve (`auto`, `lfo`, `env`), an item of a list cannot:
+A `mixer` and a `bus` take up to 512 inputs (`audio1` to `audio512`, `inputs 512`) and grow by themselves when a sound is connected; a `send` has 4 and a `join` has 8. The template lists `audio1` to `audio16`; the later names are taken by name, so a block with `audio17` has `gain17` and `pan17` too. A song that uses 16 inputs or fewer reads, sounds and caches as before. `audio513` is an error.
+512 is what a mixer can sum, not what a computer can play live: every live instrument and effect takes its own time. On a machine with 8 virtual processors 128 plain synths played live in the Studio and 256
+did not (2026-12-25); blocks that play from their take are much lighter.
+
+One input can have its level and its place as parameters of their own: `gain1` to `gain512` in decibels and `pan1` to `pan512` (l, c, r or -32 to 32). The number is that of the input, so `gain2` and `pan2` belong to `audio2`. They can follow a curve (`auto`, `lfo`, `env`), an item of a list cannot:
 
 ```
 mixer mix {
@@ -109,7 +113,7 @@ synth bass at 1 for 4, 15 for 4 {
 }
 ```
 
-The word stands in the block that holds the notes, and that block has the same placements as the instrument. `midi-clip`, `midi` (a MIDI file), `sequencer`, `drums` and `tracker` have it; `continue` is the default. In a `drums` block the `song` of patterns begins again, and so does a pattern of several bars.
+The word stands in the block that holds the notes, and that block has the same placements as the instrument. `midi-clip`, `midi` (a MIDI file), `sequencer`, `drums`, `tracker` and `import-audio` have it; `continue` is the default. In a `drums` block the `song` of patterns begins again, and so does a pattern of several bars.
 
 - A shorter placement stops the notes, a longer one goes on in them. A `loop` counts inside each placement.
 - A note ends with its placement. In a shorter bar a note is cut at the end of the bar.
@@ -117,6 +121,12 @@ The word stands in the block that holds the notes, and that block has the same p
 - Another block that reads the clip, and a pipeline over it (`riff.notes |> transpose(12)`), gets the repeated notes too.
 - The curves of the clip (`bend`, `volume`, `pan`, `cc`) begin again with the notes. In a gap between two placements the last value stays. A curve from a control (`ctl:`) counts in the song and goes on.
 - `loop 2` plays the notes twice, also when they are a pipeline (from ample 4 on; `loop-count ample-legacy-v0.3.1` keeps the four times of ample 3).
+- A bar in a helper, a constant or a sum (`shift(2 * 4bars)`, `bars(2..=2)` in a helper) has the beats of the song's meter (from ample 4 on; `helper-bars ample-legacy-v0.3.2` keeps the four beats of ample 3).
+- An `import-audio` begins its file again, with its `offset` and its `loop`. Without the word a placement after the end of the file is silent.
+- `tail-bars 2` lets the file of an `import-audio` sound on for two more bars after its placement, into the tail of the master (`tail on`). The song is not
+  longer for it. It is for a baked sound that rings past the last bar; a block without a placement does not need it.
+- Two placements of an `import-audio` with the word may overlap (`at 1 for 4, 4 for 4`). The first then flows into the second over the bars they share, with the `crossfade_curve` of the block. `loop-region` leaves this
+  crossfade out; it is in `body`. Three at the same time, or one inside another, give `L004`.
 - A `sequencer` begins its playlist again. Clips inside the playlist always start their pattern again.
 
 A placement is a whole number of bars. A clip that you drag to a place inside a bar in the Playlist is written with a shift that says `of=clip`, in a midi-clip that reads the pattern once for every clip:

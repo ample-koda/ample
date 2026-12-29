@@ -36,6 +36,7 @@ export function drumHits({ params, sampleRate, firstBar, bars, activeBars, beats
   for (const bar of activeBars) {
     const start = (bar - firstBar) * samplesPerBar, own = placement ? playedBar(placement, bar) - 1 : bar - firstBar;
     const selected = song.length ? song[(own % song.length + song.length) % song.length] : 'pattern';
+    if (selected === 'rest') continue;   // DrumSong.IsRest; the live drums play no patterns of the block
     const pattern = selected === 'pattern' ? String(params.pattern || 'beat-A') : selected;
     const kicks = pattern === 'beat-B' ? [0, 6, 8, 14] : [0, 8];
     for (let index = 0; index < steps; index++) {

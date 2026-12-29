@@ -37,7 +37,7 @@ public static class SilenceBlock
         int samples = r.BarCount * r.SamplesPerBar;
         if (length.Length > 0 && !length.Equals("auto", StringComparison.OrdinalIgnoreCase))
         {
-            samples = (int)Math.Min(int.MaxValue / 4, (long)ControlBlocks.Milliseconds(length, 0) * r.SampleRate / 1000);
+            samples = RenderLimits.CheckLength(Math.Max(0L, ControlBlocks.Milliseconds(length, 0)) * r.SampleRate / 1000, "silence", "Use a shorter length.");
         }
         return new SilenceTake(samples);
     }

@@ -25,6 +25,10 @@ public interface IFuseProject
     /// twin (plan/pulse/architecture.md 13.6).</summary>
     Ample.Audio.Streaming.TwinMeasures? Measures => null;
 
+    /// <summary>Gets a number that goes up when a file that songs read (not a song itself) has other content: what was kept for the text of a song is then
+    /// let go.</summary>
+    long FilesRevision => 0;
+
     /// <summary>Parses a song as written.</summary>
     /// <param name="text">The song text.</param>
     /// <returns>The document.</returns>

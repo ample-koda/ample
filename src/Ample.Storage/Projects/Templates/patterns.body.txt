@@ -1,0 +1,44 @@
+# Patterns: one sequencer with a bass, chords and a lead, and a drum block. Every pattern lies on a track of the Playlist: draw it, copy it or move it there.
+sequencer band at 1 for 8 {
+  tint blue
+  sequence {
+    sequencer 1
+    channel bass bass vol=-6 color=#e0833a
+    channel chords notes wave=triangle vol=-14 color=#5b8def
+    channel lead notes wave=square vol=-18 color=#4fae8b
+    pattern verse bars=4 color=#5b8def
+      bass 1:0:1:33:110 1:2:1:33:95 2:0:1:29:110 2:2:1:29:95 3:0:1:36:110 3:2:1:36:95 4:0:1:31:110 4:2:1:31:95
+      chords 1:0:4:57:80 1:0:4:60:80 1:0:4:64:80 2:0:4:53:80 2:0:4:57:80 2:0:4:60:80 3:0:4:55:80 3:0:4:60:80 3:0:4:64:80 4:0:4:55:80 4:0:4:59:80 4:0:4:62:80
+    pattern melody bars=4 color=#4fae8b
+      lead 1:0:1:76:90 1:1:1:72:90 1:2:2:69:90 2:0:1:72:90 2:1:1:69:90 2:2:2:65:90 3:0:1:67:90 3:1:1:72:90 3:2:2:76:90 4:0:2:74:90 4:2:2:71:90
+    playlist
+      clip verse track=1 at=1 for=8
+      clip melody track=2 at=5 for=4
+  }
+}
+
+# The drums: x is a hit and . a rest. Sixteen steps are one bar.
+drums beat at 1 for 8 {
+  tint red
+  kit ample-circuit
+  pattern kick:x...x...x...x... clap:....x.......x... hat:..x...x...x...x.
+}
+
+# The mixer sets how loud each one is (a gain in dB for every input), and the master is what you hear.
+mixer console {
+  inputs 8
+  gains "0 0 0 0 0 0 0 0"
+  from band.audio -> audio1
+  from beat.audio -> audio2
+}
+
+master out {
+  from console.audio -> audio
+}
+
+view {
+  track 1 "Band"
+  track 2 "Melody"
+  track 3 "Drums"
+  on 3 beat
+}

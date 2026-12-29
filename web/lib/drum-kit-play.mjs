@@ -63,7 +63,7 @@ function readSong(patternsText, songText, builtIn) {
       patterns.set(name, grid);
     }
   }
-  const known = new Set([...patterns.keys(), ...builtIn, 'pattern']), sequence = [], s = unquote(songText);
+  const known = new Set([...patterns.keys(), ...builtIn, 'pattern', 'rest']), sequence = [], s = unquote(songText);
   let total = 0;
   if (s) {
     for (const token of s.split(/[ \t,]+/).filter(Boolean)) {
@@ -208,6 +208,7 @@ export function playKit({ kit, params, seed, sampleRate, firstBar, bars, activeB
     const barStart = (bar - firstBar) * samplesPerBar, own = playedBar(placement, bar);
     if (placement?.places && own === 1) played.clear();   // placements restart: a grid of several bars begins again too
     const name = sequence.length ? sequence[(((own - 1) % sequence.length) + sequence.length) % sequence.length] : 'pattern';
+    if (name === 'rest' && !patterns.has('rest')) continue;   // DrumSong.IsRest
     const count = played.get(name) ?? 0;
     played.set(name, count + 1);
     for (const { voice, cells, levelDb, pan, mute, swing: ownSwing, tune } of voicesOf(name)) {

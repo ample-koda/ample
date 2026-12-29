@@ -79,7 +79,7 @@ public static class GameScoreLevels
         JsonNode? root;
         try
         {
-            root = JsonNode.Parse(json);
+            root = Ample.Core.Abstractions.StrictJson.Parse(json);
         }
         catch (JsonException ex)
         {

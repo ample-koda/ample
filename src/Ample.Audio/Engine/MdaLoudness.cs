@@ -190,7 +190,7 @@ internal sealed class MdaLoudnessRenderer : ExtraEffect
     /// <returns>The knob.</returns>
     internal static float KnobOf(double db)
     {
-        double d = Math.Clamp(db, -60, 60);
+        double d = double.IsFinite(db) ? Math.Clamp(db, -60, 60) : 0;
         return (float)(0.5 + (Math.Sign(d) * Math.Sqrt(Math.Abs(d) / 60) / 2));
     }
 

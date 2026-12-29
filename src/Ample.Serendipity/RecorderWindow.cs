@@ -25,18 +25,26 @@ public sealed class RecorderWindow : Window
     private readonly TextBlock time = new() { Margin = new Thickness(0, 8, 0, 0), Text = "0:00" };
     private readonly ProgressBar meter = new() { Height = 8, Minimum = 0, Maximum = 1, Margin = new Thickness(0, 6, 0, 0) };
     private readonly DispatcherTimer tick;
+    private readonly CheckBox along = new() { Content = "Play the song", IsChecked = true, Margin = new Thickness(0, 10, 0, 0) };
+    private readonly RecordAlong? song;
 
     /// <summary>Initializes a new instance of the <see cref="RecorderWindow"/> class.</summary>
     /// <param name="projectRoot">The project folder.</param>
     /// <param name="folderRelative">The project path of the folder the recording goes into ("" for the project folder).</param>
-    public RecorderWindow(string projectRoot, string folderRelative)
+    /// <param name="with">The song that can play while it records, or null; its window puts the recording into the song.</param>
+    /// <param name="title">The title, or null for the folder.</param>
+    public RecorderWindow(string projectRoot, string folderRelative, RecordAlong? with = null, string? title = null)
     {
         root = projectRoot;
         folder = folderRelative;
-        Title = "Record into " + (folder.Length == 0 ? "the project" : folder);
+        song = with;
+        Title = title ?? "Record into " + (folder.Length == 0 ? "the project" : folder);
+        if (song is not null) save.Content = "Add to the song";
         SizeToContent = SizeToContent.WidthAndHeight;
         ResizeMode = ResizeMode.NoResize;
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
+        SetResourceReference(BackgroundProperty, "Chrome");
+        SetResourceReference(ForegroundProperty, "Text");
         name.Text = "recording-" + DateTime.Now.ToString("yyyyMMdd-HHmm", CultureInfo.InvariantCulture);
         System.Windows.Automation.AutomationProperties.SetName(name, "Name of the recording");
         System.Windows.Automation.AutomationProperties.SetName(meter, "Input level");
@@ -46,17 +54,20 @@ public sealed class RecorderWindow : Window
         buttons.Children.Add(save);
         Button cancel = new() { Content = "Cancel", Padding = new Thickness(12, 4, 12, 4) };
         buttons.Children.Add(cancel);
-        StackPanel nameRow = new() { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 10, 0, 0) };
+        StackPanel nameRow = new() { Orientation = Orientation.Horizontal, };
         nameRow.Children.Add(new TextBlock { Text = "Name: ", VerticalAlignment = VerticalAlignment.Center });
         nameRow.Children.Add(name);
         nameRow.Children.Add(new TextBlock { Text = " .wav", VerticalAlignment = VerticalAlignment.Center });
         StackPanel body = new() { Margin = new Thickness(14) };
-        body.Children.Add(buttons);
+        body.Children.Add(nameRow);
+        if (song is not null) body.Children.Add(along);
         body.Children.Add(time);
         body.Children.Add(meter);
-        body.Children.Add(nameRow);
+        buttons.Margin = new Thickness(0, 14, 0, 0);
+        body.Children.Add(buttons);
         Content = body;
         tick = new DispatcherTimer(TimeSpan.FromMilliseconds(100), DispatcherPriority.Background, (_, _) => ShowTime(), Dispatcher);
+        tick.Stop();   // a timer made with its handler runs at once
         record.Click += (_, _) => Record();
         stop.Click += (_, _) => StopRecording();
         save.Click += async (_, _) => await SaveAsync();
@@ -64,6 +75,7 @@ public sealed class RecorderWindow : Window
         recorder.StoppedByItself += () => Dispatcher.BeginInvoke(StopRecording);
         Closed += (_, _) =>
         {
+            if (recorder.Recording) StopRecording();   // the song that plays along stops too
             tick.Stop();
             recorder.Dispose();   // the temporary file goes too
         };
@@ -83,12 +95,18 @@ public sealed class RecorderWindow : Window
         record.IsEnabled = false;
         save.IsEnabled = false;
         stop.IsEnabled = true;
+        along.IsEnabled = false;
+        song?.Clear();
         tick.Start();
+        if (along.IsChecked == true) song?.Play();   // after the device: nothing of the first note is lost
     }
 
     private void StopRecording()
     {
+        bool played = !along.IsEnabled && along.IsChecked == true;
         recorder.Stop();
+        if (played) song?.Stop();
+        along.IsEnabled = true;
         tick.Stop();
         ShowTime();
         meter.Value = 0;
@@ -100,6 +118,7 @@ public sealed class RecorderWindow : Window
     private void ShowTime()
     {
         double s = recorder.Seconds;
+        if (recorder.Recording && along.IsChecked == true) song?.Read(s);
         time.Text = $"{(int)(s / 60)}:{(int)(s % 60):00}" + (recorder.Recording ? "  recording…" : string.Empty);
         meter.Value = recorder.Level;
     }

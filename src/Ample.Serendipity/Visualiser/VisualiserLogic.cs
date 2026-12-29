@@ -137,6 +137,8 @@ public static class StemPalette
     private static readonly uint[] Neon = [0xFF4FD8, 0x3CE8FF, 0x9B6BFF, 0xFFB454, 0x5BFF9D, 0xFF6B6B, 0x7AA2FF, 0xE9FF5B];
     private static readonly uint[] Dark = [0xF48771, 0x4EC9B0, 0xC586C0, 0xDCDCAA, 0x569CD6, 0xCE9178, 0x9CDCFE, 0xB5CEA8];
 
+    private static readonly uint[] Studio = [0xF0568F, 0x6FE3F7, 0xAE85E2, 0xFFB347, 0x5EE08A, 0xFF7A7A, 0x8FA6F2, 0xE6E07A];
+
     // a stem whose name says what it is gets the slot of its role (drums hot, bass deep, lead bright), when the slot is free
     private static readonly (string Word, int Slot)[] Roles =
     [
@@ -147,7 +149,7 @@ public static class StemPalette
     /// <summary>The colours of a theme (eight slots).</summary>
     /// <param name="theme">The theme name of <see cref="StudioTheme"/>.</param>
     /// <returns>RGB colours.</returns>
-    public static IReadOnlyList<uint> Slots(string theme) => theme == StudioTheme.Dark ? Dark : Neon;
+    public static IReadOnlyList<uint> Slots(string theme) => theme switch { StudioTheme.Dark => Dark, StudioTheme.Metal => Studio, _ => Neon };
 
     /// <summary>Gives each stem its colour (RGB, 0xRRGGBB): by the role in its name when that slot is free, else the next free slot, then the slots again, lighter.</summary>
     /// <param name="names">The stem names, in song order.</param>

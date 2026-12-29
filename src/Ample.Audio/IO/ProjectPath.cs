@@ -23,6 +23,13 @@ public static class ProjectPath
     /// <returns>True when the path lies in a private folder.</returns>
     public static bool IsPrivate(string relative, bool anyDepth)
     {
+        List<string> segments = Segments(relative);
+        return anyDepth ? segments.Exists(IsPrivateName) : segments.Count > 0 && IsPrivateName(segments[0]);
+    }
+
+    /// <summary>The names a relative path is made of, without "." and with ".." worked out. A ".." above the project is dropped (<see cref="Resolve(string, string)"/> refuses it).</summary>
+    internal static List<string> Segments(string relative)
+    {
         ArgumentNullException.ThrowIfNull(relative);
         List<string> segments = [];
         foreach (string part in relative.Replace('\\', '/').Split('/'))
@@ -37,19 +44,26 @@ public static class ProjectPath
             segments.Add(part);
         }
 
-        return anyDepth ? segments.Exists(IsPrivateName) : segments.Count > 0 && IsPrivateName(segments[0]);
+        return segments;
     }
 
     // .ample in any spelling Windows opens it by: other case, trailing dots or spaces, a stream name behind it, the 8.3 alias
     private static bool IsPrivateName(string segment) =>
         AsOpened(segment).Equals(".ample", StringComparison.OrdinalIgnoreCase) || IsShortAliasOfPrivate(segment);
 
-    // the name Windows opens for a segment: without a stream (".ample::$INDEX_ALLOCATION" is the folder itself) and without the dots and spaces at the end
-    private static string AsOpened(string segment)
+    /// <summary>
+    /// The name a file system opens for a segment: without a stream (<c>.ample::$INDEX_ALLOCATION</c> is the folder itself), without the dots and spaces at the end
+    /// (Windows) and without invisible characters (HFS+ of macOS leaves a zero-width joiner out).
+    /// </summary>
+    internal static string AsOpened(string segment)
     {
         int stream = segment.IndexOf(':', StringComparison.Ordinal);
-        return (stream < 0 ? segment : segment[..stream]).TrimEnd(' ', '.');
+        string name = stream < 0 ? segment : segment[..stream];
+        if (name.Any(Invisible)) name = string.Concat(name.Where(c => !Invisible(c)));
+        return name.TrimEnd(' ', '.');
     }
+
+    private static bool Invisible(char c) => c > '\u007f' && char.GetUnicodeCategory(c) == System.Globalization.UnicodeCategory.Format;
 
     /// <summary>
     /// Whether a path inside a project, where it really is on the disk (<see cref="Physical"/>), lies in the private folder of that project: a link
@@ -76,14 +90,23 @@ public static class ProjectPath
         return name.StartsWith("AMPLE~", StringComparison.OrdinalIgnoreCase) && name.Length > 6 && name.AsSpan(6).IndexOfAnyExceptInRange('0', '9') < 0;
     }
 
-    /// <summary>Resolves a relative path inside a root. Never touches the disk.</summary>
-    /// <exception cref="AmpleException">AMP5201 (escapes or absolute) or AMP5202 (invalid or reserved name).</exception>
+    /// <summary>The longest relative project path that is resolved, in characters (security finding 249).</summary>
+    public const int MaxPathLength = 4096;
+
+    /// <summary>Resolves a relative path inside a root. No file is opened; on Windows a name with a tilde is looked up on the disk to see whether it is a short name.</summary>
+    /// <exception cref="AmpleException">AMP5201 (escapes or absolute) or AMP5202 (invalid or reserved name, or a short Windows name).</exception>
     public static string Resolve(string root, string relative)
     {
         ArgumentNullException.ThrowIfNull(root);
         if (string.IsNullOrWhiteSpace(relative))
         {
             throw new AmpleException("AMP5202", "A project path must not be empty.");
+        }
+
+        // the disk is asked once per part below: a path of tens of thousands of parts made that quadratic (security finding 249)
+        if (relative.Length > MaxPathLength)
+        {
+            throw new AmpleException("AMP5202", $"A project path is at most {MaxPathLength} characters long.");
         }
 
         if (relative.Any(c => c < ' ' || Invalid.Contains(c)))
@@ -136,11 +159,16 @@ public static class ProjectPath
         }
 
         string rootFull = Path.GetFullPath(root);
-        string full = Path.GetFullPath(Path.Combine([rootFull, .. segments]));
+        string written = Path.Combine([rootFull, .. segments]);
+        string full = Path.GetFullPath(written);
         if (!IsInside(rootFull, full))
         {
             throw new AmpleException("AMP5201", $"The path '{Shown(relative)}' leaves the project.");
         }
+
+        // GetFullPath turns an existing short (8.3) name into the long one (AM1F2B~1 into .ample), so whoever looks at the result sees no short name any more
+        // (security finding 223). The segments are clean here, so any other difference than letter case is such a name.
+        if (OperatingSystem.IsWindows() && !SameNames(written, full)) throw ShortNameRefused(relative);
 
         return full;
     }
@@ -162,6 +190,13 @@ public static class ProjectPath
         foreach (string segment in Path.GetRelativePath(rootFull, full).Split(Path.DirectorySeparatorChar, StringSplitOptions.RemoveEmptyEntries))
         {
             current = Path.Combine(current, segment);
+            if (fs is PhysicalFileSystem && OperatingSystem.IsWindows() && IsAnotherName(current))
+            {
+                // a short (8.3) name opens the same entry as its long name, in a form a text check cannot know: Wine names .ample _AMP~4GU, NTFS
+                // gives AM<hex>~1 after four names that share AMPLE~n (security finding 3367). Only the names the folder lists are project paths.
+                throw ShortNameRefused(relative);
+            }
+
             string? target = fs.GetLinkTarget(current);
             if (target is null)
             {
@@ -189,6 +224,49 @@ public static class ProjectPath
         }
 
         return full;
+    }
+
+    /// <summary>
+    /// Whether an existing file or folder is reached by a name its folder does not list: a short (8.3) name such as <c>_AMP~4GU</c> or <c>AM3F1A~1</c>,
+    /// which Windows and Wine open as the entry with the long name. Only a name with a <c>~</c> can be one; a name that does not exist is not.
+    /// A folder that cannot be listed counts as another name (the check fails closed).
+    /// </summary>
+    /// <param name="full">The full path.</param>
+    /// <returns>True when the last part names an existing entry that its folder lists under another name.</returns>
+    public static bool IsAnotherName(string full)
+    {
+        ArgumentNullException.ThrowIfNull(full);
+        string name = Path.GetFileName(full.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar));
+        if (!name.Contains('~', StringComparison.Ordinal) || !(Directory.Exists(full) || File.Exists(full))) return false;
+        string? folder = Path.GetDirectoryName(full.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar));
+        if (folder is null) return false;
+        try
+        {
+            return !IsListed(name, Directory.EnumerateFileSystemEntries(folder).Select(Path.GetFileName));
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return true;
+        }
+    }
+
+    private static bool SameNames(string written, string full)
+    {
+        static string Clean(string path) => path.Replace(Path.AltDirectorySeparatorChar, Path.DirectorySeparatorChar).TrimEnd(Path.DirectorySeparatorChar);
+        return string.Equals(Clean(written), Clean(full), StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static AmpleException ShortNameRefused(string relative) =>
+        new("AMP5202", $"'{Shown(relative)}' uses a short Windows name; write the full name of the file or folder.");
+
+    /// <summary>Whether a name is one of the names a folder lists, in any case (as Windows opens it).</summary>
+    /// <param name="name">The name of the path.</param>
+    /// <param name="listed">The names the folder lists.</param>
+    /// <returns>True when the folder lists the name.</returns>
+    public static bool IsListed(string name, IEnumerable<string?> listed)
+    {
+        ArgumentNullException.ThrowIfNull(listed);
+        return listed.Any(n => string.Equals(n, name, StringComparison.OrdinalIgnoreCase));
     }
 
     // where the path really ends (every link followed), it lies in a private folder below the real project folder

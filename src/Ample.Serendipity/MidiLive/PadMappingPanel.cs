@@ -67,7 +67,7 @@ public sealed record PadMappingHost
 }
 
 /// <summary>
-/// View > Pad Mapping (the design contract of M25, section 8): the pads as they lie on the device, and the drums of the kit. A pad has a place, a drum, and, for the
+/// View > MIDI panels > Pad Mapping (the design contract of M25, section 8): the pads as they lie on the device, and the drums of the kit. A pad has a place, a drum, and, for the
 /// chosen one, a note.
 /// </summary>
 public sealed class PadMappingPanel : UserControl, IStudioPanel
@@ -262,7 +262,7 @@ public sealed class PadMappingPanel : UserControl, IStudioPanel
             menu.Items.Add(item);
         }
 
-        menu.IsOpen = true;
+        ThingMenu.Open(menu, "plain");
     }
 
     private static string NoteName(int note) => $"{VirtualKeys.PitchName(note)} ({note.ToString(CultureInfo.InvariantCulture)})";

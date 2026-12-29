@@ -39,7 +39,8 @@ test('@audio a knob learns a controller, follows it, writes once, and its menu r
   await page.evaluate(() => (window as any).__midi([0xb0, 22, 0]));
   expect(await knob.getAttribute('aria-valuenow')).toBe(value);
   await knob.click({ button: 'right' });
-  await page.getByText('Remove mapping', { exact: true }).click();
+  await page.getByRole('menuitem', { name: /^MIDI/ }).hover();
+  await page.getByRole('menuitem', { name: 'Remove mapping' }).click();
   await expect(knob).not.toHaveClass(/midi-learned/);
   await page.evaluate(() => (window as any).__midi([0xb0, 21, 0]));
   await page.waitForTimeout(200);

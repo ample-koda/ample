@@ -353,23 +353,36 @@ public sealed class PulseWalkTargetedTests(ITestOutputHelper output)
         output.WriteLine($"b chain at bar {reached} when the seek moved; the a chain reached bar 6 with {planner.AdvancedBars.Count - walked} bars");
     }
 
-    [Fact]
+    [Theory]
+    [InlineData(1)]   // no lane is ever idle: with a wrong order this one stands still
+    [InlineData(3)]   // an idle lane may take the other chain, and does not hold up the seek's
     [Trait("Speed", "Slow")]
-    public async Task Lanes_on_the_pool_work_on_the_needed_chain_first_and_leave_the_other_alone()
+    public async Task Lanes_on_the_pool_work_on_the_needed_chain_first_and_leave_the_other_alone(int lanes)
     {
         using Corpus.Built built = await Corpus.Built.CreateAsync(Chains);
         (Planner planner, SegmentStore store, StateLedger ledger) = Fresh(built);
         planner.Retarget("db", 12L * P.Bar, 13L * P.Bar);
+        // a lane that takes a bar of the a chain is held there until the b chain is where the seek needs it. Only an idle lane may take one, and how many it would make depends
+        // on the computer, so they are not counted. The last lane that is free always has a bar of the b chain to take
+        using ManualResetEventSlim there = new(false);
+        int held = 0;
+        planner.Probe = point =>
+        {
+            if (there.IsSet || point is not ("walk:sa" or "walk:fa" or "walk:da")) return;
+            Interlocked.Increment(ref held);
+            there.Wait(Patience);
+        };
         using SegmentScheduler scheduler = new(1);
-        using SegmentJobs jobs = new(scheduler, store, planner, (b, f, t, o) => planner.SegKey(b, f, t, o), 3) { WalkLanes = 3 };
+        // one batch of lanes lasts until the b chain is there: the next batch waits for the lanes that are held
+        using SegmentJobs jobs = new(scheduler, store, planner, (b, f, t, o) => planner.SegKey(b, f, t, o), 3) { WalkLanes = lanes, WalkSlice = Patience };
         using SegmentWalk walk = jobs.StartCheckpointWalk(TimeSpan.Zero);
-        Stopwatch clock = Stopwatch.StartNew();
-        while (planner.WalkFrontier("db") < 12 && clock.Elapsed < Patience) Thread.Sleep(1);
+        bool reached = SpinWait.SpinUntil(() => planner.WalkFrontier("db") >= 12, TimeSpan.FromSeconds(60));
         int a = planner.WalkFrontier("da") + planner.WalkFrontier("fa") + planner.WalkFrontier("sa");
         int b = planner.WalkFrontier("db") + planner.WalkFrontier("fb") + planner.WalkFrontier("sb");
-        output.WriteLine($"when the delay of the b chain reached bar 12: b chain {b} bars, a chain {a} bars");
-        Assert.True(planner.WalkFrontier("db") >= 12);
-        Assert.True(2 * a < b, $"the a chain took {a} bars against {b} of the seek's chain (only an idle lane may take its bars)");
+        there.Set();
+        output.WriteLine($"when the delay of the b chain reached bar 12: b chain {b} bars, a chain {a} bars, {held} lanes held at the a chain");
+        Assert.True(reached, $"{held} lanes took a bar of the a chain while the seek's chain, at {b} bars, had bars to take");
+        Assert.Equal(0, a);
         Assert.True(walk.Ticket.Wait(Patience));
         Assert.Equal(SegmentJobEnd.Done, walk.Ticket.End);
         Assert.Equal(Bars - 1, planner.WalkFrontier("da"));

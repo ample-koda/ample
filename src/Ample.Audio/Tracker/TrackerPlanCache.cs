@@ -5,7 +5,8 @@ namespace Ample.Audio.Tracker;
 
 /// <summary>
 /// The plans that were made: the length of a module is asked by Build, the live twins, Pulse, the checks and the editors, and the walk through a long one takes a while. A plan is
-/// found by the music, the options and the revision of the core, so it never answers for another sound.
+/// found by the music, the options and the revision of the core, so it never answers for another sound, and by the limits it was made with, so it
+/// never answers for a caller that allows less or more.
 /// </summary>
 public static class TrackerPlanCache
 {
@@ -53,12 +54,12 @@ public static class TrackerPlanCache
     public static TrackerPlan Get(TrackerLoaded loaded, TrackerPlayOptions options, TrackerLimits limits, CancellationToken token)
     {
         ArgumentNullException.ThrowIfNull(loaded);
-        return Get(Place(loaded, options), options, loaded.Sent, () => TrackerPlayer.Prepare(loaded.Module, options, limits, token), token);
+        return Get(Place(loaded, options, limits), options, loaded.Sent, () => TrackerPlayer.Prepare(loaded.Module, options, limits, token), token);
     }
 
     /// <summary>The plan of a module that begins at a row of another plan, with the values that the rows before it set.</summary>
     /// <param name="loaded">The music, with an identity that says from where in which plan it begins.</param>
-    /// <param name="whole">The plan from the start.</param>
+    /// <param name="whole">The plan from the start, made with the same limits.</param>
     /// <param name="frame">The frame of that plan where the row starts.</param>
     /// <param name="options">How it is played from there.</param>
     /// <param name="limits">What it may cost.</param>
@@ -67,11 +68,15 @@ public static class TrackerPlanCache
     /// <exception cref="AmpleException">As <see cref="Get(TrackerLoaded, TrackerPlayOptions, TrackerLimits, CancellationToken)"/>.</exception>
     internal static TrackerPlan GetFrom(
         TrackerLoaded loaded, TrackerPlan whole, long frame, TrackerPlayOptions options, TrackerLimits limits, CancellationToken token) =>
-        Get(Place(loaded, options), options, loaded.Sent, () => TrackerPlayer.PrepareFrom(whole, frame, options, limits, token), token);
+        Get(Place(loaded, options, limits), options, loaded.Sent, () => TrackerPlayer.PrepareFrom(whole, frame, options, limits, token), token);
 
     // a plan holds its module, and that names its sample files: the same music with other paths (another project, another visitor) has a plan of its own
-    private static string Place(TrackerLoaded loaded, TrackerPlayOptions options) => string.Join(
-        '\n', [Key(loaded, options), loaded.Sent ? "sent" : "here", .. loaded.Module.Samples.Select(s => s.TextPath).Where(p => p.Length > 0)]);
+    private static string Place(TrackerLoaded loaded, TrackerPlayOptions options, TrackerLimits limits) => string.Join(
+        '\n', [Key(loaded, options), loaded.Sent ? "sent" : "here", Cost(limits), .. loaded.Module.Samples.Select(s => s.TextPath).Where(p => p.Length > 0)]);
+
+    // what a plan and its players work with; the other limits only count while a module is read
+    private static string Cost(TrackerLimits limits) =>
+        FormattableString.Invariant($"{limits.MaxTicks},{limits.MaxVoices},{limits.MaxStateBytes},{limits.MaxMutatedBytes},{limits.MaxIssues}");
 
     private static TrackerPlan Get(string key, TrackerPlayOptions options, bool sent, Func<TrackerPlan> make, CancellationToken token)
     {

@@ -1,6 +1,6 @@
 // The knobs of a take as edits of the song (issue 68; plan/nectar/handover/knob-curves.md). The twin of src/Ample.Serendipity/KnobTakeWriter.cs, which works on the text; here the edits go in the
 // one list the notes of the take are written with, so a take is one step of Undo. Pure.
-import { CURVE_DECIMALS, automationRange, isAutomation, parseAuto, valueNow } from './automation-model.mjs';
+import { CURVE_DECIMALS, automationRange, isAutomation, parseAuto, rounded, valueNow } from './automation-model.mjs';
 import { curveText, movement, spliced } from './knob-curve.mjs';
 import { blockLate, blockOrigin, isArranged } from './range-take.mjs';
 import { evenBeats } from './meter.mjs';
@@ -8,14 +8,16 @@ import { evenBeats } from './meter.mjs';
 /**
  * What a tape heard ([{ block, name, ms, value }]) as the knobs of a take: [{ block, name, points: [{ beat, value, lap }] }]. beatOf(ms): the beat of a moment, growing over the laps, as the notes
  * of the take get it. first, last: the beats that count (the take, or its punch); loopFrom, loopTo: the loop, none when it does not end after its start.
+ * A turn with a `from` (Capture) says what the knob showed before it: the song has the new value
+ * already, so the lane carries it.
  */
 export function knobLanes(turns, beatOf, { first = 0, last = Infinity, loopFrom = 0, loopTo = 0 } = {}) {
   const lanes = new Map(), length = loopTo - loopFrom;
-  for (const { block, name, ms, value } of turns) {
+  for (const { block, name, ms, value, from = null } of turns) {
     const beat = beatOf(ms);
     if (beat < first || beat >= last) continue;
     const lap = length > 0 && beat >= loopTo ? Math.floor((beat - loopFrom) / length + 1e-9) : 0, key = `${block}.${name}`;
-    if (!lanes.has(key)) lanes.set(key, { block, name, points: [] });
+    if (!lanes.has(key)) lanes.set(key, { block, name, points: [], ...(from === null ? {} : { from }) });
     lanes.get(key).points.push({ beat: beat - lap * Math.max(0, length), value, lap });
   }
   return [...lanes.values()];
@@ -71,6 +73,8 @@ function value(node, lane, song) {
   let reached = -Infinity;
   const moves = lane.points.filter((p) => p.lap === lap).map((p) => ({ bar: reached = Math.max(reached, song.barsOfQuarters(p.beat) - origin + 1), value: p.value })).filter((m) => m.bar <= heard);
   if (!moves.length) return { value: null, remark: `${lane.block} does not play there: the moves of ${lane.name} were not kept.`, points: 0 };
-  const moved = movement(moves, range);
-  return { value: curveText(spliced(points, moved, range), valueNow(template, node.params, lane.name), range), remark: null, points: moved.length };
+  const moved = movement(moves, range), all = [...spliced(points, moved, range)];
+  // the song has the last value already: what was heard before the first turn is written in front of it
+  if (points === null && Number.isFinite(lane.from) && all[0].bar > 1) all.unshift({ bar: 1, value: rounded(lane.from, range), shape: 'hold' });
+  return { value: curveText(all, valueNow(template, node.params, lane.name), range), remark: null, points: moved.length };
 }

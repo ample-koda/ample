@@ -25,16 +25,18 @@ internal static class TrackerNear
             if (frame < places.Parts[i].End) part = i;
         }
 
-        TrackerPlayOptions options = block.Plan.Options;
+        TrackerPlan whole = block.PlanOf(part);
+        TrackerPlayOptions options = whole.Options;
         if (part < 0 || !options.PlayPatterns) return null;
         (long start, long end) = places.Parts[part];
         long origin = places.Restart ? start : 0;   // the frame of the block that is frame 0 of the module
-        if (RowAt(block.Plan, Math.Max(frame, start) - origin) is not { Frame: > 0 } row) return null;
+        if (RowAt(whole, Math.Max(frame, start) - origin) is not { Frame: > 0 } row) return null;
         TrackerPlayOptions from = options with
         {
             StartOrder = row.Order,
             StartRow = row.Row,
             MaxFrames = Math.Max(1, end - origin - row.Frame),
+            TempoMap = TrackerTempoMap.From(options.TempoMap, row.Frame),
             Notes = [.. options.Notes.Where(n => n.Frame >= row.Frame).Select(n => n with { Frame = n.Frame - row.Frame })],
         };
         TrackerLoaded loaded = block.Loaded with
@@ -43,12 +45,13 @@ internal static class TrackerNear
             Identity = FormattableString.Invariant($"{block.Loaded.Identity}@{row.Frame} of {options.Identity}"),
         };
         // no token: a seek of a live twin (IStreamingInstrument gives none); the plan is made from the one that is there, not from the module
-        TrackerPlan plan = TrackerPlanCache.GetFrom(loaded, block.Plan, row.Frame, from, TrackerLimits.Default, CancellationToken.None);
+        TrackerPlan plan = TrackerPlanCache.GetFrom(loaded, whole, row.Frame, from, TrackerLimits.Default, CancellationToken.None);
         return block with
         {
             Loaded = loaded,
             Settings = block.Settings with { Options = from },
             Plan = plan,
+            Plans = [],
             Places = TrackerPlaces.From(origin + row.Frame, end, places.Frames),
         };
     }

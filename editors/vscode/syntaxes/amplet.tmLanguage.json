@@ -1425,7 +1425,7 @@
         },
         {
           "name": "keyword.control.word.amplet",
-          "match": "(?<![\\w-])(?:section|member|group|label|order|title|line|size|for|pin|at|x|y)(?![\\w-])"
+          "match": "(?<![\\w-])(?:section|marker|member|group|label|order|title|line|size|for|pin|at|x|y)(?![\\w-])"
         },
         {
           "name": "variable.other.readwrite.amplet",

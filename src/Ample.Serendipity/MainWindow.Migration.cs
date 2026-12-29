@@ -6,7 +6,7 @@ using Ample.Engine.Midi;
 
 namespace Ample.Serendipity;
 
-/// <summary>File > Bring a song from another program (issue 65): the window asks, then the files are copied into the project and one new song is written; when that fails nothing stays.</summary>
+/// <summary>File > Import > Song from another program (issue 65): the window asks, then the files are copied into the project and one new song is written; when that fails nothing stays.</summary>
 public partial class MainWindow
 {
     private void ImportProjectClick(object sender, RoutedEventArgs e) => OpenMigration(null);
@@ -38,6 +38,9 @@ public partial class MainWindow
     private void OpenMigration(IReadOnlyList<string>? files)
     {
         if (RefusedInLook("Bring a song")) return;
+        bool taken = false;
+        if (files is not null) TakeProject(files, ref taken);
+        if (taken) return;
         if (session is not { } current) { Status.Text = "Open a project first."; return; }
         MigrationWindow window = new(current.Spec, typed => SongNameError(typed)
             ?? (File.Exists(Path.Combine(current.ProjectRoot, CleanSongName(typed) + ".amplet")) ? CleanSongName(typed) + ".amplet exists already." : null))

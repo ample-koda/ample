@@ -20,7 +20,7 @@ async function withInstruments(page: Parameters<typeof startWith>[0]) {
 
 test('W-UI-30 a pattern is added, copied, made shorter after a question, and deleted', async ({ page }) => {
   const file = await startWith(page), before = await fileText(file);
-  await command(page, 'Pattern', 'Add a pattern...');
+  await command(page, 'Pattern', 'Add a pattern…');
   await answer(page, 'Add a pattern', { Rows: '8', Name: 'Break' });
   await becomes(() => fileText(file), 'pattern 2 "Break" rows 8');
   await undoGivesBack(page, () => fileText(file), before);
@@ -29,14 +29,14 @@ test('W-UI-30 a pattern is added, copied, made shorter after a question, and del
   await becomes(() => fileText(file), /^pattern 2 /m);
   expect(rowsOf(await fileText(file), 2)).toEqual(rowsOf(before, 0));
   await undoGivesBack(page, () => fileText(file), before);
-  await command(page, 'Pattern', 'Change the length...');
+  await command(page, 'Pattern', 'Change the length…');
   await window_(page, 'Change the length').getByLabel('Rows', { exact: true }).fill('8');   // the question that follows has the same title
   await window_(page, 'Change the length').getByRole('button', { name: 'OK', exact: true }).click();
   const question = window_(page, 'Change the length');
   await expect(question).toContainText('3 cells in the 8 rows');   // row 8 has two cells and row 12 one
   await question.getByRole('button', { name: 'Cancel' }).click();
   expect(await fileText(file)).toBe(before);
-  await command(page, 'Pattern', 'Change the length...');
+  await command(page, 'Pattern', 'Change the length…');
   await window_(page, 'Change the length').getByLabel('Rows', { exact: true }).fill('8');   // the question that follows has the same title
   await window_(page, 'Change the length').getByRole('button', { name: 'OK', exact: true }).click();
   await question.getByRole('button', { name: 'Change the length' }).click();
@@ -66,7 +66,7 @@ test('W-UI-31 orders: drag, repeat, make unique and a second list', async ({ pag
   await becomes(() => fileText(file), /\{ 0 2 1 \}/);
   expect(rowsOf(await fileText(file), 2)).toEqual(rowsOf(before, 0));
   await tool(page, 'Order menu').click();
-  await chooseMenu(page, 'Add a sequence...');
+  await chooseMenu(page, 'Add a sequence…');
   await answer(page, 'Add a sequence', { Name: 'Menu' });
   await becomes(() => fileText(file), /^sequence 2 "Menu"/m);
   for (let i = 0; i < 3; i++) { await grid(page).focus(); await page.keyboard.press('Control+z'); }
@@ -81,7 +81,7 @@ test('W-UI-32 a channel is added and the lanes of the block follow', async ({ pa
   await openTracker(page, 't');
   const followed = await songText();
   await editor(page).getByRole('button', { name: 'Channel 1 Lead' }).click();
-  await chooseMenu(page, 'Add a channel...');
+  await chooseMenu(page, 'Add a channel…');
   await answer(page, 'Add a channel', { 'Number (empty: behind the last)': '1', Name: 'New' });
   await becomes(songText, 'lanes lane1=4');
   await undoGivesBack(page, songText, followed);
@@ -90,7 +90,7 @@ test('W-UI-32 a channel is added and the lanes of the block follow', async ({ pa
 test('W-UI-32b a channel of a file is added, named, moved and deleted, and the editor says that songs keep their own lanes', async ({ page }) => {
   const file = await startWith(page, 'two', { body: 'lanes lane1=3' }), before = await fileText(file), song = await songText();
   await editor(page).getByRole('button', { name: 'Channel 1 Lead' }).click();
-  await chooseMenu(page, 'Add a channel...');
+  await chooseMenu(page, 'Add a channel…');
   await answer(page, 'Add a channel', { 'Number (empty: behind the last)': '1', Name: 'New' });
   await becomes(() => fileText(file), 'channel 1 "New"');
   await expect(status(page)).toContainText('check them');
@@ -126,7 +126,7 @@ test('W-UI-33 tempo, three rows per beat and swing', async ({ page }) => {
 test('W-UI-34 a pattern and an instrument of another module come in with new numbers', async ({ page }) => {
   const file = await startWith(page), before = await fileText(file), other = newFolder('turns');
   await picks(page, `${other}/turns.ampletracker`);
-  await command(page, 'Pattern', 'Take from another module...');
+  await command(page, 'Pattern', 'Take from another module…');
   await answer(page, 'Take from another module', { 'Patterns (0+2..4, empty: none)': '0' });
   await becomes(() => fileText(file), /^pattern 2 /m);
   const after = await fileText(file);
@@ -139,11 +139,11 @@ test('W-UI-34 a pattern and an instrument of another module come in with new num
 
 test('W-UI-35 clean up takes only what nothing uses', async ({ page }) => {
   const file = await startWith(page);
-  await command(page, 'Pattern', 'Add a pattern...');
+  await command(page, 'Pattern', 'Add a pattern…');
   await answer(page, 'Add a pattern', { Rows: '16', Name: 'Unused' });
   await becomes(() => fileText(file), '"Unused"');
   const before = await fileText(file);
-  await command(page, 'Song', 'Clean up...');
+  await command(page, 'Song', 'Clean up…');
   await expect(window_(page, 'Clean up')).toContainText('Patterns that nothing uses: 2.');
   await expect(window_(page, 'Clean up')).toContainText('Samples: all are used.');
   await answer(page, 'Clean up', {});
@@ -259,7 +259,7 @@ test('W-UI-39 crop, reverse, normalize and a drawn wave make new files, and Undo
 
 test('W-UI-40 keys are mapped to another sample, and what the next note does is chosen', async ({ page }) => {
   const { file, side } = await withInstruments(page), before = await fileText(file);
-  await command(page, 'Instrument', 'Map keys to a sample...');
+  await command(page, 'Instrument', 'Map keys to a sample…');
   await answer(page, 'Map keys to a sample', { 'From key': 'C-3', 'To key': 'B-3', 'Sample (empty: as it is)': '3' });
   await becomes(() => fileText(file), 'map C-3..B-3 = 3');
   await undoGivesBack(page, () => fileText(file), before);

@@ -208,9 +208,11 @@ public static class MenuMirror
             InputGestureText = item.InputGestureText,
             IsCheckable = item.IsCheckable,
             IsChecked = item.IsChecked,
-            IsEnabled = item.Command is null ? item.IsEnabled : CanRun(item),
+            IsEnabled = CanPress(item),
+            Visibility = item.Visibility,   // an item that is hidden in its menu is hidden here too
             ToolTip = item.ToolTip,
         };
+        Hint.SetText(copy, Hint.GetText(item));
         if (item.Items.Count > 0)
         {
             copy.SubmenuOpened += (_, e) =>
@@ -235,13 +237,16 @@ public static class MenuMirror
     public static void Press(MenuItem item)
     {
         ArgumentNullException.ThrowIfNull(item);
-        if (item.Command is null && !item.IsEnabled) return;   // an item with a command asks the command (its IsEnabled may lag while its menu is closed)
+        if (item.Visibility != Visibility.Visible || !CanPress(item)) return;
         if (item.IsCheckable) item.IsChecked = !item.IsChecked;
         item.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent, item));
         if (item.Command is not { } command || !CanRun(item)) return;
         if (command is System.Windows.Input.RoutedCommand routed) routed.Execute(item.CommandParameter, Target(item));
         else command.Execute(item.CommandParameter);
     }
+
+    // an item with a command asks the command (its IsEnabled may lag while its menu is closed), unless the Studio switched the item off itself (an older state is shown)
+    private static bool CanPress(MenuItem item) => item.Command is null ? item.IsEnabled : item.ReadLocalValue(UIElement.IsEnabledProperty) is not false && CanRun(item);
 
     // whether the command of an item can run now, asked where a click on the item would ask it
     private static bool CanRun(MenuItem item) => item.Command switch

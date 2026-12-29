@@ -1,0 +1,13 @@
+# A sound file that sounds on after its placement: tail-bars gives it a bar more, into the tail of the master, and the song stays two bars long.
+composition "demo" { ample 4  tempo 120  master-seed 424242 }
+import-audio ring at 1 for 2 {
+  file "audio/ring.wav"
+  tail-bars 1
+}
+mixer mix {
+  from ring.audio -> audio1
+}
+master out {
+  tail on
+  from mix.audio -> audio
+}

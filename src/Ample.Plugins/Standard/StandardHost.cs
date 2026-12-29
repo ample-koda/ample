@@ -17,19 +17,50 @@ public sealed class StandardSession(Stream toPlugin, Stream fromPlugin, TimeSpan
     // notices (an edit, the size of the window) a call skips before its answer; a plugin that never stops sending them gets the call refused, not waited for
     private const int MaxNoticesPerAnswer = 10_000;
 
-    // a state answer carries the state (up to PluginState.MaxBytes) as base64 inside JSON; no other JSON frame may be bigger than MaxJson
-    private const int MaxStateJson = (((PluginState.MaxBytes + 2) / 3) * 4) + 4096;
+    // a state answer carries the state (up to PluginState.MaxBytes) as base64 inside JSON, and what every knob says; no other JSON frame may be bigger than MaxJson
+    private const int MaxStateJson = (((PluginState.MaxBytes + 2) / 3) * 4) + MaxJson;
 
     /// <summary>The messages a plugin sends between its answers: an edit of its window, the size of the window, the close of the window, a changed state.</summary>
     private const int MaxPumpFrame = 8192 * 8 * 4;
 
     private readonly SemaphoreSlim readSide = new(1, 1);
     private Channel<(byte Kind, byte[] Payload)>? pump;
+    private volatile bool reading;   // a reader has the pipe; the queue of the one before can still be there when nothing was asked since
 
-    private static readonly string[] NoticeTypes = ["stateDirty", "edited", "gui.size", "gui.closed"];
+    private static readonly string[] NoticeTypes = ["stateDirty", "edited", "gui.size", "gui.closed", "latency"];
 
     /// <summary>Raised for each notice read while an answer is waited for, in the order they came, once each. Not on the UI thread.</summary>
     public event Action<JsonObject>? Notice;
+
+    /// <summary>Says hello and gives the answer. A program that ended before the hello reached it can have written why: that is read before it is called stopped.</summary>
+    /// <param name="cancellationToken">Cancels it.</param>
+    /// <returns>The answer.</returns>
+    internal async Task<JsonObject> GreetAsync(CancellationToken cancellationToken)
+    {
+        JsonObject hello = new() { ["type"] = "hello", ["standard"] = new JsonArray(StandardPlugins.Standard, "0.2"), ["host"] = "AMPLE" };
+        try
+        {
+            await SendAsync(hello, cancellationToken).ConfigureAwait(false);
+        }
+        catch (AmpleException)
+        {
+            // what it wrote before it ended is in the pipe already: a program that keeps its output open is not waited for
+            using CancellationTokenSource limit = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            limit.CancelAfter(TimeSpan.FromSeconds(1));
+            try
+            {
+                await ExpectAsync("hello", limit.Token).ConfigureAwait(false);   // throws the better reason; an answer does not make a closed pipe good
+            }
+            catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+            {
+                // it wrote nothing: the send says it
+            }
+
+            throw;
+        }
+
+        return await ExpectAsync("hello", cancellationToken).ConfigureAwait(false);
+    }
 
     /// <summary>Sends a message.</summary>
     public async Task SendAsync(JsonObject message, CancellationToken cancellationToken)
@@ -153,8 +184,11 @@ public sealed class StandardSession(Stream toPlugin, Stream fromPlugin, TimeSpan
         await readSide.WaitAsync(cancellationToken).ConfigureAwait(false);   // a call that is reading right now finishes its frame first
         try
         {
-            if (Volatile.Read(ref pump) is not null) return false;
+            Channel<(byte Kind, byte[] Payload)>? before = Volatile.Read(ref pump);
+            if (before is not null && reading) return false;
             Channel<(byte Kind, byte[] Payload)> queue = Channel.CreateUnbounded<(byte Kind, byte[] Payload)>(new UnboundedChannelOptions { SingleWriter = true });
+            while (before?.Reader.TryRead(out (byte Kind, byte[] Payload) left) == true) queue.Writer.TryWrite(left);   // an answer nobody took yet
+            reading = true;
             Volatile.Write(ref pump, queue);
             PluginAside.Start(() => ListenAsync(queue.Writer), "idle reader");
             return true;
@@ -180,19 +214,25 @@ public sealed class StandardSession(Stream toPlugin, Stream fromPlugin, TimeSpan
                 if (await fromPlugin.ReadAtLeastAsync(payload, (int)length, false, CancellationToken.None).ConfigureAwait(false) < length) throw Broken("it stopped");
                 if (head[4] == 1 && Parse(payload) is { } message && NoticeTypes.Contains(Text(message)))
                 {
+                    if (Text(message) == "gui.closed")
+                    {
+                        writer.TryComplete();
+                        reading = false;   // before it is told: who hears it may open the window again at once
+                        Notice?.Invoke(message);
+                        return;
+                    }
+
                     Notice?.Invoke(message);
-                    if (Text(message) == "gui.closed") break;
                     continue;
                 }
 
                 writer.TryWrite((head[4], payload));
             }
-
-            writer.TryComplete();
         }
         catch (Exception ex) when (ex is AmpleException or IOException or ObjectDisposedException)
         {
             writer.TryComplete(ex);
+            reading = false;
         }
     }
 
@@ -311,8 +351,7 @@ public sealed class StandardHost(Func<string>? root = null) : IPluginInstrumentH
         string id = Value(block, "plugin"), wanted = Value(block, "version");
         IReadOnlyList<InstalledPlugin> plugins = Installable();
         bool legacy = Vst3Host.IsLegacy(block, AmpleVersions.Current);   // a built block is carried to the current version: an older song says it in the line
-        InstalledPlugin? plugin = StandardPlugins.Pick(plugins, id, wanted)?.With(legacy);
-        StoredToolprint? stored = PluginToolprints.Read(projectRoot, Vst3Host.PrintName(id, legacy));
+        (InstalledPlugin? plugin, StoredToolprint? stored, _) = PluginPick.For(plugins, block, projectRoot, legacy);
         if (plugin is null)
         {
             string why = Missing(plugins, id, wanted, legacy);
@@ -352,8 +391,7 @@ public sealed class StandardHost(Func<string>? root = null) : IPluginInstrumentH
         string id = Value(block, "plugin"), wanted = Value(block, "version");
         IReadOnlyList<InstalledPlugin> plugins = Installable();
         bool legacy = Vst3Host.IsLegacy(block, songVersion);
-        InstalledPlugin? plugin = StandardPlugins.Pick(plugins, id, wanted)?.With(legacy);
-        StoredToolprint? stored = PluginToolprints.Read(projectRoot, Vst3Host.PrintName(id, legacy));
+        (InstalledPlugin? plugin, StoredToolprint? stored, InstalledPlugin? newer) = PluginPick.For(plugins, block, projectRoot, legacy);
         if (plugin is null)
         {
             bool known = plugins.Any(p => p.Id == id);
@@ -375,7 +413,13 @@ public sealed class StandardHost(Func<string>? root = null) : IPluginInstrumentH
             return new PluginStatusInfo("outdated", Outdated(stored, plugin));
         }
 
-        return new PluginStatusInfo("ok", string.Empty);
+        if (newer is not null)
+        {
+            return new PluginStatusInfo("newer", $"Plays with {plugin.Name} {plugin.Version}, which made its take; {newer.Version} is installed too. Render again with this version to change it.");
+        }
+
+        PluginRule rule = PluginRules.For(plugin.Id, projectRoot);
+        return PluginRules.Notice(rule, ReproCheck.Read(projectRoot, block.Name)) is { } notice ? new PluginStatusInfo("notice", notice) : new PluginStatusInfo("ok", string.Empty);
     }
 
     /// <summary>Says why the plugin file is not the one the block pins with its hash line, or null when there is no pin or it fits.</summary>

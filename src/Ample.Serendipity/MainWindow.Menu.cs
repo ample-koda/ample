@@ -42,30 +42,26 @@ public partial class MainWindow
 
     private void SettingsClick(object sender, RoutedEventArgs e) => OpenSettings(string.Empty);
 
-    // the AMPLE menu's way to the audio output: the settings, searched for it
-    private void AudioOutputClick(object sender, RoutedEventArgs e) => OpenSettings("Output device");
-
     private void ReportProblemClick(object sender, RoutedEventArgs e) =>
         Status.Text = HelpAnchors.OpenSite(ProblemReport.Url()) ? "New issue opened in the browser." : "No browser could open " + ProblemReport.NewIssue + ".";
 
-    // the theme of the AMPLE menu: the same setting as in Settings, which applies at the next start
+    // Options > Theme: the same setting as in Settings, which applies at the next start
     private void ThemeMenuClick(object sender, RoutedEventArgs e)
     {
         if (sender is not System.Windows.Controls.MenuItem { Tag: string theme }) return;
         settings.Appearance.Theme = StudioTheme.Known(theme);
-        SyncAmpleMenu();
+        SyncOptionsMenu();
         if (!PictureRun) _ = settings.Save(StudioSettings.DefaultPath);
         Status.Text = settings.Appearance.Theme == StudioTheme.Current ? "Theme kept." : "The theme applies at the next start.";
     }
 
-    private void AmpleMenuOpened(object sender, RoutedEventArgs e) => SyncAmpleMenu();
+    private void OptionsMenuOpened(object sender, RoutedEventArgs e) => SyncOptionsMenu();
 
-    private void SyncAmpleMenu()
+    private void SyncOptionsMenu()
     {
         ThemeNeonItem.IsChecked = settings.Appearance.Theme == StudioTheme.Neon;
         ThemeDarkItem.IsChecked = settings.Appearance.Theme == StudioTheme.Dark;
-        AmplePlayLightsItem.IsChecked = BlockGraphView.LightsOn;
-        ShowLabelsItem.IsChecked = settings.Appearance.ShowLabels;
+        ThemeMetalItem.IsChecked = settings.Appearance.Theme == StudioTheme.Metal;
         WorkflowAmpleItem.IsChecked = StudioBehaviour.Person == Workflow.Ample;
         WorkflowNectarItem.IsChecked = StudioBehaviour.Person == Workflow.Nectar;
     }
@@ -89,56 +85,78 @@ public partial class MainWindow
         return null;
     }
 
-    // Show labels of the AMPLE menu: the same setting as in Settings (Appearance)
+    // View > Labels on the toolbar: the same setting as in Settings (Appearance)
     private void ShowLabelsMenuClick(object sender, RoutedEventArgs e)
     {
         settings.Appearance.ShowLabels = !settings.Appearance.ShowLabels;
         ShowLabels(settings.Appearance.ShowLabels);
-        SyncAmpleMenu();
+        ShowLabelsItem.IsChecked = settings.Appearance.ShowLabels;
         if (!PictureRun) _ = settings.Save(StudioSettings.DefaultPath);
     }
 
-    private void OpenSettings(string search)
+    private void OpenSettings(string search, string? category = null)
     {
-        SettingsWindow window = new(settings) { Owner = this, SearchText = search };
-        window.Changed += () =>
-        {
-            ApplyTabIcons();
-            ApplyAudioDevice();
-            ApplyPlayerWave();
-            Playback.FuseBranch.BackgroundMs = PlaybackSettings.RingMs(settings.Playback.StartBufferMs);   // from the next Play or jump
-            BlockGraphView.LightsOn = settings.Appearance.PlayLights;   // the setting and the button are one
-            ShowLabels(settings.Appearance.ShowLabels);
-            Lcd.Format = settings.Appearance.PositionFormat;
-            ApplyFloatingHeaders();
-            LoopToggle.IsChecked = settings.Playback.LoopSong;   // Loop and Live too
-            LiveToggle.IsChecked = settings.Playback.LiveRebuild;
-            BlockGraphView.ZoomLimits = settings.Appearance.BoardZoomLimits();
-            BlockGraphView.MiniMapOn = settings.Appearance.BoardMiniMap;
-            foreach (SongDocument song in OpenDocuments().OfType<SongDocument>())
-            {
-                song.ApplyControls(settings.Controls);
-                song.ShowWaveforms(settings.Appearance.BlockWaveforms);
-                song.ShowClipWaveforms(settings.Appearance.ClipWaveforms);
-                song.ShowPlaylistTab(settings.Appearance.PlaylistTab);
-                song.RedrawBoard();   // the Map and Lights buttons show the settings
-            }   // the control scheme applies at once
-            SyncViewButtons();   // the Playlist button follows its setting
-            foreach (IStudioDocument doc in OpenDocuments())
-            {
-                doc.ApplyEditorSettings(settings.Editor);   // font size and wrap apply at once
-                doc.ApplyReduxSettings(settings.Redux);
-            }
-
-            Serendipity.Tracker.TrackerEditorSettings.Use(settings.Tracker);   // open trackers take the keys and the size at once
-            if (session is { } open) open.Redux.Level = settings.Redux.ParsedLevel;
-            ApplyKodaSetting();
-            if (session is { } current && providerInUse != settings.Assistant.Provider) UseAssistant(current.ProjectRoot);
-            StudioBehaviour.Refresh();   // the workflow, the key profile and the mouse; a change tells every view (MainWindow.Workflow.cs)
-            KeysChanged();   // an own key changes no behaviour, and is still named in the menus and the bar
-            _ = settings.Save(StudioSettings.DefaultPath);
-        };
+        SettingsWindow window = new(settings) { Owner = this, SearchText = search, Kept = () => settingsKept };
+        if (search.Length == 0) window.Category = category ?? settingsCategory;   // where the person was the last time
+        window.Changed += SettingsChanged;
         window.ShowDialog();
+        settingsCategory = window.Category;
+    }
+
+    private string? settingsCategory;
+
+    private bool settingsKept = true;   // the last change is in the settings file
+
+    private bool loopSetting;   // the setting Loop as it was applied last
+
+    /// <summary>Gets the settings of this window (for a test).</summary>
+    internal StudioSettings SettingsNow => settings;
+
+    /// <summary>Applies the settings after a change in the settings window, and keeps them.</summary>
+    internal void SettingsChanged()
+    {
+        ApplyTabIcons();
+        ApplyAudioDevice();
+        ApplyPlayerWave();
+        Playback.FuseBranch.BackgroundMs = PlaybackSettings.RingMs(settings.Playback.StartBufferMs);   // from the next Play or jump
+        BlockGraphView.LightsOn = settings.Appearance.PlayLights;   // the setting and the button are one
+        ShowLabels(settings.Appearance.ShowLabels);
+        Lcd.Format = settings.Appearance.PositionFormat;
+        ApplyFloatingHeaders();
+        // a loop region turns the button on and not the setting: only a change of the setting itself moves the button
+        if (settings.Playback.LoopSong != loopSetting) LoopToggle.IsChecked = settings.Playback.LoopSong;
+        loopSetting = settings.Playback.LoopSong;
+        LiveToggle.IsChecked = settings.Playback.LiveRebuild;
+        BlockGraphView.ZoomLimits = settings.Appearance.BoardZoomLimits();
+        BlockGraphView.MiniMapOn = settings.Appearance.BoardMiniMap;
+        foreach (SongDocument song in OpenDocuments().OfType<SongDocument>())
+        {
+            song.ApplyControls(settings.Controls);
+            song.ShowWaveforms(settings.Appearance.BlockWaveforms);
+            song.ShowClipWaveforms(settings.Appearance.ClipWaveforms);
+            song.ShowPlaylistTab(settings.Appearance.PlaylistTab);
+            song.RedrawBoard();   // the Map and Lights buttons show the settings
+        }   // the control scheme applies at once
+        SyncViewButtons();   // the Playlist button follows its setting
+        foreach (IStudioDocument doc in OpenDocuments())
+        {
+            doc.ApplyEditorSettings(settings.Editor);   // font size and wrap apply at once
+            doc.ApplyReduxSettings(settings.Redux);
+        }
+
+        Serendipity.Tracker.TrackerEditorSettings.Use(settings.Tracker);   // open trackers take the keys and the size at once
+        if (session is { } open) open.Redux.Level = settings.Redux.ParsedLevel;
+        PianoRollView.ChooseSnap(settings.Roll.Snap);
+        foreach (SongDocument song in OpenDocuments().OfType<SongDocument>()) song.RollChoicesChanged();   // open rolls take the snap at once
+        foreach (RowRollWindow roll in OwnedWindows.OfType<RowRollWindow>()) roll.View.UseSnap(settings.Roll.Snap);
+        ApplyKodaSetting();
+        (AssistantView.Backend as ClaudeAssistantBackend)?.TakeBack();   // a conversation that runs does not keep what is not allowed any more
+        (KodaHelper.Backend as ClaudeAssistantBackend)?.TakeBack();
+        if (session is { } current && providerInUse != settings.Assistant.Provider) UseAssistant(current.ProjectRoot);
+        StudioBehaviour.Refresh();   // the workflow, the key profile and the mouse; a change tells every view (MainWindow.Workflow.cs)
+        KeysChanged();   // an own key changes no behaviour, and is still named in the menus and the bar
+        settingsKept = settings.Save(StudioSettings.DefaultPath);
+        if (!settingsKept) Say("The settings are used but could not be saved.", ToastKind.Warning);
     }
 
     private void ListenVolumeChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
@@ -191,6 +209,8 @@ public partial class MainWindow
     }
 
     private void ViewExplorerClick(object sender, RoutedEventArgs e) => ShowPanel("explorer");
+
+    private void ViewSoundsClick(object sender, RoutedEventArgs e) => ShowPanel("sounds");
 
     private void ViewToolboxClick(object sender, RoutedEventArgs e) => ShowPanel("toolbox");
 

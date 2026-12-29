@@ -178,4 +178,29 @@ public sealed class TokenGateTests : IDisposable
             }
         }
     }
+
+    /// <summary>Security finding 254: the browser sends the cookies of 127.0.0.1 to every port, so the cookie of the page must not open the API.</summary>
+    [Fact]
+    public async Task The_cookie_of_the_page_holds_a_key_that_opens_the_event_stream_and_nothing_else()
+    {
+        await using RunningServer server = await StartAsync();
+        using HttpClient http = new() { BaseAddress = new Uri(server.Url) };
+        using HttpRequestMessage first = new(HttpMethod.Get, "/api/health");
+        first.Headers.Add("X-Ample-Token", server.Token);
+        using HttpResponseMessage answer = await http.SendAsync(first);
+        string cookie = Assert.Single(answer.Headers.GetValues("Set-Cookie"), c => c.StartsWith(StreamCookie.Prefix, StringComparison.Ordinal));
+        Assert.DoesNotContain(server.Token, cookie, StringComparison.Ordinal);
+        Assert.Contains("httponly", cookie, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("secure", cookie.Replace("httponly", "", StringComparison.OrdinalIgnoreCase), StringComparison.OrdinalIgnoreCase);   // plain http: no Secure flag
+        using HttpRequestMessage behindProxy = new(HttpMethod.Get, "/api/health");
+        behindProxy.Headers.Add("X-Ample-Token", server.Token);
+        behindProxy.Headers.Add("X-Forwarded-Proto", "https");
+        using HttpResponseMessage proxied = await http.SendAsync(behindProxy);
+        Assert.Contains("; secure", Assert.Single(proxied.Headers.GetValues("Set-Cookie")), StringComparison.OrdinalIgnoreCase);
+        string pair = cookie.Split(';')[0];
+
+        Assert.Equal(HttpStatusCode.Unauthorized, await StatusAsync(http, "GET", "/api/project", ("Cookie", pair)));
+        Assert.Equal(HttpStatusCode.Unauthorized, await StatusAsync(http, "GET", "/api/docs", ("Cookie", pair)));
+        Assert.Equal(HttpStatusCode.OK, await StatusAsync(http, "GET", "/api/events", ("Cookie", pair)));
+    }
 }

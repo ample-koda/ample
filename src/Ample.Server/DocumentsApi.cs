@@ -497,7 +497,23 @@ internal static class DocumentsApi
     /// <returns>The answer.</returns>
     internal static IResult SongList(ProjectSession s)
     {
-        return Ok(SongFiles(s.Root).Select(f => Path.GetRelativePath(s.Root, f).Replace('\\', '/')).Order(StringComparer.Ordinal));
+        return Ok(SongFiles(s.Root).Select(f => Path.GetRelativePath(s.Root, f).Replace('\\', '/')).Where(IsOpenable).Order(StringComparer.Ordinal));
+    }
+
+    /// <summary>Whether a song of the list can be opened: a name with a character the project paths refuse (<c>Why?.amplet</c> on Linux) is left out, or the first such
+    /// name of the list left the web Studio empty (security finding 252).</summary>
+    /// <param name="relative">The path of the song, relative to the project.</param>
+    internal static bool IsOpenable(string relative)
+    {
+        try
+        {
+            ProjectPath.Resolve(Path.GetTempPath(), relative);   // security-ok: only the name is judged here, no file is opened
+            return true;
+        }
+        catch (AmpleException)
+        {
+            return false;
+        }
     }
 
     /// <summary>The route /api/diagnostics/session. (GET /api/diagnostics/session)</summary>

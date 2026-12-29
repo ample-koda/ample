@@ -55,11 +55,16 @@ public partial class MainWindow
             LookOf = note => padLooks.GetValueOrDefault(note),
             Given = IsMappedEncoder,
             OwnSound = OwnSoundOfKeys,
+            Sets = () => soundSets,
             OwnProgram = () => settings.Midi.OwnProgram,
             UseOwnProgram = UseOwnProgram,
             Volume = keys => keys
                 ? new LaunchkeyVolume(StudioLevel.Keys.Name, StudioLevel.Keys.Value, StudioLevel.Keys.Lowest, StudioLevel.Keys.Highest)
-                : new LaunchkeyVolume("Studio volume", Math.Max(LowestVolumeDb, 20 * Math.Log10(Math.Max(StudioLevel.Studio.Value, 1e-6))), LowestVolumeDb, 0),
+                : new LaunchkeyVolume(
+                    "Studio volume",
+                    Math.Max(LowestVolumeDb, 20 * Math.Log10(Math.Max(StudioLevel.Studio.Value, 1e-6))),
+                    LowestVolumeDb,
+                    20 * Math.Log10(StudioLevel.Studio.Highest)),
             SetVolume = (keys, db) =>
             {
                 if (keys) StudioLevel.Keys.Set(db);
@@ -78,8 +83,8 @@ public partial class MainWindow
             Remaking = () => FuseChainHost.Shared is { Making: true } && !transportPaused && !stoppedByPerson,
             Song = () => FuseChainHost.Shared is { Playing: true } fuse && !audio.Playing ? fuse.PlayingSong : playingSong,
             Recording = () => takes.IsOn,
-            Tempo = () => tempo,
-            Map = () => soundingProject,
+            Tempo = () => SoundingLine.TempoOf(LineThatSounds()),
+            Map = LineThatSounds,
             Seconds = SongSeconds,
             Latency = () => audio.Playing ? AudioPlayer.LatencyMs / 1000.0 : LiveOutputLatency(),   // a built song has an output of its own
             Play = () =>
@@ -122,7 +127,7 @@ public partial class MainWindow
         });
         LiveInstruments sounds = LiveInstruments.Shared;
         (Func<LiveTarget, SongDocument?, string?, int, Task<ILiveInstrument?>> ask, Action stop) = LiveMidi.Sounds ?? (sounds.ForAsync, sounds.Stop);
-        liveSounds = new LiveSoundFollower(router, ask, stop);
+        liveSounds = new LiveSoundFollower(router, ask, stop) { AskSet = sounds.ForSetAsync };
         sounds.Playhead = SongSeconds;   // the curves of the effects on the keys are read where the song is
         sounds.Struck += router.Restruck;
         sounds.Changed += _ => Dispatcher.BeginInvoke(() => keyboardPanel?.ShowTarget());
@@ -167,7 +172,7 @@ public partial class MainWindow
         RefreshLiveSounds();
     }
 
-    private string? OwnSoundOfKeys() => (ActiveSong ?? lastSong)?.ChosenBlock is null && LiveInstruments.Shared.SoundOf(LiveTarget.Melody) is { Length: > 0 } sound ? sound : null;
+    private string? OwnSoundOfKeys() => !SoundSets.IsOn && (ActiveSong ?? lastSong)?.ChosenBlock is null && LiveInstruments.Shared.SoundOf(LiveTarget.Melody) is { Length: > 0 } sound ? sound : null;
 
     // an encoder of the Launchkey that a mapping has, as a place or as steps: the profile leaves it alone
     private bool IsMappedEncoder(int encoder)
@@ -224,6 +229,31 @@ public partial class MainWindow
         return false;
     }
 
+    private bool filesLost;   // the person was told that a change of a file is written nowhere: closing again goes on without it
+
+    // a sequence changed from a song is on the disk, or kept as a draft, before its song, its project or the window goes
+    private async Task<bool> SettleFilesAsync()
+    {
+        if (session is not { } open) return true;
+        (string? said, bool kept) = await open.LeaveFilesAsync();
+        if (said is not null) Say(said, ToastKind.Error);
+        if (kept || filesLost)
+        {
+            filesLost = false;
+            return true;
+        }
+
+        filesLost = true;
+        Say(said + " Nothing was closed. Close again to go on without it.", ToastKind.Error);
+        return false;
+    }
+
+    // the tabs of the sequences write what waits for their short pause: a build that starts now reads the files
+    private void SaveSequenceTabs()
+    {
+        foreach (TextFileDocument tab in OpenDocuments().OfType<TextFileDocument>()) tab.SaveSequenceNow();
+    }
+
     private static List<TrackerController> TrackersOf(IEnumerable<IStudioDocument> documents) =>
         [.. documents.SelectMany(d => d switch
         {
@@ -267,6 +297,7 @@ public partial class MainWindow
             Effects = () => LiveInstruments.Shared.EffectsOf(LiveTarget.Melody),
         };
         takes.ShownSong = () => ActiveSong ?? lastSong;
+        KnobTape.Shown = () => ActiveSong ?? lastSong;   // the same song as the notes that Capture keeps
         SongKnobs.SongBar = () => Ample.Language.SongPlaces.BarsAt((ActiveSong ?? lastSong)?.Parsed?.Project, SongSeconds());
         takes.Changed += transport.Refresh;   // the record light of a device
         takes.Changed += () =>
@@ -293,8 +324,15 @@ public partial class MainWindow
         ActiveRegion() is { } region ? (region.From, region.To) : null,
         audio.Length.TotalSeconds,
         FuseChainHost.Shared is { Playing: true, SegmentMode: false } fuse ? fuse.LengthSeconds : 0,
-        tempo,
-        soundingProject);
+        SoundingLine.TempoOf(LineThatSounds()),
+        LineThatSounds());
+
+    // the tempo and the meter of what sounds now; the fields of the window are renewed when the position is drawn, which is later
+    internal Ample.Language.ProjectInfo? LineThatSounds() => SoundingLine.Of(
+        FuseChainHost.Shared is { Playing: true } fuse && !audio.Playing ? fuse.PlayingSong?.Parsed?.Project : null,
+        transportLoaded,
+        soundingProject,
+        (ActiveSong ?? lastSong)?.Parsed?.Project);
 
     // a key or the wheel of the keyboard on the screen
     private void HearKeyboard(LiveMidiMessage message)
@@ -303,7 +341,7 @@ public partial class MainWindow
         LiveMidi.Router.Hear(message);
     }
 
-    // the choices of the person (Play > MIDI devices, MIDI channel) for the ports, the router, the profile and what is sent
+    // the choices of the person (Options > MIDI devices, MIDI channel) for the ports, the router, the profile and what is sent
     private void UseMidiChoices()
     {
         MidiSettings chosen = settings.Midi;
@@ -418,6 +456,7 @@ public partial class MainWindow
         }
 
         liveSong = song?.Path;
+        if (soundSets is { IsOn: true } set) set.Seen(song?.Path, song?.ChosenBlock);   // another block, or another song, ends the set
         if (liveSounds is not { } sounds || windowClosed) return;
         bool canPlay = settings.Midi.On || keyboardPanel is not null;   // no sound is loaded before somebody can play
         if (canPlay) LiveInstruments.Shared.UseTempo(SongTime.Here(song?.Parsed, song?.ChosenBlock)?.Tempo ?? 120);
@@ -433,7 +472,10 @@ public partial class MainWindow
             PadsPanel?.Build();
         }
 
-        RunInWindow(() => sounds.UseAsync(canPlay, song, block, DrumBlockOf(song?.Parsed, block), settings.Midi.OwnProgram));
+        double tempo = SongTime.Here(song?.Parsed, song?.ChosenBlock)?.Tempo ?? 120;
+        SoundSet? fromSet = soundSets?.Set;
+        string? setBlock = soundSets?.Block;
+        RunInWindow(() => sounds.UseAsync(canPlay, song, block, DrumBlockOf(song?.Parsed, block), settings.Midi.OwnProgram, fromSet, setBlock, tempo));
     }
 
     private (SongDocument? Song, string? Block) playedBlock;   // what the keys were given last
@@ -470,7 +512,7 @@ public partial class MainWindow
             await work();
         }
         catch (Exception ex) when (ex is InvalidOperationException or IOException or UnauthorizedAccessException or NAudio.MmException
-            or System.Runtime.InteropServices.COMException or Ample.Core.Abstractions.AmpleException)
+            or System.Runtime.InteropServices.COMException or System.Runtime.InteropServices.InvalidComObjectException or Ample.Core.Abstractions.AmpleException)
         {
             Say("Live MIDI: " + ex.Message, ToastKind.Error);
         }
@@ -609,7 +651,7 @@ public partial class MainWindow
                 if (ControlKeys.Read(key) is { Note: false, Channel: 16 } control) (deviceProfile as LaunchkeyHost)?.ShowMapped(control.Number - LaunchkeyProtocol.FirstKnob, value);
             };
             KnobLearn.RunCommand = RunLearnedCommand;
-            KnobLearn.Song = new SongKnobs(() => ActiveSong ?? lastSong);
+            KnobLearn.Song = new SongKnobs(() => ActiveSong ?? lastSong, () => soundSets);
             KnobLearn.DeviceOf = DeviceNameOf;
             KnobLearn.NameOf = MidiDevices.ControlNameOf;
             KnobLearn.OpenMapping = target =>
@@ -680,7 +722,7 @@ public partial class MainWindow
 
     private void AllNotesOffClick(object sender, RoutedEventArgs e)
     {
-        LiveMidi.Router.AllNotesOff();
+        LiveMidi.Router.AllSoundOff();
         Status.Text = "All notes off.";
     }
 

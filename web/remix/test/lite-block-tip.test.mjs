@@ -160,7 +160,7 @@ test('galactic: the card of the real template is an Effect with an audio in and 
   });
   assert.equal(card.badge, 'Effect');
   assert.equal(card.summary, 'A huge, dark space reverb after the Airwindows plugin Galactic (MIT).');
-  assert.deepEqual(t.parameters.map((p) => p.name), ['enabled', 'replace', 'brightness', 'detune', 'bigness', 'mix', 'crop']);
+  assert.deepEqual(t.parameters.map((p) => p.name), ['enabled', 'replace', 'brightness', 'detune', 'bigness', 'mix', 'crop', 'ring-out']);
   assert.equal(card.params[0].name, 'replace');   // the written one first
 });
 

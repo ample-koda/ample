@@ -110,7 +110,7 @@ test('a built group has the scrub player of every block, and its menu renders th
   await expect(group.locator('.player .plbg')).toBeVisible();   // the waveform that can be scrubbed, like on any block
   expect(await group.locator('.nfoot > button').count()).toBe(0);   // and no second play button next to the status
   await group.click({ button: 'right', position: { x: 20, y: 36 } });
-  await chooseMenu(page, 'Build & export', 'Render the chosen line to file...');
+  await chooseMenu(page, 'Build & export', 'Render the chosen line to file…');
   await expect(page.locator('dialog, #dlg').filter({ hasText: /render|file|folder/i }).first()).toBeVisible();
 });
 

@@ -35,7 +35,18 @@
       "type": "text",
       "default": "",
       "placeholder": "for example: Am F C G",
-      "doc": "Chord names, one per bar, used to create a MIDI progression. A name is a root and a quality (Am, F, G7, Cmaj7, Dsus4, Bbm7); C/E puts E lowest (an inversion), and two chords joined by a dot (Am.F) share one bar."
+      "doc": "Chord names, one per bar, used to create a MIDI progression. A name is a root and a quality (Am, F, G7, Cmaj7, Dsus4, Bbm7, Cmaj9, Gm11, D7sus4, C13, Ab5); C/E puts E lowest (an inversion), and two chords joined by a dot (Am.F) share one bar. The qualities: m, min, -, maj, M, dim, aug, +, 5, sus2, sus4, sus, 7sus4, 9sus4, 6, m6, 69, m69, add9, madd9, add11, 7, maj7, M7, m7, min7, mMaj7, m7b5, dim7, 7b5, 7#5, aug7, 9, maj9, m9, 7b9, 7#9, maj7#11, 11, m11, 13, maj13, m13."
+    },
+    {
+      "name": "chord-symbols",
+      "type": "text",
+      "default": "",
+      "kind": "choice",
+      "options": [
+        "full",
+        "ample-legacy-v0.3.1"
+      ],
+      "doc": "How the chord names are read. full: every quality builds its whole chord (the default from ample 4). ample-legacy-v0.3.1: the qualities up to 9 only, any other plays a triad and one that starts with m plays minor (Cmaj9 is C Eb G), as ample 3 and older did. A clip without the line gets the reading of its song's version."
     },
     {
       "name": "melody",
@@ -43,7 +54,7 @@
       "default": "",
       "kind": "text",
       "placeholder": "for example: c4:1 d4:1 e4:2 r:1",
-      "doc": "A melody instead of chords: note name, octave, length in beats and optionally the velocity from 1 to 127 (c4:1 is a quarter note, c4:1:60 the same, softer; r:2 a rest of two beats, # and b for sharps and flats). Without a velocity a note is struck at 96. Dynamics: a marker word pp, p, mp, mf, f or ff (32 to 112) sets the velocity of the notes after it, and < (crescendo) or > (decrescendo) ramps the notes after it to the next marker, for example: mp c4 d4 < e4 g4 ff c5:4. A note with its own velocity is not changed by a marker. Markers take no time. A note stops at the end of its bar."
+      "doc": "A melody instead of chords: note name, octave, length in beats and optionally the velocity from 1 to 127 (c4:1 is a quarter note, c4:1:60 the same, softer; r:2 a rest of two beats, # and b for sharps and flats). Without a velocity a note is struck at 96. Dynamics: a marker word pp, p, mp, mf, f or ff (32 to 112) sets the velocity of the notes after it, and < (crescendo) or > (decrescendo) ramps the notes after it to the next marker, for example: mp c4 d4 < e4 g4 ff c5:4. A note with its own velocity is not changed by a marker. Markers take no time. A note longer than its bar sounds on in the next (long-notes)."
     },
     {
       "name": "melody-lengths",
@@ -98,6 +109,17 @@
         "ample-legacy-v0.3.1"
       ],
       "doc": "How often loop with a number plays notes that are a pipeline (notes riff.notes |> transpose(5)). exact: that many times (the default from ample 4). ample-legacy-v0.3.1: the number times itself, as far as the clip is long, as ample 3 played it (loop 2 played four times). Written notes, a melody, chords, loop on and loop until play the same either way."
+    },
+    {
+      "name": "helper-bars",
+      "type": "text",
+      "default": "meter",
+      "kind": "choice",
+      "options": [
+        "meter",
+        "ample-legacy-v0.3.2"
+      ],
+      "doc": "How many beats a bar has where a helper, a constant or a sum works out the notes: for a length (shift(2 * 4bars)), for the steps in a helper (bars, repeat) and for notes written or baked there. meter: those of the song's meter (the default from ample 4). ample-legacy-v0.3.2: four beats in every meter, as ample 3 counted. In 4/4 the two are the same."
     },
     {
       "name": "placements",
@@ -216,6 +238,39 @@
       "type": "text",
       "default": "",
       "doc": "Any MIDI controller by number, raw values 0 to 127: \"74=auto(1:20, 4:100) 67=127\" (controller=value or controller=curve, separated by spaces). Played by the gm block; other instruments ignore it and say so. A malformed entry stops the build (AMP5506)."
+    },
+    {
+      "name": "open-length",
+      "type": "text",
+      "default": "content",
+      "kind": "choice",
+      "options": [
+        "content",
+        "ample-legacy-v0.3.2"
+      ],
+      "doc": "The length of a block without a placement and without bars. content: as long as what it holds when that is more than 8 bars (the default from ample 4). ample-legacy-v0.3.2: 8 bars, as ample 3 played it. A block without the line plays the reading of its song's version."
+    },
+    {
+      "name": "note-steps",
+      "type": "text",
+      "default": "exact",
+      "kind": "choice",
+      "options": [
+        "exact",
+        "ample-legacy-v0.3.2"
+      ],
+      "doc": "How repeat, shift and bars read the notes. exact: they keep to the bar lines of a song that changes its meter, and every pass of a repeat strikes a tied note again (the default from ample 4). ample-legacy-v0.3.2: every bar as long as the first, and a tied note that fills the part is struck once, as ample 3 played it. A block without the line plays the reading of its song's version."
+    },
+    {
+      "name": "long-notes",
+      "type": "text",
+      "default": "full",
+      "kind": "choice",
+      "options": [
+        "full",
+        "ample-legacy-v0.3.2"
+      ],
+      "doc": "How long a note of the melody sounds when it is longer than what is left of its bar. full: as long as it says, at most to the end of the clip or its loop (the default from ample 4). ample-legacy-v0.3.2: it stops at the bar line, as in ample 3. A block without the line plays the reading of its song's version."
     }
   ],
   "innerGraph": null,

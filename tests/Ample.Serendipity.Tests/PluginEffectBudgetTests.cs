@@ -37,7 +37,9 @@ public sealed class PluginEffectBudgetTests
 
     private sealed class CountingBlocks : IPluginEffectBlocks
     {
-        public int Latency => PluginLatency;
+        public int Latency { get; init; } = PluginLatency;
+
+        public bool GivesItsKey { get; init; }
 
         public int Tail => 0;
 
@@ -54,7 +56,7 @@ public sealed class PluginEffectBudgetTests
         public Task<float[]> ProcessAsync(int frames, JsonArray events, CancellationToken cancellationToken) => Task.FromResult(new float[frames * 2]);
 
         public Task<float[]> ProcessAsync(int frames, JsonArray events, float[]? input, float[]? key, CancellationToken cancellationToken) =>
-            Task.FromResult(new float[frames * 2]);
+            Task.FromResult(GivesItsKey && key is not null ? (float[])key.Clone() : new float[frames * 2]);
 
         public Task ResetAsync(CancellationToken cancellationToken) => Task.CompletedTask;
 
@@ -201,6 +203,86 @@ public sealed class PluginEffectBudgetTests
         Assert.DoesNotContain(doc.Diagnostics, d => d.Severity == Severity.Error);
         return FuseChainHost.PlayedPlan(
             doc, Spec, "after", new FuseChainHost.Played(Rate, 0) { ProjectRoot = root }, new FuseSettings { MaxLatencyMs = 1000 })!.Plan;
+    }
+
+    private const string KeySong = Song + """
+
+        midi-clip b at 1 for 2 {
+          notes 1:0:1:36:100
+        }
+
+        synth beat {
+          from b.notes -> notes
+        }
+
+        plugin-effect ducked {
+          plugin "vendor.verb"
+          from one.audio -> audio
+          from beat.audio -> key
+        }
+        """;
+
+    // PLA-22: the key counted as a second sound input, so the block played its take and a turned knob was heard only after a build
+    [Fact]
+    public void A_plugin_effect_with_a_connected_key_is_live_and_its_key_runs_beside_it()
+    {
+        Run((_, root) =>
+        {
+            AmpleDocument doc = Parser.Parse(KeySong, Spec, new ParseOptions { RequireProjectLine = false });
+            Assert.DoesNotContain(doc.Diagnostics, d => d.Severity == Severity.Error);
+            FusePlan plan = FuseChainHost.PlayedPlan(
+                doc, Spec, "ducked", new FuseChainHost.Played(Rate, 0) { ProjectRoot = root }, new FuseSettings { MaxLatencyMs = 1000 })!.Plan;
+            Assert.True(string.IsNullOrEmpty(plan.Why), plan.Why);
+            Assert.Equal(["ducked"], plan.Live);
+            Assert.Equal("one", plan.Source);
+            Assert.Equal("beat", plan.Keys!["ducked"].Source);
+        });
+    }
+
+    // a key is no way for the sound of a keyboard: the block plays the sound that comes in, with a silent key
+    [Fact]
+    public void The_keys_of_a_keyboard_do_not_go_through_the_key_of_a_plugin_effect()
+    {
+        AmpleDocument doc = Parser.Parse(KeySong, Spec, new ParseOptions { RequireProjectLine = false });
+        Assert.Null(Ample.Serendipity.MidiLive.LiveSong.Of(doc, Spec, "beat", 0, Rate));
+        AmpleDocument way = Ample.Serendipity.MidiLive.LiveSong.Of(doc, Spec, "one", 0, Rate)!.Value.Song;
+        FromLine key = way.Blocks.Single(b => b.Name == "ducked").Froms.Single(f => f.Input == "key");
+        Assert.Equal("silence", way.Blocks.Single(b => b.Name == key.Block).Type);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void The_chain_gives_the_plugin_the_sound_of_its_key(bool floats)
+    {
+        using CountingBlocks plugin = new() { Latency = 0, GivesItsKey = true };
+        using PluginLiveSession session = new(new PluginSessionKey("song", "ducked", "vendor.verb", "1.0", "in:2,out:2"), plugin);
+        using PluginLiveEffect effect = new(session, floats);
+        FuseChainVoice voice = new(Steady(1000), [("ducked", effect, new BlockMeter())], keys: new Dictionary<string, FuseChainVoice> { ["ducked"] = new(Steady(4000), []) });
+        int[] into = new int[512];
+        bool was = FuseWorkers.BeginWait();
+        try
+        {
+            for (int pull = 1; pull <= 12; pull++)
+            {
+                Assert.Equal(256, voice.Pull(into, 256));
+                long made = pull * 256;
+                Assert.True(System.Threading.SpinWait.SpinUntil(() => effect.ProducedFrames >= made, TimeSpan.FromSeconds(20)), "the plugin thread did not get there");
+            }
+        }
+        finally
+        {
+            FuseWorkers.EndWait(was);
+        }
+
+        Assert.All(into, v => Assert.Equal(4000, v));   // what the plugin heard as its key, and not the 1000 of its input
+    }
+
+    private static TakeStream Steady(short value)
+    {
+        byte[] bytes = new byte[Rate * 4];
+        for (int i = 0; i < bytes.Length; i += 2) BitConverter.TryWriteBytes(bytes.AsSpan(i), value);
+        return new TakeStream(new NAudio.Wave.RawSourceWaveStream(new System.IO.MemoryStream(bytes), new NAudio.Wave.WaveFormat(Rate, 16, 2)), Rate, 2) { FedByBranch = true };
     }
 
     // Fails without the aux readers: the chain stopped at the plugin whenever a link read out2 (the take played). A reader of the bus is a twin on the one plugin.

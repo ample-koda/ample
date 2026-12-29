@@ -8,7 +8,7 @@ export default {
   midiOf: ({ name }) => model.midiOf(name),
   nameOf: ({ midi }) => model.nameOf(midi),
   number: ({ n }) => model.fmt(n),
-  parseMelody: ({ text }) => read(model.parseMelody(text)),
+  parseMelody: ({ text, ample }) => read(model.parseMelody(text, ample === undefined ? {} : { ample })),
   effectiveVelocity: ({ note, marks }) => model.effectiveVelocity(note, marks),
   writeMelody: ({ notes, marks, trailingRest }) => model.serializeMelody({ notes, marks }, { trailingRest }),
   overlaps: ({ notes, at, len, except: e }) => model.overlaps(notes, at, len, except(notes, e)),

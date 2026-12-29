@@ -9,7 +9,7 @@ import { monitorTab } from './keys-monitor.js';
 const TABS = [['keyboard', 'Keyboard'], ['devices', 'Devices'], ['pads', 'Pads'], ['mappings', 'Mappings'], ['monitor', 'Monitor']], ROOM = 900;
 /** keyboard: the element of the first tab; setPressure(value). Returns { element, open(name) -> the tab, name, fit(), dispose() }. */
 export function keysTabs({ keyboard, setPressure, start = 'keyboard', onOpen = () => {} }) {
-  const makers = { devices: () => devicesTab({ openPads: () => api.open('pads'), setPressure }), pads: padsTab, mappings: mappingsTab, monitor: monitorTab };
+  const makers = new Map(Object.entries({ devices: () => devicesTab({ openPads: () => api.open('pads'), setPressure }), pads: padsTab, mappings: mappingsTab, monitor: monitorTab }));
   const buttons = new Map(TABS.map(([name, text]) => [name, el('button', { type: 'button', role: 'tab', id: `keys-tab-${name}`, textContent: text, 'aria-controls': 'keys-tab-panel' })]));
   const panel = el('div', { id: 'keys-tab-panel', className: 'keys-tab-panel', role: 'tabpanel' }, [keyboard]);
   const bar = el('div', { className: 'keys-tabs', role: 'tablist', 'aria-label': 'MIDI' }, [...buttons.values()]), element = el('div', { className: 'keys-tabbed' }, [bar, panel]);
@@ -27,7 +27,8 @@ export function keysTabs({ keyboard, setPressure, start = 'keyboard', onOpen = (
       if (name !== now) {
         tab?.dispose(); tab?.element.remove(); tab = null;
         now = name; keyboard.hidden = name !== 'keyboard';
-        if (makers[name]) { tab = makers[name](); panel.append(tab.element); }
+        const make = makers.get(name);
+        if (typeof make === 'function') { tab = make(); panel.append(tab.element); }
         mark(); onOpen(name);
       }
       return tab;
@@ -47,6 +48,6 @@ export function keysTabs({ keyboard, setPressure, start = 'keyboard', onOpen = (
     };
   }
   mark(); api.fit();
-  if (makers[start] && !buttons.get(start).hidden) api.open(start);
+  if (makers.has(start) && !buttons.get(start).hidden) api.open(start);
   return api;
 }

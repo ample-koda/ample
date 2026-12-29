@@ -186,6 +186,53 @@ public sealed class BarPartsTests
     // --- Hint and HintPanel
 
     [Fact]
+    public void The_use_of_the_computer_is_read_once_a_second_over_all_processors()
+    {
+        TimeSpan now = TimeSpan.Zero, spent = TimeSpan.FromSeconds(5);
+        (long All, long Idle) computer = (1000, 900);
+        ProcessUse use = new(() => now, () => spent, () => computer);
+        Assert.Equal(0, use.Read()!.Value.Cpu);   // nothing to compare with yet
+        now = TimeSpan.FromMilliseconds(900);
+        Assert.Null(use.Read());
+        now = TimeSpan.FromSeconds(2);
+        spent += TimeSpan.FromSeconds(0.5 * Environment.ProcessorCount);
+        computer = (2000, 1500);
+        (long _, double cpu, double all) = use.Read()!.Value;
+        Assert.Equal((0.25, 0.4), (Math.Round(cpu, 6), Math.Round(all, 6)));
+        now = TimeSpan.FromSeconds(4);
+        spent += TimeSpan.FromSeconds(Environment.ProcessorCount);
+        computer = (3000, 2400);
+        Assert.Equal(0.5, use.Read()!.Value.All, 6);   // never less than the Studio alone
+        Assert.InRange(new ProcessUse().Read()!.Value.Bytes, 1024 * 1024, long.MaxValue);
+        Assert.Equal("Memory 812 MB · CPU 14 % (PC 42 %)", ProcessUse.Text(812L * 1024 * 1024, 0.14, 0.42));
+        Assert.Equal("Memory 1.5 GB · CPU 0.3 % (PC 10 %)", ProcessUse.Text(1536L * 1024 * 1024, 0.003, 0.0996));
+    }
+
+    [Fact]
+    public void The_hint_of_the_audio_meter_has_the_memory_and_the_processor_on_its_second_line_and_goes_along()
+    {
+        WpfThread.Run(() =>
+        {
+            AudioLoadMeter meter = new();
+            HintPanel panel = new();
+            panel.MakeLow();
+            meter.HintChanged += panel.Again;
+            meter.ShowUse(812L * 1024 * 1024, 0.14, 0.42);
+            panel.ShowFor(meter);
+            Assert.Equal("Audio load 0 % · 0 dropouts\nMemory 812 MB · CPU 14 % (PC 42 %)", panel.HintText);
+            meter.Show(0.42, 0);   // the mouse does not move
+            Assert.Equal("Audio load 42 % · 0 dropouts\nMemory 812 MB · CPU 14 % (PC 42 %)", panel.HintText);
+            Assert.DoesNotContain('\n', panel.ShownText);   // the line that scrolls
+            meter.ShowUse(9999L * 1024 * 1024, 1, 1);
+            Assert.True(panel.IsLow);   // the longest text fits the two lines
+            meter.ShowUse(812L * 1024 * 1024, 0.14, 0.42);
+            panel.ShowFor(null);
+            meter.Show(0.5, 0);
+            Assert.Equal(string.Empty, panel.HintText);
+        });
+    }
+
+    [Fact]
     public void The_hint_is_the_attached_text_else_the_first_line_of_the_tooltip_of_the_nearest_element()
     {
         WpfThread.Run(() =>

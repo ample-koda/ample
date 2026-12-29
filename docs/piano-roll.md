@@ -27,7 +27,7 @@ fallbacks. This does not preview downstream audio effects or promise byte identi
 
 The native roll (`PianoRollView`) follows the same rules as AMPLE Jam:
 
-- **A channel of a sequencer opens in the same roll** (right click on the channel, "Open the roll…"): snap, notes over a bar line, wiping, copying, the lanes and the grey notes of the other
+- **A channel of a sequencer opens in the same roll** (right click on the channel, "Piano roll"): snap, notes over a bar line, wiping, copying, the lanes and the grey notes of the other
   channels. Only a General MIDI channel holds a note over a bar line, any other strikes it again there, and the window says so. A formula, a strum, a loop and notes that count in ticks (`ppq`) stay text.
 - **Duplicate** (with all the gestures, as in the Nectar workflow): a selection that is all there is in its bars, and longer than a beat, is repeated from the next bar, with the rest at its end;
   anything else goes to the next grid line. Without them the copy starts right behind the last note.
@@ -38,11 +38,24 @@ The native roll (`PianoRollView`) follows the same rules as AMPLE Jam:
 - **Curves of a note that is cut.** A split gives each part the stretch of the curve that it plays (`NoteCurveParts`, `web/lib/note-curve-parts.mjs`; cases in
   `spec-tests/nectar/note-curve-parts.json`). Of a tied note the first piece keeps the whole curve; a later piece has the stretch of its own place.
 - **Only the start and the end of the clip hold a note.** At the end the roll says *The clip ends here* with *Make it longer* (one bar, one step of Undo).
-- **Snap** (the button above the roll, its wheel, and Settings > Controls): Line, Step 1/16, 1/2 step 1/32, 1/3 step 1/16 T, Beat, 1/2 beat, 1/3 beat 1/8 T, Bar, None. Alt while
+- **What it shows.** The chosen clip, or for a chosen instrument the clip whose notes it plays, also when a block that changes notes stands between them (`RollTarget.ForSelection`; the web has
+  the rule in `web/lib/roll-target.mjs`). Of more clips the first; the list beside the title has the others. With nothing to edit a drawn note is taken back.
+- **Snap** (the button above the roll, its wheel, and Settings > Editors): Line, Step 1/16, 1/2 step 1/32, 1/3 step 1/16 T, Beat, 1/2 beat, 1/3 beat 1/8 T, Bar, None. Alt while
   dragging switches it off. It is a choice of the person, never part of the song. Three triplets fill a beat exactly: places are rounded to six decimals at the end.
-- **Gestures** (behaviour `roll.gestures`; `plain` in AMPLE, `full` in Nectar). Full: a click draws a note as long as the last one that was touched, the right button wipes every note
-  it passes as one step, and Shift and a drag copies the selected notes with their marks. Plain: a click draws one grid step, a right click takes one note and Shift changes
-  nothing. An outline shows the note before the click in both. Esc during a gesture puts everything back.
+- **Gestures** (behaviour `roll.gestures`; `full` in both workflows, `plain` stays a choice). Full: a press on the empty grid places a note as long as the last one that was touched, a drag moves it,
+  Shift and a drag from empty grid sets its length, the right button wipes every note it passes as one step, Ctrl and a drag is a band, Ctrl and a click adds a note to the selection, and Shift and a
+  drag copies the selected notes with their marks. Plain: a click draws one grid step, a right click takes one note and Shift changes nothing. Esc during a gesture puts everything back.
+- **Tools** (the strip in the roll bar, the chosen one is kept in the settings; the letters work while the typing keyboard is off): Draw (P), Paint (B, notes one behind the other, never over a note of
+  the same pitch), Delete (D, a left drag wipes), Slice (C, a drag draws a line and cuts every note it crosses at the snap), Select (E), Zoom (Z, a drag zooms to the box, a right click shows the whole
+  clip) and Play (Y, a drag over the grid or the ruler plays from there and sounds what it passes). There is no Mute: a note has no silent mark in the song text.
+- **Rows and keys.** A row is 16 pixels high at first, between 8 and 40: Ctrl+Shift and the wheel, or a middle drag on the keys, change it and keep the pitch under the mouse. The left edge of a note
+  can be dragged; on a short note the middle third always moves it. A double click on a note opens a window with its pitch, start, length, velocity and marks (the whole selection when the note is in it).
+- **Keys of the roll** (all in Settings > Shortcuts): Ctrl+Up and Down an octave, Shift+Up and Down a step, Alt+Page Up and Down the value of the lane (with Shift 10), Page Up and Down zoom the time, Shift+1 to
+  Shift+4 show the whole clip or 1, 4 or 8 bars, Shift+5 the selection, Ctrl+L legato, Ctrl+G glue, Alt+S strum, Alt+U chop.
+- **Tools menu** of the roll: Quantize, Legato, Glue, Chop, Strum, Arpeggiate, Riff machine and Chord stamp. Each is one step of Undo, on the chosen notes or on all when none is chosen; tied notes stay whole.
+- **Overview and ruler.** A thin bar over the grid shows the whole clip with a frame for what is seen: drag the frame to scroll, its edges to zoom. A click on the ruler goes to the nearest snap place;
+  Ctrl and a drag there chooses the notes of that time; the loop drag stays. A list beside the title opens another clip of the song in the roll. The arrangement lane and the sound lane start closed;
+  the Lanes button opens them and remembers it.
 - **Notes that are made by chords, a melody or a formula**: a click in the grid asks *Turn into notes and edit* (one step of Undo), *Edit the chords* or *Show the formula*.
 - **Tools** has the grey notes of other clips in the same bars (Alt+V with the Nectar keys), lighter rows for the scale of the clip, and the scale itself (`scale a:minor` in the song; it changes no sound).
 

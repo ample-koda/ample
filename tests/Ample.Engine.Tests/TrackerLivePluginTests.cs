@@ -382,10 +382,31 @@ public sealed class TrackerLivePluginTests : IDisposable
 
         racks.Dispose();
         racks.Dispose();
+        SpinWait.SpinUntil(() => fake.Live.All(r => r.Released > 0), TimeSpan.FromSeconds(20));   // they end in the background
         Assert.All(fake.Live, r => Assert.Equal(1, r.Released));
         Play(next, Row);   // a buffer that was on its way: it does not throw
         Assert.Null(Make(rig, mixed, new TrackerTileTable { Racks = racks }));
         Assert.Equal(2, fake.Live.Count);
+    }
+
+    [Fact]
+    public async Task Stop_does_not_wait_for_a_plugin_that_does_not_end()
+    {
+        using TrackerRig rig = await TrackerRig.CreateAsync("plug");
+        string song = TrackerRig.Song("plug");
+        TrackerLiveRacks racks = new();
+        using ManualResetEventSlim ends = new(false);
+        fake.Ends = ends;
+        TrackerStream twin = Twin(rig, song, new TrackerTileTable { Racks = racks });
+        Play(twin, Row);
+
+        Task stopped = Task.Run(racks.Dispose);
+        bool waited = await Task.WhenAny(stopped, Task.Delay(TimeSpan.FromSeconds(10))) != stopped;
+        Assert.Equal(0, Assert.Single(fake.Live).Released);
+        ends.Set();
+        await stopped;
+        Assert.False(waited, "Stop waited for the plugin");
+        Assert.True(SpinWait.SpinUntil(() => fake.Live[0].Released == 1, TimeSpan.FromSeconds(20)), "the plugin stayed open");
     }
 
     [Theory]

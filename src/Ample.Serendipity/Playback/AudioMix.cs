@@ -35,7 +35,7 @@ public sealed class AudioMix
     /// <summary>Gets the channels of the output.</summary>
     public int Channels { get; }
 
-    /// <summary>Gets or sets the listening volume (0 to 1) applied to the whole mix.</summary>
+    /// <summary>Gets or sets the listening volume (0 to <see cref="ListeningVolume.Most"/>) applied to the whole mix.</summary>
     public float Volume { get; set; } = 1f;
 
     /// <summary>Gets the number of voices in the mix (also those that ended and are not taken out yet).</summary>
@@ -169,7 +169,7 @@ public sealed class AudioMix
         }
 
         song.End();
-        float volume = Math.Clamp(Volume, 0f, 1f), max = 0f, left = 0f, right = 0f;
+        float volume = ListeningVolume.Held(Volume), max = 0f, left = 0f, right = 0f;
         int second = Channels > 1 ? 1 : 0;
         for (int i = 0; i < buffer.Length; i++)
         {

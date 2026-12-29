@@ -58,6 +58,7 @@ public sealed partial class StudioSession
         BackupReport report = await Task.Run(
             () => new BackupStore(target, Clock).Create(ProjectRoot, open.Manifest.Id, open.Manifest.Name, includeTakes, cancellationToken),
             cancellationToken).ConfigureAwait(false);
+        BackupPolicy.Choose(LibraryHome, target);
         BackupPolicy.Remember(ProjectRoot, System.IO.Path.GetFullPath(target), report.Id, Clock.UtcNow);
         return string.Create(
             CultureInfo.InvariantCulture,
@@ -176,6 +177,7 @@ public sealed partial class StudioSession
     {
         CheckBackupTarget(target);
         ProjectPath.Resolve(Fs, ProjectRoot, ".ample/backups/last.json");   // the note is written inside the project: no link may lead it out
+        BackupPolicy.Choose(LibraryHome, target);
         BackupPolicy.SetAuto(ProjectRoot, System.IO.Path.GetFullPath(target), on);
     }
 

@@ -140,7 +140,7 @@ export function xmReaderRead(r) {
   if (!r.sniff.certain) {
     r.issues.note('AMP7049', `It is not certain which program wrote this file; it is played as ${r.dialect}.`, TrackerPlaceK.None);
   }
-  return d.build();
+  return d.buildWithin(r);
 }
 
 // The profile with the behaviours of the program that really wrote the file: many write the name of FastTracker 2.

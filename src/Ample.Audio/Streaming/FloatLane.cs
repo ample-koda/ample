@@ -1,3 +1,4 @@
+using System.Numerics;
 using System.Runtime.InteropServices;
 using Ample.Audio.Engine;
 
@@ -15,18 +16,47 @@ public static class FloatLane
     /// <returns>The floats.</returns>
     public static Span<float> As(Span<int> samples) => MemoryMarshal.Cast<int, float>(samples);
 
-    /// <summary>Turns float bit patterns into 16-bit steps in place.</summary>
+    /// <summary>Turns float bit patterns into 16-bit steps in place: <see cref="FloatTake.Round"/> of every sample, with vectors.</summary>
     /// <param name="samples">The samples.</param>
     public static void Round(Span<int> samples)
     {
-        for (int i = 0; i < samples.Length; i++) samples[i] = FloatTake.Round(BitConverter.Int32BitsToSingle(samples[i]));
+        int i = 0;
+        if (Vector.IsHardwareAccelerated)
+        {
+            // a float times 32768 is exact, and so are the whole part and what is left of it: no rounding but the one that is asked for
+            Vector<float> scale = new(32768f), half = new(0.5f), top = new(32767f), low = new(-32768f), one = Vector<float>.One, sign = new(-0f);
+            for (; i <= samples.Length - Vector<int>.Count; i += Vector<int>.Count)
+            {
+                Span<int> at = samples.Slice(i, Vector<int>.Count);
+                Vector<float> x = Vector.AsVectorSingle(new Vector<int>(at)), v = x * scale;
+                v = Vector.ConditionalSelect(Vector.GreaterThan(v, top), top, v);
+                v = Vector.ConditionalSelect(Vector.LessThan(v, low), low, v);
+                v = Vector.ConditionalSelect(Vector.Equals(x, x), v, Vector<float>.Zero);   // not a number is 0
+                Vector<float> whole = Vector.Truncate(v);
+                Vector<float> away = Vector.ConditionalSelect(Vector.GreaterThanOrEqual(Vector.Abs(v - whole), half), one | (v & sign), Vector<float>.Zero);
+                Vector.ConvertToInt32(whole + away).CopyTo(at);
+            }
+        }
+
+        for (; i < samples.Length; i++) samples[i] = FloatTake.Round(BitConverter.Int32BitsToSingle(samples[i]));
     }
 
     /// <summary>Turns 16-bit samples into float bit patterns in place (sample / 32768, exact).</summary>
     /// <param name="samples">The samples.</param>
     public static void Widen(Span<int> samples)
     {
-        for (int i = 0; i < samples.Length; i++) samples[i] = BitConverter.SingleToInt32Bits(samples[i] / 32768f);
+        int i = 0;
+        if (Vector.IsHardwareAccelerated)
+        {
+            Vector<float> step = new(1f / 32768f);   // a power of two: times it is the same as divided by 32768
+            for (; i <= samples.Length - Vector<int>.Count; i += Vector<int>.Count)
+            {
+                Span<int> at = samples.Slice(i, Vector<int>.Count);
+                Vector.AsVectorInt32(Vector.ConvertToSingle(new Vector<int>(at)) * step).CopyTo(at);
+            }
+        }
+
+        for (; i < samples.Length; i++) samples[i] = BitConverter.SingleToInt32Bits(samples[i] / 32768f);
     }
 
     /// <summary>Writes float samples of a take as bit patterns, interleaved for two channels; frames outside the take are silence.</summary>

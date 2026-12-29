@@ -113,7 +113,7 @@ public sealed class CodexChoicesTests : IDisposable
             Thread[] threads = [.. spaces.Select((space, i) => new Thread(() =>
             {
                 together.SignalAndWait();
-                written[i] = space.Apply(["song.amplet"]).Written.Count;
+                written[i] = space.Apply(space.Changes()).Written.Count;
             }))];
             foreach (Thread thread in threads) thread.Start();
             foreach (Thread thread in threads) Assert.True(thread.Join(Patience));

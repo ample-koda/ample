@@ -37,15 +37,16 @@ public sealed class MixMotion
     /// <param name="value">Gives a parameter of the block, or null or an empty text when it is not written.</param>
     /// <param name="timing">Where the take of the block sits in the song.</param>
     /// <param name="why">Why a live sum cannot follow it (a control, a fade on a fader, a text the build refuses), or null.</param>
+    /// <param name="inputs">The highest input to look at (<see cref="MixChannels.Top(BlockNode)"/> of the block); every input a mixer can have by default.</param>
     /// <returns>What moves, or null when nothing does or it cannot be followed.</returns>
-    public static MixMotion? Of(string type, Func<string, string?> value, StreamTiming timing, out string? why)
+    public static MixMotion? Of(string type, Func<string, string?> value, StreamTiming timing, out string? why, int inputs = MixChannels.Most)
     {
         ArgumentNullException.ThrowIfNull(value);
         ArgumentNullException.ThrowIfNull(timing);
         why = null;
         string Text(string name) => value(name)?.Trim().Trim('"').Trim() ?? string.Empty;
         string faderText = Text("fader"), gainText = type == "bus" ? Text("gain") : string.Empty;
-        if (new[] { ("fader", faderText), ("gain", gainText) }.Concat(MixChannels.Names(type).Select(n => (n, Text(n)))).FirstOrDefault(p => IsControl(p.Item2)) is { Item1: { } steered })
+        if (new[] { ("fader", faderText), ("gain", gainText) }.Concat(MixChannels.Names(type, inputs).Select(n => (n, Text(n)))).FirstOrDefault(p => IsControl(p.Item2)) is { Item1: { } steered })
         {
             why = $"a control moves its {steered}";
             return null;
@@ -54,7 +55,7 @@ public sealed class MixMotion
         try
         {
             int bar = timing.Clocked(string.Empty).Bar;
-            ChannelCurves? channels = ChannelCurves.Of(name => value(name) is { } text ? timing.Clocked(text).Text : null, bar, timing.SongRate);
+            ChannelCurves? channels = ChannelCurves.Of(name => value(name) is { } text ? timing.Clocked(text).Text : null, bar, timing.SongRate, null, inputs);
             LiveCurve? gain = ChannelCurves.IsCurve(gainText) ? LiveCurve.Of(gainText, timing, FixedAudio.GainFromCentiDb, fades: true, scale: 100) : null;
             if (gain is null && ChannelCurves.IsCurve(gainText))
             {

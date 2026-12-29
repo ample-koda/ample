@@ -42,3 +42,25 @@ for (const width of [1380, 1700]) {
     expect(busy.boxes, 'nothing in the header moves when the build starts').toBe(idle.boxes);
   });
 }
+
+// the width of a letter differs per machine (#3187): with any font Play and Stop keep the room of their longest label, so the letters are made wider here
+for (const spacing of ['0', '0.12em']) {
+  test(`Play and Stop keep their place with every label, with letters ${spacing} apart`, async ({ page }) => {
+    await page.setViewportSize({ width: 1900, height: 900 });
+    await openApp(page, { reset: false });
+    await page.addStyleTag({ content: `header button { letter-spacing: ${spacing}; }` });
+    const places = await page.evaluate(() => {
+      const play = document.querySelector<HTMLElement>('#btn-preview')!, stop = document.querySelector<HTMLElement>('#btn-stop')!;
+      const place = (button: HTMLElement) => { const r = button.getBoundingClientRect(); return [r.left, r.width, r.height].map(Math.round).join(','); };
+      const seen: Record<string, string> = {}, glyph = '<svg class="glyph" viewBox="0 0 24 24"></svg>';
+      for (const words of [glyph, '▶ Play preview', '▶ Build and play']) { play.innerHTML = words; seen[words === glyph ? 'play' : words] = `${place(play)} ${place(stop)}`; }
+      play.innerHTML = glyph;
+      for (const [words, mode] of [[glyph, 'none'], ['■ Cancel build', 'build'], ['■ Cancel preview', 'build']]) {
+        stop.innerHTML = words; stop.dataset.mode = mode;
+        seen[words === glyph ? 'stop' : words] = `${place(play)} ${place(stop)}`;
+      }
+      return seen;
+    });
+    expect(places).toEqual(Object.fromEntries(Object.keys(places).map((words) => [words, places.play])));
+  });
+}

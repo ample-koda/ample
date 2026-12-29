@@ -28,6 +28,13 @@ internal static class MacroUserData
         SixOpBank,
     }
 
+    /// <summary>The options that name a file.</summary>
+    private static readonly string[] Options = ["wavetable-bank", "terrain", "six-op-bank"];
+
+    /// <summary>The files the options of a macro block name, as the renderer reads the options.</summary>
+    public static IEnumerable<string> Files(Ample.Language.BlockNode block) =>
+        Options.Select(option => block.Parameters.LastOrDefault(p => p.Name == option)?.Value.Trim().Trim('"') ?? string.Empty).Where(v => v.Length > 0);
+
     /// <summary>Reads and checks the data an option names, or null when the option is empty.</summary>
     /// <exception cref="AmpleException">AMP5201-AMP5203 for the path, AMP5351 for a missing file or data of the wrong form.</exception>
     public static byte[]? Read(string? projectRoot, string blockName, string option, string value, Kind kind)

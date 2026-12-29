@@ -133,7 +133,7 @@ export function showCatAvatar(block) {
   host.addEventListener('pointercancel', end);
   host.addEventListener('contextmenu', (event) => {
     event.preventDefault(); event.stopPropagation();
-    showMenu(event.clientX, event.clientY, [{ head: `Cat of ${block}` }, { label: 'Put away', fn: () => hideCatAvatar(block) }]);
+    showMenu(event.clientX, event.clientY, [{ head: `Cat of ${block}` }, { label: 'Put away', fn: () => hideCatAvatar(block) }], { plan: 'plain' });
   });
   document.dispatchEvent(new CustomEvent('ample:cat-avatar', { detail: { block, open: true } }));
   wake();

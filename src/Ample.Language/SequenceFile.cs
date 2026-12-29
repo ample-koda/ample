@@ -387,6 +387,11 @@ public sealed record SequenceFile
 
     private static string SettingsText(IReadOnlyDictionary<string, string> settings) => string.Concat(settings.Select(kv => " " + kv.Key + "=" + (kv.Value.Any(char.IsWhiteSpace) || kv.Value.Length == 0 ? "\"" + kv.Value + "\"" : kv.Value)));
 
+    /// <summary>Whether a text can be the name of a channel or a pattern.</summary>
+    /// <param name="text">The text.</param>
+    /// <returns>True when it can.</returns>
+    public static bool IsName(string text) => Name(text);
+
     private static bool Name(string text) => text.Length is >= 1 and <= 60 && text.All(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_');
 
     private static bool Int(Dictionary<string, string> settings, string key, out int value)
@@ -425,5 +430,18 @@ public sealed record SequenceFile
         return [.. words];
     }
 
-    private static AmpleException Bad(int line, string message) => new("AMP5380", $"Sequence file, line {line}: {message}.");
+    private const string FaultStart = "Sequence file, line ";
+
+    /// <summary>The line of the text a message of <see cref="Parse(string)"/> is about, from 1; 0 when it names none.</summary>
+    /// <param name="message">The message.</param>
+    /// <returns>The line.</returns>
+    public static int LineOfFault(string message)
+    {
+        ArgumentNullException.ThrowIfNull(message);
+        if (!message.StartsWith(FaultStart, StringComparison.Ordinal)) return 0;
+        string number = message[FaultStart.Length..].Split(':', 2)[0];
+        return int.TryParse(number, NumberStyles.None, CultureInfo.InvariantCulture, out int line) ? line : 0;
+    }
+
+    private static AmpleException Bad(int line, string message) => new("AMP5380", $"{FaultStart}{line}: {message}.");
 }

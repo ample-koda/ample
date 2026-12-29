@@ -13,27 +13,27 @@ Columns: Live / re-renders / needs build counts the parameters by how they move 
 | ambience | Sources | source | audio source | 9 | 0 / 9 / 0 | - | - | no | no | A source: it plays the take it makes, there is nothing to move live. |
 | arpeggiator | MIDI effects | midi | midi effect | 6 | 0 / 6 / 0 | - | - | no | no | Changes notes; you hear it through the instrument after it. |
 | autotune | Effects | offline | effect | 11 | 0 / 11 / 0 | - | - | no | yes | Previews from a browser render when you stop moving; a live version is planned. |
-| bass | Instruments | offline | instrument | 8 | 0 / 8 / 0 | - | - | no | yes | A voice that plays from a browser render; live notes are planned. |
+| bass | Instruments | offline | instrument | 9 | 0 / 9 / 0 | - | - | no | yes | A voice that plays from a browser render; live notes are planned. |
 | basskit | Effects | live | effect | 6 | 5 / 0 / 1 | none | exact | yes | yes |  |
 | bitcrusher | Effects | live | effect | 6 | 4 / 0 / 2 | none | not measured | yes | yes |  |
 | bus | Mix | offline | mix | 43 | 39 / 0 / 4 | - | - | no | no | Mix and routing: plays through the built mix; the live mixer moves levels and pans. |
 | choir | Voices | server | voice | 3 | 0 / 0 / 3 | - | - | no | no | Made by a model on the server; the browser plays the built take, the generation itself is never live. |
-| chop | Effects | offline | effect | 9 | 0 / 9 / 0 | - | - | no | yes | Previews from a browser render when you stop moving; a live version is planned. |
+| chop | Effects | offline | effect | 10 | 0 / 10 / 0 | - | - | no | yes | Previews from a browser render when you stop moving; a live version is planned. |
 | chord | MIDI effects | midi | midi effect | 3 | 0 / 3 / 0 | - | - | no | no | Changes notes; you hear it through the instrument after it. |
 | chorus | Effects | live | effect | 6 | 4 / 0 / 2 | none | approximate | yes | yes |  |
 | click | Sources | source | audio source | 2 | 0 / 2 / 0 | - | - | no | yes | A source: it plays the take it makes, there is nothing to move live. |
 | compressor | Effects | live | effect | 13 | 7 / 0 / 6 | none | exact (mode nectar, reduction db and a knee play the built take) | yes | yes |  |
-| convolution | Effects | live | effect | 11 | 4 / 4 / 3 | none | not measured | yes | yes |  |
+| convolution | Effects | live | effect | 12 | 4 / 4 / 4 | none | not measured | yes | yes |  |
 | crossfade | Mix | buffer | mix | 4 | 0 / 4 / 0 | - | - | no | yes | An edit of the decoded take; heard after a short re-render, live moves are planned. |
 | curve | Control | data | control | 2 | 0 / 0 / 2 | - | - | no | yes | Shapes other values over time; it carries no audio. |
 | cut | Effects | buffer | effect | 8 | 0 / 8 / 0 | - | - | no | yes | An edit of the decoded take; heard after a short re-render, live moves are planned. |
 | deesser | Effects | live | effect | 9 | 4 / 0 / 5 | none | exact | yes | yes |  |
 | delay-llama | Instruments | live | instrument | 20 | 0 / 0 / 20 | none | not measured | no | yes |  |
-| delay | Effects | live | effect | 8 | 5 / 0 / 3 | none | exact | yes | yes |  |
+| delay | Effects | live | effect | 10 | 5 / 0 / 5 | none | exact | yes | yes |  |
 | denoise | Effects | offline | effect | 10 | 0 / 10 / 0 | - | - | no | yes | Previews from a browser render when you stop moving; a live version is planned. |
 | distortion | Effects | live | effect | 10 | 6 / 0 / 4 | none | exact | yes | yes |  |
 | drum-voice | Instruments | source | instrument | 16 | 0 / 0 / 16 | - | - | no | no | A source: it plays the take it makes, there is nothing to move live. |
-| drums | Instruments | offline | instrument | 18 | 0 / 18 / 0 | - | - | no | no | A voice that plays from a browser render; live notes are planned. |
+| drums | Instruments | offline | instrument | 20 | 0 / 20 / 0 | - | - | no | no | A voice that plays from a browser render; live notes are planned. |
 | duck | Effects | live | effect | 6 | 4 / 0 / 2 | none | not measured | yes | yes |  |
 | eq | Effects | live | effect | 9 | 6 / 0 / 3 | none | approximate | yes | yes |  |
 | fade | Effects | buffer | effect | 7 | 0 / 7 / 0 | - | - | no | yes | An edit of the decoded take; heard after a short re-render, live moves are planned. |
@@ -41,21 +41,21 @@ Columns: Live / re-renders / needs build counts the parameters by how they move 
 | fire | Control | data | control | 7 | 0 / 0 / 7 | - | - | no | no | Shapes other values over time; it carries no audio. |
 | flanger | Effects | live | effect | 7 | 5 / 0 / 2 | none | differs | yes | yes |  |
 | follow | Control | data | control | 12 | 0 / 0 / 12 | - | - | no | yes | Shapes other values over time; it carries no audio. |
-| galactic | Effects | live | effect | 7 | 6 / 0 / 1 | none | exact | yes | yes |  |
-| gate | Effects | live | effect | 8 | 5 / 0 / 3 | none | exact | yes | yes |  |
+| galactic | Effects | live | effect | 8 | 6 / 0 / 2 | none | exact | yes | yes |  |
+| gate | Effects | live | effect | 9 | 5 / 0 / 4 | none | exact | yes | yes |  |
 | gm | Instruments | offline | instrument | 12 | 0 / 0 / 12 | - | - | no | no | Plays from a browser render of the twin of the build's SoundFont player (bit for bit); send, chorus and controller lanes play the take. |
 | granular | Effects | offline | effect | 8 | 0 / 8 / 0 | - | - | no | yes | Previews from a browser render when you stop moving; a live version is planned. |
 | group | Advanced | offline | advanced | 0 | 0 / 0 / 0 | - | - | no | no | Mix and routing: plays through the built mix; the live mixer moves levels and pans. |
-| guitar | Instruments | offline | instrument | 12 | 0 / 12 / 0 | - | - | no | yes | A voice that plays from a browser render; live notes are planned. |
+| guitar | Instruments | offline | instrument | 13 | 0 / 13 / 0 | - | - | no | yes | A voice that plays from a browser render; live notes are planned. |
 | import-amplet | Sources | source | audio source | 8 | 0 / 0 / 8 | - | - | no | no | A source: it plays the take it makes, there is nothing to move live. |
-| import-audio | Sources | source | audio source | 12 | 0 / 12 / 0 | - | - | no | no | A source: it plays the take it makes, there is nothing to move live. |
+| import-audio | Sources | source | audio source | 15 | 0 / 15 / 0 | - | - | no | no | A source: it plays the take it makes, there is nothing to move live. |
 | join | Mix | buffer | mix | 4 | 0 / 4 / 0 | - | - | no | yes | An edit of the decoded take; heard after a short re-render, live moves are planned. |
-| limiter | Effects | live | effect | 6 | 4 / 0 / 2 | look-ahead (1 to 20 ms, default 5) | exact | yes | yes |  |
+| limiter | Effects | live | effect | 7 | 4 / 0 / 3 | look-ahead (1 to 20 ms, default 5) | exact | yes | yes |  |
 | lyrics | Lyrics | visual | lyrics | 4 | 0 / 0 / 4 | - | - | no | no | Display only: it analyses or selects, it makes no sound of its own. |
 | macro | Instruments | offline | instrument | 22 | 0 / 0 / 22 | - | - | no | yes | A voice that plays from a browser render; live notes are planned. |
 | map | Control | data | control | 9 | 0 / 0 / 9 | - | - | no | yes | Shapes other values over time; it carries no audio. |
 | marbles | MIDI effects | midi | midi effect | 18 | 0 / 18 / 0 | - | - | no | no | Changes notes; you hear it through the instrument after it. |
-| master | Mix | offline | mix | 6 | 1 / 0 / 5 | - | - | no | no | Mix and routing: plays through the built mix; the live mixer moves levels and pans. |
+| master | Mix | offline | mix | 7 | 1 / 0 / 6 | - | - | no | no | Mix and routing: plays through the built mix; the live mixer moves levels and pans. |
 | mda-dx10 | Instruments | live | instrument | 20 | 0 / 0 / 20 | none | exact (the engine of the build; live notes in a worklet, the build preview bit for bit) | no | yes |  |
 | mda-epiano | Instruments | live | instrument | 17 | 0 / 0 / 17 | none | exact (the engine of the build; live notes in a worklet, the build preview bit for bit) | no | yes |  |
 | mda-leslie | Effects | live | effect | 11 | 10 / 0 / 1 | none | exact (the engine of the build in an AudioWorklet; the build preview bit for bit) | yes | yes |  |
@@ -64,12 +64,12 @@ Columns: Live / re-renders / needs build counts the parameters by how they move 
 | mda-subsynth | Effects | live | effect | 8 | 7 / 0 / 1 | none | exact (the engine of the build in an AudioWorklet; the build preview bit for bit) | yes | yes |  |
 | meter | Effects | offline | effect | 3 | 0 / 0 / 3 | - | - | no | yes | Plays from a render of the built sources; live moves are planned. |
 | miauw | Instruments | server | instrument | 17 | 0 / 0 / 17 | - | - | no | no | The cat is made on the server; the browser plays the built take. |
-| midi-clip | Data | midi | data | 24 | 0 / 0 / 24 | - | - | no | no | Changes notes; you hear it through the instrument after it. |
+| midi-clip | Data | midi | data | 29 | 0 / 0 / 29 | - | - | no | no | Changes notes; you hear it through the instrument after it. |
 | midi-humanize | MIDI effects | midi | midi effect | 5 | 0 / 5 / 0 | - | - | no | no | Changes notes; you hear it through the instrument after it. |
 | midi-render | Instruments | sampled | instrument | 11 | 0 / 0 / 11 | - | - | no | no | Needs the SoundFont render of the server; the browser plays the built take. |
 | midi | Data | sampled | data | 10 | 0 / 10 / 0 | - | - | no | no | Needs the SoundFont render of the server; the browser plays the built take. |
 | mixer | Mix | offline | mix | 40 | 38 / 0 / 2 | - | - | no | no | Mix and routing: plays through the built mix; the live mixer moves levels and pans. |
-| modal | Instruments | live | instrument | 25 | 0 / 0 / 25 | none | exact (the notes of a take give the browser render bit for bit) | no | yes |  |
+| modal | Instruments | live | instrument | 26 | 0 / 0 / 26 | none | exact (the notes of a take give the browser render bit for bit) | no | yes |  |
 | mood-scene | Direction | visual | direction | 1 | 0 / 0 / 1 | - | - | no | no | Display only: it analyses or selects, it makes no sound of its own. |
 | normalize | Effects | offline | effect | 9 | 0 / 9 / 0 | - | - | no | yes | Plays from a render of the built sources; live moves are planned. |
 | opl | Instruments | live | instrument | 5 | 0 / 0 / 5 | none | exact (the FM chip of the build; live notes in a worklet, the build preview bit for bit) | no | yes |  |
@@ -77,29 +77,29 @@ Columns: Live / re-renders / needs build counts the parameters by how they move 
 | pan | Effects | live | effect | 7 | 2 / 0 / 5 | none | exact | yes | yes |  |
 | peq | Effects | live | effect | 33 | 31 / 0 / 2 | none | differs | yes | yes |  |
 | phaser | Effects | live | effect | 6 | 4 / 0 / 2 | none | differs | yes | yes |  |
-| physical | Instruments | live | instrument | 55 | 0 / 0 / 55 | none | not measured | no | no |  |
-| piano | Instruments | offline | instrument | 8 | 0 / 8 / 0 | - | - | no | yes | A voice that plays from a browser render; live notes are planned. |
+| physical | Instruments | live | instrument | 56 | 0 / 0 / 56 | none | not measured | no | no |  |
+| piano | Instruments | offline | instrument | 9 | 0 / 9 / 0 | - | - | no | yes | A voice that plays from a browser render; live notes are planned. |
 | pitch | Effects | offline | effect | 12 | 0 / 12 / 0 | - | - | no | yes | Previews from a browser render when you stop moving; method repsycho plays live (the mda RePsycho! twin), the other methods later. |
-| plugin-effect | Effects | server | effect | 9 | 0 / 0 / 9 | - | - | no | no | A plugin runs as a program of the build on a machine that has it; the browser plays the built take. |
-| plugin-instrument | Instruments | server | instrument | 10 | 0 / 0 / 10 | - | - | no | no | A plugin runs as a program of the build on a machine that has it; the browser plays the built take. |
+| plugin-effect | Effects | server | effect | 10 | 0 / 0 / 10 | - | - | no | no | A plugin runs as a program of the build on a machine that has it; the browser plays the built take. |
+| plugin-instrument | Instruments | server | instrument | 11 | 0 / 0 / 11 | - | - | no | no | A plugin runs as a program of the build on a machine that has it; the browser plays the built take. |
 | quantize | MIDI effects | midi | midi effect | 5 | 0 / 5 / 0 | - | - | no | no | Changes notes; you hear it through the instrument after it. |
 | region-merge | Advanced | buffer | advanced | 0 | 0 / 0 / 0 | - | - | no | yes | Adds the body of a loop and its processed seam; it plays in the live chain as a sum that saturates at full scale. |
-| reverb | Effects | live | effect | 8 | 4 / 0 / 4 | none | exact (of 2.0 only room { model freeverb } room { model kcybercity } and { model alien-spaceship } are live; the other 2.0 rooms and a Freeverb freeze curve play the render) | yes | yes |  |
+| reverb | Effects | live | effect | 9 | 4 / 0 / 5 | none | exact (of 2.0 only room { model freeverb } room { model kcybercity } and { model alien-spaceship } are live; the other 2.0 rooms and a Freeverb freeze curve play the render) | yes | yes |  |
 | reverse | Effects | buffer | effect | 3 | 0 / 3 / 0 | - | - | no | yes | An edit of the decoded take; heard after a short re-render, live moves are planned. |
 | rewind | Effects | buffer | effect | 13 | 0 / 13 / 0 | - | - | no | yes | An edit of the decoded take; heard after a short re-render, live moves are planned. |
 | ringmod | Effects | offline | effect | 11 | 0 / 0 / 11 | - | - | no | yes | Previews from a browser render when you stop moving; a live version is planned. |
-| sampler | Instruments | offline | instrument | 9 | 0 / 9 / 0 | - | - | no | yes | A voice that plays from a browser render; live notes are planned. |
+| sampler | Instruments | offline | instrument | 11 | 0 / 11 / 0 | - | - | no | yes | A voice that plays from a browser render; live notes are planned. |
 | scorer | Advanced | visual | advanced | 1 | 0 / 0 / 1 | - | - | no | no | Display only: it analyses or selects, it makes no sound of its own. |
 | scratch | Effects | buffer | effect | 7 | 0 / 7 / 0 | - | - | no | yes | An edit of the decoded take; heard after a short re-render, live moves are planned. |
-| send | Mix | offline | mix | 6 | 5 / 0 / 1 | - | - | no | no | Mix and routing: plays through the built mix; the live mixer moves levels and pans. |
-| sequencer | Advanced | offline | advanced | 10 | 0 / 10 / 0 | - | - | no | no | A voice that plays from a browser render; live notes are planned. |
+| send | Mix | offline | mix | 7 | 5 / 0 / 2 | - | - | no | no | Mix and routing: plays through the built mix; the live mixer moves levels and pans. |
+| sequencer | Advanced | offline | advanced | 12 | 0 / 12 / 0 | - | - | no | no | A voice that plays from a browser render; live notes are planned. |
 | shift | Effects | buffer | effect | 6 | 0 / 6 / 0 | - | - | no | yes | An edit of the decoded take; heard after a short re-render, live moves are planned. |
 | silence | Sources | buffer | audio source | 1 | 0 / 1 / 0 | - | - | no | yes | An edit of the decoded take; heard after a short re-render, live moves are planned. |
 | speech | Sources | server | audio source | 21 | 0 / 0 / 21 | - | - | no | no | The voice is made by the speech renderer of the server and never approximated in the browser; the browser plays the built take. |
 | splitter | Mix | buffer | mix | 1 | 0 / 1 / 0 | - | - | no | yes | An edit of the decoded take; heard after a short re-render, live moves are planned. |
 | stretch | Effects | offline | effect | 4 | 0 / 4 / 0 | - | - | no | yes | Previews from a browser render when you stop moving; a live version is planned. |
 | strum | MIDI effects | midi | midi effect | 5 | 0 / 5 / 0 | - | - | no | no | Changes notes; you hear it through the instrument after it. |
-| synth | Instruments | offline | instrument | 12 | 0 / 12 / 0 | - | - | no | yes | A voice that plays from a browser render; live notes are planned. |
+| synth | Instruments | offline | instrument | 13 | 0 / 13 / 0 | - | - | no | yes | A voice that plays from a browser render; live notes are planned. |
 | talkbox | Effects | live | effect | 11 | 0 / 11 / 0 | none | not measured | yes | yes |  |
 | tape | Effects | live | effect | 12 | 11 / 0 / 1 | none | exact | yes | yes |  |
 | tracker | Advanced | offline | advanced | 33 | 0 / 0 / 33 | - | - | no | yes | A voice that plays from a browser render; live notes are planned. |
@@ -110,4 +110,4 @@ Columns: Live / re-renders / needs build counts the parameters by how they move 
 | vocoder | Effects | offline | effect | 11 | 0 / 11 / 0 | - | - | no | yes | Previews from a browser render when you stop moving; a live version is planned. |
 | voice-clone | Voices | server | voice | 8 | 0 / 0 / 8 | - | - | no | no | Made by a model on the server; the browser plays the built take, the generation itself is never live. |
 | volume | Effects | live | effect | 12 | 7 / 0 / 5 | none | close | yes | yes |  |
-| width | Effects | live | effect | 4 | 2 / 0 / 2 | none | exact | yes | yes |  |
+| width | Effects | live | effect | 5 | 2 / 0 / 3 | none | exact | yes | yes |  |

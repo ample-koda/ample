@@ -159,13 +159,14 @@ public partial class MainWindow
             next.SwitchedOff.Add(element);
         }
 
-        foreach (MenuItem top in MainMenu.Items.OfType<MenuItem>()) SwitchOffItems(next, MenuName(top), top);
+        // » holds copies: they follow the items of the menus themselves
+        foreach (MenuItem top in MainMenu.Items.OfType<MenuItem>().Where(m => !ReferenceEquals(m, MenuMore))) SwitchOffItems(next, MenuName(top), top);
         // a menu that opens sets some of its items on again (its own handler runs first)
         next.MenuOpened = (_, e) =>
         {
             for (DependencyObject? at = e.OriginalSource as DependencyObject; at is not null; at = LogicalTreeHelper.GetParent(at))
             {
-                if (at is MenuItem { Parent: Menu } top) SwitchOffItems(next, MenuName(top), top);
+                if (at is MenuItem { Parent: Menu } top && !ReferenceEquals(top, MenuMore)) SwitchOffItems(next, MenuName(top), top);
             }
         };
         MainMenu.AddHandler(MenuItem.SubmenuOpenedEvent, next.MenuOpened, handledEventsToo: true);
@@ -179,13 +180,13 @@ public partial class MainWindow
     {
         foreach (MenuItem item in parent.Items.OfType<MenuItem>())
         {
-            if (item.Items.Count > 0 && item.Items.OfType<MenuItem>().Any(i => i.IsEnabled) && LookOnlyRules.AllowsMenu(menu, item.Header as string, item.Tag as string))
+            // a submenu is as open as what is in it
+            if (item.Items.OfType<MenuItem>().Any() && !LookOnlyRules.Closes(menu, item.Header as string))
             {
                 SwitchOffItems(next, menu, item);
-                continue;
+                if (item.Items.OfType<MenuItem>().Any(i => i.IsEnabled)) continue;
             }
-
-            if (LookOnlyRules.AllowsMenu(menu, item.Header as string, item.Tag as string)) continue;
+            else if (LookOnlyRules.AllowsMenu(menu, item.Header as string, item.Tag as string)) continue;
             if (item.Command is null && !item.IsEnabled) continue;   // off already, for a reason of its own
             item.IsEnabled = false;
             if (!next.MenuItems.Contains(item)) next.MenuItems.Add(item);

@@ -1,0 +1,21 @@
+composition "Old song tone-level a3" { ample 3  takes 16  tempo 240  master-seed 2515 }
+
+# The built-in tones of a sequencer (ToneLevel).
+
+sequencer tones at 1 for 2 {
+  sequence {
+    sequencer 1
+    channel low bass
+    channel lead notes wave=triangle
+    pattern verse bars=2
+      low 1:0:2:45:100 2:0:2:43:120
+      lead 1:0:1:69:127 1:1:1:72:96 2:0:2:74:64
+    playlist
+      clip verse track=1 at=1 for=2
+  }
+}
+
+master master {
+  tail off
+  from tones.audio -> audio
+}

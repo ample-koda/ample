@@ -4,6 +4,8 @@ import { readFileSync } from 'node:fs';
 import { inflateSync } from 'node:zlib';
 import { formatReaderRead } from '../tracker/formats/format-reader.mjs';
 import { TrackerLimitsK } from '../tracker/model/limits.mjs';
+import { Bytes } from '../tracker/formats/bytes.mjs';
+import { ReadContext } from '../tracker/formats/read-context.mjs';
 
 export const corpusText = (file) => readFileSync(new URL(`../../../spec-tests/tracker/${file}`, import.meta.url), 'utf8').replaceAll('\r\n', '\n');
 export const corpusJson = (file) => JSON.parse(corpusText(file));
@@ -12,6 +14,10 @@ export const files = corpusJson('files.json');
 export const unpack = (text) => new Uint8Array(inflateSync(Buffer.from(text, 'base64')));
 export const fileOf = (name) => [...files.files, ...files.refused].find((f) => f.name === name);
 export const bytesOf = (name) => unpack(fileOf(name).bytes);
+
+/** What a reader works with, over these bytes as the whole file. */
+export const contextOf = (file) => new ReadContext(
+  new Bytes(file, file.length), { format: 'It', dialect: '', profile: 'it', madeWith: '', certain: true, title: '' }, TrackerLimitsK.Default, null, null);
 
 export function moduleOf(name) {
   const read = formatReaderRead(bytesOf(name), TrackerLimitsK.Default, null, null);

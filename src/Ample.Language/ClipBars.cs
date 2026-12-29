@@ -18,6 +18,9 @@ public sealed class ClipBars
     /// <summary>Gets the length of the first bar in millionths of a quarter note: what a length written in bars (<c>repeat 2bars</c>, a tail) is counted in.</summary>
     public long First => stretches[0].Length;
 
+    /// <summary>Gets the length of the shortest bar in millionths of a quarter note.</summary>
+    internal long Shortest => stretches.Min(s => s.Length);
+
     /// <summary>Gets the length of the first bar in quarter notes.</summary>
     public double FirstBeats => First / (double)NotePipeline.Beat;
 
@@ -97,6 +100,23 @@ public sealed class ClipBars
         if (length <= 0) return 1;
         (int bar, long rest) = Place(length);
         return rest == 0 ? Math.Max(1, bar - 1) : bar;
+    }
+
+    /// <summary>
+    /// Moves a note by whole bars: it keeps its bar line and its beat. In a shorter bar a note that ends past the bar is cut at its end, and one that starts past it has no place.
+    /// </summary>
+    /// <param name="at">The start of the note, in millionths of a quarter note.</param>
+    /// <param name="length">Its length.</param>
+    /// <param name="bars">The bars to move by; below 0 is earlier.</param>
+    /// <returns>The new start and length, or null when it has no place.</returns>
+    public (long At, long Length)? Move(long at, long length, int bars)
+    {
+        (int bar, long rest) = Place(at);
+        if (rest >= Length(bar + bars)) return null;
+        (int last, long end) = Place(at + length);
+        if (end == 0 && last > bar) end = Length(--last);   // it ends on a bar line: at the end of the bar before
+        long start = Start(bar + bars) + rest;
+        return (start, Math.Max(1, Start(last + bars) + Math.Min(end, Length(last + bars)) - start));
     }
 
     private (int Bar, long Start, long Length) At(int bar)

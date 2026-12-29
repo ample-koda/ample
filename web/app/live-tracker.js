@@ -2,6 +2,7 @@
 // is heard from the next moment on, without a render of the loop. The outputs of one block share one player. It looks like a looping source to the chain.
 // @ample:live-tracker
 import { trackerProblem } from '../lib/clientside-tracker.mjs';
+import { songLine } from '../lib/tracker-host/song-time.mjs';
 import { prepareTrackerSound, TrackerChainPlayer } from './tracker-sound.js';
 import { trackerOrigin } from './tracker-source.js';
 
@@ -28,7 +29,8 @@ export class LiveTrackers {
   }
 
   has(id) { return this.#blocks.has(id); }
-  #lead(block) { return (block.lead - 1) * block.state.clock.samplesPerBar / block.state.clock.rate; }
+  /** The seconds of the song before the block. */
+  #lead({ lead, state: { clock } }) { return songLine(clock, lead, lead) / clock.rate; }
 
   /** New settings, notes or music of a block. */
   change(id, state, node) {

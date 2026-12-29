@@ -10,7 +10,7 @@ namespace Ample.Serendipity;
 internal static class ProjectDefaults
 {
     /// <summary>The category in the settings window.</summary>
-    internal const string Category = "Defaults for my projects";
+    internal const string Category = SettingsCatalog.Assistant;
 
     private const string OwnToolsMeaning =
         "On: the assistant also gets what you set up in your own Codex: tool servers, apps, plugins, browser and computer use. AMPLE cannot check what those do: they can work "

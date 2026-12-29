@@ -47,6 +47,10 @@ export let BAR = 4 * BEAT;
 /** The most repeats one note can be split into by ratchet (twin of NotePipeline.MaxRatchet). */
 export const MAX_RATCHET = 32;
 const MAX_NESTING = 64;
+const MAX_TREE_DEPTH = 200;
+const TOO_DEEP = `This is chained or nested too deeply (more than ${MAX_TREE_DEPTH} levels)`;
+/** The most clips that may read each other in a row (the twin of NoteFlow.MaxChain). */
+export const MAX_CHAIN = 256;
 /**
  * The one rule of a ratchet (twin of NotePipeline.Ratchet): a note is split into count even repeats inside its length; piece i starts at
  * at + floor(len*i/count), has velocity vel + i*velocityStep (1..127) and no tie. A note shorter than count micro-beats stays as it is.
@@ -168,6 +172,18 @@ export const assignChords = (notes) => {
 };
 /** Moves the chord numbers of notes up, so that two sources never share a chord (merge, concat, replace, the laps of a repeat). */
 export const shiftChords = (notes, offset) => notes.map((n) => (chordOf(n) > 0 && offset !== 0 ? { ...n, ext: withMark(n.ext, 'chord', chordOf(n) + offset) } : n));
+const tieNumber = (note) => { const tie = tieOf(note); return tie !== undefined && /^[0-9]+$/.test(tie) && Number(tie) <= 2147483647 ? Number(tie) : 0; };
+/** The notes of each pass of a repeat with tie numbers of their own (twin of NoteMarks.TiesPerPass): counted on from the highest, or the lowest free numbers when that goes too high. */
+export function tiesPerPass(notes, times) {
+  const ids = [...new Set(notes.map(tieNumber).filter((id) => id > 0))].sort((x, y) => x - y);
+  if (!ids.length) return () => notes;
+  const renumber = (pass, to) => (pass === 0 ? notes : notes.map((n) => { const id = tieNumber(n); return id > 0 ? { ...n, ext: withMark(n.ext, 'tie', to(id)) } : n; }));
+  const highest = ids.at(-1);
+  if (highest * times < 1000000) return (pass) => renumber(pass, (id) => id + pass * highest);
+  const places = new Map(ids.map((id, place) => [id, place])), free = [];
+  for (let id = 1; free.length < ids.length * (times - 1); id++) if (!places.has(id)) free.push(id);
+  return (pass) => renumber(pass, (id) => free[(pass - 1) * ids.length + places.get(id)]);
+}
 export const chordIds = (notes) => [...new Set(notes.map(chordOf).filter((id) => id > 0))].sort((a, b) => a - b);
 /** The chord number of copy number copy (1 or more) of a chord: the copies of all chords come after the highest number there was, copy by copy, each copy in the order of the chords. */
 export const copyChordId = (ids, id, copy) => (ids.length ? ids[ids.length - 1] : 0) + (copy - 1) * ids.length + ids.indexOf(id) + 1;
@@ -232,7 +248,10 @@ export const echoNotes = (note, time, count, decayNum, decayDen, transposeStep, 
 /** Whether a ratchet pattern picks the note with this place (twin of NotePipeline.RatchetPicks). */
 export const ratchetPicks = (pattern, rank) => !pattern || pattern[rank % pattern.length] === 'x' || pattern[rank % pattern.length] === 'X';
 
-/** A quantity in micro-beats (a whole number, rounded half to even). */
+/** The longest length or latest place in micro-beats (long.MaxValue / 4 of the build). */
+const MAX_MICRO = 2305843009213693951n;
+
+/** A quantity in micro-beats (a whole number, rounded half to even), or null for an unknown unit and for a length past the limit. */
 function toMicro(q, unit, tempo) {
   const per = { bar: rat(BigInt(BAR)), bars: rat(BigInt(BAR)), beat: rat(BigInt(BEAT)), beats: rat(BigInt(BEAT)), ticks: rat(1n), tick: rat(1n) };
   let micro;
@@ -240,7 +259,8 @@ function toMicro(q, unit, tempo) {
   else if (unit === 's') micro = mul(mul(q, tempo), rat(BigInt(BEAT), 60n));
   else if (unit === 'ms') micro = mul(mul(q, tempo), rat(BigInt(BEAT), 60000n));
   else return null;
-  return Number(roundHalfEven(micro));
+  const whole = roundHalfEven(micro);
+  return whole > MAX_MICRO || whole < -MAX_MICRO ? null : Number(whole);
 }
 
 // ---------- the expression parser
@@ -350,7 +370,7 @@ export function parseExpression(source, options = {}) {
   };
   const arg = () => {
     const k = peek();
-    if (k?.t === 'ident' && peek(1)?.t === '=') { p += 2; const value = arg(); return { kind: 'named', name: k.v, value, start: k.start, end: value.end }; }
+    if (k?.t === 'ident' && peek(1)?.t === '=') { p += 2; const value = link(arg); return { kind: 'named', name: k.v, value, start: k.start, end: value.end }; }
     if (k?.t === 'string') { p++; return argTail({ kind: 'string', value: k.v, start: k.start, end: k.end }); }
     if (k?.t === 'ident' && !['true', 'false', 'bake'].includes(k.v) && peek(1)?.t !== '.' && peek(1)?.t !== '(' && peek(1)?.t !== '{') { p++; return argTail({ kind: 'word', text: k.v, start: k.start, end: k.end }); }
     if (k?.t === 'number') {
@@ -426,6 +446,12 @@ export function parseExpression(source, options = {}) {
 
   // text from outside must not make the parser recurse until the stack is gone (the same limit as the C# parser: 64 levels inside each other)
   let nesting = 0;
+  // one more link of a chain without brackets (a=b=c, x ? y : z ? ..., List<List<...): it is as deep as the tree it makes (the twin of Link in NotePipeline.cs)
+  let links = 0;
+  const link = (read) => {
+    if (++links > MAX_TREE_DEPTH) fail(TOO_DEEP);
+    try { return read(); } finally { links--; }
+  };
   const atom = () => {
     if (++nesting > MAX_NESTING) fail(`This is nested too deeply (at most ${MAX_NESTING} levels inside each other)`);
     try { return atomCore(); } finally { nesting--; }
@@ -548,7 +574,7 @@ export function parseExpression(source, options = {}) {
     const name = expect('ident');
     if (peek()?.t !== '<') return name.v;
     p++;
-    const inner = typeText();
+    const inner = link(typeText);
     expect('>');
     return name.v + '<' + inner + '>';
   };
@@ -796,14 +822,14 @@ export function parseExpression(source, options = {}) {
   const ternaryTail = (cond) => {
     if (peek()?.t !== '?') return cond;
     p++;
-    const then = pipeline();
+    const then = link(pipeline);
     expect(':');
-    const otherwise = pipeline();
+    const otherwise = link(pipeline);
     return { kind: 'ternary', cond, then, otherwise, start: cond.start, end: otherwise.end };
   };
   const pipeTail = (node) => {
     const steps = [];
-    while (peek()?.t === '|>') { p++; steps.push(peek()?.t === 'ident' && peek().v === 'bake' ? bake() : call()); }
+    while (peek()?.t === '|>') { p++; steps.push(peek()?.t === 'ident' && peek().v === 'bake' ? bake() : link(call)); }
     return steps.length ? { kind: 'pipeline', source: node, steps, start: node.start, end: steps[steps.length - 1].end } : node;
   };
   try {
@@ -814,7 +840,7 @@ export function parseExpression(source, options = {}) {
   } catch (e) {
     if (e === errors) return { ast: null, errors };
     // a long chain can still run the native stack out before the nesting limit: the same refusal as the C# tree-depth check
-    if (e instanceof RangeError) return { ast: null, errors: [...errors, { id: 'syntax', message: 'This is chained or nested too deeply (more than 200 levels)', start: 0, end: text.length }] };
+    if (e instanceof RangeError) return { ast: null, errors: [...errors, { id: 'syntax', message: TOO_DEEP, start: 0, end: text.length }] };
     throw e;
   }
 }
@@ -853,6 +879,15 @@ export function readEntry(word) {
   return m ? { bar: m[1], beat: m[2], length: m[3], pitch: m[4], velocity: m[5], tail: m[6], ext: m[7] } : null;
 }
 
+/** The most pieces the notes of a clip may be cut into (one per bar a note crosses). Twin of NotePipeline.MaxPieces. */
+const MAX_PIECES = 1_000_000;
+const PIECES_MESSAGE = `The notes are too long: together they cross more than ${MAX_PIECES} bars`;
+const tooManyPieces = (events) => {
+  let pieces = 0;
+  for (const e of events) if (e.len > BAR && (pieces += Math.floor(e.len / BAR)) > MAX_PIECES) return true;
+  return false;
+};
+
 /** Compact notes text -> events (exact micro-beats); the routing fields and the `;key=value` suffixes ride along untouched. Entries it cannot read are errors. */
 export function readNotes(text, errors, where = null) {
   const events = [];
@@ -864,6 +899,7 @@ export function readNotes(text, errors, where = null) {
     const at = (bar - 1) * BAR + Number(roundHalfEven(mul(beat, rat(BigInt(BEAT)))));
     events.push({ at, len: Math.max(1, Number(roundHalfEven(mul(len, rat(BigInt(BEAT)))))), pitch: Number(e.pitch), vel: Number(e.velocity), tail: e.tail, ext: e.ext });
   }
+  if (tooManyPieces(events)) { errors.push({ id: 'cap-events', message: PIECES_MESSAGE, ...(where || {}) }); return []; }
   return events;
 }
 
@@ -907,6 +943,7 @@ const setExt = (ext, key, value) => {
 
 /** Events -> compact text: canonical order, a note that crosses a bar line is written as consecutive pieces that share a tie id. */
 export function writeNotes(events, steps = null) {
+  if (tooManyPieces(events)) throw new RangeError(PIECES_MESSAGE);
   const ordered = events.map((e, i) => ({ e, i })).sort((a, b) => a.e.at - b.e.at || a.e.pitch - b.e.pitch || a.i - b.i).map((x) => x.e);
   const out = [];
   let tie = 0;
@@ -917,7 +954,7 @@ export function writeNotes(events, steps = null) {
     while (left > 0) {
       const take = Math.min(left, BAR - (start % BAR));
       if (steps) steps.push(e.step ?? '');
-      out.push(`${Math.floor(start / BAR) + 1}:${formatMicro(start % BAR)}:${formatMicro(take)}:${e.pitch}:${e.vel}${e.tail}${e.ext}${tied}`);
+      out.push(`${Math.trunc(start / BAR) + 1}:${formatMicro(start % BAR)}:${formatMicro(take)}:${e.pitch}:${e.vel}${e.tail}${e.ext}${tied}`);
       start += take; left -= take;
     }
   }
@@ -935,16 +972,32 @@ export function evaluate(text, options = {}) {
   try { return evaluateCore(text, options); } finally { BAR = previous; }
 }
 
+/** Runs the work with bars of this many micro-beats. */
+function withBar(micro, work) {
+  const previous = BAR;
+  BAR = micro;
+  try { return work(); } finally { BAR = previous; }
+}
+
 function evaluateCore(text, {
   sources = {}, tempo = 120, limit = MAX_EVENTS, guard = new Set(), master = 0, streams: streamDefinitions = null, helpers = null,
   limits = null, clock = null, osRandom = null, capabilities = null, environment = null, assertions = false, version = CURRENT_AMPLE,
+  exactSteps = true,   // NoteSteps: every pass of a repeat has ties of its own (the bars of a song that changes its meter are read by the server)
+  helperBars = undefined, cache = new Map(),
 } = {}) {
   const parsed = parseExpression(text, { isHelper: (name) => !!helpers?.helper(name) });
   const errors = [...parsed.errors], warnings = [];
+  const meter = BAR, beatsPerBar = meter / BEAT;   // a clip that is read has the meter of the song too
   if (!parsed.ast) return { notes: null, span: null, warnings, errors, value: null };
   const bpm = parseDecimal(String(tempo)) || rat(120n);
   const problem = (list, id, message, node, extra = {}) => list.push({ id, message, start: node?.start ?? 0, end: node?.end ?? text.length, ...extra });
-  const cache = new Map();
+  // the notes of the clips that were read, also by the clips this one reads: each is worked out once (null: it has problems)
+  const tooLong = (key, node) => {
+    if (guard.size < MAX_CHAIN - 1) return false;   // the clip this text belongs to is not in the guard
+    problem(errors, 'unknown-reference', `The notes of "${key}" are not read: more than ${MAX_CHAIN} clips read each other in a row`, node);
+    return true;
+  };
+  const broken = (key, node) => { cache.set(key, null); problem(errors, 'unknown-reference', `The notes of "${key}" have problems`, node); return null; };
   const sourceValue = (node) => {
     const key = node.block;
     if (Object.prototype.hasOwnProperty.call(sources, key) && sources[key]?.needsServer) { problem(errors, 'needs-server', `"${key}" is read by the server`, node); return null; }
@@ -953,26 +1006,35 @@ function evaluateCore(text, {
       const src = sources[key];
       if (src && typeof src === 'object' && typeof src.notes === 'string' && isExpression(src.notes)) {
         if (guard.has(key)) { problem(errors, 'reference-cycle', `"${key}" reads itself through its notes`, node); return null; }
+        if (tooLong(key, node)) return null;
         guard.add(key);
         const inner = evaluate(src.notes, {
           sources, tempo, limit, guard, master, streams: src.streams || null, helpers, limits, clock, osRandom, capabilities, environment, assertions, version,
+          beatsPerBar, helperBars: src.helperBars, exactSteps: src.exactSteps ?? exactSteps, cache,
         });
         guard.delete(key);
-        if (inner.errors.length) { problem(errors, 'unknown-reference', `The notes of "${key}" have problems`, node); return null; }
+        if (inner.errors.length) return broken(key, node);
         cache.set(key, { events: inner.value.events, span: inner.span });
       } else if (typeof src === 'string' && isExpression(src)) {
         if (guard.has(key)) { problem(errors, 'reference-cycle', `"${key}" reads itself through its notes`, node); return null; }
+        if (tooLong(key, node)) return null;
         guard.add(key);
-        const inner = evaluate(src, { sources, tempo, limit, guard, master, helpers, limits, clock, osRandom, capabilities, environment, assertions, version });
+        const inner = evaluate(src, {
+          sources, tempo, limit, guard, master, helpers, limits, clock, osRandom, capabilities, environment, assertions, version, cache, exactSteps, beatsPerBar,
+        });
         guard.delete(key);
-        if (inner.errors.length) { problem(errors, 'unknown-reference', `The notes of "${key}" have problems`, node); return null; }
+        if (inner.errors.length) return broken(key, node);
         cache.set(key, { events: inner.value.events, span: inner.span });
       } else {
-        const events = typeof src === 'string' ? readNotes(src.trim().replace(/^"|"$/g, ''), errors, { start: node.start, end: node.end }) : src.events.map((e) => ({ ...e }));
-        cache.set(key, { events, span: typeof src === 'string' || src.span == null ? spanOfEvents(events) : src.span });
+        if (typeof src === 'string' && tooLong(key, node)) return null;
+        cache.set(key, withBar(meter, () => {
+          const events = typeof src === 'string' ? readNotes(src.trim().replace(/^"|"$/g, ''), errors, { start: node.start, end: node.end }) : src.events.map((e) => ({ ...e }));
+          return { events, span: typeof src === 'string' || src.span == null ? spanOfEvents(events) : src.span };
+        }));
       }
     }
     const v = cache.get(key);
+    if (!v) { problem(errors, 'unknown-reference', `The notes of "${key}" have problems`, node); return null; }
     // every note of a reference knows its source note (in memory only: writeNotes never writes it); a note that has one already (the source is a chain) keeps the deeper one
     return { events: v.events.map((e, i) => ({ ...e, origin: e.origin ?? { source: key, index: i, lap: 0 } })), span: v.span };
   };
@@ -1815,8 +1877,9 @@ function evaluateCore(text, {
       const copies = [];
       const lapSpan = 1 + value.events.reduce((m, e) => Math.max(m, e.origin?.lap ?? 0), 0);   // laps of a repeat of a repeat stay apart
       const top = maxChord(value.events);
+      const tied = exactSteps ? tiesPerPass(value.events, times) : () => value.events;
       for (let k = 0; k < times; k++) {
-        for (const e of shiftChords(value.events, k * top)) {
+        for (const e of shiftChords(tied(k), k * top)) {
           copies.push({ ...e, at: e.at + k * value.span, ...(e.origin ? { origin: { ...e.origin, lap: e.origin.lap + k * lapSpan } } : {}) });
         }
       }
@@ -1911,7 +1974,7 @@ function evaluateCore(text, {
   let lang = null, value;
   if (needsLang(parsed.ast, table, names)) {
     const kit = {
-      errors, warnings, bpm, table, text, limit, BEAT,
+      errors, warnings, bpm, table, text, limit, BEAT, barMicro: BAR, version, helperBars,
       limits: limits || {},
       assertions: !!assertions,
       clock, osRandom, capabilities, environment,
@@ -1919,7 +1982,7 @@ function evaluateCore(text, {
       operatorNames: names,
       nearest: (word, list) => nearest(word, list),
       distance: (a, b) => { const row = Array.from({ length: b.length + 1 }, (_, i) => i); for (let i = 1; i <= a.length; i++) { let prev = row[0]; row[0] = i; for (let j = 1; j <= b.length; j++) { const keep = row[j]; row[j] = Math.min(row[j] + 1, row[j - 1] + 1, prev + (a[i - 1] === b[j - 1] ? 0 : 1)); prev = keep; } } return row[b.length]; },
-      evalNode, step, generate, valueCall, streamNext, streams: streamDefinitions, seedText,
+      evalNode, step, generate, valueCall, spanOf: spanOfEvents, streamNext, streams: streamDefinitions, seedText,
       storedNotes: (stored) => {
         const events = readNotes(stored.stage.notes, errors, { start: stored.start, end: stored.end });
         let span = spanOfEvents(events);
@@ -1928,13 +1991,15 @@ function evaluateCore(text, {
         return { events, span };
       },
     };
-    lang = runLang(parsed.ast, kit);
+    // the language counts in bars of the song from ample 4; an older song, and a clip that keeps its word, has 4 beats a bar there in every meter (helper-bars.mjs)
+    lang = withBar(helperBars ?? version >= 4 ? meter : 4 * BEAT, () => runLang(parsed.ast, kit));
     value = lang.value;
   } else value = evalNode(parsed.ast);
   finish();
   const langInfo = lang
     ? { dynamic: lang.dynamic, tainted: lang.tainted, bakedDynamic: lang.bakedDynamic, dynamicInputs: lang.dynamicInputs, fuel: lang.fuel }
     : { dynamic: false, tainted: false, bakedDynamic: false, dynamicInputs: [], fuel: 0 };
+  if (!errors.length && value && tooManyPieces(value.events)) problem(errors, 'cap-events', PIECES_MESSAGE, null);
   if (errors.length || !value) return { notes: null, span: null, warnings, errors, value: null, ...provenance(), ...langInfo };
   const noteSteps = [];
   return { notes: writeNotes(value.events, noteSteps), noteSteps, span: value.span, warnings, errors, value, ...provenance(), ...langInfo };

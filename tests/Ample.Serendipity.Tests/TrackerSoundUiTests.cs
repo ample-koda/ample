@@ -94,7 +94,8 @@ public sealed class TrackerSoundUiTests
         Assert.True(rig.Output.Listen(0.2) < 0.001f);
         rig.Do(new TrackerEditCommand.SetCell(0, 8, 1, "C-5", "01", "v64"));
         WpfThread.PumpUntil(() => Loud(rig, 1), leastMs: 0);
-        Assert.InRange(rig.View.Sound!.Heard, 8 * TrackerSongs.Row, 16 * TrackerSongs.Row);
+        // Heard is where the piece begins that was read last: the row can begin within that piece
+        Assert.InRange(rig.View.Sound!.Heard, (8 * TrackerSongs.Row) - TrackerSound.Chunk, 16 * TrackerSongs.Row);
         rig.View.Stop();
     });
 

@@ -143,7 +143,7 @@ public static class ControlBinding
         {
             string? text = block.Parameters.FirstOrDefault(p => p.Name == spec.Name)?.Value.Trim().Trim('"');
             List<(long Sample, int Value)>? curve = null;
-            if (text is not null && ControlExpression.LooksLike(text) && ControlExpression.TryParse(text, out _) is { } expression)
+            if (text is not null && !(block.Type == "width" && WidthControl.Word.IsLegacy(block)) && ControlExpression.LooksLike(text) && ControlExpression.TryParse(text, out _) is { } expression)
             {
                 ControlCurve?[] sources = [.. expression.References.Select(r => inputs.TryGetValue("~" + r.Block + "." + r.Output, out byte[]? bytes) && ControlCurve.IsControl(bytes) ? ControlCurve.Decode(bytes) : null)];
                 curve = Sample(start, end, sampleRate, t => ControlExpression.ToInt(expression.Evaluate(i => sources[i]?.At(t, sampleRate, samplesPerBar) ?? 0)));

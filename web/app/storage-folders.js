@@ -4,7 +4,7 @@
 import { api } from './api.js';
 import { el, toast } from './ui.js';
 
-const PURPOSE = { takes: 'Takes', archive: 'Archive', extra: 'Extra room for takes', moving: 'Unfinished move' };
+const PURPOSE = { takes: 'Takes', archive: 'Archive', extra: 'Extra room for takes', moving: 'Unfinished move', own: "The project's own folder" };
 const failure = (error) => `${error.code ? `${error.code}: ` : ''}${error.message}`;
 
 /** What is known about a folder without looking at a network one: the text of its mark and how serious it is. */
@@ -24,6 +24,13 @@ export function folderAnswers(folder) {
   if (folder.refused) accept = `Not possible: it ${folder.refused}.`;
   else if (folder.network) accept = signIn;
   else if (!folder.exists) accept = missing;
+  if (folder.for.includes('own')) {
+    return [
+      { use: 'project', label: 'Do not use this link', note: 'AMPLE does not open the project. Remove the link and it makes a folder of its own there.' },
+      { use: 'accept', label: 'Use this folder', note: folder.refused || folder.network ? accept : 'Only choose this when you made the link yourself.', disabled: Boolean(folder.refused) },
+    ];
+  }
+
   return [
     archiveOnly
       ? { use: 'project', label: 'Do not archive', note: 'A clean-up then deletes what it frees.' }
@@ -66,7 +73,7 @@ function folderCard(folder, index) {
     el('legend', { className: 'fc-path', textContent: folder.shown }),
     ...(folder.leadsShown ? [el('p', { className: 'fc-note fc-leads', textContent: `Link to ${folder.leadsShown}` })] : []),
     el('div', { className: 'fc-chips' }, marks),
-    el('div', { className: 'fc-answers' }, [rows[0], rows[1], target, error, rows[2]]),
+    el('div', { className: 'fc-answers' }, [rows[0], rows[1], target, error, ...rows.slice(2)]),
   ]);
   show();
   return {

@@ -14,11 +14,8 @@ namespace Ample.Plugins.Package;
 /// <param name="Saved">The text that was last saved.</param>
 public sealed record TxDoc(string Text, string Saved);
 
-/// <summary>
-/// What .ampletx export and import need of an open project. The server's project session and the native Studio's session both give it, so the two
-/// make the same packages with one code (<see cref="TxExport"/>, <see cref="TxImport"/>).
-/// </summary>
-public interface ITxProject
+/// <summary>What an import of an .ampletx needs: where it goes and what this AMPLE knows. No project has to be open for it, so the command line can make a new one.</summary>
+public interface ITxTarget
 {
     /// <summary>Gets the project folder.</summary>
     string Root { get; }
@@ -26,11 +23,24 @@ public interface ITxProject
     /// <summary>Gets the AMPLE folder of this installation.</summary>
     string AmpleRoot { get; }
 
-    /// <summary>Gets the project's takebank.</summary>
-    Takebank Bank { get; }
-
     /// <summary>Gets the language spec.</summary>
     SpecData Spec { get; }
+
+    /// <summary>Gets the file system.</summary>
+    PhysicalFileSystem Fs { get; }
+
+    /// <summary>Gets the clock.</summary>
+    SystemClock Clock { get; }
+}
+
+/// <summary>
+/// What .ampletx export and import need of an open project. The server's project session and the native Studio's session both give it, so the two
+/// make the same packages with one code (<see cref="TxExport"/>, <see cref="TxImport"/>).
+/// </summary>
+public interface ITxProject : ITxTarget
+{
+    /// <summary>Gets the project's takebank.</summary>
+    Takebank Bank { get; }
 
     /// <summary>Gets the build engine of the project.</summary>
     BuildEngine Engine { get; }
@@ -38,11 +48,16 @@ public interface ITxProject
     /// <summary>Gets the project's manifest.</summary>
     ProjectManifest Manifest { get; }
 
-    /// <summary>Gets the file system.</summary>
-    PhysicalFileSystem Fs { get; }
+    /// <summary>Gets the folder where an export makes its temporary files; nothing else of the project is written while it is prepared.</summary>
+    string TempRoot => Path.Combine(Root, ProjectLayout.AmpleFolder, "tmp");
 
-    /// <summary>Gets the clock.</summary>
-    SystemClock Clock { get; }
+    /// <summary>Gets how the takes of the export's build are stored.</summary>
+    TakeStore Store => TakeStore.AsConfigured;
+
+    /// <summary>The file of a song on the disk.</summary>
+    /// <param name="relative">The project path.</param>
+    /// <returns>The full path.</returns>
+    string SongFile(string relative) => ProjectPath.Resolve(Fs, Root, relative);
 
     /// <summary>The song at a project path, with its editor text and saved text.</summary>
     /// <param name="relative">The project path.</param>

@@ -146,6 +146,145 @@ public sealed class MetersAsHeardTests : IDisposable
         Assert.Equal(0.25f, meter.PeakOut, 3);
     }
 
+    [Fact]
+    public void Every_block_of_a_chain_shows_the_peak_of_what_went_in_and_of_what_came_out()
+    {
+        // floats after 16-bit samples and the other way round, louder and softer, and the highest sample below zero
+        Turn[] turns = [new(true, -1.7f), new(true, 0.3f), new(false, -0.5f), new(true, 3.9f), new(false, 1f), new(false, -0.7f)];
+        BlockMeter[] meters = [.. turns.Select(_ => new BlockMeter())];
+        FuseChainVoice root = new(new Step(true, 0), [.. turns.Select((t, i) => ("turn" + i, (IStreamingEffect)t, meters[i]))]);
+        foreach (int frames in new[] { 480, 477, 1 })
+        {
+            Assert.Equal(frames, root.Pull(new int[frames * 2], frames));
+            for (int i = 0; i < turns.Length; i++) Assert.Equal((i, turns[i].In, turns[i].Out), (i, meters[i].PeakIn, meters[i].PeakOut));
+            if (frames > 1) Assert.True(turns[0].Out > turns[1].Out && turns[3].Out > turns[2].Out);   // every block has a level of its own
+        }
+    }
+
+    // a level that changes from sample to sample, in floats or in 16-bit samples; it measures what it reads and gives in the plain way, in 16-bit steps
+    private sealed class Turn(bool floats, float gain) : IFloatStreamingEffect
+    {
+        public string BlockType => "volume";
+
+        public bool Exact => true;
+
+        public int LatencyFrames => 0;
+
+        public bool GivesFloat => floats;
+
+        public float In { get; private set; }
+
+        public float Out { get; private set; }
+
+        public bool TakesFloat(bool inputIsFloat) => floats;
+
+        public void ProcessFloat(Span<float> interleaved, int frames, long takeFrame)
+        {
+            In = Top(interleaved);
+            for (int i = 0; i < interleaved.Length; i++) interleaved[i] *= gain * ((i % 13) + 1) / 13;
+            Out = Top(interleaved);
+        }
+
+        public void Process(Span<int> interleaved, int frames)
+        {
+            In = Top(interleaved);
+            for (int i = 0; i < interleaved.Length; i++) interleaved[i] = (int)(interleaved[i] * gain * ((i % 13) + 1) / 13);
+            Out = Top(interleaved);
+        }
+
+        public void Reset()
+        {
+        }
+
+        private static float Top(Span<float> samples)
+        {
+            int top = 0;
+            foreach (float s in samples) top = Math.Max(top, Math.Abs((int)Ample.Audio.Engine.FloatTake.Round(s)));
+            return Math.Min(1f, top / 32768f);
+        }
+
+        private static float Top(Span<int> samples)
+        {
+            int top = 0;
+            foreach (int s in samples) top = Math.Max(top, Math.Abs(s));
+            return Math.Min(1f, top / 32768f);
+        }
+    }
+
+    // issue 3309: the strips of a mixer while a song plays live
+    [Theory]
+    [InlineData(1, false)]
+    [InlineData(3, false)]
+    [InlineData(1, true)]
+    public void A_strip_of_a_mixer_is_metered_when_it_is_heard(int rings, bool floats)
+    {
+        using FuseWorkers pool = new(2);
+        MixSource inner = new(Mixer(), Inputs(Chain(new BlockMeter())), workers: pool, floatTakes: floats);
+        FuseChainVoice root = Nested(new FuseChainVoice(inner, [("bus", new Same(), new BlockMeter())]), rings, pool);
+        Follows(root, Assert.Single(inner.Lanes).Meter);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void A_strip_shows_its_level_after_the_fader_and_nothing_when_it_is_muted(bool floats)
+    {
+        BlockNode mixer = Mixer(("gains", "0 -6 0"), ("pan", "c r c"), ("mutes", "off off on"));
+        FuseChainVoice[] voices = [Chain(new BlockMeter(), quiet: 0), Chain(new BlockMeter(), quiet: 0), Chain(new BlockMeter(), quiet: 0)];
+        MixSource mix = new(mixer, Inputs(voices), floatTakes: floats);
+        Assert.Equal(["mix -> 0", "mix -> 1", "mix -> 2"], mix.Lanes.Select(l => l.Key));
+        Play(new FuseChainVoice(mix, []), 480);
+        Assert.Equal(0.25f, mix.Lanes[0].Meter.PeakOut, 3);
+        Assert.InRange(mix.Lanes[1].Meter.PeakOut, 0.124f, 0.127f);   // 6 dB down; its pan is not in it, as in the strip of a song that was built
+        Assert.Equal(0f, mix.Lanes[2].Meter.PeakOut);
+        mix.Turn(Mixer(("gains", "-6 -6 0"), ("pan", "c r c"), ("mutes", "off off off")));
+        Play(new FuseChainVoice(mix, []), 960);   // the turn is a ramp over the first buffer
+        Assert.InRange(mix.Lanes[0].Meter.PeakOut, 0.124f, 0.127f);
+        Assert.Equal(0.25f, mix.Lanes[2].Meter.PeakOut, 3);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void The_meters_of_the_strips_make_nothing_on_the_audio_thread(bool floats)
+    {
+        MixSource mix = new(Mixer(), Inputs(Chain(new BlockMeter(), quiet: 0), Chain(new BlockMeter(), quiet: 0)), floatTakes: floats);
+        FuseChainVoice root = new(mix, []);
+        int[] buffer = new int[480 * 2];
+        for (int i = 0; i < 200; i++) root.Pull(buffer, 480);
+        string? allocated = Ample.Testing.AudioThreadBytes.Steady(200, _ => root.Pull(buffer, 480));
+        Assert.True(allocated is null, allocated);
+        Assert.Equal(0.25f, mix.Lanes[1].Meter.PeakOut, 3);
+    }
+
+    private static BlockNode Mixer(params (string Name, string Value)[] values)
+    {
+        BlockNode node = new() { Type = "mixer", Name = "mix" };
+        foreach ((string name, string value) in values) node.Parameters.Add(new Parameter(name, value, 0));
+        return node;
+    }
+
+    private static Dictionary<string, FuseChainVoice> Inputs(params FuseChainVoice[] voices) =>
+        voices.Select((v, i) => (v, i)).ToDictionary(x => "in" + (x.i + 1), x => x.v);
+
+    // changes nothing: the output of the tree is the level of the strip
+    private sealed class Same : IStreamingEffect
+    {
+        public string BlockType => "volume";
+
+        public bool Exact => true;
+
+        public int LatencyFrames => 0;
+
+        public void Process(Span<int> interleaved, int frames)
+        {
+        }
+
+        public void Reset()
+        {
+        }
+    }
+
     // a chain behind so many rings, each a bus with a block of its own
     private static FuseChainVoice Nested(FuseChainVoice inner, int rings, FuseWorkers pool)
     {

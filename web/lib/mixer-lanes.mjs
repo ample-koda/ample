@@ -4,13 +4,12 @@
 
 const NOT_EFFECT = new Set(['mixer', 'bus', 'master', 'send', 'volume']);
 const OFF_DB = -60;
-const MOST_INPUTS = 16;
 const items = (value, fallback) => String(value || fallback).replace(/^"|"$/g, '').trim().split(/\s+/);
 const audioInput = (node) => (node.ins ?? []).findIndex(([name, type]) => type === 'audio' && name !== 'key');
 const isEffect = (node) => !NOT_EFFECT.has(node.tpl) && audioInput(node) >= 0 && node.outs?.some(([, type]) => type === 'audio');
 
 /** How many inputs a mixer or a bus has. */
-import { channelText, firstCurveValue, isChannelCurve } from './mix-channels.mjs';
+import { MOST_INPUTS, channelText, firstCurveValue, isChannelCurve } from './mix-channels.mjs';
 export const laneCount = (node) => Math.max(2, Math.min(MOST_INPUTS, Math.round(Number(String(node.params.inputs ?? '4').replace(/"/g, ''))) || 4));
 
 /**

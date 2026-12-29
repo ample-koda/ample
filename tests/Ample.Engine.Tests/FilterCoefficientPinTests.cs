@@ -34,64 +34,65 @@ public sealed class FilterCoefficientPinTests
     ];
 
     // recorded on 17dc1428f (before the change) with AMPLE_PIN_RECORD
+    // The float ones were recorded again when the sign of a zero stopped to count: the code with and without Vanishing gave the same 56.
     private static readonly Dictionary<string, string> Pinned = new(StringComparer.Ordinal)
     {
         ["band/16-bit"] = "AE1B555B086BD5403901EA89 16-bit stereo",
         ["band/16-bit-mono"] = "E59C4D98E751AEF6E1F45C38 16-bit mono",
-        ["band/float"] = "548686C3DEFE85D1D40E80CA float stereo",
-        ["band/float-mono"] = "70506C3996E5706C7E38CBB0 float mono",
+        ["band/float"] = "354DF644CE3F1997C50A3F44 float stereo",
+        ["band/float-mono"] = "0E7DCDC72D13AE41A5CE1BCD float mono",
         ["high-12-curve/16-bit"] = "4ACD3A80500A0799BBFE6BEA 16-bit stereo",
         ["high-12-curve/16-bit-mono"] = "3465AD36A942F60A01E6F6BE 16-bit mono",
-        ["high-12-curve/float"] = "276F8D8E17EF60F2863AED36 float stereo",
-        ["high-12-curve/float-mono"] = "C784E68BC5FF4844EB6812F5 float mono",
+        ["high-12-curve/float"] = "0CA863900F17D3E3AA94325A float stereo",
+        ["high-12-curve/float-mono"] = "DC54A0E093296F385A91E60A float mono",
         ["high-36-curve/16-bit"] = "6390B3529F15A4F01259E735 16-bit stereo",
         ["high-36-curve/16-bit-mono"] = "F1FEA4CE0E379A392EEFA3CD 16-bit mono",
-        ["high-36-curve/float"] = "80B49F8557F083CE1865E4E2 float stereo",
-        ["high-36-curve/float-mono"] = "209A68D2ED567426A59CC34B float mono",
+        ["high-36-curve/float"] = "541B26AA9CFB80E2E48260C8 float stereo",
+        ["high-36-curve/float-mono"] = "80D3C379A31F30F251DDA5B4 float mono",
         ["high-resonant/16-bit"] = "FEE055F546EF1BA733D592D3 16-bit stereo",
         ["high-resonant/16-bit-mono"] = "A06C58A0412A587C2762E9F6 16-bit mono",
-        ["high-resonant/float"] = "CDA9CB26828FFF63E8F987B5 float stereo",
-        ["high-resonant/float-mono"] = "0507CEEA60CD36EBFAB6359F float mono",
+        ["high-resonant/float"] = "347373DEBC729E1494917CA5 float stereo",
+        ["high-resonant/float-mono"] = "8BE778CC1D949D8A24634B26 float mono",
         ["lfo-square/16-bit"] = "DE356F7E15B665C1228F6EA1 16-bit stereo",
         ["lfo-square/16-bit-mono"] = "3D40C798F6CB15308A7C3FD2 16-bit mono",
-        ["lfo-square/float"] = "92BEC885E89E21200C9FC402 float stereo",
-        ["lfo-square/float-mono"] = "2BCB3A4EC763D341DB893742 float mono",
+        ["lfo-square/float"] = "E19DF7FAE99FFBCB36327ED0 float stereo",
+        ["lfo-square/float-mono"] = "DA0180A3332083CDA1D6A278 float mono",
         ["lfo/16-bit"] = "AB640C8EFCBAAD9658E47E62 16-bit stereo",
         ["lfo/16-bit-mono"] = "47B4474EC8EFF5570E01F504 16-bit mono",
-        ["lfo/float"] = "A2B25069167B7EA7F6FCB366 float stereo",
-        ["lfo/float-mono"] = "584E60B1F944F2A8F98A538C float mono",
+        ["lfo/float"] = "B4C56D4303176760D0D343CD float stereo",
+        ["lfo/float-mono"] = "02E009C2860D87D59E5F0825 float mono",
         ["low-12-curve/16-bit"] = "26CB0BC9881E82745CEAC303 16-bit stereo",
         ["low-12-curve/16-bit-mono"] = "8EB61D841928EB2D9ADB9630 16-bit mono",
-        ["low-12-curve/float"] = "88A8677B340D398FA05E013D float stereo",
-        ["low-12-curve/float-mono"] = "4996B0A4B61F956C39334255 float mono",
+        ["low-12-curve/float"] = "19CA18C5B9B7218AAD702F5C float stereo",
+        ["low-12-curve/float-mono"] = "D6FA4E505694769465C00B04 float mono",
         ["low-24-curve/16-bit"] = "032965DCA9D117DC2B5AD03F 16-bit stereo",
         ["low-24-curve/16-bit-mono"] = "1024C13A5C1E7DF32B10640C 16-bit mono",
-        ["low-24-curve/float"] = "1AA3492D4A3FF6FF5EAD168E float stereo",
-        ["low-24-curve/float-mono"] = "D3CAA238E29365A723C47B39 float mono",
+        ["low-24-curve/float"] = "52F6C0B94E57045EB3A94518 float stereo",
+        ["low-24-curve/float-mono"] = "5A30452EF92DCB0E47A98D70 float mono",
         ["low-24/16-bit"] = "8C3066FF08147C9BF6934CFB 16-bit stereo",
         ["low-24/16-bit-mono"] = "EEFF1DE6E89BCAE5615D510E 16-bit mono",
-        ["low-24/float"] = "8904AED0829B91BBC17F9966 float stereo",
-        ["low-24/float-mono"] = "F0CF9A369F3A39C20D36FE26 float mono",
+        ["low-24/float"] = "1CC2287EED3D91CF7DED3FAE float stereo",
+        ["low-24/float-mono"] = "2586B207ACFCF751E9CA9A16 float mono",
         ["notch/16-bit"] = "AA782C3FDCD6891EDCDE6162 16-bit stereo",
         ["notch/16-bit-mono"] = "92064E2F184BB9F28B2BB126 16-bit mono",
-        ["notch/float"] = "E6D34066062449A532A13897 float stereo",
-        ["notch/float-mono"] = "0BAE689425C09BEDD1E15FEE float mono",
+        ["notch/float"] = "BEA5DCFD8E2769FF196B2DC7 float stereo",
+        ["notch/float-mono"] = "B809A5137CA09BDD40F22C81 float mono",
         ["resonance-curve-fixed-cutoff/16-bit"] = "9FACD43E39C958DD1C4EEDC2 16-bit stereo",
         ["resonance-curve-fixed-cutoff/16-bit-mono"] = "DED5226F4860F34E0E7FAB66 16-bit mono",
-        ["resonance-curve-fixed-cutoff/float"] = "181504D0B71613D83A805202 float stereo",
-        ["resonance-curve-fixed-cutoff/float-mono"] = "4C9E11D89C79E59F519938BE float mono",
+        ["resonance-curve-fixed-cutoff/float"] = "02148331F0D9E9898DE99485 float stereo",
+        ["resonance-curve-fixed-cutoff/float-mono"] = "87654EF533214DCBD7ECF1C9 float mono",
         ["resonance-curve/16-bit"] = "77B13947D2D4C06CC3E22551 16-bit stereo",
         ["resonance-curve/16-bit-mono"] = "CBC1A789ED7690BFCC66CBB6 16-bit mono",
-        ["resonance-curve/float"] = "983D83D277204FC8CC2814A9 float stereo",
-        ["resonance-curve/float-mono"] = "68DD0A59B618A1AF64F9830C float mono",
+        ["resonance-curve/float"] = "FCA029E616A70BDCB0D10C0C float stereo",
+        ["resonance-curve/float-mono"] = "C3D5AC5AA6D0FA0F0639E66B float mono",
         ["two-clean-fixed/16-bit"] = "94D6EB84496B39795C2F8865 16-bit stereo",
         ["two-clean-fixed/16-bit-mono"] = "A2694B4CB0BC33E538942651 16-bit mono",
-        ["two-clean-fixed/float"] = "5291A39688B9C75988865A99 float stereo",
-        ["two-clean-fixed/float-mono"] = "0689FD56A309DC28D4D1E3B2 float mono",
+        ["two-clean-fixed/float"] = "C8448A10A1DD57B0DAB7EDFB float stereo",
+        ["two-clean-fixed/float-mono"] = "6B1D89A29A97D10C33162956 float mono",
         ["two-clean/16-bit"] = "82950F2F2325FCB7A5732C9F 16-bit stereo",
         ["two-clean/16-bit-mono"] = "CDA5412AD35F0F9D7AA8DB6E 16-bit mono",
-        ["two-clean/float"] = "DC04DEE3A67CE74A0FA70FA9 float stereo",
-        ["two-clean/float-mono"] = "5E8DB92F6333077903803412 float mono",
+        ["two-clean/float"] = "4D17599A47A771F16F107A00 float stereo",
+        ["two-clean/float-mono"] = "44F4DD65708014F6B4F7E567 float mono",
     };
 
     public static TheoryData<string> Names()
@@ -131,6 +132,19 @@ public sealed class FilterCoefficientPinTests
         return StereoWav.Encode(new StereoBuffer(l, r), Rate);
     }
 
+    // A filter that has rung out stops at 0 and no longer at the smallest number on either side of it, so in silence a zero can have another sign. That is the same
+    // sample; every other bit still counts. The samples stand at the end of the take, four bytes each.
+    private static byte[] WithoutSignOfZero(byte[] take)
+    {
+        byte[] copy = [.. take];
+        for (int at = copy.Length - 4; at >= 44; at -= 4)
+        {
+            if (copy[at + 3] == 0x80 && copy[at] == 0 && copy[at + 1] == 0 && copy[at + 2] == 0) copy[at + 3] = 0;
+        }
+
+        return copy;
+    }
+
     private static async Task<string> HashAsync(string body, bool floats, bool stereo)
     {
         string song = "composition \"x\" { ample " + (floats ? "4" : "1") + "  tempo 120  master-seed 7 }\n\nfilter b {\n" + body + "}\n\nmaster out {\n  from b.audio -> audio\n}\n";
@@ -150,7 +164,7 @@ public sealed class FilterCoefficientPinTests
             foreach (RenderOutput output in outputs)
             {
                 hash.AppendData(System.Text.Encoding.UTF8.GetBytes(output.Role + ":" + output.Data.Length + ":"));
-                hash.AppendData(output.Data);
+                hash.AppendData(FloatTake.Is(output.Data) ? WithoutSignOfZero(output.Data) : output.Data);
             }
 
             string kind = FloatTake.Is(outputs[0].Data) ? " float" : " 16-bit";

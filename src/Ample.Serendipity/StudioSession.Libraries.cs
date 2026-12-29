@@ -207,7 +207,7 @@ public sealed partial class StudioSession
     /// <summary>The settings of a plugin in this project, defaults filled in.</summary>
     /// <param name="plugin">The plugin.</param>
     public (IReadOnlyList<string> Errors, string Filled) PluginSettings(DiscoveredPlugin plugin) =>
-        SettingsValidator.Validate(plugin.Manifest.SettingsSchemaJson, ReadPluginSettings()[plugin.Manifest.Id]?.ToJsonString() ?? "{}");
+        SettingsValidator.Validate(plugin.Manifest.SettingsSchemaJson, ReadPluginSettings()?[plugin.Manifest.Id]?.ToJsonString() ?? "{}");
 
     /// <summary>Checks and stores the settings of a plugin in the project.</summary>
     /// <param name="plugin">The plugin.</param>
@@ -217,23 +217,24 @@ public sealed partial class StudioSession
         string json = SettingsValidator.FromStrings(plugin.Manifest.SettingsSchemaJson, values);
         (IReadOnlyList<string> errors, string filled) = SettingsValidator.Validate(plugin.Manifest.SettingsSchemaJson, json);
         if (errors.Count > 0) throw new AmpleException("AMP5279", "The settings are not valid: " + string.Join("; ", errors));
-        JsonObject all = ReadPluginSettings();
+        JsonObject all = ReadPluginSettings() ?? throw new AmpleException("AMP5279", $"{PluginSettingsRelative} cannot be read, so it is not written over.");
         all[plugin.Manifest.Id] = JsonNode.Parse(filled);
         string full = ProjectPath.Resolve(Fs, ProjectRoot, PluginSettingsRelative);
         await WriteThroughJournalAsync(ProjectRoot, full, all.ToJsonString(new JsonSerializerOptions { WriteIndented = true }) + "\n", cancellationToken)
             .ConfigureAwait(false);
     }
 
-    private JsonObject ReadPluginSettings()
+    // null: the file is there and cannot be read
+    private JsonObject? ReadPluginSettings()
     {
         string file = ProjectPath.Resolve(Fs, ProjectRoot, PluginSettingsRelative);
         try
         {
-            return File.Exists(file) && JsonNode.Parse(File.ReadAllText(file)) is JsonObject all ? all : [];
+            return File.Exists(file) && StrictJson.Parse(File.ReadAllText(file)) is JsonObject all ? all : [];
         }
         catch (JsonException)
         {
-            return [];   // a damaged file: no settings
+            return null;   // a damaged file: no settings
         }
     }
 

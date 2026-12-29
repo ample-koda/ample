@@ -26,6 +26,23 @@ public static class RenderLimits
         }
     }
 
+    /// <summary>
+    /// Refuses a block whose own settings give a length (chop, silence) over <see cref="MaxRenderSamples"/>, before its sound is made (security finding 207). The song around it
+    /// can be one bar long, so <see cref="Check"/> says nothing about it.
+    /// </summary>
+    /// <param name="samples">The length as it was worked out, in a long.</param>
+    /// <param name="block">The type of the block.</param>
+    /// <param name="advice">What makes it shorter.</param>
+    /// <returns>The length.</returns>
+    /// <exception cref="AmpleException">AMP5531.</exception>
+    public static int CheckLength(long samples, string block, string advice)
+    {
+        if (samples is >= 0 and <= MaxRenderSamples) return (int)samples;
+        throw new AmpleException(
+            "AMP5531",
+            FormattableString.Invariant($"The {block} is too long to render: {samples} samples are more than {MaxRenderSamples} samples (about 100 minutes). {advice}"));
+    }
+
     /// <summary>The most bytes the sounds of one block may take together: 2 GiB.</summary>
     public const long MaxOutputBytes = 1L << 31;
 

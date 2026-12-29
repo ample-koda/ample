@@ -1,4 +1,5 @@
 using System.Text.Json.Nodes;
+using Ample.Serendipity.MidiLive;
 using Ample.Serendipity.Screens;
 
 namespace Ample.Serendipity.Tests.Twins;
@@ -16,7 +17,10 @@ public sealed class DeviceScreensTwin : TwinAdapter
         ["text"] = Text,
         ["width"] = a => PixelFont.Width(PixelFont.Shape(a.Word("text")), Size(a)),
         ["curve"] = Curve,
+        ["marquee"] = Moves,
         ["screen"] = Screen,
+        ["splash"] = Splash,
+        ["moves"] = StandsStill,
     };
 
     /// <summary>The model a case writes down: its fields by their name in the web, and a curve as the values of a block and the one that moves.</summary>
@@ -42,6 +46,13 @@ public sealed class DeviceScreensTwin : TwinAdapter
             Marked = a.Whole("marked", -1),
             Lit = a.Whole("lit"),
             Cells = a.Words("cells"),
+            TitleSince = a.Whole("titleSince"),
+            NameSince = a.Whole("nameSince"),
+            ValueSince = a.Whole("valueSince"),
+            Scrolls = a.Flag("scrolls"),
+            Place = a.Word("place"),
+            Look = a["look"] is { } look ? Enum.Parse<SplashLook>(look.GetValue<string>(), true) : SplashLook.Logo,
+            Stage = a["stage"] is { } stage ? Enum.Parse<LiveStage>(stage.GetValue<string>(), true) : LiveStage.None,
         };
         foreach (double bar in a.Items("bars", TwinVectors.Number)) model.Bars[model.BarCount++] = bar;
         if (a["curve"] is { } curve) model.Curve.Find(Values(curve), curve.Word("moving"));
@@ -51,6 +62,14 @@ public sealed class DeviceScreensTwin : TwinAdapter
     private static List<ScreenValue> Values(JsonNode a) => a.Items("all", v => new ScreenValue(v[0]!.GetValue<string>(), TwinVectors.Number(v[1]!), v[2]!.GetValue<string>()));
 
     private static PixelSize Size(JsonNode a) => Enum.Parse<PixelSize>(a.Word("size"), true);
+
+    private static JsonArray Moves(JsonObject a)
+    {
+        int over = a.Whole("over");
+        List<string> made = a.Items("at", ms => Marquee.At(over, ms!.GetValue<long>()) is var (offset, next) ? FormattableString.Invariant($"{offset} {next}") : string.Empty);
+        made.Add(FormattableString.Invariant($"{Marquee.FirstPassMs(over)}"));
+        return TwinVectors.List(made, one => JsonValue.Create(one));
+    }
 
     private static JsonArray Rows(PixelCanvas canvas) => TwinVectors.List(canvas.Rows(), row => JsonValue.Create(row));
 
@@ -93,6 +112,26 @@ public sealed class DeviceScreensTwin : TwinAdapter
             ["mark"] = TwinVectors.Of(curve.Mark),
             ["heights"] = TwinVectors.List(a.Items("at", TwinVectors.Number), place => TwinVectors.Of(curve.At(place))),
         };
+    }
+
+    // when a splash stops moving; the logo as the painter itself has it
+    private static JsonArray StandsStill(JsonObject a) =>
+        [ScreenPainter.SplashMoves, .. SplashLooks.Choices.Skip(1).Concat(SplashLooks.Eggs).Select(look => JsonValue.Create(ScreenPainter.MovesOf(look)))];
+
+    // a splash: the hash of its picture every so many milliseconds
+    private static JsonArray Splash(JsonObject a)
+    {
+        PixelCanvas canvas = new(a.Whole("width"), a.Whole("height"));
+        ScreenPainter painter = new();
+        ScreenModel model = ModelOf(a["model"]!);
+        JsonArray made = [];
+        for (int age = 0; age <= a.Whole("last"); age += a.Whole("every"))
+        {
+            painter.Draw(canvas, model, age);
+            made.Add(JsonValue.Create(canvas.Hash()));
+        }
+
+        return made;
     }
 
     private static JsonObject Screen(JsonObject a)

@@ -258,6 +258,8 @@ public static partial class TrackerLanguage
         return string.Join("  \n", list);
     }
 
+    private static readonly TimeSpan MostHelpTime = TimeSpan.FromSeconds(1);
+
     // where an order lies in the block when it plays from the beginning: the pattern, and the time and the bar of the song
     private static string? OrderHelp(AmpleDocument doc, Statement s, TrackerScore music)
     {
@@ -265,8 +267,19 @@ public static partial class TrackerLanguage
         string what = $"Order {order}, row {row}: {PatternName(music, pattern)}.";
         if (doc.Project is not { } song || music.Play?.Invoke() is not { } play) return what;
         TrackerPlayOptions options = play.Options with { StartOrder = 0, StartRow = 0, EndOrder = -1, EndRow = 0, Repeats = 0, Tail = TrackerTail.Cut };
-        TrackerPlan plan = TrackerPlayer.Prepare(music.Module, options, TrackerLimits.Default, CancellationToken.None);
-        foreach (TrackerRowTime time in TrackerTimeline.Rows(plan, CancellationToken.None))
+        IReadOnlyList<TrackerRowTime> rows;
+        try
+        {
+            // a person waits for this text: a song that takes long to walk through gets the help without the time
+            using CancellationTokenSource enough = new(MostHelpTime);
+            rows = TrackerTimeline.Rows(TrackerPlayer.Prepare(music.Module, options, TrackerLimits.Default, enough.Token), enough.Token);
+        }
+        catch (OperationCanceledException)
+        {
+            return what;
+        }
+
+        foreach (TrackerRowTime time in rows)
         {
             if (time.Order != order || time.Row != row) continue;
             double seconds = (double)time.Frame / options.SampleRate, bar = SongPlaces.BarsAt(SongPlaces.From(song, SongPlaces.Origin(s.Block)), seconds);

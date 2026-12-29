@@ -12,6 +12,12 @@ public interface ISharedKeys : IDisposable
     /// <summary>Gets a value indicating whether a key sounds or rings out.</summary>
     bool Sounds { get; }
 
+    /// <summary>Gets a value indicating whether the instrument was started: a key before that is silent.</summary>
+    bool IsReady => true;
+
+    /// <summary>Gets a value indicating whether the last try to start it failed; it can be tried again.</summary>
+    bool HasFailed => false;
+
     /// <summary>A key goes down.</summary>
     /// <param name="pitch">The pitch.</param>
     /// <param name="velocity">The velocity.</param>
@@ -79,6 +85,12 @@ public sealed class LiveShared : LiveEngine, IDisposable
 
     /// <inheritdoc/>
     public override bool InSong => keys.InSong;
+
+    /// <inheritdoc/>
+    public override bool IsReady => keys.IsReady;
+
+    /// <inheritdoc/>
+    public override bool HasFailed => keys.HasFailed;
 
     /// <inheritdoc/>
     public override bool Busy => base.Busy || keys.Sounds;

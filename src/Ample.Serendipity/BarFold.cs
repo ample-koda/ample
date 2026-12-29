@@ -35,8 +35,13 @@ public sealed class BarFold : Panel
     public static readonly DependencyProperty CompactProperty =
         DependencyProperty.RegisterAttached("Compact", typeof(bool), typeof(BarFold), new FrameworkPropertyMetadata(false));
 
+    /// <summary>The most width of a zone that grows with the room; 0 for one that keeps its own. Its least is its MinWidth, and that is what counts when zones fold.</summary>
+    public static readonly DependencyProperty MostWidthProperty =
+        DependencyProperty.RegisterAttached("MostWidth", typeof(double), typeof(BarFold), new FrameworkPropertyMetadata(0.0, FrameworkPropertyMetadataOptions.AffectsParentMeasure));
+
     private readonly List<UIElement> folded = [];
     private readonly Dictionary<UIElement, Visibility> squeezed = [];
+    private readonly Dictionary<UIElement, double> grown = [];   // the width of the zones that grow with the room
     private double wideNeed, lastUsed;
 
     /// <summary>Initializes a new instance of the <see cref="BarFold"/> class.</summary>
@@ -109,6 +114,26 @@ public sealed class BarFold : Panel
     /// <param name="element">The child.</param>
     /// <param name="value">True for the » button.</param>
     public static void SetIsOverflow(DependencyObject element, bool value) => (element ?? throw new ArgumentNullException(nameof(element))).SetValue(IsOverflowProperty, value);
+
+    /// <summary>Gets the most width of a zone that grows with the room.</summary>
+    /// <param name="element">The zone.</param>
+    /// <returns>The width; 0 when it does not grow.</returns>
+    public static double GetMostWidth(DependencyObject element) => (double)(element ?? throw new ArgumentNullException(nameof(element))).GetValue(MostWidthProperty);
+
+    /// <summary>Sets the most width of a zone that grows with the room.</summary>
+    /// <param name="element">The zone.</param>
+    /// <param name="value">The width; 0 when it does not grow.</param>
+    public static void SetMostWidth(DependencyObject element, double value) => (element ?? throw new ArgumentNullException(nameof(element))).SetValue(MostWidthProperty, value);
+
+    /// <summary>How wide a zone that grows is: its least and half of the room that is left, so the row keeps air, up to its most.</summary>
+    /// <param name="least">Its least width.</param>
+    /// <param name="most">Its most width.</param>
+    /// <param name="left">The room that the row has left.</param>
+    /// <returns>The width.</returns>
+    public static double Grown(double least, double most, double left) =>
+        double.IsFinite(left) ? Math.Floor(Math.Min(Math.Max(least, most), least + (Math.Max(0, left) / 2))) : least;
+
+    private static double LeastOf(UIElement zone) => GetMostWidth(zone) > 0 && zone is FrameworkElement f ? f.MinWidth : 0;
 
     /// <summary>
     /// Which zones fold for a width: zones fold by their order (1 first, ties from the right) until the rest and the » button fit; zones of order 0 never fold.
@@ -235,7 +260,7 @@ public sealed class BarFold : Panel
         double height = 0;
         foreach (UIElement child in InternalChildren)
         {
-            child.Measure(free);
+            child.Measure(LeastOf(child) is > 0 and double least ? new Size(least, availableSize.Height) : free);
             height = Math.Max(height, child.DesiredSize.Height);
             if (GetIsOverflow(child)) more = child;
             else zones.Add(child);
@@ -256,6 +281,16 @@ public sealed class BarFold : Panel
         double used = Used(widths, fold, GapNow) + (fold.Any(i => !noMenu[i]) ? (more?.DesiredSize.Width ?? 0) + GapNow : 0);
         fits = used <= availableSize.Width + 0.5;
         lastUsed = used;
+        grown.Clear();
+        double left = availableSize.Width - used;
+        foreach (UIElement zone in zones.Where(z => LeastOf(z) > 0 && z.Visibility != Visibility.Collapsed && !folded.Contains(z)))
+        {
+            double wide = Grown(LeastOf(zone), GetMostWidth(zone), left);
+            left -= wide - LeastOf(zone);
+            zone.Measure(new Size(wide, availableSize.Height));
+            grown[zone] = wide;
+        }
+
         return new Size(double.IsInfinity(availableSize.Width) ? used : Math.Min(used, availableSize.Width), height);
     }
 
@@ -283,7 +318,7 @@ public sealed class BarFold : Panel
         {
             if (ReferenceEquals(child, more)) continue;
 
-            double w = child.Visibility == Visibility.Collapsed ? 0 : child.DesiredSize.Width;
+            double w = child.Visibility == Visibility.Collapsed ? 0 : grown.TryGetValue(child, out double wide) ? wide : child.DesiredSize.Width;
             if (folded.Contains(child) || w <= 0)
             {
                 child.Arrange(new Rect(-100_000, 0, w, finalSize.Height));   // outside the row: clipped, never drawn
