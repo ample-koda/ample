@@ -412,6 +412,68 @@ test('W-UI-55 a change that comes while the one before is being saved is saved t
   await becomesRow(file, 3, '4 E-4 01');
 });
 
+test('W-UI-55 a save goes on after a conflict whose other text could not be read', async ({ page }) => {
+  const file = await startWith(page);
+  await record(page);
+  let refused = 0, lost = 0;
+  await page.route('**/api/file**', async (route) => {
+    if (route.request().method() === 'PUT' && refused === 0) { refused++; return route.fulfill({ status: 409, json: { title: 'It changed.' } }); }
+    if (route.request().method() === 'GET' && refused === 1 && lost === 0) { lost++; return route.abort(); }
+    return route.fallback();
+  });
+  await at(page, 1, 4);
+  await keys(page, 'z');
+  await expect.poll(() => lost).toBe(1);
+  await at(page, 2, 4);
+  await keys(page, 'x');
+  await becomesRow(file, 2, '4 D-4 01');
+  await becomesRow(file, 1, '4 C-4 01');
+});
+
+test('W-UI-55 the editor does not close over a change that could not be saved', async ({ page }) => {
+  const file = await startWith(page);
+  await record(page);
+  await page.route('**/api/file', (route) => (route.request().method() === 'PUT' ? route.abort() : route.fallback()));
+  await at(page, 1, 4);
+  await keys(page, 'z');
+  await page.locator('#tk-close').click();
+  const ask = page.getByRole('dialog', { name: 'The tracker text is not saved' });
+  await expect(ask).toBeVisible();
+  await ask.getByRole('button', { name: 'Stay here' }).click();
+  await expect(grid(page)).toBeVisible();
+  expect(await inView<boolean>(page, 'v => /C-4/.test(v.controller.document.host)')).toBe(true);
+  await page.unroute('**/api/file');
+  await page.locator('#tk-close').click();
+  await expect(editor(page)).toHaveCount(0);
+  expect(rowsOf(await fileText(file))[1]).toBe('4 C-4 01');
+});
+
+test('W-UI-55 an old answer about a changed file does not put the old text back', async ({ page }) => {
+  const file = await startWith(page);
+  await record(page);
+  let asked = () => {}, go = () => {}, answered = () => {};
+  const isAsked = new Promise<void>((done) => { asked = done; }), wait = new Promise<void>((done) => { go = done; }), isAnswered = new Promise<void>((done) => { answered = done; });
+  await page.route('**/api/file?**', async (route) => {
+    const old = await route.fetch();   // the text from before the edit
+    asked();
+    await wait;
+    await route.fulfill({ response: old });
+    answered();
+  }, { times: 1 });
+  await page.evaluate(() => document.dispatchEvent(new CustomEvent('ample:files-changed')));
+  await isAsked;
+  await at(page, 1, 4);
+  await keys(page, 'z');
+  await becomesRow(file, 1, '4 C-4 01');
+  go();
+  await isAnswered;
+  await at(page, 2, 4);
+  await keys(page, 'x');
+  await becomesRow(file, 2, '4 D-4 01');
+  await becomesRow(file, 1, '4 C-4 01');
+  await expect(page.getByRole('dialog', { name: 'The file was changed somewhere else' })).toHaveCount(0);
+});
+
 test('W-UI-08b the values of a block that are refused give their reason and the old value comes back', async ({ page }) => {
   const file = await startWith(page), side = await panel(page, 'Song'), before = await fileText(file);
   await put(page, side, 'Tempo', '5000');

@@ -282,11 +282,12 @@ public sealed class InputRouter
     public void PortGone(string port)
     {
         if (!sources.TryGetValue(port, out Source? source)) return;
-        Release(source, 0, Notes, 0);
+        long ticks = System.Diagnostics.Stopwatch.GetTimestamp();
+        Release(source, 0, Notes, ticks);
         Table now = Volatile.Read(ref table);
         for (int channel = 1; channel <= 16; channel++)
         {
-            Volatile.Write(ref source.Pedal[channel - 1], false);
+            LetPedalGo(source, channel, ticks);
             Route route = now.RouteOf(source, channel);
             if (Interlocked.Exchange(ref source.Bend[channel - 1], 0) != 0)
             {
@@ -307,15 +308,16 @@ public sealed class InputRouter
 
     private void AllOff(bool cut)
     {
+        long ticks = System.Diagnostics.Stopwatch.GetTimestamp();
         foreach (Source source in Volatile.Read(ref all))
         {
             for (int channel = 0; channel < 16; channel++)
             {
-                Volatile.Write(ref source.Pedal[channel], false);
+                LetPedalGo(source, channel + 1, ticks);
                 source.Bend[channel] = source.Modulation[channel] = source.Pressure[channel] = 0;
             }
 
-            Release(source, 0, Notes, 0);
+            Release(source, 0, Notes, ticks);
         }
 
         Table now = Volatile.Read(ref table);
@@ -385,7 +387,7 @@ public sealed class InputRouter
                 foreach (Route older in new Older(source, channel, route)) older.Instrument!.Pressure(channel, -1, message.Value);
                 break;
             case LiveMidiKind.Control when message.Number is MidiDecoder.AllNotesOff or MidiDecoder.AllSoundOff:
-                Volatile.Write(ref source.Pedal[at], false);
+                LetPedalGo(source, channel, message.Ticks);
                 Release(source, at * 128, 128, message.Ticks);
                 return true;
             case LiveMidiKind.Control when message.Number == MidiDecoder.Sustain:
@@ -490,8 +492,16 @@ public sealed class InputRouter
 
     private void Release(Source source, int first, int count, long ticks)
     {
-        long at = ticks != 0 ? ticks : System.Diagnostics.Stopwatch.GetTimestamp();
-        for (int slot = first; slot < first + count; slot++) End(source, slot, at);
+        for (int slot = first; slot < first + count; slot++) End(source, slot, ticks);
+    }
+
+    // the pedal goes up without a word of the device (it is gone, or all notes end): the take hears it, or the notes it held would last to the end of the take
+    private void LetPedalGo(Source source, int channel, long ticks)
+    {
+        if (!Volatile.Read(ref source.Pedal[channel - 1])) return;
+        Volatile.Write(ref source.Pedal[channel - 1], false);
+        Route route = Volatile.Read(ref table).RouteOf(source, channel);
+        take?.Hear(new RoutedMidi(new LiveMidiMessage(source.Port, LiveMidiKind.Control, channel, MidiDecoder.Sustain, 0, ticks), route.Target, route.Block));
     }
 
     // the end of a note, on the instrument it started on; whoever takes it out of its place ends it, so it ends once

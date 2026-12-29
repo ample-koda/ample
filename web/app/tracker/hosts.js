@@ -76,21 +76,20 @@ const shared = (reading) => ({
 /** The module inside a tracker file, for a block or alone: its text here, saved a moment after the last change. */
 export async function fileHost(path, say, node = null) {
   const reading = new TrackerReading(projectBytes), listeners = new Set(), before = [], after = [];
-  let { text, version } = await api.get(`/api/file?path=${encodeURIComponent(path)}`), timer = 0, saving = Promise.resolve(true), saved = text, asking = false;
+  let { text, version } = await api.get(`/api/file?path=${encodeURIComponent(path)}`), timer = 0, saving = Promise.resolve(true), saved = text, conflict = null, closed = false;
   const tell = () => listeners.forEach((f) => f());
-  const settle = async (theirs) => {
-    if (asking) return false;
-    asking = true;
-    try {
-      const choice = await ask('The file was changed somewhere else', `${path} was written by another program or window while you were changing it here.`, [
-        { label: 'Take theirs', value: 'theirs' }, { label: 'Keep mine', value: 'mine', primary: true },
-      ]);
-      ({ version } = theirs);
-      saved = theirs.text;
-      if (choice === 'theirs') { before.push(text); after.length = 0; ({ text } = theirs); tell(); return true; }
-      return choice === 'mine' ? save() : false;
-    } finally { asking = false; }
+  const whichStays = async (theirs) => {
+    const choice = await ask('The file was changed somewhere else', `${path} was written by another program or window while you were changing it here.`, [
+      { label: 'Take theirs', value: 'theirs' }, { label: 'Keep mine', value: 'mine', primary: true },
+    ]);
+    if (choice !== 'theirs' && choice !== 'mine') return false;   // no answer: the next save asks again
+    ({ version } = theirs);
+    saved = theirs.text;
+    if (choice === 'theirs') { before.push(text); after.length = 0; ({ text } = theirs); tell(); }
+    return choice === 'mine';
   };
+  // one question at a time; who comes while it is open waits for the same answer
+  const settle = (theirs) => { conflict ??= whichStays(theirs).finally(() => { conflict = null; }).then((mine) => mine && save()); return conflict; };
   const save = () => {
     clearTimeout(timer);
     timer = 0;
@@ -104,8 +103,12 @@ export async function fileHost(path, say, node = null) {
         }
         return true;
       } catch (error) {
-        if (error instanceof ApiError && error.status === 409) { settle(await api.get(`/api/file?path=${encodeURIComponent(path)}`)).catch((e) => say(e.message)); return false; }
-        say(`${path} is not saved yet: ${error.message}. It is tried again at the next change.`);
+        let why = error;
+        if (error instanceof ApiError && error.status === 409) {
+          // nothing may leave this catch: a queue that ends in an error never saves again
+          try { settle(await api.get(`/api/file?path=${encodeURIComponent(path)}`)).catch((e) => say(e.message)); return false; } catch (lost) { why = lost; }
+        }
+        say(`${path} is not saved yet: ${why.message}. It is tried again at the next change.`);
         return false;
       }
     });
@@ -113,11 +116,18 @@ export async function fileHost(path, say, node = null) {
   };
   const put = (next) => { text = next; clearTimeout(timer); timer = setTimeout(save, SAVE_AFTER); tell(); };
   const changed = async () => {   // another program wrote it: with nothing open here, that is simply the new text
-    if (asking) return;
-    const now = await api.get(`/api/file?path=${encodeURIComponent(path)}`).catch(() => null);
-    if (!now || now.version === version || now.text === text) { if (now) ({ version } = now); return; }
-    reading.forget();
-    if (text === saved) { ({ text, version } = now); saved = text; tell(); } else await settle(now);
+    for (;;) {
+      const queue = saving;
+      await queue;
+      if (conflict || closed) return;
+      const had = version, now = await api.get(`/api/file?path=${encodeURIComponent(path)}`).catch(() => null);
+      if (conflict || closed || !now) return;
+      if (saving !== queue || version !== had) continue;   // a save went on meanwhile: this answer can be from before it
+      if (now.version === version || now.text === text) { ({ version } = now); return; }
+      reading.forget();
+      if (text === saved) { ({ text, version } = now); saved = text; tell(); } else await settle(now);
+      return;
+    }
   };
   document.addEventListener('ample:files-changed', changed);
   return {
@@ -129,7 +139,12 @@ export async function fileHost(path, say, node = null) {
     redo: () => { if (after.length > 0) { before.push(text); put(after.pop()); } else say('There is nothing to redo.'); },
     onChange: (f) => { listeners.add(f); return () => listeners.delete(f); },
     state: (loaded, rate) => (node ? trackerState(node(), node().params, { rate, bars: 0 }).then((s) => ({ ...s, loaded })) : Promise.resolve({ block: null, loaded, clock: trackerClock(rate) })),
-    save, close: async () => { document.removeEventListener('ample:files-changed', changed); await save(); reading.close(); },
+    save,
+    /** Writes what is left and waits for the answer to a conflict; false when there still is a change that is not in the file. */
+    leave: async () => { await save(); while (conflict) await conflict; return text === saved; },
+    /** The person lets go of what could not be written. */
+    letGo: () => { saved = text; },
+    close: async () => { document.removeEventListener('ample:files-changed', changed); await save(); closed = true; reading.close(); },
   };
 }
 

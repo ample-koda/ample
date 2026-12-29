@@ -106,7 +106,7 @@ export async function openTracker(what, place = null, bytes = null) {
     if (place) open.view.goTo(place); else open.view.focus();
     return open.view;
   }
-  await closeTracker(false);
+  if (!(await closeTracker(false)) || mine !== asked) return null;
   let view = null;
   try {
     const [{ TrackerView }, host, around, mark] = await Promise.all([import('./tracker/view.js'), hostOf(what, bytes), page(), markNow(what)]);
@@ -133,20 +133,38 @@ async function markNow(what) {
   return markOf(what, sourceOfBlock);
 }
 
-/** Closes the editor; what is not written yet is written first. */
+// whether the editor can close: what it holds is written, or the person lets it go. Until then it stays on the screen
+async function canClose({ view }) {
+  for (;;) {
+    await view.controller.idle;
+    if (await (view.host.leave?.() ?? true)) return true;
+    const choice = await ask('The tracker text is not saved', `${view.host.path} could not be written. The changes since the last save are lost when the editor closes.`, [
+      { label: 'Close without saving', value: 'close' }, { label: 'Try again', value: 'again' }, { label: 'Stay here', value: 'stay', primary: true }]);
+    if (choice === 'close') { view.host.letGo(); return true; }
+    if (choice !== 'again') return false;
+  }
+}
+
+/** Closes the editor; what is not written yet is written first. False when it stays open, because that did not work. */
 export async function closeTracker(back = true) {
   const was = open;
+  if (was) {
+    was.closing ??= canClose(was).finally(() => { was.closing = null; });   // who closes it twice is asked once
+    if (!(await was.closing)) return false;
+    if (open !== was) return true;
+  }
   open = null;
   if (back && V.mode === 'trk') setView(homeView());
   if (was) await was.view.close();
+  return true;
 }
 
 /** Another song opens: a block of the old one is closed, a file of the project may stay. False when it cannot be left. */
 export async function closeTrackerForSongSwitch() {
   if (!open) return true;
+  if (!isTrackerPath(open.what)) return closeTracker();
   if (!(await open.view.host.save?.() ?? true) && !(await ask('Switch song', 'The tracker text could not be saved.', [
     { label: 'Stay here', value: false, primary: true }, { label: 'Leave without saving', value: true }]))) return false;
-  if (!isTrackerPath(open.what)) await closeTracker();
   return true;
 }
 
@@ -166,14 +184,16 @@ function render() {
 
 // the block that is open can go, or play another module; that shows after the edit that did it, never while the editor writes itself
 async function follow() {
-  if (!open || isTrackerPath(open.what)) return;
-  const was = open;
-  if (S.path !== was.song) { await closeTracker(); return; }
+  if (!open || open.kept || isTrackerPath(open.what)) return;
+  const was = open, leave = async () => { if (!(await closeTracker())) was.kept = true; };   // kept for a change that is not saved: not asked again at every edit
+  if (S.path !== was.song) { await leave(); return; }
   if (graphIsWaiting()) return;
   const now = await markNow(was.what);
   if (open !== was || now === was.mark) return;
-  if (now === null) { toast(`The block ${was.what} is not in the song any more.`); await closeTracker(); return; }
-  if (V.mode === 'trk') await openTracker(was.what); else await closeTracker();
+  if (now === null) { toast(`The block ${was.what} is not in the song any more.`); await leave(); return; }
+  if (V.mode !== 'trk') { await leave(); return; }
+  await openTracker(was.what);
+  if (open === was) was.kept = true;
 }
 
 // a text with errors has no blocks for a moment

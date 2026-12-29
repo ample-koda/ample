@@ -134,6 +134,13 @@ fixed only from this release on.
 - Another tempo or meter is heard at once while a song plays live.
 - The first recording of a song begins in the bar where the song begins. In a
   song that is not at 120 BPM it could land on another bar.
+- Notes that only the pedal held end in a recording where you heard them end, also
+  when the device is unplugged or you use All notes off.
+- The tracker editor on the web does not close over a change that could not be
+  saved, and it goes on saving after a conflict.
+- A file that you removed while a proposal of the assistant was accepted does not
+  come back when that fails, and an import stops when a file of the project that
+  it uses again changes meanwhile.
 - A knob that is turned slowly is no longer let go by itself. The menu of an
   option and of a segment in the automation editor opens with the right mouse
   button, and no longer when the left one is held.

@@ -65,6 +65,40 @@ public sealed partial class TxReviewTests
         }
     }
 
+    // the song would point at a file that is not the one of the package, and the record would call it identical
+    [Theory]
+    [InlineData("data/a.txt", false)]
+    [InlineData("data/a.txt", true)]
+    [InlineData("mine/b.txt", false)]
+    [InlineData("mine/b.txt", true)]
+    public async Task A_file_of_the_project_that_is_used_again_and_changes_while_the_import_works_stops_it(string place, bool removed)
+    {
+        ProjectSession s = await ProjectAsync("one", 220);
+        Directory.CreateDirectory(Path.GetDirectoryName(At(s, place))!);
+        await File.WriteAllTextAsync(At(s, place), "a\n");
+        TxImportRequest request = Request(Write([Source("data/a.txt", "a\n"), Source("data/new.txt", "n\n")], Small, "in.amplet"), "convert");
+        Assert.Equal(place == "data/a.txt" ? "same" : "relink", PlanOf(s, request)["assets"]![0]!["action"]!.GetValue<string>());
+        TxImportJournal.Staged.Value = () =>
+        {
+            if (removed) File.Delete(At(s, place));
+            else File.WriteAllText(At(s, place), "b\n");
+        };
+        try
+        {
+            Assert.Equal("AMP5447", (await Assert.ThrowsAsync<AmpleException>(() => ApplyAsync(s, request))).DiagnosticCode);
+        }
+        finally
+        {
+            TxImportJournal.Staged.Value = null;
+        }
+
+        Assert.False(File.Exists(At(s, "data/new.txt")));
+        Assert.False(File.Exists(At(s, "in.amplet")));
+        Assert.Empty(TxImportJournal.Pending(s.Root));
+        await ApplyAsync(s, request);
+        Assert.Equal("n\n", await File.ReadAllTextAsync(At(s, "data/new.txt")));
+    }
+
     [Fact]
     public async Task The_plan_of_a_new_project_is_another_one_than_that_of_the_open_project()
     {
