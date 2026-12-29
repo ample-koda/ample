@@ -61,12 +61,7 @@ public sealed class SourceControlUiTests
         UiAssert.True(x > undo.Left + 3 && x < undo.Right - 3, $"Undo {undo} stands above the cross at {x}");
         Point at = new(x, Middle(undo).Y);
         studio.MoveTo(at);
-        for (int i = 0; i < clicks; i++)
-        {
-            FlaUI.Core.Input.Mouse.Down(FlaUI.Core.Input.MouseButton.Left);
-            FlaUI.Core.Input.Mouse.Up(FlaUI.Core.Input.MouseButton.Left);
-            Thread.Sleep(90);   // test-pattern-ok: the pace of a hand; the bar has to be gone before the next click, and nothing in the window waits for that
-        }
+        studio.Clicks(at, clicks, 90);   // the pace of a hand; the bar has to be gone before the next click
 
         UiAssert.True(Retry.WhileFalse(() => Undos(studio).Length == before, Wait, Poll).Result, "the bar went");
         UiAssert.True(Retry.WhileFalse(() => studio.WaitFor("Drop " + Branch).IsEnabled, Wait, Poll).Result, "the branch is back");

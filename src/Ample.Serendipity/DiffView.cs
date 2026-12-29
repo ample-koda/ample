@@ -128,7 +128,8 @@ public sealed class DiffView : DockPanel
         (previous.IsEnabled, next.IsEnabled) = (false, false);
         try
         {
-            Fill(await Task.Run(() => DiffTable.Of(left.Text, right.Text)));
+            (string before, string after) = (left.Text, right.Text);
+            Fill(await Task.Run(() => DiffTable.Of(before, after)));
         }
         catch (Exception ex) when (ex is OutOfMemoryException or InvalidOperationException)
         {
