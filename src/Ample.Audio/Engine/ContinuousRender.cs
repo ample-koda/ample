@@ -40,6 +40,12 @@ public interface IContinuousRun : IDisposable
     /// <returns>Interleaved stereo, <see cref="LatencyFrames"/> behind the input.</returns>
     /// <exception cref="Ample.Core.Abstractions.AmpleException">The program stopped.</exception>
     float[] Play(float[]? input, float[]? key);
+
+    /// <summary>Gets the running program ready for a block with other settings, or with the ones it began with.</summary>
+    /// <param name="request">The block, without its notes.</param>
+    /// <param name="same">Whether the key of the block is the one the run was given back with.</param>
+    /// <returns>False when the program must be started again for them.</returns>
+    bool Retune(RenderRequest request, bool same) => same;
 }
 
 /// <summary>
@@ -72,18 +78,21 @@ public sealed class ContinuousRuns : IDisposable
         ArgumentNullException.ThrowIfNull(renderer);
         ArgumentNullException.ThrowIfNull(request);
         string block = request.Block.Name, key = renderer.RunKey(request);
-        IContinuousRun? other = null;
+        (string Key, IContinuousRun Run) there;
+        bool found;
         lock (gate)
         {
             ObjectDisposedException.ThrowIf(closed, this);
-            if (idle.Remove(block, out (string Key, IContinuousRun Run) there))
-            {
-                if (there.Key == key) return there.Run;
-                other = there.Run;   // the settings of the block changed
-            }
+            found = idle.Remove(block, out there);
         }
 
-        other?.Dispose();
+        if (found)
+        {
+            // outside the lock: the program may be asked something
+            if (there.Run.Retune(request, there.Key == key)) return there.Run;
+            there.Run.Dispose();   // the settings of the block changed
+        }
+
         return await renderer.StartRunAsync(request, cancellationToken).ConfigureAwait(false);
     }
 

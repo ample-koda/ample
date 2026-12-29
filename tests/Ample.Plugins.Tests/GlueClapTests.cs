@@ -216,6 +216,20 @@ public sealed class GlueClapTests
         Assert.Empty(Assert.Single(FakeClapPlugin.Blocks));
     }
 
+    // Pins: the host hears whether the window is there. A plugin that is in the frame and says no to show (Odin 2) has its window; one that does neither has none
+    [WindowsTheory("the frame is a window of Windows")]
+    [InlineData(true, false, "gui.opened")]
+    [InlineData(false, true, "gui.opened")]
+    [InlineData(false, false, "gui.closed")]
+    public void The_host_hears_whether_the_window_of_a_plugin_is_there(bool takes, bool shows, string hears)
+    {
+        using GlueOnPipes glue = Started();
+        FakeClapPlugin.Embeds = (true, takes, shows);
+        glue.OpenWindow();
+        glue.Wait(hears);
+        if (hears == "gui.opened") Assert.Equal(320, (int)glue.Wait("gui.size")["width"]!);
+    }
+
     private static ClapBackend Opened()
     {
         ClapBackend glue = ClapBackend.OpenEntry(FakeClapPlugin.Fresh());

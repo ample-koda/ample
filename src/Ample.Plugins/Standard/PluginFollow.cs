@@ -82,7 +82,11 @@ public static class PluginFollow
     /// <param name="block">The block.</param>
     /// <param name="key">The key the plugin knows the parameter by.</param>
     /// <param name="value">The value.</param>
-    internal static void Turned(string projectRoot, string block, string key, double value) => Find(projectRoot, block)?.Turned(key, value);
+    internal static void Turned(string projectRoot, string block, string key, double value)
+    {
+        Find(projectRoot, block)?.Turned(key, value);
+        PluginTurns.Turned(projectRoot, block, key, value);
+    }
 
     /// <summary>The state of the plugin of the song changed: it is read once it is quiet, and the copy loads it.</summary>
     /// <param name="projectRoot">The project.</param>
@@ -134,8 +138,11 @@ public static class PluginFollow
 
     private static PluginFeed? Find(string projectRoot, string block) => Feeds.IsEmpty ? null : Feeds.GetValueOrDefault(At(projectRoot, block));
 
-    // as PluginLiveSessions: two spellings of a folder are one project
-    private static (string Root, string Block) At(string projectRoot, string block) =>
+    /// <summary>What a block is known by. As in <see cref="PluginLiveSessions"/>, two spellings of a folder are one project.</summary>
+    /// <param name="projectRoot">The project.</param>
+    /// <param name="block">The block.</param>
+    /// <returns>The key.</returns>
+    internal static (string Root, string Block) At(string projectRoot, string block) =>
         (Path.TrimEndingDirectorySeparator(Path.GetFullPath(projectRoot)).ToUpperInvariant(), block);
 
     private static void End((string, string) at, PluginFeed feed)

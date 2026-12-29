@@ -77,21 +77,22 @@ public sealed class LookOnlyPlayTests
             Assert.EndsWith("Playing song.amplet as it was at slow.", rig.Window.Status.Text);
             Assert.Equal(16, rig.Window.Position.Maximum, 0.5);   // 8 bars of 2 seconds
             DialogParts.Picture(rig.Window, "look-only-play");
+            System.Diagnostics.Stopwatch since = System.Diagnostics.Stopwatch.StartNew();   // the sound plays on while the other version is made
             rig.Window.SeekTo(4);   // bar 3
 
             Do(rig.Window.HearAsync(LookSide.Now));
             Assert.Equal((LookSide.Now, false, true), (rig.Window.LookHears, rig.Window.LookHearThen.IsChecked, rig.Window.LookHearNow.IsChecked));
             Assert.Equal(32, rig.Window.Position.Maximum, 0.5);   // what is not saved counts
-            Assert.InRange(rig.Window.HeardSeconds, 8, 9.5);   // bar 3 of the slower song
+            Assert.InRange(rig.Window.HeardSeconds, 8, 8.5 + (2 * since.Elapsed.TotalSeconds));   // bar 3 of the slower song, and what was played since
             Do(rig.Window.HearAsync(LookSide.Then));
-            Assert.InRange(rig.Window.HeardSeconds, 4, 5.5);
+            Assert.InRange(rig.Window.HeardSeconds, 4, 4.5 + since.Elapsed.TotalSeconds);
             Assert.StartsWith("Playing song.amplet", rig.Window.Status.Text);   // not built again
 
             rig.Window.Run("play-pause");
             Do(rig.Window.HearAsync(LookSide.Now));   // paused: Play starts there
             Assert.Equal(LookSide.Now, rig.Window.LookHears);
             Do(rig.Window.PlayLookAsync(rig.Window.LookHears));
-            Assert.InRange(rig.Window.HeardSeconds, 8, 11);
+            Assert.InRange(rig.Window.HeardSeconds, 8, 8.5 + (2 * since.Elapsed.TotalSeconds));
 
             Assert.Equal(saved, File.ReadAllText(rig.File("song.amplet")));
             rig.Window.Run("exit-preview");
@@ -99,6 +100,81 @@ public sealed class LookOnlyPlayTests
             Assert.Equal(unsaved, now.Text);
             Assert.True(now.Dirty);
             Assert.True(older.IsReadOnly);
+        }
+        finally
+        {
+            StudioAudioOutput.Shared.SilentDevice = false;
+        }
+    });
+
+    [AudioDeviceFact]
+    public void A_click_on_the_other_version_during_the_build_counts() => Check(rig =>
+    {
+        StudioAudioOutput.Shared.SilentDevice = true;
+        try
+        {
+            File.WriteAllText(rig.File("song.amplet"), Song(120, "triangle"));
+            Do(rig.Session.CheckpointAsync("slow"));
+            File.WriteAllText(rig.File("song.amplet"), Song(60, "square"));
+            rig.Song.RestoreText(Song(60, "square"), "typed");
+            Do(rig.Window.EnterLookOnlyAsync("line:garage"));
+
+            Task play = rig.Window.PlayLookAsync(LookSide.Then);   // builds: it has not answered yet
+            Assert.False(play.IsCompleted);
+            Do(rig.Window.HearAsync(LookSide.Now));
+            Do(play);
+            Assert.Equal((LookSide.Now, false, true), (rig.Window.LookHears, rig.Window.LookHearThen.IsChecked, rig.Window.LookHearNow.IsChecked));
+            Assert.Equal(32, rig.Window.Position.Maximum, 0.5);
+            Assert.EndsWith("Playing song.amplet as it is now.", rig.Window.Status.Text);
+
+            Task again = rig.Window.HearAsync(LookSide.Then);   // it opens Then, and the click goes back to what plays
+            Do(rig.Window.HearAsync(LookSide.Now));
+            Do(again);
+            Assert.Equal(LookSide.Now, rig.Window.LookHears);
+            Assert.Equal(32, rig.Window.Position.Maximum, 0.5);
+
+            rig.Window.Run("exit-preview");
+        }
+        finally
+        {
+            StudioAudioOutput.Shared.SilentDevice = false;
+        }
+    });
+
+    [AudioDeviceFact]
+    public void A_click_on_the_other_version_while_one_is_made_plays_the_other() => Check(rig =>
+    {
+        StudioAudioOutput.Shared.SilentDevice = true;
+        try
+        {
+            File.WriteAllText(rig.File("song.amplet"), Song(120, "triangle"));
+            Do(rig.Session.CheckpointAsync("slow"));
+            File.WriteAllText(rig.File("song.amplet"), Song(60, "square"));
+            Do(rig.Window.EnterLookOnlyAsync("line:garage"));
+
+            Task then = rig.Window.PlayLookAsync(LookSide.Then);
+            Assert.False(then.IsCompleted);   // it is being made
+            Task now = rig.Window.HearAsync(LookSide.Now);
+            Assert.Equal((false, true), (rig.Window.LookHearThen.IsChecked, rig.Window.LookHearNow.IsChecked));
+            Do(then);
+            Assert.Equal((false, true), (rig.Window.LookHearThen.IsChecked, rig.Window.LookHearNow.IsChecked));
+            Do(now);
+            Assert.Equal(LookSide.Now, rig.Window.LookHears);
+            Assert.EndsWith("Playing song.amplet as it is now.", rig.Window.Status.Text);
+            Assert.Equal(32, rig.Window.Position.Maximum, 0.5);   // 8 bars of 4 seconds
+
+            rig.Window.Run("stop");
+
+            // the choice of a build that is stopped stays for the next Play
+            rig.Window.Run("exit-preview");
+            Do(rig.Window.EnterLookOnlyAsync("line:garage"));
+            then = rig.Window.PlayLookAsync(LookSide.Then);
+            now = rig.Window.HearAsync(LookSide.Now);
+            rig.Window.Run("stop");
+            Do(then);
+            Do(now);
+            Assert.Equal((LookSide.Now, true), (rig.Window.LookHears, rig.Window.LookHearNow.IsChecked));
+            Assert.Equal(0, rig.Window.HeardSeconds);
         }
         finally
         {

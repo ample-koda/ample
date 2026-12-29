@@ -28,9 +28,11 @@ internal sealed class PluginEditorHandle : IDisposable
     private readonly Func<CancellationToken, Task<PluginAnswer>> read;
     private readonly Func<PluginTaken, CancellationToken, Task> take;
     private readonly Action end;
+    private readonly PluginWindowAnswer window;
 
-    private PluginEditorHandle(Func<CancellationToken, Task<PluginAnswer>> read, Func<PluginTaken, CancellationToken, Task> take, Action end)
+    private PluginEditorHandle(Func<CancellationToken, Task<PluginAnswer>> read, Func<PluginTaken, CancellationToken, Task> take, Action end, PluginWindowAnswer window)
     {
+        this.window = window;
         this.read = read;
         this.take = take;
         this.end = end;
@@ -48,6 +50,20 @@ internal sealed class PluginEditorHandle : IDisposable
     /// <summary>Raised when the window was closed. Not on the UI thread.</summary>
     public event Action? Closed;
 
+    /// <summary>Gets a value indicating whether the window has closed: who listens a moment later asks here.</summary>
+    public bool HasClosed { get; private set; }
+
+    /// <summary>Waits until the plugin says whether its window is there.</summary>
+    /// <param name="patience">The longest wait.</param>
+    /// <returns>What it did.</returns>
+    public Task<PluginWindowOutcome> OpenedAsync(TimeSpan patience) => window.WaitAsync(patience);
+
+    private void Close()
+    {
+        HasClosed = true;
+        Closed?.Invoke();
+    }
+
     /// <summary>Gets the last size the window reported, or null.</summary>
     public (int Width, int Height)? Size { get; private set; }
 
@@ -56,7 +72,7 @@ internal sealed class PluginEditorHandle : IDisposable
     /// <returns>The handle.</returns>
     public static PluginEditorHandle OfWindow(PluginWindowSession window)
     {
-        PluginEditorHandle handle = new(window.AnswerAsync, window.TakeAsync, window.Dispose) { Size = window.Size };
+        PluginEditorHandle handle = new(window.AnswerAsync, window.TakeAsync, window.Dispose, window.Window) { Size = window.Size };
         window.Edited += (k, v, g) => handle.Edited?.Invoke(k, v, g);
         window.StateChanged += () => handle.StateChanged?.Invoke();
         window.SizeChanged += (w, h) =>
@@ -64,7 +80,7 @@ internal sealed class PluginEditorHandle : IDisposable
             handle.Size = (w, h);
             handle.SizeChanged?.Invoke(w, h);
         };
-        window.Closed += () => handle.Closed?.Invoke();
+        window.Closed += handle.Close;
         return handle;
     }
 
@@ -73,7 +89,7 @@ internal sealed class PluginEditorHandle : IDisposable
     /// <returns>The handle.</returns>
     public static PluginEditorHandle OfShared(PluginLiveSession live)
     {
-        PluginEditorHandle handle = new(live.AnswerAsync, live.TakeAsync, () => PluginAside.Start(() => live.CloseEditorAsync(CancellationToken.None), "close editor"));
+        PluginEditorHandle handle = new(live.AnswerAsync, live.TakeAsync, () => PluginAside.Start(() => live.CloseEditorAsync(CancellationToken.None), "close editor"), live.Window);
         live.Edited += (k, v, g) => handle.Edited?.Invoke(k, v, g);
         live.EditorStateChanged += () => handle.StateChanged?.Invoke();
         live.EditorSized += (w, h) =>
@@ -81,7 +97,7 @@ internal sealed class PluginEditorHandle : IDisposable
             handle.Size = (w, h);
             handle.SizeChanged?.Invoke(w, h);
         };
-        live.EditorClosed += () => handle.Closed?.Invoke();
+        live.EditorClosed += handle.Close;
         handle.Size ??= live.EditorSize;   // it can come before this handle listens
         return handle;
     }

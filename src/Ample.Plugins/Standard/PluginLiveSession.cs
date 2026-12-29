@@ -64,6 +64,7 @@ internal sealed class PluginLiveSession : IDisposable
 
     private TaskCompletionSource? closing;   // a window that was told to close and has not said that it did
     private int editorOpen;
+    private PluginWindowAnswer window = new();
     private string? failure;
     private byte[]? lastState;
     private long driverClaim;
@@ -301,6 +302,7 @@ internal sealed class PluginLiveSession : IDisposable
         try
         {
             EditorSize = null;
+            Volatile.Write(ref window, new PluginWindowAnswer());   // before the question: the answer can come at once
             if (!await blocks.OpenEditorAsync(title, owner, embedded, cancellationToken).ConfigureAwait(false)) return false;
             Volatile.Write(ref editorOpen, 1);
             Notes.Window = true;
@@ -315,6 +317,9 @@ internal sealed class PluginLiveSession : IDisposable
             turn.Release();
         }
     }
+
+    /// <summary>Gets what the plugin says about the window it was last asked for.</summary>
+    public PluginWindowAnswer Window => Volatile.Read(ref window);
 
     /// <summary>Closes the window of the rendering process.</summary>
     /// <param name="cancellationToken">Cancels it.</param>
@@ -343,6 +348,7 @@ internal sealed class PluginLiveSession : IDisposable
     private void OnNotice(JsonObject notice)
     {
         string type = notice["type"] is JsonValue t && t.TryGetValue(out string? s) ? s ?? string.Empty : string.Empty;
+        Window.Hear(type);
         switch (type)
         {
             case "edited":
@@ -657,6 +663,7 @@ internal sealed class PluginLiveSession : IDisposable
     {
         if (Interlocked.Exchange(ref state, (int)PluginSessionState.Disposed) == (int)PluginSessionState.Disposed) return;
         blocks.Dispose();
+        Window.Gone();
     }
 
     private void Fail(string why)
@@ -670,6 +677,7 @@ internal sealed class PluginLiveSession : IDisposable
         }
         while (Interlocked.CompareExchange(ref state, (int)PluginSessionState.Failed, seen) != seen);
         Volatile.Write(ref failure, why);
+        Window.Gone();
         Said?.Invoke(why);
     }
 

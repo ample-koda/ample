@@ -183,6 +183,39 @@ public sealed class PluginLiveSessionTests
         Assert.False(refuses.EditorInProcess);
     }
 
+    // Pins: the Studio waits for the word of the plugin about its window. It said that the window was open before the plugin had answered
+    [Theory]
+    [InlineData("gui.opened", "Opened")]
+    [InlineData("gui.size", "Opened")]
+    [InlineData("gui.closed", "Refused")]
+    [InlineData("edited", "NoAnswer")]
+    public async Task A_window_is_open_when_the_plugin_says_so(string says, string outcome)
+    {
+        FakePluginEffectBlocks fake = new(0, sharedEditor: true);
+        using PluginLiveSession session = new(KeyOf(), fake);
+        await session.OpenEditorAsync("verb", 0, true, CancellationToken.None);
+        using PluginEditorHandle handle = PluginEditorHandle.OfShared(session);
+        Assert.Equal(PluginWindowOutcome.NoAnswer, await handle.OpenedAsync(TimeSpan.Zero));
+
+        fake.Say(new JsonObject { ["type"] = says, ["id"] = "mix" });
+
+        Assert.Equal(outcome, (await handle.OpenedAsync(TimeSpan.Zero)).ToString());
+        Assert.Equal(says == "gui.closed", handle.HasClosed);
+        // a window that is asked for again is waited for again
+        await session.OpenEditorAsync("verb", 0, true, CancellationToken.None);
+        Assert.Equal(PluginWindowOutcome.NoAnswer, await session.Window.WaitAsync(TimeSpan.Zero));
+    }
+
+    [Fact]
+    public async Task A_plugin_that_stops_while_its_window_opens_gave_no_window()
+    {
+        FakePluginEffectBlocks fake = new(0, sharedEditor: true) { ThrowNext = new IOException("gone") };
+        using PluginLiveSession session = new(KeyOf(), fake);
+        await session.OpenEditorAsync("verb", 0, true, CancellationToken.None);
+        await Assert.ThrowsAsync<IOException>(() => session.ProcessAsync(16, [], new float[32], null, CancellationToken.None));
+        Assert.Equal(PluginWindowOutcome.Refused, await session.Window.WaitAsync(TimeSpan.Zero));
+    }
+
     // The fallback path: the plugin refuses to open a window in the rendering process, so nothing is shared and the edit is queued once.
     [Fact]
     public async Task A_refused_editor_leaves_the_window_process_in_charge_and_the_edit_is_queued_once()

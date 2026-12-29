@@ -47,6 +47,9 @@ public sealed class PluginWindowSession : IDisposable
     /// <summary>Raised when the window was closed (by the person or the plugin). Not on the UI thread.</summary>
     public event Action? Closed;
 
+    /// <summary>Gets what the plugin says about its window.</summary>
+    internal PluginWindowAnswer Window { get; } = new();
+
     /// <summary>Gets the plugin.</summary>
     public InstalledPlugin Plugin { get; }
 
@@ -153,6 +156,7 @@ public sealed class PluginWindowSession : IDisposable
                 if (frame is null) break;
                 if (frame.Value.Message is not { } message) continue;
                 string type = message["type"] is JsonValue t && t.TryGetValue(out string? s) ? s ?? string.Empty : string.Empty;
+                Window.Hear(type);
                 switch (type)
                 {
                     case "edited":
@@ -186,6 +190,7 @@ public sealed class PluginWindowSession : IDisposable
                         Closed?.Invoke();
                         return;
                     case "error":
+                        Window.Gone();
                         Closed?.Invoke();
                         return;
                 }
@@ -197,6 +202,7 @@ public sealed class PluginWindowSession : IDisposable
         }
 
         lock (gate) stateWait?.TrySetResult((PluginAnswer.None, false));
+        Window.Gone();
         Closed?.Invoke();
     }
 

@@ -68,9 +68,47 @@ public sealed partial class ForeignPluginRealTests
     [QuickFact(Format = "clap", Instrument = true, Effect = true)]
     public Task Quick_plays_both_as_CLAP_live() => QuickPlaysAsync("clap", instrument: true, effect: true);
 
+    [QuickFact(Format = "vst3", Instrument = true)]
+    public Task A_knob_of_Surge_XT_as_VST3_turns_the_plugin_that_Quick_plays() => KnobReachesQuickAsync("vst3");
+
+    [QuickFact(Format = "clap", Instrument = true)]
+    public Task A_knob_of_Surge_XT_as_CLAP_turns_the_plugin_that_Quick_plays() => KnobReachesQuickAsync("clap");
+
+    // a held note: the volume of the plugin is turned down in its window, and then the song says it is up again. One program does it all
+    private Task KnobReachesQuickAsync(string format) => WithPluginAsync(
+        "surge-xt",
+        async plugin =>
+        {
+            PluginParam volume = plugin.Params.Single(p => p.Name == "Global Volume");
+            SpecData spec = Ample.Docs.SpecRoot.At(StudioSession.FindAmpleRoot()).LoadSpecData();
+            string text = FormattableString.Invariant($"plugin-instrument p {{\n  plugin \"{plugin.Id}\"\n  settings {{\n    {volume.Id} {volume.Max}\n  }}\n}}\n");
+            byte[] notes = System.Text.Encoding.UTF8.GetBytes("{\"notes\":[{\"bar\":1,\"pitch\":60,\"beat\":0,\"beats\":16,\"velocity\":100}]}");
+            RenderRequest request = new(Parser.Parse(text, spec).Blocks.Single(), spec.Templates["plugin-instrument"], Rate, Bar, 1, 4, new HashSet<int> { 1, 2, 3, 4 },
+                new Dictionary<string, byte[]> { ["notes"] = notes }, 5, NoProject);
+            HashSet<int> before = [.. Glues().Select(p => p.Id)];
+            using IContinuousRun run = await new StandardRenderer(plugin).StartRunAsync(request, CancellationToken.None);
+            run.Begin(request, 4 * Bar, 0);
+            Heard(5);   // a Surge XT that just started is louder in its first piece (measured: 0.43, then 0.27)
+            float loud = Heard(20);
+            PluginFollow.Turned(NoProject, "p", volume.WireKey, volume.Min + ((volume.Max - volume.Min) * 0.3));
+            Heard(5);   // it slides there
+            float soft = Heard(10);
+            Assert.True(run.Retune(request, same: true), "the plugin must be started again");
+            run.Begin(request, 4 * Bar, 0);
+            Heard(5);
+            float again = Heard(20);
+            Say(FormattableString.Invariant($"{format}: volume up {loud:0.000}, turned down {soft:0.000}, up by the song {again:0.000}"));
+            Assert.True(loud > 5 * soft, "the knob does nothing");
+            Assert.InRange(again / loud, 0.9, 1.1);
+            Assert.Single(Glues(), p => !before.Contains(p.Id));
+
+            float Heard(int pieces) => Enumerable.Range(0, pieces).Max(_ => run.Play(null, null).Max(Math.Abs));
+        },
+        format);
+
     private Task QuickPlaysAsync(string format, bool instrument, bool effect) => WithPluginsAsync(async (plugins, problems) =>
     {
-        InstalledPlugin Find(string kind) => plugins.FirstOrDefault(p => p.Kind == kind && p.Foreign?.Format == format && p.Id.Contains("surge", StringComparison.Ordinal))
+        InstalledPlugin Find(string kind) => plugins.FirstOrDefault(p => p.Kind == kind && p.Foreign?.Format == format && p.Id.Contains("surge-xt", StringComparison.Ordinal))
             ?? throw new InvalidOperationException($"no {kind} of Surge XT as {format}: {string.Join(" | ", problems)} / {string.Join(", ", plugins.Select(p => $"{p.Id} ({p.Kind})"))}");
         string source = instrument ? $"plugin-instrument tone at 1 for {Bars} {{\n  plugin \"{Find("instrument").Id}\"\n" : $"piano tone at 1 for {Bars} {{\n";
         string after = effect ? $"plugin-effect room {{\n  plugin \"{Find("effect").Id}\"\n  from tone.audio -> audio\n}}\n" : string.Empty;

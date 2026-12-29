@@ -17,6 +17,11 @@ public sealed partial class SongDocument
 {
     private readonly Dictionary<string, PluginEditorHandle> pluginWindows = new(StringComparer.Ordinal);
 
+    private readonly HashSet<string> openingWindows = new(StringComparer.Ordinal);   // asked for, and the plugin has not said yet that it is there
+
+    /// <summary>Gets a value indicating whether the change of the text that is told now is finished: a plugin window waited for the hand already.</summary>
+    internal bool EditIsWhole { get; private set; }
+
     private static readonly TimeSpan KnobRest = TimeSpan.FromMilliseconds(400);
     private static readonly TimeSpan StateRest = TimeSpan.FromSeconds(3);   // reading a state can hold the sound of a big plugin
 
@@ -56,13 +61,14 @@ public sealed partial class SongDocument
     internal async Task OpenPluginWindowAsync(string block)
     {
         if (Refused("Open the plugin window, whose knobs write into the song")) return;
-        if (pluginWindows.ContainsKey(block)) return;
+        if (pluginWindows.ContainsKey(block) || openingWindows.Contains(block)) return;
         if (BlockNow(block) is not { } node || InstalledFor(node) is not { } plugin)
         {
             StatusChanged?.Invoke("The block has no plugin on this computer.");
             return;
         }
 
+        openingWindows.Add(block);
         try
         {
             HashSet<string> written = [];
@@ -85,7 +91,18 @@ public sealed partial class SongDocument
             }
 
             PluginEditorHandle session;
-            bool forWindow = false;
+            bool forWindow = false, left = false;
+            TaskCompletionSource leaves = new();
+            if (frame is not null)
+            {
+                frame.Closed += (_, _) =>
+                {
+                    left = true;
+                    leaves.TrySetResult();
+                };
+            }
+
+            string opened;
             try
             {
                 // the window opens in the process that plays the block when that plugin can (its edits then reach the sound there); else in a process of its own
@@ -111,7 +128,8 @@ public sealed partial class SongDocument
                     session = PluginEditorHandle.OfWindow(window);
                 }
 
-                StatusChanged?.Invoke(PluginEditorChoice.Words(shared is not null));
+                // Quick plays a copy of its own, and a plugin that was started for the window plays nothing yet
+                opened = PluginEditorChoice.Words(shared is not null && !forWindow && !PluginTurns.AnyFor(ProjectRoot, block));
             }
             catch
             {
@@ -119,6 +137,19 @@ public sealed partial class SongDocument
                 throw;
             }
 
+            Task<PluginWindowOutcome> answer = session.OpenedAsync(PluginWindowAnswer.Patience);
+            await Task.WhenAny(answer, leaves.Task).ConfigureAwait(true);   // who closes the frame does not wait for the plugin
+            PluginWindowOutcome outcome = left ? PluginWindowOutcome.Refused : await answer.ConfigureAwait(true);
+            if (left || outcome == PluginWindowOutcome.Refused)
+            {
+                session.Dispose();
+                if (forWindow) CloseUnused(block);
+                if (!left) frame?.Close();
+                StatusChanged?.Invoke(left ? "The plugin window is closed." : $"The plugin window did not open: {plugin.Name} gave no window.");
+                return;
+            }
+
+            StatusChanged?.Invoke(outcome == PluginWindowOutcome.Opened ? opened : $"Plugin window: no answer from {plugin.Name} yet.");
             pluginWindows[block] = session;
             // what is played in the window itself (its keys, its teeth) is heard while the song stands still
             PluginWindowSound? sound = PluginLiveSessions.FindFor(ProjectRoot, block) is { EditorInProcess: true } heard && plugin.Kind == "instrument"
@@ -234,9 +265,7 @@ public sealed partial class SongDocument
                 pluginWindows.Remove(block);
                 sound?.Dispose();
                 session.Dispose();
-                // nobody played it
-                bool unused = forWindow && PluginLiveSessions.FindFor(ProjectRoot, block) is { Notes: { Used: false, Wanted: false } };
-                if (unused) PluginLiveSessions.For(ProjectRoot).Close(ProjectRoot, block);
+                if (forWindow) CloseUnused(block);
                 frame?.Close();
             }
 
@@ -247,11 +276,23 @@ public sealed partial class SongDocument
                 if (session.Size is { } size) frame.SetPluginSize(size.Width, size.Height);
                 frame.Closed += (_, _) => _ = End();
             }
+
+            if (session.HasClosed) await End().ConfigureAwait(true);   // it closed before anyone listened
         }
         catch (Exception ex) when (ex is AmpleException or IOException or InvalidOperationException or System.ComponentModel.Win32Exception)
         {
             StatusChanged?.Invoke("The plugin window did not open: " + ex.Message);
         }
+        finally
+        {
+            openingWindows.Remove(block);
+        }
+    }
+
+    // a plugin that was started for its window and that nobody played ends with it
+    private void CloseUnused(string block)
+    {
+        if (PluginLiveSessions.FindFor(ProjectRoot, block) is { Notes: { Used: false, Wanted: false } }) PluginLiveSessions.For(ProjectRoot).Close(ProjectRoot, block);
     }
 
     // the running plugin of an instrument, or null when it cannot start or cannot show its window in that process
@@ -298,7 +339,7 @@ public sealed partial class SongDocument
     private BlockNode? BlockNow(string block) => ParsedNow().Blocks.FirstOrDefault(b => b.Name == block);
 
     // the knobs that moved and the state in one change; a state that is too big for the song goes to a file of the project, named by the same id
-    private bool WriteWindow(string block, InstalledPlugin plugin, IReadOnlyList<(string Name, string Value)> lines, byte[]? state)
+    internal bool WriteWindow(string block, InstalledPlugin plugin, IReadOnlyList<(string Name, string Value)> lines, byte[]? state)
     {
         if (lines.Count == 0) return true;
         bool named = lines[^1].Name == "state";
@@ -326,11 +367,20 @@ public sealed partial class SongDocument
             named = false;
         }
 
-        ApplyEdit(
-            (doc, text) => Edits.WithParameters(doc, text, block, lines, session.Parse, session.Spec) is ({ } changed, null)
-                ? (named ? PluginBlobs.Put(changed, state!) : changed, null)
-                : (null, "The change of the plugin window was refused."),
-            done);
+        EditIsWhole = true;
+        try
+        {
+            ApplyEdit(
+                (doc, text) => Edits.WithParameters(doc, text, block, lines, session.Parse, session.Spec) is ({ } changed, null)
+                    ? (named ? PluginBlobs.Put(changed, state!) : changed, null)
+                    : (null, "The change of the plugin window was refused."),
+                done);
+        }
+        finally
+        {
+            EditIsWhole = false;
+        }
+
         return true;
     }
 
