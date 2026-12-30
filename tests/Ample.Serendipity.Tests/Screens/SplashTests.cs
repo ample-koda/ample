@@ -258,7 +258,9 @@ public sealed class SplashTests
         }
 
         Assert.Equal("random", settings.Splash);   // to show one is no choice
-        MenuItem which = host.Simulator!.MenuOf("_Display").Items.OfType<MenuItem>().Single(i => (string)i.Header == "S_plash");
+        MenuItem display = host.Simulator!.MenuOf("_Display");
+        Assert.DoesNotContain(display.Items.OfType<MenuItem>(), i => (string)i.Header == "Easter eggs");   // only in the details of the device
+        MenuItem which = display.Items.OfType<MenuItem>().Single(i => (string)i.Header == "S_plash");
         Assert.Equal([.. names, "Random"], which.Items.OfType<MenuItem>().Select(i => (string)i.Header));
         Assert.Equal("Random", which.Items.OfType<MenuItem>().Single(i => i.IsChecked).Header);
         which.Items.OfType<MenuItem>().First(i => (string)i.Header == "Steps").RaiseEvent(new(MenuItem.ClickEvent));

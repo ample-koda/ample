@@ -155,11 +155,13 @@ fixed only from this release on.
 - Quick is silent for a shorter time after a jump in a song with a plugin. A note
   that was held at the jump no longer plays on, and a VST3 plugin that ends gives
   its memory back.
-- A knob in the window of a plugin is heard sooner while Quick plays, most of
-  all from the second turn on. When a plugin gives no window the Studio says so,
-  and Odin 2 as CLAP has its window. Opening a window without touching it leaves
-  the song as it is. The knobs of plugins that draw all the time, such as CHOW
-  Tape Model, reach the song.
+- A knob in the window of a plugin is heard sooner while Quick plays. A song
+  starts up to 4 of its plugins twice, so the first turn does not wait for the
+  plugin to start; that takes more memory, and the setting Plugins started twice
+  changes the number (0 is off). When a plugin gives no window the Studio says
+  so, and Odin 2 as CLAP has its window. Opening a window without touching it
+  leaves the song as it is. The knobs of plugins that draw all the time, such as
+  CHOW Tape Model, reach the song.
 - The playhead stays in place while an edit takes over in Quick.
 - Another tempo or meter is heard at once while a song plays live.
 - The first recording of a song begins in the bar where the song begins. In a

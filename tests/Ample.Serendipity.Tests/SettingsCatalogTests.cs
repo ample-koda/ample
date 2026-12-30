@@ -130,7 +130,7 @@ public sealed class SettingsCatalogTests
         "fuse.badges", "fuse.exact-blocks", "fuse.log", "fuse.look-ahead", "input.key-profile", "input.mouse", "input.reset-keys",
         "look.clip-waveforms", "look.floating-header", "look.labels", "look.player-follows-block", "look.player-waveform", "look.playlist-tab",
         "look.plugin-windows", "look.position-format", "look.preview-tab", "look.tab-icons", "look.theme", "midi.key-pressure", "midi.pad-pressure",
-        "midi.plugins-on-keys", "plugins.folders", "plugins.support", "redux.level", "redux.typing-pause", "roll.quantize-strength", "roll.snap",
+        "midi.plugins-on-keys", "plugins.folders", "plugins.spares", "plugins.support", "redux.level", "redux.typing-pause", "roll.quantize-strength", "roll.snap",
         "start.new-song-view", "start.reopen-last", "start.splash", "tracker.chord-channels", "tracker.font-size", "tracker.hear", "tracker.keep-timing",
         "tracker.record-off", "tracker.scheme", "tracker.wrap-orders", "workflow", "workflow.projects-choose",
     ];

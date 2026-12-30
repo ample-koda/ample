@@ -21,6 +21,9 @@ public sealed partial class FuseChainHost
     /// <summary>Gets or sets what is asked before the segment engine opens a song (the sample check): false stops the Play.</summary>
     internal Func<bool>? SampleGate { get; set; }
 
+    /// <summary>Gets or sets what gives the most plugins that are started a second time for edits (Settings, Plugins); null: none.</summary>
+    internal Func<int>? SparePlugins { get; set; }
+
     /// <summary>Gets whether a segment mode has its sound in the output and is not paused.</summary>
     public bool SegmentRunning => segmentVoice is { Paused: false } && segmentSession is not null;
 
@@ -175,6 +178,9 @@ public sealed partial class FuseChainHost
         segmentHandOver = null;
         segmentSong = song;
         segmentText = opened;
+        int spares = SparePlugins?.Invoke() ?? 0;
+        // fire-and-forget-ok: it says itself what did not start, and the song plays without it
+        _ = Task.Run(() => made.StartSparesAsync(spares, line => ui.BeginInvoke(() => Log("info", line, null, "pulse", line))));
         FollowSegmentEdits(studio, song, options);   // fix 4 of the live knobs: an edit is heard while it plays, from the place that is heard
         if (song.Text != opened) SegmentTextChanged();   // an edit that came while it opened
         WatchStarts(made.SampleRate);

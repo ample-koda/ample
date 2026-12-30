@@ -210,6 +210,12 @@ public sealed class PlaybackSettings
     /// <summary>Gets or sets how far ahead a plugin on the keys runs (<see cref="MidiLive.PluginDelayChoices"/>).</summary>
     public string PluginDelay { get; set; } = MidiLive.PluginDelayChoices.Normal;
 
+    /// <summary>The most a person can ask for in <see cref="SparePlugins"/>, and what it is when nothing is said.</summary>
+    public const int MaxSparePlugins = 32, DefaultSparePlugins = 4;
+
+    /// <summary>Gets or sets how many plugins of a song are started a second time when it plays in Quick or Dynamic, for the first edit; 0: none.</summary>
+    public int SparePlugins { get; set; } = DefaultSparePlugins;
+
     /// <summary>Gets or sets how the keys play a plugin in a new project (<see cref="Ample.Storage.Projects.ProjectPluginKeys"/>); each project keeps its own choice.</summary>
     public string NewProjectPluginKeys { get; set; } = Ample.Storage.Projects.ProjectPluginKeys.Shared;
 
@@ -313,6 +319,7 @@ public sealed class PlaybackSettings
         KeysPressure = PressureOf(KeysPressure, Ample.Audio.Live.LivePressure.Sound).ToString();
         PadsPressure = PressureOf(PadsPressure, Ample.Audio.Live.LivePressure.Volume).ToString();
         StartBufferMs = Math.Clamp(StartBufferMs, 0, MaxStartBufferMs);
+        SparePlugins = Math.Clamp(SparePlugins, 0, MaxSparePlugins);
         BackgroundBuildMemoryMb = Math.Clamp(BackgroundBuildMemoryMb, 0, 16_384);
     }
 }

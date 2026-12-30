@@ -415,7 +415,9 @@ public sealed partial class PulseSession : IDisposable
             }
 
             token.ThrowIfCancellationRequested();
-            return Opened();
+            PulseSession session = Opened();
+            if (racks is not null) session.lent = (racks.Blocks, [.. canPlay.Where(p => plays.ContainsKey(p.Block.Name))]);
+            return session;
         }
         catch
         {

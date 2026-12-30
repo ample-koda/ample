@@ -110,6 +110,7 @@ public static partial class SettingsCatalog
             ["Snap of the piano roll"] = new("roll.snap", Editors, "grid"),
             ["Plugin support"] = new("plugins.support", Advanced, "vst clap"),
             ["Plugin folders"] = new("plugins.folders", Advanced, "vst clap scan"),
+            ["Plugins started twice"] = new("plugins.spares", Advanced, "vst clap memory spare copy latency"),
         };
     }
 

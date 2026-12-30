@@ -9,6 +9,48 @@ namespace Ample.Engine.Segments;
 /// <summary>The plugin blocks that play live in quick and dynamic: which can, and the start of their plugins.</summary>
 public sealed partial class PulseSession
 {
+    private (ContinuousRuns Owner, PluginPlay.Start[] Started) lent = (null!, []);
+
+    /// <summary>
+    /// Starts a second program for the plugins that play, once the song sounds, so the first edit is heard as soon as the later ones. One after the other, the instruments first:
+    /// an effect with other values starts again anyhow.
+    /// </summary>
+    /// <param name="most">The most programs that wait for an edit; 0 starts none.</param>
+    /// <param name="log">Told what did not start; any thread.</param>
+    /// <returns>Ends when all have started; the caller need not wait.</returns>
+    public async Task StartSparesAsync(int most, Action<string>? log = null)
+    {
+        if (most <= 0 || lent.Started.Length == 0) return;
+        CancellationToken closed;
+        try
+        {
+            closed = closing.Token;
+            await Input.FirstPrimed.WaitAsync(closed).ConfigureAwait(false);   // not while the start needs the processor
+        }
+        catch (Exception e) when (e is OperationCanceledException or ObjectDisposedException)
+        {
+            return;   // stopped before it played
+        }
+
+        foreach (PluginPlay.Start plugin in lent.Started.OrderBy(p => p.Block.Type == PluginSchema.EffectType))
+        {
+            if (closed.IsCancellationRequested) return;
+            try
+            {
+                await lent.Owner.SpareAsync(plugin.Renderer, plugin.Request, most).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException)
+            {
+                return;   // Stop
+            }
+            catch (Exception e)
+            {
+                // whatever it is: the song plays on with the plugin it has, and nobody waits for this work, so it is said here and the next one gets its turn
+                log?.Invoke($"Pulse: {plugin.Block.Name}: no second program of its plugin for edits: {e.Message}");
+            }
+        }
+    }
+
     /// <summary>The plugin blocks that can play live in quick and dynamic, with what starts each plugin; the others play their take.</summary>
     /// <param name="spec">The language.</param>
     /// <param name="doc">The song.</param>
