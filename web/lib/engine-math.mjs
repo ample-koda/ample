@@ -44,7 +44,15 @@ function ilogb(x) {
   return n;
 }
 
-function sinPoly(r) {
+// the sine and the cosine of the last turn() call: sin, cos and tan make no array or number on the heap (a live voice calls them per block, and an AudioWorklet may not make garbage)
+const turned = new Float64Array(2);   // sin, cos (a typed array: a mutable number of the module would be boxed on every write)
+function turn() {
+  const x = REGISTER[0];
+  if (!Number.isFinite(x)) { turned[0] = 0 / 0; turned[1] = 0 / 0; return; }
+  const y = x * TWO_OVER_PI, k = y === 0 ? y : y > -ROUND_REACH && y < ROUND_REACH ? (y + ROUND_SHIFT) - ROUND_SHIFT : roundEven(y);
+  const r = ((x - k * PI_OVER_2_HIGH) - k * PI_OVER_2_MID) - k * PI_OVER_2_LOW;
+  // the two polynomials stand here and are no functions: when V8 compiled one of them before its caller, it was not inlined and its numbers went through boxes (48
+  // bytes per call: the galactic made 2 MB a second on a busy machine)
   const r2 = r * r;
   let p = -1 / 355687428096000;
   p = p * r2 + 1 / 1307674368000;
@@ -54,31 +62,16 @@ function sinPoly(r) {
   p = p * r2 + 1 / 5040;
   p = p * r2 - 1 / 120;
   p = p * r2 + 1 / 6;
-  return r - r * r2 * p;
-}
-
-function cosPoly(r) {
-  const r2 = r * r;
-  let p = -1 / 6402373705728000;
-  p = p * r2 + 1 / 20922789888000;
-  p = p * r2 - 1 / 87178291200;
-  p = p * r2 + 1 / 479001600;
-  p = p * r2 - 1 / 3628800;
-  p = p * r2 + 1 / 40320;
-  p = p * r2 - 1 / 720;
-  p = p * r2 + 1 / 24;
-  p = p * r2 - 0.5;
-  return 1 + r2 * p;
-}
-
-// the sine and the cosine of the last turn() call: sin, cos and tan make no array or number on the heap (a live voice calls them per block, and an AudioWorklet may not make garbage)
-const turned = new Float64Array(2);   // sin, cos (a typed array: a mutable number of the module would be boxed on every write)
-function turn() {
-  const x = REGISTER[0];
-  if (!Number.isFinite(x)) { turned[0] = 0 / 0; turned[1] = 0 / 0; return; }
-  const y = x * TWO_OVER_PI, k = y === 0 ? y : y > -ROUND_REACH && y < ROUND_REACH ? (y + ROUND_SHIFT) - ROUND_SHIFT : roundEven(y);
-  const r = ((x - k * PI_OVER_2_HIGH) - k * PI_OVER_2_MID) - k * PI_OVER_2_LOW;
-  const s = sinPoly(r), c = cosPoly(r), quadrant = ((k % 4) + 4) % 4;
+  let q = -1 / 6402373705728000;
+  q = q * r2 + 1 / 20922789888000;
+  q = q * r2 - 1 / 87178291200;
+  q = q * r2 + 1 / 479001600;
+  q = q * r2 - 1 / 3628800;
+  q = q * r2 + 1 / 40320;
+  q = q * r2 - 1 / 720;
+  q = q * r2 + 1 / 24;
+  q = q * r2 - 0.5;
+  const s = r - r * r2 * p, c = 1 + r2 * q, quadrant = ((k % 4) + 4) % 4;
   turned[0] = quadrant === 0 ? s : quadrant === 1 ? c : quadrant === 2 ? -s : -c;
   turned[1] = quadrant === 0 ? c : quadrant === 1 ? -s : quadrant === 2 ? -c : s;
 }

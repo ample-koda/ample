@@ -751,16 +751,15 @@ public sealed class StreamingTwinTests : IAsyncLifetime
         FusePlan plan = FusePlan.For(doc!, session!.Spec, "loud")!;
         Assert.Equal("lead", plan.Source);   // a synth has no twin yet: its take feeds the chain
         Assert.Equal(["tone", "echo", "loud"], plan.Live);
-        // a delay on the beat runs live since W58; an automated feedback still has no twin, so the chain stops there
+        // a delay on the beat runs live since W58, and one whose feedback moves since L-01
         AmpleDocument synced = session.Parse(Song.Replace("time 130", "sync 1/8", StringComparison.Ordinal));
         Assert.Equal(["tone", "echo", "loud"], FusePlan.For(synced, session.Spec, "loud")!.Live);
         AmpleDocument automated = session.Parse(Song.Replace("feedback 55", "feedback auto(1:0, 2:50)", StringComparison.Ordinal));
-        FusePlan stopped = FusePlan.For(automated, session.Spec, "loud")!;
+        Assert.Equal(["tone", "echo", "loud"], FusePlan.For(automated, session.Spec, "loud")!.Live);
+        // a value that cannot be read has no twin: the chain stops there, and a value being dragged counts too
+        FusePlan stopped = FusePlan.For(doc!, session.Spec, "loud", ("echo", "feedback", "auto(1:0, 2:"))!;
         Assert.Equal("echo", stopped.Source);
         Assert.Equal("loud", Assert.Single(stopped.Live));
-        Assert.Contains("changes over time", FusePlan.For(automated, session.Spec, "echo")!.Why, StringComparison.Ordinal);
-        FusePlan dragged = FusePlan.For(doc!, session.Spec, "loud", ("echo", "feedback", "auto(1:0, 2:50)"))!;   // a value being dragged counts too
-        Assert.Equal("echo", dragged.Source);
     }
 
     [Fact]
